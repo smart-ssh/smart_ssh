@@ -469,7 +469,7 @@ function collectVendoredLicenseNotices(aboutJson) {
 // Issue #1615: `ort-sys` links a prebuilt static ONNX Runtime. Its crate
 // source carries neither ONNX Runtime's license nor `ThirdPartyNotices.txt`
 // (the notices of the libraries bundled in it), so both are committed under
-// `licenses/onnxruntime/` together with the version they belong to (ADR 0165).
+// `licenses/onnxruntime/` together with the version they belong to (ADR 0164).
 const ONNXRUNTIME_DIR = path.join(REPO_ROOT, "licenses/onnxruntime");
 
 function collectOnnxRuntimeNotices(aboutJson, onnxDir = ONNXRUNTIME_DIR) {

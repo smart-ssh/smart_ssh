@@ -37,7 +37,9 @@ ist nicht eingecheckt.
   `tailwindcss` und `vite`), (d) der Schriften (A6), (e) des fremden
   C-Quelltexts, den Rust-Abhängigkeiten gebündelt mitbringen (heute
   SQLCipher, OpenSSL und der im SQLCipher-Quelltext mitgelieferte
-  LibTomCrypt, Spec 0101); fehlt einer dieser Texte, bricht die
+  LibTomCrypt, Spec 0101), (f) der statisch gelinkten vorgebauten
+  Bibliotheken (heute ONNX Runtime: LICENSE und `ThirdPartyNotices.txt`,
+  mit der Version im Titel); fehlt einer dieser Texte, bricht die
   Erzeugung ab. Je Lizenztext stehen
   die Pakete (Name, Version), die ihn verwenden. Pakete des eigenen
   Workspace und lokale npm-Pakete (Mitglieder eines npm-Workspace, per
@@ -54,7 +56,8 @@ ist nicht eingecheckt.
   Rückgabewert ≠ 0 ab und hinterlässt keine Liste, wenn ein Paket (Rust
   **oder** npm) eine nicht erlaubte Lizenz hat, wenn für ein Paket kein
   Lizenztext gefunden wird oder wenn ein Werkzeug fehlt oder in der
-  falschen Version vorliegt.
+  falschen Version vorliegt oder wenn die eingecheckten ONNX-Runtime-Texte
+  nicht zur Version passen, die die Rust-Abhängigkeit erwartet.
 - **A1.4:** Ausgabepfad, Rust-Workspace, Frontend und die Datei mit den
   erlaubten Lizenzen lassen sich als Parameter übergeben; ohne Parameter
   gelten die Pfade dieses Repositorys. Als Frontend darf auch die Wurzel

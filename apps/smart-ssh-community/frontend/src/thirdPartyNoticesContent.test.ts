@@ -42,6 +42,15 @@ describe("Drittlizenzen: Inhalt auf dem aktuellen Stand (Spec 0099, A1.1, A1.8)"
     expect(content).toContain("Copyright 2020 The JetBrains Mono Project Authors");
   });
 
+  // Issue #1615: the prebuilt ONNX Runtime linked via ort-sys must appear with
+  // its version, its LICENSE and its ThirdPartyNotices.txt.
+  it.skipIf(!hasOutput)("contains the ONNX Runtime LICENSE and ThirdPartyNotices (issue #1615)", () => {
+    expect(content).toMatch(/ONNX Runtime \d+\.\d+\.\d+ — LICENSE/);
+    expect(content).toMatch(/ONNX Runtime \d+\.\d+\.\d+ — ThirdPartyNotices\.txt/);
+    expect(content).toContain("Copyright (c) Microsoft Corporation");
+    expect(content).toContain("THIRD PARTY SOFTWARE NOTICES AND INFORMATION");
+  });
+
   // T9 (Spec 0101, A1): `libsqlite3-sys`s SQLCipher-Feature und die
   // vendorte OpenSSL-Quelle (`openssl-src`) liegen beide tiefer
   // verschachtelt im jeweiligen Crate, als der generische Rust-Lizenz-Scan
