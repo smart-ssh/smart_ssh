@@ -866,6 +866,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::update_server,
             commands::move_server_to_group,
             commands::delete_server,
+            commands::duplicate_server,
             commands::delete_unusable_server,
             commands::clear_server_sudo_password,
             // Spec 0076 (BL-0221/BL-0222): Schlüsseldatei-Befund und

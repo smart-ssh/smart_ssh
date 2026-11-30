@@ -112,6 +112,28 @@ verbindender), sonst läuft derselbe Ablauf wie beim Klick auf den Server in der
 Serverliste (Erststart-Hinweis, Sitzungsauswahl, Verbindungs-Tab); es gibt keinen
 eigenen Verbindungsweg.
 
+**Duplizieren eines Servers** (Issue #1618, Backend-Befehl; die Bedienung
+folgt in der Oberfläche später): Der Befehl legt eine Kopie eines gespeicherten
+Servers unter einem neuen Namen an (Leerzeichen am Rand fallen weg, ein leerer
+Name wird abgelehnt). Die Kopie hat eine neue Kennung, neue Zeitstempel und
+übernimmt jedes andere Feld des Originals (Gruppe, Host, Port, Benutzer, Tags,
+Anmeldeart, Notizen, Jump-Host, Eskalation nach gelesenem Inhalt, KI-Prüfung,
+SFTP-Server-Pfad, Startverzeichnis, erhöhte Rechte); sie ist keine
+„Kopie"-markierte Sicherungskopie (Spec 0103). Jedes gespeicherte Geheimnis des
+Originals (Passwort, Schlüssel, Passphrase, Zertifikat samt Schlüssel,
+Sudo-Passwort) wird in den entsprechenden Eintrag der Kopie übernommen, sodass
+sie ohne erneute Eingabe verbindet; eine Schlüsseldatei behält ihren Pfad.
+Ändern oder Löschen der Zugangsdaten der Kopie berührt das Original nicht und
+umgekehrt. Alle Filterregeln, die genau für das Original gelten, werden mit
+neuen Kennungen für die Kopie angelegt; globale und Tag-Regeln bleiben
+unverändert. Notiz-Verläufe, Befehls- und Chatverläufe sowie Oberflächen-
+einstellungen des Originals werden nicht kopiert. Der Vorgang gelingt ganz oder
+gar nicht: Scheitert ein Schritt, bleiben weder Server noch Geheimnisse noch
+Regeln der Kopie zurück, und das Original ist unverändert. Abgelehnt werden ein
+unbekannter Server, der lokale Pseudo-Server und ein nicht nutzbarer Server
+(Abschnitt 6a). Die Geheimnisse verlassen das Backend nicht; der Befehl liefert
+nur das Serverprofil.
+
 **Löschen eines Servers** ist zweistufig (Spec 0046): erst eine Vorschau der
 Auswirkungen, dann das bestätigte Löschen.
 
