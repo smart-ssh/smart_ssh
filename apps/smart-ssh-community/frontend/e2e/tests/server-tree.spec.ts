@@ -63,7 +63,10 @@ test.describe("server tree", () => {
     await other.hover();
     await expect(plus).toHaveCSS("opacity", "0");
     await labRow.click();
-    await other.hover();
+    // Drop keyboard focus and the pointer so only the selection can keep the button visible.
+    await labRow.evaluate((el) => (el as HTMLElement).blur());
+    await page.mouse.move(0, 0);
+    await expect(labRow).toHaveAttribute("aria-selected", "true");
     await expect(plus).toHaveCSS("opacity", "1");
     await other.click();
     await page.mouse.move(0, 0);
