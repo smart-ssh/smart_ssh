@@ -366,6 +366,11 @@ export const getServer = (id: string) => invoke<ServerDto>("get_server", { id })
 export const createServer = (input: ServerInput) =>
   invoke<string>("create_server", { input });
 
+/** Issue #1618: copies a server with its stored secrets and server-scoped
+ * filter rules; only the new `ServerDto` is returned. */
+export const duplicateServer = (sourceId: string, name: string) =>
+  invoke<ServerDto>("duplicate_server", { sourceId, name });
+
 export const updateServer = (id: string, input: ServerInput) =>
   invoke<void>("update_server", { id, input });
 
