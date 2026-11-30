@@ -43,13 +43,36 @@ test.describe("server tree", () => {
     await expect(folderBlock(page, labRow).getByRole("treeitem", { name: "standalone", exact: true })).toBeVisible();
   });
 
-  test("a new server created while a folder is selected starts in that folder", async ({ app }) => {
+  test("a new server created from a group's + menu starts in that folder", async ({ app }) => {
     const page = app.page;
-    await page.getByRole("treeitem", { name: "Lab", exact: true }).click();
-    await page.getByRole("button", { name: "+ Server", exact: true }).click();
+    await page.getByRole("button", { name: "Add to Lab", exact: true }).click();
+    await page.getByRole("menuitem", { name: "New server", exact: true }).click();
     // The form's "Group" field, found through its label.
     const groupField = page.getByLabel("Group", { exact: true });
     await expect(groupField).toHaveValue("g-lab");
+  });
+
+  test("a group's + button is hidden when idle and shows on hover, selection and focus", async ({ app }) => {
+    const page = app.page;
+    const plus = page.getByRole("button", { name: "Add to Lab", exact: true });
+    const labRow = page.getByRole("treeitem", { name: "Lab", exact: true });
+    const other = page.getByRole("treeitem", { name: "standalone", exact: true });
+    await expect(plus).toHaveCSS("opacity", "0");
+    await labRow.hover();
+    await expect(plus).toHaveCSS("opacity", "1");
+    await other.hover();
+    await expect(plus).toHaveCSS("opacity", "0");
+    await labRow.click();
+    // Drop keyboard focus and the pointer so only the selection can keep the button visible.
+    await labRow.evaluate((el) => (el as HTMLElement).blur());
+    await page.mouse.move(0, 0);
+    await expect(labRow).toHaveAttribute("aria-selected", "true");
+    await expect(plus).toHaveCSS("opacity", "1");
+    await other.click();
+    await page.mouse.move(0, 0);
+    await expect(plus).toHaveCSS("opacity", "0");
+    await plus.focus();
+    await expect(plus).toHaveCSS("opacity", "1");
   });
 
   test("a folder collapses and expands by chevron and by Left/Right, and its tree stays a tree", async ({ app }) => {

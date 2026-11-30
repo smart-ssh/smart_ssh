@@ -137,8 +137,10 @@
     "close": "बंद करें"
   },
   "sidebar": {
-    "addGroup": "+ समूह",
-    "addServer": "+ सर्वर",
+    "addGroup": "नया समूह",
+    "addServer": "नया सर्वर",
+    "addTo": "{{name}} में जोड़ें",
+    "addTopLevel": "शीर्ष स्तर पर जोड़ें",
     "empty": "अभी तक कुछ नहीं बनाया गया।",
     "importSshConfig": "आयात करें …",
     "importSshConfigHint": "OpenSSH ssh_config फ़ाइल से सर्वर आयात करें",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "इस समूह और इसके अंदर की हर चीज़ से प्रतिलिपि का चिह्न हटाता है (समूह: {{groups}}, सर्वर: {{servers}})।"
   },
   "management": {
-    "emptyState": "बाईं ओर कोई समूह या सर्वर चुनें, या \"{{addGroup}}\"/\"{{addServer}}\" से कुछ नया बनाएँ।",
+    "emptyState": "बाईं ओर कोई समूह या सर्वर चुनें, या \"+\" बटनों से कुछ नया बनाएँ।",
     "back": "वापस"
   },
   "groupForm": {

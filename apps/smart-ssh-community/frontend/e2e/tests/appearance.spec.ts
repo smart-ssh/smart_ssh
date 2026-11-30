@@ -172,7 +172,8 @@ test.describe("light theme focus and letter spacing (issue #1397)", () => {
 
     // Field: 2 px outline in the focus colour.
     await page.getByRole("button", { name: "Manage", exact: true }).click();
-    await page.getByRole("button", { name: "+ Server", exact: true }).click();
+    await page.getByRole("button", { name: "Add at top level", exact: true }).click();
+    await page.getByRole("menuitem", { name: "New server", exact: true }).click();
     const input = page.getByRole("textbox").first();
     await expect(input).toBeVisible();
     await input.focus();
@@ -224,7 +225,8 @@ test.describe("light theme focus and letter spacing (issue #1397)", () => {
     const { page } = app;
     await app.launch(populated());
     await page.getByRole("button", { name: "Manage", exact: true }).click();
-    await page.getByRole("button", { name: "+ Server", exact: true }).click();
+    await page.getByRole("button", { name: "Add at top level", exact: true }).click();
+    await page.getByRole("menuitem", { name: "New server", exact: true }).click();
     const label = page.locator("label.text-label").first();
     await expect(label).toBeVisible();
     await page.evaluate(() => (document.documentElement.lang = "en"));

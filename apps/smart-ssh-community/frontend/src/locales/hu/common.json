@@ -137,8 +137,10 @@
     "close": "Bezárás"
   },
   "sidebar": {
-    "addGroup": "+ Csoport",
-    "addServer": "+ Szerver",
+    "addGroup": "Új csoport",
+    "addServer": "Új szerver",
+    "addTo": "Hozzáadás: {{name}}",
+    "addTopLevel": "Hozzáadás a legfelső szintre",
     "empty": "Még nincs létrehozva semmi.",
     "importSshConfig": "Importálás …",
     "importSshConfigHint": "Szerverek importálása OpenSSH ssh_config fájlból",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "Eltávolítja a másolatjelölést erről a csoportról és mindenről, ami benne van (csoport: {{groups}}, szerver: {{servers}})."
   },
   "management": {
-    "emptyState": "Válasszon ki egy csoportot vagy szervert balra, vagy hozzon létre újat a(z) \"{{addGroup}}\"/\"{{addServer}}\" gombbal.",
+    "emptyState": "Válasszon ki egy csoportot vagy szervert balra, vagy hozzon létre újat a „+” gombokkal.",
     "back": "Vissza"
   },
   "groupForm": {

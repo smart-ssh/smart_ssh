@@ -137,8 +137,10 @@
     "close": "Chiudi"
   },
   "sidebar": {
-    "addGroup": "+ Gruppo",
-    "addServer": "+ Server",
+    "addGroup": "Nuovo gruppo",
+    "addServer": "Nuovo server",
+    "addTo": "Aggiungi a {{name}}",
+    "addTopLevel": "Aggiungi al livello superiore",
     "empty": "Ancora nulla di creato.",
     "importSshConfig": "Importa …",
     "importSshConfigHint": "Importa server da un file ssh_config di OpenSSH",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "Rimuove il contrassegno di copia da questo gruppo e da tutto il suo contenuto (gruppi: {{groups}}, server: {{servers}})."
   },
   "management": {
-    "emptyState": "Selezioni un gruppo o un server a sinistra, oppure crei qualcosa di nuovo con \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Selezioni un gruppo o un server a sinistra, oppure crei qualcosa di nuovo con i pulsanti «+».",
     "back": "Indietro"
   },
   "groupForm": {

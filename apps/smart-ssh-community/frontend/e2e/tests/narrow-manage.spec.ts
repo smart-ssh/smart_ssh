@@ -107,6 +107,24 @@ test.describe("narrow Manage area @phone", () => {
     await expect.poll(() => app.calls("move_server_to_group")).toHaveLength(1);
   });
 
+  test("each group row has an always-visible + that opens the bottom-sheet menu; ⋯ still works", async ({ app }) => {
+    await app.launch(populated());
+    const page = app.page;
+    await openManage(app);
+    const plus = page.getByRole("button", { name: "Add to Lab", exact: true });
+    await expectUsable(plus);
+    await plus.click();
+    const menu = page.getByRole("menu", { name: "Add to Lab" });
+    await expect(menu).toHaveAttribute("data-narrow", "true");
+    await expectNoSeriousA11yViolations(page, "narrow + menu");
+    await captureScreen(page, "manage-narrow-add-menu");
+    await menu.getByRole("menuitem", { name: "New server", exact: true }).click();
+    await expect(page.getByLabel("Group", { exact: true })).toHaveValue("g-lab");
+    await back(app).click();
+    await page.getByRole("button", { name: "Move “Lab” to…", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+  });
+
   test("group form, import and export fit", async ({ app }) => {
     await app.launch({ ...populated(), commands: { preview_ssh_config_import: { result: IMPORT_PREVIEW } }, groups: [...populated().groups!, group({ id: "g-x", name: "Group with a very long name ".repeat(4) })] });
     const page = app.page;

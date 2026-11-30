@@ -137,8 +137,10 @@
     "close": "Zamknij"
   },
   "sidebar": {
-    "addGroup": "+ Grupa",
-    "addServer": "+ Serwer",
+    "addGroup": "Nowa grupa",
+    "addServer": "Nowy serwer",
+    "addTo": "Dodaj do {{name}}",
+    "addTopLevel": "Dodaj na najwyższym poziomie",
     "empty": "Nic jeszcze nie utworzono.",
     "importSshConfig": "Importuj …",
     "importSshConfigHint": "Importuj serwery z pliku ssh_config OpenSSH",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "Usuwa oznaczenie kopii z tej grupy i wszystkiego, co w niej jest (grupy: {{groups}}, serwery: {{servers}})."
   },
   "management": {
-    "emptyState": "Wybierz grupę lub serwer po lewej albo utwórz coś nowego przez „{{addGroup}}”/„{{addServer}}”.",
+    "emptyState": "Wybierz grupę lub serwer po lewej albo utwórz coś nowego przyciskami „+”.",
     "back": "Wstecz"
   },
   "groupForm": {

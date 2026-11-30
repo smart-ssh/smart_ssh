@@ -137,8 +137,10 @@
     "close": "Stäng"
   },
   "sidebar": {
-    "addGroup": "+ Grupp",
-    "addServer": "+ Server",
+    "addGroup": "Ny grupp",
+    "addServer": "Ny server",
+    "addTo": "Lägg till i {{name}}",
+    "addTopLevel": "Lägg till på översta nivån",
     "empty": "Inget skapat ännu.",
     "importSshConfig": "Importera …",
     "importSshConfigHint": "Importera servrar från en OpenSSH-ssh_config-fil",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "Tar bort kopiamarkeringen från den här gruppen och allt i den (grupper: {{groups}}, servrar: {{servers}})."
   },
   "management": {
-    "emptyState": "Välj en grupp eller server till vänster, eller skapa något nytt via \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Välj en grupp eller server till vänster, eller skapa något nytt med \"+\"-knapparna.",
     "back": "Tillbaka"
   },
   "groupForm": {

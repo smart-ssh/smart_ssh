@@ -137,8 +137,10 @@
     "close": "Zavřít"
   },
   "sidebar": {
-    "addGroup": "+ Skupina",
-    "addServer": "+ Server",
+    "addGroup": "Nová skupina",
+    "addServer": "Nový server",
+    "addTo": "Přidat do {{name}}",
+    "addTopLevel": "Přidat na nejvyšší úroveň",
     "empty": "Zatím nic nevytvořeno.",
     "importSshConfig": "Importovat …",
     "importSshConfigHint": "Importovat servery ze souboru ssh_config OpenSSH",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "Odstraní označení kopie z této skupiny a ze všeho v ní (skupiny: {{groups}}, servery: {{servers}})."
   },
   "management": {
-    "emptyState": "Vyberte vlevo skupinu nebo server, nebo vytvořte něco nového pomocí „{{addGroup}}“/„{{addServer}}“.",
+    "emptyState": "Vyberte vlevo skupinu nebo server, nebo vytvořte něco nového tlačítky „+“.",
     "back": "Zpět"
   },
   "groupForm": {
