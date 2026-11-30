@@ -207,6 +207,15 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     list_known_tags: () => [...new Set(model.servers.flatMap((s) => s.tags))].sort(),
     explain_confirmation: () => ({ segments: [], suggestions: [] }),
     create_quick_rules_batch: () => [],
+    // Issue #1620: like the real command, a copy with a fresh id in the same group.
+    duplicate_server: ({ sourceId, name }) => {
+      const source = findServer(sourceId);
+      if (source.isLocal) throw commandError("The local pseudo-server cannot be duplicated", "SERVER_LOCAL_NOT_DUPLICABLE");
+      const copy = { ...source, id: freshId("s-copy"), name: String(name).trim(), tags: [...source.tags] };
+      model.servers.push(copy);
+      persist();
+      return copy;
+    },
     move_server_to_group: ({ id, groupId }) => {
       findServer(id).groupId = (groupId as string | null) ?? null;
       persist();

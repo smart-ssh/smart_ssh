@@ -98,13 +98,26 @@ test.describe("narrow Manage area @phone", () => {
     await app.launch(populated());
     const page = app.page;
     await openManage(app);
-    await page.getByRole("button", { name: "Move “standalone” to…", exact: true }).click();
+    await page.getByRole("button", { name: "Actions for “standalone”", exact: true }).click();
+    const menu = page.getByRole("menu", { name: "Actions for “standalone”" });
+    await expect(menu.getByRole("menuitem")).toHaveText(["Duplicate", "Move to…"]);
+    await menu.getByRole("menuitem", { name: "Move to…", exact: true }).click();
     await expect(page.getByRole("dialog").getByRole("button", { name: /top level/ })).toBeDisabled();
     await expect(page.getByRole("dialog").getByText("current")).toHaveCount(1);
     await expectNoSeriousA11yViolations(page, "narrow move-to");
     await captureScreen(page, "manage-narrow-move-to");
     await page.getByRole("dialog").getByRole("button", { name: /Lab/ }).click();
     await expect.poll(() => app.calls("move_server_to_group")).toHaveLength(1);
+  });
+
+  test("Duplicate from a server row's ⋯ menu copies it and opens the copy", async ({ app }) => {
+    await app.launch(populated());
+    const page = app.page;
+    await openManage(app);
+    await page.getByRole("button", { name: "Actions for “standalone”", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Duplicate", exact: true }).click();
+    await expect(page.getByRole("heading", { name: /standalone \(copy\)/i })).toBeVisible();
+    await expect.poll(() => app.calls("duplicate_server")).toHaveLength(1);
   });
 
   test("each group row has an always-visible + that opens the bottom-sheet menu; ⋯ still works", async ({ app }) => {

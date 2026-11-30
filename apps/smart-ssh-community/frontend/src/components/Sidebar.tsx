@@ -51,6 +51,8 @@ interface SidebarProps {
   onMove: (item: DragItem, target: DropTarget) => void;
   /** Spec 0103 §3a: a copy entry was kept as a regular entry — reload the tree. */
   onKeptAsRegular?: () => void;
+  /** Issue #1620: "Duplicate" from a server row's menu. */
+  onDuplicate?: (serverId: string) => void;
   /** Issue #1368: collapsed groups, kept by the caller so the state survives
    * leaving the Manage view (shared with the Connect tree). Without it the
    * sidebar keeps its own state. */
@@ -118,6 +120,7 @@ export function Sidebar({
   onExportSshConfig,
   onMove,
   onKeptAsRegular,
+  onDuplicate,
   collapsedGroupIds,
   onToggleGroup,
 }: SidebarProps) {
@@ -197,17 +200,30 @@ export function Sidebar({
     },
     { touchDrag: !narrow },
   );
-  const moreButton = (item: DragItem) => (
-    <Button
-      variant="ghost"
-      onClick={() => setMoveItem(item)}
-      title={t("treeDrag.moveTo", { name: item.label })}
-      aria-label={t("treeDrag.moveTo", { name: item.label })}
-      className="mr-1 min-h-11 min-w-11 shrink-0"
-    >
-      <Icon name="more" />
-    </Button>
-  );
+  // Issue #1620: a server's "⋯" opens a menu (Duplicate, Move to…); a group's
+  // opens the "Move to…" dialog directly.
+  const moreButton = (item: DragItem) => {
+    const label =
+      item.kind === "server"
+        ? t("treeDrag.actionsFor", { name: item.label })
+        : t("treeDrag.moveTo", { name: item.label });
+    return (
+      <Button
+        variant="ghost"
+        onClick={(e) =>
+          item.kind === "server"
+            ? toggleTreeMenu(e, { kind: "server", id: item.id, name: item.label })
+            : setMoveItem(item)
+        }
+        title={label}
+        aria-label={label}
+        {...(item.kind === "server" ? { "aria-haspopup": "menu" as const } : {})}
+        className="mr-1 min-h-11 min-w-11 shrink-0"
+      >
+        <Icon name="more" />
+      </Button>
+    );
+  };
   const dropKind = drag?.target ? classifyDrop(drag.item, drag.target, groups, servers) : null;
   const highlightFor = (target: DropTarget) =>
     drag?.target &&
@@ -505,6 +521,19 @@ export function Sidebar({
             ? {}
             : handlersFor({ kind: "server", id: server.id, label: server.name }))}
           onClick={() => onSelect({ kind: "server", id: server.id })}
+          onContextMenu={
+            server.isLocal
+              ? undefined
+              : (e) => {
+                  e.preventDefault();
+                  const fromKeyboard = e.clientX === 0 && e.clientY === 0;
+                  openTreeMenu(
+                    { kind: "server", id: server.id, name: server.name },
+                    fromKeyboard ? e.currentTarget : { x: e.clientX, y: e.clientY },
+                    null,
+                  );
+                }
+          }
           title={server.name}
           className={`${ROW_BASE} ${padFor(depth)} ${selected ? SELECTED_ROW : "text-fg-muted"}`}
         >
@@ -666,6 +695,15 @@ export function Sidebar({
           returnFocusTo={treeMenu.opener ? () => treeMenu.opener : undefined}
           onNewServer={(groupId) => onSelect({ kind: "newServer", groupId })}
           onNewGroup={(parentId) => onSelect({ kind: "newGroup", parentId })}
+          onDuplicate={(id) => onDuplicate?.(id)}
+          onMoveTo={
+            narrow && treeMenu.target.kind === "server"
+              ? (id) => {
+                  const name = treeMenu.target.kind === "server" ? treeMenu.target.name : "";
+                  setMoveItem({ kind: "server", id, label: name });
+                }
+              : undefined
+          }
         />
       )}
       {moveItem && (

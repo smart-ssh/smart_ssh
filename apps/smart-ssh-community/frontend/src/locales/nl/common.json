@@ -156,7 +156,9 @@
     "current": "huidig",
     "hintGroup": "→ naar deze groep verplaatsen",
     "hintCycle": "Een groep kan niet naar een eigen subgroep worden verplaatst",
-    "moveTo": "“{{name}}” verplaatsen naar…"
+    "moveTo": "“{{name}}” verplaatsen naar…",
+    "actionsFor": "Acties voor “{{name}}”",
+    "moveToEntry": "Verplaatsen naar…"
   },
   "copyMarker": {
     "badge": "Kopie",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Verbinden",
     "connectSaveFirst": "Sla eerst je wijzigingen op",
+    "duplicate": "Dupliceren",
+    "duplicateSaveFirst": "Eerst opslaan",
+    "copyName": "{{name}} (kopie)",
+    "copyNameN": "{{name}} (kopie {{n}})",
     "hostKeys": {
       "title": "Hostsleutels",
       "none": "Nog geen hostsleutel opgeslagen. Deze wordt bij de eerste verbinding opgeslagen."

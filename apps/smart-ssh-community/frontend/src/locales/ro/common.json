@@ -156,7 +156,9 @@
     "current": "curent",
     "hintGroup": "→ mută în acest grup",
     "hintCycle": "Un grup nu poate fi mutat în propriul subgrup",
-    "moveTo": "Mută „{{name}}” în…"
+    "moveTo": "Mută „{{name}}” în…",
+    "actionsFor": "Acțiuni pentru „{{name}}”",
+    "moveToEntry": "Mută în…"
   },
   "copyMarker": {
     "badge": "Copie",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Conectare",
     "connectSaveFirst": "Salvați mai întâi modificările",
+    "duplicate": "Duplică",
+    "duplicateSaveFirst": "Salvați mai întâi",
+    "copyName": "{{name}} (copie)",
+    "copyNameN": "{{name}} (copie {{n}})",
     "hostKeys": {
       "title": "Chei de host",
       "none": "Nicio cheie de host stocată încă. Se stochează la prima conectare."

@@ -156,7 +156,9 @@
     "current": "현재",
     "hintGroup": "→ 이 그룹으로 이동",
     "hintCycle": "그룹을 자신의 하위 그룹으로 이동할 수 없습니다",
-    "moveTo": "“{{name}}” 이동 위치…"
+    "moveTo": "“{{name}}” 이동 위치…",
+    "actionsFor": "“{{name}}” 작업",
+    "moveToEntry": "이동…"
   },
   "copyMarker": {
     "badge": "사본",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "연결",
     "connectSaveFirst": "먼저 변경 사항을 저장하세요",
+    "duplicate": "복제",
+    "duplicateSaveFirst": "먼저 저장하세요",
+    "copyName": "{{name}} (복사본)",
+    "copyNameN": "{{name}} (복사본 {{n}})",
     "hostKeys": {
       "title": "호스트 키",
       "none": "저장된 호스트 키가 아직 없습니다. 처음 연결할 때 저장됩니다."

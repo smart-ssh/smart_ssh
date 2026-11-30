@@ -45,6 +45,7 @@ const servers = [
 function renderSidebar(selection: Selection | null = null) {
   const onMove = vi.fn();
   const onSelect = vi.fn();
+  const onDuplicate = vi.fn();
   render(
     <I18nextProvider i18n={testI18n}>
       <Sidebar
@@ -55,10 +56,11 @@ function renderSidebar(selection: Selection | null = null) {
         onImportSshConfig={vi.fn()}
         onExportSshConfig={vi.fn()}
         onMove={onMove}
+        onDuplicate={onDuplicate}
       />
     </I18nextProvider>,
   );
-  return { onMove, onSelect };
+  return { onMove, onSelect, onDuplicate };
 }
 
 const row = (text: string) => screen.getByText(new RegExp(text)) as HTMLElement;
@@ -211,9 +213,18 @@ describe('Sidebar "+" menus (issue #1619)', () => {
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "newServer", groupId: "g-web" });
   });
 
-  it("a right-click on a server row shows no menu yet", () => {
-    renderSidebar();
+  it("a right-click on a server row opens a menu with Duplicate only (issue #1620)", () => {
+    const { onDuplicate } = renderSidebar();
     fireEvent.contextMenu(screen.getByRole("treeitem", { name: /prod-1/ }), { clientX: 30, clientY: 40 });
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([testI18n.t("serverForm.duplicate")]);
+    fireEvent.click(screen.getByRole("menuitem", { name: testI18n.t("serverForm.duplicate") }));
+    expect(onDuplicate).toHaveBeenCalledWith("s-prod");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("a right-click on the local server row shows no menu", () => {
+    renderSidebar();
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: /Localhost/ }), { clientX: 30, clientY: 40 });
     expect(screen.queryByRole("menu")).toBeNull();
   });
 

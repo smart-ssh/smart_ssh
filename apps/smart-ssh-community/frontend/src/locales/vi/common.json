@@ -156,7 +156,9 @@
     "current": "hiện tại",
     "hintGroup": "→ chuyển vào nhóm này",
     "hintCycle": "Không thể chuyển một nhóm vào nhóm con của chính nó",
-    "moveTo": "Di chuyển “{{name}}” tới…"
+    "moveTo": "Di chuyển “{{name}}” tới…",
+    "actionsFor": "Thao tác cho “{{name}}”",
+    "moveToEntry": "Di chuyển đến…"
   },
   "copyMarker": {
     "badge": "Bản sao",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Kết nối",
     "connectSaveFirst": "Hãy lưu thay đổi trước",
+    "duplicate": "Nhân bản",
+    "duplicateSaveFirst": "Hãy lưu trước",
+    "copyName": "{{name}} (bản sao)",
+    "copyNameN": "{{name}} (bản sao {{n}})",
     "hostKeys": {
       "title": "Khóa máy chủ",
       "none": "Chưa lưu khóa máy chủ nào. Khóa sẽ được lưu ở lần kết nối đầu tiên."

@@ -43,6 +43,23 @@ test.describe("server tree", () => {
     await expect(folderBlock(page, labRow).getByRole("treeitem", { name: "standalone", exact: true })).toBeVisible();
   });
 
+  test("Duplicate from the server form and the right-click menu adds the copies and opens them", async ({ app }) => {
+    const page = app.page;
+    await page.getByRole("treeitem", { name: "standalone", exact: true }).click();
+    await expect(page.getByTestId("server-form")).toBeVisible();
+    await page.getByTestId("server-duplicate").click();
+    await expect(page.getByRole("treeitem", { name: "standalone (copy)", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("heading", { name: /standalone \(copy\)/i })).toBeVisible();
+
+    await page.getByRole("treeitem", { name: "standalone", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Duplicate", exact: true }).click();
+    await expect(page.getByRole("treeitem", { name: "standalone (copy 2)", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect.poll(() => app.calls("duplicate_server").then((c) => c.map((x) => x.args))).toEqual([
+      { sourceId: "s-loose", name: "standalone (copy)" },
+      { sourceId: "s-loose", name: "standalone (copy 2)" },
+    ]);
+  });
+
   test("a new server created from a group's + menu starts in that folder", async ({ app }) => {
     const page = app.page;
     await page.getByRole("button", { name: "Add to Lab", exact: true }).click();
