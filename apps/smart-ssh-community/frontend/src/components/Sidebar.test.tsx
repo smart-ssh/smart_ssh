@@ -240,6 +240,55 @@ describe('Sidebar "+" menus (issue #1619)', () => {
     expect(screen.queryByRole("menu")).toBeNull();
     expect(button).toHaveFocus();
   });
+
+  describe("re-targeting an open menu (issue #1624)", () => {
+    /** Opens the menu from Prod's +, moves focus off the first entry. */
+    function openFromProd() {
+      renderSidebar();
+      fireEvent.click(plus("Prod"));
+      fireEvent.keyDown(entry("addServer"), { key: "ArrowDown" });
+      expect(entry("addGroup")).toHaveFocus();
+    }
+
+    it("another group's + focuses the first entry; Escape returns to that +", () => {
+      openFromProd();
+      const second = plus("Web");
+      second.focus();
+      fireEvent.click(second);
+      expect(entry("addServer")).toHaveFocus();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(second).toHaveFocus();
+    });
+
+    it("the header + does the same", () => {
+      openFromProd();
+      const header = screen.getByRole("button", {
+        name: testI18n.t("sidebar.addTopLevel"),
+      });
+      header.focus();
+      fireEvent.click(header);
+      expect(entry("addServer")).toHaveFocus();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(header).toHaveFocus();
+    });
+
+    it("a right-click on another group focuses the first entry of the new menu", () => {
+      openFromProd();
+      fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^Web/ }), {
+        clientX: 30,
+        clientY: 40,
+      });
+      expect(entry("addServer")).toHaveFocus();
+    });
+
+    it("clicking the same + again still closes the menu", () => {
+      renderSidebar();
+      fireEvent.click(plus("Prod"));
+      fireEvent.click(plus("Prod"));
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+  });
 });
 
 describe("Sidebar tree entries are keyboard-operable (issue #112)", () => {
