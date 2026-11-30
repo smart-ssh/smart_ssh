@@ -155,10 +155,43 @@ describe("ManagementView: Duplicate (issue #1620)", () => {
     expect(screen.getAllByRole("treeitem")).toHaveLength(2);
   });
 
+  it("narrow: a failed Duplicate from the ⋯ menu shows the message with the list", async () => {
+    setNarrow();
+    vi.mocked(duplicateServer).mockRejectedValue({ message: "boom", code: "STORE_FAILED" });
+    renderView();
+    fireEvent.click(
+      await screen.findByRole("button", { name: testI18n.t("treeDrag.actionsFor", { name: "web-1" }) }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: DUPLICATE }));
+    await screen.findByText(/\S/, { selector: "p.text-danger-fg" });
+    expect(screen.getByRole("button", { name: testI18n.t("treeDrag.actionsFor", { name: "web-1" }) })).toBeInTheDocument();
+  });
+
+  it("a second Duplicate while the first is pending is ignored", async () => {
+    let release!: () => void;
+    vi.mocked(duplicateServer).mockImplementation(
+      (_sourceId, name) =>
+        new Promise((resolve) => {
+          release = () => {
+            const copy = server("copy-1", name);
+            SERVERS = [...SERVERS, copy];
+            resolve(copy);
+          };
+        }),
+    );
+    renderView();
+    await openServer("web-1");
+    fireEvent.click(duplicateButton());
+    fireEvent.click(duplicateButton());
+    expect(duplicateServer).toHaveBeenCalledTimes(1);
+    release();
+    await screen.findByText(testI18n.t("serverForm.titleExisting", { name: "web-1 (copy)" }));
+  });
+
   it("is not offered for the local server or the new-server form", async () => {
     renderView();
     fireEvent.click(await screen.findByRole("treeitem", { name: /Localhost/ }));
-    await screen.findByTestId("local-server-form").catch(() => null);
+    await screen.findByText(testI18n.t("serverForm.localHint"));
     expect(screen.queryByTestId("server-duplicate")).toBeNull();
     fireEvent.click(screen.getByTestId("tree-add-top"));
     fireEvent.click(screen.getByRole("menuitem", { name: testI18n.t("sidebar.addServer") }));

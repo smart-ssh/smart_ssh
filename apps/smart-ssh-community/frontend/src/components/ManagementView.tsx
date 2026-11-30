@@ -147,9 +147,13 @@ export function ManagementView({
 
   /** Issue #1620: copy a saved server into its group right away, select the
    * copy and open its form. On failure only the message appears. */
+  const duplicating = useRef(false);
   const handleDuplicate = async (sourceId: string) => {
+    // A second request while one is pending would pick the same "(copy)" name.
+    if (duplicating.current) return;
     const source = servers.find((s) => s.id === sourceId);
     if (!source || source.isLocal) return;
+    duplicating.current = true;
     setError(null);
     try {
       const copy = await duplicateServer(sourceId, copyName(t, source, servers));
@@ -157,6 +161,8 @@ export function ManagementView({
       selectManually({ kind: "server", id: copy.id });
     } catch (err) {
       setError(commandErrorText(t, err));
+    } finally {
+      duplicating.current = false;
     }
   };
 
@@ -217,9 +223,10 @@ export function ManagementView({
       {showList && (
       <div
         ref={listRef}
-        className="flex min-h-0 min-w-0 shrink-0 narrow:flex-1"
+        className="flex min-h-0 min-w-0 shrink-0 narrow:flex-1 narrow:flex-col"
         onClickCapture={narrow ? rememberListScroll : undefined}
       >
+      {narrow && !selection && error && <p className="p-4 text-sm text-danger-fg">{error}</p>}
       <Sidebar
         groups={groups}
         servers={servers}
