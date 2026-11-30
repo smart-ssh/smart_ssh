@@ -388,8 +388,37 @@ mod tests {
                 assert_eq!(secret(&creds, &new_ref), Some(format!("v-{slot}")));
             }
             let copy = store.get_server(&new_id).await.unwrap();
-            if let AuthMethod::IdentityFile { path, .. } = &copy.auth {
-                assert_eq!(path, "~/.ssh/id");
+            let n = |slot: &str| credential_ref(new_id, slot);
+            let expected_auth = match &auth {
+                AuthMethod::Password { .. } => AuthMethod::Password {
+                    credential_ref: n("password"),
+                },
+                AuthMethod::PrivateKey { .. } => AuthMethod::PrivateKey {
+                    credential_ref: n("private_key"),
+                    passphrase_ref: Some(n("passphrase")),
+                },
+                AuthMethod::Certificate { .. } => AuthMethod::Certificate {
+                    cert_ref: n("certificate"),
+                    key_ref: n("certificate_key"),
+                },
+                AuthMethod::IdentityFile { path, .. } => AuthMethod::IdentityFile {
+                    path: path.clone(),
+                    passphrase_ref: Some(n("passphrase")),
+                },
+                other => other.clone(),
+            };
+            assert_eq!(copy.auth, expected_auth);
+            // Deleting the copy's credentials leaves the source's intact.
+            for r in &crate::server_credentials::all_server_secret_refs(new_id) {
+                creds.delete(r).unwrap();
+            }
+            for slot in &slots {
+                assert_eq!(secret(&creds, &n(slot)), None);
+                assert_eq!(
+                    secret(&creds, &credential_ref(id, slot)),
+                    Some(format!("v-{slot}"))
+                );
+                creds.set(&n(slot), format!("v-{slot}").into()).unwrap();
             }
             // Changing the copy leaves the source alone, and vice versa.
             creds
@@ -410,6 +439,10 @@ mod tests {
                 secret(&creds, &credential_ref(new_id, slots[0])),
                 Some("changed".to_string())
             );
+            // The copy's refs still resolve after the source's secrets are gone.
+            for slot in &slots[1..] {
+                assert_eq!(secret(&creds, &n(slot)), Some(format!("v-{slot}")));
+            }
         }
     }
 
