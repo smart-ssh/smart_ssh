@@ -6,7 +6,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getServer } from "../api/api";
 import { testI18n } from "../testI18n";
 import type { GroupDto, ServerDto } from "../api/types";
 import { ManagementView } from "./ManagementView";
@@ -101,11 +100,17 @@ function groupSelect(): HTMLSelectElement {
   return select as HTMLSelectElement;
 }
 
-const sidebarRow = (text: string) => screen.getByText(new RegExp(`^${text}$`));
-const addServer = () =>
-  fireEvent.click(screen.getByRole("button", { name: testI18n.t("sidebar.addServer") }));
-const addGroup = () =>
-  fireEvent.click(screen.getByRole("button", { name: testI18n.t("sidebar.addGroup") }));
+/** Opens the "+" menu of a group row (or the header's, with `null`) and picks an entry. */
+const addVia = (groupName: string | null, entry: "addServer" | "addGroup") => {
+  const button =
+    groupName === null
+      ? screen.getByTestId("tree-add-top")
+      : screen.getByRole("button", { name: testI18n.t("sidebar.addTo", { name: groupName }) });
+  fireEvent.click(button);
+  fireEvent.click(screen.getByRole("menuitem", { name: testI18n.t(`sidebar.${entry}`) }));
+};
+const addServer = (groupName: string | null) => addVia(groupName, "addServer");
+const addGroup = (groupName: string | null) => addVia(groupName, "addGroup");
 const nameInput = () => screen.getByLabelText(testI18n.t("common.name")) as HTMLInputElement;
 
 describe("ManagementView: new items in the current folder (issue #49)", () => {
@@ -113,12 +118,11 @@ describe("ManagementView: new items in the current folder (issue #49)", () => {
     void testI18n.changeLanguage("de");
   });
 
-  it("+ Server with a folder selected preselects that folder, shown with its path", async () => {
+  it("+ Server in a group's menu preselects that folder, shown with its path", async () => {
     renderView();
     await screen.findByText(/Web$/);
 
-    fireEvent.click(sidebarRow("Web"));
-    addServer();
+    addServer("Web");
 
     await screen.findByText(testI18n.t("serverForm.titleNew"));
     const select = groupSelect();
@@ -137,38 +141,24 @@ describe("ManagementView: new items in the current folder (issue #49)", () => {
     expect(groupSelect().value).toBe("g-prod");
   });
 
-  it("+ Server with a server selected preselects that server's folder", async () => {
-    vi.mocked(getServer).mockResolvedValue(SERVERS[0]);
-    renderView();
-    await screen.findByText(/web-1$/);
-
-    fireEvent.click(sidebarRow("web-1"));
-    addServer();
-
-    await screen.findByText(testI18n.t("serverForm.titleNew"));
-    expect(groupSelect().value).toBe("g-web");
-  });
-
-  it("+ Server and + Group with nothing selected preselect no folder", async () => {
+  it("the header's + menu preselects no folder", async () => {
     renderView();
     await screen.findByText(/Web$/);
 
-    addServer();
+    addServer(null);
     await screen.findByText(testI18n.t("serverForm.titleNew"));
     expect(groupSelect().value).toBe("");
 
-    // Ein offenes Neu-Formular trägt seine (leere) Vorgabe weiter.
-    addGroup();
+    addGroup(null);
     await screen.findByText(testI18n.t("groupForm.titleNew"));
     expect(groupSelect().value).toBe("");
   });
 
-  it("+ Group with a folder selected preselects it as the parent", async () => {
+  it("+ Group in a group's menu preselects it as the parent", async () => {
     renderView();
     await screen.findByText(/Web$/);
 
-    fireEvent.click(sidebarRow("Prod"));
-    addGroup();
+    addGroup("Prod");
 
     await screen.findByText(testI18n.t("groupForm.titleNew"));
     expect(groupSelect().value).toBe("g-prod");
@@ -185,8 +175,7 @@ describe("ManagementView: new items in the current folder (issue #49)", () => {
     const { rerender } = renderView();
     await screen.findByText(/Web$/);
 
-    fireEvent.click(sidebarRow("Web"));
-    addServer();
+    addServer("Web");
     await screen.findByText(testI18n.t("serverForm.titleNew"));
     fireEvent.change(nameInput(), { target: { value: "typed-name" } });
 
@@ -202,7 +191,7 @@ describe("ManagementView: new items in the current folder (issue #49)", () => {
     expect(groupSelect().value).toBe("g-web");
 
     // Ein neues „+ Server" beginnt ein frisches Formular, in derselben Gruppe.
-    addServer();
+    addServer("Web");
     await waitFor(() => expect(nameInput().value).toBe(""));
     expect(groupSelect().value).toBe("g-web");
   });

@@ -137,8 +137,10 @@
     "close": "Închide"
   },
   "sidebar": {
-    "addGroup": "+ Grup",
-    "addServer": "+ Server",
+    "addGroup": "Grup nou",
+    "addServer": "Server nou",
+    "addTo": "Adaugă în {{name}}",
+    "addTopLevel": "Adaugă la nivelul superior",
     "empty": "Nimic creat încă.",
     "importSshConfig": "Importă …",
     "importSshConfigHint": "Importă servere dintr-un fișier OpenSSH ssh_config",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "Elimină marcajul de copie de la acest grup și de la tot ce conține (grupuri: {{groups}}, servere: {{servers}})."
   },
   "management": {
-    "emptyState": "Selectați un grup sau un server din stânga ori creați ceva nou prin „{{addGroup}}”/„{{addServer}}”.",
+    "emptyState": "Selectați un grup sau un server din stânga ori creați ceva nou cu butoanele „+”.",
     "back": "Înapoi"
   },
   "groupForm": {

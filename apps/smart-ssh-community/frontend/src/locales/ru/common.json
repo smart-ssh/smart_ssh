@@ -137,8 +137,10 @@
     "close": "Закрыть"
   },
   "sidebar": {
-    "addGroup": "+ Группа",
-    "addServer": "+ Сервер",
+    "addGroup": "Новая группа",
+    "addServer": "Новый сервер",
+    "addTo": "Добавить в {{name}}",
+    "addTopLevel": "Добавить на верхнем уровне",
     "empty": "Пока ничего не создано.",
     "importSshConfig": "Импорт …",
     "importSshConfigHint": "Импортировать серверы из файла ssh_config OpenSSH",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "Снимает пометку копии с этой группы и со всего внутри неё (групп: {{groups}}, серверов: {{servers}})."
   },
   "management": {
-    "emptyState": "Выберите группу или сервер слева либо создайте новое через «{{addGroup}}»/«{{addServer}}».",
+    "emptyState": "Выберите группу или сервер слева либо создайте новое кнопками «+».",
     "back": "Назад"
   },
   "groupForm": {

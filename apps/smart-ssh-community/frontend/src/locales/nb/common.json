@@ -137,8 +137,10 @@
     "close": "Lukk"
   },
   "sidebar": {
-    "addGroup": "+ Gruppe",
-    "addServer": "+ Server",
+    "addGroup": "Ny gruppe",
+    "addServer": "Ny server",
+    "addTo": "Legg til i {{name}}",
+    "addTopLevel": "Legg til på øverste nivå",
     "empty": "Ingenting opprettet ennå.",
     "importSshConfig": "Importer …",
     "importSshConfigHint": "Importer servere fra en OpenSSH ssh_config-fil",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "Fjerner kopimerkingen fra denne gruppen og alt i den (grupper: {{groups}}, servere: {{servers}})."
   },
   "management": {
-    "emptyState": "Velg en gruppe eller server til venstre, eller opprett noe nytt via “{{addGroup}}”/“{{addServer}}”.",
+    "emptyState": "Velg en gruppe eller server til venstre, eller opprett noe nytt med «+»-knappene.",
     "back": "Tilbake"
   },
   "groupForm": {

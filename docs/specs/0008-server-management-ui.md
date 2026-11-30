@@ -138,14 +138,28 @@ Auswirkungen, dann das bestätigte Löschen.
   eine Gruppe oder einen Server öffnet das Bearbeiten-Formular im Hauptbereich,
   nicht in einem eigenen Dialog, damit sich beim Einrichten mehrerer Server
   bequem hin- und herwechseln lässt.
-  - **Kopfzeile:** Beschriftung „Server“ mit den Schaltflächen „+ Gruppe“ und
-    „+ Server“. **Fußzeile:** „Import …“ und „Export …“ mit Symbol. Die
+  - **Kopfzeile:** Beschriftung „Server“ mit einer Schaltfläche „+“
+    („Auf oberster Ebene hinzufügen“). **Fußzeile:** „Import …“ und „Export …“ mit Symbol. Die
     Funktionen sind unverändert.
   - **Zeilen:** Gruppen mit Pfeil, Ordnersymbol, fettem Namen und der Anzahl
     ihrer Einträge (Server und Untergruppen); Server mit Symbol und Namen in
     Festbreitenschrift, der lokale Server mit dem Abzeichen „Lokal“. Der
     ausgewählte Eintrag ist flach hervorgehoben (Akzentfläche, 1 px Rahmen);
     Untergruppen und Server hängen mit Verbindungslinien an ihrer Gruppe.
+  - **„+“-Menü:** Das „+“ der Kopfzeile und das „+“ jeder Gruppenzeile öffnen
+    ein Menü mit „Neuer Server“ und „Neue Gruppe“. Das Menü der Kopfzeile legt
+    das neue Element auf oberster Ebene an (keine Gruppe, keine übergeordnete
+    Gruppe); das Menü einer Gruppenzeile (Name „Zu <Gruppe> hinzufügen“) legt es
+    in dieser Gruppe an – das Formular öffnet sich mit dieser Gruppe als
+    Vorgabe, änderbar vor dem Speichern. Das „+“ einer Gruppenzeile ist im
+    breiten Layout auf der überfahrenen, der ausgewählten und der
+    fokussierten Zeile sichtbar, im schmalen Layout immer. Ein Klick darauf
+    wählt die Zeile nicht aus, klappt die Gruppe nicht auf oder zu und startet
+    kein Ziehen. Das Menü ist per Tastatur bedienbar (Pfeiltasten, Eingabe;
+    Escape schließt es und gibt den Fokus an das „+“ zurück); im schmalen
+    Layout erscheint es als Bogen am unteren Rand. Ein Rechtsklick auf eine
+    Gruppenzeile öffnet dasselbe Menü am Zeiger (mit der Kontextmenü-Taste an
+    der Zeile). Für Serverzeilen gibt es noch kein Kontextmenü.
   - **Gruppen auf- und zuklappen:** per Klick auf den Pfeil, mit Pfeiltaste
     rechts (aufklappen; ist sie offen, zum ersten Eintrag) und links (zuklappen;
     ist sie zu, zur übergeordneten Gruppe). Die Zeile trägt `aria-expanded`.

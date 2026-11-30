@@ -137,8 +137,10 @@
     "close": "閉じる"
   },
   "sidebar": {
-    "addGroup": "+ グループ",
-    "addServer": "+ サーバー",
+    "addGroup": "新しいグループ",
+    "addServer": "新しいサーバー",
+    "addTo": "{{name}} に追加",
+    "addTopLevel": "最上位に追加",
     "empty": "まだ何も作成されていません。",
     "importSshConfig": "インポート…",
     "importSshConfigHint": "OpenSSHのssh_configファイルからサーバーをインポートします",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "このグループとその中のすべてからコピーの印を外します（グループ: {{groups}}、サーバー: {{servers}}）。"
   },
   "management": {
-    "emptyState": "左側でグループまたはサーバーを選択するか、「{{addGroup}}」／「{{addServer}}」から新規作成してください。",
+    "emptyState": "左側でグループまたはサーバーを選択するか、「+」ボタンから新規作成してください。",
     "back": "戻る"
   },
   "groupForm": {

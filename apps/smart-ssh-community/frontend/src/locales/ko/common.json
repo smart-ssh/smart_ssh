@@ -137,8 +137,10 @@
     "close": "닫기"
   },
   "sidebar": {
-    "addGroup": "+ 그룹",
-    "addServer": "+ 서버",
+    "addGroup": "새 그룹",
+    "addServer": "새 서버",
+    "addTo": "{{name}}에 추가",
+    "addTopLevel": "최상위에 추가",
     "empty": "아직 만든 항목이 없습니다.",
     "importSshConfig": "가져오기 …",
     "importSshConfigHint": "OpenSSH ssh_config 파일에서 서버 가져오기",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "이 그룹과 그 안의 모든 항목에서 사본 표시를 제거합니다(그룹: {{groups}}, 서버: {{servers}})."
   },
   "management": {
-    "emptyState": "왼쪽에서 그룹이나 서버를 선택하거나 \"{{addGroup}}\"/\"{{addServer}}\"로 새로 만드십시오.",
+    "emptyState": "왼쪽에서 그룹이나 서버를 선택하거나 \"+\" 버튼으로 새로 만드십시오.",
     "back": "뒤로"
   },
   "groupForm": {

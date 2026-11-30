@@ -43,10 +43,10 @@ test.describe("server tree", () => {
     await expect(folderBlock(page, labRow).getByRole("treeitem", { name: "standalone", exact: true })).toBeVisible();
   });
 
-  test("a new server created while a folder is selected starts in that folder", async ({ app }) => {
+  test("a new server created from a group's + menu starts in that folder", async ({ app }) => {
     const page = app.page;
-    await page.getByRole("treeitem", { name: "Lab", exact: true }).click();
-    await page.getByRole("button", { name: "+ Server", exact: true }).click();
+    await page.getByRole("button", { name: "Add to Lab", exact: true }).click();
+    await page.getByRole("menuitem", { name: "New server", exact: true }).click();
     // The form's "Group" field, found through its label.
     const groupField = page.getByLabel("Group", { exact: true });
     await expect(groupField).toHaveValue("g-lab");

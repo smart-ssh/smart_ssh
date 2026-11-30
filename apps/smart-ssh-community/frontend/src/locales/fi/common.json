@@ -137,8 +137,10 @@
     "close": "Sulje"
   },
   "sidebar": {
-    "addGroup": "+ Ryhmä",
-    "addServer": "+ Palvelin",
+    "addGroup": "Uusi ryhmä",
+    "addServer": "Uusi palvelin",
+    "addTo": "Lisää kohteeseen {{name}}",
+    "addTopLevel": "Lisää ylimmälle tasolle",
     "empty": "Mitään ei ole vielä luotu.",
     "importSshConfig": "Tuo …",
     "importSshConfigHint": "Tuo palvelimia OpenSSH:n ssh_config-tiedostosta",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "Poistaa kopiomerkinnän tästä ryhmästä ja kaikesta sen sisällä (ryhmiä: {{groups}}, palvelimia: {{servers}})."
   },
   "management": {
-    "emptyState": "Valitse vasemmalta ryhmä tai palvelin tai luo uusi toiminnolla \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Valitse vasemmalta ryhmä tai palvelin tai luo uusi \"+\"-painikkeilla.",
     "back": "Takaisin"
   },
   "groupForm": {

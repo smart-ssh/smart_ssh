@@ -137,8 +137,10 @@
     "close": "Kapat"
   },
   "sidebar": {
-    "addGroup": "+ Grup",
-    "addServer": "+ Sunucu",
+    "addGroup": "Yeni grup",
+    "addServer": "Yeni sunucu",
+    "addTo": "{{name}} grubuna ekle",
+    "addTopLevel": "Üst düzeye ekle",
     "empty": "Henüz bir şey oluşturulmadı.",
     "importSshConfig": "İçe aktar …",
     "importSshConfigHint": "Sunucuları bir OpenSSH ssh_config dosyasından içe aktar",
@@ -163,7 +165,7 @@
     "groupConfirmBody": "Bu gruptan ve içindeki her şeyden kopya işaretini kaldırır (grup: {{groups}}, sunucu: {{servers}})."
   },
   "management": {
-    "emptyState": "Solda bir grup veya sunucu seçin ya da \"{{addGroup}}\"/\"{{addServer}}\" ile yeni bir şey oluşturun.",
+    "emptyState": "Solda bir grup veya sunucu seçin ya da \"+\" düğmeleriyle yeni bir şey oluşturun.",
     "back": "Geri"
   },
   "groupForm": {
