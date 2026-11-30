@@ -91,7 +91,7 @@ export function ManagementView({
   }, [initialSelection]);
 
   // Issue #49: erhöht bei jeder Auswahl (auch einem erneuten Klick auf
-  // „+ Server"/„+ Gruppe" mit derselben Vorgabe) — Teil des `key` der
+  // „+"-Menü mit derselben Vorgabe) — Teil des `key` der
   // Neu-Formulare. So beginnt jedes „+" ein frisches Formular, während ein
   // offenes Formular sonst (z. B. beim Neuladen der Listen nach einem
   // Verschieben) seine Eingaben behält.
@@ -323,14 +323,9 @@ export function ManagementView({
         {!selection && !narrow && (
           // Spec 0072, Teil 3 (BL-0202): dieser Platzhaltertext stand fest
           // deutsch da und erschien so auch in der englischen Oberfläche —
-          // lag außerhalb des Dateisatzes von Spec 0069. Interpoliert die
-          // Button-Beschriftungen aus `sidebar.addGroup`/`sidebar.addServer`
-          // statt sie hier ein zweites Mal wörtlich zu führen.
+          // lag außerhalb des Dateisatzes von Spec 0069.
           <p className="p-4 text-sm text-fg-subtle">
-            {t("management.emptyState", {
-              addGroup: t("sidebar.addGroup"),
-              addServer: t("sidebar.addServer"),
-            })}
+            {t("management.emptyState")}
           </p>
         )}
       </div>

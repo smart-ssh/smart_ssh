@@ -222,16 +222,21 @@ export function Sidebar({
     target: TreeMenuTarget;
     anchor: MenuAnchor;
     opener: HTMLElement | null;
+    /** Bumped on every opening: part of the menu's `key`, so a re-targeted
+     * menu mounts fresh (focus on the first entry, Escape returns to the new opener). */
+    seq: number;
   } | null>(null);
-  const headerPlusRef = useRef<HTMLButtonElement>(null);
+  const treeMenuSeq = useRef(0);
   const openTreeMenu = (target: TreeMenuTarget, anchor: MenuAnchor, opener: HTMLElement | null) =>
-    setTreeMenu({ target, anchor, opener });
+    setTreeMenu({ target, anchor, opener, seq: ++treeMenuSeq.current });
   /** A "+" button toggles its own menu. The click must not reach the menu's
    * click-outside listener (it would close the menu opened by this click). */
   const toggleTreeMenu = (e: React.MouseEvent<HTMLButtonElement>, target: TreeMenuTarget) => {
     e.stopPropagation();
     const button = e.currentTarget;
-    setTreeMenu((open) => (open?.opener === button ? null : { target, anchor: button, opener: button }));
+    setTreeMenu((open) =>
+      open?.opener === button ? null : { target, anchor: button, opener: button, seq: ++treeMenuSeq.current },
+    );
   };
   const plusButton = (
     target: TreeMenuTarget,
@@ -555,7 +560,6 @@ export function Sidebar({
       <div className="flex min-h-12 items-center justify-between gap-2 border-b border-border px-3">
         <span className="text-label">{t("sidebar.title")}</span>
         <Button
-          ref={headerPlusRef}
           size="sm"
           variant="secondary"
           data-testid="tree-add-top"
@@ -654,6 +658,7 @@ export function Sidebar({
       </div>
       {treeMenu && (
         <ManageTreeMenu
+          key={treeMenu.seq}
           target={treeMenu.target}
           anchor={treeMenu.anchor}
           narrow={narrow}
