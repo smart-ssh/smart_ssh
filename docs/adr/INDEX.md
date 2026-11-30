@@ -167,3 +167,4 @@
 | 0161 | No activity record in the core | Accepted | [0161-no-activity-record-in-the-core.md](0161-no-activity-record-in-the-core.md) |
 | 0162 | Filter parser: shell lexing of escapes, comments and line continuations | Accepted | [0162-filter-shell-lexing-escapes-comments.md](0162-filter-shell-lexing-escapes-comments.md) |
 | 0163 | License change Apache-2.0 → GPL-3.0-only | Accepted | [0163-license-change-gpl-3-0-only.md](0163-license-change-gpl-3-0-only.md) |
+| 0164 | ONNX Runtime license texts are committed, not taken from a crate | Accepted | [0164-onnx-runtime-license-texts-committed.md](0164-onnx-runtime-license-texts-committed.md) |
