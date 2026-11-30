@@ -52,6 +52,26 @@ test.describe("server tree", () => {
     await expect(groupField).toHaveValue("g-lab");
   });
 
+  test("a group's + button is hidden when idle and shows on hover, selection and focus", async ({ app }) => {
+    const page = app.page;
+    const plus = page.getByRole("button", { name: "Add to Lab", exact: true });
+    const labRow = page.getByRole("treeitem", { name: "Lab", exact: true });
+    const other = page.getByRole("treeitem", { name: "standalone", exact: true });
+    await expect(plus).toHaveCSS("opacity", "0");
+    await labRow.hover();
+    await expect(plus).toHaveCSS("opacity", "1");
+    await other.hover();
+    await expect(plus).toHaveCSS("opacity", "0");
+    await labRow.click();
+    await other.hover();
+    await expect(plus).toHaveCSS("opacity", "1");
+    await other.click();
+    await page.mouse.move(0, 0);
+    await expect(plus).toHaveCSS("opacity", "0");
+    await plus.focus();
+    await expect(plus).toHaveCSS("opacity", "1");
+  });
+
   test("a folder collapses and expands by chevron and by Left/Right, and its tree stays a tree", async ({ app }) => {
     const page = app.page;
     const lab = page.getByRole("treeitem", { name: "Lab", exact: true });

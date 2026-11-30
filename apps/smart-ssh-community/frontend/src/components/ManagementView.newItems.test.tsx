@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { testI18n } from "../testI18n";
 import type { GroupDto, ServerDto } from "../api/types";
 import { ManagementView } from "./ManagementView";
+import { createGroup, createServer } from "../api/api";
 import type { Selection } from "./Sidebar";
 
 function group(id: string, name: string, parentId: string | null): GroupDto {
@@ -194,5 +195,38 @@ describe("ManagementView: new items in the current folder (issue #49)", () => {
     addServer("Web");
     await waitFor(() => expect(nameInput().value).toBe(""));
     expect(groupSelect().value).toBe("g-web");
+  });
+
+  it("saving from a group's + → New server creates the server in that group", async () => {
+    vi.mocked(createServer).mockResolvedValue("s-new");
+    renderView();
+    await screen.findByText(/Web$/);
+    addServer("Web");
+    await screen.findByText(testI18n.t("serverForm.titleNew"));
+    fireEvent.change(nameInput(), { target: { value: "fresh" } });
+    fireEvent.change(screen.getByLabelText(testI18n.t("serverForm.host")), {
+      target: { value: "fresh.invalid" },
+    });
+    fireEvent.change(screen.getByLabelText(testI18n.t("serverForm.username")), {
+      target: { value: "root" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: testI18n.t("common.create") }));
+    await waitFor(() => expect(createServer).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createServer).mock.calls[0][0]).toMatchObject({
+      name: "fresh",
+      groupId: "g-web",
+    });
+  });
+
+  it("saving from a group's + → New group creates a nested group", async () => {
+    vi.mocked(createGroup).mockResolvedValue("g-new");
+    renderView();
+    await screen.findByText(/Web$/);
+    addGroup("Prod");
+    await screen.findByText(testI18n.t("groupForm.titleNew"));
+    fireEvent.change(nameInput(), { target: { value: "Nested" } });
+    fireEvent.click(screen.getByRole("button", { name: testI18n.t("common.create") }));
+    await waitFor(() => expect(createGroup).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createGroup).mock.calls[0].slice(0, 2)).toEqual(["Nested", "g-prod"]);
   });
 });
