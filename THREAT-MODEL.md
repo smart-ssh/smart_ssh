@@ -263,6 +263,15 @@ pointer file only names a path and holds no secret. An instance with such an ove
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
 | Exports you save (e.g. diagnostics) | Wherever you save them | Plaintext, as you chose |
 
+**Duplicating a server** (`duplicate_server`) reads every stored secret of
+the source server and writes it under the new server's own entries, inside the
+backend; the values are never returned, logged or formatted, and the command
+returns only the server profile. It also copies the source's server-scoped
+filter rules as new rules for the copy (it only adds rules; the filter engine
+is unchanged). If a step fails, the copy's server row, secrets and rules are
+removed again and the source is untouched. It opens no network connection and
+trusts the same caller as `create_server`.
+
 Backing documents:
 
 - **Database encryption**: the whole database file is encrypted with
