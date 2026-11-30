@@ -156,7 +156,9 @@
     "current": "attuale",
     "hintGroup": "→ sposta in questo gruppo",
     "hintCycle": "Un gruppo non può essere spostato nel proprio sottogruppo",
-    "moveTo": "Sposta «{{name}}» in…"
+    "moveTo": "Sposta «{{name}}» in…",
+    "actionsFor": "Azioni per «{{name}}»",
+    "moveToEntry": "Sposta in…"
   },
   "copyMarker": {
     "badge": "Copia",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Connetti",
     "connectSaveFirst": "Salva prima le modifiche",
+    "duplicate": "Duplica",
+    "duplicateSaveFirst": "Salva prima",
+    "copyName": "{{name}} (copia)",
+    "copyNameN": "{{name}} (copia {{n}})",
     "hostKeys": {
       "title": "Chiavi host",
       "none": "Nessuna chiave host ancora memorizzata. Viene memorizzata alla prima connessione."

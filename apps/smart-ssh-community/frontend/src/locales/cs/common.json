@@ -156,7 +156,9 @@
     "current": "aktuální",
     "hintGroup": "→ přesunout do této skupiny",
     "hintCycle": "Skupinu nelze přesunout do její vlastní podskupiny",
-    "moveTo": "Přesunout „{{name}}“ do…"
+    "moveTo": "Přesunout „{{name}}“ do…",
+    "actionsFor": "Akce pro „{{name}}“",
+    "moveToEntry": "Přesunout do…"
   },
   "copyMarker": {
     "badge": "Kopie",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Připojit",
     "connectSaveFirst": "Nejprve uložte změny",
+    "duplicate": "Duplikovat",
+    "duplicateSaveFirst": "Nejprve uložte",
+    "copyName": "{{name}} (kopie)",
+    "copyNameN": "{{name}} (kopie {{n}})",
     "hostKeys": {
       "title": "Klíče hostitelů",
       "none": "Zatím není uložen žádný klíč hostitele. Uloží se při prvním připojení."

@@ -156,7 +156,9 @@
     "current": "nykyinen",
     "hintGroup": "→ siirrä tähän ryhmään",
     "hintCycle": "Ryhmää ei voi siirtää omaan aliryhmäänsä",
-    "moveTo": "Siirrä ”{{name}}” kohteeseen…"
+    "moveTo": "Siirrä ”{{name}}” kohteeseen…",
+    "actionsFor": "Toiminnot: ”{{name}}”",
+    "moveToEntry": "Siirrä kohteeseen…"
   },
   "copyMarker": {
     "badge": "Kopio",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Yhdistä",
     "connectSaveFirst": "Tallenna muutokset ensin",
+    "duplicate": "Kahdenna",
+    "duplicateSaveFirst": "Tallenna ensin",
+    "copyName": "{{name}} (kopio)",
+    "copyNameN": "{{name}} (kopio {{n}})",
     "hostKeys": {
       "title": "Isäntäavaimet",
       "none": "Isäntäavainta ei ole vielä tallennettu. Se tallennetaan ensimmäisen yhteyden yhteydessä."

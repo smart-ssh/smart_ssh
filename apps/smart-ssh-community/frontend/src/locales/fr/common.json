@@ -156,7 +156,9 @@
     "current": "actuel",
     "hintGroup": "→ déplacer dans ce groupe",
     "hintCycle": "Un groupe ne peut pas être déplacé dans son propre sous-groupe",
-    "moveTo": "Déplacer « {{name}} » vers…"
+    "moveTo": "Déplacer « {{name}} » vers…",
+    "actionsFor": "Actions pour « {{name}} »",
+    "moveToEntry": "Déplacer vers…"
   },
   "copyMarker": {
     "badge": "Copie",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Se connecter",
     "connectSaveFirst": "Enregistrez d'abord vos modifications",
+    "duplicate": "Dupliquer",
+    "duplicateSaveFirst": "Enregistrez d'abord",
+    "copyName": "{{name}} (copie)",
+    "copyNameN": "{{name}} (copie {{n}})",
     "hostKeys": {
       "title": "Clés d’hôte",
       "none": "Aucune clé d’hôte enregistrée. Elle est enregistrée à la première connexion."

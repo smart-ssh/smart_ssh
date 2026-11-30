@@ -156,7 +156,9 @@
     "current": "atual",
     "hintGroup": "→ mover para este grupo",
     "hintCycle": "Um grupo não pode ser movido para o seu próprio subgrupo",
-    "moveTo": "Mover “{{name}}” para…"
+    "moveTo": "Mover “{{name}}” para…",
+    "actionsFor": "Ações para “{{name}}”",
+    "moveToEntry": "Mover para…"
   },
   "copyMarker": {
     "badge": "Cópia",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Conectar",
     "connectSaveFirst": "Salve suas alterações primeiro",
+    "duplicate": "Duplicar",
+    "duplicateSaveFirst": "Salve primeiro",
+    "copyName": "{{name}} (cópia)",
+    "copyNameN": "{{name}} (cópia {{n}})",
     "hostKeys": {
       "title": "Chaves de host",
       "none": "Nenhuma chave de host armazenada ainda. Ela é armazenada na primeira conexão."

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   commandErrorMessage,
+  duplicateServer,
   listGroups,
   listServers,
   listUnusableServers,
@@ -18,6 +19,7 @@ import { Sidebar, type Selection } from "./Sidebar";
 import { SshConfigExportDialog } from "./SshConfigExportDialog";
 import { SshConfigImportDialog } from "./SshConfigImportDialog";
 import { UnusableServerPanel } from "./UnusableServerPanel";
+import { copyName } from "../lib/copyName";
 
 interface ManagementViewProps {
   /** Spec 0057, §4.2 (Etappe 4): "Mache ich selbst" im Kürzungs-Vorschlags-
@@ -143,6 +145,21 @@ export function ManagementView({
     reload();
   };
 
+  /** Issue #1620: copy a saved server into its group right away, select the
+   * copy and open its form. On failure only the message appears. */
+  const handleDuplicate = async (sourceId: string) => {
+    const source = servers.find((s) => s.id === sourceId);
+    if (!source || source.isLocal) return;
+    setError(null);
+    try {
+      const copy = await duplicateServer(sourceId, copyName(t, source, servers));
+      reload();
+      selectManually({ kind: "server", id: copy.id });
+    } catch (err) {
+      setError(commandErrorText(t, err));
+    }
+  };
+
   const handleDeleted = () => {
     selectManually(null);
     reload();
@@ -213,6 +230,7 @@ export function ManagementView({
         onExportSshConfig={() => setExportOpen(true)}
         onMove={(item, target) => void handleMove(item, target)}
         onKeptAsRegular={reload}
+        onDuplicate={(id) => void handleDuplicate(id)}
         collapsedGroupIds={collapsedGroupIds}
         onToggleGroup={onToggleGroup}
       />
@@ -290,6 +308,7 @@ export function ManagementView({
             onSaved={reload}
             onDeleted={handleDeleted}
             onConnect={onConnect}
+            onDuplicate={(id) => void handleDuplicate(id)}
             autoFocusNotes={focusNotesOnOpen}
           />
         )}

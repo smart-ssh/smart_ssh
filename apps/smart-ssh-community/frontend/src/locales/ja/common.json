@@ -156,7 +156,9 @@
     "current": "現在",
     "hintGroup": "→ このグループに移動",
     "hintCycle": "グループを自分自身のサブグループへ移動することはできません",
-    "moveTo": "「{{name}}」の移動先…"
+    "moveTo": "「{{name}}」の移動先…",
+    "actionsFor": "「{{name}}」の操作",
+    "moveToEntry": "移動先…"
   },
   "copyMarker": {
     "badge": "コピー",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "接続",
     "connectSaveFirst": "先に変更を保存してください",
+    "duplicate": "複製",
+    "duplicateSaveFirst": "先に保存してください",
+    "copyName": "{{name}}（コピー）",
+    "copyNameN": "{{name}}（コピー {{n}}）",
     "hostKeys": {
       "title": "ホストキー",
       "none": "ホストキーはまだ保存されていません。最初の接続時に保存されます。"

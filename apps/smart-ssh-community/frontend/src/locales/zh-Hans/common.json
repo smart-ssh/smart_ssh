@@ -156,7 +156,9 @@
     "current": "当前",
     "hintGroup": "→ 移入此分组",
     "hintCycle": "分组不能移入其自身的子分组",
-    "moveTo": "将“{{name}}”移动到…"
+    "moveTo": "将“{{name}}”移动到…",
+    "actionsFor": "“{{name}}”的操作",
+    "moveToEntry": "移动到…"
   },
   "copyMarker": {
     "badge": "副本",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "连接",
     "connectSaveFirst": "请先保存更改",
+    "duplicate": "复制",
+    "duplicateSaveFirst": "请先保存",
+    "copyName": "{{name}}（副本）",
+    "copyNameN": "{{name}}（副本 {{n}}）",
     "hostKeys": {
       "title": "主机密钥",
       "none": "尚未保存主机密钥。首次连接时会保存。"

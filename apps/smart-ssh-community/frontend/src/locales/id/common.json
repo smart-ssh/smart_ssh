@@ -156,7 +156,9 @@
     "current": "saat ini",
     "hintGroup": "→ pindahkan ke grup ini",
     "hintCycle": "Grup tidak dapat dipindahkan ke subgrupnya sendiri",
-    "moveTo": "Pindahkan “{{name}}” ke…"
+    "moveTo": "Pindahkan “{{name}}” ke…",
+    "actionsFor": "Tindakan untuk “{{name}}”",
+    "moveToEntry": "Pindahkan ke…"
   },
   "copyMarker": {
     "badge": "Salinan",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Hubungkan",
     "connectSaveFirst": "Simpan perubahan Anda terlebih dahulu",
+    "duplicate": "Duplikat",
+    "duplicateSaveFirst": "Simpan dulu",
+    "copyName": "{{name}} (salinan)",
+    "copyNameN": "{{name}} (salinan {{n}})",
     "hostKeys": {
       "title": "Kunci host",
       "none": "Belum ada kunci host yang tersimpan. Kunci disimpan pada koneksi pertama."

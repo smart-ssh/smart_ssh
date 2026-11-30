@@ -181,7 +181,24 @@ Auswirkungen, dann das bestätigte Löschen.
     Escape schließt es und gibt den Fokus an das „+“ zurück); im schmalen
     Layout erscheint es als Bogen am unteren Rand. Ein Rechtsklick auf eine
     Gruppenzeile öffnet dasselbe Menü am Zeiger (mit der Kontextmenü-Taste an
-    der Zeile). Für Serverzeilen gibt es noch kein Kontextmenü.
+    der Zeile). Ein Rechtsklick auf eine Serverzeile (nicht den lokalen Server)
+    öffnet ein Menü mit „Duplizieren“.
+  - **Server duplizieren:** „Duplizieren“ gibt es (1) im Formular eines
+    gespeicherten Remote-Servers neben „Speichern“ und „Verbinden“, (2) im
+    Rechtsklick-Menü einer Serverzeile und (3) im schmalen Layout im „⋯“-Menü
+    einer Serverzeile (Spec 0113, Abschnitt 5c). Es gibt kein „Duplizieren“
+    für den lokalen Server, für nicht nutzbare Server (Abschnitt 6a) und im
+    Formular „Neuer Server“. Das Duplizieren legt die Kopie sofort und ohne
+    Rückfrage an: in derselben Gruppe, mit allen Einstellungen, Zugangsdaten,
+    Tags, Notizen, dem Sprungserver und den serverbezogenen Filterregeln. Der
+    Name lautet „<Name> (Kopie)“, ist er in der Gruppe schon vergeben,
+    „<Name> (Kopie 2)“, „(Kopie 3)“ usw. Danach ist die Kopie im Baum
+    ausgewählt und ihr Formular geöffnet; die Kopie ist ein regulärer Eintrag
+    (auch wenn die Vorlage als Kopie aus einem Backup markiert war). Hat das
+    Formular ungespeicherte Änderungen, ist „Duplizieren“ deaktiviert und der
+    Tooltip lautet „Zuerst speichern“; nach dem Speichern ist es wieder
+    bedienbar. Schlägt das Duplizieren fehl, erscheint eine Fehlermeldung;
+    Auswahl und Baum bleiben unverändert.
   - **Gruppen auf- und zuklappen:** per Klick auf den Pfeil, mit Pfeiltaste
     rechts (aufklappen; ist sie offen, zum ersten Eintrag) und links (zuklappen;
     ist sie zu, zur übergeordneten Gruppe). Die Zeile trägt `aria-expanded`.

@@ -156,7 +156,9 @@
     "current": "geçerli",
     "hintGroup": "→ bu gruba taşı",
     "hintCycle": "Bir grup kendi alt grubuna taşınamaz",
-    "moveTo": "“{{name}}” öğesini taşı…"
+    "moveTo": "“{{name}}” öğesini taşı…",
+    "actionsFor": "“{{name}}” için eylemler",
+    "moveToEntry": "Taşı…"
   },
   "copyMarker": {
     "badge": "Kopya",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Bağlan",
     "connectSaveFirst": "Önce değişikliklerinizi kaydedin",
+    "duplicate": "Çoğalt",
+    "duplicateSaveFirst": "Önce kaydedin",
+    "copyName": "{{name}} (kopya)",
+    "copyNameN": "{{name}} (kopya {{n}})",
     "hostKeys": {
       "title": "Ana makine anahtarları",
       "none": "Henüz kayıtlı ana makine anahtarı yok. İlk bağlantıda kaydedilir."

@@ -156,7 +156,9 @@
     "current": "gjeldende",
     "hintGroup": "→ flytt inn i denne gruppen",
     "hintCycle": "En gruppe kan ikke flyttes inn i sin egen undergruppe",
-    "moveTo": "Flytt «{{name}}» til…"
+    "moveTo": "Flytt «{{name}}» til…",
+    "actionsFor": "Handlinger for «{{name}}»",
+    "moveToEntry": "Flytt til…"
   },
   "copyMarker": {
     "badge": "Kopi",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Koble til",
     "connectSaveFirst": "Lagre endringene først",
+    "duplicate": "Dupliser",
+    "duplicateSaveFirst": "Lagre først",
+    "copyName": "{{name}} (kopi)",
+    "copyNameN": "{{name}} (kopi {{n}})",
     "hostKeys": {
       "title": "Vertsnøkler",
       "none": "Ingen vertsnøkkel er lagret ennå. Den lagres ved første tilkobling."

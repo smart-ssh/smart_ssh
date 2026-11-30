@@ -156,7 +156,9 @@
     "current": "nuvarande",
     "hintGroup": "→ flytta in i den här gruppen",
     "hintCycle": "En grupp kan inte flyttas in i sin egen undergrupp",
-    "moveTo": "Flytta ”{{name}}” till…"
+    "moveTo": "Flytta ”{{name}}” till…",
+    "actionsFor": "Åtgärder för ”{{name}}”",
+    "moveToEntry": "Flytta till…"
   },
   "copyMarker": {
     "badge": "Kopia",
@@ -184,6 +186,10 @@
   "serverForm": {
     "connect": "Anslut",
     "connectSaveFirst": "Spara dina ändringar först",
+    "duplicate": "Duplicera",
+    "duplicateSaveFirst": "Spara först",
+    "copyName": "{{name}} (kopia)",
+    "copyNameN": "{{name}} (kopia {{n}})",
     "hostKeys": {
       "title": "Värdnycklar",
       "none": "Ingen värdnyckel har sparats ännu. Den sparas vid första anslutningen."
