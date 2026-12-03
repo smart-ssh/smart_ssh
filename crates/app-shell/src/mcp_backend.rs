@@ -163,6 +163,7 @@ impl McpBackend for AppMcpBackend {
         server_id: ServerId,
         action: AiAction,
         client_name: Option<String>,
+        approved: mcp_server::ApprovalSignal,
     ) -> Result<ActionOutcome, LookupError> {
         if !self.is_allowed(&server_id) {
             return Err(LookupError::UnknownServer);
@@ -214,7 +215,7 @@ impl McpBackend for AppMcpBackend {
             async move {
                 let state = app.state::<AppState>();
                 let app_emitter = TauriEventEmitter(app.clone());
-                let capture = CaptureEmitter::new(&app_emitter);
+                let capture = CaptureEmitter::new(&app_emitter, approved);
 
                 handle_mcp_action_proposed(
                     &session,
@@ -280,15 +281,18 @@ struct CaptureEmitter<'a> {
     decision: std::sync::Mutex<Option<serde_json::Value>>,
     result: std::sync::Mutex<Option<serde_json::Value>>,
     error: std::sync::Mutex<Option<String>>,
+    /// Fired once on approval (issue #1630), see `EventEmitter::action_approved`.
+    approved: std::sync::Mutex<Option<mcp_server::ApprovalSignal>>,
 }
 
 impl<'a> CaptureEmitter<'a> {
-    fn new(inner: &'a dyn EventEmitter) -> Self {
+    fn new(inner: &'a dyn EventEmitter, approved: mcp_server::ApprovalSignal) -> Self {
         Self {
             inner,
             decision: std::sync::Mutex::new(None),
             result: std::sync::Mutex::new(None),
             error: std::sync::Mutex::new(None),
+            approved: std::sync::Mutex::new(Some(approved)),
         }
     }
 
@@ -338,6 +342,14 @@ impl EventEmitter for CaptureEmitter<'_> {
             _ => {}
         }
         self.inner.emit_event(event, payload);
+    }
+
+    fn action_approved(&self) {
+        if let Some(signal) = lock_tolerating_poison(&self.approved).take() {
+            // The receiver is gone after the tool call ended; nothing to do.
+            let _ = signal.send(());
+        }
+        self.inner.action_approved();
     }
 }
 
@@ -638,7 +650,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_approved_on_result_event() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": "AutoExec" }),
@@ -653,10 +665,22 @@ mod tests {
         }
     }
 
+    /// Issue #1630: the approval fires the signal once and forwards it.
+    #[test]
+    fn test_capture_emitter_fires_the_approval_signal_once() {
+        let inner = TestEmitter::default();
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        let capture = CaptureEmitter::new(&inner, tx);
+        assert!(rx.try_recv().is_err(), "no signal before the approval");
+        capture.action_approved();
+        capture.action_approved();
+        assert_eq!(rx.try_recv(), Ok(()));
+    }
+
     #[test]
     fn test_capture_emitter_failed_on_error_event() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
         capture.emit_event(
             "chat-error",
             serde_json::json!({ "sessionId": "x", "message": "SFTP-Fehler: No such file" }),
@@ -670,7 +694,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_rejected_when_filter_engine_denies() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Deny": { "reason": "auf der Blacklist", "code": "X" } } }),
@@ -689,7 +713,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_rejected_when_user_denies_no_event_fires() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Confirm": { "reason": "r", "code": "c" } } }),
@@ -706,7 +730,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_reports_closed_mcp_session_as_failure() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Confirm": { "reason": "r", "code": "c" } } }),
@@ -724,7 +748,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_keeps_result_and_filter_deny_when_session_closed() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
         capture.emit_event(
             "chat-action-result",
             serde_json::json!({ "result": { "kind": "noteUpdate", "summary": "erledigt" } }),
@@ -734,7 +758,7 @@ mod tests {
             ActionOutcome::Approved { .. }
         ));
 
-        let capture = CaptureEmitter::new(&inner);
+        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Deny": { "reason": "auf der Blacklist", "code": "X" } } }),
@@ -749,7 +773,7 @@ mod tests {
     fn test_capture_emitter_forwards_every_event_to_wrapped_emitter() {
         let inner = TestEmitter::default();
         {
-            let capture = CaptureEmitter::new(&inner);
+            let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
             capture.emit_event(
                 "chat-action-proposed",
                 serde_json::json!({ "decision": "AutoExec" }),

@@ -57,6 +57,7 @@ impl McpBackend for TestBackend {
         server_id: ServerId,
         _action: AiAction,
         _client_name: Option<String>,
+        _approved: mcp_server::ApprovalSignal,
     ) -> Result<ActionOutcome, LookupError> {
         if server_id != self.known_server {
             return Err(LookupError::UnknownServer);

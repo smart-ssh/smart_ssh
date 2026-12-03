@@ -157,9 +157,17 @@ impl SmartSshMcpServer {
         // for the user's decision (Spec 0028, §7) until it is decided or the
         // session closes.
         let (result_tx, mut join_handle) = tokio::sync::oneshot::channel();
+        // Issue #1630: fires when the action is approved and starts running;
+        // from then on the confirmation timeout no longer applies.
+        let (approved_tx, approved_rx) = tokio::sync::oneshot::channel();
         let spawned = self.backend.spawn_tool_call(Box::pin(async move {
             let outcome = backend
-                .propose_action(server_id, action_for_task, client_name_for_task)
+                .propose_action(
+                    server_id,
+                    action_for_task,
+                    client_name_for_task,
+                    approved_tx,
+                )
                 .await;
             let _ = result_tx.send(outcome);
         }));
@@ -215,7 +223,7 @@ impl SmartSshMcpServer {
                     }
                 }
             }
-            _ = tokio::time::sleep(self.confirm_timeout) => {
+            () = Self::confirmation_expired(self.confirm_timeout, approved_rx) => {
                 tracing::warn!(
                     origin = "mcp", tool = tool_name, server_id = %server_id_raw,
                     timeout_secs = self.confirm_timeout.as_secs(),
@@ -226,6 +234,27 @@ impl SmartSshMcpServer {
         };
 
         Ok(result)
+    }
+
+    /// Resolves when `timeout` elapsed without a decision. Once the action
+    /// was approved (signal fired) the timeout is void and this never
+    /// resolves: the caller then waits for the outcome only (Spec 0028, §7).
+    /// A dropped signal (rejection, filter `Deny`, failure before execution)
+    /// does not stop the timer; the outcome arrives right after it anyway.
+    async fn confirmation_expired(timeout: Duration, approved: tokio::sync::oneshot::Receiver<()>) {
+        let sleep = tokio::time::sleep(timeout);
+        tokio::pin!(sleep);
+        let mut approved = approved;
+        tokio::select! {
+            () = &mut sleep => {}
+            res = &mut approved => {
+                if res.is_ok() {
+                    std::future::pending::<()>().await;
+                }
+                // Sender dropped without approval: keep the timer running.
+                sleep.await;
+            }
+        }
     }
 
     #[tool(
@@ -388,6 +417,9 @@ mod tests {
         /// Tool-Call-Timeout tatsächlich zu Ende lief (Spec 0028,
         /// Abschnitt 7), statt beim Timeout abgebrochen zu werden.
         completed: Arc<AtomicBool>,
+        /// Issue #1630: fire the approval signal first, then wait for this
+        /// release (the "approved, command still running" case).
+        approve_then_wait: Option<Arc<tokio::sync::Notify>>,
     }
 
     impl MockBackend {
@@ -399,6 +431,7 @@ mod tests {
                 delay: None,
                 recorded: Arc::new(StdMutex::new(Vec::new())),
                 completed: Arc::new(AtomicBool::new(false)),
+                approve_then_wait: None,
             }
         }
 
@@ -445,11 +478,16 @@ mod tests {
             server_id: ServerId,
             action: AiAction,
             client_name: Option<String>,
+            approved: crate::backend::ApprovalSignal,
         ) -> Result<ActionOutcome, LookupError> {
             self.recorded
                 .lock()
                 .unwrap()
                 .push((server_id, action, client_name));
+            if let Some(release) = &self.approve_then_wait {
+                let _ = approved.send(());
+                release.notified().await;
+            }
             if let Some(delay) = self.delay {
                 tokio::time::sleep(delay).await;
             }
@@ -661,6 +699,43 @@ mod tests {
             completed.load(Ordering::SeqCst),
             "Backend-Aufruf hätte im Hintergrund trotzdem zu Ende laufen müssen"
         );
+    }
+
+    /// Issue #1630: once the action is approved, the confirmation timeout no
+    /// longer applies; the tool call returns the real outcome even when the
+    /// execution outlasts the timeout.
+    #[tokio::test]
+    async fn test_approved_action_running_longer_than_confirm_timeout_returns_outcome() {
+        let release = Arc::new(tokio::sync::Notify::new());
+        let mut backend = MockBackend::new(ActionOutcome::Approved {
+            summary: "echtes Ergebnis".to_string(),
+        });
+        backend.approve_then_wait = Some(release.clone());
+        let timeout = Duration::from_millis(300);
+        let (server, _) = server(backend, timeout);
+
+        let id = some_id();
+        let call = server.run_confirmable(
+            "propose_command",
+            &id,
+            AiAction::SuggestCommand {
+                command: "sleep 600".to_string(),
+            },
+            None,
+        );
+        // Release the "command" only after the confirmation timeout has
+        // passed twice over.
+        let release_later = async {
+            tokio::time::sleep(timeout * 2).await;
+            release.notify_one();
+        };
+        let (result, ()) = tokio::join!(call, release_later);
+        let result = result.unwrap();
+
+        assert_ne!(result.is_error, Some(true));
+        let text = tool_result_text(&result);
+        assert!(text.contains("echtes Ergebnis"), "got: {text}");
+        assert!(!text.contains(TIMEOUT_MESSAGE));
     }
 
     #[tokio::test]
