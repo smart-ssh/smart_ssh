@@ -48,7 +48,13 @@ zeigt ein Schild-Symbol) und die Tab-Leiste der Sitzungen (Spec 0017). Die
 Navigationsreiter bleiben auch sichtbar, während eine Sitzung angezeigt wird;
 dann ist keiner von ihnen aktiv. Rechts stehen der Aktivitäten-Auslöser
 (Spec 0116) und die Einstellungen als reine Symbol-Schaltfläche mit dem Namen
-„Einstellungen“. Die Übersicht hat keine zweite Kopfzeile. Im schmalen Layout ist die Titelleiste
+„Einstellungen“. Die Schaltfläche verhält sich wie ein Reiter: Solange die
+Einstellungen angezeigt werden, trägt sie die Aktiv-Darstellung der
+Navigationsreiter (Akzentlinie oben, Flächenfarbe, kräftige Schriftfarbe) und
+`aria-current="page"`; dann ist weder ein Navigationsreiter noch ein
+Sitzungsreiter aktiv, und ein Klick auf einen von ihnen wechselt sofort dorthin.
+Die Einstellungen sind eine Ansicht, kein Dialog; sie lösen die Drag-Schicht
+(Abschnitt 5) nicht aus, Dialoge aus ihnen heraus schon. Die Übersicht hat keine zweite Kopfzeile. Im schmalen Layout ist die Titelleiste
 56 px hoch (ab 640 px bleiben es 44 px, Spec 0113).
 
 - **macOS:** Die Ampel sitzt oben links, der Header-Inhalt beginnt mit
