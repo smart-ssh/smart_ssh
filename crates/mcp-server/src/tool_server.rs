@@ -703,8 +703,10 @@ mod tests {
 
     /// Issue #1630: once the action is approved, the confirmation timeout no
     /// longer applies; the tool call returns the real outcome even when the
-    /// execution outlasts the timeout.
-    #[tokio::test]
+    /// execution outlasts the timeout. Runs on paused tokio time, so it does
+    /// not depend on real-clock scheduling: the clock only advances once every
+    /// task is idle, i.e. after the approval signal was delivered.
+    #[tokio::test(start_paused = true)]
     async fn test_approved_action_running_longer_than_confirm_timeout_returns_outcome() {
         let release = Arc::new(tokio::sync::Notify::new());
         let mut backend = MockBackend::new(ActionOutcome::Approved {
