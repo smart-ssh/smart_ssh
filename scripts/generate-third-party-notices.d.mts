@@ -29,3 +29,8 @@ export function localPackagePredicate(
 export function collectNpmProdPackages(frontendDir: string, allowList: string[]): NpmPackageNotice[];
 
 export function renderSpeechModelSection(): string;
+
+export function collectOnnxRuntimeNotices(
+  aboutJson: { crates: { package: { name: string; version: string; manifest_path: string } }[] },
+  onnxDir?: string,
+): { label: string; content: string }[];

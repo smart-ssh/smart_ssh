@@ -466,6 +466,46 @@ function collectVendoredLicenseNotices(aboutJson) {
   return notices;
 }
 
+// Issue #1615: `ort-sys` links a prebuilt static ONNX Runtime. Its crate
+// source carries neither ONNX Runtime's license nor `ThirdPartyNotices.txt`
+// (the notices of the libraries bundled in it), so both are committed under
+// `licenses/onnxruntime/` together with the version they belong to (ADR 0164).
+const ONNXRUNTIME_DIR = path.join(REPO_ROOT, "licenses/onnxruntime");
+
+function collectOnnxRuntimeNotices(aboutJson, onnxDir = ONNXRUNTIME_DIR) {
+  const ortSys = aboutJson.crates.filter((c) => c.package.name === "ort-sys");
+  if (ortSys.length === 0) return [];
+  const read = (name) => {
+    const file = path.join(onnxDir, name);
+    if (!fs.existsSync(file)) fail(`Committed ONNX Runtime file missing: ${file} (issue #1615).`);
+    return fs.readFileSync(file, "utf8");
+  };
+  const committed = read("VERSION").trim();
+  for (const crate of ortSys) {
+    const distPath = path.join(path.dirname(crate.package.manifest_path), "build/download/dist.tsv");
+    if (!fs.existsSync(distPath)) {
+      fail(`Cannot determine the ONNX Runtime version: ${distPath} is missing (ort-sys ${crate.package.version}).`);
+    }
+    const versions = new Set(
+      [...fs.readFileSync(distPath, "utf8").matchAll(/\bms@([0-9][^/\s]*)/g)].map((m) => m[1]),
+    );
+    if (versions.size !== 1 || !versions.has(committed)) {
+      fail(
+        `ort-sys ${crate.package.version} expects ONNX Runtime ${[...versions].join(", ") || "(unknown)"}, ` +
+          `but licenses/onnxruntime/ holds ${committed}: update the committed LICENSE and ` +
+          "ThirdPartyNotices.txt (and VERSION) to the new ONNX Runtime version.",
+      );
+    }
+  }
+  return [
+    { label: `ONNX Runtime ${committed} — LICENSE (linked statically via ort-sys)`, content: read("LICENSE") },
+    {
+      label: `ONNX Runtime ${committed} — ThirdPartyNotices.txt (libraries bundled in ONNX Runtime)`,
+      content: read("ThirdPartyNotices.txt"),
+    },
+  ];
+}
+
 // --- npm-Seite -----------------------------------------------------------
 
 function runNpmLs(frontendDir) {
@@ -806,7 +846,10 @@ function generate(args) {
     labels: lic.used_by.map((u) => `${u.crate.name} ${u.crate.version}`).sort(),
   }));
   const rustNotices = collectRustNotices(aboutJson);
-  const vendoredLicenseNotices = collectVendoredLicenseNotices(aboutJson);
+  const vendoredLicenseNotices = [
+    ...collectVendoredLicenseNotices(aboutJson),
+    ...collectOnnxRuntimeNotices(aboutJson),
+  ];
 
   const npmResults = collectNpmProdPackages(args.frontend, allowList);
   const npmGroups = groupByText(
@@ -889,4 +932,5 @@ export {
   groupByText,
   generate,
   renderSpeechModelSection,
+  collectOnnxRuntimeNotices,
 };
