@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { THIRD_PARTY_NOTICES_MARKER } from "../../src/lib/thirdPartyNoticesMarker";
 import { expect, openSettings, test } from "../support/app";
 import { populated, server } from "../support/data";
-import { expectNoClippedText, expectTabOrderFollowsVisualOrder, expectUsable } from "../support/layout";
+import { expectNoClippedText, expectTabOrderFollowsVisualOrder } from "../support/layout";
 import { NOTE_COMMANDS, openNotes } from "../support/notes";
 
 const LONG_PATH = `/home/someone-with-a-long-name/.local/share/smart-ssh/${"nested-directory/".repeat(8)}smart-ssh.db`;

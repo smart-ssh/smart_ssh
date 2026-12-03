@@ -3,7 +3,7 @@
 // return, and long content at both window sizes (docs/ui-guidelines.md).
 import { expect, openSettings, test } from "../support/app";
 import { aiProvider, populated, server } from "../support/data";
-import { expectNoClippedText, expectTabOrderFollowsVisualOrder, expectUsable } from "../support/layout";
+import { expectNoClippedText, expectTabOrderFollowsVisualOrder } from "../support/layout";
 import { captureScreen } from "../support/screenshots";
 
 const LONG = "a-very-long-name-without-any-break-".repeat(5);

@@ -3,7 +3,7 @@
 import { expect, openSettings, test } from "../support/app";
 import { expectNoSeriousA11yViolations } from "../support/axe";
 import { aiProvider, populated, server } from "../support/data";
-import { expectFullyInViewport, expectNoHorizontalPageScroll, expectUsable } from "../support/layout";
+import { expectNoHorizontalPageScroll, expectUsable } from "../support/layout";
 import { captureScreen } from "../support/screenshots";
 
 const LONG = "a-very-long-name-without-any-break-".repeat(4);
