@@ -32,11 +32,7 @@ use crate::state::{ActionId, SessionId};
 
 pub trait EventEmitter: Send + Sync {
     fn emit_event(&self, event: &str, payload: serde_json::Value);
-
-    /// Called once when a pending action confirmation was decided with an
-    /// approval (also an edit-then-approve) and execution is about to start.
-    /// Default: ignored. The MCP backend uses it to stop the confirmation
-    /// timeout (Spec 0028, §7); it never influences the decision itself.
+    /// Fired once when an action is approved, before it runs (MCP timeout, issue #1630).
     fn action_approved(&self) {}
 }
 
