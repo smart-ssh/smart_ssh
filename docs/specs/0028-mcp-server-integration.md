@@ -119,6 +119,15 @@ Entscheidung offen." Die Aktionskarte in der App bleibt bestehen und kann
 weiterhin bestätigt oder abgelehnt werden; nur der Tool-Aufruf ist beendet.
 Für eine Entscheidung danach gibt es keine Rückmeldung an den Client.
 
+Das Timeout gilt nur für das Warten auf die Entscheidung und endet mit ihr.
+Genehmigt der Nutzer die Aktion rechtzeitig, wartet der Tool-Aufruf auf das
+Ergebnis, ohne dass das Timeout weiterläuft: Die Laufzeit einer genehmigten
+Aktion ist dadurch nicht begrenzt, auch wenn sie länger dauert als die Zeit,
+die vom Timeout noch übrig war. Ablehnung durch den Nutzer, Sperre durch die
+Filter-Engine und ein Fehler vor der Ausführung beenden den Tool-Aufruf wie
+bisher sofort. Wird die MCP-Sitzung während der Ausführung geschlossen,
+antwortet der Tool-Aufruf mit der Meldung zur geschlossenen Sitzung (Spec 0104).
+
 ## 8. Transport
 
 Streamable HTTP, nicht stdio: Der externe Client verbindet sich mit der
@@ -202,6 +211,8 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
 - Gegen einen echt gestarteten lokalen Server: Ein Tool-Aufruf über HTTP
   funktioniert, und nach Ablauf eines (kurzen) Timeouts kommt die
   Timeout-Antwort, während die Bestätigung offen bleibt.
+- Eine rechtzeitig genehmigte Aktion, deren Ausführung länger dauert als das
+  Timeout, liefert ihr echtes Ergebnis statt der Timeout-Antwort.
 
 ## 11. Grenzen
 

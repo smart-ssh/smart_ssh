@@ -18,6 +18,6 @@ mod test_support;
 mod tool_server;
 
 pub use auth::SharedToken;
-pub use backend::{ActionOutcome, LookupError, McpBackend, ServerSummary};
+pub use backend::{ActionOutcome, ApprovalSignal, LookupError, McpBackend, ServerSummary};
 pub use config::{serve, McpServerConfig, McpServerHandle, DEFAULT_CONFIRM_TIMEOUT, DEFAULT_PORT};
 pub use tool_server::SmartSshMcpServer;

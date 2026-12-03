@@ -99,6 +99,12 @@ impl ActionOutcome {
     }
 }
 
+/// Fires once when the user approved the action and execution starts
+/// (issue #1630). `tool_server.rs` stops the confirmation timeout on it; the
+/// signal is never sent for a rejection, a filter `Deny` or a failure before
+/// execution (the outcome follows immediately there).
+pub type ApprovalSignal = tokio::sync::oneshot::Sender<()>;
+
 /// Schnittstelle, die `crates/app-shell` implementiert, um MCP-Tool-Calls an
 /// die reale App-Logik anzubinden (Session-Verwaltung, Filter-Engine,
 /// Bestätigungsdialog). Jede Methode entspricht einer Gruppe von Tools aus
@@ -126,6 +132,11 @@ pub trait McpBackend: Send + Sync + 'static {
     /// ist dafür verantwortlich, diesen Aufruf mit dem Timeout aus
     /// Abschnitt 7 zu umgeben, ohne ihn dabei tatsächlich abzubrechen.
     ///
+    /// `approved` is fired as soon as the action is approved and about to run;
+    /// the caller then waits for the outcome without the confirmation timeout
+    /// (Spec 0028, §7). Implementations that never reach an approval simply
+    /// drop it.
+    ///
     /// `client_name` ist der optionale `clientInfo.name` aus dem
     /// MCP-Handshake (Spec 0028, Abschnitt 9a) — für die
     /// Ursprungs-Kennzeichnung im Bestätigungsdialog.
@@ -134,6 +145,7 @@ pub trait McpBackend: Send + Sync + 'static {
         server_id: ServerId,
         action: AiAction,
         client_name: Option<String>,
+        approved: ApprovalSignal,
     ) -> Result<ActionOutcome, LookupError>;
 
     /// Issue #881: starts the task that runs one `propose_action` call, so
