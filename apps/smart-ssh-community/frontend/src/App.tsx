@@ -16,7 +16,7 @@ import { NarrowHeaderNav } from "./components/NarrowHeaderNav";
 import { SessionTabBar } from "./components/SessionTabBar";
 import { ConnectingTabView } from "./components/ConnectingTabView";
 import { SessionView } from "./components/SessionView";
-import { SettingsScreen } from "./components/SettingsScreen";
+import { SettingsScreen, type SettingsNavState } from "./components/SettingsScreen";
 import { FeatureLockedDialog } from "./extensions/FeatureLockedDialog";
 import { QuitConfirmDialog } from "./components/activities/QuitConfirmDialog";
 import { commandErrorMessage, listAiProviders } from "./api/api";
@@ -35,17 +35,15 @@ type Tab = MainTab;
 
 function App() {
   const [tab, setTab] = useState<Tab>("connect");
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Issue #1627: the settings are a top-level view next to the main tabs
+  // (not a dialog). `settingsShown` wins over the tab and the session.
+  const [settingsShown, setSettingsShown] = useState(false);
+  // Kept here so the chosen category survives a switch away and back.
+  const [settingsNav, setSettingsNav] = useState<SettingsNavState>({ activeId: null, narrowView: "list" });
   // Issue #1461: title-bar slot for the narrow session actions.
   const [narrowSlot, setNarrowSlot] = useState<HTMLElement | null>(null);
   const narrowSlotValue = useMemo(() => ({ slot: narrowSlot, setSlot: setNarrowSlot }), [narrowSlot]);
-  // WebKit on macOS does not focus a clicked button, so the opener is taken
-  // from the click and handed to the dialog as the focus-return target.
-  const [settingsOpener, setSettingsOpener] = useState<HTMLElement | null>(null);
-  const openSettingsFrom = (opener: HTMLElement) => {
-    setSettingsOpener(opener);
-    setSettingsOpen(true);
-  };
+  const openSettings = () => setSettingsShown(true);
   const narrow = useIsNarrow();
   const [hasActiveProvider, setHasActiveProvider] = useState<boolean | null>(null);
   // Spec 0057, §4.2 (Etappe 4): "Mache ich selbst" springt zur
@@ -59,13 +57,31 @@ function App() {
   const {
     tabs: sessionTabs,
     activeSessionId,
-    startConnect,
     retryConnect,
     findExistingSessionId,
-    switchTo,
+    switchTo: switchToRaw,
+    startConnect: startConnectRaw,
     markActionSettled,
     requestCloseTab,
   } = useSessionTabs();
+
+  // Every navigation to a session or the overview leaves the settings view.
+  const switchTo = useCallback(
+    (sessionId: string | null) => {
+      setSettingsShown(false);
+      switchToRaw(sessionId);
+    },
+    [switchToRaw],
+  );
+  const startConnect = useCallback(
+    (...args: Parameters<typeof startConnectRaw>) => {
+      setSettingsShown(false);
+      return startConnectRaw(...args);
+    },
+    [startConnectRaw],
+  );
+  // The session that is actually shown: none while the settings are.
+  const shownSessionId = settingsShown ? null : activeSessionId;
 
   // Issue #611: an extension asks to resume a saved chat session. An open
   // tab of the server wins (Spec 0017 §3); otherwise the overview takes the
@@ -134,6 +150,7 @@ function App() {
    * Zweig unten).
    * (Issue #978: das „+" an Gruppenzeilen gibt es nicht mehr.) */
   const handleCreateServerInGroup = (groupId: string | null) => {
+    setSettingsShown(false);
     setTab("manage");
     setPendingNoteEditSelection({ kind: "newServer", groupId });
   };
@@ -163,15 +180,15 @@ function App() {
     const handler = (e: KeyboardEvent) => {
       if (!e.metaKey && !e.ctrlKey) return;
       if (e.key === "w" || e.key === "W") {
-        if (!activeSessionId) return;
+        if (!shownSessionId) return;
         e.preventDefault();
-        requestCloseTab(activeSessionId);
+        requestCloseTab(shownSessionId);
         return;
       }
       if (e.key === "Tab") {
         if (sessionTabs.length === 0) return;
         e.preventDefault();
-        const currentIndex = sessionTabs.findIndex((t) => t.sessionId === activeSessionId);
+        const currentIndex = sessionTabs.findIndex((t) => t.sessionId === shownSessionId);
         const nextIndex = (currentIndex + 1) % sessionTabs.length;
         switchTo(sessionTabs[nextIndex].sessionId);
         return;
@@ -185,7 +202,7 @@ function App() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [sessionTabs, activeSessionId, requestCloseTab, switchTo]);
+  }, [sessionTabs, shownSessionId, requestCloseTab, switchTo]);
 
   const connectingServerIds = new Set(
     sessionTabs.filter((t) => t.phase === "connecting").map((t) => t.serverId),
@@ -211,18 +228,20 @@ function App() {
     <div className="flex h-[var(--app-vh,100vh)] flex-col bg-surface text-fg overflow-hidden">
       <AppHeader
         mainNav={{
-          active: activeSessionId === null ? tab : null,
+          active: shownSessionId === null && !settingsShown ? tab : null,
           onSelect: (next) => {
             switchTo(null);
             setTab(next);
           },
         }}
-        onOpenSettings={openSettingsFrom}
+        settingsActive={settingsShown}
+        onOpenSettings={openSettings}
       >
         {narrow ? (
           <NarrowHeaderNav
             tabs={sessionTabs}
-            activeSessionId={activeSessionId}
+            activeSessionId={shownSessionId}
+            settingsShown={settingsShown}
             tab={tab}
             onSelectMainTab={(next) => {
               switchTo(null);
@@ -230,12 +249,12 @@ function App() {
             }}
             onSwitch={switchTo}
             onRequestClose={requestCloseTab}
-            onOpenSettings={openSettingsFrom}
+            onOpenSettings={openSettings}
           />
         ) : (
           <SessionTabBar
             tabs={sessionTabs}
-            activeSessionId={activeSessionId}
+            activeSessionId={shownSessionId}
             onSwitch={switchTo}
             onRequestClose={requestCloseTab}
             onOpenConnect={() => {
@@ -266,13 +285,13 @@ function App() {
         <div
           key={sessionTab.sessionId}
           className={
-            sessionTab.sessionId === activeSessionId ? "flex flex-1 min-h-0 flex-col" : "hidden"
+            sessionTab.sessionId === shownSessionId ? "flex flex-1 min-h-0 flex-col" : "hidden"
           }
         >
           {sessionTab.phase !== "connected" ? (
             <ConnectingTabView
               tab={sessionTab}
-              isActiveTab={sessionTab.sessionId === activeSessionId}
+              isActiveTab={sessionTab.sessionId === shownSessionId}
               onRetry={() => retryConnect(sessionTab.sessionId)}
               onClose={() => requestCloseTab(sessionTab.sessionId)}
             />
@@ -284,16 +303,16 @@ function App() {
             mcp={sessionTab.mcp}
             onRequestClose={() => requestCloseTab(sessionTab.sessionId)}
             onActionSettled={markActionSettled}
-            isActiveTab={sessionTab.sessionId === activeSessionId}
+            isActiveTab={sessionTab.sessionId === shownSessionId}
           />
           )}
         </div>
       ))}
 
-      <div className={activeSessionId === null ? "flex flex-1 min-h-0 flex-col" : "hidden"}>
+      <div className={shownSessionId === null && !settingsShown ? "flex flex-1 min-h-0 flex-col" : "hidden"}>
         <MainScreen
           tab={tab}
-          openSettingsFrom={openSettingsFrom}
+          openSettings={openSettings}
           hasActiveProvider={hasActiveProvider}
           findExistingSessionId={findExistingSessionId}
           onSwitchToExistingTab={switchTo}
@@ -313,12 +332,14 @@ function App() {
         />
       </div>
 
-      {settingsOpen && (
-        <SettingsScreen
-          returnFocusTo={settingsOpener}
-          onClose={() => setSettingsOpen(false)}
-          onProvidersChanged={refreshProviderStatus}
-        />
+      {settingsShown && (
+        <div className="flex flex-1 min-h-0 flex-col">
+          <SettingsScreen
+            nav={settingsNav}
+            onNavChange={setSettingsNav}
+            onProvidersChanged={refreshProviderStatus}
+          />
+        </div>
       )}
     </div>
     </NarrowSlotProvider>
@@ -327,7 +348,7 @@ function App() {
 
 interface MainScreenProps {
   tab: Tab;
-  openSettingsFrom: (opener: HTMLElement) => void;
+  openSettings: () => void;
   hasActiveProvider: boolean | null;
   /** Spec 0057, §4.2 (Etappe 4) — s. `App`s Doc-Kommentar zum
    * `navigationBus`. */
@@ -356,7 +377,7 @@ interface MainScreenProps {
 
 function MainScreen({
   tab,
-  openSettingsFrom: openSettingsRaw,
+  openSettings,
   hasActiveProvider,
   onStartConnect,
   connectingServerIds,
@@ -375,7 +396,6 @@ function MainScreen({
   onCreateFirstServer,
 }: MainScreenProps) {
   const { t } = useTranslation();
-  const openSettingsFrom = (event: { currentTarget: HTMLElement }) => openSettingsRaw(event.currentTarget);
   // Spec 0033, Abschnitt 4: hier statt in `ServerList` selbst gehalten,
   // damit der Auf-/Zuklapp-Zustand einen Tab-Wechsel weg von "Verbinden"
   // übersteht (`ServerList` wird beim Wechsel zu "Verwalten"/"Filter-Regeln"
@@ -401,7 +421,7 @@ function MainScreen({
               {t("mainScreen.noActiveProvider")}{" "}
               <Button variant="bare"
                 type="button"
-                onClick={openSettingsFrom}
+                onClick={openSettings}
                 className="rounded underline hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning-fg-soft"
               >
                 {t("mainScreen.setupProviderNow")}
