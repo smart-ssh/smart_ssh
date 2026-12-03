@@ -7,7 +7,7 @@ import { populated } from "../support/data";
 
 async function openBackupSection(page: Page) {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const dialog = page.getByRole("region", { name: "Settings" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Data and backup", exact: true }).click();
   await expect(dialog.getByRole("heading", { name: "Encrypted backup" })).toBeVisible();
@@ -118,7 +118,7 @@ test.describe("encrypted backup @phone", () => {
     const page = app.page;
     await page.getByRole("button", { name: "Open navigation menu" }).click();
     await page.getByRole("dialog", { name: "Navigation menu" }).getByRole("button", { name: "Settings", exact: true }).click();
-    const settings = page.getByRole("dialog", { name: "Settings" });
+    const settings = page.getByRole("region", { name: "Settings" });
     await settings.getByRole("button", { name: "Data and backup", exact: true }).click();
     for (const name of ["Export backup…", "Restore from backup…", "New recovery code", "Set passphrase"]) {
       const box = await settings.getByRole("button", { name }).boundingBox();

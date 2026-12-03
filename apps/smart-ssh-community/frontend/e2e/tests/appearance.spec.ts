@@ -101,7 +101,7 @@ test.describe("appearance", () => {
       );
     await expect.poll(roundedCount).toEqual([]);
     await page.getByRole("button", { name: en.settings.title, exact: true }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("region", { name: en.settings.title })).toBeVisible();
     await expect.poll(roundedCount).toEqual([]);
 
     // Focus ring: 2 px, no offset, on a button.
@@ -117,7 +117,7 @@ test.describe("appearance", () => {
     await app.launch(populated());
     await openDisplaySettings(page);
     await page.getByRole("button", { name: en.appearance.light, exact: true }).click();
-    await page.getByRole("button", { name: en.common.close, exact: true }).click();
+    await page.getByRole("button", { name: en.nav.connect, exact: true }).click();
     await expect(page.getByText("db-primary")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await captureScreen(page, "appearance-light-main");
