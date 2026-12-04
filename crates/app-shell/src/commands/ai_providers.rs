@@ -744,3 +744,69 @@ mod pick_active_provider_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod extension_kind_tests {
+    use super::*;
+    use app_logic::ai_provider_kind::{
+        AiProviderBuildInput, AiProviderKind, AiProviderKindRegistry,
+    };
+    use ssh_manager_core::ai::{AiProvider, ProviderType};
+    use std::sync::Arc;
+
+    struct Kind;
+    impl AiProviderKind for Kind {
+        fn id(&self) -> &str {
+            "acme"
+        }
+        fn needs_credential(&self) -> bool {
+            false
+        }
+        fn validate_settings(&self, _: &serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
+        fn build(&self, _: AiProviderBuildInput<'_>) -> Result<Box<dyn AiProvider>, String> {
+            Err("unused".into())
+        }
+    }
+
+    fn input() -> AiProviderConfigInput {
+        AiProviderConfigInput {
+            provider_type: ProviderType::Extension,
+            display_name: "A".into(),
+            base_url: None,
+            model: "m".into(),
+            supports_native_tool_calling: true,
+            api_key: String::new(),
+            extra_headers: Vec::new(),
+            attestation_url: None,
+            max_tokens_override: None,
+            web_research_enabled: true,
+            extension_kind: Some("acme".into()),
+            extension_settings: Some(serde_json::json!({})),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_kind_without_test_answers_not_supported() {
+        let kinds = AiProviderKindRegistry::new(vec![Arc::new(Kind)]).unwrap();
+        let err = test_extension_credentials(&kinds, &input(), None)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, Some("AI_PROVIDER_TEST_UNSUPPORTED"));
+    }
+
+    #[tokio::test]
+    async fn test_unregistered_kind_is_rejected() {
+        let err = test_extension_credentials(&AiProviderKindRegistry::default(), &input(), None)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, Some("AI_PROVIDER_KIND_UNKNOWN"));
+    }
+
+    #[test]
+    fn test_model_discovery_is_never_supported_for_extension() {
+        assert!(!model_discovery_supported(ProviderType::Extension));
+        assert!(model_discovery_supported(ProviderType::OpenAi));
+    }
+}

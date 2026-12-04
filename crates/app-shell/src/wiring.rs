@@ -457,3 +457,54 @@ mod entitlement_catalogue_tests {
         assert!(c.filter(granting_a_and_b()).features.is_empty());
     }
 }
+
+#[cfg(test)]
+mod ai_provider_kind_startup_tests {
+    use super::*;
+    use app_logic::ai_provider_kind::{AiProviderBuildInput, AiProviderKind};
+    use ssh_manager_core::ai::AiProvider;
+    use std::sync::Arc;
+
+    struct Kind(&'static str);
+    impl AiProviderKind for Kind {
+        fn id(&self) -> &str {
+            self.0
+        }
+        fn needs_credential(&self) -> bool {
+            false
+        }
+        fn validate_settings(&self, _: &serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
+        fn build(&self, _: AiProviderBuildInput<'_>) -> Result<Box<dyn AiProvider>, String> {
+            Err("unused".into())
+        }
+    }
+
+    fn wiring_with(ids: &[&'static str]) -> Wiring {
+        let mut w = Wiring::community();
+        w.ai_provider_kinds = ids
+            .iter()
+            .map(|i| Arc::new(Kind(i)) as Arc<dyn AiProviderKind>)
+            .collect();
+        w
+    }
+
+    #[test]
+    fn test_valid_kinds_are_registered() {
+        let registry = startup_ai_provider_kinds(&mut wiring_with(&["a_b", "c"]));
+        assert!(registry.get("a_b").is_some() && registry.get("c").is_some());
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate AI provider kind id")]
+    fn test_duplicate_kind_id_fails_startup() {
+        startup_ai_provider_kinds(&mut wiring_with(&["x", "x"]));
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid AI provider kind id")]
+    fn test_invalid_kind_id_fails_startup() {
+        startup_ai_provider_kinds(&mut wiring_with(&["Bad-Id"]));
+    }
+}
