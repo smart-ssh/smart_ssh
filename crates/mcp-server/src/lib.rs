@@ -26,10 +26,12 @@ pub use config::{
 };
 pub use extension::{
     fence_server_content, Approval, ApprovalSignal, ApprovedCommand, CancelFn, ExtensionSet,
-    LiveOutputChunk, LiveOutputSink, McpCallContext, McpExtension, McpSessionKey,
-    ServerContentKind,
+    LiveOutputChunk, LiveOutputSink, McpCallContext, McpExtension, McpSessionKey, PendingCommand,
+    PendingDecision, ServerContentKind, TaskAnswer,
 };
 /// Types of the extension API (`McpExtension::tools`, results), so extension
 /// crates need no `rmcp` dependency of their own.
-pub use rmcp::model::{CallToolResult, ContentBlock, Tool};
+pub use rmcp::model::{
+    CallToolResult, ContentBlock, DetailedTask, Task, TaskPayload, TaskStatus, Tool,
+};
 pub use tool_server::SmartSshMcpServer;

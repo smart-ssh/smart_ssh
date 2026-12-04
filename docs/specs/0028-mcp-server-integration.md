@@ -235,6 +235,32 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   genehmigtem Kommando und nicht für Datei- und Notiz-Aktionen. Das
   Wegwerfen aller Zugriffe bricht das Kommando nicht ab. Eine Erweiterung,
   die nicht rechtzeitig antwortet, zählt als „keine Antwort".
+- **Protokollstand und Aufgaben.** Der Server spricht die MCP-Revision
+  2026-07-28 und die davor (2025-11-25 und älter); ein Client, der die neue
+  Revision verlangt, bekommt sie, ein Client auf der alten Revision arbeitet
+  unverändert. Revision 2026-07-28 kennt Aufgaben („tasks") als Erweiterung:
+  Ein Client kündigt sie je Anfrage an. Nur wenn ein Client sie
+  angekündigt hat (allein daran erkannt, nie am Client-Namen), wird einer
+  Erweiterung ein `propose_command` zur Antwort als Aufgabe angeboten; der
+  Kern selbst antwortet nie mit einer Aufgabe. Die Erweiterung bekommt dazu
+  die Entscheidung über das Kommando als Ergebnis, das erst feststeht, wenn
+  der Nutzer entschieden hat: genehmigt (mit dem Zugriff auf das Kommando
+  wie oben), abgelehnt oder vom Filter gesperrt (beides wird gleich
+  gemeldet), fehlgeschlagen. Antwortet eine Erweiterung mit einer Aufgabe,
+  ist das sofort die Antwort des Tool-Aufrufs; das Timeout aus §7 gilt dafür
+  nicht, und die Aktionskarte bleibt bis zur Entscheidung oder bis die
+  MCP-Sitzung schließt. Ohne Genehmigung läuft nichts, auch nicht als
+  Aufgabe. Antwortet keine Erweiterung mit einer Aufgabe, verhält sich der
+  Aufruf wie ohne Aufgaben (inkl. Haken für genehmigte Kommandos und
+  Timeout). `tasks/get` und `tasks/cancel` gehen an die Erweiterung, die die
+  Aufgabe angelegt hat, und nur für Aufgaben des Clients, der sie angelegt
+  hat (Revision 2026-07-28 hat keine Transport-Sitzung; maßgeblich ist der
+  Client-Name); eine unbekannte oder fremde ID und eine Aufgabe einer
+  geschlossenen MCP-Sitzung (Spec 0104) ergeben den Not-found-Fehler des
+  Protokolls, ohne dass die Erweiterung gefragt wird. Der Server nennt die
+  Aufgaben-Erweiterung nur, wenn eine Erweiterung registriert ist. Inhalt,
+  den eine Erweiterung in einem Aufgaben-Ergebnis liefert, muss wie bei
+  Tools geschwärzt und gefenct sein.
 - **Sitzung geschlossen.** Wird eine MCP-Sitzung (Spec 0104) geschlossen,
   erfahren es alle Erweiterungen, nachdem ihre laufenden Aktionen abgebrochen
   wurden. Aufrufe derselben Sitzung tragen denselben Sitzungsschlüssel; er ist
@@ -269,6 +295,12 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   genehmigtes Kommando; eine frühe Antwort lässt das Kommando weiterlaufen,
   das Endergebnis bleibt abrufbar; Abbrechen beendet das Kommando; die
   Schließen-Meldung trägt denselben Sitzungsschlüssel wie die Aufrufe.
+- Aufgaben (§10a): Der Server verhandelt Revision 2026-07-28 und weiterhin
+  die vorige. Mit angekündigten Aufgaben antwortet eine Erweiterung sofort
+  mit einer Aufgabe, bevor der Nutzer entschieden hat; `tasks/get` liefert
+  ihren Status, `tasks/cancel` erreicht sie. Ohne Ankündigung wird der Haken
+  nicht aufgerufen. Abgelehnt und vom Filter gesperrt lösen die Entscheidung
+  entsprechend auf. Die Aufgaben-ID eines anderen Clients ergibt Not-found.
 
 ## 11. Grenzen
 
