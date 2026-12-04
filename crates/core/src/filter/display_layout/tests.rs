@@ -229,30 +229,70 @@ proptest! {
         }
     }
 
-    /// Splitting each line further (the engine's own splitter) gives exactly
-    /// the engine's segments for the whole command.
+    /// Splitting each line only at its top-level `|` (`|&` is one pipe
+    /// operator) gives exactly the engine's segments for the whole command,
+    /// so the display neither under- nor over-splits.
     #[test]
     fn agrees_with_the_engine_segmentation(cmd in command()) {
         if let Some(lines) = display_layout(&cmd) {
             let engine = split_top_level_segments(&cmd).expect("engine splits it");
             let mut from_lines = Vec::new();
             for line in &lines {
-                let parts = split_top_level_segments(&line.text)
-                    .expect("a displayed line splits");
-                from_lines.extend(parts);
+                from_lines.extend(split_at_top_level_pipes(&line.text));
             }
-            // With parameter expansions the engine adds extra views (their
-            // text read as code) and the order of those extras differs per
-            // line; the set of segments is still identical.
             if cmd.contains("${") {
+                // Parameter expansions add extra views (their text read as
+                // code) to the engine's list: drop exactly those, then the
+                // remaining segments must equal the display's pieces.
+                let mut rest = from_lines.clone();
+                let mut matched = Vec::new();
                 for seg in &engine {
-                    prop_assert!(from_lines.contains(seg), "{seg:?} missing");
+                    if let Some(i) = rest.iter().position(|p| p == seg) {
+                        matched.push(rest.remove(i));
+                    }
                 }
+                prop_assert!(rest.is_empty(), "display pieces not in engine: {rest:?}");
+                prop_assert_eq!(matched.len(), from_lines.len());
                 return Ok(());
             }
-            {
-                prop_assert_eq!(from_lines, engine);
-            }
+            prop_assert_eq!(from_lines, engine);
         }
     }
+}
+
+/// Splits a displayed line at its top-level `|` / `|&` only.
+fn split_at_top_level_pipes(line: &str) -> Vec<String> {
+    let lexed =
+        crate::filter::shell_lexer::lex(line, crate::filter::shell_lexer::CommentMode::Strip)
+            .expect("a displayed line lexes");
+    let chars: Vec<char> = line.chars().collect();
+    assert_eq!(lexed.top_level.len(), chars.len());
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < chars.len() {
+        if lexed.top_level[i] && chars[i] == '|' {
+            // `|&>f` is a pipe followed by the redirection `&>f`.
+            let len = if chars.get(i + 1) == Some(&'&') && chars.get(i + 2) != Some(&'>') {
+                2
+            } else {
+                1
+            };
+            out.push(
+                chars[start..i]
+                    .iter()
+                    .collect::<String>()
+                    .trim()
+                    .to_string(),
+            );
+            i += len;
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push(chars[start..].iter().collect::<String>().trim().to_string());
+    // Like the engine, empty pieces (`(| x`) are not segments.
+    out.retain(|p| !p.is_empty());
+    out
 }

@@ -1,4 +1,4 @@
-//! Display layout of a command (issue #1662, Spec 0002, section 4.6).
+//! Display layout of a command (issue #1662, Spec 0002, section 4, item 8).
 //!
 //! Read-only view for the UI: how a command can be shown one independent
 //! command per line. It uses the lexer of the filter engine and the same
