@@ -525,7 +525,8 @@
     },
     "confirmClosePending": "Pro „{{name}}“ stále čeká potvrzení. Zavřít kartu přesto? Čekající akce se pak bude považovat za zamítnutou.",
     "pendingBadge": "Čeká",
-    "newConnection": "Nové připojení"
+    "newConnection": "Nové připojení",
+    "allTabs": "Všechny karty"
   },
   "aiProvider": {
     "openLogs": "Otevřít diagnostické logy ve správci souborů",
