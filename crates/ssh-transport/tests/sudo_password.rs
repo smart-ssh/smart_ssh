@@ -187,3 +187,19 @@ async fn test_sudo_password_path_not_allowed() {
     assert!(matches!(err, SudoPromptError::NotAllowed(_)), "{err:?}");
     assert!(server.sudo_stdin.lock().unwrap().is_empty());
 }
+
+/// Issue #1665: a refused exec request fails with `SSH_EXEC_UNAVAILABLE`
+/// right away instead of waiting for the channel to end.
+#[tokio::test]
+async fn test_refused_exec_request_is_exec_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.execute("refused-exec"),
+    )
+    .await
+    .expect("a refused exec must not hang");
+    let err = res.expect_err("refused exec must fail");
+    assert_eq!(err.code(), "SSH_EXEC_UNAVAILABLE", "{err:?}");
+}
