@@ -651,9 +651,11 @@ async fn test_panicking_task_status_and_cancel_task_are_not_found_and_session_st
         assert_eq!(data.message, "task not found");
         assert!(!format!("{err:?}").contains("secret-panic-payload"));
     }
-    // The session is still usable.
-    let tools = client.list_tools(Default::default()).await.unwrap();
-    assert!(tools.tools.iter().any(|t| t.name == "propose_command"));
+    // The session is still usable: a built-in tool call on the same client works.
+    let second = tokio::time::timeout(Duration::from_secs(20), task_of(&client, "run"))
+        .await
+        .expect("built-in call hung");
+    assert!(!second.task_id.is_empty());
     client.cancel().await.ok();
     handle.shutdown().await;
 }
