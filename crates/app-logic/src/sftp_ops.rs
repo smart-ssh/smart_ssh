@@ -160,7 +160,9 @@ pub fn recursive_entry_mode(entry: &RemoteEntry, mode: u32, apply_special_bits: 
 }
 
 /// Core of `sftp_chmod`. Returns the number of changed entries; `Ok(None)`
-/// = stopped by the user.
+/// = stopped by the user. Entries that are symlinks are skipped below the
+/// root: SFTP `SETSTAT` follows links, so the mode would land on the link's
+/// target outside the tree.
 pub async fn chmod_recursive(
     sftp: &mut dyn SftpSession,
     path: &str,
@@ -195,6 +197,9 @@ pub async fn chmod_recursive(
         }
         let entries = sftp.list_dir(&dir).await?;
         for entry in entries {
+            if entry.is_symlink {
+                continue;
+            }
             all_paths.push((
                 entry.path.clone(),
                 recursive_entry_mode(&entry, mode, apply_special_bits),
