@@ -229,6 +229,9 @@ async fn long_env_split_chains_need_confirmation_and_meet_deny_rules() {
             flat("$X reboot"),
             format!("env {}reboot", "-S".repeat(levels)),
             format!("env {} -u X reboot", "-vS".repeat(levels)),
+            flat("-S '' -u X reboot"),
+            flat("-S \"\" -C /tmp reboot"),
+            flat("'' -u X reboot"),
             format!("env {}-u X reboot", "-S env ".repeat(levels)),
             format!("env -S '{}-u X reboot'", "env -S env ".repeat(levels)),
             format!(
@@ -249,6 +252,8 @@ async fn long_env_split_chains_need_confirmation_and_meet_deny_rules() {
             flat("rm -rf /"),
             nested("rm -rf /"),
             flat("-u X shutdown now"),
+            flat("'' -C /tmp shutdown now"),
+            flat("-S '' -u X shutdown now"),
         ] {
             let trace = eng.evaluate_explained(&cmd, &ctx("srv1", &[])).await;
             assert!(
