@@ -683,6 +683,59 @@ mod tests {
         );
     }
 
+    /// The generated Android project is committed but regenerable; this guards
+    /// that app data stays out of system backup / device transfer and that no
+    /// broad FileProvider paths come back.
+    #[test]
+    fn test_android_manifest_excludes_app_data_from_backup() {
+        let manifest = include_str!(
+            "../../../apps/smart-ssh-community/gen/android/app/src/main/AndroidManifest.xml"
+        );
+        assert!(manifest.contains(r#"android:allowBackup="false""#));
+        assert!(manifest.contains(r#"android:fullBackupContent="false""#));
+        assert!(manifest.contains(r#"android:dataExtractionRules="@xml/data_extraction_rules""#));
+
+        let rules = include_str!(
+            "../../../apps/smart-ssh-community/gen/android/app/src/main/res/xml/data_extraction_rules.xml"
+        );
+        for section in ["cloud-backup", "device-transfer"] {
+            let open = format!("<{section}>");
+            let start = rules
+                .find(&open)
+                .unwrap_or_else(|| panic!("missing {section}"));
+            let end = rules[start..]
+                .find(&format!("</{section}>"))
+                .expect("unclosed section")
+                + start;
+            let body = &rules[start..end];
+            for domain in ["root", "file", "database", "sharedpref", "external"] {
+                assert!(
+                    body.contains(&format!(r#"<exclude domain="{domain}""#)),
+                    "{section} does not exclude {domain}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_android_file_provider_paths_are_narrow() {
+        let manifest = include_str!(
+            "../../../apps/smart-ssh-community/gen/android/app/src/main/AndroidManifest.xml"
+        );
+        // Nothing in the app or its plugins calls FileProvider; a provider may
+        // only come back with a path file that lists no external storage and no
+        // whole directory.
+        if manifest.contains("FILE_PROVIDER_PATHS") {
+            let paths = std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../apps/smart-ssh-community/gen/android/app/src/main/res/xml/file_paths.xml"
+            ))
+            .expect("manifest references file_paths.xml");
+            assert!(!paths.contains("external-"), "external storage shared");
+            assert!(!paths.contains(r#"path=".""#), "whole directory shared");
+        }
+    }
+
     #[test]
     fn test_android_app_id_matches_tauri_identifier() {
         let conf: serde_json::Value = serde_json::from_str(include_str!(
