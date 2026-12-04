@@ -44,7 +44,9 @@ Diese Spec fasst die früheren Specs 0035, 0089, 0091 (CI-Teil), 0093 und
   führen immer alle Prüfungen auf allen drei Betriebssystemen aus, auch bei
   reinen Dokumentationsänderungen. Ein plattformspezifischer Fehler kann
   deshalb erst im Push-Lauf auf `develop` oder im nächtlichen Lauf auffallen.
-  Lässt sich der Umfang nicht ermitteln, läuft alles.
+  Lässt sich der Umfang nicht ermitteln (das Skript schlägt fehl), wird der
+  Lauf rot, statt Prüfungen zu überspringen; liefert es keine ausdrückliche
+  Angabe „full=false“, laufen alle drei Betriebssysteme.
 - Die CI baut aus einem frischen Klon ohne Secrets. Scheitert ein Schritt,
   weil etwas außerhalb dieses Repositorys fehlt, ist das ein Fehler.
 
