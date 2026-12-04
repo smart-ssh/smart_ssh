@@ -2,9 +2,11 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+use super::command_runners::runner_commands;
 use super::prefix_strip::{resolve_segment_command, strip_prefix_readings, strip_prefixes};
 use super::prefix_words::normalize_blanks;
 use super::shell_lexer;
+use super::wrapper_options::PASSTHROUGH_WRAPPERS;
 
 /// Maximale Verschachtelungstiefe für `$(...)`/`<(...)`/`>(...)`/Backtick-
 /// Command-Substitution (Spec 0043, Fund B) — Filter-Engine
@@ -354,7 +356,10 @@ pub(crate) fn extract_shell_c_style_codes(cmd: &str) -> Vec<String> {
         return codes;
     }
     if let Some(ProgramSource::Code(found)) = program_source(&normalize_whitespace(cmd)) {
-        for code in found {
+        // With the shell commands the code of an interpreter passes to
+        // `system()` and the like (`command_runners`).
+        let resolved = [resolve_effective_command(&normalize_whitespace(cmd))];
+        for code in found.into_iter().chain(runner_commands(&resolved).codes) {
             if !codes.contains(&code) {
                 codes.push(code);
             }
@@ -593,28 +598,6 @@ fn is_complex_shell_c_invocation(cmd: &str) -> bool {
     }
     false
 }
-
-/// Bekannte "durchreichende" Kommandos — sie führen ihr letztes Argument
-/// unverändert als Kommando aus, ändern selbst aber nichts an der
-/// eigentlichen Aktion. Nicht erschöpfend (kein vollständiger CLI-Parser für
-/// jeden Wrapper), deckt aber die in der Praxis üblichen
-/// Verschleierungsversuche gegen die Hard-Blacklist ab (Spec 0002, Abschnitt
-/// 3.1: "unabhängig von Nutzerregeln" — eine fest verdrahtete Blacklist, die
-/// ein simples `env rm -rf /` nicht erkennt, hält dieses Versprechen nicht).
-/// Erweitert um `timeout`/`xargs`/`setsid`/`stdbuf`/`ionice`/`chroot`/
-/// `flock`/`busybox`/`script` (unabhängiger Review-Pass, Spec 0013).
-pub(super) const PASSTHROUGH_WRAPPERS: &[&str] = &[
-    "env", "nice", "nohup", "time", "command", "timeout", "xargs", "setsid", "stdbuf", "ionice",
-    "chroot", "flock", "busybox", "script", "exec", "builtin", "runuser",
-];
-
-/// Wrapper, die vor dem eigentlichen Kommando genau EIN positionales (nicht
-/// mit `-` beginnendes) Pflichtargument erwarten — die Zeitdauer bei
-/// `timeout`, das neue Wurzelverzeichnis bei `chroot`, die Lock-Datei bei
-/// `flock`. Ohne diese Sonderbehandlung würde z. B. `timeout 5 rm -rf /`
-/// das positionale `5` fälschlich als Kommandoname auffassen und die
-/// Wrapper-Erkennung dort abbrechen.
-pub(super) const WRAPPERS_WITH_ONE_POSITIONAL_ARG: &[&str] = &["timeout", "chroot", "flock"];
 
 /// Löst den tatsächlich auszuführenden Kommandokern heraus: entfernt
 /// wiederholt (bis zum Fixpunkt, deckt z. B. `sudo sudo rm -rf /` oder
@@ -1378,10 +1361,12 @@ fn exact_program_kind(program: &str) -> Option<ProgramKind> {
         "node" | "nodejs" => interpreter(&NODE_OPTIONS),
         "php" => interpreter(&PHP_OPTIONS),
         "source" | "." => Some(ProgramKind::Source),
-        // `python`, `python3`, `python3.12`, ...
-        _ if program
-            .strip_prefix("python")
-            .is_some_and(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.')) =>
+        // `python`, `python3`, `python3.12`, `pypy3`, ...
+        _ if ["python", "pypy"].iter().any(|name| {
+            program
+                .strip_prefix(name)
+                .is_some_and(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.'))
+        }) =>
         {
             interpreter(&PYTHON_OPTIONS)
         }

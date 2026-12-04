@@ -1971,3 +1971,20 @@ fn test_upper_case_sudo_option_does_not_hide_the_command() {
         }
     }
 }
+
+/// Every program the classifier treats as passing its arguments on to a
+/// shell runs that command through the filter engine too (as a shell, a
+/// pass-through wrapper, `eval` or a command runner), so Deny rules and the
+/// hard blacklist see it; the two lists cannot drift apart.
+#[test]
+fn test_reshell_commands_are_unwrapped_by_the_filter() {
+    let missing: Vec<&str> = super::classifier::RESHELL_COMMANDS
+        .iter()
+        .copied()
+        .filter(|program| !crate::filter::runs_given_commands(program))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "not unwrapped by the filter: {missing:?}"
+    );
+}
