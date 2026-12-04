@@ -521,7 +521,8 @@
     },
     "confirmClosePending": "Für \"{{name}}\" wartet noch eine Bestätigung. Tab wirklich schließen? Die wartende Aktion gilt dann als abgelehnt.",
     "pendingBadge": "Ausstehend",
-    "newConnection": "Neue Verbindung"
+    "newConnection": "Neue Verbindung",
+    "allTabs": "Alle Tabs"
   },
   "aiProvider": {
     "openLogs": "Diagnose-Logs im Dateimanager öffnen",

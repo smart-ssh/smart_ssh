@@ -432,6 +432,22 @@ pub trait McpExtension: Send + Sync + 'static {
     async fn on_session_closed(&self, _ctx: McpCallContext) {}
 }
 
+/// Marker: an extension hook panicked (the payload is deliberately dropped,
+/// it may carry content).
+pub(crate) struct HookPanicked;
+
+/// Runs an extension hook future and turns a panic into `Err(HookPanicked)`
+/// (issue #1651). The panic payload is discarded unread.
+pub(crate) async fn contain_panic<F: std::future::Future>(
+    fut: F,
+) -> Result<F::Output, HookPanicked> {
+    use futures::FutureExt;
+    std::panic::AssertUnwindSafe(fut)
+        .catch_unwind()
+        .await
+        .map_err(|_| HookPanicked)
+}
+
 /// The registered extensions with their (collision-free) tool list.
 #[derive(Default)]
 pub struct ExtensionSet {
@@ -491,10 +507,15 @@ impl ExtensionSet {
         command: &ApprovedCommand,
     ) -> Option<CallToolResult> {
         for ext in &self.extensions {
-            let hook = ext.on_command_approved(ctx.clone(), command.clone());
+            let hook = contain_panic(ext.on_command_approved(ctx.clone(), command.clone()));
             match tokio::time::timeout(HOOK_TIMEOUT, hook).await {
-                Ok(Some(result)) => return Some(result),
-                Ok(None) => {}
+                Ok(Ok(Some(result))) => return Some(result),
+                Ok(Ok(None)) => {}
+                // A panic counts like `None`; never an approval or an answer.
+                Ok(Err(HookPanicked)) => tracing::warn!(
+                    origin = "mcp",
+                    "mcp extension panicked in on_command_approved"
+                ),
                 Err(_) => tracing::warn!(
                     origin = "mcp",
                     "mcp extension did not answer on_command_approved in time"
@@ -602,16 +623,57 @@ impl ExtensionSet {
     pub async fn notify_session_closed(&self, ctx: &McpCallContext) {
         lock_tolerating_poison(&self.tasks).retain(|_, owner| owner.session != ctx.session);
         for ext in &self.extensions {
-            let hook = ext.on_session_closed(ctx.clone());
-            if tokio::time::timeout(SESSION_CLOSED_TIMEOUT, hook)
-                .await
-                .is_err()
-            {
-                tracing::warn!(
+            let hook = contain_panic(ext.on_session_closed(ctx.clone()));
+            match tokio::time::timeout(SESSION_CLOSED_TIMEOUT, hook).await {
+                Ok(Ok(())) => {}
+                Ok(Err(HookPanicked)) => tracing::warn!(
+                    origin = "mcp",
+                    "mcp extension panicked in on_session_closed"
+                ),
+                Err(_) => tracing::warn!(
                     origin = "mcp",
                     "mcp extension did not finish on_session_closed in time"
-                );
+                ),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Panicker;
+    #[async_trait]
+    impl McpExtension for Panicker {
+        async fn on_command_approved(
+            &self,
+            _ctx: McpCallContext,
+            _command: ApprovedCommand,
+        ) -> Option<CallToolResult> {
+            panic!("secret-panic-payload");
+        }
+        async fn on_session_closed(&self, _ctx: McpCallContext) {
+            panic!("secret-panic-payload");
+        }
+    }
+
+    /// Issue #1651: the log says a hook panicked, never what the panic said.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_panic_log_has_no_payload() {
+        let _guard = crate::test_support::start_recording();
+        let set = ExtensionSet::new(vec![Arc::new(Panicker)]);
+        let key = crate::McpSessionKey::new(None, Some("c"));
+        set.notify_session_closed(&McpCallContext::new(key, None))
+            .await;
+        let lines = crate::test_support::recorded_lines_at_info_or_above();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("\"level\":\"WARN\"")
+                    && l.contains("panicked in on_session_closed")),
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|l| l.contains("secret-panic-payload")));
     }
 }

@@ -521,7 +521,8 @@
     },
     "confirmClosePending": "En bekreftelse venter fortsatt for “{{name}}”. Lukke fanen likevel? Den ventende handlingen regnes da som avvist.",
     "pendingBadge": "Venter",
-    "newConnection": "Ny tilkobling"
+    "newConnection": "Ny tilkobling",
+    "allTabs": "Alle faner"
   },
   "aiProvider": {
     "openLogs": "Åpne diagnoselogger i filbehandleren",

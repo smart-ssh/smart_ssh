@@ -521,7 +521,8 @@
     },
     "confirmClosePending": "A(z) \"{{name}}\" megerősítése még függőben van. Mégis bezárja a lapot? A függő művelet ekkor elutasítottnak minősül.",
     "pendingBadge": "Függőben",
-    "newConnection": "Új kapcsolat"
+    "newConnection": "Új kapcsolat",
+    "allTabs": "Összes lap"
   },
   "aiProvider": {
     "openLogs": "Diagnosztikai naplók megnyitása a fájlkezelőben",

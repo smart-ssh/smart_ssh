@@ -519,7 +519,8 @@
     },
     "confirmClosePending": "「{{name}}」の確認がまだ保留中です。それでもタブを閉じますか？ 保留中の操作は拒否されたものとして扱われます。",
     "pendingBadge": "保留中",
-    "newConnection": "新しい接続"
+    "newConnection": "新しい接続",
+    "allTabs": "すべてのタブ"
   },
   "aiProvider": {
     "openLogs": "診断ログをファイルマネージャーで開く",

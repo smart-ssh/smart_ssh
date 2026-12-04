@@ -519,7 +519,8 @@
     },
     "confirmClosePending": "Vẫn còn một yêu cầu xác nhận đang chờ cho \"{{name}}\". Vẫn đóng tab? Hành động đang chờ khi đó sẽ được tính là bị từ chối.",
     "pendingBadge": "Đang chờ",
-    "newConnection": "Kết nối mới"
+    "newConnection": "Kết nối mới",
+    "allTabs": "Tất cả tab"
   },
   "aiProvider": {
     "openLogs": "Mở nhật ký chẩn đoán trong trình quản lý tệp",

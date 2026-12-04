@@ -523,7 +523,8 @@
     },
     "confirmClosePending": "Pentru „{{name}}” mai este în așteptare o confirmare. Închideți totuși fila? Acțiunea în așteptare va fi considerată respinsă.",
     "pendingBadge": "În așteptare",
-    "newConnection": "Conexiune nouă"
+    "newConnection": "Conexiune nouă",
+    "allTabs": "Toate filele"
   },
   "aiProvider": {
     "openLogs": "Deschide jurnalele de diagnosticare în managerul de fișiere",

@@ -523,7 +523,8 @@
     },
     "confirmClosePending": "Une confirmation est encore en attente pour « {{name}} ». Fermer l’onglet malgré tout ? L’action en attente sera alors considérée comme rejetée.",
     "pendingBadge": "En attente",
-    "newConnection": "Nouvelle connexion"
+    "newConnection": "Nouvelle connexion",
+    "allTabs": "Tous les onglets"
   },
   "aiProvider": {
     "openLogs": "Ouvrir les journaux de diagnostic dans le gestionnaire de fichiers",
