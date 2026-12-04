@@ -144,7 +144,10 @@ pub(super) async fn open_for_editing_impl(
                 "SFTP_TOO_LARGE_FOR_EDITING",
             ));
         }
-        let bytes = sftp.read_file(remote_path).await?;
+        // Bounded read: one byte over the limit is enough to detect "too large".
+        let bytes = sftp
+            .read_file_capped(remote_path, max_bytes.saturating_add(1), &mut |_| {})
+            .await?;
         (bytes, entry.modified.map(|dt| dt.to_rfc3339()))
     };
 

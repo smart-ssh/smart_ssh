@@ -76,7 +76,11 @@ pub(super) async fn read_text_impl(
         }
     }
 
-    let bytes = sftp.read_file(path).await?;
+    // Bounded read: at most one byte over the limit is ever held, so a failed
+    // `stat` or a file that grew since cannot exhaust memory.
+    let bytes = sftp
+        .read_file_capped(path, MAX_TEXT_PREVIEW_BYTES + 1, &mut |_| {})
+        .await?;
     // Spec 0086, A1.1: Die `stat`-Prüfung oben ist eine Vorabprüfung, keine
     // Zusage. Die Kanal-Sperre wird je Operation genommen (Spec 0085, A1.3;
     // ADR 0078 §1), zwischen `stat` und `read_file` kann also ein anderer

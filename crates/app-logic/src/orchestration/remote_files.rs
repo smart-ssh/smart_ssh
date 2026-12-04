@@ -37,11 +37,16 @@ pub(crate) const MAX_PREVIEW_FILE_BYTES: u64 = 1024 * 1024;
 /// record keeps instead of the content itself (Spec 0057).
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    hex_of_digest(Sha256::digest(bytes).as_slice())
 }
+
+fn hex_of_digest(digest: &[u8]) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Chunk size for reading an existing remote file (backup copy, "before"
+/// hash): memory use is bounded by this, never by the file size.
+const OLD_CONTENT_CHUNK_BYTES: usize = 256 * 1024;
 
 /// What a successful write leaves for the activity record. `sha256_before`
 /// is `None` when the old content was not read (new file, or only readable
@@ -341,6 +346,36 @@ fn backup_path_for(path: &str) -> String {
     )
 }
 
+/// Copies `path` to `backup` in chunks of [`OLD_CONTENT_CHUNK_BYTES`] and
+/// returns the SHA-256 (hex) of the bytes copied. Any read or write error
+/// aborts the copy.
+async fn copy_to_backup(
+    sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
+    path: &str,
+    backup: &str,
+) -> Result<String, SshError> {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    let mut offset: u64 = 0;
+    loop {
+        let chunk = sftp
+            .read_range(path, offset, OLD_CONTENT_CHUNK_BYTES)
+            .await?;
+        // The first write also creates an empty backup for an empty file.
+        if chunk.is_empty() && offset > 0 {
+            break;
+        }
+        hasher.update(&chunk);
+        sftp.write_range(backup, offset, &chunk, offset == 0)
+            .await?;
+        if chunk.is_empty() {
+            break;
+        }
+        offset += chunk.len() as u64;
+    }
+    Ok(hex_of_digest(hasher.finalize().as_slice()))
+}
+
 /// Regulärer (nicht-privilegierter) Schreibversuch per SFTP: Backup (falls
 /// die Datei existiert) + eigentliches Schreiben, in dieser Reihenfolge
 /// (Spec 0020, Abschnitt 4.2, Punkt 4: "vor jedem Überschreiben"). Gibt den
@@ -363,9 +398,7 @@ async fn write_via_sftp_with_backup(
     if let Some(backup) = &backup_path {
         let mut guard = session.lock_sftp().await;
         let sftp = guard.sftp_or_err()?;
-        let old_content = sftp.read_file(path).await?;
-        sha256_before = Some(sha256_hex(&old_content));
-        sftp.write_file(backup, &old_content).await?;
+        sha256_before = Some(copy_to_backup(sftp, path, backup).await?);
     }
 
     let mut guard = session.lock_sftp().await;
@@ -436,8 +469,16 @@ async fn write_via_sudo_fallback(
     if existed {
         let mut guard = session.lock_sftp().await;
         if let Some(sftp) = guard.sftp() {
-            if let Ok(old) = sftp.read_file(path).await {
-                sha256_before = Some(sha256_hex(&old));
+            use sha2::{Digest, Sha256};
+            let mut hasher = Sha256::new();
+            let read = sftp
+                .read_file_chunked(path, OLD_CONTENT_CHUNK_BYTES, &mut |chunk| {
+                    hasher.update(chunk);
+                    ssh_manager_core::ssh::ChunkControl::Continue
+                })
+                .await;
+            if read.is_ok() {
+                sha256_before = Some(hex_of_digest(hasher.finalize().as_slice()));
             }
         }
     }

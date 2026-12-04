@@ -54,6 +54,8 @@ struct Inner {
     permission_denied_paths: HashSet<String>,
     /// Issue #625: bietet der simulierte Server `posix-rename@openssh.com` an?
     posix_rename: bool,
+    /// Issue #1714: paths whose chunked/ranged reads fail.
+    read_fails_for: HashSet<String>,
     /// Issue #625: Quellpfade, bei denen `rename` scheitern soll.
     rename_fails_for: HashSet<String>,
     /// Issue #625: Pfade, die `stat` als Ordner meldet.
@@ -87,6 +89,15 @@ impl MockSftpSession {
     pub fn with_permission_denied(self, path: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner)
             .permission_denied_paths
+            .insert(path.into());
+        self
+    }
+
+    /// Issue #1714: `read_file_chunked` and `read_range` of `path` fail
+    /// with a permission error (`stat` and the file itself stay intact).
+    pub fn with_read_failure(self, path: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .read_fails_for
             .insert(path.into());
         self
     }
@@ -239,6 +250,11 @@ impl SftpSession for MockSftpSession {
         let content = {
             let mut inner = lock_tolerating_poison(&self.inner);
             inner.calls.push(format!("read_file_chunked {path}"));
+            if inner.read_fails_for.contains(path) {
+                return Err(SshError::SftpPermissionDenied(format!(
+                    "read denied: {path}"
+                )));
+            }
             inner
                 .files
                 .get(path)
@@ -296,6 +312,11 @@ impl SftpSession for MockSftpSession {
     ) -> Result<Vec<u8>, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("read_range {path}"));
+        if inner.read_fails_for.contains(path) {
+            return Err(SshError::SftpPermissionDenied(format!(
+                "read denied: {path}"
+            )));
+        }
         let content = &inner
             .files
             .get(path)
