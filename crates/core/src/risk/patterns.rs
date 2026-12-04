@@ -133,6 +133,12 @@ pub(super) const SECRET_FILE_CANDIDATES: &[&str] = &[
     "x.p12",
     "x.pfx",
     "x.jks",
+    // Issue #1725
+    "x.tfstate",
+    "x.kdbx",
+    ".s3cfg",
+    "application_default_credentials.json",
+    "credentials.tfrc.json",
     "ssh_host_ed25519_key",
     "ssh_host_rsa_key",
     "ssh_host_ecdsa_key",
@@ -149,6 +155,8 @@ pub(super) const SECRET_RELATIVE_PREFIXES: &[&str] = &[
     "~/.kube/",
     "~/.docker/",
     "~/.config/gh/",
+    "~/.azure/",
+    "~/.terraform.d/",
     "/etc/ssh/",
     "/etc/ssl/private/",
 ];
@@ -239,6 +247,29 @@ pub(super) fn secret_path_patterns() -> &'static [(regex::Regex, &'static str)] 
             (r"\.netrc\b", "Liest ~/.netrc (Zugangsdaten)"),
             (r"\.pgpass\b", "Liest ~/.pgpass (Datenbank-Passwörter)"),
             (r"\.git-credentials\b", "Liest ~/.git-credentials"),
+            // Issue #1725
+            (
+                r"\.tfstate\b",
+                "Liest einen Terraform-State (.tfstate, enthält Secrets im Klartext)",
+            ),
+            (r"\.kdbx\b", "Liest eine KeePass-Datenbank (.kdbx)"),
+            (r"\.s3cfg\b", "Liest s3cmd-Zugangsdaten (~/.s3cfg)"),
+            (
+                r"\.azure/",
+                "Liest Azure-CLI-Zugangsdaten/Token (~/.azure/)",
+            ),
+            (
+                r"application_default_credentials\.json",
+                "Liest gcloud-Zugangsdaten (application_default_credentials.json)",
+            ),
+            (
+                r"legacy_credentials/",
+                "Liest gcloud-Zugangsdaten (legacy_credentials/)",
+            ),
+            (
+                r"credentials\.tfrc\.json",
+                "Liest Terraform-Zugangsdaten (credentials.tfrc.json)",
+            ),
         ]
         .into_iter()
         .map(|(pattern, reason)| {
@@ -278,6 +309,14 @@ pub(super) const SECRET_PATH_HINTS: &[&str] = &[
     ".p12",
     ".pfx",
     ".jks",
+    // Issue #1725
+    "tfstate",
+    ".kdbx",
+    "s3cfg",
+    ".azure",
+    "application_default_credentials",
+    "legacy_credentials",
+    "credentials.tfrc",
 ];
 
 /// Aufruf von `sftp-server` am Anfang eines Teilkommandos, direkt oder per
@@ -290,6 +329,15 @@ pub(super) const SFTP_SERVER_INVOCATION: &str = concat!(
     r#"(?:\s+-(?:[^\s'"]|'[^']*'|"[^"]*"|\S)+"#,
     r#"(?:\s+(?:[a-z_][a-z0-9_.-]*|'[^']*'|"[^"]*"))?)*\s+)?"#,
     r"(?:\S*/)?sftp-server(?:\s|$)"
+);
+
+/// Issue #1725: a SQL client word and a data-destroying statement in either
+/// order. `\b` keeps `mysqldump` and similar names from counting as clients.
+const SQL_DESTRUCTIVE: &str = concat!(
+    r"(?:\b(?:mysql|mariadb|psql|sqlite3|sqlcmd|sqlplus|usql|mycli|pgcli|litecli|duckdb|cqlsh|clickhouse-client|snowsql)\b.*",
+    r"\b(?:drop\s+(?:database|schema|table)|truncate\s+table)\b)",
+    r"|(?:\b(?:drop\s+(?:database|schema|table)|truncate\s+table)\b.*",
+    r"\b(?:mysql|mariadb|psql|sqlite3|sqlcmd|sqlplus|usql|mycli|pgcli|litecli|duckdb|cqlsh|clickhouse-client|snowsql)\b)"
 );
 
 pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static str)] {
@@ -388,6 +436,87 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
                 RiskLevel::Red,
                 "Rechte werden rekursiv auf 777 gesetzt",
             ),
+            // Issue #1725: further destructive families. Each regex is
+            // anchored to the command word (optionally path-qualified); the
+            // classifier tries every segment and its sudo/wrapper-resolved
+            // form, so `sudo shred x`, `bash -c "shred x"` and chained
+            // segments are covered.
+            (
+                Regex(r"^(?:\S*/)?shred(?:\s|$)".to_string()),
+                RiskLevel::Red,
+                "Überschreibt Dateien/Geräte unwiederbringlich (shred)",
+            ),
+            (
+                Regex(r"^(?:\S*/)?wipefs(?:\s|$)".to_string()),
+                RiskLevel::Red,
+                "Löscht Dateisystem-Signaturen (wipefs)",
+            ),
+            (
+                Regex(
+                    r"^(?:\S*/)?truncate\s(?:.*\s)?(?:-[a-z]*s|--size)(?:[^a-z-]|$)".to_string(),
+                ),
+                RiskLevel::Red,
+                "Setzt die Dateigröße und verwirft Inhalt (truncate -s)",
+            ),
+            (
+                Regex(r"^(?:\S*/)?find\s(?:.*\s)?-delete(?:\s|$)".to_string()),
+                RiskLevel::Red,
+                "Löscht alle Treffer von find (find -delete)",
+            ),
+            (
+                Regex(r"^(?:\S*/)?blkdiscard(?:\s|$)".to_string()),
+                RiskLevel::Red,
+                "Verwirft Blöcke eines Geräts (blkdiscard)",
+            ),
+            (
+                Regex(
+                    r"^(?:\S*/)?sgdisk\s(?:.*\s)?(?:--zap(?:-all)?|-z)(?:\s|$)".to_string(),
+                ),
+                RiskLevel::Red,
+                "Zerstört die Partitionstabelle (sgdisk --zap)",
+            ),
+            (
+                Regex(r"^(?:\S*/)?mke2fs(?:\s|$)".to_string()),
+                RiskLevel::Red,
+                "Dateisystem neu erstellen (mke2fs)",
+            ),
+            (
+                Regex(r"^(?:\S*/)?mkswap(?:\s|$)".to_string()),
+                RiskLevel::Red,
+                "Überschreibt ein Gerät mit Swap-Signatur (mkswap)",
+            ),
+            (
+                Regex(r"^(?:\S*/)?(?:lv|vg|pv)remove(?:\s|$)".to_string()),
+                RiskLevel::Red,
+                "Entfernt LVM-Volumes/-Gruppen/-Geräte (lvremove/vgremove/pvremove)",
+            ),
+            (
+                Regex(r"^(?:\S*/)?zpool\s(?:.*\s)?destroy(?:\s|$)".to_string()),
+                RiskLevel::Red,
+                "Zerstört einen ZFS-Pool (zpool destroy)",
+            ),
+            (
+                Regex(r"^(?:\S*/)?zfs\s(?:.*\s)?destroy(?:\s|$)".to_string()),
+                RiskLevel::Red,
+                "Zerstört ein ZFS-Dataset (zfs destroy)",
+            ),
+            // `dd` with the target before the source (`dd of=/dev/sdb if=…`);
+            // the glob above only knows `if=` first.
+            (
+                Regex(r"^(?:\S*/)?dd\s(?:.*\s)?of=/dev/".to_string()),
+                RiskLevel::Red,
+                "Direktes Schreiben auf ein Blockgerät (dd of=/dev/...)",
+            ),
+            // SQL statements that drop data, anywhere in a command that
+            // involves a SQL client (`mysql -e "…"`, `psql <<< "…"`,
+            // `echo "…" | psql`). A client word is required so that merely
+            // searching for the text (`grep -i "drop table" x.sql`) keeps its
+            // rating.
+            (
+                Regex(SQL_DESTRUCTIVE.to_string()),
+                RiskLevel::Red,
+                "SQL-Anweisung löscht Daten (drop database/schema/table, truncate table)",
+            ),
             // --- Gelb: potenziell destruktiv, aber üblicherweise gezielt --
             (
                 Glob("rm *".to_string()),
@@ -433,6 +562,7 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
     })
 }
 
+#[allow(clippy::too_many_lines)] // a flat pattern table
 pub(super) fn data_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static str)] {
     static PATTERNS: std::sync::OnceLock<Vec<(Pattern, RiskLevel, &'static str)>> =
         std::sync::OnceLock::new();
@@ -553,6 +683,34 @@ pub(super) fn data_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static st
                 Regex(format!(r"{READ_COMMAND_PREFIX}\.git-credentials\b")),
                 RiskLevel::Red,
                 "Zugriff auf ~/.git-credentials",
+            ),
+            // Issue #1725
+            (
+                Regex(format!(r"{READ_COMMAND_PREFIX}\.tfstate\b")),
+                RiskLevel::Red,
+                "Zugriff auf einen Terraform-State (.tfstate)",
+            ),
+            (
+                Regex(format!(r"{READ_COMMAND_PREFIX}\.kdbx\b")),
+                RiskLevel::Red,
+                "Zugriff auf eine KeePass-Datenbank (.kdbx)",
+            ),
+            (
+                Regex(format!(r"{READ_COMMAND_PREFIX}\.s3cfg\b")),
+                RiskLevel::Red,
+                "Zugriff auf ~/.s3cfg",
+            ),
+            (
+                Regex(format!(
+                    "{READ_COMMAND_PREFIX}application_default_credentials\\.json"
+                )),
+                RiskLevel::Red,
+                "Zugriff auf gcloud-Zugangsdaten",
+            ),
+            (
+                Regex(format!(r"{READ_COMMAND_PREFIX}\.azure/")),
+                RiskLevel::Red,
+                "Zugriff auf Azure-CLI-Zugangsdaten (~/.azure/)",
             ),
             // --- Gelb: könnte auf Secrets hindeuten, aber nicht sicher ----
             (
