@@ -48,7 +48,7 @@ Android jobs and (path-dependent) the real-app job. The Windows and macOS
 `main`, `release/**` and `hotfix/**`, on the nightly schedule, on
 `workflow_dispatch` and on pull requests against `release/**`. So a
 platform-specific failure may first show up in the push run on `develop` or in
-the nightly run. A documentation-only pull request (`*.md`, `docs/**`, issue
+the nightly run. A documentation-only pull request against `develop` (`*.md`, `docs/**`, issue
 templates) skips all test, audit and build jobs. The decision is made by
 `scripts/ci-scope.mjs`.
 
@@ -87,9 +87,9 @@ screen or command needs a handler in `e2e/harness/fakeBackend.ts` or a
 per-test override. Layout checks (inside the viewport, not covered, reachable
 by Tab, only the content scrolls) live in `e2e/support/layout.ts`; known axe
 findings are listed with a reason in `e2e/support/axe.ts`. CI runs the
-suite in the separate `browser-tests` job (`ubuntu-24.04` only, pinned for Playwright's WebKit); on
-failure it uploads traces and the HTML report as the `playwright-traces`
-artifact.
+suite in the separate `browser-tests` job (`ubuntu-24.04` only, pinned for Playwright's WebKit, two shards); on
+failure each shard uploads traces and the HTML report as the
+`playwright-traces-<shard>` artifact.
 
 ```bash
 cd apps/smart-ssh-community/frontend

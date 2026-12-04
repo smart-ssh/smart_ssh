@@ -50,7 +50,7 @@ describe("ci-scope", () => {
 
   it("pull request against release/** is full, even docs-only", () => {
     expect(pr(["crates/core/src/lib.rs"], "release/0.8.0").full).toBe(true);
-    expect(pr(["docs/a.md"], "release/0.8.0")).toEqual({ full: true, docs_only: true });
+    expect(pr(["docs/a.md"], "release/0.8.0")).toEqual({ full: true, docs_only: false });
   });
 
   it.each(["push", "schedule", "workflow_dispatch"])("%s is full, never docs-only", (ev) => {

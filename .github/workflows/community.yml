@@ -26,8 +26,8 @@ name: Community
 # schedule, on `workflow_dispatch` and on pull requests against any other
 # base (e.g. `release/**`). A platform-specific failure may therefore first
 # show up in the push run on `develop` or in the nightly run. A pull request
-# that changes only documentation (`*.md`, `docs/**`, issue templates) skips
-# all jobs but the scope job. Decision logic: `scripts/ci-scope.mjs`.
+# against `develop` that changes only documentation (`*.md`, `docs/**`, issue
+# templates) skips all jobs but the scope job. Decision logic: `scripts/ci-scope.mjs`.
 on:
   push:
     branches: [main, develop, "release/**", "hotfix/**"]
@@ -514,13 +514,15 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
+          set -euo pipefail
           node scripts/ci-scope.mjs --event "$EVENT" --base-ref "$BASE_REF" \
             --changed-files "$RUNNER_TEMP/changed-files.txt" | tee "$RUNNER_TEMP/scope.txt"
           cat "$RUNNER_TEMP/scope.txt" >> "$GITHUB_OUTPUT"
-          if grep -qx 'full=true' "$RUNNER_TEMP/scope.txt"; then
-            echo 'os=["ubuntu-latest","windows-latest","macos-latest"]' >> "$GITHUB_OUTPUT"
-          else
+          # Narrow only on an explicit `full=false`; anything else stays full.
+          if grep -qx 'full=false' "$RUNNER_TEMP/scope.txt"; then
             echo 'os=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'os=["ubuntu-latest","windows-latest","macos-latest"]' >> "$GITHUB_OUTPUT"
           fi
 
   real-app-tests:

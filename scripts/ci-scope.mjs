@@ -3,8 +3,8 @@
 // `full`      – Windows and macOS test jobs run. True unless the event is a
 //               pull request against `develop` that changes none of the
 //               toolchain/platform-wide files below.
-// `docs_only` – every changed file is documentation (pull requests only; an
-//               empty diff is never docs-only).
+// `docs_only` – every changed file is documentation (pull requests against
+//               `develop` only; an empty diff is never docs-only).
 //
 // Usage: node scripts/ci-scope.mjs --event <name> --base-ref <branch> \
 //          [--changed-files <file>]   (default: changed files from stdin)
@@ -28,7 +28,9 @@ const DOCS = [/\.md$/, /^docs\//, /^\.github\/ISSUE_TEMPLATE\//];
 export function decideScope(event, baseRef, changedFiles) {
   const files = changedFiles.map((f) => f.trim()).filter((f) => f !== "");
   if (event !== "pull_request") return { full: true, docs_only: false };
-  const docsOnly = files.length > 0 && files.every((f) => DOCS.some((re) => re.test(f)));
+  // Only pull requests against `develop` may skip jobs; other bases stay full.
+  const docsOnly =
+    baseRef === "develop" && files.length > 0 && files.every((f) => DOCS.some((re) => re.test(f)));
   const platformWide = files.some((f) => PLATFORM_WIDE.some((re) => re.test(f)));
   return { full: baseRef !== "develop" || platformWide, docs_only: docsOnly };
 }
