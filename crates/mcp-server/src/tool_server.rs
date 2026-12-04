@@ -427,13 +427,18 @@ impl SmartSshMcpServer {
     ) {
         let (decision_tx, decision_rx) = tokio::sync::watch::channel(None);
         let (forward_tx, forward_rx) = tokio::sync::oneshot::channel();
-        tokio::spawn(resolve_pending_decision(
-            approved_rx,
-            forward_tx,
-            live,
-            outcome,
-            decision_tx,
-        ));
+        // Started through the backend so the app's task supervisor tracks it.
+        // If it is refused (shutdown), `forward_tx` is dropped, which the
+        // caller treats like a closed approval channel.
+        let _started = self
+            .backend
+            .spawn_tool_call(Box::pin(resolve_pending_decision(
+                approved_rx,
+                forward_tx,
+                live,
+                outcome,
+                decision_tx,
+            )));
         let pending = PendingCommand::new(decision_rx);
         (
             self.extensions.answer_as_task(ctx, &pending).await,
