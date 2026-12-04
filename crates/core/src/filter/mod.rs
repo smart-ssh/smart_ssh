@@ -56,6 +56,10 @@ pub(crate) use pattern::CompiledPattern;
 // usw.), s. `risk::classifier`-Doc-Kommentar. Wie `segment_command`
 // bewusst `pub(crate)` — internes Detail zwischen den beiden Modulen.
 pub(crate) use parser::resolve_effective_command;
+use wrapper_options::{
+    classify_env_option, env_split_string, has_splitting_expansion, is_argument_assignment,
+    EnvOption, Strip,
+};
 pub(crate) use wrapper_options::{classify_sudo_option, wrapper_option_takes_value, SudoOption};
 // Issue #88: also reused by `crate::risk`, so the risk classifier rates the
 // code of a `bash -c '…'`/`sh -c '…'` call with the same extraction the
