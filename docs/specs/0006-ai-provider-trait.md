@@ -190,6 +190,17 @@ Im Log stehen nur Zahlen, nie Nachrichteninhalt.
 - Die Anbieter-Konfiguration (aktiver Anbieter, Modell, Basis-URL für
   generische Endpunkte) wird gespeichert; der API-Key selbst liegt nie in
   der Datenbank, sondern im Credential-Speicher (Spec 0003, Spec 0101).
+- Eine Einbettung der App kann zusätzliche Anbieter-Arten beisteuern
+  (Spec 0038, Abschnitt 2). Eine solche Konfiguration hat den Typ „Erweiterung“,
+  nennt die Art über eine Kennung und trägt deren Einstellungen als JSON. Die
+  Einstellungen sind kein Geheimnisspeicher: sie liegen im Klartext in der
+  Datenbank, sind Teil von Sicherungen und gehen an die Oberfläche; ein
+  Geheimnis gehört in den Zugangsdaten-Eintrag. Eine Konfiguration mit
+  unbekannter Art lässt sich anlegen und anzeigen, aber nicht verbinden,
+  testen oder nutzen; sie meldet einen eigenen Fehler. Eine solche Anbieter-Art
+  bekommt wie jeder Anbieter nur geschwärzten Kontext, schlägt nur Aktionen
+  vor und umgeht weder Filter-Engine noch Bestätigung. Community
+  registriert keine Art; dann ändert sich nichts.
 - Es ist ein Anbieter je Sitzung aktiv; ein Wechsel pro Nachricht ist nicht
   vorgesehen.
 - Die Kontext-Kürzung arbeitet mit einer Näherung, nicht
