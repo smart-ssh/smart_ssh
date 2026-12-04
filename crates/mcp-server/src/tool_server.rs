@@ -664,7 +664,7 @@ mod tests {
     /// zweiten, das Downgrade umgehenden Ausführungspfad hat — die
     /// `AiAction` geht unverändert und ohne eigene Vorab-Auswertung an
     /// [`McpBackend::propose_action`].)
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_confirm_timeout_returns_timeout_message_without_cancelling_backend_call() {
         let backend = MockBackend::new(ActionOutcome::Approved {
             summary: "zu spät".to_string(),
