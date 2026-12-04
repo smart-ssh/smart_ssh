@@ -134,7 +134,27 @@ impl SmartSshMcpServer {
                         let ctx = tcc
                             .service
                             .call_context(None, Self::client_name(&tcc.request_context));
-                        Ok(ext.call_tool(ctx, &name, tcc.arguments).await.into())
+                        // Issue #1651: a panicking extension tool yields an
+                        // error result; the session stays usable.
+                        let result = match crate::extension::contain_panic(ext.call_tool(
+                            ctx,
+                            &name,
+                            tcc.arguments,
+                        ))
+                        .await
+                        {
+                            Ok(result) => result,
+                            Err(_) => {
+                                tracing::warn!(
+                                    origin = "mcp", tool = %name,
+                                    "mcp extension panicked in call_tool"
+                                );
+                                CallToolResult::error(vec![ContentBlock::text(
+                                    "the extension tool failed",
+                                )])
+                            }
+                        };
+                        Ok(result.into())
                     })
                 },
             ));

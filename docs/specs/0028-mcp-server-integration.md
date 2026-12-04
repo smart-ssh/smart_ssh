@@ -217,6 +217,15 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   Bestätigung und können nichts auf einem Server ausführen; das geht weiter
   nur über die aktionsauslösenden Tools aus §4 mit Filter-Engine und
   Bestätigung (§3, §5).
+- **Fehlerhafte Erweiterung.** Stürzt ein Hook einer Erweiterung ab
+  (Panic), zählt das bei der Genehmigung wie „keine Antwort“ (die nächste
+  Erweiterung wird gefragt, sonst wartet der Kern auf das Ergebnis), beim
+  Schließen der Sitzung wird trotzdem jede weitere Erweiterung benachrichtigt
+  und das Schließen abgeschlossen, und ein abgestürzter Tool-Aufruf liefert
+  ein Fehlerergebnis; die Sitzung bleibt benutzbar. Die Erweiterung selbst
+  protokolliert nur, dass ein Hook abgestürzt ist (`origin: "mcp"`), nie den
+  Inhalt der Meldung; der allgemeine Panic-Hook der App (Spec 0094 §3)
+  protokolliert den Panic wie jeden anderen als „app panicked“.
 - **Genehmigtes Kommando.** Nachdem der Nutzer ein `propose_command`
   genehmigt hat, bekommt jede Erweiterung der Reihe nach einen Zugriff darauf,
   und zwar im Moment der Genehmigung – das Kommando kann dann noch nicht
