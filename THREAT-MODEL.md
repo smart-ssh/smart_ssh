@@ -374,7 +374,10 @@ In short:
   ([Spec 0028](docs/specs/0028-mcp-server-integration.md)). The token is held
   as a secret type and compared in constant time; input types that carry
   secrets have a redacting `Debug`, so they cannot leak through a `?value`
-  log field.
+  log field. An edition may register MCP extensions (extra tools, a handle for
+  approved commands): they run in the app process, never execute anything on
+  a server, never skip the confirmation, and only receive redacted content
+  (live output, final result) and the normalized client name.
 
 This is enforced by tests: the webview's Content Security Policy allows only
 `connect-src 'self' ipc:`, and only an allowlisted crate may depend on an

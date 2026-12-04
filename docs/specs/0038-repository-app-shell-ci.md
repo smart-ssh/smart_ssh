@@ -353,6 +353,23 @@ registrieren. Regeln:
   unverändert die Filter-Engine. Community registriert keinen Umhüller; dann
   ändert sich nichts.
 
+### Erweiterungen des MCP-Servers
+
+Eine Edition kann über die Verdrahtung beliebig viele Erweiterungen des
+lokalen MCP-Servers registrieren (Spec 0028, Abschnitt 10a). Regeln:
+
+- Eine Erweiterung kann zusätzliche Tools anbieten, die Antwort auf ein
+  genehmigtes `propose_command` übernehmen (mit Zugriff auf geschwärzte
+  Live-Ausgabe, Endergebnis und Abbrechen) und erfährt, wenn eine MCP-Sitzung
+  schließt. Alle Methoden haben eine leere Standardimplementierung.
+- Eine Erweiterung führt nichts auf einem Server aus, überspringt keine
+  Bestätigung und ändert keine Filter-Entscheidung; sie sieht nur
+  geschwärzten Inhalt und keine Zugangsdaten.
+- Der Tool-Name einer Erweiterung, der einem eingebauten oder einem früher
+  registrierten Tool gleicht, wird nicht angeboten (Warnung im Protokoll).
+- Die Typen stehen über die Erweiterungs-Schnittstelle der Hülle zur
+  Verfügung. Community registriert keine Erweiterung; dann ändert sich nichts.
+
 ### Erweiterungs-API (`app_logic::ext`)
 
 Erweiterungs-Crates, die über `Wiring` einhängen, nutzen genau ein Modul von

@@ -127,6 +127,13 @@ pub struct Wiring {
     /// provider are dropped. Duplicates are logged and skipped at startup.
     /// Community registers none.
     pub entitlement_features: Vec<ssh_manager_core::entitlements::Feature>,
+
+    /// Issue #1632 (Spec 0038, section 2; Spec 0028, section 10a): extensions
+    /// of the local MCP server — additional tools, a handle for approved
+    /// commands (redacted live output, outcome, cancel) and a notification
+    /// when an MCP session closes. They cannot run anything on a server and
+    /// cannot skip the confirmation. Community registers none.
+    pub mcp_extensions: Vec<Arc<dyn mcp_server::McpExtension>>,
 }
 
 impl Wiring {
@@ -168,6 +175,7 @@ impl Wiring {
             activity_observers: Vec::new(),
             ai_provider_decorators: Vec::new(),
             entitlement_features: Vec::new(),
+            mcp_extensions: Vec::new(),
         }
     }
 }
@@ -222,6 +230,11 @@ mod tests {
     use super::*;
 
     /// Issue #894: Community registers no plugin after unlock.
+    #[test]
+    fn community_registers_no_mcp_extensions() {
+        assert!(Wiring::community().mcp_extensions.is_empty());
+    }
+
     #[test]
     fn test_community_registers_no_plugins_after_unlock() {
         assert!(Wiring::community().plugins_after_unlock.is_empty());

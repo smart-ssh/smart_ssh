@@ -38,6 +38,8 @@ pub use local_file::{platform_opener, Access, LocalFileHandle, NoUriOpener, UriO
 pub mod activities;
 mod local_server;
 mod mcp_backend;
+/// Issue #1632: the MCP extension API (Spec 0028, §11), registered in `Wiring::mcp_extensions`.
+pub mod mcp_extension;
 mod mcp_settings;
 mod required_plugins;
 mod risk_second_opinion;
@@ -560,6 +562,10 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     let chat_content = Arc::new(app_logic::chat_content_extension::ChatContentRegistry::new(
         std::mem::take(&mut wiring.chat_content_extensions),
     ));
+    // Issue #1632: read as `State` by the MCP server start and the session close.
+    let mcp_extensions = Arc::new(mcp_server::ExtensionSet::new(std::mem::take(
+        &mut wiring.mcp_extensions,
+    )));
     let app_state = match mode {
         app_logic::master_password::KeyMode::Password => None,
         // Issue #944: where no native dialog exists (Android), the keychain-mode
@@ -781,6 +787,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         .manage(crate::speech_models::SpeechModels::default())
         .manage(crate::activities::Activities::default())
         .manage(crate::voice_input::VoiceRecorder::default())
+        .manage(mcp_extensions)
         .manage(edition)
         .manage(entitlement_catalogue)
         .manage(edition_data_paths)
