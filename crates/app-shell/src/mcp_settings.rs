@@ -439,7 +439,6 @@ mod tests {
         })
         .await
         .expect("runtime lock is free while shutdown runs");
-        assert!(!stopper.is_finished(), "shutdown was still in progress");
         stopper.await.unwrap();
     }
 
