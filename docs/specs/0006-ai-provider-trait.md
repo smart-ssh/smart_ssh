@@ -86,6 +86,28 @@ Redaction läuft **immer**, unabhängig vom Anbieter und auch bei lokalen
 Modellen: Konsistenz ist wichtiger als die Annahme, ein lokales Modell sei
 „sicherer". Die Details der Redaction beschreiben Spec 0016 und Spec 0039.
 
+## 5a. Zweck und Chat-Sitzung einer Anfrage
+
+Jede Anfrage an einen Anbieter trägt neben dem Inhalt zwei reine
+Metadaten, damit ein Anbieter mit Zustand zwischen den Anfragen Chat-Runden
+zusammenhalten und Nebenaufrufe getrennt beantworten kann:
+
+- **Zweck:** Chat-Runde (mit Marke: erste Runde einer Nutzernachricht oder
+  automatische Folgerunde nach einem Aktionsergebnis), Zusammenfassung
+  älterer Runden, Chat-Titel, Notiz-Vorschlag, Risiko-Zweitmeinung,
+  Injection-Prüfung oder „sonstiges" (z. B. Notiz kürzen, Verbindungstest).
+- **Gespeicherte Chat-Sitzung:** deren Kennung, solange es eine gibt. Sie
+  wechselt mit „Neuer Chat", der Anbieter bleibt derselbe. Ohne
+  gespeicherten Chat (Persistenz aus, lokaler Tab) und bei Aufrufen ohne
+  Sitzung (Zweitmeinung, Injection-Prüfung, Notiz kürzen, Verbindungstest)
+  fehlt sie.
+
+Die Metadaten enthalten nie Inhalt und ändern die Redaction nicht. Die
+mitgelieferten Anbieter ignorieren sie; ihre Anfragen bleiben unverändert.
+Der Zweck der Nutzungsmeldungen (Abschnitt 6a) wird aus demselben Wert
+abgeleitet; die Zusammenfassung älterer Runden wird dort weiterhin als
+„sonstiges" gemeldet.
+
 ## 6. Fehlerarten
 
 Anbieterfehler werden auf feste Arten abgebildet und nie still verschluckt:

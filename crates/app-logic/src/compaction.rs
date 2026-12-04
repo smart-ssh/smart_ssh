@@ -741,7 +741,14 @@ async fn generate_rolling_summary(
     };
     // Issue #505/#833: compaction requests go through the same sealing entry
     // point, as the last step; a sealing failure means no summary.
-    let summary_context = match seal_session_for_send(session, session_id, summary_context).await {
+    let summary_context = match seal_session_for_send(
+        session,
+        session_id,
+        ssh_manager_core::ai::AiRequestPurpose::Compaction,
+        summary_context,
+    )
+    .await
+    {
         Ok(context) => context,
         Err(_) => return None,
     };
@@ -757,7 +764,7 @@ async fn generate_rolling_summary(
     let call = async {
         // Issue #610: passive usage report (purpose `Other`).
         let (text, end) = collect_side_call_text(session.ai.provider.send(summary_context), |u| {
-            session.report_ai_usage(crate::ai_usage::AiUsagePurpose::Other, u)
+            session.report_ai_usage(ssh_manager_core::ai::AiRequestPurpose::Compaction.into(), u)
         })
         .await;
         match end {

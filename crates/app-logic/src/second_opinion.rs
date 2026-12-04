@@ -380,6 +380,10 @@ pub async fn fetch_injection_check_with_usage(
     // point as every other one.
     let Ok(context) = RedactedContext::seal(
         build_second_opinion_context(INJECTION_CHECK_PROMPT, content),
+        ssh_manager_core::ai::RequestMeta::new(
+            ssh_manager_core::ai::AiRequestPurpose::InjectionCheck,
+            None,
+        ),
         redactor,
         &NoExtensionSealer,
     )

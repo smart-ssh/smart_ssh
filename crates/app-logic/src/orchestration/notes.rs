@@ -608,9 +608,14 @@ async fn request_ai_title(
     // Haupt-Chat-Default erben.
     request_context.max_tokens_hint = Some(SIDE_CALL_MAX_TOKENS);
     // Issue #562/#833: seal last; a sealing failure means no title request.
-    let request_context = seal_session_for_send(session, session_id, request_context)
-        .await
-        .map_err(|_| TitleFailure::SealFailed)?;
+    let request_context = seal_session_for_send(
+        session,
+        session_id,
+        ssh_manager_core::ai::AiRequestPurpose::SessionTitle,
+        request_context,
+    )
+    .await
+    .map_err(|_| TitleFailure::SealFailed)?;
 
     wait_for_ai_request_slot(session).await;
     wait_for_rate_limit_budget(
@@ -623,7 +628,10 @@ async fn request_ai_title(
     // Issue #610: usage is reported as title usage (passive).
     let (text_buffer, end) =
         collect_side_call_text(session.ai.provider.send(request_context), |u| {
-            session.report_ai_usage(crate::ai_usage::AiUsagePurpose::SessionTitle, u)
+            session.report_ai_usage(
+                ssh_manager_core::ai::AiRequestPurpose::SessionTitle.into(),
+                u,
+            )
         })
         .await;
     // Refused/error and a truncated title (Spec 0065, Teil 2) count as failed;
@@ -750,6 +758,7 @@ fn disconnect_completion_instruction(language: PromptLanguage) -> String {
 /// Kürzungs-Vorschlag NUR zu zeigen, wenn dieser hier gerade KEINEN
 /// Update-Vorschlag gemacht hat (nie zwei konkurrierende Notiz-Dialoge am
 /// selben Verbindungsende).
+#[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 #[tracing::instrument(skip_all, fields(session_id = %session_id))]
 pub async fn suggest_note_update_on_disconnect(
     session: &Session,
@@ -837,7 +846,13 @@ pub async fn suggest_note_update_on_disconnect(
     // (analog zur Auto-Titel-Stelle oben).
     request_context.max_tokens_hint = Some(SIDE_CALL_MAX_TOKENS);
     // Issue #564/#833: seal last; a sealing failure means no request.
-    let Ok(request_context) = seal_session_for_send(session, session_id, request_context).await
+    let Ok(request_context) = seal_session_for_send(
+        session,
+        session_id,
+        ssh_manager_core::ai::AiRequestPurpose::NoteSuggestion,
+        request_context,
+    )
+    .await
     else {
         tracing::info!("skipping note-update suggestion on disconnect: sealing failed");
         return false;
@@ -889,7 +904,10 @@ pub async fn suggest_note_update_on_disconnect(
             // behind `ActionProposed`) is not reported and never awaited.
             AiEvent::RequestUsage(usage) => {
                 session
-                    .report_ai_usage(crate::ai_usage::AiUsagePurpose::NoteSuggestion, usage)
+                    .report_ai_usage(
+                        ssh_manager_core::ai::AiRequestPurpose::NoteSuggestion.into(),
+                        usage,
+                    )
                     .await;
             }
             // Issue #162: Nebenaufruf ohne Web-Werkzeuge; defensiv
@@ -1203,6 +1221,7 @@ async fn summarize_note_for_shrink(
     // Issue #833: no session, no extension content: `NoExtensionSealer` cannot fail.
     let Ok(request_context) = ssh_manager_core::ai::RedactedContext::seal(
         request_context,
+        ssh_manager_core::ai::RequestMeta::other(),
         redactor,
         &ssh_manager_core::ai::NoExtensionSealer,
     )

@@ -412,7 +412,10 @@ async fn run_second_opinion(
     .await;
     if let Some(usage) = request_usage {
         session
-            .report_ai_usage(crate::ai_usage::AiUsagePurpose::RiskSecondOpinion, usage)
+            .report_ai_usage(
+                ssh_manager_core::ai::AiRequestPurpose::RiskSecondOpinion.into(),
+                usage,
+            )
             .await;
     }
     // Issue #102: "could not be checked" differs from "checked, unremarkable".

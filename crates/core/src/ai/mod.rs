@@ -29,6 +29,7 @@ mod redactor_property;
 #[cfg(test)]
 mod redactor_reference;
 mod rejection;
+mod request_meta;
 mod second_opinion;
 mod terminal_escapes;
 mod types;
@@ -57,6 +58,7 @@ pub use redactor::{
     default_log_redactor, DefaultOutputRedactor, OutputRedactor, REDACTED_PLACEHOLDER,
 };
 pub use rejection::RejectionReason;
+pub use request_meta::{AiRequestPurpose, ChatRound, RequestMeta};
 pub use second_opinion::{truncate_for_second_opinion, DEFAULT_SECOND_OPINION_MAX_LEN};
 pub use types::{
     default_action_schemas, english_action_schemas, sanitize_tool_name, ActionParameter,
