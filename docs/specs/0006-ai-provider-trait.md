@@ -195,9 +195,11 @@ Im Log stehen nur Zahlen, nie Nachrichteninhalt.
   nennt die Art über eine Kennung und trägt deren Einstellungen als JSON. Die
   Einstellungen sind kein Geheimnisspeicher: sie liegen im Klartext in der
   Datenbank, sind Teil von Sicherungen und gehen an die Oberfläche; ein
-  Geheimnis gehört in den Zugangsdaten-Eintrag. Eine Konfiguration mit
-  unbekannter Art lässt sich anlegen und anzeigen, aber nicht verbinden,
-  testen oder nutzen; sie meldet einen eigenen Fehler. Eine solche Anbieter-Art
+  Geheimnis gehört in den Zugangsdaten-Eintrag. Eine bestehende
+  Konfiguration mit unbekannter Art (etwa nach einem Wechsel der Ausgabe)
+  bleibt erhalten, wird als nicht verfügbar angezeigt und lässt sich löschen,
+  aber weder neu anlegen, bearbeiten, verbinden, testen noch nutzen; sie
+  meldet einen eigenen Fehler. Eine solche Anbieter-Art
   bekommt wie jeder Anbieter nur geschwärzten Kontext, schlägt nur Aktionen
   vor und umgeht weder Filter-Engine noch Bestätigung. Community
   registriert keine Art; dann ändert sich nichts.

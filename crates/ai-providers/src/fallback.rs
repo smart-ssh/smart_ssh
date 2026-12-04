@@ -150,8 +150,9 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
                         if !result.text.is_empty() {
                             st.pending.push_back(AiEvent::TextDelta(result.text));
                         }
-                        // A refusal never releases an action (issue #647).
-                        if end != AiEvent::Refused {
+                        // A refusal never releases an action (issue #647), nor
+                        // does an answer cut off by the length limit (Spec 0065 §3).
+                        if end == AiEvent::Done {
                             if let Some(action) = result.action {
                                 st.pending.push_back(AiEvent::ActionProposed(action));
                             }
@@ -345,5 +346,18 @@ mod tests {
         .await;
         assert!(!out.iter().any(|e| matches!(e, AiEvent::ActionProposed(_))));
         assert_eq!(out.last(), Some(&AiEvent::Refused));
+    }
+
+    /// An answer cut off by the length limit never releases an action
+    /// (Spec 0065 §3).
+    #[tokio::test]
+    async fn test_text_action_fallback_truncated_never_proposes() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT.to_string()),
+            AiEvent::TextTruncated,
+        ])
+        .await;
+        assert!(!out.iter().any(|e| matches!(e, AiEvent::ActionProposed(_))));
+        assert_eq!(out.last(), Some(&AiEvent::TextTruncated));
     }
 }

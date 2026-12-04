@@ -279,6 +279,57 @@ async fn test_factory_builds_through_kind_and_reads_no_credential_when_not_neede
     assert_eq!(acme.builds.load(Ordering::SeqCst), 1);
 }
 
+/// A config that carries a `credential_ref` but whose kind needs no
+/// credential never triggers a read (sync and async builder).
+#[tokio::test]
+async fn test_factory_skips_read_when_config_has_ref_but_kind_needs_none() {
+    use ssh_manager_core::profiles::CredentialRef;
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = Arc::new(InMemoryCredentialStore::new());
+    let acme = Acme::arc(false);
+    let kinds = registry(&acme);
+    let id = add(
+        &store,
+        &*creds,
+        &kinds,
+        input("acme", serde_json::json!({"region": "eu"}), ""),
+    )
+    .await
+    .unwrap();
+    let mut cfg = store.get(&id).await.unwrap();
+    cfg.credential_ref = Some(CredentialRef::new("ai-provider:present"));
+    let rate = RateLimitRegistry::new();
+
+    build_ai_provider_from_config(
+        &rate,
+        &kinds,
+        &*creds,
+        &cfg,
+        false,
+        AiProviderBuildPurpose::Chat,
+        &[],
+    )
+    .map(|_| ())
+    .unwrap();
+    assert_eq!(creds.get_calls(), 0, "sync builder reads no credential");
+
+    crate::ai_provider_factory::build_ai_provider_from_config_async(
+        &rate,
+        &kinds,
+        creds.clone(),
+        &cfg,
+        false,
+        AiProviderBuildPurpose::Chat,
+        &[],
+    )
+    .await
+    .map(|_| ())
+    .unwrap();
+    assert_eq!(creds.get_calls(), 0, "async builder reads no credential");
+    assert_eq!(acme.builds.load(Ordering::SeqCst), 2);
+}
+
 #[tokio::test]
 async fn test_update_cannot_switch_between_builtin_and_extension() {
     let (_d, db) = db().await;

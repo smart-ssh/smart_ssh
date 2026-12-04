@@ -221,19 +221,20 @@ impl From<CredentialError> for AiProviderBuildError {
 }
 
 /// Issue #1637: the budget identity of an extension config is the kind id
-/// (as endpoint), the model and a hash of the credential, or of the settings
-/// JSON when the kind has no credential: two configs of one kind share a
-/// budget exactly when they would talk to the same account and model.
+/// (as endpoint), the model and a hash of the credential and the settings
+/// JSON: two configs of one kind share a budget exactly when they would talk
+/// to the same account, settings and model; changing either starts afresh.
 fn extension_budget_key(
     kind: &str,
     model: &str,
     credential: Option<&SecretString>,
     settings: &serde_json::Value,
 ) -> String {
-    let material = match credential {
-        Some(c) => c.expose_secret().to_string(),
-        None => settings.to_string(),
-    };
+    let material = format!(
+        "{}\0{}",
+        credential.map_or("", |c| c.expose_secret()),
+        settings
+    );
     provider_identity_key(&format!("extension:{kind}"), model, &material)
 }
 
@@ -471,6 +472,25 @@ mod tests {
             created_at: now,
             updated_at: now,
         }
+    }
+
+    /// Issue #1637: the budget identity covers the credential and the
+    /// settings; changing either gives a fresh budget.
+    #[test]
+    fn test_extension_budget_key_depends_on_credential_and_settings() {
+        let a = SecretString::from("key-a".to_string());
+        let b = SecretString::from("key-b".to_string());
+        let s1 = serde_json::json!({"region": "eu"});
+        let s2 = serde_json::json!({"region": "us"});
+        let base = extension_budget_key("acme", "m", Some(&a), &s1);
+        assert_eq!(base, extension_budget_key("acme", "m", Some(&a), &s1));
+        assert_ne!(base, extension_budget_key("acme", "m", Some(&b), &s1));
+        assert_ne!(base, extension_budget_key("acme", "m", Some(&a), &s2));
+        assert_ne!(base, extension_budget_key("acme", "m", None, &s1));
+        assert_ne!(
+            extension_budget_key("acme", "m", None, &s1),
+            extension_budget_key("acme", "m", None, &s2)
+        );
     }
 
     /// Spec 0022, Abschnitt 3, erster Punkt (Issue #249): der Provider-API-
