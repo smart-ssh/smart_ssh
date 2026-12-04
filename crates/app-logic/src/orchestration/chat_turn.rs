@@ -562,6 +562,23 @@ pub(crate) async fn seal_session_for_send(
     RedactedContext::seal(context, meta, session.redactor.as_ref(), &sealer).await
 }
 
+/// [`seal_session_for_send`] for the three side calls of a session.
+macro_rules! seal_wrapper {
+    ($name:ident, $purpose:ident) => {
+        pub(crate) async fn $name(
+            session: &Session,
+            session_id: SessionId,
+            context: SessionContext,
+        ) -> Result<RedactedContext, crate::chat_content_extension::SealError> {
+            let purpose = ssh_manager_core::ai::AiRequestPurpose::$purpose;
+            seal_session_for_send(session, session_id, purpose, context).await
+        }
+    };
+}
+seal_wrapper!(seal_for_compaction, Compaction);
+seal_wrapper!(seal_for_title, SessionTitle);
+seal_wrapper!(seal_for_note, NoteSuggestion);
+
 /// Genau eine KI-Antwortrunde, s. [`RoundOutcome`].
 ///
 /// `check_for_empty_response` (Spec 0080, A2, Klarstellung Q-BL-0259-01):

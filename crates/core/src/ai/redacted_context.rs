@@ -106,6 +106,17 @@ impl RedactedContext {
         })
     }
 
+    /// [`RedactedContext::seal`] for requests without extension content (no
+    /// session): cannot fail.
+    pub async fn seal_plain(
+        context: SessionContext,
+        meta: RequestMeta,
+        redactor: &dyn OutputRedactor,
+    ) -> Self {
+        let Ok(sealed) = Self::seal(context, meta, redactor, &NoExtensionSealer).await;
+        sealed
+    }
+
     /// The single named exception to [`RedactedContext::seal`]: the risk second
     /// opinion sends the command / path text **as is**, because redacting it
     /// would change what the model is asked to judge (THREAT-MODEL.md §1,
