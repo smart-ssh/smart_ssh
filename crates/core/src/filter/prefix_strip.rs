@@ -124,15 +124,24 @@ fn read_prefixes(normalized: &str, mut budget: usize) -> Prefixes {
                     continue;
                 }
                 prefixes.unknown.get_or_insert_with(|| split.clone());
-                if splits == MAX_SPLITS {
-                    // Past the cap the command is unknown; for Deny rules and
-                    // the blacklist, read on behind the `env` and option
-                    // words left in front of it, once.
-                    queue.push_back((past_options(split), splits + 1, is_main));
-                    continue;
-                }
             }
-            let reading = readings.rest(end);
+            let reading = match end {
+                // Past the cap the command is unknown; for Deny rules and the
+                // blacklist it is still read, on a stream of words.
+                End::Split(split) => {
+                    let mut stream = WordStream::new(&split);
+                    let main = stream.command(&mut budget);
+                    while let Some(mut branch) = stream.branches.pop() {
+                        let reading = branch.command(&mut budget);
+                        stream.branches.append(&mut branch.branches);
+                        if !prefixes.others.contains(&reading) {
+                            prefixes.others.push(reading);
+                        }
+                    }
+                    main
+                }
+                end => readings.rest(end),
+            };
             if is_main {
                 prefixes.main = reading;
             } else if !prefixes.others.contains(&reading) {
@@ -145,12 +154,139 @@ fn read_prefixes(normalized: &str, mut budget: usize) -> Prefixes {
     prefixes
 }
 
-/// `text` without its leading `env` and option words.
-fn past_options(text: &str) -> String {
-    prefix_words(text)
-        .iter()
-        .find(|word| word.text.rsplit('/').next() != Some("env") && !word.text.starts_with('-'))
-        .map_or_else(String::new, |word| text[word.start..].to_string())
+/// The words of a command read as one stream, the way the prefixes see
+/// them: an `env -S` value is split and its words take its place in front
+/// of the remaining ones, as `env` does it. Each value is read once, so a
+/// long chain of them takes linear time.
+#[derive(Clone)]
+struct WordStream {
+    /// The words still to read, the next one last: text and whether it
+    /// has an expansion.
+    words: Vec<(String, bool)>,
+    /// The prefix whose options are being read: name, whether it takes
+    /// assignments, whether options may still follow.
+    head: Option<(String, bool, bool)>,
+    /// Further readings, as for [`Readings::branch`].
+    branches: Vec<WordStream>,
+}
+
+impl WordStream {
+    fn new(text: &str) -> Self {
+        let mut stream = Self {
+            words: Vec::new(),
+            head: None,
+            branches: Vec::new(),
+        };
+        stream.push_text(text);
+        stream
+    }
+
+    fn push_text(&mut self, text: &str) {
+        let words = prefix_words(text);
+        self.words.extend(
+            words
+                .into_iter()
+                .rev()
+                .map(|word| (word.text, word.expands)),
+        );
+    }
+
+    /// A further reading in which the next `skip` words are dropped and the
+    /// options of the current prefix go on, while `budget` lasts.
+    fn branch(&mut self, skip: usize, budget: &mut usize) {
+        if *budget > 0 {
+            *budget -= 1;
+            let mut other = Self {
+                words: self.words.clone(),
+                head: self.head.clone(),
+                branches: Vec::new(),
+            };
+            other.words.truncate(other.words.len().saturating_sub(skip));
+            self.branches.push(other);
+        }
+    }
+
+    /// The command behind the prefixes, as [`Readings::command_start`]
+    /// finds it in the main reading.
+    fn command(&mut self, budget: &mut usize) -> String {
+        loop {
+            let Some((head, mut assignments, mut options)) = self.head.take() else {
+                let Some((first, expands)) = self.words.pop() else {
+                    break;
+                };
+                let word = first.trim_start_matches(SUBSTITUTION_WORD);
+                if word.is_empty() || is_var_assignment(word) {
+                    continue;
+                }
+                let head = word.rsplit('/').next().unwrap_or(word).to_ascii_lowercase();
+                if !(head == "sudo"
+                    || head == "doas"
+                    || PASSTHROUGH_WRAPPERS.contains(&head.as_str()))
+                {
+                    self.words.push((first, expands));
+                    break;
+                }
+                let assignments = head == "env" || head == "sudo";
+                self.head = Some((head, assignments, true));
+                continue;
+            };
+            while let Some((word, expands)) = self.words.last().cloned() {
+                let text = word.trim_start_matches(SUBSTITUTION_WORD);
+                let is_option = options && text.starts_with('-');
+                if !is_option && assignments && is_argument_assignment(&head, text) {
+                    self.words.pop();
+                    options &= head == "sudo";
+                    continue;
+                }
+                let takes = is_option && takes_value(&head, text);
+                let may_change = expands
+                    && (is_option
+                        || text.starts_with(['$', '`', '*', '?', '[', '{'])
+                        || text.starts_with(SUBSTITUTION_WORD));
+                if may_change || (is_option && ambiguous(&head, text)) {
+                    self.head = Some((head.clone(), assignments, options));
+                    if is_option {
+                        self.branch(1 + usize::from(!takes), budget);
+                    } else {
+                        self.branch(1, budget);
+                        self.branch(2, budget);
+                    }
+                    self.head = None;
+                }
+                if !is_option {
+                    break;
+                }
+                self.words.pop();
+                if head == "env" {
+                    if let EnvOption::SplitString(attached) = classify_env_option(text) {
+                        let value = attached
+                            .or_else(|| self.words.pop().map(|(word, _)| word))
+                            .unwrap_or_default();
+                        // The split text starts with `env` again.
+                        let (Strip::Rest(split) | Strip::Expanding { rest: split, .. }) =
+                            env_split_string(&value, "");
+                        self.push_text(&split);
+                        break;
+                    }
+                }
+                match classify(&head, text) {
+                    SudoOption::EndOfOptions => {
+                        options = false;
+                        assignments &= head == "env";
+                    }
+                    SudoOption::Complete => {}
+                    SudoOption::TakesNext => {
+                        self.words.pop();
+                    }
+                }
+            }
+            if WRAPPERS_WITH_ONE_POSITIONAL_ARG.contains(&head.as_str()) {
+                self.words.pop();
+            }
+        }
+        let words = self.words.iter().rev().map(|(word, _)| word.as_str());
+        words.collect::<Vec<_>>().join(" ")
+    }
 }
 
 /// What the word a prefix may start at is.

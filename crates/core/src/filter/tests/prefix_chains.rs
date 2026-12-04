@@ -152,6 +152,13 @@ fn deep_inputs_are_evaluated_on_a_small_stack() {
         format!("{}reboot", "<(".repeat(8000)),
         format!("{}reboot", "trap ".repeat(3000)),
         format!("{}reboot", "case x in x) ".repeat(1200)),
+        format!(
+            "env --split-string='{}reboot'",
+            "env --split-string=".repeat(800)
+        ),
+        format!("env -S {}reboot", "'env -S' ".repeat(1600)),
+        format!("env {}reboot", "-S $X ".repeat(2000)),
+        format!("env {}reboot", "-S 'sudo -u root env' ".repeat(700)),
     ];
     std::thread::Builder::new()
         .stack_size(2 * 1024 * 1024)
@@ -189,9 +196,9 @@ fn deep_inputs_are_evaluated_on_a_small_stack() {
         .expect("no stack overflow or failed assertion");
 }
 
-/// Past `MAX_SPLITS` `env -S` values in a row the command is not resolved
-/// any more and needs confirmation, but a Deny rule and the hard blacklist
-/// still apply to it, flat or nested.
+/// Past `MAX_SPLITS` `env -S` values in a row the command counts as unknown
+/// and needs confirmation, but a Deny rule and the hard blacklist still
+/// apply to it, flat or nested, behind option values and further wrappers.
 #[tokio::test]
 async fn long_env_split_chains_need_confirmation_and_meet_deny_rules() {
     use super::*;
@@ -209,14 +216,35 @@ async fn long_env_split_chains_need_confirmation_and_meet_deny_rules() {
     for levels in [1, 16, 17, 40] {
         let flat = |cmd: &str| format!("env {}{cmd}", "-S ".repeat(levels));
         let nested = |cmd: &str| format!("env -S '{}{cmd}'", "env -S ".repeat(levels));
-        for cmd in [flat("reboot"), nested("reboot")] {
+        let cmds = [
+            flat("reboot"),
+            nested("reboot"),
+            flat("-u X reboot"),
+            flat("-C /tmp reboot"),
+            flat("-P /bin reboot"),
+            flat("--argv0 x reboot"),
+            flat("$X reboot"),
+            format!("env {}-u X reboot", "-S env ".repeat(levels)),
+            format!("env -S '{}-u X reboot'", "env -S env ".repeat(levels)),
+            format!(
+                "env --split-string='{}reboot'",
+                "env --split-string=".repeat(levels)
+            ),
+            format!("env {}reboot", "-S sudo env ".repeat(levels)),
+            format!("env {}reboot", "-S 'sudo -u root env' ".repeat(levels)),
+        ];
+        for cmd in cmds {
             let decision = eng.evaluate(&cmd, &ctx("srv1", &[])).await;
             assert!(
                 matches!(decision, Decision::Deny { .. }),
                 "{cmd}: {decision:?}"
             );
         }
-        for cmd in [flat("rm -rf /"), nested("rm -rf /")] {
+        for cmd in [
+            flat("rm -rf /"),
+            nested("rm -rf /"),
+            flat("-u X shutdown now"),
+        ] {
             let trace = eng.evaluate_explained(&cmd, &ctx("srv1", &[])).await;
             assert!(
                 trace.matched_hard_blacklist_entry.is_some(),

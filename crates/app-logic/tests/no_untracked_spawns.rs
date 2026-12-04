@@ -58,13 +58,11 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Test files (also the submodules of a `tests.rs` in a `tests/` folder) and
-/// the supervisor itself are not scanned.
+/// Test files and the supervisor itself are not scanned.
 fn is_excluded(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     rel == "app-logic/src/tasks.rs"
         || name == "tests.rs"
-        || rel.contains("/tests/")
         || name == "test_events.rs"
         || name.ends_with("_tests.rs")
         || name.starts_with("tests_")
@@ -109,6 +107,13 @@ fn count_sites(src: &str) -> usize {
     count
 }
 
+/// Whether `rel` lies in a `X/tests/` folder next to an `X/tests.rs`, so it
+/// is a submodule of that test module.
+fn in_test_module_folder(crates: &Path, rel: &str) -> bool {
+    rel.match_indices("/tests/")
+        .any(|(pos, _)| crates.join(format!("{}/tests.rs", &rel[..pos])).is_file())
+}
+
 fn scan() -> BTreeMap<String, usize> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut found = BTreeMap::new();
@@ -127,7 +132,7 @@ fn scan() -> BTreeMap<String, usize> {
                 .replace('\\', "/")
                 // `crates/<crate>/src/...` -> `<crate>/src/...`
                 .to_string();
-            if is_excluded(&rel) {
+            if is_excluded(&rel) || in_test_module_folder(&crates, &rel) {
                 continue;
             }
             let n = count_sites(&fs::read_to_string(&file).expect("read"));
