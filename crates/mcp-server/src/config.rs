@@ -178,28 +178,14 @@ async fn accept_loop(
             _ = cancellation.cancelled() => break,
             // Reap finished connection tasks so the set stays small.
             Some(_) = connections.join_next(), if !connections.is_empty() => continue,
-            accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => stream,
-                Err(error) => {
-                    tracing::debug!(origin = "mcp", %error, "mcp accept failed");
-                    // Avoid a busy loop on persistent errors (e.g. EMFILE).
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                    continue;
-                }
+            accepted = listener.accept() => match accepted_stream(accepted).await {
+                Some(stream) => stream,
+                None => continue,
             },
         };
         let Ok(permit) = slots.clone().try_acquire_owned() else {
             drop(stream);
-            tracing::debug!(origin = "mcp", "mcp connection closed: connection limit");
-            let now = tokio::time::Instant::now();
-            if last_limit_warn.is_none_or(|t| now.duration_since(t) >= LIMIT_WARN_INTERVAL) {
-                last_limit_warn = Some(now);
-                tracing::warn!(
-                    origin = "mcp",
-                    max_connections,
-                    "mcp connection limit reached"
-                );
-            }
+            warn_limit_reached(&mut last_limit_warn, max_connections);
             continue;
         };
         connections.spawn(serve_connection(
@@ -238,5 +224,35 @@ async fn serve_connection(
         if error.is_timeout() {
             tracing::debug!(origin = "mcp", "mcp connection closed: header read timeout");
         }
+    }
+}
+
+/// Unwraps an accepted connection; a failed `accept` is logged and paused
+/// briefly to avoid a busy loop on persistent errors (e.g. EMFILE).
+async fn accepted_stream(
+    accepted: std::io::Result<(tokio::net::TcpStream, SocketAddr)>,
+) -> Option<tokio::net::TcpStream> {
+    match accepted {
+        Ok((stream, _)) => Some(stream),
+        Err(error) => {
+            tracing::debug!(origin = "mcp", %error, "mcp accept failed");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            None
+        }
+    }
+}
+
+/// Debug log per refused connection; at most one `warn` per
+/// `LIMIT_WARN_INTERVAL`.
+fn warn_limit_reached(last_warn: &mut Option<tokio::time::Instant>, max_connections: usize) {
+    tracing::debug!(origin = "mcp", "mcp connection closed: connection limit");
+    let now = tokio::time::Instant::now();
+    if last_warn.is_none_or(|t| now.duration_since(t) >= LIMIT_WARN_INTERVAL) {
+        *last_warn = Some(now);
+        tracing::warn!(
+            origin = "mcp",
+            max_connections,
+            "mcp connection limit reached"
+        );
     }
 }
