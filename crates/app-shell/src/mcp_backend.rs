@@ -405,7 +405,9 @@ impl EventEmitter for CaptureEmitter<'_> {
                     action_id,
                     // The path of the stop button (Spec 0027).
                     cancel: Arc::new(move || {
-                        let _ = cancellations.resolve(&action_id, ());
+                        // Sticky: a cancel before the command is registered
+                        // (sudo prompt, preparation) is kept for it.
+                        cancellations.resolve_or_remember(action_id, ());
                     }),
                 })
             });
@@ -781,10 +783,17 @@ mod tests {
             panic!("expected a command approval");
         };
         assert_eq!(action_id, id);
-        let cancelled = cancellations.register(id);
-        let mut cancelled = cancelled;
+        // Cancel before the command registered itself: kept (sticky).
         cancel();
-        assert!(cancelled.try_recv().is_ok(), "cancel resolved the registry");
+        let mut cancelled = cancellations.register(id);
+        assert!(
+            cancelled.try_recv().is_ok(),
+            "cancel before the start is kept for the command"
+        );
+        // Cancel while the command is registered resolves it directly.
+        let mut running = cancellations.register(id);
+        cancel();
+        assert!(running.try_recv().is_ok(), "cancel resolved the registry");
     }
 
     #[test]

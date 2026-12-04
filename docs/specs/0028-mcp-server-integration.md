@@ -223,7 +223,9 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   die geschwärzte Live-Ausgabe (stdout und stderr getrennt, höchstens so oft
   wie die Live-Anzeige, Spec 0106), das spätere Endergebnis (geschwärzt und
   gefenct wie beim eingebauten Tool) und das Abbrechen (derselbe Weg wie der
-  Stopp-Knopf, Spec 0027). Liefert die erste Erweiterung eine Antwort, ist das
+  Stopp-Knopf, Spec 0027). Ein Abbruch, der nach der Genehmigung, aber vor dem
+  eigentlichen Start eintrifft (z. B. während der Passwortabfrage für `sudo`),
+  geht nicht verloren: Das Kommando wird beim Start sofort abgebrochen. Liefert die erste Erweiterung eine Antwort, ist das
   die Antwort des Tool-Aufrufs; das Kommando läuft weiter, und der Zugriff
   bleibt auch nach dem Aufruf gültig. Liefert keine eine Antwort, wartet der
   Server wie bisher auf das Ergebnis. Der Haken wird nicht für abgelehnte,
