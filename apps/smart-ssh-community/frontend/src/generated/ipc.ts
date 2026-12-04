@@ -134,6 +134,8 @@ export type DeleteServerResult = { server: ServerDto, serversLosingJumpHost: Arr
 
 export type DeleteUnusableServerResult = { server: UnusableServerDto, serversLosingJumpHost: Array<ServerDto>, executed: boolean, secretsLeftBehind: Array<string>, };
 
+export type DisplayLineDto = { text: string, operator: string | null, };
+
 export type DocumentFormat = "markdown";
 
 export type DownloadResultDto = { localPath: string, isDir: boolean, fileCount: number, };

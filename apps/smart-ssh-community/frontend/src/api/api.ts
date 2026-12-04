@@ -34,6 +34,7 @@ import type {
   NoteTarget,
   PatternDto,
   ConfirmationExplanationDto,
+  DisplayLineDto,
   SegmentRuleSuggestionsDto,
   StagedRuleDto,
   RemoteEntryDto,
@@ -485,6 +486,11 @@ export const evaluateExplained = (command: string, ctx: EvalContextInput) =>
   invoke<EvaluationTraceDto>("evaluate_explained", { command, ctx });
 
 // --- Spec 0011: Regel-Schnellvorschlag im Bestätigungsdialog ------------
+
+/** Issue #1662: the command shown one independent command per line, split by
+ * the filter engine's lexer; `null` when it cannot be laid out. Display only. */
+export const commandDisplayLayout = (command: string) =>
+  invoke<DisplayLineDto[] | null>("command_display_layout", { command });
 
 /** Issue #596: coverage per segment, suggestions for uncovered segments and a
  * verdict per suggestion, evaluated by the backend for the session's server. */

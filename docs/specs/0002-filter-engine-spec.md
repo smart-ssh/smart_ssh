@@ -238,6 +238,26 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      Regel das Kommando automatisch ausführbar machen würde (im Beispiel
      oben bleibt es mit `Allow: wc *` wegen der Umleitung bei `Confirm`).
 
+   - **Anzeige-Layout (nur Anzeige).** Für die lesbare Darstellung eines
+     Kommandos (eine unabhängige Anweisung pro Zeile, z. B. in der
+     Aktionskarte) bietet die Engine eine reine Lesefunktion. Sie teilt den
+     **Originaltext** an denselben Top-Level-Trennern wie die Zerlegung
+     oben (`;`, `&&`, `||`, Hintergrund-`&`, Zeilenumbruch), nicht an `|`/`|&`
+     und nicht am `&` von `&>`, `2>&1`, `>&2`. Jede Zeile ist der
+     unveränderte, getrimmte Ausschnitt des Originals, dazu der Trenner, der
+     ihr folgte (kein Trenner bei Zeilenumbruch und letzter Zeile; ein
+     abschließendes `;`/`&` bleibt erhalten). Nie wird in Quotes, `$(…)`,
+     Backticks, `<(…)` oder `${…}` hineingeteilt. Es gibt kein Layout
+     (`None`), wenn die Zerlegung oben kein Ergebnis liefert (leer, Here-Doc,
+     komplexes `bash -c`, Steuerzeichen, unausgeglichene Quotes/Klammern),
+     wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
+     ungültige `${…}`-Substitution meldet, wenn der kanonische Text vom
+     Original abweicht, wenn ein leeres Teilkommando entstünde (`;;`) oder
+     wenn nur eine Zeile herauskäme. Die Zeilen decken sich mit der Zerlegung
+     der Engine: wird jede Zeile weiter zerlegt, entstehen genau deren
+     Teilkommandos. Das Layout ist reine Anzeige: es fließt in keine
+     Entscheidung ein und ändert weder Regeln noch Auswertung.
+
 ## 5. Auswertungskontext und Auswertung
 
 Eine Auswertung bekommt das Kommando und einen Kontext: den Server, auf dem

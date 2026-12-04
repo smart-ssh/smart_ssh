@@ -205,6 +205,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     // unusable one override this command.
     list_unusable_servers: () => [],
     list_known_tags: () => [...new Set(model.servers.flatMap((s) => s.tags))].sort(),
+    command_display_layout: () => null,
     explain_confirmation: () => ({ segments: [], suggestions: [] }),
     create_quick_rules_batch: () => [],
     // Issue #1620: like the real command, a copy with a fresh id in the same group.

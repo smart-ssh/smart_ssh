@@ -907,6 +907,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::list_known_tags,
             commands::evaluate_explained,
             commands::explain_confirmation,
+            commands::command_display_layout,
             commands::explain_segment_rules,
             commands::create_quick_rules_batch,
             commands::export_document,
