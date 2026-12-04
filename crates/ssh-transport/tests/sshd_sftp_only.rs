@@ -13,14 +13,20 @@ const WITHIN: Duration = Duration::from_secs(5);
 
 #[ignore = "needs sshd containers, see tests/sshd/README.md"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn execute_against_forced_sftp_returns_empty_output_fast() {
+async fn execute_against_forced_sftp_returns_without_hanging_and_without_running_the_command() {
     let mut t = connect_scenario("io-sftponly").await;
     let started = Instant::now();
     let out = step("execute(uname -a)", t.execute("uname -a"))
         .await
         .unwrap();
     assert!(started.elapsed() < WITHIN, "took {:?}", started.elapsed());
-    assert!(out.stdout.is_empty(), "stdout: {:?}", out.stdout);
+    // The forced `internal-sftp` never runs `uname`; it ends on EOF, or (as
+    // OpenSSH does for a non-SFTP request) prints its own refusal notice.
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.is_empty() || text.contains("sftp connections only"),
+        "stdout: {text:?}"
+    );
 }
 
 #[ignore = "needs sshd containers, see tests/sshd/README.md"]
