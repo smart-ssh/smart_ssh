@@ -2646,3 +2646,19 @@ async fn test_issue_632_saved_password_never_tries_none_or_empty_password() {
     assert!(matches!(result, Ok(ConnectOutcome::Connected(_))));
     assert_eq!(server.auth_attempts.attempts(), ["password:nonempty"]);
 }
+
+/// Issue #1665: a refused exec request fails with `SSH_EXEC_UNAVAILABLE`
+/// right away instead of waiting for the channel to end.
+#[tokio::test]
+async fn test_refused_exec_request_is_exec_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.execute("refused-exec"),
+    )
+    .await
+    .expect("a refused exec must not hang");
+    let err = res.expect_err("refused exec must fail");
+    assert_eq!(err.code(), "SSH_EXEC_UNAVAILABLE", "{err:?}");
+}

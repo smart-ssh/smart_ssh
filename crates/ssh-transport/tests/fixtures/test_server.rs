@@ -702,6 +702,14 @@ impl Handler for TestHandler {
             });
             return Ok(());
         }
+        // Issue #1665: a server that refuses the exec request.
+        if command == "refused-exec" {
+            session.channel_failure(channel)?;
+            return Ok(());
+        }
+        // Issue #1665: like every real server, accept the request before any
+        // output; the client waits for this reply.
+        session.channel_success(channel)?;
         // Spec 0067, Teil A: sudo verweigert ohne Passwort — Meldung nur auf
         // stderr, dann Ende. Der Client darf dabei nie hängen.
         if command == "sudo -n /denied/sftp-server" {
