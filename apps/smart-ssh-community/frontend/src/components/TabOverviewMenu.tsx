@@ -22,7 +22,8 @@ interface TabOverviewMenuProps {
 
 function Entry({ current, onClick, children }: { current: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button
+    <Button
+      variant="bare"
       type="button"
       role="menuitem"
       aria-current={current ? "page" : undefined}
@@ -32,7 +33,7 @@ function Entry({ current, onClick, children }: { current: boolean; onClick: () =
       }`}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
