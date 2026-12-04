@@ -75,7 +75,11 @@ des lokalen Pseudo-Servers, Gruppenkette von der Wurzel her, Tags):
   fehl), maskiert die Sitzung mindestens die Secrets auf Server-Ebene; beim
   Neuaufbau bleiben die bereits bekannten Secrets zusätzlich maskiert, statt
   ersetzt zu werden. Dasselbe gilt, wenn das gespeicherte Sudo-Passwort nicht
-  gelesen oder ein Wert nicht als Muster übersetzt werden kann. In allen
+  gelesen oder ein Wert nicht als Muster übersetzt werden kann. Ebenso, wenn
+  die Erweiterung selbst meldet, dass ihre bekannten Secrets für diesen Server
+  unvollständig sind (beim Verbinden, beim Wiederverbinden, beim Neuaufbau und
+  bei der Notiz-Zusammenfassung ohne Sitzung): Die gelieferten Secrets bleiben
+  maskiert, der Neuaufbau erweitert nur, und die Sitzung zeigt den Hinweis. In allen
   diesen Fällen zeigt die Sitzung einmalig den Chat-Hinweis
   `REDACTION_INCOMPLETE` („Einige geheime Werte dieses Servers konnten nicht
   geladen werden; sie werden in dem, was an die KI geht, möglicherweise nicht
