@@ -44,6 +44,7 @@
 
 import type { ComponentType, ReactNode } from "react";
 import type { IconName } from "../components/ui/Icon";
+import type { Entitlements, FeatureLockedPayload } from "./entitlements";
 
 export interface SettingsSectionContribution {
   id: string;
@@ -101,6 +102,46 @@ export interface DocumentAction {
   onInvoke: (doc: DocumentContext) => void;
   disabled?: boolean;
   disabledReason?: string;
+}
+
+/** Props of the settings form of an AI provider kind contributed by the
+ * embedding application. The form edits the kind's `extension_settings` JSON.
+ * It never receives the credential: the API key field belongs to the dialog. */
+export interface AiProviderKindFormProps {
+  /** Current settings (`defaultSettings` for a new provider, the stored
+   * settings when editing). */
+  settings: unknown;
+  /** Reports every change together with whether the settings are valid. The
+   * dialog assumes `defaultSettings` are valid until the form reports
+   * otherwise (call it on mount if they are not). Save is disabled while the
+   * last report is invalid. */
+  onChange: (settings: unknown, valid: boolean) => void;
+  /** Whether the dialog edits a saved provider. */
+  editing: boolean;
+}
+
+/** What a kind's `gate` decides for the current entitlements: usable,
+ * absent from the "Add provider" type list, or listed but locked (choosing it
+ * opens the feature-locked dialog instead of the form). */
+export type AiProviderKindGateResult = "open" | "hidden" | { locked: FeatureLockedPayload };
+
+/** An AI provider kind the embedding application contributes next to the
+ * built-in ones (storage and factory live in the backend, `Wiring`). */
+export interface AiProviderKindContribution {
+  /** Kind id; the same id the backend registered. */
+  id: string;
+  /** Display name in the type list. */
+  label: string;
+  description?: string;
+  /** Whether the dialog shows an API key field for this kind. */
+  needsCredential: boolean;
+  /** Settings of a new provider of this kind. */
+  defaultSettings: unknown;
+  SettingsForm: ComponentType<AiProviderKindFormProps>;
+  /** Hides or locks the kind depending on the entitlements. Without it the
+   * kind is always usable. Only applies to adding; existing configs stay
+   * editable. */
+  gate?: (entitlements: Entitlements) => AiProviderKindGateResult;
 }
 
 /** Handler, den eine Erststart-Hinweis-Erweiterung über `onContinue`
@@ -245,6 +286,7 @@ interface Registry {
   sessionHeaderItems: Map<string, SessionHeaderItemContribution>;
   groupFormSections: Map<string, GroupFormSectionContribution>;
   manageViews: Map<string, ManageViewContribution>;
+  aiProviderKinds: Map<string, AiProviderKindContribution>;
   settingsSections: Map<string, SettingsSectionContribution>;
   documentActions: Map<string, DocumentAction>;
   firstRunNoticeExtensions: Map<string, FirstRunNoticeExtension>;
@@ -258,6 +300,7 @@ const registry: Registry = {
   sessionHeaderItems: new Map(),
   groupFormSections: new Map(),
   manageViews: new Map(),
+  aiProviderKinds: new Map(),
   settingsSections: new Map(),
   documentActions: new Map(),
   firstRunNoticeExtensions: new Map(),
@@ -410,6 +453,7 @@ let serverSettingsTabsSnapshot: ServerSettingsTabContribution[] = [];
 let sessionHeaderItemsSnapshot: SessionHeaderItemContribution[] = [];
 let groupFormSectionsSnapshot: GroupFormSectionContribution[] = [];
 let manageViewsSnapshot: ManageViewContribution[] = [];
+let aiProviderKindsSnapshot: AiProviderKindContribution[] = [];
 
 function notifyFormSlotsChanged(): void {
   serverFormSectionsSnapshot = Array.from(registry.serverFormSections.values());
@@ -423,6 +467,7 @@ function notifyFormSlotsChanged(): void {
   );
   groupFormSectionsSnapshot = Array.from(registry.groupFormSections.values());
   manageViewsSnapshot = Array.from(registry.manageViews.values());
+  aiProviderKindsSnapshot = Array.from(registry.aiProviderKinds.values());
   for (const listener of Array.from(formSlotListeners)) listener();
 }
 
@@ -477,6 +522,19 @@ export function unregisterManageView(id: string): void {
   if (registry.manageViews.delete(id)) notifyFormSlotsChanged();
 }
 
+/** Registers (or replaces, same `id`) an AI provider kind. Shares the
+ * form-slot notification channel (`subscribeFormSlots`). */
+export function registerAiProviderKind(kind: AiProviderKindContribution): void {
+  registry.aiProviderKinds.set(kind.id, kind);
+  notifyFormSlotsChanged();
+}
+
+/** Registered AI provider kinds in registration order; same array reference
+ * between two changes. */
+export function listAiProviderKinds(): AiProviderKindContribution[] {
+  return aiProviderKindsSnapshot;
+}
+
 /** Zwischen zwei Änderungen dieselbe Array-Referenz (nicht verändern). */
 export function listServerFormSections(): ServerFormSectionContribution[] {
   return serverFormSectionsSnapshot;
@@ -508,6 +566,7 @@ export function resetRegistryForTests(): void {
   registry.sessionHeaderItems.clear();
   registry.groupFormSections.clear();
   registry.manageViews.clear();
+  registry.aiProviderKinds.clear();
   notifyFormSlotsChanged();
 }
 

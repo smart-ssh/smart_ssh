@@ -4,7 +4,8 @@
  * Änderungen. Für `FixedEntitlements` (Community Edition, aktuell die
  * einzige) feuert das Event nie — der Hook liefert dann dauerhaft den beim
  * Start gelesenen Stand, was korrekt ist (er ändert sich ja tatsächlich
- * nie). */
+ * nie). `enabled: false` überspringt das Laden (für Aufrufer, die die
+ * Entitlements nur unter einer Bedingung brauchen). */
 
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -18,11 +19,12 @@ export interface UseEntitlementsResult {
   loading: boolean;
 }
 
-export function useEntitlements(): UseEntitlementsResult {
+export function useEntitlements(enabled = true): UseEntitlementsResult {
   const [entitlements, setEntitlements] = useState<Entitlements | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
 
     invoke<Entitlements>("get_entitlements")
@@ -41,7 +43,7 @@ export function useEntitlements(): UseEntitlementsResult {
       cancelled = true;
       unlistenPromise.then((unlisten) => unlisten());
     };
-  }, []);
+  }, [enabled]);
 
   return { entitlements, loading };
 }
