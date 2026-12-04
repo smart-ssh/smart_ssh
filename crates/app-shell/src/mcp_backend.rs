@@ -154,6 +154,10 @@ impl McpBackend for AppMcpBackend {
         McpLookup::from_state(&state).server_notes(server_id).await
     }
 
+    fn normalize_client_name(&self, raw: Option<&str>) -> Option<String> {
+        normalize_client_name(raw)
+    }
+
     fn spawn_tool_call(&self, task: ssh_manager_core::ssh::BoxedTask) -> bool {
         crate::background_tasks::app_scope(&self.app).spawn("mcp-tool-call", task)
     }
@@ -210,12 +214,17 @@ impl McpBackend for AppMcpBackend {
         // (Spec 0028, §7) until it is decided or the session closes.
         let (outcome_tx, outcome_rx) = tokio::sync::oneshot::channel();
         let app = self.app.clone();
+        let is_command = matches!(action, AiAction::SuggestCommand { .. });
         let spawned = crate::background_tasks::session_scope(&self.app, session_id).spawn(
             "mcp-propose-action",
             async move {
                 let state = app.state::<AppState>();
                 let app_emitter = TauriEventEmitter(app.clone());
-                let capture = CaptureEmitter::new(&app_emitter, approved);
+                let capture = CaptureEmitter::new(
+                    &app_emitter,
+                    approved,
+                    is_command.then(|| state.running_command_cancellations.clone()),
+                );
 
                 handle_mcp_action_proposed(
                     &session,
@@ -283,11 +292,33 @@ struct CaptureEmitter<'a> {
     error: std::sync::Mutex<Option<String>>,
     /// Fired once on approval (issue #1630), see `EventEmitter::action_approved`.
     approved: std::sync::Mutex<Option<mcp_server::ApprovalSignal>>,
+    /// Issue #1632: set for a shell command only — feeds the handle of the
+    /// approved command (live output, cancel through the app's stop path).
+    command: Option<CommandFeed>,
+}
+
+struct CommandFeed {
+    live: mcp_server::LiveOutputSink,
+    cancellations:
+        Arc<app_logic::confirmation::ConfirmationRegistry<app_logic::state::ActionId, ()>>,
+    action_id: std::sync::Mutex<Option<uuid::Uuid>>,
 }
 
 impl<'a> CaptureEmitter<'a> {
-    fn new(inner: &'a dyn EventEmitter, approved: mcp_server::ApprovalSignal) -> Self {
+    fn new(
+        inner: &'a dyn EventEmitter,
+        approved: mcp_server::ApprovalSignal,
+        command_cancellations: Option<
+            Arc<app_logic::confirmation::ConfirmationRegistry<app_logic::state::ActionId, ()>>,
+        >,
+    ) -> Self {
+        let command = command_cancellations.map(|cancellations| CommandFeed {
+            live: approved.live_sink(),
+            cancellations,
+            action_id: std::sync::Mutex::new(None),
+        });
         Self {
+            command,
             inner,
             decision: std::sync::Mutex::new(None),
             result: std::sync::Mutex::new(None),
@@ -329,7 +360,27 @@ impl EventEmitter for CaptureEmitter<'_> {
     fn emit_event(&self, event: &str, payload: serde_json::Value) {
         match event {
             "chat-action-proposed" => {
+                if let Some(feed) = &self.command {
+                    *lock_tolerating_poison(&feed.action_id) = payload["actionId"]
+                        .as_str()
+                        .and_then(|id| uuid::Uuid::parse_str(id).ok());
+                }
                 *lock_tolerating_poison(&self.decision) = Some(payload["decision"].clone());
+            }
+            // Issue #1632: already redacted by the live-output redactor.
+            "chat-action-output" => {
+                if let Some(feed) = self.command.as_ref().filter(|f| {
+                    payload["actionId"]
+                        .as_str()
+                        .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                        == *lock_tolerating_poison(&f.action_id)
+                }) {
+                    feed.live.send(mcp_server::LiveOutputChunk {
+                        stdout: payload["stdout"].as_str().unwrap_or_default().to_string(),
+                        stderr: payload["stderr"].as_str().unwrap_or_default().to_string(),
+                        truncated: payload["truncated"].as_bool().unwrap_or(false),
+                    });
+                }
             }
             "chat-action-result" => {
                 *lock_tolerating_poison(&self.result) = Some(payload["result"].clone());
@@ -347,7 +398,18 @@ impl EventEmitter for CaptureEmitter<'_> {
     fn action_approved(&self) {
         if let Some(signal) = lock_tolerating_poison(&self.approved).take() {
             // The receiver is gone after the tool call ended; nothing to do.
-            let _ = signal.send(());
+            let command = self.command.as_ref().and_then(|feed| {
+                let action_id = (*lock_tolerating_poison(&feed.action_id))?;
+                let cancellations = feed.cancellations.clone();
+                Some(mcp_server::Approval::Command {
+                    action_id,
+                    // The path of the stop button (Spec 0027).
+                    cancel: Arc::new(move || {
+                        let _ = cancellations.resolve(&action_id, ());
+                    }),
+                })
+            });
+            signal.approve(command.unwrap_or(mcp_server::Approval::Other));
         }
         self.inner.action_approved();
     }
@@ -650,7 +712,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_approved_on_result_event() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": "AutoExec" }),
@@ -669,18 +731,66 @@ mod tests {
     #[test]
     fn test_capture_emitter_fires_the_approval_signal_once() {
         let inner = TestEmitter::default();
-        let (tx, mut rx) = tokio::sync::oneshot::channel();
-        let capture = CaptureEmitter::new(&inner, tx);
+        let (tx, mut rx) = mcp_server::ApprovalSignal::channel();
+        let capture = CaptureEmitter::new(&inner, tx, None);
         assert!(rx.try_recv().is_err(), "no signal before the approval");
         capture.action_approved();
         capture.action_approved();
-        assert_eq!(rx.try_recv(), Ok(()));
+        assert!(matches!(rx.try_recv(), Ok(mcp_server::Approval::Other)));
+    }
+
+    /// Issue #1632: a command's approval carries its action id and a cancel
+    /// that resolves the running-command registry (the stop button's path);
+    /// live output of this action reaches the handle's sink, another
+    /// action's does not.
+    #[test]
+    fn test_capture_emitter_command_feed_cancel_and_live_output() {
+        let inner = TestEmitter::default();
+        let (tx, mut rx) = mcp_server::ApprovalSignal::channel();
+        let cancellations = Arc::new(app_logic::confirmation::ConfirmationRegistry::new());
+        let capture = CaptureEmitter::new(&inner, tx, Some(cancellations.clone()));
+        let id = uuid::Uuid::new_v4();
+        capture.emit_event(
+            "chat-action-proposed",
+            serde_json::json!({ "actionId": id.to_string(), "decision": { "Confirm": { "reason": "r", "code": "c" } } }),
+        );
+        let mut live = capture.command.as_ref().unwrap().live.subscribe();
+        capture.emit_event(
+            "chat-action-output",
+            serde_json::json!({ "actionId": uuid::Uuid::new_v4().to_string(), "stdout": "other", "stderr": "", "truncated": false }),
+        );
+        capture.emit_event(
+            "chat-action-output",
+            serde_json::json!({ "actionId": id.to_string(), "stdout": "out", "stderr": "err", "truncated": true }),
+        );
+        let chunk = live.try_recv().expect("the chunk of this action");
+        assert_eq!(
+            (
+                chunk.stdout.as_str(),
+                chunk.stderr.as_str(),
+                chunk.truncated
+            ),
+            ("out", "err", true)
+        );
+        assert!(
+            live.try_recv().is_err(),
+            "the other action's chunk is not forwarded"
+        );
+        capture.action_approved();
+        let Ok(mcp_server::Approval::Command { action_id, cancel }) = rx.try_recv() else {
+            panic!("expected a command approval");
+        };
+        assert_eq!(action_id, id);
+        let cancelled = cancellations.register(id);
+        let mut cancelled = cancelled;
+        cancel();
+        assert!(cancelled.try_recv().is_ok(), "cancel resolved the registry");
     }
 
     #[test]
     fn test_capture_emitter_failed_on_error_event() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-error",
             serde_json::json!({ "sessionId": "x", "message": "SFTP-Fehler: No such file" }),
@@ -694,7 +804,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_rejected_when_filter_engine_denies() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Deny": { "reason": "auf der Blacklist", "code": "X" } } }),
@@ -713,7 +823,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_rejected_when_user_denies_no_event_fires() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Confirm": { "reason": "r", "code": "c" } } }),
@@ -730,7 +840,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_reports_closed_mcp_session_as_failure() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Confirm": { "reason": "r", "code": "c" } } }),
@@ -748,7 +858,7 @@ mod tests {
     #[test]
     fn test_capture_emitter_keeps_result_and_filter_deny_when_session_closed() {
         let inner = TestEmitter::default();
-        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-result",
             serde_json::json!({ "result": { "kind": "noteUpdate", "summary": "erledigt" } }),
@@ -758,7 +868,7 @@ mod tests {
             ActionOutcome::Approved { .. }
         ));
 
-        let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
         capture.emit_event(
             "chat-action-proposed",
             serde_json::json!({ "decision": { "Deny": { "reason": "auf der Blacklist", "code": "X" } } }),
@@ -773,7 +883,8 @@ mod tests {
     fn test_capture_emitter_forwards_every_event_to_wrapped_emitter() {
         let inner = TestEmitter::default();
         {
-            let capture = CaptureEmitter::new(&inner, tokio::sync::oneshot::channel().0);
+            let capture =
+                CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
             capture.emit_event(
                 "chat-action-proposed",
                 serde_json::json!({ "decision": "AutoExec" }),

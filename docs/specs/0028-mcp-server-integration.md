@@ -201,6 +201,52 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
 - **Nur die vier aktionsauslösenden Tools** legen Sitzung und Tab an und
   benachrichtigen. `list_servers` und `get_server_notes` bleiben still.
 
+## 10a. Erweiterungspunkt für Editionen
+
+Eine Edition kann den MCP-Server über die Verdrahtung erweitern (Spec 0038,
+Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
+`tools/list` und jedes eingebaute Tool antworten unverändert.
+
+- **Zusätzliche Tools.** Eine Erweiterung nennt Tool-Definitionen; sie stehen
+  in `tools/list` nach den eingebauten Tools, und ihre Aufrufe beantwortet die
+  Erweiterung. Ein Tool, dessen Name einem eingebauten Tool oder dem Tool
+  einer früher registrierten Erweiterung gleicht, wird nicht angeboten; beim
+  Anlegen der Erweiterungsliste steht eine Warnung (nur der Name) im Protokoll.
+  Aufrufe werden mit `origin: "mcp"` und dem Tool-Namen protokolliert, nie mit
+  Argumenten oder Ergebnis (Spec 0094, A1.6). Solche Tools haben keine eigene
+  Bestätigung und können nichts auf einem Server ausführen; das geht weiter
+  nur über die aktionsauslösenden Tools aus §4 mit Filter-Engine und
+  Bestätigung (§3, §5).
+- **Genehmigtes Kommando.** Nachdem der Nutzer ein `propose_command`
+  genehmigt hat und das Kommando gestartet ist, bekommt jede Erweiterung der
+  Reihe nach einen Zugriff darauf: die ID der Aktionskarte, den Startzeitpunkt,
+  die geschwärzte Live-Ausgabe (stdout und stderr getrennt, höchstens so oft
+  wie die Live-Anzeige, Spec 0106), das spätere Endergebnis (geschwärzt und
+  gefenct wie beim eingebauten Tool) und das Abbrechen (derselbe Weg wie der
+  Stopp-Knopf, Spec 0027). Liefert die erste Erweiterung eine Antwort, ist das
+  die Antwort des Tool-Aufrufs; das Kommando läuft weiter, und der Zugriff
+  bleibt auch nach dem Aufruf gültig. Liefert keine eine Antwort, wartet der
+  Server wie bisher auf das Ergebnis. Der Haken wird nicht für abgelehnte,
+  vom Filter gesperrte oder unentschiedene Aktionen aufgerufen, nur einmal je
+  genehmigtem Kommando und nicht für Datei- und Notiz-Aktionen. Das
+  Wegwerfen aller Zugriffe bricht das Kommando nicht ab. Eine Erweiterung,
+  die nicht rechtzeitig antwortet, zählt als „keine Antwort".
+- **Sitzung geschlossen.** Wird eine MCP-Sitzung (Spec 0104) geschlossen,
+  erfahren es alle Erweiterungen, nachdem ihre laufenden Aktionen abgebrochen
+  wurden. Aufrufe derselben Sitzung tragen denselben Sitzungsschlüssel; er ist
+  undurchsichtig und nur vergleichbar. Tool-Aufrufe ohne Server haben einen
+  Schlüssel ohne Server; für ihn gibt es keine Schließen-Meldung.
+- **Was eine Erweiterung sieht.** Den normalisierten Client-Namen, den
+  Sitzungsschlüssel und ausschließlich bereits geschwärzten Inhalt; keine
+  Zugangsdaten. Ein Hilfsmittel fencet Server-Inhalt für ein Tool-Ergebnis wie
+  die eingebauten Tools (Ausgabe, Fehlerausgabe, Dateiinhalt, jeweils mit
+  Quelle).
+- **Grenzen.** Eine Erweiterung kann die Bestätigung nicht überspringen und
+  keine Filter-Entscheidung ändern. Live-Ausgabe, die vor dem Abonnieren
+  gesendet wurde, wird nicht nachgeliefert; ein zu langsamer Empfänger
+  verpasst Teile. Abbrechen wirkt nicht mehr, wenn das Kommando schon
+  beendet ist.
+
 ## 10. Prüfbare Fälle
 
 - Jedes der vier aktionsauslösenden Tools wird zur passenden KI-Aktion und
@@ -213,6 +259,12 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   Timeout-Antwort, während die Bestätigung offen bleibt.
 - Eine rechtzeitig genehmigte Aktion, deren Ausführung länger dauert als das
   Timeout, liefert ihr echtes Ergebnis statt der Timeout-Antwort.
+- Erweiterungspunkt (§10a): Ein zusätzliches Tool erscheint in `tools/list`
+  und liefert sein Ergebnis; ein Tool mit dem Namen eines eingebauten Tools
+  wird nicht angeboten. Der Haken für genehmigte Kommandos läuft nur für ein
+  genehmigtes Kommando; eine frühe Antwort lässt das Kommando weiterlaufen,
+  das Endergebnis bleibt abrufbar; Abbrechen beendet das Kommando; die
+  Schließen-Meldung trägt denselben Sitzungsschlüssel wie die Aufrufe.
 
 ## 11. Grenzen
 

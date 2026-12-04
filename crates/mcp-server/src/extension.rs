@@ -1,0 +1,382 @@
+//! Extension point of the MCP server (issue #1632, Spec 0028 §10a): extension
+//! crates register additional tools and may take over how the result of an
+//! approved `propose_command` is returned (e.g. to answer early and hand the
+//! running command to a job store).
+//!
+//! The hook never executes anything: there is no way to run a command through
+//! it, it only sees commands the user already approved in the app, and
+//! everything it receives is already redacted. With no extension registered
+//! nothing changes.
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use async_trait::async_trait;
+use rmcp::model::{CallToolResult, ContentBlock, Tool};
+use ssh_manager_core::shared::ServerId;
+use tokio::sync::{broadcast, oneshot, watch};
+use uuid::Uuid;
+
+/// How many live-output chunks a slow receiver may lag behind (at most ten
+/// per second are produced).
+const LIVE_OUTPUT_CAPACITY: usize = 64;
+
+/// Longest an extension may take in `on_command_approved`; the tool call is
+/// answered by the core afterwards as if the hook had returned `None`.
+const HOOK_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Longest an extension may take in `on_session_closed` (closing a session
+/// never hangs on it).
+const SESSION_CLOSED_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Opaque, comparable key of an MCP session (Spec 0104: one per server and
+/// MCP client). Calls of extension tools that name no server carry a key
+/// without a server; no `on_session_closed` follows for it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct McpSessionKey {
+    server_id: Option<ServerId>,
+    client: String,
+}
+
+impl McpSessionKey {
+    /// `client_name` is the normalized client name (see [`McpCallContext`]).
+    pub fn new(server_id: Option<ServerId>, client_name: Option<&str>) -> Self {
+        Self {
+            server_id,
+            client: client_name.unwrap_or_default().to_string(),
+        }
+    }
+}
+
+/// Context every hook call gets: which MCP session it belongs to and which
+/// client made it. No server credentials, no unredacted content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpCallContext {
+    session: McpSessionKey,
+    client_name: Option<String>,
+}
+
+impl McpCallContext {
+    pub fn new(session: McpSessionKey, client_name: Option<String>) -> Self {
+        Self {
+            session,
+            client_name,
+        }
+    }
+
+    /// The MCP session key; equal for all calls and for the close
+    /// notification of one session.
+    pub fn session_key(&self) -> &McpSessionKey {
+        &self.session
+    }
+
+    /// The normalized client name (trimmed, shortened), `None` if the client
+    /// sent none.
+    pub fn client_name(&self) -> Option<&str> {
+        self.client_name.as_deref()
+    }
+}
+
+/// A chunk of redacted live output of an approved command: the newly
+/// released text to append (same content and rate as the app's live view,
+/// Spec 0106).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveOutputChunk {
+    pub stdout: String,
+    pub stderr: String,
+    /// `true` once the output cap was reached.
+    pub truncated: bool,
+}
+
+/// How the backend feeds live output to the handle of the running command.
+#[derive(Debug, Clone)]
+pub struct LiveOutputSink(broadcast::Sender<LiveOutputChunk>);
+
+impl LiveOutputSink {
+    /// A receiver of the chunks sent from now on (for tests of backends).
+    pub fn subscribe(&self) -> broadcast::Receiver<LiveOutputChunk> {
+        self.0.subscribe()
+    }
+
+    /// Without a receiver the chunk is dropped.
+    pub fn send(&self, chunk: LiveOutputChunk) {
+        let _ = self.0.send(chunk);
+    }
+}
+
+/// Stops the command through the path of the app's stop button (Spec 0027).
+pub type CancelFn = Arc<dyn Fn() + Send + Sync>;
+
+/// What the backend reports when the user approved an action.
+pub enum Approval {
+    /// Not a shell command (file read/write, note): no extension hook.
+    Other,
+    /// A shell command that now runs.
+    Command { action_id: Uuid, cancel: CancelFn },
+}
+
+/// Fires once when the user approved the action and execution starts
+/// (issues #1630, #1632). `tool_server.rs` stops the confirmation timeout on
+/// it and hands a command to the extensions. Never sent for a rejection, a
+/// filter `Deny` or a failure before execution.
+pub struct ApprovalSignal {
+    tx: oneshot::Sender<Approval>,
+    live: LiveOutputSink,
+}
+
+impl ApprovalSignal {
+    /// A signal and the receiver of its approval (for the caller of
+    /// `propose_action`, and for tests of backends).
+    pub fn channel() -> (Self, oneshot::Receiver<Approval>) {
+        let (signal, rx, _) = approval_channel();
+        (signal, rx)
+    }
+
+    /// The sink for the live output of this call's command.
+    pub fn live_sink(&self) -> LiveOutputSink {
+        self.live.clone()
+    }
+
+    /// The receiver is gone after the tool call ended; nothing to do then.
+    pub fn approve(self, approval: Approval) {
+        let _ = self.tx.send(approval);
+    }
+}
+
+/// Creates the channel pair for one tool call.
+pub(crate) fn approval_channel() -> (ApprovalSignal, oneshot::Receiver<Approval>, LiveOutputSink) {
+    let (tx, rx) = oneshot::channel();
+    let (live, _) = broadcast::channel(LIVE_OUTPUT_CAPACITY);
+    let sink = LiveOutputSink(live);
+    (
+        ApprovalSignal {
+            tx,
+            live: sink.clone(),
+        },
+        rx,
+        sink,
+    )
+}
+
+/// Handle of an approved, started command. Cheap to clone; dropping all
+/// handles does **not** cancel the command.
+#[derive(Clone)]
+pub struct ApprovedCommand {
+    inner: Arc<ApprovedInner>,
+}
+
+struct ApprovedInner {
+    action_id: Uuid,
+    started_at: SystemTime,
+    live: LiveOutputSink,
+    outcome: watch::Receiver<Option<CallToolResult>>,
+    cancel: CancelFn,
+}
+
+impl std::fmt::Debug for ApprovedCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ApprovedCommand")
+            .field("action_id", &self.inner.action_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ApprovedCommand {
+    pub(crate) fn new(
+        action_id: Uuid,
+        live: LiveOutputSink,
+        outcome: watch::Receiver<Option<CallToolResult>>,
+        cancel: CancelFn,
+    ) -> Self {
+        Self {
+            inner: Arc::new(ApprovedInner {
+                action_id,
+                started_at: SystemTime::now(),
+                live,
+                outcome,
+                cancel,
+            }),
+        }
+    }
+
+    /// The id of the action card in the app.
+    pub fn action_id(&self) -> Uuid {
+        self.inner.action_id
+    }
+
+    pub fn started_at(&self) -> SystemTime {
+        self.inner.started_at
+    }
+
+    /// Redacted output chunks from now on (stdout and stderr separate, at
+    /// most the rate of the app's live view). Subscribe in the hook: a chunk
+    /// sent before subscribing is not replayed. A receiver that falls behind
+    /// gets `RecvError::Lagged`.
+    pub fn live_output(&self) -> broadcast::Receiver<LiveOutputChunk> {
+        self.inner.live.0.subscribe()
+    }
+
+    /// The final result, formatted and fenced exactly like the built-in
+    /// `propose_command` result. After a cancel it reports the cancellation.
+    /// If the app could not produce a result (session closed, internal
+    /// error) it is the same error result the built-in tool gives.
+    pub async fn outcome(&self) -> CallToolResult {
+        let mut rx = self.inner.outcome.clone();
+        let result = match rx.wait_for(Option::is_some).await {
+            Ok(done) => done.clone().unwrap_or_else(internal_error),
+            Err(_) => internal_error(),
+        };
+        result
+    }
+
+    /// Stops the command like the app's stop button (Spec 0027). No effect
+    /// once it ended.
+    pub fn cancel(&self) {
+        (self.inner.cancel)();
+    }
+}
+
+fn internal_error() -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(
+        "interner Fehler bei der Verarbeitung der Anfrage",
+    )])
+}
+
+/// Which fence [`fence_server_content`] uses; the same fences as the
+/// built-in tool results.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerContentKind {
+    /// Command output (`<stdout>`).
+    Stdout,
+    /// Command error output (`<stderr>`).
+    Stderr,
+    /// File content (`<remote_file>`).
+    RemoteFile,
+}
+
+/// Fences server content for an extension tool result exactly like the
+/// built-in tools do (fence with its source, Spec 0039, ADR 0142). `content`
+/// must already be redacted; the fence comes after the redaction.
+pub fn fence_server_content(kind: ServerContentKind, source: &str, content: &str) -> String {
+    use ssh_manager_core::ai::UntrustedKind;
+    let kind = match kind {
+        ServerContentKind::Stdout => UntrustedKind::CommandStdout,
+        ServerContentKind::Stderr => UntrustedKind::CommandStderr,
+        ServerContentKind::RemoteFile => UntrustedKind::RemoteFile,
+    };
+    ssh_manager_core::ai::fence_untrusted(kind, source, content)
+}
+
+/// Hooks for extension crates. All methods default to a no-op.
+#[async_trait]
+pub trait McpExtension: Send + Sync + 'static {
+    /// Additional tool definitions, offered in `tools/list` after the
+    /// built-in tools. A name equal to a built-in tool or to an earlier
+    /// extension's tool is not offered (a warning is logged). The calls need
+    /// no confirmation of their own.
+    fn tools(&self) -> Vec<Tool> {
+        Vec::new()
+    }
+
+    /// Handles a call of one of this extension's tools. Server content in
+    /// the result must be redacted and fenced ([`fence_server_content`]).
+    async fn call_tool(
+        &self,
+        _ctx: McpCallContext,
+        name: &str,
+        _arguments: Option<serde_json::Map<String, serde_json::Value>>,
+    ) -> CallToolResult {
+        CallToolResult::error(vec![ContentBlock::text(format!("unknown tool: {name}"))])
+    }
+
+    /// Called once after a `propose_command` was approved and started. The
+    /// first extension returning `Some` answers the tool call; the handle may
+    /// be kept beyond the call. All `None`: the core waits for the outcome.
+    async fn on_command_approved(
+        &self,
+        _ctx: McpCallContext,
+        _command: ApprovedCommand,
+    ) -> Option<CallToolResult> {
+        None
+    }
+
+    /// Called when the MCP session closes, after its running actions were
+    /// cancelled.
+    async fn on_session_closed(&self, _ctx: McpCallContext) {}
+}
+
+/// The registered extensions with their (collision-free) tool list.
+#[derive(Default)]
+pub struct ExtensionSet {
+    extensions: Vec<Arc<dyn McpExtension>>,
+    tools: Vec<(Tool, Arc<dyn McpExtension>)>,
+}
+
+impl ExtensionSet {
+    /// Collects the tools; one whose name equals a built-in tool or an
+    /// earlier extension tool is dropped with a warning (names only).
+    pub fn new(extensions: Vec<Arc<dyn McpExtension>>) -> Self {
+        let mut taken: Vec<String> = crate::tool_server::SmartSshMcpServer::builtin_tool_names();
+        let mut tools = Vec::new();
+        for ext in &extensions {
+            for tool in ext.tools() {
+                let name = tool.name.to_string();
+                if taken.contains(&name) {
+                    tracing::warn!(
+                        origin = "mcp", tool = %name,
+                        "mcp extension tool not offered: the name is already taken"
+                    );
+                    continue;
+                }
+                taken.push(name);
+                tools.push((tool, ext.clone()));
+            }
+        }
+        Self { extensions, tools }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.extensions.is_empty()
+    }
+
+    pub(crate) fn tools(&self) -> &[(Tool, Arc<dyn McpExtension>)] {
+        &self.tools
+    }
+
+    /// The first extension returning `Some` answers; an extension that takes
+    /// longer than [`HOOK_TIMEOUT`] counts as `None`.
+    pub(crate) async fn on_command_approved(
+        &self,
+        ctx: &McpCallContext,
+        command: &ApprovedCommand,
+    ) -> Option<CallToolResult> {
+        for ext in &self.extensions {
+            let hook = ext.on_command_approved(ctx.clone(), command.clone());
+            match tokio::time::timeout(HOOK_TIMEOUT, hook).await {
+                Ok(Some(result)) => return Some(result),
+                Ok(None) => {}
+                Err(_) => tracing::warn!(
+                    origin = "mcp",
+                    "mcp extension did not answer on_command_approved in time"
+                ),
+            }
+        }
+        None
+    }
+
+    /// Tells every extension that the MCP session of `ctx` closed.
+    pub async fn notify_session_closed(&self, ctx: &McpCallContext) {
+        for ext in &self.extensions {
+            let hook = ext.on_session_closed(ctx.clone());
+            if tokio::time::timeout(SESSION_CLOSED_TIMEOUT, hook)
+                .await
+                .is_err()
+            {
+                tracing::warn!(
+                    origin = "mcp",
+                    "mcp extension did not finish on_session_closed in time"
+                );
+            }
+        }
+    }
+}
