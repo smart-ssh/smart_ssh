@@ -467,7 +467,8 @@ pub struct ExtensionSet {
     extensions: Vec<Arc<dyn McpExtension>>,
     tools: Vec<(Tool, Arc<dyn McpExtension>)>,
     /// Task id → creator and owning MCP session (issue #1633). Entries go
-    /// when their session closes.
+    /// when their session closes or their `ttlMs` has elapsed (issue #1660;
+    /// checked lazily on lookup and on registration, no timer).
     tasks: Mutex<HashMap<String, TaskOwner>>,
 }
 
@@ -475,6 +476,17 @@ struct TaskOwner {
     ext: Arc<dyn McpExtension>,
     session: McpSessionKey,
     client_name: Option<String>,
+    /// Creation instant and the task's `ttlMs`; `None` ttl: kept until the
+    /// session closes.
+    created: tokio::time::Instant,
+    ttl: Option<Duration>,
+}
+
+impl TaskOwner {
+    fn expired(&self, now: tokio::time::Instant) -> bool {
+        self.ttl
+            .is_some_and(|ttl| now.saturating_duration_since(self.created) >= ttl)
+    }
 }
 
 impl ExtensionSet {
@@ -558,6 +570,8 @@ impl ExtensionSet {
                 Ok(Some(answer)) => {
                     let id = answer.task.task_id.clone();
                     let mut tasks = lock_tolerating_poison(&self.tasks);
+                    let now = tokio::time::Instant::now();
+                    tasks.retain(|_, owner| !owner.expired(now));
                     if tasks.contains_key(&id) {
                         tracing::warn!(
                             origin = "mcp",
@@ -571,6 +585,8 @@ impl ExtensionSet {
                             ext: ext.clone(),
                             session: ctx.session.clone(),
                             client_name: ctx.client_name.clone(),
+                            created: now,
+                            ttl: answer.task.ttl_ms.map(Duration::from_millis),
                         },
                     );
                     return Some(answer.task);
@@ -593,7 +609,12 @@ impl ExtensionSet {
         caller: &McpCallContext,
         task_id: &str,
     ) -> Option<(Arc<dyn McpExtension>, McpCallContext)> {
-        let tasks = lock_tolerating_poison(&self.tasks);
+        let mut tasks = lock_tolerating_poison(&self.tasks);
+        let now = tokio::time::Instant::now();
+        if tasks.get(task_id)?.expired(now) {
+            tasks.remove(task_id);
+            return None;
+        }
         let owner = tasks.get(task_id)?;
         if owner.session.client != caller.session.client {
             return None;
@@ -637,6 +658,12 @@ impl ExtensionSet {
                 false
             }
         }
+    }
+
+    /// Number of remembered tasks (tests only).
+    #[cfg(test)]
+    fn task_count(&self) -> usize {
+        lock_tolerating_poison(&self.tasks).len()
     }
 
     /// Tells every extension that the MCP session of `ctx` closed.
@@ -695,6 +722,97 @@ mod tests {
             "{lines:?}"
         );
         assert!(!lines.iter().any(|l| l.contains("secret-panic-payload")));
+    }
+
+    /// Answers every call with a task of the configured ttl and counts the
+    /// get/cancel hooks.
+    struct TtlExt {
+        ttl_ms: Option<u64>,
+        next: std::sync::atomic::AtomicUsize,
+        hook_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait]
+    impl McpExtension for TtlExt {
+        async fn answer_as_task(
+            &self,
+            _ctx: McpCallContext,
+            _pending: PendingCommand,
+        ) -> Option<TaskAnswer> {
+            let n = self.next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut task = Task::new(format!("t{n}"), rmcp::model::TaskStatus::Working, "x", "x");
+            task.ttl_ms = self.ttl_ms;
+            Some(TaskAnswer::new(task))
+        }
+        async fn task_status(&self, _ctx: McpCallContext, task_id: &str) -> Option<DetailedTask> {
+            self.hook_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(DetailedTask::new(
+                Task::new(task_id, rmcp::model::TaskStatus::Working, "x", "x"),
+                rmcp::model::TaskPayload::Working,
+            ))
+        }
+        async fn cancel_task(&self, _ctx: McpCallContext, _task_id: &str) -> bool {
+            self.hook_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            true
+        }
+    }
+
+    fn ttl_set(ttl_ms: Option<u64>) -> (ExtensionSet, Arc<TtlExt>, McpCallContext, PendingCommand) {
+        let ext = Arc::new(TtlExt {
+            ttl_ms,
+            next: Default::default(),
+            hook_calls: Default::default(),
+        });
+        let set = ExtensionSet::new(vec![ext.clone()]);
+        let ctx = McpCallContext::new(McpSessionKey::new(None, Some("c")), Some("c".into()))
+            .with_tasks_announced(true);
+        let (_tx, rx) = watch::channel(None);
+        (set, ext, ctx, PendingCommand::new(rx))
+    }
+
+    fn hook_calls(ext: &TtlExt) -> usize {
+        ext.hook_calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Issue #1660: before the ttl both reach the extension; after it both
+    /// give not-found without asking the extension.
+    #[tokio::test(start_paused = true)]
+    async fn test_task_expires_after_its_ttl_without_asking_the_extension() {
+        let (set, ext, ctx, pending) = ttl_set(Some(1_000));
+        let task = set.answer_as_task(&ctx, &pending).await.unwrap();
+        tokio::time::advance(Duration::from_millis(999)).await;
+        assert!(set.task_status(&ctx, &task.task_id).await.is_some());
+        assert!(set.cancel_task(&ctx, &task.task_id).await);
+        assert_eq!(hook_calls(&ext), 2);
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(set.task_status(&ctx, &task.task_id).await.is_none());
+        assert!(!set.cancel_task(&ctx, &task.task_id).await);
+        assert_eq!(hook_calls(&ext), 2);
+        assert_eq!(set.task_count(), 0);
+    }
+
+    /// Issue #1660: a task without ttl stays until the session closes.
+    #[tokio::test(start_paused = true)]
+    async fn test_task_without_ttl_is_kept() {
+        let (set, _ext, ctx, pending) = ttl_set(None);
+        let task = set.answer_as_task(&ctx, &pending).await.unwrap();
+        tokio::time::advance(Duration::from_secs(365 * 24 * 3600)).await;
+        assert!(set.task_status(&ctx, &task.task_id).await.is_some());
+    }
+
+    /// Issue #1660: registering a new task drops the expired entries.
+    #[tokio::test(start_paused = true)]
+    async fn test_registering_a_task_drops_expired_entries() {
+        let (set, _ext, ctx, pending) = ttl_set(Some(1_000));
+        set.answer_as_task(&ctx, &pending).await.unwrap();
+        set.answer_as_task(&ctx, &pending).await.unwrap();
+        assert_eq!(set.task_count(), 2);
+        tokio::time::advance(Duration::from_millis(1_000)).await;
+        assert_eq!(set.task_count(), 2, "no timer: nothing is swept by itself");
+        set.answer_as_task(&ctx, &pending).await.unwrap();
+        assert_eq!(set.task_count(), 1);
     }
 
     fn approved() -> (ApprovedCommand, watch::Sender<Option<PublishedOutcome>>) {
