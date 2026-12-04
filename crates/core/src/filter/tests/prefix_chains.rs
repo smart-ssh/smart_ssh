@@ -216,7 +216,7 @@ async fn long_env_split_chains_need_confirmation_and_meet_deny_rules() {
         ),
         glob_rule("allow-all", "*", RuleAction::Allow, Scope::Global, 10),
     ]);
-    for levels in [1, 16, 17, 40] {
+    for levels in [0, 1, 16, 17, 40] {
         let flat = |cmd: &str| format!("env {}{cmd}", "-S ".repeat(levels));
         let nested = |cmd: &str| format!("env -S '{}{cmd}'", "env -S ".repeat(levels));
         let cmds = [
@@ -231,7 +231,11 @@ async fn long_env_split_chains_need_confirmation_and_meet_deny_rules() {
             format!("env {} -u X reboot", "-vS".repeat(levels)),
             flat("-S '' -u X reboot"),
             flat("-S \"\" -C /tmp reboot"),
-            flat("'' -u X reboot"),
+            flat("-a '' reboot"),
+            flat("--argv0 '' reboot"),
+            flat("-a \"\" reboot"),
+            flat("-S '-a \"\" reboot'"),
+            flat("-a '' sudo -D /tmp reboot"),
             format!("env {}-u X reboot", "-S env ".repeat(levels)),
             format!("env -S '{}-u X reboot'", "env -S env ".repeat(levels)),
             format!(
@@ -252,7 +256,7 @@ async fn long_env_split_chains_need_confirmation_and_meet_deny_rules() {
             flat("rm -rf /"),
             nested("rm -rf /"),
             flat("-u X shutdown now"),
-            flat("'' -C /tmp shutdown now"),
+            flat("-a '' -u X shutdown now"),
             flat("-S '' -u X shutdown now"),
         ] {
             let trace = eng.evaluate_explained(&cmd, &ctx("srv1", &[])).await;

@@ -211,15 +211,12 @@ impl WordStream {
         true
     }
 
-    /// Puts the words of `text` in front of the stream; an empty one (`''`)
-    /// is left out, as a prefix would not take it as its command.
     fn push_text(&mut self, text: &str) {
         let words = prefix_words(text);
         self.words.extend(
             words
                 .into_iter()
                 .rev()
-                .filter(|word| !word.text.is_empty())
                 .map(|word| (word.text, word.expands)),
         );
     }
