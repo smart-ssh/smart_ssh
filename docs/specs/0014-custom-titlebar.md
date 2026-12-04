@@ -47,7 +47,7 @@ flache Reiter (der aktive Reiter trägt oben eine Akzentlinie; „Filterregeln�
 zeigt ein Schild-Symbol) und die Tab-Leiste der Sitzungen (Spec 0017); an
 deren rechtem Ende sitzt eine Pfeil-Schaltfläche „Alle Tabs“, deren Menü alle
 Ansichten, die Einstellungen und alle offenen Sitzungen auflistet (Spec 0017,
-Abschnitt 3; sie trägt wie die Reiter kein `data-tauri-drag-region`). Die
+Abschnitt 3; sie ist wie die Reiter keine Fenster-Zieh-Fläche, ein Klick öffnet immer das Menü). Die
 Navigationsreiter bleiben auch sichtbar, während eine Sitzung angezeigt wird;
 dann ist keiner von ihnen aktiv. Rechts stehen der Aktivitäten-Auslöser
 (Spec 0116) und die Einstellungen als reine Symbol-Schaltfläche mit dem Namen

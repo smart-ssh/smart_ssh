@@ -43,7 +43,6 @@ test("choosing a session, a view and settings switches to it and closes the menu
   await expect(menu).toHaveCount(0);
   const dbTab = page.getByRole("toolbar").getByRole("button", { name: /db-primary/ }).first();
   await expect(dbTab).toHaveAttribute("aria-current", "page");
-  await expect(dbTab).toBeInViewport();
 
   await chevron(page).click();
   await menu.getByRole("menuitem", { name: "Settings" }).click();
@@ -82,4 +81,23 @@ test("keyboard: arrows and Enter choose, Escape returns focus to the chevron, an
   await expect(menu).toBeVisible();
   await page.mouse.click(300, 400);
   await expect(menu).toHaveCount(0);
+});
+
+test("choosing the already active session scrolls its wheel-scrolled-out tab back into the strip", async ({ app }) => {
+  await app.launch(populated());
+  const page = app.page;
+  await openSession(app, "db-primary");
+  for (let i = 1; i <= 6; i++) {
+    await app.emit("mcp-action-tab-requested", { sessionId: `mcp-session-${i}`, serverId: "s-lab", clientName: `Client ${i}` });
+  }
+  const strip = page.getByRole("toolbar").first();
+  await expect.poll(() => strip.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  const dbTab = strip.getByRole("button", { name: /db-primary/ }).first();
+  await expect(dbTab).toHaveAttribute("aria-current", "page");
+  await strip.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+  await expect(dbTab).not.toBeInViewport();
+
+  await chevron(page).click();
+  await page.getByRole("menu", { name: "All tabs" }).getByRole("menuitem", { name: /db-primary/ }).click();
+  await expect(dbTab).toBeInViewport();
 });
