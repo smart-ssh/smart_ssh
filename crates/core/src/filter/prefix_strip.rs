@@ -36,10 +36,7 @@ pub(super) fn resolve_segment_command(raw_segment: &str) -> String {
 /// (`prefix_words`, also where a quote is not closed) and the prefixes
 /// stripped by word, so a long chain (`env env … rm '`) takes linear time.
 pub(super) fn strip_prefixes(normalized: &str) -> String {
-    let words = prefix_words(normalized);
-    let mut readings = Readings::new(normalized, &words, 0);
-    let end = readings.command_start(0, None);
-    readings.rest(end)
+    read_prefixes(normalized, 0).main
 }
 
 /// Like [`strip_prefixes`], the main reading first, followed by the readings
@@ -49,12 +46,9 @@ pub(super) fn strip_prefixes(normalized: &str) -> String {
 /// they do depends on the value of the expansion, so each reading is a
 /// command the shell may run.
 pub(super) fn strip_prefix_readings(normalized: &str) -> Vec<String> {
-    let words = prefix_words(normalized);
-    let (main, others, _) = prefix_ends(normalized, &words);
-    let readings = Readings::new(normalized, &words, 0);
-    std::iter::once(main)
-        .chain(others)
-        .map(|end| readings.rest(end))
+    let prefixes = read_prefixes(normalized, MAX_READINGS - 1);
+    std::iter::once(prefixes.main)
+        .chain(prefixes.others)
         .collect()
 }
 
@@ -62,48 +56,101 @@ pub(super) fn strip_prefix_readings(normalized: &str) -> Vec<String> {
 /// `normalized` contains an expansion, so the command behind it cannot be
 /// told for sure (see [`strip_prefix_readings`]).
 pub(super) fn prefix_option_expands(normalized: &str) -> bool {
-    let words = prefix_words(normalized);
-    prefix_ends(normalized, &words).2
+    read_prefixes(normalized, MAX_READINGS - 1).expands
 }
 
 /// The word of the prefixes of `normalized` that may become other words,
 /// the command among them: an `env`/`sudo` assignment whose expansion may
-/// split (`env A=$x cmd`), or an `env -S` value with escapes. `None` if
-/// there is none.
+/// split (`env A=$x cmd`), an `env -S` value with escapes, or the text
+/// behind more than `MAX_SPLITS` `env -S` values in a row. `None` if there
+/// is none.
 pub(super) fn unknown_prefix_word(normalized: &str) -> Option<String> {
-    let words = prefix_words(normalized);
-    let mut readings = Readings::new(normalized, &words, 0);
-    readings.command_start(0, None);
-    readings.unknown
+    read_prefixes(normalized, 0).unknown
 }
 
+/// How many `env -S` values in a row are split and read again; the command
+/// behind more of them counts as unknown.
+const MAX_SPLITS: usize = 16;
+
 /// Where the command starts after the prefixes: at a word of the command,
-/// or, after `env -S`, in the text the split value gives.
+/// or, after `env -S`, in the text the split value gives (its prefixes not
+/// stripped yet).
 #[derive(Clone, PartialEq, Eq)]
 enum End {
     At(usize),
-    Text(String),
+    Split(String),
 }
 
-/// The end of the main reading, up to `MAX_READINGS - 1` further ones, and
-/// whether an option word has an expansion.
-fn prefix_ends(cmd: &str, words: &[PrefixWord]) -> (End, Vec<End>, bool) {
-    let mut readings = Readings::new(cmd, words, MAX_READINGS - 1);
-    let main = readings.command_start(0, None);
-    let mut others = Vec::new();
-    while let Some((i, head)) = readings.pending.pop_front() {
-        let end = readings.command_start(i, Some(&head));
-        if end != main && !others.contains(&end) {
-            others.push(end);
+/// The prefixes of a command as [`read_prefixes`] reads them.
+struct Prefixes {
+    /// The command in the main reading.
+    main: String,
+    /// The command in up to `MAX_READINGS - 1` further readings.
+    others: Vec<String>,
+    /// Whether an option word has an expansion.
+    expands: bool,
+    /// See [`unknown_prefix_word`].
+    unknown: Option<String>,
+}
+
+/// Reads the prefixes of `normalized`, with up to `budget` further
+/// readings. The text an `env -S` value gives is queued and read like the
+/// command itself, in a loop, not nested, at most `MAX_SPLITS` values deep;
+/// all readings share the one budget.
+fn read_prefixes(normalized: &str, mut budget: usize) -> Prefixes {
+    let mut prefixes = Prefixes {
+        main: String::new(),
+        others: Vec::new(),
+        expands: false,
+        unknown: None,
+    };
+    let mut queue = VecDeque::from([(normalized.to_string(), 0, true)]);
+    while let Some((text, splits, is_main)) = queue.pop_front() {
+        let words = prefix_words(&text);
+        let mut readings = Readings::new(&text, &words, budget);
+        let mut ends = vec![(readings.command_start(0, None), is_main)];
+        while let Some((i, head)) = readings.pending.pop_front() {
+            ends.push((readings.command_start(i, Some(&head)), false));
+        }
+        budget = readings.budget;
+        prefixes.expands |= readings.expands;
+        if let Some(word) = readings.unknown.take() {
+            prefixes.unknown.get_or_insert(word);
+        }
+        for (end, is_main) in ends {
+            if let End::Split(split) = &end {
+                if splits < MAX_SPLITS {
+                    queue.push_back((split.clone(), splits + 1, is_main));
+                    continue;
+                }
+                prefixes.unknown.get_or_insert_with(|| split.clone());
+                if splits == MAX_SPLITS {
+                    // Past the cap the command is unknown; for Deny rules and
+                    // the blacklist, read on behind the `env` and option
+                    // words left in front of it, once.
+                    queue.push_back((past_options(split), splits + 1, is_main));
+                    continue;
+                }
+            }
+            let reading = readings.rest(end);
+            if is_main {
+                prefixes.main = reading;
+            } else if !prefixes.others.contains(&reading) {
+                prefixes.others.push(reading);
+            }
         }
     }
-    for text in std::mem::take(&mut readings.split_readings) {
-        let end = End::Text(text);
-        if end != main && !others.contains(&end) {
-            others.push(end);
-        }
-    }
-    (main, others, readings.expands)
+    let main = prefixes.main.clone();
+    prefixes.others.retain(|reading| *reading != main);
+    prefixes
+}
+
+/// `text` without its leading `env` and option words.
+fn past_options(text: &str) -> String {
+    prefix_words(text)
+        .iter()
+        .find(|word| word.text.rsplit('/').next() != Some("env") && !word.text.starts_with('-'))
+        .map_or_else(String::new, |word| text[word.start..].to_string())
 }
 
 /// What the word a prefix may start at is.
@@ -124,8 +171,6 @@ struct Readings<'a> {
     budget: usize,
     expands: bool,
     unknown: Option<String>,
-    /// Further readings of the text an `env -S` value gives.
-    split_readings: Vec<String>,
 }
 
 impl<'a> Readings<'a> {
@@ -137,7 +182,6 @@ impl<'a> Readings<'a> {
             budget,
             expands: false,
             unknown: None,
-            split_readings: Vec::new(),
         }
     }
 
@@ -149,7 +193,7 @@ impl<'a> Readings<'a> {
             End::At(i) => self.words.get(i).map_or_else(String::new, |word| {
                 normalize_blanks(&self.cmd[word.start..])
             }),
-            End::Text(text) => text,
+            End::Split(text) => text,
         }
     }
 
@@ -266,8 +310,8 @@ impl<'a> Readings<'a> {
     }
 
     /// `env -S VALUE REST…` after the option word, with the value attached
-    /// or the word at `i`: the split value takes the option's place, and the
-    /// prefixes of the resulting text are stripped in turn.
+    /// or the word at `i`: the split value takes the option's place, and
+    /// [`read_prefixes`] reads the resulting text again.
     fn env_split(&mut self, i: usize, attached: Option<String>) -> End {
         let next = i + usize::from(attached.is_none());
         let value = attached
@@ -284,22 +328,7 @@ impl<'a> Readings<'a> {
                 rest
             }
         };
-        // Read like the command itself, with its readings and findings.
-        let words = prefix_words(&text);
-        let mut inner = Readings::new(&text, &words, self.budget);
-        let main = inner.command_start(0, None);
-        while let Some((i, head)) = inner.pending.pop_front() {
-            let end = inner.command_start(i, Some(&head));
-            let reading = inner.rest(end);
-            self.split_readings.push(reading);
-        }
-        self.budget = inner.budget;
-        self.expands |= inner.expands;
-        if let Some(word) = inner.unknown.take() {
-            self.unknown.get_or_insert(word);
-        }
-        self.split_readings.append(&mut inner.split_readings);
-        End::Text(inner.rest(main))
+        End::Split(text)
     }
 }
 

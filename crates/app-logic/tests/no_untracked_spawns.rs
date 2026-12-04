@@ -58,11 +58,13 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Test files and the supervisor itself are not scanned.
+/// Test files (also the submodules of a `tests.rs` in a `tests/` folder) and
+/// the supervisor itself are not scanned.
 fn is_excluded(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     rel == "app-logic/src/tasks.rs"
         || name == "tests.rs"
+        || rel.contains("/tests/")
         || name == "test_events.rs"
         || name.ends_with("_tests.rs")
         || name.starts_with("tests_")

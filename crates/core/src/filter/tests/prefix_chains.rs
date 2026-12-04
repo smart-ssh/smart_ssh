@@ -122,3 +122,112 @@ async fn long_prefix_chain_with_unclosed_quote_is_evaluated_quickly() {
         }
     }
 }
+
+/// The deepest inputs under the length limit (long `env -S` chains, nested
+/// groups, substitutions, `eval` and `bash -c`) are evaluated on a thread
+/// with a 2 MiB stack, the size of an async worker thread, so unbounded
+/// recursion fails here instead of passing on a big main thread. None runs
+/// unconfirmed under an Allow rule, and each takes well under the bound.
+#[test]
+fn deep_inputs_are_evaluated_on_a_small_stack() {
+    use super::*;
+
+    let split_chain = format!("env {}reboot", "-S ".repeat(3000));
+    let quoted_split_chain = format!("env -S '{}reboot'", "-S ".repeat(3000));
+    let nested_split = format!("env -S '{}reboot'", "env -S ".repeat(2300));
+    let inputs = [
+        split_chain,
+        quoted_split_chain,
+        nested_split,
+        format!("{}reboot{}", "( ".repeat(4000), " )".repeat(4000)),
+        format!("{}reboot; }}", "{ ".repeat(5000)),
+        format!("{}reboot{}", "$(".repeat(4000), ")".repeat(4000)),
+        format!("{}reboot", "eval ".repeat(3000)),
+        format!("{}reboot", "bash -c ".repeat(1800)),
+        format!("{}rm '", "env ".repeat(4000)),
+        format!("{}reboot", "\"$(".repeat(5000)),
+        format!("{}reboot", "$'\\'".repeat(3000)),
+        format!("{}reboot", "${x:-".repeat(3000)),
+        format!("{}reboot", "$((".repeat(5000)),
+        format!("{}reboot", "<(".repeat(8000)),
+        format!("{}reboot", "trap ".repeat(3000)),
+        format!("{}reboot", "case x in x) ".repeat(1200)),
+    ];
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .expect("runtime");
+            let eng = engine(vec![glob_rule(
+                "allow-all",
+                "*",
+                RuleAction::Allow,
+                Scope::Global,
+                10,
+            )]);
+            for cmd in &inputs {
+                assert!(cmd.len() <= crate::filter::DEFAULT_MAX_COMMAND_LENGTH);
+                let started = std::time::Instant::now();
+                let decision = runtime.block_on(eng.evaluate(cmd, &ctx("srv1", &[])));
+                let _ = crate::risk::RuleBasedRiskClassifier.classify(cmd);
+                let elapsed = started.elapsed();
+                assert!(
+                    !matches!(decision, Decision::AutoExec),
+                    "{:.40}: {decision:?}",
+                    cmd
+                );
+                assert!(
+                    elapsed < std::time::Duration::from_secs(20),
+                    "{:.40}: {elapsed:?}",
+                    cmd
+                );
+            }
+        })
+        .expect("thread")
+        .join()
+        .expect("no stack overflow or failed assertion");
+}
+
+/// Past `MAX_SPLITS` `env -S` values in a row the command is not resolved
+/// any more and needs confirmation, but a Deny rule and the hard blacklist
+/// still apply to it, flat or nested.
+#[tokio::test]
+async fn long_env_split_chains_need_confirmation_and_meet_deny_rules() {
+    use super::*;
+
+    let eng = engine(vec![
+        glob_rule(
+            "deny-reboot",
+            "reboot*",
+            RuleAction::Deny,
+            Scope::Global,
+            20,
+        ),
+        glob_rule("allow-all", "*", RuleAction::Allow, Scope::Global, 10),
+    ]);
+    for levels in [1, 16, 17, 40] {
+        let flat = |cmd: &str| format!("env {}{cmd}", "-S ".repeat(levels));
+        let nested = |cmd: &str| format!("env -S '{}{cmd}'", "env -S ".repeat(levels));
+        for cmd in [flat("reboot"), nested("reboot")] {
+            let decision = eng.evaluate(&cmd, &ctx("srv1", &[])).await;
+            assert!(
+                matches!(decision, Decision::Deny { .. }),
+                "{cmd}: {decision:?}"
+            );
+        }
+        for cmd in [flat("rm -rf /"), nested("rm -rf /")] {
+            let trace = eng.evaluate_explained(&cmd, &ctx("srv1", &[])).await;
+            assert!(
+                trace.matched_hard_blacklist_entry.is_some(),
+                "{cmd}: {trace:?}"
+            );
+        }
+        let decision = eng.evaluate(&flat("ls"), &ctx("srv1", &[])).await;
+        assert_eq!(
+            matches!(decision, Decision::AutoExec),
+            levels <= 16,
+            "{levels}: {decision:?}"
+        );
+    }
+}
