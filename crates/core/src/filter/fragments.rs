@@ -3,13 +3,14 @@
 //!
 //! An ambiguous or over-long command is not split into segments, so the
 //! regular evaluation does not see the commands in it. Its text is therefore
-//! also cut naively at every operator, group and substitution a command can
-//! follow (quotes are not honoured: an operator inside quotes cuts too), and
-//! at a quote that opens code, such as the argument of `bash -c` or `eval`
-//! (see [`opens_code`]). The same is done for the text with line
-//! continuations and simple substitutions removed. Each fragment is matched
-//! against the `Deny` rules and the hard blacklist. A hit only ever raises
-//! the decision.
+//! also cut into naive fragments ([`cut`]): at every operator, group and
+//! substitution a command can follow, and at code inside a word (the
+//! argument of `bash -c`, `eval`, `watch`, …). The same is done for the text
+//! with line continuations and simple substitutions removed. Each fragment
+//! is matched against the `Deny` rules and the hard blacklist. A hit only
+//! ever raises the decision.
+
+mod cut;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -34,35 +35,6 @@ use super::types::{Decision, EvaluationTrace, Rule, RuleAction, TraceKind};
 /// unknown.
 const RESOLVE_HEAD_BYTES: usize = 256;
 const RESOLVE_HEAD_MIN_WORDS: usize = 16;
-
-/// Characters a command can follow: operators, newlines, the closing
-/// brackets of subshells, groups and substitutions, `{`, and backticks. A
-/// `(` cuts only where it opens a substitution or a subshell (see
-/// [`cut`]), so `see (docker docs)` in a here-doc stays one fragment.
-const SEPARATORS: [char; 10] = [';', '&', '|', '\n', '\r', ')', '{', '}', '`', '\0'];
-
-/// Characters after which a `(` opens a substitution (`$(`, `<(`, `>(`) or
-/// a subshell (at the start of a command).
-const OPENS_PAREN: [char; 11] = ['$', '<', '>', '(', ';', '&', '|', '\n', '\r', '{', '`'];
-
-/// Shells and programs whose `-c` (also combined, `-lc`) runs its argument
-/// as shell code: `bash -c '…'`, `su root -c '…'`, `flock f -c '…'`.
-const SHELL_LIKE: [&str; 15] = [
-    "sh", "bash", "zsh", "dash", "ksh", "mksh", "yash", "fish", "ash", "busybox", "su", "runuser",
-    "script", "flock", "python",
-];
-
-/// Interpreters with the flags that take code: `perl -e '…'`, `php -r '…'`.
-const CODE_FLAGS: [(&str, &[&str]); 4] = [
-    ("perl", &["-e", "-E"]),
-    ("ruby", &["-e"]),
-    ("node", &["-e", "-p", "--eval", "--print"]),
-    ("php", &["-r"]),
-];
-
-/// Programs that run every later argument as a command line on their own
-/// (`watch '…'`, `ssh host '…'`).
-const RUNS_ARGUMENTS: [&str; 2] = ["watch", "ssh"];
 
 /// Words after which a command follows (`then rm -rf /`, `eval rm -rf /`).
 const COMMAND_PREFIX_WORDS: [&str; 9] = [
@@ -170,7 +142,7 @@ pub(super) fn hits<'r>(text: &str, deny_rules: &[&'r Rule]) -> FragmentHits<'r> 
         }
     }
     for source in sources {
-        for fragment in std::iter::once(Cow::Borrowed(source)).chain(cut(source)) {
+        for fragment in std::iter::once(Cow::Borrowed(source)).chain(cut::cut(source)) {
             let fragment = strip_command_prefix_words(&normalize_whitespace(&fragment));
             if fragment.is_empty() || !seen.insert(fragment.clone()) {
                 continue;
@@ -202,196 +174,6 @@ pub(super) fn hits<'r>(text: &str, deny_rules: &[&'r Rule]) -> FragmentHits<'r> 
     }
     result.deny_rule = deny_rules.get(first_rule).copied();
     result
-}
-
-/// `source` cut at [`SEPARATORS`] and at a `(` after one of [`OPENS_PAREN`]
-/// (or at the start); and each of those pieces once more after every quote
-/// that [`opens_code`].
-fn cut(source: &str) -> Vec<Cow<'_, str>> {
-    let mut pieces = Vec::new();
-    let mut start = 0;
-    let mut previous = None;
-    for (index, c) in source.char_indices() {
-        let opens_paren = c == '(' && previous.is_none_or(|p: char| OPENS_PAREN.contains(&p));
-        if SEPARATORS.contains(&c) || opens_paren {
-            pieces.push(&source[start..index]);
-            start = index + c.len_utf8();
-        }
-        if !c.is_whitespace() {
-            previous = Some(c);
-        }
-    }
-    pieces.push(&source[start..]);
-    let code: Vec<Cow<'_, str>> = pieces
-        .iter()
-        .flat_map(|piece| {
-            code_starts(piece)
-                .into_iter()
-                .map(|start| quoted(piece, start))
-        })
-        .collect();
-    pieces.into_iter().map(Cow::Borrowed).chain(code).collect()
-}
-
-/// The text from `start` (right after a quote) up to the quote that closes
-/// it, or to the end of `piece`, as the shell reads it: in double quotes
-/// `\"` does not close and stands for `"` (also `\\`, `\$`, `` \` ``).
-/// Each quote reads only up to the next one, so all of them together read
-/// `piece` about twice.
-fn quoted(piece: &str, start: usize) -> Cow<'_, str> {
-    let rest = &piece[start..];
-    if !piece[..start].ends_with('"') {
-        return Cow::Borrowed(rest.find('\'').map_or(rest, |end| &rest[..end]));
-    }
-    let mut text = String::new();
-    let mut chars = rest.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => match chars.next() {
-                Some(next @ ('"' | '\\' | '$' | '`')) => text.push(next),
-                Some(next) => {
-                    text.push('\\');
-                    text.push(next);
-                }
-                None => text.push('\\'),
-            },
-            '"' => break,
-            _ => text.push(c),
-        }
-    }
-    Cow::Owned(text)
-}
-
-/// Where code starts in `piece`: right after each quote that
-/// [`opens_code`]. One pass over the words, so linear in the length.
-fn code_starts(piece: &str) -> Vec<usize> {
-    let mut context = CodeContext::default();
-    let mut starts = Vec::new();
-    let mut word_start = None;
-    for (index, c) in piece.char_indices() {
-        if c.is_whitespace() {
-            if let Some(start) = word_start.take() {
-                context.push(&piece[start..index]);
-            }
-            continue;
-        }
-        if matches!(c, '\'' | '"') {
-            let partial = word_start.map_or("", |start| &piece[start..index]);
-            if context.opens_code(partial) {
-                starts.push(index + 1);
-            }
-        }
-        word_start.get_or_insert(index);
-    }
-    starts
-}
-
-/// Longest word [`CodeContext::opens_code`] reads in front of a quote.
-const MAX_CONTEXT_WORD: usize = 64;
-
-/// The words read so far in a piece, as far as [`opens_code`] needs them.
-#[derive(Default)]
-struct CodeContext {
-    /// Program names of interest ([`SHELL_LIKE`], [`CODE_FLAGS`],
-    /// [`RUNS_ARGUMENTS`], `alias`) among the words before the last one.
-    earlier: HashSet<String>,
-    /// The last complete word: its program name and its raw text.
-    last: Option<(String, String)>,
-}
-
-impl CodeContext {
-    fn push(&mut self, raw: &str) {
-        if let Some((name, _)) = self.last.take() {
-            if is_context_program(&name) {
-                self.earlier.insert(name);
-            }
-        }
-        self.last = Some((program_name(raw), raw.to_string()));
-    }
-
-    /// Whether a quote opens code; `partial` is the part of the current
-    /// word in front of it (`alias x=` gives `x=`), maybe empty.
-    fn opens_code(&self, partial: &str) -> bool {
-        let follows_last = |names: &[&str]| {
-            self.last
-                .as_ref()
-                .is_some_and(|(name, _)| names.contains(&name.as_str()))
-        };
-        let (last, before_is_earlier) = if partial.is_empty() {
-            match &self.last {
-                Some((name, raw)) => {
-                    if raw.ends_with("<<<") {
-                        return true;
-                    }
-                    (name.clone(), false)
-                }
-                None => return false,
-            }
-        } else {
-            if partial.ends_with("<<<") {
-                return true;
-            }
-            // A long word is no flag or keyword; only its `=` counts.
-            let name = if partial.len() <= MAX_CONTEXT_WORD {
-                program_name(partial)
-            } else if partial.ends_with('=') {
-                "=".to_string()
-            } else {
-                String::new()
-            };
-            (name, true)
-        };
-        let follows = |names: &[&str]| {
-            names.iter().any(|name| self.earlier.contains(*name))
-                || (before_is_earlier && follows_last(names))
-        };
-        opens_code(&last, follows)
-    }
-}
-
-fn is_context_program(name: &str) -> bool {
-    SHELL_LIKE.contains(&name)
-        || RUNS_ARGUMENTS.contains(&name)
-        || name == "alias"
-        || CODE_FLAGS.iter().any(|(program, _)| *program == name)
-}
-
-/// Whether a quote right after the word `last` (a [`program_name`]) starts
-/// code the shell runs, where `follows` tells whether one of the given
-/// programs comes earlier in the piece: after `eval`, `trap`, `alias NAME=`,
-/// a code flag of a shell or interpreter ([`SHELL_LIKE`], [`CODE_FLAGS`]),
-/// or anywhere behind [`RUNS_ARGUMENTS`] (a quote right after `<<<` is
-/// checked by the caller). Quoted data elsewhere (`git log
-/// --grep='docker build'`) is not cut.
-fn opens_code(last: &str, follows: impl Fn(&[&str]) -> bool) -> bool {
-    if matches!(last, "eval" | "trap") || follows(&RUNS_ARGUMENTS) {
-        return true;
-    }
-    if last.ends_with('=') && follows(&["alias"]) {
-        return true;
-    }
-    let is_short_c = last.starts_with('-') && !last.starts_with("--") && last.contains('c');
-    ((is_short_c || last == "--command") && follows(&SHELL_LIKE))
-        || CODE_FLAGS
-            .iter()
-            .any(|(program, flags)| flags.contains(&last) && follows(&[program]))
-}
-
-/// A word as a program name: quotes and backslashes removed, the path cut
-/// off, lower case, a version suffix dropped (`/usr/bin/Python3.12` is
-/// `python`). Options and other words pass through lower-cased.
-fn program_name(word: &str) -> String {
-    let word: String = word
-        .chars()
-        .filter(|c| !matches!(c, '\'' | '"' | '\\'))
-        .collect::<String>()
-        .to_ascii_lowercase();
-    if word.starts_with('-') || word.contains('=') {
-        return word;
-    }
-    let base = word.rsplit('/').next().unwrap_or(&word);
-    base.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.')
-        .to_string()
 }
 
 /// `text` without backslash-newline line continuations, which the shell
@@ -578,52 +360,6 @@ mod tests {
         );
         let long_value = format!("A={} B=1 docker rm", "x".repeat(10_000));
         assert_eq!(resolve_head(&long_value), Some("docker rm".to_string()));
-    }
-
-    #[test]
-    fn quotes_open_code_only_after_a_code_context() {
-        for before in [
-            "bash -c ",
-            "sudo sh -xc ",
-            "/usr/bin/Python3.12 -c ",
-            "su root -c ",
-            "perl -w -e ",
-            "php -r ",
-            "eval ",
-            "trap ",
-            "alias x=",
-            "cat <<< ",
-            "bash<<<",
-            "watch -n 5 ",
-            "ssh -p 22 host ",
-        ] {
-            let starts = code_starts(&format!("{before}'x'"));
-            assert!(starts.contains(&(before.len() + 1)), "{before:?}");
-        }
-        for before in [
-            "",
-            "echo ",
-            "git log --grep=",
-            "grep -e ",
-            "curl -c ",
-            "docker run -e ",
-            "node --check ",
-        ] {
-            assert!(
-                code_starts(&format!("{before}'x'")).is_empty(),
-                "{before:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_paren_cuts_only_where_it_opens_a_substitution_or_subshell() {
-        assert_eq!(cut("see (docker docs) now"), ["see (docker docs", " now"]);
-        assert_eq!(cut("(a)"), ["", "a", ""]);
-        assert_eq!(cut("x=$(a) <(b)"), ["x=$", "a", " <", "b", ""]);
-        assert_eq!(cut("bash -c 'a b'"), ["bash -c 'a b'", "a b"]);
-        // Only the quote after `-c` opens code, not the next argument.
-        assert_eq!(code_starts("bash -c 'a' 'b'"), [9]);
     }
 
     #[test]

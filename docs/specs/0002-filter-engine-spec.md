@@ -127,34 +127,51 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    analysiert werden", nie `AutoExec`.
 
    Deny-Regeln und die Hard-Blacklist gelten trotzdem: Der Text wird
-   zusätzlich naiv in Bruchstücke geschnitten, an jedem `;`, `&`, `|`,
+   zusätzlich naiv in Bruchstücke geschnitten, einmal ohne Rücksicht auf
+   Quotes und einmal nur außerhalb von Quotes: an jedem `;`, `&`, `|`,
    Zeilenumbruch, Nullzeichen, an `)`, `{`, `}` und Backticks, an einem `(`
-   nur nach `$`, `<`, `>` oder am Anfang eines Kommandos (Substitution,
-   Subshell), ohne Rücksicht auf Quotes. Zusätzlich wird quotierter Text
-   (bis zum schließenden Quote, so gelesen wie von der Shell) ein eigenes
-   Bruchstück, wenn davor Code ausführender Kontext steht:
-   `<<<`, `eval`, `trap`, `alias NAME=`, das `-c` (auch kombiniert wie
-   `-lc`) oder `--command` einer Shell oder eines Programms, das damit
-   Shell-Code ausführt (`sh`, `bash`, `zsh`, `dash`, `ksh`, `fish`,
-   `busybox`, `su`, `runuser`, `script`, `flock`, `python`), die Code-Option
-   eines Interpreters (`perl -e`, `ruby -e`, `node -e`, `php -r`) und jedes
-   Argument hinter `watch` oder `ssh`, die ihre Argumente als Kommandozeile
-   ausführen. Quotierte Daten sonst (`git log --grep='docker build'`) werden
-   nicht geschnitten. Dasselbe gilt für den Text ohne Zeilenfortsetzungen
-   sowie für den Text, in dem einfache Substitutionen (`$(…)`, Backticks)
-   durch ein Leerzeichen ersetzt sind. Der ganze Text und jedes Bruchstück
-   werden ohne weiteres Zerlegen normalisiert: führende Schlüsselwörter wie
-   `then`, `do` oder `eval` fallen weg (auch hinter Wrappern,
-   `sudo eval …`), `sudo`, Wrapper und Variablenzuweisungen werden
-   abgeschält und das Kommandowort entquotet (Abschnitt 4.6). So geprüft
-   werden sie gegen die Deny-Regeln und die Hard-Blacklist. Trifft eine
-   Deny-Regel, ist das Ergebnis `Deny`; ein Hard-Blacklist-Treffer wird als
-   solcher gemeldet. Ohne Treffer bleibt es bei `Confirm`; Allow-Regeln
-   werden auf den Bruchstücken nie angewendet. Beispiele mit
-   `Deny: docker *`, die `Deny` ergeben: `ls<BEL>; docker rm -f prod`,
-   `bash -c 'true'; docker rm -f prod`, `docker rm -f prod <<< y`,
-   `ls<BEL>; sudo sh -c "docker rm -f prod"`, eine Here-Doc-Zeile
-   `docker rm -f prod`.
+   nur dort, wo es eine Substitution oder Subshell öffnet (nach `$`, `<`,
+   `>`, einem Operator, `)`, nach `if`, `then`, `!` und ähnlichen
+   Schlüsselwörtern oder am Anfang). Die Wörter jedes so gefundenen
+   Kommandos werden wie von der Shell gelesen (Quotes, `$'…'`, Escapes,
+   zusammengesetzte Wörter), und ein Wort, das die Shell als Code ausführt,
+   wird ein eigenes Bruchstück und selbst wieder geschnitten:
+   - nach `<<<` (der Here-String ist die Eingabe, bei einer Shell das
+     Programm);
+   - alle Wörter nach `eval`, der Handler von `trap`, der Wert von
+     `alias NAME=…` (auch nach `--`);
+   - das erste Wort nach `-c` (auch kombiniert wie `-lc`) oder `--command`
+     einer Shell (`sh`, `bash`, `zsh`, `dash`, `ksh`, `mksh`, `yash`,
+     `fish`, `ash`, `busybox`) oder von `su`, `runuser`, `script`, `flock`,
+     die damit eine Shell starten, auch hinter Shell-Optionen wie `--`,
+     `-e`, `+x`, `-o name`; ebenso nach `$SHELL -c` und einem
+     Kommandowort aus einer Substitution;
+   - das Programm von `python -c`, `perl -e` (auch `-lne`), `ruby -e`,
+     `node -e`/`--eval`, `php -r` und `awk`; darin schneidet jeder Quote,
+     weil Shell-Kommandos dort in Zeichenketten stehen
+     (`os.system("…")`);
+   - der Text von `env -S`/`--split-string`;
+   - jedes Argument hinter `watch`, `ssh`, `tmux`, `screen` und `parallel`,
+     die ihre Argumente als Kommandozeile ausführen.
+   Läuft der Text in eine Shell, die von der Eingabe oder einer Datei liest
+   (`… | sh`, `bash <(…)`, `source <(…)`, `eval "$(…)"`, `… | at now`),
+   schneidet jeder Quote. Quotierte Daten sonst (`git log
+   --grep='docker build'`) und Klammern im Fließtext bleiben ungeschnitten.
+   Dasselbe gilt für den Text ohne Zeilenfortsetzungen sowie für den Text,
+   in dem einfache Substitutionen (`$(…)`, Backticks) durch ein Leerzeichen
+   ersetzt sind. Der ganze Text und jedes Bruchstück werden ohne weiteres
+   Zerlegen normalisiert: führende Schlüsselwörter wie `then`, `do` oder
+   `eval` fallen weg (auch hinter Wrappern, `sudo eval …`), `sudo`, Wrapper
+   und Variablenzuweisungen werden abgeschält und das Kommandowort
+   entquotet (Abschnitt 4.6). So geprüft werden sie gegen die Deny-Regeln
+   und die Hard-Blacklist. Trifft eine Deny-Regel, ist das Ergebnis
+   `Deny`; ein Hard-Blacklist-Treffer wird als solcher gemeldet. Ohne
+   Treffer bleibt es bei `Confirm`; Allow-Regeln werden auf den
+   Bruchstücken nie angewendet. Beispiele mit `Deny: docker *`, die `Deny`
+   ergeben: `ls<BEL>; docker rm -f prod`, `bash -c 'true'; docker rm -f
+   prod`, `docker rm -f prod <<< y`, `ls<BEL>; sudo sh -c "docker rm -f
+   prod"`, `ls<BEL>; sudo -u "a;b" docker rm -f prod`, eine
+   Here-Doc-Zeile `docker rm -f prod`.
 
    Im Zweifel strenger: Ein Bruchstück kann auch Text sein, den die Shell
    nicht ausführt. Mit `Deny: docker *` ergeben in einem nicht sicher
@@ -163,12 +180,6 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    solche Kommandos müssen umformuliert werden. Quotierte Daten ohne
    Code-Kontext und Klammern im Fließtext (`see (docker docs)`) bleiben
    `Confirm`.
-
-   Bekannte Lücke: Ein Operator in einem quotierten Optionswert schneidet
-   das Bruchstück dort, und der Quote öffnet keinen Code, wird also nicht
-   erneut geschnitten. In `ls<BEL>; sudo -u "a;b" docker rm -f prod` wird
-   `docker` deshalb nicht gesehen; das Ergebnis bleibt `Confirm` wie vor
-   den Bruchstücken.
 
    Als Here-Doc oder Here-String zählt nur ein `<<`, das die Shell als
    Operator liest: außerhalb von Quotes oder in einer Command-Substitution.

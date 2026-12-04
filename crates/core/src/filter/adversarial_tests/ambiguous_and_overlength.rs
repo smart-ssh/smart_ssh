@@ -97,7 +97,41 @@ async fn deny_rule_sees_fragments_behind_wrappers_quotes_and_brackets() {
         "ls\u{7}; watch -n 5 'docker rm -f prod'",
         "ls\u{7}; ssh host 'docker rm -f prod'",
         "ls\u{7}; bash<<<'docker rm -f prod'",
+        "ls\u{7}; sudo -u \"a;b\" docker rm -f prod",
         "ls\u{7}; (docker rm -f prod)",
+        "ls\u{7}; bash -c -- 'docker rm -f prod'",
+        "ls\u{7}; sh -c -o pipefail +x 'docker rm -f prod'",
+        "ls\u{7}; trap -- 'docker rm -f prod' EXIT",
+        "ls\u{7}; eval -- 'docker rm -f prod'",
+        "ls\u{7}; eval ' '\"docker rm -f prod\"",
+        "ls\u{7}; bash -c ''\"docker rm -f prod\"",
+        "ls\u{7}; bash -c \"d\"'ocker rm -f prod'",
+        "ls\u{7}; watch 'docker rm -f prod'",
+        "ls\u{7}; watch \"docker rm -f prod\"",
+        "ls\u{7}; if (docker rm -f prod); then :; fi",
+        "ls\u{7}; !(docker rm -f prod)",
+        "ls\u{7}; f()(docker rm -f prod); f",
+        "ls\u{7}; bash -c $'docker rm -f prod'",
+        "ls\u{7}; bash <<<$'docker rm -f prod'",
+        "ls\u{7}; $SHELL -c 'docker rm -f prod'",
+        "ls\u{7}; \"$SHELL\" -c 'docker rm -f prod'",
+        "ls\u{7}; $(which bash) -c 'docker rm -f prod'",
+        "ls\u{7}; echo 'docker rm -f prod' | sh",
+        "ls\u{7}; printf 'docker rm -f prod' | sudo bash",
+        "ls\u{7}; bash <(echo 'docker rm -f prod')",
+        "ls\u{7}; source <(echo 'docker rm -f prod')",
+        "ls\u{7}; eval \"$(echo 'docker rm -f prod')\"",
+        "ls\u{7}; echo 'docker rm -f prod' | at now",
+        "ls\u{7}; python3 -c 'import os; os.system(\"docker rm -f prod\")'",
+        "ls\u{7}; perl -le 'system \"docker rm -f prod\"'",
+        "ls\u{7}; node -e 'execSync(\"docker rm -f prod\")'",
+        "ls\u{7}; awk 'BEGIN{system(\"docker rm -f prod\")}'",
+        "ls\u{7}; php -r 'system(\"docker rm -f prod\");'",
+        "ls\u{7}; env -S'docker rm -f prod'",
+        "ls\u{7}; env --split-string='docker rm -f prod'",
+        "ls\u{7}; tmux new-session -d 'docker rm -f prod'",
+        "ls\u{7}; parallel ::: 'docker rm -f prod'",
+        "ls\u{7}; fish --command='docker rm -f prod'",
         "ls\u{7}; x=$(docker rm -f prod)",
         "ls\u{7}; cat <(docker rm -f prod)",
         "ls\u{7}; doc\\\nker rm -f prod",
@@ -112,6 +146,13 @@ async fn deny_rule_sees_fragments_behind_wrappers_quotes_and_brackets() {
     commands.push(format!("echo {pad} | xargs docker rm -f"));
     commands.push(format!("{} docker rm -f prod {pad}", "env ".repeat(20)));
     commands.push(format!("echo {pad}; bash -c 'docker rm -f prod'"));
+    // Escaped quotes after code contexts stay linear to evaluate.
+    for context in ["watch \"", "ssh h \"", "bash -c \""] {
+        commands.push(format!(
+            "{context}{}\"; docker rm -f prod",
+            "\\\" ".repeat(DEFAULT_MAX_COMMAND_LENGTH * 4)
+        ));
+    }
     commands.push(format!("echo {pad}; doc\\\nker rm -f prod"));
     commands.push(format!("echo {pad}; docker$(true) rm -f prod"));
     commands.push(format!(
@@ -181,7 +222,11 @@ async fn without_a_hit_ambiguous_and_overlong_commands_stay_confirm() {
         let eng = engine(rules);
         for cmd in &commands {
             let d = eng.evaluate(cmd, &ctx()).await;
-            assert!(matches!(d, Decision::Confirm { .. }), "{d:?}");
+            assert!(
+                matches!(d, Decision::Confirm { .. }),
+                "{:?}: {d:?}",
+                cmd.chars().take(60).collect::<String>()
+            );
         }
     }
 }
@@ -226,18 +271,9 @@ async fn overlong_wrapper_chain_is_denied_only_with_deny_rules() {
     .await;
     assert!(matches!(d, Decision::Deny { .. }), "{d:?}");
     let d = engine(vec![allow_all()]).evaluate(&cmd, &ctx()).await;
-    assert!(matches!(d, Decision::Confirm { .. }), "{d:?}");
-}
-
-/// Known gap (Spec 0002, 4.4): an operator inside a quoted option value cuts
-/// the fragment there, and the quote is not cut again because it opens no
-/// code, so the command behind it is not seen. Contrived; it stays
-/// `Confirm`, as before the fragments.
-#[tokio::test]
-async fn operator_inside_a_quoted_option_value_stays_confirm() {
-    let cmd = "ls\u{7}; sudo -u \"a;b\" docker rm -f prod";
-    let d = engine(vec![allow_all(), deny_docker()])
-        .evaluate(cmd, &ctx())
-        .await;
-    assert!(matches!(d, Decision::Confirm { .. }), "{d:?}");
+    assert!(
+        matches!(d, Decision::Confirm { .. }),
+        "{:?}: {d:?}",
+        cmd.chars().take(60).collect::<String>()
+    );
 }
