@@ -897,6 +897,14 @@ async fn invalid_content_is_rejected_as_a_whole() {
             ext_row(s);
             s.ai_providers[0].extra_headers = r#"[["X-A","b"]]"#.into();
         }),
+        ("extension provider with object-shaped extra headers", |s| {
+            ext_row(s);
+            s.ai_providers[0].extra_headers = "{}".into();
+        }),
+        ("extension provider with empty extra headers text", |s| {
+            ext_row(s);
+            s.ai_providers[0].extra_headers = "".into();
+        }),
         ("built-in provider without credential", |s| {
             s.ai_providers[0].credential_ref = None
         }),

@@ -379,15 +379,10 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
     Ok(())
 }
 
-/// True when the stored `extra_headers` column holds no header (empty text,
-/// `[]` or `{}`); anything unparseable is treated as non-empty.
+/// True only when the stored `extra_headers` column is what the provider store
+/// reads as "no headers": a JSON array of `[name, value]` pairs that is empty.
+/// Everything else (empty text, `{}`, malformed JSON) is rejected so that an
+/// imported row can always be listed and edited.
 fn extra_headers_empty(raw: &str) -> bool {
-    if raw.trim().is_empty() {
-        return true;
-    }
-    match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(serde_json::Value::Array(v)) => v.is_empty(),
-        Ok(serde_json::Value::Object(m)) => m.is_empty(),
-        _ => false,
-    }
+    serde_json::from_str::<Vec<(String, String)>>(raw).is_ok_and(|v| v.is_empty())
 }
