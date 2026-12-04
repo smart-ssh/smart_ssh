@@ -149,6 +149,14 @@ async fn resolve_pending_decision(
 const TIMEOUT_MESSAGE: &str = "Zeitüberschreitung beim Warten auf Bestätigung — die Anfrage steht \
      weiterhin in der App zur Entscheidung offen.";
 
+/// A spawned backend call and the channels of its decision.
+struct RunningCall {
+    join_handle: tokio::sync::oneshot::Receiver<Result<ActionOutcome, LookupError>>,
+    approved_rx: tokio::sync::oneshot::Receiver<Approval>,
+    live_sink: crate::extension::LiveOutputSink,
+    published_rx: tokio::sync::watch::Receiver<Option<PublishedOutcome>>,
+}
+
 enum Step {
     Finished(CallToolResult),
     Approval(Option<Approval>),
@@ -279,39 +287,18 @@ impl SmartSshMcpServer {
             "mcp tool call received"
         );
 
-        let backend = self.backend.clone();
-        let action_for_task = action.clone();
-        let client_name_for_task = client_name.clone();
-        // Issue #881: the backend owns the task. The result comes back over
-        // a channel; a task that panicked or was cancelled drops the sender.
-        // On timeout only this receiver is dropped; the task keeps waiting
-        // for the user's decision (Spec 0028, §7) until it is decided or the
-        // session closes.
-        let (result_tx, mut join_handle) = tokio::sync::oneshot::channel();
-        // Issue #1630: fires when the action is approved and starts running;
-        // from then on the confirmation timeout no longer applies.
-        let (approved_tx, mut approved_rx, live_sink) = approval_channel();
-        // Issue #1632: the final result also goes to the handle of an
-        // approved command, which an extension may keep after the call.
-        let (published_tx, published_rx) = tokio::sync::watch::channel(None);
-        let spawned = self.backend.spawn_tool_call(Box::pin(async move {
-            let outcome = backend
-                .propose_action(
-                    server_id,
-                    action_for_task,
-                    client_name_for_task,
-                    approved_tx,
-                )
-                .await;
-            published_tx.send_replace(Some(outcome.clone()));
-            let _ = result_tx.send(outcome);
-        }));
-        if !spawned {
+        let Some(call) = self.start_call(server_id, action, client_name) else {
             return Ok(CallToolResult::error(vec![ContentBlock::text(
                 "interner Fehler bei der Verarbeitung der Anfrage",
             )])
             .into());
-        }
+        };
+        let RunningCall {
+            mut join_handle,
+            mut approved_rx,
+            live_sink,
+            published_rx,
+        } = call;
 
         // Issue #1633: a client that announced tasks may get the call
         // answered at once with a task by an extension (`propose_command`
@@ -325,10 +312,7 @@ impl SmartSshMcpServer {
                 .offer_task(&ctx, approved_rx, live_sink.clone(), published_rx.clone())
                 .await;
             if let Some(task) = task {
-                tracing::info!(
-                    origin = "mcp", tool = tool_name, server_id = %server_id_raw,
-                    "mcp tool call answered with a task"
-                );
+                tracing::info!(origin = "mcp", server_id = %server_id_raw, "mcp tool call answered with a task");
                 return Ok(CreateTaskResult::new(task).into());
             }
             approved_rx = forward_rx;
@@ -349,27 +333,83 @@ impl SmartSshMcpServer {
                 CallToolResult::error(vec![ContentBlock::text(TIMEOUT_MESSAGE)])
             }
             Step::Approval(Some(approval)) => {
-                // Issue #1632: extensions may answer an approved command
-                // early; the command keeps running and its handle stays valid.
-                let early = match approval {
-                    Approval::Command { action_id, cancel } if tool_name == "propose_command" => {
-                        let handle =
-                            ApprovedCommand::new(action_id, live_sink, published_rx, cancel);
-                        let ctx = self
-                            .call_context(Some(server_id), raw_client)
-                            .with_tasks_announced(tasks_announced);
-                        self.extensions.on_command_approved(&ctx, &handle).await
-                    }
-                    _ => None,
-                };
-                match early {
-                    Some(result) => result,
-                    None => Self::finish(tool_name, server_id_raw, (&mut join_handle).await),
-                }
+                let handle = (live_sink, published_rx);
+                self.after_approval(
+                    tool_name,
+                    server_id_raw,
+                    approval,
+                    self.call_context(Some(server_id), raw_client)
+                        .with_tasks_announced(tasks_announced),
+                    handle,
+                    &mut join_handle,
+                )
+                .await
             }
         };
 
         Ok(result.into())
+    }
+
+    /// Issue #1632: extensions may answer an approved command early; the
+    /// command keeps running and its handle stays valid. Otherwise waits for
+    /// the outcome (no timeout any more, Spec 0028, §7).
+    async fn after_approval(
+        &self,
+        tool_name: &'static str,
+        server_id_raw: &str,
+        approval: Approval,
+        ctx: McpCallContext,
+        (live_sink, published_rx): (
+            crate::extension::LiveOutputSink,
+            tokio::sync::watch::Receiver<Option<PublishedOutcome>>,
+        ),
+        join_handle: &mut tokio::sync::oneshot::Receiver<Result<ActionOutcome, LookupError>>,
+    ) -> CallToolResult {
+        let early = match approval {
+            Approval::Command { action_id, cancel } if tool_name == "propose_command" => {
+                let handle = ApprovedCommand::new(action_id, live_sink, published_rx, cancel);
+                self.extensions.on_command_approved(&ctx, &handle).await
+            }
+            _ => None,
+        };
+        match early {
+            Some(result) => result,
+            None => Self::finish(tool_name, server_id_raw, join_handle.await),
+        }
+    }
+
+    /// Spawns the backend call (issue #881: the backend owns the task). The
+    /// result comes back over a channel; a task that panicked or was
+    /// cancelled drops the sender. On timeout only the receiver is dropped;
+    /// the task keeps waiting for the user's decision (Spec 0028, §7) until
+    /// it is decided or the session closes. `None` if the task was refused.
+    fn start_call(
+        &self,
+        server_id: ServerId,
+        action: AiAction,
+        client_name: Option<String>,
+    ) -> Option<RunningCall> {
+        let backend = self.backend.clone();
+        let (result_tx, join_handle) = tokio::sync::oneshot::channel();
+        // Issue #1630: fires when the action is approved and starts running;
+        // from then on the confirmation timeout no longer applies.
+        let (approved_tx, approved_rx, live_sink) = approval_channel();
+        // Issue #1632: the final result also goes to the handle of an
+        // approved command, which an extension may keep after the call.
+        let (published_tx, published_rx) = tokio::sync::watch::channel(None);
+        let spawned = self.backend.spawn_tool_call(Box::pin(async move {
+            let outcome = backend
+                .propose_action(server_id, action, client_name, approved_tx)
+                .await;
+            published_tx.send_replace(Some(outcome.clone()));
+            let _ = result_tx.send(outcome);
+        }));
+        spawned.then_some(RunningCall {
+            join_handle,
+            approved_rx,
+            live_sink,
+            published_rx,
+        })
     }
 
     /// Publishes the decision to the extensions' `PendingCommand` and asks
