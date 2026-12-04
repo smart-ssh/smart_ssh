@@ -64,6 +64,9 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_AUTH_FAILED",
   "SSH_HOST_KEY_REJECTED",
   "SSH_CHANNEL_ERROR",
+  // Issue #1665: the server refused the shell / exec request.
+  "SSH_SHELL_UNAVAILABLE",
+  "SSH_EXEC_UNAVAILABLE",
   "SSH_TIMEOUT",
   "SSH_JUMP_HOST_CYCLE",
   "SSH_CREDENTIAL_RESOLUTION_FAILED",

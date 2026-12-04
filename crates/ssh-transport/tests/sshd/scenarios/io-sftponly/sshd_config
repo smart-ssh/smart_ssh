@@ -1,0 +1,9 @@
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+PermitRootLogin no
+LogLevel VERBOSE
+# Every channel runs internal-sftp inside the chroot: exec and shell requests
+# start an sftp server that waits for SFTP on stdin (issue #1665).
+Subsystem sftp internal-sftp
+ForceCommand internal-sftp
+ChrootDirectory /srv/sftp-root

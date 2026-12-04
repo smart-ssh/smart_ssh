@@ -334,6 +334,9 @@ mod tests {
             "SSH_HOST_KEY_REJECTED",
             "SECRET_STORE_FAILED",
             "SSH_CREDENTIAL_RESOLUTION_FAILED",
+            // Issue #1665: a server that refuses shell/exec will refuse again.
+            "SSH_SHELL_UNAVAILABLE",
+            "SSH_EXEC_UNAVAILABLE",
             "SOMETHING_NEW",
         ] {
             assert!(!is_retryable_code(Some(code)), "{code}");

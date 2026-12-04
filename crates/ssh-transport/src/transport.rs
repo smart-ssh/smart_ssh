@@ -136,6 +136,49 @@ async fn drain_channel_cancellable(
     })
 }
 
+/// Outcome of waiting for the server's reply to a channel request.
+#[derive(Debug, PartialEq, Eq)]
+enum RequestReply {
+    Accepted,
+    Refused,
+    /// `Close`/`Eof` or the end of the channel came before any reply.
+    Closed,
+}
+
+/// Issue #1665: waits for `Success`/`Failure` to a request sent with
+/// `want_reply`; other messages are skipped (`None` = channel gone).
+async fn wait_for_request_reply(source: &mut impl ReplySource) -> RequestReply {
+    loop {
+        match source.next_msg().await {
+            Some(ChannelMsg::Success) => return RequestReply::Accepted,
+            Some(ChannelMsg::Failure) => return RequestReply::Refused,
+            Some(ChannelMsg::Close | ChannelMsg::Eof) | None => return RequestReply::Closed,
+            Some(_) => continue,
+        }
+    }
+}
+
+/// Source of channel messages for [`wait_for_request_reply`]; a seam so the
+/// reply handling is testable without a server.
+#[async_trait]
+trait ReplySource: Send {
+    async fn next_msg(&mut self) -> Option<ChannelMsg>;
+}
+
+#[async_trait]
+impl ReplySource for Channel<Msg> {
+    async fn next_msg(&mut self) -> Option<ChannelMsg> {
+        self.wait().await
+    }
+}
+
+fn exec_refused_error() -> SshError {
+    SshError::ExecUnavailable(
+        "Der Server hat die Befehlsausführung abgelehnt (The server refused the exec request)"
+            .to_string(),
+    )
+}
+
 /// Issue #328: an exec channel that outlives the transport lock.
 struct RunningRusshExec {
     channel: Channel<Msg>,
@@ -267,6 +310,24 @@ impl SshTransport for RusshTransport {
             .request_shell(true)
             .await
             .map_err(map_session_russh_error)?;
+        // Issue #1665: wait for the reply to the shell request; a refusal
+        // would otherwise surface only as a skipped `Failure` message and a
+        // terminal that never shows anything.
+        match wait_for_request_reply(&mut channel).await {
+            RequestReply::Accepted => {}
+            RequestReply::Refused => {
+                let _ = channel.close().await;
+                return Err(SshError::ShellUnavailable(
+                    "Der Server hat die Shell-Anfrage abgelehnt (The server refused the shell request)"
+                        .to_string(),
+                ));
+            }
+            RequestReply::Closed => {
+                return Err(SshError::SessionClosed(
+                    "Verbindung während der Shell-Anfrage geschlossen".to_string(),
+                ));
+            }
+        }
         Ok(Box::new(RusshShell { channel }))
     }
 
@@ -394,7 +455,28 @@ impl RusshTransport {
         command: &str,
         stdin: Option<&[u8]>,
     ) -> Result<Channel<Msg>, SshError> {
-        let channel = self
+        self.open_exec_channel(command, stdin, true).await
+    }
+
+    /// Like [`Self::open_exec`], but without stdin the channel stays open
+    /// for writing (no EOF). For callers that talk to the process later
+    /// (sudo password prompt, SFTP over exec).
+    async fn open_exec_interactive(&self, command: &str) -> Result<Channel<Msg>, SshError> {
+        self.open_exec_channel(command, None, false).await
+    }
+
+    /// Issue #1665: waits for the server's reply to the exec request. A
+    /// refusal fails with `ExecUnavailable`; without stdin and with
+    /// `eof_without_stdin` the channel gets EOF right after the request was
+    /// accepted (like `ssh host cmd </dev/null`), so a command that reads
+    /// stdin (`cat`, a forced `internal-sftp`) ends instead of waiting.
+    async fn open_exec_channel(
+        &self,
+        command: &str,
+        stdin: Option<&[u8]>,
+        eof_without_stdin: bool,
+    ) -> Result<Channel<Msg>, SshError> {
+        let mut channel = self
             .handle
             .channel_open_session()
             .await
@@ -403,14 +485,33 @@ impl RusshTransport {
             .exec(true, command)
             .await
             .map_err(map_session_russh_error)?;
-        if let Some(stdin) = stdin {
-            if !stdin.is_empty() {
-                channel
-                    .data_bytes(stdin.to_vec())
-                    .await
-                    .map_err(map_session_russh_error)?;
+        match wait_for_request_reply(&mut channel).await {
+            RequestReply::Accepted => {}
+            RequestReply::Refused => {
+                // Best effort: the channel is useless either way.
+                let _ = channel.close().await;
+                return Err(exec_refused_error());
             }
-            channel.eof().await.map_err(map_session_russh_error)?;
+            RequestReply::Closed => {
+                return Err(SshError::SessionClosed(
+                    "Verbindung während der Exec-Anfrage geschlossen".to_string(),
+                ));
+            }
+        }
+        match stdin {
+            Some(stdin) => {
+                if !stdin.is_empty() {
+                    channel
+                        .data_bytes(stdin.to_vec())
+                        .await
+                        .map_err(map_session_russh_error)?;
+                }
+                channel.eof().await.map_err(map_session_russh_error)?;
+            }
+            None if eof_without_stdin => {
+                channel.eof().await.map_err(map_session_russh_error)?;
+            }
+            None => {}
         }
         Ok(channel)
     }
@@ -424,7 +525,7 @@ impl RusshTransport {
     ) -> Result<Box<dyn SftpSession>, SudoPromptError> {
         use crate::sudo_prompt::{wait_for_marker, StderrWatch};
         let mut channel = self
-            .open_exec(command, None)
+            .open_exec_interactive(command)
             .await
             .map_err(SudoPromptError::Failed)?;
         let mut watch = StderrWatch::new(marker);
@@ -479,7 +580,7 @@ impl RusshTransport {
         &mut self,
         command: &str,
     ) -> Result<Box<dyn SftpSession>, SshError> {
-        let channel = self.open_exec(command, None).await?;
+        let channel = self.open_exec_interactive(command).await?;
         // `russh-sftp` wartet auf jede Antwort bis zum Request-Timeout
         // (Default 10 s) — auch dann, wenn der Kanal schon zu ist (sudo hat
         // abgelehnt). Für den Handshake daher kurz, danach der Normalwert.
@@ -503,5 +604,56 @@ impl RusshTransport {
             SessionProbe::new(&self.handle),
             tap,
         )))
+    }
+}
+
+#[cfg(test)]
+mod request_reply_tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    async fn reply_to(msgs: Vec<Option<ChannelMsg>>) -> RequestReply {
+        struct Scripted(VecDeque<Option<ChannelMsg>>);
+        #[async_trait]
+        impl ReplySource for Scripted {
+            async fn next_msg(&mut self) -> Option<ChannelMsg> {
+                self.0.pop_front().flatten()
+            }
+        }
+        wait_for_request_reply(&mut Scripted(msgs.into())).await
+    }
+
+    #[tokio::test]
+    async fn test_failure_reply_is_refused() {
+        assert_eq!(
+            reply_to(vec![Some(ChannelMsg::Failure)]).await,
+            RequestReply::Refused
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_reply_after_unrelated_messages_is_accepted() {
+        let r = reply_to(vec![
+            Some(ChannelMsg::WindowAdjusted { new_size: 1 }),
+            Some(ChannelMsg::Success),
+        ])
+        .await;
+        assert_eq!(r, RequestReply::Accepted);
+    }
+
+    #[tokio::test]
+    async fn test_close_eof_or_end_before_reply_is_closed() {
+        for m in [Some(ChannelMsg::Close), Some(ChannelMsg::Eof), None] {
+            assert_eq!(reply_to(vec![m]).await, RequestReply::Closed);
+        }
+    }
+
+    #[test]
+    fn test_refused_requests_map_to_the_new_codes() {
+        assert_eq!(exec_refused_error().code(), "SSH_EXEC_UNAVAILABLE");
+        assert_eq!(
+            SshError::ShellUnavailable("x".into()).code(),
+            "SSH_SHELL_UNAVAILABLE"
+        );
     }
 }
