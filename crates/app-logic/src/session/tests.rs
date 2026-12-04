@@ -876,6 +876,7 @@ async fn test_ext_rebuild_redactors_for_open_sessions_touches_open_servers_only(
         ai_usage_observers: Default::default(),
         activity: Default::default(),
         ai_provider_decorators: Default::default(),
+        ai_provider_kinds: Default::default(),
     };
 
     // No open session: a no-op, the extension is not asked.

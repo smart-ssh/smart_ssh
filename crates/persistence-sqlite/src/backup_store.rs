@@ -129,16 +129,10 @@ rows! {
         editor_type: String, ai_provider: Option<String>,
         ai_model: Option<String>, created_at: String,
     }
-    /// Row of `ai_provider_configs`.
-    AiProviderRow {
-        id: Uuid, provider_type: String, display_name: String,
-        base_url: Option<String>, model: String,
-        supports_native_tool_calling: bool, credential_ref: String,
-        is_active: bool, created_at: String, updated_at: String,
-        extra_headers: String, attestation_url: Option<String>,
-        max_tokens_override: Option<i64>, web_research_enabled: bool,
-    }
 }
+
+mod ai_provider_row;
+pub use ai_provider_row::AiProviderRow;
 
 /// Row of `secrets` (`value` is cleared when dropped).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -395,6 +389,8 @@ where
                 attestation_url: r.get("attestation_url"),
                 max_tokens_override: r.get("max_tokens_override"),
                 web_research_enabled: r.get("web_research_enabled"),
+                extension_kind: r.get("extension_kind"),
+                extension_settings: r.get("extension_settings"),
             });
         }
         between("ai_provider_configs").await;

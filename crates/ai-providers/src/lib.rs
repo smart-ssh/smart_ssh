@@ -25,6 +25,7 @@ mod usage;
 
 pub use anthropic::AnthropicProvider;
 pub use discovery::{discover_models, fetch_attestation_info};
+pub use fallback::TextActionFallback;
 pub use openai_common::StreamOptionsRejections;
 pub use openai_compatible::OpenAiCompatibleProvider;
 pub use openai_responses::OpenAiResponsesProvider;

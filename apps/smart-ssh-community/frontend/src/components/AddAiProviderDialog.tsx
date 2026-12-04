@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { providerTypeLabel } from "../lib/providerTypeLabel";
 import { apiKeyFormatWarning } from "../lib/apiKeyFormat";
 import {
   addAiProvider,
@@ -51,6 +52,8 @@ function emptyForm(): AiProviderConfigInput {
     maxTokensOverride: null,
     // Spec 0105: Default an.
     webResearchEnabled: true,
+    extensionKind: null,
+    extensionSettings: null,
   };
 }
 
@@ -79,6 +82,8 @@ function formFromProvider(provider: AiProviderConfigDto): AiProviderConfigInput 
     attestationUrl: provider.attestationUrl,
     maxTokensOverride: provider.maxTokensOverride,
     webResearchEnabled: provider.webResearchEnabled,
+    extensionKind: provider.extensionKind,
+    extensionSettings: provider.extensionSettings,
   };
 }
 
@@ -343,7 +348,7 @@ export function AddAiProviderDialog({
             >
               {PROVIDER_TYPES.map((type) => (
                 <option key={type} value={type}>
-                  {t(`aiProvider.providerTypes.${type}`)}
+                  {providerTypeLabel(t, type, null)}
                 </option>
               ))}
             </select>
@@ -525,7 +530,7 @@ export function AddAiProviderDialog({
           {apiKeyWarning && (
             <p className="rounded border border-warning-border bg-warning-subtle/40 px-2.5 py-1.5 text-xs text-warning-fg-soft">
               {t("aiProvider.apiKeyFormatHint", {
-                providerLabel: t(`aiProvider.providerTypes.${form.providerType}`),
+                providerLabel: providerTypeLabel(t, form.providerType, form.extensionKind),
                 expectedPrefix: apiKeyWarning.expectedPrefix,
               })}
             </p>

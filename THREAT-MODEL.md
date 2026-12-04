@@ -418,6 +418,17 @@ UI preferences go through one command that accepts only registered keys and
 value shapes and never a security key
 ([`ui_preferences.rs`](crates/app-shell/src/ui_preferences.rs)).
 
+An embedding application can register AI provider kinds (`app_shell::Wiring`,
+[`ai_provider_kind.rs`](crates/app-logic/src/ai_provider_kind.rs)). A kind is
+code of that application and is trusted like the rest of it, but it only builds
+an AI provider: the provider gets the same redacted context as every other one,
+can only propose actions, and everything it proposes goes through the filter
+engine and the confirmation flow. A kind's settings are stored as plain JSON in
+the database, are included in backups and are shown in the interface, so a
+secret must go through the credential instead. Extension configs cannot carry a
+base URL, attestation URL or extra headers. The Community Edition registers no
+kind.
+
 The confirmation boundaries below protect you against the AI and against
 external tools, not against code running in the webview.
 
