@@ -341,7 +341,7 @@ impl<'a> CaptureEmitter<'a> {
         let decision = self.decision.into_inner().expect("Mutex vergiftet");
         if let Some(deny_reason) = decision.as_ref().and_then(|d| d.get("Deny")?.get("reason")) {
             let reason = deny_reason.as_str().unwrap_or("blockiert").to_string();
-            return ActionOutcome::Rejected {
+            return ActionOutcome::Denied {
                 reason: format!("von der Filter-Engine blockiert: {reason}"),
             };
         }
@@ -819,7 +819,7 @@ mod tests {
             serde_json::json!({ "decision": { "Deny": { "reason": "auf der Blacklist", "code": "X" } } }),
         );
         match capture.into_outcome(false) {
-            ActionOutcome::Rejected { reason } => assert!(reason.contains("auf der Blacklist")),
+            ActionOutcome::Denied { reason } => assert!(reason.contains("auf der Blacklist")),
             other => panic!("erwartete Rejected, war: {other:?}"),
         }
     }
@@ -883,7 +883,7 @@ mod tests {
             serde_json::json!({ "decision": { "Deny": { "reason": "auf der Blacklist", "code": "X" } } }),
         );
         match capture.into_outcome(true) {
-            ActionOutcome::Rejected { reason } => assert!(reason.contains("auf der Blacklist")),
+            ActionOutcome::Denied { reason } => assert!(reason.contains("auf der Blacklist")),
             other => panic!("erwartete Rejected, war: {other:?}"),
         }
     }

@@ -377,7 +377,11 @@ In short:
   log field. An edition may register MCP extensions (extra tools, a handle for
   approved commands): they run in the app process, never execute anything on
   a server, never skip the confirmation, and only receive redacted content
-  (live output, final result) and the normalized client name.
+  (live output, final result) and the normalized client name. A client that
+  announces MCP tasks may get a `propose_command` answered with a task by
+  such an extension; the confirmation still decides, nothing runs without
+  approval, and `tasks/get` / `tasks/cancel` only reach tasks created for
+  the same client (other ids give not-found).
 
 This is enforced by tests: the webview's Content Security Policy allows only
 `connect-src 'self' ipc:`, and only an allowlisted crate may depend on an
