@@ -17,9 +17,12 @@ pub(crate) struct DirTrust {
     pub group_writable: bool,
 }
 
+#[cfg(unix)]
 const REASON_POINTER_FILE_MODIFIABLE: &str = "the pointer file can be modified by other users";
 const REASON_POINTER_FILE_SYMLINK: &str = "the pointer file is a symbolic link";
+#[cfg(unix)]
 const REASON_DIR_NOT_OWNED: &str = "the data directory is not owned by you";
+#[cfg(unix)]
 const REASON_DIR_MODIFIABLE: &str = "the data directory can be modified by other users";
 
 /// Pure rule for a pointer file on Unix: owned by the current user or root,
