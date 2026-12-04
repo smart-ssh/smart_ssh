@@ -549,6 +549,77 @@ mod tests {
         assert!(!lines.iter().any(|l| l.contains("early")));
     }
 
+    /// Does not override `command_hook_timeout`: exercises the trait default.
+    struct DefaultLimit {
+        wait: Duration,
+    }
+    #[async_trait]
+    impl McpExtension for DefaultLimit {
+        async fn on_command_approved(
+            &self,
+            _ctx: McpCallContext,
+            _command: ApprovedCommand,
+        ) -> Option<CallToolResult> {
+            tokio::time::sleep(self.wait).await;
+            Some(CallToolResult::success(vec![ContentBlock::text("early")]))
+        }
+    }
+
+    /// Issue #1656 AC 4: the trait default (no override) answers at 9 s and
+    /// counts as `None` at 11 s.
+    #[tokio::test(start_paused = true)]
+    async fn test_trait_default_limit_is_ten_seconds() {
+        for (secs, answered) in [(9, true), (11, false)] {
+            let (cmd, _tx) = approved();
+            let ext = DefaultLimit {
+                wait: Duration::from_secs(secs),
+            };
+            let r = ExtensionSet::new(vec![Arc::new(ext)])
+                .on_command_approved(&ctx(), &cmd)
+                .await;
+            assert_eq!(r.is_some(), answered, "{secs}s");
+        }
+    }
+
+    /// Awaits the real outcome of the command; the limit is declared or default.
+    struct OutcomeWaiter {
+        declared: Option<Duration>,
+    }
+    #[async_trait]
+    impl McpExtension for OutcomeWaiter {
+        fn command_hook_timeout(&self) -> Duration {
+            self.declared.unwrap_or(HOOK_TIMEOUT)
+        }
+        async fn on_command_approved(
+            &self,
+            _ctx: McpCallContext,
+            command: ApprovedCommand,
+        ) -> Option<CallToolResult> {
+            Some(command.outcome().await)
+        }
+    }
+
+    /// Issue #1656 AC 1: a hook awaiting `outcome()` for ~30 s is honoured
+    /// with a sufficient declared limit and is `None` with the default.
+    #[tokio::test(start_paused = true)]
+    async fn test_hook_awaiting_outcome_beyond_ten_seconds() {
+        for (declared, answered) in [(Some(Duration::from_secs(60)), true), (None, false)] {
+            let (cmd, tx) = approved();
+            let publisher = tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                let _ = tx.send(Some(CallToolResult::success(vec![ContentBlock::text(
+                    "done",
+                )])));
+                tx
+            });
+            let r = ExtensionSet::new(vec![Arc::new(OutcomeWaiter { declared })])
+                .on_command_approved(&ctx(), &cmd)
+                .await;
+            assert_eq!(r.is_some(), answered, "{declared:?}");
+            publisher.abort();
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn test_panic_contained_with_non_default_timeout() {
         let w = Waiter {
