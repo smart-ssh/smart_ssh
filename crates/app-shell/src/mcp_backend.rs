@@ -302,6 +302,26 @@ struct CommandFeed {
     cancellations:
         Arc<app_logic::confirmation::ConfirmationRegistry<app_logic::state::ActionId, ()>>,
     action_id: std::sync::Mutex<Option<uuid::Uuid>>,
+    /// Set once the action is over (final result, or the capture is dropped
+    /// because the action ended or was cancelled); a later cancel is a no-op
+    /// (issue #1652).
+    ended: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl CommandFeed {
+    /// Marks the action as over and drops a cancel remembered for it.
+    fn end(&self) {
+        self.ended.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(id) = *lock_tolerating_poison(&self.action_id) {
+            self.cancellations.forget(&id);
+        }
+    }
+}
+
+impl Drop for CommandFeed {
+    fn drop(&mut self) {
+        self.end();
+    }
 }
 
 impl<'a> CaptureEmitter<'a> {
@@ -316,6 +336,7 @@ impl<'a> CaptureEmitter<'a> {
             live: approved.live_sink(),
             cancellations,
             action_id: std::sync::Mutex::new(None),
+            ended: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
         Self {
             command,
@@ -384,6 +405,9 @@ impl EventEmitter for CaptureEmitter<'_> {
             }
             "chat-action-result" => {
                 *lock_tolerating_poison(&self.result) = Some(payload["result"].clone());
+                if let Some(feed) = &self.command {
+                    feed.end();
+                }
             }
             "chat-error" => {
                 if let Some(message) = payload["message"].as_str() {
@@ -401,13 +425,22 @@ impl EventEmitter for CaptureEmitter<'_> {
             let command = self.command.as_ref().and_then(|feed| {
                 let action_id = (*lock_tolerating_poison(&feed.action_id))?;
                 let cancellations = feed.cancellations.clone();
+                let ended = feed.ended.clone();
                 Some(mcp_server::Approval::Command {
                     action_id,
                     // The path of the stop button (Spec 0027).
                     cancel: Arc::new(move || {
                         // Sticky: a cancel before the command is registered
                         // (sudo prompt, preparation) is kept for it.
+                        use std::sync::atomic::Ordering::SeqCst;
+                        if ended.load(SeqCst) {
+                            return;
+                        }
                         cancellations.resolve_or_remember(action_id, ());
+                        // The action ended meanwhile: nothing will pick it up.
+                        if ended.load(SeqCst) {
+                            cancellations.forget(&action_id);
+                        }
                     }),
                 })
             });
@@ -794,6 +827,46 @@ mod tests {
         let mut running = cancellations.register(id);
         cancel();
         assert!(running.try_recv().is_ok(), "cancel resolved the registry");
+    }
+
+    /// Issue #1652: a remembered cancel is dropped when the action ends
+    /// without registering, and a cancel after the result remembers nothing.
+    #[test]
+    fn test_remembered_cancel_dropped_when_action_ends() {
+        let inner = TestEmitter::default();
+        let approve = |cancellations: &Arc<
+            app_logic::confirmation::ConfirmationRegistry<app_logic::state::ActionId, ()>,
+        >| {
+            let (tx, mut rx) = mcp_server::ApprovalSignal::channel();
+            let capture = CaptureEmitter::new(&inner, tx, Some(cancellations.clone()));
+            let id = uuid::Uuid::new_v4();
+            capture.emit_event(
+                "chat-action-proposed",
+                serde_json::json!({ "actionId": id.to_string(), "decision": { "Confirm": { "reason": "r", "code": "c" } } }),
+            );
+            capture.action_approved();
+            let Ok(mcp_server::Approval::Command { cancel, .. }) = rx.try_recv() else {
+                panic!("expected a command approval");
+            };
+            (capture, cancel)
+        };
+        // Ends without ever registering (rejected / failed / session closed).
+        let cancellations = Arc::new(app_logic::confirmation::ConfirmationRegistry::new());
+        let (capture, cancel) = approve(&cancellations);
+        cancel();
+        assert_eq!(cancellations.remembered_len(), 1);
+        drop(capture);
+        assert_eq!(cancellations.remembered_len(), 0);
+        cancel();
+        assert_eq!(cancellations.remembered_len(), 0, "cancel after the end");
+        // Cancel after the final result remembers nothing.
+        let (capture, cancel) = approve(&cancellations);
+        capture.emit_event(
+            "chat-action-result",
+            serde_json::json!({ "result": { "kind": "command" } }),
+        );
+        cancel();
+        assert_eq!(cancellations.remembered_len(), 0);
     }
 
     #[test]
