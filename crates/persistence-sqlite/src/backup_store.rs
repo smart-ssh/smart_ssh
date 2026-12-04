@@ -129,15 +129,35 @@ rows! {
         editor_type: String, ai_provider: Option<String>,
         ai_model: Option<String>, created_at: String,
     }
-    /// Row of `ai_provider_configs`.
-    AiProviderRow {
-        id: Uuid, provider_type: String, display_name: String,
-        base_url: Option<String>, model: String,
-        supports_native_tool_calling: bool, credential_ref: String,
-        is_active: bool, created_at: String, updated_at: String,
-        extra_headers: String, attestation_url: Option<String>,
-        max_tokens_override: Option<i64>, web_research_enabled: bool,
-    }
+}
+
+/// Row of `ai_provider_configs`. The extension fields (issue #1637) are
+/// absent for the built-in kinds, so such rows serialize exactly as before
+/// and backups made earlier still load. `credential_ref` is `None` only for
+/// an extension kind that needs no credential; `extension_settings` is the
+/// stored JSON text, as is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiProviderRow {
+    pub id: Uuid,
+    pub provider_type: String,
+    pub display_name: String,
+    pub base_url: Option<String>,
+    pub model: String,
+    pub supports_native_tool_calling: bool,
+    #[serde(default)]
+    pub credential_ref: Option<String>,
+    pub is_active: bool,
+    pub created_at: String,
+    pub updated_at: String,
+    pub extra_headers: String,
+    pub attestation_url: Option<String>,
+    pub max_tokens_override: Option<i64>,
+    pub web_research_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_settings: Option<String>,
 }
 
 /// Row of `secrets` (`value` is cleared when dropped).
@@ -395,6 +415,8 @@ where
                 attestation_url: r.get("attestation_url"),
                 max_tokens_override: r.get("max_tokens_override"),
                 web_research_enabled: r.get("web_research_enabled"),
+                extension_kind: r.get("extension_kind"),
+                extension_settings: r.get("extension_settings"),
             });
         }
         between("ai_provider_configs").await;

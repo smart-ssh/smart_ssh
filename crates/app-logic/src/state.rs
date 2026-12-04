@@ -222,6 +222,9 @@ pub struct AppState {
     /// the app builds, in registration order; empty in Community.
     pub ai_provider_decorators:
         Arc<Vec<Arc<dyn crate::ai_provider_decorator::AiProviderDecorator>>>,
+    /// Issue #1637 (Spec 0038 §2): AI provider kinds the embedding app
+    /// registered, validated at startup; empty in Community.
+    pub ai_provider_kinds: Arc<crate::ai_provider_kind::AiProviderKindRegistry>,
 }
 
 pub struct McpState {

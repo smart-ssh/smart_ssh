@@ -121,6 +121,14 @@ pub struct Wiring {
     /// endpoint and model, never the API key. Community registers none.
     pub ai_provider_decorators: Vec<Arc<dyn app_logic::ai_provider_decorator::AiProviderDecorator>>,
 
+    /// Issue #1637 (Spec 0038, section 2): AI provider kinds the embedding
+    /// application contributes. A config of provider type `extension` names
+    /// one by id; the kind validates its settings and builds the provider.
+    /// A kind cannot touch the filter engine, the confirmation path or
+    /// redaction. An invalid or duplicate id makes startup fail. Community
+    /// registers none.
+    pub ai_provider_kinds: Vec<Arc<dyn app_logic::ai_provider_kind::AiProviderKind>>,
+
     /// Issue #876 (Spec 0037, section 2): the edition's catalogue of the
     /// entitlement features it gates. Only these reach the frontend
     /// (`get_entitlements`, `entitlements:changed`); other ids from the
@@ -174,6 +182,7 @@ impl Wiring {
             ai_usage_observers: Vec::new(),
             activity_observers: Vec::new(),
             ai_provider_decorators: Vec::new(),
+            ai_provider_kinds: Vec::new(),
             entitlement_features: Vec::new(),
             mcp_extensions: Vec::new(),
         }
@@ -353,6 +362,11 @@ mod tests {
 
     /// Issue #610: Community registers no AI usage observer.
     #[test]
+    fn test_community_registers_no_ai_provider_kinds() {
+        assert!(Wiring::community().ai_provider_kinds.is_empty());
+    }
+
+    #[test]
     fn test_community_registers_no_ai_provider_decorators() {
         assert!(Wiring::community().ai_provider_decorators.is_empty());
     }
@@ -366,6 +380,18 @@ mod tests {
     fn test_community_registers_no_ai_usage_observers() {
         assert!(Wiring::community().ai_usage_observers.is_empty());
     }
+}
+
+/// Builds the AI provider kind registry at startup. A duplicate or invalid
+/// kind id is a programming error of the embedding app: fail before anything
+/// starts (like `ui_preferences::startup_registry`).
+pub(crate) fn startup_ai_provider_kinds(
+    wiring: &mut Wiring,
+) -> app_logic::ai_provider_kind::AiProviderKindRegistry {
+    app_logic::ai_provider_kind::AiProviderKindRegistry::new(std::mem::take(
+        &mut wiring.ai_provider_kinds,
+    ))
+    .unwrap_or_else(|err| panic!("invalid Wiring::ai_provider_kinds: {err}"))
 }
 
 /// The deduplicated catalogue of registered entitlement features, managed as

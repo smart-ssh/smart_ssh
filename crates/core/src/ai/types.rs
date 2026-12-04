@@ -46,6 +46,11 @@ pub enum ProviderType {
     GenericOpenAiCompatible,
     #[serde(rename = "ollama")]
     Ollama,
+    /// A kind contributed by the embedding application through
+    /// `Wiring::ai_provider_kinds`; the kind id and its settings live on
+    /// the stored config, not in this enum (which stays `Copy`).
+    #[serde(rename = "extension")]
+    Extension,
 }
 
 impl ProviderType {
@@ -59,6 +64,7 @@ impl ProviderType {
             ProviderType::Anthropic => "anthropic",
             ProviderType::GenericOpenAiCompatible => "generic_openai_compatible",
             ProviderType::Ollama => "ollama",
+            ProviderType::Extension => "extension",
         }
     }
 
@@ -68,6 +74,7 @@ impl ProviderType {
             "anthropic" => Some(ProviderType::Anthropic),
             "generic_openai_compatible" => Some(ProviderType::GenericOpenAiCompatible),
             "ollama" => Some(ProviderType::Ollama),
+            "extension" => Some(ProviderType::Extension),
             _ => None,
         }
     }

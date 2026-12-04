@@ -1173,6 +1173,7 @@ mod tests {
                 ai_usage_observers: Default::default(),
                 activity: Default::default(),
                 ai_provider_decorators: Default::default(),
+                ai_provider_kinds: Default::default(),
             },
             Arc::new(ssh_manager_core::entitlements::FixedEntitlements(
                 ssh_manager_core::entitlements::Entitlements::free(),

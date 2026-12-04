@@ -434,7 +434,7 @@ fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
         base_url: None,
         model: "m".into(),
         supports_native_tool_calling: true,
-        credential_ref: format!("ai-provider:{ai}"),
+        credential_ref: Some(format!("ai-provider:{ai}")),
         is_active: true,
         created_at: t.clone(),
         updated_at: t,
@@ -442,6 +442,8 @@ fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
         attestation_url: None,
         max_tokens_override: None,
         web_research_enabled: false,
+        extension_kind: None,
+        extension_settings: None,
     });
     snap.secrets.push(SecretRow {
         owner_ref: format!("ai-provider:{ai}"),
@@ -1223,7 +1225,7 @@ async fn apply_changes_inserts_updates_and_deletes_across_all_types() {
     let ai2_id = Uuid::new_v4();
     let mut ai2 = ai.clone();
     ai2.id = ai2_id;
-    ai2.credential_ref = format!("ai-provider:{ai2_id}");
+    ai2.credential_ref = Some(format!("ai-provider:{ai2_id}"));
     ai2.is_active = false;
     let sec_ai2 = SecretRow {
         owner_ref: format!("ai-provider:{ai2_id}"),

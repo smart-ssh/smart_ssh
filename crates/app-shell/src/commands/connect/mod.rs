@@ -27,9 +27,7 @@ use app_logic::connect::session_builder::{
     build_session, redaction_for_reconnect, BuiltSession, SessionBuildInput,
 };
 use app_logic::dto::HostKeyUserDecision;
-use app_logic::error::{
-    secret_store_error, ssh_command_error, CommandError, CommandResult, StoreResultExt,
-};
+use app_logic::error::{ssh_command_error, CommandError, CommandResult, StoreResultExt};
 use app_logic::events::{emit_connection_status_changed, ConnectionStatus};
 use app_logic::state::{AppState, SessionId};
 // Spec 0084, §4: die Konstante liegt in `app_logic::test_connection` (s.
@@ -262,13 +260,15 @@ async fn connect_session_steps<R: tauri::Runtime>(
     // Issue #162: Einstellung des Providers (Default an).
     let (ai_provider, ai_provider_budget) = build_ai_provider_from_config_async(
         &state.rate_limit_registry,
+        &state.ai_provider_kinds,
         state.credential_store.clone(),
         &active_config,
         active_config.web_research_enabled,
+        app_logic::ai_provider_kind::AiProviderBuildPurpose::Chat,
         &state.ai_provider_decorators,
     )
     .await
-    .map_err(secret_store_error)?;
+    .map_err(app_logic::ai_provider_factory::build_error_to_command)?;
 
     // Spec 0038, section 2a: a registered session extension may refuse the
     // connect before anything is opened (no transport, host-key prompt or
