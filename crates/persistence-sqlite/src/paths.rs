@@ -684,8 +684,7 @@ mod tests {
     }
 
     /// The generated Android project is committed but regenerable; this guards
-    /// that app data stays out of system backup / device transfer and that no
-    /// broad FileProvider paths come back.
+    /// that app data stays out of system backup / device transfer.
     #[test]
     fn test_android_manifest_excludes_app_data_from_backup() {
         let manifest = include_str!(
@@ -717,6 +716,9 @@ mod tests {
         }
     }
 
+    /// Guards that no broad FileProvider paths come back. `file_paths.xml` is
+    /// read at runtime (not `include_str!`) because the file may not exist at
+    /// all while no provider is declared.
     #[test]
     fn test_android_file_provider_paths_are_narrow() {
         let manifest = include_str!(
