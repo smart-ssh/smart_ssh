@@ -23,6 +23,7 @@ mod classifier;
 mod patterns;
 mod sftp_word_check;
 mod types;
+mod wrapper_state;
 
 #[cfg(test)]
 mod tests;
@@ -30,7 +31,6 @@ mod tests;
 #[cfg(test)]
 mod property_tests;
 
-mod sudo_options;
 #[cfg(test)]
 mod tests_chaining;
 #[cfg(test)]

@@ -1647,3 +1647,4 @@ mod non_writing_redirection_adversarial {
     }
 }
 mod shell_lexing;
+mod sudo_options;

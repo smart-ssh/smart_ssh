@@ -2,7 +2,8 @@
 //! #1230, #1232); split out of `classifier.rs`.
 
 use super::classifier::{shell_words, RESHELL_COMMANDS};
-use super::sudo_options::{classify_sudo_option, SudoOption, WrapperState, WrapperStep};
+use super::wrapper_state::{WrapperState, WrapperStep};
+use crate::filter::{classify_sudo_option, SudoOption};
 
 /// Ergebnis der Wort-Prüfung auf `sftp-server`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
