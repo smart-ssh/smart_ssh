@@ -31,7 +31,7 @@ impl PrefixWord {
 /// starting `$'…'`) or backtick outside single quotes, a glob or brace
 /// character (`*`, `?`, `[`, `{`) outside quotes, not escaped, or a removed
 /// substitution.
-fn has_expansion(raw: &str) -> bool {
+pub(super) fn has_expansion(raw: &str) -> bool {
     let mut chars = raw.chars().peekable();
     let (mut single, mut double) = (false, false);
     while let Some(c) = chars.next() {

@@ -5,7 +5,7 @@ use super::parser::{
     is_var_assignment, normalize_whitespace, resolve_effective_command, strip_substitutions_with,
     PASSTHROUGH_WRAPPERS, WRAPPERS_WITH_ONE_POSITIONAL_ARG,
 };
-use super::prefix_words::{normalize_blanks, prefix_words, PrefixWord};
+use super::prefix_words::{has_expansion, normalize_blanks, prefix_words, PrefixWord};
 use super::{
     classify_env_option, env_split_string, has_splitting_expansion, is_argument_assignment,
     EnvOption, Strip, SudoOption,
@@ -168,6 +168,8 @@ struct WordStream {
     head: Option<(String, bool, bool)>,
     /// Further readings, as for [`Readings::branch`].
     branches: Vec<WordStream>,
+    /// How many more bytes of split values may be read as words.
+    lex_budget: usize,
 }
 
 impl WordStream {
@@ -176,9 +178,34 @@ impl WordStream {
             words: Vec::new(),
             head: None,
             branches: Vec::new(),
+            lex_budget: 2 * text.len(),
         };
         stream.push_text(text);
         stream
+    }
+
+    /// Puts the words `env -S VALUE` runs with in front of the stream, and
+    /// whether it could. A value without blanks, quotes, escapes or a
+    /// leading `#` is one word as it is, as `prefix_words` would read it;
+    /// any other is read with `prefix_words`, within `lex_budget`. So a
+    /// chain of values glued into one word (`-S-S-S…`) takes linear time.
+    fn push_split(&mut self, value: String) -> bool {
+        if !value.contains([' ', '\t', '\n', '\'', '"', '\\']) && !value.starts_with('#') {
+            let expands = has_expansion(&value);
+            self.words.push((value, expands));
+            self.words.push(("env".to_string(), false));
+            return true;
+        }
+        if value.len() > self.lex_budget {
+            self.words.push((value, true));
+            return false;
+        }
+        self.lex_budget -= value.len();
+        // The split text starts with `env` again.
+        let (Strip::Rest(split) | Strip::Expanding { rest: split, .. }) =
+            env_split_string(&value, "");
+        self.push_text(&split);
+        true
     }
 
     fn push_text(&mut self, text: &str) {
@@ -200,6 +227,7 @@ impl WordStream {
                 words: self.words.clone(),
                 head: self.head.clone(),
                 branches: Vec::new(),
+                lex_budget: self.lex_budget,
             };
             other.words.truncate(other.words.len().saturating_sub(skip));
             self.branches.push(other);
@@ -233,6 +261,18 @@ impl WordStream {
             while let Some((word, expands)) = self.words.last().cloned() {
                 let text = word.trim_start_matches(SUBSTITUTION_WORD);
                 let is_option = options && text.starts_with('-');
+                if is_option && head == "env" && !expands {
+                    if let Some(value) = glued_split_value(text) {
+                        // `env -S-S…VALUE` runs as `env VALUE`.
+                        let value = value.to_string();
+                        self.words.pop();
+                        if !value.is_empty() {
+                            self.words.push((value, false));
+                        }
+                        (assignments, options) = (true, true);
+                        continue;
+                    }
+                }
                 if !is_option && assignments && is_argument_assignment(&head, text) {
                     self.words.pop();
                     options &= head == "sudo";
@@ -262,10 +302,10 @@ impl WordStream {
                         let value = attached
                             .or_else(|| self.words.pop().map(|(word, _)| word))
                             .unwrap_or_default();
-                        // The split text starts with `env` again.
-                        let (Strip::Rest(split) | Strip::Expanding { rest: split, .. }) =
-                            env_split_string(&value, "");
-                        self.push_text(&split);
+                        if !self.push_split(value) {
+                            // Past the budget the rest stays as it is.
+                            return self.text();
+                        }
                         break;
                     }
                 }
@@ -284,9 +324,52 @@ impl WordStream {
                 self.words.pop();
             }
         }
+        self.text()
+    }
+
+    /// The words still to read, as text.
+    fn text(&self) -> String {
         let words = self.words.iter().rev().map(|(word, _)| word.as_str());
         words.collect::<Vec<_>>().join(" ")
     }
+}
+
+/// The value an `env` option word ends in when it starts a chain of `-S`
+/// values glued into one word (`-S-S…-Scmd`, `-vS-iSFOO=1`): `env -SVALUE`
+/// with a value without blanks, quotes, escapes, expansions or a leading
+/// `#` runs as `env VALUE`, so the whole chain is read in one pass. `None`
+/// if the word is no such option.
+fn glued_split_value(word: &str) -> Option<&str> {
+    if word.contains([' ', '\t', '\n', '\'', '"', '\\']) || has_expansion(word) {
+        return None;
+    }
+    let mut found = None;
+    let mut text = word;
+    loop {
+        let value = if let Some(long) = text.strip_prefix("--") {
+            let Some(eq) = long.find('=') else { break };
+            match classify_env_option(&text[..eq + 3]) {
+                EnvOption::SplitString(_) => &long[eq + 1..],
+                EnvOption::Plain(_) => break,
+            }
+        } else if let Some(letters) = text.strip_prefix('-') {
+            let Some(pos) = letters.find(|c| "CLPSUau".contains(c)) else {
+                break;
+            };
+            match letters[pos..].strip_prefix('S') {
+                Some(value) if !value.is_empty() => value,
+                _ => break,
+            }
+        } else {
+            break;
+        };
+        if value.starts_with('#') {
+            break;
+        }
+        found = Some(value);
+        text = value;
+    }
+    found
 }
 
 /// What the word a prefix may start at is.

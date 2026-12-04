@@ -159,6 +159,9 @@ fn deep_inputs_are_evaluated_on_a_small_stack() {
         format!("env -S {}reboot", "'env -S' ".repeat(1600)),
         format!("env {}reboot", "-S $X ".repeat(2000)),
         format!("env {}reboot", "-S 'sudo -u root env' ".repeat(700)),
+        format!("env {} reboot", "-S".repeat(8180)),
+        format!("env {} reboot", "-vS".repeat(5450)),
+        format!("env {} reboot", "-iS".repeat(5450)),
     ];
     std::thread::Builder::new()
         .stack_size(2 * 1024 * 1024)
@@ -224,6 +227,8 @@ async fn long_env_split_chains_need_confirmation_and_meet_deny_rules() {
             flat("-P /bin reboot"),
             flat("--argv0 x reboot"),
             flat("$X reboot"),
+            format!("env {}reboot", "-S".repeat(levels)),
+            format!("env {} -u X reboot", "-vS".repeat(levels)),
             format!("env {}-u X reboot", "-S env ".repeat(levels)),
             format!("env -S '{}-u X reboot'", "env -S env ".repeat(levels)),
             format!(
