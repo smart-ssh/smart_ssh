@@ -1,0 +1,398 @@
+//! Issue #1637: add/list/update/delete of configs of an extension kind, and
+//! the factory path through the kind.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use persistence_sqlite::SqliteProfileStore;
+use ssh_manager_core::ai::{AiProvider, ProviderType};
+use ssh_manager_core::profiles::CredentialStore;
+
+use super::*;
+use crate::ai_provider_factory::{build_ai_provider_from_config, AiProviderBuildError};
+use crate::ai_provider_kind::{AiProviderBuildInput, AiProviderBuildPurpose, AiProviderKind};
+use crate::test_support::InMemoryCredentialStore;
+use ai_providers::RateLimitRegistry;
+
+struct Acme {
+    needs_credential: bool,
+    builds: AtomicUsize,
+}
+
+impl Acme {
+    fn arc(needs_credential: bool) -> Arc<Self> {
+        Arc::new(Self {
+            needs_credential,
+            builds: AtomicUsize::new(0),
+        })
+    }
+}
+
+struct Noop;
+impl AiProvider for Noop {
+    fn send(
+        &self,
+        _c: ssh_manager_core::ai::RedactedContext,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>> {
+        Box::pin(futures::stream::empty())
+    }
+}
+
+struct Wrapper(Arc<Acme>);
+
+impl AiProviderKind for Wrapper {
+    fn id(&self) -> &str {
+        "acme"
+    }
+    fn needs_credential(&self) -> bool {
+        self.0.needs_credential
+    }
+    fn validate_settings(&self, s: &serde_json::Value) -> Result<(), String> {
+        if s.get("region").and_then(|r| r.as_str()).is_some() {
+            Ok(())
+        } else {
+            Err("region is required".into())
+        }
+    }
+    fn build(&self, input: AiProviderBuildInput<'_>) -> Result<Box<dyn AiProvider>, String> {
+        self.0.builds.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(input.credential.is_some(), self.0.needs_credential);
+        Ok(Box::new(Noop))
+    }
+}
+
+fn registry(kind: &Arc<Acme>) -> AiProviderKindRegistry {
+    AiProviderKindRegistry::new(vec![Arc::new(Wrapper(kind.clone()))]).unwrap()
+}
+
+fn input(kind: &str, settings: serde_json::Value, key: &str) -> AiProviderConfigInput {
+    AiProviderConfigInput {
+        provider_type: ProviderType::Extension,
+        display_name: "Acme".into(),
+        base_url: None,
+        model: "m1".into(),
+        supports_native_tool_calling: true,
+        api_key: key.into(),
+        extra_headers: Vec::new(),
+        attestation_url: None,
+        max_tokens_override: None,
+        web_research_enabled: true,
+        extension_kind: Some(kind.into()),
+        extension_settings: Some(settings),
+    }
+}
+
+async fn db() -> (tempfile::TempDir, SqliteProfileStore) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = SqliteProfileStore::connect_plaintext(&dir.path().join("m.db"))
+        .await
+        .unwrap();
+    (dir, db)
+}
+
+fn code(e: &CommandError) -> &'static str {
+    e.code.unwrap_or_default()
+}
+
+#[tokio::test]
+async fn test_add_list_update_activate_delete_extension_config() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = InMemoryCredentialStore::new();
+    let acme = Acme::arc(true);
+    let kinds = registry(&acme);
+
+    let id = add(
+        &store,
+        &creds,
+        &kinds,
+        input("acme", serde_json::json!({"region": "eu"}), "key-1"),
+    )
+    .await
+    .unwrap();
+    let listed = list(&store, &kinds).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].extension_kind.as_deref(), Some("acme"));
+    assert_eq!(
+        listed[0].extension_settings,
+        Some(serde_json::json!({"region": "eu"}))
+    );
+    assert!(listed[0].available);
+    let cfg = store.get(&id).await.unwrap();
+    assert!(creds.get(cfg.credential_ref.as_ref().unwrap()).is_ok());
+
+    update(
+        &store,
+        &creds,
+        &kinds,
+        id,
+        input("acme", serde_json::json!({"region": "us"}), ""),
+    )
+    .await
+    .unwrap();
+    let cfg = store.get(&id).await.unwrap();
+    assert_eq!(
+        cfg.extension_settings,
+        Some(serde_json::json!({"region": "us"}))
+    );
+
+    store.set_active(&id, chrono::Utc::now()).await.unwrap();
+    assert!(store.get(&id).await.unwrap().is_active);
+
+    // The active provider cannot be deleted; deactivate by activating another.
+    assert!(delete(&store, &creds, id).await.is_err());
+    let other = add(
+        &store,
+        &creds,
+        &kinds,
+        input("acme", serde_json::json!({"region": "ap"}), "key-2"),
+    )
+    .await
+    .unwrap();
+    store.set_active(&other, chrono::Utc::now()).await.unwrap();
+    delete(&store, &creds, id).await.unwrap();
+    assert_eq!(list(&store, &kinds).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn test_invalid_settings_are_rejected_with_the_kinds_message() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = InMemoryCredentialStore::new();
+    let kinds = registry(&Acme::arc(true));
+    let err = add(
+        &store,
+        &creds,
+        &kinds,
+        input("acme", serde_json::json!({}), "k"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(code(&err), AI_PROVIDER_SETTINGS_INVALID);
+    assert!(err.message.contains("region is required"));
+    assert!(store.list().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn test_unknown_kind_and_foreign_fields_are_rejected() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = InMemoryCredentialStore::new();
+    let kinds = registry(&Acme::arc(true));
+    let err = add(
+        &store,
+        &creds,
+        &kinds,
+        input("nope", serde_json::json!({}), "k"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(code(&err), AI_PROVIDER_KIND_UNKNOWN);
+
+    let mut with_url = input("acme", serde_json::json!({"region": "eu"}), "k");
+    with_url.base_url = Some("https://x".into());
+    let err = add(&store, &creds, &kinds, with_url).await.unwrap_err();
+    assert_eq!(code(&err), AI_PROVIDER_EXTENSION_INVALID);
+
+    // Extension fields on a built-in config.
+    let mut builtin = input("acme", serde_json::json!({}), "k");
+    builtin.provider_type = ProviderType::Anthropic;
+    let err = add(&store, &creds, &kinds, builtin).await.unwrap_err();
+    assert_eq!(code(&err), AI_PROVIDER_EXTENSION_INVALID);
+
+    // Missing key for a kind that needs a credential.
+    let err = add(
+        &store,
+        &creds,
+        &kinds,
+        input("acme", serde_json::json!({"region": "eu"}), ""),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(code(&err), "AI_API_KEY_REQUIRED");
+}
+
+#[tokio::test]
+async fn test_unavailable_kind_is_listed_and_deletable() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = InMemoryCredentialStore::new();
+    let acme = Acme::arc(false);
+    let id = add(
+        &store,
+        &creds,
+        &registry(&acme),
+        input("acme", serde_json::json!({"region": "eu"}), ""),
+    )
+    .await
+    .unwrap();
+    let empty = AiProviderKindRegistry::default();
+    let listed = list(&store, &empty).await.unwrap();
+    assert!(!listed[0].available);
+    delete(&store, &creds, id).await.unwrap();
+    assert!(list(&store, &empty).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn test_factory_builds_through_kind_and_reads_no_credential_when_not_needed() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = InMemoryCredentialStore::new();
+    let acme = Acme::arc(false);
+    let kinds = registry(&acme);
+    let id = add(
+        &store,
+        &creds,
+        &kinds,
+        input("acme", serde_json::json!({"region": "eu"}), ""),
+    )
+    .await
+    .unwrap();
+    let cfg = store.get(&id).await.unwrap();
+    assert!(cfg.credential_ref.is_none());
+
+    let rate = RateLimitRegistry::new();
+    let built = build_ai_provider_from_config(
+        &rate,
+        &kinds,
+        &creds,
+        &cfg,
+        false,
+        AiProviderBuildPurpose::Chat,
+        &[],
+    );
+    assert!(built.is_ok());
+    assert_eq!(acme.builds.load(Ordering::SeqCst), 1);
+    assert_eq!(creds.get_calls(), 0, "no credential read");
+
+    // Unregistered kind: no provider, nothing built.
+    let result = build_ai_provider_from_config(
+        &rate,
+        &AiProviderKindRegistry::default(),
+        &creds,
+        &cfg,
+        false,
+        AiProviderBuildPurpose::Chat,
+        &[],
+    );
+    assert!(matches!(result, Err(AiProviderBuildError::UnknownKind(k)) if k == "acme"));
+    assert_eq!(acme.builds.load(Ordering::SeqCst), 1);
+}
+
+/// A config that carries a `credential_ref` but whose kind needs no
+/// credential never triggers a read (sync and async builder).
+#[tokio::test]
+async fn test_factory_skips_read_when_config_has_ref_but_kind_needs_none() {
+    use ssh_manager_core::profiles::CredentialRef;
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = Arc::new(InMemoryCredentialStore::new());
+    let acme = Acme::arc(false);
+    let kinds = registry(&acme);
+    let id = add(
+        &store,
+        &*creds,
+        &kinds,
+        input("acme", serde_json::json!({"region": "eu"}), ""),
+    )
+    .await
+    .unwrap();
+    let mut cfg = store.get(&id).await.unwrap();
+    cfg.credential_ref = Some(CredentialRef::new("ai-provider:present"));
+    let rate = RateLimitRegistry::new();
+
+    build_ai_provider_from_config(
+        &rate,
+        &kinds,
+        &*creds,
+        &cfg,
+        false,
+        AiProviderBuildPurpose::Chat,
+        &[],
+    )
+    .map(|_| ())
+    .unwrap();
+    assert_eq!(creds.get_calls(), 0, "sync builder reads no credential");
+
+    crate::ai_provider_factory::build_ai_provider_from_config_async(
+        &rate,
+        &kinds,
+        creds.clone(),
+        &cfg,
+        false,
+        AiProviderBuildPurpose::Chat,
+        &[],
+    )
+    .await
+    .map(|_| ())
+    .unwrap();
+    assert_eq!(creds.get_calls(), 0, "async builder reads no credential");
+    assert_eq!(acme.builds.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn test_update_cannot_switch_between_builtin_and_extension() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = InMemoryCredentialStore::new();
+    let kinds = registry(&Acme::arc(false));
+    let id = add(
+        &store,
+        &creds,
+        &kinds,
+        input("acme", serde_json::json!({"region": "eu"}), ""),
+    )
+    .await
+    .unwrap();
+    let mut to_builtin = input("acme", serde_json::json!({}), "k");
+    to_builtin.provider_type = ProviderType::Ollama;
+    to_builtin.extension_kind = None;
+    to_builtin.extension_settings = None;
+    let err = update(&store, &creds, &kinds, id, to_builtin)
+        .await
+        .unwrap_err();
+    assert_eq!(code(&err), AI_PROVIDER_EXTENSION_INVALID);
+}
+
+struct CountingDecorator(Arc<std::sync::Mutex<Vec<String>>>);
+impl crate::ai_provider_decorator::AiProviderDecorator for CountingDecorator {
+    fn decorate(
+        &self,
+        info: &crate::ai_provider_decorator::AiProviderInfo,
+        provider: Box<dyn AiProvider>,
+    ) -> Box<dyn AiProvider> {
+        self.0.lock().unwrap().push(info.base_url.clone());
+        provider
+    }
+}
+
+#[tokio::test]
+async fn test_decorators_run_for_extension_providers() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = InMemoryCredentialStore::new();
+    let kinds = registry(&Acme::arc(false));
+    let id = add(
+        &store,
+        &creds,
+        &kinds,
+        input("acme", serde_json::json!({"region": "eu"}), ""),
+    )
+    .await
+    .unwrap();
+    let cfg = store.get(&id).await.unwrap();
+    let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let deco: Arc<dyn crate::ai_provider_decorator::AiProviderDecorator> =
+        Arc::new(CountingDecorator(log.clone()));
+    build_ai_provider_from_config(
+        &RateLimitRegistry::new(),
+        &kinds,
+        &creds,
+        &cfg,
+        false,
+        AiProviderBuildPurpose::Notes,
+        &[deco],
+    )
+    .unwrap();
+    assert_eq!(*log.lock().unwrap(), vec!["extension:acme".to_string()]);
+}

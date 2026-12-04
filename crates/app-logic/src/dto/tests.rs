@@ -384,6 +384,8 @@ fn ai_provider_config_input(api_key: &str, base_url: Option<&str>) -> AiProvider
         attestation_url: None,
         max_tokens_override: None,
         web_research_enabled: true,
+        extension_kind: None,
+        extension_settings: None,
     }
 }
 
@@ -480,6 +482,9 @@ fn ai_provider_config_dto_serializes_without_any_key_field() {
         attestation_url: None,
         max_tokens_override: None,
         web_research_enabled: true,
+        extension_kind: None,
+        extension_settings: None,
+        available: true,
     };
     let json = serde_json::to_value(&dto).unwrap();
     let keys: Vec<String> = json.as_object().unwrap().keys().cloned().collect();

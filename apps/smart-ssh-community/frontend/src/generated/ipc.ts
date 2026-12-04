@@ -26,9 +26,9 @@ export type AiAction = { "SuggestCommand": { command: string, } } | { "ProposeNo
 
 export type AiBudgetWaitingPayload = { sessionId: string, waitSeconds: number, };
 
-export type AiProviderConfigDto = { id: ProviderId, providerType: ProviderType, displayName: string, baseUrl: string | null, model: string, supportsNativeToolCalling: boolean, isActive: boolean, extraHeaders: Array<[string, string]>, attestationUrl: string | null, maxTokensOverride: number | null, webResearchEnabled: boolean, };
+export type AiProviderConfigDto = { id: ProviderId, providerType: ProviderType, displayName: string, baseUrl: string | null, model: string, supportsNativeToolCalling: boolean, isActive: boolean, extraHeaders: Array<[string, string]>, attestationUrl: string | null, maxTokensOverride: number | null, webResearchEnabled: boolean, extensionKind: string | null, extensionSettings: unknown | null, available: boolean, };
 
-export type AiProviderConfigInput = { providerType: ProviderType, displayName: string, baseUrl: string | null, model: string, supportsNativeToolCalling: boolean, apiKey: string, extraHeaders: Array<[string, string]>, attestationUrl: string | null, maxTokensOverride: number | null, webResearchEnabled: boolean, };
+export type AiProviderConfigInput = { providerType: ProviderType, displayName: string, baseUrl: string | null, model: string, supportsNativeToolCalling: boolean, apiKey: string, extraHeaders: Array<[string, string]>, attestationUrl: string | null, maxTokensOverride: number | null, webResearchEnabled: boolean, extensionKind: string | null, extensionSettings: unknown | null, };
 
 export type AppInfoDto = { version: string, commitHash: string, versionDisplay: string, edition: string, buildType: BuildType, dataDir: string | null, dataDirDisplay: string | null, settingsStorePath: string | null, };
 
@@ -232,7 +232,7 @@ export type PostIngestPolicy = "strict" | "balanced" | "standard";
 
 export type ProviderId = string;
 
-export type ProviderType = "openai" | "anthropic" | "generic_openai_compatible" | "ollama";
+export type ProviderType = "openai" | "anthropic" | "generic_openai_compatible" | "ollama" | "extension";
 
 export type QuestionOptionDto = { label: string, description: string | null, };
 
