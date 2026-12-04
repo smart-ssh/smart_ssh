@@ -353,6 +353,21 @@ impl McpExtension for Panicker {
     }
 }
 
+/// Signals that `on_command_approved` was entered, then panics.
+struct SignalingPanicker(Arc<Notify>);
+
+#[async_trait]
+impl McpExtension for SignalingPanicker {
+    async fn on_command_approved(
+        &self,
+        _ctx: McpCallContext,
+        _command: ApprovedCommand,
+    ) -> Option<CallToolResult> {
+        self.0.notify_one();
+        panic!("secret-panic-payload");
+    }
+}
+
 async fn start_set(set: ExtensionSet) -> (mcp_server::McpServerHandle, Client, Arc<Notify>) {
     let finish = Arc::new(Notify::new());
     let backend = Backend {
@@ -388,14 +403,25 @@ async fn start_set(set: ExtensionSet) -> (mcp_server::McpServerHandle, Client, A
 
 #[tokio::test]
 async fn test_panicking_on_command_approved_still_waits_for_core_outcome() {
-    let (handle, client, finish) = start_set(ExtensionSet::new(vec![Arc::new(Panicker)])).await;
+    let entered = Arc::new(Notify::new());
+    let (handle, client, finish) = start_set(ExtensionSet::new(vec![Arc::new(SignalingPanicker(
+        entered.clone(),
+    ))]))
+    .await;
     let call = tokio::spawn({
         let peer = client.peer().clone();
         async move { peer.call_tool(propose("run")).await }
     });
-    tokio::task::yield_now().await;
+    // Release the backend only once the panicking hook has actually run.
+    tokio::time::timeout(Duration::from_secs(20), entered.notified())
+        .await
+        .expect("hook was never entered");
     finish.notify_one();
-    let result = call.await.unwrap().unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(20), call)
+        .await
+        .expect("call hung")
+        .unwrap()
+        .unwrap();
     assert_eq!(text(&result), "finished");
     client.cancel().await.ok();
     handle.shutdown().await;
