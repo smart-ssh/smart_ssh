@@ -15,6 +15,7 @@ use super::*;
 
 const SOURCES: &[&str] = &[
     include_str!("../tests.rs"),
+    include_str!("sudo_options.rs"),
     include_str!("unavailable.rs"),
     include_str!("../adversarial_tests.rs"),
     include_str!("../adversarial_tests/env_assignments.rs"),

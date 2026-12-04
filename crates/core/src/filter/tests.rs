@@ -554,21 +554,6 @@ async fn test_t43_substitution_depth_at_cap_parses_normally() {
     }
 }
 
-#[tokio::test]
-async fn test_sudo_prefix_sets_elevated_flag() {
-    let (elevated, rest) = super::parser::detect_elevation("sudo apt update");
-    assert!(elevated);
-    assert_eq!(rest, "apt update");
-
-    let (elevated_doas, rest_doas) = super::parser::detect_elevation("doas apt update");
-    assert!(elevated_doas);
-    assert_eq!(rest_doas, "apt update");
-
-    let (elevated_none, rest_none) = super::parser::detect_elevation("apt update");
-    assert!(!elevated_none);
-    assert_eq!(rest_none, "apt update");
-}
-
 /// Ergänzt Zeile 2 der Tabelle: die Blacklist lässt sich nicht durch eine
 /// explizite (auch hoch priorisierte) Allow-Regel aushebeln — genau die in
 /// Spec Abschnitt 3.1 verlangte Eigenschaft "unabhängig von Nutzerregeln".
@@ -3173,4 +3158,5 @@ mod non_writing_redirections {
     }
 }
 mod compiled_patterns;
+mod sudo_options;
 mod unavailable;
