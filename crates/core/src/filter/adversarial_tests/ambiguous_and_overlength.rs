@@ -89,7 +89,17 @@ async fn deny_rule_sees_fragments_behind_wrappers_quotes_and_brackets() {
         "ls\u{7}; eval docker rm -f prod",
         "ls\u{7}; trap 'docker rm -f prod' EXIT",
         "ls\u{7}; alias x='docker rm -f prod'",
-        "ls\u{7}; sudo -u \"a;b\" docker rm -f prod",
+        "ls\u{7}; su root -c 'docker rm -f prod'",
+        "ls\u{7}; find . | xargs sh -c 'docker rm -f prod'",
+        "ls\u{7}; bash -lc \"docker rm -f prod\"",
+        "ls\u{7}; bash -c \"X=\\\"1 2\\\" docker rm -f prod\"",
+        "ls\u{7}; perl -e 'docker rm -f prod'",
+        "ls\u{7}; watch -n 5 'docker rm -f prod'",
+        "ls\u{7}; ssh host 'docker rm -f prod'",
+        "ls\u{7}; bash<<<'docker rm -f prod'",
+        "ls\u{7}; (docker rm -f prod)",
+        "ls\u{7}; x=$(docker rm -f prod)",
+        "ls\u{7}; cat <(docker rm -f prod)",
         "ls\u{7}; doc\\\nker rm -f prod",
         "ls\u{7}; docker$(true) rm -f prod",
         "ls\u{7}; docker`true` rm -f prod",
@@ -150,6 +160,12 @@ async fn without_a_hit_ambiguous_and_overlong_commands_stay_confirm() {
                 .map(|i| format!("parameter_number_{i}={i}, "))
                 .collect::<String>()
         ),
+        // Quoted data and prose are not code.
+        format!("echo {pad}; git log --grep='docker build'"),
+        format!("curl -d '{{\"cmd\": \"docker rm\"}}' http://x #{pad}"),
+        "cat <<EOF\nsee (docker docs) for details\nEOF".to_string(),
+        "cat <<EOF > notes.md\nUse \"docker compose up\" to start\nEOF".to_string(),
+        "grep -e 'docker ps' log.txt <<< x".to_string(),
         format!(
             "cat > .env <<EOF\n{}\nEOF",
             (0..40)
@@ -210,5 +226,18 @@ async fn overlong_wrapper_chain_is_denied_only_with_deny_rules() {
     .await;
     assert!(matches!(d, Decision::Deny { .. }), "{d:?}");
     let d = engine(vec![allow_all()]).evaluate(&cmd, &ctx()).await;
+    assert!(matches!(d, Decision::Confirm { .. }), "{d:?}");
+}
+
+/// Known gap (Spec 0002, 4.4): an operator inside a quoted option value cuts
+/// the fragment there, and the quote is not cut again because it opens no
+/// code, so the command behind it is not seen. Contrived; it stays
+/// `Confirm`, as before the fragments.
+#[tokio::test]
+async fn operator_inside_a_quoted_option_value_stays_confirm() {
+    let cmd = "ls\u{7}; sudo -u \"a;b\" docker rm -f prod";
+    let d = engine(vec![allow_all(), deny_docker()])
+        .evaluate(cmd, &ctx())
+        .await;
     assert!(matches!(d, Decision::Confirm { .. }), "{d:?}");
 }
