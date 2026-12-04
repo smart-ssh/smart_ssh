@@ -305,7 +305,7 @@ fn allow_iptables() -> Vec<Rule> {
 }
 
 /// Issue #110: Das Längenlimit zählt Bytes, nicht Zeichen. Ein Kommando mit
-/// Mehrbyte-Zeichen über 4096 Bytes, aber höchstens 4096 Zeichen, ist für
+/// Mehrbyte-Zeichen über dem Limit in Bytes, aber mit weniger Zeichen, ist für
 /// die Filter-Engine zu lang — auch wenn eine Allow-Regel passt. Vorher zählte
 /// die Engine Zeichen und wertete es normal aus (Allow -> `AutoExec`),
 /// während der Risiko-Klassifizierer es schon nicht mehr einstufte.
@@ -325,7 +325,7 @@ async fn test_multibyte_command_over_byte_limit_forces_confirm_despite_allow() {
     );
 }
 
-/// Issue #110: Grenze bei genau 4096 Bytes (mit Mehrbyte-Zeichen). Bis
+/// Issue #110: Grenze bei genau `DEFAULT_MAX_COMMAND_LENGTH` Bytes (mit Mehrbyte-Zeichen). Bis
 /// einschließlich der Grenze werten Filter-Engine **und** Klassifizierer
 /// normal aus, ein Byte darüber geben beide auf — dieselbe Grenze für beide.
 #[tokio::test]

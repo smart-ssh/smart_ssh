@@ -303,7 +303,7 @@ fn test_t43_classify_does_not_crash_on_deeply_nested_command_under_length_cap() 
 
 #[test]
 fn test_classify_yields_no_risk_for_command_just_over_the_length_cap() {
-    let over_cap = "rm -rf / ".repeat(1000);
+    let over_cap = "rm -rf / ".repeat(crate::filter::DEFAULT_MAX_COMMAND_LENGTH / 9 + 1);
     assert!(over_cap.len() > crate::filter::DEFAULT_MAX_COMMAND_LENGTH);
     let a = classify(&over_cap);
     assert_eq!(a.server_risk, RiskLevel::None);

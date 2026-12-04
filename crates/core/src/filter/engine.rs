@@ -17,7 +17,7 @@ use super::types::{
 /// `Confirm` gesetzt, statt es vollständig zu parsen (Spec 0002, Abschnitt
 /// 4.7 und Abschnitt 6, Testfall 11). Über
 /// [`FilterEngine::with_max_command_length`] konfigurierbar.
-pub const DEFAULT_MAX_COMMAND_LENGTH: usize = 4096;
+pub const DEFAULT_MAX_COMMAND_LENGTH: usize = 16384;
 
 /// `true`, wenn `command` das Längenlimit `limit` überschreitet.
 ///

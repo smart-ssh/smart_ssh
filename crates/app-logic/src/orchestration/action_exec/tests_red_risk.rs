@@ -639,7 +639,10 @@ async fn test_t17_multiline_script_with_one_red_line_is_escalated() {
 /// Rot-Glieds bleibt als Tiefenverteidigung und wird unten direkt geprüft.
 fn overlong_multibyte_red_command() -> String {
     // „€" sind 3 Bytes, 1 Zeichen.
-    format!("iptables -F -m comment --comment \"{}\"", "€".repeat(1400))
+    format!(
+        "iptables -F -m comment --comment \"{}\"",
+        "€".repeat(ssh_manager_core::filter::DEFAULT_MAX_COMMAND_LENGTH / 3 + 1)
+    )
 }
 
 /// spec-reviewer-Fund (Runde 1), adversarialer Fall 7: Der Klassifizierer

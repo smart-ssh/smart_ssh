@@ -209,7 +209,7 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Backtick-Expansion, ein Ziel, das keine von stdin lesende Shell ist),
    bleibt es bei `Confirm`.
 7. **Begrenzungen als Absturzschutz.** Vor dem Zerlegen wird die Länge
-   geprüft (Standardgrenze 4096 Bytes). Gemessen wird in Bytes der
+   geprüft (Standardgrenze 16384 Bytes). Gemessen wird in Bytes der
    UTF-8-Kodierung, nicht in Zeichen: Ein Kommando mit Mehrbyte-Zeichen
    (z. B. „€", 3 Bytes) erreicht das Limit mit weniger Zeichen. Alle
    Konsumenten messen gleich, ein Kommando liegt also entweder für alle
