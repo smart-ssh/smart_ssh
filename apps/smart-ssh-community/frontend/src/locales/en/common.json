@@ -530,7 +530,7 @@
     "configuredProvidersTitle": "Configured providers",
     "active": "active",
     "setActive": "Set Active",
-    "unavailableNote": "Unavailable – this provider type is not available here. You can only delete it.",
+    "unavailableNote": "Unavailable – this provider type is not part of this installation. You can only delete it.",
     "addProvider": "Add Provider",
     "editProvider": "Edit provider",
     "apiKeyUnchangedPlaceholder": "Unchanged – enter a new key to replace it",

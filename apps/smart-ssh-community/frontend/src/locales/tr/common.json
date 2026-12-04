@@ -530,7 +530,7 @@
     "configuredProvidersTitle": "Yapılandırılmış sağlayıcılar",
     "active": "etkin",
     "setActive": "Etkin yap",
-    "unavailableNote": "Kullanılamıyor – bu sağlayıcı türü burada kullanılamıyor. Yalnızca silebilirsiniz.",
+    "unavailableNote": "Kullanılamıyor – bu sağlayıcı türü bu kurulumun parçası değil. Yalnızca silebilirsiniz.",
     "addProvider": "Sağlayıcı ekle",
     "editProvider": "Sağlayıcıyı düzenle",
     "apiKeyUnchangedPlaceholder": "Değişmedi – değiştirmek için yeni bir anahtar girin",

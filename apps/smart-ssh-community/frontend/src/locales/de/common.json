@@ -530,7 +530,7 @@
     "configuredProvidersTitle": "Konfigurierte Provider",
     "active": "aktiv",
     "setActive": "Aktiv setzen",
-    "unavailableNote": "Nicht verfügbar – dieser Anbietertyp ist hier nicht verfügbar. Du kannst ihn nur löschen.",
+    "unavailableNote": "Nicht verfügbar – dieser Provider-Typ gehört nicht zu dieser Installation. Du kannst den Eintrag nur löschen.",
     "addProvider": "Provider hinzufügen",
     "editProvider": "Provider bearbeiten",
     "apiKeyUnchangedPlaceholder": "Unverändert – neuen Key eingeben, um ihn zu ersetzen",

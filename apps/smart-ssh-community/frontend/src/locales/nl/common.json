@@ -530,7 +530,7 @@
     "configuredProvidersTitle": "Ingestelde providers",
     "active": "actief",
     "setActive": "Actief maken",
-    "unavailableNote": "Niet beschikbaar – dit providertype is hier niet beschikbaar. Je kunt het alleen verwijderen.",
+    "unavailableNote": "Niet beschikbaar – dit providertype maakt geen deel uit van deze installatie. Je kunt het alleen verwijderen.",
     "addProvider": "Provider toevoegen",
     "editProvider": "Provider bewerken",
     "apiKeyUnchangedPlaceholder": "Ongewijzigd – voer een nieuwe sleutel in om te vervangen",

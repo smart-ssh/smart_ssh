@@ -532,7 +532,7 @@
     "configuredProvidersTitle": "Provedores configurados",
     "active": "ativo",
     "setActive": "Definir como ativo",
-    "unavailableNote": "Indisponível – este tipo de provedor não está disponível aqui. Você só pode excluí-lo.",
+    "unavailableNote": "Indisponível – este tipo de provedor não faz parte desta instalação. Você só pode excluí-lo.",
     "addProvider": "Adicionar provedor",
     "editProvider": "Editar provedor",
     "apiKeyUnchangedPlaceholder": "Inalterada – insira uma nova chave para substituí-la",

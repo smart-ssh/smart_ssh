@@ -3,7 +3,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addAiProvider, deleteAiProvider, listAiProviders, updateAiProvider } from "../api/api";
+import { addAiProvider, deleteAiProvider, listAiProviders, testAiProviderCredentials, updateAiProvider } from "../api/api";
 import type { AiProviderConfigDto } from "../api/types";
 import { resetRegistryForTests, registerAiProviderKind } from "../extensions/registry";
 import type { AiProviderKindContribution } from "../extensions/registry";
@@ -149,6 +149,20 @@ describe("registered AI provider kinds", () => {
     const dialog = await openAddDialog();
     fireEvent.change(within(dialog).getByLabelText("Typ"), { target: { value: "extension:acme" } });
     expect(within(dialog).getByLabelText("API-Key")).toBeInTheDocument();
+  });
+
+  it("offers the credential test for a kind without a key and sends the kind's settings", async () => {
+    vi.mocked(testAiProviderCredentials).mockResolvedValue({ kind: "valid" });
+    registerAiProviderKind(kind());
+    const dialog = await openAddDialog();
+    fireEvent.change(within(dialog).getByLabelText("Typ"), { target: { value: "extension:acme" } });
+    const button = within(dialog).getByRole("button", { name: "Zugangsdaten testen" });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() => expect(testAiProviderCredentials).toHaveBeenCalledTimes(1));
+    expect(testAiProviderCredentials).toHaveBeenCalledWith(
+      expect.objectContaining({ providerType: "extension", extensionKind: "acme", extensionSettings: { region: "eu" } }),
+    );
   });
 
   it("blocks saving while the form reports invalid settings", async () => {

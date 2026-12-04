@@ -12,7 +12,7 @@ installFakeBackend(fixture);
 // Test hook: lets a spec register extension actions the way an edition would.
 const { createElement } = await import("react");
 const registry = await import("../../src/extensions/registry");
-const { registerComposerAction, registerDocumentAction, registerManageView, registerServerFormSection, registerGroupFormSection, registerSettingsSection } = registry;
+const { registerComposerAction, registerDocumentAction, registerManageView, registerServerFormSection, registerGroupFormSection, registerSettingsSection, registerAiProviderKind } = registry;
 // A settings section with a wide, unbreakable line and an action, as an edition might add.
 const registerTestSettingsSection = (id: string, label: string) =>
   registerSettingsSection({
@@ -26,7 +26,29 @@ const registerTestSettingsSection = (id: string, label: string) =>
         createElement("button", { type: "button", className: "rounded border px-3 py-1 text-fg" }, "Extension action"),
       ),
   });
+// An AI provider kind with a one-field form, as an embedding application might contribute.
+const registerTestAiProviderKind = (id: string, label: string) =>
+  registerAiProviderKind({
+    id,
+    label,
+    description: "Hosted by the embedding application",
+    needsCredential: false,
+    defaultSettings: { region: "eu" },
+    SettingsForm: ({ settings, onChange }) =>
+      createElement(
+        "label",
+        { className: "block text-sm text-fg-muted" },
+        "Region",
+        createElement("input", {
+          className: "mt-1 block w-full rounded border px-2 py-1 text-fg",
+          value: (settings as { region: string }).region,
+          onChange: (e: { target: { value: string } }) =>
+            onChange({ region: e.target.value }, e.target.value !== ""),
+        }),
+      ),
+  });
 (window as unknown as { __e2eExtensions: unknown }).__e2eExtensions = {
+  registerTestAiProviderKind,
   registerComposerAction,
   registerDocumentAction,
   registerManageView,

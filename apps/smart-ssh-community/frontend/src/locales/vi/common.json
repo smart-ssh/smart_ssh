@@ -528,7 +528,7 @@
     "configuredProvidersTitle": "Các nhà cung cấp đã cấu hình",
     "active": "đang dùng",
     "setActive": "Đặt làm đang dùng",
-    "unavailableNote": "Không khả dụng – loại nhà cung cấp này không khả dụng ở đây. Bạn chỉ có thể xóa nó.",
+    "unavailableNote": "Không khả dụng – loại nhà cung cấp này không thuộc bản cài đặt này. Bạn chỉ có thể xóa nó.",
     "addProvider": "Thêm nhà cung cấp",
     "editProvider": "Sửa nhà cung cấp",
     "apiKeyUnchangedPlaceholder": "Không đổi – nhập khóa mới để thay thế",

@@ -20,6 +20,7 @@ import {
   type ProviderType,
   type TestAiProviderCredentialsResult,
   needsBaseUrl,
+  supportsExtraHeaders,
   supportsModelDiscovery,
   supportsWebResearch,
 } from "../api/types";
@@ -182,6 +183,16 @@ export function AddAiProviderDialog({
     if (!k.gate) return true;
     return entitlements !== null && k.gate(entitlements) !== "hidden";
   });
+
+  // Editing keeps the config's own kind only; adding offers the built-in kinds
+  // followed by the contributed ones.
+  const typeOptions = [
+    ...(editing && isExtension ? [] : PROVIDER_TYPES).map((type) => ({
+      value: type as string,
+      label: providerTypeLabel(t, type, null),
+    })),
+    ...offeredKinds.map((kind) => ({ value: `${EXTENSION_OPTION_PREFIX}${kind.id}`, label: kind.label })),
+  ];
 
   const handleTypeChange = (value: string) => {
     setCredentialTestResult(null);
@@ -403,14 +414,9 @@ export function AddAiProviderDialog({
               onChange={(e) => handleTypeChange(e.target.value)}
               className={`w-full ${FIELD_CLASS}`}
             >
-              {(editing && isExtension ? [] : PROVIDER_TYPES).map((type) => (
-                <option key={type} value={type}>
-                  {providerTypeLabel(t, type, null)}
-                </option>
-              ))}
-              {offeredKinds.map((kind) => (
-                <option key={kind.id} value={`${EXTENSION_OPTION_PREFIX}${kind.id}`}>
-                  {kind.label}
+              {typeOptions.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
                 </option>
               ))}
             </select>
@@ -544,7 +550,6 @@ export function AddAiProviderDialog({
           )}
 
           {showApiKey && (
-          <>
           <Field
             label={
               <>
@@ -581,7 +586,6 @@ export function AddAiProviderDialog({
             />
             )}
           </Field>
-          </>
           )}
           {/* Issue #326: eigener Zustand für `AI_AUTH_FAILED` aus der
            * Modellsuche, im selben roten Stil wie das Ergebnis von
@@ -621,7 +625,6 @@ export function AddAiProviderDialog({
            * erreichbar) und demselben Base-URL-Guard wie "Modelle laden" —
            * hier nur visuell (eigene Ergebnis-Box) in die neue Struktur
            * eingebettet, keine funktionale Änderung. */}
-          {!isExtension && (
           <div>
             <Button size="sm"
               onClick={handleTestCredentials}
@@ -637,7 +640,7 @@ export function AddAiProviderDialog({
                 // Spec 0069, Teil B5: bei Ollama ist ein leerer Key kein
                 // Grund zu sperren — "Zugangsdaten testen" ist ohne Key
                 // freigegeben.
-                (!editing && form.providerType !== "ollama" && !form.apiKey.trim()) ||
+                (!editing && showApiKey && form.providerType !== "ollama" && !form.apiKey.trim()) ||
                 (needsBaseUrl(form.providerType) && !form.baseUrl?.trim())
               }
               
@@ -677,7 +680,6 @@ export function AddAiProviderDialog({
               </p>
             )}
           </div>
-          )}
 
           <label className="flex items-center gap-2 text-sm text-fg-muted">
             <input
@@ -726,7 +728,7 @@ export function AddAiProviderDialog({
 
             {showAdvanced && (
               <div className="mt-3 space-y-3 rounded-md border border-surface-raised bg-surface-sunken/30 p-3">
-                {!isExtension && (
+                {supportsExtraHeaders(form.providerType) && (
                 <>
                 <div>
                   <p className="text-sm text-fg-muted">{t("aiProvider.extraHeadersLabel")}</p>

@@ -373,8 +373,8 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
         attestationUrl: provider.attestationUrl,
         maxTokensOverride: provider.maxTokensOverride,
         webResearchEnabled: enabled,
-        extensionKind: provider.extensionKind,
-        extensionSettings: provider.extensionSettings,
+        extensionKind: null,
+        extensionSettings: null,
       });
       reload();
       onProvidersChanged();

@@ -530,7 +530,7 @@
     "configuredProvidersTitle": "Määritetyt palveluntarjoajat",
     "active": "aktiivinen",
     "setActive": "Aseta aktiiviseksi",
-    "unavailableNote": "Ei käytettävissä – tämä palveluntarjoajatyyppi ei ole täällä käytettävissä. Sen voi vain poistaa.",
+    "unavailableNote": "Ei käytettävissä – tämä palveluntarjoajatyyppi ei kuulu tähän asennukseen. Sen voi vain poistaa.",
     "addProvider": "Lisää palveluntarjoaja",
     "editProvider": "Muokkaa palveluntarjoajaa",
     "apiKeyUnchangedPlaceholder": "Ei muutosta – syötä uusi avain korvataksesi sen",

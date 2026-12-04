@@ -528,7 +528,7 @@
     "configuredProvidersTitle": "設定済みのプロバイダー",
     "active": "有効",
     "setActive": "有効にする",
-    "unavailableNote": "利用できません – このプロバイダー種別はここでは利用できません。削除のみ可能です。",
+    "unavailableNote": "利用できません – このプロバイダー種別はこのインストールに含まれていません。削除のみ可能です。",
     "addProvider": "プロバイダーを追加",
     "editProvider": "プロバイダーを編集",
     "apiKeyUnchangedPlaceholder": "変更なし – 置き換えるには新しいキーを入力",
