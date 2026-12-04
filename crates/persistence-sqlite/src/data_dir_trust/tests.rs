@@ -1,8 +1,9 @@
 #[cfg(unix)]
 mod unix {
-    use super::*;
+    use crate::data_dir_trust::*;
     use crate::paths::{resolve_with, DataDirSource};
     use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::path::Path;
 
     fn set_mode(path: &Path, mode: u32) {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
