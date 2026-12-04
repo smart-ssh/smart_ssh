@@ -39,6 +39,7 @@ function expectedKeyPrefix(providerType: ProviderType, baseUrl: string | null): 
     case "generic_openai_compatible":
       return baseUrl?.includes("openrouter.ai") ? "sk-or-" : null;
     case "ollama":
+    case "extension":
       return null;
   }
 }

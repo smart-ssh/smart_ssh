@@ -43,6 +43,10 @@ pub struct ConfirmationRegistry<K, T> {
     /// öffentliche API bleibt davon unberührt.
     pending: Mutex<HashMap<K, (RegistrationGeneration, oneshot::Sender<T>)>>,
     next_generation: AtomicU64,
+    /// Issue #1632: values that arrived for a key before it was registered
+    /// (see [`ConfirmationRegistry::resolve_or_remember`]); delivered by the
+    /// next `register*` of that key.
+    remembered: Mutex<HashMap<K, T>>,
 }
 
 impl<K: Eq + Hash, T> Default for ConfirmationRegistry<K, T> {
@@ -50,6 +54,7 @@ impl<K: Eq + Hash, T> Default for ConfirmationRegistry<K, T> {
         Self {
             pending: Mutex::new(HashMap::new()),
             next_generation: AtomicU64::new(0),
+            remembered: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -75,8 +80,46 @@ impl<K: Eq + Hash, T> ConfirmationRegistry<K, T> {
         let (tx, rx) = oneshot::channel();
         let generation =
             RegistrationGeneration(self.next_generation.fetch_add(1, Ordering::Relaxed));
-        lock_tolerating_poison(&self.pending).insert(key, (generation, tx));
+        // Lock order `pending` → `remembered`, same as `resolve_or_remember`.
+        let mut pending = lock_tolerating_poison(&self.pending);
+        let remembered = lock_tolerating_poison(&self.remembered).remove(&key);
+        if let Some(value) = remembered {
+            // A fresh channel: the receiver is alive, so this cannot fail.
+            // Already resolved, so nothing is left to wait for in `pending`.
+            let _ = tx.send(value);
+            return (generation, rx);
+        }
+        pending.insert(key, (generation, tx));
         (generation, rx)
+    }
+
+    /// Like [`Self::resolve`], but when nothing is registered for `key` yet,
+    /// the value is kept and handed to the next registration of `key`
+    /// (issue #1632: a cancel between approval and the start of the command
+    /// must not get lost). Returns whether it was delivered right away.
+    pub fn resolve_or_remember(&self, key: K, value: T) -> bool {
+        let mut pending = lock_tolerating_poison(&self.pending);
+        if let Some((_, sender)) = pending.remove(&key) {
+            return sender.send(value).is_ok();
+        }
+        // Held while `pending` is locked, so a concurrent `register` either
+        // sees the value or is seen by the `pending` lookup above.
+        lock_tolerating_poison(&self.remembered).insert(key, value);
+        false
+    }
+
+    /// Drops a value kept by [`Self::resolve_or_remember`] that no registration
+    /// will ever pick up (issue #1652: the action ended without registering).
+    /// Lock order `pending` → `remembered`, like the other methods.
+    pub fn forget(&self, key: &K) {
+        let _pending = lock_tolerating_poison(&self.pending);
+        lock_tolerating_poison(&self.remembered).remove(key);
+    }
+
+    /// Number of values kept for a later registration (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn remembered_len(&self) -> usize {
+        lock_tolerating_poison(&self.remembered).len()
     }
 
     /// Löst die wartende Bestätigung für `key` auf. Fehler, falls keine
@@ -182,6 +225,20 @@ pub fn resolve_action_confirmation(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue #1632: a value sent before the registration reaches it.
+    #[test]
+    fn test_resolve_or_remember_before_and_after_registration() {
+        let registry: ConfirmationRegistry<u8, ()> = ConfirmationRegistry::new();
+        assert!(!registry.resolve_or_remember(1, ()));
+        let mut early = registry.register(1);
+        assert!(early.try_recv().is_ok(), "remembered value delivered");
+        let mut later = registry.register(2);
+        assert!(registry.resolve_or_remember(2, ()));
+        assert!(later.try_recv().is_ok());
+        let mut other = registry.register(3);
+        assert!(other.try_recv().is_err(), "nothing remembered for key 3");
+    }
 
     /// Spec 0068, Teil 5b — die bekannte Falle: gibt ein ALTER Wartender
     /// auf, nachdem derselbe Schlüssel neu registriert wurde, darf sein

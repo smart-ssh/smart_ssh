@@ -521,7 +521,8 @@
     },
     "confirmClosePending": "En bekræftelse afventer stadig for \"{{name}}\". Skal fanen lukkes alligevel? Den ventende handling tæller så som afvist.",
     "pendingBadge": "Afventer",
-    "newConnection": "Ny forbindelse"
+    "newConnection": "Ny forbindelse",
+    "allTabs": "Alle faner"
   },
   "aiProvider": {
     "openLogs": "Åbn diagnoselogfiler i filhåndtering",

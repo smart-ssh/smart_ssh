@@ -291,10 +291,35 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
             ProviderType::from_db_str(&a.provider_type).is_some(),
             "a provider has an unknown type",
         )?;
+        // Issue #1637: an extension config carries its kind and settings; a
+        // kind that needs no credential has none. The kind id may be unknown
+        // to this installation (the row is kept, marked unavailable).
+        let is_extension = a.provider_type == ProviderType::Extension.as_db_str();
         ensure(
-            a.credential_ref == format!("ai-provider:{}", a.id),
-            "a provider refers to a credential of another owner",
+            is_extension == a.extension_kind.is_some()
+                && is_extension == a.extension_settings.is_some(),
+            "a provider has inconsistent extension fields",
         )?;
+        if let Some(kind) = &a.extension_kind {
+            ensure(
+                crate::ai_provider_kind::is_valid_kind_id(kind),
+                "a provider has an invalid extension kind",
+            )?;
+        }
+        if let Some(settings) = &a.extension_settings {
+            text(settings)?;
+            ensure(
+                serde_json::from_str::<serde_json::Value>(settings).is_ok(),
+                "a provider has invalid extension settings",
+            )?;
+        }
+        match &a.credential_ref {
+            Some(r) => ensure(
+                *r == format!("ai-provider:{}", a.id),
+                "a provider refers to a credential of another owner",
+            )?,
+            None => ensure(is_extension, "a provider has no credential reference")?,
+        }
         ensure(
             a.max_tokens_override.is_none_or(|v| v > 0),
             "a provider has an invalid limit",

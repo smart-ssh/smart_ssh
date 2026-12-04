@@ -374,7 +374,14 @@ In short:
   ([Spec 0028](docs/specs/0028-mcp-server-integration.md)). The token is held
   as a secret type and compared in constant time; input types that carry
   secrets have a redacting `Debug`, so they cannot leak through a `?value`
-  log field.
+  log field. An edition may register MCP extensions (extra tools, a handle for
+  approved commands): they run in the app process, never execute anything on
+  a server, never skip the confirmation, and only receive redacted content
+  (live output, final result) and the normalized client name. A client that
+  announces MCP tasks may get a `propose_command` answered with a task by
+  such an extension; the confirmation still decides, nothing runs without
+  approval, and `tasks/get` / `tasks/cancel` only reach tasks created for
+  the same client (other ids give not-found).
 
 This is enforced by tests: the webview's Content Security Policy allows only
 `connect-src 'self' ipc:`, and only an allowlisted crate may depend on an
@@ -410,6 +417,17 @@ the MCP settings) have their own commands
 UI preferences go through one command that accepts only registered keys and
 value shapes and never a security key
 ([`ui_preferences.rs`](crates/app-shell/src/ui_preferences.rs)).
+
+An embedding application can register AI provider kinds (`app_shell::Wiring`,
+[`ai_provider_kind.rs`](crates/app-logic/src/ai_provider_kind.rs)). A kind is
+code of that application and is trusted like the rest of it, but it only builds
+an AI provider: the provider gets the same redacted context as every other one,
+can only propose actions, and everything it proposes goes through the filter
+engine and the confirmation flow. A kind's settings are stored as plain JSON in
+the database, are included in backups and are shown in the interface, so a
+secret must go through the credential instead. Extension configs cannot carry a
+base URL, attestation URL or extra headers. The Community Edition registers no
+kind.
 
 The confirmation boundaries below protect you against the AI and against
 external tools, not against code running in the webview.

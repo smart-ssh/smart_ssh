@@ -521,7 +521,8 @@
     },
     "confirmClosePending": "Voor \"{{name}}\" is nog een bevestiging in behandeling. Het tabblad toch sluiten? De openstaande actie geldt dan als geweigerd.",
     "pendingBadge": "In behandeling",
-    "newConnection": "Nieuwe verbinding"
+    "newConnection": "Nieuwe verbinding",
+    "allTabs": "Alle tabbladen"
   },
   "aiProvider": {
     "openLogs": "Diagnostische logboeken openen in bestandsbeheer",

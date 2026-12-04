@@ -523,7 +523,8 @@
     },
     "confirmClosePending": "Ainda há uma confirmação pendente para \"{{name}}\". Fechar a aba mesmo assim? A ação pendente será considerada rejeitada.",
     "pendingBadge": "Pendente",
-    "newConnection": "Nova conexão"
+    "newConnection": "Nova conexão",
+    "allTabs": "Todas as abas"
   },
   "aiProvider": {
     "openLogs": "Abrir logs de diagnóstico no gerenciador de arquivos",

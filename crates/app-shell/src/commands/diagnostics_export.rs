@@ -292,6 +292,10 @@ pub async fn generate_diagnostics_bundle<R: tauri::Runtime>(
                     max_tokens_override: _,
                     // Issue #162: ebenfalls nicht Diagnose-relevant.
                     web_research_enabled: _,
+                    // Issue #1637: the kind id and its settings are the
+                    // embedding application's data, not diagnostics.
+                    extension_kind: _,
+                    extension_settings: _,
                     created_at: _,
                     updated_at: _,
                 } = config;

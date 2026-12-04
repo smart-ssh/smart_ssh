@@ -1,0 +1,178 @@
+//! Create/update/delete/list of AI provider configs, including the ones of
+//! kinds contributed by the embedding application (issue #1637). The Tauri
+//! commands in `app_shell::commands::ai_providers` are thin wrappers around
+//! these functions, which take the stores explicitly so they can be tested.
+
+use persistence_sqlite::{AiProviderConfig, SqliteAiProviderStore};
+use secrecy::SecretString;
+use ssh_manager_core::ai::{ProviderId, ProviderType};
+use ssh_manager_core::profiles::CredentialStore;
+
+use crate::ai_provider_kind::AiProviderKindRegistry;
+use crate::dto::{credential_ref_for, AiProviderConfigDto, AiProviderConfigInput};
+use crate::error::{
+    secret_store_error, CommandError, CommandResult, ResultCodeExt, StoreResultExt,
+};
+
+/// The config names a kind this installation does not register.
+pub const AI_PROVIDER_KIND_UNKNOWN: &str = "AI_PROVIDER_KIND_UNKNOWN";
+/// The kind rejected the settings; the message is the kind's own.
+pub const AI_PROVIDER_SETTINGS_INVALID: &str = "AI_PROVIDER_SETTINGS_INVALID";
+/// Extension fields on a built-in config, or a change this config cannot take.
+pub const AI_PROVIDER_EXTENSION_INVALID: &str = "AI_PROVIDER_EXTENSION_INVALID";
+
+/// Validates the extension part of `input` and returns whether the stored
+/// config has a credential: always for the built-in kinds, for an extension
+/// config when its kind needs one.
+pub fn validate_input(
+    kinds: &AiProviderKindRegistry,
+    input: &AiProviderConfigInput,
+) -> CommandResult<bool> {
+    if input.provider_type != ProviderType::Extension {
+        if input.extension_kind.is_some() || input.extension_settings.is_some() {
+            return Err(CommandError::with_code(
+                "Extension fields are only allowed for extension providers",
+                AI_PROVIDER_EXTENSION_INVALID,
+            ));
+        }
+        return Ok(true);
+    }
+    // An extension config never talks to an endpoint of its own: these
+    // fields belong to the built-in kinds (the kind's settings carry what it
+    // needs), and `discover_models`/`fetch_attestation_info` must never find
+    // an URL to call.
+    if input.base_url.is_some()
+        || input.attestation_url.is_some()
+        || !input.extra_headers.is_empty()
+    {
+        return Err(CommandError::with_code(
+            "Base URL, attestation URL and extra headers are not used by extension providers",
+            AI_PROVIDER_EXTENSION_INVALID,
+        ));
+    }
+    let kind_id = input.extension_kind.as_deref().unwrap_or("");
+    let kind = kinds.get(kind_id).ok_or_else(|| {
+        CommandError::with_code(
+            format!("Unknown AI provider kind '{kind_id}'"),
+            AI_PROVIDER_KIND_UNKNOWN,
+        )
+    })?;
+    let settings = input.extension_settings.as_ref().ok_or_else(|| {
+        CommandError::with_code(
+            "Settings are required for an extension provider",
+            AI_PROVIDER_SETTINGS_INVALID,
+        )
+    })?;
+    kind.validate_settings(settings)
+        .or_code(AI_PROVIDER_SETTINGS_INVALID)?;
+    Ok(kind.needs_credential())
+}
+
+pub async fn list(
+    store: &SqliteAiProviderStore,
+    kinds: &AiProviderKindRegistry,
+) -> CommandResult<Vec<AiProviderConfigDto>> {
+    let configs = store.list().await.store_err()?;
+    Ok(configs
+        .iter()
+        .map(|c| AiProviderConfigDto::from(c).with_availability(kinds))
+        .collect())
+}
+
+pub async fn add(
+    store: &SqliteAiProviderStore,
+    credentials: &(dyn CredentialStore + Sync),
+    kinds: &AiProviderKindRegistry,
+    config: AiProviderConfigInput,
+) -> CommandResult<ProviderId> {
+    let config = config.trimmed();
+    config
+        .validate_max_tokens_override()
+        .or_code("AI_MAX_TOKENS_OVERRIDE_INVALID")?;
+    let has_credential = validate_input(kinds, &config)?;
+    if has_credential
+        && config.provider_type == ProviderType::Extension
+        && config.api_key.is_empty()
+    {
+        return Err(CommandError::with_code(
+            "API key required",
+            "AI_API_KEY_REQUIRED",
+        ));
+    }
+    let id = ProviderId::new();
+    let credential_ref = credential_ref_for(id);
+    if has_credential {
+        credentials
+            .set(&credential_ref, SecretString::from(config.api_key.clone()))
+            .map_err(secret_store_error)?;
+    }
+    let new_config = config.into_new_config_with_credential(id, has_credential);
+    if let Err(err) = store.create(&new_config).await {
+        // Best effort: do not leave an orphaned credential behind; the
+        // database error is the one worth reporting.
+        if has_credential {
+            let _ = credentials.delete(&credential_ref);
+        }
+        return Err(CommandError::from(err));
+    }
+    Ok(id)
+}
+
+pub async fn update(
+    store: &SqliteAiProviderStore,
+    credentials: &(dyn CredentialStore + Sync),
+    kinds: &AiProviderKindRegistry,
+    id: ProviderId,
+    config: AiProviderConfigInput,
+) -> CommandResult<()> {
+    let config = config.trimmed();
+    config
+        .validate_max_tokens_override()
+        .or_code("AI_MAX_TOKENS_OVERRIDE_INVALID")?;
+    let has_credential = validate_input(kinds, &config)?;
+    let existing = store.get(&id).await.store_err()?;
+    // The credential reference never changes after creation: a config cannot
+    // move between built-in and extension, nor to a kind that needs a
+    // credential when it has none.
+    let is_extension = config.provider_type == ProviderType::Extension;
+    let was_extension = existing.provider_type == ProviderType::Extension;
+    if is_extension != was_extension || (existing.credential_ref.is_none() && has_credential) {
+        return Err(CommandError::with_code(
+            "This provider cannot be changed to that kind; add a new provider instead",
+            AI_PROVIDER_EXTENSION_INVALID,
+        ));
+    }
+    let api_key = config.api_key.clone();
+    store
+        .update_fields(&config.into_update(id))
+        .await
+        .store_err()?;
+    if !api_key.is_empty() && has_credential {
+        credentials
+            .set(&credential_ref_for(id), SecretString::from(api_key))
+            .map_err(secret_store_error)?;
+    }
+    Ok(())
+}
+
+/// Also works for a config whose extension kind is not registered.
+pub async fn delete(
+    store: &SqliteAiProviderStore,
+    credentials: &(dyn CredentialStore + Sync),
+    id: ProviderId,
+) -> CommandResult<()> {
+    let existing: AiProviderConfig = store.get(&id).await.store_err()?;
+    if existing.is_active {
+        return Err(
+            persistence_sqlite::AiProviderStoreError::ActiveProviderDeletionForbidden(id).into(),
+        );
+    }
+    if let Some(r) = &existing.credential_ref {
+        credentials.delete(r).map_err(secret_store_error)?;
+    }
+    store.delete(&id).await.store_err()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

@@ -59,9 +59,11 @@ pub enum ActionOutcome {
     /// Datei-Inhalt, Schreib-Zusammenfassung, Notiz-Zusammenfassung — je
     /// nach `AiAction`-Variante).
     Approved { summary: String },
-    /// Vom Nutzer abgelehnt oder von der Filter-Engine automatisch
-    /// blockiert (`Decision::Deny`).
+    /// Vom Nutzer abgelehnt.
     Rejected { reason: String },
+    /// Von der Filter-Engine automatisch blockiert (`Decision::Deny`); der
+    /// Nutzer wurde nicht gefragt (issue #1633).
+    Denied { reason: String },
     /// Genehmigt, aber die eigentliche Ausführung ist fehlgeschlagen (z. B.
     /// SFTP-Fehler, SSH-Verbindungsfehler).
     Failed { message: String },
@@ -83,6 +85,7 @@ impl ActionOutcome {
         match self {
             ActionOutcome::Approved { .. } => "approved",
             ActionOutcome::Rejected { .. } => "rejected",
+            ActionOutcome::Denied { .. } => "denied",
             ActionOutcome::Failed { .. } => "failed",
         }
     }
@@ -93,17 +96,13 @@ impl ActionOutcome {
     pub fn text_len(&self) -> usize {
         match self {
             ActionOutcome::Approved { summary } => summary.chars().count(),
-            ActionOutcome::Rejected { reason } => reason.chars().count(),
+            ActionOutcome::Rejected { reason } | ActionOutcome::Denied { reason } => {
+                reason.chars().count()
+            }
             ActionOutcome::Failed { message } => message.chars().count(),
         }
     }
 }
-
-/// Fires once when the user approved the action and execution starts
-/// (issue #1630). `tool_server.rs` stops the confirmation timeout on it; the
-/// signal is never sent for a rejection, a filter `Deny` or a failure before
-/// execution (the outcome follows immediately there).
-pub type ApprovalSignal = tokio::sync::oneshot::Sender<()>;
 
 /// Schnittstelle, die `crates/app-shell` implementiert, um MCP-Tool-Calls an
 /// die reale App-Logik anzubinden (Session-Verwaltung, Filter-Engine,
@@ -145,8 +144,16 @@ pub trait McpBackend: Send + Sync + 'static {
         server_id: ServerId,
         action: AiAction,
         client_name: Option<String>,
-        approved: ApprovalSignal,
+        approved: crate::extension::ApprovalSignal,
     ) -> Result<ActionOutcome, LookupError>;
+
+    /// The client name as the app keys its MCP sessions (Spec 0104): trimmed
+    /// and shortened. The default trims only; the app overrides it.
+    fn normalize_client_name(&self, raw: Option<&str>) -> Option<String> {
+        raw.map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(str::to_string)
+    }
 
     /// Issue #881: starts the task that runs one `propose_action` call, so
     /// the application owns it (cancelled at app exit) instead of a bare

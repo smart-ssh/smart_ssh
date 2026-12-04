@@ -89,6 +89,7 @@ mod fixture {
             ai_usage_observers: Default::default(),
             activity: Default::default(),
             ai_provider_decorators: Default::default(),
+            ai_provider_kinds: Default::default(),
         };
         (state, db)
     }
