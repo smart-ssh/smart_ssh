@@ -1,5 +1,3 @@
-use super::*;
-
 #[cfg(unix)]
 mod unix {
     use super::*;
@@ -150,7 +148,6 @@ mod unix {
 
 #[cfg(windows)]
 mod windows {
-    use super::*;
     use crate::paths::resolve_with;
 
     #[test]
