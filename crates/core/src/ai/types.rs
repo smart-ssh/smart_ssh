@@ -1151,4 +1151,4 @@ impl AiError {
 impl std::error::Error for AiError {}
 
 #[cfg(test)]
-mod ai_error_code_tests;
+mod tests_ai_error_code;

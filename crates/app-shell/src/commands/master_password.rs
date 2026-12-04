@@ -1190,7 +1190,6 @@ mod tests {
         let wrapping = master_password::wrapping_file_path(&db_path);
         let gate = StartupGate::new(false);
         let pending = pending_for(db_path.clone());
-
         // Keine Datei: Schlüsselbund-Modus.
         let state = startup_state(&gate, &pending);
         assert_eq!(state.screen, "setUpMasterPassword");
