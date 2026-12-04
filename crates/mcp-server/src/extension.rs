@@ -533,9 +533,9 @@ impl ExtensionSet {
         pending: &PendingCommand,
     ) -> Option<Task> {
         for ext in &self.extensions {
-            let hook = ext.answer_as_task(ctx.clone(), pending.clone());
+            let hook = contain_panic(ext.answer_as_task(ctx.clone(), pending.clone()));
             match tokio::time::timeout(HOOK_TIMEOUT, hook).await {
-                Ok(Some(answer)) => {
+                Ok(Ok(Some(answer))) => {
                     let id = answer.task.task_id.clone();
                     let mut tasks = lock_tolerating_poison(&self.tasks);
                     if tasks.contains_key(&id) {
@@ -555,7 +555,11 @@ impl ExtensionSet {
                     );
                     return Some(answer.task);
                 }
-                Ok(None) => {}
+                Ok(Ok(None)) => {}
+                // A panic counts like `None`; the next extension is asked.
+                Ok(Err(HookPanicked)) => {
+                    tracing::warn!(origin = "mcp", "mcp extension panicked in answer_as_task")
+                }
                 Err(_) => tracing::warn!(
                     origin = "mcp",
                     "mcp extension did not answer answer_as_task in time"
@@ -590,8 +594,13 @@ impl ExtensionSet {
         task_id: &str,
     ) -> Option<DetailedTask> {
         let (ext, ctx) = self.task_owner(caller, task_id)?;
-        match tokio::time::timeout(HOOK_TIMEOUT, ext.task_status(ctx, task_id)).await {
-            Ok(status) => status,
+        match tokio::time::timeout(HOOK_TIMEOUT, contain_panic(ext.task_status(ctx, task_id))).await
+        {
+            Ok(Ok(status)) => status,
+            Ok(Err(HookPanicked)) => {
+                tracing::warn!(origin = "mcp", "mcp extension panicked in task_status");
+                None
+            }
             Err(_) => {
                 tracing::warn!(
                     origin = "mcp",
@@ -607,8 +616,13 @@ impl ExtensionSet {
         let Some((ext, ctx)) = self.task_owner(caller, task_id) else {
             return false;
         };
-        match tokio::time::timeout(HOOK_TIMEOUT, ext.cancel_task(ctx, task_id)).await {
-            Ok(found) => found,
+        match tokio::time::timeout(HOOK_TIMEOUT, contain_panic(ext.cancel_task(ctx, task_id))).await
+        {
+            Ok(Ok(found)) => found,
+            Ok(Err(HookPanicked)) => {
+                tracing::warn!(origin = "mcp", "mcp extension panicked in cancel_task");
+                false
+            }
             Err(_) => {
                 tracing::warn!(
                     origin = "mcp",
