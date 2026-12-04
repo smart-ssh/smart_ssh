@@ -243,7 +243,13 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   vom Filter gesperrte oder unentschiedene Aktionen aufgerufen, nur einmal je
   genehmigtem Kommando und nicht für Datei- und Notiz-Aktionen. Das
   Wegwerfen aller Zugriffe bricht das Kommando nicht ab. Eine Erweiterung,
-  die nicht rechtzeitig antwortet, zählt als „keine Antwort".
+  die nicht rechtzeitig antwortet, zählt als „keine Antwort". Die Frist gilt
+  je Erweiterung: Ohne eigene Angabe sind es 10 Sekunden; eine Erweiterung kann
+  eine längere Frist angeben (bei jedem Aufruf neu gelesen), höchstens aber
+  10 Minuten – größere Werte werden darauf gekürzt. Nach Ablauf (oder bei
+  einem Absturz) wird das Kommando weder abgebrochen noch genehmigt; der
+  Server wartet wie bisher auf das Ergebnis, im Protokoll steht nur, dass die
+  Erweiterung nicht rechtzeitig geantwortet hat.
 - **Protokollstand und Aufgaben.** Der Server spricht die MCP-Revision
   2026-07-28 und die davor (2025-11-25 und älter); ein Client, der die neue
   Revision verlangt, bekommt sie, ein Client auf der alten Revision arbeitet
