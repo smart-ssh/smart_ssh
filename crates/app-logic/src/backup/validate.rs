@@ -300,6 +300,17 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
                 && is_extension == a.extension_settings.is_some(),
             "a provider has inconsistent extension fields",
         )?;
+        // Same rule as the management path: an extension config has no
+        // endpoint of its own. An unparseable header column counts as
+        // "has headers" (fail closed).
+        if is_extension {
+            ensure(
+                a.base_url.is_none()
+                    && a.attestation_url.is_none()
+                    && extra_headers_empty(&a.extra_headers),
+                "a provider has an endpoint or headers that its type does not use",
+            )?;
+        }
         if let Some(kind) = &a.extension_kind {
             ensure(
                 crate::ai_provider_kind::is_valid_kind_id(kind),
@@ -366,4 +377,17 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
         )?;
     }
     Ok(())
+}
+
+/// True when the stored `extra_headers` column holds no header (empty text,
+/// `[]` or `{}`); anything unparseable is treated as non-empty.
+fn extra_headers_empty(raw: &str) -> bool {
+    if raw.trim().is_empty() {
+        return true;
+    }
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(serde_json::Value::Array(v)) => v.is_empty(),
+        Ok(serde_json::Value::Object(m)) => m.is_empty(),
+        _ => false,
+    }
 }
