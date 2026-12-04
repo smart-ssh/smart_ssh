@@ -287,4 +287,63 @@ mod tests {
         assert_eq!(result.text, full_text);
         assert_eq!(result.action, None);
     }
+
+    // --- Issue #1637: TextActionFallback ------------------------------------
+
+    struct Scripted(
+        std::sync::Mutex<Option<Vec<AiEvent>>>,
+        std::sync::Mutex<Option<String>>,
+    );
+    impl AiProvider for Scripted {
+        fn send(&self, c: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>> {
+            *self.1.lock().unwrap() = Some(c.system_context().to_string());
+            let events = self.0.lock().unwrap().take().unwrap_or_default();
+            Box::pin(futures::stream::iter(events))
+        }
+    }
+
+    async fn run_fallback(events: Vec<AiEvent>) -> (Vec<AiEvent>, String) {
+        let inner = Scripted(std::sync::Mutex::new(Some(events)), Default::default());
+        let wrapper = TextActionFallback::new(inner);
+        let ctx = RedactedContext::for_tests(ssh_manager_core::ai::SessionContext {
+            system_context: "base".into(),
+            history: Vec::new(),
+            available_actions: Vec::new(),
+            max_tokens_hint: None,
+        });
+        let out: Vec<AiEvent> = wrapper.send(ctx).collect().await;
+        let seen = wrapper.inner.1.lock().unwrap().clone().unwrap();
+        (out, seen)
+    }
+
+    const ACTION_TEXT: &str = "Sure.<!--ACTION-->{\"action\": \"suggest_command\", \"parameters\": {\"command\": \"ls\"}}<!--/ACTION-->";
+
+    #[tokio::test]
+    async fn test_text_action_fallback_proposes_action_from_text() {
+        let (out, seen) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT[..10].to_string()),
+            AiEvent::TextDelta(ACTION_TEXT[10..].to_string()),
+            AiEvent::Done,
+        ])
+        .await;
+        assert!(seen.starts_with("base"), "marker format appended: {seen}");
+        assert!(seen.contains("ACTION"));
+        assert!(out.iter().any(|e| matches!(
+            e,
+            AiEvent::ActionProposed(AiAction::SuggestCommand { command }) if command == "ls"
+        )));
+        assert_eq!(out.last(), Some(&AiEvent::Done));
+    }
+
+    /// A refusal never releases an action (issue #647).
+    #[tokio::test]
+    async fn test_text_action_fallback_refused_never_proposes() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT.to_string()),
+            AiEvent::Refused,
+        ])
+        .await;
+        assert!(!out.iter().any(|e| matches!(e, AiEvent::ActionProposed(_))));
+        assert_eq!(out.last(), Some(&AiEvent::Refused));
+    }
 }

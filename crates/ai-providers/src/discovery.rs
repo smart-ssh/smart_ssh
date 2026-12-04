@@ -691,4 +691,13 @@ mod tests {
             "der API-Key darf nicht im Log stehen: {log_text}"
         );
     }
+
+    /// Issue #1637: an extension config never causes an HTTP request.
+    #[tokio::test]
+    async fn test_discover_models_refuses_extension_without_a_request() {
+        let server = MockServer::start().await;
+        let result = discover_models(ProviderType::Extension, &server.uri(), "key", &[]).await;
+        assert!(result.is_err());
+        assert!(server.received_requests().await.unwrap().is_empty());
+    }
 }
