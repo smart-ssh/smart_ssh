@@ -131,7 +131,10 @@ async fn test_add_list_update_activate_delete_extension_config() {
     .await
     .unwrap();
     let cfg = store.get(&id).await.unwrap();
-    assert_eq!(cfg.extension_settings, Some(serde_json::json!({"region": "us"})));
+    assert_eq!(
+        cfg.extension_settings,
+        Some(serde_json::json!({"region": "us"}))
+    );
 
     store.set_active(&id, chrono::Utc::now()).await.unwrap();
     assert!(store.get(&id).await.unwrap().is_active);
@@ -157,9 +160,14 @@ async fn test_invalid_settings_are_rejected_with_the_kinds_message() {
     let store = db.ai_provider_store();
     let creds = InMemoryCredentialStore::new();
     let kinds = registry(&Acme::arc(true));
-    let err = add(&store, &creds, &kinds, input("acme", serde_json::json!({}), "k"))
-        .await
-        .unwrap_err();
+    let err = add(
+        &store,
+        &creds,
+        &kinds,
+        input("acme", serde_json::json!({}), "k"),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(code(&err), AI_PROVIDER_SETTINGS_INVALID);
     assert!(err.message.contains("region is required"));
     assert!(store.list().await.unwrap().is_empty());
@@ -171,9 +179,14 @@ async fn test_unknown_kind_and_foreign_fields_are_rejected() {
     let store = db.ai_provider_store();
     let creds = InMemoryCredentialStore::new();
     let kinds = registry(&Acme::arc(true));
-    let err = add(&store, &creds, &kinds, input("nope", serde_json::json!({}), "k"))
-        .await
-        .unwrap_err();
+    let err = add(
+        &store,
+        &creds,
+        &kinds,
+        input("nope", serde_json::json!({}), "k"),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(code(&err), AI_PROVIDER_KIND_UNKNOWN);
 
     let mut with_url = input("acme", serde_json::json!({"region": "eu"}), "k");
@@ -284,7 +297,9 @@ async fn test_update_cannot_switch_between_builtin_and_extension() {
     to_builtin.provider_type = ProviderType::Ollama;
     to_builtin.extension_kind = None;
     to_builtin.extension_settings = None;
-    let err = update(&store, &creds, &kinds, id, to_builtin).await.unwrap_err();
+    let err = update(&store, &creds, &kinds, id, to_builtin)
+        .await
+        .unwrap_err();
     assert_eq!(code(&err), AI_PROVIDER_EXTENSION_INVALID);
 }
 
