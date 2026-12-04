@@ -3172,4 +3172,5 @@ mod non_writing_redirections {
         assert_deny(&eng.evaluate("rm -rf / 2>/dev/null", &ctx("s", &[])).await);
     }
 }
+mod compiled_patterns;
 mod unavailable;
