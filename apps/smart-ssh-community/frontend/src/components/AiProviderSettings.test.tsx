@@ -479,6 +479,9 @@ function ollamaProvider(
     attestationUrl: null,
     maxTokensOverride: null,
     webResearchEnabled: true,
+    extensionKind: null,
+    extensionSettings: null,
+    available: true,
     ...overrides,
   };
 }
@@ -496,6 +499,9 @@ function activeAnthropicProvider(): AiProviderConfigDto {
     attestationUrl: null,
     maxTokensOverride: null,
     webResearchEnabled: true,
+    extensionKind: null,
+    extensionSettings: null,
+    available: true,
   };
 }
 
@@ -780,6 +786,9 @@ describe("AiProviderSettings form submit activates the first provider (Spec 0069
       attestationUrl: null,
       maxTokensOverride: null,
       webResearchEnabled: true,
+      extensionKind: null,
+      extensionSettings: null,
+      available: true,
       ...overrides,
     };
   }
@@ -1312,6 +1321,9 @@ describe("AiProviderSettings add-provider dialog (issue #603)", () => {
           attestationUrl: null,
           maxTokensOverride: null,
           webResearchEnabled: true,
+          extensionKind: null,
+          extensionSettings: null,
+          available: true,
         },
       ]);
     vi.mocked(addAiProvider).mockResolvedValueOnce("x1");

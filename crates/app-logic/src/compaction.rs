@@ -219,7 +219,6 @@ pub fn model_context_window_tokens(provider_type: ProviderType, model: &str) -> 
                 128_000
             }
         }
-        // Issue #1637: the window of an extension model is unknown here.
         ProviderType::GenericOpenAiCompatible | ProviderType::Ollama | ProviderType::Extension => {
             DEFAULT_CONTEXT_WINDOW_TOKENS
         }
