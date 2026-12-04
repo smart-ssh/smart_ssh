@@ -247,7 +247,13 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   vom Filter gesperrte oder unentschiedene Aktionen aufgerufen, nur einmal je
   genehmigtem Kommando und nicht für Datei- und Notiz-Aktionen. Das
   Wegwerfen aller Zugriffe bricht das Kommando nicht ab. Eine Erweiterung,
-  die nicht rechtzeitig antwortet, zählt als „keine Antwort".
+  die nicht rechtzeitig antwortet, zählt als „keine Antwort". Die Frist gilt
+  je Erweiterung: Ohne eigene Angabe sind es 10 Sekunden; eine Erweiterung kann
+  eine längere Frist angeben (bei jedem Aufruf neu gelesen), höchstens aber
+  10 Minuten – größere Werte werden darauf gekürzt. Nach Ablauf (oder bei
+  einem Absturz) wird das Kommando weder abgebrochen noch genehmigt; der
+  Server wartet wie bisher auf das Ergebnis, im Protokoll steht nur, dass die
+  Erweiterung nicht rechtzeitig geantwortet hat.
 - **Protokollstand und Aufgaben.** Der Server spricht die MCP-Revision
   2026-07-28 und die davor (2025-11-25 und älter); ein Client, der die neue
   Revision verlangt, bekommt sie, ein Client auf der alten Revision arbeitet
@@ -272,7 +278,15 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   hat (Revision 2026-07-28 hat keine Transport-Sitzung; maßgeblich ist der
   Client-Name); eine unbekannte oder fremde ID und eine Aufgabe einer
   geschlossenen MCP-Sitzung (Spec 0104) ergeben den Not-found-Fehler des
-  Protokolls, ohne dass die Erweiterung gefragt wird. Der Server nennt die
+  Protokolls, ohne dass die Erweiterung gefragt wird. Das gilt ebenso für
+  eine Aufgabe, deren Lebensdauer (`ttlMs`, gemessen ab dem Anlegen)
+  abgelaufen ist; eine Aufgabe ohne Lebensdauer bleibt bis zum Schließen der
+  Sitzung bekannt. Abgelaufene Aufgaben werden beim Nachschlagen und beim
+  Anlegen einer neuen Aufgabe vergessen, nicht über einen eigenen Zeitgeber.
+  Genehmigt der Nutzer das Kommando, ohne dass ein Zugriff darauf entsteht
+  (etwa weil es schon ohne Start fertig ist), ist die Entscheidung
+  „abgeschlossen“ und trägt das fertige Ergebnis (geschwärzt und gefenct wie
+  beim eingebauten Tool). Der Server nennt die
   Aufgaben-Erweiterung nur, wenn eine Erweiterung registriert ist. Inhalt,
   den eine Erweiterung in einem Aufgaben-Ergebnis liefert, muss wie bei
   Tools geschwärzt und gefenct sein.
@@ -315,7 +329,8 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   mit einer Aufgabe, bevor der Nutzer entschieden hat; `tasks/get` liefert
   ihren Status, `tasks/cancel` erreicht sie. Ohne Ankündigung wird der Haken
   nicht aufgerufen. Abgelehnt und vom Filter gesperrt lösen die Entscheidung
-  entsprechend auf. Die Aufgaben-ID eines anderen Clients ergibt Not-found.
+  entsprechend auf. Die Aufgaben-ID eines anderen Clients, einer geschlossenen Sitzung oder mit
+  abgelaufener Lebensdauer ergibt Not-found.
 
 ## 11. Grenzen
 

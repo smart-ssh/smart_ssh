@@ -214,13 +214,27 @@ async fn start_server_with(
     Arc<Notify>,
     Arc<Notify>,
 ) {
+    let (handle, addr, finish, gate, _set) = start_server_set(exts, confirm_timeout).await;
+    (handle, addr, finish, gate)
+}
+
+async fn start_server_set(
+    exts: Vec<TaskExt>,
+    confirm_timeout: Duration,
+) -> (
+    mcp_server::McpServerHandle,
+    SocketAddr,
+    Arc<Notify>,
+    Arc<Notify>,
+    Arc<ExtensionSet>,
+) {
     let finish = Arc::new(Notify::new());
     let gate = Arc::new(Notify::new());
-    let set = ExtensionSet::new(
+    let set = Arc::new(ExtensionSet::new(
         exts.into_iter()
             .map(|e| Arc::new(e) as Arc<dyn McpExtension>)
             .collect(),
-    );
+    ));
     let handle = mcp_server::serve_with_extensions(
         McpServerConfig {
             bind_addr: "127.0.0.1:0".parse().unwrap(),
@@ -231,12 +245,12 @@ async fn start_server_with(
             gate: gate.clone(),
         }),
         SharedToken::new("t"),
-        Arc::new(set),
+        set.clone(),
     )
     .await
     .unwrap();
     let addr = handle.local_addr;
-    (handle, addr, finish, gate)
+    (handle, addr, finish, gate, set)
 }
 
 async fn connect(addr: SocketAddr, version: Option<ProtocolVersion>, tasks: bool) -> Client {
@@ -477,6 +491,46 @@ async fn test_task_id_of_another_client_session_is_not_found() {
     handle.shutdown().await;
 }
 
+/// Issue #1660: once the MCP session has closed, the task is gone: not-found
+/// (-32602 for 2026-07-28 peers) and the extension is not asked.
+#[tokio::test]
+async fn test_task_of_a_closed_session_is_not_found_and_the_extension_is_not_called() {
+    let (e, state) = ext(true);
+    let (handle, addr, finish, _gate, set) =
+        start_server_set(vec![e], Duration::from_secs(30)).await;
+    let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
+    let task = task_of(&client, "run").await;
+    client
+        .get_task(GetTaskParams::new(&task.task_id))
+        .await
+        .unwrap();
+    let before = state.lock().unwrap().status_ctx.len();
+    let key = {
+        let st = state.lock().unwrap();
+        st.answer_ctx.last().unwrap().clone()
+    };
+    set.notify_session_closed(&key).await;
+
+    let err = client
+        .get_task(GetTaskParams::new(&task.task_id))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("-32602"), "{err}");
+    let err = client
+        .cancel_task(CancelTaskParams::new(&task.task_id))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("-32602"), "{err}");
+    {
+        let st = state.lock().unwrap();
+        assert_eq!(st.status_ctx.len(), before);
+        assert!(st.cancelled.is_empty());
+    }
+    finish.notify_waiters();
+    client.cancel().await.ok();
+    handle.shutdown().await;
+}
+
 #[tokio::test]
 async fn test_server_negotiates_2026_07_28_and_the_previous_revision() {
     let (handle, addr, _finish) = start_server(None).await;
@@ -578,14 +632,25 @@ async fn test_panicking_task_status_and_cancel_task_are_not_found_and_session_st
     let (handle, addr, _finish) = start_server(Some(e)).await;
     let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
     let task = task_of(&client, "run").await;
-    assert!(client
-        .get_task(GetTaskParams::new(&task.task_id))
-        .await
-        .is_err());
-    assert!(client
-        .cancel_task(CancelTaskParams::new(&task.task_id))
-        .await
-        .is_err());
+    for err in [
+        client
+            .get_task(GetTaskParams::new(&task.task_id))
+            .await
+            .unwrap_err(),
+        client
+            .cancel_task(CancelTaskParams::new(&task.task_id))
+            .await
+            .unwrap_err(),
+    ] {
+        let rmcp::ServiceError::McpError(data) = &err else {
+            panic!("expected an MCP error, got {err:?}");
+        };
+        // `task_not_found()` is RESOURCE_NOT_FOUND; rmcp reports it as
+        // INVALID_PARAMS to peers negotiating 2026-07-28 (SEP-2164).
+        assert_eq!(data.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        assert_eq!(data.message, "task not found");
+        assert!(!format!("{err:?}").contains("secret-panic-payload"));
+    }
     // The session is still usable.
     let tools = client.list_tools(Default::default()).await.unwrap();
     assert!(tools.tools.iter().any(|t| t.name == "propose_command"));

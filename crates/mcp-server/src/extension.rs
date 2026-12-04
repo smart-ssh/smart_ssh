@@ -26,9 +26,14 @@ use uuid::Uuid;
 /// per second are produced).
 const LIVE_OUTPUT_CAPACITY: usize = 64;
 
-/// Longest an extension may take in `on_command_approved`; the tool call is
-/// answered by the core afterwards as if the hook had returned `None`.
+/// Default for how long an extension may take in `on_command_approved` (see
+/// [`McpExtension::command_hook_timeout`]); after it the tool call is
+/// answered by the core as if the hook had returned `None`.
 const HOOK_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Upper bound for [`McpExtension::command_hook_timeout`]: a larger value is
+/// clamped to it, so a hook can never hold a tool call open indefinitely.
+const MAX_HOOK_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// Longest an extension may take in `on_session_closed` (closing a session
 /// never hangs on it).
@@ -396,6 +401,14 @@ pub trait McpExtension: Send + Sync + 'static {
         None
     }
 
+    /// How long [`Self::on_command_approved`] may take before it counts as
+    /// `None` (the core then waits for the outcome as usual). Default: 10 s.
+    /// Values above 10 minutes are clamped to 10 minutes. Read on every
+    /// call, so it may follow a setting that changes at runtime.
+    fn command_hook_timeout(&self) -> Duration {
+        HOOK_TIMEOUT
+    }
+
     /// Called when `propose_command` is received from a client that
     /// announced the tasks extension (`ctx.tasks_announced()`). `Some`
     /// answers the call at once with that task: the confirmation timeout does
@@ -454,7 +467,8 @@ pub struct ExtensionSet {
     extensions: Vec<Arc<dyn McpExtension>>,
     tools: Vec<(Tool, Arc<dyn McpExtension>)>,
     /// Task id → creator and owning MCP session (issue #1633). Entries go
-    /// when their session closes.
+    /// when their session closes or their `ttlMs` has elapsed (issue #1660;
+    /// checked lazily on lookup and on registration, no timer).
     tasks: Mutex<HashMap<String, TaskOwner>>,
 }
 
@@ -462,6 +476,17 @@ struct TaskOwner {
     ext: Arc<dyn McpExtension>,
     session: McpSessionKey,
     client_name: Option<String>,
+    /// Creation instant and the task's `ttlMs`; `None` ttl: kept until the
+    /// session closes.
+    created: tokio::time::Instant,
+    ttl: Option<Duration>,
+}
+
+impl TaskOwner {
+    fn expired(&self, now: tokio::time::Instant) -> bool {
+        self.ttl
+            .is_some_and(|ttl| now.saturating_duration_since(self.created) >= ttl)
+    }
 }
 
 impl ExtensionSet {
@@ -500,7 +525,8 @@ impl ExtensionSet {
     }
 
     /// The first extension returning `Some` answers; an extension that takes
-    /// longer than [`HOOK_TIMEOUT`] counts as `None`.
+    /// longer than its [`McpExtension::command_hook_timeout`] (default
+    /// [`HOOK_TIMEOUT`], at most [`MAX_HOOK_TIMEOUT`]) counts as `None`.
     pub(crate) async fn on_command_approved(
         &self,
         ctx: &McpCallContext,
@@ -508,7 +534,13 @@ impl ExtensionSet {
     ) -> Option<CallToolResult> {
         for ext in &self.extensions {
             let hook = contain_panic(ext.on_command_approved(ctx.clone(), command.clone()));
-            match tokio::time::timeout(HOOK_TIMEOUT, hook).await {
+            // A panicking accessor falls back to the default limit.
+            let limit = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                ext.command_hook_timeout()
+            }))
+            .unwrap_or(HOOK_TIMEOUT)
+            .min(MAX_HOOK_TIMEOUT);
+            match tokio::time::timeout(limit, hook).await {
                 Ok(Ok(Some(result))) => return Some(result),
                 Ok(Ok(None)) => {}
                 // A panic counts like `None`; never an approval or an answer.
@@ -538,6 +570,8 @@ impl ExtensionSet {
                 Ok(Ok(Some(answer))) => {
                     let id = answer.task.task_id.clone();
                     let mut tasks = lock_tolerating_poison(&self.tasks);
+                    let now = tokio::time::Instant::now();
+                    tasks.retain(|_, owner| !owner.expired(now));
                     if tasks.contains_key(&id) {
                         tracing::warn!(
                             origin = "mcp",
@@ -551,6 +585,8 @@ impl ExtensionSet {
                             ext: ext.clone(),
                             session: ctx.session.clone(),
                             client_name: ctx.client_name.clone(),
+                            created: now,
+                            ttl: answer.task.ttl_ms.map(Duration::from_millis),
                         },
                     );
                     return Some(answer.task);
@@ -577,7 +613,12 @@ impl ExtensionSet {
         caller: &McpCallContext,
         task_id: &str,
     ) -> Option<(Arc<dyn McpExtension>, McpCallContext)> {
-        let tasks = lock_tolerating_poison(&self.tasks);
+        let mut tasks = lock_tolerating_poison(&self.tasks);
+        let now = tokio::time::Instant::now();
+        if tasks.get(task_id)?.expired(now) {
+            tasks.remove(task_id);
+            return None;
+        }
         let owner = tasks.get(task_id)?;
         if owner.session.client != caller.session.client {
             return None;
@@ -631,6 +672,12 @@ impl ExtensionSet {
                 false
             }
         }
+    }
+
+    /// Number of remembered tasks (tests only).
+    #[cfg(test)]
+    fn task_count(&self) -> usize {
+        lock_tolerating_poison(&self.tasks).len()
     }
 
     /// Tells every extension that the MCP session of `ctx` closed.
@@ -689,5 +736,320 @@ mod tests {
             "{lines:?}"
         );
         assert!(!lines.iter().any(|l| l.contains("secret-panic-payload")));
+    }
+
+    /// Answers every call with a task of the configured ttl and counts the
+    /// get/cancel hooks.
+    struct TtlExt {
+        ttl_ms: Option<u64>,
+        next: std::sync::atomic::AtomicUsize,
+        hook_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait]
+    impl McpExtension for TtlExt {
+        async fn answer_as_task(
+            &self,
+            _ctx: McpCallContext,
+            _pending: PendingCommand,
+        ) -> Option<TaskAnswer> {
+            let n = self.next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut task = Task::new(format!("t{n}"), rmcp::model::TaskStatus::Working, "x", "x");
+            task.ttl_ms = self.ttl_ms;
+            Some(TaskAnswer::new(task))
+        }
+        async fn task_status(&self, _ctx: McpCallContext, task_id: &str) -> Option<DetailedTask> {
+            self.hook_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(DetailedTask::new(
+                Task::new(task_id, rmcp::model::TaskStatus::Working, "x", "x"),
+                rmcp::model::TaskPayload::Working,
+            ))
+        }
+        async fn cancel_task(&self, _ctx: McpCallContext, _task_id: &str) -> bool {
+            self.hook_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            true
+        }
+    }
+
+    fn ttl_set(ttl_ms: Option<u64>) -> (ExtensionSet, Arc<TtlExt>, McpCallContext, PendingCommand) {
+        let ext = Arc::new(TtlExt {
+            ttl_ms,
+            next: Default::default(),
+            hook_calls: Default::default(),
+        });
+        let set = ExtensionSet::new(vec![ext.clone()]);
+        let ctx = McpCallContext::new(McpSessionKey::new(None, Some("c")), Some("c".into()))
+            .with_tasks_announced(true);
+        let (_tx, rx) = watch::channel(None);
+        (set, ext, ctx, PendingCommand::new(rx))
+    }
+
+    fn hook_calls(ext: &TtlExt) -> usize {
+        ext.hook_calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Issue #1660: before the ttl both reach the extension; after it both
+    /// give not-found without asking the extension.
+    #[tokio::test(start_paused = true)]
+    async fn test_task_expires_after_its_ttl_without_asking_the_extension() {
+        let (set, ext, ctx, pending) = ttl_set(Some(1_000));
+        let task = set.answer_as_task(&ctx, &pending).await.unwrap();
+        tokio::time::advance(Duration::from_millis(999)).await;
+        assert!(set.task_status(&ctx, &task.task_id).await.is_some());
+        assert!(set.cancel_task(&ctx, &task.task_id).await);
+        assert_eq!(hook_calls(&ext), 2);
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(set.task_status(&ctx, &task.task_id).await.is_none());
+        assert!(!set.cancel_task(&ctx, &task.task_id).await);
+        assert_eq!(hook_calls(&ext), 2);
+        assert_eq!(set.task_count(), 0);
+    }
+
+    /// Issue #1660: a task without ttl stays until the session closes.
+    #[tokio::test(start_paused = true)]
+    async fn test_task_without_ttl_is_kept() {
+        let (set, _ext, ctx, pending) = ttl_set(None);
+        let task = set.answer_as_task(&ctx, &pending).await.unwrap();
+        tokio::time::advance(Duration::from_secs(365 * 24 * 3600)).await;
+        assert!(set.task_status(&ctx, &task.task_id).await.is_some());
+    }
+
+    /// Issue #1660: registering a new task drops the expired entries.
+    #[tokio::test(start_paused = true)]
+    async fn test_registering_a_task_drops_expired_entries() {
+        let (set, _ext, ctx, pending) = ttl_set(Some(1_000));
+        set.answer_as_task(&ctx, &pending).await.unwrap();
+        set.answer_as_task(&ctx, &pending).await.unwrap();
+        assert_eq!(set.task_count(), 2);
+        tokio::time::advance(Duration::from_millis(1_000)).await;
+        assert_eq!(set.task_count(), 2, "no timer: nothing is swept by itself");
+        set.answer_as_task(&ctx, &pending).await.unwrap();
+        assert_eq!(set.task_count(), 1);
+    }
+
+    /// Answers a task, then panics in `task_status` and `cancel_task`; a
+    /// second one panics in `answer_as_task`.
+    struct TaskPanicker {
+        panic_answer: bool,
+    }
+    #[async_trait]
+    impl McpExtension for TaskPanicker {
+        async fn answer_as_task(
+            &self,
+            _ctx: McpCallContext,
+            _pending: PendingCommand,
+        ) -> Option<TaskAnswer> {
+            if self.panic_answer {
+                panic!("secret-panic-payload");
+            }
+            Some(TaskAnswer::new(Task::new(
+                "t0",
+                rmcp::model::TaskStatus::Working,
+                "x",
+                "x",
+            )))
+        }
+        async fn task_status(&self, _ctx: McpCallContext, _id: &str) -> Option<DetailedTask> {
+            panic!("secret-panic-payload");
+        }
+        async fn cancel_task(&self, _ctx: McpCallContext, _id: &str) -> bool {
+            panic!("secret-panic-payload");
+        }
+    }
+
+    /// Issue #1659: the three task hooks log a warning with origin `mcp`
+    /// when they panic, and never the panic payload.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_task_hook_panics_log_a_warning_without_payload() {
+        let _guard = crate::test_support::start_recording();
+        let ctx = McpCallContext::new(McpSessionKey::new(None, Some("c")), Some("c".into()))
+            .with_tasks_announced(true);
+        let (_tx, rx) = watch::channel(None);
+        let pending = PendingCommand::new(rx);
+        let set = ExtensionSet::new(vec![Arc::new(TaskPanicker { panic_answer: true })]);
+        assert!(set.answer_as_task(&ctx, &pending).await.is_none());
+        let set = ExtensionSet::new(vec![Arc::new(TaskPanicker {
+            panic_answer: false,
+        })]);
+        let task = set.answer_as_task(&ctx, &pending).await.unwrap();
+        assert!(set.task_status(&ctx, &task.task_id).await.is_none());
+        assert!(!set.cancel_task(&ctx, &task.task_id).await);
+        let lines = crate::test_support::recorded_lines_at_info_or_above();
+        for hook in ["answer_as_task", "task_status", "cancel_task"] {
+            assert!(
+                lines.iter().any(|l| l.contains("\"level\":\"WARN\"")
+                    && l.contains("\"origin\":\"mcp\"")
+                    && l.contains(&format!("panicked in {hook}"))),
+                "{hook}: {lines:?}"
+            );
+        }
+        assert!(!lines.iter().any(|l| l.contains("secret-panic-payload")));
+    }
+
+    fn approved() -> (ApprovedCommand, watch::Sender<Option<PublishedOutcome>>) {
+        let (_signal, _rx, sink) = approval_channel();
+        let (tx, rx) = watch::channel(None);
+        let cancel: CancelFn = Arc::new(|| {});
+        (ApprovedCommand::new(Uuid::new_v4(), sink, rx, cancel), tx)
+    }
+
+    fn ctx() -> McpCallContext {
+        McpCallContext::new(crate::McpSessionKey::new(None, Some("c")), None)
+    }
+
+    /// Sleeps `wait` (paused time), then answers `Some`/panics/`None`.
+    struct Waiter {
+        wait: Duration,
+        declared: Option<Duration>,
+        panic_after: bool,
+    }
+    #[async_trait]
+    impl McpExtension for Waiter {
+        fn command_hook_timeout(&self) -> Duration {
+            self.declared.unwrap_or(HOOK_TIMEOUT)
+        }
+        async fn on_command_approved(
+            &self,
+            _ctx: McpCallContext,
+            _command: ApprovedCommand,
+        ) -> Option<CallToolResult> {
+            tokio::time::sleep(self.wait).await;
+            if self.panic_after {
+                panic!("secret-panic-payload");
+            }
+            Some(CallToolResult::success(vec![ContentBlock::text("early")]))
+        }
+    }
+
+    async fn run(w: Waiter) -> Option<CallToolResult> {
+        let (cmd, _tx) = approved();
+        ExtensionSet::new(vec![Arc::new(w)])
+            .on_command_approved(&ctx(), &cmd)
+            .await
+    }
+
+    fn waiter(wait: u64, declared: Option<u64>) -> Waiter {
+        Waiter {
+            wait: Duration::from_secs(wait),
+            declared: declared.map(Duration::from_secs),
+            panic_after: false,
+        }
+    }
+
+    /// Issue #1656: a declared limit above 10 s lets a slow hook answer.
+    #[tokio::test(start_paused = true)]
+    async fn test_declared_timeout_lets_slow_hook_answer() {
+        assert!(run(waiter(60, Some(120))).await.is_some());
+    }
+
+    /// Default path: no declaration keeps the 10 s limit.
+    #[tokio::test(start_paused = true)]
+    async fn test_default_timeout_is_ten_seconds() {
+        assert!(run(waiter(9, None)).await.is_some());
+        assert!(run(waiter(11, None)).await.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_declared_timeout_is_clamped_to_upper_bound() {
+        assert!(run(waiter(599, Some(100_000))).await.is_some());
+        assert!(run(waiter(601, Some(100_000))).await.is_none());
+    }
+
+    /// Exceeding the declared limit counts as `None`, logged without content.
+    #[tokio::test(start_paused = true)]
+    async fn test_exceeding_declared_timeout_counts_as_none_and_logs_no_content() {
+        let _guard = crate::test_support::start_recording();
+        assert!(run(waiter(31, Some(30))).await.is_none());
+        let lines = crate::test_support::recorded_lines_at_info_or_above();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("did not answer on_command_approved in time")),
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|l| l.contains("early")));
+    }
+
+    /// Does not override `command_hook_timeout`: exercises the trait default.
+    struct DefaultLimit {
+        wait: Duration,
+    }
+    #[async_trait]
+    impl McpExtension for DefaultLimit {
+        async fn on_command_approved(
+            &self,
+            _ctx: McpCallContext,
+            _command: ApprovedCommand,
+        ) -> Option<CallToolResult> {
+            tokio::time::sleep(self.wait).await;
+            Some(CallToolResult::success(vec![ContentBlock::text("early")]))
+        }
+    }
+
+    /// Issue #1656 AC 4: the trait default (no override) answers at 9 s and
+    /// counts as `None` at 11 s.
+    #[tokio::test(start_paused = true)]
+    async fn test_trait_default_limit_is_ten_seconds() {
+        for (secs, answered) in [(9, true), (11, false)] {
+            let (cmd, _tx) = approved();
+            let ext = DefaultLimit {
+                wait: Duration::from_secs(secs),
+            };
+            let r = ExtensionSet::new(vec![Arc::new(ext)])
+                .on_command_approved(&ctx(), &cmd)
+                .await;
+            assert_eq!(r.is_some(), answered, "{secs}s");
+        }
+    }
+
+    /// Awaits the real outcome of the command; the limit is declared or default.
+    struct OutcomeWaiter {
+        declared: Option<Duration>,
+    }
+    #[async_trait]
+    impl McpExtension for OutcomeWaiter {
+        fn command_hook_timeout(&self) -> Duration {
+            self.declared.unwrap_or(HOOK_TIMEOUT)
+        }
+        async fn on_command_approved(
+            &self,
+            _ctx: McpCallContext,
+            command: ApprovedCommand,
+        ) -> Option<CallToolResult> {
+            Some(command.outcome().await)
+        }
+    }
+
+    /// Issue #1656 AC 1: a hook awaiting `outcome()` for ~30 s is honoured
+    /// with a sufficient declared limit and is `None` with the default.
+    #[tokio::test(start_paused = true)]
+    async fn test_hook_awaiting_outcome_beyond_ten_seconds() {
+        for (declared, answered) in [(Some(Duration::from_secs(60)), true), (None, false)] {
+            let (cmd, tx) = approved();
+            let publisher = tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                let _ = tx.send(Some(Ok(ActionOutcome::Approved {
+                    summary: "done".into(),
+                })));
+                tx
+            });
+            let r = ExtensionSet::new(vec![Arc::new(OutcomeWaiter { declared })])
+                .on_command_approved(&ctx(), &cmd)
+                .await;
+            assert_eq!(r.is_some(), answered, "{declared:?}");
+            publisher.abort();
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_panic_contained_with_non_default_timeout() {
+        let w = Waiter {
+            wait: Duration::from_secs(60),
+            declared: Some(Duration::from_secs(120)),
+            panic_after: true,
+        };
+        assert!(run(w).await.is_none());
     }
 }
