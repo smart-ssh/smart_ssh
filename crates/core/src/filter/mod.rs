@@ -9,9 +9,12 @@
 mod blacklist;
 mod combined;
 mod engine;
+mod naive_split;
 mod parser;
 mod pattern;
 mod policy_rules;
+mod prefix_strip;
+mod prefix_words;
 mod shell_lexer;
 mod types;
 mod wrapper_options;
@@ -24,6 +27,9 @@ mod adversarial_tests;
 
 #[cfg(test)]
 mod property_tests;
+
+#[cfg(test)]
+mod tests_ambiguous_overlong;
 
 pub use combined::CombinedPolicySource;
 pub use engine::{
@@ -47,7 +53,10 @@ pub use types::{
 // `parser::segment_command`-Doc-Kommentar. `pub(crate)` statt `pub` — bleibt
 // ein internes Detail zwischen den beiden Modulen dieser Crate, keine
 // Garantie für Aufrufer außerhalb.
-pub(crate) use parser::{ambiguous_text_fragments, segment_command};
+pub(crate) use naive_split::overlong_parts;
+pub(crate) use parser::{
+    ambiguous_text_fragments, resolved_forms, segment_command, strip_substitutions,
+};
 pub(crate) use pattern::CompiledPattern;
 // Unabhängiger Review-Pass, Spec 0026: ebenfalls von `crate::risk` wieder-
 // verwendet — ohne diese Normalisierung sind die Risiko-Muster durch ein
