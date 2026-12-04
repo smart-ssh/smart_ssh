@@ -1,5 +1,6 @@
-//! Option arguments of pass-through wrappers (Issue #1230) and of
-//! `sudo`/`doas` (Issue #1208).
+//! Option arguments of pass-through wrappers (Issue #1230), of `sudo`/`doas`
+//! (Issue #1208) and of `env`, and the assignments `env` and `sudo` take
+//! from their arguments.
 
 /// Shared by the effective-command resolution and the `sftp-server` word
 /// check (Issue #1230), so the two cannot drift apart. `env -S` is left out on
@@ -13,7 +14,7 @@ pub(crate) fn wrapper_option_takes_value(program: &str, flag: &str) -> bool {
     let flags: &[&str] = match program {
         "timeout" => &["-s", "--signal", "-k", "--kill-after"],
         "nice" => &["-n", "--adjustment"],
-        "env" => &["-u", "--unset", "-C", "--chdir"],
+        "env" => return classify_env_option(flag) == EnvOption::Plain(SudoOption::TakesNext),
         "stdbuf" => &["-i", "-o", "-e", "--input", "--output", "--error"],
         "ionice" => &[
             "-c",
@@ -110,20 +111,8 @@ pub(crate) fn classify_sudo_option(program: &str, word: &str) -> SudoOption {
         if long.contains('=') || program != "sudo" {
             return SudoOption::Complete;
         }
-        let long = long.to_lowercase();
-        // `getopt_long` also accepts an unambiguous prefix (`--chd`).
-        let takes_value = match SUDO_LONG_OPTIONS.iter().find(|(name, _)| *name == long) {
-            Some(&(_, takes_value)) => takes_value,
-            None => {
-                let mut candidates = SUDO_LONG_OPTIONS
-                    .iter()
-                    .filter(|(name, _)| name.starts_with(long.as_str()))
-                    .map(|&(_, takes_value)| takes_value);
-                let first = candidates.next();
-                first == Some(true) && candidates.all(|takes_value| takes_value)
-            }
-        };
-        return if takes_value {
+        let candidates = long_option_candidates(SUDO_LONG_OPTIONS, &long.to_lowercase());
+        return if takes_next_value(&candidates) {
             SudoOption::TakesNext
         } else {
             SudoOption::Complete
@@ -143,4 +132,173 @@ pub(crate) fn classify_sudo_option(program: &str, word: &str) -> SudoOption {
         Some(pos) if pos + 1 == letters.len() => SudoOption::TakesNext,
         _ => SudoOption::Complete,
     }
+}
+
+/// The entries of `options` the long option `name` selects: its exact match,
+/// or else every option it is a prefix of (`getopt_long` also accepts an
+/// unambiguous prefix such as `--chd`).
+fn long_option_candidates<'a>(
+    options: &'a [(&'a str, bool)],
+    name: &str,
+) -> Vec<&'a (&'a str, bool)> {
+    match options.iter().find(|(option, _)| *option == name) {
+        Some(exact) => vec![exact],
+        None => options
+            .iter()
+            .filter(|(option, _)| option.starts_with(name))
+            .collect(),
+    }
+}
+
+/// Whether the selected long option takes the next word as its value; an
+/// ambiguous prefix only if every candidate does.
+fn takes_next_value(candidates: &[&(&str, bool)]) -> bool {
+    !candidates.is_empty() && candidates.iter().all(|(_, takes_value)| *takes_value)
+}
+
+/// How an `env` word starting with `-` continues.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum EnvOption {
+    Plain(SudoOption),
+    /// `-S`/`--split-string`: `env` splits the value into further arguments
+    /// (options, assignments, the command) in place of the option. `Some`
+    /// for an attached value, `None` when it is the next word.
+    SplitString(Option<String>),
+}
+
+/// GNU `env`'s long options and whether each takes the next word as its
+/// value; the signal options take only an attached one.
+const ENV_LONG_OPTIONS: &[(&str, bool)] = &[
+    ("argv0", true),
+    ("block-signal", false),
+    ("chdir", true),
+    ("debug", false),
+    ("default-signal", false),
+    ("env0-from", true),
+    ("help", false),
+    ("ignore-environment", false),
+    ("ignore-signal", false),
+    ("list-signal-handling", false),
+    ("null", false),
+    ("split-string", true),
+    ("unset", true),
+    ("version", false),
+];
+
+/// Classifies one `env` option word (GNU and BSD `env`), with clusters
+/// (`-iu NAME`) and abbreviated long options (`--uns NAME`) as `getopt`
+/// reads them. Unknown options are complete, so the next word still counts
+/// as the command.
+pub(super) fn classify_env_option(word: &str) -> EnvOption {
+    if word == "--" {
+        return EnvOption::Plain(SudoOption::EndOfOptions);
+    }
+    if let Some(long) = word.strip_prefix("--") {
+        let (name, value) = match long.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (long, None),
+        };
+        let candidates = long_option_candidates(ENV_LONG_OPTIONS, name);
+        if let [("split-string", _)] = candidates.as_slice() {
+            return EnvOption::SplitString(value.map(str::to_string));
+        }
+        return EnvOption::Plain(if value.is_none() && takes_next_value(&candidates) {
+            SudoOption::TakesNext
+        } else {
+            SudoOption::Complete
+        });
+    }
+    // `-P` (BSD) and `-L`/`-U` (FreeBSD) also take a value.
+    let letters: Vec<char> = word.chars().skip(1).collect();
+    let Some(pos) = letters.iter().position(|c| "CLPSUau".contains(*c)) else {
+        return EnvOption::Plain(SudoOption::Complete);
+    };
+    let attached: String = letters[pos + 1..].iter().collect();
+    match (letters[pos], attached.is_empty()) {
+        ('S', true) => EnvOption::SplitString(None),
+        ('S', false) => EnvOption::SplitString(Some(attached)),
+        (_, true) => EnvOption::Plain(SudoOption::TakesNext),
+        (_, false) => EnvOption::Plain(SudoOption::Complete),
+    }
+}
+
+/// One step of the wrapper stripping in `parser`.
+pub(super) enum Strip {
+    /// What follows the stripped prefix; `cmd` itself if there is none.
+    Rest(String),
+    /// `word` may become other words than it shows (an `env`/`sudo`
+    /// assignment `A=$x`, an `env -S` value with escapes), the command among
+    /// them; `rest` reads past it.
+    Expanding { word: String, rest: String },
+}
+
+/// The arguments `env -S VALUE REST…` runs with, as text for the wrapper
+/// stripping: `\_` separates arguments like a space, `\c` ends the value and
+/// so does a `#` comment at the start of a word. Other escapes, a comment or
+/// `${…}` leave the command word unknown.
+pub(super) fn env_split_string(value: &str, rest: &str) -> Strip {
+    let text = value
+        .split("\\c")
+        .next()
+        .unwrap_or_default()
+        .replace("\\_", " ");
+    let comment = text
+        .char_indices()
+        .find(|&(i, c)| c == '#' && (i == 0 || text[..i].ends_with(char::is_whitespace)));
+    let text = comment.map_or(text.as_str(), |(i, _)| &text[..i]);
+    let split = format!("env {text} {rest}");
+    let rest = super::parser::normalize_whitespace(&split);
+    if value.contains(['\\', '#', '$']) {
+        return Strip::Expanding {
+            word: value.to_string(),
+            rest,
+        };
+    }
+    Strip::Rest(rest)
+}
+
+/// Whether `program` (`env` or `sudo`) takes the argument `word` (quotes
+/// removed) as a variable assignment: both take every argument before the
+/// command that contains a `=` after its first character, whatever the name
+/// and quoting (`'A=1 2'`, `A.B=1`); `sudo` not a path starting with `/`.
+/// The shell itself only takes an unquoted `NAME=`.
+pub(super) fn is_argument_assignment(program: &str, word: &str) -> bool {
+    word.find('=').is_some_and(|pos| pos > 0) && !(program == "sudo" && word.starts_with('/'))
+}
+
+/// Whether the shell may split `word` into several words or drop its `=`:
+/// an unquoted parameter or command expansion, brace expansion or bracket
+/// glob, or `$@`/`${a[@]}` inside double quotes.
+pub(super) fn has_splitting_expansion(word: &str) -> bool {
+    let mut quote = None;
+    let mut chars = word.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some('\'' | '$'), '\'') | (Some('"'), '"') => quote = None,
+            (Some('"' | '$'), '\\') | (None, '\\') => {
+                chars.next();
+            }
+            (Some('"'), '$') => {
+                let rest: String = chars.clone().collect();
+                let braced = rest.strip_prefix('{').and_then(|r| r.split('}').next());
+                if rest.starts_with('@') || braced.is_some_and(|inner| inner.contains('@')) {
+                    return true;
+                }
+            }
+            (Some(_), _) => {}
+            (None, '$') if chars.peek() == Some(&'\'') => {
+                chars.next();
+                quote = Some('$');
+            }
+            (None, '\'' | '"') => quote = Some(c),
+            (None, c) => {
+                if matches!(c, '$' | '`' | '{' | '[')
+                    || super::parser::SUBSTITUTION_WORD.contains(c)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }

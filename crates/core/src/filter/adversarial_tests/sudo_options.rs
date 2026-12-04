@@ -79,7 +79,7 @@ const OPAQUE_VALUES: [(&str, &str); 15] = [
 ];
 
 /// Compares decision (under three policies) and risk of each pair.
-async fn mismatches(pairs: &[(&str, &str)]) -> Vec<String> {
+pub(super) async fn mismatches(pairs: &[(&str, &str)]) -> Vec<String> {
     let policies: [(&str, Vec<Rule>); 3] = [
         ("allow-all + deny-rm", vec![allow_all(), deny_rm()]),
         ("allow-all", vec![allow_all()]),
