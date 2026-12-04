@@ -108,6 +108,20 @@ impl<K: Eq + Hash, T> ConfirmationRegistry<K, T> {
         false
     }
 
+    /// Drops a value kept by [`Self::resolve_or_remember`] that no registration
+    /// will ever pick up (issue #1652: the action ended without registering).
+    /// Lock order `pending` → `remembered`, like the other methods.
+    pub fn forget(&self, key: &K) {
+        let _pending = lock_tolerating_poison(&self.pending);
+        lock_tolerating_poison(&self.remembered).remove(key);
+    }
+
+    /// Number of values kept for a later registration (tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn remembered_len(&self) -> usize {
+        lock_tolerating_poison(&self.remembered).len()
+    }
+
     /// Löst die wartende Bestätigung für `key` auf. Fehler, falls keine
     /// Bestätigung (mehr) aussteht — z. B. doppelter `respond_to_action`-
     /// Aufruf für dieselbe `action_id`, oder der wartende Vorgang wurde
