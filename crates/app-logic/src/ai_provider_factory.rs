@@ -349,7 +349,6 @@ fn build_from_credential(
 /// Issue #1637: a credential is read only when one is needed (always for the
 /// built-in kinds, for an extension config when its kind says so); an
 /// extension config is built through its registered kind.
-#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub fn build_ai_provider_from_config(
     registry: &RateLimitRegistry,
     kinds: &AiProviderKindRegistry,
@@ -376,7 +375,6 @@ pub fn build_ai_provider_from_config(
 
 /// [`build_ai_provider_from_config`] for async callers: the key is read on
 /// the blocking pool (issue #898), then the provider is built as before.
-#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn build_ai_provider_from_config_async(
     registry: &RateLimitRegistry,
     kinds: &AiProviderKindRegistry,

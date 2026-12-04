@@ -128,6 +128,7 @@ pub(crate) struct StartupInputs {
     pub(crate) ai_provider_kinds: Arc<app_logic::ai_provider_kind::AiProviderKindRegistry>,
 }
 
+#[expect(clippy::too_many_arguments, reason = "one argument per startup input")]
 fn startup_inputs(
     db_path: std::path::PathBuf,
     data_dir_lock: persistence_sqlite::DataDirLock,

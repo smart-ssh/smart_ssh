@@ -12,7 +12,7 @@ impl AiProviderDecorator for Marker {
         info: &AiProviderInfo,
         _provider: Box<dyn AiProvider>,
     ) -> Box<dyn AiProvider> {
-        self.0.lock().unwrap().push(info.clone());
+        ssh_manager_core::sync::lock_tolerating_poison(&self.0).push(info.clone());
         Box::new(crate::test_support::MockAiProvider::new(vec![
             AiEvent::TextDelta("ok".to_string()),
         ]))
@@ -27,7 +27,7 @@ fn with_marker(fx: &mut Fixture) -> Arc<Mutex<Vec<AiProviderInfo>>> {
 }
 
 fn assert_seen_once(seen: &Arc<Mutex<Vec<AiProviderInfo>>>) {
-    let seen = seen.lock().unwrap();
+    let seen = ssh_manager_core::sync::lock_tolerating_poison(seen);
     assert_eq!(seen.len(), 1, "decorator applied exactly once");
     assert_eq!(seen[0].model, "claude-test");
     assert_eq!(seen[0].provider_type, ProviderType::Anthropic);
