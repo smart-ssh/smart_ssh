@@ -173,3 +173,6 @@ pub async fn delete(
     store.delete(&id).await.store_err()?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
