@@ -299,6 +299,9 @@ data directory (backup, stolen disk) without access to your unlocked OS
 account or your master password. It does not protect against malware
 running as your user while the app is unlocked.
 
+On Android the app data is excluded from system cloud backup and
+device-to-device transfer; the encrypted backup export is the way to move data.
+
 ### Activity events and who receives them
 
 **What the core stores.** Nothing: since issue #1506 the core keeps no
