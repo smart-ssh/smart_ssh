@@ -111,7 +111,10 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
 4. **Automatisches Backup.** Vor dem Überschreiben einer bestehenden Datei
    legt die App auf dem Server eine Sicherungskopie
    `<pfad>.smartssh-backup-<zeitstempel>` an. Der Backup-Pfad steht im
-   Chat-Ergebnis.
+   Chat-Ergebnis. Die Kopie ist durch die Dateigröße vor dem Schreiben
+   begrenzt: Liefert die Datei mehr Bytes (gewachsen, Endlos-Spezialdatei),
+   scheitert die Aktion, die Zieldatei bleibt unverändert und eine
+   angefangene Sicherungskopie wird entfernt.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 

@@ -153,8 +153,8 @@ pub(super) async fn open_for_editing_impl(
 
     // Spec 0086, A1.2/A1.3: und nach dem Lesen, denn die `stat`-Größe oben
     // ist keine Zusage — die Kanal-Sperre wird je Operation genommen (Spec
-    // 0085, A1.3; ADR 0078 §1), die Datei kann zwischen `stat` und
-    // `read_file` gewachsen sein. Die Prüfung steht **vor** jedem
+    // 0085, A1.3; ADR 0078 §1), die Datei kann zwischen `stat` und dem
+    // Lesen gewachsen sein. Die Prüfung steht **vor** jedem
     // Schreibzugriff ins Temp-Verzeichnis: bei einer Ablehnung entsteht dort
     // weder Datei noch Verzeichnis, und eine aus einem früheren „Lokal
     // öffnen" schon liegende Kopie bleibt unverändert (A1.3).

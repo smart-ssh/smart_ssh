@@ -347,33 +347,92 @@ fn backup_path_for(path: &str) -> String {
 }
 
 /// Copies `path` to `backup` in chunks of [`OLD_CONTENT_CHUNK_BYTES`] and
-/// returns the SHA-256 (hex) of the bytes copied. Any read or write error
-/// aborts the copy.
+/// returns the SHA-256 (hex) of the bytes copied. The copy is bounded by
+/// `size` (the `stat` size of `path`): a file that yields more bytes (grew,
+/// endless special file) fails the copy instead of filling the server's disk.
+/// Any read or write error aborts the copy; a partial backup is removed
+/// best-effort so it is never mistaken for a complete one.
 async fn copy_to_backup(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     backup: &str,
+    size: u64,
+) -> Result<String, SshError> {
+    let mut created = false;
+    let result = copy_to_backup_inner(sftp, path, backup, size, &mut created).await;
+    if result.is_err() && created {
+        // Best effort: the original error is what the caller needs.
+        let _ = sftp.remove(backup).await;
+    }
+    result
+}
+
+async fn copy_to_backup_inner(
+    sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
+    path: &str,
+    backup: &str,
+    size: u64,
+    created: &mut bool,
 ) -> Result<String, SshError> {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     let mut offset: u64 = 0;
     loop {
-        let chunk = sftp
-            .read_range(path, offset, OLD_CONTENT_CHUNK_BYTES)
-            .await?;
-        // The first write also creates an empty backup for an empty file.
-        if chunk.is_empty() && offset > 0 {
+        let remaining = size.saturating_sub(offset);
+        if remaining == 0 {
+            // One probe byte: anything more means the file is not the size
+            // `stat` reported.
+            if !sftp.read_range(path, offset, 1).await?.is_empty() {
+                return Err(SshError::ChannelError(format!(
+                    "'{path}' is larger than its reported size; backup aborted"
+                )));
+            }
+            break;
+        }
+        let want = usize::try_from(remaining)
+            .unwrap_or(usize::MAX)
+            .min(OLD_CONTENT_CHUNK_BYTES);
+        let chunk = sftp.read_range(path, offset, want).await?;
+        if chunk.is_empty() {
+            // The file shrank since `stat`: back up what is there.
             break;
         }
         hasher.update(&chunk);
-        sftp.write_range(backup, offset, &chunk, offset == 0)
-            .await?;
-        if chunk.is_empty() {
-            break;
-        }
+        sftp.write_range(backup, offset, &chunk, !*created).await?;
+        *created = true;
         offset += chunk.len() as u64;
     }
+    if !*created {
+        // An empty file still gets an (empty) backup.
+        sftp.write_range(backup, 0, &[], true).await?;
+        *created = true;
+    }
     Ok(hex_of_digest(hasher.finalize().as_slice()))
+}
+
+/// SHA-256 (hex) of `path`, read in chunks and bounded by `size` (the `stat`
+/// size): `None` when the read fails or yields more than `size` bytes (grown
+/// or endless file), so the hash never claims to cover content it did not.
+async fn hash_old_content(
+    sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
+    path: &str,
+    size: u64,
+) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    use ssh_manager_core::ssh::{ChunkControl, TransferEnd};
+    let mut hasher = Sha256::new();
+    let mut total: u64 = 0;
+    let end = sftp
+        .read_file_chunked(path, OLD_CONTENT_CHUNK_BYTES, &mut |chunk| {
+            total += chunk.len() as u64;
+            if total > size {
+                return ChunkControl::Stop;
+            }
+            hasher.update(chunk);
+            ChunkControl::Continue
+        })
+        .await;
+    matches!(end, Ok(TransferEnd::Completed)).then(|| hex_of_digest(hasher.finalize().as_slice()))
 }
 
 /// Regulärer (nicht-privilegierter) Schreibversuch per SFTP: Backup (falls
@@ -387,6 +446,7 @@ async fn write_via_sftp_with_backup(
     path: &str,
     content: &str,
     existed: bool,
+    old_size: Option<u64>,
 ) -> Result<WriteDone, SshError> {
     let backup_path = if existed {
         Some(backup_path_for(path))
@@ -398,7 +458,7 @@ async fn write_via_sftp_with_backup(
     if let Some(backup) = &backup_path {
         let mut guard = session.lock_sftp().await;
         let sftp = guard.sftp_or_err()?;
-        sha256_before = Some(copy_to_backup(sftp, path, backup).await?);
+        sha256_before = Some(copy_to_backup(sftp, path, backup, old_size.unwrap_or(0)).await?);
     }
 
     let mut guard = session.lock_sftp().await;
@@ -448,6 +508,7 @@ async fn execute_privileged(
 /// SFTP-Lesevesuch würde mit derselben Rechte-Einschränkung scheitern wie
 /// der ursprüngliche Schreibversuch, SFTP kennt zudem kein eigenes
 /// "Kopieren".
+#[allow(clippy::too_many_arguments)]
 async fn write_via_sudo_fallback(
     approval: &ApprovedFileWrite,
     session: &Session,
@@ -455,6 +516,7 @@ async fn write_via_sudo_fallback(
     content: &str,
     existed: bool,
     old_mode: Option<u32>,
+    old_size: Option<u64>,
     password: &secrecy::SecretString,
 ) -> Result<WriteDone, SshError> {
     let backup_path = if existed {
@@ -469,17 +531,7 @@ async fn write_via_sudo_fallback(
     if existed {
         let mut guard = session.lock_sftp().await;
         if let Some(sftp) = guard.sftp() {
-            use sha2::{Digest, Sha256};
-            let mut hasher = Sha256::new();
-            let read = sftp
-                .read_file_chunked(path, OLD_CONTENT_CHUNK_BYTES, &mut |chunk| {
-                    hasher.update(chunk);
-                    ssh_manager_core::ssh::ChunkControl::Continue
-                })
-                .await;
-            if read.is_ok() {
-                sha256_before = Some(hex_of_digest(hasher.finalize().as_slice()));
-            }
+            sha256_before = hash_old_content(sftp, path, old_size.unwrap_or(0)).await;
         }
     }
 
@@ -612,7 +664,8 @@ pub(crate) async fn execute_write_remote_file(
         }
     };
 
-    let regular = write_via_sftp_with_backup(session, &path, wire_content, existed).await;
+    let regular =
+        write_via_sftp_with_backup(session, &path, wire_content, existed, bytes_before).await;
 
     let (done, used_sudo_password) = match regular {
         Ok(done) => (done, false),
@@ -658,6 +711,7 @@ pub(crate) async fn execute_write_remote_file(
                 wire_content,
                 existed,
                 old_mode,
+                bytes_before,
                 &password,
             )
             .await
@@ -744,4 +798,25 @@ pub(crate) async fn execute_write_remote_file(
     )
     .await;
     true
+}
+
+#[cfg(test)]
+mod hash_tests {
+    use super::*;
+    use ssh_manager_core::ssh::mock::MockSftpSession;
+
+    /// Issue #1714: the sudo-fallback hash covers exactly `stat`-size bytes
+    /// and is `None` for a file that yields more.
+    #[tokio::test]
+    async fn test_hash_old_content_is_bounded_by_the_stat_size() {
+        let content = vec![3u8; OLD_CONTENT_CHUNK_BYTES + 7];
+        let mut sftp = MockSftpSession::new().with_file("/f", content.clone());
+        assert_eq!(
+            hash_old_content(&mut sftp, "/f", content.len() as u64).await,
+            Some(sha256_hex(&content))
+        );
+        assert_eq!(hash_old_content(&mut sftp, "/f", 10).await, None);
+        let missing = hash_old_content(&mut sftp, "/nope", 10).await;
+        assert_eq!(missing, None);
+    }
 }

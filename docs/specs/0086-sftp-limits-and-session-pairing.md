@@ -21,10 +21,10 @@ Review-Priorität: erhöht für A3 (Sitzungsaufbau, normaler Kanal), sonst norma
 
 ## 2. Nicht-Ziele
 
-- Kein begrenztes Lesen für „Lokal öffnen“ und die Vorschau des
-  Upload-Vergleichs: Eine Datei darf dort kurz ganz im Speicher liegen, sie
-  wird nur nicht weitergegeben. „Dateiinhalt kopieren“ liest dagegen
-  begrenzt (A1.1).
+- Keine Zusage, dass eine Datei über der Grenze gar nicht übertragen wird:
+  Die Größenprüfung per `stat` ist eine Vorabprüfung (A1.1, A1.2). Gelesen
+  wird aber nie mehr als die Grenze plus ein Byte, der Speicher hängt also
+  nicht von der Dateigröße ab.
 - Keine Grenze für Download, Upload oder die KI-Lesepfade (für die KI gilt
   Spec 0020, Abschnitt 4.1).
 - Die Meldung bei einem Wechsel des Zielnutzers im erhöhten Modus bleibt, wie
@@ -48,7 +48,8 @@ Review-Priorität: erhöht für A3 (Sitzungsaufbau, normaler Kanal), sonst norma
 - **A1.2** „Lokal öffnen“ lehnt eine Datei über 50 MB (50 × 1024 × 1024
   Bytes) ab. Meldung, wörtlich: `Datei ist größer als 50 MB — zu groß zum
   lokalen Öffnen. Bitte stattdessen herunterladen.` Ein gescheiterter
-  Größenabruf bricht den Befehl wie bisher ab.
+  Größenabruf bricht den Befehl wie bisher ab. Gelesen werden höchstens 50 MB
+  + 1 Byte.
 - **A1.3** Bei einer Ablehnung nach A1.2 entsteht **keine** lokale Datei und
   kein Ordner in der Bearbeitungskopie-Ablage. Eine dort schon liegende Kopie
   derselben Datei aus einem früheren „Lokal öffnen“ bleibt unverändert.
@@ -63,7 +64,8 @@ Review-Priorität: erhöht für A3 (Sitzungsaufbau, normaler Kanal), sonst norma
   bedienbar. Abbrechen beendet das Lesen, kopiert nichts und zeigt keine
   Fehlermeldung.
 - **A1.6** Die Grenze der Vorschau im Upload-Vergleich (256 KB) und der
-  KI-Lesepfad (Spec 0020, Abschnitt 4.1) bleiben unverändert.
+  KI-Lesepfad (Spec 0020, Abschnitt 4.1) bleiben unverändert. Auch die
+  Vorschau liest höchstens 256 KB + 1 Byte.
 
 ### A2 — Transfer-Meldung beim Widerruf
 
@@ -167,6 +169,8 @@ heutige Ziel umgeschrieben oder entfernt; die Kennung bleibt vergeben.
 - **T5 (A1.2/A1.3)** `stat` meldet 10 Bytes, gelesen werden 50 MB + 1:
   Ablehnung, keine lokale Datei; eine vorhandene Kopie ist danach
   byte-gleich.
+  Es entsteht auch dann kein Ordner, wenn vorher keine Kopie existierte.
+  Gelesen wird nur bis zur Grenze + 1 Byte.
 - **T6 (A1.2)** Genau 50 MB werden geöffnet (Grenzwert).
 - **T7 (A1.4)** T3 und T4 auch über den erhöhten Kanal.
 - **T8 (A2.1)** Download und Upload über den erhöhten Kanal, Widerruf nach

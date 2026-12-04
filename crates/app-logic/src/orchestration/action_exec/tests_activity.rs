@@ -1213,3 +1213,94 @@ async fn test_sudo_fallback_read_error_leaves_the_hash_none_and_still_writes() {
     assert!(backup.is_some());
     assert_eq!(before, None);
 }
+
+/// Issue #1714: a file that yields more bytes than `stat` reported (grown,
+/// endless special file) fails the write, leaves no backup and the target
+/// untouched.
+#[tokio::test]
+async fn test_backup_of_a_file_larger_than_its_stat_size_fails_and_leaves_no_backup() {
+    let path = "/home/deploy/zero";
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![0u8; 3 * 256 * 1024])
+        .with_reported_size(path, 0);
+    let session = session_allowing_all(MockSshTransport::default());
+    let (session, _rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    assert_eq!(sftp.file_content(path), Some(vec![0u8; 3 * 256 * 1024]));
+    let calls = sftp.calls();
+    assert!(
+        !calls.iter().any(|c| c.starts_with("write_file ")),
+        "{calls:?}"
+    );
+    assert!(
+        sftp.paths()
+            .iter()
+            .all(|p| !p.contains(".smartssh-backup-")),
+        "{:?}",
+        sftp.paths()
+    );
+}
+
+/// Issue #1714: a failure on a later chunk removes the partial backup.
+#[tokio::test]
+async fn test_backup_failing_on_a_later_chunk_removes_the_partial_backup() {
+    let path = "/home/deploy/big.bin";
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![7u8; 2 * 256 * 1024 + 5])
+        .with_read_failure_after(path, 1);
+    let session = session_allowing_all(MockSshTransport::default());
+    let (session, _rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    let calls = sftp.calls();
+    assert!(
+        calls.iter().any(|c| c.starts_with("write_range ")),
+        "first chunk was written: {calls:?}"
+    );
+    assert!(
+        calls.iter().any(|c| c.starts_with("remove ")),
+        "partial backup removed: {calls:?}"
+    );
+    assert_eq!(
+        sftp.file_content(path).map(|c| c.len()),
+        Some(2 * 256 * 1024 + 5)
+    );
+    assert!(
+        sftp.paths()
+            .iter()
+            .all(|p| !p.contains(".smartssh-backup-")),
+        "{:?}",
+        sftp.paths()
+    );
+}

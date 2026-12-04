@@ -534,6 +534,20 @@ async fn test_t5_a_file_that_grew_between_stat_and_read_leaves_no_local_copy() {
     );
 }
 
+/// Spec 0086, T5/A1.3, Issue #1714: a grown file without an earlier copy
+/// leaves no edit directory at all.
+#[tokio::test]
+async fn test_t5_a_grown_file_creates_no_edit_directory() {
+    const LIMIT: u64 = 64;
+    let normal = MismatchSftp::claiming(10, LIMIT as usize + 1);
+    let s = setup(normal, untouched()).await;
+
+    let (result, dir) = open_for_editing(&s, s.normal_channel(), "/t/grown.conf", LIMIT).await;
+
+    assert_too_large_for_editing(result);
+    assert!(!dir.exists(), "no edit directory may be created: {dir:?}");
+}
+
 /// Spec 0086, T6: Absicherung gegen ein `>=` statt `>` — genau die Grenze
 /// wird geöffnet. Beide Prüfungen einzeln: die per `stat` mit der **echten**
 /// Konstante (`stat` meldet genau 50 MB, gelesen wird wenig), die nach dem

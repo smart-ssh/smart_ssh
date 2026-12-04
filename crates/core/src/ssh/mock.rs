@@ -56,6 +56,11 @@ struct Inner {
     posix_rename: bool,
     /// Issue #1714: paths whose chunked/ranged reads fail.
     read_fails_for: HashSet<String>,
+    /// Issue #1714: `stat` size override per path (a file that is larger than
+    /// reported, like a grown log or an endless special file).
+    reported_sizes: HashMap<String, u64>,
+    /// Issue #1714: path -> number of `read_range` calls that still succeed.
+    read_range_budget: HashMap<String, usize>,
     /// Issue #625: Quellpfade, bei denen `rename` scheitern soll.
     rename_fails_for: HashSet<String>,
     /// Issue #625: Pfade, die `stat` als Ordner meldet.
@@ -100,6 +105,32 @@ impl MockSftpSession {
             .read_fails_for
             .insert(path.into());
         self
+    }
+
+    /// Issue #1714: `stat` reports `size` for `path` regardless of its content.
+    pub fn with_reported_size(self, path: impl Into<String>, size: u64) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .reported_sizes
+            .insert(path.into(), size);
+        self
+    }
+
+    /// Issue #1714: after `n` successful `read_range` calls on `path`, the
+    /// next ones fail with a permission error.
+    pub fn with_read_failure_after(self, path: impl Into<String>, n: usize) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .read_range_budget
+            .insert(path.into(), n);
+        self
+    }
+
+    /// All paths currently holding a file.
+    pub fn paths(&self) -> Vec<String> {
+        lock_tolerating_poison(&self.inner)
+            .files
+            .keys()
+            .cloned()
+            .collect()
     }
 
     /// Issue #625: der simulierte Server bietet `posix-rename@openssh.com` an.
@@ -312,6 +343,14 @@ impl SftpSession for MockSftpSession {
     ) -> Result<Vec<u8>, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("read_range {path}"));
+        if let Some(budget) = inner.read_range_budget.get_mut(path) {
+            if *budget == 0 {
+                return Err(SshError::SftpPermissionDenied(format!(
+                    "read denied: {path}"
+                )));
+            }
+            *budget -= 1;
+        }
         if inner.read_fails_for.contains(path) {
             return Err(SshError::SftpPermissionDenied(format!(
                 "read denied: {path}"
@@ -398,6 +437,7 @@ impl SftpSession for MockSftpSession {
                 is_symlink: false,
             });
         }
+        let reported = inner.reported_sizes.get(path).copied();
         inner
             .files
             .get(path)
@@ -405,7 +445,7 @@ impl SftpSession for MockSftpSession {
                 name: path.rsplit('/').next().unwrap_or(path).to_string(),
                 path: path.to_string(),
                 is_dir: false,
-                size: f.content.len() as u64,
+                size: reported.unwrap_or(f.content.len() as u64),
                 permissions: f.permissions,
                 modified: f.modified,
                 uid: None,
