@@ -17,9 +17,13 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::blacklist;
+use super::engine::{
+    bucket_order, combine, push_check, FILTER_COMMAND_TOO_LONG, FILTER_HARD_BLACKLIST,
+    FILTER_RULE_DENY, FILTER_SUBSTITUTION_TOO_DEEP,
+};
 use super::parser::{self, normalize_whitespace};
 use super::pattern::CompiledEscalatingPattern;
-use super::types::Rule;
+use super::types::{Decision, EvaluationTrace, Rule, RuleAction, TraceKind};
 
 /// How much of a fragment wrapper resolution reads: at least this many
 /// bytes, and at least [`RESOLVE_HEAD_MIN_WORDS`] words after the leading
@@ -44,6 +48,71 @@ const SEPARATORS_AND_QUOTES: [char; 13] = [
 const COMMAND_PREFIX_WORDS: [&str; 9] = [
     "if", "then", "else", "elif", "do", "while", "until", "!", "eval",
 ];
+
+/// The trace of a command over the length limit `limit` (Spec 0002, 4.7):
+/// it is not parsed, so `Confirm`, raised by what its fragments hit.
+pub(super) fn over_long_trace(command: &str, limit: usize, rules: &[Rule]) -> EvaluationTrace {
+    let mut trace = EvaluationTrace {
+        decision: Decision::Confirm {
+            reason: format!("Kommando überschreitet Längenlimit von {limit} Bytes"),
+            code: FILTER_COMMAND_TOO_LONG.to_string(),
+        },
+        matched_rule: None,
+        matched_rule_origin: None,
+        matched_hard_blacklist_entry: None,
+        sub_command_traces: Vec::new(),
+        kind: TraceKind::Segment,
+        segment_index: None,
+        checks: Vec::new(),
+    };
+    raise_by_hits(&mut trace, command, rules);
+    trace
+}
+
+/// Raises `trace` by what the naive fragments of `text` hit (Spec 0002, 4.4
+/// and 4.7, see the module doc): a matching `Deny` rule gives `Deny`, a hard
+/// blacklist entry at least `Confirm`. A fragment whose command is hidden
+/// behind a wrapper chain too long to resolve gives `Deny` while any `Deny`
+/// rule exists, since it could be the denied command. Never lowers.
+pub(super) fn raise_by_hits(trace: &mut EvaluationTrace, text: &str, rules: &[Rule]) {
+    let mut deny_rules: Vec<&Rule> = rules
+        .iter()
+        .filter(|rule| rule.action == RuleAction::Deny)
+        .collect();
+    deny_rules.sort_by(|a, b| bucket_order(a, b));
+    let hits = hits(text, &deny_rules);
+    if let Some(entry) = hits.blacklist_entry {
+        trace.decision = combine(
+            trace.decision.clone(),
+            Decision::Confirm {
+                reason: "Hard-Blacklist: potenziell gefährliches Kommando".to_string(),
+                code: FILTER_HARD_BLACKLIST.to_string(),
+            },
+        );
+        trace.matched_hard_blacklist_entry.get_or_insert(entry);
+        push_check(&mut trace.checks, FILTER_HARD_BLACKLIST);
+    }
+    let deny = if let Some(rule) = hits.deny_rule {
+        if !matches!(trace.decision, Decision::Deny { .. }) {
+            trace.matched_rule = Some(rule.id.clone());
+            trace.matched_rule_origin = Some(rule.origin);
+        }
+        Decision::Deny {
+            reason: format!("Regel '{}' (Deny)", rule.id),
+            code: FILTER_RULE_DENY.to_string(),
+        }
+    } else if hits.unresolved && !deny_rules.is_empty() {
+        Decision::Deny {
+            reason: "Kommando hinter einer zu langen Wrapper-Kette, konnte nicht gegen \
+                     die Deny-Regeln geprüft werden"
+                .to_string(),
+            code: FILTER_SUBSTITUTION_TOO_DEEP.to_string(),
+        }
+    } else {
+        return;
+    };
+    trace.decision = combine(trace.decision.clone(), deny);
+}
 
 /// What the naive fragments of a text hit.
 pub(super) struct FragmentHits<'r> {

@@ -344,30 +344,12 @@ impl<S: PolicyStore> FilterEngine<S> {
             // candidates) decide while the rule set is incomplete.
             rules.retain(|r| r.action != RuleAction::Allow);
         }
-        // Testfall 11: an over-long command is not parsed, so extremely long
-        // payloads are never fully analysed. It is `Confirm`, unless its
-        // naive fragments hit a `Deny` rule or the hard blacklist: the limit
-        // only bounds the parsing cost, it never weakens a `Deny`.
+        // Testfall 11: an over-long command is neither parsed nor lexed. It is
+        // `Confirm` unless its naive fragments hit a `Deny` rule or the hard
+        // blacklist: the limit bounds the parsing cost, never a `Deny`.
         let over_long = exceeds_command_length_limit(command, self.max_command_length);
         let mut trace = if over_long {
-            let mut trace = EvaluationTrace {
-                decision: Decision::Confirm {
-                    reason: format!(
-                        "Kommando überschreitet Längenlimit von {} Bytes",
-                        self.max_command_length
-                    ),
-                    code: FILTER_COMMAND_TOO_LONG.to_string(),
-                },
-                matched_rule: None,
-                matched_rule_origin: None,
-                matched_hard_blacklist_entry: None,
-                sub_command_traces: Vec::new(),
-                kind: TraceKind::Segment,
-                segment_index: None,
-                checks: Vec::new(),
-            };
-            add_fragment_hits(&mut trace, command, &rules);
-            trace
+            fragments::over_long_trace(command, self.max_command_length, &rules)
         } else {
             self.evaluate_parsed_explained(command, &rules, 0)
         };
@@ -388,13 +370,8 @@ impl<S: PolicyStore> FilterEngine<S> {
         // (Unicode tricks, ANSI-C escapes) is escalated to at least
         // `Confirm`. The regular evaluation above still ran, so a `Deny`
         // keeps winning; `combine` never lowers the decision.
-        // An over-long command is not lexed at all.
-        let opaque = if over_long {
-            None
-        } else {
-            parser::opaque_encoding_reason(command)
-        };
-        if let Some(reason) = opaque {
+        let opaque = (!over_long).then(|| parser::opaque_encoding_reason(command));
+        if let Some(reason) = opaque.flatten() {
             trace.decision = combine(
                 trace.decision,
                 Decision::Confirm {
@@ -547,7 +524,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                 };
                 // Spec 0002, 4.4: the commands in the unsplit text still
                 // meet the `Deny` rules and the hard blacklist.
-                add_fragment_hits(&mut trace, command, rules);
+                fragments::raise_by_hits(&mut trace, command, rules);
                 trace
             }
             ParseResult::Segments(segments) if segments.len() == 1 => {
@@ -811,51 +788,6 @@ impl<S: PolicyStore> FilterEngine<S> {
     }
 }
 
-/// Raises `trace` by what the naive fragments of `text` hit (Spec 0002, 4.4
-/// and 4.7, see [`fragments`]): a matching `Deny` rule gives `Deny`, a hard
-/// blacklist entry at least `Confirm`. A fragment whose command is hidden
-/// behind a wrapper chain too long to resolve gives `Deny` while any `Deny`
-/// rule exists, since it could be the denied command. Never lowers.
-fn add_fragment_hits(trace: &mut EvaluationTrace, text: &str, rules: &[Rule]) {
-    let mut deny_rules: Vec<&Rule> = rules
-        .iter()
-        .filter(|rule| rule.action == RuleAction::Deny)
-        .collect();
-    deny_rules.sort_by(|a, b| bucket_order(a, b));
-    let hits = fragments::hits(text, &deny_rules);
-    if let Some(entry) = hits.blacklist_entry {
-        trace.decision = combine(
-            trace.decision.clone(),
-            Decision::Confirm {
-                reason: "Hard-Blacklist: potenziell gefährliches Kommando".to_string(),
-                code: FILTER_HARD_BLACKLIST.to_string(),
-            },
-        );
-        trace.matched_hard_blacklist_entry.get_or_insert(entry);
-        push_check(&mut trace.checks, FILTER_HARD_BLACKLIST);
-    }
-    let deny = if let Some(rule) = hits.deny_rule {
-        if !matches!(trace.decision, Decision::Deny { .. }) {
-            trace.matched_rule = Some(rule.id.clone());
-            trace.matched_rule_origin = Some(rule.origin);
-        }
-        Decision::Deny {
-            reason: format!("Regel '{}' (Deny)", rule.id),
-            code: FILTER_RULE_DENY.to_string(),
-        }
-    } else if hits.unresolved && !deny_rules.is_empty() {
-        Decision::Deny {
-            reason: "Kommando hinter einer zu langen Wrapper-Kette, konnte nicht gegen \
-                     die Deny-Regeln geprüft werden"
-                .to_string(),
-            code: FILTER_SUBSTITUTION_TOO_DEEP.to_string(),
-        }
-    } else {
-        return;
-    };
-    trace.decision = combine(trace.decision.clone(), deny);
-}
-
 /// Re-labels a nested trace (substitution / embedded code); such traces
 /// carry no segment index.
 fn as_kind(mut trace: EvaluationTrace, kind: TraceKind) -> EvaluationTrace {
@@ -864,7 +796,7 @@ fn as_kind(mut trace: EvaluationTrace, kind: TraceKind) -> EvaluationTrace {
     trace
 }
 
-fn push_check(checks: &mut Vec<String>, code: &str) {
+pub(super) fn push_check(checks: &mut Vec<String>, code: &str) {
     if !checks.iter().any(|c| c == code) {
         checks.push(code.to_string());
     }
@@ -1047,7 +979,7 @@ fn evaluate_rules_explained(
 /// Order of the rules within an action bucket (see
 /// [`evaluate_rules_explained`]): origin, then scope specificity, then
 /// priority descending.
-fn bucket_order(a: &Rule, b: &Rule) -> Ordering {
+pub(super) fn bucket_order(a: &Rule, b: &Rule) -> Ordering {
     a.origin
         .cmp(&b.origin)
         .then_with(|| scope_rank(&b.scope).cmp(&scope_rank(&a.scope)))
@@ -1088,7 +1020,7 @@ fn severity(decision: &Decision) -> u8 {
 /// AutoExec`, Spec Abschnitt 3/4.3). `AutoExec` ist das neutrale Element
 /// (kombiniert mit irgendetwas ergibt es immer das andere Ergebnis), daher
 /// als Startwert für Falten über mehrere Teilkommandos geeignet.
-fn combine(a: Decision, b: Decision) -> Decision {
+pub(super) fn combine(a: Decision, b: Decision) -> Decision {
     match severity(&a).cmp(&severity(&b)) {
         Ordering::Greater => a,
         Ordering::Less => b,
@@ -1128,14 +1060,14 @@ fn combine(a: Decision, b: Decision) -> Decision {
 // Spec 0024, Abschnitt 5: stabile Codes je Grund-Art, fürs Frontend-Mapping
 // auf Übersetzungs-Keys (s. `Decision`-Doc-Kommentar in `types.rs`).
 const FILTER_EMPTY_COMMAND: &str = "FILTER_EMPTY_COMMAND";
-const FILTER_COMMAND_TOO_LONG: &str = "FILTER_COMMAND_TOO_LONG";
+pub(super) const FILTER_COMMAND_TOO_LONG: &str = "FILTER_COMMAND_TOO_LONG";
 pub(super) const FILTER_PARSE_AMBIGUOUS: &str = "FILTER_PARSE_AMBIGUOUS";
 pub(super) const FILTER_HARD_BLACKLIST: &str = "FILTER_HARD_BLACKLIST";
 pub(super) const FILTER_OUTPUT_REDIRECTION: &str = "FILTER_OUTPUT_REDIRECTION";
 pub(super) const FILTER_COMMAND_SUBSTITUTION: &str = "FILTER_COMMAND_SUBSTITUTION";
 // Spec 0043, Fund B: Tiefen-Cap für verschachtelte Command-Substitution.
-const FILTER_SUBSTITUTION_TOO_DEEP: &str = "FILTER_SUBSTITUTION_TOO_DEEP";
-const FILTER_RULE_DENY: &str = "FILTER_RULE_DENY";
+pub(super) const FILTER_SUBSTITUTION_TOO_DEEP: &str = "FILTER_SUBSTITUTION_TOO_DEEP";
+pub(super) const FILTER_RULE_DENY: &str = "FILTER_RULE_DENY";
 const FILTER_RULE_CONFIRM: &str = "FILTER_RULE_CONFIRM";
 const FILTER_NO_RULE_MATCHED: &str = "FILTER_NO_RULE_MATCHED";
 pub(super) const FILTER_RULES_UNAVAILABLE: &str = "FILTER_RULES_UNAVAILABLE";
