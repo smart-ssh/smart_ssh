@@ -3412,6 +3412,8 @@ version = "0.7.0"
 dependencies = [
  "async-trait",
  "axum",
+ "hyper",
+ "hyper-util",
  "reqwest",
  "rmcp",
  "schemars 1.2.2",
