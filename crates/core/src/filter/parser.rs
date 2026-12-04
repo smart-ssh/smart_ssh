@@ -153,7 +153,15 @@ fn segment_command_at_depth(command: &str, depth: usize) -> Vec<String> {
             let mut result = Vec::new();
             for segment in segments {
                 let (literal, inner_contents) = strip_substitutions(&segment);
-                result.push(normalize_whitespace(&literal));
+                let literal = normalize_whitespace(&literal);
+                // A substitution can be the value of a wrapper option
+                // (`sudo -D $(…) cmd`), which the stripped text no longer
+                // shows; add the command resolved with it.
+                let resolved = (!inner_contents.is_empty())
+                    .then(|| resolve_segment_command(&segment))
+                    .filter(|resolved| *resolved != resolve_effective_command(&literal));
+                result.push(literal);
+                result.extend(resolved);
                 if depth >= MAX_SUBSTITUTION_DEPTH {
                     continue;
                 }
@@ -200,6 +208,11 @@ pub(super) fn detect_elevation(normalized: &str) -> (bool, String) {
 /// lässt, bleibt unverändert: [`split_command`] lehnt solche Eingaben schon
 /// als nicht sicher analysierbar ab.
 pub(super) fn strip_substitutions(text: &str) -> (String, Vec<String>) {
+    strip_substitutions_with(text, " ")
+}
+
+/// [`strip_substitutions`] with `filler` in place of each substitution.
+fn strip_substitutions_with(text: &str, filler: &str) -> (String, Vec<String>) {
     let Some(lexed) = shell_lexer::lex(text, shell_lexer::CommentMode::Strip) else {
         return (text.to_string(), Vec::new());
     };
@@ -215,7 +228,7 @@ pub(super) fn strip_substitutions(text: &str) -> (String, Vec<String>) {
             result.extend(&chars[i..range.start]);
             let content: String = chars[range.clone()].iter().collect();
             if may_hold_substitution(&content) {
-                let (literal, inner) = strip_substitutions(&content);
+                let (literal, inner) = strip_substitutions_with(&content, filler);
                 result.push_str(&literal);
                 inner_contents.extend(inner);
             } else {
@@ -226,7 +239,7 @@ pub(super) fn strip_substitutions(text: &str) -> (String, Vec<String>) {
         result.extend(&chars[i..until]);
         if let Some(found) = substitution {
             inner_contents.push(chars[found.inner.clone()].iter().collect());
-            result.push(' ');
+            result.push_str(filler);
             i = found.whole.end;
         }
     }
@@ -550,8 +563,8 @@ const WRAPPERS_WITH_ONE_POSITIONAL_ARG: &[&str] = &["timeout", "chroot", "flock"
 /// Löst den tatsächlich auszuführenden Kommandokern heraus: entfernt
 /// wiederholt (bis zum Fixpunkt, deckt z. B. `sudo sudo rm -rf /` oder
 /// `FOO=1 sudo env BAR=2 rm -rf /` ab) führende
-/// `NAME=wert`-Variablenzuweisungen, `sudo`/`doas`-Präfixe samt der
-/// gebräuchlichsten wertetragenden Flags (`-u`/`--user`, `-g`/`--group`)
+/// `NAME=wert`-Variablenzuweisungen, `sudo`/`doas`-Präfixe samt ihrer
+/// Optionen und deren Werte (`-u root`, `-D /tmp`, `--prompt x`)
 /// sowie bekannte durchreichende Wrapper-Kommandos (s.
 /// [`PASSTHROUGH_WRAPPERS`]), und entfernt abschließend Anführungszeichen/
 /// Escapes aus dem ersten verbleibenden Wort (`"rm" -rf /`, `r"m" -rf /`,
@@ -566,6 +579,7 @@ const WRAPPERS_WITH_ONE_POSITIONAL_ARG: &[&str] = &["timeout", "chroot", "flock"
 pub(crate) fn resolve_effective_command(normalized: &str) -> String {
     let mut current = normalized.to_string();
     loop {
+        current = drop_leading_substitution_words(&current);
         let stripped = strip_one_elevation_wrapper_or_assignment(&current);
         if stripped == current {
             break;
@@ -573,6 +587,27 @@ pub(crate) fn resolve_effective_command(normalized: &str) -> String {
         current = stripped;
     }
     strip_path_prefix_from_first_word(&unquote_first_word(&current))
+}
+
+/// Stands for a removed substitution in [`resolve_segment_command`]; a
+/// private-use character, so it cannot clash with a real word.
+const SUBSTITUTION_WORD: &str = "\u{E000}";
+
+/// [`resolve_effective_command`] of a raw segment. While wrappers are
+/// stripped, each substitution stays part of its word, so in
+/// `sudo -D $(…) rm` it is the option value and `rm` stays the command.
+/// Afterwards substitutions are removed as in [`strip_substitutions`]; one
+/// at the start of the command (`$(…)sudo rm`) is dropped before each step,
+/// as removing it would.
+pub(super) fn resolve_segment_command(raw_segment: &str) -> String {
+    let (literal, _) = strip_substitutions_with(raw_segment, SUBSTITUTION_WORD);
+    let resolved = resolve_effective_command(&normalize_whitespace(&literal));
+    normalize_whitespace(&resolved.replace(SUBSTITUTION_WORD, " "))
+}
+
+fn drop_leading_substitution_words(cmd: &str) -> String {
+    cmd.trim_start_matches(|c: char| c.is_whitespace() || SUBSTITUTION_WORD.contains(c))
+        .to_string()
 }
 
 /// Ersetzt das erste Wort durch seinen Basename (`/usr/bin/docker` bzw.
@@ -628,7 +663,7 @@ pub fn is_elevation_or_passthrough_wrapper(token: &str) -> bool {
 }
 
 fn strip_one_elevation_wrapper_or_assignment(cmd: &str) -> String {
-    let words: Vec<&str> = cmd.split_whitespace().collect();
+    let words = shell_quoted_words(cmd).unwrap_or_else(|| cmd.split_whitespace().collect());
     let Some(&head) = words.first() else {
         return cmd.to_string();
     };
@@ -643,7 +678,12 @@ fn strip_one_elevation_wrapper_or_assignment(cmd: &str) -> String {
     // Confirm rules, the hard blacklist and the risk classifier (never an
     // Allow rule, see `engine::evaluate_rules_explained`), so recognising
     // more wrappers can only escalate.
-    let head_lower = head.rsplit('/').next().unwrap_or(head).to_ascii_lowercase();
+    let head = unquote_word(head);
+    let head_lower = head
+        .rsplit('/')
+        .next()
+        .unwrap_or(&head)
+        .to_ascii_lowercase();
     let head = head_lower.as_str();
     let is_elevation = head == "sudo" || head == "doas";
     let is_wrapper = PASSTHROUGH_WRAPPERS.contains(&head);
@@ -652,11 +692,27 @@ fn strip_one_elevation_wrapper_or_assignment(cmd: &str) -> String {
     }
 
     let mut i = 1;
-    while i < words.len() && words[i].starts_with('-') {
-        let flag = words[i];
+    while i < words.len() {
+        // A substitution in front of an option (`$(…)-D`) may expand to
+        // nothing; read the rest as the option.
+        let flag = unquote_word(words[i]);
+        let flag = flag.trim_start_matches(SUBSTITUTION_WORD);
+        if !flag.starts_with('-') {
+            break;
+        }
         i += 1;
-        let takes_value = (is_elevation && matches!(flag, "-u" | "--user" | "-g" | "--group"))
-            || (is_wrapper && super::wrapper_option_takes_value(head, flag));
+        // The same option classification as the risk classifier's
+        // `sftp-server` word check, so an option value (`sudo -D /tmp`,
+        // `doas -C conf`) is never read as the command.
+        let takes_value = if is_elevation {
+            match super::classify_sudo_option(head, flag) {
+                super::SudoOption::EndOfOptions => break,
+                super::SudoOption::Complete => false,
+                super::SudoOption::TakesNext => true,
+            }
+        } else {
+            super::wrapper_option_takes_value(head, flag)
+        };
         if takes_value && i < words.len() {
             i += 1;
         }
@@ -665,6 +721,62 @@ fn strip_one_elevation_wrapper_or_assignment(cmd: &str) -> String {
         i += 1;
     }
     normalize_whitespace(&words[i..].join(" "))
+}
+
+/// Splits `cmd` into its words as written, quotes included. Whitespace
+/// inside quotes or after a backslash does not end a word, so an option
+/// value like `-p 'a b'` or an assignment like `FOO='a b'` stays one word.
+/// `None` for an unclosed quote.
+fn shell_quoted_words(cmd: &str) -> Option<Vec<&str>> {
+    let mut words = Vec::new();
+    let mut start = None;
+    let mut quote = None;
+    let mut chars = cmd.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        match (quote, c) {
+            // `$` marks an ANSI-C string `$'…'`, where `\'` does not end it.
+            (Some('\'' | '$'), '\'') | (Some('"'), '"') => quote = None,
+            (Some('"' | '$'), '\\') => {
+                chars.next();
+            }
+            (Some(_), _) => {}
+            (None, c) if c.is_whitespace() => {
+                if let Some(s) = start.take() {
+                    words.push(&cmd[s..i]);
+                }
+            }
+            (None, c) => {
+                start.get_or_insert(i);
+                match c {
+                    '$' if chars.peek().is_some_and(|&(_, next)| next == '\'') => {
+                        chars.next();
+                        quote = Some('$');
+                    }
+                    '\'' | '"' => quote = Some(c),
+                    '\\' => {
+                        chars.next();
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    if quote.is_some() {
+        return None;
+    }
+    if let Some(s) = start {
+        words.push(&cmd[s..]);
+    }
+    Some(words)
+}
+
+/// The text of one word after quote removal (`"-D"` → `-D`, `'sudo'` →
+/// `sudo`); the word itself if it does not parse as exactly one word.
+fn unquote_word(word: &str) -> String {
+    match shell_words::split(word) {
+        Ok(parts) if parts.len() == 1 => parts.into_iter().next().unwrap_or_default(),
+        _ => word.to_string(),
+    }
 }
 
 /// Entfernt Anführungszeichen/Escapes aus dem ERSTEN Wort (`"rm" -rf /`,

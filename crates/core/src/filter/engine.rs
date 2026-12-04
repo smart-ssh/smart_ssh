@@ -599,7 +599,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         // `sudo -u root rm -rf /` oder `"rm" -rf /` die Blacklist komplett,
         // obwohl Abschnitt 3.1 sie ausdrücklich "unabhängig von
         // Nutzerregeln" verlangt (unabhängiger Review-Pass, Spec 0002).
-        let resolved_literal = parser::resolve_effective_command(&original_literal);
+        let resolved_literal = parser::resolve_segment_command(raw_segment);
         let matched_hard_blacklist_entry = blacklist::matching_entry(&original_literal)
             .or_else(|| blacklist::matching_entry(&stripped_literal))
             .or_else(|| blacklist::matching_entry(&resolved_literal));
