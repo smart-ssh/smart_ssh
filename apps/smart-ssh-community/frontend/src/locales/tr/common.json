@@ -137,8 +137,10 @@
     "close": "Kapat"
   },
   "sidebar": {
-    "addGroup": "+ Grup",
-    "addServer": "+ Sunucu",
+    "addGroup": "Yeni grup",
+    "addServer": "Yeni sunucu",
+    "addTo": "{{name}} grubuna ekle",
+    "addTopLevel": "Üst düzeye ekle",
     "empty": "Henüz bir şey oluşturulmadı.",
     "importSshConfig": "İçe aktar …",
     "importSshConfigHint": "Sunucuları bir OpenSSH ssh_config dosyasından içe aktar",
@@ -154,7 +156,9 @@
     "current": "geçerli",
     "hintGroup": "→ bu gruba taşı",
     "hintCycle": "Bir grup kendi alt grubuna taşınamaz",
-    "moveTo": "“{{name}}” öğesini taşı…"
+    "moveTo": "“{{name}}” öğesini taşı…",
+    "actionsFor": "“{{name}}” için eylemler",
+    "moveToEntry": "Taşı…"
   },
   "copyMarker": {
     "badge": "Kopya",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Bu gruptan ve içindeki her şeyden kopya işaretini kaldırır (grup: {{groups}}, sunucu: {{servers}})."
   },
   "management": {
-    "emptyState": "Solda bir grup veya sunucu seçin ya da \"{{addGroup}}\"/\"{{addServer}}\" ile yeni bir şey oluşturun.",
+    "emptyState": "Solda bir grup veya sunucu seçin ya da \"+\" düğmeleriyle yeni bir şey oluşturun.",
     "back": "Geri"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Bağlan",
     "connectSaveFirst": "Önce değişikliklerinizi kaydedin",
+    "duplicate": "Çoğalt",
+    "duplicateSaveFirst": "Önce kaydedin",
+    "copyName": "{{name}} (kopya)",
+    "copyNameN": "{{name}} (kopya {{n}})",
     "hostKeys": {
       "title": "Ana makine anahtarları",
       "none": "Henüz kayıtlı ana makine anahtarı yok. İlk bağlantıda kaydedilir."
@@ -513,7 +521,8 @@
     },
     "confirmClosePending": "\"{{name}}\" için hâlâ bekleyen bir onay var. Sekme yine de kapatılsın mı? Bekleyen eylem reddedilmiş sayılır.",
     "pendingBadge": "Bekliyor",
-    "newConnection": "Yeni bağlantı"
+    "newConnection": "Yeni bağlantı",
+    "allTabs": "Tüm sekmeler"
   },
   "aiProvider": {
     "openLogs": "Tanılama günlüklerini dosya yöneticisinde aç",

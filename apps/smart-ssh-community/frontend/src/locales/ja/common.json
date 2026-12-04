@@ -137,8 +137,10 @@
     "close": "閉じる"
   },
   "sidebar": {
-    "addGroup": "+ グループ",
-    "addServer": "+ サーバー",
+    "addGroup": "新しいグループ",
+    "addServer": "新しいサーバー",
+    "addTo": "{{name}} に追加",
+    "addTopLevel": "最上位に追加",
     "empty": "まだ何も作成されていません。",
     "importSshConfig": "インポート…",
     "importSshConfigHint": "OpenSSHのssh_configファイルからサーバーをインポートします",
@@ -154,7 +156,9 @@
     "current": "現在",
     "hintGroup": "→ このグループに移動",
     "hintCycle": "グループを自分自身のサブグループへ移動することはできません",
-    "moveTo": "「{{name}}」の移動先…"
+    "moveTo": "「{{name}}」の移動先…",
+    "actionsFor": "「{{name}}」の操作",
+    "moveToEntry": "移動先…"
   },
   "copyMarker": {
     "badge": "コピー",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "このグループとその中のすべてからコピーの印を外します（グループ: {{groups}}、サーバー: {{servers}}）。"
   },
   "management": {
-    "emptyState": "左側でグループまたはサーバーを選択するか、「{{addGroup}}」／「{{addServer}}」から新規作成してください。",
+    "emptyState": "左側でグループまたはサーバーを選択するか、「+」ボタンから新規作成してください。",
     "back": "戻る"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "接続",
     "connectSaveFirst": "先に変更を保存してください",
+    "duplicate": "複製",
+    "duplicateSaveFirst": "先に保存してください",
+    "copyName": "{{name}}（コピー）",
+    "copyNameN": "{{name}}（コピー {{n}}）",
     "hostKeys": {
       "title": "ホストキー",
       "none": "ホストキーはまだ保存されていません。最初の接続時に保存されます。"
@@ -511,7 +519,8 @@
     },
     "confirmClosePending": "「{{name}}」の確認がまだ保留中です。それでもタブを閉じますか？ 保留中の操作は拒否されたものとして扱われます。",
     "pendingBadge": "保留中",
-    "newConnection": "新しい接続"
+    "newConnection": "新しい接続",
+    "allTabs": "すべてのタブ"
   },
   "aiProvider": {
     "openLogs": "診断ログをファイルマネージャーで開く",

@@ -7,10 +7,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::router::tool::{ToolRoute, ToolRouter};
+use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolResult, ContentBlock, Implementation, ProtocolVersion, ServerCapabilities, ServerConfig,
+    CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock, CreateTaskResult,
+    GetTaskParams, GetTaskResult, Implementation, ProtocolVersion, ServerCapabilities,
+    ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::{tool, tool_handler, tool_router, ErrorData as McpError, RoleServer, ServerHandler};
@@ -21,6 +24,10 @@ use ssh_manager_core::shared::ServerId;
 use uuid::Uuid;
 
 use crate::backend::{ActionOutcome, LookupError, McpBackend};
+use crate::extension::{
+    approval_channel, Approval, ApprovedCommand, ExtensionSet, McpCallContext, McpSessionKey,
+    PendingCommand, PendingDecision, PublishedOutcome,
+};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct GetServerNotesArgs {
@@ -73,7 +80,7 @@ fn outcome_to_tool_result(outcome: ActionOutcome) -> CallToolResult {
         ActionOutcome::Approved { summary } => {
             CallToolResult::success(vec![ContentBlock::text(summary)])
         }
-        ActionOutcome::Rejected { reason } => {
+        ActionOutcome::Rejected { reason } | ActionOutcome::Denied { reason } => {
             CallToolResult::error(vec![ContentBlock::text(format!("Abgelehnt: {reason}"))])
         }
         ActionOutcome::Failed { message } => CallToolResult::error(vec![ContentBlock::text(
@@ -82,40 +89,172 @@ fn outcome_to_tool_result(outcome: ActionOutcome) -> CallToolResult {
     }
 }
 
+/// The tool result for what a backend call ended with.
+pub(crate) fn published_to_tool_result(published: PublishedOutcome) -> CallToolResult {
+    match published {
+        Ok(outcome) => outcome_to_tool_result(outcome),
+        Err(err) => lookup_error_to_tool_result(err),
+    }
+}
+
+/// Issue #1633: tells the decision of a `propose_command` to the
+/// `PendingCommand` of an extension. Takes over the approval signal and
+/// passes an approval on to the core's own wait (`forward`), so the core can
+/// carry on as without tasks if no extension answers.
+async fn resolve_pending_decision(
+    approved: tokio::sync::oneshot::Receiver<Approval>,
+    forward: tokio::sync::oneshot::Sender<Approval>,
+    live: crate::extension::LiveOutputSink,
+    mut outcome: tokio::sync::watch::Receiver<Option<PublishedOutcome>>,
+    decision: tokio::sync::watch::Sender<Option<PendingDecision>>,
+) {
+    match approved.await {
+        Ok(Approval::Command { action_id, cancel }) => {
+            let handle = ApprovedCommand::new(action_id, live, outcome, cancel.clone());
+            decision.send_replace(Some(PendingDecision::Approved(handle)));
+            let _ = forward.send(Approval::Command { action_id, cancel });
+            return;
+        }
+        Ok(Approval::Other) => {
+            let _ = forward.send(Approval::Other);
+        }
+        // Dropped without approval (rejection, filter `Deny`, failure before
+        // execution): the outcome follows. The core's timer keeps running.
+        Err(_) => drop(forward),
+    }
+    let decided = match outcome.wait_for(Option::is_some).await {
+        Ok(done) => match done.clone() {
+            Some(Ok(ActionOutcome::Rejected { reason })) => PendingDecision::Rejected { reason },
+            Some(Ok(ActionOutcome::Denied { reason })) => PendingDecision::Denied { reason },
+            Some(Ok(ActionOutcome::Failed { message })) => PendingDecision::Failed { message },
+            Some(Err(err)) => PendingDecision::Failed {
+                message: err.to_string(),
+            },
+            Some(Ok(done @ ActionOutcome::Approved { .. })) => {
+                PendingDecision::Completed(outcome_to_tool_result(done))
+            }
+            None => PendingDecision::Failed {
+                message: "interner Fehler bei der Verarbeitung der Anfrage".to_string(),
+            },
+        },
+        Err(_) => PendingDecision::Failed {
+            message: "interner Fehler bei der Verarbeitung der Anfrage".to_string(),
+        },
+    };
+    decision.send_replace(Some(decided));
+}
+
 /// Text aus Spec 0028, Abschnitt 7 — bewusst wörtlich übernommen, damit ein
 /// aufrufender Agent (z. B. Claude Code) exakt versteht, dass die Anfrage in
 /// der App weiterhin offen ist, nicht verworfen wurde.
 const TIMEOUT_MESSAGE: &str = "Zeitüberschreitung beim Warten auf Bestätigung — die Anfrage steht \
      weiterhin in der App zur Entscheidung offen.";
 
+/// A spawned backend call and the channels of its decision.
+struct RunningCall {
+    join_handle: tokio::sync::oneshot::Receiver<Result<ActionOutcome, LookupError>>,
+    approved_rx: tokio::sync::oneshot::Receiver<Approval>,
+    live_sink: crate::extension::LiveOutputSink,
+    published_rx: tokio::sync::watch::Receiver<Option<PublishedOutcome>>,
+}
+
+enum Step {
+    Finished(CallToolResult),
+    Approval(Option<Approval>),
+}
+
 #[derive(Clone)]
 pub struct SmartSshMcpServer {
     backend: Arc<dyn McpBackend>,
     confirm_timeout: Duration,
-    // Wird von #[tool_handler]-generiertem Code gelesen (list_tools/call_tool),
-    // nicht direkt hier — rustc erkennt das nicht als Nutzung (dasselbe
-    // `#[allow]` setzt auch das rmcp-eigene Counter-Beispiel).
-    #[expect(
-        dead_code,
-        reason = "read only by the code generated by #[tool_handler], which rustc does not count as a use"
-    )]
+    extensions: Arc<ExtensionSet>,
     tool_router: ToolRouter<SmartSshMcpServer>,
 }
 
 #[tool_router]
 impl SmartSshMcpServer {
     pub fn new(backend: Arc<dyn McpBackend>, confirm_timeout: Duration) -> Self {
+        Self::with_extensions(backend, confirm_timeout, Arc::default())
+    }
+
+    /// Issue #1632: the built-in tools plus those of the extensions (names
+    /// already checked by [`ExtensionSet::new`]).
+    pub fn with_extensions(
+        backend: Arc<dyn McpBackend>,
+        confirm_timeout: Duration,
+        extensions: Arc<ExtensionSet>,
+    ) -> Self {
+        let mut router = Self::tool_router();
+        for (tool, ext) in extensions.tools() {
+            let ext = ext.clone();
+            router.add_route(ToolRoute::new_dyn(
+                tool.clone(),
+                move |tcc: ToolCallContext<'_, SmartSshMcpServer>| {
+                    let ext = ext.clone();
+                    Box::pin(async move {
+                        let name = tcc.name.to_string();
+                        // Spec 0094, A1.6: tool name only, never the arguments.
+                        tracing::info!(
+                            origin = "mcp", tool = %name, "mcp tool call received"
+                        );
+                        let ctx = tcc
+                            .service
+                            .call_context(None, Self::client_name(&tcc.request_context));
+                        // Issue #1651: a panicking extension tool yields an
+                        // error result; the session stays usable.
+                        let result = match crate::extension::contain_panic(ext.call_tool(
+                            ctx,
+                            &name,
+                            tcc.arguments,
+                        ))
+                        .await
+                        {
+                            Ok(result) => result,
+                            Err(_) => {
+                                tracing::warn!(
+                                    origin = "mcp", tool = %name,
+                                    "mcp extension panicked in call_tool"
+                                );
+                                CallToolResult::error(vec![ContentBlock::text(
+                                    "the extension tool failed",
+                                )])
+                            }
+                        };
+                        Ok(result.into())
+                    })
+                },
+            ));
+        }
         Self {
             backend,
             confirm_timeout,
-            tool_router: Self::tool_router(),
+            extensions,
+            tool_router: router,
         }
     }
 
+    /// Names of the built-in tools.
+    pub fn builtin_tool_names() -> Vec<String> {
+        Self::tool_router()
+            .list_all()
+            .into_iter()
+            .map(|t| t.name.to_string())
+            .collect()
+    }
+
+    fn call_context(
+        &self,
+        server_id: Option<ServerId>,
+        raw_client: Option<String>,
+    ) -> McpCallContext {
+        let client = self.backend.normalize_client_name(raw_client.as_deref());
+        McpCallContext::new(McpSessionKey::new(server_id, client.as_deref()), client)
+    }
+
     fn client_name(ctx: &RequestContext<RoleServer>) -> Option<String> {
-        ctx.peer
-            .peer_info()
-            .map(|info| info.client_info.name.clone())
+        // Revision 2026-07-28 has no handshake: the client identifies itself
+        // in the request metadata; older revisions fall back to `initialize`.
+        ctx.client_info().map(|info| info.name)
     }
 
     /// Gemeinsamer Pfad für die vier aktionsauslösenden Tools: loggt den
@@ -130,7 +269,6 @@ impl SmartSshMcpServer {
     /// `ConfirmationRegistry`-Eintrag verwaisen lassen — ein späterer Klick
     /// auf "Genehmigen" im UI würde dann augenscheinlich nichts mehr
     /// bewirken, weil niemand mehr auf das Ergebnis wartet.
-    #[expect(clippy::cognitive_complexity, reason = "split planned")]
     async fn run_confirmable(
         &self,
         tool_name: &'static str,
@@ -138,7 +276,29 @@ impl SmartSshMcpServer {
         action: AiAction,
         client_name: Option<String>,
     ) -> Result<CallToolResult, McpError> {
+        match self
+            .run_confirmable_response(tool_name, server_id_raw, action, client_name, false)
+            .await?
+        {
+            CallToolResponse::Complete(result) => Ok(result),
+            _ => Err(McpError::internal_error(
+                "unexpected answer without the tasks extension",
+                None,
+            )),
+        }
+    }
+
+    /// [`Self::run_confirmable`], which may also answer with a task.
+    async fn run_confirmable_response(
+        &self,
+        tool_name: &'static str,
+        server_id_raw: &str,
+        action: AiAction,
+        client_name: Option<String>,
+        tasks_announced: bool,
+    ) -> Result<CallToolResponse, McpError> {
         let server_id = parse_server_id(server_id_raw)?;
+        let raw_client = client_name.clone();
 
         tracing::info!(
             origin = "mcp",
@@ -148,74 +308,44 @@ impl SmartSshMcpServer {
             "mcp tool call received"
         );
 
-        let backend = self.backend.clone();
-        let action_for_task = action.clone();
-        let client_name_for_task = client_name.clone();
-        // Issue #881: the backend owns the task. The result comes back over
-        // a channel; a task that panicked or was cancelled drops the sender.
-        // On timeout only this receiver is dropped; the task keeps waiting
-        // for the user's decision (Spec 0028, §7) until it is decided or the
-        // session closes.
-        let (result_tx, mut join_handle) = tokio::sync::oneshot::channel();
-        let spawned = self.backend.spawn_tool_call(Box::pin(async move {
-            let outcome = backend
-                .propose_action(server_id, action_for_task, client_name_for_task)
-                .await;
-            let _ = result_tx.send(outcome);
-        }));
-        if !spawned {
+        let Some(call) = self.start_call(server_id, action, client_name) else {
             return Ok(CallToolResult::error(vec![ContentBlock::text(
                 "interner Fehler bei der Verarbeitung der Anfrage",
-            )]));
+            )])
+            .into());
+        };
+        let RunningCall {
+            mut join_handle,
+            mut approved_rx,
+            live_sink,
+            published_rx,
+        } = call;
+
+        // Issue #1633: a client that announced tasks may get the call
+        // answered at once with a task by an extension (`propose_command`
+        // only). The decision is published to the extension; if none
+        // answers, the core waits as without tasks.
+        if tasks_announced && tool_name == "propose_command" && !self.extensions.is_empty() {
+            let ctx = self
+                .call_context(Some(server_id), raw_client.clone())
+                .with_tasks_announced(true);
+            let (task, forward_rx) = self
+                .offer_task(&ctx, approved_rx, live_sink.clone(), published_rx.clone())
+                .await;
+            if let Some(task) = task {
+                tracing::info!(origin = "mcp", server_id = %server_id_raw, "mcp tool call answered with a task");
+                return Ok(CreateTaskResult::new(task).into());
+            }
+            approved_rx = forward_rx;
         }
 
-        let result = tokio::select! {
-            joined = &mut join_handle => {
-                match joined {
-                    Ok(Ok(outcome)) => {
-                        // Spec 0094, A1.6: `outcome = ?outcome` trug bei
-                        // Erfolg die Kommando-Ausgabe bzw. den Dateiinhalt
-                        // und im Fehlerfall die Chat-Meldung, die das
-                        // Kommando **unredigiert** enthält
-                        // („Kommando '{command}' konnte nicht ausgeführt
-                        // werden …"). Ab `info` bleiben Art und Textlänge.
-                        // Das `ActionOutcome` selbst und damit das, was der
-                        // MCP-Client zurückbekommt, ändert sich nicht — nur
-                        // die Log-Zeile.
-                        tracing::info!(
-                            origin = "mcp", tool = tool_name, server_id = %server_id_raw,
-                            outcome_kind = outcome.kind(),
-                            outcome_len = outcome.text_len(),
-                            "mcp tool call completed"
-                        );
-                        tracing::debug!(
-                            origin = "mcp", tool = tool_name, server_id = %server_id_raw,
-                            outcome_kind = outcome.kind(),
-                            outcome = %ssh_manager_core::ai::default_log_redactor()
-                                .redact_text(&format!("{outcome:?}")),
-                            "mcp tool call completed (outcome)"
-                        );
-                        outcome_to_tool_result(outcome)
-                    }
-                    Ok(Err(err)) => {
-                        tracing::warn!(
-                            origin = "mcp", tool = tool_name, server_id = %server_id_raw,
-                            error = %err, "mcp tool call rejected: unknown server"
-                        );
-                        lookup_error_to_tool_result(err)
-                    }
-                    Err(join_err) => {
-                        tracing::error!(
-                            origin = "mcp", tool = tool_name, server_id = %server_id_raw,
-                            error = %join_err, "mcp backend task ended without a result (panicked or cancelled)"
-                        );
-                        CallToolResult::error(vec![ContentBlock::text(
-                            "interner Fehler bei der Verarbeitung der Anfrage",
-                        )])
-                    }
-                }
-            }
-            _ = tokio::time::sleep(self.confirm_timeout) => {
+        let step = tokio::select! {
+            joined = &mut join_handle => Step::Finished(Self::finish(tool_name, server_id_raw, joined)),
+            approval = Self::await_approval(self.confirm_timeout, approved_rx) => Step::Approval(approval),
+        };
+        let result = match step {
+            Step::Finished(result) => result,
+            Step::Approval(None) => {
                 tracing::warn!(
                     origin = "mcp", tool = tool_name, server_id = %server_id_raw,
                     timeout_secs = self.confirm_timeout.as_secs(),
@@ -223,9 +353,194 @@ impl SmartSshMcpServer {
                 );
                 CallToolResult::error(vec![ContentBlock::text(TIMEOUT_MESSAGE)])
             }
+            Step::Approval(Some(approval)) => {
+                let handle = (live_sink, published_rx);
+                self.after_approval(
+                    tool_name,
+                    server_id_raw,
+                    approval,
+                    self.call_context(Some(server_id), raw_client)
+                        .with_tasks_announced(tasks_announced),
+                    handle,
+                    &mut join_handle,
+                )
+                .await
+            }
         };
 
-        Ok(result)
+        Ok(result.into())
+    }
+
+    /// Issue #1632: extensions may answer an approved command early; the
+    /// command keeps running and its handle stays valid. Otherwise waits for
+    /// the outcome (no timeout any more, Spec 0028, §7).
+    async fn after_approval(
+        &self,
+        tool_name: &'static str,
+        server_id_raw: &str,
+        approval: Approval,
+        ctx: McpCallContext,
+        (live_sink, published_rx): (
+            crate::extension::LiveOutputSink,
+            tokio::sync::watch::Receiver<Option<PublishedOutcome>>,
+        ),
+        join_handle: &mut tokio::sync::oneshot::Receiver<Result<ActionOutcome, LookupError>>,
+    ) -> CallToolResult {
+        let early = match approval {
+            Approval::Command { action_id, cancel } if tool_name == "propose_command" => {
+                let handle = ApprovedCommand::new(action_id, live_sink, published_rx, cancel);
+                self.extensions.on_command_approved(&ctx, &handle).await
+            }
+            _ => None,
+        };
+        match early {
+            Some(result) => result,
+            None => Self::finish(tool_name, server_id_raw, join_handle.await),
+        }
+    }
+
+    /// Spawns the backend call (issue #881: the backend owns the task). The
+    /// result comes back over a channel; a task that panicked or was
+    /// cancelled drops the sender. On timeout only the receiver is dropped;
+    /// the task keeps waiting for the user's decision (Spec 0028, §7) until
+    /// it is decided or the session closes. `None` if the task was refused.
+    fn start_call(
+        &self,
+        server_id: ServerId,
+        action: AiAction,
+        client_name: Option<String>,
+    ) -> Option<RunningCall> {
+        let backend = self.backend.clone();
+        let (result_tx, join_handle) = tokio::sync::oneshot::channel();
+        // Issue #1630: fires when the action is approved and starts running;
+        // from then on the confirmation timeout no longer applies.
+        let (approved_tx, approved_rx, live_sink) = approval_channel();
+        // Issue #1632: the final result also goes to the handle of an
+        // approved command, which an extension may keep after the call.
+        let (published_tx, published_rx) = tokio::sync::watch::channel(None);
+        let spawned = self.backend.spawn_tool_call(Box::pin(async move {
+            let outcome = backend
+                .propose_action(server_id, action, client_name, approved_tx)
+                .await;
+            published_tx.send_replace(Some(outcome.clone()));
+            let _ = result_tx.send(outcome);
+        }));
+        spawned.then_some(RunningCall {
+            join_handle,
+            approved_rx,
+            live_sink,
+            published_rx,
+        })
+    }
+
+    /// Publishes the decision to the extensions' `PendingCommand` and asks
+    /// them for a task. Returns the task (if one answered) and the approval
+    /// receiver the core carries on with otherwise.
+    async fn offer_task(
+        &self,
+        ctx: &McpCallContext,
+        approved_rx: tokio::sync::oneshot::Receiver<Approval>,
+        live: crate::extension::LiveOutputSink,
+        outcome: tokio::sync::watch::Receiver<Option<PublishedOutcome>>,
+    ) -> (
+        Option<rmcp::model::Task>,
+        tokio::sync::oneshot::Receiver<Approval>,
+    ) {
+        let (decision_tx, decision_rx) = tokio::sync::watch::channel(None);
+        let (forward_tx, forward_rx) = tokio::sync::oneshot::channel();
+        // Started through the backend so the app's task supervisor tracks it.
+        // If it is refused (shutdown), `forward_tx` is dropped, which the
+        // caller treats like a closed approval channel.
+        let _started = self
+            .backend
+            .spawn_tool_call(Box::pin(resolve_pending_decision(
+                approved_rx,
+                forward_tx,
+                live,
+                outcome,
+                decision_tx,
+            )));
+        let pending = PendingCommand::new(decision_rx);
+        (
+            self.extensions.answer_as_task(ctx, &pending).await,
+            forward_rx,
+        )
+    }
+
+    /// Turns the backend's result into the tool result (logging included).
+    fn finish(
+        tool_name: &'static str,
+        server_id_raw: &str,
+        joined: Result<Result<ActionOutcome, LookupError>, tokio::sync::oneshot::error::RecvError>,
+    ) -> CallToolResult {
+        match joined {
+            Ok(Ok(outcome)) => {
+                // Spec 0094, A1.6: `outcome = ?outcome` trug bei
+                // Erfolg die Kommando-Ausgabe bzw. den Dateiinhalt
+                // und im Fehlerfall die Chat-Meldung, die das
+                // Kommando **unredigiert** enthält
+                // („Kommando '{command}' konnte nicht ausgeführt
+                // werden …"). Ab `info` bleiben Art und Textlänge.
+                // Das `ActionOutcome` selbst und damit das, was der
+                // MCP-Client zurückbekommt, ändert sich nicht — nur
+                // die Log-Zeile.
+                tracing::info!(
+                    origin = "mcp", tool = tool_name, server_id = %server_id_raw,
+                    outcome_kind = outcome.kind(),
+                    outcome_len = outcome.text_len(),
+                    "mcp tool call completed"
+                );
+                tracing::debug!(
+                    origin = "mcp", tool = tool_name, server_id = %server_id_raw,
+                    outcome_kind = outcome.kind(),
+                    outcome = %ssh_manager_core::ai::default_log_redactor()
+                        .redact_text(&format!("{outcome:?}")),
+                    "mcp tool call completed (outcome)"
+                );
+                outcome_to_tool_result(outcome)
+            }
+            Ok(Err(err)) => {
+                tracing::warn!(
+                    origin = "mcp", tool = tool_name, server_id = %server_id_raw,
+                    error = %err, "mcp tool call rejected: unknown server"
+                );
+                lookup_error_to_tool_result(err)
+            }
+            Err(join_err) => {
+                tracing::error!(
+                    origin = "mcp", tool = tool_name, server_id = %server_id_raw,
+                    error = %join_err, "mcp backend task ended without a result (panicked or cancelled)"
+                );
+                CallToolResult::error(vec![ContentBlock::text(
+                    "interner Fehler bei der Verarbeitung der Anfrage",
+                )])
+            }
+        }
+    }
+
+    /// Resolves to `None` when `timeout` elapsed without a decision, or to the
+    /// approval once the action was approved (signal fired): the timeout is
+    /// void then and the caller waits for the outcome only (Spec 0028, §7).
+    /// A dropped signal (rejection, filter `Deny`, failure before execution)
+    /// does not stop the timer; the outcome arrives right after it anyway.
+    async fn await_approval(
+        timeout: Duration,
+        approved: tokio::sync::oneshot::Receiver<Approval>,
+    ) -> Option<Approval> {
+        let sleep = tokio::time::sleep(timeout);
+        tokio::pin!(sleep);
+        let mut approved = approved;
+        tokio::select! {
+            () = &mut sleep => None,
+            res = &mut approved => match res {
+                Ok(approval) => Some(approval),
+                Err(_) => {
+                    // Sender dropped without approval: keep the timer running.
+                    sleep.await;
+                    None
+                }
+            },
+        }
     }
 
     #[tool(
@@ -272,12 +587,16 @@ impl SmartSshMcpServer {
         &self,
         Parameters(ProposeCommandArgs { server_id, command }): Parameters<ProposeCommandArgs>,
         ctx: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, McpError> {
-        self.run_confirmable(
+    ) -> Result<CallToolResponse, McpError> {
+        let tasks_announced = ctx
+            .client_capabilities()
+            .is_some_and(|caps| caps.supports_tasks());
+        self.run_confirmable_response(
             "propose_command",
             &server_id,
             AiAction::SuggestCommand { command },
             Self::client_name(&ctx),
+            tasks_announced,
         )
         .await
     }
@@ -344,16 +663,26 @@ impl SmartSshMcpServer {
     }
 }
 
-#[tool_handler]
+#[tool_handler(router = self.tool_router)]
 impl ServerHandler for SmartSshMcpServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        // Issue #1633: `tasks/*` are offered only when an extension is
+        // registered that may answer with a task.
+        let capabilities = if self.extensions.is_empty() {
+            ServerCapabilities::builder().enable_tools().build()
+        } else {
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_tasks()
+                .build()
+        };
+        ServerConfig::new(capabilities)
             // `Implementation::from_build_env()` liest `CARGO_PKG_NAME` zur
             // Kompilierzeit von `rmcp` selbst aus (nicht von dieser Crate)
             // und zeigt MCP-Clients dadurch fälschlich "rmcp" statt eines
             // erkennbaren Servernamens — deshalb explizit gesetzt.
             .with_server_info(Implementation::new("smart-ssh", env!("CARGO_PKG_VERSION")))
-            .with_protocol_version(ProtocolVersion::V_2024_11_05)
+            .with_protocol_version(ProtocolVersion::LATEST)
             .with_instructions(
                 "Smart SSH exponiert kontrollierten SSH-Zugriff auf freigegebene Server. \
                  Jede vorgeschlagene Aktion (Kommando, Datei lesen/schreiben, Notiz \
@@ -361,520 +690,37 @@ impl ServerHandler for SmartSshMcpServer {
                     .to_string(),
             )
     }
+
+    async fn get_task(
+        &self,
+        request: GetTaskParams,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<GetTaskResult, McpError> {
+        let caller = self.call_context(None, Self::client_name(&ctx));
+        self.extensions
+            .task_status(&caller, &request.task_id)
+            .await
+            .map(GetTaskResult::new)
+            .ok_or_else(task_not_found)
+    }
+
+    async fn cancel_task(
+        &self,
+        request: CancelTaskParams,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<(), McpError> {
+        let caller = self.call_context(None, Self::client_name(&ctx));
+        if self.extensions.cancel_task(&caller, &request.task_id).await {
+            Ok(())
+        } else {
+            Err(task_not_found())
+        }
+    }
+}
+
+fn task_not_found() -> McpError {
+    McpError::resource_not_found("task not found", None)
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Mutex as StdMutex;
-
-    use super::*;
-    use crate::backend::ServerSummary;
-
-    type RecordedCall = (ServerId, AiAction, Option<String>);
-
-    /// Test-Double für [`McpBackend`]: zeichnet jeden `propose_action`-Aufruf
-    /// auf (für die Mapping-Tests) und liefert ein konfigurierbares
-    /// Ergebnis — entweder sofort, mit künstlicher Verzögerung (Timeout-Test)
-    /// oder als `LookupError::UnknownServer` (Allow-Listen-Test).
-    struct MockBackend {
-        servers: Vec<ServerSummary>,
-        unknown: bool,
-        outcome: ActionOutcome,
-        delay: Option<Duration>,
-        recorded: Arc<StdMutex<Vec<RecordedCall>>>,
-        /// Wird erst NACH `delay` auf `true` gesetzt — beweist im
-        /// Timeout-Test, dass der Hintergrund-Aufruf trotz
-        /// Tool-Call-Timeout tatsächlich zu Ende lief (Spec 0028,
-        /// Abschnitt 7), statt beim Timeout abgebrochen zu werden.
-        completed: Arc<AtomicBool>,
-    }
-
-    impl MockBackend {
-        fn new(outcome: ActionOutcome) -> Self {
-            Self {
-                servers: Vec::new(),
-                unknown: false,
-                outcome,
-                delay: None,
-                recorded: Arc::new(StdMutex::new(Vec::new())),
-                completed: Arc::new(AtomicBool::new(false)),
-            }
-        }
-
-        fn unknown_server() -> Self {
-            Self {
-                unknown: true,
-                ..Self::new(ActionOutcome::Approved {
-                    summary: String::new(),
-                })
-            }
-        }
-
-        fn with_servers(mut self, servers: Vec<ServerSummary>) -> Self {
-            self.servers = servers;
-            self
-        }
-
-        fn with_delay(mut self, delay: Duration) -> Self {
-            self.delay = Some(delay);
-            self
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl McpBackend for MockBackend {
-        fn spawn_tool_call(&self, task: ssh_manager_core::ssh::BoxedTask) -> bool {
-            tokio::spawn(task);
-            true
-        }
-
-        async fn list_servers(&self) -> Vec<ServerSummary> {
-            self.servers.clone()
-        }
-
-        async fn server_notes(&self, server_id: ServerId) -> Result<String, LookupError> {
-            if self.unknown {
-                return Err(LookupError::UnknownServer);
-            }
-            Ok(format!("Notizen für {}", server_id.0))
-        }
-
-        async fn propose_action(
-            &self,
-            server_id: ServerId,
-            action: AiAction,
-            client_name: Option<String>,
-        ) -> Result<ActionOutcome, LookupError> {
-            self.recorded
-                .lock()
-                .unwrap()
-                .push((server_id, action, client_name));
-            if let Some(delay) = self.delay {
-                tokio::time::sleep(delay).await;
-            }
-            self.completed.store(true, Ordering::SeqCst);
-            if self.unknown {
-                return Err(LookupError::UnknownServer);
-            }
-            Ok(self.outcome.clone())
-        }
-    }
-
-    fn server(
-        backend: MockBackend,
-        confirm_timeout: Duration,
-    ) -> (SmartSshMcpServer, Arc<AtomicBool>) {
-        let completed = backend.completed.clone();
-        (
-            SmartSshMcpServer::new(Arc::new(backend), confirm_timeout),
-            completed,
-        )
-    }
-
-    fn some_id() -> String {
-        Uuid::new_v4().to_string()
-    }
-
-    #[tokio::test]
-    async fn test_propose_command_maps_to_suggest_command_action() {
-        let backend = MockBackend::new(ActionOutcome::Approved {
-            summary: "ok".to_string(),
-        });
-        let recorded = backend.recorded.clone();
-        let (server, _) = server(backend, Duration::from_secs(5));
-        let id = some_id();
-
-        server
-            .run_confirmable(
-                "propose_command",
-                &id,
-                AiAction::SuggestCommand {
-                    command: "uname -a".to_string(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-
-        let calls = recorded.lock().unwrap();
-        assert_eq!(calls.len(), 1);
-        assert!(matches!(
-            &calls[0].1,
-            AiAction::SuggestCommand { command } if command == "uname -a"
-        ));
-    }
-
-    #[tokio::test]
-    async fn test_read_remote_file_maps_to_read_remote_file_action() {
-        let backend = MockBackend::new(ActionOutcome::Approved {
-            summary: "ok".to_string(),
-        });
-        let recorded = backend.recorded.clone();
-        let (server, _) = server(backend, Duration::from_secs(5));
-
-        server
-            .run_confirmable(
-                "read_remote_file",
-                &some_id(),
-                AiAction::ReadRemoteFile {
-                    path: "/etc/nginx/nginx.conf".to_string(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-
-        let calls = recorded.lock().unwrap();
-        assert!(matches!(
-            &calls[0].1,
-            AiAction::ReadRemoteFile { path } if path == "/etc/nginx/nginx.conf"
-        ));
-    }
-
-    #[tokio::test]
-    async fn test_write_remote_file_maps_to_write_remote_file_action() {
-        let backend = MockBackend::new(ActionOutcome::Approved {
-            summary: "ok".to_string(),
-        });
-        let recorded = backend.recorded.clone();
-        let (server, _) = server(backend, Duration::from_secs(5));
-
-        server
-            .run_confirmable(
-                "write_remote_file",
-                &some_id(),
-                AiAction::WriteRemoteFile {
-                    path: "/etc/nginx/nginx.conf".to_string(),
-                    content: "server {}".to_string(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-
-        let calls = recorded.lock().unwrap();
-        assert!(matches!(
-            &calls[0].1,
-            AiAction::WriteRemoteFile { path, content }
-                if path == "/etc/nginx/nginx.conf" && content == "server {}"
-        ));
-    }
-
-    #[tokio::test]
-    async fn test_propose_note_update_maps_to_current_server_target() {
-        let backend = MockBackend::new(ActionOutcome::Approved {
-            summary: "ok".to_string(),
-        });
-        let recorded = backend.recorded.clone();
-        let (server, _) = server(backend, Duration::from_secs(5));
-
-        server
-            .run_confirmable(
-                "propose_note_update",
-                &some_id(),
-                AiAction::ProposeNoteUpdate {
-                    target: NoteTargetSelector::CurrentServer,
-                    new_content: "gepatcht am 2026-09-03".to_string(),
-                },
-                Some("Claude Code".to_string()),
-            )
-            .await
-            .unwrap();
-
-        let calls = recorded.lock().unwrap();
-        assert!(matches!(
-            &calls[0].1,
-            AiAction::ProposeNoteUpdate { target: NoteTargetSelector::CurrentServer, new_content }
-                if new_content == "gepatcht am 2026-09-03"
-        ));
-        assert_eq!(calls[0].2.as_deref(), Some("Claude Code"));
-    }
-
-    /// Spec 0028, Abschnitt 6: ein nicht auf der Allow-Liste stehender (oder
-    /// tatsächlich nicht existierender) Server liefert "unbekannter
-    /// Server", nie eine Formulierung, die auf "existiert, aber
-    /// verweigert" hindeutet — sonst wäre die Existenz nicht freigegebener
-    /// Server über die Fehlermeldung erkennbar.
-    #[tokio::test]
-    async fn test_unknown_server_yields_unbekannter_server_not_access_denied() {
-        let (server, _) = server(MockBackend::unknown_server(), Duration::from_secs(5));
-
-        let result = server
-            .run_confirmable(
-                "propose_command",
-                &some_id(),
-                AiAction::SuggestCommand {
-                    command: "ls".to_string(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-
-        assert_eq!(result.is_error, Some(true));
-        let text = tool_result_text(&result);
-        assert!(text.contains("unbekannter Server"), "war: {text}");
-        assert!(!text.to_lowercase().contains("zugriff verweigert"));
-    }
-
-    /// Spec 0028, Abschnitt 5 (Regressionstest gehört zur eigentlichen
-    /// Downgrade-Durchsetzung — siehe
-    /// `app-shell::orchestration::tests::test_mcp_origin_downgrades_autoexec_to_confirm`,
-    /// die die reale Filter-Engine/`handle_action_proposed`-Logik prüft;
-    /// hier wird nur sichergestellt, dass diese Crate selbst keinen
-    /// zweiten, das Downgrade umgehenden Ausführungspfad hat — die
-    /// `AiAction` geht unverändert und ohne eigene Vorab-Auswertung an
-    /// [`McpBackend::propose_action`].)
-    #[tokio::test]
-    async fn test_confirm_timeout_returns_timeout_message_without_cancelling_backend_call() {
-        let backend = MockBackend::new(ActionOutcome::Approved {
-            summary: "zu spät".to_string(),
-        })
-        .with_delay(Duration::from_millis(150));
-        let (server, completed) = server(backend, Duration::from_millis(20));
-
-        let result = server
-            .run_confirmable(
-                "propose_command",
-                &some_id(),
-                AiAction::SuggestCommand {
-                    command: "long-running-thing".to_string(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-
-        assert_eq!(result.is_error, Some(true));
-        assert!(tool_result_text(&result).contains(TIMEOUT_MESSAGE));
-        assert!(
-            !completed.load(Ordering::SeqCst),
-            "Backend-Aufruf sollte beim Timeout noch nicht fertig sein"
-        );
-
-        // Der Hintergrund-Aufruf läuft unabhängig vom bereits
-        // zurückgegebenen Timeout weiter — nach Ablauf der künstlichen
-        // Verzögerung muss er trotzdem durchgelaufen sein.
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        assert!(
-            completed.load(Ordering::SeqCst),
-            "Backend-Aufruf hätte im Hintergrund trotzdem zu Ende laufen müssen"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_list_servers_returns_configured_servers() {
-        let backend = MockBackend::new(ActionOutcome::Approved {
-            summary: String::new(),
-        })
-        .with_servers(vec![ServerSummary {
-            id: ServerId(Uuid::new_v4()),
-            name: "web-01".to_string(),
-        }]);
-        let (server, _) = server(backend, Duration::from_secs(5));
-
-        let result = server.list_servers().await.unwrap();
-        let text = tool_result_text(&result);
-        assert!(text.contains("web-01"));
-    }
-
-    #[tokio::test]
-    async fn test_get_server_notes_unknown_server_yields_unbekannter_server() {
-        let (server, _) = server(MockBackend::unknown_server(), Duration::from_secs(5));
-
-        let result = server
-            .get_server_notes(Parameters(GetServerNotesArgs {
-                server_id: some_id(),
-            }))
-            .await
-            .unwrap();
-
-        assert_eq!(result.is_error, Some(true));
-        assert!(tool_result_text(&result).contains("unbekannter Server"));
-    }
-
-    #[tokio::test]
-    async fn test_get_server_notes_success() {
-        let (server, _) = server(
-            MockBackend::new(ActionOutcome::Approved {
-                summary: String::new(),
-            }),
-            Duration::from_secs(5),
-        );
-
-        let result = server
-            .get_server_notes(Parameters(GetServerNotesArgs {
-                server_id: some_id(),
-            }))
-            .await
-            .unwrap();
-
-        assert_eq!(result.is_error, Some(false));
-        assert!(tool_result_text(&result).starts_with("Notizen für"));
-    }
-
-    #[test]
-    fn test_invalid_server_id_is_rejected_as_invalid_params() {
-        let err = parse_server_id("not-a-uuid").unwrap_err();
-        assert!(err.message.contains("UUID"));
-    }
-
-    // --- Spec 0094: T7, T9 (mcp-server) ---------------------------------
-
-    /// s. `ssh_manager_core::filter::tests::SECRET_0094` — eine Form, die der
-    /// Redactor **nicht** erkennt, damit der Test A1 prüft und nicht die
-    /// Redaction.
-    const SECRET_0094: &str = "geheim-0094";
-
-    /// Spec 0095 §5: `sshpass -p <wert>` erkennt der Redactor seit Spec 0095.
-    /// Stattdessen `mysql -u root -p <wert>` — die Form mit Leerzeichen, die
-    /// Spec 0095 §5 als Grenze führt (der Wert hinter `-p ` ist für den
-    /// MySQL-Client der Datenbankname, also kein erkennbares Passwort).
-    fn secret_command_0094() -> String {
-        format!("mysql -u root -p {SECRET_0094} -h host")
-    }
-
-    /// Spec 0094, T7, Erfolgsfall: `ActionOutcome::Approved::summary` trägt
-    /// die Kommando-Ausgabe.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_t7_0094_successful_mcp_call_logs_no_output_at_info() {
-        let _guard = crate::test_support::start_recording();
-
-        let backend = MockBackend::new(ActionOutcome::Approved {
-            summary: format!("verbunden als {SECRET_0094}"),
-        });
-        let (server, _) = server(backend, Duration::from_secs(5));
-        // Der Mitschnitt ist prozessweit (s. `test_support`) und enthält auch
-        // die Zeilen der gleichzeitig laufenden Mapping-Tests. Die eigene
-        // Zeile wird deshalb über die in diesem Test erzeugte `server_id`
-        // herausgesucht, nicht über die Nachricht allein — sonst prüfte der
-        // Test unter Umständen die Zeile eines fremden Aufrufs.
-        let id = some_id();
-
-        server
-            .run_confirmable(
-                "propose_command",
-                &id,
-                AiAction::SuggestCommand {
-                    command: secret_command_0094(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-
-        let info_or_above = crate::test_support::recorded_lines_at_info_or_above();
-        assert!(
-            !info_or_above.iter().any(|l| l.contains(SECRET_0094)),
-            "die Kommando-Ausgabe darf ab info nicht im Log stehen: {info_or_above:?}"
-        );
-        let line = info_or_above
-            .iter()
-            .find(|l| l.contains("mcp tool call completed") && l.contains(&id))
-            .expect("die Abschlusszeile muss weiterhin ab info entstehen");
-        assert!(
-            line.contains("\"outcome_kind\":\"approved\"") && line.contains("\"outcome_len\":"),
-            "Art des Ergebnisses und Textlänge müssen erhalten bleiben (A1.6): {line}"
-        );
-    }
-
-    /// Spec 0094, T7, Fehlerfall: `ActionOutcome::Failed::message` ist die
-    /// Chat-Fehlermeldung, die das Kommando wörtlich und **unredigiert**
-    /// enthält (`app_logic::orchestration::action_exec`, übernommen in
-    /// `app_shell::mcp_backend`) — der schwerste Teil dieser Stelle.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_t7_0094_failed_mcp_call_logs_no_command_text_at_info() {
-        let _guard = crate::test_support::start_recording();
-
-        let backend = MockBackend::new(ActionOutcome::Failed {
-            message: format!(
-                "Kommando '{}' konnte nicht ausgeführt werden: Verbindung abgebrochen",
-                secret_command_0094()
-            ),
-        });
-        let (server, _) = server(backend, Duration::from_secs(5));
-        // s. T7-Erfolgsfall: eigene Zeile über die `server_id` finden.
-        let id = some_id();
-
-        server
-            .run_confirmable(
-                "propose_command",
-                &id,
-                AiAction::SuggestCommand {
-                    command: secret_command_0094(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-
-        let info_or_above = crate::test_support::recorded_lines_at_info_or_above();
-        assert!(
-            !info_or_above.iter().any(|l| l.contains(SECRET_0094)),
-            "die Fehlermeldung mit dem Kommandotext darf ab info nicht im Log stehen: \
-             {info_or_above:?}"
-        );
-        let line = info_or_above
-            .iter()
-            .find(|l| l.contains("mcp tool call completed") && l.contains(&id))
-            .expect("die Abschlusszeile muss weiterhin ab info entstehen");
-        assert!(
-            line.contains("\"outcome_kind\":\"failed\""),
-            "die Art des Ergebnisses muss erhalten bleiben (A1.6): {line}"
-        );
-    }
-
-    /// Spec 0094, T9 (`mcp-server`): Auf `debug` steht das Ergebnis weiterhin,
-    /// und dort greift der Redactor — hier mit einem Muster, das er
-    /// **kennt**.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_t9_0094_outcome_moves_to_a_redacted_debug_line() {
-        let _guard = crate::test_support::start_recording();
-
-        let backend = MockBackend::new(ActionOutcome::Approved {
-            summary: format!("connect --password={SECRET_0094} ok"),
-        });
-        let (server, _) = server(backend, Duration::from_secs(5));
-        // s. T7-Erfolgsfall: eigene Zeile über die `server_id` finden.
-        let id = some_id();
-
-        server
-            .run_confirmable(
-                "propose_command",
-                &id,
-                AiAction::SuggestCommand {
-                    command: "uptime".to_string(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-
-        let debug_lines = crate::test_support::recorded_debug_lines();
-        let line = debug_lines
-            .iter()
-            .find(|l| l.contains("mcp tool call completed (outcome)") && l.contains(&id))
-            .expect("A2 verlangt eine debug-Zeile mit dem Ergebnis");
-        assert!(
-            line.contains("Approved"),
-            "die debug-Zeile muss das Ergebnis tragen, sonst ist die Diagnose weg: {line}"
-        );
-        assert!(
-            !line.contains(SECRET_0094) && line.contains("REDACTED"),
-            "ein dem Redactor bekanntes Geheimnis muss auf der debug-Zeile ersetzt sein: {line}"
-        );
-    }
-
-    fn tool_result_text(result: &CallToolResult) -> String {
-        result
-            .content
-            .iter()
-            .filter_map(|block| match block {
-                ContentBlock::Text(text) => Some(text.text.clone()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-}
+mod tests;

@@ -14,8 +14,11 @@
 //! einzige Möglichkeit, den Marker-Block zuverlässig vor der Anzeige zu
 //! entfernen.
 
+use std::pin::Pin;
+
+use futures::{Stream, StreamExt};
 use serde_json::Value;
-use ssh_manager_core::ai::ActionSchema;
+use ssh_manager_core::ai::{ActionSchema, AiEvent, AiProvider, RedactedContext};
 use ssh_manager_core::profiles::AiAction;
 
 const ACTION_START: &str = "<!--ACTION-->";
@@ -91,6 +94,94 @@ fn try_parse_action_block(full_text: &str) -> Option<FallbackParseResult> {
         text: remaining,
         action: Some(action),
     })
+}
+
+/// Issue #1637: wraps a provider that only streams text (a kind contributed
+/// by the embedding application without native tool calling) and gives it the
+/// same text-action fallback as the built-in providers: the marker format and
+/// the available actions are appended to the system context, text deltas are
+/// buffered, and after the stream ends the `<!--ACTION-->` block is parsed
+/// into an `ActionProposed` event. The parsed action goes through the normal
+/// confirmation path like any other; the wrapper only sees the
+/// `RedactedContext` the provider would see anyway.
+pub struct TextActionFallback<P> {
+    inner: P,
+}
+
+impl<P: AiProvider> TextActionFallback<P> {
+    pub fn new(inner: P) -> Self {
+        Self { inner }
+    }
+}
+
+impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
+    fn send(&self, context: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>> {
+        let addition = fallback_system_prompt_addition(context.available_actions());
+        let context = context
+            .with_system_text_appended(&addition)
+            .without_available_actions();
+        let inner = self.inner.send(context);
+        struct State {
+            inner: Pin<Box<dyn Stream<Item = AiEvent> + Send>>,
+            buffer: String,
+            pending: std::collections::VecDeque<AiEvent>,
+            finished: bool,
+        }
+        let state = State {
+            inner,
+            buffer: String::new(),
+            pending: Default::default(),
+            finished: false,
+        };
+        Box::pin(futures::stream::unfold(state, |mut st| async move {
+            loop {
+                if let Some(ev) = st.pending.pop_front() {
+                    return Some((ev, st));
+                }
+                if st.finished {
+                    return None;
+                }
+                match st.inner.next().await {
+                    Some(AiEvent::TextDelta(t)) => st.buffer.push_str(&t),
+                    // Terminal events: flush the buffered text (and a parsed
+                    // action) first, then the terminal event itself.
+                    Some(end @ (AiEvent::Done | AiEvent::TextTruncated | AiEvent::Refused)) => {
+                        let result = parse_fallback_response(&std::mem::take(&mut st.buffer));
+                        if !result.text.is_empty() {
+                            st.pending.push_back(AiEvent::TextDelta(result.text));
+                        }
+                        // A refusal never releases an action (issue #647), nor
+                        // does an answer cut off by the length limit (Spec 0065 §3).
+                        if end == AiEvent::Done {
+                            if let Some(action) = result.action {
+                                st.pending.push_back(AiEvent::ActionProposed(action));
+                            }
+                        }
+                        st.pending.push_back(end);
+                        st.finished = true;
+                    }
+                    Some(other) => st.pending.push_back(other),
+                    None => {
+                        // Stream ended without a terminal event: forward the
+                        // buffered text as is, never a parsed action.
+                        st.finished = true;
+                        if !st.buffer.is_empty() {
+                            st.pending
+                                .push_back(AiEvent::TextDelta(std::mem::take(&mut st.buffer)));
+                        }
+                    }
+                }
+            }
+        }))
+    }
+
+    fn disable_web_research(&self) {
+        self.inner.disable_web_research();
+    }
+
+    fn last_request_id(&self) -> Option<uuid::Uuid> {
+        self.inner.last_request_id()
+    }
 }
 
 #[cfg(test)]
@@ -196,5 +287,77 @@ mod tests {
 
         assert_eq!(result.text, full_text);
         assert_eq!(result.action, None);
+    }
+
+    // --- Issue #1637: TextActionFallback ------------------------------------
+
+    struct Scripted(
+        std::sync::Mutex<Option<Vec<AiEvent>>>,
+        std::sync::Mutex<Option<String>>,
+    );
+    impl AiProvider for Scripted {
+        fn send(&self, c: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>> {
+            *self.1.lock().unwrap() = Some(c.system_context().to_string());
+            let events = self.0.lock().unwrap().take().unwrap_or_default();
+            Box::pin(futures::stream::iter(events))
+        }
+    }
+
+    async fn run_fallback(events: Vec<AiEvent>) -> (Vec<AiEvent>, String) {
+        let inner = Scripted(std::sync::Mutex::new(Some(events)), Default::default());
+        let wrapper = TextActionFallback::new(inner);
+        let ctx = RedactedContext::for_tests(ssh_manager_core::ai::SessionContext {
+            system_context: "base".into(),
+            history: Vec::new(),
+            available_actions: Vec::new(),
+            max_tokens_hint: None,
+        });
+        let out: Vec<AiEvent> = wrapper.send(ctx).collect().await;
+        let seen = wrapper.inner.1.lock().unwrap().clone().unwrap();
+        (out, seen)
+    }
+
+    const ACTION_TEXT: &str = "Sure.<!--ACTION-->{\"action\": \"suggest_command\", \"parameters\": {\"command\": \"ls\"}}<!--/ACTION-->";
+
+    #[tokio::test]
+    async fn test_text_action_fallback_proposes_action_from_text() {
+        let (out, seen) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT[..10].to_string()),
+            AiEvent::TextDelta(ACTION_TEXT[10..].to_string()),
+            AiEvent::Done,
+        ])
+        .await;
+        assert!(seen.starts_with("base"), "marker format appended: {seen}");
+        assert!(seen.contains("ACTION"));
+        assert!(out.iter().any(|e| matches!(
+            e,
+            AiEvent::ActionProposed(AiAction::SuggestCommand { command }) if command == "ls"
+        )));
+        assert_eq!(out.last(), Some(&AiEvent::Done));
+    }
+
+    /// A refusal never releases an action (issue #647).
+    #[tokio::test]
+    async fn test_text_action_fallback_refused_never_proposes() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT.to_string()),
+            AiEvent::Refused,
+        ])
+        .await;
+        assert!(!out.iter().any(|e| matches!(e, AiEvent::ActionProposed(_))));
+        assert_eq!(out.last(), Some(&AiEvent::Refused));
+    }
+
+    /// An answer cut off by the length limit never releases an action
+    /// (Spec 0065 §3).
+    #[tokio::test]
+    async fn test_text_action_fallback_truncated_never_proposes() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT.to_string()),
+            AiEvent::TextTruncated,
+        ])
+        .await;
+        assert!(!out.iter().any(|e| matches!(e, AiEvent::ActionProposed(_))));
+        assert_eq!(out.last(), Some(&AiEvent::TextTruncated));
     }
 }

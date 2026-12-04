@@ -17,6 +17,8 @@
 //! - [`delete_server`] läuft durch und meldet, was im Schlüsselbund
 //!   zurückblieb (Spec 0071, A17).
 
+pub mod duplicate;
+
 use chrono::Utc;
 
 use ssh_manager_core::profiles::{AuthMethod, CredentialStore, ProfileStore, Server};

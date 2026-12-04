@@ -113,7 +113,7 @@ export async function openSettings(page: Page, category?: string) {
   } else {
     await page.getByRole("button", { name: "Settings", exact: true }).click();
   }
-  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const dialog = page.getByRole("region", { name: "Settings" });
   await expect(dialog).toBeVisible();
   if (category) await dialog.getByRole("button", { name: category, exact: true }).click();
   return dialog;

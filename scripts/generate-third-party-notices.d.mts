@@ -20,6 +20,7 @@ export interface NpmLsNode {
 }
 
 export function parseAllowList(licensesFilePath: string): string[];
+export function parseExceptions(licensesFilePath: string): { crate: string; allow: string[] }[];
 export function isLicenseAllowed(expr: string, allowList: string[]): boolean;
 export function collectProdPackages(npmLsTree: NpmLsNode): { name: string; version: string }[];
 export function localPackagePredicate(
@@ -28,3 +29,8 @@ export function localPackagePredicate(
 export function collectNpmProdPackages(frontendDir: string, allowList: string[]): NpmPackageNotice[];
 
 export function renderSpeechModelSection(): string;
+
+export function collectOnnxRuntimeNotices(
+  aboutJson: { crates: { package: { name: string; version: string; manifest_path: string } }[] },
+  onnxDir?: string,
+): { label: string; content: string }[];

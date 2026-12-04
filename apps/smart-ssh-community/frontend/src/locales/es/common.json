@@ -137,8 +137,10 @@
     "close": "Cerrar"
   },
   "sidebar": {
-    "addGroup": "+ Grupo",
-    "addServer": "+ Servidor",
+    "addGroup": "Nuevo grupo",
+    "addServer": "Nuevo servidor",
+    "addTo": "Añadir a {{name}}",
+    "addTopLevel": "Añadir en el nivel superior",
     "empty": "Aún no se ha creado nada.",
     "importSshConfig": "Importar …",
     "importSshConfigHint": "Importar servidores desde un archivo ssh_config de OpenSSH",
@@ -154,7 +156,9 @@
     "current": "actual",
     "hintGroup": "→ mover a este grupo",
     "hintCycle": "Un grupo no puede moverse a su propio subgrupo",
-    "moveTo": "Mover «{{name}}» a…"
+    "moveTo": "Mover «{{name}}» a…",
+    "actionsFor": "Acciones para «{{name}}»",
+    "moveToEntry": "Mover a…"
   },
   "copyMarker": {
     "badge": "Copia",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Quita la marca de copia de este grupo y de todo su contenido (grupos: {{groups}}, servidores: {{servers}})."
   },
   "management": {
-    "emptyState": "Seleccione un grupo o servidor a la izquierda, o cree algo nuevo con “{{addGroup}}”/“{{addServer}}”.",
+    "emptyState": "Seleccione un grupo o servidor a la izquierda, o cree algo nuevo con los botones «+».",
     "back": "Atrás"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Conectar",
     "connectSaveFirst": "Guarda primero tus cambios",
+    "duplicate": "Duplicar",
+    "duplicateSaveFirst": "Guarda primero",
+    "copyName": "{{name}} (copia)",
+    "copyNameN": "{{name}} (copia {{n}})",
     "hostKeys": {
       "title": "Claves de host",
       "none": "Aún no hay ninguna clave de host guardada. Se guarda en la primera conexión."
@@ -515,7 +523,8 @@
     },
     "confirmClosePending": "Aún hay una confirmación pendiente para “{{name}}”. ¿Cerrar la pestaña de todos modos? La acción pendiente se considerará rechazada.",
     "pendingBadge": "Pendiente",
-    "newConnection": "Nueva conexión"
+    "newConnection": "Nueva conexión",
+    "allTabs": "Todas las pestañas"
   },
   "aiProvider": {
     "openLogs": "Abrir registros de diagnóstico en el administrador de archivos",

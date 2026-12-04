@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { detectFallbackPlatform, platformCapabilities } from "../lib/platform";
 import { useTranslation } from "react-i18next";
 import { buildGroupTree, groupItemCount, type GroupTreeNode } from "../lib/groupTree";
-import { folderForNewItem } from "../lib/newItemFolder";
 import {
   classifyDrop,
   dropHighlightClass,
@@ -17,6 +16,8 @@ import { commandErrorText } from "../api/errorCodes";
 import { useTreeDrag } from "../hooks/useTreeDrag";
 import { useIsNarrow } from "../hooks/useIsNarrow";
 import { MoveToDialog } from "./MoveToDialog";
+import { ManageTreeMenu, type TreeMenuTarget } from "./ManageTreeMenu";
+import type { MenuAnchor } from "../hooks/useMenuPlacement";
 import { useManageViews } from "../extensions/FormSlots";
 import { TreeDragGhost } from "./TreeDragGhost";
 import { unusableReasonText } from "../lib/unusableServer";
@@ -50,6 +51,8 @@ interface SidebarProps {
   onMove: (item: DragItem, target: DropTarget) => void;
   /** Spec 0103 §3a: a copy entry was kept as a regular entry — reload the tree. */
   onKeptAsRegular?: () => void;
+  /** Issue #1620: "Duplicate" from a server row's menu. */
+  onDuplicate?: (serverId: string) => void;
   /** Issue #1368: collapsed groups, kept by the caller so the state survives
    * leaving the Manage view (shared with the Connect tree). Without it the
    * sidebar keeps its own state. */
@@ -117,6 +120,7 @@ export function Sidebar({
   onExportSshConfig,
   onMove,
   onKeptAsRegular,
+  onDuplicate,
   collapsedGroupIds,
   onToggleGroup,
 }: SidebarProps) {
@@ -196,17 +200,30 @@ export function Sidebar({
     },
     { touchDrag: !narrow },
   );
-  const moreButton = (item: DragItem) => (
-    <Button
-      variant="ghost"
-      onClick={() => setMoveItem(item)}
-      title={t("treeDrag.moveTo", { name: item.label })}
-      aria-label={t("treeDrag.moveTo", { name: item.label })}
-      className="mr-1 min-h-11 min-w-11 shrink-0"
-    >
-      <Icon name="more" />
-    </Button>
-  );
+  // Issue #1620: a server's "⋯" opens a menu (Duplicate, Move to…); a group's
+  // opens the "Move to…" dialog directly.
+  const moreButton = (item: DragItem) => {
+    const label =
+      item.kind === "server"
+        ? t("treeDrag.actionsFor", { name: item.label })
+        : t("treeDrag.moveTo", { name: item.label });
+    return (
+      <Button
+        variant="ghost"
+        onClick={(e) =>
+          item.kind === "server"
+            ? toggleTreeMenu(e, { kind: "server", id: item.id, name: item.label })
+            : setMoveItem(item)
+        }
+        title={label}
+        aria-label={label}
+        {...(item.kind === "server" ? { "aria-haspopup": "menu" as const } : {})}
+        className="mr-1 min-h-11 min-w-11 shrink-0"
+      >
+        <Icon name="more" />
+      </Button>
+    );
+  };
   const dropKind = drag?.target ? classifyDrop(drag.item, drag.target, groups, servers) : null;
   const highlightFor = (target: DropTarget) =>
     drag?.target &&
@@ -215,9 +232,59 @@ export function Sidebar({
       ? dropHighlightClass(dropKind)
       : "";
 
-  // Issue #49: neue Elemente landen in der aktuellen Gruppe (ausgewählte
-  // Gruppe bzw. Gruppe des ausgewählten Servers), s. `folderForNewItem`.
-  const currentFolder = folderForNewItem(selection, servers, unusableServers);
+  // Issue #1619: the "+" / right-click menu. `opener` is the "+" button that
+  // gets focus back on Escape (none for a right-click).
+  const [treeMenu, setTreeMenu] = useState<{
+    target: TreeMenuTarget;
+    anchor: MenuAnchor;
+    opener: HTMLElement | null;
+    /** Bumped on every opening: part of the menu's `key`, so a re-targeted
+     * menu mounts fresh (focus on the first entry, Escape returns to the new opener). */
+    seq: number;
+  } | null>(null);
+  const treeMenuSeq = useRef(0);
+  const openTreeMenu = (target: TreeMenuTarget, anchor: MenuAnchor, opener: HTMLElement | null) =>
+    setTreeMenu({ target, anchor, opener, seq: ++treeMenuSeq.current });
+  /** A "+" button toggles its own menu. The click must not reach the menu's
+   * click-outside listener (it would close the menu opened by this click). */
+  const toggleTreeMenu = (e: React.MouseEvent<HTMLButtonElement>, target: TreeMenuTarget) => {
+    e.stopPropagation();
+    const button = e.currentTarget;
+    setTreeMenu((open) =>
+      open?.opener === button ? null : { target, anchor: button, opener: button, seq: ++treeMenuSeq.current },
+    );
+  };
+  const plusButton = (
+    target: TreeMenuTarget,
+    name: string,
+    className: string,
+    tabIndex?: number,
+  ) => {
+    const button = (
+    <Button
+      variant="ghost"
+      data-testid="tree-add"
+      onClick={(e) => toggleTreeMenu(e, target)}
+      // Inside the wide tree the button is a child of the group's treeitem (a
+      // tree must not own buttons): keep its pointer events from the row.
+      onPointerDown={(e) => e.stopPropagation()}
+      title={name}
+      aria-label={name}
+      aria-haspopup="menu"
+      aria-expanded={
+        treeMenu !== null &&
+        treeMenu.target.kind === target.kind &&
+        (target.kind === "root" || (treeMenu.target.kind === "group" && treeMenu.target.id === target.id)) &&
+        treeMenu.opener !== null
+      }
+      tabIndex={tabIndex}
+      className={className}
+    >
+      <Icon name="plus" />
+    </Button>
+    );
+    return button;
+  };
 
   // Issue #425: Roving tabindex — genau eine Zeile ist Tab-Stopp. Ist die
   // zuletzt fokussierte Zeile verschwunden, gilt die Auswahl, sonst die erste.
@@ -345,7 +412,7 @@ export function Sidebar({
         className={`relative rounded ${highlightFor({ kind: "group", id: node.group.id })}`}
       >
         {depth > 0 && <TreeTick />}
-        <div role={narrow ? "listitem" : "none"} className="flex items-center border-b border-border">
+        <div role={narrow ? "listitem" : "none"} className="group/row relative flex items-center border-b border-border">
           {narrow && (
             <Button
               variant="bare"
@@ -369,6 +436,16 @@ export function Sidebar({
             aria-label={name}
             {...handlersFor({ kind: "group", id: node.group.id, label: name })}
             onClick={() => onSelect({ kind: "group", id: node.group.id })}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              // The context-menu key reports (0, 0): anchor to the row then.
+              const fromKeyboard = e.clientX === 0 && e.clientY === 0;
+              openTreeMenu(
+                { kind: "group", id: node.group.id, name },
+                fromKeyboard ? e.currentTarget : { x: e.clientX, y: e.clientY },
+                null,
+              );
+            }}
             title={name}
             className={`${ROW_BASE} font-semibold ${narrow ? "pl-1" : padFor(depth)} ${
               selected ? SELECTED_ROW : "text-fg-soft"
@@ -397,7 +474,20 @@ export function Sidebar({
             >
               {groupItemCount(node)}
             </span>
+            {!narrow &&
+              plusButton(
+                { kind: "group", id: node.group.id, name },
+                t("sidebar.addTo", { name }),
+                `absolute right-1 top-1/2 -translate-y-1/2 !min-h-6 !px-1 ${selected ? "opacity-100" : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100"}`,
+                `group:${node.group.id}` === tabStopKey ? 0 : -1,
+              )}
           </div>
+          {narrow &&
+            plusButton(
+              { kind: "group", id: node.group.id, name },
+              t("sidebar.addTo", { name }),
+              "min-h-11 min-w-11 shrink-0",
+            )}
           {narrow && moreButton({ kind: "group", id: node.group.id, label: name })}
         </div>
         {!isCollapsed && groupItemCount(node) > 0 && (
@@ -431,6 +521,19 @@ export function Sidebar({
             ? {}
             : handlersFor({ kind: "server", id: server.id, label: server.name }))}
           onClick={() => onSelect({ kind: "server", id: server.id })}
+          onContextMenu={
+            server.isLocal
+              ? undefined
+              : (e) => {
+                  e.preventDefault();
+                  const fromKeyboard = e.clientX === 0 && e.clientY === 0;
+                  openTreeMenu(
+                    { kind: "server", id: server.id, name: server.name },
+                    fromKeyboard ? e.currentTarget : { x: e.clientX, y: e.clientY },
+                    null,
+                  );
+                }
+          }
           title={server.name}
           className={`${ROW_BASE} ${padFor(depth)} ${selected ? SELECTED_ROW : "text-fg-muted"}`}
         >
@@ -485,22 +588,18 @@ export function Sidebar({
     <div className="flex w-72 shrink-0 flex-col border-r border-border bg-surface-sunken narrow:min-h-0 narrow:w-full narrow:flex-1 narrow:border-r-0">
       <div className="flex min-h-12 items-center justify-between gap-2 border-b border-border px-3">
         <span className="text-label">{t("sidebar.title")}</span>
-        <div className="flex gap-1.5">
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => onSelect({ kind: "newGroup", parentId: currentFolder })}
-          >
-            {t("sidebar.addGroup")}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => onSelect({ kind: "newServer", groupId: currentFolder })}
-          >
-            {t("sidebar.addServer")}
-          </Button>
-        </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          data-testid="tree-add-top"
+          onClick={(e) => toggleTreeMenu(e, { kind: "root" })}
+          title={t("sidebar.addTopLevel")}
+          aria-label={t("sidebar.addTopLevel")}
+          aria-haspopup="menu"
+          aria-expanded={treeMenu?.target.kind === "root" && treeMenu.opener !== null}
+        >
+          <Icon name="plus" />
+        </Button>
       </div>
       {/* Issue #48: der ganze Baumbereich ist das Ablageziel „Wurzelebene"
        * (ohne Gruppe / oberste Ebene); Gruppen darin sind innere Ziele.
@@ -586,6 +685,27 @@ export function Sidebar({
           {t("sidebar.exportSshConfig")}
         </Button>
       </div>
+      {treeMenu && (
+        <ManageTreeMenu
+          key={treeMenu.seq}
+          target={treeMenu.target}
+          anchor={treeMenu.anchor}
+          narrow={narrow}
+          onClose={() => setTreeMenu(null)}
+          returnFocusTo={treeMenu.opener ? () => treeMenu.opener : undefined}
+          onNewServer={(groupId) => onSelect({ kind: "newServer", groupId })}
+          onNewGroup={(parentId) => onSelect({ kind: "newGroup", parentId })}
+          onDuplicate={(id) => onDuplicate?.(id)}
+          onMoveTo={
+            narrow && treeMenu.target.kind === "server"
+              ? (id) => {
+                  const name = treeMenu.target.kind === "server" ? treeMenu.target.name : "";
+                  setMoveItem({ kind: "server", id, label: name });
+                }
+              : undefined
+          }
+        />
+      )}
       {moveItem && (
         <MoveToDialog
           item={moveItem}

@@ -46,6 +46,8 @@ mod time_zone;
 mod tests;
 #[cfg(test)]
 #[cfg(test)]
+mod tests_ai_provider_extension;
+#[cfg(test)]
 mod tests_backup_store;
 /// Spec 0101 — eigene Datei: T10 (Vertrag des
 /// Datenbank-`CredentialStore`) und die drei Aufruforte aus §2 Frage 2.

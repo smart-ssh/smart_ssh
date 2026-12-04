@@ -75,7 +75,11 @@ des lokalen Pseudo-Servers, Gruppenkette von der Wurzel her, Tags):
   fehl), maskiert die Sitzung mindestens die Secrets auf Server-Ebene; beim
   Neuaufbau bleiben die bereits bekannten Secrets zusätzlich maskiert, statt
   ersetzt zu werden. Dasselbe gilt, wenn das gespeicherte Sudo-Passwort nicht
-  gelesen oder ein Wert nicht als Muster übersetzt werden kann. In allen
+  gelesen oder ein Wert nicht als Muster übersetzt werden kann. Ebenso, wenn
+  die Erweiterung selbst meldet, dass ihre bekannten Secrets für diesen Server
+  unvollständig sind (beim Verbinden, beim Wiederverbinden, beim Neuaufbau und
+  bei der Notiz-Zusammenfassung ohne Sitzung): Die gelieferten Secrets bleiben
+  maskiert, der Neuaufbau erweitert nur, und die Sitzung zeigt den Hinweis. In allen
   diesen Fällen zeigt die Sitzung einmalig den Chat-Hinweis
   `REDACTION_INCOMPLETE` („Einige geheime Werte dieses Servers konnten nicht
   geladen werden; sie werden in dem, was an die KI geht, möglicherweise nicht
@@ -349,6 +353,40 @@ registrieren. Regeln:
   unverändert die Filter-Engine. Community registriert keinen Umhüller; dann
   ändert sich nichts.
 
+### Anbieter-Arten für die KI
+
+Eine Edition kann über die Verdrahtung beliebig viele KI-Anbieter-Arten
+registrieren (Spec 0006, Abschnitt 8). Regeln:
+
+- Jede Art hat eine Kennung (`[a-z][a-z0-9_]{0,63}`), prüft ihre Einstellungen
+  und baut daraus den Anbieter; sie sagt, ob sie Zugangsdaten braucht. Eine
+  ungültige oder doppelte Kennung bricht den Start ab.
+- Die Konfiguration einer Art trägt keine Basis-URL, keine Attestierungs-URL
+  und keine zusätzlichen Header. Eine Modell-Abfrage gibt es für sie nicht.
+- Der Anbieter einer Art läuft wie jeder andere durch die Umhüller und die
+  Budget-Verwaltung; die Budget-Identität bildet sich aus der Kennung und
+  einem Hash von Zugangsdaten und Einstellungen.
+- Eine Art sieht nur den geschwärzten Kontext, führt nichts aus und ändert
+  keine Filter-Entscheidung. Community registriert keine Art; dann ändert
+  sich nichts.
+
+### Erweiterungen des MCP-Servers
+
+Eine Edition kann über die Verdrahtung beliebig viele Erweiterungen des
+lokalen MCP-Servers registrieren (Spec 0028, Abschnitt 10a). Regeln:
+
+- Eine Erweiterung kann zusätzliche Tools anbieten, die Antwort auf ein
+  genehmigtes `propose_command` übernehmen (mit Zugriff auf geschwärzte
+  Live-Ausgabe, Endergebnis und Abbrechen) und erfährt, wenn eine MCP-Sitzung
+  schließt. Alle Methoden haben eine leere Standardimplementierung.
+- Eine Erweiterung führt nichts auf einem Server aus, überspringt keine
+  Bestätigung und ändert keine Filter-Entscheidung; sie sieht nur
+  geschwärzten Inhalt und keine Zugangsdaten.
+- Der Tool-Name einer Erweiterung, der einem eingebauten oder einem früher
+  registrierten Tool gleicht, wird nicht angeboten (Warnung im Protokoll).
+- Die Typen stehen über die Erweiterungs-Schnittstelle der Hülle zur
+  Verfügung. Community registriert keine Erweiterung; dann ändert sich nichts.
+
 ### Erweiterungs-API (`app_logic::ext`)
 
 Erweiterungs-Crates, die über `Wiring` einhängen, nutzen genau ein Modul von
@@ -373,6 +411,10 @@ Nach Themen:
   `ConnectionChange`, `DisconnectReason`, `ConnectFailureStep`,
   `RuleSnapshot`, `ServerSnapshot`, `SessionEndReason`, `SessionRef`,
   `dropped_activity_events`.
+- **Regelpakete (Spec 0117 §9, mit dessen Umsetzungsschritt 4):** Vorschau,
+  Anwenden und die lesende Abfrage `stored_pack_version(pack_id)` (gespeicherter
+  Name, Version und Importzeitpunkt eines importierten Pakets, sonst `None`;
+  ohne Seiteneffekt, ohne Regeln, außerhalb der Regelauswertung).
 - **Sicherung:** `Snapshot`, `ChangeSet`, `Change`, `HostKeyRow`,
   `KNOWN_SECTIONS`, `apply_changes`, `start_import_snapshot`,
   `BackupOpError`, `OpenSessions`, `NoSessions`, `BackupKey`, `ImportContext`,

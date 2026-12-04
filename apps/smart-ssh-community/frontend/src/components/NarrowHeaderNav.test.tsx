@@ -25,9 +25,10 @@ const tabs: SessionTab[] = [
   { ...base, sessionId: "s2", serverId: "b", serverName: "staging", phase: "connecting" },
 ];
 
-function setup(activeSessionId: string | null = null, sessionTabs: SessionTab[] = tabs) {
+function setup(activeSessionId: string | null = null, sessionTabs: SessionTab[] = tabs, shown = false) {
   const h = {
     onSelectMainTab: vi.fn(),
+    settingsShown: shown,
     onSwitch: vi.fn(),
     onRequestClose: vi.fn(),
     onOpenSettings: vi.fn(),
@@ -115,8 +116,17 @@ describe("NarrowHeaderNav", () => {
 
     open();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(h.onOpenSettings).toHaveBeenCalledWith(burger());
+    expect(h.onOpenSettings).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("marks Settings current, titles the bar Settings and no other entry is current while shown", () => {
+    setNarrow();
+    setup(null, tabs, true);
+    expect(screen.getByTestId("narrow-title")).toHaveTextContent("Settings");
+    open();
+    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("button", { current: "page" })).toHaveLength(1);
   });
 
   it("closes a session through the tab close request without closing the menu", () => {

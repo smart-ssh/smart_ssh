@@ -137,8 +137,10 @@
     "close": "Fermer"
   },
   "sidebar": {
-    "addGroup": "+ Groupe",
-    "addServer": "+ Serveur",
+    "addGroup": "Nouveau groupe",
+    "addServer": "Nouveau serveur",
+    "addTo": "Ajouter à {{name}}",
+    "addTopLevel": "Ajouter au niveau supérieur",
     "empty": "Rien n’a encore été créé.",
     "importSshConfig": "Importer …",
     "importSshConfigHint": "Importer des serveurs depuis un fichier ssh_config OpenSSH",
@@ -154,7 +156,9 @@
     "current": "actuel",
     "hintGroup": "→ déplacer dans ce groupe",
     "hintCycle": "Un groupe ne peut pas être déplacé dans son propre sous-groupe",
-    "moveTo": "Déplacer « {{name}} » vers…"
+    "moveTo": "Déplacer « {{name}} » vers…",
+    "actionsFor": "Actions pour « {{name}} »",
+    "moveToEntry": "Déplacer vers…"
   },
   "copyMarker": {
     "badge": "Copie",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Retire le marquage de copie de ce groupe et de tout son contenu (groupes : {{groups}}, serveurs : {{servers}})."
   },
   "management": {
-    "emptyState": "Sélectionnez un groupe ou un serveur à gauche, ou créez un élément via « {{addGroup}} »/« {{addServer}} ».",
+    "emptyState": "Sélectionnez un groupe ou un serveur à gauche, ou créez un élément avec les boutons « + ».",
     "back": "Retour"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Se connecter",
     "connectSaveFirst": "Enregistrez d'abord vos modifications",
+    "duplicate": "Dupliquer",
+    "duplicateSaveFirst": "Enregistrez d'abord",
+    "copyName": "{{name}} (copie)",
+    "copyNameN": "{{name}} (copie {{n}})",
     "hostKeys": {
       "title": "Clés d’hôte",
       "none": "Aucune clé d’hôte enregistrée. Elle est enregistrée à la première connexion."
@@ -515,7 +523,8 @@
     },
     "confirmClosePending": "Une confirmation est encore en attente pour « {{name}} ». Fermer l’onglet malgré tout ? L’action en attente sera alors considérée comme rejetée.",
     "pendingBadge": "En attente",
-    "newConnection": "Nouvelle connexion"
+    "newConnection": "Nouvelle connexion",
+    "allTabs": "Tous les onglets"
   },
   "aiProvider": {
     "openLogs": "Ouvrir les journaux de diagnostic dans le gestionnaire de fichiers",

@@ -144,15 +144,140 @@ function parseAllowList(licensesFilePath) {
   return entries;
 }
 
+// True when a basic-string key ("…" containing a backslash) appears in key
+// position: before `=`/`.` or, in a table header, before `]`/`.`. Value
+// strings with backslashes are not keys and stay accepted. Fail closed:
+// escaped spellings are not decoded, just rejected.
+function hasEscapedQuotedKey(line) {
+  const isHeader = /^\s*\[/.test(line);
+  let i = 0;
+  while (i < line.length) {
+    const c = line[i];
+    if (c === "'") {
+      const e = line.indexOf("'", i + 1);
+      if (e < 0) return false;
+      i = e + 1;
+    } else if (c === '"') {
+      let j = i + 1;
+      let escaped = false;
+      while (j < line.length && line[j] !== '"') {
+        if (line[j] === "\\") {
+          escaped = true;
+          j++;
+        }
+        j++;
+      }
+      if (escaped) {
+        const next = line.slice(j + 1).match(/^\s*(.)/)?.[1];
+        if (next === "=" || next === "." || (isHeader && next === "]")) return true;
+      }
+      i = j + 1;
+    } else {
+      i++;
+    }
+  }
+  return false;
+}
+
+// Removes a trailing comment: a `#` only starts one outside a basic string
+// ("…" with backslash escapes) and a literal string ('…').
+function stripTomlComment(line) {
+  let i = 0;
+  while (i < line.length) {
+    const c = line[i];
+    if (c === "#") return line.slice(0, i);
+    if (c === "'") {
+      const e = line.indexOf("'", i + 1);
+      if (e < 0) return line;
+      i = e + 1;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < line.length && line[j] !== '"') j += line[j] === "\\" ? 2 : 1;
+      if (j >= line.length) return line;
+      i = j + 1;
+    } else {
+      i++;
+    }
+  }
+  return line;
+}
+
 // Per-Crate-Ausnahmen aus `[licenses] exceptions = [{ crate, allow }]`
 // (ADR 0135). cargo-about kennt sie als `[<crate>] accepted = [...]`.
 function parseExceptions(licensesFilePath) {
-  const content = fs.readFileSync(licensesFilePath, "utf8");
-  const block = content.match(/^exceptions\s*=\s*\[([\s\S]*?)^\]/m);
-  if (!block) return [];
+  // Strip comments first, so commented-out entries are not counted as active.
+  const content = fs
+    .readFileSync(licensesFilePath, "utf8")
+    .split(/\r?\n/)
+    .map(stripTomlComment)
+    .join("\n");
+  // Other valid TOML spellings of the same data are rejected (fail closed):
+  // the repo uses the `exceptions = [ … ]` block only.
+  // General rule: any line using `exceptions` as a key (bare or quoted) other
+  // than the supported `exceptions = [` block is rejected, so future spellings
+  // fail closed too.
+  for (const line of content.split("\n")) {
+    if (hasEscapedQuotedKey(line)) {
+      fail(
+        `Nicht unterstützte Schreibweise der Ausnahmen in ${licensesFilePath} (quoted key with escape sequence): ${line.trim()} — bitte den Block "exceptions = [ … ]" unter [licenses] verwenden.`,
+      );
+    }
+  }
+  const keyRe = /(^|[\s.{,\[])(["']?)exceptions\2\s*(=|\]|\.|$)/;
+  for (const line of content.split("\n")) {
+    if (/^[ \t]*exceptions[ \t]*=[ \t]*\[/.test(line)) continue;
+    if (!keyRe.test(line)) continue;
+    const t = line.trim();
+    const form = /^\[\[/.test(t)
+      ? "array of tables"
+      : /\{[^}]*exceptions/.test(t)
+        ? "inline table"
+        : /["']/.test(t.split("=")[0])
+          ? "quoted key"
+          : "dotted key";
+    fail(
+      `Nicht unterstützte Schreibweise der Ausnahmen in ${licensesFilePath} (${form}): ${t} — bitte den Block "exceptions = [ … ]" unter [licenses] verwenden.`,
+    );
+  }
+  const key = content.match(/^[ \t]*exceptions\s*=\s*\[/m);
+  if (!key) return [];
+  // Find the matching closing bracket (entries contain nested `allow = [..]`),
+  // so single-line and indented forms work. Fail closed if it is missing.
+  const start = key.index + key[0].length;
+  let depth = 1;
+  let inStr = false;
+  let end = -1;
+  for (let i = start; i < content.length; i++) {
+    const c = content[i];
+    if (c === '"') inStr = !inStr;
+    else if (!inStr && c === "[") depth++;
+    else if (!inStr && c === "]" && --depth === 0) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0) {
+    fail(`"exceptions = [" in ${licensesFilePath} hat kein schließendes "]".`);
+  }
+  const block = [null, content.slice(start, end)];
   const out = [];
-  for (const m of block[1].matchAll(/\{\s*crate\s*=\s*"([^"]+)"\s*,\s*allow\s*=\s*\[([^\]]*)\]\s*\}/g)) {
-    out.push({ crate: m[1], allow: [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1]) });
+  const entryRe = /\{\s*crate\s*=\s*"([^"]+)"\s*,\s*allow\s*=\s*\[([^\]]*)\]\s*\}/g;
+  for (const m of block[1].matchAll(entryRe)) {
+    const allow = [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+    if (allow.length === 0) {
+      fail(`Ausnahme in ${licensesFilePath} hat eine leere "allow"-Liste: ${m[0]}`);
+    }
+    out.push({ crate: m[1], allow });
+  }
+  // Comments are already stripped above (string-aware), so a `#` left here
+  // sits inside a string and must not be dropped.
+  // Anything left over (besides comments, commas, whitespace) is an entry the
+  // parser does not understand: fail instead of silently skipping it.
+  const rest = block[1].replace(entryRe, "").trim();
+  if (rest.replace(/[\s,]+/g, "") !== "") {
+    fail(
+      `Nicht lesbare Ausnahme in ${licensesFilePath} (erwartet: { crate = "…", allow = ["…"] }): ${rest}`,
+    );
   }
   return out;
 }
@@ -339,6 +464,46 @@ function collectVendoredLicenseNotices(aboutJson) {
     }
   }
   return notices;
+}
+
+// Issue #1615: `ort-sys` links a prebuilt static ONNX Runtime. Its crate
+// source carries neither ONNX Runtime's license nor `ThirdPartyNotices.txt`
+// (the notices of the libraries bundled in it), so both are committed under
+// `licenses/onnxruntime/` together with the version they belong to (ADR 0164).
+const ONNXRUNTIME_DIR = path.join(REPO_ROOT, "licenses/onnxruntime");
+
+function collectOnnxRuntimeNotices(aboutJson, onnxDir = ONNXRUNTIME_DIR) {
+  const ortSys = aboutJson.crates.filter((c) => c.package.name === "ort-sys");
+  if (ortSys.length === 0) return [];
+  const read = (name) => {
+    const file = path.join(onnxDir, name);
+    if (!fs.existsSync(file)) fail(`Committed ONNX Runtime file missing: ${file} (issue #1615).`);
+    return fs.readFileSync(file, "utf8");
+  };
+  const committed = read("VERSION").trim();
+  for (const crate of ortSys) {
+    const distPath = path.join(path.dirname(crate.package.manifest_path), "build/download/dist.tsv");
+    if (!fs.existsSync(distPath)) {
+      fail(`Cannot determine the ONNX Runtime version: ${distPath} is missing (ort-sys ${crate.package.version}).`);
+    }
+    const versions = new Set(
+      [...fs.readFileSync(distPath, "utf8").matchAll(/\bms@([0-9][^/\s]*)/g)].map((m) => m[1]),
+    );
+    if (versions.size !== 1 || !versions.has(committed)) {
+      fail(
+        `ort-sys ${crate.package.version} expects ONNX Runtime ${[...versions].join(", ") || "(unknown)"}, ` +
+          `but licenses/onnxruntime/ holds ${committed}: update the committed LICENSE and ` +
+          "ThirdPartyNotices.txt (and VERSION) to the new ONNX Runtime version.",
+      );
+    }
+  }
+  return [
+    { label: `ONNX Runtime ${committed} — LICENSE (linked statically via ort-sys)`, content: read("LICENSE") },
+    {
+      label: `ONNX Runtime ${committed} — ThirdPartyNotices.txt (libraries bundled in ONNX Runtime)`,
+      content: read("ThirdPartyNotices.txt"),
+    },
+  ];
 }
 
 // --- npm-Seite -----------------------------------------------------------
@@ -681,7 +846,10 @@ function generate(args) {
     labels: lic.used_by.map((u) => `${u.crate.name} ${u.crate.version}`).sort(),
   }));
   const rustNotices = collectRustNotices(aboutJson);
-  const vendoredLicenseNotices = collectVendoredLicenseNotices(aboutJson);
+  const vendoredLicenseNotices = [
+    ...collectVendoredLicenseNotices(aboutJson),
+    ...collectOnnxRuntimeNotices(aboutJson),
+  ];
 
   const npmResults = collectNpmProdPackages(args.frontend, allowList);
   const npmGroups = groupByText(
@@ -764,4 +932,5 @@ export {
   groupByText,
   generate,
   renderSpeechModelSection,
+  collectOnnxRuntimeNotices,
 };

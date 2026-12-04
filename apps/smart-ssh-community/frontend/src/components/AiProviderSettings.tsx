@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { providerTypeLabel } from "../lib/providerTypeLabel";
 import {
   addAiProvider,
   commandErrorCode,
@@ -220,6 +221,8 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
         attestationUrl: null,
         maxTokensOverride: null,
         webResearchEnabled: true,
+        extensionKind: null,
+        extensionSettings: null,
       });
       if (models.length > 0) {
         setOllamaProbe({ status: "found", models });
@@ -273,6 +276,8 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
         attestationUrl: null,
         maxTokensOverride: null,
         webResearchEnabled: true,
+        extensionKind: null,
+        extensionSettings: null,
       });
       if (!wasAnyProviderActive) {
         await setActiveAiProvider(newId);
@@ -366,6 +371,8 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
         attestationUrl: provider.attestationUrl,
         maxTokensOverride: provider.maxTokensOverride,
         webResearchEnabled: enabled,
+        extensionKind: null,
+        extensionSettings: null,
       });
       reload();
       onProvidersChanged();
@@ -426,7 +433,7 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
             <li className="px-4 py-3 text-sm text-fg-subtle lg:col-span-full">{t("aiProvider.noProviders")}</li>
           )}
           {providers.map((provider) => {
-            const typeLabel = t(`aiProvider.providerTypes.${provider.providerType}`);
+            const typeLabel = providerTypeLabel(t, provider.providerType, provider.extensionKind);
             const connection = provider.baseUrl
               ? `${t("aiProvider.typeLabel")}: ${typeLabel} · ${provider.baseUrl}`
               : `${t("aiProvider.typeLabel")}: ${typeLabel}`;

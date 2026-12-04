@@ -137,8 +137,10 @@
     "close": "Sluiten"
   },
   "sidebar": {
-    "addGroup": "+ Groep",
-    "addServer": "+ Server",
+    "addGroup": "Nieuwe groep",
+    "addServer": "Nieuwe server",
+    "addTo": "Toevoegen aan {{name}}",
+    "addTopLevel": "Toevoegen op het hoogste niveau",
     "empty": "Nog niets aangemaakt.",
     "importSshConfig": "Importeren …",
     "importSshConfigHint": "Servers importeren uit een OpenSSH ssh_config-bestand",
@@ -154,7 +156,9 @@
     "current": "huidig",
     "hintGroup": "→ naar deze groep verplaatsen",
     "hintCycle": "Een groep kan niet naar een eigen subgroep worden verplaatst",
-    "moveTo": "“{{name}}” verplaatsen naar…"
+    "moveTo": "“{{name}}” verplaatsen naar…",
+    "actionsFor": "Acties voor “{{name}}”",
+    "moveToEntry": "Verplaatsen naar…"
   },
   "copyMarker": {
     "badge": "Kopie",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Verwijdert de kopiemarkering van deze groep en alles erin (groepen: {{groups}}, servers: {{servers}})."
   },
   "management": {
-    "emptyState": "Selecteer links een groep of server, of maak iets nieuws aan via \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Selecteer links een groep of server, of maak iets nieuws aan met de knoppen \"+\".",
     "back": "Terug"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Verbinden",
     "connectSaveFirst": "Sla eerst je wijzigingen op",
+    "duplicate": "Dupliceren",
+    "duplicateSaveFirst": "Eerst opslaan",
+    "copyName": "{{name}} (kopie)",
+    "copyNameN": "{{name}} (kopie {{n}})",
     "hostKeys": {
       "title": "Hostsleutels",
       "none": "Nog geen hostsleutel opgeslagen. Deze wordt bij de eerste verbinding opgeslagen."
@@ -513,7 +521,8 @@
     },
     "confirmClosePending": "Voor \"{{name}}\" is nog een bevestiging in behandeling. Het tabblad toch sluiten? De openstaande actie geldt dan als geweigerd.",
     "pendingBadge": "In behandeling",
-    "newConnection": "Nieuwe verbinding"
+    "newConnection": "Nieuwe verbinding",
+    "allTabs": "Alle tabbladen"
   },
   "aiProvider": {
     "openLogs": "Diagnostische logboeken openen in bestandsbeheer",

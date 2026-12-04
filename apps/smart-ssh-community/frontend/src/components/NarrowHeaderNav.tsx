@@ -5,17 +5,16 @@
 import { useRef, useState } from "react";
 import { useNarrowSlot } from "../lib/narrowSlot";
 import { useTranslation } from "react-i18next";
-import { MAIN_TAB_ENTRIES, type MainTab } from "../lib/navEntries";
+import { MAIN_TAB_ENTRIES, MAIN_TAB_ICONS, type MainTab } from "../lib/navEntries";
 import type { SessionTab } from "../hooks/useSessionTabs";
 import { TabStateIndicator, tabDisplayLabel } from "./SessionTabParts";
 import { usePlatform } from "../lib/platform";
 import { useActivities } from "../hooks/useActivities";
-import { Button, DialogFrame, Icon, Logo, type IconName } from "./ui";
+import { Button, DialogFrame, Icon, Logo } from "./ui";
 
 const ENTRY_BASE = `focus-ring label-condensed flex min-h-12 w-full items-center gap-3 border px-4 text-left text-[15px] tracking-[0.08em]`;
 const entryTone = (current: boolean) =>
   current ? "border-accent/55 bg-accent/16 text-accent-fg-soft" : "border-transparent text-fg-muted hover:bg-surface-sunken";
-const MAIN_ICONS: Record<MainTab, IconName> = { connect: "plug", manage: "server", rules: "shield" };
 
 interface NarrowHeaderNavProps {
   tabs: SessionTab[];
@@ -25,7 +24,9 @@ interface NarrowHeaderNavProps {
   onSelectMainTab: (tab: MainTab) => void;
   onSwitch: (sessionId: string | null) => void;
   onRequestClose: (sessionId: string) => void;
-  onOpenSettings: (opener: HTMLElement) => void;
+  onOpenSettings: () => void;
+  /** Issue #1627: the settings view is shown (no session, no main tab is current). */
+  settingsShown: boolean;
 }
 
 export function NarrowHeaderNav(props: NarrowHeaderNavProps) {
@@ -33,7 +34,7 @@ export function NarrowHeaderNav(props: NarrowHeaderNavProps) {
   const [open, setOpen] = useState(false);
   const { setSlot } = useNarrowSlot();
   const burgerRef = useRef<HTMLButtonElement>(null);
-  const active = props.tabs.find((x) => x.sessionId === props.activeSessionId);
+  const active = props.settingsShown ? undefined : props.tabs.find((x) => x.sessionId === props.activeSessionId);
 
   return (
     <div data-tauri-drag-region className="flex w-full min-w-0 items-center gap-2">
@@ -60,7 +61,9 @@ export function NarrowHeaderNav(props: NarrowHeaderNavProps) {
         data-testid="narrow-title"
         className="flex min-w-0 items-center gap-2 font-mono text-sm font-semibold text-fg-strong"
       >
-        {active ? (
+        {props.settingsShown ? (
+          <span className="truncate">{t("settings.title")}</span>
+        ) : active ? (
           <>
             <TabStateIndicator tab={active} />
             <span className="truncate">{tabDisplayLabel(active, t)}</span>
@@ -70,12 +73,11 @@ export function NarrowHeaderNav(props: NarrowHeaderNavProps) {
         )}
       </span>
       {/* Issue #1387: the active session's ⋯ button and menu are rendered here. */}
-      {active && <span ref={setSlot} data-testid="narrow-session-actions" className="ml-auto flex shrink-0 items-center gap-1" />}
+      {active && !props.settingsShown && <span ref={setSlot} data-testid="narrow-session-actions" className="ml-auto flex shrink-0 items-center gap-1" />}
       {open && (
         <NarrowMenu
           {...props}
           onClose={() => setOpen(false)}
-          onOpenSettings={() => props.onOpenSettings(burgerRef.current ?? document.body)}
         />
       )}
     </div>
@@ -90,11 +92,12 @@ function NarrowMenu({
   onSwitch,
   onRequestClose,
   onOpenSettings,
+  settingsShown,
   onClose,
-}: Omit<NarrowHeaderNavProps, "onOpenSettings"> & { onOpenSettings: () => void; onClose: () => void }) {
+}: NarrowHeaderNavProps & { onClose: () => void }) {
   const { t } = useTranslation();
   const initialRef = useRef<HTMLButtonElement>(null);
-  const overview = activeSessionId === null;
+  const overview = activeSessionId === null && !settingsShown;
   const pick = (action: () => void) => () => {
     action();
     onClose();
@@ -145,7 +148,7 @@ function NarrowMenu({
               onClick={pick(() => onSelectMainTab(entry.id))}
               className={`${ENTRY_BASE} ${entryTone(current)}`}
             >
-              <Icon name={MAIN_ICONS[entry.id]} size={20} />
+              <Icon name={MAIN_TAB_ICONS[entry.id]} size={20} />
               {t(entry.labelKey)}
             </Button>
           );
@@ -160,7 +163,7 @@ function NarrowMenu({
             </h2>
             <ul className="flex flex-col gap-1">
               {tabs.map((s) => {
-                const current = s.sessionId === activeSessionId;
+                const current = s.sessionId === activeSessionId && !settingsShown;
                 const label = tabDisplayLabel(s, t);
                 return (
                   <li key={s.sessionId} className={`flex items-center border ${current ? "border-accent/55 bg-accent/16" : "border-transparent"}`}>
@@ -226,7 +229,7 @@ function NarrowMenu({
             )}
           </Button>
         )}
-        <Button variant="bare" type="button" onClick={pick(onOpenSettings)} className={`${ENTRY_BASE} ${entryTone(false)}`}>
+        <Button variant="bare" type="button" onClick={pick(onOpenSettings)} aria-current={settingsShown ? "page" : undefined} className={`${ENTRY_BASE} ${entryTone(settingsShown)}`}>
           <Icon name="sliders" size={20} />
           {t("settings.title")}
         </Button>

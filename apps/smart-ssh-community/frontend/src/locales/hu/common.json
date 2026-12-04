@@ -137,8 +137,10 @@
     "close": "Bezárás"
   },
   "sidebar": {
-    "addGroup": "+ Csoport",
-    "addServer": "+ Szerver",
+    "addGroup": "Új csoport",
+    "addServer": "Új szerver",
+    "addTo": "Hozzáadás: {{name}}",
+    "addTopLevel": "Hozzáadás a legfelső szintre",
     "empty": "Még nincs létrehozva semmi.",
     "importSshConfig": "Importálás …",
     "importSshConfigHint": "Szerverek importálása OpenSSH ssh_config fájlból",
@@ -154,7 +156,9 @@
     "current": "jelenlegi",
     "hintGroup": "→ áthelyezés ebbe a csoportba",
     "hintCycle": "A csoport nem helyezhető a saját alcsoportjába",
-    "moveTo": "„{{name}}” áthelyezése ide…"
+    "moveTo": "„{{name}}” áthelyezése ide…",
+    "actionsFor": "Műveletek: „{{name}}”",
+    "moveToEntry": "Áthelyezés ide…"
   },
   "copyMarker": {
     "badge": "Másolat",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Eltávolítja a másolatjelölést erről a csoportról és mindenről, ami benne van (csoport: {{groups}}, szerver: {{servers}})."
   },
   "management": {
-    "emptyState": "Válasszon ki egy csoportot vagy szervert balra, vagy hozzon létre újat a(z) \"{{addGroup}}\"/\"{{addServer}}\" gombbal.",
+    "emptyState": "Válasszon ki egy csoportot vagy szervert balra, vagy hozzon létre újat a „+” gombokkal.",
     "back": "Vissza"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Csatlakozás",
     "connectSaveFirst": "Először mentse a módosításokat",
+    "duplicate": "Duplikálás",
+    "duplicateSaveFirst": "Előbb mentse",
+    "copyName": "{{name}} (másolat)",
+    "copyNameN": "{{name}} (másolat {{n}})",
     "hostKeys": {
       "title": "Gazdakulcsok",
       "none": "Még nincs tárolt gazdakulcs. Az első csatlakozáskor kerül mentésre."
@@ -513,7 +521,8 @@
     },
     "confirmClosePending": "A(z) \"{{name}}\" megerősítése még függőben van. Mégis bezárja a lapot? A függő művelet ekkor elutasítottnak minősül.",
     "pendingBadge": "Függőben",
-    "newConnection": "Új kapcsolat"
+    "newConnection": "Új kapcsolat",
+    "allTabs": "Összes lap"
   },
   "aiProvider": {
     "openLogs": "Diagnosztikai naplók megnyitása a fájlkezelőben",

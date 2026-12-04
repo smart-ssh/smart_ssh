@@ -137,8 +137,10 @@
     "close": "Close"
   },
   "sidebar": {
-    "addGroup": "+ Group",
-    "addServer": "+ Server",
+    "addGroup": "New group",
+    "addServer": "New server",
+    "addTo": "Add to {{name}}",
+    "addTopLevel": "Add at top level",
     "empty": "Nothing created yet.",
     "importSshConfig": "Import …",
     "importSshConfigHint": "Import servers from an OpenSSH ssh_config file",
@@ -154,7 +156,9 @@
     "current": "current",
     "hintGroup": "→ move into this group",
     "hintCycle": "A group cannot be moved into its own subgroup",
-    "moveTo": "Move “{{name}}” to…"
+    "moveTo": "Move “{{name}}” to…",
+    "actionsFor": "Actions for “{{name}}”",
+    "moveToEntry": "Move to…"
   },
   "copyMarker": {
     "badge": "Copy",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Removes the copy marker from this group and everything inside it (groups: {{groups}}, servers: {{servers}})."
   },
   "management": {
-    "emptyState": "Select a group or server on the left, or create something new via \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Select a group or server on the left, or create something new with the \"+\" buttons.",
     "back": "Back"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Connect",
     "connectSaveFirst": "Save your changes first",
+    "duplicate": "Duplicate",
+    "duplicateSaveFirst": "Save first",
+    "copyName": "{{name}} (copy)",
+    "copyNameN": "{{name}} (copy {{n}})",
     "hostKeys": {
       "title": "Host keys",
       "none": "No host key stored yet. It is stored on the first connection."
@@ -513,7 +521,8 @@
     },
     "confirmClosePending": "A confirmation is still pending for \"{{name}}\". Close the tab anyway? The pending action will then count as rejected.",
     "pendingBadge": "Pending",
-    "newConnection": "New connection"
+    "newConnection": "New connection",
+    "allTabs": "All tabs"
   },
   "aiProvider": {
     "openLogs": "Open diagnostic logs in file manager",

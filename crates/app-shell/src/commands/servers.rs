@@ -171,6 +171,26 @@ pub async fn update_server(
     Ok(())
 }
 
+/// Issue #1618: copy a server with its stored secrets and server-scoped
+/// filter rules. Logic and rollback live in
+/// `app_logic::servers::duplicate::duplicate_server`; only the `ServerDto`
+/// leaves the backend.
+#[tauri::command]
+pub async fn duplicate_server(
+    state: State<'_, AppState>,
+    source_id: ServerId,
+    name: String,
+) -> CommandResult<ServerDto> {
+    app_logic::servers::duplicate::duplicate_server(
+        state.profile_store.as_ref(),
+        state.credential_store.as_ref(),
+        &state.policy_store,
+        source_id,
+        name,
+    )
+    .await
+}
+
 /// Issue #48: Drag-and-drop in der Server-Liste — ändert nur `group_id`
 /// (`None` = ohne Gruppe). Bewusst ohne `credential_store`: kein Weg über
 /// den vollständigen `ServerInput` von `update_server`, also auch keiner

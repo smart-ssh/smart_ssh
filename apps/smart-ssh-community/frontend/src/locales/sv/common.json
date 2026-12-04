@@ -137,8 +137,10 @@
     "close": "Stäng"
   },
   "sidebar": {
-    "addGroup": "+ Grupp",
-    "addServer": "+ Server",
+    "addGroup": "Ny grupp",
+    "addServer": "Ny server",
+    "addTo": "Lägg till i {{name}}",
+    "addTopLevel": "Lägg till på översta nivån",
     "empty": "Inget skapat ännu.",
     "importSshConfig": "Importera …",
     "importSshConfigHint": "Importera servrar från en OpenSSH-ssh_config-fil",
@@ -154,7 +156,9 @@
     "current": "nuvarande",
     "hintGroup": "→ flytta in i den här gruppen",
     "hintCycle": "En grupp kan inte flyttas in i sin egen undergrupp",
-    "moveTo": "Flytta ”{{name}}” till…"
+    "moveTo": "Flytta ”{{name}}” till…",
+    "actionsFor": "Åtgärder för ”{{name}}”",
+    "moveToEntry": "Flytta till…"
   },
   "copyMarker": {
     "badge": "Kopia",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Tar bort kopiamarkeringen från den här gruppen och allt i den (grupper: {{groups}}, servrar: {{servers}})."
   },
   "management": {
-    "emptyState": "Välj en grupp eller server till vänster, eller skapa något nytt via \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Välj en grupp eller server till vänster, eller skapa något nytt med \"+\"-knapparna.",
     "back": "Tillbaka"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Anslut",
     "connectSaveFirst": "Spara dina ändringar först",
+    "duplicate": "Duplicera",
+    "duplicateSaveFirst": "Spara först",
+    "copyName": "{{name}} (kopia)",
+    "copyNameN": "{{name}} (kopia {{n}})",
     "hostKeys": {
       "title": "Värdnycklar",
       "none": "Ingen värdnyckel har sparats ännu. Den sparas vid första anslutningen."
@@ -513,7 +521,8 @@
     },
     "confirmClosePending": "En bekräftelse väntar fortfarande för \"{{name}}\". Stänga fliken ändå? Den väntande åtgärden räknas då som avvisad.",
     "pendingBadge": "Väntar",
-    "newConnection": "Ny anslutning"
+    "newConnection": "Ny anslutning",
+    "allTabs": "Alla flikar"
   },
   "aiProvider": {
     "openLogs": "Öppna diagnostikloggar i filhanteraren",

@@ -137,8 +137,10 @@
     "close": "Lukk"
   },
   "sidebar": {
-    "addGroup": "+ Gruppe",
-    "addServer": "+ Server",
+    "addGroup": "Ny gruppe",
+    "addServer": "Ny server",
+    "addTo": "Legg til i {{name}}",
+    "addTopLevel": "Legg til på øverste nivå",
     "empty": "Ingenting opprettet ennå.",
     "importSshConfig": "Importer …",
     "importSshConfigHint": "Importer servere fra en OpenSSH ssh_config-fil",
@@ -154,7 +156,9 @@
     "current": "gjeldende",
     "hintGroup": "→ flytt inn i denne gruppen",
     "hintCycle": "En gruppe kan ikke flyttes inn i sin egen undergruppe",
-    "moveTo": "Flytt «{{name}}» til…"
+    "moveTo": "Flytt «{{name}}» til…",
+    "actionsFor": "Handlinger for «{{name}}»",
+    "moveToEntry": "Flytt til…"
   },
   "copyMarker": {
     "badge": "Kopi",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Fjerner kopimerkingen fra denne gruppen og alt i den (grupper: {{groups}}, servere: {{servers}})."
   },
   "management": {
-    "emptyState": "Velg en gruppe eller server til venstre, eller opprett noe nytt via “{{addGroup}}”/“{{addServer}}”.",
+    "emptyState": "Velg en gruppe eller server til venstre, eller opprett noe nytt med «+»-knappene.",
     "back": "Tilbake"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Koble til",
     "connectSaveFirst": "Lagre endringene først",
+    "duplicate": "Dupliser",
+    "duplicateSaveFirst": "Lagre først",
+    "copyName": "{{name}} (kopi)",
+    "copyNameN": "{{name}} (kopi {{n}})",
     "hostKeys": {
       "title": "Vertsnøkler",
       "none": "Ingen vertsnøkkel er lagret ennå. Den lagres ved første tilkobling."
@@ -513,7 +521,8 @@
     },
     "confirmClosePending": "En bekreftelse venter fortsatt for “{{name}}”. Lukke fanen likevel? Den ventende handlingen regnes da som avvist.",
     "pendingBadge": "Venter",
-    "newConnection": "Ny tilkobling"
+    "newConnection": "Ny tilkobling",
+    "allTabs": "Alle faner"
   },
   "aiProvider": {
     "openLogs": "Åpne diagnoselogger i filbehandleren",

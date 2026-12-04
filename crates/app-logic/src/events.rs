@@ -32,6 +32,8 @@ use crate::state::{ActionId, SessionId};
 
 pub trait EventEmitter: Send + Sync {
     fn emit_event(&self, event: &str, payload: serde_json::Value);
+    /// Fired once when an action is approved, before it runs (MCP timeout, issue #1630).
+    fn action_approved(&self) {}
 }
 
 fn emit<T: Serialize>(emitter: &dyn EventEmitter, event: &str, payload: &T) {

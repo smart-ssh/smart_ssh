@@ -876,6 +876,7 @@ async fn test_ext_rebuild_redactors_for_open_sessions_touches_open_servers_only(
         ai_usage_observers: Default::default(),
         activity: Default::default(),
         ai_provider_decorators: Default::default(),
+        ai_provider_kinds: Default::default(),
     };
 
     // No open session: a no-op, the extension is not asked.
@@ -1086,6 +1087,7 @@ mod lookup_failures {
                 &sudo,
                 &incomplete(inc),
                 &[],
+                false,
             );
             crate::session::apply_reconnect_redactor(&session, r, flag, || {});
         };
@@ -1257,4 +1259,65 @@ mod terminal_wake_lock {
         )
         .await;
     }
+}
+
+struct IncExt(std::sync::atomic::AtomicBool);
+impl crate::session_extension::SessionExtension for IncExt {
+    fn known_secrets(
+        &self,
+        _scope: &crate::session_extension::ServerScope,
+    ) -> Vec<secrecy::SecretString> {
+        vec![secrecy::SecretString::from("ext-secret-4711".to_string())]
+    }
+    fn known_secrets_incomplete(&self, _scope: &crate::session_extension::ServerScope) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// Issue #1647: the extension's incomplete signal raises the flag on rebuild
+/// and a later `false` clears it; the secret stays masked throughout.
+#[tokio::test]
+async fn test_rebuild_with_incomplete_extension_raises_then_clears_flag_and_keeps_secret_masked() {
+    let srv = ServerBuilder::new().name("web").build();
+    let store = crate::test_support::InMemoryProfileStore::new().with_server(srv.clone());
+    let credentials = Arc::new(crate::test_support::InMemoryCredentialStore::new());
+    let manager = crate::session::SessionManager::new();
+    let id = Uuid::new_v4();
+    manager.insert(id, Arc::new(dummy_session(srv.id)));
+    let session = manager.get(id).unwrap();
+    let ext = IncExt(std::sync::atomic::AtomicBool::new(true));
+    let rebuild = || {
+        crate::session_extension::rebuild_redactors_for_sessions(
+            &manager,
+            &store,
+            credentials.clone(),
+            Some(&ext),
+            srv.id,
+        )
+    };
+
+    rebuild().await;
+    assert!(session
+        .safety
+        .redaction_incomplete
+        .load(std::sync::atomic::Ordering::SeqCst));
+    assert!(session
+        .safety
+        .redaction_incomplete_notice_pending
+        .load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!session
+        .redactor
+        .redact_text("ext-secret-4711")
+        .contains("ext-secret-4711"));
+
+    ext.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    rebuild().await;
+    assert!(!session
+        .safety
+        .redaction_incomplete
+        .load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!session
+        .redactor
+        .redact_text("ext-secret-4711")
+        .contains("ext-secret-4711"));
 }

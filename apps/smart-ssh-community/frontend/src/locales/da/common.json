@@ -137,8 +137,10 @@
     "close": "Luk"
   },
   "sidebar": {
-    "addGroup": "+ Gruppe",
-    "addServer": "+ Server",
+    "addGroup": "Ny gruppe",
+    "addServer": "Ny server",
+    "addTo": "Tilføj til {{name}}",
+    "addTopLevel": "Tilføj på øverste niveau",
     "empty": "Intet oprettet endnu.",
     "importSshConfig": "Importér …",
     "importSshConfigHint": "Importér servere fra en OpenSSH ssh_config-fil",
@@ -154,7 +156,9 @@
     "current": "nuværende",
     "hintGroup": "→ flyt ind i denne gruppe",
     "hintCycle": "En gruppe kan ikke flyttes ind i sin egen undergruppe",
-    "moveTo": "Flyt “{{name}}” til…"
+    "moveTo": "Flyt “{{name}}” til…",
+    "actionsFor": "Handlinger for “{{name}}”",
+    "moveToEntry": "Flyt til…"
   },
   "copyMarker": {
     "badge": "Kopi",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Fjerner kopimarkeringen fra denne gruppe og alt i den (grupper: {{groups}}, servere: {{servers}})."
   },
   "management": {
-    "emptyState": "Vælg en gruppe eller server til venstre, eller opret noget nyt via \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Vælg en gruppe eller server til venstre, eller opret noget nyt med \"+\"-knapperne.",
     "back": "Tilbage"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Opret forbindelse",
     "connectSaveFirst": "Gem først dine ændringer",
+    "duplicate": "Duplikér",
+    "duplicateSaveFirst": "Gem først",
+    "copyName": "{{name}} (kopi)",
+    "copyNameN": "{{name}} (kopi {{n}})",
     "hostKeys": {
       "title": "Værtsnøgler",
       "none": "Ingen værtsnøgle gemt endnu. Den gemmes ved første forbindelse."
@@ -513,7 +521,8 @@
     },
     "confirmClosePending": "En bekræftelse afventer stadig for \"{{name}}\". Skal fanen lukkes alligevel? Den ventende handling tæller så som afvist.",
     "pendingBadge": "Afventer",
-    "newConnection": "Ny forbindelse"
+    "newConnection": "Ny forbindelse",
+    "allTabs": "Alle faner"
   },
   "aiProvider": {
     "openLogs": "Åbn diagnoselogfiler i filhåndtering",

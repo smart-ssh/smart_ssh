@@ -123,7 +123,8 @@ const SCREENS: Record<string, Screen> = {
     open: async (app) => {
       await app.launch(longContent());
       await manage(app);
-      await app.page.getByRole("button", { name: "+ Server", exact: true }).click();
+      await app.page.getByRole("button", { name: "Add at top level", exact: true }).click();
+      await app.page.getByRole("menuitem", { name: "New server", exact: true }).click();
       await expect(app.page.getByRole("tab")).toHaveCount(3);
       await app.page.getByRole("tab", { name: "Connection", exact: true }).click();
       await expect(app.page.getByRole("button", { name: "Test Connection", exact: true })).toBeVisible();
@@ -143,7 +144,8 @@ const SCREENS: Record<string, Screen> = {
     open: async (app) => {
       await app.launch(longContent());
       await manage(app);
-      await app.page.getByRole("button", { name: "+ Group", exact: true }).click();
+      await app.page.getByRole("button", { name: "Add at top level", exact: true }).click();
+      await app.page.getByRole("menuitem", { name: "New group", exact: true }).click();
     },
     tabs: 30,
   },

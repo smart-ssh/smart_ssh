@@ -59,9 +59,11 @@ pub enum ActionOutcome {
     /// Datei-Inhalt, Schreib-Zusammenfassung, Notiz-Zusammenfassung — je
     /// nach `AiAction`-Variante).
     Approved { summary: String },
-    /// Vom Nutzer abgelehnt oder von der Filter-Engine automatisch
-    /// blockiert (`Decision::Deny`).
+    /// Vom Nutzer abgelehnt.
     Rejected { reason: String },
+    /// Von der Filter-Engine automatisch blockiert (`Decision::Deny`); der
+    /// Nutzer wurde nicht gefragt (issue #1633).
+    Denied { reason: String },
     /// Genehmigt, aber die eigentliche Ausführung ist fehlgeschlagen (z. B.
     /// SFTP-Fehler, SSH-Verbindungsfehler).
     Failed { message: String },
@@ -83,6 +85,7 @@ impl ActionOutcome {
         match self {
             ActionOutcome::Approved { .. } => "approved",
             ActionOutcome::Rejected { .. } => "rejected",
+            ActionOutcome::Denied { .. } => "denied",
             ActionOutcome::Failed { .. } => "failed",
         }
     }
@@ -93,7 +96,9 @@ impl ActionOutcome {
     pub fn text_len(&self) -> usize {
         match self {
             ActionOutcome::Approved { summary } => summary.chars().count(),
-            ActionOutcome::Rejected { reason } => reason.chars().count(),
+            ActionOutcome::Rejected { reason } | ActionOutcome::Denied { reason } => {
+                reason.chars().count()
+            }
             ActionOutcome::Failed { message } => message.chars().count(),
         }
     }
@@ -126,6 +131,11 @@ pub trait McpBackend: Send + Sync + 'static {
     /// ist dafür verantwortlich, diesen Aufruf mit dem Timeout aus
     /// Abschnitt 7 zu umgeben, ohne ihn dabei tatsächlich abzubrechen.
     ///
+    /// `approved` is fired as soon as the action is approved and about to run;
+    /// the caller then waits for the outcome without the confirmation timeout
+    /// (Spec 0028, §7). Implementations that never reach an approval simply
+    /// drop it.
+    ///
     /// `client_name` ist der optionale `clientInfo.name` aus dem
     /// MCP-Handshake (Spec 0028, Abschnitt 9a) — für die
     /// Ursprungs-Kennzeichnung im Bestätigungsdialog.
@@ -134,7 +144,16 @@ pub trait McpBackend: Send + Sync + 'static {
         server_id: ServerId,
         action: AiAction,
         client_name: Option<String>,
+        approved: crate::extension::ApprovalSignal,
     ) -> Result<ActionOutcome, LookupError>;
+
+    /// The client name as the app keys its MCP sessions (Spec 0104): trimmed
+    /// and shortened. The default trims only; the app overrides it.
+    fn normalize_client_name(&self, raw: Option<&str>) -> Option<String> {
+        raw.map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(str::to_string)
+    }
 
     /// Issue #881: starts the task that runs one `propose_action` call, so
     /// the application owns it (cancelled at app exit) instead of a bare

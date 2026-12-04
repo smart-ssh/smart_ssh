@@ -17,12 +17,19 @@ import { MasterPasswordSettings } from "./MasterPasswordSettings";
 import { VoiceInputSettings } from "./VoiceInputSettings";
 import { useIsNarrow } from "../hooks/useIsNarrow";
 import { SettingsActionSlotContext } from "./SettingsSectionAction";
-import { Button, DialogFrame, ErrorBoundary, Icon, type IconName } from "./ui";
+import { Button, ErrorBoundary, Icon, type IconName } from "./ui";
+
+/** Issue #1627: lives in `App` so the choice survives leaving the settings view. */
+export interface SettingsNavState {
+  /** `null` until a category was chosen: the first one is shown. */
+  activeId: string | null;
+  narrowView: "list" | "detail";
+}
 
 interface SettingsScreenProps {
-  onClose: () => void;
-  /** Element that opened the dialog; focus returns there on close. Falls back to the element focused at mount. */
-  returnFocusTo?: HTMLElement | null;
+  /** Controlled by `App`; without it the screen keeps its own state. */
+  nav?: SettingsNavState;
+  onNavChange?: (next: SettingsNavState) => void;
   onProvidersChanged: () => void;
 }
 
@@ -75,7 +82,10 @@ interface NavCategory {
  * Sektionen (`registerBuiltinExtensions.ts`), keine neuen eingebauten
  * Kategorien.
  */
-export function SettingsScreen({ onClose, onProvidersChanged, returnFocusTo }: SettingsScreenProps) {
+export function SettingsScreen({ nav: navProp, onNavChange: onNavChangeProp, onProvidersChanged }: SettingsScreenProps) {
+  const [localNav, setLocalNav] = useState<SettingsNavState>({ activeId: null, narrowView: "list" });
+  const nav = navProp ?? localNav;
+  const onNavChange = onNavChangeProp ?? setLocalNav;
   const { t, i18n } = useTranslation();
 
   const builtinCategories: NavCategory[] = [
@@ -144,13 +154,13 @@ export function SettingsScreen({ onClose, onProvidersChanged, returnFocusTo }: S
 
   const categories = [...builtinCategories, ...registeredCategories];
 
-  const [activeId, setActiveId] = useState<string>(categories[0]?.id ?? AI_PROVIDER_CATEGORY_ID);
-  const active = categories.find((c) => c.id === activeId) ?? categories[0];
+  const active = categories.find((c) => c.id === nav.activeId) ?? categories[0];
 
   // Issue #586, Spec 0113 §5d: below 640 px the dialog is full-screen and shows
   // either the section list or one section (list -> detail with a Back button).
   const narrow = useIsNarrow();
-  const [narrowView, setNarrowView] = useState<"list" | "detail">("list");
+  const narrowView = nav.narrowView;
+  const setNarrowView = (view: "list" | "detail") => onNavChange({ ...nav, narrowView: view });
   const showList = !narrow || narrowView === "list";
   const showDetail = !narrow || narrowView === "detail";
   const backRef = useRef<HTMLButtonElement>(null);
@@ -164,45 +174,26 @@ export function SettingsScreen({ onClose, onProvidersChanged, returnFocusTo }: S
     (narrowView === "detail" ? backRef.current : activeNavRef.current)?.focus();
   }, [narrow, narrowView]);
 
-  // Issue #385 (docs/ui-guidelines.md, "Keyboard"): `DialogFrame` handles Escape,
-  // Tab wrap and focus return; focus starts on the active category. It yields to
-  // the dialogs opened from inside the settings (licenses, master password).
   const titleId = useId();
   const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   const activeNavRef = useRef<HTMLButtonElement>(null);
+  // Entering the view puts focus on the active category (narrow detail: the back button).
+  useEffect(() => {
+    (narrow && narrowView === "detail" ? backRef.current : activeNavRef.current)?.focus();
+    // Only on mount; later changes are handled by the narrow effect above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const indexOf = (id: string) => String(categories.findIndex((c) => c.id === id) + 1).padStart(2, "0");
-  const closeButton = (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="min-h-11 min-w-11 shrink-0"
-      onClick={onClose}
-      aria-label={t("common.close")}
-    >
-      <Icon name="x" />
-    </Button>
-  );
 
   // Issue #1376: the settings are a full window below the title bar (no modal
   // frame, no backdrop): header bar, numbered category list left, section right.
   return (
-    <DialogFrame
-      layer="app"
-      layout="page"
-      bare
-      yieldToNested
-      labelledBy={titleId}
-      onClose={onClose}
-      returnFocusTo={returnFocusTo}
-      initialFocusRef={activeNavRef}
-      panelClassName="flex h-full w-full flex-col overflow-hidden bg-surface"
-    >
+    <section aria-labelledby={titleId} className="flex h-full w-full flex-1 min-h-0 flex-col overflow-hidden bg-surface">
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4 narrow:flex-row-reverse narrow:justify-end narrow:px-1">
         <h1 id={titleId} className="text-title min-w-0 flex-1 truncate text-fg-strong narrow:px-2">
           {t("settings.title")}
         </h1>
-        {closeButton}
       </header>
       <div className="flex min-h-0 flex-1">
         {showList && (
@@ -216,8 +207,7 @@ export function SettingsScreen({ onClose, onProvidersChanged, returnFocusTo }: S
                   type="button"
                   ref={isActive ? activeNavRef : undefined}
                   onClick={() => {
-                    setActiveId(category.id);
-                    setNarrowView("detail");
+                    onNavChange({ activeId: category.id, narrowView: "detail" });
                   }}
                   aria-current={isActive ? "page" : undefined}
                   onKeyDown={(e) => {
@@ -300,6 +290,6 @@ export function SettingsScreen({ onClose, onProvidersChanged, returnFocusTo }: S
         </div>
         )}
       </div>
-    </DialogFrame>
+    </section>
   );
 }
