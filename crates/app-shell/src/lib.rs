@@ -124,11 +124,10 @@ pub(crate) struct StartupInputs {
     /// Issue #1246: from `Wiring`, handed to the `AppState`.
     pub(crate) ai_provider_decorators:
         Arc<Vec<Arc<dyn app_logic::ai_provider_decorator::AiProviderDecorator>>>,
-    /// Issue #1637: from `Wiring`, handed to the `AppState`.
     pub(crate) ai_provider_kinds: Arc<app_logic::ai_provider_kind::AiProviderKindRegistry>,
 }
 
-#[expect(clippy::too_many_arguments, reason = "one argument per startup input")]
+#[expect(clippy::too_many_arguments, reason = "startup inputs")]
 fn startup_inputs(
     db_path: std::path::PathBuf,
     data_dir_lock: persistence_sqlite::DataDirLock,
