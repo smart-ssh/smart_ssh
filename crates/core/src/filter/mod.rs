@@ -9,6 +9,7 @@
 mod blacklist;
 mod combined;
 mod engine;
+mod fragments;
 mod parser;
 mod pattern;
 mod policy_rules;

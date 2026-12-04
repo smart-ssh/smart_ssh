@@ -863,6 +863,45 @@ pub(super) fn opaque_syntax_reason(cmd: &str) -> Option<&'static str> {
     None
 }
 
+/// Whether the shell reads a `<<` in `cmd` as a here-doc or here-string
+/// operator: at the top level or in a command substitution (also one inside
+/// double quotes), not quoted or escaped. Text that does not lex counts if
+/// it holds `<<` anywhere. Like [`lexed_segments`], a comment and the text
+/// of a parameter expansion are also read as code, so a misread one can only
+/// add a hit.
+pub(super) fn has_unquoted_heredoc_operator(cmd: &str) -> bool {
+    heredoc_operator_at_depth(cmd, 0)
+}
+
+fn heredoc_operator_at_depth(cmd: &str, depth: usize) -> bool {
+    if !cmd.contains("<<") {
+        return false;
+    }
+    if depth > super::parser::MAX_SUBSTITUTION_DEPTH {
+        return true;
+    }
+    let Some(lexed) = lex(cmd, CommentMode::Strip) else {
+        return true;
+    };
+    let as_code = if lexed.comment {
+        lex(cmd, CommentMode::AsCode)
+    } else {
+        None
+    };
+    std::iter::once(&lexed).chain(&as_code).any(|view| {
+        let chars: Vec<char> = view.canonical.chars().collect();
+        let unquoted = |i: usize| view.top_level[i] || view.top_level_in_parameters[i];
+        chars
+            .windows(2)
+            .enumerate()
+            .any(|(i, pair)| pair == ['<', '<'] && unquoted(i) && unquoted(i + 1))
+            || view.substitutions.iter().any(|substitution| {
+                let inner: String = chars[substitution.inner.clone()].iter().collect();
+                heredoc_operator_at_depth(&inner, depth + 1)
+            })
+    })
+}
+
 /// Lexes `cmd` and splits the canonical text into its top-level segments.
 /// If the lexer found a comment, the segments of the [`CommentMode::AsCode`]
 /// view are added (when that view lexes), so a misread comment can only add

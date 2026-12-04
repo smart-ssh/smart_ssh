@@ -1,0 +1,318 @@
+//! Deny rules and the hard blacklist on text the splitter cannot analyse
+//! (Spec 0002, 4.4 and 4.7).
+//!
+//! An ambiguous or over-long command is not split into segments, so the
+//! regular evaluation does not see the commands in it. Its text is therefore
+//! also cut naively at every operator and bracket a command can follow, and
+//! once more at quotes as well (quotes are not honoured, on purpose: more
+//! fragments can only find more hits). The same is done for the text with
+//! line continuations and simple substitutions removed. Each fragment is
+//! matched against the `Deny` rules and the hard blacklist. A hit only ever
+//! raises the decision.
+
+use std::borrow::Cow;
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
+use regex::Regex;
+
+use super::blacklist;
+use super::parser::{self, normalize_whitespace};
+use super::pattern::CompiledEscalatingPattern;
+use super::types::Rule;
+
+/// How much of a fragment wrapper resolution reads: at least this many
+/// bytes, and at least [`RESOLVE_HEAD_MIN_WORDS`] words after the leading
+/// variable assignments. Resolution peels one wrapper at a time and costs
+/// the product of wrappers and length, so it only reads the head of a long
+/// fragment; the command a wrapper chain longer than that runs stays
+/// unknown.
+const RESOLVE_HEAD_BYTES: usize = 256;
+const RESOLVE_HEAD_MIN_WORDS: usize = 16;
+
+/// Characters a command can follow: operators, newlines, the brackets of
+/// subshells, groups and substitutions, and backticks.
+const SEPARATORS: [char; 11] = [';', '&', '|', '\n', '\r', '(', ')', '{', '}', '`', '\0'];
+
+/// [`SEPARATORS`] and quotes, for code in a quoted argument (`bash -c '…'`,
+/// `trap '…' EXIT`) and operators inside quotes that the first cut split.
+const SEPARATORS_AND_QUOTES: [char; 13] = [
+    ';', '&', '|', '\n', '\r', '(', ')', '{', '}', '`', '\0', '\'', '"',
+];
+
+/// Words after which a command follows (`then rm -rf /`, `eval rm -rf /`).
+const COMMAND_PREFIX_WORDS: [&str; 9] = [
+    "if", "then", "else", "elif", "do", "while", "until", "!", "eval",
+];
+
+/// What the naive fragments of a text hit.
+pub(super) struct FragmentHits<'r> {
+    /// The first rule of the given order that matches a fragment.
+    pub(super) deny_rule: Option<&'r Rule>,
+    /// The display text of the hard blacklist entry a fragment matches.
+    pub(super) blacklist_entry: Option<String>,
+    /// A fragment starts with a wrapper chain longer than resolution reads:
+    /// the command behind it is unknown.
+    pub(super) unresolved: bool,
+}
+
+/// Matches each naive fragment of `text` (see the module doc) against
+/// `deny_rules` (in the order given: the first matching rule is reported)
+/// and the hard blacklist, in the three views the regular evaluation uses
+/// (original, without `sudo`/`doas`, wrappers resolved).
+pub(super) fn hits<'r>(text: &str, deny_rules: &[&'r Rule]) -> FragmentHits<'r> {
+    let compiled: Vec<CompiledEscalatingPattern> = deny_rules
+        .iter()
+        .map(|rule| CompiledEscalatingPattern::new(&rule.pattern))
+        .collect();
+    let mut result = FragmentHits {
+        deny_rule: None,
+        blacklist_entry: None,
+        unresolved: false,
+    };
+    let mut first_rule = compiled.len();
+    let mut seen = HashSet::new();
+    let joined = without_line_continuations(text);
+    let plain = without_substitutions(&joined);
+    let mut sources: Vec<&str> = vec![text];
+    for source in [&*joined, &*plain] {
+        if !sources.contains(&source) {
+            sources.push(source);
+        }
+    }
+    for source in sources {
+        let quoted_cut = source
+            .contains(['\'', '"'])
+            .then(|| source.split(SEPARATORS_AND_QUOTES))
+            .into_iter()
+            .flatten();
+        let fragments = std::iter::once(source)
+            .chain(source.split(SEPARATORS))
+            .chain(quoted_cut);
+        for fragment in fragments {
+            let fragment = strip_command_prefix_words(&normalize_whitespace(fragment));
+            if fragment.is_empty() || !seen.insert(fragment.clone()) {
+                continue;
+            }
+            let (_, stripped) = parser::detect_elevation(&fragment);
+            let resolved = resolve_with_prefix_words(&fragment);
+            result.unresolved |= resolved.is_none();
+            let mut views: Vec<&str> = vec![&fragment];
+            for view in [Some(stripped.as_str()), resolved.as_deref()]
+                .into_iter()
+                .flatten()
+            {
+                if !views.contains(&view) {
+                    views.push(view);
+                }
+            }
+            if result.blacklist_entry.is_none() {
+                result.blacklist_entry = views
+                    .iter()
+                    .find_map(|view| blacklist::matching_entry(view));
+            }
+            if let Some(index) = compiled[..first_rule]
+                .iter()
+                .position(|pattern| views.iter().any(|view| pattern.matches(view)))
+            {
+                first_rule = index;
+            }
+        }
+    }
+    result.deny_rule = deny_rules.get(first_rule).copied();
+    result
+}
+
+/// `text` without backslash-newline line continuations, which the shell
+/// removes before it reads words (`r\<LF>m` is `rm`).
+fn without_line_continuations(text: &str) -> Cow<'_, str> {
+    if text.contains("\\\n") {
+        Cow::Owned(text.replace("\\\n", ""))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// `text` with every substitution that holds no bracket or backtick
+/// (`$(…)`, `<(…)`, `>(…)`, `` `…` ``) replaced by a space, as the regular
+/// evaluation does, so `docker$(true) rm` reads `docker rm`. Nested ones are
+/// removed from the inside out, up to [`parser::MAX_SUBSTITUTION_DEPTH`]
+/// levels.
+fn without_substitutions(text: &str) -> Cow<'_, str> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"[$<>]\([^()`]*\)|`[^`()]*`").expect("substitution regex is valid")
+    });
+    let mut current = Cow::Borrowed(text);
+    for _ in 0..=parser::MAX_SUBSTITUTION_DEPTH {
+        match re.replace_all(&current, " ") {
+            Cow::Borrowed(_) => break,
+            Cow::Owned(next) => current = Cow::Owned(next),
+        }
+    }
+    current
+}
+
+/// How often [`resolve_with_prefix_words`] strips prefix words behind
+/// wrappers; more rounds count as a wrapper chain too long to resolve.
+const PREFIX_ROUNDS: usize = 8;
+
+/// [`resolve_head`], repeated while the result starts with a prefix word
+/// (`sudo eval docker …`). `None` as for [`resolve_head`], or after
+/// [`PREFIX_ROUNDS`] rounds, so the cost stays linear.
+fn resolve_with_prefix_words(fragment: &str) -> Option<String> {
+    let mut resolved = resolve_head(fragment)?;
+    for _ in 0..PREFIX_ROUNDS {
+        let stripped = strip_command_prefix_words(&resolved);
+        if stripped == resolved {
+            return Some(resolved);
+        }
+        resolved = resolve_head(&stripped)?;
+    }
+    None
+}
+
+fn strip_command_prefix_words(fragment: &str) -> String {
+    let mut rest = fragment;
+    while let Some((word, tail)) = rest.split_once(' ') {
+        if !COMMAND_PREFIX_WORDS.contains(&word) {
+            break;
+        }
+        rest = tail;
+    }
+    if COMMAND_PREFIX_WORDS.contains(&rest) {
+        return String::new();
+    }
+    rest.to_string()
+}
+
+/// [`parser::resolve_effective_command`] on the head of `fragment`, with
+/// the rest appended unchanged. The head is the leading variable
+/// assignments plus at least [`RESOLVE_HEAD_MIN_WORDS`] words and
+/// [`RESOLVE_HEAD_BYTES`] bytes, cut between words as the resolution reads
+/// them (a quoted value with spaces stays one word). `None` if the head is
+/// wrappers only. Equal to resolving the whole fragment whenever it gives a
+/// result and the fragment's quotes are closed.
+fn resolve_head(fragment: &str) -> Option<String> {
+    if fragment.len() <= RESOLVE_HEAD_BYTES {
+        return Some(parser::resolve_effective_command(fragment));
+    }
+    let words = parser::command_words(fragment);
+    // Resolution drops leading assignments one by one; skipping them here
+    // gives the same result in linear time.
+    let rest = &words[words
+        .iter()
+        .take_while(|word| parser::is_var_assignment(word))
+        .count()..];
+    let Some(first) = rest.first() else {
+        return Some(String::new());
+    };
+    let start = offset(fragment, first);
+    let last = rest
+        .iter()
+        .enumerate()
+        .take_while(|&(index, word)| {
+            index < RESOLVE_HEAD_MIN_WORDS || offset(fragment, word) - start <= RESOLVE_HEAD_BYTES
+        })
+        .map(|(_, word)| word)
+        .last()
+        .unwrap_or(first);
+    let cut = offset(fragment, last) + last.len();
+    let resolved = parser::resolve_effective_command(&fragment[start..cut]);
+    if cut == fragment.len() {
+        return Some(resolved);
+    }
+    (!resolved.is_empty()).then(|| format!("{resolved}{}", &fragment[cut..]))
+}
+
+/// Byte offset of `word`, a slice of `text`, in `text`.
+fn offset(text: &str, word: &str) -> usize {
+    word.as_ptr() as usize - text.as_ptr() as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Words that wrapper resolution treats specially, plus plain ones and a
+    /// long word, so heads and cuts land in every position.
+    fn word() -> impl Strategy<Value = String> {
+        prop_oneof![
+            proptest::sample::select(vec![
+                "sudo",
+                "doas",
+                "env",
+                "timeout",
+                "nice",
+                "nohup",
+                "xargs",
+                "chroot",
+                "-u",
+                "-n",
+                "-i",
+                "--",
+                "root",
+                "5",
+                "X=1",
+                "/usr/bin/env",
+                "\"sudo\"",
+                "-D",
+                "/tmp",
+                "a=1,",
+                "A='x y'",
+                "\"a b\"",
+                "'q",
+                "docker",
+                "rm",
+                "-rf",
+                "/",
+            ])
+            .prop_map(String::from),
+            "[a-z]{100,400}",
+            "'[a-z ]{50,200}'",
+            "B=\"[a-z ]{50,200}\"",
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+
+        /// Resolving only the head gives the same text as resolving it all,
+        /// whenever it gives a result.
+        #[test]
+        fn resolve_head_matches_full_resolution(
+            words in proptest::collection::vec(word(), 1..300),
+        ) {
+            let fragment = normalize_whitespace(&words.join(" "));
+            // An open quote makes resolution split at whitespace, and the
+            // head may close it: no equivalence there (the shell rejects
+            // such text; the cut at quotes yields fragments without them).
+            prop_assume!(fragment.matches(['\'', '"']).count().is_multiple_of(2));
+            if let Some(resolved) = resolve_head(&fragment) {
+                prop_assert_eq!(resolved, parser::resolve_effective_command(&fragment));
+            }
+        }
+    }
+
+    #[test]
+    fn resolve_head_gives_up_only_on_a_long_wrapper_chain() {
+        let chain = "sudo env ".repeat(1000);
+        let fragment = format!("{chain}docker rm");
+        assert_eq!(resolve_head(&fragment), None);
+        assert_eq!(
+            resolve_head(&fragment[chain.len() - 9..]),
+            Some("docker rm".to_string())
+        );
+        let long_value = format!("A={} B=1 docker rm", "x".repeat(10_000));
+        assert_eq!(resolve_head(&long_value), Some("docker rm".to_string()));
+    }
+
+    #[test]
+    fn command_prefix_words_are_stripped() {
+        assert_eq!(strip_command_prefix_words("then ! rm -rf /"), "rm -rf /");
+        assert_eq!(strip_command_prefix_words("do"), "");
+        assert_eq!(strip_command_prefix_words("done"), "done");
+    }
+}

@@ -122,9 +122,45 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `Deny` vor `Confirm` vor `AutoExec`. Ein einziges `Deny`-Teilkommando
    macht den ganzen Befehl zu `Deny`.
 4. Kann das Kommando nicht sicher zerlegt werden (verschachtelte Quotes,
-   ungewöhnliche Escape-Folgen, Here-Docs), lautet die Entscheidung
-   `Confirm` mit dem Grund „Kommando konnte nicht sicher analysiert
-   werden", nie `AutoExec`.
+   ungewöhnliche Escape-Folgen, Steuerzeichen, Here-Docs), lautet die
+   Entscheidung `Confirm` mit dem Grund „Kommando konnte nicht sicher
+   analysiert werden", nie `AutoExec`.
+
+   Deny-Regeln und die Hard-Blacklist gelten trotzdem: Der Text wird
+   zusätzlich naiv in Bruchstücke geschnitten, an jedem `;`, `&`, `|`,
+   Zeilenumbruch, Nullzeichen, an runden und geschweiften Klammern und an
+   Backticks, ohne Rücksicht auf Quotes, und ein zweites Mal zusätzlich an
+   `'` und `"` (für Code in einem quotierten Argument wie `bash -c '…'` oder
+   `trap '…' EXIT`). Dasselbe gilt für den Text ohne Zeilenfortsetzungen
+   sowie für den Text, in dem einfache
+   Substitutionen (`$(…)`, Backticks) durch ein Leerzeichen ersetzt sind.
+   Mehr Bruchstücke können nur mehr Treffer finden. Der ganze Text und jedes
+   Bruchstück werden ohne weiteres Zerlegen normalisiert: führende
+   Schlüsselwörter wie `then`, `do` oder `eval` fallen weg (auch hinter
+   Wrappern, `sudo eval …`), `sudo`, Wrapper und Variablenzuweisungen werden
+   abgeschält und das Kommandowort entquotet (Abschnitt 4.6). So geprüft
+   werden sie gegen die Deny-Regeln und die Hard-Blacklist. Trifft eine
+   Deny-Regel, ist das Ergebnis `Deny`; ein Hard-Blacklist-Treffer wird als
+   solcher gemeldet. Ohne Treffer bleibt es bei `Confirm`; Allow-Regeln
+   werden auf den Bruchstücken nie angewendet. Beispiele mit
+   `Deny: docker *`, die `Deny` ergeben: `ls<BEL>; docker rm -f prod`,
+   `bash -c 'true'; docker rm -f prod`, `docker rm -f prod <<< y`,
+   `ls<BEL>; sudo sh -c "docker rm -f prod"`, eine Here-Doc-Zeile
+   `docker rm -f prod`.
+
+   Im Zweifel strenger: Ein Bruchstück kann auch Text sein, den die Shell
+   nicht ausführt. In einem nicht sicher zerlegbaren oder zu langen
+   Kommando ergibt mit `Deny: docker *` deshalb auch `Deny`: eine
+   Here-Doc-Zeile, die mit `docker` beginnt oder `(docker …` enthält, ein
+   quotiertes Argument, das mit `docker` beginnt (`git log
+   --grep='docker build'` hinter einem langen Präfix, `cat <<< "docker
+   ps"`, eine Commit-Nachricht). Solche Kommandos müssen umformuliert
+   werden; ein `Deny` lässt sich nicht bestätigen.
+
+   Als Here-Doc oder Here-String zählt nur ein `<<`, das die Shell als
+   Operator liest: außerhalb von Quotes oder in einer Command-Substitution.
+   `echo "<<"` und `grep -F '<<' datei` werden normal zerlegt und
+   ausgewertet.
 
    Die Zerlegung liest das Kommando so, wie die Shell es liest: Ein
    Backslash außerhalb von Quotes macht das nächste Zeichen zu einem
@@ -198,7 +234,8 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    eindeutig bestimmen (Here-Docs, mehrere Here-Strings, weitere
    Eingabe-Umleitungen, ein Here-String-Wort mit `$`- oder
    Backtick-Expansion, ein Ziel, das keine von stdin lesende Shell ist),
-   bleibt es bei `Confirm`.
+   bleibt es bei `Confirm`, soweit die Bruchstücke aus Abschnitt 4.4 nichts
+   treffen.
 7. **Begrenzungen als Absturzschutz.** Vor dem Zerlegen wird die Länge
    geprüft (Standardgrenze 4096 Bytes). Gemessen wird in Bytes der
    UTF-8-Kodierung, nicht in Zeichen: Ein Kommando mit Mehrbyte-Zeichen
@@ -210,6 +247,20 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    unbegrenzten Abstieg, der den Prozess per Stack-Überlauf beenden könnte.
    Die Grenzen gelten für **jeden** Konsumenten der Zerlegung gleichermaßen,
    für die Filter-Engine wie für die Risiko-Einstufung.
+
+   Die Längengrenze begrenzt nur den Aufwand des Zerlegens, sie schwächt
+   keine Deny-Regel: Ein zu langes Kommando wird nicht zerlegt, aber wie in
+   Abschnitt 4.4 in Bruchstücke geschnitten und gegen die Deny-Regeln und
+   die Hard-Blacklist geprüft (`docker rm -f prod` mit angehängtem
+   Kommentar oder Leerraum über der Grenze bleibt `Deny`). Der Aufwand
+   dafür wächst linear mit der Länge: Wrapper werden nur am Anfang eines
+   Bruchstücks abgeschält (nach den führenden Variablenzuweisungen
+   mindestens 256 Bytes und 16 Wörter). Ein
+   Bruchstück, das danach noch aus Wrappern besteht, verdeckt ein
+   unbekanntes Kommando; es ergibt `Deny`
+   (`FILTER_SUBSTITUTION_TOO_DEEP`), sobald für den Kontext irgendeine
+   Deny-Regel gilt, sonst bleibt es bei `Confirm`. Das gilt ebenso für
+   nicht sicher zerlegbare Kommandos unter der Grenze.
 
 8. **Nachvollziehbarkeit je Teilkommando.** Die Auswertung kann erklärt
    werden (Testansicht, Protokoll). Reine Berichterstattung: die
@@ -272,7 +323,7 @@ gegriffen hat (Spec 0009, Abschnitt 4).
 | 8 | Kommando mit verschachtelten oder unklaren Quotes | Confirm | nie AutoExec bei Zweifel |
 | 9 | `ls -la; rm important.txt` (nur `ls` erlaubt) | Confirm | Standard für den unbekannten Teil |
 | 10 | leere oder nur aus Leerraum bestehende Eingabe | Deny | kein sinnvolles Kommando |
-| 11 | Kommando über dem Längenlimit (in Bytes) | Confirm | Schutz vor Verschleierung durch sehr lange Eingaben |
+| 11 | Kommando über dem Längenlimit (in Bytes) | Confirm; Deny, wenn ein Bruchstück eine Deny-Regel trifft oder hinter einer zu langen Wrapper-Kette steht, während eine Deny-Regel gilt (4.7) | Schutz vor Verschleierung durch sehr lange Eingaben, ohne Deny abzuschwächen |
 | 12 | zwei widersprüchliche Regeln gleicher Priorität (Allow gegen Confirm, gleicher Geltungsbereich) | Confirm | im Zweifel die strengere Regel |
 
 ## 7. Sicherheitszusagen
@@ -291,7 +342,8 @@ gegriffen hat (Spec 0009, Abschnitt 4).
 ## 8. Grenzen
 
 - Mehrzeilige Skripte und Here-Docs werden nicht im Einzelnen analysiert,
-  sondern als Ganzes bestätigt (ADR 0001).
+  sondern als Ganzes bestätigt (ADR 0001); Deny-Regeln und die
+  Hard-Blacklist gelten auf ihren Bruchstücken trotzdem (4.4).
 - Die Simulationsansicht („teste diese Regel gegen ein Beispielkommando")
   ist in Spec 0009 beschrieben.
 - Zeitlich befristete Regeln gibt es nicht.

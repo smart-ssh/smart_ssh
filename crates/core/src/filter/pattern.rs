@@ -687,3 +687,84 @@ impl CompiledPattern {
         }
     }
 }
+
+/// A user rule's pattern compiled once, matching exactly like
+/// [`Pattern::matches_for_user_rule`] for a `Deny` or `Confirm` rule. Used
+/// where one rule is matched against many texts (the fragments of an
+/// ambiguous or over-long command).
+pub(super) struct CompiledEscalatingPattern {
+    loose: CompiledPattern,
+    /// The path-segment-wise glob of a path-shaped pattern.
+    strict: Option<globset::GlobMatcher>,
+}
+
+impl CompiledEscalatingPattern {
+    pub(super) fn new(pattern: &Pattern) -> Self {
+        let strict = match pattern {
+            Pattern::Glob(p) if is_path_shaped_pattern(p) => {
+                GlobBuilder::new(&normalize_path_shaped_tokens(p))
+                    .literal_separator(true)
+                    .build()
+                    .ok()
+                    .map(|glob| glob.compile_matcher())
+            }
+            _ => None,
+        };
+        Self {
+            loose: CompiledPattern::new(pattern),
+            strict,
+        }
+    }
+
+    pub(super) fn matches(&self, cmd: &str) -> bool {
+        self.loose.matches(cmd)
+            || self.strict.as_ref().is_some_and(|strict| {
+                !path_shaped_tokens_contain_shell_metacharacters(cmd)
+                    && strict.is_match(normalize_path_shaped_tokens(cmd))
+            })
+    }
+}
+
+#[cfg(test)]
+mod compiled_escalating_pattern_tests {
+    use super::*;
+
+    #[test]
+    fn matches_like_matches_for_user_rule() {
+        let patterns = [
+            Pattern::Glob("rm /home/u/*".to_string()),
+            Pattern::Glob("cat /etc/shadow".to_string()),
+            Pattern::Glob("./foo/*".to_string()),
+            Pattern::Glob("docker *".to_string()),
+            Pattern::Glob("[".to_string()),
+            Pattern::Regex("^rm\\s".to_string()),
+            Pattern::Regex("(".to_string()),
+            Pattern::Exact("ls -la".to_string()),
+        ];
+        let commands = [
+            "rm /home/u/x",
+            "rm /home/u/sub/file",
+            "rm /home/u/../../etc/x",
+            "cat /tmp/../etc/shadow",
+            "cat /etc/\\shadow",
+            "foo/x",
+            "./foo/x",
+            "docker rm -f prod",
+            "ls -la",
+            "rm -rf /",
+            "",
+        ];
+        for pattern in &patterns {
+            let compiled = CompiledEscalatingPattern::new(pattern);
+            for cmd in commands {
+                for action in [RuleAction::Deny, RuleAction::Confirm] {
+                    assert_eq!(
+                        compiled.matches(cmd),
+                        pattern.matches_for_user_rule(cmd, &action),
+                        "{pattern:?} {cmd:?}"
+                    );
+                }
+            }
+        }
+    }
+}

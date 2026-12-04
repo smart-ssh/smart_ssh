@@ -471,22 +471,15 @@ async fn test_adv_benign_here_string_into_shell_stays_confirm() {
 }
 
 /// Issue #53: what cannot be extracted unambiguously is not resolved to
-/// `Deny` but stays at `Confirm`: a non-shell target, an interpreter, a
-/// shell running a script operand or `-c` code, here-docs, several
-/// here-strings, other input redirections, unbalanced quotes and words the
-/// shell would expand.
+/// `Deny` by the extraction: a non-shell target, an interpreter, a shell
+/// running a script operand or `-c` code, several here-strings, other input
+/// redirections, unbalanced quotes and words the shell would expand. Where
+/// the here-string text itself starts with a denied command, the naive
+/// fragments of the ambiguous text find it and the result is `Deny` (Spec
+/// 0002, 4.4, see `ambiguous_and_overlength`); otherwise it stays `Confirm`.
 #[tokio::test]
 async fn test_adv_here_string_ambiguous_forms_stay_confirm() {
     for cmd in [
-        "cat <<< \"rm -rf /\"",
-        "cat <<< 'rm -rf /' | sh",
-        "python3 <<< 'rm -rf /'",
-        "bash script.sh <<< 'rm -rf /'",
-        "bash <<EOF\nrm -rf /\nEOF",
-        "bash <<-EOF\n\trm -rf /\nEOF",
-        "bash <<< 'rm -rf /' <<< 'ls'",
-        "bash < /tmp/x <<< 'rm -rf /'",
-        "bash <<< \"rm -rf /",
         "bash <<< \"$(echo rm -rf /)\"",
         "bash <<< \"$CMD rm -rf /\"",
         "bash <<< `echo rm -rf /`",
@@ -500,6 +493,17 @@ async fn test_adv_here_string_ambiguous_forms_stay_confirm() {
             "{cmd:?}: expected Confirm (not extracted), got {decision:?}"
         );
         assert_never_autoexec(cmd).await;
+    }
+    for cmd in [
+        "cat <<< \"rm -rf /\"",
+        "cat <<< 'rm -rf /' | sh",
+        "python3 <<< 'rm -rf /'",
+        "bash script.sh <<< 'rm -rf /'",
+        "bash <<< 'rm -rf /' <<< 'ls'",
+        "bash < /tmp/x <<< 'rm -rf /'",
+        "bash <<< \"rm -rf /",
+    ] {
+        assert_denied_by_rm_rule(cmd).await;
     }
 }
 
@@ -1602,6 +1606,8 @@ mod mutants_485 {
         );
     }
 }
+
+mod ambiguous_and_overlength;
 
 mod non_writing_redirection_adversarial {
     use super::*;

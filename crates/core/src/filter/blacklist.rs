@@ -1,5 +1,6 @@
 use std::sync::OnceLock;
 
+use super::pattern::CompiledPattern;
 use super::types::Pattern;
 
 /// Fest codierte, über die öffentliche API nicht entfernbare Menge
@@ -73,8 +74,13 @@ pub(super) fn matching_entry(cmd: &str) -> Option<String> {
     // reicht es, `cmd` einmal hier zu lowercasen, um case-insensitives
     // Matching für Glob/Exact/Regex einheitlich zu erreichen.
     let lower = cmd.to_lowercase();
+    // Compiled once: the fragments of a long command are checked one by one.
+    static COMPILED: OnceLock<Vec<CompiledPattern>> = OnceLock::new();
+    let compiled =
+        COMPILED.get_or_init(|| hard_blacklist().iter().map(CompiledPattern::new).collect());
     hard_blacklist()
         .iter()
-        .find(|pattern| pattern.matches(&lower))
-        .map(|pattern| pattern.display_text().to_string())
+        .zip(compiled)
+        .find(|(_, compiled)| compiled.matches(&lower))
+        .map(|(pattern, _)| pattern.display_text().to_string())
 }

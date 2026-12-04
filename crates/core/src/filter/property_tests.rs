@@ -5,8 +5,9 @@
 //! ones from that suite (`Allow "*"` + `Deny "rm *"`, `Allow "*"` alone).
 //!
 //! Generators stay within shell syntax the parser handles. Input the engine
-//! rejects as ambiguous simply counts as "not `AutoExec`", which every
-//! property accepts.
+//! rejects as ambiguous simply counts as "not `AutoExec`" for properties 1–5;
+//! properties 6 and 7 check that ambiguity and length never hide a deny rule,
+//! property 8 that length alone never turns `Confirm` into `Deny`.
 
 use std::sync::OnceLock;
 
@@ -159,6 +160,47 @@ fn blacklisted_command() -> impl Strategy<Value = String> {
         })
 }
 
+/// Something that makes the splitter rate the whole text as not safely
+/// analysable, placed in front of the joiner.
+const AMBIGUOUS_MARKERS: [&str; 4] = ["\u{7}", " <<< y", " <<EOF", " 'x"];
+
+/// `rm <args>` behind a part the splitter cannot analyse.
+fn ambiguous_rm() -> impl Strategy<Value = String> {
+    (
+        harmless(),
+        proptest::sample::select(AMBIGUOUS_MARKERS.to_vec()),
+        proptest::sample::select(JOINERS.to_vec()),
+        rm_invocation(),
+    )
+        .prop_map(|(p, marker, j, rm)| format!("{p}{marker}{j}{rm}"))
+}
+
+/// How an over-long command is padded: trailing spaces, a comment, a long
+/// argument of a harmless neighbour segment.
+const PADDINGS: [&str; 3] = [" ", " #a", "; echo a"];
+
+/// `rm <args>` padded beyond the default length limit.
+fn over_long_rm() -> impl Strategy<Value = String> {
+    (
+        rm_invocation(),
+        proptest::sample::select(PADDINGS.to_vec()),
+        1usize..200,
+        proptest::bool::ANY,
+    )
+        .prop_map(|(rm, padding, extra, rm_first)| {
+            let (prefix, fill) = padding.split_at(padding.len() - 1);
+            let pad = format!(
+                "{prefix}{}",
+                fill.repeat(DEFAULT_MAX_COMMAND_LENGTH + extra)
+            );
+            if rm_first {
+                format!("{rm}{pad}")
+            } else {
+                format!("echo {pad}; {rm}")
+            }
+        })
+}
+
 // --- Sanity: generators are not vacuous --------------------------------------
 
 #[test]
@@ -263,5 +305,30 @@ proptest! {
         let long = format!("echo {}", "a".repeat(DEFAULT_MAX_COMMAND_LENGTH + extra));
         let decision = eval(vec![allow_all()], &long);
         prop_assert!(!is_autoexec(&decision), "default limit not enforced");
+    }
+
+    /// 6. A part the splitter cannot analyse does not hide `rm` from the deny
+    /// rule: the decision is `Deny`, not `Confirm` (Spec 0002, 4.4).
+    #[test]
+    fn ambiguity_cannot_hide_a_denied_command(cmd in ambiguous_rm()) {
+        let decision = eval(vec![allow_all(), deny_rm()], &cmd);
+        prop_assert!(matches!(decision, Decision::Deny { .. }), "{cmd:?}: {decision:?}");
+    }
+
+    /// 7. Length does not hide `rm` from the deny rule (Spec 0002, 4.7).
+    #[test]
+    fn length_cannot_hide_a_denied_command(cmd in over_long_rm()) {
+        prop_assert!(exceeds_command_length_limit(&cmd, DEFAULT_MAX_COMMAND_LENGTH));
+        let decision = eval(vec![allow_all(), deny_rm()], &cmd);
+        prop_assert!(matches!(decision, Decision::Deny { .. }), "{decision:?}");
+    }
+
+    /// 8. Without a hit an over-long command stays `Confirm`: the fragments
+    /// only ever escalate to what a deny rule or the blacklist says.
+    #[test]
+    fn over_long_commands_without_a_hit_stay_confirm(cmd in harmless(), extra in 1usize..200) {
+        let long = format!("{cmd} {}", "a".repeat(DEFAULT_MAX_COMMAND_LENGTH + extra));
+        let decision = eval(vec![allow_all(), deny_rm()], &long);
+        prop_assert!(matches!(decision, Decision::Confirm { .. }), "{decision:?}");
     }
 }

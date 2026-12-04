@@ -261,7 +261,8 @@ fn may_hold_substitution(text: &str) -> bool {
 /// "rm -rf /"` diese Prüfung komplett, weil das erste Wort "sudo" statt
 /// "bash" ist (unabhängiger Review-Pass, Spec 0002).
 fn looks_like_heredoc_or_complex_shell_c(cmd: &str) -> bool {
-    if cmd.contains("<<") {
+    // Only a `<<` the shell reads as an operator: a quoted one is text.
+    if shell_lexer::has_unquoted_heredoc_operator(cmd) {
         return true;
     }
     if is_complex_shell_c_invocation(cmd) {
@@ -308,7 +309,7 @@ pub(crate) fn extract_shell_c_style_codes(cmd: &str) -> Vec<String> {
 }
 
 fn extract_shell_c_style_code(cmd: &str) -> Option<String> {
-    if cmd.contains("<<") {
+    if shell_lexer::has_unquoted_heredoc_operator(cmd) {
         return None;
     }
     let candidate = if is_complex_shell_c_invocation(cmd) {
@@ -637,7 +638,7 @@ fn strip_path_prefix_from_first_word(cmd: &str) -> String {
 /// beginnen und nur aus Alnum/Unterstrich bestehen (POSIX-Bezeichnerregel
 /// für Shell-Variablen) — verhindert, dass z. B. ein Datei-Pfad mit `=`
 /// darin (selten, aber möglich) fälschlich als Zuweisung erkannt wird.
-fn is_var_assignment(word: &str) -> bool {
+pub(super) fn is_var_assignment(word: &str) -> bool {
     let Some((name, _value)) = word.split_once('=') else {
         return false;
     };
@@ -662,8 +663,15 @@ pub fn is_elevation_or_passthrough_wrapper(token: &str) -> bool {
     token == "sudo" || token == "doas" || PASSTHROUGH_WRAPPERS.contains(&token)
 }
 
+/// The words wrapper resolution reads in `cmd`: as written, quotes
+/// included ([`shell_quoted_words`]), or split at whitespace if a quote is
+/// left open.
+pub(super) fn command_words(cmd: &str) -> Vec<&str> {
+    shell_quoted_words(cmd).unwrap_or_else(|| cmd.split_whitespace().collect())
+}
+
 fn strip_one_elevation_wrapper_or_assignment(cmd: &str) -> String {
-    let words = shell_quoted_words(cmd).unwrap_or_else(|| cmd.split_whitespace().collect());
+    let words = command_words(cmd);
     let Some(&head) = words.first() else {
         return cmd.to_string();
     };

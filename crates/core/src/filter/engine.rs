@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use crate::ai::{default_log_redactor, OutputRedactor};
 
 use super::blacklist;
+use super::fragments;
 use super::parser::{self, ParseResult};
 use super::policy_rules::PolicyRules;
 use super::types::{
@@ -327,28 +328,6 @@ impl<S: PolicyStore> FilterEngine<S> {
                 checks: Vec::new(),
             };
         }
-        if exceeds_command_length_limit(command, self.max_command_length) {
-            // Testfall 11: bewusst VOR jedem Parsing/Blacklist-Scan geprüft,
-            // damit extrem lange Payloads gar nicht erst vollständig
-            // analysiert werden müssen.
-            return EvaluationTrace {
-                decision: Decision::Confirm {
-                    reason: format!(
-                        "Kommando überschreitet Längenlimit von {} Bytes",
-                        self.max_command_length
-                    ),
-                    code: FILTER_COMMAND_TOO_LONG.to_string(),
-                },
-                matched_rule: None,
-                matched_rule_origin: None,
-                matched_hard_blacklist_entry: None,
-                sub_command_traces: Vec::new(),
-                kind: TraceKind::Segment,
-                segment_index: None,
-                checks: Vec::new(),
-            };
-        }
-
         let scope = EffectiveScope::from(ctx);
         let policy = self.store.rules_for(&scope).await;
         let rules_unavailable = policy.unavailable;
@@ -365,7 +344,33 @@ impl<S: PolicyStore> FilterEngine<S> {
             // candidates) decide while the rule set is incomplete.
             rules.retain(|r| r.action != RuleAction::Allow);
         }
-        let mut trace = self.evaluate_parsed_explained(command, &rules, 0);
+        // Testfall 11: an over-long command is not parsed, so extremely long
+        // payloads are never fully analysed. It is `Confirm`, unless its
+        // naive fragments hit a `Deny` rule or the hard blacklist: the limit
+        // only bounds the parsing cost, it never weakens a `Deny`.
+        let over_long = exceeds_command_length_limit(command, self.max_command_length);
+        let mut trace = if over_long {
+            let mut trace = EvaluationTrace {
+                decision: Decision::Confirm {
+                    reason: format!(
+                        "Kommando überschreitet Längenlimit von {} Bytes",
+                        self.max_command_length
+                    ),
+                    code: FILTER_COMMAND_TOO_LONG.to_string(),
+                },
+                matched_rule: None,
+                matched_rule_origin: None,
+                matched_hard_blacklist_entry: None,
+                sub_command_traces: Vec::new(),
+                kind: TraceKind::Segment,
+                segment_index: None,
+                checks: Vec::new(),
+            };
+            add_fragment_hits(&mut trace, command, &rules);
+            trace
+        } else {
+            self.evaluate_parsed_explained(command, &rules, 0)
+        };
         if rules_unavailable {
             // `combine` never lowers: a Deny (rules or hard blacklist) wins.
             trace.decision = combine(
@@ -383,7 +388,13 @@ impl<S: PolicyStore> FilterEngine<S> {
         // (Unicode tricks, ANSI-C escapes) is escalated to at least
         // `Confirm`. The regular evaluation above still ran, so a `Deny`
         // keeps winning; `combine` never lowers the decision.
-        if let Some(reason) = parser::opaque_encoding_reason(command) {
+        // An over-long command is not lexed at all.
+        let opaque = if over_long {
+            None
+        } else {
+            parser::opaque_encoding_reason(command)
+        };
+        if let Some(reason) = opaque {
             trace.decision = combine(
                 trace.decision,
                 Decision::Confirm {
@@ -510,7 +521,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                     .iter()
                     .find(|trace| trace.decision == decision)
                     .or(inner_traces.first());
-                match deciding {
+                let mut trace = match deciding {
                     Some(inner_trace) => EvaluationTrace {
                         decision,
                         matched_rule: inner_trace.matched_rule.clone(),
@@ -533,7 +544,11 @@ impl<S: PolicyStore> FilterEngine<S> {
                         segment_index: None,
                         checks: vec![FILTER_PARSE_AMBIGUOUS.to_string()],
                     },
-                }
+                };
+                // Spec 0002, 4.4: the commands in the unsplit text still
+                // meet the `Deny` rules and the hard blacklist.
+                add_fragment_hits(&mut trace, command, rules);
+                trace
             }
             ParseResult::Segments(segments) if segments.len() == 1 => {
                 let mut trace = self.evaluate_segment_explained(&segments[0], rules, depth);
@@ -796,6 +811,51 @@ impl<S: PolicyStore> FilterEngine<S> {
     }
 }
 
+/// Raises `trace` by what the naive fragments of `text` hit (Spec 0002, 4.4
+/// and 4.7, see [`fragments`]): a matching `Deny` rule gives `Deny`, a hard
+/// blacklist entry at least `Confirm`. A fragment whose command is hidden
+/// behind a wrapper chain too long to resolve gives `Deny` while any `Deny`
+/// rule exists, since it could be the denied command. Never lowers.
+fn add_fragment_hits(trace: &mut EvaluationTrace, text: &str, rules: &[Rule]) {
+    let mut deny_rules: Vec<&Rule> = rules
+        .iter()
+        .filter(|rule| rule.action == RuleAction::Deny)
+        .collect();
+    deny_rules.sort_by(|a, b| bucket_order(a, b));
+    let hits = fragments::hits(text, &deny_rules);
+    if let Some(entry) = hits.blacklist_entry {
+        trace.decision = combine(
+            trace.decision.clone(),
+            Decision::Confirm {
+                reason: "Hard-Blacklist: potenziell gefährliches Kommando".to_string(),
+                code: FILTER_HARD_BLACKLIST.to_string(),
+            },
+        );
+        trace.matched_hard_blacklist_entry.get_or_insert(entry);
+        push_check(&mut trace.checks, FILTER_HARD_BLACKLIST);
+    }
+    let deny = if let Some(rule) = hits.deny_rule {
+        if !matches!(trace.decision, Decision::Deny { .. }) {
+            trace.matched_rule = Some(rule.id.clone());
+            trace.matched_rule_origin = Some(rule.origin);
+        }
+        Decision::Deny {
+            reason: format!("Regel '{}' (Deny)", rule.id),
+            code: FILTER_RULE_DENY.to_string(),
+        }
+    } else if hits.unresolved && !deny_rules.is_empty() {
+        Decision::Deny {
+            reason: "Kommando hinter einer zu langen Wrapper-Kette, konnte nicht gegen \
+                     die Deny-Regeln geprüft werden"
+                .to_string(),
+            code: FILTER_SUBSTITUTION_TOO_DEEP.to_string(),
+        }
+    } else {
+        return;
+    };
+    trace.decision = combine(trace.decision.clone(), deny);
+}
+
 /// Re-labels a nested trace (substitution / embedded code); such traces
 /// carry no segment index.
 fn as_kind(mut trace: EvaluationTrace, kind: TraceKind) -> EvaluationTrace {
@@ -932,12 +992,7 @@ fn evaluate_rules_explained(
 ) -> (Decision, Option<RuleId>, Option<RuleOrigin>) {
     for action in [RuleAction::Deny, RuleAction::Confirm, RuleAction::Allow] {
         let mut bucket: Vec<&Rule> = rules.iter().filter(|r| r.action == action).collect();
-        bucket.sort_by(|a, b| {
-            a.origin
-                .cmp(&b.origin)
-                .then_with(|| scope_rank(&b.scope).cmp(&scope_rank(&a.scope)))
-                .then_with(|| b.priority.cmp(&a.priority))
-        });
+        bucket.sort_by(|a, b| bucket_order(a, b));
 
         for rule in bucket {
             // Unabhängiger Review-Pass (Spec 0002): `resolved` (volle
@@ -987,6 +1042,16 @@ fn evaluate_rules_explained(
         None,
         None,
     )
+}
+
+/// Order of the rules within an action bucket (see
+/// [`evaluate_rules_explained`]): origin, then scope specificity, then
+/// priority descending.
+fn bucket_order(a: &Rule, b: &Rule) -> Ordering {
+    a.origin
+        .cmp(&b.origin)
+        .then_with(|| scope_rank(&b.scope).cmp(&scope_rank(&a.scope)))
+        .then_with(|| b.priority.cmp(&a.priority))
 }
 
 /// Ob `scope` für eine Auswertung im gegebenen `effective` Scope gilt (Spec
