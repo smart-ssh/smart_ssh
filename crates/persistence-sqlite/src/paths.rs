@@ -74,6 +74,9 @@ pub struct ResolvedDataDir {
     pub source: DataDirSource,
     /// For [`DataDirSource::PointerFile`]: the pointer file.
     pub pointer_file: Option<PathBuf>,
+    /// Unix: an override directory that is group-writable (accepted, see
+    /// Spec 0115); the caller logs a warning once logging has started.
+    pub group_writable: bool,
 }
 
 impl ResolvedDataDir {
@@ -282,18 +285,13 @@ pub fn resolve_with(
         data_dir_override_from(flag).is_some() || data_dir_override_from(env).is_some();
     let mut content = None;
     if let (false, Some(file)) = (flag_or_env, pointer_file) {
-        match std::fs::read_to_string(file) {
-            Ok(c) => content = Some(c),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(DataDirError {
-                    path: file.to_path_buf(),
-                    source: DataDirSource::PointerFile,
-                    pointer_file: Some(file.to_path_buf()),
-                    reason: format!("cannot read the pointer file: {e}"),
-                })
-            }
-        }
+        content =
+            crate::data_dir_trust::read_pointer_file(file).map_err(|reason| DataDirError {
+                path: file.to_path_buf(),
+                source: DataDirSource::PointerFile,
+                pointer_file: Some(file.to_path_buf()),
+                reason,
+            })?;
     }
     let pointer = pointer_file.zip(content.as_deref());
     let Some((dir, source)) = select_override(flag, env, pointer, home)? else {
@@ -301,6 +299,7 @@ pub fn resolve_with(
             dir: platform_default_data_dir(),
             source: DataDirSource::Default,
             pointer_file: None,
+            group_writable: false,
         });
     };
     let pointer_file = (source == DataDirSource::PointerFile)
@@ -312,7 +311,18 @@ pub fn resolve_with(
         pointer_file: pointer_file.clone(),
         reason,
     };
+    let existed = dir.exists();
     std::fs::create_dir_all(&dir).map_err(|e| fail(format!("cannot create it: {e}")))?;
+    if !existed {
+        // A directory the app creates itself is owner-only (Unix 0700).
+        ssh_manager_core::fs_hardening::try_harden_permissions(&dir, 0o700, "data directory")
+            .map_err(|e| {
+                fail(format!(
+                    "cannot restrict it to your account: {:?}",
+                    e.error_kind
+                ))
+            })?;
+    }
     let meta = std::fs::metadata(&dir).map_err(|e| fail(format!("cannot read it: {e}")))?;
     if !meta.is_dir() {
         return Err(fail("it is not a directory".to_owned()));
@@ -320,10 +330,12 @@ pub fn resolve_with(
     if meta.permissions().readonly() {
         return Err(fail("it is read-only".to_owned()));
     }
+    let trust = crate::data_dir_trust::check_data_dir(&dir).map_err(fail)?;
     Ok(ResolvedDataDir {
         dir,
         source,
         pointer_file,
+        group_writable: trust.group_writable,
     })
 }
 

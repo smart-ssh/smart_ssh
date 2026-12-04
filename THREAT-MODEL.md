@@ -250,7 +250,16 @@ The exact paths per platform are listed in
 directory with `--data-dir`, `SMART_SSH_DATA_DIR` or a pointer file next to the
 app (Spec 0115); then every file of that instance lives there, and an unusable
 directory stops the start instead of falling back to the default one. The
-pointer file only names a path and holds no secret. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
+pointer file only names a path and holds no secret, but whoever can replace it
+could point the instance at a directory they control. An override therefore only
+takes effect when other local users cannot modify the files: the pointer file
+must be owned by the current user or root and not group- or world-writable (not
+a symbolic link; on Windows its ACL must grant no write rights to Everyone,
+Authenticated Users, BUILTIN\\Users, Guests or Anonymous), and an existing data
+directory (any override source) must be owned by the current user and not
+world-writable (same ACL rule on Windows; group-writable is accepted with a
+logged warning). A directory the app creates is owner-only (`0700`). Otherwise
+the start stops with the data directory error dialog. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
 
 | Data | Location | Protection |
 |---|---|---|

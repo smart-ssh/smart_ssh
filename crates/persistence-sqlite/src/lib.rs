@@ -12,6 +12,7 @@ mod chat_session_store;
 /// Spec 0101, A9: der produktive `CredentialStore` — Secrets in der
 /// verschlüsselten Datenbank statt im Schlüsselbund.
 mod credential_store;
+mod data_dir_trust;
 /// Spec 0101, A4/A6–A8: Dateizustand erkennen, mit Schlüssel öffnen,
 /// Klartext-Datei umwandeln.
 mod encryption;
