@@ -209,7 +209,7 @@ die Art Zugangsdaten braucht, und weder Basis-URL noch Zusatz-Header,
 Attestierung oder Modellsuche. Meldet das Formular ungültige Einstellungen,
 ist Speichern gesperrt; Prüffehler des Backends erscheinen wie bei den anderen
 Arten im Dialog. Eine Art kann nach den Rechten ausgeblendet oder gesperrt sein;
-wählt man eine gesperrte Art, erscheint der Hinweis „Funktion gesperrt“ statt
+wählt man eine gesperrte Art, erscheint der Hinweis zur gesperrten Funktion statt
 des Formulars. Das Bearbeiten öffnet das Formular der Art mit den gespeicherten
 Einstellungen. Ein Eintrag, dessen Art nicht verfügbar ist (vom Backend
 gemeldet oder ohne Registrierung in der Oberfläche), trägt einen
