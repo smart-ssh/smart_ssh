@@ -30,8 +30,10 @@ use uuid::Uuid;
 
 /// `reject`: refused. `fail`: approved, execution fails. `run`: approved,
 /// runs until `finish`.
+/// `deny`: blocked by the filter. `gated`: approved once `gate` is released.
 struct Backend {
     finish: Arc<Notify>,
+    gate: Arc<Notify>,
 }
 
 #[async_trait]
@@ -57,6 +59,22 @@ impl McpBackend for Backend {
             AiAction::SuggestCommand { command } if command == "reject" => {
                 Ok(ActionOutcome::Rejected {
                     reason: "no".into(),
+                })
+            }
+            AiAction::SuggestCommand { command } if command == "deny" => {
+                Ok(ActionOutcome::Denied {
+                    reason: "blocked".into(),
+                })
+            }
+            AiAction::SuggestCommand { command } if command == "gated" => {
+                self.gate.notified().await;
+                approved.approve(Approval::Command {
+                    action_id: Uuid::nil(),
+                    cancel: Arc::new(|| {}),
+                });
+                self.finish.notified().await;
+                Ok(ActionOutcome::Approved {
+                    summary: "finished".into(),
                 })
             }
             AiAction::SuggestCommand { command } if command == "fail" => {
@@ -118,6 +136,7 @@ impl McpExtension for TaskExt {
             let label = match pending.decision().await {
                 PendingDecision::Approved(_) => "approved",
                 PendingDecision::Rejected { .. } => "rejected",
+                PendingDecision::Denied { .. } => "denied",
                 PendingDecision::Failed { .. } => "failed",
                 PendingDecision::Completed(_) => "completed",
             };
@@ -144,7 +163,7 @@ impl McpExtension for TaskExt {
             "2026-07-28T00:00:01Z",
         );
         let payload = match st.decided.get(task_id) {
-            Some(&"rejected") | Some(&"failed") => TaskPayload::Failed {
+            Some(&"rejected") | Some(&"denied") | Some(&"failed") => TaskPayload::Failed {
                 error: serde_json::Map::new(),
             },
             _ if st.cancelled.iter().any(|c| c == task_id) => TaskPayload::Cancelled,
@@ -168,7 +187,21 @@ type Client = rmcp::service::RunningService<rmcp::RoleClient, ClientConfig>;
 async fn start_server(
     ext: Option<TaskExt>,
 ) -> (mcp_server::McpServerHandle, SocketAddr, Arc<Notify>) {
+    let (handle, addr, finish, _gate) = start_server_with(ext, Duration::from_secs(30)).await;
+    (handle, addr, finish)
+}
+
+async fn start_server_with(
+    ext: Option<TaskExt>,
+    confirm_timeout: Duration,
+) -> (
+    mcp_server::McpServerHandle,
+    SocketAddr,
+    Arc<Notify>,
+    Arc<Notify>,
+) {
     let finish = Arc::new(Notify::new());
+    let gate = Arc::new(Notify::new());
     let set = ExtensionSet::new(
         ext.into_iter()
             .map(|e| Arc::new(e) as Arc<dyn McpExtension>)
@@ -177,10 +210,11 @@ async fn start_server(
     let handle = mcp_server::serve_with_extensions(
         McpServerConfig {
             bind_addr: "127.0.0.1:0".parse().unwrap(),
-            confirm_timeout: Duration::from_secs(30),
+            confirm_timeout,
         },
         Arc::new(Backend {
             finish: finish.clone(),
+            gate: gate.clone(),
         }),
         SharedToken::new("t"),
         Arc::new(set),
@@ -188,7 +222,7 @@ async fn start_server(
     .await
     .unwrap();
     let addr = handle.local_addr;
-    (handle, addr, finish)
+    (handle, addr, finish, gate)
 }
 
 async fn connect(addr: SocketAddr, version: Option<ProtocolVersion>, tasks: bool) -> Client {
@@ -326,7 +360,11 @@ async fn test_rejected_and_failed_commands_resolve_the_pending_command() {
     let (e, state) = ext(true);
     let (handle, addr, _finish) = start_server(Some(e)).await;
     let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
-    for (command, label) in [("reject", "rejected"), ("fail", "failed")] {
+    for (command, label) in [
+        ("reject", "rejected"),
+        ("deny", "denied"),
+        ("fail", "failed"),
+    ] {
         let task = task_of(&client, command).await;
         wait_status(&client, &task.task_id, TaskStatus::Failed).await;
         assert_eq!(state.lock().unwrap().decided[&task.task_id], label);
@@ -434,5 +472,32 @@ async fn test_server_negotiates_2026_07_28_and_the_previous_revision() {
         assert!(tools.iter().any(|t| t.name == "propose_command"));
         client.cancel().await.ok();
     }
+    handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn test_task_is_answered_before_the_decision_and_no_timeout_applies() {
+    let (e, state) = ext(true);
+    // A very short confirmation timeout: the built-in wait would give up.
+    let (handle, addr, finish, gate) = start_server_with(Some(e), Duration::from_millis(100)).await;
+    let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
+    // The backend does not approve until the gate is released, so the task
+    // must be returned before any decision exists.
+    let task = task_of(&client, "gated").await;
+    assert!(!state.lock().unwrap().decided.contains_key(&task.task_id));
+    // Stay past the confirmation timeout: still undecided, not a failure.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(!state.lock().unwrap().decided.contains_key(&task.task_id));
+    gate.notify_one();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !state.lock().unwrap().decided.contains_key(&task.task_id) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(state.lock().unwrap().decided[&task.task_id], "approved");
+    finish.notify_waiters();
+    client.cancel().await.ok();
     handle.shutdown().await;
 }

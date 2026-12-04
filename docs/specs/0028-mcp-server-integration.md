@@ -245,8 +245,10 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   Kern selbst antwortet nie mit einer Aufgabe. Die Erweiterung bekommt dazu
   die Entscheidung über das Kommando als Ergebnis, das erst feststeht, wenn
   der Nutzer entschieden hat: genehmigt (mit dem Zugriff auf das Kommando
-  wie oben), abgelehnt oder vom Filter gesperrt (beides wird gleich
-  gemeldet), fehlgeschlagen. Antwortet eine Erweiterung mit einer Aufgabe,
+  wie oben), abgelehnt (vom Nutzer), vom Filter gesperrt (eine eigene,
+  unterscheidbare Entscheidung; der Nutzer wurde nicht gefragt),
+  fehlgeschlagen. Das eingebaute Tool meldet beide Fälle weiterhin als
+  „Abgelehnt: …". Antwortet eine Erweiterung mit einer Aufgabe,
   ist das sofort die Antwort des Tool-Aufrufs; das Timeout aus §7 gilt dafür
   nicht, und die Aktionskarte bleibt bis zur Entscheidung oder bis die
   MCP-Sitzung schließt. Ohne Genehmigung läuft nichts, auch nicht als

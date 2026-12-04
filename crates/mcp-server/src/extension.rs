@@ -277,9 +277,11 @@ fn internal_error() -> CallToolResult {
 pub enum PendingDecision {
     /// The user approved it; the command runs (or is about to).
     Approved(ApprovedCommand),
-    /// The user rejected it, or the filter engine denied it (the app reports
-    /// both the same way). Nothing was executed.
+    /// The user rejected it. Nothing was executed.
     Rejected { reason: String },
+    /// The filter engine denied it without asking the user. Nothing was
+    /// executed.
+    Denied { reason: String },
     /// Approved, but the execution failed, or the call failed internally.
     Failed { message: String },
     /// Finished without an approval signal (the app ran it without asking

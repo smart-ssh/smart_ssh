@@ -80,7 +80,7 @@ fn outcome_to_tool_result(outcome: ActionOutcome) -> CallToolResult {
         ActionOutcome::Approved { summary } => {
             CallToolResult::success(vec![ContentBlock::text(summary)])
         }
-        ActionOutcome::Rejected { reason } => {
+        ActionOutcome::Rejected { reason } | ActionOutcome::Denied { reason } => {
             CallToolResult::error(vec![ContentBlock::text(format!("Abgelehnt: {reason}"))])
         }
         ActionOutcome::Failed { message } => CallToolResult::error(vec![ContentBlock::text(
@@ -125,6 +125,7 @@ async fn resolve_pending_decision(
     let decided = match outcome.wait_for(Option::is_some).await {
         Ok(done) => match done.clone() {
             Some(Ok(ActionOutcome::Rejected { reason })) => PendingDecision::Rejected { reason },
+            Some(Ok(ActionOutcome::Denied { reason })) => PendingDecision::Denied { reason },
             Some(Ok(ActionOutcome::Failed { message })) => PendingDecision::Failed { message },
             Some(Err(err)) => PendingDecision::Failed {
                 message: err.to_string(),
