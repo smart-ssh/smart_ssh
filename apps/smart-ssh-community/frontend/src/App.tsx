@@ -14,6 +14,7 @@ import { ServerList, serverSessionMarkers, type ServerMarker } from "./component
 import { NarrowSlotProvider } from "./lib/narrowSlot";
 import { NarrowHeaderNav } from "./components/NarrowHeaderNav";
 import { SessionTabBar } from "./components/SessionTabBar";
+import { TabOverviewMenu } from "./components/TabOverviewMenu";
 import { ConnectingTabView } from "./components/ConnectingTabView";
 import { SessionView } from "./components/SessionView";
 import { SettingsScreen, type SettingsNavState } from "./components/SettingsScreen";
@@ -38,6 +39,8 @@ function App() {
   // Issue #1627: the settings are a top-level view next to the main tabs
   // (not a dialog). `settingsShown` wins over the tab and the session.
   const [settingsShown, setSettingsShown] = useState(false);
+  // Issue #1628: bumped when a session is chosen in the tab overview menu (reveals its tab).
+  const [revealRequest, setRevealRequest] = useState(0);
   // Kept here so the chosen category survives a switch away and back.
   const [settingsNav, setSettingsNav] = useState<SettingsNavState>({ activeId: null, narrowView: "list" });
   // Issue #1461: title-bar slot for the narrow session actions.
@@ -252,6 +255,7 @@ function App() {
             onOpenSettings={openSettings}
           />
         ) : (
+          <>
           <SessionTabBar
             tabs={sessionTabs}
             activeSessionId={shownSessionId}
@@ -262,7 +266,29 @@ function App() {
               setTab("connect");
             }}
             onNewSession={startConnect}
+            revealRequest={revealRequest}
           />
+          {/* Issue #1628: always there, also with no open session. */}
+          <TabOverviewMenu
+            tabs={sessionTabs}
+            shown={
+              settingsShown
+                ? { kind: "settings" }
+                : shownSessionId !== null
+                  ? { kind: "session", sessionId: shownSessionId }
+                  : { kind: "main", tab }
+            }
+            onSelectMainTab={(next) => {
+              switchTo(null);
+              setTab(next);
+            }}
+            onOpenSettings={openSettings}
+            onSwitch={(id) => {
+              switchTo(id);
+              setRevealRequest((n) => n + 1);
+            }}
+          />
+          </>
         )}
       </AppHeader>
       <NoteSuggestionToast />

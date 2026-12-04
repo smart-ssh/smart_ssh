@@ -519,7 +519,8 @@
     },
     "confirmClosePending": "\"{{name}}\"에 대한 확인이 아직 대기 중입니다. 그래도 탭을 닫으시겠습니까? 대기 중인 동작은 거부된 것으로 처리됩니다.",
     "pendingBadge": "대기 중",
-    "newConnection": "새 연결"
+    "newConnection": "새 연결",
+    "allTabs": "모든 탭"
   },
   "aiProvider": {
     "openLogs": "파일 관리자에서 진단 로그 열기",

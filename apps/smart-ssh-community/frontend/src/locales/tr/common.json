@@ -521,7 +521,8 @@
     },
     "confirmClosePending": "\"{{name}}\" için hâlâ bekleyen bir onay var. Sekme yine de kapatılsın mı? Bekleyen eylem reddedilmiş sayılır.",
     "pendingBadge": "Bekliyor",
-    "newConnection": "Yeni bağlantı"
+    "newConnection": "Yeni bağlantı",
+    "allTabs": "Tüm sekmeler"
   },
   "aiProvider": {
     "openLogs": "Tanılama günlüklerini dosya yöneticisinde aç",

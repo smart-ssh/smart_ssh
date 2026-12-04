@@ -521,7 +521,8 @@
     },
     "confirmClosePending": "En bekräftelse väntar fortfarande för \"{{name}}\". Stänga fliken ändå? Den väntande åtgärden räknas då som avvisad.",
     "pendingBadge": "Väntar",
-    "newConnection": "Ny anslutning"
+    "newConnection": "Ny anslutning",
+    "allTabs": "Alla flikar"
   },
   "aiProvider": {
     "openLogs": "Öppna diagnostikloggar i filhanteraren",

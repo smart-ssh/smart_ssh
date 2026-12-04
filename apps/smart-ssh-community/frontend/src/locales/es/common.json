@@ -523,7 +523,8 @@
     },
     "confirmClosePending": "Aún hay una confirmación pendiente para “{{name}}”. ¿Cerrar la pestaña de todos modos? La acción pendiente se considerará rechazada.",
     "pendingBadge": "Pendiente",
-    "newConnection": "Nueva conexión"
+    "newConnection": "Nueva conexión",
+    "allTabs": "Todas las pestañas"
   },
   "aiProvider": {
     "openLogs": "Abrir registros de diagnóstico en el administrador de archivos",

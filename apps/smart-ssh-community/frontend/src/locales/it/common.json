@@ -523,7 +523,8 @@
     },
     "confirmClosePending": "Per \"{{name}}\" è ancora in sospeso una conferma. Chiudere comunque la scheda? L'azione in sospeso verrà considerata rifiutata.",
     "pendingBadge": "In sospeso",
-    "newConnection": "Nuova connessione"
+    "newConnection": "Nuova connessione",
+    "allTabs": "Tutte le schede"
   },
   "aiProvider": {
     "openLogs": "Apri i log diagnostici nel gestore di file",

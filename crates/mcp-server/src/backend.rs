@@ -59,9 +59,11 @@ pub enum ActionOutcome {
     /// Datei-Inhalt, Schreib-Zusammenfassung, Notiz-Zusammenfassung — je
     /// nach `AiAction`-Variante).
     Approved { summary: String },
-    /// Vom Nutzer abgelehnt oder von der Filter-Engine automatisch
-    /// blockiert (`Decision::Deny`).
+    /// Vom Nutzer abgelehnt.
     Rejected { reason: String },
+    /// Von der Filter-Engine automatisch blockiert (`Decision::Deny`); der
+    /// Nutzer wurde nicht gefragt (issue #1633).
+    Denied { reason: String },
     /// Genehmigt, aber die eigentliche Ausführung ist fehlgeschlagen (z. B.
     /// SFTP-Fehler, SSH-Verbindungsfehler).
     Failed { message: String },
@@ -83,6 +85,7 @@ impl ActionOutcome {
         match self {
             ActionOutcome::Approved { .. } => "approved",
             ActionOutcome::Rejected { .. } => "rejected",
+            ActionOutcome::Denied { .. } => "denied",
             ActionOutcome::Failed { .. } => "failed",
         }
     }
@@ -93,7 +96,9 @@ impl ActionOutcome {
     pub fn text_len(&self) -> usize {
         match self {
             ActionOutcome::Approved { summary } => summary.chars().count(),
-            ActionOutcome::Rejected { reason } => reason.chars().count(),
+            ActionOutcome::Rejected { reason } | ActionOutcome::Denied { reason } => {
+                reason.chars().count()
+            }
             ActionOutcome::Failed { message } => message.chars().count(),
         }
     }

@@ -12,8 +12,13 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use rmcp::model::{CallToolResult, ContentBlock, Tool};
+use rmcp::model::{CallToolResult, ContentBlock, DetailedTask, Task, Tool};
 use ssh_manager_core::shared::ServerId;
+use ssh_manager_core::sync::lock_tolerating_poison;
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use crate::backend::{ActionOutcome, LookupError};
 use tokio::sync::{broadcast, oneshot, watch};
 use uuid::Uuid;
 
@@ -54,6 +59,7 @@ impl McpSessionKey {
 pub struct McpCallContext {
     session: McpSessionKey,
     client_name: Option<String>,
+    tasks_announced: bool,
 }
 
 impl McpCallContext {
@@ -61,7 +67,22 @@ impl McpCallContext {
         Self {
             session,
             client_name,
+            tasks_announced: false,
         }
+    }
+
+    /// Marks that the client announced the MCP tasks extension for this
+    /// request (issue #1633).
+    pub fn with_tasks_announced(mut self, announced: bool) -> Self {
+        self.tasks_announced = announced;
+        self
+    }
+
+    /// Whether the client announced the tasks extension of MCP revision
+    /// 2026-07-28 for this request (the capability under
+    /// `io.modelcontextprotocol/tasks`; never derived from the client name).
+    pub fn tasks_announced(&self) -> bool {
+        self.tasks_announced
     }
 
     /// The MCP session key; equal for all calls and for the close
@@ -171,9 +192,12 @@ struct ApprovedInner {
     /// Approval time, not the time the command starts running.
     started_at: SystemTime,
     live: LiveOutputSink,
-    outcome: watch::Receiver<Option<CallToolResult>>,
+    outcome: watch::Receiver<Option<PublishedOutcome>>,
     cancel: CancelFn,
 }
+
+/// What the backend call ended with, kept for the handles of the call.
+pub(crate) type PublishedOutcome = Result<ActionOutcome, LookupError>;
 
 impl std::fmt::Debug for ApprovedCommand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -187,7 +211,7 @@ impl ApprovedCommand {
     pub(crate) fn new(
         action_id: Uuid,
         live: LiveOutputSink,
-        outcome: watch::Receiver<Option<CallToolResult>>,
+        outcome: watch::Receiver<Option<PublishedOutcome>>,
         cancel: CancelFn,
     ) -> Self {
         Self {
@@ -226,7 +250,10 @@ impl ApprovedCommand {
     pub async fn outcome(&self) -> CallToolResult {
         let mut rx = self.inner.outcome.clone();
         let result = match rx.wait_for(Option::is_some).await {
-            Ok(done) => done.clone().unwrap_or_else(internal_error),
+            Ok(done) => done
+                .clone()
+                .map(crate::tool_server::published_to_tool_result)
+                .unwrap_or_else(internal_error),
             Err(_) => internal_error(),
         };
         result
@@ -243,6 +270,72 @@ fn internal_error() -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(
         "interner Fehler bei der Verarbeitung der Anfrage",
     )])
+}
+
+/// How a `propose_command` was decided (issue #1633).
+#[derive(Debug, Clone)]
+pub enum PendingDecision {
+    /// The user approved it; the command runs (or is about to).
+    Approved(ApprovedCommand),
+    /// The user rejected it. Nothing was executed.
+    Rejected { reason: String },
+    /// The filter engine denied it without asking the user. Nothing was
+    /// executed.
+    Denied { reason: String },
+    /// Approved, but the execution failed, or the call failed internally.
+    Failed { message: String },
+    /// Finished without an approval signal (the app ran it without asking
+    /// the user); carries the final result like the built-in tool.
+    Completed(CallToolResult),
+}
+
+/// A `propose_command` still waiting for the user's decision. Cheap to clone.
+#[derive(Clone)]
+pub struct PendingCommand {
+    decision: watch::Receiver<Option<PendingDecision>>,
+}
+
+impl std::fmt::Debug for PendingCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingCommand").finish_non_exhaustive()
+    }
+}
+
+impl PendingCommand {
+    pub(crate) fn new(decision: watch::Receiver<Option<PendingDecision>>) -> Self {
+        Self { decision }
+    }
+
+    /// Resolves once the action is decided: at the approval (the command may
+    /// still run), or at the rejection, denial or failure. Never resolves on
+    /// a timeout: the action card stays until decided or the MCP session
+    /// closes.
+    pub async fn decision(&self) -> PendingDecision {
+        let mut rx = self.decision.clone();
+        let decided = match rx.wait_for(Option::is_some).await {
+            Ok(done) => done.clone().unwrap_or_else(internal_failure),
+            Err(_) => internal_failure(),
+        };
+        decided
+    }
+}
+
+fn internal_failure() -> PendingDecision {
+    PendingDecision::Failed {
+        message: "interner Fehler bei der Verarbeitung der Anfrage".to_string(),
+    }
+}
+
+/// The task an extension answers a `propose_command` with (seed state).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskAnswer {
+    pub task: Task,
+}
+
+impl TaskAnswer {
+    pub fn new(task: Task) -> Self {
+        Self { task }
+    }
 }
 
 /// Which fence [`fence_server_content`] uses; the same fences as the
@@ -303,9 +396,56 @@ pub trait McpExtension: Send + Sync + 'static {
         None
     }
 
+    /// Called when `propose_command` is received from a client that
+    /// announced the tasks extension (`ctx.tasks_announced()`). `Some`
+    /// answers the call at once with that task: the confirmation timeout does
+    /// not apply to it, and the action card stays until decided or the MCP
+    /// session closes. `pending` resolves with the decision; nothing runs
+    /// without the user's approval. The first extension returning `Some`
+    /// wins; the task id must not be in use already, else the answer is
+    /// ignored. All `None`: the call behaves as without tasks. Server content
+    /// in a task result must be redacted and fenced ([`fence_server_content`]).
+    async fn answer_as_task(
+        &self,
+        _ctx: McpCallContext,
+        _pending: PendingCommand,
+    ) -> Option<TaskAnswer> {
+        None
+    }
+
+    /// `tasks/get` for a task this extension created. `None`: unknown (the
+    /// client gets the protocol's not-found error). Only called for ids of
+    /// the caller's own MCP session.
+    async fn task_status(&self, _ctx: McpCallContext, _task_id: &str) -> Option<DetailedTask> {
+        None
+    }
+
+    /// `tasks/cancel` for a task this extension created. Returns `false` for
+    /// an unknown task (not-found error). Only called for ids of the
+    /// caller's own MCP session.
+    async fn cancel_task(&self, _ctx: McpCallContext, _task_id: &str) -> bool {
+        false
+    }
+
     /// Called when the MCP session closes, after its running actions were
     /// cancelled.
     async fn on_session_closed(&self, _ctx: McpCallContext) {}
+}
+
+/// Marker: an extension hook panicked (the payload is deliberately dropped,
+/// it may carry content).
+pub(crate) struct HookPanicked;
+
+/// Runs an extension hook future and turns a panic into `Err(HookPanicked)`
+/// (issue #1651). The panic payload is discarded unread.
+pub(crate) async fn contain_panic<F: std::future::Future>(
+    fut: F,
+) -> Result<F::Output, HookPanicked> {
+    use futures::FutureExt;
+    std::panic::AssertUnwindSafe(fut)
+        .catch_unwind()
+        .await
+        .map_err(|_| HookPanicked)
 }
 
 /// The registered extensions with their (collision-free) tool list.
@@ -313,6 +453,15 @@ pub trait McpExtension: Send + Sync + 'static {
 pub struct ExtensionSet {
     extensions: Vec<Arc<dyn McpExtension>>,
     tools: Vec<(Tool, Arc<dyn McpExtension>)>,
+    /// Task id → creator and owning MCP session (issue #1633). Entries go
+    /// when their session closes.
+    tasks: Mutex<HashMap<String, TaskOwner>>,
+}
+
+struct TaskOwner {
+    ext: Arc<dyn McpExtension>,
+    session: McpSessionKey,
+    client_name: Option<String>,
 }
 
 impl ExtensionSet {
@@ -335,7 +484,11 @@ impl ExtensionSet {
                 tools.push((tool, ext.clone()));
             }
         }
-        Self { extensions, tools }
+        Self {
+            extensions,
+            tools,
+            tasks: Mutex::default(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -354,10 +507,15 @@ impl ExtensionSet {
         command: &ApprovedCommand,
     ) -> Option<CallToolResult> {
         for ext in &self.extensions {
-            let hook = ext.on_command_approved(ctx.clone(), command.clone());
+            let hook = contain_panic(ext.on_command_approved(ctx.clone(), command.clone()));
             match tokio::time::timeout(HOOK_TIMEOUT, hook).await {
-                Ok(Some(result)) => return Some(result),
-                Ok(None) => {}
+                Ok(Ok(Some(result))) => return Some(result),
+                Ok(Ok(None)) => {}
+                // A panic counts like `None`; never an approval or an answer.
+                Ok(Err(HookPanicked)) => tracing::warn!(
+                    origin = "mcp",
+                    "mcp extension panicked in on_command_approved"
+                ),
                 Err(_) => tracing::warn!(
                     origin = "mcp",
                     "mcp extension did not answer on_command_approved in time"
@@ -367,19 +525,155 @@ impl ExtensionSet {
         None
     }
 
-    /// Tells every extension that the MCP session of `ctx` closed.
-    pub async fn notify_session_closed(&self, ctx: &McpCallContext) {
+    /// Asks the extensions to answer as a task; the first `Some` wins and
+    /// its task is bound to the MCP session of `ctx`.
+    pub(crate) async fn answer_as_task(
+        &self,
+        ctx: &McpCallContext,
+        pending: &PendingCommand,
+    ) -> Option<Task> {
         for ext in &self.extensions {
-            let hook = ext.on_session_closed(ctx.clone());
-            if tokio::time::timeout(SESSION_CLOSED_TIMEOUT, hook)
-                .await
-                .is_err()
-            {
-                tracing::warn!(
+            let hook = ext.answer_as_task(ctx.clone(), pending.clone());
+            match tokio::time::timeout(HOOK_TIMEOUT, hook).await {
+                Ok(Some(answer)) => {
+                    let id = answer.task.task_id.clone();
+                    let mut tasks = lock_tolerating_poison(&self.tasks);
+                    if tasks.contains_key(&id) {
+                        tracing::warn!(
+                            origin = "mcp",
+                            "mcp extension task answer ignored: the task id is already in use"
+                        );
+                        continue;
+                    }
+                    tasks.insert(
+                        id,
+                        TaskOwner {
+                            ext: ext.clone(),
+                            session: ctx.session.clone(),
+                            client_name: ctx.client_name.clone(),
+                        },
+                    );
+                    return Some(answer.task);
+                }
+                Ok(None) => {}
+                Err(_) => tracing::warn!(
                     origin = "mcp",
-                    "mcp extension did not finish on_session_closed in time"
-                );
+                    "mcp extension did not answer answer_as_task in time"
+                ),
             }
         }
+        None
+    }
+
+    /// The creator of `task_id` and the context to call it with, only if the
+    /// task belongs to the caller's MCP session (the same client; the
+    /// 2026-07-28 revision has no transport session). Other ids give `None`.
+    fn task_owner(
+        &self,
+        caller: &McpCallContext,
+        task_id: &str,
+    ) -> Option<(Arc<dyn McpExtension>, McpCallContext)> {
+        let tasks = lock_tolerating_poison(&self.tasks);
+        let owner = tasks.get(task_id)?;
+        if owner.session.client != caller.session.client {
+            return None;
+        }
+        let ctx = McpCallContext::new(owner.session.clone(), owner.client_name.clone())
+            .with_tasks_announced(true);
+        Some((owner.ext.clone(), ctx))
+    }
+
+    /// `tasks/get`; `None` is the not-found case.
+    pub(crate) async fn task_status(
+        &self,
+        caller: &McpCallContext,
+        task_id: &str,
+    ) -> Option<DetailedTask> {
+        let (ext, ctx) = self.task_owner(caller, task_id)?;
+        match tokio::time::timeout(HOOK_TIMEOUT, ext.task_status(ctx, task_id)).await {
+            Ok(status) => status,
+            Err(_) => {
+                tracing::warn!(
+                    origin = "mcp",
+                    "mcp extension did not answer task_status in time"
+                );
+                None
+            }
+        }
+    }
+
+    /// `tasks/cancel`; `false` is the not-found case.
+    pub(crate) async fn cancel_task(&self, caller: &McpCallContext, task_id: &str) -> bool {
+        let Some((ext, ctx)) = self.task_owner(caller, task_id) else {
+            return false;
+        };
+        match tokio::time::timeout(HOOK_TIMEOUT, ext.cancel_task(ctx, task_id)).await {
+            Ok(found) => found,
+            Err(_) => {
+                tracing::warn!(
+                    origin = "mcp",
+                    "mcp extension did not answer cancel_task in time"
+                );
+                false
+            }
+        }
+    }
+
+    /// Tells every extension that the MCP session of `ctx` closed.
+    pub async fn notify_session_closed(&self, ctx: &McpCallContext) {
+        lock_tolerating_poison(&self.tasks).retain(|_, owner| owner.session != ctx.session);
+        for ext in &self.extensions {
+            let hook = contain_panic(ext.on_session_closed(ctx.clone()));
+            match tokio::time::timeout(SESSION_CLOSED_TIMEOUT, hook).await {
+                Ok(Ok(())) => {}
+                Ok(Err(HookPanicked)) => tracing::warn!(
+                    origin = "mcp",
+                    "mcp extension panicked in on_session_closed"
+                ),
+                Err(_) => tracing::warn!(
+                    origin = "mcp",
+                    "mcp extension did not finish on_session_closed in time"
+                ),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Panicker;
+    #[async_trait]
+    impl McpExtension for Panicker {
+        async fn on_command_approved(
+            &self,
+            _ctx: McpCallContext,
+            _command: ApprovedCommand,
+        ) -> Option<CallToolResult> {
+            panic!("secret-panic-payload");
+        }
+        async fn on_session_closed(&self, _ctx: McpCallContext) {
+            panic!("secret-panic-payload");
+        }
+    }
+
+    /// Issue #1651: the log says a hook panicked, never what the panic said.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_panic_log_has_no_payload() {
+        let _guard = crate::test_support::start_recording();
+        let set = ExtensionSet::new(vec![Arc::new(Panicker)]);
+        let key = crate::McpSessionKey::new(None, Some("c"));
+        set.notify_session_closed(&McpCallContext::new(key, None))
+            .await;
+        let lines = crate::test_support::recorded_lines_at_info_or_above();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("\"level\":\"WARN\"")
+                    && l.contains("panicked in on_session_closed")),
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|l| l.contains("secret-panic-payload")));
     }
 }
