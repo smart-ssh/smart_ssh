@@ -391,7 +391,7 @@ pub struct SegmentRuleSuggestionsDto {
 
 // --- Issue #1662: display layout of a command ------------------------------
 
-/// One line of `command_display_layout` (Spec 0002, section 4.6).
+/// One line of `command_display_layout` (Spec 0002, section 4).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]

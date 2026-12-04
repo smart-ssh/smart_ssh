@@ -272,8 +272,17 @@ fn split_at_top_level_pipes(line: &str) -> Vec<String> {
     let mut i = 0usize;
     while i < chars.len() {
         if lexed.top_level[i] && chars[i] == '|' {
-            // `|&>f` is a pipe followed by the redirection `&>f`.
-            let len = if chars.get(i + 1) == Some(&'&') && chars.get(i + 2) != Some(&'>') {
+            assert!(
+                chars.get(i + 1) != Some(&'|') || !lexed.top_level[i + 1],
+                "a displayed line holds a top-level `||`: {line:?}"
+            );
+            // `|&>/dev/null` is a pipe followed by the redirection
+            // `&>/dev/null`; otherwise `|&` is one pipe operator (the engine's
+            // `non_writing_redirection_len` rule).
+            let len = if chars.get(i + 1) == Some(&'&')
+                && !(chars.get(i + 2) == Some(&'>')
+                    && crate::filter::parser::non_writing_redirection_len(&chars, i + 2).is_some())
+            {
                 2
             } else {
                 1
@@ -295,4 +304,24 @@ fn split_at_top_level_pipes(line: &str) -> Vec<String> {
     // Like the engine, empty pieces (`(| x`) are not segments.
     out.retain(|p| !p.is_empty());
     out
+}
+
+#[test]
+fn pipe_ampersand_before_redirection_agrees_with_the_engine() {
+    for cmd in ["|&>;ls", "ls;|&>", "ls |&>/dev/null; ls |&>f", "ls||&ls"] {
+        if let Some(lines) = display_layout(cmd) {
+            let engine = split_top_level_segments(cmd).expect("engine splits it");
+            let from_lines: Vec<String> = lines
+                .iter()
+                .flat_map(|l| split_at_top_level_pipes(&l.text))
+                .collect();
+            assert_eq!(from_lines, engine, "{cmd:?}");
+        }
+    }
+}
+
+#[test]
+fn double_pipe_then_ampersand_is_not_displayed() {
+    // The engine reads `||` then a background `&`: an empty command between.
+    assert_eq!(display_layout("ls||&ls"), None);
 }

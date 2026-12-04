@@ -98,8 +98,9 @@ pub(super) fn layout_ranges(cmd: &str) -> Option<Vec<LineRange>> {
                 i += 1;
                 continue;
             }
-            // `|&` is a pipe, not a pipe followed by a background `&`.
-            '&' if i > 0 && chars[i - 1] == '|' && lexed.top_level[i - 1] => {
+            // `|&` is a pipe, not a pipe followed by a background `&`. Not
+            // when the `|` was already consumed by a `||` (`start == i`).
+            '&' if i > 0 && start < i && chars[i - 1] == '|' && lexed.top_level[i - 1] => {
                 i += 1;
                 continue;
             }

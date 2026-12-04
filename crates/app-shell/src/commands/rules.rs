@@ -131,7 +131,7 @@ pub async fn explain_confirmation(
     .await)
 }
 
-/// Issue #1662, Spec 0002 (4.6): how `command` can be shown one independent
+/// Issue #1662, Spec 0002 (section 4): how `command` can be shown one independent
 /// command per line, from the filter engine's lexer. Read-only display data;
 /// `None` when the command cannot be laid out safely or is a single line.
 #[tauri::command]
