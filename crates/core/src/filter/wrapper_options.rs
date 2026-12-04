@@ -150,6 +150,17 @@ fn long_option_candidates<'a>(
     }
 }
 
+/// Whether `word` is an abbreviated `sudo` long option that matches options
+/// with and without a value (`--p`: `--prompt`, `--preserve-env`). `sudo`
+/// refuses it; the effective-command resolution reads it both ways.
+pub(super) fn sudo_long_option_is_ambiguous(word: &str) -> bool {
+    let Some(long) = word.strip_prefix("--").filter(|long| !long.contains('=')) else {
+        return false;
+    };
+    let candidates = long_option_candidates(SUDO_LONG_OPTIONS, &long.to_lowercase());
+    candidates.iter().any(|(_, takes)| *takes) && candidates.iter().any(|(_, takes)| !*takes)
+}
+
 /// Whether the selected long option takes the next word as its value; an
 /// ambiguous prefix only if every candidate does.
 fn takes_next_value(candidates: &[&(&str, bool)]) -> bool {
@@ -293,7 +304,7 @@ pub(super) fn has_splitting_expansion(word: &str) -> bool {
             (None, '\'' | '"') => quote = Some(c),
             (None, c) => {
                 if matches!(c, '$' | '`' | '{' | '[')
-                    || super::parser::SUBSTITUTION_WORD.contains(c)
+                    || super::prefix_strip::SUBSTITUTION_WORD.contains(c)
                 {
                     return true;
                 }

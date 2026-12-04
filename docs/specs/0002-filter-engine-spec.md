@@ -126,6 +126,14 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `Confirm` mit dem Grund „Kommando konnte nicht sicher analysiert
    werden", nie `AutoExec`.
 
+   Deny-Regeln und die Hard-Blacklist gelten auch dann: Das Kommando wird
+   zusätzlich in Stücke getrennt, und jedes Stück wird wie ein
+   Teilkommando geprüft. Das strengere Ergebnis gewinnt: Ergibt ein Stück
+   `Deny`, lautet die Entscheidung `Deny`; ein Hard-Blacklist-Treffer wird
+   gemeldet. Jedes andere Ergebnis eines Stücks lässt das `Confirm`
+   unverändert; ein Allow-Treffer macht ein solches Kommando nie
+   automatisch ausführbar.
+
    Die Zerlegung liest das Kommando so, wie die Shell es liest: Ein
    Backslash außerhalb von Quotes macht das nächste Zeichen zu einem
    gewöhnlichen Zeichen (`\'` öffnet keinen quotierten Bereich, `\;` trennt
@@ -159,6 +167,10 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Subshells und `case`-Mustern (`"$(echo ")"; rm -rf /)"` endet nicht am
    ersten `"` oder `)`) und mit seinen Zeilenumbrüchen als Trennern. Eine
    Deny-Regel oder die Hard-Blacklist greift also auch darin.
+
+   Ebenso werden die Kommandos einer Subshell (`( ... )`) oder Gruppe
+   (`{ ...; }`) wie eigene Kommandos geprüft; die Syntax selbst erzwingt
+   weiterhin mindestens `Confirm`.
 
    **Hinterlegter Code** wird genauso behandelt: Ein Kommando, das Code für
    später speichert, erzwingt mindestens `Confirm` mit einem Grund, der
@@ -217,6 +229,17 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    von Command-Substitution (`$(echo $(echo ...))`) ist begrenzt.
    Überschreitung ergibt `Confirm` mit entsprechendem Grund, nie einen
    unbegrenzten Abstieg, der den Prozess per Stack-Überlauf beenden könnte.
+
+   Ein zu langes Kommando wird nicht zerlegt, Deny-Regeln und die
+   Hard-Blacklist gelten aber auch dafür: Seine Stücke werden ohne Zerlegen
+   gegen sie geprüft, und das strengere Ergebnis gewinnt. Leerzeichen und
+   ein Kommentar am Ende, die die Shell nicht ausführt, zählen dabei nicht:
+   Passt das Kommando ohne sie in die Grenze, wird es wie jedes andere
+   ausgewertet, die Entscheidung bleibt aber mindestens `Confirm`. Trifft eine
+   Deny-Regel, lautet die Entscheidung `Deny`; ein Hard-Blacklist-Treffer
+   wird gemeldet; sonst bleibt es bei `Confirm`. Die Risiko-Einstufung
+   bewertet dieselben Stücke, statt ein zu langes Kommando als unauffällig
+   zu melden.
    Die Grenzen gelten für **jeden** Konsumenten der Zerlegung gleichermaßen,
    für die Filter-Engine wie für die Risiko-Einstufung.
 
@@ -278,10 +301,10 @@ gegriffen hat (Spec 0009, Abschnitt 4).
 | 5 | `systemctl status nginx` (Tag „production": Deny für `systemctl *`) | Deny | Server und Tag stehen vor Global |
 | 6 | `echo "ls -la"` | wie für `echo *` konfiguriert | der Inhalt von `echo` wird nicht interpretiert |
 | 7 | `sudo apt update` | Confirm, wenn die Regel „sudo → Confirm" aktiv ist | Kennzeichen „erhöhte Rechte" |
-| 8 | Kommando mit verschachtelten oder unklaren Quotes | Confirm | nie AutoExec bei Zweifel |
+| 8 | Kommando mit verschachtelten oder unklaren Quotes | Confirm; Deny, wenn eine Deny-Regel greift | nie AutoExec bei Zweifel, Deny gewinnt |
 | 9 | `ls -la; rm important.txt` (nur `ls` erlaubt) | Confirm | Standard für den unbekannten Teil |
 | 10 | leere oder nur aus Leerraum bestehende Eingabe | Deny | kein sinnvolles Kommando |
-| 11 | Kommando über dem Längenlimit (in Bytes) | Confirm | Schutz vor Verschleierung durch sehr lange Eingaben |
+| 11 | Kommando über dem Längenlimit (in Bytes) | Confirm; Deny, wenn eine Deny-Regel greift | Schutz vor Verschleierung durch sehr lange Eingaben, Deny gewinnt |
 | 12 | zwei widersprüchliche Regeln gleicher Priorität (Allow gegen Confirm, gleicher Geltungsbereich) | Confirm | im Zweifel die strengere Regel |
 
 ## 7. Sicherheitszusagen

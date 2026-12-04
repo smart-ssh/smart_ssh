@@ -301,12 +301,14 @@ fn test_t43_classify_does_not_crash_on_deeply_nested_command_under_length_cap() 
     let _ = classify(&command);
 }
 
+/// Over the length cap the command is not parsed, but its naive fragments
+/// are still rated.
 #[test]
-fn test_classify_yields_no_risk_for_command_just_over_the_length_cap() {
+fn test_classify_rates_fragments_of_command_just_over_the_length_cap() {
     let over_cap = "rm -rf / ".repeat(crate::filter::DEFAULT_MAX_COMMAND_LENGTH / 9 + 1);
     assert!(over_cap.len() > crate::filter::DEFAULT_MAX_COMMAND_LENGTH);
     let a = classify(&over_cap);
-    assert_eq!(a.server_risk, RiskLevel::None);
+    assert_eq!(a.server_risk, RiskLevel::Red);
 }
 
 /// Ein vorangestelltes `sudo` darf die Daten-Risiko-Erkennung nicht
@@ -1941,6 +1943,31 @@ fn test_ssh_key_data_risk_matches_secret_path_rule() {
                 red,
                 "secret path: {full}"
             );
+        }
+    }
+}
+
+/// Upper-case `sudo` options must not turn into their lower-case twins
+/// before the command is resolved: `-H` takes no value, `-h` does, and
+/// `-P`/`-p` the same. Covers the `-c` code, here-string fragments and the
+/// whole-command view.
+#[test]
+fn test_upper_case_sudo_option_does_not_hide_the_command() {
+    for (command, server_red, data_red) in [
+        ("sudo -H reboot", true, false),
+        ("bash -c 'sudo -H reboot'", true, false),
+        ("ls; bash -c 'sudo -H shutdown now'", true, false),
+        ("sh -c \"sudo -P cat /etc/shadow\"", false, true),
+        ("ls; sudo -H reboot <<< y", true, false),
+        ("ls\u{7}; sudo -H shutdown now", true, false),
+        ("ls; sudo -P cat /etc/shadow <<< y", false, true),
+    ] {
+        let a = classify(command);
+        if server_red {
+            assert_eq!(a.server_risk, RiskLevel::Red, "server risk: {command:?}");
+        }
+        if data_red {
+            assert_eq!(a.data_risk, RiskLevel::Red, "data risk: {command:?}");
         }
     }
 }

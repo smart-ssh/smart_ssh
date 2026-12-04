@@ -83,3 +83,9 @@ pub(super) fn matching_entry(cmd: &str) -> Option<String> {
         .find(|(_, compiled)| compiled.matches(&lower))
         .map(|(pattern, _)| pattern.display_text().to_string())
 }
+
+/// [`matching_entry`] of the first of `texts` that matches, e.g. the resolved
+/// forms of one segment (Issue #1208).
+pub(super) fn first_matching_entry(texts: &[String]) -> Option<String> {
+    texts.iter().find_map(|text| matching_entry(text))
+}

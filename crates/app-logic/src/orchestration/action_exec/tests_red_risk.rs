@@ -645,17 +645,22 @@ fn overlong_multibyte_red_command() -> String {
     )
 }
 
-/// spec-reviewer-Fund (Runde 1), adversarialer Fall 7: Der Klassifizierer
-/// liefert für Überlänge `None`/`None` — „nicht geprüft", nicht „unauffällig".
-/// Das Glied muss das selbst als rot behandeln, statt sich darauf zu
-/// verlassen, dass ein Nachbarglied zufällig ebenfalls eskaliert.
+/// spec-reviewer-Fund (Runde 1), adversarialer Fall 7: Über der Länge
+/// bewertet der Klassifizierer nur naive Teilstücke — „nicht vollständig
+/// geprüft", nicht „unauffällig". Das Glied muss das selbst als rot
+/// behandeln, statt sich darauf zu verlassen, dass ein Nachbarglied zufällig
+/// ebenfalls eskaliert. Deshalb ein Kommando, dessen Teilstücke unauffällig
+/// sind.
 ///
 /// Issue #110: Die Filter-Engine misst seither ebenfalls in Bytes, das
 /// Kommando ist also auch für sie zu lang. Der Test ruft das Glied deshalb
 /// direkt auf und belegt den Fail-safe unabhängig von der Filter-Engine.
 #[test]
 fn test_overlong_pseudo_command_is_treated_as_red() {
-    let command = overlong_multibyte_red_command();
+    let command = format!(
+        "echo \"{}\"",
+        "€".repeat(ssh_manager_core::filter::DEFAULT_MAX_COMMAND_LENGTH / 3 + 1)
+    );
     assert!(
         ssh_manager_core::filter::exceeds_command_length_limit(
             &command,
@@ -671,7 +676,7 @@ fn test_overlong_pseudo_command_is_treated_as_red() {
     assert_eq!(
         assessment.server_risk,
         RiskLevel::None,
-        "Vorbedingung: der Klassifizierer steigt aus und meldet nichts"
+        "Vorbedingung: die Teilstücke sind unauffällig"
     );
     assert!(
         red_risk_reason(Some(&assessment)).is_none(),

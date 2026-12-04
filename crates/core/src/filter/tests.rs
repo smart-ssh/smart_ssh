@@ -327,7 +327,7 @@ async fn test_multibyte_command_over_byte_limit_forces_confirm_despite_allow() {
 
 /// Issue #110: Grenze bei genau `DEFAULT_MAX_COMMAND_LENGTH` Bytes (mit Mehrbyte-Zeichen). Bis
 /// einschließlich der Grenze werten Filter-Engine **und** Klassifizierer
-/// normal aus, ein Byte darüber geben beide auf — dieselbe Grenze für beide.
+/// normal aus, ein Byte darüber prüfen beide nur noch naive Teilstücke.
 #[tokio::test]
 async fn test_byte_limit_boundary_is_shared_by_filter_and_classifier() {
     use crate::risk::{RiskLevel, RuleBasedRiskClassifier};
@@ -359,9 +359,9 @@ async fn test_byte_limit_boundary_is_shared_by_filter_and_classifier() {
     );
     let assessment = RuleBasedRiskClassifier.classify(&over_limit);
     assert_eq!(
-        (assessment.server_risk, assessment.data_risk),
-        (RiskLevel::None, RiskLevel::None),
-        "ein Byte über der Grenze stuft der Klassifizierer nicht mehr ein"
+        assessment.server_risk,
+        RiskLevel::Red,
+        "ein Byte über der Grenze stuft der Klassifizierer die Teilstücke ein"
     );
 }
 
@@ -3158,5 +3158,7 @@ mod non_writing_redirections {
     }
 }
 mod compiled_patterns;
+mod prefix_chains;
+mod subshell_groups;
 mod sudo_options;
 mod unavailable;

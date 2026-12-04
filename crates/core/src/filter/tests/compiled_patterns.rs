@@ -138,7 +138,7 @@ fn corpus() -> (Vec<Pattern>, Vec<String>) {
 #[test]
 fn compiled_user_rule_patterns_match_like_the_uncompiled_reference() {
     let (patterns, commands) = corpus();
-    assert!(patterns.len() >= 50, "too few patterns: {}", patterns.len());
+    assert!(patterns.len() >= 60, "too few patterns: {}", patterns.len());
     assert!(
         commands.len() >= 1000,
         "too few commands: {}",
