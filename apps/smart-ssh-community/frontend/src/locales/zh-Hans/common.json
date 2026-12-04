@@ -519,7 +519,8 @@
     },
     "confirmClosePending": "“{{name}}”仍有待处理的确认。仍要关闭标签页吗？待处理的操作将视为已拒绝。",
     "pendingBadge": "待处理",
-    "newConnection": "新建连接"
+    "newConnection": "新建连接",
+    "allTabs": "所有标签页"
   },
   "aiProvider": {
     "openLogs": "在文件管理器中打开诊断日志",

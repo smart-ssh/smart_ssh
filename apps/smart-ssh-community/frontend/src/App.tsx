@@ -14,6 +14,7 @@ import { ServerList, serverSessionMarkers, type ServerMarker } from "./component
 import { NarrowSlotProvider } from "./lib/narrowSlot";
 import { NarrowHeaderNav } from "./components/NarrowHeaderNav";
 import { SessionTabBar } from "./components/SessionTabBar";
+import { TabOverviewMenu } from "./components/TabOverviewMenu";
 import { ConnectingTabView } from "./components/ConnectingTabView";
 import { SessionView } from "./components/SessionView";
 import { SettingsScreen, type SettingsNavState } from "./components/SettingsScreen";
@@ -252,6 +253,7 @@ function App() {
             onOpenSettings={openSettings}
           />
         ) : (
+          <>
           <SessionTabBar
             tabs={sessionTabs}
             activeSessionId={shownSessionId}
@@ -263,6 +265,24 @@ function App() {
             }}
             onNewSession={startConnect}
           />
+          {/* Issue #1628: always there, also with no open session. */}
+          <TabOverviewMenu
+            tabs={sessionTabs}
+            shown={
+              settingsShown
+                ? { kind: "settings" }
+                : shownSessionId !== null
+                  ? { kind: "session", sessionId: shownSessionId }
+                  : { kind: "main", tab }
+            }
+            onSelectMainTab={(next) => {
+              switchTo(null);
+              setTab(next);
+            }}
+            onOpenSettings={openSettings}
+            onSwitch={switchTo}
+          />
+          </>
         )}
       </AppHeader>
       <NoteSuggestionToast />

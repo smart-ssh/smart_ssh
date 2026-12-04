@@ -525,7 +525,8 @@
     },
     "confirmClosePending": "Dla „{{name}}” nadal oczekuje potwierdzenie. Zamknąć kartę mimo to? Oczekujące działanie zostanie wtedy uznane za odrzucone.",
     "pendingBadge": "Oczekuje",
-    "newConnection": "Nowe połączenie"
+    "newConnection": "Nowe połączenie",
+    "allTabs": "Wszystkie karty"
   },
   "aiProvider": {
     "openLogs": "Otwórz dzienniki diagnostyczne w menedżerze plików",

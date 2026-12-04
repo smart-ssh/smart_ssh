@@ -5,17 +5,16 @@
 import { useRef, useState } from "react";
 import { useNarrowSlot } from "../lib/narrowSlot";
 import { useTranslation } from "react-i18next";
-import { MAIN_TAB_ENTRIES, type MainTab } from "../lib/navEntries";
+import { MAIN_TAB_ENTRIES, MAIN_TAB_ICONS, type MainTab } from "../lib/navEntries";
 import type { SessionTab } from "../hooks/useSessionTabs";
 import { TabStateIndicator, tabDisplayLabel } from "./SessionTabParts";
 import { usePlatform } from "../lib/platform";
 import { useActivities } from "../hooks/useActivities";
-import { Button, DialogFrame, Icon, Logo, type IconName } from "./ui";
+import { Button, DialogFrame, Icon, Logo } from "./ui";
 
 const ENTRY_BASE = `focus-ring label-condensed flex min-h-12 w-full items-center gap-3 border px-4 text-left text-[15px] tracking-[0.08em]`;
 const entryTone = (current: boolean) =>
   current ? "border-accent/55 bg-accent/16 text-accent-fg-soft" : "border-transparent text-fg-muted hover:bg-surface-sunken";
-const MAIN_ICONS: Record<MainTab, IconName> = { connect: "plug", manage: "server", rules: "shield" };
 
 interface NarrowHeaderNavProps {
   tabs: SessionTab[];
@@ -149,7 +148,7 @@ function NarrowMenu({
               onClick={pick(() => onSelectMainTab(entry.id))}
               className={`${ENTRY_BASE} ${entryTone(current)}`}
             >
-              <Icon name={MAIN_ICONS[entry.id]} size={20} />
+              <Icon name={MAIN_TAB_ICONS[entry.id]} size={20} />
               {t(entry.labelKey)}
             </Button>
           );

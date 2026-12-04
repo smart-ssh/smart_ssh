@@ -519,7 +519,8 @@
     },
     "confirmClosePending": "Konfirmasi untuk \"{{name}}\" masih tertunda. Tetap tutup tab? Tindakan yang tertunda akan dianggap ditolak.",
     "pendingBadge": "Tertunda",
-    "newConnection": "Koneksi baru"
+    "newConnection": "Koneksi baru",
+    "allTabs": "Semua tab"
   },
   "aiProvider": {
     "openLogs": "Buka log diagnostik di pengelola berkas",

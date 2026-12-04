@@ -521,7 +521,8 @@
     },
     "confirmClosePending": "Kohteelle \"{{name}}\" odottaa vielä vahvistus. Suljetaanko välilehti silti? Odottava toiminto katsotaan tällöin hylätyksi.",
     "pendingBadge": "Odottaa",
-    "newConnection": "Uusi yhteys"
+    "newConnection": "Uusi yhteys",
+    "allTabs": "Kaikki välilehdet"
   },
   "aiProvider": {
     "openLogs": "Avaa diagnostiikkalokit tiedostonhallinnassa",

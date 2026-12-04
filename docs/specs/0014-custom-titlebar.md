@@ -44,7 +44,10 @@ das Logo mit dem Schriftzug „SMART SSH“, danach in kleiner Schrift Version,
 Edition, Early-Access-, Datenverzeichnis- und Dev-Kennzeichnung (Spec 0052).
 Es folgen die Hauptnavigation (für Screenreader als „Hauptnavigation“ benannt, nur im breiten Layout) mit „Verbinden“, „Verwalten“ und „Filterregeln“ als
 flache Reiter (der aktive Reiter trägt oben eine Akzentlinie; „Filterregeln“
-zeigt ein Schild-Symbol) und die Tab-Leiste der Sitzungen (Spec 0017). Die
+zeigt ein Schild-Symbol) und die Tab-Leiste der Sitzungen (Spec 0017); an
+deren rechtem Ende sitzt eine Pfeil-Schaltfläche „Alle Tabs“, deren Menü alle
+Ansichten, die Einstellungen und alle offenen Sitzungen auflistet (Spec 0017,
+Abschnitt 3; sie trägt wie die Reiter kein `data-tauri-drag-region`). Die
 Navigationsreiter bleiben auch sichtbar, während eine Sitzung angezeigt wird;
 dann ist keiner von ihnen aktiv. Rechts stehen der Aktivitäten-Auslöser
 (Spec 0116) und die Einstellungen als reine Symbol-Schaltfläche mit dem Namen

@@ -78,6 +78,12 @@ export function SessionTabBar({ tabs, activeSessionId, onSwitch, onRequestClose,
       ro?.disconnect();
     };
   }, [hasTabs, tabs.length]);
+  // Issue #1628: a session chosen elsewhere (tab overview dropdown) is scrolled into view.
+  useEffect(() => {
+    if (!activeSessionId) return;
+    const el = stripRef.current?.querySelector<HTMLElement>(`[data-session-tab="${CSS.escape(activeSessionId)}"]`);
+    el?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [activeSessionId]);
   const fade = `${overflow.start ? "transparent, currentColor 1.5rem" : "currentColor, currentColor"}, ${overflow.end ? "currentColor calc(100% - 1.5rem), transparent" : "currentColor, currentColor"}`;
   const mask = overflow.start || overflow.end ? `linear-gradient(to right, ${fade})` : undefined;
   if (tabs.length === 0) return null;
@@ -142,6 +148,7 @@ export function SessionTabBar({ tabs, activeSessionId, onSwitch, onRequestClose,
         return (
           <div
             key={tab.sessionId}
+            data-session-tab={tab.sessionId}
             data-tauri-drag-region
             onContextMenu={
               onNewSession && !tab.mcp

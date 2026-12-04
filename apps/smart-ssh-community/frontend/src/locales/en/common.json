@@ -521,7 +521,8 @@
     },
     "confirmClosePending": "A confirmation is still pending for \"{{name}}\". Close the tab anyway? The pending action will then count as rejected.",
     "pendingBadge": "Pending",
-    "newConnection": "New connection"
+    "newConnection": "New connection",
+    "allTabs": "All tabs"
   },
   "aiProvider": {
     "openLogs": "Open diagnostic logs in file manager",
