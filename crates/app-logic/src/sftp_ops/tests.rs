@@ -462,6 +462,27 @@ async fn test_chmod_recursive_applies_entry_modes_deepest_first() {
     assert_eq!(log.last().unwrap(), "set_permissions /t 700");
 }
 
+#[tokio::test]
+async fn test_chmod_recursive_skips_symlinks_below_the_root() {
+    // SETSTAT follows links: a link in the tree would hand the chosen mode to
+    // its target outside the tree.
+    let mut sftp = TreeSftp::default()
+        .dir("/t")
+        .file("/t/a")
+        .symlink_to_dir("/t/link");
+    let op = Progress::default();
+    let n = chmod_recursive(&mut sftp, "/t", 0o600, true, false, &op)
+        .await
+        .unwrap();
+    let log = sftp.log();
+    assert!(!log.iter().any(|c| c.contains("/t/link")), "{log:?}");
+    assert_eq!(n, Some(2));
+    assert_eq!(
+        log,
+        vec!["set_permissions /t/a 600", "set_permissions /t 700"]
+    );
+}
+
 struct TreeLister(TreeSftp);
 
 #[async_trait]
