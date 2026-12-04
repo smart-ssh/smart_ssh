@@ -228,9 +228,11 @@ async fn start_server_if_not_running(app: &AppHandle, state: &AppState) -> Comma
     Ok(())
 }
 
-async fn stop_server_if_running(state: &AppState) {
-    let mut runtime = state.mcp.runtime.lock().await;
-    if let Some(handle) = runtime.take() {
+async fn stop_server_if_running(mcp: &app_logic::state::McpState) {
+    // Take the handle out and release the lock before awaiting the shutdown,
+    // so no other MCP settings command waits on it.
+    let handle = mcp.runtime.lock().await.take();
+    if let Some(handle) = handle {
         handle.shutdown().await;
         tracing::info!(origin = "mcp", "mcp server stopped");
     }
@@ -259,7 +261,7 @@ pub async fn set_mcp_server_enabled(
     if enabled {
         start_server_if_not_running(&app, &state).await?;
     } else {
-        stop_server_if_running(&state).await;
+        stop_server_if_running(&state.mcp).await;
     }
     build_dto(&app, &state).await
 }
@@ -307,7 +309,7 @@ pub async fn set_mcp_server_confirm_timeout_secs(
 
     let was_running = state.mcp.runtime.lock().await.is_some();
     if was_running {
-        stop_server_if_running(&state).await;
+        stop_server_if_running(&state.mcp).await;
         start_server_if_not_running(&app, &state).await?;
     }
     build_dto(&app, &state).await
@@ -354,6 +356,92 @@ mod tests {
     use super::*;
     use crate::first_run_notice::test_support::{lock, test_app};
     use tauri_plugin_store::StoreExt;
+
+    /// Issue #1715: the runtime lock is not held across the shutdown await,
+    /// so reading the MCP state does not wait for a slow shutdown.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test_runtime_lock_is_free_while_shutdown_is_in_progress() {
+        use app_logic::state::McpState;
+        use std::time::Duration;
+
+        struct NoBackend;
+        #[async_trait::async_trait]
+        impl mcp_server::McpBackend for NoBackend {
+            fn spawn_tool_call(&self, _: ssh_manager_core::ssh::BoxedTask) -> bool {
+                false
+            }
+            async fn list_servers(&self) -> Vec<mcp_server::ServerSummary> {
+                Vec::new()
+            }
+            async fn server_notes(&self, _: ServerId) -> Result<String, mcp_server::LookupError> {
+                Err(mcp_server::LookupError::UnknownServer)
+            }
+            async fn propose_action(
+                &self,
+                _: ServerId,
+                _: ssh_manager_core::profiles::AiAction,
+                _: Option<String>,
+            ) -> Result<mcp_server::ActionOutcome, mcp_server::LookupError> {
+                Err(mcp_server::LookupError::UnknownServer)
+            }
+        }
+
+        let mcp = Arc::new(McpState::default());
+        // An authenticated request whose body never completes keeps the
+        // graceful shutdown pending until the grace period ends.
+        let limits = mcp_server::ListenerLimits {
+            header_read_timeout: Duration::from_secs(300),
+            max_connections: 4,
+            shutdown_grace: Duration::from_secs(3),
+        };
+        let config = mcp_server::McpServerConfig {
+            bind_addr: "127.0.0.1:0".parse().unwrap(),
+            confirm_timeout: Duration::from_secs(5),
+        };
+        let handle =
+            mcp_server::serve_with_limits(config, limits, Arc::new(NoBackend), mcp.token.clone())
+                .await
+                .unwrap();
+        let mut stalled = tokio::net::TcpStream::connect(handle.local_addr)
+            .await
+            .unwrap();
+        tokio::io::AsyncWriteExt::write_all(&mut stalled, b"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer tok\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: 1000\r\n\r\n{")
+            .await
+            .unwrap();
+        // A completed round trip on a second connection: the accept loop has
+        // taken the stalled one by now.
+        let mut probe = tokio::net::TcpStream::connect(handle.local_addr)
+            .await
+            .unwrap();
+        tokio::io::AsyncWriteExt::write_all(
+            &mut probe,
+            b"GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
+        let mut reply = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut probe, &mut reply)
+            .await
+            .unwrap();
+        assert!(String::from_utf8_lossy(&reply).contains("401"));
+        *mcp.runtime.lock().await = Some(handle);
+
+        let stopper = {
+            let mcp = mcp.clone();
+            tokio::spawn(async move { stop_server_if_running(&mcp).await })
+        };
+        // Once the handle is taken the shutdown is running; the lock must be
+        // available at that point.
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while mcp.runtime.lock().await.is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("runtime lock is free while shutdown runs");
+        assert!(!stopper.is_finished(), "shutdown was still in progress");
+        stopper.await.unwrap();
+    }
 
     /// Spec 0028, Abschnitt 7: Regressionstest für den Audit-Fund, dass
     /// `start_server_if_not_running` den Server bislang immer mit
