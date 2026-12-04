@@ -187,6 +187,15 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Risiko-Einstufung), damit keine Ebene eine schwächere Sicht hat als die
    anderen.
 
+   Hinter `env` und `sudo` zählt jedes Argument mit `=` vor dem Kommando als
+   Zuweisung, auch in Anführungszeichen (`env 'A=1 2' cmd`), wie es die
+   beiden Programme selbst lesen; der Wert von `env -S` wird wie von `env`
+   in weitere Argumente aufgeteilt. Kann eine solche Zuweisung durch
+   Expansion in mehrere Wörter zerfallen (`env A=$x cmd`), ist das
+   Kommandowort unbestimmt: `Confirm`. Ohne `env`/`sudo` ist ein quotiertes
+   `'A=1 2' cmd` für die Shell keine Zuweisung, sondern der Kommandoname
+   selbst; ein Kommandowort mit `=` gilt deshalb ebenfalls als unbestimmt.
+
    `bash -c "..."` und `sh -c "..."` sind ebenfalls Wrapper: Der Inhalt des
    `-c`-Arguments wird als eigenes Kommando geprüft (bei Nicht-Parsebarkeit
    gilt `Confirm`), nicht als undurchsichtiges Argument durchgelassen.

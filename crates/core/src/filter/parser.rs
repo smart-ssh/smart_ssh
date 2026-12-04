@@ -2,7 +2,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use super::shell_lexer;
+use super::{shell_lexer, EnvOption, Strip, SudoOption};
 
 /// Maximale Verschachtelungstiefe für `$(...)`/`<(...)`/`>(...)`/Backtick-
 /// Command-Substitution (Spec 0043, Fund B) — Filter-Engine
@@ -580,7 +580,9 @@ pub(crate) fn resolve_effective_command(normalized: &str) -> String {
     let mut current = normalized.to_string();
     loop {
         current = drop_leading_substitution_words(&current);
-        let stripped = strip_one_elevation_wrapper_or_assignment(&current);
+        let stripped = match strip_one_elevation_wrapper_or_assignment(&current) {
+            Strip::Rest(rest) | Strip::Expanding { rest, .. } => rest,
+        };
         if stripped == current {
             break;
         }
@@ -591,7 +593,7 @@ pub(crate) fn resolve_effective_command(normalized: &str) -> String {
 
 /// Stands for a removed substitution in [`resolve_segment_command`]; a
 /// private-use character, so it cannot clash with a real word.
-const SUBSTITUTION_WORD: &str = "\u{E000}";
+pub(super) const SUBSTITUTION_WORD: &str = "\u{E000}";
 
 /// [`resolve_effective_command`] of a raw segment. While wrappers are
 /// stripped, each substitution stays part of its word, so in
@@ -641,6 +643,8 @@ fn is_var_assignment(word: &str) -> bool {
     let Some((name, _value)) = word.split_once('=') else {
         return false;
     };
+    // Bash also takes `NAME+=value` (append) in front of a command.
+    let name = name.strip_suffix('+').unwrap_or(name);
     !name.is_empty()
         && name
             .chars()
@@ -662,14 +666,14 @@ pub fn is_elevation_or_passthrough_wrapper(token: &str) -> bool {
     token == "sudo" || token == "doas" || PASSTHROUGH_WRAPPERS.contains(&token)
 }
 
-fn strip_one_elevation_wrapper_or_assignment(cmd: &str) -> String {
+fn strip_one_elevation_wrapper_or_assignment(cmd: &str) -> Strip {
     let words = shell_quoted_words(cmd).unwrap_or_else(|| cmd.split_whitespace().collect());
     let Some(&head) = words.first() else {
-        return cmd.to_string();
+        return Strip::Rest(cmd.to_string());
     };
 
     if is_var_assignment(head) {
-        return normalize_whitespace(&words[1..].join(" "));
+        return Strip::Rest(normalize_whitespace(&words[1..].join(" ")));
     }
 
     // Issue #13: wrappers are recognised by their lower-cased basename, so
@@ -685,42 +689,67 @@ fn strip_one_elevation_wrapper_or_assignment(cmd: &str) -> String {
         .unwrap_or(&head)
         .to_ascii_lowercase();
     let head = head_lower.as_str();
-    let is_elevation = head == "sudo" || head == "doas";
-    let is_wrapper = PASSTHROUGH_WRAPPERS.contains(&head);
-    if !is_elevation && !is_wrapper {
-        return cmd.to_string();
+    if !is_elevation_or_passthrough_wrapper(head) {
+        return Strip::Rest(cmd.to_string());
     }
 
     let mut i = 1;
-    while i < words.len() {
+    // `env` takes every argument with a `=` as an assignment after its
+    // options, `sudo` also between them (not after `--`).
+    let mut assignments = head == "env" || head == "sudo";
+    let mut options = true;
+    while let Some(&word) = words.get(i) {
         // A substitution in front of an option (`$(…)-D`) may expand to
         // nothing; read the rest as the option.
-        let flag = unquote_word(words[i]);
+        let flag = unquote_word(word);
         let flag = flag.trim_start_matches(SUBSTITUTION_WORD);
-        if !flag.starts_with('-') {
-            break;
+        if !options || !flag.starts_with('-') {
+            if !assignments || !super::is_argument_assignment(head, flag) {
+                break;
+            }
+            i += 1;
+            options &= head == "sudo";
+            if super::has_splitting_expansion(word) {
+                let rest = normalize_whitespace(&words[i..].join(" "));
+                return Strip::Expanding {
+                    word: word.into(),
+                    rest,
+                };
+            }
+            continue;
         }
         i += 1;
         // The same option classification as the risk classifier's
         // `sftp-server` word check, so an option value (`sudo -D /tmp`,
         // `doas -C conf`) is never read as the command.
-        let takes_value = if is_elevation {
-            match super::classify_sudo_option(head, flag) {
-                super::SudoOption::EndOfOptions => break,
-                super::SudoOption::Complete => false,
-                super::SudoOption::TakesNext => true,
-            }
-        } else {
-            super::wrapper_option_takes_value(head, flag)
+        let option = match head {
+            "sudo" | "doas" => super::classify_sudo_option(head, flag),
+            "env" => match super::classify_env_option(flag) {
+                EnvOption::Plain(option) => option,
+                // The split value takes the option's place.
+                EnvOption::SplitString(attached) => {
+                    let next = i + usize::from(attached.is_none());
+                    let value = attached.or_else(|| words.get(i).map(|w| unquote_word(w)));
+                    let rest = words.get(next..).unwrap_or_default().join(" ");
+                    return super::env_split_string(&value.unwrap_or_default(), &rest);
+                }
+            },
+            _ if super::wrapper_option_takes_value(head, flag) => SudoOption::TakesNext,
+            _ => SudoOption::Complete,
         };
-        if takes_value && i < words.len() {
-            i += 1;
+        match option {
+            SudoOption::EndOfOptions => {
+                options = false;
+                assignments &= head == "env";
+            }
+            SudoOption::Complete => {}
+            SudoOption::TakesNext => i = (i + 1).min(words.len()),
         }
     }
     if WRAPPERS_WITH_ONE_POSITIONAL_ARG.contains(&head) && i < words.len() {
         i += 1;
     }
-    normalize_whitespace(&words[i..].join(" "))
+    Strip::Rest(normalize_whitespace(&words[i..].join(" ")))
 }
 
 /// Splits `cmd` into its words as written, quotes included. Whitespace
@@ -1020,11 +1049,11 @@ const SHELL_RESERVED_WORDS: &[&str] = &[
 fn effective_command_word(normalized: &str) -> String {
     let mut current = normalized.to_string();
     loop {
-        let stripped = strip_one_elevation_wrapper_or_assignment(&current);
-        if stripped == current {
-            break;
+        match strip_one_elevation_wrapper_or_assignment(&current) {
+            Strip::Expanding { word, .. } => return word,
+            Strip::Rest(rest) if rest != current => current = rest,
+            Strip::Rest(_) => break,
         }
-        current = stripped;
     }
     unquote_first_word(&current)
         .split_whitespace()
@@ -1038,8 +1067,9 @@ fn effective_command_word(normalized: &str) -> String {
 /// segment with command substitutions already removed. Opaque are:
 /// non-ASCII names (fullwidth forms, homoglyphs), parameter expansion
 /// (`$x`, `${IFS}`), glob and brace expansion (`/bin/r?`, `{rm,-rf,/}`),
-/// subshell/group/negation syntax (`(rm`, `{`, `!`) and shell reserved
-/// words. Returns the reason, or `None`.
+/// subshell/group/negation syntax (`(rm`, `{`, `!`), a `=` (a quoted
+/// assignment is the command name: `'A=1 2' rm`) and shell reserved words.
+/// Returns the reason, or `None`.
 pub(super) fn opaque_command_word_reason(literal: &str) -> Option<&'static str> {
     let word = effective_command_word(literal);
     if word.is_empty() {
@@ -1049,7 +1079,7 @@ pub(super) fn opaque_command_word_reason(literal: &str) -> Option<&'static str> 
         c.is_ascii_alphanumeric()
             || matches!(
                 c,
-                '_' | '.' | '-' | '+' | ':' | '@' | '%' | ',' | '=' | '/' | '~' | '^'
+                '_' | '.' | '-' | '+' | ':' | '@' | '%' | ',' | '/' | '~' | '^'
             )
     });
     if !plain {
