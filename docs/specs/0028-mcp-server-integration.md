@@ -218,8 +218,10 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   nur über die aktionsauslösenden Tools aus §4 mit Filter-Engine und
   Bestätigung (§3, §5).
 - **Genehmigtes Kommando.** Nachdem der Nutzer ein `propose_command`
-  genehmigt hat und das Kommando gestartet ist, bekommt jede Erweiterung der
-  Reihe nach einen Zugriff darauf: die ID der Aktionskarte, den Startzeitpunkt,
+  genehmigt hat, bekommt jede Erweiterung der Reihe nach einen Zugriff darauf,
+  und zwar im Moment der Genehmigung – das Kommando kann dann noch nicht
+  laufen (z. B. solange die Passwortabfrage für `sudo` aussteht): die ID der
+  Aktionskarte, den Zeitpunkt der Genehmigung,
   die geschwärzte Live-Ausgabe (stdout und stderr getrennt, höchstens so oft
   wie die Live-Anzeige, Spec 0106), das spätere Endergebnis (geschwärzt und
   gefenct wie beim eingebauten Tool) und das Abbrechen (derselbe Weg wie der

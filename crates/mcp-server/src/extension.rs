@@ -158,7 +158,8 @@ pub(crate) fn approval_channel() -> (ApprovalSignal, oneshot::Receiver<Approval>
     )
 }
 
-/// Handle of an approved, started command. Cheap to clone; dropping all
+/// Handle of an approved command, created at the approval (the command may
+/// not have started yet, e.g. while a sudo prompt is pending). Cheap to clone; dropping all
 /// handles does **not** cancel the command.
 #[derive(Clone)]
 pub struct ApprovedCommand {
@@ -167,6 +168,7 @@ pub struct ApprovedCommand {
 
 struct ApprovedInner {
     action_id: Uuid,
+    /// Approval time, not the time the command starts running.
     started_at: SystemTime,
     live: LiveOutputSink,
     outcome: watch::Receiver<Option<CallToolResult>>,
@@ -204,6 +206,7 @@ impl ApprovedCommand {
         self.inner.action_id
     }
 
+    /// Approval time (see the type docs); not when the command starts running.
     pub fn started_at(&self) -> SystemTime {
         self.inner.started_at
     }
@@ -289,7 +292,7 @@ pub trait McpExtension: Send + Sync + 'static {
         CallToolResult::error(vec![ContentBlock::text(format!("unknown tool: {name}"))])
     }
 
-    /// Called once after a `propose_command` was approved and started. The
+    /// Called once after a `propose_command` was approved, at the moment of approval (before the command necessarily runs). The
     /// first extension returning `Some` answers the tool call; the handle may
     /// be kept beyond the call. All `None`: the core waits for the outcome.
     async fn on_command_approved(
