@@ -61,6 +61,7 @@ struct Inner {
     reported_sizes: HashMap<String, u64>,
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
+    write_range_fails_containing: Option<String>,
     /// Issue #625: Quellpfade, bei denen `rename` scheitern soll.
     rename_fails_for: HashSet<String>,
     /// Issue #625: Pfade, die `stat` als Ordner meldet.
@@ -112,6 +113,13 @@ impl MockSftpSession {
         lock_tolerating_poison(&self.inner)
             .reported_sizes
             .insert(path.into(), size);
+        self
+    }
+
+    /// Issue #1714: a `write_range` to a path containing `needle` creates or
+    /// truncates the file (as a real server does) and then fails (e.g. ENOSPC).
+    pub fn with_write_range_failure_containing(self, needle: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner).write_range_fails_containing = Some(needle.into());
         self
     }
 
@@ -391,6 +399,15 @@ impl SftpSession for MockSftpSession {
                     modified: Some(Utc::now()),
                 },
             );
+        }
+        if inner
+            .write_range_fails_containing
+            .as_deref()
+            .is_some_and(|n| path.contains(n))
+        {
+            return Err(SshError::ChannelError(format!(
+                "no space left on device: {path}"
+            )));
         }
         let file = inner
             .files

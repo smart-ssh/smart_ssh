@@ -10,8 +10,8 @@ Review-Priorität: erhöht für A3 (Sitzungsaufbau, normaler Kanal), sonst norma
 - „Dateiinhalt kopieren“ funktioniert für Textdateien bis 50 MB und lehnt
   eine größere Datei ab, auch wenn sie erst nach der Größenabfrage so groß
   wurde. Ab 5 MB zeigt die Oberfläche Fortschritt und einen Abbrechen-Knopf. „Lokal öffnen“ lehnt Dateien über
-  50 MB ab, vor dem Lesen, wenn die Größe schon bekannt ist, sonst nach dem
-  Lesen.
+  50 MB ab, vor dem Lesen, wenn die Größe bekannt ist; sonst oder bei zu klein
+  gemeldeter Größe werden höchstens 50 MB + 1 Byte gelesen.
 - Scheitert ein Download oder Upload über den erhöhten Kanal, weil der Modus
   widerrufen wurde, nennt die Übertragungsliste denselben Text wie der
   Befehl.
@@ -164,6 +164,8 @@ heutige Ziel umgeschrieben oder entfernt; die Kennung bleibt vergeben.
   Lesen und kopiert nichts.
 - **T3c (A1.6)** Die Vorschau des Upload-Vergleichs lehnt weiter über 256 KB
   ab.
+- **T3d (A1.6)** Scheitert die Größenabfrage der Vorschau im Upload-Vergleich
+  oder meldet sie zu wenig, werden höchstens 256 KB + 1 Byte gelesen.
 - **T4 (A1.2)** `stat` meldet 50 MB + 1: Ablehnung mit dem Text aus A1.2,
   ohne dass gelesen wurde; kein Eintrag in der Bearbeitungskopie-Ablage.
 - **T5 (A1.2/A1.3)** `stat` meldet 10 Bytes, gelesen werden 50 MB + 1:

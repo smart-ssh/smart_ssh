@@ -398,14 +398,17 @@ async fn copy_to_backup_inner(
             break;
         }
         hasher.update(&chunk);
-        sftp.write_range(backup, offset, &chunk, !*created).await?;
+        // Mark before writing: `write_range(.., true)` creates/truncates the
+        // file even when the write itself then fails.
+        let truncate = !*created;
         *created = true;
+        sftp.write_range(backup, offset, &chunk, truncate).await?;
         offset += chunk.len() as u64;
     }
     if !*created {
         // An empty file still gets an (empty) backup.
-        sftp.write_range(backup, 0, &[], true).await?;
         *created = true;
+        sftp.write_range(backup, 0, &[], true).await?;
     }
     Ok(hex_of_digest(hasher.finalize().as_slice()))
 }
@@ -526,7 +529,8 @@ async fn write_via_sudo_fallback(
     };
 
     // "Before" hash: only when the old content is readable over SFTP (e.g. a
-    // 0644 root file); `None` when the read itself is denied or fails.
+    // 0644 root file); `None` when the read is denied or fails, or when the file turns out
+    // larger than its `stat` size.
     let mut sha256_before = None;
     if existed {
         let mut guard = session.lock_sftp().await;
