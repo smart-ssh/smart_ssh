@@ -27,12 +27,12 @@ const registerTestSettingsSection = (id: string, label: string) =>
       ),
   });
 // An AI provider kind with a one-field form, as an embedding application might contribute.
-const registerTestAiProviderKind = (id: string, label: string) =>
+const registerTestAiProviderKind = (id: string, label: string, needsCredential = false) =>
   registerAiProviderKind({
     id,
     label,
     description: "Hosted by the embedding application",
-    needsCredential: false,
+    needsCredential,
     defaultSettings: { region: "eu" },
     SettingsForm: ({ settings, onChange }) =>
       createElement(

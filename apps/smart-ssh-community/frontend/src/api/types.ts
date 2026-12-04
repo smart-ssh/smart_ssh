@@ -130,6 +130,10 @@ export function supportsExtraHeaders(type: ProviderType): boolean {
   return type !== "extension";
 }
 
+export function supportsAttestation(type: ProviderType): boolean {
+  return type !== "extension";
+}
+
 // Spec 0072, B2/B3: `discover_models` funktioniert gegen alle vier
 // Provider-Typen — `anthropic` hat, anders als in Spec 0025 Abschnitt 2
 // angenommen, ein äquivalentes Endpoint-Verhalten (Spec 0072 §1), nur unter

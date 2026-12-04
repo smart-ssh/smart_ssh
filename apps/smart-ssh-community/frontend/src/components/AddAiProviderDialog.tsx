@@ -20,6 +20,7 @@ import {
   type ProviderType,
   type TestAiProviderCredentialsResult,
   needsBaseUrl,
+  supportsAttestation,
   supportsExtraHeaders,
   supportsModelDiscovery,
   supportsWebResearch,
@@ -176,23 +177,25 @@ export function AddAiProviderDialog({
   // The key field exists for every built-in kind and for contributed kinds
   // that declare a credential.
   const showApiKey = !isExtension || extensionKind?.needsCredential === true;
-  // Adding offers the kinds the gate leaves visible; editing keeps the
-  // config's own kind regardless of the gate.
+  // The contributed kinds the gate leaves visible.
   const offeredKinds = registeredKinds.filter((k) => {
-    if (editing) return k.id === form.extensionKind;
     if (!k.gate) return true;
     return entitlements !== null && k.gate(entitlements) !== "hidden";
   });
 
-  // Editing keeps the config's own kind only; adding offers the built-in kinds
-  // followed by the contributed ones.
-  const typeOptions = [
-    ...(editing && isExtension ? [] : PROVIDER_TYPES).map((type) => ({
-      value: type as string,
-      label: providerTypeLabel(t, type, null),
-    })),
-    ...offeredKinds.map((kind) => ({ value: `${EXTENSION_OPTION_PREFIX}${kind.id}`, label: kind.label })),
-  ];
+  // Editing a contributed config offers only its own kind (regardless of the
+  // gate); editing a built-in config offers the built-in kinds only. Adding
+  // offers the built-in kinds followed by the visible contributed ones.
+  const typeOptions = editing
+    ? isExtension
+      ? registeredKinds
+          .filter((k) => k.id === form.extensionKind)
+          .map((kind) => ({ value: `${EXTENSION_OPTION_PREFIX}${kind.id}`, label: kind.label }))
+      : PROVIDER_TYPES.map((type) => ({ value: type as string, label: providerTypeLabel(t, type, null) }))
+    : [
+        ...PROVIDER_TYPES.map((type) => ({ value: type as string, label: providerTypeLabel(t, type, null) })),
+        ...offeredKinds.map((kind) => ({ value: `${EXTENSION_OPTION_PREFIX}${kind.id}`, label: kind.label })),
+      ];
 
   const handleTypeChange = (value: string) => {
     setCredentialTestResult(null);
@@ -729,7 +732,6 @@ export function AddAiProviderDialog({
             {showAdvanced && (
               <div className="mt-3 space-y-3 rounded-md border border-surface-raised bg-surface-sunken/30 p-3">
                 {supportsExtraHeaders(form.providerType) && (
-                <>
                 <div>
                   <p className="text-sm text-fg-muted">{t("aiProvider.extraHeadersLabel")}</p>
                   <p className="mt-0.5 text-xs text-fg-subtle">{t("aiProvider.extraHeadersHint")}</p>
@@ -769,7 +771,9 @@ export function AddAiProviderDialog({
                     {t("aiProvider.extraHeaderAdd")}
                   </Button>
                 </div>
+                )}
 
+                {supportsAttestation(form.providerType) && (
                 <Field label={t("aiProvider.attestationUrlLabel")}>
                   {(control) => (
                   <input
@@ -785,8 +789,6 @@ export function AddAiProviderDialog({
                   />
                   )}
                 </Field>
-
-                </>
                 )}
 
                 {/* Spec 0065, Teil 4: optionaler max_tokens-Override, Default
