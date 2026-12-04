@@ -755,9 +755,9 @@ async fn generate_rolling_summary(
     )
     .await;
     let call = async {
-        // Issue #610: passive usage report (purpose `Other`).
+        let usage_purpose = summary_context.purpose();
         let (text, end) = collect_side_call_text(session.ai.provider.send(summary_context), |u| {
-            session.report_ai_usage(crate::ai_usage::AiUsagePurpose::Other, u)
+            session.report_ai_usage(usage_purpose.into(), u)
         })
         .await;
         match end {

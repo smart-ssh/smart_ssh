@@ -620,10 +620,10 @@ async fn request_ai_title(
         session_id,
     )
     .await;
-    // Issue #610: usage is reported as title usage (passive).
+    let usage_purpose = request_context.purpose();
     let (text_buffer, end) =
         collect_side_call_text(session.ai.provider.send(request_context), |u| {
-            session.report_ai_usage(crate::ai_usage::AiUsagePurpose::SessionTitle, u)
+            session.report_ai_usage(usage_purpose.into(), u)
         })
         .await;
     // Refused/error and a truncated title (Spec 0065, Teil 2) count as failed;
@@ -850,6 +850,7 @@ pub async fn suggest_note_update_on_disconnect(
         session_id,
     )
     .await;
+    let usage_purpose = request_context.purpose();
     let mut stream = session.ai.provider.send(request_context);
     let mut proposed: Option<AiAction> = None;
     while let Some(event) = stream.next().await {
@@ -887,9 +888,7 @@ pub async fn suggest_note_update_on_disconnect(
             // unchanged: usage that arrives after the loop stopped (e.g.
             // behind `ActionProposed`) is not reported and never awaited.
             AiEvent::RequestUsage(usage) => {
-                session
-                    .report_ai_usage(crate::ai_usage::AiUsagePurpose::NoteSuggestion, usage)
-                    .await;
+                session.report_ai_usage(usage_purpose.into(), usage).await;
             }
             // Issue #162: Nebenaufruf ohne Web-Werkzeuge; defensiv
             // ignoriert.
