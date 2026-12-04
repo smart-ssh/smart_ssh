@@ -324,3 +324,133 @@ async fn test_session_closed_reaches_every_extension_with_the_same_key() {
     assert_eq!(got.len(), 2);
     assert!(got.iter().all(|c| c.session_key() == &key));
 }
+
+/// Issue #1651: every hook panics.
+struct Panicker;
+
+#[async_trait]
+impl McpExtension for Panicker {
+    fn tools(&self) -> Vec<Tool> {
+        vec![Tool::new("boom", "panics", serde_json::Map::new())]
+    }
+    async fn call_tool(
+        &self,
+        _ctx: McpCallContext,
+        _name: &str,
+        _arguments: Option<serde_json::Map<String, serde_json::Value>>,
+    ) -> CallToolResult {
+        panic!("secret-panic-payload");
+    }
+    async fn on_command_approved(
+        &self,
+        _ctx: McpCallContext,
+        _command: ApprovedCommand,
+    ) -> Option<CallToolResult> {
+        panic!("secret-panic-payload");
+    }
+    async fn on_session_closed(&self, _ctx: McpCallContext) {
+        panic!("secret-panic-payload");
+    }
+}
+
+async fn start_set(set: ExtensionSet) -> (mcp_server::McpServerHandle, Client, Arc<Notify>) {
+    let finish = Arc::new(Notify::new());
+    let backend = Backend {
+        finish: finish.clone(),
+        cancelled: Arc::new(Notify::new()),
+    };
+    let config = McpServerConfig {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        confirm_timeout: Duration::from_secs(30),
+    };
+    let handle = mcp_server::serve_with_extensions(
+        config,
+        Arc::new(backend),
+        SharedToken::new("t"),
+        Arc::new(set),
+    )
+    .await
+    .unwrap();
+    let addr: SocketAddr = handle.local_addr;
+    let transport = StreamableHttpClientTransport::from_config(
+        StreamableHttpClientTransportConfig::with_uri(format!("http://{addr}/mcp"))
+            .auth_header("t"),
+    );
+    let client = ClientConfig::new(
+        ClientCapabilities::default(),
+        Implementation::new("ext-test-client", "0.0.1"),
+    )
+    .serve(transport)
+    .await
+    .unwrap();
+    (handle, client, finish)
+}
+
+#[tokio::test]
+async fn test_panicking_on_command_approved_still_waits_for_core_outcome() {
+    let (handle, client, finish) = start_set(ExtensionSet::new(vec![Arc::new(Panicker)])).await;
+    let call = tokio::spawn({
+        let peer = client.peer().clone();
+        async move { peer.call_tool(propose("run")).await }
+    });
+    tokio::task::yield_now().await;
+    finish.notify_one();
+    let result = call.await.unwrap().unwrap();
+    assert_eq!(text(&result), "finished");
+    client.cancel().await.ok();
+    handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn test_second_extension_is_asked_after_first_panics() {
+    let second = ext(true, vec![]);
+    let seen = second.seen.clone();
+    let set = ExtensionSet::new(vec![Arc::new(Panicker), Arc::new(second)]);
+    let (handle, client, _finish) = start_set(set).await;
+    let result = client.call_tool(propose("run")).await.unwrap();
+    assert_eq!(text(&result), "early");
+    assert_eq!(seen.lock().unwrap().approved.len(), 1);
+    client.cancel().await.ok();
+    handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn test_panicking_on_session_closed_does_not_stop_next_extension() {
+    struct Closed(Arc<Mutex<u32>>);
+    #[async_trait]
+    impl McpExtension for Closed {
+        async fn on_session_closed(&self, _ctx: McpCallContext) {
+            *self.0.lock().unwrap() += 1;
+        }
+    }
+    let count = Arc::new(Mutex::new(0));
+    let set = ExtensionSet::new(vec![Arc::new(Panicker), Arc::new(Closed(count.clone()))]);
+    let key = mcp_server::McpSessionKey::new(Some(ServerId::new()), Some("c"));
+    set.notify_session_closed(&McpCallContext::new(key, Some("c".into())))
+        .await;
+    assert_eq!(*count.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn test_panicking_extension_tool_returns_error_and_session_stays_usable() {
+    let (handle, client, _finish) = start_set(ExtensionSet::new(vec![Arc::new(Panicker)])).await;
+    let result = client
+        .call_tool(CallToolRequestParams::new("boom"))
+        .await
+        .unwrap();
+    assert_eq!(result.is_error, Some(true));
+    assert!(!text(&result).contains("secret-panic-payload"));
+    let names: Vec<String> = client
+        .list_tools(Default::default())
+        .await
+        .unwrap()
+        .tools
+        .iter()
+        .map(|t| t.name.to_string())
+        .collect();
+    assert!(names.contains(&"boom".to_string()) && names.contains(&"propose_command".to_string()));
+    let rejected = client.call_tool(propose("reject")).await.unwrap();
+    assert!(text(&rejected).starts_with("Abgelehnt"));
+    client.cancel().await.ok();
+    handle.shutdown().await;
+}
