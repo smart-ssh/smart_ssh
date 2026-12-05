@@ -27,6 +27,23 @@ pub enum AiUsagePurpose {
     Other,
 }
 
+/// Issue #1638: the usage purpose is derived from the request purpose, so
+/// the two cannot disagree. Compaction has no purpose of its own in usage
+/// records and stays `Other`, as before.
+impl From<ssh_manager_core::ai::AiRequestPurpose> for AiUsagePurpose {
+    fn from(purpose: ssh_manager_core::ai::AiRequestPurpose) -> Self {
+        use ssh_manager_core::ai::AiRequestPurpose as P;
+        match purpose {
+            P::ChatTurn(_) => Self::ChatTurn,
+            P::SessionTitle => Self::SessionTitle,
+            P::NoteSuggestion => Self::NoteSuggestion,
+            P::RiskSecondOpinion => Self::RiskSecondOpinion,
+            P::InjectionCheck => Self::InjectionCheck,
+            P::Compaction | P::Other => Self::Other,
+        }
+    }
+}
+
 /// One completed AI request of a session. No content fields.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AiUsageRecord {
