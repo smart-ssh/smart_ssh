@@ -28,6 +28,7 @@ export type {
   ConnectAuthMethodKind,
   ConnectStep,
   ConnectStepRecord,
+  DisplayLineDto,
   ConnectionStatus,
   CoveringRuleDto,
   Decision,
