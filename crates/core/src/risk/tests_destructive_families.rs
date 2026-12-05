@@ -60,6 +60,12 @@ const FAMILIES: &[&str] = &[
     "grep x f; echo 'drop table t'",
     "cat <<< \"drop table users\" | psql",
     "awk 'BEGIN{print \"drop table t\"}' | psql",
+    "cat <<< \"drop table t\" |& psql",
+    "cat <<< \"drop table t\" 2>&1 | psql",
+    "cat <<< \"drop table t;\" | psql",
+    "head -c 99 <<< 'DROP TABLE t; ' | mysql db",
+    "psql -c \"DROP/*;*/TABLE t\"",
+    "psql -c \"DROP\nTABLE t\"",
     "psql -c \"DROP/**/DATABASE x\"",
     "psql -c \"drop\ttable t\"",
 ];

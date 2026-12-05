@@ -12,8 +12,10 @@ const SQL_DESTRUCTIVE: &str = concat!(
 );
 
 /// Issue #1725 (ADR 0167): first command word of a segment that only
-/// searches or reads text (`grep -i "drop table" x.sql`); such a segment is
-/// not rated for the SQL statement it mentions. `sed` counts only with `-n`.
+/// searches or reads text (`grep -i "drop table" x.sql`); a command made only
+/// of such pieces is not rated for the SQL statement it mentions. The
+/// exemption does not apply when the output is piped (or otherwise passed)
+/// into a piece that is not a read tool. `sed` counts only with `-n`.
 const SQL_READ_TOOL: &str = concat!(
     r"^(?:\S*/)?(?:grep|egrep|fgrep|zgrep|rg|ag|ack|less|more|cat|zcat|head|tail|bat|awk|gawk",
     r"|sed\s+(?:-[a-z]*n[a-z]*|--quiet|--silent))(?:\s|$)"
@@ -23,13 +25,14 @@ const SQL_READ_TOOL: &str = concat!(
 pub(super) const SQL_DESTRUCTIVE_REASON: &str =
     "SQL-Anweisung löscht Daten (drop database/schema/table, truncate table)";
 
-/// Issue #1725 (ADR 0167): the text holds a destructive SQL statement in a
-/// stage that is not a search/read tool, or in a read-tool stage whose output
-/// is piped on into a stage that is not one (`cat <<< "drop table t" | psql`).
-/// A read tool alone (`grep -i "drop table" x.sql`) is exempt. The text is
-/// split naively on `;`, `&`, newline and `|` (also inside quotes); that can
-/// only rate higher, never lower. The caller passes each pipeline segment and
-/// the whole command, so a later `| psql` is seen in the whole-command pass.
+/// Issue #1725 (ADR 0167): the text holds a destructive SQL statement and is
+/// not a pure read. The statement is matched once on the unsplit text, so
+/// quoting, `;` inside a statement or a comment cannot hide it. The only
+/// exemption (`grep -i "drop table" x.sql`) applies when every non-empty
+/// piece of a naive split on `;`, `&`, `|` and newline (also inside quotes
+/// and in `|&`, `2>&1`) starts with a read tool; any other piece, such as a
+/// `psql` the output is piped into, makes the text rated. The naive split
+/// can only turn an exemption into a rating, never the reverse.
 pub(super) fn destructive_sql(lower_text: &str) -> bool {
     static STATEMENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static READ_TOOL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -41,16 +44,9 @@ pub(super) fn destructive_sql(lower_text: &str) -> bool {
     }
     let read_tool = READ_TOOL
         .get_or_init(|| regex::Regex::new(SQL_READ_TOOL).expect("SQL_READ_TOOL is a valid regex"));
-    let is_read =
-        |stage: &str| read_tool.is_match(resolve_effective_command(stage.trim()).trim_start());
-    lower_text.split([';', '&', '\n']).any(|command| {
-        let stages: Vec<&str> = command
-            .split('|')
-            .filter(|stage| !stage.trim().is_empty())
-            .collect();
-        stages.iter().enumerate().any(|(i, stage)| {
-            statement.is_match(stage)
-                && (!is_read(stage) || stages[i + 1..].iter().any(|later| !is_read(later)))
-        })
-    })
+    !lower_text
+        .split([';', '&', '|', '\n'])
+        .map(str::trim)
+        .filter(|piece| !piece.is_empty())
+        .all(|piece| read_tool.is_match(resolve_effective_command(piece).trim_start()))
 }
