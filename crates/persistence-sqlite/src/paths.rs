@@ -314,17 +314,11 @@ pub fn resolve_with(
     let existed = dir.exists();
     std::fs::create_dir_all(&dir).map_err(|e| fail(format!("cannot create it: {e}")))?;
     if !existed {
-        // The leaf the app creates itself is owner-only on Linux/macOS (0700);
-        // parents made by `create_dir_all` keep the default mode, and on
-        // Windows the new directory inherits its parent's ACL. It is checked
-        // below like an existing one.
-        ssh_manager_core::fs_hardening::try_harden_permissions(&dir, 0o700, "data directory")
-            .map_err(|e| {
-                fail(format!(
-                    "cannot restrict it to your account: {:?}",
-                    e.error_kind
-                ))
-            })?;
+        // The leaf the app creates itself is owner-only (0700 on Linux/macOS,
+        // a protected owner-only DACL on Windows); parents made by
+        // `create_dir_all` keep their mode or ACL. It is checked below like
+        // an existing one.
+        crate::data_dir_trust::restrict_created_dir(&dir).map_err(fail)?;
     }
     let meta = std::fs::metadata(&dir).map_err(|e| fail(format!("cannot read it: {e}")))?;
     if !meta.is_dir() {

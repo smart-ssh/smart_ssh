@@ -144,10 +144,27 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<DirTrust, String> {
     }
 }
 
+/// Restricts a directory the app has just created to the current user:
+/// mode 0700 on Unix, a protected owner-only DACL on Windows (the new
+/// directory would otherwise inherit its parent's ACL). Parents made by
+/// `create_dir_all` keep their mode or ACL.
+pub(crate) fn restrict_created_dir(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows_dacl::restrict_to_current_user(path)
+            .map_err(|e| format!("cannot restrict it to your account: {e}"))
+    }
+    #[cfg(not(windows))]
+    {
+        ssh_manager_core::fs_hardening::try_harden_permissions(path, 0o700, "data directory")
+            .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))
+    }
+}
+
 /// Windows: the owner must be the current user (or Administrators, SYSTEM,
 /// TrustedInstaller), and the DACL must not grant write,
 /// modify, delete or ownership rights to Everyone, Authenticated Users,
-/// BUILTIN\Users, Guests or Anonymous. A missing DACL (full access for
+/// BUILTIN\Users, Guests, Anonymous or INTERACTIVE. A missing DACL (full access for
 /// everyone) is refused too. The owner matters because an owner can always
 /// rewrite the DACL, and another user could create the file or directory
 /// with a narrow DACL that names no broad group.
@@ -158,14 +175,17 @@ pub(crate) mod windows_dacl {
     use std::path::Path;
     use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, ERROR_SUCCESS, HANDLE};
     use windows_sys::Win32::Security::Authorization::{
-        ConvertStringSidToSidW, GetNamedSecurityInfoW, SE_FILE_OBJECT,
+        ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
+        EXPLICIT_ACCESS_W, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
+        TRUSTEE_IS_USER, TRUSTEE_W,
     };
     use windows_sys::Win32::Security::{
         CreateWellKnownSid, EqualSid, GetAce, GetTokenInformation, TokenUser, WinAnonymousSid,
         WinAuthenticatedUserSid, WinBuiltinAdministratorsSid, WinBuiltinGuestsSid,
-        WinBuiltinUsersSid, WinLocalSystemSid, WinWorldSid, ACL, DACL_SECURITY_INFORMATION,
-        OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_MAX_SID_SIZE, TOKEN_QUERY,
-        TOKEN_USER,
+        WinBuiltinUsersSid, WinInteractiveSid, WinLocalSystemSid, WinWorldSid, ACL,
+        DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+        PSECURITY_DESCRIPTOR, PSID, SECURITY_MAX_SID_SIZE, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+        TOKEN_QUERY, TOKEN_USER,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -190,6 +210,21 @@ pub(crate) mod windows_dacl {
     const WRITE_OWNER: u32 = 0x0008_0000;
     const GENERIC_WRITE: u32 = 0x4000_0000;
     const GENERIC_ALL: u32 = 0x1000_0000;
+    /// `FILE_ALL_ACCESS` (full control).
+    const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
+
+    /// Well-known principals that must not hold modifying rights: Everyone
+    /// (S-1-1-0), Authenticated Users (S-1-5-11), BUILTIN\Users, Guests,
+    /// Anonymous and INTERACTIVE (S-1-5-4).
+    pub(crate) const BROAD_SID_KINDS: [i32; 6] = [
+        WinWorldSid,
+        WinAuthenticatedUserSid,
+        WinBuiltinUsersSid,
+        WinBuiltinGuestsSid,
+        WinAnonymousSid,
+        WinInteractiveSid,
+    ];
+
     const MODIFYING_RIGHTS: u32 = FILE_WRITE_DATA
         | FILE_APPEND_DATA
         | FILE_DELETE_CHILD
@@ -372,13 +407,7 @@ pub(crate) mod windows_dacl {
             return Err("{what} can be modified by other users".to_owned());
         }
         let mut broad: Vec<Vec<u8>> = Vec::new();
-        for kind in [
-            WinWorldSid,
-            WinAuthenticatedUserSid,
-            WinBuiltinUsersSid,
-            WinBuiltinGuestsSid,
-            WinAnonymousSid,
-        ] {
+        for kind in BROAD_SID_KINDS {
             broad.push(well_known_sid(kind)?);
         }
         // SAFETY: `dacl` is non-null and points into the live descriptor.
@@ -428,6 +457,66 @@ pub(crate) mod windows_dacl {
             }
         }
         Ok(())
+    }
+
+    /// Replaces the DACL of a directory the app just created with a protected
+    /// one (no inherited entries) that grants full control to the current
+    /// user only, inherited by everything created inside.
+    pub(super) fn restrict_to_current_user(path: &Path) -> Result<(), String> {
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let result = with_current_user_sid(|me| {
+            let access = EXPLICIT_ACCESS_W {
+                grfAccessPermissions: FILE_ALL_ACCESS,
+                grfAccessMode: SET_ACCESS,
+                grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+                Trustee: TRUSTEE_W {
+                    pMultipleTrustee: std::ptr::null_mut(),
+                    MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
+                    TrusteeForm: TRUSTEE_IS_SID,
+                    TrusteeType: TRUSTEE_IS_USER,
+                    ptstrName: me.cast(),
+                },
+            };
+            let mut acl: *mut ACL = std::ptr::null_mut();
+            // SAFETY: one valid entry; `me` outlives the call; out-pointer is
+            // a valid local.
+            let status = unsafe { SetEntriesInAclW(1, &access, std::ptr::null(), &mut acl) };
+            if status != ERROR_SUCCESS || acl.is_null() {
+                return Err(format!("error {status}"));
+            }
+            let acl = LocalAcl(acl);
+            // SAFETY: `wide` is NUL-terminated; `acl.0` is a valid ACL.
+            let status = unsafe {
+                SetNamedSecurityInfoW(
+                    wide.as_ptr(),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    acl.0,
+                    std::ptr::null(),
+                )
+            };
+            if status != ERROR_SUCCESS {
+                return Err(format!("error {status}"));
+            }
+            Ok(())
+        })
+        .map_err(|e| e.replace("{what}", "the current user"))?;
+        result
+    }
+
+    /// Frees an ACL allocated by `SetEntriesInAclW`.
+    struct LocalAcl(*mut ACL);
+    impl Drop for LocalAcl {
+        fn drop(&mut self) {
+            // SAFETY: allocated by `SetEntriesInAclW`, freed exactly once.
+            unsafe { LocalFree(self.0.cast()) };
+        }
     }
 
     fn sid_eq_ptr(a: PSID, b: PSID) -> bool {

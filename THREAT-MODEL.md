@@ -256,12 +256,11 @@ takes effect when other local users cannot modify the files: the pointer file
 must be owned by the current user or root and not group- or world-writable (not
 a symbolic link or other non-regular file; on Windows it and the data directory must be owned by
 the current user, Administrators, SYSTEM or TrustedInstaller, and the ACL must
-grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests
-or Anonymous, including conditional and object ACEs), and an existing data
+grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests,
+Anonymous or INTERACTIVE, including conditional and object ACEs), and an existing data
 directory (any override source) must be owned by the current user and not
 world-writable (Windows: see above; group-writable is accepted with a
-logged warning). A directory the app creates is owner-only (`0700`) on Linux and macOS, inherits
-its parent's ACL on Windows, and is then checked like an existing one. Otherwise
+logged warning). A directory the app creates is owner-only (`0700`) on Linux and macOS, gets a protected DACL on Windows that grants full control to the current user only, and is then checked like an existing one. Otherwise
 the start stops with the data directory error dialog. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
 
 | Data | Location | Protection |
