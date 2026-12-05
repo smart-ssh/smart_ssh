@@ -146,9 +146,11 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    nie überschrieben oder durchschrieben wird: Die Kopie entsteht zuerst
    unter einem zufälligen Namen und wird dann ohne Überschreiben auf den
    Backup-Namen gelinkt; scheitert das, scheitert der Schreibvorgang.
-   Diese Sudo-Kopie ist nicht größenbegrenzt; nur der SHA-256-Wert „vorher“
-   ist begrenzt und fehlt bei einer Datei, die größer ist als ihre
-   Größenabfrage meldet.
+   Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
+   Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
+   Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert. Lässt
+   sich die Datei ohne Sudo gar nicht lesen, läuft die Sudo-Kopie weiter; der
+   SHA-256-Wert „vorher“ fehlt dann.
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.

@@ -1,4 +1,4 @@
-/** Spec 0057, §4.2 (Etappe 4): "Mache ich selbst" (im Kürzungs-Vorschlags-
+/** Spec 0057, §4.2: "Mache ich selbst" (im Kürzungs-Vorschlags-
  * Dialog, `NoteShrinkSuggestionToast.tsx`, app-weit an der Wurzel von
  * `App.tsx` gemountet — außerhalb von `ManagementView`s eigenem
  * Auswahl-Zustand) muss die Notiz-Bearbeitung für einen BESTIMMTEN Server

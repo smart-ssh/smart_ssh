@@ -7,8 +7,10 @@
 use std::sync::Arc;
 
 use app_logic::ext::{
-    self, AiUsageObserver, AiUsagePurpose, AiUsageRecord, AppState, ChatContentExtension,
-    PendingContent, PromptLanguage, ResolvedBlock, ServerScope, SessionExtension,
+    self, AiProvider, AiProviderBuildInput, AiProviderBuildPurpose, AiProviderKind,
+    AiProviderKindRegistry, AiProviderKindTestFuture, AiProviderKindTestOutcome, AiUsageObserver,
+    AiUsagePurpose, AiUsageRecord, AppState, ChatContentExtension, PendingContent, PromptLanguage,
+    ResolvedBlock, ServerScope, SessionExtension,
 };
 use ssh_manager_core::shared::ServerId;
 
@@ -130,6 +132,46 @@ impl AiUsageObserver for MyUsageObserver {
     fn on_usage(&self, record: &AiUsageRecord) {
         let _: AiUsagePurpose = record.purpose;
     }
+}
+
+struct MyKind;
+
+impl AiProviderKind for MyKind {
+    fn id(&self) -> &str {
+        "facade_kind"
+    }
+    fn needs_credential(&self) -> bool {
+        false
+    }
+    fn validate_settings(&self, _settings: &serde_json::Value) -> Result<(), String> {
+        Ok(())
+    }
+    fn build(&self, input: AiProviderBuildInput<'_>) -> Result<Box<dyn AiProvider>, String> {
+        let _: AiProviderBuildPurpose = input.purpose;
+        Err(format!("no provider for {}", input.model))
+    }
+    fn test(&self, _input: AiProviderBuildInput<'_>) -> AiProviderKindTestFuture<'_> {
+        Box::pin(async { AiProviderKindTestOutcome::Valid })
+    }
+}
+
+#[tokio::test]
+async fn test_ai_provider_kind_registers_through_the_facade() {
+    let registry = AiProviderKindRegistry::new(vec![Arc::new(MyKind)]).unwrap();
+    assert_eq!(registry.len(), 1);
+    let kind = registry.get("facade_kind").unwrap();
+    let settings = serde_json::json!({});
+    let input = || AiProviderBuildInput {
+        settings: &settings,
+        model: "m",
+        credential: None,
+        purpose: AiProviderBuildPurpose::Chat,
+        supports_native_tool_calling: true,
+        max_tokens_override: None,
+    };
+    assert_eq!(kind.test(input()).await, AiProviderKindTestOutcome::Valid);
+    assert_eq!(kind.build(input()).err().unwrap(), "no provider for m");
+    assert!(AiProviderKindRegistry::default().is_empty());
 }
 
 #[tokio::test]

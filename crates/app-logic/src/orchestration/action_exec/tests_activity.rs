@@ -1216,6 +1216,55 @@ async fn test_sudo_fallback_read_error_leaves_the_hash_none_and_still_writes() {
     assert_eq!(before, None);
 }
 
+/// Issue #1736: in the sudo fallback a file larger than its `stat` size fails
+/// the write before any `sudo` command runs: no `cp`, no `install`, no backup.
+#[tokio::test]
+async fn test_sudo_fallback_file_larger_than_its_stat_size_runs_no_sudo_command() {
+    let path = "/etc/endless";
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![0u8; 3 * 256 * 1024])
+        .with_reported_size(path, 0)
+        .with_permission_denied(path)
+        // The SFTP backup read is denied, so the write reaches the sudo path
+        // (otherwise the regular backup would already abort on the size).
+        .with_read_failure_after(path, 0);
+    let transport = MockSshTransport::default()
+        .with_prefix_response("sudo -S cp -p ", output(""))
+        .with_prefix_response("sudo -S install -m ", output(""));
+    let stdin_calls = transport.stdin_calls_handle();
+    let executed = transport.executed_handle();
+    let mut session = session_allowing_all(transport);
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
+    let (session, _rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    let sudo_commands: Vec<String> = stdin_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(c, _)| c.clone())
+        .chain(executed.lock().unwrap().iter().cloned())
+        .filter(|c| c.contains("sudo"))
+        .collect();
+    assert!(sudo_commands.is_empty(), "{sudo_commands:?}");
+    assert_eq!(sftp.file_content(path), Some(vec![0u8; 3 * 256 * 1024]));
+}
+
 /// Issue #1714: a file that yields more bytes than `stat` reported (grown,
 /// endless special file) fails the write, leaves no backup and the target
 /// untouched.
