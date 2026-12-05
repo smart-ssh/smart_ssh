@@ -739,6 +739,8 @@ async fn test_elevated_recursive_chmod_skips_symlinks() {
     );
     assert_eq!(elevated.permissions("/t/b.txt"), Some(0o644));
     assert_eq!(elevated.permissions("/t/a.txt"), Some(0o600));
+    assert_eq!(elevated.permissions("/t/sub/c.txt"), Some(0o600));
+    assert_eq!(elevated.permissions("/t/sub"), Some(0o700));
     assert_eq!(elevated.permissions("/t"), Some(0o700));
     assert!(s.normal.calls().is_empty(), "{:?}", s.normal.calls());
 }
