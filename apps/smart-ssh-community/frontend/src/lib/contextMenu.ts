@@ -13,6 +13,7 @@ export function shouldSuppressContextMenu(prod: boolean, event: Event): boolean 
   return prod && !event.defaultPrevented && !isEditableTarget(event.target)
 }
 
+/** Installs the document-wide suppression; returns the function that removes it. */
 export function installContextMenuSuppression(prod: boolean = import.meta.env.PROD): () => void {
   const handler = (e: Event) => {
     if (shouldSuppressContextMenu(prod, e)) e.preventDefault()
