@@ -40,7 +40,8 @@ export function TestResultBadge({ result }: { result: TestConnectionResult & { s
       text = t("serverForm.testResult.hostKeyMismatch");
       break;
     case "networkError":
-      // Known code: translated message; without a code the raw backend text.
+      // Known code: translated message; a missing or unknown code shows
+      // "Network error: <backend message>".
       text = translateErrorCode(
         t,
         result.code,

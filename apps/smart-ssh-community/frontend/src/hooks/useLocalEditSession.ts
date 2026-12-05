@@ -143,7 +143,7 @@ export function useLocalEditSession(sessionId: string) {
   /** Spec 0054, Teil 4, Punkt 5: baut die Upload-Angebot-Daten (lokaler +
    * Remote-Inhalt für die Diff-Vorschau, plus die
    * Remote-Änderungs-Konflikt-Prüfung) — zeigt selbst keinen Dialog, das
-   * übernimmt der Aufrufer (`FileBrowserPanel`), damit dieser Hook UI-frei
+   * übernimmt der Aufrufer (`useLocalEditFlow`), damit dieser Hook UI-frei
    * bleibt. */
   const buildUploadOffer = useCallback(
     async (asUser?: string | null): Promise<UploadOffer | null> => {

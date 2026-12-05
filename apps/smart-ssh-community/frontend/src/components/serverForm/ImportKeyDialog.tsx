@@ -17,7 +17,9 @@ interface Props {
 /** Shown once when a key-file server is saved with a new or changed path:
  * import the key into the keychain, or (where the platform allows key-file
  * paths) keep using the file. After a failed import the server is already
- * saved (`importSavedId`), so "keep" only closes the prompt. */
+ * saved (`importSavedId`), so "keep" does not save again: it closes the prompt
+ * and finishes the form bookkeeping (`finishKeepingPath`: marked saved,
+ * `onSaved`). */
 export function ImportKeyDialog({ model, identity, saving, importPrimaryRef, cancelImportPrompt, save }: Props) {
   const { t } = useTranslation();
   const { auth } = model;

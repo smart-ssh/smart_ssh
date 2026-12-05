@@ -39,7 +39,6 @@ interface Props {
   preview: { text: string | null; loading: boolean };
   setPreview: Dispatch<SetStateAction<{ text: string | null; loading: boolean }>>;
   onSaved: () => void;
-  onDeleted: () => void;
   onConnect?: (serverId: string) => void;
   /** Copies the saved server; the Duplicate button is not offered without it. */
   onDuplicate?: (serverId: string) => void;
@@ -64,7 +63,6 @@ export function RemoteServerForm({
   preview,
   setPreview,
   onSaved,
-  onDeleted,
   onConnect,
   onDuplicate,
   autoFocusNotes,
@@ -310,7 +308,7 @@ export function RemoteServerForm({
           />
           <div hidden={activeTab !== "general"} className="space-y-6">
             <ServerFormSections serverId={serverId} dirty={dirty} tab="general" />
-            <DeleteServerSection del={del} onDeleted={onDeleted} />
+            <DeleteServerSection del={del} />
           </div>
           <NotesTab idBase={tabsIdBase} active={activeTab === "notes"} serverId={serverId} dirty={dirty}>
             <NotesPanel

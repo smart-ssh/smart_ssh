@@ -144,7 +144,6 @@ export function ServerForm({
       preview={preview}
       setPreview={setPreview}
       onSaved={onSaved}
-      onDeleted={onDeleted}
       onConnect={onConnect}
       onDuplicate={onDuplicate}
       autoFocusNotes={autoFocusNotes}

@@ -15,11 +15,12 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 interface UseDialogFocusTrapOptions {
   /** Das Element, das den Fokus-Fang trägt (Rolle `dialog`/`alertdialog`). */
   containerRef: RefObject<HTMLElement | null>;
-  /** Die Schaltfläche, die beim Öffnen und bei jedem `resetKey`-Wechsel den
-   * Fokus bekommt — bei Host-Key-Dialogen die ablehnende Schaltfläche. */
+  /** Das Element, das beim Öffnen, bei jedem `resetKey`-Wechsel und bei
+   * Fokusverlust den Fokus bekommt (z. B. die sichere Schaltfläche des Dialogs). */
   initialFocusRef: RefObject<HTMLElement | null>;
-  /** Wird bei Escape gerufen; der Aufrufer entscheidet, was das bedeutet
-   * (hier: ablehnen) und schützt selbst vor Mehrfachaufruf. */
+  /** Wird bei Escape gerufen (außer bei `yieldToNested`, wenn der Fokus
+   * außerhalb des Containers liegt); der Aufrufer entscheidet, was das
+   * bedeutet, und schützt selbst vor Mehrfachaufruf. */
   onEscape: () => void;
   /** Ändert sich dieser Wert (z. B. ein neues Ereignis oder ein Zweigwechsel
    * unbekannt → geändert), wird der Anfangsfokus erneut gesetzt — ein
@@ -77,7 +78,7 @@ export function useDialogFocusTrap({
   // It must also be declared BEFORE the A2 effect (initial focus, below):
   // effects run in declaration order on mount, and `previouslyFocusedRef` reads
   // `document.activeElement`. If A2 ran first, that would already be the
-  // dialog's own reject button and A7 would return focus to the wrong place.
+  // dialog's own `initialFocusRef` element and A7 would return focus to the wrong place.
   useEffect(() => {
     previouslyFocusedRef.current =
       returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);

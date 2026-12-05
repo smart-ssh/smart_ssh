@@ -122,7 +122,9 @@ interface UseFileOperationsOptions {
  * properties of the file browser (Spec 0054). The dialog state is one
  * reducer; each `handleConfirm*` closes the dialog, runs the backend call,
  * reports the result as a toast and reloads the listing on success (a failed
- * name check of mkdir/new file instead keeps the dialog open).
+ * name check of mkdir/new file instead keeps the dialog open). A move onto an
+ * existing target first opens the `moveCollision` dialog, and a rename to an
+ * empty or unchanged name only closes the dialog without a backend call.
  */
 export function useFileOperations(
   sessionId: string,

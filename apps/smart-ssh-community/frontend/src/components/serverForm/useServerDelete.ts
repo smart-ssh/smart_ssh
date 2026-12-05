@@ -12,7 +12,10 @@ interface Options {
 }
 
 /** Two-step delete of the server form (Spec 0046, Fund 1): the first call
- * (`confirm: false`) only returns the preview, the second one deletes. */
+ * (`confirm: false`) only returns the preview, the second one deletes.
+ * `onDeleted` runs right after a delete without leftover secrets; with
+ * leftovers it runs only when the notice is dismissed
+ * (`dismissLeftoverSecrets`). */
 export function useServerDelete({ serverId, setError, onDeleted }: Options) {
   const { t } = useTranslation();
   const [deleting, setDeleting] = useState(false);
@@ -32,6 +35,12 @@ export function useServerDelete({ serverId, setError, onDeleted }: Options) {
     }
   };
 
+  /** Dismisses the leftover-secrets notice; the server is gone, so the form closes. */
+  const dismissLeftoverSecrets = () => {
+    setSecretsLeftBehind(null);
+    onDeleted();
+  };
+
   const handleConfirmDelete = async () => {
     if (!serverId) return;
     setDeleting(true);
@@ -39,7 +48,7 @@ export function useServerDelete({ serverId, setError, onDeleted }: Options) {
     try {
       const result = await deleteServer(serverId, true);
       // Spec 0071, A17: with leftovers, do not close silently — that would
-      // signal a clean success; `onDeleted` is only called without them.
+      // signal a clean success; `onDeleted` waits for the notice to be dismissed.
       if (result.secretsLeftBehind.length > 0) {
         setDeletePreview(null);
         setSecretsLeftBehind(result.secretsLeftBehind);
@@ -58,7 +67,7 @@ export function useServerDelete({ serverId, setError, onDeleted }: Options) {
     deletePreview,
     secretsLeftBehind,
     setDeletePreview,
-    setSecretsLeftBehind,
+    dismissLeftoverSecrets,
     handleDeleteClick,
     handleConfirmDelete,
   };

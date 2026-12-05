@@ -171,9 +171,11 @@ function authStateFromServer(server: ServerDto): AuthFormState {
   return authStateFromKind(server.authKind === "private_key" ? "privateKey" : server.authKind);
 }
 
-/** Reducer of the server form; `reset` and `load` replace the field values
- * from empty defaults or the loaded server, `markDirty`/`saved` toggle only
- * the dirty flag. */
+/** Reducer of the server form. `load` replaces every field from the loaded
+ * server and clears `dirty`; `reset` (create mode) restores empty defaults
+ * but keeps `dirty`, the local notes, start directory, SFTP path, elevation
+ * flag and `sudoPasswordUnknown`; `setField`/`setAuth`/`setTags` change one
+ * field; `markDirty`/`saved` toggle only the dirty flag. */
 export function serverFormReducer(state: ServerFormState, action: ServerFormAction): ServerFormState {
   switch (action.type) {
     case "load": {

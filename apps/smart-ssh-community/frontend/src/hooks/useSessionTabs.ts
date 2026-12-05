@@ -220,9 +220,10 @@ export function useSessionTabs() {
     () => (localServerIds.size === 0 ? tabs : tabs.map((x) => (localServerIds.has(x.serverId) ? { ...x, isLocal: true } : x))),
     [tabs, localServerIds],
   );
-  // Zuletzt gerenderter Tab-Stand für Callbacks, die erst nach einem `await`
+  // Aktueller Tab-Stand für Callbacks, die erst nach einem `await`
   // weiterlaufen (`requestCloseTab`) und sonst einen veralteten `tabs`-Wert
-  // aus ihrer Closure lesen würden.
+  // aus ihrer Closure lesen würden. Nach jedem Render aktualisiert; die
+  // Verbindungsstarts (`startConnect`/`retryConnect`) schreiben eifrig vor.
   const tabsRef = useRef(tabs);
   useEffect(() => {
     tabsRef.current = tabs;
