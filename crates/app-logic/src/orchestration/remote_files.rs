@@ -350,6 +350,9 @@ fn backup_path_for(path: &str) -> String {
 /// returns the SHA-256 (hex) of the bytes copied. The copy is bounded by
 /// `size` (the `stat` size of `path`): a file that yields more bytes (grew,
 /// endless special file) fails the copy instead of filling the server's disk.
+/// `read_range` reopens the file for every chunk, so the source is `stat`ed
+/// before and after the copy: a changed size or modification time (the file
+/// was replaced or written meanwhile) or a failing `stat` fails the copy.
 /// Any read or write error aborts the copy; a partial backup is removed
 /// best-effort so it is never mistaken for a complete one.
 async fn copy_to_backup(
@@ -375,6 +378,7 @@ async fn copy_to_backup_inner(
     created: &mut bool,
 ) -> Result<String, SshError> {
     use sha2::{Digest, Sha256};
+    let before = sftp.stat(path).await?;
     let mut hasher = Sha256::new();
     let mut offset: u64 = 0;
     loop {
@@ -409,6 +413,12 @@ async fn copy_to_backup_inner(
         // An empty file still gets an (empty) backup.
         *created = true;
         sftp.write_range(backup, 0, &[], true).await?;
+    }
+    let after = sftp.stat(path).await?;
+    if after.size != before.size || after.modified != before.modified {
+        return Err(SshError::ChannelError(format!(
+            "'{path}' changed while it was being backed up; backup aborted"
+        )));
     }
     Ok(hex_of_digest(hasher.finalize().as_slice()))
 }

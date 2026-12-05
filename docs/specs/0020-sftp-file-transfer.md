@@ -114,7 +114,9 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    Chat-Ergebnis. Beim regulären Schreiben ist die Kopie durch die Dateigröße
    vor dem Schreiben begrenzt: Liefert die Datei mehr Bytes (gewachsen, Endlos-Spezialdatei),
    scheitert die Aktion, die Zieldatei bleibt unverändert und eine
-   angefangene Sicherungskopie wird entfernt.
+   angefangene Sicherungskopie wird entfernt. Ändert sich die Datei während
+   des Kopierens (Größe oder Änderungszeit), oder lässt sich ihr Zustand
+   danach nicht erneut abfragen, scheitert die Aktion ebenso.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 

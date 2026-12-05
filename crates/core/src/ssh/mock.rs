@@ -62,6 +62,11 @@ struct Inner {
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
     write_range_fails_containing: Option<String>,
+    /// Path -> (number of `read_range` calls served first, replacement
+    /// content): simulates the file being replaced during a chunked read.
+    replace_after_reads: HashMap<String, (usize, Vec<u8>)>,
+    /// Path -> number of `stat` calls that still succeed.
+    stat_budget: HashMap<String, usize>,
     /// Issue #625: Quellpfade, bei denen `rename` scheitern soll.
     rename_fails_for: HashSet<String>,
     /// Issue #625: Pfade, die `stat` als Ordner meldet.
@@ -128,6 +133,28 @@ impl MockSftpSession {
     pub fn with_read_failure_after(self, path: impl Into<String>, n: usize) -> Self {
         lock_tolerating_poison(&self.inner)
             .read_range_budget
+            .insert(path.into(), n);
+        self
+    }
+
+    /// After `n` `read_range` calls on `path`, the file is replaced by
+    /// `content` (new modification time), as an atomic rename over it would.
+    pub fn with_replacement_after_reads(
+        self,
+        path: impl Into<String>,
+        n: usize,
+        content: impl Into<Vec<u8>>,
+    ) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .replace_after_reads
+            .insert(path.into(), (n, content.into()));
+        self
+    }
+
+    /// After `n` successful `stat` calls on `path`, further ones fail.
+    pub fn with_stat_failure_after(self, path: impl Into<String>, n: usize) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .stat_budget
             .insert(path.into(), n);
         self
     }
@@ -351,6 +378,21 @@ impl SftpSession for MockSftpSession {
     ) -> Result<Vec<u8>, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("read_range {path}"));
+        if let Some((remaining, _)) = inner.replace_after_reads.get_mut(path) {
+            if *remaining == 0 {
+                let (_, content) = inner.replace_after_reads.remove(path).expect("present");
+                inner.files.insert(
+                    path.to_string(),
+                    MockFile {
+                        content,
+                        permissions: 0o644,
+                        modified: Some(Utc::now() + chrono::Duration::seconds(5)),
+                    },
+                );
+            } else {
+                *remaining -= 1;
+            }
+        }
         if let Some(budget) = inner.read_range_budget.get_mut(path) {
             if *budget == 0 {
                 return Err(SshError::SftpPermissionDenied(format!(
@@ -439,6 +481,12 @@ impl SftpSession for MockSftpSession {
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("stat {path}"));
+        if let Some(budget) = inner.stat_budget.get_mut(path) {
+            if *budget == 0 {
+                return Err(SshError::ChannelError(format!("stat failed: {path}")));
+            }
+            *budget -= 1;
+        }
         if inner.dirs.contains(path) {
             return Ok(RemoteEntry {
                 name: path.rsplit('/').next().unwrap_or(path).to_string(),
