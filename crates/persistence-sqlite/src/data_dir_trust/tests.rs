@@ -195,19 +195,22 @@ mod windows {
 
     #[test]
     fn test_sid_fits_in_ace() {
+        // An ACE with an 8-byte fixed part followed by `sid`.
+        let ace = |sid: &[u8]| [&[0u8; 8][..], sid].concat();
         // S-1-5-18 (SYSTEM): revision 1, one sub-authority, 12 bytes.
         let system = [1u8, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
-        assert!(sid_fits_in_ace(8 + 12, 8, &system));
+        assert!(sid_fits_in_ace(&ace(&system), 8));
         // The ACE ends one byte before the SID does.
-        assert!(!sid_fits_in_ace(8 + 11, 8, &system));
+        assert!(!sid_fits_in_ace(&ace(&system[..11]), 8));
         // A claimed sub-authority count that reaches past AceSize.
         let long = [1u8, 15, 0, 0, 0, 0, 0, 5];
-        assert!(!sid_fits_in_ace(8 + 12, 8, &long));
-        assert!(sid_fits_in_ace(8 + 8 + 60, 8, &long));
+        assert!(!sid_fits_in_ace(&ace(&long), 8));
+        assert!(sid_fits_in_ace(&ace(&[&long[..], &[0u8; 60]].concat()), 8));
         // More sub-authorities than a SID can have, and a truncated header.
-        assert!(!sid_fits_in_ace(1000, 8, &[1u8, 16]));
-        assert!(!sid_fits_in_ace(1000, 8, &[1u8]));
-        assert!(!sid_fits_in_ace(1000, 8, &[]));
+        assert!(!sid_fits_in_ace(&ace(&[1u8, 16]), 8));
+        assert!(!sid_fits_in_ace(&ace(&[1u8]), 8));
+        assert!(!sid_fits_in_ace(&ace(&[]), 8));
+        assert!(!sid_fits_in_ace(&[], usize::MAX));
     }
 
     /// Makes `path` owned by a SID that is neither the current user nor a
@@ -226,6 +229,8 @@ mod windows {
             TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
         };
         use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        // SAFETY: plain Win32 calls with valid out-pointers and NUL-terminated
+        // wide strings that outlive them; `token` and `sid` are released below.
         unsafe {
             let mut token: HANDLE = std::ptr::null_mut();
             if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token) == 0 {
@@ -317,6 +322,17 @@ mod windows {
             eprintln!("skipped: cannot create a symbolic link");
             return;
         }
+        // The pre-check in `read_pointer_file` already refuses the link, so
+        // test the post-open checks directly on a handle to the link itself.
+        use std::os::windows::fs::OpenOptionsExt;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(crate::data_dir_trust::windows_dacl::FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&link)
+            .expect("open the link itself");
+        let err =
+            crate::data_dir_trust::windows_dacl::check_opened_pointer_file(&file).unwrap_err();
+        assert!(err.contains("symbolic link"), "{err}");
         let err = read_pointer_file(&link).unwrap_err();
         assert!(err.contains("symbolic link"), "{err}");
     }

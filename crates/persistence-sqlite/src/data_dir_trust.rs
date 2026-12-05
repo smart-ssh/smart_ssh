@@ -123,20 +123,7 @@ pub(crate) fn read_pointer_file(path: &Path) -> Result<Option<String>, String> {
         pointer_file_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)?;
     }
     #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        let meta = file
-            .metadata()
-            .map_err(|e| format!("cannot read the pointer file: {e}"))?;
-        if meta.file_attributes() & windows_dacl::FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return Err(REASON_POINTER_FILE_SYMLINK.to_owned());
-        }
-        if !meta.is_file() {
-            return Err(REASON_POINTER_FILE_NOT_REGULAR.to_owned());
-        }
-        windows_dacl::check_trusted_handle(&file)
-            .map_err(|r| r.replace("{what}", "the pointer file"))?;
-    }
+    windows_dacl::check_opened_pointer_file(&file)?;
     let mut content = String::new();
     file.read_to_string(&mut content)
         .map_err(|e| format!("cannot read the pointer file: {e}"))?;
@@ -266,28 +253,25 @@ pub(crate) mod windows_dacl {
         }
     }
 
-    /// Whether a SID starting at `sid_offset` inside an ACE of `ace_size`
-    /// bytes lies completely within the ACE. The length comes from the SID's
-    /// own sub-authority count, which sits at byte 1 of the SID; `sid_bytes`
-    /// holds what is available of the SID (at least its first two bytes are
-    /// needed to decide).
-    pub(crate) fn sid_fits_in_ace(ace_size: usize, sid_offset: usize, sid_bytes: &[u8]) -> bool {
-        let Some(&count) = sid_bytes.get(1) else {
+    /// Whether a SID starting at `sid_offset` lies completely within `ace`
+    /// (the whole ACE, `AceSize` bytes). The SID's own header (revision,
+    /// sub-authority count at byte 1) must be inside the ACE before its
+    /// length can be read; then the whole SID must fit.
+    pub(crate) fn sid_fits_in_ace(ace: &[u8], sid_offset: usize) -> bool {
+        let Some(header_end) = sid_offset.checked_add(2) else {
             return false;
         };
-        let count = usize::from(count);
+        if header_end > ace.len() {
+            return false;
+        }
+        let count = usize::from(ace[sid_offset + 1]);
         if count > SID_MAX_SUB_AUTHORITIES {
             return false;
         }
-        let Some(sid_len) = count
-            .checked_mul(SID_SUB_AUTHORITY_SIZE)
-            .and_then(|n| n.checked_add(SID_HEADER))
-        else {
-            return false;
-        };
+        let sid_len = SID_HEADER + count * SID_SUB_AUTHORITY_SIZE;
         sid_offset
             .checked_add(sid_len)
-            .is_some_and(|end| end <= ace_size)
+            .is_some_and(|end| end <= ace.len())
     }
 
     /// Frees the security descriptor returned by `GetNamedSecurityInfoW` /
@@ -384,8 +368,7 @@ pub(crate) mod windows_dacl {
         Ok(unsafe { EqualSid(owner, sid.0) } != 0)
     }
 
-    /// `{what}` in the error is replaced by the caller ("the data directory",
-    /// "the pointer file").
+    /// `{what}` in the error is replaced by the caller ("the data directory").
     pub(super) fn check_trusted_path(path: &Path) -> Result<(), String> {
         let wide: Vec<u16> = path
             .as_os_str()
@@ -415,6 +398,24 @@ pub(crate) mod windows_dacl {
         }
         let _guard = Descriptor(descriptor);
         judge(owner, dacl)
+    }
+
+    /// The checks on the opened pointer file: not a reparse point (any kind,
+    /// including cloud placeholders), a regular file, and owner and DACL
+    /// trusted. Takes the opened `File` so tests can hand it a link opened
+    /// with `FILE_FLAG_OPEN_REPARSE_POINT`.
+    pub(super) fn check_opened_pointer_file(file: &std::fs::File) -> Result<(), String> {
+        use std::os::windows::fs::MetadataExt;
+        let meta = file
+            .metadata()
+            .map_err(|e| format!("cannot read the pointer file: {e}"))?;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(super::REASON_POINTER_FILE_SYMLINK.to_owned());
+        }
+        if !meta.is_file() {
+            return Err(super::REASON_POINTER_FILE_NOT_REGULAR.to_owned());
+        }
+        check_trusted_handle(file).map_err(|r| r.replace("{what}", "the pointer file"))
     }
 
     /// Like [`check_trusted_path`], but reads owner and DACL from the opened
@@ -507,14 +508,9 @@ pub(crate) mod windows_dacl {
                 continue;
             }
             // A modifying allow ACE whose SID does not fit cannot be judged.
-            // The SID header (revision, count) must be inside the ACE before
-            // its length can be read; then the whole SID must fit.
-            if sid_offset + 2 > size {
-                return Err("cannot read the permissions of {what}".to_owned());
-            }
-            // SAFETY: `sid_offset + 2 <= size`, so two bytes are readable.
-            let header = unsafe { std::slice::from_raw_parts(ace.add(sid_offset), 2) };
-            if !sid_fits_in_ace(size, sid_offset, header) {
+            // SAFETY: `size` is the ACE's own `AceSize`, bytes of the ACL.
+            let ace_bytes = unsafe { std::slice::from_raw_parts(ace, size) };
+            if !sid_fits_in_ace(ace_bytes, sid_offset) {
                 return Err("cannot read the permissions of {what}".to_owned());
             }
             // SAFETY: the whole SID lies inside the ACE (checked above).
