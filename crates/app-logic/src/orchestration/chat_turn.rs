@@ -77,6 +77,10 @@ mod tests_usage;
 // Issue #833: every request is redacted by `RedactedContext::seal`.
 #[cfg(test)]
 mod tests_redacted_send;
+// Issue #1638: every request carries its purpose and the saved chat id.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_request_meta;
 
 /// Sicherheitsgrenze gegen eine KI, die in jeder Folgerunde erneut eine
 /// Aktion vorschlägt, die wieder ausgeführt/abgelehnt/blockiert wird — ohne
@@ -543,14 +547,37 @@ enum RoundOutcome {
 pub(crate) async fn seal_session_for_send(
     session: &Session,
     session_id: SessionId,
+    purpose: ssh_manager_core::ai::AiRequestPurpose,
     context: SessionContext,
 ) -> Result<RedactedContext, crate::chat_content_extension::SealError> {
     let sealer = crate::chat_content_extension::RegistrySealer {
         registry: &session.persistence.chat_content,
         session_id: session.extension_content_key(session_id).await,
     };
-    RedactedContext::seal(context, session.redactor.as_ref(), &sealer).await
+    // Issue #1638: metadata only; the saved chat id changes with "New Chat".
+    let meta = ssh_manager_core::ai::RequestMeta::new(
+        purpose,
+        *session.persistence.chat_session_id.lock().await,
+    );
+    RedactedContext::seal(context, meta, session.redactor.as_ref(), &sealer).await
 }
+
+/// [`seal_session_for_send`] for the three side calls of a session.
+macro_rules! seal_wrapper {
+    ($name:ident, $purpose:ident) => {
+        pub(crate) async fn $name(
+            session: &Session,
+            session_id: SessionId,
+            context: SessionContext,
+        ) -> Result<RedactedContext, crate::chat_content_extension::SealError> {
+            let purpose = ssh_manager_core::ai::AiRequestPurpose::$purpose;
+            seal_session_for_send(session, session_id, purpose, context).await
+        }
+    };
+}
+seal_wrapper!(seal_for_compaction, Compaction);
+seal_wrapper!(seal_for_title, SessionTitle);
+seal_wrapper!(seal_for_note, NoteSuggestion);
 
 /// Genau eine KI-Antwortrunde, s. [`RoundOutcome`].
 ///
@@ -598,13 +625,20 @@ async fn run_one_round(
     // `send()`-Aufruf, s. `reapply_redaction_for_send`-Doc-Kommentar.
     // Issue #505: extension parts are sealed here (limits, redaction,
     // fencing); a failure sends nothing.
-    let request_context = match seal_session_for_send(session, session_id, request_context).await {
-        Ok(context) => context,
-        Err(err) => {
-            emit_chat_error(emitter, session_id, err.message, Some(err.code));
-            return RoundOutcome::Finished;
-        }
+    let round = if check_for_empty_response {
+        ssh_manager_core::ai::ChatRound::First
+    } else {
+        ssh_manager_core::ai::ChatRound::FollowUp
     };
+    let purpose = ssh_manager_core::ai::AiRequestPurpose::ChatTurn(round);
+    let request_context =
+        match seal_session_for_send(session, session_id, purpose, request_context).await {
+            Ok(context) => context,
+            Err(err) => {
+                emit_chat_error(emitter, session_id, err.message, Some(err.code));
+                return RoundOutcome::Finished;
+            }
+        };
     let estimated_tokens =
         crate::compaction::estimate_request_tokens(request_context.as_session_context());
     if wait_before_main_send(session, session_id, emitter, estimated_tokens).await {
@@ -828,9 +862,7 @@ async fn run_one_round(
             // loop's stop conditions are unchanged, a usage event that comes
             // after the loop stopped is not reported.
             AiEvent::RequestUsage(usage) => {
-                session
-                    .report_ai_usage(crate::ai_usage::AiUsagePurpose::ChatTurn, usage)
-                    .await;
+                session.report_ai_usage(purpose.into(), usage).await;
             }
             AiEvent::Retrying {
                 attempt,

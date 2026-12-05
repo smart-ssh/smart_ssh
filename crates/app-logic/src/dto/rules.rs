@@ -388,3 +388,62 @@ pub struct SegmentRuleSuggestionsDto {
 }
 
 // --- Spec 0012: KI-generierte Dokumente ---------------------------------
+
+// --- Issue #1662: display layout of a command ------------------------------
+
+/// One line of `command_display_layout` (Spec 0002, section 4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub struct DisplayLineDto {
+    pub text: String,
+    /// `;`, `&&`, `||` or `&` after the line; absent for a newline.
+    pub operator: Option<String>,
+}
+
+/// Read-only display layout of `command`; `None` when it cannot be shown
+/// one command per line. Never part of a decision path.
+pub fn command_display_layout(command: &str) -> Option<Vec<DisplayLineDto>> {
+    ssh_manager_core::filter::display_layout(command).map(|lines| {
+        lines
+            .into_iter()
+            .map(|l| DisplayLineDto {
+                text: l.text,
+                operator: l.operator,
+            })
+            .collect()
+    })
+}
+
+#[cfg(test)]
+mod display_layout_tests {
+    use super::*;
+
+    #[test]
+    fn maps_lines_and_serializes_camel_case() {
+        let lines = command_display_layout("echo a; ls | wc -l").expect("layout");
+        assert_eq!(
+            lines,
+            vec![
+                DisplayLineDto {
+                    text: "echo a".into(),
+                    operator: Some(";".into())
+                },
+                DisplayLineDto {
+                    text: "ls | wc -l".into(),
+                    operator: None
+                },
+            ]
+        );
+        let json = serde_json::to_value(&lines).unwrap();
+        assert_eq!(json[0]["operator"], ";");
+        assert!(json[1]["operator"].is_null());
+    }
+
+    #[test]
+    fn none_for_single_or_unsplittable_commands() {
+        assert_eq!(command_display_layout("ls -l"), None);
+        assert_eq!(command_display_layout("bash -c \"a; b\""), None);
+        assert_eq!(command_display_layout(""), None);
+    }
+}
