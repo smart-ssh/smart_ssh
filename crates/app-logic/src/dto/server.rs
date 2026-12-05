@@ -29,7 +29,7 @@ pub fn is_local(id: ServerId) -> bool {
 /// Sicht auf einen [`Server`] für Liste und Bearbeiten-Formular (Spec
 /// 0007 Abschnitt 7 zunächst nur für die Liste eingeführt, Spec 0008
 /// Abschnitt 4 erweitert sie um die für das Formular nötigen Felder,
-/// inkl. `notes` — analog zu [`GroupDto`]s `notes`-Feld: ohne dieses
+/// inkl. `notes` — analog zu `GroupDto`s `notes`-Feld: ohne dieses
 /// Feld bräuchte das Server-Formular einen eigenen Befehl nur für die
 /// Notiz-Vorbefüllung, obwohl `get_server`/`list_servers` ohnehin schon
 /// die volle `Server`-Struktur lesen. **Kein** Secret-Inhalt — nur
@@ -290,7 +290,7 @@ impl From<&AuthMethod> for AuthMethodKind {
 }
 
 /// Vorschau bzw. Ergebnis von `delete_server` (Spec 0046, Fund 1 — analog
-/// zu [`DeleteGroupResult`]). `server` trägt bereits `authKind`/
+/// zu `DeleteGroupResult`). `server` trägt bereits `authKind`/
 /// `hasSudoPassword` (s. [`ServerDto::from_server`]), das Frontend kann
 /// daraus ableiten, welche Keychain-Secrets beim Löschen entfernt würden,
 /// ohne dass diese DTO die Secrets selbst benennen muss.
@@ -420,11 +420,11 @@ pub struct ServerInput {
     pub ai_injection_check_enabled: bool,
     /// Spec 0067, A2: Override für den `sftp-server`-Pfad im erhöhten
     /// Dateibrowser. Leer/fehlend = automatisch (s.
-    /// [`normalize_sftp_server_path`]).
+    /// `crate::server_paths::normalize_sftp_server_path`).
     #[serde(default)]
     pub sftp_server_path: Option<String>,
     /// Spec 0102: optionales Startverzeichnis. Leer/fehlend = nicht gesetzt
-    /// (s. [`normalize_start_directory_input`]).
+    /// (s. `crate::server_paths::normalize_start_directory_input`).
     #[serde(default)]
     pub start_directory: Option<String>,
     /// Issue #1194, Spec 0067 A5. Missing field = allowed.
@@ -437,7 +437,7 @@ fn default_elevation_allowed() -> bool {
 }
 
 /// Spec 0008, Abschnitt 4. `#[serde(tag = "kind", rename_all =
-/// "camelCase")]` (wie bei [`ActionUserDecision`]/[`HostKeyUserDecision`])
+/// "camelCase")]` (wie bei `ActionUserDecision`/`HostKeyUserDecision`)
 /// statt Serdes Standard-Außen-Tagging — ergibt z. B. `{"kind":
 /// "privateKey", "keyContent": "...", "passphrase": null}`, die
 /// natürliche Form für das TypeScript-Frontend, dieses Objekt selbst zu

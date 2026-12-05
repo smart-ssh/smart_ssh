@@ -104,7 +104,7 @@ pub async fn build_session_system_context(
 ) -> (crate::compaction::SystemContextParts, bool) {
     // Spec 0032: the local pseudo-server has no `servers` row, so
     // `get_server` would always fail for it and silently drop its notes
-    // (independent review, docs/adr/0026). A failed lookup is logged: it
+    // (docs/adr/0026). A failed lookup is logged: it
     // means security-relevant context vanishes from the prompt. Spec 0039,
     // section 3: sections stay separate so each is fenced on its own.
     let note_sections: Vec<(String, String)> = if crate::dto::is_local(*server_id) {
@@ -331,7 +331,7 @@ pub async fn build_session(
     // `resume`: the stored history MUST be loadable (Spec 0034, section 5,
     // point 1); a load failure is a hard error, not a fallback to an empty
     // history. The SSH connection is already up, so both error branches
-    // disconnect explicitly (independent review, Spec 0040, section 7).
+    // disconnect explicitly (Spec 0040, section 7).
     let (mut initial_history, chat_session_id, initial_summary) = if let Some(existing_id) = resume
     {
         let store = &state.chat_session_store;
@@ -379,7 +379,7 @@ pub async fn build_session(
                 None
             }
         };
-        // Deliberately NO round truncation here (spec-reviewer finding): it
+        // Deliberately NO round truncation here: it
         // would cut every resumed session to the last rounds regardless of
         // the token budget, and `history_contains_untrusted_content` below
         // could miss earlier injected content. `compact_for_send` runs
