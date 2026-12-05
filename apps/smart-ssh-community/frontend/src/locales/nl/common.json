@@ -1003,6 +1003,7 @@
       "quit": "Afsluiten",
       "startOver": "Opnieuw beginnen",
       "generateNewKey": "Een nieuwe sleutel genereren",
+      "convertAndContinue": "Converteren en doorgaan",
       "continueWithoutMigration": "Doorgaan zonder over te nemen",
       "setUpMasterPassword": "Hoofdwachtwoord instellen",
       "confirm": "Ja, doorgaan",
