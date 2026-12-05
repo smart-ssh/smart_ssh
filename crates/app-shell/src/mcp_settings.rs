@@ -196,7 +196,7 @@ async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServer
     Ok(McpServerSettingsDto {
         enabled,
         // `/mcp` — der tatsächliche Streamable-HTTP-Pfad, s.
-        // `mcp_server::config::serve`s `nest_service("/mcp", ...)`. Ohne
+        // `mcp_server::config::serve_with_limits`s `nest_service("/mcp", ...)`. Ohne
         // diesen Suffix wäre der angezeigte Wert nicht direkt in eine
         // externe Client-Konfiguration einsetzbar.
         endpoint: format!(
@@ -386,9 +386,14 @@ mod tests {
             }
         }
 
-        let mcp = Arc::new(McpState::default());
-        // An authenticated request whose body never completes keeps the
-        // graceful shutdown pending until the grace period ends.
+        // The token is known to the test, so the stalled request below passes
+        // authentication and keeps the graceful shutdown pending until the
+        // grace period ends (an unauthenticated one would be answered
+        // with 401 and the shutdown would be instant).
+        let mcp = Arc::new(McpState {
+            token: mcp_server::SharedToken::new("tok"),
+            ..McpState::default()
+        });
         let limits = mcp_server::ListenerLimits {
             header_read_timeout: Duration::from_secs(300),
             max_connections: 4,

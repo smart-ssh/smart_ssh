@@ -10,10 +10,6 @@ use mcp_server::{
     ActionOutcome, ListenerLimits, LookupError, McpBackend, McpServerConfig, ServerSummary,
     SharedToken,
 };
-use rmcp::model::{ClientCapabilities, ClientConfig, Implementation};
-use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
-use rmcp::transport::StreamableHttpClientTransport;
-use rmcp::ServiceExt;
 use ssh_manager_core::profiles::AiAction;
 use ssh_manager_core::shared::ServerId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -122,19 +118,30 @@ async fn test_partial_request_head_is_disconnected_after_header_timeout() {
 #[tokio::test]
 async fn test_connection_over_limit_is_closed_and_slots_free_after_timeout() {
     const N: usize = 3;
-    let (handle, addr) = start(limits(N)).await;
+    // Header timeout far above the assertions below: only the connection
+    // limit can close connection N+1 quickly.
+    let (handle, addr) = start(ListenerLimits {
+        header_read_timeout: Duration::from_secs(120),
+        ..limits(N)
+    })
+    .await;
     let mut held = Vec::new();
     for _ in 0..N {
         held.push(stalled(addr).await);
     }
-    // Connection N+1 is closed straight away, long before the header timeout.
     let mut extra = TcpStream::connect(addr).await.expect("connect");
     let started = tokio::time::Instant::now();
     let received = read_until_closed(&mut extra).await;
     assert!(received.is_empty());
     assert!(started.elapsed() < Duration::from_secs(5));
+    handle.shutdown().await;
 
-    // The stalled ones time out; then an authenticated request succeeds.
+    // Slots are freed once the stalled connections time out.
+    let (handle, addr) = start(limits(N)).await;
+    let mut held = Vec::new();
+    for _ in 0..N {
+        held.push(stalled(addr).await);
+    }
     for stream in &mut held {
         read_until_closed(stream).await;
     }
@@ -145,23 +152,46 @@ async fn test_connection_over_limit_is_closed_and_slots_free_after_timeout() {
 #[tokio::test]
 async fn test_open_response_stream_survives_header_timeout() {
     let (handle, addr) = start(limits(8)).await;
-    let transport = StreamableHttpClientTransport::from_config(
-        StreamableHttpClientTransportConfig::with_uri(format!("http://{addr}/mcp"))
-            .auth_header(TOKEN),
-    );
-    let client = ClientConfig::new(
-        ClientCapabilities::default(),
-        Implementation::new("limits-test", "0.0.1"),
-    )
-    .serve(transport)
-    .await
-    .expect("initialize");
-    tokio::time::sleep(HEADER_TIMEOUT * 4).await;
-    client
-        .list_tools(Default::default())
+    let http = reqwest::Client::new();
+    let init = http
+        .post(format!("http://{addr}/mcp"))
+        .bearer_auth(TOKEN)
+        .header("Accept", "application/json, text/event-stream")
+        .json(&serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                       "clientInfo": {"name": "t", "version": "0"}}
+        }))
+        .send()
         .await
-        .expect("session still works after the header timeout");
-    drop(client);
+        .expect("initialize");
+    let session = init
+        .headers()
+        .get("mcp-session-id")
+        .expect("session id")
+        .to_str()
+        .expect("ascii")
+        .to_owned();
+    drop(init);
+    let mut stream = http
+        .get(format!("http://{addr}/mcp"))
+        .bearer_auth(TOKEN)
+        .header("Accept", "text/event-stream")
+        .header("Mcp-Session-Id", &session)
+        .send()
+        .await
+        .expect("open stream");
+    assert!(stream.status().is_success(), "{}", stream.status());
+    // The stream connection itself must still be open after the header
+    // timeout: a read either yields data or stays pending, never EOF/error.
+    let end = tokio::time::Instant::now() + HEADER_TIMEOUT * 4;
+    while tokio::time::Instant::now() < end {
+        match tokio::time::timeout(Duration::from_millis(100), stream.chunk()).await {
+            Err(_) => {}
+            Ok(Ok(Some(_))) => {}
+            Ok(other) => panic!("stream was closed: {other:?}"),
+        }
+    }
     handle.shutdown().await;
 }
 
