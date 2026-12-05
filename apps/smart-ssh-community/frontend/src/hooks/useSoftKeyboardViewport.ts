@@ -3,6 +3,7 @@
 // the cursor line stays visible; closing the keyboard restores full height.
 import { useEffect } from "react";
 
+/** While `active` and the keyboard covers more than 80 px, sets `--app-vh` on the root; removed on cleanup. */
 export function useSoftKeyboardViewport(active: boolean): void {
   useEffect(() => {
     const vv = typeof window !== "undefined" ? window.visualViewport : null;

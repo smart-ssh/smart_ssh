@@ -5,6 +5,7 @@ import { authKindLabels } from "./serverFormModel";
 
 interface Props {
   del: ServerDeleteState;
+  /** Called once the leftover-secrets notice is dismissed (the server is gone). */
   onDeleted: () => void;
 }
 
@@ -102,12 +103,11 @@ export function DeleteServerSection({ del, onDeleted }: Props) {
                       ))}
                     </ul>
                   )}
-                  {/* spec-reviewer-Fund (Review dieses Schritts): die Vorschau
-                   * oben deckt nur Secrets/Jump-Host ab (Spec 0046, Fund 1) —
-                   * ohne diesen Hinweis läse sich "keine Secrets, keine
-                   * anderen Server betroffen" wie "löschen ist folgenlos",
-                   * obwohl Chat-Historie/Notizen/Tags dieses Servers beim
-                   * Löschen unwiderruflich mitverschwinden (`ON DELETE
+                  {/* The preview above covers only secrets and jump hosts
+                   * (Spec 0046, finding 1). Without this line "no secrets, no
+                   * other servers affected" would read as "deleting has no
+                   * consequences", although the chat history, notes and tags
+                   * of this server vanish irrevocably with it (`ON DELETE
                    * CASCADE`, Spec 0034/0008). */}
                   <p className="mb-2 text-danger-fg-softer">{t("serverForm.deleteAlwaysRemovesHistory")}</p>
                   <div className="flex gap-2">

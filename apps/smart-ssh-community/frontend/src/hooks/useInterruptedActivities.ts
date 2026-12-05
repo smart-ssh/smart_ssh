@@ -36,6 +36,7 @@ function subscribe(listener: Listener) {
 
 const getSnapshot = () => rows;
 
+/** Interrupted activities of the previous run (loaded once per window on first subscribe). */
 export function useInterruptedActivities(): InterruptedRow[] {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

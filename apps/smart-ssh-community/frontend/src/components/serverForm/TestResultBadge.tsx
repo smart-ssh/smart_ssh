@@ -3,9 +3,10 @@ import { Badge, Icon, type BadgeTone } from "../ui";
 import { translateErrorCode } from "../../api/errorCodes";
 import type { ConnectStepRecord, TestConnectionResult } from "../../api/types";
 
-// Spec 0069, Teil A5, Test 20: exportiert (statt modulprivat), damit sich
-// die code->Übersetzung ohne einen vollständigen `ServerForm`-Render
-// testen lässt.
+/** Badge for the outcome of a connection test (shown in the form and in the
+ * test dialog). A `networkError` with a known error code shows the translated
+ * message (Spec 0069, A5); a successful result shows the summed step duration
+ * when `steps` carries measurements. */
 export function TestResultBadge({ result }: { result: TestConnectionResult & { steps?: ConnectStepRecord[] } }) {
   const { t } = useTranslation();
   let tone: BadgeTone = "danger";
@@ -39,8 +40,7 @@ export function TestResultBadge({ result }: { result: TestConnectionResult & { s
       text = t("serverForm.testResult.hostKeyMismatch");
       break;
     case "networkError":
-      // Spec 0069, Teil A5: bekannter Code → übersetzte Meldung; ohne
-      // Code → wie bisher der rohe Backend-Text.
+      // Known code: translated message; without a code the raw backend text.
       text = translateErrorCode(
         t,
         result.code,

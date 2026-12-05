@@ -167,6 +167,8 @@ const CONNECTED_FIELDS: Pick<SessionTab, "phase" | "attemptId" | "progress" | "f
   failure: null,
 };
 
+/** Open session tabs, the active one and the actions on them (connect, retry,
+ * close, switch). */
 export function useSessionTabs() {
   const { t: translate } = useTranslation();
   const [tabs, setTabs] = useState<SessionTab[]>([]);
@@ -174,9 +176,6 @@ export function useSessionTabs() {
   // "keine Tabs offen" — beides ist gleichzeitig möglich (Tabs bleiben im
   // Hintergrund offen, während der Nutzer einen weiteren Server sucht).
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  // Zuletzt gerenderter Tab-Stand für Callbacks, die erst nach einem `await`
-  // weiterlaufen (`requestCloseTab`) und sonst einen veralteten `tabs`-Wert
-  // aus ihrer Closure lesen würden.
   // Ids of the local pseudo-server(s), from the server list (marker colour only).
   const [localServerIds, setLocalServerIds] = useState<ReadonlySet<string>>(new Set());
   // Server ids seen in the last successful list; a tab for an id outside it
@@ -221,6 +220,9 @@ export function useSessionTabs() {
     () => (localServerIds.size === 0 ? tabs : tabs.map((x) => (localServerIds.has(x.serverId) ? { ...x, isLocal: true } : x))),
     [tabs, localServerIds],
   );
+  // Zuletzt gerenderter Tab-Stand für Callbacks, die erst nach einem `await`
+  // weiterlaufen (`requestCloseTab`) und sonst einen veralteten `tabs`-Wert
+  // aus ihrer Closure lesen würden.
   const tabsRef = useRef(tabs);
   useEffect(() => {
     tabsRef.current = tabs;
@@ -391,9 +393,8 @@ export function useSessionTabs() {
     };
   }, []);
 
-  /** Neuer Tab nach erfolgreichem `connect()` (`ServerList`) — Aufrufer hat
-   * bereits geprüft, dass für `serverId` noch kein Tab existiert
-   * (`findExistingSessionId`). */
+  /** Adds a connected user tab for an already established session and
+   * focuses it; a no-op for the tab list if `sessionId` is already open. */
   const openTab = (sessionId: string, serverId: string, serverName: string) => {
     setTabs((prev) => {
       if (prev.some((t) => t.sessionId === sessionId)) return prev;

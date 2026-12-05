@@ -49,9 +49,9 @@ export function LocalServerForm({ loaded, model, tabs, error, setError, onSaved,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- auto-focus once per loaded server, guarded by a ref
   }, [loaded.id]);
-  // Spec 0058, Teil 1 (Etappe 5): derselbe Hinweis wie `NotesPanel`, hier
-  // für den lokalen Pseudo-Server separat nachgebaut (der `NotesPanel`
-  // nicht verwendet, s. Kommentar am lokalen Zweig unten).
+  // Spec 0058, part 1: the same large-note hint as `NotesPanel`, rebuilt here
+  // because the local pseudo-server's notes use their own editor and Save
+  // button (`updateLocalServerNotes`) instead of `NotesPanel`.
   const [largeLocalNoteThreshold, setLargeLocalNoteThreshold] = useState<number | null>(null);
   const [localShrink, setLocalShrink] = useState<{ requesting: boolean; error: string | null }>({
     requesting: false,
@@ -102,7 +102,6 @@ export function LocalServerForm({ loaded, model, tabs, error, setError, onSaved,
       setSavingLocal((prev) => ({ ...prev, notes: false }));
     }
   };
-
 
   return (
     <div className="max-w-2xl space-y-6 p-4" onChange={() => markDirty()}>

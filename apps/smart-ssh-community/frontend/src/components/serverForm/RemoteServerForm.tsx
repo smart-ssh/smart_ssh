@@ -41,12 +41,14 @@ interface Props {
   onSaved: () => void;
   onDeleted: () => void;
   onConnect?: (serverId: string) => void;
-  /** Issue #1620: copies the saved server; not offered without it. */
+  /** Copies the saved server; the Duplicate button is not offered without it. */
   onDuplicate?: (serverId: string) => void;
   autoFocusNotes: boolean;
 }
 
-/** A remote server (new or saved): all tabs plus the extension tabs. */
+/** A remote server (new or saved): all tabs plus the extension tabs. Owns
+ * submit/save, including the key-import prompt flow, and the dialogs for the
+ * connection test and host-key trust. */
 export function RemoteServerForm({
   serverId,
   allGroups,
@@ -81,6 +83,8 @@ export function RemoteServerForm({
     ? null
     : t(`serverForm.startDirectoryInvalid.${startDirectoryCheck.reason}`);
 
+  /** Validates all tabs (jumping to the first invalid one), asks the key-import
+   * question when needed, otherwise saves. */
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const invalid = collectInvalidTabs();
@@ -93,8 +97,8 @@ export function RemoteServerForm({
       tabs.requestReportValidity();
       return;
     }
-    // Issue #667: a key-file server that is new or whose path changed asks
-    // once whether to import the key or keep using the file path.
+    // A key-file server that is new or whose path changed asks once whether
+    // to import the key or keep using the file path.
     if (
       auth.kind === "identityFile" &&
       auth.path.trim() !== "" &&
@@ -161,12 +165,10 @@ export function RemoteServerForm({
     if (!serverId) return;
     setError(null);
     await clearSudoPassword((err) => {
-      // Spec 0071, A17 (spec-reviewer-Fund): Der generische
-      // KEYCHAIN_UNAVAILABLE-Text spricht von „speichern oder lesen" — das
-      // Entscheidende auf diesem Pfad sagt er nicht. Der Nutzer muss
-      // wissen, dass das Passwort weiter im Schlüsselbund liegt und beim
-      // nächsten `sudo` erneut eingespeist wird; genau das ist die
-      // Begründung, aus der A17 diesen Fall überhaupt scheitern lässt.
+      // Spec 0071, A17: the generic KEYCHAIN_UNAVAILABLE text talks about
+      // "saving or reading" and omits what matters here: the password stays
+      // in the keychain and is injected again at the next `sudo`. Hence the
+      // dedicated prefix.
       setError(t("serverForm.removeSudoPasswordFailed") + " " + commandErrorText(t, err));
     });
   };
@@ -183,8 +185,6 @@ export function RemoteServerForm({
       setPreview((prev) => ({ ...prev, loading: false }));
     }
   };
-
-  // Spec 0032, Abschnitt 3/5: host/port/username/auth/jump-host sind für
 
   const narrow = useIsNarrow();
   const showConnect = !isCreate && !!serverId && !!loaded && !!onConnect;

@@ -17,10 +17,9 @@ export function useServerDelete({ serverId, setError, onDeleted }: Options) {
   const { t } = useTranslation();
   const [deleting, setDeleting] = useState(false);
   const [deletePreview, setDeletePreview] = useState<DeleteServerResult | null>(null);
-  // Spec 0071, A17: Der Server ist gelöscht, aber mindestens ein Secret
-  // konnte nicht aus dem Schlüsselbund entfernt werden. Die Einträge sind
-  // jetzt verwaist (die Server-ID gibt es nicht mehr) — das muss der
-  // Nutzer erfahren, bevor die Maske zugeht.
+  // Spec 0071, A17: the server is deleted, but at least one secret could not
+  // be removed from the keychain. The entries are now orphaned (the server id
+  // no longer exists); the user must learn that before the form closes.
   const [secretsLeftBehind, setSecretsLeftBehind] = useState<string[] | null>(null);
 
   const handleDeleteClick = async () => {
@@ -39,9 +38,8 @@ export function useServerDelete({ serverId, setError, onDeleted }: Options) {
     setError(null);
     try {
       const result = await deleteServer(serverId, true);
-      // Spec 0071, A17: Das Löschen ist bewusst durchgelaufen. Gab es
-      // Rückstände, nicht stillschweigend schließen — sonst wäre das
-      // genau das falsche Erfolgssignal, das die X6-Korrektur meint.
+      // Spec 0071, A17: with leftovers, do not close silently — that would
+      // signal a clean success; `onDeleted` is only called without them.
       if (result.secretsLeftBehind.length > 0) {
         setDeletePreview(null);
         setSecretsLeftBehind(result.secretsLeftBehind);
