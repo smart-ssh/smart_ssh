@@ -614,6 +614,8 @@
     "SSH_AUTH_FAILED": "Accesso rifiutato. Verifichi nome utente e password o chiave nelle impostazioni del server.",
     "SSH_HOST_KEY_REJECTED": "Chiave host rifiutata",
     "SSH_CHANNEL_ERROR": "Errore del canale",
+    "SSH_SHELL_UNAVAILABLE": "Il server non offre una shell interattiva per questo accesso.",
+    "SSH_EXEC_UNAVAILABLE": "Il server non consente di eseguire comandi con questo accesso.",
     "SSH_TIMEOUT": "Il server non risponde. Verifichi indirizzo, porta e firewall, poi si connetta di nuovo.",
     "SSH_JUMP_HOST_CYCLE": "Rilevata catena ciclica di jump host",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Risoluzione delle credenziali non riuscita",

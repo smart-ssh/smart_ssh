@@ -612,6 +612,8 @@
     "SSH_AUTH_FAILED": "Anmeldung abgelehnt. Benutzername und Passwort bzw. Schlüssel in den Server-Einstellungen prüfen.",
     "SSH_HOST_KEY_REJECTED": "Host-Key abgelehnt",
     "SSH_CHANNEL_ERROR": "Verbindungskanal-Fehler",
+    "SSH_SHELL_UNAVAILABLE": "Der Server bietet für diese Anmeldung keine interaktive Shell an.",
+    "SSH_EXEC_UNAVAILABLE": "Der Server erlaubt für diese Anmeldung keine Befehlsausführung.",
     "SSH_TIMEOUT": "Der Server antwortet nicht. Adresse, Port und Firewall prüfen und erneut verbinden.",
     "SSH_JUMP_HOST_CYCLE": "Zyklische Jump-Host-Kette erkannt",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Zugangsdaten konnten nicht aufgelöst werden",

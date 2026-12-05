@@ -610,6 +610,8 @@
     "SSH_AUTH_FAILED": "Đăng nhập bị từ chối. Kiểm tra tên người dùng và mật khẩu hoặc khóa trong cài đặt máy chủ.",
     "SSH_HOST_KEY_REJECTED": "Khóa máy chủ bị từ chối",
     "SSH_CHANNEL_ERROR": "Lỗi kênh",
+    "SSH_SHELL_UNAVAILABLE": "Máy chủ không cung cấp shell tương tác cho lần đăng nhập này.",
+    "SSH_EXEC_UNAVAILABLE": "Máy chủ không cho phép chạy lệnh với lần đăng nhập này.",
     "SSH_TIMEOUT": "Máy chủ không phản hồi. Kiểm tra địa chỉ, cổng và tường lửa, rồi kết nối lại.",
     "SSH_JUMP_HOST_CYCLE": "Phát hiện chuỗi máy chủ trung chuyển lặp vòng",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Không thể xác định thông tin xác thực",

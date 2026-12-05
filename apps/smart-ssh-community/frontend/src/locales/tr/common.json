@@ -612,6 +612,8 @@
     "SSH_AUTH_FAILED": "Oturum açma reddedildi. Sunucu ayarlarında kullanıcı adını ve parolayı ya da anahtarı denetleyin.",
     "SSH_HOST_KEY_REJECTED": "Ana makine anahtarı reddedildi",
     "SSH_CHANNEL_ERROR": "Kanal hatası",
+    "SSH_SHELL_UNAVAILABLE": "Sunucu bu oturum için etkileşimli bir kabuk sunmuyor.",
+    "SSH_EXEC_UNAVAILABLE": "Sunucu bu oturum için komut çalıştırmaya izin vermiyor.",
     "SSH_TIMEOUT": "Sunucu yanıt vermiyor. Adresi, bağlantı noktasını ve güvenlik duvarını denetleyin, sonra yeniden bağlanın.",
     "SSH_JUMP_HOST_CYCLE": "Döngüsel atlama sunucusu zinciri algılandı",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Kimlik bilgileri çözümlenemedi",

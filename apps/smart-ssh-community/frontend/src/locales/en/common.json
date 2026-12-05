@@ -612,6 +612,8 @@
     "SSH_AUTH_FAILED": "Login rejected. Check the user name and password or key in the server settings.",
     "SSH_HOST_KEY_REJECTED": "Host key rejected",
     "SSH_CHANNEL_ERROR": "Channel error",
+    "SSH_SHELL_UNAVAILABLE": "The server does not offer an interactive shell for this login.",
+    "SSH_EXEC_UNAVAILABLE": "The server does not allow running commands for this login.",
     "SSH_TIMEOUT": "The server isn't responding. Check address, port and firewall, then connect again.",
     "SSH_JUMP_HOST_CYCLE": "Cyclic jump host chain detected",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Failed to resolve credentials",

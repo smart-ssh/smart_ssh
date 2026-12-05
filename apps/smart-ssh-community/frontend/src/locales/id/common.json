@@ -610,6 +610,8 @@
     "SSH_AUTH_FAILED": "Login ditolak. Periksa nama pengguna dan kata sandi atau kunci di pengaturan server.",
     "SSH_HOST_KEY_REJECTED": "Kunci host ditolak",
     "SSH_CHANNEL_ERROR": "Kesalahan kanal",
+    "SSH_SHELL_UNAVAILABLE": "Server tidak menyediakan shell interaktif untuk login ini.",
+    "SSH_EXEC_UNAVAILABLE": "Server tidak mengizinkan menjalankan perintah untuk login ini.",
     "SSH_TIMEOUT": "Server tidak merespons. Periksa alamat, port, dan firewall, lalu hubungkan lagi.",
     "SSH_JUMP_HOST_CYCLE": "Rantai jump host siklik terdeteksi",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Gagal menyelesaikan kredensial",

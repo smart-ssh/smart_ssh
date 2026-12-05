@@ -614,6 +614,8 @@
     "SSH_AUTH_FAILED": "Inicio de sesión rechazado. Compruebe el usuario y la contraseña o la clave en los ajustes del servidor.",
     "SSH_HOST_KEY_REJECTED": "Clave de host rechazada",
     "SSH_CHANNEL_ERROR": "Error de canal",
+    "SSH_SHELL_UNAVAILABLE": "El servidor no ofrece un shell interactivo para este inicio de sesión.",
+    "SSH_EXEC_UNAVAILABLE": "El servidor no permite ejecutar comandos con este inicio de sesión.",
     "SSH_TIMEOUT": "El servidor no responde. Compruebe la dirección, el puerto y el cortafuegos y vuelva a conectar.",
     "SSH_JUMP_HOST_CYCLE": "Se detectó una cadena cíclica de hosts de salto",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Error al resolver las credenciales",

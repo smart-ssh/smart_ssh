@@ -612,6 +612,8 @@
     "SSH_AUTH_FAILED": "A bejelentkezés elutasítva. Ellenőrizze a felhasználónevet és a jelszót vagy kulcsot a szerverbeállításokban.",
     "SSH_HOST_KEY_REJECTED": "A gazdakulcs elutasítva",
     "SSH_CHANNEL_ERROR": "Csatornahiba",
+    "SSH_SHELL_UNAVAILABLE": "A szerver ehhez a bejelentkezéshez nem kínál interaktív shellt.",
+    "SSH_EXEC_UNAVAILABLE": "A szerver ehhez a bejelentkezéshez nem engedélyezi a parancsok futtatását.",
     "SSH_TIMEOUT": "A szerver nem válaszol. Ellenőrizze a címet, a portot és a tűzfalat, majd csatlakozzon újra.",
     "SSH_JUMP_HOST_CYCLE": "Körkörös ugrógép-lánc észlelve",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "A hitelesítő adatok feloldása sikertelen",

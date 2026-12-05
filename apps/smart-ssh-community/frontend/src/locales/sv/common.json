@@ -612,6 +612,8 @@
     "SSH_AUTH_FAILED": "Inloggningen avvisades. Kontrollera användarnamn och lösenord eller nyckel i serverinställningarna.",
     "SSH_HOST_KEY_REJECTED": "Värdnyckeln avvisades",
     "SSH_CHANNEL_ERROR": "Kanalfel",
+    "SSH_SHELL_UNAVAILABLE": "Servern erbjuder inget interaktivt skal för den här inloggningen.",
+    "SSH_EXEC_UNAVAILABLE": "Servern tillåter inte att köra kommandon för den här inloggningen.",
     "SSH_TIMEOUT": "Servern svarar inte. Kontrollera adress, port och brandvägg och anslut sedan igen.",
     "SSH_JUMP_HOST_CYCLE": "Cirkulär hoppvärdskedja upptäcktes",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Det gick inte att lösa upp inloggningsuppgifterna",
