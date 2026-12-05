@@ -114,9 +114,11 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    Chat-Ergebnis. Beim regulären Schreiben ist die Kopie durch die Dateigröße
    vor dem Schreiben begrenzt: Liefert die Datei mehr Bytes (gewachsen, Endlos-Spezialdatei),
    scheitert die Aktion, die Zieldatei bleibt unverändert und eine
-   angefangene Sicherungskopie wird entfernt. Ändert sich die Datei während
-   des Kopierens (Größe oder Änderungszeit), oder lässt sich ihr Zustand
-   danach nicht erneut abfragen, scheitert die Aktion ebenso.
+   angefangene Sicherungskopie wird entfernt. Ebenfalls beim regulären
+   Schreiben gilt: Ändert sich die Datei während des Kopierens (Größe oder
+   Änderungszeit), oder lässt sich ihr Zustand vor oder nach dem Kopieren
+   nicht abfragen, scheitert die Aktion ebenso. Eine Änderung, die weder
+   Größe noch Änderungszeit (sekundengenau) verändert, wird nicht erkannt.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 
@@ -142,7 +144,8 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Modus, eine neue bekommt 0644.
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
    (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre.
-   Diese Sudo-Kopie ist nicht größenbegrenzt; nur der SHA-256-Wert „vorher“
+   Diese Sudo-Kopie ist nicht größenbegrenzt und prüft nicht, ob sich die
+   Datei währenddessen ändert; nur der SHA-256-Wert „vorher“
    ist begrenzt und fehlt bei einer Datei, die größer ist als ihre
    Größenabfrage meldet.
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),

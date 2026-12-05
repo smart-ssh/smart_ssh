@@ -1,2 +1,2 @@
 ### Fixed
-- A file that changes while its backup is being made no longer produces a mixed backup; the write fails and the file is left untouched.
+- A write fails instead of keeping a mixed backup when the file's size or modification time changes while its backup is being made.

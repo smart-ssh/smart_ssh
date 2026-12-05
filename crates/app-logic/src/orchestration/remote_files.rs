@@ -348,21 +348,21 @@ fn backup_path_for(path: &str) -> String {
 
 /// Copies `path` to `backup` in chunks of [`OLD_CONTENT_CHUNK_BYTES`] and
 /// returns the SHA-256 (hex) of the bytes copied. The copy is bounded by
-/// `size` (the `stat` size of `path`): a file that yields more bytes (grew,
-/// endless special file) fails the copy instead of filling the server's disk.
-/// `read_range` reopens the file for every chunk, so the source is `stat`ed
-/// before and after the copy: a changed size or modification time (the file
-/// was replaced or written meanwhile) or a failing `stat` fails the copy.
+/// the size `stat` reports before the copy: a file that yields more bytes
+/// (grew, endless special file) fails the copy instead of filling the
+/// server's disk. `read_range` reopens the file for every chunk, so the source
+/// is `stat`ed before and after the copy: a changed size or modification time
+/// (the file was replaced or written meanwhile) or a failing `stat` fails the
+/// copy.
 /// Any read or write error aborts the copy; a partial backup is removed
 /// best-effort so it is never mistaken for a complete one.
 async fn copy_to_backup(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     backup: &str,
-    size: u64,
 ) -> Result<String, SshError> {
     let mut created = false;
-    let result = copy_to_backup_inner(sftp, path, backup, size, &mut created).await;
+    let result = copy_to_backup_inner(sftp, path, backup, &mut created).await;
     if result.is_err() && created {
         // Best effort: the original error is what the caller needs.
         let _ = sftp.remove(backup).await;
@@ -374,11 +374,11 @@ async fn copy_to_backup_inner(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     backup: &str,
-    size: u64,
     created: &mut bool,
 ) -> Result<String, SshError> {
     use sha2::{Digest, Sha256};
     let before = sftp.stat(path).await?;
+    let size = before.size;
     let mut hasher = Sha256::new();
     let mut offset: u64 = 0;
     loop {
@@ -459,7 +459,6 @@ async fn write_via_sftp_with_backup(
     path: &str,
     content: &str,
     existed: bool,
-    old_size: Option<u64>,
 ) -> Result<WriteDone, SshError> {
     let backup_path = if existed {
         Some(backup_path_for(path))
@@ -471,7 +470,7 @@ async fn write_via_sftp_with_backup(
     if let Some(backup) = &backup_path {
         let mut guard = session.lock_sftp().await;
         let sftp = guard.sftp_or_err()?;
-        sha256_before = Some(copy_to_backup(sftp, path, backup, old_size.unwrap_or(0)).await?);
+        sha256_before = Some(copy_to_backup(sftp, path, backup).await?);
     }
 
     let mut guard = session.lock_sftp().await;
@@ -678,8 +677,7 @@ pub(crate) async fn execute_write_remote_file(
         }
     };
 
-    let regular =
-        write_via_sftp_with_backup(session, &path, wire_content, existed, bytes_before).await;
+    let regular = write_via_sftp_with_backup(session, &path, wire_content, existed).await;
 
     let (done, used_sudo_password) = match regular {
         Ok(done) => (done, false),

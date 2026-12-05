@@ -63,8 +63,9 @@ struct Inner {
     read_range_budget: HashMap<String, usize>,
     write_range_fails_containing: Option<String>,
     /// Path -> (number of `read_range` calls served first, replacement
-    /// content): simulates the file being replaced during a chunked read.
-    replace_after_reads: HashMap<String, (usize, Vec<u8>)>,
+    /// content, keep the old modification time): simulates the file being
+    /// replaced during a chunked read.
+    replace_after_reads: HashMap<String, (usize, Vec<u8>, bool)>,
     /// Path -> number of `stat` calls that still succeed.
     stat_budget: HashMap<String, usize>,
     /// Issue #625: Quellpfade, bei denen `rename` scheitern soll.
@@ -147,7 +148,21 @@ impl MockSftpSession {
     ) -> Self {
         lock_tolerating_poison(&self.inner)
             .replace_after_reads
-            .insert(path.into(), (n, content.into()));
+            .insert(path.into(), (n, content.into(), false));
+        self
+    }
+
+    /// Like [`Self::with_replacement_after_reads`], but the modification time
+    /// stays as it was, so only the size can reveal the change.
+    pub fn with_same_mtime_replacement_after_reads(
+        self,
+        path: impl Into<String>,
+        n: usize,
+        content: impl Into<Vec<u8>>,
+    ) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .replace_after_reads
+            .insert(path.into(), (n, content.into(), true));
         self
     }
 
@@ -378,15 +393,21 @@ impl SftpSession for MockSftpSession {
     ) -> Result<Vec<u8>, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("read_range {path}"));
-        if let Some((remaining, _)) = inner.replace_after_reads.get_mut(path) {
+        if let Some((remaining, _, _)) = inner.replace_after_reads.get_mut(path) {
             if *remaining == 0 {
-                let (_, content) = inner.replace_after_reads.remove(path).expect("present");
+                let (_, content, keep_mtime) =
+                    inner.replace_after_reads.remove(path).expect("present");
+                let modified = if keep_mtime {
+                    inner.files.get(path).and_then(|f| f.modified)
+                } else {
+                    Some(Utc::now() + chrono::Duration::seconds(5))
+                };
                 inner.files.insert(
                     path.to_string(),
                     MockFile {
                         content,
                         permissions: 0o644,
-                        modified: Some(Utc::now() + chrono::Duration::seconds(5)),
+                        modified,
                     },
                 );
             } else {

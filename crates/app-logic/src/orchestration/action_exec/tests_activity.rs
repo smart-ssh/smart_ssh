@@ -1404,7 +1404,7 @@ async fn test_backup_fails_when_the_source_size_changes_during_the_copy() {
     let path = "/home/deploy/shrinking.bin";
     let sftp = MockSftpSession::new()
         .with_file(path, vec![1u8; 2 * 256 * 1024])
-        .with_replacement_after_reads(path, 1, vec![2u8; 10]);
+        .with_same_mtime_replacement_after_reads(path, 1, vec![2u8; 10]);
     run_confirmed_write(&sftp, path).await;
     assert_failed_backup_left_nothing(&sftp);
 }
