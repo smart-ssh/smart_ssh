@@ -22,6 +22,7 @@
 mod classifier;
 mod patterns;
 mod sftp_word_check;
+mod sql_statement;
 mod types;
 mod wrapper_state;
 
@@ -33,6 +34,8 @@ mod property_tests;
 
 #[cfg(test)]
 mod tests_chaining;
+#[cfg(test)]
+mod tests_destructive_families;
 #[cfg(test)]
 mod tests_sftp_server_args;
 #[cfg(test)]

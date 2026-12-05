@@ -77,7 +77,20 @@ werden.
 
 **Beispiele Server-Risiko.** Rot: `rm -rf *`, `dd if=* of=/dev/*`, `mkfs*`,
 Fork-Bomb, `shutdown*`/`reboot*`/`poweroff*`, `iptables -F*`,
-`chmod -R 777 /*`. Gelb: `rm *` (ohne `-rf`), `systemctl stop/restart *`,
+`chmod -R 777 /*`; ebenso `shred`, `wipefs`, `truncate -s`/`--size`,
+`find … -delete`, `blkdiscard`, `sgdisk --zap`/`--zap-all`/`-Z`, `mke2fs`,
+`mkswap`, `lvremove`/`vgremove`/`pvremove`, `zpool destroy`, `zfs destroy`,
+`dd` mit `of=/dev/…` in beliebiger Argument-Reihenfolge und die SQL-Anweisungen
+`drop database`/`drop schema`/`drop table`/`truncate table` an jeder Stelle eines
+Kommandos, auch mit unbekanntem SQL-Client. Ausgenommen ist nur ein Teilkommando,
+dessen erstes Kommandowort ein Such- oder Lesewerkzeug ist (`grep`, `rg`, `ag`,
+`less`, `more`, `cat`, `head`, `tail`, `sed -n`, `awk` und ähnliche): `grep -i
+"drop table" migrations.sql` bleibt unbewertet, `grep x f | psql -c "drop table
+t"`, `echo "drop table t" | psql` und `cat <<< "drop table t" | psql` sind rot:
+ein Lesewerkzeug ist nur ausgenommen, wenn seine Ausgabe nicht in ein anderes
+Kommando als ein Lesewerkzeug weitergeleitet wird. Kommandos, die eine solche
+Anweisung nur erwähnen (`git commit -m "drop table x"`), fragen ebenfalls nach
+Bestätigung. Gelb: `rm *` (ohne `-rf`), `systemctl stop/restart *`,
 `apt/yum remove *`, `git reset --hard*`, `kill *` (ohne PID 1).
 
 **Beispiele Daten-Risiko.** Rot: `cat`/`less`/`head`/`tail` auf jeden privaten SSH-Schlüssel
@@ -85,7 +98,8 @@ Fork-Bomb, `shutdown*`/`reboot*`/`poweroff*`, `iptables -F*`,
 nur exakt `.pub` ist ausgenommen und hat kein Daten-Risiko — gleiche Regel
 wie die Secret-Pfad-Prüfung aus Spec 0068; auch ein Platzhalter, der so einen Namen treffen kann, etwa
 `id_*`, `backup_id_*`, `*backup_id_*`, `*_id_*` — dafür muss `id_` oder ein Schlüsseltyp wörtlich im
-Muster stehen, `*`, `i*` oder `*id*` bleiben ohne Daten-Risiko), `*.pem`, `*.key`, `*.env`, `*credentials*`, `*shadow*`, `*.aws/credentials*`;
+Muster stehen, `*`, `i*` oder `*id*` bleiben ohne Daten-Risiko), `*.pem`, `*.key`, `*.env`, `*credentials*`, `*shadow*`, `*.aws/credentials*`, `*.tfstate*`, `*.kdbx`, `*.s3cfg`,
+`application_default_credentials.json`, `~/.azure/`;
 `env`/`printenv`; `mysqldump`/`pg_dump` ohne Ziel-Redaction; SQL mit
 `SELECT * FROM *user*`/`*password*`. Gelb: `find` mit `-name *.key`-artigen
 Mustern, `ls` in `~/.ssh` oder `/etc`, `grep` nach `password`/`secret`/`token`

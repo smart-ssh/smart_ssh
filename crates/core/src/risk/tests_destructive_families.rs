@@ -1,0 +1,162 @@
+//! Issue #1725: more destructive command families are red, more credential
+//! files count as secret paths. One positive and one near-miss per family.
+
+use super::classifier::{secret_path_read_reason, RuleBasedRiskClassifier};
+use super::types::RiskLevel;
+
+fn classify(command: &str) -> super::types::RiskAssessment {
+    RuleBasedRiskClassifier.classify(command)
+}
+
+const FAMILIES: &[&str] = &[
+    "shred -u /var/log/auth.log",
+    "wipefs -a /dev/sdb",
+    "truncate -s 0 /var/log/syslog",
+    "truncate -s0 /var/log/syslog",
+    "truncate --size=0 /var/log/syslog",
+    "truncate -c -s 10 /data/db",
+    "truncate --siz=0 /var/log/syslog",
+    "truncate --s=0 /var/log/syslog",
+    "truncate --s 0 /var/log/syslog",
+    "truncate --si 0 /var/log/syslog",
+    "truncate -s-1G /data/db",
+    "find /x -mtime +7 -delete",
+    "find . -delete",
+    "blkdiscard /dev/nvme0n1",
+    "sgdisk --zap-all /dev/sda",
+    "sgdisk --zap /dev/sda",
+    "sgdisk -Z /dev/sda",
+    "sgdisk -Zo /dev/sda",
+    "sgdisk -oZ /dev/sda",
+    "mke2fs /dev/sdb1",
+    "mkswap /dev/sdb2",
+    "lvremove -f vg/data",
+    "vgremove vg",
+    "pvremove /dev/sdb",
+    "lvm lvremove -f vg/data",
+    "lvm vgremove vg",
+    "lvm pvremove /dev/sdb",
+    "zpool destroy tank",
+    "zfs destroy -r tank/data",
+    "dd of=/dev/sdb if=/tmp/img",
+    "dd bs=1M of=/dev/sdb if=/tmp/img",
+    "dd \"of=/dev/sdb\" if=/tmp/img",
+    "dd 'of=/dev/sdb' if=/tmp/img",
+    "dd of=\"/dev/sda\" if=x",
+    "dd if=x of='/dev/sda'",
+    "/usr/sbin/wipefs -a /dev/sdb",
+    "mysql -e \"DROP DATABASE shop\"",
+    "psql -c \"truncate table orders\"",
+    "psql -c 'DROP TABLE users'",
+    "mysql -e \"drop schema s\"",
+    "psql <<< \"drop table users;\"",
+    "echo \"drop table x\" | mysql",
+    "sqlite3 app.db 'DROP TABLE t'",
+    "mysqlsh -e \"drop database x\"",
+    "cockroach sql -e 'drop database x'",
+    "git commit -m 'drop table x'",
+    "echo \"drop table t\" | psql",
+    "grep x f | psql -c \"drop table t\"",
+    "grep x f; echo 'drop table t'",
+    "cat <<< \"drop table users\" | psql",
+    "awk 'BEGIN{print \"drop table t\"}' | psql",
+    "cat <<< \"drop table t\" |& psql",
+    "cat <<< \"drop table t\" 2>&1 | psql",
+    "cat <<< \"drop table t;\" | psql",
+    "head -c 99 <<< 'DROP TABLE t; ' | mysql db",
+    "psql -c \"DROP/*;*/TABLE t\"",
+    "psql -c \"DROP\nTABLE t\"",
+    "psql -c \"DROP/**/DATABASE x\"",
+    "psql -c \"drop\ttable t\"",
+];
+
+#[test]
+fn each_family_is_red_plain_sudo_wrapped_and_chained() {
+    for base in FAMILIES {
+        let variants = [
+            base.to_string(),
+            format!("sudo {base}"),
+            format!("bash -c \"{}\"", base.replace('"', "'")),
+            format!("ls /tmp && {base}"),
+            format!("echo done; {base}"),
+        ];
+        for c in variants {
+            assert_eq!(classify(&c).server_risk, RiskLevel::Red, "{c}");
+        }
+    }
+}
+
+#[test]
+fn near_misses_keep_their_rating() {
+    for (c, level) in [
+        ("truncate --help", RiskLevel::None),
+        ("truncate -c /tmp/file", RiskLevel::None),
+        ("find . -name '*.log'", RiskLevel::None),
+        ("grep -- -delete notes.txt", RiskLevel::None),
+        ("zfs list", RiskLevel::None),
+        ("zpool status", RiskLevel::None),
+        ("sgdisk -p /dev/sda", RiskLevel::None),
+        ("dd if=/dev/sda of=/tmp/img", RiskLevel::None),
+        ("grep -i \"drop table\" migrations.sql", RiskLevel::None),
+        ("grep -i 'drop table' mysql.log", RiskLevel::None),
+        ("sudo grep -i 'drop table' migrations.sql", RiskLevel::None),
+        ("rg -i 'truncate table' db/", RiskLevel::None),
+        ("ag 'drop schema' .", RiskLevel::None),
+        (
+            "cat migrations.sql | grep -i 'drop database'",
+            RiskLevel::None,
+        ),
+        ("less migrations.sql # drop table", RiskLevel::None),
+        ("sed -n '/drop table/p' migrations.sql", RiskLevel::None),
+        ("awk '/drop table/' migrations.sql", RiskLevel::None),
+        ("head -n 5 drop_table.sql", RiskLevel::None),
+        ("mysql -e \"select 1\"", RiskLevel::None),
+        ("mysqldump shop", RiskLevel::None),
+        ("lvs", RiskLevel::None),
+    ] {
+        let a = classify(c);
+        assert_ne!(a.server_risk, RiskLevel::Red, "{c}");
+        assert_eq!(a.server_risk, level, "{c}");
+    }
+}
+
+const SECRET_FILES: &[&str] = &[
+    "terraform.tfstate",
+    "terraform.tfstate.backup",
+    "db.kdbx",
+    "~/.s3cfg",
+    "gcloud/application_default_credentials.json",
+    "~/.azure/msal_token_cache.json",
+    "~/.config/gcloud/legacy_credentials/me@x.com/adc.json",
+    "~/.terraform.d/credentials.tfrc.json",
+];
+
+#[test]
+fn new_secret_paths_escalate_on_read() {
+    for f in SECRET_FILES {
+        let c = format!("cat {f}");
+        assert!(secret_path_read_reason(&c).is_some(), "{c}");
+        let c = format!("sudo cat {f}");
+        assert!(secret_path_read_reason(&c).is_some(), "{c}");
+    }
+}
+
+#[test]
+fn listed_secret_files_rate_the_data_axis_red() {
+    for f in &SECRET_FILES[..6] {
+        let c = format!("cat {f}");
+        assert_eq!(classify(&c).data_risk, RiskLevel::Red, "{c}");
+    }
+}
+
+#[test]
+fn similar_names_are_not_secret_paths() {
+    for c in [
+        "cat notes.txt",
+        "ls terraform.tfstate.d",
+        "cat my.tfstates",
+        "cat kdbx.md",
+    ] {
+        assert!(secret_path_read_reason(c).is_none(), "{c}");
+    }
+}
