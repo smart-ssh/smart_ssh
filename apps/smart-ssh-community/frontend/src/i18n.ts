@@ -31,9 +31,9 @@ export { SUPPORTED_LANGUAGES, type SupportedLanguage };
 // builds a key that is missing at run time is logged once (see `initI18n`).
 
 /** Spec 0024, Abschnitt 4: eigene Store-Datei statt der SQLite-Datenbank —
- * eine einzelne, nicht sicherheitsrelevante UI-Einstellung braucht keine
- * eigene Migration. Auch künftige weitere reine UI-Einstellungen (Theme
- * o. Ä.) gehören laut Spec hierher. `autoSave: false`: Schreibzugriffe
+ * reine, nicht sicherheitsrelevante UI-Einstellungen (Sprache, Theme,
+ * Layout, Risiko-Einstellungen usw.) brauchen keine eigene Migration und
+ * teilen sich diese Datei. `autoSave: false`: Schreibzugriffe
  * laufen über `setUiPreference` (Backend), das Frontend ruft `save()` nicht
  * selbst auf. */
 const STORE_FILE = "settings.json";

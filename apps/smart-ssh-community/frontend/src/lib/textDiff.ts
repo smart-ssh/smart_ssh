@@ -66,7 +66,8 @@ export class DiffTooLargeError extends Error {
 /** Line-based diff (LCS) from `before` to `after`. Throws
  * [`DiffTooLargeError`] above [`MAX_DIFF_LINE_PRODUCT`] instead of allocating
  * a possibly huge DP table — a defence inside this function itself, not only
- * in the caller (`isDiffTooLargeToCompute`/`NoteDiffPreview`), so no future
+ * in the `isDiffTooLargeToCompute` check that `NoteDiffPreview` runs before
+ * `shortNoteDiff`, so no future
  * caller can bypass it. Normally unreachable, because the caller checks
  * `isDiffTooLargeToCompute` first and both use the same constant. */
 export function diffLines(before: string, after: string): DiffLine[] {
