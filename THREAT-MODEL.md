@@ -309,7 +309,14 @@ Backing documents:
 What encryption at rest protects against: someone who gets a copy of the
 data directory (backup, stolen disk) without access to your unlocked OS
 account or your master password. It does not protect against malware
-running as your user while the app is unlocked.
+running as your user while the app is unlocked, nor against someone who can
+write to the data directory (the ownership check on the directory is a
+separate safeguard). Two start-up rules limit what a replaced file can do:
+a plaintext database found where the encrypted one is expected is converted
+and used only after the user confirms it in a start-up dialog, and an MCP
+token found in `settings.json` is adopted only in the start in which that
+conversion was confirmed (otherwise it is removed unused and a new one is
+generated).
 
 On Android the app data is excluded from system cloud backup and
 device-to-device transfer; the encrypted backup export is the way to move data.

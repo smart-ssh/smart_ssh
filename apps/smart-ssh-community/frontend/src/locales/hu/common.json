@@ -1003,6 +1003,7 @@
       "quit": "Kilépés",
       "startOver": "Újrakezdés",
       "generateNewKey": "Új kulcs generálása",
+      "convertAndContinue": "Átalakítás és folytatás",
       "continueWithoutMigration": "Folytatás átvétel nélkül",
       "setUpMasterPassword": "Mesterjelszó beállítása",
       "confirm": "Igen, tovább",

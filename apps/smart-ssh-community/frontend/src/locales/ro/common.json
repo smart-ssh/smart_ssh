@@ -1011,6 +1011,7 @@
       "quit": "Ieși",
       "startOver": "Începe de la zero",
       "generateNewKey": "Generează o cheie nouă",
+      "convertAndContinue": "Convertește și continuă",
       "continueWithoutMigration": "Continuă fără a le prelua",
       "setUpMasterPassword": "Configurează o parolă principală",
       "confirm": "Da, continuă",

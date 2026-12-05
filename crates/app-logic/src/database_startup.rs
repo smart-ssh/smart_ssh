@@ -39,7 +39,7 @@ pub enum KeyState {
     Invalid,
 }
 
-/// Welcher Startdialog zu zeigen ist (Spec 0101, A3: D1–D4).
+/// Welcher Startdialog zu zeigen ist (Spec 0101, A3: D1–D5; D5 ist „Klartext-Datenbank gefunden“, Issue #1718).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartupDialog {
     /// „Erneut versuchen“ / „Beenden“; ab Etappe 3 zusätzlich
@@ -63,6 +63,11 @@ pub enum StartupDialog {
     /// es hinge sonst an einem `false`, das jemand später anders setzt. Die
     /// Texte sind dieselben wie bei D1 (A11: „Dialog D1 ohne Einrichten“).
     MigrationUnreadable { offers_skip_migration: bool },
+    /// Issue #1718: Am Datenbankpfad liegt eine Klartext-Datei. Sie wird
+    /// **erst nach „Umwandeln und fortfahren“** umgewandelt (A6); „Beenden“
+    /// ändert nichts. `generates_key` ist wahr, wenn dafür erst ein K
+    /// entstünde (Schlüsselbund ohne Eintrag).
+    PlaintextFound { generates_key: bool },
 }
 
 /// Was der Start als Nächstes tun soll.
@@ -71,17 +76,15 @@ pub enum StartupPlan {
     /// Datei fehlt, K liegt vor: eine neue, verschlüsselte Datenbank anlegen.
     CreateFresh,
     /// Datei fehlt, kein K-Eintrag: K erzeugen, dann anlegen. Eines der
-    /// **zwei** Felder, in denen ohne Nutzerwahl ein K entsteht (A3).
+    /// Feld, in dem ohne Nutzerwahl ein K entsteht (A3); jedes andere „K
+    /// erzeugen“ folgt auf eine Wahl (D1-Einrichten, D5, D3/D4).
     GenerateKeyThenCreateFresh,
-    /// Klartext-Datei, K liegt vor: umwandeln (A6), dann öffnen.
-    Convert,
-    /// Klartext-Datei, kein K-Eintrag: K erzeugen, dann umwandeln. Das
-    /// zweite der beiden Felder aus A3.
-    GenerateKeyThenConvert,
     /// Verschlüsselte (oder sonstige) Datei, K liegt vor: öffnen; ist sie
     /// nicht lesbar, folgt D2.
     OpenExisting,
-    /// Nichts anfassen, Dialog zeigen.
+    /// Nichts anfassen, Dialog zeigen. Bei Klartext-Datei (Issue #1718)
+    /// [`StartupDialog::PlaintextFound`]: erst danach folgt, je nach
+    /// Schlüsselzustand, „umwandeln“ bzw. „K erzeugen, dann umwandeln“.
     Dialog(StartupDialog),
 }
 
@@ -104,8 +107,18 @@ pub fn decide_startup(file: DatabaseFileState, key: &KeyState) -> StartupPlan {
         (DatabaseFileState::Missing, KeyState::Invalid) => StartupPlan::Dialog(StartupDialog::D3),
 
         // --- Zeile „Klartext“
-        (DatabaseFileState::Plaintext, KeyState::Present) => StartupPlan::Convert,
-        (DatabaseFileState::Plaintext, KeyState::NotFound) => StartupPlan::GenerateKeyThenConvert,
+        // Issue #1718: Eine Klartext-Datei am Datenbankpfad wird nie ohne
+        // Rückfrage umgewandelt — sie kann auch eine untergeschobene sein.
+        (DatabaseFileState::Plaintext, KeyState::Present) => {
+            StartupPlan::Dialog(StartupDialog::PlaintextFound {
+                generates_key: false,
+            })
+        }
+        (DatabaseFileState::Plaintext, KeyState::NotFound) => {
+            StartupPlan::Dialog(StartupDialog::PlaintextFound {
+                generates_key: true,
+            })
+        }
         (DatabaseFileState::Plaintext, KeyState::Unreachable(reason)) => {
             StartupPlan::Dialog(StartupDialog::D1 {
                 offers_password_setup: password_setup_is_safe(*reason),
@@ -191,6 +204,8 @@ pub enum StartupChoice {
     Retry,
     /// Jeder Dialog: beenden, nichts anfassen.
     Quit,
+    /// Issue #1718, `PlaintextFound`: „Umwandeln und fortfahren“.
+    ConvertAndContinue,
     /// D2/D3: „Neu anfangen“ (A5).
     StartOver,
     /// D4: „Neuen Schlüssel erzeugen“.
@@ -216,7 +231,8 @@ pub enum StartupChoice {
 /// ist (A3: „nie still ein neuer K“).
 pub enum RootKeyAccess<'a> {
     /// Schlüsselbund-Modus (Standard, E8): K wird gelesen und darf in den
-    /// zwei Feldern „K erzeugen“ der Tabelle A3 entstehen.
+    /// Feld „K erzeugen“ der Tabelle A3 ohne Nutzerwahl entstehen (die
+    /// Klartext-Zeile fragt zuerst, D5).
     /// `+ Send + Sync` aus demselben Grund wie bei [`StartupPrompt`].
     Keychain(&'a (dyn CredentialStore + Send + Sync)),
     /// Passwort-Modus, entsperrt (A16): K liegt vor.
@@ -257,7 +273,7 @@ pub struct NewMasterPassword {
 /// einem `#[tauri::command]` heraus, und dessen Future muss `Send` sein
 /// (§2 Frage 3). Beide Implementierungen erfüllen es ohnehin.
 pub trait StartupPrompt: Send + Sync {
-    /// Zeigt D1–D4 und liefert die Wahl.
+    /// Zeigt D1–D5 und liefert die Wahl.
     fn ask(&self, dialog: StartupDialog) -> StartupChoice;
 
     /// A5: zweite Bestätigung für „Neu anfangen“. `renamed_to` ist der Name,
@@ -356,6 +372,11 @@ pub struct OpenedDatabase {
     /// 9) und die einmalige Umstellung der früher feldweise verschlüsselten
     /// Spalten (Issue #113, [`crate::field_content_decryption`]).
     pub root_key: RootKey,
+    /// Issue #1718: Der Nutzer hat in **diesem** Start die Umwandlung einer
+    /// Klartext-Datenbank bestätigt. Nur dann darf ein MCP-Token aus
+    /// `settings.json` übernommen werden (A12,
+    /// [`crate::mcp_token::load_or_init_token`]).
+    pub plaintext_conversion_confirmed: bool,
 }
 
 /// Spec 0101, A3/A5/A6 — der Startablauf, bis die Datenbank offen ist.
@@ -491,15 +512,20 @@ pub async fn open_or_prepare_database(
                     .await
                     .map_err(fatal_after_start_over);
             }
-            StartupPlan::Convert => {
-                let Some(key) = root_key else {
-                    return Err(missing_key_despite_present());
+            // Issue #1718: Umwandeln erst nach der Wahl. „Beenden“ (und jede
+            // andere Antwort) lässt Datei, `-wal`, `-shm` und K unberührt.
+            StartupPlan::Dialog(StartupDialog::PlaintextFound { generates_key }) => {
+                if prompt.ask(StartupDialog::PlaintextFound { generates_key })
+                    != StartupChoice::ConvertAndContinue
+                {
+                    return Err(StartupAbort::UserQuit);
+                }
+                let key = match root_key {
+                    Some(key) => key,
+                    None if generates_key => generate_key(db_path, &access, prompt)?,
+                    None => return Err(missing_key_despite_present()),
                 };
-                return convert_then_open(db_path, key, lock).await;
-            }
-            StartupPlan::GenerateKeyThenConvert => {
-                let key = generate_key(db_path, &access, prompt)?;
-                return convert_then_open(db_path, key, lock).await;
+                return convert_then_open(db_path, key, lock, true).await;
             }
             StartupPlan::Dialog(StartupDialog::D1 {
                 offers_password_setup,
@@ -537,7 +563,8 @@ pub async fn open_or_prepare_database(
                     set_up_password(db_path, &key, &new_password, None, FilesAlreadyMoved::No)?;
                     // Ab jetzt Passwort-Modus mit entpacktem K; der nächste
                     // Durchlauf fährt die Tabelle neu und landet in
-                    // „neu anlegen“ bzw. „umwandeln“.
+                    // „neu anlegen“ bzw. — bei Klartext-Datei — in D5, das
+                    // vor dem Umwandeln erneut fragt.
                     // A19: K war von Anfang an im schützenden Typ.
                     access = RootKeyAccess::Unlocked(key);
                     continue;
@@ -552,6 +579,7 @@ pub async fn open_or_prepare_database(
                 StartupChoice::Quit
                 | StartupChoice::StartOver
                 | StartupChoice::GenerateNewKey
+                | StartupChoice::ConvertAndContinue
                 | StartupChoice::ContinueWithoutMigration => return Err(StartupAbort::UserQuit),
             },
             // Verschlüsselte Datei, kein K-Eintrag: dieselbe Frage wie
@@ -600,7 +628,7 @@ pub async fn open_or_prepare_database(
                 // Schlüssel“ auch „neue Verpackung“ — mit derselben
                 // Reihenfolge wie in A5 (s. `generate_key`).
                 let key = generate_key(db_path, &access, prompt)?;
-                return convert_then_open(db_path, key, lock).await;
+                return convert_then_open(db_path, key, lock, false).await;
             }
             // [`decide_startup`] liefert diesen Dialog nie — er gehört zum
             // Secret-Umzug (A11), der erst nach dem Öffnen läuft. Der Zweig
@@ -897,7 +925,11 @@ fn set_up_password(
 async fn open_encrypted(db_path: &Path, root_key: RootKey) -> Result<OpenedDatabase, Abort> {
     let db_key = DatabaseKey::from_root_key(&root_key);
     match SqliteProfileStore::connect_encrypted(db_path, &db_key).await {
-        Ok(store) => Ok(OpenedDatabase { store, root_key }),
+        Ok(store) => Ok(OpenedDatabase {
+            store,
+            root_key,
+            plaintext_conversion_confirmed: false,
+        }),
         Err(PersistenceError::NotReadableWithKey) => Err(Abort::NotReadable(root_key)),
         Err(err) => {
             let kind = err.classify();
@@ -913,6 +945,7 @@ async fn convert_then_open(
     db_path: &Path,
     root_key: RootKey,
     lock: &DataDirLock,
+    confirmed_by_user: bool,
 ) -> Result<OpenedDatabase, StartupAbort> {
     let db_key = DatabaseKey::from_root_key(&root_key);
     tracing::info!("converting the plaintext database (Spec 0101, A6)");
@@ -927,7 +960,10 @@ async fn convert_then_open(
     }
     tracing::info!("plaintext database converted");
     match open_encrypted(db_path, root_key).await {
-        Ok(opened) => Ok(opened),
+        Ok(opened) => Ok(OpenedDatabase {
+            plaintext_conversion_confirmed: confirmed_by_user,
+            ..opened
+        }),
         Err(Abort::NotReadable(_)) => Err(StartupAbort::Fatal {
             kind: ConnectFailureKind::KeyMismatch,
             detail: "umgewandelte Datei nicht mit ihrem Schlüssel lesbar".to_string(),
@@ -1100,6 +1136,9 @@ mod instance_lock_tests;
 #[cfg(test)]
 mod tests;
 
+/// Issue #1718: Rückfrage vor dem Umwandeln einer Klartext-Datenbank.
+#[cfg(test)]
+mod tests_plaintext_confirmation;
 /// Issue #15: wiederholter Start und Downgrade an echten Datenbankdateien.
 #[cfg(test)]
 mod tests_release_upgrade;

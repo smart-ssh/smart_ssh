@@ -111,7 +111,9 @@ impl app_logic::mcp_token::LegacyMcpTokenFile for SettingsJsonToken<'_> {
 /// (Spec 0028, Abschnitt 9: Token wird immer angezeigt).
 ///
 /// Seit Spec 0101 A12 liegt das Token in der verschlüsselten Datenbank; ein
-/// Token aus `settings.json` wird beim ersten Aufruf übernommen.
+/// Token aus `settings.json` wird beim ersten Aufruf nur übernommen, wenn der
+/// Nutzer in diesem Start die Umwandlung einer Klartext-Datenbank bestätigt
+/// hat (Issue #1718), sonst entsteht ein neues.
 fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String> {
     // **Die Härtung bleibt an diesem Weg** (spec-reviewer Runde 3): Vorher
     // schrieb das erstmalige Öffnen des Einstellungsschirms das Token in
@@ -124,6 +126,7 @@ fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String
     app_logic::mcp_token::load_or_init_token(
         state.credential_store.as_ref(),
         &SettingsJsonToken { app },
+        state.mcp.plaintext_conversion_confirmed,
         &generate_token,
     )
 }

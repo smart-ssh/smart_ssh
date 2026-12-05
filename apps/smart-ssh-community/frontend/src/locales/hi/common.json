@@ -1003,6 +1003,7 @@
       "quit": "बाहर निकलें",
       "startOver": "नए सिरे से शुरू करें",
       "generateNewKey": "नई कुंजी बनाएँ",
+      "convertAndContinue": "बदलें और जारी रखें",
       "continueWithoutMigration": "इन्हें साथ लिए बिना जारी रखें",
       "setUpMasterPassword": "मास्टर पासवर्ड सेट अप करें",
       "confirm": "हाँ, जारी रखें",

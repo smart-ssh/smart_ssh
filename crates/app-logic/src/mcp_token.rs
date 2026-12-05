@@ -9,8 +9,9 @@
 //! und der dort genannte Review-Befund, der genau diesen Schritt
 //! vorschlug).
 //!
-//! **Der Umzug (A12):** Ein Token aus `settings.json` wird mit gleichem
-//! Wert übernommen — schreiben, **zurücklesen, vergleichen** —, und erst
+//! **Der Umzug (A12):** Ein Token aus `settings.json` wird — nur nach
+//! bestätigter Umwandlung einer Klartext-Datenbank (Issue #1718), sonst
+//! entsteht ein neues — mit gleichem Wert übernommen — schreiben, **zurücklesen, vergleichen** —, und erst
 //! danach dort entfernt. Dieselbe Reihenfolge wie beim Secret-Umzug (A10):
 //! Erst wenn der neue Ort den Wert nachweislich hergibt, verschwindet der
 //! alte. Ein Abbruch in der Mitte lässt das Token in `settings.json`
@@ -112,11 +113,15 @@ fn remove_legacy_token_best_effort(legacy: &dyn LegacyMcpTokenFile) {
 ///    gescheitert; das wird hier nachgeholt, nicht ignoriert. Ein leeres
 ///    oder nur aus Leerzeichen bestehendes Token in der Datenbank wird
 ///    durch ein neu erzeugtes ersetzt (Issue #115).
-/// 2. **Kein Token in der Datenbank, eines in `settings.json`** → Umzug:
-///    schreiben, zurücklesen, vergleichen, dann dort entfernen. Der Wert
-///    bleibt **gleich** (A12) — ein neues Token würde jede bestehende
-///    Client-Konfiguration ungültig machen, ohne dass der Nutzer es
-///    merkt.
+/// 2. **Kein Token in der Datenbank, eines in `settings.json`, und die
+///    Umwandlung einer Klartext-Datenbank wurde in diesem Start bestätigt**
+///    (`conversion_confirmed`) → Umzug: schreiben, zurücklesen, vergleichen,
+///    dann dort entfernen. Der Wert bleibt **gleich** (A12) — ein neues
+///    Token würde jede bestehende Client-Konfiguration ungültig machen,
+///    ohne dass der Nutzer es merkt. **Ohne** diese Bestätigung wird das
+///    Token aus der Datei nicht benutzt, sondern nur entfernt, und es
+///    entsteht wie in Fall 3 ein neues: Sonst bestimmte, wer `settings.json`
+///    schreiben kann, das Token einer frisch angelegten Datenbank.
 /// 3. **Nirgends eines** → erzeugen und nur in die Datenbank schreiben.
 ///
 /// Ein [`CredentialError::Backend`] des Speichers wird **nicht** als „kein
@@ -126,6 +131,7 @@ fn remove_legacy_token_best_effort(legacy: &dyn LegacyMcpTokenFile) {
 pub fn load_or_init_token(
     credentials: &(dyn CredentialStore + Send + Sync),
     legacy: &dyn LegacyMcpTokenFile,
+    conversion_confirmed: bool,
     generate: &dyn Fn() -> String,
 ) -> CommandResult<String> {
     match credentials.get(&token_reference()) {
@@ -157,7 +163,12 @@ pub fn load_or_init_token(
             // heißt MCP ohne Geheimnis. Also nicht übernehmen, sondern ein
             // richtiges erzeugen; der leere Alt-Eintrag wird unten
             // mitentfernt.
-            if let Some(token) = legacy.read_token()?.filter(|t| !t.trim().is_empty()) {
+            let legacy_token = if conversion_confirmed {
+                legacy.read_token()?.filter(|t| !t.trim().is_empty())
+            } else {
+                None
+            };
+            if let Some(token) = legacy_token {
                 write_and_verify(credentials, &token)?;
                 // Erst jetzt — der neue Ort hat den Wert nachweislich
                 // hergegeben.
