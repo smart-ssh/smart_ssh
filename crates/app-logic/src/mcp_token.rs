@@ -9,8 +9,9 @@
 //! und der dort genannte Review-Befund, der genau diesen Schritt
 //! vorschlug).
 //!
-//! **Der Umzug (A12):** Ein Token aus `settings.json` wird mit gleichem
-//! Wert übernommen — schreiben, **zurücklesen, vergleichen** —, und erst
+//! **Der Umzug (A12):** Ein Token aus `settings.json` wird — nur nach
+//! bestätigter Umwandlung einer Klartext-Datenbank (Issue #1718), sonst
+//! entsteht ein neues — mit gleichem Wert übernommen — schreiben, **zurücklesen, vergleichen** —, und erst
 //! danach dort entfernt. Dieselbe Reihenfolge wie beim Secret-Umzug (A10):
 //! Erst wenn der neue Ort den Wert nachweislich hergibt, verschwindet der
 //! alte. Ein Abbruch in der Mitte lässt das Token in `settings.json`

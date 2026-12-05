@@ -53,7 +53,7 @@ pub(super) enum GetBehaviour {
 
 /// Test-`CredentialStore`, der **zählt** (T3: „mit Test-Store, der Aufrufe
 /// zählt"). Nur so lässt sich die Zusicherung prüfen, dass ohne Nutzerwahl
-/// genau in zwei Feldern der Tabelle ein `set` auf K passiert.
+/// genau in einem Feld der Tabelle ein `set` auf K passiert.
 pub(super) struct CountingCredentialStore {
     behaviour: Mutex<GetBehaviour>,
     entries: Mutex<HashMap<String, SecretString>>,
@@ -221,7 +221,7 @@ impl StartupPrompt for ScriptedPrompt {
 /// Fenster) und zählt, **wie oft** gefragt wurde. Die Zählung ist der Punkt:
 /// A5 verlangt, dass die Eingabe vor jedem `rename` liegt, und ein Abbruch
 /// dort nichts verändert.
-struct PasswordModePrompt {
+pub(super) struct PasswordModePrompt {
     answers: Mutex<Vec<StartupChoice>>,
     confirm_start_over: bool,
     confirm_new_key: bool,
@@ -236,7 +236,7 @@ struct PasswordModePrompt {
 }
 
 impl PasswordModePrompt {
-    fn new(answers: Vec<StartupChoice>) -> Self {
+    pub(super) fn new(answers: Vec<StartupChoice>) -> Self {
         Self {
             answers: Mutex::new(answers),
             confirm_start_over: true,
@@ -271,7 +271,7 @@ impl PasswordModePrompt {
         self
     }
 
-    fn asked(&self) -> Vec<StartupDialog> {
+    pub(super) fn asked(&self) -> Vec<StartupDialog> {
         self.asked.lock().unwrap().clone()
     }
 

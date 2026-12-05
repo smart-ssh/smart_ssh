@@ -85,7 +85,7 @@ Anmeldeart der Server). Bei fehlendem K wurde früher still ein neuer erzeugt.
   Fenster, bevor der Zustand da ist; der Startablauf läuft deshalb aus einem
   Kommando heraus. Native Dialoge tragen das auf macOS nicht, und sie haben
   keine Texteingabe. Entsperr- und Einrichtemasken sowie die Startdialoge
-  D1–D4 erscheinen daher **im Fenster**; die Entscheidungslogik bleibt
+  D1–D5 erscheinen daher **im Fenster**; die Entscheidungslogik bleibt
   dieselbe. Vor der Entsperrung ist ein Kommando mit nicht verwaltetem
   Zustand ein sichtbarer Fehler, kein Panic.
 
@@ -134,9 +134,12 @@ Nicht-Ziele:
   - **D5** „Unverschlüsselte Datenbank gefunden": nennt den vollen Pfad,
     die Größe und den Zeitpunkt der letzten Änderung der Datei, dazu, dass
     ihr Inhalt nach der Umwandlung als der eigene gilt. „Umwandeln und
-    fortfahren" / „Beenden". „Beenden" ändert nichts: Datei, `-wal`, `-shm`,
-    K und Verpackungsdatei bleiben byte-gleich, und es entsteht kein K. Die
-    Texte gibt es in allen Sprachen der Startdialoge (A20).
+    fortfahren" / „Beenden". „Beenden" ändert nichts: Datei, `-wal`, `-shm`
+    bleiben byte-gleich, und D5 selbst legt keinen K an. Hat der Nutzer
+    zuvor in D1 „Master-Passwort einrichten" gewählt, besteht die
+    Verpackungsdatei aus dieser Einrichtung schon (A13) und bleibt; die
+    Klartext-Datei wird erst nach D5 umgewandelt. Die Texte gibt es in DE
+    und EN wie bei allen Startdialogen (A20).
   - **D1** „Erneut versuchen" / „Beenden"; zusätzlich „Master-Passwort
     einrichten" — **nur** bei Datei *fehlt* oder *Klartext* **und** Grund
     `NoSecretServiceProvider` oder `NoSessionBus` (dort kann kein erreichbarer
@@ -161,7 +164,7 @@ Nicht-Ziele:
 
   In keinem Dialog-Fall wird die Datenbank geöffnet, verändert oder
   umbenannt, solange der Nutzer nicht gewählt hat. **Ein neuer K entsteht
-  nur** in den beiden Feldern „K erzeugen" und nach einer ausdrücklichen Wahl
+  nur** im Feld „K erzeugen, neu anlegen" und nach einer ausdrücklichen Wahl
   „Neu anfangen" (D2, D3, A16), „Neuen Schlüssel erzeugen" (D4) oder
   „Master-Passwort einrichten" (D1).
 - **A4** Nie „out of memory" oder ein Migrationsfehler für einen
@@ -359,10 +362,12 @@ Marker je Test eindeutig: `host-0101.example`, `user-0101`, `Header-0101`,
   → verschiedene Schlüssel, Schlüssel ≠ K.
 - **T3 (A3/A4, Tabelle):** je Feld der Tabelle ein Fall mit Test-Speicher,
   der Aufrufe zählt: erwarteter Ausgang, Schreiben von K ohne Nutzerwahl nur
-  in den zwei „K erzeugen"-Feldern, Datei in allen Dialog-Fällen byte-gleich,
+  im Feld „K erzeugen, neu anlegen", Datei in allen Dialog-Fällen byte-gleich,
   solange nichts gewählt ist, nie Code 7.
 - **T4 (A6, A7, D5):** Fixture über D5 bestätigt umwandeln (mit und ohne K);
-  „Beenden" in D5 → Datei, `-wal`, `-shm` und K byte-gleich. Fixture
+  „Beenden" in D5 → Datei, `-wal`, `-shm` und K byte-gleich; D1
+  „Einrichten" → D5 „Beenden" → Klartext-Datei byte-gleich, Verpackungsdatei
+  aus der Einrichtung da. Fixture
   umwandeln → Zeilen je Tabelle gleich,
   `user_version` gleich, `journal_mode=wal`, Migrationen vollständig, kein
   Marker, kein Klartext-Original, Chatinhalt mit Test-K lesbar.
@@ -443,7 +448,7 @@ Adversarial (ERHÖHT):
   Umsetzung auf Android: Weil das Betriebssystem keine nativen Dialoge vor dem
   Fenster zeigt, läuft der gesamte Startablauf im Schlüsselbund-Modus im
   Fenster; bis zur Antwort wird nichts geöffnet oder verändert. Alle Dialoge
-  (D1–D4, Unlesbarer Verlauf), beide zweiten Bestätigungen (A5) und beide
+  (D1–D5, Unlesbarer Verlauf), beide zweiten Bestätigungen (A5) und beide
   Hinweise erscheinen dort mit denselben Texten und Knöpfen wie auf dem
   Desktop. Gewählt wird nur, was der Nutzer drückt. „Beenden“ bricht den Startversuch ab (nichts wird verändert); das Fenster zeigt dann die Maske „Der Start wurde abgebrochen“ mit „Erneut versuchen“ und „Beenden“, und dieses „Beenden“ schließt die App.
 - Wer Zugriff auf das entsperrte Benutzerkonto hat, kann die Daten lesen.

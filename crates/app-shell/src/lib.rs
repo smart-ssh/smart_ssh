@@ -68,7 +68,7 @@ use startup_gate::gated;
 /// sitzt und der MCP-Server vor der Entsperrung nicht startet.
 #[cfg(test)]
 mod startup_gate_wiring;
-/// Spec 0101, A3/A5: die nativen Startdialoge zu den Fällen D1–D4 —
+/// Spec 0101, A3/A5: die nativen Startdialoge zu den Fällen D1–D5 —
 /// Zuordnung von Fall zu Text und Knöpfen, ohne eigene Logik.
 mod startup_prompt;
 #[cfg(test)]

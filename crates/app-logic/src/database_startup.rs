@@ -39,7 +39,7 @@ pub enum KeyState {
     Invalid,
 }
 
-/// Welcher Startdialog zu zeigen ist (Spec 0101, A3: D1–D4).
+/// Welcher Startdialog zu zeigen ist (Spec 0101, A3: D1–D5; D5 ist „Klartext-Datenbank gefunden“, Issue #1718).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartupDialog {
     /// „Erneut versuchen“ / „Beenden“; ab Etappe 3 zusätzlich
@@ -76,7 +76,8 @@ pub enum StartupPlan {
     /// Datei fehlt, K liegt vor: eine neue, verschlüsselte Datenbank anlegen.
     CreateFresh,
     /// Datei fehlt, kein K-Eintrag: K erzeugen, dann anlegen. Eines der
-    /// **zwei** Felder, in denen ohne Nutzerwahl ein K entsteht (A3).
+    /// Feld, in dem ohne Nutzerwahl ein K entsteht (A3); jedes andere „K
+    /// erzeugen“ folgt auf eine Wahl (D1-Einrichten, D5, D3/D4).
     GenerateKeyThenCreateFresh,
     /// Verschlüsselte (oder sonstige) Datei, K liegt vor: öffnen; ist sie
     /// nicht lesbar, folgt D2.
@@ -230,7 +231,8 @@ pub enum StartupChoice {
 /// ist (A3: „nie still ein neuer K“).
 pub enum RootKeyAccess<'a> {
     /// Schlüsselbund-Modus (Standard, E8): K wird gelesen und darf in den
-    /// zwei Feldern „K erzeugen“ der Tabelle A3 entstehen.
+    /// Feld „K erzeugen“ der Tabelle A3 ohne Nutzerwahl entstehen (die
+    /// Klartext-Zeile fragt zuerst, D5).
     /// `+ Send + Sync` aus demselben Grund wie bei [`StartupPrompt`].
     Keychain(&'a (dyn CredentialStore + Send + Sync)),
     /// Passwort-Modus, entsperrt (A16): K liegt vor.
@@ -271,7 +273,7 @@ pub struct NewMasterPassword {
 /// einem `#[tauri::command]` heraus, und dessen Future muss `Send` sein
 /// (§2 Frage 3). Beide Implementierungen erfüllen es ohnehin.
 pub trait StartupPrompt: Send + Sync {
-    /// Zeigt D1–D4 und liefert die Wahl.
+    /// Zeigt D1–D5 und liefert die Wahl.
     fn ask(&self, dialog: StartupDialog) -> StartupChoice;
 
     /// A5: zweite Bestätigung für „Neu anfangen“. `renamed_to` ist der Name,
@@ -561,7 +563,8 @@ pub async fn open_or_prepare_database(
                     set_up_password(db_path, &key, &new_password, None, FilesAlreadyMoved::No)?;
                     // Ab jetzt Passwort-Modus mit entpacktem K; der nächste
                     // Durchlauf fährt die Tabelle neu und landet in
-                    // „neu anlegen“ bzw. „umwandeln“.
+                    // „neu anlegen“ bzw. — bei Klartext-Datei — in D5, das
+                    // vor dem Umwandeln erneut fragt.
                     // A19: K war von Anfang an im schützenden Typ.
                     access = RootKeyAccess::Unlocked(key);
                     continue;

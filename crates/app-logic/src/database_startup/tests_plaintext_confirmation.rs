@@ -5,7 +5,7 @@ use persistence_sqlite::{detect_database_file_state, DatabaseFileState};
 
 use super::tests::{
     available, file_names, lock_for, plaintext_database, CountingCredentialStore, GetBehaviour,
-    ScriptedPrompt,
+    PasswordModePrompt, ScriptedPrompt,
 };
 use super::*;
 
@@ -177,4 +177,51 @@ fn test_1718_a_plaintext_file_always_leads_to_the_confirmation_dialog() {
             offers_password_setup: false
         })
     );
+}
+
+/// Issue #1718 (D1-Einrichten → D5): Nach „Master-Passwort einrichten“ fragt
+/// der Start vor dem Umwandeln noch einmal (D5). „Beenden“ dort lässt die
+/// Klartext-Datei byte-gleich; die Verpackungsdatei der Einrichtung besteht
+/// dann bereits (Spec 0101, D5).
+#[tokio::test(flavor = "multi_thread")]
+async fn test_1718_d1_setup_then_quit_in_d5_leaves_the_plaintext_file_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = plaintext_database(dir.path()).await;
+    let before = std::fs::read(&db_path).unwrap();
+
+    let credentials = CountingCredentialStore::new(GetBehaviour::Present);
+    let prompt = PasswordModePrompt::new(vec![
+        StartupChoice::SetUpMasterPassword,
+        StartupChoice::Quit,
+    ]);
+    let result = open_or_prepare_database(
+        &db_path,
+        RootKeyAccess::Keychain(&credentials),
+        crate::database_startup::KeychainAvailability::Unavailable(
+            credentials_keyring::KeychainUnavailableReason::NoSessionBus,
+        ),
+        &prompt,
+        &lock_for(&db_path),
+    )
+    .await;
+
+    assert!(matches!(result, Err(StartupAbort::UserQuit)));
+    let asked = prompt.asked();
+    assert_eq!(
+        asked.first(),
+        Some(&StartupDialog::D1 {
+            offers_password_setup: true
+        })
+    );
+    assert!(
+        matches!(asked.last(), Some(StartupDialog::PlaintextFound { .. })),
+        "{asked:?}"
+    );
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(std::fs::read(&db_path).unwrap(), before);
+    assert_eq!(
+        detect_database_file_state(&db_path).unwrap(),
+        DatabaseFileState::Plaintext
+    );
+    assert!(crate::master_password::wrapping_file_path(&db_path).exists());
 }

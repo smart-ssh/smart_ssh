@@ -1,5 +1,5 @@
 //! Spec 0101, A3/A5: die Texte der Startdialoge, in denen der Nutzer
-//! **wählt** (D1–D4 und die zweiten Bestätigungen).
+//! **wählt** (D1–D5 und die zweiten Bestätigungen).
 //!
 //! **Eigene Datei neben `startup_error_messages`:** Dort stehen Dialoge,
 //! die nur melden und dann beenden (Spec 0059). Diese hier stellen eine
@@ -240,7 +240,8 @@ pub fn d4_new_key_for_plaintext_text(db_path: &Path, language: Language) -> Choi
 /// zeigt, damit der Nutzer erkennt, ob es seine ist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaintextFileInfo {
-    pub size_bytes: u64,
+    /// `None`, wenn die Metadaten nicht lesbar waren.
+    pub size_bytes: Option<u64>,
     /// Zeitpunkt der letzten Änderung, falls das Dateisystem ihn liefert.
     pub modified: Option<std::time::SystemTime>,
 }
@@ -252,15 +253,31 @@ impl PlaintextFileInfo {
     pub fn read(db_path: &Path) -> Self {
         match std::fs::metadata(db_path) {
             Ok(meta) => Self {
-                size_bytes: meta.len(),
+                size_bytes: Some(meta.len()),
                 modified: meta.modified().ok(),
             },
             Err(_) => Self {
-                size_bytes: 0,
+                size_bytes: None,
                 modified: None,
             },
         }
     }
+}
+
+/// Dateigröße in lesbaren Einheiten (1024er-Schritte, Punkt als
+/// Dezimaltrenner in beiden Sprachen, damit die Zeile identisch bleibt).
+fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit])
 }
 
 /// Issue #1718 (Spec 0101, A3): Rückfrage vor dem Umwandeln einer
@@ -285,7 +302,13 @@ pub fn plaintext_found_text(
             Language::De => "unbekannt".to_string(),
             Language::En => "unknown".to_string(),
         });
-    let size = info.size_bytes;
+    let size = info
+        .size_bytes
+        .map(format_size)
+        .unwrap_or_else(|| match language {
+            Language::De => "unbekannt".to_string(),
+            Language::En => "unknown".to_string(),
+        });
     let (title, message, confirm) = match language {
         Language::De => (
             "Unverschlüsselte Datenbank gefunden",
@@ -295,7 +318,7 @@ pub fn plaintext_found_text(
                  verwendet: Server, Regeln und Einstellungen darin gelten dann als deine.{key}\n\n\
                  Erkennst du die Datei nicht wieder, wähle „Beenden“: Dann wird nichts \
                  verändert.\n\n\
-                 Datei: {db_path}\nGröße: {size} Byte\nZuletzt geändert: {modified}",
+                 Datenpfad: {db_path}\nGröße: {size}\nZuletzt geändert: {modified}",
                 key = if generates_key {
                     " Dafür wird auch ein neuer Schlüssel erzeugt."
                 } else {
@@ -310,8 +333,8 @@ pub fn plaintext_found_text(
                 "An unencrypted database was found at the Smart SSH data path. It is only \
                  encrypted after you confirm, and then used as your own: the servers, rules \
                  and settings in it are treated as yours.{key}\n\n\
-                 If you do not recognise the file, choose Quit: nothing is changed.\n\n\
-                 File: {db_path}\nSize: {size} bytes\nLast modified: {modified}",
+                 If you do not recognize the file, choose Quit: nothing is changed.\n\n\
+                 Data path: {db_path}\nSize: {size}\nLast modified: {modified}",
                 key = if generates_key {
                     " A new key is created for this."
                 } else {
@@ -586,18 +609,37 @@ mod tests {
     #[test]
     fn test_1718_plaintext_dialog_shows_path_size_and_modification_time() {
         let info = PlaintextFileInfo {
-            size_bytes: 4096,
+            size_bytes: Some(4096),
             modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(86_400)),
         };
         for language in [Language::De, Language::En] {
             let text = plaintext_found_text(Path::new(DB), &info, false, language);
             assert!(text.message.contains(DB), "{}", text.message);
-            assert!(text.message.contains("4096"), "{}", text.message);
+            assert!(text.message.contains("4.0 KB"), "{}", text.message);
             assert!(
                 text.message.contains("1970-01-02 00:00:00 UTC"),
                 "{}",
                 text.message
             );
+        }
+    }
+
+    /// Issue #1718: Ein Lesefehler zeigt „unbekannt“, nicht „0“.
+    #[test]
+    fn test_1718_plaintext_dialog_shows_unknown_when_metadata_unreadable() {
+        let info = PlaintextFileInfo {
+            size_bytes: None,
+            modified: None,
+        };
+        for (language, word) in [(Language::De, "unbekannt"), (Language::En, "unknown")] {
+            let text = plaintext_found_text(Path::new(DB), &info, false, language);
+            assert!(
+                text.message.contains(&format!("{word}\nLast"))
+                    || text.message.contains(&format!("{word}\nZuletzt")),
+                "{}",
+                text.message
+            );
+            assert!(!text.message.contains(" 0 "), "{}", text.message);
         }
     }
 

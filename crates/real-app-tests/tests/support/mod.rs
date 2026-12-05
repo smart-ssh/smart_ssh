@@ -99,7 +99,7 @@ pub fn clear_test_keychain(data_dir: &Path) -> TestResult {
 /// converted here with the same function and key the app uses after the user
 /// confirms; the app then runs the rest of the upgrade (migrations, moving
 /// the credentials) on the converted file.
-pub async fn seed_plaintext_upgrade(data_dir: &Path) -> TestResult {
+pub async fn seed_converted_upgrade(data_dir: &Path) -> TestResult {
     std::fs::copy(release_fixture_path(), db_path_in(data_dir))?;
     // The fixture's servers use fixed ids (see its generator).
     let keychain = credentials_keyring::KeyringCredentialStore::for_data_dir(Some(data_dir));
