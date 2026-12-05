@@ -44,7 +44,8 @@ Teile.
 Text, den die Filter-Engine nicht sicher zerlegen kann (Here-Doc-Operator,
 unausgeglichene Anführungszeichen), wird als Ganzes eingestuft und zusätzlich
 an `;`, `&`, `|` und Zeilenumbrüchen in Bruchstücke geteilt, die einzeln
-eingestuft werden. Eine Verkettung wird so nie niedriger eingestuft als ihr
+eingestuft werden; Command-Substitutionen darin werden wie in jedem anderen
+Teilkommando mit eingestuft. Eine Verkettung wird so nie niedriger eingestuft als ihr
 Teilkommando allein (z. B. `rm;<<`).
 
 **Dieselbe Normalisierung und dieselben Begrenzungen wie die Filter-Engine.**
@@ -55,8 +56,10 @@ Variablen-Präfixe abgeschält), nicht gegen den Rohtext. Sonst würden
 weil die Muster am Kommandoanfang ansetzen. Ebenso gelten Längen- und
 Verschachtelungsgrenze aus Spec 0002, Abschnitt 4, Punkt 7: Der
 Klassifizierer steigt nicht ungebremst in verschachtelte `$(...)` ab. Ein
-Kommando über dem Längenlimit gilt bei eingeschalteter Einstellung aus
-Spec 0092 als rot, weil seine Einstufung nicht belastbar ist.
+Kommando über dem Längenlimit wird nicht zerlegt; bewertet werden seine
+Stücke wie in Spec 0002, Abschnitt 4, Punkt 7. Es gilt bei eingeschalteter
+Einstellung aus Spec 0092 trotzdem als rot, weil seine Einstufung nicht
+belastbar ist.
 
 **Code in Shell-`-c`-Aufrufen wird mitbewertet.** Steckt ein Kommando im
 Code-Argument eines Shell- oder Interpreter-Aufrufs (`bash -c 'shutdown now'`,

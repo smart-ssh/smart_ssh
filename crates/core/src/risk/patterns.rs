@@ -20,10 +20,10 @@
 //! Sicherheitsschicht. S. `docs/adr/0084-red-risk-requires-confirm.md`.
 //!
 //! Wie bei der Hard-Blacklist (s. `filter::blacklist`-Modul-Kommentar)
-//! werden Kommandos vor dem Matching lowercased (`classifier::best_match`),
+//! werden Kommandos vor dem Matching lowercased (`best_match`),
 //! die Muster hier sind deshalb konsequent in Kleinschreibung formuliert.
 
-use crate::filter::Pattern;
+use crate::filter::{CompiledPattern, Pattern};
 use Pattern::{Exact, Glob, Regex};
 
 use super::types::RiskLevel;
@@ -759,4 +759,40 @@ pub(super) fn data_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static st
         all.extend(data_risk_yellow_patterns());
         all
     })
+}
+
+/// Höchstes unter allen zutreffenden Mustern — ein Teilkommando kann
+/// gleichzeitig ein Rot- und ein Gelb-Muster treffen (z. B. `rm -rf
+/// /etc/shadow` träfe sowohl "rm -rf" als auch "shadow"), das strengere
+/// Ergebnis soll gewinnen, nicht das zuerst in der Liste stehende.
+pub(super) fn best_match(
+    patterns: &[(Pattern, RiskLevel, &'static str)],
+    lower_segment: &str,
+) -> Option<(RiskLevel, &'static str)> {
+    compiled_for(patterns)
+        .iter()
+        .filter(|(pattern, _, _)| pattern.matches(lower_segment))
+        .map(|(_, level, reason)| (*level, *reason))
+        .max_by_key(|(level, _)| *level)
+}
+
+type CompiledList = Vec<(CompiledPattern, RiskLevel, &'static str)>;
+
+/// Die eingebauten Listen einmal kompilieren statt je Aufruf (reine
+/// Performance-Maßnahme, gleiche Semantik wie `Pattern::matches`). Die
+/// Listen sind `'static`; die Zuordnung läuft über die Slice-Adresse.
+fn compiled_for(patterns: &[(Pattern, RiskLevel, &'static str)]) -> &'static CompiledList {
+    static SERVER: std::sync::OnceLock<CompiledList> = std::sync::OnceLock::new();
+    static DATA: std::sync::OnceLock<CompiledList> = std::sync::OnceLock::new();
+    let compile = |list: &[(Pattern, RiskLevel, &'static str)]| -> CompiledList {
+        list.iter()
+            .map(|(p, l, r)| (CompiledPattern::new(p), *l, *r))
+            .collect()
+    };
+    if std::ptr::eq(patterns, server_risk_patterns()) {
+        SERVER.get_or_init(|| compile(patterns))
+    } else {
+        debug_assert!(std::ptr::eq(patterns, data_risk_patterns()));
+        DATA.get_or_init(|| compile(patterns))
+    }
 }

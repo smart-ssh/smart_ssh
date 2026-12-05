@@ -856,6 +856,16 @@ async fn invalid_content_is_rejected_as_a_whole() {
     let before = state(&local).await;
     let safety = local.dir.path().join("safety");
 
+    fn ext_row(s: &mut Snapshot) {
+        let p = &mut s.ai_providers[0];
+        p.provider_type = "extension".into();
+        p.extension_kind = Some("acme".into());
+        p.extension_settings = Some("{}".into());
+        p.credential_ref = None;
+        p.base_url = None;
+        p.attestation_url = None;
+        p.extra_headers = "[]".into();
+    }
     type Mutate = fn(&mut Snapshot);
     let cases: Vec<(&str, Mutate)> = vec![
         ("invalid regex deny rule", |s| {
@@ -874,6 +884,26 @@ async fn invalid_content_is_rejected_as_a_whole() {
             s.ai_providers[0].provider_type = "extension".into();
             s.ai_providers[0].extension_kind = Some("Bad-Id".into());
             s.ai_providers[0].extension_settings = Some("{}".into());
+        }),
+        ("extension provider with a base url", |s| {
+            ext_row(s);
+            s.ai_providers[0].base_url = Some("https://x.example".into());
+        }),
+        ("extension provider with an attestation url", |s| {
+            ext_row(s);
+            s.ai_providers[0].attestation_url = Some("https://x.example/a".into());
+        }),
+        ("extension provider with extra headers", |s| {
+            ext_row(s);
+            s.ai_providers[0].extra_headers = r#"[["X-A","b"]]"#.into();
+        }),
+        ("extension provider with object-shaped extra headers", |s| {
+            ext_row(s);
+            s.ai_providers[0].extra_headers = "{}".into();
+        }),
+        ("extension provider with empty extra headers text", |s| {
+            ext_row(s);
+            s.ai_providers[0].extra_headers = "".into();
         }),
         ("built-in provider without credential", |s| {
             s.ai_providers[0].credential_ref = None

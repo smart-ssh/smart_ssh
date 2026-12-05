@@ -1,13 +1,15 @@
 use crate::filter::{
     ambiguous_text_fragments, exceeds_command_length_limit, extract_shell_c_style_codes,
-    program_source, resolve_effective_command, segment_command, CompiledPattern, Pattern,
-    ProgramSource, DEFAULT_MAX_COMMAND_LENGTH, MAX_SUBSTITUTION_DEPTH,
+    overlong_parts, program_source, resolve_effective_command, resolved_forms, runner_commands,
+    segment_command, strip_substitutions, ProgramSource, DEFAULT_MAX_COMMAND_LENGTH,
+    MAX_SUBSTITUTION_DEPTH,
 };
 
 use super::patterns::{
-    data_risk_patterns, secret_path_patterns, server_risk_patterns, SECRET_FILE_CANDIDATES,
-    SECRET_PATH_HINTS, SECRET_READ_COMMANDS, SECRET_RELATIVE_PREFIXES, SFTP_SERVER_INVOCATION,
-    SQL_DESTRUCTIVE, SQL_DESTRUCTIVE_REASON, SQL_READ_TOOL, SSH_KEY_GLOB_CANDIDATES,
+    best_match, data_risk_patterns, secret_path_patterns, server_risk_patterns,
+    SECRET_FILE_CANDIDATES, SECRET_PATH_HINTS, SECRET_READ_COMMANDS, SECRET_RELATIVE_PREFIXES,
+    SFTP_SERVER_INVOCATION, SQL_DESTRUCTIVE, SQL_DESTRUCTIVE_REASON, SQL_READ_TOOL,
+    SSH_KEY_GLOB_CANDIDATES,
 };
 use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
 use super::types::{RiskAssessment, RiskLevel};
@@ -39,18 +41,30 @@ impl RuleBasedRiskClassifier {
         // ohnehin bereits die Filter-Engine (`FILTER_COMMAND_TOO_LONG`) —
         // hier zählt nur "nicht abstürzen", ein unklassifiziertes Ergebnis
         // ist ein akzeptabler Fail-safe.
-        if exceeds_command_length_limit(command, DEFAULT_MAX_COMMAND_LENGTH) {
-            return RiskAssessment {
-                server_risk: RiskLevel::None,
-                server_risk_reason: None,
-                data_risk: RiskLevel::None,
-                data_risk_reason: None,
-                ai_reviewed: false,
-            };
-        }
-
+        //
+        // Over the limit the same parts are rated as the filter engine checks
+        // against its Deny rules (`overlong_parts`): the text without
+        // trailing blanks and comment if that fits, the pieces unparsed.
         let mut acc = RiskAccumulator::new();
-        classify_into(command, 0, &mut acc);
+        if exceeds_command_length_limit(command, DEFAULT_MAX_COMMAND_LENGTH) {
+            let parts = overlong_parts(command, DEFAULT_MAX_COMMAND_LENGTH);
+            if let Some(head) = parts.head {
+                classify_into(head, 0, &mut acc);
+            }
+            let mut fragments = Vec::new();
+            for fragment in parts.pieces {
+                let lower = fragment.to_lowercase();
+                fragments.push(fragment);
+                fragments.push(lower);
+            }
+            let resolved = fragments
+                .iter()
+                .map(|fragment| resolve_effective_command(fragment))
+                .collect();
+            rate_segments(fragments, resolved, &mut acc);
+        } else {
+            classify_into(command, 0, &mut acc);
+        }
 
         RiskAssessment {
             server_risk: acc.server_risk,
@@ -112,15 +126,83 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
     // treffen; das volle Kommando zusätzlich zu prüfen fängt das aber
     // ohne eine (hier nicht gewollte) Änderung an `filter::parser`
     // selbst auf.
+    // Issue #1208: also in its original case, since `sudo` options are
+    // case-sensitive (`-H` takes no value, `-h` does).
+    segments.push(command.to_string());
     segments.push(command.to_lowercase());
     // Issue #433: unsplittable text (here-doc operator, unbalanced quotes)
     // is one block above; also rate its naive fragments so `rm;<<` is never
     // lower than `rm`.
-    segments.extend(
-        ambiguous_text_fragments(command)
-            .iter()
-            .map(|f| f.to_lowercase()),
-    );
+    // The shell still runs the command substitutions of such text; they
+    // are rated below like `-c` code, as the filter engine evaluates them.
+    let mut substitutions = Vec::new();
+    for fragment in ambiguous_text_fragments(command) {
+        substitutions.extend(strip_substitutions(&fragment).1);
+        let lower = fragment.to_lowercase();
+        segments.extend([fragment, lower]);
+    }
+    let resolved = resolved_forms(command, &segments);
+    let segments = rate_segments(segments, resolved, acc);
+
+    // Issue #1232: the whitespace-based resolver above cannot see through
+    // quoted wrapper arguments; the quote-aware walk can (escalation only).
+    if depth == 0
+        && acc.server_risk < RiskLevel::Red
+        && command.to_lowercase().contains("sftp-server")
+        && quoted_sftp_server_invocation(command)
+    {
+        acc.server_risk = RiskLevel::Red;
+        acc.server_risk_reason = Some(SFTP_SERVER_RED_REASON);
+    }
+
+    if depth >= MAX_SUBSTITUTION_DEPTH {
+        return;
+    }
+    // De-duplicated (ignoring case) before recursing: the raw segment, the
+    // whole command and their resolved forms usually yield the same code,
+    // and recursing once per copy would multiply the work at every nesting
+    // level. Issue #1208: taken from the original text first, so the copy
+    // kept resolves `sudo -H reboot` with its real options; the lower-cased
+    // text still adds what only it yields (`BASH -C …`).
+    let mut codes: Vec<String> = Vec::new();
+    for code in substitutions {
+        if !code.trim().is_empty() && !codes.contains(&code) {
+            codes.push(code);
+        }
+    }
+    let texts: Vec<String> = segments
+        .iter()
+        .flat_map(|s| [s.clone(), s.to_lowercase()])
+        .collect();
+    let found = texts.iter().flat_map(|text| {
+        let from_segment_path = match program_source(text) {
+            Some(ProgramSource::Code(found)) => found,
+            _ => Vec::new(),
+        };
+        extract_shell_c_style_codes(text)
+            .into_iter()
+            .chain(from_segment_path)
+    });
+    // Also the command lines of `watch`, `su -c`, `ssh host …` and the like.
+    for code in found.chain(runner_commands(&texts).codes) {
+        let lower = code.to_lowercase();
+        if !code.trim().is_empty() && !codes.iter().any(|c| c.to_lowercase() == lower) {
+            codes.push(code);
+        }
+    }
+    for code in &codes {
+        classify_into(code, depth + 1, acc);
+    }
+}
+
+/// Rates `segments` plus `resolved` (their resolved forms) and the
+/// trailing-space forms of both against both pattern lists into `acc`;
+/// returns all forms that were rated.
+fn rate_segments(
+    mut segments: Vec<String>,
+    resolved: Vec<String>,
+    acc: &mut RiskAccumulator,
+) -> Vec<String> {
     // Unabhängiger Review-Pass (Spec 0026): ohne dieselbe Normalisierung,
     // die die Filter-Engine für ihre eigene Hard-Blacklist anwendet
     // (`resolve_effective_command` — wiederholtes Entfernen von
@@ -134,10 +216,6 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
     // häufigere UND gefährlichere Form ist. Zusätzlich zum rohen Segment
     // auch die aufgelöste Form prüfen — dasselbe Dual-Text-Muster wie
     // ADR 0002, hier für die Risiko-Einschätzung statt für Regeln.
-    let resolved: Vec<String> = segments
-        .iter()
-        .map(|segment| resolve_effective_command(segment))
-        .collect();
     segments.extend(resolved);
     // Trailing-space form (issue #374): `segment_command` trims every
     // segment, so `rm  ` inside a chain reaches the patterns as `rm`,
@@ -180,44 +258,7 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
                 Some("Zugriff auf eine SSH-Private-Key-Datei per Platzhalter (id_*)");
         }
     }
-
-    // Issue #1232: the whitespace-based resolver above cannot see through
-    // quoted wrapper arguments; the quote-aware walk can (escalation only).
-    if depth == 0
-        && acc.server_risk < RiskLevel::Red
-        && command.to_lowercase().contains("sftp-server")
-        && quoted_sftp_server_invocation(command)
-    {
-        acc.server_risk = RiskLevel::Red;
-        acc.server_risk_reason = Some(SFTP_SERVER_RED_REASON);
-    }
-
-    if depth >= MAX_SUBSTITUTION_DEPTH {
-        return;
-    }
-    // Lower-cased and de-duplicated before recursing: the raw segment,
-    // the whole command and their resolved forms usually yield the same
-    // code, and recursing once per copy would multiply the work at every
-    // nesting level.
-    let mut codes: Vec<String> = Vec::new();
-    for segment in &segments {
-        let lower = segment.to_lowercase();
-        let from_segment_path = match program_source(&lower) {
-            Some(ProgramSource::Code(found)) => found,
-            _ => Vec::new(),
-        };
-        for code in extract_shell_c_style_codes(&lower)
-            .into_iter()
-            .chain(from_segment_path)
-        {
-            if !code.trim().is_empty() && !codes.contains(&code) {
-                codes.push(code);
-            }
-        }
-    }
-    for code in &codes {
-        classify_into(code, depth + 1, acc);
-    }
+    segments
 }
 
 /// Issue #1725 (ADR 0167): the text holds a destructive SQL statement in a
@@ -252,42 +293,6 @@ fn destructive_sql(lower_text: &str) -> bool {
                     && (!is_read(stage) || stages[i + 1..].iter().any(|later| !is_read(later)))
             })
         })
-}
-
-/// Höchstes unter allen zutreffenden Mustern — ein Teilkommando kann
-/// gleichzeitig ein Rot- und ein Gelb-Muster treffen (z. B. `rm -rf
-/// /etc/shadow` träfe sowohl "rm -rf" als auch "shadow"), das strengere
-/// Ergebnis soll gewinnen, nicht das zuerst in der Liste stehende.
-fn best_match(
-    patterns: &[(Pattern, RiskLevel, &'static str)],
-    lower_segment: &str,
-) -> Option<(RiskLevel, &'static str)> {
-    compiled_for(patterns)
-        .iter()
-        .filter(|(pattern, _, _)| pattern.matches(lower_segment))
-        .map(|(_, level, reason)| (*level, *reason))
-        .max_by_key(|(level, _)| *level)
-}
-
-type CompiledList = Vec<(CompiledPattern, RiskLevel, &'static str)>;
-
-/// Die eingebauten Listen einmal kompilieren statt je Aufruf (reine
-/// Performance-Maßnahme, gleiche Semantik wie `Pattern::matches`). Die
-/// Listen sind `'static`; die Zuordnung läuft über die Slice-Adresse.
-fn compiled_for(patterns: &[(Pattern, RiskLevel, &'static str)]) -> &'static CompiledList {
-    static SERVER: std::sync::OnceLock<CompiledList> = std::sync::OnceLock::new();
-    static DATA: std::sync::OnceLock<CompiledList> = std::sync::OnceLock::new();
-    let compile = |list: &[(Pattern, RiskLevel, &'static str)]| -> CompiledList {
-        list.iter()
-            .map(|(p, l, r)| (CompiledPattern::new(p), *l, *r))
-            .collect()
-    };
-    if std::ptr::eq(patterns, server_risk_patterns()) {
-        SERVER.get_or_init(|| compile(patterns))
-    } else {
-        debug_assert!(std::ptr::eq(patterns, data_risk_patterns()));
-        DATA.get_or_init(|| compile(patterns))
-    }
 }
 
 /// Ergebnis der Secret-Pfad- bzw. `sftp-server`-Prüfung (Issue #109).
@@ -407,10 +412,7 @@ fn first_version_secret_read_reason(command: &str) -> Option<CommandCheckFinding
 
     let mut segments = segment_command(command);
     segments.push(command.to_string());
-    let resolved: Vec<String> = segments
-        .iter()
-        .map(|segment| resolve_effective_command(segment))
-        .collect();
+    let resolved = resolved_forms(command, &segments);
     segments.extend(resolved);
 
     static READ_START: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -580,10 +582,7 @@ fn extended_secret_read_reason_in(
 
     let mut segments = segment_command(command);
     segments.push(command.to_string());
-    let resolved: Vec<String> = segments
-        .iter()
-        .map(|segment| resolve_effective_command(segment))
-        .collect();
+    let resolved = resolved_forms(command, &segments);
     segments.extend(resolved);
 
     let cd_prefixes = cd_prefixes(command).map(|mut prefixes| {

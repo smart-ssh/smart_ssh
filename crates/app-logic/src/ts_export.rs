@@ -139,6 +139,7 @@ fn generate() -> String {
         ConfirmationExplanationDto,
         ConnectStep,
         ConnectStepRecord,
+        DisplayLineDto,
         ConnectionStatus,
         CoveringRuleDto,
         Decision,

@@ -176,9 +176,10 @@ pub(super) fn risk_assessment_for_action(action: &AiAction) -> Option<RiskAssess
 /// es nicht greifen soll.
 ///
 /// **Fail-safe bei Überlänge** (spec-reviewer-Fund, Runde 1, adversarialer
-/// Fall 7): Der Klassifizierer bricht ab, sobald das Pseudokommando länger
-/// als [`DEFAULT_MAX_COMMAND_LENGTH`] Bytes ist, und liefert dann
-/// `None`/`None` — „kein Risiko erkannt" heißt dort „nicht geprüft". Früher
+/// Fall 7): Der Klassifizierer zerlegt das Pseudokommando nicht mehr, sobald
+/// es länger als [`DEFAULT_MAX_COMMAND_LENGTH`] Bytes ist, und bewertet dann
+/// nur naive Teilstücke — „kein Risiko erkannt" heißt dort „nicht
+/// vollständig geprüft". Früher
 /// zählte die Filter-Engine Zeichen statt Bytes, und ein Kommando mit
 /// Mehrbyte-Zeichen konnte unter ihrer Schranke liegen (mit Allow-Regel also
 /// `AutoExec` werden), während der Klassifizierer schon aufgegeben hatte.
