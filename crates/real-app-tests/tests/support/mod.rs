@@ -92,9 +92,14 @@ pub fn clear_test_keychain(data_dir: &Path) -> TestResult {
 }
 
 /// Upgrade path: a plaintext database written by release 0.5.2, with the
-/// credentials its servers refer to in the test keychain. The root key is
-/// absent, so the app generates one and converts the file (Spec 0101, A3/A6).
-pub fn seed_plaintext_upgrade(data_dir: &Path) -> TestResult {
+/// credentials its servers refer to in the test keychain.
+///
+/// The app asks before it converts a plaintext database (Spec 0101, D5), and
+/// that is a native dialog the harness cannot answer, so the file is
+/// converted here with the same function and key the app uses after the user
+/// confirms; the app then runs the rest of the upgrade (migrations, moving
+/// the credentials) on the converted file.
+pub async fn seed_plaintext_upgrade(data_dir: &Path) -> TestResult {
     std::fs::copy(release_fixture_path(), db_path_in(data_dir))?;
     // The fixture's servers use fixed ids (see its generator).
     let keychain = credentials_keyring::KeyringCredentialStore::for_data_dir(Some(data_dir));
@@ -117,6 +122,15 @@ pub fn seed_plaintext_upgrade(data_dir: &Path) -> TestResult {
     ] {
         keychain.set(&CredentialRef::new(name), SecretString::from(value))?;
     }
+    let db_path = db_path_in(data_dir);
+    let lock = persistence_sqlite::DataDirLock::acquire_for_database(&db_path)?;
+    let mut root_key_bytes = persistence_sqlite::test_support::RELEASE_FIXTURE_ROOT_KEY;
+    let key = ssh_manager_core::crypto::DatabaseKey::from_root_key(
+        &ssh_manager_core::crypto::RootKey::take_from(&mut root_key_bytes),
+    );
+    persistence_sqlite::convert_plaintext_database(&db_path, &key, &lock).await?;
+    // The app takes the lock itself on start.
+    drop(lock);
     Ok(())
 }
 

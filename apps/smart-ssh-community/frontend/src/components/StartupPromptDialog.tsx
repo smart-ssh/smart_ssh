@@ -48,6 +48,7 @@ const ANSWERS_BY_KIND: Record<StartupPromptKind, StartupPromptAnswer[]> = {
   retrySetUpOrQuit: ["quit", "setUpMasterPassword", "retry"],
   startOverOrQuit: ["quit", "startOver"],
   newKeyOrQuit: ["quit", "generateNewKey"],
+  convertOrQuit: ["quit", "convertAndContinue"],
   confirmStartOver: ["cancel", "confirm"],
   confirmNewKey: ["cancel", "confirm"],
   newMasterPassword: ["cancel", "confirm"],

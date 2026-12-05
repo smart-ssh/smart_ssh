@@ -46,14 +46,15 @@ async fn fresh_install_in_keychain_mode_lists_servers() -> TestResult {
 }
 
 /// Path 2: a plaintext database written by release 0.5.2 with credentials in
-/// the keychain. The app converts the file and moves the credentials.
+/// the keychain, already converted as after the confirmation dialog (see
+/// `seed_plaintext_upgrade`). The app migrates it and moves the credentials.
 #[tokio::test]
 #[ignore = "needs a built app, tauri-driver, a display and a Secret Service session"]
 async fn upgraded_plaintext_database_lists_its_servers() -> TestResult {
     let _serial = ONE_AT_A_TIME.lock().await;
     let data_dir = tempfile::tempdir()?;
     clear_test_keychain(data_dir.path())?;
-    seed_plaintext_upgrade(data_dir.path())?;
+    seed_plaintext_upgrade(data_dir.path()).await?;
 
     let app = RealApp::start(data_dir.path()).await?;
     let result = async {

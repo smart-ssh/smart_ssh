@@ -124,6 +124,7 @@ fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String
     app_logic::mcp_token::load_or_init_token(
         state.credential_store.as_ref(),
         &SettingsJsonToken { app },
+        state.mcp.plaintext_conversion_confirmed,
         &generate_token,
     )
 }

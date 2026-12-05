@@ -236,6 +236,100 @@ pub fn d4_new_key_for_plaintext_text(db_path: &Path, language: Language) -> Choi
     }
 }
 
+/// Issue #1718: was der Dialog „Klartext-Datenbank gefunden“ über die Datei
+/// zeigt, damit der Nutzer erkennt, ob es seine ist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaintextFileInfo {
+    pub size_bytes: u64,
+    /// Zeitpunkt der letzten Änderung, falls das Dateisystem ihn liefert.
+    pub modified: Option<std::time::SystemTime>,
+}
+
+impl PlaintextFileInfo {
+    /// Liest Größe und Änderungszeit. Ein Lesefehler macht den Dialog nicht
+    /// unmöglich: Er zeigt dann „unbekannt“ — die Rückfrage selbst ist der
+    /// Schutz, nicht die Angabe.
+    pub fn read(db_path: &Path) -> Self {
+        match std::fs::metadata(db_path) {
+            Ok(meta) => Self {
+                size_bytes: meta.len(),
+                modified: meta.modified().ok(),
+            },
+            Err(_) => Self {
+                size_bytes: 0,
+                modified: None,
+            },
+        }
+    }
+}
+
+/// Issue #1718 (Spec 0101, A3): Rückfrage vor dem Umwandeln einer
+/// Klartext-Datenbank. Nennt Pfad, Größe und Änderungszeit; „Beenden“ ändert
+/// nichts. `generates_key`: Es gibt noch keinen Schlüssel, er entstünde erst
+/// mit der Umwandlung.
+pub fn plaintext_found_text(
+    db_path: &Path,
+    info: &PlaintextFileInfo,
+    generates_key: bool,
+    language: Language,
+) -> ChoiceDialogText {
+    let db_path = sanitize_path_for_display(db_path);
+    let modified = info
+        .modified
+        .map(|time| {
+            chrono::DateTime::<chrono::Utc>::from(time)
+                .format("%Y-%m-%d %H:%M:%S UTC")
+                .to_string()
+        })
+        .unwrap_or_else(|| match language {
+            Language::De => "unbekannt".to_string(),
+            Language::En => "unknown".to_string(),
+        });
+    let size = info.size_bytes;
+    let (title, message, confirm) = match language {
+        Language::De => (
+            "Unverschlüsselte Datenbank gefunden",
+            format!(
+                "Am Datenpfad von Smart SSH liegt eine unverschlüsselte Datenbank. Sie wird \
+                 nur nach deiner Bestätigung verschlüsselt und danach wie deine eigene \
+                 verwendet: Server, Regeln und Einstellungen darin gelten dann als deine.{key}\n\n\
+                 Erkennst du die Datei nicht wieder, wähle „Beenden“: Dann wird nichts \
+                 verändert.\n\n\
+                 Datei: {db_path}\nGröße: {size} Byte\nZuletzt geändert: {modified}",
+                key = if generates_key {
+                    " Dafür wird auch ein neuer Schlüssel erzeugt."
+                } else {
+                    ""
+                },
+            ),
+            "Umwandeln und fortfahren",
+        ),
+        Language::En => (
+            "Unencrypted database found",
+            format!(
+                "An unencrypted database was found at the Smart SSH data path. It is only \
+                 encrypted after you confirm, and then used as your own: the servers, rules \
+                 and settings in it are treated as yours.{key}\n\n\
+                 If you do not recognise the file, choose Quit: nothing is changed.\n\n\
+                 File: {db_path}\nSize: {size} bytes\nLast modified: {modified}",
+                key = if generates_key {
+                    " A new key is created for this."
+                } else {
+                    ""
+                },
+            ),
+            "Convert and continue",
+        ),
+    };
+    ChoiceDialogText {
+        title: title.to_string(),
+        message,
+        confirm: confirm.to_string(),
+        cancel: quit_label(language),
+        extra: None,
+    }
+}
+
 /// Spec 0101, A5: die **zweite** Bestätigung für „Neu anfangen“ — mit dem
 /// Namen, den die bisherige Datei bekommt.
 pub fn start_over_confirmation_text(
@@ -451,6 +545,8 @@ mod tests {
                 d2_not_readable_text(path, language),
                 d3_unusable_key_text(path, language),
                 d4_new_key_for_plaintext_text(path, language),
+                plaintext_found_text(path, &PlaintextFileInfo::read(path), false, language),
+                plaintext_found_text(path, &PlaintextFileInfo::read(path), true, language),
                 start_over_confirmation_text(
                     Some("smart-ssh.db.unreadable-20261002T120000Z"),
                     language,
@@ -483,6 +579,25 @@ mod tests {
                 };
                 assert!(notice.message.contains(summary_word), "{}", notice.message);
             }
+        }
+    }
+
+    /// Issue #1718: Der Dialog nennt Pfad, Größe und Änderungszeit.
+    #[test]
+    fn test_1718_plaintext_dialog_shows_path_size_and_modification_time() {
+        let info = PlaintextFileInfo {
+            size_bytes: 4096,
+            modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(86_400)),
+        };
+        for language in [Language::De, Language::En] {
+            let text = plaintext_found_text(Path::new(DB), &info, false, language);
+            assert!(text.message.contains(DB), "{}", text.message);
+            assert!(text.message.contains("4096"), "{}", text.message);
+            assert!(
+                text.message.contains("1970-01-02 00:00:00 UTC"),
+                "{}",
+                text.message
+            );
         }
     }
 

@@ -18,11 +18,12 @@ use persistence_sqlite::{
 use ssh_manager_core::crypto::{DatabaseKey, CHAT_CONTENT_ENCRYPTION_KEY_REF};
 use ssh_manager_core::profiles::{CredentialError, CredentialRef, CredentialResult, ProfileStore};
 
+use super::tests_plaintext_confirmation::ConfirmsConversion;
 use super::*;
 
 /// Issue #19: Der Startablauf verlangt die Sperre auf das Datenverzeichnis.
 /// Jeder Test liegt in seinem eigenen Temp-Verzeichnis und sperrt es hier.
-fn lock_for(db_path: &Path) -> DataDirLock {
+pub(super) fn lock_for(db_path: &Path) -> DataDirLock {
     lock_data_directory(db_path).expect("Temp-Verzeichnis sperren")
 }
 
@@ -94,7 +95,7 @@ impl CountingCredentialStore {
         *self.behaviour.lock().unwrap() = behaviour;
     }
 
-    fn sets(&self) -> usize {
+    pub(super) fn sets(&self) -> usize {
         self.sets.load(Ordering::SeqCst)
     }
 }
@@ -135,7 +136,7 @@ impl CredentialStore for CountingCredentialStore {
 
 /// Test-Dialog, der jede Frage aufzeichnet und vorgegebene Antworten
 /// liefert.
-struct ScriptedPrompt {
+pub(super) struct ScriptedPrompt {
     answers: Mutex<Vec<StartupChoice>>,
     confirm_start_over: bool,
     confirm_new_key: bool,
@@ -145,7 +146,7 @@ struct ScriptedPrompt {
 }
 
 impl ScriptedPrompt {
-    fn new(answers: Vec<StartupChoice>) -> Self {
+    pub(super) fn new(answers: Vec<StartupChoice>) -> Self {
         Self {
             answers: Mutex::new(answers),
             confirm_start_over: true,
@@ -162,7 +163,7 @@ impl ScriptedPrompt {
         self
     }
 
-    fn asked(&self) -> Vec<StartupDialog> {
+    pub(super) fn asked(&self) -> Vec<StartupDialog> {
         self.asked.lock().unwrap().clone()
     }
 }
@@ -405,11 +406,7 @@ fn test_t3_every_field_of_the_decision_table() {
     );
 
     // Zeile „Klartext“
-    assert_eq!(decide_startup(Plaintext, &Present), StartupPlan::Convert);
-    assert_eq!(
-        decide_startup(Plaintext, &NotFound),
-        StartupPlan::GenerateKeyThenConvert
-    );
+    // Plaintext × da/NotFound: Rückfrage D5, s. `tests_plaintext_confirmation`.
     assert_eq!(
         decide_startup(Plaintext, &no_reason),
         StartupPlan::Dialog(StartupDialog::D1 {
@@ -552,7 +549,7 @@ async fn test_t3_a_key_is_written_without_a_user_choice_only_in_the_two_generate
             &db_path,
             RootKeyAccess::Keychain(&store),
             available(),
-            &NoDialogExpected,
+            &ConfirmsConversion,
             &lock_for(&db_path),
         )
         .await
@@ -592,7 +589,7 @@ async fn test_t3_a_key_is_written_without_a_user_choice_only_in_the_two_generate
             &db_path,
             RootKeyAccess::Keychain(&store),
             available(),
-            &NoDialogExpected,
+            &ConfirmsConversion,
             &lock_for(&db_path),
         )
         .await
@@ -1813,7 +1810,7 @@ fn suffix_of(main_name: &str) -> String {
 /// Sie ist keine Datendatei, sondern entsteht beim Sperren, das im Test
 /// erst im Aufruf von `open_or_prepare_database` geschieht (in der App
 /// schon vor jedem Schnappschuss). Sie wird nie umbenannt oder gelöscht.
-fn file_names(dir: &std::path::Path) -> Vec<String> {
+pub(super) fn file_names(dir: &std::path::Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .flatten()
@@ -2045,7 +2042,7 @@ async fn test_t17_the_startup_decisions_keep_the_key_out_of_the_log_and_the_bund
         &plaintext,
         RootKeyAccess::Keychain(&generating),
         available(),
-        &NoDialogExpected,
+        &ConfirmsConversion,
         &lock_for(&plaintext),
     )
     .await
