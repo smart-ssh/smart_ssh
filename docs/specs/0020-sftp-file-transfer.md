@@ -114,7 +114,10 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    Chat-Ergebnis. Beim regulären Schreiben ist die Kopie durch die Dateigröße
    vor dem Schreiben begrenzt: Liefert die Datei mehr Bytes (gewachsen, Endlos-Spezialdatei),
    scheitert die Aktion, die Zieldatei bleibt unverändert und eine
-   angefangene Sicherungskopie wird entfernt.
+   angefangene Sicherungskopie wird entfernt. Die Fehlermeldung im Chat nennt
+   die Ursache (Datei größer als ihre gemeldete Größe, z. B. eine Spezialdatei
+   unter `/proc`) und dass die Datei nicht geändert wurde; dieser Fall löst
+   nie den Sudo-Rückfall aus.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 

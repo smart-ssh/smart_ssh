@@ -1426,3 +1426,35 @@ async fn test_backup_of_a_file_larger_than_one_reported_chunk_fails_and_removes_
     assert_eq!(sftp.file_content(path), Some(content));
     assert_no_backup_left(&sftp);
 }
+
+/// Issue #1738: the size-mismatch failure reaches the chat with its own code
+/// (not `SSH_CHANNEL_ERROR`) and a text that names the cause; it does not
+/// start the sudo fallback.
+#[tokio::test]
+async fn test_backup_size_mismatch_emits_its_own_error_code_and_text() {
+    let path = "/proc/fake/pseudo";
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![1u8; 64])
+        .with_reported_size(path, 32);
+    let emitter = run_confirmed_write(&sftp, path).await;
+    let errors: Vec<serde_json::Value> = emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(name, _)| name == crate::event_names::CHAT_ERROR)
+        .map(|(_, payload)| payload.clone())
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "SSH_SFTP_BACKUP_SIZE_MISMATCH");
+    let message = errors[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("larger than its reported size") && message.contains("not changed"),
+        "{message}"
+    );
+    assert!(
+        !sftp.calls().iter().any(|c| c.contains("sudo")),
+        "{:?}",
+        sftp.calls()
+    );
+}

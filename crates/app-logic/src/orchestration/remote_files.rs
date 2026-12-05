@@ -383,7 +383,7 @@ async fn copy_to_backup_inner(
             // One probe byte: anything more means the file is not the size
             // `stat` reported.
             if !sftp.read_range(path, offset, 1).await?.is_empty() {
-                return Err(SshError::ChannelError(format!(
+                return Err(SshError::SftpBackupSizeMismatch(format!(
                     "'{path}' is larger than its reported size (a special file such as one \
                      under /proc, or a file that is still growing); backup aborted, \
                      the file was not changed"
