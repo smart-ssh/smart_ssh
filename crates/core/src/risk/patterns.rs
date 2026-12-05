@@ -564,187 +564,199 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
     })
 }
 
-#[expect(clippy::too_many_lines, reason = "a flat pattern table")]
+/// Red data-risk entries: files that very likely hold secrets.
+fn data_risk_red_patterns() -> Vec<(Pattern, RiskLevel, &'static str)> {
+    vec![
+        // --- Rot: enthält mit hoher Wahrscheinlichkeit Secrets --------
+        (
+            Regex(format!(
+                concat!("{}", ssh_identity_key!()),
+                READ_COMMAND_PREFIX
+            )),
+            RiskLevel::Red,
+            "Zugriff auf eine SSH-Private-Key-Datei (id_*)",
+        ),
+        (
+            Regex(format!(concat!("{}", ssh_host_key!()), READ_COMMAND_PREFIX)),
+            RiskLevel::Red,
+            "Zugriff auf einen SSH-Host-Private-Key (ssh_host_*_key)",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.pem\b")),
+            RiskLevel::Red,
+            "Zugriff auf eine Zertifikat-/Key-Datei (.pem)",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.key\b")),
+            RiskLevel::Red,
+            "Zugriff auf eine Key-Datei (.key)",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.env\b")),
+            RiskLevel::Red,
+            "Zugriff auf eine .env-Datei",
+        ),
+        (
+            Regex(format!("{READ_COMMAND_PREFIX}credentials")),
+            RiskLevel::Red,
+            "Zugriff auf eine Datei/einen Pfad namens \"credentials\"",
+        ),
+        (
+            Regex(format!("{READ_COMMAND_PREFIX}shadow")),
+            RiskLevel::Red,
+            "Zugriff auf /etc/shadow",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.aws/credentials")),
+            RiskLevel::Red,
+            "Zugriff auf AWS-Zugangsdaten",
+        ),
+        (
+            Exact("env".to_string()),
+            RiskLevel::Red,
+            "Gibt alle Umgebungsvariablen aus (env)",
+        ),
+        (
+            Glob("env *".to_string()),
+            RiskLevel::Red,
+            "Gibt alle Umgebungsvariablen aus (env)",
+        ),
+        (
+            Exact("printenv".to_string()),
+            RiskLevel::Red,
+            "Gibt alle Umgebungsvariablen aus (printenv)",
+        ),
+        (
+            Glob("printenv *".to_string()),
+            RiskLevel::Red,
+            "Gibt Umgebungsvariablen aus (printenv)",
+        ),
+        (
+            Glob("mysqldump*".to_string()),
+            RiskLevel::Red,
+            "Datenbank-Export ohne erkennbare Redaction (mysqldump)",
+        ),
+        (
+            Glob("pg_dump*".to_string()),
+            RiskLevel::Red,
+            "Datenbank-Export ohne erkennbare Redaction (pg_dump)",
+        ),
+        (
+            Glob("*select*from*user*".to_string()),
+            RiskLevel::Red,
+            "SQL-Abfrage auf eine user-Tabelle",
+        ),
+        (
+            Glob("*select*from*password*".to_string()),
+            RiskLevel::Red,
+            "SQL-Abfrage auf eine password-Spalte/-Tabelle",
+        ),
+        // Spec 0068, Teil 2: weitere Secret-Pfade auch in der Anzeige
+        // (die eigentliche Eskalation macht `secret_path_read_reason`).
+        (
+            Regex(format!("{READ_COMMAND_PREFIX}/etc/gshadow")),
+            RiskLevel::Red,
+            "Zugriff auf /etc/gshadow",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.docker/config\.json")),
+            RiskLevel::Red,
+            "Zugriff auf Docker-Registry-Zugangsdaten",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.kube/config")),
+            RiskLevel::Red,
+            "Zugriff auf eine Kubernetes-Konfiguration",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.netrc\b")),
+            RiskLevel::Red,
+            "Zugriff auf ~/.netrc",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.pgpass\b")),
+            RiskLevel::Red,
+            "Zugriff auf ~/.pgpass",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.git-credentials\b")),
+            RiskLevel::Red,
+            "Zugriff auf ~/.git-credentials",
+        ),
+        // Issue #1725
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.tfstate\b")),
+            RiskLevel::Red,
+            "Zugriff auf einen Terraform-State (.tfstate)",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.kdbx\b")),
+            RiskLevel::Red,
+            "Zugriff auf eine KeePass-Datenbank (.kdbx)",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.s3cfg\b")),
+            RiskLevel::Red,
+            "Zugriff auf ~/.s3cfg",
+        ),
+        (
+            Regex(format!(
+                "{READ_COMMAND_PREFIX}application_default_credentials\\.json"
+            )),
+            RiskLevel::Red,
+            "Zugriff auf gcloud-Zugangsdaten",
+        ),
+        (
+            Regex(format!(r"{READ_COMMAND_PREFIX}\.azure/")),
+            RiskLevel::Red,
+            "Zugriff auf Azure-CLI-Zugangsdaten (~/.azure/)",
+        ),
+    ]
+}
+
+/// Yellow data-risk entries: may point to secrets, but not certain.
+fn data_risk_yellow_patterns() -> Vec<(Pattern, RiskLevel, &'static str)> {
+    vec![
+        // --- Gelb: könnte auf Secrets hindeuten, aber nicht sicher ----
+        (
+            Glob("find*-name*.key*".to_string()),
+            RiskLevel::Yellow,
+            "Sucht gezielt nach Key-Dateien (find -name *.key)",
+        ),
+        (
+            Glob("ls*.ssh*".to_string()),
+            RiskLevel::Yellow,
+            "Listet den .ssh-Ordner auf",
+        ),
+        (
+            Glob("ls*/etc*".to_string()),
+            RiskLevel::Yellow,
+            "Listet /etc auf",
+        ),
+        (
+            Glob("grep*password*".to_string()),
+            RiskLevel::Yellow,
+            "Sucht nach dem Begriff \"password\" in Dateien",
+        ),
+        (
+            Glob("grep*secret*".to_string()),
+            RiskLevel::Yellow,
+            "Sucht nach dem Begriff \"secret\" in Dateien",
+        ),
+        (
+            Glob("grep*token*".to_string()),
+            RiskLevel::Yellow,
+            "Sucht nach dem Begriff \"token\" in Dateien",
+        ),
+    ]
+}
+
 pub(super) fn data_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static str)] {
     static PATTERNS: std::sync::OnceLock<Vec<(Pattern, RiskLevel, &'static str)>> =
         std::sync::OnceLock::new();
     PATTERNS.get_or_init(|| {
-        vec![
-            // --- Rot: enthält mit hoher Wahrscheinlichkeit Secrets --------
-            (
-                Regex(format!(
-                    concat!("{}", ssh_identity_key!()),
-                    READ_COMMAND_PREFIX
-                )),
-                RiskLevel::Red,
-                "Zugriff auf eine SSH-Private-Key-Datei (id_*)",
-            ),
-            (
-                Regex(format!(concat!("{}", ssh_host_key!()), READ_COMMAND_PREFIX)),
-                RiskLevel::Red,
-                "Zugriff auf einen SSH-Host-Private-Key (ssh_host_*_key)",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.pem\b")),
-                RiskLevel::Red,
-                "Zugriff auf eine Zertifikat-/Key-Datei (.pem)",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.key\b")),
-                RiskLevel::Red,
-                "Zugriff auf eine Key-Datei (.key)",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.env\b")),
-                RiskLevel::Red,
-                "Zugriff auf eine .env-Datei",
-            ),
-            (
-                Regex(format!("{READ_COMMAND_PREFIX}credentials")),
-                RiskLevel::Red,
-                "Zugriff auf eine Datei/einen Pfad namens \"credentials\"",
-            ),
-            (
-                Regex(format!("{READ_COMMAND_PREFIX}shadow")),
-                RiskLevel::Red,
-                "Zugriff auf /etc/shadow",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.aws/credentials")),
-                RiskLevel::Red,
-                "Zugriff auf AWS-Zugangsdaten",
-            ),
-            (
-                Exact("env".to_string()),
-                RiskLevel::Red,
-                "Gibt alle Umgebungsvariablen aus (env)",
-            ),
-            (
-                Glob("env *".to_string()),
-                RiskLevel::Red,
-                "Gibt alle Umgebungsvariablen aus (env)",
-            ),
-            (
-                Exact("printenv".to_string()),
-                RiskLevel::Red,
-                "Gibt alle Umgebungsvariablen aus (printenv)",
-            ),
-            (
-                Glob("printenv *".to_string()),
-                RiskLevel::Red,
-                "Gibt Umgebungsvariablen aus (printenv)",
-            ),
-            (
-                Glob("mysqldump*".to_string()),
-                RiskLevel::Red,
-                "Datenbank-Export ohne erkennbare Redaction (mysqldump)",
-            ),
-            (
-                Glob("pg_dump*".to_string()),
-                RiskLevel::Red,
-                "Datenbank-Export ohne erkennbare Redaction (pg_dump)",
-            ),
-            (
-                Glob("*select*from*user*".to_string()),
-                RiskLevel::Red,
-                "SQL-Abfrage auf eine user-Tabelle",
-            ),
-            (
-                Glob("*select*from*password*".to_string()),
-                RiskLevel::Red,
-                "SQL-Abfrage auf eine password-Spalte/-Tabelle",
-            ),
-            // Spec 0068, Teil 2: weitere Secret-Pfade auch in der Anzeige
-            // (die eigentliche Eskalation macht `secret_path_read_reason`).
-            (
-                Regex(format!("{READ_COMMAND_PREFIX}/etc/gshadow")),
-                RiskLevel::Red,
-                "Zugriff auf /etc/gshadow",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.docker/config\.json")),
-                RiskLevel::Red,
-                "Zugriff auf Docker-Registry-Zugangsdaten",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.kube/config")),
-                RiskLevel::Red,
-                "Zugriff auf eine Kubernetes-Konfiguration",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.netrc\b")),
-                RiskLevel::Red,
-                "Zugriff auf ~/.netrc",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.pgpass\b")),
-                RiskLevel::Red,
-                "Zugriff auf ~/.pgpass",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.git-credentials\b")),
-                RiskLevel::Red,
-                "Zugriff auf ~/.git-credentials",
-            ),
-            // Issue #1725
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.tfstate\b")),
-                RiskLevel::Red,
-                "Zugriff auf einen Terraform-State (.tfstate)",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.kdbx\b")),
-                RiskLevel::Red,
-                "Zugriff auf eine KeePass-Datenbank (.kdbx)",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.s3cfg\b")),
-                RiskLevel::Red,
-                "Zugriff auf ~/.s3cfg",
-            ),
-            (
-                Regex(format!(
-                    "{READ_COMMAND_PREFIX}application_default_credentials\\.json"
-                )),
-                RiskLevel::Red,
-                "Zugriff auf gcloud-Zugangsdaten",
-            ),
-            (
-                Regex(format!(r"{READ_COMMAND_PREFIX}\.azure/")),
-                RiskLevel::Red,
-                "Zugriff auf Azure-CLI-Zugangsdaten (~/.azure/)",
-            ),
-            // --- Gelb: könnte auf Secrets hindeuten, aber nicht sicher ----
-            (
-                Glob("find*-name*.key*".to_string()),
-                RiskLevel::Yellow,
-                "Sucht gezielt nach Key-Dateien (find -name *.key)",
-            ),
-            (
-                Glob("ls*.ssh*".to_string()),
-                RiskLevel::Yellow,
-                "Listet den .ssh-Ordner auf",
-            ),
-            (
-                Glob("ls*/etc*".to_string()),
-                RiskLevel::Yellow,
-                "Listet /etc auf",
-            ),
-            (
-                Glob("grep*password*".to_string()),
-                RiskLevel::Yellow,
-                "Sucht nach dem Begriff \"password\" in Dateien",
-            ),
-            (
-                Glob("grep*secret*".to_string()),
-                RiskLevel::Yellow,
-                "Sucht nach dem Begriff \"secret\" in Dateien",
-            ),
-            (
-                Glob("grep*token*".to_string()),
-                RiskLevel::Yellow,
-                "Sucht nach dem Begriff \"token\" in Dateien",
-            ),
-        ]
+        let mut all = data_risk_red_patterns();
+        all.extend(data_risk_yellow_patterns());
+        all
     })
 }
