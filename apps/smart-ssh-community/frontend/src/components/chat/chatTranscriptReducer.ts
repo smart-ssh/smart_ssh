@@ -24,6 +24,7 @@ export interface ChatTranscriptState {
   waitingActions: Record<string, true>;
 }
 
+/** Empty transcript; `now` seeds the wait and retry clocks. */
 export function initialChatTranscriptState(now: number = Date.now()): ChatTranscriptState {
   return {
     items: [],
@@ -117,6 +118,7 @@ const append = (state: ChatTranscriptState, item: ChatItem): ChatTranscriptState
   items: [...state.items, item],
 });
 
+/** Pure reducer over `ChatTranscriptState`; one case per `ChatTranscriptAction`. */
 export function chatTranscriptReducer(
   state: ChatTranscriptState,
   action: ChatTranscriptAction,

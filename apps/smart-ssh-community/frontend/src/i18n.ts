@@ -15,11 +15,11 @@ import {
 
 export { SUPPORTED_LANGUAGES, type SupportedLanguage };
 
-// Spec 0024, Abschnitt 3/4: `react-i18next` mit `de`/`en` als
-// mitgebundene JSON-Ressourcen (kein Nachladen über HTTP nötig — die App
-// läuft ohnehin nur lokal) und einem einzigen `common`-Namensraum, solange
-// der nicht zu unübersichtlich wird (Spec nennt `servers.json` etc. als
-// spätere Option, aktuell nicht nötig).
+// Spec 0024, Abschnitt 3/4: `react-i18next` mit den Sprachpaketen der
+// `LANGUAGE_REGISTRY` als mitgebundene JSON-Ressourcen (kein Nachladen über
+// HTTP nötig — die App läuft ohnehin nur lokal) und einem einzigen
+// `common`-Namensraum, solange der nicht zu unübersichtlich wird (Spec nennt
+// `servers.json` etc. als spätere Option, aktuell nicht nötig).
 
 // Issue #911: translation keys are type-checked. `src/i18next.d.ts` declares
 // the English `common` bundle as the key set, so `t("unknown.key")` fails
@@ -31,11 +31,11 @@ export { SUPPORTED_LANGUAGES, type SupportedLanguage };
 // builds a key that is missing at run time is logged once (see `initI18n`).
 
 /** Spec 0024, Abschnitt 4: eigene Store-Datei statt der SQLite-Datenbank —
- * eine einzelne, nicht sicherheitsrelevante UI-Einstellung braucht keine
- * eigene Migration. Auch künftige weitere reine UI-Einstellungen (Theme
- * o. Ä.) gehören laut Spec hierher. `autoSave: false`: wir rufen `save()`
- * selbst genau dann auf, wenn sich die Sprache tatsächlich ändert — kein
- * Bedarf für automatisches Debounce-Speichern bei jedem `.set()`. */
+ * reine, nicht sicherheitsrelevante UI-Einstellungen (Sprache, Theme,
+ * Layout, Risiko-Einstellungen usw.) brauchen keine eigene Migration und
+ * teilen sich diese Datei. `autoSave: false`: Schreibzugriffe
+ * laufen über `setUiPreference` (Backend), das Frontend ruft `save()` nicht
+ * selbst auf. */
 const STORE_FILE = "settings.json";
 const LANGUAGE_KEY = "language";
 
@@ -120,7 +120,7 @@ function warnMissingKeyOnce(languages: readonly string[], ns: string, key: strin
   console.warn(`[i18n] missing translation key "${key}" (namespace "${ns}", languages ${languages.join(", ")})`);
 }
 
-/** Muss vor dem ersten Render abgeschlossen sein (s. `main.tsx`, awaitet
+/** Muss vor dem ersten Render abgeschlossen sein (s. `bootstrap.tsx`, awaitet
  * dies vor `createRoot(...).render(...)`) — vermeidet ein sichtbares
  * Umschalten der Sprache kurz nach dem Start.
  *
@@ -153,9 +153,6 @@ export async function initI18n(forced?: SupportedLanguage): Promise<void> {
   i18next.on("languageChanged", setDocumentLang);
 }
 
-/** Spec 0024, Abschnitt 4: "Auswahl in den Einstellungen jederzeit
- * änderbar, Wirkung sofort ohne Neustart" — `i18next.changeLanguage`
- * löst automatisch ein Re-Render aller `useTranslation`-Verbraucher aus. */
 /** Spec 0101, ADR 0095 §8: **Nach** der Entsperrung gilt wieder die
  * gespeicherte Wahl aus Spec 0024.
  *
@@ -170,6 +167,10 @@ export async function applyStoredLanguage(): Promise<void> {
   }
 }
 
+/** Spec 0024, Abschnitt 4: "Auswahl in den Einstellungen jederzeit
+ * änderbar, Wirkung sofort ohne Neustart" — `i18next.changeLanguage`
+ * löst automatisch ein Re-Render aller `useTranslation`-Verbraucher aus;
+ * danach wird die Wahl als UI-Einstellung gespeichert. */
 export async function setLanguage(language: SupportedLanguage): Promise<void> {
   await i18next.changeLanguage(language);
   await setUiPreference(LANGUAGE_KEY, language);

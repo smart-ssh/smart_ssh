@@ -126,7 +126,7 @@ pub struct Rule {
 
 /// Muster, gegen das ein (bereits in Teilkommandos zerlegtes) Kommando
 /// geprüft wird (Spec 0002, Abschnitt 2).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Pattern {
     /// z. B. "ls *", "cat /var/log/*"
     Glob(String),

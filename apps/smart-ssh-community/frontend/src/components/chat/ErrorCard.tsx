@@ -5,12 +5,9 @@ import { translateErrorCode } from "../../api/errorCodes";
 import { Button } from "../ui";
 import type { TranslateFn } from "../../i18nTypes";
 
-// Exportiert für Komponententests (Spec 0029, Abschnitt 4: strukturelle
-// DOM-Prüfung der Badge-Position) — sonst rein intern von `ChatPanel`
-// genutzt.
-/** Issue #600: "Details" (collapsed, copyable) and "Try again" below the
- * translated text of an AI error card. */
-/** Issue #694: timeout errors name the provider and the limit. */
+/** Translated text of an AI error card. Timeout errors (`AI_TIMEOUT`,
+ * `AI_TOTAL_DEADLINE`) name the provider and the limit when the details carry
+ * both; everything else goes through `translateErrorCode`. */
 export function errorCardText(
   t: TranslateFn,
   item: Extract<ChatItem, { type: "error" }>,
@@ -30,6 +27,8 @@ export function errorCardText(
   return translateErrorCode(t, item.code, item.message, { date: d?.accessReturns });
 }
 
+/** Below the error text: collapsed, copyable "Details" (code, type, status,
+ * provider message) and, for retryable errors, a "Try again" button. */
 export function ErrorCardExtras({
   item,
   onRetryTurn,

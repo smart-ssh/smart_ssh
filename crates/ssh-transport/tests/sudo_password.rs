@@ -187,3 +187,38 @@ async fn test_sudo_password_path_not_allowed() {
     assert!(matches!(err, SudoPromptError::NotAllowed(_)), "{err:?}");
     assert!(server.sudo_stdin.lock().unwrap().is_empty());
 }
+
+/// Issue #1665: a refused exec request fails with `SSH_EXEC_UNAVAILABLE`
+/// right away instead of waiting for the channel to end.
+#[tokio::test]
+async fn test_refused_exec_request_is_exec_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.execute("refused-exec"),
+    )
+    .await
+    .expect("a refused exec must not hang");
+    let err = res.expect_err("refused exec must fail");
+    assert_eq!(err.code(), "SSH_EXEC_UNAVAILABLE", "{err:?}");
+}
+
+/// Issue #1665: a refused shell request fails `open_shell` with
+/// `SSH_SHELL_UNAVAILABLE` right away.
+#[tokio::test]
+async fn test_refused_shell_request_is_shell_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::REFUSE_SHELL_COLS as u16,
+            rows: 24,
+        }),
+    )
+    .await
+    .expect("a refused shell must not hang");
+    let err = res.err().expect("refused shell must fail");
+    assert_eq!(err.code(), "SSH_SHELL_UNAVAILABLE", "{err:?}");
+}

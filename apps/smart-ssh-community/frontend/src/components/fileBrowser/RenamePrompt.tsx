@@ -17,7 +17,7 @@ export function RenamePrompt({
 }: {
   title?: string;
   initialValue: string;
-  /** Issue #570: Hinweis zu einem ungültigen Namen (ohne Backend-Aufruf). */
+  /** Hinweis zu einem ungültigen Namen (ohne Backend-Aufruf). */
   error?: string | null;
   onChange: (value: string) => void;
   onCancel: () => void;

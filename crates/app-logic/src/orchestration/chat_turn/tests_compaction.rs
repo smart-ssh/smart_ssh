@@ -360,14 +360,14 @@ async fn test_immich_case_large_note_and_long_history_stays_under_budget() {
 
 // --- Spec 0057, §2: rollierende Zusammenfassung (Etappe 3) -------------
 
-fn user_msg(text: &str) -> ChatMessage {
+pub(super) fn user_msg(text: &str) -> ChatMessage {
     ChatMessage {
         role: Role::User,
         content: MessageContent::Text(text.to_string()),
     }
 }
 
-fn command_result_msg(command: &str, stdout: &str) -> ChatMessage {
+pub(super) fn command_result_msg(command: &str, stdout: &str) -> ChatMessage {
     ChatMessage {
         role: Role::ActionResult,
         content: MessageContent::CommandResult {

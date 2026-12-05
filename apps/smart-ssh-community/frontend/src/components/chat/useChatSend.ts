@@ -12,11 +12,14 @@ import { freshId } from "../../lib/chatResync";
 import type { ChatTranscriptAction } from "./chatTranscriptReducer";
 import type { useChatComposer } from "./useChatComposer";
 
+/** Inputs `useChatSend` needs from the panel. */
 export interface UseChatSendOptions {
+  /** Draft, attachments and history state; cleared or restored on send. */
   composer: ReturnType<typeof useChatComposer>;
   dispatch: Dispatch<ChatTranscriptAction>;
   /** Voice input is active: submitting is ignored. */
   voiceLocked: boolean;
+  /** Called when the user sends a message of their own. */
   scrollToBottom: () => void;
   /** An automatic follow-up round is running (blocks "new chat"). */
   autoContinuing: boolean;
@@ -79,8 +82,8 @@ export function useChatSend(sessionId: string, options: UseChatSendOptions) {
    * Entfernt das `truncated`-Flag sofort optimistisch, damit der Knopf nicht
    * doppelt klickbar bleibt, während die Anfrage läuft. */
   const handleContinueTruncated = async (itemId: string) => {
-    // Spec 0066, spec-reviewer-Fund: während eine Antwort läuft, würde die
-    // Fortsetzungs-Anweisung eingereiht und in einem fremden Turn landen.
+    // Spec 0066: while a response is running, the continue instruction would
+    // be queued and end up in a foreign turn.
     if (sending) return;
     dispatch({ type: "truncatedCleared", id: itemId });
     await runSend(() => continueTruncatedResponse(sessionId));
@@ -147,18 +150,17 @@ export function useChatSend(sessionId: string, options: UseChatSendOptions) {
         composer.reloadPromptHistory();
       } catch (err) {
         // Issue #315: „Neuer Chat" tauscht den Chat gerade aus; das Backend hat
-        // die Nachricht abgelehnt. Sie verschwindet aus dem Verlauf und bleibt
-        // im Eingabefeld (ein inzwischen getippter Entwurf bleibt unberührt).
-        if (commandErrorCode(err) === "CHAT_SWITCHING") {
+        // die Nachricht abgelehnt. Issue #471: lehnt das Backend eine Nachricht
+        // mit Anhängen ab, wurde nichts gesendet. In beiden Fällen verschwindet
+        // sie aus dem Verlauf und bleibt im Eingabefeld (ein inzwischen
+        // getippter Entwurf bleibt unberührt); bei Anhängen bleiben auch die
+        // Chips zum Korrigieren und der Fehler steht am Eingabefeld.
+        const chatSwitching = commandErrorCode(err) === "CHAT_SWITCHING";
+        if (chatSwitching || sentAttachments.length > 0) {
           dispatch({ type: "itemRemoved", id: itemId });
           setDraft((current) => (current === "" ? text : current));
         }
-        // Issue #471: lehnt das Backend eine Nachricht mit Anhängen ab, wurde
-        // nichts gesendet: Text und Chips bleiben zum Korrigieren, der Fehler
-        // steht am Eingabefeld.
         if (sentAttachments.length > 0) {
-          dispatch({ type: "itemRemoved", id: itemId });
-          setDraft((current) => (current === "" ? text : current));
           setAttachments((current) => (current.length === 0 ? sentAttachments : current));
           setComposerError(commandErrorMessage(err));
           return;
