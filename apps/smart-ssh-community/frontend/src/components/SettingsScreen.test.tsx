@@ -237,9 +237,8 @@ describe("SettingsScreen section headings (Spec 0055, Teil 3)", () => {
   });
 
   it("'Sitzungen & Daten' (registered SessionsAndDataSettings) shows the category title exactly once", async () => {
-    // `registerBuiltinExtensions.ts` registriert dies als Modul-Nebeneffekt
-    // beim Import von `AiProviderSettings.tsx` — hier über denselben Import
-    // wie `SettingsScreen.tsx` selbst bereits sichergestellt.
+    // Die Sektion wird hier von Hand registriert; dass die echte Registrierung
+    // dieselbe Komponente nutzt, prüft `registerBuiltinExtensions.test.ts`.
     await expectExactlyOneSectionHeading("Sitzungen & Daten", () =>
       screen.findByText("Chat-Verlauf aufbewahren für"),
     );

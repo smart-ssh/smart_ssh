@@ -1,28 +1,19 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FIELD_CONTROL_CLASS, StatusSquare } from "./ui";
-import { commandErrorMessage, getChatSessionRetentionDays, setChatSessionRetentionDays } from "../api/api";
+import { commandErrorMessage, setChatSessionRetentionDays } from "../api/api";
 
 /** Spec 0034, Abschnitt 5: optionale Aufbewahrungsdauer für persistente
  * Chat-Sitzungen — Default "nie automatisch löschen" (`null`). Ein Schalter
  * aktiviert die Frist (Startwert 30 Tage), ein Zahlenfeld stellt die Tage
  * frei ein. Nur dieser Abschnitt; die Kategorie "Sitzungen & Daten" setzt
- * `SessionsAndDataSettings` aus ihm und den Nachbarabschnitten zusammen. */
-export function ChatRetentionSettings() {
+ * `SessionsAndDataSettings` aus ihm und den Nachbarabschnitten zusammen und
+ * lädt den Startwert (`initialDays`) für ihn. */
+export function ChatRetentionSettings({ initialDays }: { initialDays: number | null }) {
   const { t } = useTranslation();
-  const [days, setDays] = useState<number | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [days, setDays] = useState<number | null>(initialDays);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    getChatSessionRetentionDays()
-      .then((value) => {
-        setDays(value);
-        setLoaded(true);
-      })
-      .catch((err) => setError(commandErrorMessage(err)));
-  }, []);
 
   const handleToggleEnabled = async (enabled: boolean) => {
     setBusy(true);
@@ -51,8 +42,6 @@ export function ChatRetentionSettings() {
       setBusy(false);
     }
   };
-
-  if (!loaded) return null;
 
   // Der Kategorie-Titel kommt von `SettingsScreen`; hier steht nur der
   // Abschnitt mit seiner Legende.

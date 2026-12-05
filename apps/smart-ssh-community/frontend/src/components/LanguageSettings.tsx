@@ -25,14 +25,13 @@ export function LanguageSettings() {
     setLanguage(language).catch((err) => setError(commandErrorMessage(err)));
   };
 
-  // Spec 0055, Teil 3: `SettingsScreen` rendert den Sektions-Titel bereits
-  // selbst ("Anzeige & Sprache") — dieselbe doppelte Überschrift wie in
-  // `SessionsAndDataSettings.tsx`/`McpServerSettings.tsx`.
   /** Issue #804: applies immediately; persistence errors are shown, the choice stays applied. */
   const handleThemeChange = (choice: ThemeChoice) => {
     setThemeChoice(choice).catch((err) => setError(commandErrorMessage(err)));
   };
 
+  // Spec 0055, Teil 3: `SettingsScreen` rendert den Sektions-Titel ("Anzeige
+  // & Sprache") selbst, daher hier keine eigene Überschrift.
   return (
     <div>
       {error && <p role="alert" className="mb-4 border-l-2 border-danger bg-danger-subtle px-3 py-2 text-sm text-danger-fg-soft">{error}</p>}

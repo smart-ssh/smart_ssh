@@ -1,8 +1,7 @@
 /** Registriert die bestehenden Settings-Abschnitte über die neue Registry
  * (Spec 0038, Abschnitt 4) — der eine konkrete Migrationsschritt dieses
- * Teils, absichtlich begrenzt auf `AiProviderSettings`s bisher fest
- * verdrahtete Kategorien "Sitzungen & Daten" (`<SessionsAndDataSettings />`)
- * und `<McpServerSettings />`
+ * Teils, absichtlich begrenzt auf die Kategorien "Sitzungen & Daten"
+ * (`<SessionsAndDataSettings />`) und `<McpServerSettings />`
  * (Spec 0037/0028), ohne den Rest der App umzustrukturieren. Muss vor dem
  * ersten Render von `AiProviderSettings` importiert sein — geschieht als
  * Modul-Nebeneffekt über den Import in `components/AiProviderSettings.tsx`
