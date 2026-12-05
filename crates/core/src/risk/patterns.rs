@@ -209,6 +209,11 @@ pub(super) fn secret_path_patterns() -> &'static [(regex::Regex, &'static str)] 
                 "Liest MySQL-Wartungszugangsdaten (debian.cnf)",
             ),
             (r"\.aws/credentials", "Liest AWS-Zugangsdaten"),
+            // Before the generic entry, which would otherwise win the reason.
+            (
+                r"credentials\.tfrc\.json",
+                "Liest Terraform-Zugangsdaten (credentials.tfrc.json)",
+            ),
             (
                 r"\bcredentials\b",
                 "Liest eine Zugangsdaten-Datei (credentials)",
@@ -266,10 +271,6 @@ pub(super) fn secret_path_patterns() -> &'static [(regex::Regex, &'static str)] 
                 r"legacy_credentials/",
                 "Liest gcloud-Zugangsdaten (legacy_credentials/)",
             ),
-            (
-                r"credentials\.tfrc\.json",
-                "Liest Terraform-Zugangsdaten (credentials.tfrc.json)",
-            ),
         ]
         .into_iter()
         .map(|(pattern, reason)| {
@@ -309,14 +310,11 @@ pub(super) const SECRET_PATH_HINTS: &[&str] = &[
     ".p12",
     ".pfx",
     ".jks",
-    // Issue #1725
+    // Issue #1725 (the credential names are covered by "credentials")
     "tfstate",
     ".kdbx",
     "s3cfg",
     ".azure",
-    "application_default_credentials",
-    "legacy_credentials",
-    "credentials.tfrc",
 ];
 
 /// Aufruf von `sftp-server` am Anfang eines Teilkommandos, direkt oder per
@@ -331,14 +329,26 @@ pub(super) const SFTP_SERVER_INVOCATION: &str = concat!(
     r"(?:\S*/)?sftp-server(?:\s|$)"
 );
 
-/// Issue #1725: a SQL client word and a data-destroying statement in either
-/// order. `\b` keeps `mysqldump` and similar names from counting as clients.
-const SQL_DESTRUCTIVE: &str = concat!(
-    r"(?:\b(?:mysql|mariadb|psql|sqlite3|sqlcmd|sqlplus|usql|mycli|pgcli|litecli|duckdb|cqlsh|clickhouse-client|snowsql)\b.*",
-    r"\b(?:drop\s+(?:database|schema|table)|truncate\s+table)\b)",
-    r"|(?:\b(?:drop\s+(?:database|schema|table)|truncate\s+table)\b.*",
-    r"\b(?:mysql|mariadb|psql|sqlite3|sqlcmd|sqlplus|usql|mycli|pgcli|litecli|duckdb|cqlsh|clickhouse-client|snowsql)\b)"
+/// Issue #1725 (ADR 0167): a data-destroying SQL statement anywhere in a
+/// command. SQL comments may stand in for whitespace (`DROP/**/DATABASE`).
+/// The statement is matched without regard to a SQL client, so unknown
+/// clients are covered too; `SQL_READ_TOOL` is the only exemption.
+pub(super) const SQL_DESTRUCTIVE: &str = concat!(
+    r"(?s)\b(?:drop(?:\s|/\*.*?\*/)+(?:database|schema|table)",
+    r"|truncate(?:\s|/\*.*?\*/)+table)\b"
 );
+
+/// Issue #1725 (ADR 0167): first command word of a segment that only
+/// searches or reads text (`grep -i "drop table" x.sql`); such a segment is
+/// not rated for the SQL statement it mentions. `sed` counts only with `-n`.
+pub(super) const SQL_READ_TOOL: &str = concat!(
+    r"^(?:\S*/)?(?:grep|egrep|fgrep|zgrep|rg|ag|ack|less|more|cat|zcat|head|tail|bat|awk|gawk",
+    r"|sed\s+(?:-[a-z]*n[a-z]*|--quiet|--silent))(?:\s|$)"
+);
+
+/// Reason shown for `SQL_DESTRUCTIVE`.
+pub(super) const SQL_DESTRUCTIVE_REASON: &str =
+    "SQL-Anweisung löscht Daten (drop database/schema/table, truncate table)";
 
 pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static str)] {
     static PATTERNS: std::sync::OnceLock<Vec<(Pattern, RiskLevel, &'static str)>> =
@@ -436,11 +446,12 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
                 RiskLevel::Red,
                 "Rechte werden rekursiv auf 777 gesetzt",
             ),
-            // Issue #1725: further destructive families. Each regex is
-            // anchored to the command word (optionally path-qualified); the
-            // classifier tries every segment and its sudo/wrapper-resolved
-            // form, so `sudo shred x`, `bash -c "shred x"` and chained
-            // segments are covered.
+            // Issue #1725: further destructive families. The regexes start
+            // at the command word (optionally path-qualified) and, where a
+            // family has sub-commands or options, look for them later in
+            // the segment; the classifier tries every segment and its
+            // sudo/wrapper-resolved form, so `sudo shred x`,
+            // `bash -c "shred x"` and chained segments are covered.
             (
                 Regex(r"^(?:\S*/)?shred(?:\s|$)".to_string()),
                 RiskLevel::Red,
@@ -453,7 +464,8 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
             ),
             (
                 Regex(
-                    r"^(?:\S*/)?truncate\s(?:.*\s)?(?:-[a-z]*s|--size)(?:[^a-z-]|$)".to_string(),
+                    r"^(?:\S*/)?truncate\s(?:.*\s)?(?:-[a-z]*s|--si(?:z(?:e)?)?)(?:[^a-z]|$)"
+                        .to_string(),
                 ),
                 RiskLevel::Red,
                 "Setzt die Dateigröße und verwirft Inhalt (truncate -s)",
@@ -470,7 +482,7 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
             ),
             (
                 Regex(
-                    r"^(?:\S*/)?sgdisk\s(?:.*\s)?(?:--zap(?:-all)?|-z)(?:\s|$)".to_string(),
+                    r"^(?:\S*/)?sgdisk\s(?:.*\s)?(?:--zap(?:-all)?|-[a-z]*z[a-z]*)(?:\s|$)".to_string(),
                 ),
                 RiskLevel::Red,
                 "Zerstört die Partitionstabelle (sgdisk --zap)",
@@ -486,7 +498,7 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
                 "Überschreibt ein Gerät mit Swap-Signatur (mkswap)",
             ),
             (
-                Regex(r"^(?:\S*/)?(?:lv|vg|pv)remove(?:\s|$)".to_string()),
+                Regex(r"^(?:\S*/)?(?:lvm\s+)?(?:lv|vg|pv)remove(?:\s|$)".to_string()),
                 RiskLevel::Red,
                 "Entfernt LVM-Volumes/-Gruppen/-Geräte (lvremove/vgremove/pvremove)",
             ),
@@ -503,19 +515,9 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
             // `dd` with the target before the source (`dd of=/dev/sdb if=…`);
             // the glob above only knows `if=` first.
             (
-                Regex(r"^(?:\S*/)?dd\s(?:.*\s)?of=/dev/".to_string()),
+                Regex(r#"^(?:\S*/)?dd\s(?:.*\s)?["']?of=/dev/"#.to_string()),
                 RiskLevel::Red,
                 "Direktes Schreiben auf ein Blockgerät (dd of=/dev/...)",
-            ),
-            // SQL statements that drop data, anywhere in a command that
-            // involves a SQL client (`mysql -e "…"`, `psql <<< "…"`,
-            // `echo "…" | psql`). A client word is required so that merely
-            // searching for the text (`grep -i "drop table" x.sql`) keeps its
-            // rating.
-            (
-                Regex(SQL_DESTRUCTIVE.to_string()),
-                RiskLevel::Red,
-                "SQL-Anweisung löscht Daten (drop database/schema/table, truncate table)",
             ),
             // --- Gelb: potenziell destruktiv, aber üblicherweise gezielt --
             (
@@ -562,7 +564,7 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
     })
 }
 
-#[allow(clippy::too_many_lines)] // a flat pattern table
+#[expect(clippy::too_many_lines, reason = "a flat pattern table")]
 pub(super) fn data_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static str)] {
     static PATTERNS: std::sync::OnceLock<Vec<(Pattern, RiskLevel, &'static str)>> =
         std::sync::OnceLock::new();
