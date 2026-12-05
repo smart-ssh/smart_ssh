@@ -8,14 +8,17 @@ import { Button, DialogFrame, Icon } from "../ui";
 
 interface EditUploadDialogProps {
   offer: UploadOffer;
-  /** Identity chosen by "Upload as <user>"; `null` = the edit session's own. */
+  /** Identity chosen by "Upload as <user>"; `null` = no explicit choice (the
+   * edit session's own identity applies, see `sessionElevatedUser`). */
   uploadAs: { user: string | null } | null;
   sessionElevatedUser: string | null | undefined;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-/** Spec 0054, Teil 4: confirmation (with diff) before an edited copy is uploaded. */
+/** Spec 0054, Teil 4: confirmation before an edited copy is uploaded: a diff
+ * of remote vs. local text, or the new size / a read-failure hint when no
+ * diff is possible; warns if the remote file changed since the download. */
 export function EditUploadDialog({
   offer,
   uploadAs,

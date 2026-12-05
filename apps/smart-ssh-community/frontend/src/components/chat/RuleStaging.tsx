@@ -20,7 +20,7 @@ import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
 import { Button, Icon } from "../ui";
 import { reasonList } from "./reasonList";
 
-/** Issue #1357: a rule picked for one sub-command; `saved` once the batch
+/** A rule picked for one sub-command; `saved` once the batch
  * save went through (the row then shows a green "covered" mark). */
 export interface StagedEntry {
   rule: StagedRuleDto;
@@ -29,7 +29,7 @@ export interface StagedEntry {
 
 const rowKey = (s: SegmentCoverageDto) => `${s.index}:${s.text}`;
 
-/** Issue #1357, Spec 0011: loads the coverage of the pending command and
+/** Spec 0011: loads the coverage of the pending command and
  * holds the rules staged per sub-command. Nothing here approves or runs the
  * command; the staged rules are only saved through `save()`. */
 export function useRuleStaging(sessionId: string, command: string, enabled = true) {
@@ -104,6 +104,7 @@ export function useRuleStaging(sessionId: string, command: string, enabled = tru
   return { explanation, failed, staged, unsavedCount: unsaved.length, saving, saveError, stage, unstage, save };
 }
 
+/** What `useRuleStaging` returns; passed to `SegmentRules`. */
 export type RuleStaging = ReturnType<typeof useRuleStaging>;
 
 function scopeText(t: TranslateFn, scope: Scope): string {
@@ -115,7 +116,7 @@ function scopeText(t: TranslateFn, scope: Scope): string {
 const ruleText = (t: TranslateFn, rule: StagedRuleDto) =>
   `${rule.patterns.map((p) => p.patternValue).join(", ")} · ${scopeText(t, rule.scope)}`;
 
-/** Issue #1357, Spec 0011 §4/§6: already allowed sub-commands on top as a
+/** Spec 0011 §4/§6: already allowed sub-commands on top as a
  * compact summary, below the ones that still need a decision. */
 export function SegmentRules({
   staging,
@@ -205,6 +206,8 @@ export function SegmentRules({
   );
 }
 
+/** One sub-command still needing a decision (or blocked): lets the user open
+ * rule suggestions for a scope and stage one. Staging saves nothing. */
 function SegmentRow({
   segment,
   entry,

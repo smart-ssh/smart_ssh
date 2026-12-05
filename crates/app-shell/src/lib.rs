@@ -43,8 +43,7 @@ pub mod mcp_extension;
 mod mcp_settings;
 mod required_plugins;
 mod risk_second_opinion;
-/// Spec 0101, §2 Frage 2: die gemessene Annahme über Tauris
-/// Async-Runtime, auf der der synchrone Secret-Speicher steht.
+/// Spec 0101, §2 Frage 2: gemessene Annahme über Tauris Async-Runtime (Secret-Speicher).
 #[cfg(test)]
 mod runtime_assumptions;
 mod services;
@@ -907,6 +906,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::list_known_tags,
             commands::evaluate_explained,
             commands::explain_confirmation,
+            commands::command_display_layout,
             commands::explain_segment_rules,
             commands::create_quick_rules_batch,
             commands::export_document,

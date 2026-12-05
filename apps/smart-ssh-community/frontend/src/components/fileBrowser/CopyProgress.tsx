@@ -5,7 +5,8 @@ import { StatusSquare } from "../ui/StatusSquare";
 import { formatMb } from "./shared";
 import type { CopyJob } from "./useFileClipboard";
 
-/** Issue #357: progress and cancel button of a running "copy content/file". */
+/** Progress (MB done, of total when known) and cancel button of a running
+ * "copy content/file" job. Cancel failures are ignored. */
 export function CopyProgress({ job }: { job: CopyJob }) {
   const { t } = useTranslation();
   return (
