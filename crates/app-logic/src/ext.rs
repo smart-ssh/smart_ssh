@@ -58,6 +58,12 @@ pub fn dropped_activity_events(state: &AppState) -> u64 {
 pub use crate::ai_provider_decorator::{apply_decorators, AiProviderDecorator, AiProviderInfo};
 pub use ssh_manager_core::ai::{AiError, AiEvent, AiProvider, ProviderType, RedactedContext};
 
+// --- AI provider kinds ---------------------------------------------------
+pub use crate::ai_provider_kind::{
+    AiProviderBuildInput, AiProviderBuildPurpose, AiProviderKind, AiProviderKindRegistry,
+    AiProviderKindTestFuture, AiProviderKindTestOutcome,
+};
+
 // --- Backup / snapshot ---------------------------------------------------
 pub use crate::backup::{
     apply_changes, apply_changes_expecting, open_backup, start_import_snapshot, BackupKey,
