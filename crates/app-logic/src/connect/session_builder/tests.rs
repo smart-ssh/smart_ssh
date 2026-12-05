@@ -111,12 +111,14 @@ fn provider_config() -> AiProviderConfig {
         provider_type: ProviderType::Anthropic,
         base_url: None,
         model: "claude-test".to_string(),
-        credential_ref: CredentialRef::new("test:ai"),
+        credential_ref: Some(CredentialRef::new("test:ai")),
         is_active: true,
         supports_native_tool_calling: true,
         extra_headers: Vec::new(),
         max_tokens_override: None,
         web_research_enabled: false,
+        extension_kind: None,
+        extension_settings: None,
         attestation_url: None,
         created_at: now,
         updated_at: now,
@@ -183,6 +185,7 @@ async fn fixture(
         ai_usage_observers: Default::default(),
         activity: Default::default(),
         ai_provider_decorators: Default::default(),
+        ai_provider_kinds: Default::default(),
     };
     Fixture {
         state,

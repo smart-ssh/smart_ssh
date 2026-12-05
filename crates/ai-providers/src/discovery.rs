@@ -61,7 +61,10 @@ fn effective_headers(
                 ANTHROPIC_VERSION.to_string(),
             ),
         ],
-        ProviderType::OpenAi | ProviderType::GenericOpenAiCompatible | ProviderType::Ollama => {
+        ProviderType::OpenAi
+        | ProviderType::GenericOpenAiCompatible
+        | ProviderType::Ollama
+        | ProviderType::Extension => {
             vec![("authorization".to_string(), format!("Bearer {api_key}"))]
         }
     };
@@ -203,6 +206,13 @@ async fn discover_models_within(
     // gefunden" ausdrücklich als abzudeckenden Fall. War zunächst
     // übersehen worden: nur `anthropic.rs`/`openai_compatible.rs`s
     // Chat-Pfad hatte die neuen Log-Aufrufe, dieser Discovery-Pfad nicht.
+    // Issue #1637: an extension config never reaches an HTTP endpoint from
+    // here; callers answer "not supported" or ask the kind instead.
+    if provider_type == ProviderType::Extension {
+        return Err(AiError::InvalidResponse(
+            "model discovery is not supported for extension providers".to_string(),
+        ));
+    }
     let request_id = Uuid::new_v4();
     let secrets: Vec<&str> = std::iter::once(api_key)
         .chain(extra_headers.iter().map(|(_, value)| value.as_str()))
@@ -217,7 +227,10 @@ async fn discover_models_within(
     // enthält.
     let url = match provider_type {
         ProviderType::Anthropic => format!("{base_url}/v1/models"),
-        ProviderType::OpenAi | ProviderType::GenericOpenAiCompatible | ProviderType::Ollama => {
+        ProviderType::OpenAi
+        | ProviderType::GenericOpenAiCompatible
+        | ProviderType::Ollama
+        | ProviderType::Extension => {
             format!("{base_url}/models")
         }
     };
@@ -677,5 +690,14 @@ mod tests {
             !log_text.contains("sk-real-secret-key"),
             "der API-Key darf nicht im Log stehen: {log_text}"
         );
+    }
+
+    /// Issue #1637: an extension config never causes an HTTP request.
+    #[tokio::test]
+    async fn test_discover_models_refuses_extension_without_a_request() {
+        let server = MockServer::start().await;
+        let result = discover_models(ProviderType::Extension, &server.uri(), "key", &[]).await;
+        assert!(result.is_err());
+        assert!(server.received_requests().await.unwrap().is_empty());
     }
 }

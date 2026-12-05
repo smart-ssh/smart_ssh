@@ -15,6 +15,19 @@ name: Community
 # (Live-Version), `develop` (nächste Version) sowie `release/*` und
 # `hotfix/*`. Der Merge-Schritt wertet den letzten Push-Lauf des
 # Basis-Branches aus, um einen roten Basis-Branch zu erkennen.
+#
+# Scope (issue #1642): a pull request against `develop` runs `Test
+# (ubuntu-latest)`, both Playwright shards, `Dependency Audit`, the real-app
+# job (path-dependent), `Android debug APK` and the Android smoke test.
+# `Test (windows-latest)` and `Test (macos-latest)` run there only when
+# `Cargo.lock`, the root `Cargo.toml`, `rust-toolchain.toml`, `.cargo/**`, a
+# `build.rs`, this workflow or `.github/actions/**` changed. They always run
+# on `push` (`main`, `develop`, `release/**`, `hotfix/**`), on the nightly
+# schedule, on `workflow_dispatch` and on pull requests against any other
+# base (e.g. `release/**`). A platform-specific failure may therefore first
+# show up in the push run on `develop` or in the nightly run. A pull request
+# against `develop` that changes only documentation (`*.md`, `docs/**`, issue
+# templates) skips all jobs but the scope job. Decision logic: `scripts/ci-scope.mjs`.
 on:
   push:
     branches: [main, develop, "release/**", "hotfix/**"]
@@ -41,6 +54,8 @@ env:
 jobs:
   test:
     name: Test (${{ matrix.os }})
+    needs: real-app-changes
+    if: needs.real-app-changes.outputs.docs_only != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     # CI builds keep only line tables (file:line in panics/backtraces) instead
@@ -51,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.real-app-changes.outputs.os) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -236,6 +251,8 @@ jobs:
   # Kommentare bei den einzelnen Schritten und in `.cargo/audit.toml`).
   dependency-audit:
     name: Dependency Audit (cargo-deny / cargo-audit)
+    needs: real-app-changes
+    if: needs.real-app-changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -355,11 +372,20 @@ jobs:
   # packages through apt.
   browser-tests:
     name: Browser Tests (Playwright)
+    needs: real-app-changes
+    if: needs.real-app-changes.outputs.docs_only != 'true'
     # Pinned: Playwright's WebKit build needs the Ubuntu 24.04 libraries (libicu74).
     # Drop the pin once Playwright supports the newer ubuntu-latest image.
     # Keep in sync with the image name in the Playwright cache key below.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Two shards in parallel (#1642). Each shard keeps its own HTML report,
+    # traces and flaky list (artifact names carry the shard number); the
+    # reports are not merged because the traces are what is used on failure.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     defaults:
       run:
         working-directory: apps/smart-ssh-community/frontend
@@ -403,7 +429,7 @@ jobs:
       # With `CI` set, the config forbids `test.only`, starts its own dev
       # server and writes the HTML report. Traces are kept for failed tests.
       - name: Browser tests (Playwright)
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/2
 
       # Lists tests that passed only on a retry (summary, annotations, file).
       # Never changes the job result; the test step above decides that.
@@ -415,7 +441,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: flaky-browser-tests
+          name: flaky-browser-tests-${{ matrix.shard }}
           path: apps/smart-ssh-community/frontend/e2e/flaky-tests.txt
           if-no-files-found: ignore
           retention-days: 14
@@ -424,7 +450,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.shard }}
           path: |
             apps/smart-ssh-community/frontend/e2e/test-results/
             apps/smart-ssh-community/frontend/e2e/playwright-report/
@@ -440,33 +466,69 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.filter.outputs.run }}
+      # Issue #1642: scope of the run, decided by `scripts/ci-scope.mjs`
+      # from the same changed-file list as `run`. `os` is the matrix of the
+      # `test` job as JSON (a job-level `if:` cannot see `matrix`).
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+      full: ${{ steps.scope.outputs.full }}
+      os: ${{ steps.scope.outputs.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Decide whether the real-app job runs
-        id: filter
+      # The one place that computes the changed file list. A plain two-dot
+      # diff of the two SHAs (depth-1 fetch, no merge base needed): when the
+      # PR branch is behind its base, files changed on the base show up too,
+      # which can only widen the scope (more jobs), never narrow it.
+      - name: Changed files
+        id: files
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          : > "$RUNNER_TEMP/changed-files.txt"
+          if [ "$EVENT" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" "$HEAD_SHA"
+            git diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/changed-files.txt"
+          fi
+
+      - name: Decide whether the real-app job runs
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
           if [ "$EVENT" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git fetch --no-tags --depth=1 origin "$BASE_SHA" "$HEAD_SHA"
-          files="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
-          if echo "$files" | grep -E '^(crates/app-shell/|crates/app-logic/src/database_startup|crates/app-logic/src/master_password|crates/real-app-tests/|apps/smart-ssh-community/frontend/src/main\.tsx$|apps/smart-ssh-community/frontend/src/.*StartupGate\.tsx$|\.github/workflows/community\.yml$|\.github/actions/linux-deps/)'; then
+          if grep -E '^(crates/app-shell/|crates/app-logic/src/database_startup|crates/app-logic/src/master_password|crates/real-app-tests/|apps/smart-ssh-community/frontend/src/main\.tsx$|apps/smart-ssh-community/frontend/src/.*StartupGate\.tsx$|\.github/workflows/community\.yml$|\.github/actions/linux-deps/)' "$RUNNER_TEMP/changed-files.txt"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Decide the scope of the run (#1642)
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          node scripts/ci-scope.mjs --event "$EVENT" --base-ref "$BASE_REF" \
+            --changed-files "$RUNNER_TEMP/changed-files.txt" | tee "$RUNNER_TEMP/scope.txt"
+          cat "$RUNNER_TEMP/scope.txt" >> "$GITHUB_OUTPUT"
+          # Narrow only on an explicit `full=false`; anything else stays full.
+          if grep -qx 'full=false' "$RUNNER_TEMP/scope.txt"; then
+            echo 'os=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'os=["ubuntu-latest","windows-latest","macos-latest"]' >> "$GITHUB_OUTPUT"
+          fi
+
   real-app-tests:
     name: Real app startup (tauri-driver)
     needs: real-app-changes
-    if: needs.real-app-changes.outputs.run == 'true'
+    if: needs.real-app-changes.outputs.run == 'true' && needs.real-app-changes.outputs.docs_only != 'true'
     # Pinned: webkit2gtk-driver is not available on the newer ubuntu-latest image.
     runs-on: ubuntu-24.04
     # A slow apt mirror once used up the whole job budget during the
@@ -544,6 +606,8 @@ jobs:
   # docs/android-build.md). Required for merge like `test`.
   android-build:
     name: Android debug APK
+    needs: real-app-changes
+    if: needs.real-app-changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Line tables only instead of full debug info keeps `target/` small (#1086,

@@ -353,6 +353,23 @@ registrieren. Regeln:
   unverändert die Filter-Engine. Community registriert keinen Umhüller; dann
   ändert sich nichts.
 
+### Anbieter-Arten für die KI
+
+Eine Edition kann über die Verdrahtung beliebig viele KI-Anbieter-Arten
+registrieren (Spec 0006, Abschnitt 8). Regeln:
+
+- Jede Art hat eine Kennung (`[a-z][a-z0-9_]{0,63}`), prüft ihre Einstellungen
+  und baut daraus den Anbieter; sie sagt, ob sie Zugangsdaten braucht. Eine
+  ungültige oder doppelte Kennung bricht den Start ab.
+- Die Konfiguration einer Art trägt keine Basis-URL, keine Attestierungs-URL
+  und keine zusätzlichen Header. Eine Modell-Abfrage gibt es für sie nicht.
+- Der Anbieter einer Art läuft wie jeder andere durch die Umhüller und die
+  Budget-Verwaltung; die Budget-Identität bildet sich aus der Kennung und
+  einem Hash von Zugangsdaten und Einstellungen.
+- Eine Art sieht nur den geschwärzten Kontext, führt nichts aus und ändert
+  keine Filter-Entscheidung. Community registriert keine Art; dann ändert
+  sich nichts.
+
 ### Erweiterungen des MCP-Servers
 
 Eine Edition kann über die Verdrahtung beliebig viele Erweiterungen des

@@ -233,9 +233,11 @@ pub async fn resolve_second_opinion_provider<R: tauri::Runtime>(
     // Side call (second opinion / injection check): never web tools (#162).
     let Ok((provider, budget)) = build_ai_provider_from_config_async(
         &state.rate_limit_registry,
+        &state.ai_provider_kinds,
         state.credential_store.clone(),
         &config,
         false,
+        app_logic::ai_provider_kind::AiProviderBuildPurpose::SecondOpinion,
         &state.ai_provider_decorators,
     )
     .await

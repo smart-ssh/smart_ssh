@@ -13,7 +13,8 @@ use ssh_manager_core::ai::{
 };
 
 use app_logic::ai_provider_factory::{build_ai_provider, decorate_provider};
-use app_logic::dto::{credential_ref_for, AiProviderConfigDto, AiProviderConfigInput};
+use app_logic::ai_provider_management;
+use app_logic::dto::{AiProviderConfigDto, AiProviderConfigInput};
 use app_logic::error::{secret_store_error, CommandError, CommandResult, StoreResultExt};
 use app_logic::state::AppState;
 
@@ -21,116 +22,59 @@ use app_logic::state::AppState;
 pub async fn list_ai_providers(
     state: State<'_, AppState>,
 ) -> CommandResult<Vec<AiProviderConfigDto>> {
-    let configs = state.ai_provider_store.list().await.store_err()?;
-    Ok(configs.iter().map(AiProviderConfigDto::from).collect())
+    ai_provider_management::list(&state.ai_provider_store, &state.ai_provider_kinds).await
 }
 
 /// Spec 0007, Abschnitt 8.2: Backend generiert eine neue `ProviderId`,
 /// speichert `api_key` zuerst über den `CredentialStore`, danach erst die
-/// restlichen Felder in `ai_provider_configs`.
+/// restlichen Felder in `ai_provider_configs`. The logic (trimming, the
+/// `max_tokens` validation, the extension kind checks of issue #1637 and the
+/// rollback of an orphaned credential) lives in
+/// `app_logic::ai_provider_management`, where it is tested.
 #[tauri::command]
 pub async fn add_ai_provider(
     state: State<'_, AppState>,
     config: AiProviderConfigInput,
 ) -> CommandResult<ProviderId> {
-    // Spec 0049, Fund 1: als Erstes, bevor `api_key`/`base_url` irgendwo
-    // gelesen werden.
-    //
-    // Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): dieser
-    // Aufruf selbst ist NICHT unit-getestet — `add_ai_provider` nimmt
-    // `tauri::State<'_, AppState>` direkt entgegen (anders als z. B.
-    // `servers::create_server`, das für Spec 0047 extrahiert wurde) und
-    // lässt sich ohne eine echte, laufende Tauri-App nicht konstruieren.
-    // `AiProviderConfigInput::trimmed()` selbst ist vollständig getestet
-    // (`dto.rs`); dass sie hier tatsächlich aufgerufen wird, ist bewusst
-    // nur durch diesen Kommentar und nicht durch einen automatisierten
-    // Test abgesichert — eine Extraktion analog zu `servers::create_server`
-    // wäre der richtige, aber über Fund 1 hinausgehende nächste Schritt.
-    let config = config.trimmed();
-    // Spec 0065, Teil 4: vor jedem Persistieren, wie `trimmed()` oben.
-    config
-        .validate_max_tokens_override()
-        .or_code("AI_MAX_TOKENS_OVERRIDE_INVALID")?;
-    let id = ProviderId::new();
-    let credential_ref = credential_ref_for(id);
-    state
-        .credential_store
-        .set(&credential_ref, SecretString::from(config.api_key.clone()))
-        .map_err(secret_store_error)?;
-
-    let new_config = config.into_new_config(id);
-    if let Err(err) = state.ai_provider_store.create(&new_config).await {
-        // Best-effort-Aufräumen: ohne diesen Rückbau bliebe bei einem
-        // DB-Fehler ein verwaister Credential-Eintrag im Keychain zurück,
-        // auf den keine `ai_provider_configs`-Zeile mehr verweist. Ein
-        // Fehler beim Aufräumen selbst wird bewusst verschluckt (nicht per
-        // `?` weitergereicht) — der eigentliche Fehler (`err`) ist die
-        // relevante Information für den Aufrufer, ein sekundärer
-        // Keychain-Fehler beim Aufräumversuch soll ihn nicht überdecken.
-        let _ = state.credential_store.delete(&credential_ref);
-        return Err(app_logic::error::CommandError::from(err));
-    }
-    Ok(id)
+    ai_provider_management::add(
+        &state.ai_provider_store,
+        state.credential_store.as_ref(),
+        &state.ai_provider_kinds,
+        config,
+    )
+    .await
 }
 
 /// Spec 0007, Abschnitt 8.2: leeres `api_key`-Feld heißt "Credential
-/// unverändert lassen", nicht "löschen". Reihenfolge bewusst umgekehrt zu
-/// `add_ai_provider`/`delete_ai_provider`: erst die DB-Metadaten
-/// aktualisieren (schlägt sauber mit `NotFound` fehl, falls `id` nicht
-/// existiert), erst danach — nur bei nicht-leerem `api_key` — den
-/// Credential überschreiben. So wird nie ein Secret für eine `id`
-/// geschrieben, die sich als ungültig herausstellt.
+/// unverändert lassen", nicht "löschen"; erst die DB-Metadaten, dann (nur bei
+/// nicht-leerem `api_key`) das Credential.
 #[tauri::command]
 pub async fn update_ai_provider(
     state: State<'_, AppState>,
     id: ProviderId,
     config: AiProviderConfigInput,
 ) -> CommandResult<()> {
-    // Spec 0049, Fund 1: siehe `add_ai_provider` — muss vor dem
-    // `api_key.is_empty()`-Check unten laufen, sonst besteht ein rein aus
-    // Whitespace bestehender Paste die Prüfung fälschlich und überschreibt
-    // das bestehende Credential mit einem leeren Wert.
-    let config = config.trimmed();
-    config
-        .validate_max_tokens_override()
-        .or_code("AI_MAX_TOKENS_OVERRIDE_INVALID")?;
-    let api_key = config.api_key.clone();
-    state
-        .ai_provider_store
-        .update_fields(&config.into_update(id))
-        .await
-        .store_err()?;
-
-    if !api_key.is_empty() {
-        state
-            .credential_store
-            .set(&credential_ref_for(id), SecretString::from(api_key))
-            .map_err(secret_store_error)?;
-    }
-    Ok(())
+    ai_provider_management::update(
+        &state.ai_provider_store,
+        state.credential_store.as_ref(),
+        &state.ai_provider_kinds,
+        id,
+        config,
+    )
+    .await
 }
 
-/// Spec 0007, Abschnitt 8.2: erst `CredentialStore::delete()`, dann die
-/// DB-Zeile — aber erst, nachdem geprüft wurde, dass der Provider nicht
-/// aktiv ist (Abschnitt 8.2: Löschen eines aktiven Providers ist verboten).
-/// Würde man `is_active` nicht **vor** dem Credential-Löschen prüfen, könnte
-/// ein verbotener Löschversuch trotzdem den Credential eines weiterhin
-/// aktiven, in der DB unverändert bleibenden Providers entfernen.
+/// Spec 0007, Abschnitt 8.2: ein aktiver Provider wird nicht gelöscht; erst
+/// dann das Credential, dann die DB-Zeile. Works for a config whose
+/// extension kind is not registered (issue #1637).
 #[tauri::command]
 pub async fn delete_ai_provider(state: State<'_, AppState>, id: ProviderId) -> CommandResult<()> {
-    let existing = state.ai_provider_store.get(&id).await.store_err()?;
-    if existing.is_active {
-        return Err(
-            persistence_sqlite::AiProviderStoreError::ActiveProviderDeletionForbidden(id).into(),
-        );
-    }
-
-    state
-        .credential_store
-        .delete(&existing.credential_ref)
-        .map_err(secret_store_error)?;
-    state.ai_provider_store.delete(&id).await.store_err()?;
-    Ok(())
+    ai_provider_management::delete(
+        &state.ai_provider_store,
+        state.credential_store.as_ref(),
+        id,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -168,6 +112,8 @@ pub async fn discover_models(
     // weil ein ungetrimmter `api_key` sonst direkt an den echten Provider
     // ginge und dort mit einem Auth-Fehler abgelehnt würde.
     let config = config.trimmed();
+    // Issue #1637: an extension config has no models endpoint here — the
+    // `matches!` below answers "not supported" for it, before any request.
     // Spec-Reviewer-Fund (Review dieses Schritts): seit Spec 0072 listet
     // dieser `matches!` alle vier heute existierenden `ProviderType`-
     // Varianten — für den aktuellen Typ also unerreichbar, nicht mehr "die
@@ -176,13 +122,7 @@ pub async fn discover_models(
     // Tiefe für eine **künftige** fünfte `ProviderType`-Variante: die käme
     // ohne Anpassung hier automatisch auf diesen klaren Fehler statt
     // stillschweigend auf einen wahrscheinlich falsch geformten Request.
-    if !matches!(
-        config.provider_type,
-        ssh_manager_core::ai::ProviderType::OpenAi
-            | ssh_manager_core::ai::ProviderType::Anthropic
-            | ssh_manager_core::ai::ProviderType::GenericOpenAiCompatible
-            | ssh_manager_core::ai::ProviderType::Ollama
-    ) {
+    if !model_discovery_supported(config.provider_type) {
         return Err(CommandError::with_code(
             "Modell-Discovery wird für diesen Provider-Typ nicht unterstützt",
             "AI_MODEL_DISCOVERY_UNSUPPORTED",
@@ -358,6 +298,16 @@ mod missing_required_base_url_tests {
     }
 }
 
+/// Whether `discover_models` may call an HTTP endpoint for this type. Never
+/// for `extension` (issue #1637).
+fn model_discovery_supported(provider_type: ssh_manager_core::ai::ProviderType) -> bool {
+    use ssh_manager_core::ai::ProviderType as P;
+    match provider_type {
+        P::OpenAi | P::Anthropic | P::GenericOpenAiCompatible | P::Ollama => true,
+        P::Extension => false,
+    }
+}
+
 /// Form key if filled, else the stored key of `existing_provider_id`, else `missing_message`.
 async fn resolve_api_key(
     state: &AppState,
@@ -372,10 +322,14 @@ async fn resolve_api_key(
         .ok_or(missing_message)
         .or_code("AI_API_KEY_REQUIRED")?;
     let existing = state.ai_provider_store.get(&id).await.store_err()?;
+    let credential_ref = existing
+        .credential_ref
+        .ok_or("API-Key erforderlich")
+        .or_code("AI_API_KEY_REQUIRED")?;
     // Stays a `SecretString` (zeroed on drop) until the HTTP client needs it.
     state
         .credential_store
-        .get(&existing.credential_ref)
+        .get(&credential_ref)
         .map_err(secret_store_error)
 }
 
@@ -388,6 +342,20 @@ pub async fn test_ai_provider_credentials(
     // Spec 0049, Fund 1: derselbe Grund wie bei `add_ai_provider`/
     // `discover_models` — vor jeder Verwendung von `api_key`/`base_url`.
     let config = config.trimmed();
+
+    // Issue #1637: an extension config is tested through its kind, never
+    // through an HTTP endpoint of the core.
+    if config.provider_type == ssh_manager_core::ai::ProviderType::Extension {
+        let credential = if config.api_key.is_empty() {
+            match existing_provider_id {
+                Some(id) => stored_credential(&state, id).await?,
+                None => None,
+            }
+        } else {
+            Some(SecretString::from(config.api_key.clone()))
+        };
+        return test_extension_credentials(&state.ai_provider_kinds, &config, credential).await;
+    }
 
     // Same guard as in `discover_models` above (Spec 0050): never send the key
     // to the default endpoint when a custom one is required but missing.
@@ -427,6 +395,79 @@ pub async fn test_ai_provider_credentials(
     );
 
     Ok(classify_credential_test_result(provider.as_ref()).await)
+}
+
+/// The stored credential of `id`, `None` when the config has none.
+async fn stored_credential(
+    state: &AppState,
+    id: ProviderId,
+) -> CommandResult<Option<SecretString>> {
+    let existing = state.ai_provider_store.get(&id).await.store_err()?;
+    match existing.credential_ref {
+        Some(r) => state
+            .credential_store
+            .get(&r)
+            .map(Some)
+            .map_err(secret_store_error),
+        None => Ok(None),
+    }
+}
+
+/// Issue #1637: the credential test of an extension config. Asks the kind
+/// (`AiProviderKind::test`); a kind without a test answers "not supported".
+/// No HTTP request of the core is made.
+async fn test_extension_credentials(
+    kinds: &app_logic::ai_provider_kind::AiProviderKindRegistry,
+    config: &AiProviderConfigInput,
+    credential: Option<SecretString>,
+) -> CommandResult<TestAiProviderCredentialsResult> {
+    use app_logic::ai_provider_kind::{
+        AiProviderBuildInput, AiProviderBuildPurpose, AiProviderKindTestOutcome,
+    };
+    let needs_credential = app_logic::ai_provider_management::validate_input(kinds, config)?;
+    if needs_credential && credential.is_none() {
+        return Err(CommandError::with_code(
+            "API-Key erforderlich, bevor die Zugangsdaten getestet werden können",
+            "AI_API_KEY_REQUIRED",
+        ));
+    }
+    let kind_id = config.extension_kind.as_deref().unwrap_or("");
+    let kind = kinds.get(kind_id).ok_or_else(|| {
+        CommandError::with_code(
+            format!("Unknown AI provider kind '{kind_id}'"),
+            app_logic::ai_provider_management::AI_PROVIDER_KIND_UNKNOWN,
+        )
+    })?;
+    let settings = config
+        .extension_settings
+        .clone()
+        .unwrap_or(serde_json::Value::Null);
+    let outcome = kind
+        .test(AiProviderBuildInput {
+            settings: &settings,
+            model: &config.model,
+            credential: needs_credential.then_some(credential).flatten(),
+            purpose: AiProviderBuildPurpose::CredentialTest,
+            supports_native_tool_calling: config.supports_native_tool_calling,
+            max_tokens_override: config.max_tokens_override,
+        })
+        .await;
+    match outcome {
+        AiProviderKindTestOutcome::Valid => Ok(TestAiProviderCredentialsResult::Valid),
+        AiProviderKindTestOutcome::AuthenticationFailed => {
+            Ok(TestAiProviderCredentialsResult::AuthenticationFailed)
+        }
+        AiProviderKindTestOutcome::Unreachable(message) => {
+            Ok(TestAiProviderCredentialsResult::Unreachable {
+                message,
+                code: None,
+            })
+        }
+        AiProviderKindTestOutcome::NotSupported => Err(CommandError::with_code(
+            "Testing the connection is not supported for this provider",
+            "AI_PROVIDER_TEST_UNSUPPORTED",
+        )),
+    }
 }
 
 /// Von `test_ai_provider_credentials` losgelöst, damit sich das
@@ -602,6 +643,13 @@ pub async fn fetch_attestation_info(
         .get(&provider_id)
         .await
         .store_err()?;
+    // Issue #1637: an extension config has no attestation endpoint.
+    if existing.provider_type == ssh_manager_core::ai::ProviderType::Extension {
+        return Err(CommandError::with_code(
+            "Kein Attestierungs-Endpunkt für diesen Provider konfiguriert",
+            "AI_ATTESTATION_UNAVAILABLE",
+        ));
+    }
     let url = existing
         .attestation_url
         .ok_or("Kein Attestierungs-Endpunkt für diesen Provider konfiguriert")
@@ -682,15 +730,83 @@ mod pick_active_provider_tests {
             provider_type: ssh_manager_core::ai::ProviderType::Anthropic,
             base_url: None,
             model: "claude-test".to_string(),
-            credential_ref: CredentialRef::new("test:ai"),
+            credential_ref: Some(CredentialRef::new("test:ai")),
             is_active,
             supports_native_tool_calling: true,
             extra_headers: Vec::new(),
             max_tokens_override: None,
             web_research_enabled: true,
             attestation_url: None,
+            extension_kind: None,
+            extension_settings: None,
             created_at: now,
             updated_at: now,
         }
+    }
+}
+
+#[cfg(test)]
+mod extension_kind_tests {
+    use super::*;
+    use app_logic::ai_provider_kind::{
+        AiProviderBuildInput, AiProviderKind, AiProviderKindRegistry,
+    };
+    use ssh_manager_core::ai::{AiProvider, ProviderType};
+    use std::sync::Arc;
+
+    struct Kind;
+    impl AiProviderKind for Kind {
+        fn id(&self) -> &str {
+            "acme"
+        }
+        fn needs_credential(&self) -> bool {
+            false
+        }
+        fn validate_settings(&self, _: &serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
+        fn build(&self, _: AiProviderBuildInput<'_>) -> Result<Box<dyn AiProvider>, String> {
+            Err("unused".into())
+        }
+    }
+
+    fn input() -> AiProviderConfigInput {
+        AiProviderConfigInput {
+            provider_type: ProviderType::Extension,
+            display_name: "A".into(),
+            base_url: None,
+            model: "m".into(),
+            supports_native_tool_calling: true,
+            api_key: String::new(),
+            extra_headers: Vec::new(),
+            attestation_url: None,
+            max_tokens_override: None,
+            web_research_enabled: true,
+            extension_kind: Some("acme".into()),
+            extension_settings: Some(serde_json::json!({})),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_kind_without_test_answers_not_supported() {
+        let kinds = AiProviderKindRegistry::new(vec![Arc::new(Kind)]).unwrap();
+        let err = test_extension_credentials(&kinds, &input(), None)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, Some("AI_PROVIDER_TEST_UNSUPPORTED"));
+    }
+
+    #[tokio::test]
+    async fn test_unregistered_kind_is_rejected() {
+        let err = test_extension_credentials(&AiProviderKindRegistry::default(), &input(), None)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, Some("AI_PROVIDER_KIND_UNKNOWN"));
+    }
+
+    #[test]
+    fn test_model_discovery_is_never_supported_for_extension() {
+        assert!(!model_discovery_supported(ProviderType::Extension));
+        assert!(model_discovery_supported(ProviderType::OpenAi));
     }
 }

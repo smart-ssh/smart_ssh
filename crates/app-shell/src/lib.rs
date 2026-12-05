@@ -124,8 +124,10 @@ pub(crate) struct StartupInputs {
     /// Issue #1246: from `Wiring`, handed to the `AppState`.
     pub(crate) ai_provider_decorators:
         Arc<Vec<Arc<dyn app_logic::ai_provider_decorator::AiProviderDecorator>>>,
+    pub(crate) ai_provider_kinds: Arc<app_logic::ai_provider_kind::AiProviderKindRegistry>,
 }
 
+#[expect(clippy::too_many_arguments, reason = "startup inputs")]
 fn startup_inputs(
     db_path: std::path::PathBuf,
     data_dir_lock: persistence_sqlite::DataDirLock,
@@ -136,6 +138,7 @@ fn startup_inputs(
     ai_provider_decorators: Arc<
         Vec<Arc<dyn app_logic::ai_provider_decorator::AiProviderDecorator>>,
     >,
+    ai_provider_kinds: Arc<app_logic::ai_provider_kind::AiProviderKindRegistry>,
 ) -> StartupInputs {
     // Spec 0071, A3/A16: Das Session-Bus-Indiz und der Schlüsselbund-Zustand
     // werden hier EINMAL pro Programmlauf ermittelt und danach im `AppState`
@@ -181,6 +184,7 @@ fn startup_inputs(
         ai_usage_observers,
         activity,
         ai_provider_decorators,
+        ai_provider_kinds,
     }
 }
 
@@ -393,6 +397,7 @@ pub(crate) async fn open_and_assemble(
         ai_usage_observers: inputs.ai_usage_observers.clone(),
         activity: inputs.activity.clone(),
         ai_provider_decorators: inputs.ai_provider_decorators.clone(),
+        ai_provider_kinds: inputs.ai_provider_kinds.clone(),
         chat_content: chat_content.clone(),
         title_attempts: Default::default(),
     };
@@ -554,6 +559,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         Arc::new(std::mem::take(&mut wiring.ai_usage_observers)),
         activity.clone(),
         Arc::new(std::mem::take(&mut wiring.ai_provider_decorators)),
+        Arc::new(wiring::startup_ai_provider_kinds(&mut wiring)),
     );
     let mode = app_logic::master_password::key_mode(&inputs.db_path);
     tracing::info!(?mode, "determined how the root key is kept (Spec 0101, §5)");

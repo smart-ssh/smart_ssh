@@ -121,6 +121,14 @@ pub struct Wiring {
     /// endpoint and model, never the API key. Community registers none.
     pub ai_provider_decorators: Vec<Arc<dyn app_logic::ai_provider_decorator::AiProviderDecorator>>,
 
+    /// Issue #1637 (Spec 0038, section 2): AI provider kinds the embedding
+    /// application contributes. A config of provider type `extension` names
+    /// one by id; the kind validates its settings and builds the provider.
+    /// A kind cannot touch the filter engine, the confirmation path or
+    /// redaction. An invalid or duplicate id makes startup fail. Community
+    /// registers none.
+    pub ai_provider_kinds: Vec<Arc<dyn app_logic::ai_provider_kind::AiProviderKind>>,
+
     /// Issue #876 (Spec 0037, section 2): the edition's catalogue of the
     /// entitlement features it gates. Only these reach the frontend
     /// (`get_entitlements`, `entitlements:changed`); other ids from the
@@ -174,6 +182,7 @@ impl Wiring {
             ai_usage_observers: Vec::new(),
             activity_observers: Vec::new(),
             ai_provider_decorators: Vec::new(),
+            ai_provider_kinds: Vec::new(),
             entitlement_features: Vec::new(),
             mcp_extensions: Vec::new(),
         }
@@ -353,6 +362,11 @@ mod tests {
 
     /// Issue #610: Community registers no AI usage observer.
     #[test]
+    fn test_community_registers_no_ai_provider_kinds() {
+        assert!(Wiring::community().ai_provider_kinds.is_empty());
+    }
+
+    #[test]
     fn test_community_registers_no_ai_provider_decorators() {
         assert!(Wiring::community().ai_provider_decorators.is_empty());
     }
@@ -366,6 +380,18 @@ mod tests {
     fn test_community_registers_no_ai_usage_observers() {
         assert!(Wiring::community().ai_usage_observers.is_empty());
     }
+}
+
+/// Builds the AI provider kind registry at startup. A duplicate or invalid
+/// kind id is a programming error of the embedding app: fail before anything
+/// starts (like `ui_preferences::startup_registry`).
+pub(crate) fn startup_ai_provider_kinds(
+    wiring: &mut Wiring,
+) -> app_logic::ai_provider_kind::AiProviderKindRegistry {
+    app_logic::ai_provider_kind::AiProviderKindRegistry::new(std::mem::take(
+        &mut wiring.ai_provider_kinds,
+    ))
+    .unwrap_or_else(|err| panic!("invalid Wiring::ai_provider_kinds: {err}"))
 }
 
 /// The deduplicated catalogue of registered entitlement features, managed as
@@ -429,5 +455,56 @@ mod entitlement_catalogue_tests {
     fn test_community_catalogue_returns_no_features() {
         let c = EntitlementCatalogue::new(Wiring::community().entitlement_features);
         assert!(c.filter(granting_a_and_b()).features.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod ai_provider_kind_startup_tests {
+    use super::*;
+    use app_logic::ai_provider_kind::{AiProviderBuildInput, AiProviderKind};
+    use ssh_manager_core::ai::AiProvider;
+    use std::sync::Arc;
+
+    struct Kind(&'static str);
+    impl AiProviderKind for Kind {
+        fn id(&self) -> &str {
+            self.0
+        }
+        fn needs_credential(&self) -> bool {
+            false
+        }
+        fn validate_settings(&self, _: &serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
+        fn build(&self, _: AiProviderBuildInput<'_>) -> Result<Box<dyn AiProvider>, String> {
+            Err("unused".into())
+        }
+    }
+
+    fn wiring_with(ids: &[&'static str]) -> Wiring {
+        let mut w = Wiring::community();
+        w.ai_provider_kinds = ids
+            .iter()
+            .map(|i| Arc::new(Kind(i)) as Arc<dyn AiProviderKind>)
+            .collect();
+        w
+    }
+
+    #[test]
+    fn test_valid_kinds_are_registered() {
+        let registry = startup_ai_provider_kinds(&mut wiring_with(&["a_b", "c"]));
+        assert!(registry.get("a_b").is_some() && registry.get("c").is_some());
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate AI provider kind id")]
+    fn test_duplicate_kind_id_fails_startup() {
+        startup_ai_provider_kinds(&mut wiring_with(&["x", "x"]));
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid AI provider kind id")]
+    fn test_invalid_kind_id_fails_startup() {
+        startup_ai_provider_kinds(&mut wiring_with(&["Bad-Id"]));
     }
 }
