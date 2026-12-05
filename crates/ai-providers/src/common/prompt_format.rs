@@ -6,8 +6,8 @@
 use ssh_manager_core::ai::{fence_untrusted, MessageContent, RejectionReason, Role, UntrustedKind};
 use ssh_manager_core::ssh::CommandOutput;
 
-/// Wire role for a history role.
-pub(crate) fn role_str(role: Role) -> &'static str {
+/// Wire role for a history role. Re-exported as `ai_providers::role_label`.
+pub fn role_str(role: Role) -> &'static str {
     match role {
         Role::User => "user",
         // Neither Anthropic nor OpenAI has a role for a "loose" action
@@ -19,8 +19,13 @@ pub(crate) fn role_str(role: Role) -> &'static str {
     }
 }
 
-/// Model-facing text of one history entry.
-pub(crate) fn message_content_text(content: &MessageContent) -> String {
+/// Model-facing text of one history entry. Re-exported as
+/// `ai_providers::history_entry_text`.
+///
+/// The text contains fenced untrusted content (remote output, web content,
+/// attached files); it must be passed to a model unmodified, or the fence
+/// and its `security_notice` lose their meaning.
+pub fn message_content_text(content: &MessageContent) -> String {
     match content {
         MessageContent::Text(text) => text.clone(),
         MessageContent::CommandResult {
@@ -284,6 +289,85 @@ mod tests {
             format_action_rejected("rm x", &RejectionReason::Reconnect),
             rejected("The action was discarded because the connection was re-established; the user did not decide.")
         );
+    }
+
+    /// The public re-exports render every variant exactly like the internal
+    /// functions the built-in providers use, fence and notice included.
+    #[test]
+    fn test_public_history_entry_text_matches_internal_for_every_variant() {
+        use ssh_manager_core::ai::{
+            DefaultOutputRedactor, ExtensionMedia, ExtensionPart, ExtensionSource, SealedContent,
+            WebActivity, WebActivityKind,
+        };
+        use ssh_manager_core::profiles::AskUserOption;
+        let part = ExtensionPart {
+            extension: "ext".into(),
+            kind: "file".into(),
+            id: "1".into(),
+            label: "notes.txt".into(),
+            media: ExtensionMedia::Text,
+            estimated_tokens: 1,
+        };
+        let sealed = SealedContent::seal(
+            &part,
+            ExtensionSource::LocalFile,
+            None,
+            &DefaultOutputRedactor::new(),
+        )
+        .unwrap();
+        let variants = vec![
+            MessageContent::Text("hello".into()),
+            MessageContent::CommandResult {
+                command: "ls".into(),
+                output: output(b"a", b"b", Some(0), false),
+                cancelled: false,
+                waiting_for_input: false,
+            },
+            MessageContent::ActionRejected {
+                command: "rm x".into(),
+                reason: RejectionReason::User,
+            },
+            MessageContent::WebActivity(WebActivity {
+                kind: WebActivityKind::Search,
+                input: "q".into(),
+                results: vec![],
+                cited: vec![],
+                content: None,
+                content_truncated: false,
+                error_code: None,
+            }),
+            MessageContent::Extension(part),
+            MessageContent::Sealed(sealed),
+            MessageContent::Question {
+                question_id: uuid::Uuid::nil(),
+                question: "Which?".into(),
+                options: vec![
+                    AskUserOption {
+                        label: "A".into(),
+                        description: None,
+                    },
+                    AskUserOption {
+                        label: "B".into(),
+                        description: None,
+                    },
+                ],
+                multi_select: false,
+            },
+        ];
+        for content in &variants {
+            assert_eq!(
+                crate::history_entry_text(content),
+                message_content_text(content)
+            );
+        }
+        assert_eq!(
+            crate::history_entry_text(&variants[1]),
+            expected("a", "b", "Some(0)", "")
+        );
+        assert!(crate::history_entry_text(&variants[1]).contains("<security_notice>"));
+        for role in [Role::User, Role::ActionResult, Role::Assistant] {
+            assert_eq!(crate::role_label(role), role_str(role));
+        }
     }
 
     #[test]
