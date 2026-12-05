@@ -111,7 +111,9 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
 4. **Automatisches Backup.** Vor dem Überschreiben einer bestehenden Datei
    legt die App auf dem Server eine Sicherungskopie
    `<pfad>.smartssh-backup-<zeitstempel>` an. Der Backup-Pfad steht im
-   Chat-Ergebnis. Beim regulären Schreiben ist die Kopie durch die Dateigröße
+   Chat-Ergebnis. Eine Datei (oder ein Symlink), die unter diesem Namen schon
+   existiert, wird nie überschrieben, durchschrieben oder entfernt: Die Aktion
+   scheitert, bevor die Zieldatei angefasst wird. Beim regulären Schreiben ist die Kopie durch die Dateigröße
    vor dem Schreiben begrenzt: Liefert die Datei mehr Bytes (gewachsen, Endlos-Spezialdatei),
    scheitert die Aktion, die Zieldatei bleibt unverändert und eine
    angefangene Sicherungskopie wird entfernt.
