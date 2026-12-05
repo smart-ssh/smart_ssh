@@ -350,8 +350,11 @@ fn backup_path_for(path: &str) -> String {
 /// returns the SHA-256 (hex) of the bytes copied. The copy is bounded by
 /// `size` (the `stat` size of `path`): a file that yields more bytes (grew,
 /// endless special file) fails the copy instead of filling the server's disk.
-/// Any read or write error aborts the copy; a partial backup is removed
-/// best-effort so it is never mistaken for a complete one.
+/// The backup is created exclusively (`create_file_exclusive`): a file or
+/// symlink already at `backup` fails the copy and is neither written through
+/// nor removed. Any read or write error after that aborts the copy; the
+/// partial backup, and only that one, is removed best-effort so it is never
+/// mistaken for a complete one.
 async fn copy_to_backup(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
@@ -377,6 +380,11 @@ async fn copy_to_backup_inner(
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     let mut offset: u64 = 0;
+    // `created` is set only after the exclusive create succeeded, so cleanup
+    // never removes a file this call did not create (an existing file or
+    // symlink at the backup name makes the create fail instead).
+    sftp.create_file_exclusive(backup).await?;
+    *created = true;
     loop {
         let remaining = size.saturating_sub(offset);
         if remaining == 0 {
@@ -398,17 +406,8 @@ async fn copy_to_backup_inner(
             break;
         }
         hasher.update(&chunk);
-        // Mark before writing: `write_range(.., true)` creates/truncates the
-        // file even when the write itself then fails.
-        let truncate = !*created;
-        *created = true;
-        sftp.write_range(backup, offset, &chunk, truncate).await?;
+        sftp.write_range(backup, offset, &chunk, false).await?;
         offset += chunk.len() as u64;
-    }
-    if !*created {
-        // An empty file still gets an (empty) backup.
-        *created = true;
-        sftp.write_range(backup, 0, &[], true).await?;
     }
     Ok(hex_of_digest(hasher.finalize().as_slice()))
 }
@@ -822,5 +821,54 @@ mod hash_tests {
         assert_eq!(hash_old_content(&mut sftp, "/f", 10).await, None);
         let missing = hash_old_content(&mut sftp, "/nope", 10).await;
         assert_eq!(missing, None);
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::copy_to_backup;
+    use ssh_manager_core::ssh::mock::MockSftpSession;
+
+    /// Issue #1735: a file (or symlink, which the exclusive create never
+    /// follows) already at the backup name fails the copy and is neither
+    /// modified nor removed.
+    #[tokio::test]
+    async fn test_backup_onto_an_existing_name_fails_and_keeps_that_file() {
+        let mut sftp = MockSftpSession::new()
+            .with_file("/h/a.conf", b"old".to_vec())
+            .with_file("/h/a.conf.smartssh-backup-1", b"foreign".to_vec());
+        let err = copy_to_backup(&mut sftp, "/h/a.conf", "/h/a.conf.smartssh-backup-1", 3)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "SSH_SFTP_ALREADY_EXISTS");
+        assert_eq!(
+            sftp.file_content("/h/a.conf.smartssh-backup-1"),
+            Some(b"foreign".to_vec())
+        );
+        assert_eq!(sftp.file_content("/h/a.conf"), Some(b"old".to_vec()));
+        let calls = sftp.calls();
+        assert!(
+            calls
+                .iter()
+                .all(|c| !c.starts_with("write_range") && !c.starts_with("remove")),
+            "{calls:?}"
+        );
+    }
+
+    /// Issue #1735: an empty source still gets an empty backup, created
+    /// exclusively and without a truncating write.
+    #[tokio::test]
+    async fn test_empty_backup_is_created_exclusively() {
+        let mut sftp = MockSftpSession::new().with_file("/h/e", Vec::new());
+        copy_to_backup(&mut sftp, "/h/e", "/h/e.smartssh-backup-1", 0)
+            .await
+            .unwrap();
+        assert_eq!(
+            sftp.file_content("/h/e.smartssh-backup-1"),
+            Some(Vec::new())
+        );
+        assert!(sftp
+            .calls()
+            .contains(&"create_file_exclusive /h/e.smartssh-backup-1".to_string()));
     }
 }
