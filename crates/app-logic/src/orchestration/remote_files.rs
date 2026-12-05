@@ -350,29 +350,34 @@ fn backup_path_for(path: &str) -> String {
 /// returns the SHA-256 (hex) of the bytes copied. The copy is bounded by
 /// `size` (the `stat` size of `path`): a file that yields more bytes (grew,
 /// endless special file) fails the copy instead of filling the server's disk.
-/// Any read or write error aborts the copy; a partial backup is removed
-/// best-effort so it is never mistaken for a complete one.
+/// The backup is created exclusively (`create_file_exclusive`): a file or
+/// symlink already at `backup` fails the copy and is neither written through
+/// nor removed. Any read or write error after that aborts the copy; the
+/// partial backup, and only that one, is removed best-effort so it is never
+/// mistaken for a complete one.
 async fn copy_to_backup(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     backup: &str,
     size: u64,
 ) -> Result<String, SshError> {
-    let mut created = false;
-    let result = copy_to_backup_inner(sftp, path, backup, size, &mut created).await;
-    if result.is_err() && created {
+    // Cleanup below runs only after the exclusive create succeeded, so it
+    // never removes a file this call did not create (an existing file or
+    // symlink at the backup name makes the create fail instead).
+    sftp.create_file_exclusive(backup).await?;
+    let result = copy_chunks(sftp, path, backup, size).await;
+    if result.is_err() {
         // Best effort: the original error is what the caller needs.
         let _ = sftp.remove(backup).await;
     }
     result
 }
 
-async fn copy_to_backup_inner(
+async fn copy_chunks(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     backup: &str,
     size: u64,
-    created: &mut bool,
 ) -> Result<String, SshError> {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
@@ -398,29 +403,32 @@ async fn copy_to_backup_inner(
             break;
         }
         hasher.update(&chunk);
-        // Mark before writing: `write_range(.., true)` creates/truncates the
-        // file even when the write itself then fails.
-        let truncate = !*created;
-        *created = true;
-        sftp.write_range(backup, offset, &chunk, truncate).await?;
+        sftp.write_range(backup, offset, &chunk, false).await?;
         offset += chunk.len() as u64;
-    }
-    if !*created {
-        // An empty file still gets an (empty) backup.
-        *created = true;
-        sftp.write_range(backup, 0, &[], true).await?;
     }
     Ok(hex_of_digest(hasher.finalize().as_slice()))
 }
 
+/// Outcome of [`hash_old_content`].
+#[derive(Debug, PartialEq, Eq)]
+enum OldContentHash {
+    /// The file has exactly its `stat` size (or less); SHA-256 as hex.
+    Hash(String),
+    /// The read failed (e.g. a root-only file over SFTP); nothing is known.
+    Unreadable,
+    /// The file yields more than its `stat` size (grown or endless file).
+    Exceeded,
+}
+
 /// SHA-256 (hex) of `path`, read in chunks and bounded by `size` (the `stat`
-/// size): `None` when the read fails or yields more than `size` bytes (grown
-/// or endless file), so the hash never claims to cover content it did not.
+/// size). A file that yields more bytes is reported as `Exceeded`, so the hash
+/// never claims to cover content it did not read and the caller can tell it
+/// apart from a read error.
 async fn hash_old_content(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     size: u64,
-) -> Option<String> {
+) -> OldContentHash {
     use sha2::{Digest, Sha256};
     use ssh_manager_core::ssh::{ChunkControl, TransferEnd};
     let mut hasher = Sha256::new();
@@ -435,7 +443,14 @@ async fn hash_old_content(
             ChunkControl::Continue
         })
         .await;
-    matches!(end, Ok(TransferEnd::Completed)).then(|| hex_of_digest(hasher.finalize().as_slice()))
+    match end {
+        Ok(TransferEnd::Completed) => {
+            OldContentHash::Hash(hex_of_digest(hasher.finalize().as_slice()))
+        }
+        // The chunk callback only stops when the size is exceeded.
+        Ok(_) => OldContentHash::Exceeded,
+        Err(_) => OldContentHash::Unreadable,
+    }
 }
 
 /// Regulärer (nicht-privilegierter) Schreibversuch per SFTP: Backup (falls
@@ -504,10 +519,50 @@ async fn execute_privileged(
     }
 }
 
+/// Copies `path` to `backup` as root without ever overwriting or writing
+/// through whatever already sits at the backup name: `cp -p` to a random
+/// sibling name, then a hard link (`ln -nT`, no `-f`) from the sibling to
+/// `backup`, then `rm -f` of the sibling. `ln` without `-f` fails on an
+/// existing file or symlink, `-n` keeps it from descending into a symlink to a
+/// directory, and `-T` treats an existing real directory as the target itself
+/// (so the link fails instead of being created inside it). The sibling is
+/// removed whether or not the copy or the link succeeded; the first error wins.
+/// Needs a server whose `ln` supports `-T` and a file system that allows hard
+/// links; otherwise the backup, and with it the write, fails.
+async fn copy_to_backup_via_sudo(
+    approval: &ApprovedFileWrite,
+    session: &Session,
+    path: &str,
+    backup: &str,
+    password: &secrecy::SecretString,
+) -> Result<(), SshError> {
+    let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
+    let cp_cmd = format!(
+        "sudo -S cp -p {} {}",
+        shell_single_quote(path),
+        shell_single_quote(&tmp)
+    );
+    let copied = execute_privileged(approval, session, &cp_cmd, password).await;
+    let linked = if copied.is_ok() {
+        let ln_cmd = format!(
+            "sudo -S ln -nT {} {}",
+            shell_single_quote(&tmp),
+            shell_single_quote(backup)
+        );
+        execute_privileged(approval, session, &ln_cmd, password).await
+    } else {
+        copied
+    };
+    let rm_cmd = format!("sudo -S rm -f {}", shell_single_quote(&tmp));
+    let removed = execute_privileged(approval, session, &rm_cmd, password).await;
+    linked?;
+    removed
+}
+
 /// Spec 0020, Abschnitt 4.3: Sudo-Rechte-Fallback, nachdem der reguläre
 /// SFTP-Schreibversuch mit `SftpPermissionDenied` gescheitert ist. Das
 /// Backup (falls die Datei existiert) läuft hier ebenfalls privilegiert
-/// (`sudo -S cp -p`, Punkt 4) statt per SFTP-Lesen+Schreiben — ein erneuter
+/// (`copy_to_backup_via_sudo`, Punkt 4) statt per SFTP-Lesen+Schreiben — ein erneuter
 /// SFTP-Lesevesuch würde mit derselben Rechte-Einschränkung scheitern wie
 /// der ursprüngliche Schreibversuch, SFTP kennt zudem kein eigenes
 /// "Kopieren".
@@ -529,23 +584,26 @@ async fn write_via_sudo_fallback(
     };
 
     // "Before" hash: only when the old content is readable over SFTP (e.g. a
-    // 0644 root file); `None` when the read is denied or fails, or when the file turns out
-    // larger than its `stat` size.
+    // 0644 root file); `None` when the read is denied or fails. A file larger
+    // than its `stat` size aborts before `cp`, so no unbounded copy is made.
     let mut sha256_before = None;
     if existed {
         let mut guard = session.lock_sftp().await;
         if let Some(sftp) = guard.sftp() {
-            sha256_before = hash_old_content(sftp, path, old_size.unwrap_or(0)).await;
+            match hash_old_content(sftp, path, old_size.unwrap_or(0)).await {
+                OldContentHash::Hash(hash) => sha256_before = Some(hash),
+                OldContentHash::Unreadable => {}
+                OldContentHash::Exceeded => {
+                    return Err(SshError::ChannelError(format!(
+                        "'{path}' is larger than its reported size; backup aborted"
+                    )));
+                }
+            }
         }
     }
 
     if let Some(backup) = &backup_path {
-        let cmd = format!(
-            "sudo -S cp -p {} {}",
-            shell_single_quote(path),
-            shell_single_quote(backup)
-        );
-        execute_privileged(approval, session, &cmd, password).await?;
+        copy_to_backup_via_sudo(approval, session, path, backup, password).await?;
     }
 
     // `install -m` statt `mv`, um Rechte/Eigentümer des Ziels in einem
@@ -810,17 +868,69 @@ mod hash_tests {
     use ssh_manager_core::ssh::mock::MockSftpSession;
 
     /// Issue #1714: the sudo-fallback hash covers exactly `stat`-size bytes
-    /// and is `None` for a file that yields more.
+    /// and is `Exceeded` for a file that yields more, `Unreadable` on a read error.
     #[tokio::test]
     async fn test_hash_old_content_is_bounded_by_the_stat_size() {
         let content = vec![3u8; OLD_CONTENT_CHUNK_BYTES + 7];
         let mut sftp = MockSftpSession::new().with_file("/f", content.clone());
         assert_eq!(
             hash_old_content(&mut sftp, "/f", content.len() as u64).await,
-            Some(sha256_hex(&content))
+            OldContentHash::Hash(sha256_hex(&content))
         );
-        assert_eq!(hash_old_content(&mut sftp, "/f", 10).await, None);
+        assert_eq!(
+            hash_old_content(&mut sftp, "/f", 10).await,
+            OldContentHash::Exceeded
+        );
         let missing = hash_old_content(&mut sftp, "/nope", 10).await;
-        assert_eq!(missing, None);
+        assert_eq!(missing, OldContentHash::Unreadable);
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::copy_to_backup;
+    use ssh_manager_core::ssh::mock::MockSftpSession;
+
+    /// Issue #1735: a file (or symlink, which the exclusive create never
+    /// follows) already at the backup name fails the copy and is neither
+    /// modified nor removed.
+    #[tokio::test]
+    async fn test_backup_onto_an_existing_name_fails_and_keeps_that_file() {
+        let mut sftp = MockSftpSession::new()
+            .with_file("/h/a.conf", b"old".to_vec())
+            .with_file("/h/a.conf.smartssh-backup-1", b"foreign".to_vec());
+        let err = copy_to_backup(&mut sftp, "/h/a.conf", "/h/a.conf.smartssh-backup-1", 3)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "SSH_SFTP_ALREADY_EXISTS");
+        assert_eq!(
+            sftp.file_content("/h/a.conf.smartssh-backup-1"),
+            Some(b"foreign".to_vec())
+        );
+        assert_eq!(sftp.file_content("/h/a.conf"), Some(b"old".to_vec()));
+        let calls = sftp.calls();
+        assert!(
+            calls
+                .iter()
+                .all(|c| !c.starts_with("write_range") && !c.starts_with("remove")),
+            "{calls:?}"
+        );
+    }
+
+    /// Issue #1735: an empty source still gets an empty backup, created
+    /// exclusively and without a truncating write.
+    #[tokio::test]
+    async fn test_empty_backup_is_created_exclusively() {
+        let mut sftp = MockSftpSession::new().with_file("/h/e", Vec::new());
+        copy_to_backup(&mut sftp, "/h/e", "/h/e.smartssh-backup-1", 0)
+            .await
+            .unwrap();
+        assert_eq!(
+            sftp.file_content("/h/e.smartssh-backup-1"),
+            Some(Vec::new())
+        );
+        assert!(sftp
+            .calls()
+            .contains(&"create_file_exclusive /h/e.smartssh-backup-1".to_string()));
     }
 }
