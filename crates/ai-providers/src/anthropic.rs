@@ -2,8 +2,7 @@
 //! 0006, Abschnitt 4) — natives Tool-Calling über `tool_use`-Content-Blocks.
 //!
 //! **SSE-Format-Annahme** (nicht bis auf Byte-Ebene in Spec 0006
-//! festgelegt, s. Aufgabenstellung Teil 2, Punkt 6 — ADR wird am Ende
-//! vorgeschlagen): benannte Events (`event: <typ>`) mit JSON-Payload;
+//! festgelegt): benannte Events (`event: <typ>`) mit JSON-Payload;
 //! `content_block_start` mit `content_block.type` (`"text"`/`"tool_use"`)
 //! eröffnet einen nach `index` adressierten Block,
 //! `content_block_delta` liefert `delta.type == "text_delta"` (Feld
@@ -65,8 +64,7 @@ const ANTHROPIC_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS: u32 = 8192;
 /// verifiziert gegen platform.claude.com/docs (Stand dieser Implementierung,
 /// 2026-09), NICHT aus dem Gedächtnis: aktuelle Generation (Claude Opus 5 /
 /// Sonnet 5 / Fable 5.1 — Modell-IDs `claude-opus-5`/`claude-sonnet-5`/
-/// `claude-fable-5-1`) hat durchweg 128K Max-Output; die vorherige
-/// 4.x-Generation (u. a. `claude-sonnet-4-5`, `claude-haiku-4-5`, alle
+/// `claude-fable-5-1`) hat durchweg 128K Max-Output; die 4.x-Generation (u. a. `claude-sonnet-4-5`, `claude-haiku-4-5`, alle
 /// `claude-opus-4-*`) durchweg 64K. Namens-Substring-Match statt exakter
 /// Modell-IDs (wie schon `compaction::model_context_window_tokens`) — ein
 /// zukünftiges Snapshot-Datum am Ende (`claude-haiku-4-5-20251001`) bleibt
@@ -83,13 +81,12 @@ fn anthropic_model_max_output_tokens(model: &str) -> u32 {
     {
         128_000
     } else if model.contains("claude-3") {
-        // Spec-reviewer-Fund (Review dieses Schritts): Claude-3.x-Modelle
-        // (falls in einer bestehenden Konfiguration noch hinterlegt — die
-        // aktuelle Modellübersicht führt sie nicht mehr) hatten ein
-        // deutlich kleineres Output-Maximum (4096-8192, je nach Variante)
-        // als die 4.x-Generation unten — der generische `"claude-"`-Zweig
-        // hätte sie fälschlich mit 64K angefragt und liefe damit ins Risiko
-        // eines 400 "über dem Maximum". Bewusst NICHT versucht, hier exakt
+        // Claude-3.x-Modelle (falls in einer bestehenden Konfiguration noch
+        // hinterlegt — die aktuelle Modellübersicht führt sie nicht mehr)
+        // haben ein deutlich kleineres Output-Maximum (4096-8192, je nach
+        // Variante) als die 4.x-Generation unten — der generische
+        // `"claude-"`-Zweig würde sie mit 64K anfragen und einen 400 "über
+        // dem Maximum" riskieren. Bewusst NICHT versucht, hier exakt
         // zwischen den einzelnen 3.x-Varianten zu unterscheiden (nicht mehr
         // gegen aktuelle Dokumentation verifizierbar) — der konservative
         // Fallback ist für eine auslaufende Generation die sichere Wahl.
@@ -105,13 +102,10 @@ fn anthropic_model_max_output_tokens(model: &str) -> u32 {
 
 /// Standardwert für den Haupt-Chat (Spec 0065, Teil 1: "Vorschlag 16.384
 /// allgemein, Anthropic darf höher sein, z. B. 32k") — BEWUSST kleiner als
-/// [`anthropic_model_max_output_tokens`], das echte Modell-Maximum. Beide
-/// waren in einer früheren Fassung identisch (spec-reviewer-Fund, ERHÖHT,
-/// Review dieses Schritts): der einmalige Retry aus Teil 3 verdoppelt
-/// `max_tokens` "bis zum Modell-Maximum" — war der Default bereits das
-/// Maximum, hatte das Verdoppeln keinen Spielraum mehr und der Retry schickte
-/// faktisch denselben Body ein zweites Mal, ohne die Erfolgschance zu
-/// erhöhen.
+/// [`anthropic_model_max_output_tokens`], das echte Modell-Maximum: der
+/// einmalige Retry aus Teil 3 verdoppelt `max_tokens` "bis zum
+/// Modell-Maximum" — läge der Default bereits dort, hätte das Verdoppeln
+/// keinen Spielraum und der Retry schickte denselben Body ein zweites Mal.
 fn anthropic_default_max_tokens(model: &str) -> u32 {
     anthropic_default_max_tokens_for(anthropic_model_max_output_tokens(model))
 }
@@ -134,11 +128,11 @@ pub struct AnthropicProvider {
     supports_native_tool_calling: bool,
     /// Spec 0061: geteilter Rate-Limit-Budget-Wächter für diese
     /// Provider-Identität (s. `crate::rate_limit_budget::
-    /// provider_identity_key`-Doc-Kommentar) — von `app-shell` beim Bau
+    /// provider_identity_key`-Doc-Kommentar) — von `app_logic::ai_provider_factory` beim Bau
     /// dieses Providers übergeben (`ai-providers` kennt kein `AppState`,
     /// hält also keine eigene Registry). `send()` aktualisiert ihn mit
     /// jeder Antwort; das eigentliche Warten VOR dem Send entscheidet
-    /// `app-shell` (hat die Kontext-Größenschätzung/Session/Event-Emitter
+    /// `app_logic::orchestration` (hat die Kontext-Größenschätzung/Session/Event-Emitter
     /// zur Hand, s. Spec 0061 Abschnitt 3/4).
     budget: std::sync::Arc<crate::rate_limit_budget::ProviderBudgetGuard>,
     /// Spec 0065, Teil 4: optionaler, nutzergesetzter `max_tokens`-Override
@@ -400,8 +394,7 @@ fn anthropic_tool_definition(action: &ActionSchema) -> Value {
     })
 }
 
-/// Eine Verbindung inkl. 429-Backoff-Loop (Spec 0051, unverändert gegenüber
-/// vor Spec 0065) — losgelöst von `send()`, damit Spec 0065 Teil 3 sie ein
+/// Eine Verbindung inkl. 429-Backoff-Loop (Spec 0051) — losgelöst von `send()`, damit Spec 0065 Teil 3 sie ein
 /// zweites Mal mit höherem `max_tokens` aufrufen kann (der einmalige Retry
 /// bei abgeschnittenem Tool-Call), ohne die 429-Logik zu duplizieren.
 async fn connect_and_stream(
@@ -413,13 +406,10 @@ async fn connect_and_stream(
     budget: std::sync::Arc<crate::rate_limit_budget::ProviderBudgetGuard>,
     body: Value,
 ) -> Pin<Box<dyn Stream<Item = RawEvent> + Send>> {
-    // Diagnose "KI antwortet nicht" (2026-09, Nutzerbericht): ob dieser
-    // Aufruf überhaupt jemals gepollt wird, war bislang nicht separat
-    // sichtbar — `log_outgoing_context` in `send()` feuert synchron beim
-    // `send()`-Aufruf, unabhängig davon, ob der zurückgegebene Stream danach
-    // je konsumiert wird. Ein Live-Repro zeigte: Log-Zeile vorhanden, aber
-    // `lsof` NIE eine Verbindung zum Provider — dieser Log-Punkt beweist, ob
-    // der Future-Body überhaupt zu laufen beginnt.
+    // Diagnose "KI antwortet nicht": `log_outgoing_context` in `send()`
+    // feuert synchron beim `send()`-Aufruf, unabhängig davon, ob der
+    // zurückgegebene Stream danach je konsumiert wird. Dieser Log-Punkt
+    // beweist, ob der Future-Body überhaupt zu laufen beginnt.
     tracing::debug!(
         request_id = %request_id,
         "AI request future started executing",
@@ -525,7 +515,7 @@ impl AiProvider for AnthropicProvider {
         // — bewusst hier lokal erzeugt statt als `SessionContext`-Feld (das
         // hätte alle `SessionContext`-Konstruktionsstellen angefasst).
         // `session_id` (per
-        // `#[tracing::instrument]` in `app-shell::orchestration` bereits als
+        // `#[tracing::instrument]` in `app_logic::orchestration` bereits als
         // Span-Feld aktiv, s. dortiger Kommentar) bleibt die übergreifende
         // Korrelation über mehrere Runden/Provider-Aufrufe hinweg.
         let request_id = Uuid::new_v4();
@@ -777,9 +767,7 @@ impl AnthropicStreamState {
                     // kann trotzdem ein durch `max_tokens` gekürztes
                     // Kommando sein. Gehalten bis `finalize()` den
                     // `stop_reason` kennt — dort wird endgültig entschieden,
-                    // ob dieses Ereignis freigegeben oder verworfen wird
-                    // (Ist-Befund vor diesem Fix: es wurde bedingungslos
-                    // freigegeben, s. Abschlussbericht).
+                    // ob dieses Ereignis freigegeben oder verworfen wird.
                     self.held_tool_events.push(
                         // Issue #604: invalid calls are non-fatal (`AiEvent::InvalidToolCall`).
                         tool_call_event(self.request_id, &name, &json_acc),
@@ -874,15 +862,12 @@ impl AnthropicStreamState {
             .any(|block| matches!(block, BlockKind::ToolUse { .. }));
         let held_tool_events = std::mem::take(&mut self.held_tool_events);
 
-        // Spec-reviewer-Fund (ERHÖHT, Review dieses Schritts): ALLOWLIST
-        // statt Denylist. Vorher galt nur ein exaktes `stop_reason ==
-        // "max_tokens"` als Abbruch — jedes andere oder fehlende
-        // `stop_reason` (ein Gateway/Proxy mit abweichender Schreibweise
-        // wie `"Length"`/`"MAX_TOKENS"`, oder ein Verbindungsabbruch
-        // UNMITTELBAR NACH `content_block_stop`, aber VOR `message_delta`)
-        // wurde fälschlich als "vollständig" gewertet und ein bereits in
-        // `held_tool_events` liegender Tool-Call trotzdem freigegeben. Jetzt
-        // umgekehrt: nur ein ausdrücklich als erfolgreicher Abschluss
+        // ALLOWLIST statt Denylist: ein abweichendes oder fehlendes
+        // `stop_reason` (ein Gateway/Proxy mit anderer Schreibweise wie
+        // `"Length"`/`"MAX_TOKENS"`, oder ein Verbindungsabbruch UNMITTELBAR
+        // NACH `content_block_stop`, aber VOR `message_delta`) darf einen
+        // bereits in `held_tool_events` liegenden Tool-Call nicht
+        // freigeben. Nur ein ausdrücklich als erfolgreicher Abschluss
         // bekannter `stop_reason` gilt als vollständig — alles andere
         // (inkl. unbekannt/fehlend/`abrupt`) wird konservativ als
         // abgeschnitten behandelt (Eskalation, keine Aufweichung, s.

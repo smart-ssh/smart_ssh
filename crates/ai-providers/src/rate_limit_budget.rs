@@ -1,10 +1,9 @@
 //! Spec 0061: proaktive, provider-weite Rate-Limit-Drosselung.
 //!
-//! Vorher flog die App blind ins Rate-Limit — die `anthropic-ratelimit-*`-
-//! Response-Header wurden nirgends gelesen, `map_http_status`
-//! (`crate::error`) wirft Status/Header/Body ohnehin weg, sobald ein 429
-//! einmal passiert ist (Unit-Variante `AiError::RateLimited`). Dieses Modul
-//! liest die Header **vor** diesem Verlust (auf JEDER Antwort, nicht nur
+//! `map_http_status` (`crate::error`) wirft Status/Header/Body weg, sobald
+//! ein 429 passiert ist (Unit-Variante `AiError::RateLimited`). Dieses Modul
+//! liest die `anthropic-ratelimit-*`-Response-Header deshalb **vor** diesem
+//! Verlust (auf JEDER Antwort, nicht nur
 //! 429 — Spec 0061 Abschnitt 1) und hält ein Restbudget pro
 //! [`ProviderBudgetGuard`], damit `crate::anthropic`/`crate::
 //! openai_compatible` **vor** dem nächsten Send proaktiv warten können,
@@ -55,15 +54,13 @@ struct Counter {
     reset_at: Option<Instant>,
     /// Wann diese Antwort (irgendeine, nicht nur eine mit neuen Werten für
     /// GENAU diesen Zähler) zuletzt verarbeitet wurde — s. [`Counter::
-    /// is_stale`]. Follow-up-Fix (2. spec-reviewer-Runde) für eine
-    /// Fail-open-Lücke im ursprünglichen `is_stale`: ohne diesen
-    /// Zeitstempel wurde jeder Zähler mit verstrichenem `reset_at` als
-    /// "veraltet, kein Warten" gewertet — auch wenn die GERADE
+    /// is_stale`]. Ohne diesen Zeitstempel würde jeder Zähler mit
+    /// verstrichenem `reset_at` als "veraltet, kein Warten" gewertet — auch wenn die GERADE
     /// eingetroffene Antwort ein frisches `remaining: 0` meldete, aber
     /// (z. B. wegen Uhren-Versatz) keinen brauchbaren `-reset`-Header
     /// mitschickte, sodass der alte, inzwischen verstrichene `reset_at`
-    /// stehen blieb. Das drosselte dann gar nicht mehr, obwohl das
-    /// Restbudget nachweislich 0 war.
+    /// stehen bliebe. Das drosselte dann gar nicht mehr, obwohl das
+    /// Restbudget nachweislich 0 war (Fail-open).
     last_updated: Option<Instant>,
 }
 
@@ -103,7 +100,7 @@ impl Counter {
     /// Vorab-Schätzungs-Pfad in [`ProviderBudgetGuard::wait_duration`]
     /// genutzt, damit beide Pfade konsistent "keine verlässlichen Daten"
     /// statt eines unnötigen [`MAX_PROACTIVE_WAIT`]-Warten aus veralteten
-    /// Zahlen ableiten (spec-reviewer Fund, Spec 0061 Follow-up).
+    /// Zahlen ableiten (Spec 0061).
     fn is_stale(&self, now: Instant) -> bool {
         match (self.reset_at, self.last_updated) {
             // Veraltet nur, wenn der Reset verstrichen ist UND seither
@@ -172,7 +169,7 @@ struct BudgetState {
 /// Provider haben andere Header oder gar keine") diese Struktur einfach
 /// leer lässt.
 /// `pub` (nicht `pub(crate)`): neben den providereigenen Header-Parsern in
-/// dieser Crate nutzt `app-shell`s Testsuite diese Struktur direkt, um
+/// dieser Crate nutzt die Testsuite von `app-logic` diese Struktur direkt, um
 /// einen [`ProviderBudgetGuard`] ohne echten HTTP-Response gezielt in einen
 /// bekannten Zustand zu versetzen (Spec 0061, Testbarkeit: "Budget unter
 /// 15% → Gate wartet" lässt sich sonst nicht ohne echten Netzwerk-Mock auf
@@ -272,9 +269,7 @@ impl ProviderBudgetGuard {
 /// selbst dort im Klartext zu duplizieren — `DefaultHasher` genügt, weil
 /// hier keine kryptografische Stärke nötig ist, nicht weil er instabil
 /// wäre: `DefaultHasher::new()` nutzt feste Schlüssel und ist damit über
-/// Aufrufe UND Prozess-Neustarts hinweg stabil, s. ADR 0054 Abschnitt 1
-/// für die Korrektur einer früheren, sachlich falschen Formulierung
-/// dieser Doc-Zeile).
+/// Aufrufe UND Prozess-Neustarts hinweg stabil, s. ADR 0054 Abschnitt 1).
 pub fn provider_identity_key(base_url: &str, model: &str, api_key: &str) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     api_key.hash(&mut hasher);
@@ -288,7 +283,7 @@ pub fn provider_identity_key(base_url: &str, model: &str, api_key: &str) -> Stri
 
 /// Ein [`ProviderBudgetGuard`] pro Identität (s. [`provider_identity_key`]),
 /// get-or-insert. Lebt einmal pro App-Prozess auf `AppState`
-/// (`crate::state`-Äquivalent in `app-shell`, nicht Teil dieser Crate) —
+/// (`app_logic::state`, nicht Teil dieser Crate) —
 /// `ai-providers` kennt kein `AppState`, stellt hier nur den Baustein
 /// bereit.
 #[derive(Debug, Default)]
@@ -472,7 +467,7 @@ mod tests {
         );
     }
 
-    /// Regression für den spec-reviewer-Fund (Spec 0061 Follow-up):
+    /// Regression (Spec 0061):
     /// ein `reset_at`, der zwischen dem letzten Header-Lesen und dem
     /// jetzigen Gate-Check verstrichen ist, muss NICHT wie ein fehlender
     /// Reset auf den vollen [`MAX_PROACTIVE_WAIT`]-Deckel fallen — die
@@ -521,7 +516,7 @@ mod tests {
         );
     }
 
-    /// Gegenprobe zum Fix oben (2. spec-reviewer-Runde, Fail-open-Fund):
+    /// Gegenprobe zum Test oben (Fail-open):
     /// kommt eine FRISCHE Antwort mit `remaining: 0` herein, deren
     /// `-reset`-Header fehlt/unparsbar/bereits verstrichen ist (sodass der
     /// alte, alte `reset_at` stehen bleibt), darf das NICHT als "veraltet,
