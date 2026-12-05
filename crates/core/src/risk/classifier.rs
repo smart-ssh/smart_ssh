@@ -7,7 +7,7 @@ use crate::filter::{
 use super::patterns::{
     data_risk_patterns, secret_path_patterns, server_risk_patterns, SECRET_FILE_CANDIDATES,
     SECRET_PATH_HINTS, SECRET_READ_COMMANDS, SECRET_RELATIVE_PREFIXES, SFTP_SERVER_INVOCATION,
-    SSH_KEY_GLOB_CANDIDATES,
+    SQL_DESTRUCTIVE, SQL_DESTRUCTIVE_REASON, SQL_READ_TOOL, SSH_KEY_GLOB_CANDIDATES,
 };
 use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
 use super::types::{RiskAssessment, RiskLevel};
@@ -170,6 +170,10 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
                 acc.data_risk_reason = Some(reason);
             }
         }
+        if acc.server_risk < RiskLevel::Red && destructive_sql(&lower) {
+            acc.server_risk = RiskLevel::Red;
+            acc.server_risk_reason = Some(SQL_DESTRUCTIVE_REASON);
+        }
         if acc.data_risk < RiskLevel::Red && glob_reads_private_key(&lower) {
             acc.data_risk = RiskLevel::Red;
             acc.data_risk_reason =
@@ -214,6 +218,24 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
     for code in &codes {
         classify_into(code, depth + 1, acc);
     }
+}
+
+/// Issue #1725 (ADR 0167): the segment holds a destructive SQL statement and
+/// its first word (after sudo/wrapper resolution) is not a search/read tool.
+/// Rated per segment: a whole command starting with `grep` cannot hide a
+/// later `| psql` segment, which the caller passes separately.
+fn destructive_sql(lower_segment: &str) -> bool {
+    static STATEMENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static READ_TOOL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let statement = STATEMENT.get_or_init(|| {
+        regex::Regex::new(SQL_DESTRUCTIVE).expect("SQL_DESTRUCTIVE is a valid regex")
+    });
+    if !statement.is_match(lower_segment) {
+        return false;
+    }
+    let read_tool = READ_TOOL
+        .get_or_init(|| regex::Regex::new(SQL_READ_TOOL).expect("SQL_READ_TOOL is a valid regex"));
+    !read_tool.is_match(resolve_effective_command(lower_segment).trim_start())
 }
 
 /// Höchstes unter allen zutreffenden Mustern — ein Teilkommando kann
