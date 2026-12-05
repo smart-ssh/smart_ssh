@@ -29,6 +29,7 @@ pub struct ConnectAttemptGuard {
 }
 
 impl ConnectAttempts {
+    /// Creates an empty registry.
     pub fn new() -> Self {
         Self::default()
     }

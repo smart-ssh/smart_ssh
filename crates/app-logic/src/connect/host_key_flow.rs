@@ -233,7 +233,7 @@ pub enum HostKeyWait {
 }
 
 /// Spec 0068, Teil 5b: wartet höchstens `timeout` auf `confirm_host_key`
-/// (analog zum Confirm-Timeout aus Spec 0046, Fund 4). Geht ein Frontend
+/// (analog zum Confirm-Timeout aus Spec 0046). Geht ein Frontend
 /// verloren, hängt `connect()` damit nicht mehr ewig. Beim Zeitablauf wird
 /// nur der Eintrag DIESER Registrierung abgeräumt (`generation`), nie einer,
 /// den ein `connect()`-Retry unter derselben `SessionId` neu angelegt hat.
@@ -277,11 +277,10 @@ pub fn finish_host_key_wait(
     match wait {
         HostKeyWait::Decided(decision) => Ok(decision),
         HostKeyWait::Abandoned => {
-            // Spec 0069, Teil A5 (spec-reviewer-Fund, Review dieses
-            // Schritts): der dritte Ausgang derselben Host-Key-Wartestelle
-            // (neben Reject/TimedOut, die bereits einen Code tragen) zeigte
-            // bislang rohen deutschen Text auch in der englischen UI. Neuer,
-            // additiver Code (E3).
+            // Spec 0069, Teil A5: der dritte Ausgang derselben Host-Key-
+            // Wartestelle (neben Reject/TimedOut) trägt wie diese einen
+            // stabilen Code, damit die englische UI keinen rohen deutschen
+            // Text zeigt (E3).
             Err(CommandError::with_code(
                 "Verbindungsaufbau abgebrochen",
                 "SSH_CONNECTION_ABANDONED",

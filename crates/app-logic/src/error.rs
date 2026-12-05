@@ -49,7 +49,7 @@ pub const CREDENTIAL_NOT_FOUND: &str = "CREDENTIAL_NOT_FOUND";
 /// Startzustand des Schlüsselbunds spielt keine Rolle mehr.
 fn backend_failure_to_command_error(payload: &str) -> CommandError {
     // Durch den Redactor, wie die Zeile in `core`s `credential_lookup_error`
-    // — Begründung dort (spec-reviewer Runde 1): A5 erklärt diese Nutzlast
+    // — Begründung dort: A5 erklärt diese Nutzlast
     // für unzustellbar, und ein Log ist eine Datensenke.
     tracing::debug!(
         error = %{
@@ -74,8 +74,7 @@ fn backend_failure_to_command_error(payload: &str) -> CommandError {
 /// ließ sich nicht wieder entfernen — es liegt jetzt ein privater Schlüssel
 /// im Schlüsselbund, auf den kein Server zeigt.
 ///
-/// **Eigener Code, nicht [`KEYCHAIN_UNAVAILABLE`]** (spec-reviewer-Fund,
-/// Runde 2): Das Frontend **ersetzt** bei einem bekannten Code die Meldung
+/// **Eigener Code, nicht [`KEYCHAIN_UNAVAILABLE`]**: Das Frontend **ersetzt** bei einem bekannten Code die Meldung
 /// durch seinen eigenen Text (`errorCodes.ts`). Mit
 /// `KEYCHAIN_UNAVAILABLE` hätte der Nutzer „Der Systemschlüsselbund ist
 /// nicht verfügbar" gelesen — und ausgerechnet **nicht** erfahren, welcher
@@ -159,8 +158,8 @@ impl<T, E: std::fmt::Display> ResultCodeExt<T> for Result<T, E> {
 /// Issue #883: a command named a session that is no longer open.
 pub const SESSION_NOT_FOUND: &str = "SESSION_NOT_FOUND";
 
-/// Spec 0077, 3.1.3: Wandelt einen [`RuleWriteError`] in einen
-/// [`CommandError`] und hängt für ein ungültiges Muster den Code
+/// Spec 0077, 3.1.3: Wandelt einen `RuleWriteError` in einen
+/// `CommandError` und hängt für ein ungültiges Muster den Code
 /// [`FILTER_RULE_PATTERN_INVALID`] an.
 ///
 /// **Ein explizites `From` statt `ErrorCode`** (Issue #260, ADR 0068 §7):
@@ -207,7 +206,7 @@ impl From<crate::filter_rules::RuleWriteError> for CommandError {
 /// das Frontend auf keinem Weg, auch nicht im Feld `message`. Enthielte ein
 /// Backend-Fehler jemals einen Secret-artigen Wert, käme er über diesen Pfad
 /// nicht ins Frontend. Zur Diagnose bleibt er auf `debug`
-/// (A7, s. [`backend_failure_to_command_error`]).
+/// (A7, s. `backend_failure_to_command_error`).
 ///
 /// [`CredentialError::NotFound`] bleibt bewusst unverändert: „kein Eintrag
 /// vorhanden" ist eine fachliche Aussage über den Bestand, keine Störung des
@@ -272,7 +271,7 @@ mod code_tests {
             "AI_NO_ACTIVE_PROVIDER",
             "SSH_HOST_KEY_NOT_TRUSTED",
             "SSH_HOST_KEY_CONFIRM_TIMEOUT",
-            // Spec 0069, Teil A5 (spec-reviewer-Fund):
+            // Spec 0069, Teil A5:
             "SSH_CONNECTION_ABANDONED",
             // Issue #546: the user cancelled a running connect.
             "SSH_CONNECT_CANCELLED",
@@ -394,8 +393,8 @@ mod code_tests {
     /// `CommandError` mit Code — auch wenn das Muster erst im Speicher
     /// (Schicht 2) abgewiesen wurde.
     ///
-    /// Ohne das explizite `From` ginge `?` über den blanket
-    /// `From<E: Display>` und ergäbe `code: None`.
+    /// Without the explicit `From` the `?` would not compile: there is no
+    /// blanket `From<E: Display>` (see the module doc).
     #[test]
     fn test_issue_260_question_mark_keeps_the_code() {
         fn store_layer_rejects() -> Result<(), crate::filter_rules::RuleWriteError> {
@@ -634,7 +633,7 @@ mod feature_locked_tests {
     use ssh_manager_core::entitlements::{Feature, TierId};
 
     /// Spec 0037, Abschnitt 2: `FeatureLocked` muss strukturiert (nicht nur
-    /// als generischer `message`-String über den blanket `From<E: Display>`)
+    /// als generischer `message`-String)
     /// im `CommandError` landen, damit das Frontend ihn eindeutig von
     /// fachlichen Fehlern unterscheiden kann.
     #[test]

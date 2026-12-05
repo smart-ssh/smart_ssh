@@ -75,10 +75,8 @@ pub enum ActionOrigin {
 
 // --- Spec 0008: Server-/Gruppen-Verwaltung ------------------------------
 
-/// Exportformat für `export_document` (Spec 0012, Abschnitt 3). Seit Spec
-/// 0037, Abschnitt 4, nur noch `Markdown` — der Word-Export wurde komplett
-/// entfernt (kein Gating, s. `crate::document_export`-Moduldoc), nicht auf
-/// eine leere `require`-Prüfung reduziert.
+/// Exportformat für `export_document` (Spec 0012, Abschnitt 3). Es gibt nur
+/// `Markdown` (Spec 0037, Abschnitt 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]

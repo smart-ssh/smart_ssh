@@ -16,7 +16,7 @@ use crate::state::{ActionId, SessionId};
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub enum ConfirmationSettledReason {
-    /// The connection was re-established while the confirmation was open.
+    /// A reconnect attempt started while the confirmation was open.
     Reconnect,
     /// The confirmation was not answered within the allowed time.
     Timeout,
