@@ -193,13 +193,13 @@ pub(crate) fn history_contents(context: &SessionContext) -> Vec<String> {
 
 /// Spec 0016, Abschnitt 4, Punkt 1: der tatsächlich an den Provider
 /// gesendete `SessionContext` — **nach** Redaction. Der hier ankommende
-/// `context` wurde bereits in `app-shell::orchestration` redigiert, bevor
+/// `context` wurde bereits in `app_logic::orchestration` redigiert, bevor
 /// ein Kommando-Ergebnis überhaupt in `context.history` landete (s.
 /// `OutputRedactor`, Spec 0006 Abschnitt 5) — diese Funktion loggt also nie
 /// rohen, unredigierten Kommando-Output.
 ///
-/// Spec 0094, A1.2/A2: Der frühere Aufbau — `system_context` und die volle
-/// `history` auf `info` — ist aufgeteilt. Ab `info` steht nur noch die Form
+/// Spec 0094, A1.2/A2: `system_context` und die volle `history` stehen nicht
+/// auf `info`. Ab `info` steht nur noch die Form
 /// (s. [`history_shapes`]), der Inhalt auf einer eigenen `debug`-Zeile
 /// (s. [`history_contents`]). Die Begründung von Spec 0016, warum
 /// `CommandResult` hier nur als Kommando + Längen erscheint und nicht als
@@ -225,7 +225,7 @@ pub(crate) fn log_outgoing_context(request_id: Uuid, context: &SessionContext) {
         available_actions = ?action_names,
         "outgoing session context to AI provider",
     );
-    // Spec 0094, A2: derselbe Inhalt wie vorher, auf `debug` und redigiert.
+    // Spec 0094, A2: der Inhalt steht auf `debug` und redigiert.
     // `history_contents`/`redact_text` laufen nur, wenn diese Zeile
     // tatsächlich aufgezeichnet wird — `tracing`s Ereignis-Makros werten
     // ihre Feldausdrücke erst innerhalb des `if enabled`-Zweigs aus, den sie
@@ -276,8 +276,7 @@ pub(crate) fn log_openai_round_summary(request_id: Uuid, text_len: usize, reason
 
 /// warum ein Turn endete — Anthropics `stop_reason`
 /// (`message_delta`) bzw. eines OpenAI-kompatiblen Providers `finish_reason`
-/// (`choices[].finish_reason`) wurden vorher nirgends geparst oder geloggt.
-/// Ohne dieses Feld lässt sich ein beobachtetes "KI bricht mitten in der
+/// (`choices[].finish_reason`) stehen in diesem Feld. Ohne es lässt sich ein beobachtetes "KI bricht mitten in der
 /// Antwort ab, ohne das angekündigte Tool aufzurufen" nicht einordnen: `
 /// end_turn`/`stop` (das Modell hat bewusst aufgehört) und `max_tokens`/
 /// `length` (die Antwort wurde technisch abgeschnitten — ein Hinweis auf ein
@@ -569,15 +568,15 @@ pub(crate) fn log_provider_rate_limited_retry(
 /// Die Meldung kann Secrets enthalten: `reqwest::Error`s `Display` hängt bei einem
 /// Verbindungsfehler die Ziel-URL an, und `base_url` ist ein vom Nutzer
 /// editierbares Feld (Spec 0049, Fund 1 trimmt es explizit) — ein Nutzer
-/// könnte dort z. B. `https://user:token@proxy.intern/v1` eintragen, dessen
-/// Userinfo sonst unredigiert im Log landete. Dieselben `secrets` wie
-/// bei [`log_provider_error_response`] werden deshalb auch hier angewendet.
+/// könnte dort z. B. `https://user:token@proxy.intern/v1` eintragen. Die
+/// Userinfo entfernt das URL-Muster des Log-Redactors in [`redact_for_debug`];
+/// die übergebenen `secrets` (wörtliche eigene Geheimnisse wie der API-Key)
+/// werden wie bei [`log_provider_error_response`] zusätzlich ersetzt.
 ///
 /// Spec 0094, A1.7: Das `Display` eines `AiError` kann Inhalt tragen
 /// (`ModelNotFound` den vollen Antworttext des Providers, `InvalidResponse`
-/// Argumentwerte) und stand hier über `message` auf `warn`. Ab `warn` bleibt
-/// nur `code()` — das stand schon vorher daneben, das `error`-Feld fällt
-/// also weg, statt ersetzt zu werden. Der Text steht auf `debug`.
+/// Argumentwerte). Deshalb steht ab `warn` nur `code()`; der Text steht auf
+/// `debug`.
 pub(crate) fn log_provider_transport_error(request_id: Uuid, error: &AiError, secrets: &[&str]) {
     tracing::warn!(
         request_id = %request_id,

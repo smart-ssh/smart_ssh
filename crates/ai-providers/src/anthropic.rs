@@ -65,8 +65,7 @@ const ANTHROPIC_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS: u32 = 8192;
 /// verifiziert gegen platform.claude.com/docs (Stand dieser Implementierung,
 /// 2026-09), NICHT aus dem Gedächtnis: aktuelle Generation (Claude Opus 5 /
 /// Sonnet 5 / Fable 5.1 — Modell-IDs `claude-opus-5`/`claude-sonnet-5`/
-/// `claude-fable-5-1`) hat durchweg 128K Max-Output; die vorherige
-/// 4.x-Generation (u. a. `claude-sonnet-4-5`, `claude-haiku-4-5`, alle
+/// `claude-fable-5-1`) hat durchweg 128K Max-Output; die 4.x-Generation (u. a. `claude-sonnet-4-5`, `claude-haiku-4-5`, alle
 /// `claude-opus-4-*`) durchweg 64K. Namens-Substring-Match statt exakter
 /// Modell-IDs (wie schon `compaction::model_context_window_tokens`) — ein
 /// zukünftiges Snapshot-Datum am Ende (`claude-haiku-4-5-20251001`) bleibt
@@ -130,11 +129,11 @@ pub struct AnthropicProvider {
     supports_native_tool_calling: bool,
     /// Spec 0061: geteilter Rate-Limit-Budget-Wächter für diese
     /// Provider-Identität (s. `crate::rate_limit_budget::
-    /// provider_identity_key`-Doc-Kommentar) — von `app-shell` beim Bau
+    /// provider_identity_key`-Doc-Kommentar) — von `app_logic::ai_provider_factory` beim Bau
     /// dieses Providers übergeben (`ai-providers` kennt kein `AppState`,
     /// hält also keine eigene Registry). `send()` aktualisiert ihn mit
     /// jeder Antwort; das eigentliche Warten VOR dem Send entscheidet
-    /// `app-shell` (hat die Kontext-Größenschätzung/Session/Event-Emitter
+    /// `app_logic::orchestration` (hat die Kontext-Größenschätzung/Session/Event-Emitter
     /// zur Hand, s. Spec 0061 Abschnitt 3/4).
     budget: std::sync::Arc<crate::rate_limit_budget::ProviderBudgetGuard>,
     /// Spec 0065, Teil 4: optionaler, nutzergesetzter `max_tokens`-Override
@@ -517,7 +516,7 @@ impl AiProvider for AnthropicProvider {
         // — bewusst hier lokal erzeugt statt als `SessionContext`-Feld (das
         // hätte alle `SessionContext`-Konstruktionsstellen angefasst).
         // `session_id` (per
-        // `#[tracing::instrument]` in `app-shell::orchestration` bereits als
+        // `#[tracing::instrument]` in `app_logic::orchestration` bereits als
         // Span-Feld aktiv, s. dortiger Kommentar) bleibt die übergreifende
         // Korrelation über mehrere Runden/Provider-Aufrufe hinweg.
         let request_id = Uuid::new_v4();

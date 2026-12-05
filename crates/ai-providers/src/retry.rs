@@ -8,9 +8,9 @@
 //! beim Erstversuch) — er kann also nie *zusätzlichen*, unredigierten
 //! Inhalt einbringen, der beim Erstversuch nicht auch schon rausgegangen
 //! wäre. Für den Haupt-Chat-Request/Auto-Titel/Notiz-Vorschlag ist dieser
-//! Inhalt bereits vor `AiProvider::send()` in `app-shell::orchestration`
+//! Inhalt bereits vor `AiProvider::send()` in `app_logic::orchestration`
 //! redigiert (`reapply_redaction_for_send`). Der Risiko-Zweitmeinungs-Pfad
-//! (`app_shell::risk_second_opinion::fetch_second_opinion`) sendet dagegen
+//! (`app_logic::second_opinion::fetch_second_opinion_with_usage`) sendet dagegen
 //! bewusst den rohen Pseudo-Befehl ohne diese Redaction (Spec-0026-Design,
 //! unverändert durch Spec 0051) — ein Retry verschlechtert das nicht (s.
 //! oben: identische Bytes), verbessert es aber auch nicht.
@@ -39,7 +39,7 @@ pub(crate) const MAX_ATTEMPTS: u32 = 4;
 ///
 /// Dieselbe Retry-Schleife läuft auch für die inline-awaiteten
 /// Best-Effort-Nebenpfade (Risiko-Zweitmeinung, Einschleusungs-Check, s.
-/// `AiProvider::send`-Aufrufstellen in `app-shell::orchestration`). Mit 20 s
+/// `AiProvider::send`-Aufrufstellen in `app_logic::orchestration`). Mit 20 s
 /// bleibt das Worst-Case-Fenster für den Nutzer — etwa zwischen
 /// Bestätigungsklick und Ausführung — klein, ohne dem Haupt-Chat-Request
 /// die verlangte Gesamtzeit-Deckelung zu nehmen. Ein providerseitig

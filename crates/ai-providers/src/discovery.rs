@@ -103,21 +103,19 @@ fn sensitive_header_value(value: &str) -> Option<reqwest::header::HeaderValue> {
 /// Familie (OpenAI selbst, generische OpenAI-kompatible Endpunkte, Ollama im
 /// OpenAI-kompatiblen Modus) die OpenAI-API-Konvention (Spec 0025, Abschnitt
 /// 2); für Anthropic dasselbe Endpoint-Verhalten unter eigenen Auth-Headern
-/// (Spec 0072, B1 — die Annahme aus Spec 0025, Anthropic habe "kein
-/// äquivalentes Endpoint-Verhalten", traf nicht zu, s. Spec 0072 §1
-/// dortiger Ausgangslage-Abschnitt). `base_url` ohne abschließenden Slash
+/// (Spec 0072, B1). `base_url` ohne abschließenden Slash
 /// erwartet, wie bei [`crate::OpenAiCompatibleProvider`].
 ///
 /// Anthropics `base_url` (`DEFAULT_ANTHROPIC_BASE_URL` in
-/// `app-shell::ai_provider_factory`, ebenso ein selbst eingetragener Wert)
+/// `app_logic::ai_provider_factory`, ebenso ein selbst eingetragener Wert)
 /// enthält — anders als bei der OpenAI-Familie — **kein** `/v1`-Präfix; der
 /// Chat-Pfad hängt es deshalb selbst an (`crate::anthropic`s
-/// `format!("{}/v1/messages", ...)`). Ohne dieselbe Ergänzung hier lief
-/// „Modelle laden" für Anthropic gegen den falschen Pfad — und wurde durch
-/// [`ProviderErrorInfo::is_model_not_found_structured`](crate::error::ProviderErrorInfo) sogar als "Modell nicht
-/// gefunden" (statt sichtbar falsch) angezeigt, weil Anthropics generische
-/// 404-Antwort auf einen unbekannten Pfad zufällig `error.type ==
-/// "not_found_error"` trägt.
+/// `format!("{}/v1/messages", ...)`); hier gilt dasselbe. Ein falscher Pfad
+/// würde sonst durch
+/// [`ProviderErrorInfo::is_model_not_found_structured`](crate::error::ProviderErrorInfo)
+/// als "Modell nicht gefunden" statt als falsche Adresse erscheinen, weil
+/// Anthropics generische 404-Antwort auf einen unbekannten Pfad
+/// `error.type == "not_found_error"` trägt.
 pub async fn discover_models(
     provider_type: ProviderType,
     base_url: &str,
@@ -507,13 +505,6 @@ mod tests {
     /// `anthropic-version`, **kein** `authorization`, unter `/v1/models`
     /// (nicht dem bloßen `/models`, das die OpenAI-Familie nutzt — s.
     /// Doc-Kommentar an [`discover_models`]).
-    /// *Gegenbeweis:* gegen den Stand vor `effective_headers`/
-    /// `ProviderType`-Parameter schlug dieser Test fehl, weil
-    /// `discover_models` unbedingt `bearer_auth` setzte und `/models` ohne
-    /// `/v1`-Präfix ansprach (letzteres verifiziert: gegen den Zwischenstand
-    /// nach dem ersten Review-Fund, der `path("/models")` noch verwendete,
-    /// schlug dieser Test ebenfalls fehl, weil `wiremock` die Anfrage an
-    /// `/v1/models` nicht auf den bei `/models` gemounteten Mock matchte).
     #[tokio::test]
     async fn test_discover_models_anthropic_sends_x_api_key_and_version_not_bearer() {
         let server = MockServer::start().await;
@@ -539,13 +530,11 @@ mod tests {
 
     /// Spec 0072, B-T3 (Backend-Teil): `ProviderType::Anthropic` läuft über
     /// denselben Code-Pfad wie die OpenAI-kompatible Familie, nur mit
-    /// anderen Headern — kein separater "Anthropic wird abgelehnt"-Zweig
-    /// mehr in `discover_models` selbst. Eine Ablehnung gibt es nur im
-    /// aufrufenden `app-shell`-Command
-    /// (`crates::app_shell::commands::discover_models`) als Verteidigung-
-    /// in-der-Tiefe für eine künftige, noch unbekannte fünfte
-    /// `ProviderType`-Variante — dafür existiert dort kein eigener
-    /// Test.
+    /// anderen Headern — es gibt keinen "Anthropic wird abgelehnt"-Zweig in
+    /// `discover_models`. Abgelehnt wird nur `ProviderType::Extension`
+    /// (`discover_models` selbst; zusätzlich vorab im Command
+    /// `app_shell::commands::ai_providers::discover_models` über
+    /// `model_discovery_supported`).
     #[tokio::test]
     async fn test_discover_models_anthropic_401_yields_authentication_failed() {
         let server = MockServer::start().await;

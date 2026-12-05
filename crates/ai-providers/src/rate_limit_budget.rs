@@ -1,10 +1,9 @@
 //! Spec 0061: proaktive, provider-weite Rate-Limit-Drosselung.
 //!
-//! Vorher flog die App blind ins Rate-Limit — die `anthropic-ratelimit-*`-
-//! Response-Header wurden nirgends gelesen, `map_http_status`
-//! (`crate::error`) wirft Status/Header/Body ohnehin weg, sobald ein 429
-//! einmal passiert ist (Unit-Variante `AiError::RateLimited`). Dieses Modul
-//! liest die Header **vor** diesem Verlust (auf JEDER Antwort, nicht nur
+//! `map_http_status` (`crate::error`) wirft Status/Header/Body weg, sobald
+//! ein 429 passiert ist (Unit-Variante `AiError::RateLimited`). Dieses Modul
+//! liest die `anthropic-ratelimit-*`-Response-Header deshalb **vor** diesem
+//! Verlust (auf JEDER Antwort, nicht nur
 //! 429 — Spec 0061 Abschnitt 1) und hält ein Restbudget pro
 //! [`ProviderBudgetGuard`], damit `crate::anthropic`/`crate::
 //! openai_compatible` **vor** dem nächsten Send proaktiv warten können,
@@ -170,7 +169,7 @@ struct BudgetState {
 /// Provider haben andere Header oder gar keine") diese Struktur einfach
 /// leer lässt.
 /// `pub` (nicht `pub(crate)`): neben den providereigenen Header-Parsern in
-/// dieser Crate nutzt `app-shell`s Testsuite diese Struktur direkt, um
+/// dieser Crate nutzt die Testsuite von `app-logic` diese Struktur direkt, um
 /// einen [`ProviderBudgetGuard`] ohne echten HTTP-Response gezielt in einen
 /// bekannten Zustand zu versetzen (Spec 0061, Testbarkeit: "Budget unter
 /// 15% → Gate wartet" lässt sich sonst nicht ohne echten Netzwerk-Mock auf
@@ -270,9 +269,7 @@ impl ProviderBudgetGuard {
 /// selbst dort im Klartext zu duplizieren — `DefaultHasher` genügt, weil
 /// hier keine kryptografische Stärke nötig ist, nicht weil er instabil
 /// wäre: `DefaultHasher::new()` nutzt feste Schlüssel und ist damit über
-/// Aufrufe UND Prozess-Neustarts hinweg stabil, s. ADR 0054 Abschnitt 1
-/// für die Korrektur einer früheren, sachlich falschen Formulierung
-/// dieser Doc-Zeile).
+/// Aufrufe UND Prozess-Neustarts hinweg stabil, s. ADR 0054 Abschnitt 1).
 pub fn provider_identity_key(base_url: &str, model: &str, api_key: &str) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     api_key.hash(&mut hasher);
@@ -286,7 +283,7 @@ pub fn provider_identity_key(base_url: &str, model: &str, api_key: &str) -> Stri
 
 /// Ein [`ProviderBudgetGuard`] pro Identität (s. [`provider_identity_key`]),
 /// get-or-insert. Lebt einmal pro App-Prozess auf `AppState`
-/// (`crate::state`-Äquivalent in `app-shell`, nicht Teil dieser Crate) —
+/// (`app_logic::state`, nicht Teil dieser Crate) —
 /// `ai-providers` kennt kein `AppState`, stellt hier nur den Baustein
 /// bereit.
 #[derive(Debug, Default)]

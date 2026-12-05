@@ -375,17 +375,13 @@ pub(crate) fn error_stream(err: AiError) -> Pin<Box<dyn Stream<Item = AiEvent> +
 
 #[cfg(test)]
 mod map_http_status_tests {
-    //! Spec 0069, Teil A2, Tests 1/2. *Gegenbeweis (s. Bericht):* vor
-    //! diesem Schritt lieferte `map_http_status` für jeden dieser Fälle
-    //! `ProviderUnavailable` — die Fixture-Tests unten schlugen fehl, bis
-    //! `contains_model_not_found_marker` eingeführt wurde.
+    //! Spec 0069, Teil A2, Tests 1/2: `map_http_status` erkennt
+    //! `ModelNotFound` anhand der Fixtures unten (`contains_model_not_found_marker`).
     //!
     //! Spec 0072, §6: `test_anthropic_model_not_found_fixture_maps_to_
-    //! model_not_found` (T1) ist der Regressionstest für diesen Schritt —
-    //! *Gegenbeweis*: gegen den Stand vor `ProviderErrorInfo::is_model_not_found_structured`
-    //! schlug er fehl (verifiziert: die neue, gemessene Fixture trifft
-    //! keinen der `MODEL_NOT_FOUND_MARKERS`, s. `anthropic.json`-Kommentar
-    //! im Item BL-0200).
+    //! model_not_found` (T1) prüft, dass die gemessene Fixture keinen der
+    //! `MODEL_NOT_FOUND_MARKERS` trifft und nur über
+    //! `ProviderErrorInfo::is_model_not_found_structured` erkannt wird.
     use reqwest::StatusCode;
 
     use super::*;
@@ -653,9 +649,8 @@ mod map_http_status_tests {
 
 #[cfg(test)]
 mod map_transport_error_tests {
-    //! Spec 0069, Teil A2, Test 3. *Gegenbeweis (s. Bericht):* vor diesem
-    //! Schritt lieferte `map_transport_error` in beiden Fällen
-    //! `NetworkError` — der Loopback-Test schlug vorher fehl.
+    //! Spec 0069, Teil A2, Test 3: `map_transport_error` unterscheidet einen
+    //! Verbindungsfehler (`is_connect()`) von sonstigen Transportfehlern.
     use super::*;
 
     /// Ein `reqwest`-Fehler gegen einen soeben geschlossenen lokalen Port
