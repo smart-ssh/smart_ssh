@@ -92,6 +92,20 @@ mod unix {
         assert!(!tmp.path().join("data").exists());
     }
 
+    #[test]
+    fn test_pointer_file_fifo_is_refused_without_blocking() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("App.data-dir");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&file)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let err = resolve_with(None, None, Some(&file), None).unwrap_err();
+        assert_eq!(err.source, DataDirSource::PointerFile);
+        assert!(err.reason.contains("not a regular file"), "{}", err.reason);
+    }
+
     fn dir_with_mode(mode: u32) -> (tempfile::TempDir, std::path::PathBuf) {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("data");
@@ -149,7 +163,35 @@ mod unix {
 
 #[cfg(windows)]
 mod windows {
+    use crate::data_dir_trust::windows_dacl::{allow_ace_sid_offset, owner_verdict, Subject};
     use crate::paths::resolve_with;
+
+    #[test]
+    fn test_owner_verdict() {
+        assert!(owner_verdict(Subject::DataDir, true, false).is_ok());
+        assert!(owner_verdict(Subject::PointerFile, true, false).is_ok());
+        // Another user owns it.
+        assert!(owner_verdict(Subject::DataDir, false, false).is_err());
+        assert!(owner_verdict(Subject::PointerFile, false, false).is_err());
+        // Administrators/SYSTEM/TrustedInstaller only for the pointer file.
+        assert!(owner_verdict(Subject::PointerFile, false, true).is_ok());
+        assert!(owner_verdict(Subject::DataDir, false, true).is_err());
+    }
+
+    #[test]
+    fn test_allow_ace_sid_offset() {
+        // Plain and callback allow ACEs: SID right after the mask.
+        assert_eq!(allow_ace_sid_offset(0, 0), Some(8));
+        assert_eq!(allow_ace_sid_offset(9, 0), Some(8));
+        // Object ACEs: flags, then up to two GUIDs.
+        assert_eq!(allow_ace_sid_offset(5, 0), Some(12));
+        assert_eq!(allow_ace_sid_offset(5, 1), Some(28));
+        assert_eq!(allow_ace_sid_offset(11, 2), Some(28));
+        assert_eq!(allow_ace_sid_offset(11, 3), Some(44));
+        // Deny, audit and other types grant nothing.
+        assert_eq!(allow_ace_sid_offset(1, 0), None);
+        assert_eq!(allow_ace_sid_offset(2, 0), None);
+    }
 
     #[test]
     fn test_default_per_user_dir_is_accepted_and_everyone_write_is_refused() {
