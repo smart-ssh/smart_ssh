@@ -1,5 +1,5 @@
 // Names of the backend events the core UI listens to (Issue #918).
-// Mirrors `pub mod names` in `crates/app-logic/src/events.rs`;
+// Mirrors the constants in `crates/app-logic/src/event_names.rs`;
 // `npm run check-events` fails when the two drift apart. Listen only through
 // these constants, never through a string literal.
 export const EVENT = {
