@@ -126,6 +126,20 @@ bereits laufenden App und ihren Sitzungen, er startet sie nicht selbst. Der
 Port ist fest `47823`. Endpunkt und Token trägt der Nutzer in die
 MCP-Konfiguration seines Clients ein.
 
+Der lokale Listener bleibt auch gegenüber einem Client ansprechbar, der sich
+auf TCP-Ebene schlecht verhält:
+
+- Ein Client hat 10 Sekunden, den Kopf einer Anfrage vollständig zu senden.
+  Danach wird die Verbindung ohne Antwort geschlossen. Rümpfe und lang
+  laufende Antwort-Streams bereits vollständig angekommener Anfragen sind
+  davon nicht betroffen.
+- Höchstens 64 Verbindungen sind gleichzeitig offen; weitere werden sofort
+  geschlossen, bestehende laufen weiter. Das geschieht vor der Prüfung des
+  Tokens und verrät nichts über dessen Gültigkeit.
+- Das Ausschalten (oder Neustarten) des Servers wartet höchstens 2 Sekunden
+  auf offene Verbindungen und bricht sie dann ab; danach ist der Port frei.
+  Andere MCP-Einstellungen bleiben währenddessen bedienbar.
+
 ## 9. Einstellungen
 
 Eigener Abschnitt „MCP-Server" in den Einstellungen:
@@ -202,6 +216,10 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
 - Gegen einen echt gestarteten lokalen Server: Ein Tool-Aufruf über HTTP
   funktioniert, und nach Ablauf eines (kurzen) Timeouts kommt die
   Timeout-Antwort, während die Bestätigung offen bleibt.
+- Eine Verbindung mit unvollständigem Anfragekopf wird nach dem Timeout
+  geschlossen; über der Verbindungsgrenze wird sofort geschlossen; eine
+  Sitzung mit offenem Antwort-Stream läuft über das Timeout hinaus weiter;
+  das Ausschalten kehrt auch mit halb gesendeter Anfrage zügig zurück.
 
 ## 11. Grenzen
 
