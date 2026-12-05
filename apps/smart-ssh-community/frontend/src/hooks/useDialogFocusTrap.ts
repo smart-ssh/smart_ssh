@@ -116,8 +116,9 @@ export function useDialogFocusTrap({
       }
     }
     // A4: Escape on `document` rather than only the container `onKeyDown`
-    // below, so it also rejects when focus is not inside the dialog (e.g. the
-    // focused element was removed and focus fell back to `document.body`).
+    // below, so `onEscape` also runs when focus is not inside the dialog (e.g.
+    // focus fell back to `document.body`), except with `yieldToNested`, where
+    // Escape outside the container is left to the dialog above.
     // `document` is closer to the origin than `window`, so this runs before
     // window listeners such as the shortcuts in `App.tsx`.
     function onDocumentKeyDown(event: KeyboardEvent) {
