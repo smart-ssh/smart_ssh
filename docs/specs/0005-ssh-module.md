@@ -47,7 +47,12 @@ anmelden, die nur der Zertifizierungsstelle vertrauen.
 
 **4.1 Einzelkommando.** Ergebnis ist Standardausgabe, Fehlerausgabe und der
 Exit-Code. Beendet sich der Kanal ohne Exit-Code (etwa nach einem Abbruch,
-Spec 0027), bleibt der Exit-Code leer; das ist kein Fehler.
+Spec 0027), bleibt der Exit-Code leer; das ist kein Fehler. Der Server
+bestätigt oder lehnt den Start des Kommandos ab; eine Ablehnung scheitert sofort
+mit „Befehlsausführung nicht verfügbar“, ohne zu warten. Ein Kommando ohne
+Eingabedaten bekommt gleich nach der Bestätigung das Ende der Standardeingabe
+(wie `ssh host cmd </dev/null`), damit ein Programm, das von der Eingabe liest
+(`cat`, ein erzwungener SFTP-Server), endet statt zu hängen.
 
 **4.2 Eingabe über Standardeingabe.** Ein Kommando kann Eingabedaten
 mitbekommen, die sofort nach dem Start geschrieben werden und danach den Kanal
@@ -62,7 +67,10 @@ ist als abgeschnitten gekennzeichnet (Spec 0043).
 **4.4 Interaktives Terminal.** Die Shell wird mit Terminal-Typ `xterm-256color`
 geöffnet, die Größe wird beim Öffnen übergeben und kann später geändert werden.
 Gelesen wird ein freier Datenstrom; Ende des Kanals meldet sich als leere
-Antwort, danach gilt die Sitzung als getrennt (Spec 0017).
+Antwort, danach gilt die Sitzung als getrennt (Spec 0017). Der Server
+bestätigt oder lehnt die Shell ab; bei einer Ablehnung scheitert das Öffnen
+sofort mit „Shell nicht verfügbar“, ein Schließen des Kanals vor der Antwort
+meldet „Sitzung verloren“.
 
 **4.5 Trennen.** Trennen schließt die Verbindung samt aller Kanäle. Ein Fehler
 dabei lässt die Sitzung trotzdem als beendet gelten.
@@ -189,6 +197,8 @@ verständliche Meldung zeigen kann (Texte und Codes: Spec 0069, Spec 0024):
 | Zugangsdaten nicht auflösbar | Eintrag fehlt oder ist ungültig |
 | Secret-Speicher nicht erreichbar | der Speicher der Zugangsdaten hat nicht geantwortet (Spec 0098, Spec 0101) |
 | Kanalfehler | Fehler bei einem Kommando, einer Shell oder einem Dateizugriff |
+| Shell nicht verfügbar | der Server lehnt die Shell-Anfrage ab (z. B. erzwungener SFTP-Zugang) |
+| Befehlsausführung nicht verfügbar | der Server lehnt die Kommando-Anfrage ab |
 | Sitzung verloren | eine bereits aufgebaute Verbindung ist abgerissen |
 | fehlende Rechte | Dateizugriff ohne die nötigen Rechte (Spec 0020) |
 

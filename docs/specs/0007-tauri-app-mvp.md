@@ -201,6 +201,23 @@ Key, sonst den eingegebenen. Speichern ändert den Eintrag (der aktive Status
 bleibt), aktualisiert die Liste und zeigt Prüffehler im Dialog wie beim
 Anlegen; Abbrechen oder Escape schließt ohne Änderung.
 
+Anbieter-Arten, die die einbettende Anwendung beisteuert, erscheinen in der
+Typ-Auswahl nach den eingebauten Arten, jede mit eigenem Einstellungsformular;
+die Community Edition zeigt nur die eingebauten Arten. Für eine solche Art
+zeigt der Dialog Name, Modell und das Formular der Art, ein Key-Feld nur, wenn
+die Art Zugangsdaten braucht, „Zugangsdaten testen“ (das Backend prüft über die
+Art) und weder Basis-URL noch Zusatz-Header,
+Attestierung oder Modellsuche. Meldet das Formular ungültige Einstellungen,
+ist Speichern gesperrt; Prüffehler des Backends erscheinen wie bei den anderen
+Arten im Dialog. Beim Anlegen kann eine Art nach den Rechten ausgeblendet oder gesperrt sein
+(beim Bearbeiten gilt das nicht; der Eintrag behält seine Art);
+wählt man eine gesperrte Art, erscheint der Hinweis zur gesperrten Funktion statt
+des Formulars. Das Bearbeiten öffnet das Formular der Art mit den gespeicherten
+Einstellungen. Ein Eintrag, dessen Art nicht verfügbar ist (vom Backend
+gemeldet oder ohne Registrierung in der Oberfläche), trägt einen
+„Nicht verfügbar“-Hinweis; er lässt sich weder aktivieren noch bearbeiten,
+aber löschen.
+
 Ist kein Anbieter aktiv, steht im Chat statt der Eingabezeile ein Hinweis, den
 Anbieter zuerst in den Einstellungen einzurichten, statt eine Eingabe
 anzubieten, die ohnehin fehlschlüge. Die Hauptansicht zeigt einen entsprechenden

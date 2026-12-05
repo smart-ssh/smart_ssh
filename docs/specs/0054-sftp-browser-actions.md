@@ -125,7 +125,9 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Klasse (Besitzer/Gruppe/andere), die „lesen“ hat, damit sie betretbar
   bleiben. Sonderbits setzt die rekursive Anwendung nie auf Dateien; Ordner
   behalten ihre eigenen Sonderbits, außer der Nutzer hat sie im Dialog
-  geändert – dann erhalten nur Ordner die gewählten. Bei gesetztem
+  geändert – dann erhalten nur Ordner die gewählten. Rekursiv folgt es
+  symbolischen Links nicht (Links unterhalb des Ordners bleiben unberührt,
+  ebenso ihr Ziel). Bei gesetztem
   „rekursiv“ zeigt der Dialog eine Zeile wie „Ordner: 755, Dateien: 644“.
   Ohne „rekursiv“ wird genau der Dialogwert gesetzt. Die Eigenschaften
   zeigen die Rechte ebenfalls vierstellig.
