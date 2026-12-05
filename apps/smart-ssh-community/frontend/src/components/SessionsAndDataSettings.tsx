@@ -25,7 +25,7 @@ export function SessionsAndDataSettings() {
         setLoaded(true);
       })
       .catch(() => {
-        // Wie bisher: ohne geladene Frist bleibt die Kategorie unsichtbar.
+        // Without a loaded retention value the category stays hidden.
       });
   }, []);
 

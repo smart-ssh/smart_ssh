@@ -14,6 +14,12 @@ vi.mock("../api/api", async () =>
   }),
 );
 
+vi.mock("../settings/autoReconnectSettings", async (orig) => ({
+  ...(await orig<typeof import("../settings/autoReconnectSettings")>()),
+  loadAutoReconnectSeconds: vi.fn(() => Promise.resolve(30 as const)),
+  saveAutoReconnectSeconds: vi.fn(() => Promise.resolve()),
+}));
+
 function renderCategory() {
   return render(
     <I18nextProvider i18n={testI18n}>
@@ -43,5 +49,13 @@ describe("SessionsAndDataSettings", () => {
     const { container } = renderCategory();
     await waitFor(() => expect(api.getChatSessionRetentionDays).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("passes a stored retention value to the retention section", async () => {
+    vi.mocked(api.getChatSessionRetentionDays).mockResolvedValue(14);
+    renderCategory();
+    const field = await screen.findByRole("spinbutton", { name: /./ });
+    expect(field).toHaveValue(14);
+    expect(screen.getAllByRole("checkbox")[0]).toBeChecked();
   });
 });
