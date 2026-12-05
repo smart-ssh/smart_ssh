@@ -31,7 +31,7 @@ export const FIVE_MINUTE_PATH_ERROR_CODES = [
   "SSH_HOST_KEY_CONFIRM_TIMEOUT",
 ] as const;
 
-/** Spec 0101, A20/T14: die Codes der Etappe 3 (Master-Passwort). Eigene,
+/** Spec 0101, A20/T14: die Codes rund um das Master-Passwort. Eigene,
  * geprüfte Liste aus demselben Grund wie [`FIVE_MINUTE_PATH_ERROR_CODES`] —
  * `errorCodes.test.ts` prüft für jeden davon, dass er bekannt ist und einen
  * eigenen DE- **und** EN-Text hat. Ohne diese Liste wäre ein Code, der in
@@ -79,7 +79,7 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Spec 0069, Teil A4:
   "SSH_HOST_KEY_NOT_TRUSTED",
   "SSH_HOST_KEY_CONFIRM_TIMEOUT",
-  // Spec 0069, Teil A5 dritter Host-Key-Wartestellen-Ausgang
+  // Spec 0069, Teil A5: dritter Ausgang der Host-Key-Wartestelle
   // (Frontend-Reload während offener Abfrage).
   "SSH_CONNECTION_ABANDONED",
   // Issue #546: the user cancelled a running connect.
@@ -203,12 +203,12 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // der nächste kann gelingen (A3).
   "KEYCHAIN_ACCESS_FAILED",
   // Spec 0101, A9/A9.1: Secrets (API-Keys, Server-Passwörter, Passphrasen,
-  // Sudo-Passwörter, Provider-Header, MCP-Token) liegen seit Etappe 2 in der
-  // verschlüsselten Datenbank, nicht mehr im Schlüsselbund — ein
-  // gescheiterter Zugriff ist deshalb kein Schlüsselbund-Fehler mehr.
-  // `KEYCHAIN_ACCESS_FAILED` schickte den Nutzer in die Systemeinstellungen,
-  // wo es nichts zu reparieren gibt, während die eigentliche Ursache
-  // (Datenbank nicht schreibbar, Platte voll) ungenannt blieb.
+  // Sudo-Passwörter, Provider-Header, MCP-Token) liegen in der
+  // verschlüsselten Datenbank, nicht im Schlüsselbund — ein gescheiterter
+  // Zugriff ist deshalb kein Schlüsselbund-Fehler. `KEYCHAIN_ACCESS_FAILED`
+  // würde den Nutzer in die Systemeinstellungen schicken, wo es nichts zu
+  // reparieren gibt, und die eigentliche Ursache (Datenbank nicht
+  // schreibbar, Platte voll) ungenannt lassen.
   "SECRET_STORE_FAILED",
   // Spec 0077, 3.1.4/3.1.6: Das Muster einer Filterregel lässt sich nicht
   // übersetzen. Im Regel-Formular steht unter dem übersetzten Satz
@@ -216,7 +216,7 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Muster) — bei der Schnellregel bewusst nicht, dort wird ein Vorschlag
   // angelegt und kein selbstgeschriebenes Muster.
   "FILTER_RULE_PATTERN_INVALID",
-  // Spec 0101, A20 (Etappe 3): die Codes rund um das Master-Passwort.
+  // Spec 0101, A20: die Codes rund um das Master-Passwort.
   // „Passwort falsch" und „Datei beschädigt" sind **derselbe** Code: Sie
   // sind nach A17 nicht unterscheidbar, und ein zweiter Code wäre ein
   // Orakel darüber, welcher der beiden Fälle vorliegt.
@@ -227,26 +227,24 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // beschädigt ist; die Oberfläche tut in beiden Fällen dasselbe. Der
   // Unterschied steht im Text, den das Backend mitschickt.
   "MASTER_PASSWORD_FILE_FAILED",
-  // „Neu anfangen“ auf eine
-  // Datenbank **ohne** Datei an diesem Ort — kein Dateifehler, sondern
-  // längst der Schlüsselbund-Modus. Vorher lief das unter
-  // `MASTER_PASSWORD_FILE_FAILED`, und der Text behauptete „gerade nicht
-  // lesbar", wo es gar keine Datei gibt.
+  // „Neu anfangen“ auf eine Datenbank **ohne** Datei an diesem Ort — kein
+  // Dateifehler, sondern der Schlüsselbund-Modus. Eigener Code, weil
+  // `MASTER_PASSWORD_FILE_FAILED` „gerade nicht lesbar" behaupten würde, wo
+  // es gar keine Datei gibt.
   "MASTER_PASSWORD_FILE_ABSENT",
   // A13: zu kurz oder nicht wiederholt.
   "MASTER_PASSWORD_REJECTED",
-  // Der Vorgang passt nicht zum aktiven
-  // Modus (A18) — kein Dateifehler, und als einer gemeldet behauptete die
-  // Meldung einen Zustand, der nicht vorliegt (Klarstellung 9, Punkt 5).
+  // Der Vorgang passt nicht zum aktiven Modus (A18) — kein Dateifehler; als
+  // einer gemeldet, behauptete die Meldung einen Zustand, der nicht vorliegt.
   "MASTER_PASSWORD_MODE_MISMATCH",
   // Klarstellung 12 (A13/E10): Die Warnung ist nicht bestätigt. Über die
   // Oberfläche unerreichbar (der Knopf bleibt ohne Häkchen aus) — der Code
   // beschreibt einen Aufruf, der das Formular umgangen hat, und braucht
   // trotzdem einen Text, damit er nicht als roher Schlüssel erscheint.
   "MASTER_PASSWORD_WARNING_NOT_CONFIRMED",
-  // Derselbe Fund: Der Schlüssel im Schlüsselbund gehört nicht zu dieser
-  // Datenbank. Im Schlüsselbund-Modus gibt es gar keine Schlüsseldatei —
-  // „ließ sich nicht lesen" führte dort in die falsche Fehlersuche.
+  // Der Schlüssel im Schlüsselbund gehört nicht zu dieser Datenbank. Im
+  // Schlüsselbund-Modus gibt es gar keine Schlüsseldatei — „ließ sich nicht
+  // lesen" würde dort in die falsche Fehlersuche führen.
   "KEYCHAIN_KEY_MISMATCH",
   // A16: Der Start ist nach dem Entsperren gescheitert oder abgebrochen.
   "STARTUP_FAILED",

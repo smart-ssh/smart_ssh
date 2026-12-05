@@ -27,7 +27,7 @@ export function LanguageSettings() {
 
   // Spec 0055, Teil 3: `SettingsScreen` rendert den Sektions-Titel bereits
   // selbst ("Anzeige & Sprache") — dieselbe doppelte Überschrift wie in
-  // `ChatRetentionSettings.tsx`/`McpServerSettings.tsx`.
+  // `SessionsAndDataSettings.tsx`/`McpServerSettings.tsx`.
   /** Issue #804: applies immediately; persistence errors are shown, the choice stays applied. */
   const handleThemeChange = (choice: ThemeChoice) => {
     setThemeChoice(choice).catch((err) => setError(commandErrorMessage(err)));

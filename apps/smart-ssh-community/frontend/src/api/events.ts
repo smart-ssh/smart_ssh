@@ -145,7 +145,7 @@ export const onAiBudgetWaiting = typedListener(EVENT.AI_BUDGET_WAITING);
 export const onNoteUpdateSuggested =
   typedListener(EVENT.NOTE_UPDATE_SUGGESTED);
 
-/** Spec 0057, §4.2 (Etappe 4) — der ERSTE Dialog, bevor überhaupt ein
+/** Spec 0057, §4.2 — der ERSTE Dialog, bevor überhaupt ein
  * KI-Aufruf stattgefunden hat. App-weit, aus demselben Grund wie
  * `onNoteUpdateSuggested`. */
 export const onNoteShrinkSuggested =

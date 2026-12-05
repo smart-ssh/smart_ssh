@@ -103,7 +103,8 @@ interface AddAiProviderDialogProps {
 /** Issue #603 (Spec 0025): the add-provider form (or, with `provider`, the
  * edit form, Issue #690) in a dialog stacked over the Settings modal. All form-local state lives here, so closing the dialog
  * (Cancel, Escape) discards the entries - including the API key - and
- * reopening starts empty. */
+ * reopening starts from scratch: empty when adding, from the stored provider
+ * when editing. */
 export function AddAiProviderDialog({
   provider,
   onUpdated,

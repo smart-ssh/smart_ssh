@@ -40,7 +40,9 @@ interface AppHeaderProps {
 /**
  * Individuelle Titelleiste (Spec 0014): Logo und Versionszusatz links, bei
  * breitem Layout Hauptnavigation, in der Mitte `children` (Session-Tabs bzw.
- * Burger + Titel), rechts Aktivitätszentrum und Einstellungen.
+ * Burger + Titel), rechts Aktivitätszentrum und Einstellungen. Im schmalen
+ * Layout bleiben nur `children` und das Aktivitätszentrum; Logo, Version,
+ * Hauptnavigation und der Einstellungen-Knopf entfallen (Issue #579).
  *
  * - macOS: Native Ampel-Buttons sitzen oben links -> linker Abstand
  * - Windows / Linux: Native Controls sitzen oben rechts -> rechter Abstand

@@ -1,15 +1,13 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AutoReconnectSettings } from "./AutoReconnectSettings";
-import { ElevatedIdleSettings } from "./ElevatedIdleSettings";
 import { FIELD_CONTROL_CLASS, StatusSquare } from "./ui";
 import { commandErrorMessage, getChatSessionRetentionDays, setChatSessionRetentionDays } from "../api/api";
 
 /** Spec 0034, Abschnitt 5: optionale Aufbewahrungsdauer für persistente
  * Chat-Sitzungen — Default "nie automatisch löschen" (`null`). Ein Schalter
  * aktiviert die Frist (Startwert 30 Tage), ein Zahlenfeld stellt die Tage
- * frei ein. Rendert zusätzlich `AutoReconnectSettings` und
- * `ElevatedIdleSettings` als Teil der Kategorie "Sitzungen & Daten". */
+ * frei ein. Nur dieser Abschnitt; die Kategorie "Sitzungen & Daten" setzt
+ * `SessionsAndDataSettings` aus ihm und den Nachbarabschnitten zusammen. */
 export function ChatRetentionSettings() {
   const { t } = useTranslation();
   const [days, setDays] = useState<number | null>(null);
@@ -56,8 +54,8 @@ export function ChatRetentionSettings() {
 
   if (!loaded) return null;
 
-  // `SettingsScreen` rendert den Kategorie-Titel selbst; diese Komponente
-  // liefert nur den Inhalt, daher keine eigene Überschrift.
+  // Der Kategorie-Titel kommt von `SettingsScreen`; hier steht nur der
+  // Abschnitt mit seiner Legende.
   return (
     <div>
       {error && <p role="alert" className="mb-2 flex items-center gap-2 border border-danger-border bg-danger-subtle px-3 py-2 text-sm text-danger-fg-soft"><StatusSquare tone="danger" />{error}</p>}
@@ -89,8 +87,6 @@ export function ChatRetentionSettings() {
       )}
       <p className="mt-1 text-xs text-fg-subtle">{t("chatRetention.hint")}</p>
       </fieldset>
-      <AutoReconnectSettings />
-      <ElevatedIdleSettings />
     </div>
   );
 }

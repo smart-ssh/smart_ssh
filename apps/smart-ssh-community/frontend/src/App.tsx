@@ -281,6 +281,11 @@ function App() {
           </>
         )}
       </AppHeader>
+      {/* Spec 0010, Abschnitt 2, Punkt 6: die Benachrichtigung muss auch dann
+       * ankommen, wenn der Nutzer den Session-Screen bereits verlassen hat —
+       * daher ein einziger, stets gemounteter Listener auf dieser äußersten
+       * Ebene, nicht an einen der Zweige unten gebunden (das löste bei jedem
+       * Wechsel Session-/Tab-Ansicht einen Remount aus). */}
       <NoteSuggestionToast />
       <NoteShrinkSuggestionToast />
       <ToastHost />

@@ -137,7 +137,7 @@ export function McpServerSettings() {
   };
 
   // Spec 0055, Teil 3: `SettingsScreen` rendert den Sektions-Titel bereits
-  // selbst — s. `ChatRetentionSettings.tsx`s identischer Fund/Begründung
+  // selbst — s. `SessionsAndDataSettings.tsx`s identischer Fund/Begründung
   // (auch für den hier ebenfalls entfernten `border-t`/`pt-4`-Rahmen).
   return (
     <div>
