@@ -11,11 +11,12 @@ interface UnusableServerPanelProps {
   onDeleted: () => void;
 }
 
-/** Issue #100: Hauptbereich der Verwalten-Ansicht für einen Server, dessen
- * Anmeldeart diese Version nicht lesen kann. Kein Formular — er lässt sich
- * weder bearbeiten noch verbinden. Der einzige Weg ist das Löschen,
- * zweistufig wie im Server-Formular (Vorschau, dann Bestätigung), mit
- * derselben Meldung, wenn ein Secret nicht entfernt werden konnte. */
+/** Main area of the manage view for a server whose sign-in method this
+ * version cannot read. No form — it can be neither edited nor connected.
+ * The only way out is deletion, in two steps like in the server form
+ * (preview, then confirmation), with the same message when a secret could not
+ * be removed. `onDeleted` runs after the deletion, or, if secrets were left
+ * behind, only after "Close". */
 export function UnusableServerPanel({ server, onDeleted }: UnusableServerPanelProps) {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);

@@ -61,11 +61,9 @@ export function FileBrowserDialogs({
   const { stopPrompt, elevationFailure } = elevationState;
   return (
     <>
-      {/* Spec 0054, Teil 4: Statusleiste für den "Lokal öffnen"-Flow —
-          zeigt an, solange eine Bearbeitung aktiv ist (`editing`), bietet
-          bei einer erkannten lokalen Änderung (`changed`) den Upload an,
-          und macht das "Bearbeitung beenden" jederzeit erreichbar (Spec:
-          "Watcher stoppt, wenn der Nutzer den Flow beendet"). */}
+      {/* Spec 0054, Teil 4: status bar of the "open locally" flow. It shows
+          while an edit is active, offers the upload once a local change is
+          detected, and always offers "end editing" (which stops the watcher). */}
       <LocalEditStatusBar
         localEdit={localEdit}
         editIdentityMismatch={edit.editIdentityMismatch}
