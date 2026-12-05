@@ -33,9 +33,9 @@ export { SUPPORTED_LANGUAGES, type SupportedLanguage };
 /** Spec 0024, Abschnitt 4: eigene Store-Datei statt der SQLite-Datenbank —
  * eine einzelne, nicht sicherheitsrelevante UI-Einstellung braucht keine
  * eigene Migration. Auch künftige weitere reine UI-Einstellungen (Theme
- * o. Ä.) gehören laut Spec hierher. `autoSave: false`: wir rufen `save()`
- * selbst genau dann auf, wenn sich die Sprache tatsächlich ändert — kein
- * Bedarf für automatisches Debounce-Speichern bei jedem `.set()`. */
+ * o. Ä.) gehören laut Spec hierher. `autoSave: false`: Schreibzugriffe
+ * laufen über `setUiPreference` (Backend), das Frontend ruft `save()` nicht
+ * selbst auf. */
 const STORE_FILE = "settings.json";
 const LANGUAGE_KEY = "language";
 

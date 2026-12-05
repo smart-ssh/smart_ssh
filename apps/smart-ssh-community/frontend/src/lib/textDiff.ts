@@ -45,7 +45,7 @@ function countLines(s: string): number {
  * UTF-8, nicht JS-String-Länge, damit dieselbe Grenze wie am Lesepfad
  * gilt) ODER weil das Produkt ihrer Zeilenzahlen über
  * [`MAX_DIFF_LINE_PRODUCT`] liegt (die eigentliche Kostengröße der
- * LCS-Berechnung in [`diffLines`], s. dortiger Kommentar). */
+ * LCS-Berechnung in [`diffLines`]; Begründung bei [`MAX_DIFF_LINE_PRODUCT`]). */
 export function isDiffTooLargeToCompute(before: string, after: string): boolean {
   const byteLength = (s: string) => new TextEncoder().encode(s).length;
   if (byteLength(before) > MAX_DIFF_INPUT_BYTES || byteLength(after) > MAX_DIFF_INPUT_BYTES) {
@@ -54,13 +54,8 @@ export function isDiffTooLargeToCompute(before: string, after: string): boolean 
   return countLines(before) * countLines(after) > MAX_DIFF_LINE_PRODUCT;
 }
 
-/** Wirft, statt eine möglicherweise riesige DP-Tabelle zu allokieren, wenn
- * `before`/`after` [`MAX_DIFF_LINE_PRODUCT`] überschreiten — eine
- * Verteidigungslinie IN dieser Funktion selbst (nicht nur beim Aufrufer
- * `isDiffTooLargeToCompute`/`NoteDiffPreview`): kein künftiger Aufrufer
- * soll daran vorbeikommen können. Im normalen
- * Ablauf (Aufrufer prüft vorher `isDiffTooLargeToCompute`) wird dieser
- * Zweig nie erreicht, da beide Funktionen dieselbe Konstante nutzen. */
+/** Thrown by [`diffLines`] when `before`/`after` exceed
+ * [`MAX_DIFF_LINE_PRODUCT`]. */
 export class DiffTooLargeError extends Error {
   constructor() {
     super("diff input exceeds MAX_DIFF_LINE_PRODUCT");
@@ -68,8 +63,12 @@ export class DiffTooLargeError extends Error {
   }
 }
 
-/** Zeilenbasierter Diff von `before` nach `after` (LCS). Wirft
- * [`DiffTooLargeError`] oberhalb von [`MAX_DIFF_LINE_PRODUCT`]. */
+/** Line-based diff (LCS) from `before` to `after`. Throws
+ * [`DiffTooLargeError`] above [`MAX_DIFF_LINE_PRODUCT`] instead of allocating
+ * a possibly huge DP table — a defence inside this function itself, not only
+ * in the caller (`isDiffTooLargeToCompute`/`NoteDiffPreview`), so no future
+ * caller can bypass it. Normally unreachable, because the caller checks
+ * `isDiffTooLargeToCompute` first and both use the same constant. */
 export function diffLines(before: string, after: string): DiffLine[] {
   const a = before.length === 0 ? [] : before.split("\n");
   const b = after.length === 0 ? [] : after.split("\n");

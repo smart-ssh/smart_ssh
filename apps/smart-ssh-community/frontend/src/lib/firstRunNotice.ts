@@ -6,7 +6,7 @@ import { setUiPreference, settingsStore } from "../i18n";
  * `crate::first_run_notice::is_acknowledged`) nutzt denselben Schlüssel. */
 const ACKNOWLEDGED_KEY = "first_run_notice_acknowledged";
 
-/** Ob der Hinweis schon bestätigt wurde; fehlender Eintrag = nicht bestätigt. */
+/** Whether the notice was already acknowledged; a missing entry means not acknowledged. */
 export async function loadFirstRunNoticeAcknowledged(): Promise<boolean> {
   const store = await settingsStore();
   return (await store.get<boolean>(ACKNOWLEDGED_KEY)) ?? false;
