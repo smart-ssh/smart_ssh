@@ -6,9 +6,11 @@ import type { Transfer } from "./shared";
 
 const sftpCancelTransfer = vi.fn();
 
-vi.mock("../../api/api", () => ({
-  sftpCancelTransfer: (sessionId: string, id: string) => sftpCancelTransfer(sessionId, id),
-}));
+vi.mock("../../api/api", async () =>
+  (await import("../../test/apiMock")).createApiMock({
+    sftpCancelTransfer: (sessionId: string, id: string) => sftpCancelTransfer(sessionId, id),
+  }),
+);
 
 const { TransferList } = await import("./TransferList");
 
