@@ -1,29 +1,12 @@
 import { FIELD_CONTROL_CLASS } from "./ui";
 
-/** Spec 0056, Teil 3: gemeinsame Design-Tokens für dieses Formular statt
- * pro Feld wiederholter Ad-hoc-Klassenketten — alle vier Farbpaletten
- * (`slate`/`indigo`/`emerald`/`red`) sind bereits projektweite Tokens
- * (`index.css`s `@theme`), hier nur konsistent auf Formularfelder/
- * Sekundäraktionen angewandt. `bg-surface-sunken` für Felder INNERHALB einer
- * `bg-surface/40`-Karte erzeugt die vom Reviewer gewünschte
- * Kontraststufung (Modal-Grund `slate-800` → Karte `slate-900/40` → Feld
- * `slate-950`), `focus:ring-accent-strong` ist der bislang fehlende sichtbare
- * Fokus-Zustand.
+/** Spec 0056, part 3: shared design tokens for the AI provider forms instead
+ * of ad-hoc class chains per field.
  *
- * Spec-Reviewer-Fund (Spec 0056, Review dieses Schritts): `FIELD_CLASS`
- * enthielt ursprünglich auch Layout-Klassen (`mt-1 w-full`) — an drei
- * Stellen per `` `${FIELD_CLASS} mt-0 w-1/2` `` überschrieben. Tailwind
- * löst widersprüchliche Utility-Klassen über die Reihenfolge im
- * generierten Stylesheet, NICHT über die Reihenfolge im `className`-String
- * — die Overrides griffen deshalb nie (`mt-1`/`w-full` gewannen immer),
- * mit sichtbarem Versatz beim Modell-Feld/den Zusatz-Header-Feldern. Layout
- * (Abstand/Breite) ist jetzt bewusst NICHT Teil von `FIELD_CLASS`, sondern
- * wird an jeder Verwendungsstelle explizit gesetzt — ein echter Konflikt
- * ist damit strukturell ausgeschlossen. Ebenso `LABEL_CLASS`: `font-medium`
- * lag vorher auf dem `<label>` selbst und vererbte sich dadurch auf die
- * darin verschachtelten `<input>`/`<select>` (Tailwind-Preflight setzt dort
- * `font: inherit`) — Nutzereingaben erschienen halbfett. Der Text-Stil
- * liegt jetzt auf einem separaten `<span>` um den Label-Text, nicht mehr
- * auf dem Label-Element. */
+ * `FIELD_CLASS` is deliberately free of layout classes (margin, width): Tailwind
+ * resolves conflicting utilities by stylesheet order, not by their order in
+ * `className`, so a call site could never override them. Each call site sets
+ * spacing and width itself. */
 export const CARD_CLASS = "border border-border bg-surface/40 p-4";
+/** Input/select styling shared with the other forms (`FIELD_CONTROL_CLASS`). */
 export const FIELD_CLASS = FIELD_CONTROL_CLASS;

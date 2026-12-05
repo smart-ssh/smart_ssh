@@ -127,7 +127,10 @@ pub(crate) async fn check_for_injected_instructions(
     .await;
     if let Some(usage) = request_usage {
         session
-            .report_ai_usage(crate::ai_usage::AiUsagePurpose::InjectionCheck, usage)
+            .report_ai_usage(
+                ssh_manager_core::ai::AiRequestPurpose::InjectionCheck.into(),
+                usage,
+            )
             .await;
     }
     let verdict = match &outcome {

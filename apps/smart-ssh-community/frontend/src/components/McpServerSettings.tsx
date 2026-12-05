@@ -137,8 +137,8 @@ export function McpServerSettings() {
   };
 
   // Spec 0055, Teil 3: `SettingsScreen` rendert den Sektions-Titel bereits
-  // selbst — s. `ChatRetentionSettings.tsx`s identischer Fund/Begründung
-  // (auch für den hier ebenfalls entfernten `border-t`/`pt-4`-Rahmen).
+  // selbst; ein eigener `border-t`/`pt-4`-Rahmen würde direkt unter dem
+  // Header von `SettingsScreen` wie eine doppelte Linie aussehen.
   return (
     <div>
       <p className="mb-2 text-xs text-fg-subtle">{t("mcpServer.hint")}</p>

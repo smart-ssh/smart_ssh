@@ -265,6 +265,9 @@ impl AuthAttemptLog {
 /// Läuft ein `RunningTestServer` und stoppt ihn beim Droppen (best effort —
 /// der Shutdown-Kanal wird geschlossen, der Accept-Loop-Task beendet sich
 /// dadurch spätestens beim nächsten `select!`-Durchlauf).
+/// PTY width that makes the test server refuse the following shell request.
+pub const REFUSE_SHELL_COLS: u32 = 13;
+
 pub struct RunningTestServer {
     pub addr: SocketAddr,
     /// Roh-Bytes des Host-Public-Keys, den dieser Server präsentiert — für
@@ -392,6 +395,7 @@ impl RunningTestServer {
                             let handler = TestHandler {
                                 channels: HashMap::new(),
                                 no_echo: HashSet::new(),
+                refuse_shell: HashSet::new(),
                                 sftp_root,
                                 exec_channel,
                                 sudo_stdin,
@@ -447,6 +451,9 @@ struct TestHandler {
     /// Kanäle nicht laufen, sonst landet jeder Client-Schreibvorgang als
     /// Fremddaten wieder im Stream und erschöpft das Kanalfenster (#179).
     no_echo: HashSet<ChannelId>,
+    /// Issue #1665: channels whose shell request is refused (PTY width
+    /// [`REFUSE_SHELL_COLS`]).
+    refuse_shell: HashSet<ChannelId>,
     sftp_root: PathBuf,
     /// Spec 0085, A2.1/T14: bekommt nur das SFTP-Subsystem des über `exec`
     /// geöffneten Kanals mit — das normale `sftp`-Subsystem soll den Zähler
@@ -702,6 +709,14 @@ impl Handler for TestHandler {
             });
             return Ok(());
         }
+        // Issue #1665: a server that refuses the exec request.
+        if command == "refused-exec" {
+            session.channel_failure(channel)?;
+            return Ok(());
+        }
+        // Issue #1665: like every real server, accept the request before any
+        // output; the client waits for this reply.
+        session.channel_success(channel)?;
         // Spec 0067, Teil A: sudo verweigert ohne Passwort — Meldung nur auf
         // stderr, dann Ende. Der Client darf dabei nie hängen.
         if command == "sudo -n /denied/sftp-server" {
@@ -766,13 +781,16 @@ impl Handler for TestHandler {
         &mut self,
         channel: ChannelId,
         _term: &str,
-        _col_width: u32,
+        col_width: u32,
         _row_height: u32,
         _pix_width: u32,
         _pix_height: u32,
         _modes: &[(Pty, u32)],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if col_width == REFUSE_SHELL_COLS {
+            self.refuse_shell.insert(channel);
+        }
         session.channel_success(channel)?;
         Ok(())
     }
@@ -782,6 +800,10 @@ impl Handler for TestHandler {
         channel: ChannelId,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.refuse_shell.contains(&channel) {
+            session.channel_failure(channel)?;
+            return Ok(());
+        }
         session.channel_success(channel)?;
         Ok(())
     }

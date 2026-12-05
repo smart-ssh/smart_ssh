@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerSettingsSection, resetRegistryForTests } from "../extensions/registry";
 import { SUPPORTED_LANGUAGES } from "../lib/languages";
 import { testI18n } from "../testI18n";
-import { ChatRetentionSettings } from "./ChatRetentionSettings";
+import { SessionsAndDataSettings } from "./SessionsAndDataSettings";
 import { McpServerSettings } from "./McpServerSettings";
 import { SettingsScreen } from "./SettingsScreen";
 import { SettingsSectionAction } from "./SettingsSectionAction";
@@ -34,6 +34,8 @@ vi.mock("../api/api", async () =>
     // echte Daten.
     getChatSessionRetentionDays: vi.fn(() => Promise.resolve(null)),
     setChatSessionRetentionDays: vi.fn(),
+    getElevatedIdleTimeout: vi.fn(() => Promise.resolve(0)),
+    setElevatedIdleTimeout: vi.fn(),
     getMcpServerSettings: vi.fn(() =>
       Promise.resolve({
         enabled: false,
@@ -193,7 +195,7 @@ describe("SettingsScreen section headings (Spec 0055, Teil 3)", () => {
     registerSettingsSection({
       id: "chat-retention",
       label: "Sitzungen & Daten",
-      component: ChatRetentionSettings,
+      component: SessionsAndDataSettings,
     });
     registerSettingsSection({ id: "mcp-server", label: "MCP-Server", component: McpServerSettings });
   });
@@ -234,13 +236,20 @@ describe("SettingsScreen section headings (Spec 0055, Teil 3)", () => {
     );
   });
 
-  it("'Sitzungen & Daten' (registered ChatRetentionSettings) shows the category title exactly once", async () => {
-    // `registerBuiltinExtensions.ts` registriert dies als Modul-Nebeneffekt
-    // beim Import von `AiProviderSettings.tsx` — hier über denselben Import
-    // wie `SettingsScreen.tsx` selbst bereits sichergestellt.
+  it("'Sitzungen & Daten' (registered SessionsAndDataSettings) shows the category title exactly once", async () => {
+    // Die Sektion wird hier von Hand registriert; dass die echte Registrierung
+    // dieselbe Komponente nutzt, prüft `registerBuiltinExtensions.test.ts`.
     await expectExactlyOneSectionHeading("Sitzungen & Daten", () =>
       screen.findByText("Chat-Verlauf aufbewahren für"),
     );
+    // Drei gleichrangige Abschnitte, jeder mit eigener Legende.
+    for (const name of [
+      "Chat-Verlauf aufbewahren für",
+      "Automatisch neu verbinden",
+      "Erhöhte Rechte nach Inaktivität ausschalten",
+    ]) {
+      expect(await screen.findByRole("group", { name })).toBeInTheDocument();
+    }
   });
 
   it("'MCP-Server' (registered McpServerSettings) shows the category title exactly once", async () => {
