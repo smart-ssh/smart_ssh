@@ -530,6 +530,7 @@
     "configuredProvidersTitle": "कॉन्फ़िगर किए गए प्रदाता",
     "active": "सक्रिय",
     "setActive": "सक्रिय करें",
+    "unavailableNote": "उपलब्ध नहीं – यह प्रदाता प्रकार इस इंस्टॉलेशन का हिस्सा नहीं है। आप इसे केवल हटा सकते हैं।",
     "addProvider": "प्रदाता जोड़ें",
     "editProvider": "प्रदाता संपादित करें",
     "apiKeyUnchangedPlaceholder": "अपरिवर्तित – बदलने के लिए नई कुंजी दर्ज करें",

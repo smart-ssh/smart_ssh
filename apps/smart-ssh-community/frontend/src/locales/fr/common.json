@@ -532,6 +532,7 @@
     "configuredProvidersTitle": "Fournisseurs configurés",
     "active": "actif",
     "setActive": "Définir comme actif",
+    "unavailableNote": "Indisponible – ce type de fournisseur ne fait pas partie de cette installation. Vous pouvez seulement le supprimer.",
     "addProvider": "Ajouter un fournisseur",
     "editProvider": "Modifier le fournisseur",
     "apiKeyUnchangedPlaceholder": "Inchangée – saisissez une nouvelle clé pour la remplacer",

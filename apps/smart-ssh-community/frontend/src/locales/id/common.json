@@ -528,6 +528,7 @@
     "configuredProvidersTitle": "Penyedia yang dikonfigurasi",
     "active": "aktif",
     "setActive": "Jadikan Aktif",
+    "unavailableNote": "Tidak tersedia – jenis penyedia ini bukan bagian dari instalasi ini. Anda hanya dapat menghapusnya.",
     "addProvider": "Tambah Penyedia",
     "editProvider": "Edit penyedia",
     "apiKeyUnchangedPlaceholder": "Tidak diubah – masukkan kunci baru untuk menggantinya",

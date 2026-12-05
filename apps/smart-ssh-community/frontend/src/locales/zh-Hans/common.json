@@ -528,6 +528,7 @@
     "configuredProvidersTitle": "已配置的提供商",
     "active": "活动",
     "setActive": "设为活动",
+    "unavailableNote": "不可用 – 该提供商类型不属于此安装。只能将其删除。",
     "addProvider": "添加提供商",
     "editProvider": "编辑提供商",
     "apiKeyUnchangedPlaceholder": "保持不变 – 输入新密钥以替换",

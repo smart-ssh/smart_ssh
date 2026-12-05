@@ -532,6 +532,7 @@
     "configuredProvidersTitle": "Furnizori configurați",
     "active": "activ",
     "setActive": "Setează ca activ",
+    "unavailableNote": "Indisponibil – acest tip de furnizor nu face parte din această instalare. Îl poți doar șterge.",
     "addProvider": "Adaugă furnizor",
     "editProvider": "Editează furnizorul",
     "apiKeyUnchangedPlaceholder": "Neschimbată – introdu o cheie nouă pentru a o înlocui",

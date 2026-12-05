@@ -530,6 +530,7 @@
     "configuredProvidersTitle": "Konfigurerede udbydere",
     "active": "aktiv",
     "setActive": "Gør aktiv",
+    "unavailableNote": "Ikke tilgængelig – denne udbydertype er ikke en del af denne installation. Du kan kun slette den.",
     "addProvider": "Tilføj udbyder",
     "editProvider": "Rediger udbyder",
     "apiKeyUnchangedPlaceholder": "Uændret – indtast en ny nøgle for at erstatte den",

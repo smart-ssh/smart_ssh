@@ -534,6 +534,7 @@
     "configuredProvidersTitle": "Skonfigurowani dostawcy",
     "active": "aktywny",
     "setActive": "Ustaw jako aktywny",
+    "unavailableNote": "Niedostępny – ten typ dostawcy nie jest częścią tej instalacji. Można go tylko usunąć.",
     "addProvider": "Dodaj dostawcę",
     "editProvider": "Edytuj dostawcę",
     "apiKeyUnchangedPlaceholder": "Bez zmian – wpisz nowy klucz, aby go zastąpić",
