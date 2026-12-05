@@ -118,7 +118,8 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    Schreiben gilt: Ändert sich die Datei während des Kopierens (Größe oder
    Änderungszeit), oder lässt sich ihr Zustand vor oder nach dem Kopieren
    nicht abfragen, scheitert die Aktion ebenso. Eine Änderung, die weder
-   Größe noch Änderungszeit (sekundengenau) verändert, wird nicht erkannt.
+   Größe noch Änderungszeit (sekundengenau) verändert, wird nicht erkannt;
+   meldet der Server keine Änderungszeit, wird nur eine Größenänderung erkannt.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 
