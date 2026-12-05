@@ -145,7 +145,8 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    hier gilt, dass ein schon vorhandener Name oder Symlink am Backup-Pfad
    nie überschrieben oder durchschrieben wird: Die Kopie entsteht zuerst
    unter einem zufälligen Namen und wird dann ohne Überschreiben auf den
-   Backup-Namen gelinkt; scheitert das, scheitert der Schreibvorgang.
+   Backup-Namen gelinkt (auch ein dort vorhandenes Verzeichnis wird nicht als
+   Backup akzeptiert); scheitert das, scheitert der Schreibvorgang.
    Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
    Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
    Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert. Lässt

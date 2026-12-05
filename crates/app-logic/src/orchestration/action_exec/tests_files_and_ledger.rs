@@ -777,7 +777,7 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     // exakten Kommandos (s. `with_prefix_response`).
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S cp -p '/etc/nginx/nginx.conf' ", output(""))
-        .with_prefix_response("sudo -S ln -n ", output(""))
+        .with_prefix_response("sudo -S ln -nT ", output(""))
         .with_prefix_response("sudo -S rm -f ", output(""))
         .with_prefix_response("sudo -S install -m 644 ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
@@ -858,7 +858,7 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S cp -p ", output(""))
         .with_prefix_response(
-            "sudo -S ln -n ",
+            "sudo -S ln -nT ",
             CommandOutput {
                 stdout: Vec::new(),
                 stderr: b"ln: failed to create hard link: File exists".to_vec(),
@@ -909,12 +909,86 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
         .unwrap();
     let ln = calls
         .iter()
-        .find(|c| c.starts_with("sudo -S ln -n "))
+        .find(|c| c.starts_with("sudo -S ln -nT "))
         .unwrap();
     let tmp = cp.rsplit(' ').next().unwrap();
     assert!(
         ln.contains(tmp) && !cp.contains(".smartssh-backup-'"),
         "{calls:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.starts_with("sudo -S rm -f ") && c.contains(tmp)),
+        "the sibling copy must be removed: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.starts_with("sudo -S install")),
+        "no write after a failed backup: {calls:?}"
+    );
+}
+
+/// Issue #1735: a failing `cp` of the privileged backup skips the link, still
+/// removes the sibling name, and fails the write before `install`.
+#[tokio::test]
+async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
+    let path = "/etc/nginx/nginx.conf";
+    let transport = MockSshTransport::default()
+        .with_prefix_response(
+            "sudo -S cp -p ",
+            CommandOutput {
+                stdout: Vec::new(),
+                stderr: b"cp: cannot create regular file: Permission denied".to_vec(),
+                exit_code: Some(1),
+                truncated: false,
+            },
+        )
+        .with_prefix_response("sudo -S ln -nT ", output(""))
+        .with_prefix_response("sudo -S rm -f ", output(""))
+        .with_prefix_response("sudo -S install -m ", output(""));
+    let stdin_calls = transport.stdin_calls_handle();
+    let mut session = test_session_allowing_everything(
+        vec![
+            AiEvent::ActionProposed(AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "neue config".to_string(),
+            }),
+            AiEvent::Done,
+        ],
+        transport,
+    );
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
+    let mock_sftp = MockSftpSession::new()
+        .with_file(path, b"alte config".to_vec())
+        .with_permission_denied(path);
+    session.set_sftp_for_tests(Box::new(mock_sftp)).await;
+    let emitter = TestEmitter::default();
+    let profile_store = InMemoryProfileStore::default();
+    let confirmations = ConfirmationRegistry::new();
+    let turn = run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = approve_first_proposed_action(&emitter, &confirmations);
+    tokio::join!(turn, responder);
+
+    let calls: Vec<String> = stdin_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(cmd, _)| cmd.clone())
+        .collect();
+    let cp = calls
+        .iter()
+        .find(|c| c.starts_with("sudo -S cp -p "))
+        .unwrap();
+    let tmp = cp.rsplit(' ').next().unwrap();
+    assert!(
+        !calls.iter().any(|c| c.starts_with("sudo -S ln ")),
+        "no link after a failed copy: {calls:?}"
     );
     assert!(
         calls

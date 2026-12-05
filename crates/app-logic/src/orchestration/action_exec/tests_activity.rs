@@ -1070,7 +1070,7 @@ async fn confirmed_write(
 ) -> (Option<String>, Option<String>) {
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S cp -p ", output(""))
-        .with_prefix_response("sudo -S ln -n ", output(""))
+        .with_prefix_response("sudo -S ln -nT ", output(""))
         .with_prefix_response("sudo -S rm -f ", output(""))
         .with_prefix_response("sudo -S install -m ", output(""));
     let mut session = session_allowing_all(transport);

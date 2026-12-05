@@ -519,10 +519,50 @@ async fn execute_privileged(
     }
 }
 
+/// Copies `path` to `backup` as root without ever overwriting or writing
+/// through whatever already sits at the backup name: `cp -p` to a random
+/// sibling name, then a hard link (`ln -nT`, no `-f`) from the sibling to
+/// `backup`, then `rm -f` of the sibling. `ln` without `-f` fails on an
+/// existing file or symlink, `-n` keeps it from descending into a symlink to a
+/// directory, and `-T` treats an existing real directory as the target itself
+/// (so the link fails instead of being created inside it). The sibling is
+/// removed whether or not the copy or the link succeeded; the first error wins.
+/// Needs a server whose `ln` supports `-T` and a file system that allows hard
+/// links; otherwise the backup, and with it the write, fails.
+async fn copy_to_backup_via_sudo(
+    approval: &ApprovedFileWrite,
+    session: &Session,
+    path: &str,
+    backup: &str,
+    password: &secrecy::SecretString,
+) -> Result<(), SshError> {
+    let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
+    let cp_cmd = format!(
+        "sudo -S cp -p {} {}",
+        shell_single_quote(path),
+        shell_single_quote(&tmp)
+    );
+    let copied = execute_privileged(approval, session, &cp_cmd, password).await;
+    let linked = if copied.is_ok() {
+        let ln_cmd = format!(
+            "sudo -S ln -nT {} {}",
+            shell_single_quote(&tmp),
+            shell_single_quote(backup)
+        );
+        execute_privileged(approval, session, &ln_cmd, password).await
+    } else {
+        copied
+    };
+    let rm_cmd = format!("sudo -S rm -f {}", shell_single_quote(&tmp));
+    let removed = execute_privileged(approval, session, &rm_cmd, password).await;
+    linked?;
+    removed
+}
+
 /// Spec 0020, Abschnitt 4.3: Sudo-Rechte-Fallback, nachdem der reguläre
 /// SFTP-Schreibversuch mit `SftpPermissionDenied` gescheitert ist. Das
 /// Backup (falls die Datei existiert) läuft hier ebenfalls privilegiert
-/// (`sudo -S cp -p`, Punkt 4) statt per SFTP-Lesen+Schreiben — ein erneuter
+/// (`copy_to_backup_via_sudo`, Punkt 4) statt per SFTP-Lesen+Schreiben — ein erneuter
 /// SFTP-Lesevesuch würde mit derselben Rechte-Einschränkung scheitern wie
 /// der ursprüngliche Schreibversuch, SFTP kennt zudem kein eigenes
 /// "Kopieren".
@@ -563,32 +603,7 @@ async fn write_via_sudo_fallback(
     }
 
     if let Some(backup) = &backup_path {
-        // Never overwrite or write through whatever already sits at the backup
-        // name (as root): copy to a random sibling name, then hard-link it to
-        // the backup name (`ln` without `-f` fails on an existing file or
-        // symlink; `-n` keeps it from descending into a symlink to a
-        // directory), and always remove the sibling again.
-        let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
-        let cp_cmd = format!(
-            "sudo -S cp -p {} {}",
-            shell_single_quote(path),
-            shell_single_quote(&tmp)
-        );
-        let copied = execute_privileged(approval, session, &cp_cmd, password).await;
-        let linked = if copied.is_ok() {
-            let ln_cmd = format!(
-                "sudo -S ln -n {} {}",
-                shell_single_quote(&tmp),
-                shell_single_quote(backup)
-            );
-            execute_privileged(approval, session, &ln_cmd, password).await
-        } else {
-            copied
-        };
-        let rm_cmd = format!("sudo -S rm -f {}", shell_single_quote(&tmp));
-        let removed = execute_privileged(approval, session, &rm_cmd, password).await;
-        linked?;
-        removed?;
+        copy_to_backup_via_sudo(approval, session, path, backup, password).await?;
     }
 
     // `install -m` statt `mv`, um Rechte/Eigentümer des Ziels in einem
