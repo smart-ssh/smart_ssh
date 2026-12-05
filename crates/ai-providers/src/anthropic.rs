@@ -2,8 +2,7 @@
 //! 0006, Abschnitt 4) — natives Tool-Calling über `tool_use`-Content-Blocks.
 //!
 //! **SSE-Format-Annahme** (nicht bis auf Byte-Ebene in Spec 0006
-//! festgelegt, s. Aufgabenstellung Teil 2, Punkt 6 — ADR wird am Ende
-//! vorgeschlagen): benannte Events (`event: <typ>`) mit JSON-Payload;
+//! festgelegt): benannte Events (`event: <typ>`) mit JSON-Payload;
 //! `content_block_start` mit `content_block.type` (`"text"`/`"tool_use"`)
 //! eröffnet einen nach `index` adressierten Block,
 //! `content_block_delta` liefert `delta.type == "text_delta"` (Feld

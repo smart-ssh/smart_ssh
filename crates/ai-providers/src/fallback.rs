@@ -4,9 +4,8 @@
 //! Markerformat providerunabhängig ist.
 //!
 //! Aktionsvorschläge werden als JSON-Block zwischen `<!--ACTION-->` und
-//! `<!--/ACTION-->` erwartet (Markerwahl gemäß Aufgabenstellung Teil 2,
-//! Punkt 2). Der Block wird **erst nach Abschluss des Streams** geparst
-//! (Spec 0006, Abschnitt 4) — deshalb werden Text-Deltas im Fallback-Modus
+//! `<!--/ACTION-->` erwartet (Marker providerunabhängig). Der Block wird **erst nach
+//! Abschluss des Streams** geparst (Spec 0006, Abschnitt 4) — deshalb werden Text-Deltas im Fallback-Modus
 //! serverseitig gepuffert, statt roh weiterzustreamen: andernfalls würde
 //! der Marker-Block selbst kurzzeitig als sichtbarer Chat-Text
 //! durchrutschen, bevor er erkannt und herausgeschnitten werden kann. Das

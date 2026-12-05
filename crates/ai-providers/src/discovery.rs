@@ -185,7 +185,7 @@ async fn read_within<T>(
 /// Spec 0068, Teil 5a: Verbindungsaufbau und Body-Lesen sind begrenzt —
 /// mit demselben Mechanismus wie der Chat-Pfad (`SSE_INACTIVITY_TIMEOUT`,
 /// `read_error_body_with_timeout`), keine neue Konstante. `timeout` ist nur
-/// ein Parameter, damit Tests nicht 90 s warten müssen.
+/// ein Parameter, damit Tests nicht 120 s warten müssen.
 async fn discover_models_within(
     provider_type: ProviderType,
     base_url: &str,

@@ -5,8 +5,7 @@
 //! funktioniert.
 //!
 //! **SSE-Format-Annahme** (nicht bis auf Byte-Ebene in Spec 0006
-//! festgelegt, s. Aufgabenstellung Teil 2, Punkt 6 — ADR wird am Ende
-//! vorgeschlagen): `data: {...}`-Frames ohne `event:`-Feld,
+//! festgelegt): `data: {...}`-Frames ohne `event:`-Feld,
 //! `choices[0].delta.content` für Text-Fragmente,
 //! `choices[0].delta.tool_calls[].function.{name,arguments}` für
 //! akkumulierende Tool-Call-Fragmente (nach `index` gruppiert),

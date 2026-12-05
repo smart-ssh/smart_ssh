@@ -1,6 +1,5 @@
-//! HTTP-Fehler → [`AiError`]-Mapping, geteilt zwischen allen Providern
-//! (Aufgabenstellung Teil 2, Punkt 4), damit sich das Verhalten nicht
-//! zwischen `OpenAiCompatibleProvider` und `AnthropicProvider` auseinander
+//! HTTP-Fehler → [`AiError`]-Mapping, geteilt zwischen allen Providern,
+//! damit sich das Verhalten nicht zwischen den Providern auseinander
 //! entwickelt.
 
 use std::pin::Pin;
@@ -379,9 +378,11 @@ mod map_http_status_tests {
     //! `ModelNotFound` anhand der Fixtures unten (`contains_model_not_found_marker`).
     //!
     //! Spec 0072, §6: `test_anthropic_model_not_found_fixture_maps_to_
-    //! model_not_found` (T1) prüft, dass die gemessene Fixture keinen der
-    //! `MODEL_NOT_FOUND_MARKERS` trifft und nur über
-    //! `ProviderErrorInfo::is_model_not_found_structured` erkannt wird.
+    //! model_not_found` (T1) prüft, dass die gemessene Fixture auf
+    //! `ModelNotFound` abgebildet wird. Dass sie keinen der
+    //! `MODEL_NOT_FOUND_MARKERS` trifft, sondern nur über
+    //! `ProviderErrorInfo::is_model_not_found_structured` erkannt wird, ist
+    //! die Messung hinter der Fixture, nicht Teil der Assertion.
     use reqwest::StatusCode;
 
     use super::*;
@@ -650,7 +651,9 @@ mod map_http_status_tests {
 #[cfg(test)]
 mod map_transport_error_tests {
     //! Spec 0069, Teil A2, Test 3: `map_transport_error` unterscheidet einen
-    //! Verbindungsfehler (`is_connect()`) von sonstigen Transportfehlern.
+    //! Verbindungsfehler zu einem Loopback-Ziel (`is_connect()` und Loopback-Host)
+    //! von allen übrigen Transportfehlern, auch von Verbindungsfehlern zu
+    //! anderen Hosts.
     use super::*;
 
     /// Ein `reqwest`-Fehler gegen einen soeben geschlossenen lokalen Port
