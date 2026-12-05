@@ -1,7 +1,8 @@
 use crate::filter::{
     ambiguous_text_fragments, exceeds_command_length_limit, extract_shell_c_style_codes,
-    overlong_parts, program_source, resolve_effective_command, resolved_forms, segment_command,
-    strip_substitutions, ProgramSource, DEFAULT_MAX_COMMAND_LENGTH, MAX_SUBSTITUTION_DEPTH,
+    overlong_parts, program_source, resolve_effective_command, resolved_forms, runner_commands,
+    segment_command, strip_substitutions, ProgramSource, DEFAULT_MAX_COMMAND_LENGTH,
+    MAX_SUBSTITUTION_DEPTH,
 };
 
 use super::patterns::{
@@ -168,19 +169,24 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
             codes.push(code);
         }
     }
-    for text in segments.iter().flat_map(|s| [s.clone(), s.to_lowercase()]) {
-        let from_segment_path = match program_source(&text) {
+    let texts: Vec<String> = segments
+        .iter()
+        .flat_map(|s| [s.clone(), s.to_lowercase()])
+        .collect();
+    let found = texts.iter().flat_map(|text| {
+        let from_segment_path = match program_source(text) {
             Some(ProgramSource::Code(found)) => found,
             _ => Vec::new(),
         };
-        for code in extract_shell_c_style_codes(&text)
+        extract_shell_c_style_codes(text)
             .into_iter()
             .chain(from_segment_path)
-        {
-            let lower = code.to_lowercase();
-            if !code.trim().is_empty() && !codes.iter().any(|c| c.to_lowercase() == lower) {
-                codes.push(code);
-            }
+    });
+    // Also the command lines of `watch`, `su -c`, `ssh host …` and the like.
+    for code in found.chain(runner_commands(&texts).codes) {
+        let lower = code.to_lowercase();
+        if !code.trim().is_empty() && !codes.iter().any(|c| c.to_lowercase() == lower) {
+            codes.push(code);
         }
     }
     for code in &codes {

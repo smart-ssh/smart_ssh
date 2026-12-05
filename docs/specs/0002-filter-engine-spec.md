@@ -212,6 +212,33 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `-c`-Arguments wird als eigenes Kommando geprüft (bei Nicht-Parsebarkeit
    gilt `Confirm`), nicht als undurchsichtiges Argument durchgelassen.
 
+   Dasselbe gilt für Programme, die ein anderes Kommando ausführen:
+   `watch`, `su -c`, `runuser`, `sg`, `systemd-run`, `taskset`, `nsenter`,
+   `chrt`, `unshare`, `setpriv`, `pkexec`, `run0`, `find -exec` (und `-execdir`, `-ok`, `-okdir`), `ssh host …`,
+   `mosh`, `pdsh`, `tmux` (neue Sitzung, Fenster oder Pane, `run-shell`,
+   `if-shell`, `send-keys`), `screen`, `parallel`, `kubectl exec`,
+   `docker`/`podman exec` und `run`, `machinectl shell`, `ansible -a`,
+   `flock -c`, `script -c`, `cmd /C`, `powershell`/`pwsh -Command`, die
+   Befehlseinstellungen von `git -c` (`alias.x='!…'`, `core.sshCommand`, …)
+   sowie Befehle, die Code einer anderen Sprache an `system()` und
+   Vergleichbares übergibt (`awk`, `python -c`, `perl -e`, `lua -e`, …).
+   Das Kommando, das sie ausführen, wird als eigenes Kommando geprüft, auch
+   verschachtelt; Deny-Regeln, Hard-Blacklist und Risiko-Einstufung sehen es
+   wie das nackte Kommando. `find -delete` wird wie `rm -r` auf die
+   Startpfade geprüft. Eine eigene Allow-Regel braucht das ausgeführte
+   Kommando nicht: Wie bei `env` oder `timeout` entscheidet die Regel des
+   Aufrufs, solange keine Deny- oder Confirm-Regel, die Hard-Blacklist oder
+   eine andere Prüfung darin anschlägt (`Allow "watch *"` lässt
+   `watch df -h` laufen, `watch "rm -rf /srv"` aber nicht).
+   Mindestens `Confirm` gilt, wo das ausgeführte Kommando nicht sicher
+   bestimmbar ist: unbekannte Optionen oder Expansionen in Optionswörtern,
+   Kommandos von der Standardeingabe oder aus einer Datei (`… | ssh host`,
+   `… | su -`, `… | sudo -i`, `at`), an eine Sitzung geschickte
+   Tastatureingaben (`tmux send-keys`, `screen -X stuff`), `cmd`- und
+   PowerShell-Kommandozeilen sowie Code anderer Sprachen, der Kommandos
+   starten kann. Der Code von `-EncodedCommand` wird, wo möglich,
+   dekodiert und ebenfalls geprüft.
+
    Dasselbe gilt für Code, den eine Shell aus einem Here-String liest
    (`bash <<< "rm -rf /"`, auch hinter `sudo` oder Wrappern): Er wird als
    eigenes Kommando geprüft, das Gesamtergebnis ist mindestens `Confirm` und
@@ -324,6 +351,10 @@ gegriffen hat (Spec 0009, Abschnitt 4).
 
 - Mehrzeilige Skripte und Here-Docs werden nicht im Einzelnen analysiert,
   sondern als Ganzes bestätigt (ADR 0001).
+- Was ein Programm von der Standardeingabe, aus einer Datei oder aus seiner
+  Konfiguration liest, wird nicht im Einzelnen geprüft. Die Kommandozeile
+  für eine entfernte Shell (`ssh host …`) wird nach POSIX-Shell-Regeln
+  gelesen.
 - Die Simulationsansicht („teste diese Regel gegen ein Beispielkommando")
   ist in Spec 0009 beschrieben.
 - Zeitlich befristete Regeln gibt es nicht.

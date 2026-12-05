@@ -1,4 +1,4 @@
-# ADR 0165 — AI provider kinds contributed by the embedding application
+# ADR 0166 — AI provider kinds contributed by the embedding application
 
 ## Status
 
