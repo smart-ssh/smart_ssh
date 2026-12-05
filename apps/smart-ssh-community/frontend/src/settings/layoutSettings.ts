@@ -14,7 +14,7 @@ import { FILE_SORT_COLUMNS, type FileSort, type FileSortColumn } from "../lib/fi
  * aussehen soll. */
 const FILE_MANAGER_COLUMN_WIDTHS_KEY = "fileManagerColumnWidths";
 const AI_SSH_SPLIT_WIDTH_KEY = "aiSshSplitWidthPx";
-
+const FILE_MANAGER_HIDDEN_COLUMNS_KEY = "fileManagerHiddenColumns";
 export interface FileManagerColumnWidths {
   size: number;
   permissions: number;
@@ -25,7 +25,6 @@ export interface FileManagerColumnWidths {
 /** Issue #653: the file list columns the user can hide (Name never). */
 export const HIDEABLE_FILE_COLUMNS = ["size", "permissions", "owner", "modified"] as const;
 export type HideableFileColumn = (typeof HIDEABLE_FILE_COLUMNS)[number];
-const FILE_MANAGER_HIDDEN_COLUMNS_KEY = "fileManagerHiddenColumns";
 
 /** Hidden columns, app-wide. Unknown/invalid entries are dropped (and so can
  * never hide Name); nothing stored = all visible. */

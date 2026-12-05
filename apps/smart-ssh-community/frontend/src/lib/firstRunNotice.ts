@@ -6,6 +6,7 @@ import { setUiPreference, settingsStore } from "../i18n";
  * `crate::first_run_notice::is_acknowledged`) nutzt denselben Schlüssel. */
 const ACKNOWLEDGED_KEY = "first_run_notice_acknowledged";
 
+/** Ob der Hinweis schon bestätigt wurde; fehlender Eintrag = nicht bestätigt. */
 export async function loadFirstRunNoticeAcknowledged(): Promise<boolean> {
   const store = await settingsStore();
   return (await store.get<boolean>(ACKNOWLEDGED_KEY)) ?? false;
@@ -13,7 +14,7 @@ export async function loadFirstRunNoticeAcknowledged(): Promise<boolean> {
 
 /** Spec 0031, Abschnitt 4: nach Bestätigung dauerhaft gesetzt, erscheint bei
  * künftigen Starts nicht mehr. Die eigentliche Durchsetzung (Blockieren von
- * `connect()`) passiert serverseitig (s. `crate::commands::connect_session`)
+ * `connect()`) passiert serverseitig (s. `commands::connect::connect_session`)
  * — dieser Aufruf hier ist nur der UI-seitige Teil, der den Screen selbst
  * nicht mehr zeigt. */
 export async function saveFirstRunNoticeAcknowledged(): Promise<void> {

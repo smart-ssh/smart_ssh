@@ -23,13 +23,13 @@ export type DiffLine = {
  * nichts abfangen würde. */
 export const MAX_DIFF_INPUT_BYTES = 256 * 1024;
 
-/** spec-reviewer-Fund (Review dieses Schritts): der Byte-Cap allein
- * verhindert den in Spec 0046 §Fund 3 beschriebenen Renderer-Freeze NICHT
+/** Der Byte-Cap allein verhindert den in Spec 0046 §Fund 3 beschriebenen
+ * Renderer-Freeze NICHT
  * — die LCS-DP-Tabelle in [`diffLines`] kostet O(Zeilenzahl(before) ×
  * Zeilenzahl(after)), nicht O(Bytes). Ein 250-KB-Inhalt aus lauter
  * kurzen Zeilen (z. B. 5 Byte/Zeile ⇒ ~50.000 Zeilen je Seite) bleibt
- * unter dem Byte-Cap, erzeugt aber eine ~2,5-Milliarden-Zellen-Tabelle —
- * empirisch bestätigter OOM/Freeze-Kandidat. Deshalb zusätzlich ein
+ * unter dem Byte-Cap, erzeugt aber eine ~2,5-Milliarden-Zellen-Tabelle
+ * (OOM/Freeze). Deshalb zusätzlich ein
  * Zeilenanzahl-*Produkt*-Cap, der direkt an der tatsächlichen
  * DP-Tabellengröße ansetzt: 2000×2000 Zeilen (4 Mio. Zellen) ist für jede
  * realistische Notiz/Datei-Vorschau großzügig, aber weit unter jeder
@@ -57,8 +57,8 @@ export function isDiffTooLargeToCompute(before: string, after: string): boolean 
 /** Wirft, statt eine möglicherweise riesige DP-Tabelle zu allokieren, wenn
  * `before`/`after` [`MAX_DIFF_LINE_PRODUCT`] überschreiten — eine
  * Verteidigungslinie IN dieser Funktion selbst (nicht nur beim Aufrufer
- * `isDiffTooLargeToCompute`/`NoteDiffPreview`), spec-reviewer-Fund: "kein
- * künftiger Aufrufer soll daran vorbeikommen können". Im normalen
+ * `isDiffTooLargeToCompute`/`NoteDiffPreview`): kein künftiger Aufrufer
+ * soll daran vorbeikommen können. Im normalen
  * Ablauf (Aufrufer prüft vorher `isDiffTooLargeToCompute`) wird dieser
  * Zweig nie erreicht, da beide Funktionen dieselbe Konstante nutzen. */
 export class DiffTooLargeError extends Error {
@@ -68,6 +68,8 @@ export class DiffTooLargeError extends Error {
   }
 }
 
+/** Zeilenbasierter Diff von `before` nach `after` (LCS). Wirft
+ * [`DiffTooLargeError`] oberhalb von [`MAX_DIFF_LINE_PRODUCT`]. */
 export function diffLines(before: string, after: string): DiffLine[] {
   const a = before.length === 0 ? [] : before.split("\n");
   const b = after.length === 0 ? [] : after.split("\n");
