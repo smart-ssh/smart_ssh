@@ -413,14 +413,26 @@ async fn copy_to_backup_inner(
     Ok(hex_of_digest(hasher.finalize().as_slice()))
 }
 
+/// Outcome of [`hash_old_content`].
+#[derive(Debug, PartialEq, Eq)]
+enum OldContentHash {
+    /// The file has exactly its `stat` size (or less); SHA-256 as hex.
+    Hash(String),
+    /// The read failed (e.g. a root-only file over SFTP); nothing is known.
+    Unreadable,
+    /// The file yields more than its `stat` size (grown or endless file).
+    Exceeded,
+}
+
 /// SHA-256 (hex) of `path`, read in chunks and bounded by `size` (the `stat`
-/// size): `None` when the read fails or yields more than `size` bytes (grown
-/// or endless file), so the hash never claims to cover content it did not.
+/// size). A file that yields more bytes is reported as `Exceeded`, so the hash
+/// never claims to cover content it did not read and the caller can tell it
+/// apart from a read error.
 async fn hash_old_content(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     size: u64,
-) -> Option<String> {
+) -> OldContentHash {
     use sha2::{Digest, Sha256};
     use ssh_manager_core::ssh::{ChunkControl, TransferEnd};
     let mut hasher = Sha256::new();
@@ -435,7 +447,14 @@ async fn hash_old_content(
             ChunkControl::Continue
         })
         .await;
-    matches!(end, Ok(TransferEnd::Completed)).then(|| hex_of_digest(hasher.finalize().as_slice()))
+    match end {
+        Ok(TransferEnd::Completed) => {
+            OldContentHash::Hash(hex_of_digest(hasher.finalize().as_slice()))
+        }
+        // The chunk callback only stops when the size is exceeded.
+        Ok(_) => OldContentHash::Exceeded,
+        Err(_) => OldContentHash::Unreadable,
+    }
 }
 
 /// Regulärer (nicht-privilegierter) Schreibversuch per SFTP: Backup (falls
@@ -529,13 +548,21 @@ async fn write_via_sudo_fallback(
     };
 
     // "Before" hash: only when the old content is readable over SFTP (e.g. a
-    // 0644 root file); `None` when the read is denied or fails, or when the file turns out
-    // larger than its `stat` size.
+    // 0644 root file); `None` when the read is denied or fails. A file larger
+    // than its `stat` size aborts before `cp`, so no unbounded copy is made.
     let mut sha256_before = None;
     if existed {
         let mut guard = session.lock_sftp().await;
         if let Some(sftp) = guard.sftp() {
-            sha256_before = hash_old_content(sftp, path, old_size.unwrap_or(0)).await;
+            match hash_old_content(sftp, path, old_size.unwrap_or(0)).await {
+                OldContentHash::Hash(hash) => sha256_before = Some(hash),
+                OldContentHash::Unreadable => {}
+                OldContentHash::Exceeded => {
+                    return Err(SshError::ChannelError(format!(
+                        "'{path}' is larger than its reported size; backup aborted"
+                    )));
+                }
+            }
         }
     }
 
@@ -810,17 +837,20 @@ mod hash_tests {
     use ssh_manager_core::ssh::mock::MockSftpSession;
 
     /// Issue #1714: the sudo-fallback hash covers exactly `stat`-size bytes
-    /// and is `None` for a file that yields more.
+    /// and is `Exceeded` for a file that yields more, `Unreadable` on a read error.
     #[tokio::test]
     async fn test_hash_old_content_is_bounded_by_the_stat_size() {
         let content = vec![3u8; OLD_CONTENT_CHUNK_BYTES + 7];
         let mut sftp = MockSftpSession::new().with_file("/f", content.clone());
         assert_eq!(
             hash_old_content(&mut sftp, "/f", content.len() as u64).await,
-            Some(sha256_hex(&content))
+            OldContentHash::Hash(sha256_hex(&content))
         );
-        assert_eq!(hash_old_content(&mut sftp, "/f", 10).await, None);
+        assert_eq!(
+            hash_old_content(&mut sftp, "/f", 10).await,
+            OldContentHash::Exceeded
+        );
         let missing = hash_old_content(&mut sftp, "/nope", 10).await;
-        assert_eq!(missing, None);
+        assert_eq!(missing, OldContentHash::Unreadable);
     }
 }
