@@ -220,12 +220,10 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
     }
 }
 
-/// Issue #1725 (ADR 0167): the segment contains a data-destroying SQL
-/// statement and does not start with a search/read tool. The first word is
-/// taken from the sudo/wrapper-resolved form, so `sudo grep -i "drop table"
-/// x` is exempt like `grep`; a pipe or chain is rated per segment because the
-/// caller passes every segment, and the whole command (which may start with
-/// `grep`) cannot hide a later `| psql` segment.
+/// Issue #1725 (ADR 0167): the segment holds a destructive SQL statement and
+/// its first word (after sudo/wrapper resolution) is not a search/read tool.
+/// Rated per segment: a whole command starting with `grep` cannot hide a
+/// later `| psql` segment, which the caller passes separately.
 fn destructive_sql(lower_segment: &str) -> bool {
     static STATEMENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static READ_TOOL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
