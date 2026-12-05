@@ -92,6 +92,11 @@ pub enum SshError {
     },
     HostKeyRejected,
     ChannelError(String),
+    /// Issue #1665: the server refused the shell request (e.g. a
+    /// `ForceCommand`/restricted account that allows no interactive shell).
+    ShellUnavailable(String),
+    /// Issue #1665: the server refused the exec request.
+    ExecUnavailable(String),
     Timeout,
     JumpHostCycle,
     CredentialResolutionFailed(String),
@@ -193,6 +198,10 @@ impl fmt::Display for SshError {
             ),
             SshError::HostKeyRejected => write!(f, "Host-Key abgelehnt"),
             SshError::ChannelError(msg) => write!(f, "Channel-Fehler: {msg}"),
+            SshError::ShellUnavailable(msg) => write!(f, "Shell nicht verfügbar: {msg}"),
+            SshError::ExecUnavailable(msg) => {
+                write!(f, "Befehlsausführung nicht verfügbar: {msg}")
+            }
             SshError::Timeout => write!(f, "Zeitüberschreitung"),
             SshError::JumpHostCycle => write!(f, "zyklische Jump-Host-Kette erkannt"),
             SshError::CredentialResolutionFailed(msg) => {
@@ -267,6 +276,8 @@ impl SshError {
         "SSH_AUTH_FAILED",
         "SSH_HOST_KEY_REJECTED",
         "SSH_CHANNEL_ERROR",
+        "SSH_SHELL_UNAVAILABLE",
+        "SSH_EXEC_UNAVAILABLE",
         "SSH_TIMEOUT",
         "SSH_JUMP_HOST_CYCLE",
         "SSH_CREDENTIAL_RESOLUTION_FAILED",
@@ -295,6 +306,8 @@ impl SshError {
             }
             SshError::HostKeyRejected => "SSH_HOST_KEY_REJECTED",
             SshError::ChannelError(_) => "SSH_CHANNEL_ERROR",
+            SshError::ShellUnavailable(_) => "SSH_SHELL_UNAVAILABLE",
+            SshError::ExecUnavailable(_) => "SSH_EXEC_UNAVAILABLE",
             SshError::Timeout => "SSH_TIMEOUT",
             SshError::JumpHostCycle => "SSH_JUMP_HOST_CYCLE",
             SshError::CredentialResolutionFailed(_) => "SSH_CREDENTIAL_RESOLUTION_FAILED",
@@ -397,6 +410,9 @@ mod code_tests {
             SshError::AuthenticationFailed,
             SshError::HostKeyRejected,
             SshError::ChannelError("x".to_string()),
+            // Issue #1665.
+            SshError::ShellUnavailable("x".to_string()),
+            SshError::ExecUnavailable("x".to_string()),
             SshError::Timeout,
             SshError::JumpHostCycle,
             SshError::CredentialResolutionFailed("x".to_string()),

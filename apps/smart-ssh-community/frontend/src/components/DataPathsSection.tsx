@@ -7,8 +7,8 @@ import { Button, Icon } from "./ui";
 
 /** Issue #16: Wo diese Instanz ihre Daten ablegt — Datenbank, Logs,
  * Host-Keys, Schlüsseldatei des Master-Passworts, MCP-Einstellungen und
- * gegebenenfalls Einträge einer Edition. Nur Anzeige: jeder Pfad lässt sich
- * kopieren, der Ordner öffnen. Sitzungen haben keine eigene Datei, sie
+ * gegebenenfalls Einträge einer Edition, dazu der Schlüsselbund-Dienstname.
+ * Nur Anzeige: jeder Pfad lässt sich kopieren, der Ordner öffnen. Sitzungen haben keine eigene Datei, sie
  * liegen in der Datenbank. */
 export function DataPathsSection() {
   const { t } = useTranslation();

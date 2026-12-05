@@ -10,7 +10,9 @@ export interface ChatResyncDto {
   pendingProposal: ChatActionProposedEvent | null;
 }
 
+/** Process-wide counter behind `freshId`. */
 let nextId = 0;
+/** A new, unique id for a chat list item. */
 export const freshId = () => `item-${nextId++}`;
 
 /** Rebuilds one chat item from a stored history entry (resumed chat and the

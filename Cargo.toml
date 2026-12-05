@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "apps/*"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 rust-version = "1.99"
 license = "GPL-3.0-only"
@@ -58,17 +58,17 @@ uuid = { version = "1.26.0" }
 zeroize = { version = "1.9.0" }
 
 # Internal path dependencies (version pins must match [workspace.package]).
-ai-providers = { version = "0.7.0", path = "crates/ai-providers" }
-app-logic = { version = "0.7.0", path = "crates/app-logic" }
-app-shell = { version = "0.7.0", path = "crates/app-shell" }
-credentials-keyring = { version = "0.7.0", path = "crates/credentials-keyring" }
-mcp-server = { version = "0.7.0", path = "crates/mcp-server" }
-persistence-sqlite = { version = "0.7.0", path = "crates/persistence-sqlite" }
-speech = { version = "0.7.0", path = "crates/speech" }
-ssh-manager-core = { version = "0.7.0", path = "crates/core" }
-ssh-transport = { version = "0.7.0", path = "crates/ssh-transport" }
-tauri-plugin-android-host = { version = "0.7.0", path = "crates/tauri-plugin-android-host" }
-tls-config = { version = "0.7.0", path = "crates/tls-config" }
+ai-providers = { version = "0.8.0", path = "crates/ai-providers" }
+app-logic = { version = "0.8.0", path = "crates/app-logic" }
+app-shell = { version = "0.8.0", path = "crates/app-shell" }
+credentials-keyring = { version = "0.8.0", path = "crates/credentials-keyring" }
+mcp-server = { version = "0.8.0", path = "crates/mcp-server" }
+persistence-sqlite = { version = "0.8.0", path = "crates/persistence-sqlite" }
+speech = { version = "0.8.0", path = "crates/speech" }
+ssh-manager-core = { version = "0.8.0", path = "crates/core" }
+ssh-transport = { version = "0.8.0", path = "crates/ssh-transport" }
+tauri-plugin-android-host = { version = "0.8.0", path = "crates/tauri-plugin-android-host" }
+tls-config = { version = "0.8.0", path = "crates/tls-config" }
 
 # Spec 0101, A14: Argon2id rechnet absichtlich teuer (m = 64 MiB, t = 3).
 # Unoptimiert dauert ein einzelner Durchlauf gut zwei Sekunden statt rund

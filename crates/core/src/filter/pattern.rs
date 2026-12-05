@@ -122,6 +122,11 @@ impl Pattern {
     /// Spec 0060 selbst ist außerdem explizit nur für die Filter-Engine-
     /// Regelauswertung (`crate::filter::engine`) gedacht, nicht für den
     /// Risiko-Klassifizierer.
+    ///
+    /// Outside tests these semantics come compiled from [`CompiledPattern`]
+    /// (risk patterns, hard blacklist, user rules); this uncompiled form is
+    /// the reference the tests compare it with.
+    #[cfg(test)]
     pub(crate) fn matches(&self, cmd: &str) -> bool {
         match self {
             Pattern::Exact(expected) => expected == cmd,
@@ -186,38 +191,11 @@ impl Pattern {
     /// verstärkt) — schließt den spec-reviewer-Fund, dass ein bestehendes
     /// `Deny: rm /home/u/*` nach dem Fix `rm /home/u/sub/file` nicht mehr
     /// gedeckt hätte.
+    ///
+    /// Compiled once per pattern and thread ([`compiled_user_pattern`]),
+    /// not on every call.
     pub(crate) fn matches_for_user_rule(&self, cmd: &str, action: &RuleAction) -> bool {
-        match self {
-            Pattern::Glob(pattern) if is_path_shaped_pattern(pattern) => {
-                let strict_match = if path_shaped_tokens_contain_shell_metacharacters(cmd) {
-                    false
-                } else {
-                    // spec-reviewer-Fund: nur `cmd` zu normalisieren, nicht
-                    // das MUSTER selbst, brach ein relatives Muster wie
-                    // `./foo/*` (matchte `./foo/x` nicht mehr, weil `cmd`
-                    // zu `foo/x` normalisiert wurde, das Muster aber
-                    // `./foo/*` blieb) — und ließ einen Muster-Nachlaufslash
-                    // (`/var/log/*/`) uneinheitlich zu `cmd`s entferntem
-                    // Nachlaufslash stehen. Dieselbe Normalisierung auf
-                    // beiden Seiten hält beide symmetrisch: `*`/`**` sind
-                    // für `normalize_lexical_path` nur opake Segmente
-                    // (weder `""`, `"."` noch `".."`), bleiben also
-                    // unverändert erhalten.
-                    let normalized_pattern = normalize_path_shaped_tokens(pattern);
-                    let normalized_cmd = normalize_path_shaped_tokens(cmd);
-                    GlobBuilder::new(&normalized_pattern)
-                        .literal_separator(true)
-                        .build()
-                        .map(|glob| glob.compile_matcher().is_match(&normalized_cmd))
-                        .unwrap_or(false)
-                };
-                match action {
-                    RuleAction::Allow => strict_match,
-                    RuleAction::Deny | RuleAction::Confirm => strict_match || self.matches(cmd),
-                }
-            }
-            _ => self.matches(cmd),
-        }
+        compiled_user_pattern(self).matches(cmd, action)
     }
 
     /// Rohes Musterliteral, unabhängig von der Variante — für Anzeigezwecke
@@ -277,7 +255,7 @@ impl Pattern {
 ///   im URL-Teil strenger — ein seltener, rein Kommando-Argument-Glob-
 ///   spezifischer Fall, den „im Zweifel strenger" bewusst in Kauf nimmt
 ///   (Sicherheit vor Bequemlichkeit).
-fn is_path_shaped_pattern(pattern: &str) -> bool {
+pub(super) fn is_path_shaped_pattern(pattern: &str) -> bool {
     pattern
         .split_whitespace()
         .any(|token| token.contains('/') && !token.contains("://"))
@@ -322,7 +300,7 @@ fn is_path_shaped_pattern(pattern: &str) -> bool {
 /// übersprungen und einen `**`-Ausbruch ermöglicht (empirisch gegen die
 /// echte `FilterEngine` verifiziert). Ein Angreifer-kontrolliertes Token
 /// mit `/` wird deshalb immer normalisiert, unabhängig vom Inhalt.
-fn normalize_path_shaped_tokens(cmd: &str) -> String {
+pub(super) fn normalize_path_shaped_tokens(cmd: &str) -> String {
     cmd.split_whitespace()
         .map(|token| {
             if token.contains('/') {
@@ -346,7 +324,7 @@ fn normalize_path_shaped_tokens(cmd: &str) -> String {
 /// gar nicht lexikalisch auflösbar), gilt „im Zweifel strenger": jedes
 /// dieser klassischen Shell-Metazeichen in einem pfadförmigen Token macht
 /// das Ergebnis der Normalisierung nicht mehr vertrauenswürdig.
-fn path_shaped_tokens_contain_shell_metacharacters(cmd: &str) -> bool {
+pub(super) fn path_shaped_tokens_contain_shell_metacharacters(cmd: &str) -> bool {
     const SHELL_METACHARACTERS: [char; 9] = ['\\', '\'', '"', '{', '}', '[', ']', '$', '`'];
     cmd.split_whitespace()
         .any(|token| token.contains('/') && token.contains(SHELL_METACHARACTERS.as_slice()))
@@ -656,8 +634,8 @@ mod compile_failure_parity_tests {
 
 /// A [`Pattern`] compiled once, with exactly the semantics of
 /// [`Pattern::matches`]: an invalid glob/regex never matches (no panic).
-/// Used for the fixed built-in risk patterns, which would otherwise be
-/// recompiled on every call.
+/// Used for the fixed built-in risk patterns and the hard blacklist, which
+/// would otherwise be recompiled on every call.
 #[derive(Debug)]
 pub(crate) enum CompiledPattern {
     Exact(String),
@@ -686,4 +664,73 @@ impl CompiledPattern {
             Self::Invalid => false,
         }
     }
+}
+
+/// A user rule's pattern compiled once, with exactly the semantics of
+/// [`Pattern::matches_for_user_rule`]: the plain matcher, and for a
+/// path-shaped glob also the strict one (Spec 0060).
+struct CompiledUserPattern {
+    plain: CompiledPattern,
+    /// Only for a path-shaped glob: the strict matcher, `None` if it does
+    /// not compile (then it never matches).
+    strict: Option<Option<globset::GlobMatcher>>,
+}
+
+impl CompiledUserPattern {
+    fn new(pattern: &Pattern) -> Self {
+        let strict = match pattern {
+            Pattern::Glob(glob) if is_path_shaped_pattern(glob) => Some(
+                GlobBuilder::new(&normalize_path_shaped_tokens(glob))
+                    .literal_separator(true)
+                    .build()
+                    .ok()
+                    .map(|glob| glob.compile_matcher()),
+            ),
+            _ => None,
+        };
+        Self {
+            plain: CompiledPattern::new(pattern),
+            strict,
+        }
+    }
+
+    fn matches(&self, cmd: &str, action: &RuleAction) -> bool {
+        let Some(strict) = &self.strict else {
+            return self.plain.matches(cmd);
+        };
+        let strict_match = !path_shaped_tokens_contain_shell_metacharacters(cmd)
+            && strict
+                .as_ref()
+                .is_some_and(|glob| glob.is_match(normalize_path_shaped_tokens(cmd)));
+        match action {
+            RuleAction::Allow => strict_match,
+            RuleAction::Deny | RuleAction::Confirm => strict_match || self.plain.matches(cmd),
+        }
+    }
+}
+
+/// Compiled user rule patterns, by content. A rule set is small; the cache
+/// is emptied when it grows past [`MAX_COMPILED_USER_PATTERNS`] (edited
+/// rules leave old entries behind).
+const MAX_COMPILED_USER_PATTERNS: usize = 256;
+
+thread_local! {
+    static COMPILED_USER_PATTERNS: std::cell::RefCell<
+        std::collections::HashMap<Pattern, std::rc::Rc<CompiledUserPattern>>,
+    > = Default::default();
+}
+
+fn compiled_user_pattern(pattern: &Pattern) -> std::rc::Rc<CompiledUserPattern> {
+    COMPILED_USER_PATTERNS.with(|cache| {
+        if let Some(compiled) = cache.borrow().get(pattern) {
+            return compiled.clone();
+        }
+        let compiled = std::rc::Rc::new(CompiledUserPattern::new(pattern));
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= MAX_COMPILED_USER_PATTERNS {
+            cache.clear();
+        }
+        cache.insert(pattern.clone(), compiled.clone());
+        compiled
+    })
 }

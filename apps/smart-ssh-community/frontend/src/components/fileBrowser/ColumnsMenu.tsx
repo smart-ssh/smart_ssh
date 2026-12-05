@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { type HideableFileColumn } from "../../settings/layoutSettings";
 import { Menu, MenuItem, Icon } from "../ui";
 
-/** Issue #653: right-click menu on the header row — one checkbox per
- * column except Name, which cannot be hidden. */
+/** Context menu of the header row, opened at `point`: one checkable item per
+ * hideable column (all except Name); `onToggle` flips a column's visibility. */
 export function ColumnsMenu({
   point,
   hidden,

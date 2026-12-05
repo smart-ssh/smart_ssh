@@ -4,12 +4,11 @@ import { formatBytes } from "../../lib/format";
 import { type RemoteEntryDto } from "../../api/types";
 import { Button, DialogFrame, Icon } from "../ui";
 
-/** Spec 0054, Teil 2: "Eigenschaften" — reine Anzeige der bereits geladenen
- * `RemoteEntryDto` (kein eigener Backend-Aufruf: `sftp_list` liefert
- * Rechte/Besitzer/Gruppe/Datum schon mit, ein erneutes `stat` wäre
- * redundant). Rechte numerisch (`permissionsOctal`, 3-stellig oktal) UND
- * symbolisch (`permissions`, bereits fertig formatiert) nebeneinander, wie
- * von der Spec verlangt. */
+/** Spec 0054, Teil 2: "Properties" — display only of the already loaded
+ * `RemoteEntryDto` (no backend call: the directory listing already carries
+ * permissions, owner, group and date). Permissions are shown both symbolic
+ * (`permissions`, preformatted) and numeric (`permissionsOctal`, four octal
+ * digits incl. special bits), as the spec requires. */
 export function FilePropertiesDialog({
   entry,
   onClose,

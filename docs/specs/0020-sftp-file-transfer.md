@@ -111,7 +111,10 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
 4. **Automatisches Backup.** Vor dem Überschreiben einer bestehenden Datei
    legt die App auf dem Server eine Sicherungskopie
    `<pfad>.smartssh-backup-<zeitstempel>` an. Der Backup-Pfad steht im
-   Chat-Ergebnis.
+   Chat-Ergebnis. Beim regulären Schreiben ist die Kopie durch die Dateigröße
+   vor dem Schreiben begrenzt: Liefert die Datei mehr Bytes (gewachsen, Endlos-Spezialdatei),
+   scheitert die Aktion, die Zieldatei bleibt unverändert und eine
+   angefangene Sicherungskopie wird entfernt.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 
@@ -137,6 +140,9 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Modus, eine neue bekommt 0644.
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
    (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre.
+   Diese Sudo-Kopie ist nicht größenbegrenzt; nur der SHA-256-Wert „vorher“
+   ist begrenzt und fehlt bei einer Datei, die größer ist als ihre
+   Größenabfrage meldet.
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.

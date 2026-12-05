@@ -5,10 +5,10 @@ import { listenTyped } from "./listenTyped";
 
 export { listenTyped };
 
-// Dünne, typisierte Wrapper um `@tauri-apps/api/event`'s `listen()` — ein
-// Name pro Event aus Spec 0007 Abschnitt 5, damit Aufrufer nie den
-// String-Namen von Hand tippen (Tippfehlerquelle) und die Payload-Form aus
-// `types.ts` automatisch mitbekommen.
+// Dünne, typisierte Wrapper um `@tauri-apps/api/event`'s `listen()` — einer
+// pro Event (Spec 0007 Abschnitt 5), damit Aufrufer nie den String-Namen
+// von Hand tippen (Tippfehlerquelle) und die Payload-Form aus
+// `EventPayloads` automatisch mitbekommen.
 
 /** `listenTyped` for one event name, as a reusable `on…` subscription. */
 const typedListener =
@@ -139,13 +139,13 @@ export const onChatAutoContinuationStarted =
 /** Spec 0061, Abschnitt 4 — s. `AiBudgetWaitingEvent`-Doc-Kommentar. */
 export const onAiBudgetWaiting = typedListener(EVENT.AI_BUDGET_WAITING);
 
-/** Spec 0010 — bewusst app-weit abonniert (z. B. in `App.tsx`), nicht nur
+/** Spec 0010 — bewusst app-weit abonniert (`NoteSuggestionToast`), nicht nur
  * innerhalb einer offenen `ChatPanel`-Instanz: der Vorschlag kann eintreffen,
  * nachdem der Nutzer den Session-Screen bereits verlassen hat. */
 export const onNoteUpdateSuggested =
   typedListener(EVENT.NOTE_UPDATE_SUGGESTED);
 
-/** Spec 0057, §4.2 (Etappe 4) — der ERSTE Dialog, bevor überhaupt ein
+/** Spec 0057, §4.2 — der ERSTE Dialog, bevor überhaupt ein
  * KI-Aufruf stattgefunden hat. App-weit, aus demselben Grund wie
  * `onNoteUpdateSuggested`. */
 export const onNoteShrinkSuggested =
@@ -165,7 +165,7 @@ export const onNoteShrinkSucceeded =
 export const onChatDocumentGenerated =
   typedListener(EVENT.CHAT_DOCUMENT_GENERATED);
 
-/** Issue #545: the AI asked a question with answer options (no UI yet). */
+/** Issue #545: the AI asked a question with answer options (shown as a question card in the chat). */
 export const onChatQuestionAsked =
   typedListener(EVENT.CHAT_QUESTION_ASKED);
 
@@ -206,7 +206,7 @@ export const onMcpActionTabRequested =
  * **Der Zuhörer muss stehen, bevor das erste Entsperr-Kommando läuft.**
  * `emit` im Backend liefert `Ok`, auch wenn niemand zuhört: Geht das
  * Ereignis verloren, läuft die Frage dort in die Zeitgrenze von fünf
- * Minuten (s. `crate::window_prompt::PROMPT_TIMEOUT`) und der Start bricht
+ * Minuten (s. `PROMPT_TIMEOUT` in `crates/app-shell/src/window_prompt.rs`) und der Start bricht
  * mit „keine Antwort erhalten" ab. */
 export const onStartupPrompt = typedListener(EVENT.STARTUP_PROMPT);
 
@@ -214,7 +214,7 @@ export const onStartupPrompt = typedListener(EVENT.STARTUP_PROMPT);
 export const onStartupUnlocked = (handler: () => void): Promise<UnlistenFn> =>
   listenTyped(EVENT.STARTUP_UNLOCKED, () => handler());
 
-/** Base64 → `Uint8Array`, für `TerminalOutputEvent.data` (s. `crate::events`). */
+/** Base64 → `Uint8Array`, für `TerminalOutputEvent.data` (s. `crates/app-logic/src/events.rs`). */
 export function base64ToBytes(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
