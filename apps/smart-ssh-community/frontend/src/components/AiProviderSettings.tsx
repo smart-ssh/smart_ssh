@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { providerTypeLabel } from "../lib/providerTypeLabel";
 import {
@@ -16,6 +16,7 @@ import { SettingsActionSlotContext, SettingsSectionAction } from "./SettingsSect
 import { AddAiProviderDialog, type AddAiProviderResult } from "./AddAiProviderDialog";
 import { CARD_CLASS, FIELD_CLASS } from "./aiProviderFormStyles";
 import { commandErrorText } from "../api/errorCodes";
+import { listAiProviderKinds, subscribeFormSlots } from "../extensions/registry";
 import { OLLAMA_BASE_URL, OLLAMA_PLACEHOLDER_API_KEY } from "../lib/ollama";
 import {
   loadRedRiskAlwaysConfirm,
@@ -102,6 +103,7 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
     tRef.current = t;
   }, [t]);
   const [providers, setProviders] = useState<AiProviderConfigDto[]>([]);
+  const registeredKinds = useSyncExternalStore(subscribeFormSlots, listAiProviderKinds);
   const [error, setError] = useState<string | null>(null);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<AiProviderConfigDto | null>(null);
@@ -430,6 +432,12 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
           )}
           {providers.map((provider) => {
             const typeLabel = providerTypeLabel(t, provider.providerType, provider.extensionKind);
+            // A contributed kind the backend flags unavailable, or that has no
+            // frontend registration, can only be deleted.
+            const unavailable =
+              provider.providerType === "extension" &&
+              (!provider.available ||
+                !registeredKinds.some((k) => k.id === provider.extensionKind));
             const connection = provider.baseUrl
               ? `${t("aiProvider.typeLabel")}: ${typeLabel} · ${provider.baseUrl}`
               : `${t("aiProvider.typeLabel")}: ${typeLabel}`;
@@ -447,6 +455,9 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
                   <p className="truncate text-sm text-fg-subtle" title={connection}>
                     {connection}
                   </p>
+                  {unavailable && (
+                    <p className="text-xs text-warning-fg-soft">{t("aiProvider.unavailableNote")}</p>
+                  )}
                 </div>
                 <p className="truncate font-mono text-sm text-fg-muted" title={provider.model}>
                   {provider.model}
@@ -460,11 +471,11 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
                 </div>
                 <div className="flex shrink-0 flex-wrap justify-end gap-2">
                   {!provider.isActive && (
-                    <Button size="sm" onClick={() => handleSetActive(provider.id)}>
+                    <Button size="sm" disabled={unavailable} onClick={() => handleSetActive(provider.id)}>
                       {t("aiProvider.setActive")}
                     </Button>
                   )}
-                  <Button size="sm" onClick={() => setEditingProvider(provider)}>
+                  <Button size="sm" disabled={unavailable} onClick={() => setEditingProvider(provider)}>
                     <Icon name="edit" className="mr-1 inline align-text-bottom" />
                     {t("common.edit")}
                   </Button>

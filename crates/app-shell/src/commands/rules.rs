@@ -131,6 +131,14 @@ pub async fn explain_confirmation(
     .await)
 }
 
+/// Issue #1662, Spec 0002 (section 4): how `command` can be shown one independent
+/// command per line, from the filter engine's lexer. Read-only display data;
+/// `None` when the command cannot be laid out safely or is a single line.
+#[tauri::command]
+pub fn command_display_layout(command: String) -> Option<Vec<app_logic::dto::DisplayLineDto>> {
+    app_logic::dto::command_display_layout(&command)
+}
+
 /// Issue #1356, Spec 0011: rule suggestions for ONE segment of the pending
 /// `command` (index as in `SegmentCoverageDto.index`) in `scope`, with a
 /// segment verdict and a command verdict per suggestion, given the rules the

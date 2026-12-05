@@ -28,6 +28,7 @@ export type {
   ConnectAuthMethodKind,
   ConnectStep,
   ConnectStepRecord,
+  DisplayLineDto,
   ConnectionStatus,
   CoveringRuleDto,
   Decision,
@@ -122,6 +123,16 @@ export function supportsWebResearch(type: ProviderType, baseUrl?: string | null)
 // 8.3: "Base-URL-Feld nur bei generic_openai_compatible/ollama sichtbar").
 export function needsBaseUrl(type: ProviderType): boolean {
   return type === "generic_openai_compatible" || type === "ollama";
+}
+
+// Extra headers and attestation belong to the HTTP-based built-in kinds; a
+// kind contributed by the embedding application talks to its own backend.
+export function supportsExtraHeaders(type: ProviderType): boolean {
+  return type !== "extension";
+}
+
+export function supportsAttestation(type: ProviderType): boolean {
+  return type !== "extension";
 }
 
 // Spec 0072, B2/B3: `discover_models` funktioniert gegen alle vier

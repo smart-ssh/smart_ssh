@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { providerTypeLabel } from "../lib/providerTypeLabel";
 import { apiKeyFormatWarning } from "../lib/apiKeyFormat";
@@ -20,6 +20,8 @@ import {
   type ProviderType,
   type TestAiProviderCredentialsResult,
   needsBaseUrl,
+  supportsAttestation,
+  supportsExtraHeaders,
   supportsModelDiscovery,
   supportsWebResearch,
 } from "../api/types";
@@ -31,6 +33,10 @@ import {
   shouldAutoDiscover,
 } from "../lib/modelDiscoveryTrigger";
 import { CARD_CLASS, FIELD_CLASS } from "./aiProviderFormStyles";
+import { listAiProviderKinds, subscribeFormSlots } from "../extensions/registry";
+import type { AiProviderKindContribution } from "../extensions/registry";
+import { publishFeatureLocked } from "../extensions/featureLockedBus";
+import { useEntitlements } from "../extensions/useEntitlements";
 
 const PROVIDER_TYPES: ProviderType[] = [
   "openai",
@@ -38,6 +44,10 @@ const PROVIDER_TYPES: ProviderType[] = [
   "generic_openai_compatible",
   "ollama",
 ];
+
+/** Option value of a kind contributed by the embedding application; the
+ * built-in kinds use their `ProviderType` as value. */
+const EXTENSION_OPTION_PREFIX = "extension:";
 
 function emptyForm(): AiProviderConfigInput {
   return {
@@ -154,6 +164,79 @@ export function AddAiProviderDialog({
   const [credentialTestResult, setCredentialTestResult] =
     useState<TestAiProviderCredentialsResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const registeredKinds = useSyncExternalStore(subscribeFormSlots, listAiProviderKinds);
+  // Only gated kinds need the entitlements; without any, nothing is loaded.
+  const { entitlements } = useEntitlements(registeredKinds.some((k) => k.gate !== undefined));
+  // Whether the contributed kind's form reported valid settings (see
+  // `AiProviderKindFormProps.onChange`); defaults count as valid.
+  const [extensionSettingsValid, setExtensionSettingsValid] = useState(true);
+  const isExtension = form.providerType === "extension";
+  const extensionKind: AiProviderKindContribution | undefined = isExtension
+    ? registeredKinds.find((k) => k.id === form.extensionKind)
+    : undefined;
+  // The key field exists for every built-in kind and for contributed kinds
+  // that declare a credential.
+  const showApiKey = !isExtension || extensionKind?.needsCredential === true;
+  // The contributed kinds the gate leaves visible.
+  const offeredKinds = registeredKinds.filter((k) => {
+    if (!k.gate) return true;
+    return entitlements !== null && k.gate(entitlements) !== "hidden";
+  });
+
+  // Editing a contributed config offers only its own kind (regardless of the
+  // gate); editing a built-in config offers the built-in kinds only. Adding
+  // offers the built-in kinds followed by the visible contributed ones.
+  const typeOptions = editing
+    ? isExtension
+      ? registeredKinds
+          .filter((k) => k.id === form.extensionKind)
+          .map((kind) => ({ value: `${EXTENSION_OPTION_PREFIX}${kind.id}`, label: kind.label }))
+      : PROVIDER_TYPES.map((type) => ({ value: type as string, label: providerTypeLabel(t, type, null) }))
+    : [
+        ...PROVIDER_TYPES.map((type) => ({ value: type as string, label: providerTypeLabel(t, type, null) })),
+        ...offeredKinds.map((kind) => ({ value: `${EXTENSION_OPTION_PREFIX}${kind.id}`, label: kind.label })),
+      ];
+
+  const handleTypeChange = (value: string) => {
+    setCredentialTestResult(null);
+    setModelsAuthFailed(false);
+    if (value.startsWith(EXTENSION_OPTION_PREFIX)) {
+      const kind = registeredKinds.find((k) => k.id === value.slice(EXTENSION_OPTION_PREFIX.length));
+      if (!kind) return;
+      const verdict = kind.gate && entitlements ? kind.gate(entitlements) : "open";
+      if (typeof verdict === "object") {
+        // Locked: explain instead of showing the form; the selection stays.
+        publishFeatureLocked(verdict.locked);
+        return;
+      }
+      setExtensionSettingsValid(true);
+      setForm({
+        ...form,
+        providerType: "extension",
+        extensionKind: kind.id,
+        extensionSettings: kind.defaultSettings,
+        baseUrl: null,
+        apiKey: "",
+        extraHeaders: [],
+        attestationUrl: null,
+      });
+      return;
+    }
+    const nextType = value as ProviderType;
+    setForm({
+      ...form,
+      providerType: nextType,
+      extensionKind: null,
+      extensionSettings: null,
+      // Spec 0069, Teil B5: Base-URL bei Wechsel zu Ollama
+      // vorbelegen, wenn sie noch leer ist — sichtbar,
+      // änderbar, nie ein bereits eingegebener Wert
+      // überschrieben.
+      baseUrl:
+        nextType === "ollama" && !form.baseUrl?.trim() ? OLLAMA_BASE_URL : form.baseUrl,
+    });
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -301,7 +384,11 @@ export function AddAiProviderDialog({
           <Button
             type="submit"
             variant="primary"
-            disabled={submitting || (form.maxTokensOverride !== null && form.maxTokensOverride <= 0)}
+            disabled={
+              submitting ||
+              (form.maxTokensOverride !== null && form.maxTokensOverride <= 0) ||
+              (isExtension && (extensionKind === undefined || !extensionSettingsValid))
+            }
           >
             {editing
               ? submitting
@@ -321,35 +408,19 @@ export function AddAiProviderDialog({
           </p>
         )}
         <section className={`${CARD_CLASS} space-y-3`}>
-          <Field label={t("aiProvider.type")}>
+          <Field label={t("aiProvider.type")} help={extensionKind?.description}>
             {(control) => (
             <select
               {...control}
               ref={typeSelectRef}
-              value={form.providerType}
+              value={isExtension ? `${EXTENSION_OPTION_PREFIX}${form.extensionKind}` : form.providerType}
               disabled={editing}
-              onChange={(e) => {
-                const nextType = e.target.value as ProviderType;
-                setForm({
-                  ...form,
-                  providerType: nextType,
-                  // Spec 0069, Teil B5: Base-URL bei Wechsel zu Ollama
-                  // vorbelegen, wenn sie noch leer ist — sichtbar,
-                  // änderbar, nie ein bereits eingegebener Wert
-                  // überschrieben.
-                  baseUrl:
-                    nextType === "ollama" && !form.baseUrl?.trim()
-                      ? OLLAMA_BASE_URL
-                      : form.baseUrl,
-                });
-                setCredentialTestResult(null);
-                setModelsAuthFailed(false);
-              }}
+              onChange={(e) => handleTypeChange(e.target.value)}
               className={`w-full ${FIELD_CLASS}`}
             >
-              {PROVIDER_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {providerTypeLabel(t, type, null)}
+              {typeOptions.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
                 </option>
               ))}
             </select>
@@ -470,6 +541,18 @@ export function AddAiProviderDialog({
             </Field>
           )}
 
+          {extensionKind && (
+            <extensionKind.SettingsForm
+              settings={form.extensionSettings}
+              editing={editing}
+              onChange={(settings, valid) => {
+                setForm((prev) => ({ ...prev, extensionSettings: settings }));
+                setExtensionSettingsValid(valid);
+              }}
+            />
+          )}
+
+          {showApiKey && (
           <Field
             label={
               <>
@@ -506,6 +589,7 @@ export function AddAiProviderDialog({
             />
             )}
           </Field>
+          )}
           {/* Issue #326: eigener Zustand für `AI_AUTH_FAILED` aus der
            * Modellsuche, im selben roten Stil wie das Ergebnis von
            * "Zugangsdaten testen" — nicht der generische Discovery-Hinweis. */}
@@ -555,7 +639,7 @@ export function AddAiProviderDialog({
                 // Spec 0069, Teil B5: bei Ollama ist ein leerer Key kein
                 // Grund zu sperren — "Zugangsdaten testen" ist ohne Key
                 // freigegeben.
-                (!editing && form.providerType !== "ollama" && !form.apiKey.trim()) ||
+                (!editing && showApiKey && form.providerType !== "ollama" && !form.apiKey.trim()) ||
                 (needsBaseUrl(form.providerType) && !form.baseUrl?.trim())
               }
               
@@ -643,6 +727,7 @@ export function AddAiProviderDialog({
 
             {showAdvanced && (
               <div className="mt-3 space-y-3 rounded-md border border-surface-raised bg-surface-sunken/30 p-3">
+                {supportsExtraHeaders(form.providerType) && (
                 <div>
                   <p className="text-sm text-fg-muted">{t("aiProvider.extraHeadersLabel")}</p>
                   <p className="mt-0.5 text-xs text-fg-subtle">{t("aiProvider.extraHeadersHint")}</p>
@@ -682,7 +767,9 @@ export function AddAiProviderDialog({
                     {t("aiProvider.extraHeaderAdd")}
                   </Button>
                 </div>
+                )}
 
+                {supportsAttestation(form.providerType) && (
                 <Field label={t("aiProvider.attestationUrlLabel")}>
                   {(control) => (
                   <input
@@ -698,6 +785,7 @@ export function AddAiProviderDialog({
                   />
                   )}
                 </Field>
+                )}
 
                 {/* Spec 0065, Teil 4: optionaler max_tokens-Override, Default
                  * "Automatisch" (leer). Serverseitig nochmals validiert
