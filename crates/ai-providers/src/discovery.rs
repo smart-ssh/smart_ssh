@@ -41,8 +41,7 @@ struct ModelEntry {
 /// Fall — B3 verlangt nur die Default-Override-Eigenschaft, keine
 /// Deduplizierung von Nutzereingaben untereinander).
 ///
-/// Spec-Reviewer-Fund (Review dieses Schritts): `reqwest`s `.header(...)`
-/// markiert einen Wert nur über `bearer_auth(...)` als „sensitive" (kein
+/// `reqwest`s `.header(...)` markiert einen Wert nur über `bearer_auth(...)` als „sensitive" (kein
 /// Klartext in `Debug`-Ausgaben, keine HTTP/2-HPACK-Indizierung). Ein
 /// simpler `String` verliert diese Markierung. `sensitive_header_value`
 /// stellt sie für die beiden hier bekannten Auth-Header (`authorization`,
@@ -109,10 +108,7 @@ fn sensitive_header_value(value: &str) -> Option<reqwest::header::HeaderValue> {
 /// dortiger Ausgangslage-Abschnitt). `base_url` ohne abschließenden Slash
 /// erwartet, wie bei [`crate::OpenAiCompatibleProvider`].
 ///
-/// Spec-Reviewer-Fund (Review dieses Schritts, gemessen statt angenommen —
-/// `curl -o /dev/null -w '%{http_code}' https://api.anthropic.com/models`
-/// → 404, `.../v1/models` → 401 bei fehlendem Key, also der richtige
-/// Endpunkt): Anthropics `base_url` (`DEFAULT_ANTHROPIC_BASE_URL` in
+/// Anthropics `base_url` (`DEFAULT_ANTHROPIC_BASE_URL` in
 /// `app-shell::ai_provider_factory`, ebenso ein selbst eingetragener Wert)
 /// enthält — anders als bei der OpenAI-Familie — **kein** `/v1`-Präfix; der
 /// Chat-Pfad hängt es deshalb selbst an (`crate::anthropic`s
@@ -199,13 +195,9 @@ async fn discover_models_within(
     extra_headers: &[(String, String)],
     timeout: std::time::Duration,
 ) -> Result<Vec<String>, AiError> {
-    // Spec-Reviewer-Fund (Spec 0049, Review von Fund 2): dieser Pfad
-    // (der "Modelle laden"-Button im Formular) ist genau die Stelle, an
-    // der ein Tester einen frisch eingefügten, falschen/untrimmten API-Key
-    // oder Modellnamen zuerst bemerkt — Fund 2 nennt "Modell nicht
-    // gefunden" ausdrücklich als abzudeckenden Fall. War zunächst
-    // übersehen worden: nur `anthropic.rs`/`openai_compatible.rs`s
-    // Chat-Pfad hatte die neuen Log-Aufrufe, dieser Discovery-Pfad nicht.
+    // Spec 0049, Fund 2: dieser Pfad (der "Modelle laden"-Button im
+    // Formular) ist die Stelle, an der ein falscher/untrimmter API-Key oder
+    // Modellname zuerst auffällt, und loggt deshalb wie die Chat-Pfade.
     // Issue #1637: an extension config never reaches an HTTP endpoint from
     // here; callers answer "not supported" or ask the kind instead.
     if provider_type == ProviderType::Extension {
@@ -220,8 +212,7 @@ async fn discover_models_within(
 
     let client = crate::sse::new_client()?;
     let base_url = base_url.trim_end_matches('/');
-    // Spec-Reviewer-Fund (Review dieses Schritts): Anthropics `base_url`
-    // trägt kein `/v1`-Präfix (s. Doc-Kommentar von `discover_models`) — nur
+    // Anthropics `base_url` trägt kein `/v1`-Präfix (s. Doc-Kommentar von `discover_models`) — nur
     // hier ergänzt, nicht für die OpenAI-Familie, deren `base_url`
     // (`DEFAULT_OPENAI_BASE_URL`/eine selbst eingetragene) es bereits
     // enthält.
@@ -288,10 +279,9 @@ mod tests {
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-    /// Spec-Reviewer-Fund (Review dieses Schritts): `wiremock`s eingebaute
-    /// Matcher können nur Anwesenheit/Wert eines Headers prüfen, nicht
-    /// dessen **Abwesenheit** — ohne diesen Matcher hätte B-T1 auch dann
-    /// noch grün gemeldet, wenn `discover_models` versehentlich sowohl
+    /// `wiremock`s eingebaute Matcher können nur Anwesenheit/Wert eines
+    /// Headers prüfen, nicht dessen **Abwesenheit** — ohne diesen Matcher
+    /// bliebe B-T1 auch dann grün, wenn `discover_models` versehentlich sowohl
     /// `x-api-key` als auch `authorization` gesendet hätte (`wiremock`
     /// ignoriert unbekannte zusätzliche Header stillschweigend).
     struct HeaderAbsent(&'static str);
@@ -302,13 +292,10 @@ mod tests {
         }
     }
 
-    /// Spec-Reviewer-Fund (Review dieses Schritts): der API-Key muss als
-    /// `sensitive` markiert werden (kein Klartext in `Debug`-Ausgaben, keine
-    /// HTTP/2-HPACK-Indizierung) — genau das, was `reqwest::bearer_auth`
-    /// bisher lieferte und ein einfacher `String` über `.header(name,
-    /// value)` nicht mehr tut. *Gegenbeweis:* vor Einführung von
-    /// `set_sensitive(true)` lieferte diese Funktion einen `HeaderValue`
-    /// mit `is_sensitive() == false`, dieser Test schlug fehl.
+    /// Der API-Key muss als `sensitive` markiert werden (kein Klartext in
+    /// `Debug`-Ausgaben, keine HTTP/2-HPACK-Indizierung) — genau das, was
+    /// `reqwest::bearer_auth` liefert und ein einfacher `String` über
+    /// `.header(name, value)` nicht tut.
     #[test]
     fn test_sensitive_header_value_marks_the_value_as_sensitive() {
         let value = sensitive_header_value("sk-ant-real-secret-key").expect("gültige Bytes");
@@ -322,8 +309,7 @@ mod tests {
         assert!(sensitive_header_value("sk-ant-\ninjected").is_none());
     }
 
-    /// Spec-Reviewer-Fund (Review dieses Schritts): `effective_headers`
-    /// dedupliziert bewusst nur gegen die ursprünglichen Default-Einträge,
+    /// `effective_headers` dedupliziert bewusst nur gegen die ursprünglichen Default-Einträge,
     /// nicht `extra_headers` untereinander — B3 verlangt nur, dass ein
     /// Nutzer-Header einen gleichnamigen Default ersetzt, nicht dass zwei
     /// vom Nutzer selbst doppelt eingetragene Header zu einem
@@ -520,7 +506,7 @@ mod tests {
     /// Spec 0072, B-T1: Anthropic bekommt `x-api-key` +
     /// `anthropic-version`, **kein** `authorization`, unter `/v1/models`
     /// (nicht dem bloßen `/models`, das die OpenAI-Familie nutzt — s.
-    /// Spec-Reviewer-Fund/Doc-Kommentar an [`discover_models`]).
+    /// Doc-Kommentar an [`discover_models`]).
     /// *Gegenbeweis:* gegen den Stand vor `effective_headers`/
     /// `ProviderType`-Parameter schlug dieser Test fehl, weil
     /// `discover_models` unbedingt `bearer_auth` setzte und `/models` ohne
@@ -554,12 +540,12 @@ mod tests {
     /// Spec 0072, B-T3 (Backend-Teil): `ProviderType::Anthropic` läuft über
     /// denselben Code-Pfad wie die OpenAI-kompatible Familie, nur mit
     /// anderen Headern — kein separater "Anthropic wird abgelehnt"-Zweig
-    /// mehr in `discover_models` selbst. Der frühere Ablehnungs-Zweig lebt
-    /// nur noch im aufrufenden `app-shell`-Command
+    /// mehr in `discover_models` selbst. Eine Ablehnung gibt es nur im
+    /// aufrufenden `app-shell`-Command
     /// (`crates::app_shell::commands::discover_models`) als Verteidigung-
     /// in-der-Tiefe für eine künftige, noch unbekannte fünfte
-    /// `ProviderType`-Variante — dafür existiert dort (noch) kein eigener
-    /// Test, s. Spec-Reviewer-Fund (Review dieses Schritts).
+    /// `ProviderType`-Variante — dafür existiert dort kein eigener
+    /// Test.
     #[tokio::test]
     async fn test_discover_models_anthropic_401_yields_authentication_failed() {
         let server = MockServer::start().await;
@@ -646,13 +632,11 @@ mod tests {
         assert!(matches!(result, Err(AiError::ProviderUnavailable(_))));
     }
 
-    // --- Spec-Reviewer-Fund (Spec 0049, Review von Fund 2) -----------------
+    // --- Spec 0049, Fund 2: Logging auf dem Discovery-Pfad -----------------
     //
-    // `request_logging::error_logging_tests` beweist bereits, dass die
-    // Log-Funktionen selbst korrekt redigieren — was hier fehlte (und die
-    // ursprüngliche Fund-2-Umsetzung in diesem Modul überhaupt verpasst
-    // hatte) ist ein Beweis, dass `discover_models` sie auf dem echten
-    // 401-Antwortpfad tatsächlich AUFRUFT. Nutzt `crate::test_support`
+    // `request_logging::error_logging_tests` beweist, dass die
+    // Log-Funktionen selbst korrekt redigieren; hier wird bewiesen, dass
+    // `discover_models` sie auf dem echten 401-Antwortpfad tatsächlich aufruft. Nutzt `crate::test_support`
     // (nicht ein zweites, eigenes `set_global_default` — zwei globale
     // Test-Subscriber im selben Testbinary lassen sich nicht beide
     // installieren, der zweite Aufruf schlägt still fehl und die Tests

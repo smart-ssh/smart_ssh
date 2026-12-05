@@ -43,10 +43,9 @@ use ssh_manager_core::ai::AiUsage;
 /// kleinem Kontext) — dafür existiert `max_tokens_override`
 /// (Spec 0065, Teil 4).
 ///
-/// Spec-reviewer-Fund (ERHÖHT, Review dieses Schritts): die Klarstellung
-/// ist wörtlich auf "Endpunkte außer der offiziellen OpenAI-API" begrenzt
-/// — dieser Wert wird deshalb NUR noch im frühen Rückgabe-Zweig für einen
-/// Nicht-OpenAI-`base_url` verwendet. Der unabhängige Unbekannt-Fallback
+/// Die Spec-Klarstellung gilt wörtlich nur für "Endpunkte außer der
+/// offiziellen OpenAI-API" — dieser Wert wird deshalb nur im frühen
+/// Rückgabe-Zweig für einen Nicht-OpenAI-`base_url` verwendet. Der unabhängige Unbekannt-Fallback
 /// FÜR die offizielle API (ein Modellname, der zu keinem der bekannten
 /// Muster passt) bleibt [`OPENAI_COMPATIBLE_OFFICIAL_API_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS`]
 /// unverändert bei 4096 — für den lässt Spec 0080 keine Anhebung zu, und
@@ -58,9 +57,8 @@ pub(crate) const OPENAI_COMPATIBLE_NON_OPENAI_ENDPOINT_UNKNOWN_MODEL_MAX_OUTPUT_
 /// Unbekannter Modellname AN DER OFFIZIELLEN OpenAI-API (kein Muster unten
 /// passt) — bewusst eine EIGENE, von
 /// [`OPENAI_COMPATIBLE_NON_OPENAI_ENDPOINT_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS`]
-/// getrennte Konstante seit Spec 0080 (s. deren Doc-Kommentar): vor Spec
-/// 0080 teilten sich beide Fälle denselben Wert (4096), Spec 0080 §8 hebt
-/// aber ausdrücklich nur den Nicht-OpenAI-Fall an.
+/// getrennte Konstante (s. deren Doc-Kommentar): Spec 0080 §8 hebt
+/// ausdrücklich nur den Nicht-OpenAI-Fall an.
 pub(crate) const OPENAI_COMPATIBLE_OFFICIAL_API_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS: u32 = 4_096;
 
 /// Modellabhängiges Output-Maximum (Spec 0065, Teil 1) — nur für die
@@ -73,14 +71,10 @@ pub(crate) const OPENAI_COMPATIBLE_OFFICIAL_API_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS:
 /// `gpt-3.5`/klassisches `gpt-4`(-turbo)/`gpt-4o`/`gpt-4.1` sind kleiner,
 /// namentlich bekannte Ausnahmen mit ihrem jeweils dokumentierten Wert.
 ///
-/// Spec-reviewer-Fund (ERHÖHT, Review dieses Schritts): die Fallback-
-/// Richtung war invertiert — ein UNBEKANNTER Modellname (klassisches
-/// `gpt-4`, `o1`, `o3`, jedes künftige Namensschema) landete im `else`-
-/// Zweig und bekam den GRÖSSTEN Wert (128K) statt des in Spec 0065 §1
-/// verlangten konservativen Fallbacks ("kein 400 wegen ‚über dem
-/// Maximum'"). Jetzt umgekehrt: nur EXPLIZIT als aktuelle Generation
-/// bekannte Namen bekommen 128K, alles andere (inkl. unbekannt) fällt auf
-/// den konservativen Wert zurück.
+/// Fallback-Richtung (Spec 0065 §1, "kein 400 wegen ‚über dem Maximum'"):
+/// nur EXPLIZIT als aktuelle Generation bekannte Namen bekommen 128K,
+/// alles andere (inkl. unbekannter Namen) fällt auf den konservativen Wert
+/// zurück.
 pub(crate) fn openai_compatible_model_max_output_tokens(base_url: &str, model: &str) -> u32 {
     if !base_url.contains("api.openai.com") {
         return OPENAI_COMPATIBLE_NON_OPENAI_ENDPOINT_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS;
@@ -114,8 +108,7 @@ pub(crate) fn openai_compatible_model_max_output_tokens(base_url: &str, model: &
 /// Standardwert für den Haupt-Chat (Spec 0065, Teil 1) — analog zu
 /// `crate::anthropic::anthropic_default_max_tokens`s Begründung: BEWUSST
 /// kleiner als das Modell-Maximum, sonst hat der einmalige Retry aus Teil 3
-/// keinen Spielraum zum Verdoppeln mehr (spec-reviewer-Fund, ERHÖHT, Review
-/// dieses Schritts — beide waren in einer früheren Fassung identisch).
+/// keinen Spielraum zum Verdoppeln mehr.
 pub(crate) fn openai_compatible_default_max_tokens(base_url: &str, model: &str) -> u32 {
     let max = openai_compatible_model_max_output_tokens(base_url, model);
     match max {
@@ -124,12 +117,9 @@ pub(crate) fn openai_compatible_default_max_tokens(base_url: &str, model: &str) 
     }
 }
 
-/// Spec-reviewer-Fund (ERHÖHT, Review dieses Schritts): die OpenAI-
-/// Reasoning-Modelle (o1/o3/o4-Serie, gpt-5.x) lehnen das klassische
-/// `max_tokens`-Feld mit einem 400 ab und verlangen stattdessen
-/// `max_completion_tokens` — dieser Provider setzte vor Spec 0065
-/// überhaupt kein `max_tokens`, das ist also eine echte Regression, die
-/// dieser Fix schließt. Nur für die offizielle OpenAI-API ausgewertet
+/// Die OpenAI-Reasoning-Modelle (o1/o3/o4-Serie, gpt-5.x) lehnen das
+/// klassische `max_tokens`-Feld mit einem 400 ab und verlangen stattdessen
+/// `max_completion_tokens`. Nur für die offizielle OpenAI-API ausgewertet
 /// (`model` ist bei einem generischen Gateway frei wählbar und ein
 /// Gateway kann denselben Modellnamen unter dem klassischen Feld
 /// erwarten).
@@ -240,8 +230,7 @@ pub(crate) async fn connect_and_stream(
         body.as_object_mut().map(|o| o.remove("stream_options"));
         dropped_stream_options = true;
     }
-    // Spec-Reviewer-Fund (Spec 0049, Review von Fund 2): nicht nur der
-    // API-Key, auch jeder `extra_headers`-Wert (Spec 0025, Abschnitt 3 —
+    // Nicht nur der API-Key, auch jeder `extra_headers`-Wert (Spec 0025, Abschnitt 3 —
     // dort trägt ein Nutzer z. B. ein zweites Gateway-Auth-Token ein) muss
     // in den neuen Fehler-Logzeilen redigiert werden.
     let secrets: Vec<&str> = std::iter::once(api_key.as_str())
@@ -541,13 +530,11 @@ impl OpenAiStreamState {
         // separat als `AiError::NetworkError` sichtbar), keine "Antwort war
         // zu lang"-Situation.
         let finish_reason_is_length = self.finish_reason.as_deref() == Some("length");
-        // Spec-reviewer-Fund (ERHÖHT, Review dieses Schritts): ALLOWLIST
-        // statt Denylist für die Sicherheits-Entscheidung (Tool-Call
-        // freigeben oder verwerfen) — analog zu `crate::anthropic`s
-        // identischem Fix. Ein Gateway/Proxy, das `finish_reason` anders
-        // schreibt (`"Length"`, `"MAX_TOKENS"`) oder gar keins liefert,
-        // hätte mit der alten `== "length"`-Prüfung einen abgeschnittenen
-        // Tool-Call fälschlich als vollständig durchgelassen. Nur `"stop"`/
+        // ALLOWLIST statt Denylist für die Sicherheits-Entscheidung
+        // (Tool-Call freigeben oder verwerfen) — wie in `crate::anthropic`.
+        // Ein Gateway/Proxy, das `finish_reason` anders schreibt
+        // (`"Length"`, `"MAX_TOKENS"`) oder gar keins liefert, darf einen
+        // abgeschnittenen Tool-Call nicht als vollständig durchlassen. Nur `"stop"`/
         // `"tool_calls"` (OpenAIs dokumentierte Erfolgs-Werte) gelten als
         // vollständig — `finish_reason_is_length` bleibt separat für den
         // rein informativen `TextTruncated`-UI-Hinweis (kein

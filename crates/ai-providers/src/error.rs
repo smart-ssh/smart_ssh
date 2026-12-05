@@ -323,8 +323,7 @@ pub(crate) fn map_transport_error(err: &reqwest::Error) -> AiError {
         return AiError::LocalProviderUnreachable(err.to_string());
     }
     if err.is_timeout() {
-        // spec-reviewer-Fund (Review dieses Schritts): `err.is_timeout()`
-        // meldet nur "es gab einen Timeout", nicht welche Frist griff —
+        // `err.is_timeout()` meldet nur "es gab einen Timeout", nicht welche Frist griff —
         // `reqwest::Client` bekommt in diesem Projekt aktuell nirgends ein
         // eigenes `.timeout(...)` (s. `crate::sse::build_http_client`, nur
         // `tcp_keepalive`), dieser Zweig ist also nur eine Absicherung für
@@ -341,13 +340,11 @@ pub(crate) fn map_transport_error(err: &reqwest::Error) -> AiError {
     AiError::NetworkError(err.to_string())
 }
 
-/// Spec 0069, Teil A2: eine Konstruktor-Funktion statt der fünf bisherigen
-/// Kopien derselben `format!("Keine Antwort vom KI-Provider seit über {}
-/// Sekunden", ...)`-Konstruktion (`anthropic.rs` ×2, `openai_compatible.rs`
-/// ×2, `discovery.rs::send_get`) — der `Display`-Text von
-/// `AiError::Timeout` ist bereits wörtlich identisch (s. dessen Doc-
-/// Kommentar/Test in `core::ai::types`), diese Funktion baut nur noch den
-/// Wert selbst.
+/// Spec 0069, Teil A2: die eine Konstruktor-Funktion für
+/// `AiError::Timeout` ("Keine Antwort vom KI-Provider seit über {} Sekunden"),
+/// genutzt von allen Providern und `discovery.rs::send_get`. Der
+/// `Display`-Text steht in `AiError::Timeout` selbst (s. dessen Doc-
+/// Kommentar/Test in `core::ai::types`), diese Funktion baut nur den Wert.
 pub(crate) fn timeout_error(timeout: std::time::Duration) -> AiError {
     AiError::Timeout {
         secs: timeout.as_secs(),
@@ -613,9 +610,7 @@ mod map_http_status_tests {
     }
 
     /// X3: ein sehr großer Body darf `ProviderErrorInfo::is_model_not_found_structured` nicht
-    /// zum Absturz bringen. Spec-Reviewer-Fund (Review dieses Schritts,
-    /// „gemessen statt angenommen"): anders als eine frühere Fassung dieses
-    /// Kommentars behauptete, gibt es auf dem Lesepfad
+    /// zum Absturz bringen. Auf dem Lesepfad gibt es
     /// (`crate::sse::read_error_body_with_timeout`) **keinen** Byte-Cap,
     /// nur einen Zeit-Timeout (`tokio::time::timeout` um `response.text()`)
     /// — ein Provider/Proxy, der einen sehr großen Fehlerbody schnell genug

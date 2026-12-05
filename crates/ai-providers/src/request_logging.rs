@@ -34,10 +34,7 @@ fn truncate_logged_body(redacted: &str) -> String {
     }
     // Der Hinweis zählt zu den 512 Zeichen, statt sie zu überschreiten:
     // A1.5 sagt „auf höchstens 512 Zeichen gekürzt" über das, was im Log
-    // steht. spec-reviewer-Fund (Runde 1): vorher wurde er angehängt, das
-    // Feld war damit ~549 Zeichen lang und der Test las die Grenze
-    // stillschweigend als „512 Zeichen des Körpers" statt als „512 Zeichen
-    // im Feld". Lieber etwas weniger Körper als eine Grenze, die nicht die
+    // steht (nicht: 512 Zeichen des Körpers plus Hinweis). Lieber etwas weniger Körper als eine Grenze, die nicht die
     // ist, die in der Spec steht.
     let head: String = redacted
         .chars()
@@ -52,7 +49,7 @@ const TRUNCATION_MARKER: &str = "… (gekürzt, vollständig nur auf debug)";
 /// Der Marker muss in die Grenze passen, sonst unterläuft die Subtraktion in
 /// [`truncate_logged_body`] — im Release-Bau ein Wrap auf einen riesigen
 /// Wert, und das auf einem Fehlerpfad. Zur **Übersetzungszeit** geprüft, nicht
-/// per Test (spec-reviewer-Fund, Runde 2): so ist der Fall nicht bloß
+/// per Test: so ist der Fall nicht bloß
 /// entdeckbar, sondern nicht baubar. `len()` (Bytes) statt `chars().count()`
 /// ist hier die strengere Schranke und in einem `const` auswertbar.
 const _: () = assert!(TRUNCATION_MARKER.len() < MAX_LOGGED_BODY_LEN);
@@ -290,7 +287,7 @@ pub(crate) fn log_openai_round_summary(request_id: Uuid, text_len: usize, reason
 /// Enum-/String-Wert des Providers.
 ///
 /// `provider`: fester String je Aufrufer (`"anthropic"`/
-/// `"openai_compatible"`) — spec-reviewer-Fund (Follow-up-Review): beide
+/// `"openai_compatible"`): beide
 /// Provider melden unter demselben Feldnamen `stop_reason`, ohne diese
 /// Markierung ließe sich beim Log-Triagieren nicht erkennen, welches
 /// Vokabular gilt (`end_turn` vs. `stop`).
@@ -412,9 +409,9 @@ pub(crate) fn log_tool_call_parse_error(
     );
 }
 
-/// Spec 0049, Fund 2: bislang wurde nur die ausgehende Anfrage geloggt
-/// (`log_outgoing_context` oben), nie die **Fehlerantwort** des Providers
-/// — bei der Diagnose eines Tester-Problems musste geraten werden. Ergänzt
+/// Spec 0049, Fund 2: loggt die **Fehlerantwort** des Providers (die
+/// ausgehende Anfrage loggt `log_outgoing_context` oben), damit die
+/// Diagnose eines Tester-Problems nicht raten muss. Ergänzt
 /// die verständliche UI-Meldung (Spec 0047, Fund D2), ersetzt sie nicht.
 ///
 /// Für einen nicht-erfolgreichen HTTP-Status, **bevor** `body` von
@@ -437,9 +434,7 @@ pub(crate) fn log_tool_call_parse_error(
 /// Secrets"-Regel wie bei
 /// `app_logic::orchestration::action_exec::log_command_execution`.
 ///
-/// Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): ursprünglich
-/// nahm diese Funktion nur den API-Key entgegen — `extra_headers`-Werte
-/// blieben ungeprüft.
+/// `secrets` enthält den API-Key und alle `extra_headers`-Werte.
 pub(crate) fn log_provider_error_response(
     request_id: Uuid,
     status: u16,
@@ -571,14 +566,11 @@ pub(crate) fn log_provider_rate_limited_retry(
 /// Fehler (Verbindungsaufbau, Timeout, TLS, ...) — hier existiert kein
 /// HTTP-Status/Response-Body, nur die über `Display` lesbare Fehlermeldung.
 ///
-/// Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): der ursprüngliche
-/// Doc-Kommentar behauptete, diese Meldung könne "nie den API-Key
-/// enthalten" — das galt zwar für den API-Key selbst (der nie Teil einer
-/// URL ist), aber `reqwest::Error`s `Display` hängt bei einem
+/// Die Meldung kann Secrets enthalten: `reqwest::Error`s `Display` hängt bei einem
 /// Verbindungsfehler die Ziel-URL an, und `base_url` ist ein vom Nutzer
 /// editierbares Feld (Spec 0049, Fund 1 trimmt es explizit) — ein Nutzer
 /// könnte dort z. B. `https://user:token@proxy.intern/v1` eintragen, dessen
-/// Userinfo dann unredigiert im Log gelandet wäre. Dieselben `secrets` wie
+/// Userinfo sonst unredigiert im Log landete. Dieselben `secrets` wie
 /// bei [`log_provider_error_response`] werden deshalb auch hier angewendet.
 ///
 /// Spec 0094, A1.7: Das `Display` eines `AiError` kann Inhalt tragen
@@ -705,7 +697,7 @@ mod error_logging_tests {
         );
     }
 
-    /// Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): `extra_headers`
+    /// `extra_headers`
     /// (Spec 0025, Abschnitt 3) können ein zweites Auth-Token tragen, nicht
     /// nur den API-Key — muss ebenfalls redigiert werden, wenn es als
     /// zusätzliches Secret übergeben wird.
@@ -737,9 +729,8 @@ mod error_logging_tests {
     }
 
     /// Spec 0094, A1.7: Der Code bleibt ab `warn`, die Fehlermeldung wandert
-    /// auf `debug`. Vor Spec 0094 stand beides auf `warn`; dieser Test prüfte
-    /// nur, dass beides *irgendwo* im Mitschnitt vorkommt, und hätte die
-    /// Verschiebung nicht bemerkt — deshalb jetzt je Level getrennt.
+    /// auf `debug`. Der Test prüft je Level getrennt, nicht nur dass beides
+    /// *irgendwo* im Mitschnitt vorkommt.
     #[test]
     fn test_provider_transport_error_logs_code_at_warn_and_the_message_only_at_debug() {
         install_test_subscriber_once();
@@ -1059,7 +1050,7 @@ mod error_logging_tests {
         // sicher, und dann steht die Grenze auf dem Zeichen. `<=` allein
         // bliebe auch grün, wenn die Kürzung viel zu früh zuschlüge — und
         // Übertruncation nimmt genau die Diagnoseinformation weg, für die
-        // A1.5 die Ausnahme überhaupt macht (spec-reviewer-Fund, Runde 2).
+        // A1.5 die Ausnahme überhaupt macht.
         assert_eq!(
             logged_body.chars().count(),
             MAX_LOGGED_BODY_LEN,
@@ -1111,8 +1102,7 @@ mod error_logging_tests {
         );
     }
 
-    /// Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): `reqwest`s
-    /// `Display` für einen Transport-Fehler hängt die Ziel-URL an — steht
+    /// `reqwest`s `Display` für einen Transport-Fehler hängt die Ziel-URL an — steht
     /// dort (weil der Nutzer sie z. B. mit eingebetteter Proxy-Auth als
     /// `base_url` eingetragen hat) ein Secret drin, muss auch das hier
     /// redigiert werden, nicht nur beim HTTP-Fehler-Body.

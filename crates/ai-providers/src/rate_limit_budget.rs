@@ -55,15 +55,13 @@ struct Counter {
     reset_at: Option<Instant>,
     /// Wann diese Antwort (irgendeine, nicht nur eine mit neuen Werten für
     /// GENAU diesen Zähler) zuletzt verarbeitet wurde — s. [`Counter::
-    /// is_stale`]. Follow-up-Fix (2. spec-reviewer-Runde) für eine
-    /// Fail-open-Lücke im ursprünglichen `is_stale`: ohne diesen
-    /// Zeitstempel wurde jeder Zähler mit verstrichenem `reset_at` als
-    /// "veraltet, kein Warten" gewertet — auch wenn die GERADE
+    /// is_stale`]. Ohne diesen Zeitstempel würde jeder Zähler mit
+    /// verstrichenem `reset_at` als "veraltet, kein Warten" gewertet — auch wenn die GERADE
     /// eingetroffene Antwort ein frisches `remaining: 0` meldete, aber
     /// (z. B. wegen Uhren-Versatz) keinen brauchbaren `-reset`-Header
     /// mitschickte, sodass der alte, inzwischen verstrichene `reset_at`
-    /// stehen blieb. Das drosselte dann gar nicht mehr, obwohl das
-    /// Restbudget nachweislich 0 war.
+    /// stehen bliebe. Das drosselte dann gar nicht mehr, obwohl das
+    /// Restbudget nachweislich 0 war (Fail-open).
     last_updated: Option<Instant>,
 }
 
@@ -103,7 +101,7 @@ impl Counter {
     /// Vorab-Schätzungs-Pfad in [`ProviderBudgetGuard::wait_duration`]
     /// genutzt, damit beide Pfade konsistent "keine verlässlichen Daten"
     /// statt eines unnötigen [`MAX_PROACTIVE_WAIT`]-Warten aus veralteten
-    /// Zahlen ableiten (spec-reviewer Fund, Spec 0061 Follow-up).
+    /// Zahlen ableiten (Spec 0061).
     fn is_stale(&self, now: Instant) -> bool {
         match (self.reset_at, self.last_updated) {
             // Veraltet nur, wenn der Reset verstrichen ist UND seither
@@ -472,7 +470,7 @@ mod tests {
         );
     }
 
-    /// Regression für den spec-reviewer-Fund (Spec 0061 Follow-up):
+    /// Regression (Spec 0061):
     /// ein `reset_at`, der zwischen dem letzten Header-Lesen und dem
     /// jetzigen Gate-Check verstrichen ist, muss NICHT wie ein fehlender
     /// Reset auf den vollen [`MAX_PROACTIVE_WAIT`]-Deckel fallen — die
@@ -521,7 +519,7 @@ mod tests {
         );
     }
 
-    /// Gegenprobe zum Fix oben (2. spec-reviewer-Runde, Fail-open-Fund):
+    /// Gegenprobe zum Test oben (Fail-open):
     /// kommt eine FRISCHE Antwort mit `remaining: 0` herein, deren
     /// `-reset`-Header fehlt/unparsbar/bereits verstrichen ist (sodass der
     /// alte, alte `reset_at` stehen bleibt), darf das NICHT als "veraltet,

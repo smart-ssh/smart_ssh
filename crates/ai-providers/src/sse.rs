@@ -187,8 +187,7 @@ fn parse_frame(text: &str) -> Option<SseFrame> {
 /// nach ≤90s statt nie, und der Log-Aufruf (das eigentliche Ziel — Spec
 /// 0049, Fund 2: "kein Fehler ohne Log-Spur") wird garantiert erreicht.
 /// (Für den 429-Retry-Zweig gilt eine engere Schranke, s.
-/// [`read_error_body_with_timeout_capped`] unten — spec-reviewer-Fund,
-/// Review dieses Schritts.)
+/// [`read_error_body_with_timeout_capped`] unten.)
 ///
 /// Nimmt bewusst das `Future` von `response.text()` entgegen statt der
 /// `reqwest::Response` selbst — dadurch lässt sich das Timeout-Verhalten
@@ -209,15 +208,13 @@ pub(crate) async fn read_error_body_with_timeout(
 /// dessen `cap` das noch verbleibende Spec-0051-Gesamtretry-Zeitbudget
 /// (`crate::retry::MAX_TOTAL_RETRY_TIME`, 20s) ist.
 ///
-/// Spec-reviewer-Fund (Review dieses Schritts): ohne diese engere Schranke
-/// könnte ein hängender Body in JEDEM 429-Retry-Versuch bis zu volle 90s
-/// kosten, bevor der Fall in den allgemeinen Fehler-Zweig durchfällt und
-/// dort NOCH EINMAL bis zu 90s liest — Worst Case ~180s statt der im
-/// Doc-Kommentar oben behaupteten "≤90s", und das untergräbt genau die
-/// 20s-Gesamtretry-Deckelung aus Spec 0051 ("kein minutenlanger,
-/// unsichtbarer Stillstand mitten im Chat-Turn"). Mit `cap = remaining`
-/// kann ein hängender Body den 429-Zweig nur noch innerhalb des ohnehin
-/// vorgesehenen Retry-Zeitbudgets aufhalten, nicht darüber hinaus.
+/// Ohne diese engere Schranke könnte ein hängender Body in JEDEM
+/// 429-Retry-Versuch bis zu volle 90s kosten, bevor der Fall in den
+/// allgemeinen Fehler-Zweig durchfällt und dort noch einmal bis zu 90s
+/// liest (Worst Case ~180s) — das untergräbt die 20s-Gesamtretry-Deckelung
+/// aus Spec 0051 ("kein minutenlanger, unsichtbarer Stillstand mitten im
+/// Chat-Turn"). Mit `cap = remaining` hält ein hängender Body den
+/// 429-Zweig nur innerhalb des vorgesehenen Retry-Zeitbudgets auf.
 pub(crate) async fn read_error_body_with_timeout_capped(
     body_future: impl std::future::Future<Output = reqwest::Result<String>>,
     cap: Duration,

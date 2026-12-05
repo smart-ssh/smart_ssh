@@ -37,20 +37,14 @@ pub(crate) const MAX_ATTEMPTS: u32 = 4;
 /// praktisch unbegrenzt blockiert, selbst wenn `MAX_ATTEMPTS` noch nicht
 /// erreicht ist.
 ///
-/// Spec-Reviewer-Fund (Spec 0051, Review dieses Schritts): dieselbe
-/// Retry-Schleife läuft auch für die beiden inline-awaiteten
+/// Dieselbe Retry-Schleife läuft auch für die inline-awaiteten
 /// Best-Effort-Nebenpfade (Risiko-Zweitmeinung, Einschleusungs-Check, s.
-/// `AiProvider::send`-Aufrufstellen in `app-shell::orchestration`), die
-/// vor Spec 0051 bei einem 429 sofort (lautlos) aufgaben — ein hoher Wert
-/// hier hätte sie neu zu einem bis zu minutenlangen, für den Nutzer
-/// unsichtbaren Stillstand mitten im Chat-Turn gemacht (z. B. zwischen
-/// Bestätigungsklick und tatsächlicher Ausführung). 20s statt der
-/// ursprünglich gewählten 60s hält das Worst-Case-Fenster spürbar kleiner,
-/// ohne dem Haupt-Chat-Request die in der Spec verlangte
-/// Gesamtzeit-Deckelung zu nehmen — ein voller, providerseitig
-/// unterscheidbarer Retry-Etat pro Aufrufer wäre eine `AiProvider::send`-
-/// Signaturänderung wert gewesen, aber für diesen Schritt unverhältnismäßig
-/// (s. Spec-0051-Abschlussbericht).
+/// `AiProvider::send`-Aufrufstellen in `app-shell::orchestration`). Mit 20 s
+/// bleibt das Worst-Case-Fenster für den Nutzer — etwa zwischen
+/// Bestätigungsklick und Ausführung — klein, ohne dem Haupt-Chat-Request
+/// die verlangte Gesamtzeit-Deckelung zu nehmen. Ein providerseitig
+/// unterscheidbares Retry-Budget pro Aufrufer würde eine Änderung der
+/// `AiProvider::send`-Signatur erfordern.
 pub(crate) const MAX_TOTAL_RETRY_TIME: Duration = Duration::from_secs(20);
 
 const BASE_BACKOFF: Duration = Duration::from_millis(500);
@@ -128,9 +122,8 @@ mod tests {
         assert_eq!(parse_retry_after(&headers), None);
     }
 
-    /// Spec-Reviewer-Fund (Spec 0051, Review dieses Schritts): bislang war
-    /// nur `parse_retry_after`/`backoff_delay` einzeln getestet, nie die
-    /// Vorrangregel selbst (`retry_delay`) — eine Regression, die
+    /// Prüft die Vorrangregel selbst (`retry_delay`), nicht nur
+    /// `parse_retry_after`/`backoff_delay` einzeln — eine Regression, die
     /// `Retry-After` ignoriert und immer aufs Backoff zurückfällt, wäre
     /// unbemerkt geblieben (die Integrationstests in `tests/*.rs` nutzen
     /// `Retry-After: 0`, wo Vorrang und Backoff-Fallback zufällig fast
