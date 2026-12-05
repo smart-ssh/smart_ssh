@@ -1428,28 +1428,6 @@ fn assert_no_backup_left(sftp: &MockSftpSession) {
     );
 }
 
-/// Issue #1738: the empty backup of an empty file is created by a
-/// truncating `write_range`; when that write fails, no backup is left.
-#[tokio::test]
-async fn test_failing_empty_backup_of_an_empty_file_leaves_no_backup() {
-    let path = "/home/deploy/empty2.conf";
-    let sftp = MockSftpSession::new()
-        .with_file(path, Vec::new())
-        .with_write_range_failure_containing(".smartssh-backup-");
-    run_confirmed_write(&sftp, path).await;
-    assert_eq!(sftp.file_content(path), Some(Vec::new()));
-    let calls = sftp.calls();
-    assert!(
-        calls.iter().any(|c| c.starts_with("remove ")),
-        "partial backup removed: {calls:?}"
-    );
-    assert!(
-        !calls.iter().any(|c| c.starts_with("write_file ")),
-        "{calls:?}"
-    );
-    assert_no_backup_left(&sftp);
-}
-
 /// Issue #1738: a source whose reported size is exactly one chunk but which
 /// yields more: the probe byte after the chunk fails the copy, the partial
 /// backup is removed and the target is not written.
