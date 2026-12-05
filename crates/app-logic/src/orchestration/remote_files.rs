@@ -361,30 +361,27 @@ async fn copy_to_backup(
     backup: &str,
     size: u64,
 ) -> Result<String, SshError> {
-    let mut created = false;
-    let result = copy_to_backup_inner(sftp, path, backup, size, &mut created).await;
-    if result.is_err() && created {
+    // Cleanup below runs only after the exclusive create succeeded, so it
+    // never removes a file this call did not create (an existing file or
+    // symlink at the backup name makes the create fail instead).
+    sftp.create_file_exclusive(backup).await?;
+    let result = copy_chunks(sftp, path, backup, size).await;
+    if result.is_err() {
         // Best effort: the original error is what the caller needs.
         let _ = sftp.remove(backup).await;
     }
     result
 }
 
-async fn copy_to_backup_inner(
+async fn copy_chunks(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     backup: &str,
     size: u64,
-    created: &mut bool,
 ) -> Result<String, SshError> {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     let mut offset: u64 = 0;
-    // `created` is set only after the exclusive create succeeded, so cleanup
-    // never removes a file this call did not create (an existing file or
-    // symlink at the backup name makes the create fail instead).
-    sftp.create_file_exclusive(backup).await?;
-    *created = true;
     loop {
         let remaining = size.saturating_sub(offset);
         if remaining == 0 {
@@ -539,12 +536,32 @@ async fn write_via_sudo_fallback(
     }
 
     if let Some(backup) = &backup_path {
-        let cmd = format!(
+        // Never overwrite or write through whatever already sits at the backup
+        // name (as root): copy to a random sibling name, then hard-link it to
+        // the backup name (`ln` without `-f` fails on an existing file or
+        // symlink; `-n` keeps it from descending into a symlink to a
+        // directory), and always remove the sibling again.
+        let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
+        let cp_cmd = format!(
             "sudo -S cp -p {} {}",
             shell_single_quote(path),
-            shell_single_quote(backup)
+            shell_single_quote(&tmp)
         );
-        execute_privileged(approval, session, &cmd, password).await?;
+        let copied = execute_privileged(approval, session, &cp_cmd, password).await;
+        let linked = if copied.is_ok() {
+            let ln_cmd = format!(
+                "sudo -S ln -n {} {}",
+                shell_single_quote(&tmp),
+                shell_single_quote(backup)
+            );
+            execute_privileged(approval, session, &ln_cmd, password).await
+        } else {
+            copied
+        };
+        let rm_cmd = format!("sudo -S rm -f {}", shell_single_quote(&tmp));
+        let removed = execute_privileged(approval, session, &rm_cmd, password).await;
+        linked?;
+        removed?;
     }
 
     // `install -m` statt `mv`, um Rechte/Eigentümer des Ziels in einem

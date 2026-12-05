@@ -141,7 +141,11 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    von der temporären Datei zu erben. Eine bestehende Datei behält ihren
    Modus, eine neue bekommt 0644.
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
-   (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre.
+   (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre. Auch
+   hier gilt, dass ein schon vorhandener Name oder Symlink am Backup-Pfad
+   nie überschrieben oder durchschrieben wird: Die Kopie entsteht zuerst
+   unter einem zufälligen Namen und wird dann ohne Überschreiben auf den
+   Backup-Namen gelinkt; scheitert das, scheitert der Schreibvorgang.
    Diese Sudo-Kopie ist nicht größenbegrenzt; nur der SHA-256-Wert „vorher“
    ist begrenzt und fehlt bei einer Datei, die größer ist als ihre
    Größenabfrage meldet.
