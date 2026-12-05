@@ -698,6 +698,57 @@ mod tests {
         );
     }
 
+    /// Removes `<!-- … -->` comments, so a guard assertion cannot be satisfied
+    /// by text that Android never reads. An unterminated comment drops the rest.
+    fn strip_xml_comments(xml: &str) -> String {
+        let mut out = String::new();
+        let mut rest = xml;
+        while let Some(start) = rest.find("<!--") {
+            out.push_str(&rest[..start]);
+            match rest[start + 4..].find("-->") {
+                Some(end) => rest = &rest[start + 4 + end + 3..],
+                None => return out,
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// Returns the first backup guard that `manifest` / `rules` violate.
+    /// Comments are ignored in both files.
+    fn backup_violation(manifest: &str, rules: &str) -> Option<String> {
+        let manifest = strip_xml_comments(manifest);
+        for attr in [
+            r#"android:allowBackup="false""#,
+            r#"android:fullBackupContent="false""#,
+            r#"android:dataExtractionRules="@xml/data_extraction_rules""#,
+        ] {
+            if !manifest.contains(attr) {
+                return Some(format!("manifest lacks {attr}"));
+            }
+        }
+        if manifest.contains(r#"android:allowBackup="true""#) {
+            return Some("manifest enables backup".into());
+        }
+
+        let rules = strip_xml_comments(rules);
+        for section in ["cloud-backup", "device-transfer"] {
+            let Some(start) = rules.find(&format!("<{section}>")) else {
+                return Some(format!("missing {section}"));
+            };
+            let Some(len) = rules[start..].find(&format!("</{section}>")) else {
+                return Some(format!("unclosed {section}"));
+            };
+            let body = &rules[start..start + len];
+            for domain in ["root", "file", "database", "sharedpref", "external"] {
+                if !body.contains(&format!(r#"<exclude domain="{domain}""#)) {
+                    return Some(format!("{section} does not exclude {domain}"));
+                }
+            }
+        }
+        None
+    }
+
     /// The generated Android project is committed but regenerable; this guards
     /// that app data stays out of system backup / device transfer.
     #[test]
@@ -705,30 +756,80 @@ mod tests {
         let manifest = include_str!(
             "../../../apps/smart-ssh-community/gen/android/app/src/main/AndroidManifest.xml"
         );
-        assert!(manifest.contains(r#"android:allowBackup="false""#));
-        assert!(manifest.contains(r#"android:fullBackupContent="false""#));
-        assert!(manifest.contains(r#"android:dataExtractionRules="@xml/data_extraction_rules""#));
-
         let rules = include_str!(
             "../../../apps/smart-ssh-community/gen/android/app/src/main/res/xml/data_extraction_rules.xml"
         );
-        for section in ["cloud-backup", "device-transfer"] {
-            let open = format!("<{section}>");
-            let start = rules
-                .find(&open)
-                .unwrap_or_else(|| panic!("missing {section}"));
-            let end = rules[start..]
-                .find(&format!("</{section}>"))
-                .expect("unclosed section")
-                + start;
-            let body = &rules[start..end];
-            for domain in ["root", "file", "database", "sharedpref", "external"] {
-                assert!(
-                    body.contains(&format!(r#"<exclude domain="{domain}""#)),
-                    "{section} does not exclude {domain}"
-                );
+        assert_eq!(backup_violation(manifest, rules), None);
+    }
+
+    #[test]
+    fn test_android_backup_guard_ignores_commented_out_settings() {
+        let manifest = r#"<application android:fullBackupContent="false"
+            android:dataExtractionRules="@xml/data_extraction_rules"
+            android:allowBackup="true">
+            <!-- android:allowBackup="false" --></application>"#;
+        let rules = r#"<data-extraction-rules>
+            <cloud-backup><exclude domain="root"/><exclude domain="file"/>
+            <exclude domain="database"/><exclude domain="external"/></cloud-backup>
+            <device-transfer><exclude domain="root"/><exclude domain="file"/>
+            <exclude domain="database"/><exclude domain="sharedpref"/>
+            <exclude domain="external"/></device-transfer></data-extraction-rules>"#;
+        assert!(backup_violation(manifest, rules).is_some());
+
+        // `sharedpref` only inside a comment in <cloud-backup>.
+        let manifest = manifest.replace(r#"android:allowBackup="true""#, "");
+        let manifest = manifest.replace(
+            "<!-- android:allowBackup=\"false\" -->",
+            r#"android:allowBackup="false""#,
+        );
+        let manifest = format!(r#"<application android:allowBackup="false" {manifest}"#);
+        let commented = rules.replace(
+            r#"<exclude domain="external"/></cloud-backup>"#,
+            r#"<exclude domain="external"/><!-- <exclude domain="sharedpref"/> --></cloud-backup>"#,
+        );
+        let err = backup_violation(&manifest, &commented);
+        assert_eq!(
+            err.as_deref(),
+            Some("cloud-backup does not exclude sharedpref")
+        );
+    }
+
+    /// Returns why a FileProvider path file shares too much, if it does:
+    /// external storage, a `root-path`, or a whole directory (`path` empty,
+    /// missing, `.`, `./`, `/` or any spelling made only of such segments).
+    fn file_provider_violation(paths: &str) -> Option<String> {
+        let xml = strip_xml_comments(paths);
+        for tag in xml.split('<').skip(1) {
+            let tag = tag.split('>').next().unwrap_or("");
+            let name = tag.split_whitespace().next().unwrap_or("");
+            let name = name.trim_end_matches('/');
+            if name.starts_with("external-") {
+                return Some("external storage shared".into());
+            }
+            if name == "root-path" {
+                return Some("root-path shared".into());
+            }
+            if !name.ends_with("-path") {
+                continue;
+            }
+            let value = ["\"", "'"].iter().find_map(|q| {
+                let at = tag.find(&format!("path={q}"))?;
+                // `path=` must be its own attribute, not the tail of another.
+                if tag[..at].chars().last().is_some_and(|c| !c.is_whitespace()) {
+                    return None;
+                }
+                let rest = &tag[at + 6..];
+                Some(&rest[..rest.find(*q)?])
+            });
+            let whole_dir = value
+                .unwrap_or("")
+                .split('/')
+                .all(|seg| matches!(seg.trim(), "" | "."));
+            if whole_dir {
+                return Some(format!("whole directory shared: <{}>", tag.trim()));
             }
         }
+        None
     }
 
     /// Guards that no broad FileProvider paths come back. `file_paths.xml` is
@@ -736,9 +837,9 @@ mod tests {
     /// all while no provider is declared.
     #[test]
     fn test_android_file_provider_paths_are_narrow() {
-        let manifest = include_str!(
+        let manifest = strip_xml_comments(include_str!(
             "../../../apps/smart-ssh-community/gen/android/app/src/main/AndroidManifest.xml"
-        );
+        ));
         // Nothing in the app or its plugins calls FileProvider; a provider may
         // only come back with a path file that lists no external storage and no
         // whole directory.
@@ -748,8 +849,30 @@ mod tests {
                 "/../../apps/smart-ssh-community/gen/android/app/src/main/res/xml/file_paths.xml"
             ))
             .expect("manifest references file_paths.xml");
-            assert!(!paths.contains("external-"), "external storage shared");
-            assert!(!paths.contains(r#"path=".""#), "whole directory shared");
+            assert_eq!(file_provider_violation(&paths), None);
+        }
+    }
+
+    #[test]
+    fn test_android_file_provider_guard_rejects_broad_paths() {
+        for bad in [
+            r#"<paths><root-path name="r" path="/" /></paths>"#,
+            r#"<paths><root-path name="r" path="data" /></paths>"#,
+            r#"<paths><cache-path name="c" path="" /></paths>"#,
+            r#"<paths><files-path name="f" path="./" /></paths>"#,
+            r#"<paths><files-path name="f" path="." /></paths>"#,
+            r#"<paths><files-path name="f" path='/' /></paths>"#,
+            r#"<paths><files-path name="f" /></paths>"#,
+            r#"<paths><external-files-path name="e" path="x" /></paths>"#,
+        ] {
+            assert!(file_provider_violation(bad).is_some(), "{bad}");
+        }
+        for good in [
+            r#"<paths><files-path name="f" path="shared/" /></paths>"#,
+            r#"<paths><cache-path name="c" path="images/x" /></paths>"#,
+            r#"<paths><!-- <root-path path="/"/> --></paths>"#,
+        ] {
+            assert_eq!(file_provider_violation(good), None, "{good}");
         }
     }
 
