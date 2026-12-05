@@ -530,6 +530,7 @@
     "configuredProvidersTitle": "Inställda leverantörer",
     "active": "aktiv",
     "setActive": "Gör aktiv",
+    "unavailableNote": "Inte tillgänglig – den här leverantörstypen ingår inte i den här installationen. Du kan bara ta bort den.",
     "addProvider": "Lägg till leverantör",
     "editProvider": "Redigera leverantör",
     "apiKeyUnchangedPlaceholder": "Oförändrad – ange en ny nyckel för att ersätta den",

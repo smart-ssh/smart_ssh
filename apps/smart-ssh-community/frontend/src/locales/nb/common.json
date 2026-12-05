@@ -530,6 +530,7 @@
     "configuredProvidersTitle": "Oppsatte leverandører",
     "active": "aktiv",
     "setActive": "Gjør aktiv",
+    "unavailableNote": "Ikke tilgjengelig – denne leverandørtypen er ikke en del av denne installasjonen. Du kan bare slette den.",
     "addProvider": "Legg til leverandør",
     "editProvider": "Rediger leverandør",
     "apiKeyUnchangedPlaceholder": "Uendret – skriv inn en ny nøkkel for å erstatte den",

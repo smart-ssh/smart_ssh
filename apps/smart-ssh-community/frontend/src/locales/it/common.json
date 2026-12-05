@@ -532,6 +532,7 @@
     "configuredProvidersTitle": "Provider configurati",
     "active": "attivo",
     "setActive": "Imposta come attivo",
+    "unavailableNote": "Non disponibile: questo tipo di provider non fa parte di questa installazione. Puoi solo eliminarlo.",
     "addProvider": "Aggiungi provider",
     "editProvider": "Modifica provider",
     "apiKeyUnchangedPlaceholder": "Invariata – inserisci una nuova chiave per sostituirla",
