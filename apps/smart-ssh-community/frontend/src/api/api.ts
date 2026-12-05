@@ -34,6 +34,7 @@ import type {
   NoteTarget,
   PatternDto,
   ConfirmationExplanationDto,
+  DisplayLineDto,
   SegmentRuleSuggestionsDto,
   StagedRuleDto,
   RemoteEntryDto,
@@ -486,6 +487,11 @@ export const evaluateExplained = (command: string, ctx: EvalContextInput) =>
 
 // --- Spec 0011: Regel-Schnellvorschlag im Bestätigungsdialog ------------
 
+/** Issue #1662: the command shown one independent command per line, split by
+ * the filter engine's lexer; `null` when it cannot be laid out. Display only. */
+export const commandDisplayLayout = (command: string) =>
+  invoke<DisplayLineDto[] | null>("command_display_layout", { command });
+
 /** Issue #596: coverage per segment, suggestions for uncovered segments and a
  * verdict per suggestion, evaluated by the backend for the session's server. */
 export const explainConfirmation = (sessionId: string, command: string, scope: Scope) =>
@@ -824,8 +830,8 @@ export const writeEditCopyText = (sessionId: string, localPath: string, content:
 
 /** Spec 0054, Teil 4, Punkt 6: Watcher beenden + Temp-Datei aufräumen.
  * `sessionId` schränkt den Befehl auf den Editier-Temp-Ordner GENAU dieser
- * Session ein (Spec-Reviewer-Fund: sonst könnte der Befehl jeden
- * beliebigen lokalen Pfad löschen). */
+ * Session ein, damit der Befehl keinen beliebigen lokalen Pfad löschen
+ * kann. */
 export const closeEditSession = (sessionId: string, localPath: string) =>
   invoke<void>("close_edit_session", { sessionId, localPath });
 
@@ -850,6 +856,8 @@ export const setMcpServerConfirmTimeoutSecs = (secs: number) =>
 
 export const getAppInfo = () => invoke<AppInfoDto>("get_app_info");
 
+// --- Spec 0067: Erhöhter Dateibrowser-Kanal ----------------------------
+
 /** Spec 0067, A1–A3: erhöhten Dateibrowser-Kanal einschalten (`sudo -n
  * <sftp-server>`). Ein Fehlschlag kommt als `failure`, nicht als Exception. */
 export const sftpElevationEnable = (
@@ -867,11 +875,11 @@ export const sftpElevationDisable = (sessionId: string, confirmStop = false) =>
 export const sftpCancelTransfer = (sessionId: string, transferId: string) =>
   invoke<boolean>("sftp_cancel_transfer", { sessionId, transferId });
 
-/** Ziel-Nutzer des aktiven erhöhten Kanals, `null` = aus. */
 /** Issue #1194: does the server profile allow elevated rights? */
 export const sftpElevationAllowed = (sessionId: string) =>
   invoke<boolean>("sftp_elevation_allowed", { sessionId });
 
+/** Ziel-Nutzer des aktiven erhöhten Kanals, `null` = aus. */
 export const sftpElevationStatus = (sessionId: string) =>
   invoke<string | null>("sftp_elevation_status", { sessionId });
 

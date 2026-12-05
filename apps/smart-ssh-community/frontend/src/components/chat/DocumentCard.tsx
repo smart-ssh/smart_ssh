@@ -7,6 +7,8 @@ import type { DocumentFormat } from "../../api/types";
 import { Button, ErrorBoundary, Icon } from "../ui";
 import { CodeBlock } from "./CodeBlock";
 
+/** `react-markdown` overrides shared by chat messages and document cards:
+ * fenced code renders as a `CodeBlock`. */
 export const MARKDOWN_COMPONENTS = { pre: ({ node: _node, ...rest }: ComponentPropsWithoutRef<"pre"> & { node?: unknown }) => <CodeBlock {...rest} /> };
 
 /** Spec 0012, Abschnitt 3: eigene Karte für `chat-document-generated`,

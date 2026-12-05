@@ -222,7 +222,11 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   Erweiterung wird gefragt, sonst wartet der Kern auf das Ergebnis), beim
   Schließen der Sitzung wird trotzdem jede weitere Erweiterung benachrichtigt
   und das Schließen abgeschlossen, und ein abgestürzter Tool-Aufruf liefert
-  ein Fehlerergebnis; die Sitzung bleibt benutzbar. Die Erweiterung selbst
+  ein Fehlerergebnis; die Sitzung bleibt benutzbar. Dasselbe gilt für die
+  Aufgaben-Hooks: ein Absturz beim Beantworten als Aufgabe zählt wie „keine
+  Antwort“ (die nächste Erweiterung wird gefragt, sonst läuft der Aufruf wie
+  ohne Aufgabe weiter), ein Absturz bei `tasks/get` oder `tasks/cancel` wie
+  „nicht gefunden“. Die Erweiterung selbst
   protokolliert nur, dass ein Hook abgestürzt ist (`origin: "mcp"`), nie den
   Inhalt der Meldung; der allgemeine Panic-Hook der App (Spec 0094 §3)
   protokolliert den Panic wie jeden anderen als „app panicked“.

@@ -1,0 +1,37 @@
+{
+  "version": "0.8.0",
+  "highlights": {
+    "en": [
+      "A new look: angular design, new app icon, redesigned title bar, chat, file browser, settings and dialogs.",
+      "Smart SSH now runs on Android and fits narrow windows, with a touch key row, background sessions and system file picking.",
+      "Encrypted backup of all your data to one file, restorable with a recovery code or passphrase.",
+      "File transfers show progress, speed and remaining time and can be cancelled; an activity center tracks long-running work.",
+      "Servers can now ask for passwords, one-time codes or other login input in a dialog, and outdated SSH algorithms are supported with a notice.",
+      "Deny rules and risk rating now see commands hidden behind sudo, wrappers, subshells, comments and more."
+    ],
+    "de": [
+      "Neues Design: kantige Optik, neues App-Icon, überarbeitete Titelleiste, Chat, Dateibrowser, Einstellungen und Dialoge.",
+      "Smart SSH läuft jetzt auf Android und passt sich schmalen Fenstern an, mit Tastenreihe, Hintergrund-Sitzungen und System-Dateiauswahl.",
+      "Verschlüsselte Sicherung aller Daten in einer Datei, wiederherstellbar mit Wiederherstellungscode oder Passphrase.",
+      "Dateiübertragungen zeigen Fortschritt, Tempo und Restzeit und lassen sich abbrechen; ein Aktivitätscenter zeigt lange Vorgänge.",
+      "Server können Passwörter, Einmalcodes und andere Login-Eingaben jetzt per Dialog abfragen; veraltete SSH-Algorithmen werden mit Hinweis unterstützt.",
+      "Deny-Regeln und Risikobewertung erkennen jetzt Befehle hinter sudo, Wrappern, Subshells, Kommentaren und mehr."
+    ],
+    "fr": [
+      "Nouveau design : style anguleux, nouvelle icône, barre de titre, chat, explorateur de fichiers, réglages et boîtes de dialogue repensés.",
+      "Smart SSH fonctionne désormais sur Android et s'adapte aux fenêtres étroites, avec rangée de touches, sessions en arrière-plan et sélecteur de fichiers système.",
+      "Sauvegarde chiffrée de toutes vos données dans un seul fichier, restaurable avec un code de récupération ou une phrase secrète.",
+      "Les transferts de fichiers affichent progression, vitesse et temps restant et peuvent être annulés ; un centre d'activité suit les tâches longues.",
+      "Les serveurs peuvent demander mots de passe, codes à usage unique ou autres saisies de connexion dans une boîte de dialogue ; les anciens algorithmes SSH sont pris en charge avec un avertissement.",
+      "Les règles de refus et l'évaluation des risques voient désormais les commandes cachées derrière sudo, des wrappers, des sous-shells, des commentaires et plus."
+    ],
+    "es": [
+      "Nuevo diseño: estilo angular, nuevo icono, barra de título, chat, explorador de archivos, ajustes y diálogos rediseñados.",
+      "Smart SSH ahora funciona en Android y se adapta a ventanas estrechas, con fila de teclas, sesiones en segundo plano y selector de archivos del sistema.",
+      "Copia de seguridad cifrada de todos tus datos en un solo archivo, restaurable con un código de recuperación o una frase de contraseña.",
+      "Las transferencias de archivos muestran progreso, velocidad y tiempo restante y se pueden cancelar; un centro de actividad sigue las tareas largas.",
+      "Los servidores pueden pedir contraseñas, códigos de un solo uso u otros datos de inicio de sesión en un diálogo; los algoritmos SSH antiguos se admiten con un aviso.",
+      "Las reglas de denegación y la evaluación de riesgo ahora ven los comandos ocultos tras sudo, wrappers, subshells, comentarios y más."
+    ]
+  }
+}

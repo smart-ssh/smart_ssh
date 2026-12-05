@@ -8,10 +8,15 @@
 
 mod blacklist;
 mod combined;
+mod command_runners;
+mod display_layout;
 mod engine;
+mod naive_split;
 mod parser;
 mod pattern;
 mod policy_rules;
+mod prefix_strip;
+mod prefix_words;
 mod shell_lexer;
 mod types;
 mod wrapper_options;
@@ -25,7 +30,11 @@ mod adversarial_tests;
 #[cfg(test)]
 mod property_tests;
 
+#[cfg(test)]
+mod tests_ambiguous_overlong;
+
 pub use combined::CombinedPolicySource;
+pub use display_layout::{display_layout, DisplayLine};
 pub use engine::{
     allow_rule_matches_segment, exceeds_command_length_limit, matches_hard_blacklist,
     scope_applies, FilterEngine, PolicySource, PolicySourceError, PolicySourceResult, PolicyStore,
@@ -47,7 +56,15 @@ pub use types::{
 // `parser::segment_command`-Doc-Kommentar. `pub(crate)` statt `pub` — bleibt
 // ein internes Detail zwischen den beiden Modulen dieser Crate, keine
 // Garantie für Aufrufer außerhalb.
-pub(crate) use parser::{ambiguous_text_fragments, segment_command};
+#[cfg(test)]
+pub(crate) use command_runners::runs_given_commands;
+// The command lines that `watch`, `su -c`, `ssh host …` and the like run,
+// for `crate::risk`: rated like the code of `sh -c`.
+pub(crate) use command_runners::runner_commands;
+pub(crate) use naive_split::overlong_parts;
+pub(crate) use parser::{
+    ambiguous_text_fragments, resolved_forms, segment_command, strip_substitutions,
+};
 pub(crate) use pattern::CompiledPattern;
 // Unabhängiger Review-Pass, Spec 0026: ebenfalls von `crate::risk` wieder-
 // verwendet — ohne diese Normalisierung sind die Risiko-Muster durch ein
@@ -56,7 +73,11 @@ pub(crate) use pattern::CompiledPattern;
 // usw.), s. `risk::classifier`-Doc-Kommentar. Wie `segment_command`
 // bewusst `pub(crate)` — internes Detail zwischen den beiden Modulen.
 pub(crate) use parser::resolve_effective_command;
-pub(crate) use wrapper_options::wrapper_option_takes_value;
+use wrapper_options::{
+    classify_env_option, env_split_string, has_splitting_expansion, is_argument_assignment,
+    EnvOption, Strip,
+};
+pub(crate) use wrapper_options::{classify_sudo_option, wrapper_option_takes_value, SudoOption};
 // Issue #88: also reused by `crate::risk`, so the risk classifier rates the
 // code of a `bash -c '…'`/`sh -c '…'` call with the same extraction the
 // filter engine uses for its own checks (no second `-c` parser). Internal

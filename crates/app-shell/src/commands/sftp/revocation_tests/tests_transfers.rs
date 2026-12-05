@@ -712,6 +712,39 @@ async fn test_654_recursive_chown_walks_the_tree_and_skips_symlinks() {
     assert_eq!(ops.last().unwrap(), "set_owner /t 1000 100", "root last");
 }
 
+/// Recursive chmod over the elevated channel changes the tree but never a
+/// symlink in it: the change runs as the elevated user and `SETSTAT` would
+/// apply the mode to the link's target.
+#[tokio::test]
+async fn test_elevated_recursive_chmod_skips_symlinks() {
+    let elevated = GatedSftp::small_tree(0);
+    elevated.mark_symlink("/t/b.txt");
+    let s = setup(Box::new(elevated.clone())).await;
+
+    let changed =
+        with_browser_channel(
+            s.session.clone(),
+            s.elevated_channel(),
+            |session, channel| async move {
+                chmod_impl(&session, &channel, "/t", 0o600, true, false).await
+            },
+        )
+        .await
+        .expect("recursive chmod succeeds");
+    let ops = elevated.ops();
+    assert!(!ops.iter().any(|o| o.contains("/t/b.txt")), "{ops:?}");
+    assert_eq!(
+        changed, 4,
+        "root + a.txt + sub + sub/c.txt, not the symlink"
+    );
+    assert_eq!(elevated.permissions("/t/b.txt"), Some(0o644));
+    assert_eq!(elevated.permissions("/t/a.txt"), Some(0o600));
+    assert_eq!(elevated.permissions("/t/sub/c.txt"), Some(0o600));
+    assert_eq!(elevated.permissions("/t/sub"), Some(0o700));
+    assert_eq!(elevated.permissions("/t"), Some(0o700));
+    assert!(s.normal.calls().is_empty(), "{:?}", s.normal.calls());
+}
+
 /// Issue #654: names are resolved through passwd/group of the server; an
 /// unknown name fails with its own code and **nothing** is changed.
 #[tokio::test]

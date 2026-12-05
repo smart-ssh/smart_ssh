@@ -17,15 +17,10 @@ import {
 } from "../lib/titlebarLayout";
 
 /** Spec 0052, Abschnitt 3.3: die Titelzeile zeigt Version+Hash (+ Edition,
- * z. B. "· Official" — spec-optional "falls billig", hier billig genug für
- * die Zwei-Repo-Situation aus Abschnitt 5: ein privates Official-Binary mit
- * gespiegeltem `AppHeader.tsx` bekäme sonst gar keine Edition-Kennung in
- * der Leiste) nur, solange die App in der 0.x-Testphase ist — bewusst als
- * **ein** Schalter gebaut (statt an mehreren Stellen verstreut), gekoppelt
- * an dieselbe "Early Access"-Kennzeichnung, die im selben Textstück steht.
- * Für die spätere 1.0 hier auf `false` setzen: der gesamte Zusatz
- * verschwindet dann in einem Schritt aus der Titelzeile, ohne nach
- * mehreren Stellen suchen zu müssen. */
+ * z. B. "· Official") nur, solange die App in der 0.x-Testphase ist — als
+ * **ein** Schalter, gekoppelt an die "Early Access"-Kennzeichnung im selben
+ * Textstück. Für die spätere 1.0 hier auf `false` setzen: der gesamte
+ * Zusatz verschwindet dann in einem Schritt aus der Titelzeile. */
 const SHOW_EARLY_ACCESS_TITLEBAR_INFO = true;
 
 interface AppHeaderProps {
@@ -43,7 +38,11 @@ interface AppHeaderProps {
 }
 
 /**
- * Individuelle Titelleiste (Spec 0014).
+ * Individuelle Titelleiste (Spec 0014): Logo und Versionszusatz links, bei
+ * breitem Layout Hauptnavigation, in der Mitte `children` (Session-Tabs bzw.
+ * Burger + Titel), rechts Aktivitätszentrum und Einstellungen. Im schmalen
+ * Layout bleiben nur `children` und das Aktivitätszentrum; Logo, Version,
+ * Hauptnavigation und der Einstellungen-Knopf entfallen (Issue #579).
  *
  * - macOS: Native Ampel-Buttons sitzen oben links -> linker Abstand
  * - Windows / Linux: Native Controls sitzen oben rechts -> rechter Abstand
@@ -165,7 +164,7 @@ export function AppHeader({ children, mainNav, onOpenSettings, settingsActive = 
           </nav>
         )}
 
-        {/* Mittlerer Bereich: Platz für künftige Session-Tabs (Spec 0014, Abschnitt 4) */}
+        {/* Mittlerer Bereich: `children`, z. B. die Session-Tabs (Spec 0014, Abschnitt 4) */}
         <div
           data-tauri-drag-region
           className={`flex h-full flex-1 items-stretch ${narrow ? "min-w-0 justify-center px-1" : "min-w-0 justify-start"}`}
@@ -173,7 +172,7 @@ export function AppHeader({ children, mainNav, onOpenSettings, settingsActive = 
           {children}
         </div>
 
-        {/* Rechter Bereich: Platzhalter für optionale interaktive Header-Aktionen */}
+        {/* Rechter Bereich: interaktive Header-Aktionen */}
         <div data-tauri-drag-region className="flex items-center gap-2">
           {/* Interaktive Elemente hier müssen ohne `data-tauri-drag-region` eingebunden werden */}
           {/* Issue #1325: activity center, hidden without activities. */}
@@ -198,7 +197,7 @@ export function AppHeader({ children, mainNav, onOpenSettings, settingsActive = 
         </div>
       </header>
       {/* Issue #160 / Spec 0014, Abschnitt 5: Titelleisten-Drag-Schicht.
-          Jeder modale Backdrop (`ModalBackdrop`, fixed over the whole window at `z-50`) liegt
+          Jeder modale Backdrop (`ModalBackdrop`, `fixed` über dem ganzen Fenster bei `z-50`) liegt
           über dem ganzen Fenster inklusive dieses Headers — ohne diese
           Schicht träfe ein Klick auf die Titelleiste den Backdrop statt der
           Drag-Region, und das Fenster ließe sich nicht mehr bewegen.

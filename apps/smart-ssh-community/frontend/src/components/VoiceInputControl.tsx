@@ -16,7 +16,7 @@ const PARAKEET_DISPLAY_NAME = "Parakeet v3 (NVIDIA)";
 
 const IS_MAC = isMacLike();
 
-/** Spec 0108 §5.1: toggles recording with Ctrl+Shift+M (Cmd+Shift+M on macOS). */
+/** Spec 0108 §5.1: true for the recording toggle, Ctrl+Shift+M (Cmd+Shift+M on macOS; `mac` is injectable for tests). */
 export function isVoiceShortcut(e: KeyboardEvent, mac = IS_MAC): boolean {
   const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   return mod && e.shiftKey && !e.altKey && (e.code === "KeyM" || e.key.toLowerCase() === "m");
