@@ -764,32 +764,54 @@ mod tests {
 
     #[test]
     fn test_android_backup_guard_ignores_commented_out_settings() {
+        const RULES: &str = r#"<data-extraction-rules>
+            <cloud-backup><exclude domain="root"/><exclude domain="file"/>
+            <exclude domain="database"/><exclude domain="sharedpref"/>
+            <exclude domain="external"/></cloud-backup>
+            <device-transfer><exclude domain="root"/><exclude domain="file"/>
+            <exclude domain="database"/><exclude domain="sharedpref"/>
+            <exclude domain="external"/></device-transfer></data-extraction-rules>"#;
+        const GOOD: &str = r#"<application android:allowBackup="false"
+            android:fullBackupContent="false"
+            android:dataExtractionRules="@xml/data_extraction_rules"></application>"#;
+        assert_eq!(backup_violation(GOOD, RULES), None);
+
+        // Active `allowBackup="true"` next to a commented-out "false".
         let manifest = r#"<application android:fullBackupContent="false"
             android:dataExtractionRules="@xml/data_extraction_rules"
             android:allowBackup="true">
             <!-- android:allowBackup="false" --></application>"#;
-        let rules = r#"<data-extraction-rules>
-            <cloud-backup><exclude domain="root"/><exclude domain="file"/>
-            <exclude domain="database"/><exclude domain="external"/></cloud-backup>
-            <device-transfer><exclude domain="root"/><exclude domain="file"/>
-            <exclude domain="database"/><exclude domain="sharedpref"/>
-            <exclude domain="external"/></device-transfer></data-extraction-rules>"#;
-        assert!(backup_violation(manifest, rules).is_some());
+        assert_eq!(
+            backup_violation(manifest, RULES).as_deref(),
+            Some(r#"manifest lacks android:allowBackup="false""#)
+        );
+
+        // Only a commented-out "false", no active attribute.
+        let manifest = r#"<application android:fullBackupContent="false"
+            android:dataExtractionRules="@xml/data_extraction_rules">
+            <!-- android:allowBackup="false" --></application>"#;
+        assert_eq!(
+            backup_violation(manifest, RULES).as_deref(),
+            Some(r#"manifest lacks android:allowBackup="false""#)
+        );
+
+        // Active "true" together with an active "false" attribute.
+        let manifest = format!(r#"{GOOD}<activity android:allowBackup="true"/>"#);
+        assert_eq!(
+            backup_violation(&manifest, RULES).as_deref(),
+            Some("manifest enables backup")
+        );
 
         // `sharedpref` only inside a comment in <cloud-backup>.
-        let manifest = manifest.replace(r#"android:allowBackup="true""#, "");
-        let manifest = manifest.replace(
-            "<!-- android:allowBackup=\"false\" -->",
-            r#"android:allowBackup="false""#,
+        let commented = RULES.replace(
+            r#"<exclude domain="sharedpref"/>
+            <exclude domain="external"/></cloud-backup>"#,
+            r#"<!-- <exclude domain="sharedpref"/> -->
+            <exclude domain="external"/></cloud-backup>"#,
         );
-        let manifest = format!(r#"<application android:allowBackup="false" {manifest}"#);
-        let commented = rules.replace(
-            r#"<exclude domain="external"/></cloud-backup>"#,
-            r#"<exclude domain="external"/><!-- <exclude domain="sharedpref"/> --></cloud-backup>"#,
-        );
-        let err = backup_violation(&manifest, &commented);
+        assert_ne!(commented, RULES);
         assert_eq!(
-            err.as_deref(),
+            backup_violation(GOOD, &commented).as_deref(),
             Some("cloud-backup does not exclude sharedpref")
         );
     }
