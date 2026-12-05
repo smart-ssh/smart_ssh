@@ -141,7 +141,7 @@ Production code:
 - `crates/ai-providers/src/anthropic.rs` — `AnthropicProvider`: request building (`anthropic_tool_definition`), stream parsing (`parse_sse_response`), web research citations.
 - `crates/ai-providers/src/openai_compatible.rs` — `OpenAiCompatibleProvider`: Chat Completions request building.
 - `crates/ai-providers/src/openai_common.rs` — shared by both OpenAI providers: `connect_and_stream`, tool-call buffering (`OpenAiStreamState`), max-token tables, `StreamOptionsRejections`.
-- `crates/ai-providers/src/common/prompt_format.rs` — the one place history entries are rendered (`message_content_text`, `role_str`) and untrusted output is fenced; `crates/ai-providers/src/lib.rs` re-exports them as `history_entry_text` / `role_label` for text-only providers.
+- `crates/ai-providers/src/common/prompt_format.rs` — the one place history entries are rendered (`message_content_text`, `role_str`) and untrusted output is fenced; `crates/ai-providers/src/lib.rs` re-exports them as history_entry_text / role_label for text-only providers.
 - `crates/ai-providers/src/common/max_tokens_retry.rs` — `retry_stream_with_overload`: the one max-tokens / context-limit retry stream of all providers.
 - `crates/ai-providers/src/common/frame_loop.rs` — the shared SSE frame loop (`process_frame_stream`, `FrameHandler`): content deadline, transport errors, abrupt end; providers implement `FrameHandler` on their stream state.
 - `crates/app-shell/src/commands/sftp/` — SFTP commands (one file per group): listing (`sftp_list`), `sftp_download`, `sftp_upload`, mutations, edit sessions.
