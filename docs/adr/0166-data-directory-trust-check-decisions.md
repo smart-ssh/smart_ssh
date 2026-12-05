@@ -38,11 +38,11 @@ Only access-allowed entries (plain, callback and object variants) count; deny an
 
 The reasons carried by `DataDirError` are plain English text, not translation keys.
 
-- Rationale: they are shown where the app cannot yet rely on the translated UI (a refused override can prevent the instance from starting) and are logged for support; they carry no user data.
-- Consequence: they are not localised. If the startup screen gets localisation for this error, the reasons become stable codes with texts in the UI layer.
-- Rejected: translation keys now. The i18n layer is not available at that point of startup and the key set would have to be kept in sync with the check.
+- Rationale: `persistence-sqlite` has no language input, and the existing `DataDirError` reasons are English already. The startup error window is localised (English and German), but only its frame; the reason text inside stays English.
+- Consequence: a refusal shows an English reason inside a localised dialog. Refusals are not logged, because the data directory is resolved before logging is initialised.
+- Rejected: stable codes with English and German texts in `data_dir_error_messages`, so the reason could be localised in the UI layer. It would need a code set kept in sync with the check; it can be done later without changing the decisions above.
 
 ## Consequences
 
-- The check only ever errs on the strict side; every relaxation above is justified by "no weaker than what the same principal can do anyway".
+- Each of the four decisions is justified by "no weaker than what the same principal can do anyway" or errs on the strict side. This does not make the whole check strict: Spec 0115 §4.1 documents known limits (a group-writable directory is accepted on Unix; on Windows only the five broad groups listed above are checked).
 - Changing any of these four points loosens or changes the trust boundary and needs a new ADR that supersedes this one.
