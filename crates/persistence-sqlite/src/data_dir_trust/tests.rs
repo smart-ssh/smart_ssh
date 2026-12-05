@@ -50,6 +50,78 @@ mod unix {
         assert!(data_dir_verdict(1000, 0o41777, 1000).is_err());
     }
 
+    #[test]
+    fn test_ancestor_verdict() {
+        // Root-owned 0755 (/home) and own 0700 pass.
+        assert!(ancestor_verdict(0, 0o40755, 1000).is_ok());
+        assert!(ancestor_verdict(1000, 0o40700, 1000).is_ok());
+        // Sticky world-writable root-owned (/tmp) passes.
+        assert!(ancestor_verdict(0, 0o41777, 1000).is_ok());
+        // Writable by others without sticky bit.
+        assert!(ancestor_verdict(0, 0o40777, 1000).is_err());
+        assert!(ancestor_verdict(1000, 0o40775, 1000).is_err());
+        assert!(ancestor_verdict(1000, 0o40757, 1000).is_err());
+        // Another non-root user, even with a safe mode or sticky bit.
+        assert!(ancestor_verdict(1001, 0o40755, 1000).is_err());
+        assert!(ancestor_verdict(1001, 0o41777, 1000).is_err());
+    }
+
+    #[test]
+    fn test_writable_parent_without_sticky_is_refused_naming_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open_parent = tmp.path().join("open");
+        std::fs::create_dir(&open_parent).unwrap();
+        set_mode(&open_parent, 0o777);
+        let data = open_parent.join("data");
+        let err = resolve_with(Some(data.to_str().unwrap()), None, None, None).unwrap_err();
+        let canonical = std::fs::canonicalize(&open_parent).unwrap();
+        assert!(
+            err.reason.contains(canonical.to_str().unwrap())
+                && err.reason.contains("modified by other users"),
+            "{}",
+            err.reason
+        );
+        // Group-writable parent too.
+        set_mode(&open_parent, 0o770);
+        assert!(resolve_with(Some(data.to_str().unwrap()), None, None, None).is_err());
+    }
+
+    #[test]
+    fn test_sticky_parent_is_accepted() {
+        // The temp dir itself lives under /tmp (sticky) and is accepted too.
+        let tmp = tempfile::tempdir().unwrap();
+        let sticky = tmp.path().join("sticky");
+        std::fs::create_dir(&sticky).unwrap();
+        set_mode(&sticky, 0o1777);
+        let data = sticky.join("data");
+        assert!(resolve_with(Some(data.to_str().unwrap()), None, None, None).is_ok());
+    }
+
+    #[test]
+    fn test_writable_parent_of_pointer_file_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open_parent = tmp.path().join("open");
+        std::fs::create_dir(&open_parent).unwrap();
+        let file = open_parent.join("App.data-dir");
+        std::fs::write(&file, tmp.path().join("data").to_str().unwrap()).unwrap();
+        set_mode(&file, 0o644);
+        set_mode(&open_parent, 0o777);
+        let err = resolve_with(None, None, Some(&file), None).unwrap_err();
+        assert!(err.reason.contains("parent directory"), "{}", err.reason);
+    }
+
+    #[test]
+    fn test_symlinked_ancestor_is_resolved_before_checking() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open_parent = tmp.path().join("open");
+        std::fs::create_dir(&open_parent).unwrap();
+        set_mode(&open_parent, 0o777);
+        let link = tmp.path().join("link");
+        symlink(&open_parent, &link).unwrap();
+        let data = link.join("data");
+        assert!(resolve_with(Some(data.to_str().unwrap()), None, None, None).is_err());
+    }
+
     fn pointer_error(mode: u32) -> Option<String> {
         let tmp = tempfile::tempdir().unwrap();
         let target = tmp.path().join("data");

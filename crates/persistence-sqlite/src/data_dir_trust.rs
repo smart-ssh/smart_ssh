@@ -63,6 +63,56 @@ pub(crate) fn data_dir_verdict(
     })
 }
 
+/// Pure rule for one ancestor directory on Unix: owned by the current user or
+/// root, and not group- or world-writable unless the sticky bit is set (then
+/// others cannot rename or remove entries they do not own, as in `/tmp`).
+#[cfg(unix)]
+pub(crate) fn ancestor_verdict(
+    owner_uid: u32,
+    mode: u32,
+    current_uid: u32,
+) -> Result<(), &'static str> {
+    if owner_uid != current_uid && owner_uid != 0 {
+        return Err("is not owned by you or root");
+    }
+    if mode & 0o022 != 0 && mode & 0o1000 == 0 {
+        return Err("can be modified by other users");
+    }
+    Ok(())
+}
+
+/// Checks every ancestor of `path` up to the root (Unix; StrictModes-style):
+/// another user who can rename an ancestor could substitute their own
+/// content below it. The path is canonicalised first so the chain that is
+/// actually used is checked; `path` itself is checked by the caller. The
+/// reason names the offending ancestor. No-op on other platforms.
+pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let canonical =
+            std::fs::canonicalize(path).map_err(|e| format!("cannot resolve {what}: {e}"))?;
+        let uid = current_uid();
+        for ancestor in canonical.ancestors().skip(1) {
+            let meta = std::fs::symlink_metadata(ancestor).map_err(|e| {
+                format!(
+                    "cannot read the parent directory {} of {what}: {e}",
+                    ancestor.display()
+                )
+            })?;
+            ancestor_verdict(meta.uid(), meta.mode(), uid).map_err(|why| {
+                format!(
+                    "the parent directory {} of {what} {why}",
+                    ancestor.display()
+                )
+            })?;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (path, what);
+    Ok(())
+}
+
 #[cfg(unix)]
 fn current_uid() -> u32 {
     // SAFETY: `getuid` has no preconditions and cannot fail.
@@ -114,6 +164,7 @@ pub(crate) fn read_pointer_file(path: &Path) -> Result<Option<String>, String> {
             return Err(REASON_POINTER_FILE_MODIFIABLE.to_owned());
         }
         pointer_file_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)?;
+        check_ancestors(path, "the pointer file")?;
     }
     #[cfg(windows)]
     windows_dacl::check_trusted(path).map_err(|r| r.replace("{what}", "the pointer file"))?;
@@ -130,7 +181,10 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<DirTrust, String> {
     {
         use std::os::unix::fs::MetadataExt;
         let meta = std::fs::metadata(path).map_err(|e| format!("cannot read it: {e}"))?;
-        data_dir_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)
+        let trust =
+            data_dir_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)?;
+        check_ancestors(path, "the data directory")?;
+        Ok(trust)
     }
     #[cfg(windows)]
     {
