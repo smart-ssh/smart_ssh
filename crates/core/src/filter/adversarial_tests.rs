@@ -472,9 +472,10 @@ async fn test_adv_benign_here_string_into_shell_stays_confirm() {
 
 /// Issue #53: what cannot be extracted unambiguously is not resolved to
 /// `Deny` but stays at `Confirm`: a non-shell target, an interpreter, a
-/// shell running a script operand or `-c` code, here-docs, several
-/// here-strings, other input redirections, unbalanced quotes and words the
-/// shell would expand.
+/// shell running a script operand or `-c` code, several here-strings, other
+/// input redirections, unbalanced quotes and words the shell would expand.
+/// A here-doc body is not extracted either, but its lines are naive
+/// fragments of the ambiguous text, so a `Deny` rule matching a line wins.
 #[tokio::test]
 async fn test_adv_here_string_ambiguous_forms_stay_confirm() {
     for cmd in [
@@ -482,8 +483,6 @@ async fn test_adv_here_string_ambiguous_forms_stay_confirm() {
         "cat <<< 'rm -rf /' | sh",
         "python3 <<< 'rm -rf /'",
         "bash script.sh <<< 'rm -rf /'",
-        "bash <<EOF\nrm -rf /\nEOF",
-        "bash <<-EOF\n\trm -rf /\nEOF",
         "bash <<< 'rm -rf /' <<< 'ls'",
         "bash < /tmp/x <<< 'rm -rf /'",
         "bash <<< \"rm -rf /",
@@ -500,6 +499,15 @@ async fn test_adv_here_string_ambiguous_forms_stay_confirm() {
             "{cmd:?}: expected Confirm (not extracted), got {decision:?}"
         );
         assert_never_autoexec(cmd).await;
+    }
+    for cmd in ["bash <<EOF\nrm -rf /\nEOF", "bash <<-EOF\n\trm -rf /\nEOF"] {
+        let decision = engine(vec![allow_all(), deny_rm()])
+            .evaluate(cmd, &ctx())
+            .await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
     }
 }
 
@@ -1646,4 +1654,7 @@ mod non_writing_redirection_adversarial {
         }
     }
 }
+mod env_assignments;
 mod shell_lexing;
+mod sudo_options;
+mod tests_execution_wrappers;

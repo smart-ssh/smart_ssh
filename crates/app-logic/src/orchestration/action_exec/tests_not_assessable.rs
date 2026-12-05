@@ -232,7 +232,10 @@ async fn test_deny_stays_deny_for_not_assessable_command() {
 #[test]
 fn test_overlong_command_maps_to_not_assessable_code() {
     // „€" sind 3 Bytes, 1 Zeichen.
-    let command = format!("iptables -F -m comment --comment \"{}\"", "€".repeat(1400));
+    let command = format!(
+        "iptables -F -m comment --comment \"{}\"",
+        "€".repeat(ssh_manager_core::filter::DEFAULT_MAX_COMMAND_LENGTH / 3 + 1)
+    );
     assert!(ssh_manager_core::filter::exceeds_command_length_limit(
         &command,
         ssh_manager_core::filter::DEFAULT_MAX_COMMAND_LENGTH
