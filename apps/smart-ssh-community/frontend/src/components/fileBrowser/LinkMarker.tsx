@@ -4,7 +4,7 @@ import { Icon, type IconName } from "../ui";
 
 const MAX_TARGET_TITLE = 200;
 
-/** Issue #1291: hover text of an entry — the name, plus `-> <target>` for a
+/** Hover text of an entry — the name, plus `-> <target>` for a
  * symbolic link whose target could be read. The target is server-controlled
  * text: it is only ever used as plain text and truncated here. */
 export function entryTitle(entry: RemoteEntryDto): string {
@@ -46,6 +46,7 @@ export function entryIconName(entry: RemoteEntryDto): IconName {
   return entry.isSymlink ? "symlink" : "file";
 }
 
+/** The entry's icon (see `entryIconName`); directories are tinted with the accent colour. */
 export function EntryIcon({ entry, size }: { entry: RemoteEntryDto; size?: 16 | 20 }) {
   return <Icon name={entryIconName(entry)} size={size} className={`mr-1.5 inline shrink-0 align-text-bottom ${entry.isDir ? "text-accent-fg" : "text-fg-subtle"}`} />;
 }
