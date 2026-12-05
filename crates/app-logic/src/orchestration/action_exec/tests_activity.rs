@@ -1341,3 +1341,88 @@ async fn test_backup_failing_on_a_later_chunk_removes_the_partial_backup() {
         sftp.paths()
     );
 }
+
+/// Runs one confirmed `WriteRemoteFile` against `sftp` without looking at the
+/// result; the caller inspects `sftp` (and `emitter`) afterwards.
+async fn run_confirmed_write(sftp: &MockSftpSession, path: &str) -> TestEmitter {
+    let session = session_allowing_all(MockSshTransport::default());
+    let (session, _rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    emitter
+}
+
+fn assert_no_backup_left(sftp: &MockSftpSession) {
+    assert!(
+        sftp.paths()
+            .iter()
+            .all(|p| !p.contains(".smartssh-backup-")),
+        "{:?}",
+        sftp.paths()
+    );
+}
+
+/// Issue #1738: the empty backup of an empty file is created by a
+/// truncating `write_range`; when that write fails, no backup is left.
+#[tokio::test]
+async fn test_failing_empty_backup_of_an_empty_file_leaves_no_backup() {
+    let path = "/home/deploy/empty2.conf";
+    let sftp = MockSftpSession::new()
+        .with_file(path, Vec::new())
+        .with_write_range_failure_containing(".smartssh-backup-");
+    run_confirmed_write(&sftp, path).await;
+    assert_eq!(sftp.file_content(path), Some(Vec::new()));
+    let calls = sftp.calls();
+    assert!(
+        calls.iter().any(|c| c.starts_with("remove ")),
+        "partial backup removed: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.starts_with("write_file ")),
+        "{calls:?}"
+    );
+    assert_no_backup_left(&sftp);
+}
+
+/// Issue #1738: a source whose reported size is exactly one chunk but which
+/// yields more: the probe byte after the chunk fails the copy, the partial
+/// backup is removed and the target is not written.
+#[tokio::test]
+async fn test_backup_of_a_file_larger_than_one_reported_chunk_fails_and_removes_the_backup() {
+    let path = "/home/deploy/onechunk.bin";
+    let content = vec![3u8; 256 * 1024 + 10];
+    let sftp = MockSftpSession::new()
+        .with_file(path, content.clone())
+        .with_reported_size(path, 256 * 1024);
+    run_confirmed_write(&sftp, path).await;
+    let calls = sftp.calls();
+    assert!(
+        calls.iter().any(|c| c.starts_with("write_range ")),
+        "the chunk was copied: {calls:?}"
+    );
+    assert!(
+        calls.iter().any(|c| c.starts_with("remove ")),
+        "partial backup removed: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.starts_with("write_file ")),
+        "{calls:?}"
+    );
+    assert_eq!(sftp.file_content(path), Some(content));
+    assert_no_backup_left(&sftp);
+}
