@@ -33,7 +33,7 @@ const mk = (text: string) => () => <p>{text}</p>;
 function renderScreen() {
   return render(
     <I18nextProvider i18n={testI18n}>
-      <SettingsScreen onClose={vi.fn()} onProvidersChanged={vi.fn()} />
+      <SettingsScreen onProvidersChanged={vi.fn()} />
     </I18nextProvider>,
   );
 }
@@ -148,7 +148,7 @@ describe("SettingsScreen category slots for every built-in category (#1311)", ()
     expect(warn).toHaveBeenCalledWith(msg);
     rerender(
       <I18nextProvider i18n={testI18n}>
-        <SettingsScreen onClose={vi.fn()} onProvidersChanged={vi.fn()} />
+        <SettingsScreen onProvidersChanged={vi.fn()} />
       </I18nextProvider>,
     );
     expect(warn.mock.calls.filter((c) => c[0] === msg)).toHaveLength(1);

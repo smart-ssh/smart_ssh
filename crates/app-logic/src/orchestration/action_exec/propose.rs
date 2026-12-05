@@ -671,6 +671,12 @@ async fn await_confirmation(
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
     emit_settled_for_rejection(ctx.emitter, ctx.session_id, ctx.action_id, &deny_reason);
+    if !matches!(
+        user_decision,
+        ActionUserDecision::Deny | ActionUserDecision::DenyReconnect
+    ) {
+        ctx.emitter.action_approved();
+    }
     if matches!(user_decision, ActionUserDecision::Deny) {
         ctx.earlier_rejection
             .store(true, std::sync::atomic::Ordering::SeqCst);

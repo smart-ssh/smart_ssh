@@ -893,3 +893,54 @@ async fn test_waiting_confirmation_keeps_its_proposal_until_cleaned_up() {
         "the proposal must go with the confirmation"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Issue #1630 — the emitter learns about an approval (stops the MCP
+// confirmation timeout), but not about a rejection.
+// ---------------------------------------------------------------------------
+
+/// Counts `action_approved` calls and ignores events.
+#[derive(Default)]
+struct ApprovalCounter {
+    approvals: std::sync::atomic::AtomicUsize,
+}
+
+impl EventEmitter for ApprovalCounter {
+    fn emit_event(&self, _event: &str, _payload: serde_json::Value) {}
+    fn action_approved(&self) {
+        self.approvals
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+async fn approvals_after_decision(decision: ActionUserDecision) -> usize {
+    let fixture = Fixture::new();
+    let counter = Arc::new(ApprovalCounter::default());
+    let task = fixture.spawn_proposal_with_emitter(counter.clone());
+    let id = fixture.await_pending_indicator().await;
+    assert_eq!(
+        counter.approvals.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    fixture
+        .confirmations
+        .resolve(&id, decision)
+        .expect("confirmation is open");
+    with_timeout("the proposal task did not end", task)
+        .await
+        .expect("task without panic");
+    counter.approvals.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[tokio::test]
+async fn test_issue_1630_approval_is_announced_to_the_emitter_once() {
+    assert_eq!(
+        approvals_after_decision(ActionUserDecision::Approve).await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn test_issue_1630_rejection_is_not_announced_as_approval() {
+    assert_eq!(approvals_after_decision(ActionUserDecision::Deny).await, 0);
+}

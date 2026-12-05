@@ -222,7 +222,13 @@ async fn start_server_if_not_running(app: &AppHandle, state: &AppState) -> Comma
         confirm_timeout: std::time::Duration::from_secs(load_confirm_timeout_secs(app)?),
         ..mcp_server::McpServerConfig::default()
     };
-    let handle = mcp_server::serve(config, backend, state.mcp.token.clone()).await?;
+    let extensions = app
+        .try_state::<Arc<mcp_server::ExtensionSet>>()
+        .map(|s| s.inner().clone())
+        .unwrap_or_default();
+    let handle =
+        mcp_server::serve_with_extensions(config, backend, state.mcp.token.clone(), extensions)
+            .await?;
     tracing::info!(origin = "mcp", addr = %handle.local_addr, "mcp server started");
     *runtime = Some(handle);
     Ok(())

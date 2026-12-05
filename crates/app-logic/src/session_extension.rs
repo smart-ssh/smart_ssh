@@ -97,6 +97,16 @@ pub trait SessionExtension: Send + Sync {
         Vec::new()
     }
 
+    /// `true` when the secrets returned by [`Self::known_secrets`] for this
+    /// scope could not be fully determined (e.g. the extension's data could
+    /// not be read). The core then treats the redaction of the session as
+    /// incomplete, like a failed scope or sudo lookup. The signal can only
+    /// raise the flag: it never removes a secret and never changes what is
+    /// masked. The default is `false`.
+    fn known_secrets_incomplete(&self, _scope: &ServerScope) -> bool {
+        false
+    }
+
     /// Asked once per connection attempt, after the server is loaded and
     /// before any transport, host-key prompt or credential read. `Err`
     /// refuses the connect with the refusal's user-facing message. It can
@@ -157,6 +167,12 @@ impl SessionExtension for CompositeSessionExtension {
             }
         }
         out
+    }
+
+    fn known_secrets_incomplete(&self, scope: &ServerScope) -> bool {
+        self.extensions
+            .iter()
+            .any(|e| e.known_secrets_incomplete(scope))
     }
 
     async fn check_connect(&self, scope: &ServerScope) -> Result<(), ConnectRefusal> {
@@ -337,6 +353,18 @@ pub fn redactor_with_secrets_checked(
     (redactor, failed == 0)
 }
 
+/// Whether the extension reports its known secrets for `scope` as
+/// incomplete; `false` without an extension or a scope.
+pub fn known_secrets_incomplete(
+    extension: Option<&dyn SessionExtension>,
+    scope: Option<&ServerScope>,
+) -> bool {
+    match (extension, scope) {
+        (Some(ext), Some(scope)) => ext.known_secrets_incomplete(scope),
+        _ => false,
+    }
+}
+
 /// Known secrets of the extension for `scope`; empty without an extension.
 pub fn known_secrets(
     extension: Option<&dyn SessionExtension>,
@@ -449,6 +477,9 @@ pub async fn rebuild_redactors_for_sessions(
             tags: session.tags.clone(),
         };
         let secrets = known_secrets(extension, Some(&scope));
+        // An extension that could not determine its secrets only adds to
+        // the "incomplete" state (extend-only swap, flag raised).
+        let lookup_complete = lookup_complete && !known_secrets_incomplete(extension, Some(&scope));
         // A failed sudo read must not drop the session's known password.
         let sudo_now = if sudo_complete {
             sudo.clone()
@@ -508,9 +539,13 @@ pub fn redactor_for_connect(
     sudo: &(Option<SecretString>, bool),
     lookup: &ScopeLookup,
     extension_secrets: &[SecretString],
+    extension_incomplete: bool,
 ) -> (Box<dyn OutputRedactor>, bool) {
     let (redactor, compiled) = redactor_with_secrets_checked(sudo.0.as_ref(), extension_secrets);
-    (redactor, !(sudo.1 && !lookup.incomplete && compiled))
+    (
+        redactor,
+        !(sudo.1 && !lookup.incomplete && compiled) || extension_incomplete,
+    )
 }
 
 /// Redactor for a request without a session (note summary, issue #1057): the
@@ -525,7 +560,8 @@ pub async fn redactor_for_sessionless_request(
 ) -> (Box<dyn OutputRedactor>, bool) {
     let lookup = scope_lookup(profile_store, server_id, local_tags).await;
     let secrets = known_secrets(extension, lookup.scope.as_ref());
-    redactor_for_connect(&sudo, &lookup, &secrets)
+    let ext_incomplete = known_secrets_incomplete(extension, lookup.scope.as_ref());
+    redactor_for_connect(&sudo, &lookup, &secrets, ext_incomplete)
 }
 
 /// Tells the user once, in the note-shrink toast, that masking may be
@@ -560,6 +596,7 @@ pub fn redactor_for_reconnect(
     sudo: &(Option<SecretString>, bool),
     lookup: &ScopeLookup,
     extension_secrets: &[SecretString],
+    extension_incomplete: bool,
 ) -> (Box<dyn OutputRedactor>, bool) {
     let (sudo_password, sudo_complete) = sudo;
     let sudo_for_redactor = if *sudo_complete {
@@ -571,7 +608,7 @@ pub fn redactor_for_reconnect(
     };
     let (redactor, compiled) =
         redactor_with_secrets_checked(sudo_for_redactor.as_ref(), extension_secrets);
-    let incomplete = !(*sudo_complete && !lookup.incomplete && compiled);
+    let incomplete = !(*sudo_complete && !lookup.incomplete && compiled) || extension_incomplete;
     if incomplete {
         session.redactor.add_secret_values(extension_secrets);
     }
@@ -604,6 +641,9 @@ mod tests_apply;
 
 #[cfg(test)]
 mod tests_sessionless;
+
+#[cfg(test)]
+mod tests_incomplete;
 
 #[cfg(test)]
 mod tests {

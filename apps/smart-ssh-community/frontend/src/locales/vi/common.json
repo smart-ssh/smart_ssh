@@ -137,8 +137,10 @@
     "close": "Đóng"
   },
   "sidebar": {
-    "addGroup": "+ Nhóm",
-    "addServer": "+ Máy chủ",
+    "addGroup": "Nhóm mới",
+    "addServer": "Máy chủ mới",
+    "addTo": "Thêm vào {{name}}",
+    "addTopLevel": "Thêm ở cấp cao nhất",
     "empty": "Chưa tạo mục nào.",
     "importSshConfig": "Nhập …",
     "importSshConfigHint": "Nhập máy chủ từ tệp ssh_config của OpenSSH",
@@ -154,7 +156,9 @@
     "current": "hiện tại",
     "hintGroup": "→ chuyển vào nhóm này",
     "hintCycle": "Không thể chuyển một nhóm vào nhóm con của chính nó",
-    "moveTo": "Di chuyển “{{name}}” tới…"
+    "moveTo": "Di chuyển “{{name}}” tới…",
+    "actionsFor": "Thao tác cho “{{name}}”",
+    "moveToEntry": "Di chuyển đến…"
   },
   "copyMarker": {
     "badge": "Bản sao",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Gỡ dấu bản sao khỏi nhóm này và mọi thứ bên trong (nhóm: {{groups}}, máy chủ: {{servers}})."
   },
   "management": {
-    "emptyState": "Chọn một nhóm hoặc máy chủ ở bên trái, hoặc tạo mới qua \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Chọn một nhóm hoặc máy chủ ở bên trái, hoặc tạo mới bằng các nút \"+\".",
     "back": "Quay lại"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Kết nối",
     "connectSaveFirst": "Hãy lưu thay đổi trước",
+    "duplicate": "Nhân bản",
+    "duplicateSaveFirst": "Hãy lưu trước",
+    "copyName": "{{name}} (bản sao)",
+    "copyNameN": "{{name}} (bản sao {{n}})",
     "hostKeys": {
       "title": "Khóa máy chủ",
       "none": "Chưa lưu khóa máy chủ nào. Khóa sẽ được lưu ở lần kết nối đầu tiên."
@@ -511,7 +519,8 @@
     },
     "confirmClosePending": "Vẫn còn một yêu cầu xác nhận đang chờ cho \"{{name}}\". Vẫn đóng tab? Hành động đang chờ khi đó sẽ được tính là bị từ chối.",
     "pendingBadge": "Đang chờ",
-    "newConnection": "Kết nối mới"
+    "newConnection": "Kết nối mới",
+    "allTabs": "Tất cả tab"
   },
   "aiProvider": {
     "openLogs": "Mở nhật ký chẩn đoán trong trình quản lý tệp",

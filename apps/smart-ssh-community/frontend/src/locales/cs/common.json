@@ -137,8 +137,10 @@
     "close": "Zavřít"
   },
   "sidebar": {
-    "addGroup": "+ Skupina",
-    "addServer": "+ Server",
+    "addGroup": "Nová skupina",
+    "addServer": "Nový server",
+    "addTo": "Přidat do {{name}}",
+    "addTopLevel": "Přidat na nejvyšší úroveň",
     "empty": "Zatím nic nevytvořeno.",
     "importSshConfig": "Importovat …",
     "importSshConfigHint": "Importovat servery ze souboru ssh_config OpenSSH",
@@ -154,7 +156,9 @@
     "current": "aktuální",
     "hintGroup": "→ přesunout do této skupiny",
     "hintCycle": "Skupinu nelze přesunout do její vlastní podskupiny",
-    "moveTo": "Přesunout „{{name}}“ do…"
+    "moveTo": "Přesunout „{{name}}“ do…",
+    "actionsFor": "Akce pro „{{name}}“",
+    "moveToEntry": "Přesunout do…"
   },
   "copyMarker": {
     "badge": "Kopie",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Odstraní označení kopie z této skupiny a ze všeho v ní (skupiny: {{groups}}, servery: {{servers}})."
   },
   "management": {
-    "emptyState": "Vyberte vlevo skupinu nebo server, nebo vytvořte něco nového pomocí „{{addGroup}}“/„{{addServer}}“.",
+    "emptyState": "Vyberte vlevo skupinu nebo server, nebo vytvořte něco nového tlačítky „+“.",
     "back": "Zpět"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Připojit",
     "connectSaveFirst": "Nejprve uložte změny",
+    "duplicate": "Duplikovat",
+    "duplicateSaveFirst": "Nejprve uložte",
+    "copyName": "{{name}} (kopie)",
+    "copyNameN": "{{name}} (kopie {{n}})",
     "hostKeys": {
       "title": "Klíče hostitelů",
       "none": "Zatím není uložen žádný klíč hostitele. Uloží se při prvním připojení."
@@ -517,7 +525,8 @@
     },
     "confirmClosePending": "Pro „{{name}}“ stále čeká potvrzení. Zavřít kartu přesto? Čekající akce se pak bude považovat za zamítnutou.",
     "pendingBadge": "Čeká",
-    "newConnection": "Nové připojení"
+    "newConnection": "Nové připojení",
+    "allTabs": "Všechny karty"
   },
   "aiProvider": {
     "openLogs": "Otevřít diagnostické logy ve správci souborů",

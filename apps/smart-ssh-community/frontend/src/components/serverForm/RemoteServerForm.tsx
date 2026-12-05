@@ -41,6 +41,8 @@ interface Props {
   onSaved: () => void;
   onDeleted: () => void;
   onConnect?: (serverId: string) => void;
+  /** Issue #1620: copies the saved server; not offered without it. */
+  onDuplicate?: (serverId: string) => void;
   autoFocusNotes: boolean;
 }
 
@@ -62,6 +64,7 @@ export function RemoteServerForm({
   onSaved,
   onDeleted,
   onConnect,
+  onDuplicate,
   autoFocusNotes,
 }: Props) {
   const { t } = useTranslation();
@@ -266,6 +269,19 @@ export function RemoteServerForm({
                 {saving ? t("common.saving") : isCreate ? t("common.create") : t("common.save")}
               </Button>
               {showConnect && narrow && connectButton}
+              {!isCreate && serverId && loaded && onDuplicate && (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  data-testid="server-duplicate"
+                  disabled={dirty || saving}
+                  title={dirty ? t("serverForm.duplicateSaveFirst") : undefined}
+                  onClick={() => onDuplicate(serverId)}
+                  className="narrow:min-h-11 narrow:flex-1"
+                >
+                  {t("serverForm.duplicate")}
+                </Button>
+              )}
               {!isCreate && dirty && onConnect && (
                 <span className="text-xs text-fg-subtle narrow:basis-full narrow:order-last" data-testid="connect-save-first-hint">
                   {t("serverForm.connectSaveFirst")}

@@ -37,7 +37,9 @@ interface AppHeaderProps {
     onSelect: (tab: MainTab) => void;
   };
   /** Wide layout: opens the settings (icon button on the right). */
-  onOpenSettings?: (opener: HTMLElement) => void;
+  onOpenSettings?: () => void;
+  /** Issue #1627: the settings view is shown; the icon then looks and reads as the active tab. */
+  settingsActive?: boolean;
 }
 
 /**
@@ -47,7 +49,7 @@ interface AppHeaderProps {
  * - Windows / Linux: Native Controls sitzen oben rechts -> rechter Abstand
  * - Drag-Region via `data-tauri-drag-region`
  */
-export function AppHeader({ children, mainNav, onOpenSettings }: AppHeaderProps) {
+export function AppHeader({ children, mainNav, onOpenSettings, settingsActive = false }: AppHeaderProps) {
   const { t } = useTranslation();
   const platform = usePlatform();
   const [decorationMode, setDecorationMode] = useState<DecorationMode>("pending");
@@ -182,8 +184,13 @@ export function AppHeader({ children, mainNav, onOpenSettings }: AppHeaderProps)
               variant="bare"
               aria-label={t("settings.title")}
               title={t("settings.title")}
-              onClick={(e) => onOpenSettings(e.currentTarget)}
-              className="focus-ring inline-flex h-7 w-7 items-center justify-center border border-transparent text-fg-subtle hover:border-border-strong hover:text-fg"
+              onClick={() => onOpenSettings()}
+              aria-current={settingsActive ? "page" : undefined}
+              className={`focus-ring inline-flex h-full w-10 items-center justify-center border-l border-t-2 border-l-border ${
+                settingsActive
+                  ? "border-t-accent bg-surface text-fg-strong"
+                  : "border-t-transparent text-fg-subtle hover:bg-surface-raised hover:text-fg"
+              }`}
             >
               <Icon name="sliders" size={16} />
             </Button>

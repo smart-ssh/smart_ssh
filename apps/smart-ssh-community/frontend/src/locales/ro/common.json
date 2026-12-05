@@ -137,8 +137,10 @@
     "close": "Închide"
   },
   "sidebar": {
-    "addGroup": "+ Grup",
-    "addServer": "+ Server",
+    "addGroup": "Grup nou",
+    "addServer": "Server nou",
+    "addTo": "Adaugă în {{name}}",
+    "addTopLevel": "Adaugă la nivelul superior",
     "empty": "Nimic creat încă.",
     "importSshConfig": "Importă …",
     "importSshConfigHint": "Importă servere dintr-un fișier OpenSSH ssh_config",
@@ -154,7 +156,9 @@
     "current": "curent",
     "hintGroup": "→ mută în acest grup",
     "hintCycle": "Un grup nu poate fi mutat în propriul subgrup",
-    "moveTo": "Mută „{{name}}” în…"
+    "moveTo": "Mută „{{name}}” în…",
+    "actionsFor": "Acțiuni pentru „{{name}}”",
+    "moveToEntry": "Mută în…"
   },
   "copyMarker": {
     "badge": "Copie",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Elimină marcajul de copie de la acest grup și de la tot ce conține (grupuri: {{groups}}, servere: {{servers}})."
   },
   "management": {
-    "emptyState": "Selectați un grup sau un server din stânga ori creați ceva nou prin „{{addGroup}}”/„{{addServer}}”.",
+    "emptyState": "Selectați un grup sau un server din stânga ori creați ceva nou cu butoanele „+”.",
     "back": "Înapoi"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Conectare",
     "connectSaveFirst": "Salvați mai întâi modificările",
+    "duplicate": "Duplică",
+    "duplicateSaveFirst": "Salvați mai întâi",
+    "copyName": "{{name}} (copie)",
+    "copyNameN": "{{name}} (copie {{n}})",
     "hostKeys": {
       "title": "Chei de host",
       "none": "Nicio cheie de host stocată încă. Se stochează la prima conectare."
@@ -515,7 +523,8 @@
     },
     "confirmClosePending": "Pentru „{{name}}” mai este în așteptare o confirmare. Închideți totuși fila? Acțiunea în așteptare va fi considerată respinsă.",
     "pendingBadge": "În așteptare",
-    "newConnection": "Conexiune nouă"
+    "newConnection": "Conexiune nouă",
+    "allTabs": "Toate filele"
   },
   "aiProvider": {
     "openLogs": "Deschide jurnalele de diagnosticare în managerul de fișiere",

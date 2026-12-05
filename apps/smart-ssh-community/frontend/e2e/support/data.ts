@@ -44,6 +44,9 @@ export function aiProvider(overrides: Partial<AiProviderConfigDto> = {}): AiProv
     attestationUrl: null,
     maxTokensOverride: null,
     webResearchEnabled: false,
+    extensionKind: null,
+    extensionSettings: null,
+    available: true,
     ...overrides,
   };
 }

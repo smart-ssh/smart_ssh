@@ -137,8 +137,10 @@
     "close": "Sulje"
   },
   "sidebar": {
-    "addGroup": "+ Ryhmä",
-    "addServer": "+ Palvelin",
+    "addGroup": "Uusi ryhmä",
+    "addServer": "Uusi palvelin",
+    "addTo": "Lisää kohteeseen {{name}}",
+    "addTopLevel": "Lisää ylimmälle tasolle",
     "empty": "Mitään ei ole vielä luotu.",
     "importSshConfig": "Tuo …",
     "importSshConfigHint": "Tuo palvelimia OpenSSH:n ssh_config-tiedostosta",
@@ -154,7 +156,9 @@
     "current": "nykyinen",
     "hintGroup": "→ siirrä tähän ryhmään",
     "hintCycle": "Ryhmää ei voi siirtää omaan aliryhmäänsä",
-    "moveTo": "Siirrä ”{{name}}” kohteeseen…"
+    "moveTo": "Siirrä ”{{name}}” kohteeseen…",
+    "actionsFor": "Toiminnot: ”{{name}}”",
+    "moveToEntry": "Siirrä kohteeseen…"
   },
   "copyMarker": {
     "badge": "Kopio",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Poistaa kopiomerkinnän tästä ryhmästä ja kaikesta sen sisällä (ryhmiä: {{groups}}, palvelimia: {{servers}})."
   },
   "management": {
-    "emptyState": "Valitse vasemmalta ryhmä tai palvelin tai luo uusi toiminnolla \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Valitse vasemmalta ryhmä tai palvelin tai luo uusi \"+\"-painikkeilla.",
     "back": "Takaisin"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Yhdistä",
     "connectSaveFirst": "Tallenna muutokset ensin",
+    "duplicate": "Kahdenna",
+    "duplicateSaveFirst": "Tallenna ensin",
+    "copyName": "{{name}} (kopio)",
+    "copyNameN": "{{name}} (kopio {{n}})",
     "hostKeys": {
       "title": "Isäntäavaimet",
       "none": "Isäntäavainta ei ole vielä tallennettu. Se tallennetaan ensimmäisen yhteyden yhteydessä."
@@ -513,7 +521,8 @@
     },
     "confirmClosePending": "Kohteelle \"{{name}}\" odottaa vielä vahvistus. Suljetaanko välilehti silti? Odottava toiminto katsotaan tällöin hylätyksi.",
     "pendingBadge": "Odottaa",
-    "newConnection": "Uusi yhteys"
+    "newConnection": "Uusi yhteys",
+    "allTabs": "Kaikki välilehdet"
   },
   "aiProvider": {
     "openLogs": "Avaa diagnostiikkalokit tiedostonhallinnassa",

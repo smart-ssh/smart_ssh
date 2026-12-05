@@ -230,8 +230,16 @@ pub async fn build_session(
         state.session_extension.as_deref(),
         extension_scope.as_ref(),
     );
-    let (redactor, redaction_incomplete) =
-        crate::session_extension::redactor_for_connect(&sudo, &scope_lookup, &extension_secrets);
+    let extension_incomplete = crate::session_extension::known_secrets_incomplete(
+        state.session_extension.as_deref(),
+        extension_scope.as_ref(),
+    );
+    let (redactor, redaction_incomplete) = crate::session_extension::redactor_for_connect(
+        &sudo,
+        &scope_lookup,
+        &extension_secrets,
+        extension_incomplete,
+    );
 
     let (mut system_context_parts, notes_present) = build_session_system_context(
         prompt_language,
@@ -513,11 +521,16 @@ pub async fn redaction_for_reconnect(
         state.session_extension.as_deref(),
         scope_lookup.scope.as_ref(),
     );
+    let extension_incomplete = crate::session_extension::known_secrets_incomplete(
+        state.session_extension.as_deref(),
+        scope_lookup.scope.as_ref(),
+    );
     let (redactor, incomplete) = crate::session_extension::redactor_for_reconnect(
         session,
         &sudo,
         scope_lookup,
         &extension_secrets,
+        extension_incomplete,
     );
     (redactor, incomplete, sudo.0)
 }

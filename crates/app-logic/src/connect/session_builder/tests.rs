@@ -84,6 +84,17 @@ impl AiProvider for NoopAi {
     }
 }
 
+struct IncompleteSecretExtension;
+#[async_trait]
+impl SessionExtension for IncompleteSecretExtension {
+    fn known_secrets(&self, _scope: &ServerScope) -> Vec<SecretString> {
+        vec![SecretString::from(EXT_SECRET.to_string())]
+    }
+    fn known_secrets_incomplete(&self, _scope: &ServerScope) -> bool {
+        true
+    }
+}
+
 struct SecretExtension;
 #[async_trait]
 impl SessionExtension for SecretExtension {
@@ -100,12 +111,14 @@ fn provider_config() -> AiProviderConfig {
         provider_type: ProviderType::Anthropic,
         base_url: None,
         model: "claude-test".to_string(),
-        credential_ref: CredentialRef::new("test:ai"),
+        credential_ref: Some(CredentialRef::new("test:ai")),
         is_active: true,
         supports_native_tool_calling: true,
         extra_headers: Vec::new(),
         max_tokens_override: None,
         web_research_enabled: false,
+        extension_kind: None,
+        extension_settings: None,
         attestation_url: None,
         created_at: now,
         updated_at: now,
@@ -172,6 +185,7 @@ async fn fixture(
         ai_usage_observers: Default::default(),
         activity: Default::default(),
         ai_provider_decorators: Default::default(),
+        ai_provider_kinds: Default::default(),
     };
     Fixture {
         state,
@@ -557,4 +571,75 @@ async fn test_healthy_stores_leave_redaction_incomplete_flag_clear() {
         &emitter,
     );
     assert_eq!(redaction_notices(&emitter), 0);
+}
+
+/// Issue #1647: an extension reporting its known secrets as incomplete
+/// raises the flag and the one-time notice at connect; the secret stays masked.
+#[tokio::test]
+async fn test_extension_incomplete_sets_flag_notice_and_keeps_masking() {
+    let fx = fixture(
+        InMemoryCredentialStore::new(),
+        Some(Arc::new(IncompleteSecretExtension)),
+    )
+    .await;
+    let run = run(
+        &fx,
+        fx.server.id,
+        fx.server.clone(),
+        ok("Linux x 6.1"),
+        ok("1000"),
+        None,
+    )
+    .await;
+    let session = run.built.unwrap().session;
+    assert!(session.safety.redaction_incomplete.load(Ordering::SeqCst));
+    assert!(session
+        .safety
+        .redaction_incomplete_notice_pending
+        .load(Ordering::SeqCst));
+    let out = session.redactor.redact_text(&format!("t {EXT_SECRET}"));
+    assert!(!out.contains(EXT_SECRET), "extension secret leaked: {out}");
+}
+
+/// Issue #1647: the reconnect path takes the extension's signal as well.
+#[tokio::test]
+async fn test_redaction_for_reconnect_follows_extension_incomplete() {
+    for (ext, expected) in [
+        (
+            Arc::new(IncompleteSecretExtension) as Arc<dyn SessionExtension>,
+            true,
+        ),
+        (
+            Arc::new(SecretExtension) as Arc<dyn SessionExtension>,
+            false,
+        ),
+    ] {
+        let fx = fixture(InMemoryCredentialStore::new(), Some(ext)).await;
+        let session = run(
+            &fx,
+            fx.server.id,
+            fx.server.clone(),
+            ok("Linux x 6.1"),
+            ok("1000"),
+            None,
+        )
+        .await
+        .built
+        .unwrap()
+        .session;
+        let lookup = ScopeLookup {
+            scope: Some(ServerScope {
+                server_id: fx.server.id,
+                group_chain: Vec::new(),
+                tags: Vec::new(),
+            }),
+            incomplete: false,
+        };
+        let (redactor, incomplete, _) =
+            redaction_for_reconnect(&fx.state, &session, fx.server.id, &lookup).await;
+        assert_eq!(incomplete, expected);
+        assert!(!redactor
+            .redact_text(&format!("t {EXT_SECRET}"))
+            .contains(EXT_SECRET));
+    }
 }

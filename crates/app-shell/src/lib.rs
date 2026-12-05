@@ -38,6 +38,8 @@ pub use local_file::{platform_opener, Access, LocalFileHandle, NoUriOpener, UriO
 pub mod activities;
 mod local_server;
 mod mcp_backend;
+/// Issue #1632: the MCP extension API (Spec 0028, §11), registered in `Wiring::mcp_extensions`.
+pub mod mcp_extension;
 mod mcp_settings;
 mod required_plugins;
 mod risk_second_opinion;
@@ -122,8 +124,10 @@ pub(crate) struct StartupInputs {
     /// Issue #1246: from `Wiring`, handed to the `AppState`.
     pub(crate) ai_provider_decorators:
         Arc<Vec<Arc<dyn app_logic::ai_provider_decorator::AiProviderDecorator>>>,
+    pub(crate) ai_provider_kinds: Arc<app_logic::ai_provider_kind::AiProviderKindRegistry>,
 }
 
+#[expect(clippy::too_many_arguments, reason = "startup inputs")]
 fn startup_inputs(
     db_path: std::path::PathBuf,
     data_dir_lock: persistence_sqlite::DataDirLock,
@@ -134,6 +138,7 @@ fn startup_inputs(
     ai_provider_decorators: Arc<
         Vec<Arc<dyn app_logic::ai_provider_decorator::AiProviderDecorator>>,
     >,
+    ai_provider_kinds: Arc<app_logic::ai_provider_kind::AiProviderKindRegistry>,
 ) -> StartupInputs {
     // Spec 0071, A3/A16: Das Session-Bus-Indiz und der Schlüsselbund-Zustand
     // werden hier EINMAL pro Programmlauf ermittelt und danach im `AppState`
@@ -179,6 +184,7 @@ fn startup_inputs(
         ai_usage_observers,
         activity,
         ai_provider_decorators,
+        ai_provider_kinds,
     }
 }
 
@@ -391,6 +397,7 @@ pub(crate) async fn open_and_assemble(
         ai_usage_observers: inputs.ai_usage_observers.clone(),
         activity: inputs.activity.clone(),
         ai_provider_decorators: inputs.ai_provider_decorators.clone(),
+        ai_provider_kinds: inputs.ai_provider_kinds.clone(),
         chat_content: chat_content.clone(),
         title_attempts: Default::default(),
     };
@@ -557,6 +564,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         Arc::new(std::mem::take(&mut wiring.ai_usage_observers)),
         activity.clone(),
         Arc::new(std::mem::take(&mut wiring.ai_provider_decorators)),
+        Arc::new(wiring::startup_ai_provider_kinds(&mut wiring)),
     );
     let mode = app_logic::master_password::key_mode(&inputs.db_path);
     tracing::info!(?mode, "determined how the root key is kept (Spec 0101, §5)");
@@ -565,6 +573,10 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
     let chat_content = Arc::new(app_logic::chat_content_extension::ChatContentRegistry::new(
         std::mem::take(&mut wiring.chat_content_extensions),
     ));
+    // Issue #1632: read as `State` by the MCP server start and the session close.
+    let mcp_extensions = Arc::new(mcp_server::ExtensionSet::new(std::mem::take(
+        &mut wiring.mcp_extensions,
+    )));
     let app_state = match mode {
         app_logic::master_password::KeyMode::Password => None,
         // Issue #944: where no native dialog exists (Android), the keychain-mode
@@ -786,6 +798,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         .manage(crate::speech_models::SpeechModels::default())
         .manage(crate::activities::Activities::default())
         .manage(crate::voice_input::VoiceRecorder::default())
+        .manage(mcp_extensions)
         .manage(edition)
         .manage(entitlement_catalogue)
         .manage(edition_data_paths)
@@ -871,6 +884,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::update_server,
             commands::move_server_to_group,
             commands::delete_server,
+            commands::duplicate_server,
             commands::delete_unusable_server,
             commands::clear_server_sudo_password,
             // Spec 0076 (BL-0221/BL-0222): Schlüsseldatei-Befund und

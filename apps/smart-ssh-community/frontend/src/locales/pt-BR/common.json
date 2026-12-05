@@ -137,8 +137,10 @@
     "close": "Fechar"
   },
   "sidebar": {
-    "addGroup": "+ Grupo",
-    "addServer": "+ Servidor",
+    "addGroup": "Novo grupo",
+    "addServer": "Novo servidor",
+    "addTo": "Adicionar a {{name}}",
+    "addTopLevel": "Adicionar no nível superior",
     "empty": "Nada criado ainda.",
     "importSshConfig": "Importar …",
     "importSshConfigHint": "Importar servidores de um arquivo ssh_config do OpenSSH",
@@ -154,7 +156,9 @@
     "current": "atual",
     "hintGroup": "→ mover para este grupo",
     "hintCycle": "Um grupo não pode ser movido para o seu próprio subgrupo",
-    "moveTo": "Mover “{{name}}” para…"
+    "moveTo": "Mover “{{name}}” para…",
+    "actionsFor": "Ações para “{{name}}”",
+    "moveToEntry": "Mover para…"
   },
   "copyMarker": {
     "badge": "Cópia",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Remove a marca de cópia deste grupo e de tudo dentro dele (grupos: {{groups}}, servidores: {{servers}})."
   },
   "management": {
-    "emptyState": "Selecione um grupo ou servidor à esquerda, ou crie algo novo com \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Selecione um grupo ou servidor à esquerda, ou crie algo novo com os botões \"+\".",
     "back": "Voltar"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Conectar",
     "connectSaveFirst": "Salve suas alterações primeiro",
+    "duplicate": "Duplicar",
+    "duplicateSaveFirst": "Salve primeiro",
+    "copyName": "{{name}} (cópia)",
+    "copyNameN": "{{name}} (cópia {{n}})",
     "hostKeys": {
       "title": "Chaves de host",
       "none": "Nenhuma chave de host armazenada ainda. Ela é armazenada na primeira conexão."
@@ -515,7 +523,8 @@
     },
     "confirmClosePending": "Ainda há uma confirmação pendente para \"{{name}}\". Fechar a aba mesmo assim? A ação pendente será considerada rejeitada.",
     "pendingBadge": "Pendente",
-    "newConnection": "Nova conexão"
+    "newConnection": "Nova conexão",
+    "allTabs": "Todas as abas"
   },
   "aiProvider": {
     "openLogs": "Abrir logs de diagnóstico no gerenciador de arquivos",

@@ -137,8 +137,10 @@
     "close": "Zamknij"
   },
   "sidebar": {
-    "addGroup": "+ Grupa",
-    "addServer": "+ Serwer",
+    "addGroup": "Nowa grupa",
+    "addServer": "Nowy serwer",
+    "addTo": "Dodaj do {{name}}",
+    "addTopLevel": "Dodaj na najwyższym poziomie",
     "empty": "Nic jeszcze nie utworzono.",
     "importSshConfig": "Importuj …",
     "importSshConfigHint": "Importuj serwery z pliku ssh_config OpenSSH",
@@ -154,7 +156,9 @@
     "current": "bieżąca",
     "hintGroup": "→ przenieś do tej grupy",
     "hintCycle": "Grupy nie można przenieść do jej własnej podgrupy",
-    "moveTo": "Przenieś „{{name}}” do…"
+    "moveTo": "Przenieś „{{name}}” do…",
+    "actionsFor": "Akcje dla „{{name}}”",
+    "moveToEntry": "Przenieś do…"
   },
   "copyMarker": {
     "badge": "Kopia",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Usuwa oznaczenie kopii z tej grupy i wszystkiego, co w niej jest (grupy: {{groups}}, serwery: {{servers}})."
   },
   "management": {
-    "emptyState": "Wybierz grupę lub serwer po lewej albo utwórz coś nowego przez „{{addGroup}}”/„{{addServer}}”.",
+    "emptyState": "Wybierz grupę lub serwer po lewej albo utwórz coś nowego przyciskami „+”.",
     "back": "Wstecz"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Połącz",
     "connectSaveFirst": "Najpierw zapisz zmiany",
+    "duplicate": "Duplikuj",
+    "duplicateSaveFirst": "Najpierw zapisz",
+    "copyName": "{{name}} (kopia)",
+    "copyNameN": "{{name}} (kopia {{n}})",
     "hostKeys": {
       "title": "Klucze hostów",
       "none": "Nie zapisano jeszcze klucza hosta. Zostanie zapisany przy pierwszym połączeniu."
@@ -517,7 +525,8 @@
     },
     "confirmClosePending": "Dla „{{name}}” nadal oczekuje potwierdzenie. Zamknąć kartę mimo to? Oczekujące działanie zostanie wtedy uznane za odrzucone.",
     "pendingBadge": "Oczekuje",
-    "newConnection": "Nowe połączenie"
+    "newConnection": "Nowe połączenie",
+    "allTabs": "Wszystkie karty"
   },
   "aiProvider": {
     "openLogs": "Otwórz dzienniki diagnostyczne w menedżerze plików",

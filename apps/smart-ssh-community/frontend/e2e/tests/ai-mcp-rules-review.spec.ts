@@ -3,7 +3,7 @@
 // return, and long content at both window sizes (docs/ui-guidelines.md).
 import { expect, openSettings, test } from "../support/app";
 import { aiProvider, populated, server } from "../support/data";
-import { expectNoClippedText, expectTabOrderFollowsVisualOrder, expectUsable } from "../support/layout";
+import { expectNoClippedText, expectTabOrderFollowsVisualOrder } from "../support/layout";
 import { captureScreen } from "../support/screenshots";
 
 const LONG = "a-very-long-name-without-any-break-".repeat(5);
@@ -56,7 +56,6 @@ for (const category of ["AI Provider", "MCP Server"]) {
     });
     await expectTabOrderFollowsVisualOrder(page, dialog.locator("nav ~ div"));
     await expectNoClippedText(dialog.locator("nav ~ div"));
-    await expectUsable(dialog.getByRole("button", { name: "Close", exact: true }));
     await captureScreen(page, `settings-${category.replace(/\W/g, "").toLowerCase()}`);
   });
 
@@ -76,15 +75,12 @@ for (const category of ["AI Provider", "MCP Server"]) {
     });
   }
 
-  test(`settings: Escape closes the dialog from ${category} and focus returns to the trigger`, async ({ app }) => {
+  test(`settings: Escape does not leave the view from ${category}`, async ({ app }) => {
     await app.launch(longContent());
     const page = app.page;
-    const trigger = page.getByRole("button", { name: "Settings", exact: true });
-    await trigger.focus();
-    const dialog = await openSettings(page, category);
+    const view = await openSettings(page, category);
     await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
-    await expect(trigger).toBeFocused();
+    await expect(view).toBeVisible();
   });
 }
 

@@ -137,8 +137,10 @@
     "close": "Schließen"
   },
   "sidebar": {
-    "addGroup": "+ Gruppe",
-    "addServer": "+ Server",
+    "addGroup": "Neue Gruppe",
+    "addServer": "Neuer Server",
+    "addTo": "Zu {{name}} hinzufügen",
+    "addTopLevel": "Auf oberster Ebene hinzufügen",
     "empty": "Noch nichts angelegt.",
     "importSshConfig": "Import …",
     "importSshConfigHint": "Server aus einer OpenSSH-ssh_config-Datei importieren",
@@ -154,7 +156,9 @@
     "current": "aktuell",
     "hintGroup": "→ in diese Gruppe verschieben",
     "hintCycle": "Eine Gruppe kann nicht in ihre eigene Untergruppe verschoben werden",
-    "moveTo": "„{{name}}“ verschieben nach…"
+    "moveTo": "„{{name}}“ verschieben nach…",
+    "actionsFor": "Aktionen für „{{name}}“",
+    "moveToEntry": "Verschieben nach…"
   },
   "copyMarker": {
     "badge": "Kopie",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Entfernt die Kopie-Markierung von dieser Gruppe und allem darin (Gruppen: {{groups}}, Server: {{servers}})."
   },
   "management": {
-    "emptyState": "Links eine Gruppe oder einen Server auswählen, oder über \"{{addGroup}}\"/\"{{addServer}}\" etwas Neues anlegen.",
+    "emptyState": "Links eine Gruppe oder einen Server auswählen, oder über die „+“-Schaltflächen etwas Neues anlegen.",
     "back": "Zurück"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Verbinden",
     "connectSaveFirst": "Zuerst Änderungen speichern",
+    "duplicate": "Duplizieren",
+    "duplicateSaveFirst": "Zuerst speichern",
+    "copyName": "{{name}} (Kopie)",
+    "copyNameN": "{{name}} (Kopie {{n}})",
     "hostKeys": {
       "title": "Host-Keys",
       "none": "Noch kein Host-Key gespeichert. Er wird bei der ersten Verbindung gespeichert."
@@ -513,7 +521,8 @@
     },
     "confirmClosePending": "Für \"{{name}}\" wartet noch eine Bestätigung. Tab wirklich schließen? Die wartende Aktion gilt dann als abgelehnt.",
     "pendingBadge": "Ausstehend",
-    "newConnection": "Neue Verbindung"
+    "newConnection": "Neue Verbindung",
+    "allTabs": "Alle Tabs"
   },
   "aiProvider": {
     "openLogs": "Diagnose-Logs im Dateimanager öffnen",

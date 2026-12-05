@@ -137,8 +137,10 @@
     "close": "बंद करें"
   },
   "sidebar": {
-    "addGroup": "+ समूह",
-    "addServer": "+ सर्वर",
+    "addGroup": "नया समूह",
+    "addServer": "नया सर्वर",
+    "addTo": "{{name}} में जोड़ें",
+    "addTopLevel": "शीर्ष स्तर पर जोड़ें",
     "empty": "अभी तक कुछ नहीं बनाया गया।",
     "importSshConfig": "आयात करें …",
     "importSshConfigHint": "OpenSSH ssh_config फ़ाइल से सर्वर आयात करें",
@@ -154,7 +156,9 @@
     "current": "वर्तमान",
     "hintGroup": "→ इस समूह में ले जाएँ",
     "hintCycle": "किसी समूह को उसके ही उप-समूह में नहीं ले जाया जा सकता",
-    "moveTo": "“{{name}}” को यहाँ ले जाएँ…"
+    "moveTo": "“{{name}}” को यहाँ ले जाएँ…",
+    "actionsFor": "“{{name}}” के लिए कार्रवाइयाँ",
+    "moveToEntry": "इसमें ले जाएँ…"
   },
   "copyMarker": {
     "badge": "प्रतिलिपि",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "इस समूह और इसके अंदर की हर चीज़ से प्रतिलिपि का चिह्न हटाता है (समूह: {{groups}}, सर्वर: {{servers}})।"
   },
   "management": {
-    "emptyState": "बाईं ओर कोई समूह या सर्वर चुनें, या \"{{addGroup}}\"/\"{{addServer}}\" से कुछ नया बनाएँ।",
+    "emptyState": "बाईं ओर कोई समूह या सर्वर चुनें, या \"+\" बटनों से कुछ नया बनाएँ।",
     "back": "वापस"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "कनेक्ट करें",
     "connectSaveFirst": "पहले अपने बदलाव सहेजें",
+    "duplicate": "डुप्लिकेट करें",
+    "duplicateSaveFirst": "पहले सहेजें",
+    "copyName": "{{name}} (प्रतिलिपि)",
+    "copyNameN": "{{name}} (प्रतिलिपि {{n}})",
     "hostKeys": {
       "title": "होस्ट कुंजियाँ",
       "none": "अभी तक कोई होस्ट कुंजी संग्रहीत नहीं है। यह पहले कनेक्शन पर संग्रहीत होती है।"
@@ -513,7 +521,8 @@
     },
     "confirmClosePending": "\"{{name}}\" के लिए एक पुष्टि अभी लंबित है। फिर भी टैब बंद करें? तब लंबित कार्रवाई अस्वीकृत मानी जाएगी।",
     "pendingBadge": "लंबित",
-    "newConnection": "नया कनेक्शन"
+    "newConnection": "नया कनेक्शन",
+    "allTabs": "सभी टैब"
   },
   "aiProvider": {
     "openLogs": "डायग्नोस्टिक लॉग फ़ाइल मैनेजर में खोलें",

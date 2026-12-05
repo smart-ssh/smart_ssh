@@ -434,7 +434,7 @@ fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
         base_url: None,
         model: "m".into(),
         supports_native_tool_calling: true,
-        credential_ref: format!("ai-provider:{ai}"),
+        credential_ref: Some(format!("ai-provider:{ai}")),
         is_active: true,
         created_at: t.clone(),
         updated_at: t,
@@ -442,6 +442,8 @@ fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
         attestation_url: None,
         max_tokens_override: None,
         web_research_enabled: false,
+        extension_kind: None,
+        extension_settings: None,
     });
     snap.secrets.push(SecretRow {
         owner_ref: format!("ai-provider:{ai}"),
@@ -556,6 +558,59 @@ async fn import_into_empty_installation_keeps_ids_and_creates_nothing_else() {
     // The marker is gone and the host keys were written.
     assert_eq!(b.backup.pending_host_keys().await.unwrap(), None);
     assert_eq!(b.host_keys.entries().unwrap().len(), 1);
+}
+
+/// Issue #1637: extension configs (settings kept, unknown kind kept, no
+/// credential) survive export and import.
+#[tokio::test(flavor = "multi_thread")]
+async fn extension_providers_round_trip_through_a_backup() {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    for (kind, settings) in [("acme", r#"{"region":"eu"}"#), ("unknown_kind", "{}")] {
+        snap.ai_providers.push(AiProviderRow {
+            id: Uuid::new_v4(),
+            provider_type: "extension".into(),
+            display_name: kind.into(),
+            base_url: None,
+            model: "m".into(),
+            supports_native_tool_calling: true,
+            credential_ref: None,
+            is_active: false,
+            created_at: now(),
+            updated_at: now(),
+            extra_headers: "[]".into(),
+            attestation_url: None,
+            max_tokens_override: None,
+            web_research_enabled: true,
+            extension_kind: Some(kind.into()),
+            extension_settings: Some(settings.into()),
+        });
+    }
+    seed(&a, &snap).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = export_to(&a, "ext.sshbackup").await;
+
+    let b = empty_fixture().await;
+    let safety = b.dir.path().join("safety");
+    let start = start_import(&ctx(&b, &safety), &file, code_secret(&code))
+        .await
+        .unwrap();
+    assert!(matches!(start, ImportStart::Imported(_)));
+    let after = state(&b).await;
+    assert_eq!(after.ai_providers, state(&a).await.ai_providers);
+    let ext: Vec<_> = after
+        .ai_providers
+        .iter()
+        .filter(|p| p.provider_type == "extension")
+        .collect();
+    assert_eq!(ext.len(), 2);
+    assert!(ext.iter().all(|p| p.credential_ref.is_none()));
+    assert!(ext
+        .iter()
+        .any(|p| p.extension_kind.as_deref() == Some("unknown_kind")));
+    assert!(ext
+        .iter()
+        .any(|p| p.extension_settings.as_deref() == Some(r#"{"region":"eu"}"#)));
 }
 
 /// I3: without the confirm call nothing changes; the numbers are those of
@@ -808,6 +863,21 @@ async fn invalid_content_is_rejected_as_a_whole() {
             s.rules[1].pattern_value = "(".into();
         }),
         ("unknown action", |s| s.rules[1].action = "maybe".into()),
+        ("extension kind on a built-in provider", |s| {
+            s.ai_providers[0].extension_kind = Some("acme".into())
+        }),
+        ("extension provider without settings", |s| {
+            s.ai_providers[0].provider_type = "extension".into();
+            s.ai_providers[0].extension_kind = Some("acme".into());
+        }),
+        ("invalid extension kind id", |s| {
+            s.ai_providers[0].provider_type = "extension".into();
+            s.ai_providers[0].extension_kind = Some("Bad-Id".into());
+            s.ai_providers[0].extension_settings = Some("{}".into());
+        }),
+        ("built-in provider without credential", |s| {
+            s.ai_providers[0].credential_ref = None
+        }),
         ("unknown scope", |s| s.rules[1].scope_type = "planet".into()),
         ("overlong pattern", |s| {
             s.rules[1].pattern_value = "a".repeat(70_000)
@@ -1223,7 +1293,7 @@ async fn apply_changes_inserts_updates_and_deletes_across_all_types() {
     let ai2_id = Uuid::new_v4();
     let mut ai2 = ai.clone();
     ai2.id = ai2_id;
-    ai2.credential_ref = format!("ai-provider:{ai2_id}");
+    ai2.credential_ref = Some(format!("ai-provider:{ai2_id}"));
     ai2.is_active = false;
     let sec_ai2 = SecretRow {
         owner_ref: format!("ai-provider:{ai2_id}"),

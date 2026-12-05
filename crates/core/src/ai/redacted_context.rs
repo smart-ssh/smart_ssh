@@ -124,6 +124,22 @@ impl RedactedContext {
         }
     }
 
+    /// Appends app-authored instruction text to the system context (issue
+    /// #1637: the text-action fallback wrapper adds its marker format
+    /// description). Like the system context itself this text is not
+    /// redacted; the history is untouched, so nothing unredacted is added.
+    pub fn with_system_text_appended(mut self, text: &str) -> Self {
+        self.inner.system_context.push_str(text);
+        self
+    }
+
+    /// Issue #1637: the same context without the structured action schemas
+    /// (a text-only provider behind the fallback wrapper does not send them).
+    pub fn without_available_actions(mut self) -> Self {
+        self.inner.available_actions.clear();
+        self
+    }
+
     /// Test-only: wraps a context without redaction.
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_tests(context: SessionContext) -> Self {

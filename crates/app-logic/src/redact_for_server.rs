@@ -48,8 +48,10 @@ pub async fn redact_for_server(
             .await;
     let secrets: Vec<SecretString> =
         crate::session_extension::known_secrets(extension, lookup.scope.as_ref());
+    let ext_incomplete =
+        crate::session_extension::known_secrets_incomplete(extension, lookup.scope.as_ref());
     let (redactor, incomplete) =
-        crate::session_extension::redactor_for_connect(&sudo, &lookup, &secrets);
+        crate::session_extension::redactor_for_connect(&sudo, &lookup, &secrets, ext_incomplete);
     RedactedText {
         text: redactor.redact_text(text),
         generic_only: false,

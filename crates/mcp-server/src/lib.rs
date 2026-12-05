@@ -11,6 +11,7 @@
 mod auth;
 mod backend;
 mod config;
+mod extension;
 /// Spec 0094, §7: Mitschnitt der `tracing`-Ereignisse für T7/T9. Bis dahin
 /// gab es in dieser Crate keine Aufzeichnung.
 #[cfg(test)]
@@ -19,5 +20,18 @@ mod tool_server;
 
 pub use auth::SharedToken;
 pub use backend::{ActionOutcome, LookupError, McpBackend, ServerSummary};
-pub use config::{serve, McpServerConfig, McpServerHandle, DEFAULT_CONFIRM_TIMEOUT, DEFAULT_PORT};
+pub use config::{
+    serve, serve_with_extensions, McpServerConfig, McpServerHandle, DEFAULT_CONFIRM_TIMEOUT,
+    DEFAULT_PORT,
+};
+pub use extension::{
+    fence_server_content, Approval, ApprovalSignal, ApprovedCommand, CancelFn, ExtensionSet,
+    LiveOutputChunk, LiveOutputSink, McpCallContext, McpExtension, McpSessionKey, PendingCommand,
+    PendingDecision, ServerContentKind, TaskAnswer,
+};
+/// Types of the extension API (`McpExtension::tools`, results), so extension
+/// crates need no `rmcp` dependency of their own.
+pub use rmcp::model::{
+    CallToolResult, ContentBlock, DetailedTask, Task, TaskPayload, TaskStatus, Tool,
+};
 pub use tool_server::SmartSshMcpServer;

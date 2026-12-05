@@ -1173,6 +1173,7 @@ mod tests {
                 ai_usage_observers: Default::default(),
                 activity: Default::default(),
                 ai_provider_decorators: Default::default(),
+                ai_provider_kinds: Default::default(),
             },
             Arc::new(ssh_manager_core::entitlements::FixedEntitlements(
                 ssh_manager_core::entitlements::Entitlements::free(),
@@ -1189,7 +1190,6 @@ mod tests {
         let wrapping = master_password::wrapping_file_path(&db_path);
         let gate = StartupGate::new(false);
         let pending = pending_for(db_path.clone());
-
         // Keine Datei: Schlüsselbund-Modus.
         let state = startup_state(&gate, &pending);
         assert_eq!(state.screen, "setUpMasterPassword");

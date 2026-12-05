@@ -137,8 +137,10 @@
     "close": "Tutup"
   },
   "sidebar": {
-    "addGroup": "+ Grup",
-    "addServer": "+ Server",
+    "addGroup": "Grup baru",
+    "addServer": "Server baru",
+    "addTo": "Tambahkan ke {{name}}",
+    "addTopLevel": "Tambahkan di tingkat teratas",
     "empty": "Belum ada yang dibuat.",
     "importSshConfig": "Impor …",
     "importSshConfigHint": "Impor server dari berkas ssh_config OpenSSH",
@@ -154,7 +156,9 @@
     "current": "saat ini",
     "hintGroup": "→ pindahkan ke grup ini",
     "hintCycle": "Grup tidak dapat dipindahkan ke subgrupnya sendiri",
-    "moveTo": "Pindahkan “{{name}}” ke…"
+    "moveTo": "Pindahkan “{{name}}” ke…",
+    "actionsFor": "Tindakan untuk “{{name}}”",
+    "moveToEntry": "Pindahkan ke…"
   },
   "copyMarker": {
     "badge": "Salinan",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Menghapus tanda salinan dari grup ini dan semua isinya (grup: {{groups}}, server: {{servers}})."
   },
   "management": {
-    "emptyState": "Pilih grup atau server di sebelah kiri, atau buat yang baru melalui \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Pilih grup atau server di sebelah kiri, atau buat yang baru dengan tombol \"+\".",
     "back": "Kembali"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Hubungkan",
     "connectSaveFirst": "Simpan perubahan Anda terlebih dahulu",
+    "duplicate": "Duplikat",
+    "duplicateSaveFirst": "Simpan dulu",
+    "copyName": "{{name}} (salinan)",
+    "copyNameN": "{{name}} (salinan {{n}})",
     "hostKeys": {
       "title": "Kunci host",
       "none": "Belum ada kunci host yang tersimpan. Kunci disimpan pada koneksi pertama."
@@ -511,7 +519,8 @@
     },
     "confirmClosePending": "Konfirmasi untuk \"{{name}}\" masih tertunda. Tetap tutup tab? Tindakan yang tertunda akan dianggap ditolak.",
     "pendingBadge": "Tertunda",
-    "newConnection": "Koneksi baru"
+    "newConnection": "Koneksi baru",
+    "allTabs": "Semua tab"
   },
   "aiProvider": {
     "openLogs": "Buka log diagnostik di pengelola berkas",

@@ -3,7 +3,7 @@
 import { expect, openSettings, test } from "../support/app";
 import { expectNoSeriousA11yViolations } from "../support/axe";
 import { aiProvider, populated, server } from "../support/data";
-import { expectFullyInViewport, expectNoHorizontalPageScroll, expectUsable } from "../support/layout";
+import { expectNoHorizontalPageScroll, expectUsable } from "../support/layout";
 import { captureScreen } from "../support/screenshots";
 
 const LONG = "a-very-long-name-without-any-break-".repeat(4);
@@ -56,7 +56,8 @@ test.describe("narrow settings @phone", () => {
     const dialog = await openSettings(page);
     const box = await dialog.boundingBox();
     expect(box!.width).toBeGreaterThanOrEqual(page.viewportSize()!.width - 1);
-    await expectFullyInViewport(dialog.getByRole("button", { name: "Close", exact: true }));
+    await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+    await expect(page.getByTestId("narrow-title")).toHaveText("Settings");
     const list = dialog.locator("nav ul button");
     const count = await list.count();
     expect(count).toBeGreaterThan(5);
@@ -71,7 +72,6 @@ test.describe("narrow settings @phone", () => {
       await item.click();
       const back = dialog.getByRole("button", { name: /Sections/ });
       await expectUsable(back);
-      await expectFullyInViewport(dialog.getByRole("button", { name: "Close", exact: true }));
       await expect(dialog.getByRole("heading", { level: 2, name: label })).toBeVisible();
       await expectNoHorizontalPageScroll(page, dialog);
       await expectNoSeriousA11yViolations(page, `settings: ${label}`);
@@ -160,5 +160,17 @@ test.describe("narrow settings @phone", () => {
     await expectNoHorizontalPageScroll(page, view);
     await expectNoSeriousA11yViolations(page, "filter rules: test panel");
     await captureScreen(page, `narrow-rules-test-${info.project.name}`);
+  });
+
+  test("the burger entry is current while shown and every other entry leaves the settings", async ({ app }) => {
+    await app.launch(content());
+    const page = app.page;
+    await openSettings(page);
+    await page.getByRole("button", { name: "Open navigation menu" }).click();
+    const menu = page.getByRole("dialog", { name: "Navigation menu" });
+    await expect(menu.getByRole("button", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(menu.getByRole("button", { name: "Connect", exact: true })).not.toHaveAttribute("aria-current", "page");
+    await menu.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Settings" })).toHaveCount(0);
   });
 });
