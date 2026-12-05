@@ -8,6 +8,7 @@
 
 mod blacklist;
 mod combined;
+mod command_runners;
 mod engine;
 mod naive_split;
 mod parser;
@@ -53,6 +54,11 @@ pub use types::{
 // `parser::segment_command`-Doc-Kommentar. `pub(crate)` statt `pub` — bleibt
 // ein internes Detail zwischen den beiden Modulen dieser Crate, keine
 // Garantie für Aufrufer außerhalb.
+#[cfg(test)]
+pub(crate) use command_runners::runs_given_commands;
+// The command lines that `watch`, `su -c`, `ssh host …` and the like run,
+// for `crate::risk`: rated like the code of `sh -c`.
+pub(crate) use command_runners::runner_commands;
 pub(crate) use naive_split::overlong_parts;
 pub(crate) use parser::{
     ambiguous_text_fragments, resolved_forms, segment_command, strip_substitutions,

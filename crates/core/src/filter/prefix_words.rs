@@ -8,6 +8,7 @@ use std::iter::Peekable;
 /// and backslashes, `start`/`end` its byte range in the command, and
 /// whether the shell expands something in it (`$X`, `$(…)`, a backtick, a
 /// glob or brace) — then `text` is not what the program sees.
+#[derive(Clone)]
 pub(super) struct PrefixWord {
     pub(super) text: String,
     pub(super) start: usize,

@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use crate::ai::{default_log_redactor, OutputRedactor};
 
 use super::blacklist;
+use super::command_runners;
 use super::parser::{self, ParseResult};
 use super::policy_rules::PolicyRules;
 use super::prefix_words::{self, normalize_blanks};
@@ -612,6 +613,23 @@ impl<S: PolicyStore> FilterEngine<S> {
             }
             Some(parser::ProgramSource::Operand) | None => {}
         }
+        // `watch …`, `su -c …`, `find -exec …`, `ssh host …` and the like:
+        // the command line they run is evaluated as a command of its own,
+        // see `command_runners::covered_by_call` for its rule decision. The
+        // literal keeps assignments in front (`GIT_SSH_COMMAND=… git`).
+        let runner_forms = [std::slice::from_ref(&original_literal), &resolved_forms].concat();
+        let runner = command_runners::runner_commands(&runner_forms);
+        opaque_reasons.extend(runner.unsure);
+        let runner_traces: Vec<EvaluationTrace> = runner
+            .codes
+            .iter()
+            .map(|code| {
+                as_kind(
+                    self.evaluate_parsed_explained(code, rules, depth + 1),
+                    TraceKind::EmbeddedCode,
+                )
+            })
+            .collect();
         // Issue #1208: `eval`/`trap`/`alias` code and the commands of a group
         // are read from the segment with its substitutions, so an option
         // value that is one (`eval 'sudo -p $(x) rm -rf /'`) does not let the
@@ -712,6 +730,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             })
             .chain(eval_traces.iter().map(|trace| trace.decision.clone()))
             .chain(code_traces.iter().map(|trace| trace.decision.clone()))
+            .chain(runner_traces.iter().map(command_runners::covered_by_call))
             .fold(Decision::AutoExec, combine);
         let substitution_decision = if sub_command_traces.is_empty() {
             Decision::AutoExec
@@ -741,6 +760,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         );
         sub_command_traces.extend(eval_traces);
         sub_command_traces.extend(code_traces);
+        sub_command_traces.extend(runner_traces);
 
         EvaluationTrace {
             decision,
@@ -1048,7 +1068,7 @@ pub(super) const FILTER_COMMAND_SUBSTITUTION: &str = "FILTER_COMMAND_SUBSTITUTIO
 const FILTER_SUBSTITUTION_TOO_DEEP: &str = "FILTER_SUBSTITUTION_TOO_DEEP";
 const FILTER_RULE_DENY: &str = "FILTER_RULE_DENY";
 const FILTER_RULE_CONFIRM: &str = "FILTER_RULE_CONFIRM";
-const FILTER_NO_RULE_MATCHED: &str = "FILTER_NO_RULE_MATCHED";
+pub(super) const FILTER_NO_RULE_MATCHED: &str = "FILTER_NO_RULE_MATCHED";
 pub(super) const FILTER_RULES_UNAVAILABLE: &str = "FILTER_RULES_UNAVAILABLE";
 
 /// Rangfolge für `merge_codes` — je kleiner, desto vorrangiger. Orientiert
