@@ -147,6 +147,7 @@ Production code:
 - `crates/core/src/filter/parser.rs` — shell-command parsing for the filter: `split_top_level_segments`, here-string and shell-wrapper analysis, `analyse_options`.
 - `crates/core/src/filter/naive_split.rs` — pieces of text the parser does not split or read, for Deny rules and the hard blacklist: `naive_text_fragments`, `quoted_split_segments`, `with_inner_pieces`, `overlong_parts`.
 - `crates/core/src/filter/engine/fragments.rs` — ambiguous and over-long commands: `evaluate_ambiguous_explained`, `evaluate_overlong_explained` (Deny rules and hard blacklist on their pieces).
+- `crates/core/src/filter/command_runners.rs` — the command lines programs such as watch, su -c, find -exec, ssh, tmux, screen, parallel, cmd and PowerShell run, evaluated like a command of their own: `runner_commands`, `COMMAND_RUNNERS`.
 - `crates/core/src/filter/prefix_strip.rs` — strips sudo, wrapper and assignment prefixes off a command, in every reading of an option word with an expansion, also with the substitutions of a raw segment kept: `strip_prefixes`, `strip_prefix_readings`, `resolve_segment_command`.
 - `crates/core/src/filter/prefix_words.rs` — the words of a sudo, wrapper or assignment prefix as the shell reads them: `prefix_words`.
 - `crates/core/src/filter/shell_lexer.rs` — shell lexing in front of the segment scanner (backslash escapes, comments, line continuations, nesting of quotes and substitutions with their bounds): `lex`, `lexed_segments`, `scan_top_level_segments`.

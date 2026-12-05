@@ -3,9 +3,12 @@
 
 use super::parser::{
     is_var_assignment, normalize_whitespace, resolve_effective_command, strip_substitutions_with,
-    PASSTHROUGH_WRAPPERS, WRAPPERS_WITH_ONE_POSITIONAL_ARG,
 };
 use super::prefix_words::{has_expansion, normalize_blanks, prefix_words, PrefixWord};
+use super::wrapper_options::{
+    classify_option, passthrough_option_table, OptionWord, PASSTHROUGH_WRAPPERS,
+    WRAPPERS_WITH_ONE_POSITIONAL_ARG,
+};
 use super::{
     classify_env_option, env_split_string, has_splitting_expansion, is_argument_assignment,
     EnvOption, Strip, SudoOption,
@@ -74,11 +77,13 @@ const MAX_SPLITS: usize = 16;
 
 /// Where the command starts after the prefixes: at a word of the command,
 /// or, after `env -S`, in the text the split value gives (its prefixes not
-/// stripped yet).
+/// stripped yet), or a command text of its own that `command_runners` reads
+/// (a wrapper with a command string, `sudo -i` without a command).
 #[derive(Clone, PartialEq, Eq)]
 enum End {
     At(usize),
     Split(String),
+    Command(String),
 }
 
 /// The prefixes of a command as [`read_prefixes`] reads them.
@@ -415,7 +420,7 @@ impl<'a> Readings<'a> {
             End::At(i) => self.words.get(i).map_or_else(String::new, |word| {
                 normalize_blanks(&self.cmd[word.start..])
             }),
-            End::Split(text) => text,
+            End::Split(text) | End::Command(text) => text,
         }
     }
 
@@ -483,6 +488,7 @@ impl<'a> Readings<'a> {
         let len = self.words.len();
         let mut assignments = head == "env" || head == "sudo";
         let mut options = true;
+        let mut login_shell = false;
         while let Some(word) = self.words.get(i) {
             // A substitution in front of an option (`$(…)-D`) may expand to
             // nothing; read the rest as the option.
@@ -497,6 +503,10 @@ impl<'a> Readings<'a> {
                 }
                 continue;
             }
+            if is_option && super::command_runners::wrapper_code_option(head, text) {
+                return self.code_runner(head, word.start);
+            }
+            login_shell |= is_option && super::command_runners::starts_shell(head, text);
             let takes = is_option && takes_value(head, text);
             if option_may_change(self.cmd, word) || (is_option && ambiguous(head, text)) {
                 self.expands |= option_may_change(self.cmd, word);
@@ -508,6 +518,11 @@ impl<'a> Readings<'a> {
                 }
             }
             if !is_option {
+                // `runuser USER -c CMD`, `script FILE -c CMD`: options may
+                // also follow the operands.
+                if let Some(start) = self.later_code_option(i, head) {
+                    return self.code_runner(head, start);
+                }
                 break;
             }
             i += 1;
@@ -525,10 +540,59 @@ impl<'a> Readings<'a> {
                 SudoOption::TakesNext => i = (i + 1).min(len),
             }
         }
+        if login_shell && i >= len {
+            // `sudo -i`/`sudo -s` without a command: a shell that reads its
+            // commands from stdin, read by `command_runners`.
+            return End::Command(format!("{head} -s"));
+        }
+        let shell_without_command = super::command_runners::SHELL_WITHOUT_COMMAND.contains(&head);
         if WRAPPERS_WITH_ONE_POSITIONAL_ARG.contains(&head) && i < len {
             i += 1;
+            if shell_without_command && i >= len {
+                return End::Command(format!("{head} -s"));
+            }
+            // `flock FILE -c CMD`
+            if let Some(word) = self.words.get(i) {
+                if super::command_runners::wrapper_code_option(head, &word.text) {
+                    return self.code_runner(head, word.start);
+                }
+            }
+        }
+        if shell_without_command && i >= len && !WRAPPERS_WITH_ONE_POSITIONAL_ARG.contains(&head) {
+            return End::Command(format!("{head} -s"));
         }
         End::At(i)
+    }
+
+    /// Where (byte) the words from `i` on start if a code option of the
+    /// wrapper `head` follows among them and `head` reads its options after
+    /// its operands: `runuser` (not with `-u USER`, which runs the words after
+    /// it; after `--`, the words go to the user's shell, whose `-c` runs a
+    /// command as well) and `script` (before `--`).
+    fn later_code_option(&self, i: usize, head: &str) -> Option<usize> {
+        let names_user = |word: &PrefixWord| super::command_runners::runuser_names_user(&word.text);
+        if !matches!(head, "runuser" | "script")
+            || (head == "runuser" && self.words[..i].iter().any(names_user))
+        {
+            return None;
+        }
+        let rest = self.words.get(i..)?;
+        let mut options = true;
+        for word in rest {
+            if word.text == "--" {
+                options = head == "runuser";
+            } else if options && super::command_runners::wrapper_code_option(head, &word.text) {
+                return rest.first().map(|word| word.start);
+            }
+        }
+        None
+    }
+
+    /// The wrapper `head` with the option at byte `start` that gives it a
+    /// command string, and the words after it: the wrapper runs that string,
+    /// so it stays the command, read by `command_runners`.
+    fn code_runner(&self, head: &str, start: usize) -> End {
+        End::Command(format!("{head} {}", normalize_blanks(&self.cmd[start..])))
     }
 
     /// `env -S VALUE REST…` after the option word, with the value attached
@@ -558,7 +622,7 @@ impl<'a> Readings<'a> {
 /// all: an option word with an expansion in it (`-"$X"`, `-k$X`, `-k{,D}`,
 /// `-*`), or a word that starts with one (`$OPT`, `"$(…)"`, `*`).
 /// `FOO=$x` stays what it is.
-fn option_may_change(cmd: &str, word: &PrefixWord) -> bool {
+pub(super) fn option_may_change(cmd: &str, word: &PrefixWord) -> bool {
     let raw = cmd[word.start..word.end].trim_start_matches('"');
     word.expands
         && (word.text.starts_with('-')
@@ -575,8 +639,13 @@ fn classify(head: &str, flag: &str) -> SudoOption {
             EnvOption::Plain(option) => option,
             EnvOption::SplitString(_) => SudoOption::TakesNext,
         },
-        _ if super::wrapper_option_takes_value(head, flag) => SudoOption::TakesNext,
-        _ => SudoOption::Complete,
+        _ => match passthrough_option_table(head).map(|table| classify_option(table, flag)) {
+            Some(OptionWord::EndOfOptions) => SudoOption::EndOfOptions,
+            Some(OptionWord::TakesNext) => SudoOption::TakesNext,
+            Some(OptionWord::Complete | OptionWord::Unknown) => SudoOption::Complete,
+            None if super::wrapper_option_takes_value(head, flag) => SudoOption::TakesNext,
+            None => SudoOption::Complete,
+        },
     }
 }
 
@@ -587,10 +656,12 @@ fn takes_value(head: &str, flag: &str) -> bool {
 }
 
 /// Whether `flag` is an abbreviated long option of `sudo` that matches
-/// options with and without a value: `sudo` refuses it, and it is read both
-/// ways.
+/// options with and without a value (`sudo` refuses it), or an option of a
+/// wrapper read by a table that is not in it: it is read both ways.
 fn ambiguous(head: &str, flag: &str) -> bool {
-    head == "sudo" && super::wrapper_options::sudo_long_option_is_ambiguous(flag)
+    (head == "sudo" && super::wrapper_options::sudo_long_option_is_ambiguous(flag))
+        || passthrough_option_table(head)
+            .is_some_and(|table| classify_option(table, flag) == OptionWord::Unknown)
 }
 
 /// One prefix stripped and the rest read again: the reference that
