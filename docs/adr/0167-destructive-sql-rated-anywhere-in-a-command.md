@@ -25,6 +25,10 @@ client nobody listed, and it rated `grep -i 'drop table' mysql.log` red.
 3. The exemption is per segment. The classifier rates every segment and the
    whole command; the whole command may start with `grep` and so be exempt,
    while a later `| psql -c "drop table t"` segment is still rated red.
+4. A read-tool stage that holds the statement and pipes into a stage that is
+   not a read tool is rated red too (`cat <<< "drop table t" | psql`,
+   `awk 'BEGIN{print "drop table t"}' | psql`). The whole command is split
+   naively on `;`, `&`, newline and `|`, which can only rate higher.
 
 ## Accepted consequences
 

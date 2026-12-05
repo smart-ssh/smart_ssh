@@ -220,22 +220,38 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
     }
 }
 
-/// Issue #1725 (ADR 0167): the segment holds a destructive SQL statement and
-/// its first word (after sudo/wrapper resolution) is not a search/read tool.
-/// Rated per segment: a whole command starting with `grep` cannot hide a
-/// later `| psql` segment, which the caller passes separately.
-fn destructive_sql(lower_segment: &str) -> bool {
+/// Issue #1725 (ADR 0167): the text holds a destructive SQL statement in a
+/// stage that is not a search/read tool, or in a read-tool stage whose output
+/// is piped on into a stage that is not one (`cat <<< "drop table t" | psql`).
+/// A read tool alone (`grep -i "drop table" x.sql`) is exempt. The text is
+/// split naively on `;`, `&`, newline and `|` (also inside quotes); that can
+/// only rate higher, never lower. The caller passes each pipeline segment and
+/// the whole command, so a later `| psql` is seen in the whole-command pass.
+fn destructive_sql(lower_text: &str) -> bool {
     static STATEMENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static READ_TOOL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let statement = STATEMENT.get_or_init(|| {
         regex::Regex::new(SQL_DESTRUCTIVE).expect("SQL_DESTRUCTIVE is a valid regex")
     });
-    if !statement.is_match(lower_segment) {
+    if !statement.is_match(lower_text) {
         return false;
     }
     let read_tool = READ_TOOL
         .get_or_init(|| regex::Regex::new(SQL_READ_TOOL).expect("SQL_READ_TOOL is a valid regex"));
-    !read_tool.is_match(resolve_effective_command(lower_segment).trim_start())
+    let is_read =
+        |stage: &str| read_tool.is_match(resolve_effective_command(stage.trim()).trim_start());
+    lower_text
+        .split(|c| matches!(c, ';' | '&' | '\n'))
+        .any(|command| {
+            let stages: Vec<&str> = command
+                .split('|')
+                .filter(|stage| !stage.trim().is_empty())
+                .collect();
+            stages.iter().enumerate().any(|(i, stage)| {
+                statement.is_match(stage)
+                    && (!is_read(stage) || stages[i + 1..].iter().any(|later| !is_read(later)))
+            })
+        })
 }
 
 /// Höchstes unter allen zutreffenden Mustern — ein Teilkommando kann

@@ -83,7 +83,9 @@ Kommandos, auch mit unbekanntem SQL-Client. Ausgenommen ist nur ein Teilkommando
 dessen erstes Kommandowort ein Such- oder Lesewerkzeug ist (`grep`, `rg`, `ag`,
 `less`, `more`, `cat`, `head`, `tail`, `sed -n`, `awk` und ähnliche): `grep -i
 "drop table" migrations.sql` bleibt unbewertet, `grep x f | psql -c "drop table
-t"` und `echo "drop table t" | psql` sind rot. Kommandos, die eine solche
+t"`, `echo "drop table t" | psql` und `cat <<< "drop table t" | psql` sind rot:
+ein Lesewerkzeug ist nur ausgenommen, wenn seine Ausgabe nicht in ein anderes
+Kommando als ein Lesewerkzeug weitergeleitet wird. Kommandos, die eine solche
 Anweisung nur erwähnen (`git commit -m "drop table x"`), fragen ebenfalls nach
 Bestätigung. Gelb: `rm *` (ohne `-rf`), `systemctl stop/restart *`,
 `apt/yum remove *`, `git reset --hard*`, `kill *` (ohne PID 1).

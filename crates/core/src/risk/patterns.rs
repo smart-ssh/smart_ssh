@@ -464,7 +464,7 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
             ),
             (
                 Regex(
-                    r"^(?:\S*/)?truncate\s(?:.*\s)?(?:-[a-z]*s|--si(?:z(?:e)?)?)(?:[^a-z]|$)"
+                    r"^(?:\S*/)?truncate\s(?:.*\s)?(?:-[a-z]*s|--s(?:i(?:ze?)?)?)(?:[^a-z]|$)"
                         .to_string(),
                 ),
                 RiskLevel::Red,
@@ -515,7 +515,7 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
             // `dd` with the target before the source (`dd of=/dev/sdb if=…`);
             // the glob above only knows `if=` first.
             (
-                Regex(r#"^(?:\S*/)?dd\s(?:.*\s)?["']?of=/dev/"#.to_string()),
+                Regex(r#"^(?:\S*/)?dd\s(?:.*\s)?["']?of=["']?/dev/"#.to_string()),
                 RiskLevel::Red,
                 "Direktes Schreiben auf ein Blockgerät (dd of=/dev/...)",
             ),
