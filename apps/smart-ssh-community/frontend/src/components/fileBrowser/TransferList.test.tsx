@@ -1,0 +1,70 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { I18nextProvider } from "react-i18next";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { testI18n } from "../../testI18n";
+import type { Transfer } from "./shared";
+
+const sftpCancelTransfer = vi.fn();
+
+vi.mock("../../api/api", async () =>
+  (await import("../../test/apiMock")).createApiMock({
+    sftpCancelTransfer: (sessionId: string, id: string) => sftpCancelTransfer(sessionId, id),
+  }),
+);
+
+const { TransferList } = await import("./TransferList");
+
+const L = (key: string, opts?: Record<string, unknown>) => String(testI18n.t(key as never, (opts ?? {}) as never));
+
+function transfer(over: Partial<Transfer>): Transfer {
+  return { id: "t1", kind: "upload", fileName: "a.txt", totalBytes: 100, error: null, ...over };
+}
+
+function renderList(transfers: Transfer[], onDismiss = vi.fn()) {
+  render(
+    <I18nextProvider i18n={testI18n}>
+      <TransferList transfers={transfers} sessionId="s1" onDismiss={onDismiss} />
+    </I18nextProvider>,
+  );
+  return onDismiss;
+}
+
+beforeEach(() => {
+  sftpCancelTransfer.mockReset().mockResolvedValue(undefined);
+});
+
+describe("TransferList rows", () => {
+  it("shows a done transfer whose elevated mode ended, with a close button", () => {
+    const onDismiss = renderList([transfer({ doneElevationEnded: true })]);
+    expect(screen.getByText(L("fileBrowser.transferDone", { name: "a.txt" }), { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(L("fileBrowser.transferElevationEnded"), { exact: false })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: L("common.close") }));
+    expect(onDismiss).toHaveBeenCalledWith("t1");
+  });
+
+  it("shows a cancelled and a stopped transfer with the entries changed", () => {
+    renderList([
+      transfer({ id: "c", stopped: "cancelled", entriesDone: 3 }),
+      transfer({ id: "s", fileName: "b.txt", stopped: "stopped", incompleteRemotePath: "/tmp/b.txt" }),
+    ]);
+    expect(screen.getByText(L("fileBrowser.transferCancelled", { name: "a.txt" }), { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(L("fileBrowser.entriesChanged", { count: 3 }), { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(L("fileBrowser.transferStopped", { name: "b.txt" }), { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(/\/tmp\/b\.txt/)).toBeInTheDocument();
+  });
+
+  it("shows the error of a failed transfer and dismisses it", () => {
+    const onDismiss = renderList([transfer({ error: "disk full" })]);
+    expect(screen.getByText(/a\.txt: disk full/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: L("common.close") }));
+    expect(onDismiss).toHaveBeenCalledWith("t1");
+  });
+
+  it("shows progress of a running transfer and cancels it", () => {
+    renderList([transfer({ bytesDone: 50 })]);
+    expect(screen.getByText(L("fileBrowser.transferUpload", { name: "a.txt" }), { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "a.txt" })).toHaveAttribute("aria-valuenow", "50");
+    fireEvent.click(screen.getByRole("button", { name: L("fileBrowser.transferCancel") }));
+    expect(sftpCancelTransfer).toHaveBeenCalledWith("s1", "t1");
+  });
+});

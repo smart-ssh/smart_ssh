@@ -159,14 +159,25 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
                         st.pending.push_back(end);
                         st.finished = true;
                     }
+                    // An error ends the answer: flush the text received so far
+                    // (markers stripped, never an action — the answer is
+                    // incomplete, Spec 0065 §3), then the error, then stop.
+                    Some(err @ AiEvent::Error(_)) => {
+                        let result = parse_fallback_response(&std::mem::take(&mut st.buffer));
+                        if !result.text.is_empty() {
+                            st.pending.push_back(AiEvent::TextDelta(result.text));
+                        }
+                        st.pending.push_back(err);
+                        st.finished = true;
+                    }
                     Some(other) => st.pending.push_back(other),
                     None => {
                         // Stream ended without a terminal event: forward the
-                        // buffered text as is, never a parsed action.
+                        // buffered text with markers stripped, never an action.
                         st.finished = true;
-                        if !st.buffer.is_empty() {
-                            st.pending
-                                .push_back(AiEvent::TextDelta(std::mem::take(&mut st.buffer)));
+                        let result = parse_fallback_response(&std::mem::take(&mut st.buffer));
+                        if !result.text.is_empty() {
+                            st.pending.push_back(AiEvent::TextDelta(result.text));
                         }
                     }
                 }
@@ -358,5 +369,34 @@ mod tests {
         .await;
         assert!(!out.iter().any(|e| matches!(e, AiEvent::ActionProposed(_))));
         assert_eq!(out.last(), Some(&AiEvent::TextTruncated));
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_error_flushes_text_then_error() {
+        let err = AiEvent::Error(ssh_manager_core::ai::AiError::RateLimited);
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta("Sure.".into()),
+            err.clone(),
+            AiEvent::TextDelta("after".into()),
+        ])
+        .await;
+        assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into()), err]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_error_strips_markers_never_proposes() {
+        let err = AiEvent::Error(ssh_manager_core::ai::AiError::RateLimited);
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT.to_string()),
+            err.clone(),
+        ])
+        .await;
+        assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into()), err]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_no_terminal_strips_markers_never_proposes() {
+        let (out, _) = run_fallback(vec![AiEvent::TextDelta(ACTION_TEXT.to_string())]).await;
+        assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into())]);
     }
 }

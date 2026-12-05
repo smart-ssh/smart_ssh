@@ -121,7 +121,7 @@ impl SftpSession for MismatchSftp {
             .ops
             .lock()
             .unwrap()
-            .push(format!("read_file_capped {path}"));
+            .push(format!("read_file_capped {path} limit={max_bytes}"));
         let len = self.0.content.len().min(max_bytes as usize);
         self.0.bytes_served.fetch_add(len, Ordering::SeqCst);
         progress(len as u64);
@@ -366,7 +366,10 @@ async fn test_t1_a_file_that_grew_between_stat_and_read_is_rejected_after_readin
         normal.ops(),
         vec![
             "stat /t/grown.txt".to_string(),
-            "read_file /t/grown.txt".to_string()
+            format!(
+                "read_file_capped /t/grown.txt limit={}",
+                MAX_TEXT_PREVIEW_BYTES + 1
+            )
         ],
         "die Vorabprüfung per `stat` bleibt, sie bestand hier nur"
     );
@@ -399,6 +402,18 @@ async fn test_t2_a_failing_stat_no_longer_lets_an_oversized_file_through() {
         "ein gescheitertes `stat` blockiert das Lesen weiter nicht — nur das \
          Ergebnis wird jetzt geprüft"
     );
+    // Issue #1714: only a capped read with limit + 1, never the unbounded one.
+    assert_eq!(
+        normal.ops(),
+        vec![
+            "stat /t/unstattable.txt".to_string(),
+            format!(
+                "read_file_capped /t/unstattable.txt limit={}",
+                MAX_TEXT_PREVIEW_BYTES + 1
+            ),
+        ]
+    );
+    assert_eq!(normal.bytes_served(), (MAX_TEXT_PREVIEW_BYTES + 1) as usize);
 }
 
 /// Spec 0086, T3: Absicherung gegen ein `>=` statt `>` — genau 256 KB
@@ -504,11 +519,33 @@ async fn test_t5_a_file_that_grew_between_stat_and_read_leaves_no_local_copy() {
         1,
         "gelesen wurde — abgelehnt wird danach, am tatsächlichen Inhalt"
     );
+    // Issue #1714: the read is bounded to limit + 1, never the whole file.
+    assert_eq!(
+        normal.ops(),
+        vec![
+            "stat /t/grown.conf".to_string(),
+            format!("read_file_capped /t/grown.conf limit={}", LIMIT + 1),
+        ]
+    );
     assert_eq!(
         tokio::fs::read(&existing).await.unwrap(),
         b"FRUEHERE-KOPIE".to_vec(),
         "die frühere Kopie darf nicht überschrieben werden (A1.3)"
     );
+}
+
+/// Spec 0086, T5/A1.3, Issue #1714: a grown file without an earlier copy
+/// leaves no edit directory at all.
+#[tokio::test]
+async fn test_t5_a_grown_file_creates_no_edit_directory() {
+    const LIMIT: u64 = 64;
+    let normal = MismatchSftp::claiming(10, LIMIT as usize + 1);
+    let s = setup(normal, untouched()).await;
+
+    let (result, dir) = open_for_editing(&s, s.normal_channel(), "/t/grown.conf", LIMIT).await;
+
+    assert_too_large_for_editing(result);
+    assert!(!dir.exists(), "no edit directory may be created: {dir:?}");
 }
 
 /// Spec 0086, T6: Absicherung gegen ein `>=` statt `>` — genau die Grenze

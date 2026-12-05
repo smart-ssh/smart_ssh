@@ -300,6 +300,17 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
                 && is_extension == a.extension_settings.is_some(),
             "a provider has inconsistent extension fields",
         )?;
+        // Same rule as the management path: an extension config has no
+        // endpoint of its own. An unparseable header column counts as
+        // "has headers" (fail closed).
+        if is_extension {
+            ensure(
+                a.base_url.is_none()
+                    && a.attestation_url.is_none()
+                    && extra_headers_empty(&a.extra_headers),
+                "a provider has an endpoint or headers that its type does not use",
+            )?;
+        }
         if let Some(kind) = &a.extension_kind {
             ensure(
                 crate::ai_provider_kind::is_valid_kind_id(kind),
@@ -366,4 +377,12 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
         )?;
     }
     Ok(())
+}
+
+/// True only when the stored `extra_headers` column is what the provider store
+/// reads as "no headers": a JSON array of `[name, value]` pairs that is empty.
+/// Everything else (empty text, `{}`, malformed JSON) is rejected so that an
+/// imported row can always be listed and edited.
+fn extra_headers_empty(raw: &str) -> bool {
+    serde_json::from_str::<Vec<(String, String)>>(raw).is_ok_and(|v| v.is_empty())
 }

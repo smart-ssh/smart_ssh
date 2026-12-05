@@ -3,18 +3,17 @@ import { type RemoteEntryDto } from "../../api/types";
 import { Menu, MenuItem, MenuSeparator } from "../ui";
 import { currentCaps, findMenuTrigger, focusMenuTrigger } from "./shared";
 
-/** Spec 0054, Teil 1: die EINE Aktionsliste, die sowohl vom Drei-Punkte-
- * Menü als auch vom Kontextmenü (Rechtsklick) gerendert wird — "beide Wege
- * zeigen dieselben Aktionen". `className`/`style` bestimmen nur die
- * Positionierung, die Aktionsliste selbst ist davon unabhängig. Reihenfolge
- * folgt Spec 0054: lesend/lokal zuerst (Herunterladen, Kopieren,
- * Eigenschaften, Aktualisieren), dann — durch einen Trenner abgesetzt — die
- * server-verändernden Aktionen (Umbenennen, Löschen; chmod/Verschieben
- * folgen in Teil 3). */
 type MenuKey =
   | "download" | "downloadTo" | "copyContent" | "copyFile" | "openLocally" | "copyPath"
   | "properties" | "refresh" | "chmod" | "chown" | "rename" | "cut" | "delete";
 
+/** Spec 0054, Teil 1: the ONE action list rendered by both the three-dot menu
+ * and the context menu (right click) — "both ways show the same actions".
+ * `point` (context menu) or the entry's ⋮ button anchors it; `className` only
+ * positions it. Read-only/local actions come first (download, copy, open
+ * locally, properties, refresh), then, after a separator, the actions that
+ * change the server (chmod, chown, rename, cut, delete). Items depend on
+ * platform capabilities and on whether the entry is a directory. */
 export function FileEntryMenu({
   entry,
   narrow,
