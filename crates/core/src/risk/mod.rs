@@ -22,6 +22,7 @@
 mod classifier;
 mod patterns;
 mod sftp_word_check;
+mod sql_statement;
 mod types;
 mod wrapper_state;
 

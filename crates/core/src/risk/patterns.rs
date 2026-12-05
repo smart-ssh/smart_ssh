@@ -329,27 +329,6 @@ pub(super) const SFTP_SERVER_INVOCATION: &str = concat!(
     r"(?:\S*/)?sftp-server(?:\s|$)"
 );
 
-/// Issue #1725 (ADR 0167): a data-destroying SQL statement anywhere in a
-/// command. SQL comments may stand in for whitespace (`DROP/**/DATABASE`).
-/// The statement is matched without regard to a SQL client, so unknown
-/// clients are covered too; `SQL_READ_TOOL` is the only exemption.
-pub(super) const SQL_DESTRUCTIVE: &str = concat!(
-    r"(?s)\b(?:drop(?:\s|/\*.*?\*/)+(?:database|schema|table)",
-    r"|truncate(?:\s|/\*.*?\*/)+table)\b"
-);
-
-/// Issue #1725 (ADR 0167): first command word of a segment that only
-/// searches or reads text (`grep -i "drop table" x.sql`); such a segment is
-/// not rated for the SQL statement it mentions. `sed` counts only with `-n`.
-pub(super) const SQL_READ_TOOL: &str = concat!(
-    r"^(?:\S*/)?(?:grep|egrep|fgrep|zgrep|rg|ag|ack|less|more|cat|zcat|head|tail|bat|awk|gawk",
-    r"|sed\s+(?:-[a-z]*n[a-z]*|--quiet|--silent))(?:\s|$)"
-);
-
-/// Reason shown for `SQL_DESTRUCTIVE`.
-pub(super) const SQL_DESTRUCTIVE_REASON: &str =
-    "SQL-Anweisung löscht Daten (drop database/schema/table, truncate table)";
-
 pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static str)] {
     static PATTERNS: std::sync::OnceLock<Vec<(Pattern, RiskLevel, &'static str)>> =
         std::sync::OnceLock::new();

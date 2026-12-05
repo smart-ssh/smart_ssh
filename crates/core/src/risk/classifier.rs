@@ -8,10 +8,10 @@ use crate::filter::{
 use super::patterns::{
     best_match, data_risk_patterns, secret_path_patterns, server_risk_patterns,
     SECRET_FILE_CANDIDATES, SECRET_PATH_HINTS, SECRET_READ_COMMANDS, SECRET_RELATIVE_PREFIXES,
-    SFTP_SERVER_INVOCATION, SQL_DESTRUCTIVE, SQL_DESTRUCTIVE_REASON, SQL_READ_TOOL,
-    SSH_KEY_GLOB_CANDIDATES,
+    SFTP_SERVER_INVOCATION, SSH_KEY_GLOB_CANDIDATES,
 };
 use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
+use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::{RiskAssessment, RiskLevel};
 
 /// Regelbasierter Klassifikator (Spec 0026, Abschnitt 2) —
@@ -259,38 +259,6 @@ fn rate_segments(
         }
     }
     segments
-}
-
-/// Issue #1725 (ADR 0167): the text holds a destructive SQL statement in a
-/// stage that is not a search/read tool, or in a read-tool stage whose output
-/// is piped on into a stage that is not one (`cat <<< "drop table t" | psql`).
-/// A read tool alone (`grep -i "drop table" x.sql`) is exempt. The text is
-/// split naively on `;`, `&`, newline and `|` (also inside quotes); that can
-/// only rate higher, never lower. The caller passes each pipeline segment and
-/// the whole command, so a later `| psql` is seen in the whole-command pass.
-fn destructive_sql(lower_text: &str) -> bool {
-    static STATEMENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    static READ_TOOL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let statement = STATEMENT.get_or_init(|| {
-        regex::Regex::new(SQL_DESTRUCTIVE).expect("SQL_DESTRUCTIVE is a valid regex")
-    });
-    if !statement.is_match(lower_text) {
-        return false;
-    }
-    let read_tool = READ_TOOL
-        .get_or_init(|| regex::Regex::new(SQL_READ_TOOL).expect("SQL_READ_TOOL is a valid regex"));
-    let is_read =
-        |stage: &str| read_tool.is_match(resolve_effective_command(stage.trim()).trim_start());
-    lower_text.split([';', '&', '\n']).any(|command| {
-        let stages: Vec<&str> = command
-            .split('|')
-            .filter(|stage| !stage.trim().is_empty())
-            .collect();
-        stages.iter().enumerate().any(|(i, stage)| {
-            statement.is_match(stage)
-                && (!is_read(stage) || stages[i + 1..].iter().any(|later| !is_read(later)))
-        })
-    })
 }
 
 /// Ergebnis der Secret-Pfad- bzw. `sftp-server`-Prüfung (Issue #109).
