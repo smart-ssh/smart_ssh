@@ -23,7 +23,7 @@ interface Props {
   possibleJumpHosts: ServerDto[];
   startDirectoryError: string | null;
   onClearSudoPassword: () => void;
-  /** The key-import prompt of Issue #667 (null while closed). */
+  /** The key-import prompt (`null` while closed). */
   importDialog: ReactNode;
 }
 
@@ -195,8 +195,7 @@ export function ConnectionTab({
             )}
           </fieldset>
 
-          {/* "Advanced" is always shown open in the redesign (start
-           * directory, elevation, SFTP path). */}
+          {/* "Advanced" is always open: start directory, elevation, SFTP path. */}
           <fieldset className="min-w-0 space-y-3 rounded border border-border p-3">
             <legend className="px-1 text-label">{t("serverForm.advanced")}</legend>
             <Field

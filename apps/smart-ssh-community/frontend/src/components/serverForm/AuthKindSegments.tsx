@@ -2,14 +2,14 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { AuthFormState } from "./serverFormModel";
 
+/** One selectable authentication kind. */
 export interface AuthKindOption {
   kind: AuthFormState["kind"];
   label: string;
 }
 
 /** Authentication choice as a segmented radio group. Native radio inputs
- * give the arrow-key behaviour (and the roving tab stop) for free; a
- * change goes through the same `onChange` as the former select. */
+ * give the arrow-key behaviour (and the roving tab stop) for free. */
 export function AuthKindSegments({
   value,
   options,

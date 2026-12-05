@@ -1,6 +1,6 @@
 /** Spec 0038, Abschnitt 4: liest den Entitlement-Stand per `get_entitlements`
  * einmalig beim Mount, abonniert danach `entitlements:changed`
- * (`crates/app-shell/src/lib.rs`s `run()`-Setup-Task) für spätere
+ * (emitted from the setup task in `crates/app-shell/src/lib.rs`) für spätere
  * Änderungen. Für `FixedEntitlements` (Community Edition, aktuell die
  * einzige) feuert das Event nie — der Hook liefert dann dauerhaft den beim
  * Start gelesenen Stand, was korrekt ist (er ändert sich ja tatsächlich
@@ -18,6 +18,7 @@ export interface UseEntitlementsResult {
   loading: boolean;
 }
 
+/** Current entitlements (`null` until the first read) and whether that read is still pending. */
 export function useEntitlements(): UseEntitlementsResult {
   const [entitlements, setEntitlements] = useState<Entitlements | null>(null);
   const [loading, setLoading] = useState(true);
