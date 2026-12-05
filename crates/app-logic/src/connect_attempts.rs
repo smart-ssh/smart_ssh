@@ -13,6 +13,8 @@ use tokio::sync::watch;
 
 type Registry = Arc<Mutex<HashMap<String, (u64, watch::Sender<bool>)>>>;
 
+/// Registry of the connect attempts that are currently running, keyed by the
+/// attempt id the frontend chose.
 #[derive(Default)]
 pub struct ConnectAttempts {
     inner: Registry,
@@ -63,6 +65,7 @@ impl ConnectAttempts {
 }
 
 impl ConnectAttemptGuard {
+    /// Whether `cancel` was called for this attempt.
     pub fn is_cancelled(&self) -> bool {
         *self.rx.borrow()
     }

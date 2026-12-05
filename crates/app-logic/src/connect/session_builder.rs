@@ -104,7 +104,7 @@ pub async fn build_session_system_context(
 ) -> (crate::compaction::SystemContextParts, bool) {
     // Spec 0032: the local pseudo-server has no `servers` row, so
     // `get_server` would always fail for it and silently drop its notes
-    // (independent review, docs/adr/0026). A failed lookup is logged: it
+    // (docs/adr/0026). A failed lookup is logged: it
     // means security-relevant context vanishes from the prompt. Spec 0039,
     // section 3: sections stay separate so each is fenced on its own.
     let note_sections: Vec<(String, String)> = if crate::dto::is_local(*server_id) {

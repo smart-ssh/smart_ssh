@@ -394,8 +394,8 @@ mod code_tests {
     /// `CommandError` mit Code — auch wenn das Muster erst im Speicher
     /// (Schicht 2) abgewiesen wurde.
     ///
-    /// *Gegenbeweis:* Vor #260 lief `?` über den blanket `From<E: Display>`
-    /// und ergab `code: None`.
+    /// Ohne das explizite `From` ginge `?` über den blanket
+    /// `From<E: Display>` und ergäbe `code: None`.
     #[test]
     fn test_issue_260_question_mark_keeps_the_code() {
         fn store_layer_rejects() -> Result<(), crate::filter_rules::RuleWriteError> {
