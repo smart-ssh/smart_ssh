@@ -281,18 +281,16 @@ fn destructive_sql(lower_text: &str) -> bool {
         .get_or_init(|| regex::Regex::new(SQL_READ_TOOL).expect("SQL_READ_TOOL is a valid regex"));
     let is_read =
         |stage: &str| read_tool.is_match(resolve_effective_command(stage.trim()).trim_start());
-    lower_text
-        .split(|c| matches!(c, ';' | '&' | '\n'))
-        .any(|command| {
-            let stages: Vec<&str> = command
-                .split('|')
-                .filter(|stage| !stage.trim().is_empty())
-                .collect();
-            stages.iter().enumerate().any(|(i, stage)| {
-                statement.is_match(stage)
-                    && (!is_read(stage) || stages[i + 1..].iter().any(|later| !is_read(later)))
-            })
+    lower_text.split([';', '&', '\n']).any(|command| {
+        let stages: Vec<&str> = command
+            .split('|')
+            .filter(|stage| !stage.trim().is_empty())
+            .collect();
+        stages.iter().enumerate().any(|(i, stage)| {
+            statement.is_match(stage)
+                && (!is_read(stage) || stages[i + 1..].iter().any(|later| !is_read(later)))
         })
+    })
 }
 
 /// Ergebnis der Secret-Pfad- bzw. `sftp-server`-Prüfung (Issue #109).
