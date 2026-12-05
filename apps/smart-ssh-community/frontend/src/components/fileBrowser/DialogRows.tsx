@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 export interface DialogRow {
   label: string;
   value: ReactNode;
-  /** Optional tone for the value (e.g. failed count). */
+  /** Optional text-colour class for the value (default `text-fg`), e.g. for a failed count. */
   valueClassName?: string;
 }
 

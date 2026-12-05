@@ -12,11 +12,14 @@ import { freshId } from "../../lib/chatResync";
 import type { ChatTranscriptAction } from "./chatTranscriptReducer";
 import type { useChatComposer } from "./useChatComposer";
 
+/** Inputs `useChatSend` needs from the panel. */
 export interface UseChatSendOptions {
+  /** Draft, attachments and history state; cleared or restored on send. */
   composer: ReturnType<typeof useChatComposer>;
   dispatch: Dispatch<ChatTranscriptAction>;
   /** Voice input is active: submitting is ignored. */
   voiceLocked: boolean;
+  /** Called when the user sends a message of their own. */
   scrollToBottom: () => void;
   /** An automatic follow-up round is running (blocks "new chat"). */
   autoContinuing: boolean;
@@ -79,8 +82,8 @@ export function useChatSend(sessionId: string, options: UseChatSendOptions) {
    * Entfernt das `truncated`-Flag sofort optimistisch, damit der Knopf nicht
    * doppelt klickbar bleibt, während die Anfrage läuft. */
   const handleContinueTruncated = async (itemId: string) => {
-    // Spec 0066, spec-reviewer-Fund: während eine Antwort läuft, würde die
-    // Fortsetzungs-Anweisung eingereiht und in einem fremden Turn landen.
+    // Spec 0066: while a response is running, the continue instruction would
+    // be queued and end up in a foreign turn.
     if (sending) return;
     dispatch({ type: "truncatedCleared", id: itemId });
     await runSend(() => continueTruncatedResponse(sessionId));

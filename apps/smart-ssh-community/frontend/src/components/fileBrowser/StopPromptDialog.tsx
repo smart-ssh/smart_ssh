@@ -11,7 +11,7 @@ interface StopPromptDialogProps {
   onConfirm: () => void;
 }
 
-/** Issue #622: asked before ending elevated rights while elevated operations still run. */
+/** Label key per `RunningOperationDto.kind`; unknown kinds have no entry. */
 const OPERATION_LABELS: Record<string, TranslationKey | undefined> = {
   download: "fileElevation.opDownload",
   upload: "fileElevation.opUpload",
@@ -20,6 +20,7 @@ const OPERATION_LABELS: Record<string, TranslationKey | undefined> = {
   chown: "fileElevation.opChown",
 };
 
+/** Asked before ending elevated rights (or switching the target user) while elevated operations still run; lists them with progress. */
 export function StopPromptDialog({ operations, onCancel, onConfirm }: StopPromptDialogProps) {
   const { t } = useTranslation();
   return (

@@ -16,6 +16,7 @@ import { InjectionCheckStatus } from "../InjectionCheckStatus";
 import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
 import { StatusSquare } from "../ui/StatusSquare";
 
+/** Card for an AI-proposed or MCP-submitted action: command, risk and decision badges, confirmation form, live and final result. */
 export function ActionCard({
   item,
   liveOutput,
@@ -35,12 +36,10 @@ export function ActionCard({
 }) {
   const { t } = useTranslation();
   const { label, command } = describeAction(t, item.action, item.targetName);
-  // Spec 0021, Abschnitt 6: eine vom Nutzer abgelehnte Aktion bleibt
-  // sichtbar, statt zu verschwinden — `item.decision` selbst bleibt aber
-  // weiterhin `Confirm{reason}` (das war die ursprüngliche Filter-Engine-
-  // Entscheidung, nicht die Nutzerwahl), deshalb hier zusätzlich anhand von
-  // `userDecision` erkannt und mit einem eigenen "abgelehnt"-Label/-Ton
-  // überlagert, statt weiter fälschlich "Bestätigung nötig" zu zeigen.
+  // Spec 0021, Abschnitt 6: a rejected action stays visible. `item.decision`
+  // stays the filter engine's `Confirm{reason}`, not the user's choice, so the
+  // rejection is detected via `userDecision` and overlays its own badge
+  // instead of "confirmation needed".
   const rejectedByUser = item.responded && item.userDecision === "deny";
   const settled = item.settled;
   const blockedByFilter = typeof item.decision === "object" && "Deny" in item.decision;
@@ -49,9 +48,9 @@ export function ActionCard({
     : rejectedByUser
     ? { text: t("actionCard.rejected"), className: "text-danger-fg", icon: "x" as const }
     : decisionBadge(t, item.decision);
-  // Issue #1371: executed card shows how the command ran in its header
-  // (bolt, "Ran automatically", rules, exit code); other states keep
-  // their status colour in the header label and icon, with a neutral frame.
+  // An auto-executed card shows how the command ran in its header (bolt,
+  // "Ran automatically", rules, exit code); other states keep their status
+  // colour in the header label and icon, with a neutral frame.
   const autoExecHeader = item.decision === "AutoExec" && !settled && !rejectedByUser;
   const exitCode =
     item.result && item.result.kind !== "noteUpdate" && item.result.kind !== "fileRead" &&
@@ -81,14 +80,11 @@ export function ActionCard({
               title={t("actionCard.mcpOriginHint")}
             >
               {t("actionCard.mcpOrigin", {
-                // Unabhängiger Review-Pass (Spec 0028): `clientName` kommt
-                // ungeprüft vom MCP-Client selbst (Handshake-`clientInfo.
-                // name`) — ein böswilliger Client könnte sich z. B.
-                // "Interner Chat" nennen. Der feste "Externes Tool (MCP)"-
-                // Text im Template (s. locale-Datei) macht die Herkunft
-                // unabhängig vom Namen erkennbar; die Kürzung verhindert
-                // zusätzlich, dass ein überlanger Name das Badge-Layout
-                // sprengt.
+                // Spec 0028: `clientName` comes unchecked from the MCP client
+                // (handshake `clientInfo.name`); a malicious client could call
+                // itself "Internal chat". The fixed "external tool (MCP)" text
+                // in the template shows the origin regardless of the name; the
+                // truncation keeps an overlong name from breaking the badge.
                 name: truncateMcpClientName(
                   item.origin.clientName ?? t("actionCard.mcpOriginGeneric"),
                 ),
@@ -178,17 +174,13 @@ export function ActionCard({
         <p className="mt-1 text-xs text-danger-fg-soft">{t("actionCard.rejectedByUser")}</p>
       ) : (
         <>
-          {/* Unabhängiger Review-Pass (Spec 0024, Abschnitt 5): der stabile
-           * `code` liegt im Payload bereits vor (s. `translateErrorCode`,
-           * an anderen Stellen wie `FilterRulesView.tsx` schon verdrahtet),
-           * wurde hier aber nie ausgewertet — genau die sichtbarste Stelle
-           * (jeder Bestätigungsdialog) blieb dadurch hartcodiert deutsch.
-           * Fällt auf den bisherigen (formatierten) Rohtext zurück, wenn
-           * `code` unbekannt/nicht gesetzt ist — keine Regression. */}
+          {/* Spec 0024, Abschnitt 5: the stable `code` is translated via
+           * `translateErrorCode`; an unknown or missing `code` falls back to
+           * the formatted raw reason. */}
           {typeof item.decision === "object" && "Confirm" in item.decision && (
             <p className="mt-1 text-xs text-fg-subtle">
               {(() => {
-                // Issue #693: the injection-suspicion confirmation carries the
+                // The injection-suspicion confirmation carries the
                 // checking AI's reason after a fixed marker; shown as plain text.
                 const { text, injectionReason } = splitInjectionReason(
                   item.decision.Confirm.code,
@@ -272,7 +264,7 @@ export function RunningCommandIndicator({
   }, []);
 
   const elapsedSeconds = Math.floor((now - startedAt) / 1000);
-  // Issue #327: the stop button is available immediately while the command
+  // The stop button is available immediately while the command
   // is probably waiting for input.
   if (elapsedSeconds < 5 && !waitingForInput) return null;
 
@@ -296,6 +288,7 @@ export function RunningCommandIndicator({
   );
 }
 
+/** Confirmation form of a pending action: editable command (with staged filter rules) and Deny/Execute; calls `onRespond` with `deny`, `approve` or `editThenApprove`. */
 export function ConfirmActionForm({
   actionId,
   initialCommand,
@@ -327,7 +320,7 @@ export function ConfirmActionForm({
   return (
     <div className="mt-3 space-y-3">
       {initialCommand !== undefined && (
-        // Issue #166: a `label`, not a `div` — the caption is the field's
+        // A `label`, not a `div` — the caption is the field's
         // accessible name (without it screen readers announce an unnamed
         // text field in the confirmation dialog).
         <label className="flex flex-col gap-1">
@@ -358,7 +351,7 @@ export function ConfirmActionForm({
             {t("confirmDialog.explain.saveRules", { count: staging.unsavedCount })}
           </Button>
         )}
-        {/* Issue #1357: unsaved staged rules are only a hint; Execute does
+        {/* Unsaved staged rules are only a hint; Execute does
          * not save them, Deny and Execute discard them. */}
         {staging.unsavedCount > 0 && (
           <span className="text-xs text-warning-fg-soft">
@@ -412,7 +405,7 @@ export function BinaryFileChangeHint({ oldSize, newContent }: { oldSize: number;
 /** Preview cap of the existing target file (mirrors `MAX_PREVIEW_FILE_BYTES` in app-logic). */
 const PREVIEW_FILE_LIMIT_LABEL = "1 MiB";
 
-/** Issue #1559: the existing target file is over the preview cap (not binary, real size unknown). */
+/** The existing target file is over the preview cap (not binary, real size unknown). */
 export function FileTooLargeHint({ newContent }: { newContent: string }) {
   const { t } = useTranslation();
   const newSize = new TextEncoder().encode(newContent).length;
@@ -461,6 +454,7 @@ export function CollapsibleOutput({ text, className, cut = false }: { text: stri
   );
 }
 
+/** Result of a finished action: note summary, file read/write outcome or command output with exit code (in the header when `exitInHeader`). */
 export function ActionResultView({
   result,
   sessionId,
@@ -531,7 +525,7 @@ export function ActionResultView({
  * wie ein KI-Vorschlag (inkl. Diff-Vorschau), vorbefüllt mit `content`
  * dieser einen Zeile. Der neu vorgeschlagene Eintrag erscheint wie jeder
  * andere `chat-action-proposed`-Eintrag als eigene Karte im Chat-Verlauf
- * (`onChatActionProposed` in `ChatPanel`) — dieser Button selbst zeigt
+ * (`onChatActionProposed` in `useChatTranscript`) — dieser Button selbst zeigt
  * keinen eigenen Dialog, nur einen kurzen Sende-/Fehler-Zustand. */
 export function TakeIntoNoteButton({
   sessionId,
@@ -540,12 +534,9 @@ export function TakeIntoNoteButton({
 }: {
   sessionId: string;
   content: string;
-  /** Spec-Reviewer-Fund (Spec 0055, Review des Gesamtpakets): optional,
-   * damit `AssistantMessageView` seine hover-ausgeblendete Aktionsleiste
-   * bei einem laufenden/fehlgeschlagenen Versuch erzwungen sichtbar
-   * halten kann (s. dortiger Kommentar) — der unveränderte Aufrufer bei
-   * `historyCommandResult`-Einträgen (immer sichtbar, kein Hover-
-   * Ausblenden) braucht das nicht und lässt es einfach weg. */
+  /** Optional: lets `AssistantMessageView` keep its hover-hidden action bar
+   * visible during a running or failed attempt; callers whose button is always
+   * visible omit it. */
   onStateChange?: (state: "idle" | "sending" | "error") => void;
 }) {
   const { t } = useTranslation();

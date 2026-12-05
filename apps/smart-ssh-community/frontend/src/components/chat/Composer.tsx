@@ -8,6 +8,7 @@ import type { ComposerAction, ComposerAttachment, ComposerContext } from "../../
 import type { VoiceHandlers, VoicePhase } from "../../hooks/useVoiceInput";
 
 interface ComposerProps {
+  /** Current text of the textarea. */
   draft: string;
   attachments: ComposerAttachment[];
   composerError: string | null;
@@ -19,7 +20,9 @@ interface ComposerProps {
   onSubmit: (event: FormEvent) => void;
   onDraftChange: (value: string) => void;
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** Shows the microphone control. */
   voiceEnabled: boolean;
+  /** Draft is read-only and sending disabled while a recording is transcribed. */
   voiceLocked: boolean;
   voiceHandlers: VoiceHandlers;
   onVoicePhaseChange: (phase: VoicePhase) => void;
@@ -85,8 +88,8 @@ export function Composer({
             {t("chat.messageLabel")}
           </label>
           <div className="border border-border-strong bg-surface-sunken">
-          {/* Spec 0055, Teil 1: Enter sendet, Shift+Enter fügt einen
-              Zeilenumbruch ein (s. `onKeyDown`); 2 Zeilen, wächst bis `max-h-40`. */}
+          {/* Spec 0055, Teil 1: Enter sends, Shift+Enter inserts a newline
+              (handled by `onKeyDown`); 2 rows, scrolls beyond `max-h-40`. */}
           <textarea
             id={inputId}
             ref={inputRef}

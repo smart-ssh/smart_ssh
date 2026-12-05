@@ -47,7 +47,9 @@ export interface UseChatTranscriptOptions {
 
 /**
  * Subscribes to the chat events of one session and reduces them into the
- * visible transcript (see `chatTranscriptReducer`). The subscription effect
+ * visible transcript (see `chatTranscriptReducer`). Also loads the history of
+ * a resumed session, rebuilds the transcript when the app becomes visible
+ * again, and drives the wait/retry clocks. The event subscription effect
  * depends only on `sessionId`.
  */
 export function useChatTranscript(
@@ -116,7 +118,7 @@ export function useChatTranscript(
   }, [sessionId]);
 
   useEffect(() => {
-    // Spec 0061 Follow-up: timers for removing the `aiBudgetWaiting` card must
+    // Spec 0061: timers for removing the `aiBudgetWaiting` card must
     // not outlive the session / unmount.
     const pendingBudgetTimers: number[] = [];
     const unlisten = [

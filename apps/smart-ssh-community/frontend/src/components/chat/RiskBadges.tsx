@@ -3,6 +3,7 @@ import type { RiskAssessment } from "../../api/types";
 import { Tooltip, Icon } from "../ui";
 import { StatusSquare } from "../ui/StatusSquare";
 
+/** Colour classes of a risk badge per level. */
 export const RISK_LEVEL_BADGE_CLASS: Record<Exclude<RiskAssessment["serverRisk"], "none">, string> = {
   yellow: "bg-warning-subtle-hover text-warning-fg-soft",
   red: "bg-danger-subtle-hover text-danger-fg-soft",
@@ -38,6 +39,9 @@ export function RiskBadge({
   );
 }
 
+/** The risk badges of an action card: "Server" and "Data" badges (only for
+ * levels other than `none`), the second-opinion-unavailable hint and the
+ * pending indicator. `null` if there is nothing to show. */
 export function RiskBadges({
   assessment,
   pending,
@@ -90,12 +94,10 @@ export function RiskBadges({
   );
 }
 
-/** Der zurückhaltende Fußnotentext aus der bisherigen `RiskBadges` — bleibt
- * eine eigene, unterhalb der Label-Zeile stehende Zeile (Spec 0029 regelt
- * nur die Position der Badges selbst, s. dortiger Abschnitt 2; der
- * vollständige Satz würde die Label-Zeile sprengen). `null`, wenn kein
- * Badge gezeigt wird — derselbe "kein leerer Platz"-Grundsatz wie bei
- * `RiskBadges`. */
+/** The restrained footnote text for the risk badges. It stays its own line
+ * below the label row (Spec 0029 only fixes the position of the badges
+ * themselves, section 2; the full sentence would not fit the label row).
+ * `null` if no badge is shown, same "no empty space" rule as `RiskBadges`. */
 export function RiskHintFootnote({ assessment }: { assessment: RiskAssessment | null }) {
   const { t } = useTranslation();
   if (!assessment) return null;
