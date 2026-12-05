@@ -1070,6 +1070,8 @@ async fn confirmed_write(
 ) -> (Option<String>, Option<String>) {
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S cp -p ", output(""))
+        .with_prefix_response("sudo -S ln -nT ", output(""))
+        .with_prefix_response("sudo -S rm -f ", output(""))
         .with_prefix_response("sudo -S install -m ", output(""));
     let mut session = session_allowing_all(transport);
     if sudo {
@@ -1306,7 +1308,7 @@ async fn test_backup_of_a_file_larger_than_its_stat_size_fails_and_leaves_no_bac
     );
 }
 
-/// Issue #1714: `write_range` creates the backup before it can fail, so a
+/// Issue #1714: `create_file_exclusive` creates the backup before it can fail, so a
 /// failure on the very first chunk must not leave a partial backup either.
 #[tokio::test]
 async fn test_backup_failing_on_the_first_write_removes_the_partial_backup() {

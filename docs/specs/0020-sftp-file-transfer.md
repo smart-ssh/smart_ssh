@@ -111,7 +111,9 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
 4. **Automatisches Backup.** Vor dem Überschreiben einer bestehenden Datei
    legt die App auf dem Server eine Sicherungskopie
    `<pfad>.smartssh-backup-<zeitstempel>` an. Der Backup-Pfad steht im
-   Chat-Ergebnis. Beim regulären Schreiben ist die Kopie durch die Dateigröße
+   Chat-Ergebnis. Eine Datei (oder ein Symlink), die unter diesem Namen schon
+   existiert, wird nie überschrieben, durchschrieben oder entfernt: Die Aktion
+   scheitert, bevor die Zieldatei angefasst wird. Beim regulären Schreiben ist die Kopie durch die Dateigröße
    vor dem Schreiben begrenzt: Liefert die Datei mehr Bytes (gewachsen, Endlos-Spezialdatei),
    scheitert die Aktion, die Zieldatei bleibt unverändert und eine
    angefangene Sicherungskopie wird entfernt.
@@ -139,7 +141,12 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    von der temporären Datei zu erben. Eine bestehende Datei behält ihren
    Modus, eine neue bekommt 0644.
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
-   (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre.
+   (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre. Auch
+   hier gilt, dass ein schon vorhandener Name oder Symlink am Backup-Pfad
+   nie überschrieben oder durchschrieben wird: Die Kopie entsteht zuerst
+   unter einem zufälligen Namen und wird dann ohne Überschreiben auf den
+   Backup-Namen gelinkt (auch ein dort vorhandenes Verzeichnis wird nicht als
+   Backup akzeptiert); scheitert das, scheitert der Schreibvorgang.
    Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
    Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
    Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert. Lässt
