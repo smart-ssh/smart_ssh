@@ -776,24 +776,16 @@ mod tests {
             android:dataExtractionRules="@xml/data_extraction_rules"></application>"#;
         assert_eq!(backup_violation(GOOD, RULES), None);
 
-        // Active `allowBackup="true"` next to a commented-out "false".
-        let manifest = r#"<application android:fullBackupContent="false"
-            android:dataExtractionRules="@xml/data_extraction_rules"
-            android:allowBackup="true">
-            <!-- android:allowBackup="false" --></application>"#;
-        assert_eq!(
-            backup_violation(manifest, RULES).as_deref(),
-            Some(r#"manifest lacks android:allowBackup="false""#)
-        );
-
-        // Only a commented-out "false", no active attribute.
-        let manifest = r#"<application android:fullBackupContent="false"
-            android:dataExtractionRules="@xml/data_extraction_rules">
-            <!-- android:allowBackup="false" --></application>"#;
-        assert_eq!(
-            backup_violation(manifest, RULES).as_deref(),
-            Some(r#"manifest lacks android:allowBackup="false""#)
-        );
+        let lacks = Some(r#"manifest lacks android:allowBackup="false""#.to_string());
+        let rest = r#"android:fullBackupContent="false"
+            android:dataExtractionRules="@xml/data_extraction_rules""#;
+        // Active "true" next to a commented-out "false"; only a commented-out "false".
+        for active in [r#"android:allowBackup="true""#, ""] {
+            let manifest = format!(
+                r#"<application {rest} {active}><!-- android:allowBackup="false" --></application>"#
+            );
+            assert_eq!(backup_violation(&manifest, RULES), lacks);
+        }
 
         // Active "true" together with an active "false" attribute.
         let manifest = format!(r#"{GOOD}<activity android:allowBackup="true"/>"#);
