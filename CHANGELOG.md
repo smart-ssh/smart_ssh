@@ -9,6 +9,342 @@ Features that are only available in a paid edition are marked with
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-05
+
+### Highlights
+- A new look: angular design, new app icon, redesigned title bar, chat, file browser, settings and dialogs.
+- Smart SSH now runs on Android and fits narrow windows, with a touch key row, background sessions and system file picking.
+- Encrypted backup of all your data to one file, restorable with a recovery code or passphrase.
+- File transfers show progress, speed and remaining time and can be cancelled; an activity center tracks long-running work.
+- Servers can now ask for passwords, one-time codes or other login input in a dialog, and outdated SSH algorithms are supported with a notice.
+- Deny rules and risk rating now see commands hidden behind sudo, wrappers, subshells, comments and more.
+
+### Added
+- Android: open SSH sessions keep running in the background with a notification
+  and a "Disconnect all" action. The database key is kept in the Android Keystore,
+  with a master password as fallback.
+- Android: files can be uploaded, downloaded, edited and imported through the
+  system file picker, and exports use its save dialog.
+- Voice input on Android is transcribed locally on the device; the microphone
+  permission is requested on first use.
+- On touch devices the terminal shows an extra key row (Esc, Ctrl, Alt, Tab,
+  arrows and common symbols) and resizes when the on-screen keyboard opens.
+- In a narrow window (under 640 px) the title bar shows a menu button with the
+  current title; the menu holds Connect, Manage, Rules, Settings and the open sessions.
+- Settings → "Data and backup": export all your data to one encrypted file and
+  restore it again, with a one-time recovery code or a passphrase.
+- When restoring a backup you can choose the folder for the safety backup of
+  your current data; it applies to that restore only.
+- Servers and groups that a backup import moved into "Previous data" show a
+  "Copy" badge; "Keep as regular entry" in their context menu removes it.
+- Saving a server with key-file login asks whether to import the key into Smart
+  SSH (it then travels with backups) or keep using the file path. A key file
+  missing on this device is shown as "Key file not found on this device".
+- A dialog shows the questions of a server that asks for a password, a one-time
+  code or other login input, and connecting continues after you answer.
+- You can connect to servers that only support outdated SSH algorithms; a notice
+  names them, because such a connection is less secure.
+- The connection log shows the login banner a server sends before authentication.
+- The password is optional: servers that allow login without one can be saved
+  with an empty field. The app tries "none", then an empty password.
+- The file browser's elevated rights also work with the sudo password stored in
+  the server profile, without a passwordless sudoers rule.
+- The file browser switches elevated rights off after a period without activity
+  (default 15 minutes; 5, 15, 30, 60 minutes or never in Settings) and tells you.
+- New per-server setting "Allow elevated rights in the file browser" (on by
+  default). The first time you switch to elevated rights on a server, a notice
+  explains what that means and offers a safer alternative.
+- File browser uploads and downloads show progress, speed and remaining time
+  (also for whole folders) and have a cancel button per transfer; large files no
+  longer load into memory.
+- Deleting a folder or changing permissions recursively shows "x of y entries"
+  with a progress bar and a cancel button.
+- Click a column header in the file browser to sort by it; click again to reverse.
+  Folders stay on top and the choice is remembered.
+- The file list has an Owner column (`user:group`). Right-click the header to
+  show or hide any column except Name.
+- "Change owner…" in the file browser changes user and group of a file or
+  folder, optionally for all contents, also with elevated rights.
+- "New session" in the right-click menu of a server or its tab opens an
+  additional session to the same server. Tabs of one server are numbered.
+- A saved server's settings have a "Connect" button next to Save, disabled
+  until your changes are saved.
+- Saved AI providers can be edited (name, model, base URL, key, headers) and
+  their credentials tested, without deleting and re-adding them.
+- A command that ran automatically shows which allow rule let it run, with a
+  link that opens the rule in the filter rules.
+- Every code block in an AI answer or generated document has a copy button.
+- Voice input can use NVIDIA's Parakeet TDT 0.6B v3 as an additional local
+  speech model on desktop and Android; it detects the spoken language itself.
+  Settings → Voice input lists it with its size, source and license.
+- A second copy of the app can use its own data directory via `--data-dir
+  <path>` or a `<app name>.data-dir` file next to the app; the header shows
+  which directory is in use.
+- A small activity icon in the header shows long-running work such as downloads,
+  with progress, size and a cancel button, even after the starting dialog is closed.
+- Quitting while a download or other activity is running asks for confirmation.
+  A speech-model download interrupted by quitting shows up after the next start
+  as "Interrupted" and can be resumed or discarded.
+- New appearance setting in Settings → Display & Language: System (default),
+  Light or Dark. The terminal, window frame and form controls follow it.
+- **(Pro)** Delete the activity record of a single session, a server or a group
+  from the history, with confirmation.
+- Extensions and integrations get more to work with: group, AI provider, chat
+  session and recorded-session listings, composer action types, toast
+  notifications, withdrawing Manage views and composer actions, re-attaching to
+  a running activity, observers for session activity (redacted text only; the
+  Community edition registers none) and applying a change set only if the data
+  is unchanged since it was read.
+
+### Changed
+- New look: graphite and signal-cyan colours in dark and light theme, square
+  corners, flat 1 px rules instead of shadows, uppercase condensed labels,
+  square status markers, and one flat angular icon set instead of emoji and
+  text symbols.
+- New app icon on every platform and a new browser tab icon: the "Trace" mark.
+- The title bar is a single bar with the logo, the main navigation (Connect,
+  Manage, Filter Rules), flat session tabs with status markers and a "Pending"
+  badge, and icon buttons for activities and settings. The Overview tile is
+  replaced by the Connect tab and a "+" button.
+- The session header shows the server's user, host, port and group, with the
+  Terminal/Files switch built in and Reconnect in a "More actions" menu.
+- The Connect and Manage server trees use flat rows with connector lines and
+  counts. Manage has "+ Group" and "+ Server", "Import …" / "Export …" in the
+  footer and collapsible groups. Connect has larger arrows and no "+" / "⋯"
+  buttons on rows; create and move servers in Manage.
+- The chat uses the new flat look: a header with the AI model, a segmented
+  context meter and "New chat", a labelled message box with a toolbar row, and
+  command cards showing the allowing rule and exit code.
+- Long command output in the chat shows the first 8 lines with a "Show all" /
+  "Show less" toggle.
+- The file browser has a redesigned toolbar, an editable breadcrumb path bar, a
+  columns button and a tidier table that shows link targets inline. Symbolic
+  links are marked, and a link to a folder opens like a folder.
+- The filter rules view shows rules as tables per scope with a rule count, a red
+  hard-blacklist block and the rule tester as a side panel on wide windows.
+- Settings open as a full window below the title bar with a numbered category
+  list; the AI provider, master password, backup, display, diagnostics, file
+  types, voice input, about and MCP server settings use the new look.
+- The server form, group form and notes have the new look: a Connection tab with
+  two columns on wide windows, a segmented authentication choice, key-file
+  findings and a test result badge such as "OK · 142 ms".
+- The activity center shows a status label, progress bar, size, speed and
+  remaining time per activity; the quit confirmation shows an icon for each.
+- The unlock screen, start-up questions, error screen, host key dialog (a
+  changed key is a red security dialog), login prompt, connecting tab, toasts,
+  move/import dialogs and file browser dialogs use the new design.
+- The session tab strip fades at an edge that hides tabs, and the mouse wheel
+  scrolls it sideways. Screen readers announce the title-bar navigation as
+  "Main navigation".
+- The host key dialog shows the name of the saved server as its first line.
+- Narrow windows: dialogs and start-up screens fill the window; a connected
+  session shows AI, Terminal and Files as tabs with the session name and
+  actions in the title bar; the server list, chat session picker, connecting
+  tab and Manage use the full width, with a "Move to…" button; the chat has a
+  compact composer with extra actions behind a "+" menu; the file browser has
+  two-line rows, a ⋯ button per row, a bottom bar with "+ Folder" and "Upload",
+  and menus open as a sheet; Settings and filter rules fit the width.
+- The touch key row is two fixed rows of eight keys that fit any phone width,
+  and the terminal fills its area with the terminal colours.
+- The server settings in Manage are split into General, Connection, Security
+  and Notes tabs. Adding an AI provider and adding or editing a filter rule
+  open in a dialog; the provider name is filled from the chosen model.
+- In the confirmation dialog, each part of a command that still needs a rule can
+  be expanded to pick an allow rule and its scope; picked rules are saved
+  together with "Save rules". "Accept + Rule" is gone.
+- The chat's automatic continuation stops after 10 steps without your
+  confirmation; every decision on a confirmation prompt restarts the count.
+- Commands up to 16384 bytes are fully checked (before: 4096); longer commands
+  still always ask for confirmation.
+- Long chats with Anthropic models use far fewer input tokens, and chat
+  compaction and the context-size indicator use the real prompt size for
+  OpenAI-compatible providers that report token usage.
+- Voice input runs the Whisper models (`base`, `small`) on the same engine as
+  Parakeet; previously downloaded Whisper models are removed once on update and
+  have to be downloaded again. Model downloads appear in the activity center and
+  keep running when their dialog is closed.
+- Elevated file operations are also written to the server's own auth log; the
+  suggested sudoers line includes the logging arguments. Existing rules keep working.
+- Ending elevated rights while elevated transfers, deletes or permission
+  changes are still running asks first and stops them if you confirm.
+- Uploading a locally edited file that fails shows the error once, in the edit
+  bar. The "no diff" hint says why a file could not be compared.
+- In the ssh_config import preview, keywords that match an existing Allow rule
+  start selected like all others.
+- Risk badges with an explanation show an "ⓘ" marker; the explanation appears
+  on hover and keyboard focus and is read by screen readers.
+- With the injected-instructions check on, a spinner shows while it runs, and a
+  warning with the checking AI's reason stays if it suspects an attempt.
+- The "Always confirm on red risk" and risk second-opinion settings are saved
+  by the app's backend, which rejects an unknown or missing AI provider.
+- Context and dropdown menus can be navigated with the arrow keys, Home and End.
+  The close ✕ on session tabs shows a clear frame on hover and keyboard focus.
+- Changing the file browser sort order in one panel updates all other open panels.
+- Android: the status and navigation bars follow the appearance setting.
+- Smart SSH no longer keeps its own record of session activity on disk; an
+  existing, never-shown record is removed on update. Chats and notes are unchanged.
+- Smart SSH is now licensed under GPL-3.0-only; versions up to 0.7.0 remain Apache-2.0.
+- Integrations can wrap the AI providers the app builds, and editions can
+  refuse a connection before anything is opened; the refusal message is shown.
+
+### Fixed
+- Android: the app installs and starts on devices with 16 KB memory pages and no
+  longer aborts after the splash screen; connecting and AI or model-download
+  requests no longer fail with a TLS panic, and a TLS setup failure is reported.
+- Android: data is stored correctly for secondary user profiles, the header,
+  menu and bottom buttons are no longer hidden behind system bars or the
+  keyboard, the Smart SSH logo is the launcher icon, and the starting window is
+  light on light-theme devices.
+- Android: when the database or its key cannot be used at launch, the app shows
+  the same recovery choices as on desktop. The diagnostics line explains that the
+  Keystore is unavailable and suggests a master password.
+- Android: encrypted backups work with files from the system file picker, a
+  failed file choice stays visible with "Choose file again", the restore dialog
+  no longer offers a safety-backup "Change…" button, commands in the terminal
+  keep the device awake while active, and returning from the background brings
+  every open chat up to date.
+- A confirmation card shows as expired, without buttons, when a reconnect or
+  timeout discarded the request; after a reconnect the AI is told so, not that
+  you rejected it. The note suggestion card can always be closed and shows
+  "Expired — not applied" after its one-hour window.
+- After you confirm a note update proposed by the AI, the AI sees that it was applied.
+- Error cards and similar notices in a chat no longer disappear when the app
+  returns from the background.
+- Summarizing a note warns you when some secret values could not be loaded and
+  may not be masked.
+- A command killed by a signal shows a shell-style exit code (128 + signal).
+  Opening a terminal on a server that refuses terminals now fails with a clear error.
+- When two connections ask for login input at the same time, the dialogs appear
+  one after another.
+- SSH login: the agent tries all its keys and offers OpenSSH certificates, and
+  a login banner with invalid text characters no longer fails the login.
+- When a jump host refuses to forward the connection, the log and error name
+  that jump host. Opening the SFTP browser on a server without SFTP fails within
+  a second with a clear message.
+- Deny rules, the hard blacklist and the risk rating see the command behind
+  every `sudo` or `doas` option that takes a value, also with quoted spaces.
+- A command that starts `sftp-server` behind a wrapper such as `timeout 5m` or
+  `nice -n 10`, quoted arguments or `sudo` options is rated red and asks for
+  confirmation again.
+- The server list updates by itself when servers or groups change elsewhere.
+- Settings sections contributed to a built-in category appear in that category.
+- A data-directory pointer file starting with `~` no longer silently falls back
+  to the default directory when the home directory is unknown.
+- Discarding an interrupted model download no longer deletes a model that is
+  installed again, and the same download is no longer listed twice.
+- Cancelling an activity from the activity center at the same moment as its
+  owner or an extension starts it is no longer missed or misreported.
+- A stalled transfer no longer keeps showing its last speed and remaining time,
+  even if the system clock steps back.
+- A local session tab keeps its local marker colour even if the server list
+  failed to load at startup, and a reconnecting session shows the same warning
+  marker in the server list as in its tab.
+- The "exit code" text on command cards is translated, and screen readers no
+  longer read the `$` prompt. The rule dialog announces a rejected pattern on the
+  pattern field, and the on/off switch stays readable in Windows high-contrast mode.
+- In the file browser, a mistyped path stays in the path field so you can correct it.
+- The ssh_config import button counts only the servers that will be created.
+- Resuming a saved chat that no longer exists shows a clear message, and Retry
+  connects normally.
+- A failed save of the AI second-opinion settings shows the previous switch and
+  provider again, and the "Always confirm on red risk" switch keeps keyboard focus.
+- The "redaction incomplete" marker on activity events stays correct after a
+  reconnect or overlapping secret reloads.
+- Commands started by an MCP client no longer count as your own activity.
+- When the AI proposes to overwrite a file larger than 1 MiB, the card says it
+  is too large for a text comparison instead of calling it binary.
+- "Open locally" works for remote files whose name starts with a dot, such as
+  `.env.local`. The upload comparison preview, "Open locally" and the backup
+  before a file write no longer load a huge remote file into memory.
+- The third-party licenses list includes ONNX Runtime and its bundled libraries.
+- Applying permissions recursively no longer locks you out of folders or copies
+  setuid/setgid/sticky bits onto files; a folder without the execute bit says so.
+- Confirming "Overwrite" when renaming or moving a file onto an existing file
+  works instead of failing. A folder as target is reported and never replaced.
+- "Copy file content" reliably puts the text into the clipboard on macOS.
+- Context menus, dropdowns and popups stay fully inside the window. Right-clicking
+  no longer shows the browser-style menu with "Reload"; the file browser's
+  empty-space menu offers "Refresh".
+- When an AI provider rejects requests because a usage or spending limit was
+  reached, the chat says so, including the date access returns if named. When
+  the model declines a request, the chat says so.
+- Connection details no longer show a DNS lookup for IP addresses, label a TCP
+  timeout as such, and show failed steps with a readable reason. "Test
+  connection" shows the steps live in a dialog and can be cancelled.
+- The context usage indicator resets to 0 when you start a new chat.
+- Voice input no longer inserts markers such as "[BLANK_AUDIO]" or "(music)".
+- The file list header stays opaque while scrolling.
+- Keyboard focus in the chat is no longer lost when "Jump to latest message"
+  disappears; the key import prompt keeps focus inside it and closes with Escape.
+- On narrow screens, "Keep as regular entry" is reachable from the "⋯" dialog.
+- Restoring a backup ignores additional optional fields in server and group
+  entries instead of rejecting the file. Importing a backup while an AI command
+  runs cancels it and fully closes the affected sessions.
+- Changing the AI second opinion setting while an answer streams no longer
+  risks losing part of the answer.
+- Editing a file locally after the elevated mode changed user offers "Upload as
+  <user>" instead of a dead end.
+- A faulty extension contribution no longer blanks the window: only that item
+  disappears, and an unexpected error shows a recovery screen with a Reload button.
+- Closing a session stops everything still running for it in the background,
+  and a late background task for a closed session is refused.
+- Using a session that is no longer open shows a message in your language
+  instead of a German error text.
+- Chat messages and history entries written at the same moment can no longer
+  end up with a duplicated order number or an over-full history.
+- Notices and "requires Pro" dialogs raised during startup are no longer lost.
+- The German hint for loading an Ollama model shows `ollama pull <model>` correctly.
+- A running download or upload no longer blocks browsing, previews or AI file
+  reads of the same server, and disconnecting during the elevated-access check
+  no longer waits for it.
+- Commands and terminals that print a lot of output no longer make memory grow
+  without limit; the live view may stop with a size notice while the result stays complete.
+
+### Security
+- Deny rules and the built-in blacklist now also apply to commands hidden behind
+  a backslash, a `#` comment or a line continuation, inside substitutions,
+  subshells and `{ ...; }` groups, and to commands that cannot be fully analysed
+  or exceed the length limit; comments and continuations ask for confirmation.
+- An option word of `sudo`, `doas` or a wrapper with an expansion in it now
+  always needs confirmation, and the command behind such prefixes is checked
+  past comments, no-break spaces, `$'…'` escapes and in `eval`, `trap` and `alias`.
+- Deny rules, the hard blacklist and the risk rating also see the command that
+  programs such as `watch`, `su -c`, `find -exec`, `ssh host`, `tmux`, `screen`,
+  `parallel`, `systemd-run`, `cmd /C` and PowerShell run, and behind quoted
+  variable assignments and more option forms of `env` and `sudo`. A Deny rule
+  such as `rm *` also applies to `find … -delete`. Where that command cannot be
+  read, or a command name contains `=`, confirmation is required.
+- Commands starting `sftp-server` through `sudo`/`doas`, `su root -c` and
+  similar forms are rated red or high risk and ask for confirmation.
+- Reading a renamed private SSH key such as `backup_id_rsa`, also through a
+  wildcard (`cat ~/.ssh/id_*`), is rated high or red data risk. Public keys and
+  `known_hosts` are not affected.
+- Secrets in command output with terminal colour or cursor codes are masked
+  before the text reaches the AI, the chat or logs. Passwords in `.netrc`
+  entries are masked in every valid layout.
+- A command into which stored secret values would be inserted right before
+  sending always asks for confirmation, and a prepared command that changes the
+  approved structure is not sent.
+- If the filter rules cannot be loaded, commands always ask for confirmation. If
+  the app cannot fully load which secrets or server tags apply, it keeps masking
+  what it knew, asks for confirmation and shows a notice.
+- The diff preview of a proposed file write no longer reads a huge or endless
+  file into memory, and a denied write reads nothing. The note-update
+  suggestion on disconnect follows the same redaction checks as chat messages.
+- The app window can no longer write the settings file directly; the backend
+  accepts only known settings with valid values.
+- On Android, app data is excluded from the system cloud backup and
+  device-to-device transfer; use the encrypted backup export instead.
+- The bundled database engine is updated to SQLite 3.54, fixing a flaw in how
+  SQLite reads a crafted write-ahead log file.
+- An instance with its own data directory keeps its keychain entries under a
+  separate service and cannot touch your normal instance's secrets; a data
+  directory override is refused at start-up when other users can modify it.
+- A connection refused by a session extension can no longer be bypassed by reconnecting.
+- Closing an edit session only removes files inside its edit folder.
+- Changing permissions recursively leaves symbolic links untouched instead of
+  changing what they point to.
+
 ## [0.7.0] — 2026-10-23
 
 ### Highlights

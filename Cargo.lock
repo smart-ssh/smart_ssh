@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "ai-providers"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "futures",
@@ -160,7 +160,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app-logic"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "ai-providers",
  "async-trait",
@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "app-shell"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "ai-providers",
  "app-logic",
@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "credentials-keyring"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "android-native-keyring-store",
  "keyring",
@@ -3408,7 +3408,7 @@ dependencies = [
 
 [[package]]
 name = "mcp-server"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -4315,7 +4315,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "persistence-sqlite"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4905,7 +4905,7 @@ checksum = "60a357793950651c4ed0f3f52338f53b2f809f32d83a07f72909fa13e4c6c1e3"
 
 [[package]]
 name = "real-app-tests"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "app-logic",
  "base64 0.23.1",
@@ -5950,7 +5950,7 @@ dependencies = [
 
 [[package]]
 name = "smart-ssh-community"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "app-shell",
  "serde_json",
@@ -6027,7 +6027,7 @@ dependencies = [
 
 [[package]]
 name = "speech"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "cpal",
  "futures",
@@ -6327,7 +6327,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-manager-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "argon2",
  "async-trait",
@@ -6356,7 +6356,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-transport"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -6714,7 +6714,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-android-host"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "tauri",
@@ -7151,7 +7151,7 @@ checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 
 [[package]]
 name = "tls-config"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "rustls",
  "webpki-roots",
