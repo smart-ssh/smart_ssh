@@ -2,7 +2,11 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+use super::command_runners::runner_commands;
+use super::prefix_strip::{resolve_segment_command, strip_prefix_readings, strip_prefixes};
+use super::prefix_words::normalize_blanks;
 use super::shell_lexer;
+use super::wrapper_options::PASSTHROUGH_WRAPPERS;
 
 /// Maximale Verschachtelungstiefe für `$(...)`/`<(...)`/`>(...)`/Backtick-
 /// Command-Substitution (Spec 0043, Fund B) — Filter-Engine
@@ -112,7 +116,54 @@ pub(super) fn normalize_whitespace(s: &str) -> String {
 /// zerlegbaren Eingaben noch gegen die Muster prüfen können, nur eben ohne
 /// Teilkommando-Auflösung.
 pub(crate) fn segment_command(command: &str) -> Vec<String> {
-    segment_command_at_depth(command, 0)
+    segment_command_at_depth(command, 0, false)
+}
+
+/// The resolved forms of `segments` and, Issue #1208, of the segments of
+/// `command` with their command substitutions and non-ASCII spaces kept:
+/// with the substitutions removed, `sudo -p $(x) reboot` reads as `sudo -p
+/// reboot`, and the option takes `reboot` as its value; a no-break space
+/// does not separate words for the shell. Used by `crate::risk`, next to
+/// [`segment_command`].
+pub(crate) fn resolved_forms(command: &str, segments: &[String]) -> Vec<String> {
+    let mut resolved: Vec<String> = segments
+        .iter()
+        .map(|segment| resolve_effective_command(segment))
+        .collect();
+    let raw_segments = segment_command_at_depth(command, 0, true);
+    for form in raw_segments
+        .iter()
+        .flat_map(|segment| resolve_effective_command_readings(segment))
+    {
+        if !resolved.contains(&form) {
+            resolved.push(form);
+        }
+    }
+    resolved
+}
+
+/// The resolved forms of one segment for the filter engine: from its
+/// `literal` text (substitutions removed) and, Issue #1208, from the `raw`
+/// segment that keeps them (see [`resolved_forms`], and
+/// [`resolve_segment_command`]). With an expansion in an option word of a
+/// prefix, every reading of it counts (see
+/// [`resolve_effective_command_readings`]).
+pub(super) fn resolved_segment_forms(literal: &str, raw: &str) -> Vec<String> {
+    let mut forms = resolve_effective_command_readings(literal);
+    let from_raw = resolve_effective_command_readings(&normalize_blanks(raw));
+    for form in from_raw.into_iter().chain([resolve_segment_command(raw)]) {
+        if !forms.contains(&form) {
+            forms.push(form);
+        }
+    }
+    forms
+}
+
+/// Issue #1208: whether an option word of a `sudo`/`doas` or wrapper prefix
+/// of the `raw` segment has an expansion in it, so the command behind the
+/// prefix depends on its value (`sudo -"$X" /tmp reboot`).
+pub(super) fn prefix_option_expands(raw: &str) -> bool {
+    super::prefix_strip::prefix_option_expands(&normalize_blanks(raw))
 }
 
 /// Tiefenbegrenzter Abstieg hinter [`segment_command`] (Spec 0043, Fund B):
@@ -138,35 +189,42 @@ pub(crate) fn ambiguous_text_fragments(command: &str) -> Vec<String> {
     if !matches!(split_command(command), ParseResult::Ambiguous { .. }) {
         return Vec::new();
     }
-    command
-        .split([';', '&', '|', '\n', '\r'])
-        .map(normalize_whitespace)
-        .filter(|fragment| !fragment.is_empty())
-        .collect()
+    super::naive_split::naive_text_fragments(command, usize::MAX, usize::MAX)
 }
 
-fn segment_command_at_depth(command: &str, depth: usize) -> Vec<String> {
+/// With `keep_substitutions`, each segment keeps its command substitutions
+/// and non-ASCII spaces (for [`resolved_forms`]).
+fn segment_command_at_depth(command: &str, depth: usize, keep_substitutions: bool) -> Vec<String> {
     match split_command(command) {
         ParseResult::Empty => Vec::new(),
+        ParseResult::Ambiguous { .. } if keep_substitutions => vec![normalize_blanks(command)],
         ParseResult::Ambiguous { .. } => vec![normalize_whitespace(command)],
         ParseResult::Segments(segments) => {
             let mut result = Vec::new();
             for segment in segments {
                 let (literal, inner_contents) = strip_substitutions(&segment);
-                let literal = normalize_whitespace(&literal);
-                // A substitution can be the value of a wrapper option
-                // (`sudo -D $(…) cmd`), which the stripped text no longer
-                // shows; add the command resolved with it.
-                let resolved = (!inner_contents.is_empty())
-                    .then(|| resolve_segment_command(&segment))
-                    .filter(|resolved| *resolved != resolve_effective_command(&literal));
-                result.push(literal);
-                result.extend(resolved);
+                if keep_substitutions {
+                    result.push(normalize_blanks(&segment));
+                } else {
+                    let literal = normalize_whitespace(&literal);
+                    // A substitution can be the value of a wrapper option
+                    // (`sudo -D $(…) cmd`), which the stripped text no longer
+                    // shows; add the command resolved with it.
+                    let resolved = (!inner_contents.is_empty())
+                        .then(|| resolve_segment_command(&segment))
+                        .filter(|resolved| *resolved != resolve_effective_command(&literal));
+                    result.push(literal);
+                    result.extend(resolved);
+                }
                 if depth >= MAX_SUBSTITUTION_DEPTH {
                     continue;
                 }
                 for inner in inner_contents {
-                    result.extend(segment_command_at_depth(&inner, depth + 1));
+                    result.extend(segment_command_at_depth(
+                        &inner,
+                        depth + 1,
+                        keep_substitutions,
+                    ));
                 }
             }
             result
@@ -207,12 +265,12 @@ pub(super) fn detect_elevation(normalized: &str) -> (bool, String) {
 /// passend zu den Fail-safe-defaults der Spec. Text, der sich nicht lexen
 /// lässt, bleibt unverändert: [`split_command`] lehnt solche Eingaben schon
 /// als nicht sicher analysierbar ab.
-pub(super) fn strip_substitutions(text: &str) -> (String, Vec<String>) {
+pub(crate) fn strip_substitutions(text: &str) -> (String, Vec<String>) {
     strip_substitutions_with(text, " ")
 }
 
 /// [`strip_substitutions`] with `filler` in place of each substitution.
-fn strip_substitutions_with(text: &str, filler: &str) -> (String, Vec<String>) {
+pub(super) fn strip_substitutions_with(text: &str, filler: &str) -> (String, Vec<String>) {
     let Some(lexed) = shell_lexer::lex(text, shell_lexer::CommentMode::Strip) else {
         return (text.to_string(), Vec::new());
     };
@@ -298,7 +356,10 @@ pub(crate) fn extract_shell_c_style_codes(cmd: &str) -> Vec<String> {
         return codes;
     }
     if let Some(ProgramSource::Code(found)) = program_source(&normalize_whitespace(cmd)) {
-        for code in found {
+        // With the shell commands the code of an interpreter passes to
+        // `system()` and the like (`command_runners`).
+        let resolved = [resolve_effective_command(&normalize_whitespace(cmd))];
+        for code in found.into_iter().chain(runner_commands(&resolved).codes) {
             if !codes.contains(&code) {
                 codes.push(code);
             }
@@ -538,35 +599,14 @@ fn is_complex_shell_c_invocation(cmd: &str) -> bool {
     false
 }
 
-/// Bekannte "durchreichende" Kommandos — sie führen ihr letztes Argument
-/// unverändert als Kommando aus, ändern selbst aber nichts an der
-/// eigentlichen Aktion. Nicht erschöpfend (kein vollständiger CLI-Parser für
-/// jeden Wrapper), deckt aber die in der Praxis üblichen
-/// Verschleierungsversuche gegen die Hard-Blacklist ab (Spec 0002, Abschnitt
-/// 3.1: "unabhängig von Nutzerregeln" — eine fest verdrahtete Blacklist, die
-/// ein simples `env rm -rf /` nicht erkennt, hält dieses Versprechen nicht).
-/// Erweitert um `timeout`/`xargs`/`setsid`/`stdbuf`/`ionice`/`chroot`/
-/// `flock`/`busybox`/`script` (unabhängiger Review-Pass, Spec 0013).
-const PASSTHROUGH_WRAPPERS: &[&str] = &[
-    "env", "nice", "nohup", "time", "command", "timeout", "xargs", "setsid", "stdbuf", "ionice",
-    "chroot", "flock", "busybox", "script", "exec", "builtin", "runuser",
-];
-
-/// Wrapper, die vor dem eigentlichen Kommando genau EIN positionales (nicht
-/// mit `-` beginnendes) Pflichtargument erwarten — die Zeitdauer bei
-/// `timeout`, das neue Wurzelverzeichnis bei `chroot`, die Lock-Datei bei
-/// `flock`. Ohne diese Sonderbehandlung würde z. B. `timeout 5 rm -rf /`
-/// das positionale `5` fälschlich als Kommandoname auffassen und die
-/// Wrapper-Erkennung dort abbrechen.
-const WRAPPERS_WITH_ONE_POSITIONAL_ARG: &[&str] = &["timeout", "chroot", "flock"];
-
 /// Löst den tatsächlich auszuführenden Kommandokern heraus: entfernt
 /// wiederholt (bis zum Fixpunkt, deckt z. B. `sudo sudo rm -rf /` oder
 /// `FOO=1 sudo env BAR=2 rm -rf /` ab) führende
 /// `NAME=wert`-Variablenzuweisungen, `sudo`/`doas`-Präfixe samt ihrer
-/// Optionen und deren Werte (`-u root`, `-D /tmp`, `--prompt x`)
-/// sowie bekannte durchreichende Wrapper-Kommandos (s.
-/// [`PASSTHROUGH_WRAPPERS`]), und entfernt abschließend Anführungszeichen/
+/// Optionen und deren Werte (`-u root`, `-D /tmp`, `--prompt x`; s.
+/// [`super::classify_sudo_option`]) sowie bekannte durchreichende
+/// Wrapper-Kommandos (s. [`PASSTHROUGH_WRAPPERS`]) samt der Zuweisungen, die
+/// `env` und `sudo` aus ihren Argumenten nehmen, und entfernt abschließend Anführungszeichen/
 /// Escapes aus dem ersten verbleibenden Wort (`"rm" -rf /`, `r"m" -rf /`,
 /// `r\m -rf /`, `$'rm' -rf /` → jeweils `rm -rf /`).
 ///
@@ -577,37 +617,21 @@ const WRAPPERS_WITH_ONE_POSITIONAL_ARG: &[&str] = &["timeout", "chroot", "flock"
 /// unverändert bleibt — hier geht es ausschließlich um die Hard-Blacklist-
 /// Prüfung, s. `engine::evaluate_segment_explained`).
 pub(crate) fn resolve_effective_command(normalized: &str) -> String {
-    let mut current = normalized.to_string();
-    loop {
-        current = drop_leading_substitution_words(&current);
-        let stripped = strip_one_elevation_wrapper_or_assignment(&current);
-        if stripped == current {
-            break;
+    strip_path_prefix_from_first_word(&unquote_first_word(&strip_prefixes(normalized)))
+}
+
+/// [`resolve_effective_command`] in every reading of an option word with an
+/// expansion (Issue #1208, see [`strip_prefix_readings`]), the main one
+/// first.
+pub(crate) fn resolve_effective_command_readings(normalized: &str) -> Vec<String> {
+    let mut forms: Vec<String> = Vec::new();
+    for rest in strip_prefix_readings(normalized) {
+        let form = strip_path_prefix_from_first_word(&unquote_first_word(&rest));
+        if !forms.contains(&form) {
+            forms.push(form);
         }
-        current = stripped;
     }
-    strip_path_prefix_from_first_word(&unquote_first_word(&current))
-}
-
-/// Stands for a removed substitution in [`resolve_segment_command`]; a
-/// private-use character, so it cannot clash with a real word.
-const SUBSTITUTION_WORD: &str = "\u{E000}";
-
-/// [`resolve_effective_command`] of a raw segment. While wrappers are
-/// stripped, each substitution stays part of its word, so in
-/// `sudo -D $(…) rm` it is the option value and `rm` stays the command.
-/// Afterwards substitutions are removed as in [`strip_substitutions`]; one
-/// at the start of the command (`$(…)sudo rm`) is dropped before each step,
-/// as removing it would.
-pub(super) fn resolve_segment_command(raw_segment: &str) -> String {
-    let (literal, _) = strip_substitutions_with(raw_segment, SUBSTITUTION_WORD);
-    let resolved = resolve_effective_command(&normalize_whitespace(&literal));
-    normalize_whitespace(&resolved.replace(SUBSTITUTION_WORD, " "))
-}
-
-fn drop_leading_substitution_words(cmd: &str) -> String {
-    cmd.trim_start_matches(|c: char| c.is_whitespace() || SUBSTITUTION_WORD.contains(c))
-        .to_string()
+    forms
 }
 
 /// Ersetzt das erste Wort durch seinen Basename (`/usr/bin/docker` bzw.
@@ -637,10 +661,12 @@ fn strip_path_prefix_from_first_word(cmd: &str) -> String {
 /// beginnen und nur aus Alnum/Unterstrich bestehen (POSIX-Bezeichnerregel
 /// für Shell-Variablen) — verhindert, dass z. B. ein Datei-Pfad mit `=`
 /// darin (selten, aber möglich) fälschlich als Zuweisung erkannt wird.
-fn is_var_assignment(word: &str) -> bool {
+pub(super) fn is_var_assignment(word: &str) -> bool {
     let Some((name, _value)) = word.split_once('=') else {
         return false;
     };
+    // Bash also takes `NAME+=value` (append) in front of a command.
+    let name = name.strip_suffix('+').unwrap_or(name);
     !name.is_empty()
         && name
             .chars()
@@ -660,123 +686,6 @@ fn is_var_assignment(word: &str) -> bool {
 /// macht.
 pub fn is_elevation_or_passthrough_wrapper(token: &str) -> bool {
     token == "sudo" || token == "doas" || PASSTHROUGH_WRAPPERS.contains(&token)
-}
-
-fn strip_one_elevation_wrapper_or_assignment(cmd: &str) -> String {
-    let words = shell_quoted_words(cmd).unwrap_or_else(|| cmd.split_whitespace().collect());
-    let Some(&head) = words.first() else {
-        return cmd.to_string();
-    };
-
-    if is_var_assignment(head) {
-        return normalize_whitespace(&words[1..].join(" "));
-    }
-
-    // Issue #13: wrappers are recognised by their lower-cased basename, so
-    // `/usr/bin/env rm`, `SUDO rm` or `Env rm` (case-insensitive file
-    // systems) are unwrapped like `env rm`. The result only feeds Deny/
-    // Confirm rules, the hard blacklist and the risk classifier (never an
-    // Allow rule, see `engine::evaluate_rules_explained`), so recognising
-    // more wrappers can only escalate.
-    let head = unquote_word(head);
-    let head_lower = head
-        .rsplit('/')
-        .next()
-        .unwrap_or(&head)
-        .to_ascii_lowercase();
-    let head = head_lower.as_str();
-    let is_elevation = head == "sudo" || head == "doas";
-    let is_wrapper = PASSTHROUGH_WRAPPERS.contains(&head);
-    if !is_elevation && !is_wrapper {
-        return cmd.to_string();
-    }
-
-    let mut i = 1;
-    while i < words.len() {
-        // A substitution in front of an option (`$(…)-D`) may expand to
-        // nothing; read the rest as the option.
-        let flag = unquote_word(words[i]);
-        let flag = flag.trim_start_matches(SUBSTITUTION_WORD);
-        if !flag.starts_with('-') {
-            break;
-        }
-        i += 1;
-        // The same option classification as the risk classifier's
-        // `sftp-server` word check, so an option value (`sudo -D /tmp`,
-        // `doas -C conf`) is never read as the command.
-        let takes_value = if is_elevation {
-            match super::classify_sudo_option(head, flag) {
-                super::SudoOption::EndOfOptions => break,
-                super::SudoOption::Complete => false,
-                super::SudoOption::TakesNext => true,
-            }
-        } else {
-            super::wrapper_option_takes_value(head, flag)
-        };
-        if takes_value && i < words.len() {
-            i += 1;
-        }
-    }
-    if WRAPPERS_WITH_ONE_POSITIONAL_ARG.contains(&head) && i < words.len() {
-        i += 1;
-    }
-    normalize_whitespace(&words[i..].join(" "))
-}
-
-/// Splits `cmd` into its words as written, quotes included. Whitespace
-/// inside quotes or after a backslash does not end a word, so an option
-/// value like `-p 'a b'` or an assignment like `FOO='a b'` stays one word.
-/// `None` for an unclosed quote.
-fn shell_quoted_words(cmd: &str) -> Option<Vec<&str>> {
-    let mut words = Vec::new();
-    let mut start = None;
-    let mut quote = None;
-    let mut chars = cmd.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        match (quote, c) {
-            // `$` marks an ANSI-C string `$'…'`, where `\'` does not end it.
-            (Some('\'' | '$'), '\'') | (Some('"'), '"') => quote = None,
-            (Some('"' | '$'), '\\') => {
-                chars.next();
-            }
-            (Some(_), _) => {}
-            (None, c) if c.is_whitespace() => {
-                if let Some(s) = start.take() {
-                    words.push(&cmd[s..i]);
-                }
-            }
-            (None, c) => {
-                start.get_or_insert(i);
-                match c {
-                    '$' if chars.peek().is_some_and(|&(_, next)| next == '\'') => {
-                        chars.next();
-                        quote = Some('$');
-                    }
-                    '\'' | '"' => quote = Some(c),
-                    '\\' => {
-                        chars.next();
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-    if quote.is_some() {
-        return None;
-    }
-    if let Some(s) = start {
-        words.push(&cmd[s..]);
-    }
-    Some(words)
-}
-
-/// The text of one word after quote removal (`"-D"` → `-D`, `'sudo'` →
-/// `sudo`); the word itself if it does not parse as exactly one word.
-fn unquote_word(word: &str) -> String {
-    match shell_words::split(word) {
-        Ok(parts) if parts.len() == 1 => parts.into_iter().next().unwrap_or_default(),
-        _ => word.to_string(),
-    }
 }
 
 /// Entfernt Anführungszeichen/Escapes aus dem ERSTEN Wort (`"rm" -rf /`,
@@ -1018,15 +927,10 @@ const SHELL_RESERVED_WORDS: &[&str] = &[
 /// [`resolve_effective_command`], but before the path prefix is cut off, so
 /// glob characters in a directory part stay visible.
 fn effective_command_word(normalized: &str) -> String {
-    let mut current = normalized.to_string();
-    loop {
-        let stripped = strip_one_elevation_wrapper_or_assignment(&current);
-        if stripped == current {
-            break;
-        }
-        current = stripped;
+    if let Some(word) = super::prefix_strip::unknown_prefix_word(normalized) {
+        return word;
     }
-    unquote_first_word(&current)
+    unquote_first_word(&strip_prefixes(normalized))
         .split_whitespace()
         .next()
         .unwrap_or("")
@@ -1038,8 +942,9 @@ fn effective_command_word(normalized: &str) -> String {
 /// segment with command substitutions already removed. Opaque are:
 /// non-ASCII names (fullwidth forms, homoglyphs), parameter expansion
 /// (`$x`, `${IFS}`), glob and brace expansion (`/bin/r?`, `{rm,-rf,/}`),
-/// subshell/group/negation syntax (`(rm`, `{`, `!`) and shell reserved
-/// words. Returns the reason, or `None`.
+/// subshell/group/negation syntax (`(rm`, `{`, `!`), a `=` (a quoted
+/// assignment is the command name: `'A=1 2' rm`) and shell reserved words.
+/// Returns the reason, or `None`.
 pub(super) fn opaque_command_word_reason(literal: &str) -> Option<&'static str> {
     let word = effective_command_word(literal);
     if word.is_empty() {
@@ -1049,7 +954,7 @@ pub(super) fn opaque_command_word_reason(literal: &str) -> Option<&'static str> 
         c.is_ascii_alphanumeric()
             || matches!(
                 c,
-                '_' | '.' | '-' | '+' | ':' | '@' | '%' | ',' | '=' | '/' | '~' | '^'
+                '_' | '.' | '-' | '+' | ':' | '@' | '%' | ',' | '/' | '~' | '^'
             )
     });
     if !plain {
@@ -1456,10 +1361,12 @@ fn exact_program_kind(program: &str) -> Option<ProgramKind> {
         "node" | "nodejs" => interpreter(&NODE_OPTIONS),
         "php" => interpreter(&PHP_OPTIONS),
         "source" | "." => Some(ProgramKind::Source),
-        // `python`, `python3`, `python3.12`, ...
-        _ if program
-            .strip_prefix("python")
-            .is_some_and(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.')) =>
+        // `python`, `python3`, `python3.12`, `pypy3`, ...
+        _ if ["python", "pypy"].iter().any(|name| {
+            program
+                .strip_prefix(name)
+                .is_some_and(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.'))
+        }) =>
         {
             interpreter(&PYTHON_OPTIONS)
         }
@@ -1472,6 +1379,34 @@ fn is_stdin_path(word: &str) -> bool {
     matches!(word, "-" | "/dev/stdin")
         || word.starts_with("/dev/fd/")
         || (word.starts_with("/proc/") && word.contains("/fd/"))
+}
+
+/// [`program_source`] of a segment's `literal` text, with the code found in
+/// its further resolved forms (see [`resolved_segment_forms`]) added (Issue
+/// #1208): code behind an option value that is a substitution (`sudo -p $(x)
+/// bash -c '…'`) only shows in the form that keeps it. A `Stdin`/`Opaque`
+/// result of the literal text is kept as it is.
+pub(super) fn program_source_in_forms(literal: &str, resolved: &[String]) -> Option<ProgramSource> {
+    let mut extra: Vec<String> = Vec::new();
+    for form in resolved.iter().skip(1) {
+        if let Some(ProgramSource::Code(codes)) = program_source(form) {
+            extra.extend(codes);
+        }
+    }
+    match program_source(literal) {
+        Some(ProgramSource::Code(mut codes)) => {
+            for code in extra {
+                if !codes.contains(&code) {
+                    codes.push(code);
+                }
+            }
+            Some(ProgramSource::Code(codes))
+        }
+        None | Some(ProgramSource::Operand) if !extra.is_empty() => {
+            Some(ProgramSource::Code(extra))
+        }
+        other => other,
+    }
 }
 
 /// Analyses one segment that starts (after wrappers, `sudo` and variable
@@ -2054,6 +1989,69 @@ pub(super) fn eval_code(literal: &str) -> Option<String> {
     Some(code)
 }
 
+/// The codes an `eval` call may run (Issue #1208): [`eval_code`], and the
+/// same code without a leading `--` and the parameter expansions in front
+/// of the command (`eval -- $X reboot`), whose value may be empty, so the
+/// shell drops them. A command substitution in front is dropped when the
+/// code is evaluated. Empty for any other segment.
+pub(super) fn eval_codes(literal: &str) -> Vec<String> {
+    let Some(code) = eval_code(literal) else {
+        return Vec::new();
+    };
+    let mut codes = vec![code];
+    if let Ok(words) = shell_words::split(&codes[0]) {
+        let words = words.strip_prefix(&["--".to_string()]).unwrap_or(&words);
+        let start = words
+            .iter()
+            .position(|word| {
+                !word.starts_with('$') || !is_only_expansion(word) || word.starts_with("$(")
+            })
+            .unwrap_or(words.len());
+        let variant = words[start..].join(" ");
+        if variant != codes[0] {
+            codes.push(variant);
+        }
+    }
+    codes
+}
+
+/// Whether the argument `word` (quotes removed) is only a parameter
+/// expansion or command substitution, which the shell drops when its value
+/// is empty.
+fn is_only_expansion(word: &str) -> bool {
+    let name = |name: &str| {
+        !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    (word.starts_with("$(") && word.ends_with(')'))
+        || (word.len() > 1 && word.starts_with('`') && word.ends_with('`'))
+        || (word.starts_with("${") && word.ends_with('}'))
+        || word.strip_prefix('$').is_some_and(name)
+}
+
+/// The argument lists `args` may stand for when its arguments that are only
+/// an expansion are empty: `args` itself, without all of them, and without
+/// each of the first four.
+fn without_empty_expansions(args: &[String]) -> Vec<Vec<String>> {
+    let expansions: Vec<usize> = (0..args.len())
+        .filter(|&i| is_only_expansion(&args[i]))
+        .collect();
+    let mut variants = vec![args.to_vec()];
+    if expansions.is_empty() {
+        return variants;
+    }
+    let without = |skip: &dyn Fn(usize) -> bool| -> Vec<String> {
+        (0..args.len())
+            .filter(|&i| !skip(i))
+            .map(|i| args[i].clone())
+            .collect()
+    };
+    variants.push(without(&|i| expansions.contains(&i)));
+    for &e in expansions.iter().take(4) {
+        variants.push(without(&|i| i == e));
+    }
+    variants
+}
+
 /// Which shell construct stores code for later execution (issue #55).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DeferredCodeKind {
@@ -2126,7 +2124,28 @@ pub(super) fn deferred_code(literal: &str) -> Option<DeferredCode> {
         });
     };
     let codes = match kind {
-        DeferredCodeKind::Trap => trap_handler(&args)?,
+        // Issue #1208: an argument that is only an expansion may be empty,
+        // and the handler is then a later word (`trap $(true) 'reboot'
+        // EXIT`); every such reading counts.
+        DeferredCodeKind::Trap => {
+            let mut found = false;
+            let mut codes: Vec<String> = Vec::new();
+            for handler in without_empty_expansions(&args)
+                .iter()
+                .filter_map(|args| trap_handler(args))
+            {
+                found = true;
+                for code in handler {
+                    if !codes.contains(&code) {
+                        codes.push(code);
+                    }
+                }
+            }
+            if !found {
+                return None;
+            }
+            codes
+        }
         DeferredCodeKind::Alias => alias_values(&args)?,
     };
     Some(DeferredCode { kind, codes })

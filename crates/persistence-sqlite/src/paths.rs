@@ -74,6 +74,9 @@ pub struct ResolvedDataDir {
     pub source: DataDirSource,
     /// For [`DataDirSource::PointerFile`]: the pointer file.
     pub pointer_file: Option<PathBuf>,
+    /// Unix: an override directory that is group-writable (accepted, see
+    /// Spec 0115); the caller logs a warning once logging has started.
+    pub group_writable: bool,
 }
 
 impl ResolvedDataDir {
@@ -282,18 +285,13 @@ pub fn resolve_with(
         data_dir_override_from(flag).is_some() || data_dir_override_from(env).is_some();
     let mut content = None;
     if let (false, Some(file)) = (flag_or_env, pointer_file) {
-        match std::fs::read_to_string(file) {
-            Ok(c) => content = Some(c),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(DataDirError {
-                    path: file.to_path_buf(),
-                    source: DataDirSource::PointerFile,
-                    pointer_file: Some(file.to_path_buf()),
-                    reason: format!("cannot read the pointer file: {e}"),
-                })
-            }
-        }
+        content =
+            crate::data_dir_trust::read_pointer_file(file).map_err(|reason| DataDirError {
+                path: file.to_path_buf(),
+                source: DataDirSource::PointerFile,
+                pointer_file: Some(file.to_path_buf()),
+                reason,
+            })?;
     }
     let pointer = pointer_file.zip(content.as_deref());
     let Some((dir, source)) = select_override(flag, env, pointer, home)? else {
@@ -301,6 +299,7 @@ pub fn resolve_with(
             dir: platform_default_data_dir(),
             source: DataDirSource::Default,
             pointer_file: None,
+            group_writable: false,
         });
     };
     let pointer_file = (source == DataDirSource::PointerFile)
@@ -312,7 +311,21 @@ pub fn resolve_with(
         pointer_file: pointer_file.clone(),
         reason,
     };
+    let existed = dir.exists();
     std::fs::create_dir_all(&dir).map_err(|e| fail(format!("cannot create it: {e}")))?;
+    if !existed {
+        // The leaf the app creates itself is owner-only on Linux/macOS (0700);
+        // parents made by `create_dir_all` keep the default mode, and on
+        // Windows the new directory inherits its parent's ACL. It is checked
+        // below like an existing one.
+        ssh_manager_core::fs_hardening::try_harden_permissions(&dir, 0o700, "data directory")
+            .map_err(|e| {
+                fail(format!(
+                    "cannot restrict it to your account: {:?}",
+                    e.error_kind
+                ))
+            })?;
+    }
     let meta = std::fs::metadata(&dir).map_err(|e| fail(format!("cannot read it: {e}")))?;
     if !meta.is_dir() {
         return Err(fail("it is not a directory".to_owned()));
@@ -320,10 +333,12 @@ pub fn resolve_with(
     if meta.permissions().readonly() {
         return Err(fail("it is read-only".to_owned()));
     }
+    let trust = crate::data_dir_trust::check_data_dir(&dir).map_err(fail)?;
     Ok(ResolvedDataDir {
         dir,
         source,
         pointer_file,
+        group_writable: trust.group_writable,
     })
 }
 
@@ -681,6 +696,61 @@ mod tests {
             android_cache_dir(),
             PathBuf::from(format!("/data/data/{ANDROID_APP_ID}/cache"))
         );
+    }
+
+    /// The generated Android project is committed but regenerable; this guards
+    /// that app data stays out of system backup / device transfer.
+    #[test]
+    fn test_android_manifest_excludes_app_data_from_backup() {
+        let manifest = include_str!(
+            "../../../apps/smart-ssh-community/gen/android/app/src/main/AndroidManifest.xml"
+        );
+        assert!(manifest.contains(r#"android:allowBackup="false""#));
+        assert!(manifest.contains(r#"android:fullBackupContent="false""#));
+        assert!(manifest.contains(r#"android:dataExtractionRules="@xml/data_extraction_rules""#));
+
+        let rules = include_str!(
+            "../../../apps/smart-ssh-community/gen/android/app/src/main/res/xml/data_extraction_rules.xml"
+        );
+        for section in ["cloud-backup", "device-transfer"] {
+            let open = format!("<{section}>");
+            let start = rules
+                .find(&open)
+                .unwrap_or_else(|| panic!("missing {section}"));
+            let end = rules[start..]
+                .find(&format!("</{section}>"))
+                .expect("unclosed section")
+                + start;
+            let body = &rules[start..end];
+            for domain in ["root", "file", "database", "sharedpref", "external"] {
+                assert!(
+                    body.contains(&format!(r#"<exclude domain="{domain}""#)),
+                    "{section} does not exclude {domain}"
+                );
+            }
+        }
+    }
+
+    /// Guards that no broad FileProvider paths come back. `file_paths.xml` is
+    /// read at runtime (not `include_str!`) because the file may not exist at
+    /// all while no provider is declared.
+    #[test]
+    fn test_android_file_provider_paths_are_narrow() {
+        let manifest = include_str!(
+            "../../../apps/smart-ssh-community/gen/android/app/src/main/AndroidManifest.xml"
+        );
+        // Nothing in the app or its plugins calls FileProvider; a provider may
+        // only come back with a path file that lists no external storage and no
+        // whole directory.
+        if manifest.contains("FILE_PROVIDER_PATHS") {
+            let paths = std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../apps/smart-ssh-community/gen/android/app/src/main/res/xml/file_paths.xml"
+            ))
+            .expect("manifest references file_paths.xml");
+            assert!(!paths.contains("external-"), "external storage shared");
+            assert!(!paths.contains(r#"path=".""#), "whole directory shared");
+        }
     }
 
     #[test]

@@ -475,6 +475,11 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         data_dir_source = resolved_data_dir.source.as_str(),
         "Smart SSH startet"
     );
+    if resolved_data_dir.group_writable {
+        // Accepted (per-user groups, umask 002), but worth a trace: members of
+        // the directory's group can change the instance's files (Spec 0115).
+        tracing::warn!("the data directory override is group-writable");
+    }
 
     // Spec 0052, 3.2: `Edition` is `Copy`; `get_app_info` reads it as `State`.
     let (edition, session_extension) = (wiring.edition, wiring.combined_session_extension());
