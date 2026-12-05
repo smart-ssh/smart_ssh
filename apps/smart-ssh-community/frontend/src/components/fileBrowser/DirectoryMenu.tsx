@@ -1,8 +1,10 @@
 import { useTranslation } from "react-i18next";
 import { Menu, MenuItem } from "../ui";
 
-/** Issue #570: context menu on the empty area of the file browser — kept as
- * its own small component so `FileEntryMenu` only holds entry actions. */
+/** Context menu on the empty area of the file browser, opened at `x`/`y`
+ * (kept apart so `FileEntryMenu` only holds entry actions). "Paste" shows when
+ * a cut entry exists (`pasteName`, named in the tooltip) or the clipboard
+ * holds files (`clipboardFiles`). */
 export function DirectoryMenu({
   narrow,
   x,

@@ -6,9 +6,9 @@ import type { ChatTranscriptAction } from "./chatTranscriptReducer";
 
 /**
  * Answers to a proposed action: approve, reject and edit-then-approve
- * (`respond`). The call and
- * its arguments are the only way a decision reaches the backend; nothing
- * here approves on its own.
+ * (`respond`). The `respondToAction` call and its arguments are the only way
+ * a decision reaches the backend; nothing here approves on its own.
+ * `onActionSettled` is called right after a decision is sent.
  */
 export function useActionDecisions(
   sessionId: string,
@@ -33,7 +33,7 @@ export function useActionDecisions(
     respondToAction(sessionId, actionId, decision).catch((err) => {
       // The request stays open (or expired), so a new decision is possible.
       pendingRef.current.delete(actionId);
-      // Issue #1019: the optimistic state is rolled back. An unknown
+      // The optimistic state is rolled back. An unknown
       // confirmation was settled by the backend: the card shows "expired",
       // never "approved". Any other error leaves the request open.
       const unknown = commandErrorCode(err) === "ACTION_CONFIRMATION_UNKNOWN";

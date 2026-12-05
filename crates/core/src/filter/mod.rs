@@ -9,6 +9,7 @@
 mod blacklist;
 mod combined;
 mod command_runners;
+mod display_layout;
 mod engine;
 mod naive_split;
 mod parser;
@@ -33,6 +34,7 @@ mod property_tests;
 mod tests_ambiguous_overlong;
 
 pub use combined::CombinedPolicySource;
+pub use display_layout::{display_layout, DisplayLine};
 pub use engine::{
     allow_rule_matches_segment, exceeds_command_length_limit, matches_hard_blacklist,
     scope_applies, FilterEngine, PolicySource, PolicySourceError, PolicySourceResult, PolicyStore,

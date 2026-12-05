@@ -530,6 +530,7 @@
     "configuredProvidersTitle": "Beállított szolgáltatók",
     "active": "aktív",
     "setActive": "Aktívvá tétel",
+    "unavailableNote": "Nem érhető el – ez a szolgáltatótípus nem része ennek a telepítésnek. Csak törölni lehet.",
     "addProvider": "Szolgáltató hozzáadása",
     "editProvider": "Szolgáltató szerkesztése",
     "apiKeyUnchangedPlaceholder": "Változatlan – adjon meg új kulcsot a cseréhez",
