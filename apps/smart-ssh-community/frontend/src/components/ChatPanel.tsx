@@ -39,6 +39,8 @@ interface ChatPanelProps {
   readOnlyHint?: string;
 }
 
+/** The chat column of a session tab: transcript, header with provider and
+ * context usage, jump-to-latest button and the composer (or `readOnlyHint`). */
 export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }: ChatPanelProps) {
   const { t } = useTranslation();
   const chatAreaRef = useRef<HTMLDivElement>(null);
@@ -75,15 +77,6 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
     // before any layout effect gets to hand it on.
     if (document.activeElement === jumpButtonRef.current) inputRef.current?.focus();
   });
-  /** Issue #325: live output per running action, kept outside `items` so
-   * that its updates (up to ten per second) do not trigger the chat's
-   * jump-to-the-end effect below. Removed when the result arrives. */
-  // Issue #693: injection check state per checked item (action / web card id).
-  // Issue #327: actions whose command is probably waiting for input.
-  // Spec 0055, Teil 1: `<textarea>` statt `<input type="text">` für die
-  // mehrzeilige Eingabe (Shift+Enter/Auto-Grow) — dieselbe DOM-API
-  // (`.value`/`.selectionStart`/`.setSelectionRange`), die restliche
-  // Historien-Navigationslogik unten bleibt unverändert.
   const jumpButtonRef = useRef<HTMLButtonElement>(null);
   // Issue #758: the jump button hides once the column is at the bottom. A
   // hidden element drops focus to <body>, so hand focus to the chat input
@@ -123,8 +116,6 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
       .then((settings) => setRiskSecondOpinionEnabled(settings.enabled))
       .catch(() => setRiskSecondOpinionEnabled(false));
   }, []);
-
-
 
   /** Spec 0012, Abschnitt 3: der native Speichern-Dialog selbst lebt im
    * Backend (`export_document`) — bricht der Nutzer ihn ab, kehrt der

@@ -49,9 +49,8 @@ function App() {
   const openSettings = () => setSettingsShown(true);
   const narrow = useIsNarrow();
   const [hasActiveProvider, setHasActiveProvider] = useState<boolean | null>(null);
-  // Spec 0057, §4.2 (Etappe 4): "Mache ich selbst" springt zur
-  // Server-Bearbeitung — s. `navigationBus.ts`-Doc-Kommentar. Lebt hier
-  // (statt in `MainScreen`, das `tab` selbst hält), weil auch
+  // Spec 0057, §4.2: "Mache ich selbst" springt zur Server-Bearbeitung —
+  // s. `navigationBus.ts`. Lebt hier (statt in `MainScreen`), weil auch
   // `activeSessionId` (unten, aus `useSessionTabs`) hier auf `null` gesetzt
   // werden muss, um überhaupt zu `MainScreen`/`ManagementView` zu wechseln.
   const [pendingNoteEditSelection, setPendingNoteEditSelection] = useState<Selection | null>(
@@ -147,17 +146,14 @@ function App() {
 
   /** Spec 0069, Teil C1 (BL-0082): "Ersten Server anlegen" im
    * Einstiegs-Block von `ServerList` — derselbe `pendingNoteEditSelection`-
-   * Mechanismus wie oben (Spec 0057, §4.2), hier nur mit `newServer` statt
+   * Mechanismus wie oben (Spec 0057, §4.2), hier mit `newServer` statt
    * `server`. Kein `switchTo(null)` nötig: `ServerList` ist ohnehin nur
-   * sichtbar, wenn kein Session-Tab aktiv ist (s. `activeSessionId === null`-
-   * Zweig unten).
-   * (Issue #978: das „+" an Gruppenzeilen gibt es nicht mehr.) */
-  const handleCreateServerInGroup = (groupId: string | null) => {
+   * sichtbar, wenn kein Session-Tab aktiv ist. */
+  const handleCreateFirstServer = () => {
     setSettingsShown(false);
     setTab("manage");
-    setPendingNoteEditSelection({ kind: "newServer", groupId });
+    setPendingNoteEditSelection({ kind: "newServer", groupId: null });
   };
-  const handleCreateFirstServer = () => handleCreateServerInGroup(null);
 
   const refreshProviderStatus = () => {
     listAiProviders()
@@ -214,12 +210,6 @@ function App() {
   const serverMarkers = serverSessionMarkers(sessionTabs);
 
   return (
-    // Spec 0010, Abschnitt 2, Punkt 6: die Benachrichtigung muss auch dann
-    // noch ankommen, wenn der Nutzer den Session-Screen bereits verlassen
-    // hat — als einziger, stets gemounteter Listener auf dieser äußersten
-    // Ebene statt dupliziert an einen der beiden Zweige unten gebunden
-    // (das würde bei jedem Wechsel zwischen Session-/Tab-Ansicht einen
-    // unnötigen Remount auslösen).
     // Bewusst KEIN `select-none` auf dieser Ebene (s. Spec 0016, Abschnitt
     // 3, Untersuchung Textmarkierung): `user-select: none` vererbt sich auf
     // alle Kindelemente ohne expliziten Gegen-`select-text` — ein
@@ -376,8 +366,7 @@ interface MainScreenProps {
   tab: Tab;
   openSettings: () => void;
   hasActiveProvider: boolean | null;
-  /** Spec 0057, §4.2 (Etappe 4) — s. `App`s Doc-Kommentar zum
-   * `navigationBus`. */
+  /** Spec 0057, §4.2 — s. `navigationBus.ts`. */
   pendingNoteEditSelection: Selection | null;
   onNoteEditSelectionConsumed: () => void;
   /** Issue #696. */

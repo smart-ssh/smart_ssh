@@ -13,8 +13,8 @@ import { DataPathsSection } from "./DataPathsSection";
 import { TECHNICAL_INPUT_PROPS } from "../lib/technicalInputProps";
 import { Button } from "./ui";
 
-/** Spec 0050, Teil 1: aus `AiProviderSettings` herausgelöst — eigene
- * Kategorie ("Diagnose") in der zweispaltigen Settings-Struktur. */
+/** Spec 0050, Teil 1: Inhalt der Settings-Kategorie "Diagnose" —
+ * Schlüsselbund-Status, Datenpfade, Log-Ordner und Diagnosepaket. */
 export function DiagnosticsSettings() {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);

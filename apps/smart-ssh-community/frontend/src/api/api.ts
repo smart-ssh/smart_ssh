@@ -824,8 +824,8 @@ export const writeEditCopyText = (sessionId: string, localPath: string, content:
 
 /** Spec 0054, Teil 4, Punkt 6: Watcher beenden + Temp-Datei aufräumen.
  * `sessionId` schränkt den Befehl auf den Editier-Temp-Ordner GENAU dieser
- * Session ein (Spec-Reviewer-Fund: sonst könnte der Befehl jeden
- * beliebigen lokalen Pfad löschen). */
+ * Session ein, damit der Befehl keinen beliebigen lokalen Pfad löschen
+ * kann. */
 export const closeEditSession = (sessionId: string, localPath: string) =>
   invoke<void>("close_edit_session", { sessionId, localPath });
 
@@ -849,6 +849,8 @@ export const setMcpServerConfirmTimeoutSecs = (secs: number) =>
 // --- Spec 0052: Versions- & Build-Anzeige ---------------------------------
 
 export const getAppInfo = () => invoke<AppInfoDto>("get_app_info");
+
+// --- Spec 0067: Erhöhter Dateibrowser-Kanal ----------------------------
 
 /** Spec 0067, A1–A3: erhöhten Dateibrowser-Kanal einschalten (`sudo -n
  * <sftp-server>`). Ein Fehlschlag kommt als `failure`, nicht als Exception. */

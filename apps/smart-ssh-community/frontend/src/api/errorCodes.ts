@@ -1,41 +1,14 @@
 import { commandErrorCode, commandErrorMessage } from "./api";
 import { dynamicKey, type TranslateFn } from "../i18nTypes";
 
-/** Spec 0024, Abschnitt 5: Mapping von stabilen Backend-`code`s (s.
- * `SshError`/`AiError`/`Decision`/`CommandError` in `crates/core`/
- * `crates/app-shell`) auf Übersetzungs-Keys im `errors`-Namespace der
- * `locales/*\/common.json`. Jeder bekannte Code übersetzt 1:1 zu
- * `errors.<CODE>` — die Menge hier definiert, welche Codes das Frontend
- * kennt; alles andere (unbekannter/zukünftiger Code, oder gar keiner) fällt
- * auf den mitgegebenen `fallback`-Text zurück, nie eine leere Anzeige. */
 /** Spec 0069, Teil A1: die Codes des Fünf-Minuten-Pfads (Provider
  * einrichten → Server anlegen → Verbindung testen → verbinden → Frage
  * stellen) — jeder hier gelistete Code hat DE/EN-Text mit Ursache und
- * nächstem Schritt (geprüft von `errorCodes.test.ts`/`spec-reviewer`) UND
+ * nächstem Schritt (geprüft von `errorCodes.test.ts`) UND
  * steht in `KNOWN_ERROR_CODES` unten. Bewusst als eigene, geprüfte Liste
  * statt implizit "alles in `KNOWN_ERROR_CODES`" — die größere Liste
  * enthält auch Filter-/Formular-Codes außerhalb dieses Pfads, für die die
  * "Ursache + nächster Schritt"-Anforderung nicht gilt. */
-/** Spec 0101, A20/T14: die Codes der Etappe 3 (Master-Passwort). Eigene,
- * geprüfte Liste aus demselben Grund wie [`FIVE_MINUTE_PATH_ERROR_CODES`] —
- * `errorCodes.test.ts` prüft für jeden davon, dass er bekannt ist und einen
- * eigenen DE- **und** EN-Text hat. Ohne diese Liste wäre ein Code, der in
- * `KNOWN_ERROR_CODES` steht und in einer Locale-Datei fehlt, als roher
- * Schlüssel (`errors.APP_LOCKED`) sichtbar und von keinem Test gefangen
- * (Review-Fund Runde 1 zu Commit 11). */
-export const MASTER_PASSWORD_ERROR_CODES = [
-  "WRONG_MASTER_PASSWORD",
-  "MASTER_PASSWORD_FILE_FAILED",
-  "MASTER_PASSWORD_FILE_ABSENT",
-  "MASTER_PASSWORD_REJECTED",
-  "MASTER_PASSWORD_MODE_MISMATCH",
-  "MASTER_PASSWORD_WARNING_NOT_CONFIRMED",
-  "STARTUP_FAILED",
-  "KEYCHAIN_HOLDS_ANOTHER_KEY",
-  "KEYCHAIN_KEY_MISMATCH",
-  "APP_LOCKED",
-] as const;
-
 export const FIVE_MINUTE_PATH_ERROR_CODES = [
   "AI_AUTH_FAILED",
   "AI_MODEL_NOT_FOUND",
@@ -58,6 +31,32 @@ export const FIVE_MINUTE_PATH_ERROR_CODES = [
   "SSH_HOST_KEY_CONFIRM_TIMEOUT",
 ] as const;
 
+/** Spec 0101, A20/T14: die Codes der Etappe 3 (Master-Passwort). Eigene,
+ * geprüfte Liste aus demselben Grund wie [`FIVE_MINUTE_PATH_ERROR_CODES`] —
+ * `errorCodes.test.ts` prüft für jeden davon, dass er bekannt ist und einen
+ * eigenen DE- **und** EN-Text hat. Ohne diese Liste wäre ein Code, der in
+ * `KNOWN_ERROR_CODES` steht und in einer Locale-Datei fehlt, als roher
+ * Schlüssel (`errors.APP_LOCKED`) sichtbar und von keinem Test gefangen. */
+export const MASTER_PASSWORD_ERROR_CODES = [
+  "WRONG_MASTER_PASSWORD",
+  "MASTER_PASSWORD_FILE_FAILED",
+  "MASTER_PASSWORD_FILE_ABSENT",
+  "MASTER_PASSWORD_REJECTED",
+  "MASTER_PASSWORD_MODE_MISMATCH",
+  "MASTER_PASSWORD_WARNING_NOT_CONFIRMED",
+  "STARTUP_FAILED",
+  "KEYCHAIN_HOLDS_ANOTHER_KEY",
+  "KEYCHAIN_KEY_MISMATCH",
+  "APP_LOCKED",
+] as const;
+
+/** Spec 0024, Abschnitt 5: Mapping von stabilen Backend-`code`s (s.
+ * `SshError`/`AiError`/`Decision`/`CommandError` in `crates/core`/
+ * `crates/app-shell`) auf Übersetzungs-Keys im `errors`-Namespace der
+ * `locales/*\/common.json`. Jeder bekannte Code übersetzt 1:1 zu
+ * `errors.<CODE>` — die Menge hier definiert, welche Codes das Frontend
+ * kennt; alles andere (unbekannter/zukünftiger Code, oder gar keiner) fällt
+ * auf den mitgegebenen `fallback`-Text zurück, nie eine leere Anzeige. */
 const KNOWN_ERROR_CODES = new Set<string>([
   // SshError (crates/core/src/ssh/error.rs)
   "SSH_CONNECTION_FAILED",
@@ -80,8 +79,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Spec 0069, Teil A4:
   "SSH_HOST_KEY_NOT_TRUSTED",
   "SSH_HOST_KEY_CONFIRM_TIMEOUT",
-  // Spec 0069, Teil A5 (spec-reviewer-Fund): dritter Host-Key-Wartestellen-
-  // Ausgang (Frontend-Reload während offener Abfrage), bisher ohne Code.
+  // Spec 0069, Teil A5 dritter Host-Key-Wartestellen-Ausgang
+  // (Frontend-Reload während offener Abfrage).
   "SSH_CONNECTION_ABANDONED",
   // Issue #546: the user cancelled a running connect.
   "SSH_CONNECT_CANCELLED",
@@ -102,9 +101,7 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Issue #631: provider usage/spending limit reached.
   "AI_PROVIDER_USAGE_LIMIT",
   "AI_PROVIDER_REJECTED_REQUEST",
-  // Spec 0065, Teil 3 (spec-reviewer-Fund, Review dieses Schritts): fehlte
-  // hier — die englische UI zeigte bislang den rohen deutschen
-  // Backend-Text statt einer Übersetzung.
+  // Spec 0065, Teil 3: response cut off by the token limit.
   "AI_RESPONSE_TRUNCATED",
   // Spec 0069, Teil A2:
   "AI_MODEL_NOT_FOUND",
@@ -188,11 +185,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Spec 0076, C-6 (ADR 0065 §12): der Rollback der Überführung konnte den
   // Schlüsselbund nicht zurücksetzen — ein Eintrag ist liegen geblieben.
   "IDENTITY_FILE_ROLLBACK_LEFT_KEY_BEHIND",
-  // Unabhängiger Review-Pass, Spec 0031: Code existiert seit dem
-  // First-Run-Notice-Gate in error.rs (code_tests), war aber nie hier
-  // eingetragen — ohne diesen Eintrag sah selbst ein Nutzer mit englischer
-  // UI in dem (seltenen) Fall, dass der Backend-Fehler tatsächlich sichtbar
-  // wird, den rohen deutschen Text.
+  // Spec 0031: das First-Run-Notice-Gate lehnt ab, solange der Hinweis nicht
+  // bestätigt ist; ohne Eintrag sähe der Nutzer den rohen Backend-Text.
   "FIRST_RUN_NOTICE_NOT_ACKNOWLEDGED",
   // Spec 0071, A13: Ohne diesen Eintrag zeigte das Frontend den rohen,
   // englischen `Display`-Text der `keyring`-Crate ("No default store has
@@ -233,7 +227,7 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // beschädigt ist; die Oberfläche tut in beiden Fällen dasselbe. Der
   // Unterschied steht im Text, den das Backend mitschickt.
   "MASTER_PASSWORD_FILE_FAILED",
-  // review-09 (Runde 2 Teil A, Fund 2 „Rest"): „Neu anfangen" auf eine
+  // „Neu anfangen“ auf eine
   // Datenbank **ohne** Datei an diesem Ort — kein Dateifehler, sondern
   // längst der Schlüsselbund-Modus. Vorher lief das unter
   // `MASTER_PASSWORD_FILE_FAILED`, und der Text behauptete „gerade nicht
@@ -241,7 +235,7 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "MASTER_PASSWORD_FILE_ABSENT",
   // A13: zu kurz oder nicht wiederholt.
   "MASTER_PASSWORD_REJECTED",
-  // Review-Fund Runde 1 zu Commit 11: Der Vorgang passt nicht zum aktiven
+  // Der Vorgang passt nicht zum aktiven
   // Modus (A18) — kein Dateifehler, und als einer gemeldet behauptete die
   // Meldung einen Zustand, der nicht vorliegt (Klarstellung 9, Punkt 5).
   "MASTER_PASSWORD_MODE_MISMATCH",
@@ -319,7 +313,8 @@ export function translateErrorCode(
   if (code === "SSH_NO_COMMON_ALGORITHM" && fallback) {
     return `${t(dynamicKey(`errors.${code}`), params)} (${fallback})`;
   }
-  return t(dynamicKey(`errors.${code}`), params) // code is in KNOWN_ERROR_CODES;
+  // `code` is in KNOWN_ERROR_CODES, so `errors.<code>` exists in every locale.
+  return t(dynamicKey(`errors.${code}`), params);
 }
 
 /** The display text for a rejected command: the translated error code, else
