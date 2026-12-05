@@ -212,7 +212,7 @@ export function ActionCard({
           actionId={item.actionId}
           initialCommand={command}
           onRespond={onRespond}
-                    serverId={serverId}
+          serverId={serverId}
           sessionId={sessionId}
         />
       )}

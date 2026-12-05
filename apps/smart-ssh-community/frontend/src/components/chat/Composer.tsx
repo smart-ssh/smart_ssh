@@ -89,7 +89,8 @@ export function Composer({
           </label>
           <div className="border border-border-strong bg-surface-sunken">
           {/* Spec 0055, Teil 1: Enter sends, Shift+Enter inserts a newline
-              (handled by `onKeyDown`); 2 rows, scrolls beyond `max-h-40`. */}
+              (handled by `onKeyDown`); starts at 2 rows, grows with the text up to
+              `max-h-40` and scrolls beyond that. */}
           <textarea
             id={inputId}
             ref={inputRef}

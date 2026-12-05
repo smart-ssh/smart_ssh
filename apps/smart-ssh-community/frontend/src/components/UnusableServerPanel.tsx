@@ -16,7 +16,7 @@ interface UnusableServerPanelProps {
  * weder bearbeiten noch verbinden. Der einzige Weg ist das Löschen,
  * zweistufig wie im Server-Formular (Vorschau, dann Bestätigung), mit
  * derselben Meldung, wenn ein Secret nicht entfernt werden konnte. `onDeleted`
- * läuft nach dem Löschen, bei zurückgebliebenen Secrets erst nach "Schließen". */
+ * runs after the deletion, or, if secrets were left behind, only after "Close". */
 export function UnusableServerPanel({ server, onDeleted }: UnusableServerPanelProps) {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);

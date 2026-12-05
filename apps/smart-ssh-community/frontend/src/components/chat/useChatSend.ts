@@ -150,18 +150,17 @@ export function useChatSend(sessionId: string, options: UseChatSendOptions) {
         composer.reloadPromptHistory();
       } catch (err) {
         // Issue #315: „Neuer Chat" tauscht den Chat gerade aus; das Backend hat
-        // die Nachricht abgelehnt. Sie verschwindet aus dem Verlauf und bleibt
-        // im Eingabefeld (ein inzwischen getippter Entwurf bleibt unberührt).
-        if (commandErrorCode(err) === "CHAT_SWITCHING") {
+        // die Nachricht abgelehnt. Issue #471: lehnt das Backend eine Nachricht
+        // mit Anhängen ab, wurde nichts gesendet. In beiden Fällen verschwindet
+        // sie aus dem Verlauf und bleibt im Eingabefeld (ein inzwischen
+        // getippter Entwurf bleibt unberührt); bei Anhängen bleiben auch die
+        // Chips zum Korrigieren und der Fehler steht am Eingabefeld.
+        const chatSwitching = commandErrorCode(err) === "CHAT_SWITCHING";
+        if (chatSwitching || sentAttachments.length > 0) {
           dispatch({ type: "itemRemoved", id: itemId });
           setDraft((current) => (current === "" ? text : current));
         }
-        // Issue #471: lehnt das Backend eine Nachricht mit Anhängen ab, wurde
-        // nichts gesendet: Text und Chips bleiben zum Korrigieren, der Fehler
-        // steht am Eingabefeld.
         if (sentAttachments.length > 0) {
-          dispatch({ type: "itemRemoved", id: itemId });
-          setDraft((current) => (current === "" ? text : current));
           setAttachments((current) => (current.length === 0 ? sentAttachments : current));
           setComposerError(commandErrorMessage(err));
           return;
