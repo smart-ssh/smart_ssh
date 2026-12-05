@@ -116,8 +116,7 @@ pub(crate) fn read_pointer_file(path: &Path) -> Result<Option<String>, String> {
         pointer_file_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)?;
     }
     #[cfg(windows)]
-    windows_dacl::check_trusted(path, windows_dacl::Subject::PointerFile)
-        .map_err(|r| r.replace("{what}", "the pointer file"))?;
+    windows_dacl::check_trusted(path).map_err(|r| r.replace("{what}", "the pointer file"))?;
     let mut content = String::new();
     file.read_to_string(&mut content)
         .map_err(|e| format!("cannot read the pointer file: {e}"))?;
@@ -135,8 +134,7 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<DirTrust, String> {
     }
     #[cfg(windows)]
     {
-        windows_dacl::check_trusted(path, windows_dacl::Subject::DataDir)
-            .map_err(|r| r.replace("{what}", "the data directory"))?;
+        windows_dacl::check_trusted(path).map_err(|r| r.replace("{what}", "the data directory"))?;
         Ok(DirTrust::default())
     }
     #[cfg(not(any(unix, windows)))]
@@ -146,7 +144,8 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<DirTrust, String> {
     }
 }
 
-/// Windows: the owner must be trusted, and the DACL must not grant write,
+/// Windows: the owner must be the current user (or Administrators, SYSTEM,
+/// TrustedInstaller), and the DACL must not grant write,
 /// modify, delete or ownership rights to Everyone, Authenticated Users,
 /// BUILTIN\Users, Guests or Anonymous. A missing DACL (full access for
 /// everyone) is refused too. The owner matters because an owner can always
@@ -200,21 +199,14 @@ pub(crate) mod windows_dacl {
         | GENERIC_WRITE
         | GENERIC_ALL;
 
-    /// What is being checked; decides which owners are trusted.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub(crate) enum Subject {
-        PointerFile,
-        DataDir,
-    }
-
-    /// Pure rule for the owner: the current token user; for the pointer file
-    /// also Administrators, SYSTEM and TrustedInstaller (installers create it).
+    /// Pure rule for the owner: the current token user, or Administrators,
+    /// SYSTEM or TrustedInstaller (an elevated process creates files owned by
+    /// Administrators; those principals can change any ACL anyway).
     pub(crate) fn owner_verdict(
-        subject: Subject,
         owner_is_current_user: bool,
         owner_is_system_principal: bool,
     ) -> Result<(), &'static str> {
-        if owner_is_current_user || (subject == Subject::PointerFile && owner_is_system_principal) {
+        if owner_is_current_user || owner_is_system_principal {
             Ok(())
         } else {
             Err("{what} is not owned by you")
@@ -338,7 +330,7 @@ pub(crate) mod windows_dacl {
 
     /// `{what}` in the error is replaced by the caller ("the data directory",
     /// "the pointer file").
-    pub(super) fn check_trusted(path: &Path, subject: Subject) -> Result<(), String> {
+    pub(super) fn check_trusted(path: &Path) -> Result<(), String> {
         let wide: Vec<u16> = path
             .as_os_str()
             .encode_wide()
@@ -375,7 +367,7 @@ pub(crate) mod windows_dacl {
         } else {
             owner_is_system_principal(owner)?
         };
-        owner_verdict(subject, is_current, is_system).map_err(str::to_owned)?;
+        owner_verdict(is_current, is_system).map_err(str::to_owned)?;
         if dacl.is_null() {
             return Err("{what} can be modified by other users".to_owned());
         }

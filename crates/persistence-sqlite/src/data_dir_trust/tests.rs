@@ -163,19 +163,16 @@ mod unix {
 
 #[cfg(windows)]
 mod windows {
-    use crate::data_dir_trust::windows_dacl::{allow_ace_sid_offset, owner_verdict, Subject};
+    use crate::data_dir_trust::windows_dacl::{allow_ace_sid_offset, owner_verdict};
     use crate::paths::resolve_with;
 
     #[test]
     fn test_owner_verdict() {
-        assert!(owner_verdict(Subject::DataDir, true, false).is_ok());
-        assert!(owner_verdict(Subject::PointerFile, true, false).is_ok());
+        assert!(owner_verdict(true, false).is_ok());
+        // Administrators/SYSTEM/TrustedInstaller (elevated processes).
+        assert!(owner_verdict(false, true).is_ok());
         // Another user owns it.
-        assert!(owner_verdict(Subject::DataDir, false, false).is_err());
-        assert!(owner_verdict(Subject::PointerFile, false, false).is_err());
-        // Administrators/SYSTEM/TrustedInstaller only for the pointer file.
-        assert!(owner_verdict(Subject::PointerFile, false, true).is_ok());
-        assert!(owner_verdict(Subject::DataDir, false, true).is_err());
+        assert!(owner_verdict(false, false).is_err());
     }
 
     #[test]
