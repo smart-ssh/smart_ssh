@@ -144,10 +144,12 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Modus, eine neue bekommt 0644.
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
    (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre.
-   Diese Sudo-Kopie ist nicht größenbegrenzt und prüft nicht, ob sich die
-   Datei währenddessen ändert; nur der SHA-256-Wert „vorher“
-   ist begrenzt und fehlt bei einer Datei, die größer ist als ihre
-   Größenabfrage meldet.
+   Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
+   Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
+   Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert. Lässt
+   sich die Datei ohne Sudo gar nicht lesen, läuft die Sudo-Kopie weiter; der
+   SHA-256-Wert „vorher“ fehlt dann.
+   Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert.
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
