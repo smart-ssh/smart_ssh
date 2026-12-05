@@ -824,7 +824,7 @@ fn round_truncation_placeholder(language: PromptLanguage, cut_rounds: usize) -> 
         // eingefügter Systemhinweis — dieselbe Kategorie wie
         // `CommandResult`/`ActionRejected` (beide ebenfalls `ActionResult`,
         // beide auf der Provider-Wire-Rolle "user" abgebildet, s.
-        // `ai_providers::role_str`). Vermeidet außerdem, dass eine
+        // `ai_providers::role_label`). Vermeidet außerdem, dass eine
         // Kompaktierung ausgerechnet die einzige verbleibende
         // `Role::User`-Nachricht entfernt, auf die z. B.
         // `orchestration::generate_session_title_on_disconnect`s
