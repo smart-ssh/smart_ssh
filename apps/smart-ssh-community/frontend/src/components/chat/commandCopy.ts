@@ -7,10 +7,11 @@ export interface FormattedCommand {
   lines: DisplayLineDto[];
 }
 
-/** Formatted blocks that are currently on screen, by their root element. A
- * block shown as its original single line is not registered: the browser's
- * own copy is already the original text. */
-const formattedBlocks = new Map<HTMLElement, () => FormattedCommand | null>();
+/** Blocks that are currently shown as formatted lines, by their root element.
+ * A block without a layout or in its original view is not registered: the
+ * browser's own copy is already the original text, and a copy that touches
+ * no registered block is not intercepted at all. */
+const formattedBlocks = new Map<HTMLElement, FormattedCommand>();
 
 /** Characters of the original command that a selection inside the rendered
  * lines covers: the slice from the first to the last selected character,
@@ -68,7 +69,11 @@ function clipboardText(range: Range): string | null {
     if (failed || !range.intersectsNode(node)) return;
     if (node instanceof Text) {
       const parent = node.parentElement;
-      if (parent && getComputedStyle(parent).display === "none") return;
+      if (parent) {
+        const ps = getComputedStyle(parent);
+        // Not selectable (e.g. the `$ ` prompt) means not copied, as in the browser.
+        if (ps.display === "none" || ps.userSelect === "none" || ps.getPropertyValue("-webkit-user-select") === "none") return;
+      }
       const s = node === range.startContainer ? range.startOffset : 0;
       const e = node === range.endContainer ? range.endOffset : node.length;
       let text = node.data.slice(s, e);
@@ -81,7 +86,7 @@ function clipboardText(range: Range): string | null {
       node.childNodes.forEach(walk);
       return;
     }
-    const state = formattedBlocks.get(node)?.();
+    const state = formattedBlocks.get(node);
     if (state) {
       const code = node.querySelector("code");
       const inside = code && selectedOriginal(state, Array.from(code.querySelectorAll<HTMLElement>("[data-line]")), range);
@@ -114,12 +119,13 @@ function onCopy(e: ClipboardEvent) {
   e.preventDefault();
 }
 
-/** Registers a formatted command block for copying; returns the
- * unregistration. One document listener serves all blocks, so a selection
+/** Registers a command block that is shown as formatted lines for copying;
+ * returns the unregistration. The caller unregisters it when the block goes
+ * back to its original text. One document listener serves all blocks, so a selection
  * across several of them is built in one pass instead of by each block. */
-export function registerFormattedBlock(block: HTMLElement, current: () => FormattedCommand | null): () => void {
+export function registerFormattedBlock(block: HTMLElement, state: FormattedCommand): () => void {
   if (formattedBlocks.size === 0) document.addEventListener("copy", onCopy);
-  formattedBlocks.set(block, current);
+  formattedBlocks.set(block, state);
   return () => {
     formattedBlocks.delete(block);
     if (formattedBlocks.size === 0) document.removeEventListener("copy", onCopy);

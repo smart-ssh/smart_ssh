@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { loadCommandLayout } from "../../lib/commandLayoutCache";
 import type { DisplayLineDto } from "../../api/types";
 import { setCommandFormatted, useCommandFormatted } from "../../settings/commandLayoutSettings";
 import { Button, Icon } from "../ui";
-import { registerFormattedBlock, type FormattedCommand } from "./commandCopy";
+import { registerFormattedBlock } from "./commandCopy";
 
 /** `;` hugs its command, the other operators stand apart: `echo a;` / `ls &&`. */
 function lineText(line: DisplayLineDto): string {
@@ -37,14 +37,13 @@ export function CommandBlock({ command, struck }: { command: string; struck: boo
   const showLines = multiLine && formatted;
 
   const blockRef = useRef<HTMLDivElement>(null);
-  // The latest layout is read through a ref so the registration is made once
-  // per block; a layout effect keeps it current as soon as the lines are in the DOM.
+  // Only a block that is currently shown as lines takes over the copy; every
+  // other block (no layout, original view) is left to the browser's own copy.
   const copyLines = showLines ? lines : null;
-  const copyState = useRef<FormattedCommand | null>(null);
-  useLayoutEffect(() => {
-    copyState.current = copyLines && { command, lines: copyLines };
+  useEffect(() => {
+    if (!copyLines || !blockRef.current) return;
+    return registerFormattedBlock(blockRef.current, { command, lines: copyLines });
   }, [command, copyLines]);
-  useEffect(() => registerFormattedBlock(blockRef.current!, () => copyState.current), []);
 
   const toggleLabel = formatted ? t("actionCard.showOriginal") : t("actionCard.showFormatted");
 

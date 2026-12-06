@@ -140,6 +140,44 @@ describe("CommandBlock", () => {
     expect(setData).toHaveBeenCalledWith("text/plain", CHAIN);
   });
 
+  it("leaves a copy to the browser when the card has no layout or shows the original", async () => {
+    const copyAll = async (code: HTMLElement) => {
+      const r = document.createRange();
+      r.selectNodeContents(code);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(r);
+      const setData = vi.fn();
+      let notPrevented = true;
+      await act(async () => {
+        notPrevented = fireEvent.copy(code, { clipboardData: { setData } });
+      });
+      return { notPrevented, setData };
+    };
+    vi.mocked(commandDisplayLayout).mockResolvedValue(null);
+    const { unmount } = renderBlock("uptime -p");
+    await layoutSettled();
+    const plain = await copyAll(screen.getByText("uptime -p", { exact: false }).closest("code")!);
+    expect(plain.notPrevented).toBe(true);
+    expect(plain.setData).not.toHaveBeenCalled();
+    unmount();
+
+    vi.mocked(commandDisplayLayout).mockResolvedValue(CHAIN_LINES);
+    renderBlock();
+    fireEvent.click(await screen.findByRole("button", { name: /original/i }));
+    const original = await copyAll(screen.getByText(CHAIN, { exact: false }).closest("code")!);
+    expect(original.notPrevented).toBe(true);
+    expect(original.setData).not.toHaveBeenCalled();
+  });
+
+  it("does not put the prompt on the clipboard", async () => {
+    const setData = await copyWith((code) => {
+      const r = document.createRange();
+      r.selectNodeContents(code);
+      return r;
+    });
+    expect(setData).toHaveBeenCalledWith("text/plain", CHAIN);
+  });
+
   async function copyWith(select: (code: HTMLElement) => Range) {
     vi.mocked(commandDisplayLayout).mockResolvedValue(CHAIN_LINES);
     renderBlock();

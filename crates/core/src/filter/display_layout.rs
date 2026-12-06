@@ -2,7 +2,8 @@
 //!
 //! Read-only view for the UI: how a command can be shown one independent
 //! command per line. It uses the lexer of the filter engine and the same
-//! top-level operator rules as the splitter, but slices the *original* text.
+//! top-level separators as the splitter (`;`, `&&`, `||`, `&`, newline), but
+//! slices the *original* text and, unlike the splitter, does not split at `|`.
 //! Nothing here is called from `FilterEngine::evaluate()` or any other
 //! decision path.
 

@@ -143,3 +143,48 @@ test("copy across two cards gives each command as original, the text between as 
   // Text hidden in a tooltip is not copied.
   expect(copied).not.toContain("Deletes files recursively");
 });
+
+// Selects the whole command `code` of the first block and presses Ctrl/Cmd+C;
+// returns whether the app took the copy over, and what it put on the clipboard.
+async function copyWholeBlock(app: AppDriver) {
+  await app.page.evaluate(() => {
+    const w = window as unknown as { __copy: { prevented: boolean; text: string } | null };
+    w.__copy = null;
+    // Registered after the app's listener, so `defaultPrevented` shows its decision.
+    document.addEventListener("copy", (e) => {
+      w.__copy = { prevented: e.defaultPrevented, text: e.clipboardData?.getData("text/plain") ?? "" };
+    });
+    const r = document.createRange();
+    r.selectNodeContents(document.querySelector("[data-command-block] code")!);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(r);
+  });
+  await app.page.keyboard.press("ControlOrMeta+C");
+  await expect.poll(() => app.page.evaluate(() => (window as unknown as { __copy: unknown }).__copy)).not.toBeNull();
+  return app.page.evaluate(() => (window as unknown as { __copy: { prevented: boolean; text: string } }).__copy);
+}
+
+test("a copy of the whole formatted command is the original without the prompt", async ({ app }) => {
+  const sessionId = await launch(app, CHAIN_LAYOUT);
+  await app.emit("chat-action-proposed", redCommandProposal(sessionId, CHAIN));
+  await expect(app.page.getByText("echo a;", { exact: true })).toBeVisible();
+  expect(await copyWholeBlock(app)).toEqual({ prevented: true, text: CHAIN });
+});
+
+test("a copy of a card without a layout is left to the browser", async ({ app }) => {
+  const sessionId = await launch(app, null);
+  await app.emit("chat-action-proposed", redCommandProposal(sessionId, "uptime -p"));
+  await expect(app.page.getByText("uptime -p", { exact: true })).toBeVisible();
+  const copy = await copyWholeBlock(app);
+  expect(copy!.prevented).toBe(false);
+});
+
+test("a copy in the original view is left to the browser", async ({ app }) => {
+  const sessionId = await launch(app, CHAIN_LAYOUT);
+  await app.emit("chat-action-proposed", redCommandProposal(sessionId, CHAIN));
+  await app.page.getByRole("button", { name: "Show original" }).click();
+  await expect(app.page.getByRole("button", { name: "Show formatted" })).toBeVisible();
+  const copy = await copyWholeBlock(app);
+  expect(copy!.prevented).toBe(false);
+});
