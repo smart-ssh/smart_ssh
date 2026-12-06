@@ -1385,7 +1385,33 @@
     "injectionChecking": "Έλεγχος εξόδου …",
     "injectionSuspected": "Προειδοποίηση: αυτή η έξοδος μοιάζει με απόπειρα έγχυσης εντολών.",
     "injectionSuspectedReason": "Αιτιολογία του AI ελέγχου: {{reason}}",
-    "injectionConfirmReason": "Αιτία: {{reason}}"
+    "injectionConfirmReason": "Αιτία: {{reason}}",
+    "providerText": {
+      "showMore": "Εμφάνιση περισσότερων",
+      "showLess": "Εμφάνιση λιγότερων"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Εργαλείο",
+        "plan": "Σχέδιο",
+        "thought": "Σκέψη",
+        "notice": "Ειδοποίηση"
+      },
+      "status": {
+        "pending": "Σε αναμονή",
+        "running": "Εκτελείται",
+        "completed": "Ολοκληρώθηκε",
+        "failed": "Απέτυχε"
+      },
+      "showDetail": "Εμφάνιση λεπτομερειών",
+      "hideDetail": "Απόκρυψη λεπτομερειών"
+    },
+    "providerConfirmation": {
+      "heading": "Ερώτηση του παρόχου AI",
+      "notRun": "Αυτή η απάντηση δεν εκτελεί τίποτα στον διακομιστή.",
+      "chosen": "Επιλέξατε: {{label}}",
+      "cancelled": "Ακυρώθηκε"
+    }
   },
   "notes": {
     "largeNoteHint": "Αυτή η σημείωση είναι πολύ μεγάλη και μπορεί να συντμηθεί για το περιβάλλον του AI σε μεγάλες συνεδρίες. Η αποθηκευμένη σημείωση παραμένει πλήρης.",

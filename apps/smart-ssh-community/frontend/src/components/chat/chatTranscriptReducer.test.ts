@@ -263,7 +263,7 @@ describe("chatTranscriptReducer", () => {
   });
 
   it("a resync merges the rebuilt items", () => {
-    const s = run({ ...base(), items: [user("u")] }, { type: "resynced", rebuilt: [user("u2")], pendingActionId: null });
+    const s = run({ ...base(), items: [user("u")] }, { type: "resynced", rebuilt: [user("u2")], pendingActionId: null, openProviderRequests: [] });
     expect(s.items.length).toBeGreaterThan(0);
   });
 

@@ -8,6 +8,8 @@ import type { ChatActionProposedEvent, ChatHistoryEntryDto } from "../api/types"
 export interface ChatResyncDto {
   history: ChatHistoryEntryDto[];
   pendingProposal: ChatActionProposedEvent | null;
+  /** Request ids of the provider confirmations that are still open. */
+  openProviderRequests: string[];
 }
 
 /** Process-wide counter behind `freshId`. */
@@ -16,13 +18,12 @@ let nextId = 0;
 export const freshId = () => `item-${nextId++}`;
 
 /** Rebuilds one chat item from a stored history entry (resumed chat and the
- * re-sync after the app returns from the background, issue #1020). Returns
- * `null` for an entry the chat does not show yet (provider activity, issue
- * #1639: the backend stores and sends it, the chat view is issue #1641). */
-export function historyEntryToItem(entry: ChatHistoryEntryDto): ChatItem | null {
+ * re-sync after the app returns from the background, issue #1020). */
+export function historyEntryToItem(entry: ChatHistoryEntryDto): ChatItem {
   switch (entry.type) {
     case "providerActivity":
-      return null;
+      // Issue #1641: same item id as the live event, so a live notice replaces the stored one.
+      return { type: "providerActivity", id: `provider-activity:${entry.activity.id}`, activity: entry.activity };
     case "text":
       // Issue #1020: an action result is not something the assistant said.
       if (entry.role === "action_result") {
@@ -114,6 +115,7 @@ export function actionItemFromProposed(
  * transient and stays out. */
 const LIVE_ONLY_TYPES: ReadonlySet<ChatItem["type"]> = new Set([
   "error",
+  "providerConfirmation",
   "contextCompacted",
   "autoContinuationLimitReached",
   "emptyResponse",
