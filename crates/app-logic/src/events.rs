@@ -12,11 +12,10 @@
 //! Payload-Serialisierung liegt bewusst in Value-Form im Trait (statt
 //! generisch `impl Serialize`), damit der Trait dyn-kompatibel bleibt.
 //!
-//! Spec 0084, §4: Die `EventEmitter`-Impl für `tauri::AppHandle` liegt
-//! bewusst NICHT hier, sondern in `app_shell::event_emitter::TauriEventEmitter`
-//! (ein Newtype) — dieses Modul selbst ist bis auf diese eine Impl
-//! Tauri-frei und zieht als Ganzes nach `app-logic`; die Orphan-Rule
-//! verbietet dort eine Impl für den fremden Typ `tauri::AppHandle`.
+//! Spec 0084, §4: Dieses Modul ist Tauri-frei. Die `EventEmitter`-Impl für
+//! Tauri liegt in `app_shell::event_emitter::TauriEventEmitter` (ein
+//! Newtype; die Orphan-Rule verbietet eine Impl für den fremden Typ
+//! `tauri::AppHandle`).
 
 use serde::Serialize;
 use ssh_manager_core::filter::Decision;
@@ -608,8 +607,7 @@ pub fn emit_note_shrink_failed(emitter: &dyn EventEmitter, server_id: ServerId, 
 }
 
 /// Spec 0058, §1: the accepted summary of a note was saved. An editor that
-/// is open at the same time (opened via the "Jetzt zusammenfassen" link)
-/// listens for it and reloads the current note; otherwise a later "Notiz
+/// is open at the same time listens for it and reloads the current note; otherwise a later "Notiz
 /// speichern" would overwrite the summary with the editor's old draft.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -697,10 +695,11 @@ pub fn emit_chat_question_asked(
 
 /// Ergebnis einer ausgeführten Aktion. Erweitert die Spec-Skizze aus
 /// Abschnitt 5 (dort nur `{ session_id, action_id, output: CommandOutput }`)
-/// um eine zweite Variante: `AiAction::ProposeNoteUpdate` (Abschnitt 6,
+/// um weitere Varianten: `AiAction::ProposeNoteUpdate` (Abschnitt 6,
 /// letzter Punkt) hat kein `CommandOutput`, sondern nur eine
-/// Erfolgsmeldung — die Spec-Skizze deckt diesen Fall nicht ab, da sie vor
-/// allem den `SuggestCommand`-Pfad beschreibt.
+/// Erfolgsmeldung, und die Datei-Aktionen (`FileRead`, `FileWrite`) tragen
+/// Pfad bzw. Inhalt — die Spec-Skizze beschreibt nur den
+/// `SuggestCommand`-Pfad.
 #[derive(Debug, Clone, Serialize)]
 #[serde(
     rename_all = "camelCase",
@@ -1531,7 +1530,7 @@ impl Default for TestEmitter {
 #[cfg(any(test, feature = "test-support"))]
 impl EventEmitter for TestEmitter {
     fn emit_event(&self, event: &str, payload: serde_json::Value) {
-        if event == "chat-ai-request-started" && !self.record_request_started {
+        if event == names::CHAT_AI_REQUEST_STARTED && !self.record_request_started {
             return;
         }
         ssh_manager_core::sync::lock_tolerating_poison(&self.events)

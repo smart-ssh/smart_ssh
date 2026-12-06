@@ -18,6 +18,7 @@ use ssh_manager_core::ssh::{KeyFileError, KeyFileReader};
 
 use secrecy::SecretString;
 
+use crate::credential_slots::credential_ref;
 use crate::dto::{KeyFileFactsDto, ServerDto};
 use crate::error::{secret_store_error, CommandError, CommandResult};
 
@@ -42,7 +43,9 @@ pub fn inspect_key_file(
 /// **C-3/C-6: Überführt die Schlüsseldatei eines Servers in den
 /// Schlüsselbund.**
 ///
-/// Ablauf und die beiden Abbruchstellen, die es geben muss (C-6):
+/// Ablauf und die Abbruchstellen, die es geben muss (C-6): vor dem
+/// Schreiben (Lesen der Datei, Vorablesen des Slots) und nach dem Schreiben
+/// (Speichern des Servers, mit Rücknahme):
 ///
 /// 1. Datei **einmal** lesen — mit `enforce_permissions: false`. Eine zu
 ///    weit geöffnete Datei ist genau der Fall, für den es diesen Weg gibt
@@ -85,7 +88,7 @@ pub async fn convert_identity_file_to_keychain(
         .read(&path, false)
         .map_err(identity_file_error_to_command_error)?;
 
-    let key_ref = CredentialRef::new(format!("server:{}:private_key", server_id.0));
+    let key_ref = credential_ref(server_id, "private_key");
 
     // Was vorher unter diesem Slot stand — für den Rückweg in Schritt 4.
     // Ein `IdentityFile`-Server zeigt nie auf `private_key`, hier sollte

@@ -1,4 +1,4 @@
-//! Pure helpers for remote directory listings (Issue #868: moved out of `dto`).
+//! Remote directory listings and the SFTP I/O behind the file browser.
 
 use serde::Serialize;
 

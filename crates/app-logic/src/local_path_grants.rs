@@ -62,6 +62,7 @@ pub fn local_path_not_granted() -> CommandError {
 pub struct GrantedLocalPath(PathBuf);
 
 impl GrantedLocalPath {
+    /// The canonical path that was granted.
     pub fn as_path(&self) -> &Path {
         &self.0
     }
@@ -121,6 +122,7 @@ pub struct LocalPathGrants {
 }
 
 impl LocalPathGrants {
+    /// An empty grant set: nothing is granted and no drop is pending.
     pub fn new() -> Self {
         Self::default()
     }
@@ -170,25 +172,14 @@ impl LocalPathGrants {
         requested: &Path,
         edit_session_dir: Option<&Path>,
     ) -> Result<GrantedLocalPath, CommandError> {
-        let not_granted = || local_path_not_granted();
-        // A path that does not resolve (missing file, broken link) is not
-        // granted — there is nothing to compare.
-        let canonical = std::fs::canonicalize(requested).map_err(|_| not_granted())?;
-
-        let roots = lock_tolerating_poison(&self.roots)
-            .get(&session_id)
-            .cloned()
-            .unwrap_or_default();
-        match decide(canonical, &roots, edit_session_dir) {
-            Some(granted) => Ok(granted),
-            None => {
+        self.snapshot(session_id, edit_session_dir)
+            .check(requested)
+            .inspect_err(|_| {
                 tracing::warn!(
                     session_id = %session_id,
                     "a local path outside every grant of this session was refused"
                 );
-                Err(not_granted())
-            }
-        }
+            })
     }
 
     /// Issue #128: an owned copy of the grants of `session_id`, for code

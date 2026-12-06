@@ -54,6 +54,7 @@ pub struct FailedEntry {
     pub error: String,
 }
 
+/// One file the folder upload will transfer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedFile {
     /// Relative to the uploaded folder, `/`-separated.
@@ -61,6 +62,8 @@ pub struct PlannedFile {
     pub local: GrantedLocalPath,
 }
 
+/// What [`plan_folder`] found below a granted folder: the structure to
+/// create remotely, the files to send and the entries left out.
 #[derive(Debug, Clone)]
 pub struct FolderUploadPlan {
     /// Name of the folder, the first segment below the remote target.
@@ -68,6 +71,7 @@ pub struct FolderUploadPlan {
     /// Subfolders, relative, parents before children.
     pub dirs: Vec<String>,
     pub files: Vec<PlannedFile>,
+    /// Entries left out of the plan, each with its reason.
     pub skipped: Vec<SkippedEntry>,
 }
 

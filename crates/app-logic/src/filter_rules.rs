@@ -78,8 +78,8 @@ pub async fn create_rule(
     Ok(id)
 }
 
-/// The validation every new rule goes through, shared by [`create_rule`] and
-/// the backup import (Spec 0109, U6): an imported rule is valid exactly when
+/// The validation every rule write goes through, shared by [`create_rule`],
+/// [`update_rule`] and the backup import (Spec 0109, U6): an imported rule is valid exactly when
 /// a rule the user typed in would be.
 pub fn prepare_rule(
     input: RuleInput,
@@ -105,8 +105,7 @@ pub async fn update_rule(
     input: RuleInput,
 ) -> Result<(), RuleWriteError> {
     let existing = policy_store.get(&id).await?;
-    let stored = input.into_stored_rule(id, existing.created_at, Utc::now());
-    stored.pattern.validate()?;
+    let stored = prepare_rule(input, id, existing.created_at, Utc::now())?;
     policy_store.update(&stored).await?;
     Ok(())
 }
@@ -183,8 +182,8 @@ mod tests {
     /// Kein `:memory:`-Store hier (anders als in `persistence-sqlite`
     /// selbst): dessen `SqliteConnectOptions`-Konstruktor ist bewusst nur
     /// `pub(crate)` innerhalb dieser Crate (s. dortiger Doc-Kommentar), der
-    /// öffentliche Einstiegspunkt für alle anderen Crates ist `connect(db_path)`
-    /// — ein echtes, temporäres Verzeichnis ist hier daher der korrekte Weg,
+    /// öffentliche Einstiegspunkt für alle anderen Crates ist
+    /// `connect_plaintext(db_path)` — ein echtes, temporäres Verzeichnis ist hier daher der korrekte Weg,
     /// nicht ein Workaround. Gibt den `TempDir`-Guard mit zurück: der Aufrufer
     /// muss ihn für die Dauer des Tests am Leben halten, sonst wird das
     /// Verzeichnis (und damit die Datenbankdatei) vorzeitig gelöscht.

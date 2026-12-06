@@ -242,16 +242,14 @@ impl LogFlushOnDemand {
 ///
 /// Gibt den [`WorkerGuard`] des nicht-blockierenden Writers zurück — dieser
 /// muss so lange am Leben bleiben, wie geloggt werden soll (er flusht den
-/// internen Puffer beim `Drop`). Der Aufrufer (`app_shell::run`) hält ihn
-/// deshalb als lokale Variable über die gesamte App-Laufzeit
-/// (`tauri::Builder::run` blockiert bis zum Beenden der App, danach ist ein
-/// finaler Flush ohnehin nicht mehr relevant).
+/// internen Puffer beim `Drop`). Der Aufrufer (`app_shell::run`) legt ihn
+/// deshalb in [`LogFlushOnDemand`] ab, das über die gesamte App-Laufzeit
+/// lebt.
 ///
 /// Log-Level per `RUST_LOG`-Umgebungsvariable konfigurierbar
-/// (`tracing_subscriber::EnvFilter`), Default `info` — reicht für Spec
-/// 0016 Abschnitt 4 (Kontext/Chunks/Parsing/Filter-Entscheidung/SSH/
-/// Lifecycle sind alle `info`, nicht `debug`), ohne die Log-Dateien mit
-/// `trace`-Rauschen aus Bibliotheks-Crates aufzublähen.
+/// (`tracing_subscriber::EnvFilter`); ohne `RUST_LOG` gilt
+/// [`default_filter`] (`info`, Spec 0094 A3): Inhalte wie Kommandotexte
+/// stehen erst auf `debug` und gelangen so nicht ungefragt in die Datei.
 pub fn init_logging() -> WorkerGuard {
     let dir = default_log_dir();
     if let Err(err) = fs::create_dir_all(&dir) {
@@ -307,7 +305,7 @@ pub fn init_logging() -> WorkerGuard {
 
 /// Setzt den Log-Ordner auf `0700` und jede darin liegende Datei auf
 /// `0600` — dasselbe Muster wie
-/// `persistence_sqlite::store::SqliteProfileStore::connect` (DB-Datei) und
+/// `persistence_sqlite::store::SqliteProfileStore` (DB-Datei und -Ordner) und
 /// `host_key_store::write_atomically` (`host_keys.json`). Best-effort (wie
 /// dort): ein fehlgeschlagenes `chmod` verhindert nicht den App-Start.
 /// Failures are returned (not logged) because the subscriber is not yet
