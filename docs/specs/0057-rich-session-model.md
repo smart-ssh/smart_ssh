@@ -369,3 +369,37 @@ nicht neu vergeben.
 - **Der Banner des Servers** (Betriebssystem-Information) steht in der
   ersten Runde und kann so indirekt in eine gespeicherte Summary gelangen;
   er ist zeichenbeschränkt und kein Geheimnis.
+
+## 10. Fähigkeiten der Sitzung (Shell, Exec, SFTP)
+
+Beim Verbinden stellt die Sitzung fest, was der Server anbietet, und merkt es
+sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
+
+- **Exec** gilt als verfügbar, solange die festen, harmlosen Tests (Frist je
+  10 s) nicht abgelehnt werden, nicht ablaufen und der erste nicht mit Exit-Code
+  0 ohne jede Ausgabe endet. Endet er mit einem anderen Exit-Code, bleibt Exec
+  an (eingeschränkte Shell, lokales Terminal unter Windows). Ein sonstiger
+  Kanalfehler schaltet Exec nicht ab.
+- **SFTP** wird beim Verbinden geöffnet: zuerst als SFTP-Subsystem, sonst über
+  Exec (nicht erhöhter `sftp-server`). Ein Server ohne beides bietet keine
+  Dateien; ohne Exec entfallen auch erhöhte Rechte für Dateien. Das Öffnen des
+  Dateikanals hat ein Limit von 10 s; danach sind Dateien nicht verfügbar,
+  genauso wie bei einem abgelehnten Subsystem. Das gilt beim Verbinden, beim
+  Wiederverbinden, im Dateibrowser und bei KI-Dateiaktionen.
+- **Shell:** Kann der Server weder Exec noch SFTP, wird einmal geprüft, ob eine
+  Shell möglich ist; lehnt der Server die Shell oder das Terminal (PTY, etwa
+  `PermitTTY no`) ab, ist sie es nicht. Öffnet der Nutzer ein Terminal und der
+  Server lehnt es so ab, gilt die Shell ebenfalls als nicht verfügbar. Ist auch sie nicht möglich, schlägt das Verbinden mit
+  einer klaren Meldung fehl (`SERVER_NO_USABLE_CHANNEL`). Bietet der Server
+  SFTP, aber kein Exec, gilt die Shell als nicht verfügbar.
+- **Endet die Shell sofort** (innerhalb von 5 s, ohne dass der Nutzer etwas
+  eingegeben hat, und ohne dass die Verbindung abgerissen ist), gilt die Shell
+  als nicht verfügbar. Es folgt weder ein „Verbindung getrennt“ noch eine
+  Wiederverbindungsschleife; das Terminal öffnet keinen weiteren Kanal.
+- **Die Shell ist unbekannt, bis das erste Terminal sie bestätigt oder
+  widerlegt** (bei Exec ohne Vorprüfung). Gilt sie einmal als nicht verfügbar,
+  schlägt jedes weitere Terminal sofort fehl, auch nach einem Neuverbinden.
+- Die Prüfung beim Verbinden öffnet eine Shell und kann dadurch eine
+  `ForceCommand` oder Login-Skripte des Servers einmal ausführen.
+- Die Fähigkeiten stehen in der Sitzungsübersicht und ändern sich per Ereignis.
+  Eine Wiederverbindung behält sie; SFTP wird auf demselben Weg neu geöffnet.

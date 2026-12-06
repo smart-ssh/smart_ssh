@@ -614,6 +614,7 @@
     "SSH_CHANNEL_ERROR": "チャネルエラー",
     "SSH_SHELL_UNAVAILABLE": "このログインでは、サーバーが対話型シェルを提供していません。",
     "SSH_EXEC_UNAVAILABLE": "このログインでは、サーバーがコマンドの実行を許可していません。",
+    "SERVER_NO_USABLE_CHANNEL": "このログインでは、サーバーがシェルもコマンド実行もファイル転送も提供していません。",
     "SSH_TIMEOUT": "サーバーが応答しません。アドレス、ポート、ファイアウォールを確認してから、もう一度接続してください。",
     "SSH_JUMP_HOST_CYCLE": "踏み台ホストの連鎖が循環しています",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "認証情報を解決できませんでした",

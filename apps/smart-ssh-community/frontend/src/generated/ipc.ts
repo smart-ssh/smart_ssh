@@ -294,9 +294,13 @@ export type ServerId = string;
 
 export type ServerInput = { name: string, host: string, port: number, username: string, groupId: GroupId | null, tags: Array<string>, auth: AuthMethodInput, jumpHost: ServerId | null, sudoPassword: string | null, postIngestPolicy: PostIngestPolicy, aiInjectionCheckEnabled: boolean, sftpServerPath: string | null, startDirectory: string | null, elevationAllowed: boolean, };
 
+export type SessionCapabilitiesChangedPayload = { sessionId: string, capabilities: SessionCapabilitiesDto, };
+
+export type SessionCapabilitiesDto = { shell: ShellCapabilityDto, exec: boolean, sftp: boolean, sftpViaExec: boolean, };
+
 export type SessionOnlyPayload = { sessionId: string, };
 
-export type SessionSummaryDto = { sessionId: string, serverId: ServerId, serverName: string, status: ConnectionStatus, hasPendingAction: boolean, chatSessionId: string | null, mcp: McpSessionDto | null, };
+export type SessionSummaryDto = { sessionId: string, serverId: ServerId, serverName: string, status: ConnectionStatus, hasPendingAction: boolean, chatSessionId: string | null, mcp: McpSessionDto | null, capabilities: SessionCapabilitiesDto, };
 
 export type SftpEntriesProgress = { done: number, total: number | null, };
 
@@ -309,6 +313,8 @@ export type SftpTransferKind = "upload" | "download" | "delete" | "chmod" | "cho
 export type SftpTransferProgressPayload = { sessionId: string, transferId: string, bytesDone: number, totalBytes: number | null, folder: SftpFolderProgress | null, entries: SftpEntriesProgress | null, };
 
 export type SftpTransferStartedPayload = { sessionId: string, transferId: string, kind: SftpTransferKind, fileName: string, totalBytes: number | null, };
+
+export type ShellCapabilityDto = "available" | "unavailable" | "unknown";
 
 export type StagedRuleDto = { patterns: Array<SuggestionPatternDto>, scope: Scope, };
 
@@ -396,6 +402,7 @@ export type EventPayloads = {
   "note-update-suggested": NoteUpdateSuggestedPayload,
   "quit-requested": QuitRequestedPayload,
   "risk-assessment-updated": RiskAssessmentUpdatedPayload,
+  "session-capabilities-changed": SessionCapabilitiesChangedPayload,
   "sftp-transfer-finished": SftpTransferFinishedPayload,
   "sftp-transfer-progress": SftpTransferProgressPayload,
   "sftp-transfer-started": SftpTransferStartedPayload,

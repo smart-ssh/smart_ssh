@@ -293,7 +293,9 @@ impl SshTransport for RusshTransport {
             match channel.wait().await {
                 Some(russh::ChannelMsg::Success) => break,
                 Some(russh::ChannelMsg::Failure) => {
-                    return Err(SshError::ChannelError(
+                    // Same error as a refused shell request: without a
+                    // terminal the session has no usable shell (issue #1666).
+                    return Err(SshError::ShellUnavailable(
                         "Der Server hat die Terminal-Anfrage (PTY) abgelehnt (z. B. PermitTTY no)"
                             .to_string(),
                     ));

@@ -614,6 +614,7 @@
     "SSH_CHANNEL_ERROR": "通道错误",
     "SSH_SHELL_UNAVAILABLE": "服务器不为此登录提供交互式 shell。",
     "SSH_EXEC_UNAVAILABLE": "服务器不允许此登录运行命令。",
+    "SERVER_NO_USABLE_CHANNEL": "服务器不为此登录提供 shell、命令执行或文件传输。",
     "SSH_TIMEOUT": "服务器没有响应。请检查地址、端口和防火墙，然后重新连接。",
     "SSH_JUMP_HOST_CYCLE": "检测到跳板机链存在循环",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "无法解析凭据",
