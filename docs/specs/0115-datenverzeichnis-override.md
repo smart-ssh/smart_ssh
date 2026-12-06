@@ -35,6 +35,14 @@ Nicht Teil des Verzeichnisses: Einträge im Schlüsselbund des Betriebssystems; 
 
 Lässt sich das gewählte Verzeichnis nicht anlegen oder benutzen, erscheint das Startfehlerfenster mit Pfad und Quelle (Argument, Umgebungsvariable oder Zeigerdatei). Die App weicht nie auf das Standardverzeichnis aus und legt dort nichts an.
 
+### 4.1 Wer die Dateien ändern darf
+
+Ein Override gilt nur, wenn andere lokale Konten die Zeigerdatei und das Datenverzeichnis nicht verändern können; sonst erscheint dasselbe Startfehlerfenster (Ursache z. B. „the pointer file can be modified by other users“, „the data directory is not owned by you“), ohne Ausweichen auf das Standardverzeichnis.
+
+- **Zeigerdatei** (nur wenn der Override von ihr kommt): Unter Linux und macOS gehört sie dem aktuellen Benutzer oder root und ist weder für die Gruppe noch für alle beschreibbar. Ein symbolischer Link oder eine Datei, die keine reguläre Datei ist (z. B. eine benannte Pipe), wird abgelehnt. Unter Windows wird jeder Reparse-Punkt als Zeigerdatei abgelehnt (Symlink, Junction, auch Cloud-Platzhalter); Besitzer und Zugriffsliste werden an der geöffneten Datei geprüft. Sie gehört dem aktuellen Benutzer, den Administratoren, SYSTEM oder TrustedInstaller (ein erhöht gestarteter Prozess legt Dateien für die Administratoren an), und ihre Zugriffsliste darf Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous und INTERACTIVE kein Schreib-, Änderungs-, Lösch- oder Besitzrecht geben.
+- **Datenverzeichnis** (für jede Quelle: Argument, Umgebungsvariable, Zeigerdatei): Ein vorhandenes Verzeichnis gehört unter Linux und macOS dem aktuellen Benutzer und ist nicht für alle beschreibbar; unter Windows gehört es dem aktuellen Benutzer, den Administratoren, SYSTEM oder TrustedInstaller und es gilt dieselbe Zugriffslisten-Regel (auch Zugriffseinträge mit Bedingung oder Objektbezug zählen). Für die Gruppe beschreibbar ist erlaubt (Benutzergruppen mit umask 002); das Start-Log enthält dann eine Warnung. Legt die App das Verzeichnis selbst an, ist es unter Linux und macOS nur für den Benutzer zugänglich (Modus 0700; übergeordnete Ordner behalten ihren Modus), unter Windows hat es eine geschützte Zugriffsliste ohne geerbte Einträge, die nur dem aktuellen Benutzer Vollzugriff gibt (an neue Inhalte vererbt). Ein selbst angelegtes Verzeichnis wird danach wie ein vorhandenes geprüft.
+- Das Standardverzeichnis (ohne Override) wird nicht geprüft.
+
 ## 5. Anzeige
 
 - Mit einem Override zeigt die Titelzeile neben der Version „Daten: ~/Pfad“ (Home mit `~` gekürzt, voller Pfad als Tooltip). Ohne Override erscheint nichts.

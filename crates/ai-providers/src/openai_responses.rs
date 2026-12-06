@@ -34,7 +34,7 @@ use crate::common::frame_loop::{self, FrameHandler};
 use crate::common::max_tokens_retry::{
     retry_stream_with_overload, ConnectFn, RawEvent, RetryParams,
 };
-use crate::common::prompt_format::{message_content_text, role_str};
+use crate::common::prompt_format::{history_entry_text, role_label};
 use crate::error::{classify_provider_error, ProviderErrorInfo};
 use crate::fallback::fallback_system_prompt_addition;
 use crate::openai_common::{
@@ -111,12 +111,12 @@ impl OpenAiResponsesProvider {
             .history
             .iter()
             .map(|message| {
-                let parts = crate::content::message_parts(&message.content, message_content_text);
+                let parts = crate::content::message_parts(&message.content, history_entry_text);
                 // Issue #470: text-only keeps the plain string form;
                 // image/PDF attachments become `input_*` content parts.
                 let content =
                     crate::content::text_or_blocks(&parts, crate::content::responses_block);
-                json!({"role": role_str(message.role), "content": content})
+                json!({"role": role_label(message.role), "content": content})
             })
             .collect();
         let max_tokens = context

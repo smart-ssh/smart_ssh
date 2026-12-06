@@ -1,5 +1,6 @@
 use std::sync::OnceLock;
 
+use super::pattern::CompiledPattern;
 use super::types::Pattern;
 
 /// Fest codierte, über die öffentliche API nicht entfernbare Menge
@@ -72,9 +73,19 @@ pub(super) fn matching_entry(cmd: &str) -> Option<String> {
     // Alle Blacklist-Muster sind bereits in Kleinschreibung formuliert, daher
     // reicht es, `cmd` einmal hier zu lowercasen, um case-insensitives
     // Matching für Glob/Exact/Regex einheitlich zu erreichen.
+    static COMPILED: OnceLock<Vec<CompiledPattern>> = OnceLock::new();
+    let compiled =
+        COMPILED.get_or_init(|| hard_blacklist().iter().map(CompiledPattern::new).collect());
     let lower = cmd.to_lowercase();
     hard_blacklist()
         .iter()
-        .find(|pattern| pattern.matches(&lower))
-        .map(|pattern| pattern.display_text().to_string())
+        .zip(compiled)
+        .find(|(_, compiled)| compiled.matches(&lower))
+        .map(|(pattern, _)| pattern.display_text().to_string())
+}
+
+/// [`matching_entry`] of the first of `texts` that matches, e.g. the resolved
+/// forms of one segment (Issue #1208).
+pub(super) fn first_matching_entry(texts: &[String]) -> Option<String> {
+    texts.iter().find_map(|text| matching_entry(text))
 }

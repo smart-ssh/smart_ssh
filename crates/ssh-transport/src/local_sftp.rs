@@ -656,6 +656,30 @@ mod tests {
         assert!(home.path().join("dir").is_dir());
     }
 
+    /// Issue #1735: exclusive create does not follow a symlink at the name:
+    /// it fails and leaves the link and its target untouched.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_create_file_exclusive_does_not_follow_a_symlink() {
+        let home = tempfile::tempdir().unwrap();
+        let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
+        session.write_file("target.txt", b"payload").await.unwrap();
+        std::os::unix::fs::symlink(home.path().join("target.txt"), home.path().join("link"))
+            .unwrap();
+        std::os::unix::fs::symlink(home.path().join("missing"), home.path().join("dangling"))
+            .unwrap();
+        for name in ["link", "dangling"] {
+            let err = session.create_file_exclusive(name).await.unwrap_err();
+            assert_eq!(err.code(), "SSH_SFTP_ALREADY_EXISTS", "{name}");
+            assert!(home.path().join(name).is_symlink(), "{name}");
+        }
+        assert_eq!(
+            std::fs::read(home.path().join("target.txt")).unwrap(),
+            b"payload"
+        );
+        assert!(!home.path().join("missing").exists());
+    }
+
     /// Issue #10: write, read, stat, rename, create/remove dir and delete
     /// via relative paths act on files under home.
     #[tokio::test]

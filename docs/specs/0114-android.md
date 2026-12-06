@@ -39,6 +39,7 @@ Bezüge: Spec 0113 (Schmales Layout), Spec 0101 (Master-Passwort), Spec 0049 (Ti
 
 - Datenbank, Logs, Bearbeitungskopien und Downloads liegen im app-privaten Speicher der App; kein Pfad hängt vom Heimverzeichnis ab, ein fehlendes `HOME` verursacht keinen Absturz.
 - Für Übertragungen mit dem Auswahldialog legt die App eine Kopie im app-privaten Speicher an; sie wird nach der Übertragung bzw. dem Lesen wieder gelöscht.
+- Die App-Daten (Datenbank, Master-Passwort-Schlüsseldatei, Host-Keys, Einstellungen) sind vom System-Backup und von der Geräte-zu-Geräte-Übertragung ausgenommen. Zum Umzug auf ein neues Gerät dient der verschlüsselte Backup-Export (Spec 0109). Die App gibt keine Dateien aus ihrem Speicher an andere Apps frei.
 
 ## 4. Hintergrund
 

@@ -36,7 +36,7 @@ fn test_question_history_entry_is_rendered_with_numbered_labels() {
         multi_select: false,
     };
     assert_eq!(
-        message_content_text(&content),
+        history_entry_text(&content),
         "Which fix?\n1. Restart\n2. Reload"
     );
 }

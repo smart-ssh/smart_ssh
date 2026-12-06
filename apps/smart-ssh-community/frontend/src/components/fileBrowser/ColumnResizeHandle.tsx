@@ -1,19 +1,13 @@
 import { useDragResize } from "../../hooks/useDragResize";
 
-/** Spec 0053, Teil 1: Drag-Handle am rechten Rand eines Spaltenkopfs — die
- * Trefferfläche (`w-2`, per `-right-1` über die Spaltengrenze zentriert)
- * ist bewusst breiter als die sichtbare Trennlinie (`w-px`), damit sie
- * auch ohne Pixel-genaues Zielen zu treffen ist. `cursor-col-resize` /
- * `touch-none` (kein Scroll-Gestenkonflikt beim Ziehen) als der von der
- * Spec verlangte Hover-/Cursor-Hinweis.
- *
- * Spec-Reviewer-Fund (Spec 0053, Review dieses Schritts): kein
- * `role="separator"`/`aria-label` mehr — ein per Tastatur nicht
- * bedienbares, rein visuelles Maus-Element (die Spec verlangt
- * Tastaturbedienbarkeit ausdrücklich nicht) würde Screenreadern beim
- * Durchlaufen der Tabellenkopfzeile als benanntes, aber funktionsloses
- * Element angesagt — irreführend. `aria-hidden` ist hier die ehrlichere
- * Wahl; `data-testid` bleibt als reiner Test-Anker. */
+/** Spec 0053, Teil 1: drag handle on the right edge of a column header. The
+ * hit area (`w-2`, centred on the column border via `-right-1`) is wider than
+ * the visible divider (`w-px`) so it is easy to hit. `touch-none` avoids a
+ * scroll-gesture conflict while dragging. It is mouse-only (the spec does not
+ * require keyboard use), so it is `aria-hidden` instead of an unoperable
+ * named separator for screen readers; `data-testid` is a test anchor only.
+ * `onDrag` gets the delta since the last move, `onDragEnd` runs after a drag
+ * that actually moved (see `useDragResize`). */
 export function ColumnResizeHandle({
   testId,
   onDrag,

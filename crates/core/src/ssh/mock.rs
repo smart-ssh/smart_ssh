@@ -54,6 +54,20 @@ struct Inner {
     permission_denied_paths: HashSet<String>,
     /// Issue #625: bietet der simulierte Server `posix-rename@openssh.com` an?
     posix_rename: bool,
+    /// Issue #1714: paths whose chunked/ranged reads fail.
+    read_fails_for: HashSet<String>,
+    /// Issue #1714: `stat` size override per path (a file that is larger than
+    /// reported, like a grown log or an endless special file).
+    reported_sizes: HashMap<String, u64>,
+    /// Issue #1714: path -> number of `read_range` calls that still succeed.
+    read_range_budget: HashMap<String, usize>,
+    write_range_fails_containing: Option<String>,
+    /// Path -> (number of `read_range` calls served first, replacement
+    /// content, keep the old modification time): simulates the file being
+    /// replaced during a chunked read.
+    replace_after_reads: HashMap<String, (usize, Vec<u8>, bool)>,
+    /// Path -> number of `stat` calls that still succeed.
+    stat_budget: HashMap<String, usize>,
     /// Issue #625: Quellpfade, bei denen `rename` scheitern soll.
     rename_fails_for: HashSet<String>,
     /// Issue #625: Pfade, die `stat` als Ordner meldet.
@@ -89,6 +103,84 @@ impl MockSftpSession {
             .permission_denied_paths
             .insert(path.into());
         self
+    }
+
+    /// Issue #1714: `read_file_chunked` and `read_range` of `path` fail
+    /// with a permission error (`stat` and the file itself stay intact).
+    pub fn with_read_failure(self, path: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .read_fails_for
+            .insert(path.into());
+        self
+    }
+
+    /// Issue #1714: `stat` reports `size` for `path` regardless of its content.
+    pub fn with_reported_size(self, path: impl Into<String>, size: u64) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .reported_sizes
+            .insert(path.into(), size);
+        self
+    }
+
+    /// Issue #1714: a `write_range` to a path containing `needle` creates or
+    /// truncates the file (as a real server does) and then fails (e.g. ENOSPC).
+    pub fn with_write_range_failure_containing(self, needle: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner).write_range_fails_containing = Some(needle.into());
+        self
+    }
+
+    /// Issue #1714: after `n` successful `read_range` calls on `path`, the
+    /// next ones fail with a permission error.
+    pub fn with_read_failure_after(self, path: impl Into<String>, n: usize) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .read_range_budget
+            .insert(path.into(), n);
+        self
+    }
+
+    /// After `n` `read_range` calls on `path`, the file is replaced by
+    /// `content` (new modification time), as an atomic rename over it would.
+    pub fn with_replacement_after_reads(
+        self,
+        path: impl Into<String>,
+        n: usize,
+        content: impl Into<Vec<u8>>,
+    ) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .replace_after_reads
+            .insert(path.into(), (n, content.into(), false));
+        self
+    }
+
+    /// Like [`Self::with_replacement_after_reads`], but the modification time
+    /// stays as it was, so only the size can reveal the change.
+    pub fn with_same_mtime_replacement_after_reads(
+        self,
+        path: impl Into<String>,
+        n: usize,
+        content: impl Into<Vec<u8>>,
+    ) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .replace_after_reads
+            .insert(path.into(), (n, content.into(), true));
+        self
+    }
+
+    /// After `n` successful `stat` calls on `path`, further ones fail.
+    pub fn with_stat_failure_after(self, path: impl Into<String>, n: usize) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .stat_budget
+            .insert(path.into(), n);
+        self
+    }
+
+    /// All paths currently holding a file.
+    pub fn paths(&self) -> Vec<String> {
+        lock_tolerating_poison(&self.inner)
+            .files
+            .keys()
+            .cloned()
+            .collect()
     }
 
     /// Issue #625: der simulierte Server bietet `posix-rename@openssh.com` an.
@@ -239,6 +331,11 @@ impl SftpSession for MockSftpSession {
         let content = {
             let mut inner = lock_tolerating_poison(&self.inner);
             inner.calls.push(format!("read_file_chunked {path}"));
+            if inner.read_fails_for.contains(path) {
+                return Err(SshError::SftpPermissionDenied(format!(
+                    "read denied: {path}"
+                )));
+            }
             inner
                 .files
                 .get(path)
@@ -296,6 +393,40 @@ impl SftpSession for MockSftpSession {
     ) -> Result<Vec<u8>, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("read_range {path}"));
+        if let Some((remaining, _, _)) = inner.replace_after_reads.get_mut(path) {
+            if *remaining == 0 {
+                let (_, content, keep_mtime) =
+                    inner.replace_after_reads.remove(path).expect("present");
+                let modified = if keep_mtime {
+                    inner.files.get(path).and_then(|f| f.modified)
+                } else {
+                    Some(Utc::now() + chrono::Duration::seconds(5))
+                };
+                inner.files.insert(
+                    path.to_string(),
+                    MockFile {
+                        content,
+                        permissions: 0o644,
+                        modified,
+                    },
+                );
+            } else {
+                *remaining -= 1;
+            }
+        }
+        if let Some(budget) = inner.read_range_budget.get_mut(path) {
+            if *budget == 0 {
+                return Err(SshError::SftpPermissionDenied(format!(
+                    "read denied: {path}"
+                )));
+            }
+            *budget -= 1;
+        }
+        if inner.read_fails_for.contains(path) {
+            return Err(SshError::SftpPermissionDenied(format!(
+                "read denied: {path}"
+            )));
+        }
         let content = &inner
             .files
             .get(path)
@@ -332,6 +463,15 @@ impl SftpSession for MockSftpSession {
                 },
             );
         }
+        if inner
+            .write_range_fails_containing
+            .as_deref()
+            .is_some_and(|n| path.contains(n))
+        {
+            return Err(SshError::ChannelError(format!(
+                "no space left on device: {path}"
+            )));
+        }
         let file = inner
             .files
             .get_mut(path)
@@ -362,6 +502,12 @@ impl SftpSession for MockSftpSession {
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("stat {path}"));
+        if let Some(budget) = inner.stat_budget.get_mut(path) {
+            if *budget == 0 {
+                return Err(SshError::ChannelError(format!("stat failed: {path}")));
+            }
+            *budget -= 1;
+        }
         if inner.dirs.contains(path) {
             return Ok(RemoteEntry {
                 name: path.rsplit('/').next().unwrap_or(path).to_string(),
@@ -377,6 +523,7 @@ impl SftpSession for MockSftpSession {
                 is_symlink: false,
             });
         }
+        let reported = inner.reported_sizes.get(path).copied();
         inner
             .files
             .get(path)
@@ -384,7 +531,7 @@ impl SftpSession for MockSftpSession {
                 name: path.rsplit('/').next().unwrap_or(path).to_string(),
                 path: path.to_string(),
                 is_dir: false,
-                size: f.content.len() as u64,
+                size: reported.unwrap_or(f.content.len() as u64),
                 permissions: f.permissions,
                 modified: f.modified,
                 uid: None,

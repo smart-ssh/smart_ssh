@@ -5,7 +5,7 @@ import { onElevationAutoDisabled, onElevationRevokedByProfile } from "../../api/
 import { showToast } from "../../buses/toastBus";
 import type { ElevationResultDto, RunningOperationDto } from "../../api/types";
 
-/** Issue #622: asked before ending elevated rights (or changing the target
+/** Asked before ending elevated rights (or changing the target
  * user) while elevated operations still run. */
 export interface StopPrompt {
   operations: RunningOperationDto[];
@@ -40,9 +40,9 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
   const [otherUserDraft, setOtherUserDraft] = useState("root");
   const [elevationFailure, setElevationFailure] = useState<ElevationResultDto | null>(null);
   const [elevationWarning, setElevationWarning] = useState<string | null>(null);
-  // Issue #1192: the elevated channel logs on the server.
+  // The elevated channel logs on the server.
   const [serverLogging, setServerLogging] = useState(false);
-  // Issue #1195: sudo needed no password for the active channel.
+  // Sudo needed no password for the active channel.
   const [passwordless, setPasswordless] = useState(false);
   const [stopPrompt, setStopPrompt] = useState<StopPrompt | null>(null);
 
@@ -89,7 +89,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
     );
   }, [sessionId]);
 
-  // Issue #1193: the backend switched the channel off after inactivity. The
+  // The backend switched the channel off after inactivity. The
   // channel is already gone, so the mode ends like after a manual switch-off
   // (no disable call), and a persistent toast says why.
   const elevatedRef = useRef(false);
@@ -109,7 +109,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
     };
   }, [sessionId, t]);
 
-  // Issue #1194: saving the server profile with elevated rights turned off
+  // Saving the server profile with elevated rights turned off
   // revoked the channel in the backend; leave elevated mode with a toast.
   useEffect(() => {
     const unlisten = onElevationRevokedByProfile((event) => {
@@ -170,7 +170,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
     setElevationMenuOpen(false);
     setOtherUserOpen(false);
     if (elevated) {
-      // Issue #622: with running elevated operations the backend changes
+      // With running elevated operations the backend changes
       // nothing and lists them; the user confirms (or cancels) first.
       try {
         const result = await sftpElevationDisable(sessionId, false);
@@ -188,7 +188,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
     await enableElevation(targetUser);
   };
 
-  /** Issue #622: "End elevated rights" in the dialog — stops the listed
+  /** "End elevated rights" in the dialog — stops the listed
    * operations, then closes the channel. */
   const confirmStopPrompt = async () => {
     const prompt = stopPrompt;

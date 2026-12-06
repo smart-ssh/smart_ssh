@@ -35,7 +35,7 @@ use ssh_manager_core::sync::lock_tolerating_poison;
 
 use crate::events::EventEmitter;
 use crate::orchestration::{
-    seal_session_for_send, wait_for_ai_request_slot, wait_for_rate_limit_budget,
+    seal_for_compaction, wait_for_ai_request_slot, wait_for_rate_limit_budget,
 };
 use crate::second_opinion::{collect_side_call_text, SideCallEnd};
 use crate::session::Session;
@@ -741,7 +741,7 @@ async fn generate_rolling_summary(
     };
     // Issue #505/#833: compaction requests go through the same sealing entry
     // point, as the last step; a sealing failure means no summary.
-    let summary_context = match seal_session_for_send(session, session_id, summary_context).await {
+    let summary_context = match seal_for_compaction(session, session_id, summary_context).await {
         Ok(context) => context,
         Err(_) => return None,
     };
@@ -755,9 +755,9 @@ async fn generate_rolling_summary(
     )
     .await;
     let call = async {
-        // Issue #610: passive usage report (purpose `Other`).
+        let usage_purpose = summary_context.purpose();
         let (text, end) = collect_side_call_text(session.ai.provider.send(summary_context), |u| {
-            session.report_ai_usage(crate::ai_usage::AiUsagePurpose::Other, u)
+            session.report_ai_usage(usage_purpose.into(), u)
         })
         .await;
         match end {
@@ -824,7 +824,7 @@ fn round_truncation_placeholder(language: PromptLanguage, cut_rounds: usize) -> 
         // eingefügter Systemhinweis — dieselbe Kategorie wie
         // `CommandResult`/`ActionRejected` (beide ebenfalls `ActionResult`,
         // beide auf der Provider-Wire-Rolle "user" abgebildet, s.
-        // `ai_providers::role_str`). Vermeidet außerdem, dass eine
+        // `ai_providers::role_label`). Vermeidet außerdem, dass eine
         // Kompaktierung ausgerechnet die einzige verbleibende
         // `Role::User`-Nachricht entfernt, auf die z. B.
         // `orchestration::generate_session_title_on_disconnect`s
