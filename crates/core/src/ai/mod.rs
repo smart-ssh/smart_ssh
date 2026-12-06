@@ -40,6 +40,8 @@ mod tests;
 mod tests_issue270;
 #[cfg(test)]
 mod tests_netrc;
+#[cfg(test)]
+mod tests_provider_interaction;
 
 mod provider_interaction;
 pub use extension_content::{
