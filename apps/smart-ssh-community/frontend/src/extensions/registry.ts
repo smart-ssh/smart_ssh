@@ -1,7 +1,7 @@
 /** Extension registry (Spec 0038, section 4; cleaned up in Spec 0045): holds
  * contributions to settings, document actions, server form sections and
  * settings tabs, group form sections, Manage views, the session header, the
- * chat composer and the first-run notice, instead of hard-wiring them into the
+ * chat composer, AI provider kinds and the first-run notice, instead of hard-wiring them into the
  * app components. This lets another edition's binary add contributions without
  * forking the community frontend components (the counterpart of `Wiring` on the
  * Rust side, see `crates/app-shell/src/wiring.rs`).
@@ -411,7 +411,7 @@ export function listFirstRunNoticeExtensions(): FirstRunNoticeExtension[] {
 }
 
 // Server-/Gruppen-Formular-Abschnitte, Server-Einstellungs-Tabs,
-// Sitzungskopf-Einträge und Verwalten-Ansichten teilen sich
+// Sitzungskopf-Einträge, Verwalten-Ansichten und KI-Anbieter-Typen teilen sich
 // einen Benachrichtigungskanal (`subscribeFormSlots`, kompatibel mit
 // `useSyncExternalStore`), damit eine spätere Registrierung ohne Neuladen
 // erscheint. Die Schnappschüsse ändern sich nur bei einer Änderung.
@@ -440,7 +440,8 @@ function notifyFormSlotsChanged(): void {
 }
 
 /** Subscribes to changes of the server form sections, server settings tabs,
- * group form sections, session header items and Manage views; returns the unsubscribe function. */
+ * group form sections, session header items, Manage views and AI provider
+ * kinds; returns the unsubscribe function. */
 export function subscribeFormSlots(listener: () => void): () => void {
   formSlotListeners.add(listener);
   return () => {
