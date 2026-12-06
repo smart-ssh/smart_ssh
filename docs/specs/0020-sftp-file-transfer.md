@@ -45,16 +45,18 @@ Kommandos und Terminal (Spec 0005): kein zweiter Verbindungsaufbau, keine
 erneute Anmeldung, keine erneute Host-Key-Prüfung, auch nicht über eine
 Jump-Host-Kette. Es wird ausschließlich das SFTP-Protokoll verwendet, kein
 SCP; die Oberfläche verhält sich wie ein klassischer Transfer-Client.
-Bietet der Server kein SFTP-Subsystem, wird `sftp-server` über Exec gestartet;
-die Verbindung wird beim Verbinden geöffnet (Spec 0057 §10).
+Bietet der Server kein SFTP-Subsystem, wird `sftp-server` beim Verbinden und
+bei einer Wiederverbindung (nicht erhöht) über Exec gestartet (Spec 0057 §10).
+KI-Dateiaktionen starten nie einen Prozess auf dem Server.
 
 Angeboten werden: Verzeichnis auflisten, Datei lesen, Datei schreiben,
 Eintrag abfragen, löschen, umbenennen/verschieben, Ordner anlegen und
 Rechte setzen. Je Eintrag sind Name, Pfad, Typ, Größe, Rechte und
 Änderungszeit bekannt.
 
-Der Dateikanal einer Sitzung wird beim ersten Dateizugriff geöffnet und
-bleibt für die Dauer der Sitzung offen. Er gehört der Sitzung; kein Code
+Der Dateikanal einer Sitzung wird beim Verbinden geöffnet (nach einer
+Wiederverbindung sofort neu); gelingt das nicht, öffnet ihn der nächste
+Dateizugriff nur als SFTP-Subsystem. Er bleibt für die Dauer der Sitzung offen. Er gehört der Sitzung; kein Code
 außerhalb der Anwendungslogik kann ihn ersetzen (Spec 0085 A3).
 
 ## 4. KI-Zugriff: Aktionen und ihre Kontrolle

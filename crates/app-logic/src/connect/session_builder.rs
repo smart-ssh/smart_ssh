@@ -1,7 +1,8 @@
 //! Session assembly after a successful transport (issue #839).
 //!
 //! Everything that turns a connected transport into a [`Session`] without
-//! needing the Tauri runtime: the OS and root probes, the sudo password, the
+//! needing the Tauri runtime: the capability probes (command execution, OS,
+//! root, SFTP, shell), the sudo password, the
 //! redactor (with the extension's known secrets), the system prompt, the
 //! chat history and the `SessionParts` literal. What needs Tauri (the
 //! extension scope of the local pseudo-server, the prompt language, the
@@ -24,8 +25,8 @@ use ssh_manager_core::ssh::{ConnectionLossWatch, SshTransport};
 
 use persistence_sqlite::AiProviderConfig;
 
-use super::capability_probes;
 use crate::ai_usage::{AiUsageReporting, AiUsageSource};
+use crate::capability_probes;
 use crate::error::CommandError;
 use crate::session::{
     history_contains_untrusted_content, AiConfig, ChatPersistence, SafetyState, Session,

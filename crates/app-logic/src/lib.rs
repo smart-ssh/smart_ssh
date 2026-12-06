@@ -34,6 +34,7 @@ pub mod auth_prompter;
 pub mod auto_reconnect;
 pub mod background_keepalive;
 pub mod backup;
+pub(crate) mod capability_probes;
 pub mod chat_content_extension;
 pub mod chat_resync;
 pub mod compaction;

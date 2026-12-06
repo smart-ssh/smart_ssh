@@ -1,6 +1,5 @@
 //! What the server of a session offers: interactive shell, command
-//! execution, SFTP (issue #1666). Set once at connect (`connect::
-//! capability_probes`), refined while the session runs (the terminal opens or
+//! execution, SFTP (issue #1666). Set once at connect (`capability_probes`), refined while the session runs (the terminal opens or
 //! ends at once, SFTP is re-opened after a reconnect) and published through
 //! a watch channel so that a change is announced exactly once.
 
@@ -26,14 +25,18 @@ pub enum ShellCapability {
     Unknown,
 }
 
-/// The capabilities of a session. `exec == false` also means that the shell
-/// is unavailable and that elevated file access is off.
+/// The capabilities of a session. `exec == false` means that no shell is
+/// expected either (`shell` stays `Unknown` only for a server that offers
+/// neither SFTP nor a refusal of the shell) and that elevated file access is
+/// off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionCapabilities {
     pub shell: ShellCapability,
-    /// The server runs commands (`uname -a` answered within the time limit).
+    /// The server runs commands: the exec request was not refused, no probe
+    /// hung and `uname -a` did not end with exit 0 and no output.
     pub exec: bool,
-    /// The normal SFTP channel is open.
+    /// The normal SFTP channel is open (opened by the connect, the reconnect
+    /// or the lazy open of a file action; cleared when an open fails).
     pub sftp: bool,
     /// `sftp` runs over an exec channel because the subsystem is not offered.
     pub sftp_via_exec: bool,
@@ -168,10 +171,46 @@ impl super::Session {
     }
 
     /// Issue #1666: puts the SFTP channel opened during connect in place,
-    /// before the session is shared. Same rule as
-    /// [`NormalSftpGuard::install`]: only `app-logic` fills this channel.
+    /// before the session is shared — through the one fill point
+    /// [`NormalSftpGuard::install`] (Spec 0085, A3.2).
     pub(crate) async fn install_connect_sftp(&self, sftp: Box<dyn SftpSession>) {
-        *self.sftp.inner.lock().await = Some(sftp);
+        self.lock_sftp().await.install(sftp);
+    }
+
+    /// Issue #1666: opens the normal SFTP channel on the new transport of a
+    /// reconnect, the way the connect did (subsystem, else over exec), so a
+    /// server that only offers SFTP over exec keeps its file browser. Runs
+    /// from the reconnect and not lazily, because the lazy open serves AI
+    /// file actions and must not start a process on the server.
+    pub(super) async fn reopen_sftp_after_reconnect(&self) {
+        let exec = self.capabilities().exec;
+        let mut locks = self.locks();
+        let (mut guard, transport) = locks.sftp_then_transport_if_closed().await;
+        let Some(mut transport) = transport else {
+            return;
+        };
+        // The subsystem open has no time limit of its own; a hanging server
+        // must not hold the reconnect.
+        let opened = tokio::time::timeout(
+            crate::capability_probes::PROBE_TIMEOUT,
+            crate::sftp_open::open_sftp(&mut *transport, exec),
+        )
+        .await;
+        match opened {
+            Ok(Ok((sftp, via_exec))) => {
+                guard.install(sftp);
+                self.update_capabilities(|c| {
+                    c.sftp = true;
+                    c.sftp_via_exec = via_exec;
+                });
+            }
+            Ok(Err(_)) | Err(_) => {
+                self.update_capabilities(|c| {
+                    c.sftp = false;
+                    c.sftp_via_exec = false;
+                });
+            }
+        }
     }
 
     /// Issue #1666: what the server of this session offers.

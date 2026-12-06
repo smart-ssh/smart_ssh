@@ -94,7 +94,7 @@ Root: `apps/smart-ssh-community/frontend/src/`.
 | Database migrations | `crates/persistence-sqlite/migrations/` (`NNNN_name.sql`, consecutive); applied in `crates/persistence-sqlite/src/store.rs` |
 | Locale files | `apps/smart-ssh-community/frontend/src/locales/` (one folder per language); parity test `apps/smart-ssh-community/frontend/src/locales/localeKeyParity.test.ts` |
 | Backend → frontend events | `crates/app-logic/src/events.rs` — `emit_data_changed`, `emit_connection_status_changed`; listeners in `apps/smart-ssh-community/frontend/src/api/events.ts` |
-| Session capabilities (shell / exec / SFTP) and the connect-time probes | `crates/app-logic/src/session/capabilities.rs` — `SessionCapabilities`; `crates/app-logic/src/connect/capability_probes.rs` — probes; `crates/app-logic/src/sftp_open.rs` — `open_sftp` |
+| Session capabilities (shell / exec / SFTP) and the connect-time probes | `crates/app-logic/src/session/capabilities.rs` — `SessionCapabilities`; `crates/app-logic/src/capability_probes.rs` — probes; `crates/app-logic/src/sftp_open.rs` — `open_sftp` |
 | Session assembly after connect (probes, sudo password, redactor, history) | `crates/app-logic/src/connect/session_builder.rs` — `build_session`; Tauri-bound inputs resolved in `crates/app-shell/src/commands/connect/mod.rs` — `connect_session_with_progress` |
 | Host key decision during connect | `crates/app-logic/src/connect/host_key_flow.rs` — `resolve_pending_host_key`; Tauri side `crates/app-shell/src/commands/connect/transport.rs` — `establish_transport` |
 | DTOs sent to the frontend | `crates/app-logic/src/dto/` (`ServerDto` in `crates/app-logic/src/dto/server.rs`); TS side `apps/smart-ssh-community/frontend/src/api/types.ts` |

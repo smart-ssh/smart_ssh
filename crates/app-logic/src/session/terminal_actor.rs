@@ -45,13 +45,6 @@ pub fn spawn_terminal_actor_with_idle(
     session.capabilities.reset_input();
     let opened_at = tokio::time::Instant::now();
     tasks.spawn("terminal-actor", async move {
-        // `Some(reason)` löst am Ende ein `connection-status-changed`-Event
-        // aus, `None` unterdrückt es bewusst — das passiert nur, wenn der
-        // Sender absichtlich gedroppt wurde (`app_shell::commands::disconnect`
-        // hat `session.terminal` auf `None` gesetzt), und dieser Befehl hat
-        // das Event dafür bereits selbst gesendet. Ohne diese Unterscheidung
-        // gäbe es bei jedem expliziten `disconnect()` zwei Events statt
-        // eines (einmal vom Befehl, einmal vom hier endenden Aktor).
         // Issue #922: output chunks are collected and emitted as one event
         // after `TERMINAL_COALESCE_INTERVAL` or `TERMINAL_COALESCE_MAX_BYTES`;
         // order is kept and nothing is dropped.
@@ -59,9 +52,7 @@ pub fn spawn_terminal_actor_with_idle(
         let mut flush_at: Option<tokio::time::Instant> = None;
         // Issue #784: wake lock while the terminal has recent input/output.
         // Failures are logged inside the controller and never end the loop.
-        // Issue #1666: the shell ended at once on a live connection.
-        let mut shell_refused = false;
-        let disconnect_reason: Option<Option<String>> = loop {
+        let end: TerminalEnd = loop {
             tokio::select! {
                 read_result = shell.read() => {
                     match read_result {
@@ -78,12 +69,11 @@ pub fn spawn_terminal_actor_with_idle(
                         Ok(_) => {
                             // Empty chunk == EOF/close (see InteractiveShell doc).
                             if ended_at_once(&session, opened_at) && connection_alive(&session).await {
-                                shell_refused = true;
-                                break None;
+                                break TerminalEnd::ShellRefused;
                             }
-                            break Some(None);
+                            break TerminalEnd::ConnectionLost(None);
                         }
-                        Err(err) => break Some(Some(err.to_string())),
+                        Err(err) => break TerminalEnd::ConnectionLost(Some(err.to_string())),
                     }
                 }
                 _ = async { tokio::time::sleep_until(flush_at.unwrap_or_else(tokio::time::Instant::now)).await },
@@ -105,7 +95,7 @@ pub fn spawn_terminal_actor_with_idle(
                             // at, and the keystroke path is not touched.
                             session.note_user_input();
                             if let Err(err) = shell.write(&data).await {
-                                break Some(Some(err.to_string()));
+                                break TerminalEnd::ConnectionLost(Some(err.to_string()));
                             }
                         }
                         Some(TerminalCommand::Resize(size)) => {
@@ -118,7 +108,7 @@ pub fn spawn_terminal_actor_with_idle(
                                 eprintln!("terminal_resize fehlgeschlagen: {err}");
                             }
                         }
-                        None => break None, // absichtlich beendet, s. o.
+                        None => break TerminalEnd::Dropped,
                     }
                 }
             }
@@ -127,21 +117,37 @@ pub fn spawn_terminal_actor_with_idle(
         // Output read before the end is still shown.
         terminal_output::flush_terminal_output(emitter.as_ref(), session_id, &mut pending, &mut flush_at);
 
-        if shell_refused {
-            session.update_capabilities(|c| c.shell = ShellCapability::Unavailable);
-            *lock_tolerating_poison(&session.conn.terminal) = None;
-        }
-
-        if let Some(reason) = disconnect_reason {
-            // Spec 0017, Abschnitt 2: unerwarteter Verbindungsabbruch (nicht
-            // über den expliziten `disconnect()`-Befehl) muss sich auch in
-            // `list_sessions()` widerspiegeln, solange der Tab im Frontend
-            // noch offen ist — sonst zeigt eine wiederhergestellte Tab-Leiste
-            // (Abschnitt 2, "Backend ist maßgebliche Quelle") eine tote
-            // Session fälschlich als weiterhin verbunden an.
-            report_connection_lost(session_id, &session, emitter.as_ref(), reason).await;
-        }
+        let reason = match end {
+            TerminalEnd::Dropped => return,
+            TerminalEnd::ShellRefused => {
+                session.update_capabilities(|c| c.shell = ShellCapability::Unavailable);
+                *lock_tolerating_poison(&session.conn.terminal) = None;
+                return;
+            }
+            TerminalEnd::ConnectionLost(reason) => reason,
+        };
+        // Spec 0017, Abschnitt 2: unerwarteter Verbindungsabbruch (nicht
+        // über den expliziten `disconnect()`-Befehl) muss sich auch in
+        // `list_sessions()` widerspiegeln, solange der Tab im Frontend
+        // noch offen ist — sonst zeigt eine wiederhergestellte Tab-Leiste
+        // (Abschnitt 2, "Backend ist maßgebliche Quelle") eine tote
+        // Session fälschlich als weiterhin verbunden an.
+        report_connection_lost(session_id, &session, emitter.as_ref(), reason).await;
     });
+}
+
+/// How the terminal actor ended.
+enum TerminalEnd {
+    /// The command sender was dropped on purpose (`disconnect` emptied
+    /// `session.terminal` and already sent the status event itself); no
+    /// second event.
+    Dropped,
+    /// The shell ended at once on a live connection: the server offers no
+    /// usable shell (issue #1666). The connection stays up, no status event.
+    ShellRefused,
+    /// The shell ended or failed later: `connection-status-changed`, with
+    /// the error text if there was one.
+    ConnectionLost(Option<String>),
 }
 
 /// A shell that ends within this time of its opening, with no input sent to

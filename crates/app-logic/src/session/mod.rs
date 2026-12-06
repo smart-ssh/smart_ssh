@@ -147,10 +147,11 @@ pub enum TerminalCommand {
 
 /// Spec 0085, A3: der **normale** SFTP-Kanal einer Sitzung.
 ///
-/// Spec 0020, Abschnitt 3: lazy geöffnet (erst beim ersten
-/// `ReadRemoteFile`/`WriteRemoteFile`/Dateibrowser-Zugriff, s.
-/// [`crate::orchestration::ensure_sftp_open`]), danach für die Dauer der
-/// Session offengehalten statt pro Zugriff neu aufgebaut. `AsyncMutex` wie
+/// Spec 0020, Abschnitt 3: beim Verbinden geöffnet (Issue #1666; nach einem
+/// Reconnect sofort wieder) oder sonst lazy beim ersten
+/// `ReadRemoteFile`/`WriteRemoteFile`/Dateibrowser-Zugriff (s.
+/// [`crate::orchestration::ensure_sftp_open`], nur Subsystem), danach für
+/// die Dauer der Session offengehalten statt pro Zugriff neu aufgebaut. `AsyncMutex` wie
 /// `transport`/`context` (über `.await`-Punkte hinweg gehalten).
 ///
 /// **Eigener Typ mit privatem Inneren, und ein privates Feld an [`Session`]**
@@ -159,7 +160,8 @@ pub enum TerminalCommand {
 /// `app-logic` ihn setzen, ließe sich ein **erhöhter** Kanal hineinschieben —
 /// und KI und MCP liefen erhöht, entgegen Spec 0067 A. Befüllt wird er
 /// deshalb nur hier, aus dem Transport der Sitzung selbst
-/// ([`NormalSftpGuard::install`], einziger Aufrufer `ensure_sftp_open`);
+/// ([`NormalSftpGuard::install`]; Aufrufer: `ensure_sftp_open`, der Connect
+/// und der Reconnect);
 /// nach außen gibt [`Session::lock_sftp`] nur eine Referenz auf das
 /// Trait-Objekt heraus, und die lässt sich nicht ersetzen.
 #[derive(Default)]
@@ -180,7 +182,8 @@ impl NormalSftpGuard<'_> {
     /// am Typ der herausgegebenen Referenz, nicht bloß an der Sichtbarkeit
     /// des Felds.
     ///
-    /// `None`, solange niemand `ensure_sftp_open` aufgerufen hat.
+    /// `None`, solange der Kanal nicht geöffnet ist (Connect, Reconnect oder
+    /// `ensure_sftp_open`).
     pub fn sftp(&mut self) -> Option<&mut (dyn SftpSession + 'static)> {
         self.0.as_deref_mut()
     }
@@ -195,8 +198,8 @@ impl NormalSftpGuard<'_> {
     /// `expect("ensure_sftp_open lief erfolgreich durch")` — sechs Kopien
     /// derselben Invariante, die keiner der Aufrufer selbst garantieren
     /// kann. Garantieren kann sie nur dieser Typ: Befüllt wird der Kanal
-    /// ausschließlich über [`Self::install`], und keine Operation leert ihn
-    /// wieder (s. [`NormalSftpChannel`]). Genau deshalb steht der Hinweis
+    /// ausschließlich über [`Self::install`], und nur der Reconnect leert
+    /// ihn (um ihn gleich neu zu öffnen, s. [`NormalSftpChannel`]). Genau deshalb steht der Hinweis
     /// hier am Typ und nicht am Aufrufer — und genau deshalb endet ein
     /// künftiger Umbau, der den Kanal doch einmal leert, in einem sichtbaren
     /// Aktionsfehler im Chat statt in einem Panic mitten im Chat-Turn.
@@ -216,8 +219,8 @@ impl NormalSftpGuard<'_> {
     }
 
     /// Spec 0085, A3.2: Befüllt den Kanal. `pub(crate)` — nur `app-logic`
-    /// darf das, und dort nur `ensure_sftp_open` aus dem Transport **dieser**
-    /// Sitzung.
+    /// darf das, und dort nur `ensure_sftp_open`, der Connect und der
+    /// Reconnect, aus dem Transport **dieser** Sitzung.
     pub(crate) fn install(&mut self, sftp: Box<dyn SftpSession>) {
         *self.0 = Some(sftp);
     }
@@ -832,8 +835,9 @@ impl Session {
     /// Issue #355: replaces transport, normal SFTP channel and redactor of
     /// this session in place. Tab, session id, chat history, AI context,
     /// summary and system context parts stay untouched. The normal SFTP
-    /// channel is emptied (it belonged to the old transport) and reopens
-    /// lazily from the new one. Elevated state lives outside the session
+    /// channel is emptied (it belonged to the old transport) and reopened
+    /// from the new one at once, with the exec fallback of the connect
+    /// (issue #1666). Elevated state lives outside the session
     /// and is dropped by the caller.
     async fn replace_connection(
         &self,
@@ -846,6 +850,7 @@ impl Session {
         self.capabilities
             .set_loss_watch(transport.connection_loss_watch());
         self.transport.replace(transport).await;
+        self.reopen_sftp_after_reconnect().await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
         self.safety.sudo_password.replace(sudo_password);

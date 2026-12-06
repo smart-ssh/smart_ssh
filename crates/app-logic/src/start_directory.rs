@@ -145,7 +145,9 @@ pub struct TerminalStartDto {
 /// nach dem Start der Login-Shell die `cd`-Zeile ins PTY geschrieben wird
 /// (Issue-Entscheidung 1). Die Shell-Anfrage selbst bleibt unverändert.
 ///
-/// Scheitert nur, wenn die Shell sich nicht öffnen lässt — wie bisher. Ein
+/// Scheitert nur, wenn die Shell sich nicht öffnen lässt (oder schon als
+/// nicht verfügbar bekannt ist: dann ohne Versuch, issue #1666) — wie
+/// bisher. Der Ausgang wird in den Capabilities der Sitzung vermerkt. Ein
 /// fehlendes Startverzeichnis ist kein Fehler, sondern ein Hinweis im
 /// Ergebnis; scheitert das Schreiben der `cd`-Zeile, bleibt die Shell im
 /// Home und es wird nur protokolliert.

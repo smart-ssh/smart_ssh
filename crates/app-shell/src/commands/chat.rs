@@ -757,16 +757,6 @@ pub async fn disconnect(app: AppHandle, session_id: SessionId) -> CommandResult<
 
 // --- Spec 0017: Multi-Tab-Sessions -----------------------------------------
 
-/// Spec 0017, Abschnitt 2: maßgebliche Quelle dafür, welche Sessions
-/// tatsächlich offen sind — dient dem Wiederherstellen der Tab-Leiste beim
-/// Frontend-Neuladen (Dev-Modus/Hot-Reload), statt von einem leeren
-/// Frontend-State auszugehen. `server_name` wird hier (nicht in
-/// `SessionManager::snapshot`) aufgelöst, da `SessionManager` bewusst keinen
-/// `ProfileStore`-Zugriff hat (reines Session-Bookkeeping). Schlägt die
-/// Auflösung fehl (Server inzwischen gelöscht, während die Session noch
-/// offen ist), wird ein Platzhaltername verwendet statt den ganzen Aufruf
-/// mit `?` scheitern zu lassen — eine einzelne verwaiste Session soll nicht
-/// die gesamte Tab-Leisten-Wiederherstellung blockieren.
 /// Issue #1666: what the server of this session offers (shell, command
 /// execution, SFTP); changes arrive as `session-capabilities-changed`.
 #[tauri::command]
@@ -778,6 +768,16 @@ pub async fn session_capabilities(
     Ok(session.capabilities().into())
 }
 
+/// Spec 0017, Abschnitt 2: maßgebliche Quelle dafür, welche Sessions
+/// tatsächlich offen sind — dient dem Wiederherstellen der Tab-Leiste beim
+/// Frontend-Neuladen (Dev-Modus/Hot-Reload), statt von einem leeren
+/// Frontend-State auszugehen. `server_name` wird hier (nicht in
+/// `SessionManager::snapshot`) aufgelöst, da `SessionManager` bewusst keinen
+/// `ProfileStore`-Zugriff hat (reines Session-Bookkeeping). Schlägt die
+/// Auflösung fehl (Server inzwischen gelöscht, während die Session noch
+/// offen ist), wird ein Platzhaltername verwendet statt den ganzen Aufruf
+/// mit `?` scheitern zu lassen — eine einzelne verwaiste Session soll nicht
+/// die gesamte Tab-Leisten-Wiederherstellung blockieren.
 #[tauri::command]
 pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<SessionSummaryDto>> {
     let mut result = Vec::new();

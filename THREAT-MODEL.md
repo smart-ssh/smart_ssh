@@ -112,7 +112,8 @@ the proposed command or path text as is**, without redaction
   revokes a running channel at once. It only restricts; it never lifts a check.
 
 - **Connect-time capability probes (issue #1666).** Without an SFTP
-  subsystem the app starts a non-elevated `sftp-server` over exec; exec and
+  subsystem the connect and the reconnect start a non-elevated `sftp-server`
+  over exec (never an AI file action: its lazy open uses the subsystem only); exec and
   shell are probed once at connect with fixed, harmless text (no user or AI
   input, 10 s limit). Nothing is written to a probed shell channel, which is
   dropped at once.

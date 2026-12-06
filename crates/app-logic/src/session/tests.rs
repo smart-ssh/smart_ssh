@@ -544,6 +544,11 @@ async fn test_connection_watch_after_reconnect_covers_new_transport_only() {
     let id = Uuid::new_v4();
     let (old_tx, old_rx) = tokio::sync::watch::channel(None);
     spawn_connection_watch(id, &session, old_rx, emitter.clone(), &test_scope());
+    // The reconnect re-opens SFTP; this transport runs no command.
+    session.set_capabilities_for_tests(SessionCapabilities {
+        exec: false,
+        ..SessionCapabilities::ASSUMED
+    });
 
     *session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
     let claim = session.begin_reconnect().expect("claim");
@@ -1485,5 +1490,91 @@ mod shell_ends_at_once {
             .collect();
         assert_eq!(changed.len(), 1);
         assert_eq!(changed[0].1["capabilities"]["shell"], "unavailable");
+    }
+}
+
+/// Issue #1666: the reconnect opens the normal SFTP channel on the new
+/// transport at once, over exec if the subsystem is not offered.
+mod reconnect_reopens_sftp {
+    use super::*;
+
+    const SFTP_SERVER: &str = "/usr/lib/openssh/sftp-server";
+
+    struct ExecOnlySftp;
+    #[async_trait::async_trait]
+    impl SshTransport for ExecOnlySftp {
+        async fn execute(&mut self, _: &str) -> Result<CommandOutput, SshError> {
+            Ok(CommandOutput {
+                stdout: format!("{SFTP_SERVER}\n").into_bytes(),
+                stderr: Vec::new(),
+                exit_code: Some(0),
+                truncated: false,
+            })
+        }
+        async fn open_shell(&mut self, _: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+            unreachable!()
+        }
+        async fn open_sftp(
+            &mut self,
+        ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+            Err(SshError::ChannelError("subsystem refused".into()))
+        }
+        async fn open_sftp_via_exec(
+            &mut self,
+            command: &str,
+        ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+            assert_eq!(command, SFTP_SERVER);
+            Ok(Box::new(ssh_manager_core::ssh::mock::MockSftpSession::new()))
+        }
+        async fn disconnect(&mut self) -> Result<(), SshError> {
+            Ok(())
+        }
+    }
+
+    async fn reconnect(session: &Session) {
+        *session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
+        let claim = session.begin_reconnect().expect("claim");
+        claim
+            .succeed(
+                Box::new(ExecOnlySftp),
+                Box::new(DefaultOutputRedactor::new()),
+                false,
+                None,
+            )
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_reconnect_opens_sftp_over_exec_and_records_it() {
+        let session = dummy_session(ServerId::new());
+        reconnect(&session).await;
+        assert!(session.lock_sftp().await.is_open());
+        let caps = session.capabilities();
+        assert!(caps.sftp && caps.sftp_via_exec);
+    }
+
+    /// The lazy open (AI file actions) never starts a process: the subsystem
+    /// is refused here, so it fails and does not fall back to exec.
+    #[tokio::test]
+    async fn test_lazy_open_does_not_fall_back_to_exec() {
+        let session = dummy_session(ServerId::new());
+        session.transport.replace(Box::new(ExecOnlySftp)).await;
+        assert!(crate::orchestration::ensure_sftp_open(&session)
+            .await
+            .is_err());
+        assert!(!session.lock_sftp().await.is_open());
+    }
+
+    /// With exec off the reconnect does not try the fallback.
+    #[tokio::test]
+    async fn test_reconnect_without_exec_does_not_open_over_exec() {
+        let session = dummy_session(ServerId::new());
+        session.set_capabilities_for_tests(SessionCapabilities {
+            exec: false,
+            ..SessionCapabilities::ASSUMED
+        });
+        reconnect(&session).await;
+        assert!(!session.lock_sftp().await.is_open());
+        assert!(!session.capabilities().sftp);
     }
 }

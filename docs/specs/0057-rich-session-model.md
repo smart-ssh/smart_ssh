@@ -375,14 +375,18 @@ nicht neu vergeben.
 Beim Verbinden stellt die Sitzung fest, was der Server anbietet, und merkt es
 sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
 
-- **Exec** gilt als verfügbar, solange ein fester, harmloser Test (Frist 10 s)
-  nicht abgelehnt wird, nicht abläuft und etwas ausgibt. Ein sonstiger
+- **Exec** gilt als verfügbar, solange die festen, harmlosen Tests (Frist je
+  10 s) nicht abgelehnt werden, nicht ablaufen und der erste nicht mit Exit-Code
+  0 ohne jede Ausgabe endet. Endet er mit einem anderen Exit-Code, bleibt Exec
+  an (eingeschränkte Shell, lokales Terminal unter Windows). Ein sonstiger
   Kanalfehler schaltet Exec nicht ab.
 - **SFTP** wird beim Verbinden geöffnet: zuerst als SFTP-Subsystem, sonst über
   Exec (nicht erhöhter `sftp-server`). Ein Server ohne beides bietet keine
   Dateien; ohne Exec entfallen auch erhöhte Rechte für Dateien.
 - **Shell:** Kann der Server weder Exec noch SFTP, wird einmal geprüft, ob eine
-  Shell möglich ist. Ist auch sie nicht möglich, schlägt das Verbinden mit
+  Shell möglich ist; lehnt der Server die Shell oder das Terminal (PTY, etwa
+  `PermitTTY no`) ab, ist sie es nicht. Öffnet der Nutzer ein Terminal und der
+  Server lehnt es so ab, gilt die Shell ebenfalls als nicht verfügbar. Ist auch sie nicht möglich, schlägt das Verbinden mit
   einer klaren Meldung fehl (`SERVER_NO_USABLE_CHANNEL`). Bietet der Server
   SFTP, aber kein Exec, gilt die Shell als nicht verfügbar.
 - **Endet die Shell sofort** (innerhalb von 5 s, ohne dass der Nutzer etwas
