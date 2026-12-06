@@ -185,6 +185,16 @@ pub enum AiEvent {
         tool_name: String,
         reason: InvalidToolCallReason,
     },
+    /// Issue #1639 (Spec 0006): a notice the provider shows in the chat. A
+    /// later event with the same id updates the entry. Informational only,
+    /// like [`Self::WebActivity`]: no filter engine, no follow-up round, no
+    /// execution, never sent back to a provider. Untrusted text (Spec 0039).
+    ProviderActivity(super::ProviderActivity),
+    /// Issue #1639 (Spec 0006): the provider asks the user a yes/no-style
+    /// question while its answer streams. Not an `ActionProposed`: it never
+    /// reaches the filter engine. The answer goes back through
+    /// [`super::AiProvider::resolve_confirmation`].
+    ConfirmationRequested(super::ProviderConfirmation),
     Error(AiError),
 }
 
@@ -416,6 +426,11 @@ pub enum MessageContent {
     /// the content stays with the extension. Untrusted (Spec 0039/0110).
     /// Triggers no follow-up round by itself.
     Extension(super::ExtensionPart),
+    /// Issue #1639: a provider activity notice (always stored with
+    /// [`Role::Assistant`]), shown again after a reload. Display only: it is
+    /// dropped from every request (`reapply_redaction_for_send`) and triggers
+    /// no follow-up round. Texts are already redacted.
+    ProviderActivity(super::ProviderActivity),
     /// Issue #545: a clarifying question the AI asked with answer options
     /// (always stored with [`Role::Assistant`]). Texts are already redacted.
     /// Triggers no follow-up round; the answer arrives as a normal user

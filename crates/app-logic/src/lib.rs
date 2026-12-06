@@ -93,6 +93,8 @@ pub mod owner_names;
 /// `#[cfg(test)]`.
 #[cfg(any(test, feature = "test-support"))]
 pub mod policy;
+pub mod provider_confirmation;
+pub mod provider_events;
 pub mod quick_rules_batch;
 mod redact_for_server;
 pub mod rule_suggestions;

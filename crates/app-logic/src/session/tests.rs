@@ -82,6 +82,7 @@ fn dummy_session(server_id: ServerId) -> Session {
         redactor: SwappableRedactor::new(Box::new(DefaultOutputRedactor::new())),
         ai: crate::session::AiConfig {
             provider: Box::new(UnusedAiProvider),
+            provider_confirmations: Default::default(),
             provider_budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
             context: AsyncMutex::new(SessionContext {
                 system_context: String::new(),

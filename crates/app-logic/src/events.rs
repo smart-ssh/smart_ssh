@@ -36,7 +36,7 @@ pub trait EventEmitter: Send + Sync {
     fn action_approved(&self) {}
 }
 
-fn emit<T: Serialize>(emitter: &dyn EventEmitter, event: &str, payload: &T) {
+pub(crate) fn emit<T: Serialize>(emitter: &dyn EventEmitter, event: &str, payload: &T) {
     match serde_json::to_value(payload) {
         Ok(value) => emitter.emit_event(event, value),
         Err(err) => eprintln!("Event '{event}' nicht serialisierbar: {err}"),

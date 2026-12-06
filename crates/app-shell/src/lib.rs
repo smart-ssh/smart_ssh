@@ -744,6 +744,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             commands::respond_to_action,
             commands::cancel_running_command,
             commands::stop_auto_continuation,
+            commands::answer_provider_confirmation,
             commands::stop_auto_reconnect,
             commands::start_new_chat,
             commands::get_session_ai_provider,

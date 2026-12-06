@@ -640,6 +640,7 @@ mod tests {
 
     struct Inner {
         web_disabled: Arc<AtomicBool>,
+        resolved: Arc<Mutex<Vec<String>>>,
     }
     impl AiProvider for Inner {
         fn send(&self, _c: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>> {
@@ -650,6 +651,13 @@ mod tests {
         }
         fn last_request_id(&self) -> Option<uuid::Uuid> {
             Some(uuid::Uuid::nil())
+        }
+        fn resolve_confirmation(
+            &self,
+            request_id: &str,
+            _outcome: ssh_manager_core::ai::ConfirmationOutcome,
+        ) {
+            self.resolved.lock().unwrap().push(request_id.to_string());
         }
     }
 
@@ -664,6 +672,13 @@ mod tests {
         }
         fn last_request_id(&self) -> Option<uuid::Uuid> {
             self.0.last_request_id()
+        }
+        fn resolve_confirmation(
+            &self,
+            request_id: &str,
+            outcome: ssh_manager_core::ai::ConfirmationOutcome,
+        ) {
+            self.0.resolve_confirmation(request_id, outcome);
         }
     }
 
@@ -698,7 +713,10 @@ mod tests {
     #[test]
     fn test_no_decorator_returns_provider_unchanged() {
         let flag = Arc::new(AtomicBool::new(false));
-        let provider: Box<dyn AiProvider> = Box::new(Inner { web_disabled: flag });
+        let provider: Box<dyn AiProvider> = Box::new(Inner {
+            web_disabled: flag,
+            resolved: Arc::default(),
+        });
         let raw = &*provider as *const dyn AiProvider as *const ();
         let out = decorate_provider(&[], ProviderType::OpenAi, None, "m", provider);
         assert_eq!(&*out as *const dyn AiProvider as *const (), raw);
@@ -788,8 +806,10 @@ mod tests {
     #[test]
     fn test_forwarding_wrapper_keeps_web_research_and_request_id() {
         let flag = Arc::new(AtomicBool::new(false));
+        let resolved = Arc::new(Mutex::new(Vec::new()));
         let inner: Box<dyn AiProvider> = Box::new(Inner {
             web_disabled: flag.clone(),
+            resolved: resolved.clone(),
         });
         let log = Arc::new(Mutex::new(Vec::new()));
         let out = decorate_provider(
@@ -802,5 +822,7 @@ mod tests {
         out.disable_web_research();
         assert!(flag.load(Ordering::SeqCst));
         assert_eq!(out.last_request_id(), Some(uuid::Uuid::nil()));
+        out.resolve_confirmation("req", ssh_manager_core::ai::ConfirmationOutcome::Cancelled);
+        assert_eq!(*resolved.lock().unwrap(), vec!["req".to_string()]);
     }
 }

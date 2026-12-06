@@ -287,9 +287,14 @@ pub fn reapply_redaction_for_send(
 ) -> Vec<ChatMessage> {
     history
         .into_iter()
+        // Issue #1639: provider activity is display only, never model input.
+        .filter(|message| !matches!(message.content, MessageContent::ProviderActivity(_)))
         .map(|message| ChatMessage {
             role: message.role,
             content: match message.content {
+                // Unreachable after the filter above; kept as a pass-through so
+                // a future change of the filter cannot panic here.
+                other @ MessageContent::ProviderActivity(_) => other,
                 MessageContent::Text(text) => {
                     MessageContent::Text(redact_text_preserving_fence_markers(&text, redactor))
                 }
