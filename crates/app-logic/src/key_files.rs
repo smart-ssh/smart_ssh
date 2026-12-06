@@ -213,7 +213,7 @@ fn open_readable(path: &Path) -> std::io::Result<File> {
 /// fremden Datei. Damit lehnen wir Fälle ab, die `ssh` durchließe — nie
 /// umgekehrt.
 ///
-/// Die Dateiart prüft `probe` bereits eine Zeile vorher (`is_file`),
+/// Die Dateiart prüft `probe` bereits kurz vorher (`is_file`),
 /// ebenfalls auf dem Handle.
 ///
 /// Auf Windows entfällt die Prüfung, wie bei OpenSSH selbst.

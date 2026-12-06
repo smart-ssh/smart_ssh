@@ -1,7 +1,5 @@
-//! Leaf module (Issue #868): identifiers shared by `dto`, `state` and
-//! `events` without making them depend on each other. `state` re-exports
-//! [`SessionId`] and [`ActionId`], so the old paths `crate::state::SessionId`
-//! and `crate::state::ActionId` keep working.
+//! Leaf module: identifiers shared by `dto`, `state` and `events` without
+//! making them depend on each other.
 
 use uuid::Uuid;
 

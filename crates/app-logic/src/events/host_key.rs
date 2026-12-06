@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use super::{emit, EventEmitter};
 use crate::event_names as names;
-use crate::state::SessionId;
+use crate::ids::SessionId;
 
 /// Why the host key needs a decision: first contact or a changed key.
 #[derive(Debug, Clone, Copy, Serialize)]

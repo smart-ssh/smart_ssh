@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use super::{emit, EventEmitter};
 use crate::event_names as names;
-use crate::state::SessionId;
+use crate::ids::SessionId;
 
 /// Payload of `connect-warnings`.
 #[derive(Debug, Clone, Serialize)]

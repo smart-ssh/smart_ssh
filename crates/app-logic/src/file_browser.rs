@@ -1,4 +1,5 @@
-//! Remote directory listings and the SFTP I/O behind the file browser.
+//! Remote directory entries for the file browser: the DTO, permission
+//! formatting, sorting, and symlink resolution (the only SFTP I/O here).
 
 use serde::Serialize;
 

@@ -101,9 +101,13 @@ impl GrantSnapshot {
     /// Same contract as [`LocalPathGrants::check`]: canonicalises, then
     /// compares. A path that does not resolve is not granted.
     pub fn check(&self, requested: &Path) -> Result<GrantedLocalPath, CommandError> {
-        std::fs::canonicalize(requested)
-            .ok()
-            .and_then(|canonical| decide(canonical, &self.roots, self.edit_session_dir.as_deref()))
+        let canonical = std::fs::canonicalize(requested).map_err(|_| local_path_not_granted())?;
+        self.check_canonical(canonical)
+    }
+
+    /// The comparison step of [`Self::check`], for a path that already resolved.
+    fn check_canonical(&self, canonical: PathBuf) -> Result<GrantedLocalPath, CommandError> {
+        decide(canonical, &self.roots, self.edit_session_dir.as_deref())
             .ok_or_else(local_path_not_granted)
     }
 }
@@ -172,8 +176,11 @@ impl LocalPathGrants {
         requested: &Path,
         edit_session_dir: Option<&Path>,
     ) -> Result<GrantedLocalPath, CommandError> {
+        // A path that does not resolve (missing file, broken link) is not
+        // granted — there is nothing to compare, and nothing to log.
+        let canonical = std::fs::canonicalize(requested).map_err(|_| local_path_not_granted())?;
         self.snapshot(session_id, edit_session_dir)
-            .check(requested)
+            .check_canonical(canonical)
             .inspect_err(|_| {
                 tracing::warn!(
                     session_id = %session_id,

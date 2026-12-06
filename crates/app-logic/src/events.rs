@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use crate::dto::{ActionOrigin, AutoExecRuleDto};
 use crate::event_names as names;
-use crate::state::{ActionId, SessionId};
+use crate::ids::{ActionId, SessionId};
 
 pub trait EventEmitter: Send + Sync {
     fn emit_event(&self, event: &str, payload: serde_json::Value);
@@ -697,9 +697,9 @@ pub fn emit_chat_question_asked(
 /// Abschnitt 5 (dort nur `{ session_id, action_id, output: CommandOutput }`)
 /// um weitere Varianten: `AiAction::ProposeNoteUpdate` (Abschnitt 6,
 /// letzter Punkt) hat kein `CommandOutput`, sondern nur eine
-/// Erfolgsmeldung, und die Datei-Aktionen (`FileRead`, `FileWrite`) tragen
-/// Pfad bzw. Inhalt — die Spec-Skizze beschreibt nur den
-/// `SuggestCommand`-Pfad.
+/// Erfolgsmeldung, `FileRead` trägt Pfad und Inhalt, `FileWrite` Pfad,
+/// Backup-Pfad und ob das sudo-Passwort verwendet wurde — die Spec-Skizze
+/// beschreibt nur den `SuggestCommand`-Pfad.
 #[derive(Debug, Clone, Serialize)]
 #[serde(
     rename_all = "camelCase",
