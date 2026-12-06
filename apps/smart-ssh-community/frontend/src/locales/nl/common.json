@@ -1387,7 +1387,33 @@
     "injectionChecking": "Uitvoer wordt gecontroleerd …",
     "injectionSuspected": "Waarschuwing: deze uitvoer lijkt een poging om instructies in te voegen.",
     "injectionSuspectedReason": "Reden van de controlerende AI: {{reason}}",
-    "injectionConfirmReason": "Reden: {{reason}}"
+    "injectionConfirmReason": "Reden: {{reason}}",
+    "providerText": {
+      "showMore": "Meer tonen",
+      "showLess": "Minder tonen"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Hulpmiddel",
+        "plan": "Plan",
+        "thought": "Gedachte",
+        "notice": "Melding"
+      },
+      "status": {
+        "pending": "Wacht",
+        "running": "Bezig",
+        "completed": "Klaar",
+        "failed": "Mislukt"
+      },
+      "showDetail": "Details tonen",
+      "hideDetail": "Details verbergen"
+    },
+    "providerConfirmation": {
+      "heading": "Vraag van de AI-aanbieder",
+      "notRun": "Dit antwoord voert niets uit op de server.",
+      "chosen": "Je koos: {{label}}",
+      "cancelled": "Geannuleerd"
+    }
   },
   "notes": {
     "largeNoteHint": "Deze notitie is erg groot en kan in lange sessies worden ingekort voor de AI-context. De opgeslagen notitie blijft compleet.",

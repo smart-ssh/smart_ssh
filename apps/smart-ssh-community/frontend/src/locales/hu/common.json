@@ -1387,7 +1387,33 @@
     "injectionChecking": "Kimenet ellenőrzése …",
     "injectionSuspected": "Figyelem: ez a kimenet utasítások beinjektálására tett kísérletnek tűnik.",
     "injectionSuspectedReason": "Az ellenőrző MI indoklása: {{reason}}",
-    "injectionConfirmReason": "Indok: {{reason}}"
+    "injectionConfirmReason": "Indok: {{reason}}",
+    "providerText": {
+      "showMore": "Több megjelenítése",
+      "showLess": "Kevesebb megjelenítése"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Eszköz",
+        "plan": "Terv",
+        "thought": "Gondolat",
+        "notice": "Értesítés"
+      },
+      "status": {
+        "pending": "Várakozik",
+        "running": "Fut",
+        "completed": "Kész",
+        "failed": "Sikertelen"
+      },
+      "showDetail": "Részletek megjelenítése",
+      "hideDetail": "Részletek elrejtése"
+    },
+    "providerConfirmation": {
+      "heading": "Az AI-szolgáltató kérdése",
+      "notRun": "Ez a válasz nem futtat semmit a szerveren.",
+      "chosen": "Ezt választottad: {{label}}",
+      "cancelled": "Megszakítva"
+    }
   },
   "notes": {
     "largeNoteHint": "Ez a jegyzet nagyon nagy, ezért hosszú munkamenetekben lerövidülhet az AI-kontextusban. A mentett jegyzet teljes marad.",

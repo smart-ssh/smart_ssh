@@ -88,6 +88,11 @@ impl crate::session::Session {
         self.ai.provider_confirmations.is_open(request_id)
     }
 
+    /// Request ids of the provider confirmations that are still open.
+    pub fn open_provider_confirmation_ids(&self) -> Vec<String> {
+        self.ai.provider_confirmations.open_ids()
+    }
+
     /// Registers an open provider confirmation; `false` when its id is
     /// already open.
     pub(crate) fn register_provider_confirmation(

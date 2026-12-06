@@ -1411,7 +1411,33 @@
     "injectionChecking": "Sprawdzanie wyniku …",
     "injectionSuspected": "Ostrzeżenie: ten wynik wygląda na próbę wstrzyknięcia instrukcji.",
     "injectionSuspectedReason": "Powód podany przez sprawdzające AI: {{reason}}",
-    "injectionConfirmReason": "Powód: {{reason}}"
+    "injectionConfirmReason": "Powód: {{reason}}",
+    "providerText": {
+      "showMore": "Pokaż więcej",
+      "showLess": "Pokaż mniej"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Narzędzie",
+        "plan": "Plan",
+        "thought": "Myśl",
+        "notice": "Powiadomienie"
+      },
+      "status": {
+        "pending": "Oczekuje",
+        "running": "W toku",
+        "completed": "Gotowe",
+        "failed": "Niepowodzenie"
+      },
+      "showDetail": "Pokaż szczegóły",
+      "hideDetail": "Ukryj szczegóły"
+    },
+    "providerConfirmation": {
+      "heading": "Pytanie dostawcy AI",
+      "notRun": "Ta odpowiedź nic nie uruchamia na serwerze.",
+      "chosen": "Wybrano: {{label}}",
+      "cancelled": "Anulowano"
+    }
   },
   "notes": {
     "largeNoteHint": "Ta notatka jest bardzo duża i w długich sesjach może zostać skrócona w kontekście AI. Zapisana notatka pozostaje kompletna.",

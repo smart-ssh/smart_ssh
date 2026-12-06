@@ -1,5 +1,5 @@
 import { type ComposerAttachment } from "../../extensions/registry";
-import type { ActionOrigin, ActionResultPayload, AiAction, AutoExecRule, Decision, RiskAssessment, WebActivityDto, QuestionOption } from "../../api/types";
+import type { ActionOrigin, ActionResultPayload, AiAction, AutoExecRule, Decision, RiskAssessment, WebActivityDto, QuestionOption, ProviderActivityDto, ProviderConfirmationOptionDto } from "../../api/types";
 import type { TranslateFn } from "../../i18nTypes";
 
 /** One entry of the chat transcript; `type` selects the card that renders it. */
@@ -160,6 +160,24 @@ export type ChatItem =
   // (`chat-web-activity`) und aus einer fortgesetzten Historie gleich
   // dargestellt.
   | { type: "webActivity"; id: string; activity: WebActivityDto; activityId?: string }
+  // Issue #1641 (Spec 0006 §5b): an activity notice of the AI provider; the
+  // item id is `provider-activity:<activity.id>`, so a later notice with the
+  // same activity id replaces it.
+  | { type: "providerActivity"; id: string; activity: ProviderActivityDto }
+  // Issue #1641: a question the AI provider asks. Not an action proposal:
+  // answering never runs anything on a server.
+  | {
+      type: "providerConfirmation";
+      id: string;
+      requestId: string;
+      title: string;
+      detail: string | null;
+      options: ProviderConfirmationOptionDto[];
+      /** `open` until answered (here or by `settled`), `cancelled` when the
+       * backend closed it without an answer (counts as rejected). */
+      status: "open" | "answered" | "cancelled";
+      chosenOptionId: string | null;
+    }
   // Issue #471 (Spec 0110, §5): Anhänge einer fortgesetzten Nutzer-Nachricht.
   | {
       type: "historyAttachments";

@@ -67,4 +67,23 @@ describe("TransferList rows", () => {
     fireEvent.click(screen.getByRole("button", { name: L("fileBrowser.transferCancel") }));
     expect(sftpCancelTransfer).toHaveBeenCalledWith("s1", "t1");
   });
+
+  it("shows a count-kind running row with a progress bar from entries", () => {
+    renderList([transfer({ kind: "delete", totalBytes: null, entries: { done: 2, total: 8 } })]);
+    const bar = screen.getByRole("progressbar", { name: "a.txt" });
+    expect(bar).toHaveAttribute("aria-valuenow", "2");
+    expect(bar).toHaveAttribute("aria-valuemax", "8");
+    expect(screen.getByText(L("fileBrowser.entriesProgress", { done: 2, total: 8 }))).toBeInTheDocument();
+  });
+
+  it("shows no bar for a count-kind row with unknown total", () => {
+    renderList([transfer({ kind: "chmod", totalBytes: null, entries: { done: 4, total: null } })]);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getByText("4")).toBeInTheDocument();
+  });
+
+  it("shows the entries-changed suffix on a failed transfer", () => {
+    renderList([transfer({ kind: "chown", error: "denied", entriesDone: 5 })]);
+    expect(screen.getByText(`a.txt: denied — ${L("fileBrowser.entriesChanged", { count: 5 })}`)).toBeInTheDocument();
+  });
 });

@@ -144,8 +144,24 @@ Regeln:
   unbekannter Kennung wird ignoriert.
 - Nebenaufrufe (Titel, Zusammenfassung, Notiz-Vorschlag, Zweitmeinung) zeigen
   keine Rückfragen; sie gelten als abgebrochen.
-- Die Anzeige im Chat folgt mit einer eigenen Änderung; bis dahin werden
-  Hinweise und Rückfragen nur gespeichert bzw. von der Oberfläche übergangen.
+- **Anzeige im Chat:**
+  - Ein Aktivitätshinweis ist eine kompakte Zeile mit einem Symbol je Art
+    (Werkzeug, Plan, Gedanke, Hinweis), dem Titel und dem Status; der
+    Detailtext ist eingeklappt und lässt sich aufklappen. Ein späterer Hinweis
+    mit derselben Kennung ändert die Zeile an Ort und Stelle. Nach dem
+    Neuladen eines gespeicherten Chats sind die Zeilen wieder da.
+  - Eine Rückfrage erscheint als eigene Karte im Chat (Überschrift „Frage des
+    KI-Anbieters“, ausdrücklich nicht die Bestätigung eines Befehls) mit Titel,
+    Detailtext und einer Schaltfläche je Antwort; die Ablehnen-Antwort hat den
+    Anfangsfokus, alle Schaltflächen sind per Tab erreichbar. Ein Klick sendet
+    die Antwort an den Anbieter; danach zeigt die Karte die Wahl und ist nicht
+    mehr bedienbar. Eine abgebrochene Rückfrage zeigt „Abgebrochen“ ohne
+    Schaltflächen. Schlägt das Senden fehl, erscheint eine Fehlermeldung und die
+    Karte bleibt bedienbar.
+  - Solange eine Rückfrage offen ist, verhält sich die Eingabe wie bei einer
+    offenen Befehlsbestätigung („Neuer Chat“ ist gesperrt).
+  - Alle Texte erscheinen nur als Klartext (keine Markdown-Links, kein HTML);
+    lange Texte sind eingeklappt.
 - Die mitgelieferten Anbieter melden keines von beidem; ihr Verhalten bleibt
   unverändert.
 

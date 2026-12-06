@@ -101,6 +101,11 @@ export type {
   UnusableReasonDto,
   UnusableServerDto,
   VerdictReasonDto,
+  ProviderActivityDto,
+  ProviderActivityKindDto,
+  ProviderActivityStatusDto,
+  ProviderConfirmationOptionDto,
+  ProviderConfirmationOptionKindDto,
   WebActivityDto,
   WebActivityKindDto,
   WebSourceDto,
@@ -177,6 +182,9 @@ export type {
   ChatQuestionAskedPayload,
   ChatSessionChangedPayload,
   ChatTextDeltaPayload,
+  ChatProviderActivityPayload,
+  ChatProviderConfirmationPayload,
+  ChatProviderConfirmationSettledPayload,
   ChatWebActivityPayload,
   AuthPromptEndReason,
   AuthPromptEndedPayload,
@@ -226,6 +234,9 @@ import type {
   ChatErrorPayload,
   ChatInjectionCheckPayload,
   ChatQuestionAskedPayload,
+  ChatProviderActivityPayload,
+  ChatProviderConfirmationPayload,
+  ChatProviderConfirmationSettledPayload,
   ChatSessionChangedPayload,
   ChatTextDeltaPayload,
   ChatWebActivityPayload,
@@ -281,6 +292,9 @@ export type ChatResponseTruncatedEvent = SessionOnlyPayload;
 export type ChatContextUsageEvent = ChatContextUsagePayload;
 export type ChatContextCompactedEvent = SessionOnlyPayload;
 export type ChatWebActivityEvent = ChatWebActivityPayload;
+export type ChatProviderActivityEvent = ChatProviderActivityPayload;
+export type ChatProviderConfirmationEvent = ChatProviderConfirmationPayload;
+export type ChatProviderConfirmationSettledEvent = ChatProviderConfirmationSettledPayload;
 export type ChatResponseEmptyEvent = SessionOnlyPayload;
 export type ChatResponseRefusedEvent = SessionOnlyPayload;
 export type ChatWebResearchUnavailableEvent = SessionOnlyPayload;

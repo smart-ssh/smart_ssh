@@ -1375,7 +1375,33 @@
     "injectionChecking": "出力を確認中 …",
     "injectionSuspected": "警告：この出力は指示を注入しようとする試みに見えます。",
     "injectionSuspectedReason": "確認したAIが示した理由：{{reason}}",
-    "injectionConfirmReason": "理由：{{reason}}"
+    "injectionConfirmReason": "理由：{{reason}}",
+    "providerText": {
+      "showMore": "もっと見る",
+      "showLess": "表示を減らす"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "ツール",
+        "plan": "計画",
+        "thought": "思考",
+        "notice": "お知らせ"
+      },
+      "status": {
+        "pending": "待機中",
+        "running": "実行中",
+        "completed": "完了",
+        "failed": "失敗"
+      },
+      "showDetail": "詳細を表示",
+      "hideDetail": "詳細を隠す"
+    },
+    "providerConfirmation": {
+      "heading": "AIプロバイダーからの質問",
+      "notRun": "この回答でサーバー上では何も実行されません。",
+      "chosen": "選択: {{label}}",
+      "cancelled": "キャンセル済み"
+    }
   },
   "notes": {
     "largeNoteHint": "このメモは非常に大きいため、長いセッションではAIのコンテキスト用に短縮されることがあります。保存されたメモは完全なまま残ります。",

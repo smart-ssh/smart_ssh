@@ -398,8 +398,9 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     // An open session: empty history, a terminal that echoes nothing, an
     // empty home directory in the file browser.
     send_chat_message: () => null,
+    answer_provider_confirmation: () => null,
     get_chat_history: () => [],
-    get_chat_resync: () => ({ history: [], pendingProposal: null }),
+    get_chat_resync: () => ({ history: [], pendingProposal: null, openProviderRequests: [] }),
     list_prompt_history: () => [],
     open_terminal: () => ({ missingDirectory: null }),
     terminal_resize: () => null,
