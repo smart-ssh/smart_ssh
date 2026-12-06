@@ -1,30 +1,23 @@
 //! Gemeinsame Test-Infrastruktur für alle Testmodule dieser Crate,
 //! `#[cfg(test)]`-only.
 //!
-//! Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): `request_logging.rs`
-//! und `discovery.rs` installierten ursprünglich **je einen eigenen**
-//! globalen `tracing`-Test-Subscriber (`set_global_default`). Das schlägt
-//! fehl, sobald beide Testmodule im selben Testbinary (hier: derselben
-//! `ai_providers`-Lib-Testsuite) laufen — `set_global_default` gewinnt nur
-//! beim ersten Aufruf im Prozess, jeder weitere schlägt still fehl
-//! (`let _ =`), und je nachdem, welches Testmodul zuerst dran ist, schreiben
-//! die *anderen* Tests dann in den falschen Thread-lokalen Puffer und sehen
-//! nie ihre eigenen Log-Zeilen. Deshalb hier **eine** einzige, von allen
-//! Testmodulen dieser Crate geteilte Instanz ([`install_test_subscriber_once`]
-//! unten).
+//! `request_logging.rs` und `discovery.rs` teilen **einen** globalen
+//! `tracing`-Test-Subscriber (`set_global_default`). Zwei getrennte
+//! Installationen scheitern, sobald beide Testmodule im selben Testbinary
+//! (derselben `ai_providers`-Lib-Testsuite) laufen: `set_global_default`
+//! gewinnt nur beim ersten Aufruf im Prozess, jeder weitere schlägt still
+//! fehl (`let _ =`), und die *anderen* Tests schreiben dann in den falschen
+//! Thread-lokalen Puffer und sehen nie ihre eigenen Log-Zeilen. Deshalb gibt
+//! es hier **eine** von allen Testmodulen geteilte Instanz
+//! ([`install_test_subscriber_once`] unten).
 //!
-//! Spec 0086, A4.2: Hier stand zusätzlich ein Verweis auf eine gleichnamige
-//! Funktion in `app-shell`. Die gibt es dort nicht — sie liegt in dieser
-//! Datei, der Verweis zeigte also auf sich selbst.
-//!
-//! Das heutige Ziel ist `app_logic::test_support::log_capture`: dort steht
-//! unter **„Warum global statt `with_default`"** die Begründung, die der
-//! alte Verweis mitnahm — `tracing-core` cacht das Callsite-Interesse
-//! prozessweit, ein `with_default` auf einem anderen Thread gewinnt das
-//! Wettrennen nicht zuverlässig zurück. Sie gilt für den Subscriber hier
-//! genauso. Wer das Muster ein drittes Mal sehen will:
-//! `ssh_manager_core::filter::tests` (Spec 0077, T-A10) hält den
-//! ERROR-Mitschnitt ebenso.
+//! Warum global statt `with_default`: `tracing-core` cacht das
+//! Callsite-Interesse prozessweit, ein `with_default` auf einem anderen
+//! Thread gewinnt das Wettrennen nicht zuverlässig zurück (ausführlich in
+//! `app_logic::test_support::log_capture`, Abschnitt „Warum global statt
+//! `with_default`"). Dasselbe Muster nutzt
+//! `ssh_manager_core::filter::tests` (Spec 0077, T-A10) für den
+//! ERROR-Mitschnitt.
 
 thread_local! {
     static TEST_LOG_BUFFER: std::cell::RefCell<Vec<u8>> =

@@ -57,8 +57,8 @@ struct State<F> {
 }
 
 /// Runs `make()` and repeats it on pre-output overload (see module docs).
-/// `span` carries provider/model/request id so that every log line of the
-/// request inherits them; it is entered on each poll.
+/// `span` is entered on each poll, so every log line of the request inherits
+/// its fields. `request_id` tags the retry log lines of this loop.
 pub(crate) fn with_overload_retry<F>(
     span: tracing::Span,
     request_id: uuid::Uuid,
