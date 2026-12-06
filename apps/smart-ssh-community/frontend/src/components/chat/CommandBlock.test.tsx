@@ -291,4 +291,35 @@ describe("CommandBlock", () => {
       `Header text\n${CHAIN}\nMiddle\n${CHAIN}\nFooter`,
     );
   });
+  it.each([
+    ["formatted card first", true],
+    ["card without a layout first", false],
+  ])("copies the original and the plain command without a prompt across mixed cards (%s)", async (_name, formattedFirst) => {
+    vi.mocked(commandDisplayLayout).mockImplementation(async (c: string) => (c === CHAIN ? CHAIN_LINES : null));
+    // jsdom has no Tailwind: give `select-none` its rule so the prompt is unselectable.
+    const style = document.createElement("style");
+    style.textContent = ".select-none { user-select: none; -webkit-user-select: none; }";
+    document.head.appendChild(style);
+    const cards = formattedFirst ? [CHAIN, "uptime -p"] : ["uptime -p", CHAIN];
+    const { container } = render(
+      <div>
+        {cards.map((c) => (
+          <CommandBlock key={c} command={c} struck={false} />
+        ))}
+      </div>,
+    );
+    await waitFor(() => expect(screen.getByText("echo a;")).toBeInTheDocument());
+    const range = document.createRange();
+    range.selectNodeContents(container.firstElementChild!);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    const setData = vi.fn();
+    let notPrevented = true;
+    await act(async () => {
+      notPrevented = fireEvent.copy(container.querySelector("code")!, { clipboardData: { setData } });
+    });
+    expect(notPrevented).toBe(false);
+    style.remove();
+    expect(setData).toHaveBeenCalledWith("text/plain", `${cards[0]}\n${cards[1]}`);
+  });
 });

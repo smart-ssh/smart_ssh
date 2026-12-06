@@ -205,7 +205,17 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     // unusable one override this command.
     list_unusable_servers: () => [],
     list_known_tags: () => [...new Set(model.servers.flatMap((s) => s.tags))].sort(),
-    command_display_layout: () => null,
+    // Like the real command for the simple chains tests use: one line per
+    // command, split at `;` / `&&` / `||`; `null` for a single command.
+    command_display_layout: ({ command }) => {
+      const parts = String(command).split(/\s*(;|&&|\|\|)\s*/);
+      if (parts.length < 3) return null;
+      const lines: { text: string; operator: string | null }[] = [];
+      for (let i = 0; i < parts.length; i += 2) {
+        lines.push({ text: parts[i]!, operator: parts[i + 1] ?? null });
+      }
+      return lines;
+    },
     explain_confirmation: () => ({ segments: [], suggestions: [] }),
     create_quick_rules_batch: () => [],
     // Issue #1620: like the real command, a copy with a fresh id in the same group.

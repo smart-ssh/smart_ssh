@@ -20,9 +20,10 @@ const PIPE_LAYOUT = [
 ];
 
 async function launch(app: AppDriver, layout: unknown) {
+  // `undefined`: the fake backend's own layout (chains split, single commands not).
   await app.launch({
     ...populated(),
-    commands: { command_display_layout: { result: layout } },
+    commands: layout === undefined ? {} : { command_display_layout: { result: layout } },
   });
   return openSession(app, "db-primary");
 }
@@ -188,3 +189,38 @@ test("a copy in the original view is left to the browser", async ({ app }) => {
   const copy = await copyWholeBlock(app);
   expect(copy!.prevented).toBe(false);
 });
+
+for (const formattedFirst of [true, false]) {
+  test(`a copy across a formatted card and a card without a layout has no prompt (${formattedFirst ? "formatted" : "plain"} first)`, async ({ app }) => {
+    const sessionId = await launch(app, undefined);
+    const first = formattedFirst ? CHAIN : "uptime -p";
+    const second = formattedFirst ? "uptime -p" : CHAIN;
+    await app.emit("chat-action-proposed", redCommandProposal(sessionId, first));
+    await app.emit("chat-action-proposed", redCommandProposal(sessionId, second, "action-2"));
+    await expect(app.page.getByText("echo a;", { exact: true })).toBeVisible();
+    await expect(app.page.getByText("uptime -p", { exact: true })).toBeVisible();
+    await app.page.evaluate(() => {
+      const w = window as unknown as { __copy: { prevented: boolean; text: string } | null };
+      w.__copy = null;
+      document.addEventListener("copy", (e) => {
+        w.__copy = { prevented: e.defaultPrevented, text: e.clipboardData?.getData("text/plain") ?? "" };
+      });
+      const codes = document.querySelectorAll("[data-command-block] code");
+      const r = document.createRange();
+      r.setStart(codes[0]!, 0);
+      r.setEnd(codes[1]!, codes[1]!.childNodes.length);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(r);
+    });
+    await app.page.keyboard.press("ControlOrMeta+C");
+    await expect.poll(() => app.page.evaluate(() => (window as unknown as { __copy: unknown }).__copy)).not.toBeNull();
+    const copy = await app.page.evaluate(() => (window as unknown as { __copy: { prevented: boolean; text: string } }).__copy);
+    // The text between the cards is copied as rendered; what matters is the
+    // two commands (the original, not the lines) and no prompt of either card.
+    expect(copy!.prevented).toBe(true);
+    expect(copy!.text.startsWith(`${first}\n`)).toBe(true);
+    expect(copy!.text.endsWith(`\n${second}`)).toBe(true);
+    expect(copy!.text).not.toContain("$ ");
+  });
+}
