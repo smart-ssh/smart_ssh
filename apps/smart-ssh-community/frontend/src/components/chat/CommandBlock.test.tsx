@@ -4,11 +4,22 @@ import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { testI18n } from "../../testI18n";
 import { commandDisplayLayout } from "../../api/api";
-import { COMMAND_FORMATTED_KEY } from "../../lib/commandLayoutPreference";
+import { setUiPreference, settingsStore } from "../../i18n";
+import { COMMAND_FORMATTED_KEY, resetCommandFormattedForTests } from "../../settings/commandLayoutSettings";
 import { clearCommandLayoutCache } from "../../lib/commandLayoutCache";
 import { CommandBlock } from "./CommandBlock";
 
 vi.mock("../../api/api", async () => (await import("../../test/apiMock")).createApiMock());
+
+// The settings store: `setUiPreference` (backend write) lands in `stored`.
+const stored = new Map<string, unknown>();
+vi.mock("../../i18n", async (orig) => ({
+  ...(await orig<typeof import("../../i18n")>()),
+  settingsStore: vi.fn(async () => ({ get: async (key: string) => stored.get(key) })),
+  setUiPreference: vi.fn(async (key: string, value: unknown) => {
+    stored.set(key, value);
+  }),
+}));
 
 const CHAIN = "echo a; echo b && rm -f x";
 const CHAIN_LINES = [
@@ -36,7 +47,10 @@ async function layoutSettled() {
 
 beforeEach(() => {
   clearCommandLayoutCache();
-  window.localStorage.clear();
+  stored.clear();
+  vi.mocked(settingsStore).mockClear();
+  vi.mocked(setUiPreference).mockClear();
+  resetCommandFormattedForTests();
   vi.mocked(commandDisplayLayout).mockReset();
   vi.mocked(commandDisplayLayout).mockResolvedValue(null);
 });
@@ -70,8 +84,11 @@ describe("CommandBlock", () => {
     expect(await screen.findByText(CHAIN, { exact: false })).toBeTruthy();
     expect(screen.queryByText("echo a;")).toBeNull();
     expect(screen.getByRole("button", { name: "Formatiert anzeigen" }).getAttribute("aria-pressed")).toBe("false");
-    expect(window.localStorage.getItem(COMMAND_FORMATTED_KEY)).toBe("false");
+    expect(setUiPreference).toHaveBeenCalledWith(COMMAND_FORMATTED_KEY, false);
+    expect(stored.get(COMMAND_FORMATTED_KEY)).toBe(false);
     first.unmount();
+    // A fresh start: nothing in memory, the stored choice is read.
+    resetCommandFormattedForTests();
     renderBlock();
     expect(await screen.findByRole("button", { name: "Formatiert anzeigen" })).toBeTruthy();
     expect(screen.queryByText("echo a;")).toBeNull();
@@ -121,5 +138,58 @@ describe("CommandBlock", () => {
       fireEvent.copy(line, { clipboardData: { setData } });
     });
     expect(setData).toHaveBeenCalledWith("text/plain", CHAIN);
+  });
+
+  async function copyWith(select: (code: HTMLElement) => Range) {
+    vi.mocked(commandDisplayLayout).mockResolvedValue(CHAIN_LINES);
+    renderBlock();
+    const code = (await screen.findByText("echo a;")).closest("code")!;
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(select(code));
+    const setData = vi.fn();
+    await act(async () => {
+      fireEvent.copy(code, { clipboardData: { setData } });
+    });
+    return setData;
+  }
+  const textOf = (code: HTMLElement, i: number) => code.querySelectorAll("[data-line]")[i]!.firstChild!;
+
+  it("copies only the selected part of one line", async () => {
+    const setData = await copyWith((code) => {
+      const r = document.createRange();
+      r.setStart(textOf(code, 0), 0);
+      r.setEnd(textOf(code, 0), 4);
+      return r;
+    });
+    expect(setData).toHaveBeenCalledWith("text/plain", "echo");
+  });
+
+  it("copies the selected lines from the original, including the operator between", async () => {
+    const setData = await copyWith((code) => {
+      const r = document.createRange();
+      r.setStart(textOf(code, 0), 5);
+      r.setEnd(textOf(code, 1), "echo b &&".length);
+      return r;
+    });
+    expect(setData).toHaveBeenCalledWith("text/plain", "a; echo b &&");
+  });
+
+  it("does not add later commands when only the first line is selected", async () => {
+    const setData = await copyWith((code) => {
+      const r = document.createRange();
+      r.selectNodeContents(textOf(code, 0));
+      return r;
+    });
+    expect(setData).toHaveBeenCalledWith("text/plain", "echo a;");
+  });
+
+  it("copies the lines from a selection that starts before the block", async () => {
+    const setData = await copyWith((code) => {
+      const r = document.createRange();
+      r.setStartBefore(code);
+      r.setEnd(textOf(code, 1), 4);
+      return r;
+    });
+    expect(setData).toHaveBeenCalledWith("text/plain", "echo a; echo");
   });
 });

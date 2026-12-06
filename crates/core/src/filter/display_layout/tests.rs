@@ -114,6 +114,11 @@ fn not_displayable_cases_return_none() {
         "a && b &&",
         "a && && b",
         "x=${a;rm;}; b",
+        // Writing `&>`/`&>>`/`>&` redirections are not a background `&`.
+        "echo k &>>/root/.ssh/authorized_keys; ls",
+        "echo k &>f; ls",
+        "ls >&file; ls",
+        "ls; echo k >&file",
     ] {
         assert_eq!(display_layout(cmd), None, "{cmd:?}");
     }

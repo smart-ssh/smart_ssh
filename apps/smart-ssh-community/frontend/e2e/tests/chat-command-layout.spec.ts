@@ -46,8 +46,9 @@ test("formatted view, toggle, persistence and axe", async ({ app }) => {
   await captureScreen(app.page, "command-original");
   await expectNoSeriousA11yViolations(app.page, "chat command original");
 
-  // Remembered across restarts: the choice is stored in the webview's local storage.
-  expect(await app.page.evaluate(() => window.localStorage.getItem("smart-ssh.commandFormatted"))).toBe("false");
+  // Remembered across restarts: the choice is written to the settings store.
+  await expect.poll(() => app.calls("set_ui_preference")).toHaveLength(1);
+  expect((await app.calls("set_ui_preference"))[0]!.args).toEqual({ key: "commandFormatted", value: false });
   await app.page.getByRole("button", { name: "Show formatted" }).first().click();
   await expect(app.page.getByText("echo a;", { exact: true })).toHaveCount(2);
 });

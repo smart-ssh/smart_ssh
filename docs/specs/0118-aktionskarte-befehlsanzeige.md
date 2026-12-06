@@ -16,9 +16,10 @@ Bezüge: Spec 0002 (Zerlegung und Anzeigeaufteilung eines Befehls), Spec 0026 (R
 
 - Liefert die Aufteilung nichts (z. B. bei einem Here-Doc oder einem einzelnen Befehl) oder schlägt sie fehl, zeigt die Karte die Originalzeile ohne Umschalter.
 - Ergibt die Aufteilung mehr als eine Zeile, steht neben dem Befehl eine Symbol-Schaltfläche mit dem zugänglichen Namen „Show original“ bzw. „Show formatted“ und `aria-pressed`. Standard ist die formatierte Ansicht.
-- Die Wahl gilt für alle Karten gemeinsam und bleibt über Neustarts der App erhalten.
+- Die Wahl gilt für alle Karten gemeinsam und bleibt über Neustarts der App erhalten (gespeichert wie die anderen Oberflächen-Einstellungen).
 - Der Editor für „Bearbeiten und bestätigen“ enthält immer den Originaltext.
 
 ## 3. Kopieren
 
-- Markiert der Nutzer Text in der formatierten Ansicht und kopiert ihn, liegt der Originalbefehl in der Zwischenablage, nicht der umgebrochene Text.
+- Markiert der Nutzer Text in der formatierten Ansicht und kopiert ihn, liegt genau der markierte Teil in der Zwischenablage, ausgeschnitten aus dem Originalbefehl (mit den ursprünglichen Trennern und Leerzeichen), nicht der umgebrochene Text. Markiert er nur `ls` aus `ls x; rm -rf x`, wird nur `ls` kopiert.
+- Beginnt die Markierung vor dem Block, umfasst sie ab der ersten Zeile des Blocks; das `$ ` ist nie Teil des Kopierten.

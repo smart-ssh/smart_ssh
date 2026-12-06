@@ -2,7 +2,7 @@ import { commandDisplayLayout } from "../api/api";
 import type { DisplayLineDto } from "../api/types";
 
 // One lookup per command text. A failed lookup is dropped from the cache so a
-// later render can retry; the card shows the original line meanwhile.
+// card mounted later can retry; the card shows the original line meanwhile.
 const layoutCache = new Map<string, Promise<DisplayLineDto[] | null>>();
 
 export function loadCommandLayout(command: string): Promise<DisplayLineDto[] | null> {
