@@ -1112,23 +1112,17 @@ mod tests {
         );
     }
 
-    /// Expected result of `resolve_with` for an existing-or-creatable `path`. On Unix the
-    /// result is symlink-resolved (`/var` -> `/private/var` on macOS), so the parent is
-    /// canonicalized; on Windows the path is returned unchanged (canonicalize would add a
-    /// `\\?\` prefix).
+    /// Expected `resolve_with` result: symlink-resolved on Unix (`/var` -> `/private/var` on
+    /// macOS), unchanged on Windows (canonicalize would add a `\\?\` prefix).
     fn resolved_expectation(path: &Path) -> PathBuf {
-        #[cfg(unix)]
-        {
-            let parent = path.parent().unwrap();
-            std::fs::create_dir_all(parent).unwrap();
-            std::fs::canonicalize(parent)
-                .unwrap()
-                .join(path.file_name().unwrap())
-        }
-        #[cfg(not(unix))]
-        {
-            path.to_path_buf()
-        }
+        let parent = path.parent().unwrap();
+        std::fs::create_dir_all(parent).unwrap();
+        let parent = if cfg!(unix) {
+            std::fs::canonicalize(parent).unwrap()
+        } else {
+            parent.to_path_buf()
+        };
+        parent.join(path.file_name().unwrap())
     }
 
     #[test]
