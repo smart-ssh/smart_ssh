@@ -9,6 +9,7 @@ export const COMMAND_FORMATTED_KEY = "commandFormatted";
 
 let formatted = true;
 let loaded: Promise<void> | null = null;
+let chosen = false;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -17,11 +18,12 @@ function emit(): void {
 
 /** Reads the stored choice once; only an explicit `false` selects the original. */
 function ensureLoaded(): Promise<void> {
-  loaded ??= settingsStore()
+  loaded ??= Promise.resolve()
+    .then(() => settingsStore())
     .then((store) => store.get<unknown>(COMMAND_FORMATTED_KEY))
     .then((value) => {
       // A choice made before the store answered wins over the stored one.
-      if (value === false && formatted) {
+      if (value === false && !chosen) {
         formatted = false;
         emit();
       }
@@ -36,6 +38,7 @@ function ensureLoaded(): Promise<void> {
 export async function setCommandFormatted(value: boolean): Promise<void> {
   // The choice applies at once; a failed save only loses it at the next start.
   formatted = value;
+  chosen = true;
   loaded ??= Promise.resolve();
   emit();
   try {
@@ -48,6 +51,7 @@ export async function setCommandFormatted(value: boolean): Promise<void> {
 /** Test hook: back to the default, forget what was loaded. */
 export function resetCommandFormattedForTests(): void {
   formatted = true;
+  chosen = false;
   loaded = null;
   emit();
 }
