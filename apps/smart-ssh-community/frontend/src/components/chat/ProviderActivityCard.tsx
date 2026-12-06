@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ProviderActivityDto, ProviderActivityKindDto } from "../../api/types";
-import { Icon, type IconName } from "../ui";
+import { Button, Icon, type IconName } from "../ui";
 import { ProviderText } from "./ProviderText";
 
 const KIND_ICON: Record<ProviderActivityKindDto, IconName> = {
@@ -31,15 +31,17 @@ export function ProviderActivityCard({ activity }: { activity: ProviderActivityD
           {t(`chat.providerActivity.status.${activity.status}`)}
         </span>
         {activity.detail !== null && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
             aria-expanded={open}
             aria-label={open ? t("chat.providerActivity.hideDetail") : t("chat.providerActivity.showDetail")}
             onClick={() => setOpen((v) => !v)}
-            className="shrink-0 p-1 text-fg-muted hover:text-fg focus-ring-flush"
+            className="shrink-0"
           >
             <Icon name={open ? "chev-u" : "chev-d"} />
-          </button>
+          </Button>
         )}
       </div>
       {open && activity.detail !== null && (
