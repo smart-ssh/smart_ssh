@@ -7,8 +7,8 @@ use tauri::State;
 
 use app_logic::error::CommandResult;
 
-/// The history plus the confirmation that is still waiting, to rebuild a
-/// chat after the webview missed events (app returns from the background).
+/// The history, the confirmation that is still waiting and the ids of the
+/// open provider requests, to rebuild a chat after the webview missed events (app returns from the background).
 #[tauri::command]
 pub async fn get_chat_resync(
     state: State<'_, AppState>,

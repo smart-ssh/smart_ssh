@@ -381,14 +381,11 @@ export function chatTranscriptReducer(
     case "resynced":
       return {
         ...state,
-        // A carried card the backend no longer holds open was settled while
-        // events were missed (an unanswered request counts as rejected).
-        items: mergeResyncedItems(state.items, action.rebuilt, action.pendingActionId).map((it) =>
-          it.type === "providerConfirmation" &&
-          it.status === "open" &&
-          !action.openProviderRequests.includes(it.requestId)
-            ? { ...it, status: "cancelled" as const }
-            : it,
+        items: mergeResyncedItems(
+          state.items,
+          action.rebuilt,
+          action.pendingActionId,
+          action.openProviderRequests,
         ),
       };
     case "itemAppended":

@@ -126,11 +126,15 @@ const LIVE_ONLY_TYPES: ReadonlySet<ChatItem["type"]> = new Set([
 
 /** Issue #1020: the chat after a re-sync — stored history, the still-waiting
  * confirmation, and the live items the backend history does not hold yet
- * (running commands, the partial answer being streamed). */
+ * (running commands, the partial answer being streamed). A carried provider
+ * confirmation whose request id is not in `openProviderRequests` was settled
+ * while events were missed (an unanswered request counts as rejected), so it
+ * is closed as cancelled. */
 export function mergeResyncedItems(
   current: ChatItem[],
   rebuilt: ChatItem[],
   pendingActionId: string | null,
+  openProviderRequests: readonly string[] = [],
 ): ChatItem[] {
   const last = current[current.length - 1];
   const rebuiltLast = rebuilt[rebuilt.length - 1];
@@ -151,5 +155,14 @@ export function mergeResyncedItems(
           (item.decision === "AutoExec" ||
             (item.responded && item.userDecision !== "deny"))),
   );
-  return [...rebuilt, ...carried];
+  return [
+    ...rebuilt,
+    ...carried.map((item) =>
+      item.type === "providerConfirmation" &&
+      item.status === "open" &&
+      !openProviderRequests.includes(item.requestId)
+        ? { ...item, status: "cancelled" as const }
+        : item,
+    ),
+  ];
 }

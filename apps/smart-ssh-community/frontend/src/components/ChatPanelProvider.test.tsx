@@ -94,6 +94,7 @@ describe("provider activity entries", () => {
     vi.mocked(getChatResync).mockResolvedValue({
       history: [{ type: "providerActivity", role: "assistant", activity: activity() }],
       pendingProposal: null,
+      openProviderRequests: [],
     } as never);
     renderChatPanel();
     await sendActivity(activity());
@@ -234,6 +235,9 @@ describe("provider confirmation card", () => {
     });
     await askConfirmation({ title: "Second" });
     await waitFor(() => expect(screen.getAllByTestId("provider-confirmation")).toHaveLength(2));
+    expect(
+      within(screen.getAllByTestId("provider-confirmation")[1]).getByRole("button", { name: "Reject" }),
+    ).toBeInTheDocument();
     await emit(onChatProviderConfirmationSettled as never, {
       sessionId: "session-1",
       requestId: "r1",

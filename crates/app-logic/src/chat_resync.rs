@@ -1,6 +1,7 @@
 //! Issue #1020, Spec 0114 §4: what a chat needs to be rebuilt after the
 //! webview missed events (Android background): the history plus the
-//! confirmation that still waits. The proposal kept here is display data
+//! confirmation that still waits, plus the ids of the provider requests
+//! that are still open. The proposal kept here is display data
 //! for the card only; a decision always goes through the confirmation
 //! registry.
 
