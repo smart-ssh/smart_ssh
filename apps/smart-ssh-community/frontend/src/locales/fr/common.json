@@ -1399,7 +1399,33 @@
     "injectionChecking": "Vérification de la sortie …",
     "injectionSuspected": "Attention : cette sortie ressemble à une tentative d’injection d’instructions.",
     "injectionSuspectedReason": "Motif indiqué par l’IA de contrôle : {{reason}}",
-    "injectionConfirmReason": "Motif : {{reason}}"
+    "injectionConfirmReason": "Motif : {{reason}}",
+    "providerText": {
+      "showMore": "Afficher plus",
+      "showLess": "Afficher moins"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Outil",
+        "plan": "Plan",
+        "thought": "Réflexion",
+        "notice": "Avis"
+      },
+      "status": {
+        "pending": "En attente",
+        "running": "En cours",
+        "completed": "Terminé",
+        "failed": "Échec"
+      },
+      "showDetail": "Afficher les détails",
+      "hideDetail": "Masquer les détails"
+    },
+    "providerConfirmation": {
+      "heading": "Question du fournisseur d'IA",
+      "notRun": "Cette réponse n'exécute rien sur le serveur.",
+      "chosen": "Vous avez choisi : {{label}}",
+      "cancelled": "Annulé"
+    }
   },
   "notes": {
     "largeNoteHint": "Cette note est très volumineuse et peut être raccourcie dans le contexte de l’IA lors de longues sessions. La note enregistrée reste complète.",

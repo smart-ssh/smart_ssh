@@ -120,7 +120,7 @@ const SAME_WORDS: Record<string, readonly string[]> = {
   nl: [
     "ok", "mcp", "server", "servers", "database", "host", "type", "model", "token", "details",
     "later", "terminal", "hop", "cipher", "mac", "extra", "headers", "header", "openai",
-    "anthropic", "ollama", "ai",
+    "anthropic", "ollama", "ai", "plan",
   ],
 };
 // Produktnamen sind in allen Sprachen gleich (Glossar: bleiben unübersetzt).

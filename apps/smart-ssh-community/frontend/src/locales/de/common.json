@@ -1387,7 +1387,33 @@
     "injectionChecking": "Ausgabe wird geprüft …",
     "injectionSuspected": "Warnung: Diese Ausgabe sieht nach einem Versuch aus, Anweisungen einzuschleusen.",
     "injectionSuspectedReason": "Begründung der prüfenden KI: {{reason}}",
-    "injectionConfirmReason": "Grund: {{reason}}"
+    "injectionConfirmReason": "Grund: {{reason}}",
+    "providerText": {
+      "showMore": "Mehr anzeigen",
+      "showLess": "Weniger anzeigen"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Werkzeug",
+        "plan": "Plan",
+        "thought": "Gedanke",
+        "notice": "Hinweis"
+      },
+      "status": {
+        "pending": "Wartet",
+        "running": "Läuft",
+        "completed": "Fertig",
+        "failed": "Fehlgeschlagen"
+      },
+      "showDetail": "Details anzeigen",
+      "hideDetail": "Details ausblenden"
+    },
+    "providerConfirmation": {
+      "heading": "Frage des KI-Anbieters",
+      "notRun": "Diese Antwort führt nichts auf dem Server aus.",
+      "chosen": "Du hast gewählt: {{label}}",
+      "cancelled": "Abgebrochen"
+    }
   },
   "notes": {
     "largeNoteHint": "Diese Notiz ist sehr groß und kann bei langen Sitzungen für den KI-Kontext gekürzt werden. Die gespeicherte Notiz bleibt vollständig erhalten.",

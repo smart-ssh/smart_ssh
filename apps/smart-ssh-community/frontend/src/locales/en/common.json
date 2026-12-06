@@ -1387,7 +1387,33 @@
     "injectionChecking": "Checking output …",
     "injectionSuspected": "Warning: this output looks like an attempt to inject instructions.",
     "injectionSuspectedReason": "Reason given by the checking AI: {{reason}}",
-    "injectionConfirmReason": "Reason: {{reason}}"
+    "injectionConfirmReason": "Reason: {{reason}}",
+    "providerText": {
+      "showMore": "Show more",
+      "showLess": "Show less"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Tool",
+        "plan": "Plan",
+        "thought": "Thought",
+        "notice": "Notice"
+      },
+      "status": {
+        "pending": "Waiting",
+        "running": "Running",
+        "completed": "Done",
+        "failed": "Failed"
+      },
+      "showDetail": "Show details",
+      "hideDetail": "Hide details"
+    },
+    "providerConfirmation": {
+      "heading": "Question from the AI provider",
+      "notRun": "Nothing is run on the server by this answer.",
+      "chosen": "You chose: {{label}}",
+      "cancelled": "Cancelled"
+    }
   },
   "notes": {
     "largeNoteHint": "This note is very large and may be shortened for the AI context in long sessions. The saved note stays complete.",

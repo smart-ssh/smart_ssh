@@ -1411,7 +1411,33 @@
     "injectionChecking": "Проверка вывода …",
     "injectionSuspected": "Предупреждение: этот вывод похож на попытку внедрить инструкции.",
     "injectionSuspectedReason": "Причина, указанная проверяющим ИИ: {{reason}}",
-    "injectionConfirmReason": "Причина: {{reason}}"
+    "injectionConfirmReason": "Причина: {{reason}}",
+    "providerText": {
+      "showMore": "Показать больше",
+      "showLess": "Показать меньше"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Инструмент",
+        "plan": "План",
+        "thought": "Мысль",
+        "notice": "Уведомление"
+      },
+      "status": {
+        "pending": "Ожидает",
+        "running": "Выполняется",
+        "completed": "Готово",
+        "failed": "Ошибка"
+      },
+      "showDetail": "Показать подробности",
+      "hideDetail": "Скрыть подробности"
+    },
+    "providerConfirmation": {
+      "heading": "Вопрос поставщика ИИ",
+      "notRun": "Этот ответ ничего не запускает на сервере.",
+      "chosen": "Вы выбрали: {{label}}",
+      "cancelled": "Отменено"
+    }
   },
   "notes": {
     "largeNoteHint": "Эта заметка очень велика и в долгих сеансах может сокращаться для контекста ИИ. Сохранённая заметка остаётся полной.",

@@ -1387,7 +1387,33 @@
     "injectionChecking": "Kontrollerer utdata …",
     "injectionSuspected": "Advarsel: denne utdataen ligner et forsøk på å injisere instruksjoner.",
     "injectionSuspectedReason": "Begrunnelse fra den kontrollerende AI-en: {{reason}}",
-    "injectionConfirmReason": "Begrunnelse: {{reason}}"
+    "injectionConfirmReason": "Begrunnelse: {{reason}}",
+    "providerText": {
+      "showMore": "Vis mer",
+      "showLess": "Vis mindre"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Verktøy",
+        "plan": "Plan",
+        "thought": "Tanke",
+        "notice": "Varsel"
+      },
+      "status": {
+        "pending": "Venter",
+        "running": "Kjører",
+        "completed": "Ferdig",
+        "failed": "Mislyktes"
+      },
+      "showDetail": "Vis detaljer",
+      "hideDetail": "Skjul detaljer"
+    },
+    "providerConfirmation": {
+      "heading": "Spørsmål fra KI-leverandøren",
+      "notRun": "Dette svaret kjører ingenting på serveren.",
+      "chosen": "Du valgte: {{label}}",
+      "cancelled": "Avbrutt"
+    }
   },
   "notes": {
     "largeNoteHint": "Dette notatet er svært stort og kan bli forkortet for AI-konteksten i lange økter. Det lagrede notatet forblir komplett.",

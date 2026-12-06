@@ -1411,7 +1411,33 @@
     "injectionChecking": "Kontrola výstupu …",
     "injectionSuspected": "Varování: tento výstup vypadá jako pokus o vložení instrukcí.",
     "injectionSuspectedReason": "Důvod uvedený kontrolující AI: {{reason}}",
-    "injectionConfirmReason": "Důvod: {{reason}}"
+    "injectionConfirmReason": "Důvod: {{reason}}",
+    "providerText": {
+      "showMore": "Zobrazit více",
+      "showLess": "Zobrazit méně"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Nástroj",
+        "plan": "Plán",
+        "thought": "Úvaha",
+        "notice": "Oznámení"
+      },
+      "status": {
+        "pending": "Čeká",
+        "running": "Běží",
+        "completed": "Hotovo",
+        "failed": "Selhalo"
+      },
+      "showDetail": "Zobrazit podrobnosti",
+      "hideDetail": "Skrýt podrobnosti"
+    },
+    "providerConfirmation": {
+      "heading": "Dotaz poskytovatele AI",
+      "notRun": "Touto odpovědí se na serveru nic nespustí.",
+      "chosen": "Zvolili jste: {{label}}",
+      "cancelled": "Zrušeno"
+    }
   },
   "notes": {
     "largeNoteHint": "Tato poznámka je velmi rozsáhlá a může být při dlouhých relacích zkrácena v kontextu AI. Uložená poznámka zůstane úplná.",
