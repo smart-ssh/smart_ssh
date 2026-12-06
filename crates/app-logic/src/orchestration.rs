@@ -78,7 +78,6 @@ mod notes;
 mod outgoing;
 /// Spec 0088, A1: das Warten auf eine Bestätigung als Wert mit `Drop`.
 mod pending_confirmation;
-pub mod provider_confirmation;
 mod provider_notices;
 mod remote_files;
 #[cfg(test)]

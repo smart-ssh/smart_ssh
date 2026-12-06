@@ -11,7 +11,7 @@ use tokio::sync::Mutex as AsyncMutex;
 pub struct AiConfig {
     pub provider: Box<dyn AiProvider>,
     /// Issue #1639: provider questions the user has not answered yet.
-    pub provider_confirmations: crate::orchestration::provider_confirmation::ProviderConfirmations,
+    pub provider_confirmations: crate::provider_confirmation::ProviderConfirmations,
     /// Spec 0061: der Rate-Limit-Budget-Wächter für `ai_provider` (aus
     /// `AppState.rate_limit_registry` bei `connect()` aufgelöst, s.
     /// `risk_second_opinion_budget`-Doc-Kommentar zur Begründung, warum
@@ -96,7 +96,7 @@ impl crate::session::Session {
         &self,
         request_id: &str,
         option_id: &str,
-    ) -> crate::orchestration::provider_confirmation::ProviderAnswerResult {
+    ) -> crate::provider_confirmation::ProviderAnswerResult {
         self.ai
             .provider_confirmations
             .answer(&*self.ai.provider, request_id, option_id)

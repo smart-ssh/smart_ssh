@@ -596,7 +596,7 @@ pub async fn answer_provider_confirmation(
 ) -> CommandResult<()> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
     if session.answer_provider_confirmation(&request_id, &option_id)
-        == app_logic::orchestration::provider_confirmation::ProviderAnswerResult::Resolved
+        == app_logic::provider_confirmation::ProviderAnswerResult::Resolved
     {
         app_logic::provider_events::emit_chat_provider_confirmation_settled(
             &TauriEventEmitter(app),

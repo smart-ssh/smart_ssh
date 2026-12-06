@@ -15,7 +15,7 @@ use ssh_manager_core::profiles::{AiAction, PostIngestPolicy};
 
 use crate::dto::ActionUserDecision;
 use crate::events::TestEmitter;
-use crate::orchestration::provider_confirmation::ProviderAnswerResult;
+use crate::provider_confirmation::ProviderAnswerResult;
 use crate::state::ActionId;
 
 use super::super::test_support::*;
