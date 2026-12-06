@@ -308,7 +308,7 @@ describe("CommandBlock", () => {
         ))}
       </div>,
     );
-    await waitFor(() => expect(screen.getByText("echo a;")).toBeInTheDocument());
+    expect(await screen.findByText("echo a;")).toBeInTheDocument();
     const range = document.createRange();
     range.selectNodeContents(container.firstElementChild!);
     window.getSelection()!.removeAllRanges();
