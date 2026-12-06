@@ -7,8 +7,8 @@ use futures::Stream;
 use uuid::Uuid;
 
 use ssh_manager_core::ai::{
-    default_action_schemas, AiEvent, AiProvider, DefaultOutputRedactor, RedactedContext,
-    RejectionReason, Role, SessionContext,
+    default_action_schemas, AiEvent, AiProvider, ChatMessage, DefaultOutputRedactor,
+    MessageContent, RedactedContext, RejectionReason, Role, SessionContext,
 };
 use ssh_manager_core::ssh::{CommandOutput, InteractiveShell, SshError};
 

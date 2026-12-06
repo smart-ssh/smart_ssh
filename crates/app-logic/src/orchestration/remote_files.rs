@@ -71,11 +71,8 @@ pub async fn ensure_sftp_open(session: &Session) -> Result<(), SshError> {
     if let Some(mut transport) = transport {
         // Issue #1666: subsystem first, then over exec; a reconnected session
         // opens it the same way as the connect did.
-        let opened = crate::connect::capability_probes::open_sftp(
-            &mut *transport,
-            session.capabilities().exec,
-        )
-        .await;
+        let opened =
+            crate::sftp_open::open_sftp(&mut *transport, session.capabilities().exec).await;
         let (sftp, via_exec) = match opened {
             Ok(opened) => opened,
             Err(err) => {

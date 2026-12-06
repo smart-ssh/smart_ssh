@@ -111,6 +111,12 @@ the proposed command or path text as is**, without redaction
   call, an unreadable profile counts as forbidden, and turning the switch off
   revokes a running channel at once. It only restricts; it never lifts a check.
 
+- **Connect-time capability probes (issue #1666).** Without an SFTP
+  subsystem the app starts a non-elevated `sftp-server` over exec; exec and
+  shell are probed once at connect with fixed, harmless text (no user or AI
+  input, 10 s limit). Nothing is written to a probed shell channel, which is
+  dropped at once.
+
 ### What the AI can still see
 
 "Never sees credentials from the credential store" does **not** mean "never

@@ -369,3 +369,25 @@ nicht neu vergeben.
 - **Der Banner des Servers** (Betriebssystem-Information) steht in der
   ersten Runde und kann so indirekt in eine gespeicherte Summary gelangen;
   er ist zeichenbeschränkt und kein Geheimnis.
+
+## 10. Fähigkeiten der Sitzung (Shell, Exec, SFTP)
+
+Beim Verbinden stellt die Sitzung fest, was der Server anbietet, und merkt es
+sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
+
+- **Exec** gilt als verfügbar, solange ein fester, harmloser Test (Frist 10 s)
+  nicht abgelehnt wird, nicht abläuft und etwas ausgibt. Ein sonstiger
+  Kanalfehler schaltet Exec nicht ab.
+- **SFTP** wird beim Verbinden geöffnet: zuerst als SFTP-Subsystem, sonst über
+  Exec (nicht erhöhter `sftp-server`). Ein Server ohne beides bietet keine
+  Dateien; ohne Exec entfallen auch erhöhte Rechte für Dateien.
+- **Shell:** Kann der Server weder Exec noch SFTP, wird einmal geprüft, ob eine
+  Shell möglich ist. Ist auch sie nicht möglich, schlägt das Verbinden mit
+  einer klaren Meldung fehl (`SERVER_NO_USABLE_CHANNEL`). Bietet der Server
+  SFTP, aber kein Exec, gilt die Shell als nicht verfügbar.
+- **Endet die Shell sofort** (innerhalb von 5 s, ohne dass der Nutzer etwas
+  eingegeben hat, und ohne dass die Verbindung abgerissen ist), gilt die Shell
+  als nicht verfügbar. Es folgt weder ein „Verbindung getrennt“ noch eine
+  Wiederverbindungsschleife; das Terminal öffnet keinen weiteren Kanal.
+- Die Fähigkeiten stehen in der Sitzungsübersicht und ändern sich per Ereignis.
+  Eine Wiederverbindung behält sie; SFTP wird auf demselben Weg neu geöffnet.

@@ -11,6 +11,12 @@ use tokio::sync::watch;
 
 use ssh_manager_core::sync::lock_tolerating_poison;
 
+use super::SessionId;
+use crate::events::EventEmitter;
+use serde::Serialize;
+use ssh_manager_core::ssh::SftpSession;
+use std::sync::Arc;
+
 /// Whether the server gives this login an interactive shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellCapability {
@@ -100,5 +106,102 @@ impl CapabilityState {
 
     pub(super) fn input_seen(&self) -> bool {
         self.shell_input_seen.load(Ordering::Relaxed)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub(crate) struct SessionCapabilitiesChangedPayload {
+    session_id: SessionId,
+    capabilities: crate::dto::SessionCapabilitiesDto,
+}
+
+/// Issue #1666: `session-capabilities-changed` — what the server of a
+/// session offers (shell, command execution, SFTP) changed. Sent on every
+/// change, not at connect (the connect result already carries it).
+fn emit_session_capabilities_changed(
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    capabilities: SessionCapabilities,
+) {
+    crate::events::emit(
+        emitter,
+        crate::event_names::SESSION_CAPABILITIES_CHANGED,
+        &SessionCapabilitiesChangedPayload {
+            session_id,
+            capabilities: capabilities.into(),
+        },
+    );
+}
+
+/// Issue #1666: announces every change of the session's capabilities as
+/// `session-capabilities-changed`. One task per session; it ends with the
+/// session (the sender lives in it). A reconnect keeps the same session, so
+/// the task keeps running.
+pub fn spawn_capabilities_watch(
+    session_id: SessionId,
+    session: &super::Session,
+    emitter: Arc<dyn EventEmitter>,
+    tasks: &crate::tasks::TaskScope,
+) {
+    let mut watch = session.capabilities.subscribe();
+    tasks.spawn("capabilities-watch", async move {
+        while watch.changed().await.is_ok() {
+            let capabilities = *watch.borrow_and_update();
+            emit_session_capabilities_changed(emitter.as_ref(), session_id, capabilities);
+        }
+    });
+}
+
+impl super::Session {
+    /// Issue #1666: records the probe results of the connect; only at
+    /// construction. Later changes go through [`Self::update_capabilities`].
+    pub fn with_capabilities(
+        self,
+        capabilities: SessionCapabilities,
+        loss_watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
+    ) -> Self {
+        self.capabilities.update(|c| *c = capabilities);
+        self.capabilities.set_loss_watch(loss_watch);
+        self
+    }
+
+    /// Issue #1666: puts the SFTP channel opened during connect in place,
+    /// before the session is shared. Same rule as
+    /// [`NormalSftpGuard::install`]: only `app-logic` fills this channel.
+    pub(crate) async fn install_connect_sftp(&self, sftp: Box<dyn SftpSession>) {
+        *self.sftp.inner.lock().await = Some(sftp);
+    }
+
+    /// Issue #1666: what the server of this session offers.
+    pub fn capabilities(&self) -> SessionCapabilities {
+        self.capabilities.get()
+    }
+
+    /// Issue #1666: changes the capabilities; `session-capabilities-changed`
+    /// follows through [`spawn_capabilities_watch`] if the value changed.
+    /// Returns whether it did.
+    pub(crate) fn update_capabilities(
+        &self,
+        change: impl FnOnce(&mut SessionCapabilities),
+    ) -> bool {
+        self.capabilities.update(change)
+    }
+}
+
+impl From<SessionCapabilities> for crate::dto::SessionCapabilitiesDto {
+    fn from(c: SessionCapabilities) -> Self {
+        use crate::dto::ShellCapabilityDto;
+        Self {
+            shell: match c.shell {
+                ShellCapability::Available => ShellCapabilityDto::Available,
+                ShellCapability::Unavailable => ShellCapabilityDto::Unavailable,
+                ShellCapability::Unknown => ShellCapabilityDto::Unknown,
+            },
+            exec: c.exec,
+            sftp: c.sftp,
+            sftp_via_exec: c.sftp_via_exec,
+        }
     }
 }

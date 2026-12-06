@@ -111,6 +111,7 @@ pub mod server_redaction;
 pub mod servers;
 pub mod session;
 pub mod session_extension;
+pub(crate) mod sftp_open;
 pub mod sftp_ops;
 pub mod single_instance;
 pub mod ssh_config_import;

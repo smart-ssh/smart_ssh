@@ -39,6 +39,7 @@ fn generate() -> String {
     use crate::elevation_events::ElevationAutoDisabledPayload;
     use crate::events::connect_warnings::ConnectWarningsPayload;
     use crate::events::*;
+    use crate::session::SessionCapabilitiesChangedPayload;
     use crate::status::ConnectionStatus;
     use crate::version::BuildType;
     use ssh_manager_core::ai::{ExtensionMedia, ProviderId, ProviderType};

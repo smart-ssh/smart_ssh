@@ -39,7 +39,7 @@ use tokio::sync::{mpsc, Mutex as AsyncMutex};
 
 #[cfg(any(test, feature = "test-support"))]
 use ssh_manager_core::ai::AiProvider;
-use ssh_manager_core::ai::{ChatMessage, MessageContent, OutputRedactor};
+use ssh_manager_core::ai::OutputRedactor;
 use ssh_manager_core::filter::{EvalContext, EvaluationTrace, FilterEngine, PolicyStore};
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::{PtySize, SftpSession, SshError, SshTransport};
@@ -50,7 +50,9 @@ use crate::state::{ActionId, SessionId};
 
 mod activity_events;
 mod capabilities;
+mod untrusted_history;
 pub use activity_events::{spawn_user_activity_tick, USER_ACTIVITY_INTERVAL};
+pub use untrusted_history::history_contains_untrusted_content;
 mod ai_config;
 mod chat_persistence;
 mod locks;
@@ -768,40 +770,6 @@ impl Session {
         self
     }
 
-    /// Issue #1666: records the probe results of the connect; only at
-    /// construction. Later changes go through [`Self::update_capabilities`].
-    pub fn with_capabilities(
-        self,
-        capabilities: SessionCapabilities,
-        loss_watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
-    ) -> Self {
-        self.capabilities.update(|c| *c = capabilities);
-        self.capabilities.set_loss_watch(loss_watch);
-        self
-    }
-
-    /// Issue #1666: puts the SFTP channel opened during connect in place,
-    /// before the session is shared. Same rule as
-    /// [`NormalSftpGuard::install`]: only `app-logic` fills this channel.
-    pub(crate) async fn install_connect_sftp(&self, sftp: Box<dyn SftpSession>) {
-        *self.sftp.inner.lock().await = Some(sftp);
-    }
-
-    /// Issue #1666: what the server of this session offers.
-    pub fn capabilities(&self) -> SessionCapabilities {
-        self.capabilities.get()
-    }
-
-    /// Issue #1666: changes the capabilities; `session-capabilities-changed`
-    /// follows through [`spawn_capabilities_watch`] if the value changed.
-    /// Returns whether it did.
-    pub(crate) fn update_capabilities(
-        &self,
-        change: impl FnOnce(&mut SessionCapabilities),
-    ) -> bool {
-        self.capabilities.update(change)
-    }
-
     /// Issue #653: the session's uid/gid name maps; `load` runs only for the
     /// first caller, later calls reuse the result (even an empty one).
     pub async fn id_names_or_init<F, Fut>(&self, load: F) -> &crate::owner_names::IdNames
@@ -1103,58 +1071,12 @@ pub fn reject_pending_confirmation_on_close(
     }
 }
 
-/// Spec 0039, Abschnitt 5: "Bei Session Resume mit vorbelasteter Historie
-/// startet die Sitzung mit `true`." Es gibt aktuell **keinen** Resume-Pfad
-/// (`docs/specs/0034-chat-session-persistence.md` ist noch Entwurf,
-/// `SessionContext.history` startet in `app_shell::commands::connect` immer
-/// mit `Vec::new()`) — diese Funktion ist die dafür vorbereitete Prüfung,
-/// heute aber faktisch immer mit einer leeren Historie aufgerufen.
-///
-/// `MessageContent::CommandResult` zählt IMMER als untrusted-Inhalt: das
-/// darin gehaltene `CommandOutput` wird erst beim tatsächlichen Versand an
-/// den KI-Provider über `ai::fence_untrusted` in `<stdout>`/`<stderr>`-Tags
-/// gepackt (`ai-providers::{anthropic,openai_compatible}::
-/// format_command_result`) — im in-memory `ChatMessage` selbst steht noch
-/// kein Fence-Text, ein reiner String-Scan würde solche Einträge sonst
-/// übersehen. `MessageContent::Text` (SFTP-Dateiinhalt, ggf. künftig
-/// weitere Fälle) wird dagegen bereits VOR dem Push in die Historie
-/// gefenced (s. `orchestration::execute_read_remote_file`), erkennbar am
-/// literalen Tag-Text.
-pub fn history_contains_untrusted_content(history: &[ChatMessage]) -> bool {
-    // Spec 0064 Nachtrag: aus `fence_markers()` abgeleitet statt einer
-    // separat hier gepflegten Tag-Liste — ein hartcodiertes Array hätte
-    // bei der Einführung von `UntrustedKind::RemoteOsInfo` in diesem
-    // Schritt still unvollständig bleiben können (genau die Drift-Gefahr,
-    // vor der `fence_markers()`s eigener Doc-Kommentar warnt). Filtert auf
-    // öffnende Tags (kein `</...>`, kein gemeinsames `<source>`).
-    let open_tags: Vec<String> = ssh_manager_core::ai::fence_markers()
-        .into_iter()
-        .filter(|marker| {
-            marker.starts_with('<') && !marker.starts_with("</") && marker != "<source>"
-        })
-        .collect();
-    history.iter().any(|message| match &message.content {
-        MessageContent::CommandResult { .. } => true,
-        MessageContent::Text(text) => open_tags.iter().any(|tag| text.contains(tag.as_str())),
-        // Kommando/Grund stammen von der KI selbst bzw. der lokalen
-        // Filter-Engine, nie vom Remote-Server (s. `format_action_
-        // rejected`-Doc-Kommentar in `ai-providers`) — keine untrusted
-        // Quelle.
-        MessageContent::ActionRejected { .. } => false,
-        // Issue #162: Inhalt aus dem offenen Web (Spec 0039).
-        MessageContent::WebActivity(_) => true,
-        MessageContent::ProviderActivity(_) => false, // Issue #1639: display only
-        // Issue #504 (ADR 0141, decision 4): every extension part, also
-        // after resume and whatever its source.
-        MessageContent::Extension(_) => true,
-        MessageContent::Sealed(_) => true,
-        // Issue #545: AI-originated text, like an assistant `Text`.
-        MessageContent::Question { .. } => false,
-    })
-}
-
 mod terminal_actor;
-pub use capabilities::{CapabilityState, SessionCapabilities, ShellCapability};
+#[cfg(feature = "ts-export")]
+pub(crate) use capabilities::SessionCapabilitiesChangedPayload;
+pub use capabilities::{
+    spawn_capabilities_watch, CapabilityState, SessionCapabilities, ShellCapability,
+};
 pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle};
 
 /// Issue #353: the one status transition for every way a connection can end
@@ -1231,29 +1153,6 @@ pub fn spawn_connection_watch(
             return;
         }
         report_connection_lost(session_id, &session, emitter.as_ref(), loss.reason).await;
-    });
-}
-
-/// Issue #1666: announces every change of the session's capabilities as
-/// `session-capabilities-changed`. One task per session; it ends with the
-/// session (the sender lives in it). A reconnect keeps the same session, so
-/// the task keeps running.
-pub fn spawn_capabilities_watch(
-    session_id: SessionId,
-    session: &Session,
-    emitter: Arc<dyn EventEmitter>,
-    tasks: &crate::tasks::TaskScope,
-) {
-    let mut watch = session.capabilities.subscribe();
-    tasks.spawn("capabilities-watch", async move {
-        while watch.changed().await.is_ok() {
-            let capabilities = *watch.borrow_and_update();
-            crate::events::emit_session_capabilities_changed(
-                emitter.as_ref(),
-                session_id,
-                capabilities,
-            );
-        }
     });
 }
 

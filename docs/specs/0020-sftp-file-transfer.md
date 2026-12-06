@@ -45,6 +45,8 @@ Kommandos und Terminal (Spec 0005): kein zweiter Verbindungsaufbau, keine
 erneute Anmeldung, keine erneute Host-Key-Prüfung, auch nicht über eine
 Jump-Host-Kette. Es wird ausschließlich das SFTP-Protokoll verwendet, kein
 SCP; die Oberfläche verhält sich wie ein klassischer Transfer-Client.
+Bietet der Server kein SFTP-Subsystem, wird `sftp-server` über Exec gestartet;
+die Verbindung wird beim Verbinden geöffnet (Spec 0057 §10).
 
 Angeboten werden: Verzeichnis auflisten, Datei lesen, Datei schreiben,
 Eintrag abfragen, löschen, umbenennen/verschieben, Ordner anlegen und

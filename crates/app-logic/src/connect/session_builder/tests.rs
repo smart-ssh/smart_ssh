@@ -878,7 +878,7 @@ async fn test_nothing_usable_fails_the_connect_with_a_clear_code() {
     .await
     .err()
     .expect("connect must fail");
-    assert_eq!(err.code.as_deref(), Some("SERVER_NO_USABLE_CHANNEL"));
+    assert_eq!(err.code, Some("SERVER_NO_USABLE_CHANNEL"));
 }
 
 #[tokio::test]

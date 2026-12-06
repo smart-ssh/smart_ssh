@@ -146,3 +146,7 @@ Nach einem manuellen Neuverbinden gibt es keine Fortsetzung.
 `auto-reconnect-changed` (Phase `running` mit Versuchsnummer, `reconnected`,
 `gave_up`, `stopped`, `blocked`); es kommt vor dem Statuswechsel auf
 `disconnected`.
+
+**Fähigkeiten (Issue #1666):** Eine Wiederverbindung behält die erkannten
+Fähigkeiten; SFTP wird auf demselben Weg (Subsystem, sonst Exec) neu geöffnet
+(Spec 0057 §10).

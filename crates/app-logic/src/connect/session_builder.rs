@@ -196,7 +196,7 @@ pub async fn build_session(
     let sanitized_os = exec_probes.sanitized_os;
     let is_root = exec_probes.is_root;
     let exec = exec_probes.exec;
-    let connect_sftp = match capability_probes::open_sftp(transport.as_mut(), exec).await {
+    let connect_sftp = match crate::sftp_open::open_sftp(transport.as_mut(), exec).await {
         Ok(opened) => Some(opened),
         Err(err) => {
             tracing::info!(code = err.code(), "SFTP is not available on this server");
