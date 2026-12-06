@@ -44,5 +44,5 @@ The reasons carried by `DataDirError` are plain English text, not translation ke
 
 ## Consequences
 
-- Each of the four decisions is justified by "no weaker than what the same principal can do anyway" or errs on the strict side. This does not make the whole check strict: Spec 0115 §4.1 documents known limits (a group-writable directory is accepted on Unix; on Windows only the five broad groups listed above are checked).
+- Each of the four decisions is justified by "no weaker than what the same principal can do anyway" or errs on the strict side. This does not make the whole check strict: Spec 0115 §4.1 documents known limits (a group-writable directory is accepted on Unix; on Windows only the broad groups listed in Spec 0115 §4.1 are checked).
 - Changing any of these four points loosens or changes the trust boundary and needs a new ADR that supersedes this one.

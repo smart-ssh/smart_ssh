@@ -7,6 +7,9 @@
 //! group-writable data directory is accepted on Unix, with a logged warning).
 //! Failures are returned as the human-readable reason of a
 //! [`crate::DataDirError`]; nothing here falls back to another directory.
+//! The deliberate choices of this check (accepted Administrators owner,
+//! followed symlinks, ignored deny ACEs, English reasons) are recorded in
+//! ADR 0169.
 
 use std::path::Path;
 
@@ -150,7 +153,8 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<DirTrust, String> {
 /// BUILTIN\Users, Guests or Anonymous. A missing DACL (full access for
 /// everyone) is refused too. The owner matters because an owner can always
 /// rewrite the DACL, and another user could create the file or directory
-/// with a narrow DACL that names no broad group.
+/// with a narrow DACL that names no broad group. The accepted owners and the
+/// ignored deny ACEs are explained in ADR 0169.
 #[cfg(windows)]
 #[allow(unsafe_code, reason = "Win32 security API calls")]
 pub(crate) mod windows_dacl {
