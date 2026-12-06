@@ -428,7 +428,9 @@
     "mcpOrigin": "Harici araç (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "harici araç (MCP)",
     "mcpOriginHint": "Bu eylemi dahili sohbet değil, yerel MCP sunucusu üzerinden harici bir araç istedi.",
-    "waitingForInputHint": "Bu komut büyük olasılıkla girdi bekliyor. Durdurun; yapay zekâ etkileşimsiz bir varyant önerecektir."
+    "waitingForInputHint": "Bu komut büyük olasılıkla girdi bekliyor. Durdurun; yapay zekâ etkileşimsiz bir varyant önerecektir.",
+    "showOriginal": "Orijinali göster",
+    "showFormatted": "Biçimlendirilmiş göster"
   },
   "confirmDialog": {
     "editableCommand": "Komut — düzenlenebilir",

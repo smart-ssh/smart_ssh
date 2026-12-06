@@ -428,7 +428,9 @@
     "mcpOrigin": "Külső eszköz (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "külső eszköz (MCP)",
     "mcpOriginHint": "Ezt a műveletet nem a belső csevegés, hanem egy külső eszköz kérte a helyi MCP-szerveren keresztül.",
-    "waitingForInputHint": "Ez a parancs valószínűleg bemenetre vár. Állítsa le, és az MI nem interaktív változatot javasol."
+    "waitingForInputHint": "Ez a parancs valószínűleg bemenetre vár. Állítsa le, és az MI nem interaktív változatot javasol.",
+    "showOriginal": "Eredeti megjelenítése",
+    "showFormatted": "Formázott megjelenítése"
   },
   "confirmDialog": {
     "editableCommand": "Parancs – szerkeszthető",

@@ -428,7 +428,9 @@
     "autoRanOpenRule": "Åpne denne regelen i filterreglene",
     "mcpOrigin": "Eksternt verktøy (MCP): “{{name}}”",
     "mcpOriginGeneric": "eksternt verktøy (MCP)",
-    "mcpOriginHint": "Denne handlingen ble ikke forespurt av den interne chatten, men av et eksternt verktøy via den lokale MCP-serveren."
+    "mcpOriginHint": "Denne handlingen ble ikke forespurt av den interne chatten, men av et eksternt verktøy via den lokale MCP-serveren.",
+    "showOriginal": "Vis original",
+    "showFormatted": "Vis formatert"
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",

@@ -428,7 +428,9 @@
     "autoRanOpenRule": "Open deze regel in de filterregels",
     "mcpOrigin": "Extern hulpmiddel (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "extern hulpmiddel (MCP)",
-    "mcpOriginHint": "Deze actie is niet aangevraagd door de interne chat, maar door een extern hulpmiddel via de lokale MCP-server."
+    "mcpOriginHint": "Deze actie is niet aangevraagd door de interne chat, maar door een extern hulpmiddel via de lokale MCP-server.",
+    "showOriginal": "Origineel tonen",
+    "showFormatted": "Opgemaakt tonen"
   },
   "confirmDialog": {
     "editableCommand": "Opdracht — bewerkbaar",

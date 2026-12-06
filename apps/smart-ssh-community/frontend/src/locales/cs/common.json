@@ -430,7 +430,9 @@
     "autoRanOpenRule": "Otevřít toto pravidlo v pravidlech filtru",
     "mcpOrigin": "Externí nástroj (MCP): „{{name}}“",
     "mcpOriginGeneric": "externí nástroj (MCP)",
-    "mcpOriginHint": "Tuto akci nevyžádal interní chat, ale externí nástroj přes místní server MCP."
+    "mcpOriginHint": "Tuto akci nevyžádal interní chat, ale externí nástroj přes místní server MCP.",
+    "showOriginal": "Zobrazit originál",
+    "showFormatted": "Zobrazit formátovaně"
   },
   "confirmDialog": {
     "editableCommand": "Příkaz — lze upravit",

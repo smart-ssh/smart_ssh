@@ -427,7 +427,9 @@
     "autoRanOpenRule": "Buka aturan ini di aturan filter",
     "mcpOrigin": "Alat eksternal (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "alat eksternal (MCP)",
-    "mcpOriginHint": "Tindakan ini tidak diminta oleh obrolan internal, melainkan oleh alat eksternal melalui server MCP lokal."
+    "mcpOriginHint": "Tindakan ini tidak diminta oleh obrolan internal, melainkan oleh alat eksternal melalui server MCP lokal.",
+    "showOriginal": "Tampilkan asli",
+    "showFormatted": "Tampilkan terformat"
   },
   "confirmDialog": {
     "editableCommand": "Perintah — dapat diubah",

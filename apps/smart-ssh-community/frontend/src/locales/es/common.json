@@ -429,7 +429,9 @@
     "autoRanOpenRule": "Abrir esta regla en las reglas de filtro",
     "mcpOrigin": "Herramienta externa (MCP): “{{name}}”",
     "mcpOriginGeneric": "herramienta externa (MCP)",
-    "mcpOriginHint": "Esta acción no fue solicitada por el chat interno, sino por una herramienta externa a través del servidor MCP local."
+    "mcpOriginHint": "Esta acción no fue solicitada por el chat interno, sino por una herramienta externa a través del servidor MCP local.",
+    "showOriginal": "Mostrar original",
+    "showFormatted": "Mostrar formateado"
   },
   "confirmDialog": {
     "editableCommand": "Comando — editable",

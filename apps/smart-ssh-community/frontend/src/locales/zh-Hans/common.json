@@ -427,7 +427,9 @@
     "autoRanOpenRule": "在过滤规则中打开此规则",
     "mcpOrigin": "外部工具（MCP）：“{{name}}”",
     "mcpOriginGeneric": "外部工具（MCP）",
-    "mcpOriginHint": "此操作并非由内部聊天发起，而是由外部工具通过本地 MCP 服务器请求的。"
+    "mcpOriginHint": "此操作并非由内部聊天发起，而是由外部工具通过本地 MCP 服务器请求的。",
+    "showOriginal": "显示原始命令",
+    "showFormatted": "显示格式化命令"
   },
   "confirmDialog": {
     "editableCommand": "命令——可编辑",

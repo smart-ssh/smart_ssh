@@ -134,6 +134,7 @@ impl UiPreferenceRegistry {
             ("theme", String { max_len: 16 }),
             ("first_run_notice_acknowledged", Bool),
             ("voiceInputEnabled", Bool),
+            ("commandFormatted", Bool),
             (
                 "autoReconnectSeconds",
                 Integer {
@@ -307,7 +308,7 @@ mod tests {
     fn test_builtin_registry_has_no_security_key() {
         let registry = UiPreferenceRegistry::builtin();
         assert!(registry.entries.keys().all(|k| !is_security_key(k)));
-        assert_eq!(registry.entries.len(), 11);
+        assert_eq!(registry.entries.len(), 12);
     }
 
     #[test]
@@ -437,6 +438,7 @@ mod tests {
             ("unknownKey", json!(1)),
             ("redRiskAlwaysConfirm", json!(false)),
             ("voiceInputEnabled", json!("no")),
+            ("commandFormatted", json!("no")),
         ];
         for (key, value) in rejected_writes {
             assert!(write_ui_preference(handle, &registry, key, value).is_err());
