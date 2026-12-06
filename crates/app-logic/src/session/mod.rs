@@ -850,12 +850,12 @@ impl Session {
         self.capabilities
             .set_loss_watch(transport.connection_loss_watch());
         self.transport.replace(transport).await;
-        self.reopen_sftp_after_reconnect().await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
         self.safety.sudo_password.replace(sudo_password);
         // Issue #1543: swap and flag under one lock, after the awaits above.
         apply_reconnect_redactor(self, redactor, redaction_incomplete, || {});
+        self.reopen_sftp_after_reconnect().await;
     }
 
     /// Replaces the redactor of the open session (an extension's secret

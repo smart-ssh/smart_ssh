@@ -1531,12 +1531,49 @@ mod reconnect_reopens_sftp {
         }
     }
 
+    /// Neither the subsystem nor the exec open works: the subsystem is
+    /// refused and the `sftp-server` start fails (or, with `hang`, the
+    /// subsystem request is never answered).
+    struct NoSftp {
+        hang: bool,
+    }
+    #[async_trait::async_trait]
+    impl SshTransport for NoSftp {
+        async fn execute(&mut self, c: &str) -> Result<CommandOutput, SshError> {
+            ExecOnlySftp.execute(c).await
+        }
+        async fn open_shell(&mut self, _: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+            unreachable!()
+        }
+        async fn open_sftp(
+            &mut self,
+        ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+            if self.hang {
+                std::future::pending().await
+            }
+            Err(SshError::ChannelError("subsystem refused".into()))
+        }
+        async fn open_sftp_via_exec(
+            &mut self,
+            _: &str,
+        ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+            Err(SshError::ChannelError("exec refused".into()))
+        }
+        async fn disconnect(&mut self) -> Result<(), SshError> {
+            Ok(())
+        }
+    }
+
     async fn reconnect(session: &Session) {
+        reconnect_with(session, Box::new(ExecOnlySftp)).await;
+    }
+
+    async fn reconnect_with(session: &Session, transport: Box<dyn SshTransport>) {
         *session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
         let claim = session.begin_reconnect().expect("claim");
         claim
             .succeed(
-                Box::new(ExecOnlySftp),
+                transport,
                 Box::new(DefaultOutputRedactor::new()),
                 false,
                 None,
@@ -1576,5 +1613,33 @@ mod reconnect_reopens_sftp {
         reconnect(&session).await;
         assert!(!session.lock_sftp().await.is_open());
         assert!(!session.capabilities().sftp);
+    }
+
+    /// The old channel was open over exec; on the new transport nothing opens,
+    /// so both flags drop and the channel stays closed.
+    async fn assert_reconnect_loses_sftp(hang: bool) {
+        let session = dummy_session(ServerId::new());
+        session.set_capabilities_for_tests(SessionCapabilities {
+            exec: true,
+            sftp: true,
+            sftp_via_exec: true,
+            ..SessionCapabilities::ASSUMED
+        });
+        reconnect_with(&session, Box::new(NoSftp { hang })).await;
+        assert!(!session.lock_sftp().await.is_open());
+        let caps = session.capabilities();
+        assert!(!caps.sftp && !caps.sftp_via_exec);
+    }
+
+    #[tokio::test]
+    async fn test_reconnect_clears_sftp_flags_when_every_open_fails() {
+        assert_reconnect_loses_sftp(false).await;
+    }
+
+    /// A subsystem request that is never answered is cut off by the probe
+    /// timeout instead of holding the reconnect.
+    #[tokio::test(start_paused = true)]
+    async fn test_reconnect_clears_sftp_flags_when_the_open_hangs() {
+        assert_reconnect_loses_sftp(true).await;
     }
 }

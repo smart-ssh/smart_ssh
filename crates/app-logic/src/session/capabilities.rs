@@ -122,7 +122,8 @@ pub(crate) struct SessionCapabilitiesChangedPayload {
 
 /// Issue #1666: `session-capabilities-changed` — what the server of a
 /// session offers (shell, command execution, SFTP) changed. Sent on every
-/// change, not at connect (the connect result already carries it).
+/// change after the session exists; the connect result reports the first state
+/// itself.
 fn emit_session_capabilities_changed(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
@@ -189,22 +190,17 @@ impl super::Session {
         let Some(mut transport) = transport else {
             return;
         };
-        // The subsystem open has no time limit of its own; a hanging server
-        // must not hold the reconnect.
-        let opened = tokio::time::timeout(
-            crate::capability_probes::PROBE_TIMEOUT,
-            crate::sftp_open::open_sftp(&mut *transport, exec),
-        )
-        .await;
+        let fallback = crate::sftp_open::Fallback::for_exec(exec);
+        let opened = crate::sftp_open::open_sftp(&mut *transport, fallback).await;
         match opened {
-            Ok(Ok((sftp, via_exec))) => {
+            Ok((sftp, via_exec)) => {
                 guard.install(sftp);
                 self.update_capabilities(|c| {
                     c.sftp = true;
                     c.sftp_via_exec = via_exec;
                 });
             }
-            Ok(Err(_)) | Err(_) => {
+            Err(_) => {
                 self.update_capabilities(|c| {
                     c.sftp = false;
                     c.sftp_via_exec = false;

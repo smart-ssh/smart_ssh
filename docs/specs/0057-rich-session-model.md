@@ -393,5 +393,10 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   eingegeben hat, und ohne dass die Verbindung abgerissen ist), gilt die Shell
   als nicht verfügbar. Es folgt weder ein „Verbindung getrennt“ noch eine
   Wiederverbindungsschleife; das Terminal öffnet keinen weiteren Kanal.
+- **Die Shell ist unbekannt, bis das erste Terminal sie bestätigt oder
+  widerlegt** (bei Exec ohne Vorprüfung). Gilt sie einmal als nicht verfügbar,
+  schlägt jedes weitere Terminal sofort fehl, auch nach einem Neuverbinden.
+- Die Prüfung beim Verbinden öffnet eine Shell und kann dadurch eine
+  `ForceCommand` oder Login-Skripte des Servers einmal ausführen.
 - Die Fähigkeiten stehen in der Sitzungsübersicht und ändern sich per Ereignis.
   Eine Wiederverbindung behält sie; SFTP wird auf demselben Weg neu geöffnet.

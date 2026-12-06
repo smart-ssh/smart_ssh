@@ -37,13 +37,13 @@ pub fn spawn_terminal_actor_with_idle(
     tasks: &crate::tasks::TaskScope,
     mut idle: crate::background_keepalive::IdleActivity,
 ) {
-    // Issue #881: runs in the session scope; closing the session cancels it
-    // (no further output event, no status event — the close path emits its
-    // own).
     // Issue #1666: a shell that ends right after it opened, before any input,
     // is a server without a usable shell, not a lost connection.
     session.capabilities.reset_input();
     let opened_at = tokio::time::Instant::now();
+    // Issue #881: runs in the session scope; closing the session cancels it
+    // (no further output event, no status event — the close path emits its
+    // own).
     tasks.spawn("terminal-actor", async move {
         // Issue #922: output chunks are collected and emitted as one event
         // after `TERMINAL_COALESCE_INTERVAL` or `TERMINAL_COALESCE_MAX_BYTES`;
