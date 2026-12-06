@@ -251,6 +251,7 @@ pub struct WebActivityDto {
     pub error_code: Option<String>,
 }
 
+/// Art einer Web-Aktivität der KI: Suche oder Abruf.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -259,6 +260,7 @@ pub enum WebActivityKindDto {
     Fetch,
 }
 
+/// Eine Webquelle (Titel und URL), auf die sich eine KI-Antwort stützt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -291,6 +293,7 @@ impl From<&ssh_manager_core::ai::WebActivity> for WebActivityDto {
     }
 }
 
+/// Rolle eines Eintrags im Chatverlauf.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]

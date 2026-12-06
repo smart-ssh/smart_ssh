@@ -222,9 +222,8 @@ pub enum RootKeyAccess<'a> {
     /// Passwort-Modus, entsperrt (A16): K liegt vor.
     ///
     /// **Als [`RootKey`] und nicht als `[u8; 32]`** (A19): Der Typ überschreibt sich beim Freigeben und lässt
-    /// sich nicht ausgeben. Vorher kopierte die Aufrufstelle K in ein
-    /// gewöhnliches Array — der `RootKey` daneben wurde korrekt
-    /// überschrieben, die Kopie nicht.
+    /// sich nicht ausgeben. Eine Kopie in ein gewöhnliches Array
+    /// würde beim Freigeben nicht überschrieben.
     ///
     /// Besitzend: Der Startablauf hält K für seine Dauer und gibt ihn danach
     /// frei — eine geliehene Fassung ginge nicht, weil der Moduswechsel aus
@@ -404,7 +403,7 @@ pub async fn open_or_prepare_database(
         // `detect_database_file_state` folgt ihm: Eine Verknüpfung auf ein
         // **nicht vorhandenes** Ziel ergab *fehlt*, und
         // `create_if_missing` legte die neue, verschlüsselte Datenbank am
-        // Ziel der Verknüpfung an Dieselbe Regel
+        // Ziel der Verknüpfung an. Dieselbe Regel
         // gilt deshalb für jeden Weg, auf dem eine Datei **angelegt oder
         // umbenannt** wird — also für *fehlt* und *Klartext*.
         //
@@ -690,7 +689,7 @@ fn start_over(
     // nennen kann (A5: „nennt im Dialog den neuen Dateinamen“).
     //
     // `None`, wenn es gar keine Datei zum Umbenennen gibt — das Feld
-    // *fehlt* × *ungültig* der Tabelle A3 führt ebenfalls über D3 hierher
+    // *fehlt* × *ungültig* der Tabelle A3 führt ebenfalls über D3 hierher.
     // Sonst nannten Bestätigung und Meldung dort
     // einen Dateinamen, den es nicht gibt.
     let plan = plan_start_over_renames(db_path, include_wrapping);
@@ -969,7 +968,7 @@ impl StartOverPlan {
     /// beliebig viel Zeit. `fs::rename` würde ein vorhandenes Ziel
     /// stillschweigend überschreiben; hier bricht es stattdessen ab.
     pub fn execute(&self) -> std::io::Result<()> {
-        // **Erst alle Ziele prüfen, dann umbenennen** (Klarstellung 12): Prüfen und Umbenennen in einer Schleife konnte den Satz
+        // **Erst alle Ziele prüfen, dann umbenennen** (A5): Prüfen und Umbenennen in einer Schleife konnte den Satz
         // zur Hälfte ausführen — Hauptdatei umbenannt, `-wal` nicht. Der
         // nächste Start hätte dann *fehlt* gesehen und eine neue Datenbank
         // direkt neben das fremde `-wal` der alten gelegt. Genau die

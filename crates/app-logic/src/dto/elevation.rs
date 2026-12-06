@@ -61,6 +61,7 @@ pub struct ElevationDisableDto {
     pub running_operations: Vec<RunningOperationDto>,
 }
 
+/// Warnung zur Rechteerhöhung für die Oberfläche: Art und betroffener Pfad.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -70,6 +71,7 @@ pub struct ElevationWarningDto {
     pub path: String,
 }
 
+/// Art einer [`ElevationWarningDto`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -77,6 +79,7 @@ pub enum ElevationWarningKind {
     SftpServerUnsafe,
 }
 
+/// Fehlschlag der Rechteerhöhung mit Art, optionaler sudoers-Zeile und Detail.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]

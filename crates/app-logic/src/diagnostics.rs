@@ -177,8 +177,7 @@ pub struct DiagnosticsInput {
 pub const MAX_LOG_LINES: usize = 500;
 
 /// Setzt das redigierte Text-Paket zusammen (Markdown — Spec 0063 §4:
-/// "leicht in ein Issue zu pasten", eine einzelne Datei reicht, s.
-/// Doc-Kommentar in `commands/diagnostics_export.rs` der App-Shell zur Formatwahl).
+/// "leicht in ein Issue zu pasten", eine einzelne Datei reicht).
 pub fn build_diagnostics_bundle(
     input: &DiagnosticsInput,
     log_lines: &[String],

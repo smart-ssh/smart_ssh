@@ -22,6 +22,7 @@ use crate::credential_slots::sudo_password_credential_ref;
 /// als Reservierung kollisionsfrei.
 pub const LOCAL_SERVER_ID: ServerId = ServerId(uuid::Uuid::nil());
 
+/// `true` für die lokale Pseudo-Server-ID [`LOCAL_SERVER_ID`].
 pub fn is_local(id: ServerId) -> bool {
     id == LOCAL_SERVER_ID
 }
@@ -71,9 +72,9 @@ pub struct ServerDto {
     pub has_sudo_password: bool,
     /// Spec 0071, A14/I4: `true`, wenn der Schlüsselbund **nicht sagen
     /// konnte**, ob ein Sudo-Passwort hinterlegt ist (`CredentialError::
-    /// Backend`). Vorher lieferte `.is_ok()` in diesem Fall `false` — die
-    /// Oberfläche behauptete also "kein Sudo-Passwort hinterlegt", obwohl
-    /// sie es schlicht nicht wusste. "Unbekannt" ist nicht "nein".
+    /// Backend`). Ein `.is_ok()` würde hier `false` liefern — die
+    /// Oberfläche behauptete dann "kein Sudo-Passwort hinterlegt", obwohl
+    /// sie es schlicht nicht wüsste. "Unbekannt" ist nicht "nein".
     ///
     /// `has_sudo_password` ist dann ebenfalls `false`; die Oberfläche muss
     /// dieses Feld zuerst prüfen und einen neutralen Zustand anzeigen,
@@ -103,6 +104,8 @@ pub struct ServerDto {
 }
 
 impl ServerDto {
+    /// Baut das DTO aus dem Server und fragt den Schlüsselbund, ob ein
+    /// Sudo-Passwort hinterlegt ist.
     pub fn from_server(server: &Server, credential_store: &dyn CredentialStore) -> Self {
         // Spec 0071, A14/X4: drei Ausgänge statt zwei. Der Unterschied
         // zwischen "es gibt keinen Eintrag" und "der Schlüsselbund konnte
@@ -160,6 +163,8 @@ pub struct StoredHostKeyDto {
     pub fingerprint: String,
 }
 
+/// Befund zu einer Schlüsseldatei für die Oberfläche (Existenz, Rechte,
+/// Gültigkeit, Verschlüsselung).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
