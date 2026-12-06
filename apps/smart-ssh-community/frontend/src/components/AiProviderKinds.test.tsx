@@ -189,15 +189,18 @@ describe("registered AI provider kinds", () => {
     ["flagged unavailable by the backend", true, false],
     ["without a frontend registration", false, true],
   ])("does not offer a config %s in the risk-classifier select", async (_name, registered, available) => {
+    registerAiProviderKind(kind({ id: "good", label: "Good AI" }));
     if (registered) registerAiProviderKind(kind());
     vi.mocked(loadRiskClassifierSettings).mockResolvedValueOnce({ enabled: true, providerId: null });
     vi.mocked(listAiProviders).mockResolvedValue([
       provider({ id: "bad", displayName: "Acme broken", available }),
+      provider({ id: "good", extensionKind: "good", displayName: "Good contributed" }),
       provider({ id: "ok", providerType: "openai", extensionKind: null, displayName: "Plain OpenAI" }),
     ]);
     renderSettings();
     const select = await screen.findByLabelText("Provider für die Zweitmeinung");
-    expect(within(select).getByRole("option", { name: "Plain OpenAI" })).toBeInTheDocument();
+    expect(await within(select).findByRole("option", { name: "Plain OpenAI" })).toBeInTheDocument();
+    expect(await within(select).findByRole("option", { name: "Good contributed" })).toBeInTheDocument();
     expect(within(select).queryByRole("option", { name: "Acme broken" })).toBeNull();
   });
 
