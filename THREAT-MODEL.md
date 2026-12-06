@@ -254,7 +254,7 @@ pointer file only names a path and holds no secret, but whoever can replace it
 could point the instance at a directory they control. An override therefore only
 takes effect when other local users cannot modify the files: the pointer file
 must be owned by the current user or root and not group- or world-writable (not
-a symbolic link or other non-regular file; on Windows it and the data directory must be owned by
+a symbolic link or other non-regular file; on Windows the pointer file is opened without following reparse points, a reparse point is refused, and its owner and ACL are read from the opened handle, so it cannot be swapped after the check; the data directory is still checked by path; both must be owned by
 the current user, Administrators, SYSTEM or TrustedInstaller, and the ACL must
 grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests
 or Anonymous, including conditional and object ACEs), and an existing data
