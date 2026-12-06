@@ -924,11 +924,6 @@ impl Handler for TestHandler {
     }
 }
 
-/// Bedient das `SSH_FXP_*`-Protokoll gegen ein echtes lokales Verzeichnis
-/// (`root`) — SFTP-Pfade (`"/foo/bar"`) werden relativ dazu aufgelöst.
-/// Deckt genau die Operationen ab, die [`ssh_manager_core::ssh::SftpSession`]
-/// (Spec 0020, Abschnitt 3) braucht; alle anderen `Handler`-Methoden nutzen
-/// die Trait-Defaults (liefern `StatusCode::OpUnsupported`).
 /// Issue #1721: `rest` is `<kind> <n>`; see the `open-server-channels` exec
 /// command.
 fn spawn_server_channel_opens(handle: russh::server::Handle, channel: ChannelId, rest: &str) {
@@ -965,6 +960,11 @@ fn spawn_server_channel_opens(handle: russh::server::Handle, channel: ChannelId,
     });
 }
 
+/// Bedient das `SSH_FXP_*`-Protokoll gegen ein echtes lokales Verzeichnis
+/// (`root`) — SFTP-Pfade (`"/foo/bar"`) werden relativ dazu aufgelöst.
+/// Deckt genau die Operationen ab, die [`ssh_manager_core::ssh::SftpSession`]
+/// (Spec 0020, Abschnitt 3) braucht; alle anderen `Handler`-Methoden nutzen
+/// die Trait-Defaults (liefern `StatusCode::OpUnsupported`).
 struct SftpTestHandler {
     root: PathBuf,
     open_files: HashMap<String, fs::File>,
