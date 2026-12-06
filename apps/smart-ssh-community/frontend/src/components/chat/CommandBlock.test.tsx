@@ -192,4 +192,35 @@ describe("CommandBlock", () => {
     });
     expect(setData).toHaveBeenCalledWith("text/plain", "echo a; echo");
   });
+
+  it("keeps the text outside the block when the selection crosses its boundary", async () => {
+    vi.mocked(commandDisplayLayout).mockResolvedValue(CHAIN_LINES);
+    const { container } = render(
+      <div>
+        <p id="head">Header text</p>
+        <CommandBlock command={CHAIN} struck={false} />
+        <p id="foot">Footer text</p>
+      </div>,
+    );
+    const code = (await screen.findByText("echo a;")).closest("code")!;
+    const head = container.querySelector("#head")!.firstChild!;
+    const foot = container.querySelector("#foot")!.firstChild!;
+    const copyRange = async (r: Range) => {
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(r);
+      const setData = vi.fn();
+      await act(async () => {
+        fireEvent.copy(code, { clipboardData: { setData } });
+      });
+      return setData;
+    };
+    const fromHeader = document.createRange();
+    fromHeader.setStart(head, 7);
+    fromHeader.setEnd(textOf(code, 1), 4);
+    expect(await copyRange(fromHeader)).toHaveBeenCalledWith("text/plain", "text" + "echo a; echo");
+    const toFooter = document.createRange();
+    toFooter.setStart(textOf(code, 1), 5);
+    toFooter.setEnd(foot, 6);
+    expect(await copyRange(toFooter)).toHaveBeenCalledWith("text/plain", "b && rm -f xFooter");
+  });
 });

@@ -107,7 +107,10 @@ pub(super) fn layout_ranges(cmd: &str) -> Option<Vec<LineRange>> {
             // `&>`, `&>>` and `>&` that are not the non-writing forms above
             // are redirections that write; showing them as a background `&`
             // plus a separate line would misrepresent the command.
-            '&' if chars.get(i + 1) == Some(&'>') || (i > 0 && chars[i - 1] == '>') => {
+            // `<&` duplicates an input descriptor (`cat <&3`), also not a background `&`.
+            '&' if chars.get(i + 1) == Some(&'>')
+                || (i > 0 && (chars[i - 1] == '>' || chars[i - 1] == '<')) =>
+            {
                 return None;
             }
             '&' => (Some("&"), 1),

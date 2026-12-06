@@ -66,3 +66,45 @@ test("a command without a layout has no toggle", async ({ app }) => {
   await expect(app.page.getByText("uptime", { exact: true })).toBeVisible();
   await expect(app.page.getByRole("button", { name: /Show (original|formatted)/ })).toHaveCount(0);
 });
+
+// A real copy (Ctrl/Cmd+C) of a selection that crosses the block boundary.
+async function realCopy(app: AppDriver, from: string, to: string) {
+  await app.page.evaluate(() => {
+    (window as unknown as { __copied: string | null }).__copied = null;
+    document.addEventListener("copy", (e) => {
+      (window as unknown as { __copied: string | null }).__copied = e.clipboardData?.getData("text/plain") ?? null;
+    });
+  });
+  await app.page.evaluate(
+    ([a, b]) => {
+      const code = document.querySelector("[data-command-block] code")!;
+      const lines = code.querySelectorAll("[data-line]");
+      const r = document.createRange();
+      if (a === "before") r.setStart(code.closest("[data-command-block]")!.parentElement!, 0);
+      else r.setStart(lines[1]!.firstChild!, 5);
+      if (b === "after") r.setEndAfter(code.closest("[data-command-block]")!.parentElement!);
+      else r.setEnd(lines[1]!.firstChild!, 4);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(r);
+    },
+    [from, to],
+  );
+  await app.page.keyboard.press("ControlOrMeta+C");
+  await expect.poll(() => app.page.evaluate(() => (window as unknown as { __copied: string | null }).__copied)).not.toBeNull();
+  return app.page.evaluate(() => (window as unknown as { __copied: string | null }).__copied);
+}
+
+test("copy across the block boundary keeps the original command text", async ({ app }) => {
+  const sessionId = await launch(app, CHAIN_LAYOUT);
+  await app.emit("chat-action-proposed", redCommandProposal(sessionId, CHAIN));
+  await expect(app.page.getByText("echo a;", { exact: true })).toBeVisible();
+  // Selection starting before the block: the command part comes from the original.
+  expect(await realCopy(app, "before", "inside")).toContain("echo a; echo");
+  const fromBefore = await realCopy(app, "before", "inside");
+  expect(fromBefore).not.toContain("\n");
+  // Selection ending after the block: the original tail, not the reformatted lines.
+  const toAfter = await realCopy(app, "inside", "after");
+  expect(toAfter).toContain("b && rm -f x");
+  expect(toAfter).not.toContain("\n");
+});

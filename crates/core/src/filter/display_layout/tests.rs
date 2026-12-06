@@ -119,6 +119,9 @@ fn not_displayable_cases_return_none() {
         "echo k &>f; ls",
         "ls >&file; ls",
         "ls; echo k >&file",
+        "cat <&3; ls",
+        "cat 0<&3; ls",
+        "exec 3<&-; ls",
     ] {
         assert_eq!(display_layout(cmd), None, "{cmd:?}");
     }

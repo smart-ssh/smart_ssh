@@ -302,7 +302,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      Aktionskarte) bietet die Engine eine reine Lesefunktion. Sie teilt den
      **Originaltext** an denselben Top-Level-Trennern wie die Zerlegung
      oben (`;`, `&&`, `||`, Hintergrund-`&`, Zeilenumbruch), nicht an `|`/`|&`
-     und nicht am `&` von `&>`, `2>&1`, `>&2`. Jede Zeile ist der
+     und nicht am `&` der nicht schreibenden Formen `&>/dev/null`,
+     `2>&1`, `>&2`. Schreibende `&>`/`&>>`/`>&` (z. B. `&>datei`,
+     `>&datei`) und `<&` (`cat <&3`) sind dagegen ein Fall für `None`. Jede Zeile ist der
      unveränderte, getrimmte Ausschnitt des Originals, dazu der Trenner, der
      ihr folgte (kein Trenner bei Zeilenumbruch und letzter Zeile; ein
      abschließendes `;`/`&` bleibt erhalten). Nie wird in Quotes, `$(…)`,

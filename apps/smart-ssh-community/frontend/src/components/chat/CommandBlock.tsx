@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ClipboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { loadCommandLayout } from "../../lib/commandLayoutCache";
 import type { DisplayLineDto } from "../../api/types";
@@ -78,23 +78,58 @@ export function CommandBlock({ command, struck }: { command: string; struck: boo
   const showLines = multiLine && formatted;
 
   const codeRef = useRef<HTMLElement>(null);
-  const copyOriginal = (e: ClipboardEvent) => {
-    const selection = window.getSelection();
-    if (!showLines || !lines || !selection || selection.isCollapsed || selection.rangeCount === 0) return;
-    const spans = Array.from(codeRef.current?.querySelectorAll<HTMLElement>("[data-line]") ?? []);
-    const text = selectedOriginal(command, lines, spans, selection.getRangeAt(0));
-    if (text === null) return;
-    e.clipboardData.setData("text/plain", text);
-    e.preventDefault();
-  };
+  // Listens on the document so that a selection reaching beyond the block
+  // (starting in the card header, ending after it) is handled too: the
+  // text outside the block is kept, the part inside is cut from the original.
+  // The latest layout is read through a ref so the listener is registered once.
+  const copyState = useRef({ command, lines: showLines ? lines : null });
+  const copyLines = showLines ? lines : null;
+  // Layout effect: the ref is current as soon as the new lines are in the DOM.
+  useLayoutEffect(() => {
+    copyState.current = { command, lines: copyLines };
+  }, [command, copyLines]);
+  useEffect(() => {
+    const onCopy = (e: ClipboardEvent) => {
+      const { command, lines } = copyState.current;
+      const code = codeRef.current;
+      if (!lines) return;
+      const selection = window.getSelection();
+      if (!code || !e.clipboardData || !selection || selection.isCollapsed || selection.rangeCount === 0) return;
+      const range = selection.getRangeAt(0);
+      if (!range.intersectsNode(code)) return;
+      // A selection across several blocks is left to the browser.
+      const blocks = Array.from(document.querySelectorAll("[data-command-block]"));
+      if (blocks.filter((b) => range.intersectsNode(b)).length !== 1) return;
+      const spans = Array.from(code.querySelectorAll<HTMLElement>("[data-line]"));
+      const inside = selectedOriginal(command, lines, spans, range);
+      if (inside === null) return;
+      let before = "";
+      if (!code.contains(range.startContainer)) {
+        const r = document.createRange();
+        r.setStart(range.startContainer, range.startOffset);
+        r.setEnd(code, 0);
+        before = r.toString();
+      }
+      let after = "";
+      if (!code.contains(range.endContainer)) {
+        const r = document.createRange();
+        r.setStart(code, code.childNodes.length);
+        r.setEnd(range.endContainer, range.endOffset);
+        after = r.toString();
+      }
+      e.clipboardData.setData("text/plain", before + inside + after);
+      e.preventDefault();
+    };
+    document.addEventListener("copy", onCopy);
+    return () => document.removeEventListener("copy", onCopy);
+  }, []);
 
   const toggleLabel = formatted ? t("actionCard.showOriginal") : t("actionCard.showFormatted");
 
   return (
-    <div className="flex items-start gap-2">
+    <div className="flex items-start gap-2" data-command-block="">
       <code
         ref={codeRef}
-        onCopy={copyOriginal}
         className={`min-w-0 flex-1 font-mono text-xs break-words whitespace-pre-wrap ${
           struck ? "text-fg-subtle line-through decoration-danger-strong/60" : "text-fg-soft"
         }`}

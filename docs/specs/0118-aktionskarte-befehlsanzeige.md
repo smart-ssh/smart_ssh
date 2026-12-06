@@ -23,3 +23,4 @@ Bezüge: Spec 0002 (Zerlegung und Anzeigeaufteilung eines Befehls), Spec 0026 (R
 
 - Markiert der Nutzer Text in der formatierten Ansicht und kopiert ihn, liegt genau der markierte Teil in der Zwischenablage, ausgeschnitten aus dem Originalbefehl (mit den ursprünglichen Trennern und Leerzeichen), nicht der umgebrochene Text. Markiert er nur `ls` aus `ls x; rm -rf x`, wird nur `ls` kopiert.
 - Beginnt die Markierung vor dem Block, umfasst sie ab der ersten Zeile des Blocks; das `$ ` ist nie Teil des Kopierten.
+- Reicht die Markierung über den Block hinaus (beginnt sie z. B. in der Kopfzeile der Karte oder endet sie danach), bleibt der Text außerhalb des Blocks erhalten; nur der Teil im Block wird aus dem Originalbefehl geschnitten. Eine Markierung über mehrere Befehlsblöcke kopiert der Browser unverändert.
