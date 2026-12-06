@@ -332,16 +332,14 @@ pub(crate) fn map_transport_error(err: &reqwest::Error) -> AiError {
         // Bug: der `Display`-Text zeigt eine plausible, aber ggf. nicht
         // exakte Sekundenzahl; das Frontend zeigt ohnehin nur den
         // `AI_TIMEOUT`-Text ohne Zahl an (s. `errors.AI_TIMEOUT`).
-        return AiError::Timeout {
-            secs: crate::sse::SSE_INACTIVITY_TIMEOUT.as_secs(),
-        };
+        return timeout_error(crate::sse::SSE_INACTIVITY_TIMEOUT);
     }
     AiError::NetworkError(err.to_string())
 }
 
 /// Spec 0069, Teil A2: die eine Konstruktor-Funktion für
 /// `AiError::Timeout` ("Keine Antwort vom KI-Provider seit über {} Sekunden"),
-/// genutzt von allen Providern und `discovery.rs::send_get`. Der
+/// genutzt von `map_transport_error` und `discovery.rs::send_get`. Der
 /// `Display`-Text steht in `AiError::Timeout` selbst (s. dessen Doc-
 /// Kommentar/Test in `core::ai::types`), diese Funktion baut nur den Wert.
 pub(crate) fn timeout_error(timeout: std::time::Duration) -> AiError {
@@ -613,7 +611,7 @@ mod map_http_status_tests {
     /// — ein Provider/Proxy, der einen sehr großen Fehlerbody schnell genug
     /// liefert, wird vollständig gelesen und hier vollständig geparst. Ein
     /// Byte-Cap wäre eine sinnvolle Ergänzung, ist aber nicht Teil dieser
-    /// Spec (Backlog-Hinweis, kein Fix hier). Diese Funktion selbst bleibt
+    /// Spec. Diese Funktion selbst bleibt
     /// unabhängig davon robust, wenn sie dennoch einen großen String bekommt
     /// (kein Stack-Overflow: `serde_json`s Rekursionslimit fängt tiefe
     /// Verschachtelung ab, s. X2-Test oben; linearer Zeitaufwand für einen
@@ -657,7 +655,7 @@ mod map_transport_error_tests {
     use super::*;
 
     /// Ein `reqwest`-Fehler gegen einen soeben geschlossenen lokalen Port
-    /// — Teil 0.5 belegt: `is_connect() == true`, `url()` trägt den
+    /// — `is_connect() == true`, `url()` trägt den
     /// Ziel-Host.
     async fn connect_error_against(url: &str) -> reqwest::Error {
         reqwest::get(url).await.expect_err("darf nicht gelingen")

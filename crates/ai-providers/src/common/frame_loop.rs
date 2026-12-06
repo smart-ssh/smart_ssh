@@ -32,7 +32,7 @@ pub(crate) trait FrameHandler {
 
     /// Feeds one frame; returns the events it produced. If the frame was
     /// terminal, the handler has finalised itself (for a terminal frame) or,
-    /// for a terminal in-stream error, has dropped its pending tool calls;
+    /// for a terminal in-stream error, never releases its pending tool calls;
     /// [`FrameHandler::is_finished`] returns `true` afterwards.
     fn on_frame(&mut self, frame: &SseFrame) -> Vec<Self::Event>;
 

@@ -432,8 +432,6 @@ pub(crate) fn log_tool_call_parse_error(
 /// diesem Fall ersetzt — dieselbe "Logs sind kein Schlupfloch für
 /// Secrets"-Regel wie bei
 /// `app_logic::orchestration::action_exec::log_command_execution`.
-///
-/// `secrets` enthält den API-Key und alle `extra_headers`-Werte.
 pub(crate) fn log_provider_error_response(
     request_id: Uuid,
     status: u16,

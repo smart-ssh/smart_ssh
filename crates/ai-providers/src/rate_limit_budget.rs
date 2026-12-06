@@ -5,8 +5,9 @@
 //! liest die `anthropic-ratelimit-*`-Response-Header deshalb **vor** diesem
 //! Verlust (auf JEDER Antwort, nicht nur
 //! 429 — Spec 0061 Abschnitt 1) und hält ein Restbudget pro
-//! [`ProviderBudgetGuard`], damit `crate::anthropic`/`crate::
-//! openai_compatible` **vor** dem nächsten Send proaktiv warten können,
+//! [`ProviderBudgetGuard`], damit der Aufrufer
+//! (`app_logic::orchestration::chat_turn`) **vor** dem nächsten Send
+//! proaktiv warten kann; befüllt wird der Wächter von `crate::anthropic`,
 //! statt erst reaktiv nach einem 429 zurückzurudern (Spec 0051, unverändert
 //! als Sicherheitsnetz aktiv).
 //!
@@ -43,9 +44,7 @@ pub const THROTTLE_REMAINING_RATIO: f64 = 0.15;
 /// so lange gewartet — danach übernimmt das bestehende reaktive Retry
 /// (Spec 0051, `crate::retry`) als Sicherheitsnetz. Bewusst
 /// in der Größenordnung von [`crate::sse::SSE_INACTIVITY_TIMEOUT`] (120 s)
-/// gewählt, aber kürzer: die App definiert damit an anderer Stelle bereits
-/// "lange genug, aber nicht ewig" für einen KI-Provider-bezogenen
-/// Wartevorgang.
+/// gewählt, aber ein eigenes, kürzeres Limit unterhalb von 120 s.
 pub const MAX_PROACTIVE_WAIT: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -164,8 +163,8 @@ struct BudgetState {
 }
 
 /// Rohe, aus den Response-Headern EINER Antwort geparste Werte — pro
-/// Provider-Typ eigens gebaut (s. `crate::anthropic::
-/// parse_anthropic_rate_limit_headers`), damit ein anderer Provider mit
+/// Provider-Typ eigens gebaut (s. `parse_anthropic_rate_limit_headers`
+/// in diesem Modul), damit ein anderer Provider mit
 /// anderer/keiner Header-Konvention (Spec 0061 Abschnitt 1: "andere
 /// Provider haben andere Header oder gar keine") diese Struktur einfach
 /// leer lässt.

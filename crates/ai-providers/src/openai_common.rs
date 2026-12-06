@@ -231,7 +231,7 @@ pub(crate) async fn connect_and_stream(
     }
     // Nicht nur der API-Key, auch jeder `extra_headers`-Wert (Spec 0025, Abschnitt 3 —
     // dort trägt ein Nutzer z. B. ein zweites Gateway-Auth-Token ein) muss
-    // in den neuen Fehler-Logzeilen redigiert werden.
+    // in den Fehler-Logzeilen redigiert werden.
     let secrets: Vec<&str> = std::iter::once(api_key.as_str())
         .chain(extra_headers.iter().map(|(_, value)| value.as_str()))
         .collect();
@@ -524,9 +524,8 @@ impl OpenAiStreamState {
         );
         // Spec 0065, Teil 2: `TextTruncated` (UI-Hinweis + „Weiter") gilt nur
         // für ein echtes `finish_reason: length` — ein abrupter
-        // Verbindungsabbruch (`abrupt`) ist ein anderer Fehlerfall (bereits
-        // separat als `AiError::NetworkError` sichtbar), keine "Antwort war
-        // zu lang"-Situation.
+        // Verbindungsabbruch (`abrupt`) ist keine "Antwort war zu lang"-
+        // Situation und liefert deshalb kein `TextTruncated`.
         let finish_reason_is_length = self.finish_reason.as_deref() == Some("length");
         // ALLOWLIST statt Denylist für die Sicherheits-Entscheidung
         // (Tool-Call freigeben oder verwerfen) — wie in `crate::anthropic`.
