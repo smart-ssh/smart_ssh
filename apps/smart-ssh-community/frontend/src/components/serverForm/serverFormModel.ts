@@ -19,6 +19,7 @@ export type AuthFormState =
   | { kind: "certificate"; certContent: string; keyContent: string }
   | { kind: "identityFile"; path: string; passphrase: string };
 
+/** Empty form state for an auth kind (what selecting that kind in the form starts from). */
 export function authStateFromKind(kind: AuthFormState["kind"]): AuthFormState {
   switch (kind) {
     case "password":
@@ -34,22 +35,20 @@ export function authStateFromKind(kind: AuthFormState["kind"]): AuthFormState {
   }
 }
 
-/** Spec 0008, Abschnitt 4: bei `update_server` bedeutet ein leeres
- * Secret-Feld "unverändert lassen" (`null`), bei `create_server` ist es
- * schlicht noch nicht ausgefüllt (leerer String bleibt leerer String —
- * das Backend verlangt dort zwingend einen Wert und lehnt sonst ab). Die
- * Passphrase ist immer optional, auch bei Neuanlage.
+/** Spec 0008, section 4: on `update_server` an empty secret field means
+ * "leave unchanged" (`null`); on `create_server` it is simply not filled in
+ * yet (an empty string stays an empty string — the backend requires a value
+ * there and rejects it otherwise). The passphrase is always optional, also
+ * on create.
  *
- * Spec 0073, A6–A8 (Q-BL-0149-02): Derselbe `buildInput()` bedient auch
- * "Verbindung testen" (s. unten) — und dort gilt seither dieselbe Regel.
- * Ein leeres Pflichtfeld bei Neuanlage endet also in beiden Fällen in der
- * Fehlermeldung, nicht in einem Anmeldeversuch mit leerem Secret. Auf
- * Randzeichen muss dieses Formular bei den **Secret-Feldern** deshalb
- * nicht prüfen: Beide Wege trimmen im Kern über denselben Helfer, und
- * zwar bevor sie "leer" entscheiden. Für `identityFile.path` gilt das
- * ausdrücklich **nicht** — der Pfad wird bewusst nicht getrimmt
- * (ADR 0065 §5, s. Kommentar am Zweig unten).
- */
+ * Spec 0073, A6–A8: the same `buildInput()` also feeds "test connection"
+ * (`useConnectionTest`), so the same rule applies there: an empty required
+ * secret on create ends in the error message in both cases, not in a login
+ * attempt with an empty secret. The form therefore need not check the
+ * **secret fields** for edge whitespace: both paths trim in the core with the
+ * same helper before deciding "empty". For `identityFile.path` this
+ * explicitly does **not** hold — the path is deliberately not trimmed
+ * (ADR 0065 §5, see the branch below). */
 export function toAuthMethodInput(state: AuthFormState, isCreate: boolean): AuthMethodInput {
   const orNullIfUpdate = (value: string) => (value === "" && !isCreate ? null : value);
   switch (state.kind) {
@@ -122,6 +121,7 @@ export interface ServerFormState {
 /** Fields that `setField` can write directly. */
 export type ServerFormFieldKey = Exclude<keyof ServerFormState, "loaded" | "dirty" | "tags" | "auth">;
 
+/** Actions of `serverFormReducer`. */
 export type ServerFormAction =
   | { type: "load"; server: ServerDto }
   | { type: "setField"; field: ServerFormFieldKey; value: ServerFormState[ServerFormFieldKey] }
@@ -131,6 +131,7 @@ export type ServerFormAction =
   | { type: "reset"; defaultGroupId: string | null }
   | { type: "saved" };
 
+/** State of the empty create form (`defaultGroupId` preselects the group). */
 export function initialServerFormState(defaultGroupId: string | null): ServerFormState {
   return {
     loaded: null,
@@ -170,6 +171,11 @@ function authStateFromServer(server: ServerDto): AuthFormState {
   return authStateFromKind(server.authKind === "private_key" ? "privateKey" : server.authKind);
 }
 
+/** Reducer of the server form. `load` replaces every field from the loaded
+ * server and clears `dirty`; `reset` (create mode) restores empty defaults
+ * but keeps `dirty`, the local notes, start directory, SFTP path, elevation
+ * flag and `sudoPasswordUnknown`; `setField`/`setAuth`/`setTags` change one
+ * field; `markDirty`/`saved` toggle only the dirty flag. */
 export function serverFormReducer(state: ServerFormState, action: ServerFormAction): ServerFormState {
   switch (action.type) {
     case "load": {
@@ -206,8 +212,9 @@ export function serverFormReducer(state: ServerFormState, action: ServerFormActi
     case "markDirty":
       return state.dirty ? state : { ...state, dirty: true };
     case "reset":
-      // Create mode: back to empty defaults. Like before, `dirty`, the
-      // local notes, start directory and SFTP path stay as they are.
+      // Create mode: back to empty defaults. `dirty`, the local notes, start
+      // directory, SFTP path, elevation flag and `sudoPasswordUnknown` stay as
+      // they are.
       return {
         ...state,
         loaded: null,
@@ -229,7 +236,11 @@ export function serverFormReducer(state: ServerFormState, action: ServerFormActi
   }
 }
 
-/** `t` wird als Parameter durchgereicht statt selbst `useTranslation()`
+/** Label per auth kind, keyed by both the DTO spelling (`private_key`,
+ * `identity_file`) and the form spelling (`privateKey`, `identityFile`);
+ * `no_password` shares the password label.
+ *
+ * `t` wird als Parameter durchgereicht statt selbst `useTranslation()`
  * aufzurufen — diese Funktion läuft außerhalb einer Komponente, Hooks sind
  * hier nicht erlaubt. */
 export function authKindLabels(

@@ -1,4 +1,3 @@
-import type { TranslationKey } from "../../i18nTypes";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useTranslation } from "react-i18next";
@@ -33,6 +32,7 @@ import type {
   RemoteEntryDto,
 } from "../../api/types";
 import { currentCaps, type Transfer, type UploadConflict } from "./shared";
+import type { NotifyFailed, NotifyOk } from "./useFileNotify";
 
 interface UseSftpTransfersOptions {
   /** Only a visible panel takes part in OS drag and drop. */
@@ -46,14 +46,14 @@ interface UseSftpTransfersOptions {
   load: (targetPath: string, userOverride?: string | null) => void;
   /** Listed entries, used for the size of a conflicting remote file. */
   entries: RemoteEntryDto[];
-  notifyOk: (key: TranslationKey, options: Record<string, unknown>, action?: () => void) => void;
-  notifyFailed: (key: TranslationKey, name: string, err: unknown) => void;
+  notifyOk: NotifyOk;
+  notifyFailed: NotifyFailed;
   /** Suffix naming the elevated mode, appended to toasts. */
   modeSuffix: string;
 }
 
 /**
- * Uploads and downloads-in-flight of one session's file browser: the transfer
+ * Transfers of one session's file browser: the transfer
  * list fed by the `sftp-transfer-*` events (filtered by session id), upload
  * conflicts, the folder upload flow and OS drag and drop.
  */
@@ -316,9 +316,10 @@ export function useSftpTransfers(
     }
   };
 
-  /** Spec 0067, Teil B: mehrere Dateien → eine Sammelmeldung statt einer
-   * pro Datei. Fehler kommen einzeln (mit Grund), Konflikte melden sich
-   * nach ihrer Bestätigung selbst. */
+  /** Spec 0067, Teil B: several files → one summary toast instead of one per
+   * file; failures are summarised too (a single one with its reason), and
+   * conflicts report themselves after their confirmation. Folders take the
+   * folder flow (`startFolderUpload`). */
   const uploadMany = async (allPaths: string[]) => {
     // Issue #128: folders go the folder way (preview, one confirmation,
     // summary); everything else keeps the per-file flow unchanged.
@@ -342,8 +343,8 @@ export function useSftpTransfers(
     } else if (uploaded.length > 1) {
       notifyOk("fileToasts.uploadedMany", { count: uploaded.length });
     }
-    // Fehler ebenfalls zusammengefasst — keine Flut stehender Fehler-Toasts
-    // (spec-reviewer-Fund, Spec 0067, B2).
+    // Failures are summarised as well — no flood of lingering error toasts
+    // (Spec 0067, B2).
     const failures = localPaths.flatMap((localPath, i) => {
       const outcome = outcomes[i];
       return typeof outcome === "object" ? [{ localPath, error: outcome.failed }] : [];

@@ -102,11 +102,15 @@ export function fileOperationsReducer(
 }
 
 interface UseFileOperationsOptions {
+  /** Expected user of the elevated channel (`null` = normal channel). */
   channelUser: string | null;
+  /** The directory currently listed; new names are resolved against it. */
   path: string;
+  /** Reloads the listing after a successful operation. */
   load: (path: string) => void;
   notifyOk: NotifyOk;
   notifyFailed: NotifyFailed;
+  /** Suffix naming the elevated mode, appended to toasts built here. */
   modeSuffix: string;
   setError: (message: string) => void;
   /** Closes the entry menu (⋮ / context menu) that started the action. */
@@ -116,7 +120,11 @@ interface UseFileOperationsOptions {
 /**
  * Rename, move (cut/paste), delete, new folder/file, chmod, chown and
  * properties of the file browser (Spec 0054). The dialog state is one
- * reducer; each `handleConfirm*` runs the backend call and reports the result.
+ * reducer; each `handleConfirm*` closes the dialog, runs the backend call,
+ * reports the result as a toast and reloads the listing on success (a failed
+ * name check of mkdir/new file instead keeps the dialog open). A move onto an
+ * existing target first opens the `moveCollision` dialog, and a rename to an
+ * empty or unchanged name only closes the dialog without a backend call.
  */
 export function useFileOperations(
   sessionId: string,
@@ -144,9 +152,7 @@ export function useFileOperations(
     return () => {
       cancelled = true;
     };
-    // Spec-Reviewer-Fund: die Vorschau muss im selben Modus zählen, in dem
-    // danach gelöscht wird.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the preview counts in the same mode as the later delete (spec-reviewer finding)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `channelUser` is a dependency so the preview counts in the same mode as the later delete; `setError` is left out so a new callback identity does not re-run the preview
   }, [sessionId, deleteTarget, channelUser]);
 
   const open = (next: Exclude<OperationDialog, { kind: "none" }>) => {
@@ -188,12 +194,7 @@ export function useFileOperations(
       .catch((err) => notifyFailed("fileToasts.deleteFailed", target.name, err));
   };
 
-  /** Spec 0054, Teil 3: gemeinsamer Weg für "Umbenennen" (Ziel im selben
-   * Ordner) UND "Verschieben" (Ziel in einem anderen Ordner) — SFTP
-   * `RENAME` ist in beiden Fällen derselbe Aufruf (s.
-   * `crate::commands::sftp_rename`s Doc-Kommentar). Kollisionsprüfung
-   * zuerst: existiert das Ziel schon, wird NICHT stillschweigend
-   * überschrieben, sondern erst nachgefragt (`moveCollision`). */
+  /** Success toast of a rename (same folder) or a move (other folder). */
   const notifyMoved = (from: string, to: string, kind: MoveKind) => {
     if (kind === "rename") {
       notifyOk("fileToasts.renamed", { from: localBaseName(from), to: localBaseName(to) });
@@ -202,6 +203,11 @@ export function useFileOperations(
     }
   };
 
+  /** Spec 0054, Teil 3: shared path for "Umbenennen" (target in the same
+   * folder) and "Verschieben" (target in another folder) — SFTP `RENAME` is
+   * the same call for both (see the doc comment of `sftp_rename`). Collision
+   * check first: if the target exists it is NOT overwritten silently; the
+   * `moveCollision` dialog asks first. Failures are reported as toasts. */
   const performMove = async (from: string, to: string, kind: MoveKind) => {
     try {
       const exists = await sftpExists(sessionId, to, channelUser);
@@ -310,7 +316,7 @@ export function useFileOperations(
       .catch((err) => notifyFailed("fileToasts.chmodFailed", target.name, err));
   };
 
-  // Issue #654: a side the user did not touch arrives as `null` (unchanged).
+  // A side the user did not touch arrives as `null` (left unchanged).
   const handleConfirmChown = (owner: string | null, group: string | null, recursive: boolean) => {
     if (dialog.kind !== "chown") return;
     const target = dialog.entry;

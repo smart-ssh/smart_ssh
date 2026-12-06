@@ -164,7 +164,7 @@ mod unix {
 #[cfg(windows)]
 mod windows {
     use crate::data_dir_trust::windows_dacl::{
-        allow_ace_sid_offset, owner_verdict, sid_fits_in_ace,
+        allow_ace_sid_offset, owner_verdict, sid_fits_in_ace, BROAD_SID_KINDS,
     };
     use crate::data_dir_trust::{check_data_dir, read_pointer_file};
     use crate::paths::resolve_with;
@@ -355,5 +355,49 @@ mod windows {
             "{}",
             err.reason
         );
+    }
+
+    /// Everyone (S-1-1-0), Authenticated Users (S-1-5-11) and INTERACTIVE
+    /// (S-1-5-4) each make an existing directory untrusted.
+    #[test]
+    fn test_modify_rights_for_each_broad_sid_are_refused() {
+        // Pure part: INTERACTIVE is on the list next to the older entries.
+        assert_eq!(BROAD_SID_KINDS.len(), 6);
+        for sid in ["S-1-1-0", "S-1-5-11", "S-1-5-4"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join("data");
+            std::fs::create_dir(&dir).unwrap();
+            let s = dir.to_str().unwrap();
+            resolve_with(Some(s), None, None, None).expect("default per-user permissions");
+            let status = std::process::Command::new("icacls")
+                .args([s, "/grant", &format!("*{sid}:(OI)(CI)(M)")])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let err = resolve_with(Some(s), None, None, None).unwrap_err();
+            assert!(
+                err.reason.contains("modified by other users"),
+                "{sid}: {}",
+                err.reason
+            );
+        }
+    }
+
+    #[test]
+    fn test_created_dir_has_protected_owner_only_dacl() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("created");
+        let s = dir.to_str().unwrap();
+        resolve_with(Some(s), None, None, None).expect("created and trusted");
+        let out = std::process::Command::new("icacls")
+            .arg(s)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        // No inherited entry, and exactly one full-control entry.
+        assert!(!text.contains("(I)"), "{text}");
+        assert_eq!(text.matches("(F)").count(), 1, "{text}");
+        // Children inherit the owner-only entry.
+        assert!(text.contains("(OI)(CI)(F)"), "{text}");
     }
 }
