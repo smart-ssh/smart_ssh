@@ -1263,6 +1263,16 @@ async fn test_sudo_fallback_file_larger_than_its_stat_size_runs_no_sudo_command(
         .collect();
     assert!(sudo_commands.is_empty(), "{sudo_commands:?}");
     assert_eq!(sftp.file_content(path), Some(vec![0u8; 3 * 256 * 1024]));
+    // The sudo fallback reports the same dedicated code as the regular path.
+    let codes: Vec<String> = emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(name, _)| name == crate::event_names::CHAT_ERROR)
+        .map(|(_, payload)| payload["code"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(codes, ["SSH_SFTP_BACKUP_SIZE_MISMATCH"]);
 }
 
 /// Issue #1714: a file that yields more bytes than `stat` reported (grown,
@@ -1345,6 +1355,50 @@ async fn test_backup_failing_on_the_first_write_removes_the_partial_backup() {
     );
 }
 
+/// Issue #1714: an empty source whose probe read fails after the exclusive
+/// create leaves no (empty) backup behind and the target is not written.
+#[tokio::test]
+async fn test_failing_probe_read_of_an_empty_file_removes_the_empty_backup() {
+    let path = "/home/deploy/empty.txt";
+    let sftp = MockSftpSession::new()
+        .with_file(path, Vec::new())
+        .with_read_failure_after(path, 0);
+    let session = session_allowing_all(MockSshTransport::default());
+    let (session, _rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    let calls = sftp.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.starts_with("create_file_exclusive ")),
+        "backup was created: {calls:?}"
+    );
+    assert_eq!(sftp.file_content(path), Some(Vec::new()));
+    assert!(
+        sftp.paths()
+            .iter()
+            .all(|p| !p.contains(".smartssh-backup-")),
+        "{:?}",
+        sftp.paths()
+    );
+}
+
 /// Issue #1714: a failure on a later chunk removes the partial backup.
 #[tokio::test]
 async fn test_backup_failing_on_a_later_chunk_removes_the_partial_backup() {
@@ -1393,8 +1447,9 @@ async fn test_backup_failing_on_a_later_chunk_removes_the_partial_backup() {
     );
 }
 
-/// Runs a confirmed write against `sftp` without inspecting the events.
-async fn run_confirmed_write(sftp: &MockSftpSession, path: &str) {
+/// Runs one confirmed `WriteRemoteFile` against `sftp` without looking at the
+/// result; the caller inspects `sftp` (and `emitter`) afterwards.
+async fn run_confirmed_write(sftp: &MockSftpSession, path: &str) -> TestEmitter {
     let session = session_allowing_all(MockSshTransport::default());
     let (session, _rx) = observed(session);
     session.set_sftp_for_tests(Box::new(sftp.clone())).await;
@@ -1414,6 +1469,17 @@ async fn run_confirmed_write(sftp: &MockSftpSession, path: &str) {
         ),
         approve_first_proposed_action(&emitter, &confirmations)
     );
+    emitter
+}
+
+fn assert_no_backup_left(sftp: &MockSftpSession) {
+    assert!(
+        sftp.paths()
+            .iter()
+            .all(|p| !p.contains(".smartssh-backup-")),
+        "{:?}",
+        sftp.paths()
+    );
 }
 
 fn assert_failed_backup_left_nothing(sftp: &MockSftpSession) {
@@ -1432,6 +1498,66 @@ fn assert_failed_backup_left_nothing(sftp: &MockSftpSession) {
             .all(|p| !p.contains(".smartssh-backup-")),
         "{:?}",
         sftp.paths()
+    );
+}
+
+/// Issue #1738: a source whose reported size is exactly one chunk but which
+/// yields more: the probe byte after the chunk fails the copy, the partial
+/// backup is removed and the target is not written.
+#[tokio::test]
+async fn test_backup_of_a_file_larger_than_one_reported_chunk_fails_and_removes_the_backup() {
+    let path = "/home/deploy/onechunk.bin";
+    let content = vec![3u8; 256 * 1024 + 10];
+    let sftp = MockSftpSession::new()
+        .with_file(path, content.clone())
+        .with_reported_size(path, 256 * 1024);
+    run_confirmed_write(&sftp, path).await;
+    let calls = sftp.calls();
+    assert!(
+        calls.iter().any(|c| c.starts_with("write_range ")),
+        "the chunk was copied: {calls:?}"
+    );
+    assert!(
+        calls.iter().any(|c| c.starts_with("remove ")),
+        "partial backup removed: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.starts_with("write_file ")),
+        "{calls:?}"
+    );
+    assert_eq!(sftp.file_content(path), Some(content));
+    assert_no_backup_left(&sftp);
+}
+
+/// Issue #1738: the size-mismatch failure reaches the chat with its own code
+/// (not `SSH_CHANNEL_ERROR`) and a text that names the cause; it does not
+/// start the sudo fallback.
+#[tokio::test]
+async fn test_backup_size_mismatch_emits_its_own_error_code_and_text() {
+    let path = "/proc/fake/pseudo";
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![1u8; 64])
+        .with_reported_size(path, 32);
+    let emitter = run_confirmed_write(&sftp, path).await;
+    let errors: Vec<serde_json::Value> = emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(name, _)| name == crate::event_names::CHAT_ERROR)
+        .map(|(_, payload)| payload.clone())
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "SSH_SFTP_BACKUP_SIZE_MISMATCH");
+    let message = errors[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("larger than its reported size") && message.contains("not changed"),
+        "{message}"
+    );
+    assert!(
+        !sftp.calls().iter().any(|c| c.contains("sudo")),
+        "{:?}",
+        sftp.calls()
     );
 }
 

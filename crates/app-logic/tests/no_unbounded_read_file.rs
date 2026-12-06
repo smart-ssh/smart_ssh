@@ -40,7 +40,9 @@ fn no_production_call_of_the_unbounded_read_file() {
         for (i, line) in text.lines().enumerate() {
             // The elevated wrapper forwards the trait method (revocation
             // check per operation); it is the one allowed call.
-            if line.contains(".read_file(") && !f.ends_with("elevation/sftp_impl.rs") {
+            if (line.contains(".read_file(") || line.contains("::read_file("))
+                && !f.ends_with("elevation/sftp_impl.rs")
+            {
                 hits.push(format!("{}:{}", f.display(), i + 1));
             }
         }

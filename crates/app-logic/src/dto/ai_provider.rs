@@ -220,6 +220,7 @@ impl AiProviderConfigInput {
         }
     }
 
+    /// Macht aus der Eingabe ein Update der Konfiguration des Anbieters `id`.
     pub fn into_update(self, id: ProviderId) -> AiProviderConfigUpdate {
         AiProviderConfigUpdate {
             id,

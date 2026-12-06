@@ -7,20 +7,19 @@
 //! Bewusst reine, IO-freie Zusammenstellung ([`build_diagnostics_bundle`])
 //! getrennt von der eigentlichen Sammlung der Eingabedaten (liest DB/Log-
 //! Ordner, Provider-/Server-Zahlen — passiert im `generate_diagnostics_
-//! bundle`-Tauri-Command in `commands.rs`) — dasselbe Muster wie
+//! bundle`-Tauri-Command in `commands/diagnostics_export.rs` der App-Shell) — dasselbe Muster wie
 //! `document_export.rs`: die reine Textzusammenstellung lässt sich ohne
 //! Tauri-Laufzeit/echtes Dateisystem testen.
 //!
 //! **Sicherheitsrelevant (Spec 0063 §2/§3, PFLICHT)**: zwei unabhängige
 //! Schutzschichten für die eingebetteten Log-Zeilen, in dieser Reihenfolge.
-//! (1) [`SAFE_LOG_MESSAGES`] — eine Positivliste rein struktureller/
+//! (1) `SAFE_LOG_MESSAGES` — eine Positivliste rein struktureller/
 //! Lifecycle-/Fehler-Metadaten-Log-Zeilen; alles andere (insbesondere
 //! Chat-History, Notiz-Inhalte, Kommando-Text/-Output, Server-Adressen —
 //! Spec 0063 §2 "KEINE") fliegt vollständig aus dem Paket, nicht nur
-//! redigiert. Das ist die eigentliche Antwort auf §2, nicht der Redactor
-//! (2. spec-reviewer-Runde: der ursprüngliche Stand redigierte zwar Secret-
-//! *Muster*, ließ aber Nutzer*inhalte* wie die volle Chat-History
-//! unverändert durch — genau die von §2 ausgeschlossene Kategorie). (2)
+//! redigiert. Das ist die eigentliche Antwort auf §2, nicht der Redactor:
+//! der redigiert nur Secret-*Muster*, keine Nutzer*inhalte* wie die volle
+//! Chat-History — genau die von §2 ausgeschlossene Kategorie. (2)
 //! Was die Positivliste durchlässt, läuft zusätzlich durch den
 //! [`OutputRedactor`] — Defense in Depth für den Fall, dass eine der
 //! zugelassenen Zeilen (z. B. eine Fehlermeldung mit einer URL) doch ein
@@ -32,8 +31,7 @@
 
 use ssh_manager_core::ai::OutputRedactor;
 
-/// Spec 0063 §2 ("KEINE ... Notiz-Inhalte, Chat-Inhalte") — spec-reviewer-
-/// Fund (2. Runde, ERHÖHT): der Log-Tail selbst trägt genau diese
+/// Spec 0063 §2 ("KEINE ... Notiz-Inhalte, Chat-Inhalte"): der Log-Tail selbst trägt genau diese
 /// Kategorien, unabhängig vom `OutputRedactor` (der nur Secret-*Muster*
 /// erkennt, keine Nutzerinhalte). Betroffene Log-Zeilen aus `tracing`-
 /// Aufrufen, deren `fields.message` NICHT in dieser Liste steht:
@@ -155,7 +153,7 @@ pub struct DiagnosticsInput {
     pub arch: &'static str,
     /// Best-effort (Spec 0063 §2: "OS, Version") — `None`, falls die
     /// plattformspezifische Abfrage fehlschlägt (kein neues Cargo-
-    /// Dependency nötig, s. `os_version`-Doc-Kommentar in `commands.rs`).
+    /// Dependency nötig, s. `os_version`-Doc-Kommentar in `commands/diagnostics_export.rs` der App-Shell).
     pub os_version: Option<String>,
     pub db_path: String,
     pub log_dir: String,
@@ -163,13 +161,9 @@ pub struct DiagnosticsInput {
     /// Spec 0063 §2: "Provider-**Typen** (nicht Keys!)" — je konfiguriertem
     /// Provider nur `ProviderType::as_db_str()`, z. B. `["anthropic",
     /// "openai"]`. Absichtlich `Vec<String>`, kein `Vec<AiProviderConfig>`
-    /// (s. Modul-Doc). `None`, falls der Store-Zugriff selbst fehlschlug —
-    /// spec-reviewer-Fund (Follow-up-Review): `commands.rs` bildete das
-    /// zuvor über `unwrap_or_default()` auf "keine Provider konfiguriert"
-    /// ab, was für ein Diagnose-Artefakt aktiv irreführend ist (ein
-    /// Lese-/DB-Fehler sieht dann wie eine leere, aber intakte
-    /// Konfiguration aus — für die Fehlersuche der eigentlich interessante
-    /// Unterschied).
+    /// (s. Modul-Doc). `None`, falls der Store-Zugriff selbst fehlschlug: ein
+    /// Lese-/DB-Fehler darf nicht wie eine leere, intakte Konfiguration
+    /// aussehen.
     pub provider_types: Option<Vec<String>>,
     /// Wie `provider_types`: `None` nur bei einem tatsächlichen Lesefehler,
     /// nicht bei null konfigurierten Servern (das ist `Some(0)`).
@@ -177,14 +171,13 @@ pub struct DiagnosticsInput {
 }
 
 /// Spec 0063 §2: "die letzten N Log-Zeilen ... redigiert". `max_lines` wird
-/// vom Aufrufer (`commands::generate_diagnostics_bundle`) über
+/// vom Aufrufer (`generate_diagnostics_bundle` der App-Shell) über
 /// `logging::read_last_log_lines` durchgereicht — hier nur noch die
 /// Redaction + Formatierung.
 pub const MAX_LOG_LINES: usize = 500;
 
 /// Setzt das redigierte Text-Paket zusammen (Markdown — Spec 0063 §4:
-/// "leicht in ein Issue zu pasten", eine einzelne Datei reicht, s.
-/// `commands.rs`-Doc-Kommentar zur Formatwahl).
+/// "leicht in ein Issue zu pasten", eine einzelne Datei reicht).
 pub fn build_diagnostics_bundle(
     input: &DiagnosticsInput,
     log_lines: &[String],
@@ -333,9 +326,7 @@ mod tests {
         );
     }
 
-    /// Spec 0063 §2 ("KEINE ... Notiz-Inhalte, Chat-Inhalte") — spec-
-    /// reviewer-Fund (2. Runde, ERHÖHT): das war vor dem Follow-up-Fix NICHT
-    /// abgedeckt — der Redactor kennt nur Secret-*Muster*, keine
+    /// Spec 0063 §2 ("KEINE ... Notiz-Inhalte, Chat-Inhalte"): der Redactor kennt nur Secret-*Muster*, keine
     /// Chat-*Inhalte*. Eine `log_outgoing_context`-Zeile (System-Kontext +
     /// volle Chat-History) muss deshalb VOLLSTÄNDIG ausgeschlossen werden,
     /// nicht nur redigiert.
@@ -509,8 +500,7 @@ mod tests {
         assert!(!bundle.contains("(keine Log-Zeilen verfügbar)"));
     }
 
-    /// Spec-reviewer-Fund (Spec 0080, Review dieses Schritts): die neue A4-
-    /// Log-Zeile des OpenAI-kompatiblen Providers (`text_len`/
+    /// Spec 0080, A4: die Log-Zeile des OpenAI-kompatiblen Providers (`text_len`/
     /// `reasoning_len`, kein Prompt-/Antworttext) muss im Diagnosepaket
     /// erhalten bleiben — ohne diesen Allowlist-Eintrag würde sie (wie jede
     /// unbekannte Zeile) fail-closed ausgeschlossen, und für diesen
@@ -559,7 +549,7 @@ mod tests {
         assert!(bundle.contains("(keine Log-Zeilen verfügbar)"));
     }
 
-    /// Spec-reviewer-Fund (Follow-up-Review): ein Store-Lesefehler muss im
+    /// Ein Store-Lesefehler muss im
     /// Paket klar von "null konfiguriert" unterscheidbar sein — sonst
     /// sieht eine kaputte DB wie "Nutzer hat nichts eingerichtet" aus,
     /// genau das Gegenteil dessen, was ein Diagnose-Artefakt leisten soll.

@@ -392,8 +392,10 @@ async fn copy_chunks(
             // One probe byte: anything more means the file is not the size
             // `stat` reported.
             if !sftp.read_range(path, offset, 1).await?.is_empty() {
-                return Err(SshError::ChannelError(format!(
-                    "'{path}' is larger than its reported size; backup aborted"
+                return Err(SshError::SftpBackupSizeMismatch(format!(
+                    "'{path}' is larger than its reported size (a special file such as one \
+                     under /proc, or a file that is still growing); backup aborted, \
+                     the file was not changed"
                 )));
             }
             break;
@@ -603,8 +605,10 @@ async fn write_via_sudo_fallback(
                 OldContentHash::Hash(hash) => sha256_before = Some(hash),
                 OldContentHash::Unreadable => {}
                 OldContentHash::Exceeded => {
-                    return Err(SshError::ChannelError(format!(
-                        "'{path}' is larger than its reported size; backup aborted"
+                    return Err(SshError::SftpBackupSizeMismatch(format!(
+                        "'{path}' is larger than its reported size (a special file such as \
+                         one under /proc, or a file that is still growing); backup aborted, \
+                         the file was not changed"
                     )));
                 }
             }

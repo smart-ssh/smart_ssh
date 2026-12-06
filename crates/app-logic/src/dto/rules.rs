@@ -56,6 +56,8 @@ pub struct RuleInput {
 }
 
 impl RuleInput {
+    /// Macht aus der Eingabe eine gespeicherte Regel mit der übergebenen ID und
+    /// den übergebenen Zeitstempeln.
     pub fn into_stored_rule(
         self,
         id: RuleId,
@@ -319,6 +321,7 @@ pub struct SuggestionVerdictDto {
     pub reasons: Vec<VerdictReasonDto>,
 }
 
+/// Ein Musterwortvorschlag zusammen mit seiner Einstufung.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
