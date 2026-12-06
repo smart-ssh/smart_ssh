@@ -7,6 +7,7 @@ export interface ErrorBoundaryProps {
   label?: string;
   /** Rendered after an error; default: nothing. */
   fallback?: ReactNode;
+  /** Called after the error was logged, e.g. to report the failed contribution. */
   onError?: (id: string, error: unknown, info: ErrorInfo) => void;
   /** When a value changes after a failure, the children are rendered again. */
   resetKeys?: unknown[];
@@ -25,7 +26,7 @@ function keysChanged(a: unknown[] = [], b: unknown[] = []): boolean {
 /**
  * Catches render, lifecycle and effect errors of its subtree (not event
  * handlers or async code). Logs once with the id; the UI never shows the
- * error payload (issue #880, Spec 0045).
+ * error payload (Spec 0045).
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
   state: State = { failed: false, resetKeys: this.props.resetKeys };

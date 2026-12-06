@@ -9,8 +9,8 @@ import {
   subscribeFormSlots,
 } from "./registry";
 
-/** Spec 0038, Abschnitt 4: rendert die registrierten Abschnitte des
- * Server-Formulars. Ohne Registrierung wird nichts gerendert. */
+/** Spec 0038, section 4: renders the registered sections of the server form
+ * that target `tab`. Renders nothing without registrations. */
 export function ServerFormSections({
   serverId,
   dirty,
@@ -66,6 +66,7 @@ export function useServerSettingsTabs() {
   return useSyncExternalStore(subscribeFormSlots, listServerSettingsTabs);
 }
 
+/** Renders the registered group form sections. Renders nothing without registrations. */
 export function GroupFormSections({ groupId, dirty }: { groupId: string; dirty: boolean }) {
   const sections = useSyncExternalStore(subscribeFormSlots, listGroupFormSections);
   return (
@@ -81,7 +82,7 @@ export function GroupFormSections({ groupId, dirty }: { groupId: string; dirty: 
   );
 }
 
-/** Registrierte Verwalten-Ansichten (re-rendert bei späterer Registrierung). */
+/** Registered manage views (re-renders on later registration). */
 export function useManageViews() {
   return useSyncExternalStore(subscribeFormSlots, listManageViews);
 }

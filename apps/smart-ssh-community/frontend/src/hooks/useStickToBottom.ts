@@ -2,9 +2,10 @@
 // is at the bottom; once they scroll away, leave the position alone.
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 
-/** Same threshold as `LiveCommandOutput`. */
+/** Distance from the bottom (px) that still counts as "at the bottom". */
 export const STICK_THRESHOLD_PX = 16;
 
+/** Returns `atBottom`, the `onScroll` handler for the container and `scrollToBottom`. Re-pins when `dep` changes or `contentRef` resizes. */
 export function useStickToBottom(
   scrollRef: RefObject<HTMLElement | null>,
   contentRef: RefObject<HTMLElement | null>,
