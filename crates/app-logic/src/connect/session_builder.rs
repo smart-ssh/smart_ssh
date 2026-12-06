@@ -24,11 +24,12 @@ use ssh_manager_core::ssh::{ConnectionLossWatch, SshTransport};
 
 use persistence_sqlite::AiProviderConfig;
 
+use super::capability_probes;
 use crate::ai_usage::{AiUsageReporting, AiUsageSource};
 use crate::error::CommandError;
 use crate::session::{
     history_contains_untrusted_content, AiConfig, ChatPersistence, SafetyState, Session,
-    SessionParts, TransportState,
+    SessionCapabilities, SessionParts, ShellCapability, TransportState,
 };
 use crate::session_extension::ScopeLookup;
 use crate::state::{AppState, SessionId};
@@ -188,27 +189,42 @@ pub async fn build_session(
     } = input;
     let is_local = crate::dto::is_local(server_id);
 
-    let sanitized_os = if let Ok(uname_output) = transport.execute("uname -a").await {
-        let uname_text = String::from_utf8_lossy(&uname_output.stdout);
-        crate::orchestration::sanitize_uname_output(&uname_text)
-    } else {
-        None
-    };
-
-    // Issue #544: root probe for the file browser's elevation controls. Real
-    // SSH sessions only; any failure means "unknown" (never fails connect).
-    let is_root = if is_local {
-        None
-    } else {
-        match transport.execute("id -u").await {
-            Ok(out) => {
-                crate::orchestration::parse_id_u_output(&String::from_utf8_lossy(&out.stdout))
-            }
-            Err(err) => {
-                tracing::debug!(error = %err, "id -u probe failed");
-                None
-            }
+    // Issue #1666: what the server offers is decided at connect: command
+    // execution by the probes, then SFTP (subsystem, else over exec), then
+    // whether a shell can still be expected.
+    let exec_probes = capability_probes::run_exec_probes(transport.as_mut(), is_local).await;
+    let sanitized_os = exec_probes.sanitized_os;
+    let is_root = exec_probes.is_root;
+    let exec = exec_probes.exec;
+    let connect_sftp = match capability_probes::open_sftp(transport.as_mut(), exec).await {
+        Ok(opened) => Some(opened),
+        Err(err) => {
+            tracing::info!(code = err.code(), "SFTP is not available on this server");
+            None
         }
+    };
+    let shell = if exec {
+        ShellCapability::Unknown
+    } else if connect_sftp.is_some() || !capability_probes::shell_possible(transport.as_mut()).await
+    {
+        // Without command execution there is no shell either; only a server
+        // that offers nothing else is asked once.
+        ShellCapability::Unavailable
+    } else {
+        ShellCapability::Unknown
+    };
+    if shell == ShellCapability::Unavailable && connect_sftp.is_none() {
+        transport.disconnect().await.ok();
+        return Err(CommandError::with_code(
+            "The server offers no shell, no command execution and no SFTP for this login.",
+            crate::error::SERVER_NO_USABLE_CHANNEL,
+        ));
+    }
+    let capabilities = SessionCapabilities {
+        shell,
+        exec,
+        sftp: connect_sftp.is_some(),
+        sftp_via_exec: matches!(connect_sftp, Some((_, true))),
     };
 
     // Spec 0018, Abschnitt 6: read once; a missing entry is `None`, no hard
@@ -489,8 +505,12 @@ pub async fn build_session(
     })
     .with_start_directory(start_directory)
     .with_is_root(is_root)
+    .with_capabilities(capabilities, loss_watch.clone())
     .with_usage_reporting(Some(ai_usage_reporting))
     .with_activity_reporting(activity_reporting);
+    if let Some((sftp, _)) = connect_sftp {
+        session.install_connect_sftp(sftp).await;
+    }
     // Byte-wise copy: stays masked if a later lookup fails (issue #843).
     session.redactor.add_secret_values(&extension_secrets);
     Ok(BuiltSession {

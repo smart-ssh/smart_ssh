@@ -614,6 +614,7 @@
     "SSH_CHANNEL_ERROR": "Kanalfejl",
     "SSH_SHELL_UNAVAILABLE": "Serveren tilbyder ikke en interaktiv shell til dette login.",
     "SSH_EXEC_UNAVAILABLE": "Serveren tillader ikke at køre kommandoer for dette login.",
+    "SERVER_NO_USABLE_CHANNEL": "Serveren tilbyder hverken shell, kommandokørsel eller filoverførsel til dette login.",
     "SSH_TIMEOUT": "Serveren svarer ikke. Kontrollér adresse, port og firewall, og opret derefter forbindelse igen.",
     "SSH_JUMP_HOST_CYCLE": "Cirkulær jump-vært-kæde registreret",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Legitimationsoplysninger kunne ikke opløses",

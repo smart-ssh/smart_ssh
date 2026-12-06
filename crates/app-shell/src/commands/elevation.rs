@@ -695,6 +695,10 @@ pub async fn sftp_elevation_allowed(
     session_id: SessionId,
 ) -> CommandResult<bool> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
+    // Issue #1666: elevation runs `sudo` over exec; without exec it cannot.
+    if !session.capabilities().exec {
+        return Ok(false);
+    }
     // The local pseudo-server has no profile row; it is handled at the
     // transport boundary (`sftp_elevation_enable` answers `Unsupported`).
     if app_logic::dto::is_local(session.server_id) {

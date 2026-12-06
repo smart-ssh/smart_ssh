@@ -49,6 +49,7 @@ use crate::events::{emit_connection_status_changed, ConnectionStatus, EventEmitt
 use crate::state::{ActionId, SessionId};
 
 mod activity_events;
+mod capabilities;
 pub use activity_events::{spawn_user_activity_tick, USER_ACTIVITY_INTERVAL};
 mod ai_config;
 mod chat_persistence;
@@ -595,6 +596,8 @@ pub struct Session {
     /// Issue #544: result of the connect-time `id -u` probe. `Some(true)` =
     /// uid 0, `None` = unknown (probe failed or not run). UI hint only.
     is_root: Option<bool>,
+    /// Issue #1666: what the server offers (shell, exec, SFTP).
+    capabilities: CapabilityState,
     /// Issue #653: uid/gid → name maps, read once per session on first use.
     id_names: tokio::sync::OnceCell<crate::owner_names::IdNames>,
     /// Issue #610: where completed AI requests are reported (observers an
@@ -692,6 +695,7 @@ impl Session {
             sftp: NormalSftpChannel::default(),
             start_directory: Default::default(),
             is_root: None,
+            capabilities: CapabilityState::new(SessionCapabilities::ASSUMED),
             id_names: tokio::sync::OnceCell::new(),
             usage_reporting: None,
             activity: None,
@@ -762,6 +766,40 @@ impl Session {
     pub fn with_is_root(mut self, is_root: Option<bool>) -> Self {
         self.is_root = is_root;
         self
+    }
+
+    /// Issue #1666: records the probe results of the connect; only at
+    /// construction. Later changes go through [`Self::update_capabilities`].
+    pub fn with_capabilities(
+        self,
+        capabilities: SessionCapabilities,
+        loss_watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
+    ) -> Self {
+        self.capabilities.update(|c| *c = capabilities);
+        self.capabilities.set_loss_watch(loss_watch);
+        self
+    }
+
+    /// Issue #1666: puts the SFTP channel opened during connect in place,
+    /// before the session is shared. Same rule as
+    /// [`NormalSftpGuard::install`]: only `app-logic` fills this channel.
+    pub(crate) async fn install_connect_sftp(&self, sftp: Box<dyn SftpSession>) {
+        *self.sftp.inner.lock().await = Some(sftp);
+    }
+
+    /// Issue #1666: what the server of this session offers.
+    pub fn capabilities(&self) -> SessionCapabilities {
+        self.capabilities.get()
+    }
+
+    /// Issue #1666: changes the capabilities; `session-capabilities-changed`
+    /// follows through [`spawn_capabilities_watch`] if the value changed.
+    /// Returns whether it did.
+    pub(crate) fn update_capabilities(
+        &self,
+        change: impl FnOnce(&mut SessionCapabilities),
+    ) -> bool {
+        self.capabilities.update(change)
     }
 
     /// Issue #653: the session's uid/gid name maps; `load` runs only for the
@@ -837,6 +875,8 @@ impl Session {
         sudo_password: Option<secrecy::SecretString>,
     ) {
         *self.sftp.inner.lock().await = None;
+        self.capabilities
+            .set_loss_watch(transport.connection_loss_watch());
         self.transport.replace(transport).await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
@@ -1114,6 +1154,7 @@ pub fn history_contains_untrusted_content(history: &[ChatMessage]) -> bool {
 }
 
 mod terminal_actor;
+pub use capabilities::{CapabilityState, SessionCapabilities, ShellCapability};
 pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle};
 
 /// Issue #353: the one status transition for every way a connection can end
@@ -1190,6 +1231,29 @@ pub fn spawn_connection_watch(
             return;
         }
         report_connection_lost(session_id, &session, emitter.as_ref(), loss.reason).await;
+    });
+}
+
+/// Issue #1666: announces every change of the session's capabilities as
+/// `session-capabilities-changed`. One task per session; it ends with the
+/// session (the sender lives in it). A reconnect keeps the same session, so
+/// the task keeps running.
+pub fn spawn_capabilities_watch(
+    session_id: SessionId,
+    session: &Session,
+    emitter: Arc<dyn EventEmitter>,
+    tasks: &crate::tasks::TaskScope,
+) {
+    let mut watch = session.capabilities.subscribe();
+    tasks.spawn("capabilities-watch", async move {
+        while watch.changed().await.is_ok() {
+            let capabilities = *watch.borrow_and_update();
+            crate::events::emit_session_capabilities_changed(
+                emitter.as_ref(),
+                session_id,
+                capabilities,
+            );
+        }
     });
 }
 

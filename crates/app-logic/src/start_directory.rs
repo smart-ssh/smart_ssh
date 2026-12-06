@@ -21,7 +21,7 @@ use tokio::sync::OnceCell;
 use ssh_manager_core::profiles::{start_directory_cd_command, start_directory_sftp_path};
 use ssh_manager_core::ssh::{InteractiveShell, PtySize, SshError};
 
-use crate::session::Session;
+use crate::session::{Session, ShellCapability};
 
 /// Ergebnis der einmaligen Prüfung des Startverzeichnisses einer Sitzung.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,9 +153,28 @@ pub async fn open_shell_in_start_directory(
     session: &Session,
     size: PtySize,
 ) -> Result<(Box<dyn InteractiveShell>, TerminalStartDto), SshError> {
-    let mut shell = {
+    // Issue #1666: a shell known to be unavailable is not tried; the answer
+    // is the same error the server would give.
+    if session.capabilities().shell == ShellCapability::Unavailable {
+        return Err(SshError::ShellUnavailable(
+            "the server offers no interactive shell for this login".to_string(),
+        ));
+    }
+    let opened = {
         let mut transport = session.transport.lock().await;
-        transport.open_shell(size).await?
+        transport.open_shell(size).await
+    };
+    let mut shell = match opened {
+        Ok(shell) => {
+            session.update_capabilities(|c| c.shell = ShellCapability::Available);
+            shell
+        }
+        Err(err) => {
+            if matches!(err, SshError::ShellUnavailable(_)) {
+                session.update_capabilities(|c| c.shell = ShellCapability::Unavailable);
+            }
+            return Err(err);
+        }
     };
     // Sperrreihenfolge: docs/architecture.md, "Lock hierarchy of a session".
     // Erst nach dem Öffnen: die Prüfung braucht den Transport-Lock für den
@@ -382,6 +401,12 @@ mod tests {
             written: written.clone(),
         }))
         .with_start_directory(configured.map(str::to_string));
+        // The transport runs no command (an SFTP-only server): no exec
+        // fallback is tried when the SFTP channel is not there.
+        session.set_capabilities_for_tests(crate::session::SessionCapabilities {
+            exec: false,
+            ..crate::session::SessionCapabilities::ASSUMED
+        });
         if let Some(sftp) = sftp {
             session.set_sftp_for_tests(Box::new(sftp)).await;
         }
@@ -397,6 +422,32 @@ mod tests {
     }
 
     const SIZE: PtySize = PtySize { cols: 80, rows: 24 };
+
+    /// Issue #1666: with the shell known to be unavailable no channel is
+    /// opened (`ShellOnlyTransport::open_shell` would succeed).
+    #[tokio::test]
+    async fn unavailable_shell_is_not_opened() {
+        let (session, written) = session_recording(None, None).await;
+        session.set_capabilities_for_tests(crate::session::SessionCapabilities {
+            shell: ShellCapability::Unavailable,
+            exec: false,
+            ..crate::session::SessionCapabilities::ASSUMED
+        });
+        let err = open_shell_in_start_directory(&session, SIZE)
+            .await
+            .err()
+            .expect("must fail");
+        assert_eq!(err.code(), "SSH_SHELL_UNAVAILABLE");
+        assert!(written.lock().unwrap().is_empty());
+    }
+
+    /// Issue #1666: an opened shell is recorded as available.
+    #[tokio::test]
+    async fn opened_shell_is_recorded_as_available() {
+        let (session, _written) = session_recording(None, None).await;
+        open_shell_in_start_directory(&session, SIZE).await.unwrap();
+        assert_eq!(session.capabilities().shell, ShellCapability::Available);
+    }
 
     #[tokio::test]
     async fn terminal_writes_visible_cd_line_into_the_shell() {

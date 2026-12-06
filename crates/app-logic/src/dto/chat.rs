@@ -109,6 +109,46 @@ pub struct SessionSummaryDto {
     /// Frontend beschriftet und kennzeichnet den Tab dann als MCP-Tab, auch
     /// nach einem Reload.
     pub mcp: Option<McpSessionDto>,
+    /// Issue #1666: what the server offers.
+    pub capabilities: SessionCapabilitiesDto,
+}
+
+/// Issue #1666: whether the server gives this login an interactive shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum ShellCapabilityDto {
+    Available,
+    Unavailable,
+    Unknown,
+}
+
+/// Issue #1666: what the server of a session offers; see
+/// `session::SessionCapabilities`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub struct SessionCapabilitiesDto {
+    pub shell: ShellCapabilityDto,
+    pub exec: bool,
+    pub sftp: bool,
+    pub sftp_via_exec: bool,
+}
+
+impl From<crate::session::SessionCapabilities> for SessionCapabilitiesDto {
+    fn from(c: crate::session::SessionCapabilities) -> Self {
+        use crate::session::ShellCapability;
+        Self {
+            shell: match c.shell {
+                ShellCapability::Available => ShellCapabilityDto::Available,
+                ShellCapability::Unavailable => ShellCapabilityDto::Unavailable,
+                ShellCapability::Unknown => ShellCapabilityDto::Unknown,
+            },
+            exec: c.exec,
+            sftp: c.sftp,
+            sftp_via_exec: c.sftp_via_exec,
+        }
+    }
 }
 
 /// Spec 0104: Kennzeichnung einer MCP-Sitzung in [`SessionSummaryDto`].

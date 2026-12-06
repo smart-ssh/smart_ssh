@@ -80,6 +80,7 @@ fn generate() -> String {
         DataChangedPayload,
         ConnectionStatusChangedPayload,
         ChatSessionChangedPayload,
+        SessionCapabilitiesChangedPayload,
         HostKeyKind,
         HostKeyVerificationNeededPayload,
         HostKeyPromptEndReason,
@@ -212,7 +213,9 @@ fn generate() -> String {
         ServerDto,
         ServerId,
         ServerInput,
+        SessionCapabilitiesDto,
         SessionSummaryDto,
+        ShellCapabilityDto,
         StepStatus,
         StoredHostKeyDto,
         SuggestionKind,
@@ -252,6 +255,10 @@ fn event_payloads() -> String {
             "ConnectionStatusChangedPayload",
         ),
         (names::CHAT_SESSION_CHANGED, "ChatSessionChangedPayload"),
+        (
+            names::SESSION_CAPABILITIES_CHANGED,
+            "SessionCapabilitiesChangedPayload",
+        ),
         (
             names::HOST_KEY_VERIFICATION_NEEDED,
             "HostKeyVerificationNeededPayload",

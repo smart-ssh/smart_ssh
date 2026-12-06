@@ -614,6 +614,7 @@
     "SSH_CHANNEL_ERROR": "Kanal hatası",
     "SSH_SHELL_UNAVAILABLE": "Sunucu bu oturum için etkileşimli bir kabuk sunmuyor.",
     "SSH_EXEC_UNAVAILABLE": "Sunucu bu oturum için komut çalıştırmaya izin vermiyor.",
+    "SERVER_NO_USABLE_CHANNEL": "Sunucu bu oturum için ne kabuk, ne komut çalıştırma, ne de dosya aktarımı sunuyor.",
     "SSH_TIMEOUT": "Sunucu yanıt vermiyor. Adresi, bağlantı noktasını ve güvenlik duvarını denetleyin, sonra yeniden bağlanın.",
     "SSH_JUMP_HOST_CYCLE": "Döngüsel atlama sunucusu zinciri algılandı",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Kimlik bilgileri çözümlenemedi",

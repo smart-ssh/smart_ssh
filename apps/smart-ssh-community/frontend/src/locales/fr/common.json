@@ -616,6 +616,7 @@
     "SSH_CHANNEL_ERROR": "Erreur de canal",
     "SSH_SHELL_UNAVAILABLE": "Le serveur ne propose pas de shell interactif pour cette connexion.",
     "SSH_EXEC_UNAVAILABLE": "Le serveur n'autorise pas l'exécution de commandes pour cette connexion.",
+    "SERVER_NO_USABLE_CHANNEL": "Le serveur ne propose pour cette connexion ni shell, ni exécution de commandes, ni transfert de fichiers.",
     "SSH_TIMEOUT": "Le serveur ne répond pas. Vérifiez l’adresse, le port et le pare-feu, puis reconnectez-vous.",
     "SSH_JUMP_HOST_CYCLE": "Chaîne d’hôtes de rebond cyclique détectée",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Échec de la résolution des identifiants",

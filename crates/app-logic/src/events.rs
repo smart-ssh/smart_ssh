@@ -96,6 +96,32 @@ pub fn emit_connection_status_changed(
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub(crate) struct SessionCapabilitiesChangedPayload {
+    session_id: SessionId,
+    capabilities: crate::dto::SessionCapabilitiesDto,
+}
+
+/// Issue #1666: `session-capabilities-changed` — what the server of a
+/// session offers (shell, command execution, SFTP) changed. Sent on every
+/// change, not at connect (the connect result already carries it).
+pub fn emit_session_capabilities_changed(
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    capabilities: crate::session::SessionCapabilities,
+) {
+    emit(
+        emitter,
+        names::SESSION_CAPABILITIES_CHANGED,
+        &SessionCapabilitiesChangedPayload {
+            session_id,
+            capabilities: capabilities.into(),
+        },
+    );
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub(crate) struct ChatSessionChangedPayload {
     session_id: SessionId,
     chat_session_id: Option<String>,

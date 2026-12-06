@@ -69,10 +69,30 @@ pub async fn ensure_sftp_open(session: &Session) -> Result<(), SshError> {
     let mut locks = session.locks();
     let (mut guard, transport) = locks.sftp_then_transport_if_closed().await;
     if let Some(mut transport) = transport {
-        let sftp = transport.open_sftp().await?;
+        // Issue #1666: subsystem first, then over exec; a reconnected session
+        // opens it the same way as the connect did.
+        let opened = crate::connect::capability_probes::open_sftp(
+            &mut *transport,
+            session.capabilities().exec,
+        )
+        .await;
+        let (sftp, via_exec) = match opened {
+            Ok(opened) => opened,
+            Err(err) => {
+                session.update_capabilities(|c| {
+                    c.sftp = false;
+                    c.sftp_via_exec = false;
+                });
+                return Err(err);
+            }
+        };
         // Spec 0085, A3.2: die eine Stelle, die den normalen Kanal befüllt —
         // und sie nimmt ihn aus dem Transport dieser Sitzung selbst.
         guard.install(sftp);
+        session.update_capabilities(|c| {
+            c.sftp = true;
+            c.sftp_via_exec = via_exec;
+        });
     }
     Ok(())
 }

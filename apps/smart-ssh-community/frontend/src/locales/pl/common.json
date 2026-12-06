@@ -618,6 +618,7 @@
     "SSH_CHANNEL_ERROR": "Błąd kanału",
     "SSH_SHELL_UNAVAILABLE": "Serwer nie udostępnia interaktywnej powłoki dla tego logowania.",
     "SSH_EXEC_UNAVAILABLE": "Serwer nie zezwala na uruchamianie poleceń dla tego logowania.",
+    "SERVER_NO_USABLE_CHANNEL": "Serwer nie oferuje dla tego logowania ani powłoki, ani wykonywania poleceń, ani transferu plików.",
     "SSH_TIMEOUT": "Serwer nie odpowiada. Sprawdź adres, port i zaporę, a potem połącz się ponownie.",
     "SSH_JUMP_HOST_CYCLE": "Wykryto cykliczny łańcuch hostów pośredniczących",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Nie udało się ustalić danych uwierzytelniających",

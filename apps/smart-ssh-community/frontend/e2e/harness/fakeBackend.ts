@@ -111,6 +111,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
       serverName: server.name,
       status: "connected",
       hasPendingAction: false,
+      capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false },
       mcp: null,
     });
     persist();

@@ -618,6 +618,7 @@
     "SSH_CHANNEL_ERROR": "Chyba kanálu",
     "SSH_SHELL_UNAVAILABLE": "Server pro toto přihlášení nenabízí interaktivní shell.",
     "SSH_EXEC_UNAVAILABLE": "Server pro toto přihlášení nepovoluje spouštění příkazů.",
+    "SERVER_NO_USABLE_CHANNEL": "Server pro toto přihlášení nenabízí ani shell, ani spouštění příkazů, ani přenos souborů.",
     "SSH_TIMEOUT": "Server neodpovídá. Zkontrolujte adresu, port a firewall a připojte se znovu.",
     "SSH_JUMP_HOST_CYCLE": "Zjištěn cyklický řetězec jump hostů",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Přihlašovací údaje se nepodařilo zjistit",

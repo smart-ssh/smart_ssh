@@ -1,6 +1,7 @@
 //! The terminal actor task (module comment, point 3, in `super`).
 
 use super::*;
+use std::time::Duration;
 
 /// Startet den Terminal-Aktor (Modul-Kommentar, Punkt 3) als eigenen Task.
 /// Läuft, bis `shell.read()` EOF liefert (leerer Chunk, s.
@@ -39,6 +40,10 @@ pub fn spawn_terminal_actor_with_idle(
     // Issue #881: runs in the session scope; closing the session cancels it
     // (no further output event, no status event — the close path emits its
     // own).
+    // Issue #1666: a shell that ends right after it opened, before any input,
+    // is a server without a usable shell, not a lost connection.
+    session.capabilities.reset_input();
+    let opened_at = tokio::time::Instant::now();
     tasks.spawn("terminal-actor", async move {
         // `Some(reason)` löst am Ende ein `connection-status-changed`-Event
         // aus, `None` unterdrückt es bewusst — das passiert nur, wenn der
@@ -54,6 +59,8 @@ pub fn spawn_terminal_actor_with_idle(
         let mut flush_at: Option<tokio::time::Instant> = None;
         // Issue #784: wake lock while the terminal has recent input/output.
         // Failures are logged inside the controller and never end the loop.
+        // Issue #1666: the shell ended at once on a live connection.
+        let mut shell_refused = false;
         let disconnect_reason: Option<Option<String>> = loop {
             tokio::select! {
                 read_result = shell.read() => {
@@ -68,7 +75,14 @@ pub fn spawn_terminal_actor_with_idle(
                                 terminal_output::flush_terminal_output(emitter.as_ref(), session_id, &mut pending, &mut flush_at);
                             }
                         }
-                        Ok(_) => break Some(None), // leerer Chunk == EOF/Close (s. InteractiveShell-Doc)
+                        Ok(_) => {
+                            // Empty chunk == EOF/close (see InteractiveShell doc).
+                            if ended_at_once(&session, opened_at) && connection_alive(&session).await {
+                                shell_refused = true;
+                                break None;
+                            }
+                            break Some(None);
+                        }
                         Err(err) => break Some(Some(err.to_string())),
                     }
                 }
@@ -86,6 +100,7 @@ pub fn spawn_terminal_actor_with_idle(
                     match cmd {
                         Some(TerminalCommand::Write(data)) => {
                             idle.touch();
+                            session.capabilities.note_input();
                             // Issue #1507: a flag only; `data` is never looked
                             // at, and the keystroke path is not touched.
                             session.note_user_input();
@@ -112,6 +127,11 @@ pub fn spawn_terminal_actor_with_idle(
         // Output read before the end is still shown.
         terminal_output::flush_terminal_output(emitter.as_ref(), session_id, &mut pending, &mut flush_at);
 
+        if shell_refused {
+            session.update_capabilities(|c| c.shell = ShellCapability::Unavailable);
+            *lock_tolerating_poison(&session.conn.terminal) = None;
+        }
+
         if let Some(reason) = disconnect_reason {
             // Spec 0017, Abschnitt 2: unerwarteter Verbindungsabbruch (nicht
             // über den expliziten `disconnect()`-Befehl) muss sich auch in
@@ -122,4 +142,31 @@ pub fn spawn_terminal_actor_with_idle(
             report_connection_lost(session_id, &session, emitter.as_ref(), reason).await;
         }
     });
+}
+
+/// A shell that ends within this time of its opening, with no input sent to
+/// it, is taken as "the server offers no shell" (issue #1666).
+const SHELL_ENDS_AT_ONCE: Duration = Duration::from_secs(5);
+
+/// How long a connection loss signal may trail the end of the shell.
+const LOSS_SIGNAL_GRACE: Duration = Duration::from_millis(300);
+
+fn ended_at_once(session: &Session, opened_at: tokio::time::Instant) -> bool {
+    opened_at.elapsed() < SHELL_ENDS_AT_ONCE && !session.capabilities.input_seen()
+}
+
+/// `true` unless the transport reported the loss of the connection (or does
+/// so right after). A transport that cannot tell counts as alive.
+async fn connection_alive(session: &Session) -> bool {
+    let Some(mut watch) = session.capabilities.loss_watch() else {
+        return true;
+    };
+    if watch.borrow().is_some() {
+        return false;
+    }
+    match tokio::time::timeout(LOSS_SIGNAL_GRACE, watch.changed()).await {
+        Err(_) => true,
+        Ok(Ok(())) => watch.borrow().is_none(),
+        Ok(Err(_)) => false,
+    }
 }

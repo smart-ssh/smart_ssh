@@ -84,7 +84,9 @@ export type {
   ServerDto,
   ServerId,
   ServerInput,
+  SessionCapabilitiesDto,
   SessionSummaryDto,
+  ShellCapabilityDto,
   StepStatus,
   StoredHostKeyDto,
   SuggestionKind,
@@ -176,6 +178,7 @@ export type {
   ChatInjectionCheckPayload,
   ChatQuestionAskedPayload,
   ChatSessionChangedPayload,
+  SessionCapabilitiesChangedPayload,
   ChatTextDeltaPayload,
   ChatWebActivityPayload,
   AuthPromptEndReason,
@@ -227,6 +230,7 @@ import type {
   ChatInjectionCheckPayload,
   ChatQuestionAskedPayload,
   ChatSessionChangedPayload,
+  SessionCapabilitiesChangedPayload,
   ChatTextDeltaPayload,
   ChatWebActivityPayload,
   AuthPromptEndedPayload,
@@ -251,6 +255,8 @@ import type {
   TerminalOutputPayload,
 } from "../generated/ipc";
 export type ChatSessionChangedEvent = ChatSessionChangedPayload;
+export type SessionCapabilitiesChangedEvent =
+  SessionCapabilitiesChangedPayload;
 export type ConnectionStatusChangedEvent = ConnectionStatusChangedPayload;
 export type AutoReconnectChangedEvent = AutoReconnectChangedPayload;
 export type AuthPromptNeededEvent = AuthPromptNeededPayload;

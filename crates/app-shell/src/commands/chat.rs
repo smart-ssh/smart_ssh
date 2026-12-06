@@ -9,11 +9,11 @@ use ssh_manager_core::profiles::ProfileStore;
 
 use crate::event_emitter::TauriEventEmitter;
 use app_logic::confirmation::ConfirmationRegistry;
-use app_logic::dto::{ActionUserDecision, SessionSummaryDto};
+use app_logic::dto::{ActionUserDecision, SessionCapabilitiesDto, SessionSummaryDto};
 use app_logic::error::{CommandError, CommandResult};
 use app_logic::events::{emit_chat_queued_messages_sent, EventEmitter};
 use app_logic::orchestration::run_chat_turn;
-use app_logic::session::Session;
+use app_logic::session::{Session, SessionCapabilities};
 use app_logic::state::{ActionId, AppState, SessionId};
 
 use super::connect::build_session_system_context;
@@ -767,6 +767,17 @@ pub async fn disconnect(app: AppHandle, session_id: SessionId) -> CommandResult<
 /// offen ist), wird ein Platzhaltername verwendet statt den ganzen Aufruf
 /// mit `?` scheitern zu lassen — eine einzelne verwaiste Session soll nicht
 /// die gesamte Tab-Leisten-Wiederherstellung blockieren.
+/// Issue #1666: what the server of this session offers (shell, command
+/// execution, SFTP); changes arrive as `session-capabilities-changed`.
+#[tauri::command]
+pub async fn session_capabilities(
+    state: State<'_, AppState>,
+    session_id: SessionId,
+) -> CommandResult<SessionCapabilitiesDto> {
+    let session = app_logic::session::require_session(&state.sessions, session_id)?;
+    Ok(session.capabilities().into())
+}
+
 #[tauri::command]
 pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<SessionSummaryDto>> {
     let mut result = Vec::new();
@@ -777,14 +788,17 @@ pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<Sess
             .await
             .map(|s| s.name)
             .unwrap_or_else(|_| "Unbekannter Server".to_string());
-        let chat_session_id = match state.sessions.get(entry.session_id) {
-            Some(session) => session
-                .persistence
-                .chat_session_id
-                .lock()
-                .await
-                .map(|id| id.to_string()),
-            None => None,
+        let (chat_session_id, capabilities) = match state.sessions.get(entry.session_id) {
+            Some(session) => (
+                session
+                    .persistence
+                    .chat_session_id
+                    .lock()
+                    .await
+                    .map(|id| id.to_string()),
+                session.capabilities(),
+            ),
+            None => (None, SessionCapabilities::ASSUMED),
         };
         result.push(SessionSummaryDto {
             chat_session_id,
@@ -793,6 +807,7 @@ pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<Sess
             server_name,
             status: entry.status,
             has_pending_action: entry.has_pending_action,
+            capabilities: capabilities.into(),
             mcp: state.mcp.sessions.info(entry.session_id).map(|info| {
                 app_logic::dto::McpSessionDto {
                     client_name: info.client_name,

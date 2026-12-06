@@ -43,6 +43,7 @@ import type {
   Scope,
   ServerDto,
   ServerInput,
+  SessionCapabilitiesDto,
   SessionSummaryDto,
   SshConfigApplyOutcomeDto,
   SshConfigEntryChoice,
@@ -342,6 +343,10 @@ export const cancelRunningCommand = (actionId: string) =>
  * dem Wiederherstellen der Tab-Leiste bei einem Frontend-Neuladen (s.
  * `crate::commands::list_sessions`). */
 export const listSessions = () => invoke<SessionSummaryDto[]>("list_sessions");
+
+/** Issue #1666: what the server of a session offers (shell, exec, SFTP). */
+export const sessionCapabilities = (sessionId: string) =>
+  invoke<SessionCapabilitiesDto>("session_capabilities", { sessionId });
 
 // --- Spec 0008: Server-/Gruppen-Verwaltung ------------------------------
 

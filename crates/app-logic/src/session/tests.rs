@@ -1322,3 +1322,168 @@ async fn test_rebuild_with_incomplete_extension_raises_then_clears_flag_and_keep
         .redact_text("ext-secret-4711")
         .contains("ext-secret-4711"));
 }
+
+/// Issue #1666: a shell that ends at once on a live connection is "no shell
+/// on this server", not a lost connection.
+mod shell_ends_at_once {
+    use super::*;
+    use std::time::Duration;
+
+    struct ChannelShell(tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>);
+    #[async_trait::async_trait]
+    impl InteractiveShell for ChannelShell {
+        async fn write(&mut self, _: &[u8]) -> Result<(), SshError> {
+            Ok(())
+        }
+        async fn read(&mut self) -> Result<Vec<u8>, SshError> {
+            Ok(self.0.recv().await.unwrap_or_default())
+        }
+        async fn resize(&mut self, _: ssh_manager_core::ssh::PtySize) -> Result<(), SshError> {
+            Ok(())
+        }
+    }
+
+    struct Rig {
+        session: Arc<Session>,
+        out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+        input: mpsc::Sender<TerminalCommand>,
+        emitter: Arc<crate::events::TestEmitter>,
+    }
+
+    fn rig(loss: Option<ssh_manager_core::ssh::ConnectionLossWatch>) -> Rig {
+        let session = Arc::new(dummy_session(ServerId::new()));
+        session.set_loss_watch_for_tests(loss);
+        let (out, rx) = tokio::sync::mpsc::unbounded_channel();
+        let (input, cmd_rx) = mpsc::channel(8);
+        let emitter = Arc::new(crate::events::TestEmitter::default());
+        *session.conn.terminal.lock().unwrap() = Some(input.clone());
+        spawn_terminal_actor(
+            Uuid::new_v4(),
+            Arc::clone(&session),
+            Box::new(ChannelShell(rx)),
+            cmd_rx,
+            emitter.clone(),
+            &test_scope(),
+        );
+        Rig {
+            session,
+            out,
+            input,
+            emitter,
+        }
+    }
+
+    async fn settle(session: &Session, done: impl Fn(&Session) -> bool) {
+        for _ in 0..1000 {
+            if done(session) {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("state not reached");
+    }
+
+    fn status_events(emitter: &crate::events::TestEmitter) -> usize {
+        emitter
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(name, _)| name == "connection-status-changed")
+            .count()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_shell_ending_within_5s_without_input_is_not_a_connection_loss() {
+        let rig = rig(None);
+        let changes = rig.session.capabilities.subscribe();
+        let _ = rig.out.send(b"This service allows sftp only\n".to_vec());
+        drop(rig.out);
+        settle(&rig.session, |s| {
+            s.capabilities().shell == ShellCapability::Unavailable
+        })
+        .await;
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(
+            *rig.session.conn.status.lock().unwrap(),
+            ConnectionStatus::Connected
+        );
+        assert_eq!(status_events(&rig.emitter), 0);
+        assert!(rig.session.conn.terminal.lock().unwrap().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_shell_ending_after_5s_is_a_connection_loss_as_before() {
+        let rig = rig(None);
+        tokio::time::advance(Duration::from_secs(6)).await;
+        drop(rig.out);
+        settle(&rig.session, |s| {
+            *s.conn.status.lock().unwrap() == ConnectionStatus::Disconnected
+        })
+        .await;
+        assert_ne!(
+            rig.session.capabilities().shell,
+            ShellCapability::Unavailable
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_shell_ending_after_input_is_a_connection_loss_as_before() {
+        let rig = rig(None);
+        rig.input
+            .send(TerminalCommand::Write(b"exit\n".to_vec()))
+            .await
+            .unwrap();
+        tokio::task::yield_now().await;
+        drop(rig.out);
+        settle(&rig.session, |s| {
+            *s.conn.status.lock().unwrap() == ConnectionStatus::Disconnected
+        })
+        .await;
+        assert_ne!(
+            rig.session.capabilities().shell,
+            ShellCapability::Unavailable
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_shell_ending_with_a_lost_connection_is_a_connection_loss() {
+        let (loss_tx, loss_rx) = tokio::sync::watch::channel(None);
+        let rig = rig(Some(loss_rx));
+        loss_tx
+            .send(Some(ssh_manager_core::ssh::ConnectionLoss { reason: None }))
+            .unwrap();
+        drop(rig.out);
+        settle(&rig.session, |s| {
+            *s.conn.status.lock().unwrap() == ConnectionStatus::Disconnected
+        })
+        .await;
+        assert_ne!(
+            rig.session.capabilities().shell,
+            ShellCapability::Unavailable
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_capabilities_watch_announces_a_change_once() {
+        let rig = rig(None);
+        let events = Arc::new(crate::events::TestEmitter::default());
+        spawn_capabilities_watch(Uuid::new_v4(), &rig.session, events.clone(), &test_scope());
+        tokio::task::yield_now().await;
+        drop(rig.out);
+        settle(&rig.session, |s| {
+            s.capabilities().shell == ShellCapability::Unavailable
+        })
+        .await;
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        let seen = events.events.lock().unwrap();
+        let changed: Vec<_> = seen
+            .iter()
+            .filter(|(name, _)| name == "session-capabilities-changed")
+            .collect();
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].1["capabilities"]["shell"], "unavailable");
+    }
+}
