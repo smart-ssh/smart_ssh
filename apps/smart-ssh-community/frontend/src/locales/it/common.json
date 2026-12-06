@@ -429,7 +429,9 @@
     "autoRanOpenRule": "Apri questa regola nelle regole di filtro",
     "mcpOrigin": "Strumento esterno (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "strumento esterno (MCP)",
-    "mcpOriginHint": "Questa azione non è stata richiesta dalla chat interna, ma da uno strumento esterno tramite il server MCP locale."
+    "mcpOriginHint": "Questa azione non è stata richiesta dalla chat interna, ma da uno strumento esterno tramite il server MCP locale.",
+    "showOriginal": "Mostra originale",
+    "showFormatted": "Mostra formattato"
   },
   "confirmDialog": {
     "editableCommand": "Comando — modificabile",
@@ -721,6 +723,7 @@
     "CHAT_SESSION_NOT_FOUND": "Questa chat salvata non esiste più. Scegli Riprova per connetterti normalmente senza riprenderla.",
     "SESSION_NOT_FOUND": "Questa sessione non è più aperta. Riaprila dall’elenco dei server.",
     "SSH_SFTP_ALREADY_EXISTS": "Esiste già un file o una cartella con questo nome",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Il file è più grande della dimensione dichiarata (ad es. un file speciale in /proc); il backup è stato interrotto e il file non è stato modificato",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni."
   },
@@ -1396,7 +1399,33 @@
     "injectionChecking": "Controllo dell’output in corso …",
     "injectionSuspected": "Attenzione: questo output sembra un tentativo di inserire istruzioni.",
     "injectionSuspectedReason": "Motivo indicato dall’IA di controllo: {{reason}}",
-    "injectionConfirmReason": "Motivo: {{reason}}"
+    "injectionConfirmReason": "Motivo: {{reason}}",
+    "providerText": {
+      "showMore": "Mostra di più",
+      "showLess": "Mostra meno"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Strumento",
+        "plan": "Piano",
+        "thought": "Pensiero",
+        "notice": "Avviso"
+      },
+      "status": {
+        "pending": "In attesa",
+        "running": "In corso",
+        "completed": "Fatto",
+        "failed": "Non riuscito"
+      },
+      "showDetail": "Mostra dettagli",
+      "hideDetail": "Nascondi dettagli"
+    },
+    "providerConfirmation": {
+      "heading": "Domanda del provider IA",
+      "notRun": "Questa risposta non esegue nulla sul server.",
+      "chosen": "Hai scelto: {{label}}",
+      "cancelled": "Annullato"
+    }
   },
   "notes": {
     "largeNoteHint": "Questa nota è molto grande e potrebbe essere abbreviata per il contesto dell'IA nelle sessioni lunghe. La nota salvata resta completa.",

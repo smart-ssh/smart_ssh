@@ -428,7 +428,9 @@
     "autoRanOpenRule": "Åpne denne regelen i filterreglene",
     "mcpOrigin": "Eksternt verktøy (MCP): “{{name}}”",
     "mcpOriginGeneric": "eksternt verktøy (MCP)",
-    "mcpOriginHint": "Denne handlingen ble ikke forespurt av den interne chatten, men av et eksternt verktøy via den lokale MCP-serveren."
+    "mcpOriginHint": "Denne handlingen ble ikke forespurt av den interne chatten, men av et eksternt verktøy via den lokale MCP-serveren.",
+    "showOriginal": "Vis original",
+    "showFormatted": "Vis formatert"
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
@@ -719,6 +721,7 @@
     "CHAT_SESSION_NOT_FOUND": "Denne lagrede chatten finnes ikke lenger. Velg Prøv igjen for å koble til som vanlig uten å gjenoppta den.",
     "SESSION_NOT_FOUND": "Denne økten er ikke lenger åpen. Åpne den på nytt fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navnet finnes allerede",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større enn den rapporterte størrelsen (f.eks. en spesialfil under /proc); sikkerhetskopien ble avbrutt, og filen er ikke endret",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøkkelfilen ble ikke funnet på denne enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer."
   },
@@ -1384,7 +1387,33 @@
     "injectionChecking": "Kontrollerer utdata …",
     "injectionSuspected": "Advarsel: denne utdataen ligner et forsøk på å injisere instruksjoner.",
     "injectionSuspectedReason": "Begrunnelse fra den kontrollerende AI-en: {{reason}}",
-    "injectionConfirmReason": "Begrunnelse: {{reason}}"
+    "injectionConfirmReason": "Begrunnelse: {{reason}}",
+    "providerText": {
+      "showMore": "Vis mer",
+      "showLess": "Vis mindre"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Verktøy",
+        "plan": "Plan",
+        "thought": "Tanke",
+        "notice": "Varsel"
+      },
+      "status": {
+        "pending": "Venter",
+        "running": "Kjører",
+        "completed": "Ferdig",
+        "failed": "Mislyktes"
+      },
+      "showDetail": "Vis detaljer",
+      "hideDetail": "Skjul detaljer"
+    },
+    "providerConfirmation": {
+      "heading": "Spørsmål fra KI-leverandøren",
+      "notRun": "Dette svaret kjører ingenting på serveren.",
+      "chosen": "Du valgte: {{label}}",
+      "cancelled": "Avbrutt"
+    }
   },
   "notes": {
     "largeNoteHint": "Dette notatet er svært stort og kan bli forkortet for AI-konteksten i lange økter. Det lagrede notatet forblir komplett.",

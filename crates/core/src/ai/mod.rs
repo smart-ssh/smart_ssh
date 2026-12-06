@@ -40,7 +40,10 @@ mod tests;
 mod tests_issue270;
 #[cfg(test)]
 mod tests_netrc;
+#[cfg(test)]
+mod tests_provider_interaction;
 
+mod provider_interaction;
 pub use extension_content::{
     seal_pending, ContentLimitError, RedactedBlock, ResolvedBlock, SealedContent, SealedPart,
     BINARY_BLOCK_TOKEN_ESTIMATE, CONTENT_UNAVAILABLE, EXTENSION_SECURITY_LINE, MAX_BLOCKS_PER_PART,
@@ -50,6 +53,10 @@ pub use extension_part::{ExtensionMedia, ExtensionPart, ExtensionSource};
 pub use fencing::{fence_markers, fence_untrusted, UntrustedKind};
 pub use live_redaction::LiveOutputRedactor;
 pub use provider::AiProvider;
+pub use provider_interaction::{
+    ConfirmationOption, ConfirmationOptionKind, ConfirmationOutcome, ProviderActivity,
+    ProviderActivityKind, ProviderActivityStatus, ProviderConfirmation,
+};
 pub use redacted_context::{
     reapply_redaction_for_send, redact_web_activity, ExtensionSealer, NoExtensionSealer,
     RedactedContext,

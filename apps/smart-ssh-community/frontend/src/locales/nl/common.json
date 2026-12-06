@@ -428,7 +428,9 @@
     "autoRanOpenRule": "Open deze regel in de filterregels",
     "mcpOrigin": "Extern hulpmiddel (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "extern hulpmiddel (MCP)",
-    "mcpOriginHint": "Deze actie is niet aangevraagd door de interne chat, maar door een extern hulpmiddel via de lokale MCP-server."
+    "mcpOriginHint": "Deze actie is niet aangevraagd door de interne chat, maar door een extern hulpmiddel via de lokale MCP-server.",
+    "showOriginal": "Origineel tonen",
+    "showFormatted": "Opgemaakt tonen"
   },
   "confirmDialog": {
     "editableCommand": "Opdracht — bewerkbaar",
@@ -719,6 +721,7 @@
     "CHAT_SESSION_NOT_FOUND": "Deze opgeslagen chat bestaat niet meer. Kies Opnieuw proberen om normaal te verbinden zonder hem te hervatten.",
     "SESSION_NOT_FOUND": "Deze sessie is niet meer geopend. Open haar opnieuw vanuit de serverlijst.",
     "SSH_SFTP_ALREADY_EXISTS": "Er bestaat al een bestand of map met deze naam",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Het bestand is groter dan de opgegeven grootte (bijv. een speciaal bestand onder /proc); de back-up is afgebroken en het bestand is niet gewijzigd",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Sleutelbestand niet gevonden op dit apparaat",
     "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in."
   },
@@ -1384,7 +1387,33 @@
     "injectionChecking": "Uitvoer wordt gecontroleerd …",
     "injectionSuspected": "Waarschuwing: deze uitvoer lijkt een poging om instructies in te voegen.",
     "injectionSuspectedReason": "Reden van de controlerende AI: {{reason}}",
-    "injectionConfirmReason": "Reden: {{reason}}"
+    "injectionConfirmReason": "Reden: {{reason}}",
+    "providerText": {
+      "showMore": "Meer tonen",
+      "showLess": "Minder tonen"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Hulpmiddel",
+        "plan": "Plan",
+        "thought": "Gedachte",
+        "notice": "Melding"
+      },
+      "status": {
+        "pending": "Wacht",
+        "running": "Bezig",
+        "completed": "Klaar",
+        "failed": "Mislukt"
+      },
+      "showDetail": "Details tonen",
+      "hideDetail": "Details verbergen"
+    },
+    "providerConfirmation": {
+      "heading": "Vraag van de AI-aanbieder",
+      "notRun": "Dit antwoord voert niets uit op de server.",
+      "chosen": "Je koos: {{label}}",
+      "cancelled": "Geannuleerd"
+    }
   },
   "notes": {
     "largeNoteHint": "Deze notitie is erg groot en kan in lange sessies worden ingekort voor de AI-context. De opgeslagen notitie blijft compleet.",

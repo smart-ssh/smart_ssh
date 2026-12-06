@@ -428,7 +428,9 @@
     "autoRanOpenRule": "Open this rule in the filter rules",
     "mcpOrigin": "External tool (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "external tool (MCP)",
-    "mcpOriginHint": "This action was not requested by the internal chat, but by an external tool via the local MCP server."
+    "mcpOriginHint": "This action was not requested by the internal chat, but by an external tool via the local MCP server.",
+    "showOriginal": "Show original",
+    "showFormatted": "Show formatted"
   },
   "confirmDialog": {
     "editableCommand": "Command — editable",
@@ -719,6 +721,7 @@
     "CHAT_SESSION_NOT_FOUND": "This saved chat no longer exists. Select Retry to connect normally without resuming it.",
     "SESSION_NOT_FOUND": "This session is no longer open. Open it again from the server list.",
     "SSH_SFTP_ALREADY_EXISTS": "A file or folder with this name already exists",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "The file is larger than its reported size (for example a special file under /proc), so the backup was aborted and the file was not changed",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Key file not found on this device",
     "SSH_NO_COMMON_ALGORITHM": "No SSH algorithm in common with the server. Its SSH software is too old or too restrictive. Update it or enable modern algorithms."
   },
@@ -1384,7 +1387,33 @@
     "injectionChecking": "Checking output …",
     "injectionSuspected": "Warning: this output looks like an attempt to inject instructions.",
     "injectionSuspectedReason": "Reason given by the checking AI: {{reason}}",
-    "injectionConfirmReason": "Reason: {{reason}}"
+    "injectionConfirmReason": "Reason: {{reason}}",
+    "providerText": {
+      "showMore": "Show more",
+      "showLess": "Show less"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Tool",
+        "plan": "Plan",
+        "thought": "Thought",
+        "notice": "Notice"
+      },
+      "status": {
+        "pending": "Waiting",
+        "running": "Running",
+        "completed": "Done",
+        "failed": "Failed"
+      },
+      "showDetail": "Show details",
+      "hideDetail": "Hide details"
+    },
+    "providerConfirmation": {
+      "heading": "Question from the AI provider",
+      "notRun": "Nothing is run on the server by this answer.",
+      "chosen": "You chose: {{label}}",
+      "cancelled": "Cancelled"
+    }
   },
   "notes": {
     "largeNoteHint": "This note is very large and may be shortened for the AI context in long sessions. The saved note stays complete.",

@@ -36,13 +36,9 @@ export function useDragResize(onDrag: (deltaX: number) => void, onDragEnd?: () =
   const onPointerMove = useCallback(
     (event: React.PointerEvent) => {
       if (!draggingRef.current) return;
-      // Spec-Reviewer-Fund (Spec 0053, Review dieses Schritts): ohne
-      // `buttons`-Prüfung würde ein Pointer-Cancel, den der Browser nicht
-      // als eigenes Event liefert (z. B. eine vom Betriebssystem
-      // abgebrochene Touch-Geste), unbemerkt bleiben — jede weitere
-      // Bewegung *über* dem Handle, auch ohne gedrückte Taste, hätte
-      // sonst weiter als Drag gezählt, bis irgendwann zufällig ein
-      // `pointerup` darauf landet.
+      // A pointer cancel the browser does not deliver as its own event (e.g. a
+      // touch gesture aborted by the OS) would otherwise go unnoticed: moves
+      // over the handle without a pressed button would keep counting as a drag.
       if (event.buttons === 0) {
         draggingRef.current = false;
         return;
@@ -66,11 +62,10 @@ export function useDragResize(onDrag: (deltaX: number) => void, onDragEnd?: () =
     [onDragEnd],
   );
 
-  /// Spec-Reviewer-Fund: eine vom System abgebrochene Geste (Touch-Cancel,
-  /// eine OS-Geste, Verlust der Pointer-Capture) liefert nie ein
-  /// `pointerup` — ohne diesen Handler bliebe `draggingRef` hängen.
-  /// Bewusst OHNE `onDragEnd()`-Aufruf: eine abgebrochene Geste soll
-  /// nichts persistieren, nur das Ziehen sauber beenden.
+  // A gesture cancelled by the system (touch cancel, OS gesture, lost pointer
+  // capture) never yields a `pointerup`; without this handler `draggingRef`
+  // would stay set. Deliberately no `onDragEnd()`: a cancelled gesture must not
+  // persist anything, only end the drag.
   const onPointerCancel = useCallback((event: React.PointerEvent) => {
     if (!draggingRef.current) return;
     draggingRef.current = false;

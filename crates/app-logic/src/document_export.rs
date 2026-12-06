@@ -1,15 +1,9 @@
 //! Dateinamens-Ableitung für KI-generierte Dokumente (Spec 0012, Abschnitt
 //! 3/4). Bewusst reine, IO-freie Funktion — der native Speichern-Dialog und
 //! das eigentliche Schreiben auf die Festplatte passieren erst im
-//! `export_document`-Command (`commands.rs`), damit diese Ableitung ohne
-//! Tauri-Laufzeit getestet werden kann.
-//!
-//! Spec 0037, Abschnitt 4: der ursprüngliche Word-Export (`docx-rs`-
-//! Konvertierung, "Als Word speichern"-Button) wurde komplett aus diesem
-//! Modul entfernt — kein Gating, weil es dafür (noch kein privates Repo,
-//! kein Lizenzschlüssel-Mechanismus) nichts freizuschalten gäbe; der
-//! Word-Export wird später im privaten Repo neu aufgebaut. Übrig bleibt
-//! ausschließlich der (unveränderte) Markdown-Export.
+//! `export_document`-Command, damit diese Ableitung ohne Tauri-Laufzeit
+//! getestet werden kann. Exportiert wird ausschließlich Markdown
+//! (Spec 0037, Abschnitt 4).
 
 use crate::dto::DocumentFormat;
 
@@ -20,10 +14,9 @@ use crate::dto::DocumentFormat;
 /// funktionieren; ein leerer/nur aus solchen Zeichen bestehender Titel
 /// fällt auf "Dokument" zurück statt einen leeren Dateinamen zu erzeugen.
 ///
-/// `format` bleibt Teil der Signatur (statt sie zu entfernen), obwohl
-/// `DocumentFormat` seit Spec 0037 nur noch die eine Variante `Markdown`
-/// hat — kleinerer, klarerer Diff für den Rückbau, und `export_document`s
-/// öffentliche Signatur/Frontend-Aufruf bleiben unverändert.
+/// `format` bestimmt die Dateiendung. `DocumentFormat` hat derzeit nur die
+/// Variante `Markdown`; die Signatur bleibt so, damit `export_document` und
+/// der Frontend-Aufruf formatunabhängig sind.
 pub fn default_export_file_name(title: &str, format: DocumentFormat) -> String {
     let extension = match format {
         DocumentFormat::Markdown => "md",

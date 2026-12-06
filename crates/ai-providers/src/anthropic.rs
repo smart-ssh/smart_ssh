@@ -37,7 +37,7 @@ use crate::common::http_retry::{send_with_retry, SendLoopParams, SendOutcome};
 use crate::common::max_tokens_retry::{
     retry_stream_with_overload, to_raw_stream, ConnectFn, RawEvent, RetryParams,
 };
-use crate::common::prompt_format::{message_content_text, role_str};
+use crate::common::prompt_format::{history_entry_text, role_label};
 use crate::content::check_attachments;
 use crate::error::{error_stream, map_stream_error_object, provider_request_id};
 use crate::fallback::{fallback_system_prompt_addition, parse_fallback_response};
@@ -202,7 +202,7 @@ impl AnthropicProvider {
         // fenced text. Cache breakpoints sit on `system`/`tools`, not on
         // messages, so combining does not move them.
         let mut messages: Vec<Value> =
-            crate::content::group_parts(&context.history, role_str, message_content_text)
+            crate::content::group_parts(&context.history, role_label, history_entry_text)
                 .into_iter()
                 .map(|(role, parts)| {
                     // Issue #470: image/PDF attachments are native content blocks.

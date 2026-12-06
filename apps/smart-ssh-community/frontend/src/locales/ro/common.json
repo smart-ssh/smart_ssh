@@ -429,7 +429,9 @@
     "mcpOrigin": "Instrument extern (MCP): „{{name}}”",
     "mcpOriginGeneric": "instrument extern (MCP)",
     "mcpOriginHint": "Această acțiune nu a fost solicitată de chatul intern, ci de un instrument extern prin serverul MCP local.",
-    "waitingForInputHint": "Această comandă probabil așteaptă o introducere. Opriți-o, iar IA va propune o variantă neinteractivă."
+    "waitingForInputHint": "Această comandă probabil așteaptă o introducere. Opriți-o, iar IA va propune o variantă neinteractivă.",
+    "showOriginal": "Afișează originalul",
+    "showFormatted": "Afișează formatat"
   },
   "confirmDialog": {
     "editableCommand": "Comandă — editabilă",
@@ -721,6 +723,7 @@
     "CHAT_SESSION_NOT_FOUND": "Această conversație salvată nu mai există. Alegeți Reîncearcă pentru a vă conecta normal, fără a o relua.",
     "SESSION_NOT_FOUND": "Această sesiune nu mai este deschisă. Deschide-o din nou din lista de servere.",
     "SSH_SFTP_ALREADY_EXISTS": "Există deja un fișier sau un dosar cu acest nume",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Fișierul este mai mare decât dimensiunea raportată (de ex. un fișier special din /proc); copia de rezervă a fost oprită, iar fișierul nu a fost modificat",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fișierul cheie nu a fost găsit pe acest dispozitiv",
     "SSH_NO_COMMON_ALGORITHM": "Niciun algoritm SSH în comun cu serverul. Software-ul lui SSH este prea vechi sau prea restrictiv. Actualizează-l sau activează algoritmi moderni."
   },
@@ -1396,7 +1399,33 @@
     "injectionChecking": "Se verifică rezultatul …",
     "injectionSuspected": "Avertisment: acest rezultat pare o încercare de a injecta instrucțiuni.",
     "injectionSuspectedReason": "Motivul dat de IA-ul de verificare: {{reason}}",
-    "injectionConfirmReason": "Motiv: {{reason}}"
+    "injectionConfirmReason": "Motiv: {{reason}}",
+    "providerText": {
+      "showMore": "Arată mai mult",
+      "showLess": "Arată mai puțin"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Instrument",
+        "plan": "Plan",
+        "thought": "Gând",
+        "notice": "Notificare"
+      },
+      "status": {
+        "pending": "În așteptare",
+        "running": "Rulează",
+        "completed": "Gata",
+        "failed": "Eșuat"
+      },
+      "showDetail": "Arată detaliile",
+      "hideDetail": "Ascunde detaliile"
+    },
+    "providerConfirmation": {
+      "heading": "Întrebarea furnizorului AI",
+      "notRun": "Acest răspuns nu rulează nimic pe server.",
+      "chosen": "Ai ales: {{label}}",
+      "cancelled": "Anulat"
+    }
   },
   "notes": {
     "largeNoteHint": "Această notiță este foarte mare și poate fi scurtată pentru contextul IA în sesiunile lungi. Notița salvată rămâne completă.",

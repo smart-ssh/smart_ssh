@@ -428,7 +428,9 @@
     "autoRanOpenRule": "Diese Regel in den Filterregeln öffnen",
     "mcpOrigin": "Externes Tool (MCP): „{{name}}“",
     "mcpOriginGeneric": "externes Tool (MCP)",
-    "mcpOriginHint": "Diese Aktion wurde nicht vom internen Chat, sondern über den lokalen MCP-Server von einem externen Tool angefragt."
+    "mcpOriginHint": "Diese Aktion wurde nicht vom internen Chat, sondern über den lokalen MCP-Server von einem externen Tool angefragt.",
+    "showOriginal": "Original anzeigen",
+    "showFormatted": "Formatiert anzeigen"
   },
   "confirmDialog": {
     "editableCommand": "Kommando — editierbar",
@@ -719,6 +721,7 @@
     "CHAT_SESSION_NOT_FOUND": "Dieser gespeicherte Chat existiert nicht mehr. Wähle „Erneut versuchen“, um normal zu verbinden, ohne ihn fortzusetzen.",
     "SESSION_NOT_FOUND": "Diese Sitzung ist nicht mehr geöffnet. Öffne sie erneut über die Serverliste.",
     "SSH_SFTP_ALREADY_EXISTS": "Eine Datei oder ein Ordner mit diesem Namen existiert bereits",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Die Datei ist größer als ihre gemeldete Größe (z. B. eine Spezialdatei unter /proc); die Sicherung wurde abgebrochen, die Datei blieb unverändert",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Schlüsseldatei auf diesem Gerät nicht gefunden",
     "SSH_NO_COMMON_ALGORITHM": "Kein gemeinsamer SSH-Algorithmus mit dem Server. Dessen SSH-Software ist zu alt oder zu streng konfiguriert. Aktualisiere sie oder aktiviere moderne Algorithmen."
   },
@@ -1384,7 +1387,33 @@
     "injectionChecking": "Ausgabe wird geprüft …",
     "injectionSuspected": "Warnung: Diese Ausgabe sieht nach einem Versuch aus, Anweisungen einzuschleusen.",
     "injectionSuspectedReason": "Begründung der prüfenden KI: {{reason}}",
-    "injectionConfirmReason": "Grund: {{reason}}"
+    "injectionConfirmReason": "Grund: {{reason}}",
+    "providerText": {
+      "showMore": "Mehr anzeigen",
+      "showLess": "Weniger anzeigen"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Werkzeug",
+        "plan": "Plan",
+        "thought": "Gedanke",
+        "notice": "Hinweis"
+      },
+      "status": {
+        "pending": "Wartet",
+        "running": "Läuft",
+        "completed": "Fertig",
+        "failed": "Fehlgeschlagen"
+      },
+      "showDetail": "Details anzeigen",
+      "hideDetail": "Details ausblenden"
+    },
+    "providerConfirmation": {
+      "heading": "Frage des KI-Anbieters",
+      "notRun": "Diese Antwort führt nichts auf dem Server aus.",
+      "chosen": "Du hast gewählt: {{label}}",
+      "cancelled": "Abgebrochen"
+    }
   },
   "notes": {
     "largeNoteHint": "Diese Notiz ist sehr groß und kann bei langen Sitzungen für den KI-Kontext gekürzt werden. Die gespeicherte Notiz bleibt vollständig erhalten.",

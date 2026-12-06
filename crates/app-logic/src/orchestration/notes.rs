@@ -621,11 +621,10 @@ async fn request_ai_title(
     )
     .await;
     let usage_purpose = request_context.purpose();
-    let (text_buffer, end) =
-        collect_side_call_text(session.ai.provider.send(request_context), |u| {
-            session.report_ai_usage(usage_purpose.into(), u)
-        })
-        .await;
+    let (text_buffer, end) = collect_side_call_text(&*session.ai.provider, request_context, |u| {
+        session.report_ai_usage(usage_purpose.into(), u)
+    })
+    .await;
     // Refused/error and a truncated title (Spec 0065, Teil 2) count as failed;
     // a plain stream end is a success.
     match end {
@@ -890,10 +889,12 @@ pub async fn suggest_note_update_on_disconnect(
             AiEvent::RequestUsage(usage) => {
                 session.report_ai_usage(usage_purpose.into(), usage).await;
             }
-            // Issue #162: Nebenaufruf ohne Web-Werkzeuge; defensiv
-            // ignoriert.
+            // Issue #1639: nobody can answer in a side call.
+            AiEvent::ConfirmationRequested(r) => session.refuse_provider_confirmation(&r),
+            // Issue #162: Nebenaufruf ohne Web-Werkzeuge; defensiv ignoriert.
             AiEvent::TextDelta(_)
             | AiEvent::WebActivity(_)
+            | AiEvent::ProviderActivity(_)
             | AiEvent::WebContentIngested
             | AiEvent::Usage { .. }
             | AiEvent::Retrying { .. }
@@ -1221,34 +1222,32 @@ async fn summarize_note_for_shrink(
     )
     .await;
 
-    let call =
-        async {
-            let (text, end) = collect_side_call_text(ai_provider.send(request_context), |_| {
-                std::future::ready(())
-            })
-            .await;
-            match end {
-                SideCallEnd::Done => Some((text, false)),
-                // Spec 0065, Teil 2 / Issue #94 / Spec 0057 §4.2: a truncated
-                // shrink is still the result, but marked incomplete.
-                SideCallEnd::Truncated => Some((text, true)),
-                // Issue #647: a refused summary is no summary. A stream end
-                // without `Done`/`Error` is treated like an error.
-                SideCallEnd::Refused | SideCallEnd::StreamEnded => None,
-                SideCallEnd::Error(err) => {
-                    // Spec 0094, A1.7: s. `compaction::generate_rolling_summary` —
-                    // from `warn` on only the code, the text goes to `debug`.
-                    tracing::warn!(code = err.code(), "note shrink summarization failed");
-                    tracing::debug!(
-                        code = err.code(),
-                        error = %ssh_manager_core::ai::default_log_redactor()
-                            .redact_text(&err.to_string()),
-                        "note shrink summarization failed (error text)"
-                    );
-                    None
-                }
+    let call = async {
+        let (text, end) =
+            collect_side_call_text(&*ai_provider, request_context, |_| std::future::ready(()))
+                .await;
+        match end {
+            SideCallEnd::Done => Some((text, false)),
+            // Spec 0065, Teil 2 / Issue #94 / Spec 0057 §4.2: a truncated
+            // shrink is still the result, but marked incomplete.
+            SideCallEnd::Truncated => Some((text, true)),
+            // Issue #647: a refused summary is no summary. A stream end
+            // without `Done`/`Error` is treated like an error.
+            SideCallEnd::Refused | SideCallEnd::StreamEnded => None,
+            SideCallEnd::Error(err) => {
+                // Spec 0094, A1.7: s. `compaction::generate_rolling_summary` —
+                // from `warn` on only the code, the text goes to `debug`.
+                tracing::warn!(code = err.code(), "note shrink summarization failed");
+                tracing::debug!(
+                    code = err.code(),
+                    error = %ssh_manager_core::ai::default_log_redactor()
+                        .redact_text(&err.to_string()),
+                    "note shrink summarization failed (error text)"
+                );
+                None
             }
-        };
+        }
+    };
 
     let (text, incomplete) = match tokio::time::timeout(NOTE_SHRINK_CALL_TIMEOUT, call).await {
         Ok(result) => result,

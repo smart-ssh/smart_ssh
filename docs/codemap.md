@@ -82,6 +82,7 @@ Root: `apps/smart-ssh-community/frontend/src/`.
 - `crates/app-logic/src/redact_for_server.rs` — `redact_for_server`: redaction of a text with a server's current redactor; extensions reach it through the facade module of this crate. The core keeps no activity record (issue #1506).
 - `crates/app-logic/src/activity.rs` — `ActivityObserver`, `ActivityEvent`, `ActivityHub`: hook that delivers redacted session events to registered observers through a bounded queue; registered through the observer list in the shell wiring, emitted from `crates/app-logic/src/session/activity_events.rs`.
 - `crates/core/src/entitlements.rs` — `Feature`, `EntitlementProvider`: which features an edition unlocks.
+- `crates/ai-providers/src/common/prompt_format.rs` — `history_entry_text`, `role_label`: how a history entry and its role are rendered for a model, with remote command output fenced; exported from the crate root so a provider in another crate renders history exactly like the built-in ones.
 
 ## 5. Where do I find …
 

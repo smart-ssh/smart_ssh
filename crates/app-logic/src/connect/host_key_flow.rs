@@ -277,11 +277,10 @@ pub fn finish_host_key_wait(
     match wait {
         HostKeyWait::Decided(decision) => Ok(decision),
         HostKeyWait::Abandoned => {
-            // Spec 0069, Teil A5 (spec-reviewer-Fund, Review dieses
-            // Schritts): der dritte Ausgang derselben Host-Key-Wartestelle
-            // (neben Reject/TimedOut, die bereits einen Code tragen) zeigte
-            // bislang rohen deutschen Text auch in der englischen UI. Neuer,
-            // additiver Code (E3).
+            // Spec 0069, Teil A5: der dritte Ausgang derselben Host-Key-
+            // Wartestelle (neben Reject/TimedOut) trägt wie diese einen
+            // stabilen Code, damit die englische UI keinen rohen deutschen
+            // Text zeigt (E3).
             Err(CommandError::with_code(
                 "Verbindungsaufbau abgebrochen",
                 "SSH_CONNECTION_ABANDONED",

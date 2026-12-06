@@ -78,13 +78,19 @@ export type ChatErrorDetails = { providerErrorType: string | null, httpStatus: n
 
 export type ChatErrorPayload = { sessionId: string, message: string, code: string | null, providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, };
 
-export type ChatHistoryEntryDto = { "type": "text", role: ChatHistoryRoleDto, text: string, } | { "type": "commandResult", role: ChatHistoryRoleDto, command: string, stdout: string, stderr: string, exitCode: number | null, cancelled: boolean, truncated: boolean, } | { "type": "actionRejected", role: ChatHistoryRoleDto, command: string, reason: string, } | { "type": "webActivity", role: ChatHistoryRoleDto, activity: WebActivityDto, } | { "type": "extensionParts", role: ChatHistoryRoleDto, items: Array<ChatHistoryExtensionPartDto>, } | { "type": "question", role: ChatHistoryRoleDto, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
+export type ChatHistoryEntryDto = { "type": "text", role: ChatHistoryRoleDto, text: string, } | { "type": "commandResult", role: ChatHistoryRoleDto, command: string, stdout: string, stderr: string, exitCode: number | null, cancelled: boolean, truncated: boolean, } | { "type": "actionRejected", role: ChatHistoryRoleDto, command: string, reason: string, } | { "type": "webActivity", role: ChatHistoryRoleDto, activity: WebActivityDto, } | { "type": "providerActivity", role: ChatHistoryRoleDto, activity: ProviderActivityDto, } | { "type": "extensionParts", role: ChatHistoryRoleDto, items: Array<ChatHistoryExtensionPartDto>, } | { "type": "question", role: ChatHistoryRoleDto, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
 
 export type ChatHistoryExtensionPartDto = { label: string, media: ExtensionMedia, };
 
 export type ChatHistoryRoleDto = "user" | "assistant" | "action_result";
 
 export type ChatInjectionCheckPayload = { sessionId: string, itemId: string, } & ({ "state": "running" } | { "state": "clean" } | { "state": "suspected", reason: string, } | { "state": "unavailable" });
+
+export type ChatProviderActivityPayload = { sessionId: string, activity: ProviderActivityDto, };
+
+export type ChatProviderConfirmationPayload = { sessionId: string, requestId: string, title: string, detail: string | null, options: Array<ProviderConfirmationOptionDto>, };
+
+export type ChatProviderConfirmationSettledPayload = { sessionId: string, requestId: string, chosenOptionId: string | null, };
 
 export type ChatQuestionAskedPayload = { sessionId: string, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
 
@@ -232,6 +238,16 @@ export type PatternType = "glob" | "regex" | "exact";
 
 export type PostIngestPolicy = "strict" | "balanced" | "standard";
 
+export type ProviderActivityDto = { id: string, kind: ProviderActivityKindDto, title: string, detail: string | null, status: ProviderActivityStatusDto, };
+
+export type ProviderActivityKindDto = "tool" | "plan" | "thought" | "notice";
+
+export type ProviderActivityStatusDto = "pending" | "running" | "completed" | "failed";
+
+export type ProviderConfirmationOptionDto = { id: string, label: string, kind: ProviderConfirmationOptionKindDto, };
+
+export type ProviderConfirmationOptionKindDto = "allowOnce" | "allowForChat" | "reject";
+
 export type ProviderId = string;
 
 export type ProviderType = "openai" | "anthropic" | "generic_openai_compatible" | "ollama" | "extension";
@@ -350,6 +366,9 @@ export type EventPayloads = {
   "chat-document-generated": ChatDocumentGeneratedPayload,
   "chat-error": ChatErrorPayload,
   "chat-injection-check": ChatInjectionCheckPayload,
+  "chat-provider-activity": ChatProviderActivityPayload,
+  "chat-provider-confirmation": ChatProviderConfirmationPayload,
+  "chat-provider-confirmation-settled": ChatProviderConfirmationSettledPayload,
   "chat-question-asked": ChatQuestionAskedPayload,
   "chat-queued-messages-sent": SessionOnlyPayload,
   "chat-response-cancelled": SessionOnlyPayload,

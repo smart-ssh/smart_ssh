@@ -311,21 +311,8 @@ pub fn resolve_with(
         pointer_file: pointer_file.clone(),
         reason,
     };
-    let existed = dir.exists();
-    std::fs::create_dir_all(&dir).map_err(|e| fail(format!("cannot create it: {e}")))?;
-    if !existed {
-        // The leaf the app creates itself is owner-only on Linux/macOS (0700);
-        // parents made by `create_dir_all` keep the default mode, and on
-        // Windows the new directory inherits its parent's ACL. It is checked
-        // below like an existing one.
-        ssh_manager_core::fs_hardening::try_harden_permissions(&dir, 0o700, "data directory")
-            .map_err(|e| {
-                fail(format!(
-                    "cannot restrict it to your account: {:?}",
-                    e.error_kind
-                ))
-            })?;
-    }
+    // A leaf the app creates is owner-only and checked below like an existing one.
+    crate::data_dir_trust::create_data_dir(&dir).map_err(fail)?;
     let meta = std::fs::metadata(&dir).map_err(|e| fail(format!("cannot read it: {e}")))?;
     if !meta.is_dir() {
         return Err(fail("it is not a directory".to_owned()));
@@ -333,7 +320,7 @@ pub fn resolve_with(
     if meta.permissions().readonly() {
         return Err(fail("it is read-only".to_owned()));
     }
-    let trust = crate::data_dir_trust::check_data_dir(&dir).map_err(fail)?;
+    let (dir, trust) = crate::data_dir_trust::check_data_dir(&dir).map_err(fail)?;
     Ok(ResolvedDataDir {
         dir,
         source,
@@ -698,6 +685,57 @@ mod tests {
         );
     }
 
+    /// Removes `<!-- … -->` comments, so a guard assertion cannot be satisfied
+    /// by text that Android never reads. An unterminated comment drops the rest.
+    fn strip_xml_comments(xml: &str) -> String {
+        let mut out = String::new();
+        let mut rest = xml;
+        while let Some(start) = rest.find("<!--") {
+            out.push_str(&rest[..start]);
+            match rest[start + 4..].find("-->") {
+                Some(end) => rest = &rest[start + 4 + end + 3..],
+                None => return out,
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// Returns the first backup guard that `manifest` / `rules` violate.
+    /// Comments are ignored in both files.
+    fn backup_violation(manifest: &str, rules: &str) -> Option<String> {
+        let manifest = strip_xml_comments(manifest);
+        for attr in [
+            r#"android:allowBackup="false""#,
+            r#"android:fullBackupContent="false""#,
+            r#"android:dataExtractionRules="@xml/data_extraction_rules""#,
+        ] {
+            if !manifest.contains(attr) {
+                return Some(format!("manifest lacks {attr}"));
+            }
+        }
+        if manifest.contains(r#"android:allowBackup="true""#) {
+            return Some("manifest enables backup".into());
+        }
+
+        let rules = strip_xml_comments(rules);
+        for section in ["cloud-backup", "device-transfer"] {
+            let Some(start) = rules.find(&format!("<{section}>")) else {
+                return Some(format!("missing {section}"));
+            };
+            let Some(len) = rules[start..].find(&format!("</{section}>")) else {
+                return Some(format!("unclosed {section}"));
+            };
+            let body = &rules[start..start + len];
+            for domain in ["root", "file", "database", "sharedpref", "external"] {
+                if !body.contains(&format!(r#"<exclude domain="{domain}""#)) {
+                    return Some(format!("{section} does not exclude {domain}"));
+                }
+            }
+        }
+        None
+    }
+
     /// The generated Android project is committed but regenerable; this guards
     /// that app data stays out of system backup / device transfer.
     #[test]
@@ -705,30 +743,94 @@ mod tests {
         let manifest = include_str!(
             "../../../apps/smart-ssh-community/gen/android/app/src/main/AndroidManifest.xml"
         );
-        assert!(manifest.contains(r#"android:allowBackup="false""#));
-        assert!(manifest.contains(r#"android:fullBackupContent="false""#));
-        assert!(manifest.contains(r#"android:dataExtractionRules="@xml/data_extraction_rules""#));
-
         let rules = include_str!(
             "../../../apps/smart-ssh-community/gen/android/app/src/main/res/xml/data_extraction_rules.xml"
         );
-        for section in ["cloud-backup", "device-transfer"] {
-            let open = format!("<{section}>");
-            let start = rules
-                .find(&open)
-                .unwrap_or_else(|| panic!("missing {section}"));
-            let end = rules[start..]
-                .find(&format!("</{section}>"))
-                .expect("unclosed section")
-                + start;
-            let body = &rules[start..end];
-            for domain in ["root", "file", "database", "sharedpref", "external"] {
-                assert!(
-                    body.contains(&format!(r#"<exclude domain="{domain}""#)),
-                    "{section} does not exclude {domain}"
-                );
+        assert_eq!(backup_violation(manifest, rules), None);
+    }
+
+    #[test]
+    fn test_android_backup_guard_ignores_commented_out_settings() {
+        const RULES: &str = r#"<data-extraction-rules>
+            <cloud-backup><exclude domain="root"/><exclude domain="file"/>
+            <exclude domain="database"/><exclude domain="sharedpref"/>
+            <exclude domain="external"/></cloud-backup>
+            <device-transfer><exclude domain="root"/><exclude domain="file"/>
+            <exclude domain="database"/><exclude domain="sharedpref"/>
+            <exclude domain="external"/></device-transfer></data-extraction-rules>"#;
+        const GOOD: &str = r#"<application android:allowBackup="false"
+            android:fullBackupContent="false"
+            android:dataExtractionRules="@xml/data_extraction_rules"></application>"#;
+        assert_eq!(backup_violation(GOOD, RULES), None);
+
+        let lacks = Some(r#"manifest lacks android:allowBackup="false""#.to_string());
+        let rest = r#"android:fullBackupContent="false"
+            android:dataExtractionRules="@xml/data_extraction_rules""#;
+        // Active "true" next to a commented-out "false"; only a commented-out "false".
+        for active in [r#"android:allowBackup="true""#, ""] {
+            let manifest = format!(
+                r#"<application {rest} {active}><!-- android:allowBackup="false" --></application>"#
+            );
+            assert_eq!(backup_violation(&manifest, RULES), lacks);
+        }
+
+        // Active "true" together with an active "false" attribute.
+        let manifest = format!(r#"{GOOD}<activity android:allowBackup="true"/>"#);
+        assert_eq!(
+            backup_violation(&manifest, RULES).as_deref(),
+            Some("manifest enables backup")
+        );
+
+        // `sharedpref` only inside a comment in <cloud-backup>.
+        let commented = RULES.replace(
+            r#"<exclude domain="sharedpref"/>
+            <exclude domain="external"/></cloud-backup>"#,
+            r#"<!-- <exclude domain="sharedpref"/> -->
+            <exclude domain="external"/></cloud-backup>"#,
+        );
+        assert_ne!(commented, RULES);
+        assert_eq!(
+            backup_violation(GOOD, &commented).as_deref(),
+            Some("cloud-backup does not exclude sharedpref")
+        );
+    }
+
+    /// Returns why a FileProvider path file shares too much, if it does:
+    /// external storage, a `root-path`, or a whole directory (`path` empty,
+    /// missing, `.`, `./`, `/` or any spelling made only of such segments).
+    fn file_provider_violation(paths: &str) -> Option<String> {
+        let xml = strip_xml_comments(paths);
+        for tag in xml.split('<').skip(1) {
+            let tag = tag.split('>').next().unwrap_or("");
+            let name = tag.split_whitespace().next().unwrap_or("");
+            let name = name.trim_end_matches('/');
+            if name.starts_with("external-") {
+                return Some("external storage shared".into());
+            }
+            if name == "root-path" {
+                return Some("root-path shared".into());
+            }
+            if !name.ends_with("-path") {
+                continue;
+            }
+            let value = ["\"", "'"].iter().find_map(|q| {
+                let at = tag.find(&format!("path={q}"))?;
+                // `path=` must be its own attribute, not the tail of another.
+                if tag[..at].chars().last().is_some_and(|c| !c.is_whitespace()) {
+                    return None;
+                }
+                let rest = &tag[at + 6..];
+                Some(&rest[..rest.find(*q)?])
+            });
+            let whole_dir = value
+                .unwrap_or("")
+                .split('/')
+                .all(|seg| matches!(seg.trim(), "" | "."));
+            if whole_dir {
+                return Some(format!("whole directory shared: <{}>", tag.trim()));
             }
         }
+        None
     }
 
     /// Guards that no broad FileProvider paths come back. `file_paths.xml` is
@@ -736,9 +838,9 @@ mod tests {
     /// all while no provider is declared.
     #[test]
     fn test_android_file_provider_paths_are_narrow() {
-        let manifest = include_str!(
+        let manifest = strip_xml_comments(include_str!(
             "../../../apps/smart-ssh-community/gen/android/app/src/main/AndroidManifest.xml"
-        );
+        ));
         // Nothing in the app or its plugins calls FileProvider; a provider may
         // only come back with a path file that lists no external storage and no
         // whole directory.
@@ -748,8 +850,30 @@ mod tests {
                 "/../../apps/smart-ssh-community/gen/android/app/src/main/res/xml/file_paths.xml"
             ))
             .expect("manifest references file_paths.xml");
-            assert!(!paths.contains("external-"), "external storage shared");
-            assert!(!paths.contains(r#"path=".""#), "whole directory shared");
+            assert_eq!(file_provider_violation(&paths), None);
+        }
+    }
+
+    #[test]
+    fn test_android_file_provider_guard_rejects_broad_paths() {
+        for bad in [
+            r#"<paths><root-path name="r" path="/" /></paths>"#,
+            r#"<paths><root-path name="r" path="data" /></paths>"#,
+            r#"<paths><cache-path name="c" path="" /></paths>"#,
+            r#"<paths><files-path name="f" path="./" /></paths>"#,
+            r#"<paths><files-path name="f" path="." /></paths>"#,
+            r#"<paths><files-path name="f" path='/' /></paths>"#,
+            r#"<paths><files-path name="f" /></paths>"#,
+            r#"<paths><external-files-path name="e" path="x" /></paths>"#,
+        ] {
+            assert!(file_provider_violation(bad).is_some(), "{bad}");
+        }
+        for good in [
+            r#"<paths><files-path name="f" path="shared/" /></paths>"#,
+            r#"<paths><cache-path name="c" path="images/x" /></paths>"#,
+            r#"<paths><!-- <root-path path="/"/> --></paths>"#,
+        ] {
+            assert_eq!(file_provider_violation(good), None, "{good}");
         }
     }
 
@@ -988,12 +1112,25 @@ mod tests {
         );
     }
 
+    /// Expected `resolve_with` result: symlink-resolved on Unix (`/var` -> `/private/var` on
+    /// macOS), unchanged on Windows (canonicalize would add a `\\?\` prefix).
+    fn resolved_expectation(path: &Path) -> PathBuf {
+        let parent = path.parent().unwrap();
+        std::fs::create_dir_all(parent).unwrap();
+        let parent = if cfg!(unix) {
+            std::fs::canonicalize(parent).unwrap()
+        } else {
+            parent.to_path_buf()
+        };
+        parent.join(path.file_name().unwrap())
+    }
+
     #[test]
     fn test_resolve_with_creates_override_dir_and_reports_source() {
         let tmp = tempfile::tempdir().unwrap();
         let target = tmp.path().join("a").join("b");
         let r = resolve_with(Some(target.to_str().unwrap()), None, None, None).unwrap();
-        assert_eq!(r.dir, target);
+        assert_eq!(r.dir, resolved_expectation(&target));
         assert_eq!(r.source, DataDirSource::Flag);
         assert!(r.is_override());
         assert!(target.is_dir());
@@ -1010,7 +1147,7 @@ mod tests {
         std::fs::write(&file, "rel-data\n").unwrap();
         let r = resolve_with(None, None, Some(&file), None).unwrap();
         assert_eq!(r.source, DataDirSource::PointerFile);
-        assert_eq!(r.dir, tmp.path().join("rel-data"));
+        assert_eq!(r.dir, resolved_expectation(&tmp.path().join("rel-data")));
         assert_eq!(r.pointer_file.as_deref(), Some(file.as_path()));
         assert!(r.dir.is_dir());
     }

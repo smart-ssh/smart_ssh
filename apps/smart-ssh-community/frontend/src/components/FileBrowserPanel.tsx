@@ -48,10 +48,10 @@ interface FileBrowserPanelProps {
  * Filter-Engine-Prüfung — direkte Nutzeraktionen, wie im interaktiven
  * Terminal. Eigener, pro Tab getrennter Navigationszustand (Abschnitt 5.4):
  * diese Komponente wird einmal pro Session-Tab instanziiert und bleibt beim
- * Tab-Wechsel gemountet (s. `SessionView`), ihr `path`-State lebt daher
- * automatisch pro Tab getrennt, ohne zusätzliche Buchführung.
+ * Tab-Wechsel gemountet (s. `SessionView`), der Pfad-State (`useRemoteDirectory`)
+ * lebt daher automatisch pro Tab getrennt, ohne zusätzliche Buchführung.
+ * Die Logik steckt in den Hooks unter `fileBrowser/`; hier wird nur verdrahtet.
  */
-
 export function FileBrowserPanel({ sessionId, serverId, isVisible, onElevationChange }: FileBrowserPanelProps) {
   const caps = currentCaps();
   const { t } = useTranslation();
@@ -71,8 +71,7 @@ export function FileBrowserPanel({ sessionId, serverId, isVisible, onElevationCh
   // Kontextmenü (Rechtsklick) statt zweier getrennter — beide zeigen
   // dieselben Aktionen (`FileEntryMenu` unten), der einzige Unterschied ist
   // die Positionierung (`anchor`). `"row"` rendert das Menü innerhalb der
-  // Aktionsspalte des jeweiligen Eintrags (wie das bisherige Drei-Punkte-
-  // Menü), `{ x, y }` rendert es `fixed` an der Klickposition
+  // Aktionsspalte des jeweiligen Eintrags, `{ x, y }` rendert es `fixed` an der Klickposition
   // (Kontextmenü) — ein zweiter, praktisch identischer State (und eine
   // zweite "Klick-außerhalb-schließt"-Logik) dafür wäre unnötige Dopplung.
   const [openMenu, setOpenMenu] = useState<{

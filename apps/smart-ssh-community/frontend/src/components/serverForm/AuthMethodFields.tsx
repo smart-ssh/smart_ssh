@@ -5,9 +5,9 @@ import { detectFallbackPlatform, platformCapabilities } from "../../lib/platform
 import { Button } from "../ui";
 import { Field, FIELD_CONTROL_CLASS } from "../ui/Field";
 import type { IdentityFileState, ServerModel } from "./formTypes";
-import { AuthKindSegments } from "./AuthKindSegments";
+import { AuthKindSegments, type AuthKindOption } from "./AuthKindSegments";
 import { IdentityFileFacts } from "./IdentityFileFacts";
-import { authKindLabels, authStateFromKind, type AuthFormState } from "./serverFormModel";
+import { authKindLabels, authStateFromKind } from "./serverFormModel";
 
 interface Props {
   idBase: string;
@@ -16,17 +16,18 @@ interface Props {
   identity: IdentityFileState;
 }
 
-/** The authentication fieldset: method select plus the fields of the method. */
+/** The authentication fieldset: method choice (segmented radio group) plus the
+ * fields of the chosen method. */
 export function AuthMethodFields({ idBase, isCreate, model, identity }: Props) {
   const { t } = useTranslation();
   const AUTH_KIND_LABELS = authKindLabels(t);
   const { auth, setAuth, loaded } = model;
-  const keyFileOffered =
-    platformCapabilities(detectFallbackPlatform()).keyFilePath || auth.kind === "identityFile";
   // Issue #679: a file path cannot be kept on Android (the picker returns a
   // content URI), so "Key file" is only offered for a server that already
   // uses it; new keys go in via "Private key", which imports the content.
-  const authOptions: { kind: AuthFormState["kind"]; label: string }[] = [
+  const keyFileOffered =
+    platformCapabilities(detectFallbackPlatform()).keyFilePath || auth.kind === "identityFile";
+  const authOptions: AuthKindOption[] = [
     { kind: "password", label: AUTH_KIND_LABELS.password },
     { kind: "privateKey", label: AUTH_KIND_LABELS.privateKey },
     { kind: "agent", label: AUTH_KIND_LABELS.agent },

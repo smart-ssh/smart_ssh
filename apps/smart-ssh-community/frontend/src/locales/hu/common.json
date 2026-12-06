@@ -428,7 +428,9 @@
     "mcpOrigin": "Külső eszköz (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "külső eszköz (MCP)",
     "mcpOriginHint": "Ezt a műveletet nem a belső csevegés, hanem egy külső eszköz kérte a helyi MCP-szerveren keresztül.",
-    "waitingForInputHint": "Ez a parancs valószínűleg bemenetre vár. Állítsa le, és az MI nem interaktív változatot javasol."
+    "waitingForInputHint": "Ez a parancs valószínűleg bemenetre vár. Állítsa le, és az MI nem interaktív változatot javasol.",
+    "showOriginal": "Eredeti megjelenítése",
+    "showFormatted": "Formázott megjelenítése"
   },
   "confirmDialog": {
     "editableCommand": "Parancs – szerkeszthető",
@@ -719,6 +721,7 @@
     "CHAT_SESSION_NOT_FOUND": "Ez a mentett csevegés már nem létezik. Válassza az Újra lehetőséget a szokásos csatlakozáshoz a folytatás nélkül.",
     "SESSION_NOT_FOUND": "Ez a munkamenet már nincs megnyitva. Nyisd meg újra a szerverlistából.",
     "SSH_SFTP_ALREADY_EXISTS": "Már létezik ilyen nevű fájl vagy mappa",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "A fájl nagyobb a jelzett méreténél (pl. egy /proc alatti speciális fájl); a biztonsági mentés megszakadt, a fájl nem módosult",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat."
   },
@@ -1384,7 +1387,33 @@
     "injectionChecking": "Kimenet ellenőrzése …",
     "injectionSuspected": "Figyelem: ez a kimenet utasítások beinjektálására tett kísérletnek tűnik.",
     "injectionSuspectedReason": "Az ellenőrző MI indoklása: {{reason}}",
-    "injectionConfirmReason": "Indok: {{reason}}"
+    "injectionConfirmReason": "Indok: {{reason}}",
+    "providerText": {
+      "showMore": "Több megjelenítése",
+      "showLess": "Kevesebb megjelenítése"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Eszköz",
+        "plan": "Terv",
+        "thought": "Gondolat",
+        "notice": "Értesítés"
+      },
+      "status": {
+        "pending": "Várakozik",
+        "running": "Fut",
+        "completed": "Kész",
+        "failed": "Sikertelen"
+      },
+      "showDetail": "Részletek megjelenítése",
+      "hideDetail": "Részletek elrejtése"
+    },
+    "providerConfirmation": {
+      "heading": "Az AI-szolgáltató kérdése",
+      "notRun": "Ez a válasz nem futtat semmit a szerveren.",
+      "chosen": "Ezt választottad: {{label}}",
+      "cancelled": "Megszakítva"
+    }
   },
   "notes": {
     "largeNoteHint": "Ez a jegyzet nagyon nagy, ezért hosszú munkamenetekben lerövidülhet az AI-kontextusban. A mentett jegyzet teljes marad.",

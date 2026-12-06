@@ -308,6 +308,15 @@ export const stopAutoReconnect = (sessionId: string) =>
 export const stopAutoContinuation = (sessionId: string) =>
   invoke<void>("stop_auto_continuation", { sessionId });
 
+/** Issue #1639: the answer to a question the AI provider asked
+ * (`chat-provider-confirmation`). Nothing is executed by it; an unknown
+ * request or option is ignored. */
+export const answerProviderConfirmation = (
+  sessionId: string,
+  requestId: string,
+  optionId: string,
+) => invoke<void>("answer_provider_confirmation", { sessionId, requestId, optionId });
+
 /** Issue #1372: the provider name and model this session was pinned to at
  * connect time (shown in the chat header). */
 export const getSessionAiProvider = (sessionId: string) =>
@@ -830,8 +839,8 @@ export const writeEditCopyText = (sessionId: string, localPath: string, content:
 
 /** Spec 0054, Teil 4, Punkt 6: Watcher beenden + Temp-Datei aufräumen.
  * `sessionId` schränkt den Befehl auf den Editier-Temp-Ordner GENAU dieser
- * Session ein (Spec-Reviewer-Fund: sonst könnte der Befehl jeden
- * beliebigen lokalen Pfad löschen). */
+ * Session ein, damit der Befehl keinen beliebigen lokalen Pfad löschen
+ * kann. */
 export const closeEditSession = (sessionId: string, localPath: string) =>
   invoke<void>("close_edit_session", { sessionId, localPath });
 
@@ -856,6 +865,8 @@ export const setMcpServerConfirmTimeoutSecs = (secs: number) =>
 
 export const getAppInfo = () => invoke<AppInfoDto>("get_app_info");
 
+// --- Spec 0067: Erhöhter Dateibrowser-Kanal ----------------------------
+
 /** Spec 0067, A1–A3: erhöhten Dateibrowser-Kanal einschalten (`sudo -n
  * <sftp-server>`). Ein Fehlschlag kommt als `failure`, nicht als Exception. */
 export const sftpElevationEnable = (
@@ -873,11 +884,11 @@ export const sftpElevationDisable = (sessionId: string, confirmStop = false) =>
 export const sftpCancelTransfer = (sessionId: string, transferId: string) =>
   invoke<boolean>("sftp_cancel_transfer", { sessionId, transferId });
 
-/** Ziel-Nutzer des aktiven erhöhten Kanals, `null` = aus. */
 /** Issue #1194: does the server profile allow elevated rights? */
 export const sftpElevationAllowed = (sessionId: string) =>
   invoke<boolean>("sftp_elevation_allowed", { sessionId });
 
+/** Ziel-Nutzer des aktiven erhöhten Kanals, `null` = aus. */
 export const sftpElevationStatus = (sessionId: string) =>
   invoke<string | null>("sftp_elevation_status", { sessionId });
 

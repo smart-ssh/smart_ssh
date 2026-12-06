@@ -4,6 +4,10 @@
 //! and fails when they differ; `UPDATE_IPC_TS=1` rewrites the file instead
 //! (`npm run gen:ipc`).
 
+use crate::provider_events::{
+    ChatProviderActivityPayload, ChatProviderConfirmationPayload,
+    ChatProviderConfirmationSettledPayload,
+};
 use std::path::PathBuf;
 
 use ts_rs::TS;
@@ -111,6 +115,14 @@ fn generate() -> String {
         ChatAiRequestStartedPayload,
         ChatAiRetryingPayload,
         ChatWebActivityPayload,
+        ChatProviderActivityPayload,
+        ChatProviderConfirmationPayload,
+        ChatProviderConfirmationSettledPayload,
+        ProviderActivityDto,
+        ProviderActivityKindDto,
+        ProviderActivityStatusDto,
+        ProviderConfirmationOptionDto,
+        ProviderConfirmationOptionKindDto,
         InjectionCheckState,
         ChatInjectionCheckPayload,
         ChatAutoContinuationLimitReachedPayload,
@@ -291,6 +303,15 @@ fn event_payloads() -> String {
         ),
         (names::CHAT_AI_RETRYING, "ChatAiRetryingPayload"),
         (names::CHAT_WEB_ACTIVITY, "ChatWebActivityPayload"),
+        (names::CHAT_PROVIDER_ACTIVITY, "ChatProviderActivityPayload"),
+        (
+            names::CHAT_PROVIDER_CONFIRMATION,
+            "ChatProviderConfirmationPayload",
+        ),
+        (
+            names::CHAT_PROVIDER_CONFIRMATION_SETTLED,
+            "ChatProviderConfirmationSettledPayload",
+        ),
         (names::CHAT_INJECTION_CHECK, "ChatInjectionCheckPayload"),
         (names::CHAT_WEB_RESEARCH_UNAVAILABLE, "SessionOnlyPayload"),
         (names::CHAT_RESPONSE_EMPTY, "SessionOnlyPayload"),

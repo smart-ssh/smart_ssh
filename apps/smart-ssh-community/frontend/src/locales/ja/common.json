@@ -427,7 +427,9 @@
     "autoRanOpenRule": "このルールをフィルタルールで開く",
     "mcpOrigin": "外部ツール（MCP）: 「{{name}}」",
     "mcpOriginGeneric": "外部ツール（MCP）",
-    "mcpOriginHint": "この操作は内部チャットからではなく、外部ツールがローカルのMCPサーバー経由でリクエストしたものです。"
+    "mcpOriginHint": "この操作は内部チャットからではなく、外部ツールがローカルのMCPサーバー経由でリクエストしたものです。",
+    "showOriginal": "元のコマンドを表示",
+    "showFormatted": "整形して表示"
   },
   "confirmDialog": {
     "editableCommand": "コマンド — 編集可能",
@@ -717,6 +719,7 @@
     "CHAT_SESSION_NOT_FOUND": "保存されたこのチャットは存在しません。「再試行」を選ぶと、再開せずに通常どおり接続します。",
     "SESSION_NOT_FOUND": "このセッションは既に閉じられています。サーバー一覧からもう一度開いてください。",
     "SSH_SFTP_ALREADY_EXISTS": "この名前のファイルまたはフォルダーはすでに存在します",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "ファイルが報告されたサイズより大きいため（例: /proc 配下の特殊ファイル）、バックアップを中止しました。ファイルは変更されていません",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "このデバイスにキーファイルが見つかりません",
     "SSH_NO_COMMON_ALGORITHM": "サーバーと共通の SSH アルゴリズムがありません。サーバーの SSH ソフトウェアが古すぎるか制限が厳しすぎます。更新するか、新しいアルゴリズムを有効にしてください。"
   },
@@ -1372,7 +1375,33 @@
     "injectionChecking": "出力を確認中 …",
     "injectionSuspected": "警告：この出力は指示を注入しようとする試みに見えます。",
     "injectionSuspectedReason": "確認したAIが示した理由：{{reason}}",
-    "injectionConfirmReason": "理由：{{reason}}"
+    "injectionConfirmReason": "理由：{{reason}}",
+    "providerText": {
+      "showMore": "もっと見る",
+      "showLess": "表示を減らす"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "ツール",
+        "plan": "計画",
+        "thought": "思考",
+        "notice": "お知らせ"
+      },
+      "status": {
+        "pending": "待機中",
+        "running": "実行中",
+        "completed": "完了",
+        "failed": "失敗"
+      },
+      "showDetail": "詳細を表示",
+      "hideDetail": "詳細を隠す"
+    },
+    "providerConfirmation": {
+      "heading": "AIプロバイダーからの質問",
+      "notRun": "この回答でサーバー上では何も実行されません。",
+      "chosen": "選択: {{label}}",
+      "cancelled": "キャンセル済み"
+    }
   },
   "notes": {
     "largeNoteHint": "このメモは非常に大きいため、長いセッションではAIのコンテキスト用に短縮されることがあります。保存されたメモは完全なまま残ります。",

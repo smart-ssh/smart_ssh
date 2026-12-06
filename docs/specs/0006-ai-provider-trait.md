@@ -108,6 +108,63 @@ Der Zweck der Nutzungsmeldungen (Abschnitt 6a) wird aus demselben Wert
 abgeleitet; die Zusammenfassung älterer Runden wird dort weiterhin als
 „sonstiges" gemeldet.
 
+## 5b. Hinweise und Rückfragen eines Anbieters
+
+Ein Anbieter kann während seiner Antwort zwei Dinge melden, die nur
+angezeigt bzw. beantwortet werden und nie etwas ausführen:
+
+- **Aktivitätshinweis** („Datei X wird gelesen", „Plan aktualisiert"):
+  Kennung, Art (Werkzeug, Plan, Gedanke, Hinweis), Titel, optionaler Detailtext
+  und Status (wartet, läuft, fertig, fehlgeschlagen). Ein späterer Hinweis mit
+  derselben Kennung ersetzt den früheren an dessen Stelle im Chat.
+- **Rückfrage** (z. B. „Dieses Werkzeug darf X tun – erlauben?"): Titel,
+  optionaler Detailtext und eine bis acht Antworten (einmal erlauben, für
+  diesen Chat erlauben, ablehnen). Die Antwort des Nutzers geht an den
+  Anbieter zurück. Eine Rückfrage ist kein Aktionsvorschlag: sie läuft nicht
+  durch die Filter-Engine und führt nichts auf einem Server aus.
+
+Regeln:
+
+- Alle Texte sind unvertraute Anzeige (Spec 0039): Steuerzeichen werden
+  entfernt, Texte gekürzt und **vor** Anzeige und Speicherung redigiert; sie
+  werden ausschließlich als Klartext dargestellt.
+- Aktivitätshinweise werden mit dem Chat gespeichert und beim Fortsetzen
+  wieder geladen, gehen aber **nie** als Eingabe an ein Modell zurück.
+- Unbeantwortet heißt abgelehnt: Bricht der Nutzer die Runde ab, endet der
+  Strom, wird der Chat oder die Verbindung geschlossen oder ein anderer Anbieter
+  gewählt, gilt jede offene Rückfrage als abgebrochen; ihre Anzeige wird
+  geschlossen.
+- Kennungen bleiben unverändert (nie gekürzt oder umgeschrieben). Ein
+  Aktivitätshinweis mit leerer, zu langer oder von der Redaktion veränderter
+  Kennung wird verworfen.
+- Eine unbrauchbare Rückfrage (leere oder doppelte Kennungen, keine oder mehr
+  als acht Antworten) wird nicht angezeigt und als abgebrochen beantwortet.
+  Verwendet eine Rückfrage die Kennung einer noch offenen erneut, wird sie
+  ignoriert: die offene Rückfrage bekommt genau ein Ergebnis. Eine Antwort mit
+  unbekannter Kennung wird ignoriert.
+- Nebenaufrufe (Titel, Zusammenfassung, Notiz-Vorschlag, Zweitmeinung) zeigen
+  keine Rückfragen; sie gelten als abgebrochen.
+- **Anzeige im Chat:**
+  - Ein Aktivitätshinweis ist eine kompakte Zeile mit einem Symbol je Art
+    (Werkzeug, Plan, Gedanke, Hinweis), dem Titel und dem Status; der
+    Detailtext ist eingeklappt und lässt sich aufklappen. Ein späterer Hinweis
+    mit derselben Kennung ändert die Zeile an Ort und Stelle. Nach dem
+    Neuladen eines gespeicherten Chats sind die Zeilen wieder da.
+  - Eine Rückfrage erscheint als eigene Karte im Chat (Überschrift „Frage des
+    KI-Anbieters“, ausdrücklich nicht die Bestätigung eines Befehls) mit Titel,
+    Detailtext und einer Schaltfläche je Antwort; die Ablehnen-Antwort hat den
+    Anfangsfokus, alle Schaltflächen sind per Tab erreichbar. Ein Klick sendet
+    die Antwort an den Anbieter; danach zeigt die Karte die Wahl und ist nicht
+    mehr bedienbar. Eine abgebrochene Rückfrage zeigt „Abgebrochen“ ohne
+    Schaltflächen. Schlägt das Senden fehl, erscheint eine Fehlermeldung und die
+    Karte bleibt bedienbar.
+  - Solange eine Rückfrage offen ist, verhält sich die Eingabe wie bei einer
+    offenen Befehlsbestätigung („Neuer Chat“ ist gesperrt).
+  - Alle Texte erscheinen nur als Klartext (keine Markdown-Links, kein HTML);
+    lange Texte sind eingeklappt.
+- Die mitgelieferten Anbieter melden keines von beidem; ihr Verhalten bleibt
+  unverändert.
+
 ## 6. Fehlerarten
 
 Anbieterfehler werden auf feste Arten abgebildet und nie still verschluckt:

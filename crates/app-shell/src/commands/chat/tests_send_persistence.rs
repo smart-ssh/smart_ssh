@@ -59,6 +59,7 @@ fn test_session(server_id: ServerId) -> Session {
         ),
         ai: app_logic::session::AiConfig {
             provider: Box::new(NoopAiProvider),
+            provider_confirmations: Default::default(),
             provider_budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
             context: AsyncMutex::new(SessionContext {
                 system_context: String::new(),
