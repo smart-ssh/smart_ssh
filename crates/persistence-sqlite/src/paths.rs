@@ -1117,7 +1117,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let target = tmp.path().join("a").join("b");
         let r = resolve_with(Some(target.to_str().unwrap()), None, None, None).unwrap();
-        assert_eq!(r.dir, target);
+        // `resolve_with` returns the symlink-resolved path (`/var` -> `/private/var` on macOS).
+        assert_eq!(r.dir, std::fs::canonicalize(&target).unwrap());
         assert_eq!(r.source, DataDirSource::Flag);
         assert!(r.is_override());
         assert!(target.is_dir());
@@ -1134,7 +1135,11 @@ mod tests {
         std::fs::write(&file, "rel-data\n").unwrap();
         let r = resolve_with(None, None, Some(&file), None).unwrap();
         assert_eq!(r.source, DataDirSource::PointerFile);
-        assert_eq!(r.dir, tmp.path().join("rel-data"));
+        // Compare in resolved form: the temp dir may sit behind a symlink (macOS `/var`).
+        assert_eq!(
+            r.dir,
+            std::fs::canonicalize(tmp.path()).unwrap().join("rel-data")
+        );
         assert_eq!(r.pointer_file.as_deref(), Some(file.as_path()));
         assert!(r.dir.is_dir());
     }
