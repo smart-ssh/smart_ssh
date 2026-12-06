@@ -512,6 +512,22 @@ your click is the confirmation: the edited text passes the filter engine
 again, but not the red-risk check
 ([ADR 0084](docs/adr/0084-red-risk-requires-confirm.md), §7–§8).
 
+### Provider notices and provider confirmations
+
+An AI provider contributed by the embedding application can show activity
+notices in the chat and ask the user a question while its answer streams.
+Both are untrusted display text: control characters are stripped, lengths are
+capped and the text is redacted before it is shown or stored, and it is only
+rendered as plain text. Stored notices are never sent back to a model. A
+provider confirmation is not an action proposal: it never reaches the filter
+engine and cannot run anything on a server. Its answer (`answer_provider_confirmation`)
+goes only to the provider that asked; unanswered, malformed, side-call or
+orphaned requests (turn cancelled, session or provider gone) resolve as
+cancelled, i.e. rejected. Ids are never rewritten: a notice with an empty,
+over-long or redacted id is dropped, and a request that reuses the id of an
+open one is ignored, so the open one gets exactly one outcome. A provider can still phrase a question misleadingly;
+what the answer unlocks inside the provider is the provider's responsibility.
+
 ---
 
 ## 6. Known residual risks

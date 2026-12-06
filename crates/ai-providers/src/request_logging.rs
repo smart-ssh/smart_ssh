@@ -102,11 +102,8 @@ pub(crate) fn history_shapes(context: &SessionContext) -> Vec<String> {
                 output.stderr.len()
             ),
             // Nur die Art der Ablehnung, nicht der Text von
-            // `RejectionReason::Blocked` — A1.2 lässt „Art und Länge" zu.
-            // Der Text stammt heute aus der Filter-Entscheidung (Regel-ID
-            // bzw. fester Grund) und trüge damit kein Kommando; ihn hier
-            // trotzdem weglassen kostet nichts und hält die Zeile
-            // unabhängig davon, woraus dieser Grund künftig gebaut wird.
+            // `RejectionReason::Blocked` — A1.2 lässt „Art und Länge" zu;
+            // so bleibt die Zeile unabhängig davon, woraus der Grund gebaut wird.
             MessageContent::ActionRejected { command, reason } => format!(
                 "[action_rejected] command_len={} reason={}",
                 command.len(),
@@ -120,6 +117,8 @@ pub(crate) fn history_shapes(context: &SessionContext) -> Vec<String> {
                 activity.results.len(),
                 activity.content.as_ref().map_or(0, |c| c.chars().count())
             ),
+            // Issue #1639: never part of a request (removed before sending).
+            MessageContent::ProviderActivity(_) => "[provider_activity] count=1".to_string(),
             // Issue #504: counts only, never label, id or content.
             MessageContent::Extension(_) => "[extension_part] count=1".to_string(),
             // Issue #505: count and binary bytes only, never label or content.
@@ -175,6 +174,7 @@ pub(crate) fn history_contents(context: &SessionContext) -> Vec<String> {
                 activity.results.len(),
                 activity.content.as_ref().map_or(0, |c| c.chars().count())
             ),
+            MessageContent::ProviderActivity(_) => "[provider_activity]".to_string(),
             // Issue #504: counts only, never label, id or content.
             MessageContent::Extension(_) => "[extension_part] count=1".to_string(),
             // Issue #505: count and binary bytes only, never label or content.

@@ -308,6 +308,15 @@ export const stopAutoReconnect = (sessionId: string) =>
 export const stopAutoContinuation = (sessionId: string) =>
   invoke<void>("stop_auto_continuation", { sessionId });
 
+/** Issue #1639: the answer to a question the AI provider asked
+ * (`chat-provider-confirmation`). Nothing is executed by it; an unknown
+ * request or option is ignored. */
+export const answerProviderConfirmation = (
+  sessionId: string,
+  requestId: string,
+  optionId: string,
+) => invoke<void>("answer_provider_confirmation", { sessionId, requestId, optionId });
+
 /** Issue #1372: the provider name and model this session was pinned to at
  * connect time (shown in the chat header). */
 export const getSessionAiProvider = (sessionId: string) =>

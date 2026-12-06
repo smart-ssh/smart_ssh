@@ -77,11 +77,10 @@ impl OsKeyFileReader {
             path: path.to_string(),
         };
 
-        // spec-reviewer-Fund: Der Backslash-Zweig fehlte. A-3 schränkt die
-        // Tilde-Auflösung auf keine Plattform ein, ein Windows-Nutzer tippt
-        // aber `~\.ssh\id_ed25519` — der wäre in den `~user`-Zweig gefallen
-        // und mit „absoluter Pfad nötig" abgelehnt worden, obwohl er ein
-        // völlig normales `~` gemeint hat.
+        // Der Backslash-Zweig ist nötig: A-3 schränkt die Tilde-Auflösung auf
+        // keine Plattform ein, ein Windows-Nutzer tippt aber `~\.ssh\id_ed25519`
+        // — sonst fiele er in den `~user`-Zweig und würde mit „absoluter Pfad
+        // nötig" abgelehnt, obwohl er ein normales `~` meint.
         let tilde_rest = path
             .strip_prefix("~/")
             .or_else(|| cfg!(windows).then(|| path.strip_prefix("~\\")).flatten());
@@ -186,14 +185,8 @@ struct Probe {
 /// Rohrs, bis ein Schreiber erscheint. Auf Windows entfällt der Zusatz;
 /// dort genügt die Prüfung auf dem Handle.
 ///
-/// Die Konstante kommt seit ADR 0065 §3 (Nachtrag) aus `libc` — vorher stand hier
-/// eine von Hand gepflegte `#[cfg(target_os/target_arch)]`-Tabelle mit den
-/// rohen Zahlenwerten je Plattform (s. ADR 0065 §3). `libc` lag im
-/// Arbeitsbereich immer schon transitiv im `Cargo.lock`; die Aufnahme als
-/// direkte Abhängigkeit dieser Crate bringt kein neues Paket in die
-/// Lieferkette, ersetzt aber eine Stelle, die für jede künftige Plattform
-/// von Hand hätte nachgezogen werden müssen, durch die von der `libc`-Kiste
-/// gepflegte.
+/// Die Konstante `O_NONBLOCK` kommt aus `libc` (ADR 0065 §3, Nachtrag), nicht aus
+/// einer von Hand gepflegten Plattformtabelle.
 #[cfg(unix)]
 fn open_readable(path: &Path) -> std::io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
@@ -210,19 +203,17 @@ fn open_readable(path: &Path) -> std::io::Result<File> {
 
 /// A-4/E-1: „genauso ablehnen wie `ssh`". OpenSSHs `sshkey_perm_ok` prüft
 /// `(st_mode & 077) != 0` — also **jedes** Recht für Gruppe oder Welt, nicht
-/// nur das Leserecht. Diese Fassung übernimmt genau diese Bedingung und ist
+/// nur das Leserecht. Die Prüfung übernimmt genau diese Bedingung und ist
 /// damit strenger als die Formulierung „für Gruppe oder Welt lesbar" aus
 /// A-4.
 ///
-/// **Ein Unterschied, und er geht in die strenge Richtung**
-/// (spec-reviewer-Fund, Runde 2): OpenSSH prüft die Bits nur an Dateien,
+/// **Ein Unterschied, und er geht in die strenge Richtung**: OpenSSH prüft die Bits nur an Dateien,
 /// die dem aufrufenden Nutzer **gehören** (`st.st_uid == getuid() &&
 /// (st.st_mode & 077) != 0`). Wir prüfen sie unbedingt, also auch an einer
 /// fremden Datei. Damit lehnen wir Fälle ab, die `ssh` durchließe — nie
-/// umgekehrt. Eine frühere Fassung dieses Kommentars behauptete, die
-/// uid-Bedingung stehe woanders; das war schlicht falsch.
+/// umgekehrt.
 ///
-/// Die Dateiart prüft `probe` bereits eine Zeile vorher (`is_file`),
+/// Die Dateiart prüft `probe` bereits kurz vorher (`is_file`),
 /// ebenfalls auf dem Handle.
 ///
 /// Auf Windows entfällt die Prüfung, wie bei OpenSSH selbst.
@@ -253,13 +244,13 @@ fn permission_facts(_meta: &std::fs::Metadata) -> (bool, u32) {
 /// auf jedem Fehlerpfad überschrieben.
 ///
 /// `size_hint` kommt aus dem `fstat` desselben Handles und dient **nur**
-/// der Vorab-Reservierung. Grund (spec-reviewer-Fund): Ein wachsender `Vec`
+/// der Vorab-Reservierung. Grund: Ein wachsender `Vec`
 /// realloziert, und die dabei freigegebenen Zwischenpuffer enthalten
 /// Schlüsselmaterial, das `zeroize` am Ende nicht mehr erreicht — es kennt
 /// nur den letzten Puffer. Mit passender Kapazität von Anfang an entstehen
 /// diese Zwischenpuffer beim Lesen gar nicht erst.
 ///
-/// **Was das nicht leistet** (spec-reviewer-Fund, Runde 2): Der Übergang
+/// **Was das nicht leistet:** Der Übergang
 /// `String` → [`SecretString`] geht über `into_boxed_str`, also über ein
 /// `shrink_to_fit` — ist die Kapazität größer als die Länge, kann auch dort
 /// eine nicht genullte Kopie zurückbleiben. Die Kapazität ist deshalb
@@ -714,10 +705,7 @@ mod tests {
     /// §6.2.7/§6.4.6: Ein Zeichengerät meldet Größe 0 und käme durch jede
     /// Größenprüfung — `/dev/zero` würde beim Lesen endlos liefern.
     ///
-    /// spec-reviewer-Fund: Hier stand zusätzlich `/dev/stdin`, und die
-    /// Zusicherung war auf `NotARegularFile | NotReadable` aufgeweicht, um
-    /// es unterzubringen. Beides ist jetzt weg. `/dev/stdin` ist kein
-    /// tauglicher Prüfstein: Läuft `cargo test` mit umgeleitetem stdin aus
+    /// `/dev/stdin` taugt hier nicht als Prüfstein: Läuft `cargo test` mit umgeleitetem stdin aus
     /// einer **regulären** Datei, ist `/dev/stdin` eine reguläre Datei, und
     /// der Test hing an der Umgebung statt am Code. `/dev/zero` ist immer
     /// ein Zeichengerät — und die Zusicherung darf deshalb scharf sein.
@@ -767,17 +755,16 @@ mod tests {
 
     /// §6.2.6, **zweite Hälfte** — die verbindliche Grenze.
     ///
-    /// spec-reviewer-Fund: `test_file_larger_than_the_limit_is_rejected`
-    /// oben legt eine Datei an, deren `fstat` schon über der Grenze liegt;
-    /// sie wird von der Abkürzung in `probe` abgefangen und erreicht die
-    /// Lesegrenze **nie**. A-3 nennt aber ausdrücklich die Lesegrenze als
-    /// die verbindliche — und die war damit ungetestet.
+    /// `test_file_larger_than_the_limit_is_rejected` oben legt eine Datei an,
+    /// deren `fstat` schon über der Grenze liegt; sie wird von der Abkürzung
+    /// in `probe` abgefangen und erreicht die Lesegrenze **nie**. A-3 nennt
+    /// aber ausdrücklich die Lesegrenze als die verbindliche.
     ///
     /// Dieser Test ruft `read_and_classify` deshalb direkt auf, mit einem
     /// `size_hint` von 0 (so, wie ein Objekt sich meldet, das seine Größe
     /// verschweigt und trotzdem liefert).
     ///
-    /// **Was er belegt und was nicht** (spec-reviewer-Fund, Runde 2): Er
+    /// **Was er belegt und was nicht:** Er
     /// belegt die **Ablehnung** über die Längenprüfung. Er belegt
     /// **nicht**, dass nie mehr als 1 MiB in den Speicher gelesen wird —
     /// ohne das `take` läse `read_to_end` die ganze Datei, und die
@@ -842,11 +829,9 @@ mod tests {
     /// bei relativem Pfad, fehlender Datei, zu großer Datei und
     /// Nicht-Datei.
     ///
-    /// spec-reviewer-Fund: Diese vier Fälle waren gegen die echte
-    /// Umsetzung ungetestet; geprüft wurde nur gegen die Attrappe. Damit
-    /// war insbesondere `inspect`s `exists`-Ableitung ungeprüft — und die
-    /// ist es, die der Oberfläche „Datei fehlt" von „Datei taugt nicht"
-    /// unterscheiden hilft (B-3).
+    /// Prüft die vier Fälle gegen die echte Umsetzung, insbesondere
+    /// `inspect`s `exists`-Ableitung — sie lässt die Oberfläche „Datei
+    /// fehlt" von „Datei taugt nicht" unterscheiden (B-3).
     #[test]
     fn test_inspect_reports_the_same_problem_that_read_returns() {
         let dir = TempDir::new().unwrap();
@@ -890,17 +875,15 @@ mod tests {
     ///
     /// Der Test belegt damit zugleich, dass `libc::O_NONBLOCK` (ADR 0065
     /// §3, Nachtrag) beim `open()` tatsächlich ankommt und wirkt — unabhängig
-    /// davon, ob die Konstante aus `libc` oder, wie früher, aus einer
-    /// selbst gepflegten Tabelle stammt.
+    /// davon, woher die Konstante stammt.
     #[test]
     #[cfg(unix)]
     fn test_named_pipe_is_rejected_without_blocking() {
         let dir = TempDir::new().unwrap();
         let fifo = dir.path().join("pipe");
         let Some(()) = make_fifo(&fifo) else {
-            // spec-reviewer-Fund: Hier stand ein `eprintln!` und ein
-            // stilles `return`. Damit wäre auf einem Runner ohne `mkfifo`
-            // der **einzige** Nachweis für die Wirkung von `O_NONBLOCK`
+            // Kein stilles `return`: Auf einem Runner ohne `mkfifo` wäre der
+            // **einzige** Nachweis für die Wirkung von `O_NONBLOCK`
             // spurlos verschwunden, und niemand hätte es gemerkt. Auf den
             // Plattformen, die wir ausliefern, gehört `mkfifo` zum
             // Grundbestand — fehlt es, ist das ein Befund, kein Grund zum
@@ -1093,10 +1076,8 @@ mod tests {
     /// ergibt **einen Fehler** — nie einen leeren oder ersatzweisen
     /// Schlüssel, mit dem die Anmeldung dann doch weiterliefe (5.3).
     ///
-    /// spec-reviewer-Fund: Von den vier in §6.4.3 namentlich genannten
-    /// Fällen standen hier nur zwei; „Rechte zu weit" und „zu groß" fehlten
-    /// (sie existierten zwar als eigene Tests, aber nicht unter dieser
-    /// Zusicherung). Jetzt sind alle vier beisammen.
+    /// Deckt alle vier in §6.4.3 namentlich genannten Fälle unter dieser
+    /// Zusicherung ab.
     #[test]
     fn test_a_failed_check_never_yields_a_usable_key() {
         let dir = TempDir::new().unwrap();

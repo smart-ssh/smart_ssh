@@ -84,7 +84,7 @@ export function useChatTranscript(
     getChatHistory(sessionId)
       .then((entries) => {
         if (entries.length === 0) return;
-        dispatch({ type: "historyLoaded", entries: entries.map(historyEntryToItem) });
+        dispatch({ type: "historyLoaded", entries: entries.map(historyEntryToItem).filter((item) => item !== null) });
       })
       .catch(() => {
         // Best-effort: start without the old history rather than unusable.
@@ -100,7 +100,7 @@ export function useChatTranscript(
       getChatResync(sessionId)
         .then((resync) => {
           if (cancelled) return;
-          const rebuilt = resync.history.map(historyEntryToItem);
+          const rebuilt = resync.history.map(historyEntryToItem).filter((item) => item !== null);
           const pending = resync.pendingProposal;
           if (pending) {
             rebuilt.push(actionItemFromProposed(pending, optionsRef.current.riskSecondOpinionEnabled));

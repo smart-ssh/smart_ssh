@@ -1112,12 +1112,25 @@ mod tests {
         );
     }
 
+    /// Expected `resolve_with` result: symlink-resolved on Unix (`/var` -> `/private/var` on
+    /// macOS), unchanged on Windows (canonicalize would add a `\\?\` prefix).
+    fn resolved_expectation(path: &Path) -> PathBuf {
+        let parent = path.parent().unwrap();
+        std::fs::create_dir_all(parent).unwrap();
+        let parent = if cfg!(unix) {
+            std::fs::canonicalize(parent).unwrap()
+        } else {
+            parent.to_path_buf()
+        };
+        parent.join(path.file_name().unwrap())
+    }
+
     #[test]
     fn test_resolve_with_creates_override_dir_and_reports_source() {
         let tmp = tempfile::tempdir().unwrap();
         let target = tmp.path().join("a").join("b");
         let r = resolve_with(Some(target.to_str().unwrap()), None, None, None).unwrap();
-        assert_eq!(r.dir, target);
+        assert_eq!(r.dir, resolved_expectation(&target));
         assert_eq!(r.source, DataDirSource::Flag);
         assert!(r.is_override());
         assert!(target.is_dir());
@@ -1134,7 +1147,7 @@ mod tests {
         std::fs::write(&file, "rel-data\n").unwrap();
         let r = resolve_with(None, None, Some(&file), None).unwrap();
         assert_eq!(r.source, DataDirSource::PointerFile);
-        assert_eq!(r.dir, tmp.path().join("rel-data"));
+        assert_eq!(r.dir, resolved_expectation(&tmp.path().join("rel-data")));
         assert_eq!(r.pointer_file.as_deref(), Some(file.as_path()));
         assert!(r.dir.is_dir());
     }

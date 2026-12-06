@@ -424,6 +424,7 @@ pub async fn build_session(
         redactor: crate::session::SwappableRedactor::new(redactor),
         ai: AiConfig {
             provider: ai_provider,
+            provider_confirmations: Default::default(),
             provider_budget: ai_provider_budget,
             context: tokio::sync::Mutex::new(SessionContext {
                 system_context,
