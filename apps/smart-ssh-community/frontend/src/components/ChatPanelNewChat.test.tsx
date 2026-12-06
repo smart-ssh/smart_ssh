@@ -3,10 +3,11 @@
 // bei Erfolg die Chat-Ansicht.
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { clickDisabled } from "../test/clickDisabled";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSessionAiProvider, listAiProviders, sendChatMessage, startNewChat } from "../api/api";
 import { onChatActionProposed, onChatContextUsage } from "../api/events";
 import type { ChatActionProposedEvent } from "../api/types";
+import { registerComposerAction, resetComposerRegistryForTests } from "../extensions/registry";
 import { renderChatPanel } from "../test/renderChatPanel";
 
 import "../test/scrollTo";
@@ -59,6 +60,10 @@ function confirmEvent(): ChatActionProposedEvent {
 describe("ChatPanel „Neuer Chat“ (issue #271)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    resetComposerRegistryForTests();
   });
 
   it("empties the chat view and calls the backend when clicked", async () => {
@@ -131,6 +136,37 @@ describe("ChatPanel „Neuer Chat“ (issue #271)", () => {
     expect(
       screen.getByText(/Gerade wird ein neuer Chat begonnen/),
     ).toBeInTheDocument();
+  });
+
+  it("restores text, chips and composer error when a message with attachments is rejected during the swap", async () => {
+    registerComposerAction({
+      id: "test-attach",
+      label: "Attach file",
+      icon: <span>+</span>,
+      onInvoke: (ctx) => {
+        ctx.addAttachment({ id: "a1", name: "notes.txt", size: 2048, kind: "text" });
+      },
+    });
+    vi.mocked(sendChatMessage).mockRejectedValueOnce({
+      message: "Gerade wird ein neuer Chat begonnen",
+      code: "CHAT_SWITCHING",
+    });
+    renderChatPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Attach file" }));
+    const field = screen.getByPlaceholderText(PLACEHOLDER);
+    fireEvent.change(field, { target: { value: "verlorene Frage" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Gerade wird ein neuer Chat begonnen");
+    expect(sendChatMessage).toHaveBeenCalledWith("session-1", "verlorene Frage", ["a1"]);
+    // Text is back in the input and is not left behind as a sent entry.
+    await waitFor(() => expect(field).toHaveValue("verlorene Frage"));
+    // The only match is the input itself, so the transcript entry was removed exactly once.
+    expect(screen.getAllByText(/verlorene Frage/)).toHaveLength(1);
+    expect(screen.queryByText(/Angehängt:/)).not.toBeInTheDocument();
+    // The chip is back.
+    expect(screen.getByText(/notes\.txt/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "notes.txt entfernen" })).toBeInTheDocument();
   });
 
   it("is disabled while an AI turn is running", async () => {
