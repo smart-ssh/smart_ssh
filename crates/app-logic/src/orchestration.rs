@@ -78,10 +78,13 @@ mod notes;
 mod outgoing;
 /// Spec 0088, A1: das Warten auf eine Bestätigung als Wert mit `Drop`.
 mod pending_confirmation;
+pub mod provider_confirmation;
+mod provider_notices;
 mod remote_files;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_exec_guard;
+mod web_activity;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]

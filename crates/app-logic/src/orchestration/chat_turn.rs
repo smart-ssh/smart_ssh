@@ -3,11 +3,10 @@
 //! Verschiebung aus `orchestration.rs`, keine Verhaltensänderung).
 
 use futures::StreamExt;
-use uuid::Uuid;
 
 use ssh_manager_core::ai::{
-    redact_web_activity, AiError, AiEvent, ChatMessage, InvalidToolCallReason, MessageContent,
-    OutputRedactor, RedactedContext, RejectionReason, Role, SessionContext, WebActivity,
+    AiError, AiEvent, ChatMessage, InvalidToolCallReason, MessageContent, OutputRedactor,
+    RedactedContext, RejectionReason, Role, SessionContext,
 };
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
@@ -18,7 +17,7 @@ use crate::events::{
     emit_chat_auto_continuation_limit_reached, emit_chat_auto_continuation_started,
     emit_chat_error, emit_chat_queued_messages_sent, emit_chat_response_cancelled,
     emit_chat_response_empty, emit_chat_response_refused, emit_chat_response_truncated,
-    emit_chat_text_delta, emit_chat_web_activity, emit_chat_web_research_unavailable, EventEmitter,
+    emit_chat_text_delta, emit_chat_web_research_unavailable, EventEmitter,
 };
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
@@ -60,6 +59,10 @@ mod tests_question;
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_invalid_tool_call;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_provider_notices;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_web;
@@ -690,6 +693,12 @@ async fn run_one_round(
     // `compact_for_send`, oder erst im Stream selbst).
     tracing::debug!(session_id = %session_id, "about to poll AI provider stream for the first time");
 
+    // Issue #1639: open provider questions end as cancelled on every exit.
+    let _open_confirmations = super::provider_notices::OpenConfirmationsGuard {
+        session,
+        session_id,
+        emitter,
+    };
     loop {
         // Spec 0066, §1: Stopp gewinnt (`biased`) gegen jedes weitere
         // Stream-Event — nach einem Stopp wird kein Event mehr verarbeitet,
@@ -891,7 +900,26 @@ async fn run_one_round(
                 // Bestätigung, KEINE Folgerunde (`executed_action` bleibt
                 // unberührt). Die Antwort ist trotzdem nicht leer.
                 round_had_content = true;
-                handle_web_activity(session, session_id, emitter, activity, &mut text_buffer).await;
+                super::web_activity::handle_web_activity(
+                    session,
+                    session_id,
+                    emitter,
+                    activity,
+                    &mut text_buffer,
+                )
+                .await;
+            }
+            // Issue #1639: display / question only, like `WebActivity`.
+            AiEvent::ProviderActivity(activity) => {
+                round_had_content = true;
+                flush_text_buffer(session, &mut text_buffer).await;
+                super::provider_notices::handle_activity(session, session_id, emitter, activity)
+                    .await;
+            }
+            AiEvent::ConfirmationRequested(request) => {
+                round_had_content = true;
+                flush_text_buffer(session, &mut text_buffer).await;
+                super::provider_notices::handle_confirmation(session, session_id, emitter, request);
             }
             AiEvent::Done => {
                 trace.log_finished(session, "done");
@@ -993,79 +1021,6 @@ async fn run_one_round(
     } else {
         RoundOutcome::Finished
     }
-}
-
-/// Issue #162: eine serverseitige Web-Recherche des Providers. Reihenfolge:
-///
-/// 1. Bis hierher gestreamter Text wird zuerst als eigene Nachricht
-///    gespeichert — die Recherche-Karte erscheint live nach dem Text, also
-///    auch in der Historie dahinter.
-/// 2. Redaction VOR dem Speichern und Anzeigen (Anfrage/URL kann ein von
-///    der KI eingesetztes Geheimnis tragen).
-/// 3. Gespeichert mit `Role::Assistant` — so behält die
-///    URL-Regel des Providers (`web_fetch` nur für URLs, die schon im
-///    Gespräch stehen) in späteren Anfragen ihre volle Strenge: eine URL aus
-///    einer Recherche zählt dann als Teil der KI-Ausgabe, nicht als
-///    Nutzertext.
-/// 4. Spec 0039, Abschnitt 5: Webinhalt ist nicht vertrauenswürdig —
-///    `untrusted_content_ingested` wird gesetzt (monoton), und die optionale
-///    Prüfung auf eingeschleuste Anweisungen läuft über den gelesenen
-///    Seitentext bzw. die Treffertitel (ADR 0117).
-async fn handle_web_activity(
-    session: &Session,
-    session_id: SessionId,
-    emitter: &dyn EventEmitter,
-    activity: WebActivity,
-    text_buffer: &mut String,
-) {
-    flush_text_buffer(session, text_buffer).await;
-    let activity = redact_web_activity(activity, session.redactor.as_ref());
-    let activity_id = Uuid::new_v4();
-    emit_chat_web_activity(
-        emitter,
-        session_id,
-        activity_id,
-        crate::dto::WebActivityDto::from(&activity),
-    );
-    let check_text = injection_check_text(&activity);
-    push_history(
-        session,
-        ChatMessage {
-            role: Role::Assistant,
-            content: MessageContent::WebActivity(activity),
-        },
-    )
-    .await;
-    session
-        .safety
-        .untrusted_content_ingested
-        .store(true, std::sync::atomic::Ordering::SeqCst);
-    if !check_text.trim().is_empty() {
-        super::action_exec::check_for_injected_instructions(
-            session,
-            session_id,
-            emitter,
-            activity_id,
-            &check_text,
-            "web_research",
-        )
-        .await;
-    }
-}
-
-/// Issue #162: der Teil einer Web-Recherche, den die KI tatsächlich als
-/// Inhalt aus dem Web gelesen hat (Treffertitel, Seitentext) — Grundlage
-/// der Prüfung auf eingeschleuste Anweisungen.
-fn injection_check_text(activity: &WebActivity) -> String {
-    let mut text: String = activity
-        .results
-        .iter()
-        .map(|r| format!("{}\n", r.title))
-        .collect();
-    if let Some(content) = &activity.content {
-        text.push_str(content);
-    }
-    text
 }
 
 /// Command error code: "Try again" is not possible (the history does not end
@@ -1174,7 +1129,7 @@ fn describe_ai_error(err: &AiError) -> String {
     err.to_string()
 }
 
-async fn flush_text_buffer(session: &Session, buffer: &mut String) {
+pub(super) async fn flush_text_buffer(session: &Session, buffer: &mut String) {
     if buffer.is_empty() {
         return;
     }

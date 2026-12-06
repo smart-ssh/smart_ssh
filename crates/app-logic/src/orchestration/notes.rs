@@ -890,10 +890,12 @@ pub async fn suggest_note_update_on_disconnect(
             AiEvent::RequestUsage(usage) => {
                 session.report_ai_usage(usage_purpose.into(), usage).await;
             }
-            // Issue #162: Nebenaufruf ohne Web-Werkzeuge; defensiv
-            // ignoriert.
+            // Issue #162: Nebenaufruf ohne Web-Werkzeuge; defensiv ignoriert.
+            // Issue #1639: nobody can answer in a side call.
+            AiEvent::ConfirmationRequested(r) => session.refuse_provider_confirmation(&r),
             AiEvent::TextDelta(_)
             | AiEvent::WebActivity(_)
+            | AiEvent::ProviderActivity(_)
             | AiEvent::WebContentIngested
             | AiEvent::Usage { .. }
             | AiEvent::Retrying { .. }

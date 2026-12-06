@@ -118,9 +118,9 @@ fn estimate_message_tokens(message: &ChatMessage) -> usize {
                 + estimate_tokens(&stderr_fenced)
                 + COMMAND_RESULT_WRAPPER_TOKEN_OVERHEAD
         }
-        // Issue #162: gesendet wird die gefencte Form, s.
-        // `WebActivity::to_model_text`.
+        // Issue #162: gesendet wird die gefencte Form, s. `WebActivity::to_model_text`.
         MessageContent::WebActivity(activity) => estimate_tokens(&activity.to_model_text()),
+        MessageContent::ProviderActivity(_) => 0, // Issue #1639: display only
         // Issue #504: the core's own estimate stored with the reference.
         MessageContent::Extension(part) => part.estimated_tokens,
         // Issue #505: the sealed (fenced) form is what is sent.

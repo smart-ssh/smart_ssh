@@ -73,8 +73,7 @@ fn role_to_text(role: Role) -> &'static str {
 /// Fail-safe auf `ActionResult` bei einem unbekannten Wert — dieselbe
 /// Fail-safe-Haltung wie `mapping::post_ingest_policy_from_text`. In der
 /// Praxis unerreichbar, solange die `CHECK`-Constraint aus der Migration
-/// greift; nur als letzte Verteidigungslinie gegen eine künftig erweiterte
-/// Spalte, die dieser Code-Stand noch nicht kennt.
+/// greift; nur Verteidigung gegen eine künftig erweiterte, unbekannte Spalte.
 fn role_from_text(raw: &str) -> Role {
     match raw {
         "user" => Role::User,
@@ -97,6 +96,7 @@ fn content_type_for(content: &MessageContent) -> &'static str {
         MessageContent::Sealed(_) => "sealed",
         // Issue #545, Migration `0024_...sql`.
         MessageContent::Question { .. } => "question",
+        MessageContent::ProviderActivity(_) => "provider_activity",
     }
 }
 
@@ -126,7 +126,7 @@ pub(crate) async fn notify_removed(hook: &RemovalHook, ids: &[Uuid]) {
 /// S. Moduldoc — teilt sich den Pool mit [`crate::SqliteProfileStore`].
 #[derive(Clone)]
 pub struct SqliteChatSessionStore {
-    pool: SqlitePool,
+    pub(crate) pool: SqlitePool,
     removal: RemovalHook,
 }
 

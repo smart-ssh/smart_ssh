@@ -45,6 +45,9 @@ pub fn history_entry_text(content: &MessageContent) -> String {
         MessageContent::Extension(part) => part.unavailable_model_text(),
         // Issue #505: sealed by the core (redacted, fenced).
         MessageContent::Sealed(sealed) => sealed.text_for_model(),
+        // Issue #1639: display only; `reapply_redaction_for_send` removes it
+        // before any request is built, so no text is ever produced for it.
+        MessageContent::ProviderActivity(_) => String::new(),
         // Issue #545: question and numbered labels as assistant text.
         MessageContent::Question {
             question, options, ..

@@ -139,6 +139,8 @@ where
             // Side calls offer no tools; stray events are ignored.
             AiEvent::ActionProposed(_)
             | AiEvent::WebActivity(_)
+            | AiEvent::ProviderActivity(_)
+            | AiEvent::ConfirmationRequested(_)
             | AiEvent::WebContentIngested
             | AiEvent::Usage { .. }
             | AiEvent::Retrying { .. }
