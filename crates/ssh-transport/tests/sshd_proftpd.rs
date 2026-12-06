@@ -144,7 +144,10 @@ async fn open_shell_is_refused_within_five_seconds() {
         .unwrap_or_else(|_| panic!("open_shell hung for {:?}", started.elapsed()));
     // Either the shell request itself or the PTY request before it is refused.
     match res {
-        Err(SshError::ShellUnavailable(_) | SshError::ChannelError(_)) => {}
+        Err(SshError::ShellUnavailable(_)) => {}
+        // `ChannelError` is also the catch-all for failed channel opens and
+        // send errors, so only the PTY refusal from `open_shell` counts.
+        Err(SshError::ChannelError(msg)) if msg.contains("(PTY)") => {}
         Err(e) => panic!("unexpected error: {e:?}"),
         Ok(_) => panic!("open_shell unexpectedly succeeded"),
     }
