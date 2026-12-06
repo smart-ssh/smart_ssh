@@ -539,7 +539,8 @@ mod tests {
     fn test_extension_kind_receives_tool_calling_flag_and_max_tokens() {
         use std::sync::Mutex;
 
-        struct Capture(Arc<Mutex<Option<(bool, Option<u32>)>>>);
+        type Seen = Option<(bool, Option<u32>)>;
+        struct Capture(Arc<Mutex<Seen>>);
         impl crate::ai_provider_kind::AiProviderKind for Capture {
             fn id(&self) -> &str {
                 "acme"
