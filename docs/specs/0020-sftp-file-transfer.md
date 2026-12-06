@@ -120,6 +120,12 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    die Ursache (Datei größer als ihre gemeldete Größe, z. B. eine Spezialdatei
    unter `/proc`) und dass die Datei nicht geändert wurde; dieser Fall löst
    nie den Sudo-Rückfall aus.
+   Ebenfalls beim regulären
+   Schreiben gilt: Ändert sich die Datei während des Kopierens (Größe oder
+   Änderungszeit), oder lässt sich ihr Zustand vor oder nach dem Kopieren
+   nicht abfragen, scheitert die Aktion ebenso. Eine Änderung, die weder
+   Größe noch Änderungszeit (sekundengenau) verändert, wird nicht erkannt;
+   meldet der Server keine Änderungszeit, wird nur eine Größenänderung erkannt.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 
@@ -155,6 +161,7 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert. Lässt
    sich die Datei ohne Sudo gar nicht lesen, läuft die Sudo-Kopie weiter; der
    SHA-256-Wert „vorher“ fehlt dann.
+   Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert.
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.

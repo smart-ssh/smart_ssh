@@ -1472,6 +1472,25 @@ fn assert_no_backup_left(sftp: &MockSftpSession) {
     );
 }
 
+fn assert_failed_backup_left_nothing(sftp: &MockSftpSession) {
+    let calls = sftp.calls();
+    assert!(
+        !calls.iter().any(|c| c.starts_with("write_file ")),
+        "{calls:?}"
+    );
+    assert!(
+        calls.iter().any(|c| c.starts_with("remove ")),
+        "backup removed: {calls:?}"
+    );
+    assert!(
+        sftp.paths()
+            .iter()
+            .all(|p| !p.contains(".smartssh-backup-")),
+        "{:?}",
+        sftp.paths()
+    );
+}
+
 /// Issue #1738: a source whose reported size is exactly one chunk but which
 /// yields more: the probe byte after the chunk fails the copy, the partial
 /// backup is removed and the target is not written.
@@ -1530,4 +1549,42 @@ async fn test_backup_size_mismatch_emits_its_own_error_code_and_text() {
         "{:?}",
         sftp.calls()
     );
+}
+
+/// Issue #1737: a source replaced (same size, new mtime) during the copy
+/// fails the write, removes the backup and leaves the target untouched.
+#[tokio::test]
+async fn test_backup_fails_when_the_source_is_replaced_during_the_copy() {
+    let path = "/home/deploy/rotating.bin";
+    let len = 2 * 256 * 1024 + 5;
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![1u8; len])
+        .with_replacement_after_reads(path, 1, vec![2u8; len]);
+    run_confirmed_write(&sftp, path).await;
+    assert_eq!(sftp.file_content(path), Some(vec![2u8; len]));
+    assert_failed_backup_left_nothing(&sftp);
+}
+
+/// Issue #1737: a size change during the copy fails it as well.
+#[tokio::test]
+async fn test_backup_fails_when_the_source_size_changes_during_the_copy() {
+    let path = "/home/deploy/shrinking.bin";
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![1u8; 2 * 256 * 1024])
+        .with_same_mtime_replacement_after_reads(path, 1, vec![2u8; 10]);
+    run_confirmed_write(&sftp, path).await;
+    assert_failed_backup_left_nothing(&sftp);
+}
+
+/// Issue #1737: if the second `stat` fails, the backup cannot be trusted.
+#[tokio::test]
+async fn test_backup_fails_when_the_second_stat_fails() {
+    let path = "/home/deploy/stat.bin";
+    // The write flow stats before asking for confirmation and the backup
+    // stats once before the copy; the re-check after it is the next one.
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![1u8; 300 * 1024])
+        .with_stat_failure_after(path, 2);
+    run_confirmed_write(&sftp, path).await;
+    assert_failed_backup_left_nothing(&sftp);
 }

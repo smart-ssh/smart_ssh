@@ -348,8 +348,12 @@ fn backup_path_for(path: &str) -> String {
 
 /// Copies `path` to `backup` in chunks of [`OLD_CONTENT_CHUNK_BYTES`] and
 /// returns the SHA-256 (hex) of the bytes copied. The copy is bounded by
-/// `size` (the `stat` size of `path`): a file that yields more bytes (grew,
-/// endless special file) fails the copy instead of filling the server's disk.
+/// the size `stat` reports before the copy: a file that yields more bytes
+/// (grew, endless special file) fails the copy instead of filling the
+/// server's disk. `read_range` reopens the file for every chunk, so the source
+/// is `stat`ed before and after the copy: a changed size or modification time
+/// (the file was replaced or written meanwhile) or a failing `stat` fails the
+/// copy.
 /// The backup is created exclusively (`create_file_exclusive`): a file or
 /// symlink already at `backup` fails the copy and is neither written through
 /// nor removed. Any read or write error after that aborts the copy; the
@@ -359,13 +363,12 @@ async fn copy_to_backup(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     backup: &str,
-    size: u64,
 ) -> Result<String, SshError> {
     // Cleanup below runs only after the exclusive create succeeded, so it
     // never removes a file this call did not create (an existing file or
     // symlink at the backup name makes the create fail instead).
     sftp.create_file_exclusive(backup).await?;
-    let result = copy_chunks(sftp, path, backup, size).await;
+    let result = copy_chunks(sftp, path, backup).await;
     if result.is_err() {
         // Best effort: the original error is what the caller needs.
         let _ = sftp.remove(backup).await;
@@ -377,9 +380,10 @@ async fn copy_chunks(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     backup: &str,
-    size: u64,
 ) -> Result<String, SshError> {
     use sha2::{Digest, Sha256};
+    let before = sftp.stat(path).await?;
+    let size = before.size;
     let mut hasher = Sha256::new();
     let mut offset: u64 = 0;
     loop {
@@ -407,6 +411,12 @@ async fn copy_chunks(
         hasher.update(&chunk);
         sftp.write_range(backup, offset, &chunk, false).await?;
         offset += chunk.len() as u64;
+    }
+    let after = sftp.stat(path).await?;
+    if after.size != before.size || after.modified != before.modified {
+        return Err(SshError::ChannelError(format!(
+            "'{path}' changed while it was being backed up; backup aborted"
+        )));
     }
     Ok(hex_of_digest(hasher.finalize().as_slice()))
 }
@@ -466,7 +476,6 @@ async fn write_via_sftp_with_backup(
     path: &str,
     content: &str,
     existed: bool,
-    old_size: Option<u64>,
 ) -> Result<WriteDone, SshError> {
     let backup_path = if existed {
         Some(backup_path_for(path))
@@ -478,7 +487,7 @@ async fn write_via_sftp_with_backup(
     if let Some(backup) = &backup_path {
         let mut guard = session.lock_sftp().await;
         let sftp = guard.sftp_or_err()?;
-        sha256_before = Some(copy_to_backup(sftp, path, backup, old_size.unwrap_or(0)).await?);
+        sha256_before = Some(copy_to_backup(sftp, path, backup).await?);
     }
 
     let mut guard = session.lock_sftp().await;
@@ -728,8 +737,7 @@ pub(crate) async fn execute_write_remote_file(
         }
     };
 
-    let regular =
-        write_via_sftp_with_backup(session, &path, wire_content, existed, bytes_before).await;
+    let regular = write_via_sftp_with_backup(session, &path, wire_content, existed).await;
 
     let (done, used_sudo_password) = match regular {
         Ok(done) => (done, false),
@@ -901,7 +909,7 @@ mod backup_tests {
         let mut sftp = MockSftpSession::new()
             .with_file("/h/a.conf", b"old".to_vec())
             .with_file("/h/a.conf.smartssh-backup-1", b"foreign".to_vec());
-        let err = copy_to_backup(&mut sftp, "/h/a.conf", "/h/a.conf.smartssh-backup-1", 3)
+        let err = copy_to_backup(&mut sftp, "/h/a.conf", "/h/a.conf.smartssh-backup-1")
             .await
             .unwrap_err();
         assert_eq!(err.code(), "SSH_SFTP_ALREADY_EXISTS");
@@ -924,7 +932,7 @@ mod backup_tests {
     #[tokio::test]
     async fn test_empty_backup_is_created_exclusively() {
         let mut sftp = MockSftpSession::new().with_file("/h/e", Vec::new());
-        copy_to_backup(&mut sftp, "/h/e", "/h/e.smartssh-backup-1", 0)
+        copy_to_backup(&mut sftp, "/h/e", "/h/e.smartssh-backup-1")
             .await
             .unwrap();
         assert_eq!(
