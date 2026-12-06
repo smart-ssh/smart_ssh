@@ -1,0 +1,111 @@
+//! Issue #1639 (Spec 0006): provider-requested confirmations of one session.
+//!
+//! A provider asks the user something while its answer streams
+//! (`AiEvent::ConfirmationRequested`). The chat turn registers the request
+//! here and shows it; the user's answer arrives through
+//! `Session::answer_provider_confirmation` and goes back to the provider via
+//! `AiProvider::resolve_confirmation`. Whatever else ends a request (turn
+//! stopped, stream ended, session closed or dropped) resolves it as
+//! `Cancelled`: unanswered means rejected. Nothing here executes anything or
+//! touches the filter engine; a confirmation is not an `ActionProposed`.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use ssh_manager_core::ai::{AiProvider, ConfirmationOutcome, ProviderConfirmation};
+use ssh_manager_core::sync::lock_tolerating_poison;
+
+/// How [`ProviderConfirmations::answer`] treated an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderAnswerResult {
+    /// Handed to the provider.
+    Resolved,
+    /// No open request with this id (already settled, never existed): ignored.
+    UnknownRequest,
+    /// The request is open but has no such option: ignored, stays open.
+    UnknownOption,
+}
+
+/// Open provider confirmations: request id → the option ids it accepts.
+#[derive(Default)]
+pub struct ProviderConfirmations {
+    open: Mutex<HashMap<String, Vec<String>>>,
+}
+
+impl ProviderConfirmations {
+    /// `true` while a request with this id is open.
+    pub fn is_open(&self, request_id: &str) -> bool {
+        lock_tolerating_poison(&self.open).contains_key(request_id)
+    }
+
+    /// Registers an open request. `false` when the id is already open (the
+    /// provider reused it): the new request is ignored, so the open one gets
+    /// exactly one outcome.
+    pub fn register(&self, request: &ProviderConfirmation) -> bool {
+        let mut open = lock_tolerating_poison(&self.open);
+        if open.contains_key(&request.request_id) {
+            return false;
+        }
+        open.insert(
+            request.request_id.clone(),
+            request.options.iter().map(|o| o.id.clone()).collect(),
+        );
+        true
+    }
+
+    /// Passes the user's choice to `provider`. Unknown request or option ids
+    /// are ignored and logged, never an error for the caller.
+    pub fn answer(
+        &self,
+        provider: &dyn AiProvider,
+        request_id: &str,
+        option_id: &str,
+    ) -> ProviderAnswerResult {
+        {
+            let mut open = lock_tolerating_poison(&self.open);
+            match open.get(request_id) {
+                None => {
+                    tracing::warn!("answer for an unknown provider confirmation ignored");
+                    return ProviderAnswerResult::UnknownRequest;
+                }
+                Some(options) if !options.iter().any(|o| o == option_id) => {
+                    tracing::warn!(
+                        "answer with an unknown option for a provider confirmation ignored"
+                    );
+                    return ProviderAnswerResult::UnknownOption;
+                }
+                Some(_) => {
+                    open.remove(request_id);
+                }
+            }
+        }
+        provider.resolve_confirmation(
+            request_id,
+            ConfirmationOutcome::Chosen(option_id.to_string()),
+        );
+        ProviderAnswerResult::Resolved
+    }
+
+    /// Resolves one open request as `Cancelled`; `false` if it was not open.
+    pub fn cancel(&self, provider: &dyn AiProvider, request_id: &str) -> bool {
+        let was_open = lock_tolerating_poison(&self.open)
+            .remove(request_id)
+            .is_some();
+        if was_open {
+            provider.resolve_confirmation(request_id, ConfirmationOutcome::Cancelled);
+        }
+        was_open
+    }
+
+    /// Resolves every open request as `Cancelled` and returns their ids.
+    pub fn cancel_all(&self, provider: &dyn AiProvider) -> Vec<String> {
+        let ids: Vec<String> = lock_tolerating_poison(&self.open)
+            .drain()
+            .map(|(id, _)| id)
+            .collect();
+        for id in &ids {
+            provider.resolve_confirmation(id, ConfirmationOutcome::Cancelled);
+        }
+        ids
+    }
+}

@@ -109,18 +109,22 @@ pub(crate) enum SideCallEnd {
     StreamEnded,
 }
 
-/// Shared collector for text-only AI side calls: appends `TextDelta`s,
-/// ignores events a side call never expects (no tool schemas, no web tools)
-/// and hands each `RequestUsage` to `on_usage` **as it arrives**, so callers
+/// Shared collector for text-only AI side calls: sends `context` to
+/// `provider`, appends `TextDelta`s,
+/// ignores events a side call never expects (no tool schemas, no web tools;
+/// a `ConfirmationRequested` is resolved as cancelled on `provider`, because
+/// nobody can answer in a side call) and hands each `RequestUsage` to `on_usage` **as it arrives**, so callers
 /// running under a timeout keep the usage when the timeout fires.
 pub(crate) async fn collect_side_call_text<F, Fut>(
-    mut stream: impl futures::Stream<Item = AiEvent> + Unpin,
+    provider: &dyn AiProvider,
+    context: ssh_manager_core::ai::RedactedContext,
     mut on_usage: F,
 ) -> (String, SideCallEnd)
 where
     F: FnMut(AiUsage) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
+    let mut stream = provider.send(context);
     let mut text = String::new();
     while let Some(event) = stream.next().await {
         let end = match event {
@@ -136,9 +140,18 @@ where
             AiEvent::TextTruncated => SideCallEnd::Truncated,
             AiEvent::Refused => SideCallEnd::Refused,
             AiEvent::Error(err) => SideCallEnd::Error(err),
+            // Issue #1639: unanswered means rejected.
+            AiEvent::ConfirmationRequested(request) => {
+                provider.resolve_confirmation(
+                    &request.request_id,
+                    ssh_manager_core::ai::ConfirmationOutcome::Cancelled,
+                );
+                continue;
+            }
             // Side calls offer no tools; stray events are ignored.
             AiEvent::ActionProposed(_)
             | AiEvent::WebActivity(_)
+            | AiEvent::ProviderActivity(_)
             | AiEvent::WebContentIngested
             | AiEvent::Usage { .. }
             | AiEvent::Retrying { .. }
@@ -182,7 +195,7 @@ pub async fn fetch_second_opinion_with_usage(
         Some(crate::orchestration::SIDE_CALL_MAX_TOKENS),
     );
 
-    let (text, end) = collect_side_call_text(provider.send(context), |u| {
+    let (text, end) = collect_side_call_text(provider, context, |u| {
         *usage = Some(u);
         std::future::ready(())
     })
@@ -380,12 +393,16 @@ pub async fn fetch_injection_check_with_usage(
     // point as every other one.
     let Ok(context) = RedactedContext::seal(
         build_second_opinion_context(INJECTION_CHECK_PROMPT, content),
+        ssh_manager_core::ai::RequestMeta::new(
+            ssh_manager_core::ai::AiRequestPurpose::InjectionCheck,
+            None,
+        ),
         redactor,
         &NoExtensionSealer,
     )
     .await;
 
-    let (text, end) = collect_side_call_text(provider.send(context), |u| {
+    let (text, end) = collect_side_call_text(provider, context, |u| {
         *usage = Some(u);
         std::future::ready(())
     })

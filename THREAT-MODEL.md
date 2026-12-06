@@ -250,7 +250,18 @@ The exact paths per platform are listed in
 directory with `--data-dir`, `SMART_SSH_DATA_DIR` or a pointer file next to the
 app (Spec 0115); then every file of that instance lives there, and an unusable
 directory stops the start instead of falling back to the default one. The
-pointer file only names a path and holds no secret. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
+pointer file only names a path and holds no secret, but whoever can replace it
+could point the instance at a directory they control. An override therefore only
+takes effect when other local users cannot modify the files: the pointer file
+must be owned by the current user or root and not group- or world-writable (not
+a symbolic link or other non-regular file; on Windows the pointer file is opened without following reparse points, a reparse point is refused, and its owner and ACL are read from the opened handle, so it cannot be swapped after the check; the data directory is still checked by path; both must be owned by
+the current user, Administrators, SYSTEM or TrustedInstaller, and the ACL must
+grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests,
+Anonymous or INTERACTIVE, including conditional and object ACEs), and an existing data
+directory (any override source) must be owned by the current user and not
+world-writable (Windows: see above; group-writable is accepted with a
+logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); Windows does not check the chain yet. A directory the app creates is owner-only (`0700`) on Linux and macOS, is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
+the start stops with the data directory error dialog. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
 
 | Data | Location | Protection |
 |---|---|---|
@@ -307,6 +318,9 @@ What encryption at rest protects against: someone who gets a copy of the
 data directory (backup, stolen disk) without access to your unlocked OS
 account or your master password. It does not protect against malware
 running as your user while the app is unlocked.
+
+On Android the app data is excluded from system cloud backup and
+device-to-device transfer; the encrypted backup export is the way to move data.
 
 ### Activity events and who receives them
 
@@ -480,6 +494,7 @@ into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
 | **Suspected prompt injection** in content just read (if the injection check is enabled) | Always for the next action | [Spec 0039](docs/specs/0039-untrusted-content-fencing.md), §5 |
 | **Any action after you rejected an earlier one in the same answer** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Commands too long, too nested or too opaque to check**, including line continuations, shell comments and backslashes inside backticks (plain backslash escapes are resolved and checked against the rules) | Always | [ADR 0107](docs/adr/0107-filter-fail-closed-on-opaque-input.md), [ADR 0162](docs/adr/0162-filter-shell-lexing-escapes-comments.md) |
+| **Commands another program runs whose command line cannot be read for sure**: read from stdin or a file (`… \| ssh host`, `… \| sudo -i`, `at`), keys sent to a session (`tmux send-keys`), `cmd`/PowerShell command lines, encoded PowerShell, code of another language that starts commands. Where it can be read (`watch`, `su -c`, `find -exec`, `ssh host …`, …), deny rules, the hard blacklist and the risk rating apply to it as to the bare command | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
 | **Filter rules that cannot be loaded** (unreadable rule store or failing rule source): all allow rules are ignored | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §3.4 |
 | **Hard-blacklisted commands** (e.g. `rm -rf /`) | Always | [`engine.rs`](crates/core/src/filter/engine.rs) |
 | **Content read from the server** (post-ingest policy) | Per server: `Strict` always, `Balanced` for modifying actions, `Standard` never | [Spec 0039](docs/specs/0039-untrusted-content-fencing.md), [ADR 0027](docs/adr/0027-post-ingest-policy-scope-and-injection-check-timing.md) |
@@ -496,6 +511,22 @@ connection on. If you edit a command in the confirmation dialog and run it,
 your click is the confirmation: the edited text passes the filter engine
 again, but not the red-risk check
 ([ADR 0084](docs/adr/0084-red-risk-requires-confirm.md), §7–§8).
+
+### Provider notices and provider confirmations
+
+An AI provider contributed by the embedding application can show activity
+notices in the chat and ask the user a question while its answer streams.
+Both are untrusted display text: control characters are stripped, lengths are
+capped and the text is redacted before it is shown or stored, and it is only
+rendered as plain text. Stored notices are never sent back to a model. A
+provider confirmation is not an action proposal: it never reaches the filter
+engine and cannot run anything on a server. Its answer (`answer_provider_confirmation`)
+goes only to the provider that asked; unanswered, malformed, side-call or
+orphaned requests (turn cancelled, session or provider gone) resolve as
+cancelled, i.e. rejected. Ids are never rewritten: a notice with an empty,
+over-long or redacted id is dropped, and a request that reuses the id of an
+open one is ignored, so the open one gets exactly one outcome. A provider can still phrase a question misleadingly;
+what the answer unlocks inside the provider is the provider's responsibility.
 
 ---
 

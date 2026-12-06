@@ -405,6 +405,9 @@ Nach Themen:
 - **Chat-Inhalte:** `ChatContentExtension`, `PendingContent`, `ResolvedBlock`,
   `RedactedBlock`, `ChatContentError`, `ChatContentRegistry`,
   `seal_extension_parts`, `accept_extension_content`.
+- **KI-Anbieterarten:** `AiProviderKind`, `AiProviderBuildInput`,
+  `AiProviderBuildPurpose`, `AiProviderKindTestOutcome`,
+  `AiProviderKindTestFuture`, `AiProviderKindRegistry`.
 - **KI-Nutzung:** `AiUsageObserver`, `AiUsagePurpose`, `AiUsageRecord`.
 - **Aktivität:** `ActivityObserver`, `ActivityEvent`, `ActivityEventKind`,
   `ActivityDecisionOutcome`, `ActivitySessionKind`, `ActivitySource`,

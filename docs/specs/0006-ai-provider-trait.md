@@ -86,6 +86,69 @@ Redaction läuft **immer**, unabhängig vom Anbieter und auch bei lokalen
 Modellen: Konsistenz ist wichtiger als die Annahme, ein lokales Modell sei
 „sicherer". Die Details der Redaction beschreiben Spec 0016 und Spec 0039.
 
+## 5a. Zweck und Chat-Sitzung einer Anfrage
+
+Jede Anfrage an einen Anbieter trägt neben dem Inhalt zwei reine
+Metadaten, damit ein Anbieter mit Zustand zwischen den Anfragen Chat-Runden
+zusammenhalten und Nebenaufrufe getrennt beantworten kann:
+
+- **Zweck:** Chat-Runde (mit Marke: erste Runde einer Nutzernachricht oder
+  automatische Folgerunde nach einem Aktionsergebnis), Zusammenfassung
+  älterer Runden, Chat-Titel, Notiz-Vorschlag, Risiko-Zweitmeinung,
+  Injection-Prüfung oder „sonstiges" (z. B. Notiz kürzen, Verbindungstest).
+- **Gespeicherte Chat-Sitzung:** deren Kennung, solange es eine gibt. Sie
+  wechselt mit „Neuer Chat", der Anbieter bleibt derselbe. Ohne
+  gespeicherten Chat (Persistenz aus, lokaler Tab) und bei Aufrufen ohne
+  Sitzung (Zweitmeinung, Injection-Prüfung, Notiz kürzen, Verbindungstest)
+  fehlt sie.
+
+Die Metadaten enthalten nie Inhalt und ändern die Redaction nicht. Die
+mitgelieferten Anbieter ignorieren sie; ihre Anfragen bleiben unverändert.
+Der Zweck der Nutzungsmeldungen (Abschnitt 6a) wird aus demselben Wert
+abgeleitet; die Zusammenfassung älterer Runden wird dort weiterhin als
+„sonstiges" gemeldet.
+
+## 5b. Hinweise und Rückfragen eines Anbieters
+
+Ein Anbieter kann während seiner Antwort zwei Dinge melden, die nur
+angezeigt bzw. beantwortet werden und nie etwas ausführen:
+
+- **Aktivitätshinweis** („Datei X wird gelesen", „Plan aktualisiert"):
+  Kennung, Art (Werkzeug, Plan, Gedanke, Hinweis), Titel, optionaler Detailtext
+  und Status (wartet, läuft, fertig, fehlgeschlagen). Ein späterer Hinweis mit
+  derselben Kennung ersetzt den früheren an dessen Stelle im Chat.
+- **Rückfrage** (z. B. „Dieses Werkzeug darf X tun – erlauben?"): Titel,
+  optionaler Detailtext und eine bis acht Antworten (einmal erlauben, für
+  diesen Chat erlauben, ablehnen). Die Antwort des Nutzers geht an den
+  Anbieter zurück. Eine Rückfrage ist kein Aktionsvorschlag: sie läuft nicht
+  durch die Filter-Engine und führt nichts auf einem Server aus.
+
+Regeln:
+
+- Alle Texte sind unvertraute Anzeige (Spec 0039): Steuerzeichen werden
+  entfernt, Texte gekürzt und **vor** Anzeige und Speicherung redigiert; sie
+  werden ausschließlich als Klartext dargestellt.
+- Aktivitätshinweise werden mit dem Chat gespeichert und beim Fortsetzen
+  wieder geladen, gehen aber **nie** als Eingabe an ein Modell zurück.
+- Unbeantwortet heißt abgelehnt: Bricht der Nutzer die Runde ab, endet der
+  Strom, wird der Chat oder die Verbindung geschlossen oder ein anderer Anbieter
+  gewählt, gilt jede offene Rückfrage als abgebrochen; ihre Anzeige wird
+  geschlossen.
+- Kennungen bleiben unverändert (nie gekürzt oder umgeschrieben). Ein
+  Aktivitätshinweis mit leerer, zu langer oder von der Redaktion veränderter
+  Kennung wird verworfen.
+- Eine unbrauchbare Rückfrage (leere oder doppelte Kennungen, keine oder mehr
+  als acht Antworten) wird nicht angezeigt und als abgebrochen beantwortet.
+  Verwendet eine Rückfrage die Kennung einer noch offenen erneut, wird sie
+  ignoriert: die offene Rückfrage bekommt genau ein Ergebnis. Eine Antwort mit
+  unbekannter Kennung wird ignoriert.
+- Nebenaufrufe (Titel, Zusammenfassung, Notiz-Vorschlag, Zweitmeinung) zeigen
+  keine Rückfragen; sie gelten als abgebrochen.
+- Die Anzeige im Chat folgt mit einer eigenen Änderung; bis dahin werden
+  Hinweise und Rückfragen nur gespeichert bzw. von der Oberfläche übergangen.
+- Die mitgelieferten Anbieter melden keines von beidem; ihr Verhalten bleibt
+  unverändert.
+
 ## 6. Fehlerarten
 
 Anbieterfehler werden auf feste Arten abgebildet und nie still verschluckt:

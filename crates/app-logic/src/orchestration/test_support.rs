@@ -351,6 +351,7 @@ pub(crate) fn session_with_ai_provider(
         redactor: crate::session::SwappableRedactor::new(Box::new(DefaultOutputRedactor::new())),
         ai: AiConfig {
             provider: Box::new(ai_provider),
+            provider_confirmations: Default::default(),
             provider_budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
             context: AsyncMutex::new(SessionContext {
                 system_context: "Testkontext".to_string(),

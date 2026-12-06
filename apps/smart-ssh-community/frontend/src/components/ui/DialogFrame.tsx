@@ -160,24 +160,24 @@ export function DialogFrame({
           </>
         ) : (
           <>
-        {ticks ? (
-          <div className="narrow:hidden" data-testid="dialog-ticks">
-            <CornerTicks tone={ticks} corners="top" />
-          </div>
-        ) : null}
-        <div className="flex shrink-0 items-center gap-2 border-b border-border px-5 py-3 narrow:px-4">
-          {icon ? <span aria-hidden="true" className="shrink-0 text-fg-muted">{icon}</span> : null}
-          <h2 id={titleId} className="text-title min-w-0 break-words text-fg-strong">
-            {title}
-          </h2>
-        </div>
-        {onSubmit ? (
-          <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
-            {content}
-          </form>
-        ) : (
-          content
-        )}
+            {ticks ? (
+              <div className="narrow:hidden" data-testid="dialog-ticks">
+                <CornerTicks tone={ticks} corners="top" />
+              </div>
+            ) : null}
+            <div className="flex shrink-0 items-center gap-2 border-b border-border px-5 py-3 narrow:px-4">
+              {icon ? <span aria-hidden="true" className="shrink-0 text-fg-muted">{icon}</span> : null}
+              <h2 id={titleId} className="text-title min-w-0 break-words text-fg-strong">
+                {title}
+              </h2>
+            </div>
+            {onSubmit ? (
+              <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+                {content}
+              </form>
+            ) : (
+              content
+            )}
           </>
         )}
       </div>

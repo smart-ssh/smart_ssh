@@ -16,7 +16,6 @@
   "crates/core/src/ai/redactor_reference.rs": 1424,
   "crates/core/src/ai/tests.rs": 3036,
   "crates/core/src/filter/engine.rs": 1497,
-  "crates/core/src/filter/parser.rs": 2056,
   "crates/core/src/filter/tests.rs": 3175,
   "crates/persistence-sqlite/src/backup_store.rs": 1202,
   "crates/persistence-sqlite/src/chat_session_store.rs": 1586,

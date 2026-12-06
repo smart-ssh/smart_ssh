@@ -10,13 +10,19 @@ export interface ChatResyncDto {
   pendingProposal: ChatActionProposedEvent | null;
 }
 
+/** Process-wide counter behind `freshId`. */
 let nextId = 0;
+/** A new, unique id for a chat list item. */
 export const freshId = () => `item-${nextId++}`;
 
 /** Rebuilds one chat item from a stored history entry (resumed chat and the
- * re-sync after the app returns from the background, issue #1020). */
-export function historyEntryToItem(entry: ChatHistoryEntryDto): ChatItem {
+ * re-sync after the app returns from the background, issue #1020). Returns
+ * `null` for an entry the chat does not show yet (provider activity, issue
+ * #1639: the backend stores and sends it, the chat view is issue #1641). */
+export function historyEntryToItem(entry: ChatHistoryEntryDto): ChatItem | null {
   switch (entry.type) {
+    case "providerActivity":
+      return null;
     case "text":
       // Issue #1020: an action result is not something the assistant said.
       if (entry.role === "action_result") {

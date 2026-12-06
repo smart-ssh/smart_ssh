@@ -1,9 +1,7 @@
 // Spec 0033, Abschnitt 5: Baum-Aufbau aus `list_groups()`/`list_servers()`
-// als eigene, reine Funktion — vorher separat inline im Sidebar (Spec 0008
-// Abschnitt 6). Jetzt einzige Implementierung, von `Sidebar` (Verwalten-Tab)
-// UND der neuen gruppierten Hauptübersicht (Spec 0033 Abschnitt 3)
-// gleichermaßen genutzt, statt zweier leicht unterschiedlicher
-// Nachbauten. Der lokale Pseudo-Server (Spec 0032) wird hier bewusst NICHT
+// als reine Funktion — die einzige Implementierung, genutzt von `Sidebar`
+// (Verwalten-Tab), `MoveToDialog` und der gruppierten Hauptübersicht (Spec 0033
+// Abschnitt 3). Der lokale Pseudo-Server (Spec 0032) wird hier bewusst NICHT
 // mit aufgenommen — er gehört nie einer Gruppe an und wird von den
 // Aufrufern selbst separat/angeheftet dargestellt.
 
@@ -85,10 +83,9 @@ export interface GroupOption {
   path: string;
 }
 
-/** Issue #49: die Gruppen-Dropdowns zeigten nur eine flache Liste der
- * Namen — eine vorbelegte Untergruppe war darin nicht von einer
- * gleichnamigen anderswo zu unterscheiden. Liefert die Gruppen in
- * Baum-Reihenfolge (Tiefensuche, Geschwister in Eingabe-Reihenfolge) mit
+/** Issue #49: Gruppen-Auswahl mit Pfad statt flacher Namensliste, damit sich
+ * gleichnamige Untergruppen an verschiedenen Stellen unterscheiden lassen.
+ * Liefert die Gruppen in Baum-Reihenfolge (Tiefensuche, Geschwister in Eingabe-Reihenfolge) mit
  * Tiefe und vollem Pfad. Anders als `buildGroupTree` geht hier keine
  * Gruppe verloren: eine Gruppe, deren Elterngruppe fehlt, oder ein
  * (eigentlich vom Backend verhinderter) Zyklus erscheint auf der

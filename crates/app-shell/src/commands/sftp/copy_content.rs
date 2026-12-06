@@ -36,10 +36,11 @@ pub(super) fn too_large_for_clipboard() -> CommandError {
 /// wie jeder andere `sftp_*`-Befehl in diesem Abschnitt.
 ///
 /// Größenprüfung vor dem eigentlichen Lesen (per `stat`), damit eine sehr
-/// große Datei nicht erst vollständig übertragen wird, bevor sie doch
-/// abgelehnt wird — ein fehlgeschlagenes `stat` blockiert den Lesevorgang
-/// selbst nicht (analog zu `sftp_download`s Größen-Vorablauf oben), die
-/// eigentliche `read_file`-Fehlermeldung ist dann aussagekräftig genug.
+/// große Datei nicht erst übertragen wird, bevor sie doch abgelehnt wird —
+/// ein fehlgeschlagenes `stat` blockiert den Lesevorgang selbst nicht
+/// (analog zu `sftp_download`s Größen-Vorablauf oben). Das Lesen selbst ist
+/// auf das Limit plus ein Byte begrenzt, der Speicher also unabhängig von
+/// der Dateigröße.
 #[tauri::command]
 pub async fn sftp_read_text(
     state: State<'_, AppState>,
@@ -67,7 +68,7 @@ pub(super) async fn read_text_impl(
     let mut sftp = guard.sftp().await?;
 
     // Ein fehlgeschlagenes `stat` blockiert das Lesen nicht (s.
-    // Doc-Kommentar). Ein Widerruf **zwischen** `stat` und `read_file` lässt
+    // Doc-Kommentar). Ein Widerruf **zwischen** `stat` und dem Lesen lässt
     // die Datei ungelesen: die zweite Operation prüft ihn selbst (Spec 0085,
     // A1.1/T6b).
     if let Ok(entry) = sftp.stat(path).await {
@@ -76,12 +77,16 @@ pub(super) async fn read_text_impl(
         }
     }
 
-    let bytes = sftp.read_file(path).await?;
+    // Bounded read: at most one byte over the limit is ever held, so a failed
+    // `stat` or a file that grew since cannot exhaust memory.
+    let bytes = sftp
+        .read_file_capped(path, MAX_TEXT_PREVIEW_BYTES + 1, &mut |_| {})
+        .await?;
     // Spec 0086, A1.1: Die `stat`-Prüfung oben ist eine Vorabprüfung, keine
     // Zusage. Die Kanal-Sperre wird je Operation genommen (Spec 0085, A1.3;
-    // ADR 0078 §1), zwischen `stat` und `read_file` kann also ein anderer
+    // ADR 0078 §1), zwischen `stat` und dem Lesen kann also ein anderer
     // Befehl laufen und die Datei wachsen — und ein gescheitertes `stat`
-    // lässt sie bewusst ganz ungeprüft (s. Doc-Kommentar oben). Maßgeblich
+    // prüft die Größe vorab gar nicht (s. Doc-Kommentar oben). Maßgeblich
     // ist deshalb diese Prüfung am tatsächlich gelesenen Inhalt: nur sie
     // kann die Grenze halten, die der Nutzer zugesagt bekommt.
     if bytes.len() as u64 > MAX_TEXT_PREVIEW_BYTES {

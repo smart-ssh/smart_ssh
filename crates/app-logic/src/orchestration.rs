@@ -78,10 +78,12 @@ mod notes;
 mod outgoing;
 /// Spec 0088, A1: das Warten auf eine Bestätigung als Wert mit `Drop`.
 mod pending_confirmation;
+mod provider_notices;
 mod remote_files;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_exec_guard;
+mod web_activity;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
@@ -100,8 +102,7 @@ pub use new_chat::{chat_switching_error, start_new_chat, CHAT_SWITCHING, NEW_CHA
 // `pub(crate)` (Spec 0084, A6.4).
 pub use chat_turn::{push_history, PENDING_ACTION_CONFIRM_TIMEOUT};
 pub(crate) use chat_turn::{
-    seal_session_for_send, wait_for_ai_request_slot, wait_for_rate_limit_budget,
-    SIDE_CALL_MAX_TOKENS,
+    seal_for_compaction, wait_for_ai_request_slot, wait_for_rate_limit_budget, SIDE_CALL_MAX_TOKENS,
 };
 
 // `app-shell::mcp_backend` ruft dies direkt auf.

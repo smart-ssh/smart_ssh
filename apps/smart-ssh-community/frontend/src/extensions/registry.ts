@@ -1,73 +1,41 @@
-/** Erweiterungs-Registry (Spec 0038, Abschnitt 4; aufgeräumt in Spec 0045):
- * registriert Beiträge zu Settings/Dokument-Aktionen, statt sie fest in den
- * jeweiligen App-Komponenten zu verdrahten — die Voraussetzung dafür, dass
- * ein künftiges Official-Binary zusätzliche Beiträge einspeisen kann, ohne
- * die Community-Frontend-Komponenten zu forken (analog zu `Wiring` auf der
- * Rust-Seite, s. `crates/app-shell/src/wiring.rs`).
+/** Extension registry (Spec 0038, section 4; cleaned up in Spec 0045): holds
+ * contributions to settings, document actions, server form sections and
+ * settings tabs, group form sections, Manage views, the session header, the
+ * chat composer, AI provider kinds and the first-run notice, instead of hard-wiring them into the
+ * app components. This lets another edition's binary add contributions without
+ * forking the community frontend components (the counterpart of `Wiring` on the
+ * Rust side, see `crates/app-shell/src/wiring.rs`).
  *
- * **Spec 0045, Abschnitt 2 — kein Registry-Typ ohne echten, gerenderten
- * Konsumenten.** Diese Registry deklarierte ursprünglich (Spec 0038) auch
- * `registerRoute`/`registerPanel`/`registerCommandPaletteAction` — keiner
- * davon hatte je einen tatsächlichen Renderer (keine Route-/Panel-
- * Rendering-Stelle, keine Command-Palette-UI), totes Vokabular, das ein
- * Feature unsichtbar werden lässt, das sich darauf verlässt (genau das
- * passierte dem privaten Word-Export über `registerCommandPaletteAction`
- * als Notlösung). Entfernt — ein entfernter Typ kann jederzeit wiederkommen,
- * wenn ein Feature ihn braucht, dann aber mit Rendering, nicht als leere
- * Deklaration. Verbleibende Typen: `registerSettingsSection` (gerendert in
- * `SettingsScreen`, Spec 0050 — vor dem dortigen Umbau auf die
- * zweispaltige Struktur in `AiProviderSettings`), `registerDocumentAction`
- * (gerendert in `ChatPanel`s Dokument-Karte, Spec 0045) und
- * `registerFirstRunNoticeExtension` (gerendert in `FirstRunNoticeScreen`,
- * Spec 0031, Abschnitt 6).
+ * Spec 0045, section 2: a registry slot exists only with a real, rendering
+ * consumer. A slot without a renderer is dead vocabulary that silently hides
+ * the feature relying on it; add one back together with its renderer.
  *
- * **Scope-Hinweis:** Spec 0038 Abschnitt 4 skizziert dieses Paket unter
- * `frontend/packages/app` (Repo-Root, außerhalb der konkreten App). Das
- * würde ein echtes npm-Workspace-Setup voraussetzen — `react`/
- * `@tauri-apps/api` müssten aus einem Paket ohne eigenes `node_modules`
- * auflösbar sein, ohne dass eine zweite `react`-Kopie geladen wird (sonst
- * "Invalid hook call"). Das ist ein eigener, deutlich größerer Umbau
- * (Root-`package.json`, Workspace-Hoisting, CI-/Lockfile-Anpassungen), kein
- * Nebeneffekt dieses Schritts — deshalb lebt die Registry stattdessen als
- * gewöhnliches Modul unter `apps/smart-ssh-community/frontend/src/
- * extensions/`, importiert über normale relative Pfade. Funktional
- * identisch, nur ohne eigene Paketgrenze/-versionierung.
+ * The registry is a plain module singleton, not a React context. Contributions
+ * are normally registered as an import-time side effect (see
+ * `registerBuiltinExtensions.ts`) before any component renders. A later
+ * registration (e.g. after an async check) is also allowed: every slot has a
+ * `subscribe…` function (compatible with `useSyncExternalStore`) so that
+ * already mounted UI picks up the new contribution. Registering the same `id`
+ * again replaces the contribution.
  *
- * Bewusst ein einfaches Modul-Singleton (kein React-Context): Beiträge
- * werden üblicherweise als Modul-Nebeneffekt registriert (import-time, s.
- * `registerBuiltinExtensions.ts`), bevor irgendeine Komponente rendert.
- * Eine Registrierung darf aber auch später erfolgen (z. B. nach einer
- * asynchronen Prüfung): Für Settings-Abschnitte gibt es dafür
- * `subscribeSettingsSections` (kompatibel mit `useSyncExternalStore`), damit
- * ein geöffnetes Einstellungsfenster den neuen Abschnitt ohne erneutes
- * Öffnen zeigt. */
+ * It lives as an ordinary module under `src/extensions/` rather than as the
+ * separate package Spec 0038 section 4 sketches: a package boundary would need
+ * a real npm workspace (hoisting, a single `react` copy to avoid "Invalid hook
+ * call", CI and lockfile changes). */
 
 import type { ComponentType, ReactNode } from "react";
 import type { IconName } from "../components/ui/Icon";
+import type { Entitlements, FeatureLockedPayload } from "./entitlements";
 
 export interface SettingsSectionContribution {
   id: string;
   component: ComponentType;
-  /** Spec 0050, Abschnitt 1.2: Anzeige-Text für den linken Navigations-
-   * Eintrag der zweispaltigen Settings-Struktur. Optional statt
-   * Pflichtfeld — eine bestehende Registrierung (z. B. die private
-   * Lizenz-Sektion der Official Edition) kompiliert dadurch unverändert
-   * weiter; ohne `label` erscheint im Nav vorerst die rohe `id` als
-   * Text, statt dass die Sektion komplett aus der Navigation verschwindet
-   * (die Spec-0050-Invariante, die dieser Umbau nicht brechen darf). Ein
-   * sprechendes `label` nachzutragen ist trotzdem empfehlenswert.
-   *
-   * Spec 0055, Teil 4: kann seitdem ENTWEDER ein fester Anzeigetext ODER
-   * ein i18next-Übersetzungsschlüssel sein — diese Registry bleibt dabei
-   * bewusst komplett i18n-unabhängig (reines Modul-Singleton, kein Zugriff
-   * auf `i18next`/`react-i18next` hier), die Unterscheidung und Auflösung
-   * passiert erst beim Rendern in `SettingsScreen.tsx`s
-   * `resolveSectionLabel` (dortiger Doc-Kommentar erklärt das Wie: über
-   * `i18next.exists(label)`, kein Präfix, kein zweites Feld). Für einen
-   * Registrierenden ändert sich dadurch nichts an der Aufrufform — ob
-   * `label` ein Schlüssel ist oder nicht, entscheidet einzig, ob er im
-   * geladenen Sprachpaket existiert.
-   */
+  /** Text of the entry in the settings navigation: either plain display text
+   * or an i18next key. The registry stays i18n-independent; whether `label` is
+   * a key is decided at render time by `resolveSectionLabel`
+   * (`lib/resolveSectionLabel.ts`) via `i18next.exists(label)`. Optional so that
+   * existing registrations keep compiling; without it the nav shows the raw
+   * `id` instead of dropping the section (Spec 0050). */
   label?: string;
   /** Optional icon for the narrow settings list; without it the list shows the generic `sliders` icon. */
   icon?: IconName;
@@ -101,6 +69,46 @@ export interface DocumentAction {
   onInvoke: (doc: DocumentContext) => void;
   disabled?: boolean;
   disabledReason?: string;
+}
+
+/** Props of the settings form of an AI provider kind contributed by the
+ * embedding application. The form edits the kind's `extension_settings` JSON.
+ * It never receives the credential: the API key field belongs to the dialog. */
+export interface AiProviderKindFormProps {
+  /** Current settings (`defaultSettings` for a new provider, the stored
+   * settings when editing). */
+  settings: unknown;
+  /** Reports every change together with whether the settings are valid. The
+   * dialog assumes `defaultSettings` are valid until the form reports
+   * otherwise (call it on mount if they are not). Save is disabled while the
+   * last report is invalid. */
+  onChange: (settings: unknown, valid: boolean) => void;
+  /** Whether the dialog edits a saved provider. */
+  editing: boolean;
+}
+
+/** What a kind's `gate` decides for the current entitlements: usable,
+ * absent from the "Add provider" type list, or listed but locked (choosing it
+ * opens the feature-locked dialog instead of the form). */
+export type AiProviderKindGateResult = "open" | "hidden" | { locked: FeatureLockedPayload };
+
+/** An AI provider kind the embedding application contributes next to the
+ * built-in ones (storage and factory live in the backend, `Wiring`). */
+export interface AiProviderKindContribution {
+  /** Kind id; the same id the backend registered. */
+  id: string;
+  /** Display name in the type list. */
+  label: string;
+  description?: string;
+  /** Whether the dialog shows an API key field for this kind. */
+  needsCredential: boolean;
+  /** Settings of a new provider of this kind. */
+  defaultSettings: unknown;
+  SettingsForm: ComponentType<AiProviderKindFormProps>;
+  /** Hides or locks the kind depending on the entitlements. Without it the
+   * kind is always usable. Only applies to adding; existing configs stay
+   * editable. */
+  gate?: (entitlements: Entitlements) => AiProviderKindGateResult;
 }
 
 /** Handler, den eine Erststart-Hinweis-Erweiterung über `onContinue`
@@ -155,7 +163,7 @@ export interface ServerFormSectionContribution {
   component: ComponentType<ServerFormSectionContext>;
 }
 
-/** Issue #608 (Spec 0038, Abschnitt 4): an extension's own tab in the
+/** An extension's own tab in the
  * settings of a saved server. `label` is plain text or an i18n key (like
  * settings sections). The component only gets the server id. */
 export interface ServerSettingsTabContribution {
@@ -165,7 +173,7 @@ export interface ServerSettingsTabContribution {
   component: ComponentType<{ serverId: string }>;
 }
 
-/** Issue #611 (Spec 0038, Abschnitt 4): a small item in the header of a
+/** A small item in the header of a
  * connected (non-MCP) session, between the status and the reconnect /
  * Disconnect controls. The component gets ids only (no credentials, no
  * message content). `chatSessionId` is `null` for the local pseudo-server
@@ -202,7 +210,7 @@ export interface ManageViewContribution {
   component: ComponentType;
 }
 
-/** Issue #471 (Spec 0038, Spec 0110): ein ausstehender Anhang im Eingabefeld.
+/** Ein ausstehender Anhang im Eingabefeld.
  * Nur eine undurchsichtige `id` — nie ein Dateipfad im Webview. */
 export interface ComposerAttachment {
   id: string;
@@ -220,7 +228,7 @@ export interface ComposerContext {
   removeAttachment: (id: string) => void;
 }
 
-/** Andockpunkt neben dem Senden-Button des Chat-Eingabefelds (Issue #471).
+/** Andockpunkt neben dem Senden-Button des Chat-Eingabefelds (Spec 0110).
  * Wie `DocumentAction` entitlement-agnostisch: Sperrzustand über
  * `disabled`/`disabledReason`. `icon` ist ein beliebiges React-Element. */
 export interface ComposerAction {
@@ -245,6 +253,7 @@ interface Registry {
   sessionHeaderItems: Map<string, SessionHeaderItemContribution>;
   groupFormSections: Map<string, GroupFormSectionContribution>;
   manageViews: Map<string, ManageViewContribution>;
+  aiProviderKinds: Map<string, AiProviderKindContribution>;
   settingsSections: Map<string, SettingsSectionContribution>;
   documentActions: Map<string, DocumentAction>;
   firstRunNoticeExtensions: Map<string, FirstRunNoticeExtension>;
@@ -258,6 +267,7 @@ const registry: Registry = {
   sessionHeaderItems: new Map(),
   groupFormSections: new Map(),
   manageViews: new Map(),
+  aiProviderKinds: new Map(),
   settingsSections: new Map(),
   documentActions: new Map(),
   firstRunNoticeExtensions: new Map(),
@@ -400,7 +410,8 @@ export function listFirstRunNoticeExtensions(): FirstRunNoticeExtension[] {
   return firstRunNoticeSnapshot;
 }
 
-// Server-/Gruppen-Formular-Abschnitte und Verwalten-Ansichten teilen sich
+// Server-/Gruppen-Formular-Abschnitte, Server-Einstellungs-Tabs,
+// Sitzungskopf-Einträge, Verwalten-Ansichten und KI-Anbieter-Typen teilen sich
 // einen Benachrichtigungskanal (`subscribeFormSlots`, kompatibel mit
 // `useSyncExternalStore`), damit eine spätere Registrierung ohne Neuladen
 // erscheint. Die Schnappschüsse ändern sich nur bei einer Änderung.
@@ -410,6 +421,7 @@ let serverSettingsTabsSnapshot: ServerSettingsTabContribution[] = [];
 let sessionHeaderItemsSnapshot: SessionHeaderItemContribution[] = [];
 let groupFormSectionsSnapshot: GroupFormSectionContribution[] = [];
 let manageViewsSnapshot: ManageViewContribution[] = [];
+let aiProviderKindsSnapshot: AiProviderKindContribution[] = [];
 
 function notifyFormSlotsChanged(): void {
   serverFormSectionsSnapshot = Array.from(registry.serverFormSections.values());
@@ -423,9 +435,13 @@ function notifyFormSlotsChanged(): void {
   );
   groupFormSectionsSnapshot = Array.from(registry.groupFormSections.values());
   manageViewsSnapshot = Array.from(registry.manageViews.values());
+  aiProviderKindsSnapshot = Array.from(registry.aiProviderKinds.values());
   for (const listener of Array.from(formSlotListeners)) listener();
 }
 
+/** Subscribes to changes of the server form sections, server settings tabs,
+ * group form sections, session header items, Manage views and AI provider
+ * kinds; returns the unsubscribe function. */
 export function subscribeFormSlots(listener: () => void): () => void {
   formSlotListeners.add(listener);
   return () => {
@@ -448,6 +464,7 @@ export function registerServerSettingsTab(tab: ServerSettingsTabContribution): v
   notifyFormSlotsChanged();
 }
 
+/** Removes a server settings tab; unknown id: no-op. */
 export function unregisterServerSettingsTab(id: string): void {
   if (registry.serverSettingsTabs.delete(id)) notifyFormSlotsChanged();
 }
@@ -458,15 +475,18 @@ export function registerSessionHeaderItem(item: SessionHeaderItemContribution): 
   notifyFormSlotsChanged();
 }
 
+/** Removes a session header item; unknown id: no-op. */
 export function unregisterSessionHeaderItem(id: string): void {
   if (registry.sessionHeaderItems.delete(id)) notifyFormSlotsChanged();
 }
 
+/** Registers (or replaces, same `id`) a section in the group form. */
 export function registerGroupFormSection(section: GroupFormSectionContribution): void {
   registry.groupFormSections.set(section.id, section);
   notifyFormSlotsChanged();
 }
 
+/** Registers (or replaces, same `id`) a view in the Manage tab. */
 export function registerManageView(view: ManageViewContribution): void {
   registry.manageViews.set(view.id, view);
   notifyFormSlotsChanged();
@@ -477,7 +497,20 @@ export function unregisterManageView(id: string): void {
   if (registry.manageViews.delete(id)) notifyFormSlotsChanged();
 }
 
-/** Zwischen zwei Änderungen dieselbe Array-Referenz (nicht verändern). */
+/** Registers (or replaces, same `id`) an AI provider kind. Shares the
+ * form-slot notification channel (`subscribeFormSlots`). */
+export function registerAiProviderKind(kind: AiProviderKindContribution): void {
+  registry.aiProviderKinds.set(kind.id, kind);
+  notifyFormSlotsChanged();
+}
+
+/** Registered AI provider kinds in registration order; same array reference
+ * between two changes. */
+export function listAiProviderKinds(): AiProviderKindContribution[] {
+  return aiProviderKindsSnapshot;
+}
+
+/** Form-slot lists: the same array reference between two changes (do not mutate). */
 export function listServerFormSections(): ServerFormSectionContribution[] {
   return serverFormSectionsSnapshot;
 }
@@ -508,6 +541,7 @@ export function resetRegistryForTests(): void {
   registry.sessionHeaderItems.clear();
   registry.groupFormSections.clear();
   registry.manageViews.clear();
+  registry.aiProviderKinds.clear();
   notifyFormSlotsChanged();
 }
 
@@ -523,7 +557,7 @@ function notifyComposerChanged(): void {
 }
 
 /** Registriert (bzw. ersetzt bei gleicher `id`) eine Composer-Aktion
- * (Issue #471). Die Community Edition registriert keine. */
+ * (Spec 0110). Die Community Edition registriert keine. */
 export function registerComposerAction(action: ComposerAction): void {
   registry.composerActions.set(action.id, action);
   notifyComposerChanged();
@@ -560,6 +594,7 @@ export function listComposerDropHandlers(): ComposerDropHandler[] {
   return composerDropSnapshot;
 }
 
+/** Subscribes to changes of composer actions and drop handlers; returns the unsubscribe function. */
 export function subscribeComposer(listener: () => void): () => void {
   composerListeners.add(listener);
   return () => {

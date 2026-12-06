@@ -6,18 +6,23 @@ use async_trait::async_trait;
 use crate::ai::{default_log_redactor, OutputRedactor};
 
 use super::blacklist;
+use super::command_runners;
 use super::parser::{self, ParseResult};
 use super::policy_rules::PolicyRules;
+use super::prefix_words::{self, normalize_blanks};
 use super::types::{
     Decision, EffectiveScope, EvalContext, EvaluationTrace, Rule, RuleAction, RuleId, RuleOrigin,
     Scope, TraceKind,
 };
 
-/// Ab dieser Länge in **Bytes** (UTF-8) wird ein Kommando ungeprüft auf
-/// `Confirm` gesetzt, statt es vollständig zu parsen (Spec 0002, Abschnitt
+mod fragments;
+
+/// Ab dieser Länge in **Bytes** (UTF-8) wird ein Kommando nicht mehr
+/// geparst, sondern auf `Confirm` gesetzt; nur Deny-Regeln und die
+/// Hard-Blacklist sehen noch seine naiven Teilstücke (Spec 0002, Abschnitt
 /// 4.7 und Abschnitt 6, Testfall 11). Über
 /// [`FilterEngine::with_max_command_length`] konfigurierbar.
-pub const DEFAULT_MAX_COMMAND_LENGTH: usize = 4096;
+pub const DEFAULT_MAX_COMMAND_LENGTH: usize = 16384;
 
 /// `true`, wenn `command` das Längenlimit `limit` überschreitet.
 ///
@@ -327,28 +332,6 @@ impl<S: PolicyStore> FilterEngine<S> {
                 checks: Vec::new(),
             };
         }
-        if exceeds_command_length_limit(command, self.max_command_length) {
-            // Testfall 11: bewusst VOR jedem Parsing/Blacklist-Scan geprüft,
-            // damit extrem lange Payloads gar nicht erst vollständig
-            // analysiert werden müssen.
-            return EvaluationTrace {
-                decision: Decision::Confirm {
-                    reason: format!(
-                        "Kommando überschreitet Längenlimit von {} Bytes",
-                        self.max_command_length
-                    ),
-                    code: FILTER_COMMAND_TOO_LONG.to_string(),
-                },
-                matched_rule: None,
-                matched_rule_origin: None,
-                matched_hard_blacklist_entry: None,
-                sub_command_traces: Vec::new(),
-                kind: TraceKind::Segment,
-                segment_index: None,
-                checks: Vec::new(),
-            };
-        }
-
         let scope = EffectiveScope::from(ctx);
         let policy = self.store.rules_for(&scope).await;
         let rules_unavailable = policy.unavailable;
@@ -364,6 +347,13 @@ impl<S: PolicyStore> FilterEngine<S> {
             // Fail closed: never let an Allow rule (from the store or from
             // candidates) decide while the rule set is incomplete.
             rules.retain(|r| r.action != RuleAction::Allow);
+        }
+        if exceeds_command_length_limit(command, self.max_command_length) {
+            // Testfall 11: bewusst VOR jedem Parsing geprüft, damit extrem
+            // lange Payloads gar nicht erst vollständig analysiert werden
+            // müssen. Deny-Regeln und Hard-Blacklist sehen trotzdem die
+            // Teilstücke, s. `fragments::evaluate_overlong_explained`.
+            return self.evaluate_overlong_explained(command, &rules);
         }
         let mut trace = self.evaluate_parsed_explained(command, &rules, 0);
         if rules_unavailable {
@@ -467,73 +457,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                 checks: Vec::new(),
             },
             ParseResult::Ambiguous { reason } => {
-                let baseline = Decision::Confirm {
-                    reason,
-                    code: FILTER_PARSE_AMBIGUOUS.to_string(),
-                };
-                // Unabhängiger Review-Pass (Spec 0002, Abschnitt 4.6, letzter
-                // Satz): ein Nutzer-`Deny`/die Hard-Blacklist muss auch
-                // greifen, wenn das eigentliche Kommando hinter einem
-                // `bash -c "..."`/`python3 -c "..."`-Wrapper steckt, statt
-                // dass der ganze Aufruf blind bei `Confirm` landet und die
-                // Deny-Regel dadurch faktisch umgangen wird. Rekursion wie
-                // bei Command-Substitution (`sub_command_traces` unten) —
-                // kombiniert wird nur zum jeweils strengeren Ergebnis, der
-                // Ambiguous-Baseline von mindestens `Confirm` wird also nie
-                // unterschritten, nur ggf. auf `Deny` verschärft.
-                //
-                // Issue #53 (ADR 0128): the same for the code a shell reads
-                // from a here-string (`bash <<< "..."`). The recursion
-                // counts towards the depth cap like the `-c` path.
-                let inner_traces: Vec<EvaluationTrace> =
-                    parser::extract_shell_c_style_codes(command)
-                        .into_iter()
-                        .chain(
-                            parser::extract_here_string_codes(command)
-                                .into_iter()
-                                .filter(|code| !code.trim().is_empty()),
-                        )
-                        .map(|code| {
-                            as_kind(
-                                self.evaluate_parsed_explained(&code, rules, depth + 1),
-                                TraceKind::EmbeddedCode,
-                            )
-                        })
-                        .collect();
-                let decision = inner_traces
-                    .iter()
-                    .map(|trace| trace.decision.clone())
-                    .fold(baseline.clone(), combine);
-                // The trace that decided the outcome supplies the matched
-                // rule (the first one with the strictest decision).
-                let deciding = inner_traces
-                    .iter()
-                    .find(|trace| trace.decision == decision)
-                    .or(inner_traces.first());
-                match deciding {
-                    Some(inner_trace) => EvaluationTrace {
-                        decision,
-                        matched_rule: inner_trace.matched_rule.clone(),
-                        matched_rule_origin: inner_trace.matched_rule_origin,
-                        matched_hard_blacklist_entry: inner_trace
-                            .matched_hard_blacklist_entry
-                            .clone(),
-                        sub_command_traces: inner_traces.to_vec(),
-                        kind: TraceKind::Segment,
-                        segment_index: None,
-                        checks: vec![FILTER_PARSE_AMBIGUOUS.to_string()],
-                    },
-                    None => EvaluationTrace {
-                        decision: baseline,
-                        matched_rule: None,
-                        matched_rule_origin: None,
-                        matched_hard_blacklist_entry: None,
-                        sub_command_traces: Vec::new(),
-                        kind: TraceKind::Segment,
-                        segment_index: None,
-                        checks: vec![FILTER_PARSE_AMBIGUOUS.to_string()],
-                    },
-                }
+                self.evaluate_ambiguous_explained(command, reason, rules, depth)
             }
             ParseResult::Segments(segments) if segments.len() == 1 => {
                 let mut trace = self.evaluate_segment_explained(&segments[0], rules, depth);
@@ -585,9 +509,9 @@ impl<S: PolicyStore> FilterEngine<S> {
         // Elevated-Wissen stattdessen ins Matching einfließt.
         let (_elevated, stripped) = parser::detect_elevation(&normalized);
 
-        let (original_literal, inner_contents) = parser::strip_substitutions(raw_segment);
+        let (raw_literal, inner_contents) = parser::strip_substitutions(raw_segment);
         let (stripped_literal, _) = parser::strip_substitutions(&stripped);
-        let original_literal = parser::normalize_whitespace(&original_literal);
+        let original_literal = parser::normalize_whitespace(&raw_literal);
         let stripped_literal = parser::normalize_whitespace(&stripped_literal);
 
         // Zusätzlich zum Original- und Sudo-befreiten Text (Dual-Text-
@@ -599,10 +523,10 @@ impl<S: PolicyStore> FilterEngine<S> {
         // `sudo -u root rm -rf /` oder `"rm" -rf /` die Blacklist komplett,
         // obwohl Abschnitt 3.1 sie ausdrücklich "unabhängig von
         // Nutzerregeln" verlangt (unabhängiger Review-Pass, Spec 0002).
-        let resolved_literal = parser::resolve_effective_command(&original_literal);
+        let resolved_forms = parser::resolved_segment_forms(&original_literal, raw_segment);
         let matched_hard_blacklist_entry = blacklist::matching_entry(&original_literal)
             .or_else(|| blacklist::matching_entry(&stripped_literal))
-            .or_else(|| blacklist::matching_entry(&resolved_literal));
+            .or_else(|| blacklist::first_matching_entry(&resolved_forms));
         let blacklist_decision = if matched_hard_blacklist_entry.is_some() {
             Decision::Confirm {
                 reason: "Hard-Blacklist: potenziell gefährliches Kommando".to_string(),
@@ -627,12 +551,8 @@ impl<S: PolicyStore> FilterEngine<S> {
                 Decision::AutoExec
             };
 
-        let (rule_decision, matched_rule, matched_rule_origin) = evaluate_rules_explained(
-            rules,
-            &original_literal,
-            &stripped_literal,
-            &resolved_literal,
-        );
+        let (rule_decision, matched_rule, matched_rule_origin) =
+            evaluate_rules_explained(rules, &original_literal, &stripped_literal, &resolved_forms);
 
         let mut sub_command_traces: Vec<EvaluationTrace> = inner_contents
             .into_iter()
@@ -653,12 +573,18 @@ impl<S: PolicyStore> FilterEngine<S> {
         // only adds a `Confirm` floor (or a stricter inner result) via
         // `combine`; none of them can lower the decision.
         let mut opaque_reasons: Vec<&'static str> = Vec::new();
-        let mut eval_trace: Option<EvaluationTrace> = None;
+        let mut eval_traces: Vec<EvaluationTrace> = Vec::new();
         if let Some(reason) = parser::opaque_command_word_reason(&original_literal) {
             opaque_reasons.push(reason);
         }
+        if parser::prefix_option_expands(raw_segment) {
+            opaque_reasons.push(
+                "Option von sudo/doas oder einem Wrapper enthält eine Expansion; \
+                 welches Kommando folgt, hängt von ihrem Wert ab",
+            );
+        }
         let mut code_traces: Vec<EvaluationTrace> = Vec::new();
-        match parser::program_source(&original_literal) {
+        match parser::program_source_in_forms(&original_literal, &resolved_forms) {
             Some(parser::ProgramSource::Stdin) => opaque_reasons.push(
                 "Shell/Interpreter liest sein Programm von der Standardeingabe \
                  (z. B. `... | sh`), der Inhalt ist nicht prüfbar",
@@ -687,25 +613,82 @@ impl<S: PolicyStore> FilterEngine<S> {
             }
             Some(parser::ProgramSource::Operand) | None => {}
         }
-        if let Some(code) = parser::eval_code(&original_literal) {
+        // `watch …`, `su -c …`, `find -exec …`, `ssh host …` and the like:
+        // the command line they run is evaluated as a command of its own,
+        // see `command_runners::covered_by_call` for its rule decision. The
+        // literal keeps assignments in front (`GIT_SSH_COMMAND=… git`).
+        let runner_forms = [std::slice::from_ref(&original_literal), &resolved_forms].concat();
+        let runner = command_runners::runner_commands(&runner_forms);
+        opaque_reasons.extend(runner.unsure);
+        let runner_traces: Vec<EvaluationTrace> = runner
+            .codes
+            .iter()
+            .map(|code| {
+                as_kind(
+                    self.evaluate_parsed_explained(code, rules, depth + 1),
+                    TraceKind::EmbeddedCode,
+                )
+            })
+            .collect();
+        // Issue #1208: `eval`/`trap`/`alias` code and the commands of a group
+        // are read from the segment with its substitutions, so an option
+        // value that is one (`eval 'sudo -p $(x) rm -rf /'`) does not let the
+        // option take the command as its value. Evaluating that code also
+        // reads it without the substitutions, so `eval` and groups need only
+        // that text: evaluating both again at every level of nested groups
+        // takes quadratic time. A `trap` handler moves by a word when a
+        // substitution before it is empty (`trap $(true) 'reboot' EXIT`), so
+        // `trap`/`alias` code is read from both texts.
+        let raw_text = normalize_blanks(raw_segment);
+        let mut texts = vec![raw_text.as_str()];
+        if raw_text != original_literal {
+            texts.push(&original_literal);
+        }
+        let mut codes = parser::eval_codes(&raw_text);
+        if codes.is_empty() {
+            codes = parser::eval_codes(&original_literal);
+        }
+        let is_eval = !codes.is_empty();
+        codes.retain(|code| !code.trim().is_empty());
+        if is_eval {
             opaque_reasons.push("`eval` führt seine Argumente als Shell-Code aus");
             // Like `bash -c "..."`: the code `eval` runs is evaluated as a
             // command of its own, so a `Deny` rule or the hard blacklist
             // still bites behind it.
-            if !code.trim().is_empty() {
-                eval_trace = Some(as_kind(
+            eval_traces.extend(codes.drain(..).map(|code| {
+                as_kind(
                     self.evaluate_parsed_explained(&code, rules, depth + 1),
                     TraceKind::EmbeddedCode,
-                ));
-            }
+                )
+            }));
+        }
+        // The commands of a subshell or group the segment starts with
+        // (`(docker rm -f prod)`, `{ docker rm -f prod`) are evaluated like
+        // the code of `eval`; the compound syntax already asks for
+        // `Confirm`.
+        if let Some(body) = prefix_words::group_body(&raw_text).or_else(|| group_body(&raw_literal))
+        {
+            code_traces.push(as_kind(
+                self.evaluate_parsed_explained(body, rules, depth + 1),
+                TraceKind::EmbeddedCode,
+            ));
         }
         // Issue #55: `trap` handlers and `alias` values are code that runs
         // later, outside this evaluation (on a signal / at shell exit, or
         // when a later command starts with the alias name). Floor at
         // `Confirm`; where the code could be extracted, evaluate it like
         // `eval`, so a `Deny` rule or the hard blacklist behind it applies.
-        if let Some(deferred) = parser::deferred_code(&original_literal) {
-            opaque_reasons.push(match deferred.kind {
+        let mut deferred_kind = None;
+        for deferred in texts.iter().filter_map(|text| parser::deferred_code(text)) {
+            deferred_kind = Some(deferred.kind);
+            for code in deferred.codes {
+                if !code.trim().is_empty() && !codes.contains(&code) {
+                    codes.push(code);
+                }
+            }
+        }
+        if let Some(kind) = deferred_kind {
+            opaque_reasons.push(match kind {
                 parser::DeferredCodeKind::Trap => {
                     "`trap` hinterlegt Shell-Code, der später ausgeführt wird \
                      (bei einem Signal oder beim Beenden der Shell)"
@@ -715,18 +698,12 @@ impl<S: PolicyStore> FilterEngine<S> {
                      des Alias-Namens ausgeführt wird"
                 }
             });
-            code_traces.extend(
-                deferred
-                    .codes
-                    .iter()
-                    .filter(|code| !code.trim().is_empty())
-                    .map(|code| {
-                        as_kind(
-                            self.evaluate_parsed_explained(code, rules, depth + 1),
-                            TraceKind::EmbeddedCode,
-                        )
-                    }),
-            );
+            code_traces.extend(codes.iter().map(|code| {
+                as_kind(
+                    self.evaluate_parsed_explained(code, rules, depth + 1),
+                    TraceKind::EmbeddedCode,
+                )
+            }));
         }
         // Reporting only (Spec 0002, §4.8): which rule-independent checks
         // forced at least Confirm. Computed from the same facts as the
@@ -751,8 +728,9 @@ impl<S: PolicyStore> FilterEngine<S> {
                 reason: reason.to_string(),
                 code: FILTER_PARSE_AMBIGUOUS.to_string(),
             })
-            .chain(eval_trace.iter().map(|trace| trace.decision.clone()))
+            .chain(eval_traces.iter().map(|trace| trace.decision.clone()))
             .chain(code_traces.iter().map(|trace| trace.decision.clone()))
+            .chain(runner_traces.iter().map(command_runners::covered_by_call))
             .fold(Decision::AutoExec, combine);
         let substitution_decision = if sub_command_traces.is_empty() {
             Decision::AutoExec
@@ -780,8 +758,9 @@ impl<S: PolicyStore> FilterEngine<S> {
             ),
             opaque_decision,
         );
-        sub_command_traces.extend(eval_trace);
+        sub_command_traces.extend(eval_traces);
         sub_command_traces.extend(code_traces);
+        sub_command_traces.extend(runner_traces);
 
         EvaluationTrace {
             decision,
@@ -794,6 +773,23 @@ impl<S: PolicyStore> FilterEngine<S> {
             checks,
         }
     }
+}
+
+/// The command list of the subshell (`( ... )`) or group (`{ ...`, the
+/// closing `}` is a segment of its own) that `literal` starts with: up to
+/// the last closing bracket, or to the end without one. `None` for any
+/// other segment or an empty list.
+fn group_body(literal: &str) -> Option<&str> {
+    let literal = literal.trim();
+    let body = if let Some(rest) = literal.strip_prefix('(') {
+        &rest[..rest.rfind(')').unwrap_or(rest.len())]
+    } else {
+        let rest = literal
+            .strip_prefix('{')
+            .filter(|rest| rest.starts_with(char::is_whitespace))?;
+        &rest[..rest.rfind('}').unwrap_or(rest.len())]
+    };
+    Some(body).filter(|body| !body.trim().is_empty())
 }
 
 /// Re-labels a nested trace (substitution / embedded code); such traces
@@ -928,7 +924,7 @@ fn evaluate_rules_explained(
     rules: &[Rule],
     original: &str,
     stripped: &str,
-    resolved: &str,
+    resolved: &[String],
 ) -> (Decision, Option<RuleId>, Option<RuleOrigin>) {
     for action in [RuleAction::Deny, RuleAction::Confirm, RuleAction::Allow] {
         let mut bucket: Vec<&Rule> = rules.iter().filter(|r| r.action == action).collect();
@@ -960,9 +956,9 @@ fn evaluate_rules_explained(
             let is_match = rule.pattern.matches_for_user_rule(original, &action)
                 || (original != stripped && rule.pattern.matches_for_user_rule(stripped, &action))
                 || (resolved_applies
-                    && original != resolved
-                    && stripped != resolved
-                    && rule.pattern.matches_for_user_rule(resolved, &action));
+                    && resolved
+                        .iter()
+                        .any(|r| rule.pattern.matches_for_user_rule(r, &action)));
             if is_match {
                 let decision = match action {
                     RuleAction::Deny => Decision::Deny {
@@ -1072,7 +1068,7 @@ pub(super) const FILTER_COMMAND_SUBSTITUTION: &str = "FILTER_COMMAND_SUBSTITUTIO
 const FILTER_SUBSTITUTION_TOO_DEEP: &str = "FILTER_SUBSTITUTION_TOO_DEEP";
 const FILTER_RULE_DENY: &str = "FILTER_RULE_DENY";
 const FILTER_RULE_CONFIRM: &str = "FILTER_RULE_CONFIRM";
-const FILTER_NO_RULE_MATCHED: &str = "FILTER_NO_RULE_MATCHED";
+pub(super) const FILTER_NO_RULE_MATCHED: &str = "FILTER_NO_RULE_MATCHED";
 pub(super) const FILTER_RULES_UNAVAILABLE: &str = "FILTER_RULES_UNAVAILABLE";
 
 /// Rangfolge für `merge_codes` — je kleiner, desto vorrangiger. Orientiert
@@ -1395,7 +1391,7 @@ mod mutant_pin_tests {
         let global = scoped_rule("global", Scope::Global, 100);
 
         let pick = |rules: &[Rule]| {
-            evaluate_rules_explained(rules, "ls", "ls", "ls")
+            evaluate_rules_explained(rules, "ls", "ls", &["ls".into()])
                 .1
                 .expect("a rule must match")
                 .0
@@ -1439,13 +1435,15 @@ mod mutant_pin_tests {
             priority: 0,
             origin: RuleOrigin::User,
         }];
-        let (decision, matched, _) = evaluate_rules_explained(&rules, "sudo ls", "ls", "ls");
+        let (decision, matched, _) =
+            evaluate_rules_explained(&rules, "sudo ls", "ls", &["ls".into()]);
         assert!(
             matches!(decision, Decision::Confirm { ref code, .. } if code == FILTER_NO_RULE_MATCHED)
         );
         assert_eq!(matched, None);
         // Counter-check: it does fire when the stripped text matches.
-        let (decision, matched, _) = evaluate_rules_explained(&rules, "sudo rm x", "rm x", "rm x");
+        let (decision, matched, _) =
+            evaluate_rules_explained(&rules, "sudo rm x", "rm x", &["rm x".into()]);
         assert!(matches!(decision, Decision::Deny { .. }));
         assert_eq!(matched, Some(RuleId("deny-rm".to_string())));
     }

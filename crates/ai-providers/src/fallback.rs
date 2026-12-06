@@ -18,7 +18,9 @@ use std::pin::Pin;
 
 use futures::{Stream, StreamExt};
 use serde_json::Value;
-use ssh_manager_core::ai::{ActionSchema, AiEvent, AiProvider, RedactedContext};
+use ssh_manager_core::ai::{
+    ActionSchema, AiEvent, AiProvider, ConfirmationOutcome, RedactedContext,
+};
 use ssh_manager_core::profiles::AiAction;
 
 const ACTION_START: &str = "<!--ACTION-->";
@@ -160,14 +162,25 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
                         st.pending.push_back(end);
                         st.finished = true;
                     }
+                    // An error ends the answer: flush the text received so far
+                    // (markers stripped, never an action — the answer is
+                    // incomplete, Spec 0065 §3), then the error, then stop.
+                    Some(err @ AiEvent::Error(_)) => {
+                        let result = parse_fallback_response(&std::mem::take(&mut st.buffer));
+                        if !result.text.is_empty() {
+                            st.pending.push_back(AiEvent::TextDelta(result.text));
+                        }
+                        st.pending.push_back(err);
+                        st.finished = true;
+                    }
                     Some(other) => st.pending.push_back(other),
                     None => {
                         // Stream ended without a terminal event: forward the
-                        // buffered text as is, never a parsed action.
+                        // buffered text with markers stripped, never an action.
                         st.finished = true;
-                        if !st.buffer.is_empty() {
-                            st.pending
-                                .push_back(AiEvent::TextDelta(std::mem::take(&mut st.buffer)));
+                        let result = parse_fallback_response(&std::mem::take(&mut st.buffer));
+                        if !result.text.is_empty() {
+                            st.pending.push_back(AiEvent::TextDelta(result.text));
                         }
                     }
                 }
@@ -181,6 +194,10 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
 
     fn last_request_id(&self) -> Option<uuid::Uuid> {
         self.inner.last_request_id()
+    }
+
+    fn resolve_confirmation(&self, request_id: &str, outcome: ConfirmationOutcome) {
+        self.inner.resolve_confirmation(request_id, outcome);
     }
 }
 
@@ -359,5 +376,66 @@ mod tests {
         .await;
         assert!(!out.iter().any(|e| matches!(e, AiEvent::ActionProposed(_))));
         assert_eq!(out.last(), Some(&AiEvent::TextTruncated));
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_error_flushes_text_then_error() {
+        let err = AiEvent::Error(ssh_manager_core::ai::AiError::RateLimited);
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta("Sure.".into()),
+            err.clone(),
+            AiEvent::TextDelta("after".into()),
+        ])
+        .await;
+        assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into()), err]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_error_strips_markers_never_proposes() {
+        let err = AiEvent::Error(ssh_manager_core::ai::AiError::RateLimited);
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT.to_string()),
+            err.clone(),
+        ])
+        .await;
+        assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into()), err]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_no_terminal_strips_markers_never_proposes() {
+        let (out, _) = run_fallback(vec![AiEvent::TextDelta(ACTION_TEXT.to_string())]).await;
+        assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into())]);
+    }
+
+    /// Issue #1639: the answer to a provider question must reach the wrapped
+    /// provider, or it would wait for it forever.
+    #[test]
+    fn test_resolve_confirmation_is_forwarded_to_the_wrapped_provider() {
+        use std::sync::{Arc, Mutex};
+
+        struct Recording(Arc<Mutex<Vec<(String, ConfirmationOutcome)>>>);
+        impl AiProvider for Recording {
+            fn send(&self, _c: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>> {
+                Box::pin(futures::stream::empty())
+            }
+            fn resolve_confirmation(&self, request_id: &str, outcome: ConfirmationOutcome) {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((request_id.to_string(), outcome));
+            }
+        }
+
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let wrapped = TextActionFallback::new(Recording(log.clone()));
+        wrapped.resolve_confirmation("r1", ConfirmationOutcome::Chosen("yes".into()));
+        wrapped.resolve_confirmation("r2", ConfirmationOutcome::Cancelled);
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                ("r1".to_string(), ConfirmationOutcome::Chosen("yes".into())),
+                ("r2".to_string(), ConfirmationOutcome::Cancelled),
+            ]
+        );
     }
 }
