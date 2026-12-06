@@ -20,6 +20,9 @@ import {
   onChatDocumentGenerated,
   onChatError,
   onChatInjectionCheck,
+  onChatProviderActivity,
+  onChatProviderConfirmation,
+  onChatProviderConfirmationSettled,
   onChatQuestionAsked,
   onChatQueuedMessagesSent,
   onChatResponseCancelled,
@@ -84,7 +87,7 @@ export function useChatTranscript(
     getChatHistory(sessionId)
       .then((entries) => {
         if (entries.length === 0) return;
-        dispatch({ type: "historyLoaded", entries: entries.map(historyEntryToItem).filter((item) => item !== null) });
+        dispatch({ type: "historyLoaded", entries: entries.map(historyEntryToItem) });
       })
       .catch(() => {
         // Best-effort: start without the old history rather than unusable.
@@ -100,7 +103,7 @@ export function useChatTranscript(
       getChatResync(sessionId)
         .then((resync) => {
           if (cancelled) return;
-          const rebuilt = resync.history.map(historyEntryToItem).filter((item) => item !== null);
+          const rebuilt = resync.history.map(historyEntryToItem);
           const pending = resync.pendingProposal;
           if (pending) {
             rebuilt.push(actionItemFromProposed(pending, optionsRef.current.riskSecondOpinionEnabled));
@@ -205,6 +208,26 @@ export function useChatTranscript(
       }),
       onSession(onChatWebActivity, (e) => {
         dispatch({ type: "webActivity", id: freshId(), activity: e.activity, activityId: e.activityId });
+      }),
+      onSession(onChatProviderActivity, (e) => {
+        dispatch({ type: "providerActivity", activity: e.activity });
+      }),
+      onSession(onChatProviderConfirmation, (e) => {
+        dispatch({
+          type: "providerConfirmationAsked",
+          id: freshId(),
+          requestId: e.requestId,
+          title: e.title,
+          detail: e.detail,
+          options: e.options,
+        });
+      }),
+      onSession(onChatProviderConfirmationSettled, (e) => {
+        dispatch({
+          type: "providerConfirmationSettled",
+          requestId: e.requestId,
+          chosenOptionId: e.chosenOptionId,
+        });
       }),
       onSession(onChatResponseEmpty, () => {
         dispatch({ type: "responseEmpty", id: freshId() });

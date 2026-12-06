@@ -1409,7 +1409,33 @@
     "injectionChecking": "Перевірка виводу …",
     "injectionSuspected": "Попередження: цей вивід схожий на спробу підсунути інструкції.",
     "injectionSuspectedReason": "Причина від ШІ, що перевіряє: {{reason}}",
-    "injectionConfirmReason": "Причина: {{reason}}"
+    "injectionConfirmReason": "Причина: {{reason}}",
+    "providerText": {
+      "showMore": "Показати більше",
+      "showLess": "Показати менше"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Інструмент",
+        "plan": "План",
+        "thought": "Думка",
+        "notice": "Сповіщення"
+      },
+      "status": {
+        "pending": "Очікує",
+        "running": "Виконується",
+        "completed": "Готово",
+        "failed": "Помилка"
+      },
+      "showDetail": "Показати деталі",
+      "hideDetail": "Сховати деталі"
+    },
+    "providerConfirmation": {
+      "heading": "Запитання постачальника ШІ",
+      "notRun": "Ця відповідь нічого не запускає на сервері.",
+      "chosen": "Ви обрали: {{label}}",
+      "cancelled": "Скасовано"
+    }
   },
   "notes": {
     "largeNoteHint": "Ця нотатка дуже велика й у довгих сеансах може бути скорочена для контексту ШІ. Збережена нотатка залишається повною.",

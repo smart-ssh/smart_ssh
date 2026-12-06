@@ -1,4 +1,4 @@
-import type { ActionResultPayload, ActionUserDecision, InjectionCheckState, QuestionOption, WebActivityDto } from "../../api/types";
+import type { ActionResultPayload, ActionUserDecision, InjectionCheckState, QuestionOption, WebActivityDto, ProviderActivityDto, ProviderConfirmationOptionDto } from "../../api/types";
 import { appendLiveOutput, type LiveOutput } from "../../lib/liveOutput";
 import { mergeResyncedItems } from "../../lib/chatResync";
 import type { ChatItem } from "./chatItem";
@@ -37,6 +37,21 @@ export function initialChatTranscriptState(now: number = Date.now()): ChatTransc
     liveOutputs: {},
     injectionChecks: {},
     waitingActions: {},
+  };
+}
+
+type ProviderConfirmationItem = Extract<ChatItem, { type: "providerConfirmation" }>;
+
+function mapProviderConfirmation(
+  state: ChatTranscriptState,
+  requestId: string,
+  update: (item: ProviderConfirmationItem) => ProviderConfirmationItem,
+): ChatTranscriptState {
+  return {
+    ...state,
+    items: state.items.map((it) =>
+      it.type === "providerConfirmation" && it.requestId === requestId ? update(it) : it,
+    ),
   };
 }
 
@@ -79,6 +94,20 @@ export type ChatTranscriptAction =
   | { type: "autoContinuationLimitReached"; id: string; limit: number }
   | { type: "autoContinuationStarted" }
   | { type: "aiBudgetWaiting"; id: string; waitSeconds: number }
+  | { type: "providerActivity"; activity: ProviderActivityDto }
+  | {
+      type: "providerConfirmationAsked";
+      id: string;
+      requestId: string;
+      title: string;
+      detail: string | null;
+      options: ProviderConfirmationOptionDto[];
+    }
+  /** `chosenOptionId: null` = cancelled by the backend. */
+  | { type: "providerConfirmationSettled"; requestId: string; chosenOptionId: string | null }
+  /** The user clicked an option; rolled back by `providerConfirmationAnswerFailed`. */
+  | { type: "providerConfirmationAnswered"; requestId: string; optionId: string }
+  | { type: "providerConfirmationAnswerFailed"; requestId: string }
   | { type: "questionAsked"; id: string; questionId: string; question: string; options: QuestionOption[]; multiSelect: boolean }
   | { type: "documentGenerated"; id: string; title: string; contentMarkdown: string }
   // --- timers (owned by the hook) ---
@@ -278,6 +307,45 @@ export function chatTranscriptReducer(
       return { ...state, autoContinuing: true };
     case "aiBudgetWaiting":
       return append(state, { type: "aiBudgetWaiting", id: action.id, waitSeconds: action.waitSeconds });
+    case "providerActivity": {
+      const item: ChatItem = {
+        type: "providerActivity",
+        id: `provider-activity:${action.activity.id}`,
+        activity: action.activity,
+      };
+      const at = state.items.findIndex((it) => it.id === item.id);
+      if (at < 0) return append(state, item);
+      return { ...state, items: state.items.map((it, i) => (i === at ? item : it)) };
+    }
+    case "providerConfirmationAsked":
+      // The backend ignores a request that reuses the id of an open one.
+      if (state.items.some((it) => it.type === "providerConfirmation" && it.requestId === action.requestId)) {
+        return state;
+      }
+      return append(state, {
+        type: "providerConfirmation",
+        id: action.id,
+        requestId: action.requestId,
+        title: action.title,
+        detail: action.detail,
+        options: action.options,
+        status: "open",
+        chosenOptionId: null,
+      });
+    case "providerConfirmationSettled":
+      return mapProviderConfirmation(state, action.requestId, (item) => ({
+        ...item,
+        status: action.chosenOptionId === null ? "cancelled" : "answered",
+        chosenOptionId: action.chosenOptionId,
+      }));
+    case "providerConfirmationAnswered":
+      return mapProviderConfirmation(state, action.requestId, (item) =>
+        item.status === "open" ? { ...item, status: "answered", chosenOptionId: action.optionId } : item,
+      );
+    case "providerConfirmationAnswerFailed":
+      return mapProviderConfirmation(state, action.requestId, (item) =>
+        item.status === "answered" ? { ...item, status: "open", chosenOptionId: null } : item,
+      );
     case "questionAsked":
       return append(state, {
         type: "question",

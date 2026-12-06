@@ -1397,7 +1397,33 @@
     "injectionChecking": "Comprobando la salida …",
     "injectionSuspected": "Advertencia: esta salida parece un intento de inyectar instrucciones.",
     "injectionSuspectedReason": "Motivo indicado por la IA de comprobación: {{reason}}",
-    "injectionConfirmReason": "Motivo: {{reason}}"
+    "injectionConfirmReason": "Motivo: {{reason}}",
+    "providerText": {
+      "showMore": "Mostrar más",
+      "showLess": "Mostrar menos"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Herramienta",
+        "plan": "Plan",
+        "thought": "Pensamiento",
+        "notice": "Aviso"
+      },
+      "status": {
+        "pending": "En espera",
+        "running": "En curso",
+        "completed": "Hecho",
+        "failed": "Fallido"
+      },
+      "showDetail": "Mostrar detalles",
+      "hideDetail": "Ocultar detalles"
+    },
+    "providerConfirmation": {
+      "heading": "Pregunta del proveedor de IA",
+      "notRun": "Esta respuesta no ejecuta nada en el servidor.",
+      "chosen": "Elegiste: {{label}}",
+      "cancelled": "Cancelado"
+    }
   },
   "notes": {
     "largeNoteHint": "Esta nota es muy grande y puede acortarse para el contexto de la IA en sesiones largas. La nota guardada permanece completa.",
