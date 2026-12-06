@@ -3,7 +3,7 @@
 use ssh_manager_core::ai::{ChatMessage, MessageContent};
 use uuid::Uuid;
 
-use crate::chat_session_store::{ChatSessionStoreError, SqliteChatSessionStore};
+use super::{ChatSessionStoreError, SqliteChatSessionStore};
 
 impl SqliteChatSessionStore {
     /// Issue #1639: replaces the stored provider activity entry with the same

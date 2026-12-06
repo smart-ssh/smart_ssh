@@ -134,11 +134,18 @@ Regeln:
   Strom, wird der Chat oder die Verbindung geschlossen oder ein anderer Anbieter
   gewählt, gilt jede offene Rückfrage als abgebrochen; ihre Anzeige wird
   geschlossen.
+- Kennungen bleiben unverändert (nie gekürzt oder umgeschrieben). Ein
+  Aktivitätshinweis mit leerer, zu langer oder von der Redaktion veränderter
+  Kennung wird verworfen.
 - Eine unbrauchbare Rückfrage (leere oder doppelte Kennungen, keine oder mehr
-  als acht Antworten, eine bereits offene Kennung) wird nicht angezeigt und als
-  abgebrochen beantwortet. Eine Antwort mit unbekannter Kennung wird ignoriert.
-- Nebenaufrufe (Notiz-Vorschlag, Zweitmeinung) zeigen keine Rückfragen; sie
-  gelten als abgebrochen.
+  als acht Antworten) wird nicht angezeigt und als abgebrochen beantwortet.
+  Verwendet eine Rückfrage die Kennung einer noch offenen erneut, wird sie
+  ignoriert: die offene Rückfrage bekommt genau ein Ergebnis. Eine Antwort mit
+  unbekannter Kennung wird ignoriert.
+- Nebenaufrufe (Titel, Zusammenfassung, Notiz-Vorschlag, Zweitmeinung) zeigen
+  keine Rückfragen; sie gelten als abgebrochen.
+- Die Anzeige im Chat folgt mit einer eigenen Änderung; bis dahin werden
+  Hinweise und Rückfragen nur gespeichert bzw. von der Oberfläche übergangen.
 - Die mitgelieferten Anbieter melden keines von beidem; ihr Verhalten bleibt
   unverändert.
 

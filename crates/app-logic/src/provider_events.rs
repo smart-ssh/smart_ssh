@@ -74,8 +74,9 @@ pub fn emit_chat_provider_confirmation(
 pub(crate) struct ChatProviderConfirmationSettledPayload {
     session_id: SessionId,
     request_id: String,
-    /// The chosen option id; `None` when the request was cancelled
-    /// (turn stopped, session closed, stream ended): treated as rejected.
+    /// The chosen option id; `None` when the request was cancelled (turn
+    /// stopped or stream ended): treated as rejected. When the session is
+    /// closed no settled event is sent.
     chosen_option_id: Option<String>,
 }
 

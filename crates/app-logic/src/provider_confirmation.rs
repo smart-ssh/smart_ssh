@@ -33,9 +33,14 @@ pub struct ProviderConfirmations {
 }
 
 impl ProviderConfirmations {
+    /// `true` while a request with this id is open.
+    pub fn is_open(&self, request_id: &str) -> bool {
+        lock_tolerating_poison(&self.open).contains_key(request_id)
+    }
+
     /// Registers an open request. `false` when the id is already open (the
-    /// provider reused it): the new request must be cancelled, the open one
-    /// stays unambiguous.
+    /// provider reused it): the new request is ignored, so the open one gets
+    /// exactly one outcome.
     pub fn register(&self, request: &ProviderConfirmation) -> bool {
         let mut open = lock_tolerating_poison(&self.open);
         if open.contains_key(&request.request_id) {

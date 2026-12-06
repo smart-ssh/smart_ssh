@@ -79,9 +79,9 @@ impl AiProvider for ScriptedProvider {
     }
 
     fn resolve_confirmation(&self, request_id: &str, outcome: ConfirmationOutcome) {
-        self.resolutions
-            .lock()
-            .unwrap()
+        // Tolerates poisoning: a failing assert elsewhere must not turn the
+        // session drop into a panic in a destructor.
+        ssh_manager_core::sync::lock_tolerating_poison(&self.resolutions)
             .push((request_id.to_string(), outcome));
     }
 }
@@ -440,4 +440,155 @@ async fn test_proposed_command_next_to_both_events_still_needs_confirmation() {
     assert!(executed.lock().unwrap().is_empty(), "denied action ran");
     assert_eq!(count(&emitter, "chat-provider-confirmation"), 1);
     assert_eq!(count(&emitter, "chat-provider-activity"), 1);
+}
+
+/// A secret the session knows (`add_secret_values`) must be gone from the
+/// event and the stored entry even when a control character splits it; the
+/// default redactor alone would not know it.
+#[tokio::test]
+async fn test_known_session_secret_split_by_a_control_character_is_redacted() {
+    let provider = MockAiProvider::with_rounds(vec![vec![
+        AiEvent::ProviderActivity(activity(
+            "a1",
+            "pw hunter2-\u{7}session-secret",
+            ProviderActivityStatus::Running,
+        )),
+        AiEvent::Done,
+    ]]);
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    session
+        .redactor
+        .add_secret_values(&[secrecy::SecretString::from(
+            "hunter2-session-secret".to_string(),
+        )]);
+    let emitter = TestEmitter::default();
+
+    run_turn(&session, &emitter).await;
+
+    let shown = emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(n, _)| n == "chat-provider-activity")
+        .unwrap()
+        .1
+        .to_string();
+    assert!(!shown.contains("session-secret"), "{shown}");
+    let history = session.ai.context.lock().await.history.clone();
+    assert!(
+        !format!("{history:?}").contains("session-secret"),
+        "{history:?}"
+    );
+}
+
+#[tokio::test]
+async fn test_activity_with_an_id_the_redactor_changes_is_dropped() {
+    let provider = MockAiProvider::with_rounds(vec![vec![
+        AiEvent::ProviderActivity(activity(
+            PLANTED_KEY,
+            "Reading",
+            ProviderActivityStatus::Running,
+        )),
+        AiEvent::ProviderActivity(activity("", "Reading", ProviderActivityStatus::Running)),
+        AiEvent::ProviderActivity(activity(
+            &"i".repeat(129),
+            "Reading",
+            ProviderActivityStatus::Running,
+        )),
+        AiEvent::Done,
+    ]]);
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    let emitter = TestEmitter::default();
+
+    run_turn(&session, &emitter).await;
+
+    assert_eq!(count(&emitter, "chat-provider-activity"), 0);
+    assert!(session.ai.context.lock().await.history.is_empty());
+}
+
+#[tokio::test]
+async fn test_confirmation_with_nine_options_is_refused_not_cut() {
+    let mut request = confirmation("r1");
+    request.options = (0..9)
+        .map(|i| ConfirmationOption {
+            id: format!("o{i}"),
+            label: "x".to_string(),
+            kind: ConfirmationOptionKind::AllowOnce,
+        })
+        .collect();
+    let (provider, resolutions, _release) = ScriptedProvider::new(
+        vec![AiEvent::ConfirmationRequested(request)],
+        End::StreamEnds,
+    );
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    let emitter = TestEmitter::default();
+
+    tokio::time::timeout(TEN_SECS, run_turn(&session, &emitter))
+        .await
+        .expect("turn ends");
+
+    assert_eq!(count(&emitter, "chat-provider-confirmation"), 0);
+    assert_eq!(
+        *resolutions.lock().unwrap(),
+        vec![("r1".to_string(), ConfirmationOutcome::Cancelled)]
+    );
+}
+
+/// A reused open id is ignored: the provider gets exactly one outcome for it,
+/// the one of the request that is open.
+#[tokio::test]
+async fn test_reused_open_request_id_is_ignored_without_an_outcome() {
+    let (provider, resolutions, _release) = ScriptedProvider::new(vec![], End::Hang);
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    let emitter = TestEmitter::default();
+    let handle = super::super::provider_notices::handle_confirmation;
+    handle(&session, Uuid::new_v4(), &emitter, confirmation("r1"));
+    handle(&session, Uuid::new_v4(), &emitter, confirmation("r1"));
+
+    assert_eq!(count(&emitter, "chat-provider-confirmation"), 1);
+    assert!(resolutions.lock().unwrap().is_empty());
+    assert_eq!(
+        session.answer_provider_confirmation("r1", "yes"),
+        ProviderAnswerResult::Resolved
+    );
+    assert_eq!(
+        *resolutions.lock().unwrap(),
+        vec![(
+            "r1".to_string(),
+            ConfirmationOutcome::Chosen("yes".to_string())
+        )]
+    );
+}
+
+/// Side calls (title, compaction, notes, second opinion) cannot ask the
+/// user: the collector resolves a question as cancelled on the provider.
+#[tokio::test]
+async fn test_side_call_collector_resolves_a_confirmation_as_cancelled() {
+    let (provider, resolutions, _release) = ScriptedProvider::new(
+        vec![
+            AiEvent::TextDelta("hi".to_string()),
+            AiEvent::ConfirmationRequested(confirmation("r1")),
+            AiEvent::Done,
+        ],
+        End::StreamEnds,
+    );
+    let (text, end) = crate::second_opinion::collect_side_call_text(
+        &provider,
+        ssh_manager_core::ai::RedactedContext::for_tests(ssh_manager_core::ai::SessionContext {
+            system_context: String::new(),
+            history: Vec::new(),
+            available_actions: Vec::new(),
+            max_tokens_hint: None,
+        }),
+        |_| std::future::ready(()),
+    )
+    .await;
+
+    assert_eq!(text, "hi");
+    assert!(matches!(end, crate::second_opinion::SideCallEnd::Done));
+    assert_eq!(
+        *resolutions.lock().unwrap(),
+        vec![("r1".to_string(), ConfirmationOutcome::Cancelled)]
+    );
 }

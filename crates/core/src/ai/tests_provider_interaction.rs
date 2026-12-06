@@ -2,6 +2,7 @@
 //! activity is never part of what is sent to a model.
 
 use super::*;
+use crate::ssh::CommandOutput;
 
 const SECRET: &str = "AKIAABCDEFGHIJKLMNOP";
 
@@ -44,10 +45,80 @@ fn activity_sanitized_redacts_and_truncates() {
         detail: Some("d".repeat(10_000)),
         status: ProviderActivityStatus::Running,
     }
-    .sanitized(&redactor);
+    .sanitized(&redactor)
+    .unwrap();
     assert!(!activity.title.contains(SECRET));
     assert!(!activity.title.contains('\u{7}'));
     assert_eq!(activity.detail.unwrap().chars().count(), 4_000);
+}
+
+fn activity_with(id: &str, title: &str) -> ProviderActivity {
+    ProviderActivity {
+        id: id.into(),
+        kind: ProviderActivityKind::Notice,
+        title: title.into(),
+        detail: Some(title.into()),
+        status: ProviderActivityStatus::Running,
+    }
+}
+
+/// A control character inside a secret must not hide it from the redactor
+/// and then be stripped, which would put the secret back together.
+#[test]
+fn control_character_inside_a_secret_does_not_bypass_redaction() {
+    /// Stands in for the session redactor with a known secret.
+    struct KnownSecret(DefaultOutputRedactor);
+    impl OutputRedactor for KnownSecret {
+        fn redact(&self, output: &CommandOutput) -> CommandOutput {
+            self.0.redact(output)
+        }
+        fn redact_text(&self, text: &str) -> String {
+            self.0
+                .redact_text(text)
+                .replace("hunter2-session-secret", "[REDACTED]")
+        }
+    }
+    let redactor = KnownSecret(DefaultOutputRedactor::new());
+    for c in ['\u{7}', '\u{1}', '\r', '\u{7f}'] {
+        let pattern = format!("key AKIAABCD{c}EFGHIJKLMNOP");
+        let known = format!("pw hunter2-{c}session-secret");
+        let a = activity_with("a", &pattern).sanitized(&redactor).unwrap();
+        for t in [&a.title, a.detail.as_ref().unwrap()] {
+            assert!(!t.contains("EFGHIJKLMNOP"), "{c:?}: {t}");
+        }
+        let a = activity_with("a", &known).sanitized(&redactor).unwrap();
+        for t in [&a.title, a.detail.as_ref().unwrap()] {
+            assert!(!t.contains("session-secret"), "{c:?}: {t}");
+        }
+        let mut o = opt("o");
+        o.label = known.clone();
+        let mut c1 = confirmation("r", vec![o]);
+        c1.title = known.clone();
+        c1.detail = Some(known);
+        let c1 = c1.sanitized(&redactor);
+        for t in [&c1.title, c1.detail.as_ref().unwrap(), &c1.options[0].label] {
+            assert!(!t.contains("session-secret"), "{c:?}: {t}");
+        }
+    }
+}
+
+#[test]
+fn activity_with_an_unusable_id_is_dropped_and_ids_stay_verbatim() {
+    let redactor = DefaultOutputRedactor::new();
+    assert!(activity_with("", "t").sanitized(&redactor).is_none());
+    assert!(activity_with(&"x".repeat(129), "t")
+        .sanitized(&redactor)
+        .is_none());
+    assert!(activity_with(SECRET, "t").sanitized(&redactor).is_none());
+    assert!(activity_with("a\u{7}b", "t").sanitized(&redactor).is_none());
+    let long_ok = "y".repeat(128);
+    assert_eq!(
+        activity_with(&long_ok, "t")
+            .sanitized(&redactor)
+            .unwrap()
+            .id,
+        long_ok
+    );
 }
 
 #[test]

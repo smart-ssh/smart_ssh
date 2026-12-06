@@ -24,11 +24,11 @@
 use chrono::Utc;
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
-
-use uuid::Uuid;
-
 use ssh_manager_core::ai::{ChatMessage, MessageContent, Role};
 use ssh_manager_core::shared::ServerId;
+use uuid::Uuid;
+
+mod provider_activity;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatSessionStoreError {
@@ -126,7 +126,7 @@ pub(crate) async fn notify_removed(hook: &RemovalHook, ids: &[Uuid]) {
 /// S. Moduldoc — teilt sich den Pool mit [`crate::SqliteProfileStore`].
 #[derive(Clone)]
 pub struct SqliteChatSessionStore {
-    pub(crate) pool: SqlitePool,
+    pool: SqlitePool,
     removal: RemovalHook,
 }
 

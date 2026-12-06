@@ -8,7 +8,6 @@
 
 mod ai_provider_store;
 mod backup_store;
-mod chat_session_provider_activity;
 mod chat_session_store;
 /// Spec 0101, A9: der produktive `CredentialStore` — Secrets in der
 /// verschlüsselten Datenbank statt im Schlüsselbund.

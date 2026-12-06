@@ -1,4 +1,5 @@
-//! AI-related state of a session: provider, budget, context, summary.
+//! AI-related state of a session: provider, budget, context, summary and
+//! open provider confirmations (cancelled on drop).
 
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -6,7 +7,8 @@ use ssh_manager_core::ai::{AiProvider, SessionContext};
 use tokio::sync::Mutex as AsyncMutex;
 
 /// Issue #871: the AI configuration and conversation state of a session
-/// (provider, rate-limit budget, context, summary, request pacing). Field
+/// (provider, rate-limit budget, context, summary, request pacing, open
+/// provider confirmations, which are cancelled on drop). Field
 /// locks are unchanged: each field keeps its own mutex.
 pub struct AiConfig {
     pub provider: Box<dyn AiProvider>,
@@ -81,6 +83,11 @@ impl Drop for AiConfig {
 }
 
 impl crate::session::Session {
+    /// `true` while a provider confirmation with this id is open.
+    pub(crate) fn provider_confirmation_is_open(&self, request_id: &str) -> bool {
+        self.ai.provider_confirmations.is_open(request_id)
+    }
+
     /// Registers an open provider confirmation; `false` when its id is
     /// already open.
     pub(crate) fn register_provider_confirmation(
@@ -102,8 +109,9 @@ impl crate::session::Session {
             .answer(&*self.ai.provider, request_id, option_id)
     }
 
-    /// Resolves a request that is never shown (malformed, reused id, side
-    /// call without a chat) as cancelled.
+    /// Resolves a request that is never shown (malformed, side call without a
+    /// chat) as cancelled. Not for a reused open id: that outcome belongs to
+    /// the open request.
     pub(crate) fn refuse_provider_confirmation(
         &self,
         request: &ssh_manager_core::ai::ProviderConfirmation,

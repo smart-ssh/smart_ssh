@@ -29,7 +29,10 @@ pub(super) async fn handle_activity(
     emitter: &dyn EventEmitter,
     activity: ProviderActivity,
 ) {
-    let activity = activity.sanitized(session.redactor.as_ref());
+    let Some(activity) = activity.sanitized(session.redactor.as_ref()) else {
+        tracing::warn!("provider activity dropped: empty, over-long or redacted id");
+        return;
+    };
     emit_chat_provider_activity(emitter, session_id, ProviderActivityDto::from(&activity));
     let message = ChatMessage {
         role: Role::Assistant,
@@ -83,21 +86,29 @@ async fn persist_update(session: &Session, message: &ChatMessage) {
 }
 
 /// Shows the confirmation to the user and remembers it as open. A malformed
-/// request or a reused id is refused right away (resolved as cancelled), so
-/// the provider is never left waiting.
+/// request is refused right away (resolved as cancelled), so the provider is
+/// never left waiting. A request that reuses the id of an open one is logged
+/// and ignored without an outcome: the open request's eventual outcome is the
+/// one answer for that id.
 pub(super) fn handle_confirmation(
     session: &Session,
     session_id: SessionId,
     emitter: &dyn EventEmitter,
     request: ProviderConfirmation,
 ) {
-    let request = request.sanitized(session.redactor.as_ref());
-    if !request.is_well_formed() || !session.register_provider_confirmation(&request) {
-        tracing::warn!("provider confirmation refused: malformed or duplicate request id");
+    if session.provider_confirmation_is_open(&request.request_id) {
+        tracing::warn!("provider confirmation ignored: request id is already open");
+        return;
+    }
+    if !request.is_well_formed() {
+        tracing::warn!("provider confirmation refused: malformed request");
         session.refuse_provider_confirmation(&request);
         return;
     }
-    emit_chat_provider_confirmation(emitter, session_id, &request);
+    let request = request.sanitized(session.redactor.as_ref());
+    if session.register_provider_confirmation(&request) {
+        emit_chat_provider_confirmation(emitter, session_id, &request);
+    }
 }
 
 /// Resolves every open provider confirmation as cancelled when the turn's

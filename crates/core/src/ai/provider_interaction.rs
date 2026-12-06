@@ -14,10 +14,11 @@ use super::redactor::OutputRedactor;
 pub const PROVIDER_TITLE_MAX_CHARS: usize = 200;
 /// Maximum length (characters) of an activity or confirmation detail text.
 pub const PROVIDER_DETAIL_MAX_CHARS: usize = 4_000;
-/// Maximum length (characters) of ids and option labels.
+/// Maximum length (characters) of activity and confirmation ids.
 pub const PROVIDER_ID_MAX_CHARS: usize = 128;
+/// Maximum length (characters) of a confirmation option label.
 pub const PROVIDER_OPTION_LABEL_MAX_CHARS: usize = 120;
-/// Options beyond this count are dropped.
+/// A confirmation with more options is malformed and refused (never cut).
 pub const PROVIDER_MAX_OPTIONS: usize = 8;
 
 /// Closed list of activity kinds.
@@ -86,46 +87,61 @@ pub enum ConfirmationOutcome {
     Cancelled,
 }
 
-fn limit(text: &str, max: usize) -> String {
+/// Strips control characters first, then redacts, then truncates: stripping
+/// after redaction would join a secret that a control character split, and
+/// truncating before it would leave half a secret that no pattern matches.
+fn redact_limit(text: &str, max: usize, redactor: &dyn OutputRedactor) -> String {
     let stripped: String = text
         .chars()
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
         .collect();
-    if stripped.chars().count() <= max {
-        stripped
+    let redacted = redactor.redact_text(&stripped);
+    if redacted.chars().count() <= max {
+        redacted
     } else {
-        let mut cut: String = stripped.chars().take(max.saturating_sub(1)).collect();
+        let mut cut: String = redacted.chars().take(max.saturating_sub(1)).collect();
         cut.push('…');
         cut
     }
 }
 
-/// Redacts first, then truncates, so a secret cut in half by the limit is
-/// never left partly visible.
-fn redact_limit(text: &str, max: usize, redactor: &dyn OutputRedactor) -> String {
-    limit(&redactor.redact_text(text), max)
+/// `true` when `id` can be used verbatim as a match key: not empty, not
+/// over-long, free of control characters and untouched by the redactor.
+/// Ids are never truncated or rewritten (a provider matches by them).
+fn id_usable(id: &str, redactor: &dyn OutputRedactor) -> bool {
+    !id.is_empty()
+        && id.chars().count() <= PROVIDER_ID_MAX_CHARS
+        && !id.chars().any(char::is_control)
+        && redactor.redact_text(id) == id
 }
 
 impl ProviderActivity {
-    /// Redacts and length-limits every text field (untrusted, Spec 0039).
-    pub fn sanitized(self, redactor: &dyn OutputRedactor) -> Self {
-        Self {
-            id: limit(&self.id, PROVIDER_ID_MAX_CHARS),
+    /// Redacts and length-limits the text fields (untrusted, Spec 0039).
+    /// `None` when the id is empty, over-long or changed by the redactor:
+    /// the id stays verbatim or the activity is dropped.
+    pub fn sanitized(self, redactor: &dyn OutputRedactor) -> Option<Self> {
+        if !id_usable(&self.id, redactor) {
+            return None;
+        }
+        Some(Self {
+            id: self.id,
             kind: self.kind,
             title: redact_limit(&self.title, PROVIDER_TITLE_MAX_CHARS, redactor),
             detail: self
                 .detail
                 .map(|d| redact_limit(&d, PROVIDER_DETAIL_MAX_CHARS, redactor)),
             status: self.status,
-        }
+        })
     }
 }
 
 impl ProviderConfirmation {
-    /// `true` when the ids can be shown and answered verbatim: ids are never
-    /// truncated (the provider matches the answer by them), so an over-long or
-    /// empty id, a duplicate option id or an empty option list makes the
-    /// request unusable and it is resolved as cancelled instead.
+    /// `true` when the request can be shown and answered verbatim: ids are
+    /// never truncated (the provider matches the answer by them) and options
+    /// are never cut, so an over-long or empty id, a duplicate option id, an
+    /// empty option list or more than [`PROVIDER_MAX_OPTIONS`] options makes
+    /// the request unusable. Check this on the raw request, before
+    /// [`Self::sanitized`].
     pub fn is_well_formed(&self) -> bool {
         let id_ok = |id: &str| !id.is_empty() && id.chars().count() <= PROVIDER_ID_MAX_CHARS;
         id_ok(&self.request_id)
@@ -151,7 +167,6 @@ impl ProviderConfirmation {
             options: self
                 .options
                 .into_iter()
-                .take(PROVIDER_MAX_OPTIONS)
                 .map(|o| ConfirmationOption {
                     id: o.id,
                     label: redact_limit(&o.label, PROVIDER_OPTION_LABEL_MAX_CHARS, redactor),
