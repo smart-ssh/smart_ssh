@@ -41,10 +41,11 @@ pub const THROTTLE_REMAINING_RATIO: f64 = 0.15;
 /// unbegrenztes Hängen"): fehlt der Reset-Zeitpunkt aus den Headern oder
 /// ist er unsinnig (z. B. unparsbar, in der Vergangenheit), wird höchstens
 /// so lange gewartet — danach übernimmt das bestehende reaktive Retry
-/// (Spec 0051, `crate::retry`) als Sicherheitsnetz. Bewusst identisch zu
-/// [`crate::sse::SSE_INACTIVITY_TIMEOUT`] gewählt: dieselbe Größenordnung,
-/// mit der die App an anderer Stelle bereits "lange genug, aber nicht
-/// ewig" für einen KI-Provider-bezogenen Wartevorgang definiert.
+/// (Spec 0051, `crate::retry`) als Sicherheitsnetz. Bewusst
+/// in der Größenordnung von [`crate::sse::SSE_INACTIVITY_TIMEOUT`] (120 s)
+/// gewählt, aber kürzer: die App definiert damit an anderer Stelle bereits
+/// "lange genug, aber nicht ewig" für einen KI-Provider-bezogenen
+/// Wartevorgang.
 pub const MAX_PROACTIVE_WAIT: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Clone, Copy, Default)]

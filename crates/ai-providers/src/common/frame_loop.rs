@@ -31,8 +31,9 @@ pub(crate) trait FrameHandler {
     type Event: From<AiEvent> + Send + 'static;
 
     /// Feeds one frame; returns the events it produced. If the frame was
-    /// terminal, the handler has finalised itself (for the non-abrupt case)
-    /// and [`FrameHandler::is_finished`] returns `true` afterwards.
+    /// terminal, the handler has finalised itself (for a terminal frame) or,
+    /// for a terminal in-stream error, has dropped its pending tool calls;
+    /// [`FrameHandler::is_finished`] returns `true` afterwards.
     fn on_frame(&mut self, frame: &SseFrame) -> Vec<Self::Event>;
 
     /// `true` once a terminal frame (or a terminal in-stream error) was seen.

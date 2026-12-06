@@ -50,7 +50,7 @@ pub(crate) fn message_content_text(content: &MessageContent) -> String {
 /// Spec 0021, section 3: no `security_notice` is needed, unlike in
 /// [`format_command_result`] — neither the proposed command (it comes from
 /// the AI's own earlier `ActionProposed`) nor the rejection reason (user
-/// click or own filter-engine rule) originates from a possibly manipulated
+/// click, own filter-engine rule, confirmation timeout or reconnect) originates from a possibly manipulated
 /// remote server.
 pub(crate) fn format_action_rejected(command: &str, reason: &RejectionReason) -> String {
     let reason_text = match reason {

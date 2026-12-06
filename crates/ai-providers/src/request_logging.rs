@@ -568,8 +568,9 @@ pub(crate) fn log_provider_rate_limited_retry(
 /// Die Meldung kann Secrets enthalten: `reqwest::Error`s `Display` hängt bei einem
 /// Verbindungsfehler die Ziel-URL an, und `base_url` ist ein vom Nutzer
 /// editierbares Feld (Spec 0049, Fund 1 trimmt es explizit) — ein Nutzer
-/// könnte dort z. B. `https://user:token@proxy.intern/v1` eintragen. Die
-/// Userinfo entfernt das URL-Muster des Log-Redactors in [`redact_for_debug`];
+/// könnte dort z. B. `https://user:token@proxy.intern/v1` eintragen. Das
+/// URL-Muster des Log-Redactors in [`redact_for_debug`] maskiert das Passwort
+/// einer `user:pass@`-Userinfo (die Userinfo selbst bleibt stehen);
 /// die übergebenen `secrets` (wörtliche eigene Geheimnisse wie der API-Key)
 /// werden wie bei [`log_provider_error_response`] zusätzlich ersetzt.
 ///
