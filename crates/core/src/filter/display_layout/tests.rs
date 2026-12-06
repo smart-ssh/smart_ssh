@@ -250,22 +250,56 @@ proptest! {
             }
             if cmd.contains("${") {
                 // Parameter expansions add extra views (their text read as
-                // code) to the engine's list: drop exactly those, then the
-                // remaining segments must equal the display's pieces.
+                // code) to the engine's list. Match the display's pieces
+                // against the engine's segments; every segment left over must
+                // come from inside a `${...}`, otherwise the display missed a
+                // top-level segment.
                 let mut rest = from_lines.clone();
-                let mut matched = Vec::new();
+                let mut unmatched = Vec::new();
                 for seg in &engine {
                     if let Some(i) = rest.iter().position(|p| p == seg) {
-                        matched.push(rest.remove(i));
+                        rest.remove(i);
+                    } else {
+                        unmatched.push(seg.clone());
                     }
                 }
                 prop_assert!(rest.is_empty(), "display pieces not in engine: {rest:?}");
-                prop_assert_eq!(matched.len(), from_lines.len());
+                for seg in &unmatched {
+                    prop_assert!(
+                        lies_in_parameter_expansion(&cmd, seg),
+                        "engine segment {seg:?} of {cmd:?} is neither displayed nor inside a `${{...}}`"
+                    );
+                }
                 return Ok(());
             }
             prop_assert_eq!(from_lines, engine);
         }
     }
+}
+
+/// Whether the engine segment `seg` of `cmd` is a parameter-expansion view:
+/// it occurs in the lexer's text (comments stripped or read as code) so that
+/// it covers a char inside a `${...}` (top level only when parameter
+/// expansions are read as code).
+fn lies_in_parameter_expansion(cmd: &str, seg: &str) -> bool {
+    use crate::filter::shell_lexer::{lex, CommentMode};
+    let seg: Vec<char> = seg.chars().collect();
+    [CommentMode::Strip, CommentMode::AsCode]
+        .into_iter()
+        .filter_map(|mode| lex(cmd, mode))
+        .any(|lexed| {
+            let chars: Vec<char> = lexed.canonical.chars().collect();
+            let inside: Vec<bool> = lexed
+                .top_level
+                .iter()
+                .zip(&lexed.top_level_in_parameters)
+                .map(|(top, in_params)| *in_params && !*top)
+                .collect();
+            (0..chars.len()).any(|start| {
+                chars[start..].starts_with(&seg)
+                    && inside[start..start + seg.len()].iter().any(|b| *b)
+            })
+        })
 }
 
 /// Splits a displayed line at its top-level `|` / `|&` only.
@@ -347,4 +381,35 @@ fn opaque_encodings_are_not_displayed() {
         assert_eq!(display_layout(cmd), None, "{cmd:?}");
     }
     assert!(display_layout("rm -rf /tmp/x; ls").is_some());
+}
+
+/// A `${...}` command: every engine segment is displayed or lies inside the
+/// expansion; a segment the display dropped is neither.
+#[test]
+fn parameter_expansion_commands_keep_every_top_level_segment() {
+    for cmd in [
+        "x=${a}&&ls",
+        "x=${a:-b;c}; ls | wc",
+        "echo ${a} || rm x; ${b}",
+    ] {
+        let lines = display_layout(cmd).expect("layout");
+        let shown: Vec<String> = lines
+            .iter()
+            .flat_map(|l| split_at_top_level_pipes(&l.text))
+            .collect();
+        let engine = split_top_level_segments(cmd).expect("engine splits it");
+        for piece in &shown {
+            assert!(engine.contains(piece), "{cmd:?}: {piece:?} not in engine");
+        }
+        for seg in engine {
+            assert!(
+                shown.contains(&seg) || lies_in_parameter_expansion(cmd, &seg),
+                "{cmd:?}: segment {seg:?} missing from {shown:?}"
+            );
+        }
+    }
+    // Segments a display would drop are not accepted as expansion views.
+    assert!(!lies_in_parameter_expansion("x=${a}&&ls", "ls"));
+    assert!(!lies_in_parameter_expansion("${a}; rm x", "rm x"));
+    assert!(lies_in_parameter_expansion("x=${a:-b;rm x}", "rm x}"));
 }
