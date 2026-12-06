@@ -1345,6 +1345,50 @@ async fn test_backup_failing_on_the_first_write_removes_the_partial_backup() {
     );
 }
 
+/// Issue #1714: an empty source whose probe read fails after the exclusive
+/// create leaves no (empty) backup behind and the target is not written.
+#[tokio::test]
+async fn test_failing_probe_read_of_an_empty_file_removes_the_empty_backup() {
+    let path = "/home/deploy/empty.txt";
+    let sftp = MockSftpSession::new()
+        .with_file(path, Vec::new())
+        .with_read_failure_after(path, 0);
+    let session = session_allowing_all(MockSshTransport::default());
+    let (session, _rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    let calls = sftp.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.starts_with("create_file_exclusive ")),
+        "backup was created: {calls:?}"
+    );
+    assert_eq!(sftp.file_content(path), Some(Vec::new()));
+    assert!(
+        sftp.paths()
+            .iter()
+            .all(|p| !p.contains(".smartssh-backup-")),
+        "{:?}",
+        sftp.paths()
+    );
+}
+
 /// Issue #1714: a failure on a later chunk removes the partial backup.
 #[tokio::test]
 async fn test_backup_failing_on_a_later_chunk_removes_the_partial_backup() {
