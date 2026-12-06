@@ -168,4 +168,6 @@
 | 0162 | Filter parser: shell lexing of escapes, comments and line continuations | Accepted | [0162-filter-shell-lexing-escapes-comments.md](0162-filter-shell-lexing-escapes-comments.md) |
 | 0163 | License change Apache-2.0 → GPL-3.0-only | Accepted | [0163-license-change-gpl-3-0-only.md](0163-license-change-gpl-3-0-only.md) |
 | 0164 | ONNX Runtime license texts are committed, not taken from a crate | Accepted | [0164-onnx-runtime-license-texts-committed.md](0164-onnx-runtime-license-texts-committed.md) |
-| 0165 | AI provider kinds contributed by the embedding application | Accepted | [0165-ai-provider-kinds-from-the-embedding-app.md](0165-ai-provider-kinds-from-the-embedding-app.md) |
+| 0165 | Filter: commands that another program runs | Accepted | [0165-filter-commands-run-by-other-programs.md](0165-filter-commands-run-by-other-programs.md) |
+| 0166 | AI provider kinds contributed by the embedding application | Accepted | [0166-ai-provider-kinds-from-the-embedding-app.md](0166-ai-provider-kinds-from-the-embedding-app.md) |
+| 0169 | Data directory trust check: deliberate decisions | Accepted | [0169-data-directory-trust-check-decisions.md](0169-data-directory-trust-check-decisions.md) |

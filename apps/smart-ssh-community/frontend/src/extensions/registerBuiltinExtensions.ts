@@ -1,7 +1,7 @@
 /** Registriert die bestehenden Settings-Abschnitte über die neue Registry
  * (Spec 0038, Abschnitt 4) — der eine konkrete Migrationsschritt dieses
- * Teils, absichtlich begrenzt auf `AiProviderSettings`s bisher fest
- * verdrahtete `<ChatRetentionSettings />`/`<McpServerSettings />`
+ * Teils, absichtlich begrenzt auf die Kategorien "Sitzungen & Daten"
+ * (`<SessionsAndDataSettings />`) und `<McpServerSettings />`
  * (Spec 0037/0028), ohne den Rest der App umzustrukturieren. Muss vor dem
  * ersten Render von `AiProviderSettings` importiert sein — geschieht als
  * Modul-Nebeneffekt über den Import in `components/AiProviderSettings.tsx`
@@ -9,8 +9,8 @@
  * importierenden Moduls, also auch vor `AiProviderSettings`s erstem
  * Render). */
 
-import { ChatRetentionSettings } from "../components/ChatRetentionSettings";
 import { McpServerSettings } from "../components/McpServerSettings";
+import { SessionsAndDataSettings } from "../components/SessionsAndDataSettings";
 import { registerSettingsSection } from "./registry";
 
 // Spec 0055, Teil 4 (0050-Review-Fund): `label` war hier ursprünglich ein
@@ -25,7 +25,7 @@ registerSettingsSection({
   id: "chat-retention",
   label: "settings.categories.chatRetention",
   icon: "chat",
-  component: ChatRetentionSettings,
+  component: SessionsAndDataSettings,
 });
 registerSettingsSection({
   id: "mcp-server",

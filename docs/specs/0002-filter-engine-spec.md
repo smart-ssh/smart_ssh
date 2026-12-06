@@ -126,6 +126,14 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `Confirm` mit dem Grund „Kommando konnte nicht sicher analysiert
    werden", nie `AutoExec`.
 
+   Deny-Regeln und die Hard-Blacklist gelten auch dann: Das Kommando wird
+   zusätzlich in Stücke getrennt, und jedes Stück wird wie ein
+   Teilkommando geprüft. Das strengere Ergebnis gewinnt: Ergibt ein Stück
+   `Deny`, lautet die Entscheidung `Deny`; ein Hard-Blacklist-Treffer wird
+   gemeldet. Jedes andere Ergebnis eines Stücks lässt das `Confirm`
+   unverändert; ein Allow-Treffer macht ein solches Kommando nie
+   automatisch ausführbar.
+
    Die Zerlegung liest das Kommando so, wie die Shell es liest: Ein
    Backslash außerhalb von Quotes macht das nächste Zeichen zu einem
    gewöhnlichen Zeichen (`\'` öffnet keinen quotierten Bereich, `\;` trennt
@@ -160,6 +168,10 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    ersten `"` oder `)`) und mit seinen Zeilenumbrüchen als Trennern. Eine
    Deny-Regel oder die Hard-Blacklist greift also auch darin.
 
+   Ebenso werden die Kommandos einer Subshell (`( ... )`) oder Gruppe
+   (`{ ...; }`) wie eigene Kommandos geprüft; die Syntax selbst erzwingt
+   weiterhin mindestens `Confirm`.
+
    **Hinterlegter Code** wird genauso behandelt: Ein Kommando, das Code für
    später speichert, erzwingt mindestens `Confirm` mit einem Grund, der
    `trap` bzw. `alias` nennt, auch hinter `command`/`builtin`. Das betrifft
@@ -187,9 +199,45 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Risiko-Einstufung), damit keine Ebene eine schwächere Sicht hat als die
    anderen.
 
+   Hinter `env` und `sudo` zählt jedes Argument mit `=` vor dem Kommando als
+   Zuweisung, auch in Anführungszeichen (`env 'A=1 2' cmd`), wie es die
+   beiden Programme selbst lesen; der Wert von `env -S` wird wie von `env`
+   in weitere Argumente aufgeteilt. Kann eine solche Zuweisung durch
+   Expansion in mehrere Wörter zerfallen (`env A=$x cmd`), ist das
+   Kommandowort unbestimmt: `Confirm`. Ohne `env`/`sudo` ist ein quotiertes
+   `'A=1 2' cmd` für die Shell keine Zuweisung, sondern der Kommandoname
+   selbst; ein Kommandowort mit `=` gilt deshalb ebenfalls als unbestimmt.
+
    `bash -c "..."` und `sh -c "..."` sind ebenfalls Wrapper: Der Inhalt des
    `-c`-Arguments wird als eigenes Kommando geprüft (bei Nicht-Parsebarkeit
    gilt `Confirm`), nicht als undurchsichtiges Argument durchgelassen.
+
+   Dasselbe gilt für Programme, die ein anderes Kommando ausführen:
+   `watch`, `su -c`, `runuser`, `sg`, `systemd-run`, `taskset`, `nsenter`,
+   `chrt`, `unshare`, `setpriv`, `pkexec`, `run0`, `find -exec` (und `-execdir`, `-ok`, `-okdir`), `ssh host …`,
+   `mosh`, `pdsh`, `tmux` (neue Sitzung, Fenster oder Pane, `run-shell`,
+   `if-shell`, `send-keys`), `screen`, `parallel`, `kubectl exec`,
+   `docker`/`podman exec` und `run`, `machinectl shell`, `ansible -a`,
+   `flock -c`, `script -c`, `cmd /C`, `powershell`/`pwsh -Command`, die
+   Befehlseinstellungen von `git -c` (`alias.x='!…'`, `core.sshCommand`, …)
+   sowie Befehle, die Code einer anderen Sprache an `system()` und
+   Vergleichbares übergibt (`awk`, `python -c`, `perl -e`, `lua -e`, …).
+   Das Kommando, das sie ausführen, wird als eigenes Kommando geprüft, auch
+   verschachtelt; Deny-Regeln, Hard-Blacklist und Risiko-Einstufung sehen es
+   wie das nackte Kommando. `find -delete` wird wie `rm -r` auf die
+   Startpfade geprüft. Eine eigene Allow-Regel braucht das ausgeführte
+   Kommando nicht: Wie bei `env` oder `timeout` entscheidet die Regel des
+   Aufrufs, solange keine Deny- oder Confirm-Regel, die Hard-Blacklist oder
+   eine andere Prüfung darin anschlägt (`Allow "watch *"` lässt
+   `watch df -h` laufen, `watch "rm -rf /srv"` aber nicht).
+   Mindestens `Confirm` gilt, wo das ausgeführte Kommando nicht sicher
+   bestimmbar ist: unbekannte Optionen oder Expansionen in Optionswörtern,
+   Kommandos von der Standardeingabe oder aus einer Datei (`… | ssh host`,
+   `… | su -`, `… | sudo -i`, `at`), an eine Sitzung geschickte
+   Tastatureingaben (`tmux send-keys`, `screen -X stuff`), `cmd`- und
+   PowerShell-Kommandozeilen sowie Code anderer Sprachen, der Kommandos
+   starten kann. Der Code von `-EncodedCommand` wird, wo möglich,
+   dekodiert und ebenfalls geprüft.
 
    Dasselbe gilt für Code, den eine Shell aus einem Here-String liest
    (`bash <<< "rm -rf /"`, auch hinter `sudo` oder Wrappern): Er wird als
@@ -200,7 +248,7 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Backtick-Expansion, ein Ziel, das keine von stdin lesende Shell ist),
    bleibt es bei `Confirm`.
 7. **Begrenzungen als Absturzschutz.** Vor dem Zerlegen wird die Länge
-   geprüft (Standardgrenze 4096 Bytes). Gemessen wird in Bytes der
+   geprüft (Standardgrenze 16384 Bytes). Gemessen wird in Bytes der
    UTF-8-Kodierung, nicht in Zeichen: Ein Kommando mit Mehrbyte-Zeichen
    (z. B. „€", 3 Bytes) erreicht das Limit mit weniger Zeichen. Alle
    Konsumenten messen gleich, ein Kommando liegt also entweder für alle
@@ -208,6 +256,17 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    von Command-Substitution (`$(echo $(echo ...))`) ist begrenzt.
    Überschreitung ergibt `Confirm` mit entsprechendem Grund, nie einen
    unbegrenzten Abstieg, der den Prozess per Stack-Überlauf beenden könnte.
+
+   Ein zu langes Kommando wird nicht zerlegt, Deny-Regeln und die
+   Hard-Blacklist gelten aber auch dafür: Seine Stücke werden ohne Zerlegen
+   gegen sie geprüft, und das strengere Ergebnis gewinnt. Leerzeichen und
+   ein Kommentar am Ende, die die Shell nicht ausführt, zählen dabei nicht:
+   Passt das Kommando ohne sie in die Grenze, wird es wie jedes andere
+   ausgewertet, die Entscheidung bleibt aber mindestens `Confirm`. Trifft eine
+   Deny-Regel, lautet die Entscheidung `Deny`; ein Hard-Blacklist-Treffer
+   wird gemeldet; sonst bleibt es bei `Confirm`. Die Risiko-Einstufung
+   bewertet dieselben Stücke, statt ein zu langes Kommando als unauffällig
+   zu melden.
    Die Grenzen gelten für **jeden** Konsumenten der Zerlegung gleichermaßen,
    für die Filter-Engine wie für die Risiko-Einstufung.
 
@@ -237,6 +296,26 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      keine bestehende Regel verändert. So lässt sich zeigen, ob eine neue
      Regel das Kommando automatisch ausführbar machen würde (im Beispiel
      oben bleibt es mit `Allow: wc *` wegen der Umleitung bei `Confirm`).
+
+   - **Anzeige-Layout (nur Anzeige).** Für die lesbare Darstellung eines
+     Kommandos (eine unabhängige Anweisung pro Zeile, z. B. in der
+     Aktionskarte) bietet die Engine eine reine Lesefunktion. Sie teilt den
+     **Originaltext** an denselben Top-Level-Trennern wie die Zerlegung
+     oben (`;`, `&&`, `||`, Hintergrund-`&`, Zeilenumbruch), nicht an `|`/`|&`
+     und nicht am `&` von `&>`, `2>&1`, `>&2`. Jede Zeile ist der
+     unveränderte, getrimmte Ausschnitt des Originals, dazu der Trenner, der
+     ihr folgte (kein Trenner bei Zeilenumbruch und letzter Zeile; ein
+     abschließendes `;`/`&` bleibt erhalten). Nie wird in Quotes, `$(…)`,
+     Backticks, `<(…)` oder `${…}` hineingeteilt. Es gibt kein Layout
+     (`None`), wenn die Zerlegung oben kein Ergebnis liefert (leer, Here-Doc,
+     komplexes `bash -c`, Steuerzeichen, unausgeglichene Quotes/Klammern),
+     wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
+     ungültige `${…}`-Substitution meldet, wenn der kanonische Text vom
+     Original abweicht, wenn ein leeres Teilkommando entstünde (`;;`) oder
+     wenn nur eine Zeile herauskäme. Die Zeilen decken sich mit der Zerlegung
+     der Engine: wird jede Zeile weiter zerlegt, entstehen genau deren
+     Teilkommandos. Das Layout ist reine Anzeige: es fließt in keine
+     Entscheidung ein und ändert weder Regeln noch Auswertung.
 
 ## 5. Auswertungskontext und Auswertung
 
@@ -269,10 +348,10 @@ gegriffen hat (Spec 0009, Abschnitt 4).
 | 5 | `systemctl status nginx` (Tag „production": Deny für `systemctl *`) | Deny | Server und Tag stehen vor Global |
 | 6 | `echo "ls -la"` | wie für `echo *` konfiguriert | der Inhalt von `echo` wird nicht interpretiert |
 | 7 | `sudo apt update` | Confirm, wenn die Regel „sudo → Confirm" aktiv ist | Kennzeichen „erhöhte Rechte" |
-| 8 | Kommando mit verschachtelten oder unklaren Quotes | Confirm | nie AutoExec bei Zweifel |
+| 8 | Kommando mit verschachtelten oder unklaren Quotes | Confirm; Deny, wenn eine Deny-Regel greift | nie AutoExec bei Zweifel, Deny gewinnt |
 | 9 | `ls -la; rm important.txt` (nur `ls` erlaubt) | Confirm | Standard für den unbekannten Teil |
 | 10 | leere oder nur aus Leerraum bestehende Eingabe | Deny | kein sinnvolles Kommando |
-| 11 | Kommando über dem Längenlimit (in Bytes) | Confirm | Schutz vor Verschleierung durch sehr lange Eingaben |
+| 11 | Kommando über dem Längenlimit (in Bytes) | Confirm; Deny, wenn eine Deny-Regel greift | Schutz vor Verschleierung durch sehr lange Eingaben, Deny gewinnt |
 | 12 | zwei widersprüchliche Regeln gleicher Priorität (Allow gegen Confirm, gleicher Geltungsbereich) | Confirm | im Zweifel die strengere Regel |
 
 ## 7. Sicherheitszusagen
@@ -292,6 +371,10 @@ gegriffen hat (Spec 0009, Abschnitt 4).
 
 - Mehrzeilige Skripte und Here-Docs werden nicht im Einzelnen analysiert,
   sondern als Ganzes bestätigt (ADR 0001).
+- Was ein Programm von der Standardeingabe, aus einer Datei oder aus seiner
+  Konfiguration liest, wird nicht im Einzelnen geprüft. Die Kommandozeile
+  für eine entfernte Shell (`ssh host …`) wird nach POSIX-Shell-Regeln
+  gelesen.
 - Die Simulationsansicht („teste diese Regel gegen ein Beispielkommando")
   ist in Spec 0009 beschrieben.
 - Zeitlich befristete Regeln gibt es nicht.

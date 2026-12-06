@@ -305,7 +305,7 @@ fn allow_iptables() -> Vec<Rule> {
 }
 
 /// Issue #110: Das Längenlimit zählt Bytes, nicht Zeichen. Ein Kommando mit
-/// Mehrbyte-Zeichen über 4096 Bytes, aber höchstens 4096 Zeichen, ist für
+/// Mehrbyte-Zeichen über dem Limit in Bytes, aber mit weniger Zeichen, ist für
 /// die Filter-Engine zu lang — auch wenn eine Allow-Regel passt. Vorher zählte
 /// die Engine Zeichen und wertete es normal aus (Allow -> `AutoExec`),
 /// während der Risiko-Klassifizierer es schon nicht mehr einstufte.
@@ -325,9 +325,9 @@ async fn test_multibyte_command_over_byte_limit_forces_confirm_despite_allow() {
     );
 }
 
-/// Issue #110: Grenze bei genau 4096 Bytes (mit Mehrbyte-Zeichen). Bis
+/// Issue #110: Grenze bei genau `DEFAULT_MAX_COMMAND_LENGTH` Bytes (mit Mehrbyte-Zeichen). Bis
 /// einschließlich der Grenze werten Filter-Engine **und** Klassifizierer
-/// normal aus, ein Byte darüber geben beide auf — dieselbe Grenze für beide.
+/// normal aus, ein Byte darüber prüfen beide nur noch naive Teilstücke.
 #[tokio::test]
 async fn test_byte_limit_boundary_is_shared_by_filter_and_classifier() {
     use crate::risk::{RiskLevel, RuleBasedRiskClassifier};
@@ -359,9 +359,9 @@ async fn test_byte_limit_boundary_is_shared_by_filter_and_classifier() {
     );
     let assessment = RuleBasedRiskClassifier.classify(&over_limit);
     assert_eq!(
-        (assessment.server_risk, assessment.data_risk),
-        (RiskLevel::None, RiskLevel::None),
-        "ein Byte über der Grenze stuft der Klassifizierer nicht mehr ein"
+        assessment.server_risk,
+        RiskLevel::Red,
+        "ein Byte über der Grenze stuft der Klassifizierer die Teilstücke ein"
     );
 }
 
@@ -552,21 +552,6 @@ async fn test_t43_substitution_depth_at_cap_parses_normally() {
         }
         other => panic!("erwartete Confirm (Command-Substitution), war: {other:?}"),
     }
-}
-
-#[tokio::test]
-async fn test_sudo_prefix_sets_elevated_flag() {
-    let (elevated, rest) = super::parser::detect_elevation("sudo apt update");
-    assert!(elevated);
-    assert_eq!(rest, "apt update");
-
-    let (elevated_doas, rest_doas) = super::parser::detect_elevation("doas apt update");
-    assert!(elevated_doas);
-    assert_eq!(rest_doas, "apt update");
-
-    let (elevated_none, rest_none) = super::parser::detect_elevation("apt update");
-    assert!(!elevated_none);
-    assert_eq!(rest_none, "apt update");
 }
 
 /// Ergänzt Zeile 2 der Tabelle: die Blacklist lässt sich nicht durch eine
@@ -3172,4 +3157,8 @@ mod non_writing_redirections {
         assert_deny(&eng.evaluate("rm -rf / 2>/dev/null", &ctx("s", &[])).await);
     }
 }
+mod compiled_patterns;
+mod prefix_chains;
+mod subshell_groups;
+mod sudo_options;
 mod unavailable;

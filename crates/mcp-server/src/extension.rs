@@ -565,9 +565,9 @@ impl ExtensionSet {
         pending: &PendingCommand,
     ) -> Option<Task> {
         for ext in &self.extensions {
-            let hook = ext.answer_as_task(ctx.clone(), pending.clone());
+            let hook = contain_panic(ext.answer_as_task(ctx.clone(), pending.clone()));
             match tokio::time::timeout(HOOK_TIMEOUT, hook).await {
-                Ok(Some(answer)) => {
+                Ok(Ok(Some(answer))) => {
                     let id = answer.task.task_id.clone();
                     let mut tasks = lock_tolerating_poison(&self.tasks);
                     let now = tokio::time::Instant::now();
@@ -591,7 +591,11 @@ impl ExtensionSet {
                     );
                     return Some(answer.task);
                 }
-                Ok(None) => {}
+                Ok(Ok(None)) => {}
+                // A panic counts like `None`; the next extension is asked.
+                Ok(Err(HookPanicked)) => {
+                    tracing::warn!(origin = "mcp", "mcp extension panicked in answer_as_task")
+                }
                 Err(_) => tracing::warn!(
                     origin = "mcp",
                     "mcp extension did not answer answer_as_task in time"
@@ -631,8 +635,13 @@ impl ExtensionSet {
         task_id: &str,
     ) -> Option<DetailedTask> {
         let (ext, ctx) = self.task_owner(caller, task_id)?;
-        match tokio::time::timeout(HOOK_TIMEOUT, ext.task_status(ctx, task_id)).await {
-            Ok(status) => status,
+        match tokio::time::timeout(HOOK_TIMEOUT, contain_panic(ext.task_status(ctx, task_id))).await
+        {
+            Ok(Ok(status)) => status,
+            Ok(Err(HookPanicked)) => {
+                tracing::warn!(origin = "mcp", "mcp extension panicked in task_status");
+                None
+            }
             Err(_) => {
                 tracing::warn!(
                     origin = "mcp",
@@ -648,8 +657,13 @@ impl ExtensionSet {
         let Some((ext, ctx)) = self.task_owner(caller, task_id) else {
             return false;
         };
-        match tokio::time::timeout(HOOK_TIMEOUT, ext.cancel_task(ctx, task_id)).await {
-            Ok(found) => found,
+        match tokio::time::timeout(HOOK_TIMEOUT, contain_panic(ext.cancel_task(ctx, task_id))).await
+        {
+            Ok(Ok(found)) => found,
+            Ok(Err(HookPanicked)) => {
+                tracing::warn!(origin = "mcp", "mcp extension panicked in cancel_task");
+                false
+            }
             Err(_) => {
                 tracing::warn!(
                     origin = "mcp",
@@ -813,6 +827,65 @@ mod tests {
         assert_eq!(set.task_count(), 2, "no timer: nothing is swept by itself");
         set.answer_as_task(&ctx, &pending).await.unwrap();
         assert_eq!(set.task_count(), 1);
+    }
+
+    /// Answers a task, then panics in `task_status` and `cancel_task`; a
+    /// second one panics in `answer_as_task`.
+    struct TaskPanicker {
+        panic_answer: bool,
+    }
+    #[async_trait]
+    impl McpExtension for TaskPanicker {
+        async fn answer_as_task(
+            &self,
+            _ctx: McpCallContext,
+            _pending: PendingCommand,
+        ) -> Option<TaskAnswer> {
+            if self.panic_answer {
+                panic!("secret-panic-payload");
+            }
+            Some(TaskAnswer::new(Task::new(
+                "t0",
+                rmcp::model::TaskStatus::Working,
+                "x",
+                "x",
+            )))
+        }
+        async fn task_status(&self, _ctx: McpCallContext, _id: &str) -> Option<DetailedTask> {
+            panic!("secret-panic-payload");
+        }
+        async fn cancel_task(&self, _ctx: McpCallContext, _id: &str) -> bool {
+            panic!("secret-panic-payload");
+        }
+    }
+
+    /// Issue #1659: the three task hooks log a warning with origin `mcp`
+    /// when they panic, and never the panic payload.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_task_hook_panics_log_a_warning_without_payload() {
+        let _guard = crate::test_support::start_recording();
+        let ctx = McpCallContext::new(McpSessionKey::new(None, Some("c")), Some("c".into()))
+            .with_tasks_announced(true);
+        let (_tx, rx) = watch::channel(None);
+        let pending = PendingCommand::new(rx);
+        let set = ExtensionSet::new(vec![Arc::new(TaskPanicker { panic_answer: true })]);
+        assert!(set.answer_as_task(&ctx, &pending).await.is_none());
+        let set = ExtensionSet::new(vec![Arc::new(TaskPanicker {
+            panic_answer: false,
+        })]);
+        let task = set.answer_as_task(&ctx, &pending).await.unwrap();
+        assert!(set.task_status(&ctx, &task.task_id).await.is_none());
+        assert!(!set.cancel_task(&ctx, &task.task_id).await);
+        let lines = crate::test_support::recorded_lines_at_info_or_above();
+        for hook in ["answer_as_task", "task_status", "cancel_task"] {
+            assert!(
+                lines.iter().any(|l| l.contains("\"level\":\"WARN\"")
+                    && l.contains("\"origin\":\"mcp\"")
+                    && l.contains(&format!("panicked in {hook}"))),
+                "{hook}: {lines:?}"
+            );
+        }
+        assert!(!lines.iter().any(|l| l.contains("secret-panic-payload")));
     }
 
     fn approved() -> (ApprovedCommand, watch::Sender<Option<PublishedOutcome>>) {

@@ -112,6 +112,10 @@ struct State {
 struct TaskExt {
     state: Arc<Mutex<State>>,
     answer: bool,
+    /// Issue #1659: the hook panics (after recording the call).
+    panic_answer: bool,
+    panic_status: bool,
+    panic_cancel: bool,
 }
 
 #[async_trait]
@@ -125,6 +129,9 @@ impl McpExtension for TaskExt {
             let mut st = self.state.lock().unwrap();
             st.answered_calls += 1;
             st.answer_ctx.push(ctx);
+        }
+        if self.panic_answer {
+            panic!("secret-panic-payload");
         }
         if !self.answer {
             return None;
@@ -154,6 +161,9 @@ impl McpExtension for TaskExt {
     }
 
     async fn task_status(&self, ctx: McpCallContext, task_id: &str) -> Option<DetailedTask> {
+        if self.panic_status {
+            panic!("secret-panic-payload");
+        }
         let mut st = self.state.lock().unwrap();
         st.status_ctx.push(ctx);
         let task = Task::new(
@@ -173,6 +183,9 @@ impl McpExtension for TaskExt {
     }
 
     async fn cancel_task(&self, _ctx: McpCallContext, task_id: &str) -> bool {
+        if self.panic_cancel {
+            panic!("secret-panic-payload");
+        }
         self.state
             .lock()
             .unwrap()
@@ -187,12 +200,13 @@ type Client = rmcp::service::RunningService<rmcp::RoleClient, ClientConfig>;
 async fn start_server(
     ext: Option<TaskExt>,
 ) -> (mcp_server::McpServerHandle, SocketAddr, Arc<Notify>) {
-    let (handle, addr, finish, _gate) = start_server_with(ext, Duration::from_secs(30)).await;
+    let (handle, addr, finish, _gate) =
+        start_server_with(ext.into_iter().collect(), Duration::from_secs(30)).await;
     (handle, addr, finish)
 }
 
 async fn start_server_with(
-    ext: Option<TaskExt>,
+    exts: Vec<TaskExt>,
     confirm_timeout: Duration,
 ) -> (
     mcp_server::McpServerHandle,
@@ -200,12 +214,12 @@ async fn start_server_with(
     Arc<Notify>,
     Arc<Notify>,
 ) {
-    let (handle, addr, finish, gate, _set) = start_server_set(ext, confirm_timeout).await;
+    let (handle, addr, finish, gate, _set) = start_server_set(exts, confirm_timeout).await;
     (handle, addr, finish, gate)
 }
 
 async fn start_server_set(
-    ext: Option<TaskExt>,
+    exts: Vec<TaskExt>,
     confirm_timeout: Duration,
 ) -> (
     mcp_server::McpServerHandle,
@@ -217,7 +231,7 @@ async fn start_server_set(
     let finish = Arc::new(Notify::new());
     let gate = Arc::new(Notify::new());
     let set = Arc::new(ExtensionSet::new(
-        ext.into_iter()
+        exts.into_iter()
             .map(|e| Arc::new(e) as Arc<dyn McpExtension>)
             .collect(),
     ));
@@ -301,6 +315,9 @@ fn ext(answer: bool) -> (TaskExt, Arc<Mutex<State>>) {
         TaskExt {
             state: state.clone(),
             answer,
+            panic_answer: false,
+            panic_status: false,
+            panic_cancel: false,
         },
         state,
     )
@@ -480,7 +497,7 @@ async fn test_task_id_of_another_client_session_is_not_found() {
 async fn test_task_of_a_closed_session_is_not_found_and_the_extension_is_not_called() {
     let (e, state) = ext(true);
     let (handle, addr, finish, _gate, set) =
-        start_server_set(Some(e), Duration::from_secs(30)).await;
+        start_server_set(vec![e], Duration::from_secs(30)).await;
     let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
     let task = task_of(&client, "run").await;
     client
@@ -533,7 +550,7 @@ async fn test_server_negotiates_2026_07_28_and_the_previous_revision() {
 async fn test_task_is_answered_before_the_decision_and_no_timeout_applies() {
     let (e, state) = ext(true);
     // A very short confirmation timeout: the built-in wait would give up.
-    let (handle, addr, finish, gate) = start_server_with(Some(e), Duration::from_millis(100)).await;
+    let (handle, addr, finish, gate) = start_server_with(vec![e], Duration::from_millis(100)).await;
     let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
     // The backend does not approve until the gate is released, so the task
     // must be returned before any decision exists.
@@ -552,6 +569,93 @@ async fn test_task_is_answered_before_the_decision_and_no_timeout_applies() {
     .unwrap();
     assert_eq!(state.lock().unwrap().decided[&task.task_id], "approved");
     finish.notify_waiters();
+    client.cancel().await.ok();
+    handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn test_panicking_answer_as_task_still_waits_for_core_outcome() {
+    let (mut e, state) = ext(true);
+    e.panic_answer = true;
+    let (handle, addr, finish, gate) = start_server_with(vec![e], Duration::from_secs(30)).await;
+    let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
+    let call = tokio::spawn({
+        let peer = client.peer().clone();
+        async move { peer.call_tool(propose("gated")).await }
+    });
+    // The hook ran (and panicked); the call must still be waiting.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while state.lock().unwrap().answered_calls == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("hook was never entered");
+    assert!(!call.is_finished());
+    gate.notify_one();
+    finish.notify_one();
+    let result = tokio::time::timeout(Duration::from_secs(20), call)
+        .await
+        .expect("call hung")
+        .unwrap()
+        .unwrap();
+    assert_eq!(text(&result), "finished");
+    assert!(!text(&result).contains("secret-panic-payload"));
+    client.cancel().await.ok();
+    handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn test_second_extension_answers_after_first_panics_in_answer_as_task() {
+    let (mut first, _s1) = ext(true);
+    first.panic_answer = true;
+    let (second, s2) = ext(true);
+    let (handle, addr, _finish, _gate) =
+        start_server_with(vec![first, second], Duration::from_secs(30)).await;
+    let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
+    let task = task_of(&client, "run").await;
+    assert_eq!(s2.lock().unwrap().answered_calls, 1);
+    let got = client
+        .get_task(GetTaskParams::new(&task.task_id))
+        .await
+        .unwrap();
+    assert_eq!(got.task.status(), TaskStatus::Working);
+    client.cancel().await.ok();
+    handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn test_panicking_task_status_and_cancel_task_are_not_found_and_session_stays_usable() {
+    let (mut e, _state) = ext(true);
+    e.panic_status = true;
+    e.panic_cancel = true;
+    let (handle, addr, _finish) = start_server(Some(e)).await;
+    let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
+    let task = task_of(&client, "run").await;
+    for err in [
+        client
+            .get_task(GetTaskParams::new(&task.task_id))
+            .await
+            .unwrap_err(),
+        client
+            .cancel_task(CancelTaskParams::new(&task.task_id))
+            .await
+            .unwrap_err(),
+    ] {
+        let rmcp::ServiceError::McpError(data) = &err else {
+            panic!("expected an MCP error, got {err:?}");
+        };
+        // `task_not_found()` is RESOURCE_NOT_FOUND; rmcp reports it as
+        // INVALID_PARAMS to peers negotiating 2026-07-28 (SEP-2164).
+        assert_eq!(data.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        assert_eq!(data.message, "task not found");
+        assert!(!format!("{err:?}").contains("secret-panic-payload"));
+    }
+    // The session is still usable: a built-in tool call on the same client works.
+    let second = tokio::time::timeout(Duration::from_secs(20), task_of(&client, "run"))
+        .await
+        .expect("built-in call hung");
+    assert!(!second.task_id.is_empty());
     client.cancel().await.ok();
     handle.shutdown().await;
 }
