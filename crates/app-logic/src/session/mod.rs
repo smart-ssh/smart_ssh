@@ -39,7 +39,7 @@ use tokio::sync::{mpsc, Mutex as AsyncMutex};
 
 #[cfg(any(test, feature = "test-support"))]
 use ssh_manager_core::ai::AiProvider;
-use ssh_manager_core::ai::{ChatMessage, MessageContent, OutputRedactor};
+use ssh_manager_core::ai::OutputRedactor;
 use ssh_manager_core::filter::{EvalContext, EvaluationTrace, FilterEngine, PolicyStore};
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::{PtySize, SftpSession, SshError, SshTransport};
@@ -49,7 +49,10 @@ use crate::events::{emit_connection_status_changed, ConnectionStatus, EventEmitt
 use crate::state::{ActionId, SessionId};
 
 mod activity_events;
+mod capabilities;
+mod untrusted_history;
 pub use activity_events::{spawn_user_activity_tick, USER_ACTIVITY_INTERVAL};
+pub use untrusted_history::history_contains_untrusted_content;
 mod ai_config;
 mod chat_persistence;
 mod locks;
@@ -144,10 +147,11 @@ pub enum TerminalCommand {
 
 /// Spec 0085, A3: der **normale** SFTP-Kanal einer Sitzung.
 ///
-/// Spec 0020, Abschnitt 3: lazy geöffnet (erst beim ersten
-/// `ReadRemoteFile`/`WriteRemoteFile`/Dateibrowser-Zugriff, s.
-/// [`crate::orchestration::ensure_sftp_open`]), danach für die Dauer der
-/// Session offengehalten statt pro Zugriff neu aufgebaut. `AsyncMutex` wie
+/// Spec 0020, Abschnitt 3: beim Verbinden geöffnet (Issue #1666; nach einem
+/// Reconnect sofort wieder) oder sonst lazy beim ersten
+/// `ReadRemoteFile`/`WriteRemoteFile`/Dateibrowser-Zugriff (s.
+/// [`crate::orchestration::ensure_sftp_open`], nur Subsystem), danach für
+/// die Dauer der Session offengehalten statt pro Zugriff neu aufgebaut. `AsyncMutex` wie
 /// `transport`/`context` (über `.await`-Punkte hinweg gehalten).
 ///
 /// **Eigener Typ mit privatem Inneren, und ein privates Feld an [`Session`]**
@@ -156,7 +160,8 @@ pub enum TerminalCommand {
 /// `app-logic` ihn setzen, ließe sich ein **erhöhter** Kanal hineinschieben —
 /// und KI und MCP liefen erhöht, entgegen Spec 0067 A. Befüllt wird er
 /// deshalb nur hier, aus dem Transport der Sitzung selbst
-/// ([`NormalSftpGuard::install`], einziger Aufrufer `ensure_sftp_open`);
+/// ([`NormalSftpGuard::install`]; Aufrufer: `ensure_sftp_open`, der Connect
+/// und der Reconnect);
 /// nach außen gibt [`Session::lock_sftp`] nur eine Referenz auf das
 /// Trait-Objekt heraus, und die lässt sich nicht ersetzen.
 #[derive(Default)]
@@ -177,7 +182,8 @@ impl NormalSftpGuard<'_> {
     /// am Typ der herausgegebenen Referenz, nicht bloß an der Sichtbarkeit
     /// des Felds.
     ///
-    /// `None`, solange niemand `ensure_sftp_open` aufgerufen hat.
+    /// `None`, solange der Kanal nicht geöffnet ist (Connect, Reconnect oder
+    /// `ensure_sftp_open`).
     pub fn sftp(&mut self) -> Option<&mut (dyn SftpSession + 'static)> {
         self.0.as_deref_mut()
     }
@@ -192,8 +198,8 @@ impl NormalSftpGuard<'_> {
     /// `expect("ensure_sftp_open lief erfolgreich durch")` — sechs Kopien
     /// derselben Invariante, die keiner der Aufrufer selbst garantieren
     /// kann. Garantieren kann sie nur dieser Typ: Befüllt wird der Kanal
-    /// ausschließlich über [`Self::install`], und keine Operation leert ihn
-    /// wieder (s. [`NormalSftpChannel`]). Genau deshalb steht der Hinweis
+    /// ausschließlich über [`Self::install`], und nur der Reconnect leert
+    /// ihn (um ihn gleich neu zu öffnen, s. [`NormalSftpChannel`]). Genau deshalb steht der Hinweis
     /// hier am Typ und nicht am Aufrufer — und genau deshalb endet ein
     /// künftiger Umbau, der den Kanal doch einmal leert, in einem sichtbaren
     /// Aktionsfehler im Chat statt in einem Panic mitten im Chat-Turn.
@@ -213,8 +219,8 @@ impl NormalSftpGuard<'_> {
     }
 
     /// Spec 0085, A3.2: Befüllt den Kanal. `pub(crate)` — nur `app-logic`
-    /// darf das, und dort nur `ensure_sftp_open` aus dem Transport **dieser**
-    /// Sitzung.
+    /// darf das, und dort nur `ensure_sftp_open`, der Connect und der
+    /// Reconnect, aus dem Transport **dieser** Sitzung.
     pub(crate) fn install(&mut self, sftp: Box<dyn SftpSession>) {
         *self.0 = Some(sftp);
     }
@@ -292,7 +298,7 @@ impl Drop for ReconnectClaim<'_> {
 /// **Eigener Typ mit privatem Inneren** statt eines nackten
 /// `AsyncMutex<Box<dyn SshTransport>>`: Der normale SFTP-Kanal einer Sitzung
 /// (s. [`NormalSftpChannel`]) wird aus **diesem** Transport geöffnet
-/// (`ensure_sftp_open`) und danach für die Dauer der Sitzung offengehalten.
+/// (Connect, Reconnect oder `ensure_sftp_open`) und danach für die Dauer der Sitzung offengehalten.
 /// Ließe sich der Transport danach von außen ersetzen oder mit dem einer
 /// anderen Sitzung tauschen, gehörte der schon offene Kanal zu einer
 /// anderen Verbindung als die Sitzung — die Paarung „ein Transport, sein
@@ -595,6 +601,8 @@ pub struct Session {
     /// Issue #544: result of the connect-time `id -u` probe. `Some(true)` =
     /// uid 0, `None` = unknown (probe failed or not run). UI hint only.
     is_root: Option<bool>,
+    /// Issue #1666: what the server offers (shell, exec, SFTP).
+    capabilities: CapabilityState,
     /// Issue #653: uid/gid → name maps, read once per session on first use.
     id_names: tokio::sync::OnceCell<crate::owner_names::IdNames>,
     /// Issue #610: where completed AI requests are reported (observers an
@@ -684,14 +692,15 @@ impl Session {
     }
 
     /// Spec 0085, A3: der einzige Weg, eine `Session` zu bauen. Der normale
-    /// SFTP-Kanal startet immer leer; er wird beim ersten Zugriff aus dem
-    /// Transport **dieser** Sitzung geöffnet (`ensure_sftp_open`).
+    /// SFTP-Kanal startet immer leer; er wird aus dem Transport **dieser**
+    /// Sitzung gefüllt: durch Connect, Reconnect oder `ensure_sftp_open`.
     pub fn new(parts: SessionParts) -> Self {
         Self {
             parts,
             sftp: NormalSftpChannel::default(),
             start_directory: Default::default(),
             is_root: None,
+            capabilities: CapabilityState::new(SessionCapabilities::ASSUMED),
             id_names: tokio::sync::OnceCell::new(),
             usage_reporting: None,
             activity: None,
@@ -826,8 +835,9 @@ impl Session {
     /// Issue #355: replaces transport, normal SFTP channel and redactor of
     /// this session in place. Tab, session id, chat history, AI context,
     /// summary and system context parts stay untouched. The normal SFTP
-    /// channel is emptied (it belonged to the old transport) and reopens
-    /// lazily from the new one. Elevated state lives outside the session
+    /// channel is emptied (it belonged to the old transport) and reopened
+    /// from the new one at once, with the exec fallback of the connect
+    /// (issue #1666). Elevated state lives outside the session
     /// and is dropped by the caller.
     async fn replace_connection(
         &self,
@@ -837,12 +847,15 @@ impl Session {
         sudo_password: Option<secrecy::SecretString>,
     ) {
         *self.sftp.inner.lock().await = None;
+        self.capabilities
+            .set_loss_watch(transport.connection_loss_watch());
         self.transport.replace(transport).await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
         self.safety.sudo_password.replace(sudo_password);
         // Issue #1543: swap and flag under one lock, after the awaits above.
         apply_reconnect_redactor(self, redactor, redaction_incomplete, || {});
+        self.reopen_sftp_after_reconnect().await;
     }
 
     /// Replaces the redactor of the open session (an extension's secret
@@ -1063,57 +1076,12 @@ pub fn reject_pending_confirmation_on_close(
     }
 }
 
-/// Spec 0039, Abschnitt 5: "Bei Session Resume mit vorbelasteter Historie
-/// startet die Sitzung mit `true`." Es gibt aktuell **keinen** Resume-Pfad
-/// (`docs/specs/0034-chat-session-persistence.md` ist noch Entwurf,
-/// `SessionContext.history` startet in `app_shell::commands::connect` immer
-/// mit `Vec::new()`) — diese Funktion ist die dafür vorbereitete Prüfung,
-/// heute aber faktisch immer mit einer leeren Historie aufgerufen.
-///
-/// `MessageContent::CommandResult` zählt IMMER als untrusted-Inhalt: das
-/// darin gehaltene `CommandOutput` wird erst beim tatsächlichen Versand an
-/// den KI-Provider über `ai::fence_untrusted` in `<stdout>`/`<stderr>`-Tags
-/// gepackt (`ai-providers::{anthropic,openai_compatible}::
-/// format_command_result`) — im in-memory `ChatMessage` selbst steht noch
-/// kein Fence-Text, ein reiner String-Scan würde solche Einträge sonst
-/// übersehen. `MessageContent::Text` (SFTP-Dateiinhalt, ggf. künftig
-/// weitere Fälle) wird dagegen bereits VOR dem Push in die Historie
-/// gefenced (s. `orchestration::execute_read_remote_file`), erkennbar am
-/// literalen Tag-Text.
-pub fn history_contains_untrusted_content(history: &[ChatMessage]) -> bool {
-    // Spec 0064 Nachtrag: aus `fence_markers()` abgeleitet statt einer
-    // separat hier gepflegten Tag-Liste — ein hartcodiertes Array hätte
-    // bei der Einführung von `UntrustedKind::RemoteOsInfo` in diesem
-    // Schritt still unvollständig bleiben können (genau die Drift-Gefahr,
-    // vor der `fence_markers()`s eigener Doc-Kommentar warnt). Filtert auf
-    // öffnende Tags (kein `</...>`, kein gemeinsames `<source>`).
-    let open_tags: Vec<String> = ssh_manager_core::ai::fence_markers()
-        .into_iter()
-        .filter(|marker| {
-            marker.starts_with('<') && !marker.starts_with("</") && marker != "<source>"
-        })
-        .collect();
-    history.iter().any(|message| match &message.content {
-        MessageContent::CommandResult { .. } => true,
-        MessageContent::Text(text) => open_tags.iter().any(|tag| text.contains(tag.as_str())),
-        // Kommando/Grund stammen von der KI selbst bzw. der lokalen
-        // Filter-Engine, nie vom Remote-Server (s. `format_action_
-        // rejected`-Doc-Kommentar in `ai-providers`) — keine untrusted
-        // Quelle.
-        MessageContent::ActionRejected { .. } => false,
-        // Issue #162: Inhalt aus dem offenen Web (Spec 0039).
-        MessageContent::WebActivity(_) => true,
-        MessageContent::ProviderActivity(_) => false, // Issue #1639: display only
-        // Issue #504 (ADR 0141, decision 4): every extension part, also
-        // after resume and whatever its source.
-        MessageContent::Extension(_) => true,
-        MessageContent::Sealed(_) => true,
-        // Issue #545: AI-originated text, like an assistant `Text`.
-        MessageContent::Question { .. } => false,
-    })
-}
-
 mod terminal_actor;
+#[cfg(feature = "ts-export")]
+pub(crate) use capabilities::SessionCapabilitiesChangedPayload;
+pub use capabilities::{
+    spawn_capabilities_watch, CapabilityState, SessionCapabilities, ShellCapability,
+};
 pub use terminal_actor::{spawn_terminal_actor, spawn_terminal_actor_with_idle};
 
 /// Issue #353: the one status transition for every way a connection can end

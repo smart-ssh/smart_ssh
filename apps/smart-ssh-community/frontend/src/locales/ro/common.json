@@ -618,6 +618,7 @@
     "SSH_CHANNEL_ERROR": "Eroare de canal",
     "SSH_SHELL_UNAVAILABLE": "Serverul nu oferă un shell interactiv pentru această autentificare.",
     "SSH_EXEC_UNAVAILABLE": "Serverul nu permite rularea de comenzi pentru această autentificare.",
+    "SERVER_NO_USABLE_CHANNEL": "Serverul nu oferă pentru această autentificare nici shell, nici execuția de comenzi, nici transfer de fișiere.",
     "SSH_TIMEOUT": "Serverul nu răspunde. Verificați adresa, portul și firewall-ul, apoi conectați-vă din nou.",
     "SSH_JUMP_HOST_CYCLE": "Lanț ciclic de jump host detectat",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Datele de autentificare nu au putut fi rezolvate",
