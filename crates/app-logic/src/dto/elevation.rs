@@ -92,6 +92,7 @@ pub struct ElevationFailureDto {
     pub detail: Option<String>,
 }
 
+/// Why a privileged (elevated) operation could not be set up or run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]

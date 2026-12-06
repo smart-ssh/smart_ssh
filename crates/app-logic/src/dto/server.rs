@@ -145,14 +145,7 @@ impl ServerDto {
     }
 }
 
-/// Spec 0076, B-3/C-7: der Vorab-Befund über eine Schlüsseldatei.
-///
-/// **Kein Feld für den Schlüssel.** Der Befund entsteht über
-/// [`ssh_manager_core::ssh::KeyFileReader::inspect`], das per Konstruktion
-/// kein Schlüsselmaterial herausgibt (§4.2) — dieses DTO hat deshalb gar
-/// keine Stelle, an der welches hinausgehen könnte (§5.2). Der Pfad ist
-/// ebenfalls nicht enthalten: Das Frontend hat ihn gerade selbst
-/// geschickt.
+/// A stored host key as shown to the user: algorithm and fingerprint only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -163,6 +156,15 @@ pub struct StoredHostKeyDto {
     pub fingerprint: String,
 }
 
+/// Spec 0076, B-3/C-7: der Vorab-Befund über eine Schlüsseldatei.
+///
+/// **Kein Feld für den Schlüssel.** Der Befund entsteht über
+/// [`ssh_manager_core::ssh::KeyFileReader::inspect`], das per Konstruktion
+/// kein Schlüsselmaterial herausgibt (§4.2) — dieses DTO hat deshalb gar
+/// keine Stelle, an der welches hinausgehen könnte (§5.2). Der Pfad ist
+/// ebenfalls nicht enthalten: Das Frontend hat ihn gerade selbst
+/// geschickt.
+///
 /// Befund zu einer Schlüsseldatei für die Oberfläche (Existenz, Rechte,
 /// Gültigkeit, Verschlüsselung).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

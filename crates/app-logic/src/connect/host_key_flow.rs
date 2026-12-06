@@ -233,7 +233,7 @@ pub enum HostKeyWait {
 }
 
 /// Spec 0068, Teil 5b: wartet höchstens `timeout` auf `confirm_host_key`
-/// (analog zum Confirm-Timeout aus Spec 0046). Geht ein Frontend
+/// (analog zum Confirm-Timeout aus Spec 0046, Fund 4). Geht ein Frontend
 /// verloren, hängt `connect()` damit nicht mehr ewig. Beim Zeitablauf wird
 /// nur der Eintrag DIESER Registrierung abgeräumt (`generation`), nie einer,
 /// den ein `connect()`-Retry unter derselben `SessionId` neu angelegt hat.

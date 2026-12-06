@@ -401,9 +401,9 @@ pub async fn open_or_prepare_database(
         };
         // A6 verweigert die Umwandlung eines Symlinks (T20), aber
         // `detect_database_file_state` folgt ihm: Eine Verknüpfung auf ein
-        // **nicht vorhandenes** Ziel ergab *fehlt*, und
-        // `create_if_missing` legte die neue, verschlüsselte Datenbank am
-        // Ziel der Verknüpfung an. Dieselbe Regel
+        // **nicht vorhandenes** Ziel gilt als *fehlt*, und
+        // `create_if_missing` würde die neue, verschlüsselte Datenbank am
+        // Ziel der Verknüpfung anlegen. Dieselbe Regel
         // gilt deshalb für jeden Weg, auf dem eine Datei **angelegt oder
         // umbenannt** wird — also für *fehlt* und *Klartext*.
         //
@@ -690,7 +690,7 @@ fn start_over(
     //
     // `None`, wenn es gar keine Datei zum Umbenennen gibt — das Feld
     // *fehlt* × *ungültig* der Tabelle A3 führt ebenfalls über D3 hierher.
-    // Sonst nannten Bestätigung und Meldung dort
+    // Sonst nennten Bestätigung und Meldung dort
     // einen Dateinamen, den es nicht gibt.
     let plan = plan_start_over_renames(db_path, include_wrapping);
     let renamed_to = plan.main_target_name();
@@ -968,10 +968,11 @@ impl StartOverPlan {
     /// beliebig viel Zeit. `fs::rename` würde ein vorhandenes Ziel
     /// stillschweigend überschreiben; hier bricht es stattdessen ab.
     pub fn execute(&self) -> std::io::Result<()> {
-        // **Erst alle Ziele prüfen, dann umbenennen** (A5): Prüfen und Umbenennen in einer Schleife konnte den Satz
-        // zur Hälfte ausführen — Hauptdatei umbenannt, `-wal` nicht. Der
-        // nächste Start hätte dann *fehlt* gesehen und eine neue Datenbank
-        // direkt neben das fremde `-wal` der alten gelegt. Genau die
+        // **Erst alle Ziele prüfen, dann umbenennen** (A5): Prüfen und Umbenennen in einer
+        // Schleife könnte den Satz zur Hälfte ausführen — Hauptdatei
+        // umbenannt, `-wal` nicht. Der nächste Start sähe dann *fehlt* und
+        // legte eine neue Datenbank direkt neben das fremde `-wal` der alten.
+        // Genau die
         // Angriffsrichtung „alte `-wal` wird auf die neue Datei angewandt".
         for (_, to) in &self.renames {
             if std::fs::symlink_metadata(to).is_ok() {
