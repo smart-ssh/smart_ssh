@@ -333,7 +333,7 @@ pub fn resolve_with(
     if meta.permissions().readonly() {
         return Err(fail("it is read-only".to_owned()));
     }
-    let trust = crate::data_dir_trust::check_data_dir(&dir).map_err(fail)?;
+    let (dir, trust) = crate::data_dir_trust::check_data_dir(&dir).map_err(fail)?;
     Ok(ResolvedDataDir {
         dir,
         source,

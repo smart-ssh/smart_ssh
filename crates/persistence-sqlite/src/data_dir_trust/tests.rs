@@ -174,6 +174,63 @@ mod unix {
         );
     }
 
+    #[test]
+    fn test_link_owner_verdict() {
+        assert!(link_owner_verdict(501, 501).is_ok());
+        assert!(link_owner_verdict(0, 501).is_ok());
+        assert!(link_owner_verdict(502, 501).is_err());
+    }
+
+    #[test]
+    fn test_parent_dir_component_uses_the_resolved_path() {
+        // `open/x/../../safe/data` never leads through `open` once resolved;
+        // the returned path is the resolved one, so `open` cannot be used to
+        // swap `x` afterwards.
+        let tmp = tempfile::tempdir().unwrap();
+        let open_dir = tmp.path().join("open");
+        std::fs::create_dir_all(open_dir.join("x")).unwrap();
+        set_mode(&open_dir, 0o777);
+        let safe = tmp.path().join("safe");
+        std::fs::create_dir(&safe).unwrap();
+        set_mode(&safe, 0o700);
+        let data = open_dir.join("x/../../safe/data");
+        let resolved = resolve_with(Some(data.to_str().unwrap()), None, None, None).unwrap();
+        assert_eq!(
+            resolved.dir,
+            std::fs::canonicalize(&safe).unwrap().join("data")
+        );
+    }
+
+    #[test]
+    fn test_parent_dir_component_behind_a_symlink_checks_the_real_chain() {
+        // `link/..` backs out of the link's *target*, not of the holder.
+        let tmp = tempfile::tempdir().unwrap();
+        let open_dir = tmp.path().join("open");
+        std::fs::create_dir_all(open_dir.join("inner")).unwrap();
+        set_mode(&open_dir, 0o777);
+        let link = tmp.path().join("link");
+        symlink(open_dir.join("inner"), &link).unwrap();
+        let data = link.join("../data");
+        let err = resolve_with(Some(data.to_str().unwrap()), None, None, None).unwrap_err();
+        assert!(
+            err.reason.contains("modified by other users"),
+            "{}",
+            err.reason
+        );
+    }
+
+    #[test]
+    fn test_override_through_a_symlink_returns_the_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let safe = tmp.path().join("safe");
+        std::fs::create_dir(&safe).unwrap();
+        set_mode(&safe, 0o700);
+        let link = tmp.path().join("link");
+        symlink(&safe, &link).unwrap();
+        let resolved = resolve_with(Some(link.to_str().unwrap()), None, None, None).unwrap();
+        assert_eq!(resolved.dir, std::fs::canonicalize(&safe).unwrap());
+    }
+
     fn pointer_error(mode: u32) -> Option<String> {
         let tmp = tempfile::tempdir().unwrap();
         let target = tmp.path().join("data");
