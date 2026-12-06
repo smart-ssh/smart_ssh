@@ -161,7 +161,8 @@ export type ChatItem =
   // dargestellt.
   | { type: "webActivity"; id: string; activity: WebActivityDto; activityId?: string }
   // Issue #1641 (Spec 0006 §5b): an activity notice of the AI provider; the
-  // id is `activity.id`, so a later notice with the same id replaces it.
+  // item id is `provider-activity:<activity.id>`, so a later notice with the
+  // same activity id replaces it.
   | { type: "providerActivity"; id: string; activity: ProviderActivityDto }
   // Issue #1641: a question the AI provider asks. Not an action proposal:
   // answering never runs anything on a server.

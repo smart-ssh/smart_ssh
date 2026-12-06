@@ -8,6 +8,8 @@ import type { ChatActionProposedEvent, ChatHistoryEntryDto } from "../api/types"
 export interface ChatResyncDto {
   history: ChatHistoryEntryDto[];
   pendingProposal: ChatActionProposedEvent | null;
+  /** Request ids of the provider confirmations that are still open. */
+  openProviderRequests: string[];
 }
 
 /** Process-wide counter behind `freshId`. */
@@ -20,7 +22,7 @@ export const freshId = () => `item-${nextId++}`;
 export function historyEntryToItem(entry: ChatHistoryEntryDto): ChatItem {
   switch (entry.type) {
     case "providerActivity":
-      // Issue #1641: same item id as the live event, so the two never double up.
+      // Issue #1641: same item id as the live event, so a live notice replaces the stored one.
       return { type: "providerActivity", id: `provider-activity:${entry.activity.id}`, activity: entry.activity };
     case "text":
       // Issue #1020: an action result is not something the assistant said.

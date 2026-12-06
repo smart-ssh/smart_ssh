@@ -223,4 +223,61 @@ describe("provider confirmation card", () => {
     expect(await screen.findAllByTestId("provider-confirmation")).toHaveLength(1);
     expect(screen.queryByText("Duplicate")).toBeNull();
   });
+
+  it("a request reusing the id of a settled one is shown and does not rewrite the earlier card", async () => {
+    renderChatPanel();
+    await askConfirmation({ title: "First" });
+    await emit(onChatProviderConfirmationSettled as never, {
+      sessionId: "session-1",
+      requestId: "r1",
+      chosenOptionId: "once",
+    });
+    await askConfirmation({ title: "Second" });
+    await waitFor(() => expect(screen.getAllByTestId("provider-confirmation")).toHaveLength(2));
+    await emit(onChatProviderConfirmationSettled as never, {
+      sessionId: "session-1",
+      requestId: "r1",
+      chosenOptionId: null,
+    });
+    await waitFor(() => {
+      const [first, second] = screen.getAllByTestId("provider-confirmation");
+      expect(first).toHaveAttribute("data-status", "answered");
+      expect(second).toHaveAttribute("data-status", "cancelled");
+    });
+  });
+
+  it("a re-sync cancels an open card the backend no longer holds open", async () => {
+    renderChatPanel();
+    await askConfirmation();
+    await screen.findByTestId("provider-confirmation");
+    vi.mocked(getChatResync).mockResolvedValue({
+      history: [],
+      pendingProposal: null,
+      openProviderRequests: [],
+    } as never);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-confirmation")).toHaveAttribute("data-status", "cancelled"),
+    );
+    expect(screen.getByRole("button", { name: "Neuer Chat" })).toBeEnabled();
+  });
+
+  it("a re-sync keeps an open card the backend still holds open", async () => {
+    renderChatPanel();
+    await askConfirmation();
+    await screen.findByTestId("provider-confirmation");
+    vi.mocked(getChatResync).mockClear();
+    vi.mocked(getChatResync).mockResolvedValue({
+      history: [],
+      pendingProposal: null,
+      openProviderRequests: ["r1"],
+    } as never);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(getChatResync).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId("provider-confirmation")).toHaveAttribute("data-status", "open"));
+  });
 });

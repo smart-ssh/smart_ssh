@@ -25,5 +25,6 @@ pub async fn get_chat_resync(
     Ok(ChatResyncDto {
         history: history.into_iter().map(ChatHistoryEntryDto::from).collect(),
         pending_proposal,
+        open_provider_requests: session.open_provider_confirmation_ids(),
     })
 }

@@ -10,13 +10,17 @@ use crate::dto::ChatHistoryEntryDto;
 use crate::session::Session;
 use crate::state::ActionId;
 
-/// History plus the still-waiting confirmation. `pending_proposal` has the
+/// History plus the still-waiting confirmation and open provider requests. `pending_proposal` has the
 /// shape of the `chat-action-proposed` event payload.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatResyncDto {
     pub history: Vec<ChatHistoryEntryDto>,
     pub pending_proposal: Option<serde_json::Value>,
+    /// Request ids of the provider confirmations that are still open. A card
+    /// the webview shows as open but that is missing here was settled while
+    /// events were missed.
+    pub open_provider_requests: Vec<String>,
 }
 
 impl Session {

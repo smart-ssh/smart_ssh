@@ -38,6 +38,13 @@ impl ProviderConfirmations {
         lock_tolerating_poison(&self.open).contains_key(request_id)
     }
 
+    /// Ids of all open requests, sorted for a stable order.
+    pub fn open_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = lock_tolerating_poison(&self.open).keys().cloned().collect();
+        ids.sort();
+        ids
+    }
+
     /// Registers an open request. `false` when the id is already open (the
     /// provider reused it): the new request is ignored, so the open one gets
     /// exactly one outcome.
@@ -107,5 +114,36 @@ impl ProviderConfirmations {
             provider.resolve_confirmation(id, ConfirmationOutcome::Cancelled);
         }
         ids
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ssh_manager_core::ai::{ConfirmationOption, ConfirmationOptionKind};
+
+    fn request(id: &str) -> ProviderConfirmation {
+        ProviderConfirmation {
+            request_id: id.to_string(),
+            title: "Read file?".to_string(),
+            detail: None,
+            options: vec![ConfirmationOption {
+                id: "yes".to_string(),
+                label: "Allow once".to_string(),
+                kind: ConfirmationOptionKind::AllowOnce,
+            }],
+        }
+    }
+
+    #[test]
+    fn open_ids_lists_only_requests_that_are_still_open() {
+        let open = ProviderConfirmations::default();
+        assert!(open.register(&request("b")));
+        assert!(open.register(&request("a")));
+        assert_eq!(open.open_ids(), vec!["a".to_string(), "b".to_string()]);
+        assert!(!open.register(&request("a")), "a reused open id is refused");
+        // The re-sync list must drop a request once it is settled.
+        open.open.lock().unwrap().remove("a");
+        assert_eq!(open.open_ids(), vec!["b".to_string()]);
     }
 }

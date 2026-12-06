@@ -47,12 +47,15 @@ function mapProviderConfirmation(
   requestId: string,
   update: (item: ProviderConfirmationItem) => ProviderConfirmationItem,
 ): ChatTranscriptState {
-  return {
-    ...state,
-    items: state.items.map((it) =>
-      it.type === "providerConfirmation" && it.requestId === requestId ? update(it) : it,
-    ),
-  };
+  // A provider may reuse an id once its request is settled: only the newest
+  // card with the id is live, earlier ones keep their outcome.
+  let at = -1;
+  state.items.forEach((it, i) => {
+    if (it.type === "providerConfirmation" && it.requestId === requestId) at = i;
+  });
+  if (at < 0) return state;
+  const card = state.items[at] as ProviderConfirmationItem;
+  return { ...state, items: state.items.map((it, i) => (i === at ? update(card) : it)) };
 }
 
 type ActionItem = Extract<ChatItem, { type: "action" }>;
@@ -105,9 +108,6 @@ export type ChatTranscriptAction =
     }
   /** `chosenOptionId: null` = cancelled by the backend. */
   | { type: "providerConfirmationSettled"; requestId: string; chosenOptionId: string | null }
-  /** The user clicked an option; rolled back by `providerConfirmationAnswerFailed`. */
-  | { type: "providerConfirmationAnswered"; requestId: string; optionId: string }
-  | { type: "providerConfirmationAnswerFailed"; requestId: string }
   | { type: "questionAsked"; id: string; questionId: string; question: string; options: QuestionOption[]; multiSelect: boolean }
   | { type: "documentGenerated"; id: string; title: string; contentMarkdown: string }
   // --- timers (owned by the hook) ---
@@ -115,7 +115,11 @@ export type ChatTranscriptAction =
   | { type: "retryTick"; now: number }
   // --- local actions ---
   | { type: "historyLoaded"; entries: ChatItem[] }
-  | { type: "resynced"; rebuilt: ChatItem[]; pendingActionId: string | null }
+  /** Request ids of the provider confirmations the backend still holds open. */
+  | { type: "resynced"; rebuilt: ChatItem[]; pendingActionId: string | null; openProviderRequests: string[] }
+  /** The user clicked an option; rolled back by `providerConfirmationAnswerFailed`. */
+  | { type: "providerConfirmationAnswered"; requestId: string; optionId: string }
+  | { type: "providerConfirmationAnswerFailed"; requestId: string }
   | { type: "itemAppended"; item: ChatItem }
   | { type: "itemRemoved"; id: string }
   | { type: "truncatedCleared"; id: string }
@@ -318,8 +322,13 @@ export function chatTranscriptReducer(
       return { ...state, items: state.items.map((it, i) => (i === at ? item : it)) };
     }
     case "providerConfirmationAsked":
-      // The backend ignores a request that reuses the id of an open one.
-      if (state.items.some((it) => it.type === "providerConfirmation" && it.requestId === action.requestId)) {
+      // The backend ignores a request that reuses the id of an open one; a
+      // settled card does not block the id.
+      if (
+        state.items.some(
+          (it) => it.type === "providerConfirmation" && it.requestId === action.requestId && it.status === "open",
+        )
+      ) {
         return state;
       }
       return append(state, {
@@ -370,7 +379,18 @@ export function chatTranscriptReducer(
       if (action.entries.length === 0) return state;
       return { ...state, items: [...action.entries, ...state.items] };
     case "resynced":
-      return { ...state, items: mergeResyncedItems(state.items, action.rebuilt, action.pendingActionId) };
+      return {
+        ...state,
+        // A carried card the backend no longer holds open was settled while
+        // events were missed (an unanswered request counts as rejected).
+        items: mergeResyncedItems(state.items, action.rebuilt, action.pendingActionId).map((it) =>
+          it.type === "providerConfirmation" &&
+          it.status === "open" &&
+          !action.openProviderRequests.includes(it.requestId)
+            ? { ...it, status: "cancelled" as const }
+            : it,
+        ),
+      };
     case "itemAppended":
       return append(state, action.item);
     case "itemRemoved":

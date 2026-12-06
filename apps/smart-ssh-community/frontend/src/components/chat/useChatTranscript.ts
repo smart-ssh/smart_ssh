@@ -108,7 +108,12 @@ export function useChatTranscript(
           if (pending) {
             rebuilt.push(actionItemFromProposed(pending, optionsRef.current.riskSecondOpinionEnabled));
           }
-          dispatch({ type: "resynced", rebuilt, pendingActionId: pending?.actionId ?? null });
+          dispatch({
+            type: "resynced",
+            rebuilt,
+            pendingActionId: pending?.actionId ?? null,
+            openProviderRequests: resync.openProviderRequests,
+          });
         })
         .catch(() => {
           // Best-effort like the initial history load: keep what is shown.
