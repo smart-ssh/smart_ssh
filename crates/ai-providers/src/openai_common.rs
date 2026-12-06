@@ -32,12 +32,11 @@ use ssh_manager_core::ai::AiUsage;
 /// ein selbstgehostetes/lokales Modell hat oft nur ein kleines
 /// Output-Limit).
 ///
-/// **Spec 0080, §8, Klarstellung (2026-09-24, P1 Variante b):** vor
-/// diesem Wert galt hier 4096 (Default 2048) — beobachtet zu knapp für
-/// Reasoning-Modelle an einem Nicht-OpenAI-Endpunkt, deren Denk-Tokens das
-/// Budget aufbrauchen, bevor überhaupt Text entsteht (Spec 0080 §1). Jetzt
-/// 16384 (Default 8192, s. [`openai_compatible_default_max_tokens`]), auf
-/// Basis einer Recherche der Anbieter-Doku: harte Output-Obergrenzen liegen
+/// **Spec 0080, §9 (Klarstellungen):** 16384 (Default 8192, s.
+/// [`openai_compatible_default_max_tokens`]) — ein kleineres Budget wäre für
+/// Reasoning-Modelle an einem Nicht-OpenAI-Endpunkt zu knapp, weil deren
+/// Denk-Tokens das Budget aufbrauchen, bevor überhaupt Text entsteht
+/// (Spec 0080 §1). Der Wert stützt sich auf die Anbieter-Doku: harte Output-Obergrenzen liegen
 /// bei den gängigen Anbietern bei 8192 oder höher. Ein HTTP 400 wegen "über
 /// dem Limit" bleibt möglich (vor allem bei selbst gehosteten Servern mit
 /// kleinem Kontext) — dafür existiert `max_tokens_override`
@@ -48,7 +47,7 @@ use ssh_manager_core::ai::AiUsage;
 /// Rückgabe-Zweig für einen Nicht-OpenAI-`base_url` verwendet. Der unabhängige Unbekannt-Fallback
 /// FÜR die offizielle API (ein Modellname, der zu keinem der bekannten
 /// Muster passt) bleibt [`OPENAI_COMPATIBLE_OFFICIAL_API_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS`]
-/// unverändert bei 4096 — für den lässt Spec 0080 keine Anhebung zu, und
+/// bei 4096 — für den lässt Spec 0080 keine Anhebung zu, und
 /// die offizielle API ist ohnehin die Umgebung, in der ein tatsächlich
 /// zu enges Limit am ehesten dokumentiert (und damit vermeidbar) wäre.
 pub(crate) const OPENAI_COMPATIBLE_NON_OPENAI_ENDPOINT_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS: u32 =
@@ -57,7 +56,7 @@ pub(crate) const OPENAI_COMPATIBLE_NON_OPENAI_ENDPOINT_UNKNOWN_MODEL_MAX_OUTPUT_
 /// Unbekannter Modellname AN DER OFFIZIELLEN OpenAI-API (kein Muster unten
 /// passt) — bewusst eine EIGENE, von
 /// [`OPENAI_COMPATIBLE_NON_OPENAI_ENDPOINT_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS`]
-/// getrennte Konstante (s. deren Doc-Kommentar): Spec 0080 §8 hebt
+/// getrennte Konstante (s. deren Doc-Kommentar): Spec 0080 §9 hebt
 /// ausdrücklich nur den Nicht-OpenAI-Fall an.
 pub(crate) const OPENAI_COMPATIBLE_OFFICIAL_API_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS: u32 = 4_096;
 
@@ -508,9 +507,8 @@ impl OpenAiStreamState {
     /// Stream ohne das `[DONE]`-Literal endete (Verbindungsabbruch) — dann
     /// ist ein ggf. akkumulierter Tool-Call per Definition unvollständig,
     /// UNABHÄNGIG von `finish_reason` (der in diesem Fall oft gar nicht
-    /// mehr ankam). Der Ist-Befund vor diesem Fix: `finalize()` versuchte
-    /// in JEDEM Fall (auch `abrupt`), akkumulierte `tool_calls` zu parsen —
-    /// ganz ohne Rücksicht auf `finish_reason`/den Verbindungszustand.
+    /// mehr ankam). Ein abrupt beendeter Stream liefert daher nie eine Aktion,
+    /// auch wenn die akkumulierten `tool_calls` zufällig parsebar sind.
     pub(crate) fn finalize(&mut self, abrupt: bool) -> Vec<RawEvent> {
         // Spec 0080, A4: eigene, IMMER (auch bei `text_len == 0`) loggende
         // Funktion statt der geteilten `log_text_delta_summary` — die

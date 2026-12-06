@@ -487,8 +487,7 @@ mod tests {
         // Zugriff auf das interne `state`-Feld statt über `record_headers`
         // (das `last_updated` immer auf "jetzt" setzen würde) — nötig, um
         // genau diese Kombination nachzustellen, ohne 2 Minuten echte Zeit
-        // verstreichen zu lassen; die Zweitmeinungs-Falle, die der
-        // Follow-up-Fix (`Counter::last_updated`) schließt, betrifft exakt
+        // verstreichen zu lassen; `Counter::last_updated` deckt exakt
         // den Fall "seit dem Empfang der Header ist keine neuere Antwort
         // mehr verarbeitet worden", s. `test_guard_still_waits_when_a_fresh_
         // response_reports_zero_remaining_without_a_usable_reset` unten für

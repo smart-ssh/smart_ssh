@@ -38,8 +38,8 @@ pub(crate) const MAX_ATTEMPTS: u32 = 4;
 /// erreicht ist.
 ///
 /// Dieselbe Retry-Schleife läuft auch für die inline-awaiteten
-/// Best-Effort-Nebenpfade (Risiko-Zweitmeinung, Einschleusungs-Check, s.
-/// `AiProvider::send`-Aufrufstellen in `app_logic::orchestration`). Mit 20 s
+/// Best-Effort-Nebenpfade (Risiko-Zweitmeinung in `app_logic::second_opinion`,
+/// Einschleusungs-Check in `app_logic::orchestration::action_exec::injection`). Mit 20 s
 /// bleibt das Worst-Case-Fenster für den Nutzer — etwa zwischen
 /// Bestätigungsklick und Ausführung — klein, ohne dem Haupt-Chat-Request
 /// die verlangte Gesamtzeit-Deckelung zu nehmen. Ein providerseitig

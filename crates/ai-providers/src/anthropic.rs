@@ -64,7 +64,7 @@ const ANTHROPIC_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS: u32 = 8192;
 /// verifiziert gegen platform.claude.com/docs (Stand dieser Implementierung,
 /// 2026-09), NICHT aus dem Gedächtnis: aktuelle Generation (Claude Opus 5 /
 /// Sonnet 5 / Fable 5.1 — Modell-IDs `claude-opus-5`/`claude-sonnet-5`/
-/// `claude-fable-5-1`) hat durchweg 128K Max-Output; die 4.x-Generation (u. a. `claude-sonnet-4-5`, `claude-haiku-4-5`, alle
+/// `claude-fable-5-1`) (inkl. `mythos-5`) hat durchweg 128K Max-Output; die 4.x-Generation (u. a. `claude-sonnet-4-5`, `claude-haiku-4-5`, alle
 /// `claude-opus-4-*`) durchweg 64K. Namens-Substring-Match statt exakter
 /// Modell-IDs (wie schon `compaction::model_context_window_tokens`) — ein
 /// zukünftiges Snapshot-Datum am Ende (`claude-haiku-4-5-20251001`) bleibt
@@ -546,9 +546,8 @@ impl AiProvider for AnthropicProvider {
             .as_u64()
             .unwrap_or(u64::from(anthropic_default_max_tokens(&self.model)))
             as u32;
-        // Spec 0065, Teil 1+3: die Retry-Obergrenze ist jetzt das ECHTE
-        // Modell-Maximum (ersetzt den Platzhalter `ANTHROPIC_RETRY_MAX_
-        // TOKENS_CAP` aus Commit 1 dieser Spec) — ein Retry darf nie über
+        // Spec 0065, Teil 1+3: die Retry-Obergrenze ist das ECHTE
+        // Modell-Maximum — ein Retry darf nie über
         // das an sich schon gültige Maximum hinaus verdoppeln.
         let model_max_tokens = anthropic_model_max_output_tokens(&self.model);
 
@@ -758,7 +757,7 @@ impl AnthropicStreamState {
                 }
                 if let Some(BlockKind::ToolUse { name, json_acc }) = block {
                     log_tool_call_fragment(self.request_id, &name, &json_acc);
-                    // Spec 0065, Teil 3 (sicherheitskritisch): NICHT mehr
+                    // Spec 0065, Teil 3 (sicherheitskritisch): NICHT
                     // sofort in `self.pending` (öffentlich sichtbar) —
                     // `stop_reason` ist an dieser Stelle noch unbekannt (das
                     // spätere `message_delta`-Event liegt strukturell nach

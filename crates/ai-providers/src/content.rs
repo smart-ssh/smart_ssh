@@ -25,7 +25,7 @@ pub(crate) enum ContentPart {
 
 impl ContentPart {
     /// Class of a binary part. Core guarantees an image or PDF type; any
-    /// other type is sent as an image, as before.
+    /// other type is sent as an image.
     fn class(mime: &str) -> MediaClass {
         MediaClass::of_mime(mime).unwrap_or(MediaClass::Image)
     }
@@ -42,10 +42,10 @@ fn push_text(parts: &mut Vec<ContentPart>, text: String) {
     }
 }
 
-/// Splits one message into parts. Everything but attachments and sealed
-/// content is a single text part (`text_of`). Both of the latter become
-/// fenced text followed by their binary blocks through the same path;
-/// adjacent text parts are joined by a blank line.
+/// Splits one message into parts. Sealed content (fenced text plus
+/// attachments) keeps its order: each attachment is a marker text followed by
+/// its binary part, and adjacent text parts are joined by a blank line. Any
+/// other content is a single text part (`text_of`).
 pub(crate) fn message_parts(
     content: &MessageContent,
     text_of: fn(&MessageContent) -> String,
@@ -225,8 +225,7 @@ pub(crate) fn check_attachments(
     Ok(())
 }
 
-/// Every Claude model reads images and PDFs, including models this table
-/// does not know yet.
+/// Every Claude model reads images and PDFs, so the model name is ignored.
 pub(crate) fn anthropic_support(_model: &str) -> InputSupport {
     InputSupport {
         images: true,

@@ -15,7 +15,8 @@ use std::time::Duration;
 use futures::{Stream, StreamExt};
 use ssh_manager_core::ai::AiError;
 
-/// Maximale Wartezeit auf den *nächsten* SSE-Frame, bevor ein Stream als
+/// Maximale Wartezeit auf den *nächsten Inhalts-Frame* (Keep-alives zählen
+/// nicht, siehe [`frame_is_content`]), bevor ein Stream als
 /// hängengeblieben gilt und mit einem Fehler statt endlos weiterzuwarten
 /// abgebrochen wird. Ein `reqwest::Client` (siehe [`build_http_client`]) setzt
 /// standardmäßig **keinen** Timeout für einen laufenden Request — bricht
@@ -134,7 +135,7 @@ fn parse_frame(text: &str) -> Option<SseFrame> {
             data_lines.push(rest.strip_prefix(' ').unwrap_or(rest));
         }
         // Andere Felder (id:, retry:, Kommentarzeilen ab ":") sind für
-        // beide APIs irrelevant und werden bewusst ignoriert.
+        // alle Provider irrelevant und werden bewusst ignoriert.
     }
     if event.is_none() && data_lines.is_empty() {
         return None;
@@ -150,7 +151,8 @@ fn parse_frame(text: &str) -> Option<SseFrame> {
 /// `response.text().await` unbegrenzt zu warten.
 ///
 /// Warum das nötig ist: `AiProvider::send()` schützt den *Verbindungsaufbau*
-/// (`tokio::time::timeout(SSE_INACTIVITY_TIMEOUT, send)`, s. oben) und das
+/// (`tokio::time::timeout(SSE_INACTIVITY_TIMEOUT, send)` in
+/// `common::http_retry::send_with_retry`) und das
 /// *Frame-Lesen* (`common::frame_loop::process_frame_stream`) gegen ein
 /// hängendes Gegenüber. Ein Fehler-Response liegt dazwischen: seine Header
 /// sind da, `sse_frame_stream` wird für ihn nie erreicht, und ein
