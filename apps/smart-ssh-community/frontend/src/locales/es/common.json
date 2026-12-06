@@ -721,6 +721,7 @@
     "CHAT_SESSION_NOT_FOUND": "Este chat guardado ya no existe. Seleccione Reintentar para conectarse normalmente sin reanudarlo.",
     "SESSION_NOT_FOUND": "Esta sesión ya no está abierta. Ábrela de nuevo desde la lista de servidores.",
     "SSH_SFTP_ALREADY_EXISTS": "Ya existe un archivo o carpeta con este nombre",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "El archivo es mayor que su tamaño declarado (p. ej. un archivo especial bajo /proc); se canceló la copia de seguridad y el archivo no se modificó",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Archivo de clave no encontrado en este dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "No hay ningún algoritmo SSH en común con el servidor. Su software SSH es demasiado antiguo o restrictivo. Actualízalo o activa algoritmos modernos."
   },

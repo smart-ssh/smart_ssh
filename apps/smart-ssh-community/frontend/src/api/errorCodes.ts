@@ -72,6 +72,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_SFTP_PERMISSION_DENIED",
   // Issue #570: name already exists in the file browser.
   "SSH_SFTP_ALREADY_EXISTS",
+  // Issue #1738: backup before a write aborted, file larger than reported.
+  "SSH_SFTP_BACKUP_SIZE_MISMATCH",
   // Spec 0069, Teil A3:
   "SSH_CONNECTION_REFUSED",
   "SSH_HOST_NOT_FOUND",
