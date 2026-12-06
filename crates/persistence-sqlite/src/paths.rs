@@ -311,15 +311,8 @@ pub fn resolve_with(
         pointer_file: pointer_file.clone(),
         reason,
     };
-    let existed = dir.exists();
-    std::fs::create_dir_all(&dir).map_err(|e| fail(format!("cannot create it: {e}")))?;
-    if !existed {
-        // The leaf the app creates itself is owner-only (0700 on Linux/macOS,
-        // a protected owner-only DACL on Windows); parents made by
-        // `create_dir_all` keep their mode or ACL. It is checked below like
-        // an existing one.
-        crate::data_dir_trust::restrict_created_dir(&dir).map_err(fail)?;
-    }
+    // A leaf the app creates is owner-only and checked below like an existing one.
+    crate::data_dir_trust::create_data_dir(&dir).map_err(fail)?;
     let meta = std::fs::metadata(&dir).map_err(|e| fail(format!("cannot read it: {e}")))?;
     if !meta.is_dir() {
         return Err(fail("it is not a directory".to_owned()));

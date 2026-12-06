@@ -144,20 +144,34 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<DirTrust, String> {
     }
 }
 
-/// Restricts a directory the app has just created to the current user:
-/// mode 0700 on Unix, a protected owner-only DACL on Windows (the new
-/// directory would otherwise inherit its parent's ACL). Parents made by
-/// `create_dir_all` keep their mode or ACL.
-pub(crate) fn restrict_created_dir(path: &Path) -> Result<(), String> {
+/// Creates the data directory (and missing parents) and returns whether the
+/// leaf was new. A leaf the app creates itself is owner-only: 0700 on
+/// Linux/macOS, and on Windows created atomically with a protected
+/// owner-only DACL, because a leaf created with its parent's inherited ACL
+/// would let another user plant an entry before the ACL is replaced. Parents
+/// keep their mode or ACL; an existing leaf is left as it is (the caller
+/// checks it with `check_data_dir`). The error is the reason text for
+/// `DataDirError`.
+pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
+    if path.exists() {
+        std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
+        return Ok(false);
+    }
     #[cfg(windows)]
     {
-        windows_dacl::restrict_to_current_user(path)
-            .map_err(|e| format!("cannot restrict it to your account: {e}"))
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("cannot create it: {e}"))?;
+        }
+        windows_dacl::create_owner_only_dir(path)
+            .map_err(|e| format!("cannot create it as owner-only: {e}"))?;
+        Ok(true)
     }
     #[cfg(not(windows))]
     {
+        std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
         ssh_manager_core::fs_hardening::try_harden_permissions(path, 0o700, "data directory")
-            .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))
+            .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))?;
+        Ok(true)
     }
 }
 
@@ -175,18 +189,21 @@ pub(crate) mod windows_dacl {
     use std::path::Path;
     use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, ERROR_SUCCESS, HANDLE};
     use windows_sys::Win32::Security::Authorization::{
-        ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
-        EXPLICIT_ACCESS_W, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
-        TRUSTEE_IS_USER, TRUSTEE_W,
+        ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW, EXPLICIT_ACCESS_W,
+        NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_USER,
+        TRUSTEE_W,
     };
     use windows_sys::Win32::Security::{
-        CreateWellKnownSid, EqualSid, GetAce, GetTokenInformation, TokenUser, WinAnonymousSid,
+        CreateWellKnownSid, EqualSid, GetAce, GetTokenInformation, InitializeSecurityDescriptor,
+        SetSecurityDescriptorControl, SetSecurityDescriptorDacl, TokenUser, WinAnonymousSid,
         WinAuthenticatedUserSid, WinBuiltinAdministratorsSid, WinBuiltinGuestsSid,
         WinBuiltinUsersSid, WinInteractiveSid, WinLocalSystemSid, WinWorldSid, ACL,
-        DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
-        PSECURITY_DESCRIPTOR, PSID, SECURITY_MAX_SID_SIZE, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-        TOKEN_QUERY, TOKEN_USER,
+        DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+        SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE, SE_DACL_PROTECTED,
+        SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER,
     };
+    use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
+    use windows_sys::Win32::System::SystemServices::SECURITY_DESCRIPTOR_REVISION;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
     /// SID of NT SERVICE\TrustedInstaller.
@@ -459,16 +476,18 @@ pub(crate) mod windows_dacl {
         Ok(())
     }
 
-    /// Replaces the DACL of a directory the app just created with a protected
-    /// one (no inherited entries) that grants full control to the current
-    /// user only, inherited by everything created inside.
-    pub(super) fn restrict_to_current_user(path: &Path) -> Result<(), String> {
+    /// Creates the directory with a protected DACL (no inherited entries)
+    /// that grants full control to the current user only, inherited by
+    /// everything created inside. The descriptor is passed to
+    /// `CreateDirectoryW`, so there is no moment at which the directory
+    /// carries its parent's ACL and another user could plant an entry in it.
+    pub(super) fn create_owner_only_dir(path: &Path) -> Result<(), String> {
         let wide: Vec<u16> = path
             .as_os_str()
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
-        let result = with_current_user_sid(|me| {
+        with_current_user_sid(|me| {
             let access = EXPLICIT_ACCESS_W {
                 grfAccessPermissions: FILE_ALL_ACCESS,
                 grfAccessMode: SET_ACCESS,
@@ -486,28 +505,41 @@ pub(crate) mod windows_dacl {
             // a valid local.
             let status = unsafe { SetEntriesInAclW(1, &access, std::ptr::null(), &mut acl) };
             if status != ERROR_SUCCESS || acl.is_null() {
-                return Err(format!("error {status}"));
+                return Err(format!("cannot build the access list (error {status})"));
             }
             let acl = LocalAcl(acl);
-            // SAFETY: `wide` is NUL-terminated; `acl.0` is a valid ACL.
-            let status = unsafe {
-                SetNamedSecurityInfoW(
-                    wide.as_ptr(),
-                    SE_FILE_OBJECT,
-                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    acl.0,
-                    std::ptr::null(),
-                )
+            // SAFETY: an all-zero `SECURITY_DESCRIPTOR` is a valid buffer for
+            // `InitializeSecurityDescriptor`, which fills it in.
+            let mut descriptor: SECURITY_DESCRIPTOR = unsafe { std::mem::zeroed() };
+            let descriptor_ptr: PSECURITY_DESCRIPTOR = (&raw mut descriptor).cast();
+            // SAFETY: `descriptor_ptr` points to a live descriptor-sized
+            // buffer; `acl.0` is a valid ACL that outlives the
+            // `CreateDirectoryW` call below.
+            let prepared = unsafe {
+                InitializeSecurityDescriptor(descriptor_ptr, SECURITY_DESCRIPTOR_REVISION) != 0
+                    && SetSecurityDescriptorDacl(descriptor_ptr, 1, acl.0, 0) != 0
+                    && SetSecurityDescriptorControl(
+                        descriptor_ptr,
+                        SE_DACL_PROTECTED,
+                        SE_DACL_PROTECTED,
+                    ) != 0
             };
-            if status != ERROR_SUCCESS {
-                return Err(format!("error {status}"));
+            if !prepared {
+                return Err("cannot build the security descriptor".to_owned());
+            }
+            let attributes = SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: descriptor_ptr,
+                bInheritHandle: 0,
+            };
+            // SAFETY: `wide` is NUL-terminated; `attributes` points to the
+            // live descriptor.
+            if unsafe { CreateDirectoryW(wide.as_ptr(), &attributes) } == 0 {
+                return Err(std::io::Error::last_os_error().to_string());
             }
             Ok(())
         })
-        .map_err(|e| e.replace("{what}", "the current user"))?;
-        result
+        .map_err(|_| "cannot read the current user".to_owned())?
     }
 
     /// Frees an ACL allocated by `SetEntriesInAclW`.
