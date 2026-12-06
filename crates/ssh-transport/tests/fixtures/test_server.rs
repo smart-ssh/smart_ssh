@@ -709,6 +709,15 @@ impl Handler for TestHandler {
             });
             return Ok(());
         }
+        // Issue #1721: `open-server-channels <x11|agent|forwarded-tcpip> <n>`
+        // opens `n` channels towards the client, which never asked for them,
+        // and reports how many were refused with
+        // `AdministrativelyProhibited` as `refused:<count>` on stdout.
+        if let Some(rest) = command.strip_prefix("open-server-channels ") {
+            session.channel_success(channel)?;
+            spawn_server_channel_opens(session.handle(), channel, rest);
+            return Ok(());
+        }
         // Issue #1665: a server that refuses the exec request.
         if command == "refused-exec" {
             session.channel_failure(channel)?;
@@ -913,6 +922,42 @@ impl Handler for TestHandler {
         russh_sftp::server::run(channel.into_stream(), handler).await;
         Ok(())
     }
+}
+
+/// Issue #1721: `rest` is `<kind> <n>`; see the `open-server-channels` exec
+/// command.
+fn spawn_server_channel_opens(handle: russh::server::Handle, channel: ChannelId, rest: &str) {
+    let mut parts = rest.split(' ');
+    let kind = parts.next().unwrap_or("").to_string();
+    let count: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    tokio::spawn(async move {
+        let mut refused = 0usize;
+        for _ in 0..count {
+            let opened = match kind.as_str() {
+                "x11" => handle.channel_open_x11("127.0.0.1", 6000).await,
+                "agent" => handle.channel_open_agent().await,
+                _ => {
+                    handle
+                        .channel_open_forwarded_tcpip("localhost", 8080, "127.0.0.1", 40000)
+                        .await
+                }
+            };
+            if matches!(
+                opened,
+                Err(russh::Error::ChannelOpenFailure(
+                    russh::ChannelOpenFailure::AdministrativelyProhibited
+                ))
+            ) {
+                refused += 1;
+            }
+        }
+        let _ = handle
+            .data(channel, format!("refused:{refused}\n").into_bytes())
+            .await;
+        let _ = handle.exit_status_request(channel, 0).await;
+        let _ = handle.eof(channel).await;
+        let _ = handle.close(channel).await;
+    });
 }
 
 /// Bedient das `SSH_FXP_*`-Protokoll gegen ein echtes lokales Verzeichnis
