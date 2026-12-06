@@ -428,7 +428,9 @@
     "autoRanOpenRule": "Avaa tämä sääntö suodatinsäännöissä",
     "mcpOrigin": "Ulkoinen työkalu (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "ulkoinen työkalu (MCP)",
-    "mcpOriginHint": "Tätä toimintoa ei pyytänyt sisäinen keskustelu vaan ulkoinen työkalu paikallisen MCP-palvelimen kautta."
+    "mcpOriginHint": "Tätä toimintoa ei pyytänyt sisäinen keskustelu vaan ulkoinen työkalu paikallisen MCP-palvelimen kautta.",
+    "showOriginal": "Näytä alkuperäinen",
+    "showFormatted": "Näytä muotoiltu"
   },
   "confirmDialog": {
     "editableCommand": "Komento – muokattavissa",

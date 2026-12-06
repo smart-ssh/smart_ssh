@@ -430,7 +430,9 @@
     "autoRanOpenRule": "Otwórz tę regułę w regułach filtrów",
     "mcpOrigin": "Narzędzie zewnętrzne (MCP): „{{name}}”",
     "mcpOriginGeneric": "narzędzie zewnętrzne (MCP)",
-    "mcpOriginHint": "To działanie nie zostało zażądane przez wewnętrzny czat, lecz przez zewnętrzne narzędzie za pośrednictwem lokalnego serwera MCP."
+    "mcpOriginHint": "To działanie nie zostało zażądane przez wewnętrzny czat, lecz przez zewnętrzne narzędzie za pośrednictwem lokalnego serwera MCP.",
+    "showOriginal": "Pokaż oryginał",
+    "showFormatted": "Pokaż sformatowane"
   },
   "confirmDialog": {
     "editableCommand": "Polecenie — do edycji",

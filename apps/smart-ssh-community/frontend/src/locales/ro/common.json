@@ -429,7 +429,9 @@
     "mcpOrigin": "Instrument extern (MCP): „{{name}}”",
     "mcpOriginGeneric": "instrument extern (MCP)",
     "mcpOriginHint": "Această acțiune nu a fost solicitată de chatul intern, ci de un instrument extern prin serverul MCP local.",
-    "waitingForInputHint": "Această comandă probabil așteaptă o introducere. Opriți-o, iar IA va propune o variantă neinteractivă."
+    "waitingForInputHint": "Această comandă probabil așteaptă o introducere. Opriți-o, iar IA va propune o variantă neinteractivă.",
+    "showOriginal": "Afișează originalul",
+    "showFormatted": "Afișează formatat"
   },
   "confirmDialog": {
     "editableCommand": "Comandă — editabilă",

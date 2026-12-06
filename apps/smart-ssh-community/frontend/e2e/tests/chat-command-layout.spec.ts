@@ -1,0 +1,67 @@
+// Issue #1663 (Spec 0118): chained commands one per line in the action card,
+// with a formatted/original toggle that is remembered.
+import { expect, test, type AppDriver } from "../support/app";
+import { populated } from "../support/data";
+import { expectNoSeriousA11yViolations } from "../support/axe";
+import { captureScreen } from "../support/screenshots";
+import { openSession, redCommandProposal } from "../support/session";
+
+const CHAIN = "echo a; echo b && rm -f x";
+const PIPE_CHAIN = "cat f | grep x; ls";
+
+const CHAIN_LAYOUT = [
+  { text: "echo a", operator: ";" },
+  { text: "echo b", operator: "&&" },
+  { text: "rm -f x", operator: null },
+];
+const PIPE_LAYOUT = [
+  { text: "cat f | grep x", operator: ";" },
+  { text: "ls", operator: null },
+];
+
+async function launch(app: AppDriver, layout: unknown) {
+  await app.launch({
+    ...populated(),
+    commands: { command_display_layout: { result: layout } },
+  });
+  return openSession(app, "db-primary");
+}
+
+test("formatted view, toggle, persistence and axe", async ({ app }) => {
+  const sessionId = await launch(app, CHAIN_LAYOUT);
+  await app.emit("chat-action-proposed", redCommandProposal(sessionId, CHAIN));
+  await expect(app.page.getByText("echo a;", { exact: true })).toBeVisible();
+  await expect(app.page.getByText("echo b &&", { exact: true })).toBeVisible();
+  await expect(app.page.getByText("rm -f x", { exact: true })).toBeVisible();
+  await captureScreen(app.page, "command-formatted");
+  await expectNoSeriousA11yViolations(app.page, "chat command formatted");
+
+  await app.emit("chat-action-proposed", redCommandProposal(sessionId, CHAIN, "action-2"));
+  await expect(app.page.getByText("echo a;", { exact: true })).toHaveCount(2);
+
+  await app.page.getByRole("button", { name: "Show original" }).first().click();
+  await expect(app.page.getByText("echo a;", { exact: true })).toHaveCount(0);
+  // The choice is global: the second card follows it.
+  await expect(app.page.locator("code", { hasText: CHAIN })).toHaveCount(2);
+  await captureScreen(app.page, "command-original");
+  await expectNoSeriousA11yViolations(app.page, "chat command original");
+
+  // Remembered across restarts: the choice is stored in the webview's local storage.
+  expect(await app.page.evaluate(() => window.localStorage.getItem("smart-ssh.commandFormatted"))).toBe("false");
+  await app.page.getByRole("button", { name: "Show formatted" }).first().click();
+  await expect(app.page.getByText("echo a;", { exact: true })).toHaveCount(2);
+});
+
+test("a pipeline stays intact on its line", async ({ app }) => {
+  const sessionId = await launch(app, PIPE_LAYOUT);
+  await app.emit("chat-action-proposed", redCommandProposal(sessionId, PIPE_CHAIN));
+  await expect(app.page.getByText("cat f | grep x;", { exact: true })).toBeVisible();
+  await expect(app.page.getByText("ls", { exact: true })).toBeVisible();
+});
+
+test("a command without a layout has no toggle", async ({ app }) => {
+  const sessionId = await launch(app, null);
+  await app.emit("chat-action-proposed", redCommandProposal(sessionId, "uptime"));
+  await expect(app.page.getByText("uptime", { exact: true })).toBeVisible();
+  await expect(app.page.getByRole("button", { name: /Show (original|formatted)/ })).toHaveCount(0);
+});
