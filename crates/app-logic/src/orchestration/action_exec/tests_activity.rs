@@ -1263,6 +1263,16 @@ async fn test_sudo_fallback_file_larger_than_its_stat_size_runs_no_sudo_command(
         .collect();
     assert!(sudo_commands.is_empty(), "{sudo_commands:?}");
     assert_eq!(sftp.file_content(path), Some(vec![0u8; 3 * 256 * 1024]));
+    // The sudo fallback reports the same dedicated code as the regular path.
+    let codes: Vec<String> = emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(name, _)| name == crate::event_names::CHAT_ERROR)
+        .map(|(_, payload)| payload["code"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(codes, ["SSH_SFTP_BACKUP_SIZE_MISMATCH"]);
 }
 
 /// Issue #1714: a file that yields more bytes than `stat` reported (grown,

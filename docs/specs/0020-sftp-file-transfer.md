@@ -126,6 +126,8 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    nicht abfragen, scheitert die Aktion ebenso. Eine Änderung, die weder
    Größe noch Änderungszeit (sekundengenau) verändert, wird nicht erkannt;
    meldet der Server keine Änderungszeit, wird nur eine Größenänderung erkannt.
+   Dieser Fehler zeigt eine allgemeine Meldung, nicht die Größen-Meldung
+   oben.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 
@@ -158,7 +160,9 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Backup akzeptiert); scheitert das, scheitert der Schreibvorgang.
    Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
    Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
-   Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert. Lässt
+   Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert; die
+   Fehlermeldung im Chat ist dieselbe wie beim regulären Schreiben (Datei
+   größer als ihre gemeldete Größe, Datei nicht geändert). Lässt
    sich die Datei ohne Sudo gar nicht lesen, läuft die Sudo-Kopie weiter; der
    SHA-256-Wert „vorher“ fehlt dann.
    Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert.
