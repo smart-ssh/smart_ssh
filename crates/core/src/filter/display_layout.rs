@@ -6,7 +6,9 @@
 //! Nothing here is called from `FilterEngine::evaluate()` or any other
 //! decision path.
 
-use super::parser::{non_writing_redirection_len, split_command, ParseResult};
+use super::parser::{
+    non_writing_redirection_len, opaque_encoding_reason, split_command, ParseResult,
+};
 use super::shell_lexer::{self, CommentMode};
 
 /// One line of a display layout.
@@ -28,9 +30,12 @@ pub(super) struct LineRange {
 }
 
 /// Splits `cmd` for display at top-level `;`, `&&`, `||`, `&` and newlines,
-/// not at `|`/`|&`. `None` if the engine cannot split it safely, if the
-/// lexer rewrote anything (escapes, continuations, comments, bad
-/// substitutions), or if the result is a single line.
+/// not at `|`/`|&`. `None` if the engine cannot split it safely, if it
+/// contains encodings the engine flags as opaque (invisible Unicode, Unicode
+/// whitespace, bidi controls, ANSI-C escapes), if the lexer rewrote anything
+/// (escapes, continuations, comments, bad substitutions), if it holds a
+/// writing `&>`/`>&` redirection or an input `<&` duplication (not a
+/// background `&`), or if the result is a single line.
 pub fn display_layout(cmd: &str) -> Option<Vec<DisplayLine>> {
     let ranges = layout_ranges(cmd)?;
     let chars: Vec<char> = cmd.trim().chars().collect();
@@ -46,6 +51,11 @@ pub fn display_layout(cmd: &str) -> Option<Vec<DisplayLine>> {
 }
 
 pub(super) fn layout_ranges(cmd: &str) -> Option<Vec<LineRange>> {
+    // Line trimming would hide Unicode whitespace and bidi characters at a
+    // line edge, so a command the engine flags as opaque is never reformatted.
+    if opaque_encoding_reason(cmd).is_some() {
+        return None;
+    }
     if !matches!(split_command(cmd), ParseResult::Segments(_)) {
         return None;
     }

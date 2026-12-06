@@ -311,7 +311,7 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      Backticks, `<(…)` oder `${…}` hineingeteilt. Es gibt kein Layout
      (`None`), wenn die Zerlegung oben kein Ergebnis liefert (leer, Here-Doc,
      komplexes `bash -c`, Steuerzeichen, unausgeglichene Quotes/Klammern),
-     wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
+     wenn der Befehl unsichtbare Unicode-Zeichen, Unicode-Leerraum, Bidi-Steuerzeichen oder ANSI-C-Quoting mit Escapes enthält, wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
      ungültige `${…}`-Substitution meldet, wenn der kanonische Text vom
      Original abweicht, wenn ein leeres Teilkommando entstünde (`;;`) oder
      wenn nur eine Zeile herauskäme. Die Zeilen decken sich mit der Zerlegung

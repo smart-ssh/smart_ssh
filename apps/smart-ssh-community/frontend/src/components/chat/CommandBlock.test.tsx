@@ -1,5 +1,5 @@
 // Issue #1663 (Spec 0118): the action card's command block.
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { testI18n } from "../../testI18n";
@@ -217,10 +217,40 @@ describe("CommandBlock", () => {
     const fromHeader = document.createRange();
     fromHeader.setStart(head, 7);
     fromHeader.setEnd(textOf(code, 1), 4);
-    expect(await copyRange(fromHeader)).toHaveBeenCalledWith("text/plain", "text" + "echo a; echo");
+    expect(await copyRange(fromHeader)).toHaveBeenCalledWith("text/plain", "text\necho a; echo");
     const toFooter = document.createRange();
     toFooter.setStart(textOf(code, 1), 5);
     toFooter.setEnd(foot, 6);
-    expect(await copyRange(toFooter)).toHaveBeenCalledWith("text/plain", "b && rm -f xFooter");
+    expect(await copyRange(toFooter)).toHaveBeenCalledWith("text/plain", "b && rm -f x\nFooter");
+  });
+
+  it("copies the original of every block in a selection across two blocks, outside text as rendered", async () => {
+    vi.mocked(commandDisplayLayout).mockResolvedValue(CHAIN_LINES);
+    const { container } = render(
+      <div>
+        <p id="head">
+          Header <span hidden>Hidden reason</span>text
+        </p>
+        <CommandBlock command={CHAIN} struck={false} />
+        <p id="mid">Middle</p>
+        <CommandBlock command={CHAIN} struck={false} />
+        <p id="foot">Footer</p>
+      </div>,
+    );
+    await waitFor(() => expect(screen.getAllByText("echo a;")).toHaveLength(2));
+    const codes = Array.from(container.querySelectorAll("code"));
+    const setData = vi.fn();
+    const range = document.createRange();
+    range.setStart(container.querySelector("#head")!.firstChild!, 0);
+    range.setEnd(container.querySelector("#foot")!.firstChild!, 6);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    await act(async () => {
+      fireEvent.copy(codes[0]!, { clipboardData: { setData } });
+    });
+    expect(setData).toHaveBeenCalledWith(
+      "text/plain",
+      `Header text\n${CHAIN}\nMiddle\n${CHAIN}\nFooter`,
+    );
   });
 });

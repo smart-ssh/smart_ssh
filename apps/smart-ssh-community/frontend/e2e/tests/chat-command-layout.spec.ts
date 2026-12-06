@@ -100,11 +100,46 @@ test("copy across the block boundary keeps the original command text", async ({ 
   await app.emit("chat-action-proposed", redCommandProposal(sessionId, CHAIN));
   await expect(app.page.getByText("echo a;", { exact: true })).toBeVisible();
   // Selection starting before the block: the command part comes from the original.
-  expect(await realCopy(app, "before", "inside")).toContain("echo a; echo");
   const fromBefore = await realCopy(app, "before", "inside");
-  expect(fromBefore).not.toContain("\n");
+  expect(fromBefore).toMatch(/\necho a; echo$/);
+  // The part inside the block is one line of the original, not the reformatted lines.
+  expect(fromBefore).not.toContain("echo a;\n");
   // Selection ending after the block: the original tail, not the reformatted lines.
   const toAfter = await realCopy(app, "inside", "after");
-  expect(toAfter).toContain("b && rm -f x");
-  expect(toAfter).not.toContain("\n");
+  expect(toAfter).toMatch(/^b && rm -f x\n/);
+  expect(toAfter).not.toContain("b &&\n");
+});
+
+test("copy across two cards gives each command as original, the text between as rendered", async ({ app }) => {
+  const sessionId = await launch(app, CHAIN_LAYOUT);
+  await app.emit("chat-action-proposed", redCommandProposal(sessionId, CHAIN));
+  await app.emit("chat-action-proposed", redCommandProposal(sessionId, CHAIN, "action-2"));
+  await expect(app.page.getByText("echo a;", { exact: true })).toHaveCount(2);
+  await app.page.evaluate(() => {
+    (window as unknown as { __copied: string | null }).__copied = null;
+    document.addEventListener("copy", (e) => {
+      (window as unknown as { __copied: string | null }).__copied = e.clipboardData?.getData("text/plain") ?? null;
+    });
+    const codes = document.querySelectorAll("[data-command-block] code");
+    const first = codes[0]!.querySelectorAll("[data-line]")[0]!.firstChild!;
+    const lastLines = codes[1]!.querySelectorAll("[data-line]");
+    const last = lastLines[lastLines.length - 1]!.firstChild!;
+    const r = document.createRange();
+    r.setStart(first, 0);
+    r.setEnd(last, last.textContent!.length);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(r);
+  });
+  await app.page.keyboard.press("ControlOrMeta+C");
+  await expect.poll(() => app.page.evaluate(() => (window as unknown as { __copied: string | null }).__copied)).not.toBeNull();
+  const copied = (await app.page.evaluate(() => (window as unknown as { __copied: string | null }).__copied))!;
+  expect(copied.startsWith(CHAIN + "\n")).toBe(true);
+  expect(copied.endsWith("\n" + CHAIN)).toBe(true);
+  // Both commands are the original; no reformatted line pair is left.
+  expect(copied).not.toContain("echo a;\n");
+  // The header text between the cards keeps its line breaks.
+  expect(copied).toMatch(/Command needs confirmation\nCommand — editable\n/);
+  // Text hidden in a tooltip is not copied.
+  expect(copied).not.toContain("Deletes files recursively");
 });
