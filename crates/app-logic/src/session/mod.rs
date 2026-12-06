@@ -1059,6 +1059,7 @@ pub fn reject_pending_confirmation_on_close(
     mcp_sessions.end_session(session_id, session, confirmations);
     if let Some(session) = session {
         session.reject_pending_confirmation(confirmations);
+        session.cancel_provider_confirmations(); // Issue #1639: unanswered = rejected
     }
 }
 
@@ -1102,6 +1103,7 @@ pub fn history_contains_untrusted_content(history: &[ChatMessage]) -> bool {
         MessageContent::ActionRejected { .. } => false,
         // Issue #162: Inhalt aus dem offenen Web (Spec 0039).
         MessageContent::WebActivity(_) => true,
+        MessageContent::ProviderActivity(_) => false, // Issue #1639: display only
         // Issue #504 (ADR 0141, decision 4): every extension part, also
         // after resume and whatever its source.
         MessageContent::Extension(_) => true,

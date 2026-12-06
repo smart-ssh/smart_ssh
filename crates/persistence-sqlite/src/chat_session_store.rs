@@ -24,11 +24,11 @@
 use chrono::Utc;
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
-
-use uuid::Uuid;
-
 use ssh_manager_core::ai::{ChatMessage, MessageContent, Role};
 use ssh_manager_core::shared::ServerId;
+use uuid::Uuid;
+
+mod provider_activity;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatSessionStoreError {
@@ -73,8 +73,7 @@ fn role_to_text(role: Role) -> &'static str {
 /// Fail-safe auf `ActionResult` bei einem unbekannten Wert — dieselbe
 /// Fail-safe-Haltung wie `mapping::post_ingest_policy_from_text`. In der
 /// Praxis unerreichbar, solange die `CHECK`-Constraint aus der Migration
-/// greift; nur als letzte Verteidigungslinie gegen eine künftig erweiterte
-/// Spalte, die dieser Code-Stand noch nicht kennt.
+/// greift; nur Verteidigung gegen eine künftig erweiterte, unbekannte Spalte.
 fn role_from_text(raw: &str) -> Role {
     match raw {
         "user" => Role::User,
@@ -97,6 +96,7 @@ fn content_type_for(content: &MessageContent) -> &'static str {
         MessageContent::Sealed(_) => "sealed",
         // Issue #545, Migration `0024_...sql`.
         MessageContent::Question { .. } => "question",
+        MessageContent::ProviderActivity(_) => "provider_activity",
     }
 }
 
@@ -1400,7 +1400,7 @@ mod tests {
         let m0023 = include_str!("../migrations/0023_chat_messages_drop_attachments.sql");
         assert!(m0023.contains("'extension'") && !m0023.contains("'attachments',"));
         let versions: Vec<i64> = sqlx::migrate!().iter().map(|m| m.version).collect();
-        assert_eq!(versions, (1..=31).collect::<Vec<i64>>());
+        assert_eq!(versions, (1..=32).collect::<Vec<i64>>());
     }
 
     /// Observer recording the removed ids.

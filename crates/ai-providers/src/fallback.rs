@@ -18,7 +18,9 @@ use std::pin::Pin;
 
 use futures::{Stream, StreamExt};
 use serde_json::Value;
-use ssh_manager_core::ai::{ActionSchema, AiEvent, AiProvider, RedactedContext};
+use ssh_manager_core::ai::{
+    ActionSchema, AiEvent, AiProvider, ConfirmationOutcome, RedactedContext,
+};
 use ssh_manager_core::profiles::AiAction;
 
 const ACTION_START: &str = "<!--ACTION-->";
@@ -192,6 +194,10 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
 
     fn last_request_id(&self) -> Option<uuid::Uuid> {
         self.inner.last_request_id()
+    }
+
+    fn resolve_confirmation(&self, request_id: &str, outcome: ConfirmationOutcome) {
+        self.inner.resolve_confirmation(request_id, outcome);
     }
 }
 
@@ -399,5 +405,37 @@ mod tests {
     async fn test_text_action_fallback_no_terminal_strips_markers_never_proposes() {
         let (out, _) = run_fallback(vec![AiEvent::TextDelta(ACTION_TEXT.to_string())]).await;
         assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into())]);
+    }
+
+    /// Issue #1639: the answer to a provider question must reach the wrapped
+    /// provider, or it would wait for it forever.
+    #[test]
+    fn test_resolve_confirmation_is_forwarded_to_the_wrapped_provider() {
+        use std::sync::{Arc, Mutex};
+
+        struct Recording(Arc<Mutex<Vec<(String, ConfirmationOutcome)>>>);
+        impl AiProvider for Recording {
+            fn send(&self, _c: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>> {
+                Box::pin(futures::stream::empty())
+            }
+            fn resolve_confirmation(&self, request_id: &str, outcome: ConfirmationOutcome) {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((request_id.to_string(), outcome));
+            }
+        }
+
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let wrapped = TextActionFallback::new(Recording(log.clone()));
+        wrapped.resolve_confirmation("r1", ConfirmationOutcome::Chosen("yes".into()));
+        wrapped.resolve_confirmation("r2", ConfirmationOutcome::Cancelled);
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                ("r1".to_string(), ConfirmationOutcome::Chosen("yes".into())),
+                ("r2".to_string(), ConfirmationOutcome::Cancelled),
+            ]
+        );
     }
 }
