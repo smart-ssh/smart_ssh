@@ -164,8 +164,9 @@ mod unix {
 #[cfg(windows)]
 mod windows {
     use crate::data_dir_trust::windows_dacl::{
-        allow_ace_sid_offset, owner_verdict, BROAD_SID_KINDS,
+        allow_ace_sid_offset, owner_verdict, sid_fits_in_ace, BROAD_SID_KINDS,
     };
+    use crate::data_dir_trust::{check_data_dir, read_pointer_file};
     use crate::paths::resolve_with;
 
     #[test]
@@ -190,6 +191,150 @@ mod windows {
         // Deny, audit and other types grant nothing.
         assert_eq!(allow_ace_sid_offset(1, 0), None);
         assert_eq!(allow_ace_sid_offset(2, 0), None);
+    }
+
+    #[test]
+    fn test_sid_fits_in_ace() {
+        // An ACE with an 8-byte fixed part followed by `sid`.
+        let ace = |sid: &[u8]| [&[0u8; 8][..], sid].concat();
+        // S-1-5-18 (SYSTEM): revision 1, one sub-authority, 12 bytes.
+        let system = [1u8, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+        assert!(sid_fits_in_ace(&ace(&system), 8));
+        // The ACE ends one byte before the SID does.
+        assert!(!sid_fits_in_ace(&ace(&system[..11]), 8));
+        // A claimed sub-authority count that reaches past AceSize.
+        let long = [1u8, 15, 0, 0, 0, 0, 0, 5];
+        assert!(!sid_fits_in_ace(&ace(&long), 8));
+        assert!(sid_fits_in_ace(&ace(&[&long[..], &[0u8; 60]].concat()), 8));
+        // More sub-authorities than a SID can have, and a truncated header.
+        assert!(!sid_fits_in_ace(&ace(&[1u8, 16]), 8));
+        assert!(!sid_fits_in_ace(&ace(&[1u8]), 8));
+        assert!(!sid_fits_in_ace(&ace(&[]), 8));
+        assert!(!sid_fits_in_ace(&[], usize::MAX));
+    }
+
+    /// Makes `path` owned by a SID that is neither the current user nor a
+    /// system principal. Needs `SeRestorePrivilege` (held by an elevated
+    /// token); returns `false` when it cannot be enabled.
+    #[allow(unsafe_code, reason = "Win32 security API calls")]
+    fn set_foreign_owner(path: &std::path::Path) -> bool {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, LUID};
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertStringSidToSidW, SetNamedSecurityInfoW, SE_FILE_OBJECT,
+        };
+        use windows_sys::Win32::Security::{
+            AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES,
+            OWNER_SECURITY_INFORMATION, SE_PRIVILEGE_ENABLED, SE_RESTORE_NAME,
+            TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        // SAFETY: plain Win32 calls with valid out-pointers and NUL-terminated
+        // wide strings that outlive them; `token` and `sid` are released below.
+        unsafe {
+            let mut token: HANDLE = std::ptr::null_mut();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token) == 0 {
+                return false;
+            }
+            let mut luid = LUID {
+                LowPart: 0,
+                HighPart: 0,
+            };
+            let mut enabled =
+                LookupPrivilegeValueW(std::ptr::null(), SE_RESTORE_NAME, &mut luid) != 0;
+            if enabled {
+                let privileges = TOKEN_PRIVILEGES {
+                    PrivilegeCount: 1,
+                    Privileges: [LUID_AND_ATTRIBUTES {
+                        Luid: luid,
+                        Attributes: SE_PRIVILEGE_ENABLED,
+                    }],
+                };
+                enabled = AdjustTokenPrivileges(
+                    token,
+                    0,
+                    &privileges,
+                    0,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                ) != 0
+                    // `AdjustTokenPrivileges` succeeds with ERROR_NOT_ALL_ASSIGNED
+                    // when the token does not hold the privilege.
+                    && windows_sys::Win32::Foundation::GetLastError() == 0;
+            }
+            CloseHandle(token);
+            if !enabled {
+                return false;
+            }
+            // A made-up domain SID: not the current user, not Administrators.
+            let sid_text: Vec<u16> = "S-1-5-21-111111111-222222222-333333333-1234"
+                .encode_utf16()
+                .chain(Some(0))
+                .collect();
+            let mut sid = std::ptr::null_mut();
+            assert_ne!(ConvertStringSidToSidW(sid_text.as_ptr(), &mut sid), 0);
+            let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+            let status = SetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                sid,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+            LocalFree(sid);
+            assert_eq!(status, 0, "SetNamedSecurityInfoW failed");
+            true
+        }
+    }
+
+    #[test]
+    fn test_foreign_owner_is_refused_for_pointer_file_and_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("pointer");
+        std::fs::write(&file, "C:\\data").unwrap();
+        let dir = tmp.path().join("data");
+        std::fs::create_dir(&dir).unwrap();
+        // Both are accepted while they belong to the current user.
+        assert!(read_pointer_file(&file).unwrap().is_some());
+        check_data_dir(&dir).expect("own directory");
+        if !set_foreign_owner(&file) || !set_foreign_owner(&dir) {
+            // Without SeRestorePrivilege Windows refuses to hand an object to
+            // another owner; the elevated CI runner can.
+            eprintln!("skipped: cannot assign a foreign owner without SeRestorePrivilege");
+            return;
+        }
+        let err = read_pointer_file(&file).unwrap_err();
+        assert!(err.contains("not owned by you"), "{err}");
+        let err = check_data_dir(&dir).unwrap_err();
+        assert!(err.contains("not owned by you"), "{err}");
+    }
+
+    #[test]
+    fn test_reparse_point_pointer_file_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        std::fs::write(&target, "C:\\data").unwrap();
+        let link = tmp.path().join("pointer");
+        // Needs the symlink privilege (Developer Mode or elevation).
+        if std::os::windows::fs::symlink_file(&target, &link).is_err() {
+            eprintln!("skipped: cannot create a symbolic link");
+            return;
+        }
+        // The pre-check in `read_pointer_file` already refuses the link, so
+        // test the post-open checks directly on a handle to the link itself.
+        use std::os::windows::fs::OpenOptionsExt;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(crate::data_dir_trust::windows_dacl::FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&link)
+            .expect("open the link itself");
+        let err =
+            crate::data_dir_trust::windows_dacl::check_opened_pointer_file(&file).unwrap_err();
+        assert!(err.contains("symbolic link"), "{err}");
+        let err = read_pointer_file(&link).unwrap_err();
+        assert!(err.contains("symbolic link"), "{err}");
     }
 
     #[test]
