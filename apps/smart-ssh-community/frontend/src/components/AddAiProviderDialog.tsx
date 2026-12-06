@@ -640,9 +640,10 @@ export function AddAiProviderDialog({
                 // Grund zu sperren — "Zugangsdaten testen" ist ohne Key
                 // freigegeben.
                 (!editing && showApiKey && form.providerType !== "ollama" && !form.apiKey.trim()) ||
-                (needsBaseUrl(form.providerType) && !form.baseUrl?.trim())
+                (needsBaseUrl(form.providerType) && !form.baseUrl?.trim()) ||
+                // Contributed kind: same gate as Save (Spec 0007 §8.3).
+                (isExtension && !extensionSettingsValid)
               }
-              
             >
               {credentialTestRunning ? t("aiProvider.testingCredentials") : t("aiProvider.testCredentials")}
             </Button>
