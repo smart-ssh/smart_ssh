@@ -339,7 +339,8 @@ pub(crate) fn map_transport_error(err: &reqwest::Error) -> AiError {
 
 /// Spec 0069, Teil A2: die eine Konstruktor-Funktion für
 /// `AiError::Timeout` ("Keine Antwort vom KI-Provider seit über {} Sekunden"),
-/// genutzt von `map_transport_error` und `discovery.rs::send_get`. Der
+/// genutzt von `map_transport_error`, `common/frame_loop.rs`,
+/// `common/http_retry.rs` und `discovery.rs` (`send_get`, `read_within`). Der
 /// `Display`-Text steht in `AiError::Timeout` selbst (s. dessen Doc-
 /// Kommentar/Test in `core::ai::types`), diese Funktion baut nur den Wert.
 pub(crate) fn timeout_error(timeout: std::time::Duration) -> AiError {
@@ -712,6 +713,26 @@ mod map_transport_error_tests {
             map_transport_error(&err),
             AiError::NetworkError(_)
         ));
+    }
+
+    #[tokio::test]
+    async fn test_client_timeout_maps_to_timeout_with_inactivity_secs() {
+        // A listener that accepts (via the backlog) but never answers.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_millis(100))
+            .build()
+            .unwrap();
+        let err = tokio::time::timeout(std::time::Duration::from_secs(15), client.get(url).send())
+            .await
+            .expect("must not hang")
+            .expect_err("the request must time out");
+        assert!(matches!(
+            map_transport_error(&err),
+            AiError::Timeout { secs } if secs == crate::sse::SSE_INACTIVITY_TIMEOUT.as_secs()
+        ));
+        drop(listener);
     }
 
     #[test]

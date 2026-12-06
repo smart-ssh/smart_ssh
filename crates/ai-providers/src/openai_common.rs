@@ -522,10 +522,10 @@ impl OpenAiStreamState {
             self.text_delta_total_len,
             self.reasoning_delta_total_len,
         );
-        // Spec 0065, Teil 2: `TextTruncated` (UI-Hinweis + „Weiter") gilt nur
-        // für ein echtes `finish_reason: length` — ein abrupter
-        // Verbindungsabbruch (`abrupt`) ist keine "Antwort war zu lang"-
-        // Situation und liefert deshalb kein `TextTruncated`.
+        // Spec 0065, Teil 2: `TextTruncated` (UI-Hinweis + „Weiter") entscheidet
+        // allein `finish_reason: length`. Ein abrupter Verbindungsabbruch
+        // (`abrupt`) löst es nie von sich aus; kam vorher `length`, bleibt es
+        // trotz Abbruch bei `TextTruncated`.
         let finish_reason_is_length = self.finish_reason.as_deref() == Some("length");
         // ALLOWLIST statt Denylist für die Sicherheits-Entscheidung
         // (Tool-Call freigeben oder verwerfen) — wie in `crate::anthropic`.
