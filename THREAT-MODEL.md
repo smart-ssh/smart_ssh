@@ -375,7 +375,9 @@ the connection leaves your machine is in
 In short:
 
 - **SSH** goes to the servers (and jump hosts) in your profiles, when you
-  connect or test a connection.
+  connect or test a connection. The app never requests X11, agent or port
+  forwarding and refuses every channel a server opens on its own, so a
+  server cannot make it hold channels or reach local services.
 - **AI calls** go only to the base URL of providers you configured. With a
   local provider they stay on your machine.
 - **Model discovery** in the provider form goes to the base URL entered
