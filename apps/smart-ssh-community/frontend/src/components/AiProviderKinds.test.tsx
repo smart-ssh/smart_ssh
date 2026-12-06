@@ -144,6 +144,26 @@ describe("registered AI provider kinds", () => {
     );
   });
 
+  it("offers native tool calling and the max response length for a contributed kind and sends both", async () => {
+    // The backend hands both values to the kind's provider (Spec 0007, 8.3).
+    registerAiProviderKind(kind());
+    const dialog = await openAddDialog();
+    fireEvent.change(within(dialog).getByLabelText("Typ"), { target: { value: "extension:acme" } });
+    fireEvent.change(within(dialog).getByLabelText("Modell"), { target: { value: "acme-1" } });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Natives Tool-Calling unterstützt" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Erweitert" }));
+    fireEvent.change(within(dialog).getByLabelText("Max. Antwortlänge (Tokens)"), { target: { value: "2048" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Hinzufügen" }));
+    await waitFor(() => expect(addAiProvider).toHaveBeenCalledTimes(1));
+    expect(addAiProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerType: "extension",
+        supportsNativeToolCalling: false,
+        maxTokensOverride: 2048,
+      }),
+    );
+  });
+
   it("shows the key field only when the kind needs a credential", async () => {
     registerAiProviderKind(kind({ needsCredential: true }));
     const dialog = await openAddDialog();

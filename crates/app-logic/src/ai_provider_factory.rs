@@ -532,6 +532,58 @@ mod tests {
         );
     }
 
+    /// Spec 0007, 8.3: a contributed kind receives the config's native tool
+    /// calling flag and max-tokens override unchanged; the dialog offers both
+    /// controls for such kinds because of this.
+    #[test]
+    fn test_extension_kind_receives_tool_calling_flag_and_max_tokens() {
+        use std::sync::Mutex;
+
+        struct Capture(Arc<Mutex<Option<(bool, Option<u32>)>>>);
+        impl crate::ai_provider_kind::AiProviderKind for Capture {
+            fn id(&self) -> &str {
+                "acme"
+            }
+            fn needs_credential(&self) -> bool {
+                false
+            }
+            fn validate_settings(&self, _: &serde_json::Value) -> Result<(), String> {
+                Ok(())
+            }
+            fn build(
+                &self,
+                input: AiProviderBuildInput<'_>,
+            ) -> Result<Box<dyn AiProvider>, String> {
+                *self.0.lock().unwrap() = Some((
+                    input.supports_native_tool_calling,
+                    input.max_tokens_override,
+                ));
+                Ok(Box::new(RefusingProvider))
+            }
+        }
+
+        let seen = Arc::new(Mutex::new(None));
+        let kinds = AiProviderKindRegistry::new(vec![Arc::new(Capture(seen.clone()))]).unwrap();
+        let mut config = test_config(CredentialRef::new("unused"));
+        config.provider_type = ProviderType::Extension;
+        config.extension_kind = Some("acme".to_string());
+        config.credential_ref = None;
+        config.supports_native_tool_calling = false;
+        config.max_tokens_override = Some(2048);
+
+        let result = build_ai_provider_from_config(
+            &RateLimitRegistry::new(),
+            &kinds,
+            &InMemoryCredentialStore::new(),
+            &config,
+            false,
+            AiProviderBuildPurpose::Chat,
+            &[],
+        );
+        assert!(result.is_ok());
+        assert_eq!(*seen.lock().unwrap(), Some((false, Some(2048))));
+    }
+
     /// Ein fehlender Key ist ein Fehler des Helpers, kein stiller Fallback.
     #[test]
     fn test_build_ai_provider_from_config_fails_without_stored_key() {
