@@ -114,6 +114,14 @@ fn not_displayable_cases_return_none() {
         "a && b &&",
         "a && && b",
         "x=${a;rm;}; b",
+        // Writing `&>`/`&>>`/`>&` redirections are not a background `&`.
+        "echo k &>>/root/.ssh/authorized_keys; ls",
+        "echo k &>f; ls",
+        "ls >&file; ls",
+        "ls; echo k >&file",
+        "cat <&3; ls",
+        "cat 0<&3; ls",
+        "exec 3<&-; ls",
     ] {
         assert_eq!(display_layout(cmd), None, "{cmd:?}");
     }
@@ -324,4 +332,19 @@ fn pipe_ampersand_before_redirection_agrees_with_the_engine() {
 fn double_pipe_then_ampersand_is_not_displayed() {
     // The engine reads `||` then a background `&`: an empty command between.
     assert_eq!(display_layout("ls||&ls"), None);
+}
+
+#[test]
+fn opaque_encodings_are_not_displayed() {
+    // Trimming a line would hide the non-breaking space / bidi character.
+    for cmd in [
+        "rm -rf /tmp/x\u{00A0}; ls",
+        "ls;\u{00A0}rm -rf /tmp/x",
+        "ls \u{202E}; echo a",
+        "echo \u{200B}a; echo b",
+        "echo $'\\x72m'; ls",
+    ] {
+        assert_eq!(display_layout(cmd), None, "{cmd:?}");
+    }
+    assert!(display_layout("rm -rf /tmp/x; ls").is_some());
 }

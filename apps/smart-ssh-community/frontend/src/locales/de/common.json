@@ -428,7 +428,9 @@
     "autoRanOpenRule": "Diese Regel in den Filterregeln öffnen",
     "mcpOrigin": "Externes Tool (MCP): „{{name}}“",
     "mcpOriginGeneric": "externes Tool (MCP)",
-    "mcpOriginHint": "Diese Aktion wurde nicht vom internen Chat, sondern über den lokalen MCP-Server von einem externen Tool angefragt."
+    "mcpOriginHint": "Diese Aktion wurde nicht vom internen Chat, sondern über den lokalen MCP-Server von einem externen Tool angefragt.",
+    "showOriginal": "Original anzeigen",
+    "showFormatted": "Formatiert anzeigen"
   },
   "confirmDialog": {
     "editableCommand": "Kommando — editierbar",

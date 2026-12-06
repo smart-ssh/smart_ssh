@@ -38,6 +38,7 @@ function defaultImplementations(): Partial<Record<keyof ApiModule, unknown>> {
     ),
     continueTruncatedResponse: vi.fn(() => Promise.resolve()),
     respondToAction: vi.fn(() => Promise.resolve()),
+    commandDisplayLayout: vi.fn(() => Promise.resolve(null)),
     sendChatMessage: vi.fn(() => Promise.resolve()),
     stopAutoContinuation: vi.fn(() => Promise.resolve()),
   };

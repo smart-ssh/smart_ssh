@@ -427,7 +427,9 @@
     "autoRanOpenRule": "このルールをフィルタルールで開く",
     "mcpOrigin": "外部ツール（MCP）: 「{{name}}」",
     "mcpOriginGeneric": "外部ツール（MCP）",
-    "mcpOriginHint": "この操作は内部チャットからではなく、外部ツールがローカルのMCPサーバー経由でリクエストしたものです。"
+    "mcpOriginHint": "この操作は内部チャットからではなく、外部ツールがローカルのMCPサーバー経由でリクエストしたものです。",
+    "showOriginal": "元のコマンドを表示",
+    "showFormatted": "整形して表示"
   },
   "confirmDialog": {
     "editableCommand": "コマンド — 編集可能",

@@ -302,14 +302,16 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      Aktionskarte) bietet die Engine eine reine Lesefunktion. Sie teilt den
      **Originaltext** an denselben Top-Level-Trennern wie die Zerlegung
      oben (`;`, `&&`, `||`, Hintergrund-`&`, Zeilenumbruch), nicht an `|`/`|&`
-     und nicht am `&` von `&>`, `2>&1`, `>&2`. Jede Zeile ist der
+     und nicht am `&` der nicht schreibenden Formen `&>/dev/null`,
+     `2>&1`, `>&2`. Schreibende `&>`/`&>>`/`>&` (z. B. `&>datei`,
+     `>&datei`) und `<&` (`cat <&3`) sind dagegen ein Fall für `None`. Jede Zeile ist der
      unveränderte, getrimmte Ausschnitt des Originals, dazu der Trenner, der
      ihr folgte (kein Trenner bei Zeilenumbruch und letzter Zeile; ein
      abschließendes `;`/`&` bleibt erhalten). Nie wird in Quotes, `$(…)`,
      Backticks, `<(…)` oder `${…}` hineingeteilt. Es gibt kein Layout
      (`None`), wenn die Zerlegung oben kein Ergebnis liefert (leer, Here-Doc,
      komplexes `bash -c`, Steuerzeichen, unausgeglichene Quotes/Klammern),
-     wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
+     wenn der Befehl unsichtbare Unicode-Zeichen, Unicode-Leerraum, Bidi-Steuerzeichen oder ANSI-C-Quoting mit Escapes enthält, wenn der Lexer Escapes, Zeilenfortsetzungen, Kommentare oder eine
      ungültige `${…}`-Substitution meldet, wenn der kanonische Text vom
      Original abweicht, wenn ein leeres Teilkommando entstünde (`;;`) oder
      wenn nur eine Zeile herauskäme. Die Zeilen decken sich mit der Zerlegung
