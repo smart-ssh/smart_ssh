@@ -320,8 +320,12 @@ Docker-Container oder ein externer Server ist dafür nicht nötig.
   nächsten nicht vertrauenswürdig.
 - Ein Fehler im Fehlerpfad (Schreibfehler der Ablage, unlesbarer Schlüssel
   des Servers) endet als Fehler der Verbindung, nie als stilles „vertraut".
-- Veraltete Algorithmen werden nur angeboten, wenn die aktuellen nicht
-  reichen, und jede Aushandlung eines veralteten wird dem Nutzer gezeigt.
+- Veraltete Algorithmen werden bei jeder Verbindung und jedem Hop angeboten,
+  aber stets strikt hinter allen aktuellen (§7b). Weil die Reihenfolge des
+  Clients entscheidet, werden sie nur ausgehandelt, wenn der Server keinen
+  aktuellen Algorithmus anbietet. Jeder ausgehandelte veraltete Algorithmus
+  und ein fehlender strikter Schlüsselaustausch werden dem Nutzer als Warnung
+  gezeigt, ohne die Verbindung abzulehnen.
 - Die App fordert weder X11-, Agent- noch Port-Weiterleitung an und lehnt
   jeden Kanal ab, den der Server von sich aus öffnet (X11, Agent,
   weitergeleiteter Port, Socket, Sitzung); der Server erhält eine
