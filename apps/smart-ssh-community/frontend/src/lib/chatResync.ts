@@ -134,7 +134,7 @@ export function mergeResyncedItems(
   current: ChatItem[],
   rebuilt: ChatItem[],
   pendingActionId: string | null,
-  openProviderRequests: readonly string[] = [],
+  openProviderRequests: readonly string[],
 ): ChatItem[] {
   const last = current[current.length - 1];
   const rebuiltLast = rebuilt[rebuilt.length - 1];
