@@ -122,8 +122,8 @@ pub(crate) struct SessionCapabilitiesChangedPayload {
 
 /// Issue #1666: `session-capabilities-changed` — what the server of a
 /// session offers (shell, command execution, SFTP) changed. Sent on every
-/// change after the session exists; the connect result reports the first state
-/// itself.
+/// change after the session exists, not at connect; `session_capabilities` and
+/// `list_sessions` give the initial value.
 fn emit_session_capabilities_changed(
     emitter: &dyn EventEmitter,
     session_id: SessionId,

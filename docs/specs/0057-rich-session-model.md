@@ -382,7 +382,10 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   Kanalfehler schaltet Exec nicht ab.
 - **SFTP** wird beim Verbinden geöffnet: zuerst als SFTP-Subsystem, sonst über
   Exec (nicht erhöhter `sftp-server`). Ein Server ohne beides bietet keine
-  Dateien; ohne Exec entfallen auch erhöhte Rechte für Dateien.
+  Dateien; ohne Exec entfallen auch erhöhte Rechte für Dateien. Das Öffnen des
+  Dateikanals hat ein Limit von 10 s; danach sind Dateien nicht verfügbar,
+  genauso wie bei einem abgelehnten Subsystem. Das gilt beim Verbinden, beim
+  Wiederverbinden, im Dateibrowser und bei KI-Dateiaktionen.
 - **Shell:** Kann der Server weder Exec noch SFTP, wird einmal geprüft, ob eine
   Shell möglich ist; lehnt der Server die Shell oder das Terminal (PTY, etwa
   `PermitTTY no`) ab, ist sie es nicht. Öffnet der Nutzer ein Terminal und der

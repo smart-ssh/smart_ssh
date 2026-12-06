@@ -298,7 +298,7 @@ impl Drop for ReconnectClaim<'_> {
 /// **Eigener Typ mit privatem Inneren** statt eines nackten
 /// `AsyncMutex<Box<dyn SshTransport>>`: Der normale SFTP-Kanal einer Sitzung
 /// (s. [`NormalSftpChannel`]) wird aus **diesem** Transport geöffnet
-/// (`ensure_sftp_open`) und danach für die Dauer der Sitzung offengehalten.
+/// (Connect, Reconnect oder `ensure_sftp_open`) und danach für die Dauer der Sitzung offengehalten.
 /// Ließe sich der Transport danach von außen ersetzen oder mit dem einer
 /// anderen Sitzung tauschen, gehörte der schon offene Kanal zu einer
 /// anderen Verbindung als die Sitzung — die Paarung „ein Transport, sein
@@ -692,8 +692,8 @@ impl Session {
     }
 
     /// Spec 0085, A3: der einzige Weg, eine `Session` zu bauen. Der normale
-    /// SFTP-Kanal startet immer leer; er wird beim ersten Zugriff aus dem
-    /// Transport **dieser** Sitzung geöffnet (`ensure_sftp_open`).
+    /// SFTP-Kanal startet immer leer; er wird aus dem Transport **dieser**
+    /// Sitzung gefüllt: durch Connect, Reconnect oder `ensure_sftp_open`.
     pub fn new(parts: SessionParts) -> Self {
         Self {
             parts,
