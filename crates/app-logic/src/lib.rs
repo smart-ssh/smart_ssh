@@ -12,12 +12,8 @@
 //!
 //! Der erhöhte SFTP-Kanal (Spec 0067 A) ist die eine bewusste Ausnahme in
 //! die andere Richtung: Obwohl er keine Tauri-Abhängigkeit hat, bleibt er in
-//! `app-shell` (dort: `elevated_sftp`, `event_emitter`,
-//! `risk_second_opinion`, `local_server`, `commands`, `mcp_backend`,
-//! `mcp_settings`, `first_run_notice`, `chat_retention`, `ssh_config_apply`,
-//! `ssh_config_export`, `startup_dialog`, `wiring`) — diese Crate
-//! (`app-logic`) enthält keinen Typ, keine Funktion und kein Feld, über das
-//! er erreichbar ist (A1).
+//! `app-shell` (`elevated_sftp`) — diese Crate (`app-logic`) enthält keinen
+//! Typ, keine Funktion und kein Feld, über das er erreichbar ist (A1).
 
 #[cfg(all(test, feature = "ts-export"))]
 mod ts_export;
