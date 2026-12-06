@@ -1,5 +1,6 @@
 import { type ChatItem, describeAction, splitInjectionReason, formatReason, truncateMcpClientName, decisionBadge } from "./chatItem";
 import { SegmentRules, useRuleStaging } from "./RuleStaging";
+import { CommandBlock } from "./CommandBlock";
 import { RiskBadges, RiskHintFootnote } from "./RiskBadges";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -110,16 +111,10 @@ export function ActionCard({
       <div className="p-3">
       <RiskHintFootnote assessment={item.riskAssessment} />
       {command && (
-        <code
-          className={`block font-mono text-xs break-words whitespace-pre-wrap ${
-            settled || rejectedByUser || blockedByFilter
-              ? "text-fg-subtle line-through decoration-danger-strong/60"
-              : "text-fg-soft"
-          }`}
-        >
-          <span aria-hidden="true" className="select-none">$ </span>
-          {command}
-        </code>
+        <CommandBlock
+          command={command}
+          struck={Boolean(settled || rejectedByUser || blockedByFilter)}
+        />
       )}
       {item.usesStoredSudoPassword && (
         // Spec 0068, Teil 3: beim Schreiben ist Sudo ein möglicher

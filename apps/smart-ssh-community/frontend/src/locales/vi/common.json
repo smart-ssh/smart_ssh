@@ -427,7 +427,9 @@
     "autoRanOpenRule": "Mở quy tắc này trong quy tắc bộ lọc",
     "mcpOrigin": "Công cụ bên ngoài (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "công cụ bên ngoài (MCP)",
-    "mcpOriginHint": "Hành động này không do cuộc trò chuyện nội bộ yêu cầu, mà do một công cụ bên ngoài yêu cầu qua máy chủ MCP cục bộ."
+    "mcpOriginHint": "Hành động này không do cuộc trò chuyện nội bộ yêu cầu, mà do một công cụ bên ngoài yêu cầu qua máy chủ MCP cục bộ.",
+    "showOriginal": "Hiện bản gốc",
+    "showFormatted": "Hiện bản định dạng"
   },
   "confirmDialog": {
     "editableCommand": "Lệnh — có thể chỉnh sửa",
