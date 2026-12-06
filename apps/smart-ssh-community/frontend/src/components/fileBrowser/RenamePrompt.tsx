@@ -9,14 +9,14 @@ import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
  * überdimensioniert. */
 export function RenamePrompt({
   title,
-  initialValue,
+  value,
   error,
   onChange,
   onCancel,
   onConfirm,
 }: {
   title?: string;
-  initialValue: string;
+  value: string;
   /** Hinweis zu einem ungültigen Namen (ohne Backend-Aufruf). */
   error?: string | null;
   onChange: (value: string) => void;
@@ -57,7 +57,7 @@ export function RenamePrompt({
             {...TECHNICAL_INPUT_PROPS}
             {...control}
             ref={inputRef}
-            value={initialValue}
+            value={value}
             onChange={(e) => onChange(e.target.value)}
             className={`${FIELD_CONTROL_CLASS} w-full font-mono`}
           />

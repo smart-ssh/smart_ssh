@@ -11,10 +11,10 @@ import {
   setActiveAiProvider,
   updateAiProvider,
 } from "../api/api";
-import { Badge, Button, Field, Icon } from "./ui";
+import { Badge, Button, Field, FIELD_CONTROL_CLASS, Icon } from "./ui";
 import { SettingsActionSlotContext, SettingsSectionAction } from "./SettingsSectionAction";
 import { AddAiProviderDialog, type AddAiProviderResult } from "./AddAiProviderDialog";
-import { CARD_CLASS, FIELD_CLASS } from "./aiProviderFormStyles";
+import { CARD_CLASS } from "./aiProviderFormStyles";
 import { commandErrorText } from "../api/errorCodes";
 import { listAiProviderKinds, subscribeFormSlots } from "../extensions/registry";
 import { OLLAMA_BASE_URL, OLLAMA_PLACEHOLDER_API_KEY } from "../lib/ollama";
@@ -560,7 +560,7 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
               value={riskClassifierProviderId ?? ""}
               onChange={(e) => handleRiskClassifierChange(true, e.target.value || null)}
               aria-disabled={riskSettingsSaving || undefined}
-              className={`w-full aria-disabled:opacity-50 md:w-auto ${FIELD_CLASS}`}
+              className={`w-full aria-disabled:opacity-50 md:w-auto ${FIELD_CONTROL_CLASS}`}
             >
               <option value="">{t("aiProvider.riskClassifierNoProvider")}</option>
               {providers.map((provider) => (
@@ -611,7 +611,7 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
                   {...control}
                   value={ollamaSelectedModel}
                   onChange={(e) => setOllamaSelectedModel(e.target.value)}
-                  className={`w-full ${FIELD_CLASS}`}
+                  className={`w-full ${FIELD_CONTROL_CLASS}`}
                 >
                   {ollamaProbe.models.map((model) => (
                     <option key={model} value={model}>

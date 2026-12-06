@@ -10,7 +10,7 @@ import {
   testAiProviderCredentials,
   updateAiProvider,
 } from "../api/api";
-import { Button, Field, Icon } from "./ui";
+import { Button, Field, FIELD_CONTROL_CLASS, Icon } from "./ui";
 import { DialogFrame } from "./ui/DialogFrame";
 import { commandErrorText, translateErrorCode } from "../api/errorCodes";
 import { effectiveApiKey, OLLAMA_BASE_URL } from "../lib/ollama";
@@ -32,7 +32,7 @@ import {
   sameDiscoveryInputs,
   shouldAutoDiscover,
 } from "../lib/modelDiscoveryTrigger";
-import { CARD_CLASS, FIELD_CLASS } from "./aiProviderFormStyles";
+import { CARD_CLASS } from "./aiProviderFormStyles";
 import { listAiProviderKinds, subscribeFormSlots } from "../extensions/registry";
 import type { AiProviderKindContribution } from "../extensions/registry";
 import { publishFeatureLocked } from "../extensions/featureLockedBus";
@@ -416,7 +416,7 @@ export function AddAiProviderDialog({
               value={isExtension ? `${EXTENSION_OPTION_PREFIX}${form.extensionKind}` : form.providerType}
               disabled={editing}
               onChange={(e) => handleTypeChange(e.target.value)}
-              className={`w-full ${FIELD_CLASS}`}
+              className={`w-full ${FIELD_CONTROL_CLASS}`}
             >
               {typeOptions.map(({ value, label }) => (
                 <option key={value} value={value}>
@@ -439,7 +439,7 @@ export function AddAiProviderDialog({
                 setNameEditedByUser(true);
                 setForm({ ...form, displayName: e.target.value });
               }}
-              className={`w-full ${FIELD_CLASS}`}
+              className={`w-full ${FIELD_CONTROL_CLASS}`}
             />
             )}
           </Field>
@@ -484,7 +484,7 @@ export function AddAiProviderDialog({
                     displayName: nameEditedByUser ? form.displayName : e.target.value,
                   })
                 }
-                className={`w-full ${FIELD_CLASS}`}
+                className={`w-full ${FIELD_CONTROL_CLASS}`}
               />
               {supportsModelDiscovery(form.providerType) && (
                 <Button size="sm"
@@ -535,7 +535,7 @@ export function AddAiProviderDialog({
                   setModelsAuthFailed(false);
                 }}
                 onBlur={handleDiscoveryFieldBlur}
-                className={`w-full ${FIELD_CLASS}`}
+                className={`w-full ${FIELD_CONTROL_CLASS}`}
               />
               )}
             </Field>
@@ -585,7 +585,7 @@ export function AddAiProviderDialog({
                 setModelsAuthFailed(false);
               }}
               onBlur={handleDiscoveryFieldBlur}
-              className={`w-full ${FIELD_CLASS}`}
+              className={`w-full ${FIELD_CONTROL_CLASS}`}
             />
             )}
           </Field>
@@ -741,7 +741,7 @@ export function AddAiProviderDialog({
                           placeholder={t("aiProvider.extraHeaderKeyPlaceholder")}
                           value={key}
                           onChange={(e) => updateExtraHeader(index, e.target.value, value)}
-                          className={`w-1/2 text-sm ${FIELD_CLASS}`}
+                          className={`w-1/2 text-sm ${FIELD_CONTROL_CLASS}`}
                         />
                         <input
                           {...TECHNICAL_INPUT_PROPS}
@@ -750,7 +750,7 @@ export function AddAiProviderDialog({
                           placeholder={t("aiProvider.extraHeaderValuePlaceholder")}
                           value={value}
                           onChange={(e) => updateExtraHeader(index, key, e.target.value)}
-                          className={`w-1/2 text-sm ${FIELD_CLASS}`}
+                          className={`w-1/2 text-sm ${FIELD_CONTROL_CLASS}`}
                         />
                         <Button
                           size="sm"
@@ -781,7 +781,7 @@ export function AddAiProviderDialog({
                     onChange={(e) =>
                       setForm({ ...form, attestationUrl: e.target.value || null })
                     }
-                    className={`w-full ${FIELD_CLASS}`}
+                    className={`w-full ${FIELD_CONTROL_CLASS}`}
                   />
                   )}
                 </Field>
@@ -815,7 +815,7 @@ export function AddAiProviderDialog({
                         maxTokensOverride: raw === "" ? null : Number(raw),
                       });
                     }}
-                    className={`w-full ${FIELD_CLASS}`}
+                    className={`w-full ${FIELD_CONTROL_CLASS}`}
                   />
                   )}
                 </Field>
