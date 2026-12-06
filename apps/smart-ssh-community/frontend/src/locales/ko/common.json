@@ -427,7 +427,9 @@
     "autoRanOpenRule": "필터 규칙에서 이 규칙 열기",
     "mcpOrigin": "외부 도구(MCP): \"{{name}}\"",
     "mcpOriginGeneric": "외부 도구(MCP)",
-    "mcpOriginHint": "이 동작은 내부 채팅이 아니라 로컬 MCP 서버를 통해 외부 도구가 요청한 것입니다."
+    "mcpOriginHint": "이 동작은 내부 채팅이 아니라 로컬 MCP 서버를 통해 외부 도구가 요청한 것입니다.",
+    "showOriginal": "원본 표시",
+    "showFormatted": "서식 적용하여 표시"
   },
   "confirmDialog": {
     "editableCommand": "명령 — 편집 가능",
@@ -1374,7 +1376,33 @@
     "injectionChecking": "출력 확인 중 …",
     "injectionSuspected": "경고: 이 출력은 지시를 주입하려는 시도로 보입니다.",
     "injectionSuspectedReason": "검사한 AI가 제시한 이유: {{reason}}",
-    "injectionConfirmReason": "이유: {{reason}}"
+    "injectionConfirmReason": "이유: {{reason}}",
+    "providerText": {
+      "showMore": "더 보기",
+      "showLess": "간단히 보기"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "도구",
+        "plan": "계획",
+        "thought": "생각",
+        "notice": "알림"
+      },
+      "status": {
+        "pending": "대기 중",
+        "running": "실행 중",
+        "completed": "완료",
+        "failed": "실패"
+      },
+      "showDetail": "세부 정보 보기",
+      "hideDetail": "세부 정보 숨기기"
+    },
+    "providerConfirmation": {
+      "heading": "AI 제공자의 질문",
+      "notRun": "이 답변으로 서버에서 아무것도 실행되지 않습니다.",
+      "chosen": "선택: {{label}}",
+      "cancelled": "취소됨"
+    }
   },
   "notes": {
     "largeNoteHint": "이 메모는 매우 커서 긴 세션에서는 AI 컨텍스트용으로 줄어들 수 있습니다. 저장된 메모는 그대로 유지됩니다.",

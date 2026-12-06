@@ -427,7 +427,9 @@
     "autoRanOpenRule": "Buka aturan ini di aturan filter",
     "mcpOrigin": "Alat eksternal (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "alat eksternal (MCP)",
-    "mcpOriginHint": "Tindakan ini tidak diminta oleh obrolan internal, melainkan oleh alat eksternal melalui server MCP lokal."
+    "mcpOriginHint": "Tindakan ini tidak diminta oleh obrolan internal, melainkan oleh alat eksternal melalui server MCP lokal.",
+    "showOriginal": "Tampilkan asli",
+    "showFormatted": "Tampilkan terformat"
   },
   "confirmDialog": {
     "editableCommand": "Perintah — dapat diubah",
@@ -1374,7 +1376,33 @@
     "injectionChecking": "Memeriksa keluaran …",
     "injectionSuspected": "Peringatan: keluaran ini tampak seperti upaya menyisipkan instruksi.",
     "injectionSuspectedReason": "Alasan dari AI pemeriksa: {{reason}}",
-    "injectionConfirmReason": "Alasan: {{reason}}"
+    "injectionConfirmReason": "Alasan: {{reason}}",
+    "providerText": {
+      "showMore": "Tampilkan lebih banyak",
+      "showLess": "Tampilkan lebih sedikit"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Alat",
+        "plan": "Rencana",
+        "thought": "Pemikiran",
+        "notice": "Pemberitahuan"
+      },
+      "status": {
+        "pending": "Menunggu",
+        "running": "Berjalan",
+        "completed": "Selesai",
+        "failed": "Gagal"
+      },
+      "showDetail": "Tampilkan detail",
+      "hideDetail": "Sembunyikan detail"
+    },
+    "providerConfirmation": {
+      "heading": "Pertanyaan dari penyedia AI",
+      "notRun": "Jawaban ini tidak menjalankan apa pun di server.",
+      "chosen": "Anda memilih: {{label}}",
+      "cancelled": "Dibatalkan"
+    }
   },
   "notes": {
     "largeNoteHint": "Catatan ini sangat besar dan dapat dipersingkat untuk konteks AI dalam sesi panjang. Catatan yang tersimpan tetap lengkap.",

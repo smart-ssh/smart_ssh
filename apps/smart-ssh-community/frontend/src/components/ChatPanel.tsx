@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { commandErrorMessage, exportDocument, getSessionAiProvider, listAiProviders } from "../api/api";
+import { answerProviderConfirmation, commandErrorMessage, exportDocument, getSessionAiProvider, listAiProviders } from "../api/api";
 import { useStickToBottom } from "../hooks/useStickToBottom";
 import { Composer } from "./chat/Composer";
 import { useChatComposer } from "./chat/useChatComposer";
@@ -130,12 +130,15 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
     }
   });
 
+  // An open provider question (issue #1641) holds the composer like a
+  // pending command confirmation does.
   const confirmationOpen = items.some(
     (it) =>
-      it.type === "action" &&
-      !it.responded &&
-      typeof it.decision === "object" &&
-      "Confirm" in it.decision,
+      (it.type === "action" &&
+        !it.responded &&
+        typeof it.decision === "object" &&
+        "Confirm" in it.decision) ||
+      (it.type === "providerConfirmation" && it.status === "open"),
   );
   const {
     sending,
@@ -163,6 +166,13 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
   );
   // Stable identities for the memoised item views.
   const respond = useStableCallback(respondRaw);
+  const handleProviderAnswer = useStableCallback((requestId: string, optionId: string) => {
+    dispatch({ type: "providerConfirmationAnswered", requestId, optionId });
+    answerProviderConfirmation(sessionId, requestId, optionId).catch((err) => {
+      dispatch({ type: "providerConfirmationAnswerFailed", requestId });
+      dispatch({ type: "itemAppended", item: { type: "error", id: freshId(), message: commandErrorMessage(err), code: null } });
+    });
+  });
   const handleContinueTruncated = useStableCallback(continueTruncatedRaw);
   const handleRetryTurn = useStableCallback(retryTurnRaw);
   const handleQuestionAnswerStable = useStableCallback(handleQuestionAnswer);
@@ -256,6 +266,7 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
             retryDisabled={sending}
             questionState={questionStates.get(item.id)}
             onQuestionAnswer={handleQuestionAnswerStable}
+            onProviderAnswer={handleProviderAnswer}
             serverId={serverId}
             sessionId={sessionId}
           />

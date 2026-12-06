@@ -428,7 +428,9 @@
     "autoRanOpenRule": "Avaa tämä sääntö suodatinsäännöissä",
     "mcpOrigin": "Ulkoinen työkalu (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "ulkoinen työkalu (MCP)",
-    "mcpOriginHint": "Tätä toimintoa ei pyytänyt sisäinen keskustelu vaan ulkoinen työkalu paikallisen MCP-palvelimen kautta."
+    "mcpOriginHint": "Tätä toimintoa ei pyytänyt sisäinen keskustelu vaan ulkoinen työkalu paikallisen MCP-palvelimen kautta.",
+    "showOriginal": "Näytä alkuperäinen",
+    "showFormatted": "Näytä muotoiltu"
   },
   "confirmDialog": {
     "editableCommand": "Komento – muokattavissa",
@@ -1386,7 +1388,33 @@
     "injectionChecking": "Tarkistetaan tulostetta …",
     "injectionSuspected": "Varoitus: tämä tuloste näyttää yritykseltä syöttää ohjeita.",
     "injectionSuspectedReason": "Tarkistavan tekoälyn antama syy: {{reason}}",
-    "injectionConfirmReason": "Syy: {{reason}}"
+    "injectionConfirmReason": "Syy: {{reason}}",
+    "providerText": {
+      "showMore": "Näytä lisää",
+      "showLess": "Näytä vähemmän"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Työkalu",
+        "plan": "Suunnitelma",
+        "thought": "Ajatus",
+        "notice": "Ilmoitus"
+      },
+      "status": {
+        "pending": "Odottaa",
+        "running": "Käynnissä",
+        "completed": "Valmis",
+        "failed": "Epäonnistui"
+      },
+      "showDetail": "Näytä tiedot",
+      "hideDetail": "Piilota tiedot"
+    },
+    "providerConfirmation": {
+      "heading": "Tekoälypalveluntarjoajan kysymys",
+      "notRun": "Tämä vastaus ei suorita mitään palvelimella.",
+      "chosen": "Valitsit: {{label}}",
+      "cancelled": "Peruttu"
+    }
   },
   "notes": {
     "largeNoteHint": "Tämä muistiinpano on hyvin suuri, ja sitä voidaan lyhentää tekoälyn kontekstia varten pitkissä istunnoissa. Tallennettu muistiinpano säilyy täydellisenä.",

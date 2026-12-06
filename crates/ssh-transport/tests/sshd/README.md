@@ -1,7 +1,7 @@
 # SSH end-to-end suite (real sshd in Docker)
 
-Runs the SSH transport against real servers: current OpenSSH, OpenSSH 7.4p1 and
-Dropbear. All tests are `#[ignore]`, so `cargo test --workspace` never needs
+Runs the SSH transport against real servers: current OpenSSH, OpenSSH 7.4p1,
+Dropbear and ProFTPD with `mod_sftp` (SFTP only, refuses shell and exec). All tests are `#[ignore]`, so `cargo test --workspace` never needs
 Docker.
 
 ## Run locally
@@ -23,7 +23,8 @@ removes containers and networks on exit. The account in every image is
 
 - `images/<image>/Dockerfile` + `entrypoint.sh`: `openssh-current`,
   `openssh-legacy` (7.4p1 built from SHA-256-verified tarballs; each is fetched with retries and from a second source, and a download failure is reported as such by `run.sh`),
-  `dropbear`.
+  `dropbear`, `proftpd` (Debian `proftpd-core` + `proftpd-mod-crypto`, 1.3.8;
+  optional `proftpd.conf` per scenario).
 - `scenarios/<name>/scenario.toml`: `image`, `hostname`, `networks`
   (list; the hostname is a DNS alias on each), `publish` (bool; maps the port to
   127.0.0.1). Optional: `sshd_config` (replaces the image default),

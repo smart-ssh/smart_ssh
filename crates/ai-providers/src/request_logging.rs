@@ -34,10 +34,7 @@ fn truncate_logged_body(redacted: &str) -> String {
     }
     // Der Hinweis zählt zu den 512 Zeichen, statt sie zu überschreiten:
     // A1.5 sagt „auf höchstens 512 Zeichen gekürzt" über das, was im Log
-    // steht. spec-reviewer-Fund (Runde 1): vorher wurde er angehängt, das
-    // Feld war damit ~549 Zeichen lang und der Test las die Grenze
-    // stillschweigend als „512 Zeichen des Körpers" statt als „512 Zeichen
-    // im Feld". Lieber etwas weniger Körper als eine Grenze, die nicht die
+    // steht (nicht: 512 Zeichen des Körpers plus Hinweis). Lieber etwas weniger Körper als eine Grenze, die nicht die
     // ist, die in der Spec steht.
     let head: String = redacted
         .chars()
@@ -52,7 +49,7 @@ const TRUNCATION_MARKER: &str = "… (gekürzt, vollständig nur auf debug)";
 /// Der Marker muss in die Grenze passen, sonst unterläuft die Subtraktion in
 /// [`truncate_logged_body`] — im Release-Bau ein Wrap auf einen riesigen
 /// Wert, und das auf einem Fehlerpfad. Zur **Übersetzungszeit** geprüft, nicht
-/// per Test (spec-reviewer-Fund, Runde 2): so ist der Fall nicht bloß
+/// per Test: so ist der Fall nicht bloß
 /// entdeckbar, sondern nicht baubar. `len()` (Bytes) statt `chars().count()`
 /// ist hier die strengere Schranke und in einem `const` auswertbar.
 const _: () = assert!(TRUNCATION_MARKER.len() < MAX_LOGGED_BODY_LEN);
@@ -196,13 +193,13 @@ pub(crate) fn history_contents(context: &SessionContext) -> Vec<String> {
 
 /// Spec 0016, Abschnitt 4, Punkt 1: der tatsächlich an den Provider
 /// gesendete `SessionContext` — **nach** Redaction. Der hier ankommende
-/// `context` wurde bereits in `app-shell::orchestration` redigiert, bevor
+/// `context` wurde bereits in `app_logic::orchestration` redigiert, bevor
 /// ein Kommando-Ergebnis überhaupt in `context.history` landete (s.
 /// `OutputRedactor`, Spec 0006 Abschnitt 5) — diese Funktion loggt also nie
 /// rohen, unredigierten Kommando-Output.
 ///
-/// Spec 0094, A1.2/A2: Der frühere Aufbau — `system_context` und die volle
-/// `history` auf `info` — ist aufgeteilt. Ab `info` steht nur noch die Form
+/// Spec 0094, A1.2/A2: `system_context` und die volle `history` stehen nicht
+/// auf `info`. Ab `info` steht nur noch die Form
 /// (s. [`history_shapes`]), der Inhalt auf einer eigenen `debug`-Zeile
 /// (s. [`history_contents`]). Die Begründung von Spec 0016, warum
 /// `CommandResult` hier nur als Kommando + Längen erscheint und nicht als
@@ -228,7 +225,7 @@ pub(crate) fn log_outgoing_context(request_id: Uuid, context: &SessionContext) {
         available_actions = ?action_names,
         "outgoing session context to AI provider",
     );
-    // Spec 0094, A2: derselbe Inhalt wie vorher, auf `debug` und redigiert.
+    // Spec 0094, A2: der Inhalt steht auf `debug` und redigiert.
     // `history_contents`/`redact_text` laufen nur, wenn diese Zeile
     // tatsächlich aufgezeichnet wird — `tracing`s Ereignis-Makros werten
     // ihre Feldausdrücke erst innerhalb des `if enabled`-Zweigs aus, den sie
@@ -279,8 +276,7 @@ pub(crate) fn log_openai_round_summary(request_id: Uuid, text_len: usize, reason
 
 /// warum ein Turn endete — Anthropics `stop_reason`
 /// (`message_delta`) bzw. eines OpenAI-kompatiblen Providers `finish_reason`
-/// (`choices[].finish_reason`) wurden vorher nirgends geparst oder geloggt.
-/// Ohne dieses Feld lässt sich ein beobachtetes "KI bricht mitten in der
+/// (`choices[].finish_reason`) stehen in diesem Feld. Ohne es lässt sich ein beobachtetes "KI bricht mitten in der
 /// Antwort ab, ohne das angekündigte Tool aufzurufen" nicht einordnen: `
 /// end_turn`/`stop` (das Modell hat bewusst aufgehört) und `max_tokens`/
 /// `length` (die Antwort wurde technisch abgeschnitten — ein Hinweis auf ein
@@ -290,7 +286,7 @@ pub(crate) fn log_openai_round_summary(request_id: Uuid, text_len: usize, reason
 /// Enum-/String-Wert des Providers.
 ///
 /// `provider`: fester String je Aufrufer (`"anthropic"`/
-/// `"openai_compatible"`) — spec-reviewer-Fund (Follow-up-Review): beide
+/// `"openai_compatible"`): beide
 /// Provider melden unter demselben Feldnamen `stop_reason`, ohne diese
 /// Markierung ließe sich beim Log-Triagieren nicht erkennen, welches
 /// Vokabular gilt (`end_turn` vs. `stop`).
@@ -412,9 +408,9 @@ pub(crate) fn log_tool_call_parse_error(
     );
 }
 
-/// Spec 0049, Fund 2: bislang wurde nur die ausgehende Anfrage geloggt
-/// (`log_outgoing_context` oben), nie die **Fehlerantwort** des Providers
-/// — bei der Diagnose eines Tester-Problems musste geraten werden. Ergänzt
+/// Spec 0049, Fund 2: loggt die **Fehlerantwort** des Providers (die
+/// ausgehende Anfrage loggt `log_outgoing_context` oben), damit die
+/// Diagnose eines Tester-Problems nicht raten muss. Ergänzt
 /// die verständliche UI-Meldung (Spec 0047, Fund D2), ersetzt sie nicht.
 ///
 /// Für einen nicht-erfolgreichen HTTP-Status, **bevor** `body` von
@@ -436,10 +432,6 @@ pub(crate) fn log_tool_call_parse_error(
 /// diesem Fall ersetzt — dieselbe "Logs sind kein Schlupfloch für
 /// Secrets"-Regel wie bei
 /// `app_logic::orchestration::action_exec::log_command_execution`.
-///
-/// Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): ursprünglich
-/// nahm diese Funktion nur den API-Key entgegen — `extra_headers`-Werte
-/// blieben ungeprüft.
 pub(crate) fn log_provider_error_response(
     request_id: Uuid,
     status: u16,
@@ -571,21 +563,19 @@ pub(crate) fn log_provider_rate_limited_retry(
 /// Fehler (Verbindungsaufbau, Timeout, TLS, ...) — hier existiert kein
 /// HTTP-Status/Response-Body, nur die über `Display` lesbare Fehlermeldung.
 ///
-/// Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): der ursprüngliche
-/// Doc-Kommentar behauptete, diese Meldung könne "nie den API-Key
-/// enthalten" — das galt zwar für den API-Key selbst (der nie Teil einer
-/// URL ist), aber `reqwest::Error`s `Display` hängt bei einem
+/// Die Meldung kann Secrets enthalten: `reqwest::Error`s `Display` hängt bei einem
 /// Verbindungsfehler die Ziel-URL an, und `base_url` ist ein vom Nutzer
 /// editierbares Feld (Spec 0049, Fund 1 trimmt es explizit) — ein Nutzer
-/// könnte dort z. B. `https://user:token@proxy.intern/v1` eintragen, dessen
-/// Userinfo dann unredigiert im Log gelandet wäre. Dieselben `secrets` wie
-/// bei [`log_provider_error_response`] werden deshalb auch hier angewendet.
+/// könnte dort z. B. `https://user:token@proxy.intern/v1` eintragen. Das
+/// URL-Muster des Log-Redactors in [`redact_for_debug`] maskiert das Passwort
+/// einer `user:pass@`-Userinfo (die Userinfo selbst bleibt stehen);
+/// die übergebenen `secrets` (wörtliche eigene Geheimnisse wie der API-Key)
+/// werden wie bei [`log_provider_error_response`] zusätzlich ersetzt.
 ///
 /// Spec 0094, A1.7: Das `Display` eines `AiError` kann Inhalt tragen
 /// (`ModelNotFound` den vollen Antworttext des Providers, `InvalidResponse`
-/// Argumentwerte) und stand hier über `message` auf `warn`. Ab `warn` bleibt
-/// nur `code()` — das stand schon vorher daneben, das `error`-Feld fällt
-/// also weg, statt ersetzt zu werden. Der Text steht auf `debug`.
+/// Argumentwerte). Deshalb steht ab `warn` nur `code()`; der Text steht auf
+/// `debug`.
 pub(crate) fn log_provider_transport_error(request_id: Uuid, error: &AiError, secrets: &[&str]) {
     tracing::warn!(
         request_id = %request_id,
@@ -705,7 +695,7 @@ mod error_logging_tests {
         );
     }
 
-    /// Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): `extra_headers`
+    /// `extra_headers`
     /// (Spec 0025, Abschnitt 3) können ein zweites Auth-Token tragen, nicht
     /// nur den API-Key — muss ebenfalls redigiert werden, wenn es als
     /// zusätzliches Secret übergeben wird.
@@ -737,9 +727,8 @@ mod error_logging_tests {
     }
 
     /// Spec 0094, A1.7: Der Code bleibt ab `warn`, die Fehlermeldung wandert
-    /// auf `debug`. Vor Spec 0094 stand beides auf `warn`; dieser Test prüfte
-    /// nur, dass beides *irgendwo* im Mitschnitt vorkommt, und hätte die
-    /// Verschiebung nicht bemerkt — deshalb jetzt je Level getrennt.
+    /// auf `debug`. Der Test prüft je Level getrennt, nicht nur dass beides
+    /// *irgendwo* im Mitschnitt vorkommt.
     #[test]
     fn test_provider_transport_error_logs_code_at_warn_and_the_message_only_at_debug() {
         install_test_subscriber_once();
@@ -1059,7 +1048,7 @@ mod error_logging_tests {
         // sicher, und dann steht die Grenze auf dem Zeichen. `<=` allein
         // bliebe auch grün, wenn die Kürzung viel zu früh zuschlüge — und
         // Übertruncation nimmt genau die Diagnoseinformation weg, für die
-        // A1.5 die Ausnahme überhaupt macht (spec-reviewer-Fund, Runde 2).
+        // A1.5 die Ausnahme überhaupt macht.
         assert_eq!(
             logged_body.chars().count(),
             MAX_LOGGED_BODY_LEN,
@@ -1111,8 +1100,7 @@ mod error_logging_tests {
         );
     }
 
-    /// Spec-Reviewer-Fund (Spec 0049, Review dieses Schritts): `reqwest`s
-    /// `Display` für einen Transport-Fehler hängt die Ziel-URL an — steht
+    /// `reqwest`s `Display` für einen Transport-Fehler hängt die Ziel-URL an — steht
     /// dort (weil der Nutzer sie z. B. mit eingebetteter Proxy-Auth als
     /// `base_url` eingetragen hat) ein Secret drin, muss auch das hier
     /// redigiert werden, nicht nur beim HTTP-Fehler-Body.

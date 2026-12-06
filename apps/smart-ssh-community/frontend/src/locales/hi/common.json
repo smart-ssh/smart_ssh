@@ -428,7 +428,9 @@
     "autoRanOpenRule": "इस नियम को फ़िल्टर नियमों में खोलें",
     "mcpOrigin": "बाहरी टूल (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "बाहरी टूल (MCP)",
-    "mcpOriginHint": "यह कार्रवाई आंतरिक चैट ने नहीं, बल्कि स्थानीय MCP सर्वर के ज़रिए किसी बाहरी टूल ने माँगी थी।"
+    "mcpOriginHint": "यह कार्रवाई आंतरिक चैट ने नहीं, बल्कि स्थानीय MCP सर्वर के ज़रिए किसी बाहरी टूल ने माँगी थी।",
+    "showOriginal": "मूल दिखाएँ",
+    "showFormatted": "स्वरूपित दिखाएँ"
   },
   "confirmDialog": {
     "editableCommand": "कमांड — संपादन योग्य",
@@ -1386,7 +1388,33 @@
     "injectionChecking": "आउटपुट की जाँच हो रही है …",
     "injectionSuspected": "चेतावनी: यह आउटपुट निर्देश इंजेक्ट करने के प्रयास जैसा लगता है।",
     "injectionSuspectedReason": "जाँच करने वाले AI का कारण: {{reason}}",
-    "injectionConfirmReason": "कारण: {{reason}}"
+    "injectionConfirmReason": "कारण: {{reason}}",
+    "providerText": {
+      "showMore": "और दिखाएँ",
+      "showLess": "कम दिखाएँ"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "टूल",
+        "plan": "योजना",
+        "thought": "विचार",
+        "notice": "सूचना"
+      },
+      "status": {
+        "pending": "प्रतीक्षा में",
+        "running": "चल रहा है",
+        "completed": "पूर्ण",
+        "failed": "विफल"
+      },
+      "showDetail": "विवरण दिखाएँ",
+      "hideDetail": "विवरण छिपाएँ"
+    },
+    "providerConfirmation": {
+      "heading": "AI प्रदाता का प्रश्न",
+      "notRun": "इस उत्तर से सर्वर पर कुछ नहीं चलता।",
+      "chosen": "आपने चुना: {{label}}",
+      "cancelled": "रद्द किया गया"
+    }
   },
   "notes": {
     "largeNoteHint": "यह नोट बहुत बड़ा है और लंबे सत्रों में AI संदर्भ के लिए छोटा किया जा सकता है। सहेजा गया नोट पूरा रहता है।",

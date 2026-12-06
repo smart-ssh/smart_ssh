@@ -428,7 +428,9 @@
     "mcpOrigin": "Harici araç (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "harici araç (MCP)",
     "mcpOriginHint": "Bu eylemi dahili sohbet değil, yerel MCP sunucusu üzerinden harici bir araç istedi.",
-    "waitingForInputHint": "Bu komut büyük olasılıkla girdi bekliyor. Durdurun; yapay zekâ etkileşimsiz bir varyant önerecektir."
+    "waitingForInputHint": "Bu komut büyük olasılıkla girdi bekliyor. Durdurun; yapay zekâ etkileşimsiz bir varyant önerecektir.",
+    "showOriginal": "Orijinali göster",
+    "showFormatted": "Biçimlendirilmiş göster"
   },
   "confirmDialog": {
     "editableCommand": "Komut — düzenlenebilir",
@@ -1386,7 +1388,33 @@
     "injectionChecking": "Çıktı denetleniyor …",
     "injectionSuspected": "Uyarı: bu çıktı talimat enjekte etme girişimine benziyor.",
     "injectionSuspectedReason": "Denetleyen yapay zekanın gerekçesi: {{reason}}",
-    "injectionConfirmReason": "Gerekçe: {{reason}}"
+    "injectionConfirmReason": "Gerekçe: {{reason}}",
+    "providerText": {
+      "showMore": "Daha fazla göster",
+      "showLess": "Daha az göster"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Araç",
+        "plan": "Plan",
+        "thought": "Düşünce",
+        "notice": "Bildirim"
+      },
+      "status": {
+        "pending": "Bekliyor",
+        "running": "Çalışıyor",
+        "completed": "Bitti",
+        "failed": "Başarısız"
+      },
+      "showDetail": "Ayrıntıları göster",
+      "hideDetail": "Ayrıntıları gizle"
+    },
+    "providerConfirmation": {
+      "heading": "Yapay zekâ sağlayıcısının sorusu",
+      "notRun": "Bu yanıt sunucuda hiçbir şey çalıştırmaz.",
+      "chosen": "Seçiminiz: {{label}}",
+      "cancelled": "İptal edildi"
+    }
   },
   "notes": {
     "largeNoteHint": "Bu not çok büyük ve uzun oturumlarda yapay zeka bağlamı için kısaltılabilir. Kaydedilen not eksiksiz kalır.",

@@ -105,6 +105,17 @@ export const onChatContextCompacted =
 /** Spec 0105 — eine serverseitige Web-Recherche des Providers. */
 export const onChatWebActivity = typedListener(EVENT.CHAT_WEB_ACTIVITY);
 
+/** Issue #1641 — an activity notice of the AI provider (same id = update). */
+export const onChatProviderActivity = typedListener(EVENT.CHAT_PROVIDER_ACTIVITY);
+
+/** Issue #1641 — a question the AI provider asks the user. */
+export const onChatProviderConfirmation = typedListener(EVENT.CHAT_PROVIDER_CONFIRMATION);
+
+/** Issue #1641 — that question was answered or cancelled. */
+export const onChatProviderConfirmationSettled = typedListener(
+  EVENT.CHAT_PROVIDER_CONFIRMATION_SETTLED,
+);
+
 /** Issue #693 — progress/verdict of the injection check. */
 export const onChatInjectionCheck =
   typedListener(EVENT.CHAT_INJECTION_CHECK);

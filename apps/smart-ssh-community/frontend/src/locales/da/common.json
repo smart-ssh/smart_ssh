@@ -428,7 +428,9 @@
     "autoRanOpenRule": "Åbn denne regel i filterreglerne",
     "mcpOrigin": "Eksternt værktøj (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "eksternt værktøj (MCP)",
-    "mcpOriginHint": "Denne handling blev ikke anmodet af den interne chat, men af et eksternt værktøj via den lokale MCP-server."
+    "mcpOriginHint": "Denne handling blev ikke anmodet af den interne chat, men af et eksternt værktøj via den lokale MCP-server.",
+    "showOriginal": "Vis original",
+    "showFormatted": "Vis formateret"
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
@@ -1386,7 +1388,33 @@
     "injectionChecking": "Kontrollerer output …",
     "injectionSuspected": "Advarsel: dette output ligner et forsøg på at indsprøjte instruktioner.",
     "injectionSuspectedReason": "Begrundelse fra den kontrollerende AI: {{reason}}",
-    "injectionConfirmReason": "Begrundelse: {{reason}}"
+    "injectionConfirmReason": "Begrundelse: {{reason}}",
+    "providerText": {
+      "showMore": "Vis mere",
+      "showLess": "Vis mindre"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Værktøj",
+        "plan": "Plan",
+        "thought": "Tanke",
+        "notice": "Besked"
+      },
+      "status": {
+        "pending": "Venter",
+        "running": "Kører",
+        "completed": "Færdig",
+        "failed": "Mislykkedes"
+      },
+      "showDetail": "Vis detaljer",
+      "hideDetail": "Skjul detaljer"
+    },
+    "providerConfirmation": {
+      "heading": "Spørgsmål fra AI-udbyderen",
+      "notRun": "Dette svar kører intet på serveren.",
+      "chosen": "Du valgte: {{label}}",
+      "cancelled": "Annulleret"
+    }
   },
   "notes": {
     "largeNoteHint": "Denne note er meget stor og kan blive forkortet i AI-konteksten i lange sessioner. Den gemte note forbliver komplet.",

@@ -427,7 +427,9 @@
     "autoRanOpenRule": "在过滤规则中打开此规则",
     "mcpOrigin": "外部工具（MCP）：“{{name}}”",
     "mcpOriginGeneric": "外部工具（MCP）",
-    "mcpOriginHint": "此操作并非由内部聊天发起，而是由外部工具通过本地 MCP 服务器请求的。"
+    "mcpOriginHint": "此操作并非由内部聊天发起，而是由外部工具通过本地 MCP 服务器请求的。",
+    "showOriginal": "显示原始命令",
+    "showFormatted": "显示格式化命令"
   },
   "confirmDialog": {
     "editableCommand": "命令——可编辑",
@@ -1374,7 +1376,33 @@
     "injectionChecking": "正在检查输出 …",
     "injectionSuspected": "警告：此输出看起来像是注入指令的企图。",
     "injectionSuspectedReason": "检查用 AI 给出的原因：{{reason}}",
-    "injectionConfirmReason": "原因：{{reason}}"
+    "injectionConfirmReason": "原因：{{reason}}",
+    "providerText": {
+      "showMore": "显示更多",
+      "showLess": "显示更少"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "工具",
+        "plan": "计划",
+        "thought": "思考",
+        "notice": "通知"
+      },
+      "status": {
+        "pending": "等待中",
+        "running": "运行中",
+        "completed": "已完成",
+        "failed": "失败"
+      },
+      "showDetail": "显示详情",
+      "hideDetail": "隐藏详情"
+    },
+    "providerConfirmation": {
+      "heading": "AI 提供商的提问",
+      "notRun": "此回答不会在服务器上运行任何内容。",
+      "chosen": "你选择了：{{label}}",
+      "cancelled": "已取消"
+    }
   },
   "notes": {
     "largeNoteHint": "此备注非常大，在长时间会话中可能会被缩短后再提供给 AI 作为上下文。已保存的备注保持完整。",

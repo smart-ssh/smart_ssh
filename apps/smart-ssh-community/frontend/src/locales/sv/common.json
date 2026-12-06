@@ -428,7 +428,9 @@
     "autoRanOpenRule": "Öppna regeln i filterreglerna",
     "mcpOrigin": "Externt verktyg (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "externt verktyg (MCP)",
-    "mcpOriginHint": "Åtgärden begärdes inte av den interna chatten utan av ett externt verktyg via den lokala MCP-servern."
+    "mcpOriginHint": "Åtgärden begärdes inte av den interna chatten utan av ett externt verktyg via den lokala MCP-servern.",
+    "showOriginal": "Visa original",
+    "showFormatted": "Visa formaterat"
   },
   "confirmDialog": {
     "editableCommand": "Kommando — redigerbart",
@@ -1386,7 +1388,33 @@
     "injectionChecking": "Kontrollerar utdata …",
     "injectionSuspected": "Varning: den här utdatan ser ut som ett försök att injicera instruktioner.",
     "injectionSuspectedReason": "Skäl från den kontrollerande AI:n: {{reason}}",
-    "injectionConfirmReason": "Skäl: {{reason}}"
+    "injectionConfirmReason": "Skäl: {{reason}}",
+    "providerText": {
+      "showMore": "Visa mer",
+      "showLess": "Visa mindre"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Verktyg",
+        "plan": "Plan",
+        "thought": "Tanke",
+        "notice": "Meddelande"
+      },
+      "status": {
+        "pending": "Väntar",
+        "running": "Pågår",
+        "completed": "Klart",
+        "failed": "Misslyckades"
+      },
+      "showDetail": "Visa detaljer",
+      "hideDetail": "Dölj detaljer"
+    },
+    "providerConfirmation": {
+      "heading": "Fråga från AI-leverantören",
+      "notRun": "Det här svaret kör inget på servern.",
+      "chosen": "Du valde: {{label}}",
+      "cancelled": "Avbruten"
+    }
   },
   "notes": {
     "largeNoteHint": "Anteckningen är mycket stor och kan förkortas i AI-kontexten under långa sessioner. Den sparade anteckningen förblir komplett.",
