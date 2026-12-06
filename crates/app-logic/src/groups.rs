@@ -10,7 +10,7 @@ use ssh_manager_core::profiles::{CredentialStore, GroupId, ProfileStore};
 use crate::dto::{DeleteGroupResult, GroupDto, ServerDto, UnusableServerDto};
 use crate::error::{CommandError, CommandResult, StoreResultExt};
 
-/// Aufgabenstellung Teil 1, Punkt 5: eine Gruppe darf nicht sich selbst
+/// Spec 0008: eine Gruppe darf nicht sich selbst
 /// oder einen ihrer eigenen Nachfahren als `parent_id` bekommen.
 /// `group_id` ist `None` bei `create_group` (eine gerade erst entstehende
 /// Gruppe kann strukturell noch kein Vorfahre von irgendetwas sein, der

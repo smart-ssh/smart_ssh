@@ -93,12 +93,10 @@ pub async fn convert_identity_file_to_keychain(
     // gelöscht. Ein Rollback, der fremde Daten entfernt, wäre kein
     // Rollback.
     //
-    // spec-reviewer-Fund: Hier stand `…get(&key_ref).ok()`. Das machte aus
-    // „der Schlüsselbund konnte nicht antworten" dasselbe wie „der Slot ist
-    // leer" — und ein späterer Rollback hätte dann **gelöscht**, statt
-    // wiederherzustellen. Genau das Gegenteil dessen, was der Absatz
-    // darüber zusichert. Ein `Backend`-Fehler bricht deshalb **vor** dem
-    // Schreiben ab: Wer nicht weiß, was er überschreibt, überschreibt
+    // „Der Schlüsselbund konnte nicht antworten" darf nicht wie „der Slot ist
+    // leer" behandelt werden — ein späterer Rollback hätte dann **gelöscht**,
+    // statt wiederherzustellen. Ein `Backend`-Fehler bricht deshalb **vor**
+    // dem Schreiben ab: Wer nicht weiß, was er überschreibt, überschreibt
     // nichts.
     let previous = match credential_store.get(&key_ref) {
         Ok(value) => Some(value),
@@ -122,7 +120,7 @@ pub async fn convert_identity_file_to_keychain(
     // Schritt 4 (C-6, zweite Richtung).
     if let Err(err) = store.update_server(&server).await {
         let command_error = CommandError::from(err);
-        // spec-reviewer-Fund: Scheitert der Rollback selbst, bleibt ein
+        // Scheitert der Rollback selbst, bleibt ein
         // privater Schlüssel im Schlüsselbund liegen, auf den kein Server
         // zeigt — genau der Zustand, den C-6 ausschließt. Das nur ins Log
         // zu schreiben wäre dasselbe falsche Erfolgssignal, das Spec 0071
@@ -138,7 +136,7 @@ pub async fn convert_identity_file_to_keychain(
                     command_error.message.trim_end_matches(['.', ' ']),
                     key_ref.as_str()
                 ),
-                // spec-reviewer-Fund (Runde 2): **eigener** Code, nicht
+                // **Eigener** Code, nicht
                 // `KEYCHAIN_UNAVAILABLE`. Das Frontend ersetzt bei einem
                 // bekannten Code die Meldung durch seinen eigenen Text —
                 // mit dem Schlüsselbund-Code hätte der Nutzer „Der
@@ -495,12 +493,10 @@ mod tests {
         );
     }
 
-    /// **spec-reviewer-Fund:** Kann der Schlüsselbund beim Lesen des
-    /// Ziel-Slots nicht antworten, wird **vor** dem Schreiben abgebrochen.
-    ///
-    /// Vorher stand hier `…get(&key_ref).ok()`, was „kann nicht antworten"
-    /// mit „ist leer" gleichsetzte — ein späterer Rollback hätte dann
-    /// gelöscht statt wiederhergestellt. Wer nicht weiß, was er
+    /// Kann der Schlüsselbund beim Lesen des Ziel-Slots nicht antworten,
+    /// wird **vor** dem Schreiben abgebrochen: „kann nicht antworten" ist
+    /// nicht „ist leer", ein späterer Rollback würde sonst löschen statt
+    /// wiederherzustellen. Wer nicht weiß, was er
     /// überschreibt, überschreibt nichts.
     #[tokio::test]
     async fn test_an_unreadable_target_slot_aborts_before_anything_is_written() {
@@ -524,13 +520,13 @@ mod tests {
         );
     }
 
-    /// **spec-reviewer-Fund (C-6):** Scheitert der Rollback selbst, bleibt
+    /// **C-6:** Scheitert der Rollback selbst, bleibt
     /// ein privater Schlüssel im Schlüsselbund liegen, auf den kein Server
     /// zeigt. Das ist der halbe Zustand, den C-6 ausschließt — und der
     /// Nutzer muss davon erfahren, statt nur „Speichern fehlgeschlagen" zu
     /// lesen (dieselbe Linie wie Spec 0071, A17).
     ///
-    /// Der Test scheitert, sobald der Rückstand wieder nur ins Log wandert.
+    /// Der Test scheitert, wenn der Rückstand nur ins Log geschrieben wird.
     #[tokio::test]
     async fn test_a_failed_rollback_tells_the_user_what_stayed_behind() {
         let id = ServerId::new();
@@ -790,23 +786,10 @@ mod tests {
     ///   selbst, sowie die JSON-Serialisierung von [`ServerDto`] und
     ///   [`KeyFileFactsDto`] — das, was tatsächlich ans Frontend geht.
     ///
-    /// (spec-reviewer-Fund, Review Runde 2, zwei Ebenen: **Erstens** prüfte
-    /// die erste Fassung Server-Debug/DB-Bytes an einem frisch angelegten,
-    /// nie konvertierten Server — dort konnten diese beiden Zusicherungen
-    /// per Konstruktion nicht rot werden, weil der Marker nie an
-    /// `create_server` übergeben wurde; behoben durch die Überführung
-    /// oben. **Zweitens**, beim Verifizieren dieser Korrektur entdeckt: ein
-    /// Byte-Scan, der nur `db_path` selbst liest, hätte einen echten Leck
-    /// trotzdem übersehen — `sqlx`/SQLite laufen standardmäßig im
-    /// WAL-Modus, ein frischer Schreibzugriff steht zunächst nur in
-    /// `<db>-wal`, `drop(store)` checkpointet nicht zuverlässig. Beide
-    /// Ebenen mit demselben Gegenbeweis verifiziert: Marker vor der
-    /// Überführung in `server.notes` eingeschleust (ein echtes,
-    /// persistiertes Feld) — Server-Debug-Zusicherung UND die
-    /// WAL-einschließende DB-Bytes-Zusicherung wurden beide rot, erst
-    /// danach fiel auf, dass `db_path` allein die WAL-Datei gar nicht
-    /// mitgelesen hätte; Fix (Mitlesen von `-wal`/`-journal`) zurückgesetzt
-    /// und erneut verifiziert.)
+    /// Die rohen DB-Bytes umfassen auch `<db>-wal` und `<db>-journal`:
+    /// `sqlx`/SQLite laufen im WAL-Modus, ein frischer Schreibzugriff steht
+    /// zunächst nur in der WAL-Datei, und `drop(store)` checkpointet nicht
+    /// zuverlässig.
     ///
     /// **Was hier bewusst NICHT nachgestellt wird:** „nicht im Log" aus 5.1
     /// hat auf diesem Pfad keine Gegenstelle — weder `resolve_auth` noch
@@ -816,8 +799,7 @@ mod tests {
     /// `CredentialRef`-Namen und den Fehler nennt, s. dort). Ein
     /// Log-Mitschnitt bräuchte in `ssh-transport` eine neue
     /// `tracing`-Testabhängigkeit — ohne Freigabe nicht aufgenommen
-    /// (spec-reviewer-Fund, Review Runde 1; diese Auslassung ist zusätzlich
-    /// in ADR 0065 §16 vermerkt).
+    /// (diese Auslassung ist in ADR 0065 §16 vermerkt).
     #[tokio::test]
     async fn test_t6_4_1_key_content_never_reaches_the_database_debug_output_or_dto() {
         use ssh_manager_core::ssh::{resolve_auth, ResolvedAuth};
@@ -875,8 +857,7 @@ mod tests {
         );
 
         // 2. Die SQLite-Datei selbst, auf Byte-Ebene — inklusive WAL-Datei
-        // (spec-reviewer-Fund, Runde 2, beim Gegenbeweis unten entdeckt:
-        // `sqlx`/SQLite laufen standardmäßig im WAL-Modus; ein frischer
+        // (`sqlx`/SQLite laufen standardmäßig im WAL-Modus; ein frischer
         // Schreibzugriff steht zunächst NUR in `<db>-wal`, nicht in der
         // Hauptdatei — ein Byte-Scan, der nur `db_path` liest, hätte einen
         // Marker in der WAL-Datei stillschweigend übersehen und „nicht

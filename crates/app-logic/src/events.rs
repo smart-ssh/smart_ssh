@@ -3,10 +3,9 @@
 //! sie sendet.
 //!
 //! **`EventEmitter`-Trait statt direkt `tauri::AppHandle`**: die
-//! Kernschleifen-Logik aus Abschnitt 6 soll laut Aufgabenstellung (Teil 1,
-//! Punkt 5) gegen `MockAiProvider`/`MockSshTransport` unit-testbar sein,
-//! ganz ohne echte Tauri-Runtime. Ein `dyn EventEmitter` lässt sich dafür
-//! durch ein simples `TestEmitter` (unten, `#[cfg(test)]`) ersetzen, das
+//! Kernschleifen-Logik aus Abschnitt 6 soll gegen `MockAiProvider`/
+//! `MockSshTransport` unit-testbar sein, ganz ohne echte Tauri-Runtime. Ein `dyn EventEmitter` lässt sich dafür
+//! durch ein simples `TestEmitter` (unten, hinter `test-support`) ersetzen, das
 //! nur sammelt statt tatsächlich zu senden — `tauri::AppHandle` selbst ist
 //! außerhalb einer laufenden App nicht sinnvoll konstruierbar.
 //!
@@ -278,11 +277,7 @@ pub(crate) struct AiBudgetWaitingPayload {
 /// Headern unter der Schwelle, oder der geschätzte Request größer als das
 /// bekannte Rest-Token-Budget) — rein informativ, kein Abbrechen-/
 /// Trotzdem-Button (Entscheidung 2), der Request geht nach
-/// `wait_seconds` automatisch raus. Deckt zusätzlich den Backlog-Punkt
-/// "kein UI-Feedback bei langer Provider-Stille" mit ab: dasselbe
-/// Event-Muster eignet sich für jede Art "die App wartet gerade auf den
-/// KI-Provider, statt dass der Nutzer eine hängende Chat-UI ohne
-/// Erklärung sieht".
+/// `wait_seconds` automatisch raus.
 pub fn emit_ai_budget_waiting(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
@@ -490,8 +485,7 @@ pub fn emit_action_decision_escalated(
 /// bestimmte Screen-Instanz gebundenen. Kein `decision`-Feld (anders als
 /// `chat-action-proposed`): `ProposeNoteUpdate` verlangt ohnehin immer
 /// `Confirm` (Spec 0003, Abschnitt 5.2) — hier gäbe es nie einen anderen
-/// Wert, das Feld wäre nur totes Gewicht. Siehe ADR-Vorschlag am Ende der
-/// Aufgabe.
+/// Wert, das Feld wäre nur totes Gewicht.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -557,7 +551,7 @@ pub fn emit_note_update_expired(emitter: &dyn EventEmitter, action_id: ActionId)
     );
 }
 
-/// Spec 0057, §4.2 (Etappe 4): der ERSTE Dialog ("Deine Notiz für diesen
+/// Spec 0057, §4.2: der ERSTE Dialog ("Deine Notiz für diesen
 /// Server ist sehr groß …") — bewusst ein eigenes, app-weites Event statt
 /// einer Erweiterung von `note-update-suggested` (dessen `action`-Feld
 /// eine bereits FERTIGE `AiAction::ProposeNoteUpdate` verlangt; an dieser
@@ -613,17 +607,10 @@ pub fn emit_note_shrink_failed(emitter: &dyn EventEmitter, server_id: ServerId, 
     );
 }
 
-/// spec-reviewer-Fund (Spec 0058, Review des Politur-Pakets): ohne ein
-/// Erfolgs-Gegenstück blieb ein zeitgleich OFFENER Notiz-Editor (Spec 0058
-/// §1 fügt mit dem "Jetzt zusammenfassen"-Link genau diesen neuen
-/// Einstiegspunkt hinzu, den es in Etappe 4 noch nicht gab — dort kam der
-/// Anstoß immer aus einem Toast nach `disconnect()`, wenn der Editor
-/// typischerweise gar nicht offen war) nach einer erfolgreichen
-/// Zustimmung auf seinem alten, ungekürzten `draft`/`currentNotes` sitzen
-/// — ein anschließender Klick auf "Notiz speichern" hätte die gerade
-/// akzeptierte Zusammenfassung wieder stillschweigend überschrieben.
-/// `NotesPanel`/`ServerForm`s lokaler Zweig hören darauf und laden den
-/// aktuellen Stand neu (`onNotesChanged()`).
+/// Spec 0058, §1: the accepted summary of a note was saved. An editor that
+/// is open at the same time (opened via the "Jetzt zusammenfassen" link)
+/// listens for it and reloads the current note; otherwise a later "Notiz
+/// speichern" would overwrite the summary with the editor's old draft.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -713,8 +700,7 @@ pub fn emit_chat_question_asked(
 /// um eine zweite Variante: `AiAction::ProposeNoteUpdate` (Abschnitt 6,
 /// letzter Punkt) hat kein `CommandOutput`, sondern nur eine
 /// Erfolgsmeldung — die Spec-Skizze deckt diesen Fall nicht ab, da sie vor
-/// allem den `SuggestCommand`-Pfad beschreibt. Siehe ADR-Vorschlag am Ende
-/// der Aufgabe.
+/// allem den `SuggestCommand`-Pfad beschreibt.
 #[derive(Debug, Clone, Serialize)]
 #[serde(
     rename_all = "camelCase",
@@ -897,8 +883,7 @@ pub struct ChatErrorDetails {
 /// aber irgendwie sichtbar werden, sonst bricht ein Chat-Turn für den
 /// Nutzer ohne jede Erklärung ab. Bewusst als eigenes Event statt als
 /// `chat-text-delta` missbraucht (damit das Frontend Fehler visuell klar
-/// vom normalen Antworttext unterscheiden kann). Siehe ADR-Vorschlag am
-/// Ende der Aufgabe.
+/// vom normalen Antworttext unterscheiden kann).
 ///
 /// `code` ist Spec 0024, Abschnitt 5's stabiler Fehler-Code (`SshError::
 /// code()`/`AiError::code()`), sofern der Aufrufer direkten Zugriff auf den
@@ -1118,8 +1103,7 @@ pub fn emit_chat_web_research_unavailable(emitter: &dyn EventEmitter, session_id
 }
 
 /// Spec 0080, A2: eine Runde endete mit `Done` (kein Fehler), aber weder
-/// Text noch eine vorgeschlagene Aktion fielen in dieser Runde an — bislang
-/// verschwand das für den Nutzer komplett spurlos (Spec 0080 §1: bei einem
+/// Text noch eine vorgeschlagene Aktion fielen in dieser Runde an (Spec 0080 §1: bei einem
 /// Reasoning-Modell verbrauchen die Denk-Tokens das ganze Budget, `Done`
 /// kommt trotzdem, `flush_text_buffer` schreibt bei leerem Puffer nichts in
 /// Ledger/Historie). Eigenes Event statt eines Hinweistexts im
@@ -1130,7 +1114,7 @@ pub fn emit_chat_web_research_unavailable(emitter: &dyn EventEmitter, session_id
 /// eine abgeschnittene Antwort, das passt hier nicht) und keine
 /// Export-/Notiz-Leiste (es gibt nichts zu exportieren).
 ///
-/// Klarstellung Q-BL-0259-01 (2026-09-24, Variante b): der Aufrufer
+/// Der Aufrufer
 /// (`crate::orchestration::chat_turn::run_one_round`) ruft diese Funktion nur
 /// für eine Runde, die eine Nutzer-Nachricht beantwortet — nicht für eine
 /// automatische Folgerunde nach einer ausgeführten/geblockten Aktion, s.
@@ -1188,11 +1172,9 @@ pub(crate) struct ChatAutoContinuationLimitReachedPayload {
 
 /// Spec 0021, Abschnitt 4 / `docs/adr/0021-turn-continuation-design.md`,
 /// Entscheidung 1, letzter Satz: das Erreichen des Automatik-Caps ist ein
-/// **weicher Stopp mit Fortsetzungsmöglichkeit**, kein harter Fehler — es
-/// wurde aber bislang trotzdem über `emit_chat_error` gesendet und landete
-/// dadurch in derselben roten Fehler-Karte wie ein echter Fehlschlag
-/// (fehlgeschlagenes Kommando, SSH-/KI-Fehler). Eigenes, neutrales Event
-/// statt eines weiteren Felds an `ChatErrorPayload` — das Frontend soll
+/// **weicher Stopp mit Fortsetzungsmöglichkeit**, kein harter Fehler. Darum
+/// ein eigenes, neutrales Event statt `emit_chat_error` (rote Fehler-Karte)
+/// oder eines weiteren Felds an `ChatErrorPayload` — das Frontend soll
 /// diesen Fall visuell klar von einem tatsächlichen Fehler unterscheiden
 /// können, nicht nur inhaltlich. `limit` statt eines fertig formatierten
 /// Strings, damit das Frontend die Meldung wie jeden anderen
@@ -1281,7 +1263,7 @@ pub(crate) struct SftpTransferFinishedPayload {
     /// Server nicht entfernt werden konnte: ihr Pfad.
     #[serde(skip_serializing_if = "Option::is_none")]
     incomplete_remote_path: Option<String>,
-    /// Issue #658: recursive delete/chmod — entries changed before the end.
+    /// Issue #658: recursive delete/chmod/chown — entries changed before the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     entries_done: Option<u64>,
 }
@@ -1329,7 +1311,7 @@ pub fn emit_sftp_transfer_stopped(
     );
 }
 
-/// Issue #658: end of a recursive delete/chmod row, with the number of
+/// Issue #658: end of a recursive delete/chmod/chown row, with the number of
 /// entries changed (also for `cancelled` / `stopped` / errors).
 pub fn emit_sftp_entries_finished(
     emitter: &dyn EventEmitter,
@@ -1353,7 +1335,7 @@ pub fn emit_sftp_entries_finished(
     );
 }
 
-/// Issue #658: entries done / total of a recursive delete/chmod.
+/// Issue #658: entries done / total of a recursive delete/chmod/chown.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -1362,7 +1344,7 @@ pub struct SftpEntriesProgress {
     pub total: Option<u64>,
 }
 
-/// Issue #658: throttled progress of a recursive delete/chmod.
+/// Issue #658: throttled progress of a recursive delete/chmod/chown.
 pub fn emit_sftp_entries_progress(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
@@ -1395,7 +1377,7 @@ pub(crate) struct SftpTransferProgressPayload {
     /// des Baums bekannt) und Byte-Summen über alle Dateien.
     #[serde(skip_serializing_if = "Option::is_none")]
     folder: Option<SftpFolderProgress>,
-    /// Issue #658: recursive delete/chmod.
+    /// Issue #658: recursive delete/chmod/chown.
     #[serde(skip_serializing_if = "Option::is_none")]
     entries: Option<SftpEntriesProgress>,
 }
@@ -1474,6 +1456,44 @@ pub fn emit_mcp_action_tab_requested(
     );
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub(crate) struct ChatContextUsagePayload {
+    session_id: SessionId,
+    input_tokens: u64,
+    window_tokens: u64,
+}
+
+/// Issue #601: real input size of the last request vs. the model window.
+/// Numbers only, never content.
+pub fn emit_chat_context_usage(
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    input_tokens: u64,
+    window_tokens: u64,
+) {
+    emit(
+        emitter,
+        names::CHAT_CONTEXT_USAGE,
+        &ChatContextUsagePayload {
+            session_id,
+            input_tokens,
+            window_tokens,
+        },
+    );
+}
+
+/// Issue #601: older parts of the chat were summarized or cut to fit the
+/// model's context for a request (once per compaction step).
+pub fn emit_chat_context_compacted(emitter: &dyn EventEmitter, session_id: SessionId) {
+    emit(
+        emitter,
+        names::CHAT_CONTEXT_COMPACTED,
+        &SessionOnlyPayload { session_id },
+    );
+}
+
 // Spec 0084, A5: auch von `app-shell`s Tests gebraucht (`commands::chat`,
 // `mcp_backend`), deshalb hinter `test-support` statt reinem
 // `#[cfg(test)]` — sonst wäre `TestEmitter` außerhalb dieser Crate nicht
@@ -1523,41 +1543,3 @@ impl EventEmitter for TestEmitter {
 mod payload_shape;
 #[cfg(test)]
 mod tests;
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
-pub(crate) struct ChatContextUsagePayload {
-    session_id: SessionId,
-    input_tokens: u64,
-    window_tokens: u64,
-}
-
-/// Issue #601: real input size of the last request vs. the model window.
-/// Numbers only, never content.
-pub fn emit_chat_context_usage(
-    emitter: &dyn EventEmitter,
-    session_id: SessionId,
-    input_tokens: u64,
-    window_tokens: u64,
-) {
-    emit(
-        emitter,
-        names::CHAT_CONTEXT_USAGE,
-        &ChatContextUsagePayload {
-            session_id,
-            input_tokens,
-            window_tokens,
-        },
-    );
-}
-
-/// Issue #601: older parts of the chat were summarized or cut to fit the
-/// model's context for a request (once per compaction step).
-pub fn emit_chat_context_compacted(emitter: &dyn EventEmitter, session_id: SessionId) {
-    emit(
-        emitter,
-        names::CHAT_CONTEXT_COMPACTED,
-        &SessionOnlyPayload { session_id },
-    );
-}

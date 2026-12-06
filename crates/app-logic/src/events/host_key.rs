@@ -6,6 +6,7 @@ use super::{emit, EventEmitter};
 use crate::event_names as names;
 use crate::state::SessionId;
 
+/// Why the host key needs a decision: first contact or a changed key.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -45,6 +46,8 @@ pub(crate) struct HostKeyVerificationNeededPayload {
     server_name: Option<String>,
 }
 
+/// Asks the UI to let the user verify the host key of `session_id`'s
+/// connection. `prompt_id` identifies this prompt; see the payload field.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub fn emit_host_key_verification_needed(
     emitter: &dyn EventEmitter,

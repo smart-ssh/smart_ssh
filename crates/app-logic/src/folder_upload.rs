@@ -25,6 +25,7 @@ pub const MAX_DEPTH: usize = 64;
 /// Most entries (files + folders) one folder upload may contain.
 pub const MAX_ENTRIES: usize = 100_000;
 
+/// Why an entry is not part of the folder upload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SkipReason {
@@ -36,6 +37,7 @@ pub enum SkipReason {
     OverwriteNotConfirmed,
 }
 
+/// An entry left out of the upload, with the reason.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkippedEntry {
@@ -44,6 +46,7 @@ pub struct SkippedEntry {
     pub reason: SkipReason,
 }
 
+/// An entry whose upload was attempted and failed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FailedEntry {
@@ -93,6 +96,7 @@ pub struct FolderUploadPreview {
     pub skipped: Vec<SkippedEntry>,
 }
 
+/// `parent` + `/` + `name`; just `name` for an empty `parent`.
 pub fn join_relative(parent: &str, name: &str) -> String {
     if parent.is_empty() {
         name.to_string()

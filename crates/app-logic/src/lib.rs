@@ -84,7 +84,7 @@ pub mod mcp_sessions;
 /// Spec 0101, A12: das MCP-Server-Token im Secret-Speicher.
 pub mod mcp_token;
 pub mod orchestration;
-/// Spec 0102: Startverzeichnis für Terminal und Dateibrowser.
+/// Issue #653: owner/group names for the file browser's Owner column.
 pub mod owner_names;
 /// Spec 0084, A5: `NoRulesPolicyStore` ist ein Testdouble, das sowohl
 /// innerhalb dieser Crate (`session.rs`, `orchestration::test_support`) als
@@ -112,6 +112,7 @@ pub mod session_extension;
 pub mod sftp_ops;
 pub mod single_instance;
 pub mod ssh_config_import;
+/// Spec 0102: Startverzeichnis für Terminal und Dateibrowser.
 pub mod start_directory;
 /// Spec 0101, A3/A5: Texte der Startdialoge mit Wahl (D1–D4 und die
 /// zweiten Bestätigungen).

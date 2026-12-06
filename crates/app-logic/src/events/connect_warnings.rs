@@ -6,6 +6,7 @@ use super::{emit, EventEmitter};
 use crate::event_names as names;
 use crate::state::SessionId;
 
+/// Payload of `connect-warnings`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
