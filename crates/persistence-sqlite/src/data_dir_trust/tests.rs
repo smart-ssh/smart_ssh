@@ -52,18 +52,32 @@ mod unix {
 
     #[test]
     fn test_ancestor_verdict() {
+        let none: &[u32] = &[0];
         // Root-owned 0755 (/home) and own 0700 pass.
-        assert!(ancestor_verdict(0, 0o40755, 1000).is_ok());
-        assert!(ancestor_verdict(1000, 0o40700, 1000).is_ok());
+        assert!(ancestor_verdict(0, 0, 0o40755, 1000, none).is_ok());
+        assert!(ancestor_verdict(1000, 100, 0o40700, 1000, none).is_ok());
         // Sticky world-writable root-owned (/tmp) passes.
-        assert!(ancestor_verdict(0, 0o41777, 1000).is_ok());
+        assert!(ancestor_verdict(0, 0, 0o41777, 1000, none).is_ok());
         // Writable by others without sticky bit.
-        assert!(ancestor_verdict(0, 0o40777, 1000).is_err());
-        assert!(ancestor_verdict(1000, 0o40775, 1000).is_err());
-        assert!(ancestor_verdict(1000, 0o40757, 1000).is_err());
+        assert!(ancestor_verdict(0, 0, 0o40777, 1000, none).is_err());
+        assert!(ancestor_verdict(1000, 100, 0o40775, 1000, none).is_err());
+        assert!(ancestor_verdict(1000, 100, 0o40757, 1000, none).is_err());
         // Another non-root user, even with a safe mode or sticky bit.
-        assert!(ancestor_verdict(1001, 0o40755, 1000).is_err());
-        assert!(ancestor_verdict(1001, 0o41777, 1000).is_err());
+        assert!(ancestor_verdict(1001, 100, 0o40755, 1000, none).is_err());
+        assert!(ancestor_verdict(1001, 100, 0o41777, 1000, none).is_err());
+    }
+
+    #[test]
+    fn test_ancestor_verdict_trusts_root_owned_admin_group_only() {
+        let macos: &[u32] = &[0, 80];
+        // /Applications on stock macOS: root:admin 0775.
+        assert!(ancestor_verdict(0, 80, 0o40775, 501, macos).is_ok());
+        // Same mode with an unrelated group, or on a platform without gid 80.
+        assert!(ancestor_verdict(0, 20, 0o40775, 501, macos).is_err());
+        assert!(ancestor_verdict(0, 80, 0o40775, 501, &[0]).is_err());
+        // World-writable stays refused, and so does a user-owned admin-group dir.
+        assert!(ancestor_verdict(0, 80, 0o40777, 501, macos).is_err());
+        assert!(ancestor_verdict(501, 80, 0o40775, 501, macos).is_err());
     }
 
     #[test]
@@ -120,6 +134,44 @@ mod unix {
         symlink(&open_parent, &link).unwrap();
         let data = link.join("data");
         assert!(resolve_with(Some(data.to_str().unwrap()), None, None, None).is_err());
+    }
+
+    #[test]
+    fn test_symlink_to_safe_folder_is_accepted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let safe = tmp.path().join("safe");
+        std::fs::create_dir(&safe).unwrap();
+        set_mode(&safe, 0o700);
+        let link = tmp.path().join("link");
+        symlink(&safe, &link).unwrap();
+        let data = link.join("data");
+        assert!(resolve_with(Some(data.to_str().unwrap()), None, None, None).is_ok());
+    }
+
+    #[test]
+    fn test_writable_directory_holding_a_symlink_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let safe = tmp.path().join("safe");
+        std::fs::create_dir(&safe).unwrap();
+        set_mode(&safe, 0o700);
+        let open_dir = tmp.path().join("open");
+        std::fs::create_dir(&open_dir).unwrap();
+        set_mode(&open_dir, 0o777);
+        symlink(&safe, open_dir.join("data")).unwrap();
+        let err = resolve_with(
+            Some(open_dir.join("data").to_str().unwrap()),
+            None,
+            None,
+            None,
+        )
+        .unwrap_err();
+        let canonical = std::fs::canonicalize(&open_dir).unwrap();
+        assert!(
+            err.reason.contains(canonical.to_str().unwrap())
+                && err.reason.contains("modified by other users"),
+            "{}",
+            err.reason
+        );
     }
 
     fn pointer_error(mode: u32) -> Option<String> {

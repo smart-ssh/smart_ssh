@@ -63,54 +63,134 @@ pub(crate) fn data_dir_verdict(
     })
 }
 
+/// Groups whose write access to a root-owned directory is trusted: root's own
+/// group everywhere, plus the macOS `admin` group (gid 80), which owns e.g.
+/// `/Applications` (root:admin 0775) on a stock system.
+#[cfg(unix)]
+const fn platform_admin_gids() -> &'static [u32] {
+    if cfg!(target_os = "macos") {
+        &[0, 80]
+    } else {
+        &[0]
+    }
+}
+
 /// Pure rule for one ancestor directory on Unix: owned by the current user or
-/// root, and not group- or world-writable unless the sticky bit is set (then
-/// others cannot rename or remove entries they do not own, as in `/tmp`).
+/// root; not world-writable and not group-writable unless the sticky bit is
+/// set (then others cannot rename or remove entries they do not own, as in
+/// `/tmp`). The sticky exception never helps a foreign owner (refused by the
+/// owner rule first). A root-owned directory that is group-writable only by
+/// one of `admin_gids` is trusted (members of that group are administrators).
 #[cfg(unix)]
 pub(crate) fn ancestor_verdict(
     owner_uid: u32,
+    owner_gid: u32,
     mode: u32,
     current_uid: u32,
+    admin_gids: &[u32],
 ) -> Result<(), &'static str> {
     if owner_uid != current_uid && owner_uid != 0 {
         return Err("is not owned by you or root");
     }
-    if mode & 0o022 != 0 && mode & 0o1000 == 0 {
+    if sticky(mode) {
+        return Ok(());
+    }
+    if mode & 0o002 != 0 {
+        return Err("can be modified by other users");
+    }
+    if mode & 0o020 != 0 && !(owner_uid == 0 && admin_gids.contains(&owner_gid)) {
         return Err("can be modified by other users");
     }
     Ok(())
 }
 
-/// Checks every ancestor of `path` up to the root (Unix; StrictModes-style):
-/// another user who can rename an ancestor could substitute their own
-/// content below it. The path is canonicalised first so the chain that is
-/// actually used is checked; `path` itself is checked by the caller. The
-/// reason names the offending ancestor. No-op on other platforms.
+#[cfg(unix)]
+fn sticky(mode: u32) -> bool {
+    mode & 0o1000 != 0
+}
+
+/// Checks the parent chain of `path` (Unix; StrictModes-style): another user
+/// who can rename a directory on the way could substitute their own content
+/// below it. The path is walked one component at a time like `realpath`;
+/// the checked directories are the resolved chain **and** every directory
+/// (with its own ancestors) that holds a symbolic link on the way, since
+/// whoever can write there can repoint the link. As all of them are trusted,
+/// the unresolved `path` the caller keeps using leads to the checked
+/// directory. `path` itself is checked by the caller. The reason names the
+/// offending directory.
+#[cfg(unix)]
 pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let canonical =
-            std::fs::canonicalize(path).map_err(|e| format!("cannot resolve {what}: {e}"))?;
-        let uid = current_uid();
-        for ancestor in canonical.ancestors().skip(1) {
-            let meta = std::fs::symlink_metadata(ancestor).map_err(|e| {
-                format!(
-                    "cannot read the parent directory {} of {what}: {e}",
-                    ancestor.display()
-                )
-            })?;
-            ancestor_verdict(meta.uid(), meta.mode(), uid).map_err(|why| {
-                format!(
-                    "the parent directory {} of {what} {why}",
-                    ancestor.display()
-                )
-            })?;
+    use std::os::unix::fs::MetadataExt;
+    let (resolved, link_holders) =
+        walk_path(path).map_err(|e| format!("cannot resolve {what}: {e}"))?;
+    let uid = current_uid();
+    let chain = link_holders
+        .iter()
+        .flat_map(|holder| holder.ancestors())
+        .chain(resolved.ancestors().skip(1));
+    for dir in chain {
+        let meta = std::fs::symlink_metadata(dir).map_err(|e| {
+            format!(
+                "cannot read the parent directory {} of {what}: {e}",
+                dir.display()
+            )
+        })?;
+        ancestor_verdict(
+            meta.uid(),
+            meta.gid(),
+            meta.mode(),
+            uid,
+            platform_admin_gids(),
+        )
+        .map_err(|why| format!("the parent directory {} of {what} {why}", dir.display()))?;
+    }
+    Ok(())
+}
+
+/// Resolves `path` component by component. Returns the resolved path and the
+/// (resolved) directories that held a symbolic link followed on the way.
+#[cfg(unix)]
+fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<std::path::PathBuf>)> {
+    use std::collections::VecDeque;
+    use std::ffi::OsString;
+    use std::path::{Component, PathBuf};
+    const MAX_LINKS: usize = 40;
+    let absolute = std::path::absolute(path)?;
+    let mut pending: VecDeque<OsString> = VecDeque::new();
+    let mut resolved = PathBuf::from("/");
+    let mut holders: Vec<PathBuf> = Vec::new();
+    let mut links = 0;
+    let queue = |pending: &mut VecDeque<OsString>, p: &Path| {
+        for c in p.components().rev() {
+            match c {
+                Component::RootDir => pending.push_front(OsString::from("/")),
+                Component::CurDir | Component::Prefix(_) => {}
+                Component::ParentDir => pending.push_front(OsString::from("..")),
+                Component::Normal(n) => pending.push_front(n.to_owned()),
+            }
+        }
+    };
+    queue(&mut pending, &absolute);
+    while let Some(name) = pending.pop_front() {
+        if name == "/" {
+            resolved = PathBuf::from("/");
+        } else if name == ".." {
+            resolved.pop();
+        } else {
+            let next = resolved.join(&name);
+            if std::fs::symlink_metadata(&next)?.file_type().is_symlink() {
+                links += 1;
+                if links > MAX_LINKS {
+                    return Err(std::io::Error::other("too many levels of symbolic links"));
+                }
+                holders.push(resolved.clone());
+                queue(&mut pending, &std::fs::read_link(&next)?);
+            } else {
+                resolved = next;
+            }
         }
     }
-    #[cfg(not(unix))]
-    let _ = (path, what);
-    Ok(())
+    Ok((resolved, holders))
 }
 
 #[cfg(unix)]
@@ -125,7 +205,9 @@ fn current_uid() -> u32 {
 /// exist. A symbolic link or anything else that is not a regular file (e.g. a
 /// FIFO, which would block the start-up) is refused. On Unix the checks run
 /// on the opened handle (opened `O_NONBLOCK | O_NOFOLLOW`) so the file cannot
-/// be swapped between check and read; on Windows the DACL is read by path.
+/// be swapped between check and read; on Windows the DACL is read by path. On
+/// Unix the chain of parent directories is checked by path (see
+/// [`check_ancestors`]).
 pub(crate) fn read_pointer_file(path: &Path) -> Result<Option<String>, String> {
     use std::io::Read;
     let link_meta = match std::fs::symlink_metadata(path) {
@@ -175,7 +257,8 @@ pub(crate) fn read_pointer_file(path: &Path) -> Result<Option<String>, String> {
 }
 
 /// Checks an existing data directory (following a symbolic link to its
-/// target, which is what the app will use).
+/// target, which is what the app will use). On Unix its parent chain is
+/// checked by path too (see [`check_ancestors`]).
 pub(crate) fn check_data_dir(path: &Path) -> Result<DirTrust, String> {
     #[cfg(unix)]
     {
