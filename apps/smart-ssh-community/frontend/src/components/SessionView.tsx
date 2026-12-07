@@ -137,6 +137,8 @@ export function SessionView({
   // Verzeichnisnavigation des Dateibrowsers beim Umschalten verloren gehen.
   // Ausnahme (Issue #1668): ein Bereich, den der Server nicht bietet, zeigt
   // statt der Ansicht einen Hinweis; die Ansicht selbst wird dann nicht gemountet.
+  // Ebenso ist vor der ersten Antwort auf die Fähigkeiten (`useSessionCapabilities`
+  // liefert `null`) keine der beiden Ansichten gemountet.
   const [rightPanelView, setRightPanelView] = useState<"terminal" | "files">("terminal");
   // Spec 0067, A5: Ziel-Nutzer des erhöhten Dateibrowser-Modus, `null` = aus.
   // Issue #580, Spec 0113 §4: below 640 px one pane at a time; AI is active

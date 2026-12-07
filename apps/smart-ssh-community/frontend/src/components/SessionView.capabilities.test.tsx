@@ -137,6 +137,23 @@ describe("SessionView without a shell (issue #1668)", () => {
     expect(api.openTerminal).not.toHaveBeenCalled();
   });
 
+  it("switches to the files view again on a repeated transition into no shell", async () => {
+    api.sessionCapabilities.mockResolvedValue(caps({}));
+    renderView();
+    await screen.findByText("terminal-stub");
+    act(() => handlers.capabilities?.({ sessionId: "s1", capabilities: caps({ shell: "unavailable" }) }));
+    await waitFor(() => expect(toggle("Dateien").getAttribute("aria-pressed")).toBe("true"));
+
+    // A shell is back (e.g. after a reconnect) and the user opens the terminal.
+    act(() => handlers.capabilities?.({ sessionId: "s1", capabilities: caps({}) }));
+    expect(await screen.findByText("terminal-stub")).toBeTruthy();
+    fireEvent.click(toggle("Terminal"));
+    expect(toggle("Terminal").getAttribute("aria-pressed")).toBe("true");
+
+    act(() => handlers.capabilities?.({ sessionId: "s1", capabilities: caps({ shell: "unavailable" }) }));
+    await waitFor(() => expect(toggle("Dateien").getAttribute("aria-pressed")).toBe("true"));
+  });
+
   it("ignores events of other sessions", async () => {
     api.sessionCapabilities.mockResolvedValue(caps({}));
     renderView();
