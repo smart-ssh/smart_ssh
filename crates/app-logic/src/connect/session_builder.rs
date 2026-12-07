@@ -193,7 +193,16 @@ pub async fn build_session(
     // Issue #1666: what the server offers is decided at connect: command
     // execution by the probes, then SFTP (subsystem, else over exec), then
     // whether a shell can still be expected.
-    let exec_probes = capability_probes::run_exec_probes(transport.as_mut(), is_local).await;
+    //
+    // Issue #1669: a profile marked "file transfer only" asks the server
+    // nothing but the SFTP subsystem: no exec probe, no exec fallback and no
+    // shell check.
+    let file_transfer_only = server.file_transfer_only;
+    let exec_probes = if file_transfer_only {
+        capability_probes::ExecProbes::none()
+    } else {
+        capability_probes::run_exec_probes(transport.as_mut(), is_local).await
+    };
     let sanitized_os = exec_probes.sanitized_os;
     let is_root = exec_probes.is_root;
     let exec = exec_probes.exec;
@@ -205,8 +214,18 @@ pub async fn build_session(
             None
         }
     };
+    if file_transfer_only && connect_sftp.is_none() {
+        transport.disconnect().await.ok();
+        return Err(CommandError::with_code(
+            "SFTP is not available on this server, but the server is set to \"File transfer only\". \
+             Turn off \"File transfer only\" in the server settings to use the terminal.",
+            crate::error::FILE_TRANSFER_ONLY_SFTP_FAILED,
+        ));
+    }
     let shell = if exec {
         ShellCapability::Unknown
+    } else if file_transfer_only {
+        ShellCapability::Unavailable
     } else if connect_sftp.is_some() || !capability_probes::shell_possible(transport.as_mut()).await
     {
         // Without command execution there is no shell either; only a server

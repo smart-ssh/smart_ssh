@@ -53,7 +53,12 @@ abweichenden Tool-Formats eine eigene.
   **Scheitert das Parsen, gilt der Text als normale Chat-Nachricht, nicht als
   Fehler.** Die KI hat dann schlicht keinen strukturierten Vorschlag
   gemacht; sicherheitsrelevant ist das nicht, weil ohne Filter-Engine nichts
-  ausgeführt wird.
+  ausgeführt wird. **Ausnahme unvollständige Antworten:** Endet die Antwort
+  mit einem Fehler, an der Längengrenze oder ohne Abschlussereignis, wird ein
+  nicht geschlossener Vorschlagsblock (Anfang ohne Ende) samt allem danach
+  abgeschnitten und nicht als Chat-Text gezeigt; ein geschlossener, aber
+  ungültiger Block bleibt Text. Aus einer unvollständigen Antwort wird nie ein
+  Vorschlag.
 - Welche Kategorie gilt, stellt der Nutzer je Anbieter-Konfiguration ein
   (Schalter „unterstützt natives Tool-Calling"); sie wird nicht automatisch
   erkannt, weil eine Erkennung still das falsche Verhalten wählen könnte.
@@ -258,6 +263,9 @@ Im Log stehen nur Zahlen, nie Nachrichteninhalt.
   `AI_INVALID_TOOL_CALL`; es geht keine dritte Anfrage raus.
 - Wohlgeformter Fallback-JSON-Block wird korrekt geparst.
 - Fehlerhafter Fallback-JSON-Block wird zu Text statt zu einem Absturz.
+- Endet eine Fallback-Antwort unvollständig (Fehler, Längengrenze, kein
+  Abschlussereignis) mitten in einem Vorschlagsblock, zeigt der Chat nur den
+  Text davor; der halbe Block erscheint nicht.
 - Redaction maskiert bekannte Secret-Muster in Kommando-Ergebnissen und
   lässt den übrigen Output unverändert.
 - Ein ungültiger API-Key wird als Authentifizierungsfehler durchgereicht.

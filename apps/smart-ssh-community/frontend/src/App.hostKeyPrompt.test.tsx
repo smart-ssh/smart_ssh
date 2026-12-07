@@ -146,6 +146,7 @@ function remoteServer(): ServerDto {
     aiInjectionCheckEnabled: false,
     sftpServerPath: null,
     elevationAllowed: true,
+    fileTransferOnly: false,
   };
 }
 
