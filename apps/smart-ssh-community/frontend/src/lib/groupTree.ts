@@ -1,6 +1,6 @@
 // Spec 0033, Abschnitt 5: Baum-Aufbau aus `list_groups()`/`list_servers()`
 // als reine Funktion — die einzige Implementierung, genutzt von `Sidebar`
-// (Verwalten-Tab), `MoveToDialog` und der gruppierten Hauptübersicht (Spec 0033
+// (Verwalten-Tab) und der gruppierten Hauptübersicht (Spec 0033
 // Abschnitt 3). Der lokale Pseudo-Server (Spec 0032) wird hier bewusst NICHT
 // mit aufgenommen — er gehört nie einer Gruppe an und wird von den
 // Aufrufern selbst separat/angeheftet dargestellt.

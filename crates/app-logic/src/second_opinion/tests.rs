@@ -806,3 +806,50 @@ async fn verdict_is_not_unavailable() {
     .await;
     assert!(!ic.is_unavailable());
 }
+
+async fn sent_injection_check_text(input: SecondOpinionInput) -> (String, String) {
+    let received = Arc::new(Mutex::new(None));
+    let provider = RecordingMockAiProvider {
+        response_text: "VERDICT: no",
+        received: received.clone(),
+    };
+    fetch_injection_check_with_usage(
+        &provider,
+        input,
+        ssh_manager_core::ai::default_log_redactor(),
+        &mut None,
+    )
+    .await;
+    let context = received.lock().unwrap().clone().expect("send() called");
+    let MessageContent::Text(text) = &context.history[0].content else {
+        panic!("expected text");
+    };
+    (text.clone(), context.system_context)
+}
+
+/// Issue #1724: the end of long output reaches the injection check, with a
+/// marker for the omitted middle; the truncation hint stays.
+#[tokio::test]
+async fn test_injection_check_sees_the_tail_of_long_output() {
+    let stdout = format!(
+        "{}{}INJECT-MARKER{}",
+        "a".repeat(40 * 1024 - 1100),
+        "b",
+        "c".repeat(1000)
+    );
+    let (text, system) = sent_injection_check_text(SecondOpinionInput::from_content(&stdout)).await;
+    assert!(text.contains("INJECT-MARKER"));
+    assert!(text.contains("bytes omitted"));
+    assert!(system.contains("gekürzt"));
+}
+
+/// Issue #1724: stderr is part of the checked text even behind 40 KiB of stdout.
+#[tokio::test]
+async fn test_injection_check_includes_stderr_behind_large_stdout() {
+    let stdout = "o".repeat(40 * 1024);
+    let stderr = format!("{}STDERR-MARKER", "e".repeat(187));
+    let (text, _) =
+        sent_injection_check_text(SecondOpinionInput::from_command_streams(&stdout, &stderr)).await;
+    assert!(text.contains("STDERR-MARKER"));
+    assert!(text.contains("bytes omitted"));
+}

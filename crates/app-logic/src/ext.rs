@@ -64,6 +64,11 @@ pub use crate::ai_provider_kind::{
     AiProviderKindTestFuture, AiProviderKindTestOutcome,
 };
 
+// --- Secrets -------------------------------------------------------------
+// The type of `AiProviderBuildInput::credential`; a kind reads its key with
+// `ExposeSecret` without declaring its own `secrecy` dependency.
+pub use secrecy::{ExposeSecret, SecretString};
+
 // --- Backup / snapshot ---------------------------------------------------
 pub use crate::backup::{
     apply_changes, apply_changes_expecting, open_backup, start_import_snapshot, BackupKey,
