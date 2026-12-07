@@ -6,13 +6,15 @@
 //              literals and `path::CONST` items of the uniqueness test
 //              `test_command_error_with_code_values_are_unique` in
 //              `crates/app-logic/src/error.rs`, (c) the second argument of
-//              every `with_code(message, CODE)` call in non-test Rust code.
+//              every `with_code(message, CODE)` call in non-test Rust code
+//              (`#[cfg(test)] mod` blocks are blanked, the rest of the file
+//              counts). A call whose code argument is computed fails the check
+//              unless its site is listed in COMPUTED_CODE_SITES.
 //              Constants resolve through the `const X: &str = "…";` items of
 //              all crates (one map; names are expected to be unique).
-//   Mentioned — every `"CODE"` string literal in the crates' non-test Rust files
-//              (many codes are handed out directly by `CommandError::with_code`
-//              in app-shell). Only used to detect a frontend code that no Rust
-//              file names any more; it does not demand a frontend entry.
+//   Mentioned — every `"CODE"` string literal in the crates' non-test Rust files.
+//              Only used to detect a frontend code that no Rust file names any
+//              more; it does not demand a frontend entry.
 //   Frontend — the `KNOWN_ERROR_CODES` set in
 //              `apps/smart-ssh-community/frontend/src/api/errorCodes.ts`.
 //
@@ -27,7 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isTestFile } from "./check-threat-model-note.mjs";
-import { stripJsComments, stripRustComments } from "./check-tauri-commands.mjs";
+import { matchingClose, stripJsComments, stripRustComments } from "./check-tauri-commands.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
@@ -43,7 +45,7 @@ export const FRONTEND_ONLY = {};
 const OWN_HANDLING = "the frontend handles it itself and does not translate it";
 const BACKEND_TEXT = "no translation; the UI shows the backend's own message";
 
-/** Codes in a Rust code list that the frontend does not translate. Each needs a reason. */
+/** Rust codes (code lists, uniqueness test, `with_code` calls) that the frontend does not translate. Each needs a reason. */
 export const RUST_ONLY = {
   SFTP_COPY_CANCELLED: OWN_HANDLING + " (never shown, the copy is just dropped)",
   SFTP_PREVIEW_TOO_LARGE: OWN_HANDLING + " (preview notice in lib/previewReadFailure.ts)",
@@ -123,6 +125,105 @@ export const RUST_ONLY = {
   SSH_CONFIG_NO_IMPORT_PREVIEW: BACKEND_TEXT,
   SSH_CONFIG_EXPORT_USER_CONFIG: BACKEND_TEXT,
   "speech_language_invalid": BACKEND_TEXT,
+  ACTION_CONFIRMATION_UNKNOWN: OWN_HANDLING + " (matched in components/chat/useActionDecisions.ts)",
+  MCP_SESSION_NOT_INTERACTIVE: BACKEND_TEXT,
+  ATTACHMENT_UNRESOLVED: BACKEND_TEXT,
+  ATTACHMENTS_UNAVAILABLE: BACKEND_TEXT,
+  ATTACHMENTS_TOO_MANY: BACKEND_TEXT,
+  ATTACHMENT_TOO_LARGE: BACKEND_TEXT,
+  ATTACHMENT_INVALID: BACKEND_TEXT,
+  ATTACHMENTS_REQUEST_TOO_LARGE: BACKEND_TEXT,
+  AI_PROVIDER_TEST_UNSUPPORTED: BACKEND_TEXT,
+  AI_ATTESTATION_UNAVAILABLE: BACKEND_TEXT,
+  BACKUP_KEY_REQUIRED: BACKEND_TEXT,
+  BACKUP_KEY_EXISTS: BACKEND_TEXT,
+  BACKUP_PASSPHRASE_TOO_SHORT: BACKEND_TEXT,
+  BACKUP_CODE_TYPO: BACKEND_TEXT,
+  BACKUP_CANNOT_OPEN: BACKEND_TEXT,
+  BACKUP_NOT_A_BACKUP: BACKEND_TEXT,
+  BACKUP_NEWER_VERSION: BACKEND_TEXT,
+  BACKUP_VERIFICATION_FAILED: BACKEND_TEXT,
+  CHAT_SESSION_BEING_DELETED: BACKEND_TEXT,
+  SESSION_NOT_RECONNECTABLE: BACKEND_TEXT,
+  CHAT_SESSION_IN_USE: BACKEND_TEXT,
+  DATA_FOLDER_MISSING: BACKEND_TEXT,
+  ELEVATED_CHANNEL_INACTIVE: BACKEND_TEXT,
+  ELEVATED_ACCESS_REVOKED: BACKEND_TEXT,
+  SFTP_UNSAFE_FILE_NAME: BACKEND_TEXT,
+  speech_model_busy: BACKEND_TEXT,
+  speech_already_recording: BACKEND_TEXT,
+  speech_not_recording: BACKEND_TEXT,
+  speech_model_io: OWN_HANDLING + " (matched in settings/voiceInputSettings.ts)",
+  speech_no_model: OWN_HANDLING + " (matched in hooks/useVoiceInput.ts)",
+  speech_no_device: OWN_HANDLING + " (matched in settings/voiceInputSettings.ts)",
+  speech_permission_denied: OWN_HANDLING + " (matched in settings/voiceInputSettings.ts)",
+  speech_transcription_failed: OWN_HANDLING + " (matched in settings/voiceInputSettings.ts)",
+};
+
+const FROM_ERROR_CODE_FN = "the code comes from the error type's own `code()`, which is covered by its `CODES` list";
+
+/**
+ * `with_code` calls whose code argument is computed (key `file::argument`).
+ * `codes` are the codes such a call can hand out; they count as Rust codes, so
+ * the frontend set or RUST_ONLY has to cover them. A stale entry (no such call
+ * any more) fails the check. Each needs a reason.
+ * @type {Record<string, { reason: string, codes: string[] }>}
+ */
+export const COMPUTED_CODE_SITES = {
+  "crates/app-logic/src/error.rs::code": {
+    reason: "`or_code` is a generic helper; its callers pass the code as an argument of `.or_code(…)`",
+    codes: [],
+  },
+  "crates/app-logic/src/error.rs::err.code()": { reason: FROM_ERROR_CODE_FN, codes: [] },
+  "crates/app-logic/src/identity_file.rs::err.code()": { reason: FROM_ERROR_CODE_FN, codes: [] },
+  "crates/app-shell/src/commands/ai_providers.rs::err.code()": { reason: FROM_ERROR_CODE_FN, codes: [] },
+  "crates/core/src/ipc_error.rs::err.code()": { reason: FROM_ERROR_CODE_FN, codes: [] },
+  "crates/app-logic/src/orchestration/attachments.rs::limit_error_code(&err)": {
+    reason: "`limit_error_code` returns one of the `ATTACHMENT*` constants of that module",
+    codes: ["ATTACHMENTS_TOO_MANY", "ATTACHMENT_TOO_LARGE", "ATTACHMENT_INVALID", "ATTACHMENTS_REQUEST_TOO_LARGE"],
+  },
+  "crates/app-logic/src/server_credentials.rs::code": {
+    reason: "`write_or_reuse_secret` takes the code from its caller (one per credential kind)",
+    codes: ["SERVER_PRIVATE_KEY_REQUIRED", "SERVER_CERTIFICATE_REQUIRED", "SERVER_CERTIFICATE_KEY_REQUIRED", "SERVER_IDENTITY_FILE_REQUIRED"],
+  },
+  "crates/app-logic/src/test_connection.rs::code": {
+    reason: "the connection test takes the code from its caller (one per credential kind)",
+    codes: ["SERVER_PASSWORD_REQUIRED", "SERVER_PRIVATE_KEY_REQUIRED", "SERVER_CERTIFICATE_REQUIRED", "SERVER_CERTIFICATE_KEY_REQUIRED"],
+  },
+  "crates/app-shell/src/commands/backup.rs::code": {
+    reason: "`command_error` maps each `BackupOpError` to one code in a local `match`",
+    codes: [
+      "BACKUP_KEY_REQUIRED",
+      "BACKUP_KEY_EXISTS",
+      "BACKUP_PASSPHRASE_TOO_SHORT",
+      "BACKUP_CODE_TYPO",
+      "BACKUP_CANNOT_OPEN",
+      "BACKUP_NOT_A_BACKUP",
+      "BACKUP_NEWER_VERSION",
+      "BACKUP_VERIFICATION_FAILED",
+      "BACKUP_FAILED",
+    ],
+  },
+  "crates/app-shell/src/commands/master_password.rs::code": {
+    reason: "the master password command error maps each failure to one `*_CODE` constant in a local `match`",
+    codes: [
+      "WRONG_MASTER_PASSWORD",
+      "MASTER_PASSWORD_FILE_FAILED",
+      "MASTER_PASSWORD_FILE_ABSENT",
+      "MASTER_PASSWORD_REJECTED",
+      "KEYCHAIN_HOLDS_ANOTHER_KEY",
+      "MASTER_PASSWORD_MODE_MISMATCH",
+      "MASTER_PASSWORD_WARNING_NOT_CONFIRMED",
+    ],
+  },
+  "crates/app-shell/src/speech_models.rs::code": {
+    reason: "`manager_error` maps each `ModelManagerError` to one code in a local `match`",
+    codes: ["speech_model_busy", "speech_model_io"],
+  },
+  "crates/app-shell/src/voice_input.rs::err.key()": {
+    reason: "`RecordError::key()` in the speech crate",
+    codes: ["speech_no_model", "speech_no_device", "speech_permission_denied", "speech_transcription_failed", "speech_already_recording", "speech_not_recording"],
+  },
 };
 
 class ParseError extends Error {}
@@ -138,7 +239,7 @@ function lineOf(text, index) {
 
 const CODE_RE = /^[A-Z][A-Z0-9_]*$/;
 
-/** `pub const X: &str = "…";` items. @returns {Map<string, string>} */
+/** `const X: &str = "…";` items (any visibility). @returns {Map<string, string>} */
 export function parseStrConsts(src) {
   const body = stripRustComments(src);
   const map = new Map();
@@ -148,6 +249,24 @@ export function parseStrConsts(src) {
   return map;
 }
 
+const LITERAL_RE = /^"([^"\\]*)"$/;
+const CONST_PATH_RE = /^(?:[A-Za-z_][A-Za-z0-9_]*::)*([A-Z][A-Z0-9_]*)$/;
+
+/**
+ * Resolves a Rust expression that is a string literal or a (path to a) `&str`
+ * constant. @returns {string | null} the code, or null for any other expression.
+ * Fails when the expression names a constant that is not a `&str` constant.
+ */
+function resolveCode(expr, consts, where) {
+  const lit = LITERAL_RE.exec(expr);
+  if (lit) return lit[1];
+  const id = CONST_PATH_RE.exec(expr);
+  if (!id) return null;
+  const value = consts.get(id[1]);
+  if (value === undefined) fail(`${where}: constant \`${id[1]}\` is not a \`&str\` constant of the crates`);
+  return value;
+}
+
 /** Items of a Rust list body: string literals and (paths to) constants. */
 function listItems(body, consts, file, baseLine, text) {
   const out = [];
@@ -155,16 +274,10 @@ function listItems(body, consts, file, baseLine, text) {
     const item = raw.trim();
     if (item === "") continue;
     const line = baseLine + (text.slice(0, text.indexOf(raw)).match(/\n/g)?.length ?? 0);
-    const lit = /^"([^"\\]*)"$/.exec(item);
-    if (lit) {
-      out.push({ code: lit[1], where: `${file}:${line}` });
-      continue;
-    }
-    const id = /^(?:[A-Za-z_][A-Za-z0-9_]*::)*([A-Z][A-Z0-9_]*)$/.exec(item);
-    if (!id) fail(`${file}:${line}: unreadable item in a code list: ${JSON.stringify(item)}`);
-    const value = consts.get(id[1]);
-    if (value === undefined) fail(`${file}:${line}: constant \`${id[1]}\` is not a \`&str\` constant of the crates`);
-    out.push({ code: value, where: `${file}:${line}` });
+    const where = `${file}:${line}`;
+    const code = resolveCode(item, consts, where);
+    if (code === null) fail(`${where}: unreadable item in a code list: ${JSON.stringify(item)}`);
+    out.push({ code, where });
   }
   return out;
 }
@@ -195,8 +308,8 @@ export function parseTestCodes(src, consts, file = TEST_FILE) {
   let m;
   while ((m = re.exec(fn)) !== null) {
     const where = `${file}:${lineOf(body, start + m.index)}`;
-    if (m[1]) out.push({ code: m[1], where });
-    else if (consts.has(m[2])) out.push({ code: consts.get(m[2]), where });
+    const code = m[1] ?? (consts.has(m[2]) ? consts.get(m[2]) : null);
+    if (code !== null) out.push({ code, where });
   }
   if (out.length === 0) fail(`${file}: no codes found in \`${TEST_FN}\``);
   return out;
@@ -271,10 +384,31 @@ export function findMismatches({ rust, mentioned, frontend, frontendOnly = FRONT
   return problems;
 }
 
-/** Production part of a Rust file: everything before the first `#[cfg(test)]`. */
-function productionPart(src) {
-  const i = src.indexOf("#[cfg(test)]");
-  return i === -1 ? src : src.slice(0, i);
+/**
+ * Rust source without its `#[cfg(test)] mod name { … }` blocks (blanked, so
+ * line numbers stay). Production code after a test-only `use` or helper still
+ * counts. Blocks are located on a copy whose string contents are blanked, so
+ * braces inside strings cannot confuse the bracket matching.
+ * @param {string} src raw Rust source
+ */
+function blankTestModules(src, file) {
+  const body = stripRustComments(src);
+  // Raw strings lose their closing quote when blanked; with all string
+  // contents gone, dropping every quote keeps matchingClose in step.
+  const shape = stripRustComments(src, { blankStrings: true }).replace(/"/g, " ");
+  const re = /#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+[A-Za-z_][A-Za-z0-9_]*\s*\{/g;
+  let out = "";
+  let last = 0;
+  let m;
+  while ((m = re.exec(shape)) !== null) {
+    const open = m.index + m[0].length - 1;
+    const end = matchingClose(shape, open);
+    if (end === -1) fail(`${file}:${lineOf(body, m.index)}: unclosed \`#[cfg(test)] mod\` block`);
+    out += body.slice(last, m.index) + body.slice(m.index, end).replace(/[^\n]/g, " ");
+    last = end;
+    re.lastIndex = end;
+  }
+  return out + body.slice(last);
 }
 
 /** Splits a call's argument text at top-level commas (strings, brackets respected). */
@@ -305,39 +439,39 @@ function splitArgs(text) {
   return args;
 }
 
-/** Codes passed as the second argument of `with_code(message, CODE)`. @returns {{ code: string, where: string }[]} */
-export function parseWithCodeCalls(src, consts, file) {
-  const body = stripRustComments(productionPart(src));
+/**
+ * Codes passed as the second argument of `with_code(message, CODE)` in
+ * non-test code. A call whose argument is neither a literal nor a constant
+ * path fails unless `file::argument` is in `computedSites`, whose `codes` are
+ * returned in its place; the definition itself (`fn with_code(self, code: …)`)
+ * is skipped. Listed sites that matched are added to `usedSites`.
+ * @returns {{ code: string, where: string }[]}
+ */
+export function parseWithCodeCalls(src, consts, file, computedSites = COMPUTED_CODE_SITES, usedSites = null) {
+  const body = blankTestModules(src, file);
   const out = [];
+  const used = usedSites ?? new Set();
   const re = /\bwith_code\s*\(/g;
   let m;
   while ((m = re.exec(body)) !== null) {
-    let depth = 1;
-    let i = re.lastIndex;
-    let inStr = false;
-    for (; i < body.length && depth > 0; i++) {
-      const c = body[i];
-      if (inStr) {
-        if (c === "\\") i++;
-        else if (c === '"') inStr = false;
-      } else if (c === '"') inStr = true;
-      else if ("([{".includes(c)) depth++;
-      else if (")]}".includes(c)) depth--;
-    }
-    if (depth !== 0) fail(`${file}:${lineOf(body, m.index)}: unclosed \`with_code(\``);
-    const arg = splitArgs(body.slice(re.lastIndex, i - 1))[1]?.trim();
-    if (arg === undefined) continue;
     const where = `${file}:${lineOf(body, m.index)}`;
-    const lit = /^"([^"\\]*)"$/.exec(arg);
-    if (lit) {
-      out.push({ code: lit[1], where });
-      continue;
+    const open = m.index + m[0].length - 1;
+    const end = matchingClose(body, open);
+    if (end === -1) fail(`${where}: unclosed \`with_code(\``);
+    const arg = splitArgs(body.slice(open + 1, end - 1))[1]?.trim();
+    if (arg === undefined) continue;
+    if (/\bfn\s+with_code\s*$/.test(body.slice(Math.max(0, m.index - 20), m.index + 9))) continue;
+    const code = resolveCode(arg, consts, where);
+    if (code !== null) out.push({ code, where });
+    else {
+      const key = `${file}::${arg}`;
+      const site = computedSites[key];
+      if (!site) {
+        fail(`${where}: \`with_code\` gets a computed code (\`${arg}\`); list \`${key}\` in COMPUTED_CODE_SITES with a reason and the codes it can hand out`);
+      }
+      used.add(key);
+      for (const c of site.codes) out.push({ code: c, where });
     }
-    const id = /^(?:[A-Za-z_][A-Za-z0-9_]*::)*([A-Z][A-Z0-9_]*)$/.exec(arg);
-    if (!id) continue; // the definition itself (`code: Option<…>`) or a computed value
-    const value = consts.get(id[1]);
-    if (value === undefined) fail(`${where}: constant \`${id[1]}\` is not a \`&str\` constant of the crates`);
-    out.push({ code: value, where });
   }
   return out;
 }
@@ -372,9 +506,10 @@ export function checkRepo(root = REPO_ROOT) {
   const consts = new Map();
   for (const { src } of files) for (const [k, v] of parseStrConsts(src)) consts.set(k, v);
   const rust = [];
+  const usedSites = new Set();
   for (const { file, src } of files) {
     rust.push(...parseCodeLists(src, consts, file));
-    if (!isTestFile(file)) rust.push(...parseWithCodeCalls(src, consts, file));
+    if (!isTestFile(file)) rust.push(...parseWithCodeCalls(src, consts, file, COMPUTED_CODE_SITES, usedSites));
   }
   const testSrc = files.find((f) => f.file === TEST_FILE)?.src ?? fail(`${TEST_FILE} not found`);
   rust.push(...parseTestCodes(testSrc, consts));
@@ -385,7 +520,11 @@ export function checkRepo(root = REPO_ROOT) {
     for (const c of parseCodeLiterals(src)) mentioned.add(c);
   }
   const distinct = new Set(rust.map((r) => r.code));
-  return { problems: findMismatches({ rust, mentioned, frontend }), counts: { rust: distinct.size, frontend: frontend.length } };
+  const problems = findMismatches({ rust, mentioned, frontend });
+  for (const key of Object.keys(COMPUTED_CODE_SITES)) {
+    if (!usedSites.has(key)) problems.push({ kind: "stale COMPUTED_CODE_SITES entry (no such `with_code` call)", name: key, where: SELF });
+  }
+  return { problems, counts: { rust: distinct.size, frontend: frontend.length } };
 }
 
 function main() {

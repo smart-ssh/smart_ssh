@@ -142,7 +142,7 @@ export function stripRustComments(src, { blankStrings = false } = {}) {
 }
 
 /** Index hinter der schließenden Klammer zu `text[open]` (`[`, `(` oder `{`). */
-function matchingClose(text, open) {
+export function matchingClose(text, open) {
   const pairs = { "[": "]", "(": ")", "{": "}" };
   const stack = [pairs[text[open]]];
   let i = open + 1;
@@ -151,6 +151,10 @@ function matchingClose(text, open) {
     if (c === '"') {
       i++;
       while (i < text.length && text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+    } else if (c === "'") {
+      // A char literal such as `'"'` or `'{'`; a lifetime (`'a`) does not match.
+      const ch = /^'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]{1,6}\}|.)|[^\\'\n])'/u.exec(text.slice(i, i + 16));
+      if (ch) i += ch[0].length - 1;
     } else if (pairs[c]) {
       stack.push(pairs[c]);
     } else if (c === stack[stack.length - 1]) {

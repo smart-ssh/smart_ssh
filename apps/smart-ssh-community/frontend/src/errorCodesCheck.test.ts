@@ -97,9 +97,32 @@ describe("with_code calls", () => {
       }
       #[cfg(test)]
       mod tests { fn t() { CommandError::with_code("m", "TEST_ONLY"); } }`;
+    const used = new Set<string>();
+    const sites = { "x.rs::code": { reason: "r", codes: ["FROM_SITE"] } };
     expect(
-      parseWithCodeCalls(src, parseStrConsts(src), "x.rs").map((c) => c.code),
-    ).toEqual(["W_LIT", "C_CONST"]);
+      parseWithCodeCalls(src, parseStrConsts(src), "x.rs", sites, used).map((c) => c.code),
+    ).toEqual(["W_LIT", "C_CONST", "FROM_SITE"]);
+    expect([...used]).toEqual(["x.rs::code"]);
+  });
+  it("collects production calls that follow a test-only item, blanks test modules", () => {
+    const src = `
+      #[cfg(test)]
+      use crate::test_support::helper;
+      fn f() { CommandError::with_code("m", "AFTER_TEST_USE"); }
+      #[cfg(test)]
+      mod tests {
+        fn t() { let s = r#"}"#; let c = '"'; CommandError::with_code("m", "TEST_ONLY"); }
+      }
+      fn g() { CommandError::with_code("m", "AFTER_MOD"); }`;
+    expect(
+      parseWithCodeCalls(src, parseStrConsts(src), "x.rs", {}).map((c) => c.code),
+    ).toEqual(["AFTER_TEST_USE", "AFTER_MOD"]);
+  });
+  it("fails on a computed code whose call site is not listed", () => {
+    const src = `fn f() { CommandError::with_code(msg, code); }`;
+    expect(() => parseWithCodeCalls(src, new Map(), "x.rs", {})).toThrow(
+      /computed code.*x\.rs::code/,
+    );
   });
   it("fails on a with_code code that is neither in the frontend set nor in RUST_ONLY", () => {
     const problems = findMismatches({

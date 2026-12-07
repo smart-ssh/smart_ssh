@@ -12,11 +12,18 @@ export interface Mismatch {
 }
 
 export const FRONTEND_ONLY: Record<string, string>;
+export const COMPUTED_CODE_SITES: Record<string, { reason: string; codes: string[] }>;
 export const RUST_ONLY: Record<string, string>;
 export function parseStrConsts(src: string): Map<string, string>;
 export function parseCodeLists(src: string, consts: Map<string, string>, file: string): CodeEntry[];
 export function parseTestCodes(src: string, consts: Map<string, string>, file?: string): CodeEntry[];
-export function parseWithCodeCalls(src: string, consts: Map<string, string>, file: string): CodeEntry[];
+export function parseWithCodeCalls(
+  src: string,
+  consts: Map<string, string>,
+  file: string,
+  computedSites?: Record<string, { reason: string; codes: string[] }>,
+  usedSites?: Set<string> | null,
+): CodeEntry[];
 export function parseCodeLiterals(src: string): Set<string>;
 export function parseFrontendCodes(src: string, file?: string): CodeEntry[];
 export function findMismatches(input: {
