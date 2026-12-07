@@ -274,7 +274,10 @@ Im Log stehen nur Zahlen, nie Nachrichteninhalt.
   nennt die Art über eine Kennung und trägt deren Einstellungen als JSON. Die
   Einstellungen sind kein Geheimnisspeicher: sie liegen im Klartext in der
   Datenbank, sind Teil von Sicherungen und gehen an die Oberfläche; ein
-  Geheimnis gehört in den Zugangsdaten-Eintrag. Eine bestehende
+  Geheimnis gehört in den Zugangsdaten-Eintrag. Eine Erweiterungs-Konfiguration
+  hat keinen eigenen Endpunkt: Basis-URL, Attestierungs-URL und zusätzliche
+  Header werden beim Anlegen und Bearbeiten abgelehnt, und eine Sicherung mit
+  einer solchen Zeile wird als Ganzes abgelehnt (Spec 0109, Abschnitt 8). Eine bestehende
   Konfiguration mit unbekannter Art (etwa nach einem Wechsel der Ausgabe)
   bleibt erhalten, wird als nicht verfügbar angezeigt und lässt sich löschen,
   aber weder neu anlegen, bearbeiten, verbinden, testen noch nutzen; sie
