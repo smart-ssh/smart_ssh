@@ -250,24 +250,17 @@ proptest! {
             }
             if cmd.contains("${") {
                 // Parameter expansions add extra views (their text read as
-                // code) to the engine's list. Match the display's pieces
-                // against the engine's segments; every segment left over must
-                // come from inside a `${...}`, otherwise the display missed a
-                // top-level segment.
-                let mut rest = from_lines.clone();
-                let mut unmatched = Vec::new();
-                for seg in &engine {
-                    if let Some(i) = rest.iter().position(|p| p == seg) {
-                        rest.remove(i);
-                    } else {
-                        unmatched.push(seg.clone());
-                    }
+                // code) to the engine's list, which the display does not
+                // show. Every other segment, in each comment mode, must be
+                // displayed, and the display may show nothing the engine
+                // does not know.
+                for piece in &from_lines {
+                    prop_assert!(engine.contains(piece), "display piece {piece:?} not in engine");
                 }
-                prop_assert!(rest.is_empty(), "display pieces not in engine: {rest:?}");
-                for seg in &unmatched {
+                for seg in top_level_segments(&cmd) {
                     prop_assert!(
-                        lies_in_parameter_expansion(&cmd, seg),
-                        "engine segment {seg:?} of {cmd:?} is neither displayed nor inside a `${{...}}`"
+                        from_lines.contains(&seg),
+                        "top-level segment {seg:?} of {cmd:?} is not displayed: {from_lines:?}"
                     );
                 }
                 return Ok(());
@@ -277,29 +270,15 @@ proptest! {
     }
 }
 
-/// Whether the engine segment `seg` of `cmd` is a parameter-expansion view:
-/// it occurs in the lexer's text (comments stripped or read as code) so that
-/// it covers a char inside a `${...}` (top level only when parameter
-/// expansions are read as code).
-fn lies_in_parameter_expansion(cmd: &str, seg: &str) -> bool {
-    use crate::filter::shell_lexer::{lex, CommentMode};
-    let seg: Vec<char> = seg.chars().collect();
+/// The top-level segments of `cmd` in each comment mode that lexes, without
+/// the extra views that read a parameter expansion's text as code.
+fn top_level_segments(cmd: &str) -> Vec<String> {
+    use crate::filter::shell_lexer::{lex, scan_top_level_segments, CommentMode};
     [CommentMode::Strip, CommentMode::AsCode]
         .into_iter()
         .filter_map(|mode| lex(cmd, mode))
-        .any(|lexed| {
-            let chars: Vec<char> = lexed.canonical.chars().collect();
-            let inside: Vec<bool> = lexed
-                .top_level
-                .iter()
-                .zip(&lexed.top_level_in_parameters)
-                .map(|(top, in_params)| *in_params && !*top)
-                .collect();
-            (0..chars.len()).any(|start| {
-                chars[start..].starts_with(&seg)
-                    && inside[start..start + seg.len()].iter().any(|b| *b)
-            })
-        })
+        .flat_map(|lexed| scan_top_level_segments(&lexed, &lexed.top_level))
+        .collect()
 }
 
 /// Splits a displayed line at its top-level `|` / `|&` only.
@@ -383,33 +362,50 @@ fn opaque_encodings_are_not_displayed() {
     assert!(display_layout("rm -rf /tmp/x; ls").is_some());
 }
 
-/// A `${...}` command: every engine segment is displayed or lies inside the
-/// expansion; a segment the display dropped is neither.
+/// A `${...}` command: every top-level segment is displayed. A display that
+/// drops one (also one containing a `${...}` or repeated inside one) fails.
 #[test]
 fn parameter_expansion_commands_keep_every_top_level_segment() {
+    fn shown(cmd: &str) -> Vec<String> {
+        display_layout(cmd)
+            .expect("layout")
+            .iter()
+            .flat_map(|l| split_at_top_level_pipes(&l.text))
+            .collect()
+    }
     for cmd in [
         "x=${a}&&ls",
         "x=${a:-b;c}; ls | wc",
         "echo ${a} || rm x; ${b}",
+        "ls; rm -rf ${d}/x",
+        "x=${a:-ls}&&ls",
+        "x=${y:-a;b}; ls; a",
     ] {
-        let lines = display_layout(cmd).expect("layout");
-        let shown: Vec<String> = lines
-            .iter()
-            .flat_map(|l| split_at_top_level_pipes(&l.text))
-            .collect();
+        let shown = shown(cmd);
         let engine = split_top_level_segments(cmd).expect("engine splits it");
         for piece in &shown {
             assert!(engine.contains(piece), "{cmd:?}: {piece:?} not in engine");
         }
-        for seg in engine {
+        for seg in top_level_segments(cmd) {
             assert!(
-                shown.contains(&seg) || lies_in_parameter_expansion(cmd, &seg),
-                "{cmd:?}: segment {seg:?} missing from {shown:?}"
+                shown.contains(&seg),
+                "{cmd:?}: {seg:?} missing from {shown:?}"
             );
         }
     }
-    // Segments a display would drop are not accepted as expansion views.
-    assert!(!lies_in_parameter_expansion("x=${a}&&ls", "ls"));
-    assert!(!lies_in_parameter_expansion("${a}; rm x", "rm x"));
-    assert!(lies_in_parameter_expansion("x=${a:-b;rm x}", "rm x}"));
+    // The same commands with a displayed segment dropped are rejected.
+    for (cmd, dropped) in [
+        ("ls; rm -rf ${d}/x", "rm -rf ${d}/x"),
+        ("x=${a:-ls}&&ls", "ls"),
+        ("x=${y:-a;b}; ls; a", "a"),
+    ] {
+        let mut shown = shown(cmd);
+        let n = shown.len();
+        shown.retain(|p| p != dropped);
+        assert!(shown.len() < n, "{cmd:?}: {dropped:?} was not displayed");
+        assert!(
+            top_level_segments(cmd).iter().any(|s| !shown.contains(s)),
+            "{cmd:?}: dropping {dropped:?} went unnoticed"
+        );
+    }
 }
