@@ -32,6 +32,7 @@ function server(id: string, name: string, groupId: string | null, isLocal = fals
     aiInjectionCheckEnabled: false,
     sftpServerPath: null,
     elevationAllowed: true,
+    fileTransferOnly: false,
   };
 }
 

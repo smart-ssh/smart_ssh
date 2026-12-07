@@ -69,6 +69,7 @@ async fn fixture() -> Fixture {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -388,6 +389,7 @@ fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
             ai_injection_check_enabled: false,
             sftp_server_path: None,
             elevation_allowed: true,
+            file_transfer_only: false,
             start_directory: None,
             is_copy: false,
         });

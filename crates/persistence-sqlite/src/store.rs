@@ -607,6 +607,7 @@ fn row_to_server(row: &sqlx::sqlite::SqliteRow, tags: Vec<String>) -> ProfileRes
         sftp_server_path,
         start_directory,
         elevation_allowed: row.get("elevation_allowed"),
+        file_transfer_only: row.get("file_transfer_only"),
         created_at: parse_timestamp(&created_at, "servers.created_at")?,
         updated_at: parse_timestamp(&updated_at, "servers.updated_at")?,
     })
@@ -633,6 +634,7 @@ fn server_to_row(server: &Server) -> ProfileResult<ServerRow> {
         start_directory: server.start_directory.clone(),
         is_copy: false,
         elevation_allowed: server.elevation_allowed,
+        file_transfer_only: server.file_transfer_only,
     })
 }
 

@@ -63,6 +63,8 @@ export function ConnectionTab({
     setSftpServerPath,
     elevationAllowed,
     setElevationAllowed,
+    fileTransferOnly,
+    setFileTransferOnly,
   } = model;
   const { testing, testResult, runTest } = test;
   return (
@@ -227,6 +229,21 @@ export function ConnectionTab({
               </label>
               <p id={`${idBase}-elevation-allowed-hint`} className="mt-1 text-xs text-fg-subtle">
                 {t("serverForm.elevationAllowedHint")}
+              </p>
+            </div>
+            <div>
+              <label className="flex items-start gap-2 text-sm text-fg-muted">
+                <input
+                  type="checkbox"
+                  checked={fileTransferOnly}
+                  aria-describedby={`${idBase}-file-transfer-only-hint`}
+                  onChange={(e) => setFileTransferOnly(e.target.checked)}
+                  className="mt-1"
+                />
+                <span>{t("serverForm.fileTransferOnlyLabel")}</span>
+              </label>
+              <p id={`${idBase}-file-transfer-only-hint`} className="mt-1 text-xs text-fg-subtle">
+                {t("serverForm.fileTransferOnlyHint")}
               </p>
             </div>
             <Field
