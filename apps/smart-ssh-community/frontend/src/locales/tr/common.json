@@ -1446,6 +1446,14 @@
     "splitHandle": "Panel ayırıcı",
     "terminalTab": "Terminal",
     "filesTab": "Dosyalar",
+    "noShell": {
+      "title": "Kabuk kullanılamıyor",
+      "text": "Bu sunucu yalnızca dosya aktarımına izin verir. Dosyaları dosya tarayıcısında yönetin."
+    },
+    "noSftp": {
+      "title": "Dosya aktarımı kullanılamıyor",
+      "text": "Bu sunucu SFTP erişimi sunmuyor. Dosyalarla çalışmak için terminali kullanın."
+    },
     "aiTab": "YZ",
     "paneTabs": "Oturum bölmeleri",
     "moreActions": "Diğer işlemler",

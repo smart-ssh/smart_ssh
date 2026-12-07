@@ -1450,6 +1450,14 @@
     "splitHandle": "Panelavdelare",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Inget skal tillgängligt",
+      "text": "Den här servern tillåter bara filöverföring. Hantera filer i filläsaren."
+    },
+    "noSftp": {
+      "title": "Filöverföring är inte tillgänglig",
+      "text": "Den här servern erbjuder ingen SFTP-åtkomst. Använd terminalen för att arbeta med filer."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessionsdelar",
     "moreActions": "Fler åtgärder",

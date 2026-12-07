@@ -1450,6 +1450,14 @@
     "splitHandle": "Bereichsaufteilung",
     "terminalTab": "Terminal",
     "filesTab": "Dateien",
+    "noShell": {
+      "title": "Keine Shell verfügbar",
+      "text": "Dieser Server erlaubt nur Dateiübertragung. Verwalte die Dateien im Dateibrowser."
+    },
+    "noSftp": {
+      "title": "Dateiübertragung nicht verfügbar",
+      "text": "Dieser Server bietet keinen SFTP-Zugang. Nutze das Terminal, um mit Dateien zu arbeiten."
+    },
     "aiTab": "KI",
     "paneTabs": "Sitzungsbereiche",
     "moreActions": "Weitere Aktionen",

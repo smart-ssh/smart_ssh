@@ -1474,6 +1474,14 @@
     "splitHandle": "Separator paneli",
     "terminalTab": "Terminal",
     "filesTab": "Pliki",
+    "noShell": {
+      "title": "Powłoka niedostępna",
+      "text": "Ten serwer zezwala tylko na przesyłanie plików. Zarządzaj plikami w przeglądarce plików."
+    },
+    "noSftp": {
+      "title": "Przesyłanie plików niedostępne",
+      "text": "Ten serwer nie oferuje dostępu SFTP. Użyj terminala do pracy z plikami."
+    },
     "aiTab": "AI",
     "paneTabs": "Panele sesji",
     "moreActions": "Więcej akcji",

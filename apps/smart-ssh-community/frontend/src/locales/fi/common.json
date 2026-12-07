@@ -1450,6 +1450,14 @@
     "splitHandle": "Paneelien jakaja",
     "terminalTab": "Pääte",
     "filesTab": "Tiedostot",
+    "noShell": {
+      "title": "Komentotulkki ei käytettävissä",
+      "text": "Tämä palvelin sallii vain tiedostonsiirron. Hallitse tiedostoja tiedostoselaimessa."
+    },
+    "noSftp": {
+      "title": "Tiedostonsiirto ei käytettävissä",
+      "text": "Tämä palvelin ei tarjoa SFTP-yhteyttä. Käytä päätettä tiedostojen käsittelyyn."
+    },
     "aiTab": "Tekoäly",
     "paneTabs": "Istunnon osat",
     "moreActions": "Lisää toimintoja",

@@ -1438,6 +1438,14 @@
     "splitHandle": "Pembagi panel",
     "terminalTab": "Terminal",
     "filesTab": "Berkas",
+    "noShell": {
+      "title": "Shell tidak tersedia",
+      "text": "Server ini hanya mengizinkan transfer file. Kelola file di penjelajah file."
+    },
+    "noSftp": {
+      "title": "Transfer file tidak tersedia",
+      "text": "Server ini tidak menyediakan akses SFTP. Gunakan terminal untuk mengerjakan file."
+    },
     "aiTab": "AI",
     "paneTabs": "Panel sesi",
     "moreActions": "Tindakan lainnya",

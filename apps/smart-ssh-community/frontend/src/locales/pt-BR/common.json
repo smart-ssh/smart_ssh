@@ -1462,6 +1462,14 @@
     "splitHandle": "Divisor de painel",
     "terminalTab": "Terminal",
     "filesTab": "Arquivos",
+    "noShell": {
+      "title": "Nenhum shell disponível",
+      "text": "Este servidor só permite transferência de arquivos. Gerencie os arquivos no navegador de arquivos."
+    },
+    "noSftp": {
+      "title": "Transferência de arquivos indisponível",
+      "text": "Este servidor não oferece acesso SFTP. Use o terminal para trabalhar com arquivos."
+    },
     "aiTab": "IA",
     "paneTabs": "Painéis da sessão",
     "moreActions": "Mais ações",
