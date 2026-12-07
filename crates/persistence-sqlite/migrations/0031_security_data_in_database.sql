@@ -1,0 +1,30 @@
+-- Issue #1719 (Spec 0101, A13): security settings and trusted host keys live
+-- in the encrypted database instead of the plain files `settings.json` and
+-- `host_keys.json`, so that a party that can write those files but does not
+-- have the database key cannot weaken a confirmation or pre-trust a host key.
+
+-- Trusted host keys: one key per host, port and SSH algorithm (Spec 0005).
+CREATE TABLE known_host_keys (
+    host      TEXT    NOT NULL,
+    port      INTEGER NOT NULL,
+    algorithm TEXT    NOT NULL,
+    raw_key   BLOB    NOT NULL,
+    PRIMARY KEY (host, port, algorithm)
+);
+
+-- The security keys of `settings.json` (`SECURITY_KEYS` / `SECURITY_KEY_PREFIXES`
+-- in app-shell). `value` is the JSON text of the value.
+CREATE TABLE security_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+-- The one-time move out of the files. A flag is set only after the values
+-- were written, read back and compared; the file is cleaned up after that.
+CREATE TABLE security_data_migration (
+    id              INTEGER PRIMARY KEY CHECK (id = 1),
+    settings_done   INTEGER NOT NULL DEFAULT 0 CHECK (settings_done IN (0, 1)),
+    host_keys_done  INTEGER NOT NULL DEFAULT 0 CHECK (host_keys_done IN (0, 1))
+);
+
+INSERT INTO security_data_migration (id, settings_done, host_keys_done) VALUES (1, 0, 0);

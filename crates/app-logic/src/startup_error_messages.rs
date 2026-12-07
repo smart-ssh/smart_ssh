@@ -493,7 +493,7 @@ pub fn host_key_store_path(db_path: impl AsRef<Path>) -> std::path::PathBuf {
 
 /// Nicht einer der vier in Spec 0059 namentlich benannten Fälle, aber auf
 /// demselben kritischen Pfad und derselben Fehlerklasse wie Fall 4
-/// (Datenverzeichnis-Zugriffsproblem) — `FileHostKeyStore::load` teilt
+/// (Datenverzeichnis-Zugriffsproblem) — `DatabaseHostKeyStore::load` teilt
 /// sich dasselbe Datenverzeichnis wie die SQLite-Datenbank (s.
 /// `app_shell::run`) und hatte vor diesem Schritt ein eigenes, unbehandeltes
 /// `.expect(...)`. Mit demselben Mechanismus geschlossen, statt eines

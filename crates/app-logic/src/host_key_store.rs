@@ -1,21 +1,19 @@
 //! Persistente [`HostKeyStore`]-Implementierung (Spec 0005, Abschnitt 6).
 //!
-//! **Datei statt SQLite-Tabelle.** `HostKeyStore`s Trait-Dokumentation
-//! nennt beide Optionen ausdrücklich als gleichwertig ("eigene Tabelle in
-//! `persistence-sqlite` oder `known_hosts`-Datei"). Der Trait ist bewusst
-//! **synchron** (`fn check`/`fn trust`, kein `async_trait`) — `check()`
-//! wird aus `russh`s `check_server_key`-Callback heraus aufgerufen (s.
-//! `ssh-transport::host_key::evaluate_host_key`), der selbst innerhalb
-//! eines von `russh` gespawnten Tokio-Tasks läuft. Ein `sqlx`-Zugriff
-//! (async-only) hätte dort entweder `tokio::task::block_in_place` +
-//! `Handle::block_on` gebraucht — funktioniert nur auf einer
-//! Multi-Thread-Runtime und bricht bei jeder künftigen Änderung der
-//! Runtime-Konfiguration lautlos wieder ab — oder einen fire-and-forget
-//! Hintergrund-Kanal für Schreibzugriffe. Eine einfache JSON-Datei mit
-//! synchronem `std::fs`-I/O umgeht dieses Problem vollständig: kein
-//! Async-Runtime-Zugriff nötig, keine Blocking-in-Runtime-Fallstricke,
-//! bei der hier zu erwartenden Schreibfrequenz (ein `trust()`-Aufruf pro
-//! neu gesehenem Host) auch performant genug.
+//! **Datenbank statt Datei (Issue #1719, Spec 0101, A13).** Die vertrauten
+//! Schlüssel liegen in der verschlüsselten Datenbank (Tabelle
+//! `known_host_keys`); `host_keys.json` wird nur noch einmalig beim Umzug
+//! gelesen ([`migrate_legacy_host_keys`], ADR 0012 ist insoweit abgelöst).
+//! Wer die Datei neben der Datenbank beschreiben, aber den Datenbankschlüssel
+//! nicht hat, kann damit keinen Host mehr vorab vertrauen.
+//!
+//! Der Trait ist bewusst **synchron** (`fn check`/`fn trust`) — `check()` wird
+//! aus `russh`s `check_server_key`-Callback heraus aufgerufen. Deshalb liegt
+//! der Stand im Speicher (beim Start einmal aus der Datenbank geladen);
+//! `trust` schreibt zuerst in die Datenbank (über die Brücke
+//! [`persistence_sqlite::runtime_bridge`]) und ändert den Speicher erst nach
+//! einem erfolgreichen Schreiben. Ein Lesefehler beim Laden ist ein Fehler,
+//! nie „keine bekannten Hosts".
 //!
 //! Für Fingerprints wird echtes SHA-256 (statt eines rohen Hex-Dumps des
 //! kompletten Public Keys) im OpenSSH-üblichen Format `SHA256:<base64>`
@@ -26,16 +24,18 @@
 use ssh_manager_core::data_change::{DataChangeNotifier, DataKind};
 use ssh_manager_core::sync::lock_tolerating_poison;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use persistence_sqlite::{HostKeyRecord, SecurityMigrationState, SqliteSecurityStore};
 use ssh_manager_core::ssh::{HostKeyDecision, HostKeyStore, SshError, StoredHostKeyInfo};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Eine Zeile von `host_keys.json` — nur noch für den einmaligen Umzug.
+#[derive(Debug, Clone, Deserialize)]
 struct StoredEntry {
     host: String,
     port: u16,
@@ -43,16 +43,11 @@ struct StoredEntry {
     raw_key: Vec<u8>,
 }
 
-/// Minimalistische Hex-(De-)Serialisierung für `raw_key` — JSON kennt keine
+/// Minimalistische Hex-Deserialisierung für `raw_key` — JSON kennt keine
 /// Byte-Strings, ein `Vec<u8>` würde sonst als JSON-Zahlenarray landen
 /// (unnötig groß, unlesbar).
 mod hex_bytes {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub fn serialize<S: Serializer>(bytes: &[u8], s: S) -> Result<S::Ok, S::Error> {
-        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        hex.serialize(s)
-    }
+    use serde::{Deserialize, Deserializer};
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
         let hex = String::deserialize(d)?;
@@ -67,7 +62,7 @@ mod hex_bytes {
 /// (die alte Form), sondern zusätzlich nach SSH-Algorithmus
 /// ([`key_algorithm`]) — ein Schlüssel pro Host **und** Algorithmus, analog
 /// zu einer echten `known_hosts`-Datei. Das ist die Grundlage dafür, dass
-/// [`FileHostKeyStore::trust`] eine Rotation (neuer Key **desselben**
+/// [`DatabaseHostKeyStore::trust`] eine Rotation (neuer Key **desselben**
 /// Algorithmus) korrekt ERSETZEN kann, statt den alten, ggf. kompromittierten
 /// Key auf unbestimmte Zeit zusätzlich weiter zu vertrauen — mit einer
 /// reinen `(host, port) -> Vec<Key>`-Liste (die vorherige Form) ließen sich
@@ -134,47 +129,37 @@ fn algorithm_key(raw_key: &[u8]) -> String {
     key_algorithm(raw_key).unwrap_or_else(|| UNPARSEABLE_ALGORITHM_SENTINEL.to_string())
 }
 
-pub struct FileHostKeyStore {
-    path: PathBuf,
+pub struct DatabaseHostKeyStore {
+    db: SqliteSecurityStore,
     known: Mutex<KnownHostKeys>,
     /// Issue #672: told after a trusted key was persisted.
     data_changes: Option<DataChangeNotifier>,
 }
 
-impl FileHostKeyStore {
-    /// Lädt (falls vorhanden) `path` synchron beim Start — bewusst nicht
-    /// lazy, damit ein defektes/nicht lesbares File sofort beim App-Start
-    /// auffällt statt erst beim ersten `connect()`. Das Dateiformat selbst
-    /// bleibt unverändert (weiterhin eine flache `Vec<StoredEntry>`, kein
-    /// serialisiertes Algorithmus-Feld) — der Algorithmus wird beim Laden
-    /// aus `raw_key` neu abgeleitet ([`algorithm_key`]), damit bestehende
-    /// `host_keys.json`-Dateien ohne Migration weiter lesbar bleiben.
-    /// Enthält eine Datei aus der Zeit vor diesem Fix für denselben
-    /// (Host, Port, Algorithmus) mehrere Einträge (genau das war der Bug —
-    /// ein "Trust anyway" auf einen `Mismatch` hängte den neuen Key nur an,
-    /// statt den alten zu ersetzen), gewinnt beim Laden einer davon
-    /// (Reihenfolge nicht garantiert) — ein Selbstheilungseffekt, strikt
-    /// nicht schlechter als der vorherige Zustand, in dem alle dauerhaft
-    /// vertraut blieben.
-    pub fn load(path: PathBuf) -> Result<Self, String> {
-        let known = if path.exists() {
-            let raw = std::fs::read_to_string(&path)
-                .map_err(|e| format!("Host-Key-Datei {path:?} konnte nicht gelesen werden: {e}"))?;
-            let entries: Vec<StoredEntry> = serde_json::from_str(&raw)
-                .map_err(|e| format!("Host-Key-Datei {path:?} ist kein gültiges JSON: {e}"))?;
-            let mut map: KnownHostKeys = HashMap::new();
-            for e in entries {
-                let algo = algorithm_key(&e.raw_key);
-                map.insert((e.host, e.port, algo), e.raw_key);
-            }
-            map
-        } else {
-            HashMap::new()
-        };
+fn records_of(known: &KnownHostKeys) -> Vec<HostKeyRecord> {
+    known
+        .iter()
+        .map(|((host, port, algo), raw)| (host.clone(), *port, algo.clone(), raw.clone()))
+        .collect()
+}
 
+impl DatabaseHostKeyStore {
+    /// Lädt den Stand beim Start aus der Datenbank — bewusst nicht lazy, damit
+    /// ein Lesefehler sofort auffällt statt erst beim ersten `connect()`.
+    /// Der Algorithmus steht in der Tabelle, wird aber wie früher aus
+    /// `raw_key` abgeleitet, damit beide nie auseinanderlaufen.
+    pub async fn load(db: SqliteSecurityStore) -> Result<Self, String> {
+        let records = db
+            .host_keys()
+            .await
+            .map_err(|e| format!("Host-Key-Tabelle konnte nicht gelesen werden: {e}"))?;
+        let mut map: KnownHostKeys = HashMap::new();
+        for (host, port, _algorithm, raw) in records {
+            map.insert((host, port, algorithm_key(&raw)), raw);
+        }
         Ok(Self {
-            path,
-            known: Mutex::new(known),
+            db,
+            known: Mutex::new(map),
             data_changes: None,
         })
     }
@@ -200,9 +185,9 @@ impl FileHostKeyStore {
         Ok(out)
     }
 
-    /// Issue #665: replaces every trusted entry with `entries` and writes the
-    /// file atomically (Spec 0109, I5). Memory changes only once the file is
-    /// written, so a failed write leaves the old keys in force.
+    /// Issue #665: replaces every trusted entry with `entries` in one database
+    /// transaction (Spec 0109, I5). Memory changes only once the transaction
+    /// committed, so a failed write leaves the old keys in force.
     pub fn replace_all(&self, entries: Vec<(String, u16, Vec<u8>)>) -> Result<(), SshError> {
         let mut map: KnownHostKeys = HashMap::new();
         for (host, port, raw) in entries {
@@ -213,54 +198,90 @@ impl FileHostKeyStore {
             .known
             .lock()
             .map_err(|_| SshError::ChannelError("host-key store lock poisoned".into()))?;
-        self.persist(&map)?;
+        self.db
+            .replace_host_keys_blocking(&records_of(&map))
+            .map_err(|e| SshError::ChannelError(format!("Host-Keys nicht speicherbar: {e}")))?;
         *known = map;
         Ok(())
     }
-
-    fn persist(&self, known: &KnownHostKeys) -> Result<(), SshError> {
-        let mut entries = Vec::new();
-        for ((host, port, _algorithm), raw_key) in known {
-            entries.push(StoredEntry {
-                host: host.clone(),
-                port: *port,
-                raw_key: raw_key.clone(),
-            });
-        }
-        let json = serde_json::to_string_pretty(&entries)
-            .map_err(|e| SshError::ChannelError(format!("Host-Keys nicht serialisierbar: {e}")))?;
-        write_atomically(&self.path, &json)
-            .map_err(|e| SshError::ChannelError(format!("Host-Keys nicht speicherbar: {e}")))
-    }
 }
 
-/// Schreibt über eine temporäre Datei + `rename` statt direkt — ein Absturz
-/// mitten im Schreiben darf die bestehende, gültige Datei nicht durch eine
-/// halb geschriebene ersetzen (Trust-on-First-Use-Daten sind sicherheits-
-/// relevant, ein kaputtes File darf nicht stillschweigend als "kein
-/// bekannter Host" interpretiert werden).
-fn write_atomically(path: &Path, contents: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-            #[cfg(unix)]
-            {
-                ssh_manager_core::fs_hardening::harden_permissions(parent, 0o700, "host_keys_dir");
-            }
+/// Der einmalige Umzug von `host_keys.json` in die Datenbank (Issue #1719,
+/// Spec 0101, A13).
+///
+/// Reihenfolge wie beim MCP-Token (A12): schreiben, zurücklesen, vergleichen,
+/// Marke „erledigt" setzen, erst dann die Datei entfernen. Scheitert etwas vor
+/// der Marke, bleibt die Datei unverändert und der nächste Start versucht es
+/// erneut. Ist die Marke gesetzt, wird die Datei **nie** gelesen; eine
+/// vorhandene wird einmal mit `warn` gemeldet (ohne Inhalt) und entfernt.
+///
+/// Muss vor [`DatabaseHostKeyStore::load`] laufen.
+pub async fn migrate_legacy_host_keys(
+    db: &SqliteSecurityStore,
+    legacy_path: &Path,
+) -> Result<(), String> {
+    let state: SecurityMigrationState = db
+        .migration_state()
+        .await
+        .map_err(|e| format!("Zustand des Host-Key-Umzugs nicht lesbar: {e}"))?;
+    if state.host_keys_done {
+        if legacy_path.exists() {
+            tracing::warn!(
+                "a host_keys.json file was found after the host keys moved into the database; it is ignored and removed (Spec 0101, A13)"
+            );
+            remove_legacy_file(legacy_path);
         }
+        return Ok(());
     }
-    let tmp_path = path.with_extension("json.tmp");
-    std::fs::write(&tmp_path, contents)?;
-    #[cfg(unix)]
-    {
-        ssh_manager_core::fs_hardening::harden_permissions(&tmp_path, 0o600, "host_keys");
+    if !legacy_path.exists() {
+        return db
+            .mark_host_keys_done()
+            .await
+            .map_err(|e| format!("Host-Key-Umzug nicht markierbar: {e}"));
     }
-    std::fs::rename(&tmp_path, path)?;
-    #[cfg(unix)]
-    {
-        ssh_manager_core::fs_hardening::harden_permissions(path, 0o600, "host_keys");
+
+    let raw = std::fs::read_to_string(legacy_path)
+        .map_err(|e| format!("Host-Key-Datei {legacy_path:?} konnte nicht gelesen werden: {e}"))?;
+    let entries: Vec<StoredEntry> = serde_json::from_str(&raw)
+        .map_err(|e| format!("Host-Key-Datei {legacy_path:?} ist kein gültiges JSON: {e}"))?;
+    let mut map: KnownHostKeys = HashMap::new();
+    for e in entries {
+        map.insert((e.host, e.port, algorithm_key(&e.raw_key)), e.raw_key);
     }
+    let mut expected = records_of(&map);
+    expected.sort();
+
+    db.replace_host_keys(&expected)
+        .await
+        .map_err(|e| format!("Host-Keys konnten nicht in die Datenbank geschrieben werden: {e}"))?;
+    let mut read_back = db
+        .host_keys()
+        .await
+        .map_err(|e| format!("Host-Keys nach dem Schreiben nicht lesbar: {e}"))?;
+    read_back.sort();
+    if read_back != expected {
+        return Err(
+            "Die Host-Keys waren nach dem Schreiben in die Datenbank nicht unverändert lesbar"
+                .to_string(),
+        );
+    }
+    db.mark_host_keys_done()
+        .await
+        .map_err(|e| format!("Host-Key-Umzug nicht markierbar: {e}"))?;
+    remove_legacy_file(legacy_path);
+    tracing::info!(
+        count = expected.len(),
+        "host keys moved into the database (Spec 0101, A13)"
+    );
     Ok(())
+}
+
+/// Best effort: the database is the source from now on, a leftover file is
+/// only a stale copy and is retried (and warned about) at the next start.
+fn remove_legacy_file(path: &Path) {
+    if let Err(err) = std::fs::remove_file(path) {
+        tracing::warn!(error = %err, "removing the stale host_keys.json failed; retried at the next start");
+    }
 }
 
 fn fingerprint(raw_key: &[u8]) -> String {
@@ -271,7 +292,7 @@ fn fingerprint(raw_key: &[u8]) -> String {
     )
 }
 
-impl HostKeyStore for FileHostKeyStore {
+impl HostKeyStore for DatabaseHostKeyStore {
     /// Schlägt gezielt für `(host, port, Algorithmus von `key`)` nach. Ist
     /// für diesen Algorithmus nichts gespeichert, wohl aber ein Key eines
     /// ANDEREN Algorithmus für denselben Host und Port, ist das kein
@@ -326,8 +347,13 @@ impl HostKeyStore for FileHostKeyStore {
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
         let mut known = lock_tolerating_poison(&self.known);
         let algo = algorithm_key(key);
+        // Database first: memory (what `check` reads) changes only after the
+        // key is stored, so a failed write never leaves a key trusted that a
+        // restart would forget.
+        self.db
+            .upsert_host_key_blocking(host, port, &algo, key)
+            .map_err(|e| SshError::ChannelError(format!("Host-Keys nicht speicherbar: {e}")))?;
         known.insert((host.to_string(), port, algo), key.to_vec());
-        self.persist(&known)?;
         if let Some(notifier) = &self.data_changes {
             notifier.notify(DataKind::HostKeys);
         }
@@ -375,8 +401,8 @@ mod tests {
         key
     }
 
-    #[test]
-    fn test_offered_key_type_reports_algorithm_or_none() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_offered_key_type_reports_algorithm_or_none() {
         assert_eq!(
             offered_key_type(&fake_key("ssh-ed25519", "x")).as_deref(),
             Some("ssh-ed25519")
@@ -391,20 +417,20 @@ mod tests {
         assert_eq!(offered_key_type(&fake_key("bad\nname", "x")), None);
     }
 
-    #[test]
-    fn test_unknown_host_yields_unknown_decision() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_unknown_host_yields_unknown_decision() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
 
         let decision = store.check("example.invalid", 22, b"raw-key-bytes");
 
         assert!(matches!(decision, HostKeyDecision::Unknown { .. }));
     }
 
-    #[test]
-    fn test_trusted_host_yields_trusted_decision_for_same_key() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_trusted_host_yields_trusted_decision_for_same_key() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
 
         store
             .trust("example.invalid", 22, b"raw-key-bytes")
@@ -414,10 +440,10 @@ mod tests {
         assert_eq!(decision, HostKeyDecision::Trusted);
     }
 
-    #[test]
-    fn test_multiple_algorithms_per_host_coexist() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_multiple_algorithms_per_host_coexist() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
         let ed25519_key = fake_key("ssh-ed25519", "aaa");
         let rsa_key = fake_key("ssh-rsa", "bbb");
 
@@ -437,10 +463,10 @@ mod tests {
     /// A known host offering a key of an algorithm that is not stored for it
     /// is a changed key, not a first contact (Spec 0005, 6.1); the expected
     /// side names every stored key.
-    #[test]
-    fn test_new_algorithm_for_known_host_is_mismatch_not_unknown() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_new_algorithm_for_known_host_is_mismatch_not_unknown() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
         let rsa_key = fake_key("ssh-rsa", "bbb");
         let ecdsa_key = fake_key("ecdsa-sha2-nistp256", "ccc");
         store.trust("example.invalid", 22, &rsa_key).unwrap();
@@ -463,10 +489,10 @@ mod tests {
     }
 
     /// Keys of another host or another port do not make a host known.
-    #[test]
-    fn test_key_of_other_host_or_port_keeps_first_contact_unknown() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_key_of_other_host_or_port_keeps_first_contact_unknown() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
         store
             .trust("example.invalid", 22, &fake_key("ssh-rsa", "bbb"))
             .unwrap();
@@ -484,10 +510,10 @@ mod tests {
 
     /// Trusting the key of the new algorithm (the explicit path from the
     /// changed-key prompt) adds it next to the existing one.
-    #[test]
-    fn test_trusting_key_of_new_algorithm_keeps_the_known_one() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_trusting_key_of_new_algorithm_keeps_the_known_one() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
         let rsa_key = fake_key("ssh-rsa", "bbb");
         let ed25519_key = fake_key("ssh-ed25519", "aaa");
         store.trust("example.invalid", 22, &rsa_key).unwrap();
@@ -504,10 +530,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_trusted_keys_of_other_types_only_when_no_key_of_the_offered_type() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_trusted_keys_of_other_types_only_when_no_key_of_the_offered_type() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
         let rsa_key = fake_key("ssh-rsa", "bbb");
         store.trust("example.invalid", 22, &rsa_key).unwrap();
 
@@ -547,10 +573,10 @@ mod tests {
     /// dem alten (z. B. geleakten, gerade deshalb rotierten) Key konnte
     /// dadurch nach der Rotation weiterhin unbemerkt MITMen, ganz ohne
     /// erneuten Dialog.
-    #[test]
-    fn test_trusting_a_mismatched_key_replaces_the_old_one_not_appends() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_trusting_a_mismatched_key_replaces_the_old_one_not_appends() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
         let old_key = fake_key("ssh-ed25519", "old");
         let new_key = fake_key("ssh-ed25519", "new");
 
@@ -577,10 +603,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_changed_key_yields_mismatch_decision() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_changed_key_yields_mismatch_decision() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
 
         store.trust("example.invalid", 22, b"old-key").unwrap();
         let decision = store.check("example.invalid", 22, b"new-key");
@@ -588,44 +614,10 @@ mod tests {
         assert!(matches!(decision, HostKeyDecision::Mismatch { .. }));
     }
 
-    #[test]
-    fn test_trust_persists_across_store_reload() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_stored_keys_lists_one_entry_per_algorithm_matching_check_fingerprint() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("host_keys.json");
-
-        let store = FileHostKeyStore::load(path.clone()).unwrap();
-        store
-            .trust("example.invalid", 22, b"raw-key-bytes")
-            .unwrap();
-        drop(store);
-
-        let reloaded = FileHostKeyStore::load(path).unwrap();
-        let decision = reloaded.check("example.invalid", 22, b"raw-key-bytes");
-
-        assert_eq!(decision, HostKeyDecision::Trusted);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_t10_posix_permissions_enforced() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("sub").join("host_keys.json");
-        let store = FileHostKeyStore::load(path.clone()).unwrap();
-        store.trust("example.invalid", 22, b"key1").unwrap();
-
-        let file_meta = std::fs::metadata(&path).unwrap();
-        assert_eq!(file_meta.permissions().mode() & 0o777, 0o600);
-
-        let parent_meta = std::fs::metadata(path.parent().unwrap()).unwrap();
-        assert_eq!(parent_meta.permissions().mode() & 0o777, 0o700);
-    }
-
-    #[test]
-    fn test_stored_keys_lists_one_entry_per_algorithm_matching_check_fingerprint() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
         let ed = fake_key("ssh-ed25519", "aaa");
         let rsa = fake_key("ssh-rsa", "bbb");
         store.trust("example.invalid", 22, &ed).unwrap();
@@ -653,10 +645,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_stored_keys_unknown_host_or_port_is_empty() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_stored_keys_unknown_host_or_port_is_empty() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
         store
             .trust("example.invalid", 22, &fake_key("ssh-ed25519", "a"))
             .unwrap();
@@ -665,10 +657,10 @@ mod tests {
         assert!(store.stored_keys("example.invalid", 2222).is_empty());
     }
 
-    #[test]
-    fn test_stored_keys_unparseable_algorithm_gets_neutral_label() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_stored_keys_unparseable_algorithm_gets_neutral_label() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
         store
             .trust("example.invalid", 22, b"raw-key-bytes")
             .unwrap();
@@ -680,19 +672,18 @@ mod tests {
         assert!(!listed[0].algorithm.contains("__"));
     }
 
-    #[test]
-    fn test_stored_keys_does_not_change_trust_state_or_file() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_stored_keys_does_not_change_trust_state() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("host_keys.json");
-        let store = FileHostKeyStore::load(path.clone()).unwrap();
+        let store = crate::test_support::database_host_keys(dir.path()).await;
         let key = fake_key("ssh-ed25519", "a");
         store.trust("example.invalid", 22, &key).unwrap();
-        let before = std::fs::read_to_string(&path).unwrap();
+        let before = store.entries().unwrap();
 
         let _ = store.stored_keys("example.invalid", 22);
         let _ = store.stored_keys("unseen.invalid", 22);
 
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        assert_eq!(store.entries().unwrap(), before);
         assert_eq!(
             store.check("example.invalid", 22, &key),
             HostKeyDecision::Trusted
@@ -711,8 +702,8 @@ mod data_change_tests {
     use std::time::Duration;
 
     /// Issue #672: trusting a key notifies `HostKeys`; a plain check does not.
-    #[test]
-    fn test_trust_notifies_host_keys_and_check_does_not() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_trust_notifies_host_keys_and_check_does_not() {
         let dir = tempfile::tempdir().unwrap();
         let notifier = DataChangeNotifier::with_window(Duration::from_millis(30));
         let (tx, rx) = mpsc::channel();
@@ -720,8 +711,8 @@ mod data_change_tests {
         notifier.subscribe(Arc::new(move |k| {
             tx.lock().unwrap().send(k.clone()).unwrap()
         }));
-        let store = FileHostKeyStore::load(dir.path().join("host_keys.json"))
-            .unwrap()
+        let store = crate::test_support::database_host_keys(dir.path())
+            .await
             .with_data_changes(notifier);
 
         store.check("example.invalid", 22, b"k");
@@ -729,5 +720,133 @@ mod data_change_tests {
         store.trust("example.invalid", 22, b"k").unwrap();
         let got = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(got, std::collections::BTreeSet::from([DataKind::HostKeys]));
+    }
+}
+
+/// Issue #1719 (Spec 0101, A13): the database-backed store and the one-time
+/// move out of `host_keys.json`.
+#[cfg(test)]
+mod database_tests {
+    use super::*;
+    use persistence_sqlite::SqliteProfileStore;
+
+    fn fake_key(algorithm: &str, suffix: &str) -> Vec<u8> {
+        let mut key = (algorithm.len() as u32).to_be_bytes().to_vec();
+        key.extend_from_slice(algorithm.as_bytes());
+        key.extend_from_slice(suffix.as_bytes());
+        key
+    }
+
+    async fn security_store(dir: &Path) -> SqliteSecurityStore {
+        SqliteProfileStore::connect_plaintext(&dir.join("db.sqlite"))
+            .await
+            .unwrap()
+            .security_store(tokio::runtime::Handle::current())
+    }
+
+    fn write_legacy(path: &Path, entries: &[(&str, u16, &[u8])]) {
+        let json: Vec<serde_json::Value> = entries
+            .iter()
+            .map(|(h, p, k)| {
+                let hex: String = k.iter().map(|b| format!("{b:02x}")).collect();
+                serde_json::json!({"host": h, "port": p, "raw_key": hex})
+            })
+            .collect();
+        std::fs::write(path, serde_json::to_string(&json).unwrap()).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_trust_persists_across_store_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = security_store(dir.path()).await;
+        let store = DatabaseHostKeyStore::load(db.clone()).await.unwrap();
+        store
+            .trust("example.invalid", 22, b"raw-key-bytes")
+            .unwrap();
+        drop(store);
+
+        let reloaded = DatabaseHostKeyStore::load(db).await.unwrap();
+
+        assert_eq!(
+            reloaded.check("example.invalid", 22, b"raw-key-bytes"),
+            HostKeyDecision::Trusted
+        );
+    }
+
+    /// A13: the file is moved into the database, same fingerprints, the file
+    /// is gone and the marker is set; a later file does not make a host trusted.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_1719_host_keys_file_moves_into_database_and_later_file_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("host_keys.json");
+        let ed = fake_key("ssh-ed25519", "aaa");
+        let rsa = fake_key("ssh-rsa", "bbb");
+        write_legacy(&path, &[("a.invalid", 22, &ed), ("b.invalid", 2222, &rsa)]);
+        let db = security_store(dir.path()).await;
+
+        migrate_legacy_host_keys(&db, &path).await.unwrap();
+
+        assert!(!path.exists());
+        assert!(db.migration_state().await.unwrap().host_keys_done);
+        let store = DatabaseHostKeyStore::load(db.clone()).await.unwrap();
+        assert_eq!(store.check("a.invalid", 22, &ed), HostKeyDecision::Trusted);
+        assert_eq!(
+            store.stored_keys("b.invalid", 2222)[0].fingerprint,
+            fingerprint(&rsa)
+        );
+
+        // A file written afterwards (e.g. by someone without the database key).
+        let extra = fake_key("ssh-ed25519", "evil");
+        write_legacy(&path, &[("evil.invalid", 22, &extra)]);
+        migrate_legacy_host_keys(&db, &path).await.unwrap();
+        assert!(!path.exists(), "the stale file is removed");
+        let store = DatabaseHostKeyStore::load(db).await.unwrap();
+        assert!(matches!(
+            store.check("evil.invalid", 22, &extra),
+            HostKeyDecision::Unknown { .. }
+        ));
+    }
+
+    /// A13: a failing database write leaves the file unchanged and sets no marker.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_1719_failed_host_key_migration_leaves_file_and_marker_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("host_keys.json");
+        write_legacy(&path, &[("a.invalid", 22, &fake_key("ssh-ed25519", "a"))]);
+        let before = std::fs::read(&path).unwrap();
+        let db = security_store(dir.path()).await;
+        db.close().await;
+
+        assert!(migrate_legacy_host_keys(&db, &path).await.is_err());
+
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_1719_missing_file_just_sets_the_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = security_store(dir.path()).await;
+
+        migrate_legacy_host_keys(&db, &dir.path().join("host_keys.json"))
+            .await
+            .unwrap();
+
+        assert!(db.migration_state().await.unwrap().host_keys_done);
+    }
+
+    /// A failed write must not leave the key trusted in memory.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_1719_failed_trust_write_is_an_error_and_trusts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = security_store(dir.path()).await;
+        let store = DatabaseHostKeyStore::load(db.clone()).await.unwrap();
+        db.close().await;
+
+        assert!(store.trust("example.invalid", 22, b"k").is_err());
+
+        assert!(matches!(
+            store.check("example.invalid", 22, b"k"),
+            HostKeyDecision::Unknown { .. }
+        ));
     }
 }

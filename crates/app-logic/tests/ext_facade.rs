@@ -16,7 +16,7 @@ mod fixture {
     use std::sync::Arc;
 
     use app_logic::confirmation::ConfirmationRegistry;
-    use app_logic::ext::{AppState, FileHostKeyStore};
+    use app_logic::ext::AppState;
     use persistence_sqlite::SqliteProfileStore;
     use ssh_manager_core::profiles::{CredentialError, CredentialRef, CredentialResult};
     use ssh_manager_core::ssh::{HostKeyDecision, HostKeyStore, SshError};
@@ -68,7 +68,13 @@ mod fixture {
             credential_store: Arc::new(NoCredentials),
             key_file_reader: Arc::new(ssh_manager_core::ssh::mock::MockKeyFileReader::new()),
             keychain: credentials_keyring::KeychainAvailability::Available,
-            file_host_keys: Arc::new(FileHostKeyStore::load(dir.join("hk.json")).unwrap()),
+            database_host_keys: Arc::new(
+                app_logic::ext::DatabaseHostKeyStore::load(
+                    db.security_store(tokio::runtime::Handle::current()),
+                )
+                .await
+                .unwrap(),
+            ),
             host_key_store: Arc::new(NoHostKeys),
             data_changes,
             connector: Arc::new(app_logic::test_connection::RealConnector),
@@ -146,7 +152,7 @@ async fn test_extension_uses_only_the_facade() {
     assert!(profiles.list_servers().await.unwrap().is_empty());
     let snapshot = ext::backup_store(&state);
     let _ = snapshot;
-    let host_keys = ext::file_host_keys(&state);
+    let host_keys = ext::database_host_keys(&state);
     let _ = host_keys;
     assert!(ext::open_session_server_ids(&state).is_empty());
     ext::rebuild_redactors_for_open_sessions(&state).await;

@@ -724,12 +724,12 @@ async fn test_host_key_mismatch() {
 
 /// A changed-key result for a host whose stored keys all have another
 /// algorithm lists those keys, so the prompt can name them.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn test_host_key_mismatch_lists_stored_keys_of_other_types() {
     let profile_store = InMemoryProfileStore::new();
     let credential_store = InMemoryCredentialStore::new();
     let dir = tempfile::tempdir().unwrap();
-    let store = crate::host_key_store::FileHostKeyStore::load(dir.path().join("k.json")).unwrap();
+    let store = crate::test_support::database_host_keys(dir.path()).await;
     let rsa_key = [&[0, 0, 0, 7][..], b"ssh-rsa", b"data"].concat();
     store.trust("example.invalid", 22, &rsa_key).unwrap();
     let expected = store.stored_keys("example.invalid", 22);

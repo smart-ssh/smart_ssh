@@ -448,3 +448,20 @@ pub mod key_leak_needles {
         }
     }
 }
+
+/// Issue #1719: a [`crate::host_key_store::DatabaseHostKeyStore`] on its own
+/// throw-away database in `dir`. Must run inside a multi-thread runtime when
+/// the store is used synchronously from async code (`trust` blocks on the
+/// database through the runtime bridge).
+pub async fn database_host_keys(
+    dir: &std::path::Path,
+) -> crate::host_key_store::DatabaseHostKeyStore {
+    let store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.join("host-keys.db"))
+            .await
+            .expect("test database");
+    let security = store.security_store(tokio::runtime::Handle::current());
+    crate::host_key_store::DatabaseHostKeyStore::load(security)
+        .await
+        .expect("load host keys")
+}

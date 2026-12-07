@@ -15,7 +15,7 @@ use ssh_manager_core::backup::{open, BackupSecret, MAX_FILE_BYTES};
 
 use super::validate::validate;
 use super::{export_backup, BackupOpError, HostKeyRow, Snapshot, SnapshotCounts, KNOWN_SECTIONS};
-use crate::host_key_store::FileHostKeyStore;
+use crate::host_key_store::DatabaseHostKeyStore;
 
 /// The open terminal sessions (I8). Closing them is the caller's job because
 /// it needs the app shell (events, terminals); the import only asks.
@@ -62,7 +62,7 @@ impl OpenSessions for crate::session::SessionManager {
 /// Everything an import needs from the app.
 pub struct ImportContext<'a> {
     pub store: &'a SqliteBackupStore,
-    pub host_keys: &'a FileHostKeyStore,
+    pub host_keys: &'a DatabaseHostKeyStore,
     pub sessions: &'a dyn OpenSessions,
     /// Default directory of the safety backup (shown to the user first).
     pub safety_dir: &'a Path,
@@ -307,7 +307,7 @@ fn safety_backup_path(dir: &Path) -> Result<PathBuf, BackupOpError> {
 /// right after an import. Returns whether there was something to complete.
 pub async fn complete_pending_host_keys(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
 ) -> Result<bool, BackupOpError> {
     let Some(json) = store.pending_host_keys().await? else {
         return Ok(false);

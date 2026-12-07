@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use ssh_manager_core::backup::Section;
 
 use super::BackupOpError;
-use crate::host_key_store::FileHostKeyStore;
+use crate::host_key_store::DatabaseHostKeyStore;
 
 /// Section types of format version 1 (F10); all are required and version 1.
 const SECTION_SERVERS: u16 = 1;
@@ -142,7 +142,7 @@ impl Snapshot {
     /// part of this single call and nothing else happens in between.
     pub async fn read(
         store: &SqliteBackupStore,
-        host_keys: &FileHostKeyStore,
+        host_keys: &DatabaseHostKeyStore,
     ) -> Result<Snapshot, BackupOpError> {
         let b64 = base64::engine::general_purpose::STANDARD;
         let host_keys: Vec<HostKeyRow> = host_keys
