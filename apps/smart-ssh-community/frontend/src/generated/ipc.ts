@@ -288,11 +288,11 @@ export type SegmentSuggestionDto = { segmentVerdict: SegmentVerdictDto, commandV
 
 export type SegmentVerdictDto = { covered: boolean, reasons: Array<string>, };
 
-export type ServerDto = { id: string, name: string, host: string, port: number, username: string, groupId: string | null, tags: Array<string>, authKind: AuthMethodKind, identityFilePath: string | null, jumpHost: string | null, notes: string, hasSudoPassword: boolean, sudoPasswordUnknown: boolean, isLocal: boolean, postIngestPolicy: PostIngestPolicy, aiInjectionCheckEnabled: boolean, sftpServerPath: string | null, startDirectory: string | null, elevationAllowed: boolean, isCopy: boolean, };
+export type ServerDto = { id: string, name: string, host: string, port: number, username: string, groupId: string | null, tags: Array<string>, authKind: AuthMethodKind, identityFilePath: string | null, jumpHost: string | null, notes: string, hasSudoPassword: boolean, sudoPasswordUnknown: boolean, isLocal: boolean, postIngestPolicy: PostIngestPolicy, aiInjectionCheckEnabled: boolean, sftpServerPath: string | null, startDirectory: string | null, elevationAllowed: boolean, fileTransferOnly: boolean, isCopy: boolean, };
 
 export type ServerId = string;
 
-export type ServerInput = { name: string, host: string, port: number, username: string, groupId: GroupId | null, tags: Array<string>, auth: AuthMethodInput, jumpHost: ServerId | null, sudoPassword: string | null, postIngestPolicy: PostIngestPolicy, aiInjectionCheckEnabled: boolean, sftpServerPath: string | null, startDirectory: string | null, elevationAllowed: boolean, };
+export type ServerInput = { name: string, host: string, port: number, username: string, groupId: GroupId | null, tags: Array<string>, auth: AuthMethodInput, jumpHost: ServerId | null, sudoPassword: string | null, postIngestPolicy: PostIngestPolicy, aiInjectionCheckEnabled: boolean, sftpServerPath: string | null, startDirectory: string | null, elevationAllowed: boolean, fileTransferOnly: boolean, };
 
 export type SessionCapabilitiesChangedPayload = { sessionId: string, capabilities: SessionCapabilitiesDto, };
 

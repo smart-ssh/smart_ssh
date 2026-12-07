@@ -42,6 +42,7 @@ function server(id: string, name: string, groupId: string | null): ServerDto {
     aiInjectionCheckEnabled: false,
     sftpServerPath: null,
     elevationAllowed: true,
+    fileTransferOnly: false,
   };
 }
 
