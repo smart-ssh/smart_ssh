@@ -362,6 +362,8 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
 
     // --- Sessions --------------------------------------------------------
     list_sessions: () => model.sessions,
+    session_capabilities: ({ sessionId }) =>
+      model.sessions.find((s) => s.sessionId === sessionId)?.capabilities,
     list_chat_sessions: ({ serverId }) => model.chatSessions[serverId as string] ?? [],
     resume_chat_session: ({ serverId }) => openSession(findServer(serverId)),
     connect: async ({ serverId }) => {

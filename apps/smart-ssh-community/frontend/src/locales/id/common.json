@@ -615,6 +615,8 @@
     "SSH_SHELL_UNAVAILABLE": "Server tidak menyediakan shell interaktif untuk login ini.",
     "SSH_EXEC_UNAVAILABLE": "Server tidak mengizinkan menjalankan perintah untuk login ini.",
     "SERVER_NO_USABLE_CHANNEL": "Server tidak menyediakan shell, eksekusi perintah, maupun transfer file untuk login ini.",
+    "ACTION_EXEC_MISSING": "Server ini tidak mengizinkan menjalankan perintah. Perintah dari AI tidak dijalankan.",
+    "ACTION_SFTP_MISSING": "Server ini tidak menyediakan akses file (SFTP). Tindakan file dari AI tidak dijalankan.",
     "SSH_TIMEOUT": "Server tidak merespons. Periksa alamat, port, dan firewall, lalu hubungkan lagi.",
     "SSH_JUMP_HOST_CYCLE": "Rantai jump host siklik terdeteksi",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Gagal menyelesaikan kredensial",
@@ -1438,6 +1440,14 @@
     "splitHandle": "Pembagi panel",
     "terminalTab": "Terminal",
     "filesTab": "Berkas",
+    "noShell": {
+      "title": "Shell tidak tersedia",
+      "text": "Server ini hanya mengizinkan transfer file. Kelola file di penjelajah file."
+    },
+    "noSftp": {
+      "title": "Transfer file tidak tersedia",
+      "text": "Server ini tidak menyediakan akses SFTP. Gunakan terminal untuk mengerjakan file."
+    },
     "aiTab": "AI",
     "paneTabs": "Panel sesi",
     "moreActions": "Tindakan lainnya",

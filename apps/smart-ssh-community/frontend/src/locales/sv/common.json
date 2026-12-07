@@ -617,6 +617,8 @@
     "SSH_SHELL_UNAVAILABLE": "Servern erbjuder inget interaktivt skal för den här inloggningen.",
     "SSH_EXEC_UNAVAILABLE": "Servern tillåter inte att köra kommandon för den här inloggningen.",
     "SERVER_NO_USABLE_CHANNEL": "Servern erbjuder varken skal, kommandokörning eller filöverföring för den här inloggningen.",
+    "ACTION_EXEC_MISSING": "Den här servern tillåter inte körning av kommandon. AI:ns kommando kördes inte.",
+    "ACTION_SFTP_MISSING": "Den här servern erbjuder ingen filåtkomst (SFTP). AI:ns filåtgärd utfördes inte.",
     "SSH_TIMEOUT": "Servern svarar inte. Kontrollera adress, port och brandvägg och anslut sedan igen.",
     "SSH_JUMP_HOST_CYCLE": "Cirkulär hoppvärdskedja upptäcktes",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Det gick inte att lösa upp inloggningsuppgifterna",
@@ -1450,6 +1452,14 @@
     "splitHandle": "Panelavdelare",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Inget skal tillgängligt",
+      "text": "Den här servern tillåter bara filöverföring. Hantera filer i filläsaren."
+    },
+    "noSftp": {
+      "title": "Filöverföring är inte tillgänglig",
+      "text": "Den här servern erbjuder ingen SFTP-åtkomst. Använd terminalen för att arbeta med filer."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessionsdelar",
     "moreActions": "Fler åtgärder",

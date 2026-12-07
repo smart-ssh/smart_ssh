@@ -30,12 +30,54 @@ use super::super::pending_confirmation::{
     PendingConfirmation, ANOTHER_CONFIRMATION_PENDING_MESSAGE,
 };
 use super::super::remote_files::previous_file_content_for_action;
+use crate::system_prompt::RequiredCapability;
+
+/// Issue #1667: the capability `action` needs and this server lacks, or
+/// `None`. Command execution is read from the session; a file action first
+/// tries to open the SFTP channel once more (subsystem only, bounded) because
+/// the capability is also cleared by a failed open, which a later reconnect
+/// can undo.
+async fn missing_capability(session: &Session, action: &AiAction) -> Option<RequiredCapability> {
+    let mut capabilities = session.capabilities();
+    if !capabilities.sftp
+        && RequiredCapability::of_tool(action.kind()) == Some(RequiredCapability::Sftp)
+        && super::super::remote_files::ensure_sftp_open(session)
+            .await
+            .is_ok()
+    {
+        capabilities = session.capabilities();
+        capabilities.sftp = true;
+    }
+    crate::system_prompt::missing_capability(action, capabilities)
+}
+
+/// Issue #1667: reports the refusal and returns `Some(handled)` if `action`
+/// cannot run on this server; `None` lets the normal path continue. Like a
+/// blocked or rejected action it marks `earlier_rejection`, so a later action
+/// of the same reply is not run without a confirmation.
+async fn refuse_missing_capability(ctx: &ProposeCtx<'_>, action: &AiAction) -> Option<bool> {
+    let (code, message) = missing_capability(ctx.session, action).await?.refusal();
+    ctx.earlier_rejection
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    Some(
+        emit_action_error(
+            ctx.session,
+            ctx.emitter,
+            ctx.session_id,
+            message.to_string(),
+            Some(code),
+            ctx.persist,
+        )
+        .await,
+    )
+}
 
 /// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde.
 ///
 /// `earlier_rejection` (Spec 0068, Teil 4, Review-Fund): gemeinsam für alle
 /// Aktionen EINER KI-Antwort. Wird hier gesetzt, sobald eine Aktion
-/// blockiert (`Deny`) oder vom Nutzer abgelehnt wird; ist es gesetzt, wird
+/// blockiert (`Deny`), wegen fehlender Server-Fähigkeit (Capability)
+/// abgewiesen oder vom Nutzer abgelehnt wird; ist es gesetzt, wird
 /// jede weitere Aktion derselben Antwort von `AutoExec` auf `Confirm`
 /// eskaliert — sie kann inhaltlich auf der abgelehnten aufbauen.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
@@ -64,6 +106,13 @@ pub(crate) async fn handle_action_proposed(
         action_id: Uuid::new_v4(),
         persist,
     };
+
+    // Issue #1667: an action the server cannot carry out ends here, before
+    // the filter and any confirmation. This only refuses; it never decides
+    // an action on its own.
+    if let Some(handled) = Box::pin(refuse_missing_capability(&ctx, &action)).await {
+        return handled;
+    }
 
     prepare_action(&ctx, &mut action).await;
     let (evaluation, server_tags_unavailable) =

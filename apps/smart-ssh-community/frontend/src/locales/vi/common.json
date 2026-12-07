@@ -615,6 +615,8 @@
     "SSH_SHELL_UNAVAILABLE": "Máy chủ không cung cấp shell tương tác cho lần đăng nhập này.",
     "SSH_EXEC_UNAVAILABLE": "Máy chủ không cho phép chạy lệnh với lần đăng nhập này.",
     "SERVER_NO_USABLE_CHANNEL": "Máy chủ không cung cấp shell, thực thi lệnh hay truyền tệp cho lần đăng nhập này.",
+    "ACTION_EXEC_MISSING": "Máy chủ này không cho phép chạy lệnh. Lệnh của AI đã không được chạy.",
+    "ACTION_SFTP_MISSING": "Máy chủ này không cung cấp quyền truy cập tệp (SFTP). Thao tác tệp của AI đã không được thực hiện.",
     "SSH_TIMEOUT": "Máy chủ không phản hồi. Kiểm tra địa chỉ, cổng và tường lửa, rồi kết nối lại.",
     "SSH_JUMP_HOST_CYCLE": "Phát hiện chuỗi máy chủ trung chuyển lặp vòng",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Không thể xác định thông tin xác thực",
@@ -1438,6 +1440,14 @@
     "splitHandle": "Thanh chia khung",
     "terminalTab": "Dòng lệnh",
     "filesTab": "Tệp",
+    "noShell": {
+      "title": "Không có shell",
+      "text": "Máy chủ này chỉ cho phép truyền tệp. Hãy quản lý tệp trong trình duyệt tệp."
+    },
+    "noSftp": {
+      "title": "Không thể truyền tệp",
+      "text": "Máy chủ này không cung cấp truy cập SFTP. Hãy dùng terminal để làm việc với tệp."
+    },
     "aiTab": "AI",
     "paneTabs": "Các ngăn của phiên",
     "moreActions": "Thêm hành động",

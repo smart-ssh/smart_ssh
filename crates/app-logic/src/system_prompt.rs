@@ -14,6 +14,12 @@
 //! Notiz-Kürzung) liegen bewusst nicht hier: Ihre Antworten werden von
 //! festen Parsern ausgewertet und bleiben einsprachig.
 
+mod capabilities;
+
+pub use capabilities::{
+    available_action_schemas, capabilities_section, missing_capability, RequiredCapability,
+};
+
 /// Eine UI-Sprache, für die es keine eigene Prompt-Fassung gibt (Issue #330):
 /// Die KI bekommt die englischen Texte plus die Anweisung, in dieser Sprache
 /// zu antworten. `name` ist der englische Sprachname für diese Anweisung.

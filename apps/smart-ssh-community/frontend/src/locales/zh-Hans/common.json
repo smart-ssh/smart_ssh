@@ -615,6 +615,8 @@
     "SSH_SHELL_UNAVAILABLE": "服务器不为此登录提供交互式 shell。",
     "SSH_EXEC_UNAVAILABLE": "服务器不允许此登录运行命令。",
     "SERVER_NO_USABLE_CHANNEL": "服务器不为此登录提供 shell、命令执行或文件传输。",
+    "ACTION_EXEC_MISSING": "此服务器不允许执行命令。AI 的命令未被执行。",
+    "ACTION_SFTP_MISSING": "此服务器不提供文件访问 (SFTP)。AI 的文件操作未被执行。",
     "SSH_TIMEOUT": "服务器没有响应。请检查地址、端口和防火墙，然后重新连接。",
     "SSH_JUMP_HOST_CYCLE": "检测到跳板机链存在循环",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "无法解析凭据",
@@ -1438,6 +1440,14 @@
     "splitHandle": "面板分隔条",
     "terminalTab": "终端",
     "filesTab": "文件",
+    "noShell": {
+      "title": "没有可用的 Shell",
+      "text": "此服务器仅允许文件传输。请在文件浏览器中管理文件。"
+    },
+    "noSftp": {
+      "title": "文件传输不可用",
+      "text": "此服务器不提供 SFTP 访问。请使用终端处理文件。"
+    },
     "aiTab": "AI",
     "paneTabs": "会话面板",
     "moreActions": "更多操作",

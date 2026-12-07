@@ -277,10 +277,20 @@ pub async fn build_session(
     )
     .await;
     let notes_present = notes_present || extension_present;
+    // Issue #1667: what the server does not allow. Appended to the base,
+    // which otherwise ends with the allow-rules section; `send_turn_impl`
+    // does the same on every message from the live capabilities.
+    system_context_parts
+        .base
+        .push_str(&crate::system_prompt::capabilities_section(
+            system_context_parts.language,
+            capabilities,
+        ));
     let system_context = system_context_parts.assemble();
     // Issue #323: the `suggest_command` description follows the prompt language.
+    // Issue #1667: only the tools the server allows.
     let available_actions =
-        crate::system_prompt::session_action_schemas(system_context_parts.language);
+        crate::system_prompt::available_action_schemas(system_context_parts.language, capabilities);
 
     // Spec 0064: the banner is its own fenced history message, built fresh on
     // every connect and put before the (resumed or fresh) history; it is not

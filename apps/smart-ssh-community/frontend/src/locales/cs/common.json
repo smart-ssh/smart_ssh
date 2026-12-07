@@ -621,6 +621,8 @@
     "SSH_SHELL_UNAVAILABLE": "Server pro toto přihlášení nenabízí interaktivní shell.",
     "SSH_EXEC_UNAVAILABLE": "Server pro toto přihlášení nepovoluje spouštění příkazů.",
     "SERVER_NO_USABLE_CHANNEL": "Server pro toto přihlášení nenabízí ani shell, ani spouštění příkazů, ani přenos souborů.",
+    "ACTION_EXEC_MISSING": "Tento server nepovoluje spouštění příkazů. Příkaz od AI nebyl spuštěn.",
+    "ACTION_SFTP_MISSING": "Tento server nenabízí přístup k souborům (SFTP). Akce AI se souborem nebyla provedena.",
     "SSH_TIMEOUT": "Server neodpovídá. Zkontrolujte adresu, port a firewall a připojte se znovu.",
     "SSH_JUMP_HOST_CYCLE": "Zjištěn cyklický řetězec jump hostů",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Přihlašovací údaje se nepodařilo zjistit",
@@ -1474,6 +1476,14 @@
     "splitHandle": "Dělicí lišta panelů",
     "terminalTab": "Terminál",
     "filesTab": "Soubory",
+    "noShell": {
+      "title": "Shell není k dispozici",
+      "text": "Tento server umožňuje pouze přenos souborů. Spravujte soubory v prohlížeči souborů."
+    },
+    "noSftp": {
+      "title": "Přenos souborů není k dispozici",
+      "text": "Tento server nenabízí přístup přes SFTP. Se soubory pracujte v terminálu."
+    },
     "aiTab": "AI",
     "paneTabs": "Části relace",
     "moreActions": "Další akce",

@@ -617,6 +617,8 @@
     "SSH_SHELL_UNAVAILABLE": "The server does not offer an interactive shell for this login.",
     "SSH_EXEC_UNAVAILABLE": "The server does not allow running commands for this login.",
     "SERVER_NO_USABLE_CHANNEL": "The server offers no shell, no command execution and no file transfer for this login.",
+    "ACTION_EXEC_MISSING": "This server does not allow running commands. The AI's command was not run.",
+    "ACTION_SFTP_MISSING": "This server offers no file access (SFTP). The AI's file action was not run.",
     "SSH_TIMEOUT": "The server isn't responding. Check address, port and firewall, then connect again.",
     "SSH_JUMP_HOST_CYCLE": "Cyclic jump host chain detected",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Failed to resolve credentials",
@@ -1450,6 +1452,14 @@
     "splitHandle": "Panel divider",
     "terminalTab": "Terminal",
     "filesTab": "Files",
+    "noShell": {
+      "title": "No shell available",
+      "text": "This server only allows file transfer. Manage files in the file browser."
+    },
+    "noSftp": {
+      "title": "File transfer not available",
+      "text": "This server offers no SFTP access. Use the terminal to work with files."
+    },
     "aiTab": "AI",
     "paneTabs": "Session panes",
     "moreActions": "More actions",

@@ -617,6 +617,8 @@
     "SSH_SHELL_UNAVAILABLE": "Palvelin ei tarjoa interaktiivista komentotulkkia tälle kirjautumiselle.",
     "SSH_EXEC_UNAVAILABLE": "Palvelin ei salli komentojen suorittamista tällä kirjautumisella.",
     "SERVER_NO_USABLE_CHANNEL": "Palvelin ei tarjoa tälle kirjautumiselle komentotulkkia, komentojen suorittamista eikä tiedostonsiirtoa.",
+    "ACTION_EXEC_MISSING": "Tämä palvelin ei salli komentojen suorittamista. Tekoälyn komentoa ei suoritettu.",
+    "ACTION_SFTP_MISSING": "Tämä palvelin ei tarjoa tiedostoihin pääsyä (SFTP). Tekoälyn tiedostotoimintoa ei suoritettu.",
     "SSH_TIMEOUT": "Palvelin ei vastaa. Tarkista osoite, portti ja palomuuri ja yhdistä uudelleen.",
     "SSH_JUMP_HOST_CYCLE": "Hyppypalvelinketjussa havaittiin silmukka",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Tunnistetietojen selvitys epäonnistui",
@@ -1450,6 +1452,14 @@
     "splitHandle": "Paneelien jakaja",
     "terminalTab": "Pääte",
     "filesTab": "Tiedostot",
+    "noShell": {
+      "title": "Komentotulkki ei käytettävissä",
+      "text": "Tämä palvelin sallii vain tiedostonsiirron. Hallitse tiedostoja tiedostoselaimessa."
+    },
+    "noSftp": {
+      "title": "Tiedostonsiirto ei käytettävissä",
+      "text": "Tämä palvelin ei tarjoa SFTP-yhteyttä. Käytä päätettä tiedostojen käsittelyyn."
+    },
     "aiTab": "Tekoäly",
     "paneTabs": "Istunnon osat",
     "moreActions": "Lisää toimintoja",

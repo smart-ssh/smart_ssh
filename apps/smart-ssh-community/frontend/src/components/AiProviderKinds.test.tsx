@@ -8,6 +8,7 @@ import type { AiProviderConfigDto } from "../api/types";
 import { resetRegistryForTests, registerAiProviderKind } from "../extensions/registry";
 import type { AiProviderKindContribution } from "../extensions/registry";
 import { subscribeFeatureLocked } from "../extensions/featureLockedBus";
+import { loadRiskClassifierSettings } from "../settings/riskSettings";
 import { testI18n } from "../testI18n";
 import { AiProviderSettings } from "./AiProviderSettings";
 
@@ -144,6 +145,26 @@ describe("registered AI provider kinds", () => {
     );
   });
 
+  it("offers native tool calling and the max response length for a contributed kind and sends both", async () => {
+    // The backend hands both values to the kind's provider (Spec 0007, 8.3).
+    registerAiProviderKind(kind());
+    const dialog = await openAddDialog();
+    fireEvent.change(within(dialog).getByLabelText("Typ"), { target: { value: "extension:acme" } });
+    fireEvent.change(within(dialog).getByLabelText("Modell"), { target: { value: "acme-1" } });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Natives Tool-Calling unterstützt" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Erweitert" }));
+    fireEvent.change(within(dialog).getByLabelText("Max. Antwortlänge (Tokens)"), { target: { value: "2048" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Hinzufügen" }));
+    await waitFor(() => expect(addAiProvider).toHaveBeenCalledTimes(1));
+    expect(addAiProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerType: "extension",
+        supportsNativeToolCalling: false,
+        maxTokensOverride: 2048,
+      }),
+    );
+  });
+
   it("shows the key field only when the kind needs a credential", async () => {
     registerAiProviderKind(kind({ needsCredential: true }));
     const dialog = await openAddDialog();
@@ -171,6 +192,45 @@ describe("registered AI provider kinds", () => {
     fireEvent.change(within(dialog).getByLabelText("Typ"), { target: { value: "extension:acme" } });
     fireEvent.change(within(dialog).getByLabelText("Region"), { target: { value: "" } });
     expect(within(dialog).getByRole("button", { name: "Hinzufügen" })).toBeDisabled();
+  });
+
+  it("disables the credential test while the form reports invalid settings and re-enables it when valid", async () => {
+    registerAiProviderKind(kind());
+    const dialog = await openAddDialog();
+    fireEvent.change(within(dialog).getByLabelText("Typ"), { target: { value: "extension:acme" } });
+    const button = within(dialog).getByRole("button", { name: "Zugangsdaten testen" });
+    fireEvent.change(within(dialog).getByLabelText("Region"), { target: { value: "" } });
+    expect(button).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText("Region"), { target: { value: "eu" } });
+    expect(button).toBeEnabled();
+  });
+
+  it.each([
+    ["flagged unavailable by the backend", true, false],
+    ["without a frontend registration", false, true],
+  ])("does not offer a config %s in the risk-classifier select", async (_name, registered, available) => {
+    registerAiProviderKind(kind({ id: "good", label: "Good AI" }));
+    if (registered) registerAiProviderKind(kind());
+    vi.mocked(loadRiskClassifierSettings).mockResolvedValueOnce({ enabled: true, providerId: null });
+    vi.mocked(listAiProviders).mockResolvedValue([
+      provider({ id: "bad", displayName: "Acme broken", available }),
+      provider({ id: "good", extensionKind: "good", displayName: "Good contributed" }),
+      provider({ id: "ok", providerType: "openai", extensionKind: null, displayName: "Plain OpenAI" }),
+    ]);
+    renderSettings();
+    const select = await screen.findByLabelText("Provider für die Zweitmeinung");
+    expect(await within(select).findByRole("option", { name: "Plain OpenAI" })).toBeInTheDocument();
+    expect(await within(select).findByRole("option", { name: "Good contributed" })).toBeInTheDocument();
+    expect(within(select).queryByRole("option", { name: "Acme broken" })).toBeNull();
+  });
+
+  it("keeps a selected but unavailable classifier provider as a disabled option", async () => {
+    vi.mocked(loadRiskClassifierSettings).mockResolvedValueOnce({ enabled: true, providerId: "bad" });
+    vi.mocked(listAiProviders).mockResolvedValue([provider({ id: "bad", displayName: "Acme broken" })]);
+    renderSettings();
+    const select = await screen.findByLabelText("Provider für die Zweitmeinung");
+    expect(within(select).getByRole("option", { name: "Acme broken" })).toBeDisabled();
+    expect(select).toHaveValue("bad");
   });
 
   it("pre-fills the kind's form with the stored settings when editing", async () => {
