@@ -380,10 +380,8 @@ async fn test_inserted_secret_is_masked_in_the_output_of_its_own_command() {
 
 #[tokio::test]
 async fn test_sudo_insertion_composes_with_the_transform() {
-    let transport = MockSshTransport::default().with_response(
-        "sudo -S -k -p '<marker>' systemctl restart Y",
-        output("done"),
-    );
+    let transport = MockSshTransport::default()
+        .with_response(&sudo_fed("sudo systemctl restart Y"), output("done"));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session =
         test_session_allowing_everything(propose("sudo systemctl restart X"), transport);
@@ -395,11 +393,12 @@ async fn test_sudo_insertion_composes_with_the_transform() {
 
     let calls = stdin_calls.lock().unwrap();
     assert_eq!(calls.len(), 1, "{calls:?}");
-    assert_eq!(calls[0].0, "sudo -S -k -p '<marker>' systemctl restart Y");
+    assert_eq!(calls[0].0, sudo_fed("sudo systemctl restart Y"));
     assert_eq!(calls[0].1, b"hunter2\n".to_vec());
     let events = without_sudo_marker(&all_event_text(&emitter));
     assert!(
-        events.contains("sudo -S -k -p '<marker>' systemctl restart X"),
+        events.contains("sudo -S -p '<marker>' -v && printf")
+            && events.contains("'<done>' >&2 && sudo -n systemctl restart X; exit $?"),
         "{events}"
     );
     assert!(!events.contains("restart Y"), "{events}");

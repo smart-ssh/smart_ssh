@@ -270,16 +270,20 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
         Ok(None)
     }
 
-    /// Spec 0018: simulates a sudo that asks. The random prompt marker is
-    /// recorded and looked up as `<marker>`, so tests can name the command;
-    /// the stdin entry is what the real transport writes after the marker.
+    /// Spec 0018: simulates a sudo that asks. The random markers are
+    /// recorded and looked up as `<marker>` and `<done>`, so tests can name
+    /// the command; the stdin entry is what the real transport writes after
+    /// the prompt marker.
     async fn start_exec_with_sudo_password(
         &mut self,
         command: &str,
         marker: &str,
+        done: &str,
         password: &secrecy::SecretString,
     ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
-        let command = command.replace(marker, SUDO_MARKER_PLACEHOLDER);
+        let command = command
+            .replace(marker, SUDO_MARKER_PLACEHOLDER)
+            .replace(done, SUDO_DONE_PLACEHOLDER);
         let mut line = secrecy::ExposeSecret::expose_secret(password)
             .as_bytes()
             .to_vec();
@@ -305,17 +309,28 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
 
 /// Spec 0018: how [`MockSshTransport`] records the sudo prompt marker.
 pub(crate) const SUDO_MARKER_PLACEHOLDER: &str = "<marker>";
+/// Spec 0018: how [`MockSshTransport`] records the marker printed after
+/// `sudo -v`.
+pub(crate) const SUDO_DONE_PLACEHOLDER: &str = "<done>";
 
 /// `text` with every random sudo prompt marker replaced by
 /// [`SUDO_MARKER_PLACEHOLDER`].
 pub(crate) fn without_sudo_marker(text: &str) -> String {
+    let done = regex::Regex::new(r"smart-ssh-sudo-done-[0-9a-f]{16}:").expect("valid regex");
+    let text = done.replace_all(text, SUDO_DONE_PLACEHOLDER);
     let re = regex::Regex::new(r"smart-ssh-sudo-[0-9a-f]{16}:").expect("valid regex");
-    re.replace_all(text, SUDO_MARKER_PLACEHOLDER).into_owned()
+    re.replace_all(&text, SUDO_MARKER_PLACEHOLDER).into_owned()
 }
 
 /// `sudo systemctl restart nginx` as the mock records it with the password.
-pub(crate) const SUDO_RESTART: &str = "sudo -S -k -p '<marker>' systemctl restart nginx";
-pub(crate) const SUDO_STATUS: &str = "sudo -S -k -p '<marker>' systemctl status nginx";
+pub(crate) const SUDO_RESTART: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' >&2 && sudo -n systemctl restart nginx; exit $?";
+pub(crate) const SUDO_STATUS: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' >&2 && sudo -n systemctl status nginx; exit $?";
+
+/// `command` (`sudo …`) as the mock records it with the password.
+pub(crate) fn sudo_fed(command: &str) -> String {
+    let rest = command.strip_prefix("sudo").expect("a sudo command");
+    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' >&2 && sudo -n{rest}; exit $?")
+}
 
 /// A command whose result is already known.
 struct FinishedExec(Option<Result<CommandOutput, SshError>>);

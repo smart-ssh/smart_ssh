@@ -12,7 +12,9 @@ use super::wrapper_options::{classify_sudo_option, sudo_long_option_may_be, Sudo
 /// word the plain word `sudo`, and none of sudo's own options that read the
 /// password elsewhere, set the prompt or forbid it (`-S`, `-A`, `-p`, `-n`
 /// and their long forms). Anything the parser cannot read for sure is
-/// `false`.
+/// `false`. The parser reads POSIX shell syntax; a login shell with other
+/// rules (fish, csh) may read the command differently (Spec 0018,
+/// Abschnitt 9).
 pub fn is_plain_sudo_invocation(command: &str) -> bool {
     let trimmed = command.trim_start();
     if !trimmed

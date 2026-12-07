@@ -100,6 +100,7 @@ fn sudo_password(value: &str) -> secrecy::SecretString {
 }
 
 const MARKER: &str = "smart-ssh-sudo-0123456789abcdef:";
+const DONE: &str = "smart-ssh-sudo-done-0123456789abcdef:";
 
 fn pw_command(dir: &str) -> String {
     format!("sudo -S -k -p '{MARKER}' /{dir}/sftp-server")
@@ -200,8 +201,11 @@ async fn run_ai_command_with(
 ) -> ExecOutcome {
     let running = transport
         .start_exec_with_sudo_password(
-            &format!("sudo -S -k -p '{MARKER}' {tail}"),
+            &format!(
+                "sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' >&2 && sudo -n {tail}; exit $?"
+            ),
             MARKER,
+            DONE,
             &sudo_password(password),
         )
         .await
@@ -240,6 +244,19 @@ async fn test_ai_command_without_prompt_gets_no_password() {
 
     let outcome = run_ai_command(transport.as_mut(), "noprompt").await;
     assert_eq!(outcome.output.stdout, b"ran\n");
+    assert!(server.sudo_stdin.lock().unwrap().is_empty());
+}
+
+/// Spec 0018: the started command prints the prompt marker itself (sudo did
+/// not ask, e.g. because it runs as the login user or as root): it comes
+/// after `<done>`, so not one password byte is written.
+#[tokio::test]
+async fn test_ai_command_forging_the_prompt_gets_no_password() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+
+    let outcome = run_ai_command(transport.as_mut(), "forged").await;
+    assert_eq!(outcome.output.exit_code, Some(0));
     assert!(server.sudo_stdin.lock().unwrap().is_empty());
 }
 

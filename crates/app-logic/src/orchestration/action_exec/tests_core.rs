@@ -938,17 +938,27 @@ fn test_detect_elevation_prefix_ignores_sudo_mid_chain() {
     );
 }
 
+fn markers() -> SudoMarkers {
+    SudoMarkers {
+        prompt: "m:".to_string(),
+        done: "d:".to_string(),
+    }
+}
+
 #[test]
 fn test_command_with_stdin_password_flag_inserts_prompt_options() {
     assert_eq!(
-        command_with_stdin_password_flag("sudo systemctl restart nginx", "m:"),
-        Some("sudo -S -k -p 'm:' systemctl restart nginx".to_string())
+        command_with_stdin_password_flag("sudo systemctl restart nginx", &markers()),
+        Some(
+            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' >&2 && sudo -n systemctl restart nginx; exit $?"
+                .to_string()
+        )
     );
 }
 
 #[test]
 fn test_command_with_stdin_password_flag_none_for_non_elevated_command() {
-    assert_eq!(command_with_stdin_password_flag("ls -la", "m:"), None);
+    assert_eq!(command_with_stdin_password_flag("ls -la", &markers()), None);
 }
 
 #[test]
@@ -956,16 +966,19 @@ fn test_command_with_stdin_password_flag_leaves_existing_dash_s_untouched() {
     // KI/Nutzer hat die Passworteingabe bereits selbst vorgesehen —
     // nicht gegensteuern (s. Doc-Kommentar). Only sudo's own options count.
     assert_eq!(
-        command_with_stdin_password_flag("sudo -S apt update", "m:"),
+        command_with_stdin_password_flag("sudo -S apt update", &markers()),
         None
     );
     assert_eq!(
-        command_with_stdin_password_flag("sudo -A apt update", "m:"),
+        command_with_stdin_password_flag("sudo -A apt update", &markers()),
         None
     );
     assert_eq!(
-        command_with_stdin_password_flag("sudo sort -S 1M f", "m:"),
-        Some("sudo -S -k -p 'm:' sort -S 1M f".to_string())
+        command_with_stdin_password_flag("sudo sort -S 1M f", &markers()),
+        Some(
+            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' >&2 && sudo -n sort -S 1M f; exit $?"
+                .to_string()
+        )
     );
 }
 
@@ -1088,8 +1101,7 @@ async fn test_chat_action_proposed_flags_uses_stored_sudo_password() {
             }),
             AiEvent::Done,
         ],
-        MockSshTransport::default()
-            .with_response("sudo -S -k -p '<marker>' apt update", output("")),
+        MockSshTransport::default().with_response(&sudo_fed("sudo apt update"), output("")),
     );
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     let emitter = TestEmitter::default();

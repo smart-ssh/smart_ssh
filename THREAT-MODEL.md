@@ -82,16 +82,22 @@ the proposed command or path text as is**, without redaction
   ([Spec 0076](docs/specs/0076-identity-file-auth.md),
   [`crates/app-logic/src/key_files.rs`](crates/app-logic/src/key_files.rs)).
 - **A stored sudo password**: it is used only for a command that is exactly
-  one simple `sudo` call, judged by the filter parser (no chain, pipe,
-  substitution, redirection or further command; not `doas`; no own `-S`,
-  `-A` or `-p`). That command is rewritten to `sudo -S -k -p '<random
-  marker>' …`, and the transport writes the password once, only after the
-  marker appeared on stderr, and closes stdin right after it; if the marker
-  does not appear, nothing is written. So no other part of a command line
-  gets it. A sudo password is meant for accounts where sudo asks for it.
-  The command text
-  that reaches the result, log and AI context contains the options but not
-  the password. The session's redactor additionally
+  one simple `sudo` call, judged by the filter parser with POSIX rules (no
+  chain, pipe, substitution, redirection or further command; not `doas`; no
+  own `-S`, `-A`, `-p` or `-n`), and never when the login user is root. That
+  command is rewritten so that `sudo -v` first checks the credentials with a
+  random prompt marker, a second random marker follows, and only then the
+  command runs with `sudo -n`. The transport writes the password once, only
+  if the prompt marker appears on stderr before the second marker and
+  before any stdout, and closes stdin right after it; otherwise nothing is
+  written. So the password reaches only sudo's own prompt, never the
+  started program or another part of the command line. Residual: the
+  account's own shell startup files run before the command and are trusted
+  like the account itself. Hosts whose PAM module asks with its own prompt,
+  or whose sudo does not keep the credentials between the two calls, do not
+  get the password and the command fails. The command text that reaches the
+  result, log and AI context contains the rewritten form but not the
+  password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
   masked ([`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).

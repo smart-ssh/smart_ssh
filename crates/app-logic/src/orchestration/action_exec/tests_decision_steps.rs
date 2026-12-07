@@ -11,7 +11,7 @@ use crate::confirmation::{resolve_action_confirmation, ACTION_CONFIRMATION_UNKNO
 use crate::events::TestEmitter;
 
 use super::super::test_support::*;
-use super::execute::{CommandReport, PreparedCommand};
+use super::execute::{CommandReport, PreparedCommand, SudoFeedFacts, SudoMarkers};
 use super::*;
 
 struct DenyRm;
@@ -137,9 +137,17 @@ fn secret(s: &str) -> Option<std::sync::Arc<SecretString>> {
 }
 
 const MARKER: &str = "smart-ssh-sudo-0123456789abcdef:";
+const DONE: &str = "smart-ssh-sudo-done-0123456789abcdef:";
+
+fn markers() -> SudoMarkers {
+    SudoMarkers {
+        prompt: MARKER.to_string(),
+        done: DONE.to_string(),
+    }
+}
 
 fn prepared(command: &str, password: Option<std::sync::Arc<SecretString>>) -> PreparedCommand {
-    PreparedCommand::new(command.to_string(), None, password, MARKER.to_string())
+    PreparedCommand::new(command.to_string(), None, password, markers())
 }
 
 /// Spec 0018, Abschnitt 5: the stored sudo password is handed to the
@@ -150,10 +158,11 @@ fn test_sudo_password_is_handed_over_only_with_the_stdin_flag() {
     let with_sudo = prepared("sudo ls", secret("pw"));
     assert_eq!(
         with_sudo.wire_text(),
-        format!("sudo -S -k -p '{MARKER}' ls")
+        format!("sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' >&2 && sudo -n ls; exit $?")
     );
-    let (marker, password) = with_sudo.sudo_feed().expect("password handed over");
-    assert_eq!(marker, MARKER);
+    let (feed_markers, password) = with_sudo.sudo_feed().expect("password handed over");
+    assert_eq!(feed_markers.prompt, MARKER);
+    assert_eq!(feed_markers.done, DONE);
     assert_eq!(password.expose_secret(), "pw");
 
     // Command without elevation: password stored but never sent.
@@ -202,7 +211,7 @@ fn test_sudo_password_needs_the_shown_and_the_sent_command_to_qualify() {
         "sudo ls".to_string(),
         wire("sudo ls; cat"),
         secret("pw"),
-        MARKER.to_string(),
+        markers(),
     );
     assert_eq!(chained_wire.wire_text(), "sudo ls; cat");
     assert!(chained_wire.sudo_feed().is_none());
@@ -212,7 +221,7 @@ fn test_sudo_password_needs_the_shown_and_the_sent_command_to_qualify() {
         "ls; cat".to_string(),
         wire("sudo ls"),
         secret("pw"),
-        MARKER.to_string(),
+        markers(),
     );
     assert_eq!(plain_shown.wire_text(), "sudo ls");
     assert!(plain_shown.sudo_feed().is_none());
@@ -258,5 +267,150 @@ async fn test_chained_sudo_command_runs_without_the_stored_password() {
     assert_eq!(
         proposed["decision"]["Confirm"]["code"], "FILTER_SUDO_PASSWORD_REQUIRES_CONFIRM",
         "{proposed}"
+    );
+}
+
+/// Runs one approved `command` with the stored password "hunter2" against
+/// `transport`; returns the events and the stdin calls.
+async fn run_with_stored_password(
+    command: &str,
+    transport: MockSshTransport,
+    is_root: Option<bool>,
+) -> (Vec<(String, serde_json::Value)>, Vec<(String, Vec<u8>)>) {
+    let stdin_calls = transport.stdin_calls_handle();
+    let mut session = test_session_allowing_everything(
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: command.to_string(),
+            }),
+            AiEvent::Done,
+        ],
+        transport,
+    )
+    .with_is_root(is_root);
+    session.set_sudo_password_for_tests(Some(SecretString::from("hunter2".to_string())));
+    let emitter = TestEmitter::default();
+    let profile_store = InMemoryProfileStore::default();
+    let confirmations = ConfirmationRegistry::new();
+    let turn = crate::orchestration::run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = approve_first_proposed_action(&emitter, &confirmations);
+    tokio::join!(turn, responder);
+    let events = emitter.events.lock().unwrap().clone();
+    let calls = stdin_calls.lock().unwrap().clone();
+    (events, calls)
+}
+
+fn result_stderr(events: &[(String, serde_json::Value)]) -> String {
+    events
+        .iter()
+        .find(|(name, _)| name == "chat-action-result")
+        .map(|(_, payload)| {
+            payload["result"]["stderr"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        })
+        .expect("a command result")
+}
+
+fn failed(stderr: &str) -> CommandOutput {
+    CommandOutput {
+        stdout: Vec::new(),
+        stderr: stderr.as_bytes().to_vec(),
+        exit_code: Some(1),
+        truncated: false,
+    }
+}
+
+/// Spec 0018, Abschnitt 5: logged in as root, sudo never asks; the password
+/// is not handed over and the dialog does not announce it, but the command
+/// still needs confirmation.
+#[tokio::test]
+async fn test_sudo_password_is_never_handed_over_as_root() {
+    let transport = MockSshTransport::default().with_response("sudo ls", output("x"));
+    let executed = transport.executed_handle();
+    let (events, calls) = run_with_stored_password("sudo ls", transport, Some(true)).await;
+
+    assert!(calls.is_empty(), "{calls:?}");
+    assert_eq!(executed.lock().unwrap().as_slice(), ["sudo ls".to_string()]);
+    let (_, proposed) = &events[0];
+    assert_eq!(proposed["usesStoredSudoPassword"], false);
+    assert_eq!(
+        proposed["decision"]["Confirm"]["code"], "FILTER_SUDO_PASSWORD_REQUIRES_CONFIRM",
+        "{proposed}"
+    );
+}
+
+/// Spec 0018, Abschnitt 5, Punkt 6: a failed chained `sudo` command tells
+/// the AI that only a single simple `sudo` call gets the stored password.
+#[tokio::test]
+async fn test_failed_chained_sudo_command_explains_the_single_command_rule() {
+    let command = "sudo true && sudo ls";
+    let transport = MockSshTransport::default()
+        .with_response(command, failed("sudo: a password is required\n"));
+    let (events, _) = run_with_stored_password(command, transport, Some(false)).await;
+
+    let stderr = result_stderr(&events);
+    assert!(
+        stderr.starts_with("sudo: a password is required\n"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.ends_with(&format!("{SUDO_NOTE_NOT_PLAIN}\n")),
+        "{stderr}"
+    );
+}
+
+/// Spec 0018, Abschnitt 5, Punkt 6 / Abschnitt 9: sudo asked with its own
+/// prompt instead of the marker, so nothing was sent; the result says so.
+#[tokio::test]
+async fn test_sudo_without_the_expected_prompt_says_the_password_was_not_sent() {
+    let transport = MockSshTransport::default().with_response(
+        sudo_fed("sudo ls"),
+        failed("Verification code: sudo: no password was provided"),
+    );
+    let (events, _) = run_with_stored_password("sudo ls", transport, Some(false)).await;
+
+    let stderr = result_stderr(&events);
+    assert!(
+        stderr.ends_with(&format!("provided\n{SUDO_NOTE_NO_PROMPT}\n")),
+        "{stderr}"
+    );
+}
+
+/// Spec 0018, Abschnitt 5, Punkt 6: when sudo asked (prompt marker) or got
+/// past the check (done marker), a failure is the command's own: no note.
+#[test]
+fn test_sudo_that_asked_or_passed_the_check_gets_no_note() {
+    let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
+    session.set_sudo_password_for_tests(Some(SecretString::from("pw".to_string())));
+    let facts = SudoFeedFacts::of(&prepared("sudo ls", secret("pw")));
+    for stderr in [
+        format!("{MARKER}\nSorry, try again.\n"),
+        format!("{DONE}\nls: cannot access 'x'\n"),
+    ] {
+        assert_eq!(
+            sudo_password_note(&session, &facts, &failed(&stderr), false),
+            None
+        );
+    }
+    assert_eq!(
+        sudo_password_note(&session, &facts, &failed("pam: code:"), false),
+        Some(SUDO_NOTE_NO_PROMPT)
+    );
+    // Cancelled or succeeded: no note.
+    assert_eq!(
+        sudo_password_note(&session, &facts, &failed("x"), true),
+        None
+    );
+    assert_eq!(
+        sudo_password_note(&session, &facts, &output(""), false),
+        None
     );
 }

@@ -1,3 +1,3 @@
 ### Security
-- The stored sudo password is now only sent to a single `sudo` command, and only once sudo asks for it;
-  chained or piped commands no longer receive it.
+- The stored sudo password is handed only to sudo's own password prompt of a single, simple `sudo` command,
+  never to the command it starts or to other parts of a command line.

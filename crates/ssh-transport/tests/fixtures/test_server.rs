@@ -468,22 +468,40 @@ struct TestHandler {
 }
 
 impl TestHandler {
-    /// Spec 0018: an AI command `sudo -S -k -p '<marker>' … ask|noprompt|silent`
-    /// (no sftp-server). `ask` prompts with the marker, takes "secret" and
-    /// prints "ran", answering a wrong password with a second marker;
-    /// `noprompt` prints "ran" at once like NOPASSWD; `silent` neither
-    /// prompts nor prints. All then read stdin up to EOF; every byte is
-    /// logged.
+    /// Spec 0018: an AI command `sudo -S -p '<marker>' -v && printf '%s\n'
+    /// '<done>' >&2 && sudo -n … <mode>; exit $?` (no sftp-server), played
+    /// as `sudo -v` followed by the command:
+    /// - `ask`: `sudo -v` prompts with the marker and takes "secret" (a
+    ///   wrong password gets a second marker); then `<done>` and "ran".
+    /// - `noprompt`: credentials cached or NOPASSWD: `<done>` and "ran" at
+    ///   once.
+    /// - `forged`: no prompt; after `<done>` the started command prints the
+    ///   marker itself, as if it were sudo asking.
+    /// - `silent`: neither prompt nor output (e.g. a PAM module asking with
+    ///   its own prompt, not the marker).
+    ///
+    /// All then read stdin up to EOF; every byte is logged.
     fn simulated_sudo_command(
         &mut self,
         channel: ChannelId,
         command: &str,
         session: &mut Session,
     ) -> Result<(), russh::Error> {
-        let rest = command.strip_prefix("sudo -S -k -p '").unwrap_or_default();
-        let marker = rest.split('\'').next().unwrap_or("").to_string();
-        let asks = command.ends_with(" ask");
-        let silent = command.ends_with(" silent");
+        let quoted = |after: &str| {
+            command
+                .split_once(after)
+                .and_then(|(_, rest)| rest.split('\'').next())
+                .unwrap_or("")
+                .to_string()
+        };
+        let marker = quoted("sudo -S -p '");
+        let done = format!("{}\n", quoted("printf '%s\\n' '"));
+        let mode = command
+            .trim_end_matches("; exit $?")
+            .rsplit(' ')
+            .next()
+            .unwrap_or("")
+            .to_string();
         let Some(mut chan) = self.channels.remove(&channel) else {
             session.channel_failure(channel)?;
             return Ok(());
@@ -493,10 +511,20 @@ impl TestHandler {
         let log = self.sudo_stdin.clone();
         tokio::spawn(async move {
             let mut err = chan.make_writer_ext(Some(1));
-            if asks {
-                let _ = err.write_all(marker.as_bytes()).await;
-            } else if !silent {
-                let _ = chan.data(&b"ran\n"[..]).await;
+            let asks = mode == "ask";
+            match mode.as_str() {
+                "ask" => {
+                    let _ = err.write_all(marker.as_bytes()).await;
+                }
+                "noprompt" => {
+                    let _ = err.write_all(done.as_bytes()).await;
+                    let _ = chan.data(&b"ran\n"[..]).await;
+                }
+                "forged" => {
+                    let _ = err.write_all(done.as_bytes()).await;
+                    let _ = err.write_all(marker.as_bytes()).await;
+                }
+                _ => {}
             }
             let mut ok = !asks;
             let mut line = Vec::new();
@@ -508,6 +536,7 @@ impl TestHandler {
                         if asks && !ok && line.ends_with(b"\n") {
                             if line == b"secret\n" {
                                 ok = true;
+                                let _ = err.write_all(done.as_bytes()).await;
                                 let _ = chan.data(&b"ran\n"[..]).await;
                             } else {
                                 let _ = err.write_all(b"Sorry, try again.\n").await;
@@ -692,7 +721,7 @@ impl Handler for TestHandler {
             russh_sftp::server::run(chan.into_stream(), handler).await;
             return Ok(());
         }
-        if command.starts_with("sudo -S -k -p '") && !command.contains("sftp-server") {
+        if command.starts_with("sudo -S -p '") && command.contains("' -v && printf ") {
             return self.simulated_sudo_command(channel, &command, session);
         }
         // Issue #1191: simulated `sudo -S -k -p '<marker>' … <path>`. The
