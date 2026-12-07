@@ -414,11 +414,7 @@ async fn copy_chunks(
             // One probe byte: anything more means the file is not the size
             // `stat` reported.
             if !sftp.read_range(path, offset, 1).await?.is_empty() {
-                return Err(SshError::SftpBackupSizeMismatch(format!(
-                    "'{path}' is larger than its reported size (a special file such as one \
-                     under /proc, or a file that is still growing); backup aborted, \
-                     the file was not changed"
-                )));
+                return Err(backup_size_mismatch(path));
             }
             break;
         }
@@ -565,6 +561,15 @@ fn privileged_exit_result(output: &CommandOutput) -> Result<(), SshError> {
     }
 }
 
+/// The error for a file that turned out larger than its reported size.
+fn backup_size_mismatch(path: &str) -> SshError {
+    SshError::SftpBackupSizeMismatch(format!(
+        "'{path}' is larger than its reported size (a special file such as one \
+         under /proc, or a file that is still growing); backup aborted, \
+         the file was not changed"
+    ))
+}
+
 /// Exit status a POSIX shell reports for a child killed by `SIGXFSZ`
 /// (128 + 25), which is what `RLIMIT_FSIZE` raises when `cp` writes past it.
 const EXIT_FILE_SIZE_LIMIT: i32 = 153;
@@ -578,14 +583,16 @@ const ULIMIT_BLOCK_BYTES: u64 = 512;
 /// under `ulimit -f` of `old_size` plus one probe byte (rounded up to whole
 /// blocks), so a file that grew or is endless cannot fill the disk. Paths are
 /// passed as quoted positional arguments of `sh -c`; the password stays on
-/// stdin. Without a size nothing bounds the copy and the command is plain
+/// stdin. The trailing `exit $?` keeps the shell the parent of `cp` (bash would
+/// otherwise exec it), so a `SIGXFSZ` death surfaces as exit status 153 rather
+/// than as a signal exit without a code. Without a size nothing bounds the copy and the command is plain
 /// `cp -p`.
 fn privileged_copy_command(path: &str, tmp: &str, old_size: Option<u64>) -> String {
     let (path, tmp) = (shell_single_quote(path), shell_single_quote(tmp));
     match old_size {
         Some(size) => {
             let blocks = size.saturating_add(1).div_ceil(ULIMIT_BLOCK_BYTES);
-            format!("sudo -S sh -c 'ulimit -f {blocks} && cp -p \"$1\" \"$2\"' sh {path} {tmp}")
+            format!("sudo -S sh -c 'ulimit -f {blocks} && cp -p \"$1\" \"$2\"; exit $?' sh {path} {tmp}")
         }
         None => format!("sudo -S cp -p {path} {tmp}"),
     }
@@ -623,11 +630,7 @@ async fn copy_to_backup_via_sudo(
     let cp_cmd = privileged_copy_command(path, &tmp, old_size);
     let copied = match run_privileged(approval, session, &cp_cmd, password).await {
         Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output) => {
-            Err(SshError::SftpBackupSizeMismatch(format!(
-                "'{path}' is larger than its reported size (a special file such as one \
-                 under /proc, or a file that is still growing); backup aborted, \
-                 the file was not changed"
-            )))
+            Err(backup_size_mismatch(path))
         }
         Ok(output) => privileged_exit_result(&output),
         Err(e) => Err(e),
@@ -684,11 +687,7 @@ async fn write_via_sudo_fallback(
                 OldContentHash::Hash(hash) => sha256_before = Some(hash),
                 OldContentHash::Unreadable => {}
                 OldContentHash::Exceeded => {
-                    return Err(SshError::SftpBackupSizeMismatch(format!(
-                        "'{path}' is larger than its reported size (a special file such as \
-                         one under /proc, or a file that is still growing); backup aborted, \
-                         the file was not changed"
-                    )));
+                    return Err(backup_size_mismatch(path));
                 }
             }
         }
@@ -1048,7 +1047,7 @@ mod privileged_copy_tests {
         let cmd = privileged_copy_command("/etc/it's a file", "/etc/it's a file.bak.1", Some(512));
         assert_eq!(
             cmd,
-            "sudo -S sh -c 'ulimit -f 2 && cp -p \"$1\" \"$2\"' sh \
+            "sudo -S sh -c 'ulimit -f 2 && cp -p \"$1\" \"$2\"; exit $?' sh \
              '/etc/it'\\''s a file' '/etc/it'\\''s a file.bak.1'"
         );
         assert!(privileged_copy_command("/f", "/t", Some(0)).contains("ulimit -f 1 &&"));
@@ -1065,15 +1064,17 @@ mod privileged_copy_tests {
     }
 
     /// Issue #1781: run the real shell command (minus `sudo -S`) against an
-    /// endless source: the copy stops at the limit and is recognised as such.
+    /// endless source in `shell`: the copy stops at the limit and is
+    /// recognised as such by the exit status alone (stderr is empty or
+    /// locale-dependent, and a shell that execs `cp` would lose the status).
     #[cfg(unix)]
-    #[test]
-    fn test_privileged_copy_command_stops_an_endless_source_in_a_real_shell() {
+    fn run_endless_copy(shell: &[&str]) {
         let dir = std::env::temp_dir().join(format!("smartssh-1781-{}", Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
         let dst = dir.join("copy");
         let cmd = privileged_copy_command("/dev/zero", dst.to_str().unwrap(), Some(0));
-        let output = std::process::Command::new("sh")
+        let output = std::process::Command::new(shell[0])
+            .args(&shell[1..])
             .arg("-c")
             .arg(cmd.strip_prefix("sudo -S ").unwrap())
             .output()
@@ -1082,12 +1083,31 @@ mod privileged_copy_tests {
         std::fs::remove_dir_all(&dir).unwrap();
         let out = CommandOutput {
             stdout: output.stdout,
-            stderr: output.stderr,
+            stderr: Vec::new(),
             exit_code: output.status.code(),
             truncated: false,
         };
-        assert!(out.exit_code != Some(0), "{out:?}");
+        assert_eq!(out.exit_code, Some(EXIT_FILE_SIZE_LIMIT), "{shell:?}");
         assert!(hit_file_size_limit(&out), "{out:?}");
         assert!(size <= 1024, "copy not bounded: {size}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_copy_command_stops_an_endless_source_in_sh() {
+        run_endless_copy(&["sh"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_copy_command_stops_an_endless_source_in_bash_posix() {
+        if std::process::Command::new("bash")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        run_endless_copy(&["bash", "--posix"]);
     }
 }
