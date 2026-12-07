@@ -179,3 +179,25 @@ describe("SessionView placeholders in the narrow layout (issue #1668)", () => {
     expect(screen.getByRole("tabpanel", { name: "Dateien" }).textContent).toContain(NO_SFTP_TITLE());
   });
 });
+
+describe("SessionView narrow tab switch for a missing shell (issue #1668)", () => {
+  it("moves from the Terminal tab to Files when the shell turns out to be unavailable", async () => {
+    setNarrow();
+    api.sessionCapabilities.mockResolvedValue(caps({}));
+    renderView();
+    fireEvent.click(await screen.findByRole("tab", { name: "Terminal" }));
+    expect(screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")).toBe("true");
+    act(() => handlers.capabilities?.({ sessionId: "s1", capabilities: caps({ shell: "unavailable" }) }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Dateien" }).getAttribute("aria-selected")).toBe("true"));
+  });
+
+  it("leaves the AI tab alone", async () => {
+    setNarrow();
+    api.sessionCapabilities.mockResolvedValue(caps({}));
+    renderView();
+    await screen.findByRole("tab", { name: "KI" });
+    act(() => handlers.capabilities?.({ sessionId: "s1", capabilities: caps({ shell: "unavailable" }) }));
+    await waitFor(() => expect(screen.queryByText("terminal-stub")).toBeNull());
+    expect(screen.getByRole("tab", { name: "KI" }).getAttribute("aria-selected")).toBe("true");
+  });
+});

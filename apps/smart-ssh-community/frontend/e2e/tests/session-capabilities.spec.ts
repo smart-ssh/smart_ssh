@@ -24,7 +24,11 @@ test.describe("session without a shell", () => {
     expect(await app.calls("open_terminal")).toHaveLength(0);
     await terminal.click();
     await expect(page.getByTestId("session-capability-noShell").locator("visible=true")).toContainText("No shell available");
-    await captureScreen(page, "session-no-shell");
+    await captureScreen(page, "session-no-shell", async () => {
+      // The narrow layout starts on the AI tab; show the pane under test.
+      const tab = page.getByRole("tab", { name: "Terminal", exact: true });
+      if ((await tab.count()) > 0) await tab.click();
+    });
   });
 
   test("a server without SFTP shows the file transfer notice and sends no listing", async ({ app }) => {
@@ -40,7 +44,10 @@ test.describe("session without a shell", () => {
     await expect(page.getByTestId("session-capability-noSftp").locator("visible=true")).toContainText(
       "File transfer not available",
     );
-    await captureScreen(page, "session-no-sftp");
+    await captureScreen(page, "session-no-sftp", async () => {
+      const tab = page.getByRole("tab", { name: "Files", exact: true });
+      if ((await tab.count()) > 0) await tab.click();
+    });
     expect(await app.calls("sftp_list")).toHaveLength(0);
   });
 });

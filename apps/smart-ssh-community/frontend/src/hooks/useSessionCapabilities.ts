@@ -3,8 +3,9 @@ import { sessionCapabilities } from "../api/api";
 import { onSessionCapabilitiesChanged } from "../api/events";
 import type { SessionCapabilitiesDto } from "../api/types";
 
-/** What the session view assumes when the backend cannot say (same as the
- * backend's own assumption), so it behaves as before. */
+/** What the session view assumes when the backend cannot say: terminal and
+ * file browser both available, so it behaves as before. (The backend's own
+ * assumption differs: it does not count on SFTP until a probe says so.) */
 const ASSUMED: SessionCapabilitiesDto = { shell: "unknown", exec: true, sftp: true, sftpViaExec: false };
 
 /** Issue #1668: what the server of this session offers — fetched once and

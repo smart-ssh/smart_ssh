@@ -103,7 +103,7 @@ senkrechter Ziehgriff.
 ## Server ohne Shell oder ohne SFTP
 
 - Bietet der Server keine Shell (nur Dateiübertragung), zeigt der Terminalbereich statt des Terminals den Hinweis „Keine Shell verfügbar“ mit dem Text, dass der Server nur Dateiübertragung erlaubt und die Dateien im Dateibrowser verwaltet werden. Es wird kein Terminal geöffnet.
-- Sobald das bekannt wird (beim Öffnen der Sitzung oder später), wechselt das rechte Panel einmalig zu „Dateien“. Der Umschalter „Terminal“ bleibt sichtbar und zeigt den Hinweis; ein späteres Umschalten des Nutzers wird nicht rückgängig gemacht.
+- Sobald das bekannt wird (beim Öffnen der Sitzung oder später), wechselt das rechte Panel zu „Dateien“ – im schmalen Layout nur, wenn gerade der Reiter „Terminal“ aktiv ist (der Reiter KI bleibt). Das geschieht einmal je Übergang zu „keine Shell“; ist später wieder eine Shell vorhanden (z. B. nach dem Neuverbinden) und fehlt sie erneut, wechselt das Panel erneut. Der Umschalter „Terminal“ bleibt sichtbar und zeigt den Hinweis; ein späteres Umschalten des Nutzers wird nicht rückgängig gemacht.
 - Bietet der Server kein SFTP, zeigt der Dateibrowser-Bereich „Dateiübertragung nicht verfügbar“ mit dem Hinweis, das Terminal zu nutzen; es wird kein Verzeichnis angefragt. Läuft SFTP über einen Befehlskanal (Fallback), arbeitet der Dateibrowser wie gewohnt.
 - Solange die Fähigkeiten der Sitzung noch nicht beantwortet sind, bleiben beide Bereiche leer; ist die Auskunft nicht abrufbar, gilt das bisherige Verhalten (Terminal und Dateibrowser verfügbar).
 - Beide Hinweise erscheinen im schmalen Layout hinter dem jeweiligen Reiter; alle Texte sind in allen Sprachen vorhanden.

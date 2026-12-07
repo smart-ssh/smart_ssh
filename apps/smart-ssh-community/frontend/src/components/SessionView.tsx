@@ -135,6 +135,8 @@ export function SessionView({
   // Immer-gemountet-Muster der Session-Tabs selbst, Spec 0017 Abschnitt 4) —
   // nur per CSS ausgeblendet, damit weder xterm-Scrollback noch die aktuelle
   // Verzeichnisnavigation des Dateibrowsers beim Umschalten verloren gehen.
+  // Ausnahme (Issue #1668): ein Bereich, den der Server nicht bietet, zeigt
+  // statt der Ansicht einen Hinweis; die Ansicht selbst wird dann nicht gemountet.
   const [rightPanelView, setRightPanelView] = useState<"terminal" | "files">("terminal");
   // Spec 0067, A5: Ziel-Nutzer des erhöhten Dateibrowser-Modus, `null` = aus.
   // Issue #580, Spec 0113 §4: below 640 px one pane at a time; AI is active
@@ -147,8 +149,10 @@ export function SessionView({
   const capabilities = useSessionCapabilities(sessionId);
   const noShell = capabilities?.shell === "unavailable";
   const noSftp = capabilities !== null && !capabilities.sftp;
-  // Switch to the file browser once when the missing shell becomes known; the
-  // user may open the terminal toggle afterwards without being sent back.
+  // Switch to the file browser when the missing shell becomes known (once per
+  // transition into "no shell": the guard resets when a shell is available
+  // again, e.g. after a reconnect); the user may open the terminal toggle
+  // afterwards without being sent back.
   const switchedForNoShell = useRef(false);
   useEffect(() => {
     if (!noShell) {
