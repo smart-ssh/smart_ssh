@@ -1,6 +1,6 @@
 //! Host key trust (Spec 0005 §6, §10) against real OpenSSH daemons: unknown key
 //! pause and trust, changed key, fingerprints equal to `ssh-keygen -lf`, key type
-//! switch, trust per port and host certificates. Scenarios: `hostkey-*`. Run
+//! switch, known key type preferred, trust per port and host certificates. Scenarios: `hostkey-*`. Run
 //! through `tests/sshd/run.sh`.
 #![expect(clippy::unwrap_used, reason = "integration test")]
 
@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use russh::keys::ssh_key::{HashAlg, PublicKey};
 use ssh_manager_core::ssh::{
-    ConnectionTarget, HostKeyDecision, HostKeyStore, NoPrompter, SshError,
+    ConnectionTarget, HostKeyDecision, HostKeyStore, NoPrompter, SshError, StoredHostKeyInfo,
 };
 use ssh_transport::ConnectOutcome;
 use sshd_support::{
@@ -35,7 +35,10 @@ fn fingerprint_of(raw: &[u8]) -> String {
 }
 
 /// Per-algorithm in-memory store like the app's (`host_key_store.rs`): the key
-/// is looked up by (host, port, algorithm); fingerprints are `SHA256:<base64>`.
+/// is looked up by (host, port, algorithm); a host with keys of other
+/// algorithms only is a mismatch; fingerprints are `SHA256:<base64>`. The
+/// binding rule itself lives in `app-logic` (`host_key_store`); this double
+/// only mirrors it for the transport tests.
 #[derive(Default)]
 struct Store {
     known: Mutex<HashMap<(String, u16, String), Vec<u8>>>,
@@ -53,18 +56,26 @@ impl Store {
 impl HostKeyStore for Store {
     fn check(&self, host: &str, port: u16, key: &[u8]) -> HostKeyDecision {
         let algo = algorithm_of(key);
-        match self
+        // Copied out so the lock is released before `stored_keys` takes it.
+        let stored = self
             .known
             .lock()
             .unwrap()
             .get(&(host.to_string(), port, algo))
-        {
-            None => HostKeyDecision::Unknown {
-                fingerprint: fingerprint_of(key),
+            .cloned();
+        match stored {
+            None => match self.stored_keys(host, port).first() {
+                None => HostKeyDecision::Unknown {
+                    fingerprint: fingerprint_of(key),
+                },
+                Some(other) => HostKeyDecision::Mismatch {
+                    expected_fingerprint: other.fingerprint.clone(),
+                    actual_fingerprint: fingerprint_of(key),
+                },
             },
             Some(s) if s.as_slice() == key => HostKeyDecision::Trusted,
             Some(s) => HostKeyDecision::Mismatch {
-                expected_fingerprint: fingerprint_of(s),
+                expected_fingerprint: fingerprint_of(&s),
                 actual_fingerprint: fingerprint_of(key),
             },
         }
@@ -80,6 +91,21 @@ impl HostKeyStore for Store {
             .unwrap()
             .insert((host.to_string(), port, algo), key.to_vec());
         Ok(())
+    }
+    fn stored_keys(&self, host: &str, port: u16) -> Vec<StoredHostKeyInfo> {
+        let mut out: Vec<StoredHostKeyInfo> = self
+            .known
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|((h, p, _), _)| h == host && *p == port)
+            .map(|((_, _, algo), raw)| StoredHostKeyInfo {
+                algorithm: algo.clone(),
+                fingerprint: fingerprint_of(raw),
+            })
+            .collect();
+        out.sort_by(|a, b| a.algorithm.cmp(&b.algorithm));
+        out
     }
 }
 
@@ -182,6 +208,15 @@ fn container_exec(scenario: &str, args: &[&str]) -> String {
 fn server_fingerprint(scenario: &str, pub_file: &str) -> String {
     let out = container_exec(scenario, &["ssh-keygen", "-lf", pub_file]);
     out.split_whitespace().nth(1).unwrap().to_string()
+}
+
+/// Raw wire-format bytes of a public key file inside the container.
+fn server_key(scenario: &str, pub_file: &str) -> Vec<u8> {
+    let line = container_exec(scenario, &["cat", pub_file]);
+    PublicKey::from_openssh(line.trim())
+        .unwrap()
+        .to_bytes()
+        .unwrap()
 }
 
 /// Starts after the end of the daemon log (for "nothing happened since").
@@ -309,7 +344,7 @@ async fn fingerprint_equals_ssh_keygen_rsa() {
 
 #[ignore = "needs sshd containers, see tests/sshd/README.md"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn key_type_switch_is_unknown_never_silent_trust() {
+async fn key_type_switch_is_a_changed_key_never_silent_trust() {
     let scenario = "hostkey-switch";
     let port = scenario_port(scenario);
     let store = Arc::new(Store::default());
@@ -325,13 +360,30 @@ async fn key_type_switch_is_unknown_never_silent_trust() {
     let port = restart_and_wait(scenario, &store, port).await; // now only the RSA host key is offered
     let log_start = daemon_log(scenario).len();
 
-    // Spec 0005 §6.1: an algorithm without a stored key counts as unknown.
-    let (rsa, reported) = expect_unknown(connect(&store, port).await, port);
-    assert_eq!(algorithm_of(&rsa), "ssh-rsa");
-    assert_eq!(
-        reported,
-        server_fingerprint(scenario, "/etc/ssh/ssh_host_rsa_key.pub")
-    );
+    // Spec 0005 §6.1: a known host offering a key of another algorithm is a
+    // changed key, not a first contact.
+    match connect(&store, port).await {
+        ConnectOutcome::PendingHostKeyConfirmation {
+            raw_key,
+            decision:
+                HostKeyDecision::Mismatch {
+                    expected_fingerprint,
+                    actual_fingerprint,
+                },
+            ..
+        } => {
+            assert_eq!(algorithm_of(&raw_key), "ssh-rsa");
+            assert_eq!(expected_fingerprint, fingerprint_of(&ed));
+            assert_eq!(
+                actual_fingerprint,
+                server_fingerprint(scenario, "/etc/ssh/ssh_host_rsa_key.pub")
+            );
+        }
+        ConnectOutcome::PendingHostKeyConfirmation { decision, .. } => {
+            panic!("expected Mismatch, got {decision:?}")
+        }
+        ConnectOutcome::Connected(_) => panic!("connected with a key of another type"),
+    }
     assert_no_auth(&log_since(scenario, log_start));
     assert_eq!(
         store.trusted.lock().unwrap().len(),
@@ -340,6 +392,27 @@ async fn key_type_switch_is_unknown_never_silent_trust() {
     );
     assert_eq!(store.stored(port, "ssh-rsa"), None);
     assert_eq!(store.stored(port, "ssh-ed25519"), Some(ed));
+}
+
+/// Spec 0005 §6.1: the server offers several host keys; the one already
+/// stored (RSA, not the client's first choice) is negotiated, so the
+/// connection goes through without a prompt.
+#[ignore = "needs sshd containers, see tests/sshd/README.md"]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stored_key_type_is_negotiated_before_the_default_order() {
+    let scenario = "hostkey-plain";
+    let port = scenario_port(scenario);
+    let store = Arc::new(Store::default());
+    let rsa = server_key(scenario, "/etc/ssh/ssh_host_rsa_key.pub");
+    store.trust(HOST, port, &rsa).unwrap();
+
+    match connect(&store, port).await {
+        ConnectOutcome::Connected(_) => {}
+        ConnectOutcome::PendingHostKeyConfirmation { decision, .. } => {
+            panic!("the stored RSA key was not negotiated: {decision:?}")
+        }
+    }
+    assert_eq!(store.trusted.lock().unwrap().len(), 1);
 }
 
 #[ignore = "needs sshd containers, see tests/sshd/README.md"]

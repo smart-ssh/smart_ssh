@@ -7,6 +7,7 @@
 // NACH dem Vorschlag auf Rot hebt (A3.1) — und "Tab schließen" würde die
 // wartende Bestätigung nicht ablehnen.
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { confirm } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { disconnect, listServers, listSessions, respondToAction } from "../api/api";
 import {
@@ -21,6 +22,7 @@ import {
 import "../testI18n";
 import { getChatSessionId, resetChatSessionIdsForTests } from "../lib/chatSessionIds";
 import type { ChatActionProposedEvent, McpActionTabRequestedEvent } from "../api/types";
+import { answerConfirmDialog } from "../test/desktopConfirm";
 import { sessionTabLabel, useSessionTabs } from "./useSessionTabs";
 
 vi.mock("../api/api", async () =>
@@ -43,8 +45,10 @@ vi.mock("../api/events", () => ({
   onChatSessionChanged: vi.fn(() => Promise.resolve(() => {})),
 }));
 
-// jsdom hat kein `window.confirm` — `requestCloseTab` fragt bei einer
-// wartenden Aktion nach (Spec 0017, Abschnitt 6).
+vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
+
+// `requestCloseTab` fragt bei einer wartenden Aktion nach (Spec 0017,
+// Abschnitt 6).
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(listSessions).mockResolvedValue([
@@ -57,7 +61,7 @@ beforeEach(() => {
       mcp: null,
     },
   ]);
-  window.confirm = vi.fn(() => true);
+  answerConfirmDialog(true);
 });
 
 async function renderWithOneTab() {
@@ -107,11 +111,66 @@ describe("useSessionTabs / action-decision-escalated (Spec 0092, A3.6)", () => {
 
     // Issue #116: Die Rückfrage kommt aus der i18n-Schicht (deutsche
     // Testsprache), mit dem Servernamen eingesetzt.
-    expect(window.confirm).toHaveBeenCalledWith(
+    expect(confirm).toHaveBeenCalledWith(
       'Für "prod-db" wartet noch eine Bestätigung. Tab wirklich schließen? Die wartende Aktion gilt dann als abgelehnt.',
+      { title: "Tab „prod-db“ schließen", kind: "warning", okLabel: "OK", cancelLabel: "Abbrechen" },
     );
+    expect(respondToAction).toHaveBeenCalledTimes(1);
     expect(respondToAction).toHaveBeenCalledWith("session-1", "action-1", { decision: "deny" });
     expect(disconnect).toHaveBeenCalledWith("session-1");
+  });
+
+  it("keeps the tab and the waiting action when the user cancels the close", async () => {
+    answerConfirmDialog(false);
+    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string }) => void) | null =
+      null;
+    vi.mocked(onActionDecisionEscalated).mockImplementation((h) => {
+      handler = h;
+      return Promise.resolve(() => {});
+    });
+
+    const { result } = await renderWithOneTab();
+    act(() => {
+      handler!({ sessionId: "session-1", actionId: "action-1", reason: "rot", code: "FILTER_RED_RISK_REQUIRES_CONFIRM" });
+    });
+
+    await act(async () => {
+      await result.current.requestCloseTab("session-1");
+    });
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(respondToAction).not.toHaveBeenCalled();
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(result.current.tabs.map((t) => t.sessionId)).toEqual(["session-1"]);
+    expect(result.current.tabs[0].pendingActionId).toBe("action-1");
+  });
+
+  it("keeps the tab when the confirmation dialog cannot be shown", async () => {
+    vi.mocked(confirm).mockRejectedValue(new Error("dialog unavailable"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    let handler: ((event: { sessionId: string; actionId: string; reason: string; code: string }) => void) | null =
+      null;
+    vi.mocked(onActionDecisionEscalated).mockImplementation((h) => {
+      handler = h;
+      return Promise.resolve(() => {});
+    });
+
+    try {
+      const { result } = await renderWithOneTab();
+      act(() => {
+        handler!({ sessionId: "session-1", actionId: "action-1", reason: "rot", code: "FILTER_RED_RISK_REQUIRES_CONFIRM" });
+      });
+
+      await act(async () => {
+        await result.current.requestCloseTab("session-1");
+      });
+
+      expect(respondToAction).not.toHaveBeenCalled();
+      expect(disconnect).not.toHaveBeenCalled();
+      expect(result.current.tabs.map((t) => t.sessionId)).toEqual(["session-1"]);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it("ignores the event for a different session (strict sessionId match)", async () => {

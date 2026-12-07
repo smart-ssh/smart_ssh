@@ -17,8 +17,11 @@ Review-Priorität: ERHÖHT (Verschlüsselung, Credentials, Migration, Start)
 - **E4** Ist die Datei verschlüsselt und K fehlt, wird nie still ein neuer K
   erzeugt; „Neu anfangen" ist nur eine bewusste Wahl, die alte Datei wird nur
   umbenannt.
-- **E5** Eine Klartext-Datenbank wird beim ersten Start automatisch
-  umgewandelt, das Original nach erfolgreicher Prüfung entfernt.
+- **E5** Eine Klartext-Datenbank wird nur umgewandelt, nachdem der Nutzer es
+  in einem Startdialog bestätigt hat („Umwandeln und fortfahren" / „Beenden"),
+  das Original wird nach erfolgreicher Prüfung entfernt. Wer direkt von einer
+  Version vor der Verschlüsselung aktualisiert, sieht diesen Dialog einmal;
+  eine später untergeschobene Klartext-Datei wird so nie still übernommen.
 - **E6** Ältere Versionen können die Datei nicht mehr öffnen (Changelog).
 - **E7** Alte Schlüsselbund-Einträge werden gelöscht, sobald jedes Secret aus
   der Datenbank zurückgelesen und gleich ist.
@@ -82,7 +85,7 @@ Anmeldeart der Server). Bei fehlendem K wurde früher still ein neuer erzeugt.
   Fenster, bevor der Zustand da ist; der Startablauf läuft deshalb aus einem
   Kommando heraus. Native Dialoge tragen das auf macOS nicht, und sie haben
   keine Texteingabe. Entsperr- und Einrichtemasken sowie die Startdialoge
-  D1–D4 erscheinen daher **im Fenster**; die Entscheidungslogik bleibt
+  D1–D5 erscheinen daher **im Fenster**; die Entscheidungslogik bleibt
   dieselbe. Vor der Entsperrung ist ein Kommando mit nicht verwaltetem
   Zustand ein sichtbarer Fehler, kein Panic.
 
@@ -125,9 +128,20 @@ Nicht-Ziele:
   | Datei \ K | da | NotFound | nicht erreichbar | ungültig |
   |---|---|---|---|---|
   | fehlt | neu anlegen | K erzeugen, neu anlegen | Dialog D1 | Dialog D3 |
-  | Klartext | umwandeln (A6) | K erzeugen, umwandeln | Dialog D1 | Dialog D4 |
+  | Klartext | Dialog D5, dann umwandeln (A6) | Dialog D5, dann K erzeugen und umwandeln | Dialog D1 | Dialog D4 |
   | sonst | öffnen; nicht lesbar → Dialog D2 | Dialog D2 | Dialog D1 ohne Einrichten | Dialog D3 |
 
+  - **D5** „Unverschlüsselte Datenbank gefunden": nennt den vollen Pfad,
+    die Größe und den Zeitpunkt der letzten Änderung der Datei, dazu, dass
+    ihr Inhalt nach der Umwandlung als der eigene gilt. „Umwandeln und
+    fortfahren" / „Beenden". „Beenden" ändert nichts: Datei, `-wal`, `-shm`
+    bleiben byte-gleich, und D5 selbst legt keinen K an. Hat der Nutzer
+    zuvor in D1 „Master-Passwort einrichten" gewählt, besteht die
+    Verpackungsdatei aus dieser Einrichtung schon (A13) und bleibt; die
+    Klartext-Datei wird erst nach D5 umgewandelt. Die Texte gibt es nur in DE
+    und EN wie bei allen nativen Startdialogen (A20): Der Dialog erscheint
+    vor dem Fenster, Systemsprachen außer Deutsch zeigen Englisch. Weitere
+    Sprachen sind kein Teil dieser Anforderung.
   - **D1** „Erneut versuchen" / „Beenden"; zusätzlich „Master-Passwort
     einrichten" — **nur** bei Datei *fehlt* oder *Klartext* **und** Grund
     `NoSecretServiceProvider` oder `NoSessionBus` (dort kann kein erreichbarer
@@ -152,9 +166,10 @@ Nicht-Ziele:
 
   In keinem Dialog-Fall wird die Datenbank geöffnet, verändert oder
   umbenannt, solange der Nutzer nicht gewählt hat. **Ein neuer K entsteht
-  nur** in den beiden Feldern „K erzeugen" und nach einer ausdrücklichen Wahl
-  „Neu anfangen" (D2, D3, A16), „Neuen Schlüssel erzeugen" (D4) oder
-  „Master-Passwort einrichten" (D1).
+  nur** im Feld „K erzeugen, neu anlegen" und nach einer ausdrücklichen Wahl
+  „Neu anfangen" (D2, D3, A16), „Neuen Schlüssel erzeugen" (D4),
+  „Master-Passwort einrichten" (D1) oder „Umwandeln und fortfahren" (D5,
+  wenn es keinen K-Eintrag gibt).
 - **A4** Nie „out of memory" oder ein Migrationsfehler für einen
   Schlüssel-Fall: Die Lesbarkeit wird vor der Migration geprüft.
 - **A5** „Neu anfangen" verlangt eine zweite Bestätigung, benennt Datei,
@@ -217,7 +232,11 @@ Nicht-Ziele:
   der Schlüsselbund später erreichbar ist.
 - **A12** Das MCP-Token liegt in der Datenbank. Ein Token aus der
   Einstellungsdatei wird mit gleichem Wert übernommen, zurückgelesen, dann
-  dort entfernt. Erzeugen und Erneuern schreiben nur in die Datenbank.
+  dort entfernt — **nur in dem Start, in dem der Nutzer die Umwandlung einer
+  Klartext-Datenbank in D5 bestätigt hat** (der einmalige Umzug beim
+  Upgrade). In jedem anderen Start wird ein Token in der Einstellungsdatei
+  nicht benutzt, sondern entfernt, und hat die Datenbank keines, wird ein
+  neues erzeugt. Erzeugen und Erneuern schreiben nur in die Datenbank.
 
 ### Etappe 3 — Master-Passwort
 
@@ -346,9 +365,13 @@ Marker je Test eindeutig: `host-0101.example`, `user-0101`, `Header-0101`,
   → verschiedene Schlüssel, Schlüssel ≠ K.
 - **T3 (A3/A4, Tabelle):** je Feld der Tabelle ein Fall mit Test-Speicher,
   der Aufrufe zählt: erwarteter Ausgang, Schreiben von K ohne Nutzerwahl nur
-  in den zwei „K erzeugen"-Feldern, Datei in allen Dialog-Fällen byte-gleich,
+  im Feld „K erzeugen, neu anlegen", Datei in allen Dialog-Fällen byte-gleich,
   solange nichts gewählt ist, nie Code 7.
-- **T4 (A6, A7):** Fixture umwandeln → Zeilen je Tabelle gleich,
+- **T4 (A6, A7, D5):** Fixture über D5 bestätigt umwandeln (mit und ohne K);
+  „Beenden" in D5 → Datei, `-wal`, `-shm` und K byte-gleich; D1
+  „Einrichten" → D5 „Beenden" → Klartext-Datei byte-gleich, Verpackungsdatei
+  aus der Einrichtung da. Fixture
+  umwandeln → Zeilen je Tabelle gleich,
   `user_version` gleich, `journal_mode=wal`, Migrationen vollständig, kein
   Marker, kein Klartext-Original, Chatinhalt mit Test-K lesbar.
 - **T5 (A6, Abbruch):** Fehlerinjektion nach Schritt 2 und nach Schritt 3 →
@@ -379,8 +402,10 @@ Marker je Test eindeutig: `host-0101.example`, `user-0101`, `Header-0101`,
   gelöscht; *übersprungen*, danach Schlüsselbund erreichbar → kein einziges
   Löschen; Schlüsselbund-Modus mit scheiterndem Lesen → keine Option „Ohne
   Übernahme".
-- **T12 (A12):** Einstellungsdatei mit Token → Token in der Datenbank,
-  gleicher Wert, Schlüssel dort entfernt; Erneuern schreibt nicht dorthin.
+- **T12 (A12):** Einstellungsdatei mit Token und bestätigter Umwandlung →
+  Token in der Datenbank, gleicher Wert, Schlüssel dort entfernt; ohne
+  bestätigte Umwandlung → neues Token in der Datenbank, Wert aus der Datei
+  entfernt und nicht benutzt; Erneuern schreibt nicht dorthin.
 - **T13 (A13–A15):** Einrichten → Schlüsselbund ohne K, Verpackungsdatei da;
   Passwort mit 11 Zeichen und ohne Bestätigung abgelehnt; Fehlerinjektion
   nach dem Schreiben der Verpackung → K bleibt im Schlüsselbund. Neustart
@@ -426,7 +451,7 @@ Adversarial (ERHÖHT):
   Umsetzung auf Android: Weil das Betriebssystem keine nativen Dialoge vor dem
   Fenster zeigt, läuft der gesamte Startablauf im Schlüsselbund-Modus im
   Fenster; bis zur Antwort wird nichts geöffnet oder verändert. Alle Dialoge
-  (D1–D4, Unlesbarer Verlauf), beide zweiten Bestätigungen (A5) und beide
+  (D1–D5, Unlesbarer Verlauf), beide zweiten Bestätigungen (A5) und beide
   Hinweise erscheinen dort mit denselben Texten und Knöpfen wie auf dem
   Desktop. Gewählt wird nur, was der Nutzer drückt. „Beenden“ bricht den Startversuch ab (nichts wird verändert); das Fenster zeigt dann die Maske „Der Start wurde abgebrochen“ mit „Erneut versuchen“ und „Beenden“, und dieses „Beenden“ schließt die App.
 - Wer Zugriff auf das entsperrte Benutzerkonto hat, kann die Daten lesen.

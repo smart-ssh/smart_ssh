@@ -1019,6 +1019,7 @@
       "quit": "Выйти",
       "startOver": "Начать заново",
       "generateNewKey": "Создать новый ключ",
+      "convertAndContinue": "Преобразовать и продолжить",
       "continueWithoutMigration": "Продолжить без их переноса",
       "setUpMasterPassword": "Задать мастер-пароль",
       "confirm": "Да, продолжить",
