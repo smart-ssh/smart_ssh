@@ -167,8 +167,9 @@ Nicht-Ziele:
   In keinem Dialog-Fall wird die Datenbank geöffnet, verändert oder
   umbenannt, solange der Nutzer nicht gewählt hat. **Ein neuer K entsteht
   nur** im Feld „K erzeugen, neu anlegen" und nach einer ausdrücklichen Wahl
-  „Neu anfangen" (D2, D3, A16), „Neuen Schlüssel erzeugen" (D4) oder
-  „Master-Passwort einrichten" (D1).
+  „Neu anfangen" (D2, D3, A16), „Neuen Schlüssel erzeugen" (D4),
+  „Master-Passwort einrichten" (D1) oder „Umwandeln und fortfahren" (D5,
+  wenn es keinen K-Eintrag gibt).
 - **A4** Nie „out of memory" oder ein Migrationsfehler für einen
   Schlüssel-Fall: Die Lesbarkeit wird vor der Migration geprüft.
 - **A5** „Neu anfangen" verlangt eine zweite Bestätigung, benennt Datei,

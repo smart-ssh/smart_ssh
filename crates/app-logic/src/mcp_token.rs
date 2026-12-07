@@ -15,7 +15,8 @@
 //! danach dort entfernt. Dieselbe Reihenfolge wie beim Secret-Umzug (A10):
 //! Erst wenn der neue Ort den Wert nachweislich hergibt, verschwindet der
 //! alte. Ein Abbruch in der Mitte lässt das Token in `settings.json`
-//! stehen; der nächste Start holt den Umzug nach.
+//! stehen; ein Abbruch vor der bestätigten Umwandlung lässt es dort, und die
+//! Rückfrage (D5) kommt beim nächsten Start erneut.
 //!
 //! **Tauri-frei**, damit T12 ohne Fenster und ohne echte `settings.json`
 //! läuft: Der alte Ablageort steckt hinter [`LegacyMcpTokenFile`].

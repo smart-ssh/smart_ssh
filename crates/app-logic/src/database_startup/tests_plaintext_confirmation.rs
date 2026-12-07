@@ -181,13 +181,21 @@ fn test_1718_a_plaintext_file_always_leads_to_the_confirmation_dialog() {
 
 /// Issue #1718 (D1-Einrichten → D5): Nach „Master-Passwort einrichten“ fragt
 /// der Start vor dem Umwandeln noch einmal (D5). „Beenden“ dort lässt die
-/// Klartext-Datei byte-gleich; die Verpackungsdatei der Einrichtung besteht
-/// dann bereits (Spec 0101, D5).
+/// Klartext-Datei samt `-wal`/`-shm` byte-gleich und die bereits geschriebene
+/// Verpackungsdatei unverändert (Spec 0101, D5).
 #[tokio::test(flavor = "multi_thread")]
 async fn test_1718_d1_setup_then_quit_in_d5_leaves_the_plaintext_file_untouched() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = plaintext_database(dir.path()).await;
-    let before = std::fs::read(&db_path).unwrap();
+    let wal = std::path::PathBuf::from(format!("{}-wal", db_path.display()));
+    let shm = std::path::PathBuf::from(format!("{}-shm", db_path.display()));
+    std::fs::write(&wal, b"wal-bytes").unwrap();
+    std::fs::write(&shm, b"shm-bytes").unwrap();
+    let before = (
+        std::fs::read(&db_path).unwrap(),
+        std::fs::read(&wal).unwrap(),
+        std::fs::read(&shm).unwrap(),
+    );
 
     let credentials = CountingCredentialStore::new(GetBehaviour::Present);
     let prompt = PasswordModePrompt::new(vec![
@@ -197,9 +205,7 @@ async fn test_1718_d1_setup_then_quit_in_d5_leaves_the_plaintext_file_untouched(
     let result = open_or_prepare_database(
         &db_path,
         RootKeyAccess::Keychain(&credentials),
-        crate::database_startup::KeychainAvailability::Unavailable(
-            credentials_keyring::KeychainUnavailableReason::NoSessionBus,
-        ),
+        no_keychain(),
         &prompt,
         &lock_for(&db_path),
     )
@@ -218,10 +224,61 @@ async fn test_1718_d1_setup_then_quit_in_d5_leaves_the_plaintext_file_untouched(
         "{asked:?}"
     );
     assert_eq!(asked.len(), 2, "{asked:?}");
-    assert_eq!(std::fs::read(&db_path).unwrap(), before);
+    assert_eq!(
+        before,
+        (
+            std::fs::read(&db_path).unwrap(),
+            std::fs::read(&wal).unwrap(),
+            std::fs::read(&shm).unwrap(),
+        )
+    );
     assert_eq!(
         detect_database_file_state(&db_path).unwrap(),
         DatabaseFileState::Plaintext
     );
     assert!(crate::master_password::wrapping_file_path(&db_path).exists());
+}
+
+/// Issue #1718 (D1-Einrichten → D5): „Umwandeln und fortfahren“ in D5 wandelt
+/// die Datei um, sie öffnet sich, die Bestätigung wird weitergemeldet (A12),
+/// und D5 lässt die Verpackungsdatei der Einrichtung unverändert.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_1718_d1_setup_then_convert_in_d5_converts_and_reports_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = plaintext_database(dir.path()).await;
+
+    let credentials = CountingCredentialStore::new(GetBehaviour::Present);
+    let prompt = PasswordModePrompt::new(vec![
+        StartupChoice::SetUpMasterPassword,
+        StartupChoice::ConvertAndContinue,
+    ]);
+    let opened = open_or_prepare_database(
+        &db_path,
+        RootKeyAccess::Keychain(&credentials),
+        no_keychain(),
+        &prompt,
+        &lock_for(&db_path),
+    )
+    .await
+    .expect("D5 bestätigt: umwandeln muss gelingen");
+
+    let asked = prompt.asked();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(matches!(
+        asked.last(),
+        Some(StartupDialog::PlaintextFound { .. })
+    ));
+    assert!(opened.plaintext_conversion_confirmed);
+    assert_eq!(
+        detect_database_file_state(&db_path).unwrap(),
+        DatabaseFileState::Other
+    );
+    assert!(crate::master_password::wrapping_file_path(&db_path).exists());
+    opened.store.close().await;
+}
+
+fn no_keychain() -> crate::database_startup::KeychainAvailability {
+    crate::database_startup::KeychainAvailability::Unavailable(
+        credentials_keyring::KeychainUnavailableReason::NoSessionBus,
+    )
 }

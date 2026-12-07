@@ -90,7 +90,7 @@ pub enum PromptKind {
     /// „Neuen Schlüssel erzeugen“ / „Beenden“ (D4).
     NewKeyOrQuit,
     /// „Umwandeln und fortfahren“ / „Beenden“ (Klartext-Datenbank gefunden,
-    /// Issue #1718).
+    /// D5, Issue #1718).
     ConvertOrQuit,
     /// Zweite Bestätigung zu „Neu anfangen“ (A5).
     ConfirmStartOver,

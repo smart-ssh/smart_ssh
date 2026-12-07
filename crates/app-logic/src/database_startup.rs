@@ -75,7 +75,7 @@ pub enum StartupDialog {
 pub enum StartupPlan {
     /// Datei fehlt, K liegt vor: eine neue, verschlüsselte Datenbank anlegen.
     CreateFresh,
-    /// Datei fehlt, kein K-Eintrag: K erzeugen, dann anlegen. Eines der
+    /// Datei fehlt, kein K-Eintrag: K erzeugen, dann anlegen. Das einzige
     /// Feld, in dem ohne Nutzerwahl ein K entsteht (A3); jedes andere „K
     /// erzeugen“ folgt auf eine Wahl (D1-Einrichten, D5, D3/D4).
     GenerateKeyThenCreateFresh,
