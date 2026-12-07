@@ -487,10 +487,15 @@ impl SftpSession for RusshSftpSession {
     async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError> {
         let flags = OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE;
         match self.inner.open_with_flags(path, flags).await {
-            Ok(mut file) => file
-                .shutdown()
-                .await
-                .map_err(|e| self.map_io_error("Schreibfehler", path, &e)),
+            Ok(mut file) => {
+                let closed = file
+                    .shutdown()
+                    .await
+                    .map_err(|e| self.map_io_error("Schreibfehler", path, &e));
+                // The file exists now (we created it); a failed close must not
+                // leave an empty file behind that looks like a real backup.
+                remove_after_failed_close(closed, || self.remove(path)).await
+            }
             Err(e) => {
                 // SFTP v3 hat keinen „existiert"-Status: ein Server meldet
                 // EXCL-Konflikte als generisches `Failure`. Nur in diesem
@@ -535,6 +540,23 @@ impl SftpSession for RusshSftpSession {
             .await
             .map_err(|e| self.map_error(path, e))
     }
+}
+
+/// Returns the close result; if closing a just-created file failed, removes
+/// the file best-effort first. A failed removal never replaces the close error.
+/// Only called after the exclusive open succeeded, so the file is ours.
+async fn remove_after_failed_close<F, Fut>(
+    closed: Result<(), SshError>,
+    remove: F,
+) -> Result<(), SshError>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<(), SshError>>,
+{
+    if closed.is_err() {
+        let _ = remove().await;
+    }
+    closed
 }
 
 #[cfg(test)]
@@ -819,5 +841,48 @@ mod map_sftp_error_tests {
         );
         assert!(is_channel_gone(&next));
         assert_session_closed(&map_sftp_error(PATH, next, true), "next request");
+    }
+}
+
+#[cfg(test)]
+mod close_cleanup_tests {
+    //! Issue #1786: a failed close of a just-created exclusive file removes it.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use ssh_manager_core::ssh::SshError;
+
+    use super::remove_after_failed_close;
+
+    #[tokio::test]
+    async fn close_failure_removes_and_returns_close_error() {
+        let removed = AtomicUsize::new(0);
+        let r = remove_after_failed_close(Err(SshError::Timeout), || async {
+            removed.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+        .await;
+        assert!(matches!(r, Err(SshError::Timeout)));
+        assert_eq!(removed.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn removal_failure_keeps_close_error() {
+        let r = remove_after_failed_close(Err(SshError::Timeout), || async {
+            Err(SshError::SftpPermissionDenied("x".into()))
+        })
+        .await;
+        assert!(matches!(r, Err(SshError::Timeout)));
+    }
+
+    #[tokio::test]
+    async fn successful_close_sends_no_remove() {
+        let removed = AtomicUsize::new(0);
+        let r = remove_after_failed_close(Ok(()), || async {
+            removed.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+        .await;
+        assert!(r.is_ok());
+        assert_eq!(removed.load(Ordering::SeqCst), 0);
     }
 }
