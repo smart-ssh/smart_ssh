@@ -62,6 +62,7 @@ struct Inner {
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
     write_range_fails_containing: Option<String>,
+    finish_fails_containing: Option<String>,
     /// Path -> (number of `read_range` calls served first, replacement
     /// content, keep the old modification time): simulates the file being
     /// replaced during a chunked read.
@@ -126,8 +127,16 @@ impl MockSftpSession {
     /// truncates the file (as a real server does) and then fails (e.g. ENOSPC).
     /// A write through the writer of `create_file_exclusive_writer` to such a
     /// path fails the same way.
-    pub fn with_write_range_failure_containing(self, needle: impl Into<String>) -> Self {
+    pub fn with_write_failure_containing(self, needle: impl Into<String>) -> Self {
         lock_tolerating_poison(&self.inner).write_range_fails_containing = Some(needle.into());
+        self
+    }
+
+    /// Issue #1785: `finish` of the writer of `create_file_exclusive_writer`
+    /// fails for a path containing `needle` (a pipelined write rejected by the
+    /// server only surfaces when the handle is closed).
+    pub fn with_finish_failure_containing(self, needle: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner).finish_fails_containing = Some(needle.into());
         self
     }
 
@@ -277,9 +286,18 @@ impl ExclusiveFileWriter for MockExclusiveWriter {
     }
 
     async fn finish(self: Box<Self>) -> Result<(), SshError> {
-        lock_tolerating_poison(&self.inner)
-            .calls
-            .push(format!("exclusive_finish {}", self.path));
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("exclusive_finish {}", self.path));
+        if inner
+            .finish_fails_containing
+            .as_deref()
+            .is_some_and(|n| self.path.contains(n))
+        {
+            return Err(SshError::ChannelError(format!(
+                "close failed: {}",
+                self.path
+            )));
+        }
         Ok(())
     }
 }

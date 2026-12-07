@@ -8,7 +8,8 @@ use ssh_manager_core::ssh::{
 
 use super::BrowserSftp;
 
-// Jede Trait-Methode ist derselbe Dreischritt: Zugang für diese Operation
+// Jede Trait-Methode (außer `create_file_exclusive_writer`, das bewusst
+// abgelehnt wird) ist derselbe Dreischritt: Zugang für diese Operation
 // holen (dabei Widerruf prüfen), delegieren, Sperre freigeben. Bewusst
 // ausgeschrieben statt per Makro erzeugt: `#[async_trait]` expandiert vor
 // `macro_rules!`, und an dieser Stelle soll ohnehin jede einzelne Operation

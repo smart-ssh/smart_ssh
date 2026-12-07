@@ -45,18 +45,10 @@ impl RusshSftpSession {
         map_sftp_error(path, e, self.session.is_closed())
     }
 
-    /// `SessionClosed` if the channel is gone and the session closed (#155).
-    fn closed_or_channel(&self, message: String, channel_gone: bool) -> SshError {
-        if channel_gone && self.session.is_closed() {
-            SshError::SessionClosed(message)
-        } else {
-            SshError::ChannelError(message)
-        }
-    }
-
     fn map_io_error(&self, op: &str, path: &str, e: &std::io::Error) -> SshError {
         let message = format!("SFTP-{op} bei '{path}': {e}");
-        self.closed_or_channel(message, is_channel_gone_io(e))
+        self.session
+            .closed_or_channel(message, is_channel_gone_io(e))
     }
 
     /// SFTP `OPEN` with CREATE|EXCL|WRITE (issue #570): an existing name
@@ -92,11 +84,8 @@ struct RusshExclusiveWriter {
 impl RusshExclusiveWriter {
     fn map_io_error(&self, e: &std::io::Error) -> SshError {
         let message = format!("SFTP-Schreibfehler bei '{}': {e}", self.path);
-        if is_channel_gone_io(e) && self.session.is_closed() {
-            SshError::SessionClosed(message)
-        } else {
-            SshError::ChannelError(message)
-        }
+        self.session
+            .closed_or_channel(message, is_channel_gone_io(e))
     }
 }
 
@@ -149,6 +138,15 @@ impl SessionProbe {
 
     fn is_closed(&self) -> bool {
         self.0.upgrade().is_none_or(|handle| handle.is_closed())
+    }
+
+    /// `SessionClosed` if the channel is gone and the session closed (#155).
+    fn closed_or_channel(&self, message: String, channel_gone: bool) -> SshError {
+        if channel_gone && self.is_closed() {
+            SshError::SessionClosed(message)
+        } else {
+            SshError::ChannelError(message)
+        }
     }
 }
 
@@ -534,9 +532,9 @@ impl SftpSession for RusshSftpSession {
                 }
             }
             Err(TapError::Timeout) => Err(SshError::Timeout),
-            Err(TapError::Closed) => {
-                Err(self.closed_or_channel(format!("SFTP-Kanal bei '{from}' geschlossen"), true))
-            }
+            Err(TapError::Closed) => Err(self
+                .session
+                .closed_or_channel(format!("SFTP-Kanal bei '{from}' geschlossen"), true)),
         }
     }
 
