@@ -652,13 +652,17 @@ async fn persist_rolling_summary(session: &Session, summary: &RollingSummary) {
     }
 }
 
-/// Der eigentliche Zusammenfassungs-KI-Aufruf (Spec 0057, §2.1). Baut eine
-/// eigene, kleine [`SessionContext`] (kein Werkzeug-Schema — reine
-/// Textanfrage, wie `orchestration::generate_session_title_on_disconnect`)
-/// aus der bisherigen Summary (falls vorhanden) + den neu zu faltenden
-/// Runden + der Instruktion, schickt sie über den Haupt-Provider dieser
-/// Session (Spec 0057, §2.1: "über den bestehenden Provider" — kein
-/// eigener/kleinerer Zweitmeinungs-Provider für Etappe 3) und liefert
+/// The previous summary as input of the next summary call: fenced like other
+/// untrusted content, as a user message — an assistant turn would pass for
+/// the model's own words (Issue #1724, Spec 0039, §6).
+fn previous_summary_message(language: PromptLanguage, redacted: &str) -> ChatMessage {
+    let text = crate::system_prompt::summary_notice(language, redacted);
+    ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text(text),
+    }
+}
+
 /// Test entry point for [`generate_rolling_summary`] (Issue #505).
 #[cfg(test)]
 pub(crate) async fn generate_rolling_summary_for_tests(
@@ -678,6 +682,16 @@ pub(crate) async fn generate_rolling_summary_for_tests(
     .await
 }
 
+/// Der eigentliche Zusammenfassungs-KI-Aufruf (Spec 0057, §2.1). Baut eine
+/// eigene, kleine [`SessionContext`] (kein Werkzeug-Schema — reine
+/// Textanfrage, wie `orchestration::generate_session_title_on_disconnect`)
+/// aus der bisherigen Summary (falls vorhanden) + den neu zu faltenden
+/// Runden + der Instruktion, schickt sie über den Haupt-Provider dieser
+/// Session (Spec 0057, §2.1: "über den bestehenden Provider" — kein
+/// eigener/kleinerer Zweitmeinungs-Provider für Etappe 3) und liefert
+/// den Zusammenfassungstext. Die bisherige Summary geht gefenct (als User-Nachricht,
+/// nicht als Assistenten-Zug) hinein, s. [`previous_summary_message`].
+///
 /// `None` bei JEDER Art von Fehlschlag (Timeout, `AiEvent::Error`, leere/
 /// nur-Whitespace-Antwort) — der Aufrufer fällt dann auf das reine
 /// Abschneiden zurück (Spec 0057, §2.2).
@@ -709,15 +723,7 @@ async fn generate_rolling_summary(
         // `send()` profitieren (Spec 0040, Abschnitt 5, dieselbe
         // Begründung wie bei `reapply_redaction_for_send` selbst).
         let redacted_previous = session.redactor.redact_text(previous);
-        history.push(ChatMessage {
-            role: Role::Assistant,
-            content: MessageContent::Text(match language {
-                PromptLanguage::De => {
-                    format!("Bisherige Zusammenfassung:\n{redacted_previous}")
-                }
-                _ => format!("Previous summary:\n{redacted_previous}"),
-            }),
-        });
+        history.push(previous_summary_message(language, &redacted_previous));
     }
     history.extend(new_rounds.iter().cloned());
     history.push(ChatMessage {
@@ -726,13 +732,7 @@ async fn generate_rolling_summary(
     });
 
     let summary_context = SessionContext {
-        system_context: match language {
-            PromptLanguage::De => "Du fasst Chat-Verläufe präzise und knapp zusammen.".to_string(),
-            _ => crate::system_prompt::with_response_language(
-                "You summarize chat histories precisely and concisely.",
-                language,
-            ),
-        },
+        system_context: crate::system_prompt::summary_system_prompt(language),
         history,
         available_actions: Vec::new(),
         // Spec 0065, Teil 1: Nebenaufruf — s. `orchestration::
