@@ -75,6 +75,25 @@ pub(crate) fn parse_fallback_response(full_text: &str) -> FallbackParseResult {
     })
 }
 
+/// Text of an incomplete answer (error, length limit, stream ended without a
+/// terminal event): everything from the first `<!--ACTION-->` without a
+/// matching `<!--/ACTION-->` to the end is cut, so a half-written block never
+/// shows up as chat text. A closed block that did not parse stays text, as for
+/// a complete answer (Spec 0006, §4).
+fn parse_incomplete_fallback_response(buffer: &str) -> String {
+    let text = parse_fallback_response(buffer).text;
+    let mut from = 0;
+    while let Some(rel) = text[from..].find(ACTION_START) {
+        let start = from + rel;
+        let after = start + ACTION_START.len();
+        match text[after..].find(ACTION_END) {
+            Some(end_rel) => from = after + end_rel + ACTION_END.len(),
+            None => return text[..start].to_string(),
+        }
+    }
+    text
+}
+
 fn try_parse_action_block(full_text: &str) -> Option<FallbackParseResult> {
     let start = full_text.find(ACTION_START)?;
     let search_from = start + ACTION_START.len();
@@ -128,6 +147,17 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
             pending: std::collections::VecDeque<AiEvent>,
             finished: bool,
         }
+        impl State {
+            /// Queues the buffered text of an incomplete answer: an unclosed
+            /// action block is cut, a closed block that parses is removed
+            /// without an action, one that does not parse stays text.
+            fn flush_incomplete(&mut self) {
+                let text = parse_incomplete_fallback_response(&std::mem::take(&mut self.buffer));
+                if !text.is_empty() {
+                    self.pending.push_back(AiEvent::TextDelta(text));
+                }
+            }
+        }
         let state = State {
             inner,
             buffer: String::new(),
@@ -144,15 +174,14 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
                 }
                 match st.inner.next().await {
                     Some(AiEvent::TextDelta(t)) => st.buffer.push_str(&t),
-                    // Terminal events: flush the buffered text (and a parsed
-                    // action) first, then the terminal event itself.
-                    Some(end @ (AiEvent::Done | AiEvent::TextTruncated | AiEvent::Refused)) => {
+                    // Complete answer: flush the buffered text (and a parsed
+                    // action) first, then the terminal event itself. A refusal
+                    // never releases an action (issue #647).
+                    Some(end @ (AiEvent::Done | AiEvent::Refused)) => {
                         let result = parse_fallback_response(&std::mem::take(&mut st.buffer));
                         if !result.text.is_empty() {
                             st.pending.push_back(AiEvent::TextDelta(result.text));
                         }
-                        // A refusal never releases an action (issue #647), nor
-                        // does an answer cut off by the length limit (Spec 0065 §3).
                         if end == AiEvent::Done {
                             if let Some(action) = result.action {
                                 st.pending.push_back(AiEvent::ActionProposed(action));
@@ -161,26 +190,19 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
                         st.pending.push_back(end);
                         st.finished = true;
                     }
-                    // An error ends the answer: flush the text received so far
-                    // (markers stripped, never an action — the answer is
-                    // incomplete, Spec 0065 §3), then the error, then stop.
-                    Some(err @ AiEvent::Error(_)) => {
-                        let result = parse_fallback_response(&std::mem::take(&mut st.buffer));
-                        if !result.text.is_empty() {
-                            st.pending.push_back(AiEvent::TextDelta(result.text));
-                        }
-                        st.pending.push_back(err);
+                    // Incomplete answer (length limit or error): flush the text
+                    // received so far without a half-written block, never an
+                    // action (Spec 0065 §3), then the terminal event.
+                    Some(end @ (AiEvent::TextTruncated | AiEvent::Error(_))) => {
+                        st.flush_incomplete();
+                        st.pending.push_back(end);
                         st.finished = true;
                     }
                     Some(other) => st.pending.push_back(other),
                     None => {
-                        // Stream ended without a terminal event: forward the
-                        // buffered text with markers stripped, never an action.
+                        // Stream ended without a terminal event.
+                        st.flush_incomplete();
                         st.finished = true;
-                        let result = parse_fallback_response(&std::mem::take(&mut st.buffer));
-                        if !result.text.is_empty() {
-                            st.pending.push_back(AiEvent::TextDelta(result.text));
-                        }
                     }
                 }
             }
@@ -404,6 +426,92 @@ mod tests {
     async fn test_text_action_fallback_no_terminal_strips_markers_never_proposes() {
         let (out, _) = run_fallback(vec![AiEvent::TextDelta(ACTION_TEXT.to_string())]).await;
         assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into())]);
+    }
+
+    const UNCLOSED: &str = "Sure.<!--ACTION-->{\"action\": \"sugg";
+
+    fn rate_limited() -> AiEvent {
+        AiEvent::Error(ssh_manager_core::ai::AiError::RateLimited)
+    }
+
+    /// Issue #1768: an unclosed block is cut in every incomplete arm.
+    #[tokio::test]
+    async fn test_text_action_fallback_unclosed_block_cut_before_error() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(UNCLOSED[..12].to_string()),
+            AiEvent::TextDelta(UNCLOSED[12..].to_string()),
+            rate_limited(),
+        ])
+        .await;
+        assert_eq!(
+            out,
+            vec![AiEvent::TextDelta("Sure.".into()), rate_limited()]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_unclosed_block_cut_before_truncated() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(UNCLOSED.to_string()),
+            AiEvent::TextTruncated,
+        ])
+        .await;
+        assert_eq!(
+            out,
+            vec![AiEvent::TextDelta("Sure.".into()), AiEvent::TextTruncated]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_unclosed_block_cut_without_terminal() {
+        let (out, _) = run_fallback(vec![AiEvent::TextDelta(UNCLOSED.to_string())]).await;
+        assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into())]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_only_unclosed_block_emits_no_text() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta("<!--ACTION-->{\"act".to_string()),
+            rate_limited(),
+        ])
+        .await;
+        assert_eq!(out, vec![rate_limited()]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_closed_invalid_block_stays_text_before_error() {
+        let text = "<!--ACTION-->not json<!--/ACTION-->";
+        let (out, _) =
+            run_fallback(vec![AiEvent::TextDelta(text.to_string()), rate_limited()]).await;
+        assert_eq!(out, vec![AiEvent::TextDelta(text.into()), rate_limited()]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_closed_invalid_then_unclosed_block() {
+        let text = "A<!--ACTION-->x<!--/ACTION-->B<!--ACTION-->{\"a";
+        let (out, _) =
+            run_fallback(vec![AiEvent::TextDelta(text.to_string()), rate_limited()]).await;
+        assert_eq!(
+            out,
+            vec![
+                AiEvent::TextDelta("A<!--ACTION-->x<!--/ACTION-->B".into()),
+                rate_limited()
+            ]
+        );
+    }
+
+    /// Spec 0006 §4 stays for a complete answer: an unclosed block is text.
+    #[tokio::test]
+    async fn test_text_action_fallback_done_keeps_unclosed_block_as_text() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(UNCLOSED.to_string()),
+            AiEvent::Done,
+        ])
+        .await;
+        assert_eq!(
+            out,
+            vec![AiEvent::TextDelta(UNCLOSED.into()), AiEvent::Done]
+        );
     }
 
     /// Issue #1639: the answer to a provider question must reach the wrapped
