@@ -54,12 +54,14 @@ impl Store {
 impl HostKeyStore for Store {
     fn check(&self, host: &str, port: u16, key: &[u8]) -> HostKeyDecision {
         let algo = algorithm_of(key);
-        match self
+        // Copied out so the lock is released before `stored_keys` takes it.
+        let stored = self
             .known
             .lock()
             .unwrap()
             .get(&(host.to_string(), port, algo))
-        {
+            .cloned();
+        match stored {
             None => match self.stored_keys(host, port).first() {
                 None => HostKeyDecision::Unknown {
                     fingerprint: fingerprint_of(key),
@@ -71,7 +73,7 @@ impl HostKeyStore for Store {
             },
             Some(s) if s.as_slice() == key => HostKeyDecision::Trusted,
             Some(s) => HostKeyDecision::Mismatch {
-                expected_fingerprint: fingerprint_of(s),
+                expected_fingerprint: fingerprint_of(&s),
                 actual_fingerprint: fingerprint_of(key),
             },
         }
