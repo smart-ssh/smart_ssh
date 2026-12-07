@@ -496,7 +496,7 @@ mod windows {
     fn test_unopenable_data_dir_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let err = check_data_dir(&tmp.path().join("missing")).unwrap_err();
-        assert!(err.contains("the data directory"), "{err}");
+        assert!(err.contains("cannot open the data directory"), "{err}");
     }
 
     #[test]

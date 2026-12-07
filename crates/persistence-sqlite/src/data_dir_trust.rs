@@ -517,12 +517,11 @@ pub(crate) mod windows_dacl {
             .is_some_and(|end| end <= ace.len())
     }
 
-    /// Frees the security descriptor returned by `GetNamedSecurityInfoW` /
-    /// `GetSecurityInfo`.
+    /// Frees the security descriptor returned by `GetSecurityInfo`.
     struct Descriptor(PSECURITY_DESCRIPTOR);
     impl Drop for Descriptor {
         fn drop(&mut self) {
-            // SAFETY: allocated by `Get(Named)SecurityInfo`, freed exactly once.
+            // SAFETY: allocated by `GetSecurityInfo`, freed exactly once.
             unsafe { LocalFree(self.0) };
         }
     }
