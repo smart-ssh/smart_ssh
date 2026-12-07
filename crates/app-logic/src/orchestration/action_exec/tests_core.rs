@@ -1101,7 +1101,7 @@ async fn test_chat_action_proposed_flags_uses_stored_sudo_password() {
             }),
             AiEvent::Done,
         ],
-        MockSshTransport::default().with_response(&sudo_fed("sudo apt update"), output("")),
+        MockSshTransport::default().with_response(sudo_fed("sudo apt update"), output("")),
     );
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     let emitter = TestEmitter::default();

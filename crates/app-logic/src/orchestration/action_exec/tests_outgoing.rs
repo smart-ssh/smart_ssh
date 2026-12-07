@@ -381,7 +381,7 @@ async fn test_inserted_secret_is_masked_in_the_output_of_its_own_command() {
 #[tokio::test]
 async fn test_sudo_insertion_composes_with_the_transform() {
     let transport = MockSshTransport::default()
-        .with_response(&sudo_fed("sudo systemctl restart Y"), output("done"));
+        .with_response(sudo_fed("sudo systemctl restart Y"), output("done"));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session =
         test_session_allowing_everything(propose("sudo systemctl restart X"), transport);
