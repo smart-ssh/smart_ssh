@@ -15,22 +15,7 @@ import { formatDuration, formatSpeed, nextRate, RATE_WINDOW_MS, type RateState }
 import { voiceErrorKey } from "../../settings/voiceInputSettings";
 import { Button, Icon } from "../ui";
 import { kindIcon } from "./activityKind";
-import { mcpStartFailureText } from "../McpServerSettings";
-import type { McpStartFailure } from "../../api/types";
-
-/** Error codes of a failed MCP server start (`app_shell::mcp_settings`). */
-function mcpStartFailureFromCode(code: string | null): McpStartFailure | null {
-  switch (code) {
-    case "mcp_start_port_in_use":
-      return { portInUse: true, tokenRenewed: true };
-    case "mcp_start_failed":
-      return { portInUse: false, tokenRenewed: true };
-    case "mcp_start_token_not_renewed":
-      return { portInUse: false, tokenRenewed: false };
-    default:
-      return null;
-  }
-}
+import { mcpStartFailureFromCode, mcpStartFailureText } from "../mcpStartFailure";
 
 /** Combined progress of the running activities that know their total; `null`
  * when none does (indeterminate). */
