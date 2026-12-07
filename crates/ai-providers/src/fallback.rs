@@ -149,7 +149,8 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
         }
         impl State {
             /// Queues the buffered text of an incomplete answer: an unclosed
-            /// action block is cut, a closed one stays text.
+            /// action block is cut, a closed block that parses is removed
+            /// without an action, one that does not parse stays text.
             fn flush_incomplete(&mut self) {
                 let text = parse_incomplete_fallback_response(&std::mem::take(&mut self.buffer));
                 if !text.is_empty() {
