@@ -50,10 +50,13 @@ const OLD_CONTENT_CHUNK_BYTES: usize = 256 * 1024;
 
 /// What a successful write leaves for the activity record. `sha256_before`
 /// is `None` when the old content was not read (new file, or only readable
-/// with elevated rights).
+/// with elevated rights). `bytes_before` is the size the backup copy hashed
+/// (so it describes the same bytes as `sha256_before`); `None` means the
+/// caller's own `stat` size stays the record's source (sudo path, new file).
 struct WriteDone {
     backup_path: Option<String>,
     sha256_before: Option<String>,
+    bytes_before: Option<u64>,
 }
 
 /// Spec 0020, Abschnitt 3: öffnet die SFTP-Session, falls noch keine offen
@@ -369,7 +372,7 @@ fn backup_path_for(path: &str) -> String {
 }
 
 /// Copies `path` to `backup` in chunks of [`OLD_CONTENT_CHUNK_BYTES`] and
-/// returns the SHA-256 (hex) of the bytes copied. The copy is bounded by
+/// returns the number of bytes copied and their SHA-256 (hex). The copy is bounded by
 /// the size `stat` reports before the copy: a file that yields more bytes
 /// (grew, endless special file) fails the copy instead of filling the
 /// server's disk. `read_range` reopens the file for every chunk, so the source
@@ -385,7 +388,7 @@ async fn copy_to_backup(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     backup: &str,
-) -> Result<String, SshError> {
+) -> Result<(u64, String), SshError> {
     // Cleanup below runs only after the exclusive create succeeded, so it
     // never removes a file this call did not create (an existing file or
     // symlink at the backup name makes the create fail instead).
@@ -402,7 +405,7 @@ async fn copy_chunks(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     backup: &str,
-) -> Result<String, SshError> {
+) -> Result<(u64, String), SshError> {
     use sha2::{Digest, Sha256};
     let before = sftp.stat(path).await?;
     let size = before.size;
@@ -440,7 +443,7 @@ async fn copy_chunks(
             "'{path}' changed while it was being backed up; backup aborted"
         )));
     }
-    Ok(hex_of_digest(hasher.finalize().as_slice()))
+    Ok((offset, hex_of_digest(hasher.finalize().as_slice())))
 }
 
 /// Outcome of [`hash_old_content`].
@@ -505,12 +508,16 @@ async fn write_via_sftp_with_backup(
         None
     };
 
-    let mut sha256_before = None;
+    let mut backed_up = None;
     if let Some(backup) = &backup_path {
         let mut guard = session.lock_sftp().await;
         let sftp = guard.sftp_or_err()?;
-        sha256_before = Some(copy_to_backup(sftp, path, backup).await?);
+        backed_up = Some(copy_to_backup(sftp, path, backup).await?);
     }
+    let (bytes_before, sha256_before) = match backed_up {
+        Some((bytes, hash)) => (Some(bytes), Some(hash)),
+        None => (None, None),
+    };
 
     let mut guard = session.lock_sftp().await;
     let sftp = guard.sftp_or_err()?;
@@ -519,6 +526,7 @@ async fn write_via_sftp_with_backup(
     Ok(WriteDone {
         backup_path,
         sha256_before,
+        bytes_before,
     })
 }
 
@@ -680,6 +688,7 @@ async fn write_via_sudo_fallback(
     Ok(WriteDone {
         backup_path,
         sha256_before,
+        bytes_before: None,
     })
 }
 
@@ -863,7 +872,11 @@ pub(crate) async fn execute_write_remote_file(
     let WriteDone {
         backup_path,
         sha256_before,
+        bytes_before: backed_up_bytes,
     } = done;
+    // The backup's size describes the same bytes as `sha256_before`; the
+    // earlier `stat` may predate a change to the file.
+    let bytes_before = backed_up_bytes.or(bytes_before);
     // Activity record (Spec 0057): written only now, when bytes were written.
     // The hash is of the bytes that went over the wire; no content, no diff.
     emit_activity_for_action(

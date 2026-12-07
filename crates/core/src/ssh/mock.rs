@@ -59,6 +59,9 @@ struct Inner {
     /// Issue #1714: `stat` size override per path (a file that is larger than
     /// reported, like a grown log or an endless special file).
     reported_sizes: HashMap<String, u64>,
+    /// Issue #1791: `stat` size reported once, by the next `stat` of the path
+    /// only (the file changing between two `stat` calls).
+    first_stat_sizes: HashMap<String, u64>,
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
     write_range_fails_containing: Option<String>,
@@ -118,6 +121,15 @@ impl MockSftpSession {
     pub fn with_reported_size(self, path: impl Into<String>, size: u64) -> Self {
         lock_tolerating_poison(&self.inner)
             .reported_sizes
+            .insert(path.into(), size);
+        self
+    }
+
+    /// Issue #1791: only the next `stat` of `path` reports `size`; later ones
+    /// report the real size.
+    pub fn with_first_stat_size(self, path: impl Into<String>, size: u64) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .first_stat_sizes
             .insert(path.into(), size);
         self
     }
@@ -523,7 +535,10 @@ impl SftpSession for MockSftpSession {
                 is_symlink: false,
             });
         }
-        let reported = inner.reported_sizes.get(path).copied();
+        let reported = inner
+            .first_stat_sizes
+            .remove(path)
+            .or_else(|| inner.reported_sizes.get(path).copied());
         inner
             .files
             .get(path)
