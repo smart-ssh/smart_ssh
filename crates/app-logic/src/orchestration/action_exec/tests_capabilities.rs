@@ -52,14 +52,14 @@ async fn propose(
     (handled, events)
 }
 
-fn assert_refused(events: &[(String, serde_json::Value)], needle: &str) {
+fn assert_refused(events: &[(String, serde_json::Value)], code: &str, needle: &str) {
     let names: Vec<&str> = events.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
         vec!["chat-error"],
         "only the error, no card: {names:?}"
     );
-    assert_eq!(events[0].1["code"], crate::error::ACTION_CAPABILITY_MISSING);
+    assert_eq!(events[0].1["code"], code);
     let message = events[0].1["message"].as_str().unwrap();
     assert!(message.contains(needle), "{message}");
 }
@@ -73,7 +73,11 @@ fn command() -> AiAction {
 #[tokio::test]
 async fn test_suggest_command_without_exec_fails_before_filter_and_dialog() {
     let (_, events) = propose(command(), capabilities(false, true), ActionOrigin::Internal).await;
-    assert_refused(&events, "running commands");
+    assert_refused(
+        &events,
+        crate::error::ACTION_EXEC_MISSING,
+        "running commands",
+    );
 }
 
 #[tokio::test]
@@ -86,7 +90,11 @@ async fn test_mcp_command_without_exec_fails_the_same_way() {
         },
     )
     .await;
-    assert_refused(&events, "running commands");
+    assert_refused(
+        &events,
+        crate::error::ACTION_EXEC_MISSING,
+        "running commands",
+    );
 }
 
 #[tokio::test]
@@ -101,7 +109,7 @@ async fn test_file_actions_without_sftp_fail_before_filter_and_dialog() {
     for action in [read, write] {
         // The mock transport has no SFTP subsystem, so the retry fails too.
         let (_, events) = propose(action, capabilities(true, false), ActionOrigin::Internal).await;
-        assert_refused(&events, "file access");
+        assert_refused(&events, crate::error::ACTION_SFTP_MISSING, "file access");
     }
 }
 
@@ -115,7 +123,94 @@ async fn test_mcp_file_actions_without_sftp_fail_the_same_way() {
         ActionOrigin::Mcp { client_name: None },
     )
     .await;
-    assert_refused(&events, "file access");
+    assert_refused(&events, crate::error::ACTION_SFTP_MISSING, "file access");
+}
+
+/// A server with neither: each action is refused with the text of its own
+/// missing capability.
+#[tokio::test]
+async fn test_server_with_neither_refuses_each_action_with_its_own_text() {
+    let neither = capabilities(false, false);
+    let (_, events) = propose(command(), neither, ActionOrigin::Internal).await;
+    assert_refused(
+        &events,
+        crate::error::ACTION_EXEC_MISSING,
+        "running commands",
+    );
+    let (_, events) = propose(
+        AiAction::ReadRemoteFile {
+            path: "/etc/hostname".to_string(),
+        },
+        neither,
+        ActionOrigin::Internal,
+    )
+    .await;
+    assert_refused(&events, crate::error::ACTION_SFTP_MISSING, "file access");
+}
+
+/// Spec 0068, part 4: a refused action counts as an earlier rejection, so a
+/// later action of the same reply that an allow-rule would run on its own
+/// waits for a confirmation instead.
+#[tokio::test]
+async fn test_refused_action_escalates_a_later_action_of_the_same_reply() {
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    session.set_capabilities_for_tests(capabilities(false, true));
+    let sftp = MockSftpSession::new().with_file("/etc/hostname", b"web-01".to_vec());
+    session.set_sftp_for_tests(Box::new(sftp)).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let flag = test_fresh_rejection_flag();
+    handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        command(),
+        &emitter,
+        empty_store(),
+        &confirmations,
+        ActionOrigin::Internal,
+        flag,
+    )
+    .await;
+    assert!(flag.load(std::sync::atomic::Ordering::SeqCst));
+    // The read now waits for a confirmation nobody gives.
+    let waiting = tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        handle_action_proposed(
+            &session,
+            Uuid::new_v4(),
+            AiAction::ReadRemoteFile {
+                path: "/etc/hostname".to_string(),
+            },
+            &emitter,
+            empty_store(),
+            &confirmations,
+            ActionOrigin::Internal,
+            flag,
+        ),
+    )
+    .await;
+    assert!(waiting.is_err(), "the read must wait for a confirmation");
+    let events = emitter.events.lock().unwrap().clone();
+    assert!(
+        !events.iter().any(|(n, _)| n == "chat-action-result"),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn test_stored_sudo_password_is_not_used_without_exec() {
+    let mut session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
+    let write = AiAction::WriteRemoteFile {
+        path: "/etc/x".to_string(),
+        content: "x".to_string(),
+    };
+    session.set_capabilities_for_tests(capabilities(true, true));
+    assert!(uses_stored_sudo_password(&session, &write));
+    session.set_capabilities_for_tests(capabilities(false, true));
+    assert!(!uses_stored_sudo_password(&session, &write));
 }
 
 #[tokio::test]

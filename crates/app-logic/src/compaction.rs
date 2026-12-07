@@ -924,8 +924,9 @@ fn compact_oversized_outputs_for_budget(context: &mut SessionContext, budget_tok
 /// System-Prompt).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SystemContextParts {
-    /// Einleitung + Werkzeug-Anweisungen + Freigegebene-Befehle-Block —
-    /// stabil, wird von der Kompaktierung nie verändert.
+    /// Einleitung + Werkzeug-Anweisungen + Freigegebene-Befehle-Block +
+    /// Abschnitt zu den Fähigkeiten des Servers (Issue #1667, nur wenn eine
+    /// fehlt) — stabil, wird von der Kompaktierung nie verändert.
     pub base: String,
     /// (Label, Notiztext)-Paare, UNGEFENCT, in aufsteigender Scope-
     /// Reichweite (allgemeinster Gruppen-Scope zuerst, server-spezifisch

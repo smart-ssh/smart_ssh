@@ -57,8 +57,8 @@ Client zurück; dessen Fortsetzung steuert der Client selbst.
 
 Bietet der Server der MCP-Sitzung keine Befehlsausführung bzw. kein SFTP,
 liefern `propose_command` bzw. `read_remote_file`/`write_remote_file` sofort
-einen Fehler mit dem Code `ACTION_CAPABILITY_MISSING` und der Meldung, welche
-Fähigkeit fehlt – ohne Bestätigungsdialog und ohne Filter-Auswertung (Spec
+einen Fehler, dessen Meldung nennt, welche Fähigkeit fehlt und dass nichts
+ausgeführt wurde – ohne Bestätigungsdialog und ohne Filter-Auswertung (Spec
 0020, Abschnitt 4.5). Alle übrigen Aktionen brauchen weiter immer eine Bestätigung.
 
 Bewusst **nicht** angeboten: Datei löschen, umbenennen, Verzeichnis anlegen

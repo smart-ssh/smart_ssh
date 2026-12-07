@@ -765,23 +765,6 @@ pub(crate) async fn execute_write_remote_file(
 
     let (done, used_sudo_password) = match regular {
         Ok(done) => (done, false),
-        // Issue #1667: the sudo fallback runs commands; without command
-        // execution the write fails with the original SFTP error.
-        Err(err @ SshError::SftpPermissionDenied(_)) if !session.capabilities().exec => {
-            let code = err.code();
-            session
-                .emit_file_write_failed(ledger_source, action_id, &path, code)
-                .await;
-            return emit_action_error(
-                session,
-                emitter,
-                session_id,
-                format!("Zugriff verweigert beim Schreiben von '{path}': {err}"),
-                Some(code),
-                persist,
-            )
-            .await;
-        }
         Err(SshError::SftpPermissionDenied(_)) => {
             // Spec 0068, Teil 3: Sudo-Fallback nur, wenn der Dialog ihn vorab
             // angekündigt hat — genau der im Event gesendete Wert

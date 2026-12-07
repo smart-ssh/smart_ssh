@@ -277,8 +277,9 @@ pub async fn build_session(
     )
     .await;
     let notes_present = notes_present || extension_present;
-    // Issue #1667: what the server does not allow, after the allow-rules
-    // section (the base ends with it).
+    // Issue #1667: what the server does not allow. Appended to the base,
+    // which otherwise ends with the allow-rules section; `send_turn_impl`
+    // does the same on every message from the live capabilities.
     system_context_parts
         .base
         .push_str(&crate::system_prompt::capabilities_section(

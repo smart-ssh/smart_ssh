@@ -175,8 +175,9 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
 
 Der Sudo-Fallback führt Kommandos aus. Erlaubt der Server keine
-Befehlsausführung, wird er nicht versucht; das Schreiben scheitert mit dem
-ursprünglichen SFTP-Fehler („Zugriff verweigert“).
+Befehlsausführung, wird er weder angekündigt noch versucht und löst keine
+Bestätigung wegen des Sudo-Passworts aus; das Schreiben scheitert mit dem
+Fehler „Zugriff verweigert“.
 
 Auch Lesen kann an Rechten scheitern. Dort wird der Fehler gemeldet, ohne
 Sudo-Eskalation; die KI kann stattdessen ein regulär geprüftes
@@ -201,16 +202,27 @@ Die KI bekommt nur die Werkzeuge, die der Server der Sitzung anbietet:
   mit `read_remote_file` und `write_remote_file` Dateien lesen und schreiben kann.
 - **Kein SFTP:** `read_remote_file` und `write_remote_file` entfallen; der
   Abschnitt sagt, dass die KI nur Befehle vorschlagen kann.
+- **Weder Befehlsausführung noch SFTP** (z. B. nur eine Shell): beide Fälle
+  zugleich; die KI bekommt keines der drei Werkzeuge, und der Abschnitt sagt,
+  dass sie weder Befehle vorschlagen noch Dateien lesen oder schreiben kann.
 - **Beides vorhanden:** Werkzeugliste und Prompt sind unverändert.
 
+Werkzeugliste und Abschnitt werden bei jeder Nutzer-Nachricht aus den aktuellen
+Fähigkeiten des Servers neu gebildet, nicht nur beim Verbinden; ändern sich die
+Fähigkeiten in der Sitzung (z. B. nach einer Wiederverbindung), gilt das ab der
+nächsten Nachricht.
+
 Schlägt die KI trotzdem eine Aktion einer entfallenen Art vor (und kommt ein
-MCP-Client mit einer solchen Aktion), endet sie sofort mit einem Fehler, der
-die fehlende Fähigkeit nennt (Fehlercode `ACTION_CAPABILITY_MISSING`) – ohne
-Bestätigungsdialog und ohne Filter-Auswertung. Das ist nur eine Ablehnung; sie
-gibt keine Aktion frei und ändert keine Filter-Entscheidung. Vor der Ablehnung
-einer Dateiaktion versucht die App einmal, den SFTP-Kanal (nur Subsystem) zu
-öffnen, falls er zuvor wegen eines fehlgeschlagenen Öffnens als nicht verfügbar
-galt.
+MCP-Client mit einer solchen Aktion), endet sie sofort mit einem Fehler – ohne
+Bestätigungsdialog und ohne Filter-Auswertung. Der Chat zeigt je fehlender
+Fähigkeit einen eigenen Text (Fehlercode `ACTION_EXEC_MISSING` bzw.
+`ACTION_SFTP_MISSING`), der sagt, was fehlt und dass nichts ausgeführt wurde.
+Das ist nur eine Ablehnung; sie gibt keine Aktion frei und ändert keine
+Filter-Entscheidung. Wie eine blockierte oder abgelehnte Aktion zählt sie als
+frühere Ablehnung derselben KI-Antwort (Spec 0068, Teil 4): eine spätere Aktion
+derselben Antwort läuft dann nicht ohne Bestätigung. Vor der Ablehnung einer
+Dateiaktion versucht die App einmal, den SFTP-Kanal (nur Subsystem) zu öffnen,
+falls er zuvor wegen eines fehlgeschlagenen Öffnens als nicht verfügbar galt.
 
 ## 5. Manueller Dateibrowser
 
@@ -329,7 +341,8 @@ Retina-Skalierung ein Ablegen über dem Dateibrowser nicht beim Chat landet.
   Diff-Vorschau und die Sudo-Ankündigung sind mit Test-Doubles geprüft.
 - Werkzeugliste und Prompt-Abschnitt je Fähigkeit des Servers, die sofortige
   Ablehnung einer Aktion ohne die Fähigkeit (Chat und MCP) und der
-  ausbleibende Sudo-Fallback ohne Befehlsausführung sind mit Test-Doubles
+  ausbleibende Sudo-Fallback samt Sudo-Ankündigung ohne Befehlsausführung, der
+  Fall ohne beides und die Neubildung bei jeder Nachricht sind mit Test-Doubles
   geprüft (Abschnitt 4.5).
 - Upload, Download, Verzeichnisliste, Umbenennen und Löschen sind gegen einen
   echten SFTP-Server im Test geprüft, auch über den erhöhten Kanal

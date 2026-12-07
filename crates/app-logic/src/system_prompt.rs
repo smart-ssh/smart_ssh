@@ -363,6 +363,52 @@ pub fn session_action_schemas(language: PromptLanguage) -> Vec<ssh_manager_core:
     }
 }
 
+/// Issue #1667: what an AI tool needs from the server of the session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequiredCapability {
+    /// Command execution (`suggest_command`).
+    Exec,
+    /// The SFTP subsystem (`read_remote_file`, `write_remote_file`).
+    Sftp,
+}
+
+impl RequiredCapability {
+    /// The one place that says which tool needs which capability; `tool` is
+    /// the tool name, which is also [`AiAction::kind`].
+    ///
+    /// [`AiAction::kind`]: ssh_manager_core::profiles::AiAction::kind
+    pub fn of_tool(tool: &str) -> Option<Self> {
+        match tool {
+            "suggest_command" => Some(Self::Exec),
+            "read_remote_file" | "write_remote_file" => Some(Self::Sftp),
+            _ => None,
+        }
+    }
+
+    /// Whether the server of the session offers it.
+    pub fn is_offered(self, capabilities: SessionCapabilities) -> bool {
+        match self {
+            Self::Exec => capabilities.exec,
+            Self::Sftp => capabilities.sftp,
+        }
+    }
+
+    /// The error code and the message when the action was refused for lack of
+    /// it. The message says nothing was run.
+    pub fn refusal(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Exec => (
+                crate::error::ACTION_EXEC_MISSING,
+                "This server does not allow running commands; the command was not run.",
+            ),
+            Self::Sftp => (
+                crate::error::ACTION_SFTP_MISSING,
+                "This server offers no file access (SFTP); the file action was not run.",
+            ),
+        }
+    }
+}
+
 /// Issue #1667: the tool list of a session limited to what its server
 /// offers. Without command execution `suggest_command` is dropped, without
 /// SFTP the two file tools. With both, the list equals
@@ -373,15 +419,11 @@ pub fn available_action_schemas(
 ) -> Vec<ssh_manager_core::ai::ActionSchema> {
     let mut schemas = session_action_schemas(language);
     schemas.retain(|schema| {
-        let name = schema.name.as_str();
-        (capabilities.exec || name != SUGGEST_COMMAND_TOOL)
-            && (capabilities.sftp || !FILE_TOOLS.contains(&name))
+        RequiredCapability::of_tool(&schema.name)
+            .is_none_or(|needed| needed.is_offered(capabilities))
     });
     schemas
 }
-
-const SUGGEST_COMMAND_TOOL: &str = "suggest_command";
-const FILE_TOOLS: [&str; 2] = ["read_remote_file", "write_remote_file"];
 
 /// Issue #1667: the section that tells the AI what its server does not
 /// allow, appended after the allow-rules section. Empty when the server
@@ -421,24 +463,13 @@ pub fn capabilities_section(language: PromptLanguage, capabilities: SessionCapab
     format!("\n\n{text}")
 }
 
-/// Issue #1667: why an AI action cannot run on this server, or `None` if it
-/// can. The message names the missing capability.
-pub fn missing_capability_message(
+/// Issue #1667: the capability `action` needs and the server of the session
+/// lacks, or `None` if it can run.
+pub fn missing_capability(
     action: &ssh_manager_core::profiles::AiAction,
     capabilities: SessionCapabilities,
-) -> Option<&'static str> {
-    use ssh_manager_core::profiles::AiAction;
-    match action {
-        AiAction::SuggestCommand { .. } if !capabilities.exec => {
-            Some("This server does not allow running commands; the command was not run.")
-        }
-        AiAction::ReadRemoteFile { .. } | AiAction::WriteRemoteFile { .. }
-            if !capabilities.sftp =>
-        {
-            Some("This server offers no file access (SFTP); the file action was not run.")
-        }
-        _ => None,
-    }
+) -> Option<RequiredCapability> {
+    RequiredCapability::of_tool(action.kind()).filter(|needed| !needed.is_offered(capabilities))
 }
 
 /// Listenzeilen für den Freigabe-Abschnitt aus den Regeln im Scope (Spec
