@@ -1,4 +1,4 @@
--- Issue #1719 (Spec 0101, A13): security settings and trusted host keys live
+-- Issue #1719 (Spec 0101, A12.1): security settings and trusted host keys live
 -- in the encrypted database instead of the plain files `settings.json` and
 -- `host_keys.json`, so that a party that can write those files but does not
 -- have the database key cannot weaken a confirmation or pre-trust a host key.

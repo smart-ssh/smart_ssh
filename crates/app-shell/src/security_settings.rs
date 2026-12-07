@@ -1,4 +1,4 @@
-//! Issue #1719 (Spec 0101, A13): access to the security settings in the
+//! Issue #1719 (Spec 0101, A12.1): access to the security settings in the
 //! encrypted database.
 //!
 //! The keys that count as security keys (`ui_preferences::is_security_key`)

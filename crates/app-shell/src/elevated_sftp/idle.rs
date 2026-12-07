@@ -21,7 +21,7 @@ use super::ElevatedSftpSlot;
 use crate::file_ops::{FileOps, StopReason};
 use app_logic::state::SessionId;
 
-/// Key in the security settings (database, Spec 0101 A13). Written only by
+/// Key in the security settings (database, Spec 0101 A12.1). Written only by
 /// [`set_elevated_idle_timeout`].
 pub(crate) const IDLE_TIMEOUT_KEY: &str = "elevatedIdleTimeoutMinutes";
 /// Default (and fallback for a missing or invalid stored value).

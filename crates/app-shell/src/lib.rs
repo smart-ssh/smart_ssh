@@ -306,7 +306,7 @@ pub(crate) async fn open_and_assemble(
         profile_store.chat_session_store(),
     );
 
-    // Issue #1719 (Spec 0101, A13): die vertrauten Host-Keys liegen in der
+    // Issue #1719 (Spec 0101, A12.1): die vertrauten Host-Keys liegen in der
     // verschlüsselten Datenbank. Eine noch vorhandene `host_keys.json` wird
     // einmalig übernommen (oder, nach dem Umzug, ungelesen entfernt).
     let security_store = profile_store.security_store(runtime_handle.clone());

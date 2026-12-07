@@ -23,7 +23,7 @@ use ssh_manager_core::ai::AiProvider;
 use app_logic::ai_provider_factory::build_ai_provider_from_config_async;
 use app_logic::state::AppState;
 
-/// Issue #1719 (Spec 0101, A13): these switches live in the encrypted
+/// Issue #1719 (Spec 0101, A12.1): these switches live in the encrypted
 /// database (`crate::security_settings`), not in `settings.json`.
 const ENABLED_KEY: &str = "riskClassifierEnabled";
 const PROVIDER_ID_KEY: &str = "riskClassifierProviderId";

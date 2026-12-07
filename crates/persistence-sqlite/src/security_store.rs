@@ -1,4 +1,4 @@
-//! Issue #1719 (Spec 0101, A13): security settings and trusted host keys in
+//! Issue #1719 (Spec 0101, A12.1): security settings and trusted host keys in
 //! the encrypted database.
 //!
 //! Integrity comes from SQLCipher's page authentication; there is no
