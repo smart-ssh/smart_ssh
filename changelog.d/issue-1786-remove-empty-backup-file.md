@@ -1,2 +1,2 @@
 ### Fixed
-- A failed save no longer leaves an empty file on the server that looks like a backup.
+- If creating the safety backup fails, no empty backup file is left on the server.
