@@ -347,7 +347,7 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // der Servername in JEDER Chat-Nachricht auf das generische "Server"
         // degradieren (unabhängiger Review-Pass, s. docs/adr/0026).
         let (server_name, current_tags) = if app_logic::dto::is_local(session.server_id) {
-            let local = crate::local_server::synthetic_server(app);
+            let local = crate::local_server::synthetic_server(app)?;
             (local.name, local.tags)
         } else {
             match profile_store.get_server(&session.server_id).await {

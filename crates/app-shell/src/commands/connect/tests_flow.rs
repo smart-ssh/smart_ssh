@@ -217,6 +217,7 @@ async fn fixture(connector: Arc<dyn Connector>) -> Fixture {
         key_file_reader: Arc::new(ssh_manager_core::ssh::mock::MockKeyFileReader::new()),
         keychain: credentials_keyring::KeychainAvailability::Available,
         database_host_keys: Arc::new(app_logic::test_support::database_host_keys(dir.path()).await),
+        security_store: app_logic::test_support::security_store(dir.path()).await,
         host_key_store: Arc::new(NoHostKeys),
         data_changes,
         connector,
@@ -1933,7 +1934,8 @@ mod decorator_sites {
         assert_seen_once(&seen);
     }
 
-    #[tokio::test]
+    // Multi-thread: the settings are read through the synchronous bridge.
+    #[tokio::test(flavor = "multi_thread")]
     async fn test_second_opinion_site_applies_decorator() {
         let _guard = lock_async().await;
         let app = acknowledged_app();
@@ -1941,12 +1943,8 @@ mod decorator_sites {
         let mut fx = fixture(connector).await;
         let seen = with_marker(&mut fx);
         let active = fx.state.ai_provider_store.list().await.unwrap().remove(0);
-        let store = app.handle().store("settings.json").unwrap();
-        store.set("riskClassifierEnabled", serde_json::json!(true));
-        store.set(
-            "riskClassifierProviderId",
-            serde_json::json!(active.id.0.to_string()),
-        );
+        crate::security_settings::test_support::enable_second_opinion(app.handle(), active.id.0)
+            .await;
 
         let setup =
             crate::risk_second_opinion::resolve_second_opinion_provider(app.handle(), &fx.state)

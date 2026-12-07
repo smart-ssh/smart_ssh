@@ -132,10 +132,7 @@ fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String
 }
 
 fn load_allowed_servers(app: &AppHandle) -> CommandResult<HashSet<ServerId>> {
-    let store = app
-        .store(crate::settings_store::settings_store_file())
-        .or_code("SETTINGS_STORE_FAILED")?;
-    let Some(value) = store.get(ALLOWED_SERVERS_KEY) else {
+    let Some(value) = crate::security_settings::get(app, ALLOWED_SERVERS_KEY)? else {
         return Ok(HashSet::new());
     };
     let Some(array) = value.as_array() else {
@@ -149,29 +146,22 @@ fn load_allowed_servers(app: &AppHandle) -> CommandResult<HashSet<ServerId>> {
         .collect())
 }
 
-fn store_allowed_servers(app: &AppHandle, ids: &HashSet<ServerId>) -> CommandResult<()> {
+async fn store_allowed_servers(app: &AppHandle, ids: &HashSet<ServerId>) -> CommandResult<()> {
     let ids_json: Vec<String> = ids.iter().map(|id| id.0.to_string()).collect();
-    settings_store::update(app, |changes| {
-        changes.set(ALLOWED_SERVERS_KEY, serde_json::json!(ids_json))
-    })
+    crate::security_settings::set_all(app, &[(ALLOWED_SERVERS_KEY, serde_json::json!(ids_json))])
+        .await
 }
 
 fn load_confirm_timeout_secs<R: Runtime>(app: &AppHandle<R>) -> CommandResult<u64> {
-    let store = app
-        .store(crate::settings_store::settings_store_file())
-        .or_code("SETTINGS_STORE_FAILED")?;
-    Ok(store
-        .get(CONFIRM_TIMEOUT_SECS_KEY)
-        .and_then(|v| v.as_u64())
-        .unwrap_or_else(|| mcp_server::DEFAULT_CONFIRM_TIMEOUT.as_secs()))
+    Ok(
+        crate::security_settings::get(app, CONFIRM_TIMEOUT_SECS_KEY)?
+            .and_then(|v| v.as_u64())
+            .unwrap_or_else(|| mcp_server::DEFAULT_CONFIRM_TIMEOUT.as_secs()),
+    )
 }
 
 fn is_enabled_setting(app: &AppHandle) -> CommandResult<bool> {
-    let store = app
-        .store(crate::settings_store::settings_store_file())
-        .or_code("SETTINGS_STORE_FAILED")?;
-    Ok(store
-        .get(ENABLED_KEY)
+    Ok(crate::security_settings::get(app, ENABLED_KEY)?
         .and_then(|v| v.as_bool())
         .unwrap_or(false))
 }
@@ -257,9 +247,7 @@ pub async fn set_mcp_server_enabled(
     enabled: bool,
 ) -> CommandResult<McpServerSettingsDto> {
     sync_live_state_from_store(&app, &state)?;
-    settings_store::update(&app, |changes| {
-        changes.set(ENABLED_KEY, serde_json::json!(enabled))
-    })?;
+    crate::security_settings::set_all(&app, &[(ENABLED_KEY, serde_json::json!(enabled))]).await?;
 
     if enabled {
         start_server_if_not_running(&app, &state).await?;
@@ -306,9 +294,8 @@ pub async fn set_mcp_server_confirm_timeout_secs(
     state: State<'_, AppState>,
     secs: u64,
 ) -> CommandResult<McpServerSettingsDto> {
-    settings_store::update(&app, |changes| {
-        changes.set(CONFIRM_TIMEOUT_SECS_KEY, serde_json::json!(secs))
-    })?;
+    crate::security_settings::set_all(&app, &[(CONFIRM_TIMEOUT_SECS_KEY, serde_json::json!(secs))])
+        .await?;
 
     let was_running = state.mcp.runtime.lock().await.is_some();
     if was_running {
@@ -325,7 +312,7 @@ pub async fn set_mcp_server_allowed_servers(
     server_ids: Vec<ServerId>,
 ) -> CommandResult<McpServerSettingsDto> {
     let ids: HashSet<ServerId> = server_ids.into_iter().collect();
-    store_allowed_servers(&app, &ids)?;
+    store_allowed_servers(&app, &ids).await?;
     *lock_tolerating_poison(&state.mcp.allowed_servers) = ids;
     build_dto(&app, &state).await
 }
@@ -472,22 +459,12 @@ mod tests {
 
     #[test]
     fn test_load_confirm_timeout_secs_defaults_to_backend_default_without_stored_value() {
-        let _guard = lock();
         let app = test_app();
         let handle = app.handle();
-        if let Ok(store) = handle.store(crate::settings_store::settings_store_file()) {
-            store.delete(CONFIRM_TIMEOUT_SECS_KEY);
-            let _ = store.save();
-        }
 
         let secs = load_confirm_timeout_secs(handle).expect("laden darf nicht fehlschlagen");
 
         assert_eq!(secs, mcp_server::DEFAULT_CONFIRM_TIMEOUT.as_secs());
-
-        if let Ok(store) = handle.store(crate::settings_store::settings_store_file()) {
-            store.delete(CONFIRM_TIMEOUT_SECS_KEY);
-            let _ = store.save();
-        }
     }
 
     /// Der eigentliche Kern des Fixes: ein zuvor gespeicherter Wert wird
@@ -495,21 +472,16 @@ mod tests {
     /// ankam, weil `start_server_if_not_running` ihn nie abfragte.
     #[test]
     fn test_load_confirm_timeout_secs_returns_persisted_value() {
-        let _guard = lock();
         let app = test_app();
         let handle = app.handle();
-        let store = handle
-            .store(crate::settings_store::settings_store_file())
-            .expect("Store");
-        store.set(CONFIRM_TIMEOUT_SECS_KEY, serde_json::json!(120u64));
-        store.save().expect("Store konnte nicht gespeichert werden");
+        crate::security_settings::store(handle)
+            .unwrap()
+            .set_setting_blocking(CONFIRM_TIMEOUT_SECS_KEY, &serde_json::json!(120u64))
+            .expect("Einstellung konnte nicht gespeichert werden");
 
         let secs = load_confirm_timeout_secs(handle).expect("laden darf nicht fehlschlagen");
 
         assert_eq!(secs, 120);
-
-        store.delete(CONFIRM_TIMEOUT_SECS_KEY);
-        let _ = store.save();
     }
 
     /// Issue #40, regression: the hardening must hit the `settings.json`

@@ -250,7 +250,7 @@ async fn connect_session_steps<R: tauri::Runtime>(
 
     let is_local = app_logic::dto::is_local(server_id);
     let server = if is_local {
-        crate::local_server::synthetic_server(app)
+        crate::local_server::synthetic_server(app)?
     } else {
         state
             .profile_store
@@ -448,7 +448,7 @@ pub(crate) async fn reconnect_session_inner<R: tauri::Runtime>(
 
         let server_id = session.server_id;
         let server = if app_logic::dto::is_local(server_id) {
-            crate::local_server::synthetic_server(app)
+            crate::local_server::synthetic_server(app)?
         } else {
             state
                 .profile_store

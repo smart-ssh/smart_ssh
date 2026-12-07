@@ -33,6 +33,7 @@ mod file_ops;
 mod first_run_notice;
 mod keychain;
 mod local_file;
+mod security_settings;
 pub use local_file::{platform_opener, Access, LocalFileHandle, NoUriOpener, UriOpener};
 /// Issue #1325: the activity center (Spec 0116).
 pub mod activities;
@@ -367,6 +368,7 @@ pub(crate) async fn open_and_assemble(
         backup_store,
         host_key_store: database_host_keys.clone(),
         database_host_keys,
+        security_store: security_store.clone(),
         // Issue #259: Produktion baut die Verbindung real auf.
         connector: Arc::new(app_logic::test_connection::RealConnector),
         policy_store,
@@ -723,6 +725,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
                 "app setup complete, creating main window"
             );
 
+            security_settings::migrate_in_setup(app.handle());
             crate::elevated_sftp::install_idle_timer(app.handle());
 
             // Spec 0108: old whisper.cpp model files are obsolete.
@@ -830,6 +833,8 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             chat_retention::set_chat_session_retention_days,
             risk_second_opinion::set_risk_second_opinion_settings,
             risk_second_opinion::set_red_risk_always_confirm,
+            risk_second_opinion::get_red_risk_always_confirm,
+            risk_second_opinion::get_risk_second_opinion_settings,
             ui_preferences::set_ui_preference,
             elevated_sftp::idle::get_elevated_idle_timeout,
             elevated_sftp::idle::set_elevated_idle_timeout,
@@ -1170,7 +1175,6 @@ pub(crate) fn register_unlocked_plugins(app: &tauri::AppHandle) {
         }
     }
     extension_plugins::register_pending(app); // Issue #894: after the core's own
-    elevated_sftp::idle::reload_stored(app); // Issue #1193: the store exists now
     tracing::info!(
         "registered the plugins that touch files, settings or the operating system after \
          unlocking (Spec 0101, A16)"

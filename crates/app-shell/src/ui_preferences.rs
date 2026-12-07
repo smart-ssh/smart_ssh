@@ -77,7 +77,7 @@ impl UiPreference {
     }
 }
 
-fn is_security_key(key: &str) -> bool {
+pub(crate) fn is_security_key(key: &str) -> bool {
     SECURITY_KEYS.contains(&key) || SECURITY_KEY_PREFIXES.iter().any(|p| key.starts_with(p))
 }
 

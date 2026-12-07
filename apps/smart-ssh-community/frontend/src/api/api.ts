@@ -229,6 +229,19 @@ export const setRiskSecondOpinionSettings = (enabled: boolean, providerId: strin
 export const setRedRiskAlwaysConfirm = (value: boolean) =>
   invoke<void>("set_red_risk_always_confirm", { value });
 
+/** Issue #1719: the security switches live in the encrypted database, so the
+ * webview reads them through the backend (which also applies the fail-safe
+ * for a missing or malformed value) instead of the settings file. */
+export const getRedRiskAlwaysConfirm = () => invoke<boolean>("get_red_risk_always_confirm");
+
+export interface RiskSecondOpinionSettingsDto {
+  enabled: boolean;
+  providerId: string | null;
+}
+
+export const getRiskSecondOpinionSettings = () =>
+  invoke<RiskSecondOpinionSettingsDto>("get_risk_second_opinion_settings");
+
 export const getChatResync = (sessionId: string) =>
   invoke<ChatResyncDto>("get_chat_resync", { sessionId });
 

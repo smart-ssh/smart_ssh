@@ -1,0 +1,279 @@
+//! Issue #1719 (Spec 0101, A13): access to the security settings in the
+//! encrypted database.
+//!
+//! The keys that count as security keys (`ui_preferences::is_security_key`)
+//! live in the database, not in `settings.json`: without the database key
+//! they cannot be changed on disk. Every reader and writer goes through this
+//! module. A failing read is an error for the caller, never "no setting"; the
+//! caller picks the safe direction (e.g. `redRiskAlwaysConfirm` → on).
+//!
+//! The MCP token is not part of this: it has its own move (A12).
+
+use serde_json::Value;
+use tauri::{AppHandle, Manager, Runtime};
+use tauri_plugin_store::StoreExt;
+
+use app_logic::error::{CommandError, CommandResult, ResultCodeExt};
+use app_logic::security_settings::LegacySettingsFile;
+use app_logic::state::AppState;
+use persistence_sqlite::SqliteSecurityStore;
+
+/// Error code of a failed read or write of a security setting.
+const FAILED: &str = "SECURITY_SETTINGS_FAILED";
+
+/// The token has its own home since A12.
+const MCP_TOKEN_KEY: &str = "mcpServerToken";
+
+fn is_moved_key(key: &str) -> bool {
+    crate::ui_preferences::is_security_key(key) && key != MCP_TOKEN_KEY
+}
+
+/// The database store. Only exists once the database is open (after the
+/// unlock in master-password mode); before that there is no setting to read.
+pub(crate) fn store<R: Runtime>(app: &AppHandle<R>) -> CommandResult<SqliteSecurityStore> {
+    #[cfg(test)]
+    if let Some(store) = app.try_state::<test_support::TestSecurityStore>() {
+        return Ok(store.0.clone());
+    }
+    app.try_state::<AppState>()
+        .map(|state| state.security_store.clone())
+        .ok_or_else(|| {
+            CommandError::with_code("the security settings are not available yet", FAILED)
+        })
+}
+
+/// Reads one security setting. `Ok(None)` means "never set".
+pub(crate) fn get<R: Runtime>(app: &AppHandle<R>, key: &str) -> CommandResult<Option<Value>> {
+    debug_assert!(is_moved_key(key), "{key} is not a security setting");
+    store(app)?.get_setting_blocking(key).or_code(FAILED)
+}
+
+/// Writes security settings in one transaction: all or none.
+pub(crate) async fn set_all<R: Runtime>(
+    app: &AppHandle<R>,
+    settings: &[(&str, Value)],
+) -> CommandResult<()> {
+    debug_assert!(settings.iter().all(|(key, _)| is_moved_key(key)));
+    let entries: Vec<(String, Value)> = settings
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.clone()))
+        .collect();
+    store(app)?.import_settings(&entries).await.or_code(FAILED)
+}
+
+/// `settings.json` as the old home of the security settings: read and remove
+/// only.
+struct LegacySettingsJson<'a, R: Runtime> {
+    app: &'a AppHandle<R>,
+}
+
+impl<R: Runtime> LegacySettingsFile for LegacySettingsJson<'_, R> {
+    fn read_security_entries(&self) -> CommandResult<Vec<(String, Value)>> {
+        let store = self
+            .app
+            .store(crate::settings_store::settings_store_file())
+            .or_code("SETTINGS_STORE_FAILED")?;
+        Ok(store
+            .entries()
+            .into_iter()
+            .filter(|(key, _)| is_moved_key(key))
+            .collect())
+    }
+
+    fn remove_keys(&self, keys: &[String]) -> CommandResult<()> {
+        crate::settings_store::update(self.app, |changes| {
+            for key in keys {
+                changes.delete(key);
+            }
+        })
+    }
+}
+
+/// The one-time move (see `app_logic::security_settings`). Runs once the
+/// database is open and the store plugin exists, before any reader.
+///
+/// A failure is logged and the settings are read from the database as they
+/// are: the old file is never used as a source before the marker is set, so
+/// a failed move leaves the defaults of the safe direction in force until the
+/// next start retries.
+pub(crate) async fn migrate_at_start<R: Runtime>(app: &AppHandle<R>) {
+    let Ok(db) = store(app) else {
+        return;
+    };
+    if let Err(err) =
+        app_logic::security_settings::migrate_security_settings(&db, &LegacySettingsJson { app })
+            .await
+    {
+        tracing::error!(error = %err, "the security settings could not be moved into the database; retried at the next start");
+    }
+}
+
+/// Setup in keychain mode: the database is open and the store plugin exists.
+/// Before any reader (idle timer, MCP autostart, connect). Locked (master
+/// password): nothing to do here, [`apply_after_unlock`] does it.
+pub(crate) fn migrate_in_setup(app: &AppHandle) {
+    if app.try_state::<AppState>().is_some() {
+        tauri::async_runtime::block_on(migrate_at_start(app));
+    }
+}
+
+/// Master-password mode, after the unlock registered the store plugin: moves
+/// the settings, then applies the stored idle timeout (issue #1193), which
+/// the setup could not read yet.
+pub(crate) async fn apply_after_unlock(app: &AppHandle) {
+    migrate_at_start(app).await;
+    crate::elevated_sftp::idle::reload_stored(app);
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+
+    /// A throw-away database standing in for the one of `AppState`.
+    pub(crate) struct TestSecurityStore(pub(crate) SqliteSecurityStore);
+
+    /// Turns the risk second opinion on with the given provider.
+    pub(crate) async fn enable_second_opinion<R: Runtime>(
+        app: &AppHandle<R>,
+        provider: uuid::Uuid,
+    ) {
+        let settings = [
+            ("riskClassifierEnabled", serde_json::json!(true)),
+            (
+                "riskClassifierProviderId",
+                serde_json::json!(provider.to_string()),
+            ),
+        ];
+        set_all(app, &settings).await.expect("seed settings");
+    }
+
+    /// Manages an empty security store on `app` (replaces nothing if one is
+    /// already managed). Not inside a runtime: blocks on the Tauri runtime.
+    pub(crate) fn manage<R: Runtime>(app: &impl Manager<R>) -> SqliteSecurityStore {
+        let dir = tempfile::tempdir().expect("tempdir").keep();
+        // On a helper thread: `test_app()` is also called from async tests,
+        // where blocking the current thread on a runtime panics.
+        let store = std::thread::spawn(move || {
+            tauri::async_runtime::block_on(async move {
+                persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.join("security.db"))
+                    .await
+                    .expect("test database")
+                    .security_store(tauri::async_runtime::handle().inner().clone())
+            })
+        })
+        .join()
+        .expect("test database thread");
+        app.manage(TestSecurityStore(store.clone()));
+        store
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::first_run_notice::test_support::{lock, test_app};
+    use serde_json::json;
+
+    fn file_value(app: &AppHandle<tauri::test::MockRuntime>, key: &str) -> Option<Value> {
+        app.store(crate::settings_store::settings_store_file())
+            .unwrap()
+            .get(key)
+    }
+
+    fn clean_file(app: &AppHandle<tauri::test::MockRuntime>) {
+        let store = app
+            .store(crate::settings_store::settings_store_file())
+            .unwrap();
+        for key in ["redRiskAlwaysConfirm", "mcpServerEnabled", "mcpServerToken"] {
+            store.delete(key);
+        }
+        let _ = store.save();
+    }
+
+    /// Issue #1719, AC 1 and 2 at the shell level: the keys move out of
+    /// `settings.json` (the token stays for A12), and after the marker a value
+    /// put back into the file has no effect on the effective setting.
+    #[test]
+    fn test_1719_security_keys_move_and_the_file_is_no_source_afterwards() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        clean_file(&handle);
+        let file = handle
+            .store(crate::settings_store::settings_store_file())
+            .unwrap();
+        file.set("redRiskAlwaysConfirm", json!(false));
+        file.set("mcpServerEnabled", json!(true));
+        file.set("mcpServerToken", json!("legacy-token"));
+        file.set("chatSessionRetentionDays", json!(30));
+
+        tauri::async_runtime::block_on(migrate_at_start(&handle));
+
+        assert_eq!(
+            get(&handle, "redRiskAlwaysConfirm").unwrap(),
+            Some(json!(false))
+        );
+        assert_eq!(get(&handle, "mcpServerEnabled").unwrap(), Some(json!(true)));
+        assert_eq!(file_value(&handle, "redRiskAlwaysConfirm"), None);
+        assert_eq!(file_value(&handle, "mcpServerEnabled"), None);
+        // Not ours: the token has its own move, other preferences stay.
+        assert_eq!(
+            file_value(&handle, "mcpServerToken"),
+            Some(json!("legacy-token"))
+        );
+        assert_eq!(
+            file_value(&handle, "chatSessionRetentionDays"),
+            Some(json!(30))
+        );
+        assert!(
+            tauri::async_runtime::block_on(store(&handle).unwrap().migration_state())
+                .unwrap()
+                .settings_done
+        );
+
+        // After the marker: an edited file changes nothing and is cleaned.
+        store(&handle)
+            .unwrap()
+            .set_setting_blocking("redRiskAlwaysConfirm", &json!(true))
+            .unwrap();
+        handle
+            .store(crate::settings_store::settings_store_file())
+            .unwrap()
+            .set("redRiskAlwaysConfirm", json!(false));
+        tauri::async_runtime::block_on(migrate_at_start(&handle));
+        assert!(crate::risk_second_opinion::red_risk_always_confirm(&handle));
+        assert_eq!(file_value(&handle, "redRiskAlwaysConfirm"), None);
+
+        clean_file(&handle);
+        let _ = file_value(&handle, "chatSessionRetentionDays");
+        handle
+            .store(crate::settings_store::settings_store_file())
+            .unwrap()
+            .delete("chatSessionRetentionDays");
+    }
+
+    /// A failed move leaves the file untouched and sets no marker; until the
+    /// next start the safe default is in force, not the file's value.
+    #[test]
+    fn test_1719_failed_move_leaves_the_file_and_sets_no_marker() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        clean_file(&handle);
+        let file = handle
+            .store(crate::settings_store::settings_store_file())
+            .unwrap();
+        file.set("redRiskAlwaysConfirm", json!(false));
+        let db = store(&handle).unwrap();
+        tauri::async_runtime::block_on(db.close());
+
+        tauri::async_runtime::block_on(migrate_at_start(&handle));
+
+        assert_eq!(
+            file_value(&handle, "redRiskAlwaysConfirm"),
+            Some(json!(false))
+        );
+        assert!(crate::risk_second_opinion::red_risk_always_confirm(&handle));
+        clean_file(&handle);
+    }
+}

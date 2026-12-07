@@ -13,7 +13,7 @@ use serde_json::Value;
 use crate::error::CommandResult;
 
 /// The old location of the security settings (`settings.json`).
-pub trait LegacySettingsFile {
+pub trait LegacySettingsFile: Sync {
     /// The security keys currently present in the file, with their values.
     fn read_security_entries(&self) -> CommandResult<Vec<(String, Value)>>;
 

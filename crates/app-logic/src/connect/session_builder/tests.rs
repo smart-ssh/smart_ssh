@@ -150,6 +150,7 @@ async fn fixture(
         key_file_reader: Arc::new(ssh_manager_core::ssh::mock::MockKeyFileReader::new()),
         keychain: credentials_keyring::KeychainAvailability::Available,
         database_host_keys: Arc::new(crate::test_support::database_host_keys(dir.path()).await),
+        security_store: crate::test_support::security_store(dir.path()).await,
         host_key_store: Arc::new(NoHostKeys),
         data_changes,
         connector: Arc::new(crate::test_connection::RealConnector),
