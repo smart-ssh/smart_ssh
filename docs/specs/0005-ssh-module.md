@@ -71,10 +71,16 @@ Antwort, danach gilt die Sitzung als getrennt (Spec 0017). Der Server
 bestätigt oder lehnt die Shell ab; bei einer Ablehnung scheitert das Öffnen
 sofort mit „Shell nicht verfügbar“, ein Schließen des Kanals vor der Antwort
 meldet „Sitzung verloren“. Antwortet der Server nicht innerhalb von
-30 Sekunden, scheitert das Öffnen mit „Zeitüberschreitung“. Dasselbe gilt für
-eine Kommando- und eine SFTP-Anfrage. Ausgabe und Exit-Status, die der Server
-vor seiner Antwort sendet, gehen nicht verloren, sondern kommen nach der
-Bestätigung in der gesendeten Reihenfolge an.
+30 Sekunden, scheitert das Öffnen mit „Zeitüberschreitung“. Das Limit gilt je
+Anfrage (Terminal-Anfrage und Shell-Anfrage zusammen können 60 Sekunden
+dauern) und ebenso für eine Kommando- und eine SFTP-Anfrage; für das Öffnen
+des Dateikanals gilt zusätzlich das engere Limit aus Spec 0057 §10 (10
+Sekunden). Ausgabe und Exit-Status, die der Server vor seiner Antwort einer
+Shell- oder Kommando-Anfrage sendet, gehen nicht verloren, sondern kommen nach
+der Bestätigung in der gesendeten Reihenfolge an; sendet er davor mehr als
+1 MiB (oder mehr als 1024 Meldungen), scheitert die Anfrage mit
+„Kanalfehler“. Bei der SFTP-Anfrage wird solche Ausgabe verworfen, weil ein
+SFTP-Server erst nach dem Init des Clients spricht (ADR 0173).
 
 **4.5 Trennen.** Trennen schließt die Verbindung samt aller Kanäle. Ein Fehler
 dabei lässt die Sitzung trotzdem als beendet gelten.
@@ -208,7 +214,9 @@ verständliche Meldung zeigen kann (Texte und Codes: Spec 0069, Spec 0024):
 
 Je Hop gilt eine Zeitgrenze von 10 Sekunden für Verbindung und Handshake und
 60 Sekunden für die Anmeldung. Um den gesamten Versuch liegt ein
-Sicherheitsnetz, das mit der Zahl der Hops wächst. Das Warten auf eine
+Sicherheitsnetz, das mit der Zahl der Hops wächst. Auf die Antwort des Servers
+auf eine Terminal-, Shell-, Kommando- oder SFTP-Anfrage wartet die Sitzung je
+Anfrage höchstens 30 Sekunden (Abschnitt 4.4). Das Warten auf eine
 Host-Key-Entscheidung zählt nicht dazu und kann nie als „vertraut"
 enden. Scheitert das Lesen von Zugangsdaten in einer Kette, nennt die Meldung den
 betroffenen Hop als `Benutzer@Host:Port`.

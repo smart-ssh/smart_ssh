@@ -13,6 +13,14 @@ use russh::{Channel, ChannelMsg};
 /// request before the call fails with `SshError::Timeout`.
 pub(crate) const REQUEST_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Most bytes of early output kept while waiting for a reply. russh refills
+/// the receive window when data arrives, not when it is consumed, so without
+/// a cap a hostile server could fill client memory until the time limit.
+pub(crate) const EARLY_MAX_BYTES: usize = 1024 * 1024;
+/// Most early messages kept while waiting for a reply (bounds the per-message
+/// overhead of many tiny messages).
+pub(crate) const EARLY_MAX_MESSAGES: usize = 1024;
+
 /// Outcome of waiting for the server's reply to a channel request.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum RequestReply {
@@ -22,6 +30,9 @@ pub(crate) enum RequestReply {
     Closed,
     /// No reply within the time limit.
     TimedOut,
+    /// The server sent more output before its reply than [`EarlyOutput`]
+    /// holds; the request fails closed.
+    Overflow,
 }
 
 /// Source of channel messages for [`wait_for_request_reply`]; a seam so the
@@ -38,16 +49,57 @@ impl ReplySource for Channel<Msg> {
     }
 }
 
+/// Output and exit messages a server sent before its reply, in arrival
+/// order, with a cap on bytes and message count.
+#[derive(Debug)]
+pub(crate) struct EarlyOutput {
+    msgs: VecDeque<ChannelMsg>,
+    bytes: usize,
+    max_bytes: usize,
+    max_msgs: usize,
+}
+
+impl EarlyOutput {
+    pub(crate) fn new() -> Self {
+        Self::with_limits(EARLY_MAX_BYTES, EARLY_MAX_MESSAGES)
+    }
+
+    fn with_limits(max_bytes: usize, max_msgs: usize) -> Self {
+        Self {
+            msgs: VecDeque::new(),
+            bytes: 0,
+            max_bytes,
+            max_msgs,
+        }
+    }
+
+    /// Keeps `msg`; `false` if that would exceed a cap (nothing is kept then).
+    fn push(&mut self, msg: ChannelMsg) -> bool {
+        let len = match &msg {
+            ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => data.len(),
+            _ => 0,
+        };
+        if self.msgs.len() >= self.max_msgs || self.bytes.saturating_add(len) > self.max_bytes {
+            return false;
+        }
+        self.bytes += len;
+        self.msgs.push_back(msg);
+        true
+    }
+}
+
 /// Waits up to `timeout` for `Success`/`Failure` to a request sent with
-/// `want_reply` (`None` = channel gone). Output and exit messages that a
-/// server sends before its reply are returned in arrival order, so the
-/// consumer can replay them once the request was accepted; window
-/// adjustments and the like are dropped.
+/// `want_reply` (`None` = channel gone). With `early`, output and exit
+/// messages that a server sends before its reply are collected in arrival
+/// order, so the consumer can replay them once the request was accepted;
+/// more than the buffer holds ends the wait with `Overflow`. Without `early`
+/// (SFTP subsystem: the server speaks only after the client's INIT) they are
+/// dropped. Window adjustments and the like are always dropped.
 pub(crate) async fn wait_for_request_reply(
     source: &mut impl ReplySource,
     timeout: Duration,
-) -> (RequestReply, VecDeque<ChannelMsg>) {
-    let mut early = VecDeque::new();
+    mut early: Option<&mut EarlyOutput>,
+) -> RequestReply {
     let wait = async {
         loop {
             match source.next_msg().await {
@@ -59,15 +111,20 @@ pub(crate) async fn wait_for_request_reply(
                     | ChannelMsg::ExtendedData { .. }
                     | ChannelMsg::ExitStatus { .. }
                     | ChannelMsg::ExitSignal { .. }),
-                ) => early.push_back(msg),
+                ) => {
+                    if let Some(buf) = early.as_deref_mut() {
+                        if !buf.push(msg) {
+                            return RequestReply::Overflow;
+                        }
+                    }
+                }
                 Some(_) => continue,
             }
         }
     };
-    let reply = tokio::time::timeout(timeout, wait)
+    tokio::time::timeout(timeout, wait)
         .await
-        .unwrap_or(RequestReply::TimedOut);
-    (reply, early)
+        .unwrap_or(RequestReply::TimedOut)
 }
 
 /// A channel whose first messages are the ones that arrived before the
@@ -78,8 +135,11 @@ pub(crate) struct ReplayChannel {
 }
 
 impl ReplayChannel {
-    pub(crate) fn new(channel: Channel<Msg>, early: VecDeque<ChannelMsg>) -> Self {
-        Self { channel, early }
+    pub(crate) fn new(channel: Channel<Msg>, early: EarlyOutput) -> Self {
+        Self {
+            channel,
+            early: early.msgs,
+        }
     }
 
     /// Like `Channel::wait`, but hands out the early messages first.
@@ -90,8 +150,11 @@ impl ReplayChannel {
         }
     }
 
-    /// The channel as a byte stream for the SFTP protocol. The server speaks
-    /// only after the client's INIT, so early messages are dropped here.
+    /// The channel as a byte stream for the SFTP protocol. Early messages are
+    /// dropped here: SFTP is a request/response protocol, so a well-behaved
+    /// server sends nothing before the client's INIT, and replaying output a
+    /// shell or `sftp-server` command printed first would corrupt the packet
+    /// framing. (The SFTP subsystem path does not even collect them.)
     pub(crate) fn into_stream(self) -> russh::ChannelStream<Msg> {
         self.channel.into_stream()
     }
@@ -132,7 +195,14 @@ mod tests {
     }
 
     async fn reply_to(msgs: Vec<Option<ChannelMsg>>) -> (RequestReply, VecDeque<ChannelMsg>) {
-        wait_for_request_reply(&mut Scripted(msgs.into()), REQUEST_REPLY_TIMEOUT).await
+        let mut early = EarlyOutput::new();
+        let r = wait_for_request_reply(
+            &mut Scripted(msgs.into()),
+            REQUEST_REPLY_TIMEOUT,
+            Some(&mut early),
+        )
+        .await;
+        (r, early.msgs)
     }
 
     fn data(b: &[u8]) -> ChannelMsg {
@@ -201,7 +271,55 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn test_no_reply_within_the_limit_times_out() {
-        let (r, _) = wait_for_request_reply(&mut Silent, REQUEST_REPLY_TIMEOUT).await;
+        let r = wait_for_request_reply(&mut Silent, REQUEST_REPLY_TIMEOUT, None).await;
         assert_eq!(r, RequestReply::TimedOut);
+    }
+
+    #[tokio::test]
+    async fn test_early_output_over_the_byte_cap_overflows() {
+        let chunk = vec![b'x'; EARLY_MAX_BYTES / 2];
+        let (r, early) = reply_to(vec![
+            Some(data(&chunk)),
+            Some(data(&chunk)),
+            Some(data(b"y")),
+            Some(ChannelMsg::Success),
+        ])
+        .await;
+        assert_eq!(r, RequestReply::Overflow);
+        assert_eq!(early.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_early_output_over_the_message_cap_overflows() {
+        let mut msgs: Vec<_> = (0..=EARLY_MAX_MESSAGES).map(|_| Some(data(b"."))).collect();
+        msgs.push(Some(ChannelMsg::Success));
+        let (r, early) = reply_to(msgs).await;
+        assert_eq!(r, RequestReply::Overflow);
+        assert_eq!(early.len(), EARLY_MAX_MESSAGES);
+    }
+
+    #[tokio::test]
+    async fn test_early_output_at_the_cap_is_kept() {
+        let mut early = EarlyOutput::with_limits(4, 2);
+        let mut src = Scripted(
+            vec![
+                Some(data(b"ab")),
+                Some(data(b"cd")),
+                Some(ChannelMsg::Success),
+            ]
+            .into(),
+        );
+        let r = wait_for_request_reply(&mut src, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
+        assert_eq!(r, RequestReply::Accepted);
+        assert_eq!(early.msgs.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_without_buffer_early_output_is_dropped_not_overflowing() {
+        let mut msgs: Vec<_> = (0..=EARLY_MAX_MESSAGES).map(|_| Some(data(b"."))).collect();
+        msgs.push(Some(ChannelMsg::Success));
+        let r =
+            wait_for_request_reply(&mut Scripted(msgs.into()), REQUEST_REPLY_TIMEOUT, None).await;
+        assert_eq!(r, RequestReply::Accepted);
     }
 }

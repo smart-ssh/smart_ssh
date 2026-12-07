@@ -174,3 +174,4 @@
 | 0170 | Parent chain check for the data directory override | Accepted | [0170-data-dir-parent-chain-check.md](0170-data-dir-parent-chain-check.md) |
 | 0171 | Provider notices and confirmations: storage, ids and side calls | Accepted | [0171-provider-notices-and-confirmations-decisions.md](0171-provider-notices-and-confirmations-decisions.md) |
 | 0172 | Session capability probes: deliberate decisions | Accepted | [0172-session-capability-probes-decisions.md](0172-session-capability-probes-decisions.md) |
+| 0173 | Early output before a channel request reply: bounded, shell and exec only | Accepted | [0173-bounded-early-output-before-channel-reply.md](0173-bounded-early-output-before-channel-reply.md) |
