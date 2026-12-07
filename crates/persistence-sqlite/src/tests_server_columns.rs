@@ -63,7 +63,7 @@ fn full_server(auth: AuthMethod, group: GroupId, jump: ServerId) -> Server {
         ai_injection_check_enabled: true,
         sftp_server_path: Some("/usr/lib/sftp-server".into()),
         elevation_allowed: true,
-        file_transfer_only: false,
+        file_transfer_only: true,
         start_directory: Some("/srv/app".into()),
         created_at: now - chrono::Duration::days(3),
         updated_at: now,
@@ -151,6 +151,7 @@ async fn update_server_writes_every_editable_column_and_keeps_the_copy_marker() 
     server.ai_injection_check_enabled = false;
     server.post_ingest_policy = PostIngestPolicy::default();
     server.sftp_server_path = None;
+    server.file_transfer_only = false;
     server.start_directory = None;
     server.group_id = None;
     store.create_server(&server).await.unwrap();

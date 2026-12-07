@@ -37,7 +37,9 @@ vi.mock("../api/fileDialog", () => ({
 }));
 
 vi.mock("../settings/riskSettings", () => ({
-  loadRiskClassifierSettings: vi.fn(() => Promise.resolve({ enabled: false, providerId: null })),
+  loadRiskClassifierSettings: vi.fn(() =>
+    Promise.resolve({ enabled: false, providerId: null }),
+  ),
 }));
 
 const SERVER_ID = "11111111-1111-4111-8111-111111111111";
@@ -98,16 +100,26 @@ describe("ServerForm file transfer only switch (issue #1669)", () => {
     expect(box.checked).toBe(false);
     fireEvent.click(box);
     await waitFor(() => expect(box.checked).toBe(true));
-    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "web-02" } });
-    fireEvent.change(screen.getByLabelText(/^Host/), { target: { value: "h.invalid" } });
-    fireEvent.change(screen.getByLabelText(/^Benutzer/), { target: { value: "me" } });
+    fireEvent.change(screen.getByLabelText(/^Name/), {
+      target: { value: "web-02" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
+      target: { value: "h.invalid" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Benutzer/), {
+      target: { value: "me" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Anlegen" }));
     await waitFor(() => expect(createServer).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(createServer).mock.calls[0][0].fileTransferOnly).toBe(true);
+    expect(vi.mocked(createServer).mock.calls[0][0].fileTransferOnly).toBe(
+      true,
+    );
   });
 
   it("loads the stored on state", async () => {
-    vi.mocked(getServer).mockResolvedValue(serverDto({ fileTransferOnly: true }));
+    vi.mocked(getServer).mockResolvedValue(
+      serverDto({ fileTransferOnly: true }),
+    );
     renderForm();
     const box = (await screen.findByLabelText(SWITCH)) as HTMLInputElement;
     await waitFor(() => expect(box.checked).toBe(true));
@@ -116,12 +128,21 @@ describe("ServerForm file transfer only switch (issue #1669)", () => {
   it("saves an existing server with the switch on", async () => {
     vi.mocked(getServer).mockResolvedValue(serverDto());
     renderForm();
-    const box = (await screen.findByLabelText(SWITCH)) as HTMLInputElement;
-    await waitFor(() => expect(box.checked).toBe(false));
-    fireEvent.click(box);
-    await waitFor(() => expect(box.checked).toBe(true));
+    await waitFor(() =>
+      expect((screen.getByLabelText(/^Name/) as HTMLInputElement).value).toBe(
+        "web-01",
+      ),
+    );
+    fireEvent.click(screen.getByLabelText(SWITCH));
+    await waitFor(() =>
+      expect((screen.getByLabelText(SWITCH) as HTMLInputElement).checked).toBe(
+        true,
+      ),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
     await waitFor(() => expect(updateServer).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(updateServer).mock.calls[0][1].fileTransferOnly).toBe(true);
+    expect(vi.mocked(updateServer).mock.calls[0][1].fileTransferOnly).toBe(
+      true,
+    );
   });
 });

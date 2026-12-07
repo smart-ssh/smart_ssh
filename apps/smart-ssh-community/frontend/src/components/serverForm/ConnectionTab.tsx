@@ -197,7 +197,7 @@ export function ConnectionTab({
             )}
           </fieldset>
 
-          {/* "Advanced" is always open: start directory, elevation, SFTP path. */}
+          {/* "Advanced" is always open: start directory, file transfer only, elevation, SFTP path. */}
           <fieldset className="min-w-0 space-y-3 rounded border border-border p-3">
             <legend className="px-1 text-label">{t("serverForm.advanced")}</legend>
             <Field
@@ -220,21 +220,6 @@ export function ConnectionTab({
               <label className="flex items-start gap-2 text-sm text-fg-muted">
                 <input
                   type="checkbox"
-                  checked={elevationAllowed}
-                  aria-describedby={`${idBase}-elevation-allowed-hint`}
-                  onChange={(e) => setElevationAllowed(e.target.checked)}
-                  className="mt-1"
-                />
-                <span>{t("serverForm.elevationAllowedLabel")}</span>
-              </label>
-              <p id={`${idBase}-elevation-allowed-hint`} className="mt-1 text-xs text-fg-subtle">
-                {t("serverForm.elevationAllowedHint")}
-              </p>
-            </div>
-            <div>
-              <label className="flex items-start gap-2 text-sm text-fg-muted">
-                <input
-                  type="checkbox"
                   checked={fileTransferOnly}
                   aria-describedby={`${idBase}-file-transfer-only-hint`}
                   onChange={(e) => setFileTransferOnly(e.target.checked)}
@@ -244,6 +229,21 @@ export function ConnectionTab({
               </label>
               <p id={`${idBase}-file-transfer-only-hint`} className="mt-1 text-xs text-fg-subtle">
                 {t("serverForm.fileTransferOnlyHint")}
+              </p>
+            </div>
+            <div>
+              <label className="flex items-start gap-2 text-sm text-fg-muted">
+                <input
+                  type="checkbox"
+                  checked={elevationAllowed}
+                  aria-describedby={`${idBase}-elevation-allowed-hint`}
+                  onChange={(e) => setElevationAllowed(e.target.checked)}
+                  className="mt-1"
+                />
+                <span>{t("serverForm.elevationAllowedLabel")}</span>
+              </label>
+              <p id={`${idBase}-elevation-allowed-hint`} className="mt-1 text-xs text-fg-subtle">
+                {t("serverForm.elevationAllowedHint")}
               </p>
             </div>
             <Field
