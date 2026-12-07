@@ -20,6 +20,9 @@ struct Progress {
     begun: AtomicBool,
     done: AtomicU64,
     total: Mutex<Option<u64>>,
+    /// Runs once when the operation reports its total, i.e. between reading
+    /// the tree and changing it.
+    on_total: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl OpProgress for Progress {
@@ -38,6 +41,9 @@ impl OpProgress for Progress {
     fn set_files(&self, done: u64, total: Option<u64>) {
         self.done.store(done, Ordering::SeqCst);
         *self.total.lock().unwrap() = total;
+        if let Some(hook) = self.on_total.lock().unwrap().take() {
+            hook();
+        }
     }
     fn add_files_done(&self) {
         self.done.fetch_add(1, Ordering::SeqCst);
@@ -68,6 +74,10 @@ struct TreeSftp {
     link_targets: Arc<Mutex<BTreeMap<String, String>>>,
     /// Issue #1291: every `stat`/`read_link` call, for call-count tests.
     resolve_calls: Arc<Mutex<Vec<String>>>,
+    /// Answers `real_path` (off: "unsupported", like a fake without it).
+    real_path: Arc<AtomicBool>,
+    /// `real_path` answers with a doubled leading and a trailing slash.
+    odd_spelling: Arc<AtomicBool>,
 }
 
 impl TreeSftp {
@@ -114,6 +124,50 @@ impl TreeSftp {
     fn log(&self) -> Vec<String> {
         self.log.lock().unwrap().clone()
     }
+    /// What a server does with `path`: every component that is a link with
+    /// a registered target is replaced by that target; the last one only
+    /// with `follow_last`.
+    fn resolve(&self, path: &str, follow_last: bool) -> String {
+        let targets = self.link_targets.lock().unwrap();
+        let names: Vec<&str> = path.split('/').filter(|n| !n.is_empty()).collect();
+        let mut current = String::new();
+        for (i, name) in names.iter().enumerate() {
+            current = format!("{current}/{name}");
+            if i + 1 < names.len() || follow_last {
+                if let Some(target) = targets.get(&current) {
+                    current = target.clone();
+                }
+            }
+        }
+        if current.is_empty() {
+            "/".to_string()
+        } else {
+            current
+        }
+    }
+    /// Someone with write access inside the tree moves the folder `dir`
+    /// away and puts a link to `target` in its place.
+    fn swap_for_link(&self, dir: &str, target: &str) {
+        let mut nodes = self.nodes.lock().unwrap();
+        let moved: Vec<(String, Node)> = nodes
+            .iter()
+            .filter(|(p, _)| *p == dir || p.starts_with(&format!("{dir}/")))
+            .map(|(p, n)| (p.clone(), n.clone()))
+            .collect();
+        for (p, n) in moved {
+            nodes.remove(&p);
+            nodes.insert(format!("{dir}.old{}", &p[dir.len()..]), n);
+        }
+        let mut link = nodes.get(&format!("{dir}.old")).unwrap().clone();
+        link.is_dir = false;
+        link.is_symlink = true;
+        nodes.insert(dir.to_string(), link);
+        drop(nodes);
+        self.link_targets
+            .lock()
+            .unwrap()
+            .insert(dir.to_string(), target.to_string());
+    }
     fn entry(path: &str, n: &Node) -> RemoteEntry {
         RemoteEntry {
             name: path.rsplit('/').next().unwrap().to_string(),
@@ -137,7 +191,9 @@ impl TreeSftp {
 #[async_trait]
 impl SftpSession for TreeSftp {
     async fn list_dir(&mut self, path: &str) -> Result<Vec<RemoteEntry>, SshError> {
-        let prefix = format!("{}/", path.trim_end_matches('/'));
+        let resolved = self.resolve(path, true);
+        let prefix = format!("{}/", resolved.trim_end_matches('/'));
+        let shown = path.trim_end_matches('/');
         Ok(self
             .nodes
             .lock()
@@ -147,7 +203,7 @@ impl SftpSession for TreeSftp {
                 p.strip_prefix(&prefix)
                     .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
             })
-            .map(|(p, n)| Self::entry(p, n))
+            .map(|(p, n)| Self::entry(&format!("{shown}/{}", &p[prefix.len()..]), n))
             .collect())
     }
     async fn read_file(&mut self, path: &str) -> Result<Vec<u8>, SshError> {
@@ -232,14 +288,30 @@ impl SftpSession for TreeSftp {
             .ok_or_else(|| Self::missing(path))
     }
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
+        let resolved = self.resolve(path, false);
         self.nodes
             .lock()
             .unwrap()
-            .get(path)
+            .get(&resolved)
             .map(|n| Self::entry(path, n))
             .ok_or_else(|| Self::missing(path))
     }
+    async fn real_path(&mut self, path: &str) -> Result<String, SshError> {
+        if !self.real_path.load(Ordering::SeqCst) {
+            return Err(SshError::ChannelError("real_path is not supported".into()));
+        }
+        let resolved = self.resolve(path, true);
+        if self.nodes.lock().unwrap().contains_key(&resolved) {
+            if self.odd_spelling.load(Ordering::SeqCst) {
+                return Ok(format!("/{resolved}/"));
+            }
+            Ok(resolved)
+        } else {
+            Err(Self::missing(path))
+        }
+    }
     async fn remove(&mut self, path: &str) -> Result<(), SshError> {
+        let path = &self.resolve(path, false);
         self.log.lock().unwrap().push(format!("remove {path}"));
         self.nodes
             .lock()
@@ -261,6 +333,7 @@ impl SftpSession for TreeSftp {
         unreachable!()
     }
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
+        let path = &self.resolve(path, false);
         self.log.lock().unwrap().push(format!("remove_dir {path}"));
         self.nodes
             .lock()
@@ -270,6 +343,7 @@ impl SftpSession for TreeSftp {
             .ok_or_else(|| Self::missing(path))
     }
     async fn set_owner(&mut self, path: &str, uid: u32, gid: u32) -> Result<(), SshError> {
+        let path = self.resolve(path, true);
         self.log
             .lock()
             .unwrap()
@@ -277,6 +351,7 @@ impl SftpSession for TreeSftp {
         Ok(())
     }
     async fn set_permissions(&mut self, path: &str, mode: u32) -> Result<(), SshError> {
+        let path = self.resolve(path, true);
         self.log
             .lock()
             .unwrap()
@@ -683,4 +758,232 @@ async fn test_resolve_symlinks_classifies_links_with_one_stat_and_readlink_each(
     assert!(calls
         .iter()
         .all(|c| c.contains("link") || c.contains("dangling")));
+}
+
+/// Tree `/t` with `/t/a`, folder `/t/sub` with `/t/sub/f`, and an outside
+/// folder `/outside` with `/outside/f`; `real_path` answered or not.
+fn swap_tree(real_path: bool) -> TreeSftp {
+    let sftp = TreeSftp::default()
+        .dir("/t")
+        .file("/t/a")
+        .dir("/t/sub")
+        .file("/t/sub/f")
+        .dir("/outside")
+        .file("/outside/f");
+    sftp.real_path.store(real_path, Ordering::SeqCst);
+    sftp
+}
+
+/// Progress that replaces `dir` by a link to `/outside` once the tree is
+/// read and the changes are about to start.
+fn swap_after_reading(sftp: &TreeSftp, dir: &'static str) -> Progress {
+    let op = Progress::default();
+    let tree = sftp.clone();
+    *op.on_total.lock().unwrap() = Some(Box::new(move || tree.swap_for_link(dir, "/outside")));
+    op
+}
+
+fn touches_outside(log: &[String]) -> bool {
+    log.iter().any(|c| c.contains("/outside"))
+}
+
+#[tokio::test]
+async fn test_delete_recursive_stops_when_a_folder_becomes_a_link_meanwhile() {
+    for real_path in [false, true] {
+        let mut sftp = swap_tree(real_path);
+        let op = swap_after_reading(&sftp, "/t/sub");
+        let err = delete_recursive(&mut sftp, "/t", &op).await.unwrap_err();
+        assert!(err.to_string().contains("/t/sub"), "{err}");
+        let log = sftp.log();
+        assert!(!touches_outside(&log), "real_path {real_path}: {log:?}");
+        assert!(sftp.nodes.lock().unwrap().contains_key("/outside/f"));
+    }
+}
+
+#[tokio::test]
+async fn test_chmod_recursive_stops_when_a_folder_becomes_a_link_meanwhile() {
+    for real_path in [false, true] {
+        let mut sftp = swap_tree(real_path);
+        let op = swap_after_reading(&sftp, "/t/sub");
+        chmod_recursive(&mut sftp, "/t", 0o777, true, false, &op)
+            .await
+            .unwrap_err();
+        let log = sftp.log();
+        assert!(!touches_outside(&log), "real_path {real_path}: {log:?}");
+        assert!(log.is_empty(), "stops at the first entry below: {log:?}");
+    }
+}
+
+#[tokio::test]
+async fn test_chown_recursive_stops_when_a_folder_becomes_a_link_meanwhile() {
+    for real_path in [false, true] {
+        let mut sftp = swap_tree(real_path);
+        let op = swap_after_reading(&sftp, "/t/sub");
+        chown_recursive(&mut sftp, "/t", Some(0), Some(0), true, &op)
+            .await
+            .unwrap_err();
+        let log = sftp.log();
+        assert!(!touches_outside(&log), "real_path {real_path}: {log:?}");
+    }
+}
+
+/// A file that is replaced by a link after the tree was read: `SETSTAT`
+/// would follow it, so the change stops instead.
+#[tokio::test]
+async fn test_chmod_and_chown_stop_when_a_file_becomes_a_link_meanwhile() {
+    for real_path in [false, true] {
+        let mut sftp = swap_tree(real_path);
+        let tree = sftp.clone();
+        let op = Progress::default();
+        *op.on_total.lock().unwrap() = Some(Box::new(move || {
+            tree.swap_for_link("/t/sub/f", "/outside/f")
+        }));
+        chmod_recursive(&mut sftp, "/t", 0o777, true, false, &op)
+            .await
+            .unwrap_err();
+        assert!(!touches_outside(&sftp.log()), "{:?}", sftp.log());
+
+        let mut sftp = swap_tree(real_path);
+        let tree = sftp.clone();
+        let op = Progress::default();
+        *op.on_total.lock().unwrap() = Some(Box::new(move || {
+            tree.swap_for_link("/t/sub/f", "/outside/f")
+        }));
+        chown_recursive(&mut sftp, "/t", Some(0), None, true, &op)
+            .await
+            .unwrap_err();
+        assert!(!touches_outside(&sftp.log()), "{:?}", sftp.log());
+    }
+}
+
+/// Without any change during the run, both ways of checking let the
+/// operations through unchanged.
+#[tokio::test]
+async fn test_recursive_operations_unchanged_without_a_swap() {
+    for real_path in [false, true] {
+        let mut sftp = swap_tree(real_path);
+        assert_eq!(
+            chmod_recursive(&mut sftp, "/t", 0o700, true, false, &Progress::default())
+                .await
+                .unwrap(),
+            Some(4)
+        );
+        assert_eq!(
+            chown_recursive(
+                &mut sftp,
+                "/t",
+                Some(0),
+                Some(0),
+                true,
+                &Progress::default()
+            )
+            .await
+            .unwrap(),
+            Some(4)
+        );
+        delete_recursive(&mut sftp, "/t", &Progress::default())
+            .await
+            .unwrap();
+        let paths: Vec<String> = sftp.nodes.lock().unwrap().keys().cloned().collect();
+        assert_eq!(
+            paths,
+            vec!["/outside".to_string(), "/outside/f".to_string()]
+        );
+        assert!(!touches_outside(&sftp.log()), "{:?}", sftp.log());
+    }
+}
+
+/// Links that are part of the tree from the start (to a folder outside, to a
+/// file outside, to a folder inside) do not stop the operations: delete
+/// removes only the links, chmod/chown skip them, nothing outside changes.
+/// Also when the server spells canonical paths differently.
+#[tokio::test]
+async fn test_ordinary_links_inside_the_tree_do_not_stop_the_operations() {
+    for (real_path, odd_spelling) in [(false, false), (true, false), (true, true)] {
+        let mut sftp = swap_tree(real_path)
+            .link("/t/ldir", "/outside")
+            .link("/t/lfile", "/outside/f")
+            .link("/t/sub/inner", "/t/sub");
+        sftp.odd_spelling.store(odd_spelling, Ordering::SeqCst);
+        let mode = format!("real_path {real_path}, odd {odd_spelling}");
+        assert_eq!(
+            chmod_recursive(&mut sftp, "/t", 0o700, true, false, &Progress::default())
+                .await
+                .unwrap(),
+            Some(4),
+            "{mode}"
+        );
+        assert_eq!(
+            chown_recursive(
+                &mut sftp,
+                "/t",
+                Some(0),
+                Some(0),
+                true,
+                &Progress::default()
+            )
+            .await
+            .unwrap(),
+            Some(4),
+            "{mode}"
+        );
+        delete_recursive(&mut sftp, "/t", &Progress::default())
+            .await
+            .unwrap();
+        let paths: Vec<String> = sftp.nodes.lock().unwrap().keys().cloned().collect();
+        assert_eq!(
+            paths,
+            vec!["/outside".to_string(), "/outside/f".to_string()],
+            "{mode}"
+        );
+        assert!(!touches_outside(&sftp.log()), "{mode}: {:?}", sftp.log());
+    }
+}
+
+/// A folder two levels above the changed entry that becomes a link stops
+/// chmod/chown too, even where the outside tree has the same names below.
+#[tokio::test]
+async fn test_a_folder_replaced_further_up_stops_the_changes() {
+    for real_path in [false, true] {
+        let tree = || {
+            let sftp = TreeSftp::default()
+                .dir("/t")
+                .dir("/t/sub")
+                .dir("/t/sub/x")
+                .file("/t/sub/x/f")
+                .dir("/outside")
+                .dir("/outside/x")
+                .file("/outside/x/f");
+            sftp.real_path.store(real_path, Ordering::SeqCst);
+            sftp
+        };
+        let mut sftp = tree();
+        let op = swap_after_reading(&sftp, "/t/sub");
+        chmod_recursive(&mut sftp, "/t", 0o777, true, false, &op)
+            .await
+            .unwrap_err();
+        assert!(
+            sftp.log().is_empty(),
+            "real_path {real_path}: {:?}",
+            sftp.log()
+        );
+
+        let mut sftp = tree();
+        let op = swap_after_reading(&sftp, "/t/sub");
+        chown_recursive(&mut sftp, "/t", Some(0), None, true, &op)
+            .await
+            .unwrap_err();
+        assert!(
+            sftp.log().is_empty(),
+            "real_path {real_path}: {:?}",
+            sftp.log()
+        );
+    }
+}
+
+#[test]
+fn test_normalized_drops_repeated_and_trailing_slashes() {
+    assert_eq!(normalized("//t//sub/"), "/t/sub");
+    assert_eq!(normalized("/"), "/");
+    assert_eq!(normalized("/t/sub"), "/t/sub");
 }

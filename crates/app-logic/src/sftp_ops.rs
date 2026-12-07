@@ -32,6 +32,119 @@ pub trait DirLister: Send {
     async fn list_dir(&mut self, path: &str) -> CommandResult<Vec<RemoteEntry>>;
 }
 
+/// Spec 0054, part 3: keeps a recursive delete/chmod/chown inside the
+/// selected folder while the tree changes under it. Paths are resolved by
+/// the server on every call, so a folder that is replaced by a symbolic link
+/// after it was read would lead the next call on a path below it elsewhere.
+/// Right before each call on a path, [`InsideRoot::check`] confirms that the
+/// path still resolves to the same place below the root: by the server's
+/// link-resolving canonical path against the root's, or, where the server
+/// does not answer that or the answers differ, by `lstat` of every
+/// component below the root. One round trip between check and call stays
+/// open; path-based SFTP offers nothing to close it.
+///
+/// The root itself is taken as the user selected it: it was `lstat`ed as a
+/// folder right before, and replacing it needs write access above it.
+struct InsideRoot {
+    root: String,
+    canonical_root: Option<String>,
+}
+
+impl InsideRoot {
+    async fn new(sftp: &mut dyn SftpSession, root: &str) -> Self {
+        Self {
+            root: root.to_string(),
+            canonical_root: sftp.real_path(root).await.ok(),
+        }
+    }
+
+    /// `rel` (names below the root joined with `/`, empty for the root
+    /// itself) appended to `base`.
+    fn join(base: &str, rel: &str) -> String {
+        if rel.is_empty() {
+            return base.to_string();
+        }
+        format!("{}/{rel}", base.trim_end_matches('/'))
+    }
+
+    /// `rel` of the entry `name` inside the folder at `rel`.
+    fn child(rel: &str, name: &str) -> String {
+        if rel.is_empty() {
+            name.to_string()
+        } else {
+            format!("{rel}/{name}")
+        }
+    }
+
+    /// `Ok` when `path` (found at `rel` below the root) still resolves to
+    /// `rel` below the root without passing a symbolic link. With
+    /// `follows_last`, the last component must not be a link either (the
+    /// call acts on what it points to, like `SETSTAT` or a listing).
+    async fn check(
+        &self,
+        sftp: &mut dyn SftpSession,
+        path: &str,
+        rel: &str,
+        follows_last: bool,
+    ) -> Result<(), SshError> {
+        let (checked_path, checked_rel) = if follows_last {
+            (path.to_string(), rel)
+        } else {
+            let parent_rel = rel.rsplit_once('/').map_or("", |(parent, _)| parent);
+            (Self::join(&self.root, parent_rel), parent_rel)
+        };
+        if let Some(canonical_root) = &self.canonical_root {
+            if let Ok(real) = sftp.real_path(&checked_path).await {
+                if normalized(&real) == normalized(&Self::join(canonical_root, checked_rel)) {
+                    return Ok(());
+                }
+            }
+        }
+        // Without a matching canonical path (none, or written differently):
+        // every component from the root down must still be a folder and no
+        // link; with `follows_last`, the entry itself must at least be no
+        // link. This decides on its own, the canonical path only saves the
+        // round trips.
+        let names: Vec<&str> = checked_rel.split('/').filter(|n| !n.is_empty()).collect();
+        let mut current = self.root.clone();
+        let root = sftp.lstat(&current).await?;
+        if root.is_symlink || !root.is_dir {
+            return Err(Self::changed(path));
+        }
+        for (i, name) in names.iter().enumerate() {
+            current = Self::join(&current, name);
+            let entry = sftp.lstat(&current).await?;
+            let is_entry_itself = follows_last && i + 1 == names.len();
+            if entry.is_symlink || (!entry.is_dir && !is_entry_itself) {
+                return Err(Self::changed(path));
+            }
+        }
+        Ok(())
+    }
+
+    fn changed(path: &str) -> SshError {
+        SshError::ChannelError(format!(
+            "{path} no longer leads to the same place inside the selected folder (a folder \
+             on its way was replaced, e.g. by a link); the operation stopped there"
+        ))
+    }
+}
+
+/// `path` with repeated and trailing slashes dropped (the root `/` stays),
+/// so two spellings of the same canonical path compare equal.
+fn normalized(path: &str) -> String {
+    let joined = path
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("/");
+    if path.starts_with('/') {
+        format!("/{joined}")
+    } else {
+        joined
+    }
+}
+
 /// Collects all directory paths under `root` (including `root`) and counts
 /// the files. Directories are in discovery order (a directory appears after
 /// its parent), so reversing gives a bottom-up order.
@@ -91,7 +204,9 @@ pub async fn walk_tree(
 /// Recursive delete. `lstat` instead of `stat`: `stat` follows symlinks, so a
 /// symlink to a directory (`/var/www/current -> /etc`) would be taken for a
 /// folder and the tree behind it deleted. `lstat` reports the link itself,
-/// which is then only removed, never entered.
+/// which is then only removed, never entered. Every listing and removal is
+/// preceded by an [`InsideRoot`] check, so a folder replaced by a link while
+/// the delete runs stops it instead of leading it outside the tree.
 ///
 /// `Ok(None)` = stopped by the user; checked before each entry, what was
 /// already deleted stays deleted.
@@ -110,29 +225,50 @@ pub async fn delete_recursive(
     }
 
     op.begin_entries();
-    let (dirs, file_count) = walk_dirs_and_count_files(sftp, path).await?;
+    let inside = InsideRoot::new(sftp, path).await;
+    // Folders as `(path, path relative to the root)`, a folder after its
+    // parent; files are only counted here (the preview needs the counts)
+    // and listed again per folder below.
+    let mut dirs = vec![(path.to_string(), String::new())];
+    let mut file_count = 0u64;
+    let mut next = 0;
+    while next < dirs.len() {
+        let (dir, rel) = dirs[next].clone();
+        next += 1;
+        inside.check(sftp, &dir, &rel, true).await?;
+        for entry in sftp.list_dir(&dir).await? {
+            if entry.is_dir {
+                let child_rel = InsideRoot::child(&rel, &entry.name);
+                dirs.push((entry.path, child_rel));
+            } else {
+                file_count += 1;
+            }
+        }
+    }
     op.set_files(0, Some(dirs.len() as u64 + file_count));
-    // Walk the tree a second time for the files instead of keeping all
-    // their paths from the first walk (the preview only needs the counts).
-    for dir in &dirs {
+    for (dir, rel) in &dirs {
         if op.is_user_stopped() {
             return Ok(None);
         }
+        inside.check(sftp, dir, rel, true).await?;
         let entries = sftp.list_dir(dir).await?;
         for entry in entries {
             if !entry.is_dir {
                 if op.is_user_stopped() {
                     return Ok(None);
                 }
+                let entry_rel = InsideRoot::child(rel, &entry.name);
+                inside.check(sftp, &entry.path, &entry_rel, false).await?;
                 sftp.remove(&entry.path).await?;
                 op.add_files_done();
             }
         }
     }
-    for dir in dirs.into_iter().rev() {
+    for (dir, rel) in dirs.into_iter().rev() {
         if op.is_user_stopped() {
             return Ok(None);
         }
+        inside.check(sftp, &dir, &rel, false).await?;
         sftp.remove_dir(&dir).await?;
         op.add_files_done();
     }
@@ -162,7 +298,9 @@ pub fn recursive_entry_mode(entry: &RemoteEntry, mode: u32, apply_special_bits: 
 /// Core of `sftp_chmod`. Returns the number of changed entries; `Ok(None)`
 /// = stopped by the user. Entries that are symlinks are skipped below the
 /// root: SFTP `SETSTAT` follows links, so the mode would land on the link's
-/// target outside the tree.
+/// target outside the tree. Each listing and each change is preceded by an
+/// [`InsideRoot`] check (an entry that became a link meanwhile, or a folder
+/// on its way, stops the operation).
 pub async fn chmod_recursive(
     sftp: &mut dyn SftpSession,
     path: &str,
@@ -186,26 +324,31 @@ pub async fn chmod_recursive(
     // afterwards: a folder that already lost the owner's execute bit could
     // not be listed any more when its turn comes.
     op.begin_entries();
+    let inside = InsideRoot::new(sftp, path).await;
     let mut all_paths = vec![(
         path.to_string(),
+        String::new(),
         recursive_entry_mode(&root_entry, mode, apply_special_bits),
     )];
-    let mut queue = vec![path.to_string()];
-    while let Some(dir) = queue.pop() {
+    let mut queue = vec![(path.to_string(), String::new())];
+    while let Some((dir, rel)) = queue.pop() {
         if op.is_user_stopped() {
             return Ok(None);
         }
+        inside.check(sftp, &dir, &rel, true).await?;
         let entries = sftp.list_dir(&dir).await?;
         for entry in entries {
             if entry.is_symlink {
                 continue;
             }
+            let entry_rel = InsideRoot::child(&rel, &entry.name);
             all_paths.push((
                 entry.path.clone(),
+                entry_rel.clone(),
                 recursive_entry_mode(&entry, mode, apply_special_bits),
             ));
             if entry.is_dir {
-                queue.push(entry.path);
+                queue.push((entry.path, entry_rel));
             }
         }
     }
@@ -213,10 +356,12 @@ pub async fn chmod_recursive(
     // below it can be resolved any more.
     let count = all_paths.len() as u64;
     op.set_files(0, Some(count));
-    for (entry_path, entry_mode) in all_paths.into_iter().rev() {
+    for (entry_path, entry_rel, entry_mode) in all_paths.into_iter().rev() {
         if op.is_user_stopped() {
             return Ok(None);
         }
+        // `SETSTAT` follows links, also in the last component.
+        inside.check(sftp, &entry_path, &entry_rel, true).await?;
         sftp.set_permissions(&entry_path, entry_mode).await?;
         op.add_files_done();
     }
@@ -294,8 +439,9 @@ pub fn chown_target(
 }
 
 /// Core of `sftp_chown`; mirrors `chmod_recursive` (read the whole tree
-/// first, then change deepest-first). Entries that are symlinks are skipped
-/// below the root so a link can never lead the change outside the tree.
+/// first, then change deepest-first, each step checked by [`InsideRoot`]).
+/// Entries that are symlinks are skipped below the root so a link can never
+/// lead the change outside the tree.
 /// Returns the number of changed entries.
 pub async fn chown_recursive(
     sftp: &mut dyn SftpSession,
@@ -316,28 +462,41 @@ pub async fn chown_recursive(
         return Ok(Some(1));
     }
     op.begin_entries();
-    let mut targets = vec![(path.to_string(), chown_target(&root_entry, uid, gid)?)];
-    let mut queue = vec![path.to_string()];
-    while let Some(dir) = queue.pop() {
+    let inside = InsideRoot::new(sftp, path).await;
+    let mut targets = vec![(
+        path.to_string(),
+        String::new(),
+        chown_target(&root_entry, uid, gid)?,
+    )];
+    let mut queue = vec![(path.to_string(), String::new())];
+    while let Some((dir, rel)) = queue.pop() {
         if op.is_user_stopped() {
             return Ok(None);
         }
+        inside.check(sftp, &dir, &rel, true).await?;
         for entry in sftp.list_dir(&dir).await? {
             if entry.is_symlink {
                 continue;
             }
-            targets.push((entry.path.clone(), chown_target(&entry, uid, gid)?));
+            let entry_rel = InsideRoot::child(&rel, &entry.name);
+            targets.push((
+                entry.path.clone(),
+                entry_rel.clone(),
+                chown_target(&entry, uid, gid)?,
+            ));
             if entry.is_dir {
-                queue.push(entry.path);
+                queue.push((entry.path, entry_rel));
             }
         }
     }
     let count = targets.len() as u64;
     op.set_files(0, Some(count));
-    for (entry_path, (u, g)) in targets.into_iter().rev() {
+    for (entry_path, entry_rel, (u, g)) in targets.into_iter().rev() {
         if op.is_user_stopped() {
             return Ok(None);
         }
+        // `SETSTAT` follows links, also in the last component.
+        inside.check(sftp, &entry_path, &entry_rel, true).await?;
         sftp.set_owner(&entry_path, u, g).await?;
         op.add_files_done();
     }

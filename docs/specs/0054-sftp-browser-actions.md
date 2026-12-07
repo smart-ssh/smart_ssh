@@ -160,6 +160,19 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   der Dialog vorab, wie viele Dateien und Ordner gelöscht werden (Vorschau
   wie beim zweistufigen Löschen eines Servers). Ordner werden von unten nach
   oben geleert und entfernt.
+- **Baum ändert sich während der Aktion:** Rekursives Löschen, chmod und chown
+  bleiben im gewählten Ordner, auch wenn sich der Baum ändert, während sie
+  laufen. Vor jedem Auflisten und jeder Änderung prüft die App, dass der Pfad
+  noch an dieselbe Stelle unterhalb des gewählten Ordners führt und keiner der
+  Ordner auf dem Weg (bei chmod/chown auch der Eintrag selbst) inzwischen ein
+  Link ist. Ist das nicht mehr so, bricht die Aktion an dieser Stelle mit
+  einer Meldung ab, die den Pfad nennt; schon Gelöschtes bzw. Geändertes
+  bleibt. Das gilt im normalen und im erhöhten Modus. Die Prüfung engt das
+  Fenster ein, schließt es aber nicht: Zwischen Prüfung und Auflisten bzw.
+  Änderung liegt je ein Round-Trip, und SFTP v3 kennt keine Operation, die
+  beides ohne Folgen von Links in einem Schritt erledigt. Wer in genau dieser
+  Zeit einen Ordner im Baum austauscht, kann die Aktion noch einen Schritt
+  weit außerhalb wirken lassen (Threat Model, Abschnitt 6).
 - **Fortschritt und Abbruch bei Ordnern:** Das rekursive Löschen eines Ordners
   und das rekursive Ändern von Rechten erscheinen als Zeile in derselben Liste
   wie die Übertragungen („Löschen: /tmp/gross“ bzw. „Rechte ändern: …“) mit
