@@ -76,7 +76,8 @@ async fn refuse_missing_capability(ctx: &ProposeCtx<'_>, action: &AiAction) -> O
 ///
 /// `earlier_rejection` (Spec 0068, Teil 4, Review-Fund): gemeinsam für alle
 /// Aktionen EINER KI-Antwort. Wird hier gesetzt, sobald eine Aktion
-/// blockiert (`Deny`) oder vom Nutzer abgelehnt wird; ist es gesetzt, wird
+/// blockiert (`Deny`), wegen fehlender Server-Fähigkeit (Capability)
+/// abgewiesen oder vom Nutzer abgelehnt wird; ist es gesetzt, wird
 /// jede weitere Aktion derselben Antwort von `AutoExec` auf `Confirm`
 /// eskaliert — sie kann inhaltlich auf der abgelehnten aufbauen.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]

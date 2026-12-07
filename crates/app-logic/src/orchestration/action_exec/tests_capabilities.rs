@@ -256,6 +256,9 @@ async fn test_write_without_exec_does_not_try_sudo_after_permission_denied() {
         error.1["code"],
         ssh_manager_core::ssh::SshError::SftpPermissionDenied(String::new()).code()
     );
+    let text = error.1.to_string();
+    assert!(!text.contains("kein Sudo-Passwort"), "{text}");
+    assert!(text.contains("Befehlsausführung"), "{text}");
     assert_eq!(
         sftp.file_content("/etc/nginx/nginx.conf"),
         Some(b"old".to_vec())
