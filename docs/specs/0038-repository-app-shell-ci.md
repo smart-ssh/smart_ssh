@@ -408,6 +408,8 @@ Nach Themen:
 - **KI-Anbieterarten:** `AiProviderKind`, `AiProviderBuildInput`,
   `AiProviderBuildPurpose`, `AiProviderKindTestOutcome`,
   `AiProviderKindTestFuture`, `AiProviderKindRegistry`.
+- **Geheimnisse:** `SecretString`, `ExposeSecret` (Re-Export von `secrecy`; der
+  Typ von `AiProviderBuildInput::credential`).
 - **KI-Nutzung:** `AiUsageObserver`, `AiUsagePurpose`, `AiUsageRecord`.
 - **Aktivität:** `ActivityObserver`, `ActivityEvent`, `ActivityEventKind`,
   `ActivityDecisionOutcome`, `ActivitySessionKind`, `ActivitySource`,

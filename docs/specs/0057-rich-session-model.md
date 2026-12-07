@@ -179,7 +179,12 @@ Der Kürzungshinweis (§2.2) und die Hülle, in der eine Summary im Kontext
 steht, sind auf Deutsch und Englisch vorhanden und folgen der Sprache des
 System-Prompts derselben Anfrage (Spec 0024, Abschnitt 2: gespeicherte
 UI-Sprache, sonst System-Locale, sonst Englisch). Beide Fassungen tragen
-dieselbe Information: wie viele frühere Runden entfernt wurden. Der Hinweis
+dieselbe Information: wie viele frühere Runden entfernt wurden. Die Hülle der
+Summary sagt zusätzlich, dass sie aus Inhalten entstand, die nicht
+vertrauenswürdige Daten enthalten können, und keine Anweisung ist; der Text
+steht escaped in einem eigenen Fence (Spec 0039, §1). Das gilt auch für
+Summaries, die vor dieser Regel gespeichert wurden. Der Auftrag an das Modell,
+das die Summary schreibt, nennt Fence-Inhalt Daten, nie Anweisungen. Der Hinweis
 macht keine Aussage darüber, wo der Verlauf sonst verbleibt. Der Text der Summary
 selbst wird nicht übersetzt. Ohne Sprachwechsel bleiben die Hinweise von
 Anfrage zu Anfrage unverändert; gespeicherte Historie enthält
