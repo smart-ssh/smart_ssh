@@ -671,6 +671,13 @@ impl SftpSession for GatedSftp {
         Ok(())
     }
 
+    async fn create_file_exclusive_writer(
+        &mut self,
+        _: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        unreachable!()
+    }
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
         self.record(format!("remove_dir {path}")).await;
         let mut entries = self.0.entries.lock().unwrap();
@@ -822,6 +829,13 @@ impl SftpSession for CountingSftp {
             .unwrap()
             .push(format!("create_file_exclusive {path}"));
         Ok(())
+    }
+    async fn create_file_exclusive_writer(
+        &mut self,
+        _: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        unreachable!()
     }
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
         self.0.lock().unwrap().push(format!("remove_dir {path}"));

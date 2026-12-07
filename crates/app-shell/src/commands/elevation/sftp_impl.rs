@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 
 use ssh_manager_core::ssh::{
-    ChunkControl, ChunkSource, RemoteEntry, SftpSession, SshError, TransferEnd,
+    ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpSession, SshError, TransferEnd,
 };
 
 use super::BrowserSftp;
@@ -132,6 +132,18 @@ impl SftpSession for BrowserSftp<'_> {
             .sftp()
             .create_file_exclusive(path)
             .await
+    }
+
+    /// The writer would outlive the per-operation revocation check and
+    /// elevation lock of this wrapper, so it is not offered here; the file
+    /// browser never needs it (only the AI write backup does).
+    async fn create_file_exclusive_writer(
+        &mut self,
+        _path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        Err(SshError::ChannelError(
+            "create_file_exclusive_writer is not supported here".into(),
+        ))
     }
 
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {

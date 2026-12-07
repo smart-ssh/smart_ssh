@@ -1427,7 +1427,7 @@ async fn test_backup_failing_on_a_later_chunk_removes_the_partial_backup() {
     );
     let calls = sftp.calls();
     assert!(
-        calls.iter().any(|c| c.starts_with("write_range ")),
+        calls.iter().any(|c| c.starts_with("exclusive_write ")),
         "first chunk was written: {calls:?}"
     );
     assert!(
@@ -1514,7 +1514,7 @@ async fn test_backup_of_a_file_larger_than_one_reported_chunk_fails_and_removes_
     run_confirmed_write(&sftp, path).await;
     let calls = sftp.calls();
     assert!(
-        calls.iter().any(|c| c.starts_with("write_range ")),
+        calls.iter().any(|c| c.starts_with("exclusive_write ")),
         "the chunk was copied: {calls:?}"
     );
     assert!(
