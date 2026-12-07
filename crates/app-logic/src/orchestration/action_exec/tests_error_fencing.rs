@@ -201,15 +201,19 @@ async fn test_sudo_write_fallback_error_is_fenced() {
         .await;
     let emitter = TestEmitter::default();
     let confirmations = ConfirmationRegistry::new();
+    let profile_store = InMemoryProfileStore::default();
 
     let turn = crate::orchestration::run_chat_turn(
         &session,
         Uuid::new_v4(),
         &emitter,
-        &InMemoryProfileStore::default(),
+        &profile_store,
         &confirmations,
     );
-    tokio::join!(turn, approve_first_proposed_action(&emitter, &confirmations));
+    tokio::join!(
+        turn,
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
 
     let text = error_entry(&session).await;
     assert!(text.contains("(auch mit Sudo-Rechten)"), "{text}");
