@@ -528,19 +528,32 @@ async fn write_via_sftp_with_backup(
 /// Exit-Code als Kommando-Ergebnis zurückgibt) braucht dieser interne
 /// Aufbauschritt ein hartes Erfolg/Fehlschlag-Signal.
 async fn execute_privileged(
+    approval: &ApprovedFileWrite,
+    session: &Session,
+    command: &str,
+    password: &secrecy::SecretString,
+) -> Result<(), SshError> {
+    let output = run_privileged(approval, session, command, password).await?;
+    privileged_exit_result(&output)
+}
+
+/// Runs `command` like [`execute_privileged`] but returns the raw output, for
+/// callers that must tell failure causes apart.
+async fn run_privileged(
     // Proof that a confirmed `WriteRemoteFile` action leads here.
     _approval: &ApprovedFileWrite,
     session: &Session,
     command: &str,
     password: &secrecy::SecretString,
-) -> Result<(), SshError> {
+) -> Result<CommandOutput, SshError> {
     use secrecy::ExposeSecret;
     let mut stdin = password.expose_secret().as_bytes().to_vec();
     stdin.push(b'\n');
-    let output = {
-        let mut transport = session.transport.lock().await;
-        transport.execute_with_stdin(command, &stdin).await?
-    };
+    let mut transport = session.transport.lock().await;
+    transport.execute_with_stdin(command, &stdin).await
+}
+
+fn privileged_exit_result(output: &CommandOutput) -> Result<(), SshError> {
     if output.exit_code == Some(0) {
         Ok(())
     } else {
@@ -552,6 +565,40 @@ async fn execute_privileged(
     }
 }
 
+/// Exit status a POSIX shell reports for a child killed by `SIGXFSZ`
+/// (128 + 25), which is what `RLIMIT_FSIZE` raises when `cp` writes past it.
+const EXIT_FILE_SIZE_LIMIT: i32 = 153;
+
+/// Bytes per block of the shell's `ulimit -f`. POSIX (and `dash`, and `bash`
+/// in POSIX mode, which is how `sh` runs it) counts 512-byte blocks; a shell
+/// counting 1024 bytes only makes the limit looser, never tighter.
+const ULIMIT_BLOCK_BYTES: u64 = 512;
+
+/// The privileged `cp -p` of `path` to `tmp`. With a known `old_size` it runs
+/// under `ulimit -f` of `old_size` plus one probe byte (rounded up to whole
+/// blocks), so a file that grew or is endless cannot fill the disk. Paths are
+/// passed as quoted positional arguments of `sh -c`; the password stays on
+/// stdin. Without a size nothing bounds the copy and the command is plain
+/// `cp -p`.
+fn privileged_copy_command(path: &str, tmp: &str, old_size: Option<u64>) -> String {
+    let (path, tmp) = (shell_single_quote(path), shell_single_quote(tmp));
+    match old_size {
+        Some(size) => {
+            let blocks = size.saturating_add(1).div_ceil(ULIMIT_BLOCK_BYTES);
+            format!("sudo -S sh -c 'ulimit -f {blocks} && cp -p \"$1\" \"$2\"' sh {path} {tmp}")
+        }
+        None => format!("sudo -S cp -p {path} {tmp}"),
+    }
+}
+
+/// `true` if the failed privileged copy hit the file-size limit.
+fn hit_file_size_limit(output: &CommandOutput) -> bool {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    output.exit_code == Some(EXIT_FILE_SIZE_LIMIT)
+        || stderr.contains("File too large")
+        || stderr.contains("File size limit exceeded")
+}
+
 /// Copies `path` to `backup` as root without ever overwriting or writing
 /// through whatever already sits at the backup name: `cp -p` to a random
 /// sibling name, then a hard link (`ln -nT`, no `-f`) from the sibling to
@@ -560,6 +607,8 @@ async fn execute_privileged(
 /// directory, and `-T` treats an existing real directory as the target itself
 /// (so the link fails instead of being created inside it). The sibling is
 /// removed whether or not the copy or the link succeeded; the first error wins.
+/// The copy is bounded by `old_size` (see [`privileged_copy_command`]); hitting
+/// that bound fails with `SftpBackupSizeMismatch`.
 /// Needs a server whose `ln` supports `-T` and a file system that allows hard
 /// links; otherwise the backup, and with it the write, fails.
 async fn copy_to_backup_via_sudo(
@@ -567,15 +616,22 @@ async fn copy_to_backup_via_sudo(
     session: &Session,
     path: &str,
     backup: &str,
+    old_size: Option<u64>,
     password: &secrecy::SecretString,
 ) -> Result<(), SshError> {
     let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
-    let cp_cmd = format!(
-        "sudo -S cp -p {} {}",
-        shell_single_quote(path),
-        shell_single_quote(&tmp)
-    );
-    let copied = execute_privileged(approval, session, &cp_cmd, password).await;
+    let cp_cmd = privileged_copy_command(path, &tmp, old_size);
+    let copied = match run_privileged(approval, session, &cp_cmd, password).await {
+        Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output) => {
+            Err(SshError::SftpBackupSizeMismatch(format!(
+                "'{path}' is larger than its reported size (a special file such as one \
+                 under /proc, or a file that is still growing); backup aborted, \
+                 the file was not changed"
+            )))
+        }
+        Ok(output) => privileged_exit_result(&output),
+        Err(e) => Err(e),
+    };
     let linked = if copied.is_ok() {
         let ln_cmd = format!(
             "sudo -S ln -nT {} {}",
@@ -618,7 +674,8 @@ async fn write_via_sudo_fallback(
 
     // "Before" hash: only when the old content is readable over SFTP (e.g. a
     // 0644 root file); `None` when the read is denied or fails. A file larger
-    // than its `stat` size aborts before `cp`, so no unbounded copy is made.
+    // than its `stat` size aborts before `cp`; the copy itself is bounded by
+    // `old_size` as well, for files that are unreadable here or grow later.
     let mut sha256_before = None;
     if existed {
         let mut guard = session.lock_sftp().await;
@@ -638,7 +695,7 @@ async fn write_via_sudo_fallback(
     }
 
     if let Some(backup) = &backup_path {
-        copy_to_backup_via_sudo(approval, session, path, backup, password).await?;
+        copy_to_backup_via_sudo(approval, session, path, backup, old_size, password).await?;
     }
 
     // `install -m` statt `mv`, um Rechte/Eigentümer des Ziels in einem
@@ -977,5 +1034,60 @@ mod backup_tests {
         assert!(sftp
             .calls()
             .contains(&"create_file_exclusive /h/e.smartssh-backup-1".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod privileged_copy_tests {
+    use super::*;
+
+    /// Issue #1781: the limit is `old_size` plus one probe byte in whole
+    /// blocks; both paths are single-quoted positional arguments.
+    #[test]
+    fn test_privileged_copy_command_has_limit_and_quotes_paths() {
+        let cmd = privileged_copy_command("/etc/it's a file", "/etc/it's a file.bak.1", Some(512));
+        assert_eq!(
+            cmd,
+            "sudo -S sh -c 'ulimit -f 2 && cp -p \"$1\" \"$2\"' sh \
+             '/etc/it'\\''s a file' '/etc/it'\\''s a file.bak.1'"
+        );
+        assert!(privileged_copy_command("/f", "/t", Some(0)).contains("ulimit -f 1 &&"));
+        assert!(privileged_copy_command("/f", "/t", Some(511)).contains("ulimit -f 1 &&"));
+    }
+
+    /// Issue #1781: without a known size the command stays a plain `cp -p`.
+    #[test]
+    fn test_privileged_copy_command_without_size_is_unbounded() {
+        assert_eq!(
+            privileged_copy_command("/f", "/t", None),
+            "sudo -S cp -p '/f' '/t'"
+        );
+    }
+
+    /// Issue #1781: run the real shell command (minus `sudo -S`) against an
+    /// endless source: the copy stops at the limit and is recognised as such.
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_copy_command_stops_an_endless_source_in_a_real_shell() {
+        let dir = std::env::temp_dir().join(format!("smartssh-1781-{}", Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let dst = dir.join("copy");
+        let cmd = privileged_copy_command("/dev/zero", dst.to_str().unwrap(), Some(0));
+        let output = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(cmd.strip_prefix("sudo -S ").unwrap())
+            .output()
+            .unwrap();
+        let size = std::fs::metadata(&dst).map(|m| m.len()).unwrap_or(0);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let out = CommandOutput {
+            stdout: output.stdout,
+            stderr: output.stderr,
+            exit_code: output.status.code(),
+            truncated: false,
+        };
+        assert!(out.exit_code != Some(0), "{out:?}");
+        assert!(hit_file_size_limit(&out), "{out:?}");
+        assert!(size <= 1024, "copy not bounded: {size}");
     }
 }

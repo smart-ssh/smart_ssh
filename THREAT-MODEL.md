@@ -86,7 +86,12 @@ the proposed command or path text as is**, without redaction
   stdin. The command text that reaches the result, log and AI context
   contains `-S` but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
-  masked ([`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
+  masked. The privileged backup copy of the sudo write fallback runs as
+  `sudo -S sh -c 'ulimit -f <blocks> && cp -p "$1" "$2"' sh '<path>' '<copy>'`
+  with the limit derived from the file's reported size (paths single-quoted,
+  password on stdin only), so a file that grows or is endless cannot fill the
+  server disk; a hit limit aborts the write and removes the partial copy. With
+  an unknown size the copy is unbounded ([`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).
   The elevated file browser ([Spec 0067](docs/specs/0067-sftp-elevated-and-toasts.md))
   uses it too, but only when `sudo -n -l` says a password is required: the

@@ -169,7 +169,16 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    größer als ihre gemeldete Größe, Datei nicht geändert). Lässt
    sich die Datei ohne Sudo gar nicht lesen, läuft die Sudo-Kopie weiter; der
    SHA-256-Wert „vorher“ fehlt dann.
-   Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert.
+   Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert, ist
+   aber selbst größenbegrenzt: Ist die gemeldete Größe der Datei bekannt,
+   läuft `cp -p` unter einem Dateigrößen-Limit (`ulimit -f`) von dieser Größe
+   plus einem Byte, aufgerundet auf ganze Blöcke. Wächst die Datei über das
+   Limit (auch eine ohne Sudo nicht lesbare Datei oder eine Sitzung ohne
+   SFTP), bricht die Kopie ab, die Teilkopie wird mit Sudo entfernt, die
+   Zieldatei wird nicht geschrieben, und die Aktion endet mit demselben
+   sichtbaren Fehler wie oben (Datei größer als ihre gemeldete Größe, Backup
+   abgebrochen) und einem Eintrag „Schreiben fehlgeschlagen“ im Protokoll.
+   Ist die Größe nicht bekannt, ist die Kopie nicht begrenzt.
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
