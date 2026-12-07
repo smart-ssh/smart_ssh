@@ -1,4 +1,4 @@
-//! Issue #1719 (Spec 0101, A13): the security settings (confirmation
+//! Issue #1719 (Spec 0101, A12.1): the security settings (confirmation
 //! switches, risk classifier, MCP allowlist, …) live in the encrypted
 //! database, not in `settings.json`.
 //!
@@ -49,7 +49,7 @@ pub async fn migrate_security_settings(
             tracing::warn!(
                 keys = ?keys,
                 "security settings found in settings.json after they moved into the database; \
-                 ignored and removed (Spec 0101, A13)"
+                 ignored and removed (Spec 0101, A12.1)"
             );
             remove_best_effort(legacy, &keys);
         }
@@ -79,7 +79,7 @@ pub async fn migrate_security_settings(
         remove_best_effort(legacy, &keys);
         tracing::info!(
             count = keys.len(),
-            "security settings moved into the database (Spec 0101, A13)"
+            "security settings moved into the database (Spec 0101, A12.1)"
         );
     }
     Ok(())

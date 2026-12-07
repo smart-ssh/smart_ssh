@@ -218,6 +218,21 @@ Nicht-Ziele:
 - **A12** Das MCP-Token liegt in der Datenbank. Ein Token aus der
   Einstellungsdatei wird mit gleichem Wert übernommen, zurückgelesen, dann
   dort entfernt. Erzeugen und Erneuern schreiben nur in die Datenbank.
+- **A12.1** Die Sicherheitseinstellungen (rote Befehle immer bestätigen,
+  Risiko-Zweitmeinung, MCP-Schalter, freigegebene Server und
+  Bestätigungs-Timeout, Leerlauf-Timeout der erhöhten Dateiübertragung, Tags
+  des lokalen Pseudo-Servers) und die vertrauten Host-Keys liegen in der
+  Datenbank. Einmalig beim Upgrade werden sie aus `settings.json` bzw.
+  `host_keys.json` geschrieben, zurückgelesen und verglichen, dann erst in
+  der Datei entfernt und als „umgezogen" in der Datenbank vermerkt; scheitert
+  ein Schritt davor, bleibt die Datei unverändert und es wird beim nächsten
+  Start erneut versucht. Nach dem Vermerk wird ein solcher Wert bzw. eine
+  `host_keys.json` nie mehr gelesen (nur einmal als Warnung ohne Werte
+  gemeldet und entfernt). Ein Lesefehler der Datenbank ist ein Fehler, nie
+  „keine Einstellung" oder „kein bekannter Host": Rote Befehle verlangen dann
+  Bestätigung, der Leerlauf-Timeout fällt auf den Standard, die Zweitmeinung
+  ist „nicht verfügbar", Tags und MCP-Einstellungen melden einen Fehler. Im
+  Master-Passwort-Modus läuft der Umzug nach dem Entsperren.
 
 ### Etappe 3 — Master-Passwort
 
@@ -381,6 +396,12 @@ Marker je Test eindeutig: `host-0101.example`, `user-0101`, `Header-0101`,
   Übernahme".
 - **T12 (A12):** Einstellungsdatei mit Token → Token in der Datenbank,
   gleicher Wert, Schlüssel dort entfernt; Erneuern schreibt nicht dorthin.
+- **T12.1 (A12.1):** Schlüssel in `settings.json` ohne Vermerk → Werte in der
+  Datenbank, aus der Datei entfernt, Vermerk gesetzt; danach wirkt
+  `redRiskAlwaysConfirm=false` in der Datei nicht; `host_keys.json` →
+  gleiche Fingerabdrücke in der Datenbank, Datei entfernt, eine spätere
+  Datei mit zusätzlichem Eintrag macht den Host nicht vertraut;
+  Fehlerinjektion beim Schreiben → Dateien unverändert, kein Vermerk.
 - **T13 (A13–A15):** Einrichten → Schlüsselbund ohne K, Verpackungsdatei da;
   Passwort mit 11 Zeichen und ohne Bestätigung abgelehnt; Fehlerinjektion
   nach dem Schreiben der Verpackung → K bleibt im Schlüsselbund. Neustart

@@ -1,6 +1,6 @@
 //! Persistente [`HostKeyStore`]-Implementierung (Spec 0005, Abschnitt 6).
 //!
-//! **Datenbank statt Datei (Issue #1719, Spec 0101, A13).** Die vertrauten
+//! **Datenbank statt Datei (Issue #1719, Spec 0101, A12.1).** Die vertrauten
 //! Schlüssel liegen in der verschlüsselten Datenbank (Tabelle
 //! `known_host_keys`); `host_keys.json` wird nur noch einmalig beim Umzug
 //! gelesen ([`migrate_legacy_host_keys`], ADR 0012 ist insoweit abgelöst).
@@ -210,7 +210,7 @@ impl DatabaseHostKeyStore {
 }
 
 /// Der einmalige Umzug von `host_keys.json` in die Datenbank (Issue #1719,
-/// Spec 0101, A13).
+/// Spec 0101, A12.1).
 ///
 /// Reihenfolge wie beim MCP-Token (A12): schreiben, zurücklesen, vergleichen,
 /// Marke „erledigt" setzen, erst dann die Datei entfernen. Scheitert etwas vor
@@ -230,7 +230,7 @@ pub async fn migrate_legacy_host_keys(
     if state.host_keys_done {
         if legacy_path.exists() {
             tracing::warn!(
-                "a host_keys.json file was found after the host keys moved into the database; it is ignored and removed (Spec 0101, A13)"
+                "a host_keys.json file was found after the host keys moved into the database; it is ignored and removed (Spec 0101, A12.1)"
             );
             remove_legacy_file(legacy_path);
         }
@@ -274,7 +274,7 @@ pub async fn migrate_legacy_host_keys(
     remove_legacy_file(legacy_path);
     tracing::info!(
         count = expected.len(),
-        "host keys moved into the database (Spec 0101, A13)"
+        "host keys moved into the database (Spec 0101, A12.1)"
     );
     Ok(())
 }
@@ -726,7 +726,7 @@ mod data_change_tests {
     }
 }
 
-/// Issue #1719 (Spec 0101, A13): the database-backed store and the one-time
+/// Issue #1719 (Spec 0101, A12.1): the database-backed store and the one-time
 /// move out of `host_keys.json`.
 #[cfg(test)]
 mod database_tests {
@@ -776,7 +776,7 @@ mod database_tests {
         );
     }
 
-    /// A13: the file is moved into the database, same fingerprints, the file
+    /// A12.1: the file is moved into the database, same fingerprints, the file
     /// is gone and the marker is set; a later file does not make a host trusted.
     #[tokio::test(flavor = "multi_thread")]
     async fn test_1719_host_keys_file_moves_into_database_and_later_file_is_ignored() {
@@ -810,7 +810,7 @@ mod database_tests {
         ));
     }
 
-    /// A13: a failing database write leaves the file unchanged and sets no marker.
+    /// A12.1: a failing database write leaves the file unchanged and sets no marker.
     #[tokio::test(flavor = "multi_thread")]
     async fn test_1719_failed_host_key_migration_leaves_file_and_marker_untouched() {
         let dir = tempfile::tempdir().unwrap();
