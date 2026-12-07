@@ -1,0 +1,189 @@
+//! Issue #1719 (Spec 0101, A13): the security settings (confirmation
+//! switches, risk classifier, MCP allowlist, …) live in the encrypted
+//! database, not in `settings.json`.
+//!
+//! Which keys count as security keys is decided by the shell
+//! (`app_shell::ui_preferences`); this module only moves what the
+//! [`LegacySettingsFile`] hands over. Tauri-free so the order "write, read
+//! back, compare, mark, then remove" can be tested without a window.
+
+use persistence_sqlite::SqliteSecurityStore;
+use serde_json::Value;
+
+use crate::error::CommandResult;
+
+/// The old location of the security settings (`settings.json`).
+pub trait LegacySettingsFile {
+    /// The security keys currently present in the file, with their values.
+    fn read_security_entries(&self) -> CommandResult<Vec<(String, Value)>>;
+
+    /// Removes `keys` from the file and saves it.
+    fn remove_keys(&self, keys: &[String]) -> CommandResult<()>;
+}
+
+/// The one-time move of the security settings out of `settings.json`.
+///
+/// - Marker not set: write all values in one transaction, read them back,
+///   compare, set the marker, then remove them from the file. A failure
+///   before the marker leaves the file untouched and is retried at the next
+///   start.
+/// - Marker set: the file is **never** used as a source. Security keys found
+///   in it are reported once at `warn` (key names only, no values) and
+///   removed; a failed removal is retried at the next start.
+pub async fn migrate_security_settings(
+    db: &SqliteSecurityStore,
+    legacy: &dyn LegacySettingsFile,
+) -> Result<(), String> {
+    let state = db
+        .migration_state()
+        .await
+        .map_err(|e| format!("security settings migration state unreadable: {e}"))?;
+    let mut entries = legacy
+        .read_security_entries()
+        .map_err(|e| format!("settings.json could not be read: {}", e.message))?;
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+
+    if state.settings_done {
+        if !entries.is_empty() {
+            let keys: Vec<String> = entries.into_iter().map(|(k, _)| k).collect();
+            tracing::warn!(
+                keys = ?keys,
+                "security settings found in settings.json after they moved into the database; \
+                 ignored and removed (Spec 0101, A13)"
+            );
+            remove_best_effort(legacy, &keys);
+        }
+        return Ok(());
+    }
+
+    if !entries.is_empty() {
+        db.import_settings(&entries)
+            .await
+            .map_err(|e| format!("security settings could not be written to the database: {e}"))?;
+        let stored = db
+            .all_settings()
+            .await
+            .map_err(|e| format!("security settings unreadable after writing: {e}"))?;
+        let all_present = entries.iter().all(|entry| stored.contains(entry));
+        if !all_present {
+            return Err(
+                "the security settings were not readable unchanged after writing".to_string(),
+            );
+        }
+    }
+    db.mark_settings_done()
+        .await
+        .map_err(|e| format!("security settings move could not be marked: {e}"))?;
+    if !entries.is_empty() {
+        let keys: Vec<String> = entries.into_iter().map(|(k, _)| k).collect();
+        remove_best_effort(legacy, &keys);
+        tracing::info!(
+            count = keys.len(),
+            "security settings moved into the database (Spec 0101, A13)"
+        );
+    }
+    Ok(())
+}
+
+fn remove_best_effort(legacy: &dyn LegacySettingsFile, keys: &[String]) {
+    if let Err(err) = legacy.remove_keys(keys) {
+        tracing::warn!(
+            code = err.code.unwrap_or("none"),
+            "removing the stale security settings from settings.json failed; retried at the next start"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use persistence_sqlite::SqliteProfileStore;
+    use serde_json::json;
+    use std::sync::Mutex;
+
+    struct FakeFile(Mutex<Vec<(String, Value)>>);
+
+    impl FakeFile {
+        fn new(entries: &[(&str, Value)]) -> Self {
+            Self(Mutex::new(
+                entries
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.clone()))
+                    .collect(),
+            ))
+        }
+    }
+
+    impl LegacySettingsFile for FakeFile {
+        fn read_security_entries(&self) -> CommandResult<Vec<(String, Value)>> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+        fn remove_keys(&self, keys: &[String]) -> CommandResult<()> {
+            self.0.lock().unwrap().retain(|(k, _)| !keys.contains(k));
+            Ok(())
+        }
+    }
+
+    async fn db(dir: &std::path::Path) -> SqliteSecurityStore {
+        SqliteProfileStore::connect_plaintext(&dir.join("db.sqlite"))
+            .await
+            .unwrap()
+            .security_store(tokio::runtime::Handle::current())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_1719_settings_move_into_database_and_leave_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(dir.path()).await;
+        let file = FakeFile::new(&[
+            ("redRiskAlwaysConfirm", json!(false)),
+            ("mcpServerAllowedServerIds", json!(["a", "b"])),
+        ]);
+
+        migrate_security_settings(&db, &file).await.unwrap();
+
+        assert!(file.0.lock().unwrap().is_empty());
+        assert!(db.migration_state().await.unwrap().settings_done);
+        assert_eq!(
+            db.get_setting("redRiskAlwaysConfirm").await.unwrap(),
+            Some(json!(false))
+        );
+        assert_eq!(
+            db.get_setting("mcpServerAllowedServerIds").await.unwrap(),
+            Some(json!(["a", "b"]))
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_1719_settings_in_the_file_after_the_marker_are_ignored_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(dir.path()).await;
+        migrate_security_settings(&db, &FakeFile::new(&[]))
+            .await
+            .unwrap();
+        db.set_setting("redRiskAlwaysConfirm", &json!(true))
+            .await
+            .unwrap();
+        let file = FakeFile::new(&[("redRiskAlwaysConfirm", json!(false))]);
+
+        migrate_security_settings(&db, &file).await.unwrap();
+
+        assert_eq!(
+            db.get_setting("redRiskAlwaysConfirm").await.unwrap(),
+            Some(json!(true))
+        );
+        assert!(file.0.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_1719_failed_settings_move_leaves_the_file_and_no_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(dir.path()).await;
+        db.close().await;
+        let file = FakeFile::new(&[("redRiskAlwaysConfirm", json!(false))]);
+
+        assert!(migrate_security_settings(&db, &file).await.is_err());
+
+        assert_eq!(file.0.lock().unwrap().len(), 1);
+    }
+}

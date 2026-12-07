@@ -99,6 +99,8 @@ pub mod second_opinion;
 /// Spec 0101, A10/A11: der einmalige Umzug der Secrets aus dem
 /// Schlüsselbund in die verschlüsselte Datenbank.
 pub mod secret_migration;
+/// Issue #1719: security settings in the encrypted database.
+pub mod security_settings;
 pub mod server_credentials;
 pub mod server_guards;
 pub mod server_paths;
