@@ -1440,6 +1440,14 @@
     "splitHandle": "面板分隔条",
     "terminalTab": "终端",
     "filesTab": "文件",
+    "noShell": {
+      "title": "没有可用的 Shell",
+      "text": "此服务器仅允许文件传输。请在文件浏览器中管理文件。"
+    },
+    "noSftp": {
+      "title": "文件传输不可用",
+      "text": "此服务器不提供 SFTP 访问。请使用终端处理文件。"
+    },
     "aiTab": "AI",
     "paneTabs": "会话面板",
     "moreActions": "更多操作",

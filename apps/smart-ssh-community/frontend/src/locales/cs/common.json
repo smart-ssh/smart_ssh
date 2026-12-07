@@ -1476,6 +1476,14 @@
     "splitHandle": "Dělicí lišta panelů",
     "terminalTab": "Terminál",
     "filesTab": "Soubory",
+    "noShell": {
+      "title": "Shell není k dispozici",
+      "text": "Tento server umožňuje pouze přenos souborů. Spravujte soubory v prohlížeči souborů."
+    },
+    "noSftp": {
+      "title": "Přenos souborů není k dispozici",
+      "text": "Tento server nenabízí přístup přes SFTP. Se soubory pracujte v terminálu."
+    },
     "aiTab": "AI",
     "paneTabs": "Části relace",
     "moreActions": "Další akce",

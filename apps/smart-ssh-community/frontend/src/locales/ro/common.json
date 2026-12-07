@@ -1460,6 +1460,14 @@
     "splitHandle": "Separator de panou",
     "terminalTab": "Terminal",
     "filesTab": "Fișiere",
+    "noShell": {
+      "title": "Niciun shell disponibil",
+      "text": "Acest server permite doar transferul de fișiere. Gestionați fișierele în browserul de fișiere."
+    },
+    "noSftp": {
+      "title": "Transferul de fișiere nu este disponibil",
+      "text": "Acest server nu oferă acces SFTP. Folosiți terminalul pentru a lucra cu fișiere."
+    },
     "aiTab": "IA",
     "paneTabs": "Panourile sesiunii",
     "moreActions": "Mai multe acțiuni",

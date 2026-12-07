@@ -1452,6 +1452,14 @@
     "splitHandle": "Paneelscheiding",
     "terminalTab": "Terminal",
     "filesTab": "Bestanden",
+    "noShell": {
+      "title": "Geen shell beschikbaar",
+      "text": "Deze server staat alleen bestandsoverdracht toe. Beheer bestanden in de bestandsbrowser."
+    },
+    "noSftp": {
+      "title": "Bestandsoverdracht niet beschikbaar",
+      "text": "Deze server biedt geen SFTP-toegang. Gebruik de terminal om met bestanden te werken."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessiedelen",
     "moreActions": "Meer acties",

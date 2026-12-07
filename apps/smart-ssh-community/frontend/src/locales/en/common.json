@@ -1452,6 +1452,14 @@
     "splitHandle": "Panel divider",
     "terminalTab": "Terminal",
     "filesTab": "Files",
+    "noShell": {
+      "title": "No shell available",
+      "text": "This server only allows file transfer. Manage files in the file browser."
+    },
+    "noSftp": {
+      "title": "File transfer not available",
+      "text": "This server offers no SFTP access. Use the terminal to work with files."
+    },
     "aiTab": "AI",
     "paneTabs": "Session panes",
     "moreActions": "More actions",

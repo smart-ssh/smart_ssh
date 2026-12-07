@@ -1448,6 +1448,14 @@
     "splitHandle": "Panelelválasztó",
     "terminalTab": "Terminál",
     "filesTab": "Fájlok",
+    "noShell": {
+      "title": "Nincs elérhető shell",
+      "text": "Ez a szerver csak fájlátvitelt engedélyez. A fájlokat a fájlböngészőben kezelheti."
+    },
+    "noSftp": {
+      "title": "A fájlátvitel nem érhető el",
+      "text": "Ez a szerver nem kínál SFTP-hozzáférést. A fájlokkal a terminálban dolgozhat."
+    },
     "aiTab": "MI",
     "paneTabs": "Munkamenet-panelek",
     "moreActions": "További műveletek",

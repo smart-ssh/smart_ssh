@@ -1452,6 +1452,14 @@
     "splitHandle": "Panelskillelinje",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Ingen shell tilgængelig",
+      "text": "Denne server tillader kun filoverførsel. Administrer filer i filbrowseren."
+    },
+    "noSftp": {
+      "title": "Filoverførsel er ikke tilgængelig",
+      "text": "Denne server tilbyder ingen SFTP-adgang. Brug terminalen til at arbejde med filer."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessionsdele",
     "moreActions": "Flere handlinger",
