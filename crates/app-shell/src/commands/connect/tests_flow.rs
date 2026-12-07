@@ -218,9 +218,7 @@ async fn fixture(connector: Arc<dyn Connector>) -> Fixture {
         credential_store: Arc::new(credential_store),
         key_file_reader: Arc::new(ssh_manager_core::ssh::mock::MockKeyFileReader::new()),
         keychain: credentials_keyring::KeychainAvailability::Available,
-        file_host_keys: Arc::new(
-            app_logic::host_key_store::FileHostKeyStore::load(dir.path().join("hk.json")).unwrap(),
-        ),
+        database_host_keys: Arc::new(app_logic::test_support::database_host_keys(dir.path()).await),
         host_key_store: Arc::new(NoHostKeys),
         data_changes,
         connector,

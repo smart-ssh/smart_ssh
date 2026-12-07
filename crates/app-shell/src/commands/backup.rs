@@ -119,7 +119,7 @@ pub async fn export_encrypted_backup(
     let ExportSummary { counts } = match handle.as_path() {
         Some(path) => export_backup(
             &state.backup_store,
-            &state.file_host_keys,
+            &state.database_host_keys,
             path,
             env!("CARGO_PKG_VERSION"),
         )
@@ -161,7 +161,7 @@ async fn export_via_staging(
     let staged = dir.join(file_name);
     let summary = export_backup(
         &state.backup_store,
-        &state.file_host_keys,
+        &state.database_host_keys,
         &staged,
         env!("CARGO_PKG_VERSION"),
     )
@@ -404,7 +404,7 @@ fn import_context<'a>(
 ) -> ImportContext<'a> {
     ImportContext {
         store: &state.backup_store,
-        host_keys: &state.file_host_keys,
+        host_keys: &state.database_host_keys,
         sessions,
         safety_dir,
         folder_label: "Previous data",

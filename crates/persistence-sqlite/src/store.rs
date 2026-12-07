@@ -450,6 +450,13 @@ impl SqliteProfileStore {
         Ok(())
     }
 
+    /// Issue #1719: security settings and trusted host keys on the same pool.
+    /// `handle` is the runtime the synchronous `HostKeyStore` calls block on
+    /// (see [`crate::runtime_bridge`]).
+    pub fn security_store(&self, handle: tokio::runtime::Handle) -> crate::SqliteSecurityStore {
+        crate::SqliteSecurityStore::new(self.pool.clone(), handle)
+    }
+
     /// Issue #664: snapshot and backup key access on the same pool.
     pub fn backup_store(&self) -> crate::SqliteBackupStore {
         crate::SqliteBackupStore::new(self.pool.clone(), self.data_changes.clone())

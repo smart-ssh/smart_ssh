@@ -93,7 +93,7 @@ pub use wiring::{Edition, UnlockedPlugin, Wiring};
 use persistence_sqlite::default_db_path;
 
 use app_logic::confirmation::ConfirmationRegistry;
-use app_logic::host_key_store::FileHostKeyStore;
+use app_logic::host_key_store::DatabaseHostKeyStore;
 use app_logic::session::SessionManager;
 use app_logic::state::AppState;
 
@@ -185,7 +185,7 @@ pub(crate) async fn open_and_assemble(
     // Welchen Weg der Store mit dem Griff nimmt und warum, steht im
     // Modul-Kommentar von `persistence_sqlite::credential_store`.
     let runtime_handle = tokio::runtime::Handle::current();
-    let credential_store = profile_store.credential_store(runtime_handle);
+    let credential_store = profile_store.credential_store(runtime_handle.clone());
 
     // Spec 0101, A10/A11 (§5, Schritt 7): der einmalige Umzug der Secrets
     // aus dem Schlüsselbund in die Datenbank — **vor** dem übrigen Zustand
@@ -222,21 +222,20 @@ pub(crate) async fn open_and_assemble(
         profile_store.chat_session_store(),
     );
 
-    // Host-Keys leben bewusst neben (nicht in) der SQLite-Datenbank — s.
-    // `app_logic::host_key_store`-Modul-Kommentar zur Begründung (der
-    // `HostKeyStore`-Trait ist absichtlich synchron, `sqlx` ist es nicht).
-    // Eine Stelle für die Regel „`host_keys.json` neben der Datenbank",
-    // damit der Fehlertext denselben Pfad nennt, den diese Zeile lädt
-    // (spec-reviewer Lauf 4, Fund 9).
+    // Issue #1719 (Spec 0101, A13): die vertrauten Host-Keys liegen in der
+    // verschlüsselten Datenbank. Eine noch vorhandene `host_keys.json` wird
+    // einmalig übernommen (oder, nach dem Umzug, ungelesen entfernt).
+    let security_store = profile_store.security_store(runtime_handle.clone());
     let host_key_path = app_logic::startup_error_messages::host_key_store_path(db_path);
-    tracing::info!(path = %host_key_path.display(), "loading host-key store");
-    // Spec 0059: kein eigener, benannter Fall, aber auf demselben
-    // Datenverzeichnis wie Fall 4 und derselben Fehlerklasse (Zugriffs-/
-    // Korruptionsproblem) — mit demselben Mechanismus geschlossen, statt
-    // eines bekannten `.expect(...)` direkt neben den vier behobenen
-    // Fällen unangetastet zu lassen (s. `startup_error_messages::
-    // host_key_store_failure_text`-Doc-Kommentar).
-    let host_key_store = match FileHostKeyStore::load(host_key_path.clone()) {
+    tracing::info!("loading host-key store");
+    let host_key_store =
+        match app_logic::host_key_store::migrate_legacy_host_keys(&security_store, &host_key_path)
+            .await
+        {
+            Ok(()) => DatabaseHostKeyStore::load(security_store.clone()).await,
+            Err(err) => Err(err),
+        };
+    let host_key_store = match host_key_store {
         Ok(store) => store.with_data_changes(profile_store.data_changes()),
         Err(err) => {
             let text = app_logic::startup_error_messages::host_key_store_failure_text(
@@ -244,13 +243,8 @@ pub(crate) async fn open_and_assemble(
                 inputs.language,
             );
             tracing::error!(error = %err, "fatal: host-key store failed to load");
-            // Seit Etappe 3 ein regulärer Abbruch statt `process::exit`
-            // hier: Der Aufrufer entscheidet, ob daraus ein nativer Dialog
-            // oder eine Meldung im Fenster wird (s. Kommentar beim Öffnen
-            // der Datenbank). Der Text steht schon fest, deshalb reist er
-            // als `detail` mit — `kind` bleibt `Other`, weil
-            // `host_key_store_failure_text` seinen eigenen Text hat und der
-            // Aufrufer ihn über `host_key_store_failure` erneut bildet.
+            // Der Text steht schon fest, deshalb reist er als `detail` mit
+            // (s. Kommentar beim Öffnen der Datenbank).
             return Err(app_logic::database_startup::StartupAbort::Fatal {
                 kind: persistence_sqlite::ConnectFailureKind::HostKeyStoreFailed,
                 detail: format!("{}: {err}", text.title),
@@ -260,12 +254,12 @@ pub(crate) async fn open_and_assemble(
     tracing::info!("host-key store loaded");
 
     let data_changes = profile_store.data_changes();
-    let file_host_keys = Arc::new(host_key_store);
+    let database_host_keys = Arc::new(host_key_store);
     let backup_store = profile_store.backup_store();
     // Spec 0109, I5: finish an import whose database transaction committed
     // before the host-key file was written — before any connection exists.
     if let Err(err) =
-        app_logic::backup::complete_pending_host_keys(&backup_store, &file_host_keys).await
+        app_logic::backup::complete_pending_host_keys(&backup_store, &database_host_keys).await
     {
         tracing::error!(error = %err, "fatal: pending host keys could not be completed");
         return Err(app_logic::database_startup::StartupAbort::Fatal {
@@ -288,8 +282,8 @@ pub(crate) async fn open_and_assemble(
         ai_provider_store: Arc::new(ai_provider_store),
         data_changes,
         backup_store,
-        host_key_store: file_host_keys.clone(),
-        file_host_keys,
+        host_key_store: database_host_keys.clone(),
+        database_host_keys,
         // Issue #259: Produktion baut die Verbindung real auf.
         connector: Arc::new(app_logic::test_connection::RealConnector),
         policy_store,

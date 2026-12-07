@@ -15,7 +15,7 @@ use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::HostKeyStore;
 
 use super::*;
-use crate::host_key_store::FileHostKeyStore;
+use crate::host_key_store::DatabaseHostKeyStore;
 
 const SERVER_NAME: &str = "prod-db-marker";
 const PASSWORD: &str = "pw-marker-0664";
@@ -24,7 +24,7 @@ struct Fixture {
     dir: tempfile::TempDir,
     db: SqliteProfileStore,
     backup: SqliteBackupStore,
-    host_keys: FileHostKeyStore,
+    host_keys: DatabaseHostKeyStore,
 }
 
 fn ed25519_blob(fill: u8) -> Vec<u8> {
@@ -88,7 +88,7 @@ async fn fixture() -> Fixture {
     })
     .await
     .unwrap();
-    let host_keys = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+    let host_keys = crate::test_support::database_host_keys(dir.path()).await;
     host_keys
         .trust("example.invalid", 22, &ed25519_blob(1))
         .unwrap();
@@ -334,7 +334,7 @@ async fn empty_fixture() -> Fixture {
     let db = SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
         .await
         .unwrap();
-    let host_keys = FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap();
+    let host_keys = crate::test_support::database_host_keys(dir.path()).await;
     let backup = db.backup_store();
     Fixture {
         dir,
@@ -866,7 +866,7 @@ async fn pending_host_keys_are_completed_at_start() {
         .iter()
         .all(|s| s.owner_ref.starts_with("server:") || s.owner_ref.starts_with("ai-provider:")));
     // The next start: a fresh store over the same file.
-    let reloaded = FileHostKeyStore::load(f.dir.path().join("host_keys.json")).unwrap();
+    let reloaded = crate::test_support::database_host_keys(f.dir.path()).await;
     assert!(complete_pending_host_keys(&f.backup, &reloaded)
         .await
         .unwrap());

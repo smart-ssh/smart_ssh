@@ -32,6 +32,8 @@ mod paths;
 mod policy_store;
 mod prompt_history_store;
 pub mod runtime_bridge;
+/// Issue #1719: security settings and trusted host keys in the database.
+mod security_store;
 mod server_columns;
 mod store;
 #[cfg(any(test, feature = "test-support"))]
@@ -134,5 +136,6 @@ pub use paths::{
 };
 pub use policy_store::{PolicyStoreError, SqlitePolicyStore, StoredRule};
 pub use prompt_history_store::{PromptHistoryStoreError, SqlitePromptHistoryStore};
+pub use security_store::{HostKeyRecord, SecurityMigrationState, SqliteSecurityStore};
 pub use store::SqliteProfileStore;
 pub use time_zone::{device_time_zone_source, TimeZoneSource};

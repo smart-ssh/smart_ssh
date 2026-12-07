@@ -21,7 +21,7 @@ use super::validate::validate;
 use super::{
     complete_pending_host_keys, BackupOpError, HostKeyRow, Snapshot, SnapshotCounts, SnapshotToken,
 };
-use crate::host_key_store::FileHostKeyStore;
+use crate::host_key_store::DatabaseHostKeyStore;
 
 /// One per-entry operation: insert-or-update the whole entry, or delete it
 /// by its key.
@@ -68,7 +68,7 @@ pub struct ApplySummary {
 /// an export holds (Spec 0109, C1, C2).
 pub async fn read_snapshot(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
 ) -> Result<Snapshot, BackupOpError> {
     Snapshot::read(store, host_keys).await
 }
@@ -80,7 +80,7 @@ pub async fn read_snapshot(
 /// (views reload) fires for the affected kinds.
 pub async fn apply_changes(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     changes: &ChangeSet,
 ) -> Result<ApplySummary, BackupOpError> {
     apply_changes_with(store, host_keys, changes, &mut |_| false).await
@@ -90,7 +90,7 @@ pub async fn apply_changes(
 /// "delete" and fails the transaction when it returns `true` (tests).
 pub async fn apply_changes_with(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     changes: &ChangeSet,
     abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
 ) -> Result<ApplySummary, BackupOpError> {
@@ -114,7 +114,7 @@ pub async fn apply_changes_with(
 /// the commit is not (the same window the host-key write itself has).
 pub async fn apply_changes_expecting(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     changes: &ChangeSet,
     expected: &SnapshotToken,
 ) -> Result<ApplySummary, BackupOpError> {
@@ -127,7 +127,7 @@ pub async fn apply_changes_expecting(
 
 async fn run(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     changes: &ChangeSet,
     expected: Option<&SnapshotToken>,
     abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
