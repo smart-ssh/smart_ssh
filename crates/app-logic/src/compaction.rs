@@ -663,6 +663,32 @@ fn previous_summary_message(language: PromptLanguage, redacted: &str) -> ChatMes
     }
 }
 
+/// Der eigentliche Zusammenfassungs-KI-Aufruf (Spec 0057, §2.1). Baut eine
+/// eigene, kleine [`SessionContext`] (kein Werkzeug-Schema — reine
+/// Textanfrage, wie `orchestration::generate_session_title_on_disconnect`)
+/// aus der bisherigen Summary (falls vorhanden) + den neu zu faltenden
+/// Runden + der Instruktion, schickt sie über den Haupt-Provider dieser
+/// Session (Spec 0057, §2.1: "über den bestehenden Provider" — kein
+/// eigener/kleinerer Zweitmeinungs-Provider für Etappe 3) und liefert
+/// Test entry point for [`generate_rolling_summary`] (Issue #505).
+#[cfg(test)]
+pub(crate) async fn generate_rolling_summary_for_tests(
+    session: &Session,
+    session_id: SessionId,
+    emitter: &dyn EventEmitter,
+    new_rounds: &[ChatMessage],
+) -> Option<String> {
+    generate_rolling_summary(
+        session,
+        session_id,
+        emitter,
+        None,
+        new_rounds,
+        PromptLanguage::En,
+    )
+    .await
+}
+
 /// `None` bei JEDER Art von Fehlschlag (Timeout, `AiEvent::Error`, leere/
 /// nur-Whitespace-Antwort) — der Aufrufer fällt dann auf das reine
 /// Abschneiden zurück (Spec 0057, §2.2).
