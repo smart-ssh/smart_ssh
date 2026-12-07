@@ -138,8 +138,10 @@ Nicht-Ziele:
     bleiben byte-gleich, und D5 selbst legt keinen K an. Hat der Nutzer
     zuvor in D1 „Master-Passwort einrichten" gewählt, besteht die
     Verpackungsdatei aus dieser Einrichtung schon (A13) und bleibt; die
-    Klartext-Datei wird erst nach D5 umgewandelt. Die Texte gibt es in DE
-    und EN wie bei allen Startdialogen (A20).
+    Klartext-Datei wird erst nach D5 umgewandelt. Die Texte gibt es nur in DE
+    und EN wie bei allen nativen Startdialogen (A20): Der Dialog erscheint
+    vor dem Fenster, Systemsprachen außer Deutsch zeigen Englisch. Weitere
+    Sprachen sind kein Teil dieser Anforderung.
   - **D1** „Erneut versuchen" / „Beenden"; zusätzlich „Master-Passwort
     einrichten" — **nur** bei Datei *fehlt* oder *Klartext* **und** Grund
     `NoSecretServiceProvider` oder `NoSessionBus` (dort kann kein erreichbarer
