@@ -16,8 +16,9 @@ use ssh_manager_core::profiles::{
     AuthMethod, CredentialError, CredentialRef, CredentialResult, CredentialStore,
 };
 use ssh_manager_core::ssh::{
-    ConnectionTarget, Hop, HostKeyDecision, HostKeyStore, KeyFileContent, KeyFileError,
-    KeyFileFacts, KeyFileReader, SshError, SshTransport, SudoPromptError,
+    exec_output_channel, ConnectionTarget, ExecOutcome, Hop, HostKeyDecision, HostKeyStore,
+    KeyFileContent, KeyFileError, KeyFileFacts, KeyFileReader, SshError, SshTransport,
+    SudoPromptError,
 };
 use ssh_transport::ConnectOutcome;
 
@@ -185,5 +186,83 @@ async fn test_sudo_password_path_not_allowed() {
         .err()
         .expect("not allowed means failure");
     assert!(matches!(err, SudoPromptError::NotAllowed(_)), "{err:?}");
+    assert!(server.sudo_stdin.lock().unwrap().is_empty());
+}
+
+async fn run_ai_command(transport: &mut dyn SshTransport, tail: &str) -> ExecOutcome {
+    run_ai_command_with(transport, tail, "secret").await
+}
+
+async fn run_ai_command_with(
+    transport: &mut dyn SshTransport,
+    tail: &str,
+    password: &str,
+) -> ExecOutcome {
+    let running = transport
+        .start_exec_with_sudo_password(
+            &format!("sudo -S -k -p '{MARKER}' {tail}"),
+            MARKER,
+            &sudo_password(password),
+        )
+        .await
+        .unwrap()
+        .expect("the SSH transport supports the password feed");
+    let (_cancel_tx, cancel) = tokio::sync::oneshot::channel();
+    let (sink, _chunks) = exec_output_channel();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        running.run(cancel, sink),
+    )
+    .await
+    .expect("stdin is closed, so the command ends")
+    .unwrap()
+}
+
+/// Spec 0018: an AI command gets the password once, after sudo's prompt, and
+/// stdin is closed right after it, so the command itself reads nothing more.
+#[tokio::test]
+async fn test_ai_command_gets_the_password_only_at_the_prompt_then_eof() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+
+    let outcome = run_ai_command(transport.as_mut(), "ask").await;
+    assert_eq!(outcome.output.stdout, b"ran\n");
+    assert_eq!(outcome.output.exit_code, Some(0));
+    assert_eq!(server.sudo_stdin.lock().unwrap().as_slice(), b"secret\n");
+}
+
+/// Spec 0018: when sudo does not ask (cached credentials, NOPASSWD), not one
+/// password byte is written; the command sees only the end of stdin.
+#[tokio::test]
+async fn test_ai_command_without_prompt_gets_no_password() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+
+    let outcome = run_ai_command(transport.as_mut(), "noprompt").await;
+    assert_eq!(outcome.output.stdout, b"ran\n");
+    assert!(server.sudo_stdin.lock().unwrap().is_empty());
+}
+
+/// Spec 0018: a rejected password is not sent again; sudo's second prompt
+/// sees only the end of stdin.
+#[tokio::test]
+async fn test_ai_command_wrong_password_is_written_once() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+
+    let outcome = run_ai_command_with(transport.as_mut(), "ask", "nope").await;
+    assert_eq!(outcome.output.exit_code, Some(1));
+    assert_eq!(server.sudo_stdin.lock().unwrap().as_slice(), b"nope\n");
+}
+
+/// Spec 0018: no prompt within the prompt time and no output: stdin is
+/// closed without a password byte, and the command ends.
+#[tokio::test]
+async fn test_ai_command_without_prompt_or_output_gets_eof_after_the_timeout() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+
+    let outcome = run_ai_command(transport.as_mut(), "silent").await;
+    assert_eq!(outcome.output.exit_code, Some(0));
     assert!(server.sudo_stdin.lock().unwrap().is_empty());
 }

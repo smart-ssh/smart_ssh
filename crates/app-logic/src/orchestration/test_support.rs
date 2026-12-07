@@ -270,6 +270,28 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
         Ok(None)
     }
 
+    /// Spec 0018: simulates a sudo that asks. The random prompt marker is
+    /// recorded and looked up as `<marker>`, so tests can name the command;
+    /// the stdin entry is what the real transport writes after the marker.
+    async fn start_exec_with_sudo_password(
+        &mut self,
+        command: &str,
+        marker: &str,
+        password: &secrecy::SecretString,
+    ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
+        let command = command.replace(marker, SUDO_MARKER_PLACEHOLDER);
+        let mut line = secrecy::ExposeSecret::expose_secret(password)
+            .as_bytes()
+            .to_vec();
+        line.push(b'\n');
+        self.stdin_calls
+            .lock()
+            .unwrap()
+            .push((command.clone(), line));
+        let output = self.execute(&command).await;
+        Ok(Some(Box::new(FinishedExec(Some(output)))))
+    }
+
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         Err(SshError::ChannelError(
             "in diesem Test nicht unterstützt".to_string(),
@@ -278,6 +300,37 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
 
     async fn disconnect(&mut self) -> Result<(), SshError> {
         Ok(())
+    }
+}
+
+/// Spec 0018: how [`MockSshTransport`] records the sudo prompt marker.
+pub(crate) const SUDO_MARKER_PLACEHOLDER: &str = "<marker>";
+
+/// `text` with every random sudo prompt marker replaced by
+/// [`SUDO_MARKER_PLACEHOLDER`].
+pub(crate) fn without_sudo_marker(text: &str) -> String {
+    let re = regex::Regex::new(r"smart-ssh-sudo-[0-9a-f]{16}:").expect("valid regex");
+    re.replace_all(text, SUDO_MARKER_PLACEHOLDER).into_owned()
+}
+
+/// `sudo systemctl restart nginx` as the mock records it with the password.
+pub(crate) const SUDO_RESTART: &str = "sudo -S -k -p '<marker>' systemctl restart nginx";
+pub(crate) const SUDO_STATUS: &str = "sudo -S -k -p '<marker>' systemctl status nginx";
+
+/// A command whose result is already known.
+struct FinishedExec(Option<Result<CommandOutput, SshError>>);
+
+#[async_trait]
+impl ssh_manager_core::ssh::RunningExec for FinishedExec {
+    async fn run(
+        mut self: Box<Self>,
+        _cancel: tokio::sync::oneshot::Receiver<()>,
+        _sink: ssh_manager_core::ssh::ExecOutputSink,
+    ) -> Result<ssh_manager_core::ssh::ExecOutcome, SshError> {
+        Ok(ssh_manager_core::ssh::ExecOutcome {
+            output: self.0.take().expect("run once")?,
+            cancelled: false,
+        })
     }
 }
 

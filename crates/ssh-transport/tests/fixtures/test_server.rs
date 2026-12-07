@@ -468,6 +468,65 @@ struct TestHandler {
 }
 
 impl TestHandler {
+    /// Spec 0018: an AI command `sudo -S -k -p '<marker>' … ask|noprompt|silent`
+    /// (no sftp-server). `ask` prompts with the marker, takes "secret" and
+    /// prints "ran", answering a wrong password with a second marker;
+    /// `noprompt` prints "ran" at once like NOPASSWD; `silent` neither
+    /// prompts nor prints. All then read stdin up to EOF; every byte is
+    /// logged.
+    fn simulated_sudo_command(
+        &mut self,
+        channel: ChannelId,
+        command: &str,
+        session: &mut Session,
+    ) -> Result<(), russh::Error> {
+        let rest = command.strip_prefix("sudo -S -k -p '").unwrap_or_default();
+        let marker = rest.split('\'').next().unwrap_or("").to_string();
+        let asks = command.ends_with(" ask");
+        let silent = command.ends_with(" silent");
+        let Some(mut chan) = self.channels.remove(&channel) else {
+            session.channel_failure(channel)?;
+            return Ok(());
+        };
+        session.channel_success(channel)?;
+        self.no_echo.insert(channel);
+        let log = self.sudo_stdin.clone();
+        tokio::spawn(async move {
+            let mut err = chan.make_writer_ext(Some(1));
+            if asks {
+                let _ = err.write_all(marker.as_bytes()).await;
+            } else if !silent {
+                let _ = chan.data(&b"ran\n"[..]).await;
+            }
+            let mut ok = !asks;
+            let mut line = Vec::new();
+            loop {
+                match chan.wait().await {
+                    Some(russh::ChannelMsg::Data { data }) => {
+                        log.lock().unwrap().extend_from_slice(&data);
+                        line.extend_from_slice(&data);
+                        if asks && !ok && line.ends_with(b"\n") {
+                            if line == b"secret\n" {
+                                ok = true;
+                                let _ = chan.data(&b"ran\n"[..]).await;
+                            } else {
+                                let _ = err.write_all(b"Sorry, try again.\n").await;
+                                let _ = err.write_all(marker.as_bytes()).await;
+                                line.clear();
+                            }
+                        }
+                    }
+                    Some(russh::ChannelMsg::Eof | russh::ChannelMsg::Close) | None => break,
+                    Some(_) => {}
+                }
+            }
+            let _ = chan.exit_status(u32::from(!ok)).await;
+            let _ = chan.eof().await;
+            let _ = chan.close().await;
+        });
+        Ok(())
+    }
+
     fn ki_partial(round: KiRound) -> Auth {
         Auth::Partial {
             name: "test".into(),
@@ -632,6 +691,9 @@ impl Handler for TestHandler {
             };
             russh_sftp::server::run(chan.into_stream(), handler).await;
             return Ok(());
+        }
+        if command.starts_with("sudo -S -k -p '") && !command.contains("sftp-server") {
+            return self.simulated_sudo_command(channel, &command, session);
         }
         // Issue #1191: simulated `sudo -S -k -p '<marker>' … <path>`. The
         // sftp-server path selects the behaviour: `/pw/` asks for the

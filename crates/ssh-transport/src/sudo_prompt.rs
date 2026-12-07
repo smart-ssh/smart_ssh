@@ -109,6 +109,63 @@ pub(crate) async fn wait_for_marker(
         .map_err(|_| SudoPromptError::NoPrompt)?
 }
 
+/// Spec 0018, Abschnitt 5: the stored sudo password for an AI command
+/// `sudo -S -k -p '<marker>' …`, written at most once while the channel is
+/// drained (`crate::transport::drain_channel_cancellable`).
+pub(crate) struct PasswordFeed {
+    watch: StderrWatch,
+    line: zeroize::Zeroizing<Vec<u8>>,
+    pub(crate) deadline: tokio::time::Instant,
+}
+
+/// What a channel message means for a pending [`PasswordFeed`].
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum FeedStep {
+    Wait,
+    /// The marker is on stderr and nothing came on stdout before it.
+    Write,
+    /// sudo did not ask (stdout came first, or the command ended): close
+    /// stdin without writing.
+    CloseStdin,
+}
+
+impl PasswordFeed {
+    pub(crate) fn new(marker: &str, password: &secrecy::SecretString, timeout: Duration) -> Self {
+        let secret = secrecy::ExposeSecret::expose_secret(password).as_bytes();
+        let mut line = zeroize::Zeroizing::new(Vec::with_capacity(secret.len() + 1));
+        line.extend_from_slice(secret);
+        line.push(b'\n');
+        Self {
+            watch: StderrWatch::new(marker),
+            line,
+            deadline: tokio::time::Instant::now() + timeout,
+        }
+    }
+
+    pub(crate) fn step(&mut self, msg: &ChannelMsg) -> FeedStep {
+        match msg {
+            ChannelMsg::ExtendedData { data, ext } if *ext == STDERR_EXT => {
+                if self.watch.push(data) {
+                    FeedStep::Write
+                } else {
+                    FeedStep::Wait
+                }
+            }
+            ChannelMsg::Data { .. }
+            | ChannelMsg::Eof
+            | ChannelMsg::Close
+            | ChannelMsg::ExitStatus { .. }
+            | ChannelMsg::ExitSignal { .. } => FeedStep::CloseStdin,
+            _ => FeedStep::Wait,
+        }
+    }
+
+    /// The password line; the feed is used up.
+    pub(crate) fn into_line(mut self) -> Vec<u8> {
+        std::mem::take(&mut *self.line)
+    }
+}
+
 #[derive(Default)]
 struct BridgeState {
     wrong_password: bool,
@@ -198,6 +255,41 @@ mod tests {
         let mut w = StderrWatch::new("smart-ssh-sudo-abc:");
         assert!(!w.push(b"smart-ssh-su"));
         assert!(w.push(b"do-abc:"));
+    }
+
+    fn stderr(data: &'static [u8]) -> ChannelMsg {
+        ChannelMsg::ExtendedData {
+            data: bytes::Bytes::from_static(data),
+            ext: STDERR_EXT,
+        }
+    }
+
+    fn feed() -> PasswordFeed {
+        let password = secrecy::SecretString::from("pw".to_string());
+        PasswordFeed::new("smart-ssh-sudo-abc:", &password, Duration::from_secs(1))
+    }
+
+    #[test]
+    fn feed_writes_only_after_the_marker_on_stderr() {
+        let mut f = feed();
+        assert_eq!(f.step(&stderr(b"[lecture]\n")), FeedStep::Wait);
+        assert_eq!(f.step(&stderr(b"smart-ssh-su")), FeedStep::Wait);
+        assert_eq!(f.step(&stderr(b"do-abc:")), FeedStep::Write);
+        assert_eq!(f.into_line(), b"pw\n");
+    }
+
+    #[test]
+    fn feed_closes_stdin_when_sudo_does_not_ask() {
+        let mut f = feed();
+        let stdout = ChannelMsg::Data {
+            data: bytes::Bytes::from_static(b"smart-ssh-sudo-abc:"),
+        };
+        assert_eq!(f.step(&stdout), FeedStep::CloseStdin);
+        let mut f = feed();
+        assert_eq!(
+            f.step(&ChannelMsg::ExitStatus { exit_status: 0 }),
+            FeedStep::CloseStdin
+        );
     }
 
     #[test]

@@ -117,6 +117,23 @@ pub trait SshTransport: Send + Sync {
         let _ = (command, stdin);
         Ok(None)
     }
+    /// Spec 0018, Abschnitt 5: like [`start_exec`](Self::start_exec) for a
+    /// command that starts with `sudo -S -k -p '<marker>'`. While the command
+    /// runs, the transport writes `password` plus `\n` exactly once, and only
+    /// when `marker` appears on stderr before any stdout; stdin is closed
+    /// right after it. If stdout comes first, the command ends, or the marker
+    /// does not appear in time, stdin is closed with nothing written.
+    /// `Ok(None)` (default): not supported; the caller then runs the command
+    /// with stdin closed at once and never hands the password over.
+    async fn start_exec_with_sudo_password(
+        &mut self,
+        command: &str,
+        marker: &str,
+        password: &secrecy::SecretString,
+    ) -> Result<Option<Box<dyn RunningExec>>, SshError> {
+        let _ = (command, marker, password);
+        Ok(None)
+    }
     async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError>;
     /// Öffnet eine SFTP-Session als weiteren Subsystem-Channel derselben
     /// Verbindung (Spec 0020, Abschnitt 3) — kein zweiter Verbindungsaufbau,

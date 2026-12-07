@@ -2,7 +2,7 @@
 //! `execute_suggested_command`.
 
 use async_trait::async_trait;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use ssh_manager_core::ai::AiEvent;
 use ssh_manager_core::filter::{EffectiveScope, FilterEngine, PolicyRules, PolicyStore, Rule};
 use uuid::Uuid;
@@ -136,30 +136,127 @@ fn secret(s: &str) -> Option<std::sync::Arc<SecretString>> {
     Some(std::sync::Arc::new(SecretString::from(s.to_string())))
 }
 
-/// The stored sudo password goes to stdin only for a command that was
-/// rewritten to read it from there.
+const MARKER: &str = "smart-ssh-sudo-0123456789abcdef:";
+
+fn prepared(command: &str, password: Option<std::sync::Arc<SecretString>>) -> PreparedCommand {
+    PreparedCommand::new(command.to_string(), None, password, MARKER.to_string())
+}
+
+/// Spec 0018, Abschnitt 5: the stored sudo password is handed to the
+/// transport (which writes it after the prompt marker) only for a command
+/// that was rewritten to read it.
 #[test]
-fn test_sudo_password_is_sent_on_stdin_only_with_the_stdin_flag() {
-    let with_sudo = PreparedCommand::new("sudo ls".to_string(), None, secret("pw"));
-    let (text, stdin) = with_sudo.wire_text_and_stdin();
-    assert_eq!(text, "sudo -S ls");
-    assert_eq!(stdin.as_deref(), Some(b"pw\n".as_slice()));
+fn test_sudo_password_is_handed_over_only_with_the_stdin_flag() {
+    let with_sudo = prepared("sudo ls", secret("pw"));
+    assert_eq!(
+        with_sudo.wire_text(),
+        format!("sudo -S -k -p '{MARKER}' ls")
+    );
+    let (marker, password) = with_sudo.sudo_feed().expect("password handed over");
+    assert_eq!(marker, MARKER);
+    assert_eq!(password.expose_secret(), "pw");
 
     // Command without elevation: password stored but never sent.
-    let plain = PreparedCommand::new("ls".to_string(), None, secret("pw"));
-    let (text, stdin) = plain.wire_text_and_stdin();
-    assert_eq!(text, "ls");
-    assert!(stdin.is_none());
+    let plain = prepared("ls", secret("pw"));
+    assert_eq!(plain.wire_text(), "ls");
+    assert!(plain.sudo_feed().is_none());
 
-    // The user already supplied `-S`: not rewritten, nothing on stdin.
-    let own_flag = PreparedCommand::new("sudo -S ls".to_string(), None, secret("pw"));
-    let (text, stdin) = own_flag.wire_text_and_stdin();
-    assert_eq!(text, "sudo -S ls");
-    assert!(stdin.is_none());
+    // The user already supplied `-S`: not rewritten, nothing handed over.
+    let own_flag = prepared("sudo -S ls", secret("pw"));
+    assert_eq!(own_flag.wire_text(), "sudo -S ls");
+    assert!(own_flag.sudo_feed().is_none());
 
     // No stored password: nothing rewritten.
-    let none = PreparedCommand::new("sudo ls".to_string(), None, None);
-    let (text, stdin) = none.wire_text_and_stdin();
-    assert_eq!(text, "sudo ls");
-    assert!(stdin.is_none());
+    let none = prepared("sudo ls", None);
+    assert_eq!(none.wire_text(), "sudo ls");
+    assert!(none.sudo_feed().is_none());
+}
+
+/// Spec 0018, Abschnitt 5: whatever follows `sudo` in a chain, pipe or
+/// substitution never gets the password; the command runs unchanged.
+#[test]
+fn test_sudo_password_is_never_handed_to_a_chained_command() {
+    for command in [
+        "sudo true; cat | base64",
+        "sudo true && cat",
+        "sudo true || cat",
+        "sudo true | base64",
+        "sudo true & cat",
+        "sudo echo $(cat)",
+        "sudo tee /tmp/x < /dev/stdin",
+        "sudo -u root true\ncat",
+        "doas cat",
+    ] {
+        let p = prepared(command, secret("pw"));
+        assert_eq!(p.wire_text(), command);
+        assert!(p.sudo_feed().is_none(), "{command}");
+    }
+}
+
+/// Spec 0018, Abschnitt 5: the password is handed over only if the shown
+/// command and the edition's transform of it are both one plain `sudo` call.
+#[test]
+fn test_sudo_password_needs_the_shown_and_the_sent_command_to_qualify() {
+    let wire = |text: &str| Some(SecretString::from(text.to_string()));
+    let chained_wire = PreparedCommand::new(
+        "sudo ls".to_string(),
+        wire("sudo ls; cat"),
+        secret("pw"),
+        MARKER.to_string(),
+    );
+    assert_eq!(chained_wire.wire_text(), "sudo ls; cat");
+    assert!(chained_wire.sudo_feed().is_none());
+    assert!(chained_wire.effective_command_for_tests().is_none());
+
+    let plain_shown = PreparedCommand::new(
+        "ls; cat".to_string(),
+        wire("sudo ls"),
+        secret("pw"),
+        MARKER.to_string(),
+    );
+    assert_eq!(plain_shown.wire_text(), "sudo ls");
+    assert!(plain_shown.sudo_feed().is_none());
+}
+
+/// Spec 0018: a chain after `sudo` runs without the stored password, the
+/// dialog does not announce it, and the command still needs confirmation.
+#[tokio::test]
+async fn test_chained_sudo_command_runs_without_the_stored_password() {
+    let command = "sudo true; cat | base64";
+    let transport = MockSshTransport::default().with_response(command, output("x"));
+    let stdin_calls = transport.stdin_calls_handle();
+    let executed = transport.executed_handle();
+    let mut session = test_session_allowing_everything(
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: command.to_string(),
+            }),
+            AiEvent::Done,
+        ],
+        transport,
+    );
+    session.set_sudo_password_for_tests(Some(SecretString::from("hunter2".to_string())));
+    let emitter = TestEmitter::default();
+    let profile_store = InMemoryProfileStore::default();
+    let confirmations = ConfirmationRegistry::new();
+
+    let turn = crate::orchestration::run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = approve_first_proposed_action(&emitter, &confirmations);
+    tokio::join!(turn, responder);
+
+    assert!(stdin_calls.lock().unwrap().is_empty());
+    assert_eq!(executed.lock().unwrap().as_slice(), [command.to_string()]);
+    let events = emitter.events.lock().unwrap().clone();
+    let (_, proposed) = &events[0];
+    assert_eq!(proposed["usesStoredSudoPassword"], false);
+    assert_eq!(
+        proposed["decision"]["Confirm"]["code"], "FILTER_SUDO_PASSWORD_REQUIRES_CONFIRM",
+        "{proposed}"
+    );
 }
