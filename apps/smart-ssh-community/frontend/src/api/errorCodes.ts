@@ -66,6 +66,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Issue #1665: the server refused the shell / exec request.
   "SSH_SHELL_UNAVAILABLE",
   "SSH_EXEC_UNAVAILABLE",
+  // Issue #1666: no shell, no command execution and no SFTP.
+  "SERVER_NO_USABLE_CHANNEL",
   "SSH_TIMEOUT",
   "SSH_JUMP_HOST_CYCLE",
   "SSH_CREDENTIAL_RESOLUTION_FAILED",

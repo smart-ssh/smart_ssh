@@ -616,6 +616,7 @@
     "SSH_CHANNEL_ERROR": "Kanavavirhe",
     "SSH_SHELL_UNAVAILABLE": "Palvelin ei tarjoa interaktiivista komentotulkkia tälle kirjautumiselle.",
     "SSH_EXEC_UNAVAILABLE": "Palvelin ei salli komentojen suorittamista tällä kirjautumisella.",
+    "SERVER_NO_USABLE_CHANNEL": "Palvelin ei tarjoa tälle kirjautumiselle komentotulkkia, komentojen suorittamista eikä tiedostonsiirtoa.",
     "SSH_TIMEOUT": "Palvelin ei vastaa. Tarkista osoite, portti ja palomuuri ja yhdistä uudelleen.",
     "SSH_JUMP_HOST_CYCLE": "Hyppypalvelinketjussa havaittiin silmukka",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Tunnistetietojen selvitys epäonnistui",

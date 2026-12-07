@@ -338,6 +338,12 @@ async fn connect_session_steps<R: tauri::Runtime>(
     let session = Arc::new(session);
     state.sessions.insert(session_id, Arc::clone(&session));
     crate::auto_reconnect::install_hook(app, &session);
+    app_logic::session::spawn_capabilities_watch(
+        session_id,
+        &session,
+        Arc::new(crate::event_emitter::TauriEventEmitter(app.clone())),
+        &crate::background_tasks::session_scope(app, session_id),
+    );
     if let Some(watch) = loss_watch {
         app_logic::session::spawn_connection_watch(
             session_id,
