@@ -66,7 +66,10 @@ pub use redactor::{
 };
 pub use rejection::RejectionReason;
 pub use request_meta::{AiRequestPurpose, ChatRound, RequestMeta};
-pub use second_opinion::{truncate_for_second_opinion, DEFAULT_SECOND_OPINION_MAX_LEN};
+pub use second_opinion::{
+    truncate_for_second_opinion, truncate_streams_for_second_opinion,
+    DEFAULT_SECOND_OPINION_MAX_LEN,
+};
 pub use types::{
     default_action_schemas, english_action_schemas, sanitize_tool_name, ActionParameter,
     ActionParameterKind, ActionSchema, AiError, AiEvent, AiUsage, ChatMessage,
