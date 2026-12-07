@@ -52,7 +52,7 @@ const OLD_CONTENT_CHUNK_BYTES: usize = 256 * 1024;
 /// is `None` when the old content was not read (new file, or only readable
 /// with elevated rights). `bytes_before` is the old size of the record: on the
 /// SFTP path the size the backup copy hashed (the same bytes as
-/// `sha256_before`), on the sudo path the size the write was confirmed with;
+/// `sha256_before`), on the sudo path the size from the stat taken right before the write;
 /// `None` for a new file.
 struct WriteDone {
     backup_path: Option<String>,
