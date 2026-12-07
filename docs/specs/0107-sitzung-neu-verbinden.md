@@ -33,7 +33,7 @@ neu verbinden.
 Zusammenfassung und Systemkontext, das Protokoll.
 
 **2.2 Geht:** der alte Transport und der normale Dateikanal (der neue öffnet
-sich beim ersten Zugriff), der erhöhte Dateikanal (der Nutzer erhöht erneut),
+sich sofort beim Neuverbinden, wie beim Verbinden, notfalls über Exec; Spec 0057 Abschnitt 10), der erhöhte Dateikanal (der Nutzer erhöht erneut),
 die lokalen Pfadfreigaben dieser Sitzung (Issue #89).
 
 **2.3 Wartende Bestätigung.** Eine zum Zeitpunkt des Abbruchs wartende
@@ -58,6 +58,8 @@ alte Wert wird nicht weiterverwendet.
 **4.1** Im selben Terminal öffnet sich eine neue Shell. Der bisherige
 Verlauf bleibt stehen, getrennt durch die Zeile „— neu verbunden —“. Ein
 konfiguriertes Startverzeichnis wird wieder angewendet (Spec 0102).
+Ausnahme: Gilt die Shell der Sitzung als nicht verfügbar (Spec 0057
+Abschnitt 10), öffnet sich keine neue Shell; ein Terminal schlägt sofort fehl.
 
 **4.2** Der Dateibrowser lädt sein bisheriges Verzeichnis neu, im Home, wenn
 es nicht mehr existiert. Er startet im normalen Modus.
@@ -81,7 +83,7 @@ Die Sitzungsliste meldet während des Neuverbindens ebenfalls `reconnecting`.
 
 **6.1 Neue Shell und Verlustüberwachung (Nachtrag).** Nach jedem erfolgreichen
 Neuverbinden – manuell oder automatisch – öffnet das Terminal genau eine neue
-Shell und schreibt die Trennlinie. Der Verlust-Hinweis erscheint auch dann,
+Shell und schreibt die Trennlinie (außer die Shell ist nicht verfügbar, s. 4.1). Der Verlust-Hinweis erscheint auch dann,
 wenn der Verlust zuerst als `reconnecting` gemeldet wird. Die
 Verbindungsüberwachung läuft für jede Verbindung, die eine Sitzung hält, auch
 nach einem Neuverbinden: ein erneuter Verlust wird wie der erste erkannt
@@ -146,3 +148,7 @@ Nach einem manuellen Neuverbinden gibt es keine Fortsetzung.
 `auto-reconnect-changed` (Phase `running` mit Versuchsnummer, `reconnected`,
 `gave_up`, `stopped`, `blocked`); es kommt vor dem Statuswechsel auf
 `disconnected`.
+
+**Fähigkeiten (Issue #1666):** Eine Wiederverbindung behält die erkannten
+Fähigkeiten; SFTP wird auf demselben Weg (Subsystem, sonst Exec) neu geöffnet
+(Spec 0057 §10).

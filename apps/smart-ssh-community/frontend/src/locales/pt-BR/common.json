@@ -618,6 +618,7 @@
     "SSH_CHANNEL_ERROR": "Erro de canal",
     "SSH_SHELL_UNAVAILABLE": "O servidor não oferece um shell interativo para este login.",
     "SSH_EXEC_UNAVAILABLE": "O servidor não permite executar comandos com este login.",
+    "SERVER_NO_USABLE_CHANNEL": "O servidor não oferece shell, execução de comandos nem transferência de arquivos para este login.",
     "SSH_TIMEOUT": "O servidor não está respondendo. Verifique o endereço, a porta e o firewall e conecte novamente.",
     "SSH_JUMP_HOST_CYCLE": "Cadeia cíclica de hosts de salto detectada",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Falha ao resolver as credenciais",

@@ -94,6 +94,7 @@ pub enum SshError {
     ChannelError(String),
     /// Issue #1665: the server refused the shell request (e.g. a
     /// `ForceCommand`/restricted account that allows no interactive shell).
+    /// Issue #1666: also a refused PTY request (`PermitTTY no`).
     ShellUnavailable(String),
     /// Issue #1665: the server refused the exec request.
     ExecUnavailable(String),
