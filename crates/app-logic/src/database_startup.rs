@@ -76,8 +76,10 @@ pub enum StartupPlan {
     /// Datei fehlt, K liegt vor: eine neue, verschlüsselte Datenbank anlegen.
     CreateFresh,
     /// Datei fehlt, kein K-Eintrag: K erzeugen, dann anlegen. Das einzige
-    /// Feld, in dem ohne Nutzerwahl ein K entsteht (A3); jedes andere „K
-    /// erzeugen“ folgt auf eine Wahl (D1-Einrichten, D5, D3/D4).
+    /// Feld, in dem ohne Nutzerwahl ein K entsteht (A3); sonst nur nach
+    /// „Neu anfangen“ (D2, D3, A16), „Neuen Schlüssel erzeugen“ (D4),
+    /// „Master-Passwort einrichten“ (D1) oder D5 „Umwandeln und fortfahren“
+    /// ohne K-Eintrag.
     GenerateKeyThenCreateFresh,
     /// Verschlüsselte (oder sonstige) Datei, K liegt vor: öffnen; ist sie
     /// nicht lesbar, folgt D2.

@@ -11,7 +11,8 @@
 //!
 //! **Der Umzug (A12):** Ein Token aus `settings.json` wird nur im bestätigten
 //! Start (Umwandlung einer Klartext-Datenbank bestätigt, Issue #1718)
-//! übernommen; sonst wird es ungenutzt entfernt und ein neues erzeugt. Die
+//! übernommen; in jedem anderen Start wird es ungenutzt entfernt, und fehlt
+//! der Datenbank ein Token, entsteht ein neues. Die
 //! Übernahme schreibt mit gleichem Wert, **liest zurück, vergleicht**, und
 //! entfernt erst danach das alte. Dieselbe Reihenfolge wie beim Secret-Umzug
 //! (A10): Erst wenn der neue Ort den Wert nachweislich hergibt, verschwindet
