@@ -264,6 +264,12 @@ pub(crate) fn resolve_data_dir_or_exit(
     ) {
         Ok(resolved) => resolved,
         Err(err) => {
+            // No subscriber exists yet (the logger writes below the data
+            // directory), so the failure goes to stderr instead (issue #1794).
+            eprintln!(
+                "{}",
+                app_logic::data_dir_error_messages::data_dir_refusal_log_line(&err)
+            );
             let text = app_logic::data_dir_error_messages::data_dir_failure_text(&err, language);
             show_fatal_error_and_exit(&text.title, &text.message)
         }
