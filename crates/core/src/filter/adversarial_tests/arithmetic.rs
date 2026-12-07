@@ -23,7 +23,7 @@ async fn assert_confirm_parse_ambiguous(rules: Vec<Rule>, cmd: &str) {
 
 #[tokio::test]
 async fn test_adv_a1_02_arithmetic_subscript_never_autoexec() {
-    let cmd = r"printf -v x 'a[\x24(id)]'; echo ${y[x]}";
+    let cmd = "printf -v x %s a; echo ${y[x]}";
     assert_confirm_parse_ambiguous(allow_printf_and_echo(), cmd).await;
     assert_never_autoexec(cmd).await;
 }
@@ -175,5 +175,54 @@ async fn test_adv_other_parameter_expansions_are_read_and_confirmed() {
                 if code == "FILTER_PARSE_AMBIGUOUS" && !reason.contains("ungültige")),
             "{cmd:?}: {decision:?}"
         );
+    }
+}
+
+/// Forms only completed at run time (brace expansion joining `$` with the
+/// next word), every `-v` of `printf`, bundled `wait` options, and
+/// `compgen`/`complete` options that take shell code: plain and as code
+/// another program runs.
+#[tokio::test]
+async fn test_adv_runtime_assembled_forms_never_autoexec() {
+    for cmd in [
+        "echo {$,}{a[x]}",
+        "echo {,$}[x]",
+        "echo {a$,b}{a[x]}",
+        "echo {{$,},}{a[x]}",
+        "echo {$,}{!x}",
+        "printf -v x %s a; echo {$,}{x@P}",
+        "printf -v v -v 'a[x]' %s 1",
+        "printf -v v -va[x] %s 1",
+        "printf -vv -v \"$n\" %s 1",
+        "wait -np 'a[x]'",
+        "wait -fnp 'a[x]'",
+        "wait -n -pa[x]",
+        "compgen -W 'a b' q",
+        "compgen -W \"$x\" q",
+        "compgen -C 'true' q",
+        "compgen -F f q",
+        "complete -W 'a b' cmd",
+        "complete -C 'true' cmd",
+        "complete -F f cmd",
+    ] {
+        assert_never_autoexec(cmd).await;
+        assert_confirm_parse_ambiguous(allow_printf_and_echo(), cmd).await;
+        assert_confirm_parse_ambiguous(vec![allow_all()], cmd).await;
+        let embedded = format!("watch {}", shell_words::quote(cmd));
+        assert_never_autoexec(&embedded).await;
+        assert_confirm_parse_ambiguous(vec![allow_all()], &embedded).await;
+    }
+    for cmd in [
+        "echo {\\$,}{a[x]}",
+        "echo {\"$\",}{a[x]}",
+        "echo {a,b}{c,d}",
+        "printf -v x %s a",
+        "printf -v x -v y %s a",
+        "wait -n",
+        "compgen -A file q",
+        "complete -o default cmd",
+    ] {
+        assert_benign_autoexec(cmd).await;
+        assert_benign_autoexec(&format!("watch {}", shell_words::quote(cmd))).await;
     }
 }

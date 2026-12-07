@@ -61,8 +61,9 @@ pub(super) struct Lexed {
     /// expansion bash accepts (`${a;rm;}`, `${a|b}`): a "bad substitution".
     pub(super) bad_substitution: bool,
     /// A parameter expansion other than `${name}`, `${digits}` or a special
-    /// parameter (subscript, offset, indirection, transformation, ...), or
-    /// an arithmetic expansion `$[...]`. bash may evaluate the content of a
+    /// parameter (subscript, offset, indirection, transformation, ...), an
+    /// arithmetic expansion `$[...]`, or an unquoted `$` before `,` or `}`,
+    /// which brace expansion can turn into one of them. bash may evaluate the content of a
     /// variable in it as an arithmetic expression or a prompt string, which
     /// can run commands the text does not show.
     pub(super) evaluating_expansion: bool,
@@ -246,7 +247,9 @@ impl Lexer<'_> {
                 return Some(i + 2);
             }
             '$' if next == Some('{') => return Some(self.dollar_brace(i, false)),
-            '$' if next == Some('[') => {
+            // `$[`, and a `$` that brace expansion may join with the next
+            // word (`{$,}{...}`, `{a,$}[...]`) into an expansion.
+            '$' if matches!(next, Some('[' | ',' | '}')) => {
                 self.out.evaluating_expansion = true;
                 self.push(c);
                 self.mark(false, false);

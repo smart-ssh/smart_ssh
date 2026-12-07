@@ -14,7 +14,8 @@ use super::shell_lexer::{lex, CommentMode, EVALUATING_EXPANSION};
 
 const ARITHMETIC_BUILTIN: &str =
     "Builtin wertet Argumente arithmetisch oder als Variablennamen mit Index aus \
-     (let, declare -i/-n, printf -v, read, test -v, ...) oder schaltet die \
+     (let, declare -i/-n, printf -v, read, test -v, ...), führt ein Argument als \
+     Shell-Code aus (compgen/complete -W/-C/-F, mapfile -C) oder schaltet die \
      Ablaufverfolgung ein (set -x), was dabei ausgeführt wird, hängt vom Inhalt von \
      Variablen ab und ist nicht sicher prüfbar";
 
@@ -41,6 +42,8 @@ const BUILTINS: &[&str] = &[
     "printf",
     "set",
     "shopt",
+    "compgen",
+    "complete",
 ];
 /// Variables bash itself gives the integer attribute: a value assigned to
 /// one is evaluated arithmetically.
@@ -50,7 +53,9 @@ const INTEGER_VARIABLES: &[&str] = &["RANDOM", "SRANDOM", "HISTCMD", "OPTIND", "
 /// (the literal and the resolved forms, command word first) lets bash
 /// evaluate variable content as code, if it does.
 pub(super) fn opaque_reason(raw: &str, forms: &[String]) -> Option<&'static str> {
-    if (raw.contains("${") || raw.contains("$["))
+    if ["${", "$[", "$,", "$}"]
+        .iter()
+        .any(|start| raw.contains(start))
         && lex(raw, CommentMode::Strip).is_some_and(|lexed| lexed.evaluating_expansion)
     {
         return Some(EVALUATING_EXPANSION);
@@ -127,7 +132,7 @@ fn has_named_descriptor(raw: &str) -> bool {
 /// Whether the command `form` (its command word first) is a builtin that
 /// evaluates an argument arithmetically, reads one as an evaluated variable
 /// name (see [`evaluated_name`]; also an expansion that may give one) or as
-/// code, or turns on tracing.
+/// code (`mapfile -C`, `compgen`/`complete -W/-C/-F`), or turns on tracing.
 fn evaluates_arguments(form: &str) -> bool {
     let first = form.split([' ', '\t']).next().unwrap_or_default();
     if !BUILTINS.contains(&first) {
@@ -158,16 +163,28 @@ fn evaluates_arguments(form: &str) -> bool {
         // `-C` runs its argument as code.
         "mapfile" | "readarray" => any_name_like() || option_with('C'),
         name if NAME_OPERANDS.contains(&name) => any_name_like(),
-        "wait" => has("-p") && any_name_like(),
+        "wait" => option_with('p') && any_name_like(),
+        // `-W`, `-C` and `-F` take shell code (a word list that is expanded,
+        // a command, a function).
+        "compgen" | "complete" => option_with('W') || option_with('C') || option_with('F'),
         "test" | "[" => (has("-v") || has("-R")) && any_name_like(),
         // Tracing expands `PS4` as a prompt string before each command.
         "set" => has("xtrace") || option_with('x') || any_expands(),
         "shopt" => has("xtrace") || any_expands(),
-        "printf" => match args.first().map(|word| word.text.as_str()) {
-            Some("-v") => name_like(1),
-            Some(option) if option.starts_with("-v") => name_like(0),
-            _ => false,
-        },
+        // bash uses the last `-v`; check every one before the format.
+        "printf" => {
+            let mut i = 0;
+            while let Some(option) = args.get(i).map(|word| word.text.as_str()) {
+                match option {
+                    "-v" if name_like(i + 1) => return true,
+                    "-v" => i += 2,
+                    _ if option.starts_with("-v") && name_like(i) => return true,
+                    _ if option.starts_with("-v") => i += 1,
+                    _ => break,
+                }
+            }
+            false
+        }
         _ => false,
     }
 }

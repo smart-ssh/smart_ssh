@@ -190,7 +190,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Parameter-Expansion außer `$name`, `${name}` und den Spezialparametern
    (`$1`, `${10}`, `$?`, `$#`, `$@`, …) mindestens `Confirm`, z. B.
    `${a[i]}`, `${x:1}`, `${!x}`, `${#x}`, `${x:-a}`, `${x@P}`, ebenso
-   `$[...]`. Dasselbe gilt für Builtins, die ein Argument arithmetisch oder
+   `$[...]` und ein ungequotetes `$` vor `,` oder `}`, das die
+   Klammer-Expansion zu einer solchen Expansion zusammensetzen kann
+   (`{$,}{...}`). Dasselbe gilt für Builtins, die ein Argument arithmetisch oder
    als Variablennamen mit Index auswerten: `let`; `declare`, `typeset`,
    `local`, `export` und `readonly` mit `-i`/`-n` oder mit einem Namen, der
    einen Index (`[`) oder eine Expansion enthält; `printf -v`, `read`,
@@ -200,7 +202,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `BASHPID`); eine Zuweisung an einen solchen Namen oder an einen Namen mit
    Index, auch als Wertliste `([i]=wert)`, ist ebenfalls mindestens
    `Confirm`, ebenso eine Umleitung, die ihren Dateideskriptor einem solchen
-   Namen zuweist (`{name[i]}<datei`), und `mapfile -C`. Ebenso `set -x`,
+   Namen zuweist (`{name[i]}<datei`). `printf` wird an jedem `-v` geprüft.
+   `mapfile -C` sowie `compgen`/`complete` mit `-W`, `-C` oder `-F` führen
+   ein Argument als Shell-Code aus und sind ebenfalls mindestens `Confirm`. Ebenso `set -x`,
    `set -o xtrace` und `shopt -o xtrace` (die Ablaufverfolgung wertet `PS4`
    als Prompt-Text aus). Eine Login-Konfiguration auf dem Server kann
    weitere Variablen ganzzahlig machen; das sieht der Filter nicht. Das gilt auch hinter
