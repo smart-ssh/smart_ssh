@@ -126,7 +126,7 @@ impl MockSftpSession {
     }
 
     /// Issue #1791: only the next `stat` of `path` reports `size`; later ones
-    /// report the real size.
+    /// report the `with_reported_size` override, or else the real size.
     pub fn with_first_stat_size(self, path: impl Into<String>, size: u64) -> Self {
         lock_tolerating_poison(&self.inner)
             .first_stat_sizes

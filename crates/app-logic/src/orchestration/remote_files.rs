@@ -50,9 +50,10 @@ const OLD_CONTENT_CHUNK_BYTES: usize = 256 * 1024;
 
 /// What a successful write leaves for the activity record. `sha256_before`
 /// is `None` when the old content was not read (new file, or only readable
-/// with elevated rights). `bytes_before` is the size the backup copy hashed
-/// (so it describes the same bytes as `sha256_before`); `None` means the
-/// caller's own `stat` size stays the record's source (sudo path, new file).
+/// with elevated rights). `bytes_before` is the old size of the record: on the
+/// SFTP path the size the backup copy hashed (the same bytes as
+/// `sha256_before`), on the sudo path the size the write was confirmed with;
+/// `None` for a new file.
 struct WriteDone {
     backup_path: Option<String>,
     sha256_before: Option<String>,
@@ -493,7 +494,8 @@ async fn hash_old_content(
 /// Regulärer (nicht-privilegierter) Schreibversuch per SFTP: Backup (falls
 /// die Datei existiert) + eigentliches Schreiben, in dieser Reihenfolge
 /// (Spec 0020, Abschnitt 4.2, Punkt 4: "vor jedem Überschreiben"). Gibt den
-/// Backup-Pfad zurück, falls einer angelegt wurde. Ein
+/// Backup-Pfad sowie Größe und Hash der gesicherten Bytes zurück, falls ein
+/// Backup angelegt wurde. Ein
 /// `SshError::SftpPermissionDenied` an beliebiger Stelle signalisiert dem
 /// Aufrufer, dass Abschnitt 4.3 (Sudo-Rechte-Fallback) greifen sollte.
 async fn write_via_sftp_with_backup(
@@ -688,7 +690,7 @@ async fn write_via_sudo_fallback(
     Ok(WriteDone {
         backup_path,
         sha256_before,
-        bytes_before: None,
+        bytes_before: old_size,
     })
 }
 
@@ -763,7 +765,7 @@ pub(crate) async fn execute_write_remote_file(
             Err(err) => Err(err),
         }
     };
-    let (existed, old_mode, bytes_before) = match stat_result {
+    let (existed, old_mode, stat_size) = match stat_result {
         Ok(found) => found,
         Err(err) => {
             return emit_sftp_channel_error(session, emitter, session_id, &path, err, persist).await
@@ -827,7 +829,7 @@ pub(crate) async fn execute_write_remote_file(
                 wire_content,
                 existed,
                 old_mode,
-                bytes_before,
+                stat_size,
                 &password,
             )
             .await
@@ -872,11 +874,8 @@ pub(crate) async fn execute_write_remote_file(
     let WriteDone {
         backup_path,
         sha256_before,
-        bytes_before: backed_up_bytes,
+        bytes_before,
     } = done;
-    // The backup's size describes the same bytes as `sha256_before`; the
-    // earlier `stat` may predate a change to the file.
-    let bytes_before = backed_up_bytes.or(bytes_before);
     // Activity record (Spec 0057): written only now, when bytes were written.
     // The hash is of the bytes that went over the wire; no content, no diff.
     emit_activity_for_action(

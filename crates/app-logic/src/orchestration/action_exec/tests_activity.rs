@@ -1224,8 +1224,10 @@ async fn test_sudo_fallback_hashes_the_old_file_from_a_chunked_read() {
     let sftp = MockSftpSession::new()
         .with_file(path, original.clone())
         .with_permission_denied(path);
-    let (_, before) = confirmed_write(&sftp, path, true).await;
+    let (_, size, before) = confirmed_write_with_size(&sftp, path, true).await;
     assert_eq!(before, Some(sha256_of(&original)));
+    // The sudo record keeps the size the write was confirmed with.
+    assert_eq!(size, Some(original.len() as u64));
     let calls = sftp.calls();
     assert!(
         calls.contains(&format!("read_file_chunked {path}")),
