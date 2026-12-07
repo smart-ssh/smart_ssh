@@ -83,37 +83,6 @@ pub struct GroupRow {
     pub is_copy: bool,
 }
 
-/// Row of `servers`. `auth_method` is the stored JSON text, as is (C3:
-/// a key file is exported as the path the record holds). `is_copy` as for
-/// [`GroupRow`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ServerRow {
-    pub id: Uuid,
-    pub name: String,
-    pub host: String,
-    pub port: u16,
-    pub username: String,
-    pub group_id: Option<Uuid>,
-    pub auth_method: String,
-    pub notes: String,
-    pub jump_host_id: Option<Uuid>,
-    pub created_at: String,
-    pub updated_at: String,
-    pub post_ingest_policy: String,
-    pub ai_injection_check_enabled: bool,
-    pub sftp_server_path: Option<String>,
-    pub start_directory: Option<String>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub is_copy: bool,
-    /// Backups made before issue #1194 lack the field: restore as allowed.
-    #[serde(default = "default_true")]
-    pub elevation_allowed: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-
 rows! {
     /// Row of `server_tags`.
     TagRow { server_id: Uuid, tag: String }
@@ -133,6 +102,8 @@ rows! {
 
 mod ai_provider_row;
 pub use ai_provider_row::AiProviderRow;
+mod server_row;
+pub use server_row::ServerRow;
 
 /// Row of `secrets` (`value` is cleared when dropped).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -303,6 +274,7 @@ where
                 start_directory: r.get("start_directory"),
                 is_copy: r.get("is_copy"),
                 elevation_allowed: r.get("elevation_allowed"),
+                file_transfer_only: r.get("file_transfer_only"),
             });
         }
         between("servers").await;

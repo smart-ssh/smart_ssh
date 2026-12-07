@@ -160,6 +160,9 @@ pub const SESSION_NOT_FOUND: &str = "SESSION_NOT_FOUND";
 /// Issue #1666: the server offers neither a shell nor command execution
 /// nor SFTP for this login; the connect fails.
 pub const SERVER_NO_USABLE_CHANNEL: &str = "SERVER_NO_USABLE_CHANNEL";
+/// Issue #1669: the server is set to "File transfer only" and the SFTP
+/// subsystem is refused; the connect fails.
+pub const FILE_TRANSFER_ONLY_SFTP_FAILED: &str = "FILE_TRANSFER_ONLY_SFTP_FAILED";
 /// Issue #1667: an AI or MCP command action on a server that does not run
 /// commands.
 pub const ACTION_EXEC_MISSING: &str = "ACTION_EXEC_MISSING";
