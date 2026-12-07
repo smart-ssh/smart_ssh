@@ -11,12 +11,16 @@ use super::types::HostKeyDecision;
 /// `known_hosts`-Datei) ist explizit nicht Teil dieser Spec (Abschnitt 6),
 /// dieser Trait modelliert nur die reine Entscheidungslogik.
 pub trait HostKeyStore: Send + Sync {
+    /// `Unknown` only when nothing at all is stored for `(host, port)`. A
+    /// host with stored keys, none of them `key`, is a `Mismatch`, also when
+    /// they have another algorithm than `key` (Spec 0005, 6.1).
     fn check(&self, host: &str, port: u16, key: &[u8]) -> HostKeyDecision;
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError>;
 
-    /// Read-only listing of the stored keys for `(host, port)`, for display
-    /// only (algorithm + fingerprint, never the raw key). Never changes
-    /// the trust state. Default: nothing listed.
+    /// Read-only listing of the stored keys for `(host, port)` (algorithm +
+    /// fingerprint, never the raw key), for display and for the order in
+    /// which host key algorithms are offered (Spec 0005, 6.1). Never changes
+    /// the trust state and never decides trust. Default: nothing listed.
     fn stored_keys(&self, _host: &str, _port: u16) -> Vec<StoredHostKeyInfo> {
         Vec::new()
     }

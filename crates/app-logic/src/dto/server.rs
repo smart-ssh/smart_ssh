@@ -160,6 +160,15 @@ pub struct StoredHostKeyDto {
     pub fingerprint: String,
 }
 
+impl From<ssh_manager_core::ssh::StoredHostKeyInfo> for StoredHostKeyDto {
+    fn from(info: ssh_manager_core::ssh::StoredHostKeyInfo) -> Self {
+        Self {
+            algorithm: info.algorithm,
+            fingerprint: info.fingerprint,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -522,6 +531,9 @@ pub enum TestConnectionResult {
         actual_fingerprint: String,
         /// Algorithm of the offered key; `None` if undeterminable.
         key_type: Option<String>,
+        /// The keys stored for the host when none has the offered
+        /// algorithm (shown as "known"); empty otherwise. Display-only.
+        known_keys: Vec<StoredHostKeyDto>,
     },
     NetworkError {
         message: String,
