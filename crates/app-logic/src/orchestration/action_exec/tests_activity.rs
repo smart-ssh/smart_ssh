@@ -1598,3 +1598,68 @@ async fn test_backup_fails_when_the_second_stat_fails() {
     run_confirmed_write(&sftp, path).await;
     assert_failed_backup_left_nothing(&sftp);
 }
+
+/// Issue #1790: with handle support all chunks and the probe byte come from
+/// one open file, byte for byte, and none through the per-path read.
+#[tokio::test]
+async fn test_backup_through_one_handle_is_exact_and_never_reads_by_path() {
+    let path = "/home/deploy/handle.bin";
+    let original: Vec<u8> = (0..(2 * 256 * 1024 + 123))
+        .map(|i| (i % 251) as u8)
+        .collect();
+    let sftp = MockSftpSession::new()
+        .with_file(path, original.clone())
+        .with_read_handles();
+    let (backup, before) = confirmed_write(&sftp, path, false).await;
+    let backup = backup.expect("backup path");
+    assert_eq!(sftp.file_content(&backup), Some(original.clone()));
+    assert_eq!(before, Some(sha256_of(&original)));
+    let calls = sftp.calls();
+    assert_eq!(
+        calls.iter().filter(|c| c.starts_with("open_read ")).count(),
+        1,
+        "{calls:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .filter(|c| c.starts_with("handle_read_range"))
+            .count()
+            >= 4,
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.starts_with("read_range ")),
+        "{calls:?}"
+    );
+}
+
+/// Issue #1790: a replacement with the same size and the same modification
+/// time is caught through the handle.
+#[tokio::test]
+async fn test_backup_through_a_handle_detects_a_same_size_same_mtime_replacement() {
+    let path = "/home/deploy/swapped.bin";
+    let len = 2 * 256 * 1024 + 5;
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![1u8; len])
+        .with_read_handles()
+        .with_same_mtime_replacement_after_reads(path, 1, vec![2u8; len]);
+    run_confirmed_write(&sftp, path).await;
+    assert_eq!(sftp.file_content(path), Some(vec![2u8; len]));
+    assert_failed_backup_left_nothing(&sftp);
+}
+
+/// Issue #1790: the same without any modification time on the server.
+#[tokio::test]
+async fn test_backup_through_a_handle_detects_a_replacement_without_mtime() {
+    let path = "/home/deploy/no-mtime.bin";
+    let len = 2 * 256 * 1024 + 5;
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![1u8; len])
+        .without_modified_time(path)
+        .with_read_handles()
+        .with_same_mtime_replacement_after_reads(path, 1, vec![2u8; len]);
+    run_confirmed_write(&sftp, path).await;
+    assert_eq!(sftp.file_content(path), Some(vec![2u8; len]));
+    assert_failed_backup_left_nothing(&sftp);
+}

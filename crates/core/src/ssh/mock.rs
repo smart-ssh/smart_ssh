@@ -27,7 +27,7 @@ use secrecy::SecretString;
 
 use super::auth::{KeyFileContent, KeyFileError, KeyFileFacts, KeyFileReader};
 use super::error::SshError;
-use super::transport::{ChunkControl, ChunkSource, SftpSession, TransferEnd};
+use super::transport::{ChunkControl, ChunkSource, SftpReadHandle, SftpSession, TransferEnd};
 use super::types::RemoteEntry;
 
 #[derive(Debug, Clone)]
@@ -66,6 +66,14 @@ struct Inner {
     /// content, keep the old modification time): simulates the file being
     /// replaced during a chunked read.
     replace_after_reads: HashMap<String, (usize, Vec<u8>, bool)>,
+    /// Issue #1790: `open_read` hands out handles (off: the default "no handle
+    /// support").
+    handle_reads: bool,
+    /// Issue #1790: path -> how often a replacement swapped the file. A
+    /// replaced file reports that count as its owner id, standing in for the
+    /// attributes a different file on a real server would differ in even
+    /// when size and modification time match.
+    generations: HashMap<String, u32>,
     /// Path -> number of `stat` calls that still succeed.
     stat_budget: HashMap<String, usize>,
     /// Issue #625: Quellpfade, bei denen `rename` scheitern soll.
@@ -74,6 +82,36 @@ struct Inner {
     dirs: HashSet<String>,
     /// Issue #1291: symbolic link path -> target string for `read_link`.
     links: std::collections::HashMap<String, String>,
+}
+
+impl Inner {
+    /// Counts one `read_range` of `path` towards `replace_after_reads` and
+    /// swaps the file once the count is used up.
+    fn count_read_for_replacement(&mut self, path: &str) {
+        let inner = self;
+        if let Some((remaining, _, _)) = inner.replace_after_reads.get_mut(path) {
+            if *remaining == 0 {
+                let (_, content, keep_mtime) =
+                    inner.replace_after_reads.remove(path).expect("present");
+                let modified = if keep_mtime {
+                    inner.files.get(path).and_then(|f| f.modified)
+                } else {
+                    Some(Utc::now() + chrono::Duration::seconds(5))
+                };
+                inner.files.insert(
+                    path.to_string(),
+                    MockFile {
+                        content,
+                        permissions: 0o644,
+                        modified,
+                    },
+                );
+                *inner.generations.entry(path.to_string()).or_insert(0) += 1;
+            } else {
+                *remaining -= 1;
+            }
+        }
+    }
 }
 
 #[derive(Default, Clone)]
@@ -95,6 +133,15 @@ impl MockSftpSession {
                 modified: Some(Utc::now()),
             },
         );
+        self
+    }
+
+    /// Issue #1790: the server reports no modification time for `path`
+    /// (`modified: None`), also after a same-mtime replacement.
+    pub fn without_modified_time(self, path: &str) -> Self {
+        if let Some(f) = lock_tolerating_poison(&self.inner).files.get_mut(path) {
+            f.modified = None;
+        }
         self
     }
 
@@ -135,6 +182,13 @@ impl MockSftpSession {
         lock_tolerating_poison(&self.inner)
             .read_range_budget
             .insert(path.into(), n);
+        self
+    }
+
+    /// Issue #1790: `open_read` returns a handle that reads from the file as
+    /// it was when opened, whatever happens to the path afterwards.
+    pub fn with_read_handles(self) -> Self {
+        lock_tolerating_poison(&self.inner).handle_reads = true;
         self
     }
 
@@ -393,27 +447,7 @@ impl SftpSession for MockSftpSession {
     ) -> Result<Vec<u8>, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("read_range {path}"));
-        if let Some((remaining, _, _)) = inner.replace_after_reads.get_mut(path) {
-            if *remaining == 0 {
-                let (_, content, keep_mtime) =
-                    inner.replace_after_reads.remove(path).expect("present");
-                let modified = if keep_mtime {
-                    inner.files.get(path).and_then(|f| f.modified)
-                } else {
-                    Some(Utc::now() + chrono::Duration::seconds(5))
-                };
-                inner.files.insert(
-                    path.to_string(),
-                    MockFile {
-                        content,
-                        permissions: 0o644,
-                        modified,
-                    },
-                );
-            } else {
-                *remaining -= 1;
-            }
-        }
+        inner.count_read_for_replacement(path);
         if let Some(budget) = inner.read_range_budget.get_mut(path) {
             if *budget == 0 {
                 return Err(SshError::SftpPermissionDenied(format!(
@@ -437,6 +471,32 @@ impl SftpSession for MockSftpSession {
             .min(content.len());
         let end = start.saturating_add(len).min(content.len());
         Ok(content[start..end].to_vec())
+    }
+
+    async fn open_read(&mut self, path: &str) -> Result<Option<Box<dyn SftpReadHandle>>, SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        if !inner.handle_reads {
+            return Ok(None);
+        }
+        inner.calls.push(format!("open_read {path}"));
+        if inner.read_fails_for.contains(path) {
+            return Err(SshError::SftpPermissionDenied(format!(
+                "read denied: {path}"
+            )));
+        }
+        let file = inner
+            .files
+            .get(path)
+            .ok_or_else(|| Self::not_found(path))?
+            .clone();
+        let size = inner.reported_sizes.get(path).copied();
+        Ok(Some(Box::new(MockReadHandle {
+            inner: Arc::clone(&self.inner),
+            path: path.to_string(),
+            file,
+            size,
+            generation: inner.generations.get(path).copied(),
+        })))
     }
 
     async fn write_range(
@@ -524,6 +584,7 @@ impl SftpSession for MockSftpSession {
             });
         }
         let reported = inner.reported_sizes.get(path).copied();
+        let generation = inner.generations.get(path).copied();
         inner
             .files
             .get(path)
@@ -534,7 +595,7 @@ impl SftpSession for MockSftpSession {
                 size: reported.unwrap_or(f.content.len() as u64),
                 permissions: f.permissions,
                 modified: f.modified,
-                uid: None,
+                uid: generation,
                 gid: None,
                 owner: None,
                 group: None,
@@ -830,5 +891,55 @@ impl KeyFileReader for MockKeyFileReader {
                 problem: Some(err),
             },
         }
+    }
+}
+
+/// Handle of [`MockSftpSession::open_read`]: serves the content the file had
+/// when it was opened. Reads still count towards a configured replacement of
+/// the path, which the handle itself does not see (like an unlinked inode).
+struct MockReadHandle {
+    inner: Arc<StdMutex<Inner>>,
+    path: String,
+    file: MockFile,
+    size: Option<u64>,
+    generation: Option<u32>,
+}
+
+#[async_trait]
+impl SftpReadHandle for MockReadHandle {
+    async fn read_range(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("handle_read_range {}", self.path));
+        inner.count_read_for_replacement(&self.path);
+        let content = &self.file.content;
+        let start = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(content.len());
+        let end = start.saturating_add(len).min(content.len());
+        Ok(content[start..end].to_vec())
+    }
+
+    async fn fstat(&mut self) -> Result<RemoteEntry, SshError> {
+        lock_tolerating_poison(&self.inner)
+            .calls
+            .push(format!("fstat {}", self.path));
+        Ok(RemoteEntry {
+            name: self
+                .path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&self.path)
+                .to_string(),
+            path: self.path.clone(),
+            is_dir: false,
+            size: self.size.unwrap_or(self.file.content.len() as u64),
+            permissions: self.file.permissions,
+            modified: self.file.modified,
+            uid: self.generation,
+            gid: None,
+            owner: None,
+            group: None,
+            is_symlink: false,
+        })
     }
 }

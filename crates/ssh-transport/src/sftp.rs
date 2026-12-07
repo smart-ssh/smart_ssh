@@ -13,7 +13,7 @@ use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use ssh_manager_core::ssh::{
-    ChunkControl, ChunkSource, RemoteEntry, SftpSession, SshError, TransferEnd,
+    ChunkControl, ChunkSource, RemoteEntry, SftpReadHandle, SftpSession, SshError, TransferEnd,
 };
 
 use crate::handler::ClientHandler;
@@ -191,6 +191,67 @@ pub(crate) fn map_sftp_init_error(
         SshError::SessionClosed(format!("{context}: {e}"))
     } else {
         SshError::ChannelError(format!("{context}: {e}"))
+    }
+}
+
+/// Issue #1790: one SFTP read handle kept open across calls; see
+/// [`SftpSession::open_read`].
+struct RusshReadHandle {
+    file: russh_sftp::client::fs::File,
+    path: String,
+    session: SessionProbe,
+}
+
+impl RusshReadHandle {
+    fn io_error(&self, e: &std::io::Error) -> SshError {
+        let message = format!("SFTP-Lesefehler bei '{}': {e}", self.path);
+        if is_channel_gone_io(e) && self.session.is_closed() {
+            SshError::SessionClosed(message)
+        } else {
+            SshError::ChannelError(message)
+        }
+    }
+}
+
+#[async_trait]
+impl SftpReadHandle for RusshReadHandle {
+    async fn read_range(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, SshError> {
+        use tokio::io::AsyncSeekExt;
+        self.file
+            .seek(std::io::SeekFrom::Start(offset))
+            .await
+            .map_err(|e| self.io_error(&e))?;
+        let mut buf = vec![0u8; len.max(1)];
+        let mut filled = 0;
+        // A single `read` may return less than asked; only 0 means EOF.
+        while filled < buf.len() {
+            let n = self
+                .file
+                .read(&mut buf[filled..])
+                .await
+                .map_err(|e| self.io_error(&e))?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        buf.truncate(filled);
+        Ok(buf)
+    }
+
+    async fn fstat(&mut self) -> Result<RemoteEntry, SshError> {
+        let metadata = self
+            .file
+            .metadata()
+            .await
+            .map_err(|e| map_sftp_error(&self.path, e, self.session.is_closed()))?;
+        let name = self
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&self.path)
+            .to_string();
+        Ok(remote_entry(name, self.path.clone(), &metadata))
     }
 }
 
@@ -383,6 +444,19 @@ impl SftpSession for RusshSftpSession {
         }
         buf.truncate(filled);
         Ok(buf)
+    }
+
+    async fn open_read(&mut self, path: &str) -> Result<Option<Box<dyn SftpReadHandle>>, SshError> {
+        let file = self
+            .inner
+            .open(path)
+            .await
+            .map_err(|e| self.map_error(path, e))?;
+        Ok(Some(Box::new(RusshReadHandle {
+            file,
+            path: path.to_string(),
+            session: self.session.clone(),
+        })))
     }
 
     async fn write_range(

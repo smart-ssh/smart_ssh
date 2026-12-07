@@ -127,9 +127,15 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    Ebenfalls beim regulären
    Schreiben gilt: Ändert sich die Datei während des Kopierens (Größe oder
    Änderungszeit), oder lässt sich ihr Zustand vor oder nach dem Kopieren
-   nicht abfragen, scheitert die Aktion ebenso. Eine Änderung, die weder
-   Größe noch Änderungszeit (sekundengenau) verändert, wird nicht erkannt;
-   meldet der Server keine Änderungszeit, wird nur eine Größenänderung erkannt.
+   nicht abfragen, scheitert die Aktion ebenso. Kann die Sitzung die Datei
+   während des Kopierens geöffnet halten, stammen alle Stücke aus genau dieser
+   einen Datei; zusätzlich muss der Pfad danach noch eine Datei mit denselben
+   Eigenschaften (Größe, Änderungszeit, Rechte, Eigentümer) benennen wie die
+   geöffnete, sonst scheitert die Aktion. Das gilt auch, wenn der Server keine
+   Änderungszeit meldet. Nur für Sitzungen ohne diese Fähigkeit gilt: Eine
+   Änderung, die weder Größe noch Änderungszeit (sekundengenau) verändert, wird
+   nicht erkannt; meldet der Server keine Änderungszeit, wird nur eine
+   Größenänderung erkannt.
    Dieser Fehler zeigt eine allgemeine Meldung, nicht die Größen-Meldung
    oben.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler

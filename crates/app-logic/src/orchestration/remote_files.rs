@@ -11,7 +11,7 @@ use ssh_manager_core::ai::{fence_untrusted, ChatMessage, MessageContent, Role, U
 use ssh_manager_core::audit::{LedgerEntryContent, LedgerSource};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
 use ssh_manager_core::ssh::elevated::shell_single_quote;
-use ssh_manager_core::ssh::{CommandOutput, SshError};
+use ssh_manager_core::ssh::{CommandOutput, RemoteEntry, SshError};
 
 use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter};
 use crate::session::Session;
@@ -372,10 +372,13 @@ fn backup_path_for(path: &str) -> String {
 /// returns the SHA-256 (hex) of the bytes copied. The copy is bounded by
 /// the size `stat` reports before the copy: a file that yields more bytes
 /// (grew, endless special file) fails the copy instead of filling the
-/// server's disk. `read_range` reopens the file for every chunk, so the source
-/// is `stat`ed before and after the copy: a changed size or modification time
-/// (the file was replaced or written meanwhile) or a failing `stat` fails the
-/// copy.
+/// server's disk. If the session can keep the source open
+/// ([`SftpSession::open_read`]), all reads come from that one file and its own
+/// attributes (`fstat`) plus those of `path` are compared before and after the
+/// copy. Otherwise `read_range` reopens the file for every chunk, so the source
+/// is `stat`ed before and after: a changed size or modification time (the file
+/// was replaced or written meanwhile) or a failing `stat` fails the copy; a
+/// same-size replacement within the same timestamp stays undetected there.
 /// The backup is created exclusively (`create_file_exclusive`): a file or
 /// symlink already at `backup` fails the copy and is neither written through
 /// nor removed. Any read or write error after that aborts the copy; the
@@ -404,7 +407,13 @@ async fn copy_chunks(
     backup: &str,
 ) -> Result<String, SshError> {
     use sha2::{Digest, Sha256};
-    let before = sftp.stat(path).await?;
+    // With handle support every chunk and the probe byte come from the one
+    // file opened here; otherwise `read_range` reopens `path` per chunk.
+    let mut handle = sftp.open_read(path).await?;
+    let before = match handle.as_mut() {
+        Some(h) => h.fstat().await?,
+        None => sftp.stat(path).await?,
+    };
     let size = before.size;
     let mut hasher = Sha256::new();
     let mut offset: u64 = 0;
@@ -413,7 +422,10 @@ async fn copy_chunks(
         if remaining == 0 {
             // One probe byte: anything more means the file is not the size
             // `stat` reported.
-            if !sftp.read_range(path, offset, 1).await?.is_empty() {
+            if !read_source(sftp, handle.as_mut(), path, offset, 1)
+                .await?
+                .is_empty()
+            {
                 return Err(SshError::SftpBackupSizeMismatch(format!(
                     "'{path}' is larger than its reported size (a special file such as one \
                      under /proc, or a file that is still growing); backup aborted, \
@@ -425,7 +437,7 @@ async fn copy_chunks(
         let want = usize::try_from(remaining)
             .unwrap_or(usize::MAX)
             .min(OLD_CONTENT_CHUNK_BYTES);
-        let chunk = sftp.read_range(path, offset, want).await?;
+        let chunk = read_source(sftp, handle.as_mut(), path, offset, want).await?;
         if chunk.is_empty() {
             // The file shrank since `stat`: back up what is there.
             break;
@@ -434,13 +446,50 @@ async fn copy_chunks(
         sftp.write_range(backup, offset, &chunk, false).await?;
         offset += chunk.len() as u64;
     }
-    let after = sftp.stat(path).await?;
-    if after.size != before.size || after.modified != before.modified {
+    let unchanged = match handle.as_mut() {
+        // The open file itself must be unchanged, and `path` must still name
+        // a file with the same attributes (it was not replaced meanwhile).
+        Some(h) => {
+            let after = h.fstat().await?;
+            let at_path = sftp.stat(path).await?;
+            same_attributes(&before, &after) && same_attributes(&before, &at_path)
+        }
+        None => {
+            let after = sftp.stat(path).await?;
+            after.size == before.size && after.modified == before.modified
+        }
+    };
+    if !unchanged {
         return Err(SshError::ChannelError(format!(
             "'{path}' changed while it was being backed up; backup aborted"
         )));
     }
     Ok(hex_of_digest(hasher.finalize().as_slice()))
+}
+
+/// Reads from the open handle if there is one, else from `path`.
+async fn read_source(
+    sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
+    handle: Option<&mut Box<dyn ssh_manager_core::ssh::SftpReadHandle>>,
+    path: &str,
+    offset: u64,
+    len: usize,
+) -> Result<Vec<u8>, SshError> {
+    match handle {
+        Some(h) => h.read_range(offset, len).await,
+        None => sftp.read_range(path, offset, len).await,
+    }
+}
+
+/// Whether two attribute sets can be the same unchanged file. Beyond size and
+/// modification time it compares permissions and owner, which a replacement
+/// file often differs in even when the first two match.
+fn same_attributes(a: &RemoteEntry, b: &RemoteEntry) -> bool {
+    a.size == b.size
+        && a.modified == b.modified
+        && a.permissions == b.permissions
+        && a.uid == b.uid
+        && a.gid == b.gid
 }
 
 /// Outcome of [`hash_old_content`].
