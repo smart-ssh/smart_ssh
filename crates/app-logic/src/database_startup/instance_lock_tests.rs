@@ -18,9 +18,8 @@ use persistence_sqlite::{
     detect_database_file_state, ConnectFailureKind, DataDirLock, DatabaseFileState,
 };
 
-use super::tests::{
-    available, plaintext_database, CountingCredentialStore, GetBehaviour, NoDialogExpected,
-};
+use super::tests::{available, plaintext_database, CountingCredentialStore, GetBehaviour};
+use super::tests_plaintext_confirmation::ConfirmsConversion;
 use super::*;
 use crate::startup_error_messages::{db_connect_failure_text, Language};
 
@@ -211,7 +210,7 @@ async fn test_issue_19_after_the_holder_is_killed_a_new_start_succeeds() {
         &db_path,
         RootKeyAccess::Keychain(&credentials),
         available(),
-        &NoDialogExpected,
+        &ConfirmsConversion,
         &lock,
     )
     .await
@@ -247,7 +246,7 @@ async fn test_issue_19_the_a6_conversion_cannot_run_while_another_process_holds_
         &db_path,
         RootKeyAccess::Keychain(&credentials),
         available(),
-        &NoDialogExpected,
+        &ConfirmsConversion,
         &foreign_lock,
     )
     .await;
