@@ -466,3 +466,12 @@ pub async fn database_host_keys(
         .await
         .expect("load host keys")
 }
+
+/// Issue #1719: a [`persistence_sqlite::SqliteSecurityStore`] on its own
+/// throw-away database in `dir`.
+pub async fn security_store(dir: &std::path::Path) -> persistence_sqlite::SqliteSecurityStore {
+    persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.join("security.db"))
+        .await
+        .expect("test database")
+        .security_store(tokio::runtime::Handle::current())
+}

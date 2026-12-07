@@ -64,12 +64,14 @@ async fn list_servers_impl<R: tauri::Runtime>(
     // Element, unabhängig von `group_id` — er gehört nie einer Gruppe an,
     // ein Gruppenfilter kann ihn also nie sinnvoll ausschließen.
     // Android (Spec 0114): no local shell; the entry is not offered there.
-    let local = crate::local_server::offered().then(|| {
-        ServerDto::from_server(
-            &crate::local_server::synthetic_server(app),
+    let local = if crate::local_server::offered() {
+        Some(ServerDto::from_server(
+            &crate::local_server::synthetic_server(app)?,
             credential_store,
-        )
-    });
+        ))
+    } else {
+        None
+    };
     let rest = servers
         .iter()
         .filter(|s| group_id.is_none() || s.group_id == group_id)
@@ -93,7 +95,7 @@ pub(super) async fn resolve_server_for_note_shrink<R: tauri::Runtime>(
     server_id: ServerId,
 ) -> Option<Server> {
     if app_logic::dto::is_local(server_id) {
-        Some(crate::local_server::synthetic_server(app))
+        crate::local_server::synthetic_server(app).ok()
     } else {
         profile_store.get_server(&server_id).await.ok()
     }
@@ -109,7 +111,7 @@ pub async fn get_server(
 ) -> CommandResult<ServerDto> {
     if app_logic::dto::is_local(id) {
         return Ok(ServerDto::from_server(
-            &crate::local_server::synthetic_server(&app),
+            &crate::local_server::synthetic_server(&app)?,
             state.credential_store.as_ref(),
         ));
     }

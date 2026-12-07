@@ -174,7 +174,7 @@ mod tests {
     use super::*;
     use crate::chat_retention::{read_retention_days, write_retention_days};
     use crate::first_run_notice::test_support::{lock, test_app};
-    use crate::local_server::{save_notes, save_tags};
+    use crate::local_server::save_notes;
 
     /// The tests share the real `settings.json` (see
     /// `first_run_notice::test_support`). Restores its content and mode when
@@ -252,7 +252,7 @@ mod tests {
 
         assert!(write_retention_days(handle, Some(7)).is_err());
         assert!(save_notes(handle, "note").is_err());
-        assert!(save_tags(handle, &["a".to_string()]).is_err());
+        assert!(save_notes(handle, "a").is_err());
         assert_eq!(std::fs::read(&path).unwrap(), broken);
     }
 
@@ -311,7 +311,6 @@ mod tests {
 
         write_retention_days(handle, Some(3)).unwrap();
         save_notes(handle, "old note").unwrap();
-        save_tags(handle, &["old".to_string()]).unwrap();
         let path = settings_store_path(handle).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
         if std::fs::OpenOptions::new().write(true).open(&path).is_ok() {
@@ -324,7 +323,6 @@ mod tests {
         assert!(write_retention_days(handle, None).is_err());
         assert_eq!(read_retention_days(handle), Some(3));
         assert!(save_notes(handle, "new note").is_err());
-        assert!(save_tags(handle, &["new".to_string()]).is_err());
 
         let store = handle
             .store(crate::settings_store::settings_store_file())
@@ -332,10 +330,6 @@ mod tests {
         assert_eq!(
             store.get("localServerNotes"),
             Some(serde_json::json!("old note"))
-        );
-        assert_eq!(
-            store.get("localServerTags"),
-            Some(serde_json::json!(["old"]))
         );
     }
 
@@ -364,7 +358,7 @@ mod tests {
         assert_eq!(mode(), 0o600, "local_server notes write");
 
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        save_tags(handle, &["t".to_string()]).unwrap();
+        save_notes(handle, "t").unwrap();
         assert_eq!(mode(), 0o600, "local_server tags write");
     }
 }

@@ -98,6 +98,9 @@ pub struct AppState {
     /// Issue #664: the same store as `host_key_store`, concretely typed so the
     /// backup snapshot can list the trusted keys (Spec 0109, C1).
     pub database_host_keys: Arc<crate::host_key_store::DatabaseHostKeyStore>,
+    /// Issue #1719 (Spec 0101, A13): the security settings (confirmation
+    /// switches, risk classifier, MCP allowlist, …) in the encrypted database.
+    pub security_store: persistence_sqlite::SqliteSecurityStore,
     /// Issue #664: consistent snapshot and backup key access (Spec 0109).
     pub backup_store: persistence_sqlite::SqliteBackupStore,
     /// Issue #259: der Verbindungsaufbau von `connect_session`. Produktion

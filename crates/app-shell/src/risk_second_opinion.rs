@@ -17,18 +17,14 @@
 use std::sync::Arc;
 
 use ai_providers::ProviderBudgetGuard;
-use tauri_plugin_store::StoreExt;
 
 use ssh_manager_core::ai::AiProvider;
 
 use app_logic::ai_provider_factory::build_ai_provider_from_config_async;
 use app_logic::state::AppState;
 
-/// Spec 0024, Abschnitt 4: derselbe `tauri-plugin-store`-Ablageort wie die
-/// UI-Sprache (`frontend/src/i18n.ts`s `STORE_FILE`) — beide sind reine
-/// UI-/App-Einstellungen ohne Bezug zu Server-/Gruppen-Fachdaten, keine
-/// eigene SQLite-Migration nötig (Spec 0026, Abschnitt 1, Punkt 1 verlangt
-/// das explizit: "keine neue SQLite-Tabelle").
+/// Issue #1719 (Spec 0101, A13): these switches live in the encrypted
+/// database (`crate::security_settings`), not in `settings.json`.
 const ENABLED_KEY: &str = "riskClassifierEnabled";
 const PROVIDER_ID_KEY: &str = "riskClassifierProviderId";
 /// Spec 0092, A1.1.
@@ -42,13 +38,16 @@ const RED_RISK_ALWAYS_CONFIRM_KEY: &str = "redRiskAlwaysConfirm";
 /// darunter: Dort ist „im Zweifel aus" die sichere Richtung (keine
 /// halbkonfigurierte KI-Anfrage), hier ist es „im Zweifel an" (im Zweifel
 /// eine Rückfrage zu viel statt eines unbestätigten roten Kommandos). Ein
-/// nicht öffenbarer Store, ein fehlender Schlüssel und ein nicht-boolescher
+/// nicht lesbare Datenbank, ein fehlender Schlüssel und ein nicht-boolescher
 /// Wert führen deshalb alle auf `true`.
 pub(crate) fn red_risk_always_confirm<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(store) = app.store(crate::settings_store::settings_store_file()) else {
-        return true;
-    };
-    red_risk_always_confirm_from_stored(store.get(RED_RISK_ALWAYS_CONFIRM_KEY))
+    match crate::security_settings::get(app, RED_RISK_ALWAYS_CONFIRM_KEY) {
+        Ok(value) => red_risk_always_confirm_from_stored(value),
+        Err(err) => {
+            tracing::warn!(error = %err.message, "red-risk confirmation setting unreadable; confirming");
+            true
+        }
+    }
 }
 
 /// Die reine Auswertung hinter [`red_risk_always_confirm`] — getrennt, damit
@@ -60,21 +59,52 @@ pub(crate) fn red_risk_always_confirm_from_stored(value: Option<serde_json::Valu
 
 /// Issue #856: the security switches are written only here, never by the
 /// webview directly.
-pub(crate) fn write_red_risk_always_confirm<R: tauri::Runtime>(
+pub(crate) async fn write_red_risk_always_confirm<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     value: bool,
 ) -> app_logic::error::CommandResult<()> {
-    crate::settings_store::update(app, |changes| {
-        changes.set(RED_RISK_ALWAYS_CONFIRM_KEY, serde_json::json!(value))
-    })
+    crate::security_settings::set_all(
+        app,
+        &[(RED_RISK_ALWAYS_CONFIRM_KEY, serde_json::json!(value))],
+    )
+    .await
 }
 
 #[tauri::command]
-pub fn set_red_risk_always_confirm(
+pub async fn set_red_risk_always_confirm(
     app: tauri::AppHandle,
     value: bool,
 ) -> app_logic::error::CommandResult<()> {
-    write_red_risk_always_confirm(&app, value)
+    write_red_risk_always_confirm(&app, value).await
+}
+
+/// Issue #1719: the stored switch for the settings screen. Unlike the
+/// session setting this reports a read failure instead of guessing.
+#[tauri::command]
+pub fn get_red_risk_always_confirm(app: tauri::AppHandle) -> app_logic::error::CommandResult<bool> {
+    Ok(red_risk_always_confirm_from_stored(
+        crate::security_settings::get(&app, RED_RISK_ALWAYS_CONFIRM_KEY)?,
+    ))
+}
+
+/// The second-opinion switch as shown in the settings screen.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiskSecondOpinionSettingsDto {
+    pub enabled: bool,
+    pub provider_id: Option<String>,
+}
+
+#[tauri::command]
+pub fn get_risk_second_opinion_settings(
+    app: tauri::AppHandle,
+) -> app_logic::error::CommandResult<RiskSecondOpinionSettingsDto> {
+    let enabled = crate::security_settings::get(&app, ENABLED_KEY)?;
+    let provider_id = crate::security_settings::get(&app, PROVIDER_ID_KEY)?;
+    Ok(RiskSecondOpinionSettingsDto {
+        enabled: enabled.and_then(|v| v.as_bool()).unwrap_or(false),
+        provider_id: provider_id.and_then(|v| v.as_str().map(str::to_string)),
+    })
 }
 
 /// Validates the second-opinion settings before they are written: enabling
@@ -114,17 +144,21 @@ pub(crate) fn validate_second_opinion_settings(
 
 /// Validates, then writes both keys in one atomic update. A rejected value
 /// leaves the settings file untouched.
-pub(crate) fn write_second_opinion_settings<R: tauri::Runtime>(
+pub(crate) async fn write_second_opinion_settings<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     enabled: bool,
     provider_id: Option<&str>,
     known: impl FnOnce(&ssh_manager_core::ai::ProviderId) -> bool,
 ) -> app_logic::error::CommandResult<()> {
     let stored = validate_second_opinion_settings(enabled, provider_id, known)?;
-    crate::settings_store::update(app, |changes| {
-        changes.set(ENABLED_KEY, serde_json::json!(enabled));
-        changes.set(PROVIDER_ID_KEY, serde_json::json!(stored));
-    })
+    crate::security_settings::set_all(
+        app,
+        &[
+            (ENABLED_KEY, serde_json::json!(enabled)),
+            (PROVIDER_ID_KEY, serde_json::json!(stored)),
+        ],
+    )
+    .await
 }
 
 #[tauri::command]
@@ -143,7 +177,7 @@ pub async fn set_risk_second_opinion_settings(
         Some(id) => state.ai_provider_store.get(&id).await.is_ok(),
         None => false,
     };
-    write_second_opinion_settings(&app, enabled, provider_id.as_deref(), |_| known)
+    write_second_opinion_settings(&app, enabled, provider_id.as_deref(), |_| known).await
 }
 
 /// Ergebnis der Auflösung der Zweitmeinungs-Einstellungen (Issue #102):
@@ -217,15 +251,18 @@ pub async fn resolve_second_opinion_provider<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     state: &AppState,
 ) -> SecondOpinionSetup {
-    // Ein nicht öffenbarer Store verhält sich wie bisher: "aus".
-    let Ok(store) = app.store(crate::settings_store::settings_store_file()) else {
-        return SecondOpinionSetup::Disabled;
+    // A database that cannot be read is not "off": the user is told that the
+    // second opinion could not be set up (issue #1719).
+    let (Ok(enabled), Ok(provider_id)) = (
+        crate::security_settings::get(app, ENABLED_KEY),
+        crate::security_settings::get(app, PROVIDER_ID_KEY),
+    ) else {
+        return SecondOpinionSetup::Unavailable;
     };
-    let provider_id =
-        match parse_second_opinion_settings(store.get(ENABLED_KEY), store.get(PROVIDER_ID_KEY)) {
-            Ok(id) => id,
-            Err(setup) => return setup,
-        };
+    let provider_id = match parse_second_opinion_settings(enabled, provider_id) {
+        Ok(id) => id,
+        Err(setup) => return setup,
+    };
 
     let Ok(config) = state.ai_provider_store.get(&provider_id).await else {
         return SecondOpinionSetup::Unavailable;
@@ -261,6 +298,7 @@ pub async fn resolve_second_opinion_provider<R: tauri::Runtime>(
 mod tests {
     use super::*;
     use crate::first_run_notice::test_support::{lock, test_app};
+    use tauri_plugin_store::StoreExt;
 
     // Issue #102: eingeschaltet-aber-nicht-einrichtbar ist von
     // ausgeschaltet unterscheidbar.
@@ -339,41 +377,46 @@ mod tests {
 
     #[test]
     fn test_write_second_opinion_settings_writes_keys() {
-        let _guard = lock();
         let app = test_app();
         let handle = app.handle();
         let id = uuid::Uuid::new_v4().to_string();
-        write_second_opinion_settings(handle, true, Some(&id), |_| true).unwrap();
-        let store = handle
-            .store(crate::settings_store::settings_store_file())
-            .unwrap();
-        assert_eq!(store.get(ENABLED_KEY), Some(serde_json::json!(true)));
-        assert_eq!(store.get(PROVIDER_ID_KEY), Some(serde_json::json!(id)));
-        write_second_opinion_settings(handle, false, None, |_| false).unwrap();
-        assert_eq!(store.get(ENABLED_KEY), Some(serde_json::json!(false)));
-        assert_eq!(store.get(PROVIDER_ID_KEY), Some(serde_json::json!(null)));
+        let read = |key: &str| crate::security_settings::get(handle, key).unwrap();
+        tauri::async_runtime::block_on(async {
+            write_second_opinion_settings(handle, true, Some(&id), |_| true)
+                .await
+                .unwrap();
+            assert_eq!(read(ENABLED_KEY), Some(serde_json::json!(true)));
+            assert_eq!(read(PROVIDER_ID_KEY), Some(serde_json::json!(id)));
+            write_second_opinion_settings(handle, false, None, |_| false)
+                .await
+                .unwrap();
+            assert_eq!(read(ENABLED_KEY), Some(serde_json::json!(false)));
+            assert_eq!(read(PROVIDER_ID_KEY), Some(serde_json::json!(null)));
 
-        // Rejected values leave the file unchanged.
-        let before = (store.get(ENABLED_KEY), store.get(PROVIDER_ID_KEY));
-        assert!(write_second_opinion_settings(handle, true, Some(&id), |_| false).is_err());
-        assert!(write_second_opinion_settings(handle, true, None, |_| true).is_err());
-        assert_eq!(before, (store.get(ENABLED_KEY), store.get(PROVIDER_ID_KEY)));
+            // Rejected values leave the stored values unchanged.
+            let before = (read(ENABLED_KEY), read(PROVIDER_ID_KEY));
+            assert!(
+                write_second_opinion_settings(handle, true, Some(&id), |_| false)
+                    .await
+                    .is_err()
+            );
+            assert!(write_second_opinion_settings(handle, true, None, |_| true)
+                .await
+                .is_err());
+            assert_eq!(before, (read(ENABLED_KEY), read(PROVIDER_ID_KEY)));
+        });
     }
 
     #[test]
     fn test_write_red_risk_always_confirm_round_trips_through_reader() {
-        let _guard = lock();
         let app = test_app();
         let handle = app.handle();
-        write_red_risk_always_confirm(handle, false).unwrap();
+        tauri::async_runtime::block_on(write_red_risk_always_confirm(handle, false)).unwrap();
         assert!(!red_risk_always_confirm(handle));
-        write_red_risk_always_confirm(handle, true).unwrap();
+        tauri::async_runtime::block_on(write_red_risk_always_confirm(handle, true)).unwrap();
         assert!(red_risk_always_confirm(handle));
-        let store = handle
-            .store(crate::settings_store::settings_store_file())
-            .unwrap();
         assert_eq!(
-            store.get(RED_RISK_ALWAYS_CONFIRM_KEY),
+            crate::security_settings::get(handle, RED_RISK_ALWAYS_CONFIRM_KEY).unwrap(),
             Some(serde_json::json!(true))
         );
     }
@@ -424,30 +467,48 @@ mod tests {
     /// (`lock()`/Aufräumen: s. `first_run_notice::test_support`-Moduldoc, der
     /// Store ist prozessweit geteilt).
     #[test]
-    fn test_reads_through_the_real_store() {
+    fn test_reads_through_the_database_and_ignores_settings_json() {
         let _guard = lock();
         let app = test_app();
         let handle = app.handle().clone();
-        let store = handle
-            .store(crate::settings_store::settings_store_file())
-            .expect("Store sollte sich öffnen lassen");
+        let db = crate::security_settings::store(&handle).unwrap();
 
-        store.delete(RED_RISK_ALWAYS_CONFIRM_KEY);
         assert!(
             red_risk_always_confirm(&handle),
             "fehlender Schlüssel muss „an\" bedeuten"
         );
 
-        store.set(RED_RISK_ALWAYS_CONFIRM_KEY, serde_json::json!(false));
+        // Issue #1719: a value in `settings.json` is no source any more.
+        let file = handle
+            .store(crate::settings_store::settings_store_file())
+            .expect("Store sollte sich öffnen lassen");
+        file.set(RED_RISK_ALWAYS_CONFIRM_KEY, serde_json::json!(false));
+        assert!(red_risk_always_confirm(&handle));
+        file.delete(RED_RISK_ALWAYS_CONFIRM_KEY);
+        let _ = file.save();
+
+        db.set_setting_blocking(RED_RISK_ALWAYS_CONFIRM_KEY, &serde_json::json!(false))
+            .unwrap();
         assert!(!red_risk_always_confirm(&handle));
 
-        store.set(RED_RISK_ALWAYS_CONFIRM_KEY, serde_json::json!("false"));
+        db.set_setting_blocking(RED_RISK_ALWAYS_CONFIRM_KEY, &serde_json::json!("false"))
+            .unwrap();
         assert!(
             red_risk_always_confirm(&handle),
             "String \"false\" ist kein boolescher Wert und muss „an\" bedeuten"
         );
+    }
 
-        store.delete(RED_RISK_ALWAYS_CONFIRM_KEY);
-        let _ = store.save();
+    /// An unreadable database is not "no setting": the confirmation stays on.
+    #[test]
+    fn test_unreadable_database_means_on() {
+        let app = test_app();
+        let handle = app.handle().clone();
+        let db = crate::security_settings::store(&handle).unwrap();
+        db.set_setting_blocking(RED_RISK_ALWAYS_CONFIRM_KEY, &serde_json::json!(false))
+            .unwrap();
+        assert!(!red_risk_always_confirm(&handle));
+        tauri::async_runtime::block_on(db.close());
+        assert!(red_risk_always_confirm(&handle));
     }
 }

@@ -81,6 +81,7 @@ mod fixture {
                 .await
                 .unwrap(),
             ),
+            security_store: db.security_store(tokio::runtime::Handle::current()),
             host_key_store: Arc::new(NoHostKeys),
             data_changes,
             connector: Arc::new(app_logic::test_connection::RealConnector),

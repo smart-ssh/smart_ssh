@@ -24,6 +24,7 @@ use ssh_manager_core::profiles::Server;
 // (s. dortiger Kommentar) — `dto` ist Tauri-frei und zieht nach `app-logic`,
 // dieses Modul bleibt wegen `AppHandle`/`tauri-plugin-store` in `app-shell`.
 use app_logic::dto::LOCAL_SERVER_ID;
+use app_logic::error::CommandResult;
 
 /// Whether the local pseudo-server is offered on this platform. Not on
 /// Android (Spec 0114: no local shell in the technical test). Decided here
@@ -37,7 +38,7 @@ use crate::settings_store;
 const NOTES_KEY: &str = "localServerNotes";
 const TAGS_KEY: &str = "localServerTags";
 
-fn load_notes<R: Runtime>(app: &AppHandle<R>) -> String {
+pub(crate) fn load_notes<R: Runtime>(app: &AppHandle<R>) -> String {
     app.store(crate::settings_store::settings_store_file())
         .ok()
         .and_then(|store| store.get(NOTES_KEY))
@@ -45,17 +46,18 @@ fn load_notes<R: Runtime>(app: &AppHandle<R>) -> String {
         .unwrap_or_default()
 }
 
-fn load_tags<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
-    app.store(crate::settings_store::settings_store_file())
-        .ok()
-        .and_then(|store| store.get(TAGS_KEY))
+/// The tags decide which tag-scoped rules apply to the local pseudo-server,
+/// so they live in the database with the other security settings (issue
+/// #1719) and an unreadable value is an error, not "no tags".
+fn load_tags<R: Runtime>(app: &AppHandle<R>) -> CommandResult<Vec<String>> {
+    Ok(crate::security_settings::get(app, TAGS_KEY)?
         .and_then(|v| v.as_array().cloned())
         .map(|arr| {
             arr.into_iter()
                 .filter_map(|v| v.as_str().map(str::to_string))
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default())
 }
 
 pub fn save_notes<R: Runtime>(app: &AppHandle<R>, notes: &str) -> Result<(), String> {
@@ -65,11 +67,10 @@ pub fn save_notes<R: Runtime>(app: &AppHandle<R>, notes: &str) -> Result<(), Str
     .map_err(|e| e.message)
 }
 
-pub fn save_tags<R: Runtime>(app: &AppHandle<R>, tags: &[String]) -> Result<(), String> {
-    settings_store::update(app, |changes| {
-        changes.set(TAGS_KEY, serde_json::json!(tags))
-    })
-    .map_err(|e| e.message)
+pub async fn save_tags<R: Runtime>(app: &AppHandle<R>, tags: &[String]) -> Result<(), String> {
+    crate::security_settings::set_all(app, &[(TAGS_KEY, serde_json::json!(tags))])
+        .await
+        .map_err(|e| e.message)
 }
 
 /// Baut den synthetischen `Server` für die Kernschleife (Filter-Engine-
@@ -78,16 +79,16 @@ pub fn save_tags<R: Runtime>(app: &AppHandle<R>, tags: &[String]) -> Result<(), 
 /// 3: im Formular ohnehin ausgeblendet), `group_id`/`jump_host` bewusst
 /// `None` (Spec 0032/0033: nie in einer Gruppe, nie als Jump-Host
 /// referenzierbar).
-pub fn synthetic_server<R: Runtime>(app: &AppHandle<R>) -> Server {
+pub fn synthetic_server<R: Runtime>(app: &AppHandle<R>) -> CommandResult<Server> {
     let now = chrono::Utc::now();
-    Server {
+    Ok(Server {
         id: LOCAL_SERVER_ID,
         name: "Localhost".to_string(),
         host: "localhost".to_string(),
         port: 0,
         username: whoami_fallback(),
         group_id: None,
-        tags: load_tags(app),
+        tags: load_tags(app)?,
         auth: AuthMethod::Agent,
         notes: load_notes(app),
         jump_host: None,
@@ -102,7 +103,7 @@ pub fn synthetic_server<R: Runtime>(app: &AppHandle<R>) -> Server {
         start_directory: None,
         created_at: now,
         updated_at: now,
-    }
+    })
 }
 
 /// Spec 0058, Teil 2: `orchestration::NoteShrinkTarget`-Implementierung für
@@ -122,7 +123,7 @@ pub struct LocalNoteShrinkTarget<R: Runtime> {
 #[async_trait::async_trait]
 impl<R: Runtime + 'static> app_logic::orchestration::NoteShrinkTarget for LocalNoteShrinkTarget<R> {
     async fn read(&self) -> Option<(String, String)> {
-        let server = synthetic_server(&self.app);
+        let server = synthetic_server(&self.app).ok()?;
         Some((server.name, server.notes))
     }
 
@@ -156,7 +157,6 @@ mod tests {
     fn reset_local_store<R: Runtime>(app: &AppHandle<R>) {
         if let Ok(store) = app.store(crate::settings_store::settings_store_file()) {
             store.delete(NOTES_KEY);
-            store.delete(TAGS_KEY);
             let _ = store.save();
         }
     }
@@ -175,9 +175,13 @@ mod tests {
         reset_local_store(&handle);
 
         save_notes(&handle, "Notiz zum lokalen Rechner").expect("save_notes");
-        save_tags(&handle, &["dev".to_string(), "local".to_string()]).expect("save_tags");
+        tauri::async_runtime::block_on(save_tags(
+            &handle,
+            &["dev".to_string(), "local".to_string()],
+        ))
+        .expect("save_tags");
 
-        let server = synthetic_server(&handle);
+        let server = synthetic_server(&handle).unwrap();
 
         assert_eq!(server.id, LOCAL_SERVER_ID);
         assert_eq!(server.notes, "Notiz zum lokalen Rechner");
@@ -195,7 +199,7 @@ mod tests {
         let handle = app.handle().clone();
         reset_local_store(&handle);
 
-        let server = synthetic_server(&handle);
+        let server = synthetic_server(&handle).unwrap();
 
         assert_eq!(server.notes, "");
         assert!(server.tags.is_empty());
@@ -211,7 +215,7 @@ mod tests {
         let handle = app.handle().clone();
         reset_local_store(&handle);
 
-        assert_eq!(synthetic_server(&handle).start_directory, None);
+        assert_eq!(synthetic_server(&handle).unwrap().start_directory, None);
     }
 
     /// Spec 0058, Teil 2 (Etappe-4-Review-Fund): der lokale Pseudo-Server
