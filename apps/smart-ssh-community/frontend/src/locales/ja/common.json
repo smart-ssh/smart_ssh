@@ -726,7 +726,11 @@
     "copyConfigFailed": "設定をコピーできませんでした。",
     "tokenReveal": "トークンを表示",
     "tokenHide": "トークンを非表示",
-    "copyConfigNote": "非表示でも、実際のトークンを含む完全な設定をコピーします。"
+    "copyConfigNote": "非表示でも、実際のトークンを含む完全な設定をコピーします。",
+    "startFailedPortInUse": "MCP サーバーを起動できませんでした。ポートが別のプログラムに使われています。そのプログラムは、MCP クライアントが送るトークンを盗み取ろうとしている可能性があります。そのプログラムを終了してから、サーバーをもう一度オンにしてください。",
+    "startFailed": "MCP サーバーを起動できませんでした。",
+    "tokenRenewedAfterFailure": "トークンを更新したため、盗み取られたコピーは使えません。MCP クライアントに新しいトークンを入力してください。",
+    "tokenNotRenewedAfterFailure": "トークンを更新できませんでした。MCP を再び使う前に、ここでトークンを再生成してください。"
   },
   "firstRunNotice": {
     "title": "ご利用の前に",
@@ -1624,6 +1628,7 @@
     "summaryRunning_other": "実行中 {{count}} 件",
     "summaryInterrupted_other": "中断 {{count}} 件",
     "summaryFailed_other": "失敗 {{count}} 件",
-    "remaining": "残り {{time}}"
+    "remaining": "残り {{time}}",
+    "mcpServerTitle": "MCP サーバー"
   }
 }

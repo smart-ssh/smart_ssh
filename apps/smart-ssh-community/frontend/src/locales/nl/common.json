@@ -728,7 +728,11 @@
     "copyConfigFailed": "De configuratie kon niet worden gekopieerd.",
     "tokenReveal": "Token tonen",
     "tokenHide": "Token verbergen",
-    "copyConfigNote": "Kopieert de volledige configuratie met het echte token, ook als het verborgen is."
+    "copyConfigNote": "Kopieert de volledige configuratie met het echte token, ook als het verborgen is.",
+    "startFailedPortInUse": "De MCP-server kon niet starten: zijn poort wordt door een ander programma gebruikt. Dat programma kan proberen het token te onderscheppen dat je MCP-clients versturen. Sluit het en zet de server daarna weer aan.",
+    "startFailed": "De MCP-server kon niet starten.",
+    "tokenRenewedAfterFailure": "Het token is vernieuwd, dus een onderschepte kopie is waardeloos. Vul het nieuwe token in je MCP-clients in.",
+    "tokenNotRenewedAfterFailure": "Het token kon niet worden vernieuwd. Genereer het hier opnieuw voordat je MCP weer gebruikt."
   },
   "firstRunNotice": {
     "title": "Voordat u begint",
@@ -1639,6 +1643,7 @@
     "summaryInterrupted_other": "{{count}} onderbroken",
     "summaryFailed_one": "{{count}} mislukt",
     "summaryFailed_other": "{{count}} mislukt",
-    "remaining": "nog {{time}}"
+    "remaining": "nog {{time}}",
+    "mcpServerTitle": "MCP-server"
   }
 }

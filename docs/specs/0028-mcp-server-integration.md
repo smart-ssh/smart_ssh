@@ -140,6 +140,30 @@ auf TCP-Ebene schlecht verhält:
   auf offene Verbindungen und bricht sie dann ab; danach ist der Port frei.
   Andere MCP-Einstellungen bleiben währenddessen bedienbar.
 
+## 8a. Start fehlgeschlagen (Port belegt)
+
+Kann der Server seinen Port nicht öffnen (meist, weil ein anderes Programm
+ihn belegt), gilt:
+
+- Die App erneuert das Token sofort (Datenbank und laufender Wert), wie
+  „Neu generieren" in §9, nur ohne Rückfrage. Grund: Die MCP-Clients senden
+  ihr Token an den festen Endpunkt. Lauscht dort ein anderes Programm, kann
+  es das Token mitlesen; nach der Erneuerung lehnt der später gestartete
+  Server dieses alte Token ab.
+- Die Einstellungen zeigen eine Warnung: Der Port ist belegt (oder der
+  Start schlug aus anderem Grund fehl), das belegende Programm könnte
+  versuchen, das Token abzufangen, und die MCP-Clients brauchen das neue
+  Token. Konnte das Token nicht erneuert werden, sagt die Warnung das und
+  bittet, es neu zu generieren, bevor MCP wieder genutzt wird.
+- Schlägt der automatische Start beim App-Start fehl, erscheint zusätzlich
+  ein fehlgeschlagener Eintrag „MCP-Server" in der Aktivitätsanzeige mit
+  demselben Text, damit der Nutzer es auch ohne Blick in die Einstellungen
+  bemerkt.
+- Ein erfolgreicher Start oder das Ausschalten des Servers entfernt die
+  Warnung. Ein fehlgeschlagener Start ist kein Fehler des Einstellungs-
+  Befehls selbst; der Schalter bleibt eingeschaltet, und erneutes Ein- und
+  Ausschalten versucht den Start wieder.
+
 ## 9. Einstellungen
 
 Eigener Abschnitt „MCP-Server" in den Einstellungen:
@@ -220,6 +244,8 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   geschlossen; über der Verbindungsgrenze wird sofort geschlossen; eine
   Sitzung mit offenem Antwort-Stream läuft über das Timeout hinaus weiter;
   das Ausschalten kehrt auch mit halb gesendeter Anfrage zügig zurück.
+- Ist der Port belegt, schlägt der Start fehl, das Token ist danach neu, und
+  ein später gestarteter Server lehnt das alte Token ab (§8a).
 
 ## 11. Grenzen
 
@@ -227,6 +253,11 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   Bestätigung"): Die Bestätigung aus §5 gilt ausnahmslos.
 - Keine Tokens je Client und keine Allow-Liste je Client.
 - Der Port ist nicht einstellbar.
+- Der Endpunkt ist ein TCP-Port auf `127.0.0.1`; jedes lokale Programm kann
+  ihn belegen, bevor die App startet (§8a mildert das, verhindert es aber
+  nicht). Ein vom Betriebssystem geschützter Zugang (Unix-Socket bzw. Named
+  Pipe mit Zugriff nur für den eigenen Benutzer) ist nicht Teil dieser
+  Version und für später vorgesehen.
 - Ein Klick auf die OS-Benachrichtigung öffnet den MCP-Tab nicht gezielt;
   welches Fenster in den Vordergrund kommt, bestimmt das Betriebssystem.
 - Während die Verbindung auf eine Host-Key-Entscheidung wartet, gibt es

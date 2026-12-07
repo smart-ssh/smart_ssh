@@ -726,7 +726,11 @@
     "copyConfigFailed": "Tidak dapat menyalin konfigurasi.",
     "tokenReveal": "Tampilkan token",
     "tokenHide": "Sembunyikan token",
-    "copyConfigNote": "Menyalin konfigurasi lengkap dengan token asli, meskipun token disembunyikan."
+    "copyConfigNote": "Menyalin konfigurasi lengkap dengan token asli, meskipun token disembunyikan.",
+    "startFailedPortInUse": "Server MCP tidak dapat dimulai: port-nya dipakai program lain. Program itu mungkin mencoba menangkap token yang dikirim klien MCP Anda. Tutup program itu, lalu aktifkan server lagi.",
+    "startFailed": "Server MCP tidak dapat dimulai.",
+    "tokenRenewedAfterFailure": "Token sudah diperbarui, jadi salinan yang tertangkap tidak berguna. Masukkan token baru di klien MCP Anda.",
+    "tokenNotRenewedAfterFailure": "Token tidak dapat diperbarui. Buat ulang di sini sebelum memakai MCP lagi."
   },
   "firstRunNotice": {
     "title": "Sebelum Anda mulai",
@@ -1624,6 +1628,7 @@
     "summaryRunning_other": "{{count}} berjalan",
     "summaryInterrupted_other": "{{count}} terhenti",
     "summaryFailed_other": "{{count}} gagal",
-    "remaining": "sisa {{time}}"
+    "remaining": "sisa {{time}}",
+    "mcpServerTitle": "Server MCP"
   }
 }

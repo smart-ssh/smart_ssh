@@ -380,7 +380,11 @@ In short:
   ([Spec 0028](docs/specs/0028-mcp-server-integration.md)). The token is held
   as a secret type and compared in constant time; input types that carry
   secrets have a redacting `Debug`, so they cannot leak through a `?value`
-  log field.
+  log field. If the port cannot be bound (another program holds it), the
+  app renews the token at once and warns in the settings and, at app start,
+  in the activity center: a program on that port could capture the token
+  clients send, and the clients need the new one
+  ([Spec 0028, §8a](docs/specs/0028-mcp-server-integration.md)).
 
 This is enforced by tests: the webview's Content Security Policy allows only
 `connect-src 'self' ipc:`, and only an allowlisted crate may depend on an
@@ -569,4 +573,8 @@ Risks we know about and accept, with the reason.
   request actions on the servers you shared via MCP. Every such action still
   needs your confirmation (section 5)
   ([Spec 0028](docs/specs/0028-mcp-server-integration.md),
-  [ADR 0094](docs/adr/0094-mcp-token-in-the-database.md)).
+  [ADR 0094](docs/adr/0094-mcp-token-in-the-database.md)). The endpoint is a
+  TCP port on `127.0.0.1` that any local program can take before the app
+  starts; a program there sees the token clients send until they get the
+  renewed one. An endpoint protected by the operating system (Unix socket or
+  named pipe) is planned for a later version.

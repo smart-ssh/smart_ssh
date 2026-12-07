@@ -728,7 +728,11 @@
     "copyConfigFailed": "A konfiguráció nem másolható.",
     "tokenReveal": "Token megjelenítése",
     "tokenHide": "Token elrejtése",
-    "copyConfigNote": "A teljes konfigurációt a valódi tokennel másolja, akkor is, ha el van rejtve."
+    "copyConfigNote": "A teljes konfigurációt a valódi tokennel másolja, akkor is, ha el van rejtve.",
+    "startFailedPortInUse": "Az MCP-szerver nem tudott elindulni: a portját egy másik program használja. Ez a program megpróbálhatja elfogni a tokent, amelyet az MCP-kliensei küldenek. Zárja be, majd kapcsolja be újra a szervert.",
+    "startFailed": "Az MCP-szerver nem tudott elindulni.",
+    "tokenRenewedAfterFailure": "A token megújult, így egy elfogott másolat használhatatlan. Adja meg az új tokent az MCP-klienseiben.",
+    "tokenNotRenewedAfterFailure": "A tokent nem sikerült megújítani. Generálja újra itt, mielőtt ismét használná az MCP-t."
   },
   "firstRunNotice": {
     "title": "Mielőtt elkezdi",
@@ -1639,6 +1643,7 @@
     "summaryInterrupted_other": "{{count}} megszakadt",
     "summaryFailed_one": "{{count}} sikertelen",
     "summaryFailed_other": "{{count}} sikertelen",
-    "remaining": "{{time}} van hátra"
+    "remaining": "{{time}} van hátra",
+    "mcpServerTitle": "MCP-szerver"
   }
 }

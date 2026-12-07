@@ -241,6 +241,9 @@ pub struct McpState {
     /// Spec 0104 / Issue #50: welche offenen Sitzungen MCP-Sitzungen sind
     /// und welche je (Server, MCP-Client) aktuell zu verwenden ist.
     pub sessions: crate::mcp_sessions::McpSessionRegistry,
+    /// Spec 0028, §8a: why the last start failed; `None` after a successful
+    /// start or once MCP is switched off.
+    pub start_failure: std::sync::Mutex<Option<crate::mcp_token::start::McpStartFailure>>,
 }
 
 impl Default for McpState {
@@ -254,6 +257,7 @@ impl Default for McpState {
             allowed_servers: std::sync::Mutex::new(std::collections::HashSet::new()),
             runtime: tokio::sync::Mutex::new(None),
             sessions: crate::mcp_sessions::McpSessionRegistry::new(),
+            start_failure: std::sync::Mutex::new(None),
         }
     }
 }

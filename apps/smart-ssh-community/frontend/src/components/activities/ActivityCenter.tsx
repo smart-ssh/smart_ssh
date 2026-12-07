@@ -15,6 +15,22 @@ import { formatDuration, formatSpeed, nextRate, RATE_WINDOW_MS, type RateState }
 import { voiceErrorKey } from "../../settings/voiceInputSettings";
 import { Button, Icon } from "../ui";
 import { kindIcon } from "./activityKind";
+import { mcpStartFailureText } from "../McpServerSettings";
+import type { McpStartFailure } from "../../api/types";
+
+/** Error codes of a failed MCP server start (`app_shell::mcp_settings`). */
+function mcpStartFailureFromCode(code: string | null): McpStartFailure | null {
+  switch (code) {
+    case "mcp_start_port_in_use":
+      return { portInUse: true, tokenRenewed: true };
+    case "mcp_start_failed":
+      return { portInUse: false, tokenRenewed: true };
+    case "mcp_start_token_not_renewed":
+      return { portInUse: false, tokenRenewed: false };
+    default:
+      return null;
+  }
+}
 
 /** Combined progress of the running activities that know their total; `null`
  * when none does (indeterminate). */
@@ -200,10 +216,14 @@ function ActivityRow({ activity, rate }: { activity: Activity; rate: RateState |
       ].filter(Boolean)
     : [];
 
-  // Speech model errors carry a code the voice texts translate (issue #1326).
+  // Speech model errors carry a code the voice texts translate (issue #1326),
+  // so do MCP server start failures (Spec 0028, §8a).
+  const mcpFailure = mcpStartFailureFromCode(a.errorCode);
   const errorText = a.errorCode?.startsWith("speech_model_")
     ? t(voiceErrorKey(a.errorCode))
-    : a.errorMessage;
+    : mcpFailure
+      ? mcpStartFailureText(t, mcpFailure)
+      : a.errorMessage;
   return (
     <li className="border-b border-border px-4 py-3 last:border-b-0" aria-label={title}>
       <div className="flex items-start gap-2">

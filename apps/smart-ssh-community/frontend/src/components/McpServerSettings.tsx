@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   commandErrorMessage,
   getMcpServerSettings,
@@ -10,7 +11,7 @@ import {
   setMcpServerEnabled,
 } from "../api/api";
 import { Button, FIELD_CONTROL_CLASS } from "./ui";
-import type { McpServerSettingsDto, ServerDto } from "../api/types";
+import type { McpServerSettingsDto, McpStartFailure, ServerDto } from "../api/types";
 
 /** Beispiel-Konfiguration für Claude Code (`.mcp.json`/`claude mcp add
  * --transport http`) — exakt das Format, das Claude Code für einen
@@ -29,6 +30,15 @@ function exampleConfig(settings: McpServerSettingsDto, token: string = settings.
     null,
     2,
   );
+}
+
+/** Spec 0028, §8a: what failed and what that means for the token. */
+export function mcpStartFailureText(t: TFunction, failure: McpStartFailure): string {
+  const what = failure.portInUse ? t("mcpServer.startFailedPortInUse") : t("mcpServer.startFailed");
+  const token = failure.tokenRenewed
+    ? t("mcpServer.tokenRenewedAfterFailure")
+    : t("mcpServer.tokenNotRenewedAfterFailure");
+  return `${what} ${token}`;
 }
 
 /** Fixed-length placeholder: never derived from the real token, so neither
@@ -144,6 +154,12 @@ export function McpServerSettings() {
       <p className="mb-2 text-xs text-fg-subtle">{t("mcpServer.hint")}</p>
 
       {error && <p className="mb-2 border-l-2 border-danger bg-danger-subtle px-2 py-1 text-xs text-danger-fg-soft">{error}</p>}
+
+      {settings?.startError && (
+        <div role="alert" className="mb-2 border-l-2 border-danger bg-danger-subtle px-2 py-1 text-xs text-danger-fg-soft">
+          <p>{mcpStartFailureText(t, settings.startError)}</p>
+        </div>
+      )}
 
       {settings && (
         <>

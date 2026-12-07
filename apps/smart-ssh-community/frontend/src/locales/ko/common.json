@@ -726,7 +726,11 @@
     "copyConfigFailed": "설정을 복사하지 못했습니다.",
     "tokenReveal": "토큰 표시",
     "tokenHide": "토큰 숨기기",
-    "copyConfigNote": "토큰이 숨겨져 있어도 실제 토큰이 포함된 전체 구성을 복사합니다."
+    "copyConfigNote": "토큰이 숨겨져 있어도 실제 토큰이 포함된 전체 구성을 복사합니다.",
+    "startFailedPortInUse": "MCP 서버를 시작할 수 없습니다. 다른 프로그램이 포트를 사용 중입니다. 그 프로그램이 MCP 클라이언트가 보내는 토큰을 가로채려 할 수 있습니다. 해당 프로그램을 종료한 뒤 서버를 다시 켜세요.",
+    "startFailed": "MCP 서버를 시작할 수 없습니다.",
+    "tokenRenewedAfterFailure": "토큰이 갱신되어 가로챈 사본은 쓸모가 없습니다. MCP 클라이언트에 새 토큰을 입력하세요.",
+    "tokenNotRenewedAfterFailure": "토큰을 갱신할 수 없습니다. MCP를 다시 사용하기 전에 여기에서 토큰을 재생성하세요."
   },
   "firstRunNotice": {
     "title": "시작하기 전에",
@@ -1624,6 +1628,7 @@
     "summaryRunning_other": "실행 중 {{count}}",
     "summaryInterrupted_other": "중단됨 {{count}}",
     "summaryFailed_other": "실패 {{count}}",
-    "remaining": "{{time}} 남음"
+    "remaining": "{{time}} 남음",
+    "mcpServerTitle": "MCP 서버"
   }
 }

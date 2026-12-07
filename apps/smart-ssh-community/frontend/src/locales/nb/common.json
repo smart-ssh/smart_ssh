@@ -728,7 +728,11 @@
     "copyConfigFailed": "Kunne ikke kopiere konfigurasjonen.",
     "tokenReveal": "Vis token",
     "tokenHide": "Skjul token",
-    "copyConfigNote": "Kopierer hele konfigurasjonen med det ekte tokenet, også når det er skjult."
+    "copyConfigNote": "Kopierer hele konfigurasjonen med det ekte tokenet, også når det er skjult.",
+    "startFailedPortInUse": "MCP-serveren kunne ikke starte: porten brukes av et annet program. Det programmet kan prøve å fange opp tokenet MCP-klientene dine sender. Lukk det, og slå deretter på serveren igjen.",
+    "startFailed": "MCP-serveren kunne ikke starte.",
+    "tokenRenewedAfterFailure": "Tokenet ble fornyet, så en oppfanget kopi er verdiløs. Legg inn det nye tokenet i MCP-klientene dine.",
+    "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes. Lag et nytt her før du bruker MCP igjen."
   },
   "firstRunNotice": {
     "title": "Før du begynner",
@@ -1639,6 +1643,7 @@
     "summaryInterrupted_other": "{{count}} avbrutt",
     "summaryFailed_one": "{{count}} mislyktes",
     "summaryFailed_other": "{{count}} mislyktes",
-    "remaining": "{{time}} igjen"
+    "remaining": "{{time}} igjen",
+    "mcpServerTitle": "MCP-server"
   }
 }

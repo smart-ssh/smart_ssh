@@ -728,7 +728,11 @@
     "copyConfigFailed": "Määritystä ei voitu kopioida.",
     "tokenReveal": "Näytä tunnus",
     "tokenHide": "Piilota tunnus",
-    "copyConfigNote": "Kopioi koko määrityksen todellisella tunnuksella, vaikka se on piilotettu."
+    "copyConfigNote": "Kopioi koko määrityksen todellisella tunnuksella, vaikka se on piilotettu.",
+    "startFailedPortInUse": "MCP-palvelin ei käynnistynyt: toinen ohjelma käyttää sen porttia. Ohjelma voi yrittää siepata pääsytunnisteen, jonka MCP-asiakkaasi lähettävät. Sulje se ja käynnistä palvelin sitten uudelleen.",
+    "startFailed": "MCP-palvelin ei käynnistynyt.",
+    "tokenRenewedAfterFailure": "Pääsytunniste uusittiin, joten siepattu kopio on hyödytön. Syötä uusi pääsytunniste MCP-asiakkaisiisi.",
+    "tokenNotRenewedAfterFailure": "Pääsytunnistetta ei voitu uusia. Luo se täällä uudelleen ennen kuin käytät MCP:tä taas."
   },
   "firstRunNotice": {
     "title": "Ennen aloitusta",
@@ -1639,6 +1643,7 @@
     "summaryInterrupted_other": "{{count}} keskeytetty",
     "summaryFailed_one": "{{count}} epäonnistui",
     "summaryFailed_other": "{{count}} epäonnistui",
-    "remaining": "{{time}} jäljellä"
+    "remaining": "{{time}} jäljellä",
+    "mcpServerTitle": "MCP-palvelin"
   }
 }

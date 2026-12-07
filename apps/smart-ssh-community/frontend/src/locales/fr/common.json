@@ -730,7 +730,11 @@
     "copyConfigFailed": "Impossible de copier la configuration.",
     "tokenReveal": "Afficher le jeton",
     "tokenHide": "Masquer le jeton",
-    "copyConfigNote": "Copie la configuration complète avec le vrai jeton, même s'il est masqué."
+    "copyConfigNote": "Copie la configuration complète avec le vrai jeton, même s'il est masqué.",
+    "startFailedPortInUse": "Le serveur MCP n'a pas pu démarrer : son port est utilisé par un autre programme. Ce programme pourrait tenter d'intercepter le jeton envoyé par vos clients MCP. Fermez-le, puis réactivez le serveur.",
+    "startFailed": "Le serveur MCP n'a pas pu démarrer.",
+    "tokenRenewedAfterFailure": "Le jeton a été renouvelé : une copie interceptée est donc inutilisable. Saisissez le nouveau jeton dans vos clients MCP.",
+    "tokenNotRenewedAfterFailure": "Le jeton n'a pas pu être renouvelé. Régénérez-le ici avant d'utiliser à nouveau MCP."
   },
   "firstRunNotice": {
     "title": "Avant de commencer",
@@ -1654,6 +1658,7 @@
     "summaryFailed_one": "{{count}} en échec",
     "summaryFailed_many": "{{count}} en échec",
     "summaryFailed_other": "{{count}} en échec",
-    "remaining": "{{time}} restantes"
+    "remaining": "{{time}} restantes",
+    "mcpServerTitle": "Serveur MCP"
   }
 }

@@ -443,6 +443,16 @@ export interface McpServerSettingsDto {
   allowedServerIds: string[];
   /** Spec 0028, Abschnitt 7 — wirkt erst auf den nächsten Serverstart. */
   confirmTimeoutSecs: number;
+  /** Spec 0028, §8a: why the last start failed; `null` while the server runs
+   * or MCP is off. */
+  startError: McpStartFailure | null;
+}
+
+export interface McpStartFailure {
+  /** The port was taken by another program. */
+  portInUse: boolean;
+  /** The token was renewed after the failure. */
+  tokenRenewed: boolean;
 }
 
 // --- Spec 0052: Versions- & Build-Anzeige ---------------------------------

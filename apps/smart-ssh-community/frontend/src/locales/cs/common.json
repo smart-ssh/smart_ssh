@@ -732,7 +732,11 @@
     "copyConfigFailed": "Konfiguraci se nepodařilo zkopírovat.",
     "tokenReveal": "Zobrazit token",
     "tokenHide": "Skrýt token",
-    "copyConfigNote": "Zkopíruje celou konfiguraci se skutečným tokenem, i když je skrytý."
+    "copyConfigNote": "Zkopíruje celou konfiguraci se skutečným tokenem, i když je skrytý.",
+    "startFailedPortInUse": "MCP server se nepodařilo spustit: jeho port používá jiný program. Ten se může pokusit zachytit token, který posílají vaši MCP klienti. Ukončete ho a pak server znovu zapněte.",
+    "startFailed": "MCP server se nepodařilo spustit.",
+    "tokenRenewedAfterFailure": "Token byl obnoven, takže zachycená kopie je k ničemu. Zadejte nový token do svých MCP klientů.",
+    "tokenNotRenewedAfterFailure": "Token se nepodařilo obnovit. Než MCP znovu použijete, vytvořte zde nový."
   },
   "firstRunNotice": {
     "title": "Než začnete",
@@ -1669,6 +1673,7 @@
     "summaryFailed_few": "selhalo: {{count}}",
     "summaryFailed_many": "selhalo: {{count}}",
     "summaryFailed_other": "selhalo: {{count}}",
-    "remaining": "zbývá {{time}}"
+    "remaining": "zbývá {{time}}",
+    "mcpServerTitle": "MCP server"
   }
 }
