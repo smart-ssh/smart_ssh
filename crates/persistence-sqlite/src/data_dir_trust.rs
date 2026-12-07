@@ -25,6 +25,10 @@ pub(crate) struct DirTrust {
 const REASON_POINTER_FILE_MODIFIABLE: &str = "the pointer file can be modified by other users";
 const REASON_POINTER_FILE_NOT_REGULAR: &str = "the pointer file is not a regular file";
 const REASON_POINTER_FILE_SYMLINK: &str = "the pointer file is a symbolic link";
+/// Windows: any reparse point (link, junction, cloud-sync placeholder,
+/// deduplicated file), found on the opened handle.
+#[cfg(windows)]
+const REASON_POINTER_FILE_REPARSE: &str = "the pointer file is a link or reparse point";
 #[cfg(unix)]
 const REASON_DIR_NOT_OWNED: &str = "the data directory is not owned by you";
 #[cfg(unix)]
@@ -648,7 +652,7 @@ pub(crate) mod windows_dacl {
             .metadata()
             .map_err(|e| format!("cannot read the pointer file: {e}"))?;
         if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return Err(super::REASON_POINTER_FILE_SYMLINK.to_owned());
+            return Err(super::REASON_POINTER_FILE_REPARSE.to_owned());
         }
         if !meta.is_file() {
             return Err(super::REASON_POINTER_FILE_NOT_REGULAR.to_owned());
