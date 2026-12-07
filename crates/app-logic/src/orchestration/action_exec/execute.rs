@@ -450,7 +450,7 @@ impl CommandReport<'_> {
             .safety
             .untrusted_content_ingested
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        check_input_for_injected_instructions(
+        check_for_injected_instructions(
             session,
             self.session_id,
             self.emitter,

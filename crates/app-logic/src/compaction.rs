@@ -652,6 +652,21 @@ async fn persist_rolling_summary(session: &Session, summary: &RollingSummary) {
     }
 }
 
+/// The previous summary as input of the next summary call. It is fenced like
+/// any other untrusted content and sent as a user message, not as an
+/// assistant message: an assistant turn would pass for the model's own words
+/// and let text that survived in the summary act as an instruction (Issue
+/// #1724, Spec 0039, §6).
+fn previous_summary_message(language: PromptLanguage, redacted_previous: &str) -> ChatMessage {
+    ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text(crate::system_prompt::summary_notice(
+            language,
+            redacted_previous,
+        )),
+    }
+}
+
 /// Der eigentliche Zusammenfassungs-KI-Aufruf (Spec 0057, §2.1). Baut eine
 /// eigene, kleine [`SessionContext`] (kein Werkzeug-Schema — reine
 /// Textanfrage, wie `orchestration::generate_session_title_on_disconnect`)
@@ -709,15 +724,7 @@ async fn generate_rolling_summary(
         // `send()` profitieren (Spec 0040, Abschnitt 5, dieselbe
         // Begründung wie bei `reapply_redaction_for_send` selbst).
         let redacted_previous = session.redactor.redact_text(previous);
-        history.push(ChatMessage {
-            role: Role::Assistant,
-            content: MessageContent::Text(match language {
-                PromptLanguage::De => {
-                    format!("Bisherige Zusammenfassung:\n{redacted_previous}")
-                }
-                _ => format!("Previous summary:\n{redacted_previous}"),
-            }),
-        });
+        history.push(previous_summary_message(language, &redacted_previous));
     }
     history.extend(new_rounds.iter().cloned());
     history.push(ChatMessage {

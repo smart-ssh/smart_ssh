@@ -76,36 +76,19 @@ pub(super) fn take_injection_reason(session: &Session) -> Option<String> {
 /// ändert absichtlich nichts: keine Eskalation, aber auch kein Zurücksetzen
 /// eines zuvor schon erkannten Verdachts — "keine Prüfung verfügbar" ist
 /// kein "alles in Ordnung".
+///
+/// `input` is the fresh content: a `&str` is cut to the cap (head and tail),
+/// command output arrives as [`SecondOpinionInput::from_command_streams`].
+#[expect(clippy::cognitive_complexity, reason = "split planned")]
 pub(crate) async fn check_for_injected_instructions(
     session: &Session,
     session_id: SessionId,
     emitter: &dyn EventEmitter,
     item_id: Uuid,
-    content: &str,
+    input: impl Into<SecondOpinionInput>,
     source: &'static str,
 ) {
-    check_input_for_injected_instructions(
-        session,
-        session_id,
-        emitter,
-        item_id,
-        SecondOpinionInput::from_content(content),
-        source,
-    )
-    .await;
-}
-
-/// [`check_for_injected_instructions`] for input that is already cut to the
-/// cap (command output: stdout and stderr each keep their share).
-#[expect(clippy::cognitive_complexity, reason = "split planned")]
-pub(crate) async fn check_input_for_injected_instructions(
-    session: &Session,
-    session_id: SessionId,
-    emitter: &dyn EventEmitter,
-    item_id: Uuid,
-    input: SecondOpinionInput,
-    source: &'static str,
-) {
+    let input = input.into();
     let Some(provider) = session.safety.injection_check_provider.as_deref() else {
         return;
     };
@@ -113,9 +96,8 @@ pub(crate) async fn check_input_for_injected_instructions(
     emit_chat_injection_check(emitter, session_id, item_id, InjectionCheckState::Running);
     wait_for_ai_request_slot(session).await;
     if let Some(budget) = session.safety.injection_check_budget.as_deref() {
-        // Estimate on the content as it will ACTUALLY be sent, not the raw
-        // `content` — the input is cut to the cap
-        // (`SecondOpinionInput`) before it ever reaches the provider. Estimating on the
+        // Estimate on the content as it will ACTUALLY be sent: `input` is
+        // already cut to the cap (`SecondOpinionInput`). Estimating on the
         // untruncated content for a large file read massively overshoots
         // the real request size and made the gate wait near-constantly
         // (spec-reviewer finding, Spec 0061 follow-up fix).
@@ -136,7 +118,7 @@ pub(crate) async fn check_input_for_injected_instructions(
     );
     let started = std::time::Instant::now();
     let mut request_usage = None;
-    let outcome = crate::second_opinion::fetch_injection_check_for_input_with_usage(
+    let outcome = crate::second_opinion::fetch_injection_check_with_usage(
         provider,
         input,
         session.redactor.as_ref(),

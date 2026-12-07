@@ -48,8 +48,7 @@ async fn test_t43_fetch_second_opinion_truncates_oversized_content_before_sendin
         panic!("erwartete MessageContent::Text");
     };
     assert!(
-        // head + tail of the cap plus the omitted-bytes marker
-        sent_text.len() <= DEFAULT_SECOND_OPINION_MAX_LEN + 40,
+        sent_text.len() <= DEFAULT_SECOND_OPINION_MAX_LEN,
         "gesendeter Inhalt war {} Bytes, Cap ist {}",
         sent_text.len(),
         DEFAULT_SECOND_OPINION_MAX_LEN
@@ -814,7 +813,7 @@ async fn sent_injection_check_text(input: SecondOpinionInput) -> (String, String
         response_text: "VERDICT: no",
         received: received.clone(),
     };
-    fetch_injection_check_for_input_with_usage(
+    fetch_injection_check_with_usage(
         &provider,
         input,
         ssh_manager_core::ai::default_log_redactor(),

@@ -13,7 +13,7 @@
 //! `ai-providers` abhängen müsste (die Abhängigkeitsrichtung ist
 //! `app-shell -> ai-providers -> ssh-manager-core`, nie umgekehrt).
 
-/// Welche der vier in Spec 0039 Abschnitt 1 genannten Quellen der Inhalt
+/// Welche der in Spec 0039 Abschnitt 1 genannten Quellen der Inhalt
 /// hat — bestimmt den Tag-Namen des Fence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UntrustedKind {
