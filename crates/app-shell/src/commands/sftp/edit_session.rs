@@ -184,6 +184,7 @@ pub(super) async fn open_for_editing_impl(
     Ok(EditSessionDto {
         local_path: local_path.to_string_lossy().into_owned(),
         remote_modified,
+        program_type: app_logic::local_open::program_type(&file_name),
     })
 }
 

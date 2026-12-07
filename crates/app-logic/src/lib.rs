@@ -67,6 +67,7 @@ pub mod host_key_store;
 pub mod identity_file;
 pub mod ids;
 pub mod key_files;
+pub mod local_open;
 /// Issue #89: which local paths the file browser may read (upload,
 /// overwrite preview, edit-session polling).
 pub mod local_path_grants;

@@ -138,7 +138,7 @@ export type DocumentFormat = "markdown";
 
 export type DownloadResultDto = { localPath: string, isDir: boolean, fileCount: number, };
 
-export type EditSessionDto = { localPath: string, remoteModified: string | null, };
+export type EditSessionDto = { localPath: string, remoteModified: string | null, programType?: string, };
 
 export type ElevationAutoDisabledPayload = { sessionId: string, minutes: number, };
 

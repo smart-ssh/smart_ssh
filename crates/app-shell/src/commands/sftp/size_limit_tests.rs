@@ -808,3 +808,33 @@ async fn test_copy_cancel_stops_the_read_and_returns_no_content() {
     assert_eq!(err.code, Some("SFTP_COPY_CANCELLED"));
     assert!(!seen.lock().unwrap().is_empty());
 }
+
+/// Spec 0054, part 4: the edit copy of a type the system would run is
+/// reported as such (the frontend then refuses the default application);
+/// ordinary content is not. The copy carries the download mark (macOS
+/// quarantine, Windows `Zone.Identifier`).
+#[tokio::test]
+async fn test_open_locally_reports_program_types_and_marks_the_copy() {
+    let s = setup(MismatchSftp::claiming(10, 10), untouched()).await;
+    let (result, _) = open_for_editing(&s, s.normal_channel(), "/t/tool.JAR", 64).await;
+    let dto = result.expect("opened");
+    assert_eq!(dto.program_type.as_deref(), Some(".jar"));
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("/usr/bin/xattr")
+            .args(["-p", "com.apple.quarantine", &dto.local_path])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    #[cfg(windows)]
+    {
+        let zone = std::fs::read_to_string(format!("{}:Zone.Identifier", dto.local_path))
+            .expect("Zone.Identifier stream");
+        assert!(zone.contains("ZoneId=3"), "{zone}");
+    }
+
+    let s = setup(MismatchSftp::claiming(10, 10), untouched()).await;
+    let (result, _) = open_for_editing(&s, s.normal_channel(), "/t/app.conf", 64).await;
+    assert_eq!(result.expect("opened").program_type, None);
+}

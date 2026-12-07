@@ -3,7 +3,8 @@
 // hochgeladen; Watcher sauber beendet; Temp aufgeräumt."
 import { act, renderHook } from "@testing-library/react";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "i18next";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeEditSession,
   localFileMtime,
@@ -13,6 +14,8 @@ import {
   sftpStat,
   sftpUpload,
 } from "../api/api";
+import { LANGUAGE_REGISTRY } from "../lib/languages";
+import { appForFileName, loadFileTypeApps } from "../settings/fileTypeSettings";
 import { useLocalEditSession } from "./useLocalEditSession";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({
@@ -33,7 +36,7 @@ vi.mock("../api/api", async () =>
 
 vi.mock("../settings/fileTypeSettings", () => ({
   loadFileTypeApps: vi.fn(() => Promise.resolve({})),
-  appForFileName: () => null,
+  appForFileName: vi.fn(() => null),
 }));
 
 const entry = {
@@ -50,6 +53,18 @@ const entry = {
   group: null, isSymlink: false, linkTarget: null, linkKind: null,
 };
 
+beforeAll(async () => {
+  // The refusal message uses the global i18next instance.
+  const en = LANGUAGE_REGISTRY.find((l) => l.code === "en");
+  await i18next.init({
+    lng: "en",
+    ns: ["common"],
+    defaultNS: "common",
+    resources: { en: { common: en?.resources ?? {} } },
+    interpolation: { escapeValue: false },
+  });
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
@@ -60,6 +75,51 @@ afterEach(() => {
 });
 
 describe("useLocalEditSession", () => {
+  // Spec 0054, Teil 4: a type the system would run never goes to its default
+  // application; the copy is cleaned up and the reason names the type.
+  it("does not open a program type with the default application", async () => {
+    vi.mocked(sftpOpenForEditing).mockResolvedValue({
+      localPath: "/tmp/edit/run.bat",
+      remoteModified: null,
+      programType: ".bat",
+    });
+
+    const { result } = renderHook(() => useLocalEditSession("session-1"));
+    let error: unknown = null;
+    await act(async () => {
+      await result.current
+        .startEditing({ ...entry, name: "run.bat", path: "/srv/run.bat" })
+        .catch((err) => (error = err));
+    });
+
+    expect(openPath).not.toHaveBeenCalled();
+    expect((error as Error).message).toContain("“.bat”");
+    expect((error as Error).message).toContain("Settings › Files");
+    expect(closeEditSession).toHaveBeenCalledWith("session-1", "/tmp/edit/run.bat");
+    expect(result.current.session).toBeNull();
+  });
+
+  // The setting is looked up under the extension the backend reported, so a
+  // trailing dot in the name does not hide the application set for ".bat".
+  it("opens a program type with the application set for it", async () => {
+    vi.mocked(sftpOpenForEditing).mockResolvedValue({
+      localPath: "/tmp/edit/run.bat.",
+      remoteModified: null,
+      programType: ".bat",
+    });
+    vi.mocked(loadFileTypeApps).mockResolvedValueOnce({ ".bat": "C:/Tools/editor.exe" });
+    vi.mocked(localFileMtime).mockResolvedValue(null);
+
+    const { result } = renderHook(() => useLocalEditSession("session-1"));
+    await act(async () => {
+      await result.current.startEditing({ ...entry, name: "run.bat.", path: "/srv/run.bat." });
+    });
+
+    expect(appForFileName).not.toHaveBeenCalled();
+    expect(openPath).toHaveBeenCalledWith("/tmp/edit/run.bat.", "C:/Tools/editor.exe");
+    expect(result.current.session?.status).toBe("editing");
+  });
+
   it("downloads, opens the file, and starts in 'editing' status", async () => {
     vi.mocked(sftpOpenForEditing).mockResolvedValue({
       localPath: "/tmp/edit/nginx.conf",

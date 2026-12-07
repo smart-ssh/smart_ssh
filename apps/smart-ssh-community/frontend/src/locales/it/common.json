@@ -797,6 +797,7 @@
     "copyFailed": "Copia negli appunti non riuscita: {{reason}}",
     "openedLocally": "“{{name}}” aperto localmente: le modifiche verranno proposte per il caricamento",
     "openLocallyFailed": "Impossibile aprire “{{name}}” localmente: {{reason}}",
+    "programTypeNotOpened": "questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’app predefinita. Imposta un’app per “{{extension}}” in Impostazioni › File.",
     "editUploaded": "Modifica a “{{name}}” caricata",
     "uploadedFolder": "Cartella “{{name}}” caricata — {{count}} file",
     "uploadFolderFailed": "Caricamento della cartella “{{name}}” non riuscito: {{reason}}",

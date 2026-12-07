@@ -14,7 +14,11 @@ import {
   sftpUpload,
 } from "../api/api";
 import { translateErrorCode } from "../api/errorCodes";
-import { appForFileName, loadFileTypeApps } from "../settings/fileTypeSettings";
+import {
+  appForFileName,
+  type FileTypeAppSettings,
+  loadFileTypeApps,
+} from "../settings/fileTypeSettings";
 import { classifyPreviewReadFailure, type PreviewReadFailure } from "../lib/previewReadFailure";
 import type { RemoteEntryDto } from "../api/types";
 
@@ -118,11 +122,25 @@ export function useLocalEditSession(sessionId: string) {
       try {
         remoteModifiedAtDownloadRef.current = editSession.remoteModified;
 
-        const apps = await loadFileTypeApps().catch(() => ({}));
-        const appPath = appForFileName(apps, entry.name) ?? undefined;
+        const apps: FileTypeAppSettings = await loadFileTypeApps().catch(() => ({}));
+        // A program type is looked up under the extension the backend
+        // reported (trailing dots or spaces already dropped), so the message
+        // and the setting refer to the same key.
+        const appPath =
+          (editSession.programType
+            ? apps[editSession.programType]
+            : appForFileName(apps, entry.name)) ?? undefined;
         // Issue #679: no external program on Android — the panel shows the
         // app's own editor on the edit copy instead.
         if (platformCapabilities(detectFallbackPlatform()).externalEditor) {
+          // Spec 0054, Teil 4: a type the system would run, install or follow
+          // never goes to its default application — only to one the user set
+          // for that type.
+          if (editSession.programType && !appPath) {
+            throw new Error(
+              i18next.t("fileToasts.programTypeNotOpened", { extension: editSession.programType }),
+            );
+          }
           await openPath(editSession.localPath, appPath);
         }
 

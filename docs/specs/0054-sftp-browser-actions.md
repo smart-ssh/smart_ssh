@@ -269,6 +269,24 @@ Wie „Edit with…“ in Transfer-Clients:
    Eine Datei über 50 MB wird abgelehnt (Spec 0086, A1.2).
 2. **Öffnen** mit dem Standardprogramm des Betriebssystems oder mit dem
    Programm, das der Nutzer für die Endung festgelegt hat (Teil 5).
+   Eine Datei vom Server ist Inhalt zum Bearbeiten, nie ein Programm zum
+   Starten: Dateitypen, die das System ausführt, installiert oder denen es
+   folgt (Programme, Skripte, Installer, Verknüpfungen; je System eine feste
+   Liste, z. B. `.exe`, `.bat`, `.lnk`, `.ps1` unter Windows, `.command`,
+   `.pkg`, `.webloc` unter macOS, `.desktop`, `.AppImage` unter Linux),
+   öffnet die App **nie** mit dem Standardprogramm, sondern nur mit einem für
+   die Endung festgelegten Programm. Maßgeblich ist die letzte Endung, ohne
+   Rücksicht auf Groß-/Kleinschreibung und auf Punkte oder Leerzeichen am
+   Namensende; ein Namensteil nach `:` wird zusätzlich ohne ihn geprüft.
+   Unter Linux zählen auch Windows-Programmtypen (Wine öffnet sie). Fehlt ein solches Programm, meldet die App, warum die Datei
+   nicht geöffnet wurde und wo sich ein Programm festlegen lässt, und
+   entfernt die Kopie wieder. Gewöhnliche Text- und Konfigurationsdateien
+   öffnen unverändert.
+   Die Kopie trägt die Download-Markierung des Systems (Windows
+   `Zone.Identifier` mit Internetzone, macOS `com.apple.quarantine`), damit
+   das System sie wie einen Download behandelt. Lässt sich die Markierung
+   nicht setzen (z. B. Dateisystem ohne diese Möglichkeit), öffnet die Kopie
+   trotzdem; das Protokoll nennt den Fehler.
 3. **Überwachen** der lokalen Datei, solange sie in Bearbeitung ist.
 4. **Änderung erkannt** (der Nutzer speichert im Programm): Die App meldet
    „Datei X wurde lokal geändert. Auf den Server hochladen?“.
@@ -317,6 +335,8 @@ Die Bearbeitungskopie behält den Originalnamen.
   (z. B. `.conf` in einem Code-Editor). Ohne Eintrag gilt das
   Betriebssystem-Standardprogramm.
 - Die Einstellung ist rein lokal, ohne Bezug zum Server.
+- Für ausführbare Dateitypen (Teil 4, Schritt 2) ist ein hier festgelegtes
+  Programm die einzige Art, sie lokal zu öffnen.
 
 ## Invarianten
 

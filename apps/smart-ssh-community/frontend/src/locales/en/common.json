@@ -790,6 +790,7 @@
     "copyFailed": "Copying to clipboard failed: {{reason}}",
     "openedLocally": "“{{name}}” opened locally — changes will be offered for upload",
     "openLocallyFailed": "“{{name}}” could not be opened locally: {{reason}}",
+    "programTypeNotOpened": "this file type can run as a program, so it is not opened with the system default. Set an application for “{{extension}}” under Settings › Files.",
     "editUploaded": "Change to “{{name}}” uploaded",
     "uploadedFolder": "Folder “{{name}}” uploaded — {{count}} files",
     "uploadFolderFailed": "Uploading folder “{{name}}” failed: {{reason}}",

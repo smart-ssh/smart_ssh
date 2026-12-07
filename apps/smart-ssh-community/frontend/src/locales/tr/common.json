@@ -790,6 +790,7 @@
     "copyFailed": "Panoya kopyalama başarısız: {{reason}}",
     "openedLocally": "“{{name}}” yerel olarak açıldı — değişiklikler yükleme için sunulacak",
     "openLocallyFailed": "“{{name}}” yerel olarak açılamadı: {{reason}}",
+    "programTypeNotOpened": "bu dosya türü program olarak çalışabilir, bu yüzden sistemin varsayılan uygulamasıyla açılmaz. Ayarlar › Dosyalar bölümünde “{{extension}}” için bir uygulama belirleyin.",
     "editUploaded": "“{{name}}” değişikliği yüklendi",
     "uploadedFolder": "“{{name}}” klasörü yüklendi — {{count}} dosya",
     "uploadFolderFailed": "“{{name}}” klasörü yüklenemedi: {{reason}}",

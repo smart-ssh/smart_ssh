@@ -804,6 +804,7 @@
     "copyFailed": "Kopiowanie do schowka nie powiodło się: {{reason}}",
     "openedLocally": "„{{name}}” otwarto lokalnie — zmiany zostaną zaproponowane do wysłania",
     "openLocallyFailed": "Nie udało się otworzyć „{{name}}” lokalnie: {{reason}}",
+    "programTypeNotOpened": "ten typ pliku może zostać uruchomiony jako program, więc nie jest otwierany domyślną aplikacją. Ustaw aplikację dla „{{extension}}” w Ustawienia › Pliki.",
     "editUploaded": "Zmianę w „{{name}}” wysłano",
     "uploadedFolder": "Folder „{{name}}” wysłany — plików: {{count}}",
     "uploadFolderFailed": "Wysyłanie folderu „{{name}}” nie powiodło się: {{reason}}",

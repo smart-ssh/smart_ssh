@@ -269,7 +269,8 @@ pub(crate) fn sweep_at_startup(locked_data_dir: &Path) {
 /// content, possibly secrets in a config file. The file is created with
 /// `0600` right away (Spec 0067, A5 — in elevated mode it can be a root
 /// file); `set_permissions` covers a file that already existed (`mode` only
-/// applies on creation).
+/// applies on creation). The copy is marked as downloaded (Spec 0054,
+/// part 4); a file system without that mark keeps the copy unmarked.
 pub(crate) fn write_edit_copy(dir: &Path, file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
@@ -292,6 +293,9 @@ pub(crate) fn write_edit_copy(dir: &Path, file: &Path, bytes: &[u8]) -> std::io:
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600))?;
+    }
+    if let Err(err) = app_logic::local_open::mark_as_downloaded(file) {
+        tracing::warn!(error = %err, "edit copy could not be marked as downloaded");
     }
     Ok(())
 }

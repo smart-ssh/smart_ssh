@@ -790,6 +790,7 @@
     "copyFailed": "Kopiëren naar klembord mislukt: {{reason}}",
     "openedLocally": "“{{name}}” lokaal geopend — wijzigingen worden ter upload aangeboden",
     "openLocallyFailed": "“{{name}}” kon niet lokaal worden geopend: {{reason}}",
+    "programTypeNotOpened": "dit bestandstype kan als programma worden uitgevoerd en wordt daarom niet met de standaardapp geopend. Stel een app in voor ‘{{extension}}’ onder Instellingen › Bestanden.",
     "editUploaded": "Wijziging in “{{name}}” geüpload",
     "uploadedFolder": "Map “{{name}}” geüpload — {{count}} bestanden",
     "uploadFolderFailed": "Uploaden van map “{{name}}” mislukt: {{reason}}",

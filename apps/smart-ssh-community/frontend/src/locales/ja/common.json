@@ -783,6 +783,7 @@
     "copyFailed": "クリップボードへのコピーに失敗しました: {{reason}}",
     "openedLocally": "「{{name}}」をローカルで開きました — 変更内容はアップロードの確認が表示されます",
     "openLocallyFailed": "「{{name}}」をローカルで開けませんでした: {{reason}}",
+    "programTypeNotOpened": "この種類のファイルはプログラムとして実行される可能性があるため、システムの既定のアプリでは開きません。設定 › ファイルで「{{extension}}」用のアプリを指定してください。",
     "editUploaded": "「{{name}}」の変更をアップロードしました",
     "uploadedFolder": "フォルダー「{{name}}」をアップロードしました — {{count}}個のファイル",
     "uploadFolderFailed": "フォルダー「{{name}}」のアップロードに失敗しました: {{reason}}",

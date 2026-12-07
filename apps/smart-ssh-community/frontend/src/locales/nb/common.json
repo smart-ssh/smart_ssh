@@ -790,6 +790,7 @@
     "copyFailed": "Kopiering til utklippstavlen mislyktes: {{reason}}",
     "openedLocally": "“{{name}}” åpnet lokalt – endringer tilbys for opplasting",
     "openLocallyFailed": "“{{name}}” kunne ikke åpnes lokalt: {{reason}}",
+    "programTypeNotOpened": "denne filtypen kan kjøre som et program og åpnes derfor ikke med systemets standardprogram. Velg et program for «{{extension}}» under Innstillinger › Filer.",
     "editUploaded": "Endringen i “{{name}}” lastet opp",
     "uploadedFolder": "Mappen “{{name}}” lastet opp – {{count}} filer",
     "uploadFolderFailed": "Opplasting av mappen “{{name}}” mislyktes: {{reason}}",

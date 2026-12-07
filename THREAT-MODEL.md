@@ -502,6 +502,19 @@ Risks we know about and accept, with the reason.
   legacy algorithm, and a missing strict key exchange (Terrapin), is shown
   to the user as a warning; the connection is not refused. Accepted so
   that legacy devices work; mitigation: update the server.
+- **Opening server files locally relies on a list of file types
+  ([Spec 0054](docs/specs/0054-sftp-browser-actions.md), part 4).** A file
+  from a server is content to edit, never a program to start. "Open locally"
+  does not hand a type that the system would run, install or follow
+  (executables, scripts, installers, shortcuts; per system, regardless of
+  case, double extensions and trailing dots or spaces) to the system's
+  default application; only an application the user set for that type in the
+  settings opens it. The local copy is marked as downloaded (Windows
+  `Zone.Identifier`, macOS quarantine), so the system treats it with the
+  caution it applies to downloads. The list cannot cover every handler a user
+  may have installed; a type missing from it still opens with its default
+  application. Accepted because a list of safe types would block ordinary
+  configuration and text files; mitigation: set an editor for such types.
 - **Redaction is pattern-based.** Unknown secret formats reach the AI
   provider (section 2). Accepted because a generic entropy fallback would
   break the copilot's usefulness without closing the gap
