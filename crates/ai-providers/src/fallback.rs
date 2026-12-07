@@ -79,7 +79,7 @@ pub(crate) fn parse_fallback_response(full_text: &str) -> FallbackParseResult {
 /// terminal event): everything from the first `<!--ACTION-->` without a
 /// matching `<!--/ACTION-->` to the end is cut, so a half-written block never
 /// shows up as chat text. A closed block that did not parse stays text, as for
-/// a complete answer (Spec 0006, Abschnitt 4).
+/// a complete answer (Spec 0006, §4).
 fn parse_incomplete_fallback_response(buffer: &str) -> String {
     let text = parse_fallback_response(buffer).text;
     let mut from = 0;
@@ -147,6 +147,16 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
             pending: std::collections::VecDeque<AiEvent>,
             finished: bool,
         }
+        impl State {
+            /// Queues the buffered text of an incomplete answer: an unclosed
+            /// action block is cut, a closed one stays text.
+            fn flush_incomplete(&mut self) {
+                let text = parse_incomplete_fallback_response(&std::mem::take(&mut self.buffer));
+                if !text.is_empty() {
+                    self.pending.push_back(AiEvent::TextDelta(text));
+                }
+            }
+        }
         let state = State {
             inner,
             buffer: String::new(),
@@ -163,23 +173,14 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
                 }
                 match st.inner.next().await {
                     Some(AiEvent::TextDelta(t)) => st.buffer.push_str(&t),
-                    // Terminal events: flush the buffered text (and a parsed
-                    // action) first, then the terminal event itself.
-                    Some(end @ (AiEvent::Done | AiEvent::TextTruncated | AiEvent::Refused)) => {
-                        let buffer = std::mem::take(&mut st.buffer);
-                        let result = if end == AiEvent::TextTruncated {
-                            FallbackParseResult {
-                                text: parse_incomplete_fallback_response(&buffer),
-                                action: None,
-                            }
-                        } else {
-                            parse_fallback_response(&buffer)
-                        };
+                    // Complete answer: flush the buffered text (and a parsed
+                    // action) first, then the terminal event itself. A refusal
+                    // never releases an action (issue #647).
+                    Some(end @ (AiEvent::Done | AiEvent::Refused)) => {
+                        let result = parse_fallback_response(&std::mem::take(&mut st.buffer));
                         if !result.text.is_empty() {
                             st.pending.push_back(AiEvent::TextDelta(result.text));
                         }
-                        // A refusal never releases an action (issue #647), nor
-                        // does an answer cut off by the length limit (Spec 0065 §3).
                         if end == AiEvent::Done {
                             if let Some(action) = result.action {
                                 st.pending.push_back(AiEvent::ActionProposed(action));
@@ -188,28 +189,19 @@ impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
                         st.pending.push_back(end);
                         st.finished = true;
                     }
-                    // An error ends the answer: flush the text received so far
-                    // (markers stripped, never an action — the answer is
-                    // incomplete, Spec 0065 §3), then the error, then stop.
-                    Some(err @ AiEvent::Error(_)) => {
-                        let text =
-                            parse_incomplete_fallback_response(&std::mem::take(&mut st.buffer));
-                        if !text.is_empty() {
-                            st.pending.push_back(AiEvent::TextDelta(text));
-                        }
-                        st.pending.push_back(err);
+                    // Incomplete answer (length limit or error): flush the text
+                    // received so far without a half-written block, never an
+                    // action (Spec 0065 §3), then the terminal event.
+                    Some(end @ (AiEvent::TextTruncated | AiEvent::Error(_))) => {
+                        st.flush_incomplete();
+                        st.pending.push_back(end);
                         st.finished = true;
                     }
                     Some(other) => st.pending.push_back(other),
                     None => {
-                        // Stream ended without a terminal event: forward the
-                        // buffered text with markers stripped, never an action.
+                        // Stream ended without a terminal event.
+                        st.flush_incomplete();
                         st.finished = true;
-                        let text =
-                            parse_incomplete_fallback_response(&std::mem::take(&mut st.buffer));
-                        if !text.is_empty() {
-                            st.pending.push_back(AiEvent::TextDelta(text));
-                        }
                     }
                 }
             }
