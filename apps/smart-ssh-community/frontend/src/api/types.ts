@@ -8,6 +8,7 @@ import type {
   PatternType,
   ProviderType,
   Scope,
+  StoredHostKeyDto,
 } from "../generated/ipc";
 
 export type {
@@ -315,6 +316,9 @@ export interface HostKeyInfo {
   /** Algorithm of the key the server offers now (e.g. `ssh-ed25519`);
    * `null` when it could not be determined. Display-only. */
   keyType?: string | null;
+  /** Only for `mismatch` when no stored key has the offered key's type:
+   * the stored keys, shown as "known" with their type. Display-only. */
+  knownKeys?: StoredHostKeyDto[];
   /** Name the user gave the saved server; absent for an unsaved server
    * (connection test). Display-only, never part of the trust decision. */
   serverName?: string;

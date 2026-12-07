@@ -396,7 +396,9 @@ HTTP client
 
 **Host keys.** Unknown host keys are never accepted silently: the
 connection pauses and shows the fingerprint until you confirm it. A changed
-host key is a hard stop with a strong warning
+host key is a hard stop with a strong warning; for a host with stored keys,
+a key of another type counts as changed, never as unknown, and the warning
+names the stored keys. Algorithms of stored keys are offered first
 ([Spec 0005](docs/specs/0005-ssh-module.md),
 [Spec 0100](docs/specs/0100-host-key-dialog-keyboard.md)).
 
