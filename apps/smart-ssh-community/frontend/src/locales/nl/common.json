@@ -1372,7 +1372,10 @@
     "injectionChecking": "Uitvoer wordt gecontroleerd …",
     "injectionSuspected": "Waarschuwing: deze uitvoer lijkt een poging om instructies in te voegen.",
     "injectionSuspectedReason": "Reden van de controlerende AI: {{reason}}",
-    "injectionConfirmReason": "Reden: {{reason}}"
+    "injectionConfirmReason": "Reden: {{reason}}",
+    "openLinkTitle": "Link openen in de browser?",
+    "openLinkMessage": "Deze link wordt geopend in je webbrowser:\n\n{{url}}",
+    "openLinkOpen": "Openen"
   },
   "notes": {
     "largeNoteHint": "Deze notitie is erg groot en kan in lange sessies worden ingekort voor de AI-context. De opgeslagen notitie blijft compleet.",

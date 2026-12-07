@@ -49,6 +49,15 @@ Der Inhalt erscheint als eigene Karte im Chat.
    Markdown-Zäune); nichts geht ans Terminal oder an die KI. Danach zeigt das
    Symbol etwa 2 Sekunden ein Häkchen, bei einem Fehler einen Fehlerzustand.
    Inline-Code hat kein Symbol.
+6. Links im Dokument (wie in jeder KI-Antwort im Chat) führen nie das
+   App-Fenster an ein anderes Ziel. Ein Link mit `http://` oder `https://`
+   ist eine Schaltfläche ohne Linkziel; ein Klick zeigt zuerst einen Dialog
+   mit der vollständigen Adresse und öffnet sie erst nach „Öffnen" im
+   Standardbrowser des Systems. Jedes andere Ziel (`mailto:`, `file:`,
+   relative Pfade usw.) erscheint als reiner Text. Unabhängig davon lehnt
+   die App jede Navigation eines App-Fensters weg von der App selbst ab
+   (eigener Ursprung der App; im Debug-Build zusätzlich der
+   Entwicklungsserver).
 
 ## 4. Weitere Exportformate
 

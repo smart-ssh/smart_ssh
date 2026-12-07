@@ -1360,7 +1360,10 @@
     "injectionChecking": "正在检查输出 …",
     "injectionSuspected": "警告：此输出看起来像是注入指令的企图。",
     "injectionSuspectedReason": "检查用 AI 给出的原因：{{reason}}",
-    "injectionConfirmReason": "原因：{{reason}}"
+    "injectionConfirmReason": "原因：{{reason}}",
+    "openLinkTitle": "在浏览器中打开链接？",
+    "openLinkMessage": "此链接将在你的网页浏览器中打开：\n\n{{url}}",
+    "openLinkOpen": "打开"
   },
   "notes": {
     "largeNoteHint": "此备注非常大，在长时间会话中可能会被缩短后再提供给 AI 作为上下文。已保存的备注保持完整。",

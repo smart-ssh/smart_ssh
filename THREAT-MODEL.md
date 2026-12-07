@@ -438,6 +438,16 @@ What keeps foreign code out of the webview:
   that renders longer external text, the third-party licenses dialog, shows
   it in a plain-text element
   ([`ThirdPartyLicensesDialog.tsx`](apps/smart-ssh-community/frontend/src/components/ThirdPartyLicensesDialog.tsx)).
+- **The window never leaves the app.** Every navigation of an app window to
+  anything but the app's own origin is refused
+  ([`navigation_guard.rs`](crates/app-shell/src/navigation_guard.rs)). Links
+  in AI answers and documents are buttons without a link target: an
+  `http(s)` link opens in the system browser only after a dialog showed the
+  full address, other link targets are plain text
+  ([Spec 0012](docs/specs/0012-ai-generated-documents.md),
+  [`MarkdownLink.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.tsx)).
+  A link the AI writes can still lead to a foreign site in the browser if
+  you confirm it; the address carries whatever the AI put into it.
   This is a property of the current code, not enforced by a test.
 
 ### Confirmation boundaries

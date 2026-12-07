@@ -39,6 +39,7 @@ pub mod activities;
 mod local_server;
 mod mcp_backend;
 mod mcp_settings;
+mod navigation_guard;
 mod required_plugins;
 mod risk_second_opinion;
 /// Spec 0101, §2 Frage 2: die gemessene Annahme über Tauris
@@ -653,6 +654,9 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
 
     // Issue #19: als erstes Plugin, s. `single_instance::register_on`.
     let builder = crate::single_instance::register_on(tauri::Builder::default());
+    // Spec 0012, §3: no webview may navigate away from the app, from the
+    // first start on (also while locked).
+    let builder = builder.plugin(navigation_guard::plugin());
     let builder = plugins
         .into_iter()
         .fold(builder, |builder, plugin| plugin(builder));

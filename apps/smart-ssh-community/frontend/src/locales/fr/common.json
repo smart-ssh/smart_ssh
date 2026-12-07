@@ -1384,7 +1384,10 @@
     "injectionChecking": "Vérification de la sortie …",
     "injectionSuspected": "Attention : cette sortie ressemble à une tentative d’injection d’instructions.",
     "injectionSuspectedReason": "Motif indiqué par l’IA de contrôle : {{reason}}",
-    "injectionConfirmReason": "Motif : {{reason}}"
+    "injectionConfirmReason": "Motif : {{reason}}",
+    "openLinkTitle": "Ouvrir le lien dans le navigateur ?",
+    "openLinkMessage": "Ce lien s'ouvrira dans votre navigateur web :\n\n{{url}}",
+    "openLinkOpen": "Ouvrir"
   },
   "notes": {
     "largeNoteHint": "Cette note est très volumineuse et peut être raccourcie dans le contexte de l’IA lors de longues sessions. La note enregistrée reste complète.",

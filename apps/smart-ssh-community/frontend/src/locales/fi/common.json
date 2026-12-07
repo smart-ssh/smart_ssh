@@ -1372,7 +1372,10 @@
     "injectionChecking": "Tarkistetaan tulostetta …",
     "injectionSuspected": "Varoitus: tämä tuloste näyttää yritykseltä syöttää ohjeita.",
     "injectionSuspectedReason": "Tarkistavan tekoälyn antama syy: {{reason}}",
-    "injectionConfirmReason": "Syy: {{reason}}"
+    "injectionConfirmReason": "Syy: {{reason}}",
+    "openLinkTitle": "Avataanko linkki selaimessa?",
+    "openLinkMessage": "Tämä linkki avautuu verkkoselaimessasi:\n\n{{url}}",
+    "openLinkOpen": "Avaa"
   },
   "notes": {
     "largeNoteHint": "Tämä muistiinpano on hyvin suuri, ja sitä voidaan lyhentää tekoälyn kontekstia varten pitkissä istunnoissa. Tallennettu muistiinpano säilyy täydellisenä.",
