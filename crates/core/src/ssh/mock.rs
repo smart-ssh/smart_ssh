@@ -61,7 +61,7 @@ struct Inner {
     reported_sizes: HashMap<String, u64>,
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
-    write_range_fails_containing: Option<String>,
+    write_fails_containing: Option<String>,
     finish_fails_containing: Option<String>,
     /// Path -> (number of `read_range` calls served first, replacement
     /// content, keep the old modification time): simulates the file being
@@ -128,7 +128,7 @@ impl MockSftpSession {
     /// A write through the writer of `create_file_exclusive_writer` to such a
     /// path fails the same way.
     pub fn with_write_failure_containing(self, needle: impl Into<String>) -> Self {
-        lock_tolerating_poison(&self.inner).write_range_fails_containing = Some(needle.into());
+        lock_tolerating_poison(&self.inner).write_fails_containing = Some(needle.into());
         self
     }
 
@@ -262,7 +262,7 @@ impl ExclusiveFileWriter for MockExclusiveWriter {
             .calls
             .push(format!("exclusive_write {} {offset}", self.path));
         if inner
-            .write_range_fails_containing
+            .write_fails_containing
             .as_deref()
             .is_some_and(|n| self.path.contains(n))
         {
@@ -529,7 +529,7 @@ impl SftpSession for MockSftpSession {
             );
         }
         if inner
-            .write_range_fails_containing
+            .write_fails_containing
             .as_deref()
             .is_some_and(|n| path.contains(n))
         {
