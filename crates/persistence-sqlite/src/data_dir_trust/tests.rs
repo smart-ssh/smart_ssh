@@ -493,6 +493,13 @@ mod windows {
     }
 
     #[test]
+    fn test_unopenable_data_dir_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let err = check_data_dir(&tmp.path().join("missing")).unwrap_err();
+        assert!(err.contains("the data directory"), "{err}");
+    }
+
+    #[test]
     fn test_reparse_point_pointer_file_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let target = tmp.path().join("target");
