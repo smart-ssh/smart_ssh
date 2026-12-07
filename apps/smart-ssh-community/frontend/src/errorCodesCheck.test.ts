@@ -17,6 +17,7 @@ import {
   parseFrontendCodes,
   parseStrConsts,
   parseTestCodes,
+  parseWithCodeCalls,
 } from "../../../../scripts/check-error-codes.mjs";
 
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
@@ -37,7 +38,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
 ]);
 `;
 
-const rustCodes = (src = RUST) => parseCodeLists(src, parseStrConsts(src), "x.rs");
+const rustCodes = (src = RUST) =>
+  parseCodeLists(src, parseStrConsts(src), "x.rs");
 const run = (
   rust: string,
   frontend: string,
@@ -57,10 +59,18 @@ const run = (
 
 describe("parsers", () => {
   it("reads code lists with literals and constants, ignoring comments", () => {
-    expect(rustCodes().map((c) => c.code)).toEqual(["A_ONE", "STORE_BUSY", "A_TWO"]);
+    expect(rustCodes().map((c) => c.code)).toEqual([
+      "A_ONE",
+      "STORE_BUSY",
+      "A_TWO",
+    ]);
   });
   it("reads the frontend set", () => {
-    expect(parseFrontendCodes(FRONTEND).map((c) => c.code)).toEqual(["A_ONE", "A_TWO", "STORE_BUSY"]);
+    expect(parseFrontendCodes(FRONTEND).map((c) => c.code)).toEqual([
+      "A_ONE",
+      "A_TWO",
+      "STORE_BUSY",
+    ]);
   });
   it("reads literals and constants of the uniqueness test", () => {
     const src = `
@@ -69,7 +79,47 @@ describe("parsers", () => {
       }
       fn assert_unique() {}
       pub const STORE_BUSY: &str = "STORE_BUSY";`;
-    expect(parseTestCodes(src, parseStrConsts(src)).map((c) => c.code)).toEqual(["B_ONE", "STORE_BUSY"]);
+    expect(parseTestCodes(src, parseStrConsts(src)).map((c) => c.code)).toEqual(
+      ["B_ONE", "STORE_BUSY"],
+    );
+  });
+});
+
+describe("with_code calls", () => {
+  it("reads the second argument (literal or constant) of non-test calls only", () => {
+    const src = `
+      pub const C_CONST: &str = "C_CONST";
+      fn f() {
+        CommandError::with_code("msg, with comma", "W_LIT");
+        CommandError::with_code(format!("x {}", (1, 2)), crate::error::C_CONST);
+        // CommandError::with_code("m", "IN_COMMENT");
+        CommandError::with_code(err.to_string(), code);
+      }
+      #[cfg(test)]
+      mod tests { fn t() { CommandError::with_code("m", "TEST_ONLY"); } }`;
+    expect(
+      parseWithCodeCalls(src, parseStrConsts(src), "x.rs").map((c) => c.code),
+    ).toEqual(["W_LIT", "C_CONST"]);
+  });
+  it("fails on a with_code code that is neither in the frontend set nor in RUST_ONLY", () => {
+    const problems = findMismatches({
+      rust: [{ code: "W_LIT", where: "x.rs:1" }],
+      mentioned: new Set(["W_LIT"]),
+      frontend: [],
+      frontendOnly: {},
+      rustOnly: {},
+    });
+    expect(problems.map((p) => p.name)).toEqual(["W_LIT"]);
+  });
+  it("fails on a RUST_ONLY entry whose Rust code is gone", () => {
+    const problems = findMismatches({
+      rust: [],
+      mentioned: new Set(),
+      frontend: [],
+      frontendOnly: {},
+      rustOnly: { GONE: "r" },
+    });
+    expect(problems[0].kind).toMatch(/stale RUST_ONLY entry \(no such Rust code\)/);
   });
 });
 
@@ -85,17 +135,36 @@ describe("failure cases", () => {
     expect(problems[0].kind).toMatch(/missing in KNOWN_ERROR_CODES/);
   });
   it("fails on a frontend entry no Rust file names", () => {
-    const problems = run(RUST, FRONTEND.replace('"A_TWO",', '"A_TWO",\n  "A_STALE",'));
+    const problems = run(
+      RUST,
+      FRONTEND.replace('"A_TWO",', '"A_TWO",\n  "A_STALE",'),
+    );
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatchObject({ name: "A_STALE" });
     expect(problems[0].kind).toMatch(/not named by any Rust file/);
   });
   it("accepts a frontend entry that Rust names outside the code lists", () => {
-    expect(run(RUST, FRONTEND.replace('"A_TWO",', '"A_TWO",\n  "A_DIRECT",'), ["A_DIRECT"])).toEqual([]);
+    expect(
+      run(RUST, FRONTEND.replace('"A_TWO",', '"A_TWO",\n  "A_DIRECT",'), [
+        "A_DIRECT",
+      ]),
+    ).toEqual([]);
   });
   it("accepts allow-listed codes on either side", () => {
-    expect(run(RUST, FRONTEND.replace('  "A_TWO",\n', ""), [], {}, { A_TWO: "reason" })).toEqual([]);
-    expect(run(RUST, FRONTEND.replace('"A_TWO",', '"A_TWO",\n  "A_FRONT",'), [], { A_FRONT: "reason" })).toEqual([]);
+    expect(
+      run(
+        RUST,
+        FRONTEND.replace('  "A_TWO",\n', ""),
+        [],
+        {},
+        { A_TWO: "reason" },
+      ),
+    ).toEqual([]);
+    expect(
+      run(RUST, FRONTEND.replace('"A_TWO",', '"A_TWO",\n  "A_FRONT",'), [], {
+        A_FRONT: "reason",
+      }),
+    ).toEqual([]);
   });
   it("fails on a stale allow-list entry", () => {
     const bothSides = run(RUST, FRONTEND, [], {}, { A_ONE: "reason" });
@@ -104,7 +173,12 @@ describe("failure cases", () => {
     const nowhere = run(RUST, FRONTEND, [], { GONE: "reason" });
     expect(nowhere.map((p) => p.name)).toEqual(["GONE"]);
     expect(nowhere[0].kind).toMatch(/stale FRONTEND_ONLY/);
-    const named = run(RUST, FRONTEND.replace('"A_TWO",', '"A_TWO",\n  "A_X",'), ["A_X"], { A_X: "reason" });
+    const named = run(
+      RUST,
+      FRONTEND.replace('"A_TWO",', '"A_TWO",\n  "A_X",'),
+      ["A_X"],
+      { A_X: "reason" },
+    );
     expect(named.map((p) => p.name)).toEqual(["A_X"]);
   });
 });
@@ -112,26 +186,47 @@ describe("failure cases", () => {
 describe("the repository", () => {
   it("has no mismatch, and every allow-list entry has a reason", () => {
     expect(checkRepo(REPO_ROOT).problems).toEqual([]);
-    for (const reason of [...Object.values(FRONTEND_ONLY), ...Object.values(RUST_ONLY)]) {
+    for (const reason of [
+      ...Object.values(FRONTEND_ONLY),
+      ...Object.values(RUST_ONLY),
+    ]) {
       expect(reason.trim()).not.toBe("");
     }
   });
   it("fails on a copy of the repo where a Rust code has no frontend entry", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "error-codes-"));
-    const rel = "crates/core/src/ai/error_codes.rs";
-    const feRel = "apps/smart-ssh-community/frontend/src/api/errorCodes.ts";
-    fs.cpSync(path.join(REPO_ROOT, "crates"), path.join(root, "crates"), {
-      recursive: true,
-      filter: (src) => fs.statSync(src).isDirectory() ? !/[\\/](target|node_modules)$/.test(src) : src.endsWith(".rs"),
-    });
-    fs.mkdirSync(path.dirname(path.join(root, feRel)), { recursive: true });
-    fs.copyFileSync(path.join(REPO_ROOT, feRel), path.join(root, feRel));
-    const p = path.join(root, rel);
-    fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace('"AI_AUTH_FAILED",', '"AI_AUTH_FAILED",\n        "AI_BRAND_NEW",'));
-    const res = spawnSync("node", [path.join(REPO_ROOT, "scripts/check-error-codes.mjs"), "--root", root], { encoding: "utf8" });
-    expect(res.status).toBe(1);
-    expect(res.stderr).toContain("AI_BRAND_NEW");
-    expect(res.stderr).toContain(`${rel}:`);
-    fs.rmSync(root, { recursive: true, force: true });
+    try {
+      const rel = "crates/core/src/ai/error_codes.rs";
+      const feRel = "apps/smart-ssh-community/frontend/src/api/errorCodes.ts";
+      fs.cpSync(path.join(REPO_ROOT, "crates"), path.join(root, "crates"), {
+        recursive: true,
+        filter: (src) =>
+          fs.statSync(src).isDirectory()
+            ? !/[\\/](target|node_modules)$/.test(src)
+            : src.endsWith(".rs"),
+      });
+      fs.mkdirSync(path.dirname(path.join(root, feRel)), { recursive: true });
+      fs.copyFileSync(path.join(REPO_ROOT, feRel), path.join(root, feRel));
+      const p = path.join(root, rel);
+      fs.writeFileSync(
+        p,
+        fs
+          .readFileSync(p, "utf8")
+          .replace(
+            '"AI_AUTH_FAILED",',
+            '"AI_AUTH_FAILED",\n        "AI_BRAND_NEW",',
+          ),
+      );
+      const res = spawnSync(
+        "node",
+        [path.join(REPO_ROOT, "scripts/check-error-codes.mjs"), "--root", root],
+        { encoding: "utf8" },
+      );
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain("AI_BRAND_NEW");
+      expect(res.stderr).toContain(`${rel}:`);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

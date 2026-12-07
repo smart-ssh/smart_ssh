@@ -5,9 +5,10 @@
 //              (the `ErrorCode` types' own lists, `STORE_ERROR_CODES`), (b) the
 //              literals and `path::CONST` items of the uniqueness test
 //              `test_command_error_with_code_values_are_unique` in
-//              `crates/app-logic/src/error.rs` (codes handed out by
-//              `CommandError::with_code`). Constants resolve through the
-//              `pub const X: &str = "…";` items of the same crates.
+//              `crates/app-logic/src/error.rs`, (c) the second argument of
+//              every `with_code(message, CODE)` call in non-test Rust code.
+//              Constants resolve through the `const X: &str = "…";` items of
+//              all crates (one map; names are expected to be unique).
 //   Mentioned — every `"CODE"` string literal in the crates' non-test Rust files
 //              (many codes are handed out directly by `CommandError::with_code`
 //              in app-shell). Only used to detect a frontend code that no Rust
@@ -25,6 +26,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isTestFile } from "./check-threat-model-note.mjs";
 import { stripJsComments, stripRustComments } from "./check-tauri-commands.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -46,7 +48,7 @@ export const RUST_ONLY = {
   SFTP_COPY_CANCELLED: OWN_HANDLING + " (never shown, the copy is just dropped)",
   SFTP_PREVIEW_TOO_LARGE: OWN_HANDLING + " (preview notice in lib/previewReadFailure.ts)",
   SFTP_PREVIEW_NOT_TEXT: OWN_HANDLING + " (preview notice in lib/previewReadFailure.ts)",
-  UI_PREFERENCE_REJECTED: OWN_HANDLING + " (only a locale change is rejected)",
+  UI_PREFERENCE_REJECTED: BACKEND_TEXT,
   IO_FAILED: BACKEND_TEXT,
   STORE_BUSY: BACKEND_TEXT,
   STORE_CONSTRAINT: BACKEND_TEXT,
@@ -59,6 +61,68 @@ export const RUST_ONLY = {
   AI_PROVIDER_NOT_FOUND: BACKEND_TEXT,
   AI_PROVIDER_ACTIVE_DELETION_FORBIDDEN: BACKEND_TEXT,
   POLICY_RULE_NOT_FOUND: BACKEND_TEXT,
+  "activity_unknown": BACKEND_TEXT,
+  "activity_not_cancellable": OWN_HANDLING + " (matched in lib/startActivity.ts)",
+  "activity_running": BACKEND_TEXT,
+  "activity_resume_unhandled": BACKEND_TEXT,
+  AI_PROVIDER_KIND_UNKNOWN: BACKEND_TEXT,
+  AI_PROVIDER_BUILD_FAILED: BACKEND_TEXT,
+  AI_PROVIDER_EXTENSION_INVALID: BACKEND_TEXT,
+  AI_PROVIDER_SETTINGS_INVALID: BACKEND_TEXT,
+  AI_API_KEY_REQUIRED: BACKEND_TEXT,
+  INVALID_PATTERN: BACKEND_TEXT,
+  SEGMENT_INDEX_OUT_OF_RANGE: BACKEND_TEXT,
+  CREDENTIAL_NOT_FOUND: BACKEND_TEXT,
+  FOLDER_UPLOAD_IO_FAILED: BACKEND_TEXT,
+  FOLDER_UPLOAD_NAME_INVALID: BACKEND_TEXT,
+  FOLDER_UPLOAD_NOT_A_FOLDER: BACKEND_TEXT,
+  FOLDER_UPLOAD_TOO_MANY_ENTRIES: BACKEND_TEXT,
+  LOCAL_PATH_NOT_GRANTED: BACKEND_TEXT,
+  CHAT_SWITCHING: OWN_HANDLING + " (matched in components/chat/useChatSend.ts)",
+  NEW_CHAT_BUSY: BACKEND_TEXT,
+  CHAT_NEW_SESSION_FAILED: BACKEND_TEXT,
+  SERVER_LOCAL_NOT_EDITABLE: BACKEND_TEXT,
+  SERVER_USABLE_NOT_UNUSABLE: BACKEND_TEXT,
+  SERVER_LOCAL_NO_GROUP: BACKEND_TEXT,
+  SERVER_DUPLICATE_UNSUPPORTED_CREDENTIAL: BACKEND_TEXT,
+  SERVER_LOCAL_NOT_DUPLICABLE: BACKEND_TEXT,
+  SERVER_NAME_EMPTY: BACKEND_TEXT,
+  SERVER_UNUSABLE_NOT_DUPLICABLE: BACKEND_TEXT,
+  CONNECT_REFUSED: BACKEND_TEXT,
+  CHOWN_NOTHING_TO_CHANGE: BACKEND_TEXT,
+  CHOWN_UNKNOWN_USER: OWN_HANDLING + " (matched in components/fileBrowser/useFileOperations.ts)",
+  CHOWN_UNKNOWN_GROUP: OWN_HANDLING + " (matched in components/fileBrowser/useFileOperations.ts)",
+  AI_MODEL_DISCOVERY_UNSUPPORTED: BACKEND_TEXT,
+  AI_BASE_URL_REQUIRED: BACKEND_TEXT,
+  NO_CACHE_DIR: BACKEND_TEXT,
+  BACKUP_SAFETY_DIR_UNSUPPORTED: BACKEND_TEXT,
+  BACKUP_FILE_REQUIRED: BACKEND_TEXT,
+  BACKUP_FAILED: BACKEND_TEXT,
+  RETRY_NOT_POSSIBLE: BACKEND_TEXT,
+  ATTACHMENTS_WHILE_BUSY: BACKEND_TEXT,
+  SERVER_LOCAL_NOT_DELETABLE: BACKEND_TEXT,
+  SERVER_LOCAL_NO_CONNECTION_TEST: BACKEND_TEXT,
+  BACKGROUND_TASK_FAILED: BACKEND_TEXT,
+  FILE_PICKER_UNAVAILABLE: BACKEND_TEXT,
+  SFTP_INTERNAL_ERROR: BACKEND_TEXT,
+  SFTP_TOO_LARGE_FOR_EDITING: BACKEND_TEXT,
+  EDIT_COPY_NOT_TEXT: BACKEND_TEXT,
+  EDIT_COPY_TEXT_TOO_LARGE: BACKEND_TEXT,
+  EDIT_SESSION_PATH_OUTSIDE: BACKEND_TEXT,
+  SFTP_TARGET_IS_A_FILE: BACKEND_TEXT,
+  FILE_OPERATION_STOPPED: OWN_HANDLING + " (matched in components/fileBrowser/useFileNotify.ts)",
+  CLIPBOARD_WRITE_FAILED: BACKEND_TEXT,
+  CLIPBOARD_READ_FAILED: BACKEND_TEXT,
+  TERMINAL_NOT_OPEN: BACKEND_TEXT,
+  SETTINGS_STORE_UNREADABLE: BACKEND_TEXT,
+  SETTINGS_STORE_FAILED: BACKEND_TEXT,
+  SPEECH_MODELS_DIR_UNAVAILABLE: BACKEND_TEXT,
+  "speech_model_unknown": BACKEND_TEXT,
+  SSH_CONFIG_IS_BACKUP: OWN_HANDLING + " (matched in components/SshConfigImportDialog.tsx)",
+  SSH_CONFIG_IMPORT_ABORTED: BACKEND_TEXT,
+  SSH_CONFIG_NO_IMPORT_PREVIEW: BACKEND_TEXT,
+  SSH_CONFIG_EXPORT_USER_CONFIG: BACKEND_TEXT,
+  "speech_language_invalid": BACKEND_TEXT,
 };
 
 class ParseError extends Error {}
@@ -207,9 +271,75 @@ export function findMismatches({ rust, mentioned, frontend, frontendOnly = FRONT
   return problems;
 }
 
-/** Test-only files whose literals do not count as "Rust emits this code". */
-function isRustTestFile(file) {
-  return /(^|\/)tests?(_[a-z_]+)?(\.rs|\/)/.test(file) || /(^|\/)test_support\.rs$/.test(file) || /_tests\.rs$/.test(file);
+/** Production part of a Rust file: everything before the first `#[cfg(test)]`. */
+function productionPart(src) {
+  const i = src.indexOf("#[cfg(test)]");
+  return i === -1 ? src : src.slice(0, i);
+}
+
+/** Splits a call's argument text at top-level commas (strings, brackets respected). */
+function splitArgs(text) {
+  const args = [];
+  let depth = 0;
+  let cur = "";
+  let inStr = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) {
+      cur += c;
+      if (c === "\\") cur += text[++i] ?? "";
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (c === "," && depth === 0) {
+      args.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += c;
+  }
+  args.push(cur);
+  return args;
+}
+
+/** Codes passed as the second argument of `with_code(message, CODE)`. @returns {{ code: string, where: string }[]} */
+export function parseWithCodeCalls(src, consts, file) {
+  const body = stripRustComments(productionPart(src));
+  const out = [];
+  const re = /\bwith_code\s*\(/g;
+  let m;
+  while ((m = re.exec(body)) !== null) {
+    let depth = 1;
+    let i = re.lastIndex;
+    let inStr = false;
+    for (; i < body.length && depth > 0; i++) {
+      const c = body[i];
+      if (inStr) {
+        if (c === "\\") i++;
+        else if (c === '"') inStr = false;
+      } else if (c === '"') inStr = true;
+      else if ("([{".includes(c)) depth++;
+      else if (")]}".includes(c)) depth--;
+    }
+    if (depth !== 0) fail(`${file}:${lineOf(body, m.index)}: unclosed \`with_code(\``);
+    const arg = splitArgs(body.slice(re.lastIndex, i - 1))[1]?.trim();
+    if (arg === undefined) continue;
+    const where = `${file}:${lineOf(body, m.index)}`;
+    const lit = /^"([^"\\]*)"$/.exec(arg);
+    if (lit) {
+      out.push({ code: lit[1], where });
+      continue;
+    }
+    const id = /^(?:[A-Za-z_][A-Za-z0-9_]*::)*([A-Z][A-Z0-9_]*)$/.exec(arg);
+    if (!id) continue; // the definition itself (`code: Option<…>`) or a computed value
+    const value = consts.get(id[1]);
+    if (value === undefined) fail(`${where}: constant \`${id[1]}\` is not a \`&str\` constant of the crates`);
+    out.push({ code: value, where });
+  }
+  return out;
 }
 
 /** Every `"CODE"` string literal outside comments. @returns {Set<string>} */
@@ -242,13 +372,16 @@ export function checkRepo(root = REPO_ROOT) {
   const consts = new Map();
   for (const { src } of files) for (const [k, v] of parseStrConsts(src)) consts.set(k, v);
   const rust = [];
-  for (const { file, src } of files) rust.push(...parseCodeLists(src, consts, file));
+  for (const { file, src } of files) {
+    rust.push(...parseCodeLists(src, consts, file));
+    if (!isTestFile(file)) rust.push(...parseWithCodeCalls(src, consts, file));
+  }
   const testSrc = files.find((f) => f.file === TEST_FILE)?.src ?? fail(`${TEST_FILE} not found`);
   rust.push(...parseTestCodes(testSrc, consts));
   const frontend = parseFrontendCodes(fs.readFileSync(path.join(root, FRONTEND_FILE), "utf8"));
   const mentioned = new Set();
   for (const { file, src } of files) {
-    if (isRustTestFile(file)) continue;
+    if (isTestFile(file)) continue;
     for (const c of parseCodeLiterals(src)) mentioned.add(c);
   }
   const distinct = new Set(rust.map((r) => r.code));
