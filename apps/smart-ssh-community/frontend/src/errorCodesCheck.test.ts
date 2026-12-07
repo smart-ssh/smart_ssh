@@ -11,10 +11,12 @@ import { describe, expect, it } from "vitest";
 import {
   FRONTEND_ONLY,
   RUST_ONLY,
+  checkMappings,
   checkRepo,
   findMismatches,
   parseCodeLists,
   parseFrontendCodes,
+  parseMappedCodes,
   parseStrConsts,
   parseTestCodes,
   parseWithCodeCalls,
@@ -118,6 +120,29 @@ describe("with_code calls", () => {
       parseWithCodeCalls(src, parseStrConsts(src), "x.rs", {}).map((c) => c.code),
     ).toEqual(["AFTER_TEST_USE", "AFTER_MOD"]);
   });
+  it("collects .or_code arguments and skips the helper's own definition", () => {
+    const src = `
+      pub const C_CONST: &str = "C_CONST";
+      pub trait ResultCodeExt<T> { fn or_code(self, code: &'static str) -> CommandResult<T>; }
+      impl<T, E> ResultCodeExt<T> for Result<T, E> {
+        fn or_code(self, code: &'static str) -> CommandResult<T> {
+          self.map_err(|err| CommandError::with_code(err.to_string(), code))
+        }
+      }
+      fn f() {
+        a().or_code("O_LIT")?;
+        b().or_code(crate::C_CONST)?;
+      }`;
+    expect(
+      parseWithCodeCalls(src, parseStrConsts(src), "x.rs", {}).map((c) => c.code),
+    ).toEqual(["O_LIT", "C_CONST"]);
+  });
+  it("fails on a computed .or_code argument that is not listed", () => {
+    const src = `fn f() { a().or_code(pick()); }`;
+    expect(() => parseWithCodeCalls(src, new Map(), "x.rs", {})).toThrow(
+      /or_code.*computed code.*x\.rs::pick\(\)/,
+    );
+  });
   it("fails on a computed code whose call site is not listed", () => {
     const src = `fn f() { CommandError::with_code(msg, code); }`;
     expect(() => parseWithCodeCalls(src, new Map(), "x.rs", {})).toThrow(
@@ -143,6 +168,49 @@ describe("with_code calls", () => {
       rustOnly: { GONE: "r" },
     });
     expect(problems[0].kind).toMatch(/stale RUST_ONLY entry \(no such Rust code\)/);
+  });
+});
+
+describe("computed-site mapping functions", () => {
+  const src = `
+    pub const K_CODE: &str = "K_CODE";
+    fn map(err: E) -> CommandError {
+      tracing::warn!("a message, not a code");
+      let code = match err {
+        E::A => "M_ONE",
+        E::B => K_CODE,
+        _ => "m_fallback",
+      };
+      CommandError::with_code(err.to_string(), code)
+    }`;
+  const consts = parseStrConsts(src);
+  const files = [{ file: "x.rs", src }];
+  const entry = (codes: string[]) => ({
+    "x.rs::code": { reason: "r", codes, mapping: { file: "x.rs", fn: "map" } },
+  });
+  it("reads the literals and constants of the mapping function", () => {
+    expect([...parseMappedCodes(src, "map", consts, "x.rs")].sort()).toEqual([
+      "K_CODE",
+      "M_ONE",
+      "m_fallback",
+    ]);
+  });
+  it("passes when the list equals the mapping function", () => {
+    expect(checkMappings(files, consts, entry(["M_ONE", "K_CODE", "m_fallback"]))).toEqual([]);
+  });
+  it("fails when the function hands out a code the list lacks", () => {
+    const problems = checkMappings(files, consts, entry(["M_ONE", "K_CODE"]));
+    expect(problems.map((p) => p.name)).toEqual(["m_fallback"]);
+    expect(problems[0].kind).toMatch(/does not list it/);
+  });
+  it("fails when the list names a code the function does not hand out", () => {
+    const problems = checkMappings(files, consts, entry(["M_ONE", "K_CODE", "m_fallback", "WRONG"]));
+    expect(problems.map((p) => p.name)).toEqual(["WRONG"]);
+    expect(problems[0].kind).toMatch(/does not hand out/);
+  });
+  it("fails when the mapping function is gone", () => {
+    const sites = { "x.rs::code": { reason: "r", codes: [], mapping: { file: "x.rs", fn: "gone" } } };
+    expect(() => checkMappings(files, consts, sites)).toThrow(/exactly one `fn gone`/);
   });
 });
 
@@ -216,40 +284,58 @@ describe("the repository", () => {
       expect(reason.trim()).not.toBe("");
     }
   });
-  it("fails on a copy of the repo where a Rust code has no frontend entry", () => {
+  const copyRepo = (edits: Record<string, (text: string) => string>) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "error-codes-"));
-    try {
-      const rel = "crates/core/src/ai/error_codes.rs";
-      const feRel = "apps/smart-ssh-community/frontend/src/api/errorCodes.ts";
-      fs.cpSync(path.join(REPO_ROOT, "crates"), path.join(root, "crates"), {
-        recursive: true,
-        filter: (src) =>
-          fs.statSync(src).isDirectory()
-            ? !/[\\/](target|node_modules)$/.test(src)
-            : src.endsWith(".rs"),
-      });
-      fs.mkdirSync(path.dirname(path.join(root, feRel)), { recursive: true });
-      fs.copyFileSync(path.join(REPO_ROOT, feRel), path.join(root, feRel));
+    const feRel = "apps/smart-ssh-community/frontend/src/api/errorCodes.ts";
+    fs.cpSync(path.join(REPO_ROOT, "crates"), path.join(root, "crates"), {
+      recursive: true,
+      filter: (src) =>
+        fs.statSync(src).isDirectory()
+          ? !/[\\/](target|node_modules)$/.test(src)
+          : src.endsWith(".rs"),
+    });
+    fs.mkdirSync(path.dirname(path.join(root, feRel)), { recursive: true });
+    fs.copyFileSync(path.join(REPO_ROOT, feRel), path.join(root, feRel));
+    for (const [rel, edit] of Object.entries(edits)) {
       const p = path.join(root, rel);
-      fs.writeFileSync(
-        p,
-        fs
-          .readFileSync(p, "utf8")
-          .replace(
-            '"AI_AUTH_FAILED",',
-            '"AI_AUTH_FAILED",\n        "AI_BRAND_NEW",',
-          ),
-      );
-      const res = spawnSync(
-        "node",
-        [path.join(REPO_ROOT, "scripts/check-error-codes.mjs"), "--root", root],
-        { encoding: "utf8" },
-      );
-      expect(res.status).toBe(1);
-      expect(res.stderr).toContain("AI_BRAND_NEW");
-      expect(res.stderr).toContain(`${rel}:`);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      const before = fs.readFileSync(p, "utf8");
+      const after = edit(before);
+      expect(after).not.toBe(before);
+      fs.writeFileSync(p, after);
     }
-  });
+    const res = spawnSync(
+      "node",
+      [path.join(REPO_ROOT, "scripts/check-error-codes.mjs"), "--root", root],
+      { encoding: "utf8", timeout: 60_000 },
+    );
+    fs.rmSync(root, { recursive: true, force: true });
+    return res;
+  };
+  it("fails on a copy of the repo where a Rust code has no frontend entry", () => {
+    const rel = "crates/core/src/ai/error_codes.rs";
+    const res = copyRepo({
+      [rel]: (t) => t.replace('"AI_AUTH_FAILED",', '"AI_AUTH_FAILED",\n        "AI_BRAND_NEW",'),
+    });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("AI_BRAND_NEW");
+    expect(res.stderr).toContain(`${rel}:`);
+  }, 90_000);
+  it("fails on a copy of the repo where an .or_code code is not covered", () => {
+    const res = copyRepo({
+      "crates/app-shell/src/commands/terminal.rs": (t) =>
+        t.replaceAll("TERMINAL_CHANNEL_CLOSED", "TERMINAL_CHANNEL_RENAMED"),
+    });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("TERMINAL_CHANNEL_RENAMED");
+    expect(res.stderr).toContain("TERMINAL_CHANNEL_CLOSED");
+  }, 90_000);
+  it("fails on a copy of the repo where a mapping function gets a new arm", () => {
+    const res = copyRepo({
+      "crates/app-shell/src/commands/backup.rs": (t) =>
+        t.replace('_ => "BACKUP_FAILED",', 'BackupOpError::VerificationFailed2 => "BACKUP_BRAND_NEW",\n        _ => "BACKUP_FAILED",'),
+    });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("BACKUP_BRAND_NEW");
+    expect(res.stderr).toMatch(/does not list it/);
+  }, 90_000);
 });
