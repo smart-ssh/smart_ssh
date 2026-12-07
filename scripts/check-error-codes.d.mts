@@ -16,6 +16,7 @@ export const RUST_ONLY: Record<string, string>;
 export function parseStrConsts(src: string): Map<string, string>;
 export function parseCodeLists(src: string, consts: Map<string, string>, file: string): CodeEntry[];
 export function parseTestCodes(src: string, consts: Map<string, string>, file?: string): CodeEntry[];
+export function parseWithCodeCalls(src: string, consts: Map<string, string>, file: string): CodeEntry[];
 export function parseCodeLiterals(src: string): Set<string>;
 export function parseFrontendCodes(src: string, file?: string): CodeEntry[];
 export function findMismatches(input: {
