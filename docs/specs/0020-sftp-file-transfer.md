@@ -175,7 +175,7 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Limit (auch eine ohne Sudo nicht lesbare Datei), bricht die Kopie ab, die Teilkopie wird mit Sudo entfernt, die
    Zieldatei wird nicht geschrieben, und die Aktion endet mit demselben
    sichtbaren Fehler wie oben (Datei größer als ihre gemeldete Größe, Backup
-   abgebrochen) und einem Eintrag „Schreiben fehlgeschlagen“ im Protokoll.
+   abgebrochen) und einem Eintrag „Datei-Schreiben fehlgeschlagen“ im Protokoll (Spec 0057).
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.

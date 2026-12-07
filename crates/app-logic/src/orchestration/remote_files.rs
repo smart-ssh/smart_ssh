@@ -1063,8 +1063,9 @@ mod privileged_copy_tests {
         );
     }
 
-    /// Issue #1781: run the real shell command (minus `sudo -S`) against an
-    /// endless source in `shell`: the copy stops at the limit and is
+    /// Issue #1781: run the real shell command against an endless source with
+    /// the inner `sh -c` script executed by `shell` (`sudo -S sh` is replaced
+    /// by `shell`, so the `ulimit`/`cp` script itself runs in that shell): the copy stops at the limit and is
     /// recognised as such by the exit status alone (stderr is empty or
     /// locale-dependent, and a shell that execs `cp` would lose the status).
     #[cfg(unix)]
@@ -1073,10 +1074,10 @@ mod privileged_copy_tests {
         std::fs::create_dir(&dir).unwrap();
         let dst = dir.join("copy");
         let cmd = privileged_copy_command("/dev/zero", dst.to_str().unwrap(), Some(0));
-        let output = std::process::Command::new(shell[0])
-            .args(&shell[1..])
+        let script = cmd.strip_prefix("sudo -S sh ").unwrap();
+        let output = std::process::Command::new("sh")
             .arg("-c")
-            .arg(cmd.strip_prefix("sudo -S ").unwrap())
+            .arg(format!("exec {} {script}", shell.join(" ")))
             .output()
             .unwrap();
         let size = std::fs::metadata(&dst).map(|m| m.len()).unwrap_or(0);
