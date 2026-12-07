@@ -344,7 +344,7 @@ pub(crate) fn session_with_ai_provider(
     ai_provider: impl AiProvider + 'static,
     transport: MockSshTransport,
 ) -> Session {
-    Session::new(SessionParts {
+    let session = Session::new(SessionParts {
         transport: crate::session::SessionTransport::new(Box::new(transport)),
         server_id: ServerId::new(),
         tags: Vec::new(),
@@ -414,7 +414,14 @@ pub(crate) fn session_with_ai_provider(
             running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
             auto_reconnect: Default::default(),
         },
-    })
+    });
+    // Issue #1667: a server that offers both, as the tests of the action path
+    // assume; tests of a missing capability set their own.
+    session.set_capabilities_for_tests(crate::session::SessionCapabilities {
+        sftp: true,
+        ..crate::session::SessionCapabilities::ASSUMED
+    });
+    session
 }
 
 /// Wie [`session_with_ai_provider`], aber mit einem konfigurierten

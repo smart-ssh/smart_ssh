@@ -154,8 +154,11 @@ pub(super) fn command_with_stdin_password_flag(command: &str) -> Option<String> 
 /// (`execute_write_remote_file`) — sonst schöbe die App Sudo nach der
 /// Bestätigung still nach. Der Fallback dort bekommt genau den im Dialog
 /// gesendeten Wert durchgereicht, ist also an die Ankündigung gebunden.
+/// Issue #1667: ohne Befehlsausführung gibt es keinen Sudo-Fallback, also
+/// keine Ankündigung und keine Eskalation.
 pub(super) fn uses_stored_sudo_password(session: &Session, action: &AiAction) -> bool {
     session.safety.sudo_password.is_some()
+        && session.capabilities().exec
         && match action {
             AiAction::SuggestCommand { command } => detect_elevation_prefix(command).is_some(),
             AiAction::WriteRemoteFile { .. } => true,

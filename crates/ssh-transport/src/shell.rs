@@ -1,9 +1,9 @@
 use async_trait::async_trait;
-use russh::client::Msg;
-use russh::{Channel, ChannelMsg};
+use russh::ChannelMsg;
 use ssh_manager_core::ssh::{InteractiveShell, PtySize, SshError};
 
 use crate::error::map_session_russh_error;
+use crate::request_reply::ReplayChannel;
 
 /// PTY-Shell für den interaktiven Modus (Spec 0005, Abschnitt 4).
 ///
@@ -16,7 +16,7 @@ use crate::error::map_session_russh_error;
 /// Trait-Objekt verwendet) — beide Stile koexistieren in dieser Crate, je
 /// nachdem, wessen Trait gerade implementiert wird.
 pub(crate) struct RusshShell {
-    pub(crate) channel: Channel<Msg>,
+    pub(crate) channel: ReplayChannel,
 }
 
 #[async_trait]

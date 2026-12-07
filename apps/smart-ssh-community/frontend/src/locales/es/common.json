@@ -619,6 +619,8 @@
     "SSH_SHELL_UNAVAILABLE": "El servidor no ofrece un shell interactivo para este inicio de sesión.",
     "SSH_EXEC_UNAVAILABLE": "El servidor no permite ejecutar comandos con este inicio de sesión.",
     "SERVER_NO_USABLE_CHANNEL": "El servidor no ofrece para este inicio de sesión ni shell, ni ejecución de comandos, ni transferencia de archivos.",
+    "ACTION_EXEC_MISSING": "Este servidor no permite ejecutar comandos. El comando de la IA no se ejecutó.",
+    "ACTION_SFTP_MISSING": "Este servidor no ofrece acceso a archivos (SFTP). La acción de archivo de la IA no se ejecutó.",
     "SSH_TIMEOUT": "El servidor no responde. Compruebe la dirección, el puerto y el cortafuegos y vuelva a conectar.",
     "SSH_JUMP_HOST_CYCLE": "Se detectó una cadena cíclica de hosts de salto",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Error al resolver las credenciales",
