@@ -811,7 +811,8 @@ async fn failures_leave_the_database_unchanged() {
 }
 
 /// A built-in provider row with `[]` or a header pair list is imported and the
-/// restored row can be listed (the store parses the column on read).
+/// restored row can be listed through the provider store, which parses the
+/// column on read.
 #[tokio::test(flavor = "multi_thread")]
 async fn built_in_provider_extra_headers_import_and_list() {
     for headers in ["[]", r#"[["X-A","b"]]"#] {
@@ -831,6 +832,10 @@ async fn built_in_provider_extra_headers_import_and_list() {
         let after = state(&local).await;
         assert_eq!(after.ai_providers.len(), 1, "{headers}");
         assert_eq!(after.ai_providers[0].extra_headers, headers);
+        let listed = local.db.ai_provider_store().list().await.unwrap();
+        assert_eq!(listed.len(), 1, "{headers}");
+        let expected: Vec<(String, String)> = serde_json::from_str(headers).unwrap();
+        assert_eq!(listed[0].extra_headers, expected, "{headers}");
     }
 }
 

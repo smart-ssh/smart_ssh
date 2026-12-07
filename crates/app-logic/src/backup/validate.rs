@@ -284,10 +284,8 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
         }
         // The provider store reads the column as `[name, value]` pairs; any
         // other value would make the restored row unlistable (all types).
-        ensure(
-            parse_extra_headers(&a.extra_headers).is_some(),
-            "a provider has unreadable extra headers",
-        )?;
+        let headers = parse_extra_headers(&a.extra_headers);
+        ensure(headers.is_some(), "a provider has unreadable extra headers")?;
         for t in [&a.base_url, &a.attestation_url].into_iter().flatten() {
             text(t)?;
         }
@@ -307,13 +305,12 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
             "a provider has inconsistent extension fields",
         )?;
         // Same rule as the management path: an extension config has no
-        // endpoint of its own. An unparseable header column counts as
-        // "has headers" (fail closed).
+        // endpoint of its own, hence no headers either.
         if is_extension {
             ensure(
                 a.base_url.is_none()
                     && a.attestation_url.is_none()
-                    && parse_extra_headers(&a.extra_headers).is_some_and(|v| v.is_empty()),
+                    && headers.as_ref().is_some_and(|v| v.is_empty()),
                 "a provider has an endpoint or headers that its type does not use",
             )?;
         }
