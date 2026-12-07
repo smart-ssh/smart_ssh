@@ -14,6 +14,8 @@
 //! Notiz-Kürzung) liegen bewusst nicht hier: Ihre Antworten werden von
 //! festen Parsern ausgewertet und bleiben einsprachig.
 
+use crate::session::SessionCapabilities;
+
 /// Eine UI-Sprache, für die es keine eigene Prompt-Fassung gibt (Issue #330):
 /// Die KI bekommt die englischen Texte plus die Anweisung, in dieser Sprache
 /// zu antworten. `name` ist der englische Sprachname für diese Anweisung.
@@ -358,6 +360,84 @@ pub fn session_action_schemas(language: PromptLanguage) -> Vec<ssh_manager_core:
         PromptLanguage::En | PromptLanguage::Other(_) => {
             ssh_manager_core::ai::english_action_schemas()
         }
+    }
+}
+
+/// Issue #1667: the tool list of a session limited to what its server
+/// offers. Without command execution `suggest_command` is dropped, without
+/// SFTP the two file tools. With both, the list equals
+/// [`session_action_schemas`].
+pub fn available_action_schemas(
+    language: PromptLanguage,
+    capabilities: SessionCapabilities,
+) -> Vec<ssh_manager_core::ai::ActionSchema> {
+    let mut schemas = session_action_schemas(language);
+    schemas.retain(|schema| {
+        let name = schema.name.as_str();
+        (capabilities.exec || name != SUGGEST_COMMAND_TOOL)
+            && (capabilities.sftp || !FILE_TOOLS.contains(&name))
+    });
+    schemas
+}
+
+const SUGGEST_COMMAND_TOOL: &str = "suggest_command";
+const FILE_TOOLS: [&str; 2] = ["read_remote_file", "write_remote_file"];
+
+/// Issue #1667: the section that tells the AI what its server does not
+/// allow, appended after the allow-rules section. Empty when the server
+/// offers both command execution and SFTP, so such a prompt stays
+/// byte-identical.
+pub fn capabilities_section(language: PromptLanguage, capabilities: SessionCapabilities) -> String {
+    let no_exec = match language {
+        PromptLanguage::De => {
+            "Dieser Server erlaubt keine Befehlsausführung. Du kannst nur Dateien lesen und schreiben, mit read_remote_file und write_remote_file."
+        }
+        PromptLanguage::En | PromptLanguage::Other(_) => {
+            "This server does not allow running commands. You can only read and write files with read_remote_file and write_remote_file."
+        }
+    };
+    let no_sftp = match language {
+        PromptLanguage::De => {
+            "Dieser Server bietet keinen Dateizugriff (SFTP). Du kannst nur Befehle vorschlagen."
+        }
+        PromptLanguage::En | PromptLanguage::Other(_) => {
+            "This server offers no file access (SFTP). You can only propose commands."
+        }
+    };
+    let no_both = match language {
+        PromptLanguage::De => {
+            "Dieser Server erlaubt weder Befehlsausführung noch Dateizugriff (SFTP). Du kannst keine Befehle vorschlagen und keine Dateien lesen oder schreiben."
+        }
+        PromptLanguage::En | PromptLanguage::Other(_) => {
+            "This server allows neither running commands nor file access (SFTP). You cannot propose commands or read or write files."
+        }
+    };
+    let text = match (capabilities.exec, capabilities.sftp) {
+        (true, true) => return String::new(),
+        (false, true) => no_exec,
+        (true, false) => no_sftp,
+        (false, false) => no_both,
+    };
+    format!("\n\n{text}")
+}
+
+/// Issue #1667: why an AI action cannot run on this server, or `None` if it
+/// can. The message names the missing capability.
+pub fn missing_capability_message(
+    action: &ssh_manager_core::profiles::AiAction,
+    capabilities: SessionCapabilities,
+) -> Option<&'static str> {
+    use ssh_manager_core::profiles::AiAction;
+    match action {
+        AiAction::SuggestCommand { .. } if !capabilities.exec => {
+            Some("This server does not allow running commands; the command was not run.")
+        }
+        AiAction::ReadRemoteFile { .. } | AiAction::WriteRemoteFile { .. }
+            if !capabilities.sftp =>
+        {
+            Some("This server offers no file access (SFTP); the file action was not run.")
+        }
+        _ => None,
     }
 }
 
@@ -1021,5 +1101,94 @@ mod tests {
             "The connection to the server was lost and restored. The last command may not have \
              completed; check its effect before repeating it."
         );
+    }
+
+    fn caps(exec: bool, sftp: bool) -> SessionCapabilities {
+        SessionCapabilities {
+            exec,
+            sftp,
+            ..SessionCapabilities::ASSUMED
+        }
+    }
+
+    fn tool_names(language: PromptLanguage, caps: SessionCapabilities) -> Vec<String> {
+        available_action_schemas(language, caps)
+            .into_iter()
+            .map(|s| s.name)
+            .collect()
+    }
+
+    /// Issue #1667: with both capabilities the tool list and the prompt are
+    /// exactly what they were before.
+    #[test]
+    fn test_full_capabilities_change_neither_tools_nor_prompt() {
+        for language in [PromptLanguage::De, PromptLanguage::En] {
+            assert_eq!(
+                available_action_schemas(language, caps(true, true)),
+                session_action_schemas(language)
+            );
+            assert_eq!(capabilities_section(language, caps(true, true)), "");
+        }
+    }
+
+    #[test]
+    fn test_without_exec_the_command_tool_is_gone_and_the_prompt_says_so() {
+        for (language, text) in [
+            (
+                PromptLanguage::En,
+                "This server does not allow running commands. You can only read and write files with read_remote_file and write_remote_file.",
+            ),
+            (
+                PromptLanguage::Other(ResponseLanguage {
+                    code: "fr",
+                    name: "French",
+                }),
+                "This server does not allow running commands. You can only read and write files with read_remote_file and write_remote_file.",
+            ),
+            (
+                PromptLanguage::De,
+                "Dieser Server erlaubt keine Befehlsausführung. Du kannst nur Dateien lesen und schreiben, mit read_remote_file und write_remote_file.",
+            ),
+        ] {
+            let names = tool_names(language, caps(false, true));
+            assert!(!names.contains(&"suggest_command".to_string()), "{names:?}");
+            assert!(names.contains(&"read_remote_file".to_string()));
+            assert!(names.contains(&"write_remote_file".to_string()));
+            assert_eq!(
+                capabilities_section(language, caps(false, true)),
+                format!("\n\n{text}")
+            );
+        }
+    }
+
+    #[test]
+    fn test_without_sftp_the_file_tools_are_gone_and_the_prompt_says_so() {
+        for (language, text) in [
+            (
+                PromptLanguage::En,
+                "This server offers no file access (SFTP). You can only propose commands.",
+            ),
+            (
+                PromptLanguage::De,
+                "Dieser Server bietet keinen Dateizugriff (SFTP). Du kannst nur Befehle vorschlagen.",
+            ),
+        ] {
+            let names = tool_names(language, caps(true, false));
+            assert!(names.contains(&"suggest_command".to_string()));
+            assert!(!names.contains(&"read_remote_file".to_string()), "{names:?}");
+            assert!(!names.contains(&"write_remote_file".to_string()), "{names:?}");
+            assert_eq!(
+                capabilities_section(language, caps(true, false)),
+                format!("\n\n{text}")
+            );
+        }
+    }
+
+    /// The static base prompt (prompt cache) never mentions capabilities.
+    #[test]
+    fn test_base_prompt_is_independent_of_capabilities() {
+        let base = base_prompt(PromptLanguage::En, "web-01");
+        assert!(!base.contains("does not allow running commands"));
+        assert!(!base.contains("offers no file access"));
     }
 }

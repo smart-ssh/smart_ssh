@@ -387,6 +387,14 @@ async fn send_turn_impl<R: tauri::Runtime>(
         } else {
             notes_present
         };
+        // Issue #1667: the capability section follows the live capabilities.
+        let capabilities = session.capabilities();
+        updated_system_context_parts.base.push_str(
+            &app_logic::system_prompt::capabilities_section(
+                updated_system_context_parts.language,
+                capabilities,
+            ),
+        );
         // Spec 0039, Abschnitt 5: der System-Prompt wird bei JEDER
         // Nutzer-Nachricht neu gebaut — enthält er gefencte Notizen (auch
         // wenn er das schon in einer früheren Nachricht tat), muss das Flag
@@ -406,8 +414,9 @@ async fn send_turn_impl<R: tauri::Runtime>(
             // Issue #323: ein Wechsel der UI-Sprache gilt ab der nächsten
             // Nachricht auch für die `suggest_command`-Beschreibung — sonst
             // stünde der englische Prompt neben der deutschen Beschreibung.
-            ctx.available_actions = app_logic::system_prompt::session_action_schemas(
+            ctx.available_actions = app_logic::system_prompt::available_action_schemas(
                 updated_system_context_parts.language,
+                capabilities,
             );
         }
         *session.ai.system_context_parts.lock().await = updated_system_context_parts;

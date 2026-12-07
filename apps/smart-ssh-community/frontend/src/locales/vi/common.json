@@ -615,6 +615,7 @@
     "SSH_SHELL_UNAVAILABLE": "Máy chủ không cung cấp shell tương tác cho lần đăng nhập này.",
     "SSH_EXEC_UNAVAILABLE": "Máy chủ không cho phép chạy lệnh với lần đăng nhập này.",
     "SERVER_NO_USABLE_CHANNEL": "Máy chủ không cung cấp shell, thực thi lệnh hay truyền tệp cho lần đăng nhập này.",
+    "ACTION_CAPABILITY_MISSING": "Máy chủ không cung cấp điều này cho AI: việc chạy lệnh hoặc truy cập tệp không khả dụng cho lần đăng nhập này.",
     "SSH_TIMEOUT": "Máy chủ không phản hồi. Kiểm tra địa chỉ, cổng và tường lửa, rồi kết nối lại.",
     "SSH_JUMP_HOST_CYCLE": "Phát hiện chuỗi máy chủ trung chuyển lặp vòng",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Không thể xác định thông tin xác thực",

@@ -617,6 +617,7 @@
     "SSH_SHELL_UNAVAILABLE": "Serveren tilbyder ikke en interaktiv shell til dette login.",
     "SSH_EXEC_UNAVAILABLE": "Serveren tillader ikke at køre kommandoer for dette login.",
     "SERVER_NO_USABLE_CHANNEL": "Serveren tilbyder hverken shell, kommandokørsel eller filoverførsel til dette login.",
+    "ACTION_CAPABILITY_MISSING": "Serveren tilbyder ikke dette til AI'en: kørsel af kommandoer eller filadgang er ikke tilgængelig for dette login.",
     "SSH_TIMEOUT": "Serveren svarer ikke. Kontrollér adresse, port og firewall, og opret derefter forbindelse igen.",
     "SSH_JUMP_HOST_CYCLE": "Cirkulær jump-vært-kæde registreret",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Legitimationsoplysninger kunne ikke opløses",

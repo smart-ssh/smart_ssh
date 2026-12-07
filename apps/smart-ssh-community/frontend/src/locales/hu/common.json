@@ -617,6 +617,7 @@
     "SSH_SHELL_UNAVAILABLE": "A szerver ehhez a bejelentkezéshez nem kínál interaktív shellt.",
     "SSH_EXEC_UNAVAILABLE": "A szerver ehhez a bejelentkezéshez nem engedélyezi a parancsok futtatását.",
     "SERVER_NO_USABLE_CHANNEL": "A szerver ehhez a bejelentkezéshez sem shellt, sem parancsfuttatást, sem fájlátvitelt nem kínál.",
+    "ACTION_CAPABILITY_MISSING": "A szerver ezt nem kínálja az MI számára: a parancsok futtatása vagy a fájlhozzáférés nem érhető el ennél a bejelentkezésnél.",
     "SSH_TIMEOUT": "A szerver nem válaszol. Ellenőrizze a címet, a portot és a tűzfalat, majd csatlakozzon újra.",
     "SSH_JUMP_HOST_CYCLE": "Körkörös ugrógép-lánc észlelve",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "A hitelesítő adatok feloldása sikertelen",

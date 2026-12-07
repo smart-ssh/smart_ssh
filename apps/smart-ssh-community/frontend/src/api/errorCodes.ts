@@ -68,6 +68,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_EXEC_UNAVAILABLE",
   // Issue #1666: no shell, no command execution and no SFTP.
   "SERVER_NO_USABLE_CHANNEL",
+  // Issue #1667: an AI or MCP action needs command execution or SFTP the server lacks.
+  "ACTION_CAPABILITY_MISSING",
   "SSH_TIMEOUT",
   "SSH_JUMP_HOST_CYCLE",
   "SSH_CREDENTIAL_RESOLUTION_FAILED",

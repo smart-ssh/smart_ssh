@@ -174,6 +174,10 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
 
+Der Sudo-Fallback führt Kommandos aus. Erlaubt der Server keine
+Befehlsausführung, wird er nicht versucht; das Schreiben scheitert mit dem
+ursprünglichen SFTP-Fehler („Zugriff verweigert“).
+
 Auch Lesen kann an Rechten scheitern. Dort wird der Fehler gemeldet, ohne
 Sudo-Eskalation; die KI kann stattdessen ein regulär geprüftes
 `sudo cat <pfad>` vorschlagen.
@@ -187,6 +191,26 @@ inklusive der harten Sperrliste läuft (Spec 0002, Abschnitt 3.1). Für diese
 Operationen bietet SFTP keinen der Vorteile aus Abschnitt 2 (kein Diff, kein
 Quoting-Problem), aber ein zusätzliches Umgehungsrisiko; einen zweiten Weg
 gibt es deshalb nicht.
+
+### 4.5 Was der Server erlaubt
+
+Die KI bekommt nur die Werkzeuge, die der Server der Sitzung anbietet:
+
+- **Keine Befehlsausführung:** `suggest_command` entfällt. Ein Abschnitt nach
+  den freigegebenen Befehlen sagt der KI (in jeder Prompt-Sprache), dass sie nur
+  mit `read_remote_file` und `write_remote_file` Dateien lesen und schreiben kann.
+- **Kein SFTP:** `read_remote_file` und `write_remote_file` entfallen; der
+  Abschnitt sagt, dass die KI nur Befehle vorschlagen kann.
+- **Beides vorhanden:** Werkzeugliste und Prompt sind unverändert.
+
+Schlägt die KI trotzdem eine Aktion einer entfallenen Art vor (und kommt ein
+MCP-Client mit einer solchen Aktion), endet sie sofort mit einem Fehler, der
+die fehlende Fähigkeit nennt (Fehlercode `ACTION_CAPABILITY_MISSING`) – ohne
+Bestätigungsdialog und ohne Filter-Auswertung. Das ist nur eine Ablehnung; sie
+gibt keine Aktion frei und ändert keine Filter-Entscheidung. Vor der Ablehnung
+einer Dateiaktion versucht die App einmal, den SFTP-Kanal (nur Subsystem) zu
+öffnen, falls er zuvor wegen eines fehlgeschlagenen Öffnens als nicht verfügbar
+galt.
 
 ## 5. Manueller Dateibrowser
 
@@ -303,6 +327,10 @@ Retina-Skalierung ein Ablegen über dem Dateibrowser nicht beim Chat landet.
 - Die Abbildung auf `sftp-read`/`sftp-write`, die Pfad-Normalisierung, die
   Größengrenze, die Redaktion gelesener Inhalte, der Backup-Pfad, die
   Diff-Vorschau und die Sudo-Ankündigung sind mit Test-Doubles geprüft.
+- Werkzeugliste und Prompt-Abschnitt je Fähigkeit des Servers, die sofortige
+  Ablehnung einer Aktion ohne die Fähigkeit (Chat und MCP) und der
+  ausbleibende Sudo-Fallback ohne Befehlsausführung sind mit Test-Doubles
+  geprüft (Abschnitt 4.5).
 - Upload, Download, Verzeichnisliste, Umbenennen und Löschen sind gegen einen
   echten SFTP-Server im Test geprüft, auch über den erhöhten Kanal
   (Spec 0067).

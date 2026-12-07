@@ -31,6 +31,27 @@ use super::super::pending_confirmation::{
 };
 use super::super::remote_files::previous_file_content_for_action;
 
+/// Issue #1667: why `action` cannot run on this server, or `None`. Command
+/// execution is read from the session; a file action first tries to open the
+/// SFTP channel once more (subsystem only, bounded) because the capability is
+/// also cleared by a failed open, which a later reconnect can undo.
+async fn missing_capability(session: &Session, action: &AiAction) -> Option<&'static str> {
+    let mut capabilities = session.capabilities();
+    if !capabilities.sftp
+        && matches!(
+            action,
+            AiAction::ReadRemoteFile { .. } | AiAction::WriteRemoteFile { .. }
+        )
+        && super::super::remote_files::ensure_sftp_open(session)
+            .await
+            .is_ok()
+    {
+        capabilities = session.capabilities();
+        capabilities.sftp = true;
+    }
+    crate::system_prompt::missing_capability_message(action, capabilities)
+}
+
 /// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde.
 ///
 /// `earlier_rejection` (Spec 0068, Teil 4, Review-Fund): gemeinsam für alle
@@ -64,6 +85,21 @@ pub(crate) async fn handle_action_proposed(
         action_id: Uuid::new_v4(),
         persist,
     };
+
+    // Issue #1667: an action the server cannot carry out ends here, before
+    // the filter and any confirmation. This only refuses; it never decides
+    // an action on its own.
+    if let Some(message) = missing_capability(session, &action).await {
+        return emit_action_error(
+            session,
+            emitter,
+            session_id,
+            message.to_string(),
+            Some(crate::error::ACTION_CAPABILITY_MISSING),
+            persist,
+        )
+        .await;
+    }
 
     prepare_action(&ctx, &mut action).await;
     let (evaluation, server_tags_unavailable) =
