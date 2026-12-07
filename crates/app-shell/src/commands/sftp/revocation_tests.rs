@@ -37,7 +37,7 @@ use app_logic::state::SessionId;
 use super::*;
 use crate::commands::elevation::{with_browser_channel, BrowserChannel};
 use crate::elevated_sftp::{ElevatedSftp, ElevatedSftpRegistry, ElevatedSftpSlot};
-use counting::CountingSftp;
+use tests_counting::CountingSftp;
 
 // Jedes Warten hier wartet auf ein Ereignis (Haltepunkt erreicht, Widerruf
 // gesetzt, Task beendet). Ein Test, der hängen bliebe, scheitert sichtbar an
@@ -1945,6 +1945,6 @@ async fn test_create_file_and_mkdir_never_overwrite_an_existing_name() {
     );
 }
 
-mod counting;
+mod tests_counting;
 mod tests_sudo_auth;
 mod tests_transfers;
