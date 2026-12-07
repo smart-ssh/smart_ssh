@@ -77,6 +77,19 @@ impl EarlyOutput {
     fn push(&mut self, msg: ChannelMsg) -> bool {
         let len = match &msg {
             ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => data.len(),
+            // The server controls these strings (up to a packet each).
+            ChannelMsg::ExitSignal {
+                signal_name,
+                error_message,
+                lang_tag,
+                ..
+            } => {
+                let custom = match signal_name {
+                    russh::Sig::Custom(name) => name.len(),
+                    _ => 0,
+                };
+                error_message.len() + lang_tag.len() + custom
+            }
             _ => 0,
         };
         if self.msgs.len() >= self.max_msgs || self.bytes.saturating_add(len) > self.max_bytes {
@@ -287,6 +300,19 @@ mod tests {
         .await;
         assert_eq!(r, RequestReply::Overflow);
         assert_eq!(early.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_exit_signal_text_counts_toward_the_byte_cap() {
+        let big = || ChannelMsg::ExitSignal {
+            signal_name: russh::Sig::Custom("x".repeat(10)),
+            core_dumped: false,
+            error_message: "e".repeat(EARLY_MAX_BYTES / 2),
+            lang_tag: String::new(),
+        };
+        let (r, early) = reply_to(vec![Some(big()), Some(big()), Some(ChannelMsg::Success)]).await;
+        assert_eq!(r, RequestReply::Overflow);
+        assert_eq!(early.len(), 1);
     }
 
     #[tokio::test]
