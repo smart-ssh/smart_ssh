@@ -1038,3 +1038,84 @@ async fn test_rejected_chat_message_emits_no_chat_started() {
         "{events:?}"
     );
 }
+
+/// Issue #1667: every message rebuilds the tool list and the prompt from the
+/// live capabilities of the session, not from what the connect saw.
+#[tokio::test]
+async fn test_send_turn_offers_only_the_tools_the_server_allows() {
+    let _guard = lock_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let policy_store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
+            .await
+            .unwrap()
+            .policy_store();
+    let app = test_app();
+    for (exec, sftp, gone, kept, prompt) in [
+        (
+            false,
+            true,
+            vec!["suggest_command"],
+            vec!["read_remote_file", "write_remote_file"],
+            "does not allow running commands",
+        ),
+        (
+            true,
+            false,
+            vec!["read_remote_file", "write_remote_file"],
+            vec!["suggest_command"],
+            "offers no file access",
+        ),
+        (
+            false,
+            false,
+            vec!["suggest_command", "read_remote_file", "write_remote_file"],
+            vec![],
+            "neither running commands nor file access",
+        ),
+    ] {
+        let contexts = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let gate = Arc::new(tokio::sync::Notify::new());
+        gate.notify_one();
+        let mut session = test_session(ServerId::new());
+        session.set_ai_provider_for_tests(Box::new(GatedRecordingProvider {
+            gate,
+            contexts: contexts.clone(),
+        }));
+        session.set_capabilities_for_tests(app_logic::session::SessionCapabilities {
+            exec,
+            sftp,
+            ..app_logic::session::SessionCapabilities::ASSUMED
+        });
+        send_chat_message_impl(
+            app.handle(),
+            &TestEmitter::default(),
+            &session,
+            uuid::Uuid::new_v4(),
+            "hello".to_string(),
+            None,
+            &InMemoryProfileStore::default(),
+            &policy_store,
+            &ConfirmationRegistry::new(),
+        )
+        .await
+        .unwrap();
+        let sent = contexts.lock().unwrap();
+        let names: Vec<&str> = sent[0]
+            .available_actions
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect();
+        for tool in gone {
+            assert!(!names.contains(&tool), "exec={exec} sftp={sftp}: {names:?}");
+        }
+        for tool in kept {
+            assert!(names.contains(&tool), "exec={exec} sftp={sftp}: {names:?}");
+        }
+        assert!(
+            sent[0].system_context.contains(prompt),
+            "exec={exec} sftp={sftp}: {}",
+            sent[0].system_context
+        );
+    }
+}

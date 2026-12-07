@@ -617,6 +617,8 @@
     "SSH_SHELL_UNAVAILABLE": "Serveren tilbyr ikke et interaktivt skall for denne innloggingen.",
     "SSH_EXEC_UNAVAILABLE": "Serveren tillater ikke å kjøre kommandoer for denne innloggingen.",
     "SERVER_NO_USABLE_CHANNEL": "Serveren tilbyr verken skall, kommandokjøring eller filoverføring for denne innloggingen.",
+    "ACTION_EXEC_MISSING": "Denne serveren tillater ikke kjøring av kommandoer. AI-ens kommando ble ikke kjørt.",
+    "ACTION_SFTP_MISSING": "Denne serveren tilbyr ikke filtilgang (SFTP). AI-ens filhandling ble ikke utført.",
     "SSH_TIMEOUT": "Serveren svarer ikke. Sjekk adresse, port og brannmur, og koble til på nytt.",
     "SSH_JUMP_HOST_CYCLE": "Syklisk kjede av hoppverter oppdaget",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Kunne ikke finne legitimasjonen",

@@ -619,6 +619,8 @@
     "SSH_SHELL_UNAVAILABLE": "Il server non offre una shell interattiva per questo accesso.",
     "SSH_EXEC_UNAVAILABLE": "Il server non consente di eseguire comandi con questo accesso.",
     "SERVER_NO_USABLE_CHANNEL": "Il server non offre per questo accesso né una shell, né l'esecuzione di comandi, né il trasferimento di file.",
+    "ACTION_EXEC_MISSING": "Questo server non consente di eseguire comandi. Il comando dell'IA non è stato eseguito.",
+    "ACTION_SFTP_MISSING": "Questo server non offre accesso ai file (SFTP). L'azione sui file dell'IA non è stata eseguita.",
     "SSH_TIMEOUT": "Il server non risponde. Verifichi indirizzo, porta e firewall, poi si connetta di nuovo.",
     "SSH_JUMP_HOST_CYCLE": "Rilevata catena ciclica di jump host",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Risoluzione delle credenziali non riuscita",

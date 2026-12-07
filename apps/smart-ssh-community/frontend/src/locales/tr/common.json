@@ -617,6 +617,8 @@
     "SSH_SHELL_UNAVAILABLE": "Sunucu bu oturum için etkileşimli bir kabuk sunmuyor.",
     "SSH_EXEC_UNAVAILABLE": "Sunucu bu oturum için komut çalıştırmaya izin vermiyor.",
     "SERVER_NO_USABLE_CHANNEL": "Sunucu bu oturum için ne kabuk, ne komut çalıştırma, ne de dosya aktarımı sunuyor.",
+    "ACTION_EXEC_MISSING": "Bu sunucu komut çalıştırmaya izin vermiyor. Yapay zekânın komutu çalıştırılmadı.",
+    "ACTION_SFTP_MISSING": "Bu sunucu dosya erişimi (SFTP) sunmuyor. Yapay zekânın dosya işlemi yapılmadı.",
     "SSH_TIMEOUT": "Sunucu yanıt vermiyor. Adresi, bağlantı noktasını ve güvenlik duvarını denetleyin, sonra yeniden bağlanın.",
     "SSH_JUMP_HOST_CYCLE": "Döngüsel atlama sunucusu zinciri algılandı",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Kimlik bilgileri çözümlenemedi",

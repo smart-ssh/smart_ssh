@@ -617,6 +617,8 @@
     "SSH_SHELL_UNAVAILABLE": "De server biedt voor deze aanmelding geen interactieve shell aan.",
     "SSH_EXEC_UNAVAILABLE": "De server staat voor deze aanmelding het uitvoeren van opdrachten niet toe.",
     "SERVER_NO_USABLE_CHANNEL": "De server biedt voor deze aanmelding geen shell, geen opdrachtuitvoering en geen bestandsoverdracht aan.",
+    "ACTION_EXEC_MISSING": "Deze server staat het uitvoeren van opdrachten niet toe. De opdracht van de AI is niet uitgevoerd.",
+    "ACTION_SFTP_MISSING": "Deze server biedt geen bestandstoegang (SFTP). De bestandsactie van de AI is niet uitgevoerd.",
     "SSH_TIMEOUT": "De server reageert niet. Controleer adres, poort en firewall en verbind opnieuw.",
     "SSH_JUMP_HOST_CYCLE": "Cyclische jumphost-keten gedetecteerd",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Inloggegevens ophalen mislukt",

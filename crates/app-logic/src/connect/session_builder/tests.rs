@@ -797,6 +797,69 @@ async fn test_exec_refused_means_no_shell_but_sftp_works() {
     );
 }
 
+/// Issue #1667: the tools and the prompt of a session follow what the
+/// server offers; with everything available nothing is added.
+#[tokio::test]
+async fn test_session_tools_and_prompt_follow_the_capabilities() {
+    let no_exec = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    let ctx = no_exec.session.ai.context.lock().await;
+    let names: Vec<&str> = ctx
+        .available_actions
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect();
+    assert!(!names.contains(&"suggest_command"), "{names:?}");
+    assert!(names.contains(&"read_remote_file"));
+    assert!(ctx
+        .system_context
+        .contains("does not allow running commands"));
+    drop(ctx);
+
+    let no_sftp = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    let ctx = no_sftp.session.ai.context.lock().await;
+    let names: Vec<&str> = ctx
+        .available_actions
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect();
+    assert!(names.contains(&"suggest_command"));
+    assert!(!names.contains(&"read_remote_file") && !names.contains(&"write_remote_file"));
+    assert!(ctx.system_context.contains("offers no file access (SFTP)"));
+    drop(ctx);
+
+    let full = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    let ctx = full.session.ai.context.lock().await;
+    assert_eq!(
+        ctx.available_actions,
+        crate::system_prompt::session_action_schemas(crate::system_prompt::PromptLanguage::En)
+    );
+    assert!(!ctx
+        .system_context
+        .contains("does not allow running commands"));
+    assert!(!ctx.system_context.contains("offers no file access"));
+}
+
 #[tokio::test]
 async fn test_exec_that_hangs_means_no_exec_and_no_shell() {
     let built = connect_capabilities(CapabilityTransport {

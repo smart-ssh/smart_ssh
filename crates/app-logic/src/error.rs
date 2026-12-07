@@ -160,6 +160,11 @@ pub const SESSION_NOT_FOUND: &str = "SESSION_NOT_FOUND";
 /// Issue #1666: the server offers neither a shell nor command execution
 /// nor SFTP for this login; the connect fails.
 pub const SERVER_NO_USABLE_CHANNEL: &str = "SERVER_NO_USABLE_CHANNEL";
+/// Issue #1667: an AI or MCP command action on a server that does not run
+/// commands.
+pub const ACTION_EXEC_MISSING: &str = "ACTION_EXEC_MISSING";
+/// Issue #1667: an AI or MCP file action on a server without SFTP.
+pub const ACTION_SFTP_MISSING: &str = "ACTION_SFTP_MISSING";
 
 /// Spec 0077, 3.1.3: Wandelt einen `RuleWriteError` in einen
 /// `CommandError` und hängt für ein ungültiges Muster den Code

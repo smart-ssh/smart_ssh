@@ -765,7 +765,7 @@ pub(crate) async fn execute_write_remote_file(
 
     let (done, used_sudo_password) = match regular {
         Ok(done) => (done, false),
-        Err(SshError::SftpPermissionDenied(_)) => {
+        Err(SshError::SftpPermissionDenied(original)) => {
             // Spec 0068, Teil 3: Sudo-Fallback nur, wenn der Dialog ihn vorab
             // angekündigt hat — genau der im Event gesendete Wert
             // (Review-Fund: keine Neuberechnung, die auseinanderlaufen kann).
@@ -783,18 +783,29 @@ pub(crate) async fn execute_write_remote_file(
                         SshError::SftpPermissionDenied(String::new()).code(),
                     )
                     .await;
+                // Without command execution sudo is impossible whatever is
+                // stored, so the message must not claim a missing password and
+                // keeps the original SFTP error.
+                let message = if session.capabilities().exec {
+                    format!(
+                        "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte nötig, \
+                         aber kein Sudo-Passwort für diesen Server hinterlegt."
+                    )
+                } else {
+                    format!(
+                        "Zugriff verweigert beim Schreiben von '{path}' ({original}) — erhöhte \
+                         Rechte würden Sudo und damit Befehlsausführung auf diesem Server \
+                         erfordern, die nicht verfügbar ist."
+                    )
+                };
                 return emit_action_error(
                     session,
                     emitter,
                     session_id,
-                    format!(
-                        "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte nötig, \
-                         aber kein Sudo-Passwort für diesen Server hinterlegt."
-                    ),
-                    // Kein Sudo-Passwort hinterlegt — derselbe zugrundeliegende
-                    // Fehlerfall (`SftpPermissionDenied`) wie der Err-Zweig oben,
-                    // hier aber ohne Passwort-Fallback-Versuch abgefangen, bevor
-                    // ein neuer `SshError`-Wert entstünde.
+                    message,
+                    // Same underlying error case (`SftpPermissionDenied`) as the
+                    // Err arm above, caught here without a sudo attempt (no
+                    // password announced, or no command execution).
                     Some(SshError::SftpPermissionDenied(String::new()).code()),
                     persist,
                 )

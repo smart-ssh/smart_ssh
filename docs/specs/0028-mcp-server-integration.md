@@ -55,6 +55,12 @@ Client zurück; dessen Fortsetzung steuert der Client selbst.
 | `write_remote_file(server_id, path, content)` | Datei per SFTP schreiben, mit Sicherung der alten Fassung | immer |
 | `propose_note_update(server_id, new_content)` | Änderung der Server-Notiz vorschlagen | immer |
 
+Bietet der Server der MCP-Sitzung keine Befehlsausführung bzw. kein SFTP,
+liefern `propose_command` bzw. `read_remote_file`/`write_remote_file` sofort
+einen Fehler, dessen Meldung nennt, welche Fähigkeit fehlt und dass nichts
+ausgeführt wurde – ohne Bestätigungsdialog und ohne Filter-Auswertung (Spec
+0020, Abschnitt 4.5). Alle übrigen Aktionen brauchen weiter immer eine Bestätigung.
+
 Bewusst **nicht** angeboten: Datei löschen, umbenennen, Verzeichnis anlegen
 (wie für die eingebaute KI, Spec 0020). Dateiaktionen über MCP nutzen nie
 den erhöhten SFTP-Kanal (Spec 0067).
