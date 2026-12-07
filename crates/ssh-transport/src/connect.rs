@@ -269,6 +269,35 @@ async fn connect_with_config(
     result
 }
 
+/// Spec 0005, 6.1: the config for one hop. When keys are stored for the
+/// hop, their host key algorithms are offered first
+/// ([`crate::algorithms::known_host_key_algorithms_first`]); otherwise the
+/// shared config is used as is. Only the order changes, never the set.
+fn hop_config(
+    base: &Arc<client::Config>,
+    host_keys: &dyn HostKeyStore,
+    hop: &Hop,
+) -> Arc<client::Config> {
+    let known: Vec<String> = host_keys
+        .stored_keys(&hop.host, hop.port)
+        .into_iter()
+        .map(|k| k.algorithm)
+        .collect();
+    let key = crate::algorithms::known_host_key_algorithms_first(&base.preferred.key, &known);
+    if key[..] == base.preferred.key[..] {
+        return base.clone();
+    }
+    Arc::new(client::Config {
+        preferred: russh::Preferred {
+            key: std::borrow::Cow::Owned(key),
+            ..base.preferred.clone()
+        },
+        keepalive_interval: base.keepalive_interval,
+        keepalive_max: base.keepalive_max,
+        ..client_config()
+    })
+}
+
 /// Issue #353: SSH keepalive interval; every hop uses the same config.
 pub(crate) const KEEPALIVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
 /// Issue #353: unanswered keepalives before the connection counts as lost.
@@ -512,7 +541,8 @@ impl HopConnector for RusshHops<'_> {
             steps: HopSteps::start(self.log, 0, &label),
             loss: self.loss.clone(),
         };
-        let connect_result = client::connect_stream(self.config.clone(), socket, handler).await;
+        let config = hop_config(&self.config, self.host_keys.as_ref(), hop);
+        let connect_result = client::connect_stream(config, socket, handler).await;
         match resolve_or_pending(connect_result, hop) {
             Ok(Ok(handle)) => Ok(Opened::Ready(handle)),
             Ok(Err(outcome)) => Ok(Opened::HostKeyPending(outcome)),
@@ -574,7 +604,8 @@ impl HopConnector for RusshHops<'_> {
             steps: HopSteps::start(self.log, hop_index, &label),
             loss: self.loss.clone(),
         };
-        let connect_result = client::connect_stream(self.config.clone(), stream, handler).await;
+        let config = hop_config(&self.config, self.host_keys.as_ref(), hop);
+        let connect_result = client::connect_stream(config, stream, handler).await;
         Ok(match resolve_or_pending(connect_result, hop)? {
             Ok(handle) => Opened::Ready(handle),
             Err(outcome) => Opened::HostKeyPending(outcome),
@@ -871,6 +902,67 @@ mod keepalive_tests {
 
     /// Issue #353: every connection and every jump hop is built from this
     /// one config (`RusshHops` clones the same `Arc` for all hops).
+    /// Spec 0005, 6.1: with a stored RSA key the hop config offers the RSA
+    /// algorithms first and keeps the base config's other settings; without
+    /// stored keys it is the shared config itself.
+    #[test]
+    fn hop_config_offers_stored_key_types_first_and_keeps_the_base() {
+        struct Stored(Vec<ssh_manager_core::ssh::StoredHostKeyInfo>);
+        impl HostKeyStore for Stored {
+            fn check(&self, _: &str, _: u16, _: &[u8]) -> HostKeyDecision {
+                HostKeyDecision::Trusted
+            }
+            fn trust(&self, _: &str, _: u16, _: &[u8]) -> Result<(), SshError> {
+                Ok(())
+            }
+            fn stored_keys(
+                &self,
+                _: &str,
+                _: u16,
+            ) -> Vec<ssh_manager_core::ssh::StoredHostKeyInfo> {
+                self.0.clone()
+            }
+        }
+        let hop = Hop {
+            host: "h".to_string(),
+            port: 22,
+            username: "u".to_string(),
+            auth: ssh_manager_core::profiles::AuthMethod::Agent,
+        };
+        let base = Arc::new(client::Config {
+            keepalive_interval: Some(Duration::from_secs(2)),
+            keepalive_max: 7,
+            ..client_config()
+        });
+
+        let same = hop_config(&base, &Stored(Vec::new()), &hop);
+        assert!(Arc::ptr_eq(&same, &base));
+
+        let rsa = Stored(vec![ssh_manager_core::ssh::StoredHostKeyInfo {
+            algorithm: "ssh-rsa".to_string(),
+            fingerprint: "SHA256:x".to_string(),
+        }]);
+        let config = hop_config(&base, &rsa, &hop);
+        assert!(matches!(
+            config.preferred.key[0],
+            russh::keys::Algorithm::Rsa { .. }
+        ));
+        assert!(matches!(
+            config.preferred.key[1],
+            russh::keys::Algorithm::Rsa { .. }
+        ));
+        let mut ours = config.preferred.key.to_vec();
+        let mut theirs = base.preferred.key.to_vec();
+        ours.sort_by_key(|a| a.to_string());
+        theirs.sort_by_key(|a| a.to_string());
+        assert_eq!(ours, theirs);
+        assert_eq!(config.keepalive_interval, Some(Duration::from_secs(2)));
+        assert_eq!(config.keepalive_max, 7);
+        assert!(config.nodelay);
+        assert_eq!(config.preferred.kex, base.preferred.kex);
+        assert_eq!(config.preferred.cipher, base.preferred.cipher);
+    }
+
     #[test]
     fn client_config_sets_keepalive_interval_15s_and_max_3() {
         let config = client_config();

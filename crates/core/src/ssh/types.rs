@@ -145,6 +145,9 @@ pub enum HostKeyDecision {
         fingerprint: String,
     },
     Mismatch {
+        /// Fingerprint of the stored key of the same algorithm; when only
+        /// keys of other algorithms are stored, their fingerprints joined
+        /// with `, ` (display only).
         expected_fingerprint: String,
         actual_fingerprint: String,
     },
