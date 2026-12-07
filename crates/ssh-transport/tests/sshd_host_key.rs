@@ -36,7 +36,9 @@ fn fingerprint_of(raw: &[u8]) -> String {
 
 /// Per-algorithm in-memory store like the app's (`host_key_store.rs`): the key
 /// is looked up by (host, port, algorithm); a host with keys of other
-/// algorithms only is a mismatch; fingerprints are `SHA256:<base64>`.
+/// algorithms only is a mismatch; fingerprints are `SHA256:<base64>`. The
+/// binding rule itself lives in `app-logic` (`host_key_store`); this double
+/// only mirrors it for the transport tests.
 #[derive(Default)]
 struct Store {
     known: Mutex<HashMap<(String, u16, String), Vec<u8>>>,

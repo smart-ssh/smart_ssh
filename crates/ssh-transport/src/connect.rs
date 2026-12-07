@@ -287,23 +287,38 @@ fn hop_config(
     if key[..] == base.preferred.key[..] {
         return base.clone();
     }
+    // Every field listed, no `..`: a field russh adds later fails to compile
+    // here instead of silently falling back to its default for hops.
     Arc::new(client::Config {
+        client_id: match &base.client_id {
+            russh::SshId::Standard(id) => russh::SshId::Standard(id.clone()),
+            russh::SshId::Raw(id) => russh::SshId::Raw(id.clone()),
+        },
+        limits: base.limits.clone(),
+        window_size: base.window_size,
+        maximum_packet_size: base.maximum_packet_size,
+        channel_buffer_size: base.channel_buffer_size,
         preferred: russh::Preferred {
             key: std::borrow::Cow::Owned(key),
             ..base.preferred.clone()
         },
+        inactivity_timeout: base.inactivity_timeout,
         keepalive_interval: base.keepalive_interval,
         keepalive_max: base.keepalive_max,
-        ..client_config()
+        anonymous: base.anonymous,
+        gex: base.gex.clone(),
+        nodelay: base.nodelay,
     })
 }
 
-/// Issue #353: SSH keepalive interval; every hop uses the same config.
+/// Issue #353: SSH keepalive interval; every hop uses the same settings
+/// (only the host key algorithm order is per hop, see `hop_config`).
 pub(crate) const KEEPALIVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
 /// Issue #353: unanswered keepalives before the connection counts as lost.
 pub(crate) const KEEPALIVE_MAX: usize = 3;
 
-/// Client configuration shared by every connection and every jump hop.
+/// Client configuration shared by every connection and every jump hop
+/// (a hop may reorder the host key algorithms, see `hop_config`).
 pub(crate) fn client_config() -> client::Config {
     client::Config {
         nodelay: true,
@@ -900,8 +915,6 @@ mod phase_limit_tests;
 mod keepalive_tests {
     use super::*;
 
-    /// Issue #353: every connection and every jump hop is built from this
-    /// one config (`RusshHops` clones the same `Arc` for all hops).
     /// Spec 0005, 6.1: with a stored RSA key the hop config offers the RSA
     /// algorithms first and keeps the base config's other settings; without
     /// stored keys it is the shared config itself.
@@ -963,6 +976,9 @@ mod keepalive_tests {
         assert_eq!(config.preferred.cipher, base.preferred.cipher);
     }
 
+    /// Issue #353: every connection and every jump hop is built from this
+    /// one config; a hop only changes the host key algorithm order
+    /// (`hop_config`), all other settings stay the same.
     #[test]
     fn client_config_sets_keepalive_interval_15s_and_max_3() {
         let config = client_config();
