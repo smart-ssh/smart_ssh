@@ -52,6 +52,29 @@ async fn missing_capability(session: &Session, action: &AiAction) -> Option<&'st
     crate::system_prompt::missing_capability_message(action, capabilities)
 }
 
+/// Issue #1667: reports the refusal and returns `Some(handled)` if `action`
+/// cannot run on this server; `None` lets the normal path continue.
+async fn refuse_missing_capability(
+    session: &Session,
+    session_id: SessionId,
+    action: &AiAction,
+    emitter: &dyn EventEmitter,
+    persist: bool,
+) -> Option<bool> {
+    let message = missing_capability(session, action).await?;
+    Some(
+        emit_action_error(
+            session,
+            emitter,
+            session_id,
+            message.to_string(),
+            Some(crate::error::ACTION_CAPABILITY_MISSING),
+            persist,
+        )
+        .await,
+    )
+}
+
 /// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde.
 ///
 /// `earlier_rejection` (Spec 0068, Teil 4, Review-Fund): gemeinsam für alle
@@ -89,16 +112,12 @@ pub(crate) async fn handle_action_proposed(
     // Issue #1667: an action the server cannot carry out ends here, before
     // the filter and any confirmation. This only refuses; it never decides
     // an action on its own.
-    if let Some(message) = missing_capability(session, &action).await {
-        return emit_action_error(
-            session,
-            emitter,
-            session_id,
-            message.to_string(),
-            Some(crate::error::ACTION_CAPABILITY_MISSING),
-            persist,
-        )
-        .await;
+    if let Some(handled) = Box::pin(refuse_missing_capability(
+        session, session_id, &action, emitter, persist,
+    ))
+    .await
+    {
+        return handled;
     }
 
     prepare_action(&ctx, &mut action).await;

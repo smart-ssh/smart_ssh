@@ -184,7 +184,7 @@ async fn test_each_escalation_code_is_logged() {
         } else {
             internal()
         };
-        run(&session, cmd(&command), origin, rejected).await;
+        Box::pin(run(&session, cmd(&command), origin, rejected)).await;
         let lines = log_capture::recorded_lines_at_info_or_above();
         let escalated = lines_with(&lines, "filter decision escalated");
         assert_eq!(escalated.len(), 1, "{name}: {lines:?}");
@@ -210,12 +210,12 @@ async fn test_each_escalation_code_is_logged() {
 async fn test_first_step_in_the_chain_names_the_code() {
     let session = allow_all();
     log_capture::start_recording();
-    run(
+    Box::pin(run(
         &session,
         cmd("cat /etc/shadow"),
         ActionOrigin::Internal,
         false,
-    )
+    ))
     .await;
     let lines = log_capture::recorded_lines_at_info_or_above();
     let escalated = lines_with(&lines, "filter decision escalated");
@@ -231,14 +231,14 @@ async fn test_first_step_in_the_chain_names_the_code() {
 async fn test_file_read_escalation_has_action_kind_file_read() {
     let session = allow_all();
     log_capture::start_recording();
-    run(
+    Box::pin(run(
         &session,
         AiAction::ReadRemoteFile {
             path: "/home/u/.ssh/id_rsa".to_string(),
         },
         ActionOrigin::Internal,
         false,
-    )
+    ))
     .await;
     let lines = log_capture::recorded_lines_at_info_or_above();
     let escalated = lines_with(&lines, "filter decision escalated");
