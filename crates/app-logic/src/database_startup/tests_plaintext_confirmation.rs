@@ -1,7 +1,9 @@
 //! Issue #1718 (Spec 0101, E5/D5/A12): Eine Klartext-Datenbank wird erst
 //! nach der Rückfrage umgewandelt.
 
-use persistence_sqlite::{detect_database_file_state, DatabaseFileState};
+use persistence_sqlite::{detect_database_file_state, DatabaseFileState, SqliteProfileStore};
+use ssh_manager_core::crypto::DatabaseKey;
+use ssh_manager_core::profiles::ProfileStore;
 
 use super::tests::{
     available, file_names, lock_for, plaintext_database, CountingCredentialStore, GetBehaviour,
@@ -179,6 +181,67 @@ fn test_1718_a_plaintext_file_always_leads_to_the_confirmation_dialog() {
     );
 }
 
+/// Wraps [`PasswordModePrompt`] and records the bytes of the wrapping file at
+/// the moment D5 is asked, so a test can tell whether D5 (or what follows it)
+/// rewrote the file the D1 setup had written.
+struct SnapshotsWrappingFileAtD5<'a> {
+    inner: PasswordModePrompt,
+    wrapping_file: &'a std::path::Path,
+    at_d5: std::sync::Mutex<Option<Vec<u8>>>,
+}
+
+impl<'a> SnapshotsWrappingFileAtD5<'a> {
+    fn new(inner: PasswordModePrompt, wrapping_file: &'a std::path::Path) -> Self {
+        Self {
+            inner,
+            wrapping_file,
+            at_d5: std::sync::Mutex::new(None),
+        }
+    }
+
+    fn asked(&self) -> Vec<StartupDialog> {
+        self.inner.asked()
+    }
+
+    fn wrapping_file_at_d5(&self) -> Vec<u8> {
+        self.at_d5
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("D5 was asked, so the wrapping file was read")
+    }
+}
+
+impl StartupPrompt for SnapshotsWrappingFileAtD5<'_> {
+    fn ask(&self, dialog: StartupDialog) -> StartupChoice {
+        if matches!(dialog, StartupDialog::PlaintextFound { .. }) {
+            *self.at_d5.lock().unwrap() = Some(std::fs::read(self.wrapping_file).unwrap());
+        }
+        self.inner.ask(dialog)
+    }
+    fn confirm_start_over(&self, renamed_to: Option<&str>) -> bool {
+        self.inner.confirm_start_over(renamed_to)
+    }
+    fn confirm_generate_new_key(&self) -> bool {
+        self.inner.confirm_generate_new_key()
+    }
+    fn notify_started_over(&self, renamed_to: &str) {
+        self.inner.notify_started_over(renamed_to)
+    }
+    fn notify_unreadable_history_removed(&self, removed: u64) {
+        self.inner.notify_unreadable_history_removed(removed)
+    }
+    fn ask_for_new_master_password(&self) -> Option<NewMasterPassword> {
+        self.inner.ask_for_new_master_password()
+    }
+    fn can_ask_for_a_password(&self) -> bool {
+        self.inner.can_ask_for_a_password()
+    }
+}
+
+/// The password `PasswordModePrompt` types into the setup mask.
+const SETUP_PASSWORD: &str = "mein-neues-master-passwort";
+
 /// Issue #1718 (D1-Einrichten → D5): Nach „Master-Passwort einrichten“ fragt
 /// der Start vor dem Umwandeln noch einmal (D5). „Beenden“ dort lässt die
 /// Klartext-Datei samt `-wal`/`-shm` byte-gleich und die bereits geschriebene
@@ -198,10 +261,14 @@ async fn test_1718_d1_setup_then_quit_in_d5_leaves_the_plaintext_file_untouched(
     );
 
     let credentials = CountingCredentialStore::new(GetBehaviour::Present);
-    let prompt = PasswordModePrompt::new(vec![
-        StartupChoice::SetUpMasterPassword,
-        StartupChoice::Quit,
-    ]);
+    let wrapping_path = crate::master_password::wrapping_file_path(&db_path);
+    let prompt = SnapshotsWrappingFileAtD5::new(
+        PasswordModePrompt::new(vec![
+            StartupChoice::SetUpMasterPassword,
+            StartupChoice::Quit,
+        ]),
+        &wrapping_path,
+    );
     let result = open_or_prepare_database(
         &db_path,
         RootKeyAccess::Keychain(&credentials),
@@ -236,7 +303,11 @@ async fn test_1718_d1_setup_then_quit_in_d5_leaves_the_plaintext_file_untouched(
         detect_database_file_state(&db_path).unwrap(),
         DatabaseFileState::Plaintext
     );
-    assert!(crate::master_password::wrapping_file_path(&db_path).exists());
+    assert_eq!(
+        std::fs::read(&wrapping_path).unwrap(),
+        prompt.wrapping_file_at_d5(),
+        "Quit in D5 must not rewrite the wrapping file"
+    );
 }
 
 /// Issue #1718 (D1-Einrichten → D5): „Umwandeln und fortfahren“ in D5 wandelt
@@ -248,10 +319,14 @@ async fn test_1718_d1_setup_then_convert_in_d5_converts_and_reports_confirmation
     let db_path = plaintext_database(dir.path()).await;
 
     let credentials = CountingCredentialStore::new(GetBehaviour::Present);
-    let prompt = PasswordModePrompt::new(vec![
-        StartupChoice::SetUpMasterPassword,
-        StartupChoice::ConvertAndContinue,
-    ]);
+    let wrapping_path = crate::master_password::wrapping_file_path(&db_path);
+    let prompt = SnapshotsWrappingFileAtD5::new(
+        PasswordModePrompt::new(vec![
+            StartupChoice::SetUpMasterPassword,
+            StartupChoice::ConvertAndContinue,
+        ]),
+        &wrapping_path,
+    );
     let opened = open_or_prepare_database(
         &db_path,
         RootKeyAccess::Keychain(&credentials),
@@ -273,8 +348,27 @@ async fn test_1718_d1_setup_then_convert_in_d5_converts_and_reports_confirmation
         detect_database_file_state(&db_path).unwrap(),
         DatabaseFileState::Other
     );
-    assert!(crate::master_password::wrapping_file_path(&db_path).exists());
+    assert_eq!(
+        std::fs::read(&wrapping_path).unwrap(),
+        prompt.wrapping_file_at_d5(),
+        "converting in D5 must not rewrite the wrapping file"
+    );
     opened.store.close().await;
+
+    // The converted file opens with the key the wrapping file holds (the one
+    // the next start unlocks), and still has the original rows.
+    let root = crate::master_password::unlock(
+        &db_path,
+        &secrecy::SecretString::from(SETUP_PASSWORD.to_string()),
+    )
+    .expect("the wrapping file unlocks with the setup password");
+    let key = DatabaseKey::from_root_key(&root);
+    let reopened = SqliteProfileStore::connect_encrypted(&db_path, &key)
+        .await
+        .expect("converted database opens with the key from the wrapping file");
+    let servers = reopened.list_servers().await.unwrap();
+    assert!(servers.iter().any(|s| s.name == "T3"), "{servers:?}");
+    reopened.close().await;
 }
 
 fn no_keychain() -> crate::database_startup::KeychainAvailability {

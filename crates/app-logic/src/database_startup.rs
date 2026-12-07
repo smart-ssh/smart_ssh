@@ -83,7 +83,8 @@ pub enum StartupPlan {
     /// nicht lesbar, folgt D2.
     OpenExisting,
     /// Nichts anfassen, Dialog zeigen. Bei Klartext-Datei (Issue #1718)
-    /// [`StartupDialog::PlaintextFound`]: erst danach folgt, je nach
+    /// D5 ([`StartupDialog::PlaintextFound`], Spec 0101 A3, Zeile
+    /// „Klartext“): erst nach „Umwandeln und fortfahren“ folgt, je nach
     /// Schlüsselzustand, „umwandeln“ bzw. „K erzeugen, dann umwandeln“.
     Dialog(StartupDialog),
 }
