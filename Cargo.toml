@@ -35,7 +35,7 @@ russh = { version = "0.63.1", features = ["des"] }
 russh-sftp = { version = "2.4.0" }
 secrecy = { version = "0.10.3" }
 serde = { version = "1.0.229" }
-serde_json = { version = "1.0.151" }
+serde_json = { version = "1.0.157" }
 sha2 = { version = "0.11.0" }
 tauri = { version = "2" }
 tauri-plugin-decoration = { version = "3.0" }
