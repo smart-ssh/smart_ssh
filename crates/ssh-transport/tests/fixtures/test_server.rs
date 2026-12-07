@@ -267,6 +267,9 @@ impl AuthAttemptLog {
 /// dadurch spätestens beim nächsten `select!`-Durchlauf).
 /// PTY width that makes the test server refuse the following shell request.
 pub const REFUSE_SHELL_COLS: u32 = 13;
+/// PTY width that makes the test server never answer the following shell
+/// request (issue #1767).
+pub const SILENT_SHELL_COLS: u32 = 17;
 
 pub struct RunningTestServer {
     pub addr: SocketAddr,
@@ -396,6 +399,8 @@ impl RunningTestServer {
                                 channels: HashMap::new(),
                                 no_echo: HashSet::new(),
                 refuse_shell: HashSet::new(),
+                silent_shell: HashSet::new(),
+                silent_subsystem: false,
                                 sftp_root,
                                 exec_channel,
                                 sudo_stdin,
@@ -454,6 +459,11 @@ struct TestHandler {
     /// Issue #1665: channels whose shell request is refused (PTY width
     /// [`REFUSE_SHELL_COLS`]).
     refuse_shell: HashSet<ChannelId>,
+    /// Issue #1767: channels whose shell request is never answered.
+    silent_shell: HashSet<ChannelId>,
+    /// Issue #1767: set by the `silent-sftp` exec; the connection's later
+    /// subsystem requests are never answered.
+    silent_subsystem: bool,
     sftp_root: PathBuf,
     /// Spec 0085, A2.1/T14: bekommt nur das SFTP-Subsystem des über `exec`
     /// geöffneten Kanals mit — das normale `sftp`-Subsystem soll den Zähler
@@ -718,6 +728,20 @@ impl Handler for TestHandler {
             spawn_server_channel_opens(session.handle(), channel, rest);
             return Ok(());
         }
+        // Issue #1767: a server that never answers the exec request.
+        if command == "silent-exec" {
+            return Ok(());
+        }
+        // Issue #1767: accepted, but this connection never answers a later
+        // subsystem request.
+        if command == "silent-sftp" {
+            self.silent_subsystem = true;
+            session.channel_success(channel)?;
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            session.close(channel)?;
+            return Ok(());
+        }
         // Issue #1665: a server that refuses the exec request.
         if command == "refused-exec" {
             session.channel_failure(channel)?;
@@ -800,6 +824,9 @@ impl Handler for TestHandler {
         if col_width == REFUSE_SHELL_COLS {
             self.refuse_shell.insert(channel);
         }
+        if col_width == SILENT_SHELL_COLS {
+            self.silent_shell.insert(channel);
+        }
         session.channel_success(channel)?;
         Ok(())
     }
@@ -811,6 +838,9 @@ impl Handler for TestHandler {
     ) -> Result<(), Self::Error> {
         if self.refuse_shell.contains(&channel) {
             session.channel_failure(channel)?;
+            return Ok(());
+        }
+        if self.silent_shell.contains(&channel) {
             return Ok(());
         }
         session.channel_success(channel)?;
@@ -900,6 +930,9 @@ impl Handler for TestHandler {
         name: &str,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.silent_subsystem {
+            return Ok(());
+        }
         if name != "sftp" {
             session.channel_failure(channel_id)?;
             return Ok(());

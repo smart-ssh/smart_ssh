@@ -70,7 +70,11 @@ Gelesen wird ein freier Datenstrom; Ende des Kanals meldet sich als leere
 Antwort, danach gilt die Sitzung als getrennt (Spec 0017). Der Server
 bestätigt oder lehnt die Shell ab; bei einer Ablehnung scheitert das Öffnen
 sofort mit „Shell nicht verfügbar“, ein Schließen des Kanals vor der Antwort
-meldet „Sitzung verloren“.
+meldet „Sitzung verloren“. Antwortet der Server nicht innerhalb von
+30 Sekunden, scheitert das Öffnen mit „Zeitüberschreitung“. Dasselbe gilt für
+eine Kommando- und eine SFTP-Anfrage. Ausgabe und Exit-Status, die der Server
+vor seiner Antwort sendet, gehen nicht verloren, sondern kommen nach der
+Bestätigung in der gesendeten Reihenfolge an.
 
 **4.5 Trennen.** Trennen schließt die Verbindung samt aller Kanäle. Ein Fehler
 dabei lässt die Sitzung trotzdem als beendet gelten.
