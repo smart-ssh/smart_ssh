@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 async-trait = { workspace = true }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json"] }
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio", "service"] }
 secrecy = { workspace = true }
 rmcp = { version = "3.9.0", features = ["server", "macros", "transport-streamable-http-server", "schemars"] }
 schemars = "1"
@@ -16,7 +18,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 subtle = "2.6.1"
 ssh-manager-core = { workspace = true }
-tokio = { workspace = true, features = ["sync", "time", "rt"] }
+tokio = { workspace = true, features = ["sync", "time", "rt", "net", "macros"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4", "serde"] }

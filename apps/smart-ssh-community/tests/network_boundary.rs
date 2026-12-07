@@ -93,6 +93,10 @@ const ALLOWED_DEPENDENTS: &[(&str, &str)] = &[
     // als Server.
     ("axum", "hyper"),
     ("axum", "hyper-util"),
+    // The listener's own accept loop (header read timeout, connection bound)
+    // uses hyper as a server directly; still 127.0.0.1 only.
+    ("mcp-server", "hyper"),
+    ("mcp-server", "hyper-util"),
 ];
 
 fn manifest_dir() -> PathBuf {
