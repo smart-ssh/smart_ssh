@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { confirm } from "@tauri-apps/plugin-dialog";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getMcpServerSettings, listServers } from "../api/api";
+import { getMcpServerSettings, listServers, regenerateMcpServerToken } from "../api/api";
+import { afterConfirmDialog, answerConfirmDialog } from "../test/desktopConfirm";
 import { testI18n } from "../testI18n";
 import { McpServerSettings } from "./McpServerSettings";
 
@@ -15,6 +17,8 @@ vi.mock("../api/api", async () =>
     setMcpServerEnabled: vi.fn(),
   }),
 );
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
 
 const settings = {
   enabled: true,
@@ -101,5 +105,52 @@ describe("McpServerSettings token masking (issue #427)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Konfiguration kopieren" }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(writeText.mock.calls[0][0]).toContain("Bearer tok-secret-123");
+  });
+});
+
+describe("McpServerSettings token regeneration asks first (Spec 0028, section 9)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getMcpServerSettings).mockResolvedValue(settings);
+    vi.mocked(listServers).mockResolvedValue([]);
+    vi.mocked(regenerateMcpServerToken).mockResolvedValue({ ...settings, token: "tok-new-456" });
+  });
+
+  it("keeps the token when the user cancels", async () => {
+    answerConfirmDialog(false);
+    renderIt();
+    fireEvent.click(await screen.findByRole("button", { name: "Token neu generieren" }));
+    await afterConfirmDialog();
+    expect(confirm).toHaveBeenCalledWith(
+      "Neues Token generieren? Das alte Token wird sofort ungültig — bereits konfigurierte externe Clients müssen den neuen Wert eintragen.",
+      { title: "Token neu generieren", kind: "warning", okLabel: "OK", cancelLabel: "Abbrechen" },
+    );
+    expect(regenerateMcpServerToken).not.toHaveBeenCalled();
+  });
+
+  it("shows the dialog buttons in the UI language", async () => {
+    answerConfirmDialog(false);
+    await testI18n.changeLanguage("fr");
+    try {
+      renderIt();
+      fireEvent.click(await screen.findByRole("button", { name: "Régénérer le jeton" }));
+      await afterConfirmDialog();
+      expect(confirm).toHaveBeenCalledWith(expect.any(String), {
+        title: "Régénérer le jeton",
+        kind: "warning",
+        okLabel: "OK",
+        cancelLabel: "Annuler",
+      });
+    } finally {
+      await testI18n.changeLanguage("de");
+    }
+  });
+
+  it("regenerates the token once when the user confirms", async () => {
+    answerConfirmDialog(true);
+    renderIt();
+    fireEvent.click(await screen.findByRole("button", { name: "Token neu generieren" }));
+    await afterConfirmDialog();
+    expect(regenerateMcpServerToken).toHaveBeenCalledTimes(1);
   });
 });

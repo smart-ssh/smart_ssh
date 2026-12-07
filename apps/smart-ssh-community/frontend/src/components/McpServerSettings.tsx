@@ -9,6 +9,7 @@ import {
   setMcpServerConfirmTimeoutSecs,
   setMcpServerEnabled,
 } from "../api/api";
+import { confirmAction } from "../api/confirmDialog";
 import { Button, FIELD_CONTROL_CLASS } from "./ui";
 import type { McpServerSettingsDto, ServerDto } from "../api/types";
 
@@ -91,7 +92,13 @@ export function McpServerSettings() {
    * Verbindung (z. B. Claude Code) ab sofort ablehnt, bis der neue Wert
    * dort ebenfalls eingetragen wird. */
   const handleRegenerateToken = async () => {
-    if (!window.confirm(t("mcpServer.regenerateConfirm"))) return;
+    const confirmed = await confirmAction({
+      title: t("mcpServer.regenerateToken"),
+      message: t("mcpServer.regenerateConfirm"),
+      okLabel: t("common.ok"),
+      cancelLabel: t("common.cancel"),
+    });
+    if (!confirmed) return;
     setBusy(true);
     setError(null);
     try {
