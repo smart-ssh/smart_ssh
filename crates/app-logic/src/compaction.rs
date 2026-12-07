@@ -652,45 +652,15 @@ async fn persist_rolling_summary(session: &Session, summary: &RollingSummary) {
     }
 }
 
-/// The previous summary as input of the next summary call. It is fenced like
-/// any other untrusted content and sent as a user message, not as an
-/// assistant message: an assistant turn would pass for the model's own words
-/// and let text that survived in the summary act as an instruction (Issue
-/// #1724, Spec 0039, §6).
-fn previous_summary_message(language: PromptLanguage, redacted_previous: &str) -> ChatMessage {
+/// The previous summary as input of the next summary call: fenced like other
+/// untrusted content, as a user message — an assistant turn would pass for
+/// the model's own words (Issue #1724, Spec 0039, §6).
+fn previous_summary_message(language: PromptLanguage, redacted: &str) -> ChatMessage {
+    let text = crate::system_prompt::summary_notice(language, redacted);
     ChatMessage {
         role: Role::User,
-        content: MessageContent::Text(crate::system_prompt::summary_notice(
-            language,
-            redacted_previous,
-        )),
+        content: MessageContent::Text(text),
     }
-}
-
-/// Der eigentliche Zusammenfassungs-KI-Aufruf (Spec 0057, §2.1). Baut eine
-/// eigene, kleine [`SessionContext`] (kein Werkzeug-Schema — reine
-/// Textanfrage, wie `orchestration::generate_session_title_on_disconnect`)
-/// aus der bisherigen Summary (falls vorhanden) + den neu zu faltenden
-/// Runden + der Instruktion, schickt sie über den Haupt-Provider dieser
-/// Session (Spec 0057, §2.1: "über den bestehenden Provider" — kein
-/// eigener/kleinerer Zweitmeinungs-Provider für Etappe 3) und liefert
-/// Test entry point for [`generate_rolling_summary`] (Issue #505).
-#[cfg(test)]
-pub(crate) async fn generate_rolling_summary_for_tests(
-    session: &Session,
-    session_id: SessionId,
-    emitter: &dyn EventEmitter,
-    new_rounds: &[ChatMessage],
-) -> Option<String> {
-    generate_rolling_summary(
-        session,
-        session_id,
-        emitter,
-        None,
-        new_rounds,
-        PromptLanguage::En,
-    )
-    .await
 }
 
 /// `None` bei JEDER Art von Fehlschlag (Timeout, `AiEvent::Error`, leere/
