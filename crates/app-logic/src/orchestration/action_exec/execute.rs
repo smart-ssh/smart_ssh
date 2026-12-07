@@ -193,6 +193,64 @@ pub(crate) async fn emit_action_error(
     true
 }
 
+/// Spec 0039, Abschnitte 1, 3 und 5: like [`emit_action_error`] for an error
+/// whose text the server controls (an SFTP status message, sudo's stderr, a
+/// transport error). `message` is the app's own part and stays readable
+/// outside the fence; `server_text` is redacted and fenced as `<stderr>` with
+/// `source`. The session then counts as having read untrusted content, and
+/// the injection check runs as for command output.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
+pub(crate) async fn emit_action_error_with_server_text(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    action_id: ActionId,
+    message: &str,
+    (source, server_text): (&str, &str),
+    code: Option<&'static str>,
+    persist: bool,
+) -> bool {
+    use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
+    let server_text = session.redactor.redact_text(server_text);
+    let ai_text = format!(
+        "{message}:\n{}",
+        fence_untrusted(UntrustedKind::CommandStderr, source, &server_text)
+    );
+    crate::events::emit_chat_error_with_details(
+        emitter,
+        session_id,
+        format!("{message}: {server_text}"),
+        code,
+        crate::events::ChatErrorDetails {
+            ai_text: Some(ai_text.clone()),
+            ..Default::default()
+        },
+    );
+    push_history_scoped(
+        session,
+        ChatMessage {
+            role: Role::ActionResult,
+            content: MessageContent::Text(ai_text),
+        },
+        persist,
+    )
+    .await;
+    session
+        .safety
+        .untrusted_content_ingested
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    check_for_injected_instructions(
+        session,
+        session_id,
+        emitter,
+        action_id,
+        &server_text,
+        "action_error",
+    )
+    .await;
+    true
+}
+
 /// A command prepared for the transport call (sudo stdin handling and the
 /// edition's outgoing transform applied). `command` and `effective_command`
 /// are what is shown and stored; `wire_*` exist only for the transport call.
@@ -488,14 +546,18 @@ impl CommandReport<'_> {
             &err,
         );
         let code = err.code();
-        emit_action_error(
+        let source = session.redactor.redact_text(&command);
+        // Boxed like the SFTP errors: keeps the command future small.
+        Box::pin(emit_action_error_with_server_text(
             session,
             self.emitter,
             self.session_id,
-            format!("Kommando '{command}' konnte nicht ausgeführt werden: {err}"),
+            self.action_id,
+            &format!("Kommando '{command}' konnte nicht ausgeführt werden"),
+            (&source, &err.to_string()),
             Some(code),
             self.persist,
-        )
+        ))
         .await
     }
 }

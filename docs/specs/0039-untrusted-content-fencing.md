@@ -9,6 +9,9 @@ Bezüge: Spec 0003 (Server-Profil), Spec 0006 (KI-Provider, Redaction), Spec 002
 Als nicht vertrauenswürdig gelten:
 
 - Ausgabe von Kommandos auf dem Server (stdout und stderr),
+- Fehlertexte, die vom Server oder der Verbindung stammen und im Ergebnis
+  einer fehlgeschlagenen Aktion stehen (z. B. eine SFTP-Statusmeldung, die
+  Fehlerausgabe von `sudo`, ein Verbindungsfehler),
 - Inhalt von Dateien, die über SFTP gelesen werden,
 - Notizen zu Servern und Gruppen,
 - die Betriebssystemangabe des Servers,
@@ -46,6 +49,12 @@ Sitzung schon eingelesen wurde.
   Das Entschärfen ist Teil des Fencings, nicht Aufgabe der aufrufenden Stelle.
 - Es gibt keinen Weg, auf dem Inhalt aus diesen Quellen ungefenct oder
   unentschärft in einen an die KI gehenden Text gelangt.
+- Bei einer fehlgeschlagenen Aktion bleibt die eigene Beschreibung der App
+  (was fehlschlug, z. B. „Lesen von '<Pfad>' fehlgeschlagen") lesbar
+  außerhalb des Fence; der Fehlertext der Verbindung bzw. des Servers steht
+  darin, redigiert und als `stderr` gefencet. Er zählt wie jede andere
+  Quelle aus §1 für die Eskalation nach §5 und für die Prüfung nach §5.2.
+  Ein externes MCP-Tool bekommt den Fehler in derselben gefencten Form.
 
 ## 4. Hinweis im System-Prompt
 

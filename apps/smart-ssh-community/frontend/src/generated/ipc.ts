@@ -74,9 +74,9 @@ export type ChatContextUsagePayload = { sessionId: string, inputTokens: number, 
 
 export type ChatDocumentGeneratedPayload = { sessionId: string, actionId: string, title: string, contentMarkdown: string, };
 
-export type ChatErrorDetails = { providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, };
+export type ChatErrorDetails = { providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, aiText: string | null, };
 
-export type ChatErrorPayload = { sessionId: string, message: string, code: string | null, providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, };
+export type ChatErrorPayload = { sessionId: string, message: string, code: string | null, providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, aiText: string | null, };
 
 export type ChatHistoryEntryDto = { "type": "text", role: ChatHistoryRoleDto, text: string, } | { "type": "commandResult", role: ChatHistoryRoleDto, command: string, stdout: string, stderr: string, exitCode: number | null, cancelled: boolean, truncated: boolean, } | { "type": "actionRejected", role: ChatHistoryRoleDto, command: string, reason: string, } | { "type": "webActivity", role: ChatHistoryRoleDto, activity: WebActivityDto, } | { "type": "extensionParts", role: ChatHistoryRoleDto, items: Array<ChatHistoryExtensionPartDto>, } | { "type": "question", role: ChatHistoryRoleDto, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
 

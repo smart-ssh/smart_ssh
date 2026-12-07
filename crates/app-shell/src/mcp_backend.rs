@@ -331,8 +331,13 @@ impl EventEmitter for CaptureEmitter<'_> {
                 *lock_tolerating_poison(&self.result) = Some(payload["result"].clone());
             }
             "chat-error" => {
-                if let Some(message) = payload["message"].as_str() {
-                    *lock_tolerating_poison(&self.error) = Some(message.to_string());
+                // The action's own error comes first; a later one (e.g. the
+                // injection check that could not run) does not replace it.
+                // Spec 0039: `aiText` carries the server's text fenced.
+                let text = payload["aiText"].as_str().or(payload["message"].as_str());
+                let mut error = lock_tolerating_poison(&self.error);
+                if let (None, Some(text)) = (error.as_ref(), text) {
+                    *error = Some(text.to_string());
                 }
             }
             _ => {}
@@ -663,6 +668,32 @@ mod tests {
         );
         match capture.into_outcome(false) {
             ActionOutcome::Failed { message } => assert!(message.contains("No such file")),
+            other => panic!("erwartete Failed, war: {other:?}"),
+        }
+    }
+
+    /// Spec 0039, §3: an error with server text reaches the MCP client in
+    /// its fenced form, and a later error does not replace the action's own.
+    #[test]
+    fn test_capture_emitter_keeps_the_first_error_in_its_fenced_form() {
+        let inner = TestEmitter::default();
+        let capture = CaptureEmitter::new(&inner);
+        capture.emit_event(
+            "chat-error",
+            serde_json::json!({
+                "sessionId": "x",
+                "message": "Lesen fehlgeschlagen: denied",
+                "aiText": "Lesen fehlgeschlagen:\n<stderr>denied</stderr>",
+            }),
+        );
+        capture.emit_event(
+            "chat-error",
+            serde_json::json!({ "sessionId": "x", "message": "check unavailable" }),
+        );
+        match capture.into_outcome(false) {
+            ActionOutcome::Failed { message } => {
+                assert_eq!(message, "Lesen fehlgeschlagen:\n<stderr>denied</stderr>");
+            }
             other => panic!("erwartete Failed, war: {other:?}"),
         }
     }
