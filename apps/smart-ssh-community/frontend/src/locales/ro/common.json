@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Necesar doar dacă detectarea automată eșuează pentru browserul de fișiere cu drepturi ridicate, de ex. /usr/lib/openssh/sftp-server. Gol = automat.",
     "elevationAllowedLabel": "Permite drepturi ridicate în browserul de fișiere",
     "elevationAllowedHint": "Dacă este dezactivat, browserul de fișiere nu oferă drepturi ridicate pentru acest server.",
+    "fileTransferOnlyLabel": "Doar transfer de fișiere (fără terminal)",
+    "fileTransferOnlyHint": "Omite terminalul și verificările de comenzi. Pentru servere care permit doar SFTP.",
     "startDirectoryLabel": "Director de pornire (terminal și browser de fișiere)",
     "startDirectoryPlaceholder": "Directorul home",
     "startDirectoryHint": "Cale absolută (/…) sau o cale care începe cu ~/. Terminalul trece acolo printr-un cd vizibil, browserul de fișiere se deschide acolo. Comenzile IA rulează întotdeauna în directorul home. Gol = directorul home.",
@@ -619,6 +621,7 @@
     "SSH_SHELL_UNAVAILABLE": "Serverul nu oferă un shell interactiv pentru această autentificare.",
     "SSH_EXEC_UNAVAILABLE": "Serverul nu permite rularea de comenzi pentru această autentificare.",
     "SERVER_NO_USABLE_CHANNEL": "Serverul nu oferă pentru această autentificare nici shell, nici execuția de comenzi, nici transfer de fișiere.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP nu este disponibil pe acest server, setat pe „Doar transfer de fișiere”. Dezactivează această setare în setările serverului pentru a folosi terminalul.",
     "ACTION_EXEC_MISSING": "Acest server nu permite executarea de comenzi. Comanda AI-ului nu a fost executată.",
     "ACTION_SFTP_MISSING": "Acest server nu oferă acces la fișiere (SFTP). Acțiunea AI-ului asupra fișierului nu a fost executată.",
     "SSH_TIMEOUT": "Serverul nu răspunde. Verificați adresa, portul și firewall-ul, apoi conectați-vă din nou.",
@@ -1460,6 +1463,14 @@
     "splitHandle": "Separator de panou",
     "terminalTab": "Terminal",
     "filesTab": "Fișiere",
+    "noShell": {
+      "title": "Niciun shell disponibil",
+      "text": "Acest server permite doar transferul de fișiere. Gestionați fișierele în browserul de fișiere."
+    },
+    "noSftp": {
+      "title": "Transferul de fișiere nu este disponibil",
+      "text": "Acest server nu oferă acces SFTP. Folosiți terminalul pentru a lucra cu fișiere."
+    },
     "aiTab": "IA",
     "paneTabs": "Panourile sesiunii",
     "moreActions": "Mai multe acțiuni",

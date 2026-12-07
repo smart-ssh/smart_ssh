@@ -313,6 +313,8 @@
     "sftpServerPathHint": "상승된 권한의 파일 브라우저에서 자동 감지가 실패할 때만 필요합니다. 예: /usr/lib/openssh/sftp-server. 비워 두면 자동입니다.",
     "elevationAllowedLabel": "파일 브라우저에서 상승된 권한 허용",
     "elevationAllowedHint": "끄면 파일 브라우저가 이 서버에 대해 상승된 권한을 제공하지 않습니다.",
+    "fileTransferOnlyLabel": "파일 전송 전용(터미널 없음)",
+    "fileTransferOnlyHint": "터미널과 명령 확인을 건너뜁니다. SFTP만 허용하는 서버용입니다.",
     "startDirectoryLabel": "시작 디렉터리(터미널 및 파일 브라우저)",
     "startDirectoryPlaceholder": "홈 디렉터리",
     "startDirectoryHint": "절대 경로(/…) 또는 ~/로 시작하는 경로입니다. 터미널은 눈에 보이는 cd로 해당 위치로 이동하고, 파일 브라우저는 해당 위치에서 열립니다. AI 명령은 항상 홈 디렉터리에서 실행됩니다. 비워 두면 홈 디렉터리입니다.",
@@ -615,6 +617,7 @@
     "SSH_SHELL_UNAVAILABLE": "서버가 이 로그인에 대해 대화형 셸을 제공하지 않습니다.",
     "SSH_EXEC_UNAVAILABLE": "서버가 이 로그인에 대해 명령 실행을 허용하지 않습니다.",
     "SERVER_NO_USABLE_CHANNEL": "서버가 이 로그인에 대해 셸, 명령 실행, 파일 전송을 모두 제공하지 않습니다.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "이 서버는 '파일 전송 전용'으로 설정되어 있지만 SFTP를 사용할 수 없습니다. 터미널을 사용하려면 서버 설정에서 이 옵션을 끄세요.",
     "ACTION_EXEC_MISSING": "이 서버는 명령 실행을 허용하지 않습니다. AI의 명령은 실행되지 않았습니다.",
     "ACTION_SFTP_MISSING": "이 서버는 파일 접근(SFTP)을 제공하지 않습니다. AI의 파일 작업은 실행되지 않았습니다.",
     "SSH_TIMEOUT": "서버가 응답하지 않습니다. 주소, 포트, 방화벽을 확인한 후 다시 연결하십시오.",
@@ -1440,6 +1443,14 @@
     "splitHandle": "패널 구분선",
     "terminalTab": "터미널",
     "filesTab": "파일",
+    "noShell": {
+      "title": "사용 가능한 셸 없음",
+      "text": "이 서버는 파일 전송만 허용합니다. 파일 브라우저에서 파일을 관리하세요."
+    },
+    "noSftp": {
+      "title": "파일 전송을 사용할 수 없음",
+      "text": "이 서버는 SFTP 접근을 제공하지 않습니다. 터미널에서 파일을 다루세요."
+    },
     "aiTab": "AI",
     "paneTabs": "세션 패널",
     "moreActions": "더 많은 작업",

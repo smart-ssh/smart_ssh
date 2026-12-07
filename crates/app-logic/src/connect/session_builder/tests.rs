@@ -650,11 +650,13 @@ async fn test_redaction_for_reconnect_follows_extension_incomplete() {
 
 // --- Issue #1666: what the server offers ---------------------------------
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Exec {
     Works,
     Refused,
     Hangs,
+    /// Any exec request (probe or SFTP fallback) fails the test.
+    Forbidden,
 }
 
 /// A server whose exec, SFTP subsystem, SFTP-over-exec and shell are set
@@ -693,6 +695,7 @@ impl SshTransport for CapabilityTransport {
         match self.exec {
             Exec::Refused => return Err(SshError::ExecUnavailable("refused".into())),
             Exec::Hangs => std::future::pending::<()>().await,
+            Exec::Forbidden => panic!("no exec call expected: {command}"),
             Exec::Works => {}
         }
         let stdout = if command.contains("sftp-server") {
@@ -725,6 +728,7 @@ impl SshTransport for CapabilityTransport {
         &mut self,
         command: &str,
     ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        assert_ne!(self.exec, Exec::Forbidden, "no exec call expected");
         assert_eq!(command, SFTP_SERVER, "no sudo, only the probed path");
         if self.sftp_over_exec {
             Ok(sftp_with_file())
@@ -740,8 +744,16 @@ impl SshTransport for CapabilityTransport {
 async fn connect_capabilities(
     transport: CapabilityTransport,
 ) -> Result<BuiltSession, CommandError> {
+    connect_capabilities_for(transport, false).await
+}
+
+async fn connect_capabilities_for(
+    transport: CapabilityTransport,
+    file_transfer_only: bool,
+) -> Result<BuiltSession, CommandError> {
     let fx = fixture(InMemoryCredentialStore::new(), None).await;
-    let server = fx.server.clone();
+    let mut server = fx.server.clone();
+    server.file_transfer_only = file_transfer_only;
     if transport.exec == Exec::Hangs {
         // After the fixture: the SQLite pool needs real time to start.
         tokio::time::pause();
@@ -942,6 +954,47 @@ async fn test_nothing_usable_fails_the_connect_with_a_clear_code() {
     .err()
     .expect("connect must fail");
     assert_eq!(err.code, Some("SERVER_NO_USABLE_CHANNEL"));
+}
+
+#[tokio::test]
+async fn test_file_transfer_only_skips_exec_and_shell_and_keeps_sftp() {
+    let built = connect_capabilities_for(
+        CapabilityTransport {
+            exec: Exec::Forbidden,
+            subsystem: true,
+            sftp_over_exec: true,
+            shell: true,
+        },
+        true,
+    )
+    .await
+    .expect("connect");
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unavailable, false, true, false)
+    );
+}
+
+#[tokio::test]
+async fn test_file_transfer_only_fails_naming_the_setting_when_sftp_is_refused() {
+    let err = connect_capabilities_for(
+        CapabilityTransport {
+            exec: Exec::Forbidden,
+            subsystem: false,
+            sftp_over_exec: true,
+            shell: true,
+        },
+        true,
+    )
+    .await
+    .err()
+    .expect("connect must fail");
+    assert_eq!(err.code, Some("FILE_TRANSFER_ONLY_SFTP_FAILED"));
+    assert!(
+        err.message.contains("File transfer only"),
+        "{}",
+        err.message
+    );
 }
 
 #[tokio::test]

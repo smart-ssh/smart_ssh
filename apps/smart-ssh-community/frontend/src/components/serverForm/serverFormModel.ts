@@ -114,6 +114,7 @@ export interface ServerFormState {
   aiInjectionCheckEnabled: boolean;
   sftpServerPath: string;
   elevationAllowed: boolean;
+  fileTransferOnly: boolean;
   startDirectory: string;
   localNotes: string;
 }
@@ -151,6 +152,7 @@ export function initialServerFormState(defaultGroupId: string | null): ServerFor
     aiInjectionCheckEnabled: false,
     sftpServerPath: "",
     elevationAllowed: true,
+    fileTransferOnly: false,
     startDirectory: "",
     localNotes: "",
   };
@@ -200,6 +202,7 @@ export function serverFormReducer(state: ServerFormState, action: ServerFormActi
         aiInjectionCheckEnabled: server.aiInjectionCheckEnabled,
         sftpServerPath: server.sftpServerPath ?? "",
         elevationAllowed: server.elevationAllowed,
+        fileTransferOnly: server.fileTransferOnly,
         startDirectory: server.startDirectory ?? "",
       };
     }

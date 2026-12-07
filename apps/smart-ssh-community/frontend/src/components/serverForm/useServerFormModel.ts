@@ -92,6 +92,7 @@ export function useServerFormModel({ serverId, defaultGroupId, onBeforeLoad, onL
     aiInjectionCheckEnabled: state.aiInjectionCheckEnabled,
     sftpServerPath: state.sftpServerPath.trim() === "" ? null : state.sftpServerPath.trim(),
     elevationAllowed: state.elevationAllowed,
+    fileTransferOnly: state.fileTransferOnly,
     // Spec 0102: der lokale Pseudo-Server bietet das Feld nicht an.
     startDirectory: isLocal || !startDirectoryCheck.ok ? null : startDirectoryCheck.value,
   });
@@ -115,6 +116,7 @@ export function useServerFormModel({ serverId, defaultGroupId, onBeforeLoad, onL
     setPostIngestPolicy: (v: PostIngestPolicy) => setField("postIngestPolicy", v),
     setAiInjectionCheckEnabled: (v: boolean) => setField("aiInjectionCheckEnabled", v),
     setElevationAllowed: (v: boolean) => setField("elevationAllowed", v),
+    setFileTransferOnly: (v: boolean) => setField("fileTransferOnly", v),
     setSftpServerPath: (v: string) => setField("sftpServerPath", v),
     setStartDirectory: (v: string) => setField("startDirectory", v),
     setLocalNotes: (v: string) => setField("localNotes", v),

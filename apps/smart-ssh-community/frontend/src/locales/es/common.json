@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Solo es necesario si la detección automática falla para el explorador de archivos con derechos elevados, p. ej. /usr/lib/openssh/sftp-server. Vacío = automático.",
     "elevationAllowedLabel": "Permitir derechos elevados en el explorador de archivos",
     "elevationAllowedHint": "Si está desactivado, el explorador de archivos no ofrece derechos elevados para este servidor.",
+    "fileTransferOnlyLabel": "Solo transferencia de archivos (sin terminal)",
+    "fileTransferOnlyHint": "Omite el terminal y las comprobaciones de comandos. Para servidores que solo permiten SFTP.",
     "startDirectoryLabel": "Directorio de inicio (terminal y explorador de archivos)",
     "startDirectoryPlaceholder": "Directorio personal",
     "startDirectoryHint": "Ruta absoluta (/…) o una ruta que empiece por ~/. El terminal cambia allí con un cd visible y el explorador de archivos se abre allí. Los comandos de la IA siempre se ejecutan en el directorio personal. Vacío = directorio personal.",
@@ -619,6 +621,7 @@
     "SSH_SHELL_UNAVAILABLE": "El servidor no ofrece un shell interactivo para este inicio de sesión.",
     "SSH_EXEC_UNAVAILABLE": "El servidor no permite ejecutar comandos con este inicio de sesión.",
     "SERVER_NO_USABLE_CHANNEL": "El servidor no ofrece para este inicio de sesión ni shell, ni ejecución de comandos, ni transferencia de archivos.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP no está disponible en este servidor, configurado como «Solo transferencia de archivos». Desactiva esa opción en los ajustes del servidor para usar el terminal.",
     "ACTION_EXEC_MISSING": "Este servidor no permite ejecutar comandos. El comando de la IA no se ejecutó.",
     "ACTION_SFTP_MISSING": "Este servidor no ofrece acceso a archivos (SFTP). La acción de archivo de la IA no se ejecutó.",
     "SSH_TIMEOUT": "El servidor no responde. Compruebe la dirección, el puerto y el cortafuegos y vuelva a conectar.",
@@ -1464,6 +1467,14 @@
     "splitHandle": "Divisor de paneles",
     "terminalTab": "Terminal",
     "filesTab": "Archivos",
+    "noShell": {
+      "title": "Shell no disponible",
+      "text": "Este servidor solo permite la transferencia de archivos. Gestiona los archivos en el explorador de archivos."
+    },
+    "noSftp": {
+      "title": "Transferencia de archivos no disponible",
+      "text": "Este servidor no ofrece acceso SFTP. Usa el terminal para trabajar con archivos."
+    },
     "aiTab": "IA",
     "paneTabs": "Paneles de la sesión",
     "moreActions": "Más acciones",

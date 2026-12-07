@@ -31,6 +31,7 @@ function server(id: string, name: string, extra: Partial<ServerDto> = {}): Serve
     aiInjectionCheckEnabled: false,
     sftpServerPath: null,
     elevationAllowed: true,
+    fileTransferOnly: false,
     isCopy: false,
     startDirectory: null,
     ...extra,

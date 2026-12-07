@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Behövs bara om den automatiska identifieringen misslyckas för filbläddraren med förhöjda rättigheter, t.ex. /usr/lib/openssh/sftp-server. Tomt = automatiskt.",
     "elevationAllowedLabel": "Tillåt förhöjda rättigheter i filläsaren",
     "elevationAllowedHint": "När detta är av erbjuder filläsaren inga förhöjda rättigheter för den här servern.",
+    "fileTransferOnlyLabel": "Endast filöverföring (ingen terminal)",
+    "fileTransferOnlyHint": "Hoppar över terminalen och kommandokontrollerna. För servrar som bara tillåter SFTP.",
     "startDirectoryLabel": "Startkatalog (terminal och filbläddrare)",
     "startDirectoryPlaceholder": "Hemkatalog",
     "startDirectoryHint": "Absolut sökväg (/…) eller en sökväg som börjar med ~/. Terminalen byter dit med ett synligt cd, filbläddraren öppnas där. AI-kommandon körs alltid i hemkatalogen. Tomt = hemkatalog.",
@@ -617,6 +619,7 @@
     "SSH_SHELL_UNAVAILABLE": "Servern erbjuder inget interaktivt skal för den här inloggningen.",
     "SSH_EXEC_UNAVAILABLE": "Servern tillåter inte att köra kommandon för den här inloggningen.",
     "SERVER_NO_USABLE_CHANNEL": "Servern erbjuder varken skal, kommandokörning eller filöverföring för den här inloggningen.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP är inte tillgängligt på den här servern, som är inställd på ”Endast filöverföring”. Stäng av inställningen i serverinställningarna för att använda terminalen.",
     "ACTION_EXEC_MISSING": "Den här servern tillåter inte körning av kommandon. AI:ns kommando kördes inte.",
     "ACTION_SFTP_MISSING": "Den här servern erbjuder ingen filåtkomst (SFTP). AI:ns filåtgärd utfördes inte.",
     "SSH_TIMEOUT": "Servern svarar inte. Kontrollera adress, port och brandvägg och anslut sedan igen.",
@@ -1452,6 +1455,14 @@
     "splitHandle": "Panelavdelare",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Inget skal tillgängligt",
+      "text": "Den här servern tillåter bara filöverföring. Hantera filer i filläsaren."
+    },
+    "noSftp": {
+      "title": "Filöverföring är inte tillgänglig",
+      "text": "Den här servern erbjuder ingen SFTP-åtkomst. Använd terminalen för att arbeta med filer."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessionsdelar",
     "moreActions": "Fler åtgärder",

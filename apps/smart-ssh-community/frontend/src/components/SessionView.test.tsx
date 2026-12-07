@@ -20,6 +20,7 @@ vi.mock("./FileBrowserPanel", () => ({ FileBrowserPanel: () => <div>file-browser
 vi.mock("../api/events", () => ({
   onConnectionStatusChanged: vi.fn(() => Promise.resolve(() => {})),
   onAutoReconnectChanged: vi.fn(() => Promise.resolve(() => {})),
+  onSessionCapabilitiesChanged: vi.fn(() => Promise.resolve(() => {})),
   onElevationAutoDisabled: vi.fn(() => Promise.resolve(() => {})),
   onElevationRevokedByProfile: vi.fn(() => Promise.resolve(() => {})),
 }));
@@ -309,7 +310,7 @@ describe("SessionView AI/SSH split (Spec 0053, Teil 2)", () => {
     vi.mocked(loadAiSshSplitWidthPx).mockResolvedValue(null);
     renderSessionView();
 
-    expect(screen.getByText("terminal-stub")).toBeVisible();
+    expect(await screen.findByText("terminal-stub")).toBeVisible();
     fireEvent.click(screen.getByText("Dateien"));
 
     expect(await screen.findByText("file-browser-stub")).toBeVisible();
@@ -373,11 +374,11 @@ describe("SessionView MCP session (Spec 0104)", () => {
     expect(screen.queryByText("file-browser-stub")).toBeNull();
   });
 
-  it("keeps the full layout with chat input for a user session", () => {
+  it("keeps the full layout with chat input for a user session", async () => {
     renderSessionView();
 
     expect(screen.getByTestId("chat-panel-stub")).toHaveTextContent("chat-panel-stub");
-    expect(screen.getByText("terminal-stub")).toBeInTheDocument();
+    expect(await screen.findByText("terminal-stub")).toBeInTheDocument();
   });
 });
 

@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Chỉ cần khi tự động phát hiện thất bại đối với trình duyệt tệp với quyền nâng cao, ví dụ /usr/lib/openssh/sftp-server. Để trống = tự động.",
     "elevationAllowedLabel": "Cho phép quyền nâng cao trong trình duyệt tệp",
     "elevationAllowedHint": "Khi tắt, trình duyệt tệp không cung cấp quyền nâng cao cho máy chủ này.",
+    "fileTransferOnlyLabel": "Chỉ truyền tệp (không có terminal)",
+    "fileTransferOnlyHint": "Bỏ qua terminal và việc kiểm tra lệnh. Dành cho máy chủ chỉ cho phép SFTP.",
     "startDirectoryLabel": "Thư mục khởi đầu (terminal và trình duyệt tệp)",
     "startDirectoryPlaceholder": "Thư mục home",
     "startDirectoryHint": "Đường dẫn tuyệt đối (/…) hoặc đường dẫn bắt đầu bằng ~/. Terminal chuyển đến đó bằng một lệnh cd hiển thị rõ, trình duyệt tệp mở tại đó. Lệnh của AI luôn chạy trong thư mục home. Để trống = thư mục home.",
@@ -615,6 +617,7 @@
     "SSH_SHELL_UNAVAILABLE": "Máy chủ không cung cấp shell tương tác cho lần đăng nhập này.",
     "SSH_EXEC_UNAVAILABLE": "Máy chủ không cho phép chạy lệnh với lần đăng nhập này.",
     "SERVER_NO_USABLE_CHANNEL": "Máy chủ không cung cấp shell, thực thi lệnh hay truyền tệp cho lần đăng nhập này.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP không khả dụng trên máy chủ này, vốn được đặt là “Chỉ truyền tệp”. Hãy tắt tùy chọn đó trong cài đặt máy chủ để dùng terminal.",
     "ACTION_EXEC_MISSING": "Máy chủ này không cho phép chạy lệnh. Lệnh của AI đã không được chạy.",
     "ACTION_SFTP_MISSING": "Máy chủ này không cung cấp quyền truy cập tệp (SFTP). Thao tác tệp của AI đã không được thực hiện.",
     "SSH_TIMEOUT": "Máy chủ không phản hồi. Kiểm tra địa chỉ, cổng và tường lửa, rồi kết nối lại.",
@@ -1440,6 +1443,14 @@
     "splitHandle": "Thanh chia khung",
     "terminalTab": "Dòng lệnh",
     "filesTab": "Tệp",
+    "noShell": {
+      "title": "Không có shell",
+      "text": "Máy chủ này chỉ cho phép truyền tệp. Hãy quản lý tệp trong trình duyệt tệp."
+    },
+    "noSftp": {
+      "title": "Không thể truyền tệp",
+      "text": "Máy chủ này không cung cấp truy cập SFTP. Hãy dùng terminal để làm việc với tệp."
+    },
     "aiTab": "AI",
     "paneTabs": "Các ngăn của phiên",
     "moreActions": "Thêm hành động",

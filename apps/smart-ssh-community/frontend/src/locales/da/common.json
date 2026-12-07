@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Kun nødvendig, hvis automatisk registrering mislykkes for filbrowseren med forhøjede rettigheder, f.eks. /usr/lib/openssh/sftp-server. Tom = automatisk.",
     "elevationAllowedLabel": "Tillad forhøjede rettigheder i filbrowseren",
     "elevationAllowedHint": "Når det er slået fra, tilbyder filbrowseren ikke forhøjede rettigheder for denne server.",
+    "fileTransferOnlyLabel": "Kun filoverførsel (ingen terminal)",
+    "fileTransferOnlyHint": "Springer terminalen og kommandokontrollerne over. Til servere, der kun tillader SFTP.",
     "startDirectoryLabel": "Startmappe (terminal og filbrowser)",
     "startDirectoryPlaceholder": "Hjemmemappe",
     "startDirectoryHint": "Absolut sti (/…) eller en sti, der starter med ~/. Terminalen skifter dertil med et synligt cd, filbrowseren åbner dér. AI-kommandoer kører altid i hjemmemappen. Tom = hjemmemappe.",
@@ -617,6 +619,7 @@
     "SSH_SHELL_UNAVAILABLE": "Serveren tilbyder ikke en interaktiv shell til dette login.",
     "SSH_EXEC_UNAVAILABLE": "Serveren tillader ikke at køre kommandoer for dette login.",
     "SERVER_NO_USABLE_CHANNEL": "Serveren tilbyder hverken shell, kommandokørsel eller filoverførsel til dette login.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP er ikke tilgængelig på denne server, som er sat til “Kun filoverførsel”. Slå indstillingen fra i serverindstillingerne for at bruge terminalen.",
     "ACTION_EXEC_MISSING": "Denne server tillader ikke kørsel af kommandoer. AI'ens kommando blev ikke kørt.",
     "ACTION_SFTP_MISSING": "Denne server tilbyder ingen filadgang (SFTP). AI'ens filhandling blev ikke udført.",
     "SSH_TIMEOUT": "Serveren svarer ikke. Kontrollér adresse, port og firewall, og opret derefter forbindelse igen.",
@@ -1452,6 +1455,14 @@
     "splitHandle": "Panelskillelinje",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Ingen shell tilgængelig",
+      "text": "Denne server tillader kun filoverførsel. Administrer filer i filbrowseren."
+    },
+    "noSftp": {
+      "title": "Filoverførsel er ikke tilgængelig",
+      "text": "Denne server tilbyder ingen SFTP-adgang. Brug terminalen til at arbejde med filer."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessionsdele",
     "moreActions": "Flere handlinger",

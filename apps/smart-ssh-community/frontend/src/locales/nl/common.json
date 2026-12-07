@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Alleen nodig als automatische detectie mislukt voor het bestandsbeheer met verhoogde rechten, bijv. /usr/lib/openssh/sftp-server. Leeg laten = automatisch.",
     "elevationAllowedLabel": "Verhoogde rechten toestaan in de bestandsbrowser",
     "elevationAllowedHint": "Als dit uit staat, biedt de bestandsbrowser geen verhoogde rechten aan voor deze server.",
+    "fileTransferOnlyLabel": "Alleen bestandsoverdracht (geen terminal)",
+    "fileTransferOnlyHint": "Slaat de terminal en de commandocontroles over. Voor servers die alleen SFTP toestaan.",
     "startDirectoryLabel": "Startmap (terminal en bestandsbeheer)",
     "startDirectoryPlaceholder": "Thuismap",
     "startDirectoryHint": "Absoluut pad (/…) of een pad dat met ~/ begint. De terminal gaat daarheen met een zichtbare cd, het bestandsbeheer opent daar. AI-opdrachten draaien altijd in de thuismap. Leeg laten = thuismap.",
@@ -617,6 +619,7 @@
     "SSH_SHELL_UNAVAILABLE": "De server biedt voor deze aanmelding geen interactieve shell aan.",
     "SSH_EXEC_UNAVAILABLE": "De server staat voor deze aanmelding het uitvoeren van opdrachten niet toe.",
     "SERVER_NO_USABLE_CHANNEL": "De server biedt voor deze aanmelding geen shell, geen opdrachtuitvoering en geen bestandsoverdracht aan.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP is niet beschikbaar op deze server, die op “Alleen bestandsoverdracht” staat. Zet die instelling uit in de serverinstellingen om de terminal te gebruiken.",
     "ACTION_EXEC_MISSING": "Deze server staat het uitvoeren van opdrachten niet toe. De opdracht van de AI is niet uitgevoerd.",
     "ACTION_SFTP_MISSING": "Deze server biedt geen bestandstoegang (SFTP). De bestandsactie van de AI is niet uitgevoerd.",
     "SSH_TIMEOUT": "De server reageert niet. Controleer adres, poort en firewall en verbind opnieuw.",
@@ -1452,6 +1455,14 @@
     "splitHandle": "Paneelscheiding",
     "terminalTab": "Terminal",
     "filesTab": "Bestanden",
+    "noShell": {
+      "title": "Geen shell beschikbaar",
+      "text": "Deze server staat alleen bestandsoverdracht toe. Beheer bestanden in de bestandsbrowser."
+    },
+    "noSftp": {
+      "title": "Bestandsoverdracht niet beschikbaar",
+      "text": "Deze server biedt geen SFTP-toegang. Gebruik de terminal om met bestanden te werken."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessiedelen",
     "moreActions": "Meer acties",

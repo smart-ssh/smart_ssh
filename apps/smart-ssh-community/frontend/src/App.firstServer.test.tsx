@@ -30,6 +30,7 @@ const localServer: ServerDto = {
   aiInjectionCheckEnabled: false,
   sftpServerPath: null,
   elevationAllowed: true,
+  fileTransferOnly: false,
   isCopy: false,
   startDirectory: null,
 };

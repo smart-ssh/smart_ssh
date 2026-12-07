@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Hanya diperlukan jika deteksi otomatis gagal untuk penjelajah berkas dengan hak tinggi, mis. /usr/lib/openssh/sftp-server. Kosong = otomatis.",
     "elevationAllowedLabel": "Izinkan hak akses tinggi di penjelajah berkas",
     "elevationAllowedHint": "Jika nonaktif, penjelajah berkas tidak menawarkan hak akses tinggi untuk server ini.",
+    "fileTransferOnlyLabel": "Hanya transfer file (tanpa terminal)",
+    "fileTransferOnlyHint": "Melewati terminal dan pemeriksaan perintah. Untuk server yang hanya mengizinkan SFTP.",
     "startDirectoryLabel": "Direktori awal (terminal dan penjelajah berkas)",
     "startDirectoryPlaceholder": "Direktori home",
     "startDirectoryHint": "Jalur absolut (/…) atau jalur yang diawali ~/. Terminal berpindah ke sana dengan cd yang terlihat, penjelajah berkas terbuka di sana. Perintah AI selalu berjalan di direktori home. Kosong = direktori home.",
@@ -615,6 +617,7 @@
     "SSH_SHELL_UNAVAILABLE": "Server tidak menyediakan shell interaktif untuk login ini.",
     "SSH_EXEC_UNAVAILABLE": "Server tidak mengizinkan menjalankan perintah untuk login ini.",
     "SERVER_NO_USABLE_CHANNEL": "Server tidak menyediakan shell, eksekusi perintah, maupun transfer file untuk login ini.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP tidak tersedia di server ini, yang diatur ke “Hanya transfer file”. Matikan pengaturan itu di pengaturan server untuk memakai terminal.",
     "ACTION_EXEC_MISSING": "Server ini tidak mengizinkan menjalankan perintah. Perintah dari AI tidak dijalankan.",
     "ACTION_SFTP_MISSING": "Server ini tidak menyediakan akses file (SFTP). Tindakan file dari AI tidak dijalankan.",
     "SSH_TIMEOUT": "Server tidak merespons. Periksa alamat, port, dan firewall, lalu hubungkan lagi.",
@@ -1440,6 +1443,14 @@
     "splitHandle": "Pembagi panel",
     "terminalTab": "Terminal",
     "filesTab": "Berkas",
+    "noShell": {
+      "title": "Shell tidak tersedia",
+      "text": "Server ini hanya mengizinkan transfer file. Kelola file di penjelajah file."
+    },
+    "noSftp": {
+      "title": "Transfer file tidak tersedia",
+      "text": "Server ini tidak menyediakan akses SFTP. Gunakan terminal untuk mengerjakan file."
+    },
     "aiTab": "AI",
     "paneTabs": "Panel sesi",
     "moreActions": "Tindakan lainnya",

@@ -68,6 +68,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_EXEC_UNAVAILABLE",
   // Issue #1666: no shell, no command execution and no SFTP.
   "SERVER_NO_USABLE_CHANNEL",
+  // Issue #1669: "File transfer only" server whose SFTP subsystem is refused.
+  "FILE_TRANSFER_ONLY_SFTP_FAILED",
   // Issue #1667: an AI or MCP action needs command execution or SFTP the server lacks.
   "ACTION_EXEC_MISSING",
   "ACTION_SFTP_MISSING",
