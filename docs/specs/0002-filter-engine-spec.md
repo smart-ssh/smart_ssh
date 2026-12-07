@@ -183,6 +183,30 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Abfrage- und Rücksetzformen speichern keinen Code und bleiben
    unverändert: `trap`, `trap -p`, `trap -l`, `trap - SIG`, `trap '' SIG`,
    `alias`, `alias NAME`, `alias -p`.
+
+   **Ausgewerteter Variableninhalt:** Die Shell kann den Inhalt einer
+   Variablen als Code auswerten (arithmetisch oder als Prompt-Text), ohne
+   dass der Text eine Substitution zeigt. Deshalb ist jede
+   Parameter-Expansion außer `$name`, `${name}` und den Spezialparametern
+   (`$1`, `${10}`, `$?`, `$#`, `$@`, …) mindestens `Confirm`, z. B.
+   `${a[i]}`, `${x:1}`, `${!x}`, `${#x}`, `${x:-a}`, `${x@P}`, ebenso
+   `$[...]`. Dasselbe gilt für Builtins, die ein Argument arithmetisch oder
+   als Variablennamen mit Index auswerten: `let`; `declare`, `typeset`,
+   `local`, `export` und `readonly` mit `-i`/`-n` oder mit einem Namen, der
+   einen Index (`[`) oder eine Expansion enthält; `printf -v`, `read`,
+   `mapfile`/`readarray`, `unset`, `getopts`, `wait -p` und `test -v`/`-R`
+   mit einem solchen Namen. Als solcher Name zählen auch die Variablen, die
+   bash selbst ganzzahlig führt (`RANDOM`, `SRANDOM`, `HISTCMD`, `OPTIND`,
+   `BASHPID`); eine Zuweisung an einen solchen Namen oder an einen Namen mit
+   Index, auch als Wertliste `([i]=wert)`, ist ebenfalls mindestens
+   `Confirm`, ebenso eine Umleitung, die ihren Dateideskriptor einem solchen
+   Namen zuweist (`{name[i]}<datei`), und `mapfile -C`. Ebenso `set -x`,
+   `set -o xtrace` und `shopt -o xtrace` (die Ablaufverfolgung wertet `PS4`
+   als Prompt-Text aus). Eine Login-Konfiguration auf dem Server kann
+   weitere Variablen ganzzahlig machen; das sieht der Filter nicht. Das gilt auch hinter
+   `command`/`builtin` und im Code, den ein anderes Programm ausführt
+   (`watch …`). `$((...))`, `((...))`, `for ((...))` und `[[ ... ]]` sind
+   wie bisher mindestens `Confirm`. Ein `Deny` bleibt `Deny`.
 6. **Wrapper werden vollständig abgeschält.** Ein `sudo`- oder
    `doas`-Präfix wird vor dem Abgleich entfernt und zusätzlich vermerkt
    („erhöhte Rechte"), sodass sich z. B. eine Regel „alles mit sudo →

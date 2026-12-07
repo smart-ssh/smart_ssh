@@ -6,6 +6,7 @@
 //! verweigert wird (`Deny`). Siehe die Spec für die vollständige
 //! Präzedenz-Kette (Abschnitt 3) und den Test-Katalog (Abschnitt 6).
 
+mod arithmetic;
 mod blacklist;
 mod combined;
 mod command_runners;
