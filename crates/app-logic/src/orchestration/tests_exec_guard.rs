@@ -16,8 +16,12 @@ const ALLOWLIST: &[(&str, &str)] = &[
         "sudo fallback of a confirmed WriteRemoteFile: execute_privileged takes an ApprovedFileWrite",
     ),
     (
-        "app-logic/src/connect/session_builder.rs",
-        "fixed connect probes `uname -a` and `id -u`, no external input",
+        "app-logic/src/capability_probes.rs",
+        "fixed connect probes `uname -a`, `id -u` and the sftp-server path lookup, no external input",
+    ),
+    (
+        "app-logic/src/sftp_open.rs",
+        "non-elevated sftp-server start over exec at the probed path; run by connect and reconnect only, never AI-driven",
     ),
     (
         "app-shell/src/elevated_sftp.rs",

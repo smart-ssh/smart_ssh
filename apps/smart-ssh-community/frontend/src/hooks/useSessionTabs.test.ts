@@ -54,6 +54,7 @@ beforeEach(() => {
       serverName: "prod-db",
       status: "connected",
       hasPendingAction: false,
+      capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false },
       mcp: null,
     },
   ]);
@@ -244,6 +245,7 @@ describe("useSessionTabs / MCP tabs (Spec 0104)", () => {
         serverName: "prod-db",
         status: "connected",
         hasPendingAction: true,
+        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false },
         mcp: { clientName: "Claude Code" },
       },
       { chatSessionId: null,
@@ -252,6 +254,7 @@ describe("useSessionTabs / MCP tabs (Spec 0104)", () => {
         serverName: "prod-db",
         status: "connected",
         hasPendingAction: false,
+        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false },
         mcp: null,
       },
     ]);
@@ -282,6 +285,7 @@ describe("useSessionTabs / closing the active tab (Spec 0104, §3)", () => {
       serverName: sessionId,
       status: "connected" as const,
       hasPendingAction: false,
+      capabilities: { shell: "unknown" as const, exec: true, sftp: true, sftpViaExec: false },
       mcp: null,
       chatSessionId: null,
     };
@@ -388,6 +392,7 @@ describe("useSessionTabs / chat session id (Issue #611)", () => {
         serverName: "prod-db",
         status: "connected",
         hasPendingAction: false,
+        capabilities: { shell: "unknown", exec: true, sftp: true, sftpViaExec: false },
         chatSessionId: "chat-a",
         mcp: null,
       },

@@ -5,6 +5,7 @@
 export const EVENT = {
   DATA_CHANGED: "data-changed",
   CONNECTION_STATUS_CHANGED: "connection-status-changed",
+  SESSION_CAPABILITIES_CHANGED: "session-capabilities-changed",
   CHAT_SESSION_CHANGED: "chat-session-changed",
   HOST_KEY_VERIFICATION_NEEDED: "host-key-verification-needed",
   HOST_KEY_VERIFICATION_ENDED: "host-key-verification-ended",

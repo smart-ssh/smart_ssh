@@ -322,6 +322,12 @@ Docker-Container oder ein externer Server ist dafür nicht nötig.
   des Servers) endet als Fehler der Verbindung, nie als stilles „vertraut".
 - Veraltete Algorithmen werden nur angeboten, wenn die aktuellen nicht
   reichen, und jede Aushandlung eines veralteten wird dem Nutzer gezeigt.
+- Die App fordert weder X11-, Agent- noch Port-Weiterleitung an und lehnt
+  jeden Kanal ab, den der Server von sich aus öffnet (X11, Agent,
+  weitergeleiteter Port, Socket, Sitzung); der Server erhält eine
+  Ablehnung („administrativ verboten"), gleich wie viele Kanäle er
+  nacheinander öffnet. Shell, Kommandos, Dateizugriff und Jump-Hosts laufen
+  unverändert weiter.
 - Das Schritt-Protokoll beobachtet nur; keine Vertrauens- oder
   Anmeldeentscheidung hängt an ihm.
 

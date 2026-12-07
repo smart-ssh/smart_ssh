@@ -39,6 +39,7 @@ fn generate() -> String {
     use crate::elevation_events::ElevationAutoDisabledPayload;
     use crate::events::connect_warnings::ConnectWarningsPayload;
     use crate::events::*;
+    use crate::session::SessionCapabilitiesChangedPayload;
     use crate::status::ConnectionStatus;
     use crate::version::BuildType;
     use ssh_manager_core::ai::{ExtensionMedia, ProviderId, ProviderType};
@@ -80,6 +81,7 @@ fn generate() -> String {
         DataChangedPayload,
         ConnectionStatusChangedPayload,
         ChatSessionChangedPayload,
+        SessionCapabilitiesChangedPayload,
         HostKeyKind,
         HostKeyVerificationNeededPayload,
         HostKeyPromptEndReason,
@@ -212,7 +214,9 @@ fn generate() -> String {
         ServerDto,
         ServerId,
         ServerInput,
+        SessionCapabilitiesDto,
         SessionSummaryDto,
+        ShellCapabilityDto,
         StepStatus,
         StoredHostKeyDto,
         SuggestionKind,
@@ -252,6 +256,10 @@ fn event_payloads() -> String {
             "ConnectionStatusChangedPayload",
         ),
         (names::CHAT_SESSION_CHANGED, "ChatSessionChangedPayload"),
+        (
+            names::SESSION_CAPABILITIES_CHANGED,
+            "SessionCapabilitiesChangedPayload",
+        ),
         (
             names::HOST_KEY_VERIFICATION_NEEDED,
             "HostKeyVerificationNeededPayload",

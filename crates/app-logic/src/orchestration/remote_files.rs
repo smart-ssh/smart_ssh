@@ -56,23 +56,45 @@ struct WriteDone {
     sha256_before: Option<String>,
 }
 
-/// Spec 0020, Abschnitt 3: öffnet die SFTP-Session der Session lazy (erst
-/// beim ersten Aufruf) und hält sie danach für die Dauer der Session offen
-/// (`session.sftp` bleibt `Some`, bis die Session selbst endet). Ein
-/// erneuter Aufruf, während bereits eine offene Session vorliegt, ist ein
-/// No-op. `pub(crate)`, nicht privat: der manuelle Dateibrowser (Spec 0020,
-/// Abschnitt 5, `app_shell::commands::sftp_*`) braucht dieselbe Lazy-Open-Logik,
-/// läuft aber komplett außerhalb der KI-Kernschleife dieser Datei.
+/// Spec 0020, Abschnitt 3: öffnet die SFTP-Session, falls noch keine offen
+/// ist (Connect und Reconnect öffnen sie schon vorher), und hält sie danach
+/// für die Dauer der Session offen. Ein Aufruf bei offener Session ist ein
+/// No-op. Öffnet nur über das SFTP-Subsystem, nie über einen Exec-Kanal
+/// (issue #1666; den Exec-Weg öffnen Connect und Reconnect). `pub`: der
+/// manuelle Dateibrowser (Spec 0020, Abschnitt 5, `app_shell::commands::sftp_*`)
+/// braucht dieselbe Öffnen-Logik, läuft aber außerhalb der KI-Kernschleife
+/// dieser Datei.
 pub async fn ensure_sftp_open(session: &Session) -> Result<(), SshError> {
     // Lock hierarchy (docs/architecture.md, "Lock hierarchy of a session"):
     // SFTP channel first, transport second — only `SessionLocks` offers it.
     let mut locks = session.locks();
     let (mut guard, transport) = locks.sftp_then_transport_if_closed().await;
     if let Some(mut transport) = transport {
-        let sftp = transport.open_sftp().await?;
-        // Spec 0085, A3.2: die eine Stelle, die den normalen Kanal befüllt —
-        // und sie nimmt ihn aus dem Transport dieser Sitzung selbst.
+        // Issue #1666: the subsystem only. The exec fallback is opened by the
+        // connect and the reconnect, never from here (this runs for AI file
+        // actions, which must not start a process on the server).
+        let sftp = match crate::sftp_open::open_sftp(
+            &mut *transport,
+            crate::sftp_open::Fallback::SubsystemOnly,
+        )
+        .await
+        {
+            Ok((sftp, _)) => sftp,
+            Err(err) => {
+                session.update_capabilities(|c| {
+                    c.sftp = false;
+                    c.sftp_via_exec = false;
+                });
+                return Err(err);
+            }
+        };
+        // Spec 0085, A3.2: befüllt über `NormalSftpGuard::install`, aus dem
+        // Transport dieser Sitzung selbst.
         guard.install(sftp);
+        session.update_capabilities(|c| {
+            c.sftp = true;
+            c.sftp_via_exec = false;
+        });
     }
     Ok(())
 }

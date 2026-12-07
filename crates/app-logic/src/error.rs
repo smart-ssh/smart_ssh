@@ -157,6 +157,9 @@ impl<T, E: std::fmt::Display> ResultCodeExt<T> for Result<T, E> {
 
 /// Issue #883: a command named a session that is no longer open.
 pub const SESSION_NOT_FOUND: &str = "SESSION_NOT_FOUND";
+/// Issue #1666: the server offers neither a shell nor command execution
+/// nor SFTP for this login; the connect fails.
+pub const SERVER_NO_USABLE_CHANNEL: &str = "SERVER_NO_USABLE_CHANNEL";
 
 /// Spec 0077, 3.1.3: Wandelt einen `RuleWriteError` in einen
 /// `CommandError` und hängt für ein ungültiges Muster den Code
