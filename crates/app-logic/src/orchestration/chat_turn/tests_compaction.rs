@@ -905,7 +905,7 @@ async fn test_summary_request_fences_the_previous_summary() {
         .iter()
         .filter_map(|m| match &m.content {
             MessageContent::Text(t) if t.contains("<conversation_summary>") => {
-                Some((m.role.clone(), t.clone()))
+                Some((m.role, t.clone()))
             }
             _ => None,
         })
