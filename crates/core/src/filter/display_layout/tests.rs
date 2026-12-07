@@ -254,14 +254,8 @@ proptest! {
                 // show. Every other segment, in each comment mode, must be
                 // displayed, and the display may show nothing the engine
                 // does not know.
-                for piece in &from_lines {
-                    prop_assert!(engine.contains(piece), "display piece {piece:?} not in engine");
-                }
-                for seg in top_level_segments(&cmd) {
-                    prop_assert!(
-                        from_lines.contains(&seg),
-                        "top-level segment {seg:?} of {cmd:?} is not displayed: {from_lines:?}"
-                    );
+                if let Err(why) = display_agrees_with_engine(&cmd, &engine, &from_lines) {
+                    prop_assert!(false, "{}", why);
                 }
                 return Ok(());
             }
@@ -270,15 +264,51 @@ proptest! {
     }
 }
 
-/// The top-level segments of `cmd` in each comment mode that lexes, without
-/// the extra views that read a parameter expansion's text as code.
-fn top_level_segments(cmd: &str) -> Vec<String> {
+/// The top-level segments of `cmd`, one list per comment mode that lexes,
+/// without the extra views that read a parameter expansion's text as code.
+fn top_level_segments(cmd: &str) -> Vec<Vec<String>> {
     use crate::filter::shell_lexer::{lex, scan_top_level_segments, CommentMode};
     [CommentMode::Strip, CommentMode::AsCode]
         .into_iter()
         .filter_map(|mode| lex(cmd, mode))
-        .flat_map(|lexed| scan_top_level_segments(&lexed, &lexed.top_level))
+        .map(|lexed| scan_top_level_segments(&lexed, &lexed.top_level))
         .collect()
+}
+
+/// Count-based check for a `${...}` command: the display pieces match
+/// engine segments one to one (nothing shown that the engine lacks or
+/// that is repeated), and in each comment mode every top-level segment
+/// is displayed, once per occurrence.
+fn display_agrees_with_engine(
+    cmd: &str,
+    engine: &[String],
+    from_lines: &[String],
+) -> Result<(), String> {
+    let mut rest = from_lines.to_vec();
+    for seg in engine {
+        if let Some(i) = rest.iter().position(|p| p == seg) {
+            rest.remove(i);
+        }
+    }
+    if !rest.is_empty() {
+        return Err(format!("{cmd:?}: display pieces not in engine: {rest:?}"));
+    }
+    for mode_segments in top_level_segments(cmd) {
+        let mut shown = from_lines.to_vec();
+        for seg in mode_segments {
+            match shown.iter().position(|p| *p == seg) {
+                Some(i) => {
+                    shown.remove(i);
+                }
+                None => {
+                    return Err(format!(
+                        "{cmd:?}: top-level segment {seg:?} is not displayed: {from_lines:?}"
+                    ))
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Splits a displayed line at its top-level `|` / `|&` only.
@@ -380,32 +410,26 @@ fn parameter_expansion_commands_keep_every_top_level_segment() {
         "ls; rm -rf ${d}/x",
         "x=${a:-ls}&&ls",
         "x=${y:-a;b}; ls; a",
+        "x=${a}; rm x; rm x",
     ] {
-        let shown = shown(cmd);
         let engine = split_top_level_segments(cmd).expect("engine splits it");
-        for piece in &shown {
-            assert!(engine.contains(piece), "{cmd:?}: {piece:?} not in engine");
-        }
-        for seg in top_level_segments(cmd) {
-            assert!(
-                shown.contains(&seg),
-                "{cmd:?}: {seg:?} missing from {shown:?}"
-            );
+        if let Err(why) = display_agrees_with_engine(cmd, &engine, &shown(cmd)) {
+            panic!("{why}");
         }
     }
-    // The same commands with a displayed segment dropped are rejected.
-    for (cmd, dropped) in [
-        ("ls; rm -rf ${d}/x", "rm -rf ${d}/x"),
-        ("x=${a:-ls}&&ls", "ls"),
-        ("x=${y:-a;b}; ls; a", "a"),
+    // A display that drops a segment, drops one of two identical segments,
+    // or repeats a piece is rejected.
+    let strs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    for (cmd, display) in [
+        ("ls; rm -rf ${d}/x", strs(&["ls"])),
+        ("x=${a:-ls}&&ls", strs(&["x=${a:-ls}"])),
+        ("x=${a}; rm x; rm x", strs(&["x=${a}", "rm x"])),
+        ("ls;${y:-a;b}", strs(&["ls", "${y:-a;b}", "ls"])),
     ] {
-        let mut shown = shown(cmd);
-        let n = shown.len();
-        shown.retain(|p| p != dropped);
-        assert!(shown.len() < n, "{cmd:?}: {dropped:?} was not displayed");
+        let engine = split_top_level_segments(cmd).expect("engine splits it");
         assert!(
-            top_level_segments(cmd).iter().any(|s| !shown.contains(s)),
-            "{cmd:?}: dropping {dropped:?} went unnoticed"
+            display_agrees_with_engine(cmd, &engine, &display).is_err(),
+            "{cmd:?}: {display:?} was accepted"
         );
     }
 }
