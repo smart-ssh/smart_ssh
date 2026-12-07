@@ -17,9 +17,9 @@ use futures::StreamExt;
 use unicode_normalization::UnicodeNormalization;
 
 use ssh_manager_core::ai::{
-    truncate_for_second_opinion, AiError, AiEvent, AiProvider, AiUsage, ChatMessage,
-    MessageContent, NoExtensionSealer, OutputRedactor, RedactedContext, Role, SessionContext,
-    DEFAULT_SECOND_OPINION_MAX_LEN,
+    truncate_for_second_opinion, truncate_streams_for_second_opinion, AiError, AiEvent, AiProvider,
+    AiUsage, ChatMessage, MessageContent, NoExtensionSealer, OutputRedactor, RedactedContext, Role,
+    SessionContext, DEFAULT_SECOND_OPINION_MAX_LEN,
 };
 use ssh_manager_core::risk::RiskLevel;
 
@@ -36,24 +36,50 @@ const SECOND_OPINION_PROMPT: &str =
 /// Fund C), bevor es in die `history` wandert, und hängt bei Kürzung einen
 /// Hinweis an `system_prompt` an, damit die Zweitmeinung selbst weiß, dass
 /// ihr nur ein Ausschnitt vorliegt.
+/// Content for a second-opinion call, already cut to the cap (Spec 0043, §4).
+pub struct SecondOpinionInput {
+    text: String,
+    truncated: bool,
+}
+
+impl SecondOpinionInput {
+    /// A single text: head and tail are kept when it exceeds the cap.
+    pub fn from_content(content: &str) -> Self {
+        let (text, truncated) =
+            truncate_for_second_opinion(content, DEFAULT_SECOND_OPINION_MAX_LEN);
+        Self { text, truncated }
+    }
+
+    /// Command output: stdout and stderr each get their own share of the cap.
+    pub fn from_command_streams(stdout: &str, stderr: &str) -> Self {
+        let (text, truncated) =
+            truncate_streams_for_second_opinion(stdout, stderr, DEFAULT_SECOND_OPINION_MAX_LEN);
+        Self { text, truncated }
+    }
+
+    /// The text exactly as it will be sent.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 /// Truncated content plus the (possibly extended) system prompt.
-fn build_second_opinion_parts(system_prompt: &str, content: &str) -> (String, String) {
-    let (truncated_content, was_truncated) =
-        truncate_for_second_opinion(content, DEFAULT_SECOND_OPINION_MAX_LEN);
-    let system_context = if was_truncated {
+fn build_second_opinion_parts(system_prompt: &str, input: SecondOpinionInput) -> (String, String) {
+    let system_context = if input.truncated {
         format!(
             "{system_prompt}\n\nHinweis: Der folgende Inhalt wurde auf \
-             {DEFAULT_SECOND_OPINION_MAX_LEN} Bytes gekürzt, weil er das Limit für die \
+             {DEFAULT_SECOND_OPINION_MAX_LEN} Bytes gekürzt (Anfang und Ende bleiben erhalten, \
+             die Lücke ist markiert), weil er das Limit für die \
              Zweitmeinung überschritten hat — er kann unvollständig sein."
         )
     } else {
         system_prompt.to_string()
     };
-    (system_context, truncated_content)
+    (system_context, input.text)
 }
 
-fn build_second_opinion_context(system_prompt: &str, content: &str) -> SessionContext {
-    let (system_context, truncated_content) = build_second_opinion_parts(system_prompt, content);
+fn build_second_opinion_context(system_prompt: &str, input: SecondOpinionInput) -> SessionContext {
+    let (system_context, truncated_content) = build_second_opinion_parts(system_prompt, input);
     SessionContext {
         system_context,
         history: vec![ChatMessage {
@@ -188,7 +214,10 @@ pub async fn fetch_second_opinion_with_usage(
     usage: &mut Option<AiUsage>,
 ) -> SideCallOutcome<RiskLevel> {
     // Issue #833: the one named exception to `RedactedContext::seal`.
-    let (system_context, text) = build_second_opinion_parts(SECOND_OPINION_PROMPT, command_or_path);
+    let (system_context, text) = build_second_opinion_parts(
+        SECOND_OPINION_PROMPT,
+        SecondOpinionInput::from_content(command_or_path),
+    );
     let context = RedactedContext::unredacted_command_for_second_opinion(
         system_context,
         text,
@@ -388,11 +417,28 @@ pub async fn fetch_injection_check_with_usage(
     redactor: &dyn OutputRedactor,
     usage: &mut Option<AiUsage>,
 ) -> SideCallOutcome<bool> {
+    fetch_injection_check_for_input_with_usage(
+        provider,
+        SecondOpinionInput::from_content(content),
+        redactor,
+        usage,
+    )
+    .await
+}
+
+/// Like [`fetch_injection_check_with_usage`] for input that was cut already
+/// (command output with a share of the cap per stream).
+pub async fn fetch_injection_check_for_input_with_usage(
+    provider: &dyn AiProvider,
+    input: SecondOpinionInput,
+    redactor: &dyn OutputRedactor,
+    usage: &mut Option<AiUsage>,
+) -> SideCallOutcome<bool> {
     // Issue #833: the content is already redacted by the caller; sealing it
     // again is idempotent and makes the request go through the same entry
     // point as every other one.
     let Ok(context) = RedactedContext::seal(
-        build_second_opinion_context(INJECTION_CHECK_PROMPT, content),
+        build_second_opinion_context(INJECTION_CHECK_PROMPT, input),
         ssh_manager_core::ai::RequestMeta::new(
             ssh_manager_core::ai::AiRequestPurpose::InjectionCheck,
             None,

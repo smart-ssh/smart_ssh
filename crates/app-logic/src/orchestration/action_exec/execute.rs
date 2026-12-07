@@ -422,10 +422,11 @@ impl CommandReport<'_> {
                 truncated: redacted.truncated,
             },
         );
-        let combined_output = format!(
-            "{}\n{}",
-            String::from_utf8_lossy(&redacted.stdout),
-            String::from_utf8_lossy(&redacted.stderr)
+        // stdout and stderr each keep their own share of the check's cap, so a
+        // large stdout never hides stderr from the injection check.
+        let check_input = crate::second_opinion::SecondOpinionInput::from_command_streams(
+            &String::from_utf8_lossy(&redacted.stdout),
+            &String::from_utf8_lossy(&redacted.stderr),
         );
         push_history_scoped(
             session,
@@ -449,12 +450,12 @@ impl CommandReport<'_> {
             .safety
             .untrusted_content_ingested
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        check_for_injected_instructions(
+        check_input_for_injected_instructions(
             session,
             self.session_id,
             self.emitter,
             self.action_id,
-            &combined_output,
+            check_input,
             "command_output",
         )
         .await;
