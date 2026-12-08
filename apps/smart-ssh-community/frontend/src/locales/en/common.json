@@ -730,7 +730,12 @@
     "copyConfigFailed": "Could not copy the configuration.",
     "tokenReveal": "Show token",
     "tokenHide": "Hide token",
-    "copyConfigNote": "Copies the complete configuration with the real token, even while it is hidden."
+    "copyConfigNote": "Copies the complete configuration with the real token, even while it is hidden.",
+    "startFailedPortInUse": "The MCP server could not start: its port is used by another program. That program may try to capture the token your MCP clients send. Close it, then switch the server off and on again.",
+    "startFailed": "The MCP server could not start.",
+    "tokenRenewedAfterFailure": "The token was renewed and is renewed again when the server starts, so a captured copy is useless. Enter the token in your MCP clients only once the server runs.",
+    "tokenNotRenewedAfterFailure": "The token could not be renewed, so the server stays off. Switch it off and on again to try again.",
+    "tokenShownWhileRunning": "The token and the client configuration appear once the server runs."
   },
   "firstRunNotice": {
     "title": "Before you start",
@@ -1646,6 +1651,7 @@
     "summaryInterrupted_other": "{{count}} interrupted",
     "summaryFailed_one": "{{count}} failed",
     "summaryFailed_other": "{{count}} failed",
-    "remaining": "{{time}} left"
+    "remaining": "{{time}} left",
+    "mcpServerTitle": "MCP server"
   }
 }
