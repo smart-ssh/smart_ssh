@@ -174,7 +174,9 @@ pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<std::path::Path
     Ok(resolved)
 }
 
-/// Applies [`ancestor_verdict`] to one directory on the chain of `what`.
+/// Applies [`ancestor_verdict`] to one directory on the chain of `what`; on
+/// Linux it also refuses a write entry in the directory's ACL (not for sticky
+/// directories, which are accepted by mode).
 #[cfg(unix)]
 fn check_ancestor_dir(dir: &Path, what: &str) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;

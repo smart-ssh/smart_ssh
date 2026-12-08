@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted · Issue: #1749 · Follow-up of #1717 (PR #1734) · Spec 0115
+Accepted · Issues: #1749, #1805 · Follow-up of #1717 (PR #1734) · Spec 0115
 
 ## Context
 
-A data directory override (and the pointer file that names it) holds everything of an instance: database, host keys, settings, key wrapping file. It only takes effect when other local accounts cannot place or change it. The trust check in `crates/persistence-sqlite/src/data_dir_trust.rs` refuses an override that others can modify, and never falls back to another directory. Four choices the spec leaves open were made on purpose and are recorded here.
+A data directory override (and the pointer file that names it) holds everything of an instance: database, host keys, settings, key wrapping file. It only takes effect when other local accounts cannot place or change it. The trust check in `crates/persistence-sqlite/src/data_dir_trust.rs` refuses an override that others can modify, and never falls back to another directory. Five choices the spec leaves open were made on purpose and are recorded here.
 
 ## Decision
 
@@ -52,5 +52,5 @@ The Linux check reads only `system.posix_acl_access` and refuses any named user 
 
 ## Consequences
 
-- Each of the four decisions is justified by "no weaker than what the same principal can do anyway" or errs on the strict side. This does not make the whole check strict: Spec 0115 §4.1 documents known limits (a group-writable directory is accepted on Unix; on Windows only the broad groups listed in Spec 0115 §4.1 are checked).
-- Changing any of these four points loosens or changes the trust boundary and needs a new ADR that supersedes this one.
+- Decisions 1–4 are justified by "no weaker than what the same principal can do anyway" or err on the strict side; decision 5 records what the Linux ACL check covers and what it leaves out. This does not make the whole check strict: Spec 0115 §4.1 documents known limits (a group-writable directory is accepted on Unix; on Windows only the broad groups listed in Spec 0115 §4.1 are checked).
+- Changing any of these five points loosens or changes the trust boundary and needs a new ADR that supersedes this one.

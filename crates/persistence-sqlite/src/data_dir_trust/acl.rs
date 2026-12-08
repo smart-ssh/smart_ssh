@@ -73,7 +73,8 @@ pub(crate) fn acl_verdict(value: &[u8]) -> Result<(), &'static str> {
 /// Reads the access ACL attribute through `read` (a `getxattr` flavour that
 /// fills the buffer and returns its length or the OS error). `Ok(None)`: no
 /// ACL (`ENODATA`), or no extended attribute support (`ENOTSUP`). A buffer
-/// that is too small (`ERANGE`) is grown; any other error refuses.
+/// that is too small (`ERANGE`) is grown (x8) while it is below 1 MiB; once that is reached, and on any
+/// other error, it refuses.
 #[cfg(target_os = "linux")]
 pub(crate) fn read_acl(
     what: &str,
