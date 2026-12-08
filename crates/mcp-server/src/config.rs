@@ -119,6 +119,54 @@ pub async fn serve(
     serve_with_limits(config, ListenerLimits::default(), backend, token).await
 }
 
+/// Binds the listener. On Windows with `SO_EXCLUSIVEADDRUSE`, as Microsoft
+/// requires of every server ("Using SO_REUSEADDR and SO_EXCLUSIVEADDRUSE"):
+/// no other socket can then share the port (Spec 0028, §11).
+#[cfg(windows)]
+async fn bind_listener(addr: std::net::SocketAddr) -> std::io::Result<TcpListener> {
+    let socket = if addr.is_ipv4() {
+        tokio::net::TcpSocket::new_v4()?
+    } else {
+        tokio::net::TcpSocket::new_v6()?
+    };
+    exclusive_address_use(&socket)?;
+    socket.bind(addr)?;
+    socket.listen(1024)
+}
+
+#[cfg(not(windows))]
+async fn bind_listener(addr: std::net::SocketAddr) -> std::io::Result<TcpListener> {
+    TcpListener::bind(addr).await
+}
+
+#[cfg(windows)]
+fn exclusive_address_use(socket: &tokio::net::TcpSocket) -> std::io::Result<()> {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{setsockopt, SOL_SOCKET, SO_EXCLUSIVEADDRUSE};
+    let enable: i32 = 1;
+    // SAFETY: the socket handle is valid while `socket` is borrowed, and
+    // `optval` points to an `i32` that lives for the call, with its size as
+    // `optlen`.
+    #[expect(
+        unsafe_code,
+        reason = "setsockopt(2) on a socket this function borrows"
+    )]
+    let result = unsafe {
+        setsockopt(
+            socket.as_raw_socket() as usize,
+            SOL_SOCKET,
+            SO_EXCLUSIVEADDRUSE,
+            std::ptr::from_ref(&enable).cast(),
+            std::mem::size_of::<i32>() as i32,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
 /// Like [`serve`], with explicit connection limits.
 pub async fn serve_with_limits(
     config: McpServerConfig,
@@ -126,7 +174,7 @@ pub async fn serve_with_limits(
     backend: Arc<dyn McpBackend>,
     token: SharedToken,
 ) -> std::io::Result<McpServerHandle> {
-    let listener = TcpListener::bind(config.bind_addr).await?;
+    let listener = bind_listener(config.bind_addr).await?;
     let local_addr = listener.local_addr()?;
 
     let cancellation = CancellationToken::new();
@@ -254,5 +302,34 @@ fn warn_limit_reached(last_warn: &mut Option<tokio::time::Instant>, max_connecti
             max_connections,
             "mcp connection limit reached"
         );
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_bind_tests {
+    use windows_sys::Win32::Networking::WinSock::{getsockopt, SOL_SOCKET, SO_EXCLUSIVEADDRUSE};
+
+    /// Spec 0028, §11: the listener socket has `SO_EXCLUSIVEADDRUSE` set
+    /// before it binds.
+    #[tokio::test]
+    async fn test_listener_sets_exclusive_address_use() {
+        use std::os::windows::io::AsRawSocket;
+        let listener = super::bind_listener("127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let mut value: i32 = 0;
+        let mut len = std::mem::size_of::<i32>() as i32;
+        #[expect(unsafe_code, reason = "getsockopt(2) on the test's own listener")]
+        let result = unsafe {
+            getsockopt(
+                listener.as_raw_socket() as usize,
+                SOL_SOCKET,
+                SO_EXCLUSIVEADDRUSE,
+                std::ptr::from_mut(&mut value).cast(),
+                &mut len,
+            )
+        };
+        assert_eq!(result, 0);
+        assert_ne!(value, 0, "SO_EXCLUSIVEADDRUSE is set");
     }
 }
