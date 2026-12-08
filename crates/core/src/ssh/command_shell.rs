@@ -1,0 +1,117 @@
+//! The shell that reads the commands sent over a transport. The command
+//! filter reads a command as a POSIX shell does; another shell (zsh, fish,
+//! csh, `cmd.exe`, PowerShell) can read the same text differently, so on
+//! such a target no command runs without confirmation.
+
+use super::types::CommandOutput;
+
+/// Shells whose reading of a command the filter follows.
+const POSIX_SHELLS: &[&str] = &["sh", "bash", "dash", "ksh", "ash", "mksh", "posh"];
+
+/// Marker in front of the shell name in the probe output.
+const PROBE_MARKER: &str = "shell:";
+
+/// Run once at connect, outside the filter: prints the marker and the name
+/// the account's shell runs as. Other shells print something else or fail.
+pub const SHELL_PROBE: &str = "echo \"shell:$0\"";
+
+/// The shell a transport runs commands with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandShell {
+    /// sh, bash, dash, ksh, ash (also BusyBox), mksh or posh.
+    Posix,
+    /// Any other shell, or one that could not be determined.
+    Other,
+}
+
+impl CommandShell {
+    /// Reads the output of [`SHELL_PROBE`]. Anything but a successful run
+    /// whose last marker line names a POSIX shell is [`CommandShell::Other`].
+    /// Lines before it (a login script printing text) are ignored.
+    pub fn from_probe(output: &CommandOutput) -> Self {
+        if output.exit_code != Some(0) {
+            return Self::Other;
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let name = stdout
+            .lines()
+            .filter_map(|line| line.trim_end().strip_prefix(PROBE_MARKER))
+            .next_back()
+            .map(|path| path.rsplit('/').next().unwrap_or_default())
+            .map(|name| name.strip_prefix('-').unwrap_or(name));
+        match name {
+            Some(name) if POSIX_SHELLS.contains(&name) => Self::Posix,
+            _ => Self::Other,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn output(stdout: &str, exit_code: Option<i32>) -> CommandOutput {
+        CommandOutput {
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: Vec::new(),
+            exit_code,
+            truncated: false,
+        }
+    }
+
+    #[test]
+    fn posix_shells_are_recognised() {
+        for stdout in [
+            "shell:sh\n",
+            "shell:bash\n",
+            "shell:-bash\n",
+            "shell:/bin/dash\n",
+            "shell:/usr/bin/ksh\r\n",
+            "shell:ash\n",
+            "shell:/bin/ash\n",
+            "shell:mksh\n",
+            "shell:posh\n",
+            "welcome\nshell:bash\n",
+        ] {
+            assert_eq!(
+                CommandShell::from_probe(&output(stdout, Some(0))),
+                CommandShell::Posix,
+                "{stdout:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_or_unknown_shells_are_not_posix() {
+        for stdout in [
+            "shell:zsh\n",
+            "shell:-zsh\n",
+            "shell:fish\n",
+            "shell:tcsh\n",
+            "shell:csh\n",
+            "shell:rbash\n",
+            "shell:busybox\n",
+            "shell:ksh93\n",
+            "shell:\n",
+            // cmd.exe keeps the quotes and the `$0`.
+            "\"shell:$0\"\r\n",
+            "bash\n",
+            "",
+            "shell:bash extra\n",
+        ] {
+            assert_eq!(
+                CommandShell::from_probe(&output(stdout, Some(0))),
+                CommandShell::Other,
+                "{stdout:?}"
+            );
+        }
+        assert_eq!(
+            CommandShell::from_probe(&output("shell:bash\n", Some(1))),
+            CommandShell::Other
+        );
+        assert_eq!(
+            CommandShell::from_probe(&output("shell:bash\n", None)),
+            CommandShell::Other
+        );
+    }
+}

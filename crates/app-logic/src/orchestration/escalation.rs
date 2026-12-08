@@ -44,6 +44,9 @@ pub(crate) struct EscalationFacts {
     /// current server tags were read, so the rules ran on the tags frozen at
     /// connect time (issue #843).
     pub server_tags_unavailable: bool,
+    /// The action is a command and the session's shell is not one whose
+    /// reading of it the filter follows (`CommandShell::Other`).
+    pub shell_not_posix: bool,
 }
 
 /// Result of [`escalate`].
@@ -60,6 +63,7 @@ pub(crate) struct Escalation {
 
 const INJECTION_CODE: &str = "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM";
 pub(crate) const SERVER_TAGS_UNAVAILABLE_CODE: &str = "FILTER_SERVER_TAGS_UNAVAILABLE";
+pub(crate) const SHELL_NOT_POSIX_CODE: &str = "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM";
 const NOT_ASSESSABLE_CODE: &str = "FILTER_COMMAND_NOT_ASSESSABLE_REQUIRES_CONFIRM";
 
 fn with_reason(text: String, reason: Option<&str>) -> String {
@@ -244,6 +248,18 @@ pub(crate) fn escalate(engine: Decision, facts: &EscalationFacts) -> Escalation 
             SERVER_TAGS_UNAVAILABLE_CODE,
         );
     }
+    // 12. The server's shell may read the command differently than the
+    // filter, which reads it as a POSIX shell does.
+    if auto(&out) && facts.shell_not_posix {
+        apply(
+            &mut out,
+            "Die Shell des Servers ist keine POSIX-Shell (sh, bash, dash, ksh, ash, mksh, \
+             posh) oder unbekannt und liest Kommandos womöglich anders als der Filter – \
+             erfordert Bestätigung"
+                .to_string(),
+            SHELL_NOT_POSIX_CODE,
+        );
+    }
     out
 }
 
@@ -263,7 +279,7 @@ mod tests {
     fn facts() -> impl Strategy<Value = EscalationFacts> {
         (
             (finding(), finding(), proptest::option::of("[a-z ]{0,8}")),
-            proptest::array::uniform8(any::<bool>()),
+            proptest::array::uniform9(any::<bool>()),
             proptest::option::of("[a-z ]{0,8}"),
         )
             .prop_map(|((secret, sftp, red), b, inj_reason)| EscalationFacts {
@@ -279,6 +295,7 @@ mod tests {
                 transform_marks_text: b[5],
                 earlier_rejection: b[6],
                 server_tags_unavailable: b[7],
+                shell_not_posix: b[8],
             })
     }
 
@@ -341,6 +358,30 @@ mod tests {
         assert_eq!(c("A").stricter(d("B")), d("B"));
         assert_eq!(d("A").stricter(c("B")), d("A"));
         assert_eq!(d("A").stricter(d("B")), d("A"));
+    }
+
+    /// A shell the filter does not follow turns `AutoExec` into `Confirm`;
+    /// an earlier step's code wins, a `Deny` stays.
+    #[test]
+    fn shell_not_posix_requires_confirmation() {
+        let shell = EscalationFacts {
+            shell_not_posix: true,
+            ..Default::default()
+        };
+        let out = escalate(Decision::AutoExec, &shell);
+        assert_eq!(out.code, Some(SHELL_NOT_POSIX_CODE));
+        assert!(matches!(out.decision, Decision::Confirm { .. }));
+        let with_mcp = EscalationFacts {
+            mcp_origin: true,
+            ..shell.clone()
+        };
+        let out = escalate(Decision::AutoExec, &with_mcp);
+        assert_eq!(out.code, Some("FILTER_MCP_ORIGIN_REQUIRES_CONFIRM"));
+        let deny = Decision::Deny {
+            reason: "x".into(),
+            code: "X".into(),
+        };
+        assert_eq!(escalate(deny.clone(), &shell).decision, deny);
     }
 
     /// A one-shot flag is consumed only by its own step: an earlier step
