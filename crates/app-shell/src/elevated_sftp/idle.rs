@@ -26,6 +26,9 @@ use app_logic::state::SessionId;
 pub(crate) const IDLE_TIMEOUT_KEY: &str = "elevatedIdleTimeoutMinutes";
 /// Default (and fallback for a missing or invalid stored value).
 pub(crate) const DEFAULT_IDLE_MINUTES: u32 = 15;
+/// The shortest allowed timeout: what applies when the stored value cannot be
+/// read, so a read error never keeps elevated rights longer than any setting.
+pub(crate) const SHORTEST_IDLE_MINUTES: u32 = 5;
 /// The stored value for "never".
 pub(crate) const NEVER: u32 = 0;
 const ALLOWED_MINUTES: [u32; 5] = [5, 15, 30, 60, NEVER];
@@ -192,13 +195,14 @@ impl IdleTimer {
     }
 }
 
-/// Reads the stored idle timeout (minutes, `0` = never).
+/// Reads the stored idle timeout (minutes, `0` = never). A read error gives
+/// [`SHORTEST_IDLE_MINUTES`], never a longer value than the user may have set.
 pub(crate) fn read_stored<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u32 {
     match crate::security_settings::get(app, IDLE_TIMEOUT_KEY) {
         Ok(value) => from_stored(value),
         Err(err) => {
-            tracing::warn!(error = %err.message, "elevated idle timeout unreadable; using the default");
-            DEFAULT_IDLE_MINUTES
+            tracing::warn!(error = %err.message, "elevated idle timeout unreadable; using the shortest timeout");
+            SHORTEST_IDLE_MINUTES
         }
     }
 }
@@ -234,7 +238,8 @@ pub(crate) async fn write_timeout<R: tauri::Runtime>(
     Ok(())
 }
 
-/// Applies the stored value once the store plugin exists (after unlocking).
+/// Applies the stored value once the database is open and the settings move
+/// is done (after unlocking).
 pub(crate) fn reload_stored<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     use tauri::Manager;
     let registry = app.state::<super::ElevatedSftpRegistry>();
