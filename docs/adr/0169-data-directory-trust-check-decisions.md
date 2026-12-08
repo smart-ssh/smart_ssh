@@ -42,6 +42,14 @@ The reasons carried by `DataDirError` are plain English text, not translation ke
 - Consequence: a refusal shows an English reason inside a localised dialog. Refusals are not logged, because the data directory is resolved before logging is initialised.
 - Rejected: stable codes with English and German texts in `data_dir_error_messages`, so the reason could be localised in the UI layer. It would need a code set kept in sync with the check; it can be done later without changing the decisions above.
 
+### 5. Linux ACL check: what it covers (issue #1805)
+
+The Linux check reads only `system.posix_acl_access` and refuses any named user or group entry with effective write permission, including one that names the current user or root.
+
+- Not evaluated: default ACLs (they only shape files created later), non-POSIX (NFSv4) ACLs, and sticky ancestors (accepted by mode regardless of who may write, so their ACL is skipped too). macOS extended ACLs are not evaluated either.
+- Fail closed: `ENODATA` and `ENOTSUP` mean "no ACL"; any other read error (`EIO`, `EACCES`, …) and an unparsable value refuse, naming the object.
+- Rejected: exempting entries that name the current user or root. It needs a name lookup that can fail, and the entry is easily replaced by a plain mode bit if it is wanted.
+
 ## Consequences
 
 - Each of the four decisions is justified by "no weaker than what the same principal can do anyway" or errs on the strict side. This does not make the whole check strict: Spec 0115 §4.1 documents known limits (a group-writable directory is accepted on Unix; on Windows only the broad groups listed in Spec 0115 §4.1 are checked).

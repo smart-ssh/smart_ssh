@@ -186,8 +186,10 @@ pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<std::path::Path
         .map_err(|why| format!("the parent directory {} of {what} {why}", dir.display()))?;
         // A sticky directory is accepted by mode regardless of who may write.
         if !sticky(meta.mode()) {
-            acl::check_path_acl(dir, &format!("the parent directory {}", dir.display()))
-                .map_err(|why| format!("{why} (on the way to {what})"))?;
+            acl::check_path_acl(
+                dir,
+                &format!("the parent directory {} of {what}", dir.display()),
+            )?;
         }
     }
     Ok(resolved)

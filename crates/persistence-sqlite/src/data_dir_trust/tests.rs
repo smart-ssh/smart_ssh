@@ -389,6 +389,40 @@ mod unix {
 
     #[cfg(target_os = "linux")]
     #[test]
+    fn test_read_acl_maps_errors_fail_closed() {
+        use crate::data_dir_trust::acl::read_acl;
+        let fail = |errno: i32| {
+            move |_: *mut libc::c_void, _: usize| Err(std::io::Error::from_raw_os_error(errno))
+        };
+        // No ACL / no xattr support: judged by owner and mode alone.
+        assert_eq!(read_acl("x", fail(libc::ENODATA)), Ok(None));
+        assert_eq!(read_acl("x", fail(libc::ENOTSUP)), Ok(None));
+        // Any other failure refuses and names the object.
+        for errno in [libc::EIO, libc::EACCES] {
+            let msg = read_acl("the data directory /d", fail(errno)).unwrap_err();
+            assert!(msg.contains("the data directory /d"), "{msg}");
+            assert!(msg.contains("cannot read the ACL"), "{msg}");
+        }
+        // A buffer that is too small grows until the value fits.
+        let value = vec![7u8; 1000];
+        let got = read_acl("x", |buf, len| {
+            if len < value.len() {
+                return Err(std::io::Error::from_raw_os_error(libc::ERANGE));
+            }
+            // SAFETY: `buf` points to `len >= value.len()` writable bytes.
+            #[allow(unsafe_code)]
+            unsafe {
+                std::ptr::copy_nonoverlapping(value.as_ptr(), buf.cast::<u8>(), value.len());
+            }
+            Ok(value.len())
+        });
+        assert_eq!(got, Ok(Some(value)));
+        // A permanently too-small buffer does not grow without bound.
+        assert!(read_acl("x", fail(libc::ERANGE)).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
     fn test_acl_verdict_refuses_malformed_value() {
         use crate::data_dir_trust::acl::acl_verdict;
         assert!(acl_verdict(&[]).is_err());

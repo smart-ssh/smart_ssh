@@ -1,13 +1,16 @@
 //! POSIX ACL check for the data directory chain (Linux only, issue #1805).
 //!
-//! Owner and mode bits do not show a POSIX ACL that grants another user write
-//! access (`setfacl -m u:other:rwx`). The access ACL is read from the
-//! `system.posix_acl_access` extended attribute; a named user or group entry
-//! with effective write permission is refused. Only additional refusals: an
+//! Owner and mode bits do not show a POSIX ACL that grants a named user or
+//! group write access (`setfacl -m u:other:rwx`). The access ACL is read from
+//! the `system.posix_acl_access` extended attribute; any named user or group
+//! entry with effective write permission is refused (also one naming the
+//! current user or root: the entry is not judged by who it names). Only additional refusals: an
 //! object without that attribute, or on a filesystem without extended
 //! attributes, is judged by owner and mode alone, as before. Any other read
 //! failure, and an attribute that cannot be parsed, refuses (fail closed).
-//! macOS extended ACLs are not evaluated.
+//! Not evaluated: default ACLs (they only shape future files), non-POSIX
+//! (NFSv4) ACLs, macOS extended ACLs. Sticky ancestors are skipped by the
+//! caller. See ADR 0169.
 
 #[cfg(target_os = "linux")]
 use std::path::Path;
@@ -15,7 +18,7 @@ use std::path::Path;
 /// Suffix of the refusal reason; the caller prepends the folder or file.
 #[cfg(target_os = "linux")]
 pub(crate) const REASON_ACL_WRITE: &str =
-    "has an ACL entry that lets another user modify it (ACL not allowed)";
+    "has a named ACL entry that grants write access (ACL not allowed)";
 
 #[cfg(target_os = "linux")]
 const XATTR_NAME: &std::ffi::CStr = c"system.posix_acl_access";
@@ -68,21 +71,23 @@ pub(crate) fn acl_verdict(value: &[u8]) -> Result<(), &'static str> {
 }
 
 /// Reads the access ACL attribute through `read` (a `getxattr` flavour that
-/// fills the buffer and returns its length or -1). `Ok(None)`: no ACL, or no
-/// extended attribute support.
+/// fills the buffer and returns its length or the OS error). `Ok(None)`: no
+/// ACL (`ENODATA`), or no extended attribute support (`ENOTSUP`). A buffer
+/// that is too small (`ERANGE`) is grown; any other error refuses.
 #[cfg(target_os = "linux")]
-fn read_acl(
+pub(crate) fn read_acl(
     what: &str,
-    read: impl Fn(*mut libc::c_void, usize) -> isize,
+    read: impl Fn(*mut libc::c_void, usize) -> std::io::Result<usize>,
 ) -> Result<Option<Vec<u8>>, String> {
     let mut buf = vec![0u8; 256];
     loop {
-        let n = read(buf.as_mut_ptr().cast(), buf.len());
-        if n >= 0 {
-            buf.truncate(n as usize);
-            return Ok(Some(buf));
-        }
-        let err = std::io::Error::last_os_error();
+        let err = match read(buf.as_mut_ptr().cast(), buf.len()) {
+            Ok(n) => {
+                buf.truncate(n);
+                return Ok(Some(buf));
+            }
+            Err(err) => err,
+        };
         match err.raw_os_error() {
             Some(libc::ENODATA | libc::ENOTSUP) => return Ok(None),
             Some(libc::ERANGE) if buf.len() < (1 << 20) => buf.resize(buf.len() * 8, 0),
@@ -91,8 +96,15 @@ fn read_acl(
     }
 }
 
+/// Turns a `getxattr` return value into a length or the OS error (read right
+/// after the call, before anything else can change `errno`).
+#[cfg(target_os = "linux")]
+fn xattr_result(n: isize) -> std::io::Result<usize> {
+    usize::try_from(n).map_err(|_| std::io::Error::last_os_error())
+}
+
 /// Refuses `path` (a link is not followed) when it carries an ACL that grants
-/// another user write access. `what` names it in the reason.
+/// a named write entry. `what` names it in the reason.
 #[cfg(target_os = "linux")]
 pub(crate) fn check_path_acl(path: &Path, what: &str) -> Result<(), String> {
     use std::os::unix::ffi::OsStrExt;
@@ -101,8 +113,10 @@ pub(crate) fn check_path_acl(path: &Path, what: &str) -> Result<(), String> {
     // SAFETY: `c_path` and `XATTR_NAME` are NUL-terminated and outlive the
     // call; the buffer pointer and length come from a live `Vec`.
     #[expect(unsafe_code, reason = "lgetxattr(2) has no safe wrapper in std")]
-    let value = read_acl(what, |buf, len| unsafe {
-        libc::lgetxattr(c_path.as_ptr(), XATTR_NAME.as_ptr(), buf, len)
+    let value = read_acl(what, |buf, len| {
+        // SAFETY: see above; the closure is only called while `c_path` lives.
+        let n = unsafe { libc::lgetxattr(c_path.as_ptr(), XATTR_NAME.as_ptr(), buf, len) };
+        xattr_result(n)
     })?;
     judge(value, what)
 }
@@ -114,8 +128,10 @@ pub(crate) fn check_file_acl(file: &std::fs::File, what: &str) -> Result<(), Str
     let fd = file.as_raw_fd();
     // SAFETY: `fd` is open for the duration of the call; buffer as above.
     #[expect(unsafe_code, reason = "fgetxattr(2) has no safe wrapper in std")]
-    let value = read_acl(what, |buf, len| unsafe {
-        libc::fgetxattr(fd, XATTR_NAME.as_ptr(), buf, len)
+    let value = read_acl(what, |buf, len| {
+        // SAFETY: see above; `fd` stays open while `file` is borrowed.
+        let n = unsafe { libc::fgetxattr(fd, XATTR_NAME.as_ptr(), buf, len) };
+        xattr_result(n)
     })?;
     judge(value, what)
 }
