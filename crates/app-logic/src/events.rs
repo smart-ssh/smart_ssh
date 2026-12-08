@@ -42,12 +42,12 @@ fn emit<T: Serialize>(emitter: &dyn EventEmitter, event: &str, payload: &T) {
 }
 
 pub use crate::status::ConnectionStatus;
-pub mod connect_warnings;
 mod chat_error_details;
+pub mod connect_warnings;
 mod host_key;
+pub use chat_error_details::ChatErrorDetails;
 #[cfg(feature = "ts-export")]
 pub(crate) use host_key::HostKeyVerificationNeededPayload;
-pub use chat_error_details::ChatErrorDetails;
 pub use host_key::{emit_host_key_verification_needed, HostKeyKind};
 
 #[derive(Debug, Clone, Serialize)]
