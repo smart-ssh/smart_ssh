@@ -70,3 +70,99 @@ fn test_session_only_events_payload_shape() {
         assert_eq!(e.1, serde_json::json!({"sessionId": sid.to_string()}));
     }
 }
+
+/// Issue #1816: wire format of `PreviousFile` — one tagged object per state,
+/// `null` for a new file or an action without a target file.
+#[test]
+fn test_previous_file_wire_format_per_variant() {
+    let text = PreviousFile::Text {
+        content: "alt".into(),
+    };
+    let binary = PreviousFile::Binary { size: 42 };
+    assert_eq!(
+        serde_json::to_value(&text).unwrap(),
+        serde_json::json!({"kind": "text", "content": "alt"})
+    );
+    assert_eq!(
+        serde_json::to_value(&binary).unwrap(),
+        serde_json::json!({"kind": "binary", "size": 42})
+    );
+    assert_eq!(
+        serde_json::to_value(PreviousFile::TooLarge).unwrap(),
+        serde_json::json!({"kind": "tooLarge"})
+    );
+    assert_eq!(
+        serde_json::to_value(None::<PreviousFile>).unwrap(),
+        serde_json::json!(null)
+    );
+}
+
+/// Issue #1816: wire format of the transfer end states and progress kinds.
+#[test]
+fn test_sftp_transfer_end_and_progress_wire_format() {
+    let emitter = TestEmitter::default();
+    let (sid, tid) = (Uuid::new_v4(), Uuid::new_v4());
+    emit_sftp_transfer_finished(&emitter, sid, tid, SftpTransferEnd::Finished);
+    emit_sftp_transfer_finished(
+        &emitter,
+        sid,
+        tid,
+        SftpTransferEnd::Cancelled {
+            incomplete_remote_path: Some("/t/up.bin".into()),
+        },
+    );
+    emit_sftp_transfer_finished(
+        &emitter,
+        sid,
+        tid,
+        SftpTransferEnd::Stopped {
+            incomplete_remote_path: None,
+        },
+    );
+    emit_sftp_entries_finished(
+        &emitter,
+        sid,
+        tid,
+        SftpTransferEnd::Failed {
+            error: "boom".into(),
+        },
+        7,
+    );
+    emit_sftp_transfer_progress(&emitter, sid, tid, 10, Some(20), None);
+    emit_sftp_entries_progress(&emitter, sid, tid, 3, None);
+    let events = lock_tolerating_poison(&emitter.events);
+    let ids = serde_json::json!({"sessionId": sid.to_string(), "transferId": tid.to_string()});
+    let with = |extra: serde_json::Value| {
+        let mut v = ids.clone();
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        v
+    };
+    assert_eq!(
+        events[0].1,
+        with(serde_json::json!({"end": {"state": "finished"}}))
+    );
+    assert_eq!(
+        events[1].1,
+        with(
+            serde_json::json!({"end": {"state": "cancelled", "incompleteRemotePath": "/t/up.bin"}})
+        )
+    );
+    assert_eq!(
+        events[2].1,
+        with(serde_json::json!({"end": {"state": "stopped"}}))
+    );
+    assert_eq!(
+        events[3].1,
+        with(serde_json::json!({"end": {"state": "failed", "error": "boom"}, "entriesDone": 7}))
+    );
+    assert_eq!(
+        events[4].1,
+        with(serde_json::json!({"progress": {"kind": "bytes", "bytesDone": 10, "totalBytes": 20}}))
+    );
+    assert_eq!(
+        events[5].1,
+        with(serde_json::json!({"progress": {"kind": "entries", "done": 3, "total": null}}))
+    );
+}
