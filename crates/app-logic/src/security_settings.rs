@@ -124,7 +124,11 @@ pub async fn migrate_security_settings(
             .cloned()
             .collect();
         if !missing.is_empty() {
-            db.import_settings(&missing).await.map_err(|e| {
+            let writes: Vec<(&str, Value)> = missing
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.clone()))
+                .collect();
+            db.set_settings(&writes).await.map_err(|e| {
                 format!("security settings could not be written to the database: {e}")
             })?;
             let stored = db
@@ -228,7 +232,7 @@ mod tests {
         migrate_security_settings(&db, &FakeFile::new(&[]))
             .await
             .unwrap();
-        db.set_setting("redRiskAlwaysConfirm", &json!(true))
+        db.set_settings(&[("redRiskAlwaysConfirm", json!(true))])
             .await
             .unwrap();
         let file = FakeFile::new(&[("redRiskAlwaysConfirm", json!(false))]);
@@ -286,7 +290,7 @@ mod tests {
     async fn test_1719_retry_keeps_a_value_the_database_already_has() {
         let dir = tempfile::tempdir().unwrap();
         let db = db(dir.path()).await;
-        db.set_setting("redRiskAlwaysConfirm", &json!(true))
+        db.set_settings(&[("redRiskAlwaysConfirm", json!(true))])
             .await
             .unwrap();
         let file = FakeFile::new(&[

@@ -1864,7 +1864,7 @@ async fn host_key_edit_before_apply_conflicts() {
 
 async fn sqlx_set_setting(f: &Fixture, key: &str, json: &str) {
     f.db.security_store(tokio::runtime::Handle::current())
-        .set_setting(key, &serde_json::from_str(json).unwrap())
+        .set_settings(&[(key, serde_json::from_str(json).unwrap())])
         .await
         .unwrap();
 }

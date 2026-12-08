@@ -64,12 +64,8 @@ pub(crate) async fn set_all<R: Runtime>(
     settings: &[(&str, Value)],
 ) -> CommandResult<()> {
     debug_assert!(settings.iter().all(|(key, _)| is_moved_key(key)));
-    let entries: Vec<(String, Value)> = settings
-        .iter()
-        .map(|(key, value)| (key.to_string(), value.clone()))
-        .collect();
     moved_store(app)?
-        .import_settings(&entries)
+        .set_settings(settings)
         .await
         .or_code(FAILED)
 }
@@ -262,7 +258,7 @@ mod tests {
         // cleanup runs) and is cleaned.
         store(&handle)
             .unwrap()
-            .set_setting_blocking("redRiskAlwaysConfirm", &json!(true))
+            .set_settings_blocking(&[("redRiskAlwaysConfirm", json!(true))])
             .unwrap();
         handle
             .store(crate::settings_store::settings_store_file())

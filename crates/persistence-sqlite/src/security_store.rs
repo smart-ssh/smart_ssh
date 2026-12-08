@@ -43,11 +43,6 @@ impl SqliteSecurityStore {
         Self { pool, handle }
     }
 
-    /// The runtime handle the synchronous callers block on.
-    pub fn handle(&self) -> &Handle {
-        &self.handle
-    }
-
     pub async fn migration_state(&self) -> PersistenceResult<SecurityMigrationState> {
         let row = sqlx::query(
             "SELECT settings_done, host_keys_done FROM security_data_migration WHERE id = 1",
@@ -101,31 +96,9 @@ impl SqliteSecurityStore {
             .transpose()
     }
 
-    pub async fn set_setting(&self, key: &str, value: &Value) -> PersistenceResult<()> {
-        let text = serde_json::to_string(value)
-            .map_err(|err| PersistenceError::Connect(sqlx::Error::Encode(Box::new(err))))?;
-        sqlx::query(
-            "INSERT INTO security_settings (key, value) VALUES (?, ?) \
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        )
-        .bind(key)
-        .bind(text)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    pub async fn delete_setting(&self, key: &str) -> PersistenceResult<()> {
-        sqlx::query("DELETE FROM security_settings WHERE key = ?")
-            .bind(key)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
-
     /// Writes all `settings` in one transaction, replacing existing values:
     /// either every value is stored or none.
-    pub async fn import_settings(&self, settings: &[(String, Value)]) -> PersistenceResult<()> {
+    pub async fn set_settings(&self, settings: &[(&str, Value)]) -> PersistenceResult<()> {
         let mut tx = self.pool.begin().await?;
         for (key, value) in settings {
             let text = serde_json::to_string(value)
@@ -283,13 +256,9 @@ impl SqliteSecurityStore {
         crate::runtime_bridge::block_on_io(&self.handle, self.get_setting(key))
     }
 
-    /// [`Self::set_setting`] for synchronous callers.
-    pub fn set_setting_blocking(&self, key: &str, value: &Value) -> PersistenceResult<()> {
-        crate::runtime_bridge::block_on_io(&self.handle, self.set_setting(key, value))
-    }
-
-    /// [`Self::delete_setting`] for synchronous callers.
-    pub fn delete_setting_blocking(&self, key: &str) -> PersistenceResult<()> {
-        crate::runtime_bridge::block_on_io(&self.handle, self.delete_setting(key))
+    /// [`Self::set_settings`] for synchronous test code.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_settings_blocking(&self, settings: &[(&str, Value)]) -> PersistenceResult<()> {
+        crate::runtime_bridge::block_on_io(&self.handle, self.set_settings(settings))
     }
 }

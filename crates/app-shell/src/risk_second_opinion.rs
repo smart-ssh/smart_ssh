@@ -487,11 +487,11 @@ mod tests {
         file.delete(RED_RISK_ALWAYS_CONFIRM_KEY);
         let _ = file.save();
 
-        db.set_setting_blocking(RED_RISK_ALWAYS_CONFIRM_KEY, &serde_json::json!(false))
+        db.set_settings_blocking(&[(RED_RISK_ALWAYS_CONFIRM_KEY, serde_json::json!(false))])
             .unwrap();
         assert!(!red_risk_always_confirm(&handle));
 
-        db.set_setting_blocking(RED_RISK_ALWAYS_CONFIRM_KEY, &serde_json::json!("false"))
+        db.set_settings_blocking(&[(RED_RISK_ALWAYS_CONFIRM_KEY, serde_json::json!("false"))])
             .unwrap();
         assert!(
             red_risk_always_confirm(&handle),
@@ -505,7 +505,7 @@ mod tests {
         let app = test_app();
         let handle = app.handle().clone();
         let db = crate::security_settings::store(&handle).unwrap();
-        db.set_setting_blocking(RED_RISK_ALWAYS_CONFIRM_KEY, &serde_json::json!(false))
+        db.set_settings_blocking(&[(RED_RISK_ALWAYS_CONFIRM_KEY, serde_json::json!(false))])
             .unwrap();
         assert!(!red_risk_always_confirm(&handle));
         tauri::async_runtime::block_on(db.close());

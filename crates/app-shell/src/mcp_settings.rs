@@ -386,7 +386,7 @@ mod tests {
         let handle = app.handle();
         crate::security_settings::store(handle)
             .unwrap()
-            .set_setting_blocking(CONFIRM_TIMEOUT_SECS_KEY, &serde_json::json!(120u64))
+            .set_settings_blocking(&[(CONFIRM_TIMEOUT_SECS_KEY, serde_json::json!(120u64))])
             .expect("Einstellung konnte nicht gespeichert werden");
 
         let secs = load_confirm_timeout_secs(handle).expect("laden darf nicht fehlschlagen");
