@@ -245,6 +245,24 @@ describe("ActivityCenter", () => {
     await waitFor(() => expect(screen.queryByTestId("activity-center-button")).toBeNull());
   });
 
+  it("shows a failed MCP server start with the translated warning, not the raw message (Spec 0028, §8a)", async () => {
+    renderCenter();
+    await emit(
+      activity({
+        kind: "mcp-server",
+        titleKey: "activities.mcpServerTitle",
+        state: "failed",
+        errorCode: "mcp_start_port_in_use",
+        errorMessage: "The MCP server could not start. See Settings > MCP server.",
+      }),
+    );
+    fireEvent.click(await screen.findByTestId("activity-center-button"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("MCP-Server")).toBeInTheDocument();
+    expect(within(dialog).getByText(/von einem anderen Programm belegt/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/See Settings/)).toBeNull();
+  });
+
   it("marks finished rows with check (succeeded) and warn (failed), running rows with the kind icon", async () => {
     renderCenter();
     await emit(activity({ id: "ok", state: "succeeded", done: 9, total: 9 }));

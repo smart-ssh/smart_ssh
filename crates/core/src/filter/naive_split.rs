@@ -110,7 +110,8 @@ fn starts_comment_after(head: &str) -> bool {
 /// The segments of `text` as the shell splits it (quotes honoured), read
 /// from a copy without what makes the parser give up on it: control
 /// characters become blanks, here-doc and here-string operators are
-/// removed. Empty if that copy does not lex either.
+/// removed. A carriage return is kept: the shell reads it as part of a
+/// word. Empty if that copy does not lex either.
 pub(super) fn quoted_split_segments(text: &str) -> Vec<String> {
     let cleaned: String = text
         .chars()
@@ -257,9 +258,16 @@ pub(super) fn naive_text_fragments(command: &str, max_len: usize, max_scan: usiz
     let joined = join_line_continuations(scanned);
     // Issue #1208: a fragment with a non-ASCII space is also kept with only
     // ASCII blanks normalised, since the shell does not split at a no-break
-    // space (`FOO=x<NBSP>ls reboot` runs `reboot`).
+    // space (`FOO=x<NBSP>ls reboot` runs `reboot`). Text with a carriage
+    // return is split both ways: at the `\r`, as a display shows it, and
+    // with the `\r` inside a word, as the shell reads it.
     let split = |text: &str| -> Vec<String> {
-        text.split([';', '&', '|', '\n', '\r'])
+        let at_cr = text.split([';', '&', '|', '\n', '\r']);
+        let shell = text
+            .contains('\r')
+            .then(|| text.split([';', '&', '|', '\n']));
+        at_cr
+            .chain(shell.into_iter().flatten())
             .flat_map(|fragment| {
                 let normalized = super::parser::normalize_whitespace(fragment);
                 let blanks_only = super::prefix_words::normalize_blanks(fragment);

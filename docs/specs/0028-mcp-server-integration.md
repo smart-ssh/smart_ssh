@@ -140,6 +140,45 @@ auf TCP-Ebene schlecht verhält:
   auf offene Verbindungen und bricht sie dann ab; danach ist der Port frei.
   Andere MCP-Einstellungen bleiben währenddessen bedienbar.
 
+## 8a. Start fehlgeschlagen (Port belegt)
+
+Kann der Server seinen Port nicht öffnen (meist, weil ein anderes Programm
+ihn belegt), gilt:
+
+- Die App erneuert das Token sofort (Datenbank und laufender Wert), wie
+  „Neu generieren" in §9, nur ohne Rückfrage. Grund: Die MCP-Clients senden
+  ihr Token an den festen Endpunkt. Lauscht dort ein anderes Programm, kann
+  es das Token mitlesen; nach der Erneuerung lehnt der später gestartete
+  Server dieses alte Token ab.
+- Bis zum nächsten erfolgreichen Start gilt das Token als möglicherweise
+  abgefangen: Ein Token, das der Nutzer in dieser Zeit in einen Client
+  einträgt, ginge ebenfalls an das andere Programm. Deshalb erneuert der
+  nächste Start das Token noch einmal, bevor der Server eine Verbindung
+  annimmt, und die Einstellungen zeigen Token, Beispielkonfiguration und
+  „Konfiguration kopieren" nur, solange der Server läuft (sonst den Hinweis,
+  dass beides erscheint, sobald er läuft).
+- Schlägt eine Erneuerung fehl (Secret-Speicher schreibt nicht), startet
+  der Server nicht mit dem alten Token: Der nächste Start versucht die
+  Erneuerung erneut und bleibt aus, wenn sie wieder scheitert; die Warnung
+  bleibt stehen.
+- Die Einstellungen zeigen eine Warnung in dieser Reihenfolge: Der Port ist
+  belegt (oder der Start schlug aus anderem Grund fehl), das belegende
+  Programm könnte versuchen, das Token abzufangen; das Programm beenden,
+  dann den Server aus- und wieder einschalten, und das Token erst in den
+  MCP-Clients eintragen, wenn der Server läuft. Konnte das Token nicht
+  erneuert werden, sagt die Warnung, dass der Server deshalb aus bleibt.
+- Schlägt der automatische Start beim App-Start fehl, erscheint zusätzlich
+  ein fehlgeschlagener Eintrag „MCP-Server" in der Aktivitätsanzeige mit
+  demselben Text, damit der Nutzer es auch ohne Blick in die Einstellungen
+  bemerkt.
+- Der Schalter zeigt den gespeicherten Wert: Nach einem fehlgeschlagenen
+  Start bleibt er eingeschaltet, der Server läuft aber nicht (das DTO trennt
+  `enabled` und `running`). Ein fehlgeschlagener Start ist kein Fehler des
+  Einstellungs-Befehls selbst; Aus- und wieder Einschalten versucht den
+  Start erneut. Ein erfolgreicher Start oder das Ausschalten entfernt die
+  Warnung; der Verdacht gegen das Token endet nur mit einem erfolgreichen
+  Start.
+
 ## 9. Einstellungen
 
 Eigener Abschnitt „MCP-Server" in den Einstellungen:
@@ -220,6 +259,12 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   geschlossen; über der Verbindungsgrenze wird sofort geschlossen; eine
   Sitzung mit offenem Antwort-Stream läuft über das Timeout hinaus weiter;
   das Ausschalten kehrt auch mit halb gesendeter Anfrage zügig zurück.
+- Ist der Port belegt, schlägt der Start fehl, das Token ist danach neu;
+  der nächste erfolgreiche Start erneuert es noch einmal und lehnt sowohl
+  das alte als auch das zwischenzeitliche Token ab. Ohne erneuertes Token
+  startet der Server nicht (§8a).
+- Die Fehlercodes des Starts und ihre Zuordnung in der Oberfläche stimmen
+  überein.
 
 ## 11. Grenzen
 
@@ -227,6 +272,24 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   Bestätigung"): Die Bestätigung aus §5 gilt ausnahmslos.
 - Keine Tokens je Client und keine Allow-Liste je Client.
 - Der Port ist nicht einstellbar.
+- Der Endpunkt ist ein TCP-Port auf `127.0.0.1`; jedes lokale Programm kann
+  ihn belegen, solange die App ihn nicht hält. §8a ist eine Teillösung: Sie
+  greift nur, wenn die App den Start versucht und er scheitert. Belegt ein
+  Programm den Port kurz, während die App nicht läuft oder gesperrt ist,
+  und gibt ihn vor dem Start der App wieder frei, kann es das Token eines
+  Clients, der sich in dieser Zeit meldet, unbemerkt mitlesen; die App
+  bemerkt davon nichts. Die vollständige Lösung, ein vom Betriebssystem
+  geschützter Zugang (Unix-Socket bzw. Named Pipe mit Zugriff nur für den
+  eigenen Benutzer, angebunden über eine stdio-Brücke), ist für eine
+  spätere Version vorgesehen.
+- Unter Windows bindet der Server ohne `SO_EXCLUSIVEADDRUSE`. Laut der
+  Microsoft-Dokumentation („Using SO_REUSEADDR and SO_EXCLUSIVEADDRUSE",
+  Abschnitt „Enhanced Socket Security") ändert die Option für eine Bindung
+  an eine bestimmte Adresse wie `127.0.0.1` seit Windows Server 2003 bzw.
+  Vista nichts: Ob mit oder ohne die Option, ein zweites Programm erhält
+  dieselbe Adresse mit demselben Port nicht, auch nicht mit
+  `SO_REUSEADDR`; eine Bindung an die Wildcard-Adresse bleibt in beiden
+  Fällen möglich.
 - Ein Klick auf die OS-Benachrichtigung öffnet den MCP-Tab nicht gezielt;
   welches Fenster in den Vordergrund kommt, bestimmt das Betriebssystem.
 - Während die Verbindung auf eine Host-Key-Entscheidung wartet, gibt es
