@@ -56,7 +56,7 @@ export type BuildType = "Dev" | "Release";
 
 export type ChatActionOutputPayload = { sessionId: string, actionId: string, stdout: string, stderr: string, truncated: boolean, };
 
-export type ChatActionProposedPayload = { sessionId: string, actionId: string, action: AiAction, decision: Decision, previousNoteContent: string | null, usesStoredSudoPassword: boolean, previousFileContent: string | null, previousFileSize: number | null, previousFileTooLarge: boolean, targetName: string | null, riskAssessment: RiskAssessment | null, origin: ActionOrigin, autoExecRules: Array<AutoExecRuleDto>, };
+export type ChatActionProposedPayload = { sessionId: string, actionId: string, action: AiAction, decision: Decision, previousNoteContent: string | null, usesStoredSudoPassword: boolean, previousFile: PreviousFile | null, targetName: string | null, riskAssessment: RiskAssessment | null, origin: ActionOrigin, autoExecRules: Array<AutoExecRuleDto>, };
 
 export type ChatActionResultPayload = { sessionId: string, actionId: string, result: ActionResultPayload, };
 
@@ -238,6 +238,8 @@ export type PatternType = "glob" | "regex" | "exact";
 
 export type PostIngestPolicy = "strict" | "balanced" | "standard";
 
+export type PreviousFile = { "kind": "text", content: string, } | { "kind": "binary", size: number, } | { "kind": "tooLarge" };
+
 export type ProviderActivityDto = { id: string, kind: ProviderActivityKindDto, title: string, detail: string | null, status: ProviderActivityStatusDto, };
 
 export type ProviderActivityKindDto = "tool" | "plan" | "thought" | "notice";
@@ -306,11 +308,15 @@ export type SftpEntriesProgress = { done: number, total: number | null, };
 
 export type SftpFolderProgress = { filesDone: number, filesTotal: number, bytesDone: number, bytesTotal: number, };
 
-export type SftpTransferFinishedPayload = { sessionId: string, transferId: string, error: string | null, stopped: "cancelled" | "stopped" | null, incompleteRemotePath: string | null, entriesDone: number | null, };
+export type SftpProgress = { "kind": "bytes", bytesDone: number, totalBytes: number | null, folder: SftpFolderProgress | null, } | { "kind": "entries", done: number, total: number | null, };
+
+export type SftpTransferEnd = { "state": "finished" } | { "state": "cancelled", incompleteRemotePath: string | null, } | { "state": "stopped", incompleteRemotePath: string | null, } | { "state": "failed", error: string, };
+
+export type SftpTransferFinishedPayload = { sessionId: string, transferId: string, end: SftpTransferEnd, entriesDone: number | null, };
 
 export type SftpTransferKind = "upload" | "download" | "delete" | "chmod" | "chown";
 
-export type SftpTransferProgressPayload = { sessionId: string, transferId: string, bytesDone: number, totalBytes: number | null, folder: SftpFolderProgress | null, entries: SftpEntriesProgress | null, };
+export type SftpTransferProgressPayload = { sessionId: string, transferId: string, progress: SftpProgress, };
 
 export type SftpTransferStartedPayload = { sessionId: string, transferId: string, kind: SftpTransferKind, fileName: string, totalBytes: number | null, };
 

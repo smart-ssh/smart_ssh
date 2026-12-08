@@ -135,21 +135,20 @@ export function ActionCard({
         </div>
       )}
       {/* Spec 0020, Abschnitt 4.2, Punkt 5: dieselbe Diff-Komponente wie bei
-       * `ProposeNoteUpdate` — außer bei einer Binärdatei (erkennbar an
-       * `previousFileContent: null` UND `previousFileSize` gesetzt), dort
-       * ein Größenvergleich-Hinweis statt eines (sinnlosen) Text-Diffs. */}
+       * `ProposeNoteUpdate` — außer bei einer Binärdatei oder einer Datei über
+       * der Vorschau-Grenze: dort ein Hinweis statt eines (sinnlosen) Text-Diffs. */}
       {"WriteRemoteFile" in item.action && (
         <div className="mt-2">
-          {item.previousFileTooLarge ? (
+          {item.previousFile?.kind === "tooLarge" ? (
             <FileTooLargeHint newContent={item.action.WriteRemoteFile.content} />
-          ) : item.previousFileContent === null && item.previousFileSize !== null ? (
+          ) : item.previousFile?.kind === "binary" ? (
             <BinaryFileChangeHint
-              oldSize={item.previousFileSize}
+              oldSize={item.previousFile.size}
               newContent={item.action.WriteRemoteFile.content}
             />
           ) : (
             <NoteDiffPreview
-              previousContent={item.previousFileContent}
+              previousContent={item.previousFile?.content ?? null}
               newContent={item.action.WriteRemoteFile.content}
             />
           )}

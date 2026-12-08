@@ -295,31 +295,26 @@ pub fn emit_ai_budget_waiting(
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
-pub(crate) struct ChatActionProposedPayload {
-    session_id: SessionId,
-    action_id: ActionId,
-    action: AiAction,
-    decision: Decision,
+pub struct ChatActionProposedPayload {
+    pub session_id: SessionId,
+    pub action_id: ActionId,
+    pub action: AiAction,
+    pub decision: Decision,
     /// Spec 0019, Abschnitt 3: nur bei `action: ProposeNoteUpdate` gesetzt —
     /// der aktuelle Notizinhalt des aufgelösten Ziels, damit das Frontend
     /// eine kurze Diff-Vorschau (alt/neu) zeigen kann statt nur des vollen
     /// neuen Texts. `None` für alle anderen Aktionstypen sowie wenn die
     /// Zielauflösung fehlschlägt.
-    previous_note_content: Option<String>,
+    pub previous_note_content: Option<String>,
     /// Spec 0018, Abschnitt 7 / Spec 0068, Teil 3: ob beim Ausführen ein
     /// hinterlegtes Sudo-Passwort eingespeist wird oder (Schreib-Fallback
     /// nach Rechte-Fehler) werden kann — Grundlage für den Hinweis im
     /// Bestätigungsdialog. Nur mit diesem Wert darf der Fallback laufen.
-    uses_stored_sudo_password: bool,
-    /// Spec 0020, 4.2, Punkt 3: only for `WriteRemoteFile` — current text of
-    /// the target file for the diff preview. `None` for a new, a binary or an
-    /// over-cap file (told apart by `previous_file_size` / `_too_large`).
-    previous_file_content: Option<String>,
-    /// Size of an existing, non-text (binary) target file (Spec 0020, 4.2,
-    /// Punkt 3, last sentence); `None` otherwise.
-    previous_file_size: Option<u64>,
-    /// Issue #1559: `true` only if the existing target is over the preview cap.
-    previous_file_too_large: bool,
+    pub uses_stored_sudo_password: bool,
+    /// Spec 0020, 4.2, Punkt 3: only for `WriteRemoteFile` — state of the
+    /// existing target file for the diff preview. `None` for a new file, for
+    /// any other action, and when the file could not be read.
+    pub previous_file: Option<PreviousFile>,
     /// Spec 0023, Abschnitt 3: nur bei `action: ProposeNoteUpdate` gesetzt —
     /// Server- oder Gruppenname des bereits serverseitig aufgelösten Ziels.
     /// Der Nutzer muss immer eindeutig erkennen können, worauf sich der
@@ -327,55 +322,41 @@ pub(crate) struct ChatActionProposedPayload {
     /// gerade "aktuell" ist. `None`, wenn die Zielauflösung fehlschlägt
     /// (z. B. Server inzwischen gelöscht) — dann zeigt das Frontend keinen
     /// Namen statt eines falschen.
-    target_name: Option<String>,
+    pub target_name: Option<String>,
     /// Spec 0026, Abschnitt 2, Punkt 5: synchron mit `classify()` berechnet,
     /// bevor dieses Event überhaupt gesendet wird — kein zweiter Roundtrip.
     /// `None` für Aktionstypen, die Spec 0026 nicht abdeckt
     /// (`ProposeNoteUpdate`/`GenerateDocument`), s. Aufrufer in
     /// `crate::orchestration`.
-    risk_assessment: Option<RiskAssessment>,
+    pub risk_assessment: Option<RiskAssessment>,
     /// Spec 0028, Abschnitt 6/9a: Ursprungs-Kennzeichnung — der
     /// Bestätigungsdialog zeigt bei `Mcp` "Angefragt über: <client_name
     /// oder generischer Text>" statt des sonst gezeigten KI-Provider-Namens.
-    origin: ActionOrigin,
+    pub origin: ActionOrigin,
     /// Issue #696: only set when `decision` is `AutoExec` — the rules that
     /// let the command run without confirmation (display only, taken from the
     /// evaluation that made the decision). Empty otherwise.
-    auto_exec_rules: Vec<AutoExecRuleDto>,
+    pub auto_exec_rules: Vec<AutoExecRuleDto>,
 }
 
-#[expect(clippy::too_many_arguments, reason = "one argument per input")]
+/// Spec 0020, 4.2, Punkt 3 / issue #1559: what the diff preview knows about
+/// the existing target file of a `WriteRemoteFile` proposal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum PreviousFile {
+    /// Existing file that decodes as UTF-8: its current text.
+    Text { content: String },
+    /// Existing, non-text file: only its size is shown.
+    Binary { size: u64 },
+    /// Existing file over the preview cap; its size is not known.
+    TooLarge,
+}
+
 pub fn emit_chat_action_proposed(
     emitter: &dyn EventEmitter,
-    session_id: SessionId,
-    action_id: ActionId,
-    action: AiAction,
-    decision: Decision,
-    previous_note_content: Option<String>,
-    uses_stored_sudo_password: bool,
-    previous_file_content: Option<String>,
-    previous_file_size: Option<u64>,
-    previous_file_too_large: bool,
-    target_name: Option<String>,
-    risk_assessment: Option<RiskAssessment>,
-    origin: ActionOrigin,
-    auto_exec_rules: Vec<AutoExecRuleDto>,
+    payload: ChatActionProposedPayload,
 ) -> Option<serde_json::Value> {
-    let payload = ChatActionProposedPayload {
-        session_id,
-        action_id,
-        action,
-        decision,
-        previous_note_content,
-        uses_stored_sudo_password,
-        previous_file_content,
-        previous_file_size,
-        previous_file_too_large,
-        target_name,
-        risk_assessment,
-        origin,
-        auto_exec_rules,
-    };
     // Returned so the caller can keep it for a chat re-sync (issue #1020).
     let value = serde_json::to_value(&payload).ok();
     emit(emitter, names::CHAT_ACTION_PROPOSED, &payload);
@@ -1244,24 +1225,38 @@ pub fn emit_sftp_transfer_started(
     );
 }
 
+/// How a transfer row ends. `Cancelled` (cancel button) and `Stopped`
+/// (confirmed switch-off of elevated mode, or revocation; issue #622) are
+/// final states, not channel errors.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum SftpTransferEnd {
+    Finished,
+    /// `incomplete_remote_path`: a cancelled upload whose partial file could
+    /// not be removed on the server (issue #622).
+    #[serde(rename_all = "camelCase")]
+    Cancelled {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        incomplete_remote_path: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Stopped {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        incomplete_remote_path: Option<String>,
+    },
+    Failed {
+        error: String,
+    },
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub(crate) struct SftpTransferFinishedPayload {
     session_id: SessionId,
     transfer_id: Uuid,
-    /// `None` bei Erfolg, sonst die Fehlermeldung.
-    error: Option<String>,
-    /// Issue #622: `cancelled` (Abbrechen-Knopf) oder `stopped` (bestätigtes
-    /// Ausschalten des erhöhten Modus bzw. Widerruf). Dann ist `error`
-    /// `None` — ein Abbruch ist kein Kanalfehler.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(type = "\"cancelled\" | \"stopped\" | null"))]
-    stopped: Option<&'static str>,
-    /// Issue #622: bei einem abgebrochenen Upload, dessen Teildatei auf dem
-    /// Server nicht entfernt werden konnte: ihr Pfad.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    incomplete_remote_path: Option<String>,
+    end: SftpTransferEnd,
     /// Issue #658: recursive delete/chmod/chown — entries changed before the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     entries_done: Option<u64>,
@@ -1271,7 +1266,7 @@ pub fn emit_sftp_transfer_finished(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
     transfer_id: Uuid,
-    error: Option<String>,
+    end: SftpTransferEnd,
 ) {
     emit(
         emitter,
@@ -1279,32 +1274,7 @@ pub fn emit_sftp_transfer_finished(
         &SftpTransferFinishedPayload {
             session_id,
             transfer_id,
-            error,
-            stopped: None,
-            incomplete_remote_path: None,
-            entries_done: None,
-        },
-    );
-}
-
-/// Issue #622: der Transfer wurde gestoppt (`stopped`: `"cancelled"` oder
-/// `"stopped"`). Kein Fehlertext — die Zeile zeigt den Zustand.
-pub fn emit_sftp_transfer_stopped(
-    emitter: &dyn EventEmitter,
-    session_id: SessionId,
-    transfer_id: Uuid,
-    stopped: &'static str,
-    incomplete_remote_path: Option<String>,
-) {
-    emit(
-        emitter,
-        names::SFTP_TRANSFER_FINISHED,
-        &SftpTransferFinishedPayload {
-            session_id,
-            transfer_id,
-            error: None,
-            stopped: Some(stopped),
-            incomplete_remote_path,
+            end,
             entries_done: None,
         },
     );
@@ -1316,8 +1286,7 @@ pub fn emit_sftp_entries_finished(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
     transfer_id: Uuid,
-    error: Option<String>,
-    stopped: Option<&'static str>,
+    end: SftpTransferEnd,
     entries_done: u64,
 ) {
     emit(
@@ -1326,9 +1295,7 @@ pub fn emit_sftp_entries_finished(
         &SftpTransferFinishedPayload {
             session_id,
             transfer_id,
-            error,
-            stopped,
-            incomplete_remote_path: None,
+            end,
             entries_done: Some(entries_done),
         },
     );
@@ -1356,12 +1323,33 @@ pub fn emit_sftp_entries_progress(
         &SftpTransferProgressPayload {
             session_id,
             transfer_id,
-            bytes_done: 0,
-            total_bytes: None,
-            folder: None,
-            entries: Some(entries),
+            progress: SftpProgress::Entries {
+                done: entries.done,
+                total: entries.total,
+            },
         },
     );
+}
+
+/// Progress of a running row: bytes for upload/download, entries for a
+/// recursive delete/chmod/chown (issue #658).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum SftpProgress {
+    #[serde(rename_all = "camelCase")]
+    Bytes {
+        bytes_done: u64,
+        total_bytes: Option<u64>,
+        /// Ordner-Transfers: Dateien fertig / gesamt (erst nach dem
+        /// Durchlaufen des Baums bekannt) und Byte-Summen über alle Dateien.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        folder: Option<SftpFolderProgress>,
+    },
+    Entries {
+        done: u64,
+        total: Option<u64>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1370,15 +1358,7 @@ pub fn emit_sftp_entries_progress(
 pub(crate) struct SftpTransferProgressPayload {
     session_id: SessionId,
     transfer_id: Uuid,
-    bytes_done: u64,
-    total_bytes: Option<u64>,
-    /// Ordner-Transfers: Dateien fertig / gesamt (erst nach dem Durchlaufen
-    /// des Baums bekannt) und Byte-Summen über alle Dateien.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    folder: Option<SftpFolderProgress>,
-    /// Issue #658: recursive delete/chmod/chown.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    entries: Option<SftpEntriesProgress>,
+    progress: SftpProgress,
 }
 
 /// Issue #622: Gesamtfortschritt eines Ordner-Transfers.
@@ -1408,10 +1388,11 @@ pub fn emit_sftp_transfer_progress(
         &SftpTransferProgressPayload {
             session_id,
             transfer_id,
-            bytes_done,
-            total_bytes,
-            folder,
-            entries: None,
+            progress: SftpProgress::Bytes {
+                bytes_done,
+                total_bytes,
+                folder,
+            },
         },
     );
 }

@@ -13,7 +13,7 @@ use ssh_manager_core::profiles::{AiAction, ProfileStore};
 use ssh_manager_core::ssh::elevated::shell_single_quote;
 use ssh_manager_core::ssh::{CommandOutput, SshError};
 
-use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter};
+use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter, PreviousFile};
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
@@ -30,7 +30,7 @@ pub(crate) const MAX_READ_FILE_BYTES: u64 = 256 * 1024;
 
 /// Issue #1550, Spec 0020 section 4.2 point 3: upper bound for reading the
 /// current target file for the diff preview. A larger file gets no content
-/// preview (flagged `previous_file_too_large`, issue #1559).
+/// preview (`PreviousFile::TooLarge`, issue #1559).
 pub(crate) const MAX_PREVIEW_FILE_BYTES: u64 = 1024 * 1024;
 
 /// Lowercase hex SHA-256 of `bytes` — the content fingerprint the activity
@@ -105,42 +105,38 @@ pub async fn ensure_sftp_open(session: &Session) -> Result<(), SshError> {
 
 /// Spec 0020, Abschnitt 4.2, Punkt 3: liest die aktuelle Zieldatei einer
 /// `WriteRemoteFile`-Aktion (falls vorhanden) für die Diff-Vorschau im
-/// Bestätigungsdialog. `(None, None)` für alle anderen Aktionstypen sowie
-/// wenn die Datei nicht existiert oder SFTP aus einem anderen Grund gerade
-/// nicht verfügbar ist (kein harter Fehler an dieser Stelle — die Vorschau
-/// ist eine Zusatzinformation, kein Blocker für den Vorschlag selbst).
-/// `(Some(text), None)` bei einer als UTF-8 dekodierbaren bestehenden
-/// Datei; `(None, Some(size))` bei einer bestehenden Binärdatei (Abschnitt
-/// 4.2, Punkt 3, letzter Satz). The third element (issue #1559) is `true`
-/// only when the existing file is larger than `MAX_PREVIEW_FILE_BYTES`: then
-/// content and size are both `None` (the size is not known, only that it is
-/// over the cap).
-pub(crate) async fn previous_file_content_for_action(
+/// Bestätigungsdialog. `None` für alle anderen Aktionstypen sowie wenn die
+/// Datei nicht existiert oder SFTP aus einem anderen Grund gerade nicht
+/// verfügbar ist (kein harter Fehler an dieser Stelle — die Vorschau ist eine
+/// Zusatzinformation, kein Blocker für den Vorschlag selbst).
+/// `Text` bei einer als UTF-8 dekodierbaren bestehenden Datei, `Binary` bei
+/// einer bestehenden Binärdatei (Abschnitt 4.2, Punkt 3, letzter Satz) und
+/// `TooLarge` (issue #1559), wenn sie größer als `MAX_PREVIEW_FILE_BYTES` ist
+/// (die Größe ist dann nicht bekannt, nur dass sie über der Grenze liegt).
+pub(crate) async fn previous_file_for_action(
     action: &AiAction,
     session: &Session,
-) -> (Option<String>, Option<u64>, bool) {
+) -> Option<PreviousFile> {
     let AiAction::WriteRemoteFile { path, .. } = action else {
-        return (None, None, false);
+        return None;
     };
-    if ensure_sftp_open(session).await.is_err() {
-        return (None, None, false);
-    }
+    ensure_sftp_open(session).await.ok()?;
     let mut guard = session.lock_sftp().await;
-    let Some(sftp) = guard.sftp() else {
-        return (None, None, false);
-    };
+    let sftp = guard.sftp()?;
     // Issue #1550: bounded read (cap + 1 detects "larger than the cap"); the
     // target may be a huge file or a special file such as /dev/zero.
     match sftp
         .read_file_capped(path, MAX_PREVIEW_FILE_BYTES + 1, &mut |_| {})
         .await
     {
-        Ok(bytes) if bytes.len() as u64 > MAX_PREVIEW_FILE_BYTES => (None, None, true),
-        Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(text) => (Some(text), None, false),
-            Err(err) => (None, Some(err.into_bytes().len() as u64), false),
-        },
-        Err(_) => (None, None, false),
+        Ok(bytes) if bytes.len() as u64 > MAX_PREVIEW_FILE_BYTES => Some(PreviousFile::TooLarge),
+        Ok(bytes) => Some(match String::from_utf8(bytes) {
+            Ok(content) => PreviousFile::Text { content },
+            Err(err) => PreviousFile::Binary {
+                size: err.into_bytes().len() as u64,
+            },
+        }),
+        Err(_) => None,
     }
 }
 
