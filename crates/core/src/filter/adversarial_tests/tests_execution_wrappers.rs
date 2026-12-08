@@ -33,6 +33,13 @@ const WRAPPED_AND_BARE: &[(&str, &str)] = &[
         "cat /etc/shadow",
     ),
     ("chrt -f 10 rm -rf /srv", "rm -rf /srv"),
+    ("fakeroot rm -rf /srv", "rm -rf /srv"),
+    ("strace -f -o /tmp/t shutdown -h now", "shutdown -h now"),
+    ("gosu root cat /etc/shadow", "cat /etc/shadow"),
+    ("numactl -N0 rm -rf /srv", "rm -rf /srv"),
+    ("bwrap --bind / / rm -rf /srv", "rm -rf /srv"),
+    ("sshpass -p x rm -rf /srv", "rm -rf /srv"),
+    ("firejail --noprofile shutdown -h now", "shutdown -h now"),
     ("unshare -r -m rm -rf /srv", "rm -rf /srv"),
     (
         "setpriv --reuid 0 --clear-groups rm -rf /srv",

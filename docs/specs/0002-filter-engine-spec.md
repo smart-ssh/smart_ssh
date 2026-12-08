@@ -116,6 +116,12 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Eingabe-Umleitung (`<`) wird bewusst nicht gesondert behandelt. Ein
    Lesezugriff wie `cat < /etc/shadow` bekommt dieselbe Entscheidung wie
    `cat /etc/shadow`, weil das Kommando selbst schon auf die Datei zugreift.
+
+   Eine Umleitung vor dem Kommandowort, auch zwischen Zuweisungen, wirkt
+   wie dieselbe Umleitung hinter dem Kommando: `2>/dev/null docker ps` wird
+   wie `docker ps 2>/dev/null` geprüft, `>/tmp/x docker ps` wie
+   `docker ps >/tmp/x`. Hinter einem Wrapper (`sudo >/dev/null …`) sehen
+   Deny-Regeln und Hard-Blacklist das Kommando ebenso.
 2. Jedes Teilkommando durchläuft einzeln die vollständige Rangfolge aus
    Abschnitt 3.
 3. Die Gesamtentscheidung ist das **strengste** Ergebnis aller Teile:
@@ -174,7 +180,11 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Deny-Regel oder die Hard-Blacklist greift also auch darin.
 
    Ebenso werden die Kommandos einer Subshell (`( ... )`) oder Gruppe
-   (`{ ...; }`) wie eigene Kommandos geprüft; die Syntax selbst erzwingt
+   (`{ ...; }`) wie eigene Kommandos geprüft, ebenso die Kommandos nach
+   reservierten Wörtern (`!`, `time`, `if`, `then`, `elif`, `else`,
+   `while`, `until`, `do`), nach einem `case`-Muster (`x)`, `(x)`), nach
+   `coproc` (mit und ohne Namen) und der Rumpf einer Funktionsdefinition
+   (`f() { ...; }`, `function f { ...; }`). Die Syntax selbst erzwingt
    weiterhin mindestens `Confirm`.
 
    **Hinterlegter Code** wird genauso behandelt: Ein Kommando, das Code für
@@ -219,7 +229,10 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
 
    Dasselbe gilt für Programme, die ein anderes Kommando ausführen:
    `watch`, `su -c`, `runuser`, `sg`, `systemd-run`, `taskset`, `nsenter`,
-   `chrt`, `unshare`, `setpriv`, `pkexec`, `run0`, `find -exec` (und `-execdir`, `-ok`, `-okdir`), `ssh host …`,
+   `chrt`, `unshare`, `setpriv`, `pkexec`, `run0`, `strace`, `ltrace`,
+   `fakeroot`, `sshpass`, `unbuffer`, `rlwrap`, `gosu`, `su-exec`,
+   `numactl`, `prlimit`, `cpulimit`, `proxychains`, `torsocks`,
+   `eatmydata`, `bwrap`, `firejail` (auch `-c`), `find -exec` (und `-execdir`, `-ok`, `-okdir`), `ssh host …`,
    `mosh`, `pdsh`, `tmux` (neue Sitzung, Fenster oder Pane, `run-shell`,
    `if-shell`, `send-keys`), `screen`, `parallel`, `kubectl exec`,
    `docker`/`podman exec` und `run`, `machinectl shell`, `ansible -a`,
@@ -377,6 +390,10 @@ gegriffen hat (Spec 0009, Abschnitt 4).
   (`script -c`, `flock -c`, `tmux new-session '…'`; `$SHELL` kann von der
   beim Verbinden bestimmten Shell abweichen), wird ebenfalls nach
   POSIX-Regeln gelesen, obwohl diese Shell nicht bestimmt wird.
+- Ein Programm, das der Filter nicht als Wrapper kennt, ist für ihn ein
+  gewöhnliches Kommando. Eine Allow-Regel auf ein solches Programm deckt
+  auch das Kommando, das es ausführt; Deny-Regeln und Hard-Blacklist sehen
+  dieses nicht. Die bekannten Wrapper stehen in 4.6.
 - Mehrzeilige Skripte und Here-Docs werden nicht im Einzelnen analysiert,
   sondern als Ganzes bestätigt (ADR 0001).
 - Was ein Programm von der Standardeingabe, aus einer Datei oder aus seiner

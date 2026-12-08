@@ -151,7 +151,16 @@ pub(crate) fn resolved_forms(command: &str, segments: &[String]) -> Vec<String> 
 pub(super) fn resolved_segment_forms(literal: &str, raw: &str) -> Vec<String> {
     let mut forms = resolve_effective_command_readings(literal);
     let from_raw = resolve_effective_command_readings(&normalize_blanks(raw));
-    for form in from_raw.into_iter().chain([resolve_segment_command(raw)]) {
+    // Redirections between a wrapper's words (`sudo >/dev/null rm …`).
+    let moved = super::compound::redirections_moved(raw).map(|moved| normalize_blanks(&moved));
+    let from_moved = moved
+        .iter()
+        .flat_map(|moved| resolve_effective_command_readings(moved));
+    for form in from_raw
+        .into_iter()
+        .chain([resolve_segment_command(raw)])
+        .chain(from_moved)
+    {
         if !forms.contains(&form) {
             forms.push(form);
         }

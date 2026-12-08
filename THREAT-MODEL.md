@@ -575,6 +575,12 @@ Risks we know about and accept, with the reason.
   no pattern is not rated red and, with an allow rule, runs automatically.
   The filter engine's deny rules and hard blacklist are unaffected
   ([ADR 0084](docs/adr/0084-red-risk-requires-confirm.md), §4).
+- **Programs that run another command are a known list.** Deny rules and
+  the hard blacklist see the command behind wrappers the filter knows
+  (`env`, `timeout`, `fakeroot`, `strace`, `bwrap`, …; [Spec
+  0002](docs/specs/0002-filter-engine-spec.md), §4.6). Any other program is
+  an ordinary command to the filter: without a rule it needs confirmation,
+  and an allow rule you set on it also covers the command it runs.
 - **The webview is trusted.** A script-injection flaw in the app's own user
   interface would equal full control over connected sessions and the safety
   settings (section 5, "Who is trusted inside the app"). Accepted because

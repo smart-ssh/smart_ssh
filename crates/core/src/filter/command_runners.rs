@@ -34,6 +34,7 @@ pub(crate) const COMMAND_RUNNERS: &[&str] = &[
     "runuser",
     "flock",
     "script",
+    "firejail",
     "find",
     "at",
     "batch",
@@ -437,6 +438,7 @@ fn runner_commands_of(form: &str) -> Option<Found> {
         "watch" => watch(&words, &mut found),
         "su" | "runuser" => su(&words, &name, &mut found),
         "flock" | "script" => code_option_only(&words, &name, &mut found),
+        "firejail" => firejail(&words, &mut found),
         "find" => find(&words, &mut found),
         "at" | "batch" => at(&words, &mut found),
         "parallel" => parallel::parallel(&words, &mut found),
@@ -605,10 +607,13 @@ fn code_option_table(program: &str) -> Option<&'static OptionTable> {
 }
 
 /// Whether the option word `word` of the pass-through wrapper `program`
-/// (`runuser`, `flock`, `script`) gives it a command string (`-c CMD`): the
+/// (`runuser`, `flock`, `script`, `firejail`) gives it a command string (`-c CMD`): the
 /// wrapper then runs that string, not the words after it, so the prefix
 /// stripping stops there and leaves the call to this module.
 pub(super) fn wrapper_code_option(program: &str, word: &str) -> bool {
+    if program == "firejail" {
+        return word == "-c";
+    }
     let Some(table) = code_option_table(program).filter(|_| program != "su") else {
         return false;
     };
@@ -660,8 +665,9 @@ pub(super) fn runuser_names_user(word: &str) -> bool {
 
 /// Wrappers that start a shell when no command follows (`nsenter`,
 /// `chroot`), and the form `prefix_strip` gives that call.
-pub(super) const SHELL_WITHOUT_COMMAND: &[&str] =
-    &["nsenter", "chroot", "unshare", "pkexec", "run0"];
+pub(super) const SHELL_WITHOUT_COMMAND: &[&str] = &[
+    "nsenter", "chroot", "unshare", "pkexec", "run0", "fakeroot", "firejail", "torsocks",
+];
 
 /// Shells `su -s` may start that read `-c` like `sh`.
 const POSIX_SHELLS: &[&str] = &["sh", "bash", "dash", "ash", "ksh", "mksh", "zsh"];
@@ -716,6 +722,19 @@ fn code_option_only(words: &Words, program: &str, found: &mut Found) {
     // `script` without a command starts a shell that reads stdin.
     if program == "script" && found.codes.is_empty() {
         found.unsure(READS_STDIN);
+    }
+}
+
+/// `firejail [options] -c words…`: the words after `-c` run as a command
+/// line in the sandbox's shell.
+fn firejail(words: &Words, found: &mut Found) {
+    for i in 1..words.len() {
+        match words.text(i) {
+            "-c" => return found.code(words.joined(i + 1, words.len())),
+            "--" => return,
+            option if option.starts_with('-') => {}
+            _ => return,
+        }
     }
 }
 

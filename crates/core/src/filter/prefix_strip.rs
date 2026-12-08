@@ -9,6 +9,7 @@ use super::wrapper_options::{
     classify_option, passthrough_option_table, OptionWord, PASSTHROUGH_WRAPPERS,
     WRAPPERS_WITH_ONE_POSITIONAL_ARG,
 };
+use super::wrapper_tables::{extra_values, long_value_attached_only};
 use super::{
     classify_env_option, env_split_string, has_splitting_expansion, is_argument_assignment,
     EnvOption, Strip, SudoOption,
@@ -324,7 +325,9 @@ impl WordStream {
                     }
                     SudoOption::Complete => {}
                     SudoOption::TakesNext => {
-                        self.words.pop();
+                        for _ in 0..=extra_values(&head, text) {
+                            self.words.pop();
+                        }
                     }
                 }
             }
@@ -537,7 +540,7 @@ impl<'a> Readings<'a> {
                     assignments &= head == "env";
                 }
                 SudoOption::Complete => {}
-                SudoOption::TakesNext => i = (i + 1).min(len),
+                SudoOption::TakesNext => i = (i + 1 + extra_values(head, text)).min(len),
             }
         }
         if login_shell && i >= len {
@@ -660,8 +663,9 @@ fn takes_value(head: &str, flag: &str) -> bool {
 /// wrapper read by a table that is not in it: it is read both ways.
 fn ambiguous(head: &str, flag: &str) -> bool {
     (head == "sudo" && super::wrapper_options::sudo_long_option_is_ambiguous(flag))
-        || passthrough_option_table(head)
+        || (passthrough_option_table(head)
             .is_some_and(|table| classify_option(table, flag) == OptionWord::Unknown)
+            && !long_value_attached_only(head, flag))
 }
 
 /// One prefix stripped and the rest read again: the reference that

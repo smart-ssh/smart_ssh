@@ -13,7 +13,8 @@
 /// `flock`/`busybox`/`script` (unabhängiger Review-Pass, Spec 0013) und um
 /// `systemd-run`/`taskset`/`nsenter`/`chrt`/`unshare`/`setpriv`/`pkexec`/
 /// `run0` (Optionen:
-/// [`passthrough_option_table`]).
+/// [`passthrough_option_table`]) und um die Wrapper aus
+/// [`super::wrapper_tables`].
 pub(super) const PASSTHROUGH_WRAPPERS: &[&str] = &[
     "env",
     "nice",
@@ -40,16 +41,35 @@ pub(super) const PASSTHROUGH_WRAPPERS: &[&str] = &[
     "setpriv",
     "pkexec",
     "run0",
+    "strace",
+    "ltrace",
+    "fakeroot",
+    "sshpass",
+    "unbuffer",
+    "rlwrap",
+    "gosu",
+    "su-exec",
+    "numactl",
+    "prlimit",
+    "cpulimit",
+    "proxychains",
+    "proxychains4",
+    "torsocks",
+    "eatmydata",
+    "bwrap",
+    "firejail",
 ];
 
 /// Wrapper, die vor dem eigentlichen Kommando genau EIN positionales (nicht
 /// mit `-` beginnendes) Pflichtargument erwarten — die Zeitdauer bei
 /// `timeout`, das neue Wurzelverzeichnis bei `chroot`, die Lock-Datei bei
-/// `flock`, die CPU-Maske bei `taskset`, die Priorität bei `chrt`. Ohne diese Sonderbehandlung würde
+/// `flock`, die CPU-Maske bei `taskset`, die Priorität bei `chrt`, der
+/// Benutzer bei `gosu`/`su-exec`. Ohne diese Sonderbehandlung würde
 /// z. B. `timeout 5 rm -rf /` das positionale `5` fälschlich als
 /// Kommandoname auffassen und die Wrapper-Erkennung dort abbrechen.
-pub(super) const WRAPPERS_WITH_ONE_POSITIONAL_ARG: &[&str] =
-    &["timeout", "chroot", "flock", "taskset", "chrt"];
+pub(super) const WRAPPERS_WITH_ONE_POSITIONAL_ARG: &[&str] = &[
+    "timeout", "chroot", "flock", "taskset", "chrt", "gosu", "su-exec",
+];
 
 /// Shared by the effective-command resolution and the `sftp-server` word
 /// check (Issue #1230), so the two cannot drift apart. `env -S` is left out on
@@ -459,7 +479,7 @@ pub(super) fn passthrough_option_table(program: &str) -> Option<&'static OptionT
         "setpriv" => Some(&SETPRIV_OPTIONS),
         "pkexec" => Some(&PKEXEC_OPTIONS),
         "run0" => Some(&RUN0_OPTIONS),
-        _ => None,
+        _ => super::wrapper_tables::option_table(program),
     }
 }
 

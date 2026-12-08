@@ -7,9 +7,10 @@ use crate::ai::{default_log_redactor, OutputRedactor};
 
 use super::blacklist;
 use super::command_runners;
+use super::compound;
 use super::parser::{self, ParseResult};
 use super::policy_rules::PolicyRules;
-use super::prefix_words::{self, normalize_blanks};
+use super::prefix_words::normalize_blanks;
 use super::types::{
     Decision, EffectiveScope, EvalContext, EvaluationTrace, Rule, RuleAction, RuleId, RuleOrigin,
     Scope, TraceKind,
@@ -502,6 +503,9 @@ impl<S: PolicyStore> FilterEngine<S> {
         rules: &[Rule],
         depth: usize,
     ) -> EvaluationTrace {
+        if let Some(moved) = compound::leading_redirections_moved(raw_segment) {
+            return self.evaluate_segment_explained(&moved, rules, depth);
+        }
         let normalized = parser::normalize_whitespace(raw_segment);
         // `elevated` wird bewusst nicht in die öffentliche `Decision`
         // geschrieben (die laut Spec Abschnitt 5 exakt AutoExec/Confirm/Deny
@@ -662,13 +666,12 @@ impl<S: PolicyStore> FilterEngine<S> {
             }));
         }
         // The commands of a subshell or group the segment starts with
-        // (`(docker rm -f prod)`, `{ docker rm -f prod`) are evaluated like
-        // the code of `eval`; the compound syntax already asks for
-        // `Confirm`.
-        if let Some(body) = prefix_words::group_body(&raw_text).or_else(|| group_body(&raw_literal))
-        {
+        // (`(docker rm -f prod)`, `{ docker rm -f prod`), or that follow
+        // reserved words, a `case` pattern or a function header, are
+        // evaluated like the code of `eval`; the syntax asks for `Confirm`.
+        for body in compound::bodies(&raw_text, &raw_literal) {
             code_traces.push(as_kind(
-                self.evaluate_parsed_explained(body, rules, depth + 1),
+                self.evaluate_parsed_explained(&body, rules, depth + 1),
                 TraceKind::EmbeddedCode,
             ));
         }
@@ -772,23 +775,6 @@ impl<S: PolicyStore> FilterEngine<S> {
             checks,
         }
     }
-}
-
-/// The command list of the subshell (`( ... )`) or group (`{ ...`, the
-/// closing `}` is a segment of its own) that `literal` starts with: up to
-/// the last closing bracket, or to the end without one. `None` for any
-/// other segment or an empty list.
-fn group_body(literal: &str) -> Option<&str> {
-    let literal = literal.trim();
-    let body = if let Some(rest) = literal.strip_prefix('(') {
-        &rest[..rest.rfind(')').unwrap_or(rest.len())]
-    } else {
-        let rest = literal
-            .strip_prefix('{')
-            .filter(|rest| rest.starts_with(char::is_whitespace))?;
-        &rest[..rest.rfind('}').unwrap_or(rest.len())]
-    };
-    Some(body).filter(|body| !body.trim().is_empty())
 }
 
 /// Re-labels a nested trace (substitution / embedded code); such traces

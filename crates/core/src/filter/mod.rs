@@ -9,6 +9,7 @@
 mod blacklist;
 mod combined;
 mod command_runners;
+mod compound;
 mod engine;
 mod naive_split;
 mod parser;
@@ -19,6 +20,7 @@ mod prefix_words;
 mod shell_lexer;
 mod types;
 mod wrapper_options;
+mod wrapper_tables;
 
 #[cfg(test)]
 mod tests;
