@@ -46,6 +46,7 @@ async fn run(session: &Session, action: AiAction, origin: ActionOrigin, rejected
         Uuid::new_v4(),
         action,
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         origin,

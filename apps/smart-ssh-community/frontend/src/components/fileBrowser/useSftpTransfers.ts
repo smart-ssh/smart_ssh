@@ -125,17 +125,17 @@ export function useSftpTransfers(
       onSftpTransferProgress((event) => {
         if (event.sessionId !== sessionId) return;
         if (editTransferIdsRef.current.has(event.transferId)) return;
-        if (event.entries) {
+        const progress = event.progress;
+        if (progress.kind === "entries") {
           // Issue #658: recursive delete/chmod count entries, monotonically.
-          const entries = event.entries;
           setTransfers((prev) =>
             prev.map((row) =>
               row.id === event.transferId
                 ? {
                     ...row,
                     entries: {
-                      done: Math.max(row.entries?.done ?? 0, entries.done),
-                      total: entries.total ?? row.entries?.total ?? null,
+                      done: Math.max(row.entries?.done ?? 0, progress.done),
+                      total: progress.total ?? row.entries?.total ?? null,
                     },
                   }
                 : row,
@@ -144,8 +144,9 @@ export function useSftpTransfers(
           return;
         }
         // Issue #623: folder transfers show the aggregate over all files.
-        const done = event.folder ? event.folder.bytesDone : event.bytesDone;
-        const total = event.folder ? event.folder.bytesTotal : event.totalBytes;
+        const folder = progress.folder;
+        const done = folder ? folder.bytesDone : progress.bytesDone;
+        const total = folder ? folder.bytesTotal : progress.totalBytes;
         const now = Date.now();
         setTransfers((prev) =>
           prev.map((row) =>
@@ -155,8 +156,8 @@ export function useSftpTransfers(
                   bytesDone: Math.max(row.bytesDone ?? 0, done),
                   totalBytes: total ?? row.totalBytes,
                   rate: nextRate(row.rate, now, Math.max(row.bytesDone ?? 0, done), total ?? row.totalBytes),
-                  folder: event.folder
-                    ? { filesDone: event.folder.filesDone, filesTotal: event.folder.filesTotal }
+                  folder: folder
+                    ? { filesDone: folder.filesDone, filesTotal: folder.filesTotal }
                     : row.folder,
                 }
               : row,
@@ -170,26 +171,26 @@ export function useSftpTransfers(
           // `handleConfirmEditUpload` reloads the listing.
           return;
         }
-        if (event.stopped) {
+        const end = event.end;
+        if (end.state === "cancelled" || end.state === "stopped") {
           // Issue #622: cancelled / stopped — a final state, not an error.
-          const stopped = event.stopped;
           setTransfers((prev) =>
             prev.map((row) =>
               row.id === event.transferId
                 ? {
                     ...row,
-                    stopped,
-                    incompleteRemotePath: event.incompleteRemotePath ?? undefined,
+                    stopped: end.state,
+                    incompleteRemotePath: end.incompleteRemotePath ?? undefined,
                     entriesDone: event.entriesDone ?? undefined,
                   }
                 : row,
             ),
           );
-        } else if (event.error) {
+        } else if (end.state === "failed") {
           setTransfers((prev) =>
             prev.map((t) =>
               t.id === event.transferId
-                ? { ...t, error: event.error, entriesDone: event.entriesDone ?? undefined }
+                ? { ...t, error: end.error, entriesDone: event.entriesDone ?? undefined }
                 : t,
             ),
           );

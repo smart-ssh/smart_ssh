@@ -623,7 +623,7 @@ mod tests {
 
     // --- Spec 0049, Fund 2: Logging auf dem Discovery-Pfad -----------------
     //
-    // `request_logging::error_logging_tests` beweist, dass die
+    // `request_logging::tests` beweist, dass die
     // Log-Funktionen selbst korrekt redigieren; hier wird bewiesen, dass
     // `discover_models` sie auf dem echten 401-Antwortpfad tatsächlich aufruft. Nutzt `crate::test_support`
     // (nicht ein zweites, eigenes `set_global_default` — zwei globale
