@@ -154,10 +154,10 @@ impl FileHostKeyStore {
     /// Issue #664: every trusted entry as `(host, port, raw key)`, sorted, for
     /// the backup snapshot (Spec 0109, C1).
     pub fn entries(&self) -> Result<Vec<(String, u16, Vec<u8>)>, SshError> {
-        let known = self
-            .known
-            .lock()
-            .map_err(|_| SshError::ChannelError("host-key store lock poisoned".into()))?;
+        // Recovering from poison is safe: the map is only ever replaced as a whole
+        // (`*known = map` after a successful persist) or inserted into, so a
+        // panicking holder cannot leave a half-updated key set behind.
+        let known = lock_tolerating_poison(&self.known);
         let mut out: Vec<(String, u16, Vec<u8>)> = known
             .iter()
             .map(|((host, port, _), raw)| (host.clone(), *port, raw.clone()))
@@ -175,10 +175,10 @@ impl FileHostKeyStore {
             let algo = algorithm_key(&raw);
             map.insert((host, port, algo), raw);
         }
-        let mut known = self
-            .known
-            .lock()
-            .map_err(|_| SshError::ChannelError("host-key store lock poisoned".into()))?;
+        // Poison recovery is safe here: memory is swapped only after `persist`
+        // succeeded, so whatever a panicked holder left is still a complete key set
+        // that this call overwrites wholesale.
+        let mut known = lock_tolerating_poison(&self.known);
         self.persist(&map)?;
         *known = map;
         Ok(())
@@ -312,6 +312,64 @@ mod tests {
         key.extend_from_slice(algo_bytes);
         key.extend_from_slice(distinguishing_suffix.as_bytes());
         key
+    }
+
+    #[test]
+    fn test_poisoned_lock_is_recovered_by_entries_and_replace_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let store =
+            std::sync::Arc::new(FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap());
+        store.trust("a.invalid", 22, b"key-a").unwrap();
+        let s = store.clone();
+        let joined = std::thread::spawn(move || {
+            let _guard = s.known.lock().unwrap();
+            panic!("poison the host-key lock");
+        })
+        .join();
+        assert!(joined.is_err());
+        assert!(store.known.is_poisoned());
+
+        assert_eq!(
+            store.entries().unwrap(),
+            vec![("a.invalid".to_string(), 22, b"key-a".to_vec())]
+        );
+        store
+            .replace_all(vec![("b.invalid".to_string(), 2222, b"key-b".to_vec())])
+            .unwrap();
+        assert_eq!(
+            store.entries().unwrap(),
+            vec![("b.invalid".to_string(), 2222, b"key-b".to_vec())]
+        );
+    }
+
+    #[test]
+    fn test_failed_persist_after_poison_recovery_keeps_old_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        // The parent of the key file is a regular file, so every write fails.
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        let store = std::sync::Arc::new(FileHostKeyStore {
+            path: blocker.join("host_keys.json"),
+            known: Mutex::new(HashMap::from([(
+                ("a.invalid".to_string(), 22, "ssh-ed25519".to_string()),
+                b"key-a".to_vec(),
+            )])),
+            data_changes: None,
+        });
+        let s = store.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = s.known.lock().unwrap();
+            panic!("poison the host-key lock");
+        })
+        .join();
+        assert!(store.known.is_poisoned());
+
+        let res = store.replace_all(vec![("b.invalid".to_string(), 22, b"key-b".to_vec())]);
+        assert!(res.is_err());
+        assert_eq!(
+            store.entries().unwrap(),
+            vec![("a.invalid".to_string(), 22, b"key-a".to_vec())]
+        );
     }
 
     #[test]
