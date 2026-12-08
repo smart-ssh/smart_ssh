@@ -66,6 +66,12 @@ describe("mergeResyncedItems cards added after the request (issue #1823)", () =>
     expect(mergeResyncedItems([pending], [], null, [], new Set(["a1"]))).toEqual([]);
   });
 
+  it("drops a trailing running AutoExec card that existed before the request", () => {
+    const h1 = { ...card("h1"), type: "user", text: "hi" } as unknown as ChatItem;
+    const running = actionCard("a1");
+    expect(mergeResyncedItems([h1, running], [h1], null, [], new Set(["h1", "a1"])).map((i) => i.id)).toEqual(["h1"]);
+  });
+
   it("does not duplicate the card for the pending proposal", () => {
     const pending = actionCard("a1", { decision: { Confirm: { reason: "x" } } as never });
     expect(mergeResyncedItems([pending], [actionCard("a2")], "act-a1", [], new Set()).map((i) => i.id)).toEqual(["a2"]);

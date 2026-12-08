@@ -149,7 +149,8 @@ export function mergeResyncedItems(
   const carried = current.filter(
     (item) =>
       LIVE_ONLY_TYPES.has(item.type) ||
-      (item === last && item.type === "assistant"
+      (item === last &&
+      (item.type === "assistant" || existedAtRequest.has(item.id))
         ? keepStreamingTail
         : item.type === "action" &&
           item.actionId !== pendingActionId &&
