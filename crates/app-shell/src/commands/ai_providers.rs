@@ -470,6 +470,9 @@ async fn test_extension_credentials(
     }
 }
 
+/// Upper bound on events read while skipping leading confirmation requests.
+const MAX_CREDENTIAL_TEST_EVENTS: usize = 8;
+
 /// Von `test_ai_provider_credentials` losgelöst, damit sich das
 /// Ergebnis-Mapping (der eigentlich testenswerte Teil, s. Spec 0050,
 /// Abschnitt "Testbarkeit": "gegen einen Mock-Provider") isoliert gegen
@@ -499,11 +502,27 @@ async fn classify_credential_test_result(
     )
     .await;
     let mut events = provider.send(context);
-    let first_event = events.next().await;
-    // `events` wird hier fallen gelassen, statt den Stream zu Ende zu
-    // lesen — s. Doc-Kommentar auf `test_ai_provider_credentials`.
+    // Issue #1811: a provider may open with confirmation requests. Nobody can
+    // answer here, so each one is resolved as cancelled and the next event
+    // decides; the read is bounded so a provider that waits for the answer
+    // cannot hang the test. Any other first event decides as before.
+    // `events` is dropped afterwards instead of being read to the end — see
+    // the doc comment on `test_ai_provider_credentials`.
+    let mut deciding_event = None;
+    for _ in 0..MAX_CREDENTIAL_TEST_EVENTS {
+        match events.next().await {
+            Some(AiEvent::ConfirmationRequested(request)) => provider.resolve_confirmation(
+                &request.request_id,
+                ssh_manager_core::ai::ConfirmationOutcome::Cancelled,
+            ),
+            other => {
+                deciding_event = other;
+                break;
+            }
+        }
+    }
 
-    match first_event {
+    match deciding_event {
         Some(AiEvent::Error(AiError::AuthenticationFailed)) => {
             TestAiProviderCredentialsResult::AuthenticationFailed
         }
@@ -531,6 +550,64 @@ mod credential_test_tests {
         let result = classify_credential_test_result(&provider).await;
 
         assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
+    }
+
+    fn confirmation(id: &str) -> AiEvent {
+        AiEvent::ConfirmationRequested(ssh_manager_core::ai::ProviderConfirmation {
+            request_id: id.to_string(),
+            title: "t".to_string(),
+            detail: None,
+            options: Vec::new(),
+        })
+    }
+
+    #[tokio::test]
+    async fn test_leading_confirmation_is_cancelled_then_auth_failure_decides() {
+        let provider = MockAiProvider::new(vec![
+            confirmation("r1"),
+            AiEvent::Error(AiError::AuthenticationFailed),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(
+            result,
+            TestAiProviderCredentialsResult::AuthenticationFailed
+        ));
+        assert_eq!(
+            provider.resolved(),
+            vec![(
+                "r1".to_string(),
+                ssh_manager_core::ai::ConfirmationOutcome::Cancelled
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_leading_confirmation_is_cancelled_then_text_yields_valid() {
+        let provider = MockAiProvider::new(vec![
+            confirmation("r1"),
+            AiEvent::TextDelta("Hi".to_string()),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
+        assert_eq!(provider.resolved().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_confirmation_reads_are_bounded() {
+        let mut events: Vec<AiEvent> = (0..MAX_CREDENTIAL_TEST_EVENTS)
+            .map(|i| confirmation(&format!("r{i}")))
+            .collect();
+        events.push(AiEvent::Error(AiError::AuthenticationFailed));
+        let provider = MockAiProvider::new(events);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
+        assert_eq!(provider.resolved().len(), MAX_CREDENTIAL_TEST_EVENTS);
     }
 
     #[tokio::test]

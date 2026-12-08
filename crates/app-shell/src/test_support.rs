@@ -24,11 +24,20 @@
 /// einer anderen Crate.
 pub struct MockAiProvider {
     events: Vec<ssh_manager_core::ai::AiEvent>,
+    resolved: std::sync::Mutex<Vec<(String, ssh_manager_core::ai::ConfirmationOutcome)>>,
 }
 
 impl MockAiProvider {
     pub fn new(events: Vec<ssh_manager_core::ai::AiEvent>) -> Self {
-        Self { events }
+        Self {
+            events,
+            resolved: Default::default(),
+        }
+    }
+
+    /// Confirmation answers the code under test gave, in order.
+    pub fn resolved(&self) -> Vec<(String, ssh_manager_core::ai::ConfirmationOutcome)> {
+        self.resolved.lock().unwrap().clone()
     }
 }
 
@@ -38,6 +47,17 @@ impl ssh_manager_core::ai::AiProvider for MockAiProvider {
         _context: ssh_manager_core::ai::RedactedContext,
     ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>> {
         Box::pin(futures::stream::iter(self.events.clone()))
+    }
+
+    fn resolve_confirmation(
+        &self,
+        request_id: &str,
+        outcome: ssh_manager_core::ai::ConfirmationOutcome,
+    ) {
+        self.resolved
+            .lock()
+            .unwrap()
+            .push((request_id.to_string(), outcome));
     }
 }
 
