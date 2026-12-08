@@ -14,7 +14,7 @@ use ssh_manager_core::ai::{
 /// verwenden unterschiedliche Tokenizer, ein exakter Nachbau für jeden
 /// wäre unverhältnismäßiger Aufwand für eine Größe, die ohnehin nur einen
 /// PROAKTIVEN Sicherheitsabstand vor dem harten Limit braucht (s.
-/// [`COMPACTION_TRIGGER_RATIO`]) — dieselbe Heuristik-statt-Tokenizer-
+/// [`super::COMPACTION_TRIGGER_RATIO`]) — dieselbe Heuristik-statt-Tokenizer-
 /// Abwägung wie beim (hiermit abgelösten) `chat_context_truncation::
 /// DEFAULT_CHAR_BUDGET` (ADR 0029), nur nicht mehr als fixe Zeichenzahl,
 /// sondern als Prozentsatz des tatsächlichen, modellabhängigen
@@ -129,7 +129,7 @@ pub(super) fn estimate_action_schemas_tokens(actions: &[ActionSchema]) -> usize 
 
 /// Schätzt die Gesamtgröße (in Token) dessen, was `context` tatsächlich an
 /// den Provider senden würde — `system_context` (bereits fertig gefenct,
-/// s. [`SystemContextParts::assemble`]) + Historie (Post-Fencing je
+/// s. [`super::SystemContextParts::assemble`]) + Historie (Post-Fencing je
 /// Nachricht, s. [`estimate_message_tokens`]) + die angebotenen
 /// Werkzeug-Schemas (ändern sich nicht durch Kompaktierung, zählen aber
 /// zur tatsächlichen Anfragegröße dazu — sonst würde die Schätzung

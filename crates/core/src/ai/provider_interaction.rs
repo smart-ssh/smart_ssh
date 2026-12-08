@@ -139,12 +139,13 @@ impl ProviderActivity {
 impl ProviderConfirmation {
     /// `true` when the request can be shown and answered verbatim: ids are
     /// never truncated (the provider matches the answer by them) and options
-    /// are never cut, so an over-long or empty id, a duplicate option id, an
-    /// empty option list or more than [`PROVIDER_MAX_OPTIONS`] options makes
-    /// the request unusable. Check this on the raw request, before
-    /// [`Self::sanitized`].
-    pub fn is_well_formed(&self) -> bool {
-        let id_ok = |id: &str| !id.is_empty() && id.chars().count() <= PROVIDER_ID_MAX_CHARS;
+    /// are never cut, so a request or option id that is empty, over-long,
+    /// holds a control character or is changed by the redactor (same rule as
+    /// an activity id), a duplicate option id, an empty option list or more
+    /// than [`PROVIDER_MAX_OPTIONS`] options makes the request unusable.
+    /// Check this on the raw request, before [`Self::sanitized`].
+    pub fn is_well_formed(&self, redactor: &dyn OutputRedactor) -> bool {
+        let id_ok = |id: &str| id_usable(id, redactor);
         id_ok(&self.request_id)
             && !self.options.is_empty()
             && self.options.len() <= PROVIDER_MAX_OPTIONS
