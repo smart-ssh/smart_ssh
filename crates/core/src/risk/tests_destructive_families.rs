@@ -68,6 +68,20 @@ const FAMILIES: &[&str] = &[
     "psql -c \"DROP\nTABLE t\"",
     "psql -c \"DROP/**/DATABASE x\"",
     "psql -c \"drop\ttable t\"",
+    "cat <<< \"drop table t\" > >(psql)",
+    "cat <<< 'drop table t' >(psql)",
+    "grep -i \"drop table\" m.sql > >(psql shop)",
+    "cat <<< \"drop table t\" =(psql)",
+    "psql -c \"DROP -- x\nTABLE t\"",
+    "psql -c \"DROP # x\nTABLE t\"",
+    "find /srv \"-delete\"",
+    "find /srv '-delete'",
+    "zfs 'destroy' -r x",
+    "zpool \"destroy\" x",
+    "sgdisk '--zap-all' /dev/sda",
+    "truncate '-s' 0 f",
+    "dd of=//dev/sdb if=x",
+    "dd of=/./dev/sdb if=x",
 ];
 
 #[test]

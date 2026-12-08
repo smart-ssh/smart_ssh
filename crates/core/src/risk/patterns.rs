@@ -443,14 +443,14 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
             ),
             (
                 Regex(
-                    r"^(?:\S*/)?truncate\s(?:.*\s)?(?:-[a-z]*s|--s(?:i(?:ze?)?)?)(?:[^a-z]|$)"
+                    r#"^(?:\S*/)?truncate\s(?:.*\s)?["']?(?:-[a-z]*s|--s(?:i(?:ze?)?)?)(?:[^a-z]|$)"#
                         .to_string(),
                 ),
                 RiskLevel::Red,
                 "Setzt die Dateigröße und verwirft Inhalt (truncate -s)",
             ),
             (
-                Regex(r"^(?:\S*/)?find\s(?:.*\s)?-delete(?:\s|$)".to_string()),
+                Regex(r#"^(?:\S*/)?find\s(?:.*\s)?["']?-delete["']?(?:\s|$)"#.to_string()),
                 RiskLevel::Red,
                 "Löscht alle Treffer von find (find -delete)",
             ),
@@ -461,7 +461,7 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
             ),
             (
                 Regex(
-                    r"^(?:\S*/)?sgdisk\s(?:.*\s)?(?:--zap(?:-all)?|-[a-z]*z[a-z]*)(?:\s|$)".to_string(),
+                    r#"^(?:\S*/)?sgdisk\s(?:.*\s)?["']?(?:--zap(?:-all)?|-[a-z]*z[a-z]*)["']?(?:\s|$)"#.to_string(),
                 ),
                 RiskLevel::Red,
                 "Zerstört die Partitionstabelle (sgdisk --zap)",
@@ -482,19 +482,19 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
                 "Entfernt LVM-Volumes/-Gruppen/-Geräte (lvremove/vgremove/pvremove)",
             ),
             (
-                Regex(r"^(?:\S*/)?zpool\s(?:.*\s)?destroy(?:\s|$)".to_string()),
+                Regex(r#"^(?:\S*/)?zpool\s(?:.*\s)?["']?destroy["']?(?:\s|$)"#.to_string()),
                 RiskLevel::Red,
                 "Zerstört einen ZFS-Pool (zpool destroy)",
             ),
             (
-                Regex(r"^(?:\S*/)?zfs\s(?:.*\s)?destroy(?:\s|$)".to_string()),
+                Regex(r#"^(?:\S*/)?zfs\s(?:.*\s)?["']?destroy["']?(?:\s|$)"#.to_string()),
                 RiskLevel::Red,
                 "Zerstört ein ZFS-Dataset (zfs destroy)",
             ),
             // `dd` with the target before the source (`dd of=/dev/sdb if=…`);
             // the glob above only knows `if=` first.
             (
-                Regex(r#"^(?:\S*/)?dd\s(?:.*\s)?["']?of=["']?/dev/"#.to_string()),
+                Regex(r#"^(?:\S*/)?dd\s(?:.*\s)?["']?of=["']?(?:/+(?:\./+)*)dev/"#.to_string()),
                 RiskLevel::Red,
                 "Direktes Schreiben auf ein Blockgerät (dd of=/dev/...)",
             ),

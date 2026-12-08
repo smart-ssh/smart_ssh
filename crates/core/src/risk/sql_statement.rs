@@ -3,23 +3,27 @@
 use crate::filter::resolve_effective_command;
 
 /// Issue #1725 (ADR 0167): a data-destroying SQL statement anywhere in a
-/// command. SQL comments may stand in for whitespace (`DROP/**/DATABASE`).
+/// command. SQL comments may stand in for whitespace (`DROP/**/DATABASE`,
+/// `DROP -- x` + newline + `TABLE t`).
 /// The statement is matched without regard to a SQL client, so unknown
 /// clients are covered too; `SQL_READ_TOOL` is the only exemption.
 const SQL_DESTRUCTIVE: &str = concat!(
-    r"(?s)\b(?:drop(?:\s|/\*.*?\*/)+(?:database|schema|table)",
-    r"|truncate(?:\s|/\*.*?\*/)+table)\b"
+    r"(?s)\b(?:drop(?:\s|/\*.*?\*/|--[^\n]*\n|#[^\n]*\n)+(?:database|schema|table)",
+    r"|truncate(?:\s|/\*.*?\*/|--[^\n]*\n|#[^\n]*\n)+table)\b"
 );
 
-/// Issue #1725 (ADR 0167): first command word of a segment that only
-/// searches or reads text (`grep -i "drop table" x.sql`); a command made only
-/// of such pieces is not rated for the SQL statement it mentions. The
-/// exemption does not apply when the output is piped (or otherwise passed)
-/// into a piece that is not a read tool. `sed` counts only with `-n`.
+/// Issue #1725 (ADR 0167): a piece of the naive split (see `destructive_sql`)
+/// that starts with a tool which only searches or reads text
+/// (`grep -i "drop table" x.sql`). Only a text made of such pieces alone is
+/// not rated for the SQL statement it mentions; a piece with process
+/// substitution is never a read piece. `sed` counts only with `-n`.
 const SQL_READ_TOOL: &str = concat!(
     r"^(?:\S*/)?(?:grep|egrep|fgrep|zgrep|rg|ag|ack|less|more|cat|zcat|head|tail|bat|awk|gawk",
     r"|sed\s+(?:-[a-z]*n[a-z]*|--quiet|--silent))(?:\s|$)"
 );
+
+/// Openers of process substitution (`>(cmd)`, `<(cmd)`, zsh `=(cmd)`).
+const PROCESS_SUBSTITUTION: [&str; 3] = [">(", "<(", "=("];
 
 /// Reason shown for `SQL_DESTRUCTIVE`.
 pub(super) const SQL_DESTRUCTIVE_REASON: &str =
@@ -44,6 +48,11 @@ pub(super) fn destructive_sql(lower_text: &str) -> bool {
     }
     let read_tool = READ_TOOL
         .get_or_init(|| regex::Regex::new(SQL_READ_TOOL).expect("SQL_READ_TOOL is a valid regex"));
+    // Process substitution can feed the statement to a client from inside a
+    // read piece (`cat <<< "drop table t" > >(psql)`), so it is never exempt.
+    if PROCESS_SUBSTITUTION.iter().any(|p| lower_text.contains(p)) {
+        return true;
+    }
     !lower_text
         .split([';', '&', '|', '\n'])
         .map(str::trim)
