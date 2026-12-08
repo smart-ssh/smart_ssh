@@ -80,15 +80,26 @@ Fork-Bomb, `shutdown*`/`reboot*`/`poweroff*`, `iptables -F*`,
 `chmod -R 777 /*`; ebenso `shred`, `wipefs`, `truncate -s`/`--size`,
 `find … -delete`, `blkdiscard`, `sgdisk --zap`/`--zap-all`/`-Z`, `mke2fs`,
 `mkswap`, `lvremove`/`vgremove`/`pvremove`, `zpool destroy`, `zfs destroy`,
-`dd` mit `of=/dev/…` in beliebiger Argument-Reihenfolge und die SQL-Anweisungen
+`dd` mit `of=/dev/…` in beliebiger Argument-Reihenfolge (auch `of=//dev/…`,
+`of=/./dev/…`) und die SQL-Anweisungen
 `drop database`/`drop schema`/`drop table`/`truncate table` an jeder Stelle eines
-Kommandos, auch mit unbekanntem SQL-Client. Ausgenommen ist nur ein Teilkommando,
-dessen erstes Kommandowort ein Such- oder Lesewerkzeug ist (`grep`, `rg`, `ag`,
-`less`, `more`, `cat`, `head`, `tail`, `sed -n`, `awk` und ähnliche): `grep -i
-"drop table" migrations.sql` bleibt unbewertet, `grep x f | psql -c "drop table
-t"`, `echo "drop table t" | psql` und `cat <<< "drop table t" | psql` sind rot:
-ein Lesewerkzeug ist nur ausgenommen, wenn seine Ausgabe nicht in ein anderes
-Kommando als ein Lesewerkzeug weitergeleitet wird. Kommandos, die eine solche
+Kommandos, auch mit unbekanntem SQL-Client und auch, wenn SQL-Kommentare
+(`/* … */`, `-- …`, `# …` bis Zeilenende) die Leerzeichen ersetzen. Ein Wort
+darf in Anführungszeichen stehen (`find /srv "-delete"`, `zfs 'destroy' -r x`).
+Ausgenommen ist nur ein Kommando, das vollständig aus Such- oder Lesewerkzeugen
+besteht: Das Kommando wird grob an `;`, `&`, `|` und Zeilenumbruch zerlegt
+(auch innerhalb von Anführungszeichen), und jedes nichtleere Stück muss mit
+`grep`, `rg`, `ag`, `less`, `more`, `cat`, `head`, `tail`, `sed -n`, `awk` oder
+einem ähnlichen Lesewerkzeug beginnen: `grep -i "drop table" migrations.sql`
+bleibt unbewertet. Rot sind `grep x f | psql -c "drop table t"`,
+`echo "drop table t" | psql`, `cat <<< "drop table t" | psql` und jede
+Prozess-Substitution (`> >(psql)`, `<(…)`, `=(…)`), die die Anweisung an einen
+Client weiterreicht. Bewusste Fehlalarme (Bestätigung wird verlangt):
+`grep -i 'drop table' a.sql; ls`, `grep -E 'drop table|truncate table' x.sql`,
+`grep 'drop table' f | wc -l`, `grep … 2>&1`. Nicht erkannt werden Anweisungen,
+die erst zur Laufzeit entstehen (`sed`-Befehl `e`, `LESSOPEN`, zusammengesetzte
+Anführungszeichen, Schreiben in eine Datei und danach `psql -f`); `awk` mit
+`system()` oder `print | "psql"` ist dagegen rot. Kommandos, die eine solche
 Anweisung nur erwähnen (`git commit -m "drop table x"`), fragen ebenfalls nach
 Bestätigung. Gelb: `rm *` (ohne `-rf`), `systemctl stop/restart *`,
 `apt/yum remove *`, `git reset --hard*`, `kill *` (ohne PID 1).

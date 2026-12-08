@@ -18,28 +18,27 @@ client nobody listed, and it rated `grep -i 'drop table' mysql.log` red.
 
 1. The statement is matched anywhere in a command, without regard to a
    client (comments may replace whitespace: `DROP/**/DATABASE`).
-2. A segment is exempt only when its first command word (after
-   sudo/wrapper resolution) is a search or read tool: `grep`, `egrep`,
-   `fgrep`, `zgrep`, `rg`, `ag`, `ack`, `less`, `more`, `cat`, `zcat`,
-   `head`, `tail`, `bat`, `awk`, `gawk`, `sed -n`.
-3. The exemption is per segment. The classifier rates every segment and the
-   whole command; the whole command may start with `grep` and so be exempt,
-   while a later `| psql -c "drop table t"` segment is still rated red.
-4. A read-tool stage that holds the statement and pipes into a stage that is
-   not a read tool is rated red too (`cat <<< "drop table t" | psql`,
-   `awk 'BEGIN{print "drop table t"}' | psql`). The whole command is split
-   naively on `;`, `&`, newline and `|`, which can only rate higher.
+2. The statement is matched once on the unsplit text, so quoting, `;` inside
+   a statement or SQL comments (`/* */`, `-- …`, `# …` up to the newline)
+   cannot hide it.
+3. The only exemption is a command made purely of read pieces. The text is
+   split naively on `;`, `&`, `|` and newline (also inside quotes, in `|&`
+   and `2>&1`); every non-empty piece must start (after sudo/wrapper
+   resolution) with a search or read tool: `grep`, `egrep`, `fgrep`, `zgrep`,
+   `rg`, `ag`, `ack`, `less`, `more`, `cat`, `zcat`, `head`, `tail`, `bat`,
+   `awk`, `gawk`, `sed -n`. The naive split can only turn an exemption into a
+   rating, never the reverse.
+4. Process substitution (`>(`, `<(`, `=(`) anywhere in the text removes the
+   exemption, because it can feed the statement to a client from inside a
+   read piece (`cat <<< "drop table t" > >(psql)`).
 
-## Accepted consequences
-
-- False positives ask for a confirmation: `echo … > file`, `git commit -m
-  "drop table x"`, editor calls, and `bash -c "grep … 'drop table' …"`
-  (the wrapper hides the first word of the outer segment).
-- False negatives remain where the statement is built at run time
-  (`psql -c "$(printf 'dr%s' 'op table t')"`) or hidden in an `awk`/`sed -n`
-  program, because the classifier is a text check and the filter engine still
-  applies. `truncate <table>` without `table`, `mysqladmin drop` and `dropdb`
-  are not covered.
+- Accepted false positives of the every-piece rule: `grep -i 'drop table'
+  a.sql; ls`, `grep -E 'drop table|truncate table' x.sql`, `grep … | wc -l`,
+  `grep … 2>&1` are rated red.
+- Out of scope, still false negatives: `sed` command `e`, `LESSOPEN`, quote
+  concatenation, writing the statement to a file and then `psql -f`. `awk`
+  with `system()` or `print | "psql"` is red (covered by
+  `awk_system_and_pipe_to_client_with_statement_are_red`).
 
 ## `find -delete`
 

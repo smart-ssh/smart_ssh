@@ -174,3 +174,13 @@ fn similar_names_are_not_secret_paths() {
         assert!(secret_path_read_reason(c).is_none(), "{c}");
     }
 }
+
+#[test]
+fn awk_system_and_pipe_to_client_with_statement_are_red() {
+    for c in [
+        "awk 'BEGIN{system(\"psql -c \\\"drop table t\\\"\")}'",
+        "awk 'BEGIN{print \"drop table t\" | \"psql\"}'",
+    ] {
+        assert_eq!(classify(c).server_risk, RiskLevel::Red, "{c}");
+    }
+}
