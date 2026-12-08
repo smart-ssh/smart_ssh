@@ -267,6 +267,9 @@ impl AuthAttemptLog {
 /// dadurch spätestens beim nächsten `select!`-Durchlauf).
 /// PTY width that makes the test server refuse the following shell request.
 pub const REFUSE_SHELL_COLS: u32 = 13;
+/// PTY width that makes the test server never answer the following shell
+/// request (issue #1767).
+pub const SILENT_SHELL_COLS: u32 = 17;
 
 pub struct RunningTestServer {
     pub addr: SocketAddr,
@@ -396,6 +399,8 @@ impl RunningTestServer {
                                 channels: HashMap::new(),
                                 no_echo: HashSet::new(),
                 refuse_shell: HashSet::new(),
+                silent_shell: HashSet::new(),
+                silent_subsystem: false,
                                 sftp_root,
                                 exec_channel,
                                 sudo_stdin,
@@ -454,6 +459,11 @@ struct TestHandler {
     /// Issue #1665: channels whose shell request is refused (PTY width
     /// [`REFUSE_SHELL_COLS`]).
     refuse_shell: HashSet<ChannelId>,
+    /// Issue #1767: channels whose shell request is never answered.
+    silent_shell: HashSet<ChannelId>,
+    /// Issue #1767: set by the `silent-sftp` exec; the connection's later
+    /// subsystem requests are never answered.
+    silent_subsystem: bool,
     sftp_root: PathBuf,
     /// Spec 0085, A2.1/T14: bekommt nur das SFTP-Subsystem des über `exec`
     /// geöffneten Kanals mit — das normale `sftp`-Subsystem soll den Zähler
@@ -709,6 +719,29 @@ impl Handler for TestHandler {
             });
             return Ok(());
         }
+        // Issue #1721: `open-server-channels <x11|agent|forwarded-tcpip> <n>`
+        // opens `n` channels towards the client, which never asked for them,
+        // and reports how many were refused with
+        // `AdministrativelyProhibited` as `refused:<count>` on stdout.
+        if let Some(rest) = command.strip_prefix("open-server-channels ") {
+            session.channel_success(channel)?;
+            spawn_server_channel_opens(session.handle(), channel, rest);
+            return Ok(());
+        }
+        // Issue #1767: a server that never answers the exec request.
+        if command == "silent-exec" {
+            return Ok(());
+        }
+        // Issue #1767: accepted, but this connection never answers a later
+        // subsystem request.
+        if command == "silent-sftp" {
+            self.silent_subsystem = true;
+            session.channel_success(channel)?;
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            session.close(channel)?;
+            return Ok(());
+        }
         // Issue #1665: a server that refuses the exec request.
         if command == "refused-exec" {
             session.channel_failure(channel)?;
@@ -791,6 +824,9 @@ impl Handler for TestHandler {
         if col_width == REFUSE_SHELL_COLS {
             self.refuse_shell.insert(channel);
         }
+        if col_width == SILENT_SHELL_COLS {
+            self.silent_shell.insert(channel);
+        }
         session.channel_success(channel)?;
         Ok(())
     }
@@ -802,6 +838,9 @@ impl Handler for TestHandler {
     ) -> Result<(), Self::Error> {
         if self.refuse_shell.contains(&channel) {
             session.channel_failure(channel)?;
+            return Ok(());
+        }
+        if self.silent_shell.contains(&channel) {
             return Ok(());
         }
         session.channel_success(channel)?;
@@ -891,6 +930,9 @@ impl Handler for TestHandler {
         name: &str,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.silent_subsystem {
+            return Ok(());
+        }
         if name != "sftp" {
             session.channel_failure(channel_id)?;
             return Ok(());
@@ -913,6 +955,42 @@ impl Handler for TestHandler {
         russh_sftp::server::run(channel.into_stream(), handler).await;
         Ok(())
     }
+}
+
+/// Issue #1721: `rest` is `<kind> <n>`; see the `open-server-channels` exec
+/// command.
+fn spawn_server_channel_opens(handle: russh::server::Handle, channel: ChannelId, rest: &str) {
+    let mut parts = rest.split(' ');
+    let kind = parts.next().unwrap_or("").to_string();
+    let count: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    tokio::spawn(async move {
+        let mut refused = 0usize;
+        for _ in 0..count {
+            let opened = match kind.as_str() {
+                "x11" => handle.channel_open_x11("127.0.0.1", 6000).await,
+                "agent" => handle.channel_open_agent().await,
+                _ => {
+                    handle
+                        .channel_open_forwarded_tcpip("localhost", 8080, "127.0.0.1", 40000)
+                        .await
+                }
+            };
+            if matches!(
+                opened,
+                Err(russh::Error::ChannelOpenFailure(
+                    russh::ChannelOpenFailure::AdministrativelyProhibited
+                ))
+            ) {
+                refused += 1;
+            }
+        }
+        let _ = handle
+            .data(channel, format!("refused:{refused}\n").into_bytes())
+            .await;
+        let _ = handle.exit_status_request(channel, 0).await;
+        let _ = handle.eof(channel).await;
+        let _ = handle.close(channel).await;
+    });
 }
 
 /// Bedient das `SSH_FXP_*`-Protokoll gegen ein echtes lokales Verzeichnis

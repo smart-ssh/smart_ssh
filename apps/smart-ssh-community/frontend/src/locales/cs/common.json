@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Potřeba pouze tehdy, když automatické zjištění pro prohlížeč souborů se zvýšenými právy selže, např. /usr/lib/openssh/sftp-server. Prázdné = automaticky.",
     "elevationAllowedLabel": "Povolit zvýšená oprávnění v prohlížeči souborů",
     "elevationAllowedHint": "Když je vypnuto, prohlížeč souborů pro tento server nenabízí zvýšená oprávnění.",
+    "fileTransferOnlyLabel": "Pouze přenos souborů (bez terminálu)",
+    "fileTransferOnlyHint": "Přeskočí terminál a kontroly příkazů. Pro servery, které povolují jen SFTP.",
     "startDirectoryLabel": "Úvodní adresář (terminál a prohlížeč souborů)",
     "startDirectoryPlaceholder": "Domovský adresář",
     "startDirectoryHint": "Absolutní cesta (/…) nebo cesta začínající ~/. Terminál se tam přepne viditelným cd, prohlížeč souborů se tam otevře. Příkazy AI se vždy spouštějí v domovském adresáři. Prázdné = domovský adresář.",
@@ -430,7 +432,9 @@
     "autoRanOpenRule": "Otevřít toto pravidlo v pravidlech filtru",
     "mcpOrigin": "Externí nástroj (MCP): „{{name}}“",
     "mcpOriginGeneric": "externí nástroj (MCP)",
-    "mcpOriginHint": "Tuto akci nevyžádal interní chat, ale externí nástroj přes místní server MCP."
+    "mcpOriginHint": "Tuto akci nevyžádal interní chat, ale externí nástroj přes místní server MCP.",
+    "showOriginal": "Zobrazit originál",
+    "showFormatted": "Zobrazit formátovaně"
   },
   "confirmDialog": {
     "editableCommand": "Příkaz — lze upravit",
@@ -618,6 +622,10 @@
     "SSH_CHANNEL_ERROR": "Chyba kanálu",
     "SSH_SHELL_UNAVAILABLE": "Server pro toto přihlášení nenabízí interaktivní shell.",
     "SSH_EXEC_UNAVAILABLE": "Server pro toto přihlášení nepovoluje spouštění příkazů.",
+    "SERVER_NO_USABLE_CHANNEL": "Server pro toto přihlášení nenabízí ani shell, ani spouštění příkazů, ani přenos souborů.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP na tomto serveru není dostupné a server je nastaven na „Pouze přenos souborů“. Chcete-li používat terminál, vypněte toto nastavení v nastavení serveru.",
+    "ACTION_EXEC_MISSING": "Tento server nepovoluje spouštění příkazů. Příkaz od AI nebyl spuštěn.",
+    "ACTION_SFTP_MISSING": "Tento server nenabízí přístup k souborům (SFTP). Akce AI se souborem nebyla provedena.",
     "SSH_TIMEOUT": "Server neodpovídá. Zkontrolujte adresu, port a firewall a připojte se znovu.",
     "SSH_JUMP_HOST_CYCLE": "Zjištěn cyklický řetězec jump hostů",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Přihlašovací údaje se nepodařilo zjistit",
@@ -723,6 +731,7 @@
     "CHAT_SESSION_NOT_FOUND": "Tento uložený chat už neexistuje. Zvolte Zkusit znovu a připojte se normálně bez jeho obnovení.",
     "SESSION_NOT_FOUND": "Tato relace už není otevřená. Otevřete ji znovu ze seznamu serverů.",
     "SSH_SFTP_ALREADY_EXISTS": "Soubor nebo složka s tímto názvem již existuje",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Soubor je větší než jeho hlášená velikost (např. speciální soubor v /proc); záloha byla přerušena a soubor nebyl změněn",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Soubor s klíčem nebyl na tomto zařízení nalezen",
     "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy."
   },
@@ -1408,7 +1417,33 @@
     "injectionChecking": "Kontrola výstupu …",
     "injectionSuspected": "Varování: tento výstup vypadá jako pokus o vložení instrukcí.",
     "injectionSuspectedReason": "Důvod uvedený kontrolující AI: {{reason}}",
-    "injectionConfirmReason": "Důvod: {{reason}}"
+    "injectionConfirmReason": "Důvod: {{reason}}",
+    "providerText": {
+      "showMore": "Zobrazit více",
+      "showLess": "Zobrazit méně"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Nástroj",
+        "plan": "Plán",
+        "thought": "Úvaha",
+        "notice": "Oznámení"
+      },
+      "status": {
+        "pending": "Čeká",
+        "running": "Běží",
+        "completed": "Hotovo",
+        "failed": "Selhalo"
+      },
+      "showDetail": "Zobrazit podrobnosti",
+      "hideDetail": "Skrýt podrobnosti"
+    },
+    "providerConfirmation": {
+      "heading": "Dotaz poskytovatele AI",
+      "notRun": "Touto odpovědí se na serveru nic nespustí.",
+      "chosen": "Zvolili jste: {{label}}",
+      "cancelled": "Zrušeno"
+    }
   },
   "notes": {
     "largeNoteHint": "Tato poznámka je velmi rozsáhlá a může být při dlouhých relacích zkrácena v kontextu AI. Uložená poznámka zůstane úplná.",
@@ -1444,6 +1479,14 @@
     "splitHandle": "Dělicí lišta panelů",
     "terminalTab": "Terminál",
     "filesTab": "Soubory",
+    "noShell": {
+      "title": "Shell není k dispozici",
+      "text": "Tento server umožňuje pouze přenos souborů. Spravujte soubory v prohlížeči souborů."
+    },
+    "noSftp": {
+      "title": "Přenos souborů není k dispozici",
+      "text": "Tento server nenabízí přístup přes SFTP. Se soubory pracujte v terminálu."
+    },
     "aiTab": "AI",
     "paneTabs": "Části relace",
     "moreActions": "Další akce",

@@ -135,7 +135,6 @@ async fn run(
     let b64 = base64::engine::general_purpose::STANDARD;
     let current_keys: Vec<HostKeyRow> = host_keys
         .entries()
-        .map_err(|_| BackupOpError::HostKeys)?
         .into_iter()
         .map(|(host, port, raw)| HostKeyRow {
             host,

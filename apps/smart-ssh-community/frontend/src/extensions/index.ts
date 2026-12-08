@@ -32,7 +32,7 @@ export {
   listServerFormSections,
   listGroupFormSections,
   listManageViews,
-  subscribeFormSlots,
+  subscribeRegistry,
   resetRegistryForTests,
 } from "./registry";
 export type {
@@ -53,7 +53,7 @@ export type {
   FirstRunNoticeContinueHandler,
 } from "./registry";
 
-/** Issue #611: asks the app to resume a saved chat session of a server,
+/** Asks the app to resume a saved chat session of a server,
  * exactly like choosing it in the session picker. */
 export { requestResumeChatSession } from "../buses/navigationBus";
 
@@ -68,6 +68,6 @@ export type { TierContribution } from "./tiers";
 export { publishFeatureLocked, subscribeFeatureLocked } from "./featureLockedBus";
 export { FeatureLockedDialog } from "./FeatureLockedDialog";
 
-/** Issue #160: beigesteuerte modale Dialoge nutzen denselben Backdrop wie
- * die eingebauten — dann bleibt die Titelleiste auch bei ihnen ziehbar. */
+/** Contributed modal dialogs use the same backdrop as the built-in ones, so
+ * the title bar stays draggable while they are open. */
 export { ModalBackdrop } from "../components/ModalBackdrop";

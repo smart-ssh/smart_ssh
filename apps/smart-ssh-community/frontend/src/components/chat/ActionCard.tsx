@@ -1,5 +1,6 @@
 import { type ChatItem, describeAction, splitInjectionReason, formatReason, truncateMcpClientName, decisionBadge } from "./chatItem";
 import { SegmentRules, useRuleStaging } from "./RuleStaging";
+import { CommandBlock } from "./CommandBlock";
 import { RiskBadges, RiskHintFootnote } from "./RiskBadges";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -110,16 +111,10 @@ export function ActionCard({
       <div className="p-3">
       <RiskHintFootnote assessment={item.riskAssessment} />
       {command && (
-        <code
-          className={`block font-mono text-xs break-words whitespace-pre-wrap ${
-            settled || rejectedByUser || blockedByFilter
-              ? "text-fg-subtle line-through decoration-danger-strong/60"
-              : "text-fg-soft"
-          }`}
-        >
-          <span aria-hidden="true" className="select-none">$ </span>
-          {command}
-        </code>
+        <CommandBlock
+          command={command}
+          struck={Boolean(settled || rejectedByUser || blockedByFilter)}
+        />
       )}
       {item.usesStoredSudoPassword && (
         // Spec 0068, Teil 3: beim Schreiben ist Sudo ein möglicher
@@ -140,21 +135,20 @@ export function ActionCard({
         </div>
       )}
       {/* Spec 0020, Abschnitt 4.2, Punkt 5: dieselbe Diff-Komponente wie bei
-       * `ProposeNoteUpdate` — außer bei einer Binärdatei (erkennbar an
-       * `previousFileContent: null` UND `previousFileSize` gesetzt), dort
-       * ein Größenvergleich-Hinweis statt eines (sinnlosen) Text-Diffs. */}
+       * `ProposeNoteUpdate` — außer bei einer Binärdatei oder einer Datei über
+       * der Vorschau-Grenze: dort ein Hinweis statt eines (sinnlosen) Text-Diffs. */}
       {"WriteRemoteFile" in item.action && (
         <div className="mt-2">
-          {item.previousFileTooLarge ? (
+          {item.previousFile?.kind === "tooLarge" ? (
             <FileTooLargeHint newContent={item.action.WriteRemoteFile.content} />
-          ) : item.previousFileContent === null && item.previousFileSize !== null ? (
+          ) : item.previousFile?.kind === "binary" ? (
             <BinaryFileChangeHint
-              oldSize={item.previousFileSize}
+              oldSize={item.previousFile.size}
               newContent={item.action.WriteRemoteFile.content}
             />
           ) : (
             <NoteDiffPreview
-              previousContent={item.previousFileContent}
+              previousContent={item.previousFile?.content ?? null}
               newContent={item.action.WriteRemoteFile.content}
             />
           )}

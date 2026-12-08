@@ -54,10 +54,10 @@ export function useLocalEditFlow(
   // Identity chosen by that click, held until the offer dialog is confirmed.
   const [editUploadAs, setEditUploadAs] = useState<{ user: string | null } | null>(null);
 
-  /** Spec 0054, Teil 4, Punkt 1/2: Download in den Editier-Temp-Ordner +
-   * Öffnen mit dem konfigurierten (oder OS-Standard-)Programm. Fehler
-   * (Download gescheitert, Programm nicht gefunden) landen in der
-   * bestehenden `error`-Anzeige — der Hook selbst zeigt keine UI. */
+  /** Spec 0054, Teil 4, Punkt 1/2: download into the edit temp folder and
+   * open it with the configured (or OS default) program; where no external
+   * editor exists (Android) the in-app editor opens instead. Failures
+   * (download failed, program not found) are reported through `notifyFailed`. */
   const handleOpenLocally = (entry: RemoteEntryDto) => {
     closeMenu();
     localEdit
@@ -81,16 +81,20 @@ export function useLocalEditFlow(
       .catch((err) => setError(commandErrorMessage(err)));
   };
 
+  /** Dismisses the upload offer dialog without uploading. */
   const closeEditUploadOffer = () => {
     setEditUploadOffer(null);
     setEditUploadAs(null);
   };
 
+  /** Uploads the edit copy after the offer was confirmed, then reloads the
+   * listing. The toast is shown on success only; a failure stays in the edit
+   * footer. */
   const handleConfirmEditUpload = () => {
     setEditUploadOffer(null);
     const name = localEdit.session?.entry.name ?? "";
-    // Spec-Reviewer-Fund: der Modus-Zusatz kommt von der Bearbeitung (so
-    // wurde hochgeladen), nicht vom aktuellen Modus der Ansicht.
+    // The mode suffix comes from the edit session (the identity the upload
+    // really uses), not from the current mode of the view.
     const editUser = editUploadAs ? editUploadAs.user : (localEdit.session?.elevatedUser ?? null);
     const asOther = editUploadAs;
     setEditUploadAs(null);

@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Necesar doar dacă detectarea automată eșuează pentru browserul de fișiere cu drepturi ridicate, de ex. /usr/lib/openssh/sftp-server. Gol = automat.",
     "elevationAllowedLabel": "Permite drepturi ridicate în browserul de fișiere",
     "elevationAllowedHint": "Dacă este dezactivat, browserul de fișiere nu oferă drepturi ridicate pentru acest server.",
+    "fileTransferOnlyLabel": "Doar transfer de fișiere (fără terminal)",
+    "fileTransferOnlyHint": "Omite terminalul și verificările de comenzi. Pentru servere care permit doar SFTP.",
     "startDirectoryLabel": "Director de pornire (terminal și browser de fișiere)",
     "startDirectoryPlaceholder": "Directorul home",
     "startDirectoryHint": "Cale absolută (/…) sau o cale care începe cu ~/. Terminalul trece acolo printr-un cd vizibil, browserul de fișiere se deschide acolo. Comenzile IA rulează întotdeauna în directorul home. Gol = directorul home.",
@@ -429,7 +431,9 @@
     "mcpOrigin": "Instrument extern (MCP): „{{name}}”",
     "mcpOriginGeneric": "instrument extern (MCP)",
     "mcpOriginHint": "Această acțiune nu a fost solicitată de chatul intern, ci de un instrument extern prin serverul MCP local.",
-    "waitingForInputHint": "Această comandă probabil așteaptă o introducere. Opriți-o, iar IA va propune o variantă neinteractivă."
+    "waitingForInputHint": "Această comandă probabil așteaptă o introducere. Opriți-o, iar IA va propune o variantă neinteractivă.",
+    "showOriginal": "Afișează originalul",
+    "showFormatted": "Afișează formatat"
   },
   "confirmDialog": {
     "editableCommand": "Comandă — editabilă",
@@ -616,6 +620,10 @@
     "SSH_CHANNEL_ERROR": "Eroare de canal",
     "SSH_SHELL_UNAVAILABLE": "Serverul nu oferă un shell interactiv pentru această autentificare.",
     "SSH_EXEC_UNAVAILABLE": "Serverul nu permite rularea de comenzi pentru această autentificare.",
+    "SERVER_NO_USABLE_CHANNEL": "Serverul nu oferă pentru această autentificare nici shell, nici execuția de comenzi, nici transfer de fișiere.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP nu este disponibil pe acest server, setat pe „Doar transfer de fișiere”. Dezactivează această setare în setările serverului pentru a folosi terminalul.",
+    "ACTION_EXEC_MISSING": "Acest server nu permite executarea de comenzi. Comanda AI-ului nu a fost executată.",
+    "ACTION_SFTP_MISSING": "Acest server nu oferă acces la fișiere (SFTP). Acțiunea AI-ului asupra fișierului nu a fost executată.",
     "SSH_TIMEOUT": "Serverul nu răspunde. Verificați adresa, portul și firewall-ul, apoi conectați-vă din nou.",
     "SSH_JUMP_HOST_CYCLE": "Lanț ciclic de jump host detectat",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Datele de autentificare nu au putut fi rezolvate",
@@ -721,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "Această conversație salvată nu mai există. Alegeți Reîncearcă pentru a vă conecta normal, fără a o relua.",
     "SESSION_NOT_FOUND": "Această sesiune nu mai este deschisă. Deschide-o din nou din lista de servere.",
     "SSH_SFTP_ALREADY_EXISTS": "Există deja un fișier sau un dosar cu acest nume",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Fișierul este mai mare decât dimensiunea raportată (de ex. un fișier special din /proc); copia de rezervă a fost oprită, iar fișierul nu a fost modificat",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fișierul cheie nu a fost găsit pe acest dispozitiv",
     "SSH_NO_COMMON_ALGORITHM": "Niciun algoritm SSH în comun cu serverul. Software-ul lui SSH este prea vechi sau prea restrictiv. Actualizează-l sau activează algoritmi moderni."
   },
@@ -1396,7 +1405,33 @@
     "injectionChecking": "Se verifică rezultatul …",
     "injectionSuspected": "Avertisment: acest rezultat pare o încercare de a injecta instrucțiuni.",
     "injectionSuspectedReason": "Motivul dat de IA-ul de verificare: {{reason}}",
-    "injectionConfirmReason": "Motiv: {{reason}}"
+    "injectionConfirmReason": "Motiv: {{reason}}",
+    "providerText": {
+      "showMore": "Arată mai mult",
+      "showLess": "Arată mai puțin"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Instrument",
+        "plan": "Plan",
+        "thought": "Gând",
+        "notice": "Notificare"
+      },
+      "status": {
+        "pending": "În așteptare",
+        "running": "Rulează",
+        "completed": "Gata",
+        "failed": "Eșuat"
+      },
+      "showDetail": "Arată detaliile",
+      "hideDetail": "Ascunde detaliile"
+    },
+    "providerConfirmation": {
+      "heading": "Întrebarea furnizorului AI",
+      "notRun": "Acest răspuns nu rulează nimic pe server.",
+      "chosen": "Ai ales: {{label}}",
+      "cancelled": "Anulat"
+    }
   },
   "notes": {
     "largeNoteHint": "Această notiță este foarte mare și poate fi scurtată pentru contextul IA în sesiunile lungi. Notița salvată rămâne completă.",
@@ -1428,6 +1463,14 @@
     "splitHandle": "Separator de panou",
     "terminalTab": "Terminal",
     "filesTab": "Fișiere",
+    "noShell": {
+      "title": "Niciun shell disponibil",
+      "text": "Acest server permite doar transferul de fișiere. Gestionați fișierele în browserul de fișiere."
+    },
+    "noSftp": {
+      "title": "Transferul de fișiere nu este disponibil",
+      "text": "Acest server nu oferă acces SFTP. Folosiți terminalul pentru a lucra cu fișiere."
+    },
     "aiTab": "IA",
     "paneTabs": "Panourile sesiunii",
     "moreActions": "Mai multe acțiuni",

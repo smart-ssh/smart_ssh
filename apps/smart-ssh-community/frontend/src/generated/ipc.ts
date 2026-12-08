@@ -56,7 +56,7 @@ export type BuildType = "Dev" | "Release";
 
 export type ChatActionOutputPayload = { sessionId: string, actionId: string, stdout: string, stderr: string, truncated: boolean, };
 
-export type ChatActionProposedPayload = { sessionId: string, actionId: string, action: AiAction, decision: Decision, previousNoteContent: string | null, usesStoredSudoPassword: boolean, previousFileContent: string | null, previousFileSize: number | null, previousFileTooLarge: boolean, targetName: string | null, riskAssessment: RiskAssessment | null, origin: ActionOrigin, autoExecRules: Array<AutoExecRuleDto>, };
+export type ChatActionProposedPayload = { sessionId: string, actionId: string, action: AiAction, decision: Decision, previousNoteContent: string | null, usesStoredSudoPassword: boolean, previousFile: PreviousFile | null, targetName: string | null, riskAssessment: RiskAssessment | null, origin: ActionOrigin, autoExecRules: Array<AutoExecRuleDto>, };
 
 export type ChatActionResultPayload = { sessionId: string, actionId: string, result: ActionResultPayload, };
 
@@ -78,13 +78,19 @@ export type ChatErrorDetails = { providerErrorType: string | null, httpStatus: n
 
 export type ChatErrorPayload = { sessionId: string, message: string, code: string | null, providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, };
 
-export type ChatHistoryEntryDto = { "type": "text", role: ChatHistoryRoleDto, text: string, } | { "type": "commandResult", role: ChatHistoryRoleDto, command: string, stdout: string, stderr: string, exitCode: number | null, cancelled: boolean, truncated: boolean, } | { "type": "actionRejected", role: ChatHistoryRoleDto, command: string, reason: string, } | { "type": "webActivity", role: ChatHistoryRoleDto, activity: WebActivityDto, } | { "type": "extensionParts", role: ChatHistoryRoleDto, items: Array<ChatHistoryExtensionPartDto>, } | { "type": "question", role: ChatHistoryRoleDto, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
+export type ChatHistoryEntryDto = { "type": "text", role: ChatHistoryRoleDto, text: string, } | { "type": "commandResult", role: ChatHistoryRoleDto, command: string, stdout: string, stderr: string, exitCode: number | null, cancelled: boolean, truncated: boolean, } | { "type": "actionRejected", role: ChatHistoryRoleDto, command: string, reason: string, } | { "type": "webActivity", role: ChatHistoryRoleDto, activity: WebActivityDto, } | { "type": "providerActivity", role: ChatHistoryRoleDto, activity: ProviderActivityDto, } | { "type": "extensionParts", role: ChatHistoryRoleDto, items: Array<ChatHistoryExtensionPartDto>, } | { "type": "question", role: ChatHistoryRoleDto, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
 
 export type ChatHistoryExtensionPartDto = { label: string, media: ExtensionMedia, };
 
 export type ChatHistoryRoleDto = "user" | "assistant" | "action_result";
 
 export type ChatInjectionCheckPayload = { sessionId: string, itemId: string, } & ({ "state": "running" } | { "state": "clean" } | { "state": "suspected", reason: string, } | { "state": "unavailable" });
+
+export type ChatProviderActivityPayload = { sessionId: string, activity: ProviderActivityDto, };
+
+export type ChatProviderConfirmationPayload = { sessionId: string, requestId: string, title: string, detail: string | null, options: Array<ProviderConfirmationOptionDto>, };
+
+export type ChatProviderConfirmationSettledPayload = { sessionId: string, requestId: string, chosenOptionId: string | null, };
 
 export type ChatQuestionAskedPayload = { sessionId: string, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
 
@@ -232,6 +238,18 @@ export type PatternType = "glob" | "regex" | "exact";
 
 export type PostIngestPolicy = "strict" | "balanced" | "standard";
 
+export type PreviousFile = { "kind": "text", content: string, } | { "kind": "binary", size: number, } | { "kind": "tooLarge" };
+
+export type ProviderActivityDto = { id: string, kind: ProviderActivityKindDto, title: string, detail: string | null, status: ProviderActivityStatusDto, };
+
+export type ProviderActivityKindDto = "tool" | "plan" | "thought" | "notice";
+
+export type ProviderActivityStatusDto = "pending" | "running" | "completed" | "failed";
+
+export type ProviderConfirmationOptionDto = { id: string, label: string, kind: ProviderConfirmationOptionKindDto, };
+
+export type ProviderConfirmationOptionKindDto = "allowOnce" | "allowForChat" | "reject";
+
 export type ProviderId = string;
 
 export type ProviderType = "openai" | "anthropic" | "generic_openai_compatible" | "ollama" | "extension";
@@ -272,27 +290,35 @@ export type SegmentSuggestionDto = { segmentVerdict: SegmentVerdictDto, commandV
 
 export type SegmentVerdictDto = { covered: boolean, reasons: Array<string>, };
 
-export type ServerDto = { id: string, name: string, host: string, port: number, username: string, groupId: string | null, tags: Array<string>, authKind: AuthMethodKind, identityFilePath: string | null, jumpHost: string | null, notes: string, hasSudoPassword: boolean, sudoPasswordUnknown: boolean, isLocal: boolean, postIngestPolicy: PostIngestPolicy, aiInjectionCheckEnabled: boolean, sftpServerPath: string | null, startDirectory: string | null, elevationAllowed: boolean, isCopy: boolean, };
+export type ServerDto = { id: string, name: string, host: string, port: number, username: string, groupId: string | null, tags: Array<string>, authKind: AuthMethodKind, identityFilePath: string | null, jumpHost: string | null, notes: string, hasSudoPassword: boolean, sudoPasswordUnknown: boolean, isLocal: boolean, postIngestPolicy: PostIngestPolicy, aiInjectionCheckEnabled: boolean, sftpServerPath: string | null, startDirectory: string | null, elevationAllowed: boolean, fileTransferOnly: boolean, isCopy: boolean, };
 
 export type ServerId = string;
 
-export type ServerInput = { name: string, host: string, port: number, username: string, groupId: GroupId | null, tags: Array<string>, auth: AuthMethodInput, jumpHost: ServerId | null, sudoPassword: string | null, postIngestPolicy: PostIngestPolicy, aiInjectionCheckEnabled: boolean, sftpServerPath: string | null, startDirectory: string | null, elevationAllowed: boolean, };
+export type ServerInput = { name: string, host: string, port: number, username: string, groupId: GroupId | null, tags: Array<string>, auth: AuthMethodInput, jumpHost: ServerId | null, sudoPassword: string | null, postIngestPolicy: PostIngestPolicy, aiInjectionCheckEnabled: boolean, sftpServerPath: string | null, startDirectory: string | null, elevationAllowed: boolean, fileTransferOnly: boolean, };
+
+export type SessionCapabilitiesChangedPayload = { sessionId: string, capabilities: SessionCapabilitiesDto, };
+
+export type SessionCapabilitiesDto = { shell: ShellCapabilityDto, exec: boolean, sftp: boolean, sftpViaExec: boolean, };
 
 export type SessionOnlyPayload = { sessionId: string, };
 
-export type SessionSummaryDto = { sessionId: string, serverId: ServerId, serverName: string, status: ConnectionStatus, hasPendingAction: boolean, chatSessionId: string | null, mcp: McpSessionDto | null, };
-
-export type SftpEntriesProgress = { done: number, total: number | null, };
+export type SessionSummaryDto = { sessionId: string, serverId: ServerId, serverName: string, status: ConnectionStatus, hasPendingAction: boolean, chatSessionId: string | null, mcp: McpSessionDto | null, capabilities: SessionCapabilitiesDto, };
 
 export type SftpFolderProgress = { filesDone: number, filesTotal: number, bytesDone: number, bytesTotal: number, };
 
-export type SftpTransferFinishedPayload = { sessionId: string, transferId: string, error: string | null, stopped: "cancelled" | "stopped" | null, incompleteRemotePath: string | null, entriesDone: number | null, };
+export type SftpProgress = { "kind": "bytes", bytesDone: number, totalBytes: number | null, folder: SftpFolderProgress | null, } | { "kind": "entries", done: number, total: number | null, };
+
+export type SftpTransferEnd = { "state": "finished" } | { "state": "cancelled", incompleteRemotePath: string | null, } | { "state": "stopped", incompleteRemotePath: string | null, } | { "state": "failed", error: string, };
+
+export type SftpTransferFinishedPayload = { sessionId: string, transferId: string, end: SftpTransferEnd, entriesDone: number | null, };
 
 export type SftpTransferKind = "upload" | "download" | "delete" | "chmod" | "chown";
 
-export type SftpTransferProgressPayload = { sessionId: string, transferId: string, bytesDone: number, totalBytes: number | null, folder: SftpFolderProgress | null, entries: SftpEntriesProgress | null, };
+export type SftpTransferProgressPayload = { sessionId: string, transferId: string, progress: SftpProgress, };
 
 export type SftpTransferStartedPayload = { sessionId: string, transferId: string, kind: SftpTransferKind, fileName: string, totalBytes: number | null, };
+
+export type ShellCapabilityDto = "available" | "unavailable" | "unknown";
 
 export type StagedRuleDto = { patterns: Array<SuggestionPatternDto>, scope: Scope, };
 
@@ -350,6 +376,9 @@ export type EventPayloads = {
   "chat-document-generated": ChatDocumentGeneratedPayload,
   "chat-error": ChatErrorPayload,
   "chat-injection-check": ChatInjectionCheckPayload,
+  "chat-provider-activity": ChatProviderActivityPayload,
+  "chat-provider-confirmation": ChatProviderConfirmationPayload,
+  "chat-provider-confirmation-settled": ChatProviderConfirmationSettledPayload,
   "chat-question-asked": ChatQuestionAskedPayload,
   "chat-queued-messages-sent": SessionOnlyPayload,
   "chat-response-cancelled": SessionOnlyPayload,
@@ -377,6 +406,7 @@ export type EventPayloads = {
   "note-update-suggested": NoteUpdateSuggestedPayload,
   "quit-requested": QuitRequestedPayload,
   "risk-assessment-updated": RiskAssessmentUpdatedPayload,
+  "session-capabilities-changed": SessionCapabilitiesChangedPayload,
   "sftp-transfer-finished": SftpTransferFinishedPayload,
   "sftp-transfer-progress": SftpTransferProgressPayload,
   "sftp-transfer-started": SftpTransferStartedPayload,

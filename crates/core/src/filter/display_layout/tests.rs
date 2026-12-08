@@ -114,6 +114,14 @@ fn not_displayable_cases_return_none() {
         "a && b &&",
         "a && && b",
         "x=${a;rm;}; b",
+        // Writing `&>`/`&>>`/`>&` redirections are not a background `&`.
+        "echo k &>>/root/.ssh/authorized_keys; ls",
+        "echo k &>f; ls",
+        "ls >&file; ls",
+        "ls; echo k >&file",
+        "cat <&3; ls",
+        "cat 0<&3; ls",
+        "exec 3<&-; ls",
     ] {
         assert_eq!(display_layout(cmd), None, "{cmd:?}");
     }
@@ -242,22 +250,65 @@ proptest! {
             }
             if cmd.contains("${") {
                 // Parameter expansions add extra views (their text read as
-                // code) to the engine's list: drop exactly those, then the
-                // remaining segments must equal the display's pieces.
-                let mut rest = from_lines.clone();
-                let mut matched = Vec::new();
-                for seg in &engine {
-                    if let Some(i) = rest.iter().position(|p| p == seg) {
-                        matched.push(rest.remove(i));
-                    }
+                // code) to the engine's list, which the display does not
+                // show. Every other segment, in each comment mode, must be
+                // displayed, and the display may show nothing the engine
+                // does not know.
+                if let Err(why) = display_agrees_with_engine(&cmd, &engine, &from_lines) {
+                    prop_assert!(false, "{}", why);
                 }
-                prop_assert!(rest.is_empty(), "display pieces not in engine: {rest:?}");
-                prop_assert_eq!(matched.len(), from_lines.len());
                 return Ok(());
             }
             prop_assert_eq!(from_lines, engine);
         }
     }
+}
+
+/// The top-level segments of `cmd`, one list per comment mode that lexes,
+/// without the extra views that read a parameter expansion's text as code.
+fn top_level_segments(cmd: &str) -> Vec<Vec<String>> {
+    use crate::filter::shell_lexer::{lex, scan_top_level_segments, CommentMode};
+    [CommentMode::Strip, CommentMode::AsCode]
+        .into_iter()
+        .filter_map(|mode| lex(cmd, mode))
+        .map(|lexed| scan_top_level_segments(&lexed, &lexed.top_level))
+        .collect()
+}
+
+/// Count-based check for a `${...}` command: the display pieces match
+/// engine segments one to one (nothing shown that the engine lacks or
+/// that is repeated), and in each comment mode every top-level segment
+/// is displayed, once per occurrence.
+fn display_agrees_with_engine(
+    cmd: &str,
+    engine: &[String],
+    from_lines: &[String],
+) -> Result<(), String> {
+    let mut rest = from_lines.to_vec();
+    for seg in engine {
+        if let Some(i) = rest.iter().position(|p| p == seg) {
+            rest.remove(i);
+        }
+    }
+    if !rest.is_empty() {
+        return Err(format!("{cmd:?}: display pieces not in engine: {rest:?}"));
+    }
+    for mode_segments in top_level_segments(cmd) {
+        let mut shown = from_lines.to_vec();
+        for seg in mode_segments {
+            match shown.iter().position(|p| *p == seg) {
+                Some(i) => {
+                    shown.remove(i);
+                }
+                None => {
+                    return Err(format!(
+                        "{cmd:?}: top-level segment {seg:?} is not displayed: {from_lines:?}"
+                    ))
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Splits a displayed line at its top-level `|` / `|&` only.
@@ -324,4 +375,61 @@ fn pipe_ampersand_before_redirection_agrees_with_the_engine() {
 fn double_pipe_then_ampersand_is_not_displayed() {
     // The engine reads `||` then a background `&`: an empty command between.
     assert_eq!(display_layout("ls||&ls"), None);
+}
+
+#[test]
+fn opaque_encodings_are_not_displayed() {
+    // Trimming a line would hide the non-breaking space / bidi character.
+    for cmd in [
+        "rm -rf /tmp/x\u{00A0}; ls",
+        "ls;\u{00A0}rm -rf /tmp/x",
+        "ls \u{202E}; echo a",
+        "echo \u{200B}a; echo b",
+        "echo $'\\x72m'; ls",
+    ] {
+        assert_eq!(display_layout(cmd), None, "{cmd:?}");
+    }
+    assert!(display_layout("rm -rf /tmp/x; ls").is_some());
+}
+
+/// A `${...}` command: every top-level segment is displayed. A display that
+/// drops one (also one containing a `${...}` or repeated inside one) fails.
+#[test]
+fn parameter_expansion_commands_keep_every_top_level_segment() {
+    fn shown(cmd: &str) -> Vec<String> {
+        display_layout(cmd)
+            .expect("layout")
+            .iter()
+            .flat_map(|l| split_at_top_level_pipes(&l.text))
+            .collect()
+    }
+    for cmd in [
+        "x=${a}&&ls",
+        "x=${a:-b;c}; ls | wc",
+        "echo ${a} || rm x; ${b}",
+        "ls; rm -rf ${d}/x",
+        "x=${a:-ls}&&ls",
+        "x=${y:-a;b}; ls; a",
+        "x=${a}; rm x; rm x",
+    ] {
+        let engine = split_top_level_segments(cmd).expect("engine splits it");
+        if let Err(why) = display_agrees_with_engine(cmd, &engine, &shown(cmd)) {
+            panic!("{why}");
+        }
+    }
+    // A display that drops a segment, drops one of two identical segments,
+    // or repeats a piece is rejected.
+    let strs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    for (cmd, display) in [
+        ("ls; rm -rf ${d}/x", strs(&["ls"])),
+        ("x=${a:-ls}&&ls", strs(&["x=${a:-ls}"])),
+        ("x=${a}; rm x; rm x", strs(&["x=${a}", "rm x"])),
+        ("ls;${y:-a;b}", strs(&["ls", "${y:-a;b}", "ls"])),
+    ] {
+        let engine = split_top_level_segments(cmd).expect("engine splits it");
+        assert!(
+            display_agrees_with_engine(cmd, &engine, &display).is_err(),
+            "{cmd:?}: {display:?} was accepted"
+        );
+    }
 }

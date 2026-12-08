@@ -33,6 +33,7 @@ const active = (targetUser = "root") => ({
   targetUser,
   sftpServerPath: null,
   elevationAllowed: true,
+  fileTransferOnly: false,
   failure: null,
   warning: null,
   runningOperations: [],
@@ -90,6 +91,7 @@ describe("useElevation", () => {
       targetUser: "root",
       sftpServerPath: null,
       elevationAllowed: true,
+      fileTransferOnly: false,
       failure: { kind: "sudoNotAllowed", sudoersLine: "x", detail: null },
     } as never);
     const { result } = setup();

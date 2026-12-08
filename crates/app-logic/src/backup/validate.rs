@@ -282,6 +282,10 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
         for t in [&a.display_name, &a.model, &a.extra_headers].into_iter() {
             text(t)?;
         }
+        // The provider store reads the column as `[name, value]` pairs; any
+        // other value would make the restored row unlistable (all types).
+        let headers = parse_extra_headers(&a.extra_headers);
+        ensure(headers.is_some(), "a provider has unreadable extra headers")?;
         for t in [&a.base_url, &a.attestation_url].into_iter().flatten() {
             text(t)?;
         }
@@ -301,13 +305,12 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
             "a provider has inconsistent extension fields",
         )?;
         // Same rule as the management path: an extension config has no
-        // endpoint of its own. An unparseable header column counts as
-        // "has headers" (fail closed).
+        // endpoint of its own, hence no headers either.
         if is_extension {
             ensure(
                 a.base_url.is_none()
                     && a.attestation_url.is_none()
-                    && extra_headers_empty(&a.extra_headers),
+                    && headers.as_ref().is_some_and(|v| v.is_empty()),
                 "a provider has an endpoint or headers that its type does not use",
             )?;
         }
@@ -379,10 +382,10 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
     Ok(())
 }
 
-/// True only when the stored `extra_headers` column is what the provider store
-/// reads as "no headers": a JSON array of `[name, value]` pairs that is empty.
-/// Everything else (empty text, `{}`, malformed JSON) is rejected so that an
-/// imported row can always be listed and edited.
-fn extra_headers_empty(raw: &str) -> bool {
-    serde_json::from_str::<Vec<(String, String)>>(raw).is_ok_and(|v| v.is_empty())
+/// Reads the stored `extra_headers` column the way the provider store does: a
+/// JSON array of `[name, value]` pairs. `None` for everything else (empty
+/// text, `{}`, `null`, malformed JSON), so an imported row can always be
+/// listed and edited.
+fn parse_extra_headers(raw: &str) -> Option<Vec<(String, String)>> {
+    serde_json::from_str(raw).ok()
 }

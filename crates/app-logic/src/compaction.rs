@@ -28,8 +28,8 @@
 //! [`RollingSummary`]-Doc-Kommentar.
 
 use ssh_manager_core::ai::{
-    fence_untrusted, ActionSchema, ChatMessage, MessageContent, OutputRedactor, ProviderType,
-    RejectionReason, Role, SessionContext, UntrustedKind,
+    fence_untrusted, ChatMessage, MessageContent, OutputRedactor, Role, SessionContext,
+    UntrustedKind,
 };
 use ssh_manager_core::sync::lock_tolerating_poison;
 
@@ -37,193 +37,15 @@ use crate::events::EventEmitter;
 use crate::orchestration::{
     seal_for_compaction, wait_for_ai_request_slot, wait_for_rate_limit_budget,
 };
-use crate::second_opinion::{collect_side_call_text, SideCallEnd};
+use crate::second_opinion::{collect_session_side_call_text, SideCallEnd};
 use crate::session::Session;
 use crate::state::SessionId;
 use crate::system_prompt::PromptLanguage;
 
-/* --------------------- Token-Schätzung (Spec 0057, §3.1) ------------------- */
-
-/// Grobe, providerunabhängige Heuristik: ~4 Byte pro Token — die
-/// Standard-Faustregel für überwiegend ASCII-/lateinisch-lastigen Text
-/// (Shell-Output, Notizen, Chat-Text), wie er hier weit überwiegt. Bewusst
-/// KEIN echter Tokenizer pro Modell: unterschiedliche Provider/Modelle
-/// verwenden unterschiedliche Tokenizer, ein exakter Nachbau für jeden
-/// wäre unverhältnismäßiger Aufwand für eine Größe, die ohnehin nur einen
-/// PROAKTIVEN Sicherheitsabstand vor dem harten Limit braucht (s.
-/// [`COMPACTION_TRIGGER_RATIO`]) — dieselbe Heuristik-statt-Tokenizer-
-/// Abwägung wie beim (hiermit abgelösten) `chat_context_truncation::
-/// DEFAULT_CHAR_BUDGET` (ADR 0029), nur nicht mehr als fixe Zeichenzahl,
-/// sondern als Prozentsatz des tatsächlichen, modellabhängigen
-/// Kontextfensters ausgedrückt (s. [`model_context_window_tokens`]) — das
-/// behebt den in Spec 0057 §3.1 genannten Diagnose-Fund (rohe Zeichen
-/// unterschätzen systematisch), ohne die grundsätzliche Entscheidung aus
-/// ADR 0029 zu verwerfen.
-const BYTES_PER_TOKEN_ESTIMATE: usize = 4;
-
-/// Spec 0061, Abschnitt 3: `pub(crate)` (statt privat), damit
-/// `crate::orchestration`s Rate-Limit-Gate für die schlanken Zweitmeinungs-/
-/// Einschleusungs-Check-Aufrufe (die keinen vollen `SessionContext` wie
-/// [`estimate_request_tokens`] bauen, sondern nur einen einzelnen
-/// Text-String an den Provider schicken) denselben Schätzer direkt auf
-/// diesem String aufrufen kann, statt ihn dafür extra in einen
-/// `SessionContext` zu verpacken.
-pub(crate) fn estimate_tokens(text: &str) -> usize {
-    text.len().div_ceil(BYTES_PER_TOKEN_ESTIMATE)
-}
-
-/// Grobe Schätzung des Text-Overheads der festen Wrapper-Tags, die
-/// `ai_providers::{anthropic,openai_compatible}::format_command_result`
-/// um `stdout`/`stderr` legt (`<command_execution_result>`, `<exit_code>`,
-/// `<security_notice>`, ggf. `<cancelled_by_user>`/`<output_truncated>`) —
-/// jene Funktion ist providerintern und wird nicht exportiert (s. ADR
-/// 0048); eine Konstante statt exakter Nachbildung reicht für eine
-/// KONSERVATIVE (eher zu hohe als zu niedrige) Schätzung.
-const COMMAND_RESULT_WRAPPER_TOKEN_OVERHEAD: usize = 100;
-
-/// Wie [`COMMAND_RESULT_WRAPPER_TOKEN_OVERHEAD`], für
-/// `format_action_rejected` (deutlich kleinerer, fester Tag-Rahmen).
-const ACTION_REJECTED_WRAPPER_TOKEN_OVERHEAD: usize = 20;
-
-/// Schätzt die Post-Fencing-Größe einer einzelnen Nachricht (Spec 0057,
-/// §3.1: "muss das Post-Fencing-Volumen bewerten"). `MessageContent::Text`
-/// trägt in dieser Codebasis entweder gewöhnlichen KI-/Nutzer-Text (nie
-/// gefenct) oder bereits VOR dem Ablegen in der Historie fertig gefencten
-/// Inhalt (z. B. `execute_read_remote_file`s `<remote_file>`-Block, Spec
-/// 0039) — in beiden Fällen ist der gespeicherte String bereits die
-/// tatsächlich zu sendende Form, ein einfaches `estimate_tokens` genügt.
-/// `MessageContent::CommandResult` dagegen wird ERST beim eigentlichen
-/// Request-Aufbau in `ai-providers` gefenced (`fence_untrusted` läuft dort
-/// über `stdout`/`stderr`) — hier wird dieselbe Funktion mit denselben
-/// Parametern aufgerufen, um das tatsächliche Post-Fencing-Volumen zu
-/// messen statt es nachzubilden/zu schätzen.
-fn estimate_message_tokens(message: &ChatMessage) -> usize {
-    match &message.content {
-        MessageContent::Text(text) => estimate_tokens(text),
-        MessageContent::CommandResult {
-            command, output, ..
-        } => {
-            let stdout_fenced = fence_untrusted(
-                UntrustedKind::CommandStdout,
-                command,
-                &String::from_utf8_lossy(&output.stdout),
-            );
-            let stderr_fenced = fence_untrusted(
-                UntrustedKind::CommandStderr,
-                command,
-                &String::from_utf8_lossy(&output.stderr),
-            );
-            estimate_tokens(command)
-                + estimate_tokens(&stdout_fenced)
-                + estimate_tokens(&stderr_fenced)
-                + COMMAND_RESULT_WRAPPER_TOKEN_OVERHEAD
-        }
-        // Issue #162: gesendet wird die gefencte Form, s.
-        // `WebActivity::to_model_text`.
-        MessageContent::WebActivity(activity) => estimate_tokens(&activity.to_model_text()),
-        // Issue #504: the core's own estimate stored with the reference.
-        MessageContent::Extension(part) => part.estimated_tokens,
-        // Issue #505: the sealed (fenced) form is what is sent.
-        MessageContent::Sealed(sealed) => {
-            estimate_tokens(&sealed.text_for_model())
-                + if sealed.binary_bytes() > 0 {
-                    ssh_manager_core::ai::BINARY_BLOCK_TOKEN_ESTIMATE
-                } else {
-                    0
-                }
-        }
-        // Issue #545: the question and numbered labels are what is sent.
-        MessageContent::Question {
-            question, options, ..
-        } => estimate_tokens(&ssh_manager_core::profiles::ask_user_model_text(
-            question, options,
-        )),
-        MessageContent::ActionRejected { command, reason } => {
-            let reason_text = match reason {
-                RejectionReason::User | RejectionReason::Timeout | RejectionReason::Reconnect => "",
-                RejectionReason::Blocked(reason) => reason.as_str(),
-            };
-            estimate_tokens(command)
-                + estimate_tokens(reason_text)
-                + ACTION_REJECTED_WRAPPER_TOKEN_OVERHEAD
-        }
-    }
-}
-
-fn estimate_action_schemas_tokens(actions: &[ActionSchema]) -> usize {
-    actions
-        .iter()
-        .map(|action| {
-            let mut tokens = estimate_tokens(&action.name) + estimate_tokens(&action.description);
-            for param in &action.parameters {
-                tokens += estimate_tokens(&param.name) + estimate_tokens(&param.description);
-            }
-            tokens
-        })
-        .sum()
-}
-
-/// Schätzt die Gesamtgröße (in Token) dessen, was `context` tatsächlich an
-/// den Provider senden würde — `system_context` (bereits fertig gefenct,
-/// s. [`SystemContextParts::assemble`]) + Historie (Post-Fencing je
-/// Nachricht, s. [`estimate_message_tokens`]) + die angebotenen
-/// Werkzeug-Schemas (ändern sich nicht durch Kompaktierung, zählen aber
-/// zur tatsächlichen Anfragegröße dazu — sonst würde die Schätzung
-/// systematisch unterschätzen).
-pub(crate) fn estimate_request_tokens(context: &SessionContext) -> usize {
-    estimate_tokens(&context.system_context)
-        + context
-            .history
-            .iter()
-            .map(estimate_message_tokens)
-            .sum::<usize>()
-        + estimate_action_schemas_tokens(&context.available_actions)
-}
-
-/* -------------- Modell-Kontextfenster (Spec 0057, §3.1) -------------- */
-
-/// Konservativer Default für unbekannte/generische Modelle
-/// (`GenericOpenAiCompatible`/`Ollama`, oder ein unbekannter Modellname
-/// bei einem bekannten Provider) — bewusst klein gewählt: lieber etwas zu
-/// früh kompaktieren als bei einem tatsächlich kleinen Kontextfenster
-/// (typische lokale/Ollama-Standardeinstellungen liegen oft nur bei
-/// 2k-8k Token) zu spät. Die "sichere" Fehlrichtung ist immer "zu klein
-/// annehmen", nie "zu groß" — ein zu großzügig angenommenes Fenster ist
-/// genau der Fall, der den in Spec 0057 diagnostizierten Hänger
-/// verursacht hat.
-const DEFAULT_CONTEXT_WINDOW_TOKENS: usize = 32_000;
-
-/// Bestimmt das geschätzte Kontextfenster (in Token) des konfigurierten
-/// Modells (Spec 0057, §3.1). Keine echte Modell-Registry (es gibt aktuell
-/// keine Persistenz/Pflege für so etwas — `AiProviderConfig` trägt nur
-/// einen freien `model: String`, s. ADR 0048) — eine kleine, bewusst NICHT
-/// erschöpfende Namens-Heuristik für die aktuell gängigsten Modelle, mit
-/// konservativem Fallback (s. [`DEFAULT_CONTEXT_WINDOW_TOKENS`]) für alles
-/// Unbekannte/für selbstgehostete Modelle (`GenericOpenAiCompatible`/
-/// `Ollama`), deren tatsächliches Kontextfenster von der lokalen
-/// Konfiguration abhängt und von hier aus prinzipiell nicht bekannt sein
-/// kann.
-pub fn model_context_window_tokens(provider_type: ProviderType, model: &str) -> usize {
-    let model = model.to_lowercase();
-    match provider_type {
-        // Alle aktuellen Claude-Modelle (Stand dieser Implementierung)
-        // teilen sich ein 200k-Token-Kontextfenster — kein Bedarf für eine
-        // Namens-Fallunterscheidung innerhalb von Anthropic.
-        ProviderType::Anthropic => 200_000,
-        ProviderType::OpenAi => {
-            if model.contains("gpt-3.5") {
-                16_000
-            } else {
-                // gpt-4o/gpt-4-turbo/gpt-4.1/o1/o3 u. a. — aktuell
-                // durchweg mindestens 128k.
-                128_000
-            }
-        }
-        ProviderType::GenericOpenAiCompatible | ProviderType::Ollama | ProviderType::Extension => {
-            DEFAULT_CONTEXT_WINDOW_TOKENS
-        }
-    }
-}
+mod estimate;
+pub use estimate::model_context_window_tokens;
+use estimate::{estimate_action_schemas_tokens, estimate_message_tokens, BYTES_PER_TOKEN_ESTIMATE};
+pub(crate) use estimate::{estimate_request_tokens, estimate_tokens};
 
 /* --------------------- Der Auslöser (Spec 0057, §3.1) --------------------- */
 
@@ -652,13 +474,17 @@ async fn persist_rolling_summary(session: &Session, summary: &RollingSummary) {
     }
 }
 
-/// Der eigentliche Zusammenfassungs-KI-Aufruf (Spec 0057, §2.1). Baut eine
-/// eigene, kleine [`SessionContext`] (kein Werkzeug-Schema — reine
-/// Textanfrage, wie `orchestration::generate_session_title_on_disconnect`)
-/// aus der bisherigen Summary (falls vorhanden) + den neu zu faltenden
-/// Runden + der Instruktion, schickt sie über den Haupt-Provider dieser
-/// Session (Spec 0057, §2.1: "über den bestehenden Provider" — kein
-/// eigener/kleinerer Zweitmeinungs-Provider für Etappe 3) und liefert
+/// The previous summary as input of the next summary call: fenced like other
+/// untrusted content, as a user message — an assistant turn would pass for
+/// the model's own words (Issue #1724, Spec 0039, §6).
+fn previous_summary_message(language: PromptLanguage, redacted: &str) -> ChatMessage {
+    let text = crate::system_prompt::summary_notice(language, redacted);
+    ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text(text),
+    }
+}
+
 /// Test entry point for [`generate_rolling_summary`] (Issue #505).
 #[cfg(test)]
 pub(crate) async fn generate_rolling_summary_for_tests(
@@ -678,6 +504,16 @@ pub(crate) async fn generate_rolling_summary_for_tests(
     .await
 }
 
+/// Der eigentliche Zusammenfassungs-KI-Aufruf (Spec 0057, §2.1). Baut eine
+/// eigene, kleine [`SessionContext`] (kein Werkzeug-Schema — reine
+/// Textanfrage, wie `orchestration::generate_session_title_on_disconnect`)
+/// aus der bisherigen Summary (falls vorhanden) + den neu zu faltenden
+/// Runden + der Instruktion, schickt sie über den Haupt-Provider dieser
+/// Session (Spec 0057, §2.1: "über den bestehenden Provider" — kein
+/// eigener/kleinerer Zweitmeinungs-Provider für Etappe 3) und liefert
+/// den Zusammenfassungstext. Die bisherige Summary geht gefenct (als User-Nachricht,
+/// nicht als Assistenten-Zug) hinein, s. [`previous_summary_message`].
+///
 /// `None` bei JEDER Art von Fehlschlag (Timeout, `AiEvent::Error`, leere/
 /// nur-Whitespace-Antwort) — der Aufrufer fällt dann auf das reine
 /// Abschneiden zurück (Spec 0057, §2.2).
@@ -709,15 +545,7 @@ async fn generate_rolling_summary(
         // `send()` profitieren (Spec 0040, Abschnitt 5, dieselbe
         // Begründung wie bei `reapply_redaction_for_send` selbst).
         let redacted_previous = session.redactor.redact_text(previous);
-        history.push(ChatMessage {
-            role: Role::Assistant,
-            content: MessageContent::Text(match language {
-                PromptLanguage::De => {
-                    format!("Bisherige Zusammenfassung:\n{redacted_previous}")
-                }
-                _ => format!("Previous summary:\n{redacted_previous}"),
-            }),
-        });
+        history.push(previous_summary_message(language, &redacted_previous));
     }
     history.extend(new_rounds.iter().cloned());
     history.push(ChatMessage {
@@ -726,13 +554,7 @@ async fn generate_rolling_summary(
     });
 
     let summary_context = SessionContext {
-        system_context: match language {
-            PromptLanguage::De => "Du fasst Chat-Verläufe präzise und knapp zusammen.".to_string(),
-            _ => crate::system_prompt::with_response_language(
-                "You summarize chat histories precisely and concisely.",
-                language,
-            ),
-        },
+        system_context: crate::system_prompt::summary_system_prompt(language),
         history,
         available_actions: Vec::new(),
         // Spec 0065, Teil 1: Nebenaufruf — s. `orchestration::
@@ -756,7 +578,7 @@ async fn generate_rolling_summary(
     .await;
     let call = async {
         let usage_purpose = summary_context.purpose();
-        let (text, end) = collect_side_call_text(session.ai.provider.send(summary_context), |u| {
+        let (text, end) = collect_session_side_call_text(session, summary_context, |u| {
             session.report_ai_usage(usage_purpose.into(), u)
         })
         .await;
@@ -824,7 +646,7 @@ fn round_truncation_placeholder(language: PromptLanguage, cut_rounds: usize) -> 
         // eingefügter Systemhinweis — dieselbe Kategorie wie
         // `CommandResult`/`ActionRejected` (beide ebenfalls `ActionResult`,
         // beide auf der Provider-Wire-Rolle "user" abgebildet, s.
-        // `ai_providers::role_str`). Vermeidet außerdem, dass eine
+        // `ai_providers::role_label`). Vermeidet außerdem, dass eine
         // Kompaktierung ausgerechnet die einzige verbleibende
         // `Role::User`-Nachricht entfernt, auf die z. B.
         // `orchestration::generate_session_title_on_disconnect`s
@@ -924,8 +746,8 @@ fn compact_oversized_outputs_for_budget(context: &mut SessionContext, budget_tok
 /// System-Prompt).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SystemContextParts {
-    /// Einleitung + Werkzeug-Anweisungen + Freigegebene-Befehle-Block —
-    /// stabil, wird von der Kompaktierung nie verändert.
+    /// Einleitung + Werkzeug-Anweisungen + Freigegebene-Befehle-Block + (nur bei
+    /// fehlender Fähigkeit, Issue #1667) Server-Fähigkeiten — stabil, nie kompaktiert.
     pub base: String,
     /// (Label, Notiztext)-Paare, UNGEFENCT, in aufsteigender Scope-
     /// Reichweite (allgemeinster Gruppen-Scope zuerst, server-spezifisch

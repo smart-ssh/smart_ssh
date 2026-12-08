@@ -405,6 +405,11 @@ Nach Themen:
 - **Chat-Inhalte:** `ChatContentExtension`, `PendingContent`, `ResolvedBlock`,
   `RedactedBlock`, `ChatContentError`, `ChatContentRegistry`,
   `seal_extension_parts`, `accept_extension_content`.
+- **KI-Anbieterarten:** `AiProviderKind`, `AiProviderBuildInput`,
+  `AiProviderBuildPurpose`, `AiProviderKindTestOutcome`,
+  `AiProviderKindTestFuture`, `AiProviderKindRegistry`.
+- **Geheimnisse:** `SecretString`, `ExposeSecret` (Re-Export von `secrecy`; der
+  Typ von `AiProviderBuildInput::credential`).
 - **KI-Nutzung:** `AiUsageObserver`, `AiUsagePurpose`, `AiUsageRecord`.
 - **Aktivität:** `ActivityObserver`, `ActivityEvent`, `ActivityEventKind`,
   `ActivityDecisionOutcome`, `ActivitySessionKind`, `ActivitySource`,
@@ -501,7 +506,11 @@ registrieren kann. Jeder Typ hat einen tatsächlichen Renderer:
   Baumzeilen per Tastatur erreichbar.
 
 Ob ein Beitrag gesperrt ist, entscheidet der Registrierende anhand der
-Berechtigungen; die Registry kennt sie nicht. Ohne Registrierungen sehen
+Berechtigungen; die Registry kennt sie nicht. Eine einzige Anmeldung
+(`subscribeRegistry`) deckt Server-Formular-Abschnitte, Server-Einstellungs-
+Reiter, Gruppen-Formular-Abschnitte, Sitzungs-Kopf-Einträge, Verwalten-Ansichten
+und KI-Anbieter-Arten ab und wird bei jedem Registrieren, Ersetzen und Entfernen
+aufgerufen; die übrigen Typen haben eigene Anmeldungen. Ohne Registrierungen sehen
 Formulare, Seitenleiste und Chat-Eingabefeld aus und verhalten sich wie
 zuvor.
 

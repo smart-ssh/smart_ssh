@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 
 use ssh_manager_core::ssh::{
-    ChunkControl, ChunkSource, RemoteEntry, SftpSession, SshError, TransferEnd,
+    ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpSession, SshError, TransferEnd,
 };
 
 fn io_err(path: &str, err: std::io::Error) -> SshError {
@@ -118,6 +118,56 @@ impl LocalFileSession {
 
     fn resolve(&self, path: &str) -> PathBuf {
         resolve_against_home(self.home.as_deref(), path)
+    }
+
+    /// `create_new` open (CREATE|EXCL): an existing name of any kind
+    /// (file, directory, symlink) fails with `SftpAlreadyExists`.
+    async fn open_exclusive(&self, path: &str) -> Result<tokio::fs::File, SshError> {
+        match tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(self.resolve(path))
+            .await
+        {
+            Ok(file) => Ok(file),
+            // Windows meldet „Zugriff verweigert" statt `AlreadyExists`, wenn
+            // der Name ein Ordner ist — daher zählt auch, dass er existiert.
+            Err(e)
+                if e.kind() == std::io::ErrorKind::AlreadyExists
+                    || tokio::fs::symlink_metadata(self.resolve(path))
+                        .await
+                        .is_ok() =>
+            {
+                Err(SshError::SftpAlreadyExists(path.to_string()))
+            }
+            Err(e) => Err(io_err(path, e)),
+        }
+    }
+}
+
+/// Writer over the handle of an exclusively created file (issue #1785).
+struct LocalExclusiveWriter {
+    file: tokio::fs::File,
+    path: String,
+}
+
+#[async_trait]
+impl ExclusiveFileWriter for LocalExclusiveWriter {
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
+        use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+        self.file
+            .seek(std::io::SeekFrom::Start(offset))
+            .await
+            .map_err(|e| io_err(&self.path, e))?;
+        self.file
+            .write_all(data)
+            .await
+            .map_err(|e| io_err(&self.path, e))
+    }
+
+    async fn finish(mut self: Box<Self>) -> Result<(), SshError> {
+        use tokio::io::AsyncWriteExt;
+        self.file.flush().await.map_err(|e| io_err(&self.path, e))
     }
 }
 
@@ -374,25 +424,18 @@ impl SftpSession for LocalFileSession {
     }
 
     async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError> {
-        match tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(self.resolve(path))
-            .await
-        {
-            Ok(_) => Ok(()),
-            // Windows meldet „Zugriff verweigert" statt `AlreadyExists`, wenn
-            // der Name ein Ordner ist — daher zählt auch, dass er existiert.
-            Err(e)
-                if e.kind() == std::io::ErrorKind::AlreadyExists
-                    || tokio::fs::symlink_metadata(self.resolve(path))
-                        .await
-                        .is_ok() =>
-            {
-                Err(SshError::SftpAlreadyExists(path.to_string()))
-            }
-            Err(e) => Err(io_err(path, e)),
-        }
+        self.open_exclusive(path).await.map(drop)
+    }
+
+    async fn create_file_exclusive_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        let file = self.open_exclusive(path).await?;
+        Ok(Box::new(LocalExclusiveWriter {
+            file,
+            path: path.to_string(),
+        }))
     }
 
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
@@ -654,6 +697,76 @@ mod tests {
             b"payload"
         );
         assert!(home.path().join("dir").is_dir());
+    }
+
+    /// Issue #1735: exclusive create does not follow a symlink at the name:
+    /// it fails and leaves the link and its target untouched.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_create_file_exclusive_does_not_follow_a_symlink() {
+        let home = tempfile::tempdir().unwrap();
+        let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
+        session.write_file("target.txt", b"payload").await.unwrap();
+        std::os::unix::fs::symlink(home.path().join("target.txt"), home.path().join("link"))
+            .unwrap();
+        std::os::unix::fs::symlink(home.path().join("missing"), home.path().join("dangling"))
+            .unwrap();
+        for name in ["link", "dangling"] {
+            let err = session.create_file_exclusive(name).await.unwrap_err();
+            assert_eq!(err.code(), "SSH_SFTP_ALREADY_EXISTS", "{name}");
+            assert!(home.path().join(name).is_symlink(), "{name}");
+        }
+        assert_eq!(
+            std::fs::read(home.path().join("target.txt")).unwrap(),
+            b"payload"
+        );
+        assert!(!home.path().join("missing").exists());
+    }
+
+    /// Issue #1785: the writer writes at the given offsets through its own
+    /// handle, and a name that exists (file, symlink) yields no writer.
+    #[tokio::test]
+    async fn test_exclusive_writer_writes_at_offsets_and_never_overwrites() {
+        let home = tempfile::tempdir().unwrap();
+        let mut session = LocalFileSession::with_home(Some(home.path().to_path_buf()));
+        let mut writer = session
+            .create_file_exclusive_writer("new.bin")
+            .await
+            .unwrap();
+        writer.write(0, b"abc").await.unwrap();
+        writer.write(5, b"xyz").await.unwrap();
+        writer.write(3, b"de").await.unwrap();
+        writer.finish().await.unwrap();
+        assert_eq!(
+            std::fs::read(home.path().join("new.bin")).unwrap(),
+            b"abcdexyz"
+        );
+
+        let err = session
+            .create_file_exclusive_writer("new.bin")
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(err.code(), "SSH_SFTP_ALREADY_EXISTS");
+        assert_eq!(
+            std::fs::read(home.path().join("new.bin")).unwrap(),
+            b"abcdexyz"
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(home.path().join("new.bin"), home.path().join("link"))
+                .unwrap();
+            let err = session
+                .create_file_exclusive_writer("link")
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(err.code(), "SSH_SFTP_ALREADY_EXISTS");
+            assert_eq!(
+                std::fs::read(home.path().join("new.bin")).unwrap(),
+                b"abcdexyz"
+            );
+        }
     }
 
     /// Issue #10: write, read, stat, rename, create/remove dir and delete

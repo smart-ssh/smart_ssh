@@ -11,12 +11,12 @@ import {
   setActiveAiProvider,
   updateAiProvider,
 } from "../api/api";
-import { Badge, Button, Field, Icon } from "./ui";
+import { Badge, Button, Field, FIELD_CONTROL_CLASS, Icon } from "./ui";
 import { SettingsActionSlotContext, SettingsSectionAction } from "./SettingsSectionAction";
 import { AddAiProviderDialog, type AddAiProviderResult } from "./AddAiProviderDialog";
-import { CARD_CLASS, FIELD_CLASS } from "./aiProviderFormStyles";
+import { CARD_CLASS } from "./aiProviderFormStyles";
 import { commandErrorText } from "../api/errorCodes";
-import { listAiProviderKinds, subscribeFormSlots } from "../extensions/registry";
+import { listAiProviderKinds, subscribeRegistry } from "../extensions/registry";
 import { OLLAMA_BASE_URL, OLLAMA_PLACEHOLDER_API_KEY } from "../lib/ollama";
 import {
   loadRedRiskAlwaysConfirm,
@@ -81,20 +81,19 @@ function SwitchRow({
 interface AiProviderSettingsProps {
   /** Löst neu laden von `list_ai_providers` im Elternscreen aus (z. B. für
    * den "kein Provider konfiguriert"-Hinweis), sobald sich hier etwas
-   * ändert — kein globaler State-Store in Teil 1, dafür reicht ein
-   * simpler Callback. */
+   * ändert — dafür reicht ein Callback, es gibt keinen globalen
+   * State-Store. */
   onProvidersChanged: () => void;
 }
 
 /** Spec 0050, Teil 1: reine Kategorie-Inhaltskomponente für "KI-Provider"
- * in der zweispaltigen Settings-Struktur (`SettingsScreen.tsx`) — trägt
- * seit diesem Umbau weder den Modal-Rahmen noch den Sprachumschalter/
- * Log-Verzeichnis-Button/registrierte Sektionen mehr (jetzt eigene
- * Kategorien, s. `LanguageSettings.tsx`/`DiagnosticsSettings.tsx` bzw.
- * `SettingsScreen.tsx`s generisches Rendern registrierter Sektionen). */
+ * in der zweispaltigen Settings-Struktur (`SettingsScreen.tsx`) — ohne
+ * Modal-Rahmen; Sprachumschalter, Log-Verzeichnis-Button und registrierte
+ * Sektionen sind eigene Kategorien (`LanguageSettings.tsx`,
+ * `DiagnosticsSettings.tsx`, generisches Rendern in `SettingsScreen.tsx`). */
 export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsProps) {
   const { t } = useTranslation();
-  // Spec 0071, A13 (spec-reviewer-Fund, 2. Runde): Die beiden Lade-Effekte
+  // Spec 0071, A13: Die beiden Lade-Effekte
   // unten laufen genau einmal beim Mount. `t` direkt zu verwenden hätte sie
   // an die Sprachwahl gekoppelt (und damit bei jedem Sprachwechsel neu
   // geladen); ein Ref hält die jeweils aktuelle Übersetzungsfunktion, ohne
@@ -104,7 +103,12 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
     tRef.current = t;
   }, [t]);
   const [providers, setProviders] = useState<AiProviderConfigDto[]>([]);
-  const registeredKinds = useSyncExternalStore(subscribeFormSlots, listAiProviderKinds);
+  const registeredKinds = useSyncExternalStore(subscribeRegistry, listAiProviderKinds);
+  /** A contributed kind the backend flags unavailable, or that has no frontend
+   * registration (Spec 0007 §8.3). Shared by the list and the classifier select. */
+  const isUnavailable = (provider: AiProviderConfigDto) =>
+    provider.providerType === "extension" &&
+    (!provider.available || !registeredKinds.some((k) => k.id === provider.extensionKind));
   const [error, setError] = useState<string | null>(null);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<AiProviderConfigDto | null>(null);
@@ -419,13 +423,10 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
         <p className="mb-4 bg-danger-subtle px-3 py-2 text-sm text-danger-fg-soft">{error}</p>
       )}
 
-      {/* Spec 0056, Teil 3: eigene Karte statt freistehender Liste — macht
-       * sichtbar, dass dies ein abgeschlossener Bereich ("was ist bereits
-       * konfiguriert") ist, getrennt vom Formular darunter ("neuen Provider
-       * anlegen"). Die Liste selbst behält ihre bisherige `divide-y`-
-       * Struktur, bekommt aber einen dunkleren Innenhintergrund
-       * (`slate-950/40`) als die Karte (`slate-900/40`), damit sich Karte
-       * und Listeninhalt trotz gleicher Rahmenfarbe voneinander abheben. */}
+      {/* Spec 0056, Teil 3: eigener Bereich "was ist bereits
+       * konfiguriert", getrennt vom Dialog zum Anlegen eines neuen
+       * Providers. Die Liste trennt ihre Zeilen per `divide-y` und hat
+       * einen dunkleren Innenhintergrund als die umgebende Fläche. */}
       <section className="mb-6">
         <h3 className="mb-3 font-mono text-xs uppercase tracking-wider text-fg-subtle">
           {t("aiProvider.configuredProvidersTitle")}
@@ -438,10 +439,7 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
             const typeLabel = providerTypeLabel(t, provider.providerType, provider.extensionKind);
             // A contributed kind the backend flags unavailable, or that has no
             // frontend registration, can only be deleted.
-            const unavailable =
-              provider.providerType === "extension" &&
-              (!provider.available ||
-                !registeredKinds.some((k) => k.id === provider.extensionKind));
+            const unavailable = isUnavailable(provider);
             const connection = provider.baseUrl
               ? `${t("aiProvider.typeLabel")}: ${typeLabel} · ${provider.baseUrl}`
               : `${t("aiProvider.typeLabel")}: ${typeLabel}`;
@@ -542,9 +540,8 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
       {/* Spec 0026, Abschnitt 3, Punkt 1: eigener Abschnitt für die
        * optionale KI-Zweitmeinung zur Daten-Risiko-Achse — standardmäßig
        * deaktiviert (Opt-in), separat wählbarer Provider, Hinweis auf ein
-       * empfohlenes lokales Modell. Spec 0056, Teil 3: eigene Karte statt
-       * einer bloßen oberen Trennlinie — bislang lief dieser Bereich
-       * optisch nahtlos in die Provider-Liste über. */}
+       * empfohlenes lokales Modell. Spec 0056, Teil 3: eigene Karte, optisch
+       * von der Provider-Liste getrennt. */}
       <section className={`mb-6 ${CARD_CLASS}`}>
         <h3 className="font-heading mb-2 text-sm font-semibold tracking-wide text-fg-soft">
           {t("aiProvider.riskClassifierTitle")}
@@ -565,14 +562,18 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
               value={riskClassifierProviderId ?? ""}
               onChange={(e) => handleRiskClassifierChange(true, e.target.value || null)}
               aria-disabled={riskSettingsSaving || undefined}
-              className={`w-full aria-disabled:opacity-50 md:w-auto ${FIELD_CLASS}`}
+              className={`w-full aria-disabled:opacity-50 md:w-auto ${FIELD_CONTROL_CLASS}`}
             >
               <option value="">{t("aiProvider.riskClassifierNoProvider")}</option>
-              {providers.map((provider) => (
-                <option key={provider.id} value={provider.id}>
-                  {provider.displayName}
-                </option>
-              ))}
+              {/* Unavailable kinds are not offered; one that is the stored choice
+               * stays visible but not selectable, the stored value is untouched. */}
+              {providers
+                .filter((p) => !isUnavailable(p) || p.id === riskClassifierProviderId)
+                .map((provider) => (
+                  <option key={provider.id} value={provider.id} disabled={isUnavailable(provider)}>
+                    {provider.displayName}
+                  </option>
+                ))}
             </select>
             )}
           </Field>
@@ -594,8 +595,7 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
         <p className="mt-1 pl-11 text-xs text-fg-subtle">{t("aiProvider.redRiskAlwaysConfirmHint")}</p>
       </section>
 
-      {/* Spec 0069, Teil B3: eine Karte oberhalb von "Provider
-       * hinzufügen", je nach Probe-Ergebnis. `ollamaDismissed` blendet
+      {/* Spec 0069, Teil B3: eine Karte je nach Probe-Ergebnis. `ollamaDismissed` blendet
        * sie für den Rest dieses Mounts komplett aus (auch einen später
        * per "Erneut suchen" neu gesetzten Zustand) — "Nein danke" heißt
        * "nicht mehr fragen, bis die Einstellungen erneut geöffnet
@@ -617,7 +617,7 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
                   {...control}
                   value={ollamaSelectedModel}
                   onChange={(e) => setOllamaSelectedModel(e.target.value)}
-                  className={`w-full ${FIELD_CLASS}`}
+                  className={`w-full ${FIELD_CONTROL_CLASS}`}
                 >
                   {ollamaProbe.models.map((model) => (
                     <option key={model} value={model}>

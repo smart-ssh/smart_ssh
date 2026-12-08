@@ -34,9 +34,7 @@ const PENDING = {
   decision: { Confirm: { reason: "no rule", code: "FILTER_NO_RULE_MATCHED" } },
   previousNoteContent: null,
   usesStoredSudoPassword: false,
-  previousFileContent: null,
-  previousFileSize: null,
-  previousFileTooLarge: false,
+  previousFile: null,
   targetName: null,
   riskAssessment: null,
   origin: { kind: "internal" },
@@ -54,8 +52,8 @@ const RESULT_ENTRY = {
   truncated: false,
 };
 
-async function resume(resync: ChatResyncDto) {
-  vi.mocked(getChatResync).mockResolvedValue(resync);
+async function resume(resync: Omit<ChatResyncDto, "openProviderRequests">) {
+  vi.mocked(getChatResync).mockResolvedValue({ openProviderRequests: [], ...resync });
   act(() => {
     document.dispatchEvent(new Event("visibilitychange"));
   });

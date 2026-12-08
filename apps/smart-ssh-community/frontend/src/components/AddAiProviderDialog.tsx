@@ -10,7 +10,7 @@ import {
   testAiProviderCredentials,
   updateAiProvider,
 } from "../api/api";
-import { Button, Field, Icon } from "./ui";
+import { Button, Field, FIELD_CONTROL_CLASS, Icon } from "./ui";
 import { DialogFrame } from "./ui/DialogFrame";
 import { commandErrorText, translateErrorCode } from "../api/errorCodes";
 import { effectiveApiKey, OLLAMA_BASE_URL } from "../lib/ollama";
@@ -32,8 +32,8 @@ import {
   sameDiscoveryInputs,
   shouldAutoDiscover,
 } from "../lib/modelDiscoveryTrigger";
-import { CARD_CLASS, FIELD_CLASS } from "./aiProviderFormStyles";
-import { listAiProviderKinds, subscribeFormSlots } from "../extensions/registry";
+import { CARD_CLASS } from "./aiProviderFormStyles";
+import { listAiProviderKinds, subscribeRegistry } from "../extensions/registry";
 import type { AiProviderKindContribution } from "../extensions/registry";
 import { publishFeatureLocked } from "../extensions/featureLockedBus";
 import { useEntitlements } from "../extensions/useEntitlements";
@@ -110,10 +110,11 @@ interface AddAiProviderDialogProps {
   onAdded: (result: AddAiProviderResult) => void;
 }
 
-/** Issue #603 (Spec 0025): the add-provider form in a dialog stacked over the
- * Settings modal. All form-local state lives here, so closing the dialog
+/** Issue #603 (Spec 0025): the add-provider form (or, with `provider`, the
+ * edit form, Issue #690) in a dialog stacked over the Settings modal. All form-local state lives here, so closing the dialog
  * (Cancel, Escape) discards the entries - including the API key - and
- * reopening starts empty. */
+ * reopening starts from scratch: empty when adding, from the stored provider
+ * when editing. */
 export function AddAiProviderDialog({
   provider,
   onUpdated,
@@ -129,16 +130,16 @@ export function AddAiProviderDialog({
     provider ? formFromProvider(provider) : emptyForm(),
   );
   // Issue #602: the name mirrors the model until the user edits the name.
-  // The dialog is add-only and remounts per open, so this resets with it.
+  // The dialog remounts per open, so this resets with it.
   const [nameEditedByUser, setNameEditedByUser] = useState(editing);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsFailed, setModelsFailed] = useState(false);
   // Spec 0069, Teil A5: bekannter Backend-Code des letzten Discovery-
-  // Fehlschlags, für den übersetzten Grund unter dem bisherigen Hinweis —
+  // Fehlschlags, für den übersetzten Grund unter dem generischen Hinweis —
   // `null` sowohl "kein Fehlschlag" als auch "Fehlschlag ohne bekannten
-  // Code" (dann bleibt nur der bisherige generische Hinweis stehen).
+  // Code" (dann bleibt nur der generische Hinweis stehen).
   const [modelsFailedCode, setModelsFailedCode] = useState<string | null>(null);
   // Issue #326 (Spec 0025, Abschnitt 2): eine leere Liste ist kein gültiges
   // Ergebnis (Spec 0072 B-T4) — eigener neutraler Hinweis statt stillem
@@ -164,7 +165,7 @@ export function AddAiProviderDialog({
     useState<TestAiProviderCredentialsResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const registeredKinds = useSyncExternalStore(subscribeFormSlots, listAiProviderKinds);
+  const registeredKinds = useSyncExternalStore(subscribeRegistry, listAiProviderKinds);
   // Only gated kinds need the entitlements; without any, nothing is loaded.
   const { entitlements } = useEntitlements(registeredKinds.some((k) => k.gate !== undefined));
   // Whether the contributed kind's form reported valid settings (see
@@ -174,6 +175,9 @@ export function AddAiProviderDialog({
   const extensionKind: AiProviderKindContribution | undefined = isExtension
     ? registeredKinds.find((k) => k.id === form.extensionKind)
     : undefined;
+  // A contributed kind needs a registration and valid settings before Save or
+  // the credential test is enabled.
+  const extensionReady = !isExtension || (extensionKind !== undefined && extensionSettingsValid);
   // The key field exists for every built-in kind and for contributed kinds
   // that declare a credential.
   const showApiKey = !isExtension || extensionKind?.needsCredential === true;
@@ -270,6 +274,9 @@ export function AddAiProviderDialog({
     }
   };
 
+  // Edit mode: an empty field stays empty so the backend uses the stored key.
+  const keyForRequest = (f: AiProviderConfigInput) => (editing ? f.apiKey : effectiveApiKey(f));
+
   /** Spec 0025, Abschnitt 2: läuft mit den aktuellen Formulardaten, auch
    * bevor der Provider gespeichert ist — schlägt der Aufruf fehl (nicht
    * jeder Anbieter unterstützt den Endpunkt zuverlässig), bleibt das
@@ -279,11 +286,8 @@ export function AddAiProviderDialog({
    * Issue #326: gemeinsamer Pfad für "Modelle laden" und den automatischen
    * Auslöser beim Verlassen des Key-/Base-URL-Felds. Höchstens eine
    * Anfrage je Formular gleichzeitig; ändern sich Typ, Base-URL oder Key,
-   * während sie läuft, wird ihr Ergebnis verworfen. Der Key geht genau wie
-   * bisher nur an `discover_models`, nirgends sonst hin. */
-  // Edit mode: an empty field stays empty so the backend uses the stored key.
-  const keyForRequest = (f: AiProviderConfigInput) => (editing ? f.apiKey : effectiveApiKey(f));
-
+   * während sie läuft, wird ihr Ergebnis verworfen. Der Key geht nur
+   * an `discover_models`, nirgends sonst hin. */
   const runModelDiscovery = async () => {
     if (discoveryInFlightRef.current) return;
     const requestForm = form;
@@ -386,7 +390,7 @@ export function AddAiProviderDialog({
             disabled={
               submitting ||
               (form.maxTokensOverride !== null && form.maxTokensOverride <= 0) ||
-              (isExtension && (extensionKind === undefined || !extensionSettingsValid))
+              !extensionReady
             }
           >
             {editing
@@ -415,7 +419,7 @@ export function AddAiProviderDialog({
               value={isExtension ? `${EXTENSION_OPTION_PREFIX}${form.extensionKind}` : form.providerType}
               disabled={editing}
               onChange={(e) => handleTypeChange(e.target.value)}
-              className={`w-full ${FIELD_CLASS}`}
+              className={`w-full ${FIELD_CONTROL_CLASS}`}
             >
               {typeOptions.map(({ value, label }) => (
                 <option key={value} value={value}>
@@ -438,7 +442,7 @@ export function AddAiProviderDialog({
                 setNameEditedByUser(true);
                 setForm({ ...form, displayName: e.target.value });
               }}
-              className={`w-full ${FIELD_CLASS}`}
+              className={`w-full ${FIELD_CONTROL_CLASS}`}
             />
             )}
           </Field>
@@ -483,13 +487,12 @@ export function AddAiProviderDialog({
                     displayName: nameEditedByUser ? form.displayName : e.target.value,
                   })
                 }
-                className={`w-full ${FIELD_CLASS}`}
+                className={`w-full ${FIELD_CONTROL_CLASS}`}
               />
               {supportsModelDiscovery(form.providerType) && (
                 <Button size="sm"
                   onClick={handleDiscoverModels}
-                  // Unabhängiger Review-Pass (Spec 0024/0025): dieser Button
-                  // ist `type="button"`, das `required`-Attribut des
+                  // Dieser Button ist `type="button"`, das `required`-Attribut des
                   // Base-URL-Felds greift also nicht, solange der Nutzer
                   // nicht submitted. Ohne diese Sperre könnte ein Klick vor
                   // dem Ausfüllen der Base-URL den API-Key an den
@@ -535,7 +538,7 @@ export function AddAiProviderDialog({
                   setModelsAuthFailed(false);
                 }}
                 onBlur={handleDiscoveryFieldBlur}
-                className={`w-full ${FIELD_CLASS}`}
+                className={`w-full ${FIELD_CONTROL_CLASS}`}
               />
               )}
             </Field>
@@ -585,7 +588,7 @@ export function AddAiProviderDialog({
                 setModelsAuthFailed(false);
               }}
               onBlur={handleDiscoveryFieldBlur}
-              className={`w-full ${FIELD_CLASS}`}
+              className={`w-full ${FIELD_CONTROL_CLASS}`}
             />
             )}
           </Field>
@@ -602,15 +605,14 @@ export function AddAiProviderDialog({
               {t("aiProvider.modelDiscoveryAuthFailed")}
             </p>
           )}
-          {/* Spec 0050, Teil 2 (jetzt auch Spec 0056, Teil 1): reiner
+          {/* Spec 0050, Teil 2 / Spec 0056, Teil 1: reiner
            * Offline-Hinweis, kein Blockieren — `apiKeyFormatWarning`
            * liefert `null`, solange das Feld leer ist, der Provider kein
            * vorhersagbares Format hat, oder das Präfix passt. Der
            * Submit-Handler prüft dieses Ergebnis nicht; Speichern bleibt in
-           * jedem Fall möglich. Spec 0056, Teil 3: als eigene, klar
-           * umrandete Hinweisbox statt bloßem Fließtext — bislang ging der
-           * Hinweis optisch kaum vom Rest des Formulars unterscheidbar
-           * unter. */}
+           * jedem Fall möglich. Spec 0056, Teil 3: eigene, klar
+           * umrandete Hinweisbox, damit er sich vom Rest des Formulars
+           * abhebt. */}
           {apiKeyWarning && (
             <p className="rounded border border-warning-border bg-warning-subtle/40 px-2.5 py-1.5 text-xs text-warning-fg-soft">
               {t("aiProvider.apiKeyFormatHint", {
@@ -620,19 +622,16 @@ export function AddAiProviderDialog({
             </p>
           )}
 
-          {/* Spec 0050, Teil 3 (jetzt auch Spec 0056, Teil 2): "Testen"-
+          {/* Spec 0050, Teil 3 / Spec 0056, Teil 2: "Testen"-
            * Button — analog zum "Verbindung testen" bei Servern (Spec
            * 0008), nutzt die gerade eingegebenen, noch nicht gespeicherten
-           * Formulardaten. Bereits mit der von Spec 0056 verlangten
-           * Drei-Ergebnis-Unterscheidung (gültig/Auth fehlgeschlagen/nicht
-           * erreichbar) und demselben Base-URL-Guard wie "Modelle laden" —
-           * hier nur visuell (eigene Ergebnis-Box) in die neue Struktur
-           * eingebettet, keine funktionale Änderung. */}
+           * Formulardaten. Drei-Ergebnis-Unterscheidung
+           * (gültig/Auth fehlgeschlagen/nicht erreichbar, Spec 0056) und
+           * derselbe Base-URL-Guard wie bei "Modelle laden". */}
           <div>
             <Button size="sm"
               onClick={handleTestCredentials}
-              // Spec-Reviewer-Fund (Spec 0050, Review dieses Schritts):
-              // dieselbe Sperre wie beim "Modelle laden"-Button oben — ohne
+              // Spec 0050: dieselbe Sperre wie beim "Modelle laden"-Button oben — ohne
               // sie würde der eingegebene API-Key bei generic_openai_
               // compatible/ollama ohne ausgefüllte Base-URL an den
               // Backend-Fallback (OpenAI) statt an den gewählten Endpunkt
@@ -644,9 +643,10 @@ export function AddAiProviderDialog({
                 // Grund zu sperren — "Zugangsdaten testen" ist ohne Key
                 // freigegeben.
                 (!editing && showApiKey && form.providerType !== "ollama" && !form.apiKey.trim()) ||
-                (needsBaseUrl(form.providerType) && !form.baseUrl?.trim())
+                (needsBaseUrl(form.providerType) && !form.baseUrl?.trim()) ||
+                // Contributed kind: same gate as Save (Spec 0007 §8.3).
+                !extensionReady
               }
-              
             >
               {credentialTestRunning ? t("aiProvider.testingCredentials") : t("aiProvider.testCredentials")}
             </Button>
@@ -670,7 +670,7 @@ export function AddAiProviderDialog({
                   // Meldung statt des rohen Backend-Texts. Sonderfall
                   // AI_RATE_LIMITED: eigener Text (die Chat-Meldung sagt
                   // "Nachricht erneut senden" — passt im Testen-Kontext
-                  // nicht). Ohne Code: bisheriges Verhalten.
+                  // nicht). Ohne bekannten Code: generischer Text mit der Backend-Meldung.
                   (credentialTestResult.code === "AI_RATE_LIMITED"
                     ? t("aiProvider.testResultRateLimited")
                     : translateErrorCode(
@@ -712,7 +712,7 @@ export function AddAiProviderDialog({
           {/* Spec 0025, Abschnitt 3/4: Zusatz-Header und Attestierungs-URL
            * hinter einem "Erweitert"-Bereich, damit das Formular für den
            * Normalfall übersichtlich bleibt. Spec 0056, Teil 3: der
-           * aufgeklappte Bereich bekommt jetzt einen eigenen, leicht
+           * aufgeklappte Bereich hat einen eigenen, leicht
            * abgesetzten Innenrahmen (dunkler als die umgebende Karte) —
            * macht sichtbar, dass das eine verschachtelte, optionale
            * Untergruppe ist, nicht gleichrangig mit den Kernfeldern
@@ -745,7 +745,7 @@ export function AddAiProviderDialog({
                           placeholder={t("aiProvider.extraHeaderKeyPlaceholder")}
                           value={key}
                           onChange={(e) => updateExtraHeader(index, e.target.value, value)}
-                          className={`w-1/2 text-sm ${FIELD_CLASS}`}
+                          className={`w-1/2 text-sm ${FIELD_CONTROL_CLASS}`}
                         />
                         <input
                           {...TECHNICAL_INPUT_PROPS}
@@ -754,7 +754,7 @@ export function AddAiProviderDialog({
                           placeholder={t("aiProvider.extraHeaderValuePlaceholder")}
                           value={value}
                           onChange={(e) => updateExtraHeader(index, key, e.target.value)}
-                          className={`w-1/2 text-sm ${FIELD_CLASS}`}
+                          className={`w-1/2 text-sm ${FIELD_CONTROL_CLASS}`}
                         />
                         <Button
                           size="sm"
@@ -785,7 +785,7 @@ export function AddAiProviderDialog({
                     onChange={(e) =>
                       setForm({ ...form, attestationUrl: e.target.value || null })
                     }
-                    className={`w-full ${FIELD_CLASS}`}
+                    className={`w-full ${FIELD_CONTROL_CLASS}`}
                   />
                   )}
                 </Field>
@@ -819,7 +819,7 @@ export function AddAiProviderDialog({
                         maxTokensOverride: raw === "" ? null : Number(raw),
                       });
                     }}
-                    className={`w-full ${FIELD_CLASS}`}
+                    className={`w-full ${FIELD_CONTROL_CLASS}`}
                   />
                   )}
                 </Field>

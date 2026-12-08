@@ -75,15 +75,23 @@ pub enum ActionOrigin {
 
 // --- Spec 0008: Server-/Gruppen-Verwaltung ------------------------------
 
-/// Exportformat für `export_document` (Spec 0012, Abschnitt 3). Seit Spec
-/// 0037, Abschnitt 4, nur noch `Markdown` — der Word-Export wurde komplett
-/// entfernt (kein Gating, s. `crate::document_export`-Moduldoc), nicht auf
-/// eine leere `require`-Prüfung reduziert.
+/// Exportformat für `export_document` (Spec 0012, Abschnitt 3). Es gibt nur
+/// `Markdown` (Spec 0037, Abschnitt 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub enum DocumentFormat {
     Markdown,
+}
+
+impl DocumentFormat {
+    /// File extension (without the dot) of an exported document in this
+    /// format. The single place that maps a format to its extension.
+    pub fn extension(self) -> &'static str {
+        match self {
+            DocumentFormat::Markdown => "md",
+        }
+    }
 }
 
 // --- Spec 0017: Multi-Tab-Sessions ---------------------------------------
@@ -111,6 +119,30 @@ pub struct SessionSummaryDto {
     /// Frontend beschriftet und kennzeichnet den Tab dann als MCP-Tab, auch
     /// nach einem Reload.
     pub mcp: Option<McpSessionDto>,
+    /// Issue #1666: what the server offers.
+    pub capabilities: SessionCapabilitiesDto,
+}
+
+/// Issue #1666: whether the server gives this login an interactive shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum ShellCapabilityDto {
+    Available,
+    Unavailable,
+    Unknown,
+}
+
+/// Issue #1666: what the server of a session offers; see
+/// `SessionCapabilities` (the conversion lives next to it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub struct SessionCapabilitiesDto {
+    pub shell: ShellCapabilityDto,
+    pub exec: bool,
+    pub sftp: bool,
+    pub sftp_via_exec: bool,
 }
 
 /// Spec 0104: Kennzeichnung einer MCP-Sitzung in [`SessionSummaryDto`].
@@ -192,6 +224,11 @@ pub enum ChatHistoryEntryDto {
         role: ChatHistoryRoleDto,
         activity: WebActivityDto,
     },
+    /// Issue #1639: a notice an AI provider showed (already redacted).
+    ProviderActivity {
+        role: ChatHistoryRoleDto,
+        activity: ProviderActivityDto,
+    },
     /// Issue #504 (ADR 0141, Spec 0110 §5): extension parts of a user
     /// message — label and media class only, never content, and without
     /// asking any extension.
@@ -253,6 +290,7 @@ pub struct WebActivityDto {
     pub error_code: Option<String>,
 }
 
+/// Art einer Web-Aktivität der KI: Suche oder Abruf.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -261,6 +299,7 @@ pub enum WebActivityKindDto {
     Fetch,
 }
 
+/// Eine Webquelle (Titel und URL), auf die sich eine KI-Antwort stützt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -293,6 +332,98 @@ impl From<&ssh_manager_core::ai::WebActivity> for WebActivityDto {
     }
 }
 
+/// Issue #1639: a provider activity notice for the frontend (event
+/// `chat-provider-activity` and resumed history). Plain text only: the
+/// frontend shows it as text, never as markdown or HTML (Spec 0039).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub struct ProviderActivityDto {
+    pub id: String,
+    pub kind: ProviderActivityKindDto,
+    pub title: String,
+    pub detail: Option<String>,
+    pub status: ProviderActivityStatusDto,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum ProviderActivityKindDto {
+    Tool,
+    Plan,
+    Thought,
+    Notice,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum ProviderActivityStatusDto {
+    Pending,
+    Running,
+    Completed,
+    Failed,
+}
+
+impl From<&ssh_manager_core::ai::ProviderActivity> for ProviderActivityDto {
+    fn from(activity: &ssh_manager_core::ai::ProviderActivity) -> Self {
+        use ssh_manager_core::ai::{ProviderActivityKind as K, ProviderActivityStatus as S};
+        Self {
+            id: activity.id.clone(),
+            kind: match activity.kind {
+                K::Tool => ProviderActivityKindDto::Tool,
+                K::Plan => ProviderActivityKindDto::Plan,
+                K::Thought => ProviderActivityKindDto::Thought,
+                K::Notice => ProviderActivityKindDto::Notice,
+            },
+            title: activity.title.clone(),
+            detail: activity.detail.clone(),
+            status: match activity.status {
+                S::Pending => ProviderActivityStatusDto::Pending,
+                S::Running => ProviderActivityStatusDto::Running,
+                S::Completed => ProviderActivityStatusDto::Completed,
+                S::Failed => ProviderActivityStatusDto::Failed,
+            },
+        }
+    }
+}
+
+/// Issue #1639: one answer option of a provider confirmation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub struct ProviderConfirmationOptionDto {
+    pub id: String,
+    pub label: String,
+    pub kind: ProviderConfirmationOptionKindDto,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum ProviderConfirmationOptionKindDto {
+    AllowOnce,
+    AllowForChat,
+    Reject,
+}
+
+impl From<&ssh_manager_core::ai::ConfirmationOption> for ProviderConfirmationOptionDto {
+    fn from(option: &ssh_manager_core::ai::ConfirmationOption) -> Self {
+        use ssh_manager_core::ai::ConfirmationOptionKind as K;
+        Self {
+            id: option.id.clone(),
+            label: option.label.clone(),
+            kind: match option.kind {
+                K::AllowOnce => ProviderConfirmationOptionKindDto::AllowOnce,
+                K::AllowForChat => ProviderConfirmationOptionKindDto::AllowForChat,
+                K::Reject => ProviderConfirmationOptionKindDto::Reject,
+            },
+        }
+    }
+}
+
+/// Rolle eines Eintrags im Chatverlauf.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -345,6 +476,12 @@ impl From<ssh_manager_core::ai::ChatMessage> for ChatHistoryEntryDto {
                 ChatHistoryEntryDto::WebActivity {
                     role,
                     activity: WebActivityDto::from(&activity),
+                }
+            }
+            ssh_manager_core::ai::MessageContent::ProviderActivity(activity) => {
+                ChatHistoryEntryDto::ProviderActivity {
+                    role,
+                    activity: ProviderActivityDto::from(&activity),
                 }
             }
             // Issue #504: label and media only, one entry per stored part.

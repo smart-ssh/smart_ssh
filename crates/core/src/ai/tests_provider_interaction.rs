@@ -1,0 +1,177 @@
+//! Issue #1639: provider activity and confirmation sanitising, and that
+//! activity is never part of what is sent to a model.
+
+use super::*;
+use crate::ssh::CommandOutput;
+
+const SECRET: &str = "AKIAABCDEFGHIJKLMNOP";
+
+fn opt(id: &str) -> ConfirmationOption {
+    ConfirmationOption {
+        id: id.into(),
+        label: "Allow".into(),
+        kind: ConfirmationOptionKind::AllowOnce,
+    }
+}
+
+fn confirmation(request_id: &str, options: Vec<ConfirmationOption>) -> ProviderConfirmation {
+    ProviderConfirmation {
+        request_id: request_id.into(),
+        title: "t".into(),
+        detail: None,
+        options,
+    }
+}
+
+#[test]
+fn confirmation_well_formedness() {
+    let r = DefaultOutputRedactor::new();
+    assert!(confirmation("r", vec![opt("a"), opt("b")]).is_well_formed(&r));
+    assert!(!confirmation("", vec![opt("a")]).is_well_formed(&r));
+    assert!(!confirmation(&"x".repeat(129), vec![opt("a")]).is_well_formed(&r));
+    assert!(!confirmation("r", vec![]).is_well_formed(&r));
+    assert!(!confirmation("r", vec![opt("a"), opt("a")]).is_well_formed(&r));
+    assert!(!confirmation("r", vec![opt("")]).is_well_formed(&r));
+    let nine: Vec<_> = (0..9).map(|i| opt(&format!("o{i}"))).collect();
+    assert!(!confirmation("r", nine).is_well_formed(&r));
+}
+
+/// Request and option ids follow the activity id rule: a control character
+/// or an id the redactor would change makes the request unusable.
+#[test]
+fn confirmation_ids_follow_the_activity_id_rule() {
+    let r = DefaultOutputRedactor::new();
+    assert!(!confirmation("r\u{7}", vec![opt("a")]).is_well_formed(&r));
+    assert!(!confirmation("r\n1", vec![opt("a")]).is_well_formed(&r));
+    assert!(!confirmation(SECRET, vec![opt("a")]).is_well_formed(&r));
+    assert!(!confirmation("r", vec![opt("a\u{1b}")]).is_well_formed(&r));
+    assert!(!confirmation("r", vec![opt("a"), opt(SECRET)]).is_well_formed(&r));
+}
+
+#[test]
+fn activity_sanitized_redacts_and_truncates() {
+    let redactor = DefaultOutputRedactor::new();
+    let activity = ProviderActivity {
+        id: "a".into(),
+        kind: ProviderActivityKind::Notice,
+        title: format!("key {SECRET}\u{7}"),
+        detail: Some("d".repeat(10_000)),
+        status: ProviderActivityStatus::Running,
+    }
+    .sanitized(&redactor)
+    .unwrap();
+    assert!(!activity.title.contains(SECRET));
+    assert!(!activity.title.contains('\u{7}'));
+    assert_eq!(activity.detail.unwrap().chars().count(), 4_000);
+}
+
+fn activity_with(id: &str, title: &str) -> ProviderActivity {
+    ProviderActivity {
+        id: id.into(),
+        kind: ProviderActivityKind::Notice,
+        title: title.into(),
+        detail: Some(title.into()),
+        status: ProviderActivityStatus::Running,
+    }
+}
+
+/// A control character inside a secret must not hide it from the redactor
+/// and then be stripped, which would put the secret back together.
+#[test]
+fn control_character_inside_a_secret_does_not_bypass_redaction() {
+    /// Stands in for the session redactor with a known secret.
+    struct KnownSecret(DefaultOutputRedactor);
+    impl OutputRedactor for KnownSecret {
+        fn redact(&self, output: &CommandOutput) -> CommandOutput {
+            self.0.redact(output)
+        }
+        fn redact_text(&self, text: &str) -> String {
+            self.0
+                .redact_text(text)
+                .replace("hunter2-session-secret", "[REDACTED]")
+        }
+    }
+    let redactor = KnownSecret(DefaultOutputRedactor::new());
+    for c in ['\u{7}', '\u{1}', '\r', '\u{7f}'] {
+        let pattern = format!("key AKIAABCD{c}EFGHIJKLMNOP");
+        let known = format!("pw hunter2-{c}session-secret");
+        let a = activity_with("a", &pattern).sanitized(&redactor).unwrap();
+        for t in [&a.title, a.detail.as_ref().unwrap()] {
+            assert!(!t.contains("EFGHIJKLMNOP"), "{c:?}: {t}");
+        }
+        let a = activity_with("a", &known).sanitized(&redactor).unwrap();
+        for t in [&a.title, a.detail.as_ref().unwrap()] {
+            assert!(!t.contains("session-secret"), "{c:?}: {t}");
+        }
+        let mut o = opt("o");
+        o.label = known.clone();
+        let mut c1 = confirmation("r", vec![o]);
+        c1.title = known.clone();
+        c1.detail = Some(known);
+        let c1 = c1.sanitized(&redactor);
+        for t in [&c1.title, c1.detail.as_ref().unwrap(), &c1.options[0].label] {
+            assert!(!t.contains("session-secret"), "{c:?}: {t}");
+        }
+    }
+}
+
+#[test]
+fn activity_with_an_unusable_id_is_dropped_and_ids_stay_verbatim() {
+    let redactor = DefaultOutputRedactor::new();
+    assert!(activity_with("", "t").sanitized(&redactor).is_none());
+    assert!(activity_with(&"x".repeat(129), "t")
+        .sanitized(&redactor)
+        .is_none());
+    assert!(activity_with(SECRET, "t").sanitized(&redactor).is_none());
+    assert!(activity_with("a\u{7}b", "t").sanitized(&redactor).is_none());
+    let long_ok = "y".repeat(128);
+    assert_eq!(
+        activity_with(&long_ok, "t")
+            .sanitized(&redactor)
+            .unwrap()
+            .id,
+        long_ok
+    );
+}
+
+#[test]
+fn confirmation_sanitized_redacts_texts_and_keeps_ids() {
+    let redactor = DefaultOutputRedactor::new();
+    let mut o = opt("opt-1");
+    o.label = format!("run {SECRET}");
+    let c = ProviderConfirmation {
+        request_id: "req-1".into(),
+        title: format!("t {SECRET}"),
+        detail: Some(format!("d {SECRET}")),
+        options: vec![o],
+    }
+    .sanitized(&redactor);
+    assert_eq!(c.request_id, "req-1");
+    assert_eq!(c.options[0].id, "opt-1");
+    for text in [&c.title, c.detail.as_ref().unwrap(), &c.options[0].label] {
+        assert!(!text.contains(SECRET));
+    }
+}
+
+#[test]
+fn reapply_redaction_for_send_drops_provider_activity() {
+    let history = vec![
+        ChatMessage {
+            role: Role::User,
+            content: MessageContent::Text("hi".into()),
+        },
+        ChatMessage {
+            role: Role::Assistant,
+            content: MessageContent::ProviderActivity(ProviderActivity {
+                id: "a".into(),
+                kind: ProviderActivityKind::Tool,
+                title: "x".into(),
+                detail: None,
+                status: ProviderActivityStatus::Completed,
+            }),
+        },
+    ];
+    let sent = reapply_redaction_for_send(history, &DefaultOutputRedactor::new());
+    assert_eq!(sent.len(), 1);
+    assert!(matches!(sent[0].content, MessageContent::Text(_)));
+}

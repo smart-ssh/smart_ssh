@@ -12,6 +12,7 @@ export interface TierContribution {
 
 const tiers = new Map<string, TierContribution>();
 
+/** Registers (or replaces, same `id`) a tier's display label. */
 export function registerTier(tier: TierContribution): void {
   tiers.set(tier.id, tier);
 }

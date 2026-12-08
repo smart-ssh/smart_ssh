@@ -63,18 +63,12 @@ mod hex_bytes {
     }
 }
 
-/// Indiziert nicht mehr nur nach `(host, port)` mit einer anhängenden Liste
-/// (die alte Form), sondern zusätzlich nach SSH-Algorithmus
-/// ([`key_algorithm`]) — ein Schlüssel pro Host **und** Algorithmus, analog
-/// zu einer echten `known_hosts`-Datei. Das ist die Grundlage dafür, dass
-/// [`FileHostKeyStore::trust`] eine Rotation (neuer Key **desselben**
-/// Algorithmus) korrekt ERSETZEN kann, statt den alten, ggf. kompromittierten
-/// Key auf unbestimmte Zeit zusätzlich weiter zu vertrauen — mit einer
-/// reinen `(host, port) -> Vec<Key>`-Liste (die vorherige Form) ließen sich
-/// "neuer Key desselben Algorithmus" (Rotation, sollte ersetzen) und "Key
-/// eines bislang unbekannten Algorithmus" (z. B. zusätzlich zu RSA nun auch
-/// ED25519, sollte koexistieren) nicht unterscheiden (unabhängiger
-/// Review-Pass, Spec 0005).
+/// Indiziert nach `(host, port, SSH-Algorithmus)` ([`key_algorithm`]) — ein
+/// Schlüssel pro Host **und** Algorithmus, analog zu einer echten
+/// `known_hosts`-Datei. Nur so kann [`FileHostKeyStore::trust`] eine Rotation
+/// (neuer Key **desselben** Algorithmus) ERSETZEN, statt den alten, ggf.
+/// kompromittierten Key weiter zu vertrauen, und trotzdem einen Key eines
+/// anderen Algorithmus (z. B. ED25519 zusätzlich zu RSA) danebenstellen.
 type HostPortAlgo = (String, u16, String);
 type KnownHostKeys = HashMap<HostPortAlgo, Vec<u8>>;
 
@@ -83,10 +77,9 @@ type KnownHostKeys = HashMap<HostPortAlgo, Vec<u8>>;
 /// 6.6 IMMER mit einem längenpräfigierten Algorithmus-Namen — dieser Zweig
 /// greift daher in der Praxis nur bei einem defekten/manipulierten Blob,
 /// nie bei einem echten, von `russh` gelieferten Host-Key. Ein fester statt
-/// inhaltsabhängiger Sentinel erhält für genau diesen Pathologie-Fall
-/// wenigstens das alte "ein Key ersetzt den anderen"-Verhalten, statt jeden
-/// unparsbaren Key für immer als potenziell weiteren, nie ersetzbaren
-/// Eintrag zu behandeln.
+/// inhaltsabhängiger Sentinel sorgt für genau diesen Pathologie-Fall dafür,
+/// dass ein Key den anderen ersetzt, statt dass jeder unparsbare Key als
+/// weiterer, nie ersetzbarer Eintrag stehen bliebe.
 const UNPARSEABLE_ALGORITHM_SENTINEL: &str = "__unparseable__";
 
 /// Extrahiert den SSH-Algorithmus-Bezeichner (z. B. `ssh-ed25519`,
@@ -112,8 +105,15 @@ fn algorithm_key(raw_key: &[u8]) -> String {
     key_algorithm(raw_key).unwrap_or_else(|| UNPARSEABLE_ALGORITHM_SENTINEL.to_string())
 }
 
+/// File-backed [`HostKeyStore`]: trusted keys persisted as JSON, one key per
+/// host, port and algorithm.
 pub struct FileHostKeyStore {
     path: PathBuf,
+    /// Lock poisoning is tolerated (`lock_tolerating_poison`): every writer
+    /// changes the map in one step (a single insert, or a wholesale swap after
+    /// a successful persist), so a recovered map is never half-updated. As
+    /// after a failed `trust`, it may hold trusted keys not yet written to the
+    /// file.
     known: Mutex<KnownHostKeys>,
     /// Issue #672: told after a trusted key was persisted.
     data_changes: Option<DataChangeNotifier>,
@@ -122,18 +122,11 @@ pub struct FileHostKeyStore {
 impl FileHostKeyStore {
     /// Lädt (falls vorhanden) `path` synchron beim Start — bewusst nicht
     /// lazy, damit ein defektes/nicht lesbares File sofort beim App-Start
-    /// auffällt statt erst beim ersten `connect()`. Das Dateiformat selbst
-    /// bleibt unverändert (weiterhin eine flache `Vec<StoredEntry>`, kein
-    /// serialisiertes Algorithmus-Feld) — der Algorithmus wird beim Laden
-    /// aus `raw_key` neu abgeleitet ([`algorithm_key`]), damit bestehende
-    /// `host_keys.json`-Dateien ohne Migration weiter lesbar bleiben.
-    /// Enthält eine Datei aus der Zeit vor diesem Fix für denselben
-    /// (Host, Port, Algorithmus) mehrere Einträge (genau das war der Bug —
-    /// ein "Trust anyway" auf einen `Mismatch` hängte den neuen Key nur an,
-    /// statt den alten zu ersetzen), gewinnt beim Laden einer davon
-    /// (Reihenfolge nicht garantiert) — ein Selbstheilungseffekt, strikt
-    /// nicht schlechter als der vorherige Zustand, in dem alle dauerhaft
-    /// vertraut blieben.
+    /// auffällt statt erst beim ersten `connect()`. Das Dateiformat ist eine
+    /// flache `Vec<StoredEntry>` ohne Algorithmus-Feld — der Algorithmus wird
+    /// beim Laden aus `raw_key` abgeleitet ([`algorithm_key`]). Enthält die
+    /// Datei für denselben (Host, Port, Algorithmus) mehrere Einträge,
+    /// gewinnt beim Laden einer davon (Reihenfolge nicht garantiert).
     pub fn load(path: PathBuf) -> Result<Self, String> {
         let known = if path.exists() {
             let raw = std::fs::read_to_string(&path)
@@ -165,17 +158,15 @@ impl FileHostKeyStore {
 
     /// Issue #664: every trusted entry as `(host, port, raw key)`, sorted, for
     /// the backup snapshot (Spec 0109, C1).
-    pub fn entries(&self) -> Result<Vec<(String, u16, Vec<u8>)>, SshError> {
-        let known = self
-            .known
-            .lock()
-            .map_err(|_| SshError::ChannelError("host-key store lock poisoned".into()))?;
+    pub fn entries(&self) -> Vec<(String, u16, Vec<u8>)> {
+        // Poison recovery: see the invariant on `known`.
+        let known = lock_tolerating_poison(&self.known);
         let mut out: Vec<(String, u16, Vec<u8>)> = known
             .iter()
             .map(|((host, port, _), raw)| (host.clone(), *port, raw.clone()))
             .collect();
         out.sort();
-        Ok(out)
+        out
     }
 
     /// Issue #665: replaces every trusted entry with `entries` and writes the
@@ -187,10 +178,9 @@ impl FileHostKeyStore {
             let algo = algorithm_key(&raw);
             map.insert((host, port, algo), raw);
         }
-        let mut known = self
-            .known
-            .lock()
-            .map_err(|_| SshError::ChannelError("host-key store lock poisoned".into()))?;
+        // Poison recovery: see the invariant on `known`. The recovered map is not
+        // read, and it is replaced only after `persist` succeeded.
+        let mut known = lock_tolerating_poison(&self.known);
         self.persist(&map)?;
         *known = map;
         Ok(())
@@ -251,12 +241,11 @@ fn fingerprint(raw_key: &[u8]) -> String {
 
 impl HostKeyStore for FileHostKeyStore {
     /// Schlägt gezielt für `(host, port, Algorithmus von `key`)` nach — ein
-    /// bislang für diesen Host nur in einem ANDEREN Algorithmus bekannter
-    /// Key (z. B. RSA bekannt, Server bietet zusätzlich ED25519 an) ist
-    /// dadurch korrekt `Unknown` (neuer, bislang ungesehener Algorithmus),
-    /// nicht fälschlich `Mismatch` — vorher wurde jeder für diesen Host
-    /// gespeicherte Key gemeinsam betrachtet, unabhängig vom Algorithmus.
+    /// für diesen Host nur in einem ANDEREN Algorithmus bekannter Key (z. B.
+    /// RSA bekannt, Server bietet zusätzlich ED25519 an) ist dadurch
+    /// `Unknown` (neuer Algorithmus), nicht `Mismatch`.
     fn check(&self, host: &str, port: u16, key: &[u8]) -> HostKeyDecision {
+        // Poison recovery: see the invariant on `known`.
         let known = lock_tolerating_poison(&self.known);
         let algo = algorithm_key(key);
         match known.get(&(host.to_string(), port, algo)) {
@@ -272,17 +261,14 @@ impl HostKeyStore for FileHostKeyStore {
     }
 
     /// ERSETZT (statt anzuhängen) den gespeicherten Key für `(host, port,
-    /// Algorithmus von `key`)`. Das ist der eigentliche Fix des
-    /// unabhängigen Review-Passes: bestätigt der Nutzer einen `Mismatch`
+    /// Algorithmus von `key`)`: bestätigt der Nutzer einen `Mismatch`
     /// ("trotzdem vertrauen"), muss der alte — ggf. kompromittierte oder
-    /// schlicht rotierte — Key für genau diesen Algorithmus verschwinden,
-    /// nicht als zusätzlicher, für immer weiter gültiger Eintrag neben dem
-    /// neuen stehen bleiben (das machte einen legitim rotierten Key
-    /// dauerhaft MITM-fähig, ohne dass je wieder ein Dialog erscheint). Ein
-    /// Key eines ANDEREN, bislang unbekannten Algorithmus wird weiterhin
-    /// einfach zusätzlich gespeichert (Koexistenz mehrerer Algorithmen
-    /// bleibt erhalten, s. `key_algorithm`-Doc-Kommentar).
+    /// rotierte — Key für genau diesen Algorithmus verschwinden, sonst
+    /// bliebe er für immer weiter gültig und ein MITM mit dem alten Key
+    /// ohne Dialog möglich. Ein Key eines ANDEREN, bislang unbekannten
+    /// Algorithmus wird zusätzlich gespeichert (s. `HostPortAlgo`).
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
+        // Poison recovery: see the invariant on `known`.
         let mut known = lock_tolerating_poison(&self.known);
         let algo = algorithm_key(key);
         known.insert((host.to_string(), port, algo), key.to_vec());
@@ -297,6 +283,7 @@ impl HostKeyStore for FileHostKeyStore {
     /// sorted by algorithm. Takes no write path and does not influence
     /// [`HostKeyStore::check`].
     fn stored_keys(&self, host: &str, port: u16) -> Vec<StoredHostKeyInfo> {
+        // Poison recovery: see the invariant on `known`.
         let known = lock_tolerating_poison(&self.known);
         let mut out: Vec<StoredHostKeyInfo> = known
             .iter()
@@ -320,18 +307,74 @@ mod tests {
     use super::*;
 
     /// Baut einen SSH-Wire-Format-artigen Key (RFC 4253, Abschnitt 6.6:
-    /// längenpräfigierter Algorithmus-Name, gefolgt vom Rest des Keys) —
-    /// die vorherigen Tests nutzten frei erfundene Byte-Strings ohne dieses
-    /// Präfix, was `key_algorithm` zuverlässig scheitern ließ und dadurch
-    /// jeden Test-Key in denselben `UNPARSEABLE_ALGORITHM_SENTINEL`-Eimer
-    /// fallen ließ — für Tests, die gezielt UNTERSCHIEDLICHE Algorithmen
-    /// desselben Hosts prüfen wollen, reicht das nicht mehr.
+    /// längenpräfigierter Algorithmus-Name, gefolgt vom Rest des Keys). Ohne
+    /// dieses Präfix landet jeder Key im `UNPARSEABLE_ALGORITHM_SENTINEL`-
+    /// Eintrag; Tests mit UNTERSCHIEDLICHEN Algorithmen desselben Hosts
+    /// brauchen es.
     fn fake_key(algorithm: &str, distinguishing_suffix: &str) -> Vec<u8> {
         let algo_bytes = algorithm.as_bytes();
         let mut key = (algo_bytes.len() as u32).to_be_bytes().to_vec();
         key.extend_from_slice(algo_bytes);
         key.extend_from_slice(distinguishing_suffix.as_bytes());
         key
+    }
+
+    #[test]
+    fn test_poisoned_lock_is_recovered_by_entries_and_replace_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let store =
+            std::sync::Arc::new(FileHostKeyStore::load(dir.path().join("host_keys.json")).unwrap());
+        store.trust("a.invalid", 22, b"key-a").unwrap();
+        let s = store.clone();
+        let joined = std::thread::spawn(move || {
+            let _guard = s.known.lock().unwrap();
+            panic!("poison the host-key lock");
+        })
+        .join();
+        assert!(joined.is_err());
+        assert!(store.known.is_poisoned());
+
+        assert_eq!(
+            store.entries(),
+            vec![("a.invalid".to_string(), 22, b"key-a".to_vec())]
+        );
+        store
+            .replace_all(vec![("b.invalid".to_string(), 2222, b"key-b".to_vec())])
+            .unwrap();
+        assert_eq!(
+            store.entries(),
+            vec![("b.invalid".to_string(), 2222, b"key-b".to_vec())]
+        );
+    }
+
+    #[test]
+    fn test_failed_persist_after_poison_recovery_keeps_old_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        // The parent of the key file is a regular file, so every write fails.
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        let store = std::sync::Arc::new(FileHostKeyStore {
+            path: blocker.join("host_keys.json"),
+            known: Mutex::new(HashMap::from([(
+                ("a.invalid".to_string(), 22, "ssh-ed25519".to_string()),
+                b"key-a".to_vec(),
+            )])),
+            data_changes: None,
+        });
+        let s = store.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = s.known.lock().unwrap();
+            panic!("poison the host-key lock");
+        })
+        .join();
+        assert!(store.known.is_poisoned());
+
+        let res = store.replace_all(vec![("b.invalid".to_string(), 22, b"key-b".to_vec())]);
+        assert!(res.is_err());
+        assert_eq!(
+            store.entries(),
+            vec![("a.invalid".to_string(), 22, b"key-a".to_vec())]
+        );
     }
 
     #[test]
@@ -393,13 +436,10 @@ mod tests {
         );
     }
 
-    /// Regressionstest für den unabhängigen Review-Pass (Spec 0005): ein
-    /// bislang für diesen Host unbekannter ALGORITHMUS (der Server bietet
-    /// z. B. zusätzlich zu bereits vertrautem RSA nun auch ED25519 an) ist
-    /// `Unknown` (ein neuer, noch nicht gesehener Eintrag), nicht fälschlich
-    /// `Mismatch` — vorher wurden alle für einen Host gespeicherten Keys
-    /// gemeinsam betrachtet, unabhängig vom Algorithmus, was echte Trust-
-    /// Erweiterungen wie eine echte MITM-Warnung aussehen ließ.
+    /// Ein für diesen Host unbekannter ALGORITHMUS (der Server bietet z. B.
+    /// zusätzlich zu bereits vertrautem RSA ED25519 an) ist `Unknown`, nicht
+    /// `Mismatch`: eine Trust-Erweiterung darf nicht wie eine MITM-Warnung
+    /// aussehen.
     #[test]
     fn test_new_algorithm_for_known_host_is_unknown_not_mismatch() {
         let dir = tempfile::tempdir().unwrap();
@@ -416,13 +456,9 @@ mod tests {
         );
     }
 
-    /// **Der eigentliche Fix des unabhängigen Review-Passes** (Spec 0005):
-    /// bestätigt der Nutzer einen `Mismatch` ("trotzdem vertrauen"), muss
-    /// der ALTE Key danach nicht mehr vertraut sein. Vorher blieb er als
-    /// zusätzlicher Eintrag neben dem neuen bestehen — ein Angreifer mit
-    /// dem alten (z. B. geleakten, gerade deshalb rotierten) Key konnte
-    /// dadurch nach der Rotation weiterhin unbemerkt MITMen, ganz ohne
-    /// erneuten Dialog.
+    /// Bestätigt der Nutzer einen `Mismatch` ("trotzdem vertrauen"), ist der
+    /// ALTE Key danach nicht mehr vertraut — sonst könnte ein Angreifer mit
+    /// einem rotierten (z. B. geleakten) Key weiter unbemerkt MITMen.
     #[test]
     fn test_trusting_a_mismatched_key_replaces_the_old_one_not_appends() {
         let dir = tempfile::tempdir().unwrap();

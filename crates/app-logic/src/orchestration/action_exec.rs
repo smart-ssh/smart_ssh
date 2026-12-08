@@ -16,7 +16,7 @@ pub(crate) use injection::{
     announce_second_opinion_setup_failure, check_for_injected_instructions, INJECTION_REASON_MARKER,
 };
 pub(crate) use propose::handle_action_proposed;
-pub use propose::handle_mcp_action_proposed;
+pub use propose::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};
 pub(crate) use risk::state_independent_escalation_code;
 
 // Sibling items reach each other (and the test modules) through this module.
@@ -95,7 +95,7 @@ use super::pending_confirmation::ANOTHER_CONFIRMATION_PENDING_MESSAGE;
 #[cfg(test)]
 #[expect(unused_imports, reason = "reached by sibling tests via `use super::*`")]
 use super::remote_files::{
-    execute_read_remote_file, execute_write_remote_file, previous_file_content_for_action,
+    execute_read_remote_file, execute_write_remote_file, previous_file_for_action,
 };
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
@@ -200,3 +200,7 @@ fn empty_store() -> &'static crate::test_support::InMemoryProfileStore {
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 mod tests_injection_reason;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_capabilities;

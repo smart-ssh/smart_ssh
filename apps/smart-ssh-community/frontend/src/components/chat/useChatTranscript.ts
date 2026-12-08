@@ -20,6 +20,9 @@ import {
   onChatDocumentGenerated,
   onChatError,
   onChatInjectionCheck,
+  onChatProviderActivity,
+  onChatProviderConfirmation,
+  onChatProviderConfirmationSettled,
   onChatQuestionAsked,
   onChatQueuedMessagesSent,
   onChatResponseCancelled,
@@ -105,7 +108,12 @@ export function useChatTranscript(
           if (pending) {
             rebuilt.push(actionItemFromProposed(pending, optionsRef.current.riskSecondOpinionEnabled));
           }
-          dispatch({ type: "resynced", rebuilt, pendingActionId: pending?.actionId ?? null });
+          dispatch({
+            type: "resynced",
+            rebuilt,
+            pendingActionId: pending?.actionId ?? null,
+            openProviderRequests: resync.openProviderRequests,
+          });
         })
         .catch(() => {
           // Best-effort like the initial history load: keep what is shown.
@@ -205,6 +213,26 @@ export function useChatTranscript(
       }),
       onSession(onChatWebActivity, (e) => {
         dispatch({ type: "webActivity", id: freshId(), activity: e.activity, activityId: e.activityId });
+      }),
+      onSession(onChatProviderActivity, (e) => {
+        dispatch({ type: "providerActivity", activity: e.activity });
+      }),
+      onSession(onChatProviderConfirmation, (e) => {
+        dispatch({
+          type: "providerConfirmationAsked",
+          id: freshId(),
+          requestId: e.requestId,
+          title: e.title,
+          detail: e.detail,
+          options: e.options,
+        });
+      }),
+      onSession(onChatProviderConfirmationSettled, (e) => {
+        dispatch({
+          type: "providerConfirmationSettled",
+          requestId: e.requestId,
+          chosenOptionId: e.chosenOptionId,
+        });
       }),
       onSession(onChatResponseEmpty, () => {
         dispatch({ type: "responseEmpty", id: freshId() });

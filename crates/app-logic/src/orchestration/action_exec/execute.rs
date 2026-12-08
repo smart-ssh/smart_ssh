@@ -154,8 +154,11 @@ pub(super) fn command_with_stdin_password_flag(command: &str) -> Option<String> 
 /// (`execute_write_remote_file`) — sonst schöbe die App Sudo nach der
 /// Bestätigung still nach. Der Fallback dort bekommt genau den im Dialog
 /// gesendeten Wert durchgereicht, ist also an die Ankündigung gebunden.
+/// Issue #1667: ohne Befehlsausführung gibt es keinen Sudo-Fallback, also
+/// keine Ankündigung und keine Eskalation.
 pub(super) fn uses_stored_sudo_password(session: &Session, action: &AiAction) -> bool {
     session.safety.sudo_password.is_some()
+        && session.capabilities().exec
         && match action {
             AiAction::SuggestCommand { command } => detect_elevation_prefix(command).is_some(),
             AiAction::WriteRemoteFile { .. } => true,
@@ -419,10 +422,11 @@ impl CommandReport<'_> {
                 truncated: redacted.truncated,
             },
         );
-        let combined_output = format!(
-            "{}\n{}",
-            String::from_utf8_lossy(&redacted.stdout),
-            String::from_utf8_lossy(&redacted.stderr)
+        // stdout and stderr each keep their own share of the check's cap, so a
+        // large stdout never hides stderr from the injection check.
+        let check_input = crate::second_opinion::SecondOpinionInput::from_command_streams(
+            &String::from_utf8_lossy(&redacted.stdout),
+            &String::from_utf8_lossy(&redacted.stderr),
         );
         push_history_scoped(
             session,
@@ -451,7 +455,7 @@ impl CommandReport<'_> {
             self.session_id,
             self.emitter,
             self.action_id,
-            &combined_output,
+            check_input,
             "command_output",
         )
         .await;

@@ -82,6 +82,7 @@ Root: `apps/smart-ssh-community/frontend/src/`.
 - `crates/app-logic/src/redact_for_server.rs` — `redact_for_server`: redaction of a text with a server's current redactor; extensions reach it through the facade module of this crate. The core keeps no activity record (issue #1506).
 - `crates/app-logic/src/activity.rs` — `ActivityObserver`, `ActivityEvent`, `ActivityHub`: hook that delivers redacted session events to registered observers through a bounded queue; registered through the observer list in the shell wiring, emitted from `crates/app-logic/src/session/activity_events.rs`.
 - `crates/core/src/entitlements.rs` — `Feature`, `EntitlementProvider`: which features an edition unlocks.
+- `crates/ai-providers/src/common/prompt_format.rs` — `history_entry_text`, `role_label`: how a history entry and its role are rendered for a model, with remote command output fenced; exported from the crate root so a provider in another crate renders history exactly like the built-in ones.
 
 ## 5. Where do I find …
 
@@ -93,6 +94,7 @@ Root: `apps/smart-ssh-community/frontend/src/`.
 | Database migrations | `crates/persistence-sqlite/migrations/` (`NNNN_name.sql`, consecutive); applied in `crates/persistence-sqlite/src/store.rs` |
 | Locale files | `apps/smart-ssh-community/frontend/src/locales/` (one folder per language); parity test `apps/smart-ssh-community/frontend/src/locales/localeKeyParity.test.ts` |
 | Backend → frontend events | `crates/app-logic/src/events.rs` — `emit_data_changed`, `emit_connection_status_changed`; listeners in `apps/smart-ssh-community/frontend/src/api/events.ts` |
+| Session capabilities (shell / exec / SFTP) and the connect-time probes | `crates/app-logic/src/session/capabilities.rs` — `SessionCapabilities`; `crates/app-logic/src/capability_probes.rs` — probes; `crates/app-logic/src/sftp_open.rs` — `open_sftp` |
 | Session assembly after connect (probes, sudo password, redactor, history) | `crates/app-logic/src/connect/session_builder.rs` — `build_session`; Tauri-bound inputs resolved in `crates/app-shell/src/commands/connect/mod.rs` — `connect_session_with_progress` |
 | Host key decision during connect | `crates/app-logic/src/connect/host_key_flow.rs` — `resolve_pending_host_key`; Tauri side `crates/app-shell/src/commands/connect/transport.rs` — `establish_transport` |
 | DTOs sent to the frontend | `crates/app-logic/src/dto/` (`ServerDto` in `crates/app-logic/src/dto/server.rs`); TS side `apps/smart-ssh-community/frontend/src/api/types.ts` |

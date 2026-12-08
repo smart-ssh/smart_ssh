@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Kun nødvendig, hvis automatisk registrering mislykkes for filbrowseren med forhøjede rettigheder, f.eks. /usr/lib/openssh/sftp-server. Tom = automatisk.",
     "elevationAllowedLabel": "Tillad forhøjede rettigheder i filbrowseren",
     "elevationAllowedHint": "Når det er slået fra, tilbyder filbrowseren ikke forhøjede rettigheder for denne server.",
+    "fileTransferOnlyLabel": "Kun filoverførsel (ingen terminal)",
+    "fileTransferOnlyHint": "Springer terminalen og kommandokontrollerne over. Til servere, der kun tillader SFTP.",
     "startDirectoryLabel": "Startmappe (terminal og filbrowser)",
     "startDirectoryPlaceholder": "Hjemmemappe",
     "startDirectoryHint": "Absolut sti (/…) eller en sti, der starter med ~/. Terminalen skifter dertil med et synligt cd, filbrowseren åbner dér. AI-kommandoer kører altid i hjemmemappen. Tom = hjemmemappe.",
@@ -428,7 +430,9 @@
     "autoRanOpenRule": "Åbn denne regel i filterreglerne",
     "mcpOrigin": "Eksternt værktøj (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "eksternt værktøj (MCP)",
-    "mcpOriginHint": "Denne handling blev ikke anmodet af den interne chat, men af et eksternt værktøj via den lokale MCP-server."
+    "mcpOriginHint": "Denne handling blev ikke anmodet af den interne chat, men af et eksternt værktøj via den lokale MCP-server.",
+    "showOriginal": "Vis original",
+    "showFormatted": "Vis formateret"
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
@@ -614,6 +618,10 @@
     "SSH_CHANNEL_ERROR": "Kanalfejl",
     "SSH_SHELL_UNAVAILABLE": "Serveren tilbyder ikke en interaktiv shell til dette login.",
     "SSH_EXEC_UNAVAILABLE": "Serveren tillader ikke at køre kommandoer for dette login.",
+    "SERVER_NO_USABLE_CHANNEL": "Serveren tilbyder hverken shell, kommandokørsel eller filoverførsel til dette login.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP er ikke tilgængelig på denne server, som er sat til “Kun filoverførsel”. Slå indstillingen fra i serverindstillingerne for at bruge terminalen.",
+    "ACTION_EXEC_MISSING": "Denne server tillader ikke kørsel af kommandoer. AI'ens kommando blev ikke kørt.",
+    "ACTION_SFTP_MISSING": "Denne server tilbyder ingen filadgang (SFTP). AI'ens filhandling blev ikke udført.",
     "SSH_TIMEOUT": "Serveren svarer ikke. Kontrollér adresse, port og firewall, og opret derefter forbindelse igen.",
     "SSH_JUMP_HOST_CYCLE": "Cirkulær jump-vært-kæde registreret",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Legitimationsoplysninger kunne ikke opløses",
@@ -719,6 +727,7 @@
     "CHAT_SESSION_NOT_FOUND": "Denne gemte chat findes ikke længere. Vælg Prøv igen for at forbinde normalt uden at genoptage den.",
     "SESSION_NOT_FOUND": "Denne session er ikke længere åben. Åbn den igen fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navn findes allerede",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større end den rapporterede størrelse (f.eks. en specialfil under /proc); sikkerhedskopien blev afbrudt, og filen er ikke ændret",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøglefilen blev ikke fundet på denne enhed",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er fælles med serveren. Dens SSH-software er for gammel eller for streng. Opdater den, eller aktiver moderne algoritmer."
   },
@@ -1384,7 +1393,33 @@
     "injectionChecking": "Kontrollerer output …",
     "injectionSuspected": "Advarsel: dette output ligner et forsøg på at indsprøjte instruktioner.",
     "injectionSuspectedReason": "Begrundelse fra den kontrollerende AI: {{reason}}",
-    "injectionConfirmReason": "Begrundelse: {{reason}}"
+    "injectionConfirmReason": "Begrundelse: {{reason}}",
+    "providerText": {
+      "showMore": "Vis mere",
+      "showLess": "Vis mindre"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Værktøj",
+        "plan": "Plan",
+        "thought": "Tanke",
+        "notice": "Besked"
+      },
+      "status": {
+        "pending": "Venter",
+        "running": "Kører",
+        "completed": "Færdig",
+        "failed": "Mislykkedes"
+      },
+      "showDetail": "Vis detaljer",
+      "hideDetail": "Skjul detaljer"
+    },
+    "providerConfirmation": {
+      "heading": "Spørgsmål fra AI-udbyderen",
+      "notRun": "Dette svar kører intet på serveren.",
+      "chosen": "Du valgte: {{label}}",
+      "cancelled": "Annulleret"
+    }
   },
   "notes": {
     "largeNoteHint": "Denne note er meget stor og kan blive forkortet i AI-konteksten i lange sessioner. Den gemte note forbliver komplet.",
@@ -1420,6 +1455,14 @@
     "splitHandle": "Panelskillelinje",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Ingen shell tilgængelig",
+      "text": "Denne server tillader kun filoverførsel. Administrer filer i filbrowseren."
+    },
+    "noSftp": {
+      "title": "Filoverførsel er ikke tilgængelig",
+      "text": "Denne server tilbyder ingen SFTP-adgang. Brug terminalen til at arbejde med filer."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessionsdele",
     "moreActions": "Flere handlinger",

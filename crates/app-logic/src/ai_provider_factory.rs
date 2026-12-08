@@ -532,6 +532,59 @@ mod tests {
         );
     }
 
+    /// Spec 0007, 8.3: a contributed kind receives the config's native tool
+    /// calling flag and max-tokens override unchanged; the dialog offers both
+    /// controls for such kinds because of this.
+    #[test]
+    fn test_extension_kind_receives_tool_calling_flag_and_max_tokens() {
+        use std::sync::Mutex;
+
+        type Seen = Option<(bool, Option<u32>)>;
+        struct Capture(Arc<Mutex<Seen>>);
+        impl crate::ai_provider_kind::AiProviderKind for Capture {
+            fn id(&self) -> &str {
+                "acme"
+            }
+            fn needs_credential(&self) -> bool {
+                false
+            }
+            fn validate_settings(&self, _: &serde_json::Value) -> Result<(), String> {
+                Ok(())
+            }
+            fn build(
+                &self,
+                input: AiProviderBuildInput<'_>,
+            ) -> Result<Box<dyn AiProvider>, String> {
+                *self.0.lock().unwrap() = Some((
+                    input.supports_native_tool_calling,
+                    input.max_tokens_override,
+                ));
+                Ok(Box::new(RefusingProvider))
+            }
+        }
+
+        let seen = Arc::new(Mutex::new(None));
+        let kinds = AiProviderKindRegistry::new(vec![Arc::new(Capture(seen.clone()))]).unwrap();
+        let mut config = test_config(CredentialRef::new("unused"));
+        config.provider_type = ProviderType::Extension;
+        config.extension_kind = Some("acme".to_string());
+        config.credential_ref = None;
+        config.supports_native_tool_calling = false;
+        config.max_tokens_override = Some(2048);
+
+        let result = build_ai_provider_from_config(
+            &RateLimitRegistry::new(),
+            &kinds,
+            &InMemoryCredentialStore::new(),
+            &config,
+            false,
+            AiProviderBuildPurpose::Chat,
+            &[],
+        );
+        assert!(result.is_ok());
+        assert_eq!(*seen.lock().unwrap(), Some((false, Some(2048))));
+    }
+
     /// Ein fehlender Key ist ein Fehler des Helpers, kein stiller Fallback.
     #[test]
     fn test_build_ai_provider_from_config_fails_without_stored_key() {
@@ -640,6 +693,7 @@ mod tests {
 
     struct Inner {
         web_disabled: Arc<AtomicBool>,
+        resolved: Arc<Mutex<Vec<String>>>,
     }
     impl AiProvider for Inner {
         fn send(&self, _c: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>> {
@@ -650,6 +704,13 @@ mod tests {
         }
         fn last_request_id(&self) -> Option<uuid::Uuid> {
             Some(uuid::Uuid::nil())
+        }
+        fn resolve_confirmation(
+            &self,
+            request_id: &str,
+            _outcome: ssh_manager_core::ai::ConfirmationOutcome,
+        ) {
+            self.resolved.lock().unwrap().push(request_id.to_string());
         }
     }
 
@@ -664,6 +725,13 @@ mod tests {
         }
         fn last_request_id(&self) -> Option<uuid::Uuid> {
             self.0.last_request_id()
+        }
+        fn resolve_confirmation(
+            &self,
+            request_id: &str,
+            outcome: ssh_manager_core::ai::ConfirmationOutcome,
+        ) {
+            self.0.resolve_confirmation(request_id, outcome);
         }
     }
 
@@ -698,7 +766,10 @@ mod tests {
     #[test]
     fn test_no_decorator_returns_provider_unchanged() {
         let flag = Arc::new(AtomicBool::new(false));
-        let provider: Box<dyn AiProvider> = Box::new(Inner { web_disabled: flag });
+        let provider: Box<dyn AiProvider> = Box::new(Inner {
+            web_disabled: flag,
+            resolved: Arc::default(),
+        });
         let raw = &*provider as *const dyn AiProvider as *const ();
         let out = decorate_provider(&[], ProviderType::OpenAi, None, "m", provider);
         assert_eq!(&*out as *const dyn AiProvider as *const (), raw);
@@ -788,8 +859,10 @@ mod tests {
     #[test]
     fn test_forwarding_wrapper_keeps_web_research_and_request_id() {
         let flag = Arc::new(AtomicBool::new(false));
+        let resolved = Arc::new(Mutex::new(Vec::new()));
         let inner: Box<dyn AiProvider> = Box::new(Inner {
             web_disabled: flag.clone(),
+            resolved: resolved.clone(),
         });
         let log = Arc::new(Mutex::new(Vec::new()));
         let out = decorate_provider(
@@ -802,5 +875,7 @@ mod tests {
         out.disable_web_research();
         assert!(flag.load(Ordering::SeqCst));
         assert_eq!(out.last_request_id(), Some(uuid::Uuid::nil()));
+        out.resolve_confirmation("req", ssh_manager_core::ai::ConfirmationOutcome::Cancelled);
+        assert_eq!(*resolved.lock().unwrap(), vec!["req".to_string()]);
     }
 }

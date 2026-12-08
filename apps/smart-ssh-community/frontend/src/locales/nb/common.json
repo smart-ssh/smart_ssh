@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Trengs bare hvis automatisk gjenkjenning mislykkes for filutforskeren med utvidede rettigheter, f.eks. /usr/lib/openssh/sftp-server. Tomt = automatisk.",
     "elevationAllowedLabel": "Tillat forhøyede rettigheter i filleseren",
     "elevationAllowedHint": "Når dette er av, tilbyr filleseren ikke forhøyede rettigheter for denne serveren.",
+    "fileTransferOnlyLabel": "Bare filoverføring (ingen terminal)",
+    "fileTransferOnlyHint": "Hopper over terminalen og kommandokontrollene. For servere som bare tillater SFTP.",
     "startDirectoryLabel": "Startkatalog (terminal og filutforsker)",
     "startDirectoryPlaceholder": "Hjemmekatalog",
     "startDirectoryHint": "Absolutt sti (/…) eller en sti som starter med ~/. Terminalen bytter dit med en synlig cd, filutforskeren åpnes der. AI-kommandoer kjøres alltid i hjemmekatalogen. Tomt = hjemmekatalog.",
@@ -428,7 +430,9 @@
     "autoRanOpenRule": "Åpne denne regelen i filterreglene",
     "mcpOrigin": "Eksternt verktøy (MCP): “{{name}}”",
     "mcpOriginGeneric": "eksternt verktøy (MCP)",
-    "mcpOriginHint": "Denne handlingen ble ikke forespurt av den interne chatten, men av et eksternt verktøy via den lokale MCP-serveren."
+    "mcpOriginHint": "Denne handlingen ble ikke forespurt av den interne chatten, men av et eksternt verktøy via den lokale MCP-serveren.",
+    "showOriginal": "Vis original",
+    "showFormatted": "Vis formatert"
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
@@ -614,6 +618,10 @@
     "SSH_CHANNEL_ERROR": "Kanalfeil",
     "SSH_SHELL_UNAVAILABLE": "Serveren tilbyr ikke et interaktivt skall for denne innloggingen.",
     "SSH_EXEC_UNAVAILABLE": "Serveren tillater ikke å kjøre kommandoer for denne innloggingen.",
+    "SERVER_NO_USABLE_CHANNEL": "Serveren tilbyr verken skall, kommandokjøring eller filoverføring for denne innloggingen.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP er ikke tilgjengelig på denne serveren, som er satt til «Bare filoverføring». Slå av innstillingen i serverinnstillingene for å bruke terminalen.",
+    "ACTION_EXEC_MISSING": "Denne serveren tillater ikke kjøring av kommandoer. AI-ens kommando ble ikke kjørt.",
+    "ACTION_SFTP_MISSING": "Denne serveren tilbyr ikke filtilgang (SFTP). AI-ens filhandling ble ikke utført.",
     "SSH_TIMEOUT": "Serveren svarer ikke. Sjekk adresse, port og brannmur, og koble til på nytt.",
     "SSH_JUMP_HOST_CYCLE": "Syklisk kjede av hoppverter oppdaget",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Kunne ikke finne legitimasjonen",
@@ -719,6 +727,7 @@
     "CHAT_SESSION_NOT_FOUND": "Denne lagrede chatten finnes ikke lenger. Velg Prøv igjen for å koble til som vanlig uten å gjenoppta den.",
     "SESSION_NOT_FOUND": "Denne økten er ikke lenger åpen. Åpne den på nytt fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navnet finnes allerede",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større enn den rapporterte størrelsen (f.eks. en spesialfil under /proc); sikkerhetskopien ble avbrutt, og filen er ikke endret",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøkkelfilen ble ikke funnet på denne enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer."
   },
@@ -1384,7 +1393,33 @@
     "injectionChecking": "Kontrollerer utdata …",
     "injectionSuspected": "Advarsel: denne utdataen ligner et forsøk på å injisere instruksjoner.",
     "injectionSuspectedReason": "Begrunnelse fra den kontrollerende AI-en: {{reason}}",
-    "injectionConfirmReason": "Begrunnelse: {{reason}}"
+    "injectionConfirmReason": "Begrunnelse: {{reason}}",
+    "providerText": {
+      "showMore": "Vis mer",
+      "showLess": "Vis mindre"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Verktøy",
+        "plan": "Plan",
+        "thought": "Tanke",
+        "notice": "Varsel"
+      },
+      "status": {
+        "pending": "Venter",
+        "running": "Kjører",
+        "completed": "Ferdig",
+        "failed": "Mislyktes"
+      },
+      "showDetail": "Vis detaljer",
+      "hideDetail": "Skjul detaljer"
+    },
+    "providerConfirmation": {
+      "heading": "Spørsmål fra KI-leverandøren",
+      "notRun": "Dette svaret kjører ingenting på serveren.",
+      "chosen": "Du valgte: {{label}}",
+      "cancelled": "Avbrutt"
+    }
   },
   "notes": {
     "largeNoteHint": "Dette notatet er svært stort og kan bli forkortet for AI-konteksten i lange økter. Det lagrede notatet forblir komplett.",
@@ -1420,6 +1455,14 @@
     "splitHandle": "Panelskille",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Ingen shell tilgjengelig",
+      "text": "Denne serveren tillater bare filoverføring. Administrer filer i filleseren."
+    },
+    "noSftp": {
+      "title": "Filoverføring er ikke tilgjengelig",
+      "text": "Denne serveren tilbyr ingen SFTP-tilgang. Bruk terminalen til å jobbe med filer."
+    },
     "aiTab": "KI",
     "paneTabs": "Øktdeler",
     "moreActions": "Flere handlinger",

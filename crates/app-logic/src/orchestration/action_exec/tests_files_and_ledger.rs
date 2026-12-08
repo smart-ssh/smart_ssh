@@ -546,10 +546,10 @@ async fn test_write_remote_file_deny_rule_blocks() {
     );
 }
 
-/// Spec 0020, Abschnitt 4.2, Punkt 3: `previousFileContent` enthält den
+/// Spec 0020, Abschnitt 4.2, Punkt 3: `previousFile` (`text`) enthält den
 /// aktuellen Inhalt einer bestehenden Textdatei.
 #[tokio::test]
-async fn test_chat_action_proposed_includes_previous_file_content_for_existing_file() {
+async fn test_chat_action_proposed_includes_previous_file_text_for_existing_file() {
     let session = test_session_allowing_everything(
         vec![
             AiEvent::ActionProposed(AiAction::WriteRemoteFile {
@@ -580,16 +580,15 @@ async fn test_chat_action_proposed_includes_previous_file_content_for_existing_f
 
     let events = emitter.events.lock().unwrap().clone();
     assert_eq!(
-        events[0].1["previousFileContent"],
-        serde_json::json!("alter inhalt")
+        events[0].1["previousFile"],
+        serde_json::json!({"kind": "text", "content": "alter inhalt"})
     );
-    assert_eq!(events[0].1["previousFileSize"], serde_json::json!(null));
 }
 
-/// `previousFileContent` ist `null` (keine Diff-Hervorhebung), wenn die
+/// `previousFile` ist `null` (keine Diff-Hervorhebung), wenn die
 /// Zieldatei noch nicht existiert.
 #[tokio::test]
-async fn test_chat_action_proposed_previous_file_content_null_for_new_file() {
+async fn test_chat_action_proposed_previous_file_null_for_new_file() {
     let session = test_session_allowing_everything(
         vec![
             AiEvent::ActionProposed(AiAction::WriteRemoteFile {
@@ -619,13 +618,11 @@ async fn test_chat_action_proposed_previous_file_content_null_for_new_file() {
     tokio::join!(turn, responder);
 
     let events = emitter.events.lock().unwrap().clone();
-    assert_eq!(events[0].1["previousFileContent"], serde_json::json!(null));
-    assert_eq!(events[0].1["previousFileSize"], serde_json::json!(null));
+    assert_eq!(events[0].1["previousFile"], serde_json::json!(null));
 }
 
 /// Spec 0020, Abschnitt 4.2, Punkt 3, letzter Satz: eine bestehende,
-/// nicht als Text dekodierbare Datei liefert `previousFileContent:
-/// null`, aber `previousFileSize` mit der alten Größe.
+/// nicht als Text dekodierbare Datei liefert `previousFile` mit `kind: binary` und der alten Größe.
 #[tokio::test]
 async fn test_chat_action_proposed_binary_file_reports_size_not_content() {
     let session = test_session_allowing_everything(
@@ -660,14 +657,9 @@ async fn test_chat_action_proposed_binary_file_reports_size_not_content() {
     tokio::join!(turn, responder);
 
     let events = emitter.events.lock().unwrap().clone();
-    assert_eq!(events[0].1["previousFileContent"], serde_json::json!(null));
     assert_eq!(
-        events[0].1["previousFileSize"],
-        serde_json::json!(binary_len)
-    );
-    assert_eq!(
-        events[0].1["previousFileTooLarge"],
-        serde_json::json!(false)
+        events[0].1["previousFile"],
+        serde_json::json!({"kind": "binary", "size": binary_len})
     );
 }
 
@@ -777,6 +769,8 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     // exakten Kommandos (s. `with_prefix_response`).
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S cp -p '/etc/nginx/nginx.conf' ", output(""))
+        .with_prefix_response("sudo -S ln -nT ", output(""))
+        .with_prefix_response("sudo -S rm -f ", output(""))
         .with_prefix_response("sudo -S install -m 644 ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
 
@@ -843,6 +837,160 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     assert_eq!(
         mock_sftp.file_content("/etc/nginx/nginx.conf"),
         Some(b"alte config".to_vec())
+    );
+}
+
+/// Issue #1735: the privileged backup must not overwrite or write through
+/// whatever already sits at the backup name. It copies to a random sibling,
+/// links it to the backup name without `-f` (fails on an existing name), and
+/// removes the sibling; a failing `ln` fails the write before `install`.
+#[tokio::test]
+async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
+    let path = "/etc/nginx/nginx.conf";
+    let transport = MockSshTransport::default()
+        .with_prefix_response("sudo -S cp -p ", output(""))
+        .with_prefix_response(
+            "sudo -S ln -nT ",
+            CommandOutput {
+                stdout: Vec::new(),
+                stderr: b"ln: failed to create hard link: File exists".to_vec(),
+                exit_code: Some(1),
+                truncated: false,
+            },
+        )
+        .with_prefix_response("sudo -S rm -f ", output(""))
+        .with_prefix_response("sudo -S install -m ", output(""));
+    let stdin_calls = transport.stdin_calls_handle();
+    let mut session = test_session_allowing_everything(
+        vec![
+            AiEvent::ActionProposed(AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "neue config".to_string(),
+            }),
+            AiEvent::Done,
+        ],
+        transport,
+    );
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
+    let mock_sftp = MockSftpSession::new()
+        .with_file(path, b"alte config".to_vec())
+        .with_permission_denied(path);
+    session.set_sftp_for_tests(Box::new(mock_sftp)).await;
+    let emitter = TestEmitter::default();
+    let profile_store = InMemoryProfileStore::default();
+    let confirmations = ConfirmationRegistry::new();
+    let turn = run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = approve_first_proposed_action(&emitter, &confirmations);
+    tokio::join!(turn, responder);
+
+    let calls: Vec<String> = stdin_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(cmd, _)| cmd.clone())
+        .collect();
+    let cp = calls
+        .iter()
+        .find(|c| c.starts_with("sudo -S cp -p "))
+        .unwrap();
+    let ln = calls
+        .iter()
+        .find(|c| c.starts_with("sudo -S ln -nT "))
+        .unwrap();
+    let tmp = cp.rsplit(' ').next().unwrap();
+    assert!(
+        ln.contains(tmp) && !cp.contains(".smartssh-backup-'"),
+        "{calls:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.starts_with("sudo -S rm -f ") && c.contains(tmp)),
+        "the sibling copy must be removed: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.starts_with("sudo -S install")),
+        "no write after a failed backup: {calls:?}"
+    );
+}
+
+/// Issue #1735: a failing `cp` of the privileged backup skips the link, still
+/// removes the sibling name, and fails the write before `install`.
+#[tokio::test]
+async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
+    let path = "/etc/nginx/nginx.conf";
+    let transport = MockSshTransport::default()
+        .with_prefix_response(
+            "sudo -S cp -p ",
+            CommandOutput {
+                stdout: Vec::new(),
+                stderr: b"cp: cannot create regular file: Permission denied".to_vec(),
+                exit_code: Some(1),
+                truncated: false,
+            },
+        )
+        .with_prefix_response("sudo -S ln -nT ", output(""))
+        .with_prefix_response("sudo -S rm -f ", output(""))
+        .with_prefix_response("sudo -S install -m ", output(""));
+    let stdin_calls = transport.stdin_calls_handle();
+    let mut session = test_session_allowing_everything(
+        vec![
+            AiEvent::ActionProposed(AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "neue config".to_string(),
+            }),
+            AiEvent::Done,
+        ],
+        transport,
+    );
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
+    let mock_sftp = MockSftpSession::new()
+        .with_file(path, b"alte config".to_vec())
+        .with_permission_denied(path);
+    session.set_sftp_for_tests(Box::new(mock_sftp)).await;
+    let emitter = TestEmitter::default();
+    let profile_store = InMemoryProfileStore::default();
+    let confirmations = ConfirmationRegistry::new();
+    let turn = run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = approve_first_proposed_action(&emitter, &confirmations);
+    tokio::join!(turn, responder);
+
+    let calls: Vec<String> = stdin_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(cmd, _)| cmd.clone())
+        .collect();
+    let cp = calls
+        .iter()
+        .find(|c| c.starts_with("sudo -S cp -p "))
+        .unwrap();
+    let tmp = cp.rsplit(' ').next().unwrap();
+    assert!(
+        !calls.iter().any(|c| c.starts_with("sudo -S ln ")),
+        "no link after a failed copy: {calls:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.starts_with("sudo -S rm -f ") && c.contains(tmp)),
+        "the sibling copy must be removed: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.starts_with("sudo -S install")),
+        "no write after a failed backup: {calls:?}"
     );
 }
 
@@ -1556,10 +1704,11 @@ async fn preview_read_is_capped() {
     assert!(calls.contains(&format!("read_file_capped {path}")));
     assert_eq!(sftp.capped_read_limits(), vec![MAX_PREVIEW_FILE_BYTES + 1]);
     let events = emitter.events.lock().unwrap().clone();
-    assert_eq!(events[0].1["previousFileContent"], serde_json::json!(null));
-    // Issue #1559: not the cap as a fake size, but an explicit flag.
-    assert_eq!(events[0].1["previousFileSize"], serde_json::json!(null));
-    assert_eq!(events[0].1["previousFileTooLarge"], serde_json::json!(true));
+    // Issue #1559: not the cap as a fake size, but an explicit state.
+    assert_eq!(
+        events[0].1["previousFile"],
+        serde_json::json!({"kind": "tooLarge"})
+    );
 }
 
 /// A file exactly at the cap still gets a content preview.
@@ -1573,12 +1722,7 @@ async fn preview_file_at_cap_still_shows_content() {
 
     let emitter = run_write_proposal_turn(&session).await;
     let events = emitter.events.lock().unwrap().clone();
-    assert!(events[0].1["previousFileContent"].is_string());
-    assert_eq!(events[0].1["previousFileSize"], serde_json::json!(null));
-    assert_eq!(
-        events[0].1["previousFileTooLarge"],
-        serde_json::json!(false)
-    );
+    assert_eq!(events[0].1["previousFile"]["kind"], "text");
 }
 
 /// A `WriteRemoteFile` denied by the filter engine triggers no SFTP access.
@@ -1616,10 +1760,7 @@ async fn denied_write_proposal_reads_nothing() {
 
     let events = emitter.events.lock().unwrap().clone();
     assert!(events[0].1["decision"]["Deny"].is_object());
-    assert_eq!(
-        events[0].1["previousFileTooLarge"],
-        serde_json::json!(false)
-    );
+    assert_eq!(events[0].1["previousFile"], serde_json::json!(null));
     assert!(
         !sftp.calls().iter().any(|c| c.starts_with("read_file")),
         "{:?}",

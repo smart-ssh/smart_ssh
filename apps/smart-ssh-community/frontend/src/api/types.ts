@@ -84,7 +84,9 @@ export type {
   ServerDto,
   ServerId,
   ServerInput,
+  SessionCapabilitiesDto,
   SessionSummaryDto,
+  ShellCapabilityDto,
   StepStatus,
   StoredHostKeyDto,
   SuggestionKind,
@@ -101,6 +103,11 @@ export type {
   UnusableReasonDto,
   UnusableServerDto,
   VerdictReasonDto,
+  ProviderActivityDto,
+  ProviderActivityKindDto,
+  ProviderActivityStatusDto,
+  ProviderConfirmationOptionDto,
+  ProviderConfirmationOptionKindDto,
   WebActivityDto,
   WebActivityKindDto,
   WebSourceDto,
@@ -141,7 +148,7 @@ export function supportsAttestation(type: ProviderType): boolean {
 // `GET {base_url}/v1/models` mit `x-api-key`/`anthropic-version` statt
 // `Authorization: Bearer` gegen `GET {base_url}/models` bei der
 // OpenAI-Familie (Pfad und Header vom Backend gewählt, s.
-// `crates/ai-providers/src/discovery.rs`, Spec-Reviewer-Fund: Anthropics
+// `crates/ai-providers/src/discovery.rs`; Anthropics
 // `base_url` trägt anders als bei der OpenAI-Familie kein `/v1`-Präfix).
 // Weiterhin als Funktion (statt schlicht `true` überall zu verwenden) für
 // den Fall eines künftigen `ProviderType`, der das nicht unterstützt.
@@ -176,7 +183,11 @@ export type {
   ChatInjectionCheckPayload,
   ChatQuestionAskedPayload,
   ChatSessionChangedPayload,
+  SessionCapabilitiesChangedPayload,
   ChatTextDeltaPayload,
+  ChatProviderActivityPayload,
+  ChatProviderConfirmationPayload,
+  ChatProviderConfirmationSettledPayload,
   ChatWebActivityPayload,
   AuthPromptEndReason,
   AuthPromptEndedPayload,
@@ -199,8 +210,11 @@ export type {
   NoteUpdateSuggestedPayload,
   RiskAssessment,
   RiskAssessmentUpdatedPayload,
+  PreviousFile,
   RiskLevel,
   SessionOnlyPayload,
+  SftpProgress,
+  SftpTransferEnd,
   SftpTransferFinishedPayload,
   SftpTransferKind,
   SftpTransferProgressPayload,
@@ -226,7 +240,11 @@ import type {
   ChatErrorPayload,
   ChatInjectionCheckPayload,
   ChatQuestionAskedPayload,
+  ChatProviderActivityPayload,
+  ChatProviderConfirmationPayload,
+  ChatProviderConfirmationSettledPayload,
   ChatSessionChangedPayload,
+  SessionCapabilitiesChangedPayload,
   ChatTextDeltaPayload,
   ChatWebActivityPayload,
   AuthPromptEndedPayload,
@@ -251,6 +269,8 @@ import type {
   TerminalOutputPayload,
 } from "../generated/ipc";
 export type ChatSessionChangedEvent = ChatSessionChangedPayload;
+export type SessionCapabilitiesChangedEvent =
+  SessionCapabilitiesChangedPayload;
 export type ConnectionStatusChangedEvent = ConnectionStatusChangedPayload;
 export type AutoReconnectChangedEvent = AutoReconnectChangedPayload;
 export type AuthPromptNeededEvent = AuthPromptNeededPayload;
@@ -281,6 +301,9 @@ export type ChatResponseTruncatedEvent = SessionOnlyPayload;
 export type ChatContextUsageEvent = ChatContextUsagePayload;
 export type ChatContextCompactedEvent = SessionOnlyPayload;
 export type ChatWebActivityEvent = ChatWebActivityPayload;
+export type ChatProviderActivityEvent = ChatProviderActivityPayload;
+export type ChatProviderConfirmationEvent = ChatProviderConfirmationPayload;
+export type ChatProviderConfirmationSettledEvent = ChatProviderConfirmationSettledPayload;
 export type ChatResponseEmptyEvent = SessionOnlyPayload;
 export type ChatResponseRefusedEvent = SessionOnlyPayload;
 export type ChatWebResearchUnavailableEvent = SessionOnlyPayload;
@@ -349,13 +372,6 @@ export interface AutoExecRule {
  * beschädigt. */
 export type UnusableReason = "unknown_auth_method" | "unreadable_auth_method";
 
-export type ConnectStepStatus =
-  | { state: "running" }
-  | { state: "ok" }
-  | { state: "skipped" }
-  | { state: "warning"; code: string }
-  | { state: "failed"; code: string };
-
 /** Spec 0050, Teil 3 — s. `crate::commands::TestAiProviderCredentialsResult`
  * Doc-Kommentar für die Mapping-Entscheidung (`RateLimited`/
  * `ProviderUnavailable`/etc. fallen alle unter `unreachable`, nicht nur
@@ -371,19 +387,6 @@ export type TestAiProviderCredentialsResult =
       code?: string | null;
     };
 
-// --- Spec 0009: Filter-Regel-Verwaltung ---------------------------------
-//
-// `Scope`/`RuleAction` (core::filter) tragen wie `Decision` oben kein
-// `serde(rename_all)` — Standard-Außen-Tagging, s. Modul-Kommentar am
-// Dateianfang. `PatternType` (app-shell-DTO) hat dagegen
-// `#[serde(rename_all = "snake_case")]`, also lowercase-Strings.
-
-// --- Spec 0011: Regel-Schnellvorschlag im Bestätigungsdialog -----------
-
-// --- Issue #596: explanation of a pending confirmation -------------------
-
-// --- Spec 0012: KI-generierte Dokumente ---------------------------------
-
 // --- Issue #545: KI-Rückfragen mit Antwortoptionen ------------------------
 
 /** One answer option of an AI question. */
@@ -392,19 +395,12 @@ export interface QuestionOption {
   description: string | null;
 }
 
-// --- Spec 0017: Multi-Tab-Sessions --------------------------------------
-
 /** Spec 0104: Kennzeichnung einer MCP-Sitzung (eigener Tab je Server und
  * MCP-Client). */
 export interface McpSessionInfo {
   /** `clientInfo.name` aus dem MCP-Handshake, `null` ohne Namen. */
   clientName: string | null;
 }
-
-/** Spec 0034, Abschnitt 6/8: bereits geladene Historie eines Tabs (leer bei
- * `connect()`, befüllt nach `resume_chat_session()`), s.
- * `get_chat_history`. */
-export type ChatHistoryRole = "user" | "assistant" | "action_result";
 
 // --- Spec 0020, Abschnitt 5: Manueller Dateibrowser ---------------------
 
@@ -456,19 +452,6 @@ export interface McpServerSettingsDto {
   confirmTimeoutSecs: number;
 }
 
-// --- Spec 0052: Versions- & Build-Anzeige ---------------------------------
-
-// --- Spec 0071: Systemschlüsselbund-Zustand -------------------------------
-
-/** Warum der Systemschlüsselbund nicht verfügbar ist — von
- * `crate::dto::KeychainUnavailableReasonDto` (Spec 0071, A1). */
-export type KeychainUnavailableReason =
-  | "no_session_bus"
-  | "no_secret_service_provider"
-  | "locked"
-  | "no_keystore"
-  | "unknown";
-
 /** Von `app_logic::data_paths::DataPathEntryDto` (Issue #16): ein
  * wirksamer Datenpfad der laufenden Instanz. Nur der Pfad, nie Inhalt. */
 export interface DataPathEntryDto {
@@ -481,8 +464,6 @@ export interface DataPathEntryDto {
   path: string;
   isDirectory: boolean;
 }
-
-// --- Spec 0076: Anmeldung mit einer Schlüsseldatei -----------------------
 
 // --- Spec 0075: Import/Export von OpenSSH-`ssh_config` -------------------
 

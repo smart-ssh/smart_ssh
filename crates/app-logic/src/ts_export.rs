@@ -4,6 +4,10 @@
 //! and fails when they differ; `UPDATE_IPC_TS=1` rewrites the file instead
 //! (`npm run gen:ipc`).
 
+use crate::provider_events::{
+    ChatProviderActivityPayload, ChatProviderConfirmationPayload,
+    ChatProviderConfirmationSettledPayload,
+};
 use std::path::PathBuf;
 
 use ts_rs::TS;
@@ -35,6 +39,7 @@ fn generate() -> String {
     use crate::elevation_events::ElevationAutoDisabledPayload;
     use crate::events::connect_warnings::ConnectWarningsPayload;
     use crate::events::*;
+    use crate::session::SessionCapabilitiesChangedPayload;
     use crate::status::ConnectionStatus;
     use crate::version::BuildType;
     use ssh_manager_core::ai::{ExtensionMedia, ProviderId, ProviderType};
@@ -76,6 +81,7 @@ fn generate() -> String {
         DataChangedPayload,
         ConnectionStatusChangedPayload,
         ChatSessionChangedPayload,
+        SessionCapabilitiesChangedPayload,
         HostKeyKind,
         HostKeyVerificationNeededPayload,
         HostKeyPromptEndReason,
@@ -111,14 +117,24 @@ fn generate() -> String {
         ChatAiRequestStartedPayload,
         ChatAiRetryingPayload,
         ChatWebActivityPayload,
+        ChatProviderActivityPayload,
+        ChatProviderConfirmationPayload,
+        ChatProviderConfirmationSettledPayload,
+        ProviderActivityDto,
+        ProviderActivityKindDto,
+        ProviderActivityStatusDto,
+        ProviderConfirmationOptionDto,
+        ProviderConfirmationOptionKindDto,
         InjectionCheckState,
         ChatInjectionCheckPayload,
         ChatAutoContinuationLimitReachedPayload,
         SftpTransferKind,
+        SftpTransferEnd,
+        SftpProgress,
+        PreviousFile,
         SftpTransferStartedPayload,
         ElevationAutoDisabledPayload,
         SftpTransferFinishedPayload,
-        SftpEntriesProgress,
         SftpTransferProgressPayload,
         SftpFolderProgress,
         McpActionTabRequestedPayload,
@@ -200,7 +216,9 @@ fn generate() -> String {
         ServerDto,
         ServerId,
         ServerInput,
+        SessionCapabilitiesDto,
         SessionSummaryDto,
+        ShellCapabilityDto,
         StepStatus,
         StoredHostKeyDto,
         SuggestionKind,
@@ -240,6 +258,10 @@ fn event_payloads() -> String {
             "ConnectionStatusChangedPayload",
         ),
         (names::CHAT_SESSION_CHANGED, "ChatSessionChangedPayload"),
+        (
+            names::SESSION_CAPABILITIES_CHANGED,
+            "SessionCapabilitiesChangedPayload",
+        ),
         (
             names::HOST_KEY_VERIFICATION_NEEDED,
             "HostKeyVerificationNeededPayload",
@@ -291,6 +313,15 @@ fn event_payloads() -> String {
         ),
         (names::CHAT_AI_RETRYING, "ChatAiRetryingPayload"),
         (names::CHAT_WEB_ACTIVITY, "ChatWebActivityPayload"),
+        (names::CHAT_PROVIDER_ACTIVITY, "ChatProviderActivityPayload"),
+        (
+            names::CHAT_PROVIDER_CONFIRMATION,
+            "ChatProviderConfirmationPayload",
+        ),
+        (
+            names::CHAT_PROVIDER_CONFIRMATION_SETTLED,
+            "ChatProviderConfirmationSettledPayload",
+        ),
         (names::CHAT_INJECTION_CHECK, "ChatInjectionCheckPayload"),
         (names::CHAT_WEB_RESEARCH_UNAVAILABLE, "SessionOnlyPayload"),
         (names::CHAT_RESPONSE_EMPTY, "SessionOnlyPayload"),

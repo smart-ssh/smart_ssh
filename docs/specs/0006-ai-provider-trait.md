@@ -53,7 +53,12 @@ abweichenden Tool-Formats eine eigene.
   **Scheitert das Parsen, gilt der Text als normale Chat-Nachricht, nicht als
   Fehler.** Die KI hat dann schlicht keinen strukturierten Vorschlag
   gemacht; sicherheitsrelevant ist das nicht, weil ohne Filter-Engine nichts
-  ausgeführt wird.
+  ausgeführt wird. **Ausnahme unvollständige Antworten:** Endet die Antwort
+  mit einem Fehler, an der Längengrenze oder ohne Abschlussereignis, wird ein
+  nicht geschlossener Vorschlagsblock (Anfang ohne Ende) samt allem danach
+  abgeschnitten und nicht als Chat-Text gezeigt; ein geschlossener, aber
+  ungültiger Block bleibt Text. Aus einer unvollständigen Antwort wird nie ein
+  Vorschlag.
 - Welche Kategorie gilt, stellt der Nutzer je Anbieter-Konfiguration ein
   (Schalter „unterstützt natives Tool-Calling"); sie wird nicht automatisch
   erkannt, weil eine Erkennung still das falsche Verhalten wählen könnte.
@@ -107,6 +112,84 @@ mitgelieferten Anbieter ignorieren sie; ihre Anfragen bleiben unverändert.
 Der Zweck der Nutzungsmeldungen (Abschnitt 6a) wird aus demselben Wert
 abgeleitet; die Zusammenfassung älterer Runden wird dort weiterhin als
 „sonstiges" gemeldet.
+
+## 5b. Hinweise und Rückfragen eines Anbieters
+
+Ein Anbieter kann während seiner Antwort zwei Dinge melden, die nur
+angezeigt bzw. beantwortet werden und nie etwas ausführen:
+
+- **Aktivitätshinweis** („Datei X wird gelesen", „Plan aktualisiert"):
+  Kennung, Art (Werkzeug, Plan, Gedanke, Hinweis), Titel, optionaler Detailtext
+  und Status (wartet, läuft, fertig, fehlgeschlagen). Ein späterer Hinweis mit
+  derselben Kennung ersetzt den früheren an dessen Stelle im Chat.
+- **Rückfrage** (z. B. „Dieses Werkzeug darf X tun – erlauben?"): Titel,
+  optionaler Detailtext und eine bis acht Antworten (einmal erlauben, für
+  diesen Chat erlauben, ablehnen). Die Antwort des Nutzers geht an den
+  Anbieter zurück. Eine Rückfrage ist kein Aktionsvorschlag: sie läuft nicht
+  durch die Filter-Engine und führt nichts auf einem Server aus.
+
+Regeln:
+
+- Alle Texte sind unvertraute Anzeige (Spec 0039): Steuerzeichen werden
+  entfernt, Texte gekürzt und **vor** Anzeige und Speicherung redigiert; sie
+  werden ausschließlich als Klartext dargestellt.
+- Anbieter-Texte (Titel, Detail, Antworten, die gewählte Antwort) werden
+  gegen den umgebenden Satz isoliert: Zeichen zur Richtungssteuerung ändern
+  weder die Reihenfolge der App-Texte noch werden sie entfernt. Ein gekürzter
+  Text wird nach Unicode-Zeichen (Codepoints) gekürzt, nie mitten in einem
+  Ersatzpaar; zusammengesetzte Emoji (z. B. mit Hautton oder Flaggen) können
+  dabei getrennt werden; Grenze bleibt 240 Zeichen.
+- Solange eine Rückfrage offen ist, steht der Hinweis, dass die Antwort nichts
+  auf dem Server ausführt, in normaler Textfarbe direkt unter der Überschrift
+  und vor dem Titel; nach der Antwort entfällt er.
+- Aktivitätshinweise werden mit dem Chat gespeichert und beim Fortsetzen
+  wieder geladen, gehen aber **nie** als Eingabe an ein Modell zurück.
+- Unbeantwortet heißt abgelehnt: Bricht der Nutzer die Runde ab, endet der
+  Strom, wird der Chat oder die Verbindung geschlossen oder ein anderer Anbieter
+  gewählt, gilt jede offene Rückfrage als abgebrochen; ihre Anzeige wird
+  geschlossen.
+- Kennungen bleiben unverändert (nie gekürzt oder umgeschrieben). Ein
+  Aktivitätshinweis mit leerer, zu langer, ein Steuerzeichen enthaltender oder
+  von der Redaktion veränderter Kennung wird verworfen.
+- Für die Kennung einer Rückfrage und die ihrer Antworten gilt dieselbe Regel
+  wie für die eines Aktivitätshinweises: leer, zu lang, mit Steuerzeichen oder
+  von der Redaktion verändert (z. B. ein enthaltenes Geheimnis) macht sie
+  unbrauchbar.
+- Eine unbrauchbare Rückfrage (unbrauchbare oder doppelte Kennungen, keine oder
+  mehr als acht Antworten) wird nicht angezeigt und als abgebrochen beantwortet.
+  Verwendet eine Rückfrage die Kennung einer noch offenen erneut, wird sie
+  ignoriert: die offene Rückfrage bekommt genau ein Ergebnis. Eine Antwort mit
+  unbekannter Kennung wird ignoriert.
+- Nebenaufrufe (Titel, Zusammenfassung, Notiz-Vorschlag, Zweitmeinung) zeigen
+  keine Rückfragen; sie gelten als abgebrochen. Fragt ein Nebenaufruf mit einer
+  Kennung, die im Chat noch offen ist, bekommt der Anbieter dafür kein
+  Ergebnis: die offene Rückfrage behält genau ein Ergebnis, die Antwort des
+  Nutzers.
+- **Anzeige im Chat:**
+  - Ein Aktivitätshinweis ist eine kompakte Zeile mit einem Symbol je Art
+    (Werkzeug, Plan, Gedanke, Hinweis), dem Titel und dem Status; der
+    Detailtext ist eingeklappt und lässt sich aufklappen. Ein späterer Hinweis
+    mit derselben Kennung ändert die Zeile an Ort und Stelle. Nach dem
+    Neuladen eines gespeicherten Chats sind die Zeilen wieder da.
+  - Eine Rückfrage erscheint als eigene Karte im Chat (Überschrift „Frage des
+    KI-Anbieters“, ausdrücklich nicht die Bestätigung eines Befehls) mit Titel,
+    Detailtext und einer Schaltfläche je Antwort; die Ablehnen-Antwort bekommt
+    den Anfangsfokus, außer ein Textfeld (z. B. die Eingabe) hat gerade den
+    Fokus – dann bleibt er dort; dieselbe Regel gilt, wenn die Karte nach einem
+    fehlgeschlagenen Senden wieder bedienbar wird. Nach einer Antwort (oder wenn der Anbieter die Rückfrage abbricht) geht der
+    Fokus in die Eingabe (oder, wenn sie nicht erreichbar ist, auf die Karte),
+    sofern er auf der Karte oder nirgends war. Alle Schaltflächen sind per Tab
+    erreichbar. Ein Klick sendet
+    die Antwort an den Anbieter; danach zeigt die Karte die Wahl und ist nicht
+    mehr bedienbar. Eine abgebrochene Rückfrage zeigt „Abgebrochen“ ohne
+    Schaltflächen. Schlägt das Senden fehl, erscheint eine Fehlermeldung und die
+    Karte bleibt bedienbar.
+  - Solange eine Rückfrage offen ist, verhält sich die Eingabe wie bei einer
+    offenen Befehlsbestätigung („Neuer Chat“ ist gesperrt).
+  - Alle Texte erscheinen nur als Klartext (keine Markdown-Links, kein HTML);
+    lange Texte sind eingeklappt.
+- Die mitgelieferten Anbieter melden keines von beidem; ihr Verhalten bleibt
+  unverändert.
 
 ## 6. Fehlerarten
 
@@ -201,6 +284,9 @@ Im Log stehen nur Zahlen, nie Nachrichteninhalt.
   `AI_INVALID_TOOL_CALL`; es geht keine dritte Anfrage raus.
 - Wohlgeformter Fallback-JSON-Block wird korrekt geparst.
 - Fehlerhafter Fallback-JSON-Block wird zu Text statt zu einem Absturz.
+- Endet eine Fallback-Antwort unvollständig (Fehler, Längengrenze, kein
+  Abschlussereignis) mitten in einem Vorschlagsblock, zeigt der Chat nur den
+  Text davor; der halbe Block erscheint nicht.
 - Redaction maskiert bekannte Secret-Muster in Kommando-Ergebnissen und
   lässt den übrigen Output unverändert.
 - Ein ungültiger API-Key wird als Authentifizierungsfehler durchgereicht.
@@ -217,7 +303,10 @@ Im Log stehen nur Zahlen, nie Nachrichteninhalt.
   nennt die Art über eine Kennung und trägt deren Einstellungen als JSON. Die
   Einstellungen sind kein Geheimnisspeicher: sie liegen im Klartext in der
   Datenbank, sind Teil von Sicherungen und gehen an die Oberfläche; ein
-  Geheimnis gehört in den Zugangsdaten-Eintrag. Eine bestehende
+  Geheimnis gehört in den Zugangsdaten-Eintrag. Eine Erweiterungs-Konfiguration
+  hat keinen eigenen Endpunkt: Basis-URL, Attestierungs-URL und zusätzliche
+  Header werden beim Anlegen und Bearbeiten abgelehnt, und eine Sicherung mit
+  einer solchen Zeile wird als Ganzes abgelehnt (Spec 0109, Abschnitt 8). Eine bestehende
   Konfiguration mit unbekannter Art (etwa nach einem Wechsel der Ausgabe)
   bleibt erhalten, wird als nicht verfügbar angezeigt und lässt sich löschen,
   aber weder neu anlegen, bearbeiten, verbinden, testen noch nutzen; sie

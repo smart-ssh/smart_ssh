@@ -104,6 +104,7 @@ fn session_with_ai_transport_and_server_id(
         )),
         ai: crate::session::AiConfig {
             provider: Box::new(ai_provider),
+            provider_confirmations: Default::default(),
             provider_budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
             context: AsyncMutex::new(ssh_manager_core::ai::SessionContext {
                 system_context: String::new(),

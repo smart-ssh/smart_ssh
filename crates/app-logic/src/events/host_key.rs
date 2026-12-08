@@ -4,8 +4,9 @@ use serde::Serialize;
 
 use super::{emit, EventEmitter};
 use crate::event_names as names;
-use crate::state::SessionId;
+use crate::ids::SessionId;
 
+/// Why the host key needs a decision: first contact or a changed key.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -45,6 +46,8 @@ pub(crate) struct HostKeyVerificationNeededPayload {
     server_name: Option<String>,
 }
 
+/// Asks the UI to let the user verify the host key of `session_id`'s
+/// connection. `prompt_id` identifies this prompt; see the payload field.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub fn emit_host_key_verification_needed(
     emitter: &dyn EventEmitter,
@@ -71,6 +74,49 @@ pub fn emit_host_key_verification_needed(
             expected_fingerprint,
             key_type,
             server_name,
+        },
+    );
+}
+
+/// Issue #37: warum eine Host-Key-Abfrage im Backend geendet hat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum HostKeyPromptEndReason {
+    /// Der Nutzer hat über `confirm_host_key` entschieden.
+    Decided,
+    /// Frist abgelaufen — gilt als Ablehnung (Spec 0068, Teil 5b).
+    TimedOut,
+    /// Wartender aufgegeben (Neu-Registrierung, App-Ende) — Abbruch.
+    Abandoned,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub(crate) struct HostKeyVerificationEndedPayload {
+    session_id: SessionId,
+    prompt_id: u64,
+    reason: HostKeyPromptEndReason,
+}
+
+/// Issue #37: das Backend wartet nicht mehr auf die Abfrage `prompt_id`
+/// (jeder Ausgang des Wartens, auch `Decided`). Rein informativ fürs
+/// Frontend — schließt dort die passende Abfrage; an der Vertrauens-
+/// entscheidung ändert das Ereignis nichts.
+pub fn emit_host_key_verification_ended(
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    prompt_id: u64,
+    reason: HostKeyPromptEndReason,
+) {
+    emit(
+        emitter,
+        names::HOST_KEY_VERIFICATION_ENDED,
+        &HostKeyVerificationEndedPayload {
+            session_id,
+            prompt_id,
+            reason,
         },
     );
 }

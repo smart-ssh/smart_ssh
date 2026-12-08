@@ -5,7 +5,7 @@
  * wäre scharf, und die Antwort lautete „mindestens 12 Zeichen". Die
  * Oberfläche darf nicht das Gegenteil dessen behaupten, was das Backend
  * gleich sagt (A20). Maßgeblich bleibt das Backend; dies ist die
- * freundliche Hälfte (Review-Fund Runde 1 zu Commit 11).
+ * freundliche Hälfte.
  *
  * `[...value]` iteriert über Codepunkte, genau wie Rusts `chars()`.
  * Kombinierende Zeichen zählen in beiden Welten einzeln — hier geht es um

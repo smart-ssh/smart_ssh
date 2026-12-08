@@ -42,9 +42,10 @@ pub async fn export_document(
     use tauri_plugin_dialog::DialogExt;
 
     let file_name = app_logic::document_export::default_export_file_name(&title, format);
-    let (filter_name, extension): (&str, &str) = match format {
-        DocumentFormat::Markdown => ("Markdown", "md"),
+    let filter_name = match format {
+        DocumentFormat::Markdown => "Markdown",
     };
+    let extension = format.extension();
 
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
@@ -353,7 +354,7 @@ pub async fn save_diagnostics_bundle(app: AppHandle, content: String) -> Command
     app.dialog()
         .file()
         .set_file_name("smart-ssh-diagnose.md")
-        .add_filter("Markdown", &["md"])
+        .add_filter("Markdown", &[DocumentFormat::Markdown.extension()])
         .save_file(move |path| {
             let _ = tx.send(path);
         });
@@ -454,6 +455,7 @@ mod unusable_server_tests {
             ai_injection_check_enabled: false,
             sftp_server_path: None,
             elevation_allowed: true,
+            file_transfer_only: false,
             start_directory: None,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),

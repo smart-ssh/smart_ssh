@@ -292,6 +292,7 @@ mod tests {
         s.post_ingest_policy = PostIngestPolicy::Strict;
         s.ai_injection_check_enabled = !s.ai_injection_check_enabled;
         s.elevation_allowed = !s.elevation_allowed;
+        s.file_transfer_only = !s.file_transfer_only;
         s
     }
 

@@ -7,8 +7,10 @@
 use std::sync::Arc;
 
 use app_logic::ext::{
-    self, AiUsageObserver, AiUsagePurpose, AiUsageRecord, AppState, ChatContentExtension,
-    PendingContent, PromptLanguage, ResolvedBlock, ServerScope, SessionExtension,
+    self, AiProvider, AiProviderBuildInput, AiProviderBuildPurpose, AiProviderKind,
+    AiProviderKindRegistry, AiProviderKindTestFuture, AiProviderKindTestOutcome, AiUsageObserver,
+    AiUsagePurpose, AiUsageRecord, AppState, ChatContentExtension, ExposeSecret, PendingContent,
+    PromptLanguage, ResolvedBlock, SecretString, ServerScope, SessionExtension,
 };
 use ssh_manager_core::shared::ServerId;
 
@@ -35,10 +37,14 @@ mod fixture {
 
     struct NoCredentials;
     impl ssh_manager_core::profiles::CredentialStore for NoCredentials {
-        fn get(&self, r: &CredentialRef) -> CredentialResult<secrecy::SecretString> {
+        fn get(&self, r: &CredentialRef) -> CredentialResult<app_logic::ext::SecretString> {
             Err(CredentialError::NotFound(r.clone()))
         }
-        fn set(&self, _r: &CredentialRef, _v: secrecy::SecretString) -> CredentialResult<()> {
+        fn set(
+            &self,
+            _r: &CredentialRef,
+            _v: app_logic::ext::SecretString,
+        ) -> CredentialResult<()> {
             Ok(())
         }
         fn delete(&self, _r: &CredentialRef) -> CredentialResult<()> {
@@ -130,6 +136,88 @@ impl AiUsageObserver for MyUsageObserver {
     fn on_usage(&self, record: &AiUsageRecord) {
         let _: AiUsagePurpose = record.purpose;
     }
+}
+
+struct MyKind;
+
+impl AiProviderKind for MyKind {
+    fn id(&self) -> &str {
+        "facade_kind"
+    }
+    fn needs_credential(&self) -> bool {
+        false
+    }
+    fn validate_settings(&self, _settings: &serde_json::Value) -> Result<(), String> {
+        Ok(())
+    }
+    fn build(&self, input: AiProviderBuildInput<'_>) -> Result<Box<dyn AiProvider>, String> {
+        let _: AiProviderBuildPurpose = input.purpose;
+        Err(format!("no provider for {}", input.model))
+    }
+    fn test(&self, _input: AiProviderBuildInput<'_>) -> AiProviderKindTestFuture<'_> {
+        Box::pin(async { AiProviderKindTestOutcome::Valid })
+    }
+}
+
+/// A kind that needs a credential and reads it through the facade types only.
+struct MyKeyKind;
+
+impl AiProviderKind for MyKeyKind {
+    fn id(&self) -> &str {
+        "facade_key_kind"
+    }
+    fn needs_credential(&self) -> bool {
+        true
+    }
+    fn validate_settings(&self, _settings: &serde_json::Value) -> Result<(), String> {
+        Ok(())
+    }
+    fn build(&self, input: AiProviderBuildInput<'_>) -> Result<Box<dyn AiProvider>, String> {
+        let key = input.credential.ok_or("missing credential")?;
+        Err(format!("key={}", key.expose_secret()))
+    }
+    fn test(&self, _input: AiProviderBuildInput<'_>) -> AiProviderKindTestFuture<'_> {
+        Box::pin(async { AiProviderKindTestOutcome::Valid })
+    }
+}
+
+#[test]
+fn test_credential_kind_reads_secret_through_the_facade() {
+    let registry = AiProviderKindRegistry::new(vec![Arc::new(MyKeyKind)]).unwrap();
+    let kind = registry.get("facade_key_kind").unwrap();
+    assert!(kind.needs_credential());
+    let settings = serde_json::json!({});
+    let input = AiProviderBuildInput {
+        settings: &settings,
+        model: "m",
+        credential: Some(SecretString::from("sk-facade-secret".to_string())),
+        purpose: AiProviderBuildPurpose::Chat,
+        supports_native_tool_calling: true,
+        max_tokens_override: None,
+    };
+    // The input's Debug output never shows the plaintext.
+    let debug = format!("{input:?}");
+    assert!(!debug.contains("sk-facade-secret"), "{debug}");
+    assert_eq!(kind.build(input).err().unwrap(), "key=sk-facade-secret");
+}
+
+#[tokio::test]
+async fn test_ai_provider_kind_registers_through_the_facade() {
+    let registry = AiProviderKindRegistry::new(vec![Arc::new(MyKind)]).unwrap();
+    assert_eq!(registry.len(), 1);
+    let kind = registry.get("facade_kind").unwrap();
+    let settings = serde_json::json!({});
+    let input = || AiProviderBuildInput {
+        settings: &settings,
+        model: "m",
+        credential: None,
+        purpose: AiProviderBuildPurpose::Chat,
+        supports_native_tool_calling: true,
+        max_tokens_override: None,
+    };
+    assert_eq!(kind.test(input()).await, AiProviderKindTestOutcome::Valid);
+    assert_eq!(kind.build(input()).err().unwrap(), "no provider for m");
+    assert!(AiProviderKindRegistry::default().is_empty());
 }
 
 #[tokio::test]

@@ -1,8 +1,8 @@
 # SSH end-to-end suite (real sshd in Docker)
 
-Runs the SSH transport against real servers: current OpenSSH, OpenSSH 7.4p1 and
-Dropbear. All tests are `#[ignore]`, so `cargo test --workspace` never needs
-Docker.
+Runs the SSH transport against real servers: current OpenSSH, OpenSSH 7.4p1,
+Dropbear and ProFTPD with `mod_sftp` (SFTP only, refuses shell and exec). All
+tests are `#[ignore]`, so `cargo test --workspace` never needs Docker.
 
 ## Run locally
 
@@ -13,17 +13,20 @@ crates/ssh-transport/tests/sshd/run.sh
 ```
 
 The runner builds the images, generates keys, a CA and a certificate into a
-temporary directory (mounted read-only at `/keys`, never committed), starts every
-scenario, waits up to 30 s for each banner, runs every `tests/sshd_*.rs` target
-with `-- --ignored --test-threads=1`, prints all daemon logs if a test fails and
-removes containers and networks on exit. The account in every image is
-`testuser` / `testpass` (throw-away).
+temporary directory (mounted read-only at `/keys`, never committed), starts
+every scenario, waits up to 30 s for each banner, runs every
+`tests/sshd_*.rs` target with `-- --ignored --test-threads=1`, prints all daemon
+logs if a test fails and removes containers and networks on exit. The account in
+every image is `testuser` / `testpass` (throw-away).
 
 ## Layout
 
 - `images/<image>/Dockerfile` + `entrypoint.sh`: `openssh-current`,
-  `openssh-legacy` (7.4p1 built from SHA-256-verified tarballs; each is fetched with retries and from a second source, and a download failure is reported as such by `run.sh`),
-  `dropbear`.
+  `openssh-legacy` (7.4p1 built from SHA-256-verified tarballs; each is
+  fetched with retries and from a second source, and a download failure is
+  reported as such by `run.sh`),
+  `dropbear`, `proftpd` (Debian `proftpd-core` + `proftpd-mod-crypto`, 1.3.8;
+  optional `proftpd.conf` per scenario).
 - `scenarios/<name>/scenario.toml`: `image`, `hostname`, `networks`
   (list; the hostname is a DNS alias on each), `publish` (bool; maps the port to
   127.0.0.1). Optional: `sshd_config` (replaces the image default),
@@ -44,4 +47,4 @@ upper case with `-` as `_`.
    that use `sshd_support::connect_scenario("<name>")` etc. Each file uses its
    own scenarios; tests must not depend on the order between files.
 
-CI: `.github/workflows/ssh-e2e.yml` (non-blocking for now).
+CI: `.github/workflows/ssh-e2e.yml` (a blocking check, #1181).

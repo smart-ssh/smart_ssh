@@ -2,11 +2,14 @@
 //!
 //! Read-only view for the UI: how a command can be shown one independent
 //! command per line. It uses the lexer of the filter engine and the same
-//! top-level operator rules as the splitter, but slices the *original* text.
+//! top-level separators as the splitter (`;`, `&&`, `||`, `&`, newline), but
+//! slices the *original* text and, unlike the splitter, does not split at `|`.
 //! Nothing here is called from `FilterEngine::evaluate()` or any other
 //! decision path.
 
-use super::parser::{non_writing_redirection_len, split_command, ParseResult};
+use super::parser::{
+    non_writing_redirection_len, opaque_encoding_reason, split_command, ParseResult,
+};
 use super::shell_lexer::{self, CommentMode};
 
 /// One line of a display layout.
@@ -28,9 +31,12 @@ pub(super) struct LineRange {
 }
 
 /// Splits `cmd` for display at top-level `;`, `&&`, `||`, `&` and newlines,
-/// not at `|`/`|&`. `None` if the engine cannot split it safely, if the
-/// lexer rewrote anything (escapes, continuations, comments, bad
-/// substitutions), or if the result is a single line.
+/// not at `|`/`|&`. `None` if the engine cannot split it safely, if it
+/// contains encodings the engine flags as opaque (invisible Unicode, Unicode
+/// whitespace, bidi controls, ANSI-C escapes), if the lexer rewrote anything
+/// (escapes, continuations, comments, bad substitutions), if it holds a
+/// writing `&>`/`>&` redirection or an input `<&` duplication (not a
+/// background `&`), or if the result is a single line.
 pub fn display_layout(cmd: &str) -> Option<Vec<DisplayLine>> {
     let ranges = layout_ranges(cmd)?;
     let chars: Vec<char> = cmd.trim().chars().collect();
@@ -46,6 +52,11 @@ pub fn display_layout(cmd: &str) -> Option<Vec<DisplayLine>> {
 }
 
 pub(super) fn layout_ranges(cmd: &str) -> Option<Vec<LineRange>> {
+    // Line trimming would hide Unicode whitespace and bidi characters at a
+    // line edge, so a command the engine flags as opaque is never reformatted.
+    if opaque_encoding_reason(cmd).is_some() {
+        return None;
+    }
     if !matches!(split_command(cmd), ParseResult::Segments(_)) {
         return None;
     }
@@ -103,6 +114,15 @@ pub(super) fn layout_ranges(cmd: &str) -> Option<Vec<LineRange>> {
             '&' if i > 0 && start < i && chars[i - 1] == '|' && lexed.top_level[i - 1] => {
                 i += 1;
                 continue;
+            }
+            // `&>`, `&>>` and `>&` that are not the non-writing forms above
+            // are redirections that write; showing them as a background `&`
+            // plus a separate line would misrepresent the command.
+            // `<&` duplicates an input descriptor (`cat <&3`), also not a background `&`.
+            '&' if chars.get(i + 1) == Some(&'>')
+                || (i > 0 && (chars[i - 1] == '>' || chars[i - 1] == '<')) =>
+            {
+                return None;
             }
             '&' => (Some("&"), 1),
             '|' if chars.get(i + 1) == Some(&'|') => (Some("||"), 2),

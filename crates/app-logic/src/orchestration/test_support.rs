@@ -30,7 +30,7 @@ use crate::session::{
 };
 use crate::state::ActionId;
 
-use super::action_exec::handle_action_proposed;
+use super::action_exec::{handle_action_proposed, NoApprovalObserver};
 
 use uuid::Uuid;
 
@@ -344,13 +344,14 @@ pub(crate) fn session_with_ai_provider(
     ai_provider: impl AiProvider + 'static,
     transport: MockSshTransport,
 ) -> Session {
-    Session::new(SessionParts {
+    let session = Session::new(SessionParts {
         transport: crate::session::SessionTransport::new(Box::new(transport)),
         server_id: ServerId::new(),
         tags: Vec::new(),
         redactor: crate::session::SwappableRedactor::new(Box::new(DefaultOutputRedactor::new())),
         ai: AiConfig {
             provider: Box::new(ai_provider),
+            provider_confirmations: Default::default(),
             provider_budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
             context: AsyncMutex::new(SessionContext {
                 system_context: "Testkontext".to_string(),
@@ -413,7 +414,14 @@ pub(crate) fn session_with_ai_provider(
             running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
             auto_reconnect: Default::default(),
         },
-    })
+    });
+    // Issue #1667: a server that offers both, as the tests of the action path
+    // assume; tests of a missing capability set their own.
+    session.set_capabilities_for_tests(crate::session::SessionCapabilities {
+        sftp: true,
+        ..crate::session::SessionCapabilities::ASSUMED
+    });
+    session
 }
 
 /// Wie [`session_with_ai_provider`], aber mit einem konfigurierten
@@ -528,6 +536,7 @@ pub(crate) async fn proposed_decision_code_with_emitter(
         session_id,
         action,
         emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         origin,
@@ -667,6 +676,7 @@ pub(crate) async fn session_with_real_chat_persistence(
             ai_injection_check_enabled: false,
             sftp_server_path: None,
             elevation_allowed: true,
+            file_transfer_only: false,
             start_directory: None,
             created_at: now,
             updated_at: now,

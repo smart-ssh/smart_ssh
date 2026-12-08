@@ -15,6 +15,8 @@ import { useIsNarrow } from "../hooks/useIsNarrow";
 import { Badge, Button, Menu, MenuItem, StatusSquare, Tabs, useTabsIdBase, type StatusTone, type TabItem, Icon, type IconName } from "./ui";
 import { panelId, tabId } from "./ui/Tabs";
 import { FileBrowserPanel } from "./FileBrowserPanel";
+import { SessionCapabilityPanel } from "./SessionCapabilityPanel";
+import { useSessionCapabilities } from "../hooks/useSessionCapabilities";
 import { TerminalView, type TerminalLink } from "./TerminalView";
 
 /** Spec 0053, Teil 2: Mindestbreiten beider Bereiche (px) — keiner darf auf
@@ -133,6 +135,10 @@ export function SessionView({
   // Immer-gemountet-Muster der Session-Tabs selbst, Spec 0017 Abschnitt 4) —
   // nur per CSS ausgeblendet, damit weder xterm-Scrollback noch die aktuelle
   // Verzeichnisnavigation des Dateibrowsers beim Umschalten verloren gehen.
+  // Ausnahme (Issue #1668): ein Bereich, den der Server nicht bietet, zeigt
+  // statt der Ansicht einen Hinweis; die Ansicht selbst wird dann nicht gemountet.
+  // Ebenso ist vor der ersten Antwort auf die Fähigkeiten (`useSessionCapabilities`
+  // liefert `null`) keine der beiden Ansichten gemountet.
   const [rightPanelView, setRightPanelView] = useState<"terminal" | "files">("terminal");
   // Spec 0067, A5: Ziel-Nutzer des erhöhten Dateibrowser-Modus, `null` = aus.
   // Issue #580, Spec 0113 §4: below 640 px one pane at a time; AI is active
@@ -140,6 +146,26 @@ export function SessionView({
   const narrow = useIsNarrow();
   const [narrowTab, setNarrowTab] = useState<NarrowTab>("ai");
   const paneTabsBase = useTabsIdBase();
+  // Issue #1668: a server without a shell gets a panel instead of the
+  // terminal, one without SFTP a panel instead of the file browser.
+  const capabilities = useSessionCapabilities(sessionId);
+  const noShell = capabilities?.shell === "unavailable";
+  const noSftp = capabilities !== null && !capabilities.sftp;
+  // Switch to the file browser when the missing shell becomes known (once per
+  // transition into "no shell": the guard resets when a shell is available
+  // again, e.g. after a reconnect); the user may open the terminal toggle
+  // afterwards without being sent back.
+  const switchedForNoShell = useRef(false);
+  useEffect(() => {
+    if (!noShell) {
+      switchedForNoShell.current = false;
+      return;
+    }
+    if (switchedForNoShell.current) return;
+    switchedForNoShell.current = true;
+    setRightPanelView("files");
+    setNarrowTab((tab) => (tab === "terminal" ? "files" : tab));
+  }, [noShell]);
   const [menuOpen, setMenuOpen] = useState(false);
   // Issue #1387, Spec 0113 §4: in the narrow layout the ⋯ button and its menu
   // live in the title bar (slot of `NarrowHeaderNav`) of the active session.
@@ -599,19 +625,27 @@ export function SessionView({
           style={narrow ? undefined : { width: effectiveRightWidth }}
         >
           <div {...panelAria("terminal")} className={showTerminal ? "min-h-0 flex-1" : "hidden"}>
-            <TerminalView
-              sessionId={sessionId}
-              link={autoAttempt !== null ? "reconnecting" : link}
-              onReconnect={handleReconnect}
-            />
+            {noShell ? (
+              <SessionCapabilityPanel kind="noShell" />
+            ) : capabilities && (
+              <TerminalView
+                sessionId={sessionId}
+                link={autoAttempt !== null ? "reconnecting" : link}
+                onReconnect={handleReconnect}
+              />
+            )}
           </div>
           <div {...panelAria("files")} className={showFiles ? "min-h-0 flex-1" : "hidden"}>
-            <FileBrowserPanel
-              sessionId={sessionId}
-              serverId={serverId}
-              isVisible={isActiveTab && showFiles}
-              onElevationChange={setFilesElevatedUser}
-            />
+            {noSftp ? (
+              <SessionCapabilityPanel kind="noSftp" />
+            ) : capabilities && (
+              <FileBrowserPanel
+                sessionId={sessionId}
+                serverId={serverId}
+                isVisible={isActiveTab && showFiles}
+                onElevationChange={setFilesElevatedUser}
+              />
+            )}
           </div>
         </div>
       </div>

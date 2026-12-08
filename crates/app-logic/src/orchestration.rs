@@ -78,10 +78,12 @@ mod notes;
 mod outgoing;
 /// Spec 0088, A1: das Warten auf eine Bestätigung als Wert mit `Drop`.
 mod pending_confirmation;
+mod provider_notices;
 mod remote_files;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_exec_guard;
+mod web_activity;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
@@ -104,8 +106,8 @@ pub(crate) use chat_turn::{
 };
 
 // `app-shell::mcp_backend` ruft dies direkt auf.
-pub use action_exec::handle_mcp_action_proposed;
 pub(crate) use action_exec::state_independent_escalation_code;
+pub use action_exec::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};
 pub(crate) use outgoing::outgoing_scope;
 
 pub use notes::{

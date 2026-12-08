@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Behövs bara om den automatiska identifieringen misslyckas för filbläddraren med förhöjda rättigheter, t.ex. /usr/lib/openssh/sftp-server. Tomt = automatiskt.",
     "elevationAllowedLabel": "Tillåt förhöjda rättigheter i filläsaren",
     "elevationAllowedHint": "När detta är av erbjuder filläsaren inga förhöjda rättigheter för den här servern.",
+    "fileTransferOnlyLabel": "Endast filöverföring (ingen terminal)",
+    "fileTransferOnlyHint": "Hoppar över terminalen och kommandokontrollerna. För servrar som bara tillåter SFTP.",
     "startDirectoryLabel": "Startkatalog (terminal och filbläddrare)",
     "startDirectoryPlaceholder": "Hemkatalog",
     "startDirectoryHint": "Absolut sökväg (/…) eller en sökväg som börjar med ~/. Terminalen byter dit med ett synligt cd, filbläddraren öppnas där. AI-kommandon körs alltid i hemkatalogen. Tomt = hemkatalog.",
@@ -428,7 +430,9 @@
     "autoRanOpenRule": "Öppna regeln i filterreglerna",
     "mcpOrigin": "Externt verktyg (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "externt verktyg (MCP)",
-    "mcpOriginHint": "Åtgärden begärdes inte av den interna chatten utan av ett externt verktyg via den lokala MCP-servern."
+    "mcpOriginHint": "Åtgärden begärdes inte av den interna chatten utan av ett externt verktyg via den lokala MCP-servern.",
+    "showOriginal": "Visa original",
+    "showFormatted": "Visa formaterat"
   },
   "confirmDialog": {
     "editableCommand": "Kommando — redigerbart",
@@ -614,6 +618,10 @@
     "SSH_CHANNEL_ERROR": "Kanalfel",
     "SSH_SHELL_UNAVAILABLE": "Servern erbjuder inget interaktivt skal för den här inloggningen.",
     "SSH_EXEC_UNAVAILABLE": "Servern tillåter inte att köra kommandon för den här inloggningen.",
+    "SERVER_NO_USABLE_CHANNEL": "Servern erbjuder varken skal, kommandokörning eller filöverföring för den här inloggningen.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP är inte tillgängligt på den här servern, som är inställd på ”Endast filöverföring”. Stäng av inställningen i serverinställningarna för att använda terminalen.",
+    "ACTION_EXEC_MISSING": "Den här servern tillåter inte körning av kommandon. AI:ns kommando kördes inte.",
+    "ACTION_SFTP_MISSING": "Den här servern erbjuder ingen filåtkomst (SFTP). AI:ns filåtgärd utfördes inte.",
     "SSH_TIMEOUT": "Servern svarar inte. Kontrollera adress, port och brandvägg och anslut sedan igen.",
     "SSH_JUMP_HOST_CYCLE": "Cirkulär hoppvärdskedja upptäcktes",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Det gick inte att lösa upp inloggningsuppgifterna",
@@ -719,6 +727,7 @@
     "CHAT_SESSION_NOT_FOUND": "Den här sparade chatten finns inte längre. Välj Försök igen för att ansluta som vanligt utan att återuppta den.",
     "SESSION_NOT_FOUND": "Den här sessionen är inte längre öppen. Öppna den igen från serverlistan.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mapp med det här namnet finns redan",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen är större än den rapporterade storleken (t.ex. en specialfil under /proc); säkerhetskopian avbröts och filen ändrades inte",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nyckelfilen hittades inte på den här enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritm är gemensam med servern. Dess SSH-programvara är för gammal eller för sträng. Uppdatera den eller aktivera moderna algoritmer."
   },
@@ -1384,7 +1393,33 @@
     "injectionChecking": "Kontrollerar utdata …",
     "injectionSuspected": "Varning: den här utdatan ser ut som ett försök att injicera instruktioner.",
     "injectionSuspectedReason": "Skäl från den kontrollerande AI:n: {{reason}}",
-    "injectionConfirmReason": "Skäl: {{reason}}"
+    "injectionConfirmReason": "Skäl: {{reason}}",
+    "providerText": {
+      "showMore": "Visa mer",
+      "showLess": "Visa mindre"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Verktyg",
+        "plan": "Plan",
+        "thought": "Tanke",
+        "notice": "Meddelande"
+      },
+      "status": {
+        "pending": "Väntar",
+        "running": "Pågår",
+        "completed": "Klart",
+        "failed": "Misslyckades"
+      },
+      "showDetail": "Visa detaljer",
+      "hideDetail": "Dölj detaljer"
+    },
+    "providerConfirmation": {
+      "heading": "Fråga från AI-leverantören",
+      "notRun": "Det här svaret kör inget på servern.",
+      "chosen": "Du valde: {{label}}",
+      "cancelled": "Avbruten"
+    }
   },
   "notes": {
     "largeNoteHint": "Anteckningen är mycket stor och kan förkortas i AI-kontexten under långa sessioner. Den sparade anteckningen förblir komplett.",
@@ -1420,6 +1455,14 @@
     "splitHandle": "Panelavdelare",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Inget skal tillgängligt",
+      "text": "Den här servern tillåter bara filöverföring. Hantera filer i filläsaren."
+    },
+    "noSftp": {
+      "title": "Filöverföring är inte tillgänglig",
+      "text": "Den här servern erbjuder ingen SFTP-åtkomst. Använd terminalen för att arbeta med filer."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessionsdelar",
     "moreActions": "Fler åtgärder",

@@ -8,6 +8,8 @@ import { useTranslation } from "react-i18next";
 import { type LiveOutput } from "../../lib/liveOutput";
 import { type ComposerAttachment } from "../../extensions/registry";
 import type { ActionUserDecision, DocumentFormat, InjectionCheckState } from "../../api/types";
+import { ProviderActivityCard } from "./ProviderActivityCard";
+import { ProviderConfirmationCard } from "./ProviderConfirmationCard";
 import { DocumentCard } from "./DocumentCard";
 import { WebActivityCard } from "../WebActivityCard";
 import { InjectionCheckStatus } from "../InjectionCheckStatus";
@@ -27,6 +29,8 @@ export const ChatItemView = memo(function ChatItemView({
   retryDisabled = false,
   questionState,
   onQuestionAnswer,
+  onProviderAnswer,
+  focusComposer,
   serverId,
   sessionId,
 }: {
@@ -49,6 +53,10 @@ export const ChatItemView = memo(function ChatItemView({
   /** Derived lock state / answer handler of a question card. */
   questionState?: QuestionState;
   onQuestionAnswer?: (text: string) => void;
+  /** Answer to a provider question (issue #1641). */
+  onProviderAnswer?: (requestId: string, optionId: string) => void;
+  /** Focuses the composer; returns whether it took focus (provider card). */
+  focusComposer?: () => boolean;
   serverId: string;
   sessionId: string;
 }) {
@@ -63,6 +71,14 @@ export const ChatItemView = memo(function ChatItemView({
         onAnswer={onQuestionAnswer ?? (() => {})}
       />
     );
+  }
+  if (item.type === "providerActivity") {
+    return <ProviderActivityCard activity={item.activity} />;
+  }
+  if (item.type === "providerConfirmation") {
+    return <ProviderConfirmationCard item={item} onAnswer={onProviderAnswer ?? (() => {})}
+        focusComposer={focusComposer}
+      />;
   }
   if (item.type === "document") {
     return (

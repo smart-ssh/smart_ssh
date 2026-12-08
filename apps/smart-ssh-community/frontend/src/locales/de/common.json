@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Nur nötig, wenn die automatische Erkennung für den Dateibrowser mit erhöhten Rechten scheitert, z. B. /usr/lib/openssh/sftp-server. Leer lassen = automatisch.",
     "elevationAllowedLabel": "Erhöhte Rechte im Dateibrowser erlauben",
     "elevationAllowedHint": "Wenn aus, bietet der Dateibrowser für diesen Server keine erhöhten Rechte an.",
+    "fileTransferOnlyLabel": "Nur Dateiübertragung (kein Terminal)",
+    "fileTransferOnlyHint": "Überspringt das Terminal und die Befehlsprüfungen. Für Server, die nur SFTP erlauben.",
     "startDirectoryLabel": "Startverzeichnis (Terminal und Dateibrowser)",
     "startDirectoryPlaceholder": "Home-Verzeichnis",
     "startDirectoryHint": "Absoluter Pfad (/…) oder ein Pfad, der mit ~/ beginnt. Das Terminal wechselt mit einem sichtbaren cd dorthin, der Dateibrowser öffnet dort. KI-Befehle laufen immer im Home-Verzeichnis. Leer lassen = Home-Verzeichnis.",
@@ -428,7 +430,9 @@
     "autoRanOpenRule": "Diese Regel in den Filterregeln öffnen",
     "mcpOrigin": "Externes Tool (MCP): „{{name}}“",
     "mcpOriginGeneric": "externes Tool (MCP)",
-    "mcpOriginHint": "Diese Aktion wurde nicht vom internen Chat, sondern über den lokalen MCP-Server von einem externen Tool angefragt."
+    "mcpOriginHint": "Diese Aktion wurde nicht vom internen Chat, sondern über den lokalen MCP-Server von einem externen Tool angefragt.",
+    "showOriginal": "Original anzeigen",
+    "showFormatted": "Formatiert anzeigen"
   },
   "confirmDialog": {
     "editableCommand": "Kommando — editierbar",
@@ -614,6 +618,10 @@
     "SSH_CHANNEL_ERROR": "Verbindungskanal-Fehler",
     "SSH_SHELL_UNAVAILABLE": "Der Server bietet für diese Anmeldung keine interaktive Shell an.",
     "SSH_EXEC_UNAVAILABLE": "Der Server erlaubt für diese Anmeldung keine Befehlsausführung.",
+    "SERVER_NO_USABLE_CHANNEL": "Der Server bietet für diese Anmeldung weder eine Shell noch Befehlsausführung noch Dateiübertragung an.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP ist auf diesem Server nicht verfügbar, der auf „Nur Dateiübertragung“ steht. Schalte die Einstellung in den Servereinstellungen aus, um das Terminal zu nutzen.",
+    "ACTION_EXEC_MISSING": "Dieser Server erlaubt keine Befehlsausführung. Der Befehl der KI wurde nicht ausgeführt.",
+    "ACTION_SFTP_MISSING": "Dieser Server bietet keinen Dateizugriff (SFTP). Die Dateiaktion der KI wurde nicht ausgeführt.",
     "SSH_TIMEOUT": "Der Server antwortet nicht. Adresse, Port und Firewall prüfen und erneut verbinden.",
     "SSH_JUMP_HOST_CYCLE": "Zyklische Jump-Host-Kette erkannt",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Zugangsdaten konnten nicht aufgelöst werden",
@@ -719,6 +727,7 @@
     "CHAT_SESSION_NOT_FOUND": "Dieser gespeicherte Chat existiert nicht mehr. Wähle „Erneut versuchen“, um normal zu verbinden, ohne ihn fortzusetzen.",
     "SESSION_NOT_FOUND": "Diese Sitzung ist nicht mehr geöffnet. Öffne sie erneut über die Serverliste.",
     "SSH_SFTP_ALREADY_EXISTS": "Eine Datei oder ein Ordner mit diesem Namen existiert bereits",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Die Datei ist größer als ihre gemeldete Größe (z. B. eine Spezialdatei unter /proc); die Sicherung wurde abgebrochen, die Datei blieb unverändert",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Schlüsseldatei auf diesem Gerät nicht gefunden",
     "SSH_NO_COMMON_ALGORITHM": "Kein gemeinsamer SSH-Algorithmus mit dem Server. Dessen SSH-Software ist zu alt oder zu streng konfiguriert. Aktualisiere sie oder aktiviere moderne Algorithmen."
   },
@@ -1384,7 +1393,33 @@
     "injectionChecking": "Ausgabe wird geprüft …",
     "injectionSuspected": "Warnung: Diese Ausgabe sieht nach einem Versuch aus, Anweisungen einzuschleusen.",
     "injectionSuspectedReason": "Begründung der prüfenden KI: {{reason}}",
-    "injectionConfirmReason": "Grund: {{reason}}"
+    "injectionConfirmReason": "Grund: {{reason}}",
+    "providerText": {
+      "showMore": "Mehr anzeigen",
+      "showLess": "Weniger anzeigen"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Werkzeug",
+        "plan": "Plan",
+        "thought": "Gedanke",
+        "notice": "Hinweis"
+      },
+      "status": {
+        "pending": "Wartet",
+        "running": "Läuft",
+        "completed": "Fertig",
+        "failed": "Fehlgeschlagen"
+      },
+      "showDetail": "Details anzeigen",
+      "hideDetail": "Details ausblenden"
+    },
+    "providerConfirmation": {
+      "heading": "Frage des KI-Anbieters",
+      "notRun": "Diese Antwort führt nichts auf dem Server aus.",
+      "chosen": "Du hast gewählt: {{label}}",
+      "cancelled": "Abgebrochen"
+    }
   },
   "notes": {
     "largeNoteHint": "Diese Notiz ist sehr groß und kann bei langen Sitzungen für den KI-Kontext gekürzt werden. Die gespeicherte Notiz bleibt vollständig erhalten.",
@@ -1420,6 +1455,14 @@
     "splitHandle": "Bereichsaufteilung",
     "terminalTab": "Terminal",
     "filesTab": "Dateien",
+    "noShell": {
+      "title": "Keine Shell verfügbar",
+      "text": "Dieser Server erlaubt nur Dateiübertragung. Verwalte die Dateien im Dateibrowser."
+    },
+    "noSftp": {
+      "title": "Dateiübertragung nicht verfügbar",
+      "text": "Dieser Server bietet keinen SFTP-Zugang. Nutze das Terminal, um mit Dateien zu arbeiten."
+    },
     "aiTab": "KI",
     "paneTabs": "Sitzungsbereiche",
     "moreActions": "Weitere Aktionen",

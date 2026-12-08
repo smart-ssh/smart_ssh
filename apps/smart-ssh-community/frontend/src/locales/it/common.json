@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Necessario solo se il rilevamento automatico fallisce per il file browser con diritti elevati, ad es. /usr/lib/openssh/sftp-server. Vuoto = automatico.",
     "elevationAllowedLabel": "Consenti i diritti elevati nel file browser",
     "elevationAllowedHint": "Se disattivato, il file browser non offre diritti elevati per questo server.",
+    "fileTransferOnlyLabel": "Solo trasferimento file (nessun terminale)",
+    "fileTransferOnlyHint": "Salta il terminale e i controlli dei comandi. Per i server che consentono solo SFTP.",
     "startDirectoryLabel": "Directory iniziale (terminale e file browser)",
     "startDirectoryPlaceholder": "Directory home",
     "startDirectoryHint": "Percorso assoluto (/…) o un percorso che inizia con ~/. Il terminale vi passa con un cd visibile, il file browser si apre lì. I comandi dell'IA vengono sempre eseguiti nella directory home. Vuoto = directory home.",
@@ -429,7 +431,9 @@
     "autoRanOpenRule": "Apri questa regola nelle regole di filtro",
     "mcpOrigin": "Strumento esterno (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "strumento esterno (MCP)",
-    "mcpOriginHint": "Questa azione non è stata richiesta dalla chat interna, ma da uno strumento esterno tramite il server MCP locale."
+    "mcpOriginHint": "Questa azione non è stata richiesta dalla chat interna, ma da uno strumento esterno tramite il server MCP locale.",
+    "showOriginal": "Mostra originale",
+    "showFormatted": "Mostra formattato"
   },
   "confirmDialog": {
     "editableCommand": "Comando — modificabile",
@@ -616,6 +620,10 @@
     "SSH_CHANNEL_ERROR": "Errore del canale",
     "SSH_SHELL_UNAVAILABLE": "Il server non offre una shell interattiva per questo accesso.",
     "SSH_EXEC_UNAVAILABLE": "Il server non consente di eseguire comandi con questo accesso.",
+    "SERVER_NO_USABLE_CHANNEL": "Il server non offre per questo accesso né una shell, né l'esecuzione di comandi, né il trasferimento di file.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP non è disponibile su questo server, impostato su «Solo trasferimento file». Disattiva l’opzione nelle impostazioni del server per usare il terminale.",
+    "ACTION_EXEC_MISSING": "Questo server non consente di eseguire comandi. Il comando dell'IA non è stato eseguito.",
+    "ACTION_SFTP_MISSING": "Questo server non offre accesso ai file (SFTP). L'azione sui file dell'IA non è stata eseguita.",
     "SSH_TIMEOUT": "Il server non risponde. Verifichi indirizzo, porta e firewall, poi si connetta di nuovo.",
     "SSH_JUMP_HOST_CYCLE": "Rilevata catena ciclica di jump host",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Risoluzione delle credenziali non riuscita",
@@ -721,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "Questa chat salvata non esiste più. Scegli Riprova per connetterti normalmente senza riprenderla.",
     "SESSION_NOT_FOUND": "Questa sessione non è più aperta. Riaprila dall’elenco dei server.",
     "SSH_SFTP_ALREADY_EXISTS": "Esiste già un file o una cartella con questo nome",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Il file è più grande della dimensione dichiarata (ad es. un file speciale in /proc); il backup è stato interrotto e il file non è stato modificato",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni."
   },
@@ -1396,7 +1405,33 @@
     "injectionChecking": "Controllo dell’output in corso …",
     "injectionSuspected": "Attenzione: questo output sembra un tentativo di inserire istruzioni.",
     "injectionSuspectedReason": "Motivo indicato dall’IA di controllo: {{reason}}",
-    "injectionConfirmReason": "Motivo: {{reason}}"
+    "injectionConfirmReason": "Motivo: {{reason}}",
+    "providerText": {
+      "showMore": "Mostra di più",
+      "showLess": "Mostra meno"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Strumento",
+        "plan": "Piano",
+        "thought": "Pensiero",
+        "notice": "Avviso"
+      },
+      "status": {
+        "pending": "In attesa",
+        "running": "In corso",
+        "completed": "Fatto",
+        "failed": "Non riuscito"
+      },
+      "showDetail": "Mostra dettagli",
+      "hideDetail": "Nascondi dettagli"
+    },
+    "providerConfirmation": {
+      "heading": "Domanda del provider IA",
+      "notRun": "Questa risposta non esegue nulla sul server.",
+      "chosen": "Hai scelto: {{label}}",
+      "cancelled": "Annullato"
+    }
   },
   "notes": {
     "largeNoteHint": "Questa nota è molto grande e potrebbe essere abbreviata per il contesto dell'IA nelle sessioni lunghe. La nota salvata resta completa.",
@@ -1432,6 +1467,14 @@
     "splitHandle": "Divisore del pannello",
     "terminalTab": "Terminale",
     "filesTab": "File",
+    "noShell": {
+      "title": "Nessuna shell disponibile",
+      "text": "Questo server consente solo il trasferimento di file. Gestisci i file nel browser file."
+    },
+    "noSftp": {
+      "title": "Trasferimento file non disponibile",
+      "text": "Questo server non offre accesso SFTP. Usa il terminale per lavorare con i file."
+    },
     "aiTab": "IA",
     "paneTabs": "Aree della sessione",
     "moreActions": "Altre azioni",

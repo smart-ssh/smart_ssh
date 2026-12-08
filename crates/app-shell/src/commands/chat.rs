@@ -9,11 +9,11 @@ use ssh_manager_core::profiles::ProfileStore;
 
 use crate::event_emitter::TauriEventEmitter;
 use app_logic::confirmation::ConfirmationRegistry;
-use app_logic::dto::{ActionUserDecision, SessionSummaryDto};
+use app_logic::dto::{ActionUserDecision, SessionCapabilitiesDto, SessionSummaryDto};
 use app_logic::error::{CommandError, CommandResult};
 use app_logic::events::{emit_chat_queued_messages_sent, EventEmitter};
 use app_logic::orchestration::run_chat_turn;
-use app_logic::session::Session;
+use app_logic::session::{Session, SessionCapabilities};
 use app_logic::state::{ActionId, AppState, SessionId};
 
 use super::connect::build_session_system_context;
@@ -387,6 +387,14 @@ async fn send_turn_impl<R: tauri::Runtime>(
         } else {
             notes_present
         };
+        // Issue #1667: the capability section follows the live capabilities.
+        let capabilities = session.capabilities();
+        updated_system_context_parts.base.push_str(
+            &app_logic::system_prompt::capabilities_section(
+                updated_system_context_parts.language,
+                capabilities,
+            ),
+        );
         // Spec 0039, Abschnitt 5: der System-Prompt wird bei JEDER
         // Nutzer-Nachricht neu gebaut — enthält er gefencte Notizen (auch
         // wenn er das schon in einer früheren Nachricht tat), muss das Flag
@@ -406,8 +414,9 @@ async fn send_turn_impl<R: tauri::Runtime>(
             // Issue #323: ein Wechsel der UI-Sprache gilt ab der nächsten
             // Nachricht auch für die `suggest_command`-Beschreibung — sonst
             // stünde der englische Prompt neben der deutschen Beschreibung.
-            ctx.available_actions = app_logic::system_prompt::session_action_schemas(
+            ctx.available_actions = app_logic::system_prompt::available_action_schemas(
                 updated_system_context_parts.language,
+                capabilities,
             );
         }
         *session.ai.system_context_parts.lock().await = updated_system_context_parts;
@@ -582,6 +591,32 @@ pub async fn stop_auto_continuation(
     Ok(())
 }
 
+/// Issue #1639: the user's answer to a question the AI provider asked during
+/// its answer (`chat-provider-confirmation`). The chosen option goes back to
+/// the provider; nothing is executed by it. An unknown request or option is
+/// ignored (already settled, stale view) and is no error.
+#[tauri::command]
+pub async fn answer_provider_confirmation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: SessionId,
+    request_id: String,
+    option_id: String,
+) -> CommandResult<()> {
+    let session = app_logic::session::require_session(&state.sessions, session_id)?;
+    if session.answer_provider_confirmation(&request_id, &option_id)
+        == app_logic::provider_confirmation::ProviderAnswerResult::Resolved
+    {
+        app_logic::provider_events::emit_chat_provider_confirmation_settled(
+            &TauriEventEmitter(app),
+            session_id,
+            &request_id,
+            Some(option_id),
+        );
+    }
+    Ok(())
+}
+
 /// Issue #356: "Stop" link of the header while automatic reconnect attempts
 /// run.
 #[tauri::command]
@@ -731,6 +766,17 @@ pub async fn disconnect(app: AppHandle, session_id: SessionId) -> CommandResult<
 
 // --- Spec 0017: Multi-Tab-Sessions -----------------------------------------
 
+/// Issue #1666: what the server of this session offers (shell, command
+/// execution, SFTP); changes arrive as `session-capabilities-changed`.
+#[tauri::command]
+pub async fn session_capabilities(
+    state: State<'_, AppState>,
+    session_id: SessionId,
+) -> CommandResult<SessionCapabilitiesDto> {
+    let session = app_logic::session::require_session(&state.sessions, session_id)?;
+    Ok(session.capabilities().into())
+}
+
 /// Spec 0017, Abschnitt 2: maßgebliche Quelle dafür, welche Sessions
 /// tatsächlich offen sind — dient dem Wiederherstellen der Tab-Leiste beim
 /// Frontend-Neuladen (Dev-Modus/Hot-Reload), statt von einem leeren
@@ -751,14 +797,17 @@ pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<Sess
             .await
             .map(|s| s.name)
             .unwrap_or_else(|_| "Unbekannter Server".to_string());
-        let chat_session_id = match state.sessions.get(entry.session_id) {
-            Some(session) => session
-                .persistence
-                .chat_session_id
-                .lock()
-                .await
-                .map(|id| id.to_string()),
-            None => None,
+        let (chat_session_id, capabilities) = match state.sessions.get(entry.session_id) {
+            Some(session) => (
+                session
+                    .persistence
+                    .chat_session_id
+                    .lock()
+                    .await
+                    .map(|id| id.to_string()),
+                session.capabilities(),
+            ),
+            None => (None, SessionCapabilities::ASSUMED),
         };
         result.push(SessionSummaryDto {
             chat_session_id,
@@ -767,6 +816,7 @@ pub async fn list_sessions(state: State<'_, AppState>) -> CommandResult<Vec<Sess
             server_name,
             status: entry.status,
             has_pending_action: entry.has_pending_action,
+            capabilities: capabilities.into(),
             mcp: state.mcp.sessions.info(entry.session_id).map(|info| {
                 app_logic::dto::McpSessionDto {
                     client_name: info.client_name,
