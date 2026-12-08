@@ -23,7 +23,7 @@ use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
 pub(super) use self::activity_funnel::emit_activity_event;
-use super::action_exec::handle_action_proposed;
+use super::action_exec::{handle_action_proposed, NoApprovalObserver};
 use super::notes::handle_document_generated;
 
 mod activity_funnel;
@@ -37,6 +37,10 @@ mod test_events;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_compaction;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_summary_fence;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
@@ -845,6 +849,7 @@ async fn run_one_round(
                     session_id,
                     action,
                     emitter,
+                    &NoApprovalObserver,
                     profile_store,
                     action_confirmations,
                     ActionOrigin::Internal,

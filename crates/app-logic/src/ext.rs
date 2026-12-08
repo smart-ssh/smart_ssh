@@ -64,6 +64,11 @@ pub use crate::ai_provider_kind::{
     AiProviderKindTestFuture, AiProviderKindTestOutcome,
 };
 
+// --- Secrets -------------------------------------------------------------
+// The type of `AiProviderBuildInput::credential`; a kind reads its key with
+// `ExposeSecret` without declaring its own `secrecy` dependency.
+pub use secrecy::{ExposeSecret, SecretString};
+
 // --- Backup / snapshot ---------------------------------------------------
 pub use crate::backup::{
     apply_changes, apply_changes_expecting, open_backup, start_import_snapshot, BackupKey,
@@ -103,10 +108,10 @@ pub fn file_host_keys(state: &AppState) -> &FileHostKeyStore {
     state.file_host_keys.as_ref()
 }
 
-/// Ids of the servers that have at least one open session, each once,
-/// sorted by id.
+/// Ids of the servers that have at least one open session or a connection
+/// waiting on a host-key decision, each once, sorted by id.
 pub fn open_session_server_ids(state: &AppState) -> Vec<ServerId> {
-    server_ids_of(&state.sessions)
+    state.sessions.server_ids()
 }
 
 /// Rebuilds the redactor of every server that has an open session (and of
@@ -132,17 +137,6 @@ pub async fn redact_for_server(state: &AppState, server_id: ServerId, text: &str
         text,
     )
     .await
-}
-
-pub(crate) fn server_ids_of(sessions: &crate::session::SessionManager) -> Vec<ServerId> {
-    let mut ids: Vec<ServerId> = sessions
-        .snapshot()
-        .into_iter()
-        .map(|e| e.server_id)
-        .collect();
-    ids.sort_by_key(|id| id.0);
-    ids.dedup();
-    ids
 }
 
 /// Test doubles, for tests of extension crates.

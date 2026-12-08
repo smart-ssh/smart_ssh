@@ -30,7 +30,10 @@ pub(super) async fn handle_activity(
     activity: ProviderActivity,
 ) {
     let Some(activity) = activity.sanitized(session.redactor.as_ref()) else {
-        tracing::warn!("provider activity dropped: empty, over-long or redacted id");
+        tracing::warn!(
+            "provider activity dropped: id is empty, over-long, contains a control \
+         character or is changed by the redactor"
+        );
         return;
     };
     emit_chat_provider_activity(emitter, session_id, ProviderActivityDto::from(&activity));
@@ -100,7 +103,7 @@ pub(super) fn handle_confirmation(
         tracing::warn!("provider confirmation ignored: request id is already open");
         return;
     }
-    if !request.is_well_formed() {
+    if !request.is_well_formed(session.redactor.as_ref()) {
         tracing::warn!("provider confirmation refused: malformed request");
         session.refuse_provider_confirmation(&request);
         return;

@@ -432,6 +432,7 @@ async fn test_mcp_origin_downgrades_autoexec_to_confirm_despite_allow_rule() {
             command: "ls -la".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Mcp {
@@ -1128,6 +1129,7 @@ async fn test_uses_stored_sudo_password_downgrades_autoexec_to_confirm() {
             command: "sudo ls -la".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,

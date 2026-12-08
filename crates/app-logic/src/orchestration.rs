@@ -106,8 +106,8 @@ pub(crate) use chat_turn::{
 };
 
 // `app-shell::mcp_backend` ruft dies direkt auf.
-pub use action_exec::handle_mcp_action_proposed;
 pub(crate) use action_exec::state_independent_escalation_code;
+pub use action_exec::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};
 pub(crate) use outgoing::outgoing_scope;
 
 pub use notes::{

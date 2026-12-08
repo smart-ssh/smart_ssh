@@ -115,16 +115,20 @@ impl crate::session::Session {
     }
 
     /// Resolves a request that is never shown (malformed, side call without a
-    /// chat) as cancelled. Not for a reused open id: that outcome belongs to
-    /// the open request.
+    /// chat) as cancelled. An id that is open in the chat turn gets no outcome
+    /// here (logged and ignored): the open request's answer is the one
+    /// outcome for that id.
     pub(crate) fn refuse_provider_confirmation(
         &self,
         request: &ssh_manager_core::ai::ProviderConfirmation,
     ) {
-        self.ai.provider.resolve_confirmation(
-            &request.request_id,
-            ssh_manager_core::ai::ConfirmationOutcome::Cancelled,
-        );
+        if !self
+            .ai
+            .provider_confirmations
+            .refuse_unless_open(&*self.ai.provider, &request.request_id)
+        {
+            tracing::warn!("provider confirmation ignored: request id is already open");
+        }
     }
 
     /// Resolves every open provider confirmation as cancelled (turn stopped

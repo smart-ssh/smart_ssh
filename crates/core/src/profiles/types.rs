@@ -300,7 +300,7 @@ pub enum AiAction {
         path: String,
         /// Vollständiger neuer Inhalt, nicht nur ein Diff (analog zu
         /// `ProposeNoteUpdate::new_content`) — der Diff wird aus
-        /// `previousFileContent` + diesem Feld im Frontend berechnet (Spec
+        /// `previousFile` + diesem Feld im Frontend berechnet (Spec
         /// 0020, Abschnitt 4.2, Punkt 3).
         content: String,
     },
