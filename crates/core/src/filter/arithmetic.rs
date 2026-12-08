@@ -9,7 +9,7 @@
 //! a variable name, where a subscript is evaluated the same way. Each only
 //! asks for a confirmation, it never decides on its own.
 
-use super::prefix_words::prefix_words;
+use super::prefix_words::{prefix_words, PrefixWord};
 use super::shell_lexer::{lex, CommentMode, EVALUATING_EXPANSION};
 
 const ARITHMETIC_BUILTIN: &str =
@@ -148,10 +148,18 @@ fn evaluates_arguments(form: &str) -> bool {
     };
     let any_name_like = || (0..args.len()).any(name_like);
     let has = |option: &str| args.iter().any(|word| word.text == option);
+    // A word that expands (a variable, a brace or glob) can become any
+    // option at run time, so it counts as the option asked for. Options end
+    // at `--`.
     let option_with = |letter: char| {
-        args.iter().any(|word| {
-            word.text.starts_with('-') && !word.text.starts_with("--") && word.text.contains(letter)
-        })
+        args.iter()
+            .take_while(|word| word.expands || word.text != "--")
+            .any(|word| {
+                word.expands
+                    || (word.text.starts_with('-')
+                        && !word.text.starts_with("--")
+                        && word.text.contains(letter))
+            })
     };
     let any_expands = || args.iter().any(|word| word.expands);
     match program.text.as_str() {
@@ -167,15 +175,20 @@ fn evaluates_arguments(form: &str) -> bool {
         // `-W`, `-C` and `-F` take shell code (a word list that is expanded,
         // a command, a function).
         "compgen" | "complete" => option_with('W') || option_with('C') || option_with('F'),
-        "test" | "[" => (has("-v") || has("-R")) && any_name_like(),
+        "test" | "[" => {
+            ((has("-v") || has("-R")) && any_name_like()) || expanding_unary_operator(args)
+        }
         // Tracing expands `PS4` as a prompt string before each command.
         "set" => has("xtrace") || option_with('x') || any_expands(),
         "shopt" => has("xtrace") || any_expands(),
-        // bash uses the last `-v`; check every one before the format.
+        // bash uses the last `-v`; check every one before the format, and
+        // an expanding word up to the format may be a `-v` itself.
         "printf" => {
             let mut i = 0;
-            while let Some(option) = args.get(i).map(|word| word.text.as_str()) {
+            while let Some(word) = args.get(i) {
+                let option = word.text.as_str();
                 match option {
+                    _ if word.expands => return true,
                     "-v" if name_like(i + 1) => return true,
                     "-v" => i += 2,
                     _ if option.starts_with("-v") && name_like(i) => return true,
@@ -187,4 +200,25 @@ fn evaluates_arguments(form: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// Binary operators of `test`/`[`: a word before one of them is its left
+/// operand, not a unary operator.
+const TEST_BINARY_OPERATORS: &[&str] = &[
+    "=", "==", "!=", "<", ">", "=~", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-nt", "-ot", "-ef",
+    "-a", "-o",
+];
+
+/// Whether an expanding word of `test`/`[` stands where `-v`/`-R` would take
+/// the next word as a variable name: followed by a word that is not a binary
+/// operator (the closing `]` does not count).
+fn expanding_unary_operator(args: &[PrefixWord]) -> bool {
+    let args = match args.split_last() {
+        Some((last, rest)) if last.text == "]" && !last.expands => rest,
+        _ => args,
+    };
+    args.windows(2).any(|pair| {
+        pair[0].expands
+            && !(TEST_BINARY_OPERATORS.contains(&pair[1].text.as_str()) && !pair[1].expands)
+    })
 }

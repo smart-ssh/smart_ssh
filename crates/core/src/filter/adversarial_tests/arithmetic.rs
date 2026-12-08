@@ -204,6 +204,23 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         "complete -W 'a b' cmd",
         "complete -C 'true' cmd",
         "complete -F f cmd",
+        // An option word that only becomes one at run time.
+        "printf \"$o\" 'a[x]' %s 1",
+        "printf {-v,} 'a[x]' %s 1",
+        "printf -v v \"$o\" 'a[x]' %s 1",
+        "printf -v v {-v,} 'a[x]' %s 1",
+        "wait \"$o\" 'a[x]'",
+        "wait {-p,} 'a[x]'",
+        "test \"$o\" 'a[x]'",
+        "[ {-v,} 'a[x]' ]",
+        "[ -n x -a \"$o\" 'a[x]' ]",
+        "compgen \"$o\" q",
+        "compgen {-W,} q",
+        "complete \"$o\" cmd",
+        // A glob operand can expand to a name with a subscript.
+        "unset v*",
+        "read -r v?",
+        "read -a x[ab]",
     ] {
         assert_never_autoexec(cmd).await;
         assert_confirm_parse_ambiguous(allow_printf_and_echo(), cmd).await;
@@ -221,6 +238,10 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         "wait -n",
         "compgen -A file q",
         "complete -o default cmd",
+        "test -f \"$f\"",
+        "test \"$a\" = \"$b\"",
+        "test -z \"$a\" -o -n \"$b\"",
+        "test \"$x\"",
     ] {
         assert_benign_autoexec(cmd).await;
         assert_benign_autoexec(&format!("watch {}", shell_words::quote(cmd))).await;

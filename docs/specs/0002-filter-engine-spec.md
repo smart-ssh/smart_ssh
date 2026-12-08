@@ -202,7 +202,10 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `BASHPID`); eine Zuweisung an einen solchen Namen oder an einen Namen mit
    Index, auch als Wertliste `([i]=wert)`, ist ebenfalls mindestens
    `Confirm`, ebenso eine Umleitung, die ihren Dateideskriptor einem solchen
-   Namen zuweist (`{name[i]}<datei`). `printf` wird an jedem `-v` geprüft.
+   Namen zuweist (`{name[i]}<datei`). `printf` wird an jedem `-v` geprüft. Ein Wort, das erst zur Laufzeit
+   entsteht (Variable, Klammer- oder Glob-Expansion), zählt an der Stelle
+   einer Option als die gesuchte Option, bei `printf` jedes Wort bis zum
+   Format.
    `mapfile -C` sowie `compgen`/`complete` mit `-W`, `-C` oder `-F` führen
    ein Argument als Shell-Code aus und sind ebenfalls mindestens `Confirm`. Ebenso `set -x`,
    `set -o xtrace` und `shopt -o xtrace` (die Ablaufverfolgung wertet `PS4`
