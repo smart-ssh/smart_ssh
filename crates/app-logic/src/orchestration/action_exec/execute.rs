@@ -159,7 +159,7 @@ impl SudoMarkers {
 /// `command` is exactly one simple `sudo` call without its own password or
 /// prompt option (`ssh_manager_core::filter::is_plain_sudo_invocation`):
 ///
-/// `sudo -S -p '<prompt>' -v && printf '%s\n' '<done>' && sudo -n …; exit $?`
+/// `sudo -S -p '<prompt>' -v && printf '%s\n' '<done>' && sudo -n …; s=$?; sudo -k; exit $s`
 ///
 /// Only `sudo -v` runs before `<done>`, so a `<prompt>` before it is sudo's
 /// own. `<done>` goes to stdout without any redirection, so it reads the same
@@ -168,23 +168,43 @@ impl SudoMarkers {
 /// starts after `<done>` and runs with the
 /// credentials `-v` just cached, never with the password on its stdin. No
 /// `-k` on the `-v` step: it would keep `-v` from caching them. The trailing
-/// `exit $?` keeps the shell from replacing itself with the last `sudo`, so
-/// both `sudo` calls share the parent process their cached credentials are
-/// bound to without a terminal.
+/// `exit` keeps the shell from replacing itself with the last `sudo`, so
+/// all `sudo` calls share the parent process their cached credentials are
+/// bound to without a terminal; `sudo -k` then drops those credentials, so
+/// they do not outlive the command.
+///
+/// On a login shell that is not read as POSIX (`posix_shell` false, e.g.
+/// csh or tcsh), only a call without any character such a shell may read
+/// as syntax qualifies ([`ssh_manager_core::filter::is_plain_sudo_for_other_shells`]),
+/// and the tail is `; exit $?`: `s=$?` is no assignment in csh, so the
+/// credentials stay cached there until sudo's own timeout.
 pub(super) fn command_with_stdin_password_flag(
     command: &str,
     markers: &SudoMarkers,
+    posix_shell: bool,
 ) -> Option<String> {
-    if !ssh_manager_core::filter::is_plain_sudo_invocation(command) {
+    if !feeds_on_shell(command, posix_shell) {
         return None;
     }
     let rest = &command.trim_start()["sudo".len()..];
     let quote = ssh_manager_core::ssh::elevated::shell_single_quote;
+    let tail = if posix_shell {
+        "s=$?; sudo -k; exit $s"
+    } else {
+        "exit $?"
+    };
     Some(format!(
-        "sudo -S -p {} -v && printf '%s\\n' {} && sudo -n{rest}; exit $?",
+        "sudo -S -p {} -v && printf '%s\\n' {} && sudo -n{rest}; {tail}",
         quote(&markers.prompt),
         quote(&markers.done)
     ))
+}
+
+/// Whether the stored password may be fed to `command` on a session whose
+/// shell is (`posix_shell`) or is not read as POSIX.
+fn feeds_on_shell(command: &str, posix_shell: bool) -> bool {
+    ssh_manager_core::filter::is_plain_sudo_invocation(command)
+        && (posix_shell || ssh_manager_core::filter::is_plain_sudo_for_other_shells(command))
 }
 
 /// Spec 0018, Abschnitt 7 / Spec 0068, Teil 3: ob die Aktion das hinterlegte Sudo-Passwort nutzt bzw. nutzen KANN —
@@ -218,7 +238,13 @@ pub(super) fn feeds_stored_sudo_password(session: &Session, action: &AiAction) -
         && match action {
             AiAction::SuggestCommand { command } => {
                 session.is_root() != Some(true)
-                    && ssh_manager_core::filter::is_plain_sudo_invocation(command)
+                    && feeds_on_shell(
+                        command,
+                        session
+                            .safety
+                            .posix_shell
+                            .load(std::sync::atomic::Ordering::SeqCst),
+                    )
             }
             AiAction::WriteRemoteFile { .. } => true,
             _ => false,
@@ -328,6 +354,8 @@ pub(super) struct PreparedCommand {
     sudo_password: Option<std::sync::Arc<secrecy::SecretString>>,
     /// The markers in `effective_command`/`wire_effective_command`.
     markers: SudoMarkers,
+    /// Whether the session's shell is read as POSIX (Abschnitt 9).
+    posix_shell: bool,
 }
 
 impl PreparedCommand {
@@ -339,15 +367,16 @@ impl PreparedCommand {
         wire_command: Option<secrecy::SecretString>,
         sudo_password: Option<std::sync::Arc<secrecy::SecretString>>,
         markers: SudoMarkers,
+        posix_shell: bool,
     ) -> Self {
         use secrecy::ExposeSecret;
         let effective_command = sudo_password
             .as_ref()
-            .and_then(|_| command_with_stdin_password_flag(&command, &markers));
+            .and_then(|_| command_with_stdin_password_flag(&command, &markers, posix_shell));
         let wire_effective_command = match &wire_command {
-            Some(prepared) => effective_command
-                .as_ref()
-                .and_then(|_| command_with_stdin_password_flag(prepared.expose_secret(), &markers)),
+            Some(prepared) => effective_command.as_ref().and_then(|_| {
+                command_with_stdin_password_flag(prepared.expose_secret(), &markers, posix_shell)
+            }),
             None => effective_command.clone(),
         };
         let effective_command = effective_command.filter(|_| wire_effective_command.is_some());
@@ -358,6 +387,7 @@ impl PreparedCommand {
             wire_effective_command,
             sudo_password,
             markers,
+            posix_shell,
         }
     }
 
@@ -391,6 +421,9 @@ impl PreparedCommand {
 /// consumed.
 pub(super) struct SudoFeedFacts {
     starts_with_sudo: bool,
+    /// A plain `sudo` call that was not fed because the session's shell is
+    /// not read as POSIX and the call holds characters it may read as syntax.
+    refused_for_shell: bool,
     /// The markers, when the password was offered to the command.
     fed: Option<(String, String)>,
 }
@@ -399,6 +432,9 @@ impl SudoFeedFacts {
     pub(super) fn of(prepared: &PreparedCommand) -> Self {
         Self {
             starts_with_sudo: detect_elevation_prefix(&prepared.command) == Some("sudo"),
+            refused_for_shell: !prepared.posix_shell
+                && ssh_manager_core::filter::is_plain_sudo_invocation(&prepared.command)
+                && !ssh_manager_core::filter::is_plain_sudo_for_other_shells(&prepared.command),
             fed: prepared
                 .sudo_feed()
                 .map(|(markers, _)| (markers.prompt.clone(), markers.done.clone())),
@@ -426,6 +462,7 @@ pub(super) fn sudo_password_note(
         return None;
     }
     match &facts.fed {
+        None if facts.refused_for_shell => Some(SUDO_NOTE_OTHER_SHELL),
         None => Some(SUDO_NOTE_NOT_PLAIN),
         Some((prompt, done)) => {
             let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
@@ -436,6 +473,7 @@ pub(super) fn sudo_password_note(
 }
 
 pub(super) const SUDO_NOTE_NOT_PLAIN: &str = "smart-ssh: the stored sudo password is only handed to a command that is exactly one simple `sudo ...` call (no pipe, `;`, `&&`, `&`, redirection or substitution, and none of sudo's own -S, -A, -p or -n options). This command ran without it.";
+pub(super) const SUDO_NOTE_OTHER_SHELL: &str = "smart-ssh: the login shell of this server is not a POSIX shell, so the stored sudo password is only handed to a `sudo ...` call without any of & | ; \\ # ( ) $ < > !, a backtick or a line break after `sudo`, also inside quotes. This command ran without it.";
 pub(super) const SUDO_NOTE_NO_PROMPT: &str = "smart-ssh: sudo did not show its usual password prompt in time, so the stored sudo password was not sent. For a redirection or several steps as root, use one plain call such as `sudo sh -c '...'`, or the file-write tool.";
 
 impl SudoFeedFacts {
@@ -491,6 +529,10 @@ async fn prepare_command(
         wire_command,
         sudo_password,
         SudoMarkers::new(),
+        session
+            .safety
+            .posix_shell
+            .load(std::sync::atomic::Ordering::SeqCst),
     ))
 }
 

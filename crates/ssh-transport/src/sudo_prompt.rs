@@ -165,9 +165,11 @@ impl PasswordFeed {
         }
     }
 
-    /// The password line; the feed is used up.
-    pub(crate) fn into_line(mut self) -> Vec<u8> {
-        std::mem::take(&mut *self.line)
+    /// The password line for `Channel::data_bytes`; the feed is used up.
+    /// The buffer stays in its `Zeroizing` wrapper, so it is zeroed when the
+    /// channel drops the last reference after sending.
+    pub(crate) fn into_line(self) -> bytes::Bytes {
+        zeroized_bytes(self.line)
     }
 }
 
@@ -251,6 +253,12 @@ pub(crate) fn bridge(
     (ours, BridgeHandle(state))
 }
 
+/// `line` as `Bytes` that zero the buffer when the last reference is dropped
+/// (after the channel has sent it).
+pub(crate) fn zeroized_bytes(line: zeroize::Zeroizing<Vec<u8>>) -> bytes::Bytes {
+    bytes::Bytes::from_owner(line)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,7 +288,7 @@ mod tests {
         assert_eq!(f.step(&stderr(b"[lecture]\n")), FeedStep::Wait);
         assert_eq!(f.step(&stderr(b"smart-ssh-su")), FeedStep::Wait);
         assert_eq!(f.step(&stderr(b"do-abc:")), FeedStep::Write);
-        assert_eq!(f.into_line(), b"pw\n");
+        assert_eq!(&f.into_line()[..], b"pw\n");
     }
 
     #[test]

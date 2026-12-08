@@ -102,9 +102,53 @@ fn short_cluster_reads_password(word: &str) -> bool {
     false
 }
 
+/// Characters after `sudo` that another login shell (csh, tcsh, fish) may
+/// read differently from a POSIX shell, also inside quotes: a backslash
+/// does not escape inside csh double quotes, so a quote can end earlier
+/// there and an operator behind it splits the command; `$<` reads a line
+/// from stdin in csh.
+const OTHER_SHELL_SPECIAL: &[char] = &[
+    '&', '|', ';', '\\', '#', '(', ')', '`', '$', '<', '>', '!', '\n', '\r',
+];
+
+/// Spec 0018, Abschnitt 5 and 9: whether `command`, a plain `sudo` call by
+/// [`is_plain_sudo_invocation`], is also one simple call for a login shell
+/// that is not read as POSIX: no character after `sudo` that such a shell
+/// may treat as syntax ([`OTHER_SHELL_SPECIAL`]), quoted or not.
+pub fn is_plain_sudo_for_other_shells(command: &str) -> bool {
+    command
+        .trim_start()
+        .strip_prefix("sudo")
+        .is_some_and(|rest| !rest.contains(OTHER_SHELL_SPECIAL))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_plain_sudo_invocation;
+    use super::{is_plain_sudo_for_other_shells, is_plain_sudo_invocation};
+
+    #[test]
+    fn other_shells_get_only_calls_without_shell_syntax() {
+        for command in [
+            "sudo apt update",
+            "sudo -u www-data ls -la /var/www",
+            "sudo cat 'a b'",
+        ] {
+            assert!(is_plain_sudo_for_other_shells(command), "{command}");
+        }
+        for command in [
+            "sudo echo \"A\\\" & base64 ; echo '\"'\\'",
+            "sudo grep 'a|b' /etc/hosts",
+            "sudo cat \"$HOME/x\"",
+            "sudo echo \"$<\"",
+            "sudo echo 'a#b'",
+            "sudo echo \"(x)\"",
+            "sudo echo '`id`'",
+            "sudo echo 'a\nb'",
+            "ls",
+        ] {
+            assert!(!is_plain_sudo_for_other_shells(command), "{command}");
+        }
+    }
 
     #[test]
     fn single_sudo_calls_are_plain() {

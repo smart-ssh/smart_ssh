@@ -148,7 +148,7 @@ fn markers() -> SudoMarkers {
 }
 
 fn prepared(command: &str, password: Option<std::sync::Arc<SecretString>>) -> PreparedCommand {
-    PreparedCommand::new(command.to_string(), None, password, markers())
+    PreparedCommand::new(command.to_string(), None, password, markers(), true)
 }
 
 /// Spec 0018, Abschnitt 5: the stored sudo password is handed to the
@@ -159,7 +159,7 @@ fn test_sudo_password_is_handed_over_only_with_the_stdin_flag() {
     let with_sudo = prepared("sudo ls", secret("pw"));
     assert_eq!(
         with_sudo.wire_text(),
-        format!("sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; exit $?")
+        format!("sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; s=$?; sudo -k; exit $s")
     );
     let (feed_markers, password) = with_sudo.sudo_feed().expect("password handed over");
     assert_eq!(feed_markers.prompt, MARKER);
@@ -213,6 +213,7 @@ fn test_sudo_password_needs_the_shown_and_the_sent_command_to_qualify() {
         wire("sudo ls; cat"),
         secret("pw"),
         markers(),
+        true,
     );
     assert_eq!(chained_wire.wire_text(), "sudo ls; cat");
     assert!(chained_wire.sudo_feed().is_none());
@@ -223,6 +224,7 @@ fn test_sudo_password_needs_the_shown_and_the_sent_command_to_qualify() {
         wire("sudo ls"),
         secret("pw"),
         markers(),
+        true,
     );
     assert_eq!(plain_shown.wire_text(), "sudo ls");
     assert!(plain_shown.sudo_feed().is_none());
@@ -425,7 +427,7 @@ fn test_sudo_that_asked_or_passed_the_check_gets_no_note() {
 
 /// Spec 0018, Abschnitt 5: the done marker goes to stdout without any
 /// redirection (a `>&2` reads differently in csh), and the only shell
-/// operators are the two `&&` and the trailing `; exit $?`.
+/// operators are the two `&&` and the trailing `; s=$?; sudo -k; exit $s`.
 #[test]
 fn test_the_done_marker_is_printed_without_redirection() {
     let p = prepared("sudo -u www-data ls -la /var/www", secret("pw"));
@@ -441,7 +443,7 @@ fn test_the_done_marker_is_printed_without_redirection() {
         "{wire}"
     );
     assert_eq!(wire.matches("&&").count(), 2, "{wire}");
-    assert!(wire.ends_with("; exit $?"), "{wire}");
+    assert!(wire.ends_with("; s=$?; sudo -k; exit $s"), "{wire}");
 }
 
 /// Spec 0018, Abschnitt 5: the done marker line is taken out of stdout
@@ -462,13 +464,15 @@ fn test_the_done_marker_is_stripped_from_the_output() {
 
 /// Spec 0018, Abschnitt 9, with the shell check of the filter: on a session
 /// whose shell is not read as POSIX (zsh, tcsh, fish, unknown), a sudo
-/// command with a stored password still needs confirmation, and after it
-/// runs in the same form; the password goes only to the prompt marker.
+/// command with a stored password still needs confirmation. A call without
+/// characters such a shell may read as syntax runs in the same form, ending
+/// in `; exit $?` (`s=$?` is no assignment in csh); the password goes only to
+/// the prompt marker.
 #[tokio::test]
 async fn test_sudo_on_a_non_posix_shell_needs_confirmation_and_keeps_the_form() {
     let mut ran = output("ran\n");
     ran.stdout = format!("{DONE}\nran\n").into_bytes();
-    let transport = MockSshTransport::default().with_response(sudo_fed("sudo ls"), ran);
+    let transport = MockSshTransport::default().with_response(sudo_fed_other_shell("sudo ls"), ran);
     let (events, calls) =
         run_with_stored_password_on("sudo ls", transport, Some(false), CommandShell::Other).await;
 
@@ -478,5 +482,37 @@ async fn test_sudo_on_a_non_posix_shell_needs_confirmation_and_keeps_the_form() 
         .map(|(_, payload)| payload.clone())
         .expect("a proposal");
     assert!(proposed["decision"].get("Confirm").is_some(), "{proposed}");
-    assert_eq!(calls, vec![(sudo_fed("sudo ls"), b"hunter2\n".to_vec())]);
+    assert_eq!(proposed["usesStoredSudoPassword"], true, "{proposed}");
+    assert_eq!(
+        calls,
+        vec![(sudo_fed_other_shell("sudo ls"), b"hunter2\n".to_vec())]
+    );
+}
+
+/// Spec 0018, Abschnitt 9: csh reads a backslash inside double quotes
+/// literally, so a call that is one simple command for a POSIX shell can be
+/// a background chain there whose other part reads stdin. On a session whose
+/// shell is not read as POSIX, such a call runs unchanged without the
+/// password, the dialog does not announce it, and the result says why.
+#[tokio::test]
+async fn test_sudo_with_shell_syntax_on_a_non_posix_shell_gets_no_password() {
+    let command = "sudo echo \"A\\\" & base64 ; echo '\"'\\'";
+    assert!(ssh_manager_core::filter::is_plain_sudo_invocation(command));
+    let transport =
+        MockSshTransport::default().with_response(command, failed("sudo: a password is required"));
+    let (events, calls) =
+        run_with_stored_password_on(command, transport, Some(false), CommandShell::Other).await;
+
+    assert!(calls.is_empty(), "{calls:?}");
+    let proposed = events
+        .iter()
+        .find(|(name, _)| name == "chat-action-proposed")
+        .map(|(_, payload)| payload.clone())
+        .expect("a proposal");
+    assert_eq!(proposed["usesStoredSudoPassword"], false, "{proposed}");
+    let stderr = result_stderr(&events);
+    assert!(
+        stderr.ends_with(&format!("{SUDO_NOTE_OTHER_SHELL}\n")),
+        "{stderr}"
+    );
 }

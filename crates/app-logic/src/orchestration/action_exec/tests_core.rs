@@ -948,9 +948,9 @@ fn markers() -> SudoMarkers {
 #[test]
 fn test_command_with_stdin_password_flag_inserts_prompt_options() {
     assert_eq!(
-        command_with_stdin_password_flag("sudo systemctl restart nginx", &markers()),
+        command_with_stdin_password_flag("sudo systemctl restart nginx", &markers(), true),
         Some(
-            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n systemctl restart nginx; exit $?"
+            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit $s"
                 .to_string()
         )
     );
@@ -958,7 +958,10 @@ fn test_command_with_stdin_password_flag_inserts_prompt_options() {
 
 #[test]
 fn test_command_with_stdin_password_flag_none_for_non_elevated_command() {
-    assert_eq!(command_with_stdin_password_flag("ls -la", &markers()), None);
+    assert_eq!(
+        command_with_stdin_password_flag("ls -la", &markers(), true),
+        None
+    );
 }
 
 #[test]
@@ -966,17 +969,17 @@ fn test_command_with_stdin_password_flag_leaves_existing_dash_s_untouched() {
     // KI/Nutzer hat die Passworteingabe bereits selbst vorgesehen —
     // nicht gegensteuern (s. Doc-Kommentar). Only sudo's own options count.
     assert_eq!(
-        command_with_stdin_password_flag("sudo -S apt update", &markers()),
+        command_with_stdin_password_flag("sudo -S apt update", &markers(), true),
         None
     );
     assert_eq!(
-        command_with_stdin_password_flag("sudo -A apt update", &markers()),
+        command_with_stdin_password_flag("sudo -A apt update", &markers(), true),
         None
     );
     assert_eq!(
-        command_with_stdin_password_flag("sudo sort -S 1M f", &markers()),
+        command_with_stdin_password_flag("sudo sort -S 1M f", &markers(), true),
         Some(
-            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n sort -S 1M f; exit $?"
+            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n sort -S 1M f; s=$?; sudo -k; exit $s"
                 .to_string()
         )
     );

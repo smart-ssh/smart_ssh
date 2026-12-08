@@ -497,8 +497,9 @@ impl RusshTransport {
         ));
         line.extend_from_slice(secrecy::ExposeSecret::expose_secret(password).as_bytes());
         line.push(b'\n');
-        let sent = channel.data_bytes(std::mem::take(&mut *line)).await;
-        drop(line);
+        let sent = channel
+            .data_bytes(crate::sudo_prompt::zeroized_bytes(line))
+            .await;
         if let Err(e) = sent {
             let _ = channel.close().await;
             return Err(SudoPromptError::Failed(map_session_russh_error(e)));

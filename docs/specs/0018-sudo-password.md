@@ -63,7 +63,7 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    `root` (Prüfung `id -u` beim Verbinden), wird es umgeschrieben zu
 
    ```sh
-   sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' && sudo -n <Optionen und Kommando>; exit $?
+   sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' && sudo -n <Optionen und Kommando>; s=$?; sudo -k; exit $s
    ```
 
    Beide Marker sind zufällig und für jede Ausführung neu. Der erste Schritt
@@ -73,10 +73,16 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    danach läuft das eigentliche
    Kommando mit `sudo -n`, also mit den eben von `sudo -v` gespeicherten
    Anmeldedaten und ohne eigene Passwortabfrage. `-v` steht bewusst ohne
-   `-k`, sonst speichert es die Anmeldedaten nicht. Das abschließende
-   `exit $?` verhindert, dass die Shell sich durch das letzte `sudo`
-   ersetzt: Ohne Terminal bindet `sudo` die gespeicherten Anmeldedaten an
-   den Elternprozess, und beide `sudo`-Aufrufe brauchen denselben.
+   `-k`, sonst speichert es die Anmeldedaten nicht. Danach verwirft
+   `sudo -k` die gespeicherten Anmeldedaten, damit sie die Ausführung nicht
+   überdauern; `exit $s` gibt den Exit-Status des Kommandos zurück. Weil
+   nach dem zweiten `sudo` noch Befehle folgen, ersetzt die Shell sich
+   nicht durch dieses: Ohne Terminal bindet `sudo` die gespeicherten
+   Anmeldedaten an den Elternprozess, und alle `sudo`-Aufrufe brauchen
+   denselben. Auf einer Login-Shell, die die Sitzung nicht als POSIX-Shell
+   liest (Abschnitt 9), endet die Form stattdessen auf `; exit $?`, denn
+   `s=$?` ist in csh keine Zuweisung; dort bleiben die Anmeldedaten bis zum
+   Ablauf der `sudo`-eigenen Frist gespeichert.
 2. Das Passwort wird mit abschließendem Zeilenumbruch genau einmal über die
    Standardeingabe gesendet, und nur, wenn der Prompt-Marker auf der
    Fehlerausgabe erscheint, bevor irgendetwas auf der Standardausgabe kam.
@@ -194,15 +200,23 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   required“; das Passwort geht dabei trotzdem nur an `sudo -v`.
 - Ob ein Kommando ein einzelner einfacher `sudo`-Aufruf ist, liest die App
   nach POSIX-Regeln. Die umgeschriebene Form nutzt nur `&&`, einen
-  `printf`-Aufruf ohne Umleitung und `; exit $?`; sie ist für POSIX-artige
-  Login-Shells gedacht (sh, bash, dash, ksh, zsh). Eine Login-Shell, die
-  diese Form nicht versteht (z. B. fish, cmd), lässt das Kommando
-  scheitern. Liest die Sitzung ihre Shell nicht als POSIX-Shell (dazu
-  zählen dort auch zsh und tcsh), braucht jedes Kommando ohnehin eine
-  Bestätigung; ein `sudo`-Kommando mit gespeichertem Passwort läuft danach
-  in derselben Form, und das Passwort geht weiterhin nur an den
-  Prompt-Marker. Der Schutz hängt nur daran, dass `&&` den nächsten Schritt
-  erst nach dem vorigen startet: Dann läuft der Teil des Nutzers erst nach
-  dem Fertig-Marker auf der Standardausgabe.
+  `printf`-Aufruf ohne Umleitung, `;` und eine Zuweisung; sie ist für
+  POSIX-artige Login-Shells gedacht. Der Schutz hat zwei Voraussetzungen:
+  `&&` startet den nächsten Schritt erst nach dem vorigen, und die Shell
+  liest den Teil des Nutzers als genau einen einfachen Aufruf, sodass er
+  erst nach dem Fertig-Marker auf der Standardausgabe läuft und nichts
+  davon gleichzeitig mit `sudo -v` die Standardeingabe liest.
+- Liest die Sitzung ihre Shell nicht als POSIX-Shell (dazu zählen hier auch
+  zsh und tcsh), braucht jedes Kommando ohnehin eine Bestätigung. Die
+  zweite Voraussetzung gilt dort nicht sicher: csh liest z. B. einen
+  Backslash in doppelten Quotes nicht als Escape, ein Anführungszeichen
+  endet dann früher, und ein Operator dahinter macht aus dem Aufruf eine
+  Kette, die im Hintergrund läuft. Das Passwort geht dort deshalb nur an
+  einen `sudo`-Aufruf, in dem nach `sudo` keines der Zeichen
+  `& | ; \ # ( ) $ < > !`, kein Backtick und kein Zeilenumbruch vorkommt,
+  auch nicht in Quotes. Jedes andere `sudo`-Kommando läuft unverändert
+  ohne Passwort, und das Ergebnis eines fehlgeschlagenen Aufrufs nennt den
+  Grund. Eine Login-Shell, die die umgeschriebene Form gar nicht versteht
+  (z. B. fish, cmd), lässt das Kommando scheitern.
 - Das Sudo-Passwort hat kein Ablaufdatum und keine erneute Abfrage; es folgt
   damit dem Modell des Login-Passworts.

@@ -94,8 +94,11 @@ the proposed command or path text as is**, without redaction
   own `-S`, `-A`, `-p` or `-n`), and never when the login user is root. That
   command is rewritten so that `sudo -v` first checks the credentials with a
   random prompt marker, a second random marker follows on stdout without
-  any redirection, and only then the command runs with `sudo -n`. The
-  transport writes the password once, only if the prompt marker appears on
+  any redirection, and only then the command runs with `sudo -n`;
+  afterwards `sudo -k` drops the cached credentials. On a login shell the
+  session does not read as POSIX (such as csh or tcsh), only a call with
+  none of the characters such a shell may read as syntax after `sudo`, even
+  inside quotes, gets the password. The transport writes the password once, only if the prompt marker appears on
   stderr before anything on stdout, and closes stdin right after it; after
   the first stdout byte nothing is written in that run. So within a run the
   password reaches only sudo's own prompt, never the started program or
