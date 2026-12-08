@@ -16,7 +16,7 @@ pub(crate) use injection::{
     announce_second_opinion_setup_failure, check_for_injected_instructions, INJECTION_REASON_MARKER,
 };
 pub(crate) use propose::handle_action_proposed;
-pub use propose::handle_mcp_action_proposed;
+pub use propose::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};
 pub(crate) use risk::state_independent_escalation_code;
 
 // Sibling items reach each other (and the test modules) through this module.

@@ -36,6 +36,7 @@ fn ctx_for<'a>(
         session,
         session_id: Uuid::new_v4(),
         emitter,
+        approvals: &NoApprovalObserver,
         profile_store: empty_store(),
         action_confirmations: registry,
         origin,
