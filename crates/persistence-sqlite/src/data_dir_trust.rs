@@ -13,6 +13,9 @@
 
 use std::path::Path;
 
+#[cfg(unix)]
+mod acl;
+
 /// Result of a successful data directory check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct DirTrust {
@@ -181,6 +184,11 @@ pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<std::path::Path
             platform_admin_gids(),
         )
         .map_err(|why| format!("the parent directory {} of {what} {why}", dir.display()))?;
+        // A sticky directory is accepted by mode regardless of who may write.
+        if !sticky(meta.mode()) {
+            acl::check_path_acl(dir, &format!("the parent directory {}", dir.display()))
+                .map_err(|why| format!("{why} (on the way to {what})"))?;
+        }
     }
     Ok(resolved)
 }
@@ -304,6 +312,7 @@ pub(crate) fn read_pointer_file(path: &Path) -> Result<Option<String>, String> {
             return Err(REASON_POINTER_FILE_MODIFIABLE.to_owned());
         }
         pointer_file_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)?;
+        acl::check_file_acl(&file, "the pointer file")?;
     }
     #[cfg(windows)]
     windows_dacl::check_opened_pointer_file(&file)?;
@@ -327,6 +336,10 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
             std::fs::symlink_metadata(&resolved).map_err(|e| format!("cannot read it: {e}"))?;
         let trust =
             data_dir_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)?;
+        acl::check_path_acl(
+            &resolved,
+            &format!("the data directory {}", resolved.display()),
+        )?;
         Ok((resolved, trust))
     }
     #[cfg(windows)]

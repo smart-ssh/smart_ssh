@@ -1,0 +1,141 @@
+//! POSIX ACL check for the data directory chain (Linux only, issue #1805).
+//!
+//! Owner and mode bits do not show a POSIX ACL that grants another user write
+//! access (`setfacl -m u:other:rwx`). The access ACL is read from the
+//! `system.posix_acl_access` extended attribute; a named user or group entry
+//! with effective write permission is refused. Only additional refusals: an
+//! object without that attribute, or on a filesystem without extended
+//! attributes, is judged by owner and mode alone, as before. Any other read
+//! failure, and an attribute that cannot be parsed, refuses (fail closed).
+//! macOS extended ACLs are not evaluated.
+
+#[cfg(target_os = "linux")]
+use std::path::Path;
+
+/// Suffix of the refusal reason; the caller prepends the folder or file.
+#[cfg(target_os = "linux")]
+pub(crate) const REASON_ACL_WRITE: &str =
+    "has an ACL entry that lets another user modify it (ACL not allowed)";
+
+#[cfg(target_os = "linux")]
+const XATTR_NAME: &std::ffi::CStr = c"system.posix_acl_access";
+#[cfg(target_os = "linux")]
+const ACL_VERSION: u32 = 2;
+#[cfg(target_os = "linux")]
+const ACL_USER: u16 = 0x02;
+#[cfg(target_os = "linux")]
+const ACL_GROUP: u16 = 0x08;
+#[cfg(target_os = "linux")]
+const ACL_MASK: u16 = 0x10;
+#[cfg(target_os = "linux")]
+const ACL_WRITE: u16 = 0x02;
+
+/// Pure rule for the value of `system.posix_acl_access`: a named user or
+/// group entry whose permissions include write, and that the mask (if any)
+/// does not cut back, is refused. Read-only named entries are accepted. A
+/// value that is truncated or has an unknown version is refused.
+#[cfg(target_os = "linux")]
+pub(crate) fn acl_verdict(value: &[u8]) -> Result<(), &'static str> {
+    const MALFORMED: &str = "has an ACL that cannot be read (ACL not allowed)";
+    let (header, entries) = value.split_at_checked(4).ok_or(MALFORMED)?;
+    let version = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
+    if version != ACL_VERSION || entries.len() % 8 != 0 {
+        return Err(MALFORMED);
+    }
+    let parsed: Vec<(u16, u16)> = entries
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|e| {
+            (
+                u16::from_le_bytes([e[0], e[1]]),
+                u16::from_le_bytes([e[2], e[3]]),
+            )
+        })
+        .collect();
+    let mask = parsed
+        .iter()
+        .find(|(tag, _)| *tag == ACL_MASK)
+        .map(|(_, perm)| *perm);
+    let mask_allows_write = mask.is_none_or(|m| m & ACL_WRITE != 0);
+    let named_writer = parsed
+        .iter()
+        .any(|(tag, perm)| matches!(*tag, ACL_USER | ACL_GROUP) && perm & ACL_WRITE != 0);
+    if named_writer && mask_allows_write {
+        return Err(REASON_ACL_WRITE);
+    }
+    Ok(())
+}
+
+/// Reads the access ACL attribute through `read` (a `getxattr` flavour that
+/// fills the buffer and returns its length or -1). `Ok(None)`: no ACL, or no
+/// extended attribute support.
+#[cfg(target_os = "linux")]
+fn read_acl(
+    what: &str,
+    read: impl Fn(*mut libc::c_void, usize) -> isize,
+) -> Result<Option<Vec<u8>>, String> {
+    let mut buf = vec![0u8; 256];
+    loop {
+        let n = read(buf.as_mut_ptr().cast(), buf.len());
+        if n >= 0 {
+            buf.truncate(n as usize);
+            return Ok(Some(buf));
+        }
+        let err = std::io::Error::last_os_error();
+        match err.raw_os_error() {
+            Some(libc::ENODATA | libc::ENOTSUP) => return Ok(None),
+            Some(libc::ERANGE) if buf.len() < (1 << 20) => buf.resize(buf.len() * 8, 0),
+            _ => return Err(format!("cannot read the ACL of {what}: {err}")),
+        }
+    }
+}
+
+/// Refuses `path` (a link is not followed) when it carries an ACL that grants
+/// another user write access. `what` names it in the reason.
+#[cfg(target_os = "linux")]
+pub(crate) fn check_path_acl(path: &Path, what: &str) -> Result<(), String> {
+    use std::os::unix::ffi::OsStrExt;
+    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| format!("cannot read the ACL of {what}: path contains a NUL byte"))?;
+    // SAFETY: `c_path` and `XATTR_NAME` are NUL-terminated and outlive the
+    // call; the buffer pointer and length come from a live `Vec`.
+    #[expect(unsafe_code, reason = "lgetxattr(2) has no safe wrapper in std")]
+    let value = read_acl(what, |buf, len| unsafe {
+        libc::lgetxattr(c_path.as_ptr(), XATTR_NAME.as_ptr(), buf, len)
+    })?;
+    judge(value, what)
+}
+
+/// Like [`check_path_acl`] for an open file (the object that was judged).
+#[cfg(target_os = "linux")]
+pub(crate) fn check_file_acl(file: &std::fs::File, what: &str) -> Result<(), String> {
+    use std::os::fd::AsRawFd;
+    let fd = file.as_raw_fd();
+    // SAFETY: `fd` is open for the duration of the call; buffer as above.
+    #[expect(unsafe_code, reason = "fgetxattr(2) has no safe wrapper in std")]
+    let value = read_acl(what, |buf, len| unsafe {
+        libc::fgetxattr(fd, XATTR_NAME.as_ptr(), buf, len)
+    })?;
+    judge(value, what)
+}
+
+#[cfg(target_os = "linux")]
+fn judge(value: Option<Vec<u8>>, what: &str) -> Result<(), String> {
+    match value {
+        Some(v) => acl_verdict(&v).map_err(|why| format!("{what} {why}")),
+        None => Ok(()),
+    }
+}
+
+/// macOS and other Unix: ACLs are not evaluated (Spec 0115).
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn check_path_acl(_path: &std::path::Path, _what: &str) -> Result<(), String> {
+    Ok(())
+}
+
+/// macOS and other Unix: ACLs are not evaluated (Spec 0115).
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn check_file_acl(_file: &std::fs::File, _what: &str) -> Result<(), String> {
+    Ok(())
+}
