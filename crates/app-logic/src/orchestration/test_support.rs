@@ -30,7 +30,7 @@ use crate::session::{
 };
 use crate::state::ActionId;
 
-use super::action_exec::handle_action_proposed;
+use super::action_exec::{handle_action_proposed, NoApprovalObserver};
 
 use uuid::Uuid;
 
@@ -536,6 +536,7 @@ pub(crate) async fn proposed_decision_code_with_emitter(
         session_id,
         action,
         emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         origin,

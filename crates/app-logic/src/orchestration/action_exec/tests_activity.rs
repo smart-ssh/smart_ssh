@@ -116,6 +116,7 @@ pub(super) async fn propose(
         action_id,
         action,
         emitter,
+        &NoApprovalObserver,
         &InMemoryProfileStore::default(),
         confirmations,
         origin,
