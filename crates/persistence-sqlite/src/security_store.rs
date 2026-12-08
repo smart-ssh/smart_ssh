@@ -123,8 +123,8 @@ impl SqliteSecurityStore {
         Ok(())
     }
 
-    /// Writes all `settings` in one transaction (the move out of
-    /// `settings.json`): either every value is stored or none.
+    /// Writes all `settings` in one transaction, replacing existing values:
+    /// either every value is stored or none.
     pub async fn import_settings(&self, settings: &[(String, Value)]) -> PersistenceResult<()> {
         let mut tx = self.pool.begin().await?;
         for (key, value) in settings {
@@ -209,6 +209,38 @@ impl SqliteSecurityStore {
         Ok(())
     }
 
+    /// Back to the state before the move: no settings, no marker. For tests
+    /// that run the move on a store a test fixture already marked done.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn reset_settings_move(&self) -> PersistenceResult<()> {
+        sqlx::query("DELETE FROM security_settings")
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("UPDATE security_data_migration SET settings_done = 0 WHERE id = 1")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Makes every later insert into `table` fail, after reads still work. For
+    /// tests of a move that fails at the write (a closed pool would already
+    /// fail the first read).
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn fail_inserts_into(&self, table: &str) -> PersistenceResult<()> {
+        assert!(
+            matches!(table, "security_settings" | "known_host_keys"),
+            "unexpected table {table}"
+        );
+        // `table` is one of the two literals asserted above.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE TRIGGER injected_failure_{table} BEFORE INSERT ON {table} \
+             BEGIN SELECT RAISE(ABORT, 'injected write failure'); END"
+        )))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Closes the pool; later calls fail. For tests that inject a write error.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn close(&self) {
@@ -239,6 +271,11 @@ impl SqliteSecurityStore {
     /// [`Self::replace_host_keys`] for synchronous callers.
     pub fn replace_host_keys_blocking(&self, records: &[HostKeyRecord]) -> PersistenceResult<()> {
         crate::runtime_bridge::block_on_io(&self.handle, self.replace_host_keys(records))
+    }
+
+    /// [`Self::migration_state`] for synchronous callers.
+    pub fn migration_state_blocking(&self) -> PersistenceResult<SecurityMigrationState> {
+        crate::runtime_bridge::block_on_io(&self.handle, self.migration_state())
     }
 
     /// [`Self::get_setting`] for synchronous callers.

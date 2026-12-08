@@ -818,11 +818,14 @@ mod database_tests {
         write_legacy(&path, &[("a.invalid", 22, &fake_key("ssh-ed25519", "a"))]);
         let before = std::fs::read(&path).unwrap();
         let db = security_store(dir.path()).await;
-        db.close().await;
+        // Fails at the write, after the state read succeeded.
+        db.fail_inserts_into("known_host_keys").await.unwrap();
 
         assert!(migrate_legacy_host_keys(&db, &path).await.is_err());
 
         assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert!(!db.migration_state().await.unwrap().host_keys_done);
+        assert!(db.host_keys().await.unwrap().is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread")]

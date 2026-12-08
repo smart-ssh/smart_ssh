@@ -42,10 +42,25 @@ pub(crate) fn store<R: Runtime>(app: &AppHandle<R>) -> CommandResult<SqliteSecur
         })
 }
 
-/// Reads one security setting. `Ok(None)` means "never set".
+/// The store, once the move out of `settings.json` is marked done. Before
+/// that the database does not hold the user's values yet, so reading would
+/// mean "no setting" and writing would be overwritten by the retry.
+fn moved_store<R: Runtime>(app: &AppHandle<R>) -> CommandResult<SqliteSecurityStore> {
+    let db = store(app)?;
+    if !db.migration_state_blocking().or_code(FAILED)?.settings_done {
+        return Err(CommandError::with_code(
+            "the security settings are not moved into the database yet",
+            FAILED,
+        ));
+    }
+    Ok(db)
+}
+
+/// Reads one security setting. `Ok(None)` means "never set"; an unreadable
+/// database or a move that has not finished is an error.
 pub(crate) fn get<R: Runtime>(app: &AppHandle<R>, key: &str) -> CommandResult<Option<Value>> {
     debug_assert!(is_moved_key(key), "{key} is not a security setting");
-    store(app)?.get_setting_blocking(key).or_code(FAILED)
+    moved_store(app)?.get_setting_blocking(key).or_code(FAILED)
 }
 
 /// Writes security settings in one transaction: all or none.
@@ -58,7 +73,10 @@ pub(crate) async fn set_all<R: Runtime>(
         .iter()
         .map(|(key, value)| (key.to_string(), value.clone()))
         .collect();
-    store(app)?.import_settings(&entries).await.or_code(FAILED)
+    moved_store(app)?
+        .import_settings(&entries)
+        .await
+        .or_code(FAILED)
 }
 
 /// `settings.json` as the old home of the security settings: read and remove
@@ -69,6 +87,12 @@ struct LegacySettingsJson<'a, R: Runtime> {
 
 impl<R: Runtime> LegacySettingsFile for LegacySettingsJson<'_, R> {
     fn read_security_entries(&self) -> CommandResult<Vec<(String, Value)>> {
+        // The store plugin loads a truncated or unparsable file as an empty
+        // store. That must not look like "nothing to move": the move would be
+        // marked done and the values lost for good.
+        let path = crate::settings_store::settings_store_path(self.app)
+            .or_code("SETTINGS_STORE_UNAVAILABLE")?;
+        crate::settings_store::check_file_loadable(&path)?;
         let store = self
             .app
             .store(crate::settings_store::settings_store_file())
@@ -92,10 +116,12 @@ impl<R: Runtime> LegacySettingsFile for LegacySettingsJson<'_, R> {
 /// The one-time move (see `app_logic::security_settings`). Runs once the
 /// database is open and the store plugin exists, before any reader.
 ///
-/// A failure is logged and the settings are read from the database as they
-/// are: the old file is never used as a source before the marker is set, so
-/// a failed move leaves the defaults of the safe direction in force until the
-/// next start retries.
+/// A failure is logged and the marker stays unset. Until a later start
+/// completes the move, [`get`] and [`set_all`] fail, so every reader takes
+/// its fail-safe direction (red commands ask for confirmation, no second
+/// opinion, tags and MCP settings report an error) instead of running on
+/// defaults, and no write is overwritten by the retry. The old file is never
+/// used as a source before the marker is set.
 pub(crate) async fn migrate_at_start<R: Runtime>(app: &AppHandle<R>) {
     let Ok(db) = store(app) else {
         return;
@@ -155,10 +181,15 @@ pub(crate) mod test_support {
         // where blocking the current thread on a runtime panics.
         let store = std::thread::spawn(move || {
             tauri::async_runtime::block_on(async move {
-                persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.join("security.db"))
-                    .await
-                    .expect("test database")
-                    .security_store(tauri::async_runtime::handle().inner().clone())
+                let store = persistence_sqlite::SqliteProfileStore::connect_plaintext(
+                    &dir.join("security.db"),
+                )
+                .await
+                .expect("test database")
+                .security_store(tauri::async_runtime::handle().inner().clone());
+                // The tests read and write settings: the move counts as done.
+                store.mark_settings_done().await.expect("mark moved");
+                store
             })
         })
         .join()
@@ -206,6 +237,10 @@ mod tests {
         file.set("mcpServerEnabled", json!(true));
         file.set("mcpServerToken", json!("legacy-token"));
         file.set("chatSessionRetentionDays", json!(30));
+        let db = store(&handle).unwrap();
+        tauri::async_runtime::block_on(db.reset_settings_move()).unwrap();
+        // Before the move the database holds no values: nothing is readable.
+        assert!(get(&handle, "redRiskAlwaysConfirm").is_err());
 
         tauri::async_runtime::block_on(migrate_at_start(&handle));
 
@@ -231,7 +266,8 @@ mod tests {
                 .settings_done
         );
 
-        // After the marker: an edited file changes nothing and is cleaned.
+        // After the marker: an edited file changes nothing (checked before the
+        // cleanup runs) and is cleaned.
         store(&handle)
             .unwrap()
             .set_setting_blocking("redRiskAlwaysConfirm", &json!(true))
@@ -240,6 +276,7 @@ mod tests {
             .store(crate::settings_store::settings_store_file())
             .unwrap()
             .set("redRiskAlwaysConfirm", json!(false));
+        assert!(crate::risk_second_opinion::red_risk_always_confirm(&handle));
         tauri::async_runtime::block_on(migrate_at_start(&handle));
         assert!(crate::risk_second_opinion::red_risk_always_confirm(&handle));
         assert_eq!(file_value(&handle, "redRiskAlwaysConfirm"), None);
@@ -252,8 +289,9 @@ mod tests {
             .delete("chatSessionRetentionDays");
     }
 
-    /// A failed move leaves the file untouched and sets no marker; until the
-    /// next start the safe default is in force, not the file's value.
+    /// A failed write leaves the file untouched and sets no marker; until the
+    /// move succeeds nothing is readable or writable, so every reader takes
+    /// its fail-safe direction and the retry cannot overwrite a newer value.
     #[test]
     fn test_1719_failed_move_leaves_the_file_and_sets_no_marker() {
         let _guard = lock();
@@ -265,7 +303,8 @@ mod tests {
             .unwrap();
         file.set("redRiskAlwaysConfirm", json!(false));
         let db = store(&handle).unwrap();
-        tauri::async_runtime::block_on(db.close());
+        tauri::async_runtime::block_on(db.reset_settings_move()).unwrap();
+        tauri::async_runtime::block_on(db.fail_inserts_into("security_settings")).unwrap();
 
         tauri::async_runtime::block_on(migrate_at_start(&handle));
 
@@ -273,7 +312,43 @@ mod tests {
             file_value(&handle, "redRiskAlwaysConfirm"),
             Some(json!(false))
         );
+        assert!(
+            !tauri::async_runtime::block_on(db.migration_state())
+                .unwrap()
+                .settings_done
+        );
         assert!(crate::risk_second_opinion::red_risk_always_confirm(&handle));
+        assert!(get(&handle, "mcpServerEnabled").is_err());
+        assert!(tauri::async_runtime::block_on(set_all(
+            &handle,
+            &[("mcpServerEnabled", json!(true))]
+        ))
+        .is_err());
         clean_file(&handle);
+    }
+
+    /// A damaged `settings.json` is not "nothing to move": no marker, file
+    /// untouched, so a repaired file is moved at the next start.
+    #[test]
+    fn test_1719_damaged_settings_file_sets_no_marker() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        let path = crate::settings_store::settings_store_path(&handle).unwrap();
+        let db = store(&handle).unwrap();
+        tauri::async_runtime::block_on(db.reset_settings_move()).unwrap();
+        let damaged = br#"{"localServerTags":["prod"],"riskClassifierEnabled":true,"redRi"#;
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, damaged).unwrap();
+
+        tauri::async_runtime::block_on(migrate_at_start(&handle));
+
+        assert_eq!(std::fs::read(&path).unwrap(), damaged);
+        assert!(
+            !tauri::async_runtime::block_on(db.migration_state())
+                .unwrap()
+                .settings_done
+        );
+        std::fs::remove_file(&path).unwrap();
     }
 }

@@ -23,10 +23,12 @@ pub trait LegacySettingsFile: Sync {
 
 /// The one-time move of the security settings out of `settings.json`.
 ///
-/// - Marker not set: write all values in one transaction, read them back,
-///   compare, set the marker, then remove them from the file. A failure
-///   before the marker leaves the file untouched and is retried at the next
-///   start.
+/// - Marker not set: write the values the database does not have yet in one
+///   transaction, read them back, compare, set the marker, then remove them
+///   from the file. A failure before the marker leaves the file untouched and
+///   is retried at the next start. A file that exists but cannot be read is
+///   such a failure (the [`LegacySettingsFile`] reports it as an error), so
+///   a damaged file never counts as "nothing to move".
 /// - Marker set: the file is **never** used as a source. Security keys found
 ///   in it are reported once at `warn` (key names only, no values) and
 ///   removed; a failed removal is retried at the next start.
@@ -57,18 +59,31 @@ pub async fn migrate_security_settings(
     }
 
     if !entries.is_empty() {
-        db.import_settings(&entries)
-            .await
-            .map_err(|e| format!("security settings could not be written to the database: {e}"))?;
-        let stored = db
+        // A value the database already has is newer than the file (an earlier
+        // run of this move that failed late, or a write by the user): never
+        // overwrite it with the old file value.
+        let existing = db
             .all_settings()
             .await
-            .map_err(|e| format!("security settings unreadable after writing: {e}"))?;
-        let all_present = entries.iter().all(|entry| stored.contains(entry));
-        if !all_present {
-            return Err(
-                "the security settings were not readable unchanged after writing".to_string(),
-            );
+            .map_err(|e| format!("security settings unreadable before the move: {e}"))?;
+        let missing: Vec<(String, Value)> = entries
+            .iter()
+            .filter(|(key, _)| !existing.iter().any(|(k, _)| k == key))
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            db.import_settings(&missing).await.map_err(|e| {
+                format!("security settings could not be written to the database: {e}")
+            })?;
+            let stored = db
+                .all_settings()
+                .await
+                .map_err(|e| format!("security settings unreadable after writing: {e}"))?;
+            if !missing.iter().all(|entry| stored.contains(entry)) {
+                return Err(
+                    "the security settings were not readable unchanged after writing".to_string(),
+                );
+            }
         }
     }
     db.mark_settings_done()
@@ -179,11 +194,64 @@ mod tests {
     async fn test_1719_failed_settings_move_leaves_the_file_and_no_marker() {
         let dir = tempfile::tempdir().unwrap();
         let db = db(dir.path()).await;
-        db.close().await;
+        // Fails at the write, after the state read succeeded.
+        db.fail_inserts_into("security_settings").await.unwrap();
         let file = FakeFile::new(&[("redRiskAlwaysConfirm", json!(false))]);
 
         assert!(migrate_security_settings(&db, &file).await.is_err());
 
         assert_eq!(file.0.lock().unwrap().len(), 1);
+        assert!(!db.migration_state().await.unwrap().settings_done);
+    }
+
+    /// A file that cannot be read is a failure, not "nothing to move": no
+    /// marker, so the next start retries once the file is repaired.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_1719_unreadable_file_is_no_move_and_sets_no_marker() {
+        struct Damaged;
+        impl LegacySettingsFile for Damaged {
+            fn read_security_entries(&self) -> CommandResult<Vec<(String, Value)>> {
+                Err(crate::error::CommandError::with_code(
+                    "damaged",
+                    "SETTINGS_STORE_UNREADABLE",
+                ))
+            }
+            fn remove_keys(&self, _: &[String]) -> CommandResult<()> {
+                unreachable!("nothing may be removed")
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(dir.path()).await;
+
+        assert!(migrate_security_settings(&db, &Damaged).await.is_err());
+
+        assert!(!db.migration_state().await.unwrap().settings_done);
+    }
+
+    /// A retry after a failure late in the move must not replace a value the
+    /// database already holds with the older value from the file.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_1719_retry_keeps_a_value_the_database_already_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(dir.path()).await;
+        db.set_setting("redRiskAlwaysConfirm", &json!(true))
+            .await
+            .unwrap();
+        let file = FakeFile::new(&[
+            ("redRiskAlwaysConfirm", json!(false)),
+            ("mcpServerEnabled", json!(true)),
+        ]);
+
+        migrate_security_settings(&db, &file).await.unwrap();
+
+        assert_eq!(
+            db.get_setting("redRiskAlwaysConfirm").await.unwrap(),
+            Some(json!(true))
+        );
+        assert_eq!(
+            db.get_setting("mcpServerEnabled").await.unwrap(),
+            Some(json!(true))
+        );
+        assert!(file.0.lock().unwrap().is_empty());
     }
 }
