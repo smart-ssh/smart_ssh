@@ -13,9 +13,11 @@
  * The registry is a plain module singleton, not a React context. Contributions
  * are normally registered as an import-time side effect (see
  * `registerBuiltinExtensions.ts`) before any component renders. A later
- * registration (e.g. after an async check) is also allowed: every slot has a
- * `subscribe…` function (compatible with `useSyncExternalStore`) so that
- * already mounted UI picks up the new contribution. Registering the same `id`
+ * registration (e.g. after an async check) is also allowed: every slot is
+ * covered by a `subscribe…` function (compatible with `useSyncExternalStore`) so that
+ * already mounted UI picks up the new contribution. Each slot is built by
+ * `createSlot`; the form, tab, header, Manage and AI provider slots share one
+ * channel (`subscribeRegistry`). Registering the same `id`
  * again replaces the contribution.
  *
  * It lives as an ordinary module under `src/extensions/` rather than as the
@@ -245,46 +247,118 @@ export interface ComposerAction {
  * (ADR 0113). */
 export type ComposerDropHandler = (ctx: ComposerContext) => void | Promise<void>;
 
-interface Registry {
-  composerActions: Map<string, ComposerAction>;
-  composerDropHandlers: Map<string, ComposerDropHandler>;
-  serverFormSections: Map<string, ServerFormSectionContribution>;
-  serverSettingsTabs: Map<string, ServerSettingsTabContribution>;
-  sessionHeaderItems: Map<string, SessionHeaderItemContribution>;
-  groupFormSections: Map<string, GroupFormSectionContribution>;
-  manageViews: Map<string, ManageViewContribution>;
-  aiProviderKinds: Map<string, AiProviderKindContribution>;
-  settingsSections: Map<string, SettingsSectionContribution>;
-  documentActions: Map<string, DocumentAction>;
-  firstRunNoticeExtensions: Map<string, FirstRunNoticeExtension>;
+/** One notification channel: a listener set that several slots can share.
+ * Listeners are compatible with `useSyncExternalStore`. */
+interface Channel {
+  subscribe: (listener: () => void) => () => void;
+  notify: () => void;
 }
 
-const registry: Registry = {
-  composerActions: new Map(),
-  composerDropHandlers: new Map(),
-  serverFormSections: new Map(),
-  serverSettingsTabs: new Map(),
-  sessionHeaderItems: new Map(),
-  groupFormSections: new Map(),
-  manageViews: new Map(),
-  aiProviderKinds: new Map(),
-  settingsSections: new Map(),
-  documentActions: new Map(),
-  firstRunNoticeExtensions: new Map(),
-};
+function createChannel(): Channel {
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    notify() {
+      // Copy so that a listener may unsubscribe during the call.
+      for (const listener of Array.from(listeners)) listener();
+    },
+  };
+}
+
+/** One registry slot: the contributions by id, a cached snapshot and the
+ * channel it notifies. */
+interface Slot<T> {
+  /** Adds or replaces (same `id`) a contribution and notifies. */
+  set: (id: string, value: T) => void;
+  /** Removes a contribution and notifies; unknown id: no-op. */
+  delete: (id: string) => void;
+  /** Same array reference between two changes (safe as `getSnapshot`);
+   * do not mutate. */
+  list: () => T[];
+  /** Removes everything and notifies (tests). */
+  clear: () => void;
+  subscribe: Channel["subscribe"];
+}
+
+/** Creates a slot. Map insertion order is the registration order (a replace
+ * keeps its position); `compare` re-sorts the snapshot, and since
+ * `Array.prototype.sort` is stable, equal elements keep that order. Slots
+ * given the same `channel` notify the same listeners; without one the slot
+ * has its own. */
+function createSlot<T>(
+  options: { compare?: (a: T, b: T) => number; channel?: Channel } = {},
+): Slot<T> {
+  const items = new Map<string, T>();
+  const channel = options.channel ?? createChannel();
+  let snapshot: T[] = [];
+  const changed = (): void => {
+    snapshot = Array.from(items.values());
+    if (options.compare) snapshot.sort(options.compare);
+    channel.notify();
+  };
+  return {
+    set(id, value) {
+      items.set(id, value);
+      changed();
+    },
+    delete(id) {
+      if (items.delete(id)) changed();
+    },
+    list: () => snapshot,
+    clear() {
+      items.clear();
+      changed();
+    },
+    subscribe: channel.subscribe,
+  };
+}
+
+const byOrder = (a: { order?: number }, b: { order?: number }): number =>
+  (a.order ?? 0) - (b.order ?? 0);
+
+const settingsSections = createSlot<SettingsSectionContribution>();
+const documentActions = createSlot<DocumentAction>();
+const firstRunNoticeExtensions = createSlot<FirstRunNoticeExtension>({
+  // Equal `order` falls back to `id`, so the order does not depend on import order.
+  compare: (a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+});
+
+// Server/group form sections, server settings tabs, session header items,
+// Manage views and AI provider kinds share one notification channel
+// (`subscribeRegistry`), so that a later registration appears without a reload.
+const registryChannel = createChannel();
+const serverFormSections = createSlot<ServerFormSectionContribution>({ channel: registryChannel });
+const serverSettingsTabs = createSlot<ServerSettingsTabContribution>({
+  compare: byOrder,
+  channel: registryChannel,
+});
+const sessionHeaderItems = createSlot<SessionHeaderItemContribution>({
+  compare: byOrder,
+  channel: registryChannel,
+});
+const groupFormSections = createSlot<GroupFormSectionContribution>({ channel: registryChannel });
+const manageViews = createSlot<ManageViewContribution>({ channel: registryChannel });
+const aiProviderKinds = createSlot<AiProviderKindContribution>({ channel: registryChannel });
+
+// Composer actions and drop handlers share the channel of `subscribeComposer`.
+const composerChannel = createChannel();
+const composerActions = createSlot<ComposerAction>({ channel: composerChannel });
+const composerDropHandlers = createSlot<ComposerDropHandler>({ channel: composerChannel });
 
 /** Registriert (bzw. ersetzt bei gleicher `id`, z. B. bei einem
  * Hot-Module-Reload) einen Settings-Abschnitt. */
 export function registerSettingsSection(section: SettingsSectionContribution): void {
-  registry.settingsSections.set(section.id, section);
-  notifySettingsSectionsChanged();
+  settingsSections.set(section.id, section);
 }
 
 /** Removes a settings section; no-op for an unknown `id`. */
 export function unregisterSettingsSection(id: string): void {
-  if (registry.settingsSections.delete(id)) {
-    notifySettingsSectionsChanged();
-  }
+  settingsSections.delete(id);
 }
 
 /** Sections registered for the given built-in category, sorted by `order`
@@ -292,114 +366,68 @@ export function unregisterSettingsSection(id: string): void {
 export function listSettingsSectionsForCategory(
   category: string,
 ): SettingsSectionContribution[] {
-  return settingsSectionsSnapshot
+  return settingsSections
+    .list()
     .filter((s) => s.category === category)
     .map((s, i) => ({ s, i }))
-    .sort((a, b) => (a.s.order ?? 0) - (b.s.order ?? 0) || a.i - b.i)
+    .sort((a, b) => byOrder(a.s, b.s) || a.i - b.i)
     .map(({ s }) => s);
 }
 
-type SettingsSectionsListener = () => void;
-
-const settingsSectionListeners = new Set<SettingsSectionsListener>();
-
-/** Stabiler Schnappschuss: ändert sich nur bei einer Änderung der Liste,
- * damit `listSettingsSections()` als `getSnapshot` taugt. */
-let settingsSectionsSnapshot: SettingsSectionContribution[] = [];
-
-function notifySettingsSectionsChanged(): void {
-  settingsSectionsSnapshot = Array.from(registry.settingsSections.values());
-  // Kopie, damit ein Listener sich während des Aufrufs abmelden darf.
-  for (const listener of Array.from(settingsSectionListeners)) {
-    listener();
-  }
-}
-
-/** Meldet einen Listener an, der nach jeder Änderung der Settings-Abschnitte
- * (neue oder ersetzte `id`) aufgerufen wird. Gibt die Abmelde-Funktion
- * zurück. */
+/** Subscribes a listener that runs after every change of the settings
+ * sections (register, replace, remove, clear). Returns the unsubscribe
+ * function. */
 export function subscribeSettingsSections(listener: () => void): () => void {
-  settingsSectionListeners.add(listener);
-  return () => {
-    settingsSectionListeners.delete(listener);
-  };
-}
-
-let documentActionsSnapshot: DocumentAction[] = [];
-const documentActionListeners = new Set<() => void>();
-
-function notifyDocumentActionsChanged(): void {
-  documentActionsSnapshot = Array.from(registry.documentActions.values());
-  for (const listener of Array.from(documentActionListeners)) listener();
+  return settingsSections.subscribe(listener);
 }
 
 /** Registers (or replaces, same `id`) a document action (Spec 0045),
  * rendered in the chat panel's document card next to the Markdown export.
  * Subscribers are notified. */
 export function registerDocumentAction(action: DocumentAction): void {
-  registry.documentActions.set(action.id, action);
-  notifyDocumentActionsChanged();
+  documentActions.set(action.id, action);
 }
 
 /** Removes a document action and notifies subscribers. Unknown id: no-op. */
 export function unregisterDocumentAction(id: string): void {
-  if (!registry.documentActions.delete(id)) return;
-  notifyDocumentActionsChanged();
+  documentActions.delete(id);
 }
 
 /** Subscribes to changes of the document actions; returns the unsubscribe
  * function. Compatible with `useSyncExternalStore`. */
 export function subscribeDocumentActions(listener: () => void): () => void {
-  documentActionListeners.add(listener);
-  return () => {
-    documentActionListeners.delete(listener);
-  };
+  return documentActions.subscribe(listener);
 }
 
 /** Registrierte Settings-Abschnitte. Zwischen zwei Änderungen dieselbe
  * Array-Referenz (nicht verändern). */
 export function listSettingsSections(): SettingsSectionContribution[] {
-  return settingsSectionsSnapshot;
+  return settingsSections.list();
 }
 
 /** Registered document actions. The list is reactive (see
  * `subscribeDocumentActions`); the same array reference is returned
  * until the next change (do not mutate). */
 export function listDocumentActions(): DocumentAction[] {
-  return documentActionsSnapshot;
-}
-
-let firstRunNoticeSnapshot: FirstRunNoticeExtension[] = [];
-const firstRunNoticeListeners = new Set<() => void>();
-
-function notifyFirstRunNoticeChanged(): void {
-  firstRunNoticeSnapshot = Array.from(registry.firstRunNoticeExtensions.values()).sort(
-    (a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  );
-  for (const listener of Array.from(firstRunNoticeListeners)) listener();
+  return documentActions.list();
 }
 
 /** Registers (or replaces, same `id`) a first-run notice extension
  * (Spec 0031, section 6). Subscribers are notified. */
 export function registerFirstRunNoticeExtension(extension: FirstRunNoticeExtension): void {
-  registry.firstRunNoticeExtensions.set(extension.id, extension);
-  notifyFirstRunNoticeChanged();
+  firstRunNoticeExtensions.set(extension.id, extension);
 }
 
 /** Removes a first-run notice extension and notifies subscribers. Unknown
  * id: no-op. */
 export function unregisterFirstRunNoticeExtension(id: string): void {
-  if (!registry.firstRunNoticeExtensions.delete(id)) return;
-  notifyFirstRunNoticeChanged();
+  firstRunNoticeExtensions.delete(id);
 }
 
 /** Subscribes to changes of the first-run notice extensions; returns the
  * unsubscribe function. Compatible with `useSyncExternalStore`. */
 export function subscribeFirstRunNoticeExtensions(listener: () => void): () => void {
-  firstRunNoticeListeners.add(listener);
-  return () => {
-    firstRunNoticeListeners.delete(listener);
-  };
+  return firstRunNoticeExtensions.subscribe(listener);
 }
 
 /** Registrierte Erststart-Hinweis-Erweiterungen, aufsteigend nach `order`;
@@ -407,46 +435,16 @@ export function subscribeFirstRunNoticeExtensions(listener: () => void): () => v
  * Import-Reihenfolge abhängt. Zwischen zwei Änderungen dieselbe
  * Array-Referenz (nicht verändern). */
 export function listFirstRunNoticeExtensions(): FirstRunNoticeExtension[] {
-  return firstRunNoticeSnapshot;
-}
-
-// Server-/Gruppen-Formular-Abschnitte, Server-Einstellungs-Tabs,
-// Sitzungskopf-Einträge, Verwalten-Ansichten und KI-Anbieter-Typen teilen sich
-// einen Benachrichtigungskanal (`subscribeFormSlots`, kompatibel mit
-// `useSyncExternalStore`), damit eine spätere Registrierung ohne Neuladen
-// erscheint. Die Schnappschüsse ändern sich nur bei einer Änderung.
-const formSlotListeners = new Set<() => void>();
-let serverFormSectionsSnapshot: ServerFormSectionContribution[] = [];
-let serverSettingsTabsSnapshot: ServerSettingsTabContribution[] = [];
-let sessionHeaderItemsSnapshot: SessionHeaderItemContribution[] = [];
-let groupFormSectionsSnapshot: GroupFormSectionContribution[] = [];
-let manageViewsSnapshot: ManageViewContribution[] = [];
-let aiProviderKindsSnapshot: AiProviderKindContribution[] = [];
-
-function notifyFormSlotsChanged(): void {
-  serverFormSectionsSnapshot = Array.from(registry.serverFormSections.values());
-  // Map insertion order is the registration order; a replace keeps its slot.
-  // Array.prototype.sort is stable, so equal `order` keeps that order.
-  serverSettingsTabsSnapshot = Array.from(registry.serverSettingsTabs.values()).sort(
-    (a, b) => (a.order ?? 0) - (b.order ?? 0),
-  );
-  sessionHeaderItemsSnapshot = Array.from(registry.sessionHeaderItems.values()).sort(
-    (a, b) => (a.order ?? 0) - (b.order ?? 0),
-  );
-  groupFormSectionsSnapshot = Array.from(registry.groupFormSections.values());
-  manageViewsSnapshot = Array.from(registry.manageViews.values());
-  aiProviderKindsSnapshot = Array.from(registry.aiProviderKinds.values());
-  for (const listener of Array.from(formSlotListeners)) listener();
+  return firstRunNoticeExtensions.list();
 }
 
 /** Subscribes to changes of the server form sections, server settings tabs,
  * group form sections, session header items, Manage views and AI provider
- * kinds; returns the unsubscribe function. */
-export function subscribeFormSlots(listener: () => void): () => void {
-  formSlotListeners.add(listener);
-  return () => {
-    formSlotListeners.delete(listener);
-  };
+ * kinds; returns the unsubscribe function. The listener runs on every
+ * register, replace and remove of any of these slots. The other slots (settings
+ * sections, document actions, …) have their own `subscribe…` functions. */
+export function subscribeRegistry(listener: () => void): () => void {
+  return registryChannel.subscribe(listener);
 }
 
 /** Registriert (bzw. ersetzt bei gleicher `id`) einen Abschnitt im
@@ -454,157 +452,129 @@ export function subscribeFormSlots(listener: () => void): () => void {
  * gesperrt ist, entscheidet der Registrierende in der Komponente (die
  * Registry kennt keine Entitlements, s. `DocumentAction`). */
 export function registerServerFormSection(section: ServerFormSectionContribution): void {
-  registry.serverFormSections.set(section.id, section);
-  notifyFormSlotsChanged();
+  serverFormSections.set(section.id, section);
 }
 
 /** Registers (or replaces, same `id`) a tab in the server settings. */
 export function registerServerSettingsTab(tab: ServerSettingsTabContribution): void {
-  registry.serverSettingsTabs.set(tab.id, tab);
-  notifyFormSlotsChanged();
+  serverSettingsTabs.set(tab.id, tab);
 }
 
 /** Removes a server settings tab; unknown id: no-op. */
 export function unregisterServerSettingsTab(id: string): void {
-  if (registry.serverSettingsTabs.delete(id)) notifyFormSlotsChanged();
+  serverSettingsTabs.delete(id);
 }
 
 /** Registers (or replaces, same `id`) an item in the session header. */
 export function registerSessionHeaderItem(item: SessionHeaderItemContribution): void {
-  registry.sessionHeaderItems.set(item.id, item);
-  notifyFormSlotsChanged();
+  sessionHeaderItems.set(item.id, item);
 }
 
 /** Removes a session header item; unknown id: no-op. */
 export function unregisterSessionHeaderItem(id: string): void {
-  if (registry.sessionHeaderItems.delete(id)) notifyFormSlotsChanged();
+  sessionHeaderItems.delete(id);
 }
 
 /** Registers (or replaces, same `id`) a section in the group form. */
 export function registerGroupFormSection(section: GroupFormSectionContribution): void {
-  registry.groupFormSections.set(section.id, section);
-  notifyFormSlotsChanged();
+  groupFormSections.set(section.id, section);
 }
 
 /** Registers (or replaces, same `id`) a view in the Manage tab. */
 export function registerManageView(view: ManageViewContribution): void {
-  registry.manageViews.set(view.id, view);
-  notifyFormSlotsChanged();
+  manageViews.set(view.id, view);
 }
 
-/** Removes a Manage view and notifies form-slot subscribers. Unknown id: no-op. */
+/** Removes a Manage view and notifies registry subscribers. Unknown id: no-op. */
 export function unregisterManageView(id: string): void {
-  if (registry.manageViews.delete(id)) notifyFormSlotsChanged();
+  manageViews.delete(id);
 }
 
 /** Registers (or replaces, same `id`) an AI provider kind. Shares the
- * form-slot notification channel (`subscribeFormSlots`). */
+ * notification channel of `subscribeRegistry`. */
 export function registerAiProviderKind(kind: AiProviderKindContribution): void {
-  registry.aiProviderKinds.set(kind.id, kind);
-  notifyFormSlotsChanged();
+  aiProviderKinds.set(kind.id, kind);
 }
 
 /** Registered AI provider kinds in registration order; same array reference
  * between two changes. */
 export function listAiProviderKinds(): AiProviderKindContribution[] {
-  return aiProviderKindsSnapshot;
+  return aiProviderKinds.list();
 }
 
-/** Form-slot lists: the same array reference between two changes (do not mutate). */
+/** Slot lists of `subscribeRegistry`: the same array reference between two
+ * changes (do not mutate). */
 export function listServerFormSections(): ServerFormSectionContribution[] {
-  return serverFormSectionsSnapshot;
+  return serverFormSections.list();
 }
 export function listServerSettingsTabs(): ServerSettingsTabContribution[] {
-  return serverSettingsTabsSnapshot;
+  return serverSettingsTabs.list();
 }
 export function listSessionHeaderItems(): SessionHeaderItemContribution[] {
-  return sessionHeaderItemsSnapshot;
+  return sessionHeaderItems.list();
 }
 export function listGroupFormSections(): GroupFormSectionContribution[] {
-  return groupFormSectionsSnapshot;
+  return groupFormSections.list();
 }
 export function listManageViews(): ManageViewContribution[] {
-  return manageViewsSnapshot;
+  return manageViews.list();
 }
 
 /** Nur für Tests: setzt die Registry zwischen Testfällen zurück, damit
  * Registrierungen aus einem Test nicht in den nächsten durchsickern. */
 export function resetRegistryForTests(): void {
-  registry.settingsSections.clear();
-  notifySettingsSectionsChanged();
-  registry.documentActions.clear();
-  notifyDocumentActionsChanged();
-  registry.firstRunNoticeExtensions.clear();
-  notifyFirstRunNoticeChanged();
-  registry.serverFormSections.clear();
-  registry.serverSettingsTabs.clear();
-  registry.sessionHeaderItems.clear();
-  registry.groupFormSections.clear();
-  registry.manageViews.clear();
-  registry.aiProviderKinds.clear();
-  notifyFormSlotsChanged();
-}
-
-type ComposerListener = () => void;
-const composerListeners = new Set<ComposerListener>();
-let composerActionsSnapshot: ComposerAction[] = [];
-let composerDropSnapshot: ComposerDropHandler[] = [];
-
-function notifyComposerChanged(): void {
-  composerActionsSnapshot = Array.from(registry.composerActions.values());
-  composerDropSnapshot = Array.from(registry.composerDropHandlers.values());
-  for (const listener of Array.from(composerListeners)) listener();
+  settingsSections.clear();
+  documentActions.clear();
+  firstRunNoticeExtensions.clear();
+  serverFormSections.clear();
+  serverSettingsTabs.clear();
+  sessionHeaderItems.clear();
+  groupFormSections.clear();
+  manageViews.clear();
+  aiProviderKinds.clear();
 }
 
 /** Registriert (bzw. ersetzt bei gleicher `id`) eine Composer-Aktion
  * (Spec 0110). Die Community Edition registriert keine. */
 export function registerComposerAction(action: ComposerAction): void {
-  registry.composerActions.set(action.id, action);
-  notifyComposerChanged();
+  composerActions.set(action.id, action);
 }
 
 /** Removes a composer action and notifies composer subscribers. Unknown id: no-op. */
 export function unregisterComposerAction(id: string): void {
-  if (!registry.composerActions.delete(id)) return;
-  notifyComposerChanged();
+  composerActions.delete(id);
 }
 
 /** Registriert (bzw. ersetzt bei gleicher `id`) einen Drop-Handler für
  * Dateien, die auf den Chat gezogen werden. */
 export function registerComposerDropHandler(id: string, handler: ComposerDropHandler): void {
-  registry.composerDropHandlers.set(id, handler);
-  notifyComposerChanged();
+  composerDropHandlers.set(id, handler);
 }
 
 /** Entfernt einen Drop-Handler und benachrichtigt Abonnenten. Eine unbekannte
  * `id` ist ein No-op. */
 export function unregisterComposerDropHandler(id: string): void {
-  if (!registry.composerDropHandlers.delete(id)) return;
-  notifyComposerChanged();
+  composerDropHandlers.delete(id);
 }
 
 /** Composer-Aktionen in Registrierungsreihenfolge; zwischen zwei Änderungen
  * dieselbe Array-Referenz (taugt als `getSnapshot`). */
 export function listComposerActions(): ComposerAction[] {
-  return composerActionsSnapshot;
+  return composerActions.list();
 }
 
 /** Registrierte Drop-Handler; stabile Referenz wie oben. */
 export function listComposerDropHandlers(): ComposerDropHandler[] {
-  return composerDropSnapshot;
+  return composerDropHandlers.list();
 }
 
 /** Subscribes to changes of composer actions and drop handlers; returns the unsubscribe function. */
 export function subscribeComposer(listener: () => void): () => void {
-  composerListeners.add(listener);
-  return () => {
-    composerListeners.delete(listener);
-  };
+  return composerChannel.subscribe(listener);
 }
 
 /** Nur für Tests. */
 export function resetComposerRegistryForTests(): void {
-  registry.composerActions.clear();
-  registry.composerDropHandlers.clear();
-  notifyComposerChanged();
+  composerActions.clear();
+  composerDropHandlers.clear();
 }
