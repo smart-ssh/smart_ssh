@@ -117,8 +117,9 @@ fn id_usable(id: &str, redactor: &dyn OutputRedactor) -> bool {
 
 impl ProviderActivity {
     /// Redacts and length-limits the text fields (untrusted, Spec 0039).
-    /// `None` when the id is empty, over-long or changed by the redactor:
-    /// the id stays verbatim or the activity is dropped.
+    /// `None` when the id is empty, over-long, contains a control character
+    /// or is changed by the redactor: the id stays verbatim or the activity
+    /// is dropped.
     pub fn sanitized(self, redactor: &dyn OutputRedactor) -> Option<Self> {
         if !id_usable(&self.id, redactor) {
             return None;

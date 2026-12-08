@@ -150,10 +150,11 @@ pub(crate) enum SideCallEnd {
 
 /// Shared collector for text-only AI side calls: sends `context` to
 /// `provider`, appends `TextDelta`s,
-/// ignores events a side call never expects (no tool schemas, no web tools;
-/// a `ConfirmationRequested` is resolved as cancelled on `provider`, because
-/// nobody can answer in a side call) and hands each `RequestUsage` to `on_usage` **as it arrives**, so callers
-/// running under a timeout keep the usage when the timeout fires.
+/// ignores events a side call never expects (no tool schemas, no web tools)
+/// and hands each `RequestUsage` to `on_usage` **as it arrives**, so callers
+/// running under a timeout keep the usage when the timeout fires. A
+/// `ConfirmationRequested` is not ignored: it is resolved as cancelled on
+/// `provider`, because nobody can answer in a side call.
 pub(crate) async fn collect_side_call_text<F, Fut>(
     provider: &dyn AiProvider,
     context: ssh_manager_core::ai::RedactedContext,

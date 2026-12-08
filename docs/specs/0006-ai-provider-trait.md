@@ -140,9 +140,9 @@ Regeln:
   gewählt, gilt jede offene Rückfrage als abgebrochen; ihre Anzeige wird
   geschlossen.
 - Kennungen bleiben unverändert (nie gekürzt oder umgeschrieben). Ein
-  Aktivitätshinweis mit leerer, zu langer oder von der Redaktion veränderter
-  Kennung wird verworfen.
-- Eine unbrauchbare Rückfrage (leere oder doppelte Kennungen, keine oder mehr
+  Aktivitätshinweis mit leerer, zu langer, ein Steuerzeichen enthaltender oder von der
+  Redaktion veränderter Kennung wird verworfen.
+- Eine unbrauchbare Rückfrage (leere, zu lange oder doppelte Kennungen, keine oder mehr
   als acht Antworten) wird nicht angezeigt und als abgebrochen beantwortet.
   Verwendet eine Rückfrage die Kennung einer noch offenen erneut, wird sie
   ignoriert: die offene Rückfrage bekommt genau ein Ergebnis. Eine Antwort mit
