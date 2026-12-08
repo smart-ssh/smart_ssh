@@ -224,6 +224,17 @@ pub struct AppState {
         Arc<Vec<Arc<dyn crate::ai_provider_decorator::AiProviderDecorator>>>,
 }
 
+/// Spec 0028, §8a: why the last start of the MCP server failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStartFailure {
+    /// The port was taken by another program.
+    pub port_in_use: bool,
+    /// The token was renewed after the failure; `false` only when the
+    /// secret store could not write the new one.
+    pub token_renewed: bool,
+}
+
 pub struct McpState {
     /// Live-veränderlich (s. `mcp_server::SharedToken`-Doc-Kommentar) —
     /// bei "Neu generieren" wird hier direkt hineingeschrieben, ein bereits
@@ -243,7 +254,7 @@ pub struct McpState {
     pub sessions: crate::mcp_sessions::McpSessionRegistry,
     /// Spec 0028, §8a: why the last start failed; `None` after a successful
     /// start or once MCP is switched off.
-    pub start_failure: std::sync::Mutex<Option<crate::mcp_token::start::McpStartFailure>>,
+    pub start_failure: std::sync::Mutex<Option<McpStartFailure>>,
     /// Issue #1718: Der Nutzer hat in diesem Start die Umwandlung einer
     /// Klartext-Datenbank bestätigt. Nur dann darf ein MCP-Token aus
     /// `settings.json` übernommen werden (Spec 0101, A12); sonst wird es

@@ -9,23 +9,14 @@
 
 use std::sync::Arc;
 
-use serde::Serialize;
 use ssh_manager_core::profiles::CredentialStore;
 use ssh_manager_core::sync::lock_tolerating_poison;
 
 use super::{regenerate_token, LegacyMcpTokenFile};
 use crate::state::McpState;
-
-/// Why the last start of the MCP server failed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct McpStartFailure {
-    /// The port was taken by another program.
-    pub port_in_use: bool,
-    /// The token was renewed after the failure; `false` only when the
-    /// secret store could not write the new one.
-    pub token_renewed: bool,
-}
+// Lives next to `McpState`, which keeps the last one; `state` must not
+// depend on this module (module cycle check).
+pub use crate::state::McpStartFailure;
 
 /// Where the token lives and how a new one is made.
 pub struct TokenSource<'a> {
