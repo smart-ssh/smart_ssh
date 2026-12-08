@@ -72,6 +72,10 @@ impl SshTransport for UnusedTransport {
     async fn disconnect(&mut self) -> Result<(), SshError> {
         Ok(())
     }
+    // Names its shell, so a reconnect does not run the shell probe on it.
+    fn command_shell(&self) -> Option<ssh_manager_core::ssh::CommandShell> {
+        Some(ssh_manager_core::ssh::CommandShell::Posix)
+    }
 }
 
 fn dummy_session(server_id: ServerId) -> Session {
