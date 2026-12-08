@@ -84,6 +84,7 @@ fn test_session(server_id: ServerId) -> Session {
             risk_second_opinion_provider: None,
             risk_second_opinion_budget: None,
             red_risk_always_confirm: true,
+            posix_shell: std::sync::atomic::AtomicBool::new(true),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),

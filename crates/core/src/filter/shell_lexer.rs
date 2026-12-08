@@ -72,6 +72,10 @@ pub(super) struct Lexed {
     pub(super) substitutions: Vec<Substitution>,
     /// Contents of single-quoted and ANSI-C strings outside substitutions.
     pub(super) single_quoted: Vec<Range<usize>>,
+    /// An unquoted `(` or `)` in the top-level list that opens or closes no
+    /// subshell, group or substitution: inside or as an argument (`ls (a)`,
+    /// `ls *(x)`, `echo a)`). POSIX shells reject it, others give it a meaning.
+    pub(super) argument_parenthesis: bool,
 }
 
 /// A command substitution: `$(...)`, `<(...)`, `>(...)`, `` `...` ``, or
@@ -189,6 +193,7 @@ pub(super) fn lex(cmd: &str, mode: CommentMode) -> Option<Lexed> {
             top_level_in_parameters: Vec::with_capacity(chars.len()),
             substitutions: Vec::new(),
             single_quoted: Vec::new(),
+            argument_parenthesis: false,
         },
     };
     let mut i = 0usize;
@@ -240,6 +245,7 @@ impl Lexer<'_> {
             }
             '$' if next == Some('{') => return Some(self.dollar_brace(i, false)),
             '(' => {
+                self.out.argument_parenthesis |= !list.command_start && self.stack.len() == 1;
                 self.push(c);
                 self.update(|list| list.parens += 1);
                 self.mark(true, true);
@@ -258,6 +264,7 @@ impl Lexer<'_> {
             }
             ')' if list.closer == Closer::Paren => self.close(&[c]),
             ')' | '<' | '>' => {
+                self.out.argument_parenthesis |= c == ')' && self.stack.len() == 1;
                 self.push(c);
                 self.mark(true, false);
             }
@@ -861,6 +868,21 @@ pub(super) fn opaque_syntax_reason(cmd: &str) -> Option<&'static str> {
         );
     }
     None
+}
+
+/// Reason of [`argument_parenthesis_reason`].
+pub(super) const ARGUMENT_PARENTHESIS: &str =
+    "Argument enthält eine Klammer ohne Anführungszeichen, die nicht jede Shell gleich \
+     liest, und konnte nicht sicher analysiert werden";
+
+/// Reason for one segment with an unquoted parenthesis in an argument (see
+/// [`Lexed::argument_parenthesis`]): the filter reads the text as a POSIX
+/// shell does, where such a word is a syntax error, while other shells give
+/// it a meaning. `None` if there is none or the text does not lex.
+pub(super) fn argument_parenthesis_reason(segment: &str) -> Option<&'static str> {
+    lex(segment, CommentMode::Strip)?
+        .argument_parenthesis
+        .then_some(ARGUMENT_PARENTHESIS)
 }
 
 /// Lexes `cmd` and splits the canonical text into its top-level segments.

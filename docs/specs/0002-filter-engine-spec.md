@@ -157,6 +157,11 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `${`, auf das weder eine Funktions-Substitution noch eine gültige
    Parameter-Expansion folgt (`${a;b}`, `${a|b}`, `${a b}`, `${}`), ist
    mindestens `Confirm`.
+   Eine Klammer `(` oder `)` ohne Quotes in oder als Argument, die keine
+   Subshell, Gruppe oder Substitution öffnet oder schließt (`ls (a)`,
+   `ls a(b)`, `echo a)`), ist mindestens `Confirm`: Eine POSIX-Shell lehnt
+   sie als Syntaxfehler ab, andere Shells geben ihr eine eigene Bedeutung.
+   Quotiert oder mit Backslash (`'(a)'`, `\(a\)`) ist sie gewöhnlicher Text.
 5. Command-Substitution (`$(...)`, Backticks, `<(...)`/`>(...)` und die
    bash-5.3-Formen `${ ...; }` und `${| ...; }`) ist ein eigener
    Prüfbestandteil und erzwingt mindestens `Confirm`, weil sie zur Laufzeit
@@ -309,6 +314,20 @@ Pseudo-Server), gelten die beim Verbinden gemerkten Tags, und eine Aktion, die
 sonst automatisch liefe, verlangt eine Bestätigung
 (`FILTER_SERVER_TAGS_UNAVAILABLE`); ein `Deny` bleibt `Deny`.
 
+Beim Verbinden bestimmt die App einmal, welche Shell die Kommandos der
+Sitzung ausführt: über ein festes internes Kommando, das nicht durch den
+Filter läuft, oder, beim lokalen Pseudo-Server, über dessen Transport
+(`sh -c` unter Unix, `cmd /C` unter Windows). Nur unter `sh`, `bash`, `dash`,
+`ksh`, `ash` (auch BusyBox), `mksh` und `posh` darf ein Kommando automatisch
+laufen. Unter jeder anderen Shell
+(zsh, fish, csh, `cmd.exe`, PowerShell, …), und wenn sich die Shell nicht
+bestimmen lässt, verlangt ein Kommando, das sonst automatisch liefe, eine
+Bestätigung (`FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM`); ein `Deny` bleibt
+`Deny`. Das Lesen und Schreiben von Dateien läuft über SFTP und ist davon
+nicht betroffen (ein Schreiben über das hinterlegte Sudo-Passwort verlangt
+ohnehin immer eine Bestätigung). Bei einer Wiederverbindung wird die Shell
+der neuen Verbindung erneut bestimmt.
+
 Die Regeln kommen aus einer austauschbaren Quelle. Tests und die laufende
 App nutzen dieselbe Auswertung, nur mit anderer Quelle; die Logik hängt
 weder von SSH noch von einer KI-API noch von der Oberfläche ab.
@@ -349,6 +368,15 @@ gegriffen hat (Spec 0009, Abschnitt 4).
 
 ## 8. Grenzen
 
+- Der Filter liest ein Kommando so, wie eine POSIX-Shell (bash) es liest.
+  Eine andere Shell kann denselben Text anders lesen; deshalb läuft dort
+  kein Kommando automatisch (Abschnitt 5). Dass die beim Verbinden
+  bestimmte Shell während einer Verbindung gleich bleibt, wird angenommen.
+  Code, den ein Kommando an eine weitere Shell übergibt (`ssh host '…'`,
+  `su -c`, `runuser -c`, `sudo -i`/`-s`) oder über `$SHELL` ausführt
+  (`script -c`, `flock -c`, `tmux new-session '…'`; `$SHELL` kann von der
+  beim Verbinden bestimmten Shell abweichen), wird ebenfalls nach
+  POSIX-Regeln gelesen, obwohl diese Shell nicht bestimmt wird.
 - Mehrzeilige Skripte und Here-Docs werden nicht im Einzelnen analysiert,
   sondern als Ganzes bestätigt (ADR 0001).
 - Was ein Programm von der Standardeingabe, aus einer Datei oder aus seiner
