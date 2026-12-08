@@ -15,7 +15,10 @@ fn test_summary_instruction_follows_the_prompt_language() {
 }
 
 use super::*;
+use ssh_manager_core::ai::ProviderType;
 use ssh_manager_core::ssh::CommandOutput;
+
+use super::estimate::DEFAULT_CONTEXT_WINDOW_TOKENS;
 
 fn text_message(role: Role, text: &str) -> ChatMessage {
     ChatMessage {

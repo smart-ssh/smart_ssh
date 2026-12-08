@@ -140,8 +140,8 @@ Regeln:
   gewählt, gilt jede offene Rückfrage als abgebrochen; ihre Anzeige wird
   geschlossen.
 - Kennungen bleiben unverändert (nie gekürzt oder umgeschrieben). Ein
-  Aktivitätshinweis mit leerer, zu langer oder von der Redaktion veränderter
-  Kennung wird verworfen.
+  Aktivitätshinweis mit leerer, zu langer, ein Steuerzeichen enthaltender oder
+  von der Redaktion veränderter Kennung wird verworfen.
 - Für die Kennung einer Rückfrage und die ihrer Antworten gilt dieselbe Regel
   wie für die eines Aktivitätshinweises: leer, zu lang, mit Steuerzeichen oder
   von der Redaktion verändert (z. B. ein enthaltenes Geheimnis) macht sie
