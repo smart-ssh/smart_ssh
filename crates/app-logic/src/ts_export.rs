@@ -135,7 +135,6 @@ fn generate() -> String {
         SftpTransferStartedPayload,
         ElevationAutoDisabledPayload,
         SftpTransferFinishedPayload,
-        SftpEntriesProgress,
         SftpTransferProgressPayload,
         SftpFolderProgress,
         McpActionTabRequestedPayload,

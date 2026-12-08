@@ -47,12 +47,7 @@ impl<'a> EntryRows<'a> {
                 None,
             );
         }
-        emit_sftp_entries_progress(
-            emitter,
-            session_id,
-            self.op.id(),
-            SftpEntriesProgress { done, total },
-        );
+        emit_sftp_entries_progress(emitter, session_id, self.op.id(), done, total);
     }
 
     pub(super) async fn run<T>(&mut self, work: impl std::future::Future<Output = T>) -> T {

@@ -35,7 +35,7 @@ use app_logic::error::{
 };
 use app_logic::events::{
     emit_sftp_entries_finished, emit_sftp_entries_progress, emit_sftp_transfer_started,
-    EventEmitter, SftpEntriesProgress, SftpTransferEnd, SftpTransferKind,
+    EventEmitter, SftpTransferEnd, SftpTransferKind,
 };
 use app_logic::local_path_grants::{GrantedLocalPath, LocalPathGrants};
 

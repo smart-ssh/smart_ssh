@@ -304,8 +304,6 @@ export type SessionOnlyPayload = { sessionId: string, };
 
 export type SessionSummaryDto = { sessionId: string, serverId: ServerId, serverName: string, status: ConnectionStatus, hasPendingAction: boolean, chatSessionId: string | null, mcp: McpSessionDto | null, capabilities: SessionCapabilitiesDto, };
 
-export type SftpEntriesProgress = { done: number, total: number | null, };
-
 export type SftpFolderProgress = { filesDone: number, filesTotal: number, bytesDone: number, bytesTotal: number, };
 
 export type SftpProgress = { "kind": "bytes", bytesDone: number, totalBytes: number | null, folder: SftpFolderProgress | null, } | { "kind": "entries", done: number, total: number | null, };

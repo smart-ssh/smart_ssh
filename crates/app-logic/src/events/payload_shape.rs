@@ -129,15 +129,7 @@ fn test_sftp_transfer_end_and_progress_wire_format() {
         7,
     );
     emit_sftp_transfer_progress(&emitter, sid, tid, 10, Some(20), None);
-    emit_sftp_entries_progress(
-        &emitter,
-        sid,
-        tid,
-        SftpEntriesProgress {
-            done: 3,
-            total: None,
-        },
-    );
+    emit_sftp_entries_progress(&emitter, sid, tid, 3, None);
     let events = lock_tolerating_poison(&emitter.events);
     let ids = serde_json::json!({"sessionId": sid.to_string(), "transferId": tid.to_string()});
     let with = |extra: serde_json::Value| {

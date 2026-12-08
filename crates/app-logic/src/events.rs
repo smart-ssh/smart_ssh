@@ -1301,21 +1301,13 @@ pub fn emit_sftp_entries_finished(
     );
 }
 
-/// Issue #658: entries done / total of a recursive delete/chmod/chown.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
-pub struct SftpEntriesProgress {
-    pub done: u64,
-    pub total: Option<u64>,
-}
-
 /// Issue #658: throttled progress of a recursive delete/chmod/chown.
 pub fn emit_sftp_entries_progress(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
     transfer_id: Uuid,
-    entries: SftpEntriesProgress,
+    done: u64,
+    total: Option<u64>,
 ) {
     emit(
         emitter,
@@ -1323,10 +1315,7 @@ pub fn emit_sftp_entries_progress(
         &SftpTransferProgressPayload {
             session_id,
             transfer_id,
-            progress: SftpProgress::Entries {
-                done: entries.done,
-                total: entries.total,
-            },
+            progress: SftpProgress::Entries { done, total },
         },
     );
 }

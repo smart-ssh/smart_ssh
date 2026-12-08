@@ -123,6 +123,14 @@ describe("useSftpTransfers", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it("marks a stopped transfer as stopped and keeps its incomplete remote path", () => {
+    const { result } = setup();
+    start("s1", "a");
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "stopped", incompleteRemotePath: "/t/x" }, entriesDone: null }));
+    expect(result.current.transfers[0].stopped).toBe("stopped");
+    expect(result.current.transfers[0].incompleteRemotePath).toBe("/t/x");
+  });
+
   it("removes a finished transfer, reloads, and dismisses rows on request", () => {
     const { result } = setup();
     start("s1", "a");
