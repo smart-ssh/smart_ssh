@@ -574,9 +574,8 @@ impl<S: PolicyStore> FilterEngine<S> {
         // `combine`; none of them can lower the decision.
         let mut opaque_reasons: Vec<&'static str> = Vec::new();
         let mut eval_traces: Vec<EvaluationTrace> = Vec::new();
-        if let Some(reason) = parser::opaque_command_word_reason(&original_literal) {
-            opaque_reasons.push(reason);
-        }
+        opaque_reasons.extend(parser::opaque_command_word_reason(&original_literal));
+        opaque_reasons.extend(super::shell_lexer::argument_parenthesis_reason(raw_segment));
         if parser::prefix_option_expands(raw_segment) {
             opaque_reasons.push(
                 "Option von sudo/doas oder einem Wrapper enthält eine Expansion; \

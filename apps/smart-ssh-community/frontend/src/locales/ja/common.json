@@ -663,6 +663,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "AIセカンドオピニオンはオンですが、このセッションではセットアップできませんでした（プロバイダーが削除されたか、認証情報が見つかりません）。コマンドはセカンドオピニオンによるチェックを受けません – 設定を修正して再接続してください。",
     "REDACTION_INCOMPLETE": "このサーバーの一部のシークレット値を読み込めませんでした。AIに送信される内容でマスクされない可能性があります。",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "サーバーの現在のタグを読み取れませんでした – 確認が必要です",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "サーバーのシェルが POSIX シェル（sh、bash、dash、ksh、ash、mksh、posh）ではないか特定できず、フィルターとは異なるようにコマンドを解釈する可能性があります – 確認が必要です",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "リスクが赤と評価された、または確実に評価できませんでした（例: 長すぎる）– 常に確認が必要です",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "メモの更新には常に確認が必要です",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "ファイルの書き込みには常に確認が必要です",
