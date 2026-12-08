@@ -729,7 +729,12 @@
     "copyConfigFailed": "Yapılandırma kopyalanamadı.",
     "tokenReveal": "Belirteci göster",
     "tokenHide": "Belirteci gizle",
-    "copyConfigNote": "Belirteç gizli olsa bile gerçek belirteçle tam yapılandırmayı kopyalar."
+    "copyConfigNote": "Belirteç gizli olsa bile gerçek belirteçle tam yapılandırmayı kopyalar.",
+    "startFailedPortInUse": "MCP sunucusu başlatılamadı: bağlantı noktası başka bir program tarafından kullanılıyor. Bu program, MCP istemcilerinizin gönderdiği belirteci ele geçirmeye çalışabilir. Programı kapatın, ardından sunucuyu kapatıp yeniden açın.",
+    "startFailed": "MCP sunucusu başlatılamadı.",
+    "tokenRenewedAfterFailure": "Belirteç yenilendi ve sunucu başladığında yeniden yenilenecek; ele geçirilen bir kopya işe yaramaz. Belirteci MCP istemcilerinize ancak sunucu çalışırken girin.",
+    "tokenNotRenewedAfterFailure": "Belirteç yenilenemedi, bu yüzden sunucu kapalı kalıyor. Yeniden denemek için sunucuyu kapatıp yeniden açın.",
+    "tokenShownWhileRunning": "Belirteç ve istemci yapılandırması sunucu çalıştığında görünür."
   },
   "firstRunNotice": {
     "title": "Başlamadan önce",
@@ -1644,6 +1649,7 @@
     "summaryInterrupted_other": "{{count}} kesintiye uğradı",
     "summaryFailed_one": "{{count}} başarısız",
     "summaryFailed_other": "{{count}} başarısız",
-    "remaining": "{{time}} kaldı"
+    "remaining": "{{time}} kaldı",
+    "mcpServerTitle": "MCP sunucusu"
   }
 }

@@ -40,6 +40,8 @@ vi.mock("../api/api", async () =>
         endpoint: "http://127.0.0.1:0",
         token: "",
         confirmTimeoutSecs: 120,
+        startError: null,
+        running: false,
         allowedServerIds: [],
       }),
     ),

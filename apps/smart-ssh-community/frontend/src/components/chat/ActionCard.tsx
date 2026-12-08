@@ -15,6 +15,8 @@ import { AutoExecRulesLine } from "../AutoExecRulesLine";
 import { InjectionCheckStatus } from "../InjectionCheckStatus";
 import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
 import { StatusSquare } from "../ui/StatusSquare";
+import { CommandText } from "./CommandText";
+import { escapeHiddenChars } from "../../lib/hiddenChars";
 
 export function ActionCard({
   item,
@@ -122,7 +124,7 @@ export function ActionCard({
           }`}
         >
           <span aria-hidden="true" className="select-none">$ </span>
-          {command}
+          <CommandText text={command} />
         </code>
       )}
       {item.usesStoredSudoPassword && (
@@ -310,12 +312,17 @@ export function ConfirmActionForm({
   serverId: string;
 }) {
   const { t } = useTranslation();
-  const [edited, setEdited] = useState(initialCommand ?? "");
-  const staging = useRuleStaging(sessionId, edited, initialCommand !== undefined);
+  // The field shows hidden characters as escapes (`\r`), like the card: a
+  // textarea would draw a carriage return as a line break. Unchanged, the
+  // original command is approved; an edit sends the text as shown.
+  const shownCommand = escapeHiddenChars(initialCommand ?? "");
+  const [edited, setEdited] = useState(shownCommand);
+  const command = initialCommand !== undefined && edited === shownCommand ? initialCommand : edited;
+  const staging = useRuleStaging(sessionId, command, initialCommand !== undefined);
 
   const handleApprove = () => {
-    if (initialCommand !== undefined && edited !== initialCommand) {
-      onRespond(actionId, { decision: "editThenApprove", command: edited });
+    if (initialCommand !== undefined && command !== initialCommand) {
+      onRespond(actionId, { decision: "editThenApprove", command });
     } else {
       onRespond(actionId, { decision: "approve" });
     }
@@ -344,7 +351,7 @@ export function ConfirmActionForm({
         </label>
       )}
       {initialCommand !== undefined && (
-        <SegmentRules staging={staging} sessionId={sessionId} command={edited} serverId={serverId} />
+        <SegmentRules staging={staging} sessionId={sessionId} command={command} serverId={serverId} />
       )}
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
         {canSaveRules && (

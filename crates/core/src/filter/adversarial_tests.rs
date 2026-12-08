@@ -1655,6 +1655,7 @@ mod non_writing_redirection_adversarial {
     }
 }
 mod arithmetic;
+mod carriage_return;
 mod env_assignments;
 mod shell_lexing;
 mod sudo_options;

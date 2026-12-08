@@ -727,7 +727,12 @@
     "copyConfigFailed": "无法复制配置。",
     "tokenReveal": "显示令牌",
     "tokenHide": "隐藏令牌",
-    "copyConfigNote": "即使令牌已隐藏，也会复制包含真实令牌的完整配置。"
+    "copyConfigNote": "即使令牌已隐藏，也会复制包含真实令牌的完整配置。",
+    "startFailedPortInUse": "MCP 服务器无法启动：其端口被另一个程序占用。该程序可能会尝试截获你的 MCP 客户端发送的令牌。请关闭该程序，然后关闭并重新开启服务器。",
+    "startFailed": "MCP 服务器无法启动。",
+    "tokenRenewedAfterFailure": "令牌已更新，服务器启动时还会再次更新，被截获的副本已无用。请在服务器运行后再将令牌填入你的 MCP 客户端。",
+    "tokenNotRenewedAfterFailure": "无法更新令牌，因此服务器保持关闭。请关闭后重新开启以重试。",
+    "tokenShownWhileRunning": "服务器运行后会显示令牌和客户端配置。"
   },
   "firstRunNotice": {
     "title": "开始之前",
@@ -1629,6 +1634,7 @@
     "summaryRunning_other": "{{count}} 个运行中",
     "summaryInterrupted_other": "{{count}} 个已中断",
     "summaryFailed_other": "{{count}} 个失败",
-    "remaining": "剩余 {{time}}"
+    "remaining": "剩余 {{time}}",
+    "mcpServerTitle": "MCP 服务器"
   }
 }

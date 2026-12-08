@@ -13,6 +13,7 @@ import { WebActivityCard } from "../WebActivityCard";
 import { InjectionCheckStatus } from "../InjectionCheckStatus";
 import { QuestionCard, type QuestionState } from "../QuestionCard";
 import type { TranslateFn } from "../../i18nTypes";
+import { CommandText } from "./CommandText";
 
 export const ChatItemView = memo(function ChatItemView({
   item,
@@ -163,7 +164,7 @@ export const ChatItemView = memo(function ChatItemView({
     return (
       <div className="border border-border bg-surface-sunken px-3 py-2 text-xs">
         <div className="flex items-start justify-between gap-2">
-          <p className="font-mono text-fg-muted">$ {item.command}</p>
+          <p className="font-mono text-fg-muted">$ <CommandText text={item.command} /></p>
           <TakeIntoNoteButton sessionId={sessionId} content={noteContent} />
         </div>
         {item.cancelled && (
@@ -210,7 +211,7 @@ export const ChatItemView = memo(function ChatItemView({
   if (item.type === "historyRejected") {
     return (
       <div className="border border-warning-border/50 bg-warning-subtle/30 px-3 py-2 text-xs text-warning-fg-soft">
-        <p className="font-mono">$ {item.command}</p>
+        <p className="font-mono">$ <CommandText text={item.command} /></p>
         <p className="mt-1">{item.reason}</p>
       </div>
     );

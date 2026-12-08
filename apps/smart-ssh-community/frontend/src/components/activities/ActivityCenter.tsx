@@ -15,6 +15,7 @@ import { formatDuration, formatSpeed, nextRate, RATE_WINDOW_MS, type RateState }
 import { voiceErrorKey } from "../../settings/voiceInputSettings";
 import { Button, Icon } from "../ui";
 import { kindIcon } from "./activityKind";
+import { mcpStartFailureFromCode, mcpStartFailureText } from "../mcpStartFailure";
 
 /** Combined progress of the running activities that know their total; `null`
  * when none does (indeterminate). */
@@ -200,10 +201,14 @@ function ActivityRow({ activity, rate }: { activity: Activity; rate: RateState |
       ].filter(Boolean)
     : [];
 
-  // Speech model errors carry a code the voice texts translate (issue #1326).
+  // Speech model errors carry a code the voice texts translate (issue #1326),
+  // so do MCP server start failures (Spec 0028, §8a).
+  const mcpFailure = mcpStartFailureFromCode(a.errorCode);
   const errorText = a.errorCode?.startsWith("speech_model_")
     ? t(voiceErrorKey(a.errorCode))
-    : a.errorMessage;
+    : mcpFailure
+      ? mcpStartFailureText(t, mcpFailure)
+      : a.errorMessage;
   return (
     <li className="border-b border-border px-4 py-3 last:border-b-0" aria-label={title}>
       <div className="flex items-start gap-2">
