@@ -805,8 +805,8 @@ fn test_ext_open_session_server_ids_are_deduplicated() {
     }
     let mut expected = vec![a, b];
     expected.sort_by_key(|id| id.0);
-    assert_eq!(crate::ext::server_ids_of(&manager), expected);
-    assert!(crate::ext::server_ids_of(&SessionManager::new()).is_empty());
+    assert_eq!(manager.server_ids(), expected);
+    assert!(SessionManager::new().server_ids().is_empty());
 }
 
 /// Issue #989: the production `rebuild_redactors_for_open_sessions`, run on a

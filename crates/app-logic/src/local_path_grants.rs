@@ -251,6 +251,59 @@ mod tests {
         std::fs::write(path, content).unwrap();
     }
 
+    /// Counts WARN events emitted while `f` runs on this thread.
+    fn count_warnings(f: impl FnOnce()) -> usize {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        struct Counter(Arc<AtomicUsize>);
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Counter {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _ctx: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                if *event.metadata().level() == tracing::Level::WARN {
+                    self.0.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        }
+
+        let count = Arc::new(AtomicUsize::new(0));
+        let subscriber = tracing_subscriber::registry().with(Counter(count.clone()));
+        tracing::subscriber::with_default(subscriber, f);
+        count.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn test_only_an_ungranted_existing_path_logs_a_refusal_warning() {
+        let grants = LocalPathGrants::new();
+        let session = SessionId::new_v4();
+        let dir = tempfile::tempdir().unwrap();
+        let picked = dir.path().join("picked.txt");
+        let other = dir.path().join("other.txt");
+        write(&picked, b"ok");
+        write(&other, b"no");
+        grants.grant(session, vec![picked.clone()]);
+        let missing = dir.path().join("missing.txt");
+
+        assert_eq!(
+            count_warnings(|| drop(grants.check(session, &missing, None))),
+            0
+        );
+        assert_eq!(
+            count_warnings(|| drop(grants.check(session, &other, None))),
+            1
+        );
+        assert_eq!(
+            count_warnings(|| drop(grants.check(session, &picked, None))),
+            0
+        );
+        let snapshot = grants.snapshot(session, None);
+        assert_eq!(count_warnings(|| drop(snapshot.check(&other))), 0);
+    }
+
     #[test]
     fn test_a_path_outside_every_grant_is_rejected() {
         let grants = LocalPathGrants::new();
