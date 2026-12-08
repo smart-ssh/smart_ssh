@@ -58,7 +58,7 @@ pub struct ChangeSet {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ApplySummary {
     pub counts: SnapshotCounts,
-    /// The host-key file could not be written right after the commit; the
+    /// The host keys could not be stored right after the commit; the
     /// next start completes it (I5).
     pub host_keys_pending: bool,
 }

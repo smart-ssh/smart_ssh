@@ -1947,14 +1947,18 @@ fn invalid_security_settings_are_rejected() {
         ],
     ];
     for settings in cases {
-        let mut snap = Snapshot::default();
-        snap.security_settings = Some(settings.clone());
+        let snap = Snapshot {
+            security_settings: Some(settings.clone()),
+            ..Default::default()
+        };
         assert!(
             validate::validate(&snap).is_err(),
             "{settings:?} must be rejected"
         );
     }
-    let mut ok = Snapshot::default();
-    ok.security_settings = Some(vec![setting("mcpServerEnabled", serde_json::json!(false))]);
+    let ok = Snapshot {
+        security_settings: Some(vec![setting("mcpServerEnabled", serde_json::json!(false))]),
+        ..Default::default()
+    };
     validate::validate(&ok).unwrap();
 }

@@ -5,7 +5,7 @@ import {
   setRiskSecondOpinionSettings,
 } from "../api/api";
 
-/** Issue #1719 (Spec 0101, A13): the risk switches live in the encrypted
+/** Issue #1719 (Spec 0101, A12.1): the risk switches live in the encrypted
  * database, not in `settings.json`. The webview reads and writes them only
  * through backend commands. */
 

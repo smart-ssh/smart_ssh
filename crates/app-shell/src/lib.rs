@@ -275,7 +275,7 @@ pub(crate) async fn open_and_assemble(
     let database_host_keys = Arc::new(host_key_store);
     let backup_store = profile_store.backup_store();
     // Spec 0109, I5: finish an import whose database transaction committed
-    // before the host-key file was written — before any connection exists.
+    // before the host keys reached their store — before any connection exists.
     if let Err(err) =
         app_logic::backup::complete_pending_host_keys(&backup_store, &database_host_keys).await
     {

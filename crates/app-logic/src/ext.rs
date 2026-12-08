@@ -103,7 +103,7 @@ pub fn backup_store(state: &AppState) -> &persistence_sqlite::SqliteBackupStore 
     &state.backup_store
 }
 
-/// The file-backed store of trusted host keys.
+/// The database-backed store of trusted host keys.
 pub fn database_host_keys(state: &AppState) -> &DatabaseHostKeyStore {
     state.database_host_keys.as_ref()
 }

@@ -141,14 +141,6 @@ pub struct DatabaseSnapshot {
     pub security_settings: Option<Vec<SecuritySettingRow>>,
 }
 
-/// One row of the `security_settings` table.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SecuritySettingRow {
-    pub key: String,
-    /// JSON text of the value.
-    pub value: String,
-}
-
 /// Pool-backed access for the backup feature. Cheap to clone.
 #[derive(Clone)]
 pub struct SqliteBackupStore {
@@ -400,18 +392,7 @@ where
         }
         between("secrets").await;
 
-        let rows = sqlx::query("SELECT key, value FROM security_settings ORDER BY key")
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(|e| kind(&e))?;
-        snap.security_settings = Some(
-            rows.iter()
-                .map(|r| SecuritySettingRow {
-                    key: r.get("key"),
-                    value: r.get("value"),
-                })
-                .collect(),
-        );
+        snap.security_settings = Some(security_settings::read(&mut *conn).await?);
         between("security_settings").await;
 
         Ok(snap)
@@ -547,18 +528,7 @@ impl SqliteBackupStore {
         // Security settings are replaced wholesale, and only when the backup
         // carries them (an older backup leaves the local ones alone).
         if let Some(settings) = &plan.data.security_settings {
-            sqlx::query("DELETE FROM security_settings")
-                .execute(&mut *conn)
-                .await
-                .map_err(|e| kind(&e))?;
-            for row in settings {
-                sqlx::query("INSERT INTO security_settings (key, value) VALUES (?, ?)")
-                    .bind(&row.key)
-                    .bind(&row.value)
-                    .execute(&mut *conn)
-                    .await
-                    .map_err(|e| kind(&e))?;
-            }
+            security_settings::replace(&mut *conn, settings).await?;
         }
 
         upsert_secret(
@@ -1213,5 +1183,7 @@ async fn insert_all(
     }
     Ok(())
 }
+mod security_settings;
+pub use security_settings::SecuritySettingRow;
 #[cfg(test)]
 mod tests_insert_sql;
