@@ -119,9 +119,10 @@ export type ChatTranscriptAction =
   | { type: "retryTick"; now: number }
   // --- local actions ---
   | { type: "historyLoaded"; entries: ChatItem[] }
-  /** Request ids of the provider confirmations the backend still holds open. */
+  /** A re-sync request is about to be sent: remembers which items exist now. */
   | { type: "resyncRequested"; token: string }
-  /** `token` is the one of the matching `resyncRequested`. */
+  /** `token` is the one of the matching `resyncRequested`.
+   * `openProviderRequests`: request ids of the provider confirmations the backend still holds open. */
   | { type: "resynced"; token: string; rebuilt: ChatItem[]; pendingActionId: string | null; openProviderRequests: string[] }
   /** The re-sync request failed; drops its baseline. */
   | { type: "resyncFailed"; token: string }
@@ -408,8 +409,8 @@ export function chatTranscriptReducer(
           action.rebuilt,
           action.pendingActionId,
           action.openProviderRequests,
-          // No baseline (never requested): every shown item counts as existing.
-          baseline ?? new Set(state.items.map((it) => it.id)),
+          // Unknown token (never requested): nothing is judged, all cards are carried.
+          baseline ?? new Set<string>(),
         ),
       };
     }

@@ -275,6 +275,12 @@ describe("chatTranscriptReducer", () => {
     expect(s.resyncBaselines).toEqual({});
   });
 
+  it("a re-sync without a matching request judges no provider card", () => {
+    const card: ChatItem = { type: "providerConfirmation", id: "c", requestId: "r", title: "t", detail: null, options: [], status: "open", chosenOptionId: null };
+    const s = run({ ...base(), items: [card] }, { type: "resynced", token: "unknown", rebuilt: [], pendingActionId: null, openProviderRequests: [] });
+    expect(s.items).toMatchObject([{ id: "c", status: "open" }]);
+  });
+
   it("a turn start drops a stale wait line", () => {
     const s = run(base(), { type: "aiRequestStarted", provider: "p", now: 1 }, { type: "turnStarted" });
     expect(s.aiWait).toBeNull();
