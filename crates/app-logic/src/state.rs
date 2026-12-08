@@ -224,6 +224,17 @@ pub struct AppState {
         Arc<Vec<Arc<dyn crate::ai_provider_decorator::AiProviderDecorator>>>,
 }
 
+/// Spec 0028, §8a: why the last start of the MCP server failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStartFailure {
+    /// The port was taken by another program.
+    pub port_in_use: bool,
+    /// The token was renewed; `false` when the secret store could not
+    /// write the new one (then the server stays off, see `start_server`).
+    pub token_renewed: bool,
+}
+
 pub struct McpState {
     /// Live-veränderlich (s. `mcp_server::SharedToken`-Doc-Kommentar) —
     /// bei "Neu generieren" wird hier direkt hineingeschrieben, ein bereits
@@ -241,6 +252,13 @@ pub struct McpState {
     /// Spec 0104 / Issue #50: welche offenen Sitzungen MCP-Sitzungen sind
     /// und welche je (Server, MCP-Client) aktuell zu verwenden ist.
     pub sessions: crate::mcp_sessions::McpSessionRegistry,
+    /// Spec 0028, §8a: why the last start failed; `None` after a successful
+    /// start or once MCP is switched off.
+    pub start_failure: std::sync::Mutex<Option<McpStartFailure>>,
+    /// Spec 0028, §8a: a start failed since the last successful one, so the
+    /// token may have been taken; the next start renews it before the
+    /// server accepts a connection.
+    pub token_suspect: std::sync::atomic::AtomicBool,
     /// Issue #1718: Der Nutzer hat in diesem Start die Umwandlung einer
     /// Klartext-Datenbank bestätigt. Nur dann darf ein MCP-Token aus
     /// `settings.json` übernommen werden (Spec 0101, A12); sonst wird es
@@ -259,6 +277,8 @@ impl Default for McpState {
             allowed_servers: std::sync::Mutex::new(std::collections::HashSet::new()),
             runtime: tokio::sync::Mutex::new(None),
             sessions: crate::mcp_sessions::McpSessionRegistry::new(),
+            start_failure: std::sync::Mutex::new(None),
+            token_suspect: std::sync::atomic::AtomicBool::new(false),
             plaintext_conversion_confirmed: false,
         }
     }

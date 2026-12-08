@@ -731,7 +731,12 @@
     "copyConfigFailed": "No se pudo copiar la configuración.",
     "tokenReveal": "Mostrar token",
     "tokenHide": "Ocultar token",
-    "copyConfigNote": "Copia la configuración completa con el token real, aunque esté oculto."
+    "copyConfigNote": "Copia la configuración completa con el token real, aunque esté oculto.",
+    "startFailedPortInUse": "No se pudo iniciar el servidor MCP: otro programa está usando su puerto. Ese programa podría intentar capturar el token que envían tus clientes MCP. Ciérralo y, después, desactiva y vuelve a activar el servidor.",
+    "startFailed": "No se pudo iniciar el servidor MCP.",
+    "tokenRenewedAfterFailure": "El token se ha renovado y se renovará de nuevo cuando el servidor arranque, así que una copia capturada no sirve de nada. Introduce el token en tus clientes MCP solo cuando el servidor esté en marcha.",
+    "tokenNotRenewedAfterFailure": "No se pudo renovar el token, así que el servidor sigue desactivado. Desactívalo y vuelve a activarlo para intentarlo de nuevo.",
+    "tokenShownWhileRunning": "El token y la configuración del cliente aparecen cuando el servidor está en marcha."
   },
   "firstRunNotice": {
     "title": "Antes de empezar",
@@ -1659,6 +1664,7 @@
     "summaryFailed_one": "{{count}} fallida",
     "summaryFailed_many": "{{count}} fallidas",
     "summaryFailed_other": "{{count}} fallidas",
-    "remaining": "quedan {{time}}"
+    "remaining": "quedan {{time}}",
+    "mcpServerTitle": "Servidor MCP"
   }
 }
