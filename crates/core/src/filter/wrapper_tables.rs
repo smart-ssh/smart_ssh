@@ -45,11 +45,11 @@ pub(super) fn extra_values(program: &str, option: &str) -> usize {
     }
 }
 
-/// Whether the long option `flag` of `program` never takes the next word:
-/// `firejail` reads a value only attached (`--private=DIR`), so its long
-/// options need no table.
+/// Whether the long option `flag` of `program` is complete with its value
+/// attached: `firejail` options with a value (`--private=DIR`) are not in
+/// its table.
 pub(super) fn long_value_attached_only(program: &str, flag: &str) -> bool {
-    program == "firejail" && flag.starts_with("--")
+    program == "firejail" && flag.starts_with("--") && flag.contains('=')
 }
 
 const NO_OPTIONS: OptionTable = OptionTable {
@@ -390,11 +390,45 @@ const BWRAP_OPTIONS: OptionTable = OptionTable {
     ],
 };
 
-/// `firejail`: long options see [`long_value_attached_only`]; `-c` runs
-/// the words after it as a command string (`command_runners`).
+/// `firejail`: its options with a value take it attached
+/// ([`long_value_attached_only`]); the flags below take none. `-c` runs the
+/// words after it as a command string (`command_runners`).
 const FIREJAIL_OPTIONS: OptionTable = OptionTable {
     short_value: "",
     short_optional: "",
     short_flags: "?",
-    long: &[],
+    long: &[
+        ("allusers", false),
+        ("apparmor", false),
+        ("debug", false),
+        ("deterministic-exit-code", false),
+        ("disable-mnt", false),
+        ("help", false),
+        ("ipc-namespace", false),
+        ("keep-dev-shm", false),
+        ("machine-id", false),
+        ("memory-deny-write-execute", false),
+        ("no3d", false),
+        ("nodbus", false),
+        ("nodvd", false),
+        ("nogroups", false),
+        ("noinput", false),
+        ("nonewprivs", false),
+        ("noprofile", false),
+        ("noroot", false),
+        ("nosound", false),
+        ("notv", false),
+        ("nou2f", false),
+        ("novideo", false),
+        ("private", false),
+        ("private-cache", false),
+        ("private-dev", false),
+        ("private-tmp", false),
+        ("quiet", false),
+        ("seccomp", false),
+        ("version", false),
+        ("writable-etc", false),
+        ("writable-var", false),
+        ("x11", false),
+    ],
 };

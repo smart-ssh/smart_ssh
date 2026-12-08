@@ -16,12 +16,14 @@ const COMPOUND_OPENERS: &[&str] = &["if", "while", "until", "for", "case", "sele
 /// How many words the redirection that the raw word `raw` starts with
 /// takes: one with the target attached (`2>/dev/null`, `>&2`, `&>log`), two
 /// when the target is the next word (`> file`). `None` for any other word,
-/// and for here-documents, here-strings and process substitutions.
-fn redirection_words(raw: &str) -> Option<usize> {
+/// and for here-documents, here-strings and process substitutions. The
+/// `{name}>` form only with `braced`: dash and older bash read `{name}` as
+/// the command word.
+fn redirection_words(raw: &str, braced: bool) -> Option<usize> {
     let rest = if let Some(rest) = raw.strip_prefix('&').filter(|r| r.starts_with('>')) {
         rest
     } else if let Some((name, rest)) = raw.strip_prefix('{').and_then(|r| r.split_once('}')) {
-        is_var_assignment(&format!("{name}=")).then_some(rest)?
+        (braced && is_var_assignment(&format!("{name}="))).then_some(rest)?
     } else {
         raw.trim_start_matches(|c: char| c.is_ascii_digit())
     };
@@ -40,18 +42,29 @@ fn redirection_words(raw: &str) -> Option<usize> {
 }
 
 /// `raw` (one segment) with the redirections in front of its command word,
-/// also between assignments, moved behind its last word: the shell applies
-/// a redirection wherever it stands, so `2>/dev/null docker ps` runs as
-/// `docker ps 2>/dev/null` does. A comment stays last. `None` if there is
-/// no such redirection or no command word after it.
+/// also between assignments, moved to its end: the shell applies a
+/// redirection wherever it stands, so `2>/dev/null docker ps` runs as
+/// `docker ps 2>/dev/null` does. Only plain redirections are moved (an fd
+/// number or a plain file name as the target); the text from the command
+/// word on is kept as it is. `None` if there is no such redirection, no
+/// command word after it, another redirection or substitution in front of
+/// it, or a `#` anywhere (the end may be a comment).
 pub(super) fn leading_redirections_moved(raw: &str) -> Option<String> {
+    if raw.contains('#') {
+        return None;
+    }
     let words = prefix_words(raw);
     let text = |word: &PrefixWord| &raw[word.start..word.end];
     let (mut kept, mut moved) = (Vec::new(), Vec::new());
     let mut i = 0;
     while let Some(word) = words.get(i) {
-        if let Some(n) = redirection_words(text(word)) {
-            moved.push(&raw[word.start..words.get(i + n - 1)?.end]);
+        if let Some(n) = redirection_words(text(word), false) {
+            let last = words.get(i + n - 1)?;
+            let redirection = &raw[word.start..last.end];
+            if !is_plain_redirection(redirection) {
+                return None;
+            }
+            moved.push(redirection);
             i += n;
         } else if is_var_assignment(text(word)) {
             kept.push(text(word));
@@ -61,10 +74,38 @@ pub(super) fn leading_redirections_moved(raw: &str) -> Option<String> {
         }
     }
     let command = words.get(i).filter(|_| !moved.is_empty())?;
-    let end = words.last()?.end;
-    kept.push(&raw[command.start..end]);
+    if text(command).starts_with(['<', '>']) {
+        return None;
+    }
+    kept.push(raw[command.start..].trim_end());
     kept.extend(moved);
-    Some(kept.join(" ") + &raw[end..])
+    Some(kept.join(" "))
+}
+
+/// Whether the raw text of one redirection has only operator characters,
+/// blanks and a plain target (`2>/dev/null`, `> out.log`, `>&2`, `<&-`):
+/// no quote, expansion or substitution the move could cut apart.
+fn is_plain_redirection(text: &str) -> bool {
+    text.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || matches!(
+                c,
+                '<' | '>'
+                    | '&'
+                    | '|'
+                    | ' '
+                    | '\t'
+                    | '/'
+                    | '.'
+                    | '_'
+                    | '-'
+                    | '+'
+                    | ':'
+                    | '@'
+                    | '%'
+                    | ','
+            )
+    })
 }
 
 /// `raw` with every redirection moved behind its last word, for the forms
@@ -83,7 +124,7 @@ pub(super) fn redirections_moved(raw: &str) -> Option<String> {
     let (mut kept, mut moved) = (Vec::new(), Vec::new());
     let mut i = 0;
     while let Some(word) = words.get(i) {
-        match redirection_words(text(word)) {
+        match redirection_words(text(word), true) {
             Some(n) => {
                 moved.push(&raw[word.start..words.get(i + n - 1).map_or(word.end, |w| w.end)]);
                 i += n;
@@ -136,6 +177,8 @@ fn commands_after_keywords(text: &str) -> Vec<String> {
             _ if LIST_OPENERS.contains(&word) => 1,
             // `case WORD in`, then a pattern.
             "case" if raw(i + 2) == "in" => 3,
+            // POSIX `for NAME do …`.
+            "for" | "select" if raw(i + 2) == "do" => 3,
             "function" if raw(i + 2) == "()" => 3,
             "function" => 2,
             "coproc" => {
@@ -149,8 +192,19 @@ fn commands_after_keywords(text: &str) -> Vec<String> {
                 1
             }
             _ if raw(i + 1) == "()" && is_var_assignment(&format!("{word}=")) => 2,
-            _ if is_function_header(word) || is_case_pattern(word) => 1,
-            _ => 0,
+            _ if is_function_header(word) => 1,
+            // A pattern with its `)` as a word of its own (`x )`).
+            _ if raw(i + 1) == ")" && case_pattern_end(&format!("{word})")).is_some() => 2,
+            _ => match case_pattern_end(word) {
+                Some(end) if end == word.len() => 1,
+                // The command glued to the pattern (`x)docker rm …`).
+                Some(end) => {
+                    let start = words[i].start + end;
+                    commands.push(text[start..].to_string());
+                    return commands;
+                }
+                None => 0,
+            },
         };
         if skip == 0 {
             break;
@@ -174,13 +228,15 @@ fn is_function_header(word: &str) -> bool {
     })
 }
 
-/// Whether the raw word ends a `case` pattern (`x)`, `*.log)`, `(x)`): it
-/// ends with `)` and has no other parenthesis than a leading `(`, so a
-/// substitution (`$(x)`) is none.
-fn is_case_pattern(word: &str) -> bool {
-    word.strip_suffix(')')
-        .map(|pattern| pattern.strip_prefix('(').unwrap_or(pattern))
-        .is_some_and(|pattern| !pattern.contains(['(', ')']) && !pattern.ends_with('$'))
+/// Where the `case` pattern the raw word starts with (`x)`, `*.log)`,
+/// `(x)`, `x)cmd`) ends: the byte after its `)`. The pattern has no other
+/// parenthesis than a leading `(` and no `$` or backtick, so a substitution
+/// (`$(x)`) is none.
+fn case_pattern_end(word: &str) -> Option<usize> {
+    let close = word.find(')')?;
+    let pattern = &word[..close];
+    let pattern = pattern.strip_prefix('(').unwrap_or(pattern);
+    (!pattern.contains(['(', '$', '`'])).then_some(close + 1)
 }
 
 /// The command list of the subshell (`( ... )`) or group (`{ ...`, the

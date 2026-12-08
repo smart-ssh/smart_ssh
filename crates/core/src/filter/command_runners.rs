@@ -431,6 +431,14 @@ fn runner_commands_of(form: &str) -> Option<Found> {
             }
         }
     }
+    // `bwrap --args FD` reads further arguments, the command among them,
+    // from a descriptor.
+    if let Some(bwrap) = (0..words.len()).find(|&i| program_name(words.text(i)) == "bwrap") {
+        if (bwrap + 1..words.len()).any(|i| words.text(i) == "--args") {
+            found.unsure(READS_STDIN);
+            return Some(found);
+        }
+    }
     if !COMMAND_RUNNERS.contains(&name.as_str()) {
         return None;
     }

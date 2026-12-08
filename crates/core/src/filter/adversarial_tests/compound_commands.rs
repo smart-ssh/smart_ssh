@@ -52,6 +52,10 @@ const DENIED: &[&str] = &[
     "case x in (x) docker rm -f prod ;; esac",
     "case x in a|x) docker rm -f prod ;; esac",
     "case x in a) ls ;; *) docker rm -f prod ;; esac",
+    "case x in x)docker rm -f prod;; esac",
+    "case x in *)docker rm -f prod;;esac",
+    "case x in x ) docker rm -f prod ;; esac",
+    "for x do docker rm -f prod; done",
     "coproc docker rm -f prod",
     "coproc name { docker rm -f prod; }",
     "coproc name ( docker rm -f prod )",
@@ -75,12 +79,21 @@ const DENIED: &[&str] = &[
     ">&2 docker rm -f prod",
     "&>/dev/null docker rm -f prod",
     "{fd}>/dev/null docker rm -f prod",
+    ">&- docker rm -f prod",
+    "2>&- docker rm -f prod",
+    "<&- docker rm -f prod",
+    ">|/dev/null docker rm -f prod",
+    "< <(docker rm -f prod) cat",
+    "> >(docker rm -f prod) cat",
+    ">\"$out\" docker rm -f prod",
     "A=1 >/dev/null docker rm -f prod",
     ">/dev/null A=1 docker rm -f prod",
     "sudo >/dev/null docker rm -f prod",
     "if true; then >/dev/null docker rm -f prod; fi",
     "echo hi &>/dev/null docker rm -f prod",
     "echo hi &> /dev/null docker rm -f prod",
+    "ls &>&2 docker rm -f prod",
+    "ls &>/dev/null 2>&1 docker rm -f prod",
     "fakeroot docker rm -f prod",
     "fakeroot -l /lib/x.so -- docker rm -f prod",
     "strace -f -o /tmp/t docker rm -f prod",
@@ -103,6 +116,7 @@ const DENIED: &[&str] = &[
     "bwrap --ro-bind /a /b --overlay /c /d /e --die-with-parent docker rm -f prod",
     "firejail docker rm -f prod",
     "firejail --private --net=none docker rm -f prod",
+    "firejail --profile /x docker rm -f prod",
     "firejail -c 'true; docker rm -f prod'",
     "sudo fakeroot gosu root docker rm -f prod",
 ];
@@ -131,6 +145,8 @@ async fn test_adv_compound_syntax_redirections_and_wrappers_hit_hard_blacklist()
         "bwrap --bind / / rm -rf /",
         "sshpass -p x ssh host rm -rf /",
         "echo hi &>/dev/null rm -rf /",
+        "< <(rm -rf /) cat",
+        "< <( ls -la; rm -rf / ) cat",
     ] {
         let got = decision(vec![allow_all()], cmd).await;
         assert!(
@@ -187,6 +203,7 @@ async fn test_adv_compound_controls_keep_their_verdicts() {
         (vec![allow("docker ps*")], "docker ps 2>/dev/null"),
         (vec![allow("ls *")], "ls -la &>/dev/null"),
         (vec![allow("ls *")], "ls -la &>/dev/null; ls -l"),
+        (vec![allow("ls *")], "ls -la &>/dev/null 2>&1"),
         (vec![allow("time *")], "time docker ps"),
         (
             vec![allow("fakeroot *"), deny_docker_rm()],
@@ -209,11 +226,15 @@ async fn test_adv_compound_controls_keep_their_verdicts() {
         matches!(&got, Decision::Confirm { code, .. } if code == FILTER_OUTPUT_REDIRECTION),
         "got {got:?}"
     );
-    // Compound syntax itself still asks.
+    // Compound syntax itself still asks, and so does a redirection in front
+    // that not every shell reads as one, or one with a substitution.
     for cmd in [
         "! docker ps",
         "if true; then docker ps; fi",
         "f() { docker ps; }",
+        "{a}>/dev/null docker ps",
+        "< <(ls) docker ps",
+        "<\"$f\" docker ps",
     ] {
         let got = decision(vec![allow("docker ps*")], cmd).await;
         assert!(!matches!(got, Decision::AutoExec), "{cmd:?}: got {got:?}");
@@ -223,6 +244,8 @@ async fn test_adv_compound_controls_keep_their_verdicts() {
         "echo x | fakeroot",
         "echo x | firejail",
         "echo x | torsocks --shell",
+        "bwrap --args 3 ls 3<args",
+        "sudo bwrap --args 3 ls",
     ] {
         let got = decision(vec![allow_all()], cmd).await;
         assert!(!matches!(got, Decision::AutoExec), "{cmd:?}: got {got:?}");
@@ -232,8 +255,8 @@ async fn test_adv_compound_controls_keep_their_verdicts() {
 #[test]
 fn test_adv_redirections_move_behind_the_command() {
     assert_eq!(
-        leading_redirections_moved("2>/dev/null A=1 docker ps -a # c").as_deref(),
-        Some("A=1 docker ps -a 2>/dev/null # c")
+        leading_redirections_moved("2>/dev/null A=1 docker ps -a").as_deref(),
+        Some("A=1 docker ps -a 2>/dev/null")
     );
     assert_eq!(
         leading_redirections_moved("> out <in docker ps").as_deref(),
@@ -247,6 +270,11 @@ fn test_adv_redirections_move_behind_the_command() {
         "<(ls) x",
         "\\>x docker ps",
         "'>x' docker ps",
+        "< <(ls) cat",
+        "> >(ls) cat",
+        "{a}>/dev/null docker ps",
+        ">\"$f\" docker ps",
+        ">/dev/null docker ps # c",
     ] {
         assert_eq!(leading_redirections_moved(text), None, "{text:?}");
     }
@@ -255,4 +283,22 @@ fn test_adv_redirections_move_behind_the_command() {
         Some("sudo -u root docker ps >/dev/null 2>&1")
     );
     assert_eq!(redirections_moved("[[ a > b ]]"), None);
+}
+
+/// The two readings of `&>` do not evaluate a substitution twice per
+/// nesting level.
+#[tokio::test]
+async fn test_adv_nested_ampersand_redirections_take_linear_time() {
+    let mut cmd = "ls".to_string();
+    for _ in 0..24 {
+        cmd = format!("echo &>/dev/null y $({cmd})");
+    }
+    let start = std::time::Instant::now();
+    let got = decision(vec![allow_all()], &cmd).await;
+    assert!(!matches!(got, Decision::AutoExec), "got {got:?}");
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        start.elapsed()
+    );
 }

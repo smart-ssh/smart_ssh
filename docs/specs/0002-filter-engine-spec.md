@@ -120,8 +120,14 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Eine Umleitung vor dem Kommandowort, auch zwischen Zuweisungen, wirkt
    wie dieselbe Umleitung hinter dem Kommando: `2>/dev/null docker ps` wird
    wie `docker ps 2>/dev/null` geprüft, `>/tmp/x docker ps` wie
-   `docker ps >/tmp/x`. Hinter einem Wrapper (`sudo >/dev/null …`) sehen
-   Deny-Regeln und Hard-Blacklist das Kommando ebenso.
+   `docker ps >/tmp/x`. Das gilt für Umleitungen mit einer Dateideskriptor-
+   Nummer oder einem schlichten Dateinamen als Ziel. Mit Quotes, Expansion
+   oder Substitution im Ziel (`< <(…) cmd`), in der Form `{name}>` (dash
+   liest `{name}` als Kommandowort) oder mit einem `#` im Teilkommando
+   bleibt es mindestens `Confirm`; Deny-Regeln und Hard-Blacklist sehen das
+   Kommando trotzdem, auch hinter einem Wrapper (`sudo >/dev/null …`).
+   `>&`, `<&` und `>|` sind ein Operator und trennen keine Teilkommandos
+   (`>&-`, `<&3`, `>|datei`).
 
    `&>/dev/null` liest bash als eine Umleitung, dash und ksh als `&`
    (Hintergrund) gefolgt von einem neuen Kommando, das mit `>/dev/null`
@@ -188,7 +194,8 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Ebenso werden die Kommandos einer Subshell (`( ... )`) oder Gruppe
    (`{ ...; }`) wie eigene Kommandos geprüft, ebenso die Kommandos nach
    reservierten Wörtern (`!`, `time`, `if`, `then`, `elif`, `else`,
-   `while`, `until`, `do`), nach einem `case`-Muster (`x)`, `(x)`), nach
+   `while`, `until`, `do`, `for NAME do`), nach einem `case`-Muster (`x)`,
+   `(x)`, `x )`, auch direkt vor dem Kommando: `x)cmd`), nach
    `coproc` (mit und ohne Namen) und der Rumpf einer Funktionsdefinition
    (`f() { ...; }`, `function f { ...; }`). Die Syntax selbst erzwingt
    weiterhin mindestens `Confirm`.

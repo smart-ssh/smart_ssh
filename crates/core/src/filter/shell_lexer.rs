@@ -28,7 +28,8 @@
 
 use std::ops::Range;
 
-use super::parser::non_writing_redirection_len;
+use super::parser::{non_writing_redirection_len, strip_substitutions_with};
+use super::prefix_strip::SUBSTITUTION_WORD;
 
 /// What to do with a `#` the lexer reads as the start of a comment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -933,20 +934,42 @@ fn add_new(extra: Vec<String>, segments: &mut Vec<String>) {
 /// beiden Sichten von `lexed`). bash reads `&>/dev/null` as one redirection,
 /// dash and ksh as a background `&` followed by a command that starts with
 /// `>/dev/null`; when words follow it, the segments of both readings are
-/// returned.
+/// returned. A segment only the second reading has is returned without its
+/// substitutions: they are in a segment of the first one, which evaluates
+/// them, so nested `&>` does not evaluate them again and again.
 pub(super) fn scan_top_level_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<String> {
     let mut segments = scan_segments(lexed, top_level, false);
-    add_new(scan_segments(lexed, top_level, true), &mut segments);
+    for segment in scan_segments(lexed, top_level, true) {
+        if !segments.contains(&segment) {
+            let (literal, _) = strip_substitutions_with(&segment, SUBSTITUTION_WORD);
+            add_new(vec![literal], &mut segments);
+        }
+    }
     segments
 }
 
-/// Whether a word follows from `chars[i]` on, before the end of the
-/// segment.
-fn word_follows(chars: &[char], i: usize) -> bool {
-    chars[i.min(chars.len())..]
-        .iter()
-        .find(|c| !matches!(c, ' ' | '\t'))
-        .is_some_and(|c| !matches!(c, '\n' | '\r' | ';' | '&' | '|' | ')' | '#'))
+/// Whether a word other than a non-writing redirection (`2>&1`,
+/// `</dev/null` is not one) follows from `chars[i]` on, before the end of
+/// the segment.
+fn word_follows(chars: &[char], mut i: usize) -> bool {
+    loop {
+        while matches!(chars.get(i), Some(' ' | '\t')) {
+            i += 1;
+        }
+        let at = if chars.get(i).is_some_and(char::is_ascii_digit) {
+            i + 1
+        } else {
+            i
+        };
+        match chars.get(at) {
+            None | Some('\n' | '\r' | ';' | '&' | '|' | ')' | '#') if at == i => return false,
+            Some('>') => match non_writing_redirection_len(chars, at) {
+                Some(len) => i = at + len,
+                None => return true,
+            },
+            _ => return true,
+        }
+    }
 }
 
 /// [`scan_top_level_segments`] in one reading of `&>`: with `posix`, a
@@ -988,10 +1011,12 @@ fn scan_segments(lexed: &Lexed, top_level: &[bool], posix: bool) -> Vec<String> 
                 i += 1;
                 continue;
             }
-            // Likewise `2>&1` / `>&2`: the `&` belongs to the fd operator.
-            '&' if i > 0
-                && chars[i - 1] == '>'
-                && non_writing_redirection_len(&chars, i - 1).is_some() =>
+            // Likewise the `&` of `>&` and `<&` (`2>&1`, `>&-`, `<&3`) and
+            // the `|` of `>|`: they belong to the redirection operator.
+            '&' | '|'
+                if i > 0
+                    && top_level[i - 1]
+                    && (chars[i - 1] == '>' || (c == '&' && chars[i - 1] == '<')) =>
             {
                 i += 1;
                 continue;
