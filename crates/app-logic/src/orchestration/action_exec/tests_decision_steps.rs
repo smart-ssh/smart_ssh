@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use secrecy::{ExposeSecret, SecretString};
 use ssh_manager_core::ai::AiEvent;
 use ssh_manager_core::filter::{EffectiveScope, FilterEngine, PolicyRules, PolicyStore, Rule};
+use ssh_manager_core::ssh::CommandShell;
 use uuid::Uuid;
 
 use crate::confirmation::{resolve_action_confirmation, ACTION_CONFIRMATION_UNKNOWN};
@@ -277,6 +278,15 @@ async fn run_with_stored_password(
     transport: MockSshTransport,
     is_root: Option<bool>,
 ) -> (Vec<(String, serde_json::Value)>, Vec<(String, Vec<u8>)>) {
+    run_with_stored_password_on(command, transport, is_root, CommandShell::Posix).await
+}
+
+async fn run_with_stored_password_on(
+    command: &str,
+    transport: MockSshTransport,
+    is_root: Option<bool>,
+    shell: CommandShell,
+) -> (Vec<(String, serde_json::Value)>, Vec<(String, Vec<u8>)>) {
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
         vec![
@@ -288,6 +298,7 @@ async fn run_with_stored_password(
         transport,
     )
     .with_is_root(is_root);
+    session.set_command_shell_for_tests(shell);
     session.set_sudo_password_for_tests(Some(SecretString::from("hunter2".to_string())));
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
@@ -447,4 +458,25 @@ fn test_the_done_marker_is_stripped_from_the_output() {
     let mut stdout = format!("{DONE}\n").into_bytes();
     unfed.strip_done_marker(&mut stdout);
     assert_eq!(stdout, format!("{DONE}\n").into_bytes());
+}
+
+/// Spec 0018, Abschnitt 9, with the shell check of the filter: on a session
+/// whose shell is not read as POSIX (zsh, tcsh, fish, unknown), a sudo
+/// command with a stored password still needs confirmation, and after it
+/// runs in the same form; the password goes only to the prompt marker.
+#[tokio::test]
+async fn test_sudo_on_a_non_posix_shell_needs_confirmation_and_keeps_the_form() {
+    let mut ran = output("ran\n");
+    ran.stdout = format!("{DONE}\nran\n").into_bytes();
+    let transport = MockSshTransport::default().with_response(sudo_fed("sudo ls"), ran);
+    let (events, calls) =
+        run_with_stored_password_on("sudo ls", transport, Some(false), CommandShell::Other).await;
+
+    let proposed = events
+        .iter()
+        .find(|(name, _)| name == "chat-action-proposed")
+        .map(|(_, payload)| payload.clone())
+        .expect("a proposal");
+    assert!(proposed["decision"].get("Confirm").is_some(), "{proposed}");
+    assert_eq!(calls, vec![(sudo_fed("sudo ls"), b"hunter2\n".to_vec())]);
 }

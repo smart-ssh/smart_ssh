@@ -197,7 +197,11 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   `printf`-Aufruf ohne Umleitung und `; exit $?`; sie ist für POSIX-artige
   Login-Shells gedacht (sh, bash, dash, ksh, zsh). Eine Login-Shell, die
   diese Form nicht versteht (z. B. fish, cmd), lässt das Kommando
-  scheitern. Der Schutz hängt nur daran, dass `&&` den nächsten Schritt
+  scheitern. Liest die Sitzung ihre Shell nicht als POSIX-Shell (dazu
+  zählen dort auch zsh und tcsh), braucht jedes Kommando ohnehin eine
+  Bestätigung; ein `sudo`-Kommando mit gespeichertem Passwort läuft danach
+  in derselben Form, und das Passwort geht weiterhin nur an den
+  Prompt-Marker. Der Schutz hängt nur daran, dass `&&` den nächsten Schritt
   erst nach dem vorigen startet: Dann läuft der Teil des Nutzers erst nach
   dem Fertig-Marker auf der Standardausgabe.
 - Das Sudo-Passwort hat kein Ablaufdatum und keine erneute Abfrage; es folgt
