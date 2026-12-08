@@ -455,6 +455,7 @@ What keeps foreign code out of the webview:
   that renders longer external text, the third-party licenses dialog, shows
   it in a plain-text element
   ([`ThirdPartyLicensesDialog.tsx`](apps/smart-ssh-community/frontend/src/components/ThirdPartyLicensesDialog.tsx)).
+  This is a property of the current code, not enforced by a test.
 - **The window never leaves the app.** Every navigation of an app window to
   anything but the app's own origin is refused
   ([`navigation_guard.rs`](crates/app-shell/src/navigation_guard.rs)). Links
@@ -465,7 +466,8 @@ What keeps foreign code out of the webview:
   [`MarkdownLink.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.tsx)).
   A link the AI writes can still lead to a foreign site in the browser if
   you confirm it; the address carries whatever the AI put into it.
-  This is a property of the current code, not enforced by a test.
+  Tested by the unit tests in `navigation_guard.rs` and by
+  [`MarkdownLink.test.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.test.tsx).
 
 ### Confirmation boundaries
 

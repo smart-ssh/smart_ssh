@@ -56,8 +56,8 @@ Der Inhalt erscheint als eigene Karte im Chat.
    Standardbrowser des Systems. Jedes andere Ziel (`mailto:`, `file:`,
    relative Pfade usw.) erscheint als reiner Text. Unabhängig davon lehnt
    die App jede Navigation eines App-Fensters weg von der App selbst ab
-   (eigener Ursprung der App; im Debug-Build zusätzlich der
-   Entwicklungsserver).
+   (eigener Ursprung der App je Plattform; während der Entwicklung mit
+   `tauri dev` zusätzlich der Entwicklungsserver).
 
 ## 4. Weitere Exportformate
 

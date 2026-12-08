@@ -45,7 +45,7 @@ export function MarkdownLink({
       variant="bare"
       title={url}
       onClick={() => void open()}
-      className="cursor-pointer text-accent underline underline-offset-2 hover:text-accent-fg-soft"
+      className="inline cursor-pointer text-left text-accent underline underline-offset-2 [overflow-wrap:anywhere] hover:text-accent-fg-soft"
     >
       {children}
     </Button>
