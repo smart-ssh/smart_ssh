@@ -46,9 +46,9 @@ export function NotesPanel({ target, currentNotes, onNotesChanged, autoFocus = f
   // gleichzeitig möglich — standardmäßig leer (alles eingeklappt).
   const [expandedRevisionIds, setExpandedRevisionIds] = useState<Set<string>>(new Set());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // Spec 0058, Teil 1 (Etappe 5): Hinweis und "jetzt zusammenfassen" für
-  // Server-Notizen — nur für Server, `NoteTargetSelector::CurrentServer`
-  // kennt keine Gruppen-Variante (s. `orchestration::execute_note_shrink_request`).
+  // Spec 0058, Teil 1 (Etappe 5): Der Hinweis erscheint für Server und
+  // Gruppen; "jetzt zusammenfassen" nur für Server,
+  // `NoteTargetSelector::CurrentServer` kennt keine Gruppen-Variante (s. `orchestration::execute_note_shrink_request`).
   const largeNote = useLargeNote("Server" in target ? target.Server : null, draft);
 
   // Nur beim Mounten ausgewertet (leere Dependency-Liste) — `NotesPanel`
@@ -129,7 +129,7 @@ export function NotesPanel({ target, currentNotes, onNotesChanged, autoFocus = f
           <p>
             {t("notes.largeNoteHint")}
           </p>
-          {"Server" in target && (
+          {largeNote.canSummarize && (
             <>
               <Button
                 variant="ghost"

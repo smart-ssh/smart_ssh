@@ -10,6 +10,9 @@ export interface LargeNote {
   requesting: boolean;
   /** Translated error of the last failed shrink request. */
   error: string | null;
+  /** `true` when a shrink flow exists for the target (servers, not groups);
+   * callers render the "summarise now" button on it. */
+  canSummarize: boolean;
   /** Starts the AI shrink flow (confirmation happens in the app-wide
    * `NoteSuggestionToast`). */
   summarizeNow: () => Promise<void>;
@@ -54,5 +57,5 @@ export function useLargeNote(serverId: string | null, text: string): LargeNote {
   // points outside the BMP (e.g. emoji) would count twice.
   const isLarge = threshold !== null && [...text].length >= threshold;
 
-  return { isLarge, requesting, error, summarizeNow };
+  return { isLarge, canSummarize: serverId !== null, requesting, error, summarizeNow };
 }
