@@ -190,6 +190,55 @@ describe("provider confirmation card", () => {
     expect(card.querySelector("a, img, strong")).toBeNull();
   });
 
+  it("does not cut collapsed text inside a surrogate pair", async () => {
+    renderChatPanel();
+    await askConfirmation({ detail: `${"a".repeat(239)}😀${"b".repeat(50)}` });
+    const card = await screen.findByTestId("provider-confirmation");
+    expect(card.textContent).toContain(`${"a".repeat(239)}😀…`);
+    expect(card.textContent).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
+
+  it("wraps provider texts in bdi, including the chosen label", async () => {
+    const rlo = "\u202e";
+    renderChatPanel();
+    await askConfirmation({
+      title: `T${rlo}itle`,
+      detail: "Detail",
+      options: [{ id: "no", label: `No${rlo}pe`, kind: "reject" }],
+    });
+    const card = await screen.findByTestId("provider-confirmation");
+    const bdis = Array.from(card.querySelectorAll("bdi")).map((b) => b.textContent);
+    expect(bdis).toEqual([`T${rlo}itle`, "Detail", `No${rlo}pe`]);
+    await emit(onChatProviderConfirmationSettled as never, {
+      sessionId: "session-1",
+      requestId: "r1",
+      chosenOptionId: "no",
+    });
+    await waitFor(() => {
+      const result = screen.getByTestId("provider-confirmation-result");
+      expect(result.querySelector("bdi")?.textContent).toBe(`No${rlo}pe`);
+      expect(result).toHaveTextContent(`Du hast gewählt: No${rlo}pe`);
+    });
+  });
+
+  it("shows the not-run cue before the title in the foreground colour only while open", async () => {
+    renderChatPanel();
+    await askConfirmation();
+    const card = await screen.findByTestId("provider-confirmation");
+    const cue = within(card).getByText(/führt nichts auf dem Server aus|nichts auf dem Server/i);
+    const title = within(card).getByText("Allow tool X?");
+    expect(cue.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cue.className).not.toContain("text-fg-subtle");
+    expect(cue.className).not.toContain("text-fg-muted");
+    await emit(onChatProviderConfirmationSettled as never, {
+      sessionId: "session-1",
+      requestId: "r1",
+      chosenOptionId: "once",
+    });
+    await waitFor(() => expect(card).toHaveAttribute("data-status", "answered"));
+    expect(within(card).queryByText(/nichts auf dem Server/i)).toBeNull();
+  });
+
   it("collapses long text", async () => {
     renderChatPanel();
     await askConfirmation({ detail: "x".repeat(1000) });
