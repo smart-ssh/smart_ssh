@@ -380,11 +380,13 @@ fn backup_path_for(path: &str) -> String {
 /// is `stat`ed before and after the copy: a changed size or modification time
 /// (the file was replaced or written meanwhile) or a failing `stat` fails the
 /// copy.
-/// The backup is created exclusively (`create_file_exclusive`): a file or
-/// symlink already at `backup` fails the copy and is neither written through
-/// nor removed. Any read or write error after that aborts the copy; the
-/// partial backup, and only that one, is removed best-effort so it is never
-/// mistaken for a complete one.
+/// The backup is created exclusively (`create_file_exclusive_writer`): a file
+/// or symlink already at `backup` fails the copy and is neither written
+/// through nor removed. All chunks go through the handle of that create, never
+/// through a second open by name, so a symlink swapped in at the backup name
+/// afterwards cannot redirect the writes. Any read or write error after the
+/// create aborts the copy; the partial backup, and only that one, is removed
+/// best-effort so it is never mistaken for a complete one.
 async fn copy_to_backup(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
@@ -393,8 +395,16 @@ async fn copy_to_backup(
     // Cleanup below runs only after the exclusive create succeeded, so it
     // never removes a file this call did not create (an existing file or
     // symlink at the backup name makes the create fail instead).
-    sftp.create_file_exclusive(backup).await?;
-    let result = copy_chunks(sftp, path, backup).await;
+    let mut writer = sftp.create_file_exclusive_writer(backup).await?;
+    let result = copy_chunks(sftp, writer.as_mut(), path).await;
+    let result = match result {
+        Ok(hash) => writer.finish().await.map(|()| hash),
+        Err(e) => {
+            // Release the handle before removing the file.
+            let _ = writer.finish().await;
+            Err(e)
+        }
+    };
     if result.is_err() {
         // Best effort: the original error is what the caller needs.
         let _ = sftp.remove(backup).await;
@@ -404,8 +414,8 @@ async fn copy_to_backup(
 
 async fn copy_chunks(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
+    writer: &mut dyn ssh_manager_core::ssh::ExclusiveFileWriter,
     path: &str,
-    backup: &str,
 ) -> Result<(u64, String), SshError> {
     use sha2::{Digest, Sha256};
     let before = sftp.stat(path).await?;
@@ -435,7 +445,7 @@ async fn copy_chunks(
             break;
         }
         hasher.update(&chunk);
-        sftp.write_range(backup, offset, &chunk, false).await?;
+        writer.write(offset, &chunk).await?;
         offset += chunk.len() as u64;
     }
     let after = sftp.stat(path).await?;
@@ -928,7 +938,7 @@ mod hash_tests {
     /// and is `Exceeded` for a file that yields more, `Unreadable` on a read error.
     #[tokio::test]
     async fn test_hash_old_content_is_bounded_by_the_stat_size() {
-        let content = vec![3u8; OLD_CONTENT_CHUNK_BYTES + 7];
+        let content = vec![3u8; super::OLD_CONTENT_CHUNK_BYTES + 7];
         let mut sftp = MockSftpSession::new().with_file("/f", content.clone());
         assert_eq!(
             hash_old_content(&mut sftp, "/f", content.len() as u64).await,
@@ -972,6 +982,39 @@ mod backup_tests {
                 .all(|c| !c.starts_with("write_range") && !c.starts_with("remove")),
             "{calls:?}"
         );
+    }
+
+    /// Issue #1785: the chunks go through the handle of the exclusive create
+    /// at the right offsets; the backup is never reopened by name.
+    #[tokio::test]
+    async fn test_backup_chunks_are_written_through_the_exclusive_handle() {
+        let content = vec![9u8; super::OLD_CONTENT_CHUNK_BYTES + 7];
+        let mut sftp = MockSftpSession::new().with_file("/h/big", content.clone());
+        copy_to_backup(&mut sftp, "/h/big", "/h/big.smartssh-backup-1")
+            .await
+            .unwrap();
+        assert_eq!(sftp.file_content("/h/big.smartssh-backup-1"), Some(content));
+        let calls = sftp.calls();
+        assert!(
+            calls.iter().all(|c| !c.starts_with("write_range")),
+            "{calls:?}"
+        );
+        let writes: Vec<_> = calls
+            .iter()
+            .filter(|c| c.starts_with("exclusive_write "))
+            .cloned()
+            .collect();
+        assert_eq!(
+            writes,
+            vec![
+                "exclusive_write /h/big.smartssh-backup-1 0".to_string(),
+                format!(
+                    "exclusive_write /h/big.smartssh-backup-1 {}",
+                    super::OLD_CONTENT_CHUNK_BYTES
+                ),
+            ]
+        );
+        assert!(calls.contains(&"exclusive_finish /h/big.smartssh-backup-1".to_string()));
     }
 
     /// Issue #1735: an empty source still gets an empty backup, created

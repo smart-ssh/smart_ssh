@@ -27,7 +27,7 @@ use secrecy::SecretString;
 
 use super::auth::{KeyFileContent, KeyFileError, KeyFileFacts, KeyFileReader};
 use super::error::SshError;
-use super::transport::{ChunkControl, ChunkSource, SftpSession, TransferEnd};
+use super::transport::{ChunkControl, ChunkSource, ExclusiveFileWriter, SftpSession, TransferEnd};
 use super::types::RemoteEntry;
 
 #[derive(Debug, Clone)]
@@ -64,7 +64,8 @@ struct Inner {
     first_stat_sizes: HashMap<String, u64>,
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
-    write_range_fails_containing: Option<String>,
+    write_fails_containing: Option<String>,
+    finish_fails_containing: Option<String>,
     /// Path -> (number of `read_range` calls served first, replacement
     /// content, keep the old modification time): simulates the file being
     /// replaced during a chunked read.
@@ -136,8 +137,18 @@ impl MockSftpSession {
 
     /// Issue #1714: a `write_range` to a path containing `needle` creates or
     /// truncates the file (as a real server does) and then fails (e.g. ENOSPC).
-    pub fn with_write_range_failure_containing(self, needle: impl Into<String>) -> Self {
-        lock_tolerating_poison(&self.inner).write_range_fails_containing = Some(needle.into());
+    /// A write through the writer of `create_file_exclusive_writer` to such a
+    /// path fails the same way.
+    pub fn with_write_failure_containing(self, needle: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner).write_fails_containing = Some(needle.into());
+        self
+    }
+
+    /// Issue #1785: `finish` of the writer of `create_file_exclusive_writer`
+    /// fails for a path containing `needle` (a pipelined write rejected by the
+    /// server only surfaces when the handle is closed).
+    pub fn with_finish_failure_containing(self, needle: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner).finish_fails_containing = Some(needle.into());
         self
     }
 
@@ -246,6 +257,60 @@ impl MockSftpSession {
 
     fn not_found(path: &str) -> SshError {
         SshError::ChannelError(format!("Datei nicht gefunden: {path}"))
+    }
+}
+
+/// Writer returned by [`MockSftpSession::create_file_exclusive_writer`].
+struct MockExclusiveWriter {
+    inner: Arc<StdMutex<Inner>>,
+    path: String,
+}
+
+#[async_trait]
+impl ExclusiveFileWriter for MockExclusiveWriter {
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner
+            .calls
+            .push(format!("exclusive_write {} {offset}", self.path));
+        if inner
+            .write_fails_containing
+            .as_deref()
+            .is_some_and(|n| self.path.contains(n))
+        {
+            return Err(SshError::ChannelError(format!(
+                "no space left on device: {}",
+                self.path
+            )));
+        }
+        let file = inner
+            .files
+            .get_mut(&self.path)
+            .ok_or_else(|| MockSftpSession::not_found(&self.path))?;
+        let start = usize::try_from(offset).unwrap_or(usize::MAX);
+        let end = start + data.len();
+        if file.content.len() < end {
+            file.content.resize(end, 0);
+        }
+        file.content[start..end].copy_from_slice(data);
+        file.modified = Some(Utc::now());
+        Ok(())
+    }
+
+    async fn finish(self: Box<Self>) -> Result<(), SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("exclusive_finish {}", self.path));
+        if inner
+            .finish_fails_containing
+            .as_deref()
+            .is_some_and(|n| self.path.contains(n))
+        {
+            return Err(SshError::ChannelError(format!(
+                "close failed: {}",
+                self.path
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -476,7 +541,7 @@ impl SftpSession for MockSftpSession {
             );
         }
         if inner
-            .write_range_fails_containing
+            .write_fails_containing
             .as_deref()
             .is_some_and(|n| path.contains(n))
         {
@@ -656,6 +721,19 @@ impl SftpSession for MockSftpSession {
             },
         );
         Ok(())
+    }
+
+    /// Like `create_file_exclusive`; the writer logs `exclusive_write <path>
+    /// <offset>` per write (never `write_range`, which reopens by name).
+    async fn create_file_exclusive_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        self.create_file_exclusive(path).await?;
+        Ok(Box::new(MockExclusiveWriter {
+            inner: Arc::clone(&self.inner),
+            path: path.to_string(),
+        }))
     }
 
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {

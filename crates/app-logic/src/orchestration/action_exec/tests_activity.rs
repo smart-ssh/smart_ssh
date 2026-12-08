@@ -1363,7 +1363,45 @@ async fn test_backup_failing_on_the_first_write_removes_the_partial_backup() {
     let path = "/home/deploy/first.bin";
     let sftp = MockSftpSession::new()
         .with_file(path, b"old".to_vec())
-        .with_write_range_failure_containing(".smartssh-backup-");
+        .with_write_failure_containing(".smartssh-backup-");
+    let session = session_allowing_all(MockSshTransport::default());
+    let (session, _rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    assert_eq!(sftp.file_content(path), Some(b"old".to_vec()));
+    assert!(
+        sftp.paths()
+            .iter()
+            .all(|p| !p.contains(".smartssh-backup-")),
+        "{:?}",
+        sftp.paths()
+    );
+}
+
+/// Issue #1785: a chunk the server rejects can surface only when the handle is
+/// closed (pipelined writes); the partial backup is then removed and the
+/// original is not written.
+#[tokio::test]
+async fn test_backup_failing_on_close_removes_the_backup_and_keeps_the_original() {
+    let path = "/home/deploy/close.bin";
+    let sftp = MockSftpSession::new()
+        .with_file(path, b"old".to_vec())
+        .with_finish_failure_containing(".smartssh-backup-");
     let session = session_allowing_all(MockSshTransport::default());
     let (session, _rx) = observed(session);
     session.set_sftp_for_tests(Box::new(sftp.clone())).await;
@@ -1465,7 +1503,7 @@ async fn test_backup_failing_on_a_later_chunk_removes_the_partial_backup() {
     );
     let calls = sftp.calls();
     assert!(
-        calls.iter().any(|c| c.starts_with("write_range ")),
+        calls.iter().any(|c| c.starts_with("exclusive_write ")),
         "first chunk was written: {calls:?}"
     );
     assert!(
@@ -1552,7 +1590,7 @@ async fn test_backup_of_a_file_larger_than_one_reported_chunk_fails_and_removes_
     run_confirmed_write(&sftp, path).await;
     let calls = sftp.calls();
     assert!(
-        calls.iter().any(|c| c.starts_with("write_range ")),
+        calls.iter().any(|c| c.starts_with("exclusive_write ")),
         "the chunk was copied: {calls:?}"
     );
     assert!(
