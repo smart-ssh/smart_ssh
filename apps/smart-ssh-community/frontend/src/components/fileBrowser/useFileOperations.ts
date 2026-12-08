@@ -300,7 +300,8 @@ export function useFileOperations(
     const modeText = mode.toString(8).padStart(3, "0");
     sftpChmod(sessionId, target.path, mode, recursive, applySpecialBits, channelUser)
       .then((count) => {
-        if (recursive && isRealDir(target)) {
+        // Spec 0054, part 3: run on the server (elevated), there is no count.
+        if (recursive && isRealDir(target) && count > 0) {
           notifyOk("fileToasts.chmodRecursive", { name: target.name, mode: modeText, count });
         } else {
           notifyOk("fileToasts.chmodDone", { name: target.name, mode: modeText });

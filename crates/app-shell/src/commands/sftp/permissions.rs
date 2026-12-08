@@ -82,6 +82,17 @@ pub(super) async fn chmod_impl_reporting(
     let mut sftp = guard.sftp().await?;
     let op = channel.register_op(Uuid::new_v4(), OpKind::Chmod, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Chmod, op.handle(), path);
+    // Spec 0054, part 3: elevated, a recursive chmod without special bits
+    // runs on the server in one command (no count: `0`); with special bits,
+    // or when that is not possible, the checked steps below run.
+    if let (Some(audit), true, false) = (&elevated_user, recursive, apply_special_bits) {
+        let on_server = run_on_server(session, audit, ServerSideOp::Chmod { mode }, path);
+        if rows.on_server(on_server).await {
+            rows.finish(Ok(true));
+            audit_elevated_change(Some(audit), "chmod", path, true);
+            return Ok(0);
+        }
+    }
     let result = rows
         .run(chmod_recursive(
             &mut sftp,

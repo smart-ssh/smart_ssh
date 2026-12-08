@@ -195,3 +195,44 @@ async fn test_a_long_server_command_shows_a_running_row_a_quick_one_none() {
         }
     }
 }
+
+/// A recursive chmod runs on the server with the symbolic mode; with
+/// special bits (or when they are to be applied) the checked steps run.
+#[tokio::test]
+async fn test_elevated_chmod_runs_on_the_server_unless_special_bits_are_involved() {
+    let f = fixture(0, SudoAuth::Nopasswd);
+    let count = chmod_impl(&f.session, &f.channel(), "/t", 0o640, true, false)
+        .await
+        .unwrap();
+    assert_eq!(count, 0, "no count from the server");
+    let commands: Vec<String> = f.commands().into_iter().map(|(c, _)| c).collect();
+    assert_eq!(commands.len(), 1, "{commands:?}");
+    assert!(
+        commands[0].contains("chmod -R -- u=rwX,g=rX,o-rwx"),
+        "{}",
+        commands[0]
+    );
+
+    for (mode, apply_special_bits) in [(0o2750, true), (0o750, true), (0o4755, false)] {
+        let f = fixture(0, SudoAuth::Nopasswd);
+        chmod_impl(
+            &f.session,
+            &f.channel(),
+            "/t",
+            mode,
+            true,
+            apply_special_bits,
+        )
+        .await
+        .unwrap();
+        assert!(f.commands().is_empty(), "{mode:o} {apply_special_bits}");
+        assert!(
+            f.elevated
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("set_permissions")),
+            "{mode:o}: {:?}",
+            f.elevated.calls()
+        );
+    }
+}

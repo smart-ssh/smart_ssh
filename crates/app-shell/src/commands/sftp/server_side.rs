@@ -1,4 +1,4 @@
-//! Spec 0054, part 3: recursive delete and chown on the elevated channel run
+//! Spec 0054, part 3: recursive delete, chmod and chown on the elevated channel run
 //! on the server as one sudo command (see
 //! `app_logic::sftp_ops::server_side`). When that is not possible (sudo does
 //! not allow the tool, the tool is missing, it fails), the caller continues
@@ -13,8 +13,8 @@ use app_logic::sftp_ops::server_side::{server_side_command, ServerSideOp};
 /// command ran and succeeded.
 ///
 /// With a password channel the stored sudo password is written to the
-/// command's stdin for `sudo -S -k` (which always asks); `rm` and `chown`
-/// never read stdin. The command takes one round trip for the whole tree and
+/// command's stdin for `sudo -S -k` (which always asks); `rm`, `chmod` and
+/// `chown` never read stdin. The command takes one round trip for the whole tree and
 /// cannot be stopped from here once it runs.
 pub(super) async fn run_on_server(
     session: &Session,

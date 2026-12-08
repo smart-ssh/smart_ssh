@@ -172,19 +172,24 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   schließt es aber nicht: Prüfung und Aktion sind getrennte Anfragen, es
   bleibt ein kurzes Restfenster (Threat Model, Abschnitt 6). Kosten: je
   Eintrag eine zusätzliche Anfrage, ohne die Erweiterung eine je Ebene.
-- **Im erhöhten Modus auf dem Server:** Rekursives Löschen und rekursives
-  chown laufen dort als ein einziger sudo-Befehl (`rm -rf -- <Pfad>` bzw.
-  `chown -R -P -h -- <Besitzer> <Pfad>`, unter `/bin/sh -c`, Pfad passend
-  gequotet). Diese Werkzeuge gehen den Baum über offene Ordner durch und
+- **Im erhöhten Modus auf dem Server:** Rekursives Löschen, chmod und chown
+  laufen dort als ein einziger sudo-Befehl (`rm -rf -- <Pfad>`,
+  `chmod -R -- <Modus> <Pfad>` bzw. `chown -R -P -h -- <Besitzer> <Pfad>`,
+  unter `/bin/sh -c`, Pfad passend gequotet). Diese Werkzeuge gehen den Baum über offene Ordner durch und
   folgen keinem Link, das Restfenster entfällt. Die Zeile zeigt dann, dass
   die Aktion auf dem Server läuft (Spinner und „Läuft auf dem Server…“,
   ohne Zähler und ohne Abbrechen; kurze Aktionen zeigen keine Zeile), und
   verschwindet bei Erfolg, Fehler und Rückfall. Lässt sudo das Werkzeug
   nicht zu, fehlt es oder scheitert es, läuft die Aktion mit den geprüften
-  Einzelschritten weiter. Rekursives chmod bleibt bei den Einzelschritten,
-  weil es Ordnern und Dateien unterschiedliche Rechte gibt, die ein
-  einzelnes `chmod -R` nicht abbildet. Der Bestätigungsdialog ist
-  unverändert. Im normalen Modus bleibt es bei den geprüften Einzelschritten.
+  Einzelschritten weiter. Für chmod wird der gewählte Modus symbolisch
+  übergeben: Lesen und Schreiben wie gewählt, Ausführen wie gewählt plus
+  `X` für jede Klasse mit Lesen (z. B. 640 → `u=rwX,g=rX,o-rwx`; die Teile
+  mit `X` stehen vorn, „andere“ wird mit `+`/`-` gesetzt, damit ein
+  Sticky-Bit an Ordnern bleibt). Ordner erhalten damit dieselben Rechte wie
+  bei den Einzelschritten; einziger Unterschied: Eine Datei, die schon
+  ausführbar ist, bleibt für die Klassen mit Lesen ausführbar. Enthält der
+  Modus setuid, setgid oder Sticky oder sollen Sonderbits übernommen werden,
+  laufen die Einzelschritte. Der Bestätigungsdialog ist unverändert. Im normalen Modus bleibt es bei den geprüften Einzelschritten.
 - **Fortschritt und Abbruch bei Ordnern:** Das rekursive Löschen eines Ordners
   und das rekursive Ändern von Rechten erscheinen als Zeile in derselben Liste
   wie die Übertragungen („Löschen: /tmp/gross“ bzw. „Rechte ändern: …“) mit

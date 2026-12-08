@@ -583,13 +583,13 @@ Risks we know about and accept, with the reason.
   still leads to the same place below the chosen folder and that no folder
   on the way has become a link; otherwise they stop. Check and action are
   separate requests, so a short window remains. With elevated rights,
-  recursive delete and chown run on the server as one sudo command (`rm
-  -rf`, `chown -R -P -h`) that does not follow links, which removes the
-  window there; recursive chmod and the fallback when the command is not
-  allowed keep the per-step checks. Accepted because only someone who can
-  already write inside the tree can use it; mitigation: do not run
-  recursive actions, especially elevated chmod, on folders that other users
-  can write to.
+  recursive delete, chmod and chown run on the server as one sudo command
+  (`rm -rf`, `chmod -R`, `chown -R -P -h`) that does not follow links, which
+  removes the window there; a chmod with setuid, setgid or sticky bits and
+  the fallback when the command is not allowed keep the per-step checks.
+  Accepted because only someone who can already write inside the tree can
+  use it; mitigation: do not run recursive actions on folders that other
+  users can write to without elevated rights.
 - **Plaintext outside the database.** `settings.json`, `host_keys.json`,
   edit copies and exports are not encrypted (section 3).
 - **Unlocked app, compromised OS account.** While Smart SSH is running and
