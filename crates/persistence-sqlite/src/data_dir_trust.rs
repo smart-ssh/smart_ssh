@@ -151,7 +151,6 @@ struct FollowedLink {
 /// reason names the offending directory or link.
 #[cfg(unix)]
 pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<std::path::PathBuf, String> {
-    use std::os::unix::fs::MetadataExt;
     let (resolved, links) = walk_path(path).map_err(|e| format!("cannot resolve {what}: {e}"))?;
     let uid = current_uid();
     for link in &links {
@@ -167,22 +166,29 @@ pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<std::path::Path
         .flat_map(|l| l.holder.ancestors())
         .chain(resolved.ancestors().skip(1));
     for dir in chain {
-        let meta = std::fs::symlink_metadata(dir).map_err(|e| {
-            format!(
-                "cannot read the parent directory {} of {what}: {e}",
-                dir.display()
-            )
-        })?;
-        ancestor_verdict(
-            meta.uid(),
-            meta.gid(),
-            meta.mode(),
-            uid,
-            platform_admin_gids(),
-        )
-        .map_err(|why| format!("the parent directory {} of {what} {why}", dir.display()))?;
+        check_ancestor_dir(dir, what)?;
     }
     Ok(resolved)
+}
+
+/// Applies [`ancestor_verdict`] to one directory on the chain of `what`.
+#[cfg(unix)]
+fn check_ancestor_dir(dir: &Path, what: &str) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(dir).map_err(|e| {
+        format!(
+            "cannot read the parent directory {} of {what}: {e}",
+            dir.display()
+        )
+    })?;
+    ancestor_verdict(
+        meta.uid(),
+        meta.gid(),
+        meta.mode(),
+        current_uid(),
+        platform_admin_gids(),
+    )
+    .map_err(|why| format!("the parent directory {} of {what} {why}", dir.display()))
 }
 
 /// Resolves `path` component by component. Returns the resolved path and the
@@ -389,7 +395,7 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
 /// refused nothing is created. Existing directories keep their mode.
 #[cfg(unix)]
 fn create_missing_dirs_owner_only(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    use std::os::unix::fs::DirBuilderExt;
     use std::path::PathBuf;
     let absolute = std::path::absolute(path).map_err(|e| format!("cannot create it: {e}"))?;
     let comps: Vec<_> = absolute.components().collect();
@@ -407,16 +413,7 @@ fn create_missing_dirs_owner_only(path: &Path) -> Result<(), String> {
     }
     let what = "the data directory";
     let mut dir = check_ancestors(&prefix, what)?;
-    let meta =
-        std::fs::metadata(&dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-    ancestor_verdict(
-        meta.uid(),
-        meta.gid(),
-        meta.mode(),
-        current_uid(),
-        platform_admin_gids(),
-    )
-    .map_err(|why| format!("the parent directory {} of {what} {why}", dir.display()))?;
+    check_ancestor_dir(&dir, what)?;
     for component in missing {
         dir.push(component);
         std::fs::DirBuilder::new()

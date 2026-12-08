@@ -178,6 +178,51 @@ mod unix {
     }
 
     #[test]
+    fn test_refused_higher_ancestor_of_missing_chain_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = tmp.path().join("open");
+        let mid = open.join("mid");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::create_dir(&mid).unwrap();
+        set_mode(&mid, 0o755);
+        set_mode(&open, 0o777);
+        let data = mid.join("missing").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(
+            err.contains("modified by other users") && err.contains("open"),
+            "{err}"
+        );
+        assert!(!mid.join("missing").exists());
+    }
+
+    #[test]
+    fn test_symlink_into_open_folder_in_existing_prefix_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = tmp.path().join("open");
+        std::fs::create_dir(&open).unwrap();
+        let target = open.join("target");
+        std::fs::create_dir(&target).unwrap();
+        set_mode(&target, 0o755);
+        set_mode(&open, 0o777);
+        let link = tmp.path().join("link");
+        symlink(&target, &link).unwrap();
+        let data = link.join("missing").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(err.contains("modified by other users"), "{err}");
+        assert!(!target.join("missing").exists());
+    }
+
+    #[test]
+    fn test_dotdot_after_missing_folder_is_refused_creating_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("missing").join("..").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(err.contains("\"..\" follows a folder"), "{err}");
+        assert!(!tmp.path().join("missing").exists());
+        assert!(!tmp.path().join("data").exists());
+    }
+
+    #[test]
     fn test_sticky_parent_is_accepted() {
         // The temp dir itself lives under /tmp (sticky) and is accepted too.
         let tmp = tempfile::tempdir().unwrap();
