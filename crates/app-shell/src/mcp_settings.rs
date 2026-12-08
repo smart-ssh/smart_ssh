@@ -344,8 +344,7 @@ pub async fn autostart_if_enabled(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::first_run_notice::test_support::{lock, test_app};
-    use tauri_plugin_store::StoreExt;
+    use crate::first_run_notice::test_support::test_app;
 
     /// Issue #1715: the runtime lock is not held across the shutdown await,
     /// so reading the MCP state does not wait for a slow shutdown.
@@ -494,7 +493,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn test_harden_settings_store_permissions_targets_the_store_file() {
+        use crate::first_run_notice::test_support::lock;
         use std::os::unix::fs::PermissionsExt;
+        use tauri_plugin_store::StoreExt;
 
         let _guard = lock();
         let app = test_app();
