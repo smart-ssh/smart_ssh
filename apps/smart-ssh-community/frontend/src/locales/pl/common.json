@@ -1403,7 +1403,10 @@
     "injectionChecking": "Sprawdzanie wyniku …",
     "injectionSuspected": "Ostrzeżenie: ten wynik wygląda na próbę wstrzyknięcia instrukcji.",
     "injectionSuspectedReason": "Powód podany przez sprawdzające AI: {{reason}}",
-    "injectionConfirmReason": "Powód: {{reason}}"
+    "injectionConfirmReason": "Powód: {{reason}}",
+    "openLinkTitle": "Otworzyć link w przeglądarce?",
+    "openLinkMessage": "Ten link otworzy się w Twojej przeglądarce internetowej:\n\n{{url}}",
+    "openLinkOpen": "Otwórz"
   },
   "notes": {
     "largeNoteHint": "Ta notatka jest bardzo duża i w długich sesjach może zostać skrócona w kontekście AI. Zapisana notatka pozostaje kompletna.",

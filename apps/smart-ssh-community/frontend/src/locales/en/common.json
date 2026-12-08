@@ -1379,7 +1379,10 @@
     "injectionChecking": "Checking output …",
     "injectionSuspected": "Warning: this output looks like an attempt to inject instructions.",
     "injectionSuspectedReason": "Reason given by the checking AI: {{reason}}",
-    "injectionConfirmReason": "Reason: {{reason}}"
+    "injectionConfirmReason": "Reason: {{reason}}",
+    "openLinkTitle": "Open link in browser?",
+    "openLinkMessage": "This link opens in your web browser:\n\n{{url}}",
+    "openLinkOpen": "Open"
   },
   "notes": {
     "largeNoteHint": "This note is very large and may be shortened for the AI context in long sessions. The saved note stays complete.",

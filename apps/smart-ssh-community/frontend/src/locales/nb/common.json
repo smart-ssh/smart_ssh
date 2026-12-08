@@ -1379,7 +1379,10 @@
     "injectionChecking": "Kontrollerer utdata …",
     "injectionSuspected": "Advarsel: denne utdataen ligner et forsøk på å injisere instruksjoner.",
     "injectionSuspectedReason": "Begrunnelse fra den kontrollerende AI-en: {{reason}}",
-    "injectionConfirmReason": "Begrunnelse: {{reason}}"
+    "injectionConfirmReason": "Begrunnelse: {{reason}}",
+    "openLinkTitle": "Åpne lenken i nettleseren?",
+    "openLinkMessage": "Denne lenken åpnes i nettleseren din:\n\n{{url}}",
+    "openLinkOpen": "Åpne"
   },
   "notes": {
     "largeNoteHint": "Dette notatet er svært stort og kan bli forkortet for AI-konteksten i lange økter. Det lagrede notatet forblir komplett.",

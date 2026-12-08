@@ -1379,7 +1379,10 @@
     "injectionChecking": "Kontrollerer output …",
     "injectionSuspected": "Advarsel: dette output ligner et forsøg på at indsprøjte instruktioner.",
     "injectionSuspectedReason": "Begrundelse fra den kontrollerende AI: {{reason}}",
-    "injectionConfirmReason": "Begrundelse: {{reason}}"
+    "injectionConfirmReason": "Begrundelse: {{reason}}",
+    "openLinkTitle": "Åbn link i browseren?",
+    "openLinkMessage": "Dette link åbnes i din webbrowser:\n\n{{url}}",
+    "openLinkOpen": "Åbn"
   },
   "notes": {
     "largeNoteHint": "Denne note er meget stor og kan blive forkortet i AI-konteksten i lange sessioner. Den gemte note forbliver komplet.",

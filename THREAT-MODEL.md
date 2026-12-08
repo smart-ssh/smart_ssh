@@ -40,6 +40,13 @@ When you chat in a session, the active AI provider receives:
 - **Output of commands that ran** (stdout/stderr) and **contents of remote
   files the AI asked to read** — both redacted, then fenced as untrusted
   content.
+- **Error results of actions**: the app's own description of what failed
+  stays plain and names the path or command only inside the fence; any
+  text from the server or transport in the error (an SFTP
+  status message, sudo's error output, a connection error) is redacted and
+  fenced like command output, marks the session as having read untrusted
+  content and goes through the optional injection check. External MCP
+  tools receive the error in the same fenced form.
 - **The commands themselves** that the AI proposed or that you approved.
 
 Structurally, a provider only accepts a `RedactedContext`
@@ -463,6 +470,18 @@ What keeps foreign code out of the webview:
   it in a plain-text element
   ([`ThirdPartyLicensesDialog.tsx`](apps/smart-ssh-community/frontend/src/components/ThirdPartyLicensesDialog.tsx)).
   This is a property of the current code, not enforced by a test.
+- **The window never leaves the app.** Every navigation of an app window to
+  anything but the app's own origin is refused
+  ([`navigation_guard.rs`](crates/app-shell/src/navigation_guard.rs)). Links
+  in AI answers and documents are buttons without a link target: an
+  `http(s)` link opens in the system browser only after a dialog showed the
+  full address, other link targets are plain text
+  ([Spec 0012](docs/specs/0012-ai-generated-documents.md),
+  [`MarkdownLink.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.tsx)).
+  A link the AI writes can still lead to a foreign site in the browser if
+  you confirm it; the address carries whatever the AI put into it.
+  Tested by the unit tests in `navigation_guard.rs` and by
+  [`MarkdownLink.test.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.test.tsx).
 
 ### Confirmation boundaries
 
