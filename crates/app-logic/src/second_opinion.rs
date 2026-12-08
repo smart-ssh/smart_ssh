@@ -152,11 +152,37 @@ pub(crate) enum SideCallEnd {
 /// `provider`, appends `TextDelta`s,
 /// ignores events a side call never expects (no tool schemas, no web tools;
 /// a `ConfirmationRequested` is resolved as cancelled on `provider`, because
-/// nobody can answer in a side call; with `chat_session`, an id that is open
-/// in that session's chat turn gets no outcome, see
-/// `Session::refuse_provider_confirmation`) and hands each `RequestUsage` to `on_usage` **as it arrives**, so callers
+/// nobody can answer in a side call; see [`collect_session_side_call_text`]
+/// for ids open in a chat turn) and hands each `RequestUsage` to `on_usage` **as it arrives**, so callers
 /// running under a timeout keep the usage when the timeout fires.
 pub(crate) async fn collect_side_call_text<F, Fut>(
+    provider: &dyn AiProvider,
+    context: ssh_manager_core::ai::RedactedContext,
+    on_usage: F,
+) -> (String, SideCallEnd)
+where
+    F: FnMut(AiUsage) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    collect_side_call(provider, context, None, on_usage).await
+}
+
+/// [`collect_side_call_text`] on the session's own provider: a question whose
+/// id is open in the session's chat turn gets no outcome (the user's answer is
+/// the one outcome for that id), any other is cancelled.
+pub(crate) async fn collect_session_side_call_text<F, Fut>(
+    session: &crate::session::Session,
+    context: ssh_manager_core::ai::RedactedContext,
+    on_usage: F,
+) -> (String, SideCallEnd)
+where
+    F: FnMut(AiUsage) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    collect_side_call(&*session.ai.provider, context, Some(session), on_usage).await
+}
+
+async fn collect_side_call<F, Fut>(
     provider: &dyn AiProvider,
     context: ssh_manager_core::ai::RedactedContext,
     chat_session: Option<&crate::session::Session>,
@@ -243,7 +269,7 @@ pub async fn fetch_second_opinion_with_usage(
         Some(crate::orchestration::SIDE_CALL_MAX_TOKENS),
     );
 
-    let (text, end) = collect_side_call_text(provider, context, None, |u| {
+    let (text, end) = collect_side_call_text(provider, context, |u| {
         *usage = Some(u);
         std::future::ready(())
     })
@@ -451,7 +477,7 @@ pub async fn fetch_injection_check_with_usage(
     )
     .await;
 
-    let (text, end) = collect_side_call_text(provider, context, None, |u| {
+    let (text, end) = collect_side_call_text(provider, context, |u| {
         *usage = Some(u);
         std::future::ready(())
     })

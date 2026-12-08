@@ -581,7 +581,6 @@ async fn test_side_call_collector_resolves_a_confirmation_as_cancelled() {
             available_actions: Vec::new(),
             max_tokens_hint: None,
         }),
-        None,
         |_| std::future::ready(()),
     )
     .await;
@@ -625,10 +624,9 @@ async fn test_side_call_with_an_open_chat_id_gets_no_outcome() {
         confirmation("r1"),
     );
 
-    let (_, end) = crate::second_opinion::collect_side_call_text(
-        &*session.ai.provider,
+    let (_, end) = crate::second_opinion::collect_session_side_call_text(
+        &session,
         empty_side_call_context(),
-        Some(&session),
         |_| std::future::ready(()),
     )
     .await;
