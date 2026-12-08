@@ -1561,8 +1561,8 @@
   "backup": {
     "title": "Verschlüsseltes Backup",
     "intro": "Sichert alle deine Smart SSH-Daten in einer verschlüsselten Datei und stellt sie später wieder her, z. B. auf einem neuen Computer.",
-    "included": "Enthalten: Server, Ordner, Tags, Filterregeln, Servernotizen, KI-Anbieter, gespeicherte Zugangsdaten (verschlüsselt) und vertraute Host-Keys.",
-    "excluded": "Nicht enthalten: Chatverlauf, Nutzungsdaten, Geräteeinstellungen und Schlüsseldateien auf der Festplatte.",
+    "included": "Enthalten: Server, Ordner, Tags, Filterregeln, Servernotizen, KI-Anbieter, gespeicherte Zugangsdaten (verschlüsselt), vertraute Host-Keys und Sicherheitseinstellungen (Bestätigungen, Risikoeinschätzung, MCP-Freigabeliste).",
+    "excluded": "Nicht enthalten: Chatverlauf, Nutzungsdaten, übrige Geräteeinstellungen, das MCP-Token und Schlüsseldateien auf der Festplatte.",
     "restoreInfo": "Beim Wiederherstellen werden alle Daten auf diesem Gerät ersetzt. Deine aktuellen Daten werden vorher gesichert, deine Server kommen in einen Ordner mit Datum.",
     "export": "Backup exportieren…",
     "restore": "Aus Backup wiederherstellen…",
