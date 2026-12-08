@@ -423,6 +423,7 @@
   },
   "confirmDialog": {
     "editableCommand": "명령 — 편집 가능",
+    "hiddenCharsHint": "숨겨진 문자가 이스케이프로 표시되어 있습니다. 편집하면 표시된 그대로 전송됩니다.",
     "execute": "실행",
     "deny": "거부",
     "scopeThisServer": "이 서버",

@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
+    "hiddenCharsHint": "Inneholder skjulte tegn som vises som escape-sekvenser; redigerer du, sendes de slik de står.",
     "execute": "Kjør",
     "deny": "Nekt",
     "scopeThisServer": "Denne serveren",

@@ -103,3 +103,42 @@ async fn confirmed_command_carries_no_rules() {
     assert!(payload["decision"]["Confirm"].is_object(), "{payload}");
     assert_eq!(payload["autoExecRules"].as_array().unwrap().len(), 0);
 }
+
+/// Through the whole proposal path (filter and risk classifier): a carriage
+/// return must not split a command into harmless-looking parts that are then
+/// auto-executed (Spec 0002, section 4, item 4).
+#[tokio::test]
+async fn carriage_return_never_auto_executes_a_hidden_denied_command() {
+    let deny = Rule {
+        id: RuleId("find-delete".to_string()),
+        pattern: Pattern::Glob("find *-delete*".to_string()),
+        action: RuleAction::Deny,
+        scope: Scope::Global,
+        priority: 0,
+        origin: RuleOrigin::User,
+    };
+    let cases: [(Vec<Rule>, &str); 2] = [
+        (
+            vec![
+                allow("find", "find *", Scope::Global),
+                allow("echo", "echo *", Scope::Global),
+                deny,
+            ],
+            "find /srv/data -name a\recho -o -delete",
+        ),
+        // `rm -rf /` is on the hard blacklist; the allow rule must not carry it.
+        (
+            vec![allow("env", "env *", Scope::Global)],
+            "env X=1\rrm -rf /",
+        ),
+    ];
+    for (rules, command) in cases {
+        let session = session_with(|_| rules);
+        let payload = proposed_payload(&session, command).await;
+        let decision = &payload["decision"];
+        assert!(
+            decision["Deny"].is_object() || decision["Confirm"].is_object(),
+            "{command:?}: {payload}"
+        );
+    }
+}
