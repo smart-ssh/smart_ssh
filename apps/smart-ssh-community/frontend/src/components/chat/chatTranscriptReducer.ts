@@ -22,6 +22,9 @@ export interface ChatTranscriptState {
   injectionChecks: Record<string, InjectionCheckState>;
   /** Issue #327: actions whose command is probably waiting for input. */
   waitingActions: Record<string, true>;
+  /** Issue #1823: ids of the items shown when each in-flight re-sync request
+   * was sent, by request token; a re-sync only judges these items. */
+  resyncBaselines: Record<string, ReadonlySet<string>>;
 }
 
 /** Empty transcript; `now` seeds the wait and retry clocks. */
@@ -37,6 +40,7 @@ export function initialChatTranscriptState(now: number = Date.now()): ChatTransc
     liveOutputs: {},
     injectionChecks: {},
     waitingActions: {},
+    resyncBaselines: {},
   };
 }
 
@@ -116,7 +120,11 @@ export type ChatTranscriptAction =
   // --- local actions ---
   | { type: "historyLoaded"; entries: ChatItem[] }
   /** Request ids of the provider confirmations the backend still holds open. */
-  | { type: "resynced"; rebuilt: ChatItem[]; pendingActionId: string | null; openProviderRequests: string[] }
+  | { type: "resyncRequested"; token: string }
+  /** `token` is the one of the matching `resyncRequested`. */
+  | { type: "resynced"; token: string; rebuilt: ChatItem[]; pendingActionId: string | null; openProviderRequests: string[] }
+  /** The re-sync request failed; drops its baseline. */
+  | { type: "resyncFailed"; token: string }
   /** The user clicked an option; rolled back by `providerConfirmationAnswerFailed`. */
   | { type: "providerConfirmationAnswered"; requestId: string; optionId: string }
   | { type: "providerConfirmationAnswerFailed"; requestId: string }
@@ -378,16 +386,33 @@ export function chatTranscriptReducer(
     case "historyLoaded":
       if (action.entries.length === 0) return state;
       return { ...state, items: [...action.entries, ...state.items] };
-    case "resynced":
+    case "resyncRequested":
       return {
         ...state,
+        resyncBaselines: {
+          ...state.resyncBaselines,
+          [action.token]: new Set(state.items.map((it) => it.id)),
+        },
+      };
+    case "resyncFailed": {
+      const { [action.token]: _dropped, ...rest } = state.resyncBaselines;
+      return { ...state, resyncBaselines: rest };
+    }
+    case "resynced": {
+      const { [action.token]: baseline, ...rest } = state.resyncBaselines;
+      return {
+        ...state,
+        resyncBaselines: rest,
         items: mergeResyncedItems(
           state.items,
           action.rebuilt,
           action.pendingActionId,
           action.openProviderRequests,
+          // No baseline (never requested): every shown item counts as existing.
+          baseline ?? new Set(state.items.map((it) => it.id)),
         ),
       };
+    }
     case "itemAppended":
       return append(state, action.item);
     case "itemRemoved":

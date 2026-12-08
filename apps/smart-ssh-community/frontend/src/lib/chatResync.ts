@@ -127,12 +127,16 @@ const LIVE_ONLY_TYPES: ReadonlySet<ChatItem["type"]> = new Set([
  * (running commands, the partial answer being streamed). A carried provider
  * confirmation whose request id is not in `openProviderRequests` was settled
  * while events were missed (an unanswered request counts as rejected), so it
- * is closed as cancelled. */
+ * is closed as cancelled. Only items that existed when the re-sync request was
+ * sent (`existedAtRequest`, item ids) are judged by the backend's answer: a
+ * provider card or action card added after that point is carried unchanged,
+ * since the backend may have registered it after reading its state (issue #1823). */
 export function mergeResyncedItems(
   current: ChatItem[],
   rebuilt: ChatItem[],
   pendingActionId: string | null,
   openProviderRequests: readonly string[],
+  existedAtRequest: ReadonlySet<string>,
 ): ChatItem[] {
   const last = current[current.length - 1];
   const rebuiltLast = rebuilt[rebuilt.length - 1];
@@ -145,19 +149,21 @@ export function mergeResyncedItems(
   const carried = current.filter(
     (item) =>
       LIVE_ONLY_TYPES.has(item.type) ||
-      (item === last
+      (item === last && item.type === "assistant"
         ? keepStreamingTail
         : item.type === "action" &&
-          !item.result &&
           item.actionId !== pendingActionId &&
-          (item.decision === "AutoExec" ||
-            (item.responded && item.userDecision !== "deny"))),
+          (!existedAtRequest.has(item.id) ||
+            (!item.result &&
+              (item.decision === "AutoExec" ||
+                (item.responded && item.userDecision !== "deny"))))),
   );
   return [
     ...rebuilt,
     ...carried.map((item) =>
       item.type === "providerConfirmation" &&
       item.status === "open" &&
+      existedAtRequest.has(item.id) &&
       !openProviderRequests.includes(item.requestId)
         ? { ...item, status: "cancelled" as const }
         : item,

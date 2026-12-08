@@ -263,8 +263,16 @@ describe("chatTranscriptReducer", () => {
   });
 
   it("a resync merges the rebuilt items", () => {
-    const s = run({ ...base(), items: [user("u")] }, { type: "resynced", rebuilt: [user("u2")], pendingActionId: null, openProviderRequests: [] });
+    const s = run({ ...base(), items: [user("u")] }, { type: "resynced", token: "t", rebuilt: [user("u2")], pendingActionId: null, openProviderRequests: [] });
     expect(s.items.length).toBeGreaterThan(0);
+  });
+
+  it("a re-sync judges only items shown when its request was sent (issue #1823)", () => {
+    const card = (id: string): ChatItem => ({ type: "providerConfirmation", id, requestId: `r-${id}`, title: "t", detail: null, options: [], status: "open", chosenOptionId: null });
+    let s = run({ ...base(), items: [card("old")] }, { type: "resyncRequested", token: "t" });
+    s = run(s, { type: "itemAppended", item: card("new") }, { type: "resynced", token: "t", rebuilt: [], pendingActionId: null, openProviderRequests: [] });
+    expect(s.items.map((i) => [i.id, (i as { status: string }).status])).toEqual([["old", "cancelled"], ["new", "open"]]);
+    expect(s.resyncBaselines).toEqual({});
   });
 
   it("a turn start drops a stale wait line", () => {
