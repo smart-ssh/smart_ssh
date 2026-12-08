@@ -13,6 +13,93 @@ mod unix {
         std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
     }
 
+    /// Runs `f` with the process umask set to `mask`, then restores it.
+    fn with_umask<T>(mask: u32, f: impl FnOnce() -> T) -> T {
+        // SAFETY: umask(2) is infallible.
+        #[expect(unsafe_code, reason = "umask(2) is infallible")]
+        let old = unsafe { libc::umask(mask as libc::mode_t) };
+        let out = f();
+        // SAFETY: umask(2) is infallible.
+        #[expect(unsafe_code, reason = "umask(2) is infallible")]
+        unsafe {
+            libc::umask(old)
+        };
+        out
+    }
+
+    #[test]
+    fn test_create_data_dir_leaf_is_0700_under_open_umask() {
+        let tmp = tempfile::tempdir().unwrap();
+        let leaf = tmp.path().join("a/b/data");
+        with_umask(0o000, || create_data_dir(&leaf).unwrap());
+        assert_eq!(mode_of(&leaf), 0o700);
+    }
+
+    #[test]
+    fn test_create_data_dir_leaf_is_0700_when_created_not_chmodded_later() {
+        // The restriction step sees the mode already: the leaf never existed wider.
+        let tmp = tempfile::tempdir().unwrap();
+        let leaf = tmp.path().join("data");
+        let seen = std::cell::Cell::new(0);
+        with_umask(0o000, || {
+            create_owner_only_leaf(&leaf, |l| {
+                seen.set(mode_of(l));
+                Ok(())
+            })
+            .unwrap()
+        });
+        assert_eq!(seen.get(), 0o700);
+    }
+
+    #[test]
+    fn test_create_data_dir_existing_leaf_keeps_mode() {
+        let tmp = tempfile::tempdir().unwrap();
+        let leaf = tmp.path().join("data");
+        std::fs::create_dir(&leaf).unwrap();
+        set_mode(&leaf, 0o755);
+        create_data_dir(&leaf).unwrap();
+        assert!(leaf.is_dir());
+        assert_eq!(mode_of(&leaf), 0o755);
+    }
+
+    #[test]
+    fn test_create_owner_only_leaf_removes_leaf_when_restriction_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let leaf = tmp.path().join("data");
+        let err = create_owner_only_leaf(&leaf, |_| Err("nope".to_owned())).unwrap_err();
+        assert_eq!(err, "nope");
+        assert!(!leaf.exists());
+        // The parent created along the way stays.
+        assert!(tmp.path().is_dir());
+    }
+
+    #[test]
+    fn test_create_owner_only_leaf_existing_leaf_is_not_restricted_or_removed() {
+        // A leaf that appeared before mkdir (race) is neither touched nor removed;
+        // the caller checks it afterwards.
+        let tmp = tempfile::tempdir().unwrap();
+        let leaf = tmp.path().join("data");
+        std::fs::create_dir(&leaf).unwrap();
+        set_mode(&leaf, 0o777);
+        create_owner_only_leaf(&leaf, |_| panic!("must not restrict an existing leaf")).unwrap();
+        assert_eq!(mode_of(&leaf), 0o777);
+        assert!(check_data_dir(&leaf).is_err());
+    }
+
+    #[test]
+    fn test_create_owner_only_leaf_dangling_symlink_is_not_accepted_unchecked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let leaf = tmp.path().join("data");
+        symlink(tmp.path().join("missing"), &leaf).unwrap();
+        // `exists()` is false for a dangling link; mkdir refuses, the link stays.
+        create_owner_only_leaf(&leaf, |_| panic!("must not restrict")).unwrap();
+        assert!(std::fs::symlink_metadata(&leaf)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert!(check_data_dir(&leaf).is_err());
+    }
+
     #[test]
     fn test_pointer_file_verdict_owner_and_mode() {
         // Owned by the current user: 0644 and 0600 pass.

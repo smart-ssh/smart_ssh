@@ -337,18 +337,21 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
     }
 }
 
-/// Creates the data directory (and missing parents) and returns whether the
-/// leaf was new. A leaf the app creates itself is owner-only: 0700 on
-/// Linux/macOS, and on Windows created atomically with a protected
-/// owner-only DACL, because a leaf created with its parent's inherited ACL
-/// would let another user plant an entry before the ACL is replaced. Parents
-/// keep their mode or ACL; an existing leaf is left as it is (the caller
-/// checks it with `check_data_dir`). The error is the reason text for
+/// Creates the data directory (and missing parents). A leaf the app creates
+/// itself is owner-only from the moment it exists: on Linux/macOS it is
+/// created with mode 0700 in one step (so a group-writable umask cannot let
+/// another user plant an entry before a later `chmod`), and on Windows with a
+/// protected owner-only DACL, because a leaf created with its parent's
+/// inherited ACL would let another user plant an entry before the ACL is
+/// replaced. Parents keep their mode or ACL. A leaf that already exists, or
+/// that appears between the existence check and the creation, is left as it
+/// is: the caller checks it with `check_data_dir`. If a step after creating
+/// the leaf fails (Unix), the leaf is removed again so that the next start
+/// does not find an unrestricted directory. The error is the reason text for
 /// `DataDirError`.
-pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
+pub(crate) fn create_data_dir(path: &Path) -> Result<(), String> {
     if path.exists() {
-        std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
-        return Ok(false);
+        return std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"));
     }
     #[cfg(windows)]
     {
@@ -356,16 +359,42 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
             std::fs::create_dir_all(parent).map_err(|e| format!("cannot create it: {e}"))?;
         }
         windows_dacl::create_owner_only_dir(path)
-            .map_err(|e| format!("cannot create it as owner-only: {e}"))?;
-        Ok(true)
+            .map_err(|e| format!("cannot create it as owner-only: {e}"))
     }
     #[cfg(not(windows))]
     {
-        std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
-        ssh_manager_core::fs_hardening::try_harden_permissions(path, 0o700, "data directory")
-            .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))?;
-        Ok(true)
+        create_owner_only_leaf(path, |leaf| {
+            ssh_manager_core::fs_hardening::try_harden_permissions(leaf, 0o700, "data directory")
+                .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))
+        })
     }
+}
+
+/// Unix: creates the missing parents, then the leaf with mode 0700 in one
+/// `mkdir`, then runs `restrict` on it. A leaf that exists already (also one
+/// that won a race) is not touched: `Ok`, the caller checks it. When
+/// `restrict` fails, the leaf this call created is removed (best effort) and
+/// the error is returned.
+#[cfg(not(windows))]
+fn create_owner_only_leaf(
+    path: &Path,
+    restrict: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("cannot create it: {e}"))?;
+    }
+    match std::fs::DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
+        Err(e) => return Err(format!("cannot create it: {e}")),
+    }
+    if let Err(reason) = restrict(path) {
+        // Best effort: the original error is the one to report.
+        let _ = std::fs::remove_dir(path);
+        return Err(reason);
+    }
+    Ok(())
 }
 
 /// Windows: the owner must be the current user (or Administrators, SYSTEM,
