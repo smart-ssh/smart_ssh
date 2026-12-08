@@ -7,7 +7,6 @@ use crate::ai::{default_log_redactor, OutputRedactor};
 
 use super::blacklist;
 use super::command_runners;
-use super::compound;
 use super::parser::{self, ParseResult};
 use super::policy_rules::PolicyRules;
 use super::prefix_words::{self, normalize_blanks};
@@ -398,7 +397,7 @@ impl<S: PolicyStore> FilterEngine<S> {
     /// eindeutig), aber mit einem `sub_command_traces`-Eintrag pro
     /// Teilkommando — genau das macht Spec 0009 Abschnitt 6 für die
     /// Testen-Anzeige ("jeder Teil einzeln ... plus die Gesamt-Entscheidung").
-    fn evaluate_parsed_explained(
+    pub(super) fn evaluate_parsed_explained(
         &self,
         command: &str,
         rules: &[Rule],
@@ -673,21 +672,8 @@ impl<S: PolicyStore> FilterEngine<S> {
                 TraceKind::EmbeddedCode,
             ));
         }
-        // The commands behind reserved words, group and function openers,
-        // case patterns and redirections (`if x; then docker rm -f prod`,
-        // `2>/dev/null docker rm -f prod`) are evaluated as commands of
-        // their own; the segment keeps its own `Confirm` floor.
-        for form in compound::inner_commands(&raw_text) {
-            let mut trace = as_kind(
-                self.evaluate_parsed_explained(&form, rules, depth + 1),
-                TraceKind::EmbeddedCode,
-            );
-            // Only what makes the segment stricter counts: with a redirection
-            // taken out of `ls 2>/dev/null` no `Allow ls *` rule matches the
-            // form any more, which says nothing about the segment.
-            trace.decision = strictness_only(trace.decision);
-            code_traces.push(trace);
-        }
+        // The commands behind reserved words, openers and redirections.
+        code_traces.extend(self.compound_command_traces(&raw_text, rules, depth));
         // Issue #55: `trap` handlers and `alias` values are code that runs
         // later, outside this evaluation (on a signal / at shell exit, or
         // when a later command starts with the alias name). Floor at
@@ -807,19 +793,9 @@ fn group_body(literal: &str) -> Option<&str> {
     Some(body).filter(|body| !body.trim().is_empty())
 }
 
-/// `decision` if it is a `Deny` or a hard-blacklist `Confirm`, else
-/// `AutoExec` (the neutral element of [`combine`]).
-fn strictness_only(decision: Decision) -> Decision {
-    match &decision {
-        Decision::Deny { .. } => decision,
-        Decision::Confirm { code, .. } if code.contains(FILTER_HARD_BLACKLIST) => decision,
-        _ => Decision::AutoExec,
-    }
-}
-
 /// Re-labels a nested trace (substitution / embedded code); such traces
 /// carry no segment index.
-fn as_kind(mut trace: EvaluationTrace, kind: TraceKind) -> EvaluationTrace {
+pub(super) fn as_kind(mut trace: EvaluationTrace, kind: TraceKind) -> EvaluationTrace {
     trace.kind = kind;
     trace.segment_index = None;
     trace

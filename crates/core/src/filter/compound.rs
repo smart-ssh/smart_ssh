@@ -6,7 +6,9 @@
 //! blacklist and the risk rating see it. They only ever add stricter
 //! results: the segment itself keeps its own verdict (Spec 0002, 4.9).
 
+use super::engine::{as_kind, FilterEngine, FILTER_HARD_BLACKLIST};
 use super::prefix_words::{normalize_blanks, prefix_words, PrefixWord};
+use super::types::{Decision, EvaluationTrace, Rule, TraceKind};
 
 /// Bounds the number of stripping steps for one segment. Each form is
 /// evaluated again, so a longer run of syntax is stripped over several
@@ -15,6 +17,38 @@ const MAX_STEPS: usize = 64;
 
 /// Bounds the number of commands one segment yields.
 const MAX_FORMS: usize = 8;
+
+impl<S: super::engine::PolicyStore> FilterEngine<S> {
+    /// The traces of the commands inside `segment` (see [`inner_commands`]),
+    /// evaluated as commands of their own one level deeper. Only what makes
+    /// the segment stricter counts: with a redirection taken out of
+    /// `ls 2>/dev/null` no `Allow ls *` rule matches the command any more,
+    /// which says nothing about the segment.
+    pub(super) fn compound_command_traces(
+        &self,
+        segment: &str,
+        rules: &[Rule],
+        depth: usize,
+    ) -> Vec<EvaluationTrace> {
+        inner_commands(segment)
+            .iter()
+            .map(|form| {
+                let mut trace = as_kind(
+                    self.evaluate_parsed_explained(form, rules, depth + 1),
+                    TraceKind::EmbeddedCode,
+                );
+                trace.decision = match trace.decision {
+                    Decision::Confirm { ref code, .. } if !code.contains(FILTER_HARD_BLACKLIST) => {
+                        Decision::AutoExec
+                    }
+                    Decision::Confirm { .. } | Decision::Deny { .. } => trace.decision,
+                    Decision::AutoExec => Decision::AutoExec,
+                };
+                trace
+            })
+            .collect()
+    }
+}
 
 /// The commands inside `segment` (see the module doc), each as text that
 /// differs from `segment`. Where bash and POSIX shells read `&>` and `&>>`
