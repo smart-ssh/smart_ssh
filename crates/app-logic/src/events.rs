@@ -1265,6 +1265,10 @@ pub(crate) struct SftpTransferFinishedPayload {
     /// Issue #658: recursive delete/chmod — entries changed before the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     entries_done: Option<u64>,
+    /// Spec 0054, part 3: stable code of `error`, for the translated text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(type = "string | null"))]
+    error_code: Option<&'static str>,
 }
 
 pub fn emit_sftp_transfer_finished(
@@ -1283,6 +1287,7 @@ pub fn emit_sftp_transfer_finished(
             stopped: None,
             incomplete_remote_path: None,
             entries_done: None,
+            error_code: None,
         },
     );
 }
@@ -1306,6 +1311,7 @@ pub fn emit_sftp_transfer_stopped(
             stopped: Some(stopped),
             incomplete_remote_path,
             entries_done: None,
+            error_code: None,
         },
     );
 }

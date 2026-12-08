@@ -23,6 +23,7 @@ import {
 import { joinPath, localBaseName } from "../../lib/remotePath";
 import { nextRate } from "../../lib/transferRate";
 import { showToast } from "../../buses/toastBus";
+import { translateErrorCode } from "../../api/errorCodes";
 import {
   classifyPreviewReadFailure,
   type PreviewReadFailure,
@@ -190,10 +191,15 @@ export function useSftpTransfers(
           );
         } else if (event.error) {
           setTransfers((prev) =>
-            prev.map((t) =>
-              t.id === event.transferId
-                ? { ...t, error: event.error, entriesDone: event.entriesDone ?? undefined }
-                : t,
+            prev.map((row) =>
+              row.id === event.transferId
+                ? {
+                    ...row,
+                    // Spec 0054, part 3: rows of recursive actions carry the code.
+                    error: translateErrorCode(t, event.errorCode, event.error ?? ""),
+                    entriesDone: event.entriesDone ?? undefined,
+                  }
+                : row,
             ),
           );
         } else {
@@ -219,7 +225,7 @@ export function useSftpTransfers(
       unlisten.forEach((p) => p.then((fn) => fn()));
     };
     // Spec 0067: reload after a transfer uses the current channel (via refs).
-  }, [sessionId, pathRef]);
+  }, [sessionId, pathRef, t]);
 
   // Spec 0020, Abschnitt 5.1: Upload per Drag-and-Drop aus dem Betriebssystem.
   // Nur aktiv, während dieser Tab UND die Dateien-Ansicht sichtbar sind (s.

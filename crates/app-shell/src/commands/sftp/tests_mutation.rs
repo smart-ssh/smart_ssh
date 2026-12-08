@@ -145,12 +145,7 @@ async fn delete_with_rows(
         path,
     );
     let result = rows.run(delete_recursive(sftp, path, guard.handle())).await;
-    rows.finish(
-        result
-            .as_ref()
-            .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
-    );
+    rows.finish(result.as_ref().map(|r| r.is_some()));
     result
 }
 
@@ -272,12 +267,7 @@ async fn test_recursive_chmod_reports_progress_and_cancel_count() {
             guard.handle(),
         ))
         .await;
-    rows.finish(
-        result
-            .as_ref()
-            .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
-    );
+    rows.finish(result.as_ref().map(|r| r.is_some()));
 
     assert!(result.unwrap().is_none());
     assert_eq!(sftp.calls, 4);
@@ -325,7 +315,7 @@ async fn test_single_file_delete_and_non_recursive_chmod_show_no_row() {
             guard.handle(),
         ))
         .await;
-    rows.finish(r.as_ref().map(|r| r.is_some()).map_err(|e| e.to_string()));
+    rows.finish(r.as_ref().map(|r| r.is_some()));
 
     assert!(rows_of(&emitter).is_empty());
 }

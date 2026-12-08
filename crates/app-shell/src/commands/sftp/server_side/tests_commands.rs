@@ -108,7 +108,7 @@ async fn test_elevated_delete_and_chown_run_as_one_command_on_the_server() {
     let commands: Vec<String> = f.commands().into_iter().map(|(c, _)| c).collect();
     assert_eq!(commands.len(), 2, "{commands:?}");
     assert!(
-        commands[0].contains("sudo -n -u root -- rm -rf --"),
+        commands[0].contains("sudo -n -u root -- /bin/sh -c") && commands[0].contains("rm -rf --"),
         "{}",
         commands[0]
     );
@@ -211,7 +211,7 @@ async fn test_elevated_chmod_runs_on_the_server_unless_special_bits_are_involved
     let commands: Vec<String> = f.commands().into_iter().map(|(c, _)| c).collect();
     assert_eq!(commands.len(), 1, "{commands:?}");
     assert!(
-        commands[0].contains("chmod -R -- u=rwX,g=rX,o-rwx"),
+        commands[0].contains("chmod -R -- a-x,u=rwX,g=rX,o-rwx"),
         "{}",
         commands[0]
     );
@@ -238,4 +238,131 @@ async fn test_elevated_chmod_runs_on_the_server_unless_special_bits_are_involved
             f.elevated.calls()
         );
     }
+}
+
+/// A fallback after a long server command switches the row back to counts
+/// at once, before the checked steps found a folder.
+#[tokio::test(start_paused = true)]
+async fn test_a_fallback_ends_the_running_indicator_at_once() {
+    let mut f = fixture(1, SudoAuth::Nopasswd);
+    f.exec.takes = std::time::Duration::from_secs(5);
+    f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
+    let emitter = app_logic::events::TestEmitter::default();
+    delete_impl_reporting(
+        Some((&emitter, f.session_id)),
+        &f.session,
+        &f.channel(),
+        "/t",
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        entries_events(&emitter)[..2],
+        [
+            serde_json::json!({"done": 0, "total": null, "onServer": true}),
+            serde_json::json!({"done": 0, "total": null, "onServer": false}),
+        ]
+    );
+}
+
+/// A transport that can split the start: the command ends when `release`
+/// is notified or when it is cancelled.
+struct Split {
+    release: Arc<tokio::sync::Notify>,
+}
+
+struct SplitRun {
+    release: Arc<tokio::sync::Notify>,
+}
+
+#[async_trait]
+impl ssh_manager_core::ssh::RunningExec for SplitRun {
+    async fn run(
+        self: Box<Self>,
+        cancel: tokio::sync::oneshot::Receiver<()>,
+        _sink: ssh_manager_core::ssh::ExecOutputSink,
+    ) -> Result<ssh_manager_core::ssh::ExecOutcome, SshError> {
+        let cancelled = tokio::select! {
+            () = self.release.notified() => false,
+            _ = cancel => true,
+        };
+        Ok(ssh_manager_core::ssh::ExecOutcome {
+            output: CommandOutput {
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+                exit_code: (!cancelled).then_some(0),
+                truncated: false,
+            },
+            cancelled,
+        })
+    }
+}
+
+#[async_trait]
+impl SshTransport for Split {
+    async fn execute(&mut self, _command: &str) -> Result<CommandOutput, SshError> {
+        unreachable!("the split start is used")
+    }
+    async fn start_exec(
+        &mut self,
+        _command: &str,
+        _stdin: Option<&[u8]>,
+    ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
+        Ok(Some(Box::new(SplitRun {
+            release: self.release.clone(),
+        })))
+    }
+    async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+        unreachable!()
+    }
+    async fn disconnect(&mut self) -> Result<(), SshError> {
+        Ok(())
+    }
+}
+
+/// The transport is free while the command runs; stopping the operation
+/// closes the channel and the checked steps do not run.
+#[tokio::test(start_paused = true)]
+async fn test_the_server_command_runs_without_the_transport_lock_and_stops() {
+    let mut f = fixture(0, SudoAuth::Nopasswd);
+    let release = Arc::new(tokio::sync::Notify::new());
+    f.session = app_logic::test_support::session_with_transport(Box::new(Split {
+        release: release.clone(),
+    }));
+    let channel = f.channel();
+    let delete = delete_impl(&f.session, &channel, "/t");
+    let check = async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let free = tokio::time::timeout(
+            std::time::Duration::from_millis(10),
+            f.session.transport.lock(),
+        )
+        .await
+        .is_ok();
+        assert!(free, "transport free");
+        release.notify_one();
+    };
+    let (result, ()) = tokio::join!(delete, check);
+    result.unwrap();
+    assert!(
+        f.elevated.file_content("/t").is_some(),
+        "done on the server"
+    );
+
+    let delete = delete_impl(&f.session, &channel, "/t");
+    let stop = async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        f.registry
+            .ops()
+            .stop_elevated(f.session_id, crate::file_ops::StopReason::Stopped);
+    };
+    let (result, ()) = tokio::join!(delete, stop);
+    assert_eq!(
+        result.unwrap_err().code,
+        Some(super::super::transfer::FILE_OPERATION_STOPPED)
+    );
+    assert!(
+        f.elevated.file_content("/t").is_some(),
+        "checked steps stopped"
+    );
 }

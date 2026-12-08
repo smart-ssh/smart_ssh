@@ -617,9 +617,15 @@ Risks we know about and accept, with the reason.
   on the way has become a link; otherwise they stop. Check and action are
   separate requests, so a short window remains. With elevated rights,
   recursive delete, chmod and chown run on the server as one sudo command
-  (`rm -rf`, `chmod -R`, `chown -R -P -h`) that does not follow links, which
-  removes the window there; a chmod with setuid, setgid or sticky bits and
-  the fallback when the command is not allowed keep the per-step checks.
+  (`rm -rf`, `chmod -R`, `chown -R -P -h`) that does not descend through
+  links, but only with tools known to walk the tree by open folders (`rm`
+  and `chown` from GNU coreutils or a BSD system, `chmod` from GNU coreutils
+  only); other builds such as busybox use the per-step checks. `rm` and
+  `chown -h` close the window there. GNU `chmod` before coreutils 9.5 still
+  changes an entry by name after checking it, so an entry swapped for a link
+  at that moment can still have the link's target changed: the same short
+  window as the per-step checks. A chmod with setuid, setgid or sticky bits
+  and the fallback when the command is not allowed keep the per-step checks.
   Accepted because only someone who can already write inside the tree can
   use it; mitigation: do not run recursive actions on folders that other
   users can write to without elevated rights.

@@ -86,7 +86,13 @@ pub(super) async fn chmod_impl_reporting(
     // runs on the server in one command (no count: `0`); with special bits,
     // or when that is not possible, the checked steps below run.
     if let (Some(audit), true, false) = (&elevated_user, recursive, apply_special_bits) {
-        let on_server = run_on_server(session, audit, ServerSideOp::Chmod { mode }, path);
+        let on_server = run_on_server(
+            session,
+            audit,
+            ServerSideOp::Chmod { mode },
+            path,
+            op.handle(),
+        );
         if rows.on_server(on_server).await {
             rows.finish(Ok(true));
             audit_elevated_change(Some(audit), "chmod", path, true);
@@ -103,12 +109,7 @@ pub(super) async fn chmod_impl_reporting(
             op.handle(),
         ))
         .await;
-    rows.finish(
-        result
-            .as_ref()
-            .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
-    );
+    rows.finish(result.as_ref().map(|r| r.is_some()));
     audit_elevated_change(
         elevated_user.as_ref(),
         "chmod",
@@ -190,7 +191,13 @@ pub(super) async fn chown_impl_reporting(
     // one command (it reports no count: `0`); the checked steps below only
     // run when that is not possible.
     if let (Some(audit), true) = (&elevated_user, recursive) {
-        let on_server = run_on_server(session, audit, ServerSideOp::Chown { uid, gid }, path);
+        let on_server = run_on_server(
+            session,
+            audit,
+            ServerSideOp::Chown { uid, gid },
+            path,
+            op.handle(),
+        );
         if rows.on_server(on_server).await {
             rows.finish(Ok(true));
             audit_elevated_change(Some(audit), "chown", path, true);
@@ -207,12 +214,7 @@ pub(super) async fn chown_impl_reporting(
             op.handle(),
         ))
         .await;
-    rows.finish(
-        result
-            .as_ref()
-            .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
-    );
+    rows.finish(result.as_ref().map(|r| r.is_some()));
     audit_elevated_change(
         elevated_user.as_ref(),
         "chown",

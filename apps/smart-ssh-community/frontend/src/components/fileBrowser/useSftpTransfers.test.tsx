@@ -119,7 +119,7 @@ describe("useSftpTransfers", () => {
   it("marks a cancelled transfer as stopped and keeps its row", () => {
     const { result } = setup();
     start("s1", "a");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: null, stopped: "cancelled", incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", error: null, stopped: "cancelled", incompleteRemotePath: null, entriesDone: null, errorCode: null }));
     expect(result.current.transfers[0].stopped).toBe("cancelled");
     expect(load).not.toHaveBeenCalled();
   });
@@ -128,7 +128,7 @@ describe("useSftpTransfers", () => {
     const { result } = setup();
     start("s1", "a");
     start("s1", "b");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: null, stopped: null, incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", error: null, stopped: null, incompleteRemotePath: null, entriesDone: null, errorCode: null }));
     expect(result.current.transfers.map((t) => t.id)).toEqual(["b"]);
     expect(load).toHaveBeenCalledWith("/home/u");
     act(() => result.current.dismissTransfer("b"));
@@ -138,8 +138,25 @@ describe("useSftpTransfers", () => {
   it("keeps a failed transfer with its error", () => {
     const { result } = setup();
     start("s1", "a");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: "boom", stopped: null, incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", error: "boom", stopped: null, incompleteRemotePath: null, entriesDone: null, errorCode: null }));
     expect(result.current.transfers[0].error).toBe("boom");
+  });
+
+  it("shows the error of a recursive action translated by its code (spec 0054, part 3)", () => {
+    const { result } = setup();
+    start("s1", "a");
+    act(() =>
+      finished({
+        sessionId: "s1",
+        transferId: "a",
+        error: "backend text",
+        stopped: null,
+        incompleteRemotePath: null,
+        entriesDone: 2,
+        errorCode: "SSH_SFTP_TREE_CHANGED",
+      }),
+    );
+    expect(result.current.transfers[0].error).toMatch(/^Der Ordner hat sich während der Aktion verändert/);
   });
 
   it("unsubscribes the three events on unmount", async () => {
@@ -189,7 +206,7 @@ describe("useSftpTransfers", () => {
       act(() => progress({ sessionId: "s1", transferId: id, bytesDone: 0, totalBytes: null, folder: null, entries }));
     const end = (id: string, error: string | null) =>
       act(() =>
-        finished({ sessionId: "s1", transferId: id, error, stopped: null, incompleteRemotePath: null, entriesDone: null }),
+        finished({ sessionId: "s1", transferId: id, error, stopped: null, incompleteRemotePath: null, entriesDone: null, errorCode: null }),
       );
     const indicator = () => screen.queryByRole("status");
     const cancel = () => screen.queryByRole("button", { name: "Übertragung abbrechen" });
@@ -215,6 +232,9 @@ describe("useSftpTransfers", () => {
     begin("fb");
     emit("fb", { done: 0, total: null, onServer: true });
     expect(indicator()).toBeVisible();
+    // The backend sends a count right after the fallback, before any folder was found.
+    emit("fb", { done: 0, total: null, onServer: false });
+    expect(indicator()).toBeNull();
     emit("fb", { done: 3, total: 10, onServer: false });
     expect(indicator()).toBeNull();
     expect(screen.getByText("3 von 10 Einträgen")).toBeVisible();

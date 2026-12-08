@@ -7,10 +7,11 @@ pub fn emit_sftp_entries_finished(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
     transfer_id: Uuid,
-    error: Option<String>,
+    error: Option<(String, &'static str)>,
     stopped: Option<&'static str>,
     entries_done: u64,
 ) {
+    let (error, error_code) = error.map_or((None, None), |(e, code)| (Some(e), Some(code)));
     emit(
         emitter,
         names::SFTP_TRANSFER_FINISHED,
@@ -21,6 +22,7 @@ pub fn emit_sftp_entries_finished(
             stopped,
             incomplete_remote_path: None,
             entries_done: Some(entries_done),
+            error_code,
         },
     );
 }

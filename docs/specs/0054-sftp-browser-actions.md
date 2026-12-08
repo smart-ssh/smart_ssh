@@ -175,19 +175,35 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
 - **Im erhöhten Modus auf dem Server:** Rekursives Löschen, chmod und chown
   laufen dort als ein einziger sudo-Befehl (`rm -rf -- <Pfad>`,
   `chmod -R -- <Modus> <Pfad>` bzw. `chown -R -P -h -- <Besitzer> <Pfad>`,
-  unter `/bin/sh -c`, Pfad passend gequotet). Diese Werkzeuge gehen den Baum über offene Ordner durch und
-  folgen keinem Link, das Restfenster entfällt. Die Zeile zeigt dann, dass
-  die Aktion auf dem Server läuft (Spinner und „Läuft auf dem Server…“,
-  ohne Zähler und ohne Abbrechen; kurze Aktionen zeigen keine Zeile), und
-  verschwindet bei Erfolg, Fehler und Rückfall. Lässt sudo das Werkzeug
-  nicht zu, fehlt es oder scheitert es, läuft die Aktion mit den geprüften
-  Einzelschritten weiter. Für chmod wird der gewählte Modus symbolisch
-  übergeben: Lesen und Schreiben wie gewählt, Ausführen wie gewählt plus
-  `X` für jede Klasse mit Lesen (z. B. 640 → `u=rwX,g=rX,o-rwx`; die Teile
-  mit `X` stehen vorn, „andere“ wird mit `+`/`-` gesetzt, damit ein
-  Sticky-Bit an Ordnern bleibt). Ordner erhalten damit dieselben Rechte wie
-  bei den Einzelschritten; einziger Unterschied: Eine Datei, die schon
-  ausführbar ist, bleibt für die Klassen mit Lesen ausführbar. Enthält der
+  unter sudo in `/bin/sh -c`, Pfad passend gequotet). Vorher prüft derselbe
+  Befehl das Werkzeug: `rm` und `chown` nur aus GNU coreutils oder auf einem
+  BSD-System (auch macOS), `chmod` nur aus GNU coreutils. Andere Fassungen
+  (z. B. busybox) gehen den Baum über Pfade durch; dann endet der Befehl
+  mit eigenem Exit-Code und die Einzelschritte laufen. Ebenso, wenn der
+  gewählte Eintrag fehlt (Löschen) oder kein eigener Ordner mehr ist (chmod,
+  chown: ein Link), und für Pfade mit U+FFFD (ein nicht als UTF-8
+  angekommener Name, der einen anderen Eintrag bezeichnen würde). Diese
+  Werkzeuge gehen den Baum über offene Ordner durch und steigen durch keinen
+  Link ab. Es bleibt ein Restfenster bei chmod: GNU `chmod` vor coreutils 9.5
+  ändert den Eintrag nach seiner Prüfung über den Namen, ein genau dann
+  durch einen Link ersetzter Eintrag kann also noch das Ziel des Links
+  ändern lassen (dasselbe kurze Fenster wie bei den Einzelschritten); `rm`
+  und `chown -h` haben es nicht. Die Zeile zeigt, dass die Aktion auf dem
+  Server läuft (Spinner und „Läuft auf dem Server…“, ohne Zähler und ohne
+  Abbrechen; kurze Aktionen zeigen keine Zeile). Bei Erfolg verschwindet
+  die Zeile; bei einem Fehler bleibt sie mit der Meldung, nur die Anzeige
+  „Läuft auf dem Server…“ verschwindet; bei einem Rückfall verschwindet die
+  Anzeige sofort und die Zeile zeigt wieder Zähler und Abbrechen. Lässt sudo
+  das Werkzeug nicht zu, fehlt es oder scheitert es, läuft die Aktion mit
+  den geprüften Einzelschritten weiter. Während der Befehl läuft, ist die
+  Verbindung für andere Aktionen frei; wird die Aktion gestoppt (z. B. der
+  erhöhte Modus beendet), schließt die App den Kanal. Für chmod wird der
+  gewählte Modus symbolisch übergeben: zuerst `a-x`, dann Lesen und
+  Schreiben wie gewählt, Ausführen wie gewählt plus `X` für jede Klasse mit
+  Lesen (z. B. 640 → `a-x,u=rwX,g=rX,o-rwx`; die Teile mit `X` stehen vorn,
+  „andere“ wird mit `+`/`-` gesetzt, damit ein Sticky-Bit an Ordnern
+  bleibt; setuid/setgid an Ordnern behält GNU `chmod`). Dateien und Ordner
+  erhalten damit dieselben Rechte wie bei den Einzelschritten. Enthält der
   Modus setuid, setgid oder Sticky oder sollen Sonderbits übernommen werden,
   laufen die Einzelschritte. Der Bestätigungsdialog ist unverändert. Im normalen Modus bleibt es bei den geprüften Einzelschritten.
 - **Fortschritt und Abbruch bei Ordnern:** Das rekursive Löschen eines Ordners

@@ -1,6 +1,7 @@
 import type { TranslationKey } from "../../i18nTypes";
 import { useTranslation } from "react-i18next";
 import { commandErrorCode, commandErrorMessage, sftpElevationStatus } from "../../api/api";
+import { translateErrorCode } from "../../api/errorCodes";
 import { isMacLike, isWindowsLike } from "../../lib/platform";
 import { showToast } from "../../buses/toastBus";
 
@@ -35,10 +36,16 @@ export function useFileNotify(
     });
   const notifyFailed: NotifyFailed = (key, name, err) => {
     // Issue #622: a stopped operation is not an error — its row shows the state.
-    if (commandErrorCode(err) === "FILE_OPERATION_STOPPED") return;
+    const code = commandErrorCode(err);
+    if (code === "FILE_OPERATION_STOPPED") return;
+    // Spec 0054, part 3: a recursive action stopped because the tree changed.
+    const reason =
+      code === "SSH_SFTP_TREE_CHANGED"
+        ? translateErrorCode(t, code, commandErrorMessage(err))
+        : commandErrorMessage(err);
     showToast({
       kind: "error",
-      message: t(key, { name, reason: commandErrorMessage(err) }) + modeSuffix,
+      message: t(key, { name, reason }) + modeSuffix,
     });
     // Spec 0067, A5: ist der erhöhte Kanal inzwischen weg (z. B. nach einem
     // Verbindungsabbruch), wird der Modus sichtbar beendet statt weiter

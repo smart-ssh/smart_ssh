@@ -15,6 +15,8 @@ pub(super) struct EntryRows<'a> {
     op: OpHandle,
     path: String,
     started: bool,
+    /// The row shows "runs on the server" (see [`Self::on_server`]).
+    on_server_shown: bool,
 }
 
 impl<'a> EntryRows<'a> {
@@ -30,15 +32,25 @@ impl<'a> EntryRows<'a> {
             op: op.clone(),
             path: path.to_string(),
             started: false,
+            on_server_shown: false,
         }
     }
 
     /// Emits `started` (once) and the current counts, if the row exists.
+    /// After "runs on the server" the counts follow at once (zero until the
+    /// checked steps found the first folder).
     fn sync(&mut self) {
-        let (Some((emitter, session_id)), Some((done, total))) = (self.sink, self.op.entries())
+        let Some((emitter, session_id)) = self.sink else {
+            return;
+        };
+        let Some((done, total)) = self
+            .op
+            .entries()
+            .or(self.on_server_shown.then_some((0, None)))
         else {
             return;
         };
+        self.on_server_shown = false;
         if !self.started {
             self.started = true;
             emit_sftp_transfer_started(
@@ -94,6 +106,7 @@ impl<'a> EntryRows<'a> {
                 None,
             );
         }
+        self.on_server_shown = true;
         emit_sftp_entries_progress(
             emitter,
             session_id,
@@ -110,6 +123,9 @@ impl<'a> EntryRows<'a> {
         if self.sink.is_none() {
             return work.await;
         }
+        if self.on_server_shown {
+            self.sync();
+        }
         tokio::pin!(work);
         let mut tick = tokio::time::interval(crate::file_ops::PROGRESS_MIN_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -122,8 +138,10 @@ impl<'a> EntryRows<'a> {
     }
 
     /// Final state: done / cancelled / stopped / failed, with the number of
-    /// entries changed. `Ok(false)` = stopped before the end.
-    pub(super) fn finish(&mut self, outcome: Result<bool, String>) {
+    /// entries changed. `Ok(false)` = stopped before the end. An error goes
+    /// out with its code, so the row shows it translated.
+    pub(super) fn finish(&mut self, outcome: Result<bool, &SshError>) {
+        self.on_server_shown = false;
         self.sync();
         let (Some((emitter, session_id)), true) = (self.sink, self.started) else {
             return;
@@ -138,7 +156,7 @@ impl<'a> EntryRows<'a> {
                     _ => "stopped",
                 }),
             ),
-            Err(e) => (Some(e), None),
+            Err(e) => (Some((e.to_string(), e.code())), None),
         };
         emit_sftp_entries_finished(emitter, session_id, self.op.id(), error, stopped, done);
     }
@@ -256,7 +274,7 @@ pub(super) async fn delete_impl_reporting(
     // Spec 0054, part 3: elevated, the entry is deleted on the server in one
     // command; the checked steps below only run when that is not possible.
     if let Some(audit) = &elevated_user {
-        let on_server = run_on_server(session, audit, ServerSideOp::Delete, path);
+        let on_server = run_on_server(session, audit, ServerSideOp::Delete, path, op.handle());
         if rows.on_server(on_server).await {
             rows.finish(Ok(true));
             audit_elevated_change(Some(audit), "delete", path, true);
@@ -266,12 +284,7 @@ pub(super) async fn delete_impl_reporting(
     let result = rows
         .run(delete_recursive(&mut sftp, path, op.handle()))
         .await;
-    rows.finish(
-        result
-            .as_ref()
-            .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
-    );
+    rows.finish(result.as_ref().map(|r| r.is_some()));
     audit_elevated_change(
         elevated_user.as_ref(),
         "delete",
