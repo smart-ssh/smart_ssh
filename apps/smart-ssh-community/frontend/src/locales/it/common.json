@@ -667,6 +667,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "La seconda opinione IA è attivata ma non è stato possibile configurarla per questa sessione (provider rimosso o credenziale non trovata). I comandi non vengono controllati da essa: corregga l'impostazione e si riconnetta.",
     "REDACTION_INCOMPLETE": "Alcuni valori segreti di questo server non sono stati caricati; potrebbero non essere mascherati in ciò che viene inviato all'IA.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Impossibile leggere i tag attuali del server – richiede conferma",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "La shell del server non è una shell POSIX (sh, bash, dash, ksh, ash, mksh, posh) o non è stato possibile determinarla e potrebbe leggere il comando diversamente dal filtro – richiede conferma",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Rischio valutato rosso, o non valutabile in modo affidabile (ad es. troppo lungo): richiede sempre conferma",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Gli aggiornamenti delle note richiedono sempre conferma",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Le scritture di file richiedono sempre conferma",
@@ -1385,7 +1386,10 @@
     "injectionChecking": "Controllo dell’output in corso …",
     "injectionSuspected": "Attenzione: questo output sembra un tentativo di inserire istruzioni.",
     "injectionSuspectedReason": "Motivo indicato dall’IA di controllo: {{reason}}",
-    "injectionConfirmReason": "Motivo: {{reason}}"
+    "injectionConfirmReason": "Motivo: {{reason}}",
+    "openLinkTitle": "Aprire il link nel browser?",
+    "openLinkMessage": "Questo link verrà aperto nel tuo browser web:\n\n{{url}}",
+    "openLinkOpen": "Apri"
   },
   "notes": {
     "largeNoteHint": "Questa nota è molto grande e potrebbe essere abbreviata per il contesto dell'IA nelle sessioni lunghe. La nota salvata resta completa.",

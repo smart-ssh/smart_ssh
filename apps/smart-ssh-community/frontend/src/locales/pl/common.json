@@ -669,6 +669,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Druga opinia AI jest włączona, ale nie dało się jej skonfigurować dla tej sesji (dostawca usunięty lub nie znaleziono danych uwierzytelniających). Polecenia nie są przez nią sprawdzane – popraw ustawienie i połącz się ponownie.",
     "REDACTION_INCOMPLETE": "Nie udało się wczytać niektórych tajnych wartości tego serwera; mogą nie zostać zamaskowane w tym, co trafia do AI.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Nie udało się odczytać bieżących tagów serwera – wymaga potwierdzenia",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Powłoka serwera nie jest powłoką POSIX (sh, bash, dash, ksh, ash, mksh, posh) lub nie udało się jej ustalić i może odczytać polecenie inaczej niż filtr – wymaga potwierdzenia",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Ryzyko ocenione jako czerwone lub nie dało się go rzetelnie ocenić (np. zbyt długie) – zawsze wymaga potwierdzenia",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Aktualizacje notatek zawsze wymagają potwierdzenia",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Zapisy plików zawsze wymagają potwierdzenia",
@@ -1397,7 +1398,10 @@
     "injectionChecking": "Sprawdzanie wyniku …",
     "injectionSuspected": "Ostrzeżenie: ten wynik wygląda na próbę wstrzyknięcia instrukcji.",
     "injectionSuspectedReason": "Powód podany przez sprawdzające AI: {{reason}}",
-    "injectionConfirmReason": "Powód: {{reason}}"
+    "injectionConfirmReason": "Powód: {{reason}}",
+    "openLinkTitle": "Otworzyć link w przeglądarce?",
+    "openLinkMessage": "Ten link otworzy się w Twojej przeglądarce internetowej:\n\n{{url}}",
+    "openLinkOpen": "Otwórz"
   },
   "notes": {
     "largeNoteHint": "Ta notatka jest bardzo duża i w długich sesjach może zostać skrócona w kontekście AI. Zapisana notatka pozostaje kompletna.",

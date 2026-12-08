@@ -665,6 +665,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Tekoälyn toinen mielipide on päällä, mutta sitä ei voitu ottaa käyttöön tässä istunnossa (palveluntarjoaja poistettu tai tunnistetietoa ei löytynyt). Se ei tarkista komentoja – korjaa asetus ja yhdistä uudelleen.",
     "REDACTION_INCOMPLETE": "Joitakin tämän palvelimen salaisia arvoja ei voitu ladata; niitä ei ehkä peitetä tekoälylle lähetettävässä sisällössä.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Palvelimen nykyisiä tunnisteita ei voitu lukea – vaatii vahvistuksen",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Palvelimen komentotulkki ei ole POSIX-komentotulkki (sh, bash, dash, ksh, ash, mksh, posh) tai sitä ei voitu selvittää, ja se voi lukea komennon eri tavalla kuin suodatin – vaatii vahvistuksen",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Riski arvioitu punaiseksi tai sitä ei voitu arvioida luotettavasti (esim. liian pitkä) – vaatii aina vahvistuksen",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Muistiinpanojen päivitykset vaativat aina vahvistuksen",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Tiedostoon kirjoitukset vaativat aina vahvistuksen",
@@ -1373,7 +1374,10 @@
     "injectionChecking": "Tarkistetaan tulostetta …",
     "injectionSuspected": "Varoitus: tämä tuloste näyttää yritykseltä syöttää ohjeita.",
     "injectionSuspectedReason": "Tarkistavan tekoälyn antama syy: {{reason}}",
-    "injectionConfirmReason": "Syy: {{reason}}"
+    "injectionConfirmReason": "Syy: {{reason}}",
+    "openLinkTitle": "Avataanko linkki selaimessa?",
+    "openLinkMessage": "Tämä linkki avautuu verkkoselaimessasi:\n\n{{url}}",
+    "openLinkOpen": "Avaa"
   },
   "notes": {
     "largeNoteHint": "Tämä muistiinpano on hyvin suuri, ja sitä voidaan lyhentää tekoälyn kontekstia varten pitkissä istunnoissa. Tallennettu muistiinpano säilyy täydellisenä.",

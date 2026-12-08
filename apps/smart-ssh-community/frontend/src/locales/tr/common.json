@@ -665,6 +665,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Yapay zeka ikinci görüşü açık ama bu oturum için kurulamadı (sağlayıcı kaldırıldı veya kimlik bilgisi bulunamadı). Komutlar onunla denetlenmiyor – ayarı düzeltin ve yeniden bağlanın.",
     "REDACTION_INCOMPLETE": "Bu sunucunun bazı gizli değerleri yüklenemedi; yapay zekâya gönderilenlerde maskelenmemiş olabilirler.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Sunucunun güncel etiketleri okunamadı – onay gerektirir",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Sunucunun kabuğu bir POSIX kabuğu (sh, bash, dash, ksh, ash, mksh, posh) değil veya belirlenemedi ve komutu filtreden farklı okuyabilir – onay gerektirir",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risk kırmızı olarak değerlendirildi veya güvenilir biçimde değerlendirilemedi (örn. çok uzun) – her zaman onay gerektirir",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Not güncellemeleri her zaman onay gerektirir",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Dosya yazmaları her zaman onay gerektirir",
@@ -1373,7 +1374,10 @@
     "injectionChecking": "Çıktı denetleniyor …",
     "injectionSuspected": "Uyarı: bu çıktı talimat enjekte etme girişimine benziyor.",
     "injectionSuspectedReason": "Denetleyen yapay zekanın gerekçesi: {{reason}}",
-    "injectionConfirmReason": "Gerekçe: {{reason}}"
+    "injectionConfirmReason": "Gerekçe: {{reason}}",
+    "openLinkTitle": "Bağlantı tarayıcıda açılsın mı?",
+    "openLinkMessage": "Bu bağlantı web tarayıcınızda açılacak:\n\n{{url}}",
+    "openLinkOpen": "Aç"
   },
   "notes": {
     "largeNoteHint": "Bu not çok büyük ve uzun oturumlarda yapay zeka bağlamı için kısaltılabilir. Kaydedilen not eksiksiz kalır.",
