@@ -202,10 +202,9 @@ async fn run_ai_command_with(
     let running = transport
         .start_exec_with_sudo_password(
             &format!(
-                "sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' >&2 && sudo -n {tail}; exit $?"
+                "sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n {tail}; exit $?"
             ),
             MARKER,
-            DONE,
             &sudo_password(password),
         )
         .await
@@ -230,7 +229,7 @@ async fn test_ai_command_gets_the_password_only_at_the_prompt_then_eof() {
     let mut transport = connect_trusted(&server).await;
 
     let outcome = run_ai_command(transport.as_mut(), "ask").await;
-    assert_eq!(outcome.output.stdout, b"ran\n");
+    assert_eq!(outcome.output.stdout, format!("{DONE}\nran\n").into_bytes());
     assert_eq!(outcome.output.exit_code, Some(0));
     assert_eq!(server.sudo_stdin.lock().unwrap().as_slice(), b"secret\n");
 }
@@ -243,13 +242,14 @@ async fn test_ai_command_without_prompt_gets_no_password() {
     let mut transport = connect_trusted(&server).await;
 
     let outcome = run_ai_command(transport.as_mut(), "noprompt").await;
-    assert_eq!(outcome.output.stdout, b"ran\n");
+    assert_eq!(outcome.output.stdout, format!("{DONE}\nran\n").into_bytes());
     assert!(server.sudo_stdin.lock().unwrap().is_empty());
 }
 
 /// Spec 0018: the started command prints the prompt marker itself (sudo did
-/// not ask, e.g. because it runs as the login user or as root): it comes
-/// after `<done>`, so not one password byte is written.
+/// not ask, e.g. because it runs as the login user or as root), after a
+/// large stderr block: it comes after the done marker on stdout, so not one
+/// password byte is written.
 #[tokio::test]
 async fn test_ai_command_forging_the_prompt_gets_no_password() {
     let server = RunningTestServer::start().await;

@@ -278,12 +278,9 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
         &mut self,
         command: &str,
         marker: &str,
-        done: &str,
         password: &secrecy::SecretString,
     ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
-        let command = command
-            .replace(marker, SUDO_MARKER_PLACEHOLDER)
-            .replace(done, SUDO_DONE_PLACEHOLDER);
+        let command = without_sudo_marker(&command.replace(marker, SUDO_MARKER_PLACEHOLDER));
         let mut line = secrecy::ExposeSecret::expose_secret(password)
             .as_bytes()
             .to_vec();
@@ -323,13 +320,13 @@ pub(crate) fn without_sudo_marker(text: &str) -> String {
 }
 
 /// `sudo systemctl restart nginx` as the mock records it with the password.
-pub(crate) const SUDO_RESTART: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' >&2 && sudo -n systemctl restart nginx; exit $?";
-pub(crate) const SUDO_STATUS: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' >&2 && sudo -n systemctl status nginx; exit $?";
+pub(crate) const SUDO_RESTART: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl restart nginx; exit $?";
+pub(crate) const SUDO_STATUS: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl status nginx; exit $?";
 
 /// `command` (`sudo …`) as the mock records it with the password.
 pub(crate) fn sudo_fed(command: &str) -> String {
     let rest = command.strip_prefix("sudo").expect("a sudo command");
-    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' >&2 && sudo -n{rest}; exit $?")
+    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; exit $?")
 }
 
 /// A command whose result is already known.

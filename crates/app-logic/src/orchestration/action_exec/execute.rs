@@ -133,7 +133,9 @@ pub(super) fn detect_elevation_prefix(command: &str) -> Option<&'static str> {
 
 /// Spec 0018, Abschnitt 5: the two random markers of one command that gets
 /// the stored password. `prompt` is sudo's password prompt; `done` is printed
-/// once sudo has checked the credentials, before the command itself starts.
+/// on stdout once sudo has checked the credentials, before the command itself
+/// starts, and is taken out of the output again before it is shown, logged or
+/// given to the AI.
 pub(super) struct SudoMarkers {
     pub(super) prompt: String,
     pub(super) done: String,
@@ -157,10 +159,13 @@ impl SudoMarkers {
 /// `command` is exactly one simple `sudo` call without its own password or
 /// prompt option (`ssh_manager_core::filter::is_plain_sudo_invocation`):
 ///
-/// `sudo -S -p '<prompt>' -v && printf '%s\n' '<done>' >&2 && sudo -n …; exit $?`
+/// `sudo -S -p '<prompt>' -v && printf '%s\n' '<done>' && sudo -n …; exit $?`
 ///
 /// Only `sudo -v` runs before `<done>`, so a `<prompt>` before it is sudo's
-/// own; the command itself starts after `<done>` and runs with the
+/// own. `<done>` goes to stdout without any redirection, so it reads the same
+/// in every shell (in csh `>&2` would be a file redirection), and the
+/// transport stops feeding at the first stdout byte. The command itself
+/// starts after `<done>` and runs with the
 /// credentials `-v` just cached, never with the password on its stdin. No
 /// `-k` on the `-v` step: it would keep `-v` from caching them. The trailing
 /// `exit $?` keeps the shell from replacing itself with the last `sudo`, so
@@ -176,7 +181,7 @@ pub(super) fn command_with_stdin_password_flag(
     let rest = &command.trim_start()["sudo".len()..];
     let quote = ssh_manager_core::ssh::elevated::shell_single_quote;
     Some(format!(
-        "sudo -S -p {} -v && printf '%s\\n' {} >&2 && sudo -n{rest}; exit $?",
+        "sudo -S -p {} -v && printf '%s\\n' {} && sudo -n{rest}; exit $?",
         quote(&markers.prompt),
         quote(&markers.done)
     ))
@@ -364,15 +369,32 @@ pub(super) fn sudo_password_note(
     match &facts.fed {
         None => Some(SUDO_NOTE_NOT_PLAIN),
         Some((prompt, done)) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            (!stderr.contains(prompt.as_str()) && !stderr.contains(done.as_str()))
-                .then_some(SUDO_NOTE_NO_PROMPT)
+            let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
+            let checked = String::from_utf8_lossy(&output.stdout).contains(done.as_str());
+            (!asked && !checked).then_some(SUDO_NOTE_NO_PROMPT)
         }
     }
 }
 
 pub(super) const SUDO_NOTE_NOT_PLAIN: &str = "smart-ssh: the stored sudo password is only handed to a command that is exactly one simple `sudo ...` call (no pipe, `;`, `&&`, `&`, redirection or substitution, and none of sudo's own -S, -A, -p or -n options). This command ran without it.";
-pub(super) const SUDO_NOTE_NO_PROMPT: &str = "smart-ssh: sudo did not ask with its usual password prompt, so the stored sudo password was not sent.";
+pub(super) const SUDO_NOTE_NO_PROMPT: &str = "smart-ssh: sudo did not show its usual password prompt in time, so the stored sudo password was not sent. For a redirection or several steps as root, use one plain call such as `sudo sh -c '...'`, or the file-write tool.";
+
+impl SudoFeedFacts {
+    /// Takes the done marker line out of `stdout` (Abschnitt 5): it is only
+    /// a signal for the transport and never part of the command's output.
+    pub(super) fn strip_done_marker(&self, stdout: &mut Vec<u8>) {
+        let Some((_, done)) = &self.fed else {
+            return;
+        };
+        let line = format!("{done}\n");
+        if let Some(at) = stdout
+            .windows(line.len())
+            .position(|window| window == line.as_bytes())
+        {
+            stdout.drain(at..at + line.len());
+        }
+    }
+}
 
 fn append_note(stderr: &mut Vec<u8>, note: &str) {
     if !stderr.is_empty() && !stderr.ends_with(b"\n") {
@@ -467,12 +489,7 @@ async fn run_prepared_command(
         let (started, stdin): (_, Option<&[u8]>) = match prepared.sudo_feed() {
             Some((markers, password)) => (
                 transport
-                    .start_exec_with_sudo_password(
-                        run_command,
-                        &markers.prompt,
-                        &markers.done,
-                        password,
-                    )
+                    .start_exec_with_sudo_password(run_command, &markers.prompt, password)
                     .await?,
                 Some(&[]),
             ),
@@ -690,6 +707,7 @@ pub(super) async fn execute_suggested_command(
             if let Some(note) = sudo_password_note(session, &prepared_facts, &output, cancelled) {
                 append_note(&mut output.stderr, note);
             }
+            prepared_facts.strip_done_marker(&mut output.stdout);
             let waiting = waiting_for_input.load(std::sync::atomic::Ordering::SeqCst);
             report.success(command, output, cancelled, waiting).await;
             true

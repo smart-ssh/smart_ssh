@@ -46,11 +46,6 @@ impl StderrWatch {
         self.buf.contains(&self.marker)
     }
 
-    /// Where `needle` starts in what was seen so far.
-    fn position(&self, needle: &str) -> Option<usize> {
-        self.buf.find(needle)
-    }
-
     /// Forgets what was seen so far (after the password was sent).
     pub(crate) fn reset(&mut self) {
         self.buf.clear();
@@ -115,15 +110,15 @@ pub(crate) async fn wait_for_marker(
 }
 
 /// Spec 0018, Abschnitt 5: the stored sudo password for an AI command
-/// `sudo -S -p '<marker>' -v && printf '%s\n' '<done>' >&2 && sudo -n …`,
+/// `sudo -S -p '<marker>' -v && printf '%s\n' '<done>' && sudo -n …`,
 /// written at most once while the channel is drained
 /// (`crate::transport::drain_channel_cancellable`). Only `sudo -v` runs
-/// before `<done>`, so a marker seen before `<done>` is sudo's own prompt.
-/// Once `<done>` is on stderr the started command runs, and the password is
-/// never written, whatever comes next.
+/// before the done marker, and that marker goes to stdout without any
+/// redirection, so it means the same in every shell: the first stdout byte
+/// ends the feed for good (the transport drops it), whatever comes on stderr
+/// afterwards.
 pub(crate) struct PasswordFeed {
     watch: StderrWatch,
-    done: String,
     line: zeroize::Zeroizing<Vec<u8>>,
     pub(crate) deadline: tokio::time::Instant,
 }
@@ -132,27 +127,21 @@ pub(crate) struct PasswordFeed {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum FeedStep {
     Wait,
-    /// The marker is on stderr, `<done>` and stdout are not.
+    /// The marker is on stderr and nothing came on stdout before it.
     Write,
-    /// sudo did not ask (`<done>` or stdout came first, or the command
-    /// ended): close stdin without writing.
+    /// sudo did not ask (stdout came first, e.g. the done marker, or the
+    /// command ended): close stdin without writing.
     CloseStdin,
 }
 
 impl PasswordFeed {
-    pub(crate) fn new(
-        marker: &str,
-        done: &str,
-        password: &secrecy::SecretString,
-        timeout: Duration,
-    ) -> Self {
+    pub(crate) fn new(marker: &str, password: &secrecy::SecretString, timeout: Duration) -> Self {
         let secret = secrecy::ExposeSecret::expose_secret(password).as_bytes();
         let mut line = zeroize::Zeroizing::new(Vec::with_capacity(secret.len() + 1));
         line.extend_from_slice(secret);
         line.push(b'\n');
         Self {
             watch: StderrWatch::new(marker),
-            done: done.to_string(),
             line,
             deadline: tokio::time::Instant::now() + timeout,
         }
@@ -161,15 +150,10 @@ impl PasswordFeed {
     pub(crate) fn step(&mut self, msg: &ChannelMsg) -> FeedStep {
         match msg {
             ChannelMsg::ExtendedData { data, ext } if *ext == STDERR_EXT => {
-                self.watch.push(data);
-                let prompt = self.watch.position(&self.watch.marker);
-                let done = self.watch.position(&self.done);
-                // Once `<done>` was printed, the started command runs and
-                // could read stdin: never write after it.
-                match (prompt, done) {
-                    (_, Some(_)) => FeedStep::CloseStdin,
-                    (Some(_), None) => FeedStep::Write,
-                    (None, None) => FeedStep::Wait,
+                if self.watch.push(data) {
+                    FeedStep::Write
+                } else {
+                    FeedStep::Wait
                 }
             }
             ChannelMsg::Data { .. }
@@ -287,12 +271,7 @@ mod tests {
 
     fn feed() -> PasswordFeed {
         let password = secrecy::SecretString::from("pw".to_string());
-        PasswordFeed::new(
-            "smart-ssh-sudo-abc:",
-            "smart-ssh-sudo-def:",
-            &password,
-            Duration::from_secs(1),
-        )
+        PasswordFeed::new("smart-ssh-sudo-abc:", &password, Duration::from_secs(1))
     }
 
     #[test]
@@ -314,26 +293,6 @@ mod tests {
         let mut f = feed();
         assert_eq!(
             f.step(&ChannelMsg::ExitStatus { exit_status: 0 }),
-            FeedStep::CloseStdin
-        );
-    }
-
-    #[test]
-    fn feed_ignores_a_marker_after_done() {
-        let mut f = feed();
-        assert_eq!(
-            f.step(&stderr(b"smart-ssh-sudo-def:\n")),
-            FeedStep::CloseStdin
-        );
-        // Both in one chunk, in either order: `<done>` wins.
-        let mut f = feed();
-        assert_eq!(
-            f.step(&stderr(b"smart-ssh-sudo-def:\nsmart-ssh-sudo-abc:")),
-            FeedStep::CloseStdin
-        );
-        let mut f = feed();
-        assert_eq!(
-            f.step(&stderr(b"smart-ssh-sudo-abc:smart-ssh-sudo-def:\n")),
             FeedStep::CloseStdin
         );
     }

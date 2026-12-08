@@ -86,18 +86,23 @@ the proposed command or path text as is**, without redaction
   chain, pipe, substitution, redirection or further command; not `doas`; no
   own `-S`, `-A`, `-p` or `-n`), and never when the login user is root. That
   command is rewritten so that `sudo -v` first checks the credentials with a
-  random prompt marker, a second random marker follows, and only then the
-  command runs with `sudo -n`. The transport writes the password once, only
-  if the prompt marker appears on stderr before the second marker and
-  before any stdout, and closes stdin right after it; otherwise nothing is
-  written. So the password reaches only sudo's own prompt, never the
-  started program or another part of the command line. Residual: the
-  account's own shell startup files run before the command and are trusted
-  like the account itself. Hosts whose PAM module asks with its own prompt,
-  or whose sudo does not keep the credentials between the two calls, do not
-  get the password and the command fails. The command text that reaches the
-  result, log and AI context contains the rewritten form but not the
-  password. The session's redactor additionally
+  random prompt marker, a second random marker follows on stdout without
+  any redirection, and only then the command runs with `sudo -n`. The
+  transport writes the password once, only if the prompt marker appears on
+  stderr before anything on stdout, and closes stdin right after it; after
+  the first stdout byte nothing is written in that run. So within a run the
+  password reaches only sudo's own prompt, never the started program or
+  another part of the command line. The second marker is removed from the
+  output before it is logged or given to the AI. Residual: these guarantees
+  hold per run, and the account on the server is trusted. Its shell startup
+  files, search path and running processes are part of the account; a
+  command confirmed earlier can change them so that a later run gives the
+  password away, which is why every command that gets it needs
+  confirmation. Hosts whose PAM module asks with its own prompt, that print
+  to stdout before the prompt, or whose sudo does not keep the credentials
+  between the two calls do not get the password and the command fails. The
+  command text that reaches the result, log and AI context contains the
+  rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
   masked ([`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).

@@ -272,19 +272,13 @@ impl SshTransport for RusshTransport {
         &mut self,
         command: &str,
         marker: &str,
-        done: &str,
         password: &secrecy::SecretString,
     ) -> Result<Option<Box<dyn RunningExec>>, SshError> {
         let channel = self.open_exec(command, None).await?;
         Ok(Some(Box::new(RunningRusshExec {
             channel,
             max_output_bytes: self.max_output_bytes,
-            feed: Some(PasswordFeed::new(
-                marker,
-                done,
-                password,
-                SUDO_PROMPT_TIMEOUT,
-            )),
+            feed: Some(PasswordFeed::new(marker, password, SUDO_PROMPT_TIMEOUT)),
         })))
     }
 

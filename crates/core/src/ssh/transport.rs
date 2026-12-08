@@ -119,22 +119,21 @@ pub trait SshTransport: Send + Sync {
     }
     /// Spec 0018, Abschnitt 5: like [`start_exec`](Self::start_exec) for a
     /// command of the form `sudo -S -p '<marker>' -v && printf '%s\n'
-    /// '<done>' >&2 && sudo -n …`. While the command runs, the transport
-    /// writes `password` plus `\n` exactly once, and only when `marker`
-    /// appears on stderr while neither `done` nor any stdout has; stdin is
-    /// closed right after it. If `done` or stdout comes first, the command
-    /// ends, or the marker does not appear in time, stdin is closed with
-    /// nothing written. `Ok(None)` (default): not supported; the caller then
-    /// runs the command with stdin closed at once and never hands the
+    /// '<done>' && sudo -n …`. While the command runs, the transport writes
+    /// `password` plus `\n` exactly once, and only when `marker` appears on
+    /// stderr before anything came on stdout (the done marker is the first
+    /// stdout); stdin is closed right after it. If stdout comes first, the
+    /// command ends, or the marker does not appear in time, stdin is closed
+    /// with nothing written. `Ok(None)` (default): not supported; the caller
+    /// then runs the command with stdin closed at once and never hands the
     /// password over.
     async fn start_exec_with_sudo_password(
         &mut self,
         command: &str,
         marker: &str,
-        done: &str,
         password: &secrecy::SecretString,
     ) -> Result<Option<Box<dyn RunningExec>>, SshError> {
-        let _ = (command, marker, done, password);
+        let _ = (command, marker, password);
         Ok(None)
     }
     async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError>;

@@ -158,7 +158,7 @@ fn test_sudo_password_is_handed_over_only_with_the_stdin_flag() {
     let with_sudo = prepared("sudo ls", secret("pw"));
     assert_eq!(
         with_sudo.wire_text(),
-        format!("sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' >&2 && sudo -n ls; exit $?")
+        format!("sudo -S -p '{MARKER}' -v && printf '%s\\n' '{DONE}' && sudo -n ls; exit $?")
     );
     let (feed_markers, password) = with_sudo.sudo_feed().expect("password handed over");
     assert_eq!(feed_markers.prompt, MARKER);
@@ -391,14 +391,11 @@ fn test_sudo_that_asked_or_passed_the_check_gets_no_note() {
     let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
     session.set_sudo_password_for_tests(Some(SecretString::from("pw".to_string())));
     let facts = SudoFeedFacts::of(&prepared("sudo ls", secret("pw")));
-    for stderr in [
-        format!("{MARKER}\nSorry, try again.\n"),
-        format!("{DONE}\nls: cannot access 'x'\n"),
-    ] {
-        assert_eq!(
-            sudo_password_note(&session, &facts, &failed(&stderr), false),
-            None
-        );
+    let asked = failed(&format!("{MARKER}\nSorry, try again.\n"));
+    let mut checked = failed("ls: cannot access 'x'\n");
+    checked.stdout = format!("{DONE}\n").into_bytes();
+    for output in [asked, checked] {
+        assert_eq!(sudo_password_note(&session, &facts, &output, false), None);
     }
     assert_eq!(
         sudo_password_note(&session, &facts, &failed("pam: code:"), false),
@@ -413,4 +410,41 @@ fn test_sudo_that_asked_or_passed_the_check_gets_no_note() {
         sudo_password_note(&session, &facts, &output(""), false),
         None
     );
+}
+
+/// Spec 0018, Abschnitt 5: the done marker goes to stdout without any
+/// redirection (a `>&2` reads differently in csh), and the only shell
+/// operators are the two `&&` and the trailing `; exit $?`.
+#[test]
+fn test_the_done_marker_is_printed_without_redirection() {
+    let p = prepared("sudo -u www-data ls -la /var/www", secret("pw"));
+    let wire = p.wire_text();
+    assert!(
+        wire.contains(&format!(
+            "-v && printf '%s\\n' '{DONE}' && sudo -n -u www-data"
+        )),
+        "{wire}"
+    );
+    assert!(
+        !wire.contains('>') && !wire.contains('<') && !wire.contains('|'),
+        "{wire}"
+    );
+    assert_eq!(wire.matches("&&").count(), 2, "{wire}");
+    assert!(wire.ends_with("; exit $?"), "{wire}");
+}
+
+/// Spec 0018, Abschnitt 5: the done marker line is taken out of stdout
+/// before the output is shown, logged or given to the AI.
+#[test]
+fn test_the_done_marker_is_stripped_from_the_output() {
+    let facts = SudoFeedFacts::of(&prepared("sudo ls", secret("pw")));
+    let mut stdout = format!("{DONE}\nfile-a\nfile-b\n").into_bytes();
+    facts.strip_done_marker(&mut stdout);
+    assert_eq!(stdout, b"file-a\nfile-b\n");
+
+    // A command without the password keeps its output untouched.
+    let unfed = SudoFeedFacts::of(&prepared("sudo ls", None));
+    let mut stdout = format!("{DONE}\n").into_bytes();
+    unfed.strip_done_marker(&mut stdout);
+    assert_eq!(stdout, format!("{DONE}\n").into_bytes());
 }

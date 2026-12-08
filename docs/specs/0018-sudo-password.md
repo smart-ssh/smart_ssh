@@ -63,12 +63,14 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    `root` (Prüfung `id -u` beim Verbinden), wird es umgeschrieben zu
 
    ```sh
-   sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' >&2 && sudo -n <Optionen und Kommando>; exit $?
+   sudo -S -p '<Prompt-Marker>' -v && printf '%s\n' '<Fertig-Marker>' && sudo -n <Optionen und Kommando>; exit $?
    ```
 
    Beide Marker sind zufällig und für jede Ausführung neu. Der erste Schritt
    prüft nur die Anmeldedaten (`sudo -v`) und startet nichts; erst danach
-   erscheint der Fertig-Marker, und erst danach läuft das eigentliche
+   erscheint der Fertig-Marker auf der Standardausgabe, ohne jede Umleitung
+   (eine Umleitung wie `>&2` liest nicht jede Shell gleich), und erst
+   danach läuft das eigentliche
    Kommando mit `sudo -n`, also mit den eben von `sudo -v` gespeicherten
    Anmeldedaten und ohne eigene Passwortabfrage. `-v` steht bewusst ohne
    `-k`, sonst speichert es die Anmeldedaten nicht. Das abschließende
@@ -77,14 +79,18 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    den Elternprozess, und beide `sudo`-Aufrufe brauchen denselben.
 2. Das Passwort wird mit abschließendem Zeilenumbruch genau einmal über die
    Standardeingabe gesendet, und nur, wenn der Prompt-Marker auf der
-   Fehlerausgabe erscheint, solange weder der Fertig-Marker noch etwas auf
-   der Standardausgabe kam. Direkt danach wird die Standardeingabe
-   geschlossen. Kommt zuerst der Fertig-Marker oder Standardausgabe (z. B.
-   gültige gespeicherte Anmeldedaten oder `NOPASSWD`), endet das Kommando,
-   oder erscheint der Prompt-Marker nicht innerhalb weniger Sekunden, wird
-   die Standardeingabe ohne ein einziges Passwort-Byte geschlossen. Ein
+   Fehlerausgabe erscheint, bevor irgendetwas auf der Standardausgabe kam.
+   Direkt danach wird die Standardeingabe geschlossen. Kommt zuerst
+   Standardausgabe (der Fertig-Marker, z. B. bei gültigen gespeicherten
+   Anmeldedaten oder `NOPASSWD`), endet das Kommando, oder erscheint der
+   Prompt-Marker nicht innerhalb weniger Sekunden, wird die Standardeingabe
+   ohne ein einziges Passwort-Byte geschlossen; danach wird für diese
+   Ausführung nie mehr gesendet, was auch immer noch kommt. Ein
    Prompt-Marker nach dem Fertig-Marker kann nicht von `sudo` stammen und
    wird nie beantwortet.
+   Die App nimmt die Zeile mit dem Fertig-Marker aus der Standardausgabe,
+   bevor das Ergebnis protokolliert, gespeichert oder an die KI gegeben
+   wird; nur die Live-Anzeige während der Ausführung kann sie kurz zeigen.
 3. Setzt der `sudo`-Aufruf selbst schon `-S`, `-A`, `-p` oder `-n` (auch als
    Langform oder in einer Optionsgruppe wie `-kS`), bleibt das Kommando
    unverändert und ohne Passwortübergabe. Es zählen nur die Optionen von
@@ -99,8 +105,11 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    hinterlegt ist, hängt die App an die Fehlerausgabe einen Hinweis an, warum
    das Passwort nicht half: Das Kommando war kein einzelner einfacher
    `sudo`-Aufruf, oder `sudo` hat nicht mit seiner üblichen Passwortabfrage
-   gefragt. Der System-Prompt nennt der KI dieselbe Regel (nur ein einzelner
-   einfacher `sudo`-Aufruf erhält das Passwort).
+   gefragt (nicht rechtzeitig mit ihrer üblichen Passwortabfrage). Der
+   Hinweis nennt für Umleitungen oder mehrere Schritte als root einen
+   einzelnen Aufruf wie `sudo sh -c '…'` oder das Werkzeug zum Schreiben
+   von Dateien. Der System-Prompt nennt der KI dieselbe Regel (nur ein
+   einzelner einfacher `sudo`-Aufruf erhält das Passwort).
 
 - Das Passwort wird beim Verbinden einmal gelesen. Fehlt es, ist das der
   Normalfall und kein Verbindungsfehler. Schlägt das Lesen aus einem anderen
@@ -140,15 +149,21 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   Kommandos in der Form aus Abschnitt 5, Punkt 1, auf dem bereits
   authentifizierten Kanal, und nur solange allein `sudo -v` läuft: Vor dem
   Fertig-Marker startet die App nichts außer `sudo -v`, danach wird nichts
-  mehr gesendet. Ein Prompt-Marker, den das gestartete Programm selbst
-  ausgibt, kommt deshalb immer zu spät. Direkt nach dem Senden wird die
+  mehr gesendet: Das Senden endet mit dem ersten Byte auf der
+  Standardausgabe, und der Fertig-Marker ist dieses Byte. Ein Prompt-Marker,
+  den das gestartete Programm selbst ausgibt, kommt deshalb immer zu spät. Direkt nach dem Senden wird die
   Standardeingabe geschlossen; erscheint der Prompt-Marker nicht, wird
   nichts gesendet. Andere Teile einer Kommandozeile und das Programm, das
   `sudo` startet, erhalten es nie.
 - Als `root` angemeldet wird das Passwort nie übergeben.
-- Vertraut wird dem Konto auf dem Zielserver selbst: Was dort vor dem
-  Kommando läuft (z. B. Startdateien der Login-Shell), gehört zum Konto und
-  wird nicht gesondert geschützt.
+- Diese Zusagen gelten je Ausführung. Vertraut wird dem Konto auf dem
+  Zielserver selbst: Was dort vor dem Kommando läuft (z. B. Startdateien
+  der Login-Shell, der Suchpfad, laufende Prozesse des Kontos), gehört zum
+  Konto und wird nicht gesondert geschützt. Ein früher bestätigtes Kommando
+  kann diese Umgebung so verändern, dass eine spätere Ausführung das
+  Passwort preisgibt. Jedes Kommando, das das Passwort erhält, braucht
+  deshalb immer eine Bestätigung (Abschnitt 7), und Änderungen am Konto
+  sind wie jede andere Aktion zu prüfen.
 - **Redaction:** Das hinterlegte Sudo-Passwort ist zusätzlich als Muster
   Teil der Ausgabe-Redaction der Sitzung: Taucht es dennoch wörtlich in einer
   Ausgabe auf, erreicht es weder KI-Kontext noch Log im Klartext.
@@ -169,16 +184,21 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   Abfrage fragt (z. B. ein Einmalcode), erhalten das hinterlegte Passwort
   nicht; das Kommando scheitert dann, und die App ergänzt den Hinweis aus
   Abschnitt 5, Punkt 6.
+- Erscheint vor der Passwortabfrage etwas auf der Standardausgabe (z. B.
+  aus Startdateien der Login-Shell oder ein PAM-Hinweis wie „password
+  expires in …“), wird nichts gesendet, und das Kommando scheitert.
 - Das zweite `sudo -n` braucht die von `sudo -v` gespeicherten
   Anmeldedaten. Ist das Speichern abgeschaltet (`timestamp_timeout=0`) oder
   an etwas gebunden, das beide Aufrufe nicht teilen (ungewöhnliche
   `timestamp_type`-Einstellungen), scheitert das Kommando mit „a password is
   required“; das Passwort geht dabei trotzdem nur an `sudo -v`.
 - Ob ein Kommando ein einzelner einfacher `sudo`-Aufruf ist, liest die App
-  nach POSIX-Regeln. Die umgeschriebene Form setzt eine POSIX-artige
-  Login-Shell voraus (sh, bash, dash, ksh, zsh). Liest eine andere Shell
-  (fish, csh, cmd) das Kommando anders, kann es scheitern; das Passwort
-  erreicht trotzdem nur `sudo -v`, weil der Teil des Nutzers erst nach dem
-  Fertig-Marker läuft.
+  nach POSIX-Regeln. Die umgeschriebene Form nutzt nur `&&`, einen
+  `printf`-Aufruf ohne Umleitung und `; exit $?`; sie ist für POSIX-artige
+  Login-Shells gedacht (sh, bash, dash, ksh, zsh). Eine Login-Shell, die
+  diese Form nicht versteht (z. B. fish, cmd), lässt das Kommando
+  scheitern. Der Schutz hängt nur daran, dass `&&` den nächsten Schritt
+  erst nach dem vorigen startet: Dann läuft der Teil des Nutzers erst nach
+  dem Fertig-Marker auf der Standardausgabe.
 - Das Sudo-Passwort hat kein Ablaufdatum und keine erneute Abfrage; es folgt
   damit dem Modell des Login-Passworts.

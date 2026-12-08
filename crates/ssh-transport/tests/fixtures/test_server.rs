@@ -469,14 +469,14 @@ struct TestHandler {
 
 impl TestHandler {
     /// Spec 0018: an AI command `sudo -S -p '<marker>' -v && printf '%s\n'
-    /// '<done>' >&2 && sudo -n … <mode>; exit $?` (no sftp-server), played
+    /// '<done>' && sudo -n … <mode>; exit $?` (no sftp-server), played
     /// as `sudo -v` followed by the command:
     /// - `ask`: `sudo -v` prompts with the marker and takes "secret" (a
     ///   wrong password gets a second marker); then `<done>` and "ran".
     /// - `noprompt`: credentials cached or NOPASSWD: `<done>` and "ran" at
     ///   once.
-    /// - `forged`: no prompt; after `<done>` the started command prints the
-    ///   marker itself, as if it were sudo asking.
+    /// - `forged`: no prompt; after `<done>` the started command prints 9 KiB
+    ///   on stderr and then the marker itself, as if it were sudo asking.
     /// - `silent`: neither prompt nor output (e.g. a PAM module asking with
     ///   its own prompt, not the marker).
     ///
@@ -517,12 +517,14 @@ impl TestHandler {
                     let _ = err.write_all(marker.as_bytes()).await;
                 }
                 "noprompt" => {
-                    let _ = err.write_all(done.as_bytes()).await;
+                    let _ = chan.data(done.as_bytes()).await;
                     let _ = chan.data(&b"ran\n"[..]).await;
                 }
                 "forged" => {
-                    let _ = err.write_all(done.as_bytes()).await;
-                    let _ = err.write_all(marker.as_bytes()).await;
+                    let _ = chan.data(done.as_bytes()).await;
+                    let mut noise = vec![b'x'; 9 * 1024];
+                    noise.extend_from_slice(marker.as_bytes());
+                    let _ = err.write_all(&noise).await;
                 }
                 _ => {}
             }
@@ -536,7 +538,7 @@ impl TestHandler {
                         if asks && !ok && line.ends_with(b"\n") {
                             if line == b"secret\n" {
                                 ok = true;
-                                let _ = err.write_all(done.as_bytes()).await;
+                                let _ = chan.data(done.as_bytes()).await;
                                 let _ = chan.data(&b"ran\n"[..]).await;
                             } else {
                                 let _ = err.write_all(b"Sorry, try again.\n").await;
