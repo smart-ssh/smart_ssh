@@ -1068,6 +1068,16 @@ async fn confirmed_write(
     path: &str,
     sudo: bool,
 ) -> (Option<String>, Option<String>) {
+    let (backup, _, before) = confirmed_write_with_size(sftp, path, sudo).await;
+    (backup, before)
+}
+
+/// Like [`confirmed_write`], plus the recorded `bytes_before`.
+async fn confirmed_write_with_size(
+    sftp: &MockSftpSession,
+    path: &str,
+    sudo: bool,
+) -> (Option<String>, Option<u64>, Option<String>) {
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S cp -p ", output(""))
         .with_prefix_response("sudo -S ln -nT ", output(""))
@@ -1099,13 +1109,14 @@ async fn confirmed_write(
     let events = take(&rx, 2);
     let ActivityEventKind::FileWritten {
         backup_path,
+        size_before,
         sha256_before,
         ..
     } = &events[1].kind
     else {
         panic!("{events:?}")
     };
-    (backup_path.clone(), sha256_before.clone())
+    (backup_path.clone(), *size_before, sha256_before.clone())
 }
 
 fn sha256_of(bytes: &[u8]) -> String {
@@ -1139,6 +1150,30 @@ async fn test_backup_of_a_multi_chunk_file_is_exact_and_read_in_bounded_pieces()
         calls.iter().filter(|c| c.starts_with("read_range")).count() >= 3,
         "{calls:?}"
     );
+}
+
+/// Issue #1791: the size and the hash of the old content come from the same
+/// backup copy: when the file changed after the confirmation `stat`, the
+/// record carries the size of the bytes hashed, not the earlier one.
+#[tokio::test]
+async fn test_backup_size_and_hash_in_the_record_describe_the_same_bytes() {
+    let path = "/home/deploy/moving.conf";
+    let current = b"twelve bytes".to_vec();
+    let sftp = MockSftpSession::new()
+        .with_file(path, current.clone())
+        .with_first_stat_size(path, 3);
+    let (_, bytes_before, before) = confirmed_write_with_size(&sftp, path, false).await;
+    assert_eq!(bytes_before, Some(current.len() as u64));
+    assert_eq!(before, Some(sha256_of(&current)));
+}
+
+/// Issue #1791: for an unchanged file `bytes_before` is the file size.
+#[tokio::test]
+async fn test_unchanged_file_records_its_size_as_bytes_before() {
+    let path = "/home/deploy/steady.conf";
+    let sftp = MockSftpSession::new().with_file(path, b"old!".to_vec());
+    let (_, bytes_before, _) = confirmed_write_with_size(&sftp, path, false).await;
+    assert_eq!(bytes_before, Some(4));
 }
 
 /// Issue #1714: an empty existing file still gets an (empty) backup.
@@ -1188,9 +1223,12 @@ async fn test_sudo_fallback_hashes_the_old_file_from_a_chunked_read() {
     let original: Vec<u8> = (0..(256 * 1024 + 7)).map(|i| (i % 241) as u8).collect();
     let sftp = MockSftpSession::new()
         .with_file(path, original.clone())
-        .with_permission_denied(path);
-    let (_, before) = confirmed_write(&sftp, path, true).await;
+        .with_permission_denied(path)
+        .with_first_stat_size(path, original.len() as u64 + 5);
+    let (_, size, before) = confirmed_write_with_size(&sftp, path, true).await;
     assert_eq!(before, Some(sha256_of(&original)));
+    // The sudo record keeps the size from the stat taken right before the write.
+    assert_eq!(size, Some(original.len() as u64 + 5));
     let calls = sftp.calls();
     assert!(
         calls.contains(&format!("read_file_chunked {path}")),
