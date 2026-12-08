@@ -506,9 +506,11 @@ mod tests {
     /// maps each code back to the same failure.
     #[test]
     fn test_start_failure_codes_match_the_frontend() {
+        // A Windows checkout may have CRLF line endings.
         let frontend = include_str!(
             "../../../apps/smart-ssh-community/frontend/src/components/mcpStartFailure.ts"
-        );
+        )
+        .replace("\r\n", "\n");
         for port_in_use in [true, false] {
             for token_renewed in [true, false] {
                 let code = start_failure_code(McpStartFailure {
