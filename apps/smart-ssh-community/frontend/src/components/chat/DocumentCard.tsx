@@ -6,8 +6,12 @@ import { listDocumentActions, subscribeDocumentActions } from "../../extensions/
 import type { DocumentFormat } from "../../api/types";
 import { Button, ErrorBoundary, Icon } from "../ui";
 import { CodeBlock } from "./CodeBlock";
+import { MarkdownLink } from "./MarkdownLink";
 
-export const MARKDOWN_COMPONENTS = { pre: ({ node: _node, ...rest }: ComponentPropsWithoutRef<"pre"> & { node?: unknown }) => <CodeBlock {...rest} /> };
+export const MARKDOWN_COMPONENTS = {
+  pre: ({ node: _node, ...rest }: ComponentPropsWithoutRef<"pre"> & { node?: unknown }) => <CodeBlock {...rest} />,
+  a: MarkdownLink,
+};
 
 /** Spec 0012, Abschnitt 3: eigene Karte für `chat-document-generated`,
  * gerendertes Markdown statt Rohtext, mit den beiden Export-Buttons. Kein

@@ -1374,7 +1374,10 @@
     "injectionChecking": "Έλεγχος εξόδου …",
     "injectionSuspected": "Προειδοποίηση: αυτή η έξοδος μοιάζει με απόπειρα έγχυσης εντολών.",
     "injectionSuspectedReason": "Αιτιολογία του AI ελέγχου: {{reason}}",
-    "injectionConfirmReason": "Αιτία: {{reason}}"
+    "injectionConfirmReason": "Αιτία: {{reason}}",
+    "openLinkTitle": "Άνοιγμα συνδέσμου στο πρόγραμμα περιήγησης;",
+    "openLinkMessage": "Αυτός ο σύνδεσμος θα ανοίξει στο πρόγραμμα περιήγησής σας:\n\n{{url}}",
+    "openLinkOpen": "Άνοιγμα"
   },
   "notes": {
     "largeNoteHint": "Αυτή η σημείωση είναι πολύ μεγάλη και μπορεί να συντμηθεί για το περιβάλλον του AI σε μεγάλες συνεδρίες. Η αποθηκευμένη σημείωση παραμένει πλήρης.",

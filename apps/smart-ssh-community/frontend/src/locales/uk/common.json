@@ -1398,7 +1398,10 @@
     "injectionChecking": "Перевірка виводу …",
     "injectionSuspected": "Попередження: цей вивід схожий на спробу підсунути інструкції.",
     "injectionSuspectedReason": "Причина від ШІ, що перевіряє: {{reason}}",
-    "injectionConfirmReason": "Причина: {{reason}}"
+    "injectionConfirmReason": "Причина: {{reason}}",
+    "openLinkTitle": "Відкрити посилання в браузері?",
+    "openLinkMessage": "Це посилання відкриється у вашому веббраузері:\n\n{{url}}",
+    "openLinkOpen": "Відкрити"
   },
   "notes": {
     "largeNoteHint": "Ця нотатка дуже велика й у довгих сеансах може бути скорочена для контексту ШІ. Збережена нотатка залишається повною.",
