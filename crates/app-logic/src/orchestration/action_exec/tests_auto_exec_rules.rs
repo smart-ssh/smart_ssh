@@ -103,3 +103,41 @@ async fn confirmed_command_carries_no_rules() {
     assert!(payload["decision"]["Confirm"].is_object(), "{payload}");
     assert_eq!(payload["autoExecRules"].as_array().unwrap().len(), 0);
 }
+
+/// Through the whole proposal path (filter and risk classifier): a deny rule
+/// applies to a command as the shell reads it when a carriage return would
+/// split it into harmless-looking parts (Spec 0002, section 4, item 4).
+#[tokio::test]
+async fn carriage_return_does_not_hide_a_denied_command() {
+    let deny = |id: &str, glob: &str| Rule {
+        id: RuleId(id.to_string()),
+        pattern: Pattern::Glob(glob.to_string()),
+        action: RuleAction::Deny,
+        scope: Scope::Global,
+        priority: 0,
+        origin: RuleOrigin::User,
+    };
+    let find_rules = || {
+        vec![
+            allow("find", "find *", Scope::Global),
+            allow("echo", "echo *", Scope::Global),
+            deny("find-delete", "find *-delete*"),
+        ]
+    };
+    let sudo_rules = || {
+        vec![
+            allow("sudo", "sudo *", Scope::Global),
+            allow("echo", "echo *", Scope::Global),
+            deny("docker-rm", "docker rm *"),
+        ]
+    };
+    let cases: [(Vec<Rule>, &str); 2] = [
+        (find_rules(), "find /srv/data -name a\recho -o -delete"),
+        (sudo_rules(), "sudo X=1\recho docker rm -f prod"),
+    ];
+    for (rules, command) in cases {
+        let session = session_with(|_| rules);
+        let payload = proposed_payload(&session, command).await;
+        assert!(payload["decision"]["Deny"].is_object(), "{command:?}: {payload}");
+    }
+}

@@ -20,7 +20,7 @@ use tauri_plugin_store::StoreExt;
 
 use ssh_manager_core::shared::ServerId;
 
-use app_logic::mcp_token::start::{McpStartFailure, TokenSource};
+use app_logic::mcp_token::start::{McpStartFailure, SuspectFlag, TokenSource};
 
 use crate::mcp_backend::AppMcpBackend;
 use crate::settings_store;
@@ -30,6 +30,8 @@ use app_logic::state::AppState;
 const ENABLED_KEY: &str = "mcpServerEnabled";
 const TOKEN_KEY: &str = "mcpServerToken";
 const ALLOWED_SERVERS_KEY: &str = "mcpServerAllowedServerIds";
+/// Spec 0028, §8a: a start failed since the last successful one.
+const TOKEN_SUSPECT_KEY: &str = "mcpServerTokenSuspect";
 /// Spec 0028, Abschnitt 7: "konfigurierbares Timeout (Default 5 Minuten)" —
 /// bislang nur als Konstante (`mcp_server::DEFAULT_CONFIRM_TIMEOUT`)
 /// vorhanden, aber `start_server_if_not_running` konstruierte den Server
@@ -112,6 +114,35 @@ impl app_logic::mcp_token::LegacyMcpTokenFile for SettingsJsonToken<'_> {
         // plaintext in the file while every later `read_token` returned
         // `None`, and the plaintext copy A12 removes would survive silently.
         settings_store::update(self.app, |changes| changes.delete(TOKEN_KEY))
+    }
+}
+
+/// Spec 0028, §8a: the "token possibly taken" flag in the settings store.
+struct SettingsSuspectFlag<'a> {
+    app: &'a AppHandle,
+}
+
+impl SuspectFlag for SettingsSuspectFlag<'_> {
+    fn load(&self) -> bool {
+        match self
+            .app
+            .store(crate::settings_store::settings_store_file())
+        {
+            Ok(store) => store
+                .get(TOKEN_SUSPECT_KEY)
+                .is_some_and(|v| v.as_bool() != Some(false)),
+            Err(_) => true,
+        }
+    }
+
+    fn store(&self, suspect: bool) -> CommandResult<()> {
+        settings_store::update(self.app, |changes| {
+            if suspect {
+                changes.set(TOKEN_SUSPECT_KEY, serde_json::json!(true));
+            } else {
+                changes.delete(TOKEN_SUSPECT_KEY);
+            }
+        })
     }
 }
 
@@ -244,6 +275,7 @@ async fn start_server_if_not_running(
         credentials: state.credential_store.as_ref(),
         legacy: &SettingsJsonToken { app },
         generate: &generate_token,
+        suspect: &SettingsSuspectFlag { app },
     };
     Ok(app_logic::mcp_token::start::start_server(&state.mcp, config, backend, &tokens).await)
 }

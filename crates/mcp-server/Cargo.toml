@@ -23,6 +23,9 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4", "serde"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
+
 [dev-dependencies]
 reqwest = { workspace = true, features = ["rustls"] }
 rmcp = { version = "3.9.0", features = ["client", "transport-streamable-http-client-reqwest"] }

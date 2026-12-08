@@ -25,6 +25,20 @@ impl LegacyMcpTokenFile for NoLegacyFile {
     }
 }
 
+/// The stored suspicion flag (Spec 0028, §8a), in memory.
+#[derive(Default)]
+struct StoredFlag(std::sync::atomic::AtomicBool);
+
+impl SuspectFlag for StoredFlag {
+    fn load(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn store(&self, suspect: bool) -> CommandResult<()> {
+        self.0.store(suspect, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+}
+
 struct NoBackend;
 
 #[async_trait::async_trait]
@@ -121,10 +135,12 @@ async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again()
         ..McpState::default()
     };
     let generate = counting_generator();
+    let flag = StoredFlag::default();
     let tokens = TokenSource {
         credentials: &credentials,
         legacy: &NoLegacyFile,
         generate: &generate,
+        suspect: &flag,
     };
 
     let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
@@ -143,6 +159,7 @@ async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again()
         .get(&CredentialRef::new(MCP_SERVER_TOKEN_REF.to_string()))
         .unwrap();
     assert_eq!(stored.expose_secret(), "token-1");
+    assert!(flag.load(), "the suspicion is stored");
 
     drop(squatter);
     start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
@@ -153,6 +170,7 @@ async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again()
     assert_eq!(status_with_token(addr, "old-token").await, 401);
     assert_eq!(status_with_token(addr, "token-1").await, 401);
     assert_ne!(status_with_token(addr, "token-2").await, 401);
+    assert!(!flag.load(), "the stored suspicion ends with the start");
 
     // The suspicion ends with the successful start: a restart keeps the token.
     let handle = mcp.runtime.lock().await.take().unwrap();
@@ -181,6 +199,7 @@ async fn test_without_a_renewed_token_the_server_does_not_start() {
         credentials: &FailingStore,
         legacy: &NoLegacyFile,
         generate: &|| "new-token".to_string(),
+        suspect: &StoredFlag::default(),
     };
 
     let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
@@ -205,4 +224,37 @@ async fn test_without_a_renewed_token_the_server_does_not_start() {
         TcpListener::bind(addr).is_ok(),
         "nothing listens on the port"
     );
+}
+
+/// Spec 0028, §8a: after a restart of the app (a fresh `McpState`) the
+/// stored suspicion still holds, so the first start renews the token before
+/// the server accepts a connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_stored_suspicion_renews_the_token_after_a_restart() {
+    let addr = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let credentials = InMemoryCredentialStore::default();
+    let generate = counting_generator();
+    let flag = StoredFlag(std::sync::atomic::AtomicBool::new(true));
+    let tokens = TokenSource {
+        credentials: &credentials,
+        legacy: &NoLegacyFile,
+        generate: &generate,
+        suspect: &flag,
+    };
+    let mcp = McpState {
+        token: mcp_server::SharedToken::new("old-token"),
+        ..McpState::default()
+    };
+
+    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
+        .await
+        .unwrap();
+    assert_eq!(live_token(&mcp), "token-1");
+    assert_eq!(status_with_token(addr, "old-token").await, 401);
+    assert!(!flag.load());
+    let handle = mcp.runtime.lock().await.take().unwrap();
+    handle.shutdown().await;
 }
