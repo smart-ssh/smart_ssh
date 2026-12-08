@@ -133,6 +133,14 @@ Regeln:
 - Alle Texte sind unvertraute Anzeige (Spec 0039): Steuerzeichen werden
   entfernt, Texte gekürzt und **vor** Anzeige und Speicherung redigiert; sie
   werden ausschließlich als Klartext dargestellt.
+- Anbieter-Texte (Titel, Detail, Antworten, die gewählte Antwort) werden
+  gegen den umgebenden Satz isoliert: Zeichen zur Richtungssteuerung ändern
+  weder die Reihenfolge der App-Texte noch werden sie entfernt. Ein gekürzter
+  Text wird nach Zeichen (nicht mitten in einem Zeichen wie einem Emoji)
+  gekürzt; Grenze bleibt 240 Zeichen.
+- Solange eine Rückfrage offen ist, steht der Hinweis, dass die Antwort nichts
+  auf dem Server ausführt, in normaler Textfarbe direkt unter der Überschrift
+  und vor dem Titel; nach der Antwort entfällt er.
 - Aktivitätshinweise werden mit dem Chat gespeichert und beim Fortsetzen
   wieder geladen, gehen aber **nie** als Eingabe an ein Modell zurück.
 - Unbeantwortet heißt abgelehnt: Bricht der Nutzer die Runde ab, endet der

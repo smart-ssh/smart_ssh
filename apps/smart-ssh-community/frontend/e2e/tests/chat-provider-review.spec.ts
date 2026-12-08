@@ -45,6 +45,7 @@ test("provider confirmation: reject focused first, Tab reaches every button, car
   const card = app.page.getByTestId("provider-confirmation");
   await expect(card).toBeVisible();
   await expect(card.getByRole("button", { name: "Reject" })).toBeFocused();
+  await expect(card.getByText("Nothing is run on the server by this answer.")).toBeVisible();
   await captureScreen(app.page, "chat-provider-confirmation");
   await expectNoSeriousA11yViolations(app.page, "chat provider confirmation");
   await app.page.keyboard.press("Shift+Tab");
@@ -57,6 +58,7 @@ test("provider confirmation: reject focused first, Tab reaches every button, car
   expect(answers.map((c) => c.args)).toEqual([{ sessionId, requestId: "r1", optionId: "once" }]);
   await expect(card.getByRole("button")).toHaveCount(0);
   await expect(card).toContainText("You chose: Allow once");
+  await expect(card).not.toContainText("Nothing is run on the server");
   await captureScreen(app.page, "chat-provider-confirmation-answered");
 });
 

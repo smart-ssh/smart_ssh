@@ -40,7 +40,10 @@ export function ProviderConfirmationCard({
         <Icon name="chat" />
         {t("chat.providerConfirmation.heading")}
       </p>
-      <p className="mt-1 break-words text-sm font-medium">{item.title}</p>
+      {open && <p className="mt-1">{t("chat.providerConfirmation.notRun")}</p>}
+      <p className="mt-1 break-words text-sm font-medium">
+        <bdi>{item.title}</bdi>
+      </p>
       {item.detail !== null && <ProviderText text={item.detail} className="mt-1 text-fg-muted" />}
       {open ? (
         <>
@@ -54,19 +57,37 @@ export function ProviderConfirmationCard({
                 className="max-w-full !whitespace-normal break-words"
                 onClick={() => onAnswer(item.requestId, option.id)}
               >
-                {option.label}
+                <bdi>{option.label}</bdi>
               </Button>
             ))}
           </div>
-          <p className="mt-2 text-fg-subtle">{t("chat.providerConfirmation.notRun")}</p>
         </>
       ) : (
         <p className="mt-2 break-words text-fg-muted" data-testid="provider-confirmation-result">
-          {item.status === "cancelled" || !chosen
-            ? t("chat.providerConfirmation.cancelled")
-            : t("chat.providerConfirmation.chosen", { label: chosen.label })}
+          {item.status === "cancelled" || !chosen ? (
+            t("chat.providerConfirmation.cancelled")
+          ) : (
+            <ChosenLine label={chosen.label} />
+          )}
         </p>
       )}
     </section>
+  );
+}
+
+// The label sits inside <bdi> in the translated sentence; the sentence itself
+// stays a plain text node on both sides.
+const LABEL_MARKER = "\u0001";
+function ChosenLine({ label }: { label: string }) {
+  const { t } = useTranslation();
+  const [before, ...rest] = t("chat.providerConfirmation.chosen", { label: LABEL_MARKER }).split(
+    LABEL_MARKER,
+  );
+  return (
+    <>
+      {before}
+      <bdi>{label}</bdi>
+      {rest.join(LABEL_MARKER)}
+    </>
   );
 }
