@@ -663,6 +663,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "AI 二次意见已开启，但无法为本会话建立（提供商已被移除或找不到凭据）。命令不会经过它的检查——请修正设置并重新连接。",
     "REDACTION_INCOMPLETE": "无法加载此服务器的部分机密值；发送给 AI 的内容中可能未对其进行遮盖。",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "无法读取服务器的当前标签——需要确认",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "服务器的 shell 不是 POSIX shell（sh、bash、dash、ksh、ash、mksh、posh）或无法确定，可能会以不同于过滤器的方式解读命令——需要确认",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "风险被评为红色，或无法可靠评估（例如过长）——始终需要确认",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "更新备注始终需要确认",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "写入文件始终需要确认",
@@ -1362,7 +1363,10 @@
     "injectionChecking": "正在检查输出 …",
     "injectionSuspected": "警告：此输出看起来像是注入指令的企图。",
     "injectionSuspectedReason": "检查用 AI 给出的原因：{{reason}}",
-    "injectionConfirmReason": "原因：{{reason}}"
+    "injectionConfirmReason": "原因：{{reason}}",
+    "openLinkTitle": "在浏览器中打开链接？",
+    "openLinkMessage": "此链接将在你的网页浏览器中打开：\n\n{{url}}",
+    "openLinkOpen": "打开"
   },
   "notes": {
     "largeNoteHint": "此备注非常大，在长时间会话中可能会被缩短后再提供给 AI 作为上下文。已保存的备注保持完整。",

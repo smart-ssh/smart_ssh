@@ -40,6 +40,13 @@ When you chat in a session, the active AI provider receives:
 - **Output of commands that ran** (stdout/stderr) and **contents of remote
   files the AI asked to read** — both redacted, then fenced as untrusted
   content.
+- **Error results of actions**: the app's own description of what failed
+  stays plain and names the path or command only inside the fence; any
+  text from the server or transport in the error (an SFTP
+  status message, sudo's error output, a connection error) is redacted and
+  fenced like command output, marks the session as having read untrusted
+  content and goes through the optional injection check. External MCP
+  tools receive the error in the same fenced form.
 - **The commands themselves** that the AI proposed or that you approved.
 
 Structurally, a provider only accepts a `RedactedContext`
@@ -456,6 +463,18 @@ What keeps foreign code out of the webview:
   it in a plain-text element
   ([`ThirdPartyLicensesDialog.tsx`](apps/smart-ssh-community/frontend/src/components/ThirdPartyLicensesDialog.tsx)).
   This is a property of the current code, not enforced by a test.
+- **The window never leaves the app.** Every navigation of an app window to
+  anything but the app's own origin is refused
+  ([`navigation_guard.rs`](crates/app-shell/src/navigation_guard.rs)). Links
+  in AI answers and documents are buttons without a link target: an
+  `http(s)` link opens in the system browser only after a dialog showed the
+  full address, other link targets are plain text
+  ([Spec 0012](docs/specs/0012-ai-generated-documents.md),
+  [`MarkdownLink.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.tsx)).
+  A link the AI writes can still lead to a foreign site in the browser if
+  you confirm it; the address carries whatever the AI put into it.
+  Tested by the unit tests in `navigation_guard.rs` and by
+  [`MarkdownLink.test.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.test.tsx).
 
 ### Confirmation boundaries
 
@@ -486,6 +505,7 @@ into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
 | **Any action after you rejected an earlier one in the same answer** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Commands too long, too nested or too opaque to check**, including line continuations, shell comments and backslashes inside backticks (plain backslash escapes are resolved and checked against the rules) | Always | [ADR 0107](docs/adr/0107-filter-fail-closed-on-opaque-input.md), [ADR 0162](docs/adr/0162-filter-shell-lexing-escapes-comments.md) |
 | **Commands another program runs whose command line cannot be read for sure**: read from stdin or a file (`… \| ssh host`, `… \| sudo -i`, `at`), keys sent to a session (`tmux send-keys`), `cmd`/PowerShell command lines, encoded PowerShell, code of another language that starts commands. Where it can be read (`watch`, `su -c`, `find -exec`, `ssh host …`, …), deny rules, the hard blacklist and the risk rating apply to it as to the bare command | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
+| **Commands on a server whose shell is not `sh`, `bash`, `dash`, `ksh`, `ash` (also BusyBox), `mksh` or `posh`** (zsh, fish, csh, Windows `cmd.exe` or PowerShell, also the local pseudo-server on Windows), or whose shell could not be determined at connect: the filter reads commands as a POSIX shell does, another shell may read them differently | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §5 and §8 |
 | **Filter rules that cannot be loaded** (unreadable rule store or failing rule source): all allow rules are ignored | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §3.4 |
 | **Hard-blacklisted commands** (e.g. `rm -rf /`) | Always | [`engine.rs`](crates/core/src/filter/engine.rs) |
 | **Content read from the server** (post-ingest policy) | Per server: `Strict` always, `Balanced` for modifying actions, `Standard` never | [Spec 0039](docs/specs/0039-untrusted-content-fencing.md), [ADR 0027](docs/adr/0027-post-ingest-policy-scope-and-injection-check-timing.md) |
@@ -580,6 +600,19 @@ Risks we know about and accept, with the reason.
   UI preferences only through a command with a registry of allowed keys. A
   script in the webview can still call those commands, so it can change the
   safety settings; it cannot write the store file directly.
+- **The filter assumes a POSIX shell.** It reads a command as `sh`/`bash`
+  do. On any other shell, or when the shell cannot be determined at connect,
+  no command runs without confirmation; the shell is determined once per
+  connection (again after a reconnect) by a fixed internal command
+  ([Spec 0002](docs/specs/0002-filter-engine-spec.md), §5 and §8). A server
+  that changes the shell during a session, or that reports a different shell
+  than the one that runs commands, is outside what the filter can see.
+  Code a command hands to a further shell (`ssh host '…'`, `su -c`,
+  `runuser -c`, `sudo -i`/`-s`) or runs through `$SHELL` (`script -c`,
+  `flock -c`, `tmux new-session '…'`; `$SHELL` can differ from the shell
+  determined at connect) is also read as POSIX shell code, although that
+  shell is not determined; an allow rule for such a command covers that
+  code as before.
 - **Allow rules are your decision.** An allow rule lets matching proposals
   run without asking (except for the boundaries in section 5). A rule that
   is broader than intended widens what the AI can do on its own.

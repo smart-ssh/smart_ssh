@@ -667,6 +667,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "A segunda opinião da IA está ativada, mas não pôde ser configurada para esta sessão (provedor removido ou credencial não encontrada). Os comandos não são verificados por ela – corrija a configuração e reconecte.",
     "REDACTION_INCOMPLETE": "Alguns valores secretos deste servidor não puderam ser carregados; podem não ser mascarados no que é enviado à IA.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Não foi possível ler as tags atuais do servidor – requer confirmação",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "O shell do servidor não é um shell POSIX (sh, bash, dash, ksh, ash, mksh, posh) ou não pôde ser determinado e pode ler o comando de forma diferente do filtro – requer confirmação",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risco avaliado como vermelho, ou não pôde ser avaliado com segurança (p. ex., longo demais) – sempre exige confirmação",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Atualizações de anotações sempre exigem confirmação",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Gravações de arquivos sempre exigem confirmação",
@@ -1386,7 +1387,10 @@
     "injectionChecking": "Verificando a saída …",
     "injectionSuspected": "Aviso: esta saída parece uma tentativa de injetar instruções.",
     "injectionSuspectedReason": "Motivo informado pela IA de verificação: {{reason}}",
-    "injectionConfirmReason": "Motivo: {{reason}}"
+    "injectionConfirmReason": "Motivo: {{reason}}",
+    "openLinkTitle": "Abrir link no navegador?",
+    "openLinkMessage": "Este link será aberto no seu navegador:\n\n{{url}}",
+    "openLinkOpen": "Abrir"
   },
   "notes": {
     "largeNoteHint": "Esta anotação é muito grande e pode ser encurtada para o contexto da IA em sessões longas. A anotação salva permanece completa.",

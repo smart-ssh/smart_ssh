@@ -669,6 +669,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Druhý názor AI je zapnutý, ale pro tuto relaci jej nebylo možné nastavit (poskytovatel odebrán nebo přihlašovací údaj nenalezen). Příkazy jím nejsou kontrolovány – opravte nastavení a připojte se znovu.",
     "REDACTION_INCOMPLETE": "Některé tajné hodnoty tohoto serveru se nepodařilo načíst; v tom, co se posílá AI, nemusí být zamaskovány.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Aktuální značky serveru se nepodařilo přečíst – vyžaduje potvrzení",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Shell serveru není shell POSIX (sh, bash, dash, ksh, ash, mksh, posh) nebo ji nebylo možné zjistit a může příkaz číst jinak než filtr – vyžaduje potvrzení",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Riziko vyhodnoceno jako červené, nebo je nelze spolehlivě posoudit (např. příliš dlouhé) – vždy vyžaduje potvrzení",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Aktualizace poznámek vždy vyžadují potvrzení",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Zápisy souborů vždy vyžadují potvrzení",
@@ -1398,7 +1399,10 @@
     "injectionChecking": "Kontrola výstupu …",
     "injectionSuspected": "Varování: tento výstup vypadá jako pokus o vložení instrukcí.",
     "injectionSuspectedReason": "Důvod uvedený kontrolující AI: {{reason}}",
-    "injectionConfirmReason": "Důvod: {{reason}}"
+    "injectionConfirmReason": "Důvod: {{reason}}",
+    "openLinkTitle": "Otevřít odkaz v prohlížeči?",
+    "openLinkMessage": "Tento odkaz se otevře ve vašem webovém prohlížeči:\n\n{{url}}",
+    "openLinkOpen": "Otevřít"
   },
   "notes": {
     "largeNoteHint": "Tato poznámka je velmi rozsáhlá a může být při dlouhých relacích zkrácena v kontextu AI. Uložená poznámka zůstane úplná.",

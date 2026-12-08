@@ -665,6 +665,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "AI की दूसरी राय चालू है, पर इस सत्र के लिए सेट अप नहीं हो सकी (प्रदाता हटाया गया या क्रेडेंशियल नहीं मिला)। कमांड इससे जाँचे नहीं जाते – सेटिंग सुधारें और दोबारा कनेक्ट करें।",
     "REDACTION_INCOMPLETE": "इस सर्वर के कुछ गुप्त मान लोड नहीं हो सके; AI को भेजी जाने वाली सामग्री में वे छिपाए नहीं गए हो सकते हैं।",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "सर्वर के वर्तमान टैग पढ़े नहीं जा सके – पुष्टि आवश्यक",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "सर्वर का शेल POSIX शेल (sh, bash, dash, ksh, ash, mksh, posh) नहीं है या उसका पता नहीं चल सका, और वह कमांड को फ़िल्टर से अलग तरीके से पढ़ सकता है – पुष्टि आवश्यक है",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "जोखिम लाल आँका गया, या भरोसेमंद ढंग से आँका नहीं जा सका (जैसे बहुत लंबा) – हमेशा पुष्टि आवश्यक",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "नोट अपडेट के लिए हमेशा पुष्टि आवश्यक है",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "फ़ाइल लिखने के लिए हमेशा पुष्टि आवश्यक है",
@@ -1374,7 +1375,10 @@
     "injectionChecking": "आउटपुट की जाँच हो रही है …",
     "injectionSuspected": "चेतावनी: यह आउटपुट निर्देश इंजेक्ट करने के प्रयास जैसा लगता है।",
     "injectionSuspectedReason": "जाँच करने वाले AI का कारण: {{reason}}",
-    "injectionConfirmReason": "कारण: {{reason}}"
+    "injectionConfirmReason": "कारण: {{reason}}",
+    "openLinkTitle": "लिंक ब्राउज़र में खोलें?",
+    "openLinkMessage": "यह लिंक आपके वेब ब्राउज़र में खुलेगा:\n\n{{url}}",
+    "openLinkOpen": "खोलें"
   },
   "notes": {
     "largeNoteHint": "यह नोट बहुत बड़ा है और लंबे सत्रों में AI संदर्भ के लिए छोटा किया जा सकता है। सहेजा गया नोट पूरा रहता है।",

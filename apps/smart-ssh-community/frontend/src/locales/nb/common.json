@@ -665,6 +665,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "AI-andremeningen er slått på, men kunne ikke settes opp for denne økten (leverandøren er fjernet eller legitimasjon ble ikke funnet). Kommandoer sjekkes ikke av den – rett opp innstillingen og koble til på nytt.",
     "REDACTION_INCOMPLETE": "Noen hemmelige verdier for denne serveren kunne ikke lastes; de blir kanskje ikke maskert i det som sendes til KI-en.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "De gjeldende servertaggene kunne ikke leses – krever bekreftelse",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Serverens skall er ikke et POSIX-skall (sh, bash, dash, ksh, ash, mksh, posh) eller kunne ikke fastslås og kan lese kommandoen annerledes enn filteret – krever bekreftelse",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risikoen er vurdert som rød, eller kunne ikke vurderes pålitelig (f.eks. for lang) – krever alltid bekreftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notatoppdateringer krever alltid bekreftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskriving krever alltid bekreftelse",
@@ -1374,7 +1375,10 @@
     "injectionChecking": "Kontrollerer utdata …",
     "injectionSuspected": "Advarsel: denne utdataen ligner et forsøk på å injisere instruksjoner.",
     "injectionSuspectedReason": "Begrunnelse fra den kontrollerende AI-en: {{reason}}",
-    "injectionConfirmReason": "Begrunnelse: {{reason}}"
+    "injectionConfirmReason": "Begrunnelse: {{reason}}",
+    "openLinkTitle": "Åpne lenken i nettleseren?",
+    "openLinkMessage": "Denne lenken åpnes i nettleseren din:\n\n{{url}}",
+    "openLinkOpen": "Åpne"
   },
   "notes": {
     "largeNoteHint": "Dette notatet er svært stort og kan bli forkortet for AI-konteksten i lange økter. Det lagrede notatet forblir komplett.",
