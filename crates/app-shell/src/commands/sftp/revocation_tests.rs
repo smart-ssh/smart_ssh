@@ -1626,7 +1626,7 @@ async fn test_t9_recursive_delete_and_chmod_over_the_normal_channel_behave_as_be
 // (T8); vorher bauten sie ihn aus einem `AppHandle` selbst und kein Test
 // erreichte sie.
 
-/// Die `error`-Felder aller mitgeschnittenen `sftp-transfer-finished`-
+/// Die Fehlertexte (`end.error`, nur bei `failed`) aller mitgeschnittenen `sftp-transfer-finished`-
 /// Ereignisse, in Reihenfolge.
 fn transfer_finished_errors(emitter: &app_logic::events::TestEmitter) -> Vec<Option<String>> {
     emitter
@@ -1636,7 +1636,7 @@ fn transfer_finished_errors(emitter: &app_logic::events::TestEmitter) -> Vec<Opt
         .iter()
         .filter(|(name, _)| name == "sftp-transfer-finished")
         .map(|(_, payload)| {
-            payload
+            payload["end"]
                 .get("error")
                 .and_then(|value| value.as_str())
                 .map(|text| text.to_string())

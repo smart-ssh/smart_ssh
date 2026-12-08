@@ -100,31 +100,26 @@ pub fn emit_ai_budget_waiting(
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
-pub(crate) struct ChatActionProposedPayload {
-    session_id: SessionId,
-    action_id: ActionId,
-    action: AiAction,
-    decision: Decision,
+pub struct ChatActionProposedPayload {
+    pub session_id: SessionId,
+    pub action_id: ActionId,
+    pub action: AiAction,
+    pub decision: Decision,
     /// Spec 0019, Abschnitt 3: nur bei `action: ProposeNoteUpdate` gesetzt —
     /// der aktuelle Notizinhalt des aufgelösten Ziels, damit das Frontend
     /// eine kurze Diff-Vorschau (alt/neu) zeigen kann statt nur des vollen
     /// neuen Texts. `None` für alle anderen Aktionstypen sowie wenn die
     /// Zielauflösung fehlschlägt.
-    previous_note_content: Option<String>,
+    pub previous_note_content: Option<String>,
     /// Spec 0018, Abschnitt 7 / Spec 0068, Teil 3: ob beim Ausführen ein
     /// hinterlegtes Sudo-Passwort eingespeist wird oder (Schreib-Fallback
     /// nach Rechte-Fehler) werden kann — Grundlage für den Hinweis im
     /// Bestätigungsdialog. Nur mit diesem Wert darf der Fallback laufen.
-    uses_stored_sudo_password: bool,
-    /// Spec 0020, 4.2, Punkt 3: only for `WriteRemoteFile` — current text of
-    /// the target file for the diff preview. `None` for a new, a binary or an
-    /// over-cap file (told apart by `previous_file_size` / `_too_large`).
-    previous_file_content: Option<String>,
-    /// Size of an existing, non-text (binary) target file (Spec 0020, 4.2,
-    /// Punkt 3, last sentence); `None` otherwise.
-    previous_file_size: Option<u64>,
-    /// Issue #1559: `true` only if the existing target is over the preview cap.
-    previous_file_too_large: bool,
+    pub uses_stored_sudo_password: bool,
+    /// Spec 0020, 4.2, Punkt 3: only for `WriteRemoteFile` — state of the
+    /// existing target file for the diff preview. `None` for a new file, for
+    /// any other action, and when the file could not be read.
+    pub previous_file: Option<PreviousFile>,
     /// Spec 0023, Abschnitt 3: nur bei `action: ProposeNoteUpdate` gesetzt —
     /// Server- oder Gruppenname des bereits serverseitig aufgelösten Ziels.
     /// Der Nutzer muss immer eindeutig erkennen können, worauf sich der
@@ -132,55 +127,41 @@ pub(crate) struct ChatActionProposedPayload {
     /// gerade "aktuell" ist. `None`, wenn die Zielauflösung fehlschlägt
     /// (z. B. Server inzwischen gelöscht) — dann zeigt das Frontend keinen
     /// Namen statt eines falschen.
-    target_name: Option<String>,
+    pub target_name: Option<String>,
     /// Spec 0026, Abschnitt 2, Punkt 5: synchron mit `classify()` berechnet,
     /// bevor dieses Event überhaupt gesendet wird — kein zweiter Roundtrip.
     /// `None` für Aktionstypen, die Spec 0026 nicht abdeckt
     /// (`ProposeNoteUpdate`/`GenerateDocument`), s. Aufrufer in
     /// `crate::orchestration`.
-    risk_assessment: Option<RiskAssessment>,
+    pub risk_assessment: Option<RiskAssessment>,
     /// Spec 0028, Abschnitt 6/9a: Ursprungs-Kennzeichnung — der
     /// Bestätigungsdialog zeigt bei `Mcp` "Angefragt über: <client_name
     /// oder generischer Text>" statt des sonst gezeigten KI-Provider-Namens.
-    origin: ActionOrigin,
+    pub origin: ActionOrigin,
     /// Issue #696: only set when `decision` is `AutoExec` — the rules that
     /// let the command run without confirmation (display only, taken from the
     /// evaluation that made the decision). Empty otherwise.
-    auto_exec_rules: Vec<AutoExecRuleDto>,
+    pub auto_exec_rules: Vec<AutoExecRuleDto>,
 }
 
-#[expect(clippy::too_many_arguments, reason = "one argument per input")]
+/// Spec 0020, 4.2, Punkt 3 / issue #1559: what the diff preview knows about
+/// the existing target file of a `WriteRemoteFile` proposal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum PreviousFile {
+    /// Existing file that decodes as UTF-8: its current text.
+    Text { content: String },
+    /// Existing, non-text file: only its size is shown.
+    Binary { size: u64 },
+    /// Existing file over the preview cap; its size is not known.
+    TooLarge,
+}
+
 pub fn emit_chat_action_proposed(
     emitter: &dyn EventEmitter,
-    session_id: SessionId,
-    action_id: ActionId,
-    action: AiAction,
-    decision: Decision,
-    previous_note_content: Option<String>,
-    uses_stored_sudo_password: bool,
-    previous_file_content: Option<String>,
-    previous_file_size: Option<u64>,
-    previous_file_too_large: bool,
-    target_name: Option<String>,
-    risk_assessment: Option<RiskAssessment>,
-    origin: ActionOrigin,
-    auto_exec_rules: Vec<AutoExecRuleDto>,
+    payload: ChatActionProposedPayload,
 ) -> Option<serde_json::Value> {
-    let payload = ChatActionProposedPayload {
-        session_id,
-        action_id,
-        action,
-        decision,
-        previous_note_content,
-        uses_stored_sudo_password,
-        previous_file_content,
-        previous_file_size,
-        previous_file_too_large,
-        target_name,
-        risk_assessment,
-        origin,
-        auto_exec_rules,
-    };
     // Returned so the caller can keep it for a chat re-sync (issue #1020).
     let value = serde_json::to_value(&payload).ok();
     emit(emitter, names::CHAT_ACTION_PROPOSED, &payload);

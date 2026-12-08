@@ -60,24 +60,38 @@ pub fn emit_sftp_transfer_started(
     );
 }
 
+/// How a transfer row ends. `Cancelled` (cancel button) and `Stopped`
+/// (confirmed switch-off of elevated mode, or revocation; issue #622) are
+/// final states, not channel errors.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum SftpTransferEnd {
+    Finished,
+    /// `incomplete_remote_path`: a cancelled upload whose partial file could
+    /// not be removed on the server (issue #622).
+    #[serde(rename_all = "camelCase")]
+    Cancelled {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        incomplete_remote_path: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Stopped {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        incomplete_remote_path: Option<String>,
+    },
+    Failed {
+        error: String,
+    },
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub(crate) struct SftpTransferFinishedPayload {
     session_id: SessionId,
     transfer_id: Uuid,
-    /// `None` bei Erfolg, sonst die Fehlermeldung.
-    error: Option<String>,
-    /// Issue #622: `cancelled` (Abbrechen-Knopf) oder `stopped` (bestätigtes
-    /// Ausschalten des erhöhten Modus bzw. Widerruf). Dann ist `error`
-    /// `None` — ein Abbruch ist kein Kanalfehler.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(type = "\"cancelled\" | \"stopped\" | null"))]
-    stopped: Option<&'static str>,
-    /// Issue #622: bei einem abgebrochenen Upload, dessen Teildatei auf dem
-    /// Server nicht entfernt werden konnte: ihr Pfad.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    incomplete_remote_path: Option<String>,
+    end: SftpTransferEnd,
     /// Issue #658: recursive delete/chmod/chown — entries changed before the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     entries_done: Option<u64>,
@@ -87,7 +101,7 @@ pub fn emit_sftp_transfer_finished(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
     transfer_id: Uuid,
-    error: Option<String>,
+    end: SftpTransferEnd,
 ) {
     emit(
         emitter,
@@ -95,32 +109,7 @@ pub fn emit_sftp_transfer_finished(
         &SftpTransferFinishedPayload {
             session_id,
             transfer_id,
-            error,
-            stopped: None,
-            incomplete_remote_path: None,
-            entries_done: None,
-        },
-    );
-}
-
-/// Issue #622: der Transfer wurde gestoppt (`stopped`: `"cancelled"` oder
-/// `"stopped"`). Kein Fehlertext — die Zeile zeigt den Zustand.
-pub fn emit_sftp_transfer_stopped(
-    emitter: &dyn EventEmitter,
-    session_id: SessionId,
-    transfer_id: Uuid,
-    stopped: &'static str,
-    incomplete_remote_path: Option<String>,
-) {
-    emit(
-        emitter,
-        names::SFTP_TRANSFER_FINISHED,
-        &SftpTransferFinishedPayload {
-            session_id,
-            transfer_id,
-            error: None,
-            stopped: Some(stopped),
-            incomplete_remote_path,
+            end,
             entries_done: None,
         },
     );
@@ -132,8 +121,7 @@ pub fn emit_sftp_entries_finished(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
     transfer_id: Uuid,
-    error: Option<String>,
-    stopped: Option<&'static str>,
+    end: SftpTransferEnd,
     entries_done: u64,
 ) {
     emit(
@@ -142,21 +130,10 @@ pub fn emit_sftp_entries_finished(
         &SftpTransferFinishedPayload {
             session_id,
             transfer_id,
-            error,
-            stopped,
-            incomplete_remote_path: None,
+            end,
             entries_done: Some(entries_done),
         },
     );
-}
-
-/// Issue #658: entries done / total of a recursive delete/chmod/chown.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
-pub struct SftpEntriesProgress {
-    pub done: u64,
-    pub total: Option<u64>,
 }
 
 /// Issue #658: throttled progress of a recursive delete/chmod/chown.
@@ -164,7 +141,8 @@ pub fn emit_sftp_entries_progress(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
     transfer_id: Uuid,
-    entries: SftpEntriesProgress,
+    done: u64,
+    total: Option<u64>,
 ) {
     emit(
         emitter,
@@ -172,12 +150,30 @@ pub fn emit_sftp_entries_progress(
         &SftpTransferProgressPayload {
             session_id,
             transfer_id,
-            bytes_done: 0,
-            total_bytes: None,
-            folder: None,
-            entries: Some(entries),
+            progress: SftpProgress::Entries { done, total },
         },
     );
+}
+
+/// Progress of a running row: bytes for upload/download, entries for a
+/// recursive delete/chmod/chown (issue #658).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum SftpProgress {
+    #[serde(rename_all = "camelCase")]
+    Bytes {
+        bytes_done: u64,
+        total_bytes: Option<u64>,
+        /// Ordner-Transfers: Dateien fertig / gesamt (erst nach dem
+        /// Durchlaufen des Baums bekannt) und Byte-Summen über alle Dateien.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        folder: Option<SftpFolderProgress>,
+    },
+    Entries {
+        done: u64,
+        total: Option<u64>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -186,15 +182,7 @@ pub fn emit_sftp_entries_progress(
 pub(crate) struct SftpTransferProgressPayload {
     session_id: SessionId,
     transfer_id: Uuid,
-    bytes_done: u64,
-    total_bytes: Option<u64>,
-    /// Ordner-Transfers: Dateien fertig / gesamt (erst nach dem Durchlaufen
-    /// des Baums bekannt) und Byte-Summen über alle Dateien.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    folder: Option<SftpFolderProgress>,
-    /// Issue #658: recursive delete/chmod/chown.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    entries: Option<SftpEntriesProgress>,
+    progress: SftpProgress,
 }
 
 /// Issue #622: Gesamtfortschritt eines Ordner-Transfers.
@@ -224,10 +212,11 @@ pub fn emit_sftp_transfer_progress(
         &SftpTransferProgressPayload {
             session_id,
             transfer_id,
-            bytes_done,
-            total_bytes,
-            folder,
-            entries: None,
+            progress: SftpProgress::Bytes {
+                bytes_done,
+                total_bytes,
+                folder,
+            },
         },
     );
 }
