@@ -314,6 +314,31 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      Regel das Kommando automatisch ausführbar machen würde (im Beispiel
      oben bleibt es mit `Allow: wc *` wegen der Umleitung bei `Confirm`).
 
+9. **Kommandos hinter Shell-Syntax und Umleitungen.** Deny-Regeln, die
+   Hard-Blacklist und die Risiko-Einstufung gelten für jedes Kommando, das
+   die Shell ausführt, auch wenn vor dem Kommandonamen Syntax steht:
+   - Reservierte Wörter und Öffner: `!`, `time` (mit `-p`), `if`, `then`,
+     `elif`, `else`, `while`, `until`, `do`, `coproc` (mit optionalem Namen),
+     `case … in Muster)`, `{` und `(`. Schließer (`fi`, `done`, `esac`, `}`,
+     `)`, `;;`) am Ende eines Teilkommandos zählen nicht zum Kommando.
+   - Rümpfe zusammengesetzter Kommandos und von Funktionsdefinitionen
+     (`name() { … }`, `function name { … }`, `name() ( … )`) werden wie
+     Kommandos auf oberster Ebene ausgewertet: Das Kommando darin wird gegen
+     Deny-Regeln, Hard-Blacklist und Risiko-Einstufung geprüft.
+   - Umleitungen (`N>Datei`, `N>>Datei`, `<Datei`, `N<>Datei`, `>&N`,
+     `N>&M`, `&>Datei`, `&>>Datei`, `<<<Wort`, `{fd}>Datei`) vor dem
+     Kommandonamen und zwischen seinen Wörtern werden übersprungen; auch
+     das Kommando ohne sie wird geprüft.
+   - Wo Bash und POSIX-Shells ein Zeichen verschieden lesen (`&>` und `&>>`:
+     bei Bash ein Umleitungsoperator, bei dash, ksh und anderen `&` gefolgt
+     von `>`), wird das Kommando in beiden Lesarten geprüft; das strengere
+     Ergebnis gilt.
+   Diese Prüfung macht ein Ergebnis nur strenger: Das Teilkommando selbst
+   behält seine Entscheidung (die Syntax davor verlangt weiterhin mindestens
+   `Confirm`), und ein `Deny` oder Hard-Blacklist-Treffer eines enthaltenen
+   Kommandos setzt sich durch. Was die Zerlegung nicht abbildet, bleibt
+   mindestens `Confirm`, nie `AutoExec`.
+
 ## 5. Auswertungskontext und Auswertung
 
 Eine Auswertung bekommt das Kommando und einen Kontext: den Server, auf dem

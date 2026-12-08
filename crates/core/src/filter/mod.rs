@@ -9,6 +9,7 @@
 mod blacklist;
 mod combined;
 mod command_runners;
+mod compound;
 mod engine;
 mod naive_split;
 mod parser;

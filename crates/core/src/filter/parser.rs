@@ -219,6 +219,15 @@ fn segment_command_at_depth(command: &str, depth: usize, keep_substitutions: boo
                 if depth >= MAX_SUBSTITUTION_DEPTH {
                     continue;
                 }
+                // The commands behind reserved words, openers and
+                // redirections count as segments of their own.
+                for inner in super::compound::inner_commands(&segment) {
+                    result.extend(segment_command_at_depth(
+                        &inner,
+                        depth + 1,
+                        keep_substitutions,
+                    ));
+                }
                 for inner in inner_contents {
                     result.extend(segment_command_at_depth(
                         &inner,

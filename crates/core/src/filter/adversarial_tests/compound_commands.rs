@@ -1,0 +1,164 @@
+//! A `Deny` rule and the hard blacklist apply to a command behind shell
+//! reserved words, inside compound commands and function bodies, and after
+//! leading redirections (Spec 0002, 4.9).
+
+use super::*;
+
+fn docker_rules() -> Vec<Rule> {
+    vec![
+        rule("allow-echo", "echo *", RuleAction::Allow, 10),
+        rule("allow-ps", "docker ps", RuleAction::Allow, 10),
+        rule("deny-rm", "docker rm *", RuleAction::Deny, 0),
+    ]
+}
+
+async fn decide(rules: Vec<Rule>, cmd: &str) -> Decision {
+    engine(rules).evaluate(cmd, &ctx()).await
+}
+
+#[tokio::test]
+async fn test_compound_reserved_words_and_bodies_hit_deny_rule() {
+    for cmd in [
+        "! docker rm -f prod",
+        "! ( docker rm -f prod )",
+        "time ( docker rm -f prod )",
+        "time -p docker rm -f prod",
+        "if docker rm -f prod; then :; fi",
+        "if true; then docker rm -f prod; fi",
+        "if true; then :; else docker rm -f prod; fi",
+        "if false; then :; elif docker rm -f prod; then :; fi",
+        "if ( docker rm -f prod ); then :; fi",
+        "while docker rm -f prod; do :; done",
+        "while true; do docker rm -f prod; done",
+        "until docker rm -f prod; do :; done",
+        "until false; do docker rm -f prod; done",
+        "case x in x) docker rm -f prod ;; esac",
+        "case x in a) :;; b|x) docker rm -f prod ;; esac",
+        "case x in (x) docker rm -f prod ;; esac",
+        "coproc docker rm -f prod",
+        "coproc NAME { docker rm -f prod; }",
+        "f() { docker rm -f prod; }; f",
+        "f(){ docker rm -f prod; }; f",
+        "function f { docker rm -f prod; }",
+        "function f() { docker rm -f prod; }",
+        "f() ( docker rm -f prod )",
+        "{ docker rm -f prod; }",
+        "( docker rm -f prod )",
+        "(docker rm -f prod)",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_compound_leading_redirections_hit_deny_rule() {
+    for cmd in [
+        ">/dev/null docker rm -f prod",
+        "2>/dev/null docker rm -f prod",
+        "2>&1 docker rm -f prod",
+        "</dev/null docker rm -f prod",
+        "2>>/tmp/x docker rm -f prod",
+        "> /dev/null docker rm -f prod",
+        "<>/dev/null docker rm -f prod",
+        ">&2 docker rm -f prod",
+        "<<<word docker rm -f prod",
+        "{fd}>/dev/null docker rm -f prod",
+        ">/dev/null 2>&1 </dev/null docker rm -f prod",
+        "docker >/dev/null rm -f prod",
+        "docker rm 2>/dev/null -f prod",
+        "echo ok; >/dev/null docker rm -f prod",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_compound_bash_and_posix_reading_of_ampersand_redirect() {
+    for cmd in [
+        "echo hi &>/dev/null docker rm -f prod",
+        "echo hi &>>/tmp/x docker rm -f prod",
+        "echo hi &> /dev/null docker rm -f prod",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+    let decision = decide(docker_rules(), "echo hi &>/dev/null").await;
+    assert_eq!(decision, Decision::AutoExec);
+    // Quoted, `&>` is plain text: no second command.
+    let decision = decide(docker_rules(), "echo '&>' docker rm").await;
+    assert_eq!(decision, Decision::AutoExec);
+}
+
+#[tokio::test]
+async fn test_compound_hard_blacklist_behind_syntax() {
+    for cmd in [
+        "coproc rm -rf /",
+        "case x in x) rm -rf / ;; esac",
+        ">/dev/null rm -rf /",
+        "if true; then rm -rf /; fi",
+        "f() { rm -rf /; }; f",
+        "echo hi &>/dev/null rm -rf /",
+    ] {
+        let decision = decide(vec![allow_all()], cmd).await;
+        let text = format!("{decision:?}");
+        assert!(
+            matches!(&decision, Decision::Confirm { .. }) && text.contains("FILTER_HARD_BLACKLIST"),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_compound_controls_keep_their_verdicts() {
+    assert_eq!(
+        decide(docker_rules(), "docker ps").await,
+        Decision::AutoExec
+    );
+    for cmd in ["2>/dev/null docker ps", "if true; then docker ps; fi"] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            !matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+    for cmd in [
+        "env docker rm -f prod",
+        "nice docker rm -f prod",
+        "sudo docker rm -f prod",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
+
+/// Syntax the filter does not model is never `AutoExec`.
+#[tokio::test]
+async fn test_compound_unmodelled_syntax_is_never_autoexec() {
+    for cmd in [
+        "time -z docker ps",
+        "for x in a; do docker ps; done",
+        "select x in a; do docker ps; done",
+        "if true; then docker ps; fi",
+        "case x in x) docker ps ;; esac",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            !matches!(decision, Decision::AutoExec),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
