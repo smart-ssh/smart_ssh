@@ -995,6 +995,7 @@
       "quit": "退出",
       "startOver": "重新开始",
       "generateNewKey": "生成新密钥",
+      "convertAndContinue": "转换并继续",
       "continueWithoutMigration": "不迁移，直接继续",
       "setUpMasterPassword": "设置主密码",
       "confirm": "是，继续",
