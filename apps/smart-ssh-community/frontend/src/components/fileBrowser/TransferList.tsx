@@ -204,10 +204,10 @@ export function TransferList({ transfers, sessionId, onDismiss }: TransferListPr
             {bar && !onServer && <ProgressBar label={transfer.fileName} value={bar.value} max={bar.max} />}
             <div className="flex flex-wrap justify-between gap-x-3 font-mono tabular-nums text-fg-subtle">
               {onServer ? (
-                <span role="status" className="flex items-center gap-1.5 font-sans">
+                <output className="flex items-center gap-1.5 font-sans">
                   <Spinner className="h-3 w-3" />
                   {t("fileBrowser.onServerRunning")}
-                </span>
+                </output>
               ) : countKind ? (
                 <span>
                   {transfer.entries?.total != null
