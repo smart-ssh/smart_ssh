@@ -574,9 +574,11 @@ Risks we know about and accept, with the reason.
   that changes the shell during a session, or that reports a different shell
   than the one that runs commands, is outside what the filter can see.
   Code a command hands to a further shell (`ssh host '…'`, `su -c`,
-  `runuser -c`, `sudo -i`/`-s`) is also read as POSIX shell code, although
-  the shell of the other host or user is not determined; an allow rule for
-  such a command covers that code as before.
+  `runuser -c`, `sudo -i`/`-s`) or runs through `$SHELL` (`script -c`,
+  `flock -c`, `tmux new-session '…'`; `$SHELL` can differ from the shell
+  determined at connect) is also read as POSIX shell code, although that
+  shell is not determined; an allow rule for such a command covers that
+  code as before.
 - **Allow rules are your decision.** An allow rule lets matching proposals
   run without asking (except for the boundaries in section 5). A rule that
   is broader than intended widens what the AI can do on its own.

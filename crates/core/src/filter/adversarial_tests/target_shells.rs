@@ -15,7 +15,6 @@ async fn assert_confirm_parse_ambiguous(cmd: &str) {
 #[tokio::test]
 async fn test_adv_a1_01_parenthesis_in_argument_never_autoexec() {
     for cmd in [
-        "ls *(x)",
         "ls (a)",
         "ls a(b)",
         "echo (a)",

@@ -373,8 +373,10 @@ gegriffen hat (Spec 0009, Abschnitt 4).
   kein Kommando automatisch (Abschnitt 5). Dass die beim Verbinden
   bestimmte Shell während einer Verbindung gleich bleibt, wird angenommen.
   Code, den ein Kommando an eine weitere Shell übergibt (`ssh host '…'`,
-  `su -c`, `runuser -c`, `sudo -i`/`-s`), wird ebenfalls nach POSIX-Regeln
-  gelesen, obwohl die Shell dort nicht bestimmt wird.
+  `su -c`, `runuser -c`, `sudo -i`/`-s`) oder über `$SHELL` ausführt
+  (`script -c`, `flock -c`, `tmux new-session '…'`; `$SHELL` kann von der
+  beim Verbinden bestimmten Shell abweichen), wird ebenfalls nach
+  POSIX-Regeln gelesen, obwohl diese Shell nicht bestimmt wird.
 - Mehrzeilige Skripte und Here-Docs werden nicht im Einzelnen analysiert,
   sondern als Ganzes bestätigt (ADR 0001).
 - Was ein Programm von der Standardeingabe, aus einer Datei oder aus seiner
