@@ -167,7 +167,7 @@ Regeln:
     Detailtext und einer Schaltfläche je Antwort; die Ablehnen-Antwort bekommt
     den Anfangsfokus, außer ein Textfeld (z. B. die Eingabe) hat gerade den
     Fokus – dann bleibt er dort; dieselbe Regel gilt, wenn die Karte nach einem
-    fehlgeschlagenen Senden wieder bedienbar wird. Nach einer Antwort geht der
+    fehlgeschlagenen Senden wieder bedienbar wird. Nach einer Antwort (oder wenn der Anbieter die Rückfrage abbricht) geht der
     Fokus in die Eingabe (oder, wenn sie nicht erreichbar ist, auf die Karte),
     sofern er auf der Karte oder nirgends war. Alle Schaltflächen sind per Tab
     erreichbar. Ein Klick sendet

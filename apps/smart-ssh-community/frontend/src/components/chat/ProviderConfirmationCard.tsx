@@ -20,7 +20,8 @@ type CardItem = Extract<ChatItem, { type: "providerConfirmation" }>;
  * "nothing is run on the server" line): answering goes only to the provider.
  * Texts are untrusted and shown as plain text. Whenever the card becomes open
  * (first shown, or reopened after a failed answer) a reject option gets focus
- * unless a text field has it. After an answer focus moves to the composer via
+ * unless a text field has it. After an answer (or when the provider cancels the
+ * question) focus moves to the composer via
  * `focusComposer`, or to the card if that did not take (e.g. composer hidden);
  * it only moves if focus was on the card or nowhere. Once answered or
  * cancelled the card is read-only. */
