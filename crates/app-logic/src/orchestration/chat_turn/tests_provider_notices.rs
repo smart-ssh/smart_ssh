@@ -755,3 +755,70 @@ async fn test_note_proposal_refuses_confirmations_but_not_an_open_chat_id() {
         vec![("other".to_string(), ConfirmationOutcome::Cancelled)]
     );
 }
+
+/// The rolling summary and the auto-title run on the session's own provider:
+/// a question with an id the chat turn holds open gets no outcome there
+/// either (each fails if its call goes back to the plain collector).
+#[tokio::test]
+async fn test_summary_and_title_side_calls_leave_an_open_chat_id_alone() {
+    let events = vec![
+        AiEvent::ConfirmationRequested(confirmation("r1")),
+        AiEvent::TextDelta("Short title".to_string()),
+        AiEvent::Done,
+    ];
+    let (provider, resolutions, _release) = ScriptedProvider::new(events.clone(), End::StreamEnds);
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    let emitter = TestEmitter::default();
+    super::super::provider_notices::handle_confirmation(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        confirmation("r1"),
+    );
+    let round = ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text("list files".to_string()),
+    };
+    let summary = crate::compaction::generate_rolling_summary_for_tests(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &[round],
+    )
+    .await;
+    assert_eq!(summary.as_deref(), Some("Short title"));
+    assert!(
+        resolutions.lock().unwrap().is_empty(),
+        "summary call must not resolve the open id"
+    );
+
+    let (provider, resolutions, _release) = ScriptedProvider::new(events, End::StreamEnds);
+    let (mut session, chat_store, _id, _tmp) =
+        session_with_real_chat_persistence(vec![AiEvent::Done], MockSshTransport::default()).await;
+    session.set_ai_provider_for_tests(Box::new(provider));
+    session.ai.context.lock().await.history.push(ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text("list files".to_string()),
+    });
+    super::super::provider_notices::handle_confirmation(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        confirmation("r1"),
+    );
+    crate::orchestration::generate_session_title_on_disconnect(&session, Uuid::new_v4(), &emitter)
+        .await;
+    assert_eq!(
+        chat_store
+            .list_sessions_for_server(&session.server_id)
+            .await
+            .unwrap()[0]
+            .title
+            .as_deref(),
+        Some("Short title")
+    );
+    assert!(
+        resolutions.lock().unwrap().is_empty(),
+        "title call must not resolve the open id"
+    );
+}

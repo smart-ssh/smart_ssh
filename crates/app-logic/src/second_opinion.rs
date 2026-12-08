@@ -164,7 +164,18 @@ where
     F: FnMut(AiUsage) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
-    collect_side_call(provider, context, None, on_usage).await
+    collect_side_call(
+        provider,
+        context,
+        |request| {
+            provider.resolve_confirmation(
+                &request.request_id,
+                ssh_manager_core::ai::ConfirmationOutcome::Cancelled,
+            )
+        },
+        on_usage,
+    )
+    .await
 }
 
 /// [`collect_side_call_text`] on the session's own provider: a question whose
@@ -179,13 +190,21 @@ where
     F: FnMut(AiUsage) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
-    collect_side_call(&*session.ai.provider, context, Some(session), on_usage).await
+    collect_side_call(
+        &*session.ai.provider,
+        context,
+        |request| session.refuse_provider_confirmation(request),
+        on_usage,
+    )
+    .await
 }
 
+/// `refuse` answers a `ConfirmationRequested` (nobody can answer in a side
+/// call; the caller decides how it is resolved).
 async fn collect_side_call<F, Fut>(
     provider: &dyn AiProvider,
     context: ssh_manager_core::ai::RedactedContext,
-    chat_session: Option<&crate::session::Session>,
+    refuse: impl Fn(&ssh_manager_core::ai::ProviderConfirmation),
     mut on_usage: F,
 ) -> (String, SideCallEnd)
 where
@@ -208,15 +227,10 @@ where
             AiEvent::TextTruncated => SideCallEnd::Truncated,
             AiEvent::Refused => SideCallEnd::Refused,
             AiEvent::Error(err) => SideCallEnd::Error(err),
-            // Issue #1639: unanswered means rejected.
+            // Issue #1639: unanswered means rejected, except an id that the
+            // session's chat turn holds open (`collect_session_side_call_text`).
             AiEvent::ConfirmationRequested(request) => {
-                match chat_session {
-                    Some(session) => session.refuse_provider_confirmation(&request),
-                    None => provider.resolve_confirmation(
-                        &request.request_id,
-                        ssh_manager_core::ai::ConfirmationOutcome::Cancelled,
-                    ),
-                }
+                refuse(&request);
                 continue;
             }
             // Side calls offer no tools; stray events are ignored.

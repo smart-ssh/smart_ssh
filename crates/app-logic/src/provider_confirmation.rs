@@ -93,6 +93,20 @@ impl ProviderConfirmations {
         ProviderAnswerResult::Resolved
     }
 
+    /// Resolves a request that is never shown as `Cancelled`, unless its id is
+    /// open: the check and the resolve happen under the registry lock, so a
+    /// concurrent `register` of the same id cannot get a second outcome.
+    /// Returns `false` (nothing resolved) when the id is open.
+    pub fn refuse_unless_open(&self, provider: &dyn AiProvider, request_id: &str) -> bool {
+        let open = lock_tolerating_poison(&self.open);
+        if open.contains_key(request_id) {
+            return false;
+        }
+        provider.resolve_confirmation(request_id, ConfirmationOutcome::Cancelled);
+        drop(open);
+        true
+    }
+
     /// Resolves one open request as `Cancelled`; `false` if it was not open.
     pub fn cancel(&self, provider: &dyn AiProvider, request_id: &str) -> bool {
         let was_open = lock_tolerating_poison(&self.open)
@@ -145,5 +159,46 @@ mod tests {
         // The re-sync list must drop a request once it is settled.
         open.open.lock().unwrap().remove("a");
         assert_eq!(open.open_ids(), vec!["b".to_string()]);
+    }
+
+    /// Provider that records whether the registry lock was held while it was
+    /// asked to resolve.
+    struct LockProbe<'a> {
+        registry: &'a ProviderConfirmations,
+        lock_was_held: Mutex<Vec<bool>>,
+    }
+
+    impl AiProvider for LockProbe<'_> {
+        fn send(
+            &self,
+            _context: ssh_manager_core::ai::RedactedContext,
+        ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>>
+        {
+            Box::pin(futures::stream::empty())
+        }
+
+        fn resolve_confirmation(&self, _request_id: &str, _outcome: ConfirmationOutcome) {
+            let held = self.registry.open.try_lock().is_err();
+            self.lock_was_held.lock().unwrap().push(held);
+        }
+    }
+
+    /// The check and the resolve are one step under the lock, so a concurrent
+    /// `register` of the same id cannot slip in between.
+    #[test]
+    fn refuse_unless_open_resolves_under_the_registry_lock() {
+        let registry = ProviderConfirmations::default();
+        let probe = LockProbe {
+            registry: &registry,
+            lock_was_held: Mutex::new(Vec::new()),
+        };
+        assert!(registry.register(&request("a")));
+        assert!(
+            !registry.refuse_unless_open(&probe, "a"),
+            "open id: no outcome"
+        );
+        assert!(probe.lock_was_held.lock().unwrap().is_empty());
+        assert!(registry.refuse_unless_open(&probe, "b"));
+        assert_eq!(*probe.lock_was_held.lock().unwrap(), vec![true]);
     }
 }

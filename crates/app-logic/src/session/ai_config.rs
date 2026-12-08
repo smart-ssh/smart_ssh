@@ -122,14 +122,13 @@ impl crate::session::Session {
         &self,
         request: &ssh_manager_core::ai::ProviderConfirmation,
     ) {
-        if self.provider_confirmation_is_open(&request.request_id) {
+        if !self
+            .ai
+            .provider_confirmations
+            .refuse_unless_open(&*self.ai.provider, &request.request_id)
+        {
             tracing::warn!("provider confirmation ignored: request id is already open");
-            return;
         }
-        self.ai.provider.resolve_confirmation(
-            &request.request_id,
-            ssh_manager_core::ai::ConfirmationOutcome::Cancelled,
-        );
     }
 
     /// Resolves every open provider confirmation as cancelled (turn stopped
