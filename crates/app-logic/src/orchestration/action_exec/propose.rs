@@ -237,7 +237,7 @@ pub(super) async fn apply_escalations(
     // The post-engine escalation chain lives once in `escalation::escalate`
     // (issue #826). Here: read the facts, escalate, then consume exactly the
     // one-shot flags the result names.
-    let uses_password = uses_stored_sudo_password(session, action);
+    let uses_password = feeds_stored_sudo_password(session, action);
     let transform_scope = if session.safety.outgoing_transform.is_some() {
         Some(super::super::outgoing::outgoing_scope(session, ctx.profile_store).await)
     } else {
