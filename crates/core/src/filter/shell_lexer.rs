@@ -928,9 +928,10 @@ fn add_new(extra: Vec<String>, segments: &mut Vec<String>) {
 }
 
 /// Zerlegt den kanonischen Text an den Top-Level-Operatoren `&&`, `||`,
-/// `;`, `|`, `&` sowie Zeilenumbrüchen (`\n`, `\r`, `\r\n`), ohne in Quotes,
+/// `;`, `|`, `&` sowie Zeilenumbrüchen (`\n`), ohne in Quotes,
 /// Expansionen oder Substitutionen hineinzuspalten (`top_level`, eine der
-/// beiden Sichten von `lexed`).
+/// beiden Sichten von `lexed`). A carriage return separates nothing, as in
+/// the shell: it is part of the word it is in (`a\r\nb` is `a\r` and `b`).
 pub(super) fn scan_top_level_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<String> {
     let chars: Vec<char> = lexed.canonical.chars().collect();
     let mut segments = Vec::new();
@@ -944,11 +945,8 @@ pub(super) fn scan_top_level_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<
             continue;
         }
         match c {
-            '\n' | '\r' => {
+            '\n' => {
                 push_segment(&chars, current_start, i, &mut segments);
-                if c == '\r' && chars.get(i + 1) == Some(&'\n') {
-                    i += 1;
-                }
                 i += 1;
                 current_start = i;
                 continue;
@@ -1009,7 +1007,7 @@ fn push_segment(chars: &[char], start: usize, end: usize, segments: &mut Vec<Str
     let trimmed: String = chars[start..end]
         .iter()
         .collect::<String>()
-        .trim()
+        .trim_matches(super::prefix_words::is_blank)
         .to_string();
     if !trimmed.is_empty() {
         segments.push(trimmed);
