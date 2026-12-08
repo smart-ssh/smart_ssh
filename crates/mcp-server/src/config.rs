@@ -144,13 +144,13 @@ fn exclusive_address_use(socket: &tokio::net::TcpSocket) -> std::io::Result<()> 
     use std::os::windows::io::AsRawSocket;
     use windows_sys::Win32::Networking::WinSock::{setsockopt, SOL_SOCKET, SO_EXCLUSIVEADDRUSE};
     let enable: i32 = 1;
-    // SAFETY: the socket handle is valid while `socket` is borrowed, and
-    // `optval` points to an `i32` that lives for the call, with its size as
-    // `optlen`.
     #[expect(
         unsafe_code,
         reason = "setsockopt(2) on a socket this function borrows"
     )]
+    // SAFETY: the socket handle is valid while `socket` is borrowed, and
+    // `optval` points to an `i32` that lives for the call, with its size as
+    // `optlen`.
     let result = unsafe {
         setsockopt(
             socket.as_raw_socket() as usize,
@@ -320,6 +320,8 @@ mod windows_bind_tests {
         let mut value: i32 = 0;
         let mut len = std::mem::size_of::<i32>() as i32;
         #[expect(unsafe_code, reason = "getsockopt(2) on the test's own listener")]
+        // SAFETY: the handle belongs to `listener`, which outlives the call;
+        // `value` and `len` are valid for writes of an `i32`.
         let result = unsafe {
             getsockopt(
                 listener.as_raw_socket() as usize,
