@@ -25,6 +25,10 @@ pub(crate) struct DirTrust {
 const REASON_POINTER_FILE_MODIFIABLE: &str = "the pointer file can be modified by other users";
 const REASON_POINTER_FILE_NOT_REGULAR: &str = "the pointer file is not a regular file";
 const REASON_POINTER_FILE_SYMLINK: &str = "the pointer file is a symbolic link";
+/// Windows: any reparse point (link, junction, cloud-sync placeholder,
+/// deduplicated file), found on the opened handle.
+#[cfg(windows)]
+const REASON_POINTER_FILE_REPARSE: &str = "the pointer file is a link or reparse point";
 #[cfg(unix)]
 const REASON_DIR_NOT_OWNED: &str = "the data directory is not owned by you";
 #[cfg(unix)]
@@ -327,7 +331,7 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
     }
     #[cfg(windows)]
     {
-        windows_dacl::check_trusted_path(path)
+        windows_dacl::check_trusted_dir(path)
             .map_err(|r| r.replace("{what}", "the data directory"))?;
         Ok((path.to_path_buf(), DirTrust::default()))
     }
@@ -374,9 +378,9 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
 /// BUILTIN\Users, Guests, Anonymous or INTERACTIVE. A missing DACL (full access for
 /// everyone) is refused too. The owner matters because an owner can always
 /// rewrite the DACL, and another user could create the file or directory
-/// with a narrow DACL that names no broad group. The pointer file is read
-/// from the opened handle (no path race); the data directory is read by path
-/// after it has been resolved. The accepted owners and the ignored deny ACEs
+/// with a narrow DACL that names no broad group. The pointer file and the
+/// data directory are read from the opened handle (no path race for the
+/// check itself; the app later uses the directory by path). The accepted owners and the ignored deny ACEs
 /// are explained in ADR 0169.
 #[cfg(windows)]
 #[allow(unsafe_code, reason = "Win32 security API calls")]
@@ -386,9 +390,9 @@ pub(crate) mod windows_dacl {
     use std::path::Path;
     use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, ERROR_SUCCESS, HANDLE};
     use windows_sys::Win32::Security::Authorization::{
-        ConvertStringSidToSidW, GetNamedSecurityInfoW, GetSecurityInfo, SetEntriesInAclW,
-        EXPLICIT_ACCESS_W, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
-        TRUSTEE_IS_USER, TRUSTEE_W,
+        ConvertStringSidToSidW, GetSecurityInfo, SetEntriesInAclW, EXPLICIT_ACCESS_W,
+        NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_USER,
+        TRUSTEE_W,
     };
     use windows_sys::Win32::Security::{
         CreateWellKnownSid, EqualSid, GetAce, GetTokenInformation, InitializeSecurityDescriptor,
@@ -417,6 +421,11 @@ pub(crate) mod windows_dacl {
     /// `FILE_FLAG_OPEN_REPARSE_POINT`: open a reparse point itself, do not follow it.
     pub(super) const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     pub(super) const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const READ_CONTROL: u32 = 0x0002_0000;
+    const FILE_SHARE_READ: u32 = 0x1;
+    const FILE_SHARE_WRITE: u32 = 0x2;
+    const FILE_SHARE_DELETE: u32 = 0x4;
     /// Revision, sub-authority count and the 6-byte identifier authority.
     const SID_HEADER: usize = 8;
     const SID_SUB_AUTHORITY_SIZE: usize = 4;
@@ -512,12 +521,11 @@ pub(crate) mod windows_dacl {
             .is_some_and(|end| end <= ace.len())
     }
 
-    /// Frees the security descriptor returned by `GetNamedSecurityInfoW` /
-    /// `GetSecurityInfo`.
+    /// Frees the security descriptor returned by `GetSecurityInfo`.
     struct Descriptor(PSECURITY_DESCRIPTOR);
     impl Drop for Descriptor {
         fn drop(&mut self) {
-            // SAFETY: allocated by `Get(Named)SecurityInfo`, freed exactly once.
+            // SAFETY: allocated by `GetSecurityInfo`, freed exactly once.
             unsafe { LocalFree(self.0) };
         }
     }
@@ -606,36 +614,20 @@ pub(crate) mod windows_dacl {
         Ok(unsafe { EqualSid(owner, sid.0) } != 0)
     }
 
-    /// `{what}` in the error is replaced by the caller ("the data directory").
-    pub(super) fn check_trusted_path(path: &Path) -> Result<(), String> {
-        let wide: Vec<u16> = path
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let mut owner: PSID = std::ptr::null_mut();
-        let mut dacl: *mut ACL = std::ptr::null_mut();
-        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
-        // SAFETY: `wide` is NUL-terminated; out-pointers are valid locals.
-        let status = unsafe {
-            GetNamedSecurityInfoW(
-                wide.as_ptr(),
-                SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION,
-                &mut owner,
-                std::ptr::null_mut(),
-                &mut dacl,
-                std::ptr::null_mut(),
-                &mut descriptor,
-            )
-        };
-        if status != ERROR_SUCCESS {
-            return Err(format!(
-                "cannot read the permissions of {{what}} (error {status})"
-            ));
-        }
-        let _guard = Descriptor(descriptor);
-        judge(owner, dacl)
+    /// Opens the data directory (links followed, as the app will use the
+    /// target) with `FILE_FLAG_BACKUP_SEMANTICS` and judges owner and DACL on
+    /// that handle, so the object that was opened is the object that is
+    /// judged. Any failure to open or read is a refusal. `{what}` in the error
+    /// is replaced by the caller ("the data directory").
+    pub(super) fn check_trusted_dir(path: &Path) -> Result<(), String> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::fs::OpenOptions::new()
+            .access_mode(READ_CONTROL)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+            .map_err(|e| format!("cannot open {{what}}: {e}"))?;
+        check_trusted_handle(&dir)
     }
 
     /// The checks on the opened pointer file: not a reparse point (any kind,
@@ -648,7 +640,7 @@ pub(crate) mod windows_dacl {
             .metadata()
             .map_err(|e| format!("cannot read the pointer file: {e}"))?;
         if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return Err(super::REASON_POINTER_FILE_SYMLINK.to_owned());
+            return Err(super::REASON_POINTER_FILE_REPARSE.to_owned());
         }
         if !meta.is_file() {
             return Err(super::REASON_POINTER_FILE_NOT_REGULAR.to_owned());
@@ -656,8 +648,8 @@ pub(crate) mod windows_dacl {
         check_trusted_handle(file).map_err(|r| r.replace("{what}", "the pointer file"))
     }
 
-    /// Like [`check_trusted_path`], but reads owner and DACL from the opened
-    /// handle, so the object that was opened is the object that is judged.
+    /// Reads owner and DACL from the opened handle, so the object that was
+    /// opened is the object that is judged.
     pub(super) fn check_trusted_handle(file: &std::fs::File) -> Result<(), String> {
         let mut owner: PSID = std::ptr::null_mut();
         let mut dacl: *mut ACL = std::ptr::null_mut();

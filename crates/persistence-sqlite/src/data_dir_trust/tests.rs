@@ -483,13 +483,30 @@ mod windows {
         if !set_foreign_owner(&file) || !set_foreign_owner(&dir) {
             // Without SeRestorePrivilege Windows refuses to hand an object to
             // another owner; the elevated CI runner can.
-            eprintln!("skipped: cannot assign a foreign owner without SeRestorePrivilege");
+            skip_or_fail("cannot assign a foreign owner without SeRestorePrivilege");
             return;
         }
         let err = read_pointer_file(&file).unwrap_err();
         assert!(err.contains("not owned by you"), "{err}");
         let err = check_data_dir(&dir).unwrap_err();
         assert!(err.contains("not owned by you"), "{err}");
+    }
+
+    /// A missing privilege skips the test locally but fails it on CI, where a
+    /// silent skip would leave the case unchecked (nextest hides the output of
+    /// passing tests).
+    fn skip_or_fail(reason: &str) {
+        if std::env::var_os("CI").is_some() {
+            panic!("{reason}: the CI runner must provide this privilege");
+        }
+        eprintln!("skipped: {reason}");
+    }
+
+    #[test]
+    fn test_unopenable_data_dir_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let err = check_data_dir(&tmp.path().join("missing")).unwrap_err();
+        assert!(err.contains("cannot open the data directory"), "{err}");
     }
 
     #[test]
@@ -500,7 +517,7 @@ mod windows {
         let link = tmp.path().join("pointer");
         // Needs the symlink privilege (Developer Mode or elevation).
         if std::os::windows::fs::symlink_file(&target, &link).is_err() {
-            eprintln!("skipped: cannot create a symbolic link");
+            skip_or_fail("cannot create a symbolic link");
             return;
         }
         // The pre-check in `read_pointer_file` already refuses the link, so
@@ -513,7 +530,8 @@ mod windows {
             .expect("open the link itself");
         let err =
             crate::data_dir_trust::windows_dacl::check_opened_pointer_file(&file).unwrap_err();
-        assert!(err.contains("symbolic link"), "{err}");
+        assert!(err.contains("link or reparse point"), "{err}");
+        assert!(!err.contains("symbolic"), "{err}");
         let err = read_pointer_file(&link).unwrap_err();
         assert!(err.contains("symbolic link"), "{err}");
     }
