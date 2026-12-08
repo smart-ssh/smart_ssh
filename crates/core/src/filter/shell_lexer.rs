@@ -930,8 +930,28 @@ fn add_new(extra: Vec<String>, segments: &mut Vec<String>) {
 /// Zerlegt den kanonischen Text an den Top-Level-Operatoren `&&`, `||`,
 /// `;`, `|`, `&` sowie Zeilenumbrüchen (`\n`, `\r`, `\r\n`), ohne in Quotes,
 /// Expansionen oder Substitutionen hineinzuspalten (`top_level`, eine der
-/// beiden Sichten von `lexed`).
+/// beiden Sichten von `lexed`). bash reads `&>/dev/null` as one redirection,
+/// dash and ksh as a background `&` followed by a command that starts with
+/// `>/dev/null`; when words follow it, the segments of both readings are
+/// returned.
 pub(super) fn scan_top_level_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<String> {
+    let mut segments = scan_segments(lexed, top_level, false);
+    add_new(scan_segments(lexed, top_level, true), &mut segments);
+    segments
+}
+
+/// Whether a word follows from `chars[i]` on, before the end of the
+/// segment.
+fn word_follows(chars: &[char], i: usize) -> bool {
+    chars[i.min(chars.len())..]
+        .iter()
+        .find(|c| !matches!(c, ' ' | '\t'))
+        .is_some_and(|c| !matches!(c, '\n' | '\r' | ';' | '&' | '|' | ')' | '#'))
+}
+
+/// [`scan_top_level_segments`] in one reading of `&>`: with `posix`, a
+/// background `&` when words follow the redirection.
+fn scan_segments(lexed: &Lexed, top_level: &[bool], posix: bool) -> Vec<String> {
     let chars: Vec<char> = lexed.canonical.chars().collect();
     let mut segments = Vec::new();
     let mut current_start = 0usize;
@@ -962,7 +982,8 @@ pub(super) fn scan_top_level_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<
             // `&>/dev/null` is one redirection operator, not a background
             // `&` followed by `>`: keep it inside the segment.
             '&' if chars.get(i + 1) == Some(&'>')
-                && non_writing_redirection_len(&chars, i + 1).is_some() =>
+                && non_writing_redirection_len(&chars, i + 1)
+                    .is_some_and(|len| !posix || !word_follows(&chars, i + 1 + len)) =>
             {
                 i += 1;
                 continue;

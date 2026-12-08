@@ -122,6 +122,12 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    wie `docker ps 2>/dev/null` geprüft, `>/tmp/x docker ps` wie
    `docker ps >/tmp/x`. Hinter einem Wrapper (`sudo >/dev/null …`) sehen
    Deny-Regeln und Hard-Blacklist das Kommando ebenso.
+
+   `&>/dev/null` liest bash als eine Umleitung, dash und ksh als `&`
+   (Hintergrund) gefolgt von einem neuen Kommando, das mit `>/dev/null`
+   beginnt. Folgen dahinter weitere Wörter, werden beide Lesarten geprüft,
+   und die strengere gilt; ohne weitere Wörter (`ls &>/dev/null`) bleibt die
+   Entscheidung unverändert.
 2. Jedes Teilkommando durchläuft einzeln die vollständige Rangfolge aus
    Abschnitt 3.
 3. Die Gesamtentscheidung ist das **strengste** Ergebnis aller Teile:

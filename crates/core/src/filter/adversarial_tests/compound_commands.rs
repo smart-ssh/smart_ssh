@@ -79,6 +79,8 @@ const DENIED: &[&str] = &[
     ">/dev/null A=1 docker rm -f prod",
     "sudo >/dev/null docker rm -f prod",
     "if true; then >/dev/null docker rm -f prod; fi",
+    "echo hi &>/dev/null docker rm -f prod",
+    "echo hi &> /dev/null docker rm -f prod",
     "fakeroot docker rm -f prod",
     "fakeroot -l /lib/x.so -- docker rm -f prod",
     "strace -f -o /tmp/t docker rm -f prod",
@@ -128,11 +130,48 @@ async fn test_adv_compound_syntax_redirections_and_wrappers_hit_hard_blacklist()
         "gosu root rm -rf /",
         "bwrap --bind / / rm -rf /",
         "sshpass -p x ssh host rm -rf /",
+        "echo hi &>/dev/null rm -rf /",
     ] {
         let got = decision(vec![allow_all()], cmd).await;
         assert!(
             matches!(&got, Decision::Confirm { code, .. } if code == FILTER_HARD_BLACKLIST),
             "{cmd:?}: expected the hard blacklist, got {got:?}"
+        );
+    }
+}
+
+/// `&>` read by a POSIX shell (a background `&`, then a command that starts
+/// with the redirection): the rules of that command apply.
+#[tokio::test]
+async fn test_adv_both_readings_of_ampersand_redirection_are_evaluated() {
+    for (cmd, deny) in [
+        ("echo hi &>/dev/null docker rm -f prod", "docker rm *"),
+        (
+            "echo hi &>/dev/null systemctl stop nginx",
+            "systemctl stop *",
+        ),
+        (
+            "echo hi &>/dev/null find /srv/data -delete",
+            "find *-delete*",
+        ),
+    ] {
+        let rules = vec![
+            rule("allow-echo", "echo *", RuleAction::Allow, 0),
+            rule("deny", deny, RuleAction::Deny, 0),
+        ];
+        let got = decision(rules, cmd).await;
+        assert!(
+            matches!(got, Decision::Deny { .. }),
+            "{cmd:?}: expected Deny, got {got:?}"
+        );
+        let got = decision(
+            vec![rule("allow-echo", "echo *", RuleAction::Allow, 0)],
+            cmd,
+        )
+        .await;
+        assert!(
+            !matches!(got, Decision::AutoExec),
+            "{cmd:?}: the command after `&>` has no Allow rule, got {got:?}"
         );
     }
 }
@@ -147,6 +186,7 @@ async fn test_adv_compound_controls_keep_their_verdicts() {
         (vec![allow("docker ps*")], "</dev/null docker ps -a"),
         (vec![allow("docker ps*")], "docker ps 2>/dev/null"),
         (vec![allow("ls *")], "ls -la &>/dev/null"),
+        (vec![allow("ls *")], "ls -la &>/dev/null; ls -l"),
         (vec![allow("time *")], "time docker ps"),
         (
             vec![allow("fakeroot *"), deny_docker_rm()],
