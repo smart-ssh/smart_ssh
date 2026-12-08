@@ -98,6 +98,12 @@ impl SftpSession for CancelAfter {
     async fn create_file_exclusive(&mut self, p: &str) -> Result<(), SshError> {
         self.inner.create_file_exclusive(p).await
     }
+    async fn create_file_exclusive_writer(
+        &mut self,
+        p: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, SshError> {
+        self.inner.create_file_exclusive_writer(p).await
+    }
     async fn remove_dir(&mut self, p: &str) -> Result<(), SshError> {
         self.inner.remove_dir(p).await?;
         self.tick();

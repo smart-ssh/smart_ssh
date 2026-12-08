@@ -321,6 +321,15 @@ pub(crate) mod test_stubs {
         async fn create_file_exclusive(&mut self, _: &str) -> Result<(), SshError> {
             unreachable!()
         }
+        async fn create_file_exclusive_writer(
+            &mut self,
+            _: &str,
+        ) -> Result<
+            Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>,
+            ssh_manager_core::ssh::SshError,
+        > {
+            unreachable!()
+        }
         async fn remove_dir(&mut self, _: &str) -> Result<(), SshError> {
             unreachable!()
         }
