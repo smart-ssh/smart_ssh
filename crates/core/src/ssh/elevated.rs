@@ -54,10 +54,29 @@ pub fn is_valid_target_user(user: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
-/// Quotet `s` für eine POSIX-Shell (und csh/tcsh/fish) in einfache
-/// Anführungszeichen; ein `'` im Text wird zu `'\''`.
+/// Quotet `s` in einfache Anführungszeichen so, dass POSIX-`sh`, bash, zsh,
+/// csh/tcsh und fish genau `s` als ein Wort lesen. Innerhalb der
+/// Anführungszeichen steht nie ein `\`, `'` oder `!`: fish liest dort `\\`
+/// und `\'` als Escape, csh/tcsh ersetzen `!` auch dort (History). Diese
+/// drei Zeichen stehen deshalb außerhalb, mit `\` maskiert (`'\''`,
+/// `'\\'`, `'\!'`), was alle diese Shells gleich lesen.
+///
+/// Steuerzeichen (z. B. Zeilenumbruch) liest csh/tcsh nicht in
+/// Anführungszeichen; ein Wert, der durch eine unbekannte Login-Shell geht,
+/// muss sie vorher ablehnen.
 pub fn shell_single_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for c in s.chars() {
+        match c {
+            '\'' => out.push_str(r"'\''"),
+            '\\' => out.push_str(r"'\\'"),
+            '!' => out.push_str(r"'\!'"),
+            _ => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
 }
 
 /// Probe-Kommando zur Pfad-Erkennung: [`posix_sftp_server_probe`] unter
@@ -471,6 +490,9 @@ mod tests {
             ("plain", "'plain'"),
             ("it's", r"'it'\''s'"),
             ("'", r"''\'''"),
+            (r"a\b", r"'a'\\'b'"),
+            (r"x\'y", r"'x'\\''\''y'"),
+            ("a!b", r"'a'\!'b'"),
             ("a\nb", "'a\nb'"),
             ("äö日本", "'äö日本'"),
         ] {
@@ -626,6 +648,81 @@ mod tests {
                 .output()
                 .unwrap();
             assert_eq!(String::from_utf8_lossy(&out.stdout), s);
+        }
+    }
+
+    /// Values that break naive quoting in one of the login shells: `\` and
+    /// `\'` (fish reads them as escapes inside `'…'`), `!` (csh/tcsh history,
+    /// also inside `'…'`), and the usual sh metacharacters.
+    #[cfg(unix)]
+    const LOGIN_SHELL_CASES: &[&str] = &[
+        "plain",
+        "/etc/it's here",
+        "'",
+        "\\",
+        "\\'",
+        "a\\'b",
+        "a\\\\b",
+        "x\\';touch /tmp/smart-ssh-quote-escape;echo '",
+        "/srv/a'\\''b",
+        "$(id)",
+        "`id`",
+        "a$b",
+        "!x",
+        "a!#b",
+        "!!",
+        "a b\"c",
+        "''",
+        "",
+    ];
+
+    /// Login shells installed here (fish and tcsh are optional).
+    #[cfg(unix)]
+    fn installed_login_shells() -> Vec<&'static str> {
+        ["sh", "bash", "zsh", "dash", "csh", "tcsh", "fish"]
+            .into_iter()
+            .filter(|shell| {
+                std::process::Command::new(shell)
+                    .args(["-c", "true"])
+                    .output()
+                    .is_ok_and(|o| o.status.success())
+            })
+            .collect()
+    }
+
+    /// The text a command line reaches the login shell as, run there exactly
+    /// like the SSH exec channel does (`<shell> -c <line>`): stdout.
+    #[cfg(unix)]
+    fn run_in_login_shell(shell: &str, line: &str) -> String {
+        let out = std::process::Command::new(shell)
+            .args(["-c", line])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// The quoting reads back the same in every installed login shell, also
+    /// nested under `/bin/sh -c` as the privileged commands use it.
+    #[cfg(unix)]
+    #[test]
+    fn test_shell_single_quote_round_trips_through_every_login_shell() {
+        let shells = installed_login_shells();
+        assert!(shells.contains(&"sh"));
+        for shell in shells {
+            for s in LOGIN_SHELL_CASES {
+                let direct = format!("printf %s {}", shell_single_quote(s));
+                assert_eq!(
+                    run_in_login_shell(shell, &direct),
+                    *s,
+                    "{shell} direct {s:?}"
+                );
+                let nested = format!("/bin/sh -c {}", shell_single_quote(&direct));
+                assert_eq!(
+                    run_in_login_shell(shell, &nested),
+                    *s,
+                    "{shell} nested {s:?}"
+                );
+            }
         }
     }
 

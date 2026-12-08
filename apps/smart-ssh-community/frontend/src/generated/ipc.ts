@@ -182,7 +182,7 @@ export type HostKeyUserDecision = { "decision": "trust" } | { "decision": "rejec
 
 export type HostKeyVerificationEndedPayload = { sessionId: string, promptId: number, reason: HostKeyPromptEndReason, };
 
-export type HostKeyVerificationNeededPayload = { sessionId: string, promptId: number, host: string, port: number, kind: HostKeyKind, fingerprint: string, expectedFingerprint: string | null, keyType: string | null, serverName?: string, };
+export type HostKeyVerificationNeededPayload = { sessionId: string, promptId: number, host: string, port: number, kind: HostKeyKind, fingerprint: string, expectedFingerprint: string | null, keyType: string | null, knownKeys: Array<StoredHostKeyDto>, serverName?: string, };
 
 export type InjectionCheckState = { "state": "running" } | { "state": "clean" } | { "state": "suspected", reason: string, } | { "state": "unavailable" };
 
@@ -308,9 +308,9 @@ export type SuggestionVerdictDto = { autoExec: boolean, reasons: Array<VerdictRe
 
 export type TerminalOutputPayload = { sessionId: string, data: string, };
 
-export type TestConnectionReport = { steps: Array<ConnectStepRecord>, } & ({ "kind": "success" } | { "kind": "authenticationFailed" } | { "kind": "hostKeyUnknown", host: string, port: number, rawKey: Array<number>, fingerprint: string, keyType: string | null, } | { "kind": "hostKeyMismatch", host: string, port: number, rawKey: Array<number>, expectedFingerprint: string, actualFingerprint: string, keyType: string | null, } | { "kind": "networkError", message: string, code: string | null, } | { "kind": "timeout" });
+export type TestConnectionReport = { steps: Array<ConnectStepRecord>, } & ({ "kind": "success" } | { "kind": "authenticationFailed" } | { "kind": "hostKeyUnknown", host: string, port: number, rawKey: Array<number>, fingerprint: string, keyType: string | null, } | { "kind": "hostKeyMismatch", host: string, port: number, rawKey: Array<number>, expectedFingerprint: string, actualFingerprint: string, keyType: string | null, knownKeys: Array<StoredHostKeyDto>, } | { "kind": "networkError", message: string, code: string | null, } | { "kind": "timeout" });
 
-export type TestConnectionResult = { "kind": "success" } | { "kind": "authenticationFailed" } | { "kind": "hostKeyUnknown", host: string, port: number, rawKey: Array<number>, fingerprint: string, keyType: string | null, } | { "kind": "hostKeyMismatch", host: string, port: number, rawKey: Array<number>, expectedFingerprint: string, actualFingerprint: string, keyType: string | null, } | { "kind": "networkError", message: string, code: string | null, } | { "kind": "timeout" };
+export type TestConnectionResult = { "kind": "success" } | { "kind": "authenticationFailed" } | { "kind": "hostKeyUnknown", host: string, port: number, rawKey: Array<number>, fingerprint: string, keyType: string | null, } | { "kind": "hostKeyMismatch", host: string, port: number, rawKey: Array<number>, expectedFingerprint: string, actualFingerprint: string, keyType: string | null, knownKeys: Array<StoredHostKeyDto>, } | { "kind": "networkError", message: string, code: string | null, } | { "kind": "timeout" };
 
 export type TierId = string;
 

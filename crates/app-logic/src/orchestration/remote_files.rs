@@ -540,6 +540,14 @@ async fn execute_privileged(
     }
 }
 
+/// `command` (POSIX `sh` syntax) as a line for the SSH exec channel: run by
+/// `/bin/sh -c`, so the login shell of the account (fish, csh, …) only has
+/// to read one quoted word and never parses the command itself (Spec 0020,
+/// section 4.3).
+pub(crate) fn under_posix_sh(command: &str) -> String {
+    format!("/bin/sh -c {}", shell_single_quote(command))
+}
+
 /// Spec 0020, Abschnitt 4.3: Sudo-Rechte-Fallback, nachdem der reguläre
 /// SFTP-Schreibversuch mit `SftpPermissionDenied` gescheitert ist. Das
 /// Backup (falls die Datei existiert) läuft hier ebenfalls privilegiert
@@ -558,6 +566,14 @@ async fn write_via_sudo_fallback(
     old_size: Option<u64>,
     password: &secrecy::SecretString,
 ) -> Result<WriteDone, SshError> {
+    // The commands below go through the login shell of the server account,
+    // which `shell_single_quote` covers for every common shell except for
+    // control characters (csh/tcsh cannot quote them).
+    if path.chars().any(char::is_control) {
+        return Err(SshError::ChannelError(
+            "Der Pfad enthält Steuerzeichen; erhöhtes Schreiben ist dafür nicht möglich".into(),
+        ));
+    }
     let backup_path = if existed {
         Some(backup_path_for(path))
     } else {
@@ -576,11 +592,11 @@ async fn write_via_sudo_fallback(
     }
 
     if let Some(backup) = &backup_path {
-        let cmd = format!(
-            "sudo -S cp -p {} {}",
+        let cmd = under_posix_sh(&format!(
+            "sudo -S cp -p -- {} {}",
             shell_single_quote(path),
             shell_single_quote(backup)
-        );
+        ));
         execute_privileged(approval, session, &cmd, password).await?;
     }
 
@@ -604,11 +620,11 @@ async fn write_via_sudo_fallback(
             })?;
     }
 
-    let install_cmd = format!(
-        "sudo -S install -m {mode:o} {} {}",
+    let install_cmd = under_posix_sh(&format!(
+        "sudo -S install -m {mode:o} -- {} {}",
         shell_single_quote(&temp_name),
         shell_single_quote(path)
-    );
+    ));
     let install_result = execute_privileged(approval, session, &install_cmd, password).await;
 
     // Temp-Datei aufräumen, unabhängig vom Ergebnis des `install`-Aufrufs.

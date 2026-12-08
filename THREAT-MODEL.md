@@ -116,6 +116,14 @@ the proposed command or path text as is**, without redaction
   forbid the mode altogether: enabling is refused before any probe or sudo
   call, an unreadable profile counts as forbidden, and turning the switch off
   revokes a running channel at once. It only restricts; it never lifts a check.
+  Commands the app itself builds and runs over the exec channel either
+  contain only values from a fixed safe character set (the sudo check, the
+  start of `sftp-server`) or run under `/bin/sh -c` (the sudo write fallback,
+  the probes of the elevated file browser), with every value quoted so that
+  sh, bash, zsh, csh/tcsh and fish read it the same way; the login shell of
+  the account then only passes one quoted word on. A file path with control characters is refused before the
+  write fallback runs ([Spec 0020](docs/specs/0020-sftp-file-transfer.md),
+  §4.3).
 
 ### What the AI can still see
 
@@ -315,7 +323,14 @@ Backing documents:
 What encryption at rest protects against: someone who gets a copy of the
 data directory (backup, stolen disk) without access to your unlocked OS
 account or your master password. It does not protect against malware
-running as your user while the app is unlocked.
+running as your user while the app is unlocked, nor against someone who can
+write to the data directory (the ownership check on the directory is a
+separate safeguard). Two start-up rules limit what a replaced file can do:
+a plaintext database found where the encrypted one is expected is converted
+and used only after the user confirms it in a start-up dialog, and an MCP
+token found in `settings.json` is adopted only in the start in which that
+conversion was confirmed (otherwise it is removed unused and a new one is
+generated).
 
 On Android the app data is excluded from system cloud backup and
 device-to-device transfer; the encrypted backup export is the way to move data.
@@ -395,7 +410,9 @@ HTTP client
 
 **Host keys.** Unknown host keys are never accepted silently: the
 connection pauses and shows the fingerprint until you confirm it. A changed
-host key is a hard stop with a strong warning
+host key is a hard stop with a strong warning; for a host with stored keys,
+a key of another type counts as changed, never as unknown, and the warning
+names the stored keys. Algorithms of stored keys are offered first
 ([Spec 0005](docs/specs/0005-ssh-module.md),
 [Spec 0100](docs/specs/0100-host-key-dialog-keyboard.md)).
 

@@ -995,6 +995,7 @@
       "quit": "Thoát",
       "startOver": "Bắt đầu lại",
       "generateNewKey": "Tạo khóa mới",
+      "convertAndContinue": "Chuyển đổi và tiếp tục",
       "continueWithoutMigration": "Tiếp tục mà không chuyển chúng sang",
       "setUpMasterPassword": "Thiết lập mật khẩu chính",
       "confirm": "Có, tiếp tục",
