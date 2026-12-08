@@ -33,6 +33,12 @@ pub fn is_security_key(key: &str) -> bool {
     SECURITY_KEYS.contains(&key) || SECURITY_KEY_PREFIXES.iter().any(|p| key.starts_with(p))
 }
 
+/// Whether `key` is kept in the database's security settings: a security key
+/// except the MCP token.
+pub fn is_stored_security_setting(key: &str) -> bool {
+    is_security_key(key) && key != MCP_TOKEN_KEY
+}
+
 /// Whether `value` has the shape the setting `key` is stored with. Used for
 /// settings that come from outside (a backup file); unknown keys and the MCP
 /// token are refused.
@@ -46,7 +52,7 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
         })
     }
     let small_int = |v: &Value| v.as_u64().is_some_and(|n| n <= u64::from(u32::MAX));
-    if !is_security_key(key) || key == MCP_TOKEN_KEY {
+    if !is_stored_security_setting(key) {
         return false;
     }
     match key {

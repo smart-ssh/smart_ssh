@@ -7,10 +7,11 @@
 //! Transaktion ein `UPDATE servers SET notes = ... WHERE id = ?` und schlägt
 //! mit `ServerNotFound` fehl, wenn das null Zeilen trifft — beides für eine
 //! nicht existierende `servers`-Zeile unvermeidbar). Deshalb hier über
-//! denselben `tauri-plugin-store` wie andere reine App-Einstellungen (Spec
-//! 0024-Muster) — bewusster Funktionsverzicht gegenüber einem echten
-//! Server: keine Notiz-**Historie** für den lokalen Pseudo-Server, nur der
-//! aktuelle Stand (Spec 0032 selbst verlangt nur "editierbar", keine
+//! den `tauri-plugin-store` wie andere reine App-Einstellungen (Spec
+//! 0024-Muster) für die Notizen; die Tags liegen als Sicherheitseinstellung
+//! in der verschlüsselten Datenbank (Issue #1719) — bewusster
+//! Funktionsverzicht gegenüber einem echten Server: keine Notiz-**Historie**
+//! für den lokalen Pseudo-Server, nur der aktuelle Stand (Spec 0032 selbst verlangt nur "editierbar", keine
 //! Historie).
 
 use tauri::{AppHandle, Runtime};
@@ -35,6 +36,7 @@ pub(crate) const fn offered() -> bool {
 
 use crate::settings_store;
 
+const LOCAL_SERVER_NAME: &str = "Localhost";
 const NOTES_KEY: &str = "localServerNotes";
 const TAGS_KEY: &str = "localServerTags";
 
@@ -80,15 +82,30 @@ pub async fn save_tags<R: Runtime>(app: &AppHandle<R>, tags: &[String]) -> Resul
 /// `None` (Spec 0032/0033: nie in einer Gruppe, nie als Jump-Host
 /// referenzierbar).
 pub fn synthetic_server<R: Runtime>(app: &AppHandle<R>) -> CommandResult<Server> {
+    Ok(build_server(app, load_tags(app)?))
+}
+
+/// [`synthetic_server`] for the server list: unreadable tags (settings move
+/// pending, damaged settings file) leave the entry without tags instead of
+/// failing the whole list. Never use it where the tags decide a rule.
+pub fn synthetic_server_for_listing<R: Runtime>(app: &AppHandle<R>) -> Server {
+    let tags = load_tags(app).unwrap_or_else(|_| {
+        tracing::warn!("local server tags unreadable — listing the entry without tags");
+        Vec::new()
+    });
+    build_server(app, tags)
+}
+
+fn build_server<R: Runtime>(app: &AppHandle<R>, tags: Vec<String>) -> Server {
     let now = chrono::Utc::now();
-    Ok(Server {
+    Server {
         id: LOCAL_SERVER_ID,
-        name: "Localhost".to_string(),
+        name: LOCAL_SERVER_NAME.to_string(),
         host: "localhost".to_string(),
         port: 0,
         username: whoami_fallback(),
         group_id: None,
-        tags: load_tags(app)?,
+        tags,
         auth: AuthMethod::Agent,
         notes: load_notes(app),
         jump_host: None,
@@ -103,14 +120,15 @@ pub fn synthetic_server<R: Runtime>(app: &AppHandle<R>) -> CommandResult<Server>
         start_directory: None,
         created_at: now,
         updated_at: now,
-    })
+    }
 }
 
 /// Spec 0058, Teil 2: `orchestration::NoteShrinkTarget`-Implementierung für
 /// den lokalen Pseudo-Server — liest/schreibt über `load_notes`/`save_notes`
 /// (`tauri-plugin-store`) statt `ProfileStore` (keine `servers`-Zeile, s.
-/// Moduldoc oben). Generisch über `R: Runtime` (wie `synthetic_server`
-/// selbst) statt auf die konkrete Produktions-Runtime festgelegt — sonst
+/// Moduldoc oben). Die Tags braucht der Vorschlag nicht: ein unlesbarer
+/// Tag-Wert nimmt ihm die Notizen nicht. Generisch über `R: Runtime` (wie
+/// `synthetic_server` selbst) statt auf die konkrete Produktions-Runtime festgelegt — sonst
 /// wäre dieser Typ nicht gegen `tauri::test::MockRuntime` testbar (s.
 /// `test_local_note_shrink_target_reads_and_writes_through_the_settings_
 /// store` unten). `R: 'static` (statt nur `R: Runtime`), weil eine
@@ -123,8 +141,7 @@ pub struct LocalNoteShrinkTarget<R: Runtime> {
 #[async_trait::async_trait]
 impl<R: Runtime + 'static> app_logic::orchestration::NoteShrinkTarget for LocalNoteShrinkTarget<R> {
     async fn read(&self) -> Option<(String, String)> {
-        let server = synthetic_server(&self.app).ok()?;
-        Some((server.name, server.notes))
+        Some((LOCAL_SERVER_NAME.to_string(), load_notes(&self.app)))
     }
 
     async fn write(&self, new_content: String) -> Result<(), String> {

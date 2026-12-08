@@ -654,6 +654,9 @@ async fn assemble_and_open_the_gate(
     // **Die Reihenfolge ist wichtig:** erst der Zustand, dann das Tor.
     // Andersherum gäbe es ein Fenster, in dem ein Kommando durchkäme, für
     // das `State<AppState>` noch nicht verwaltet ist.
+    app.manage(crate::security_settings::SecurityStoreHandle(
+        state.security_store.clone(),
+    ));
     if !app.manage(state) {
         // Gemessen (M3): Ein zweites `manage` ersetzt nichts. Mit dem
         // Schloss um beide Kommandos kann es dazu nur kommen, wenn der

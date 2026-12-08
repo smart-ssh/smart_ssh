@@ -1001,6 +1001,24 @@ mod lookup_failures {
         assert!(!lookup.incomplete);
     }
 
+    /// Issue #1719: unreadable local tags are an incomplete lookup with only
+    /// the server id, not "no tags".
+    #[tokio::test]
+    async fn test_unreadable_local_tags_flag_incomplete() {
+        let store = InMemoryProfileStore::new();
+        let id = crate::dto::LOCAL_SERVER_ID;
+        let lookup =
+            scope_lookup(&store, id, crate::session_extension::LocalTags::Unreadable).await;
+        assert!(lookup.incomplete);
+        let scope = lookup.scope.expect("scope with the server id");
+        assert_eq!(scope.server_id, id);
+        assert!(scope.tags.is_empty());
+
+        let readable = scope_lookup(&store, id, Some(vec!["dev".to_string()])).await;
+        assert!(!readable.incomplete);
+        assert_eq!(readable.scope.unwrap().tags, vec!["dev".to_string()]);
+    }
+
     #[tokio::test]
     async fn test_group_chain_failure_flags_incomplete_and_keeps_server_secret() {
         let g = group();

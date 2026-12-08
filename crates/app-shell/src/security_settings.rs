@@ -1,7 +1,8 @@
 //! Issue #1719 (Spec 0101, A12.1): access to the security settings in the
 //! encrypted database.
 //!
-//! The keys that count as security keys (`ui_preferences::is_security_key`)
+//! The keys that count as stored security settings
+//! (`app_logic::security_settings::is_stored_security_setting`)
 //! live in the database, not in `settings.json`: without the database key
 //! they cannot be changed on disk. Every reader and writer goes through this
 //! module. A failing read is an error for the caller, never "no setting"; the
@@ -15,27 +16,22 @@ use tauri_plugin_store::StoreExt;
 
 use app_logic::error::{CommandError, CommandResult, ResultCodeExt};
 use app_logic::security_settings::LegacySettingsFile;
-use app_logic::state::AppState;
 use persistence_sqlite::SqliteSecurityStore;
 
 /// Error code of a failed read or write of a security setting.
 const FAILED: &str = "SECURITY_SETTINGS_FAILED";
 
-use app_logic::security_settings::MCP_TOKEN_KEY;
+use app_logic::security_settings::is_stored_security_setting as is_moved_key;
 
-fn is_moved_key(key: &str) -> bool {
-    crate::ui_preferences::is_security_key(key) && key != MCP_TOKEN_KEY
-}
+/// Tauri state holding the database store, managed next to `AppState` (and by
+/// the tests on their own, without a full `AppState`).
+pub(crate) struct SecurityStoreHandle(pub(crate) SqliteSecurityStore);
 
 /// The database store. Only exists once the database is open (after the
 /// unlock in master-password mode); before that there is no setting to read.
 pub(crate) fn store<R: Runtime>(app: &AppHandle<R>) -> CommandResult<SqliteSecurityStore> {
-    #[cfg(test)]
-    if let Some(store) = app.try_state::<test_support::TestSecurityStore>() {
-        return Ok(store.0.clone());
-    }
-    app.try_state::<AppState>()
-        .map(|state| state.security_store.clone())
+    app.try_state::<SecurityStoreHandle>()
+        .map(|handle| handle.0.clone())
         .ok_or_else(|| {
             CommandError::with_code("the security settings are not available yet", FAILED)
         })
@@ -137,7 +133,7 @@ pub(crate) async fn migrate_at_start<R: Runtime>(app: &AppHandle<R>) {
 /// Before any reader (idle timer, MCP autostart, connect). Locked (master
 /// password): nothing to do here, [`apply_after_unlock`] does it.
 pub(crate) fn migrate_in_setup(app: &AppHandle) {
-    if app.try_state::<AppState>().is_some() {
+    if app.try_state::<SecurityStoreHandle>().is_some() {
         tauri::async_runtime::block_on(migrate_at_start(app));
     }
 }
@@ -153,9 +149,6 @@ pub(crate) async fn apply_after_unlock(app: &AppHandle) {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-
-    /// A throw-away database standing in for the one of `AppState`.
-    pub(crate) struct TestSecurityStore(pub(crate) SqliteSecurityStore);
 
     /// Turns the risk second opinion on with the given provider.
     pub(crate) async fn enable_second_opinion<R: Runtime>(
@@ -193,7 +186,7 @@ pub(crate) mod test_support {
         })
         .join()
         .expect("test database thread");
-        app.manage(TestSecurityStore(store.clone()));
+        app.manage(SecurityStoreHandle(store.clone()));
         store
     }
 }

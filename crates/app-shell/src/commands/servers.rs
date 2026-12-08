@@ -66,7 +66,7 @@ async fn list_servers_impl<R: tauri::Runtime>(
     // Android (Spec 0114): no local shell; the entry is not offered there.
     let local = if crate::local_server::offered() {
         Some(ServerDto::from_server(
-            &crate::local_server::synthetic_server(app)?,
+            &crate::local_server::synthetic_server_for_listing(app),
             credential_store,
         ))
     } else {
