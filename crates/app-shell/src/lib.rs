@@ -227,7 +227,7 @@ pub(crate) async fn open_and_assemble(
     // verschlüsselten Datenbank. Eine noch vorhandene `host_keys.json` wird
     // einmalig übernommen (oder, nach dem Umzug, ungelesen entfernt).
     let security_store = profile_store.security_store(runtime_handle.clone());
-    let host_key_path = app_logic::startup_error_messages::host_key_store_path(&db_path);
+    let host_key_path = app_logic::startup_error_messages::legacy_host_keys_path(&db_path);
     tracing::info!("loading host-key store");
     let host_key_store =
         match app_logic::host_key_store::migrate_legacy_host_keys(&security_store, &host_key_path)
@@ -246,8 +246,8 @@ pub(crate) async fn open_and_assemble(
             // failure has no file to point to.
             let (kind, text) = match &err {
                 HostKeyMoveError::LegacyFile(_) => (
-                    persistence_sqlite::ConnectFailureKind::HostKeyStoreFailed,
-                    app_logic::startup_error_messages::host_key_store_failure_text(
+                    persistence_sqlite::ConnectFailureKind::LegacyHostKeyFileUnreadable,
+                    app_logic::startup_error_messages::legacy_host_key_file_failure_text(
                         &host_key_path,
                         inputs.language,
                     ),

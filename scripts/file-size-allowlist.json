@@ -6,7 +6,7 @@
   "crates/app-logic/src/orchestration/notes.rs": 1581,
   "crates/app-logic/src/orchestration/notes/tests.rs": 2407,
   "crates/app-logic/src/server_credentials.rs": 1752,
-  "crates/app-logic/src/startup_error_messages.rs": 1507,
+  "crates/app-logic/src/startup_error_messages.rs": 1402,
   "crates/app-shell/src/commands/master_password.rs": 1413,
   "crates/core/src/ai/redactor.rs": 1439,
   "crates/core/src/ai/redactor_reference.rs": 1424,

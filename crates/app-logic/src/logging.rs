@@ -280,7 +280,7 @@ pub fn init_logging() -> WorkerGuard {
     // Log-Dateien (Spec 0016) tragen Kommando-
     // Text/System-Kontext (nur best-effort redigiert, s. `log_outgoing_
     // context`/`log_command_execution`) und verdienen dieselbe
-    // Zugriffsbeschränkung wie die SQLite-DB und `host_keys.json` (0700/
+    // Zugriffsbeschränkung wie die SQLite-DB (0700/
     // 0600) statt der OS-Standardrechte (typ. 0755/0644, weltlesbar).
     let permission_failures = harden_log_permissions(&dir);
 

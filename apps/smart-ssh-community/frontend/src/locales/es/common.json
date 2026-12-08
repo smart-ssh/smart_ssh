@@ -1573,7 +1573,7 @@
   "backup": {
     "title": "Copia de seguridad cifrada",
     "intro": "Guarda todos tus datos de Smart SSH en un archivo cifrado y los restaura después, por ejemplo en un equipo nuevo.",
-    "included": "Incluye: servidores, carpetas, etiquetas, reglas de filtro, notas de servidores, proveedores de IA, credenciales guardadas (cifradas) y claves de host de confianza.",
+    "included": "Incluye: servidores, carpetas, etiquetas, reglas de filtro, notas de servidores, proveedores de IA, credenciales guardadas (cifradas) claves de host de confianza y ajustes de seguridad.",
     "excluded": "No incluye: historial de chat, registros de uso, ajustes del dispositivo ni archivos de claves en disco.",
     "restoreInfo": "Restaurar reemplaza todos los datos de este dispositivo. Tus datos actuales se guardan antes y tus servidores pasan a una carpeta con fecha.",
     "export": "Exportar copia…",

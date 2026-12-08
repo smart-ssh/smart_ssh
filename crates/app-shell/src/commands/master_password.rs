@@ -654,9 +654,6 @@ async fn assemble_and_open_the_gate(
     // **Die Reihenfolge ist wichtig:** erst der Zustand, dann das Tor.
     // Andersherum gäbe es ein Fenster, in dem ein Kommando durchkäme, für
     // das `State<AppState>` noch nicht verwaltet ist.
-    app.manage(crate::security_settings::SecurityStoreHandle(
-        state.security_store.clone(),
-    ));
     if !app.manage(state) {
         // Gemessen (M3): Ein zweites `manage` ersetzt nichts. Mit dem
         // Schloss um beide Kommandos kann es dazu nur kommen, wenn der
@@ -669,12 +666,12 @@ async fn assemble_and_open_the_gate(
     // Klarstellung 9: Erst jetzt dürfen die Plugins da sein, die Dateien,
     // Einstellungen oder das Betriebssystem berühren (A16).
     crate::register_unlocked_plugins(app);
-    crate::security_settings::apply_after_unlock(app).await; // #1719: before any reader
-                                                             // A16, zweite Hälfte: **nach** der Entsperrung gilt der Normalbetrieb
-                                                             // (spec-reviewer Runde 6). Ohne diesen Aufruf liefen MCP-Autostart
-                                                             // (Spec 0028 §9), das Aufräumen alter Sitzungen (0034) und die
-                                                             // Migration der Klartext-Zeilen (0040) im Passwort-Modus für die ganze
-                                                             // Sitzung nicht — der Doc-Kommentar von `spawn_post_startup_tasks` nannte den Aufruf.
+    // Issue #1719 (Spec 0101, A12.1): the security settings first, before any reader.
+    crate::security_settings::apply_after_unlock(app).await;
+    // A16, zweite Hälfte: **nach** der Entsperrung gilt der Normalbetrieb
+    // (spec-reviewer Runde 6): MCP-Autostart (Spec 0028 §9), Aufräumen alter
+    // Sitzungen (0034) und Migration der Klartext-Zeilen (0040) liefen sonst
+    // im Passwort-Modus nie.
     crate::spawn_post_startup_tasks(app);
     tracing::info!("unlocked and assembled the application state (Spec 0101, A16)");
     let _ = app.emit(UNLOCKED_EVENT, ());

@@ -8,7 +8,9 @@ mod import;
 mod key;
 mod snapshot;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
+#[cfg(test)]
+mod tests_security_settings;
 mod validate;
 
 pub use changes::{

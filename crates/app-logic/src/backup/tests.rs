@@ -20,11 +20,11 @@ use crate::host_key_store::DatabaseHostKeyStore;
 const SERVER_NAME: &str = "prod-db-marker";
 const PASSWORD: &str = "pw-marker-0664";
 
-struct Fixture {
-    dir: tempfile::TempDir,
-    db: SqliteProfileStore,
-    backup: SqliteBackupStore,
-    host_keys: DatabaseHostKeyStore,
+pub(super) struct Fixture {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) db: SqliteProfileStore,
+    pub(super) backup: SqliteBackupStore,
+    pub(super) host_keys: DatabaseHostKeyStore,
 }
 
 fn ed25519_blob(fill: u8) -> Vec<u8> {
@@ -111,7 +111,7 @@ async fn fixture() -> Fixture {
     }
 }
 
-fn code_secret(code: &RecoveryCode) -> BackupSecret {
+pub(super) fn code_secret(code: &RecoveryCode) -> BackupSecret {
     BackupSecret::Code(RecoveryCode::parse(&code.display_string()).unwrap())
 }
 
@@ -125,7 +125,7 @@ fn open_file(path: &Path, secret: &BackupSecret) -> Result<Snapshot, BackupError
     Ok(Snapshot::from_sections(&opened.sections).unwrap())
 }
 
-async fn export_to(f: &Fixture, name: &str) -> std::path::PathBuf {
+pub(super) async fn export_to(f: &Fixture, name: &str) -> std::path::PathBuf {
     let path = f.dir.path().join(name);
     export_backup(&f.backup, &f.host_keys, &path, "0.0.0-test")
         .await
@@ -339,7 +339,7 @@ use uuid::Uuid;
 
 const LABEL: &str = "Previous data";
 
-async fn empty_fixture() -> Fixture {
+pub(super) async fn empty_fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let db = SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
         .await
@@ -362,7 +362,7 @@ fn now() -> String {
 /// A consistent data set: two folders (child), `servers` servers (the second
 /// uses the first as jump host), `rules` rules (the first bound to the first
 /// server), `notes` notes, one AI provider, one host key. Names carry `tag`.
-fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
+pub(super) fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
     let t = now();
     let g1 = Uuid::new_v4();
     let g2 = Uuid::new_v4();
@@ -476,7 +476,7 @@ fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
 
 /// Puts exactly `snap` into the fixture (what the app does through the
 /// import; here without the safety backup).
-async fn seed(f: &Fixture, snap: &Snapshot) {
+pub(super) async fn seed(f: &Fixture, snap: &Snapshot) {
     let plan = ImportPlan {
         data: snap.to_database(),
         archive_folder: None,
@@ -504,12 +504,12 @@ fn sorted(mut s: Snapshot) -> Snapshot {
     s
 }
 
-async fn state(f: &Fixture) -> Snapshot {
+pub(super) async fn state(f: &Fixture) -> Snapshot {
     Snapshot::read(&f.backup, &f.host_keys).await.unwrap()
 }
 
 /// Writes `snap` as a backup file under the fixture's own key.
-async fn write_file(f: &Fixture, snap: &Snapshot, name: &str) -> std::path::PathBuf {
+pub(super) async fn write_file(f: &Fixture, snap: &Snapshot, name: &str) -> std::path::PathBuf {
     let slots = BackupKey::active_slots(&f.backup).await.unwrap();
     let bytes = ssh_manager_core::backup::seal(&ssh_manager_core::backup::SealInput {
         sections: &snap.to_sections().unwrap(),
@@ -525,7 +525,7 @@ async fn write_file(f: &Fixture, snap: &Snapshot, name: &str) -> std::path::Path
     path
 }
 
-fn ctx<'a>(f: &'a Fixture, safety: &'a Path) -> ImportContext<'a> {
+pub(super) fn ctx<'a>(f: &'a Fixture, safety: &'a Path) -> ImportContext<'a> {
     ImportContext {
         store: &f.backup,
         host_keys: &f.host_keys,
@@ -1871,160 +1871,4 @@ async fn host_key_edit_before_apply_conflicts() {
     .await
     .unwrap_err();
     assert_eq!(err, BackupOpError::Conflict);
-}
-
-async fn sqlx_set_setting(f: &Fixture, key: &str, json: &str) {
-    f.db.security_store(tokio::runtime::Handle::current())
-        .set_settings(&[(key, serde_json::from_str(json).unwrap())])
-        .await
-        .unwrap();
-}
-
-fn setting(key: &str, value: serde_json::Value) -> SecuritySettingEntry {
-    SecuritySettingEntry {
-        key: key.into(),
-        value,
-    }
-}
-
-/// Spec 0109, C1/F7 (#1719): the security settings travel in an optional
-/// section; an import replaces the local ones with them.
-#[tokio::test(flavor = "multi_thread")]
-async fn security_settings_round_trip_through_a_backup() {
-    let a = empty_fixture().await;
-    let mut snap = build("A", 1, 1, 1);
-    snap.security_settings = Some(vec![
-        setting("localServerTags", serde_json::json!(["x"])),
-        setting("redRiskAlwaysConfirm", serde_json::json!(true)),
-    ]);
-    seed(&a, &snap).await;
-    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
-    let file = export_to(&a, "a.sshbackup").await;
-
-    let b = empty_fixture().await;
-    sqlx_set_setting(&b, "riskClassifierEnabled", "true").await;
-    let safety = b.dir.path().join("safety");
-    start_import(&ctx(&b, &safety), &file, code_secret(&code))
-        .await
-        .unwrap();
-    assert_eq!(state(&b).await.security_settings, snap.security_settings);
-}
-
-/// An older backup without the section leaves the local settings alone, and
-/// a file with the section is still read by `from_sections` without it.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_backup_without_security_settings_keeps_the_local_ones() {
-    let a = empty_fixture().await;
-    let mut snap = build("A", 1, 1, 1);
-    snap.security_settings = None;
-    let sections = snap.to_sections().unwrap();
-    assert!(sections.iter().all(|s| s.kind != 9));
-    assert_eq!(Snapshot::from_sections(&sections).unwrap(), snap);
-
-    seed(&a, &snap).await;
-    sqlx_set_setting(&a, "riskClassifierEnabled", "true").await;
-    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
-    let file = write_file(&a, &snap, "old.sshbackup").await;
-    let safety = a.dir.path().join("safety");
-    let start = start_import(&ctx(&a, &safety), &file, code_secret(&code))
-        .await
-        .unwrap();
-    if let ImportStart::NeedsConfirmation(p) = start {
-        p.confirm(&ctx(&a, &safety)).await.unwrap();
-    }
-    assert_eq!(
-        state(&a).await.security_settings,
-        Some(vec![setting(
-            "riskClassifierEnabled",
-            serde_json::json!(true)
-        )])
-    );
-}
-
-/// A self-written file must read back: a second opinion switched off without
-/// a provider stores `null` as the provider id.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_null_provider_id_round_trips_through_a_backup() {
-    let a = empty_fixture().await;
-    let mut snap = build("A", 1, 1, 1);
-    snap.security_settings = Some(vec![
-        setting("riskClassifierEnabled", serde_json::json!(false)),
-        setting("riskClassifierProviderId", serde_json::Value::Null),
-    ]);
-    seed(&a, &snap).await;
-    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
-    let file = export_to(&a, "a.sshbackup").await;
-
-    let b = empty_fixture().await;
-    let safety = b.dir.path().join("safety");
-    start_import(&ctx(&b, &safety), &file, code_secret(&code))
-        .await
-        .unwrap();
-    assert_eq!(state(&b).await.security_settings, snap.security_settings);
-}
-
-/// While the move out of `settings.json` is pending the export leaves the
-/// section out; an empty section would wipe the tags and the allow list of
-/// the device that imports it.
-#[tokio::test(flavor = "multi_thread")]
-async fn export_leaves_the_security_settings_out_while_the_move_is_pending() {
-    let a = empty_fixture().await;
-    a.db.security_store(tokio::runtime::Handle::current())
-        .reset_settings_move()
-        .await
-        .unwrap();
-    let snapshot = Snapshot::read(&a.backup, &a.host_keys).await.unwrap();
-    assert_eq!(snapshot.security_settings, None);
-    assert!(snapshot.to_sections().unwrap().iter().all(|s| s.kind != 9));
-}
-
-/// A stored value of the wrong shape is left out of the export, so the file
-/// still imports.
-#[tokio::test(flavor = "multi_thread")]
-async fn export_leaves_out_an_invalid_stored_security_setting() {
-    let a = empty_fixture().await;
-    sqlx_set_setting(&a, "redRiskAlwaysConfirm", "\"no\"").await;
-    sqlx_set_setting(&a, "riskClassifierEnabled", "true").await;
-    let snapshot = Snapshot::read(&a.backup, &a.host_keys).await.unwrap();
-    assert_eq!(
-        snapshot.security_settings,
-        Some(vec![setting(
-            "riskClassifierEnabled",
-            serde_json::json!(true)
-        )])
-    );
-    assert!(validate::validate(&snapshot).is_ok());
-}
-
-/// U2/U6: unknown keys, the MCP token, wrong value types and duplicates reject
-/// the whole file.
-#[test]
-fn invalid_security_settings_are_rejected() {
-    let cases = [
-        vec![setting("somethingElse", serde_json::json!(true))],
-        vec![setting("mcpServerToken", serde_json::json!("t"))],
-        vec![setting("mcpServerUnknown", serde_json::json!(true))],
-        vec![setting("redRiskAlwaysConfirm", serde_json::json!("no"))],
-        vec![setting("localServerTags", serde_json::json!([1]))],
-        vec![setting("elevatedIdleTimeoutMinutes", serde_json::json!(-1))],
-        vec![
-            setting("redRiskAlwaysConfirm", serde_json::json!(true)),
-            setting("redRiskAlwaysConfirm", serde_json::json!(false)),
-        ],
-    ];
-    for settings in cases {
-        let snap = Snapshot {
-            security_settings: Some(settings.clone()),
-            ..Default::default()
-        };
-        assert!(
-            validate::validate(&snap).is_err(),
-            "{settings:?} must be rejected"
-        );
-    }
-    let ok = Snapshot {
-        security_settings: Some(vec![setting("mcpServerEnabled", serde_json::json!(false))]),
-        ..Default::default()
-    };
-    validate::validate(&ok).unwrap();
 }

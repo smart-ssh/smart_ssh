@@ -252,7 +252,6 @@ mod tests {
 
         assert!(write_retention_days(handle, Some(7)).is_err());
         assert!(save_notes(handle, "note").is_err());
-        assert!(save_notes(handle, "a").is_err());
         assert_eq!(std::fs::read(&path).unwrap(), broken);
     }
 
@@ -356,9 +355,5 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         save_notes(handle, "n").unwrap();
         assert_eq!(mode(), 0o600, "local_server notes write");
-
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        save_notes(handle, "t").unwrap();
-        assert_eq!(mode(), 0o600, "local_server tags write");
     }
 }

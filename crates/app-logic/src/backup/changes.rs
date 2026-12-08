@@ -108,10 +108,10 @@ pub async fn apply_changes_with(
 /// notification fires and the result is [`BackupOpError::Conflict`]. The check
 /// only rejects; validation of the result is unchanged.
 ///
-/// Host keys live in a file outside the database transaction: they are read
-/// once at the start of the apply and are part of the token, so an edit made
-/// before the apply starts is caught, but one racing in between that read and
-/// the commit is not (the same window the host-key write itself has).
+/// Host keys are part of the token. They are stored in the database, but the
+/// apply reads them once at its start, outside its own transaction: an edit
+/// made before the apply starts is caught, but one racing in between that
+/// read and the commit is not.
 pub async fn apply_changes_expecting(
     store: &SqliteBackupStore,
     host_keys: &DatabaseHostKeyStore,

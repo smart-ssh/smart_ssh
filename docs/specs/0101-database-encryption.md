@@ -164,6 +164,9 @@ Nicht-Ziele:
   das neue Master-Passwort wird **zuerst** eingerichtet (A13), die neue
   Verpackungsdatei geschrieben, erst dann werden die alten Dateien
   umbenannt. Bricht der Nutzer das Einrichten ab, bleibt alles unverändert.
+  Die vertrauten Host-Keys und Sicherheitseinstellungen (A12.1) liegen in der
+  umbenannten Datenbank; der frische Start beginnt ohne vertraute Hosts und
+  mit den Standardwerten.
 - **A6** Umwandlung einer Klartext-Datei, vor den Migrationen:
   1. Original öffnen, WAL vollständig einspielen, schließen;
   2. verschlüsselte Kopie in eine Zwischendatei schreiben; die Zwischendatei
@@ -232,7 +235,11 @@ Nicht-Ziele:
   „keine Einstellung" oder „kein bekannter Host": Rote Befehle verlangen dann
   Bestätigung, der Leerlauf-Timeout fällt auf den Standard, die Zweitmeinung
   ist „nicht verfügbar", Tags und MCP-Einstellungen melden einen Fehler. Im
-  Master-Passwort-Modus läuft der Umzug nach dem Entsperren.
+  Master-Passwort-Modus läuft der Umzug nach dem Entsperren. Solange der Umzug
+  aussteht, gelten die sichersten Werte (rote Befehle verlangen Bestätigung,
+  Zweitmeinung nicht verfügbar); eine nicht lesbare `settings.json` lässt ihn
+  ausstehen, und ein schon in der Datenbank stehender Wert wird nie von einem
+  Wert aus der Datei überschrieben.
 
 ### Etappe 3 — Master-Passwort
 

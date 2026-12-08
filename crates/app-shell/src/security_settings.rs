@@ -16,6 +16,7 @@ use tauri_plugin_store::StoreExt;
 
 use app_logic::error::{CommandError, CommandResult, ResultCodeExt};
 use app_logic::security_settings::LegacySettingsFile;
+use app_logic::state::AppState;
 use persistence_sqlite::SqliteSecurityStore;
 
 /// Error code of a failed read or write of a security setting.
@@ -134,10 +135,14 @@ pub(crate) fn migrate_in_setup(app: &AppHandle) {
     }
 }
 
-/// Master-password mode, after the unlock registered the store plugin: moves
-/// the settings, then applies the stored idle timeout (issue #1193), which
+/// Master-password mode, after the unlock registered the store plugin and the
+/// state: makes the security store available to the readers, moves the
+/// settings, then applies the stored idle timeout (issue #1193), which
 /// the setup could not read yet.
 pub(crate) async fn apply_after_unlock(app: &AppHandle) {
+    app.manage(SecurityStoreHandle(
+        app.state::<AppState>().security_store.clone(),
+    ));
     migrate_at_start(app).await;
     crate::elevated_sftp::idle::reload_stored(app);
 }

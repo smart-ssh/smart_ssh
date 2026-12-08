@@ -19,7 +19,7 @@ use super::{cannot_start_title, sanitize_path_for_display, DialogText, Language}
 /// Pfad, an dem ein Nutzer die gesamte TOFU-Pinning-Historie wegwirft; eine
 /// abgeschwächte Übersetzung wäre hier kein Schönheitsfehler, sondern ein
 /// Sicherheitsfehler.
-pub fn host_key_store_failure_text(path: &Path, language: Language) -> DialogText {
+pub fn legacy_host_key_file_failure_text(path: &Path, language: Language) -> DialogText {
     let path = sanitize_path_for_display(path);
     let message = match language {
         Language::De => format!(
@@ -54,7 +54,7 @@ pub fn host_key_store_failure_text(path: &Path, language: Language) -> DialogTex
 
 /// Issue #1719 (Spec 0101, A12.1): the trusted host keys live in the encrypted
 /// database and reading or writing them failed. Unlike
-/// [`host_key_store_failure_text`] there is no file to check or delete, so
+/// [`legacy_host_key_file_failure_text`] there is no file to check or delete, so
 /// the text names neither a file nor suggests deleting anything: the
 /// fingerprints are still in the database and are not lost.
 pub fn host_key_database_failure_text(db_path: &Path, language: Language) -> DialogText {
@@ -108,8 +108,118 @@ mod tests {
                 language,
             );
             assert_eq!(by_kind.message, text.message, "{language:?}");
-            let file = host_key_store_failure_text(Path::new("/tmp/test/host_keys.json"), language);
+            let file =
+                legacy_host_key_file_failure_text(Path::new("/tmp/test/host_keys.json"), language);
             assert!(file.message.contains("host_keys.json"));
         }
+    }
+
+    /// spec-reviewer Lauf 4, Fund 9: Der Fehler zum Host-Key-Speicher nennt
+    /// **dessen** Pfad, nicht den der Datenbank.
+    ///
+    /// Vorher nannte der Dialog den Datenbankpfad, obwohl er zum Löschen
+    /// einer **anderen** Datei rät — „Ist die Datei beschädigt, kann sie
+    /// gelöscht werden" hätte damit auf die Datenbank gezeigt.
+    ///
+    /// Geprüft wird außerdem, dass **beide** Sprachen durch dieselbe Stelle
+    /// gehen und denselben Text wie der direkte Aufruf liefern: Der deutsche
+    /// Weg nahm vorher nur `.message` aus einer zweiten Aufrufstelle. (Der
+    /// Titel war dabei schon in beiden Fällen derselbe —
+    /// `legacy_host_key_file_failure_text` nutzt selbst `cannot_start_title`.
+    /// Insofern war nur der Pfad ein echter Fehler.)
+    #[test]
+    fn test_the_host_key_store_failure_names_its_own_file_in_both_languages() {
+        // Der Pfad im Text ist ein echter Plattformpfad (`legacy_host_keys_path`
+        // hängt mit `Path::join` an, auf Windows also mit `\\`). Die
+        // Erwartung wird deshalb genauso gebaut — auf Linux/macOS ergibt das
+        // wörtlich `/tmp/test/host_keys.json` wie bisher (Issue #4).
+        let expected_host_keys = Path::new("/tmp/test").join("host_keys.json");
+        let expected_display = expected_host_keys.display().to_string();
+        for language in [Language::De, Language::En] {
+            let text = db_connect_failure_text(
+                &ConnectFailureKind::LegacyHostKeyFileUnreadable,
+                Path::new("/tmp/test/smart-ssh.db"),
+                Path::new("/tmp/test/logs"),
+                language,
+            );
+            assert!(
+                text.message.contains(&expected_display),
+                "{language:?}: der Text muss die Datei nennen, die nicht zu laden war: {}",
+                text.message
+            );
+            assert!(
+                !text.message.contains("smart-ssh.db"),
+                "{language:?}: der Dialog rät zum Löschen — er darf dabei nicht die \
+                 Datenbank nennen: {}",
+                text.message
+            );
+            let direct = legacy_host_key_file_failure_text(&expected_host_keys, language);
+            assert_eq!(text.title, direct.title, "{language:?}");
+            assert_eq!(
+                text.message, direct.message,
+                "{language:?}: beide Sprachen müssen durch dieselbe Stelle gehen"
+            );
+        }
+    }
+
+    /// Fund 9: Die Regel „`host_keys.json` neben der Datenbank" steht an
+    /// einer Stelle — `app_shell::run` lädt denselben Pfad, den der
+    /// Fehlertext nennt.
+    #[test]
+    fn test_the_host_key_store_lives_next_to_the_database() {
+        assert_eq!(
+            legacy_host_keys_path(Path::new("/tmp/test/smart-ssh.db")),
+            Path::new("/tmp/test/host_keys.json")
+        );
+    }
+
+    #[test]
+    fn test_host_key_store_failure_message_mentions_the_path() {
+        for language in [Language::De, Language::En] {
+            let text =
+                legacy_host_key_file_failure_text(Path::new("/tmp/test/host_keys.json"), language);
+            assert!(text.message.contains("/tmp/test/host_keys.json"));
+        }
+    }
+
+    /// spec-reviewer-Fund: das Löschen einer beschädigten Host-Key-Datei
+    /// wirft die gesamte TOFU-Pinning-Historie weg — der Text muss das
+    /// nicht nur technisch erwähnen, sondern als Risiko kennzeichnen,
+    /// sonst wirkt ein anschließender MITM-Server wie ein harmloser "neuer
+    /// Server, bitte bestätigen".
+    #[test]
+    fn test_host_key_store_failure_message_warns_about_deleting_the_file() {
+        let text =
+            legacy_host_key_file_failure_text(Path::new("/tmp/test/host_keys.json"), Language::De);
+        assert!(
+            text.message.to_lowercase().contains("kein")
+                && text.message.to_lowercase().contains("schutz"),
+            "muss ausdrücklich sagen, dass Löschen KEINEN Schutz vor einem untergeschobenen \
+             Server bietet: {}",
+            text.message
+        );
+    }
+
+    /// Spec 0071, T11c: Die englische Fassung trägt dieselbe Warnung — und
+    /// zwar ebenso ausdrücklich. Ohne diesen Test könnte eine EN-Übersetzung
+    /// die "KEINEN Schutz"-Aussage zu einem beiläufigen Halbsatz abschwächen
+    /// und niemandem fiele es auf; das Ergebnis wäre, dass ein
+    /// englischsprachiger Nutzer einen untergeschobenen Server für einen
+    /// harmlosen neuen Server hält.
+    #[test]
+    fn test_host_key_store_failure_message_warns_about_deleting_the_file_in_english_too() {
+        let text =
+            legacy_host_key_file_failure_text(Path::new("/tmp/test/host_keys.json"), Language::En);
+        let lower = text.message.to_lowercase();
+        assert!(
+            lower.contains("no protection"),
+            "die EN-Fassung muss die 'kein Schutz'-Warnung genauso deutlich tragen: {}",
+            text.message
+        );
+        assert!(
+            lower.contains("trustworthy source") || lower.contains("server operator"),
+            "die EN-Fassung muss auch den Gegenschritt nennen (Fingerabdruck extern prüfen): {}",
+            text.message
+        );
     }
 }

@@ -1561,7 +1561,7 @@
   "backup": {
     "title": "Salattu varmuuskopio",
     "intro": "Tallentaa kaikki Smart SSH -tietosi yhteen salattuun tiedostoon ja palauttaa ne myöhemmin, esim. uudelle tietokoneelle.",
-    "included": "Mukana: palvelimet, kansiot, tunnisteet, suodatussäännöt, palvelinmuistiinpanot, tekoälypalvelut, tallennetut tunnistetiedot (salattu) ja luotetut isäntäavaimet.",
+    "included": "Mukana: palvelimet, kansiot, tunnisteet, suodatussäännöt, palvelinmuistiinpanot, tekoälypalvelut, tallennetut tunnistetiedot (salattu) luotetut isäntäavaimet ja suojausasetukset.",
     "excluded": "Ei mukana: keskusteluhistoria, käyttötiedot, laiteasetukset ja levyllä olevat avaintiedostot.",
     "restoreInfo": "Palautus korvaa kaikki tämän laitteen tiedot. Nykyiset tiedot tallennetaan ensin ja palvelimesi siirtyvät päivättyyn kansioon.",
     "export": "Vie varmuuskopio…",

@@ -302,8 +302,8 @@ fn safety_backup_path(dir: &Path) -> Result<PathBuf, BackupOpError> {
     Err(BackupOpError::Write)
 }
 
-/// I5: writes the host keys of a committed import into their file and clears
-/// the marker. Run at every start **before** any connection is allowed, and
+/// I5: writes the host keys of a committed import into the host-key store and
+/// clears the marker. Run at every start **before** any connection is allowed, and
 /// right after an import. Returns whether there was something to complete.
 pub async fn complete_pending_host_keys(
     store: &SqliteBackupStore,

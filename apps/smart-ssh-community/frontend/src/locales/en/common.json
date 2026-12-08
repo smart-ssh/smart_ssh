@@ -1561,7 +1561,7 @@
   "backup": {
     "title": "Encrypted backup",
     "intro": "Saves all your Smart SSH data in one encrypted file and restores it later, for example on a new computer.",
-    "included": "Included: servers, folders, tags, filter rules, server notes, AI providers, saved credentials (encrypted), trusted host keys and security settings (confirmations, risk classifier, MCP access list).",
+    "included": "Included: servers, folders, tags, filter rules, server notes, AI providers, saved credentials (encrypted), trusted host keys and security settings.",
     "excluded": "Not included: chat history, usage records, other device settings, the MCP token and key files on disk.",
     "restoreInfo": "Restoring replaces all data on this device. Your current data is saved first, and your current servers move to a dated folder.",
     "export": "Export backup…",

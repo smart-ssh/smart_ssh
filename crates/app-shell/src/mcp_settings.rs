@@ -1,7 +1,6 @@
 //! Einstellungen und Lebenszyklus des lokalen MCP-Servers (Spec 0028,
-//! Abschnitt 9). Persistiert über denselben `tauri-plugin-store` wie
-//! andere reine UI-/App-Einstellungen (Spec 0024-Muster, s.
-//! `crate::risk_second_opinion`) — anders als dort aber **nicht** direkt
+//! Abschnitt 9). Persistiert in der verschlüsselten Datenbank
+//! (`crate::security_settings`, Spec 0101, A12.1) — **nicht** direkt
 //! vom Frontend geschrieben: Aktivieren/Token-Rotation/Allow-Liste haben
 //! eine sofortige Live-Wirkung (laufenden Server starten/stoppen, Token im
 //! laufenden Server austauschen, s. Spec Abschnitt 9: "invalidiert das

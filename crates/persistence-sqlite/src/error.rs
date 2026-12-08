@@ -209,8 +209,8 @@ pub enum ConnectFailureKind {
     /// Kommando heraus laufen kann (§2 Frage 3): Dort gibt es kein
     /// `process::exit` mit nativem Dialog mehr, der Fall muss also als
     /// Fehlerart durch die Rückgabe wandern. Der Text kommt weiter aus
-    /// `app_logic::startup_error_messages::host_key_store_failure_text`.
-    HostKeyStoreFailed,
+    /// `app_logic::startup_error_messages::legacy_host_key_file_failure_text`.
+    LegacyHostKeyFileUnreadable,
     /// Issue #1719 (Spec 0101, A12.1): the trusted host keys live in the
     /// encrypted database and reading or writing them there failed. There is
     /// no file to check or delete, so this has its own text

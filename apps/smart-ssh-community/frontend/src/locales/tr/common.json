@@ -1561,7 +1561,7 @@
   "backup": {
     "title": "Şifreli yedek",
     "intro": "Tüm Smart SSH verilerinizi tek bir şifreli dosyaya kaydeder ve daha sonra, örneğin yeni bir bilgisayarda geri yükler.",
-    "included": "Dahil: sunucular, klasörler, etiketler, filtre kuralları, sunucu notları, yapay zekâ sağlayıcıları, kayıtlı kimlik bilgileri (şifreli) ve güvenilen ana makine anahtarları.",
+    "included": "Dahil: sunucular, klasörler, etiketler, filtre kuralları, sunucu notları, yapay zekâ sağlayıcıları, kayıtlı kimlik bilgileri (şifreli) güvenilen ana makine anahtarları ve güvenlik ayarları.",
     "excluded": "Dahil değil: sohbet geçmişi, kullanım kayıtları, cihaz ayarları ve diskteki anahtar dosyaları.",
     "restoreInfo": "Geri yükleme bu cihazdaki tüm verilerin yerine geçer. Mevcut verileriniz önce kaydedilir, sunucularınız tarihli bir klasöre taşınır.",
     "export": "Yedeği dışa aktar…",

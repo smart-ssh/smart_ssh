@@ -7,7 +7,7 @@
 //! Spec 0084, §4 (Schnitt): Der eigentliche Abruf (`fetch_second_opinion`/
 //! `fetch_injection_check`, Prompts, Parser) liegt in `app_logic::second_opinion`
 //! (Tauri-frei, zieht nach `app-logic`) — dieses Modul liest nur die
-//! Einstellungen (`tauri_plugin_store`) und baut daraus den konfigurierten
+//! Einstellungen (verschlüsselte Datenbank, `crate::security_settings`) und baut daraus den konfigurierten
 //! `AiProvider`, den `commands::connect` einmalig bei `connect()` auflöst
 //! und als Wert im `Session` ablegt (s. `Session::risk_second_opinion_
 //! provider`-Doc-Kommentar). `orchestration` (`action_exec`) bekommt diesen
@@ -143,7 +143,7 @@ pub(crate) fn validate_second_opinion_settings(
 }
 
 /// Validates, then writes both keys in one atomic update. A rejected value
-/// leaves the settings file untouched.
+/// leaves the stored settings untouched.
 pub(crate) async fn write_second_opinion_settings<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     enabled: bool,
@@ -184,8 +184,8 @@ pub async fn set_risk_second_opinion_settings(
 /// "ausgeschaltet" und "eingeschaltet, aber nicht einrichtbar" sind getrennt,
 /// damit Letzteres dem Nutzer gemeldet werden kann statt still zu enden.
 pub enum SecondOpinionSetup {
-    /// Zweitmeinung in den Einstellungen aus (oder Einstellung nicht lesbar
-    /// bzw. nie gesetzt): bleibt still wie bisher.
+    /// Zweitmeinung in den Einstellungen aus (oder nie gesetzt): bleibt still
+    /// wie bisher.
     Disabled,
     /// Eingeschaltet und aufgelöst.
     Ready(
@@ -194,7 +194,8 @@ pub enum SecondOpinionSetup {
         app_logic::ai_usage::AiUsageSource,
     ),
     /// Eingeschaltet, aber der Provider fehlt/ist gelöscht, seine ID ist
-    /// ungültig oder sein Credential ist nicht auflösbar.
+    /// ungültig, sein Credential ist nicht auflösbar oder die gespeicherten
+    /// Einstellungen sind nicht lesbar.
     Unavailable,
 }
 
@@ -219,7 +220,7 @@ impl SecondOpinionSetup {
 }
 
 /// Erster Schritt der Auflösung, rein auf den gespeicherten Werten (testbar
-/// ohne Store): ist die Zweitmeinung an, und welche Provider-ID ist gewählt?
+/// ohne Datenbank): ist die Zweitmeinung an, und welche Provider-ID ist gewählt?
 /// `Err(..)` ist bereits das Endergebnis.
 pub(crate) fn parse_second_opinion_settings(
     enabled: Option<serde_json::Value>,
@@ -289,8 +290,8 @@ pub async fn resolve_second_opinion_provider<R: tauri::Runtime>(
     SecondOpinionSetup::Ready(provider, budget, source)
 }
 
-/// Spec 0092, T16: die Einstellung darf sich durch einen fehlerhaften Wert in
-/// `settings.json` nie still auf „aus" bringen lassen (Angriffsrichtung
+/// Spec 0092, T16: die Einstellung darf sich durch einen fehlerhaften
+/// gespeicherten Wert nie still auf „aus" bringen lassen (Angriffsrichtung
 /// „Einstellung" im Umsetzungsauftrag).
 // Testcode-Ausnahme zum `deny` — s. `lib.rs`, Modulkopf.
 #[cfg(test)]
@@ -442,8 +443,8 @@ mod tests {
 
     /// Der entscheidende Fall: ein *String* `"false"` (oder eine `0`) ist
     /// kein boolescher Wert. `as_bool()` liefert dafür `None` — würde das auf
-    /// `false` abgebildet, könnte ein einziger falsch getippter Wert in
-    /// `settings.json` die Eskalation still abschalten.
+    /// `false` abgebildet, könnte ein einziger falsch getippter gespeicherter
+    /// Wert die Eskalation still abschalten.
     #[test]
     fn test_non_boolean_values_mean_on() {
         for value in [
@@ -462,10 +463,11 @@ mod tests {
         }
     }
 
-    /// Derselbe Durchlauf über den echten `tauri-plugin-store` — beweist,
-    /// dass die reine Auswertung oben tatsächlich am Produktivweg hängt
-    /// (`lock()`/Aufräumen: s. `first_run_notice::test_support`-Moduldoc, der
-    /// Store ist prozessweit geteilt).
+    /// Derselbe Durchlauf über die echte Datenbank — beweist, dass die reine
+    /// Auswertung oben tatsächlich am Produktivweg hängt und ein Wert in
+    /// `settings.json` keine Quelle mehr ist (`lock()`/Aufräumen: s.
+    /// `first_run_notice::test_support`-Moduldoc, der Store ist prozessweit
+    /// geteilt).
     #[test]
     fn test_reads_through_the_database_and_ignores_settings_json() {
         let _guard = lock();

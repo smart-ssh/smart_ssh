@@ -13,7 +13,7 @@ CREATE TABLE known_host_keys (
 );
 
 -- The security keys of `settings.json` (`SECURITY_KEYS` / `SECURITY_KEY_PREFIXES`
--- in app-shell). `value` is the JSON text of the value.
+-- in app-logic). `value` is the JSON text of the value.
 CREATE TABLE security_settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

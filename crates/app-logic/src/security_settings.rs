@@ -2,9 +2,10 @@
 //! switches, risk classifier, MCP allowlist, …) live in the encrypted
 //! database, not in `settings.json`.
 //!
-//! Which keys count as security keys is decided by the shell
-//! (`app_shell::ui_preferences`); this module only moves what the
-//! [`LegacySettingsFile`] hands over. Tauri-free so the order "write, read
+//! This module defines which keys count as security keys
+//! ([`is_stored_security_setting`]; `app_shell::ui_preferences` uses it to bar
+//! them from the UI preferences) and moves what the [`LegacySettingsFile`]
+//! hands over. Tauri-free so the order "write, read
 //! back, compare, mark, then remove" can be tested without a window.
 
 use persistence_sqlite::SqliteSecurityStore;
