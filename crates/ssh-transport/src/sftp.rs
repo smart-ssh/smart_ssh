@@ -551,8 +551,8 @@ impl SftpSession for RusshSftpSession {
             .shutdown()
             .await
             .map_err(|e| self.map_io_error("Schreibfehler", path, &e));
-        // We created the file, so a failed close must not leave an
-        // empty file behind that looks like a real backup.
+        // The open created the file, so it is ours; a failed close must not
+        // leave behind an empty file the user was told was not created.
         remove_after_failed_close(closed, || self.remove(path)).await
     }
 
