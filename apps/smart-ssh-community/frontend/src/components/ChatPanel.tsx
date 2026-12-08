@@ -173,6 +173,10 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
       dispatch({ type: "itemAppended", item: { type: "error", id: freshId(), message: commandErrorMessage(err), code: null } });
     });
   });
+  const focusComposer = useStableCallback(() => {
+    inputRef.current?.focus();
+    return inputRef.current !== null && document.activeElement === inputRef.current;
+  });
   const handleContinueTruncated = useStableCallback(continueTruncatedRaw);
   const handleRetryTurn = useStableCallback(retryTurnRaw);
   const handleQuestionAnswerStable = useStableCallback(handleQuestionAnswer);
@@ -267,6 +271,7 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
             questionState={questionStates.get(item.id)}
             onQuestionAnswer={handleQuestionAnswerStable}
             onProviderAnswer={handleProviderAnswer}
+            focusComposer={focusComposer}
             serverId={serverId}
             sessionId={sessionId}
           />

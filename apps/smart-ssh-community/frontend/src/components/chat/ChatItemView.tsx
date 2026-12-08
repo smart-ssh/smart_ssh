@@ -30,6 +30,7 @@ export const ChatItemView = memo(function ChatItemView({
   questionState,
   onQuestionAnswer,
   onProviderAnswer,
+  focusComposer,
   serverId,
   sessionId,
 }: {
@@ -54,6 +55,8 @@ export const ChatItemView = memo(function ChatItemView({
   onQuestionAnswer?: (text: string) => void;
   /** Answer to a provider question (issue #1641). */
   onProviderAnswer?: (requestId: string, optionId: string) => void;
+  /** Focuses the composer; returns whether it took focus (provider card). */
+  focusComposer?: () => boolean;
   serverId: string;
   sessionId: string;
 }) {
@@ -73,7 +76,9 @@ export const ChatItemView = memo(function ChatItemView({
     return <ProviderActivityCard activity={item.activity} />;
   }
   if (item.type === "providerConfirmation") {
-    return <ProviderConfirmationCard item={item} onAnswer={onProviderAnswer ?? (() => {})} />;
+    return <ProviderConfirmationCard item={item} onAnswer={onProviderAnswer ?? (() => {})}
+        focusComposer={focusComposer}
+      />;
   }
   if (item.type === "document") {
     return (
