@@ -103,28 +103,6 @@ pub fn offered_key_type(raw_key: &[u8]) -> Option<String> {
         .filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_graphic()))
 }
 
-/// Display-only: the keys stored for `(host, port)` when none of them has
-/// the algorithm of `raw_key`, i.e. what a changed-key prompt for a key of
-/// another algorithm compares against. Empty when a key of the same
-/// algorithm is stored (the prompt shows that one), nothing is stored, or
-/// the offered key has no readable algorithm name.
-/// Never used for a trust decision.
-pub fn trusted_keys_of_other_types(
-    store: &dyn HostKeyStore,
-    host: &str,
-    port: u16,
-    raw_key: &[u8],
-) -> Vec<StoredHostKeyInfo> {
-    let Some(offered) = offered_key_type(raw_key) else {
-        return Vec::new();
-    };
-    let stored = store.stored_keys(host, port);
-    if stored.iter().any(|k| k.algorithm == offered) {
-        return Vec::new();
-    }
-    stored
-}
-
 fn algorithm_key(raw_key: &[u8]) -> String {
     key_algorithm(raw_key).unwrap_or_else(|| UNPARSEABLE_ALGORITHM_SENTINEL.to_string())
 }
@@ -135,8 +113,9 @@ pub struct DatabaseHostKeyStore {
     db: SqliteSecurityStore,
     /// Lock poisoning is tolerated (`lock_tolerating_poison`): every writer
     /// changes the map in one step (a single insert, or a wholesale swap after
-    /// a successful write), so a recovered map is never half-updated. After a
-    /// failed `trust` it may hold a key the database does not have.
+    /// a successful write), so a recovered map is never half-updated. The
+    /// database is written first, so a failed `trust` or `replace_all` leaves
+    /// the map unchanged.
     known: Mutex<KnownHostKeys>,
     /// Issue #672: told after a trusted key was persisted.
     data_changes: Option<DataChangeNotifier>,
@@ -320,38 +299,18 @@ fn fingerprint(raw_key: &[u8]) -> String {
 }
 
 impl HostKeyStore for DatabaseHostKeyStore {
-    /// Schlägt gezielt für `(host, port, Algorithmus von `key`)` nach. Ist
-    /// für diesen Algorithmus nichts gespeichert, wohl aber ein Key eines
-    /// ANDEREN Algorithmus für denselben Host und Port, ist das kein
-    /// `Unknown`, sondern ein `Mismatch` (Spec 0005, Abschnitt 6.1): der Host
-    /// ist bekannt, der angebotene Key ist es nicht. `expected_fingerprint`
-    /// nennt dann die gespeicherten Keys (nach Algorithmus sortiert). Nur
-    /// ein Host ohne jeden gespeicherten Key ist `Unknown`.
+    /// Schlägt gezielt für `(host, port, Algorithmus von `key`)` nach — ein
+    /// für diesen Host nur in einem ANDEREN Algorithmus bekannter Key (z. B.
+    /// RSA bekannt, Server bietet zusätzlich ED25519 an) ist dadurch
+    /// `Unknown` (neuer Algorithmus), nicht `Mismatch` (Spec 0005, 6.1).
     fn check(&self, host: &str, port: u16, key: &[u8]) -> HostKeyDecision {
+        // Poison recovery: see the invariant on `known`.
         let known = lock_tolerating_poison(&self.known);
         let algo = algorithm_key(key);
         match known.get(&(host.to_string(), port, algo)) {
-            None => {
-                let mut others: Vec<(&String, &Vec<u8>)> = known
-                    .iter()
-                    .filter(|((h, p, _), _)| h == host && *p == port)
-                    .map(|((_, _, a), raw)| (a, raw))
-                    .collect();
-                if others.is_empty() {
-                    return HostKeyDecision::Unknown {
-                        fingerprint: fingerprint(key),
-                    };
-                }
-                others.sort();
-                HostKeyDecision::Mismatch {
-                    expected_fingerprint: others
-                        .iter()
-                        .map(|(_, raw)| fingerprint(raw))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    actual_fingerprint: fingerprint(key),
-                }
-            }
+            None => HostKeyDecision::Unknown {
+                fingerprint: fingerprint(key),
+            },
             Some(stored_key) if stored_key.as_slice() == key => HostKeyDecision::Trusted,
             Some(stored_key) => HostKeyDecision::Mismatch {
                 expected_fingerprint: fingerprint(stored_key),
@@ -488,30 +447,20 @@ mod tests {
     }
 
     /// A known host offering a key of an algorithm that is not stored for it
-    /// is a changed key, not a first contact (Spec 0005, 6.1); the expected
-    /// side names every stored key.
+    /// is a first contact for that algorithm (Spec 0005, 6.1).
     #[tokio::test(flavor = "multi_thread")]
-    async fn test_new_algorithm_for_known_host_is_mismatch_not_unknown() {
+    async fn test_new_algorithm_for_known_host_is_unknown_not_mismatch() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_support::database_host_keys(dir.path()).await;
         let rsa_key = fake_key("ssh-rsa", "bbb");
-        let ecdsa_key = fake_key("ecdsa-sha2-nistp256", "ccc");
         store.trust("example.invalid", 22, &rsa_key).unwrap();
-        store.trust("example.invalid", 22, &ecdsa_key).unwrap();
 
         let ed25519_key = fake_key("ssh-ed25519", "aaa");
         let decision = store.check("example.invalid", 22, &ed25519_key);
 
-        assert_eq!(
-            decision,
-            HostKeyDecision::Mismatch {
-                expected_fingerprint: format!(
-                    "{}, {}",
-                    fingerprint(&ecdsa_key),
-                    fingerprint(&rsa_key)
-                ),
-                actual_fingerprint: fingerprint(&ed25519_key),
-            }
+        assert!(
+            matches!(decision, HostKeyDecision::Unknown { .. }),
+            "erwartet Unknown (neuer Algorithmus), bekam {decision:?}"
         );
     }
 
@@ -555,42 +504,6 @@ mod tests {
             store.check("example.invalid", 22, &rsa_key),
             HostKeyDecision::Trusted
         );
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_trusted_keys_of_other_types_only_when_no_key_of_the_offered_type() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = crate::test_support::database_host_keys(dir.path()).await;
-        let rsa_key = fake_key("ssh-rsa", "bbb");
-        store.trust("example.invalid", 22, &rsa_key).unwrap();
-
-        let other = trusted_keys_of_other_types(
-            &store,
-            "example.invalid",
-            22,
-            &fake_key("ssh-ed25519", "aaa"),
-        );
-        assert_eq!(
-            other,
-            vec![StoredHostKeyInfo {
-                algorithm: "ssh-rsa".to_string(),
-                fingerprint: fingerprint(&rsa_key),
-            }]
-        );
-        assert!(trusted_keys_of_other_types(
-            &store,
-            "example.invalid",
-            22,
-            &fake_key("ssh-rsa", "zzz")
-        )
-        .is_empty());
-        assert!(trusted_keys_of_other_types(
-            &store,
-            "unseen.invalid",
-            22,
-            &fake_key("ssh-ed25519", "aaa")
-        )
-        .is_empty());
     }
 
     /// **Der eigentliche Fix des unabhängigen Review-Passes** (Spec 0005):
@@ -862,6 +775,61 @@ mod database_tests {
             .unwrap();
 
         assert!(db.migration_state().await.unwrap().host_keys_done);
+    }
+
+    /// Spec 0088 A5: a poisoned lock is recovered, not a panic.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_poisoned_lock_is_recovered_by_entries_and_replace_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = security_store(dir.path()).await;
+        let store = std::sync::Arc::new(DatabaseHostKeyStore::load(db).await.unwrap());
+        store.trust("a.invalid", 22, b"key-a").unwrap();
+        let s = store.clone();
+        let joined = std::thread::spawn(move || {
+            let _guard = s.known.lock().unwrap();
+            panic!("poison the host-key lock");
+        })
+        .join();
+        assert!(joined.is_err());
+        assert!(store.known.is_poisoned());
+
+        assert_eq!(
+            store.entries(),
+            vec![("a.invalid".to_string(), 22, b"key-a".to_vec())]
+        );
+        store
+            .replace_all(vec![("b.invalid".to_string(), 2222, b"key-b".to_vec())])
+            .unwrap();
+        assert_eq!(
+            store.entries(),
+            vec![("b.invalid".to_string(), 2222, b"key-b".to_vec())]
+        );
+    }
+
+    /// Spec 0088 A5: after poison recovery a failing database write keeps the
+    /// old keys in force.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_failed_persist_after_poison_recovery_keeps_old_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = security_store(dir.path()).await;
+        let store = std::sync::Arc::new(DatabaseHostKeyStore::load(db.clone()).await.unwrap());
+        store.trust("a.invalid", 22, b"key-a").unwrap();
+        let s = store.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = s.known.lock().unwrap();
+            panic!("poison the host-key lock");
+        })
+        .join();
+        assert!(store.known.is_poisoned());
+        db.close().await;
+
+        let res = store.replace_all(vec![("b.invalid".to_string(), 22, b"key-b".to_vec())]);
+
+        assert!(res.is_err());
+        assert_eq!(
+            store.entries(),
+            vec![("a.invalid".to_string(), 22, b"key-a".to_vec())]
+        );
     }
 
     /// A failed write must not leave the key trusted in memory.
