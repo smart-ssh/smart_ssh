@@ -45,10 +45,14 @@ pub use crate::status::ConnectionStatus;
 mod chat_error_details;
 pub mod connect_warnings;
 mod host_key;
+mod sftp_entries;
 pub use chat_error_details::ChatErrorDetails;
 #[cfg(feature = "ts-export")]
 pub(crate) use host_key::HostKeyVerificationNeededPayload;
 pub use host_key::{emit_host_key_verification_needed, HostKeyKind};
+pub use sftp_entries::{
+    emit_sftp_entries_finished, emit_sftp_entries_progress, SftpEntriesProgress,
+};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1302,62 +1306,6 @@ pub fn emit_sftp_transfer_stopped(
             stopped: Some(stopped),
             incomplete_remote_path,
             entries_done: None,
-        },
-    );
-}
-
-/// Issue #658: end of a recursive delete/chmod row, with the number of
-/// entries changed (also for `cancelled` / `stopped` / errors).
-pub fn emit_sftp_entries_finished(
-    emitter: &dyn EventEmitter,
-    session_id: SessionId,
-    transfer_id: Uuid,
-    error: Option<String>,
-    stopped: Option<&'static str>,
-    entries_done: u64,
-) {
-    emit(
-        emitter,
-        names::SFTP_TRANSFER_FINISHED,
-        &SftpTransferFinishedPayload {
-            session_id,
-            transfer_id,
-            error,
-            stopped,
-            incomplete_remote_path: None,
-            entries_done: Some(entries_done),
-        },
-    );
-}
-
-/// Issue #658: entries done / total of a recursive delete/chmod.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
-pub struct SftpEntriesProgress {
-    pub done: u64,
-    pub total: Option<u64>,
-    /// Spec 0054, part 3: runs on the server as one command (no counts).
-    pub on_server: bool,
-}
-
-/// Issue #658: throttled progress of a recursive delete/chmod.
-pub fn emit_sftp_entries_progress(
-    emitter: &dyn EventEmitter,
-    session_id: SessionId,
-    transfer_id: Uuid,
-    entries: SftpEntriesProgress,
-) {
-    emit(
-        emitter,
-        names::SFTP_TRANSFER_PROGRESS,
-        &SftpTransferProgressPayload {
-            session_id,
-            transfer_id,
-            bytes_done: 0,
-            total_bytes: None,
-            folder: None,
-            entries: Some(entries),
         },
     );
 }
