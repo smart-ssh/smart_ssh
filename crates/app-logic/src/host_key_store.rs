@@ -681,12 +681,12 @@ mod tests {
         let store = crate::test_support::database_host_keys(dir.path()).await;
         let key = fake_key("ssh-ed25519", "a");
         store.trust("example.invalid", 22, &key).unwrap();
-        let before = store.entries().unwrap();
+        let before = store.entries();
 
         let _ = store.stored_keys("example.invalid", 22);
         let _ = store.stored_keys("unseen.invalid", 22);
 
-        assert_eq!(store.entries().unwrap(), before);
+        assert_eq!(store.entries(), before);
         assert_eq!(
             store.check("example.invalid", 22, &key),
             HostKeyDecision::Trusted
