@@ -84,6 +84,16 @@ pub enum DocumentFormat {
     Markdown,
 }
 
+impl DocumentFormat {
+    /// File extension (without the dot) of an exported document in this
+    /// format. The single place that maps a format to its extension.
+    pub fn extension(self) -> &'static str {
+        match self {
+            DocumentFormat::Markdown => "md",
+        }
+    }
+}
+
 // --- Spec 0017: Multi-Tab-Sessions ---------------------------------------
 
 /// Sicht auf eine laufende (oder auf Host-Key-Bestätigung wartende) Session
