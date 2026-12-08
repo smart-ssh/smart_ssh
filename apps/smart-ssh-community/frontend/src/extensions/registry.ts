@@ -370,13 +370,13 @@ export function listSettingsSectionsForCategory(
     .list()
     .filter((s) => s.category === category)
     .map((s, i) => ({ s, i }))
-    .sort((a, b) => (a.s.order ?? 0) - (b.s.order ?? 0) || a.i - b.i)
+    .sort((a, b) => byOrder(a.s, b.s) || a.i - b.i)
     .map(({ s }) => s);
 }
 
-/** Meldet einen Listener an, der nach jeder Änderung der Settings-Abschnitte
- * (neue oder ersetzte `id`) aufgerufen wird. Gibt die Abmelde-Funktion
- * zurück. */
+/** Subscribes a listener that runs after every change of the settings
+ * sections (register, replace, remove, clear). Returns the unsubscribe
+ * function. */
 export function subscribeSettingsSections(listener: () => void): () => void {
   return settingsSections.subscribe(listener);
 }
@@ -440,7 +440,9 @@ export function listFirstRunNoticeExtensions(): FirstRunNoticeExtension[] {
 
 /** Subscribes to changes of the server form sections, server settings tabs,
  * group form sections, session header items, Manage views and AI provider
- * kinds; returns the unsubscribe function. */
+ * kinds; returns the unsubscribe function. The listener runs on every
+ * register, replace and remove of any of these slots. The other slots (settings
+ * sections, document actions, …) have their own `subscribe…` functions. */
 export function subscribeRegistry(listener: () => void): () => void {
   return registryChannel.subscribe(listener);
 }
