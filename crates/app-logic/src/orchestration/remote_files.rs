@@ -674,6 +674,11 @@ async fn copy_to_backup_via_sudo(
 /// SFTP-Lesevesuch würde mit derselben Rechte-Einschränkung scheitern wie
 /// der ursprüngliche Schreibversuch, SFTP kennt zudem kein eigenes
 /// "Kopieren".
+///
+/// Before the backup, the fallback reads the old file over SFTP (if readable),
+/// bounded to its `stat` size, to compute the "before" hash; if it yields more
+/// bytes, the whole write aborts with `SftpBackupSizeMismatch` before any
+/// `sudo` command runs, and the file stays unchanged.
 #[allow(clippy::too_many_arguments)]
 async fn write_via_sudo_fallback(
     approval: &ApprovedFileWrite,

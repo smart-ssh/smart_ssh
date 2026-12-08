@@ -1274,7 +1274,7 @@ async fn test_sudo_fallback_file_larger_than_its_stat_size_runs_no_sudo_command(
     let executed = transport.executed_handle();
     let mut session = session_allowing_all(transport);
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
-    let (session, _rx) = observed(session);
+    let (session, rx) = observed(session);
     session.set_sftp_for_tests(Box::new(sftp.clone())).await;
     let emitter = TestEmitter::default();
     let confirmations = ConfirmationRegistry::new();
@@ -1312,6 +1312,37 @@ async fn test_sudo_fallback_file_larger_than_its_stat_size_runs_no_sudo_command(
         .map(|(_, payload)| payload["code"].as_str().unwrap_or_default().to_string())
         .collect();
     assert_eq!(codes, ["SSH_SFTP_BACKUP_SIZE_MISMATCH"]);
+    // The ledger records the failed write with the same code, and no write.
+    session
+        .emit_session_ended(crate::activity::SessionEndReason::Closed)
+        .await;
+    let mut kinds = Vec::new();
+    loop {
+        let event = take(&rx, 1).remove(0);
+        if matches!(event.kind, ActivityEventKind::SessionEnded { .. }) {
+            break;
+        }
+        kinds.push(event.kind);
+    }
+    let failed: Vec<(&str, &str)> = kinds
+        .iter()
+        .filter_map(|k| match k {
+            ActivityEventKind::FileWriteFailed {
+                path: p,
+                error_code,
+                ..
+            } => Some((p.as_str(), error_code.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        failed,
+        [(path, "SSH_SFTP_BACKUP_SIZE_MISMATCH")],
+        "{kinds:?}"
+    );
+    assert!(!kinds
+        .iter()
+        .any(|k| matches!(k, ActivityEventKind::FileWritten { .. })));
 }
 
 /// Issue #1714: a file that yields more bytes than `stat` reported (grown,
