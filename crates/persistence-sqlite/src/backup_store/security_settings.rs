@@ -12,6 +12,15 @@ pub struct SecuritySettingRow {
     pub value: String,
 }
 
+/// Whether the one-time move of the settings into the table is done.
+pub(super) async fn moved(conn: &mut sqlx::SqliteConnection) -> Result<bool, BackupStoreError> {
+    sqlx::query_scalar::<_, i64>("SELECT settings_done FROM security_data_migration WHERE id = 1")
+        .fetch_one(&mut *conn)
+        .await
+        .map(|done| done != 0)
+        .map_err(|e| kind(&e))
+}
+
 /// All stored settings, sorted by key.
 pub(super) async fn read(
     conn: &mut sqlx::SqliteConnection,

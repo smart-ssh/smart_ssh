@@ -187,14 +187,21 @@ impl Snapshot {
             .security_settings
             .take()
             .map(|rows| {
-                rows.into_iter()
-                    .map(|r| {
-                        // A stored value that is not JSON is damage, not "no setting".
-                        serde_json::from_str(&r.value)
-                            .map(|value| SecuritySettingEntry { key: r.key, value })
-                            .map_err(|_| BackupOpError::Invalid("a security setting is damaged"))
-                    })
-                    .collect::<Result<Vec<_>, _>>()
+                let mut entries = Vec::with_capacity(rows.len());
+                for r in rows {
+                    // A stored value that is not JSON is damage, not "no setting".
+                    let value = serde_json::from_str(&r.value)
+                        .map_err(|_| BackupOpError::Invalid("a security setting is damaged"))?;
+                    // The import refuses a value of the wrong shape, so the
+                    // file would not read back: leave it out. It reads as "not
+                    // set" locally as well.
+                    if crate::security_settings::is_valid_setting(&r.key, &value) {
+                        entries.push(SecuritySettingEntry { key: r.key, value });
+                    } else {
+                        tracing::warn!(key = %r.key, "invalid security setting left out of the backup");
+                    }
+                }
+                Ok::<_, BackupOpError>(entries)
             })
             .transpose()?;
         Ok(Snapshot {

@@ -36,11 +36,21 @@ fn ed25519_blob(fill: u8) -> Vec<u8> {
     b
 }
 
+/// The settings move is done on every database the backup tests start from;
+/// before that the export leaves the settings section out.
+async fn mark_settings_moved(db: &SqliteProfileStore) {
+    db.security_store(tokio::runtime::Handle::current())
+        .mark_settings_done()
+        .await
+        .unwrap();
+}
+
 async fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let db = SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
         .await
         .unwrap();
+    mark_settings_moved(&db).await;
     let now = Utc::now();
     let group = Group {
         id: GroupId::new(),
@@ -334,6 +344,7 @@ async fn empty_fixture() -> Fixture {
     let db = SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
         .await
         .unwrap();
+    mark_settings_moved(&db).await;
     let host_keys = crate::test_support::database_host_keys(dir.path()).await;
     let backup = db.backup_store();
     Fixture {
@@ -1928,6 +1939,61 @@ async fn a_backup_without_security_settings_keeps_the_local_ones() {
             serde_json::json!(true)
         )])
     );
+}
+
+/// A self-written file must read back: a second opinion switched off without
+/// a provider stores `null` as the provider id.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_null_provider_id_round_trips_through_a_backup() {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    snap.security_settings = Some(vec![
+        setting("riskClassifierEnabled", serde_json::json!(false)),
+        setting("riskClassifierProviderId", serde_json::Value::Null),
+    ]);
+    seed(&a, &snap).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = export_to(&a, "a.sshbackup").await;
+
+    let b = empty_fixture().await;
+    let safety = b.dir.path().join("safety");
+    start_import(&ctx(&b, &safety), &file, code_secret(&code))
+        .await
+        .unwrap();
+    assert_eq!(state(&b).await.security_settings, snap.security_settings);
+}
+
+/// While the move out of `settings.json` is pending the export leaves the
+/// section out; an empty section would wipe the tags and the allow list of
+/// the device that imports it.
+#[tokio::test(flavor = "multi_thread")]
+async fn export_leaves_the_security_settings_out_while_the_move_is_pending() {
+    let a = empty_fixture().await;
+    a.db.security_store(tokio::runtime::Handle::current())
+        .reset_settings_move()
+        .await
+        .unwrap();
+    let snapshot = Snapshot::read(&a.backup, &a.host_keys).await.unwrap();
+    assert_eq!(snapshot.security_settings, None);
+    assert!(snapshot.to_sections().unwrap().iter().all(|s| s.kind != 9));
+}
+
+/// A stored value of the wrong shape is left out of the export, so the file
+/// still imports.
+#[tokio::test(flavor = "multi_thread")]
+async fn export_leaves_out_an_invalid_stored_security_setting() {
+    let a = empty_fixture().await;
+    sqlx_set_setting(&a, "redRiskAlwaysConfirm", "\"no\"").await;
+    sqlx_set_setting(&a, "riskClassifierEnabled", "true").await;
+    let snapshot = Snapshot::read(&a.backup, &a.host_keys).await.unwrap();
+    assert_eq!(
+        snapshot.security_settings,
+        Some(vec![setting(
+            "riskClassifierEnabled",
+            serde_json::json!(true)
+        )])
+    );
+    assert!(validate::validate(&snapshot).is_ok());
 }
 
 /// U2/U6: unknown keys, the MCP token, wrong value types and duplicates reject

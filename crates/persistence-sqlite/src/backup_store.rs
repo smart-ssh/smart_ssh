@@ -392,7 +392,15 @@ where
         }
         between("secrets").await;
 
-        snap.security_settings = Some(security_settings::read(&mut *conn).await?);
+        // While the move out of `settings.json` is pending the table does not
+        // hold the user's values yet. An empty section would delete the tags
+        // and the allow list on the device that imports the file: leave the
+        // section out instead.
+        snap.security_settings = if security_settings::moved(&mut *conn).await? {
+            Some(security_settings::read(&mut *conn).await?)
+        } else {
+            None
+        };
         between("security_settings").await;
 
         Ok(snap)

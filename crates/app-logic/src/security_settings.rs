@@ -57,7 +57,11 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
     }
     match key {
         "redRiskAlwaysConfirm" | "riskClassifierEnabled" | "mcpServerEnabled" => value.is_boolean(),
-        "riskClassifierProviderId" => value.as_str().is_some_and(|s| s.len() <= 1024),
+        // `null`: second opinion switched off without a provider, as the app
+        // itself stores it.
+        "riskClassifierProviderId" => {
+            value.is_null() || value.as_str().is_some_and(|s| s.len() <= 1024)
+        }
         "localServerTags" | "mcpServerAllowedServerIds" => string_array(value),
         "elevatedIdleTimeoutMinutes" | "mcpServerConfirmTimeoutSecs" => small_int(value),
         _ => false,
@@ -121,6 +125,15 @@ pub async fn migrate_security_settings(
         let missing: Vec<(String, Value)> = entries
             .iter()
             .filter(|(key, _)| !existing.iter().any(|(k, _)| k == key))
+            .filter(|(key, value)| {
+                // A value of the wrong shape would make every backup of this
+                // database unimportable; readers treat it as "not set" anyway.
+                let valid = is_valid_setting(key, value);
+                if !valid {
+                    tracing::warn!(key = %key, "invalid security setting in settings.json skipped (Spec 0101, A12.1)");
+                }
+                valid
+            })
             .cloned()
             .collect();
         if !missing.is_empty() {

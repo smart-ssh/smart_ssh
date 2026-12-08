@@ -10,6 +10,9 @@ const ALLOWED: &[&str] = &[
     "persistence-sqlite/src/runtime_bridge.rs",
     // `run()`: start-up, before any window exists.
     "app-shell/src/lib.rs",
+    // `migrate_in_setup`: the one-time settings move in `setup`, before any
+    // window exists (issue #1719).
+    "app-shell/src/security_settings.rs",
     // Start-up and shutdown of the background task supervisor: called from
     // the main thread, outside any runtime context.
     "app-shell/src/background_tasks.rs",
