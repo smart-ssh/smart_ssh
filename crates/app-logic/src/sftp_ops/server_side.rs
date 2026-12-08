@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn chosen_modes_translate_to_symbolic_modes() {
         for (mode, symbolic) in [
-            (0o750, "g=rX,u=rwx,o-rwx"),
+            (0o750, "u=rwx,g=rx,o-rwx"),
             (0o640, "u=rwX,g=rX,o-rwx"),
             (0o600, "u=rwX,g=,o-rwx"),
             (0o444, "u=rX,g=rX,o+rX,o-w"),

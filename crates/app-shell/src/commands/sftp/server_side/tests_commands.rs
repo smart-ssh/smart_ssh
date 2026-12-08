@@ -9,10 +9,13 @@ use ssh_manager_core::ssh::{CommandOutput, InteractiveShell, PtySize, SshTranspo
 use super::*;
 use crate::elevated_sftp::ElevatedSftp;
 
+/// Exec command and its stdin.
+type Seen = Vec<(String, Vec<u8>)>;
+
 /// Records each exec command and its stdin; answers with `exit_code`.
 #[derive(Clone)]
 struct Exec {
-    seen: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+    seen: Arc<Mutex<Seen>>,
     exit_code: i32,
     /// How long the command runs.
     takes: std::time::Duration,
@@ -89,7 +92,7 @@ impl Fixture {
     fn channel(&self) -> BrowserChannel {
         BrowserChannel::for_tests(&self.registry, self.session_id, Some("root".to_string()))
     }
-    fn commands(&self) -> Vec<(String, Vec<u8>)> {
+    fn commands(&self) -> Seen {
         self.exec.seen.lock().unwrap().clone()
     }
 }
