@@ -526,7 +526,9 @@ Risks we know about and accept, with the reason.
   (executables, scripts, installers, shortcuts; per system, regardless of
   case, double extensions and trailing dots or spaces) to the system's
   default application; only an application the user set for that type in the
-  settings opens it. The local copy is marked as downloaded (Windows
+  settings opens it. The backend opens the copy itself and derives the type
+  again from the name on disk; the webview has no permission to open paths.
+  The local copy is marked as downloaded (Windows
   `Zone.Identifier`, macOS quarantine), so the system treats it with the
   caution it applies to downloads. The list cannot cover every handler a user
   may have installed; a type missing from it still opens with its default

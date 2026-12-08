@@ -937,3 +937,55 @@ async fn in_app_edit_copy_refuses_other_paths_and_sizes() {
     .is_err());
     assert_eq!(std::fs::read_to_string(&inside).unwrap(), "0123456789");
 }
+
+// Spec 0054, part 4: `open_edit_copy` opens only this session's edit copy and
+// derives the type again from the name on disk.
+
+#[tokio::test]
+async fn open_edit_copy_refuses_program_types_without_a_set_program() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let conf = dir.join("nginx.conf");
+    std::fs::write(&conf, "x").unwrap();
+    let program = dir.join("run.jar");
+    std::fs::write(&program, "x").unwrap();
+    let open = |path: &std::path::Path, with: Option<&str>| {
+        edit_copy_to_open(
+            &s.sessions,
+            s.edit_root(),
+            s.session_id,
+            path.to_str().unwrap(),
+            with,
+        )
+    };
+    assert_eq!(open(&conf, None).unwrap(), conf.canonicalize().unwrap());
+    let err = open(&program, None).unwrap_err();
+    assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_TYPE"), "{err:?}");
+    assert!(open(&program, Some("  ")).is_err());
+    assert!(open(&program, Some("/usr/bin/editor")).is_ok());
+    // A link inside the edit dir is judged by the file it leads to.
+    #[cfg(unix)]
+    {
+        let link = dir.join("innocent.txt");
+        std::os::unix::fs::symlink(&program, &link).unwrap();
+        assert!(open(&link, None).is_err());
+    }
+}
+
+#[tokio::test]
+async fn open_edit_copy_refuses_paths_outside_the_edit_dir() {
+    let s = setup().await;
+    let outside_dir = tempfile::tempdir().unwrap();
+    let outside = outside_dir.path().join("b.txt");
+    std::fs::write(&outside, "x").unwrap();
+    s.grants.grant(s.session_id, vec![outside.clone()]);
+    assert!(edit_copy_to_open(
+        &s.sessions,
+        s.edit_root(),
+        s.session_id,
+        outside.to_str().unwrap(),
+        Some("/usr/bin/editor")
+    )
+    .is_err());
+}

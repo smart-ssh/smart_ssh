@@ -277,8 +277,16 @@ Wie „Edit with…“ in Transfer-Clients:
    öffnet die App **nie** mit dem Standardprogramm, sondern nur mit einem für
    die Endung festgelegten Programm. Maßgeblich ist die letzte Endung, ohne
    Rücksicht auf Groß-/Kleinschreibung und auf Punkte oder Leerzeichen am
-   Namensende; ein Namensteil nach `:` wird zusätzlich ohne ihn geprüft.
-   Unter Linux zählen auch Windows-Programmtypen (Wine öffnet sie). Fehlt ein solches Programm, meldet die App, warum die Datei
+   Namensende; jeder Teil zwischen `:` wird zusätzlich für sich geprüft.
+   Unter Windows gilt jede Endung mit Zeichen außerhalb von ASCII als
+   Programmtyp (das System faltet z. B. `ſ` zu `S`), und ein Name mit `:`
+   wird gar nicht erst als lokale Kopie angelegt (dort bezeichnet er einen
+   Datenstrom). Die Listen folgen den Download-Dateitypen gängiger Browser.
+   Unter Linux zählen auch Windows-Programmtypen (Wine öffnet sie). Das
+   Öffnen selbst übernimmt das Backend (`open_edit_copy`): Es nimmt nur eine
+   Kopie aus dem Bearbeitungsordner dieser Sitzung an, leitet den Typ aus
+   dem Namen auf der Platte erneut ab und gibt einen Programmtyp nie an das
+   Standardprogramm; die Webview darf selbst keine Pfade öffnen. Fehlt ein solches Programm, meldet die App, warum die Datei
    nicht geöffnet wurde und wo sich ein Programm festlegen lässt, und
    entfernt die Kopie wieder. Gewöhnliche Text- und Konfigurationsdateien
    öffnen unverändert.
@@ -322,11 +330,10 @@ statt eine weitere hinzuzufügen. Ein erfolgreicher Upload meldet sich wie
 bisher.
 
 **Dateien mit führendem Punkt** (`.env.local`, `.bashrc`, `.gitignore`) lassen
-sich auf macOS, Linux und Windows gleich lokal öffnen. Die Freigabe zum Öffnen
-gilt weiter nur für den Ordner der Bearbeitungskopien; die Einstellung
-`requireLiteralLeadingDot: false` des Opener-Plugins sorgt nur dafür, dass
-Punkt-Dateien *innerhalb* dieses Ordners passen. Pfade außerhalb (auch
-Punkt-Dateien wie `~/.ssh/id_ed25519`) und Pfade mit `..` bleiben abgelehnt.
+sich auf macOS, Linux und Windows gleich lokal öffnen. Geöffnet wird nur eine
+Datei im Ordner der Bearbeitungskopien dieser Sitzung (`open_edit_copy` prüft
+den kanonischen Pfad); Pfade außerhalb (auch Punkt-Dateien wie
+`~/.ssh/id_ed25519`) und Pfade mit `..` bleiben abgelehnt.
 Die Bearbeitungskopie behält den Originalnamen.
 
 ## Teil 5: Standardprogramme je Dateityp

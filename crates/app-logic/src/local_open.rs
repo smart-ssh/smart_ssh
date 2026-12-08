@@ -39,6 +39,9 @@ const WINDOWS_PROGRAM_TYPES: &[&str] = &[
     "url", "vb", "vbe", "vbs", "vhd", "vhdx", "website", "ws", "wsc", "wsf", "wsh", "xbap",
     "xll", "iso", "img", "msu", "appinstaller", "vsto", "rdp", "wsb", "theme", "themepack",
     "deskthemepack", "searchconnector-ms", "ahk", "au3", "tcl",
+    "appcontent-ms", "its", "mht", "mhtml", "cer", "crt", "der", "p7b", "pfx", "p12",
+    "sst", "ppkg", "vsix", "contact", "wab", "mcl", "accda", "accde", "accdr", "mda",
+    "mdb", "mdz", "mam", "maq", "mar", "mat", "maf",
 ];
 
 /// Extensions macOS runs, installs or follows when opened with the default
@@ -48,7 +51,7 @@ const MACOS_PROGRAM_TYPES: &[&str] = &[
     "action", "app", "applescript", "command", "dmg", "fileloc", "inetloc",
     "jar", "mobileconfig", "mpkg", "pkg", "prefpane", "scpt", "scptd", "terminal", "tool",
     "webloc", "workflow", "py", "pyw", "jnlp", "shortcut", "afploc", "ftploc", "mailloc",
-    "newsloc",
+    "newsloc", "pyc", "pyo", "ipa", "img", "iso", "cdr", "sparseimage", "smi",
 ];
 
 /// Extensions Linux desktops run, install or follow when opened with the
@@ -58,6 +61,7 @@ const MACOS_PROGRAM_TYPES: &[&str] = &[
 const LINUX_PROGRAM_TYPES: &[&str] = &[
     "appimage", "bin", "deb", "desktop", "flatpak", "flatpakref", "jar", "rpm", "run",
     "snap", "exe", "msi", "com", "bat", "cmd", "lnk", "scr", "pif", "jnlp",
+    "flatpakrepo", "ymp", "vbox-extpack",
 ];
 
 fn program_types(os: DesktopOs) -> &'static [&'static str] {
@@ -79,20 +83,25 @@ fn extension(name: &str) -> Option<String> {
 /// `Some(".ext")` when a file called `file_name` would be run, installed or
 /// followed by the default application of `os`; `None` for ordinary
 /// content. Only the last extension counts (`notes.txt.exe` is a program),
-/// case and trailing dots or spaces do not matter, and a stream suffix
-/// (`name.exe:stream`) is checked without it too.
+/// case and trailing dots or spaces do not matter, and every part between
+/// stream colons (`a.txt:b.lnk:$DATA`) is checked on its own too. On
+/// Windows an extension with characters outside ASCII counts as a program
+/// type: the shell folds case with rules (`ſ` → `S`, `ı` → `I`) that a
+/// plain list cannot follow.
 pub fn program_type_on(os: DesktopOs, file_name: &str) -> Option<String> {
-    let before_stream = file_name.split(':').next().unwrap_or(file_name);
-    [file_name, before_stream].into_iter().find_map(|name| {
-        extension(name)
-            .filter(|ext| {
-                program_types(os).contains(&ext.as_str())
-                    // A class id as extension (`name.{…}`) lets the Windows
-                    // shell pick any registered handler.
-                    || (os == DesktopOs::Windows && ext.starts_with('{'))
-            })
-            .map(|ext| format!(".{ext}"))
-    })
+    std::iter::once(file_name)
+        .chain(file_name.split(':'))
+        .find_map(|name| {
+            extension(name)
+                .filter(|ext| {
+                    program_types(os).contains(&ext.as_str())
+                        || (os == DesktopOs::Windows
+                            // A class id as extension (`name.{…}`) lets the
+                            // Windows shell pick any registered handler.
+                            && (ext.starts_with('{') || !ext.is_ascii()))
+                })
+                .map(|ext| format!(".{ext}"))
+        })
 }
 
 /// [`program_type_on`] for the system this build runs on.

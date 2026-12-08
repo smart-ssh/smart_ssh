@@ -2,12 +2,12 @@
 // Änderung erkannt -> Upload angeboten -> Diff + Konflikt-Prüfung ->
 // hochgeladen; Watcher sauber beendet; Temp aufgeräumt."
 import { act, renderHook } from "@testing-library/react";
-import { openPath } from "@tauri-apps/plugin-opener";
 import i18next from "i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeEditSession,
   localFileMtime,
+  openEditCopy,
   readLocalTextPreview,
   sftpOpenForEditing,
   sftpReadText,
@@ -17,10 +17,6 @@ import {
 import { LANGUAGE_REGISTRY } from "../lib/languages";
 import { appForFileName, loadFileTypeApps } from "../settings/fileTypeSettings";
 import { useLocalEditSession } from "./useLocalEditSession";
-
-vi.mock("@tauri-apps/plugin-opener", () => ({
-  openPath: vi.fn(),
-}));
 
 vi.mock("../api/api", async () =>
   (await import("../test/apiMock")).createApiMock({
@@ -92,7 +88,7 @@ describe("useLocalEditSession", () => {
         .catch((err) => (error = err));
     });
 
-    expect(openPath).not.toHaveBeenCalled();
+    expect(openEditCopy).not.toHaveBeenCalled();
     expect((error as Error).message).toContain("“.bat”");
     expect((error as Error).message).toContain("Settings › Files");
     expect(closeEditSession).toHaveBeenCalledWith("session-1", "/tmp/edit/run.bat");
@@ -116,7 +112,7 @@ describe("useLocalEditSession", () => {
     });
 
     expect(appForFileName).not.toHaveBeenCalled();
-    expect(openPath).toHaveBeenCalledWith("/tmp/edit/run.bat.", "C:/Tools/editor.exe");
+    expect(openEditCopy).toHaveBeenCalledWith("session-1", "/tmp/edit/run.bat.", "C:/Tools/editor.exe");
     expect(result.current.session?.status).toBe("editing");
   });
 
@@ -283,7 +279,7 @@ describe("useLocalEditSession", () => {
 
   it("cleans up the downloaded temp file if opening it locally fails", async () => {
     // Spec-Reviewer-Fund (Spec 0054, Review des Gesamtpakets): ein
-    // Fehlschlag NACH dem erfolgreichen Download (hier: `openPath` findet
+    // Fehlschlag NACH dem erfolgreichen Download (hier: `openEditCopy` findet
     // kein passendes Programm) darf die bereits heruntergeladene Kopie
     // nicht als Leiche zurücklassen — ohne gesetzten Session-State gäbe es
     // sonst keinen Weg mehr, sie aufzuräumen.
@@ -291,7 +287,7 @@ describe("useLocalEditSession", () => {
       localPath: "/tmp/edit/nginx.conf",
       remoteModified: "2026-01-01T00:00:00Z",
     });
-    vi.mocked(openPath).mockRejectedValueOnce(new Error("no application found"));
+    vi.mocked(openEditCopy).mockRejectedValueOnce(new Error("no application found"));
 
     const { result } = renderHook(() => useLocalEditSession("session-1"));
 

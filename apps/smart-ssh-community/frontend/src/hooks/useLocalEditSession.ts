@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import i18next from "i18next";
-import { openPath } from "@tauri-apps/plugin-opener";
 import { detectFallbackPlatform, platformCapabilities } from "../lib/platform";
 import {
   closeEditSession,
   commandErrorCode,
   commandErrorMessage,
   localFileMtime,
+  openEditCopy,
   readLocalTextPreview,
   sftpOpenForEditing,
   sftpReadText,
@@ -112,7 +112,7 @@ export function useLocalEditSession(sessionId: string) {
       // `FileBrowserPanel`s bestehende `setError`-Anzeige — dieser Hook
       // bleibt UI-frei, s. Moduldoc-Kommentar zu `buildUploadOffer`), aber
       // NACH einem erfolgreichen Download muss ein späterer Fehlschlag
-      // (z. B. `openPath`: "Programm nicht gefunden") die bereits
+      // (z. B. `openEditCopy`: "Programm nicht gefunden") die bereits
       // heruntergeladene Temp-Kopie wieder aufräumen — sonst bliebe sie
       // für immer liegen, weil ohne gesetzten Session-State kein Weg mehr
       // existiert, `close_edit_session` später dafür auszulösen
@@ -141,7 +141,7 @@ export function useLocalEditSession(sessionId: string) {
               i18next.t("fileToasts.programTypeNotOpened", { extension: editSession.programType }),
             );
           }
-          await openPath(editSession.localPath, appPath);
+          await openEditCopy(sessionId, editSession.localPath, appPath ?? null);
         }
 
         lastSeenMtimeRef.current = await localFileMtime(sessionId, editSession.localPath);

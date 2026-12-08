@@ -350,6 +350,58 @@ pub async fn write_edit_copy_text(
     )
 }
 
+/// Spec 0054, part 4: opens this session's edit copy at `local_path` with
+/// `open_with` (the program the user set for its type) or, without one, the
+/// system's default application. The type is derived again here from the
+/// name on disk: a type the desktop would run, install or follow never
+/// goes to the default application, whatever the webview asks. The webview
+/// itself has no permission to open paths.
+#[tauri::command]
+pub async fn open_edit_copy(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: SessionId,
+    local_path: String,
+    open_with: Option<String>,
+) -> CommandResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let path = edit_copy_to_open(
+        &state.sessions,
+        crate::edit_copies::instance_root().as_deref(),
+        session_id,
+        &local_path,
+        open_with.as_deref(),
+    )?;
+    app.opener()
+        .open_path(path.to_string_lossy().into_owned(), open_with)
+        .or_code("OPEN_PATH_FAILED")?;
+    Ok(())
+}
+
+/// The canonical edit copy [`open_edit_copy`] may open, or why not.
+pub(super) fn edit_copy_to_open(
+    sessions: &SessionManager,
+    edit_root: Option<&std::path::Path>,
+    session_id: SessionId,
+    local_path: &str,
+    open_with: Option<&str>,
+) -> CommandResult<std::path::PathBuf> {
+    let path = in_app_edit_copy(sessions, edit_root, session_id, local_path)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if open_with.is_none_or(|app| app.trim().is_empty()) {
+        if let Some(extension) = app_logic::local_open::program_type(&name) {
+            return Err(CommandError::with_code(
+                format!("{extension} files only open with a program set for that type"),
+                "EDIT_COPY_PROGRAM_TYPE",
+            ));
+        }
+    }
+    Ok(path)
+}
+
 /// Spec 0054, Teil 4, Punkt 6: "Watcher stoppt, wenn der Nutzer den Flow
 /// beendet; Temp-Datei aufräumen." Best-effort — eine bereits vom Nutzer
 /// oder dem externen Programm gelöschte Datei ist kein Fehlerfall.

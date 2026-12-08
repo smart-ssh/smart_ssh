@@ -1,8 +1,8 @@
-//! Issue #1607: "Open locally" must work for dotfile edit copies
-//! (`.env.local`). The opener plugin builds a `tauri::fs::Scope` whose
+//! Issue #1607: the opener plugin builds a `tauri::fs::Scope` whose
 //! `require_literal_leading_dot` defaults to `true` on Unix, so `**` never
 //! matches a component starting with `.`. `tauri.conf.json` switches that off
-//! for the opener plugin; the scope itself stays the edit-session folder.
+//! for the opener plugin. Since Spec 0054, part 4 the webview has no path
+//! scope at all: edit copies open through the backend (`open_edit_copy`).
 
 #![allow(clippy::unwrap_used)]
 
@@ -25,19 +25,22 @@ fn config_disables_literal_leading_dot_for_opener() {
     );
 }
 
+/// Spec 0054, part 4: the webview cannot open paths; the backend command
+/// `open_edit_copy` opens edit copies and checks their type itself.
 #[test]
-fn capability_scope_stays_the_edit_session_folder() {
+fn webview_cannot_open_paths() {
     let cap = capability();
-    let entry = cap["permissions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|p| p["identifier"] == "opener:allow-open-path")
-        .expect("opener:allow-open-path entry");
-    let allow = entry["allow"].as_array().unwrap();
-    assert_eq!(allow.len(), 1);
-    assert_eq!(allow[0]["path"], "$CACHE/smart-ssh/edit-sessions/**");
-    assert_eq!(allow[0]["app"], true);
+    let permissions = cap["permissions"].as_array().unwrap();
+    assert!(
+        !permissions.iter().any(|p| {
+            let id = p
+                .as_str()
+                .or_else(|| p["identifier"].as_str())
+                .unwrap_or("");
+            id == "opener:allow-open-path"
+        }),
+        "{permissions:?}"
+    );
 }
 
 #[cfg(unix)]
