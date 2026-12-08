@@ -43,11 +43,15 @@ pub trait DirLister: Send {
 /// of every component below the root (one request per level). Check and
 /// call are separate requests by path, so a change between them is not
 /// seen; path-based SFTP offers nothing to close that short window. The
-/// elevated channel therefore runs delete and chown on the server
-/// ([`server_side`]) and uses these checks only as its fallback.
+/// elevated channel therefore runs delete, chown and (without special bits)
+/// chmod on the server ([`server_side`]) where the tools are known to be
+/// safe, and uses these checks as its fallback.
 ///
-/// The root itself is taken as the user selected it: it was `lstat`ed as a
-/// folder right before, and replacing it needs write access above it.
+/// The root is taken as the user selected it: the callers `lstat` it as a
+/// folder right before (a link there stops the operation), and replacing it
+/// afterwards needs write access above it. [`InsideRoot::new`] keeps the
+/// canonical shortcut only for a root that `lstat` still reports as a plain
+/// folder, so the shortcut never accepts what the `lstat` chain rejects.
 struct InsideRoot {
     root: String,
     canonical_root: Option<String>,
@@ -55,9 +59,20 @@ struct InsideRoot {
 
 impl InsideRoot {
     async fn new(sftp: &mut dyn SftpSession, root: &str) -> Self {
+        // The canonical path comes first and `lstat` confirms afterwards that
+        // the root is no link: a canonical path read from a swapped root
+        // (it would be the link's target) is never stored. Without a
+        // canonical path nothing is stored and `lstat` is not needed here.
+        let canonical_root = match sftp.real_path(root).await {
+            Ok(canonical) => match sftp.lstat(root).await {
+                Ok(entry) if entry.is_dir && !entry.is_symlink => Some(canonical),
+                _ => None,
+            },
+            Err(_) => None,
+        };
         Self {
             root: root.to_string(),
-            canonical_root: sftp.real_path(root).await.ok(),
+            canonical_root,
         }
     }
 
@@ -315,6 +330,11 @@ pub async fn chmod_recursive(
     }
     // `lstat`: same symlink reasoning as in `delete_recursive`.
     let root_entry = sftp.lstat(path).await?;
+    // A recursive change was asked for a folder; one that is a link now was
+    // replaced meanwhile, and `SETSTAT` would change its target.
+    if root_entry.is_symlink {
+        return Err(InsideRoot::changed(path));
+    }
     if !root_entry.is_dir {
         sftp.set_permissions(path, mode).await?;
         return Ok(Some(1));
@@ -456,6 +476,10 @@ pub async fn chown_recursive(
     }
     // `lstat`: same symlink reasoning as `delete_recursive`.
     let root_entry = sftp.lstat(path).await?;
+    // As in `chmod_recursive`: a root that is a link now was replaced.
+    if recursive && root_entry.is_symlink {
+        return Err(InsideRoot::changed(path));
+    }
     if !recursive || !root_entry.is_dir {
         let (u, g) = chown_target(&root_entry, uid, gid)?;
         sftp.set_owner(path, u, g).await?;

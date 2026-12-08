@@ -708,7 +708,7 @@
     "CHAT_SESSION_NOT_FOUND": "This saved chat no longer exists. Select Retry to connect normally without resuming it.",
     "SESSION_NOT_FOUND": "This session is no longer open. Open it again from the server list.",
     "SSH_SFTP_ALREADY_EXISTS": "A file or folder with this name already exists",
-    "SSH_SFTP_TREE_CHANGED": "The folder changed while the action ran (a folder inside was replaced); it stopped there",
+    "SSH_SFTP_TREE_CHANGED": "The folder changed while the action ran (a folder inside was replaced); it stopped there. Check the folder, then run the action again",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Key file not found on this device",
     "SSH_NO_COMMON_ALGORITHM": "No SSH algorithm in common with the server. Its SSH software is too old or too restrictive. Update it or enable modern algorithms."
   },

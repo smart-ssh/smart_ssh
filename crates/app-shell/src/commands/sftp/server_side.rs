@@ -2,8 +2,8 @@
 //! on the server as one sudo command (see
 //! `app_logic::sftp_ops::server_side`). When that is not possible (sudo does
 //! not allow the tool, the tool is missing, it fails), the caller continues
-//! with the checked SFTP steps; what the command already did stays done
-//! (the probes exit before anything is changed).
+//! with the checked SFTP steps (the probes exit before anything is changed);
+//! a stop or a revocation ends the command and the operation.
 
 use super::*;
 use crate::commands::elevation::ElevatedAudit;
@@ -12,69 +12,114 @@ use app_logic::sftp_ops::server_side::{
     server_side_command, ServerSideOp, EXIT_ROOT_NOT_PLAIN, EXIT_TOOLS_NOT_SAFE,
 };
 
-/// Runs `op` on `path` on the server as the elevated user. `true` when the
-/// command ran and succeeded; anything else (the tools on the server are not
-/// known to be safe, the root is not what the operation needs, sudo refuses,
-/// the command fails) is `false` and the caller continues with the checked
-/// steps.
+/// How often a running server command looks at stop and revocation.
+const STOP_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// What became of the command on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ServerRun {
+    /// It ran and succeeded.
+    Done,
+    /// It did not do the job (tools not known to be safe, the root is not
+    /// what the operation needs, sudo refuses, the command fails): the caller
+    /// continues with the checked steps.
+    Fallback,
+    /// The operation was stopped or the elevated channel revoked before or
+    /// during the run; what the command already did stays done. The caller
+    /// ends with [`ServerRun::stop_error`].
+    Stopped,
+}
+
+impl ServerRun {
+    /// The error that ends the operation after [`ServerRun::Stopped`]: the
+    /// known message of an inactive elevated mode after a revocation, the
+    /// quiet "stopped" otherwise.
+    pub(super) fn stop_error(channel: &BrowserChannel) -> CommandError {
+        if channel.is_revoked() {
+            channel.revoked_error()
+        } else {
+            stopped_error()
+        }
+    }
+}
+
+/// Runs `op` on `path` on the server as the elevated user.
 ///
-/// With a password channel the stored sudo password is written to the
-/// command's stdin for `sudo -S -k` (which always asks); `rm`, `chmod` and
-/// `chown` never read stdin. The copy of the password that is sent is zeroed
-/// afterwards. This is the one place that feeds the password.
+/// With a password channel the stored sudo password is handed to the
+/// transport together with sudo's prompt marker (Spec 0018, section 5): it is
+/// written only after sudo's own prompt, never to the tool, and a transport
+/// that cannot wait for the prompt never gets it (then the checked steps run).
+/// The copy the transport makes is its own to clear.
 ///
 /// The transport lock is held only until the exec channel is open
 /// (issue #328); the run itself reads the channel without it, so the
 /// session's terminal, other file operations and a disconnect are not
 /// blocked for the length of a large tree. A transport without split start
-/// keeps the lock for the whole command. The command has no cancel: the row
-/// shows that it runs on the server, and a disconnect ends the channel.
+/// keeps the lock for the whole command (and cannot end it early).
+///
+/// Stop and revocation are checked before the command starts and while it
+/// runs (the exec channel is cancelled, which ends the command on the
+/// server); a command that already succeeded counts as done.
 pub(super) async fn run_on_server(
     session: &Session,
+    channel: &BrowserChannel,
     audit: &ElevatedAudit,
+    op_handle: &OpHandle,
     op: ServerSideOp,
     path: &str,
-) -> bool {
-    use secrecy::ExposeSecret;
+) -> ServerRun {
+    let stop_requested = || op_handle.is_stopped() || channel.is_revoked();
     let password = match audit.sudo_auth {
         SudoAuth::Nopasswd => None,
         SudoAuth::Password => match session.safety.sudo_password.get() {
             Some(password) => Some(password),
-            None => return false,
+            None => return ServerRun::Fallback,
         },
     };
     let Some(command) = server_side_command(op, path, &audit.user, password.is_some()) else {
-        return false;
+        return ServerRun::Fallback;
     };
-    let stdin = password.as_ref().map(|password| {
-        let mut stdin = zeroize::Zeroizing::new(password.expose_secret().as_bytes().to_vec());
-        stdin.push(b'\n');
-        stdin
-    });
-    // The sender must outlive the run: a dropped sender would cancel it.
-    let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
     let (sink, _sink_rx) = ssh_manager_core::ssh::exec_output_channel();
     let result = {
         let mut transport = session.transport.lock().await;
-        match transport
-            .start_exec(&command, stdin.as_deref().map(Vec::as_slice))
-            .await
-        {
+        // After the wait for the transport: a revocation while waiting counts.
+        if stop_requested() {
+            return ServerRun::Stopped;
+        }
+        let started = match (&password, &command.prompt) {
+            (Some(password), Some(prompt)) => {
+                transport
+                    .start_exec_with_sudo_password(&command.command, prompt, password)
+                    .await
+            }
+            _ => transport.start_exec(&command.command, None).await,
+        };
+        match started {
             Ok(Some(running)) => {
                 drop(transport);
-                running.run(cancel_rx, sink).await.map(|o| o.output)
+                run_until_stopped(running, cancel_tx, cancel_rx, sink, stop_requested).await
             }
-            Ok(None) => match &stdin {
-                Some(stdin) => transport.execute_with_stdin(&command, stdin).await,
-                None => transport.execute(&command).await,
-            },
+            // No split start. Without a password the command runs with the
+            // lock held; with one, the transport cannot wait for sudo's
+            // prompt, so the password is not handed over at all.
+            Ok(None) if password.is_none() => {
+                transport.execute(&command.command).await.map(|output| {
+                    ssh_manager_core::ssh::ExecOutcome {
+                        output,
+                        cancelled: false,
+                    }
+                })
+            }
+            Ok(None) => return ServerRun::Fallback,
             Err(err) => Err(err),
         }
     };
-    drop(stdin);
     match result {
-        Ok(output) if output.exit_code == Some(0) => true,
-        Ok(output) => {
+        Ok(outcome) if outcome.output.exit_code == Some(0) && !outcome.cancelled => ServerRun::Done,
+        Ok(outcome) if outcome.cancelled || stop_requested() => ServerRun::Stopped,
+        Ok(outcome) => {
+            let output = outcome.output;
             let reason = match output.exit_code {
                 Some(EXIT_TOOLS_NOT_SAFE) => "tools on the server are not known to be safe",
                 Some(EXIT_ROOT_NOT_PLAIN) => "the selected entry is not a plain folder or missing",
@@ -88,15 +133,45 @@ pub(super) async fn run_on_server(
                 reason,
                 "recursive change on the server not done; continuing with checked steps"
             );
-            false
+            ServerRun::Fallback
         }
+        Err(_) if stop_requested() => ServerRun::Stopped,
         Err(err) => {
             tracing::warn!(
                 error = %err,
                 path,
                 "recursive change on the server could not run; continuing with checked steps"
             );
-            false
+            ServerRun::Fallback
+        }
+    }
+}
+
+/// Reads the started command to its end; once a stop or a revocation shows,
+/// the exec channel is cancelled (the sender must stay alive until then: a
+/// dropped sender would cancel the run).
+async fn run_until_stopped(
+    running: Box<dyn ssh_manager_core::ssh::RunningExec>,
+    cancel_tx: tokio::sync::oneshot::Sender<()>,
+    cancel_rx: tokio::sync::oneshot::Receiver<()>,
+    sink: ssh_manager_core::ssh::ExecOutputSink,
+    stop_requested: impl Fn() -> bool,
+) -> Result<ssh_manager_core::ssh::ExecOutcome, ssh_manager_core::ssh::SshError> {
+    let run = running.run(cancel_rx, sink);
+    tokio::pin!(run);
+    let mut cancel_tx = Some(cancel_tx);
+    let mut poll = tokio::time::interval(STOP_POLL);
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            result = &mut run => return result,
+            _ = poll.tick(), if cancel_tx.is_some() => {
+                if stop_requested() {
+                    if let Some(tx) = cancel_tx.take() {
+                        let _ = tx.send(());
+                    }
+                }
+            }
         }
     }
 }

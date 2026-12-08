@@ -708,7 +708,7 @@
     "CHAT_SESSION_NOT_FOUND": "Ez a mentett csevegés már nem létezik. Válassza az Újra lehetőséget a szokásos csatlakozáshoz a folytatás nélkül.",
     "SESSION_NOT_FOUND": "Ez a munkamenet már nincs megnyitva. Nyisd meg újra a szerverlistából.",
     "SSH_SFTP_ALREADY_EXISTS": "Már létezik ilyen nevű fájl vagy mappa",
-    "SSH_SFTP_TREE_CHANGED": "A mappa megváltozott a művelet közben (egy benne lévő mappát lecseréltek); a művelet ott leállt",
+    "SSH_SFTP_TREE_CHANGED": "A mappa megváltozott a művelet közben (egy benne lévő mappát lecseréltek); a művelet ott leállt. Ellenőrizze a mappát, majd futtassa újra a műveletet",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat."
   },

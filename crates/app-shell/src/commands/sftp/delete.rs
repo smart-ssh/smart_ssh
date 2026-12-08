@@ -3,7 +3,7 @@ use super::*;
 use app_logic::sftp_ops::server_side::ServerSideOp;
 pub(super) use app_logic::sftp_ops::{delete_recursive, walk_dirs_and_count_files};
 
-use super::server_side::run_on_server;
+use super::server_side::{run_on_server, ServerRun};
 
 /// Issue #658: the row of a recursive delete/chmod. A ticker reads the
 /// operation's entry counters (monotonic, only ever increasing) and emits
@@ -63,15 +63,16 @@ impl<'a> EntryRows<'a> {
     }
 
     /// Spec 0054, part 3: runs `work`, one command on the server that
-    /// reports whether it did the job. Once it takes longer than one
+    /// reports what became of it. Once it takes longer than one
     /// progress interval (a single file or a small tree never gets a row),
-    /// the row shows that it runs, without counts and without cancel. When
-    /// it did not do the job and the checked SFTP steps follow, the row
-    /// stops saying so at once, not only with the first count.
+    /// the row shows that it runs, without counts and without a cancel button
+    /// (a confirmed stop or a revocation still ends the command). When it
+    /// did not do the job (fallback or stop), the row stops saying so at
+    /// once, not only with the first count.
     pub(super) async fn on_server(
         &mut self,
-        work: impl std::future::Future<Output = bool>,
-    ) -> bool {
+        work: impl std::future::Future<Output = ServerRun>,
+    ) -> ServerRun {
         if self.sink.is_none() {
             return work.await;
         }
@@ -83,11 +84,11 @@ impl<'a> EntryRows<'a> {
                 true
             }
         };
-        let done = work.await;
-        if shown && !done {
+        let result = work.await;
+        if shown && result != ServerRun::Done {
             self.show_on_server(false);
         }
-        done
+        result
     }
 
     /// Row with `on_server` as given and no counts; starts the row if needed.
@@ -268,11 +269,26 @@ pub(super) async fn delete_impl_reporting(
     // Spec 0054, part 3: elevated, the entry is deleted on the server in one
     // command; the checked steps below only run when that is not possible.
     if let Some(audit) = &elevated_user {
-        let on_server = run_on_server(session, audit, ServerSideOp::Delete, path);
-        if rows.on_server(on_server).await {
-            rows.finish(Ok(true));
-            audit_elevated_change(Some(audit), "delete", path, true);
-            return Ok(());
+        let on_server = run_on_server(
+            session,
+            channel,
+            audit,
+            op.handle(),
+            ServerSideOp::Delete,
+            path,
+        );
+        match rows.on_server(on_server).await {
+            ServerRun::Done => {
+                rows.finish(Ok(true));
+                audit_elevated_change(Some(audit), "delete", path, true);
+                return Ok(());
+            }
+            ServerRun::Stopped => {
+                rows.finish(Ok(false));
+                audit_elevated_change(Some(audit), "delete", path, false);
+                return Err(ServerRun::stop_error(channel));
+            }
+            ServerRun::Fallback => {}
         }
     }
     let result = rows

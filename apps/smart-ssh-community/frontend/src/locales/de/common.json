@@ -708,7 +708,7 @@
     "CHAT_SESSION_NOT_FOUND": "Dieser gespeicherte Chat existiert nicht mehr. Wähle „Erneut versuchen“, um normal zu verbinden, ohne ihn fortzusetzen.",
     "SESSION_NOT_FOUND": "Diese Sitzung ist nicht mehr geöffnet. Öffne sie erneut über die Serverliste.",
     "SSH_SFTP_ALREADY_EXISTS": "Eine Datei oder ein Ordner mit diesem Namen existiert bereits",
-    "SSH_SFTP_TREE_CHANGED": "Der Ordner hat sich während der Aktion verändert (ein Ordner darin wurde ersetzt); sie hat dort angehalten",
+    "SSH_SFTP_TREE_CHANGED": "Der Ordner hat sich während der Aktion verändert (ein Ordner darin wurde ersetzt); sie hat dort angehalten. Prüfe den Ordner und starte die Aktion dann erneut",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Schlüsseldatei auf diesem Gerät nicht gefunden",
     "SSH_NO_COMMON_ALGORITHM": "Kein gemeinsamer SSH-Algorithmus mit dem Server. Dessen SSH-Software ist zu alt oder zu streng konfiguriert. Aktualisiere sie oder aktiviere moderne Algorithmen."
   },

@@ -22,6 +22,8 @@ struct Exec {
     /// With split start (issue #328): set when the exec channel is open;
     /// the run then waits for `release`.
     split: Option<Split>,
+    /// Set when the run was cancelled through its cancel channel.
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -39,12 +41,20 @@ struct Running {
 impl ssh_manager_core::ssh::RunningExec for Running {
     async fn run(
         self: Box<Self>,
-        _cancel: tokio::sync::oneshot::Receiver<()>,
+        cancel: tokio::sync::oneshot::Receiver<()>,
         _sink: ssh_manager_core::ssh::ExecOutputSink,
     ) -> Result<ssh_manager_core::ssh::ExecOutcome, SshError> {
         self.split.started.notify_one();
-        self.split.release.notified().await;
-        Ok(self.exec.outcome())
+        tokio::select! {
+            () = self.split.release.notified() => Ok(self.exec.outcome()),
+            Ok(()) = cancel => {
+                self.exec.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
+                let mut outcome = self.exec.outcome();
+                outcome.cancelled = true;
+                outcome.output.exit_code = None;
+                Ok(outcome)
+            }
+        }
     }
 }
 
@@ -101,6 +111,27 @@ impl SshTransport for Exec {
             split,
         })))
     }
+    /// Spec 0018, section 5: records the command and what the transport
+    /// writes after sudo's prompt (the stored password plus a newline).
+    async fn start_exec_with_sudo_password(
+        &mut self,
+        command: &str,
+        _marker: &str,
+        password: &secrecy::SecretString,
+    ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
+        let Some(split) = self.split.clone() else {
+            return Ok(None);
+        };
+        let mut line = secrecy::ExposeSecret::expose_secret(password)
+            .as_bytes()
+            .to_vec();
+        line.push(b'\n');
+        self.seen.lock().unwrap().push((command.to_string(), line));
+        Ok(Some(Box::new(Running {
+            exec: self.clone(),
+            split,
+        })))
+    }
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         unreachable!()
     }
@@ -123,6 +154,7 @@ fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
         exit_code,
         takes: std::time::Duration::ZERO,
         split: None,
+        cancelled: Arc::default(),
     };
     let mut session = app_logic::test_support::session_with_transport(Box::new(exec.clone()));
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
@@ -167,7 +199,7 @@ async fn test_elevated_delete_and_chown_run_as_one_command_on_the_server() {
     let commands: Vec<String> = f.commands().into_iter().map(|(c, _)| c).collect();
     assert_eq!(commands.len(), 2, "{commands:?}");
     assert!(
-        commands[0].contains("sudo -n -u root -- rm -rf --"),
+        commands[0].contains("sudo -n -u root -- /bin/sh -c ") && commands[0].contains("rm -rf --"),
         "{}",
         commands[0]
     );
@@ -187,13 +219,91 @@ async fn test_elevated_delete_and_chown_run_as_one_command_on_the_server() {
     );
 }
 
+/// A split-start transport that finishes at once.
+fn finishing_split(f: &mut Fixture) -> Split {
+    let split = Split {
+        started: Arc::default(),
+        release: Arc::default(),
+    };
+    split.release.notify_one();
+    f.exec.split = Some(split.clone());
+    f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
+    f.session
+        .set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
+    split
+}
+
+/// Spec 0018, section 5: the stored password goes to the transport together
+/// with sudo's prompt marker (it writes it only after that prompt), the
+/// command asks sudo once (`-v`) and the tool never reads stdin.
 #[tokio::test]
-async fn test_password_channel_passes_the_stored_password_on_stdin() {
-    let f = fixture(0, SudoAuth::Password);
+async fn test_password_channel_feeds_the_password_only_through_sudos_prompt() {
+    let mut f = fixture(0, SudoAuth::Password);
+    finishing_split(&mut f);
     delete_impl(&f.session, &f.channel(), "/t").await.unwrap();
     let (command, stdin) = f.commands().remove(0);
-    assert!(command.contains("sudo -S -k -p"), "{command}");
+    assert!(command.contains("sudo -S -p "), "{command}");
+    assert!(command.contains(" -v && printf "), "{command}");
+    assert!(command.contains("sudo -k; exit $s"), "{command}");
+    assert!(!command.contains("pw"), "{command}");
     assert_eq!(stdin, b"pw\n");
+    assert!(f.elevated.file_content("/t").is_some(), "SFTP untouched");
+}
+
+/// A transport that cannot wait for sudo's prompt never gets the password:
+/// nothing is started and the checked steps run.
+#[tokio::test]
+async fn test_a_transport_without_prompt_wait_never_gets_the_password() {
+    let f = fixture(0, SudoAuth::Password);
+    delete_impl(&f.session, &f.channel(), "/t").await.unwrap();
+    assert!(f.commands().is_empty(), "{:?}", f.commands());
+    assert!(f.elevated.file_content("/t").is_none(), "deleted over SFTP");
+}
+
+/// Spec 0085: a stop (confirmed dialog) or a revocation while the command
+/// runs cancels its exec channel; the operation ends as stopped (revoked:
+/// with the message of the inactive elevated mode) and does not continue
+/// with the checked steps.
+#[tokio::test]
+async fn test_stop_and_revocation_cancel_the_running_server_command() {
+    for revoke in [false, true] {
+        let mut f = fixture(0, SudoAuth::Nopasswd);
+        let split = Split {
+            started: Arc::default(),
+            release: Arc::default(),
+        };
+        f.exec.split = Some(split.clone());
+        f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
+        let channel = f.channel();
+        let delete = delete_impl(&f.session, &channel, "/t");
+        let meanwhile = async {
+            split.started.notified().await;
+            if revoke {
+                f.registry.revoke_session(f.session_id);
+            } else {
+                f.registry
+                    .ops()
+                    .stop_elevated(f.session_id, crate::file_ops::StopReason::Stopped);
+            }
+        };
+        let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            tokio::join!(delete, meanwhile)
+        })
+        .await
+        .expect("the stop must end the run");
+        let err = result.unwrap_err();
+        let expected = if revoke {
+            "ELEVATED_CHANNEL_INACTIVE"
+        } else {
+            super::super::transfer::FILE_OPERATION_STOPPED
+        };
+        assert_eq!(err.code, Some(expected), "revoke {revoke}");
+        assert!(
+            f.exec.cancelled.load(std::sync::atomic::Ordering::SeqCst),
+            "exec channel cancelled"
+        );
+        assert!(f.elevated.file_content("/t").is_some(), "no SFTP fallback");
+    }
 }
 
 #[tokio::test]

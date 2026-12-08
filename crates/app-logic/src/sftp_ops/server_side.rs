@@ -13,21 +13,24 @@
 //!   step, the tool treats a link as the link (`rm` removes the link,
 //!   `chown -h` changes the link).
 //! - `chmod` (GNU coreutils only): from 9.5 on no link is followed. Older
-//!   versions still follow a link in the **last component of the root**, so
-//!   the root being swapped for a link between the check and the command's
-//!   start is the one remaining window. Below the root no link is followed.
+//!   versions change each entry by its name and follow a link in the last
+//!   component: an entry (the root, or one below it) replaced by a link
+//!   between the tool's directory read and its change of that entry is
+//!   followed. The window is one entry's step, not a whole level.
 //! - Everything else: the checked per-step path, whose window is one request
 //!   between the check of a folder and the change in it.
 //!
-//! The tools are probed in the login account's `PATH`; sudo may use another
-//! `secure_path`, which the probe does not see.
+//! The probes, the root check and the tool run in one `/bin/sh` under the same
+//! sudo, so they see the `PATH` the tool gets.
 //!
 //! The command goes through the login shell of the account like every exec
 //! command; it is built for `/bin/sh -c` with [`shell_single_quote`], which
 //! every common login shell reads the same way. The script is one line
 //! (csh/tcsh cannot read a newline in quotes).
 
-use ssh_manager_core::ssh::elevated::{is_valid_target_user, shell_single_quote};
+use ssh_manager_core::ssh::elevated::{
+    is_valid_target_user, new_sudo_done_marker, new_sudo_prompt_marker, shell_single_quote,
+};
 
 /// Exit code of the command when the tools on the server are not known to be
 /// safe against a folder replaced by a link (BusyBox, unknown). Nothing was
@@ -83,8 +86,18 @@ impl ServerSideOp {
     }
 }
 
-/// The exec line for `op` on `path` as `target_user`. With `password`, sudo
-/// reads the stored password from stdin (`-S -k`, empty prompt); without, it
+/// The exec line of a server-side operation and, when the stored sudo
+/// password is to be fed, sudo's prompt marker in it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ServerSideCommand {
+    pub command: String,
+    pub prompt: Option<String>,
+}
+
+/// The exec line for `op` on `path` as `target_user`. With `password`, the
+/// line is the single-prompt form of Spec 0018, section 5 (`sudo -S -p
+/// '<prompt>' -v && …`), and [`ServerSideCommand::prompt`] is the marker the
+/// transport waits for before it writes the stored password; without, sudo
 /// must not ask (`-n`). Before the operation the line probes the tools and
 /// the root (see the module docs) and exits with [`EXIT_TOOLS_NOT_SAFE`] or
 /// [`EXIT_ROOT_NOT_PLAIN`] without changing anything. `None` when the
@@ -98,7 +111,7 @@ pub fn server_side_command(
     path: &str,
     target_user: &str,
     password: bool,
-) -> Option<String> {
+) -> Option<ServerSideCommand> {
     if !is_valid_target_user(target_user) || path.chars().any(|c| c.is_control() || c == '\u{FFFD}')
     {
         return None;
@@ -124,18 +137,38 @@ pub fn server_side_command(
             format!("chown -R -P -h -- {owner}")
         }
     };
-    let sudo = if password {
-        "sudo -S -k -p ''"
-    } else {
-        "sudo -n"
-    };
-    let script = format!(
-        r#"p={}; {}; {}; {sudo} -u {target_user} -- {tool} "$p""#,
+    // The probes, the root check and the tool run in one shell **under the
+    // same sudo**, so they see the `PATH` the tool itself gets (sudo's
+    // `secure_path` can differ from the login account's).
+    let inner = format!(
+        r#"p={}; {}; {}; {tool} "$p""#,
         shell_single_quote(path),
         op.tool_probe(),
         op.root_check(),
     );
-    Some(format!("/bin/sh -c {}", shell_single_quote(&script)))
+    let run = format!(
+        "-u {target_user} -- /bin/sh -c {}",
+        shell_single_quote(&inner)
+    );
+    let (script, prompt) = if password {
+        // Spec 0018, section 5: sudo asks once, for `-v`; the transport
+        // writes the password only after sudo's own prompt marker. The
+        // operation runs on the credentials `-v` cached, `sudo -k` drops them
+        // again, and the exit status stays the operation's.
+        let (prompt, done) = (new_sudo_prompt_marker(), new_sudo_done_marker());
+        let script = format!(
+            "sudo -S -p {} -v && printf '%s\\n' {} && sudo -n {run}; s=$?; sudo -k; exit $s",
+            shell_single_quote(&prompt),
+            shell_single_quote(&done),
+        );
+        (script, Some(prompt))
+    } else {
+        (format!("sudo -n {run}"), None)
+    };
+    Some(ServerSideCommand {
+        command: format!("/bin/sh -c {}", shell_single_quote(&script)),
+        prompt,
+    })
 }
 
 /// The chosen numeric `mode` as a symbolic mode for GNU `chmod -R` that
@@ -212,8 +245,10 @@ mod tests {
             server_side_command(ServerSideOp::Chmod { mode: 0o640 }, "/srv/x", "root", false)
                 .unwrap();
         assert!(
-            command.contains("sudo -n -u root -- chmod -R -- a-x,u=rwX,g=rX,o-rwx "),
-            "{command}"
+            command
+                .command
+                .contains("chmod -R -- a-x,u=rwX,g=rX,o-rwx "),
+            "{command:?}"
         );
         assert_eq!(
             server_side_command(
@@ -300,14 +335,16 @@ mod tests {
     #[test]
     fn delete_and_chown_build_one_sudo_command_under_sh() {
         let delete = server_side_command(ServerSideOp::Delete, "/srv/www/", "root", false).unwrap();
+        assert_eq!(delete.prompt, None);
         assert!(
-            delete.starts_with(r"/bin/sh -c 'p='\''/srv/www'\''; "),
-            "{delete}"
+            delete
+                .command
+                .starts_with("/bin/sh -c 'sudo -n -u root -- /bin/sh -c "),
+            "{delete:?}"
         );
-        assert!(
-            delete.ends_with(r#"sudo -n -u root -- rm -rf -- "$p"'"#),
-            "{delete}"
-        );
+        assert!(delete.command.contains("rm -rf -- "), "{delete:?}");
+        assert!(delete.command.contains("/srv/www"), "{delete:?}");
+        assert!(!delete.command.contains("/srv/www/"), "{delete:?}");
         let chown = server_side_command(
             ServerSideOp::Chown {
                 uid: Some(33),
@@ -319,10 +356,21 @@ mod tests {
         )
         .unwrap();
         assert!(
-            chown.contains(r#" -u www-data -- chown -R -P -h -- 33 "$p""#),
-            "{chown}"
+            chown.command.contains("-u www-data -- /bin/sh -c "),
+            "{chown:?}"
         );
-        assert!(chown.contains("sudo -S -k -p "), "{chown}");
+        assert!(chown.command.contains("chown -R -P -h -- 33 "), "{chown:?}");
+        // Spec 0018, section 5: sudo asks once, in `-v`, with its own marker;
+        // the operation runs on the cached credentials, never on stdin.
+        let prompt = chown.prompt.as_deref().unwrap();
+        assert!(
+            chown
+                .command
+                .contains(&format!("sudo -S -p '\\''{prompt}'\\'' -v && printf ")),
+            "{chown:?}"
+        );
+        assert!(chown.command.contains("sudo -k; exit $s"), "{chown:?}");
+        assert!(!chown.command.contains("-S -k"), "{chown:?}");
     }
 
     #[test]
@@ -352,8 +400,10 @@ mod tests {
         );
     }
 
-    /// A directory with stand-in tools: `sudo` prints its arguments, `rm`,
-    /// `chown` and `chmod` answer `--version`, `uname` answers `-s`.
+    /// A directory with stand-in tools: `sudo` parses its options like the
+    /// real one and runs the rest (`as <user>` first), `rm`, `chown` and
+    /// `chmod` answer `--version` or print `ran <name>` and their arguments,
+    /// `uname` answers `-s`.
     #[cfg(unix)]
     struct FakeServer {
         dir: tempfile::TempDir,
@@ -371,19 +421,29 @@ mod tests {
                 std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
                 std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
             };
-            tool("sudo", r#"for a; do printf '%s\n' "$a"; done"#);
+            tool(
+                "sudo",
+                r#"user=; while [ $# -gt 0 ]; do case "$1" in
+  -u) user=$2; shift 2;; -p) shift 2;; -n|-S|-k) shift;; -v) exit 0;;
+  --) shift; break;; *) break;; esac; done
+[ $# -gt 0 ] || exit 0
+echo "as $user"; exec "$@""#,
+            );
             for name in ["rm", "chown", "chmod"] {
                 tool(
                     name,
-                    &format!(r#"if [ "$1" = --version ]; then echo '{version}'; fi"#),
+                    &format!(
+                        r#"if [ "$1" = --version ]; then echo '{version}'; exit 0; fi
+echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
+                    ),
                 );
             }
             tool("uname", &format!("echo '{uname}'"));
             Self { dir }
         }
 
-        /// Runs `line` under `shell`; returns the exit code and what `sudo`
-        /// received (empty when it was not reached).
+        /// Runs `line` under `shell`; returns the exit code and what the
+        /// stand-ins printed (nothing when no tool was reached).
         fn run(
             &self,
             shell: &str,
@@ -404,6 +464,7 @@ mod tests {
             let args = String::from_utf8(out.stdout)
                 .unwrap()
                 .lines()
+                .filter(|line| !line.starts_with("smart-ssh-sudo-done-"))
                 .map(str::to_string)
                 .collect();
             (out.status.code(), args)
@@ -436,10 +497,15 @@ mod tests {
         ] {
             let server = FakeServer::new(version, "Linux");
             for op in ops() {
-                let line = server_side_command(op, path, "root", false).unwrap();
-                let (code, sudo) = server.run("sh", &line, tree.path());
+                let line = server_side_command(op, path, "root", false)
+                    .unwrap()
+                    .command;
+                let (code, ran) = server.run("sh", &line, tree.path());
                 assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{version:?} {op:?}");
-                assert!(sudo.is_empty(), "{version:?} {op:?}: {sudo:?}");
+                assert!(
+                    ran.iter().all(|l| !l.starts_with("ran ")),
+                    "{version:?} {op:?}: {ran:?}"
+                );
             }
         }
     }
@@ -453,22 +519,27 @@ mod tests {
         let path = tree.path().to_str().unwrap();
         let gnu = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
         for op in ops() {
-            let line = server_side_command(op, path, "root", false).unwrap();
-            let (code, sudo) = gnu.run("sh", &line, tree.path());
+            let line = server_side_command(op, path, "root", false)
+                .unwrap()
+                .command;
+            let (code, ran) = gnu.run("sh", &line, tree.path());
             assert_eq!(code, Some(0), "{op:?}");
-            assert_eq!(sudo[..3], ["-n", "-u", "root"], "{op:?}");
+            assert_eq!(ran[0], "as root", "{op:?}");
+            assert!(ran[1].starts_with("ran "), "{op:?}: {ran:?}");
         }
         for uname in ["Darwin", "FreeBSD", "OpenBSD"] {
             let bsd = FakeServer::new("illegal option", uname);
             for op in ops() {
-                let line = server_side_command(op, path, "root", false).unwrap();
-                let (code, sudo) = bsd.run("sh", &line, tree.path());
+                let line = server_side_command(op, path, "root", false)
+                    .unwrap()
+                    .command;
+                let (code, ran) = bsd.run("sh", &line, tree.path());
                 if matches!(op, ServerSideOp::Chmod { .. }) {
                     assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{uname} {op:?}");
-                    assert!(sudo.is_empty());
+                    assert!(ran.iter().all(|l| !l.starts_with("ran ")));
                 } else {
                     assert_eq!(code, Some(0), "{uname} {op:?}");
-                    assert!(!sudo.is_empty());
+                    assert!(ran.iter().any(|l| l.starts_with("ran ")));
                 }
             }
         }
@@ -488,25 +559,30 @@ mod tests {
         let missing = tree.path().join("missing");
         let server = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
         let run = |op, path: &std::path::Path| {
-            let line = server_side_command(op, path.to_str().unwrap(), "root", false).unwrap();
+            let line = server_side_command(op, path.to_str().unwrap(), "root", false)
+                .unwrap()
+                .command;
             server.run("sh", &line, tree.path())
         };
         for op in &ops()[1..] {
-            let (code, sudo) = run(*op, &link);
+            let (code, ran) = run(*op, &link);
             assert_eq!(code, Some(EXIT_ROOT_NOT_PLAIN), "{op:?} link");
-            assert!(sudo.is_empty());
+            assert!(ran.iter().all(|l| !l.starts_with("ran ")));
             assert_eq!(run(*op, &missing).0, Some(EXIT_ROOT_NOT_PLAIN), "{op:?}");
             assert_eq!(run(*op, &real).0, Some(0), "{op:?} folder");
         }
-        let (code, sudo) = run(ServerSideOp::Delete, &missing);
+        let (code, ran) = run(ServerSideOp::Delete, &missing);
         assert_eq!(code, Some(EXIT_ROOT_NOT_PLAIN));
-        assert!(sudo.is_empty(), "nothing reported as deleted");
+        assert!(
+            ran.iter().all(|l| !l.starts_with("ran ")),
+            "nothing deleted"
+        );
         assert_eq!(run(ServerSideOp::Delete, &link).0, Some(0));
         assert_eq!(run(ServerSideOp::Delete, &real).0, Some(0));
     }
 
-    /// The command line reaches `sudo` with exactly these arguments in
-    /// every installed login shell (a stand-in `sudo` prints them).
+    /// The path reaches the tool as exactly one argument in every installed
+    /// login shell (the stand-in tool prints its arguments).
     #[cfg(unix)]
     #[test]
     fn the_path_reaches_the_tool_as_one_argument_in_every_login_shell() {
@@ -525,13 +601,15 @@ mod tests {
             // Relative to `tree` (the command's working directory), so the
             // root check finds the entry under exactly this name.
             std::fs::write(tree.path().join(path), "x").unwrap();
-            let line = server_side_command(ServerSideOp::Delete, path, "root", false).unwrap();
+            let line = server_side_command(ServerSideOp::Delete, path, "root", false)
+                .unwrap()
+                .command;
             for shell in &shells {
                 let (code, args) = server.run(shell, &line, tree.path());
                 assert_eq!(code, Some(0), "{shell} {path}");
                 assert_eq!(
                     args,
-                    ["-n", "-u", "root", "--", "rm", "-rf", "--", path],
+                    ["as root", "ran rm", "-rf", "--", path],
                     "{shell} {path}"
                 );
             }

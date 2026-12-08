@@ -167,7 +167,10 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Ordner auf dem Weg (bei chmod/chown auch der Eintrag selbst) inzwischen ein
   Link ist (eine Anfrage nach dem kanonischen Pfad, sonst ein `lstat` je
   Ebene). Ist das nicht mehr so, bricht die Aktion an dieser Stelle mit
-  einer Meldung ab, die den Pfad nennt (Fehlercode `SSH_SFTP_TREE_CHANGED`);
+  einer übersetzten Meldung ab, die sagt, dass sich der Ordner geändert hat,
+  und den nächsten Schritt nennt (Fehlercode `SSH_SFTP_TREE_CHANGED`; der Pfad
+  steht nur im Protokoll). Ist die gewählte Wurzel selbst inzwischen ein Link,
+  endet die Aktion ebenso, bevor etwas geändert wird;
   schon Gelöschtes bzw. Geändertes bleibt. Die Prüfung engt das Fenster ein,
   schließt es aber nicht: Prüfung und Aktion sind getrennte Anfragen, es
   bleibt ein kurzes Restfenster (Threat Model, Abschnitt 6). Kosten: je
@@ -191,13 +194,19 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   folgen keinem Link unterhalb der Wurzel; nur die Wurzel selbst wird vorher
   geprüft, und wird sie zwischen Prüfung und Start ersetzt, behandelt das
   Werkzeug den Link als Link. GNU-`chmod` ab 9.5 folgt keinem Link; ältere
-  Versionen folgen einem Link als letzter Teil der Wurzel, das Fenster ist
-  dort die Zeit zwischen Wurzelprüfung und Start. Alle übrigen Fälle haben
+  Versionen ändern jeden Eintrag über seinen Namen und folgen einem Link als
+  letztem Teil: ein Eintrag (die Wurzel oder einer darunter), der zwischen
+  dem Lesen des Ordners und der Änderung dieses Eintrags durch einen Link
+  ersetzt wird, wird verfolgt (Fenster: der Schritt eines Eintrags). Alle übrigen Fälle haben
   das Fenster der Einzelschritte (eine Anfrage zwischen Prüfung und
-  Änderung). Die Werkzeuge werden im `PATH` des Anmeldekontos geprüft; sudo
-  kann ein anderes `secure_path` haben. Die Zeile zeigt, dass die Aktion
+  Änderung). Werkzeugprüfung, Wurzelprüfung und Werkzeug laufen in einer
+  Shell unter demselben sudo und sehen so denselben `PATH`. Das gespeicherte
+  Sudo-Passwort geht nur an die eigene Passwortabfrage von sudo (Spec 0018,
+  Abschnitt 5). Die Zeile zeigt, dass die Aktion
   auf dem Server läuft (Spinner und „Läuft auf dem Server…“, ohne Zähler und
-  ohne Abbrechen; kurze Aktionen zeigen keine Zeile), und der Hinweis
+  ohne Abbrechen-Knopf; wird die Aktion gestoppt – Ausschalten oder
+  Nutzerwechsel mit Bestätigung – oder der erhöhte Modus widerrufen, wird der
+  Befehl beendet und die Zeile zeigt „gestoppt“; schon Geändertes bleibt; kurze Aktionen zeigen keine Zeile), und der Hinweis
   verschwindet bei Erfolg, Fehler und Rückfall sofort; bei einem Fehler
   bleibt die Zeile mit der Meldung stehen. Der Befehl hält die Verbindung
   nicht für die ganze Dauer gesperrt: Terminal, andere Dateiaktionen und

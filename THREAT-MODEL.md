@@ -654,12 +654,15 @@ Risks we know about and accept, with the reason.
   `rm` and `chown` never follow a link below the root, only the root is
   checked beforehand and replaced between that check and the start it is
   handled as a link; GNU `chmod` from 9.5 follows no link, older versions
-  follow a link in the last component of the root (window: root check to
-  start); the per-step path keeps one request between check and change. The
-  tools are probed in the login account's `PATH`, sudo may use another.
-  A chmod with setuid, setgid or sticky bits and the fallback when the
-  command is not allowed keep the per-step checks. The stored sudo password
-  is fed to the command's stdin at one place and its copy is zeroed.
+  change each entry by name and follow a link in the last component (an
+  entry, the root or one below it, replaced between the directory read and
+  that entry's change; window: one entry's step); the per-step path keeps one
+  request between check and change. Probes, root check and tool run in one
+  shell under the same sudo, so they see the same `PATH`. A chmod with
+  setuid, setgid or sticky bits and the fallback when the command is not
+  allowed keep the per-step checks. The stored sudo password goes only to
+  sudo's own prompt (the single-prompt form of Spec 0018, section 5). A stop
+  or a revocation of the elevated channel ends the running command.
   Accepted because only someone who can already write inside the tree can
   use it; mitigation: do not run recursive actions on folders that other
   users can write to without elevated rights.

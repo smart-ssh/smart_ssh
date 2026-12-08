@@ -413,7 +413,9 @@ async fn test_chmod_recursive_does_not_follow_a_symlink_at_the_root() {
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     let mut sftp = LocalFileSession::new();
 
-    chmod_recursive(
+    // Ein Wurzelordner, der inzwischen ein Link ist, wurde ersetzt: die
+    // Aktion hört auf, statt `SETSTAT` durch den Link zu schicken.
+    let err = chmod_recursive(
         &mut sftp,
         link.to_str().unwrap(),
         0o700,
@@ -422,7 +424,8 @@ async fn test_chmod_recursive_does_not_follow_a_symlink_at_the_root() {
         &OpHandle::detached(),
     )
     .await
-    .expect("chmod_recursive() sollte gelingen (setzt nur den Symlink selbst)");
+    .expect_err("chmod_recursive() must stop at a root that is a link");
+    assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
 
     let victim_entry = sftp.stat(victim.to_str().unwrap()).await.unwrap();
     assert_eq!(
