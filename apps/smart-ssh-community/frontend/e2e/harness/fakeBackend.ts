@@ -26,6 +26,8 @@ const MCP_SETTINGS = {
   token: "e2e-token-not-a-secret",
   allowedServerIds: [] as string[],
   confirmTimeoutSecs: 120,
+  startError: null,
+  running: false,
 };
 
 const PERSIST_KEY = "smart-ssh-e2e-fake-backend";

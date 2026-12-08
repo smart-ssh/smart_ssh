@@ -270,6 +270,29 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
         Ok(None)
     }
 
+    /// Spec 0018: simulates a sudo that asks. The random markers are
+    /// recorded and looked up as `<marker>` and `<done>`, so tests can name
+    /// the command; the stdin entry is what the real transport writes after
+    /// the prompt marker.
+    async fn start_exec_with_sudo_password(
+        &mut self,
+        command: &str,
+        marker: &str,
+        password: &secrecy::SecretString,
+    ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
+        let command = without_sudo_marker(&command.replace(marker, SUDO_MARKER_PLACEHOLDER));
+        let mut line = secrecy::ExposeSecret::expose_secret(password)
+            .as_bytes()
+            .to_vec();
+        line.push(b'\n');
+        self.stdin_calls
+            .lock()
+            .unwrap()
+            .push((command.clone(), line));
+        let output = self.execute(&command).await;
+        Ok(Some(Box::new(FinishedExec(Some(output)))))
+    }
+
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         Err(SshError::ChannelError(
             "in diesem Test nicht unterstützt".to_string(),
@@ -278,6 +301,55 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
 
     async fn disconnect(&mut self) -> Result<(), SshError> {
         Ok(())
+    }
+}
+
+/// Spec 0018: how [`MockSshTransport`] records the sudo prompt marker.
+pub(crate) const SUDO_MARKER_PLACEHOLDER: &str = "<marker>";
+/// Spec 0018: how [`MockSshTransport`] records the marker printed after
+/// `sudo -v`.
+pub(crate) const SUDO_DONE_PLACEHOLDER: &str = "<done>";
+
+/// `text` with every random sudo prompt marker replaced by
+/// [`SUDO_MARKER_PLACEHOLDER`].
+pub(crate) fn without_sudo_marker(text: &str) -> String {
+    let done = regex::Regex::new(r"smart-ssh-sudo-done-[0-9a-f]{16}:").expect("valid regex");
+    let text = done.replace_all(text, SUDO_DONE_PLACEHOLDER);
+    let re = regex::Regex::new(r"smart-ssh-sudo-[0-9a-f]{16}:").expect("valid regex");
+    re.replace_all(&text, SUDO_MARKER_PLACEHOLDER).into_owned()
+}
+
+/// `sudo systemctl restart nginx` as the mock records it with the password.
+pub(crate) const SUDO_RESTART: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit $s";
+pub(crate) const SUDO_STATUS: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl status nginx; s=$?; sudo -k; exit $s";
+
+/// `command` (`sudo …`) as the mock records it with the password.
+pub(crate) fn sudo_fed(command: &str) -> String {
+    let rest = command.strip_prefix("sudo").expect("a sudo command");
+    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; s=$?; sudo -k; exit $s")
+}
+
+/// `command` (`sudo …`) as the mock records it with the password on a
+/// session whose shell is not read as POSIX.
+pub(crate) fn sudo_fed_other_shell(command: &str) -> String {
+    let rest = command.strip_prefix("sudo").expect("a sudo command");
+    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; exit $?")
+}
+
+/// A command whose result is already known.
+struct FinishedExec(Option<Result<CommandOutput, SshError>>);
+
+#[async_trait]
+impl ssh_manager_core::ssh::RunningExec for FinishedExec {
+    async fn run(
+        mut self: Box<Self>,
+        _cancel: tokio::sync::oneshot::Receiver<()>,
+        _sink: ssh_manager_core::ssh::ExecOutputSink,
+    ) -> Result<ssh_manager_core::ssh::ExecOutcome, SshError> {
+        Ok(ssh_manager_core::ssh::ExecOutcome {
+            output: self.0.take().expect("run once")?,
+            cancelled: false,
+        })
     }
 }
 
@@ -379,6 +451,7 @@ pub(crate) fn session_with_ai_provider(
             // prüfen, setzen es ausdrücklich über
             // `set_red_risk_always_confirm_for_tests(false)`.
             red_risk_always_confirm: true,
+            posix_shell: std::sync::atomic::AtomicBool::new(true),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),

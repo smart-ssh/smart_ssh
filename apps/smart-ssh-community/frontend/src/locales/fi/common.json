@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Komento – muokattavissa",
+    "hiddenCharsHint": "Sisältää piilotettuja merkkejä, jotka näytetään koodinvaihtomerkintöinä; muokattaessa ne lähetetään kirjoitetussa muodossa.",
     "execute": "Suorita",
     "deny": "Estä",
     "scopeThisServer": "Tämä palvelin",
@@ -665,6 +666,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Tekoälyn toinen mielipide on päällä, mutta sitä ei voitu ottaa käyttöön tässä istunnossa (palveluntarjoaja poistettu tai tunnistetietoa ei löytynyt). Se ei tarkista komentoja – korjaa asetus ja yhdistä uudelleen.",
     "REDACTION_INCOMPLETE": "Joitakin tämän palvelimen salaisia arvoja ei voitu ladata; niitä ei ehkä peitetä tekoälylle lähetettävässä sisällössä.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Palvelimen nykyisiä tunnisteita ei voitu lukea – vaatii vahvistuksen",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Palvelimen komentotulkki ei ole POSIX-komentotulkki (sh, bash, dash, ksh, ash, mksh, posh) tai sitä ei voitu selvittää, ja se voi lukea komennon eri tavalla kuin suodatin – vaatii vahvistuksen",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Riski arvioitu punaiseksi tai sitä ei voitu arvioida luotettavasti (esim. liian pitkä) – vaatii aina vahvistuksen",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Muistiinpanojen päivitykset vaativat aina vahvistuksen",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Tiedostoon kirjoitukset vaativat aina vahvistuksen",
@@ -728,7 +730,12 @@
     "copyConfigFailed": "Määritystä ei voitu kopioida.",
     "tokenReveal": "Näytä tunnus",
     "tokenHide": "Piilota tunnus",
-    "copyConfigNote": "Kopioi koko määrityksen todellisella tunnuksella, vaikka se on piilotettu."
+    "copyConfigNote": "Kopioi koko määrityksen todellisella tunnuksella, vaikka se on piilotettu.",
+    "startFailedPortInUse": "MCP-palvelin ei käynnistynyt: toinen ohjelma käyttää sen porttia. Ohjelma voi yrittää siepata pääsytunnisteen, jonka MCP-asiakkaasi lähettävät. Sulje se ja kytke palvelin sitten pois päältä ja takaisin päälle.",
+    "startFailed": "MCP-palvelin ei käynnistynyt.",
+    "tokenRenewedAfterFailure": "Pääsytunniste uusittiin, ja se uusitaan uudelleen, kun palvelin käynnistyy, joten siepattu kopio on hyödytön. Syötä pääsytunniste MCP-asiakkaisiisi vasta, kun palvelin on käynnissä.",
+    "tokenNotRenewedAfterFailure": "Pääsytunnistetta ei voitu uusia, joten palvelin pysyy pois päältä. Yritä uudelleen kytkemällä se pois päältä ja takaisin päälle.",
+    "tokenShownWhileRunning": "Pääsytunniste ja asiakkaan määritys näkyvät, kun palvelin on käynnissä."
   },
   "firstRunNotice": {
     "title": "Ennen aloitusta",
@@ -1373,7 +1380,10 @@
     "injectionChecking": "Tarkistetaan tulostetta …",
     "injectionSuspected": "Varoitus: tämä tuloste näyttää yritykseltä syöttää ohjeita.",
     "injectionSuspectedReason": "Tarkistavan tekoälyn antama syy: {{reason}}",
-    "injectionConfirmReason": "Syy: {{reason}}"
+    "injectionConfirmReason": "Syy: {{reason}}",
+    "openLinkTitle": "Avataanko linkki selaimessa?",
+    "openLinkMessage": "Tämä linkki avautuu verkkoselaimessasi:\n\n{{url}}",
+    "openLinkOpen": "Avaa"
   },
   "notes": {
     "largeNoteHint": "Tämä muistiinpano on hyvin suuri, ja sitä voidaan lyhentää tekoälyn kontekstia varten pitkissä istunnoissa. Tallennettu muistiinpano säilyy täydellisenä.",
@@ -1640,6 +1650,7 @@
     "summaryInterrupted_other": "{{count}} keskeytetty",
     "summaryFailed_one": "{{count}} epäonnistui",
     "summaryFailed_other": "{{count}} epäonnistui",
-    "remaining": "{{time}} jäljellä"
+    "remaining": "{{time}} jäljellä",
+    "mcpServerTitle": "MCP-palvelin"
   }
 }

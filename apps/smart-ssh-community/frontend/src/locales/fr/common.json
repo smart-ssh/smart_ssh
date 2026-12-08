@@ -425,6 +425,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Commande — modifiable",
+    "hiddenCharsHint": "Contient des caractères cachés affichés comme séquences d'échappement ; si vous modifiez, ils sont envoyés tels qu'ils sont écrits.",
     "execute": "Exécuter",
     "deny": "Refuser",
     "scopeThisServer": "Ce serveur",
@@ -667,6 +668,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Le second avis IA est activé mais n’a pas pu être mis en place pour cette session (fournisseur supprimé ou identifiant introuvable). Les commandes ne sont pas vérifiées par lui – corrigez le réglage et reconnectez-vous.",
     "REDACTION_INCOMPLETE": "Certaines valeurs secrètes de ce serveur n'ont pas pu être chargées ; elles risquent de ne pas être masquées dans ce qui est envoyé à l'IA.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Les tags actuels du serveur n'ont pas pu être lus – confirmation requise",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Le shell du serveur n'est pas un shell POSIX (sh, bash, dash, ksh, ash, mksh, posh) ou n'a pas pu être déterminé et peut lire la commande autrement que le filtre – confirmation requise",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risque évalué comme rouge, ou n’ayant pas pu être évalué de façon fiable (p. ex. trop long) – exige toujours une confirmation",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Les mises à jour de notes exigent toujours une confirmation",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Les écritures de fichiers exigent toujours une confirmation",
@@ -730,7 +732,12 @@
     "copyConfigFailed": "Impossible de copier la configuration.",
     "tokenReveal": "Afficher le jeton",
     "tokenHide": "Masquer le jeton",
-    "copyConfigNote": "Copie la configuration complète avec le vrai jeton, même s'il est masqué."
+    "copyConfigNote": "Copie la configuration complète avec le vrai jeton, même s'il est masqué.",
+    "startFailedPortInUse": "Le serveur MCP n'a pas pu démarrer : son port est utilisé par un autre programme. Ce programme pourrait tenter d'intercepter le jeton envoyé par vos clients MCP. Fermez-le, puis désactivez et réactivez le serveur.",
+    "startFailed": "Le serveur MCP n'a pas pu démarrer.",
+    "tokenRenewedAfterFailure": "Le jeton a été renouvelé et le sera de nouveau au démarrage du serveur : une copie interceptée est donc inutilisable. Saisissez le jeton dans vos clients MCP seulement une fois le serveur démarré.",
+    "tokenNotRenewedAfterFailure": "Le jeton n'a pas pu être renouvelé, le serveur reste donc arrêté. Désactivez-le puis réactivez-le pour réessayer.",
+    "tokenShownWhileRunning": "Le jeton et la configuration du client s'affichent une fois le serveur démarré."
   },
   "firstRunNotice": {
     "title": "Avant de commencer",
@@ -1385,7 +1392,10 @@
     "injectionChecking": "Vérification de la sortie …",
     "injectionSuspected": "Attention : cette sortie ressemble à une tentative d’injection d’instructions.",
     "injectionSuspectedReason": "Motif indiqué par l’IA de contrôle : {{reason}}",
-    "injectionConfirmReason": "Motif : {{reason}}"
+    "injectionConfirmReason": "Motif : {{reason}}",
+    "openLinkTitle": "Ouvrir le lien dans le navigateur ?",
+    "openLinkMessage": "Ce lien s'ouvrira dans votre navigateur web :\n\n{{url}}",
+    "openLinkOpen": "Ouvrir"
   },
   "notes": {
     "largeNoteHint": "Cette note est très volumineuse et peut être raccourcie dans le contexte de l’IA lors de longues sessions. La note enregistrée reste complète.",
@@ -1655,6 +1665,7 @@
     "summaryFailed_one": "{{count}} en échec",
     "summaryFailed_many": "{{count}} en échec",
     "summaryFailed_other": "{{count}} en échec",
-    "remaining": "{{time}} restantes"
+    "remaining": "{{time}} restantes",
+    "mcpServerTitle": "Serveur MCP"
   }
 }

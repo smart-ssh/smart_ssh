@@ -20,6 +20,8 @@ use tauri_plugin_store::StoreExt;
 
 use ssh_manager_core::shared::ServerId;
 
+use app_logic::mcp_token::start::{McpStartFailure, TokenSource};
+
 use crate::mcp_backend::AppMcpBackend;
 use crate::settings_store;
 use app_logic::error::CommandResult;
@@ -38,7 +40,10 @@ const CONFIRM_TIMEOUT_SECS_KEY: &str = "mcpServerConfirmTimeoutSecs";
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerSettingsDto {
+    /// The stored switch (Spec 0028, §8a: stays on after a failed start).
     pub enabled: bool,
+    /// Whether the server runs; the settings show the token only then.
+    pub running: bool,
     /// `http://127.0.0.1:<port>` — der Wert, den der Nutzer in seinen
     /// externen Client (z. B. Claude Codes MCP-Konfiguration) einträgt.
     pub endpoint: String,
@@ -50,6 +55,9 @@ pub struct McpServerSettingsDto {
     /// `set_mcp_server_confirm_timeout_secs`), analog zu einem geänderten
     /// Port.
     pub confirm_timeout_secs: u64,
+    /// Spec 0028, §8a: why the last start failed (port taken, token
+    /// renewed); `None` while the server runs or MCP is off.
+    pub start_error: Option<McpStartFailure>,
 }
 
 /// The token is shown to the user on purpose (IPC), but `Debug` must not
@@ -62,6 +70,8 @@ impl std::fmt::Debug for McpServerSettingsDto {
             .field("token", &"[REDACTED]")
             .field("allowed_server_ids", &self.allowed_server_ids)
             .field("confirm_timeout_secs", &self.confirm_timeout_secs)
+            .field("running", &self.running)
+            .field("start_error", &self.start_error)
             .finish()
     }
 }
@@ -190,7 +200,8 @@ fn sync_live_state_from_store(app: &AppHandle, state: &AppState) -> CommandResul
 }
 
 async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServerSettingsDto> {
-    let enabled = state.mcp.runtime.lock().await.is_some();
+    let enabled = is_enabled_setting(app)?;
+    let running = state.mcp.runtime.lock().await.is_some();
     let token = load_or_init_token(app, state)?;
     let allowed_server_ids = lock_tolerating_poison(&state.mcp.allowed_servers)
         .iter()
@@ -198,6 +209,7 @@ async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServer
         .collect();
     Ok(McpServerSettingsDto {
         enabled,
+        running,
         // `/mcp` — der tatsächliche Streamable-HTTP-Pfad, s.
         // `mcp_server::config::serve_with_limits`s `nest_service("/mcp", ...)`. Ohne
         // diesen Suffix wäre der angezeigte Wert nicht direkt in eine
@@ -209,26 +221,31 @@ async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServer
         token,
         allowed_server_ids,
         confirm_timeout_secs: load_confirm_timeout_secs(app)?,
+        start_error: *lock_tolerating_poison(&state.mcp.start_failure),
     })
 }
 
 /// Startet den Server, falls nicht schon einer läuft — ein zweiter
 /// `set_mcp_server_enabled(true)`-Aufruf (z. B. durch Doppelklick im UI)
 /// ist damit ein No-Op statt eines zweiten Listeners auf demselben Port.
-async fn start_server_if_not_running(app: &AppHandle, state: &AppState) -> CommandResult<()> {
-    let mut runtime = state.mcp.runtime.lock().await;
-    if runtime.is_some() {
-        return Ok(());
-    }
+///
+/// Spec 0028, §8a: a failed start is not an error of the command. The token
+/// is renewed and the failure shows in the settings (`start_error`).
+async fn start_server_if_not_running(
+    app: &AppHandle,
+    state: &AppState,
+) -> CommandResult<Result<(), McpStartFailure>> {
     let backend: Arc<dyn mcp_server::McpBackend> = Arc::new(AppMcpBackend::new(app.clone()));
     let config = mcp_server::McpServerConfig {
         confirm_timeout: std::time::Duration::from_secs(load_confirm_timeout_secs(app)?),
         ..mcp_server::McpServerConfig::default()
     };
-    let handle = mcp_server::serve(config, backend, state.mcp.token.clone()).await?;
-    tracing::info!(origin = "mcp", addr = %handle.local_addr, "mcp server started");
-    *runtime = Some(handle);
-    Ok(())
+    let tokens = TokenSource {
+        credentials: state.credential_store.as_ref(),
+        legacy: &SettingsJsonToken { app },
+        generate: &generate_token,
+    };
+    Ok(app_logic::mcp_token::start::start_server(&state.mcp, config, backend, &tokens).await)
 }
 
 async fn stop_server_if_running(mcp: &app_logic::state::McpState) {
@@ -262,9 +279,10 @@ pub async fn set_mcp_server_enabled(
     })?;
 
     if enabled {
-        start_server_if_not_running(&app, &state).await?;
+        let _ = start_server_if_not_running(&app, &state).await?;
     } else {
         stop_server_if_running(&state.mcp).await;
+        *lock_tolerating_poison(&state.mcp.start_failure) = None;
     }
     build_dto(&app, &state).await
 }
@@ -313,7 +331,7 @@ pub async fn set_mcp_server_confirm_timeout_secs(
     let was_running = state.mcp.runtime.lock().await.is_some();
     if was_running {
         stop_server_if_running(&state.mcp).await;
-        start_server_if_not_running(&app, &state).await?;
+        let _ = start_server_if_not_running(&app, &state).await?;
     }
     build_dto(&app, &state).await
 }
@@ -333,25 +351,54 @@ pub async fn set_mcp_server_allowed_servers(
 /// Beim App-Start aufgerufen (s. `lib.rs::run`s `.setup(...)`): startet den
 /// Server automatisch, falls er beim letzten Beenden aktiviert war — ein
 /// einmal aktivierter externer Zugriff soll nicht bei jedem Neustart
-/// erneut manuell angestoßen werden müssen. Fehler beim Start werden nur
-/// geloggt, nicht dem App-Start in den Weg gestellt (derselbe
-/// Fail-safe-Gedanke wie bei `resolve_second_opinion_provider`: lieber kein
-/// MCP-Server als ein blockierter App-Start).
+/// erneut manuell angestoßen werden müssen. Fehler beim Start stehen dem
+/// App-Start nicht im Weg (derselbe Fail-safe-Gedanke wie bei
+/// `resolve_second_opinion_provider`: lieber kein MCP-Server als ein
+/// blockierter App-Start). Spec 0028, §8a: a failed start shows up as a
+/// failed entry in the activity center, so the user sees it without
+/// opening the settings.
 pub async fn autostart_if_enabled(app: &AppHandle) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
     match sync_live_state_from_store(app, &state).and(is_enabled_setting(app)) {
-        Ok(true) => {
-            if let Err(err) = start_server_if_not_running(app, &state).await {
+        Ok(true) => match start_server_if_not_running(app, &state).await {
+            Ok(Ok(())) => {}
+            Ok(Err(failure)) => report_start_failure(app, failure),
+            Err(err) => {
                 tracing::warn!(origin = "mcp", error = %err.message, "mcp autostart failed");
             }
-        }
+        },
         Ok(false) => {}
         Err(err) => {
             tracing::warn!(origin = "mcp", error = %err.message, "mcp autostart settings read failed");
         }
     }
+}
+
+/// Error code of the failed activity; the frontend translates it.
+fn start_failure_code(failure: McpStartFailure) -> &'static str {
+    // `mcpStartFailureFromCode` in `frontend/src/components/mcpStartFailure.ts`
+    // maps these back; `test_start_failure_codes_match_the_frontend` checks it.
+    match (failure.port_in_use, failure.token_renewed) {
+        (true, true) => "mcp_start_port_in_use",
+        (false, true) => "mcp_start_failed",
+        (true, false) => "mcp_start_port_in_use_token_not_renewed",
+        (false, false) => "mcp_start_token_not_renewed",
+    }
+}
+
+fn report_start_failure(app: &AppHandle, failure: McpStartFailure) {
+    let handle = crate::activities::activities(app).start(app_logic::activities::ActivitySpec {
+        kind: "mcp-server".into(),
+        key: "start".into(),
+        title_key: "activities.mcpServerTitle".into(),
+        ..Default::default()
+    });
+    handle.fail(
+        start_failure_code(failure),
+        "The MCP server could not start. See Settings > MCP server.",
+    );
 }
 
 #[cfg(test)]
@@ -455,15 +502,43 @@ mod tests {
     /// `McpServerConfig::default()` (fest 5 Minuten) konstruierte, egal was
     /// in den Einstellungen stand. Ohne persistierten Wert muss weiterhin
     /// exakt der Backend-Default gelten.
+    /// Spec 0028, §8a: every failure has its own code, and the frontend
+    /// maps each code back to the same failure.
+    #[test]
+    fn test_start_failure_codes_match_the_frontend() {
+        // A Windows checkout may have CRLF line endings.
+        let frontend = include_str!(
+            "../../../apps/smart-ssh-community/frontend/src/components/mcpStartFailure.ts"
+        )
+        .replace("\r\n", "\n");
+        for port_in_use in [true, false] {
+            for token_renewed in [true, false] {
+                let code = start_failure_code(McpStartFailure {
+                    port_in_use,
+                    token_renewed,
+                });
+                let mapping = format!(
+                    "case \"{code}\":\n      return {{ portInUse: {port_in_use}, tokenRenewed: {token_renewed} }};"
+                );
+                assert!(
+                    frontend.contains(&mapping),
+                    "missing in the frontend: {mapping}"
+                );
+            }
+        }
+    }
+
     /// Issue #848: `Debug` hides the token but still prints the other fields.
     #[test]
     fn test_settings_dto_debug_hides_token() {
         let dto = McpServerSettingsDto {
             enabled: true,
             endpoint: "http://127.0.0.1:1234".into(),
+            running: true,
             token: "tok-s3cr3t-value".into(),
             allowed_server_ids: vec![],
             confirm_timeout_secs: 7,
+            start_error: None,
         };
         let shown = format!("{dto:?}");
         assert!(!shown.contains("tok-s3cr3t-value"), "{shown}");

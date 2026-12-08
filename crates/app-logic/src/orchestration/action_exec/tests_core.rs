@@ -938,24 +938,51 @@ fn test_detect_elevation_prefix_ignores_sudo_mid_chain() {
     );
 }
 
+fn markers() -> SudoMarkers {
+    SudoMarkers {
+        prompt: "m:".to_string(),
+        done: "d:".to_string(),
+    }
+}
+
 #[test]
-fn test_command_with_stdin_password_flag_inserts_dash_s() {
+fn test_command_with_stdin_password_flag_inserts_prompt_options() {
     assert_eq!(
-        command_with_stdin_password_flag("sudo systemctl restart nginx"),
-        Some("sudo -S systemctl restart nginx".to_string())
+        command_with_stdin_password_flag("sudo systemctl restart nginx", &markers(), true),
+        Some(
+            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit $s"
+                .to_string()
+        )
     );
 }
 
 #[test]
 fn test_command_with_stdin_password_flag_none_for_non_elevated_command() {
-    assert_eq!(command_with_stdin_password_flag("ls -la"), None);
+    assert_eq!(
+        command_with_stdin_password_flag("ls -la", &markers(), true),
+        None
+    );
 }
 
 #[test]
 fn test_command_with_stdin_password_flag_leaves_existing_dash_s_untouched() {
     // KI/Nutzer hat die Passworteingabe bereits selbst vorgesehen —
-    // nicht gegensteuern (s. Doc-Kommentar).
-    assert_eq!(command_with_stdin_password_flag("sudo -S apt update"), None);
+    // nicht gegensteuern (s. Doc-Kommentar). Only sudo's own options count.
+    assert_eq!(
+        command_with_stdin_password_flag("sudo -S apt update", &markers(), true),
+        None
+    );
+    assert_eq!(
+        command_with_stdin_password_flag("sudo -A apt update", &markers(), true),
+        None
+    );
+    assert_eq!(
+        command_with_stdin_password_flag("sudo sort -S 1M f", &markers(), true),
+        Some(
+            "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n sort -S 1M f; s=$?; sudo -k; exit $s"
+                .to_string()
+        )
+    );
 }
 
 /// Kern von Spec 0018, Abschnitt 5: ein hinterlegtes Sudo-Passwort wird
@@ -965,8 +992,7 @@ fn test_command_with_stdin_password_flag_leaves_existing_dash_s_untouched() {
 /// Spec-Dokument Abschnitt 5, letzter Absatz).
 #[tokio::test]
 async fn test_sudo_command_with_stored_password_uses_stdin_and_rewritten_command() {
-    let transport = MockSshTransport::default()
-        .with_response("sudo -S systemctl restart nginx", output("done"));
+    let transport = MockSshTransport::default().with_response(SUDO_RESTART, output("done"));
     // Handle vor dem Verschieben von `transport` in die Session ziehen
     // (analog zu `MockAiProvider::received_contexts_handle`).
     let stdin_calls = transport.stdin_calls_handle();
@@ -1008,23 +1034,24 @@ async fn test_sudo_command_with_stored_password_uses_stdin_and_rewritten_command
     );
     let (_, result_payload) = &events[1];
     assert_eq!(
-        result_payload["result"]["command"], "sudo -S systemctl restart nginx",
+        without_sudo_marker(result_payload["result"]["command"].as_str().unwrap()),
+        SUDO_RESTART,
         "das tatsächlich ausgeführte Kommando (mit -S) muss im Ergebnis-Event stehen"
     );
 
     let history = session.ai.context.lock().await.history.clone();
     assert!(matches!(
         &history[0].content,
-        MessageContent::CommandResult { command, .. } if command == "sudo -S systemctl restart nginx"
+        MessageContent::CommandResult { command, .. } if without_sudo_marker(command) == SUDO_RESTART
     ));
 
     let calls = stdin_calls.lock().unwrap();
     assert_eq!(
         calls.len(),
         1,
-        "execute_with_stdin muss genau einmal aufgerufen werden"
+        "the password must be handed over exactly once"
     );
-    assert_eq!(calls[0].0, "sudo -S systemctl restart nginx");
+    assert_eq!(calls[0].0, SUDO_RESTART);
     assert_eq!(
         calls[0].1,
         b"hunter2\n".to_vec(),
@@ -1077,7 +1104,7 @@ async fn test_chat_action_proposed_flags_uses_stored_sudo_password() {
             }),
             AiEvent::Done,
         ],
-        MockSshTransport::default().with_response("sudo -S apt update", output("")),
+        MockSshTransport::default().with_response(sudo_fed("sudo apt update"), output("")),
     );
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     let emitter = TestEmitter::default();

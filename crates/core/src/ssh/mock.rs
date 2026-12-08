@@ -56,6 +56,8 @@ struct Inner {
     posix_rename: bool,
     /// Issue #1714: paths whose chunked/ranged reads fail.
     read_fails_for: HashSet<String>,
+    /// Path -> the server's status text a capped read fails with.
+    read_errors: HashMap<String, String>,
     /// Issue #1714: `stat` size override per path (a file that is larger than
     /// reported, like a grown log or an endless special file).
     reported_sizes: HashMap<String, u64>,
@@ -96,6 +98,15 @@ impl MockSftpSession {
         lock_tolerating_poison(&self.inner)
             .permission_denied_paths
             .insert(path.into());
+        self
+    }
+
+    /// `read_file_capped` of `path` fails with `message` as the server's
+    /// status text (a text the server chooses).
+    pub fn with_read_error(self, path: impl Into<String>, message: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .read_errors
+            .insert(path.into(), message.into());
         self
     }
 
@@ -249,6 +260,9 @@ impl SftpSession for MockSftpSession {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("read_file_capped {path}"));
         inner.capped_limits.push(max_bytes);
+        if let Some(message) = inner.read_errors.get(path) {
+            return Err(SshError::SftpPermissionDenied(message.clone()));
+        }
         let content = inner
             .files
             .get(path)

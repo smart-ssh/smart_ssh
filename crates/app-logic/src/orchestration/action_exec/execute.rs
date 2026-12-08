@@ -118,10 +118,10 @@ pub(super) async fn execute_action(
     }
 }
 
-/// Spec 0018, Abschnitt 3: erkennt einen `sudo`/`doas`-Aufruf, der das
-/// **gesamte** Kommando bildet (kein Treffer mitten in einer Kommandokette,
-/// s. Spec-Dokument für die bewusste Einschränkung). Liefert bei Treffer
-/// das Präfix (`"sudo"`/`"doas"`) zurück.
+/// Spec 0018, Abschnitt 7: whether the command starts with `sudo`/`doas`
+/// (the escalation to `Confirm` while a password is stored). Says nothing
+/// about feeding the password, see [`command_with_stdin_password_flag`].
+/// Liefert bei Treffer das Präfix (`"sudo"`/`"doas"`) zurück.
 pub(super) fn detect_elevation_prefix(command: &str) -> Option<&'static str> {
     let trimmed = command.trim_start();
     ["sudo", "doas"].into_iter().find(|&prefix| {
@@ -131,18 +131,80 @@ pub(super) fn detect_elevation_prefix(command: &str) -> Option<&'static str> {
     })
 }
 
-/// Spec 0018, Abschnitt 5: liefert das für `-S`+Stdin-Passworteingabe
-/// vorbereitete Kommando, falls `command` elevation-fähig ist und noch kein
-/// eigenes `-S`/`-A`-Flag enthält (dann haben KI/Nutzer die
-/// Passworteingabe bereits selbst vorgesehen, nicht gegensteuern).
-pub(super) fn command_with_stdin_password_flag(command: &str) -> Option<String> {
-    let prefix = detect_elevation_prefix(command)?;
-    if command.contains("-S") || command.contains("-A") {
+/// Spec 0018, Abschnitt 5: the two random markers of one command that gets
+/// the stored password. `prompt` is sudo's password prompt; `done` is printed
+/// on stdout once sudo has checked the credentials, before the command itself
+/// starts, and is taken out of the output again before it is shown, logged or
+/// given to the AI.
+pub(super) struct SudoMarkers {
+    pub(super) prompt: String,
+    pub(super) done: String,
+}
+
+impl SudoMarkers {
+    pub(super) fn new() -> Self {
+        let done = ssh_manager_core::ssh::elevated::new_sudo_prompt_marker().replacen(
+            "smart-ssh-sudo-",
+            "smart-ssh-sudo-done-",
+            1,
+        );
+        Self {
+            prompt: ssh_manager_core::ssh::elevated::new_sudo_prompt_marker(),
+            done,
+        }
+    }
+}
+
+/// Spec 0018, Abschnitt 5: the command prepared for the stored password, if
+/// `command` is exactly one simple `sudo` call without its own password or
+/// prompt option (`ssh_manager_core::filter::is_plain_sudo_invocation`):
+///
+/// `sudo -S -p '<prompt>' -v && printf '%s\n' '<done>' && sudo -n …; s=$?; sudo -k; exit $s`
+///
+/// Only `sudo -v` runs before `<done>`, so a `<prompt>` before it is sudo's
+/// own. `<done>` goes to stdout without any redirection, so it reads the same
+/// in every shell (in csh `>&2` would be a file redirection), and the
+/// transport stops feeding at the first stdout byte. The command itself
+/// starts after `<done>` and runs with the
+/// credentials `-v` just cached, never with the password on its stdin. No
+/// `-k` on the `-v` step: it would keep `-v` from caching them. The trailing
+/// `exit` keeps the shell from replacing itself with the last `sudo`, so
+/// all `sudo` calls share the parent process their cached credentials are
+/// bound to without a terminal; `sudo -k` then drops those credentials, so
+/// they do not outlive the command.
+///
+/// On a login shell that is not read as POSIX (`posix_shell` false, e.g.
+/// csh or tcsh), only a call without any character such a shell may read
+/// as syntax qualifies ([`ssh_manager_core::filter::is_plain_sudo_for_other_shells`]),
+/// and the tail is `; exit $?`: `s=$?` is no assignment in csh, so the
+/// credentials stay cached there until sudo's own timeout.
+pub(super) fn command_with_stdin_password_flag(
+    command: &str,
+    markers: &SudoMarkers,
+    posix_shell: bool,
+) -> Option<String> {
+    if !feeds_on_shell(command, posix_shell) {
         return None;
     }
-    let trimmed = command.trim_start();
-    let rest = &trimmed[prefix.len()..];
-    Some(format!("{prefix} -S{rest}"))
+    let rest = &command.trim_start()["sudo".len()..];
+    let quote = ssh_manager_core::ssh::elevated::shell_single_quote;
+    let tail = if posix_shell {
+        "s=$?; sudo -k; exit $s"
+    } else {
+        "exit $?"
+    };
+    Some(format!(
+        "sudo -S -p {} -v && printf '%s\\n' {} && sudo -n{rest}; {tail}",
+        quote(&markers.prompt),
+        quote(&markers.done)
+    ))
+}
+
+/// Whether the stored password may be fed to `command` on a session whose
+/// shell is (`posix_shell`) or is not read as POSIX.
+fn feeds_on_shell(command: &str, posix_shell: bool) -> bool {
+    ssh_manager_core::filter::is_plain_sudo_invocation(command)
+        && (posix_shell || ssh_manager_core::filter::is_plain_sudo_for_other_shells(command))
 }
 
 /// Spec 0018, Abschnitt 7 / Spec 0068, Teil 3: ob die Aktion das hinterlegte Sudo-Passwort nutzt bzw. nutzen KANN —
@@ -154,10 +216,36 @@ pub(super) fn command_with_stdin_password_flag(command: &str) -> Option<String> 
 /// (`execute_write_remote_file`) — sonst schöbe die App Sudo nach der
 /// Bestätigung still nach. Der Fallback dort bekommt genau den im Dialog
 /// gesendeten Wert durchgereicht, ist also an die Ankündigung gebunden.
+///
+/// For a command this is the escalation fact and stays as broad as before:
+/// every command that starts with `sudo`/`doas`. Whether the password is
+/// really fed is [`feeds_stored_sudo_password`].
 pub(super) fn uses_stored_sudo_password(session: &Session, action: &AiAction) -> bool {
     session.safety.sudo_password.is_some()
         && match action {
             AiAction::SuggestCommand { command } => detect_elevation_prefix(command).is_some(),
+            AiAction::WriteRemoteFile { .. } => true,
+            _ => false,
+        }
+}
+
+/// Spec 0018, Abschnitt 7: whether the stored password is handed over when
+/// the action runs — the notice in the confirmation dialog. For a command
+/// only one simple `sudo` call qualifies, and never when logged in as root
+/// (Abschnitt 5).
+pub(super) fn feeds_stored_sudo_password(session: &Session, action: &AiAction) -> bool {
+    session.safety.sudo_password.is_some()
+        && match action {
+            AiAction::SuggestCommand { command } => {
+                session.is_root() != Some(true)
+                    && feeds_on_shell(
+                        command,
+                        session
+                            .safety
+                            .posix_shell
+                            .load(std::sync::atomic::Ordering::SeqCst),
+                    )
+            }
             AiAction::WriteRemoteFile { .. } => true,
             _ => false,
         }
@@ -193,6 +281,65 @@ pub(crate) async fn emit_action_error(
     true
 }
 
+/// Spec 0039, Abschnitte 1, 3 und 5: like [`emit_action_error`] for an error
+/// whose text the server controls (an SFTP status message, sudo's stderr, a
+/// transport error). `message` is the app's own part: the UI form names the
+/// path or command, the AI form does not, because a name the server or the
+/// AI chose must not stand outside the fence; `source` names it inside.
+/// `server_text` is redacted and fenced as `<stderr>` with `source`. The session then counts as having read untrusted content, and
+/// the injection check runs as for command output.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
+pub(crate) async fn emit_action_error_with_server_text(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    action_id: ActionId,
+    (message, ai_message): (&str, &str),
+    (source, server_text): (&str, &str),
+    code: Option<&'static str>,
+    persist: bool,
+) -> bool {
+    use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
+    let server_text = session.redactor.redact_text(server_text);
+    let ai_text = format!(
+        "{ai_message}:\n{}",
+        fence_untrusted(UntrustedKind::CommandStderr, source, &server_text)
+    );
+    crate::events::emit_chat_error_with_details(
+        emitter,
+        session_id,
+        format!("{message}: {server_text}"),
+        code,
+        crate::events::ChatErrorDetails {
+            ai_text: Some(ai_text.clone()),
+            ..Default::default()
+        },
+    );
+    push_history_scoped(
+        session,
+        ChatMessage {
+            role: Role::ActionResult,
+            content: MessageContent::Text(ai_text),
+        },
+        persist,
+    )
+    .await;
+    session
+        .safety
+        .untrusted_content_ingested
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    check_for_injected_instructions(
+        session,
+        session_id,
+        emitter,
+        action_id,
+        &server_text,
+        "action_error",
+    )
+    .await;
+    true
+}
+
 /// A command prepared for the transport call (sudo stdin handling and the
 /// edition's outgoing transform applied). `command` and `effective_command`
 /// are what is shown and stored; `wire_*` exist only for the transport call.
@@ -205,57 +352,153 @@ pub(super) struct PreparedCommand {
     wire_command: Option<secrecy::SecretString>,
     wire_effective_command: Option<String>,
     sudo_password: Option<std::sync::Arc<secrecy::SecretString>>,
+    /// The markers in `effective_command`/`wire_effective_command`.
+    markers: SudoMarkers,
+    /// Whether the session's shell is read as POSIX (Abschnitt 9).
+    posix_shell: bool,
 }
 
 impl PreparedCommand {
-    /// Pure part of the preparation: derive the sudo-rewritten variants.
+    /// Pure part of the preparation: derive the sudo-rewritten variants. The
+    /// password is used only when both the shown and the sent command are one
+    /// simple `sudo` call.
     pub(super) fn new(
         command: String,
         wire_command: Option<secrecy::SecretString>,
         sudo_password: Option<std::sync::Arc<secrecy::SecretString>>,
+        markers: SudoMarkers,
+        posix_shell: bool,
     ) -> Self {
         use secrecy::ExposeSecret;
-        // Spec 0018, Abschnitt 5: only rewrite/feed stdin when a password is
-        // actually stored.
         let effective_command = sudo_password
             .as_ref()
-            .and_then(|_| command_with_stdin_password_flag(&command));
+            .and_then(|_| command_with_stdin_password_flag(&command, &markers, posix_shell));
         let wire_effective_command = match &wire_command {
-            Some(prepared) => sudo_password
-                .as_ref()
-                .and_then(|_| command_with_stdin_password_flag(prepared.expose_secret())),
+            Some(prepared) => effective_command.as_ref().and_then(|_| {
+                command_with_stdin_password_flag(prepared.expose_secret(), &markers, posix_shell)
+            }),
             None => effective_command.clone(),
         };
+        let effective_command = effective_command.filter(|_| wire_effective_command.is_some());
         Self {
             command,
             effective_command,
             wire_command,
             wire_effective_command,
             sudo_password,
+            markers,
+            posix_shell,
         }
     }
 
-    /// The text for the transport call and the stdin bytes: the stored sudo
-    /// password goes to stdin only when the command was rewritten to read it.
-    pub(super) fn wire_text_and_stdin(&self) -> (std::borrow::Cow<'_, str>, Option<Vec<u8>>) {
-        use secrecy::ExposeSecret;
-        let stdin = match (&self.wire_effective_command, &self.sudo_password) {
-            (Some(_), Some(password)) => {
-                let mut stdin = password.expose_secret().as_bytes().to_vec();
-                stdin.push(b'\n');
-                Some(stdin)
-            }
-            _ => None,
-        };
-        let text = match (&self.wire_effective_command, &stdin) {
-            (Some(rewritten), Some(_)) => rewritten.as_str(),
-            _ => match &self.wire_command {
-                Some(prepared) => prepared.expose_secret(),
+    /// The text for the transport call.
+    pub(super) fn wire_text(&self) -> &str {
+        match &self.wire_effective_command {
+            Some(rewritten) => rewritten.as_str(),
+            None => match &self.wire_command {
+                Some(prepared) => secrecy::ExposeSecret::expose_secret(prepared),
                 None => self.command.as_str(),
             },
-        };
-        (std::borrow::Cow::Borrowed(text), stdin)
+        }
     }
+
+    #[cfg(test)]
+    pub(super) fn effective_command_for_tests(&self) -> Option<&str> {
+        self.effective_command.as_deref()
+    }
+
+    /// The markers and the stored password, when the command was rewritten
+    /// to read it. The transport writes it only after the prompt marker.
+    pub(super) fn sudo_feed(&self) -> Option<(&SudoMarkers, &secrecy::SecretString)> {
+        self.wire_effective_command.as_ref()?;
+        let password = self.sudo_password.as_deref()?;
+        Some((&self.markers, password))
+    }
+}
+
+/// Spec 0018, Abschnitt 9: what a failed `sudo` command needs to know about
+/// the stored password, taken from the prepared command before it is
+/// consumed.
+pub(super) struct SudoFeedFacts {
+    starts_with_sudo: bool,
+    /// A plain `sudo` call that was not fed because the session's shell is
+    /// not read as POSIX and the call holds characters it may read as syntax.
+    refused_for_shell: bool,
+    /// The markers, when the password was offered to the command.
+    fed: Option<(String, String)>,
+}
+
+impl SudoFeedFacts {
+    pub(super) fn of(prepared: &PreparedCommand) -> Self {
+        Self {
+            starts_with_sudo: detect_elevation_prefix(&prepared.command) == Some("sudo"),
+            refused_for_shell: !prepared.posix_shell
+                && ssh_manager_core::filter::is_plain_sudo_invocation(&prepared.command)
+                && !ssh_manager_core::filter::is_plain_sudo_for_other_shells(&prepared.command),
+            fed: prepared
+                .sudo_feed()
+                .map(|(markers, _)| (markers.prompt.clone(), markers.done.clone())),
+        }
+    }
+}
+
+/// Spec 0018, Abschnitt 9: the note added to the stderr of a failed `sudo`
+/// command while a sudo password is stored, so that the AI learns why the
+/// password did not help: the command was not one simple `sudo` call, or
+/// sudo did not ask with its usual prompt (e.g. a PAM module with its own
+/// prompt). `None` when the command succeeded or sudo did ask.
+pub(super) fn sudo_password_note(
+    session: &Session,
+    facts: &SudoFeedFacts,
+    output: &CommandOutput,
+    cancelled: bool,
+) -> Option<&'static str> {
+    if cancelled
+        || output.exit_code == Some(0)
+        || !facts.starts_with_sudo
+        || session.safety.sudo_password.is_none()
+        || session.is_root() == Some(true)
+    {
+        return None;
+    }
+    match &facts.fed {
+        None if facts.refused_for_shell => Some(SUDO_NOTE_OTHER_SHELL),
+        None => Some(SUDO_NOTE_NOT_PLAIN),
+        Some((prompt, done)) => {
+            let asked = String::from_utf8_lossy(&output.stderr).contains(prompt.as_str());
+            let checked = String::from_utf8_lossy(&output.stdout).contains(done.as_str());
+            (!asked && !checked).then_some(SUDO_NOTE_NO_PROMPT)
+        }
+    }
+}
+
+pub(super) const SUDO_NOTE_NOT_PLAIN: &str = "smart-ssh: the stored sudo password is only handed to a command that is exactly one simple `sudo ...` call (no pipe, `;`, `&&`, `&`, redirection or substitution, and none of sudo's own -S, -A, -p or -n options). This command ran without it.";
+pub(super) const SUDO_NOTE_OTHER_SHELL: &str = "smart-ssh: the login shell of this server is not a POSIX shell, so the stored sudo password is only handed to a `sudo ...` call without any of & | ; \\ # ( ) $ < > !, a backtick or a line break after `sudo`, also inside quotes. This command ran without it.";
+pub(super) const SUDO_NOTE_NO_PROMPT: &str = "smart-ssh: sudo did not show its usual password prompt in time, so the stored sudo password was not sent. For a redirection or several steps as root, use one plain call such as `sudo sh -c '...'`, or the file-write tool.";
+
+impl SudoFeedFacts {
+    /// Takes the done marker line out of `stdout` (Abschnitt 5): it is only
+    /// a signal for the transport and never part of the command's output.
+    pub(super) fn strip_done_marker(&self, stdout: &mut Vec<u8>) {
+        let Some((_, done)) = &self.fed else {
+            return;
+        };
+        let line = format!("{done}\n");
+        if let Some(at) = stdout
+            .windows(line.len())
+            .position(|window| window == line.as_bytes())
+        {
+            stdout.drain(at..at + line.len());
+        }
+    }
+}
+
+fn append_note(stderr: &mut Vec<u8>, note: &str) {
+    if !stderr.is_empty() && !stderr.ends_with(b"\n") {
+        stderr.push(b'\n');
+    }
+    stderr.extend_from_slice(note.as_bytes());
+    stderr.push(b'\n');
 }
 
 /// Applies the outgoing transform and the sudo stdin handling to the approved
@@ -274,10 +517,22 @@ async fn prepare_command(
         &command,
     )
     .await?;
+    // Spec 0018, Abschnitt 5: as root, sudo never asks; the password is
+    // not handed over at all.
+    let sudo_password = session
+        .safety
+        .sudo_password
+        .get()
+        .filter(|_| session.is_root() != Some(true));
     Ok(PreparedCommand::new(
         command,
         wire_command,
-        session.safety.sudo_password.get(),
+        sudo_password,
+        SudoMarkers::new(),
+        session
+            .safety
+            .posix_shell
+            .load(std::sync::atomic::Ordering::SeqCst),
     ))
 }
 
@@ -325,11 +580,23 @@ async fn run_prepared_command(
                 "session is disconnecting".to_string(),
             ));
         };
-        let (run_command, stdin) = prepared.wire_text_and_stdin();
+        let run_command = prepared.wire_text();
         // Spec 0114 §4: keep the device awake while the command runs.
         let _activity = crate::background_keepalive::background_activity();
         let mut transport = session.transport.lock().await;
-        match transport.start_exec(&run_command, stdin.as_deref()).await? {
+        // Spec 0018, Abschnitt 5: the password goes only to sudo's own
+        // prompt. A transport that cannot wait for it never gets it; stdin
+        // is closed at once instead.
+        let (started, stdin): (_, Option<&[u8]>) = match prepared.sudo_feed() {
+            Some((markers, password)) => (
+                transport
+                    .start_exec_with_sudo_password(run_command, &markers.prompt, password)
+                    .await?,
+                Some(&[]),
+            ),
+            None => (transport.start_exec(run_command, None).await?, None),
+        };
+        match started {
             Some(running) => {
                 drop(transport);
                 running.run(cancel_rx, live_sink).await
@@ -338,7 +605,7 @@ async fn run_prepared_command(
             // whole command, as before.
             None => {
                 transport
-                    .execute_streaming(&run_command, stdin.as_deref(), cancel_rx, live_sink)
+                    .execute_streaming(run_command, stdin, cancel_rx, live_sink)
                     .await
             }
         }
@@ -488,14 +755,21 @@ impl CommandReport<'_> {
             &err,
         );
         let code = err.code();
-        emit_action_error(
+        let source = session.redactor.redact_text(&command);
+        // Boxed like the SFTP errors: keeps the command future small.
+        Box::pin(emit_action_error_with_server_text(
             session,
             self.emitter,
             self.session_id,
-            format!("Kommando '{command}' konnte nicht ausgeführt werden: {err}"),
+            self.action_id,
+            (
+                &format!("Kommando '{command}' konnte nicht ausgeführt werden"),
+                "Kommando konnte nicht ausgeführt werden",
+            ),
+            (&source, &err.to_string()),
             Some(code),
             self.persist,
-        )
+        ))
         .await
     }
 }
@@ -521,6 +795,7 @@ pub(super) async fn execute_suggested_command(
     };
     let (raw_outcome, waiting_for_input) =
         run_prepared_command(session, session_id, action_id, emitter, &prepared, from_mcp).await;
+    let prepared_facts = SudoFeedFacts::of(&prepared);
     // Spec 0018, Abschnitt 5: the command that actually ran (with `-S`,
     // without the password) goes into event/log/context.
     let command = prepared.effective_command.unwrap_or(prepared.command);
@@ -533,7 +808,14 @@ pub(super) async fn execute_suggested_command(
         ledger_source,
     };
     match raw_outcome {
-        Ok(ExecOutcome { output, cancelled }) => {
+        Ok(ExecOutcome {
+            mut output,
+            cancelled,
+        }) => {
+            if let Some(note) = sudo_password_note(session, &prepared_facts, &output, cancelled) {
+                append_note(&mut output.stderr, note);
+            }
+            prepared_facts.strip_done_marker(&mut output.stdout);
             let waiting = waiting_for_input.load(std::sync::atomic::Ordering::SeqCst);
             report.success(command, output, cancelled, waiting).await;
             true

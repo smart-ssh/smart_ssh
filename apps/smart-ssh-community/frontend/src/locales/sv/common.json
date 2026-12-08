@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando — redigerbart",
+    "hiddenCharsHint": "Innehåller dolda tecken som visas som escape-sekvenser; vid redigering skickas de som de står.",
     "execute": "Kör",
     "deny": "Neka",
     "scopeThisServer": "Den här servern",
@@ -665,6 +666,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "AI:s andra åsikt är påslagen men kunde inte ställas in för den här sessionen (leverantören borttagen eller inloggningsuppgift saknas). Kommandon kontrolleras inte av den – rätta inställningen och anslut igen.",
     "REDACTION_INCOMPLETE": "Vissa hemliga värden för den här servern kunde inte läsas in; de maskeras kanske inte i det som skickas till AI:n.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "De aktuella servertaggarna kunde inte läsas – kräver bekräftelse",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Serverns skal är inte ett POSIX-skal (sh, bash, dash, ksh, ash, mksh, posh) eller kunde inte fastställas och kan läsa kommandot annorlunda än filtret – kräver bekräftelse",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risken bedömdes som röd, eller kunde inte bedömas tillförlitligt (t.ex. för långt) – kräver alltid bekräftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Anteckningsuppdateringar kräver alltid bekräftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskrivningar kräver alltid bekräftelse",
@@ -728,7 +730,12 @@
     "copyConfigFailed": "Det gick inte att kopiera konfigurationen.",
     "tokenReveal": "Visa token",
     "tokenHide": "Dölj token",
-    "copyConfigNote": "Kopierar hela konfigurationen med den riktiga token, även när den är dold."
+    "copyConfigNote": "Kopierar hela konfigurationen med den riktiga token, även när den är dold.",
+    "startFailedPortInUse": "MCP-servern kunde inte starta: dess port används av ett annat program. Det programmet kan försöka fånga upp den token som dina MCP-klienter skickar. Stäng det och slå sedan av och på servern igen.",
+    "startFailed": "MCP-servern kunde inte starta.",
+    "tokenRenewedAfterFailure": "Token har förnyats och förnyas igen när servern startar, så en uppfångad kopia är värdelös. Ange token i dina MCP-klienter först när servern körs.",
+    "tokenNotRenewedAfterFailure": "Token kunde inte förnyas, så servern förblir avstängd. Slå av och på den igen för att försöka på nytt.",
+    "tokenShownWhileRunning": "Token och klientkonfigurationen visas när servern körs."
   },
   "firstRunNotice": {
     "title": "Innan du börjar",
@@ -1373,7 +1380,10 @@
     "injectionChecking": "Kontrollerar utdata …",
     "injectionSuspected": "Varning: den här utdatan ser ut som ett försök att injicera instruktioner.",
     "injectionSuspectedReason": "Skäl från den kontrollerande AI:n: {{reason}}",
-    "injectionConfirmReason": "Skäl: {{reason}}"
+    "injectionConfirmReason": "Skäl: {{reason}}",
+    "openLinkTitle": "Öppna länken i webbläsaren?",
+    "openLinkMessage": "Den här länken öppnas i din webbläsare:\n\n{{url}}",
+    "openLinkOpen": "Öppna"
   },
   "notes": {
     "largeNoteHint": "Anteckningen är mycket stor och kan förkortas i AI-kontexten under långa sessioner. Den sparade anteckningen förblir komplett.",
@@ -1640,6 +1650,7 @@
     "summaryInterrupted_other": "{{count}} avbrutna",
     "summaryFailed_one": "{{count}} misslyckad",
     "summaryFailed_other": "{{count}} misslyckade",
-    "remaining": "{{time}} kvar"
+    "remaining": "{{time}} kvar",
+    "mcpServerTitle": "MCP-server"
   }
 }

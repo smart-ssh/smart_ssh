@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Command — editable",
+    "hiddenCharsHint": "Contains hidden characters shown as escapes; editing sends them as typed text.",
     "execute": "Execute",
     "deny": "Deny",
     "scopeThisServer": "This Server",
@@ -665,6 +666,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "The AI second opinion is switched on but could not be set up for this session (provider removed or credential not found). Commands are not checked by it – fix the setting and reconnect.",
     "REDACTION_INCOMPLETE": "Some secret values for this server could not be loaded; they may not be masked in what is sent to the AI.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "The current server tags could not be read – requires confirmation",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "The server's shell is not a POSIX shell (sh, bash, dash, ksh, ash, mksh, posh) or could not be determined and may read the command differently than the filter – requires confirmation",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risk assessed as red, or could not be assessed reliably (e.g. too long) – always requires confirmation",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Note updates always require confirmation",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "File writes always require confirmation",
@@ -728,7 +730,12 @@
     "copyConfigFailed": "Could not copy the configuration.",
     "tokenReveal": "Show token",
     "tokenHide": "Hide token",
-    "copyConfigNote": "Copies the complete configuration with the real token, even while it is hidden."
+    "copyConfigNote": "Copies the complete configuration with the real token, even while it is hidden.",
+    "startFailedPortInUse": "The MCP server could not start: its port is used by another program. That program may try to capture the token your MCP clients send. Close it, then switch the server off and on again.",
+    "startFailed": "The MCP server could not start.",
+    "tokenRenewedAfterFailure": "The token was renewed and is renewed again when the server starts, so a captured copy is useless. Enter the token in your MCP clients only once the server runs.",
+    "tokenNotRenewedAfterFailure": "The token could not be renewed, so the server stays off. Switch it off and on again to try again.",
+    "tokenShownWhileRunning": "The token and the client configuration appear once the server runs."
   },
   "firstRunNotice": {
     "title": "Before you start",
@@ -1373,7 +1380,10 @@
     "injectionChecking": "Checking output …",
     "injectionSuspected": "Warning: this output looks like an attempt to inject instructions.",
     "injectionSuspectedReason": "Reason given by the checking AI: {{reason}}",
-    "injectionConfirmReason": "Reason: {{reason}}"
+    "injectionConfirmReason": "Reason: {{reason}}",
+    "openLinkTitle": "Open link in browser?",
+    "openLinkMessage": "This link opens in your web browser:\n\n{{url}}",
+    "openLinkOpen": "Open"
   },
   "notes": {
     "largeNoteHint": "This note is very large and may be shortened for the AI context in long sessions. The saved note stays complete.",
@@ -1640,6 +1650,7 @@
     "summaryInterrupted_other": "{{count}} interrupted",
     "summaryFailed_one": "{{count}} failed",
     "summaryFailed_other": "{{count}} failed",
-    "remaining": "{{time}} left"
+    "remaining": "{{time}} left",
+    "mcpServerTitle": "MCP server"
   }
 }

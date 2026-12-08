@@ -124,7 +124,11 @@ fn take_missing_notice(session: &Session, resolution: &StartDirectoryResolution)
 pub(crate) async fn terminal_start(session: &Session) -> (Option<String>, Option<String>) {
     let resolution = resolve(session).await;
     let command = match resolution {
-        StartDirectoryResolution::Found { configured } => {
+        // A control character would submit or cut the line typed into the
+        // terminal; input validation refuses them, this guards stored values.
+        StartDirectoryResolution::Found { configured }
+            if !configured.chars().any(char::is_control) =>
+        {
             Some(start_directory_cd_command(configured))
         }
         _ => None,

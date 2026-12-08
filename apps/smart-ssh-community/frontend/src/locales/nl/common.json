@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Opdracht — bewerkbaar",
+    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond; bij bewerken worden ze verzonden zoals ze er staan.",
     "execute": "Uitvoeren",
     "deny": "Weigeren",
     "scopeThisServer": "Deze server",
@@ -665,6 +666,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "De AI second opinion is ingeschakeld, maar kon voor deze sessie niet worden ingesteld (provider verwijderd of inloggegevens niet gevonden). Opdrachten worden er niet door gecontroleerd – herstel de instelling en verbind opnieuw.",
     "REDACTION_INCOMPLETE": "Sommige geheime waarden van deze server konden niet worden geladen; ze worden mogelijk niet gemaskeerd in wat naar de AI wordt gestuurd.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "De huidige servertags konden niet worden gelezen – bevestiging vereist",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "De shell van de server is geen POSIX-shell (sh, bash, dash, ksh, ash, mksh, posh) of kon niet worden bepaald en kan de opdracht anders lezen dan het filter – bevestiging vereist",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risico als rood beoordeeld, of niet betrouwbaar te beoordelen (bijv. te lang) – vereist altijd bevestiging",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notitiewijzigingen vereisen altijd bevestiging",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Bestandsschrijfacties vereisen altijd bevestiging",
@@ -728,7 +730,12 @@
     "copyConfigFailed": "De configuratie kon niet worden gekopieerd.",
     "tokenReveal": "Token tonen",
     "tokenHide": "Token verbergen",
-    "copyConfigNote": "Kopieert de volledige configuratie met het echte token, ook als het verborgen is."
+    "copyConfigNote": "Kopieert de volledige configuratie met het echte token, ook als het verborgen is.",
+    "startFailedPortInUse": "De MCP-server kon niet starten: zijn poort wordt door een ander programma gebruikt. Dat programma kan proberen het token te onderscheppen dat je MCP-clients versturen. Sluit het en zet de server daarna uit en weer aan.",
+    "startFailed": "De MCP-server kon niet starten.",
+    "tokenRenewedAfterFailure": "Het token is vernieuwd en wordt opnieuw vernieuwd wanneer de server start, dus een onderschepte kopie is waardeloos. Vul het token pas in je MCP-clients in als de server draait.",
+    "tokenNotRenewedAfterFailure": "Het token kon niet worden vernieuwd, dus de server blijft uit. Zet hem uit en weer aan om het opnieuw te proberen.",
+    "tokenShownWhileRunning": "Het token en de clientconfiguratie verschijnen zodra de server draait."
   },
   "firstRunNotice": {
     "title": "Voordat u begint",
@@ -1373,7 +1380,10 @@
     "injectionChecking": "Uitvoer wordt gecontroleerd …",
     "injectionSuspected": "Waarschuwing: deze uitvoer lijkt een poging om instructies in te voegen.",
     "injectionSuspectedReason": "Reden van de controlerende AI: {{reason}}",
-    "injectionConfirmReason": "Reden: {{reason}}"
+    "injectionConfirmReason": "Reden: {{reason}}",
+    "openLinkTitle": "Link openen in de browser?",
+    "openLinkMessage": "Deze link wordt geopend in je webbrowser:\n\n{{url}}",
+    "openLinkOpen": "Openen"
   },
   "notes": {
     "largeNoteHint": "Deze notitie is erg groot en kan in lange sessies worden ingekort voor de AI-context. De opgeslagen notitie blijft compleet.",
@@ -1640,6 +1650,7 @@
     "summaryInterrupted_other": "{{count}} onderbroken",
     "summaryFailed_one": "{{count}} mislukt",
     "summaryFailed_other": "{{count}} mislukt",
-    "remaining": "nog {{time}}"
+    "remaining": "nog {{time}}",
+    "mcpServerTitle": "MCP-server"
   }
 }

@@ -3,7 +3,7 @@
   "crates/ai-providers/src/request_logging.rs": 1308,
   "crates/app-logic/src/compaction.rs": 1249,
   "crates/app-logic/src/database_startup/tests.rs": 2296,
-  "crates/app-logic/src/events.rs": 1563,
+  "crates/app-logic/src/events.rs": 1540,
   "crates/app-logic/src/key_files.rs": 1205,
   "crates/app-logic/src/orchestration/chat_turn/tests_compaction.rs": 2459,
   "crates/app-logic/src/orchestration/chat_turn/tests_continuation.rs": 2458,
@@ -22,6 +22,5 @@
   "crates/core/src/filter/tests.rs": 3175,
   "crates/persistence-sqlite/src/backup_store.rs": 1206,
   "crates/persistence-sqlite/src/chat_session_store.rs": 1586,
-  "crates/ssh-transport/src/local.rs": 1397,
   "crates/ssh-transport/tests/integration.rs": 2648
 }

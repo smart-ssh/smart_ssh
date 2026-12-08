@@ -11,7 +11,7 @@ mod propose;
 mod rejected_action;
 mod risk;
 
-pub(crate) use execute::emit_action_error;
+pub(crate) use execute::{emit_action_error, emit_action_error_with_server_text};
 pub(crate) use injection::{
     announce_second_opinion_setup_failure, check_for_injected_instructions, INJECTION_REASON_MARKER,
 };
@@ -114,6 +114,8 @@ mod tests_check_unavailable;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_files_and_ledger;
+#[cfg(test)]
+mod tests_sudo_fallback_quoting;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 // Test code exception to the `deny` (see `orchestration.rs`, module head).
@@ -162,6 +164,10 @@ mod tests_auto_exec_rules;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_server_tags;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_command_shell;
 
 #[cfg(test)]
 mod tests_path_normalisation;
@@ -198,5 +204,8 @@ fn empty_store() -> &'static crate::test_support::InMemoryProfileStore {
     Box::leak(Box::default())
 }
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_error_fencing;
 #[cfg(test)]
 mod tests_injection_reason;

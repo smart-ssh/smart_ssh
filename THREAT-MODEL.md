@@ -40,6 +40,13 @@ When you chat in a session, the active AI provider receives:
 - **Output of commands that ran** (stdout/stderr) and **contents of remote
   files the AI asked to read** — both redacted, then fenced as untrusted
   content.
+- **Error results of actions**: the app's own description of what failed
+  stays plain and names the path or command only inside the fence; any
+  text from the server or transport in the error (an SFTP
+  status message, sudo's error output, a connection error) is redacted and
+  fenced like command output, marks the session as having read untrusted
+  content and goes through the optional injection check. External MCP
+  tools receive the error in the same fenced form.
 - **The commands themselves** that the AI proposed or that you approved.
 
 Structurally, a provider only accepts a `RedactedContext`
@@ -81,10 +88,31 @@ the proposed command or path text as is**, without redaction
   authenticate, its buffer is zeroed afterwards
   ([Spec 0076](docs/specs/0076-identity-file-auth.md),
   [`crates/app-logic/src/key_files.rs`](crates/app-logic/src/key_files.rs)).
-- **A stored sudo password**: when a command needs it, the command is
-  rewritten to `sudo -S …` and the password is written to the command's
-  stdin. The command text that reaches the result, log and AI context
-  contains `-S` but not the password. The session's redactor additionally
+- **A stored sudo password**: it is used only for a command that is exactly
+  one simple `sudo` call, judged by the filter parser with POSIX rules (no
+  chain, pipe, substitution, redirection or further command; not `doas`; no
+  own `-S`, `-A`, `-p` or `-n`), and never when the login user is root. That
+  command is rewritten so that `sudo -v` first checks the credentials with a
+  random prompt marker, a second random marker follows on stdout without
+  any redirection, and only then the command runs with `sudo -n`;
+  afterwards `sudo -k` drops the cached credentials. On a login shell the
+  session does not read as POSIX (such as csh or tcsh), only a call with
+  none of the characters such a shell may read as syntax after `sudo`, even
+  inside quotes, gets the password. The transport writes the password once, only if the prompt marker appears on
+  stderr before anything on stdout, and closes stdin right after it; after
+  the first stdout byte nothing is written in that run. So within a run the
+  password reaches only sudo's own prompt, never the started program or
+  another part of the command line. The second marker is removed from the
+  output before it is logged or given to the AI. Residual: these guarantees
+  hold per run, and the account on the server is trusted. Its shell startup
+  files, search path and running processes are part of the account; a
+  command confirmed earlier can change them so that a later run gives the
+  password away, which is why every command that gets it needs
+  confirmation. Hosts whose PAM module asks with its own prompt, that print
+  to stdout before the prompt, or whose sudo does not keep the credentials
+  between the two calls do not get the password and the command fails. The
+  command text that reaches the result, log and AI context contains the
+  rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
   masked ([`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).
@@ -110,6 +138,14 @@ the proposed command or path text as is**, without redaction
   forbid the mode altogether: enabling is refused before any probe or sudo
   call, an unreadable profile counts as forbidden, and turning the switch off
   revokes a running channel at once. It only restricts; it never lifts a check.
+  Commands the app itself builds and runs over the exec channel either
+  contain only values from a fixed safe character set (the sudo check, the
+  start of `sftp-server`) or run under `/bin/sh -c` (the sudo write fallback,
+  the probes of the elevated file browser), with every value quoted so that
+  sh, bash, zsh, csh/tcsh and fish read it the same way; the login shell of
+  the account then only passes one quoted word on. A file path with control characters is refused before the
+  write fallback runs ([Spec 0020](docs/specs/0020-sftp-file-transfer.md),
+  §4.3).
 
 ### What the AI can still see
 
@@ -387,7 +423,14 @@ In short:
   ([Spec 0028](docs/specs/0028-mcp-server-integration.md)). The token is held
   as a secret type and compared in constant time; input types that carry
   secrets have a redacting `Debug`, so they cannot leak through a `?value`
-  log field.
+  log field. If the port cannot be bound (another program holds it), the
+  app renews the token at once, renews it again before the next successful
+  start accepts a connection, shows the token only while the server runs,
+  and does not start without a renewed token. It warns in the settings and,
+  at app start, in the activity center: a program on that port could
+  capture the token clients send
+  ([Spec 0028, §8a](docs/specs/0028-mcp-server-integration.md)). This is a
+  partial fix, see the accepted risks.
 
 This is enforced by tests: the webview's Content Security Policy allows only
 `connect-src 'self' ipc:`, and only an allowlisted crate may depend on an
@@ -448,6 +491,18 @@ What keeps foreign code out of the webview:
   it in a plain-text element
   ([`ThirdPartyLicensesDialog.tsx`](apps/smart-ssh-community/frontend/src/components/ThirdPartyLicensesDialog.tsx)).
   This is a property of the current code, not enforced by a test.
+- **The window never leaves the app.** Every navigation of an app window to
+  anything but the app's own origin is refused
+  ([`navigation_guard.rs`](crates/app-shell/src/navigation_guard.rs)). Links
+  in AI answers and documents are buttons without a link target: an
+  `http(s)` link opens in the system browser only after a dialog showed the
+  full address, other link targets are plain text
+  ([Spec 0012](docs/specs/0012-ai-generated-documents.md),
+  [`MarkdownLink.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.tsx)).
+  A link the AI writes can still lead to a foreign site in the browser if
+  you confirm it; the address carries whatever the AI put into it.
+  Tested by the unit tests in `navigation_guard.rs` and by
+  [`MarkdownLink.test.tsx`](apps/smart-ssh-community/frontend/src/components/chat/MarkdownLink.test.tsx).
 
 ### Confirmation boundaries
 
@@ -476,8 +531,9 @@ into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
 | **Commands into which stored secret values are inserted** right before sending (by an outgoing transform of the edition) | Always | [Spec 0038](docs/specs/0038-repository-app-shell-ci.md) |
 | **Suspected prompt injection** in content just read (if the injection check is enabled) | Always for the next action | [Spec 0039](docs/specs/0039-untrusted-content-fencing.md), §5 |
 | **Any action after you rejected an earlier one in the same answer** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
-| **Commands too long, too nested or too opaque to check**, including line continuations, shell comments and backslashes inside backticks (plain backslash escapes are resolved and checked against the rules) | Always | [ADR 0107](docs/adr/0107-filter-fail-closed-on-opaque-input.md), [ADR 0162](docs/adr/0162-filter-shell-lexing-escapes-comments.md) |
+| **Commands too long, too nested or too opaque to check**, including line continuations, shell comments, backslashes inside backticks and control characters other than tab and newline, such as a carriage return (plain backslash escapes are resolved and checked against the rules; the confirmation card and its edit field show control and invisible characters as visible escapes like `\r`) | Always | [ADR 0107](docs/adr/0107-filter-fail-closed-on-opaque-input.md), [ADR 0162](docs/adr/0162-filter-shell-lexing-escapes-comments.md) |
 | **Commands another program runs whose command line cannot be read for sure**: read from stdin or a file (`… \| ssh host`, `… \| sudo -i`, `at`), keys sent to a session (`tmux send-keys`), `cmd`/PowerShell command lines, encoded PowerShell, code of another language that starts commands. Where it can be read (`watch`, `su -c`, `find -exec`, `ssh host …`, …), deny rules, the hard blacklist and the risk rating apply to it as to the bare command | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
+| **Commands on a server whose shell is not `sh`, `bash`, `dash`, `ksh`, `ash` (also BusyBox), `mksh` or `posh`** (zsh, fish, csh, Windows `cmd.exe` or PowerShell, also the local pseudo-server on Windows), or whose shell could not be determined at connect: the filter reads commands as a POSIX shell does, another shell may read them differently | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §5 and §8 |
 | **Filter rules that cannot be loaded** (unreadable rule store or failing rule source): all allow rules are ignored | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §3.4 |
 | **Hard-blacklisted commands** (e.g. `rm -rf /`) | Always | [`engine.rs`](crates/core/src/filter/engine.rs) |
 | **Content read from the server** (post-ingest policy) | Per server: `Strict` always, `Balanced` for modifying actions, `Standard` never | [Spec 0039](docs/specs/0039-untrusted-content-fencing.md), [ADR 0027](docs/adr/0027-post-ingest-policy-scope-and-injection-check-timing.md) |
@@ -557,6 +613,19 @@ Risks we know about and accept, with the reason.
   UI preferences only through a command with a registry of allowed keys. A
   script in the webview can still call those commands, so it can change the
   safety settings; it cannot write the store file directly.
+- **The filter assumes a POSIX shell.** It reads a command as `sh`/`bash`
+  do. On any other shell, or when the shell cannot be determined at connect,
+  no command runs without confirmation; the shell is determined once per
+  connection (again after a reconnect) by a fixed internal command
+  ([Spec 0002](docs/specs/0002-filter-engine-spec.md), §5 and §8). A server
+  that changes the shell during a session, or that reports a different shell
+  than the one that runs commands, is outside what the filter can see.
+  Code a command hands to a further shell (`ssh host '…'`, `su -c`,
+  `runuser -c`, `sudo -i`/`-s`) or runs through `$SHELL` (`script -c`,
+  `flock -c`, `tmux new-session '…'`; `$SHELL` can differ from the shell
+  determined at connect) is also read as POSIX shell code, although that
+  shell is not determined; an allow rule for such a command covers that
+  code as before.
 - **Allow rules are your decision.** An allow rule lets matching proposals
   run without asking (except for the boundaries in section 5). A rule that
   is broader than intended widens what the AI can do on its own.
@@ -578,4 +647,11 @@ Risks we know about and accept, with the reason.
   request actions on the servers you shared via MCP. Every such action still
   needs your confirmation (section 5)
   ([Spec 0028](docs/specs/0028-mcp-server-integration.md),
-  [ADR 0094](docs/adr/0094-mcp-token-in-the-database.md)).
+  [ADR 0094](docs/adr/0094-mcp-token-in-the-database.md)). The endpoint is a
+  TCP port on `127.0.0.1` that any local program can take while the app
+  does not hold it. The app notices this only when its own start fails. A
+  program that holds the port briefly while the app is not running or is
+  locked, and frees it before the app starts, can take the token of a
+  client that connects meanwhile, and nothing warns about it. The full fix,
+  an endpoint protected by the operating system (Unix socket or named pipe,
+  reached through a stdio bridge), is planned for a later version.

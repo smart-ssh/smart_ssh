@@ -156,7 +156,8 @@
     "notes.editedByAi": "technical acronym; not translated",
     "session.aiTab": "abbreviation AI is used as is in this language",
     "actionCard.autoRanScopeServer": "same word in this language",
-    "serverForm.testResult.successTimed": "status word and unit, same in every language"
+    "serverForm.testResult.successTimed": "status word and unit, same in every language",
+    "activities.mcpServerTitle": "same word in this language"
   },
   "uk": {
     "common.ok": "same word in this language",

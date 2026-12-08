@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Komut — düzenlenebilir",
+    "hiddenCharsHint": "Kaçış dizisi olarak gösterilen gizli karakterler içeriyor; düzenlerseniz yazıldıkları gibi gönderilir.",
     "execute": "Çalıştır",
     "deny": "Reddet",
     "scopeThisServer": "Bu sunucu",
@@ -665,6 +666,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Yapay zeka ikinci görüşü açık ama bu oturum için kurulamadı (sağlayıcı kaldırıldı veya kimlik bilgisi bulunamadı). Komutlar onunla denetlenmiyor – ayarı düzeltin ve yeniden bağlanın.",
     "REDACTION_INCOMPLETE": "Bu sunucunun bazı gizli değerleri yüklenemedi; yapay zekâya gönderilenlerde maskelenmemiş olabilirler.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Sunucunun güncel etiketleri okunamadı – onay gerektirir",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Sunucunun kabuğu bir POSIX kabuğu (sh, bash, dash, ksh, ash, mksh, posh) değil veya belirlenemedi ve komutu filtreden farklı okuyabilir – onay gerektirir",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risk kırmızı olarak değerlendirildi veya güvenilir biçimde değerlendirilemedi (örn. çok uzun) – her zaman onay gerektirir",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Not güncellemeleri her zaman onay gerektirir",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Dosya yazmaları her zaman onay gerektirir",
@@ -728,7 +730,12 @@
     "copyConfigFailed": "Yapılandırma kopyalanamadı.",
     "tokenReveal": "Belirteci göster",
     "tokenHide": "Belirteci gizle",
-    "copyConfigNote": "Belirteç gizli olsa bile gerçek belirteçle tam yapılandırmayı kopyalar."
+    "copyConfigNote": "Belirteç gizli olsa bile gerçek belirteçle tam yapılandırmayı kopyalar.",
+    "startFailedPortInUse": "MCP sunucusu başlatılamadı: bağlantı noktası başka bir program tarafından kullanılıyor. Bu program, MCP istemcilerinizin gönderdiği belirteci ele geçirmeye çalışabilir. Programı kapatın, ardından sunucuyu kapatıp yeniden açın.",
+    "startFailed": "MCP sunucusu başlatılamadı.",
+    "tokenRenewedAfterFailure": "Belirteç yenilendi ve sunucu başladığında yeniden yenilenecek; ele geçirilen bir kopya işe yaramaz. Belirteci MCP istemcilerinize ancak sunucu çalışırken girin.",
+    "tokenNotRenewedAfterFailure": "Belirteç yenilenemedi, bu yüzden sunucu kapalı kalıyor. Yeniden denemek için sunucuyu kapatıp yeniden açın.",
+    "tokenShownWhileRunning": "Belirteç ve istemci yapılandırması sunucu çalıştığında görünür."
   },
   "firstRunNotice": {
     "title": "Başlamadan önce",
@@ -1373,7 +1380,10 @@
     "injectionChecking": "Çıktı denetleniyor …",
     "injectionSuspected": "Uyarı: bu çıktı talimat enjekte etme girişimine benziyor.",
     "injectionSuspectedReason": "Denetleyen yapay zekanın gerekçesi: {{reason}}",
-    "injectionConfirmReason": "Gerekçe: {{reason}}"
+    "injectionConfirmReason": "Gerekçe: {{reason}}",
+    "openLinkTitle": "Bağlantı tarayıcıda açılsın mı?",
+    "openLinkMessage": "Bu bağlantı web tarayıcınızda açılacak:\n\n{{url}}",
+    "openLinkOpen": "Aç"
   },
   "notes": {
     "largeNoteHint": "Bu not çok büyük ve uzun oturumlarda yapay zeka bağlamı için kısaltılabilir. Kaydedilen not eksiksiz kalır.",
@@ -1640,6 +1650,7 @@
     "summaryInterrupted_other": "{{count}} kesintiye uğradı",
     "summaryFailed_one": "{{count}} başarısız",
     "summaryFailed_other": "{{count}} başarısız",
-    "remaining": "{{time}} kaldı"
+    "remaining": "{{time}} kaldı",
+    "mcpServerTitle": "MCP sunucusu"
   }
 }
