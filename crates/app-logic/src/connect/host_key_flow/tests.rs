@@ -244,8 +244,10 @@ struct Fixture {
 }
 
 impl Fixture {
+    /// The connection attempt is registered as pending, as the connect path
+    /// does before it reaches the host key check.
     fn new() -> Self {
-        Self {
+        let fx = Self {
             store: RecordingStore::default(),
             confirmations: ConfirmationRegistry::new(),
             sessions: SessionManager::new(),
@@ -253,7 +255,18 @@ impl Fixture {
             log: ConnectLog::new(),
             session_id: Uuid::new_v4(),
             server_name: None,
-        }
+        };
+        fx.sessions
+            .register_pending_connection(fx.session_id, ServerId(Uuid::new_v4()));
+        assert!(fx.has_pending_connection(), "precondition");
+        fx
+    }
+
+    fn has_pending_connection(&self) -> bool {
+        self.sessions
+            .snapshot()
+            .iter()
+            .any(|entry| entry.session_id == self.session_id)
     }
 
     async fn run(
@@ -353,6 +366,10 @@ async fn test_flow_unknown_key_trusted_stores_key_and_retries() {
     assert_eq!(events[0].1["fingerprint"], "SHA256:new");
     assert_eq!(events[1].1["reason"], "decided");
     assert!(!fx.confirmations.contains(&fx.session_id));
+    assert!(
+        !fx.has_pending_connection(),
+        "the pending connection entry is cleared"
+    );
 }
 
 #[tokio::test]
@@ -370,6 +387,10 @@ async fn test_flow_mismatch_rejected_does_not_store_key() {
     assert_eq!(events[0].1["expectedFingerprint"], "SHA256:old");
     assert_eq!(events[1].1["reason"], "decided");
     assert!(!fx.confirmations.contains(&fx.session_id));
+    assert!(
+        !fx.has_pending_connection(),
+        "the pending connection entry is cleared"
+    );
 }
 
 #[tokio::test]
@@ -390,6 +411,10 @@ async fn test_flow_abandoned_registration_never_trusts_and_cleans_up() {
     assert_eq!(err.code, Some("SSH_CONNECTION_ABANDONED"));
     assert!(fx.trusted().is_empty());
     assert!(!fx.confirmations.contains(&fx.session_id));
+    assert!(
+        !fx.has_pending_connection(),
+        "the pending connection entry is cleared"
+    );
     let events = recorded_events(&fx.emitter);
     assert_eq!(events.len(), 2);
     assert_eq!(events[1].1["reason"], "abandoned");
@@ -416,6 +441,10 @@ async fn test_flow_timeout_is_rejection_and_emits_ended_for_its_generation() {
     assert_eq!(events[1].1["reason"], "timed_out");
     assert_eq!(events[1].1["promptId"], events[0].1["promptId"]);
     assert!(!fx.confirmations.contains(&fx.session_id));
+    assert!(
+        !fx.has_pending_connection(),
+        "the pending connection entry is cleared"
+    );
 }
 
 #[tokio::test]
@@ -436,6 +465,10 @@ async fn test_flow_cancel_while_waiting_releases_registration_and_never_trusts()
     assert_eq!(err.code, Some("SSH_CONNECT_CANCELLED"));
     assert!(fx.trusted().is_empty());
     assert!(!fx.confirmations.contains(&fx.session_id));
+    assert!(
+        !fx.has_pending_connection(),
+        "the pending connection entry is cleared"
+    );
     let events = recorded_events(&fx.emitter);
     assert_eq!(events.len(), 2);
     assert_eq!(events[1].0, "host-key-verification-ended");

@@ -243,9 +243,9 @@ async fn await_decision(
     // damit ein offener Dialog nach Timeout/Abbruch von
     // selbst schließt. Timeout/Abbruch bleiben Ablehnung.
     finish_host_key_wait(ctx.emitter, session_id, generation, wait, host, port).map_err(|err| {
-        // Issue #546: the dialog is over — a final, plain
-        // snapshot (the host key step shows its real result)
-        // unless the attempt is retried after Trust.
+        // Issue #546: the dialog ended without a decision to trust
+        // the key — send a final, plain snapshot (the host key step
+        // shows its real result).
         let err = err.with_connect_log(ctx.attempt_log.snapshot());
         (ctx.progress)(ctx.attempt_log.progress_snapshot());
         err
