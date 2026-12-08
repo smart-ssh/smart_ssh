@@ -23,7 +23,7 @@ use ssh_manager_core::shared::ServerId;
 use crate::mcp_backend::AppMcpBackend;
 use crate::settings_store;
 use app_logic::error::CommandResult;
-use app_logic::state::AppState;
+use app_logic::state::{AppState, McpState};
 
 const ENABLED_KEY: &str = "mcpServerEnabled";
 const TOKEN_KEY: &str = "mcpServerToken";
@@ -128,7 +128,7 @@ fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String
     )
 }
 
-fn load_allowed_servers(app: &AppHandle) -> CommandResult<HashSet<ServerId>> {
+fn load_allowed_servers<R: Runtime>(app: &AppHandle<R>) -> CommandResult<HashSet<ServerId>> {
     let Some(value) = crate::security_settings::get(app, ALLOWED_SERVERS_KEY)? else {
         return Ok(HashSet::new());
     };
@@ -157,7 +157,7 @@ fn load_confirm_timeout_secs<R: Runtime>(app: &AppHandle<R>) -> CommandResult<u6
     )
 }
 
-fn is_enabled_setting(app: &AppHandle) -> CommandResult<bool> {
+fn is_enabled_setting<R: Runtime>(app: &AppHandle<R>) -> CommandResult<bool> {
     Ok(crate::security_settings::get(app, ENABLED_KEY)?
         .and_then(|v| v.as_bool())
         .unwrap_or(false))
@@ -224,8 +224,8 @@ async fn start_server_if_not_running(app: &AppHandle, state: &AppState) -> Comma
     Ok(())
 }
 
-async fn stop_server_if_running(state: &AppState) {
-    let mut runtime = state.mcp.runtime.lock().await;
+async fn stop_server_if_running(mcp: &McpState) {
+    let mut runtime = mcp.runtime.lock().await;
     if let Some(handle) = runtime.take() {
         handle.shutdown().await;
         tracing::info!(origin = "mcp", "mcp server stopped");
@@ -253,7 +253,7 @@ pub async fn set_mcp_server_enabled(
     if enabled {
         start_server_if_not_running(&app, &state).await?;
     } else {
-        stop_server_if_running(&state).await;
+        stop_server_if_running(&state.mcp).await;
     }
     build_dto(&app, &state).await
 }
@@ -300,7 +300,7 @@ pub async fn set_mcp_server_confirm_timeout_secs(
 
     let was_running = state.mcp.runtime.lock().await.is_some();
     if was_running {
-        stop_server_if_running(&state).await;
+        stop_server_if_running(&state.mcp).await;
         start_server_if_not_running(&app, &state).await?;
     }
     build_dto(&app, &state).await
@@ -316,6 +316,39 @@ pub async fn set_mcp_server_allowed_servers(
     store_allowed_servers(&app, &ids).await?;
     *lock_tolerating_poison(&state.mcp.allowed_servers) = ids;
     build_dto(&app, &state).await
+}
+
+/// After a backup import replaced the stored security settings: the running
+/// server, the live allow list and the stored enabled flag follow them. The
+/// server is stopped first (a changed time limit or a now-disabled server must
+/// not keep serving) and the allow list starts empty, so a failed read leaves
+/// nothing allowed. Returns whether the server should run now.
+async fn apply_restored_settings<R: Runtime>(
+    app: &AppHandle<R>,
+    mcp: &McpState,
+) -> CommandResult<bool> {
+    stop_server_if_running(mcp).await;
+    lock_tolerating_poison(&mcp.allowed_servers).clear();
+    let allowed = load_allowed_servers(app)?;
+    *lock_tolerating_poison(&mcp.allowed_servers) = allowed;
+    is_enabled_setting(app)
+}
+
+/// Brings the MCP server in line with the settings a backup import restored
+/// (see [`apply_restored_settings`]). Errors are logged; the server then stays
+/// stopped.
+pub(crate) async fn reapply_after_restore(app: &AppHandle, state: &AppState) {
+    match apply_restored_settings(app, &state.mcp).await {
+        Ok(true) => {
+            if let Err(err) = start_server_if_not_running(app, state).await {
+                tracing::warn!(origin = "mcp", error = %err.message, "mcp restart after a backup import failed");
+            }
+        }
+        Ok(false) => {}
+        Err(err) => {
+            tracing::warn!(origin = "mcp", error = %err.message, "mcp settings read after a backup import failed");
+        }
+    }
 }
 
 /// Beim App-Start aufgerufen (s. `lib.rs::run`s `.setup(...)`): startet den
@@ -365,6 +398,40 @@ mod tests {
         let shown = format!("{dto:?}");
         assert!(!shown.contains("tok-s3cr3t-value"), "{shown}");
         assert!(shown.contains("127.0.0.1:1234") && shown.contains("[REDACTED]"));
+    }
+
+    /// Issue #1719: a backup import replaces the stored allow list and the
+    /// enabled flag; the live state follows (it must not keep serving a server
+    /// the restored list no longer allows).
+    #[test]
+    fn test_restored_settings_replace_the_live_allow_list_and_report_enabled() {
+        let app = test_app();
+        let handle = app.handle();
+        let mcp = McpState::default();
+        let old = ServerId::new();
+        let kept = ServerId::new();
+        mcp.allowed_servers.lock().unwrap().insert(old);
+        let db = crate::security_settings::store(handle).unwrap();
+        db.set_settings_blocking(&[
+            (ALLOWED_SERVERS_KEY, serde_json::json!([kept.0.to_string()])),
+            (ENABLED_KEY, serde_json::json!(true)),
+        ])
+        .unwrap();
+
+        let run = tauri::async_runtime::block_on(apply_restored_settings(handle, &mcp)).unwrap();
+
+        assert!(run);
+        assert_eq!(*mcp.allowed_servers.lock().unwrap(), HashSet::from([kept]));
+
+        db.set_settings_blocking(&[
+            (ALLOWED_SERVERS_KEY, serde_json::json!([])),
+            (ENABLED_KEY, serde_json::json!(false)),
+        ])
+        .unwrap();
+        let run = tauri::async_runtime::block_on(apply_restored_settings(handle, &mcp)).unwrap();
+
+        assert!(!run);
+        assert!(mcp.allowed_servers.lock().unwrap().is_empty());
     }
 
     #[test]
