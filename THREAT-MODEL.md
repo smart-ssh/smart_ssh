@@ -533,8 +533,10 @@ engine and cannot run anything on a server. Its answer (`answer_provider_confirm
 goes only to the provider that asked; unanswered, malformed, side-call or
 orphaned requests (turn cancelled, session or provider gone) resolve as
 cancelled, i.e. rejected. Ids are never rewritten: a notice with an empty,
-over-long or redacted id is dropped, and a request that reuses the id of an
-open one is ignored, so the open one gets exactly one outcome. A provider can still phrase a question misleadingly;
+over-long, control-character or redacted id is dropped, a request whose id or
+option id breaks the same rule is refused as cancelled and never shown, and a
+request that reuses the id of an open one — from the chat turn or from a side
+call — is ignored, so the open one gets exactly one outcome. A provider can still phrase a question misleadingly;
 what the answer unlocks inside the provider is the provider's responsibility.
 
 ---
