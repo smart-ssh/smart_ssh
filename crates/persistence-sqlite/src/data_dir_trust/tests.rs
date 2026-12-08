@@ -14,17 +14,28 @@ mod unix {
     }
 
     /// Runs `f` with the process umask set to `mask`, then restores it.
+    /// The umask is process-wide, so callers are serialised by a lock, and a
+    /// drop guard restores it even if `f` panics.
     fn with_umask<T>(mask: u32, f: impl FnOnce() -> T) -> T {
+        static UMASK_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        struct Restore(libc::mode_t);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                // SAFETY: umask(2) is infallible.
+                #[expect(unsafe_code, reason = "umask(2) is infallible")]
+                unsafe {
+                    libc::umask(self.0)
+                };
+            }
+        }
+        let _lock = UMASK_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // SAFETY: umask(2) is infallible.
         #[expect(unsafe_code, reason = "umask(2) is infallible")]
         let old = unsafe { libc::umask(mask as libc::mode_t) };
-        let out = f();
-        // SAFETY: umask(2) is infallible.
-        #[expect(unsafe_code, reason = "umask(2) is infallible")]
-        unsafe {
-            libc::umask(old)
-        };
-        out
+        let _restore = Restore(old);
+        f()
     }
 
     #[test]

@@ -344,8 +344,10 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
 /// protected owner-only DACL, because a leaf created with its parent's
 /// inherited ACL would let another user plant an entry before the ACL is
 /// replaced. Parents keep their mode or ACL. A leaf that already exists, or
-/// that appears between the existence check and the creation, is left as it
-/// is: the caller checks it with `check_data_dir`. If a step after creating
+/// that appears between the existence check and the creation on Unix, is left
+/// as it is: the caller checks it with `check_data_dir`. On Windows a leaf
+/// that appears in that race makes `CreateDirectoryW` fail, and the race is
+/// reported as an error. If a step after creating
 /// the leaf fails (Unix), the leaf is removed again so that the next start
 /// does not find an unrestricted directory. The error is the reason text for
 /// `DataDirError`.
