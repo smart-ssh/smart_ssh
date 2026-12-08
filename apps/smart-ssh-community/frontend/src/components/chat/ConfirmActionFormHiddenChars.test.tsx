@@ -46,6 +46,7 @@ describe("ConfirmActionForm with hidden characters", () => {
   it("drops the hint once the escapes are gone from the field", () => {
     renderForm();
     const field = screen.getByRole("textbox", { name: "Command — editable" });
+    expect(screen.getByText(/hidden characters/)).toBeVisible();
     fireEvent.change(field, { target: { value: "find /srv -name a" } });
     expect(screen.queryByText(/hidden characters/)).toBeNull();
   });

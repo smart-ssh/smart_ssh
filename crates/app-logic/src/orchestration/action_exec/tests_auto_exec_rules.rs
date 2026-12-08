@@ -106,7 +106,7 @@ async fn confirmed_command_carries_no_rules() {
 
 /// Through the whole proposal path (filter and risk classifier): a carriage
 /// return must not split a command into harmless-looking parts that are then
-/// auto-executed (Spec 0002, section 4, item 4).
+/// auto-executed (Spec 0002, section 4, item 4). The deny rule must win.
 #[tokio::test]
 async fn carriage_return_never_auto_executes_a_hidden_denied_command() {
     let deny = Rule {
@@ -117,28 +117,25 @@ async fn carriage_return_never_auto_executes_a_hidden_denied_command() {
         priority: 0,
         origin: RuleOrigin::User,
     };
-    let cases: [(Vec<Rule>, &str); 2] = [
-        (
-            vec![
-                allow("find", "find *", Scope::Global),
-                allow("echo", "echo *", Scope::Global),
-                deny,
-            ],
-            "find /srv/data -name a\recho -o -delete",
-        ),
-        // `rm -rf /` is on the hard blacklist; the allow rule must not carry it.
-        (
-            vec![allow("env", "env *", Scope::Global)],
-            "env X=1\rrm -rf /",
-        ),
+    let rules = vec![
+        allow("find", "find *", Scope::Global),
+        allow("echo", "echo *", Scope::Global),
+        deny,
     ];
-    for (rules, command) in cases {
-        let session = session_with(|_| rules);
-        let payload = proposed_payload(&session, command).await;
-        let decision = &payload["decision"];
-        assert!(
-            decision["Deny"].is_object() || decision["Confirm"].is_object(),
-            "{command:?}: {payload}"
-        );
-    }
+    let session = session_with(|_| rules);
+    let payload = proposed_payload(&session, "find /srv/data -name a\recho -o -delete").await;
+    assert!(payload["decision"]["Deny"].is_object(), "{payload}");
+}
+
+/// `rm -rf /` is on the hard blacklist; an allow rule for `env` must not carry
+/// it past a carriage return: the command needs confirmation as ambiguous.
+#[tokio::test]
+async fn carriage_return_never_auto_executes_a_hidden_blacklisted_command() {
+    let session = session_with(|_| vec![allow("env", "env *", Scope::Global)]);
+    let payload = proposed_payload(&session, "env X=1\rrm -rf /").await;
+    assert!(payload["decision"]["Confirm"].is_object(), "{payload}");
+    assert!(
+        payload.to_string().contains("FILTER_PARSE_AMBIGUOUS"),
+        "{payload}"
+    );
 }

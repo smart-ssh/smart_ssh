@@ -424,7 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando — redigerbart",
-    "hiddenCharsHint": "Innehåller dolda tecken som visas som escape-sekvenser; om du redigerar skickas de som de står.",
+    "hiddenCharsHint": "Innehåller dolda tecken som visas som escape-sekvenser; vid redigering skickas de som de står.",
     "execute": "Kör",
     "deny": "Neka",
     "scopeThisServer": "Den här servern",
