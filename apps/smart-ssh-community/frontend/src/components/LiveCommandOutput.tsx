@@ -4,8 +4,6 @@ import { useTranslation } from "react-i18next";
 import type { LiveOutput } from "../lib/liveOutput";
 import { STICK_THRESHOLD_PX } from "../hooks/useStickToBottom";
 
-/** Distance (px) from the bottom that still counts as "at the end". */
-
 /** Issue #325 (Spec 0106): live output of the running command inside its
  * chat block — stdout and stderr in the same colours as the final result.
  * Follows new output while the user has not scrolled up inside the block;
