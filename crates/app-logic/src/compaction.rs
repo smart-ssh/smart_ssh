@@ -37,7 +37,7 @@ use crate::events::EventEmitter;
 use crate::orchestration::{
     seal_for_compaction, wait_for_ai_request_slot, wait_for_rate_limit_budget,
 };
-use crate::second_opinion::{collect_side_call_text, SideCallEnd};
+use crate::second_opinion::{collect_session_side_call_text, SideCallEnd};
 use crate::session::Session;
 use crate::state::SessionId;
 use crate::system_prompt::PromptLanguage;
@@ -756,7 +756,7 @@ async fn generate_rolling_summary(
     .await;
     let call = async {
         let usage_purpose = summary_context.purpose();
-        let (text, end) = collect_side_call_text(&*session.ai.provider, summary_context, |u| {
+        let (text, end) = collect_session_side_call_text(session, summary_context, |u| {
             session.report_ai_usage(usage_purpose.into(), u)
         })
         .await;

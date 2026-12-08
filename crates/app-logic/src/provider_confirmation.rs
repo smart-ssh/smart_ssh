@@ -61,58 +61,72 @@ impl ProviderConfirmations {
     }
 
     /// Passes the user's choice to `provider`. Unknown request or option ids
-    /// are ignored and logged, never an error for the caller.
+    /// are ignored and logged, never an error for the caller. The removal and
+    /// the resolve happen under the registry lock, so a concurrent
+    /// `refuse_unless_open` of the same id cannot add a second outcome.
     pub fn answer(
         &self,
         provider: &dyn AiProvider,
         request_id: &str,
         option_id: &str,
     ) -> ProviderAnswerResult {
-        {
-            let mut open = lock_tolerating_poison(&self.open);
-            match open.get(request_id) {
-                None => {
-                    tracing::warn!("answer for an unknown provider confirmation ignored");
-                    return ProviderAnswerResult::UnknownRequest;
-                }
-                Some(options) if !options.iter().any(|o| o == option_id) => {
-                    tracing::warn!(
-                        "answer with an unknown option for a provider confirmation ignored"
-                    );
-                    return ProviderAnswerResult::UnknownOption;
-                }
-                Some(_) => {
-                    open.remove(request_id);
-                }
+        let mut open = lock_tolerating_poison(&self.open);
+        match open.get(request_id) {
+            None => {
+                tracing::warn!("answer for an unknown provider confirmation ignored");
+                return ProviderAnswerResult::UnknownRequest;
+            }
+            Some(options) if !options.iter().any(|o| o == option_id) => {
+                tracing::warn!("answer with an unknown option for a provider confirmation ignored");
+                return ProviderAnswerResult::UnknownOption;
+            }
+            Some(_) => {
+                open.remove(request_id);
             }
         }
         provider.resolve_confirmation(
             request_id,
             ConfirmationOutcome::Chosen(option_id.to_string()),
         );
+        drop(open);
         ProviderAnswerResult::Resolved
     }
 
-    /// Resolves one open request as `Cancelled`; `false` if it was not open.
+    /// Resolves a request that is never shown as `Cancelled`, unless its id is
+    /// open: the check and the resolve happen under the registry lock, so a
+    /// concurrent `register` of the same id cannot get a second outcome.
+    /// Returns `false` (nothing resolved) when the id is open.
+    pub fn refuse_unless_open(&self, provider: &dyn AiProvider, request_id: &str) -> bool {
+        let open = lock_tolerating_poison(&self.open);
+        if open.contains_key(request_id) {
+            return false;
+        }
+        provider.resolve_confirmation(request_id, ConfirmationOutcome::Cancelled);
+        drop(open);
+        true
+    }
+
+    /// Resolves one open request as `Cancelled` (under the registry lock);
+    /// `false` if it was not open.
     pub fn cancel(&self, provider: &dyn AiProvider, request_id: &str) -> bool {
-        let was_open = lock_tolerating_poison(&self.open)
-            .remove(request_id)
-            .is_some();
+        let mut open = lock_tolerating_poison(&self.open);
+        let was_open = open.remove(request_id).is_some();
         if was_open {
             provider.resolve_confirmation(request_id, ConfirmationOutcome::Cancelled);
         }
+        drop(open);
         was_open
     }
 
-    /// Resolves every open request as `Cancelled` and returns their ids.
+    /// Resolves every open request as `Cancelled` (under the registry lock)
+    /// and returns their ids.
     pub fn cancel_all(&self, provider: &dyn AiProvider) -> Vec<String> {
-        let ids: Vec<String> = lock_tolerating_poison(&self.open)
-            .drain()
-            .map(|(id, _)| id)
-            .collect();
+        let mut open = lock_tolerating_poison(&self.open);
+        let ids: Vec<String> = open.drain().map(|(id, _)| id).collect();
         for id in &ids {
             provider.resolve_confirmation(id, ConfirmationOutcome::Cancelled);
         }
+        drop(open);
         ids
     }
 }
@@ -145,5 +159,67 @@ mod tests {
         // The re-sync list must drop a request once it is settled.
         open.open.lock().unwrap().remove("a");
         assert_eq!(open.open_ids(), vec!["b".to_string()]);
+    }
+
+    /// Provider that records whether the registry lock was held while it was
+    /// asked to resolve.
+    struct LockProbe<'a> {
+        registry: &'a ProviderConfirmations,
+        lock_was_held: Mutex<Vec<bool>>,
+    }
+
+    impl AiProvider for LockProbe<'_> {
+        fn send(
+            &self,
+            _context: ssh_manager_core::ai::RedactedContext,
+        ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>>
+        {
+            Box::pin(futures::stream::empty())
+        }
+
+        fn resolve_confirmation(&self, _request_id: &str, _outcome: ConfirmationOutcome) {
+            let held = self.registry.open.try_lock().is_err();
+            self.lock_was_held.lock().unwrap().push(held);
+        }
+    }
+
+    /// The check and the resolve are one step under the lock, so a concurrent
+    /// `register` of the same id cannot slip in between.
+    #[test]
+    fn refuse_unless_open_resolves_under_the_registry_lock() {
+        let registry = ProviderConfirmations::default();
+        let probe = LockProbe {
+            registry: &registry,
+            lock_was_held: Mutex::new(Vec::new()),
+        };
+        assert!(registry.register(&request("a")));
+        assert!(
+            !registry.refuse_unless_open(&probe, "a"),
+            "open id: no outcome"
+        );
+        assert!(probe.lock_was_held.lock().unwrap().is_empty());
+        assert!(registry.refuse_unless_open(&probe, "b"));
+        assert_eq!(*probe.lock_was_held.lock().unwrap(), vec![true]);
+    }
+
+    /// Answer, cancel and cancel_all remove the id and resolve in one step
+    /// under the lock, so a side call cannot see the id as not open in between.
+    #[test]
+    fn answer_cancel_and_cancel_all_resolve_under_the_registry_lock() {
+        let registry = ProviderConfirmations::default();
+        let probe = LockProbe {
+            registry: &registry,
+            lock_was_held: Mutex::new(Vec::new()),
+        };
+        assert!(registry.register(&request("a")));
+        assert_eq!(
+            registry.answer(&probe, "a", "yes"),
+            ProviderAnswerResult::Resolved
+        );
+        assert!(registry.register(&request("b")));
+        assert!(registry.cancel(&probe, "b"));
+        assert!(registry.register(&request("c")));
+        assert_eq!(registry.cancel_all(&probe), vec!["c".to_string()]);
+        assert_eq!(*probe.lock_was_held.lock().unwrap(), vec![true, true, true]);
     }
 }
