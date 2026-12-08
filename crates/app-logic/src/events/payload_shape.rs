@@ -22,6 +22,7 @@ fn test_chat_error_payload_shape_with_and_without_details() {
             provider_name: Some("p".into()),
             timeout_secs: Some(30),
             access_returns: Some("later".into()),
+            ai_text: None,
         },
     );
     let events = lock_tolerating_poison(&emitter.events);

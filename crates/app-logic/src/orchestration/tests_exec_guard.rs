@@ -34,7 +34,7 @@ const ALLOWLIST: &[(&str, &str)] = &[
     ),
     (
         "core/src/ssh/transport.rs",
-        "the SshTransport trait's default methods delegating to its own exec methods",
+        "the SshTransport trait's default methods delegating to its own exec methods, and the fixed shell probe",
     ),
 ];
 

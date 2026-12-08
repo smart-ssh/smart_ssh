@@ -665,6 +665,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Die KI-Zweitmeinung ist eingeschaltet, konnte für diese Sitzung aber nicht eingerichtet werden (Anbieter entfernt oder Zugangsdaten nicht gefunden). Befehle werden nicht damit geprüft – Einstellung korrigieren und neu verbinden.",
     "REDACTION_INCOMPLETE": "Einige geheime Werte dieses Servers konnten nicht geladen werden; sie werden in dem, was an die KI geht, möglicherweise nicht maskiert.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Die aktuellen Server-Tags konnten nicht gelesen werden – erfordert Bestätigung",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Die Shell des Servers ist keine POSIX-Shell (sh, bash, dash, ksh, ash, mksh, posh) oder unbekannt und liest das Kommando womöglich anders als der Filter – erfordert Bestätigung",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risiko rot eingestuft oder nicht sicher einschätzbar (z. B. zu lang) – erfordert immer Bestätigung",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notiz-Aktualisierungen erfordern immer eine Bestätigung",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Dateischreibvorgänge erfordern immer eine Bestätigung",
@@ -1375,7 +1376,10 @@
     "injectionChecking": "Ausgabe wird geprüft …",
     "injectionSuspected": "Warnung: Diese Ausgabe sieht nach einem Versuch aus, Anweisungen einzuschleusen.",
     "injectionSuspectedReason": "Begründung der prüfenden KI: {{reason}}",
-    "injectionConfirmReason": "Grund: {{reason}}"
+    "injectionConfirmReason": "Grund: {{reason}}",
+    "openLinkTitle": "Link im Browser öffnen?",
+    "openLinkMessage": "Dieser Link wird in deinem Webbrowser geöffnet:\n\n{{url}}",
+    "openLinkOpen": "Öffnen"
   },
   "notes": {
     "largeNoteHint": "Diese Notiz ist sehr groß und kann bei langen Sitzungen für den KI-Kontext gekürzt werden. Die gespeicherte Notiz bleibt vollständig erhalten.",

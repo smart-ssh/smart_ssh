@@ -118,6 +118,29 @@ pub trait SshTransport: Send + Sync {
         Ok(None)
     }
     async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError>;
+    /// The shell this transport runs commands with, if the transport fixes
+    /// it (the local pseudo-server). `None` (default): the account's shell
+    /// on the server, which the session determines with
+    /// [`SHELL_PROBE`](super::SHELL_PROBE).
+    fn command_shell(&self) -> Option<super::CommandShell> {
+        None
+    }
+    /// The shell this transport runs commands with: [`command_shell`]
+    /// (Self::command_shell), else the result of the fixed
+    /// [`SHELL_PROBE`](super::SHELL_PROBE), which does not pass the filter. A
+    /// failed probe counts as a shell the filter does not follow.
+    async fn probe_command_shell(&mut self) -> super::CommandShell {
+        if let Some(shell) = self.command_shell() {
+            return shell;
+        }
+        match self.execute(super::SHELL_PROBE).await {
+            Ok(output) => super::CommandShell::from_probe(&output),
+            Err(err) => {
+                tracing::debug!(error = %err, "shell probe failed");
+                super::CommandShell::Other
+            }
+        }
+    }
     /// Öffnet eine SFTP-Session als weiteren Subsystem-Channel derselben
     /// Verbindung (Spec 0020, Abschnitt 3) — kein zweiter Verbindungsaufbau,
     /// keine erneute Auth/Host-Key-Prüfung. Default-Implementierung liefert

@@ -159,6 +159,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Issue #843: secret values may not be masked / server tags unreadable.
   "REDACTION_INCOMPLETE",
   "FILTER_SERVER_TAGS_UNAVAILABLE",
+  // The server's shell is not one the filter follows.
+  "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM",
   // Issue #231: Injection-Prüfung am Server an, aber kein KI-Anbieter.
   "AI_INJECTION_CHECK_INACTIVE",
   "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM",
