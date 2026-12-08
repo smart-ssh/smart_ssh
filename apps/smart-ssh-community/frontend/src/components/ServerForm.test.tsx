@@ -746,6 +746,7 @@ describe("ServerForm — Host-Key-Dialog in jedem Tab-Zustand (Issue #12)", () =
       expectedFingerprint: "SHA256:oldoldoldoldoldoldoldoldoldoldoldoldold",
       actualFingerprint: "SHA256:newnewnewnewnewnewnewnewnewnewnewnewnewn",
       keyType: "ssh-ed25519",
+      knownKeys: [],
     },
   ];
 

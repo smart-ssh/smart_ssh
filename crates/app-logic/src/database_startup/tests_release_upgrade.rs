@@ -101,10 +101,14 @@ fn database_key() -> DatabaseKey {
 
 /// Fragesteller für Starts, die nichts fragen dürfen: Jeder Dialog wird
 /// aufgezeichnet und mit „Beenden“ beantwortet — ein unerwarteter Dialog
-/// beendet den Start also, statt etwas zu verändern.
+/// beendet den Start also, statt etwas zu verändern. Einzige Ausnahme ist
+/// die Rückfrage zur Klartext-Datenbank des ersten Starts nach dem Upgrade
+/// (Issue #1718): Sie wird bestätigt und **nicht** in `asked` aufgezeichnet,
+/// sondern in `conversion_questions` gezählt.
 #[derive(Default)]
 struct NoDialogExpected {
     asked: Mutex<Vec<StartupDialog>>,
+    conversion_questions: std::sync::atomic::AtomicUsize,
     /// Issue #113: kein Dialog, aber ein Hinweis — er wird aufgezeichnet.
     removed_notices: Mutex<Vec<u64>>,
 }
@@ -121,6 +125,11 @@ impl NoDialogExpected {
 
 impl StartupPrompt for NoDialogExpected {
     fn ask(&self, dialog: StartupDialog) -> StartupChoice {
+        if matches!(dialog, StartupDialog::PlaintextFound { .. }) {
+            self.conversion_questions
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            return StartupChoice::ConvertAndContinue;
+        }
         self.asked.lock().unwrap().push(dialog);
         StartupChoice::Quit
     }
