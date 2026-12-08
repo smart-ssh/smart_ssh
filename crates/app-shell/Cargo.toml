@@ -24,6 +24,7 @@ mcp-server = { workspace = true }
 persistence-sqlite = { workspace = true }
 regex = { workspace = true }
 secrecy = { workspace = true }
+zeroize = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 speech = { workspace = true }

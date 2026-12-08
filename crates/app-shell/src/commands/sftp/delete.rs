@@ -62,24 +62,36 @@ impl<'a> EntryRows<'a> {
         );
     }
 
-    /// Spec 0054, part 3: runs `work`, one command on the server. Once it
-    /// takes longer than one progress interval (a single file or a small
-    /// tree never gets a row), the row shows that it runs, without counts
-    /// and without cancel. The checked SFTP steps that may follow as
-    /// fallback switch the row back to counts.
-    pub(super) async fn on_server<T>(&mut self, work: impl std::future::Future<Output = T>) -> T {
+    /// Spec 0054, part 3: runs `work`, one command on the server that
+    /// reports whether it did the job. Once it takes longer than one
+    /// progress interval (a single file or a small tree never gets a row),
+    /// the row shows that it runs, without counts and without cancel. When
+    /// it did not do the job and the checked SFTP steps follow, the row
+    /// stops saying so at once, not only with the first count.
+    pub(super) async fn on_server(
+        &mut self,
+        work: impl std::future::Future<Output = bool>,
+    ) -> bool {
         if self.sink.is_none() {
             return work.await;
         }
         tokio::pin!(work);
-        tokio::select! {
+        let shown = tokio::select! {
             r = &mut work => return r,
-            () = tokio::time::sleep(crate::file_ops::PROGRESS_MIN_INTERVAL) => self.show_on_server(),
+            () = tokio::time::sleep(crate::file_ops::PROGRESS_MIN_INTERVAL) => {
+                self.show_on_server(true);
+                true
+            }
+        };
+        let done = work.await;
+        if shown && !done {
+            self.show_on_server(false);
         }
-        work.await
+        done
     }
 
-    fn show_on_server(&mut self) {
+    /// Row with `on_server` as given and no counts; starts the row if needed.
+    fn show_on_server(&mut self, on_server: bool) {
         let Some((emitter, session_id)) = self.sink else {
             return;
         };
@@ -101,7 +113,7 @@ impl<'a> EntryRows<'a> {
             SftpEntriesProgress {
                 done: 0,
                 total: None,
-                on_server: true,
+                on_server,
             },
         );
     }

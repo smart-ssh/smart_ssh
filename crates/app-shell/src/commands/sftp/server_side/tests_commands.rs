@@ -19,6 +19,47 @@ struct Exec {
     exit_code: i32,
     /// How long the command runs.
     takes: std::time::Duration,
+    /// With split start (issue #328): set when the exec channel is open;
+    /// the run then waits for `release`.
+    split: Option<Split>,
+}
+
+#[derive(Clone)]
+struct Split {
+    started: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+}
+
+struct Running {
+    exec: Exec,
+    split: Split,
+}
+
+#[async_trait]
+impl ssh_manager_core::ssh::RunningExec for Running {
+    async fn run(
+        self: Box<Self>,
+        _cancel: tokio::sync::oneshot::Receiver<()>,
+        _sink: ssh_manager_core::ssh::ExecOutputSink,
+    ) -> Result<ssh_manager_core::ssh::ExecOutcome, SshError> {
+        self.split.started.notify_one();
+        self.split.release.notified().await;
+        Ok(self.exec.outcome())
+    }
+}
+
+impl Exec {
+    fn outcome(&self) -> ssh_manager_core::ssh::ExecOutcome {
+        ssh_manager_core::ssh::ExecOutcome {
+            output: CommandOutput {
+                stdout: Vec::new(),
+                stderr: b"sudo: a password is required".to_vec(),
+                exit_code: Some(self.exit_code),
+                truncated: false,
+            },
+            cancelled: false,
+        }
+    }
 }
 
 #[async_trait]
@@ -43,6 +84,23 @@ impl SshTransport for Exec {
             truncated: false,
         })
     }
+    async fn start_exec(
+        &mut self,
+        command: &str,
+        stdin: Option<&[u8]>,
+    ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
+        let Some(split) = self.split.clone() else {
+            return Ok(None);
+        };
+        self.seen
+            .lock()
+            .unwrap()
+            .push((command.to_string(), stdin.unwrap_or_default().to_vec()));
+        Ok(Some(Box::new(Running {
+            exec: self.clone(),
+            split,
+        })))
+    }
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         unreachable!()
     }
@@ -64,6 +122,7 @@ fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
         seen: Arc::default(),
         exit_code,
         takes: std::time::Duration::ZERO,
+        split: None,
     };
     let mut session = app_logic::test_support::session_with_transport(Box::new(exec.clone()));
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
@@ -211,7 +270,7 @@ async fn test_elevated_chmod_runs_on_the_server_unless_special_bits_are_involved
     let commands: Vec<String> = f.commands().into_iter().map(|(c, _)| c).collect();
     assert_eq!(commands.len(), 1, "{commands:?}");
     assert!(
-        commands[0].contains("chmod -R -- u=rwX,g=rX,o-rwx"),
+        commands[0].contains("chmod -R -- a-x,u=rwX,g=rX,o-rwx"),
         "{}",
         commands[0]
     );
@@ -237,5 +296,65 @@ async fn test_elevated_chmod_runs_on_the_server_unless_special_bits_are_involved
             "{mode:o}: {:?}",
             f.elevated.calls()
         );
+    }
+}
+
+/// The server command must not hold the transport lock while it runs: a
+/// second exec (terminal, probe, another operation) gets the transport.
+#[tokio::test]
+async fn test_the_server_command_does_not_hold_the_transport_lock_while_it_runs() {
+    let mut f = fixture(0, SudoAuth::Nopasswd);
+    let split = Split {
+        started: Arc::default(),
+        release: Arc::default(),
+    };
+    f.exec.split = Some(split.clone());
+    f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
+    let channel = f.channel();
+    let delete = delete_impl(&f.session, &channel, "/t");
+    let meanwhile = async {
+        split.started.notified().await;
+        let second = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            f.session.transport.lock(),
+        )
+        .await;
+        let free = second.is_ok();
+        drop(second);
+        split.release.notify_one();
+        free
+    };
+    let (result, free) = tokio::join!(delete, meanwhile);
+    result.unwrap();
+    assert!(free, "the transport was locked while the command ran");
+    assert_eq!(f.commands().len(), 1);
+}
+
+/// Tools that are not known to be safe (exit 70) or a root that is not a
+/// plain folder (exit 71): the checked steps run, and a row that already
+/// said "on the server" stops saying so right away.
+#[tokio::test(start_paused = true)]
+async fn test_a_refused_server_command_falls_back_and_clears_the_indicator() {
+    use app_logic::sftp_ops::server_side::{EXIT_ROOT_NOT_PLAIN, EXIT_TOOLS_NOT_SAFE};
+    for code in [EXIT_TOOLS_NOT_SAFE, EXIT_ROOT_NOT_PLAIN] {
+        let mut f = fixture(code, SudoAuth::Nopasswd);
+        f.exec.takes = std::time::Duration::from_secs(5);
+        f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
+        let emitter = app_logic::events::TestEmitter::default();
+        delete_impl_reporting(
+            Some((&emitter, f.session_id)),
+            &f.session,
+            &f.channel(),
+            "/t",
+        )
+        .await
+        .unwrap();
+        assert!(f.elevated.file_content("/t").is_none(), "deleted over SFTP");
+        let flags: Vec<bool> = entries_events(&emitter)
+            .iter()
+            .map(|e| e["onServer"].as_bool().unwrap())
+            .collect();
+        assert_eq!(flags.first(), Some(&true), "{code}: {flags:?}");
+        assert_eq!(flags.get(1), Some(&false), "{code}: {flags:?}");
     }
 }

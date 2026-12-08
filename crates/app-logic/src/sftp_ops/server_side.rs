@@ -1,16 +1,41 @@
 //! Spec 0054, part 3: on the elevated channel, recursive delete, mode and
 //! owner changes run on the server as one sudo command (`rm -rf`,
-//! `chmod -R`, `chown -R`).
-//! These tools walk the tree by open folder handles and never follow a link
-//! met on the way, so a folder replaced while they run cannot lead them out
-//! of the selected folder. Over SFTP every step is a separate request by
-//! path, which leaves a short window between check and change.
+//! `chmod -R`, `chown -R`), but only with tools that are known to walk the
+//! tree by open folder handles: GNU coreutils (`rm`, `chown`, `chmod`) and
+//! BSD/macOS (`rm`, `chown`). BusyBox and every unknown tool walk by path;
+//! there the command exits with [`EXIT_TOOLS_NOT_SAFE`] before touching
+//! anything and the caller continues with the checked per-step path.
+//!
+//! What stays open, per tool family (Spec 0054, THREAT-MODEL.md §6):
+//! - `rm`, `chown` (GNU, BSD/macOS): a folder replaced by a link while the
+//!   command runs is not followed. Only the root itself is looked at before
+//!   the command starts; replaced between that check and the command's first
+//!   step, the tool treats a link as the link (`rm` removes the link,
+//!   `chown -h` changes the link).
+//! - `chmod` (GNU coreutils only): from 9.5 on no link is followed. Older
+//!   versions still follow a link in the **last component of the root**, so
+//!   the root being swapped for a link between the check and the command's
+//!   start is the one remaining window. Below the root no link is followed.
+//! - Everything else: the checked per-step path, whose window is one request
+//!   between the check of a folder and the change in it.
+//!
+//! The tools are probed in the login account's `PATH`; sudo may use another
+//! `secure_path`, which the probe does not see.
 //!
 //! The command goes through the login shell of the account like every exec
 //! command; it is built for `/bin/sh -c` with [`shell_single_quote`], which
-//! every common login shell reads the same way.
+//! every common login shell reads the same way. The script is one line
+//! (csh/tcsh cannot read a newline in quotes).
 
 use ssh_manager_core::ssh::elevated::{is_valid_target_user, shell_single_quote};
+
+/// Exit code of the command when the tools on the server are not known to be
+/// safe against a folder replaced by a link (BusyBox, unknown). Nothing was
+/// changed; the caller uses the checked per-step path.
+pub const EXIT_TOOLS_NOT_SAFE: i32 = 70;
+/// Exit code when the root is not what the operation needs (a link, not a
+/// folder for chmod/chown, missing for delete). Nothing was changed.
+pub const EXIT_ROOT_NOT_PLAIN: i32 = 71;
 
 /// What runs on the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,20 +52,55 @@ pub enum ServerSideOp {
     },
 }
 
+impl ServerSideOp {
+    /// Shell test: the tool is one that never follows a link below the root.
+    /// `rm` and `chown -h`: GNU coreutils or BSD/macOS; `chmod`: GNU only
+    /// (BSD/macOS `chmod` follows a link in the last component).
+    fn tool_probe(self) -> String {
+        let tool = match self {
+            ServerSideOp::Delete => "rm",
+            ServerSideOp::Chown { .. } => "chown",
+            ServerSideOp::Chmod { .. } => "chmod",
+        };
+        let gnu = format!(r#"case "$({tool} --version 2>/dev/null)" in *'GNU coreutils'*) ;; *) "#);
+        let bsd = r#"case "$(uname -s 2>/dev/null)" in Darwin|FreeBSD|OpenBSD|NetBSD|DragonFly) ;; *) exit 70;; esac;; esac"#;
+        match self {
+            ServerSideOp::Chmod { .. } => format!("{gnu}exit 70;; esac"),
+            _ => format!("{gnu}{bsd}"),
+        }
+    }
+
+    /// Shell test of the root `"$p"`: delete needs something to delete (a
+    /// link counts, `rm` removes the link itself); chmod/chown need a real
+    /// folder, not a link (a link as root would be followed by `chmod`).
+    fn root_check(self) -> &'static str {
+        match self {
+            ServerSideOp::Delete => r#"[ -e "$p" ] || [ -h "$p" ] || exit 71"#,
+            ServerSideOp::Chmod { .. } | ServerSideOp::Chown { .. } => {
+                r#"{ [ -d "$p" ] && [ ! -h "$p" ]; } || exit 71"#
+            }
+        }
+    }
+}
+
 /// The exec line for `op` on `path` as `target_user`. With `password`, sudo
 /// reads the stored password from stdin (`-S -k`, empty prompt); without, it
-/// must not ask (`-n`). `None` when the server-side path is not usable and
-/// the caller falls back to the checked SFTP steps: an invalid user, a path
-/// with control characters (csh/tcsh cannot quote them), an empty path or
-/// the root folder, a chmod with special bits, or a chown that changes
-/// nothing.
+/// must not ask (`-n`). Before the operation the line probes the tools and
+/// the root (see the module docs) and exits with [`EXIT_TOOLS_NOT_SAFE`] or
+/// [`EXIT_ROOT_NOT_PLAIN`] without changing anything. `None` when the
+/// server-side path is not usable and the caller falls back to the checked
+/// SFTP steps: an invalid user, a path with control characters (csh/tcsh
+/// cannot quote them) or U+FFFD (a name that was not valid UTF-8 and cannot
+/// be addressed), an empty path or the root folder, a chmod with special
+/// bits, or a chown that changes nothing.
 pub fn server_side_command(
     op: ServerSideOp,
     path: &str,
     target_user: &str,
     password: bool,
 ) -> Option<String> {
-    if !is_valid_target_user(target_user) || path.chars().any(char::is_control) {
+    if !is_valid_target_user(target_user) || path.chars().any(|c| c.is_control() || c == '\u{FFFD}')
+    {
         return None;
     }
     // `rm -rf dir/` on a link to a folder would empty the link's target; the
@@ -69,18 +129,22 @@ pub fn server_side_command(
     } else {
         "sudo -n"
     };
-    let inner = format!(
-        "{sudo} -u {target_user} -- {tool} {}",
-        shell_single_quote(path)
+    let script = format!(
+        r#"p={}; {}; {}; {sudo} -u {target_user} -- {tool} "$p""#,
+        shell_single_quote(path),
+        op.tool_probe(),
+        op.root_check(),
     );
-    Some(format!("/bin/sh -c {}", shell_single_quote(&inner)))
+    Some(format!("/bin/sh -c {}", shell_single_quote(&script)))
 }
 
-/// The chosen numeric `mode` as a symbolic mode for `chmod -R` that gives
-/// the result of the checked steps (`recursive_entry_mode`): read and write
-/// as chosen, execute as chosen plus `X` for every class with read, so
-/// folders stay enterable. The one difference: a file that is already
-/// executable keeps execute for the classes with read.
+/// The chosen numeric `mode` as a symbolic mode for GNU `chmod -R` that
+/// gives the result of the checked steps (`recursive_entry_mode`): execute
+/// is cleared everywhere first (`a-x`), then read and write as chosen,
+/// execute as chosen plus `X` for every class with read, so folders stay
+/// enterable and files get exactly the chosen bits. GNU `chmod` keeps the
+/// setuid/setgid bits of a folder for these modes (other implementations
+/// clear them, which is why only GNU `chmod` is used) and its sticky bit.
 ///
 /// `X` looks at the mode as changed so far, so the parts with `X` come
 /// first, before an explicitly chosen execute could count. Others are set
@@ -91,7 +155,7 @@ pub fn symbolic_mode(mode: u32) -> Option<String> {
     if mode & 0o7000 != 0 {
         return None;
     }
-    let mut with_x = Vec::new();
+    let mut with_x = vec!["a-x".to_string()];
     let mut rest = Vec::new();
     for (class, shift) in [('u', 6), ('g', 3), ('o', 0)] {
         let bits = (mode >> shift) & 0o7;
@@ -128,26 +192,28 @@ mod tests {
     #[test]
     fn chosen_modes_translate_to_symbolic_modes() {
         for (mode, symbolic) in [
-            (0o750, "u=rwx,g=rx,o-rwx"),
-            (0o640, "u=rwX,g=rX,o-rwx"),
-            (0o600, "u=rwX,g=,o-rwx"),
-            (0o444, "u=rX,g=rX,o+rX,o-w"),
-            (0o755, "u=rwx,g=rx,o+rx,o-w"),
-            (0o644, "u=rwX,g=rX,o+rX,o-w"),
-            (0o744, "g=rX,o+rX,u=rwx,o-w"),
-            (0o711, "u=rwx,g=x,o+x,o-rw"),
-            (0o000, "u=,g=,o-rwx"),
-            (0o777, "u=rwx,g=rwx,o+rwx"),
+            (0o750, "a-x,u=rwx,g=rx,o-rwx"),
+            (0o640, "a-x,u=rwX,g=rX,o-rwx"),
+            (0o600, "a-x,u=rwX,g=,o-rwx"),
+            (0o444, "a-x,u=rX,g=rX,o+rX,o-w"),
+            (0o755, "a-x,u=rwx,g=rx,o+rx,o-w"),
+            (0o644, "a-x,u=rwX,g=rX,o+rX,o-w"),
+            (0o744, "a-x,g=rX,o+rX,u=rwx,o-w"),
+            (0o711, "a-x,u=rwx,g=x,o+x,o-rw"),
+            (0o000, "a-x,u=,g=,o-rwx"),
+            (0o777, "a-x,u=rwx,g=rwx,o+rwx"),
         ] {
             assert_eq!(symbolic_mode(mode).as_deref(), Some(symbolic), "{mode:o}");
         }
         for mode in [0o4755, 0o2750, 0o1777] {
             assert_eq!(symbolic_mode(mode), None, "{mode:o}");
         }
-        assert_eq!(
+        let command =
             server_side_command(ServerSideOp::Chmod { mode: 0o640 }, "/srv/x", "root", false)
-                .as_deref(),
-            Some(r"/bin/sh -c 'sudo -n -u root -- chmod -R -- u=rwX,g=rX,o-rwx '\''/srv/x'\'''")
+                .unwrap();
+        assert!(
+            command.contains("sudo -n -u root -- chmod -R -- a-x,u=rwX,g=rX,o-rwx "),
+            "{command}"
         );
         assert_eq!(
             server_side_command(
@@ -160,14 +226,28 @@ mod tests {
         );
     }
 
-    /// On a real tree the command gives what the checked steps give
-    /// (`recursive_entry_mode`), except that an executable file keeps
-    /// execute for the classes with read; a folder keeps its sticky bit.
-    /// Runs the local `chmod`.
+    /// Whether the local `chmod` is GNU coreutils (the tool the server path
+    /// is limited to); the real-tree test below only means something there.
+    #[cfg(unix)]
+    fn local_chmod_is_gnu() -> bool {
+        std::process::Command::new("chmod")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("GNU coreutils"))
+    }
+
+    /// On a real tree the command gives exactly what the checked steps give
+    /// (`recursive_entry_mode`): files the chosen bits (an executable file
+    /// loses execute unless chosen), folders the chosen bits plus execute
+    /// for readable classes; a folder keeps its sticky and setgid bits.
+    /// Runs the local GNU `chmod`.
     #[cfg(unix)]
     #[test]
     fn symbolic_modes_match_the_checked_steps_on_a_real_tree() {
         use std::os::unix::fs::PermissionsExt;
+        if !local_chmod_is_gnu() {
+            return;
+        }
         let mode_of =
             |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
         let set = |p: &std::path::Path, m: u32| {
@@ -175,18 +255,23 @@ mod tests {
         };
         // Modes that leave the owner able to enter the folder (the test
         // reads the entries afterwards).
-        for mode in [0o750, 0o640, 0o600, 0o444, 0o755, 0o711, 0o744, 0o777] {
+        for mode in [
+            0o750, 0o640, 0o600, 0o444, 0o755, 0o644, 0o711, 0o744, 0o777,
+        ] {
             let root = tempfile::tempdir().unwrap();
             let dir = root.path().join("d");
             let sticky = dir.join("shared");
+            let setgid = dir.join("group");
             std::fs::create_dir_all(&sticky).unwrap();
+            std::fs::create_dir_all(&setgid).unwrap();
             let plain = dir.join("plain");
             let exec = dir.join("exec");
             std::fs::write(&plain, "x").unwrap();
             std::fs::write(&exec, "x").unwrap();
             set(&plain, 0o644);
-            set(&exec, 0o711);
+            set(&exec, 0o755);
             set(&sticky, 0o1777);
+            set(&setgid, 0o2755);
             let out = std::process::Command::new("chmod")
                 .args(["-R", "--", &symbolic_mode(mode).unwrap()])
                 .arg(&dir)
@@ -197,41 +282,52 @@ mod tests {
             let modes = (
                 mode_of(&dir),
                 mode_of(&sticky),
+                mode_of(&setgid),
                 mode_of(&plain),
                 mode_of(&exec),
             );
             set(&sticky, 0o755);
+            set(&setgid, 0o755);
             set(&dir, 0o755);
-            assert_eq!(modes, (folder, folder | 0o1000, mode, folder), "{mode:o}");
+            assert_eq!(
+                modes,
+                (folder, folder | 0o1000, folder | 0o2000, mode, mode),
+                "{mode:o}"
+            );
         }
     }
 
     #[test]
     fn delete_and_chown_build_one_sudo_command_under_sh() {
-        assert_eq!(
-            server_side_command(ServerSideOp::Delete, "/srv/www/", "root", false).as_deref(),
-            Some(r"/bin/sh -c 'sudo -n -u root -- rm -rf -- '\''/srv/www'\'''")
+        let delete = server_side_command(ServerSideOp::Delete, "/srv/www/", "root", false).unwrap();
+        assert!(
+            delete.starts_with(r"/bin/sh -c 'p='\''/srv/www'\''; "),
+            "{delete}"
         );
-        assert_eq!(
-            server_side_command(
-                ServerSideOp::Chown {
-                    uid: Some(33),
-                    gid: None
-                },
-                "/srv/it's",
-                "www-data",
-                true
-            )
-            .as_deref(),
-            Some(
-                r"/bin/sh -c 'sudo -S -k -p '\'''\'' -u www-data -- chown -R -P -h -- 33 '\''/srv/it'\'''\\''\'''\''s'\'''"
-            )
+        assert!(
+            delete.ends_with(r#"sudo -n -u root -- rm -rf -- "$p"'"#),
+            "{delete}"
         );
+        let chown = server_side_command(
+            ServerSideOp::Chown {
+                uid: Some(33),
+                gid: None,
+            },
+            "/srv/it's",
+            "www-data",
+            true,
+        )
+        .unwrap();
+        assert!(
+            chown.contains(r#" -u www-data -- chown -R -P -h -- 33 "$p""#),
+            "{chown}"
+        );
+        assert!(chown.contains("sudo -S -k -p "), "{chown}");
     }
 
     #[test]
     fn unusable_inputs_fall_back_to_the_sftp_steps() {
-        for path in ["", "/", "//", "/srv/a\nb"] {
+        for path in ["", "/", "//", "/srv/a\nb", "/srv/a\u{FFFD}b"] {
             assert_eq!(
                 server_side_command(ServerSideOp::Delete, path, "root", false),
                 None,
@@ -256,21 +352,166 @@ mod tests {
         );
     }
 
+    /// A directory with stand-in tools: `sudo` prints its arguments, `rm`,
+    /// `chown` and `chmod` answer `--version`, `uname` answers `-s`.
+    #[cfg(unix)]
+    struct FakeServer {
+        dir: tempfile::TempDir,
+    }
+
+    #[cfg(unix)]
+    impl FakeServer {
+        /// `version`: what the tools print for `--version`; `uname`: what
+        /// `uname -s` prints.
+        fn new(version: &str, uname: &str) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = tempfile::tempdir().unwrap();
+            let tool = |name: &str, body: &str| {
+                let path = dir.path().join(name);
+                std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            };
+            tool("sudo", r#"for a; do printf '%s\n' "$a"; done"#);
+            for name in ["rm", "chown", "chmod"] {
+                tool(
+                    name,
+                    &format!(r#"if [ "$1" = --version ]; then echo '{version}'; fi"#),
+                );
+            }
+            tool("uname", &format!("echo '{uname}'"));
+            Self { dir }
+        }
+
+        /// Runs `line` under `shell`; returns the exit code and what `sudo`
+        /// received (empty when it was not reached).
+        fn run(
+            &self,
+            shell: &str,
+            line: &str,
+            cwd: &std::path::Path,
+        ) -> (Option<i32>, Vec<String>) {
+            let search = format!(
+                "{}:{}",
+                self.dir.path().display(),
+                std::env::var("PATH").unwrap()
+            );
+            let out = std::process::Command::new(shell)
+                .args(["-c", line])
+                .env("PATH", search)
+                .current_dir(cwd)
+                .output()
+                .unwrap();
+            let args = String::from_utf8(out.stdout)
+                .unwrap()
+                .lines()
+                .map(str::to_string)
+                .collect();
+            (out.status.code(), args)
+        }
+    }
+
+    #[cfg(unix)]
+    fn ops() -> [ServerSideOp; 3] {
+        [
+            ServerSideOp::Delete,
+            ServerSideOp::Chmod { mode: 0o640 },
+            ServerSideOp::Chown {
+                uid: Some(1),
+                gid: None,
+            },
+        ]
+    }
+
+    /// BusyBox or unknown tools: the command stops before `sudo`, exit 70,
+    /// so the caller takes the checked per-step path (rm, chown, chmod).
+    #[cfg(unix)]
+    #[test]
+    fn busybox_and_unknown_tools_exit_before_anything_runs() {
+        let tree = tempfile::tempdir().unwrap();
+        let path = tree.path().to_str().unwrap();
+        for version in [
+            "",
+            "BusyBox v1.36 multi-call binary",
+            "tool (uutils coreutils) 0.0.1",
+        ] {
+            let server = FakeServer::new(version, "Linux");
+            for op in ops() {
+                let line = server_side_command(op, path, "root", false).unwrap();
+                let (code, sudo) = server.run("sh", &line, tree.path());
+                assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{version:?} {op:?}");
+                assert!(sudo.is_empty(), "{version:?} {op:?}: {sudo:?}");
+            }
+        }
+    }
+
+    /// GNU coreutils use the server path for all three; BSD/macOS for rm and
+    /// chown, but not for chmod (it follows a link in the last component).
+    #[cfg(unix)]
+    #[test]
+    fn chmod_uses_the_server_path_only_with_gnu_coreutils() {
+        let tree = tempfile::tempdir().unwrap();
+        let path = tree.path().to_str().unwrap();
+        let gnu = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
+        for op in ops() {
+            let line = server_side_command(op, path, "root", false).unwrap();
+            let (code, sudo) = gnu.run("sh", &line, tree.path());
+            assert_eq!(code, Some(0), "{op:?}");
+            assert_eq!(sudo[..3], ["-n", "-u", "root"], "{op:?}");
+        }
+        for uname in ["Darwin", "FreeBSD", "OpenBSD"] {
+            let bsd = FakeServer::new("illegal option", uname);
+            for op in ops() {
+                let line = server_side_command(op, path, "root", false).unwrap();
+                let (code, sudo) = bsd.run("sh", &line, tree.path());
+                if matches!(op, ServerSideOp::Chmod { .. }) {
+                    assert_eq!(code, Some(EXIT_TOOLS_NOT_SAFE), "{uname} {op:?}");
+                    assert!(sudo.is_empty());
+                } else {
+                    assert_eq!(code, Some(0), "{uname} {op:?}");
+                    assert!(!sudo.is_empty());
+                }
+            }
+        }
+    }
+
+    /// A root that is a link is not followed by chmod/chown; a missing path
+    /// is not reported as deleted; a link as delete root is removed itself
+    /// (`rm` never follows it).
+    #[cfg(unix)]
+    #[test]
+    fn the_root_is_checked_before_the_command_runs() {
+        let tree = tempfile::tempdir().unwrap();
+        let real = tree.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tree.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let missing = tree.path().join("missing");
+        let server = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
+        let run = |op, path: &std::path::Path| {
+            let line = server_side_command(op, path.to_str().unwrap(), "root", false).unwrap();
+            server.run("sh", &line, tree.path())
+        };
+        for op in &ops()[1..] {
+            let (code, sudo) = run(*op, &link);
+            assert_eq!(code, Some(EXIT_ROOT_NOT_PLAIN), "{op:?} link");
+            assert!(sudo.is_empty());
+            assert_eq!(run(*op, &missing).0, Some(EXIT_ROOT_NOT_PLAIN), "{op:?}");
+            assert_eq!(run(*op, &real).0, Some(0), "{op:?} folder");
+        }
+        let (code, sudo) = run(ServerSideOp::Delete, &missing);
+        assert_eq!(code, Some(EXIT_ROOT_NOT_PLAIN));
+        assert!(sudo.is_empty(), "nothing reported as deleted");
+        assert_eq!(run(ServerSideOp::Delete, &link).0, Some(0));
+        assert_eq!(run(ServerSideOp::Delete, &real).0, Some(0));
+    }
+
     /// The command line reaches `sudo` with exactly these arguments in
     /// every installed login shell (a stand-in `sudo` prints them).
     #[cfg(unix)]
     #[test]
     fn the_path_reaches_the_tool_as_one_argument_in_every_login_shell() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let sudo = dir.path().join("sudo");
-        std::fs::write(&sudo, "#!/bin/sh\nfor a; do printf '%s\\n' \"$a\"; done\n").unwrap();
-        std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let search = format!(
-            "{}:{}",
-            dir.path().display(),
-            std::env::var("PATH").unwrap()
-        );
+        let tree = tempfile::tempdir().unwrap();
+        let server = FakeServer::new("rm (GNU coreutils) 9.4", "Linux");
         let shells: Vec<&str> = ["sh", "bash", "dash", "zsh", "csh", "tcsh", "fish"]
             .into_iter()
             .filter(|shell| {
@@ -280,19 +521,14 @@ mod tests {
                     .is_ok_and(|o| o.status.success())
             })
             .collect();
-        for path in [r"/srv/x\';id;echo '", "/srv/a!#b", "/srv/$(id) `id`", "-rf"] {
+        for path in [r"x\';id;echo '", "a!#b", "$(id) `id`", "-rf"] {
+            // Relative to `tree` (the command's working directory), so the
+            // root check finds the entry under exactly this name.
+            std::fs::write(tree.path().join(path), "x").unwrap();
             let line = server_side_command(ServerSideOp::Delete, path, "root", false).unwrap();
             for shell in &shells {
-                let out = std::process::Command::new(shell)
-                    .args(["-c", &line])
-                    .env("PATH", &search)
-                    .output()
-                    .unwrap();
-                let args: Vec<String> = String::from_utf8(out.stdout)
-                    .unwrap()
-                    .lines()
-                    .map(str::to_string)
-                    .collect();
+                let (code, args) = server.run(shell, &line, tree.path());
+                assert_eq!(code, Some(0), "{shell} {path}");
                 assert_eq!(
                     args,
                     ["-n", "-u", "root", "--", "rm", "-rf", "--", path],
