@@ -141,8 +141,8 @@ pub enum SshError {
     /// Issue #1738: the backup before a file write was aborted because the
     /// file is larger than its reported size (a special file such as one
     /// under `/proc`, or one that is still growing). Own variant with its
-    /// own code so that the chat card can say so and the write is not
-    /// retried through the sudo fallback; the file was not changed.
+    /// own code so that the chat card can say so (only `SftpPermissionDenied`
+    /// starts the sudo fallback); the file was not changed.
     SftpBackupSizeMismatch(String),
     /// Spec 0098, A4: Das Lesen eines Secrets aus dem [`CredentialStore`]
     /// ist mit [`crate::profiles::CredentialError::Backend`] gescheitert —
