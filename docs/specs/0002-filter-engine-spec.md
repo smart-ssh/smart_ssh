@@ -207,16 +207,18 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `BASHPID`); eine Zuweisung an einen solchen Namen oder an einen Namen mit
    Index, auch als Wertliste `([i]=wert)`, ist ebenfalls mindestens
    `Confirm`, ebenso eine Umleitung, die ihren Dateideskriptor einem solchen
-   Namen zuweist (`{name[i]}<datei`). `printf` wird an jedem `-v` geprüft. Ein Wort, das erst zur Laufzeit
-   entsteht (Variable, Klammer- oder Glob-Expansion), zählt an der Stelle
-   einer Option als die gesuchte Option, bei `printf` jedes Wort bis zum
-   Format. Bei `test` gilt ein solches Wort überall als `-v`, wenn es in
-   mehrere Argumente zerfallen kann (Variable ohne Anführungszeichen,
-   Klammer- oder Glob-Expansion): `test $a = b` und `test -f $f` sind
-   mindestens `Confirm`. Ganz in doppelten Anführungszeichen bleibt es ein
-   Argument und zählt nur, wenn ihm ein weiteres Wort folgt, das kein
-   binärer Operator ist: `test -f "$f"` und `test "$a" = "$b"` bleiben
-   unverändert.
+   Namen zuweist (`{name[i]}<datei`). `printf` wird an jedem `-v` geprüft. An der
+   Stelle einer Option von `printf`, `wait`, `test`, `compgen` und
+   `complete` wird nur ein Wort nach seinem Text beurteilt, das keine
+   Expansion enthält (kein `$`, keine Backticks, kein Glob, keine
+   Klammer-Expansion, keine Tilde am Wortanfang). `$?`, `$#`, `$$` und `$!`
+   sind immer Zahlen und nie eine Option. Jedes andere Wort kann zur
+   Laufzeit eine Option oder mehrere Argumente werden und zählt als die
+   gesuchte Option, bei `printf` jedes Wort bis zum Format. Bei `test` gilt
+   genau `"$name"` bzw. `"${name}"` als ein Argument und zählt nur, wenn ihm
+   ein weiteres Wort folgt, das kein binärer Operator ist: `test -f "$f"`,
+   `test "$a" = "$b"` und `test $? -eq 0` bleiben unverändert, `test $a = b`,
+   `test -f $f` und `test -d ~/x` sind mindestens `Confirm`.
    `mapfile -C` sowie `compgen`/`complete` mit `-W`, `-C` oder `-F` führen
    ein Argument als Shell-Code aus und sind ebenfalls mindestens `Confirm`. Ebenso `set -x`,
    `set -o xtrace` und `shopt -o xtrace` (die Ablaufverfolgung wertet `PS4`

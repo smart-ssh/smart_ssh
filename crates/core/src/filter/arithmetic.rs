@@ -148,17 +148,21 @@ fn evaluates_arguments(form: &str) -> bool {
     };
     let any_name_like = || (0..args.len()).any(name_like);
     let has = |option: &str| args.iter().any(|word| word.text == option);
-    // A word that expands (a variable, a brace or glob) can become any
-    // option at run time, so it counts as the option asked for. Options end
-    // at `--`.
+    let kind = |word: &PrefixWord| operand_kind(&form[word.start..word.end], word);
+    // Only a literal word is judged by its text and a number parameter is
+    // never an option; any other word can become any option at run time, so
+    // it counts as the option asked for. Options end at a literal `--`.
     let option_with = |letter: char| {
         args.iter()
-            .take_while(|word| word.expands || word.text != "--")
-            .any(|word| {
-                word.expands
-                    || (word.text.starts_with('-')
+            .take_while(|word| kind(word) != Operand::Literal || word.text != "--")
+            .any(|word| match kind(word) {
+                Operand::Literal => {
+                    word.text.starts_with('-')
                         && !word.text.starts_with("--")
-                        && word.text.contains(letter))
+                        && word.text.contains(letter)
+                }
+                Operand::Number => false,
+                Operand::QuotedName | Operand::Other => true,
             })
     };
     let any_expands = || args.iter().any(|word| word.expands);
@@ -176,7 +180,7 @@ fn evaluates_arguments(form: &str) -> bool {
         // a command, a function).
         "compgen" | "complete" => option_with('W') || option_with('C') || option_with('F'),
         "test" | "[" => {
-            ((has("-v") || has("-R")) && any_name_like()) || expanding_unary_operator(form, args)
+            ((has("-v") || has("-R")) && any_name_like()) || expanding_unary_operator(args, kind)
         }
         // Tracing expands `PS4` as a prompt string before each command.
         "set" => has("xtrace") || option_with('x') || any_expands(),
@@ -187,8 +191,13 @@ fn evaluates_arguments(form: &str) -> bool {
             let mut i = 0;
             while let Some(word) = args.get(i) {
                 let option = word.text.as_str();
+                match kind(word) {
+                    Operand::Literal => {}
+                    // The format.
+                    Operand::Number => break,
+                    Operand::QuotedName | Operand::Other => return true,
+                }
                 match option {
-                    _ if word.expands => return true,
                     "-v" if name_like(i + 1) => return true,
                     "-v" => i += 2,
                     _ if option.starts_with("-v") && name_like(i) => return true,
@@ -209,31 +218,68 @@ const TEST_BINARY_OPERATORS: &[&str] = &[
     "-a", "-o",
 ];
 
-/// Whether an expanding word of `test`/`[` may be `-v`/`-R` with a variable
-/// name after it. A word that can split into several arguments (an unquoted
-/// variable, a brace or glob) may bring its own name, so it counts wherever
-/// it stands. A word wholly inside double quotes stays one argument: it
-/// counts when another word follows that is not a literal binary operator
-/// (the closing `]` does not count).
-fn expanding_unary_operator(form: &str, args: &[PrefixWord]) -> bool {
-    let args = match args.split_last() {
-        Some((last, rest)) if last.text == "]" && !last.expands => rest,
-        _ => args,
-    };
-    let splits =
-        |word: &PrefixWord| word.expands && !wholly_double_quoted(&form[word.start..word.end]);
-    args.iter().any(splits)
-        || args.windows(2).any(|pair| {
-            pair[0].expands
-                && !(TEST_BINARY_OPERATORS.contains(&pair[1].text.as_str()) && !pair[1].expands)
-        })
+/// How a word in the option area of `printf`, `wait`, `test`, `compgen` and
+/// `complete` may expand. Only the first two are known not to become an
+/// option at run time.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Operand {
+    /// No expansion at all (no `$`, backtick, glob, brace or tilde prefix):
+    /// judged by its text.
+    Literal,
+    /// `$?`, `$#`, `$$` or `$!`, also double-quoted: always a number.
+    Number,
+    /// Exactly `"$name"` or `"${name}"`: one argument of any value.
+    QuotedName,
+    /// Anything else, which may become several arguments or an option.
+    Other,
 }
 
-/// Whether the raw `word` is one double-quoted string (`"$x"`), which the
-/// shell neither splits nor globs.
-fn wholly_double_quoted(word: &str) -> bool {
-    word.len() >= 2
-        && word.starts_with('"')
-        && word.ends_with('"')
-        && !word[1..word.len() - 1].contains(['"', '\\'])
+/// The [`Operand`] kind of the raw `text` of `word`.
+fn operand_kind(text: &str, word: &PrefixWord) -> Operand {
+    if !word.expands && !text.starts_with('~') {
+        return Operand::Literal;
+    }
+    let unquoted = text
+        .strip_prefix('"')
+        .and_then(|inner| inner.strip_suffix('"'))
+        .unwrap_or(text);
+    if matches!(unquoted, "$?" | "$#" | "$$" | "$!") {
+        return Operand::Number;
+    }
+    let name = text
+        .strip_prefix("\"$")
+        .and_then(|rest| rest.strip_suffix('"'))
+        .map(|name| {
+            name.strip_prefix('{')
+                .and_then(|name| name.strip_suffix('}'))
+                .unwrap_or(name)
+        });
+    match name {
+        Some(name)
+            if name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+        {
+            Operand::QuotedName
+        }
+        _ => Operand::Other,
+    }
+}
+
+/// Whether a word of `test`/`[` may be `-v`/`-R` with a variable name after
+/// it. Literal words and number parameters never are. `"$name"` is one
+/// argument: it counts when another word follows that is not a literal
+/// binary operator (the closing `]` does not count). Any other expanding
+/// word may bring its own name, so it counts wherever it stands.
+fn expanding_unary_operator(args: &[PrefixWord], kind: impl Fn(&PrefixWord) -> Operand) -> bool {
+    let args = match args.split_last() {
+        Some((last, rest)) if last.text == "]" && kind(last) == Operand::Literal => rest,
+        _ => args,
+    };
+    args.iter().enumerate().any(|(i, word)| match kind(word) {
+        Operand::Literal | Operand::Number => false,
+        Operand::Other => true,
+        Operand::QuotedName => args.get(i + 1).is_some_and(|next| {
+            !(kind(next) == Operand::Literal && TEST_BINARY_OPERATORS.contains(&next.text.as_str()))
+        }),
+    })
 }

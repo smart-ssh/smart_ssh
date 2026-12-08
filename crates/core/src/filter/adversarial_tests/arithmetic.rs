@@ -227,6 +227,25 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         "test $a = b",
         "test -f $f",
         "test v*",
+        // Only a literal word, a number parameter or `"$name"` is known not
+        // to become an option or several arguments.
+        "set -- -v 'a[x]'; test \"$@\"",
+        "test \"$@\" = y",
+        "test x = x -a \"$@\"",
+        "test \"${@}\"",
+        "test \"$*\" y",
+        "test \"$-\" y",
+        "command test \"$@\"",
+        "builtin test \"$@\"",
+        "\\test \"$@\"",
+        "printf \"$@\" %s 1",
+        "PWD=-v; test ~+ 'a[x]'",
+        "OLDPWD=-v; test ~- 'a[x]'",
+        "PWD=-v; printf ~+ 'a[x]' %s 1",
+        "PWD=-np; wait ~+ 'a[x]'",
+        "PWD=-W; compgen ~+ q",
+        "PWD=-W; compgen ~+/q",
+        "test -d ~/x",
         "compgen \"$o\" q",
         "compgen {-W,} q",
         "complete \"$o\" cmd",
@@ -255,6 +274,12 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         "test \"$a\" = \"$b\"",
         "test -z \"$a\" -o -n \"$b\"",
         "test \"$x\"",
+        "test $? -eq 0",
+        "test $# -gt 0",
+        "test \"$?\" = 0",
+        "test \"${x}\" = y",
+        "wait $!",
+        "printf '%s' \"$x\"",
     ] {
         assert_benign_autoexec(cmd).await;
         assert_benign_autoexec(&format!("watch {}", shell_words::quote(cmd))).await;
