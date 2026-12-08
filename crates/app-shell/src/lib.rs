@@ -69,7 +69,7 @@ use startup_gate::gated;
 /// sitzt und der MCP-Server vor der Entsperrung nicht startet.
 #[cfg(test)]
 mod startup_gate_wiring;
-/// Spec 0101, A3/A5: die nativen Startdialoge zu den Fällen D1–D4 —
+/// Spec 0101, A3/A5: die nativen Startdialoge zu den Fällen D1–D5 —
 /// Zuordnung von Fall zu Text und Knöpfen, ohne eigene Logik.
 mod startup_prompt;
 #[cfg(test)]
@@ -255,6 +255,7 @@ pub(crate) async fn open_and_assemble(
     .await?;
     let profile_store = opened.store;
     let root_key = opened.root_key;
+    let plaintext_conversion_confirmed = opened.plaintext_conversion_confirmed;
     let ai_provider_store = profile_store.ai_provider_store();
     let policy_store = profile_store.policy_store();
 
@@ -385,7 +386,10 @@ pub(crate) async fn open_and_assemble(
         connect_attempts: Default::default(),
         pending_action_confirmations: ConfirmationRegistry::new(),
         running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
-        mcp: app_logic::state::McpState::default(),
+        mcp: app_logic::state::McpState {
+            plaintext_conversion_confirmed,
+            ..Default::default()
+        },
         rate_limit_registry: ai_providers::RateLimitRegistry::new(),
         pending_ssh_config_import: std::sync::Mutex::new(None),
         outgoing_transform: inputs.outgoing_transform.clone(),

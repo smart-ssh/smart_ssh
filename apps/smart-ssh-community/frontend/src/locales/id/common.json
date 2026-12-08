@@ -995,6 +995,7 @@
       "quit": "Keluar",
       "startOver": "Mulai dari awal",
       "generateNewKey": "Buat kunci baru",
+      "convertAndContinue": "Konversi dan lanjutkan",
       "continueWithoutMigration": "Lanjutkan tanpa memindahkannya",
       "setUpMasterPassword": "Siapkan kata sandi utama",
       "confirm": "Ya, lanjutkan",

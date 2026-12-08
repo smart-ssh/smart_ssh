@@ -995,6 +995,7 @@
       "quit": "종료",
       "startOver": "처음부터 다시 시작",
       "generateNewKey": "새 키 생성",
+      "convertAndContinue": "변환 후 계속",
       "continueWithoutMigration": "가져오지 않고 계속",
       "setUpMasterPassword": "마스터 비밀번호 설정",
       "confirm": "예, 계속",

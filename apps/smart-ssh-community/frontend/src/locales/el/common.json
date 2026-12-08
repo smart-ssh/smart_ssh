@@ -1003,6 +1003,7 @@
       "quit": "Έξοδος",
       "startOver": "Έναρξη από την αρχή",
       "generateNewKey": "Δημιουργία νέου κλειδιού",
+      "convertAndContinue": "Μετατροπή και συνέχεια",
       "continueWithoutMigration": "Συνέχεια χωρίς μεταφορά τους",
       "setUpMasterPassword": "Ορισμός κύριου κωδικού",
       "confirm": "Ναι, συνέχεια",

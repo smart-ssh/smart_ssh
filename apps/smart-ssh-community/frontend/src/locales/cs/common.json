@@ -1019,6 +1019,7 @@
       "quit": "Ukončit",
       "startOver": "Začít znovu",
       "generateNewKey": "Vytvořit nový klíč",
+      "convertAndContinue": "Převést a pokračovat",
       "continueWithoutMigration": "Pokračovat bez jejich převzetí",
       "setUpMasterPassword": "Nastavit hlavní heslo",
       "confirm": "Ano, pokračovat",
