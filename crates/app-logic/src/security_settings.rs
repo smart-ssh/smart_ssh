@@ -12,6 +12,52 @@ use serde_json::Value;
 
 use crate::error::CommandResult;
 
+/// Keys that control security behaviour. They are written by dedicated
+/// commands and can never be registered as UI preference.
+pub const SECURITY_KEYS: &[&str] = &[
+    "redRiskAlwaysConfirm",
+    "riskClassifierEnabled",
+    "riskClassifierProviderId",
+    "localServerTags",
+    "elevatedIdleTimeoutMinutes",
+];
+
+/// Every key starting with one of these belongs to a security feature.
+pub const SECURITY_KEY_PREFIXES: &[&str] = &["mcpServer"];
+
+/// The MCP token has its own home (the `secrets` table) and is never one of
+/// the stored security settings.
+pub const MCP_TOKEN_KEY: &str = "mcpServerToken";
+
+pub fn is_security_key(key: &str) -> bool {
+    SECURITY_KEYS.contains(&key) || SECURITY_KEY_PREFIXES.iter().any(|p| key.starts_with(p))
+}
+
+/// Whether `value` has the shape the setting `key` is stored with. Used for
+/// settings that come from outside (a backup file); unknown keys and the MCP
+/// token are refused.
+pub fn is_valid_setting(key: &str, value: &Value) -> bool {
+    fn string_array(v: &Value) -> bool {
+        v.as_array().is_some_and(|items| {
+            items.len() <= 10_000
+                && items
+                    .iter()
+                    .all(|i| i.as_str().is_some_and(|s| s.len() <= 1024))
+        })
+    }
+    let small_int = |v: &Value| v.as_u64().is_some_and(|n| n <= u64::from(u32::MAX));
+    if !is_security_key(key) || key == MCP_TOKEN_KEY {
+        return false;
+    }
+    match key {
+        "redRiskAlwaysConfirm" | "riskClassifierEnabled" | "mcpServerEnabled" => value.is_boolean(),
+        "riskClassifierProviderId" => value.as_str().is_some_and(|s| s.len() <= 1024),
+        "localServerTags" | "mcpServerAllowedServerIds" => string_array(value),
+        "elevatedIdleTimeoutMinutes" | "mcpServerConfirmTimeoutSecs" => small_int(value),
+        _ => false,
+    }
+}
+
 /// The old location of the security settings (`settings.json`).
 pub trait LegacySettingsFile: Sync {
     /// The security keys currently present in the file, with their values.

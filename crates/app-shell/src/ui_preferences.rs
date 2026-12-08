@@ -16,19 +16,6 @@ use tauri::{AppHandle, Runtime};
 
 use app_logic::error::{CommandError, CommandResult, UI_PREFERENCE_REJECTED};
 
-/// Keys that control security behaviour. They are written by dedicated
-/// commands and can never be registered as UI preference.
-const SECURITY_KEYS: &[&str] = &[
-    "redRiskAlwaysConfirm",
-    "riskClassifierEnabled",
-    "riskClassifierProviderId",
-    "localServerTags",
-    "elevatedIdleTimeoutMinutes",
-];
-
-/// Every key starting with one of these belongs to a security feature.
-const SECURITY_KEY_PREFIXES: &[&str] = &["mcpServer"];
-
 /// Issue #1195: server ids for which "Don't show again" was chosen in the
 /// file browser's elevated-rights notice.
 pub(crate) const ELEVATION_NOTICE_DISMISSED_KEY: &str = "elevationNoticeDismissedServers";
@@ -77,9 +64,9 @@ impl UiPreference {
     }
 }
 
-pub(crate) fn is_security_key(key: &str) -> bool {
-    SECURITY_KEYS.contains(&key) || SECURITY_KEY_PREFIXES.iter().any(|p| key.starts_with(p))
-}
+pub(crate) use app_logic::security_settings::is_security_key;
+#[cfg(test)]
+use app_logic::security_settings::SECURITY_KEYS;
 
 fn rejected(message: impl Into<String>) -> CommandError {
     CommandError::with_code(message, UI_PREFERENCE_REJECTED)

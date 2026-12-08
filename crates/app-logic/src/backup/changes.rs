@@ -151,7 +151,7 @@ async fn run(
     store
         .apply_changes_with(
             |current| {
-                let current = Snapshot::from_parts(current.clone(), current_keys.clone());
+                let current = Snapshot::from_parts(current.clone(), current_keys.clone())?;
                 if expected.is_some_and(|t| *t != current.token()) {
                     return Err(BackupOpError::Conflict);
                 }
@@ -221,6 +221,8 @@ fn target_snapshot(current: Snapshot, changes: &ChangeSet, host_keys: Vec<HostKe
         ai_providers: apply(current.ai_providers, &changes.ai_providers, |a| a.id),
         secrets: apply(current.secrets, &changes.secrets, |s| s.owner_ref.clone()),
         host_keys,
+        // Not part of a change set: carried through unchanged.
+        security_settings: current.security_settings,
     };
     let alive: std::collections::HashSet<Uuid> = t.servers.iter().map(|s| s.id).collect();
     let gone: std::collections::HashSet<Uuid> = old_servers

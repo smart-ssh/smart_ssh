@@ -21,7 +21,9 @@ pub use import::{
     ImportPreview, ImportStart, ImportSummary, NoSessions, OpenSessions, PendingImport,
 };
 pub use key::{BackupKey, BackupKeyStatus};
-pub use snapshot::{HostKeyRow, Snapshot, SnapshotCounts, SnapshotToken, KNOWN_SECTIONS};
+pub use snapshot::{
+    HostKeyRow, SecuritySettingEntry, Snapshot, SnapshotCounts, SnapshotToken, KNOWN_SECTIONS,
+};
 
 use ssh_manager_core::backup::BackupError as FormatError;
 

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use base64::Engine;
-use persistence_sqlite::{DatabaseSnapshot, ImportPlan, SqliteBackupStore};
+use persistence_sqlite::{DatabaseSnapshot, ImportPlan, SecuritySettingRow, SqliteBackupStore};
 use ssh_manager_core::backup::{open, BackupSecret, MAX_FILE_BYTES};
 
 use super::validate::validate;
@@ -341,6 +341,15 @@ impl Snapshot {
             notes: self.notes.clone(),
             ai_providers: self.ai_providers.clone(),
             secrets: self.secrets.clone(),
+            security_settings: self.security_settings.as_ref().map(|rows| {
+                rows.iter()
+                    .map(|r| SecuritySettingRow {
+                        key: r.key.clone(),
+                        // A `Value` always serialises.
+                        value: r.value.to_string(),
+                    })
+                    .collect()
+            }),
         }
     }
 }

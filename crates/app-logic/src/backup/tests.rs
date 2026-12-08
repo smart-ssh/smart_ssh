@@ -365,6 +365,7 @@ fn build(tag: &str, servers: usize, rules: usize, notes: usize) -> Snapshot {
         is_copy: false,
     };
     let mut snap = Snapshot {
+        security_settings: Some(Vec::new()),
         groups: vec![group(g1, "g1", None), group(g2, "g2", Some(g1))],
         ..Default::default()
     };
@@ -1859,4 +1860,101 @@ async fn host_key_edit_before_apply_conflicts() {
     .await
     .unwrap_err();
     assert_eq!(err, BackupOpError::Conflict);
+}
+
+async fn sqlx_set_setting(f: &Fixture, key: &str, json: &str) {
+    f.db.security_store(tokio::runtime::Handle::current())
+        .set_setting(key, &serde_json::from_str(json).unwrap())
+        .await
+        .unwrap();
+}
+
+fn setting(key: &str, value: serde_json::Value) -> SecuritySettingEntry {
+    SecuritySettingEntry {
+        key: key.into(),
+        value,
+    }
+}
+
+/// Spec 0109, C1/F7 (#1719): the security settings travel in an optional
+/// section; an import replaces the local ones with them.
+#[tokio::test(flavor = "multi_thread")]
+async fn security_settings_round_trip_through_a_backup() {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    snap.security_settings = Some(vec![
+        setting("localServerTags", serde_json::json!(["x"])),
+        setting("redRiskAlwaysConfirm", serde_json::json!(true)),
+    ]);
+    seed(&a, &snap).await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = export_to(&a, "a.sshbackup").await;
+
+    let b = empty_fixture().await;
+    sqlx_set_setting(&b, "riskClassifierEnabled", "true").await;
+    let safety = b.dir.path().join("safety");
+    start_import(&ctx(&b, &safety), &file, code_secret(&code))
+        .await
+        .unwrap();
+    assert_eq!(state(&b).await.security_settings, snap.security_settings);
+}
+
+/// An older backup without the section leaves the local settings alone, and
+/// a file with the section is still read by `from_sections` without it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_without_security_settings_keeps_the_local_ones() {
+    let a = empty_fixture().await;
+    let mut snap = build("A", 1, 1, 1);
+    snap.security_settings = None;
+    let sections = snap.to_sections().unwrap();
+    assert!(sections.iter().all(|s| s.kind != 9));
+    assert_eq!(Snapshot::from_sections(&sections).unwrap(), snap);
+
+    seed(&a, &snap).await;
+    sqlx_set_setting(&a, "riskClassifierEnabled", "true").await;
+    let code = BackupKey::create_with_code(&a.backup).await.unwrap();
+    let file = write_file(&a, &snap, "old.sshbackup").await;
+    let safety = a.dir.path().join("safety");
+    let start = start_import(&ctx(&a, &safety), &file, code_secret(&code))
+        .await
+        .unwrap();
+    if let ImportStart::NeedsConfirmation(p) = start {
+        p.confirm(&ctx(&a, &safety)).await.unwrap();
+    }
+    assert_eq!(
+        state(&a).await.security_settings,
+        Some(vec![setting(
+            "riskClassifierEnabled",
+            serde_json::json!(true)
+        )])
+    );
+}
+
+/// U2/U6: unknown keys, the MCP token, wrong value types and duplicates reject
+/// the whole file.
+#[test]
+fn invalid_security_settings_are_rejected() {
+    let cases = [
+        vec![setting("somethingElse", serde_json::json!(true))],
+        vec![setting("mcpServerToken", serde_json::json!("t"))],
+        vec![setting("mcpServerUnknown", serde_json::json!(true))],
+        vec![setting("redRiskAlwaysConfirm", serde_json::json!("no"))],
+        vec![setting("localServerTags", serde_json::json!([1]))],
+        vec![setting("elevatedIdleTimeoutMinutes", serde_json::json!(-1))],
+        vec![
+            setting("redRiskAlwaysConfirm", serde_json::json!(true)),
+            setting("redRiskAlwaysConfirm", serde_json::json!(false)),
+        ],
+    ];
+    for settings in cases {
+        let mut snap = Snapshot::default();
+        snap.security_settings = Some(settings.clone());
+        assert!(
+            validate::validate(&snap).is_err(),
+            "{settings:?} must be rejected"
+        );
+    }
+    let mut ok = Snapshot::default();
+    ok.security_settings = Some(vec![setting("mcpServerEnabled", serde_json::json!(false))]);
+    validate::validate(&ok).unwrap();
 }

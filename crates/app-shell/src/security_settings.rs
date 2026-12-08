@@ -21,8 +21,7 @@ use persistence_sqlite::SqliteSecurityStore;
 /// Error code of a failed read or write of a security setting.
 const FAILED: &str = "SECURITY_SETTINGS_FAILED";
 
-/// The token has its own home since A12.
-const MCP_TOKEN_KEY: &str = "mcpServerToken";
+use app_logic::security_settings::MCP_TOKEN_KEY;
 
 fn is_moved_key(key: &str) -> bool {
     crate::ui_preferences::is_security_key(key) && key != MCP_TOKEN_KEY

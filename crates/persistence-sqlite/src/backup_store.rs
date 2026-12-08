@@ -135,6 +135,18 @@ pub struct DatabaseSnapshot {
     pub notes: Vec<NoteRevisionRow>,
     pub ai_providers: Vec<AiProviderRow>,
     pub secrets: Vec<SecretRow>,
+    /// The security settings (`security_settings` table, JSON text values).
+    /// `None` when the source has no such section (an older backup): an
+    /// import then leaves the local settings as they are.
+    pub security_settings: Option<Vec<SecuritySettingRow>>,
+}
+
+/// One row of the `security_settings` table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecuritySettingRow {
+    pub key: String,
+    /// JSON text of the value.
+    pub value: String,
 }
 
 /// Pool-backed access for the backup feature. Cheap to clone.
@@ -388,6 +400,20 @@ where
         }
         between("secrets").await;
 
+        let rows = sqlx::query("SELECT key, value FROM security_settings ORDER BY key")
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(|e| kind(&e))?;
+        snap.security_settings = Some(
+            rows.iter()
+                .map(|r| SecuritySettingRow {
+                    key: r.get("key"),
+                    value: r.get("value"),
+                })
+                .collect(),
+        );
+        between("security_settings").await;
+
         Ok(snap)
     }
 }
@@ -518,6 +544,22 @@ impl SqliteBackupStore {
         // The moved copies (new IDs), then the file's content (its IDs).
         insert_owned_rows(&mut *conn, &moved).await?;
         insert_all(&mut *conn, &plan.data).await?;
+        // Security settings are replaced wholesale, and only when the backup
+        // carries them (an older backup leaves the local ones alone).
+        if let Some(settings) = &plan.data.security_settings {
+            sqlx::query("DELETE FROM security_settings")
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| kind(&e))?;
+            for row in settings {
+                sqlx::query("INSERT INTO security_settings (key, value) VALUES (?, ?)")
+                    .bind(&row.key)
+                    .bind(&row.value)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| kind(&e))?;
+            }
+        }
 
         upsert_secret(
             &mut *conn,
