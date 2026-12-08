@@ -1004,6 +1004,7 @@
       "quit": "Lopeta",
       "startOver": "Aloita alusta",
       "generateNewKey": "Luo uusi avain",
+      "convertAndContinue": "Muunna ja jatka",
       "continueWithoutMigration": "Jatka ilman siirtoa",
       "setUpMasterPassword": "Määritä pääsalasana",
       "confirm": "Kyllä, jatka",

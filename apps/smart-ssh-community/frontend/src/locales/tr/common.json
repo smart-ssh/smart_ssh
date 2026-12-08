@@ -1004,6 +1004,7 @@
       "quit": "Çık",
       "startOver": "Baştan başla",
       "generateNewKey": "Yeni anahtar oluştur",
+      "convertAndContinue": "Dönüştür ve devam et",
       "continueWithoutMigration": "Aktarmadan devam et",
       "setUpMasterPassword": "Ana parola kur",
       "confirm": "Evet, devam et",

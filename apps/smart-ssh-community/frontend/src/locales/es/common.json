@@ -1012,6 +1012,7 @@
       "quit": "Salir",
       "startOver": "Empezar de cero",
       "generateNewKey": "Generar una clave nueva",
+      "convertAndContinue": "Convertir y continuar",
       "continueWithoutMigration": "Continuar sin trasladarlos",
       "setUpMasterPassword": "Configurar una contraseña maestra",
       "confirm": "Sí, continuar",

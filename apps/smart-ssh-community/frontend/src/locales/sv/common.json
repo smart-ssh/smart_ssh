@@ -1004,6 +1004,7 @@
       "quit": "Avsluta",
       "startOver": "Börja om",
       "generateNewKey": "Skapa en ny nyckel",
+      "convertAndContinue": "Konvertera och fortsätt",
       "continueWithoutMigration": "Fortsätt utan att ta med dem",
       "setUpMasterPassword": "Ställ in ett huvudlösenord",
       "confirm": "Ja, fortsätt",

@@ -776,8 +776,11 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     // Test nicht vorhersagen kann — daher Präfix-Matching statt eines
     // exakten Kommandos (s. `with_prefix_response`).
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S cp -p '/etc/nginx/nginx.conf' ", output(""))
-        .with_prefix_response("sudo -S install -m 644 ", output(""));
+        .with_prefix_response(
+            "/bin/sh -c 'sudo -S cp -p -- '\\''/etc/nginx/nginx.conf'\\'' ",
+            output(""),
+        )
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m 644 ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
 
     let mut session = test_session_allowing_everything(
@@ -824,13 +827,13 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     assert!(
         calls
             .iter()
-            .any(|(cmd, _)| cmd.starts_with("sudo -S cp -p")),
+            .any(|(cmd, _)| cmd.starts_with("/bin/sh -c 'sudo -S cp -p")),
         "Backup muss über sudo -S cp -p laufen, tatsächliche Aufrufe: {calls:?}"
     );
     assert!(
         calls
             .iter()
-            .any(|(cmd, _)| cmd.starts_with("sudo -S install -m")),
+            .any(|(cmd, _)| cmd.starts_with("/bin/sh -c 'sudo -S install -m")),
         "Schreiben muss über sudo -S install laufen, tatsächliche Aufrufe: {calls:?}"
     );
     assert!(

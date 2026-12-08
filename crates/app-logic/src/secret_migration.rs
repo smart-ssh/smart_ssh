@@ -302,6 +302,7 @@ pub async fn migrate_secrets_into_database(
                 // davon trotzdem zurück, wäre die Lage unklar — dann nichts
                 // anfassen und beenden, statt zu raten.
                 StartupChoice::ContinueWithoutMigration
+                | StartupChoice::ConvertAndContinue
                 | StartupChoice::StartOver
                 | StartupChoice::GenerateNewKey
                 | StartupChoice::SetUpMasterPassword => {
