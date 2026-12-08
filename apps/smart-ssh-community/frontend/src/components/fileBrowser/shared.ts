@@ -56,6 +56,8 @@ export interface Transfer {
   fileName: string;
   totalBytes: number | null;
   error: string | null;
+  /** Stable error code of `error` (`SshError::code`), when the backend sent one. */
+  errorCode?: string;
   /** Issue #621: the transfer started while elevated mode was on. */
   startedElevated?: boolean;
   /** Issue #621: finished successfully, but elevated mode ended meanwhile —

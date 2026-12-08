@@ -135,7 +135,7 @@ impl<'a> EntryRows<'a> {
 
     /// Final state: done / cancelled / stopped / failed, with the number of
     /// entries changed. `Ok(false)` = stopped before the end.
-    pub(super) fn finish(&mut self, outcome: Result<bool, String>) {
+    pub(super) fn finish(&mut self, outcome: Result<bool, (&'static str, String)>) {
         self.sync();
         let (Some((emitter, session_id)), true) = (self.sink, self.started) else {
             return;
@@ -282,7 +282,7 @@ pub(super) async fn delete_impl_reporting(
         result
             .as_ref()
             .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| (e.code(), e.to_string())),
     );
     audit_elevated_change(
         elevated_user.as_ref(),

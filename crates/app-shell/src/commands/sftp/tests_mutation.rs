@@ -149,7 +149,7 @@ async fn delete_with_rows(
         result
             .as_ref()
             .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| (e.code(), e.to_string())),
     );
     result
 }
@@ -276,7 +276,7 @@ async fn test_recursive_chmod_reports_progress_and_cancel_count() {
         result
             .as_ref()
             .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| (e.code(), e.to_string())),
     );
 
     assert!(result.unwrap().is_none());
@@ -325,7 +325,11 @@ async fn test_single_file_delete_and_non_recursive_chmod_show_no_row() {
             guard.handle(),
         ))
         .await;
-    rows.finish(r.as_ref().map(|r| r.is_some()).map_err(|e| e.to_string()));
+    rows.finish(
+        r.as_ref()
+            .map(|r| r.is_some())
+            .map_err(|e| (e.code(), e.to_string())),
+    );
 
     assert!(rows_of(&emitter).is_empty());
 }

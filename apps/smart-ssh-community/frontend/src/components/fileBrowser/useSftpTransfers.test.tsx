@@ -119,7 +119,7 @@ describe("useSftpTransfers", () => {
   it("marks a cancelled transfer as stopped and keeps its row", () => {
     const { result } = setup();
     start("s1", "a");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: null, stopped: "cancelled", incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", error: null, errorCode: null, stopped: "cancelled", incompleteRemotePath: null, entriesDone: null }));
     expect(result.current.transfers[0].stopped).toBe("cancelled");
     expect(load).not.toHaveBeenCalled();
   });
@@ -128,7 +128,7 @@ describe("useSftpTransfers", () => {
     const { result } = setup();
     start("s1", "a");
     start("s1", "b");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: null, stopped: null, incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", error: null, errorCode: null, stopped: null, incompleteRemotePath: null, entriesDone: null }));
     expect(result.current.transfers.map((t) => t.id)).toEqual(["b"]);
     expect(load).toHaveBeenCalledWith("/home/u");
     act(() => result.current.dismissTransfer("b"));
@@ -138,7 +138,7 @@ describe("useSftpTransfers", () => {
   it("keeps a failed transfer with its error", () => {
     const { result } = setup();
     start("s1", "a");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: "boom", stopped: null, incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", error: "boom", errorCode: null, stopped: null, incompleteRemotePath: null, entriesDone: null }));
     expect(result.current.transfers[0].error).toBe("boom");
   });
 
@@ -189,7 +189,15 @@ describe("useSftpTransfers", () => {
       act(() => progress({ sessionId: "s1", transferId: id, bytesDone: 0, totalBytes: null, folder: null, entries }));
     const end = (id: string, error: string | null) =>
       act(() =>
-        finished({ sessionId: "s1", transferId: id, error, stopped: null, incompleteRemotePath: null, entriesDone: null }),
+        finished({
+          sessionId: "s1",
+          transferId: id,
+          error,
+          errorCode: null,
+          stopped: null,
+          incompleteRemotePath: null,
+          entriesDone: null,
+        }),
       );
     const indicator = () => screen.queryByRole("status");
     const cancel = () => screen.queryByRole("button", { name: "Übertragung abbrechen" });
@@ -219,5 +227,53 @@ describe("useSftpTransfers", () => {
     expect(indicator()).toBeNull();
     expect(screen.getByText("3 von 10 Einträgen")).toBeVisible();
     expect(cancel()).toBeVisible();
+  });
+  it("a fallback row stops saying it runs on the server at once, before any count exists (spec 0054, part 3)", () => {
+    function Rows() {
+      const { transfers } = useTransfers(null);
+      return <TransferList transfers={transfers} sessionId="s1" onDismiss={() => {}} />;
+    }
+    render(<Rows />, { wrapper });
+    act(() => started({ sessionId: "s1", transferId: "a", kind: "delete", fileName: "/srv/a", totalBytes: null }));
+    const entries = (onServer: boolean) =>
+      act(() =>
+        progress({
+          sessionId: "s1",
+          transferId: "a",
+          bytesDone: 0,
+          totalBytes: null,
+          folder: null,
+          entries: { done: 0, total: null, onServer },
+        }),
+      );
+    entries(true);
+    expect(screen.getByRole("status")).toHaveTextContent("Läuft auf dem Server…");
+    entries(false);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "Übertragung abbrechen" })).toBeVisible();
+  });
+
+  it("a failed recursive action shows the error translated by its code and the count of changed entries (spec 0054, part 3)", () => {
+    function Rows() {
+      const { transfers } = useTransfers(null);
+      return <TransferList transfers={transfers} sessionId="s1" onDismiss={() => {}} />;
+    }
+    render(<Rows />, { wrapper });
+    act(() => started({ sessionId: "s1", transferId: "t", kind: "delete", fileName: "/srv/t", totalBytes: null }));
+    act(() =>
+      finished({
+        sessionId: "s1",
+        transferId: "t",
+        error: "/srv/t/x führt nicht mehr an dieselbe Stelle",
+        errorCode: "SSH_SFTP_TREE_CHANGED",
+        stopped: null,
+        incompleteRemotePath: null,
+        entriesDone: 4,
+      }),
+    );
+    const row = screen.getByText(/\/srv\/t: /);
+    expect(row).toHaveTextContent(testI18n.t("errors.SSH_SFTP_TREE_CHANGED"));
+    expect(row).not.toHaveTextContent("führt nicht mehr an dieselbe Stelle");
+    expect(row).toHaveTextContent("Geänderte Einträge: 4");
   });
 });

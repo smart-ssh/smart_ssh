@@ -2,12 +2,13 @@
 use super::*;
 
 /// Issue #658: end of a recursive delete/chmod row, with the number of
-/// entries changed (also for `cancelled` / `stopped` / errors).
+/// entries changed (also for `cancelled` / `stopped` / errors). `error` is
+/// the error code and its message.
 pub fn emit_sftp_entries_finished(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
     transfer_id: Uuid,
-    error: Option<String>,
+    error: Option<(&'static str, String)>,
     stopped: Option<&'static str>,
     entries_done: u64,
 ) {
@@ -17,7 +18,8 @@ pub fn emit_sftp_entries_finished(
         &SftpTransferFinishedPayload {
             session_id,
             transfer_id,
-            error,
+            error_code: error.as_ref().map(|(code, _)| *code),
+            error: error.map(|(_, message)| message),
             stopped,
             incomplete_remote_path: None,
             entries_done: Some(entries_done),

@@ -1252,6 +1252,10 @@ pub(crate) struct SftpTransferFinishedPayload {
     transfer_id: Uuid,
     /// `None` bei Erfolg, sonst die Fehlermeldung.
     error: Option<String>,
+    /// Stable code of the error (`SshError::code`), when the failure has
+    /// one, so the row can show it translated instead of `error`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_code: Option<&'static str>,
     /// Issue #622: `cancelled` (Abbrechen-Knopf) oder `stopped` (bestätigtes
     /// Ausschalten des erhöhten Modus bzw. Widerruf). Dann ist `error`
     /// `None` — ein Abbruch ist kein Kanalfehler.
@@ -1280,6 +1284,7 @@ pub fn emit_sftp_transfer_finished(
             session_id,
             transfer_id,
             error,
+            error_code: None,
             stopped: None,
             incomplete_remote_path: None,
             entries_done: None,
@@ -1303,6 +1308,7 @@ pub fn emit_sftp_transfer_stopped(
             session_id,
             transfer_id,
             error: None,
+            error_code: None,
             stopped: Some(stopped),
             incomplete_remote_path,
             entries_done: None,

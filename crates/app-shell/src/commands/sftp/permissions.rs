@@ -107,7 +107,7 @@ pub(super) async fn chmod_impl_reporting(
         result
             .as_ref()
             .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| (e.code(), e.to_string())),
     );
     audit_elevated_change(
         elevated_user.as_ref(),
@@ -211,7 +211,7 @@ pub(super) async fn chown_impl_reporting(
         result
             .as_ref()
             .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| (e.code(), e.to_string())),
     );
     audit_elevated_change(
         elevated_user.as_ref(),

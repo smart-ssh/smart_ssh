@@ -175,21 +175,47 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
 - **Im erhöhten Modus auf dem Server:** Rekursives Löschen, chmod und chown
   laufen dort als ein einziger sudo-Befehl (`rm -rf -- <Pfad>`,
   `chmod -R -- <Modus> <Pfad>` bzw. `chown -R -P -h -- <Besitzer> <Pfad>`,
-  unter `/bin/sh -c`, Pfad passend gequotet). Diese Werkzeuge gehen den Baum über offene Ordner durch und
-  folgen keinem Link, das Restfenster entfällt. Die Zeile zeigt dann, dass
-  die Aktion auf dem Server läuft (Spinner und „Läuft auf dem Server…“,
-  ohne Zähler und ohne Abbrechen; kurze Aktionen zeigen keine Zeile), und
-  verschwindet bei Erfolg, Fehler und Rückfall. Lässt sudo das Werkzeug
-  nicht zu, fehlt es oder scheitert es, läuft die Aktion mit den geprüften
-  Einzelschritten weiter. Für chmod wird der gewählte Modus symbolisch
-  übergeben: Lesen und Schreiben wie gewählt, Ausführen wie gewählt plus
-  `X` für jede Klasse mit Lesen (z. B. 640 → `u=rwX,g=rX,o-rwx`; die Teile
-  mit `X` stehen vorn, „andere“ wird mit `+`/`-` gesetzt, damit ein
-  Sticky-Bit an Ordnern bleibt). Ordner erhalten damit dieselben Rechte wie
-  bei den Einzelschritten; einziger Unterschied: Eine Datei, die schon
-  ausführbar ist, bleibt für die Klassen mit Lesen ausführbar. Enthält der
-  Modus setuid, setgid oder Sticky oder sollen Sonderbits übernommen werden,
-  laufen die Einzelschritte. Der Bestätigungsdialog ist unverändert. Im normalen Modus bleibt es bei den geprüften Einzelschritten.
+  unter `/bin/sh -c`, Pfad passend gequotet) – aber nur mit Werkzeugen, die
+  den Baum über offene Ordner durchgehen und keinem Link folgen. Der Befehl
+  prüft das selbst, bevor er etwas ändert: `rm` und `chown` müssen GNU
+  coreutils oder BSD/macOS sein, `chmod` nur GNU coreutils (BSD/macOS-`chmod`
+  folgt einem Link als letzter Pfadteil). BusyBox und alles Unbekannte gehen
+  den Baum über Pfade durch und folgen einem während des Laufs ersetzten
+  Ordner; dort läuft stets der geprüfte Einzelschritt-Weg, ebenso bei einem
+  Pfad mit dem Ersatzzeichen U+FFFD (ein nicht-UTF-8-Name, der sich nicht
+  ansprechen lässt). Vor dem Werkzeug prüft der Befehl die Wurzel: für chmod
+  und chown muss sie ein Ordner und kein Link sein, für Löschen muss sie
+  existieren (ein Link zählt, er selbst wird entfernt); sonst ändert er
+  nichts und die Einzelschritte laufen (und melden z. B. „nicht gefunden“).
+  Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
+  folgen keinem Link unterhalb der Wurzel; nur die Wurzel selbst wird vorher
+  geprüft, und wird sie zwischen Prüfung und Start ersetzt, behandelt das
+  Werkzeug den Link als Link. GNU-`chmod` ab 9.5 folgt keinem Link; ältere
+  Versionen folgen einem Link als letzter Teil der Wurzel, das Fenster ist
+  dort die Zeit zwischen Wurzelprüfung und Start. Alle übrigen Fälle haben
+  das Fenster der Einzelschritte (eine Anfrage zwischen Prüfung und
+  Änderung). Die Werkzeuge werden im `PATH` des Anmeldekontos geprüft; sudo
+  kann ein anderes `secure_path` haben. Die Zeile zeigt, dass die Aktion
+  auf dem Server läuft (Spinner und „Läuft auf dem Server…“, ohne Zähler und
+  ohne Abbrechen; kurze Aktionen zeigen keine Zeile), und der Hinweis
+  verschwindet bei Erfolg, Fehler und Rückfall sofort; bei einem Fehler
+  bleibt die Zeile mit der Meldung stehen. Der Befehl hält die Verbindung
+  nicht für die ganze Dauer gesperrt: Terminal, andere Dateiaktionen und
+  Trennen bleiben möglich. Lässt sudo das Werkzeug nicht zu, fehlt es oder
+  scheitert es, läuft die Aktion mit den geprüften Einzelschritten weiter.
+  Für chmod wird der gewählte Modus symbolisch übergeben: erst Ausführen für
+  alle entziehen (`a-x`), dann Lesen und Schreiben wie gewählt, Ausführen wie
+  gewählt plus `X` für jede Klasse mit Lesen (z. B. 640 →
+  `a-x,u=rwX,g=rX,o-rwx`; die Teile mit `X` stehen vorn, „andere“ wird mit
+  `+`/`-` gesetzt, damit ein Sticky-Bit an Ordnern bleibt). Dateien erhalten
+  damit genau die gewählten Rechte (auch eine bisher ausführbare Datei: 644
+  ergibt 644), Ordner dieselben wie bei den Einzelschritten; setuid und
+  setgid an Ordnern bleiben (GNU-`chmod`). Enthält der Modus setuid, setgid
+  oder Sticky oder sollen Sonderbits übernommen werden, laufen die
+  Einzelschritte. Der Bestätigungsdialog ist unverändert. Im normalen Modus
+  bleibt es bei den geprüften Einzelschritten. „Der Baum hat sich geändert“
+  (`SSH_SFTP_TREE_CHANGED`) erscheint im Hinweis und in der Zeile in der
+  Sprache der Oberfläche.
 - **Fortschritt und Abbruch bei Ordnern:** Das rekursive Löschen eines Ordners
   und das rekursive Ändern von Rechten erscheinen als Zeile in derselben Liste
   wie die Übertragungen („Löschen: /tmp/gross“ bzw. „Rechte ändern: …“) mit

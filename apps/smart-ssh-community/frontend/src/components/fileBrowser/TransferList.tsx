@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { TranslationKey } from "../../i18nTypes";
 import { useTranslation } from "react-i18next";
 import { sftpCancelTransfer } from "../../api/api";
+import { translateErrorCode } from "../../api/errorCodes";
 import { formatBytes } from "../../lib/format";
 import { formatDuration, formatSpeed } from "../../lib/transferRate";
 import { Button, Icon } from "../ui";
@@ -136,7 +137,7 @@ export function TransferList({ transfers, sessionId, onDismiss }: TransferListPr
               titleClass="text-danger-fg-soft"
               title={
                 <>
-                  {transfer.fileName}: {transfer.error}
+                  {transfer.fileName}: {translateErrorCode(t, transfer.errorCode, transfer.error)}
                   {transfer.entriesDone !== undefined &&
                     ` — ${t("fileBrowser.entriesChanged", { count: transfer.entriesDone })}`}
                 </>

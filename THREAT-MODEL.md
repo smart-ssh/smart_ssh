@@ -624,9 +624,21 @@ Risks we know about and accept, with the reason.
   on the way has become a link; otherwise they stop. Check and action are
   separate requests, so a short window remains. With elevated rights,
   recursive delete, chmod and chown run on the server as one sudo command
-  (`rm -rf`, `chmod -R`, `chown -R -P -h`) that does not follow links, which
-  removes the window there; a chmod with setuid, setgid or sticky bits and
-  the fallback when the command is not allowed keep the per-step checks.
+  (`rm -rf`, `chmod -R`, `chown -R -P -h`), but only when the command's own
+  probe finds tools that walk the tree by open folder handles: GNU
+  coreutils (`rm`, `chown`, `chmod`) or BSD/macOS (`rm`, `chown`). BusyBox
+  and unknown tools walk by path and would follow a replaced folder, so
+  there, and for a root that is a link or missing, or a name that is not
+  valid UTF-8, the checked per-step path runs. Remaining window per family:
+  `rm` and `chown` never follow a link below the root, only the root is
+  checked beforehand and replaced between that check and the start it is
+  handled as a link; GNU `chmod` from 9.5 follows no link, older versions
+  follow a link in the last component of the root (window: root check to
+  start); the per-step path keeps one request between check and change. The
+  tools are probed in the login account's `PATH`, sudo may use another.
+  A chmod with setuid, setgid or sticky bits and the fallback when the
+  command is not allowed keep the per-step checks. The stored sudo password
+  is fed to the command's stdin at one place and its copy is zeroed.
   Accepted because only someone who can already write inside the tree can
   use it; mitigation: do not run recursive actions on folders that other
   users can write to without elevated rights.

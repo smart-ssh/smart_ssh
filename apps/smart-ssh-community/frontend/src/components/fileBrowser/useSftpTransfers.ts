@@ -192,7 +192,12 @@ export function useSftpTransfers(
           setTransfers((prev) =>
             prev.map((t) =>
               t.id === event.transferId
-                ? { ...t, error: event.error, entriesDone: event.entriesDone ?? undefined }
+                ? {
+                    ...t,
+                    error: event.error,
+                    errorCode: event.errorCode ?? undefined,
+                    entriesDone: event.entriesDone ?? undefined,
+                  }
                 : t,
             ),
           );

@@ -284,7 +284,7 @@ export type SftpEntriesProgress = { done: number, total: number | null, onServer
 
 export type SftpFolderProgress = { filesDone: number, filesTotal: number, bytesDone: number, bytesTotal: number, };
 
-export type SftpTransferFinishedPayload = { sessionId: string, transferId: string, error: string | null, stopped: "cancelled" | "stopped" | null, incompleteRemotePath: string | null, entriesDone: number | null, };
+export type SftpTransferFinishedPayload = { sessionId: string, transferId: string, error: string | null, errorCode: string | null, stopped: "cancelled" | "stopped" | null, incompleteRemotePath: string | null, entriesDone: number | null, };
 
 export type SftpTransferKind = "upload" | "download" | "delete" | "chmod" | "chown";
 
