@@ -176,7 +176,7 @@ fn evaluates_arguments(form: &str) -> bool {
         // a command, a function).
         "compgen" | "complete" => option_with('W') || option_with('C') || option_with('F'),
         "test" | "[" => {
-            ((has("-v") || has("-R")) && any_name_like()) || expanding_unary_operator(args)
+            ((has("-v") || has("-R")) && any_name_like()) || expanding_unary_operator(form, args)
         }
         // Tracing expands `PS4` as a prompt string before each command.
         "set" => has("xtrace") || option_with('x') || any_expands(),
@@ -209,16 +209,31 @@ const TEST_BINARY_OPERATORS: &[&str] = &[
     "-a", "-o",
 ];
 
-/// Whether an expanding word of `test`/`[` stands where `-v`/`-R` would take
-/// the next word as a variable name: followed by a word that is not a binary
-/// operator (the closing `]` does not count).
-fn expanding_unary_operator(args: &[PrefixWord]) -> bool {
+/// Whether an expanding word of `test`/`[` may be `-v`/`-R` with a variable
+/// name after it. A word that can split into several arguments (an unquoted
+/// variable, a brace or glob) may bring its own name, so it counts wherever
+/// it stands. A word wholly inside double quotes stays one argument: it
+/// counts when another word follows that is not a literal binary operator
+/// (the closing `]` does not count).
+fn expanding_unary_operator(form: &str, args: &[PrefixWord]) -> bool {
     let args = match args.split_last() {
         Some((last, rest)) if last.text == "]" && !last.expands => rest,
         _ => args,
     };
-    args.windows(2).any(|pair| {
-        pair[0].expands
-            && !(TEST_BINARY_OPERATORS.contains(&pair[1].text.as_str()) && !pair[1].expands)
-    })
+    let splits =
+        |word: &PrefixWord| word.expands && !wholly_double_quoted(&form[word.start..word.end]);
+    args.iter().any(splits)
+        || args.windows(2).any(|pair| {
+            pair[0].expands
+                && !(TEST_BINARY_OPERATORS.contains(&pair[1].text.as_str()) && !pair[1].expands)
+        })
+}
+
+/// Whether the raw `word` is one double-quoted string (`"$x"`), which the
+/// shell neither splits nor globs.
+fn wholly_double_quoted(word: &str) -> bool {
+    word.len() >= 2
+        && word.starts_with('"')
+        && word.ends_with('"')
+        && !word[1..word.len() - 1].contains(['"', '\\'])
 }

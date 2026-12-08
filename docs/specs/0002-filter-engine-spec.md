@@ -205,7 +205,13 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Namen zuweist (`{name[i]}<datei`). `printf` wird an jedem `-v` geprüft. Ein Wort, das erst zur Laufzeit
    entsteht (Variable, Klammer- oder Glob-Expansion), zählt an der Stelle
    einer Option als die gesuchte Option, bei `printf` jedes Wort bis zum
-   Format.
+   Format. Bei `test` gilt ein solches Wort überall als `-v`, wenn es in
+   mehrere Argumente zerfallen kann (Variable ohne Anführungszeichen,
+   Klammer- oder Glob-Expansion): `test $a = b` und `test -f $f` sind
+   mindestens `Confirm`. Ganz in doppelten Anführungszeichen bleibt es ein
+   Argument und zählt nur, wenn ihm ein weiteres Wort folgt, das kein
+   binärer Operator ist: `test -f "$f"` und `test "$a" = "$b"` bleiben
+   unverändert.
    `mapfile -C` sowie `compgen`/`complete` mit `-W`, `-C` oder `-F` führen
    ein Argument als Shell-Code aus und sind ebenfalls mindestens `Confirm`. Ebenso `set -x`,
    `set -o xtrace` und `shopt -o xtrace` (die Ablaufverfolgung wertet `PS4`
