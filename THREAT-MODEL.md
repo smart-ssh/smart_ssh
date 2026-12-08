@@ -40,6 +40,13 @@ When you chat in a session, the active AI provider receives:
 - **Output of commands that ran** (stdout/stderr) and **contents of remote
   files the AI asked to read** — both redacted, then fenced as untrusted
   content.
+- **Error results of actions**: the app's own description of what failed
+  stays plain and names the path or command only inside the fence; any
+  text from the server or transport in the error (an SFTP
+  status message, sudo's error output, a connection error) is redacted and
+  fenced like command output, marks the session as having read untrusted
+  content and goes through the optional injection check. External MCP
+  tools receive the error in the same fenced form.
 - **The commands themselves** that the AI proposed or that you approved.
 
 Structurally, a provider only accepts a `RedactedContext`
