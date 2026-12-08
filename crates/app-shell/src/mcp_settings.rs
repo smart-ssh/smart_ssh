@@ -356,15 +356,13 @@ pub async fn autostart_if_enabled(app: &AppHandle) {
         return;
     };
     match sync_live_state_from_store(app, &state).and(is_enabled_setting(app)) {
-        Ok(true) => {
-            match start_server_if_not_running(app, &state).await {
-                Ok(Ok(())) => {}
-                Ok(Err(failure)) => report_start_failure(app, failure),
-                Err(err) => {
-                    tracing::warn!(origin = "mcp", error = %err.message, "mcp autostart failed");
-                }
+        Ok(true) => match start_server_if_not_running(app, &state).await {
+            Ok(Ok(())) => {}
+            Ok(Err(failure)) => report_start_failure(app, failure),
+            Err(err) => {
+                tracing::warn!(origin = "mcp", error = %err.message, "mcp autostart failed");
             }
-        }
+        },
         Ok(false) => {}
         Err(err) => {
             tracing::warn!(origin = "mcp", error = %err.message, "mcp autostart settings read failed");
@@ -504,6 +502,7 @@ mod tests {
             token: "tok-s3cr3t-value".into(),
             allowed_server_ids: vec![],
             confirm_timeout_secs: 7,
+            start_error: None,
         };
         let shown = format!("{dto:?}");
         assert!(!shown.contains("tok-s3cr3t-value"), "{shown}");

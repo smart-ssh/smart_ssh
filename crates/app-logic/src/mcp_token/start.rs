@@ -30,8 +30,8 @@ pub struct McpStartFailure {
 /// Where the token lives and how a new one is made.
 pub struct TokenSource<'a> {
     pub credentials: &'a (dyn CredentialStore + Send + Sync),
-    pub legacy: &'a dyn LegacyMcpTokenFile,
-    pub generate: &'a dyn Fn() -> String,
+    pub legacy: &'a (dyn LegacyMcpTokenFile + Sync),
+    pub generate: &'a (dyn Fn() -> String + Sync),
 }
 
 /// Starts the server unless one runs. On a bind failure the token is
@@ -83,5 +83,4 @@ pub async fn start_server(
 }
 
 #[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "test code")]
 mod tests;

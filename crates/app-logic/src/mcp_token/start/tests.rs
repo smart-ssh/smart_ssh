@@ -135,7 +135,7 @@ async fn test_a_failed_renewal_is_reported() {
     struct FailingStore;
     impl CredentialStore for FailingStore {
         fn get(&self, r: &CredentialRef) -> CredentialResult<SecretString> {
-            Err(CredentialError::NotFound(r.as_str().to_string()))
+            Err(CredentialError::NotFound(r.clone()))
         }
         fn set(&self, _: &CredentialRef, _: SecretString) -> CredentialResult<()> {
             Err(CredentialError::Backend("locked".into()))
