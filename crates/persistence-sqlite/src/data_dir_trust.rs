@@ -243,13 +243,148 @@ fn current_uid() -> u32 {
     uid
 }
 
+/// ACE flag: the entry only applies to children of the folder, not to the
+/// folder itself.
+#[cfg(any(windows, test))]
+const ACE_INHERIT_ONLY: u8 = 0x08;
+
+/// Which Windows rule applies to a folder.
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DaclRule {
+    /// The data directory or the pointer file itself: any write right counts.
+    Leaf,
+    /// A folder on the way to it: only rights that let another user replace
+    /// or take over the entries below count (delete the folder or one of its
+    /// children, change the DACL or owner, generic write/all). "Create
+    /// files/folders" (e.g. Users on `C:\`) does not touch existing entries.
+    /// Inherit-only entries do not apply to the folder itself; what they
+    /// grant on the next folder down shows in that folder's own DACL, which is
+    /// checked too.
+    Ancestor,
+}
+
+/// Pure rule for one allow ACE of a folder's DACL held by a broad principal:
+/// whether it makes the folder untrusted under `rule`. `mask` is the ACE's
+/// access mask, `ace_flags` its flags byte.
+#[cfg(any(windows, test))]
+pub(crate) fn broad_allow_ace_refuses(rule: DaclRule, ace_flags: u8, mask: u32) -> bool {
+    const FILE_WRITE_DATA: u32 = 0x0002;
+    const FILE_APPEND_DATA: u32 = 0x0004;
+    const FILE_DELETE_CHILD: u32 = 0x0040;
+    const DELETE: u32 = 0x0001_0000;
+    const WRITE_DAC: u32 = 0x0004_0000;
+    const WRITE_OWNER: u32 = 0x0008_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const GENERIC_ALL: u32 = 0x1000_0000;
+    let replace =
+        FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
+    match rule {
+        DaclRule::Leaf => mask & (replace | FILE_WRITE_DATA | FILE_APPEND_DATA) != 0,
+        DaclRule::Ancestor => ace_flags & ACE_INHERIT_ONLY == 0 && mask & replace != 0,
+    }
+}
+
+/// A reparse point (symbolic link or junction) followed while resolving a
+/// path (Windows).
+#[cfg(windows)]
+struct FollowedLink {
+    /// The (resolved) folder that holds the link.
+    holder: std::path::PathBuf,
+    link: std::path::PathBuf,
+}
+
+/// Checks the parent chain of `path` (Windows), like the Unix variant: the
+/// path is walked one component at a time (`..` backs out of the resolved
+/// folder); a reparse point on the way is resolved, the folder holding it is
+/// checked with its own ancestors (whoever can write there can replace the
+/// link), and the link itself must be owned by you or a system principal.
+/// Every folder of the resolved chain is judged with `DaclRule::Ancestor`.
+/// Any failure to resolve, open or read is a refusal. Returns the resolved
+/// path, which the caller must use; `path` itself (the leaf) is checked by
+/// the caller. The reason names the offending folder.
+#[cfg(windows)]
+pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<std::path::PathBuf, String> {
+    let (resolved, links) = walk_path(path).map_err(|e| format!("cannot resolve {what}: {e}"))?;
+    for link in &links {
+        windows_dacl::check_link_owner(&link.link)
+            .map_err(|r| r.replace("{what}", &format!("the link {}", link.link.display())))?;
+    }
+    let chain = links
+        .iter()
+        .flat_map(|l| l.holder.ancestors())
+        .chain(resolved.ancestors().skip(1));
+    for dir in chain {
+        windows_dacl::check_trusted_ancestor(dir)
+            .map_err(|r| r.replace("{what}", &format!("the parent directory {}", dir.display())))?;
+    }
+    Ok(resolved)
+}
+
+/// Resolves `path` component by component. Returns the resolved path and the
+/// reparse points followed on the way.
+#[cfg(windows)]
+fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<FollowedLink>)> {
+    use std::os::windows::fs::MetadataExt;
+    use std::path::{Component, PathBuf};
+    const MAX_LINKS: usize = 40;
+    let absolute = std::path::absolute(path)?;
+    let mut resolved = PathBuf::new();
+    let mut followed: Vec<FollowedLink> = Vec::new();
+    for component in absolute.components() {
+        match component {
+            Component::Prefix(p) => resolved.push(p.as_os_str()),
+            Component::RootDir => resolved.push("\\"),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            Component::Normal(name) => {
+                let next = resolved.join(name);
+                let meta = std::fs::symlink_metadata(&next)?;
+                if meta.file_attributes() & windows_dacl::FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                    if followed.len() >= MAX_LINKS {
+                        return Err(std::io::Error::other("too many levels of links"));
+                    }
+                    followed.push(FollowedLink {
+                        holder: resolved.clone(),
+                        link: next.clone(),
+                    });
+                    // `canonicalize` resolves the whole target (links inside
+                    // it included) and adds the `\\?\` form, trimmed again.
+                    resolved = strip_verbatim_disk(std::fs::canonicalize(&next)?);
+                } else {
+                    resolved = next;
+                }
+            }
+        }
+    }
+    Ok((resolved, followed))
+}
+
+/// `\\?\C:\x` -> `C:\x` (what `canonicalize` adds); other forms unchanged.
+#[cfg(windows)]
+fn strip_verbatim_disk(path: std::path::PathBuf) -> std::path::PathBuf {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(p)) = path.components().next() else {
+        return path;
+    };
+    let Prefix::VerbatimDisk(letter) = p.kind() else {
+        return path;
+    };
+    let rest: std::path::PathBuf = path.components().skip(1).collect();
+    let mut out = std::path::PathBuf::from(format!("{}:", char::from(letter)));
+    out.push(rest);
+    out
+}
+
 /// Reads the pointer file after checking it. `Ok(None)` when it does not
 /// exist. A symbolic link or anything else that is not a regular file (e.g. a
 /// FIFO, which would block the start-up) is refused. On Unix the checks run
 /// on the opened handle (opened `O_NONBLOCK | O_NOFOLLOW`) so the file cannot
 /// be swapped between check and read; on Windows the file is opened with
 /// `FILE_FLAG_OPEN_REPARSE_POINT` (a reparse point is refused) and owner and
-/// DACL are read from that handle. On Unix the chain of parent directories is
+/// DACL are read from that handle. On Unix and Windows the chain of parent directories is
 /// checked first (see [`check_ancestors`]) and the resolved path is the one
 /// opened.
 pub(crate) fn read_pointer_file(path: &Path) -> Result<Option<String>, String> {
@@ -265,13 +400,13 @@ pub(crate) fn read_pointer_file(path: &Path) -> Result<Option<String>, String> {
     if !link_meta.file_type().is_file() {
         return Err(REASON_POINTER_FILE_NOT_REGULAR.to_owned());
     }
-    // Unix: resolve and check the parent chain before opening, then open the
+    // Unix and Windows: resolve and check the parent chain before opening, then open the
     // resolved path, so what was checked is what is read.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let resolved = check_ancestors(path, "the pointer file")?;
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let path = resolved.as_path();
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let link_meta = std::fs::symlink_metadata(path)
         .map_err(|e| format!("cannot read the pointer file: {e}"))?;
     let mut options = std::fs::OpenOptions::new();
@@ -316,7 +451,7 @@ pub(crate) fn read_pointer_file(path: &Path) -> Result<Option<String>, String> {
 /// Checks an existing data directory (following a symbolic link to its
 /// target, which is what the app will use). On Unix its parent chain is
 /// checked too (see [`check_ancestors`]). Returns the trust level and the path
-/// to use: on Unix the resolved one (no symbolic links, no `..`), elsewhere
+/// to use: on Unix and Windows the resolved one (no links, no `..`), elsewhere
 /// `path` unchanged.
 pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrust), String> {
     #[cfg(unix)]
@@ -331,9 +466,10 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
     }
     #[cfg(windows)]
     {
-        windows_dacl::check_trusted_dir(path)
+        let resolved = check_ancestors(path, "the data directory")?;
+        windows_dacl::check_trusted_dir(&resolved)
             .map_err(|r| r.replace("{what}", "the data directory"))?;
-        Ok((path.to_path_buf(), DirTrust::default()))
+        Ok((resolved, DirTrust::default()))
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -385,6 +521,7 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
 #[cfg(windows)]
 #[allow(unsafe_code, reason = "Win32 security API calls")]
 pub(crate) mod windows_dacl {
+    use super::{broad_allow_ace_refuses, DaclRule};
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::AsRawHandle;
     use std::path::Path;
@@ -432,14 +569,6 @@ pub(crate) mod windows_dacl {
     const SID_MAX_SUB_AUTHORITIES: usize = 15;
     /// Header (4) + access mask (4).
     const ACE_FIXED_PART: usize = 8;
-    const FILE_WRITE_DATA: u32 = 0x0002;
-    const FILE_APPEND_DATA: u32 = 0x0004;
-    const FILE_DELETE_CHILD: u32 = 0x0040;
-    const DELETE: u32 = 0x0001_0000;
-    const WRITE_DAC: u32 = 0x0004_0000;
-    const WRITE_OWNER: u32 = 0x0008_0000;
-    const GENERIC_WRITE: u32 = 0x4000_0000;
-    const GENERIC_ALL: u32 = 0x1000_0000;
     /// `FILE_ALL_ACCESS` (full control).
     const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
 
@@ -454,15 +583,6 @@ pub(crate) mod windows_dacl {
         WinAnonymousSid,
         WinInteractiveSid,
     ];
-
-    const MODIFYING_RIGHTS: u32 = FILE_WRITE_DATA
-        | FILE_APPEND_DATA
-        | FILE_DELETE_CHILD
-        | DELETE
-        | WRITE_DAC
-        | WRITE_OWNER
-        | GENERIC_WRITE
-        | GENERIC_ALL;
 
     /// Pure rule for the owner: the current token user, or Administrators,
     /// SYSTEM or TrustedInstaller (an elevated process creates files owned by
@@ -620,14 +740,57 @@ pub(crate) mod windows_dacl {
     /// judged. Any failure to open or read is a refusal. `{what}` in the error
     /// is replaced by the caller ("the data directory").
     pub(super) fn check_trusted_dir(path: &Path) -> Result<(), String> {
+        let dir = open_for_reading_security(path, 0)?;
+        check_trusted_handle(&dir, DaclRule::Leaf)
+    }
+
+    /// A folder on the way to the data directory or pointer file, judged
+    /// with the ancestor rule (same owner rule and broad principals as the
+    /// leaf, see [`DaclRule::Ancestor`]). `{what}` in the error is replaced by
+    /// the caller.
+    pub(super) fn check_trusted_ancestor(path: &Path) -> Result<(), String> {
+        open_for_reading_security(path, 0)
+            .and_then(|dir| check_trusted_handle(&dir, DaclRule::Ancestor))
+    }
+
+    /// A reparse point followed on the way: opened itself (not its target)
+    /// and its owner must be the current user or a system principal, since
+    /// its owner can remove and re-create it after the check.
+    pub(super) fn check_link_owner(path: &Path) -> Result<(), String> {
+        let link = open_for_reading_security(path, FILE_FLAG_OPEN_REPARSE_POINT)?;
+        let mut owner: PSID = std::ptr::null_mut();
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: the handle stays open for the call; out-pointers are valid
+        // locals.
+        let status = unsafe {
+            GetSecurityInfo(
+                link.as_raw_handle() as HANDLE,
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                &mut owner,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut descriptor,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(format!(
+                "cannot read the permissions of {{what}} (error {status})"
+            ));
+        }
+        let _guard = Descriptor(descriptor);
+        judge_owner(owner)
+    }
+
+    fn open_for_reading_security(path: &Path, extra_flags: u32) -> Result<std::fs::File, String> {
         use std::os::windows::fs::OpenOptionsExt;
-        let dir = std::fs::OpenOptions::new()
+        std::fs::OpenOptions::new()
             .access_mode(READ_CONTROL)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | extra_flags)
             .open(path)
-            .map_err(|e| format!("cannot open {{what}}: {e}"))?;
-        check_trusted_handle(&dir)
+            .map_err(|e| format!("cannot open {{what}}: {e}"))
     }
 
     /// The checks on the opened pointer file: not a reparse point (any kind,
@@ -645,12 +808,13 @@ pub(crate) mod windows_dacl {
         if !meta.is_file() {
             return Err(super::REASON_POINTER_FILE_NOT_REGULAR.to_owned());
         }
-        check_trusted_handle(file).map_err(|r| r.replace("{what}", "the pointer file"))
+        check_trusted_handle(file, DaclRule::Leaf)
+            .map_err(|r| r.replace("{what}", "the pointer file"))
     }
 
     /// Reads owner and DACL from the opened handle, so the object that was
     /// opened is the object that is judged.
-    pub(super) fn check_trusted_handle(file: &std::fs::File) -> Result<(), String> {
+    pub(super) fn check_trusted_handle(file: &std::fs::File, rule: DaclRule) -> Result<(), String> {
         let mut owner: PSID = std::ptr::null_mut();
         let mut dacl: *mut ACL = std::ptr::null_mut();
         let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
@@ -674,12 +838,11 @@ pub(crate) mod windows_dacl {
             ));
         }
         let _guard = Descriptor(descriptor);
-        judge(owner, dacl)
+        judge(owner, dacl, rule)
     }
 
-    /// Applies the owner and DACL rules; `owner` and `dacl` point into a
-    /// descriptor that the caller keeps alive.
-    fn judge(owner: PSID, dacl: *mut ACL) -> Result<(), String> {
+    /// The owner rule on the owner SID of an object.
+    fn judge_owner(owner: PSID) -> Result<(), String> {
         if owner.is_null() {
             return Err("{what} is not owned by you".to_owned());
         }
@@ -689,7 +852,13 @@ pub(crate) mod windows_dacl {
         } else {
             owner_is_system_principal(owner)?
         };
-        owner_verdict(is_current, is_system).map_err(str::to_owned)?;
+        owner_verdict(is_current, is_system).map_err(str::to_owned)
+    }
+
+    /// Applies the owner and DACL rules; `owner` and `dacl` point into a
+    /// descriptor that the caller keeps alive.
+    fn judge(owner: PSID, dacl: *mut ACL, rule: DaclRule) -> Result<(), String> {
+        judge_owner(owner)?;
         if dacl.is_null() {
             return Err("{what} can be modified by other users".to_owned());
         }
@@ -728,7 +897,10 @@ pub(crate) mod windows_dacl {
             let Some(sid_offset) = allow_ace_sid_offset(kind, flags) else {
                 continue;
             };
-            if mask & MODIFYING_RIGHTS == 0 {
+            // SAFETY: `size >= 8`, so the flags byte (offset 1) is inside.
+            let ace_flags = unsafe { ace.add(1).read() };
+            if !broad_allow_ace_refuses(DaclRule::Leaf, 0, mask) {
+                // Not even a leaf-relevant right: no rule refuses it.
                 continue;
             }
             // A modifying allow ACE whose SID does not fit cannot be judged.
@@ -741,7 +913,9 @@ pub(crate) mod windows_dacl {
             let sid = unsafe { ace.add(sid_offset) }
                 .cast_mut()
                 .cast::<core::ffi::c_void>();
-            if broad.iter().any(|b| sid_eq(sid, b)) {
+            if broad.iter().any(|b| sid_eq(sid, b))
+                && broad_allow_ace_refuses(rule, ace_flags, mask)
+            {
                 return Err("{what} can be modified by other users".to_owned());
             }
         }
