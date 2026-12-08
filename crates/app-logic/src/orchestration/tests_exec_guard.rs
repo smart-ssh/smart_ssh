@@ -17,7 +17,7 @@ const ALLOWLIST: &[(&str, &str)] = &[
     ),
     (
         "app-logic/src/connect/session_builder.rs",
-        "fixed connect probes `uname -a`, the shell probe (also on reconnect) and `id -u`, no external input",
+        "fixed connect probes `uname -a` and `id -u`, no external input",
     ),
     (
         "app-shell/src/elevated_sftp.rs",
@@ -29,7 +29,7 @@ const ALLOWLIST: &[(&str, &str)] = &[
     ),
     (
         "core/src/ssh/transport.rs",
-        "the SshTransport trait's default methods delegating to its own exec methods",
+        "the SshTransport trait's default methods delegating to its own exec methods, and the fixed shell probe",
     ),
 ];
 

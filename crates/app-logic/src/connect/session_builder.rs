@@ -20,7 +20,7 @@ use ssh_manager_core::ai::{AiProvider, ChatMessage, MessageContent, Role, Sessio
 use ssh_manager_core::filter::{EffectiveScope, EvalContext, FilterEngine, PolicyStore};
 use ssh_manager_core::profiles::{effective_notes_sections, ProfileStore, Server};
 use ssh_manager_core::shared::ServerId;
-use ssh_manager_core::ssh::{CommandShell, ConnectionLossWatch, SshTransport, SHELL_PROBE};
+use ssh_manager_core::ssh::{CommandShell, ConnectionLossWatch, SshTransport};
 
 use persistence_sqlite::AiProviderConfig;
 
@@ -161,23 +161,6 @@ pub async fn build_session_system_context(
     (parts, has_notes)
 }
 
-/// The shell `transport` runs commands with: the transport's own answer,
-/// else the result of [`SHELL_PROBE`] (a fixed command, not filtered). A
-/// failed probe counts as a shell the filter does not follow; it never fails
-/// the connection. Also run for the new connection of a reconnect.
-pub(crate) async fn probe_command_shell(transport: &mut dyn SshTransport) -> CommandShell {
-    if let Some(shell) = transport.command_shell() {
-        return shell;
-    }
-    match transport.execute(SHELL_PROBE).await {
-        Ok(output) => CommandShell::from_probe(&output),
-        Err(err) => {
-            tracing::debug!(error = %err, "shell probe failed");
-            CommandShell::Other
-        }
-    }
-}
-
 /// Builds the session on a connected transport. On an error after the
 /// transport was handed in, the transport is disconnected first.
 #[expect(clippy::cognitive_complexity, reason = "split planned")]
@@ -212,7 +195,7 @@ pub async fn build_session(
         None
     };
 
-    let command_shell = probe_command_shell(transport.as_mut()).await;
+    let command_shell = transport.probe_command_shell().await;
 
     // Issue #544: root probe for the file browser's elevation controls. Real
     // SSH sessions only; any failure means "unknown" (never fails connect).

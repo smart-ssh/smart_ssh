@@ -56,7 +56,7 @@ pub struct SafetyState {
     /// statt still auf „aus" zu laufen.
     pub red_risk_always_confirm: bool,
     /// `true` only while the shell that runs this session's commands is sh,
-    /// bash, dash, ksh, ash, mksh or posh (`crate::connect::session_builder::probe_command_shell`), determined
+    /// bash, dash, ksh, ash, mksh or posh (`SshTransport::probe_command_shell`), determined
     /// at connect and again for every new connection of a reconnect. The
     /// filter reads commands as a POSIX shell does: on any other shell a
     /// command never runs without confirmation.
@@ -165,7 +165,7 @@ impl SafetyState {
     pub(crate) async fn reprobe_command_shell(&self, transport: &mut dyn SshTransport) {
         use std::sync::atomic::Ordering::SeqCst;
         self.posix_shell.store(false, SeqCst);
-        let shell = crate::connect::session_builder::probe_command_shell(transport).await;
+        let shell = transport.probe_command_shell().await;
         self.posix_shell.store(shell == CommandShell::Posix, SeqCst);
     }
 }
