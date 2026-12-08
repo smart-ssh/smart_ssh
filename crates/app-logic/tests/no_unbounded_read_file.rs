@@ -32,7 +32,7 @@ fn production_sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// Replaces comments (line, block with nesting, doc) with a space and keeps
+/// Drops comments (line comments up to the newline, nested block comments, doc) and keeps
 /// string and char literal contents out of the way, so that neither a
 /// `read_file(` mention in a comment nor a `//` inside a string confuses the
 /// token scan. Newlines are kept so that line numbers stay right.
@@ -105,8 +105,10 @@ fn strip_comments(src: &str) -> String {
             i += 1;
             out.push_str("\"\"");
         } else if c == '\'' && b.get(i + 1) == Some(&'\\') {
-            // Escaped char literal such as '\'' or '\n'.
-            i += 2;
+            // Escaped char literal such as '\'' or '\n': skip the backslash and
+            // the escaped character first, so an escaped quote is not taken
+            // for the closing one ('\u{..}' continues to the closing quote).
+            i += 3;
             while i < b.len() && b[i] != '\'' {
                 i += 1;
             }
@@ -250,4 +252,16 @@ fn scanner_ignores_comments_and_strings() {
 fn scanner_ignores_longer_names_and_definitions() {
     let src = "s.read_file_capped(p, 1);\ns.read_file_chunked(p);\nfn read_file(p: &str) {}\nlet read_file_x = 1;";
     assert!(unbounded_read_file_calls(src).is_empty());
+}
+
+#[test]
+fn scanner_survives_escaped_quote_char_literals() {
+    // An escaped quote char literal followed by a `"` char literal must not
+    // open a fake string that swallows a later call.
+    let a = "let q = ['\\'','\"'];\ns.read_file(p);";
+    assert_eq!(unbounded_read_file_calls(a), vec![2]);
+    let b = "match c { '\\''|'\"' => 1, _ => 2 };\ns.read_file(p);";
+    assert_eq!(unbounded_read_file_calls(b), vec![2]);
+    let c = "let n = '\\n'; let u = '\\u{41}'; s.read_file(p);";
+    assert_eq!(unbounded_read_file_calls(c), vec![1]);
 }
