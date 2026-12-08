@@ -230,8 +230,8 @@ pub struct AppState {
 pub struct McpStartFailure {
     /// The port was taken by another program.
     pub port_in_use: bool,
-    /// The token was renewed after the failure; `false` only when the
-    /// secret store could not write the new one.
+    /// The token was renewed; `false` when the secret store could not
+    /// write the new one (then the server stays off, see `start_server`).
     pub token_renewed: bool,
 }
 
@@ -255,6 +255,10 @@ pub struct McpState {
     /// Spec 0028, §8a: why the last start failed; `None` after a successful
     /// start or once MCP is switched off.
     pub start_failure: std::sync::Mutex<Option<McpStartFailure>>,
+    /// Spec 0028, §8a: a start failed since the last successful one, so the
+    /// token may have been taken; the next start renews it before the
+    /// server accepts a connection.
+    pub token_suspect: std::sync::atomic::AtomicBool,
     /// Issue #1718: Der Nutzer hat in diesem Start die Umwandlung einer
     /// Klartext-Datenbank bestätigt. Nur dann darf ein MCP-Token aus
     /// `settings.json` übernommen werden (Spec 0101, A12); sonst wird es
@@ -274,6 +278,7 @@ impl Default for McpState {
             runtime: tokio::sync::Mutex::new(None),
             sessions: crate::mcp_sessions::McpSessionRegistry::new(),
             start_failure: std::sync::Mutex::new(None),
+            token_suspect: std::sync::atomic::AtomicBool::new(false),
             plaintext_conversion_confirmed: false,
         }
     }

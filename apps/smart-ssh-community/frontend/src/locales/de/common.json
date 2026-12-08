@@ -729,10 +729,11 @@
     "tokenReveal": "Token anzeigen",
     "tokenHide": "Token verbergen",
     "copyConfigNote": "Kopiert die vollständige Konfiguration mit dem echten Token, auch wenn es verborgen ist.",
-    "startFailedPortInUse": "Der MCP-Server konnte nicht starten: Sein Port wird von einem anderen Programm belegt. Dieses Programm könnte versuchen, das Token abzufangen, das deine MCP-Clients senden. Beende es und schalte den Server dann wieder ein.",
+    "startFailedPortInUse": "Der MCP-Server konnte nicht starten: Sein Port wird von einem anderen Programm belegt. Dieses Programm könnte versuchen, das Token abzufangen, das deine MCP-Clients senden. Beende es und schalte den Server dann aus und wieder ein.",
     "startFailed": "Der MCP-Server konnte nicht starten.",
-    "tokenRenewedAfterFailure": "Das Token wurde erneuert, eine abgefangene Kopie ist also wertlos. Trage das neue Token in deinen MCP-Clients ein.",
-    "tokenNotRenewedAfterFailure": "Das Token konnte nicht erneuert werden. Generiere es hier neu, bevor du MCP wieder nutzt."
+    "tokenRenewedAfterFailure": "Das Token wurde erneuert und wird beim Start des Servers noch einmal erneuert, eine abgefangene Kopie ist also wertlos. Trage das Token erst in deinen MCP-Clients ein, wenn der Server läuft.",
+    "tokenNotRenewedAfterFailure": "Das Token konnte nicht erneuert werden, deshalb bleibt der Server aus. Schalte ihn aus und wieder ein, um es erneut zu versuchen.",
+    "tokenShownWhileRunning": "Token und Client-Konfiguration erscheinen, sobald der Server läuft."
   },
   "firstRunNotice": {
     "title": "Bevor es losgeht",

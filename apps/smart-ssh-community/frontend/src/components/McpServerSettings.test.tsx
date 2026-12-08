@@ -27,6 +27,7 @@ const settings = {
   allowedServerIds: [],
   confirmTimeoutSecs: 300,
   startError: null,
+  running: true,
 };
 
 function renderIt() {
@@ -164,24 +165,44 @@ describe("McpServerSettings start failure (Spec 0028, §8a)", () => {
   it("warns that the port is taken and the clients need the renewed token", async () => {
     vi.mocked(getMcpServerSettings).mockResolvedValue({
       ...settings,
+      running: false,
       startError: { portInUse: true, tokenRenewed: true },
     });
     renderIt();
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/von einem anderen Programm belegt/);
     expect(alert).toHaveTextContent(/abzufangen/);
-    expect(alert).toHaveTextContent(/Trage das neue Token in deinen MCP-Clients ein/);
+    // The order: close the program, switch off and on, only then the token.
+    expect(alert).toHaveTextContent(/Beende es und schalte den Server dann aus und wieder ein/);
+    expect(alert).toHaveTextContent(/Trage das Token erst in deinen MCP-Clients ein, wenn der Server läuft/);
   });
 
-  it("asks to regenerate the token when it could not be renewed", async () => {
+  it("keeps the switch on but shows no token and no configuration until the server runs", async () => {
     vi.mocked(getMcpServerSettings).mockResolvedValue({
       ...settings,
+      enabled: true,
+      running: false,
+      startError: { portInUse: true, tokenRenewed: true },
+    });
+    renderIt();
+    await screen.findByRole("alert");
+    expect(screen.getByRole("checkbox", { name: "MCP-Server aktivieren" })).toBeChecked();
+    expect(screen.getByText("Token und Client-Konfiguration erscheinen, sobald der Server läuft.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Konfiguration kopieren" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Token anzeigen/ })).toBeNull();
+    expect(document.body.textContent).not.toContain("tok-secret-123");
+  });
+
+  it("says the server stays off when the token could not be renewed", async () => {
+    vi.mocked(getMcpServerSettings).mockResolvedValue({
+      ...settings,
+      running: false,
       startError: { portInUse: false, tokenRenewed: false },
     });
     renderIt();
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Der MCP-Server konnte nicht starten.");
-    expect(alert).toHaveTextContent(/Generiere es hier neu/);
+    expect(alert).toHaveTextContent(/deshalb bleibt der Server aus/);
   });
 
   it("shows no warning while the server runs", async () => {

@@ -727,10 +727,11 @@
     "tokenReveal": "Tampilkan token",
     "tokenHide": "Sembunyikan token",
     "copyConfigNote": "Menyalin konfigurasi lengkap dengan token asli, meskipun token disembunyikan.",
-    "startFailedPortInUse": "Server MCP tidak dapat dimulai: port-nya dipakai program lain. Program itu mungkin mencoba menangkap token yang dikirim klien MCP Anda. Tutup program itu, lalu aktifkan server lagi.",
+    "startFailedPortInUse": "Server MCP tidak dapat dimulai: port-nya dipakai program lain. Program itu mungkin mencoba menangkap token yang dikirim klien MCP Anda. Tutup program itu, lalu nonaktifkan dan aktifkan server lagi.",
     "startFailed": "Server MCP tidak dapat dimulai.",
-    "tokenRenewedAfterFailure": "Token sudah diperbarui, jadi salinan yang tertangkap tidak berguna. Masukkan token baru di klien MCP Anda.",
-    "tokenNotRenewedAfterFailure": "Token tidak dapat diperbarui. Buat ulang di sini sebelum memakai MCP lagi."
+    "tokenRenewedAfterFailure": "Token sudah diperbarui dan akan diperbarui lagi saat server dimulai, jadi salinan yang tertangkap tidak berguna. Masukkan token di klien MCP Anda hanya setelah server berjalan.",
+    "tokenNotRenewedAfterFailure": "Token tidak dapat diperbarui, jadi server tetap nonaktif. Nonaktifkan lalu aktifkan lagi untuk mencoba ulang.",
+    "tokenShownWhileRunning": "Token dan konfigurasi klien muncul setelah server berjalan."
   },
   "firstRunNotice": {
     "title": "Sebelum Anda mulai",

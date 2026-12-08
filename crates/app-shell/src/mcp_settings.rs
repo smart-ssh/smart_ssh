@@ -40,7 +40,10 @@ const CONFIRM_TIMEOUT_SECS_KEY: &str = "mcpServerConfirmTimeoutSecs";
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerSettingsDto {
+    /// The stored switch (Spec 0028, §8a: stays on after a failed start).
     pub enabled: bool,
+    /// Whether the server runs; the settings show the token only then.
+    pub running: bool,
     /// `http://127.0.0.1:<port>` — der Wert, den der Nutzer in seinen
     /// externen Client (z. B. Claude Codes MCP-Konfiguration) einträgt.
     pub endpoint: String,
@@ -67,6 +70,7 @@ impl std::fmt::Debug for McpServerSettingsDto {
             .field("token", &"[REDACTED]")
             .field("allowed_server_ids", &self.allowed_server_ids)
             .field("confirm_timeout_secs", &self.confirm_timeout_secs)
+            .field("running", &self.running)
             .field("start_error", &self.start_error)
             .finish()
     }
@@ -196,7 +200,8 @@ fn sync_live_state_from_store(app: &AppHandle, state: &AppState) -> CommandResul
 }
 
 async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServerSettingsDto> {
-    let enabled = state.mcp.runtime.lock().await.is_some();
+    let enabled = is_enabled_setting(app)?;
+    let running = state.mcp.runtime.lock().await.is_some();
     let token = load_or_init_token(app, state)?;
     let allowed_server_ids = lock_tolerating_poison(&state.mcp.allowed_servers)
         .iter()
@@ -204,6 +209,7 @@ async fn build_dto(app: &AppHandle, state: &AppState) -> CommandResult<McpServer
         .collect();
     Ok(McpServerSettingsDto {
         enabled,
+        running,
         // `/mcp` — der tatsächliche Streamable-HTTP-Pfad, s.
         // `mcp_server::config::serve_with_limits`s `nest_service("/mcp", ...)`. Ohne
         // diesen Suffix wäre der angezeigte Wert nicht direkt in eine
@@ -372,10 +378,13 @@ pub async fn autostart_if_enabled(app: &AppHandle) {
 
 /// Error code of the failed activity; the frontend translates it.
 fn start_failure_code(failure: McpStartFailure) -> &'static str {
+    // `mcpStartFailureFromCode` in `frontend/src/components/mcpStartFailure.ts`
+    // maps these back; `test_start_failure_codes_match_the_frontend` checks it.
     match (failure.port_in_use, failure.token_renewed) {
-        (_, false) => "mcp_start_token_not_renewed",
         (true, true) => "mcp_start_port_in_use",
         (false, true) => "mcp_start_failed",
+        (true, false) => "mcp_start_port_in_use_token_not_renewed",
+        (false, false) => "mcp_start_token_not_renewed",
     }
 }
 
@@ -493,12 +502,37 @@ mod tests {
     /// `McpServerConfig::default()` (fest 5 Minuten) konstruierte, egal was
     /// in den Einstellungen stand. Ohne persistierten Wert muss weiterhin
     /// exakt der Backend-Default gelten.
+    /// Spec 0028, §8a: every failure has its own code, and the frontend
+    /// maps each code back to the same failure.
+    #[test]
+    fn test_start_failure_codes_match_the_frontend() {
+        let frontend = include_str!(
+            "../../../apps/smart-ssh-community/frontend/src/components/mcpStartFailure.ts"
+        );
+        for port_in_use in [true, false] {
+            for token_renewed in [true, false] {
+                let code = start_failure_code(McpStartFailure {
+                    port_in_use,
+                    token_renewed,
+                });
+                let mapping = format!(
+                    "case \"{code}\":\n      return {{ portInUse: {port_in_use}, tokenRenewed: {token_renewed} }};"
+                );
+                assert!(
+                    frontend.contains(&mapping),
+                    "missing in the frontend: {mapping}"
+                );
+            }
+        }
+    }
+
     /// Issue #848: `Debug` hides the token but still prints the other fields.
     #[test]
     fn test_settings_dto_debug_hides_token() {
         let dto = McpServerSettingsDto {
             enabled: true,
             endpoint: "http://127.0.0.1:1234".into(),
+            running: true,
             token: "tok-s3cr3t-value".into(),
             allowed_server_ids: vec![],
             confirm_timeout_secs: 7,

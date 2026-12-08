@@ -729,10 +729,11 @@
     "tokenReveal": "Token megjelenítése",
     "tokenHide": "Token elrejtése",
     "copyConfigNote": "A teljes konfigurációt a valódi tokennel másolja, akkor is, ha el van rejtve.",
-    "startFailedPortInUse": "Az MCP-szerver nem tudott elindulni: a portját egy másik program használja. Ez a program megpróbálhatja elfogni a tokent, amelyet az MCP-kliensei küldenek. Zárja be, majd kapcsolja be újra a szervert.",
+    "startFailedPortInUse": "Az MCP-szerver nem tudott elindulni: a portját egy másik program használja. Ez a program megpróbálhatja elfogni a tokent, amelyet az MCP-kliensei küldenek. Zárja be, majd kapcsolja ki és újra be a szervert.",
     "startFailed": "Az MCP-szerver nem tudott elindulni.",
-    "tokenRenewedAfterFailure": "A token megújult, így egy elfogott másolat használhatatlan. Adja meg az új tokent az MCP-klienseiben.",
-    "tokenNotRenewedAfterFailure": "A tokent nem sikerült megújítani. Generálja újra itt, mielőtt ismét használná az MCP-t."
+    "tokenRenewedAfterFailure": "A token megújult, és a szerver indulásakor ismét megújul, így egy elfogott másolat használhatatlan. A tokent csak akkor adja meg az MCP-klienseiben, amikor a szerver fut.",
+    "tokenNotRenewedAfterFailure": "A tokent nem sikerült megújítani, ezért a szerver kikapcsolva marad. Újrapróbálkozáshoz kapcsolja ki, majd újra be.",
+    "tokenShownWhileRunning": "A token és a kliens konfigurációja akkor jelenik meg, amikor a szerver fut."
   },
   "firstRunNotice": {
     "title": "Mielőtt elkezdi",

@@ -450,12 +450,15 @@ export interface McpServerSettingsDto {
   /** Spec 0028, §8a: why the last start failed; `null` while the server runs
    * or MCP is off. */
   startError: McpStartFailure | null;
+  /** Whether the server runs; `enabled` is the stored switch. The token and
+   * the client configuration show only while it runs (Spec 0028, §8a). */
+  running: boolean;
 }
 
 export interface McpStartFailure {
   /** The port was taken by another program. */
   portInUse: boolean;
-  /** The token was renewed after the failure. */
+  /** The token was renewed; `false` keeps the server off. */
   tokenRenewed: boolean;
 }
 

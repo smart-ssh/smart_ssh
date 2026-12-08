@@ -35,10 +35,12 @@ const longContent = () => ({
     get_mcp_server_settings: {
       result: {
         enabled: true,
+        running: true,
         endpoint: "http://127.0.0.1:7777/" + LONG,
         token: LONG,
         allowedServerIds: ["s-2"],
         confirmTimeoutSecs: 120,
+        startError: null,
       },
     },
   },

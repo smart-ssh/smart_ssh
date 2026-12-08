@@ -727,10 +727,11 @@
     "tokenReveal": "Hiện token",
     "tokenHide": "Ẩn token",
     "copyConfigNote": "Sao chép cấu hình đầy đủ với token thật, kể cả khi token đang ẩn.",
-    "startFailedPortInUse": "Không thể khởi động máy chủ MCP: cổng của nó đang bị một chương trình khác dùng. Chương trình đó có thể cố đánh cắp token mà các ứng dụng MCP của bạn gửi. Hãy đóng nó rồi bật lại máy chủ.",
+    "startFailedPortInUse": "Không thể khởi động máy chủ MCP: cổng của nó đang bị một chương trình khác dùng. Chương trình đó có thể cố đánh cắp token mà các ứng dụng MCP của bạn gửi. Hãy đóng nó rồi tắt và bật lại máy chủ.",
     "startFailed": "Không thể khởi động máy chủ MCP.",
-    "tokenRenewedAfterFailure": "Token đã được làm mới nên bản sao bị đánh cắp là vô dụng. Hãy nhập token mới vào các ứng dụng MCP của bạn.",
-    "tokenNotRenewedAfterFailure": "Không thể làm mới token. Hãy tạo lại token tại đây trước khi dùng MCP lần nữa."
+    "tokenRenewedAfterFailure": "Token đã được làm mới và sẽ được làm mới lần nữa khi máy chủ khởi động, nên bản sao bị đánh cắp là vô dụng. Chỉ nhập token vào các ứng dụng MCP của bạn khi máy chủ đang chạy.",
+    "tokenNotRenewedAfterFailure": "Không thể làm mới token nên máy chủ vẫn tắt. Hãy tắt rồi bật lại để thử lại.",
+    "tokenShownWhileRunning": "Token và cấu hình ứng dụng sẽ hiển thị khi máy chủ đang chạy."
   },
   "firstRunNotice": {
     "title": "Trước khi bắt đầu",

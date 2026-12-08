@@ -729,10 +729,11 @@
     "tokenReveal": "Visa token",
     "tokenHide": "Dölj token",
     "copyConfigNote": "Kopierar hela konfigurationen med den riktiga token, även när den är dold.",
-    "startFailedPortInUse": "MCP-servern kunde inte starta: dess port används av ett annat program. Det programmet kan försöka fånga upp den token som dina MCP-klienter skickar. Stäng det och slå sedan på servern igen.",
+    "startFailedPortInUse": "MCP-servern kunde inte starta: dess port används av ett annat program. Det programmet kan försöka fånga upp den token som dina MCP-klienter skickar. Stäng det och slå sedan av och på servern igen.",
     "startFailed": "MCP-servern kunde inte starta.",
-    "tokenRenewedAfterFailure": "Token har förnyats, så en uppfångad kopia är värdelös. Ange den nya token i dina MCP-klienter.",
-    "tokenNotRenewedAfterFailure": "Token kunde inte förnyas. Skapa en ny här innan du använder MCP igen."
+    "tokenRenewedAfterFailure": "Token har förnyats och förnyas igen när servern startar, så en uppfångad kopia är värdelös. Ange token i dina MCP-klienter först när servern körs.",
+    "tokenNotRenewedAfterFailure": "Token kunde inte förnyas, så servern förblir avstängd. Slå av och på den igen för att försöka på nytt.",
+    "tokenShownWhileRunning": "Token och klientkonfigurationen visas när servern körs."
   },
   "firstRunNotice": {
     "title": "Innan du börjar",

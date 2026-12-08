@@ -731,10 +731,11 @@
     "tokenReveal": "Afficher le jeton",
     "tokenHide": "Masquer le jeton",
     "copyConfigNote": "Copie la configuration complète avec le vrai jeton, même s'il est masqué.",
-    "startFailedPortInUse": "Le serveur MCP n'a pas pu démarrer : son port est utilisé par un autre programme. Ce programme pourrait tenter d'intercepter le jeton envoyé par vos clients MCP. Fermez-le, puis réactivez le serveur.",
+    "startFailedPortInUse": "Le serveur MCP n'a pas pu démarrer : son port est utilisé par un autre programme. Ce programme pourrait tenter d'intercepter le jeton envoyé par vos clients MCP. Fermez-le, puis désactivez et réactivez le serveur.",
     "startFailed": "Le serveur MCP n'a pas pu démarrer.",
-    "tokenRenewedAfterFailure": "Le jeton a été renouvelé : une copie interceptée est donc inutilisable. Saisissez le nouveau jeton dans vos clients MCP.",
-    "tokenNotRenewedAfterFailure": "Le jeton n'a pas pu être renouvelé. Régénérez-le ici avant d'utiliser à nouveau MCP."
+    "tokenRenewedAfterFailure": "Le jeton a été renouvelé et le sera de nouveau au démarrage du serveur : une copie interceptée est donc inutilisable. Saisissez le jeton dans vos clients MCP seulement une fois le serveur démarré.",
+    "tokenNotRenewedAfterFailure": "Le jeton n'a pas pu être renouvelé, le serveur reste donc arrêté. Désactivez-le puis réactivez-le pour réessayer.",
+    "tokenShownWhileRunning": "Le jeton et la configuration du client s'affichent une fois le serveur démarré."
   },
   "firstRunNotice": {
     "title": "Avant de commencer",

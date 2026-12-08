@@ -729,10 +729,11 @@
     "tokenReveal": "Belirteci göster",
     "tokenHide": "Belirteci gizle",
     "copyConfigNote": "Belirteç gizli olsa bile gerçek belirteçle tam yapılandırmayı kopyalar.",
-    "startFailedPortInUse": "MCP sunucusu başlatılamadı: bağlantı noktası başka bir program tarafından kullanılıyor. Bu program, MCP istemcilerinizin gönderdiği belirteci ele geçirmeye çalışabilir. Programı kapatın ve sunucuyu yeniden açın.",
+    "startFailedPortInUse": "MCP sunucusu başlatılamadı: bağlantı noktası başka bir program tarafından kullanılıyor. Bu program, MCP istemcilerinizin gönderdiği belirteci ele geçirmeye çalışabilir. Programı kapatın, ardından sunucuyu kapatıp yeniden açın.",
     "startFailed": "MCP sunucusu başlatılamadı.",
-    "tokenRenewedAfterFailure": "Belirteç yenilendi; ele geçirilen bir kopya artık işe yaramaz. Yeni belirteci MCP istemcilerinize girin.",
-    "tokenNotRenewedAfterFailure": "Belirteç yenilenemedi. MCP'yi yeniden kullanmadan önce burada yeniden oluşturun."
+    "tokenRenewedAfterFailure": "Belirteç yenilendi ve sunucu başladığında yeniden yenilenecek; ele geçirilen bir kopya işe yaramaz. Belirteci MCP istemcilerinize ancak sunucu çalışırken girin.",
+    "tokenNotRenewedAfterFailure": "Belirteç yenilenemedi, bu yüzden sunucu kapalı kalıyor. Yeniden denemek için sunucuyu kapatıp yeniden açın.",
+    "tokenShownWhileRunning": "Belirteç ve istemci yapılandırması sunucu çalıştığında görünür."
   },
   "firstRunNotice": {
     "title": "Başlamadan önce",

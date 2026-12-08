@@ -729,10 +729,11 @@
     "tokenReveal": "Vis token",
     "tokenHide": "Skjul token",
     "copyConfigNote": "Kopierer hele konfigurasjonen med det ekte tokenet, også når det er skjult.",
-    "startFailedPortInUse": "MCP-serveren kunne ikke starte: porten brukes av et annet program. Det programmet kan prøve å fange opp tokenet MCP-klientene dine sender. Lukk det, og slå deretter på serveren igjen.",
+    "startFailedPortInUse": "MCP-serveren kunne ikke starte: porten brukes av et annet program. Det programmet kan prøve å fange opp tokenet MCP-klientene dine sender. Lukk det, og slå deretter serveren av og på igjen.",
     "startFailed": "MCP-serveren kunne ikke starte.",
-    "tokenRenewedAfterFailure": "Tokenet ble fornyet, så en oppfanget kopi er verdiløs. Legg inn det nye tokenet i MCP-klientene dine.",
-    "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes. Lag et nytt her før du bruker MCP igjen."
+    "tokenRenewedAfterFailure": "Tokenet ble fornyet og fornyes igjen når serveren starter, så en oppfanget kopi er verdiløs. Legg inn tokenet i MCP-klientene dine først når serveren kjører.",
+    "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes, så serveren forblir av. Slå den av og på igjen for å prøve på nytt.",
+    "tokenShownWhileRunning": "Tokenet og klientkonfigurasjonen vises når serveren kjører."
   },
   "firstRunNotice": {
     "title": "Før du begynner",

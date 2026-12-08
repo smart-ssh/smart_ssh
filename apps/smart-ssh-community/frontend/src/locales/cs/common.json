@@ -733,10 +733,11 @@
     "tokenReveal": "Zobrazit token",
     "tokenHide": "Skrýt token",
     "copyConfigNote": "Zkopíruje celou konfiguraci se skutečným tokenem, i když je skrytý.",
-    "startFailedPortInUse": "MCP server se nepodařilo spustit: jeho port používá jiný program. Ten se může pokusit zachytit token, který posílají vaši MCP klienti. Ukončete ho a pak server znovu zapněte.",
+    "startFailedPortInUse": "MCP server se nepodařilo spustit: jeho port používá jiný program. Ten se může pokusit zachytit token, který posílají vaši MCP klienti. Ukončete ho a pak server vypněte a znovu zapněte.",
     "startFailed": "MCP server se nepodařilo spustit.",
-    "tokenRenewedAfterFailure": "Token byl obnoven, takže zachycená kopie je k ničemu. Zadejte nový token do svých MCP klientů.",
-    "tokenNotRenewedAfterFailure": "Token se nepodařilo obnovit. Než MCP znovu použijete, vytvořte zde nový."
+    "tokenRenewedAfterFailure": "Token byl obnoven a při spuštění serveru se obnoví znovu, takže zachycená kopie je k ničemu. Do MCP klientů zadejte token až ve chvíli, kdy server běží.",
+    "tokenNotRenewedAfterFailure": "Token se nepodařilo obnovit, proto server zůstane vypnutý. Pro nový pokus ho vypněte a znovu zapněte.",
+    "tokenShownWhileRunning": "Token a konfigurace klienta se zobrazí, jakmile server poběží."
   },
   "firstRunNotice": {
     "title": "Než začnete",

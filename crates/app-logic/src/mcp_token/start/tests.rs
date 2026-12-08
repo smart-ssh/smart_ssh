@@ -81,11 +81,38 @@ async fn status_with_token(addr: SocketAddr, token: &'static str) -> u16 {
     .unwrap()
 }
 
+/// A new token per call: `token-1`, `token-2`, ...
+fn counting_generator() -> impl Fn() -> String + Sync {
+    let next = std::sync::atomic::AtomicUsize::new(1);
+    move || {
+        format!(
+            "token-{}",
+            next.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        )
+    }
+}
+
+/// A secret store that cannot write.
+struct FailingStore;
+
+impl CredentialStore for FailingStore {
+    fn get(&self, r: &CredentialRef) -> CredentialResult<SecretString> {
+        Err(CredentialError::NotFound(r.clone()))
+    }
+    fn set(&self, _: &CredentialRef, _: SecretString) -> CredentialResult<()> {
+        Err(CredentialError::Backend("locked".into()))
+    }
+    fn delete(&self, _: &CredentialRef) -> CredentialResult<()> {
+        Ok(())
+    }
+}
+
 /// Spec 0028, §8a: a taken port is a failure with a renewed token (database
-/// and live value), and the server started later refuses the old token and
-/// accepts the new one.
+/// and live value). The next start renews it again before it accepts
+/// anything: the server refuses the old token and the one that existed
+/// between the failure and the start, and accepts only the newest.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn test_a_taken_port_renews_the_token_and_the_old_one_is_refused_later() {
+async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again() {
     let squatter = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = squatter.local_addr().unwrap();
     let credentials = InMemoryCredentialStore::default();
@@ -93,10 +120,11 @@ async fn test_a_taken_port_renews_the_token_and_the_old_one_is_refused_later() {
         token: mcp_server::SharedToken::new("old-token"),
         ..McpState::default()
     };
+    let generate = counting_generator();
     let tokens = TokenSource {
         credentials: &credentials,
         legacy: &NoLegacyFile,
-        generate: &|| "new-token".to_string(),
+        generate: &generate,
     };
 
     let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
@@ -110,41 +138,41 @@ async fn test_a_taken_port_renews_the_token_and_the_old_one_is_refused_later() {
     assert_eq!(failure, expected);
     assert_eq!(*mcp.start_failure.lock().unwrap(), Some(expected));
     assert!(mcp.runtime.lock().await.is_none());
-    assert_eq!(live_token(&mcp), "new-token");
+    assert_eq!(live_token(&mcp), "token-1");
     let stored = credentials
         .get(&CredentialRef::new(MCP_SERVER_TOKEN_REF.to_string()))
         .unwrap();
-    assert_eq!(stored.expose_secret(), "new-token");
+    assert_eq!(stored.expose_secret(), "token-1");
 
     drop(squatter);
     start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
         .await
         .unwrap();
     assert_eq!(*mcp.start_failure.lock().unwrap(), None);
+    assert_eq!(live_token(&mcp), "token-2");
     assert_eq!(status_with_token(addr, "old-token").await, 401);
-    assert_ne!(status_with_token(addr, "new-token").await, 401);
+    assert_eq!(status_with_token(addr, "token-1").await, 401);
+    assert_ne!(status_with_token(addr, "token-2").await, 401);
 
+    // The suspicion ends with the successful start: a restart keeps the token.
+    let handle = mcp.runtime.lock().await.take().unwrap();
+    handle.shutdown().await;
+    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
+        .await
+        .unwrap();
+    assert_eq!(live_token(&mcp), "token-2");
     let handle = mcp.runtime.lock().await.take().unwrap();
     handle.shutdown().await;
 }
 
 /// A secret store that cannot write keeps the old token, and the failure
-/// says the token was not renewed.
+/// says the token was not renewed. The next start does not run with that
+/// token: it tries again, and without a new token the server stays off and
+/// the warning stays.
 #[tokio::test]
-async fn test_a_failed_renewal_is_reported() {
-    struct FailingStore;
-    impl CredentialStore for FailingStore {
-        fn get(&self, r: &CredentialRef) -> CredentialResult<SecretString> {
-            Err(CredentialError::NotFound(r.clone()))
-        }
-        fn set(&self, _: &CredentialRef, _: SecretString) -> CredentialResult<()> {
-            Err(CredentialError::Backend("locked".into()))
-        }
-        fn delete(&self, _: &CredentialRef) -> CredentialResult<()> {
-            Ok(())
-        }
-    }
+async fn test_without_a_renewed_token_the_server_does_not_start() {
     let squatter = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = squatter.local_addr().unwrap();
     let mcp = McpState {
         token: mcp_server::SharedToken::new("old-token"),
         ..McpState::default()
@@ -155,16 +183,26 @@ async fn test_a_failed_renewal_is_reported() {
         generate: &|| "new-token".to_string(),
     };
 
-    let failure = start_server(
-        &mcp,
-        config(squatter.local_addr().unwrap()),
-        Arc::new(NoBackend),
-        &tokens,
-    )
-    .await
-    .unwrap_err();
-
+    let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
+        .await
+        .unwrap_err();
     assert!(failure.port_in_use);
     assert!(!failure.token_renewed);
     assert_eq!(live_token(&mcp), "old-token");
+
+    drop(squatter);
+    let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
+        .await
+        .unwrap_err();
+    let expected = McpStartFailure {
+        port_in_use: false,
+        token_renewed: false,
+    };
+    assert_eq!(failure, expected);
+    assert_eq!(*mcp.start_failure.lock().unwrap(), Some(expected));
+    assert!(mcp.runtime.lock().await.is_none());
+    assert!(
+        TcpListener::bind(addr).is_ok(),
+        "nothing listens on the port"
+    );
 }

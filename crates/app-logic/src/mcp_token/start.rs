@@ -4,9 +4,12 @@
 //!
 //! Why renew: MCP clients are configured with the fixed endpoint and the
 //! token. If something else holds the port, the clients send their token
-//! there. A new token makes that copy worthless for the server started
-//! later, and the user learns that the clients need the new value.
+//! there. A new token makes that copy worthless. Until a start succeeds the
+//! token counts as possibly taken: a token entered in a client meanwhile
+//! could have gone to the other program too, so the next start renews it
+//! again before the server accepts a connection.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use ssh_manager_core::profiles::CredentialStore;
@@ -26,8 +29,10 @@ pub struct TokenSource<'a> {
 }
 
 /// Starts the server unless one runs. On a bind failure the token is
-/// renewed (database and live value), the failure is stored in
-/// `mcp.start_failure` and returned; a successful start clears it.
+/// renewed (database and live value), counts as possibly taken, and the
+/// failure is stored in `mcp.start_failure` and returned. A start after such
+/// a failure renews the token first and does not start when that fails. A
+/// successful start clears the failure.
 pub async fn start_server(
     mcp: &McpState,
     config: mcp_server::McpServerConfig,
@@ -38,39 +43,60 @@ pub async fn start_server(
     if runtime.is_some() {
         return Ok(());
     }
+    if mcp.token_suspect.load(Ordering::SeqCst) && !renew(mcp, tokens) {
+        return Err(record(
+            mcp,
+            McpStartFailure {
+                port_in_use: false,
+                token_renewed: false,
+            },
+        ));
+    }
     match mcp_server::serve(config, backend, mcp.token.clone()).await {
         Ok(handle) => {
             tracing::info!(origin = "mcp", addr = %handle.local_addr, "mcp server started");
             *runtime = Some(handle);
+            mcp.token_suspect.store(false, Ordering::SeqCst);
             *lock_tolerating_poison(&mcp.start_failure) = None;
             Ok(())
         }
         Err(err) => {
             let port_in_use = err.kind() == std::io::ErrorKind::AddrInUse;
-            let token_renewed =
-                match regenerate_token(tokens.credentials, tokens.legacy, tokens.generate) {
-                    Ok(token) => {
-                        mcp.token.set(token);
-                        true
-                    }
-                    Err(renew_err) => {
-                        tracing::warn!(
-                            origin = "mcp",
-                            code = renew_err.code.unwrap_or("none"),
-                            "mcp token not renewed after a failed start"
-                        );
-                        false
-                    }
-                };
             tracing::warn!(origin = "mcp", port_in_use, error = %err, "mcp server start failed");
-            let failure = McpStartFailure {
-                port_in_use,
-                token_renewed,
-            };
-            *lock_tolerating_poison(&mcp.start_failure) = Some(failure);
-            Err(failure)
+            mcp.token_suspect.store(true, Ordering::SeqCst);
+            let token_renewed = renew(mcp, tokens);
+            Err(record(
+                mcp,
+                McpStartFailure {
+                    port_in_use,
+                    token_renewed,
+                },
+            ))
         }
     }
+}
+
+/// Renews the token in the database and the live value.
+fn renew(mcp: &McpState, tokens: &TokenSource<'_>) -> bool {
+    match regenerate_token(tokens.credentials, tokens.legacy, tokens.generate) {
+        Ok(token) => {
+            mcp.token.set(token);
+            true
+        }
+        Err(err) => {
+            tracing::warn!(
+                origin = "mcp",
+                code = err.code.unwrap_or("none"),
+                "mcp token not renewed"
+            );
+            false
+        }
+    }
+}
+
+fn record(mcp: &McpState, failure: McpStartFailure) -> McpStartFailure {
+    *lock_tolerating_poison(&mcp.start_failure) = Some(failure);
+    failure
 }
 
 #[cfg(test)]
