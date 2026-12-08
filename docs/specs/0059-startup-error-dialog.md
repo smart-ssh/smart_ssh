@@ -15,10 +15,14 @@ weiter.
 
 - **Logging zuerst.** Der Fehler steht im Log, bevor der Dialog erscheint;
   der Dialog ersetzt das Log nicht. Auch ein Panic wird mit seiner Ursache
-  geloggt.
+  geloggt. Ausnahme: Solange das Datenverzeichnis nicht aufgelöst ist (es
+  wurde abgelehnt oder ist unbrauchbar), gibt es noch kein Log; dann steht
+  der Fehler vor dem Dialog als eine Zeile auf stderr (Pfad bereinigt wie im
+  Dialog, keine Geheimnisse).
 - **Sprache.** Titel und Text folgen der Sprache der Systemumgebung, mit
   Deutsch als Vorgabe (Spec 0071, A11a/A11b). Die englischen Fassungen sagen
-  dasselbe wie die deutschen.
+  dasselbe wie die deutschen. Die Ursache beim abgelehnten Datenverzeichnis
+  ist immer Englisch, auch im deutschen Dialograhmen.
 - **Anzeige.** Der Datenpfad wird bereinigt angezeigt: Steuer- und
   Richtungszeichen erscheinen als `?`, damit ein Pfad den Text nicht optisch
   fortsetzen kann.

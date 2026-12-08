@@ -125,17 +125,21 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    unter `/proc`) und dass die Datei nicht geändert wurde; dieser Fall löst
    nie den Sudo-Rückfall aus.
    Ebenfalls beim regulären
-   Schreiben gilt: Ändert sich die Datei während des Kopierens (Größe oder
-   Änderungszeit), oder lässt sich ihr Zustand vor oder nach dem Kopieren
-   nicht abfragen, scheitert die Aktion ebenso. Kann die Sitzung die Datei
-   während des Kopierens geöffnet halten, stammen alle Stücke aus genau dieser
-   einen Datei; zusätzlich muss der Pfad danach noch eine Datei mit denselben
-   Eigenschaften (Größe, Änderungszeit, Rechte, Eigentümer) benennen wie die
-   geöffnete, sonst scheitert die Aktion. Das gilt auch, wenn der Server keine
-   Änderungszeit meldet. Nur für Sitzungen ohne diese Fähigkeit gilt: Eine
-   Änderung, die weder Größe noch Änderungszeit (sekundengenau) verändert, wird
-   nicht erkannt; meldet der Server keine Änderungszeit, wird nur eine
-   Größenänderung erkannt.
+   Schreiben gilt: Nach dem Kopieren liest die App die Datei über ihren Pfad
+   noch einmal (mit derselben Größenbegrenzung) und vergleicht deren SHA-256
+   mit dem der kopierten Bytes. Weicht er ab, hat sich die Datei während des
+   Kopierens geändert (ersetzt oder an Ort und Stelle umgeschrieben, auch bei
+   gleicher Größe, Änderungszeit, Rechten und Eigentümer, und auch wenn der
+   Server keine Änderungszeit meldet); scheitert das erneute Lesen, ändert sich
+   Größe oder Änderungszeit oder lässt sich der Zustand der Datei vor oder nach
+   dem Kopieren nicht abfragen, scheitert die Aktion ebenso: Es wird nicht
+   geschrieben, eine angefangene Sicherungskopie wird entfernt, und die
+   Fehlermeldung im Chat nennt die Ursache (Datei beim Sichern geändert), nie
+   Dateiinhalt. Kann die Sitzung die Datei während des Kopierens geöffnet
+   halten, stammen alle Stücke aus genau dieser einen Datei. Nicht erkannt wird
+   eine Änderung, die nach dem erneuten Lesen und vor dem Schreiben geschieht
+   (ein kleines Zeitfenster). Das erneute Lesen verdoppelt die Lesezeit des
+   Backups.
    Dieser Fehler zeigt eine allgemeine Meldung, nicht die Größen-Meldung
    oben.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
@@ -175,7 +179,13 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    größer als ihre gemeldete Größe, Datei nicht geändert). Lässt
    sich die Datei ohne Sudo gar nicht lesen, läuft die Sudo-Kopie weiter; der
    SHA-256-Wert „vorher“ fehlt dann.
-   Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert.
+   Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert, ist
+   aber selbst größenbegrenzt: `cp -p` läuft unter einem Dateigrößen-Limit (`ulimit -f`) von der gemeldeten Größe der Datei
+   plus einem Byte, aufgerundet auf ganze Blöcke. Wächst die Datei über das
+   Limit (auch eine ohne Sudo nicht lesbare Datei), bricht die Kopie ab, die Teilkopie wird mit Sudo entfernt, die
+   Zieldatei wird nicht geschrieben, und die Aktion endet mit demselben
+   sichtbaren Fehler wie oben (Datei größer als ihre gemeldete Größe, Backup
+   abgebrochen) und einem Eintrag „Datei-Schreiben fehlgeschlagen“ im Protokoll (Spec 0057).
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.

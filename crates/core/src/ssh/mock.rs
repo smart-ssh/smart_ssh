@@ -27,7 +27,9 @@ use secrecy::SecretString;
 
 use super::auth::{KeyFileContent, KeyFileError, KeyFileFacts, KeyFileReader};
 use super::error::SshError;
-use super::transport::{ChunkControl, ChunkSource, SftpReadHandle, SftpSession, TransferEnd};
+use super::transport::{
+    ChunkControl, ChunkSource, ExclusiveFileWriter, SftpReadHandle, SftpSession, TransferEnd,
+};
 use super::types::RemoteEntry;
 
 #[derive(Debug, Clone)]
@@ -59,21 +61,24 @@ struct Inner {
     /// Issue #1714: `stat` size override per path (a file that is larger than
     /// reported, like a grown log or an endless special file).
     reported_sizes: HashMap<String, u64>,
+    /// Issue #1791: `stat` size reported once, by the next `stat` of the path
+    /// only (the file changing between two `stat` calls).
+    first_stat_sizes: HashMap<String, u64>,
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
-    write_range_fails_containing: Option<String>,
-    /// Path -> (number of `read_range` calls served first, replacement
-    /// content, keep the old modification time): simulates the file being
-    /// replaced during a chunked read.
-    replace_after_reads: HashMap<String, (usize, Vec<u8>, bool)>,
+    write_fails_containing: Option<String>,
+    finish_fails_containing: Option<String>,
+    /// Path -> (number of `read_range` calls served first, new content, kind
+    /// of change): simulates the file being replaced or rewritten during a
+    /// chunked read. Handle reads count like by-path reads.
+    replace_after_reads: HashMap<String, (usize, Vec<u8>, Change)>,
     /// Issue #1790: `open_read` hands out handles (off: the default "no handle
     /// support").
     handle_reads: bool,
-    /// Issue #1790: path -> how often a replacement swapped the file. A
-    /// replaced file reports that count as its owner id, standing in for the
-    /// attributes a different file on a real server would differ in even
-    /// when size and modification time match.
-    generations: HashMap<String, u32>,
+    /// Issue #1790: path -> how often a replacement put a new file (a new
+    /// inode) at the path. An open read handle keeps serving the file it was
+    /// opened on once this count has moved on.
+    replacements: HashMap<String, u32>,
     /// Path -> number of `stat` calls that still succeed.
     stat_budget: HashMap<String, usize>,
     /// Issue #625: Quellpfade, bei denen `rename` scheitern soll.
@@ -86,32 +91,56 @@ struct Inner {
 
 impl Inner {
     /// Counts one `read_range` of `path` towards `replace_after_reads` and
-    /// swaps the file once the count is used up.
+    /// applies the configured change once the count is used up.
     fn count_read_for_replacement(&mut self, path: &str) {
-        let inner = self;
-        if let Some((remaining, _, _)) = inner.replace_after_reads.get_mut(path) {
-            if *remaining == 0 {
-                let (_, content, keep_mtime) =
-                    inner.replace_after_reads.remove(path).expect("present");
+        let Some((remaining, _, _)) = self.replace_after_reads.get_mut(path) else {
+            return;
+        };
+        if *remaining > 0 {
+            *remaining -= 1;
+            return;
+        }
+        let (_, content, change) = self.replace_after_reads.remove(path).expect("present");
+        let Some(old) = self.files.get(path).cloned() else {
+            return;
+        };
+        match change {
+            // A different file at the path: the old inode keeps its content
+            // for whoever has it open. Permissions stay as they were; the
+            // owner is never reported by this mock, so size, mtime, mode and
+            // owner all match unless `keep_mtime` is false.
+            Change::NewFile { keep_mtime } => {
                 let modified = if keep_mtime {
-                    inner.files.get(path).and_then(|f| f.modified)
+                    old.modified
                 } else {
                     Some(Utc::now() + chrono::Duration::seconds(5))
                 };
-                inner.files.insert(
+                self.files.insert(
                     path.to_string(),
                     MockFile {
                         content,
-                        permissions: 0o644,
+                        permissions: old.permissions,
                         modified,
                     },
                 );
-                *inner.generations.entry(path.to_string()).or_insert(0) += 1;
-            } else {
-                *remaining -= 1;
+                *self.replacements.entry(path.to_string()).or_insert(0) += 1;
+            }
+            // The same file rewritten in place: attributes (also mtime, as a
+            // rewrite within the same second) stay, open handles see it.
+            Change::InPlace => {
+                self.files
+                    .insert(path.to_string(), MockFile { content, ..old });
             }
         }
     }
+}
+
+/// What a configured change does to a file (see
+/// [`MockSftpSession::with_replacement_after_reads`]).
+#[derive(Clone, Copy)]
+enum Change {
+    NewFile { keep_mtime: bool },
+    InPlace,
 }
 
 #[derive(Default, Clone)]
@@ -169,10 +198,29 @@ impl MockSftpSession {
         self
     }
 
+    /// Issue #1791: only the next `stat` of `path` reports `size`; later ones
+    /// report the `with_reported_size` override, or else the real size.
+    pub fn with_first_stat_size(self, path: impl Into<String>, size: u64) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .first_stat_sizes
+            .insert(path.into(), size);
+        self
+    }
+
     /// Issue #1714: a `write_range` to a path containing `needle` creates or
     /// truncates the file (as a real server does) and then fails (e.g. ENOSPC).
-    pub fn with_write_range_failure_containing(self, needle: impl Into<String>) -> Self {
-        lock_tolerating_poison(&self.inner).write_range_fails_containing = Some(needle.into());
+    /// A write through the writer of `create_file_exclusive_writer` to such a
+    /// path fails the same way.
+    pub fn with_write_failure_containing(self, needle: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner).write_fails_containing = Some(needle.into());
+        self
+    }
+
+    /// Issue #1785: `finish` of the writer of `create_file_exclusive_writer`
+    /// fails for a path containing `needle` (a pipelined write rejected by the
+    /// server only surfaces when the handle is closed).
+    pub fn with_finish_failure_containing(self, needle: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner).finish_fails_containing = Some(needle.into());
         self
     }
 
@@ -192,8 +240,9 @@ impl MockSftpSession {
         self
     }
 
-    /// After `n` `read_range` calls on `path`, the file is replaced by
-    /// `content` (new modification time), as an atomic rename over it would.
+    /// After `n` `read_range` calls on `path`, a different file with
+    /// `content` and a new modification time is put at the path, as an atomic
+    /// rename over it would.
     pub fn with_replacement_after_reads(
         self,
         path: impl Into<String>,
@@ -202,12 +251,16 @@ impl MockSftpSession {
     ) -> Self {
         lock_tolerating_poison(&self.inner)
             .replace_after_reads
-            .insert(path.into(), (n, content.into(), false));
+            .insert(
+                path.into(),
+                (n, content.into(), Change::NewFile { keep_mtime: false }),
+            );
         self
     }
 
     /// Like [`Self::with_replacement_after_reads`], but the modification time
-    /// stays as it was, so only the size can reveal the change.
+    /// stays as it was (also when the server reports none); mode and owner
+    /// are the old ones too, so only the content can reveal the change.
     pub fn with_same_mtime_replacement_after_reads(
         self,
         path: impl Into<String>,
@@ -216,7 +269,26 @@ impl MockSftpSession {
     ) -> Self {
         lock_tolerating_poison(&self.inner)
             .replace_after_reads
-            .insert(path.into(), (n, content.into(), true));
+            .insert(
+                path.into(),
+                (n, content.into(), Change::NewFile { keep_mtime: true }),
+            );
+        self
+    }
+
+    /// Issue #1790: after `n` `read_range` calls on `path` its content
+    /// changes in place to `content` while size, modification time, mode and
+    /// owner stay (a same-size rewrite within the same second). Open read
+    /// handles see the change.
+    pub fn with_in_place_change_after_reads(
+        self,
+        path: impl Into<String>,
+        n: usize,
+        content: impl Into<Vec<u8>>,
+    ) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .replace_after_reads
+            .insert(path.into(), (n, content.into(), Change::InPlace));
         self
     }
 
@@ -288,6 +360,60 @@ impl MockSftpSession {
 
     fn not_found(path: &str) -> SshError {
         SshError::ChannelError(format!("Datei nicht gefunden: {path}"))
+    }
+}
+
+/// Writer returned by [`MockSftpSession::create_file_exclusive_writer`].
+struct MockExclusiveWriter {
+    inner: Arc<StdMutex<Inner>>,
+    path: String,
+}
+
+#[async_trait]
+impl ExclusiveFileWriter for MockExclusiveWriter {
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner
+            .calls
+            .push(format!("exclusive_write {} {offset}", self.path));
+        if inner
+            .write_fails_containing
+            .as_deref()
+            .is_some_and(|n| self.path.contains(n))
+        {
+            return Err(SshError::ChannelError(format!(
+                "no space left on device: {}",
+                self.path
+            )));
+        }
+        let file = inner
+            .files
+            .get_mut(&self.path)
+            .ok_or_else(|| MockSftpSession::not_found(&self.path))?;
+        let start = usize::try_from(offset).unwrap_or(usize::MAX);
+        let end = start + data.len();
+        if file.content.len() < end {
+            file.content.resize(end, 0);
+        }
+        file.content[start..end].copy_from_slice(data);
+        file.modified = Some(Utc::now());
+        Ok(())
+    }
+
+    async fn finish(self: Box<Self>) -> Result<(), SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("exclusive_finish {}", self.path));
+        if inner
+            .finish_fails_containing
+            .as_deref()
+            .is_some_and(|n| self.path.contains(n))
+        {
+            return Err(SshError::ChannelError(format!(
+                "close failed: {}",
+                self.path
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -495,7 +621,7 @@ impl SftpSession for MockSftpSession {
             path: path.to_string(),
             file,
             size,
-            generation: inner.generations.get(path).copied(),
+            opened_at: inner.replacements.get(path).copied().unwrap_or(0),
         })))
     }
 
@@ -524,7 +650,7 @@ impl SftpSession for MockSftpSession {
             );
         }
         if inner
-            .write_range_fails_containing
+            .write_fails_containing
             .as_deref()
             .is_some_and(|n| path.contains(n))
         {
@@ -583,8 +709,10 @@ impl SftpSession for MockSftpSession {
                 is_symlink: false,
             });
         }
-        let reported = inner.reported_sizes.get(path).copied();
-        let generation = inner.generations.get(path).copied();
+        let reported = inner
+            .first_stat_sizes
+            .remove(path)
+            .or_else(|| inner.reported_sizes.get(path).copied());
         inner
             .files
             .get(path)
@@ -595,7 +723,7 @@ impl SftpSession for MockSftpSession {
                 size: reported.unwrap_or(f.content.len() as u64),
                 permissions: f.permissions,
                 modified: f.modified,
-                uid: generation,
+                uid: None,
                 gid: None,
                 owner: None,
                 group: None,
@@ -702,6 +830,19 @@ impl SftpSession for MockSftpSession {
             },
         );
         Ok(())
+    }
+
+    /// Like `create_file_exclusive`; the writer logs `exclusive_write <path>
+    /// <offset>` per write (never `write_range`, which reopens by name).
+    async fn create_file_exclusive_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        self.create_file_exclusive(path).await?;
+        Ok(Box::new(MockExclusiveWriter {
+            inner: Arc::clone(&self.inner),
+            path: path.to_string(),
+        }))
     }
 
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
@@ -894,15 +1035,29 @@ impl KeyFileReader for MockKeyFileReader {
     }
 }
 
-/// Handle of [`MockSftpSession::open_read`]: serves the content the file had
-/// when it was opened. Reads still count towards a configured replacement of
-/// the path, which the handle itself does not see (like an unlinked inode).
+/// Handle of [`MockSftpSession::open_read`]: stands for the file it was opened
+/// on. A replacement puts a new file at the path and leaves this one as it was
+/// (like an unlinked inode); an in-place change is visible through it. Reads
+/// still count towards a configured change of the path.
 struct MockReadHandle {
     inner: Arc<StdMutex<Inner>>,
     path: String,
+    /// The file as it was when opened.
     file: MockFile,
     size: Option<u64>,
-    generation: Option<u32>,
+    /// `replacements` of the path at open time.
+    opened_at: u32,
+}
+
+impl MockReadHandle {
+    /// The file this handle stands for right now.
+    fn current(&self, inner: &Inner) -> MockFile {
+        let replaced = inner.replacements.get(&self.path).copied().unwrap_or(0) != self.opened_at;
+        match inner.files.get(&self.path) {
+            Some(live) if !replaced => live.clone(),
+            _ => self.file.clone(),
+        }
+    }
 }
 
 #[async_trait]
@@ -911,7 +1066,8 @@ impl SftpReadHandle for MockReadHandle {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("handle_read_range {}", self.path));
         inner.count_read_for_replacement(&self.path);
-        let content = &self.file.content;
+        let file = self.current(&inner);
+        let content = &file.content;
         let start = usize::try_from(offset)
             .unwrap_or(usize::MAX)
             .min(content.len());
@@ -920,9 +1076,9 @@ impl SftpReadHandle for MockReadHandle {
     }
 
     async fn fstat(&mut self) -> Result<RemoteEntry, SshError> {
-        lock_tolerating_poison(&self.inner)
-            .calls
-            .push(format!("fstat {}", self.path));
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("fstat {}", self.path));
+        let file = self.current(&inner);
         Ok(RemoteEntry {
             name: self
                 .path
@@ -932,10 +1088,10 @@ impl SftpReadHandle for MockReadHandle {
                 .to_string(),
             path: self.path.clone(),
             is_dir: false,
-            size: self.size.unwrap_or(self.file.content.len() as u64),
-            permissions: self.file.permissions,
-            modified: self.file.modified,
-            uid: self.generation,
+            size: self.size.unwrap_or(file.content.len() as u64),
+            permissions: file.permissions,
+            modified: file.modified,
+            uid: None,
             gid: None,
             owner: None,
             group: None,

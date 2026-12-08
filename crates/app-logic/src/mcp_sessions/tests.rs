@@ -12,11 +12,11 @@ use ssh_manager_core::shared::ServerId;
 
 use super::*;
 use crate::events::TestEmitter;
-use crate::orchestration::handle_mcp_action_proposed;
 use crate::orchestration::test_support::{
     output, resolve_first_confirm, test_session, AllowEverythingPolicyStore, InMemoryProfileStore,
     MockSshTransport,
 };
+use crate::orchestration::{handle_mcp_action_proposed, NoApprovalObserver};
 
 const TEST_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -258,6 +258,7 @@ async fn test_mcp_action_runs_only_in_the_mcp_session_and_stays_confirm() {
                 mcp_session_id,
                 ls_action(),
                 &emitter,
+                &NoApprovalObserver,
                 &profile_store,
                 &confirmations,
                 Some("Claude Code".to_string()),
@@ -348,6 +349,7 @@ async fn test_closing_the_mcp_session_rejects_its_pending_confirmation() {
                 session_id,
                 ls_action(),
                 &emitter,
+                &NoApprovalObserver,
                 &profile_store,
                 &confirmations,
                 Some("Claude Code".to_string()),
@@ -416,6 +418,7 @@ async fn test_generic_close_keeps_the_mcp_session_behaviour() {
                 session_id,
                 ls_action(),
                 &emitter,
+                &NoApprovalObserver,
                 &profile_store,
                 &confirmations,
                 Some("Claude Code".to_string()),
@@ -1013,6 +1016,7 @@ async fn test_mcp_action_task_outlives_the_timeout_and_ends_with_the_session() {
                     session_id,
                     ls_action(),
                     &emitter,
+                    &NoApprovalObserver,
                     &profile_store,
                     &task_confirmations,
                     Some("Claude Code".to_string()),

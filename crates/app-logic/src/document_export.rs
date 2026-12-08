@@ -18,9 +18,7 @@ use crate::dto::DocumentFormat;
 /// Variante `Markdown`; die Signatur bleibt so, damit `export_document` und
 /// der Frontend-Aufruf formatunabhängig sind.
 pub fn default_export_file_name(title: &str, format: DocumentFormat) -> String {
-    let extension = match format {
-        DocumentFormat::Markdown => "md",
-    };
+    let extension = format.extension();
     let sanitized: String = title
         .chars()
         .map(|c| {
@@ -45,6 +43,11 @@ pub fn default_export_file_name(title: &str, format: DocumentFormat) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_markdown_format_extension_is_md() {
+        assert_eq!(DocumentFormat::Markdown.extension(), "md");
+    }
 
     #[test]
     fn test_default_export_file_name_uses_markdown_extension() {

@@ -366,6 +366,16 @@ pub trait SftpSession: Send {
     /// SFTP `OPEN` mit CREATE|EXCL, ein vorhandener Name (Datei, Ordner,
     /// Symlink) scheitert atomar mit [`SshError::SftpAlreadyExists`].
     async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError>;
+    /// Like [`create_file_exclusive`](Self::create_file_exclusive), but keeps
+    /// the handle of the new file open and returns it as a writer. Writes go
+    /// through that handle, never through a second open by name, so nothing
+    /// that replaces the name afterwards (a symlink) can redirect them
+    /// (issue #1785). A failing create (existing name of any kind) returns
+    /// the same errors as `create_file_exclusive` and creates nothing.
+    async fn create_file_exclusive_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
     /// Löscht ein **leeres** Verzeichnis (SFTP `RMDIR`) — Gegenstück zu
     /// `remove()`, das nur auf Dateien wirkt (Spec 0054, Teil 3: rekursives
     /// Ordner-Löschen im Aufrufer baut darauf auf, indem zuerst alle
@@ -383,6 +393,17 @@ pub trait SftpSession: Send {
     /// caller resolves names and fills in the side it does not change. The
     /// server decides whether the change is allowed.
     async fn set_owner(&mut self, path: &str, uid: u32, gid: u32) -> Result<(), SshError>;
+}
+
+/// Handle of a file created by
+/// [`SftpSession::create_file_exclusive_writer`] (issue #1785).
+#[async_trait]
+pub trait ExclusiveFileWriter: Send {
+    /// Writes `data` at `offset` through the open handle.
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError>;
+    /// Flushes and closes the handle. Dropping the writer without `finish`
+    /// leaves the file as written so far.
+    async fn finish(self: Box<Self>) -> Result<(), SshError>;
 }
 
 /// Issue #1790: a file opened for reading that stays open across calls (see
