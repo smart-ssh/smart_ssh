@@ -8,12 +8,13 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use russh::client::Handle;
 use russh_sftp::client::error::Error as RusshSftpError;
+use russh_sftp::client::fs::File as RusshFile;
 use russh_sftp::client::SftpSession as RusshSftpClient;
 use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use ssh_manager_core::ssh::{
-    ChunkControl, ChunkSource, RemoteEntry, SftpSession, SshError, TransferEnd,
+    ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpSession, SshError, TransferEnd,
 };
 
 use crate::handler::ClientHandler;
@@ -44,18 +45,69 @@ impl RusshSftpSession {
         map_sftp_error(path, e, self.session.is_closed())
     }
 
-    /// `SessionClosed` if the channel is gone and the session closed (#155).
-    fn closed_or_channel(&self, message: String, channel_gone: bool) -> SshError {
-        if channel_gone && self.session.is_closed() {
-            SshError::SessionClosed(message)
-        } else {
-            SshError::ChannelError(message)
-        }
-    }
-
     fn map_io_error(&self, op: &str, path: &str, e: &std::io::Error) -> SshError {
         let message = format!("SFTP-{op} bei '{path}': {e}");
-        self.closed_or_channel(message, is_channel_gone_io(e))
+        self.session
+            .closed_or_channel(message, is_channel_gone_io(e))
+    }
+
+    /// SFTP `OPEN` with CREATE|EXCL|WRITE (issue #570): an existing name
+    /// (file, directory, symlink) fails atomically with
+    /// [`SshError::SftpAlreadyExists`].
+    async fn open_exclusive(&self, path: &str) -> Result<RusshFile, SshError> {
+        let flags = OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE;
+        match self.inner.open_with_flags(path, flags).await {
+            Ok(file) => Ok(file),
+            Err(e) => {
+                // SFTP v3 hat keinen „existiert"-Status: ein Server meldet
+                // EXCL-Konflikte als generisches `Failure`. Nur in diesem
+                // Fall wird nachgeschaut; jeder andere Fehler (auch
+                // `PermissionDenied`) bleibt unverändert.
+                if matches!(&e, RusshSftpError::Status(s) if s.status_code == StatusCode::Failure)
+                    && self.inner.symlink_metadata(path).await.is_ok()
+                {
+                    return Err(SshError::SftpAlreadyExists(path.to_string()));
+                }
+                Err(self.map_error(path, e))
+            }
+        }
+    }
+}
+
+/// Writer over the handle of an exclusively created file (issue #1785).
+struct RusshExclusiveWriter {
+    file: RusshFile,
+    session: SessionProbe,
+    path: String,
+}
+
+impl RusshExclusiveWriter {
+    fn map_io_error(&self, e: &std::io::Error) -> SshError {
+        let message = format!("SFTP-Schreibfehler bei '{}': {e}", self.path);
+        self.session
+            .closed_or_channel(message, is_channel_gone_io(e))
+    }
+}
+
+#[async_trait]
+impl ExclusiveFileWriter for RusshExclusiveWriter {
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
+        use tokio::io::AsyncSeekExt;
+        self.file
+            .seek(std::io::SeekFrom::Start(offset))
+            .await
+            .map_err(|e| self.map_io_error(&e))?;
+        self.file
+            .write_all(data)
+            .await
+            .map_err(|e| self.map_io_error(&e))
+    }
+
+    async fn finish(mut self: Box<Self>) -> Result<(), SshError> {
+        self.file
+            .shutdown()
+            .await
+            .map_err(|e| self.map_io_error(&e))
     }
 }
 
@@ -86,6 +138,15 @@ impl SessionProbe {
 
     fn is_closed(&self) -> bool {
         self.0.upgrade().is_none_or(|handle| handle.is_closed())
+    }
+
+    /// `SessionClosed` if the channel is gone and the session closed (#155).
+    fn closed_or_channel(&self, message: String, channel_gone: bool) -> SshError {
+        if channel_gone && self.is_closed() {
+            SshError::SessionClosed(message)
+        } else {
+            SshError::ChannelError(message)
+        }
     }
 }
 
@@ -471,9 +532,9 @@ impl SftpSession for RusshSftpSession {
                 }
             }
             Err(TapError::Timeout) => Err(SshError::Timeout),
-            Err(TapError::Closed) => {
-                Err(self.closed_or_channel(format!("SFTP-Kanal bei '{from}' geschlossen"), true))
-            }
+            Err(TapError::Closed) => Err(self
+                .session
+                .closed_or_channel(format!("SFTP-Kanal bei '{from}' geschlossen"), true)),
         }
     }
 
@@ -485,25 +546,22 @@ impl SftpSession for RusshSftpSession {
     }
 
     async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError> {
-        let flags = OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE;
-        match self.inner.open_with_flags(path, flags).await {
-            Ok(mut file) => file
-                .shutdown()
-                .await
-                .map_err(|e| self.map_io_error("Schreibfehler", path, &e)),
-            Err(e) => {
-                // SFTP v3 hat keinen „existiert"-Status: ein Server meldet
-                // EXCL-Konflikte als generisches `Failure`. Nur in diesem
-                // Fall wird nachgeschaut; jeder andere Fehler (auch
-                // `PermissionDenied`) bleibt unverändert.
-                if matches!(&e, RusshSftpError::Status(s) if s.status_code == StatusCode::Failure)
-                    && self.inner.symlink_metadata(path).await.is_ok()
-                {
-                    return Err(SshError::SftpAlreadyExists(path.to_string()));
-                }
-                Err(self.map_error(path, e))
-            }
-        }
+        let mut file = self.open_exclusive(path).await?;
+        file.shutdown()
+            .await
+            .map_err(|e| self.map_io_error("Schreibfehler", path, &e))
+    }
+
+    async fn create_file_exclusive_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        let file = self.open_exclusive(path).await?;
+        Ok(Box::new(RusshExclusiveWriter {
+            file,
+            session: self.session.clone(),
+            path: path.to_string(),
+        }))
     }
 
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
