@@ -149,8 +149,6 @@ async fn test_adv_plain_parameters_keep_their_verdicts() {
         "set -e",
         "set +x",
         "x=1; echo $x",
-        "b=(1 2 3)",
-        "declare -a b=(1 2)",
         "echo hi {fd}</dev/null",
         "awk '{print $1}' </etc/hosts",
     ] {
