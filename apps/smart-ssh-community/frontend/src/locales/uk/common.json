@@ -1023,6 +1023,7 @@
       "quit": "Вийти",
       "startOver": "Почати заново",
       "generateNewKey": "Створити новий ключ",
+      "convertAndContinue": "Перетворити й продовжити",
       "continueWithoutMigration": "Продовжити без перенесення",
       "setUpMasterPassword": "Налаштувати головний пароль",
       "confirm": "Так, продовжити",

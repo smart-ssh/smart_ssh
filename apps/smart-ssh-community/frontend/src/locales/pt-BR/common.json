@@ -1015,6 +1015,7 @@
       "quit": "Sair",
       "startOver": "Recomeçar",
       "generateNewKey": "Gerar uma nova chave",
+      "convertAndContinue": "Converter e continuar",
       "continueWithoutMigration": "Continuar sem transferi-los",
       "setUpMasterPassword": "Configurar uma senha mestra",
       "confirm": "Sim, continuar",

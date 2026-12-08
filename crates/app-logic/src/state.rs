@@ -244,6 +244,11 @@ pub struct McpState {
     /// Spec 0028, §8a: why the last start failed; `None` after a successful
     /// start or once MCP is switched off.
     pub start_failure: std::sync::Mutex<Option<crate::mcp_token::start::McpStartFailure>>,
+    /// Issue #1718: Der Nutzer hat in diesem Start die Umwandlung einer
+    /// Klartext-Datenbank bestätigt. Nur dann darf ein MCP-Token aus
+    /// `settings.json` übernommen werden (Spec 0101, A12); sonst wird es
+    /// nur entfernt.
+    pub plaintext_conversion_confirmed: bool,
 }
 
 impl Default for McpState {
@@ -258,6 +263,7 @@ impl Default for McpState {
             runtime: tokio::sync::Mutex::new(None),
             sessions: crate::mcp_sessions::McpSessionRegistry::new(),
             start_failure: std::sync::Mutex::new(None),
+            plaintext_conversion_confirmed: false,
         }
     }
 }

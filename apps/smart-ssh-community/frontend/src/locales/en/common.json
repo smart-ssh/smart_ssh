@@ -1007,6 +1007,7 @@
       "quit": "Quit",
       "startOver": "Start over",
       "generateNewKey": "Generate a new key",
+      "convertAndContinue": "Convert and continue",
       "continueWithoutMigration": "Continue without carrying them over",
       "setUpMasterPassword": "Set up a master password",
       "confirm": "Yes, continue",

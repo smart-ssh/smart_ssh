@@ -107,14 +107,22 @@ nicht bestätigt ist. Das Ergebnis ist eines von drei:
 
 - **Bekannt.** Der gespeicherte Schlüssel für diesen Host, diesen Port und diesen
   Schlüsselalgorithmus stimmt überein; der Aufbau läuft ohne Rückfrage weiter.
-- **Unbekannt.** Für Host und Port ist (für diesen Algorithmus) noch kein
-  Schlüssel gespeichert. Der Aufbau hält an, der Nutzer sieht Host:Port und den
+- **Unbekannt.** Für Host und Port ist noch gar kein Schlüssel gespeichert,
+  in keinem Algorithmus. Der Aufbau hält an, der Nutzer sieht Host:Port und den
   Fingerprint und entscheidet. Erst mit „Vertrauen" wird der Schlüssel
   gespeichert und der Aufbau von vorn wiederholt; bei einer Kette folgt für
   jeden weiteren unbekannten Hop eine eigene Abfrage.
 - **Geändert.** Für Host, Port und Algorithmus ist ein anderer Schlüssel
+  gespeichert, oder für Host und Port sind nur Schlüssel anderer Algorithmen
   gespeichert. Das ist ein harter Stopp mit eigener, deutlich strengerer
-  Warnung (Abschnitt 6.3).
+  Warnung (Abschnitt 6.3). Ein bekannter Host bekommt nie die Abfrage
+  „Unbekannt".
+
+Sind für Host und Port schon Schlüssel gespeichert, bietet die App deren
+Algorithmen beim Aushandeln zuerst an (in der sonst üblichen Reihenfolge,
+der veraltete `ssh-rsa` bleibt hinten, Abschnitt 7b). Ein Server, der den
+bekannten Schlüssel noch hat, legt deshalb diesen vor und nicht einen anderen
+Typ. Die Reihenfolge entscheidet nie über das Vertrauen.
 
 **6.2 Fingerprint und Schlüsseltyp.** Der Fingerprint wird als `SHA256:` mit
 Base64 angezeigt, wie ihn `ssh-keygen -l` und OpenSSH-Clients ausgeben, sodass
@@ -122,7 +130,7 @@ er sich mit einer Angabe des Server-Betreibers vergleichen lässt. Beide
 Abfragen zeigen zusätzlich den Schlüsseltyp (z. B. `ssh-ed25519`), damit der
 Nutzer Host:Port, Fingerprint und Typ gegen eine Quelle außerhalb der
 Verbindung halten kann. Lässt sich der Typ nicht lesen, entfällt die Zeile.
-Der Typ ist rein anzeigend und fließt nie in die Entscheidung ein. Präsentiert
+Diese Typ-Zeile ist rein anzeigend; die Entscheidung folgt allein Abschnitt 6.1. Präsentiert
 der Server ein Host-Zertifikat, zählt der darin enthaltene Schlüssel.
 
 **6.3 Dialog.**
@@ -131,7 +139,9 @@ der Server ein Host-Zertifikat, zählt der darin enthaltene Schlüssel.
   Schlüsseltyp, Schaltflächen „Ablehnen" und „Vertrauen".
 - *Geändert:* rot gestalteter Warndialog „Host-Schlüssel geändert" mit dem
   Hinweis auf einen möglichen Man-in-the-Middle-Angriff und der
-  Gegenüberstellung „Bekannt" und „Jetzt angeboten"; Schaltflächen
+  Gegenüberstellung „Bekannt" und „Jetzt angeboten". Sind für den Host nur
+  Schlüssel anderer Algorithmen gespeichert, steht unter „Bekannt" jeder davon
+  mit Typ und Fingerprint; Schaltflächen
   „Verbindung abbrechen" und „Trotzdem vertrauen". Der Anfangsfokus liegt auf
   der ablehnenden Schaltfläche; Escape lehnt ab (Spec 0100).
 
@@ -146,7 +156,9 @@ der Server ein Host-Zertifikat, zählt der darin enthaltene Schlüssel.
 - „Vertrauen" speichert den Schlüssel. Bei „geändert" ersetzt der neue Schlüssel
   den alten desselben Algorithmus, sodass der alte, womöglich kompromittierte
   Schlüssel nicht weiter gilt. Schlüssel anderer Algorithmen desselben Hosts
-  bleiben nebeneinander bestehen.
+  bleiben nebeneinander bestehen. Ein Schlüssel eines neuen Algorithmus für
+  einen bekannten Host kommt nur über „Trotzdem vertrauen" in diesem
+  Warndialog hinzu.
 
 **6.5 Wo die Abfrage erscheint.** Dieselbe Abfrage erscheint bei jedem
 Verbindungsaufbau: aus der Serverliste, bei „Verbindung testen" im Server-Formular
@@ -305,7 +317,8 @@ Docker-Container oder ein externer Server ist dafür nicht nötig.
 - Zugangsdaten werden erst gesendet, nachdem der Schlüssel des jeweiligen Hops
   bekannt oder bestätigt ist.
 - Ein geänderter Schlüssel wird nie wie ein unbekannter behandelt: eigener
-  Dialog, kein „Vertrauen"-Standard, Fokus auf Ablehnen.
+  Dialog, kein „Vertrauen"-Standard, Fokus auf Ablehnen. Das gilt auch für
+  einen Schlüssel eines anderen Algorithmus bei einem bekannten Host.
 - Jeder Hop einer Kette wird einzeln geprüft; ein bestätigter Hop macht den
   nächsten nicht vertrauenswürdig.
 - Ein Fehler im Fehlerpfad (Schreibfehler der Ablage, unlesbarer Schlüssel
@@ -324,11 +337,6 @@ Docker-Container oder ein externer Server ist dafür nicht nötig.
   Nutzer schließt den Tab und verbindet neu.
 - **Keine geteilten Verbindungen.** Ein Server-Tab hat seine eigene Verbindung;
   mehrere Tabs zum selben Server oder ein Pool werden nicht angeboten.
-- **Neuer Algorithmus gilt als „unbekannt".** Hat ein Host bisher nur einen
-  Schlüssel eines Algorithmus gespeichert und bietet er jetzt einen anderen an,
-  erscheint die normale „Unbekannt"-Abfrage, nicht die Warnung „geändert";
-  verglichen wird nur je Algorithmus. Der Fingerprint des anderen gespeicherten
-  Schlüssels wird in der Abfrage nicht gezeigt.
 - **Abbruch ohne Garantie.** Das Schließen eines Kommando-Kanals beendet nur
   das lokale Warten, nicht den Prozess auf dem Server (Spec 0027).
 - **Host-Key-Datei ohne Austauschformat.** Die Ablage ist keine

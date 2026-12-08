@@ -1007,6 +1007,7 @@
       "quit": "Afslut",
       "startOver": "Start forfra",
       "generateNewKey": "Generér en ny nøgle",
+      "convertAndContinue": "Konvertér og fortsæt",
       "continueWithoutMigration": "Fortsæt uden at overføre dem",
       "setUpMasterPassword": "Opsæt en hovedadgangskode",
       "confirm": "Ja, fortsæt",

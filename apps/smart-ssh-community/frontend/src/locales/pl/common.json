@@ -1023,6 +1023,7 @@
       "quit": "Zakończ",
       "startOver": "Zacznij od nowa",
       "generateNewKey": "Wygeneruj nowy klucz",
+      "convertAndContinue": "Przekonwertuj i kontynuuj",
       "continueWithoutMigration": "Kontynuuj bez przenoszenia",
       "setUpMasterPassword": "Ustaw hasło główne",
       "confirm": "Tak, kontynuuj",

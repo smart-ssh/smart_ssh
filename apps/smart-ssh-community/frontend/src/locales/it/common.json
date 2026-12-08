@@ -1015,6 +1015,7 @@
       "quit": "Esci",
       "startOver": "Ricomincia da capo",
       "generateNewKey": "Genera una nuova chiave",
+      "convertAndContinue": "Converti e continua",
       "continueWithoutMigration": "Continua senza acquisirli",
       "setUpMasterPassword": "Imposta una password principale",
       "confirm": "Sì, continua",

@@ -104,16 +104,28 @@ pub async fn resolve_pending_host_key(
         .with_connect_log(attempt_log.snapshot()));
     }
     let key_type = crate::host_key_store::offered_key_type(&raw_key);
+    let mut known_keys = Vec::new();
     let (kind, fingerprint, expected_fingerprint) = match decision {
         HostKeyDecision::Unknown { fingerprint } => (HostKeyKind::Unknown, fingerprint, None),
         HostKeyDecision::Mismatch {
             expected_fingerprint,
             actual_fingerprint,
-        } => (
-            HostKeyKind::Mismatch,
-            actual_fingerprint,
-            Some(expected_fingerprint),
-        ),
+        } => {
+            known_keys = crate::host_key_store::trusted_keys_of_other_types(
+                host_key_store,
+                &host,
+                port,
+                &raw_key,
+            )
+            .into_iter()
+            .map(crate::dto::StoredHostKeyDto::from)
+            .collect();
+            (
+                HostKeyKind::Mismatch,
+                actual_fingerprint,
+                Some(expected_fingerprint),
+            )
+        }
         HostKeyDecision::Trusted => {
             unreachable!("PendingHostKeyConfirmation wird nur für Unknown/Mismatch gebaut")
         }
@@ -151,6 +163,7 @@ pub async fn resolve_pending_host_key(
         fingerprint,
         expected_fingerprint,
         key_type,
+        known_keys,
         server_name,
     );
 

@@ -999,6 +999,7 @@
       "quit": "終了",
       "startOver": "最初からやり直す",
       "generateNewKey": "新しい鍵を生成",
+      "convertAndContinue": "変換して続行",
       "continueWithoutMigration": "引き継がずに続行",
       "setUpMasterPassword": "マスターパスワードを設定",
       "confirm": "はい、続行します",
