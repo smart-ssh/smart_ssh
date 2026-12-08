@@ -16,7 +16,10 @@ pub(crate) fn plugin<R: Runtime>() -> TauriPlugin<R> {
             if !allowed {
                 // The URL itself can carry chat content; only the scheme is
                 // logged.
-                tracing::warn!(scheme = url.scheme(), "navigation away from the app refused");
+                tracing::warn!(
+                    scheme = url.scheme(),
+                    "navigation away from the app refused"
+                );
             }
             allowed
         })
@@ -43,7 +46,6 @@ fn same_origin(a: &Url, b: &Url) -> bool {
 }
 
 #[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "test code")]
 mod tests {
     use super::*;
 

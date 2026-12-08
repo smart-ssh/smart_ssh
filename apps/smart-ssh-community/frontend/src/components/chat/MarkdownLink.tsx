@@ -2,6 +2,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { useTranslation } from "react-i18next";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { confirmAction } from "../../api/confirmDialog";
+import { Button } from "../ui";
 
 /** The target if `href` is an absolute `http(s)` URL, else `null`. */
 function webUrl(href: string | undefined): string | null {
@@ -40,13 +41,13 @@ export function MarkdownLink({
     }
   };
   return (
-    <button
-      type="button"
+    <Button
+      variant="bare"
       title={url}
       onClick={() => void open()}
       className="cursor-pointer text-accent underline underline-offset-2 hover:text-accent-fg-soft"
     >
       {children}
-    </button>
+    </Button>
   );
 }
