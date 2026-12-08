@@ -15,7 +15,8 @@
 
 /// Spec 0050, Fund 3: fest verdrahteter Event-Stream, unabhängig vom
 /// übergebenen `SessionContext` — reicht für
-/// `commands::classify_credential_test_result`, das nur das **erste**
+/// `commands::classify_credential_test_result`, das führende
+/// Bestätigungsanfragen abbricht (höchstens 8) und dann das erste andere
 /// Event auswertet (s. dortiger Doc-Kommentar). `ssh_manager_core::ai`
 /// hat mit `MockAiProvider` (`crates/core/src/ai/tests.rs`) bereits ein
 /// Äquivalent, das aber modul-privat ist (nur für Cores eigene Tests

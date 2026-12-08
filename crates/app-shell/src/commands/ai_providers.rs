@@ -225,9 +225,11 @@ pub enum TestAiProviderCredentialsResult {
 /// ist eine
 /// einzelne, minimale Nutzernachricht ("Hi") — geht durch denselben
 /// Redaction-sicheren Fehler-Logging-Pfad wie jeder reguläre Chat-Request
-/// (Spec 0049, Fund 2), kein Sonderfall für den Testen-Button nötig. Nur
-/// das **erste** Stream-Event wird ausgewertet, danach wird der Stream
-/// verworfen (nicht bis zum Ende durchlaufen) — für eine Verbindungs-/
+/// (Spec 0049, Fund 2), kein Sonderfall für den Testen-Button nötig. Führende
+/// Bestätigungsanfragen des Providers werden als abgebrochen aufgelöst
+/// (höchstens `MAX_CREDENTIAL_TEST_EVENTS`); das erste andere Stream-Event
+/// entscheidet, danach wird der Stream verworfen (nicht bis zum Ende
+/// durchlaufen) — für eine Verbindungs-/
 /// Auth-Prüfung reicht das, eine vollständige generierte Antwort
 /// abzuwarten wäre unnötiger Zeit-/Token-Verbrauch.
 /// Spec-Reviewer-Fund (Spec 0050, Review dieses Schritts): isoliert
@@ -504,10 +506,9 @@ async fn classify_credential_test_result(
     let mut events = provider.send(context);
     // Issue #1811: a provider may open with confirmation requests. Nobody can
     // answer here, so each one is resolved as cancelled and the next event
-    // decides; the read is bounded so a provider that waits for the answer
-    // cannot hang the test. Any other first event decides as before.
-    // `events` is dropped afterwards instead of being read to the end — see
-    // the doc comment on `test_ai_provider_credentials`.
+    // decides. The bound only stops an endless run of confirmations; if it is
+    // reached, the result falls through to `Valid`. `events` is dropped
+    // afterwards instead of being read to the end.
     let mut deciding_event = None;
     for _ in 0..MAX_CREDENTIAL_TEST_EVENTS {
         match events.next().await {
@@ -593,7 +594,13 @@ mod credential_test_tests {
         let result = classify_credential_test_result(&provider).await;
 
         assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
-        assert_eq!(provider.resolved().len(), 1);
+        assert_eq!(
+            provider.resolved(),
+            vec![(
+                "r1".to_string(),
+                ssh_manager_core::ai::ConfirmationOutcome::Cancelled
+            )]
+        );
     }
 
     #[tokio::test]
