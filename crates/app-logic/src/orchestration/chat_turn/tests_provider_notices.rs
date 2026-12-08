@@ -581,6 +581,7 @@ async fn test_side_call_collector_resolves_a_confirmation_as_cancelled() {
             available_actions: Vec::new(),
             max_tokens_hint: None,
         }),
+        None,
         |_| std::future::ready(()),
     )
     .await;
@@ -590,5 +591,169 @@ async fn test_side_call_collector_resolves_a_confirmation_as_cancelled() {
     assert_eq!(
         *resolutions.lock().unwrap(),
         vec![("r1".to_string(), ConfirmationOutcome::Cancelled)]
+    );
+}
+
+fn empty_side_call_context() -> ssh_manager_core::ai::RedactedContext {
+    ssh_manager_core::ai::RedactedContext::for_tests(ssh_manager_core::ai::SessionContext {
+        system_context: String::new(),
+        history: Vec::new(),
+        available_actions: Vec::new(),
+        max_tokens_hint: None,
+    })
+}
+
+/// A side call that asks with an id the chat turn holds open gives the
+/// provider no outcome for it; the user's answer stays the only one. Another
+/// id is still cancelled.
+#[tokio::test]
+async fn test_side_call_with_an_open_chat_id_gets_no_outcome() {
+    let (provider, resolutions, _release) = ScriptedProvider::new(
+        vec![
+            AiEvent::ConfirmationRequested(confirmation("r1")),
+            AiEvent::ConfirmationRequested(confirmation("other")),
+            AiEvent::Done,
+        ],
+        End::StreamEnds,
+    );
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    let emitter = TestEmitter::default();
+    super::super::provider_notices::handle_confirmation(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        confirmation("r1"),
+    );
+
+    let (_, end) = crate::second_opinion::collect_side_call_text(
+        &*session.ai.provider,
+        empty_side_call_context(),
+        Some(&session),
+        |_| std::future::ready(()),
+    )
+    .await;
+    assert!(matches!(end, crate::second_opinion::SideCallEnd::Done));
+    assert_eq!(
+        *resolutions.lock().unwrap(),
+        vec![("other".to_string(), ConfirmationOutcome::Cancelled)]
+    );
+
+    assert_eq!(
+        session.answer_provider_confirmation("r1", "yes"),
+        ProviderAnswerResult::Resolved
+    );
+    assert_eq!(
+        *resolutions.lock().unwrap(),
+        vec![
+            ("other".to_string(), ConfirmationOutcome::Cancelled),
+            (
+                "r1".to_string(),
+                ConfirmationOutcome::Chosen("yes".to_string())
+            )
+        ]
+    );
+}
+
+/// A confirmation id that is unusable (control character, secret) is
+/// refused as cancelled and never emitted.
+#[tokio::test]
+async fn test_confirmation_with_an_unusable_id_is_refused_and_not_emitted() {
+    let (provider, resolutions, _release) = ScriptedProvider::new(vec![], End::Hang);
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    let emitter = TestEmitter::default();
+    let mut bad_option = confirmation("r2");
+    bad_option.options[0].id = PLANTED_KEY.to_string();
+    for bad in [
+        confirmation("r\u{7}1"),
+        confirmation(PLANTED_KEY),
+        bad_option,
+    ] {
+        super::super::provider_notices::handle_confirmation(
+            &session,
+            Uuid::new_v4(),
+            &emitter,
+            bad,
+        );
+    }
+    assert_eq!(count(&emitter, "chat-provider-confirmation"), 0);
+    assert_eq!(resolutions.lock().unwrap().len(), 3);
+    assert!(resolutions
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(_, o)| *o == ConfirmationOutcome::Cancelled));
+    assert!(session.open_provider_confirmation_ids().is_empty());
+}
+
+/// The explicit close path (`reject_pending_confirmation_on_close`) resolves
+/// open provider confirmations as cancelled.
+#[tokio::test]
+async fn test_close_path_resolves_open_confirmations_as_cancelled() {
+    let (provider, resolutions, _release) = ScriptedProvider::new(vec![], End::Hang);
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    let emitter = TestEmitter::default();
+    super::super::provider_notices::handle_confirmation(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        confirmation("r1"),
+    );
+    assert!(resolutions.lock().unwrap().is_empty());
+
+    crate::session::reject_pending_confirmation_on_close(
+        Uuid::new_v4(),
+        Some(&session),
+        &crate::mcp_sessions::McpSessionRegistry::new(),
+        &ConfirmationRegistry::new(),
+    );
+
+    assert_eq!(
+        *resolutions.lock().unwrap(),
+        vec![("r1".to_string(), ConfirmationOutcome::Cancelled)]
+    );
+}
+
+/// The note proposal on disconnect is a side call: a provider question is
+/// refused, except for an id that the chat turn holds open.
+#[tokio::test]
+async fn test_note_proposal_refuses_confirmations_but_not_an_open_chat_id() {
+    let (provider, resolutions, _release) = ScriptedProvider::new(
+        vec![
+            AiEvent::ConfirmationRequested(confirmation("r1")),
+            AiEvent::ConfirmationRequested(confirmation("other")),
+            AiEvent::Done,
+        ],
+        End::StreamEnds,
+    );
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    session.ai.context.lock().await.history.push(ChatMessage {
+        role: Role::ActionResult,
+        content: MessageContent::CommandResult {
+            command: "uptime".to_string(),
+            output: output("up"),
+            cancelled: false,
+            waiting_for_input: false,
+        },
+    });
+    let emitter = TestEmitter::default();
+    super::super::provider_notices::handle_confirmation(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        confirmation("r1"),
+    );
+
+    crate::orchestration::notes::suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
+    )
+    .await;
+
+    assert_eq!(
+        *resolutions.lock().unwrap(),
+        vec![("other".to_string(), ConfirmationOutcome::Cancelled)]
     );
 }

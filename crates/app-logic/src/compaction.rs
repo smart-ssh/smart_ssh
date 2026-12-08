@@ -756,10 +756,11 @@ async fn generate_rolling_summary(
     .await;
     let call = async {
         let usage_purpose = summary_context.purpose();
-        let (text, end) = collect_side_call_text(&*session.ai.provider, summary_context, |u| {
-            session.report_ai_usage(usage_purpose.into(), u)
-        })
-        .await;
+        let (text, end) =
+            collect_side_call_text(&*session.ai.provider, summary_context, Some(session), |u| {
+                session.report_ai_usage(usage_purpose.into(), u)
+            })
+            .await;
         match end {
             // Spec 0065, Teil 2: an incomplete summary beats none.
             SideCallEnd::Done | SideCallEnd::Truncated => Some(text),

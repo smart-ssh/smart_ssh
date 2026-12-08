@@ -152,11 +152,14 @@ pub(crate) enum SideCallEnd {
 /// `provider`, appends `TextDelta`s,
 /// ignores events a side call never expects (no tool schemas, no web tools;
 /// a `ConfirmationRequested` is resolved as cancelled on `provider`, because
-/// nobody can answer in a side call) and hands each `RequestUsage` to `on_usage` **as it arrives**, so callers
+/// nobody can answer in a side call; with `chat_session`, an id that is open
+/// in that session's chat turn gets no outcome, see
+/// `Session::refuse_provider_confirmation`) and hands each `RequestUsage` to `on_usage` **as it arrives**, so callers
 /// running under a timeout keep the usage when the timeout fires.
 pub(crate) async fn collect_side_call_text<F, Fut>(
     provider: &dyn AiProvider,
     context: ssh_manager_core::ai::RedactedContext,
+    chat_session: Option<&crate::session::Session>,
     mut on_usage: F,
 ) -> (String, SideCallEnd)
 where
@@ -181,10 +184,13 @@ where
             AiEvent::Error(err) => SideCallEnd::Error(err),
             // Issue #1639: unanswered means rejected.
             AiEvent::ConfirmationRequested(request) => {
-                provider.resolve_confirmation(
-                    &request.request_id,
-                    ssh_manager_core::ai::ConfirmationOutcome::Cancelled,
-                );
+                match chat_session {
+                    Some(session) => session.refuse_provider_confirmation(&request),
+                    None => provider.resolve_confirmation(
+                        &request.request_id,
+                        ssh_manager_core::ai::ConfirmationOutcome::Cancelled,
+                    ),
+                }
                 continue;
             }
             // Side calls offer no tools; stray events are ignored.
@@ -237,7 +243,7 @@ pub async fn fetch_second_opinion_with_usage(
         Some(crate::orchestration::SIDE_CALL_MAX_TOKENS),
     );
 
-    let (text, end) = collect_side_call_text(provider, context, |u| {
+    let (text, end) = collect_side_call_text(provider, context, None, |u| {
         *usage = Some(u);
         std::future::ready(())
     })
@@ -445,7 +451,7 @@ pub async fn fetch_injection_check_with_usage(
     )
     .await;
 
-    let (text, end) = collect_side_call_text(provider, context, |u| {
+    let (text, end) = collect_side_call_text(provider, context, None, |u| {
         *usage = Some(u);
         std::future::ready(())
     })

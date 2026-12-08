@@ -142,13 +142,20 @@ Regeln:
 - Kennungen bleiben unverändert (nie gekürzt oder umgeschrieben). Ein
   Aktivitätshinweis mit leerer, zu langer oder von der Redaktion veränderter
   Kennung wird verworfen.
-- Eine unbrauchbare Rückfrage (leere oder doppelte Kennungen, keine oder mehr
-  als acht Antworten) wird nicht angezeigt und als abgebrochen beantwortet.
+- Für die Kennung einer Rückfrage und die ihrer Antworten gilt dieselbe Regel
+  wie für die eines Aktivitätshinweises: leer, zu lang, mit Steuerzeichen oder
+  von der Redaktion verändert (z. B. ein enthaltenes Geheimnis) macht sie
+  unbrauchbar.
+- Eine unbrauchbare Rückfrage (unbrauchbare oder doppelte Kennungen, keine oder
+  mehr als acht Antworten) wird nicht angezeigt und als abgebrochen beantwortet.
   Verwendet eine Rückfrage die Kennung einer noch offenen erneut, wird sie
   ignoriert: die offene Rückfrage bekommt genau ein Ergebnis. Eine Antwort mit
   unbekannter Kennung wird ignoriert.
 - Nebenaufrufe (Titel, Zusammenfassung, Notiz-Vorschlag, Zweitmeinung) zeigen
-  keine Rückfragen; sie gelten als abgebrochen.
+  keine Rückfragen; sie gelten als abgebrochen. Fragt ein Nebenaufruf mit einer
+  Kennung, die im Chat noch offen ist, bekommt der Anbieter dafür kein
+  Ergebnis: die offene Rückfrage behält genau ein Ergebnis, die Antwort des
+  Nutzers.
 - **Anzeige im Chat:**
   - Ein Aktivitätshinweis ist eine kompakte Zeile mit einem Symbol je Art
     (Werkzeug, Plan, Gedanke, Hinweis), dem Titel und dem Status; der

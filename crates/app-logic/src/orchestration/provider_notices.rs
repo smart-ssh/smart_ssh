@@ -100,7 +100,7 @@ pub(super) fn handle_confirmation(
         tracing::warn!("provider confirmation ignored: request id is already open");
         return;
     }
-    if !request.is_well_formed() {
+    if !request.is_well_formed(session.redactor.as_ref()) {
         tracing::warn!("provider confirmation refused: malformed request");
         session.refuse_provider_confirmation(&request);
         return;
