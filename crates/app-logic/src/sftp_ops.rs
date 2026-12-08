@@ -38,10 +38,13 @@ pub trait DirLister: Send {
 /// after it was read would lead the next call on a path below it elsewhere.
 /// Right before each call on a path, [`InsideRoot::check`] confirms that the
 /// path still resolves to the same place below the root: by the server's
-/// link-resolving canonical path against the root's, or, where the server
-/// does not answer that or the answers differ, by `lstat` of every
-/// component below the root. One round trip between check and call stays
-/// open; path-based SFTP offers nothing to close it.
+/// link-resolving canonical path against the root's (one request), or,
+/// where the server does not answer that or the answers differ, by `lstat`
+/// of every component below the root (one request per level). Check and
+/// call are separate requests by path, so a change between them is not
+/// seen; path-based SFTP offers nothing to close that short window. The
+/// elevated channel therefore runs delete and chown on the server
+/// ([`server_side`]) and uses these checks only as its fallback.
 ///
 /// The root itself is taken as the user selected it: it was `lstat`ed as a
 /// folder right before, and replacing it needs write access above it.
@@ -123,10 +126,7 @@ impl InsideRoot {
     }
 
     fn changed(path: &str) -> SshError {
-        SshError::ChannelError(format!(
-            "{path} no longer leads to the same place inside the selected folder (a folder \
-             on its way was replaced, e.g. by a link); the operation stopped there"
-        ))
+        SshError::SftpTreeChanged(path.to_string())
     }
 }
 
@@ -542,6 +542,8 @@ pub async fn rename_replacing(
         ))
     })
 }
+
+pub mod server_side;
 
 #[cfg(test)]
 mod tests;

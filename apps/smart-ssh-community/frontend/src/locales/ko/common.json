@@ -705,6 +705,7 @@
     "CHAT_SESSION_NOT_FOUND": "저장된 이 채팅이 더 이상 없습니다. 다시 시도를 선택하면 재개하지 않고 일반적으로 연결합니다.",
     "SESSION_NOT_FOUND": "이 세션은 더 이상 열려 있지 않습니다. 서버 목록에서 다시 여세요.",
     "SSH_SFTP_ALREADY_EXISTS": "이 이름의 파일 또는 폴더가 이미 있습니다",
+    "SSH_SFTP_TREE_CHANGED": "작업 중에 폴더가 변경되었습니다(안의 폴더가 교체됨). 작업이 그 지점에서 중지되었습니다",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "이 기기에서 키 파일을 찾을 수 없습니다",
     "SSH_NO_COMMON_ALGORITHM": "서버와 공통된 SSH 알고리즘이 없습니다. 서버의 SSH 소프트웨어가 너무 오래되었거나 제한이 너무 엄격합니다. 업데이트하거나 최신 알고리즘을 활성화하세요."
   },
@@ -1131,6 +1132,7 @@
     "transferDelete": "{{name}} 삭제 중",
     "transferChmod": "{{name}} 권한 변경 중",
     "entriesProgress": "{{total}}개 중 {{done}}개 항목",
+    "onServerRunning": "서버에서 실행 중…",
     "entriesChanged": "변경된 항목: {{count}}",
     "transferRemaining": "{{time}} 남음",
     "loading": "불러오는 중…",

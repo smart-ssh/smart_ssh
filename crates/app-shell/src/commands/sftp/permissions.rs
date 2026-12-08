@@ -1,6 +1,9 @@
 use super::*;
 
+use app_logic::sftp_ops::server_side::ServerSideOp;
 pub(super) use app_logic::sftp_ops::{chmod_recursive, chown_recursive, resolve_chown_ids};
+
+use super::server_side::run_on_server;
 
 /// Spec 0054, Teil 3: chmod. `recursive` gilt nur für Ordner (bei einer
 /// Datei ignoriert der Aufrufer das Frontend-seitig ohnehin, s. dortiger
@@ -172,6 +175,17 @@ pub(super) async fn chown_impl_reporting(
     let (uid, gid) = resolve_chown_ids(&mut sftp, owner, group).await?;
     let op = channel.register_op(Uuid::new_v4(), OpKind::Chown, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Chown, op.handle(), path);
+    // Spec 0054, part 3: elevated, a recursive chown runs on the server in
+    // one command (it reports no count: `0`); the checked steps below only
+    // run when that is not possible.
+    if let (Some(audit), true) = (&elevated_user, recursive) {
+        let on_server = run_on_server(session, audit, ServerSideOp::Chown { uid, gid }, path);
+        if rows.on_server(on_server).await {
+            rows.finish(Ok(true));
+            audit_elevated_change(Some(audit), "chown", path, true);
+            return Ok(0);
+        }
+    }
     let result = rows
         .run(chown_recursive(
             &mut sftp,

@@ -843,11 +843,11 @@ impl SftpSession for CountingSftp {
     }
 }
 
-struct NoTransport;
+struct NoTransport; // Spec 0054, part 3: exec fails, elevated delete/chown use SFTP.
 #[async_trait]
 impl SshTransport for NoTransport {
     async fn execute(&mut self, _command: &str) -> Result<CommandOutput, SshError> {
-        unreachable!("diese Tests führen kein Kommando aus")
+        Err(SshError::ChannelError("no exec in these tests".into()))
     }
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         unreachable!()

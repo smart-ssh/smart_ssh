@@ -707,6 +707,7 @@
     "CHAT_SESSION_NOT_FOUND": "Denne gemte chat findes ikke længere. Vælg Prøv igen for at forbinde normalt uden at genoptage den.",
     "SESSION_NOT_FOUND": "Denne session er ikke længere åben. Åbn den igen fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navn findes allerede",
+    "SSH_SFTP_TREE_CHANGED": "Mappen ændrede sig, mens handlingen kørte (en mappe i den blev erstattet); den stoppede der",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøglefilen blev ikke fundet på denne enhed",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er fælles med serveren. Dens SSH-software er for gammel eller for streng. Opdater den, eller aktiver moderne algoritmer."
   },
@@ -1139,6 +1140,7 @@
     "transferDelete": "Sletter {{name}}",
     "transferChmod": "Ændrer rettigheder for {{name}}",
     "entriesProgress": "{{done}} af {{total}} poster",
+    "onServerRunning": "Kører på serveren…",
     "entriesChanged": "Ændrede poster: {{count}}",
     "transferRemaining": "{{time}} tilbage",
     "loading": "Indlæser…",

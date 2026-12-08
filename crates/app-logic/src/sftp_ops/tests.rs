@@ -793,7 +793,11 @@ async fn test_delete_recursive_stops_when_a_folder_becomes_a_link_meanwhile() {
         let mut sftp = swap_tree(real_path);
         let op = swap_after_reading(&sftp, "/t/sub");
         let err = delete_recursive(&mut sftp, "/t", &op).await.unwrap_err();
-        assert!(err.to_string().contains("/t/sub"), "{err}");
+        assert!(
+            matches!(&err, SshError::SftpTreeChanged(p) if p.starts_with("/t/sub")),
+            "{err}"
+        );
+        assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED");
         let log = sftp.log();
         assert!(!touches_outside(&log), "real_path {real_path}: {log:?}");
         assert!(sftp.nodes.lock().unwrap().contains_key("/outside/f"));
@@ -975,6 +979,62 @@ async fn test_a_folder_replaced_further_up_stops_the_changes() {
             .unwrap_err();
         assert!(
             sftp.log().is_empty(),
+            "real_path {real_path}: {:?}",
+            sftp.log()
+        );
+    }
+}
+
+/// A folder replaced by a link to another folder of the same tree stops the
+/// changes as well: through the link they would reach the other folder a
+/// second time, with the mode or owner meant for this one.
+#[tokio::test]
+async fn test_a_folder_swapped_for_a_link_inside_the_tree_stops_the_changes() {
+    for real_path in [false, true] {
+        let tree = || {
+            let sftp = TreeSftp::default()
+                .dir("/t")
+                .dir("/t/sub")
+                .file("/t/sub/f")
+                .dir("/t/keep")
+                .file("/t/keep/f");
+            sftp.real_path.store(real_path, Ordering::SeqCst);
+            sftp
+        };
+        let swap = |sftp: &TreeSftp| {
+            let op = Progress::default();
+            let tree = sftp.clone();
+            *op.on_total.lock().unwrap() =
+                Some(Box::new(move || tree.swap_for_link("/t/sub", "/t/keep")));
+            op
+        };
+        let through_link = |log: &[String]| {
+            log.iter()
+                .filter(|c| c.starts_with("set_") && c.contains("/t/keep/f"))
+                .count()
+                > 1
+        };
+
+        let mut sftp = tree();
+        let op = swap(&sftp);
+        let err = chmod_recursive(&mut sftp, "/t", 0o700, true, false, &op)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
+        assert!(
+            !through_link(&sftp.log()),
+            "real_path {real_path}: {:?}",
+            sftp.log()
+        );
+
+        let mut sftp = tree();
+        let op = swap(&sftp);
+        let err = chown_recursive(&mut sftp, "/t", Some(0), None, true, &op)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
+        assert!(
+            !through_link(&sftp.log()),
             "real_path {real_path}: {:?}",
             sftp.log()
         );

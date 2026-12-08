@@ -581,12 +581,15 @@ Risks we know about and accept, with the reason.
   ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).** Recursive delete,
   chmod and chown re-check before every listing and change that the path
   still leads to the same place below the chosen folder and that no folder
-  on the way has become a link; otherwise they stop. This narrows the window
-  but cannot close it: SFTP v3 has no operation that checks and acts in one
-  step, so a change in the round trip between check and action is not seen.
-  Accepted because only someone who can already write inside the tree can
-  use it; mitigation: do not run recursive actions, especially elevated
-  ones, on folders that other users can write to.
+  on the way has become a link; otherwise they stop. Check and action are
+  separate requests, so a short window remains. With elevated rights,
+  recursive delete and chown run on the server as one sudo command (`rm
+  -rf`, `chown -R -P -h`) that does not follow links, which removes the
+  window there; recursive chmod and the fallback when the command is not
+  allowed keep the per-step checks. Accepted because only someone who can
+  already write inside the tree can use it; mitigation: do not run
+  recursive actions, especially elevated chmod, on folders that other users
+  can write to.
 - **Plaintext outside the database.** `settings.json`, `host_keys.json`,
   edit copies and exports are not encrypted (section 3).
 - **Unlocked app, compromised OS account.** While Smart SSH is running and

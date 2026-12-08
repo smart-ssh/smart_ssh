@@ -705,6 +705,7 @@
     "CHAT_SESSION_NOT_FOUND": "这个已保存的聊天已不存在。选择“重试”即可正常连接，而不恢复它。",
     "SESSION_NOT_FOUND": "此会话已不再打开。请从服务器列表重新打开。",
     "SSH_SFTP_ALREADY_EXISTS": "已存在同名的文件或文件夹",
+    "SSH_SFTP_TREE_CHANGED": "操作进行时文件夹发生了变化（其中的一个文件夹被替换）；操作已在该处停止",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "此设备上找不到密钥文件",
     "SSH_NO_COMMON_ALGORITHM": "与服务器没有共同的 SSH 算法。其 SSH 软件过旧或限制过严。请更新，或启用现代算法。"
   },
@@ -1131,6 +1132,7 @@
     "transferDelete": "正在删除 {{name}}",
     "transferChmod": "正在更改 {{name}} 的权限",
     "entriesProgress": "{{done}} / {{total}} 项",
+    "onServerRunning": "正在服务器上运行…",
     "entriesChanged": "已更改的项目：{{count}}",
     "transferRemaining": "剩余 {{time}}",
     "loading": "正在加载…",

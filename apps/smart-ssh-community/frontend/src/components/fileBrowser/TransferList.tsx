@@ -5,6 +5,7 @@ import { sftpCancelTransfer } from "../../api/api";
 import { formatBytes } from "../../lib/format";
 import { formatDuration, formatSpeed } from "../../lib/transferRate";
 import { Button, Icon } from "../ui";
+import { Spinner } from "../ui/Spinner";
 import type { Transfer } from "./shared";
 import { StatusSquare, type StatusTone } from "../ui/StatusSquare";
 
@@ -146,6 +147,8 @@ export function TransferList({ transfers, sessionId, onDismiss }: TransferListPr
         }
         const countKind =
           transfer.kind === "delete" || transfer.kind === "chmod" || transfer.kind === "chown";
+        // Spec 0054, part 3: one command on the server — no counts, no cancel.
+        const onServer = countKind && transfer.entries?.onServer === true;
         const bar = countKind
           ? transfer.entries?.total != null && transfer.entries.total > 0
             ? { value: transfer.entries.done, max: transfer.entries.total }
@@ -180,25 +183,32 @@ export function TransferList({ transfers, sessionId, onDismiss }: TransferListPr
               </>
             }
             action={
-              <Button
-                size="sm"
-                variant="ghost"
-                iconOnly
-                onClick={() =>
-                  sftpCancelTransfer(sessionId, transfer.id).catch((err) =>
-                    console.warn("Konnte Transfer nicht abbrechen:", err),
-                  )
-                }
-                aria-label={t("fileBrowser.transferCancel")}
-                title={t("fileBrowser.transferCancel")}
-              >
-                <Icon name="x" />
-              </Button>
+              onServer ? null : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  iconOnly
+                  onClick={() =>
+                    sftpCancelTransfer(sessionId, transfer.id).catch((err) =>
+                      console.warn("Konnte Transfer nicht abbrechen:", err),
+                    )
+                  }
+                  aria-label={t("fileBrowser.transferCancel")}
+                  title={t("fileBrowser.transferCancel")}
+                >
+                  <Icon name="x" />
+                </Button>
+              )
             }
           >
-            {bar && <ProgressBar label={transfer.fileName} value={bar.value} max={bar.max} />}
+            {bar && !onServer && <ProgressBar label={transfer.fileName} value={bar.value} max={bar.max} />}
             <div className="flex flex-wrap justify-between gap-x-3 font-mono tabular-nums text-fg-subtle">
-              {countKind ? (
+              {onServer ? (
+                <span role="status" className="flex items-center gap-1.5 font-sans">
+                  <Spinner className="h-3 w-3" />
+                  {t("fileBrowser.onServerRunning")}
+                </span>
+              ) : countKind ? (
                 <span>
                   {transfer.entries?.total != null
                     ? t("fileBrowser.entriesProgress", {

@@ -707,6 +707,7 @@
     "CHAT_SESSION_NOT_FOUND": "Den här sparade chatten finns inte längre. Välj Försök igen för att ansluta som vanligt utan att återuppta den.",
     "SESSION_NOT_FOUND": "Den här sessionen är inte längre öppen. Öppna den igen från serverlistan.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mapp med det här namnet finns redan",
+    "SSH_SFTP_TREE_CHANGED": "Mappen ändrades medan åtgärden pågick (en mapp i den ersattes); den stoppade där",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nyckelfilen hittades inte på den här enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritm är gemensam med servern. Dess SSH-programvara är för gammal eller för sträng. Uppdatera den eller aktivera moderna algoritmer."
   },
@@ -1139,6 +1140,7 @@
     "transferDelete": "Tar bort {{name}}",
     "transferChmod": "Ändrar behörigheter för {{name}}",
     "entriesProgress": "{{done}} av {{total}} poster",
+    "onServerRunning": "Körs på servern…",
     "entriesChanged": "Ändrade poster: {{count}}",
     "transferRemaining": "{{time}} kvar",
     "loading": "Laddar…",

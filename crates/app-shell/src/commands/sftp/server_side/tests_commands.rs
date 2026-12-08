@@ -1,0 +1,197 @@
+//! Spec 0054, part 3: recursive delete/chown on the elevated channel run on
+//! the server; when that fails, the checked SFTP steps take over.
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use ssh_manager_core::ssh::mock::MockSftpSession;
+use ssh_manager_core::ssh::{CommandOutput, InteractiveShell, PtySize, SshTransport};
+
+use super::*;
+use crate::elevated_sftp::ElevatedSftp;
+
+/// Records each exec command and its stdin; answers with `exit_code`.
+#[derive(Clone)]
+struct Exec {
+    seen: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+    exit_code: i32,
+    /// How long the command runs.
+    takes: std::time::Duration,
+}
+
+#[async_trait]
+impl SshTransport for Exec {
+    async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
+        self.execute_with_stdin(command, b"").await
+    }
+    async fn execute_with_stdin(
+        &mut self,
+        command: &str,
+        stdin: &[u8],
+    ) -> Result<CommandOutput, SshError> {
+        self.seen
+            .lock()
+            .unwrap()
+            .push((command.to_string(), stdin.to_vec()));
+        tokio::time::sleep(self.takes).await;
+        Ok(CommandOutput {
+            stdout: Vec::new(),
+            stderr: b"sudo: a password is required".to_vec(),
+            exit_code: Some(self.exit_code),
+            truncated: false,
+        })
+    }
+    async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+        unreachable!()
+    }
+    async fn disconnect(&mut self) -> Result<(), SshError> {
+        Ok(())
+    }
+}
+
+struct Fixture {
+    session: Session,
+    registry: ElevatedSftpRegistry,
+    session_id: SessionId,
+    exec: Exec,
+    elevated: MockSftpSession,
+}
+
+fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
+    let exec = Exec {
+        seen: Arc::default(),
+        exit_code,
+        takes: std::time::Duration::ZERO,
+    };
+    let mut session = app_logic::test_support::session_with_transport(Box::new(exec.clone()));
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
+    let elevated = MockSftpSession::new().with_file("/t", "x");
+    let registry = ElevatedSftpRegistry::default();
+    let session_id = SessionId::new_v4();
+    registry.insert_for_tests(
+        session_id,
+        ElevatedSftp {
+            target_user: "root".to_string(),
+            sudo_auth,
+            server_logging: false,
+            sftp: Box::new(elevated.clone()),
+        },
+    );
+    Fixture {
+        session,
+        registry,
+        session_id,
+        exec,
+        elevated,
+    }
+}
+
+impl Fixture {
+    fn channel(&self) -> BrowserChannel {
+        BrowserChannel::for_tests(&self.registry, self.session_id, Some("root".to_string()))
+    }
+    fn commands(&self) -> Vec<(String, Vec<u8>)> {
+        self.exec.seen.lock().unwrap().clone()
+    }
+}
+
+#[tokio::test]
+async fn test_elevated_delete_and_chown_run_as_one_command_on_the_server() {
+    let f = fixture(0, SudoAuth::Nopasswd);
+    delete_impl(&f.session, &f.channel(), "/t").await.unwrap();
+    let count = chown_impl(&f.session, &f.channel(), "/t", Some("0"), Some("5"), true)
+        .await
+        .unwrap();
+    assert_eq!(count, 0, "no count from the server");
+    let commands: Vec<String> = f.commands().into_iter().map(|(c, _)| c).collect();
+    assert_eq!(commands.len(), 2, "{commands:?}");
+    assert!(
+        commands[0].contains("sudo -n -u root -- rm -rf --"),
+        "{}",
+        commands[0]
+    );
+    assert!(
+        commands[1].contains("chown -R -P -h -- 0:5"),
+        "{}",
+        commands[1]
+    );
+    assert!(f.elevated.file_content("/t").is_some(), "SFTP untouched");
+    assert!(
+        !f.elevated
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("remove") || c.starts_with("set_")),
+        "{:?}",
+        f.elevated.calls()
+    );
+}
+
+#[tokio::test]
+async fn test_password_channel_passes_the_stored_password_on_stdin() {
+    let f = fixture(0, SudoAuth::Password);
+    delete_impl(&f.session, &f.channel(), "/t").await.unwrap();
+    let (command, stdin) = f.commands().remove(0);
+    assert!(command.contains("sudo -S -k -p"), "{command}");
+    assert_eq!(stdin, b"pw\n");
+}
+
+#[tokio::test]
+async fn test_a_failing_server_command_falls_back_to_the_checked_steps() {
+    let f = fixture(1, SudoAuth::Nopasswd);
+    delete_impl(&f.session, &f.channel(), "/t").await.unwrap();
+    assert_eq!(f.commands().len(), 1);
+    assert!(f.elevated.file_content("/t").is_none(), "deleted over SFTP");
+}
+
+#[tokio::test]
+async fn test_normal_channel_never_runs_a_server_command() {
+    let f = fixture(0, SudoAuth::Nopasswd);
+    f.session
+        .set_sftp_for_tests(Box::new(MockSftpSession::new().with_file("/t", "x")))
+        .await;
+    let normal = BrowserChannel::for_tests(&f.registry, f.session_id, None);
+    delete_impl(&f.session, &normal, "/t").await.unwrap();
+    assert!(f.commands().is_empty());
+}
+
+fn entries_events(emitter: &app_logic::events::TestEmitter) -> Vec<serde_json::Value> {
+    emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(_, p)| p.get("entries").filter(|e| !e.is_null()).cloned())
+        .collect()
+}
+
+/// A command that takes a while gets a row that says it runs on the server
+/// (no counts); a quick one gets no row at all.
+#[tokio::test(start_paused = true)]
+async fn test_a_long_server_command_shows_a_running_row_a_quick_one_none() {
+    for (secs, row) in [(0, false), (5, true)] {
+        let mut f = fixture(0, SudoAuth::Nopasswd);
+        f.exec.takes = std::time::Duration::from_secs(secs);
+        f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
+        let emitter = app_logic::events::TestEmitter::default();
+        delete_impl_reporting(
+            Some((&emitter, f.session_id)),
+            &f.session,
+            &f.channel(),
+            "/t",
+        )
+        .await
+        .unwrap();
+        let entries = entries_events(&emitter);
+        if row {
+            assert_eq!(
+                entries,
+                vec![serde_json::json!({"done": 0, "total": null, "onServer": true})]
+            );
+            assert!(
+                emitter.events.lock().unwrap().len() >= 3,
+                "started, running, finished"
+            );
+        } else {
+            assert!(emitter.events.lock().unwrap().is_empty(), "no row");
+        }
+    }
+}

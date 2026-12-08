@@ -1358,6 +1358,8 @@ pub fn emit_sftp_entries_finished(
 pub struct SftpEntriesProgress {
     pub done: u64,
     pub total: Option<u64>,
+    /// Spec 0054, part 3: runs on the server as one command (no counts).
+    pub on_server: bool,
 }
 
 /// Issue #658: throttled progress of a recursive delete/chmod.

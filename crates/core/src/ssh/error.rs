@@ -132,6 +132,11 @@ pub enum SshError {
     /// Oberfläche „Name existiert bereits" zeigen kann, ohne den Text zu
     /// lesen.
     SftpAlreadyExists(String),
+    /// Spec 0054, part 3: a recursive delete/chmod/chown stopped because a
+    /// path in the selected folder no longer leads to the same place (a
+    /// folder on its way was replaced, e.g. by a link). Own variant so the
+    /// file browser can say so instead of showing a generic channel error.
+    SftpTreeChanged(String),
     /// Spec 0098, A4: Das Lesen eines Secrets aus dem [`CredentialStore`]
     /// ist mit [`crate::profiles::CredentialError::Backend`] gescheitert —
     /// der Secret-Speicher hat nicht geantwortet oder abgelehnt. Eigene
@@ -200,6 +205,10 @@ impl fmt::Display for SshError {
             }
             SshError::SftpPermissionDenied(msg) => write!(f, "Zugriff verweigert: {msg}"),
             SshError::SftpAlreadyExists(msg) => write!(f, "Name existiert bereits: {msg}"),
+            SshError::SftpTreeChanged(path) => write!(
+                f,
+                "{path} führt nicht mehr an dieselbe Stelle im gewählten Ordner; die Aktion hat dort angehalten"
+            ),
             SshError::ConnectionRefused(msg) => write!(f, "Verbindung abgelehnt: {msg}"),
             SshError::HostNotFound(msg) => write!(f, "Host nicht gefunden: {msg}"),
             SshError::HostUnreachable(msg) => write!(f, "Host nicht erreichbar: {msg}"),
@@ -272,6 +281,7 @@ impl SshError {
         "SSH_CREDENTIAL_RESOLUTION_FAILED",
         "SSH_SFTP_PERMISSION_DENIED",
         "SSH_SFTP_ALREADY_EXISTS",
+        "SSH_SFTP_TREE_CHANGED",
         "SSH_CONNECTION_REFUSED",
         "SSH_HOST_NOT_FOUND",
         "SSH_HOST_UNREACHABLE",
@@ -300,6 +310,7 @@ impl SshError {
             SshError::CredentialResolutionFailed(_) => "SSH_CREDENTIAL_RESOLUTION_FAILED",
             SshError::SftpPermissionDenied(_) => "SSH_SFTP_PERMISSION_DENIED",
             SshError::SftpAlreadyExists(_) => "SSH_SFTP_ALREADY_EXISTS",
+            SshError::SftpTreeChanged(_) => "SSH_SFTP_TREE_CHANGED",
             SshError::ConnectionRefused(_) => "SSH_CONNECTION_REFUSED",
             SshError::HostNotFound(_) => "SSH_HOST_NOT_FOUND",
             SshError::HostUnreachable(_) => "SSH_HOST_UNREACHABLE",
@@ -401,6 +412,7 @@ mod code_tests {
             SshError::JumpHostCycle,
             SshError::CredentialResolutionFailed("x".to_string()),
             SshError::SftpPermissionDenied("x".to_string()),
+            SshError::SftpTreeChanged("x".to_string()),
             SshError::ConnectionRefused("x".to_string()),
             SshError::HostNotFound("x".to_string()),
             SshError::HostUnreachable("x".to_string()),

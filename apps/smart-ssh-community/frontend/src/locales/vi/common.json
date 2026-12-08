@@ -705,6 +705,7 @@
     "CHAT_SESSION_NOT_FOUND": "Cuộc trò chuyện đã lưu này không còn tồn tại. Chọn Thử lại để kết nối bình thường mà không tiếp tục nó.",
     "SESSION_NOT_FOUND": "Phiên này không còn mở nữa. Hãy mở lại từ danh sách máy chủ.",
     "SSH_SFTP_ALREADY_EXISTS": "Đã có tệp hoặc thư mục với tên này",
+    "SSH_SFTP_TREE_CHANGED": "Thư mục đã thay đổi trong khi thao tác chạy (một thư mục bên trong bị thay thế); thao tác đã dừng tại đó",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
     "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại."
   },
@@ -1131,6 +1132,7 @@
     "transferDelete": "Đang xóa {{name}}",
     "transferChmod": "Đang đổi quyền của {{name}}",
     "entriesProgress": "{{done}} / {{total}} mục",
+    "onServerRunning": "Đang chạy trên máy chủ…",
     "entriesChanged": "Số mục đã đổi: {{count}}",
     "transferRemaining": "còn {{time}}",
     "loading": "Đang tải…",

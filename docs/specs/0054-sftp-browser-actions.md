@@ -165,14 +165,26 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   laufen. Vor jedem Auflisten und jeder Änderung prüft die App, dass der Pfad
   noch an dieselbe Stelle unterhalb des gewählten Ordners führt und keiner der
   Ordner auf dem Weg (bei chmod/chown auch der Eintrag selbst) inzwischen ein
-  Link ist. Ist das nicht mehr so, bricht die Aktion an dieser Stelle mit
-  einer Meldung ab, die den Pfad nennt; schon Gelöschtes bzw. Geändertes
-  bleibt. Das gilt im normalen und im erhöhten Modus. Die Prüfung engt das
-  Fenster ein, schließt es aber nicht: Zwischen Prüfung und Auflisten bzw.
-  Änderung liegt je ein Round-Trip, und SFTP v3 kennt keine Operation, die
-  beides ohne Folgen von Links in einem Schritt erledigt. Wer in genau dieser
-  Zeit einen Ordner im Baum austauscht, kann die Aktion noch einen Schritt
-  weit außerhalb wirken lassen (Threat Model, Abschnitt 6).
+  Link ist (eine Anfrage nach dem kanonischen Pfad, sonst ein `lstat` je
+  Ebene). Ist das nicht mehr so, bricht die Aktion an dieser Stelle mit
+  einer Meldung ab, die den Pfad nennt (Fehlercode `SSH_SFTP_TREE_CHANGED`);
+  schon Gelöschtes bzw. Geändertes bleibt. Die Prüfung engt das Fenster ein,
+  schließt es aber nicht: Prüfung und Aktion sind getrennte Anfragen, es
+  bleibt ein kurzes Restfenster (Threat Model, Abschnitt 6). Kosten: je
+  Eintrag eine zusätzliche Anfrage, ohne die Erweiterung eine je Ebene.
+- **Im erhöhten Modus auf dem Server:** Rekursives Löschen und rekursives
+  chown laufen dort als ein einziger sudo-Befehl (`rm -rf -- <Pfad>` bzw.
+  `chown -R -P -h -- <Besitzer> <Pfad>`, unter `/bin/sh -c`, Pfad passend
+  gequotet). Diese Werkzeuge gehen den Baum über offene Ordner durch und
+  folgen keinem Link, das Restfenster entfällt. Die Zeile zeigt dann, dass
+  die Aktion auf dem Server läuft (Spinner und „Läuft auf dem Server…“,
+  ohne Zähler und ohne Abbrechen; kurze Aktionen zeigen keine Zeile), und
+  verschwindet bei Erfolg, Fehler und Rückfall. Lässt sudo das Werkzeug
+  nicht zu, fehlt es oder scheitert es, läuft die Aktion mit den geprüften
+  Einzelschritten weiter. Rekursives chmod bleibt bei den Einzelschritten,
+  weil es Ordnern und Dateien unterschiedliche Rechte gibt, die ein
+  einzelnes `chmod -R` nicht abbildet. Der Bestätigungsdialog ist
+  unverändert. Im normalen Modus bleibt es bei den geprüften Einzelschritten.
 - **Fortschritt und Abbruch bei Ordnern:** Das rekursive Löschen eines Ordners
   und das rekursive Ändern von Rechten erscheinen als Zeile in derselben Liste
   wie die Übertragungen („Löschen: /tmp/gross“ bzw. „Rechte ändern: …“) mit

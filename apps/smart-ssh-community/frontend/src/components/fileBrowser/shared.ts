@@ -71,7 +71,7 @@ export interface Transfer {
    * (elevated rights ended). */
   stopped?: "cancelled" | "stopped";
   /** Issue #658: recursive delete/chmod — entries done / total (`null` while counting). */
-  entries?: { done: number; total: number | null };
+  entries?: { done: number; total: number | null; onServer?: boolean };
   /** Issue #658: entries changed when the row ended (cancelled / stopped / failed). */
   entriesDone?: number;
   /** Issue #622: a stopped upload left this incomplete remote file behind. */

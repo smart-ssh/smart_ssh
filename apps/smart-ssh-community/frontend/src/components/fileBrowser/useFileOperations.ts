@@ -317,7 +317,8 @@ export function useFileOperations(
     close();
     sftpChown(sessionId, target.path, owner, group, recursive, channelUser)
       .then((count) => {
-        if (recursive && isRealDir(target)) {
+        // Spec 0054, part 3: run on the server (elevated), there is no count.
+        if (recursive && isRealDir(target) && count > 0) {
           notifyOk("fileToasts.chownRecursive", { name: target.name, count });
         } else {
           notifyOk("fileToasts.chownDone", { name: target.name });

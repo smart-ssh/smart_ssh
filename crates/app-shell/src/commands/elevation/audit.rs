@@ -2,8 +2,8 @@
 
 /// Who a change was made as and how sudo authenticated (never the password).
 pub(crate) struct ElevatedAudit {
-    pub(super) user: String,
-    pub(super) sudo_auth: crate::elevated_sftp::SudoAuth,
+    pub(crate) user: String,
+    pub(crate) sudo_auth: crate::elevated_sftp::SudoAuth,
     /// Issue #1192: `sftp-server` logs to the server's auth log.
     pub(super) server_logging: bool,
 }

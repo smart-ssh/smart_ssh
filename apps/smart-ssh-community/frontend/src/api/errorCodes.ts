@@ -70,6 +70,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_SFTP_PERMISSION_DENIED",
   // Issue #570: name already exists in the file browser.
   "SSH_SFTP_ALREADY_EXISTS",
+  // Spec 0054, part 3: a recursive action stopped because the tree changed.
+  "SSH_SFTP_TREE_CHANGED",
   // Spec 0069, Teil A3:
   "SSH_CONNECTION_REFUSED",
   "SSH_HOST_NOT_FOUND",

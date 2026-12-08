@@ -311,7 +311,8 @@ Retina-Skalierung ein Ablegen über dem Dateibrowser nicht beim Chat landet.
   - **Rekursive Operationen** (Löschen, chmod/chown rekursiv, Ordner-Download-Baum) folgen einem Link nie in den Zielordner;
     Löschen entfernt nur den Link. Wird ein Ordner im Baum erst während
     eines rekursiven Löschens, chmod oder chown durch einen Link ersetzt,
-    bricht die Aktion ab, statt dem Link zu folgen (Spec 0054, Teil 3).
+    bricht die Aktion ab, statt dem Link zu folgen; im erhöhten Modus laufen
+    Löschen und chown dort als ein Befehl auf dem Server (Spec 0054, Teil 3).
     Ob ein Schreibvorgang das Ziel oder den
     Link ersetzt, ist nicht festgelegt und hängt vom Server ab; das betrifft
     etwa Pfade unter `sites-enabled`.

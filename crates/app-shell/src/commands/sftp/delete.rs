@@ -1,6 +1,9 @@
 use super::*;
 
+use app_logic::sftp_ops::server_side::ServerSideOp;
 pub(super) use app_logic::sftp_ops::{delete_recursive, walk_dirs_and_count_files};
+
+use super::server_side::run_on_server;
 
 /// Issue #658: the row of a recursive delete/chmod. A ticker reads the
 /// operation's entry counters (monotonic, only ever increasing) and emits
@@ -51,7 +54,55 @@ impl<'a> EntryRows<'a> {
             emitter,
             session_id,
             self.op.id(),
-            SftpEntriesProgress { done, total },
+            SftpEntriesProgress {
+                done,
+                total,
+                on_server: false,
+            },
+        );
+    }
+
+    /// Spec 0054, part 3: runs `work`, one command on the server. Once it
+    /// takes longer than one progress interval (a single file or a small
+    /// tree never gets a row), the row shows that it runs, without counts
+    /// and without cancel. The checked SFTP steps that may follow as
+    /// fallback switch the row back to counts.
+    pub(super) async fn on_server<T>(&mut self, work: impl std::future::Future<Output = T>) -> T {
+        if self.sink.is_none() {
+            return work.await;
+        }
+        tokio::pin!(work);
+        tokio::select! {
+            r = &mut work => return r,
+            () = tokio::time::sleep(crate::file_ops::PROGRESS_MIN_INTERVAL) => self.show_on_server(),
+        }
+        work.await
+    }
+
+    fn show_on_server(&mut self) {
+        let Some((emitter, session_id)) = self.sink else {
+            return;
+        };
+        if !self.started {
+            self.started = true;
+            emit_sftp_transfer_started(
+                emitter,
+                session_id,
+                self.op.id(),
+                self.kind,
+                self.path.clone(),
+                None,
+            );
+        }
+        emit_sftp_entries_progress(
+            emitter,
+            session_id,
+            self.op.id(),
+            SftpEntriesProgress {
+                done: 0,
+                total: None,
+                on_server: true,
+            },
         );
     }
 
@@ -202,6 +253,16 @@ pub(super) async fn delete_impl_reporting(
     // Issue #622: als laufende Operation eingetragen (Bestätigungsdialog).
     let op = channel.register_op(Uuid::new_v4(), OpKind::Delete, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Delete, op.handle(), path);
+    // Spec 0054, part 3: elevated, the entry is deleted on the server in one
+    // command; the checked steps below only run when that is not possible.
+    if let Some(audit) = &elevated_user {
+        let on_server = run_on_server(session, audit, ServerSideOp::Delete, path);
+        if rows.on_server(on_server).await {
+            rows.finish(Ok(true));
+            audit_elevated_change(Some(audit), "delete", path, true);
+            return Ok(());
+        }
+    }
     let result = rows
         .run(delete_recursive(&mut sftp, path, op.handle()))
         .await;
