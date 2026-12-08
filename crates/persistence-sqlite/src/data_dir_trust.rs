@@ -13,6 +13,9 @@
 
 use std::path::Path;
 
+#[cfg(unix)]
+mod acl;
+
 /// Result of a successful data directory check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct DirTrust {
@@ -171,7 +174,9 @@ pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<std::path::Path
     Ok(resolved)
 }
 
-/// Applies [`ancestor_verdict`] to one directory on the chain of `what`.
+/// Applies [`ancestor_verdict`] to one directory on the chain of `what`; on
+/// Linux it also refuses a write entry in the directory's ACL (not for sticky
+/// directories, which are accepted by mode).
 #[cfg(unix)]
 fn check_ancestor_dir(dir: &Path, what: &str) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
@@ -181,6 +186,7 @@ fn check_ancestor_dir(dir: &Path, what: &str) -> Result<(), String> {
             dir.display()
         )
     })?;
+    let described = format!("the parent directory {} of {what}", dir.display());
     ancestor_verdict(
         meta.uid(),
         meta.gid(),
@@ -188,7 +194,12 @@ fn check_ancestor_dir(dir: &Path, what: &str) -> Result<(), String> {
         current_uid(),
         platform_admin_gids(),
     )
-    .map_err(|why| format!("the parent directory {} of {what} {why}", dir.display()))
+    .map_err(|why| format!("{described} {why}"))?;
+    // A sticky directory is accepted by mode regardless of who may write.
+    if !sticky(meta.mode()) {
+        acl::check_path_acl(dir, &described)?;
+    }
+    Ok(())
 }
 
 /// Resolves `path` component by component. Returns the resolved path and the
@@ -310,6 +321,7 @@ pub(crate) fn read_pointer_file(path: &Path) -> Result<Option<String>, String> {
             return Err(REASON_POINTER_FILE_MODIFIABLE.to_owned());
         }
         pointer_file_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)?;
+        acl::check_file_acl(&file, "the pointer file")?;
     }
     #[cfg(windows)]
     windows_dacl::check_opened_pointer_file(&file)?;
@@ -333,6 +345,10 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
             std::fs::symlink_metadata(&resolved).map_err(|e| format!("cannot read it: {e}"))?;
         let trust =
             data_dir_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)?;
+        acl::check_path_acl(
+            &resolved,
+            &format!("the data directory {}", resolved.display()),
+        )?;
         Ok((resolved, trust))
     }
     #[cfg(windows)]

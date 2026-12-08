@@ -15,7 +15,7 @@ use crate::confirmation_settled::emit_settled_for_rejection;
 use crate::dto::{ActionOrigin, ActionUserDecision};
 use crate::events::{
     emit_action_decision_escalated, emit_chat_action_proposed, emit_chat_action_result,
-    emit_risk_assessment_updated, ActionResultPayload, EventEmitter,
+    emit_risk_assessment_updated, ActionResultPayload, ChatActionProposedPayload, EventEmitter,
 };
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
@@ -29,7 +29,7 @@ use super::super::notes::note_target_preview_for_action;
 use super::super::pending_confirmation::{
     PendingConfirmation, ANOTHER_CONFIRMATION_PENDING_MESSAGE,
 };
-use super::super::remote_files::previous_file_content_for_action;
+use super::super::remote_files::previous_file_for_action;
 use crate::system_prompt::RequiredCapability;
 
 /// Issue #1667: the capability `action` needs and this server lacks, or
@@ -409,27 +409,26 @@ async fn announce_proposal(
     let (previous_note_content, target_name) =
         note_target_preview_for_action(action, ctx.session, ctx.profile_store).await;
     // Issue #1550: a denied action never reads the target file.
-    let (previous_file_content, previous_file_size, previous_file_too_large) =
-        if matches!(decision, Decision::Deny { .. }) {
-            (None, None, false)
-        } else {
-            previous_file_content_for_action(action, ctx.session).await
-        };
+    let previous_file = if matches!(decision, Decision::Deny { .. }) {
+        None
+    } else {
+        previous_file_for_action(action, ctx.session).await
+    };
     let payload = emit_chat_action_proposed(
         ctx.emitter,
-        ctx.session_id,
-        ctx.action_id,
-        action.clone(),
-        decision.clone(),
-        previous_note_content,
-        uses_password,
-        previous_file_content,
-        previous_file_size,
-        previous_file_too_large,
-        target_name,
-        risk_assessment,
-        ctx.origin.clone(),
-        auto_exec_rules,
+        ChatActionProposedPayload {
+            session_id: ctx.session_id,
+            action_id: ctx.action_id,
+            action: action.clone(),
+            decision: decision.clone(),
+            previous_note_content,
+            uses_stored_sudo_password: uses_password,
+            previous_file,
+            target_name,
+            risk_assessment,
+            origin: ctx.origin.clone(),
+            auto_exec_rules,
+        },
     );
     ctx.session
         .remember_proposal(ctx.action_id, payload.clone());
