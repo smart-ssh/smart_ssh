@@ -235,15 +235,39 @@ describe("provider confirmation card", () => {
     await waitFor(() => expect(document.activeElement).toBe(composer));
   });
 
-  it("focuses reject again when a failed answer reopens the card", async () => {
-    vi.mocked(answerProviderConfirmation).mockRejectedValueOnce(new Error("boom"));
+  it("focuses reject again when a failed answer reopens the card and no text field has focus", async () => {
+    let rejectAnswer: (e: Error) => void = () => {};
+    vi.mocked(answerProviderConfirmation).mockImplementationOnce(
+      () => new Promise<void>((_, rej) => (rejectAnswer = rej)),
+    );
     renderChatPanel();
+    const composer = await screen.findByRole("textbox");
     await askConfirmation();
     const reject = await screen.findByRole("button", { name: "Reject" });
     await waitFor(() => expect(reject).toHaveFocus());
     fireEvent.click(reject);
+    await waitFor(() => expect(composer).toHaveFocus());
+    composer.blur();
+    await act(async () => rejectAnswer(new Error("boom")));
     const again = await screen.findByRole("button", { name: "Reject" });
     await waitFor(() => expect(again).toHaveFocus());
+  });
+
+  it("leaves a focused text field alone when a failed answer reopens the card", async () => {
+    let rejectAnswer: (e: Error) => void = () => {};
+    vi.mocked(answerProviderConfirmation).mockImplementationOnce(
+      () => new Promise<void>((_, rej) => (rejectAnswer = rej)),
+    );
+    renderChatPanel();
+    const composer = await screen.findByRole("textbox");
+    await askConfirmation();
+    const reject = await screen.findByRole("button", { name: "Reject" });
+    await waitFor(() => expect(reject).toHaveFocus());
+    fireEvent.click(reject);
+    await waitFor(() => expect(composer).toHaveFocus());
+    await act(async () => rejectAnswer(new Error("boom")));
+    await screen.findByRole("button", { name: "Reject" });
+    expect(composer).toHaveFocus();
   });
 
   it("a card without a reject option focuses nothing", async () => {
