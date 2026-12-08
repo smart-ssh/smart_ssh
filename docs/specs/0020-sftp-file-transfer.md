@@ -147,6 +147,13 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
 
+Die Sudo-Kommandos aus Punkt 3 und 4 laufen unter `/bin/sh -c`, unabhängig
+von der Login-Shell des Kontos (bash, zsh, csh/tcsh, fish …). Pfade sind so
+gequotet, dass jede dieser Shells sie gleich liest; `'`, `\` und `!` im Pfad
+stehen maskiert außerhalb der Anführungszeichen, und die Pfade folgen auf
+`--`, damit `cp`/`install` keinen als Option lesen. Ein Pfad mit Steuerzeichen
+(z. B. Zeilenumbruch) wird vor dem ersten Sudo-Kommando abgelehnt.
+
 Auch Lesen kann an Rechten scheitern. Dort wird der Fehler gemeldet, ohne
 Sudo-Eskalation; die KI kann stattdessen ein regulär geprüftes
 `sudo cat <pfad>` vorschlagen.
