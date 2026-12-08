@@ -93,6 +93,7 @@ export function Composer({
               `max-h-40` and scrolls beyond that. */}
           <textarea
             id={inputId}
+            data-chat-composer=""
             ref={inputRef}
             rows={2}
             value={draft}
