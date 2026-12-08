@@ -31,7 +31,7 @@ use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 use crate::system_prompt::{note_format, with_response_language, PromptLanguage};
 
-use super::action_exec::{emit_action_error, handle_action_proposed};
+use super::action_exec::{emit_action_error, handle_action_proposed, NoApprovalObserver};
 use super::chat_turn::{
     emit_activity, push_history, seal_for_note, seal_for_title, wait_for_ai_request_slot,
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT, SIDE_CALL_MAX_TOKENS,
@@ -1573,6 +1573,7 @@ pub async fn propose_note_from_chat_content(
             new_content,
         },
         emitter,
+        &NoApprovalObserver,
         profile_store,
         action_confirmations,
         ActionOrigin::Internal,

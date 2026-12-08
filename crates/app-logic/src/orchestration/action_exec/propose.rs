@@ -86,6 +86,7 @@ pub(crate) async fn handle_action_proposed(
     session_id: SessionId,
     mut action: AiAction,
     emitter: &dyn EventEmitter,
+    approvals: &dyn ApprovalObserver,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     origin: ActionOrigin,
@@ -99,6 +100,7 @@ pub(crate) async fn handle_action_proposed(
         session,
         session_id,
         emitter,
+        approvals,
         profile_store,
         action_confirmations,
         origin,
@@ -198,11 +200,27 @@ pub(crate) async fn handle_action_proposed(
     }
 }
 
+/// Told once when the user has really approved an action, before it runs.
+/// Not an event for the UI: the MCP backend uses it to stop its confirmation
+/// timeout (issue #1630). Called only after a user decision that is not a
+/// deny; never for a rejection, a filter block or an auto-execution.
+pub trait ApprovalObserver: Send + Sync {
+    fn action_approved(&self);
+}
+
+/// Default observer (chat flow): nobody waits for the approval.
+pub struct NoApprovalObserver;
+
+impl ApprovalObserver for NoApprovalObserver {
+    fn action_approved(&self) {}
+}
+
 /// Inputs shared by all steps of one `handle_action_proposed` run.
 pub(super) struct ProposeCtx<'a> {
     pub(super) session: &'a Session,
     pub(super) session_id: SessionId,
     pub(super) emitter: &'a dyn EventEmitter,
+    pub(super) approvals: &'a dyn ApprovalObserver,
     pub(super) profile_store: &'a dyn ProfileStore,
     pub(super) action_confirmations: &'a ConfirmationRegistry<ActionId, ActionUserDecision>,
     pub(super) origin: ActionOrigin,
@@ -727,7 +745,7 @@ async fn await_confirmation(
         user_decision,
         ActionUserDecision::Deny | ActionUserDecision::DenyReconnect
     ) {
-        ctx.emitter.action_approved();
+        ctx.approvals.action_approved();
     }
     if matches!(user_decision, ActionUserDecision::Deny) {
         ctx.earlier_rejection
@@ -763,11 +781,13 @@ async fn await_confirmation(
 /// `handle_action_proposed` selbst `pub(crate)` zu machen: die
 /// internen Parameter `round`/`origin` sollen von außerhalb dieses Moduls
 /// nicht frei wählbar sein.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(
     session: &Session,
     session_id: SessionId,
     action: AiAction,
     emitter: &dyn EventEmitter,
+    approvals: &dyn ApprovalObserver,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     client_name: Option<String>,
@@ -796,6 +816,7 @@ pub async fn handle_mcp_action_proposed(
         session_id,
         action,
         emitter,
+        approvals,
         profile_store,
         action_confirmations,
         ActionOrigin::Mcp { client_name },

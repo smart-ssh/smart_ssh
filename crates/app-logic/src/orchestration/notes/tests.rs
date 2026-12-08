@@ -2120,6 +2120,7 @@ async fn test_t11_spec_0096_note_proposal_via_mcp_is_redacted_in_event_and_revis
             new_content: NOTE_PROPOSAL_WITH_SECRET.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         Some("externer-agent".to_string()),
