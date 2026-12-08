@@ -938,8 +938,9 @@ async fn in_app_edit_copy_refuses_other_paths_and_sizes() {
     assert_eq!(std::fs::read_to_string(&inside).unwrap(), "0123456789");
 }
 
-// Spec 0054, part 4: `open_edit_copy` opens only this session's edit copy and
-// derives the type again from the name on disk.
+// Spec 0054, part 4: `open_edit_copy` opens only this session's edit copy,
+// derives the type again from the name on disk and takes the program from
+// the settings, never from the webview.
 
 #[tokio::test]
 async fn open_edit_copy_refuses_program_types_without_a_set_program() {
@@ -950,26 +951,44 @@ async fn open_edit_copy_refuses_program_types_without_a_set_program() {
     std::fs::write(&conf, "x").unwrap();
     let program = dir.join("run.jar");
     std::fs::write(&program, "x").unwrap();
-    let open = |path: &std::path::Path, with: Option<&str>| {
+    let open = |path: &std::path::Path, apps: serde_json::Value| {
         edit_copy_to_open(
             &s.sessions,
             s.edit_root(),
             s.session_id,
             path.to_str().unwrap(),
-            with,
+            &apps,
         )
     };
-    assert_eq!(open(&conf, None).unwrap(), conf.canonicalize().unwrap());
-    let err = open(&program, None).unwrap_err();
+    let none = serde_json::json!({});
+    assert_eq!(
+        open(&conf, none.clone()).unwrap(),
+        (conf.canonicalize().unwrap(), None)
+    );
+    assert_eq!(
+        open(&conf, serde_json::json!({".conf": "/usr/bin/editor"}))
+            .unwrap()
+            .1
+            .as_deref(),
+        Some("/usr/bin/editor")
+    );
+    let err = open(&program, none.clone()).unwrap_err();
     assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_TYPE"), "{err:?}");
-    assert!(open(&program, Some("  ")).is_err());
-    assert!(open(&program, Some("/usr/bin/editor")).is_ok());
+    assert!(open(&program, serde_json::json!({".jar": "  "})).is_err());
+    assert!(open(&program, serde_json::json!({".conf": "/usr/bin/editor"})).is_err());
+    assert_eq!(
+        open(&program, serde_json::json!({"JAR": "/usr/bin/editor"}))
+            .unwrap()
+            .1
+            .as_deref(),
+        Some("/usr/bin/editor")
+    );
     // A link inside the edit dir is judged by the file it leads to.
     #[cfg(unix)]
     {
         let link = dir.join("innocent.txt");
         std::os::unix::fs::symlink(&program, &link).unwrap();
-        assert!(open(&link, None).is_err());
+        assert!(open(&link, none).is_err());
     }
 }
 
@@ -985,7 +1004,7 @@ async fn open_edit_copy_refuses_paths_outside_the_edit_dir() {
         s.edit_root(),
         s.session_id,
         outside.to_str().unwrap(),
-        Some("/usr/bin/editor")
+        &serde_json::json!({".txt": "/usr/bin/editor"})
     )
     .is_err());
 }

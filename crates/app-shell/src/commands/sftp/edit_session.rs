@@ -5,10 +5,10 @@ use app_logic::error::ResultCodeExt;
 //
 // Download in ein **kontrolliertes** Temp-Verzeichnis (Spec-Wortlaut: "nicht
 // irgendwo — ein definiertes Temp-Verzeichnis der App"), das eigentliche
-// "mit lokalem Programm öffnen" läuft über `@tauri-apps/plugin-opener`s
-// bereits registrierte, produktionsreife `openPath`-Funktion direkt im
-// Frontend (kein eigener Befehl nötig — s. `capabilities/default.json`s
-// neu ergänztes `opener:allow-open-path`). Die lokale Änderungserkennung
+// "mit lokalem Programm öffnen" läuft über das Backend-Kommando
+// `open_edit_copy` (unten): es leitet den Typ selbst ab und liest das für
+// den Typ gesetzte Programm aus den Einstellungen; die Webview hat kein
+// `opener:allow-open-path`. Die lokale Änderungserkennung
 // (Datei-Watcher) läuft als Polling auf `local_file_mtime` im Frontend
 // statt über einen nativen Dateisystem-Watcher (z. B. `notify`-Crate): für
 // eine einzelne, während einer aktiven Bearbeitung beobachtete Datei ist
@@ -351,10 +351,11 @@ pub async fn write_edit_copy_text(
 }
 
 /// Spec 0054, part 4: opens this session's edit copy at `local_path` with
-/// `open_with` (the program the user set for its type) or, without one, the
-/// system's default application. The type is derived again here from the
-/// name on disk: a type the desktop would run, install or follow never
-/// goes to the default application, whatever the webview asks. The webview
+/// the program the user set for its type in the settings (read here from
+/// the settings store) or, without one, the system's default application.
+/// The webview only says which copy; it names no program. The type is
+/// derived again here from the name on disk: a type the desktop would run,
+/// install or follow never goes to the default application. The webview
 /// itself has no permission to open paths.
 #[tauri::command]
 pub async fn open_edit_copy(
@@ -362,15 +363,20 @@ pub async fn open_edit_copy(
     state: State<'_, AppState>,
     session_id: SessionId,
     local_path: String,
-    open_with: Option<String>,
 ) -> CommandResult<()> {
     use tauri_plugin_opener::OpenerExt;
-    let path = edit_copy_to_open(
+    use tauri_plugin_store::StoreExt;
+    let apps = app
+        .store(crate::settings_store::settings_store_file())
+        .ok()
+        .and_then(|store| store.get(FILE_TYPE_APPS_KEY))
+        .unwrap_or_default();
+    let (path, open_with) = edit_copy_to_open(
         &state.sessions,
         crate::edit_copies::instance_root().as_deref(),
         session_id,
         &local_path,
-        open_with.as_deref(),
+        &apps,
     )?;
     app.opener()
         .open_path(path.to_string_lossy().into_owned(), open_with)
@@ -378,20 +384,25 @@ pub async fn open_edit_copy(
     Ok(())
 }
 
-/// The canonical edit copy [`open_edit_copy`] may open, or why not.
+/// Settings key of the programs per file type (Spec 0054, part 5).
+const FILE_TYPE_APPS_KEY: &str = "fileTypeDefaultApps";
+
+/// The canonical edit copy [`open_edit_copy`] may open and the program set
+/// for its type in `apps` (`None`: the default application), or why not.
 pub(super) fn edit_copy_to_open(
     sessions: &SessionManager,
     edit_root: Option<&std::path::Path>,
     session_id: SessionId,
     local_path: &str,
-    open_with: Option<&str>,
-) -> CommandResult<std::path::PathBuf> {
+    apps: &serde_json::Value,
+) -> CommandResult<(std::path::PathBuf, Option<String>)> {
     let path = in_app_edit_copy(sessions, edit_root, session_id, local_path)?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    if open_with.is_none_or(|app| app.trim().is_empty()) {
+    let open_with = app_logic::local_open::configured_app(apps, &name);
+    if open_with.is_none() {
         if let Some(extension) = app_logic::local_open::program_type(&name) {
             return Err(CommandError::with_code(
                 format!("{extension} files only open with a program set for that type"),
@@ -399,7 +410,7 @@ pub(super) fn edit_copy_to_open(
             ));
         }
     }
-    Ok(path)
+    Ok((path, open_with))
 }
 
 /// Spec 0054, Teil 4, Punkt 6: "Watcher stoppt, wenn der Nutzer den Flow

@@ -1,11 +1,16 @@
 use super::*;
 
-const ALL: [DesktopOs; 3] = [DesktopOs::Windows, DesktopOs::MacOs, DesktopOs::Linux];
+const ALL: [DesktopOs; 4] = [
+    DesktopOs::Windows,
+    DesktopOs::MacOs,
+    DesktopOs::Linux,
+    DesktopOs::Wsl,
+];
 
 #[test]
 fn every_listed_type_is_a_program_type_on_its_system() {
     for os in ALL {
-        for ext in program_types(os) {
+        for ext in program_types(os).iter().copied().flatten() {
             assert_eq!(
                 program_type_on(os, &format!("file.{ext}")).as_deref(),
                 Some(format!(".{ext}").as_str()),
@@ -119,18 +124,82 @@ fn every_stream_part_is_checked() {
     );
 }
 
-/// Windows folds `ſ` to `S` and `ı` to `I`; an extension outside ASCII is
-/// treated as a program type there, and stays content elsewhere.
+/// Windows folds `ſ` to `S` and `ı` to `I`, macOS folds KELVIN SIGN to
+/// `k`: an extension outside ASCII is a program type on every system.
 #[test]
-fn non_ascii_extensions_are_program_types_on_windows() {
-    for name in ["run.ſcr", "x.pıf", "a.ехе", "b.bat\u{301}"] {
-        assert!(
-            program_type_on(DesktopOs::Windows, name).is_some(),
-            "{name}"
-        );
+fn non_ascii_extensions_are_program_types_everywhere() {
+    for os in ALL {
+        for name in [
+            "run.ſcr",
+            "x.pıf",
+            "a.ехе",
+            "b.bat\u{301}",
+            "x.p\u{212A}g",
+            "x.wor\u{212A}flow",
+        ] {
+            assert!(program_type_on(os, name).is_some(), "{os:?} {name}");
+        }
+        assert_eq!(program_type_on(os, "über.txt"), None, "{os:?}");
+    }
+    assert_eq!(
+        program_type_on(DesktopOs::MacOs, "x.P\u{212A}G").as_deref(),
+        Some(".p\u{212A}g")
+    );
+}
+
+/// Under WSL a file opens through the Windows shell, so both lists apply.
+#[test]
+fn wsl_applies_the_windows_and_the_linux_list() {
+    for name in ["x.lnk", "a.ps1", "s.url", "app.desktop", "x.deb", "f.{abc}"] {
+        assert!(program_type_on(DesktopOs::Wsl, name).is_some(), "{name}");
+    }
+    assert_eq!(program_type_on(DesktopOs::Linux, "a.ps1"), None);
+    assert_eq!(program_type_on(DesktopOs::Linux, "f.{abc}"), None);
+}
+
+/// Scripts Wine could run but that are everyday text on Linux stay
+/// content there.
+#[test]
+fn linux_keeps_everyday_scripts_as_content() {
+    for name in ["a.js", "b.py", "c.sh"] {
         assert_eq!(program_type_on(DesktopOs::Linux, name), None, "{name}");
     }
-    assert_eq!(program_type_on(DesktopOs::Windows, "über.txt"), None);
+}
+
+#[test]
+fn configured_app_comes_from_the_stored_settings() {
+    let apps = serde_json::json!({
+        ".conf": "/usr/bin/editor",
+        "JAR": " /opt/jar-editor ",
+        ".bat": "",
+        ".txt": 7,
+    });
+    let os = DesktopOs::Linux;
+    assert_eq!(
+        configured_app_on(os, &apps, "nginx.CONF").as_deref(),
+        Some("/usr/bin/editor")
+    );
+    assert_eq!(
+        configured_app_on(os, &apps, "run.jar").as_deref(),
+        Some("/opt/jar-editor")
+    );
+    assert_eq!(configured_app_on(os, &apps, "run.bat"), None);
+    assert_eq!(configured_app_on(os, &apps, "a.txt"), None);
+    assert_eq!(configured_app_on(os, &apps, "Makefile"), None);
+    assert_eq!(configured_app_on(os, &apps, ".conf"), None);
+    assert_eq!(
+        configured_app_on(
+            DesktopOs::Windows,
+            &serde_json::json!({".bat": "C:/e.exe"}),
+            "run.bat. "
+        )
+        .as_deref(),
+        Some("C:/e.exe")
+    );
+    assert_eq!(
+        configured_app_on(os, &serde_json::Value::Null, "a.conf"),
+        None
+    );
 }
 
 #[test]
@@ -146,6 +215,24 @@ fn types_added_from_the_browser_lists() {
         (DesktopOs::Linux, "repo.flatpakrepo"),
         (DesktopOs::Linux, "x.vbox-extpack"),
         (DesktopOs::Linux, "one.ymp"),
+        (DesktopOs::Windows, "driver.inf"),
+        (DesktopOs::Windows, "x.diagcfg"),
+        (DesktopOs::Windows, "x.vsmacros"),
+        (DesktopOs::Windows, "x.rgs"),
+        (DesktopOs::MacOs, "a.configprofile"),
+        (DesktopOs::MacOs, "a.provisionprofile"),
+        (DesktopOs::MacOs, "a.cer"),
+        (DesktopOs::MacOs, "a.keychain"),
+        (DesktopOs::MacOs, "a.url"),
+        (DesktopOs::MacOs, "a.wflow"),
+        (DesktopOs::MacOs, "a.webarchive"),
+        (DesktopOs::MacOs, "a.osax"),
+        (DesktopOs::MacOs, "a.saver"),
+        (DesktopOs::Linux, "a.hta"),
+        (DesktopOs::Linux, "a.vbs"),
+        (DesktopOs::Linux, "a.chm"),
+        (DesktopOs::Linux, "a.reg"),
+        (DesktopOs::Linux, "a.url"),
     ] {
         assert!(program_type_on(os, name).is_some(), "{os:?} {name}");
     }

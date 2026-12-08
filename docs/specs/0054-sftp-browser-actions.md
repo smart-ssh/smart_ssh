@@ -278,15 +278,27 @@ Wie „Edit with…“ in Transfer-Clients:
    die Endung festgelegten Programm. Maßgeblich ist die letzte Endung, ohne
    Rücksicht auf Groß-/Kleinschreibung und auf Punkte oder Leerzeichen am
    Namensende; jeder Teil zwischen `:` wird zusätzlich für sich geprüft.
-   Unter Windows gilt jede Endung mit Zeichen außerhalb von ASCII als
-   Programmtyp (das System faltet z. B. `ſ` zu `S`), und ein Name mit `:`
-   wird gar nicht erst als lokale Kopie angelegt (dort bezeichnet er einen
-   Datenstrom). Die Listen folgen den Download-Dateitypen gängiger Browser.
-   Unter Linux zählen auch Windows-Programmtypen (Wine öffnet sie). Das
-   Öffnen selbst übernimmt das Backend (`open_edit_copy`): Es nimmt nur eine
-   Kopie aus dem Bearbeitungsordner dieser Sitzung an, leitet den Typ aus
-   dem Namen auf der Platte erneut ab und gibt einen Programmtyp nie an das
-   Standardprogramm; die Webview darf selbst keine Pfade öffnen. Fehlt ein solches Programm, meldet die App, warum die Datei
+   Auf jedem System gilt eine Endung mit Zeichen außerhalb von ASCII als
+   Programmtyp: Die Systeme falten Groß-/Kleinschreibung über ASCII hinaus
+   (Windows `ſ` zu `S`, macOS das Kelvin-Zeichen zu `k`), was keine Liste
+   abbilden kann. Unter Windows wird ein Name mit `:` gar nicht erst als
+   lokale Kopie angelegt (dort bezeichnet er einen Datenstrom). Die Listen
+   folgen den Download-Dateitypen gängiger Browser; unter macOS zählen auch
+   Profile, Zertifikate, Schlüsselbunde, Web-Archive und Erweiterungen.
+   Unter Linux zählen auch Windows-Programmtypen, die Wine öffnet (z. B.
+   `.exe`, `.msi`, `.bat`, `.lnk`, `.hta`, `.vbs`, `.reg`, `.url`). Bewusst
+   nicht in der Linux-Liste stehen `.js`, `.py` und `.sh`: Sie sind dort
+   alltägliche Textdateien zum Bearbeiten, und ein Standardprogramm, das sie
+   ausführt statt öffnet, ist unüblich; wer ein solches eingerichtet hat,
+   legt für die Endung ein Programm fest. Unter WSL öffnet die App Dateien
+   über die Windows-Shell, daher gelten dort die Linux- und die
+   Windows-Liste. Das Öffnen selbst übernimmt das Backend
+   (`open_edit_copy`): Es nimmt nur eine Kopie aus dem Bearbeitungsordner
+   dieser Sitzung an, leitet den Typ aus dem Namen auf der Platte erneut ab,
+   liest das für die Endung festgelegte Programm selbst aus den
+   Einstellungen und gibt einen Programmtyp nie an das Standardprogramm. Die
+   Webview nennt nur die Kopie, kein Programm, und darf selbst keine Pfade
+   öffnen. Fehlt ein solches Programm, meldet die App, warum die Datei
    nicht geöffnet wurde und wo sich ein Programm festlegen lässt, und
    entfernt die Kopie wieder. Gewöhnliche Text- und Konfigurationsdateien
    öffnen unverändert.

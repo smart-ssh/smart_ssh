@@ -112,7 +112,7 @@ describe("useLocalEditSession", () => {
     });
 
     expect(appForFileName).not.toHaveBeenCalled();
-    expect(openEditCopy).toHaveBeenCalledWith("session-1", "/tmp/edit/run.bat.", "C:/Tools/editor.exe");
+    expect(openEditCopy).toHaveBeenCalledWith("session-1", "/tmp/edit/run.bat.");
     expect(result.current.session?.status).toBe("editing");
   });
 

@@ -12,6 +12,9 @@ pub enum DesktopOs {
     Windows,
     MacOs,
     Linux,
+    /// Linux under WSL: opening a file goes to the Windows shell, so the
+    /// Windows rules apply as well as the Linux ones.
+    Wsl,
 }
 
 impl DesktopOs {
@@ -20,10 +23,18 @@ impl DesktopOs {
             Self::Windows
         } else if cfg!(target_os = "macos") {
             Self::MacOs
+        } else if running_in_wsl() {
+            Self::Wsl
         } else {
             Self::Linux
         }
     }
+}
+
+/// WSL sets `WSL_DISTRO_NAME` and registers the Windows interop handler.
+fn running_in_wsl() -> bool {
+    std::env::var_os("WSL_DISTRO_NAME").is_some()
+        || Path::new("/proc/sys/fs/binfmt_misc/WSLInterop").exists()
 }
 
 /// Extensions the Windows shell runs, installs or follows when opened.
@@ -42,6 +53,8 @@ const WINDOWS_PROGRAM_TYPES: &[&str] = &[
     "appcontent-ms", "its", "mht", "mhtml", "cer", "crt", "der", "p7b", "pfx", "p12",
     "sst", "ppkg", "vsix", "contact", "wab", "mcl", "accda", "accde", "accdr", "mda",
     "mdb", "mdz", "mam", "maq", "mar", "mat", "maf",
+    "inf", "diagcfg", "diagpkg", "xnk", "mad", "mag", "mas", "mau", "mav", "maw", "mdt",
+    "mdw", "vsmacros", "ops", "prf", "grp", "hpj", "cnt", "chi", "u3p", "rgs",
 ];
 
 /// Extensions macOS runs, installs or follows when opened with the default
@@ -52,24 +65,39 @@ const MACOS_PROGRAM_TYPES: &[&str] = &[
     "jar", "mobileconfig", "mpkg", "pkg", "prefpane", "scpt", "scptd", "terminal", "tool",
     "webloc", "workflow", "py", "pyw", "jnlp", "shortcut", "afploc", "ftploc", "mailloc",
     "newsloc", "pyc", "pyo", "ipa", "img", "iso", "cdr", "sparseimage", "smi",
+    "configprofile", "provisionprofile", "cer", "crt", "der", "p12", "pfx", "keychain",
+    "url", "wflow", "webarchive", "safariextz", "crx", "definition", "osax", "saver",
 ];
 
 /// Extensions Linux desktops run, install or follow when opened with the
 /// default application (Windows programs too: Wine registers itself for
-/// them).
+/// them). Scripts that Wine could also run (`.js`, `.py`, `.sh`) are left
+/// out: they are everyday text files to edit on Linux.
 #[rustfmt::skip]
 const LINUX_PROGRAM_TYPES: &[&str] = &[
     "appimage", "bin", "deb", "desktop", "flatpak", "flatpakref", "jar", "rpm", "run",
     "snap", "exe", "msi", "com", "bat", "cmd", "lnk", "scr", "pif", "jnlp",
     "flatpakrepo", "ymp", "vbox-extpack",
+    "hta", "vbs", "vbe", "jse", "wsf", "wsh", "chm", "msp", "url", "reg",
 ];
 
-fn program_types(os: DesktopOs) -> &'static [&'static str] {
+fn program_types(os: DesktopOs) -> &'static [&'static [&'static str]] {
     match os {
-        DesktopOs::Windows => WINDOWS_PROGRAM_TYPES,
-        DesktopOs::MacOs => MACOS_PROGRAM_TYPES,
-        DesktopOs::Linux => LINUX_PROGRAM_TYPES,
+        DesktopOs::Windows => &[WINDOWS_PROGRAM_TYPES],
+        DesktopOs::MacOs => &[MACOS_PROGRAM_TYPES],
+        DesktopOs::Linux => &[LINUX_PROGRAM_TYPES],
+        DesktopOs::Wsl => &[LINUX_PROGRAM_TYPES, WINDOWS_PROGRAM_TYPES],
     }
+}
+
+fn is_program_extension(os: DesktopOs, ext: &str) -> bool {
+    program_types(os).iter().any(|list| list.contains(&ext))
+        // Systems fold case beyond ASCII (Windows `ſ` → `S`, macOS
+        // KELVIN SIGN → `k`), which no list can follow.
+        || !ext.is_ascii()
+        // A class id as extension (`name.{…}`) lets the Windows shell pick
+        // any registered handler.
+        || (matches!(os, DesktopOs::Windows | DesktopOs::Wsl) && ext.starts_with('{'))
 }
 
 /// Last extension of `name` as the desktop sees it: lower case, trailing
@@ -84,24 +112,48 @@ fn extension(name: &str) -> Option<String> {
 /// followed by the default application of `os`; `None` for ordinary
 /// content. Only the last extension counts (`notes.txt.exe` is a program),
 /// case and trailing dots or spaces do not matter, and every part between
-/// stream colons (`a.txt:b.lnk:$DATA`) is checked on its own too. On
-/// Windows an extension with characters outside ASCII counts as a program
-/// type: the shell folds case with rules (`ſ` → `S`, `ı` → `I`) that a
-/// plain list cannot follow.
+/// stream colons (`a.txt:b.lnk:$DATA`) is checked on its own too. An
+/// extension with characters outside ASCII counts as a program type on
+/// every system: their case folding goes beyond what a list can follow.
 pub fn program_type_on(os: DesktopOs, file_name: &str) -> Option<String> {
     std::iter::once(file_name)
         .chain(file_name.split(':'))
         .find_map(|name| {
             extension(name)
-                .filter(|ext| {
-                    program_types(os).contains(&ext.as_str())
-                        || (os == DesktopOs::Windows
-                            // A class id as extension (`name.{…}`) lets the
-                            // Windows shell pick any registered handler.
-                            && (ext.starts_with('{') || !ext.is_ascii()))
-                })
+                .filter(|ext| is_program_extension(os, ext))
                 .map(|ext| format!(".{ext}"))
         })
+}
+
+/// The program the user set (Settings › Files) for the type of
+/// `file_name`, looked up in `apps` (the stored `fileTypeDefaultApps`
+/// object: extension with leading dot → program path). A program type is
+/// looked up under the extension [`program_type_on`] reports; any other
+/// file under its last extension, in lower case.
+pub fn configured_app_on(
+    os: DesktopOs,
+    apps: &serde_json::Value,
+    file_name: &str,
+) -> Option<String> {
+    let key = program_type_on(os, file_name).or_else(|| {
+        let dot = file_name.rfind('.').filter(|&i| i > 0)?;
+        Some(file_name[dot..].to_lowercase())
+    })?;
+    apps.as_object()?.iter().find_map(|(stored, program)| {
+        let stored = stored.trim().to_lowercase();
+        let stored = if stored.starts_with('.') {
+            stored
+        } else {
+            format!(".{stored}")
+        };
+        let program = program.as_str()?.trim();
+        (stored == key && !program.is_empty()).then(|| program.to_string())
+    })
+}
+
+/// [`configured_app_on`] for the system this build runs on.
+pub fn configured_app(apps: &serde_json::Value, file_name: &str) -> Option<String> {
+    configured_app_on(DesktopOs::current(), apps, file_name)
 }
 
 /// [`program_type_on`] for the system this build runs on.
