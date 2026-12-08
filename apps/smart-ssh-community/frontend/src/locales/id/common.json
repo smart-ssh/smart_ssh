@@ -1362,7 +1362,10 @@
     "injectionChecking": "Memeriksa keluaran …",
     "injectionSuspected": "Peringatan: keluaran ini tampak seperti upaya menyisipkan instruksi.",
     "injectionSuspectedReason": "Alasan dari AI pemeriksa: {{reason}}",
-    "injectionConfirmReason": "Alasan: {{reason}}"
+    "injectionConfirmReason": "Alasan: {{reason}}",
+    "openLinkTitle": "Buka tautan di browser?",
+    "openLinkMessage": "Tautan ini akan dibuka di browser web Anda:\n\n{{url}}",
+    "openLinkOpen": "Buka"
   },
   "notes": {
     "largeNoteHint": "Catatan ini sangat besar dan dapat dipersingkat untuk konteks AI dalam sesi panjang. Catatan yang tersimpan tetap lengkap.",

@@ -1398,7 +1398,10 @@
     "injectionChecking": "Kontrola výstupu …",
     "injectionSuspected": "Varování: tento výstup vypadá jako pokus o vložení instrukcí.",
     "injectionSuspectedReason": "Důvod uvedený kontrolující AI: {{reason}}",
-    "injectionConfirmReason": "Důvod: {{reason}}"
+    "injectionConfirmReason": "Důvod: {{reason}}",
+    "openLinkTitle": "Otevřít odkaz v prohlížeči?",
+    "openLinkMessage": "Tento odkaz se otevře ve vašem webovém prohlížeči:\n\n{{url}}",
+    "openLinkOpen": "Otevřít"
   },
   "notes": {
     "largeNoteHint": "Tato poznámka je velmi rozsáhlá a může být při dlouhých relacích zkrácena v kontextu AI. Uložená poznámka zůstane úplná.",

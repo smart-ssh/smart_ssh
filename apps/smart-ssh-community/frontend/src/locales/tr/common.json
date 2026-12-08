@@ -1374,7 +1374,10 @@
     "injectionChecking": "Çıktı denetleniyor …",
     "injectionSuspected": "Uyarı: bu çıktı talimat enjekte etme girişimine benziyor.",
     "injectionSuspectedReason": "Denetleyen yapay zekanın gerekçesi: {{reason}}",
-    "injectionConfirmReason": "Gerekçe: {{reason}}"
+    "injectionConfirmReason": "Gerekçe: {{reason}}",
+    "openLinkTitle": "Bağlantı tarayıcıda açılsın mı?",
+    "openLinkMessage": "Bu bağlantı web tarayıcınızda açılacak:\n\n{{url}}",
+    "openLinkOpen": "Aç"
   },
   "notes": {
     "largeNoteHint": "Bu not çok büyük ve uzun oturumlarda yapay zeka bağlamı için kısaltılabilir. Kaydedilen not eksiksiz kalır.",

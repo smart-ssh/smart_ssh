@@ -1362,7 +1362,10 @@
     "injectionChecking": "出力を確認中 …",
     "injectionSuspected": "警告：この出力は指示を注入しようとする試みに見えます。",
     "injectionSuspectedReason": "確認したAIが示した理由：{{reason}}",
-    "injectionConfirmReason": "理由：{{reason}}"
+    "injectionConfirmReason": "理由：{{reason}}",
+    "openLinkTitle": "リンクをブラウザで開きますか？",
+    "openLinkMessage": "このリンクはウェブブラウザで開きます:\n\n{{url}}",
+    "openLinkOpen": "開く"
   },
   "notes": {
     "largeNoteHint": "このメモは非常に大きいため、長いセッションではAIのコンテキスト用に短縮されることがあります。保存されたメモは完全なまま残ります。",

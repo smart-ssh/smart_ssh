@@ -1386,7 +1386,10 @@
     "injectionChecking": "Se verifică rezultatul …",
     "injectionSuspected": "Avertisment: acest rezultat pare o încercare de a injecta instrucțiuni.",
     "injectionSuspectedReason": "Motivul dat de IA-ul de verificare: {{reason}}",
-    "injectionConfirmReason": "Motiv: {{reason}}"
+    "injectionConfirmReason": "Motiv: {{reason}}",
+    "openLinkTitle": "Deschideți linkul în browser?",
+    "openLinkMessage": "Acest link se va deschide în browserul dvs. web:\n\n{{url}}",
+    "openLinkOpen": "Deschide"
   },
   "notes": {
     "largeNoteHint": "Această notiță este foarte mare și poate fi scurtată pentru contextul IA în sesiunile lungi. Notița salvată rămâne completă.",
