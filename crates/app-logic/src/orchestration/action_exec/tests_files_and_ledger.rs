@@ -546,10 +546,10 @@ async fn test_write_remote_file_deny_rule_blocks() {
     );
 }
 
-/// Spec 0020, Abschnitt 4.2, Punkt 3: `previousFileContent` enthält den
+/// Spec 0020, Abschnitt 4.2, Punkt 3: `previousFile` (`text`) enthält den
 /// aktuellen Inhalt einer bestehenden Textdatei.
 #[tokio::test]
-async fn test_chat_action_proposed_includes_previous_file_content_for_existing_file() {
+async fn test_chat_action_proposed_includes_previous_file_text_for_existing_file() {
     let session = test_session_allowing_everything(
         vec![
             AiEvent::ActionProposed(AiAction::WriteRemoteFile {
@@ -580,16 +580,15 @@ async fn test_chat_action_proposed_includes_previous_file_content_for_existing_f
 
     let events = emitter.events.lock().unwrap().clone();
     assert_eq!(
-        events[0].1["previousFileContent"],
-        serde_json::json!("alter inhalt")
+        events[0].1["previousFile"],
+        serde_json::json!({"kind": "text", "content": "alter inhalt"})
     );
-    assert_eq!(events[0].1["previousFileSize"], serde_json::json!(null));
 }
 
-/// `previousFileContent` ist `null` (keine Diff-Hervorhebung), wenn die
+/// `previousFile` ist `null` (keine Diff-Hervorhebung), wenn die
 /// Zieldatei noch nicht existiert.
 #[tokio::test]
-async fn test_chat_action_proposed_previous_file_content_null_for_new_file() {
+async fn test_chat_action_proposed_previous_file_null_for_new_file() {
     let session = test_session_allowing_everything(
         vec![
             AiEvent::ActionProposed(AiAction::WriteRemoteFile {
@@ -619,13 +618,11 @@ async fn test_chat_action_proposed_previous_file_content_null_for_new_file() {
     tokio::join!(turn, responder);
 
     let events = emitter.events.lock().unwrap().clone();
-    assert_eq!(events[0].1["previousFileContent"], serde_json::json!(null));
-    assert_eq!(events[0].1["previousFileSize"], serde_json::json!(null));
+    assert_eq!(events[0].1["previousFile"], serde_json::json!(null));
 }
 
 /// Spec 0020, Abschnitt 4.2, Punkt 3, letzter Satz: eine bestehende,
-/// nicht als Text dekodierbare Datei liefert `previousFileContent:
-/// null`, aber `previousFileSize` mit der alten Größe.
+/// nicht als Text dekodierbare Datei liefert `previousFile` mit `kind: binary` und der alten Größe.
 #[tokio::test]
 async fn test_chat_action_proposed_binary_file_reports_size_not_content() {
     let session = test_session_allowing_everything(
@@ -660,14 +657,9 @@ async fn test_chat_action_proposed_binary_file_reports_size_not_content() {
     tokio::join!(turn, responder);
 
     let events = emitter.events.lock().unwrap().clone();
-    assert_eq!(events[0].1["previousFileContent"], serde_json::json!(null));
     assert_eq!(
-        events[0].1["previousFileSize"],
-        serde_json::json!(binary_len)
-    );
-    assert_eq!(
-        events[0].1["previousFileTooLarge"],
-        serde_json::json!(false)
+        events[0].1["previousFile"],
+        serde_json::json!({"kind": "binary", "size": binary_len})
     );
 }
 
@@ -1712,10 +1704,11 @@ async fn preview_read_is_capped() {
     assert!(calls.contains(&format!("read_file_capped {path}")));
     assert_eq!(sftp.capped_read_limits(), vec![MAX_PREVIEW_FILE_BYTES + 1]);
     let events = emitter.events.lock().unwrap().clone();
-    assert_eq!(events[0].1["previousFileContent"], serde_json::json!(null));
-    // Issue #1559: not the cap as a fake size, but an explicit flag.
-    assert_eq!(events[0].1["previousFileSize"], serde_json::json!(null));
-    assert_eq!(events[0].1["previousFileTooLarge"], serde_json::json!(true));
+    // Issue #1559: not the cap as a fake size, but an explicit state.
+    assert_eq!(
+        events[0].1["previousFile"],
+        serde_json::json!({"kind": "tooLarge"})
+    );
 }
 
 /// A file exactly at the cap still gets a content preview.
@@ -1729,12 +1722,7 @@ async fn preview_file_at_cap_still_shows_content() {
 
     let emitter = run_write_proposal_turn(&session).await;
     let events = emitter.events.lock().unwrap().clone();
-    assert!(events[0].1["previousFileContent"].is_string());
-    assert_eq!(events[0].1["previousFileSize"], serde_json::json!(null));
-    assert_eq!(
-        events[0].1["previousFileTooLarge"],
-        serde_json::json!(false)
-    );
+    assert_eq!(events[0].1["previousFile"]["kind"], "text");
 }
 
 /// A `WriteRemoteFile` denied by the filter engine triggers no SFTP access.
@@ -1772,10 +1760,7 @@ async fn denied_write_proposal_reads_nothing() {
 
     let events = emitter.events.lock().unwrap().clone();
     assert!(events[0].1["decision"]["Deny"].is_object());
-    assert_eq!(
-        events[0].1["previousFileTooLarge"],
-        serde_json::json!(false)
-    );
+    assert_eq!(events[0].1["previousFile"], serde_json::json!(null));
     assert!(
         !sftp.calls().iter().any(|c| c.starts_with("read_file")),
         "{:?}",

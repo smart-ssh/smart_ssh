@@ -20,7 +20,7 @@ use uuid::Uuid;
 use app_logic::error::{CommandError, CommandResult};
 use app_logic::events::{
     emit_sftp_transfer_finished, emit_sftp_transfer_progress, emit_sftp_transfer_started,
-    emit_sftp_transfer_stopped, EventEmitter, SftpTransferKind,
+    EventEmitter, SftpTransferEnd, SftpTransferKind,
 };
 use app_logic::session::Session;
 use app_logic::state::SessionId;
@@ -39,10 +39,17 @@ pub(super) fn stopped_error() -> CommandError {
     CommandError::with_code("Die Operation wurde gestoppt.", FILE_OPERATION_STOPPED)
 }
 
-fn stop_label(reason: Option<StopReason>) -> &'static str {
+pub(super) fn stop_end(
+    reason: Option<StopReason>,
+    incomplete_remote_path: Option<String>,
+) -> SftpTransferEnd {
     match reason {
-        Some(StopReason::Cancelled) => "cancelled",
-        _ => "stopped",
+        Some(StopReason::Cancelled) => SftpTransferEnd::Cancelled {
+            incomplete_remote_path,
+        },
+        _ => SftpTransferEnd::Stopped {
+            incomplete_remote_path,
+        },
     }
 }
 
@@ -236,16 +243,20 @@ pub(super) async fn download_file(
 
     match result {
         Ok(TransferEnd::Completed) => {
-            emit_sftp_transfer_finished(run.emitter, run.session_id, transfer_id, None);
-            Ok(written)
-        }
-        Ok(TransferEnd::Stopped) => {
-            emit_sftp_transfer_stopped(
+            emit_sftp_transfer_finished(
                 run.emitter,
                 run.session_id,
                 transfer_id,
-                stop_label(run.stop_reason()),
-                None,
+                SftpTransferEnd::Finished,
+            );
+            Ok(written)
+        }
+        Ok(TransferEnd::Stopped) => {
+            emit_sftp_transfer_finished(
+                run.emitter,
+                run.session_id,
+                transfer_id,
+                stop_end(run.stop_reason(), None),
             );
             Err(stopped_error())
         }
@@ -256,12 +267,11 @@ pub(super) async fn download_file(
                 run.op.stop_reason(),
                 Some(StopReason::Cancelled | StopReason::Stopped)
             ) {
-                emit_sftp_transfer_stopped(
+                emit_sftp_transfer_finished(
                     run.emitter,
                     run.session_id,
                     transfer_id,
-                    stop_label(run.op.stop_reason()),
-                    None,
+                    stop_end(run.op.stop_reason(), None),
                 );
                 return Err(stopped_error());
             }
@@ -271,7 +281,9 @@ pub(super) async fn download_file(
                 run.emitter,
                 run.session_id,
                 transfer_id,
-                Some(run.channel.transfer_error_message(&err)),
+                SftpTransferEnd::Failed {
+                    error: run.channel.transfer_error_message(&err),
+                },
             );
             Err(err)
         }
@@ -388,7 +400,12 @@ pub(super) async fn upload_file(
 
     match result {
         Ok(TransferEnd::Completed) => {
-            emit_sftp_transfer_finished(run.emitter, run.session_id, transfer_id, None);
+            emit_sftp_transfer_finished(
+                run.emitter,
+                run.session_id,
+                transfer_id,
+                SftpTransferEnd::Finished,
+            );
             Ok(sent)
         }
         Ok(TransferEnd::Stopped) => {
@@ -397,12 +414,11 @@ pub(super) async fn upload_file(
             } else {
                 None
             };
-            emit_sftp_transfer_stopped(
+            emit_sftp_transfer_finished(
                 run.emitter,
                 run.session_id,
                 transfer_id,
-                stop_label(run.stop_reason()),
-                incomplete,
+                stop_end(run.stop_reason(), incomplete),
             );
             Err(stopped_error())
         }
@@ -414,12 +430,11 @@ pub(super) async fn upload_file(
                 )
             {
                 let incomplete = remove_partial_upload(run, remote_path).await;
-                emit_sftp_transfer_stopped(
+                emit_sftp_transfer_finished(
                     run.emitter,
                     run.session_id,
                     transfer_id,
-                    stop_label(run.op.stop_reason()),
-                    incomplete,
+                    stop_end(run.op.stop_reason(), incomplete),
                 );
                 return Err(stopped_error());
             }
@@ -427,7 +442,9 @@ pub(super) async fn upload_file(
                 run.emitter,
                 run.session_id,
                 transfer_id,
-                Some(run.channel.transfer_error_message(&err)),
+                SftpTransferEnd::Failed {
+                    error: run.channel.transfer_error_message(&err),
+                },
             );
             Err(err)
         }

@@ -605,17 +605,16 @@ mod tests {
 
     #[test]
     fn test_android_files_dir_is_app_private_and_needs_no_home() {
+        let (files, cache) = (android_files_dir_for, android_cache_dir_for);
+        let app = "dev.example.app";
+        assert_eq!(files(app, 0), Path::new("/data/data/dev.example.app/files"));
         assert_eq!(
-            android_files_dir_for("dev.example.app", 0),
-            PathBuf::from("/data/data/dev.example.app/files")
+            files(app, 10),
+            Path::new("/data/user/10/dev.example.app/files")
         );
         assert_eq!(
-            android_files_dir_for("dev.example.app", 10),
-            PathBuf::from("/data/user/10/dev.example.app/files")
-        );
-        assert_eq!(
-            android_cache_dir_for("dev.example.app", 10),
-            PathBuf::from("/data/user/10/dev.example.app/cache")
+            cache(app, 10),
+            Path::new("/data/user/10/dev.example.app/cache")
         );
     }
 
@@ -717,7 +716,6 @@ mod tests {
         if manifest.contains(r#"android:allowBackup="true""#) {
             return Some("manifest enables backup".into());
         }
-
         let rules = strip_xml_comments(rules);
         for section in ["cloud-backup", "device-transfer"] {
             let Some(start) = rules.find(&format!("<{section}>")) else {
@@ -762,7 +760,6 @@ mod tests {
             android:fullBackupContent="false"
             android:dataExtractionRules="@xml/data_extraction_rules"></application>"#;
         assert_eq!(backup_violation(GOOD, RULES), None);
-
         let lacks = Some(r#"manifest lacks android:allowBackup="false""#.to_string());
         let rest = r#"android:fullBackupContent="false"
             android:dataExtractionRules="@xml/data_extraction_rules""#;
@@ -773,14 +770,12 @@ mod tests {
             );
             assert_eq!(backup_violation(&manifest, RULES), lacks);
         }
-
         // Active "true" together with an active "false" attribute.
         let manifest = format!(r#"{GOOD}<activity android:allowBackup="true"/>"#);
         assert_eq!(
             backup_violation(&manifest, RULES).as_deref(),
             Some("manifest enables backup")
         );
-
         // `sharedpref` only inside a comment in <cloud-backup>.
         let commented = RULES.replace(
             r#"<exclude domain="sharedpref"/>
@@ -797,7 +792,7 @@ mod tests {
 
     /// Returns why a FileProvider path file shares too much, if it does:
     /// external storage, a `root-path`, or a whole directory (`path` empty,
-    /// missing, `.`, `./`, `/` or any spelling made only of such segments).
+    /// missing, `.`, `./`, `/` or only such segments), or a `..` segment.
     fn file_provider_violation(paths: &str) -> Option<String> {
         let xml = strip_xml_comments(paths);
         for tag in xml.split('<').skip(1) {
@@ -822,11 +817,11 @@ mod tests {
                 let rest = &tag[at + 6..];
                 Some(&rest[..rest.find(*q)?])
             });
-            let whole_dir = value
-                .unwrap_or("")
-                .split('/')
-                .all(|seg| matches!(seg.trim(), "" | "."));
-            if whole_dir {
+            let segs = || value.unwrap_or("").split('/').map(str::trim);
+            if segs().any(|seg| seg == "..") {
+                return Some(format!("parent directory shared: <{}>", tag.trim()));
+            }
+            if segs().all(|seg| matches!(seg, "" | ".")) {
                 return Some(format!("whole directory shared: <{}>", tag.trim()));
             }
         }
@@ -868,8 +863,18 @@ mod tests {
         ] {
             assert!(file_provider_violation(bad).is_some(), "{bad}");
         }
+        for (tag, p) in ["files-path", "cache-path"]
+            .iter()
+            .flat_map(|t| ["..", "../", "x/..", "a/../b", " .. "].map(move |p| (*t, p)))
+        {
+            let xml = format!(r#"<paths><{tag} name="f" path="{p}" /></paths>"#);
+            let v = file_provider_violation(&xml).expect(&xml);
+            assert!(v.starts_with("parent directory"), "{xml}: {v}");
+        }
         for good in [
             r#"<paths><files-path name="f" path="shared/" /></paths>"#,
+            r#"<paths><files-path name="f" path="a..b/" /></paths>"#,
+            r#"<paths><files-path name="f" path=".hidden/" /></paths>"#,
             r#"<paths><cache-path name="c" path="images/x" /></paths>"#,
             r#"<paths><!-- <root-path path="/"/> --></paths>"#,
         ] {
@@ -994,26 +999,22 @@ mod tests {
     fn test_data_dir_override_from_treats_missing_and_empty_as_unset() {
         assert_eq!(data_dir_override_from(None), None);
         assert_eq!(data_dir_override_from(Some("")), None);
-        assert_eq!(
-            data_dir_override_from(Some("/tmp/smart-ssh-b")),
-            Some(PathBuf::from("/tmp/smart-ssh-b"))
-        );
+        let b = data_dir_override_from(Some("/tmp/smart-ssh-b"));
+        assert_eq!(b, Some(PathBuf::from("/tmp/smart-ssh-b")));
     }
 
     // ---- Issue #1313: flag, pointer file, precedence ----
 
     #[test]
     fn test_flag_parses_both_forms_and_ignores_empty_and_unknown() {
-        assert_eq!(
-            data_dir_flag_from(["app", "--data-dir", "/x"]),
-            Some("/x".into())
-        );
-        assert_eq!(data_dir_flag_from(["--data-dir=/y"]), Some("/y".into()));
-        assert_eq!(data_dir_flag_from(["--data-dir="]), None);
-        assert_eq!(data_dir_flag_from(["--data-dir", ""]), None);
-        assert_eq!(data_dir_flag_from(["--data-dir"]), None);
-        assert_eq!(data_dir_flag_from(["--data-directory=/z", "--other"]), None);
-        assert_eq!(data_dir_flag_from(Vec::<String>::new()), None);
+        let got = |args: &[&str]| data_dir_flag_from(args.iter().copied());
+        assert_eq!(got(&["app", "--data-dir", "/x"]), Some("/x".into()));
+        assert_eq!(got(&["--data-dir=/y"]), Some("/y".into()));
+        for none in [&["--data-dir="][..], &["--data-dir", ""], &["--data-dir"]] {
+            assert_eq!(got(none), None);
+        }
+        assert_eq!(got(&["--data-directory=/z", "--other"]), None);
+        assert_eq!(got(&[]), None);
     }
 
     #[test]

@@ -116,6 +116,7 @@ pub(super) async fn propose(
         action_id,
         action,
         emitter,
+        &NoApprovalObserver,
         &InMemoryProfileStore::default(),
         confirmations,
         origin,
@@ -1068,6 +1069,16 @@ async fn confirmed_write(
     path: &str,
     sudo: bool,
 ) -> (Option<String>, Option<String>) {
+    let (backup, _, before) = confirmed_write_with_size(sftp, path, sudo).await;
+    (backup, before)
+}
+
+/// Like [`confirmed_write`], plus the recorded `bytes_before`.
+async fn confirmed_write_with_size(
+    sftp: &MockSftpSession,
+    path: &str,
+    sudo: bool,
+) -> (Option<String>, Option<u64>, Option<String>) {
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
         .with_prefix_response("sudo -S ln -nT ", output(""))
@@ -1099,13 +1110,14 @@ async fn confirmed_write(
     let events = take(&rx, 2);
     let ActivityEventKind::FileWritten {
         backup_path,
+        size_before,
         sha256_before,
         ..
     } = &events[1].kind
     else {
         panic!("{events:?}")
     };
-    (backup_path.clone(), sha256_before.clone())
+    (backup_path.clone(), *size_before, sha256_before.clone())
 }
 
 fn sha256_of(bytes: &[u8]) -> String {
@@ -1139,6 +1151,30 @@ async fn test_backup_of_a_multi_chunk_file_is_exact_and_read_in_bounded_pieces()
         calls.iter().filter(|c| c.starts_with("read_range")).count() >= 3,
         "{calls:?}"
     );
+}
+
+/// Issue #1791: the size and the hash of the old content come from the same
+/// backup copy: when the file changed after the confirmation `stat`, the
+/// record carries the size of the bytes hashed, not the earlier one.
+#[tokio::test]
+async fn test_backup_size_and_hash_in_the_record_describe_the_same_bytes() {
+    let path = "/home/deploy/moving.conf";
+    let current = b"twelve bytes".to_vec();
+    let sftp = MockSftpSession::new()
+        .with_file(path, current.clone())
+        .with_first_stat_size(path, 3);
+    let (_, bytes_before, before) = confirmed_write_with_size(&sftp, path, false).await;
+    assert_eq!(bytes_before, Some(current.len() as u64));
+    assert_eq!(before, Some(sha256_of(&current)));
+}
+
+/// Issue #1791: for an unchanged file `bytes_before` is the file size.
+#[tokio::test]
+async fn test_unchanged_file_records_its_size_as_bytes_before() {
+    let path = "/home/deploy/steady.conf";
+    let sftp = MockSftpSession::new().with_file(path, b"old!".to_vec());
+    let (_, bytes_before, _) = confirmed_write_with_size(&sftp, path, false).await;
+    assert_eq!(bytes_before, Some(4));
 }
 
 /// Issue #1714: an empty existing file still gets an (empty) backup.
@@ -1188,9 +1224,12 @@ async fn test_sudo_fallback_hashes_the_old_file_from_a_chunked_read() {
     let original: Vec<u8> = (0..(256 * 1024 + 7)).map(|i| (i % 241) as u8).collect();
     let sftp = MockSftpSession::new()
         .with_file(path, original.clone())
-        .with_permission_denied(path);
-    let (_, before) = confirmed_write(&sftp, path, true).await;
+        .with_permission_denied(path)
+        .with_first_stat_size(path, original.len() as u64 + 5);
+    let (_, size, before) = confirmed_write_with_size(&sftp, path, true).await;
     assert_eq!(before, Some(sha256_of(&original)));
+    // The sudo record keeps the size from the stat taken right before the write.
+    assert_eq!(size, Some(original.len() as u64 + 5));
     let calls = sftp.calls();
     assert!(
         calls.contains(&format!("read_file_chunked {path}")),
@@ -1325,7 +1364,45 @@ async fn test_backup_failing_on_the_first_write_removes_the_partial_backup() {
     let path = "/home/deploy/first.bin";
     let sftp = MockSftpSession::new()
         .with_file(path, b"old".to_vec())
-        .with_write_range_failure_containing(".smartssh-backup-");
+        .with_write_failure_containing(".smartssh-backup-");
+    let session = session_allowing_all(MockSshTransport::default());
+    let (session, _rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    assert_eq!(sftp.file_content(path), Some(b"old".to_vec()));
+    assert!(
+        sftp.paths()
+            .iter()
+            .all(|p| !p.contains(".smartssh-backup-")),
+        "{:?}",
+        sftp.paths()
+    );
+}
+
+/// Issue #1785: a chunk the server rejects can surface only when the handle is
+/// closed (pipelined writes); the partial backup is then removed and the
+/// original is not written.
+#[tokio::test]
+async fn test_backup_failing_on_close_removes_the_backup_and_keeps_the_original() {
+    let path = "/home/deploy/close.bin";
+    let sftp = MockSftpSession::new()
+        .with_file(path, b"old".to_vec())
+        .with_finish_failure_containing(".smartssh-backup-");
     let session = session_allowing_all(MockSshTransport::default());
     let (session, _rx) = observed(session);
     session.set_sftp_for_tests(Box::new(sftp.clone())).await;
@@ -1427,7 +1504,7 @@ async fn test_backup_failing_on_a_later_chunk_removes_the_partial_backup() {
     );
     let calls = sftp.calls();
     assert!(
-        calls.iter().any(|c| c.starts_with("write_range ")),
+        calls.iter().any(|c| c.starts_with("exclusive_write ")),
         "first chunk was written: {calls:?}"
     );
     assert!(
@@ -1514,7 +1591,7 @@ async fn test_backup_of_a_file_larger_than_one_reported_chunk_fails_and_removes_
     run_confirmed_write(&sftp, path).await;
     let calls = sftp.calls();
     assert!(
-        calls.iter().any(|c| c.starts_with("write_range ")),
+        calls.iter().any(|c| c.starts_with("exclusive_write ")),
         "the chunk was copied: {calls:?}"
     );
     assert!(
