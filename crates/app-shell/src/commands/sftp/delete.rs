@@ -47,12 +47,7 @@ impl<'a> EntryRows<'a> {
                 None,
             );
         }
-        emit_sftp_entries_progress(
-            emitter,
-            session_id,
-            self.op.id(),
-            SftpEntriesProgress { done, total },
-        );
+        emit_sftp_entries_progress(emitter, session_id, self.op.id(), done, total);
     }
 
     pub(super) async fn run<T>(&mut self, work: impl std::future::Future<Output = T>) -> T {
@@ -78,18 +73,12 @@ impl<'a> EntryRows<'a> {
             return;
         };
         let done = self.op.entries().map_or(0, |(d, _)| d);
-        let (error, stopped) = match outcome {
-            Ok(true) => (None, None),
-            Ok(false) => (
-                None,
-                Some(match self.op.stop_reason() {
-                    Some(StopReason::Cancelled) => "cancelled",
-                    _ => "stopped",
-                }),
-            ),
-            Err(e) => (Some(e), None),
+        let end = match outcome {
+            Ok(true) => SftpTransferEnd::Finished,
+            Ok(false) => stop_end(self.op.stop_reason(), None),
+            Err(error) => SftpTransferEnd::Failed { error },
         };
-        emit_sftp_entries_finished(emitter, session_id, self.op.id(), error, stopped, done);
+        emit_sftp_entries_finished(emitter, session_id, self.op.id(), end, done);
     }
 }
 

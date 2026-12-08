@@ -37,7 +37,7 @@ use super::chat_turn::{
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT, SIDE_CALL_MAX_TOKENS,
 };
 use super::pending_confirmation::RegisteredConfirmation;
-use crate::second_opinion::{collect_side_call_text, SideCallEnd};
+use crate::second_opinion::{collect_session_side_call_text, collect_side_call_text, SideCallEnd};
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
@@ -621,7 +621,7 @@ async fn request_ai_title(
     )
     .await;
     let usage_purpose = request_context.purpose();
-    let (text_buffer, end) = collect_side_call_text(&*session.ai.provider, request_context, |u| {
+    let (text_buffer, end) = collect_session_side_call_text(session, request_context, |u| {
         session.report_ai_usage(usage_purpose.into(), u)
     })
     .await;
