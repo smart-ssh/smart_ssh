@@ -65,7 +65,6 @@ pub struct HostKeyFlowContext<'a> {
 /// `SSH_HOST_KEY_NOT_TRUSTED` (automatic reconnect or reject),
 /// `SSH_HOST_KEY_CONFIRM_TIMEOUT`, `SSH_CONNECTION_ABANDONED` and
 /// `SSH_CONNECT_CANCELLED` (`cancel` resolved while waiting).
-#[expect(clippy::cognitive_complexity, reason = "split planned")]
 pub async fn resolve_pending_host_key(
     ctx: HostKeyFlowContext<'_>,
     host: String,
@@ -74,25 +73,12 @@ pub async fn resolve_pending_host_key(
     decision: HostKeyDecision,
     cancel: impl Future<Output = ()>,
 ) -> CommandResult<()> {
-    let HostKeyFlowContext {
-        session_id,
-        server_id,
-        server_name,
-        host_key_store,
-        confirmations,
-        sessions,
-        emitter,
-        attempt_log,
-        progress,
-        interactive,
-        timeout,
-    } = ctx;
-    if !interactive {
+    if !ctx.interactive {
         // Issue #356, Spec 0107 §8: an automatic attempt
         // never opens the host key dialog and never trusts
         // a key; the user decides with the Reconnect button.
         tracing::info!(
-            session_id = %session_id,
+            session_id = %ctx.session_id,
             host = %host,
             port,
             "automatic reconnect stops: host key needs confirmation",
@@ -101,114 +87,25 @@ pub async fn resolve_pending_host_key(
             format!("Verbindung zu {host}:{port} nicht möglich (Host-Key nicht vertraut)"),
             "SSH_HOST_KEY_NOT_TRUSTED",
         )
-        .with_connect_log(attempt_log.snapshot()));
+        .with_connect_log(ctx.attempt_log.snapshot()));
     }
-    let key_type = crate::host_key_store::offered_key_type(&raw_key);
-    let (kind, fingerprint, expected_fingerprint) = match decision {
-        HostKeyDecision::Unknown { fingerprint } => (HostKeyKind::Unknown, fingerprint, None),
-        HostKeyDecision::Mismatch {
-            expected_fingerprint,
-            actual_fingerprint,
-        } => (
-            HostKeyKind::Mismatch,
-            actual_fingerprint,
-            Some(expected_fingerprint),
-        ),
-        HostKeyDecision::Trusted => {
-            unreachable!("PendingHostKeyConfirmation wird nur für Unknown/Mismatch gebaut")
-        }
-    };
-
-    tracing::info!(
-        session_id = %session_id,
-        host = %host,
-        port,
-        kind = ?kind,
-        "host key verification needed",
-    );
-
-    let (generation, rx) = confirmations.register_tracked(session_id);
-    // Spec 0017, Abschnitt 2: solange `connect()` hier auf die
-    // Nutzerentscheidung wartet, existiert `session_id` noch in
-    // keiner `Session` (die wird erst nach erfolgreichem
-    // Aufbau eingefügt) — ohne diesen Eintrag würde ein
-    // Frontend-Reload während eines offenen Host-Key-Dialogs den
-    // zugehörigen Tab in der wiederhergestellten Tab-Leiste
-    // verlieren.
-    sessions.register_pending_connection(session_id, server_id);
-    // Issue #546: the host key step waits for the decision.
-    progress(ConnectStepSnapshot::from_records(
-        &attempt_log.snapshot(),
-        true,
-    ));
-    emit_host_key_verification_needed(
-        emitter,
-        session_id,
-        generation.as_u64(),
-        host.clone(),
-        port,
-        kind,
-        fingerprint,
-        expected_fingerprint,
-        key_type,
-        server_name,
-    );
-
-    let wait = tokio::select! {
-        out = wait_for_host_key_decision(confirmations, session_id, generation, rx, timeout) => {
-            Some(out)
-        }
-        () = cancel => None,
-    };
-    sessions.clear_pending_connection(session_id);
-    let Some(wait) = wait else {
-        // Issue #546: cancelled while the dialog is open.
-        // Release the registration and tell the frontend the
-        // prompt is over; the key is not trusted.
-        confirmations.cancel_if_current(&session_id, generation);
-        let _ = finish_host_key_wait(
-            emitter,
-            session_id,
-            generation,
-            HostKeyWait::Abandoned,
-            &host,
-            port,
-        );
-        attempt_log.fail_running("SSH_CONNECT_CANCELLED");
-        progress(attempt_log.progress_snapshot());
-        return Err(connect_cancelled_error().with_connect_log(attempt_log.snapshot()));
-    };
-    // Issue #37: jeder Ausgang des Wartens meldet dem
-    // Frontend das Ende genau dieser Abfrage (`generation`),
-    // damit ein offener Dialog nach Timeout/Abbruch von
-    // selbst schließt. Timeout/Abbruch bleiben Ablehnung.
-    let user_decision = finish_host_key_wait(emitter, session_id, generation, wait, &host, port)
-        .map_err(|err| err.with_connect_log(attempt_log.snapshot()));
-    // Issue #546: the dialog is over — a final, plain
-    // snapshot (the host key step shows its real result)
-    // unless the attempt is retried after Trust.
-    let user_decision = match user_decision {
-        Ok(d) => d,
-        Err(err) => {
-            progress(attempt_log.progress_snapshot());
-            return Err(err);
-        }
-    };
-    match user_decision {
+    let prompt = prompt_for(decision);
+    let (generation, rx) = register_and_emit_prompt(&ctx, &host, port, &raw_key, prompt);
+    match await_decision(&ctx, generation, rx, &host, port, cancel).await? {
         HostKeyUserDecision::Trust => {
-            tracing::info!(session_id = %session_id, host = %host, port, "host key trusted");
-            host_key_store.trust(&host, port, &raw_key)?;
+            tracing::info!(session_id = %ctx.session_id, host = %host, port, "host key trusted");
+            ctx.host_key_store.trust(&host, port, &raw_key)?;
             // Erneuter Versuch mit demselben `target` — s. ADR 0007.
             Ok(())
         }
         HostKeyUserDecision::Reject => {
             tracing::warn!(
-                session_id = %session_id,
+                session_id = %ctx.session_id,
                 host = %host,
                 port,
                 "host key rejected, connection aborted",
             );
-            progress(attempt_log.progress_snapshot());
+            (ctx.progress)(ctx.attempt_log.progress_snapshot());
             // Spec 0069, Teil A4: Code zusätzlich zur
             // bisherigen, host:port-tragenden Meldung
             // (Text unverändert).
@@ -216,9 +113,143 @@ pub async fn resolve_pending_host_key(
                 format!("Verbindung zu {host}:{port} abgelehnt (Host-Key nicht vertraut)"),
                 "SSH_HOST_KEY_NOT_TRUSTED",
             )
-            .with_connect_log(attempt_log.snapshot()))
+            .with_connect_log(ctx.attempt_log.snapshot()))
         }
     }
+}
+
+/// What the prompt shows: the kind of finding and its fingerprints.
+struct PromptContent {
+    kind: HostKeyKind,
+    /// The fingerprint of the key the server offered.
+    fingerprint: String,
+    /// The stored fingerprint, only for a changed key.
+    expected_fingerprint: Option<String>,
+}
+
+/// Decides the kind and fingerprints of the prompt from the check result.
+fn prompt_for(decision: HostKeyDecision) -> PromptContent {
+    match decision {
+        HostKeyDecision::Unknown { fingerprint } => PromptContent {
+            kind: HostKeyKind::Unknown,
+            fingerprint,
+            expected_fingerprint: None,
+        },
+        HostKeyDecision::Mismatch {
+            expected_fingerprint,
+            actual_fingerprint,
+        } => PromptContent {
+            kind: HostKeyKind::Mismatch,
+            fingerprint: actual_fingerprint,
+            expected_fingerprint: Some(expected_fingerprint),
+        },
+        HostKeyDecision::Trusted => {
+            unreachable!("PendingHostKeyConfirmation wird nur für Unknown/Mismatch gebaut")
+        }
+    }
+}
+
+/// Registers the pending decision, marks the connection as pending and emits
+/// the prompt — in this order, so a decision that arrives right after the
+/// event always finds its registration.
+fn register_and_emit_prompt(
+    ctx: &HostKeyFlowContext<'_>,
+    host: &str,
+    port: u16,
+    raw_key: &[u8],
+    prompt: PromptContent,
+) -> (
+    RegistrationGeneration,
+    tokio::sync::oneshot::Receiver<HostKeyUserDecision>,
+) {
+    let key_type = crate::host_key_store::offered_key_type(raw_key);
+    tracing::info!(
+        session_id = %ctx.session_id,
+        host = %host,
+        port,
+        kind = ?prompt.kind,
+        "host key verification needed",
+    );
+
+    let (generation, rx) = ctx.confirmations.register_tracked(ctx.session_id);
+    // Spec 0017, Abschnitt 2: solange `connect()` hier auf die
+    // Nutzerentscheidung wartet, existiert `session_id` noch in
+    // keiner `Session` (die wird erst nach erfolgreichem
+    // Aufbau eingefügt) — ohne diesen Eintrag würde ein
+    // Frontend-Reload während eines offenen Host-Key-Dialogs den
+    // zugehörigen Tab in der wiederhergestellten Tab-Leiste
+    // verlieren.
+    ctx.sessions
+        .register_pending_connection(ctx.session_id, ctx.server_id);
+    // Issue #546: the host key step waits for the decision.
+    (ctx.progress)(ConnectStepSnapshot::from_records(
+        &ctx.attempt_log.snapshot(),
+        true,
+    ));
+    emit_host_key_verification_needed(
+        ctx.emitter,
+        ctx.session_id,
+        generation.as_u64(),
+        host.to_string(),
+        port,
+        prompt.kind,
+        prompt.fingerprint,
+        prompt.expected_fingerprint,
+        key_type,
+        ctx.server_name.clone(),
+    );
+    (generation, rx)
+}
+
+/// Waits for the user's decision, a cancel, the timeout or an abandoned
+/// registration. Only an explicit decision is `Ok`; cancel, timeout and
+/// abandon are errors carrying the step log, and the pending entry of this
+/// registration is gone in every case.
+async fn await_decision(
+    ctx: &HostKeyFlowContext<'_>,
+    generation: RegistrationGeneration,
+    rx: tokio::sync::oneshot::Receiver<HostKeyUserDecision>,
+    host: &str,
+    port: u16,
+    cancel: impl Future<Output = ()>,
+) -> CommandResult<HostKeyUserDecision> {
+    let session_id = ctx.session_id;
+    let wait = tokio::select! {
+        out = wait_for_host_key_decision(ctx.confirmations, session_id, generation, rx, ctx.timeout) => {
+            Some(out)
+        }
+        () = cancel => None,
+    };
+    ctx.sessions.clear_pending_connection(session_id);
+    let Some(wait) = wait else {
+        // Issue #546: cancelled while the dialog is open.
+        // Release the registration and tell the frontend the
+        // prompt is over; the key is not trusted.
+        ctx.confirmations.cancel_if_current(&session_id, generation);
+        let _ = finish_host_key_wait(
+            ctx.emitter,
+            session_id,
+            generation,
+            HostKeyWait::Abandoned,
+            host,
+            port,
+        );
+        ctx.attempt_log.fail_running("SSH_CONNECT_CANCELLED");
+        (ctx.progress)(ctx.attempt_log.progress_snapshot());
+        return Err(connect_cancelled_error().with_connect_log(ctx.attempt_log.snapshot()));
+    };
+    // Issue #37: jeder Ausgang des Wartens meldet dem
+    // Frontend das Ende genau dieser Abfrage (`generation`),
+    // damit ein offener Dialog nach Timeout/Abbruch von
+    // selbst schließt. Timeout/Abbruch bleiben Ablehnung.
+    finish_host_key_wait(ctx.emitter, session_id, generation, wait, host, port).map_err(|err| {
+        // Issue #546: the dialog is over — a final, plain
+        // snapshot (the host key step shows its real result)
+        // unless the attempt is retried after Trust.
+        let err = err.with_connect_log(ctx.attempt_log.snapshot());
+        (ctx.progress)(ctx.attempt_log.progress_snapshot());
+        err
+    })
 }
 
 /// Ausgang des Wartens auf die Host-Key-Entscheidung (Spec 0068, Teil 5b).

@@ -369,6 +369,31 @@ async fn test_flow_mismatch_rejected_does_not_store_key() {
     assert_eq!(events[0].1["kind"], "mismatch");
     assert_eq!(events[0].1["expectedFingerprint"], "SHA256:old");
     assert_eq!(events[1].1["reason"], "decided");
+    assert!(!fx.confirmations.contains(&fx.session_id));
+}
+
+#[tokio::test]
+async fn test_flow_abandoned_registration_never_trusts_and_cleans_up() {
+    let fx = Fixture::new();
+    let abandoner = async {
+        while !fx.confirmations.contains(&fx.session_id) {
+            tokio::task::yield_now().await;
+        }
+        // Drops the sender, as an app shutdown or a re-registration does.
+        fx.confirmations.cancel(&fx.session_id);
+    };
+    let (result, ()) = tokio::join!(
+        fx.run(true, LONG, unknown(), std::future::pending()),
+        abandoner
+    );
+    let err = result.expect_err("an abandoned wait never trusts");
+    assert_eq!(err.code, Some("SSH_CONNECTION_ABANDONED"));
+    assert!(fx.trusted().is_empty());
+    assert!(!fx.confirmations.contains(&fx.session_id));
+    let events = recorded_events(&fx.emitter);
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1].1["reason"], "abandoned");
+    assert_eq!(events[1].1["promptId"], events[0].1["promptId"]);
 }
 
 #[tokio::test]
