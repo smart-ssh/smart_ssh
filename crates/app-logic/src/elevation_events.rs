@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 use crate::event_names as names;
-use crate::events::{emit, EventEmitter};
+use crate::events::{emit, EventEmitter, SessionOnlyPayload};
 use crate::state::SessionId;
 
 #[derive(Debug, Clone, Serialize)]
@@ -18,11 +18,10 @@ pub(crate) struct ElevationAutoDisabledPayload {
 /// Issue #1194: the channel was revoked because the server profile no longer
 /// allows elevated rights.
 pub fn emit_elevation_revoked_by_profile(emitter: &dyn EventEmitter, session_id: SessionId) {
-    // Same wire shape as `SessionOnlyPayload`: `{ "sessionId": ... }`.
     emit(
         emitter,
         names::ELEVATION_REVOKED_BY_PROFILE,
-        &serde_json::json!({ "sessionId": session_id }),
+        &SessionOnlyPayload::new(session_id),
     );
 }
 

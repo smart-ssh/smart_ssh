@@ -163,4 +163,5 @@ fn test_emit_logs_serialization_failure_and_emits_nothing() {
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("ERROR"), "{logged}");
     assert!(logged.contains("some-event"), "{logged}");
+    assert!(!logged.contains("serialization refused"), "{logged}");
 }

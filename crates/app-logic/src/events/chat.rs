@@ -11,11 +11,18 @@ use crate::dto::{ActionOrigin, AutoExecRuleDto};
 use crate::event_names as names;
 use crate::ids::{ActionId, SessionId};
 
+/// Payload of every event that carries only the session id.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub(crate) struct SessionOnlyPayload {
     session_id: SessionId,
+}
+
+impl SessionOnlyPayload {
+    pub(crate) fn new(session_id: SessionId) -> Self {
+        Self { session_id }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
