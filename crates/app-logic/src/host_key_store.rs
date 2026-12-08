@@ -111,8 +111,9 @@ pub struct FileHostKeyStore {
     path: PathBuf,
     /// Lock poisoning is tolerated (`lock_tolerating_poison`): every writer
     /// changes the map in one step (a single insert, or a wholesale swap after
-    /// a successful persist), so a recovered map is consistent — at most one
-    /// trusted key ahead of the file.
+    /// a successful persist), so a recovered map is never half-updated. As
+    /// after a failed `trust`, it may hold trusted keys not yet written to the
+    /// file.
     known: Mutex<KnownHostKeys>,
     /// Issue #672: told after a trusted key was persisted.
     data_changes: Option<DataChangeNotifier>,
