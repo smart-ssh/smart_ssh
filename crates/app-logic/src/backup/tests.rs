@@ -559,7 +559,7 @@ async fn import_into_empty_installation_keeps_ids_and_creates_nothing_else() {
         .any(|g| g.name.contains(LABEL)));
     // The marker is gone and the host keys were written.
     assert_eq!(b.backup.pending_host_keys().await.unwrap(), None);
-    assert_eq!(b.host_keys.entries().unwrap().len(), 1);
+    assert_eq!(b.host_keys.entries().len(), 1);
 }
 
 /// Issue #1637: extension configs (settings kept, unknown kind kept, no
@@ -779,7 +779,7 @@ async fn failures_leave_the_database_unchanged() {
     seed(&local, &build("L", 4, 4, 4)).await;
     BackupKey::create_with_code(&local.backup).await.unwrap();
     let before = state(&local).await;
-    let hk_before = local.host_keys.entries().unwrap();
+    let hk_before = local.host_keys.entries();
     let safety = local.dir.path().join("safety");
     let c = ctx(&local, &safety);
 
@@ -788,7 +788,7 @@ async fn failures_leave_the_database_unchanged() {
         let err = p.confirm_with(&c, &mut |s| s == step).await.unwrap_err();
         assert!(matches!(err, BackupOpError::Store(_)), "{err:?}");
         assert_eq!(state(&local).await, before, "after failing at {step}");
-        assert_eq!(local.host_keys.entries().unwrap(), hk_before);
+        assert_eq!(local.host_keys.entries(), hk_before);
         assert_eq!(local.backup.pending_host_keys().await.unwrap(), None);
     }
 
@@ -857,8 +857,8 @@ async fn pending_host_keys_are_completed_at_start() {
     f.backup.apply_import(&plan).await.unwrap();
     // "Crash": the file still holds the old keys, the marker is set, and the
     // marker is not content.
-    assert_eq!(f.host_keys.entries().unwrap().len(), 1);
-    assert_eq!(f.host_keys.entries().unwrap()[0].0, "O.example.invalid");
+    assert_eq!(f.host_keys.entries().len(), 1);
+    assert_eq!(f.host_keys.entries()[0].0, "O.example.invalid");
     assert!(f.backup.pending_host_keys().await.unwrap().is_some());
     assert!(state(&f)
         .await
@@ -870,7 +870,7 @@ async fn pending_host_keys_are_completed_at_start() {
     assert!(complete_pending_host_keys(&f.backup, &reloaded)
         .await
         .unwrap());
-    assert_eq!(reloaded.entries().unwrap()[0].0, "N.example.invalid");
+    assert_eq!(reloaded.entries()[0].0, "N.example.invalid");
     assert_eq!(f.backup.pending_host_keys().await.unwrap(), None);
     assert!(!complete_pending_host_keys(&f.backup, &reloaded)
         .await
@@ -1411,7 +1411,7 @@ async fn apply_changes_inserts_updates_and_deletes_across_all_types() {
     let after = state(&f).await;
     assert_eq!(sorted(after), sorted(expected));
     assert_eq!(f.backup.pending_host_keys().await.unwrap(), None);
-    assert_eq!(f.host_keys.entries().unwrap().len(), 1);
+    assert_eq!(f.host_keys.entries().len(), 1);
     let kinds = rx
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("views are told to reload");
@@ -1537,7 +1537,7 @@ async fn invalid_change_sets_change_nothing() {
             .expect_err(name);
         assert!(matches!(err, BackupOpError::Invalid(_)), "{name}: {err:?}");
         assert_eq!(state(&f).await, before, "{name}");
-        assert_eq!(f.host_keys.entries().unwrap().len(), 1, "{name}");
+        assert_eq!(f.host_keys.entries().len(), 1, "{name}");
         assert_eq!(f.backup.pending_host_keys().await.unwrap(), None, "{name}");
     }
 }

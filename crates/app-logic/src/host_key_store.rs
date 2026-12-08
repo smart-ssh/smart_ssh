@@ -109,6 +109,10 @@ fn algorithm_key(raw_key: &[u8]) -> String {
 /// host, port and algorithm.
 pub struct FileHostKeyStore {
     path: PathBuf,
+    /// Lock poisoning is tolerated (`lock_tolerating_poison`): every writer
+    /// changes the map in one step (a single insert, or a wholesale swap after
+    /// a successful persist), so a recovered map is consistent — at most one
+    /// trusted key ahead of the file.
     known: Mutex<KnownHostKeys>,
     /// Issue #672: told after a trusted key was persisted.
     data_changes: Option<DataChangeNotifier>,
@@ -153,17 +157,15 @@ impl FileHostKeyStore {
 
     /// Issue #664: every trusted entry as `(host, port, raw key)`, sorted, for
     /// the backup snapshot (Spec 0109, C1).
-    pub fn entries(&self) -> Result<Vec<(String, u16, Vec<u8>)>, SshError> {
-        // Recovering from poison is safe: the map is only ever replaced as a whole
-        // (`*known = map` after a successful persist) or inserted into, so a
-        // panicking holder cannot leave a half-updated key set behind.
+    pub fn entries(&self) -> Vec<(String, u16, Vec<u8>)> {
+        // Poison recovery: see the invariant on `known`.
         let known = lock_tolerating_poison(&self.known);
         let mut out: Vec<(String, u16, Vec<u8>)> = known
             .iter()
             .map(|((host, port, _), raw)| (host.clone(), *port, raw.clone()))
             .collect();
         out.sort();
-        Ok(out)
+        out
     }
 
     /// Issue #665: replaces every trusted entry with `entries` and writes the
@@ -175,9 +177,8 @@ impl FileHostKeyStore {
             let algo = algorithm_key(&raw);
             map.insert((host, port, algo), raw);
         }
-        // Poison recovery is safe here: memory is swapped only after `persist`
-        // succeeded, so whatever a panicked holder left is still a complete key set
-        // that this call overwrites wholesale.
+        // Poison recovery: see the invariant on `known`. The recovered map is not
+        // read, and it is replaced only after `persist` succeeded.
         let mut known = lock_tolerating_poison(&self.known);
         self.persist(&map)?;
         *known = map;
@@ -243,6 +244,7 @@ impl HostKeyStore for FileHostKeyStore {
     /// RSA bekannt, Server bietet zusätzlich ED25519 an) ist dadurch
     /// `Unknown` (neuer Algorithmus), nicht `Mismatch`.
     fn check(&self, host: &str, port: u16, key: &[u8]) -> HostKeyDecision {
+        // Poison recovery: see the invariant on `known`.
         let known = lock_tolerating_poison(&self.known);
         let algo = algorithm_key(key);
         match known.get(&(host.to_string(), port, algo)) {
@@ -265,6 +267,7 @@ impl HostKeyStore for FileHostKeyStore {
     /// ohne Dialog möglich. Ein Key eines ANDEREN, bislang unbekannten
     /// Algorithmus wird zusätzlich gespeichert (s. `HostPortAlgo`).
     fn trust(&self, host: &str, port: u16, key: &[u8]) -> Result<(), SshError> {
+        // Poison recovery: see the invariant on `known`.
         let mut known = lock_tolerating_poison(&self.known);
         let algo = algorithm_key(key);
         known.insert((host.to_string(), port, algo), key.to_vec());
@@ -279,6 +282,7 @@ impl HostKeyStore for FileHostKeyStore {
     /// sorted by algorithm. Takes no write path and does not influence
     /// [`HostKeyStore::check`].
     fn stored_keys(&self, host: &str, port: u16) -> Vec<StoredHostKeyInfo> {
+        // Poison recovery: see the invariant on `known`.
         let known = lock_tolerating_poison(&self.known);
         let mut out: Vec<StoredHostKeyInfo> = known
             .iter()
@@ -330,14 +334,14 @@ mod tests {
         assert!(store.known.is_poisoned());
 
         assert_eq!(
-            store.entries().unwrap(),
+            store.entries(),
             vec![("a.invalid".to_string(), 22, b"key-a".to_vec())]
         );
         store
             .replace_all(vec![("b.invalid".to_string(), 2222, b"key-b".to_vec())])
             .unwrap();
         assert_eq!(
-            store.entries().unwrap(),
+            store.entries(),
             vec![("b.invalid".to_string(), 2222, b"key-b".to_vec())]
         );
     }
@@ -367,7 +371,7 @@ mod tests {
         let res = store.replace_all(vec![("b.invalid".to_string(), 22, b"key-b".to_vec())]);
         assert!(res.is_err());
         assert_eq!(
-            store.entries().unwrap(),
+            store.entries(),
             vec![("a.invalid".to_string(), 22, b"key-a".to_vec())]
         );
     }
