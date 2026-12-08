@@ -296,6 +296,9 @@ pub fn db_connect_failure_text(
         (_, ConnectFailureKind::HostKeyStoreFailed) => {
             return host_key_store_failure_text(&host_key_store_path(&db_path), language)
         }
+        (_, ConnectFailureKind::HostKeyDatabaseFailed) => {
+            return host_key_database_failure_text(Path::new(&db_path), language)
+        }
         (Language::De, kind) => db_connect_failure_message_de(kind, &db_path, &log_dir),
     };
     DialogText {
@@ -441,6 +444,9 @@ fn db_connect_failure_message_de(
         ConnectFailureKind::HostKeyStoreFailed => {
             host_key_store_failure_text(&host_key_store_path(db_path), Language::De).message
         }
+        ConnectFailureKind::HostKeyDatabaseFailed => {
+            host_key_database_failure_text(Path::new(db_path), Language::De).message
+        }
         ConnectFailureKind::MasterPasswordSetupFailedAfterRename => format!(
             "Smart SSH hat deine bisherigen Dateien wie gewünscht zur Seite gelegt, konnte \
              danach aber die Schlüsseldatei für das neue Master-Passwort nicht schreiben. \
@@ -529,6 +535,39 @@ pub fn host_key_store_failure_text(path: &Path, language: Language) -> DialogTex
              protection against a server that was swapped out in the meantime — after \
              deleting, check unknown fingerprints against a trustworthy source (for example \
              by asking the server operator) instead of confirming them blindly.\n\n\
+             Data path: {path}"
+        ),
+    };
+    DialogText {
+        title: cannot_start_title(language).to_string(),
+        message,
+    }
+}
+
+/// Issue #1719 (Spec 0101, A12.1): the trusted host keys live in the encrypted
+/// database and reading or writing them failed. Unlike
+/// [`host_key_store_failure_text`] there is no file to check or delete, so
+/// the text names neither a file nor suggests deleting anything: the
+/// fingerprints are still in the database and are not lost.
+pub fn host_key_database_failure_text(db_path: &Path, language: Language) -> DialogText {
+    let path = sanitize_path_for_display(db_path);
+    let message = match language {
+        Language::De => format!(
+            "Die bekannten Server-Fingerabdrücke von Smart SSH konnten nicht aus der \
+             verschlüsselten Datenbank gelesen werden.\n\n\
+             Es wurde nichts gelöscht oder verändert. Prüfe, ob das Datenverzeichnis \
+             erreichbar ist und genug Speicherplatz hat, und starte Smart SSH erneut. \
+             Kommt derselbe Fehler wieder, nennt das Log die genaue Ursache; ein \
+             Backup lässt sich über „Neu anfangen“ einspielen.\n\n\
+             Datenpfad: {path}"
+        ),
+        Language::En => format!(
+            "Smart SSH could not read its known server fingerprints from the encrypted \
+             database.\n\n\
+             Nothing was deleted or changed. Check that the data directory is reachable \
+             and has enough free space, then start Smart SSH again. If the same error \
+             comes back, the log names the exact cause; a backup can be restored through \
+             \"Start over\".\n\n\
              Data path: {path}"
         ),
     };
@@ -865,6 +904,10 @@ mod tests {
                 "host_key_store".to_string(),
                 host_key_store_failure_text(host_keys, language),
             ),
+            (
+                "host_key_database".to_string(),
+                host_key_database_failure_text(db, language),
+            ),
         ];
         for os in ["linux", "macos", "windows", "android"] {
             for reason in REASONS {
@@ -1094,6 +1137,29 @@ mod tests {
                 text.message, direct.message,
                 "{language:?}: beide Sprachen müssen durch dieselbe Stelle gehen"
             );
+        }
+    }
+
+    /// Issue #1719: a database failure names no file to delete and does not
+    /// suggest deleting anything; the file text keeps its advice.
+    #[test]
+    fn test_1719_host_key_database_failure_text_has_no_file_advice() {
+        let db = Path::new("/tmp/test/smart-ssh.db");
+        for language in [Language::De, Language::En] {
+            let text = host_key_database_failure_text(db, language);
+            assert!(!text.message.contains("host_keys.json"), "{language:?}");
+            assert!(!text.message.contains("gelöscht werden"), "{language:?}");
+            assert!(!text.message.contains("can be deleted"), "{language:?}");
+            assert!(text.message.contains("smart-ssh.db"), "{language:?}");
+            let by_kind = db_connect_failure_text(
+                &ConnectFailureKind::HostKeyDatabaseFailed,
+                db,
+                Path::new("/tmp/test/logs"),
+                language,
+            );
+            assert_eq!(by_kind.message, text.message, "{language:?}");
+            let file = host_key_store_failure_text(Path::new("/tmp/test/host_keys.json"), language);
+            assert!(file.message.contains("host_keys.json"));
         }
     }
 

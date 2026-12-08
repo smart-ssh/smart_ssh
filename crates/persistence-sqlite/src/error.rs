@@ -211,6 +211,11 @@ pub enum ConnectFailureKind {
     /// Fehlerart durch die Rückgabe wandern. Der Text kommt weiter aus
     /// `app_logic::startup_error_messages::host_key_store_failure_text`.
     HostKeyStoreFailed,
+    /// Issue #1719 (Spec 0101, A12.1): the trusted host keys live in the
+    /// encrypted database and reading or writing them there failed. There is
+    /// no file to check or delete, so this has its own text
+    /// (`app_logic::startup_error_messages::host_key_database_failure_text`).
+    HostKeyDatabaseFailed,
     /// Issue #19: Ein anderer Prozess hält die Sperre auf das
     /// Datenverzeichnis ([`crate::DataDirLock`]) — Smart SSH läuft bereits
     /// mit diesem Datenverzeichnis. Die Datenbank wurde nicht angefasst.

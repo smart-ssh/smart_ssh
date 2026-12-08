@@ -209,6 +209,25 @@ impl DatabaseHostKeyStore {
     }
 }
 
+/// Why the move out of `host_keys.json` (or the load afterwards) failed. The
+/// start-up dialog differs: an unreadable old file can be checked or deleted by
+/// the user, a database failure cannot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostKeyMoveError {
+    /// The old `host_keys.json` exists but cannot be read or parsed.
+    LegacyFile(String),
+    /// The database could not be read or written.
+    Database(String),
+}
+
+impl std::fmt::Display for HostKeyMoveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::LegacyFile(m) | Self::Database(m) => f.write_str(m),
+        }
+    }
+}
+
 /// Der einmalige Umzug von `host_keys.json` in die Datenbank (Issue #1719,
 /// Spec 0101, A12.1).
 ///
@@ -222,11 +241,10 @@ impl DatabaseHostKeyStore {
 pub async fn migrate_legacy_host_keys(
     db: &SqliteSecurityStore,
     legacy_path: &Path,
-) -> Result<(), String> {
-    let state: SecurityMigrationState = db
-        .migration_state()
-        .await
-        .map_err(|e| format!("Zustand des Host-Key-Umzugs nicht lesbar: {e}"))?;
+) -> Result<(), HostKeyMoveError> {
+    let state: SecurityMigrationState = db.migration_state().await.map_err(|e| {
+        HostKeyMoveError::Database(format!("Zustand des Host-Key-Umzugs nicht lesbar: {e}"))
+    })?;
     if state.host_keys_done {
         if legacy_path.exists() {
             tracing::warn!(
@@ -237,16 +255,21 @@ pub async fn migrate_legacy_host_keys(
         return Ok(());
     }
     if !legacy_path.exists() {
-        return db
-            .mark_host_keys_done()
-            .await
-            .map_err(|e| format!("Host-Key-Umzug nicht markierbar: {e}"));
+        return db.mark_host_keys_done().await.map_err(|e| {
+            HostKeyMoveError::Database(format!("Host-Key-Umzug nicht markierbar: {e}"))
+        });
     }
 
-    let raw = std::fs::read_to_string(legacy_path)
-        .map_err(|e| format!("Host-Key-Datei {legacy_path:?} konnte nicht gelesen werden: {e}"))?;
-    let entries: Vec<StoredEntry> = serde_json::from_str(&raw)
-        .map_err(|e| format!("Host-Key-Datei {legacy_path:?} ist kein gültiges JSON: {e}"))?;
+    let raw = std::fs::read_to_string(legacy_path).map_err(|e| {
+        HostKeyMoveError::LegacyFile(format!(
+            "Host-Key-Datei {legacy_path:?} konnte nicht gelesen werden: {e}"
+        ))
+    })?;
+    let entries: Vec<StoredEntry> = serde_json::from_str(&raw).map_err(|e| {
+        HostKeyMoveError::LegacyFile(format!(
+            "Host-Key-Datei {legacy_path:?} ist kein gültiges JSON: {e}"
+        ))
+    })?;
     let mut map: KnownHostKeys = HashMap::new();
     for e in entries {
         map.insert((e.host, e.port, algorithm_key(&e.raw_key)), e.raw_key);
@@ -254,23 +277,24 @@ pub async fn migrate_legacy_host_keys(
     let mut expected = records_of(&map);
     expected.sort();
 
-    db.replace_host_keys(&expected)
-        .await
-        .map_err(|e| format!("Host-Keys konnten nicht in die Datenbank geschrieben werden: {e}"))?;
-    let mut read_back = db
-        .host_keys()
-        .await
-        .map_err(|e| format!("Host-Keys nach dem Schreiben nicht lesbar: {e}"))?;
+    db.replace_host_keys(&expected).await.map_err(|e| {
+        HostKeyMoveError::Database(format!(
+            "Host-Keys konnten nicht in die Datenbank geschrieben werden: {e}"
+        ))
+    })?;
+    let mut read_back = db.host_keys().await.map_err(|e| {
+        HostKeyMoveError::Database(format!("Host-Keys nach dem Schreiben nicht lesbar: {e}"))
+    })?;
     read_back.sort();
     if read_back != expected {
-        return Err(
+        return Err(HostKeyMoveError::Database(
             "Die Host-Keys waren nach dem Schreiben in die Datenbank nicht unverändert lesbar"
                 .to_string(),
-        );
+        ));
     }
     db.mark_host_keys_done()
         .await
-        .map_err(|e| format!("Host-Key-Umzug nicht markierbar: {e}"))?;
+        .map_err(|e| HostKeyMoveError::Database(format!("Host-Key-Umzug nicht markierbar: {e}")))?;
     remove_legacy_file(legacy_path);
     tracing::info!(
         count = expected.len(),

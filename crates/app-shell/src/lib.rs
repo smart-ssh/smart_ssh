@@ -227,27 +227,44 @@ pub(crate) async fn open_and_assemble(
     // verschlüsselten Datenbank. Eine noch vorhandene `host_keys.json` wird
     // einmalig übernommen (oder, nach dem Umzug, ungelesen entfernt).
     let security_store = profile_store.security_store(runtime_handle.clone());
-    let host_key_path = app_logic::startup_error_messages::host_key_store_path(db_path);
+    let host_key_path = app_logic::startup_error_messages::host_key_store_path(&db_path);
     tracing::info!("loading host-key store");
     let host_key_store =
         match app_logic::host_key_store::migrate_legacy_host_keys(&security_store, &host_key_path)
             .await
         {
-            Ok(()) => DatabaseHostKeyStore::load(security_store.clone()).await,
+            Ok(()) => DatabaseHostKeyStore::load(security_store.clone())
+                .await
+                .map_err(app_logic::host_key_store::HostKeyMoveError::Database),
             Err(err) => Err(err),
         };
     let host_key_store = match host_key_store {
         Ok(store) => store.with_data_changes(profile_store.data_changes()),
         Err(err) => {
-            let text = app_logic::startup_error_messages::host_key_store_failure_text(
-                &host_key_path,
-                inputs.language,
-            );
+            use app_logic::host_key_store::HostKeyMoveError;
+            // An unreadable old file can be checked by the user; a database
+            // failure has no file to point to.
+            let (kind, text) = match &err {
+                HostKeyMoveError::LegacyFile(_) => (
+                    persistence_sqlite::ConnectFailureKind::HostKeyStoreFailed,
+                    app_logic::startup_error_messages::host_key_store_failure_text(
+                        &host_key_path,
+                        inputs.language,
+                    ),
+                ),
+                HostKeyMoveError::Database(_) => (
+                    persistence_sqlite::ConnectFailureKind::HostKeyDatabaseFailed,
+                    app_logic::startup_error_messages::host_key_database_failure_text(
+                        &db_path,
+                        inputs.language,
+                    ),
+                ),
+            };
             tracing::error!(error = %err, "fatal: host-key store failed to load");
             // Der Text steht schon fest, deshalb reist er als `detail` mit
             // (s. Kommentar beim Öffnen der Datenbank).
             return Err(app_logic::database_startup::StartupAbort::Fatal {
-                kind: persistence_sqlite::ConnectFailureKind::HostKeyStoreFailed,
+                kind,
                 detail: format!("{}: {err}", text.title),
             });
         }
@@ -264,7 +281,7 @@ pub(crate) async fn open_and_assemble(
     {
         tracing::error!(error = %err, "fatal: pending host keys could not be completed");
         return Err(app_logic::database_startup::StartupAbort::Fatal {
-            kind: persistence_sqlite::ConnectFailureKind::HostKeyStoreFailed,
+            kind: persistence_sqlite::ConnectFailureKind::HostKeyDatabaseFailed,
             detail: err.to_string(),
         });
     }
