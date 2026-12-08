@@ -136,8 +136,9 @@ Regeln:
 - Anbieter-Texte (Titel, Detail, Antworten, die gewählte Antwort) werden
   gegen den umgebenden Satz isoliert: Zeichen zur Richtungssteuerung ändern
   weder die Reihenfolge der App-Texte noch werden sie entfernt. Ein gekürzter
-  Text wird nach Zeichen (nicht mitten in einem Zeichen wie einem Emoji)
-  gekürzt; Grenze bleibt 240 Zeichen.
+  Text wird nach Unicode-Zeichen (Codepoints) gekürzt, nie mitten in einem
+  Ersatzpaar; zusammengesetzte Emoji (z. B. mit Hautton oder Flaggen) können
+  dabei getrennt werden; Grenze bleibt 240 Zeichen.
 - Solange eine Rückfrage offen ist, steht der Hinweis, dass die Antwort nichts
   auf dem Server ausführt, in normaler Textfarbe direkt unter der Überschrift
   und vor dem Titel; nach der Antwort entfällt er.
