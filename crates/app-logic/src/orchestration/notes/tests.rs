@@ -2111,7 +2111,6 @@ async fn test_t11_spec_0096_note_proposal_via_mcp_is_redacted_in_event_and_revis
     let profile_store =
         InMemoryProfileStore::new().with_server(ServerBuilder::new().id(session.server_id).build());
     let confirmations = ConfirmationRegistry::new();
-
     let flow = crate::orchestration::handle_mcp_action_proposed(
         &session,
         Uuid::new_v4(),

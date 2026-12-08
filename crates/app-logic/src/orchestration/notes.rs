@@ -1564,7 +1564,6 @@ pub async fn propose_note_from_chat_content(
         Some(existing) if !existing.trim().is_empty() => format!("{existing}\n\n{content}"),
         _ => content,
     };
-
     handle_action_proposed(
         session,
         session_id,
