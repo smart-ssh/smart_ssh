@@ -244,10 +244,8 @@ struct Fixture {
 }
 
 impl Fixture {
-    /// The connection attempt is registered as pending, as the connect path
-    /// does before it reaches the host key check.
     fn new() -> Self {
-        let fx = Self {
+        Self {
             store: RecordingStore::default(),
             confirmations: ConfirmationRegistry::new(),
             sessions: SessionManager::new(),
@@ -255,11 +253,7 @@ impl Fixture {
             log: ConnectLog::new(),
             session_id: Uuid::new_v4(),
             server_name: None,
-        };
-        fx.sessions
-            .register_pending_connection(fx.session_id, ServerId(Uuid::new_v4()));
-        assert!(fx.has_pending_connection(), "precondition");
-        fx
+        }
     }
 
     fn has_pending_connection(&self) -> bool {
@@ -400,6 +394,10 @@ async fn test_flow_abandoned_registration_never_trusts_and_cleans_up() {
         while !fx.confirmations.contains(&fx.session_id) {
             tokio::task::yield_now().await;
         }
+        assert!(
+            fx.has_pending_connection(),
+            "the flow registers the pending connection while it waits"
+        );
         // Drops the sender, as an app shutdown or a re-registration does.
         fx.confirmations.cancel(&fx.session_id);
     };
@@ -458,6 +456,10 @@ async fn test_flow_cancel_while_waiting_releases_registration_and_never_trusts()
         while !fx.confirmations.contains(&fx.session_id) {
             tokio::task::yield_now().await;
         }
+        assert!(
+            fx.has_pending_connection(),
+            "the flow registers the pending connection while it waits"
+        );
         tx.send(()).unwrap();
     };
     let (result, ()) = tokio::join!(fx.run(true, LONG, unknown(), cancel), canceller);
