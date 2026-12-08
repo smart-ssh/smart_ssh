@@ -665,6 +665,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "AI:s andra åsikt är påslagen men kunde inte ställas in för den här sessionen (leverantören borttagen eller inloggningsuppgift saknas). Kommandon kontrolleras inte av den – rätta inställningen och anslut igen.",
     "REDACTION_INCOMPLETE": "Vissa hemliga värden för den här servern kunde inte läsas in; de maskeras kanske inte i det som skickas till AI:n.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "De aktuella servertaggarna kunde inte läsas – kräver bekräftelse",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Serverns skal är inte ett POSIX-skal (sh, bash, dash, ksh, ash, mksh, posh) eller kunde inte fastställas och kan läsa kommandot annorlunda än filtret – kräver bekräftelse",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risken bedömdes som röd, eller kunde inte bedömas tillförlitligt (t.ex. för långt) – kräver alltid bekräftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Anteckningsuppdateringar kräver alltid bekräftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskrivningar kräver alltid bekräftelse",

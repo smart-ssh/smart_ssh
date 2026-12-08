@@ -1657,4 +1657,5 @@ mod non_writing_redirection_adversarial {
 mod env_assignments;
 mod shell_lexing;
 mod sudo_options;
+mod target_shells;
 mod tests_execution_wrappers;
