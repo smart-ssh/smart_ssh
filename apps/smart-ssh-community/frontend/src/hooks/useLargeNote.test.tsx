@@ -7,11 +7,12 @@ import { useLargeNote } from "./useLargeNote";
 
 const mockThreshold = vi.fn();
 const mockShrink = vi.fn();
-vi.mock("../api/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../api/api")>()),
-  largeNoteDialogThresholdChars: () => mockThreshold(),
-  requestNoteShrink: (id: string) => mockShrink(id),
-}));
+vi.mock("../api/api", async () =>
+  (await import("../test/apiMock")).createApiMock({
+    largeNoteDialogThresholdChars: () => mockThreshold(),
+    requestNoteShrink: (id: string) => mockShrink(id),
+  }),
+);
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <I18nextProvider i18n={testI18n}>{children}</I18nextProvider>
