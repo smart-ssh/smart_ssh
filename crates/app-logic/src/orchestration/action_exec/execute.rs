@@ -195,9 +195,10 @@ pub(crate) async fn emit_action_error(
 
 /// Spec 0039, Abschnitte 1, 3 und 5: like [`emit_action_error`] for an error
 /// whose text the server controls (an SFTP status message, sudo's stderr, a
-/// transport error). `message` is the app's own part and stays readable
-/// outside the fence; `server_text` is redacted and fenced as `<stderr>` with
-/// `source`. The session then counts as having read untrusted content, and
+/// transport error). `message` is the app's own part: the UI form names the
+/// path or command, the AI form does not, because a name the server or the
+/// AI chose must not stand outside the fence; `source` names it inside.
+/// `server_text` is redacted and fenced as `<stderr>` with `source`. The session then counts as having read untrusted content, and
 /// the injection check runs as for command output.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub(crate) async fn emit_action_error_with_server_text(
@@ -205,7 +206,7 @@ pub(crate) async fn emit_action_error_with_server_text(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
     action_id: ActionId,
-    message: &str,
+    (message, ai_message): (&str, &str),
     (source, server_text): (&str, &str),
     code: Option<&'static str>,
     persist: bool,
@@ -213,7 +214,7 @@ pub(crate) async fn emit_action_error_with_server_text(
     use ssh_manager_core::ai::{fence_untrusted, UntrustedKind};
     let server_text = session.redactor.redact_text(server_text);
     let ai_text = format!(
-        "{message}:\n{}",
+        "{ai_message}:\n{}",
         fence_untrusted(UntrustedKind::CommandStderr, source, &server_text)
     );
     crate::events::emit_chat_error_with_details(
@@ -553,7 +554,10 @@ impl CommandReport<'_> {
             self.emitter,
             self.session_id,
             self.action_id,
-            &format!("Kommando '{command}' konnte nicht ausgeführt werden"),
+            (
+                &format!("Kommando '{command}' konnte nicht ausgeführt werden"),
+                "Kommando konnte nicht ausgeführt werden",
+            ),
             (&source, &err.to_string()),
             Some(code),
             self.persist,

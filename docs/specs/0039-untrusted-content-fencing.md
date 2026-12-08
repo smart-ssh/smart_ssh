@@ -50,9 +50,11 @@ Sitzung schon eingelesen wurde.
 - Es gibt keinen Weg, auf dem Inhalt aus diesen Quellen ungefenct oder
   unentschärft in einen an die KI gehenden Text gelangt.
 - Bei einer fehlgeschlagenen Aktion bleibt die eigene Beschreibung der App
-  (was fehlschlug, z. B. „Lesen von '<Pfad>' fehlgeschlagen") lesbar
-  außerhalb des Fence; der Fehlertext der Verbindung bzw. des Servers steht
-  darin, redigiert und als `stderr` gefencet. Er zählt wie jede andere
+  (was fehlschlug, z. B. „Lesen fehlgeschlagen") lesbar außerhalb des
+  Fence; Pfad bzw. Kommando nennt für die KI nur das `source` im Fence, weil
+  auch ein Dateiname vom Server stammen kann. Der Fehlertext der Verbindung
+  bzw. des Servers steht im Fence, redigiert und als `stderr` gefencet. Die
+  Meldung in der App nennt Pfad bzw. Kommando weiterhin. Er zählt wie jede andere
   Quelle aus §1 für die Eskalation nach §5 und für die Prüfung nach §5.2.
   Ein externes MCP-Tool bekommt den Fehler in derselben gefencten Form.
 

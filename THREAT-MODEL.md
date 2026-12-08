@@ -41,7 +41,8 @@ When you chat in a session, the active AI provider receives:
   files the AI asked to read** — both redacted, then fenced as untrusted
   content.
 - **Error results of actions**: the app's own description of what failed
-  stays plain; any text from the server or transport in the error (an SFTP
+  stays plain and names the path or command only inside the fence; any
+  text from the server or transport in the error (an SFTP
   status message, sudo's error output, a connection error) is redacted and
   fenced like command output, marks the session as having read untrusted
   content and goes through the optional injection check. External MCP

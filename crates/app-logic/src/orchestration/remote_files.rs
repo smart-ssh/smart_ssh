@@ -146,7 +146,10 @@ async fn emit_sftp_channel_error(
         session,
         emitter,
         (session_id, action_id),
-        &format!("SFTP-Zugriff auf '{path}' nicht möglich"),
+        (
+            &format!("SFTP-Zugriff auf '{path}' nicht möglich"),
+            "SFTP-Zugriff nicht möglich",
+        ),
         path,
         &err,
         persist,
@@ -154,13 +157,20 @@ async fn emit_sftp_channel_error(
     .await
 }
 
+/// Names no path, so the UI and the AI get the same text.
+const SFTP_OPEN_FAILED: (&str, &str) = (
+    "SFTP konnte nicht geöffnet werden",
+    "SFTP konnte nicht geöffnet werden",
+);
+
 /// Spec 0039: an SFTP/transport error carries text the server controls; it
-/// reaches the AI fenced, with `message` (the app's part) outside the fence.
+/// reaches the AI fenced, with `messages` (the app's part for the UI and for
+/// the AI, see [`emit_action_error_with_server_text`]) outside the fence.
 async fn emit_sftp_error(
     session: &Session,
     emitter: &dyn EventEmitter,
     (session_id, action_id): (SessionId, ActionId),
-    message: &str,
+    messages: (&str, &str),
     path: &str,
     err: &SshError,
     persist: bool,
@@ -172,7 +182,7 @@ async fn emit_sftp_error(
         emitter,
         session_id,
         action_id,
-        message,
+        messages,
         (path, &err.to_string()),
         Some(err.code()),
         persist,
@@ -200,7 +210,7 @@ pub(crate) async fn execute_read_remote_file(
             session,
             emitter,
             (session_id, action_id),
-            "SFTP konnte nicht geöffnet werden",
+            SFTP_OPEN_FAILED,
             &path,
             &err,
             persist,
@@ -365,7 +375,10 @@ pub(crate) async fn execute_read_remote_file(
                 session,
                 emitter,
                 (session_id, action_id),
-                &format!("Lesen von '{path}' fehlgeschlagen"),
+                (
+                    &format!("Lesen von '{path}' fehlgeschlagen"),
+                    "Lesen fehlgeschlagen",
+                ),
                 &path,
                 &err,
                 persist,
@@ -694,7 +707,7 @@ pub(crate) async fn execute_write_remote_file(
             session,
             emitter,
             (session_id, action_id),
-            "SFTP konnte nicht geöffnet werden",
+            SFTP_OPEN_FAILED,
             &path,
             &err,
             persist,
@@ -790,7 +803,12 @@ pub(crate) async fn execute_write_remote_file(
                         session,
                         emitter,
                         (session_id, action_id),
-                        &format!("Schreiben von '{path}' fehlgeschlagen (auch mit Sudo-Rechten)"),
+                        (
+                            &format!(
+                                "Schreiben von '{path}' fehlgeschlagen (auch mit Sudo-Rechten)"
+                            ),
+                            "Schreiben fehlgeschlagen (auch mit Sudo-Rechten)",
+                        ),
                         &path,
                         &err,
                         persist,
@@ -808,7 +826,10 @@ pub(crate) async fn execute_write_remote_file(
                 session,
                 emitter,
                 (session_id, action_id),
-                &format!("Schreiben von '{path}' fehlgeschlagen"),
+                (
+                    &format!("Schreiben von '{path}' fehlgeschlagen"),
+                    "Schreiben fehlgeschlagen",
+                ),
                 &path,
                 &err,
                 persist,
