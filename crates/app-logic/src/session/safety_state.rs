@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex as StdMutex};
 
 use ssh_manager_core::ai::AiProvider;
 
+use ssh_manager_core::ssh::{CommandShell, SshTransport};
+
 use super::{CommandEvaluator, SwappableSudoPassword};
 
 /// Issue #871: everything of a session that belongs to the safety model.
@@ -53,6 +55,12 @@ pub struct SafetyState {
     /// bestehender Test mit rotem Kommando und Allow-Regel sichtbar bricht,
     /// statt still auf „aus" zu laufen.
     pub red_risk_always_confirm: bool,
+    /// `true` only while the shell that runs this session's commands is sh,
+    /// bash, dash, ksh, ash, mksh or posh (`crate::connect::session_builder::probe_command_shell`), determined
+    /// at connect and again for every new connection of a reconnect. The
+    /// filter reads commands as a POSIX shell does: on any other shell a
+    /// command never runs without confirmation.
+    pub posix_shell: std::sync::atomic::AtomicBool,
     /// Issue #464 (Spec 0038): the edition's transform for approved text right
     /// before it is sent (`AppState.outgoing_transform`). `None`: text is sent
     /// unchanged.
@@ -149,4 +157,15 @@ pub struct SafetyState {
     /// also auch vor dem Setzen des Indikators). Ein weiterer MCP-Vorschlag
     /// wird dann abgewiesen.
     pub mcp_confirmation_claim: std::sync::atomic::AtomicBool,
+}
+
+impl SafetyState {
+    /// Records the shell of a new connection (reconnect). Not POSIX while the
+    /// probe runs.
+    pub(crate) async fn reprobe_command_shell(&self, transport: &mut dyn SshTransport) {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.posix_shell.store(false, SeqCst);
+        let shell = crate::connect::session_builder::probe_command_shell(transport).await;
+        self.posix_shell.store(shell == CommandShell::Posix, SeqCst);
+    }
 }

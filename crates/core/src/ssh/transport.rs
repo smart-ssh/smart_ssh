@@ -118,6 +118,13 @@ pub trait SshTransport: Send + Sync {
         Ok(None)
     }
     async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError>;
+    /// The shell this transport runs commands with, if the transport fixes
+    /// it (the local pseudo-server). `None` (default): the account's shell
+    /// on the server, which the session determines with
+    /// [`SHELL_PROBE`](super::SHELL_PROBE).
+    fn command_shell(&self) -> Option<super::CommandShell> {
+        None
+    }
     /// Öffnet eine SFTP-Session als weiteren Subsystem-Channel derselben
     /// Verbindung (Spec 0020, Abschnitt 3) — kein zweiter Verbindungsaufbau,
     /// keine erneute Auth/Host-Key-Prüfung. Default-Implementierung liefert

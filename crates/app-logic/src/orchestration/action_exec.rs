@@ -162,6 +162,10 @@ mod tests_auto_exec_rules;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_server_tags;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_command_shell;
 
 #[cfg(test)]
 mod tests_path_normalisation;
