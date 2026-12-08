@@ -100,6 +100,128 @@ mod unix {
         assert!(resolve_with(Some(data.to_str().unwrap()), None, None, None).is_err());
     }
 
+    /// Runs `body` in a child process (this test binary, same test) under
+    /// the given umask: the umask is process-wide and would change the
+    /// directories other tests create concurrently.
+    fn with_umask(mask: libc::mode_t, test: &str, body: impl FnOnce(&dyn Fn())) {
+        if std::env::var_os("DATA_DIR_UMASK_CHILD").is_some() {
+            // The body applies the mask after it has made its temp directory.
+            body(&|| {
+                // SAFETY: umask(2) cannot fail; this process only runs this test.
+                #[expect(unsafe_code, reason = "umask(2) is infallible")]
+                unsafe {
+                    libc::umask(mask)
+                };
+            });
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--test-threads=1", "--nocapture"])
+            .env("DATA_DIR_UMASK_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn test_missing_parents_are_created_owner_only_under_umask_000() {
+        with_umask(
+            0,
+            "data_dir_trust::tests::unix::test_missing_parents_are_created_owner_only_under_umask_000",
+            |apply_umask| {
+                let tmp = tempfile::tempdir().unwrap();
+                apply_umask();
+                let base = tmp.path().join("base");
+                std::fs::create_dir(&base).unwrap();
+                set_mode(&base, 0o755);
+                let data = base.join("a").join("b").join("data");
+                create_data_dir(&data).unwrap();
+                for d in [base.join("a"), base.join("a").join("b"), data.clone()] {
+                    assert_eq!(mode_of(&d), 0o700, "{}", d.display());
+                }
+                // The existing parent keeps its mode.
+                assert_eq!(mode_of(&base), 0o755);
+            },
+        );
+    }
+
+    #[test]
+    fn test_data_dir_with_created_parents_starts_under_umask_002() {
+        with_umask(
+            0o002,
+            "data_dir_trust::tests::unix::test_data_dir_with_created_parents_starts_under_umask_002",
+            |apply_umask| {
+                let tmp = tempfile::tempdir().unwrap();
+                apply_umask();
+                let data = tmp.path().join("x").join("y").join("data");
+                let resolved = resolve_with(Some(data.to_str().unwrap()), None, None, None);
+                assert!(resolved.is_ok(), "{:?}", resolved.err().map(|e| e.reason));
+            },
+        );
+    }
+
+    #[test]
+    fn test_refused_existing_chain_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open_parent = tmp.path().join("open");
+        std::fs::create_dir(&open_parent).unwrap();
+        set_mode(&open_parent, 0o777);
+        let data = open_parent.join("a").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(err.contains("modified by other users"), "{err}");
+        assert!(!open_parent.join("a").exists());
+    }
+
+    #[test]
+    fn test_refused_higher_ancestor_of_missing_chain_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = tmp.path().join("open");
+        let mid = open.join("mid");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::create_dir(&mid).unwrap();
+        set_mode(&mid, 0o755);
+        set_mode(&open, 0o777);
+        let data = mid.join("missing").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(
+            err.contains("modified by other users") && err.contains("open"),
+            "{err}"
+        );
+        assert!(!mid.join("missing").exists());
+    }
+
+    #[test]
+    fn test_symlink_into_open_folder_in_existing_prefix_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = tmp.path().join("open");
+        std::fs::create_dir(&open).unwrap();
+        let target = open.join("target");
+        std::fs::create_dir(&target).unwrap();
+        set_mode(&target, 0o755);
+        set_mode(&open, 0o777);
+        let link = tmp.path().join("link");
+        symlink(&target, &link).unwrap();
+        let data = link.join("missing").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(err.contains("modified by other users"), "{err}");
+        assert!(!target.join("missing").exists());
+    }
+
+    #[test]
+    fn test_dotdot_after_missing_folder_is_refused_creating_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("missing").join("..").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(err.contains("\"..\" follows a folder"), "{err}");
+        assert!(!tmp.path().join("missing").exists());
+        assert!(!tmp.path().join("data").exists());
+    }
+
     #[test]
     fn test_sticky_parent_is_accepted() {
         // The temp dir itself lives under /tmp (sticky) and is accepted too.
