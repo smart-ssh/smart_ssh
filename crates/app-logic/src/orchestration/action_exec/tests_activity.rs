@@ -1069,8 +1069,8 @@ async fn confirmed_write(
     sudo: bool,
 ) -> (Option<String>, Option<String>) {
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S cp -p ", output(""))
-        .with_prefix_response("sudo -S install -m ", output(""));
+        .with_prefix_response("/bin/sh -c 'sudo -S cp -p ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let mut session = session_allowing_all(transport);
     if sudo {
         session
