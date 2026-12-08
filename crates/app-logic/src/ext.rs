@@ -108,8 +108,8 @@ pub fn file_host_keys(state: &AppState) -> &FileHostKeyStore {
     state.file_host_keys.as_ref()
 }
 
-/// Ids of the servers that have at least one open session, each once,
-/// sorted by id.
+/// Ids of the servers that have at least one open session or a connection
+/// waiting on a host-key decision, each once, sorted by id.
 pub fn open_session_server_ids(state: &AppState) -> Vec<ServerId> {
     state.sessions.server_ids()
 }

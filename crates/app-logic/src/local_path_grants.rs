@@ -289,19 +289,22 @@ mod tests {
         let missing = dir.path().join("missing.txt");
 
         assert_eq!(
-            count_warnings(|| drop(grants.check(session, &missing, None))),
+            count_warnings(|| assert!(grants.check(session, &missing, None).is_err())),
             0
         );
         assert_eq!(
-            count_warnings(|| drop(grants.check(session, &other, None))),
+            count_warnings(|| assert!(grants.check(session, &other, None).is_err())),
             1
         );
         assert_eq!(
-            count_warnings(|| drop(grants.check(session, &picked, None))),
+            count_warnings(|| assert!(grants.check(session, &picked, None).is_ok())),
             0
         );
         let snapshot = grants.snapshot(session, None);
-        assert_eq!(count_warnings(|| drop(snapshot.check(&other))), 0);
+        assert_eq!(
+            count_warnings(|| assert!(snapshot.check(&other).is_err())),
+            0
+        );
     }
 
     #[test]

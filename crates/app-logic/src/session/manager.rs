@@ -267,12 +267,15 @@ impl SessionManager {
         lock_tolerating_poison(&self.pending_connections).remove(&id);
     }
 
-    /// The server of every open session, sorted by id, each server once.
+    /// The server of every open session and of every connection still waiting
+    /// on a host-key decision (the same set `snapshot` lists), sorted by id,
+    /// each server once.
     pub fn server_ids(&self) -> Vec<ServerId> {
         let mut ids: Vec<ServerId> = lock_tolerating_poison(&self.sessions)
             .values()
             .map(|session| session.server_id)
             .collect();
+        ids.extend(lock_tolerating_poison(&self.pending_connections).values());
         ids.sort_by_key(|id| id.0);
         ids.dedup();
         ids

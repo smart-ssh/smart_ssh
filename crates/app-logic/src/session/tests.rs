@@ -793,17 +793,21 @@ async fn claims_are_per_chat_session() {
         .is_ok());
 }
 
-/// Issue #878: `open_session_server_ids` returns each server once, even
-/// with two open sessions on it.
+/// Issue #878: `server_ids` returns each server once, sorted, even with two
+/// open sessions on it, and includes servers whose connection is only waiting
+/// on a host-key decision (alone or next to an open session).
 #[test]
-fn test_ext_open_session_server_ids_are_deduplicated() {
+fn test_server_ids_are_sorted_deduplicated_and_include_pending_connections() {
     let manager = SessionManager::new();
     let a = ServerId::new();
     let b = ServerId::new();
+    let pending_only = ServerId::new();
     for server in [a, a, b] {
         manager.insert(Uuid::new_v4(), Arc::new(dummy_session(server)));
     }
-    let mut expected = vec![a, b];
+    manager.register_pending_connection(Uuid::new_v4(), pending_only);
+    manager.register_pending_connection(Uuid::new_v4(), a);
+    let mut expected = vec![a, b, pending_only];
     expected.sort_by_key(|id| id.0);
     assert_eq!(manager.server_ids(), expected);
     assert!(SessionManager::new().server_ids().is_empty());
