@@ -423,6 +423,7 @@
   },
   "confirmDialog": {
     "editableCommand": "コマンド — 編集可能",
+    "hiddenCharsHint": "非表示の文字がエスケープとして表示されています。編集すると、表示どおりの文字として送信されます。",
     "execute": "実行",
     "deny": "拒否",
     "scopeThisServer": "このサーバー",
