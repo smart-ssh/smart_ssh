@@ -194,11 +194,9 @@ pub(crate) fn ambiguous_text_fragments(command: &str) -> Vec<String> {
 
 /// With `keep_substitutions`, each segment keeps its command substitutions
 /// and non-ASCII spaces (for [`resolved_forms`]).
-///
-/// `with_substitutions` is false for the text of a command read out of a
-/// segment ([`super::compound::inner_commands`]): its substitutions are the
-/// ones of the segment, which is descended into on its own. Descending again
-/// would read every nesting level twice, so the work doubled with each level.
+/// `with_substitutions` is false for a command read out of a segment
+/// (`compound::inner_commands`): its substitutions are the segment's own, and
+/// descending twice doubles the work per level.
 fn segment_command_at_depth(
     command: &str,
     depth: usize,
@@ -239,10 +237,7 @@ fn segment_command_at_depth(
                         false,
                     ));
                 }
-                if !with_substitutions {
-                    continue;
-                }
-                for inner in inner_contents {
+                for inner in inner_contents.into_iter().filter(|_| with_substitutions) {
                     result.extend(segment_command_at_depth(
                         &inner,
                         depth + 1,
