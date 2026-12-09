@@ -256,8 +256,8 @@ pub(crate) fn map_sftp_init_error(
 }
 
 /// Regular file by the full `S_IFMT` field. `russh-sftp`'s `is_regular()` only
-/// tests whether the `S_IFREG` bit is set, which sockets, block devices and
-/// symlinks (`S_IFLNK` contains it) also have.
+/// tests whether the `S_IFREG` bit is set, which sockets (`S_IFSOCK`) and
+/// symlinks (`S_IFLNK`) also contain.
 fn is_regular_mode(mode: u32) -> bool {
     mode & 0o170000 == 0o100000
 }

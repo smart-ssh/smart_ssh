@@ -267,21 +267,27 @@ async fn test_sudo_fallback_backup_into_a_directory_fails_and_removes_the_stray_
     );
 }
 
-/// Issue #1787: a symlink at the backup name fails
-/// the write before `install` and still removes the sibling.
+/// Issue #1787: with a regular sibling, a directory or symlink at the backup
+/// name is refused by the type check itself.
 #[tokio::test]
-async fn test_sudo_fallback_backup_symlink_fails_closed() {
-    {
-        let kind = (false, true);
-        let calls = sudo_write_with_backup_kind(kind).await;
-        assert!(
-            calls.iter().any(|c| c.starts_with("sudo -S rm -f ")),
-            "{kind:?}: {calls:?}"
-        );
-        assert!(
-            !calls.iter().any(|c| c.starts_with("sudo -S install")),
-            "{kind:?}: {calls:?}"
-        );
+async fn test_sudo_fallback_backup_name_not_a_regular_file_fails_closed() {
+    for (is_dir, is_symlink) in [(true, false), (false, true)] {
+        let run = sudo_write_with_lstat(|sftp, path| {
+            let prefix = format!("{path}.smartssh-backup-");
+            let seen = std::sync::atomic::AtomicBool::new(false);
+            sftp.with_lstat_rule(move |p| {
+                let name = p.strip_prefix(prefix.as_str())?;
+                if name.contains('.') {
+                    return Some(Ok(lstat_entry(p, false, false)));
+                }
+                if !seen.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    return Some(Err(SshError::ChannelError("no such file".into())));
+                }
+                Some(Ok(lstat_entry(p, is_dir, is_symlink)))
+            })
+        })
+        .await;
+        assert_backup_refused(&run, "not a regular file");
     }
 }
 

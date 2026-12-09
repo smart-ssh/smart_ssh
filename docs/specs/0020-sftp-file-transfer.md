@@ -163,14 +163,15 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    gelinkt. Die App prüft über SFTP vor dem Linken, dass der Backup-Name
    noch frei ist, und danach, dass er eine reguläre Datei ist, die mit der
    Zwischenkopie in Größe, Rechten, Eigentümer, Gruppe und Änderungszeit
-   übereinstimmt; meldet der Server keinen Dateityp, gilt die Prüfung als
-   fehlgeschlagen. Das funktioniert auch auf Servern, deren `ln` die Option
-   `-T` nicht kennt (z. B. BSD, macOS): Dort legt `ln` den Link, wenn am
-   Backup-Namen schon ein Verzeichnis liegt, kurzzeitig als Eintrag in diesem
-   Verzeichnis an. Die Prüfung erkennt das (kein Backup wird akzeptiert),
-   die Aktion scheitert vor dem Schreiben mit einer Meldung, die den Grund
-   nennt, und der Link im Verzeichnis sowie die Zwischenkopie werden
-   entfernt. Scheitert das Backup, scheitert der Schreibvorgang.
+   übereinstimmt; fehlt dem Eintrag der Dateityp, der Eigentümer, die Gruppe
+   oder die Änderungszeit (bei Backup-Name oder Zwischenkopie), gilt die
+   Prüfung als fehlgeschlagen. Das funktioniert auch auf Servern, deren `ln` die Option
+   `-T` nicht kennt (z. B. BSD, macOS): Dort kann `ln` den Link als Eintrag in einem Verzeichnis anlegen, das erst
+   zwischen der Freiheitsprüfung und `ln` am Backup-Namen erscheint (ein schon
+   vorhandenes Verzeichnis wird vor `ln` auf jedem Server abgewiesen). Die
+   Prüfung erkennt das (kein Backup wird akzeptiert), die Aktion scheitert vor
+   dem Schreiben mit einer Meldung, die den Grund nennt; die Zwischenkopie
+   und ein solcher Link werden nach Möglichkeit entfernt. Scheitert das Backup, scheitert der Schreibvorgang.
    Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
    Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
    Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert; die
