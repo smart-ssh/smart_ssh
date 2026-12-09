@@ -60,6 +60,13 @@ pub(super) struct Lexed {
     /// A `${` that starts neither a function substitution nor a parameter
     /// expansion bash accepts (`${a;rm;}`, `${a|b}`): a "bad substitution".
     pub(super) bad_substitution: bool,
+    /// A parameter expansion other than `${name}`, `${digits}` or a special
+    /// parameter (subscript, offset, indirection, transformation, ...), an
+    /// arithmetic expansion `$[...]`, or an unquoted `$` before `,` or `}`,
+    /// which brace expansion can turn into one of them. bash may evaluate the content of a
+    /// variable in it as an arithmetic expression or a prompt string, which
+    /// can run commands the text does not show.
+    pub(super) evaluating_expansion: bool,
     /// Per char: in the top-level command list, outside any quote,
     /// expansion or substitution. Only there do operators split segments.
     pub(super) top_level: Vec<bool>,
@@ -189,6 +196,7 @@ pub(super) fn lex(cmd: &str, mode: CommentMode) -> Option<Lexed> {
             comment: false,
             escape_in_backticks: false,
             bad_substitution: false,
+            evaluating_expansion: false,
             top_level: Vec::with_capacity(chars.len()),
             top_level_in_parameters: Vec::with_capacity(chars.len()),
             substitutions: Vec::new(),
@@ -244,6 +252,13 @@ impl Lexer<'_> {
                 return Some(i + 2);
             }
             '$' if next == Some('{') => return Some(self.dollar_brace(i, false)),
+            // `$[`, and a `$` that brace expansion may join with the next
+            // word (`{$,}{...}`, `{a,$}[...]`) into an expansion.
+            '$' if matches!(next, Some('[' | ',' | '}')) => {
+                self.out.evaluating_expansion = true;
+                self.push(c);
+                self.mark(false, false);
+            }
             '(' => {
                 self.out.argument_parenthesis |= !list.command_start && self.stack.len() == 1;
                 self.push(c);
@@ -374,6 +389,10 @@ impl Lexer<'_> {
                 return Some(i + 2);
             }
             ('$', Some('{')) => return Some(self.dollar_brace(i, true)),
+            ('$', Some('[')) => {
+                self.out.evaluating_expansion = true;
+                self.push(c);
+            }
             ('`', _) => return self.backticks(i),
             _ => self.push(c),
         }
@@ -531,19 +550,21 @@ impl Lexer<'_> {
                 if !self.parameter_start(i + 2) {
                     self.out.bad_substitution = true;
                 }
+                if self
+                    .parameter_end(i + 2)
+                    .is_none_or(|end| self.chars.get(end) != Some(&'}'))
+                {
+                    self.out.evaluating_expansion = true;
+                }
                 self.open(Context::Parameter { quoted }, &['$', '{']);
                 i + 2
             }
         }
     }
 
-    /// Whether the text at `i`, after `${`, starts a parameter expansion:
-    /// an optional `#` (length) or `!` (indirection), a name, a positional
-    /// or a special parameter, then `}`, a subscript or an operator. Close
-    /// to what bash accepts; it does not check what follows the operator.
-    fn parameter_start(&self, i: usize) -> bool {
-        let at = |i: usize| self.chars.get(i).copied();
-        let parameter_end = |i: usize| match at(i)? {
+    /// The index after the name, positional or special parameter at `i`.
+    fn parameter_end(&self, i: usize) -> Option<usize> {
+        match *self.chars.get(i)? {
             c if c.is_ascii_alphabetic() || c == '_' => Some(
                 i + self.chars[i..]
                     .iter()
@@ -558,7 +579,16 @@ impl Lexer<'_> {
             ),
             '@' | '*' | '#' | '?' | '-' | '$' | '!' => Some(i + 1),
             _ => None,
-        };
+        }
+    }
+
+    /// Whether the text at `i`, after `${`, starts a parameter expansion:
+    /// an optional `#` (length) or `!` (indirection), a name, a positional
+    /// or a special parameter, then `}`, a subscript or an operator. Close
+    /// to what bash accepts; it does not check what follows the operator.
+    fn parameter_start(&self, i: usize) -> bool {
+        let at = |i: usize| self.chars.get(i).copied();
+        let parameter_end = |i: usize| self.parameter_end(i);
         let operator = |i: usize, indirect: bool| {
             at(i).is_some_and(|c| {
                 matches!(
@@ -867,8 +897,17 @@ pub(super) fn opaque_syntax_reason(cmd: &str) -> Option<&'static str> {
              konnte nicht sicher analysiert werden",
         );
     }
+    if lexed.evaluating_expansion {
+        return Some(EVALUATING_EXPANSION);
+    }
     None
 }
+
+/// Why a command with [`Lexed::evaluating_expansion`] needs a confirmation.
+pub(super) const EVALUATING_EXPANSION: &str =
+    "Kommando enthält eine Parameter-Expansion außer ${name} (Index, Offset, Verweis, \
+     Standardwert, Umwandlung, ...) oder eine arithmetische Expansion ($[...]), deren \
+     Ergebnis vom Inhalt von Variablen abhängt und nicht sicher prüfbar ist";
 
 /// Reason of [`argument_parenthesis_reason`].
 pub(super) const ARGUMENT_PARENTHESIS: &str =
@@ -970,6 +1009,11 @@ pub(super) fn scan_top_level_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<
                 && chars[i - 1] == '>'
                 && non_writing_redirection_len(&chars, i - 1).is_some() =>
             {
+                i += 1;
+                continue;
+            }
+            // `<&3`: the `&` belongs to the descriptor operator.
+            '&' if i > 0 && chars[i - 1] == '<' => {
                 i += 1;
                 continue;
             }
