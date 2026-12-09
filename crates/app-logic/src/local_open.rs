@@ -178,8 +178,9 @@ pub fn configured_app_on(
 /// as the program for a file type they would turn an edit copy into a
 /// program run, or pass it on to the default application. Compared by file
 /// name without directory, case, a launcher suffix and a trailing version
-/// (`python3.12`, `php8.2`, `perl5.38.2`); a name that only begins like a
-/// listed one (`phpstorm`) does not match.
+/// (`python3.12`, `php8.2`, `perl5.38.2`) and, for the families in
+/// [`LAUNCHER_PREFIXES`], a non-letter continuation (`wine-stable`); a name
+/// that only begins like a listed one (`phpstorm`) does not match.
 const LAUNCHER_PROGRAMS: &[&str] = &[
     // Shells.
     "sh",
@@ -477,11 +478,40 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "dropzone",
 ];
 
-/// Name prefixes of dynamic loaders, whose names carry the architecture
-/// (`ld-linux-x86-64.so.2`, `ld-musl-aarch64.so.1`). Every other launcher is
-/// matched by its listed name only, so ordinary editors whose names begin
-/// like an interpreter (`phpstorm`, `rubymine`) stay usable.
-const LOADER_PREFIXES: &[&str] = &["ld-linux", "ld.so", "ld-musl"];
+/// Name prefixes of launchers that come in versions or variants
+/// (`python3.12`, `iTerm2.app`, `ld-linux-x86-64.so.2`, `wine-stable`). A name
+/// matches when it is the prefix alone or the prefix followed by something
+/// that is not a letter (`php8.2`, `wine64`, `php-cgi`), so ordinary editors
+/// whose names merely begin like an interpreter (`phpstorm`, `rubymine`) stay
+/// usable. Variants that continue with a letter are listed in
+/// [`LAUNCHER_PROGRAMS`] (`pythonw`, `nodejs`, `javaw`).
+const LAUNCHER_PREFIXES: &[&str] = &[
+    "python",
+    "pypy",
+    "iterm",
+    "perl",
+    "ruby",
+    "php",
+    "lua",
+    "ld-linux",
+    "ld.so",
+    "ld-musl",
+    "wine",
+    "powershell",
+    "pwsh",
+    "node",
+    "java",
+    "tclsh",
+    "kde-open",
+    "kioclient",
+    "busybox",
+];
+
+/// Whether `name` is `prefix` alone or `prefix` followed by a non-letter.
+fn has_launcher_prefix(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix)
+        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphabetic()))
+}
 
 /// Lower-case last path part of `path` without a launcher suffix.
 fn launcher_base_name(path: &str) -> String {
@@ -510,7 +540,9 @@ fn is_launcher_name(path: &str) -> bool {
             .trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '_' | ' '));
         LAUNCHER_PROGRAMS.contains(&name)
             || LAUNCHER_PROGRAMS.contains(&unversioned)
-            || LOADER_PREFIXES.iter().any(|p| name.starts_with(p))
+            || LAUNCHER_PREFIXES
+                .iter()
+                .any(|p| has_launcher_prefix(name, p))
     };
     listed(&launcher_base_name(path))
         // An application bundle further up the path (`X.app/Contents/MacOS/x`).
@@ -572,8 +604,9 @@ fn resolve_program_in(
 /// Whether the file `real` (resolved, existing) is the kind of program that
 /// may be set for a file type on `os`: on Windows an `.exe` or `.com` file
 /// (no batch file, script or shortcut), on macOS an application bundle
-/// (`.app`), on Linux an executable file that is not a script (no `#!`
-/// line). Under WSL a program of either kind.
+/// (`.app`), on Linux an executable file that is not a script run by a
+/// listed launcher (see [`is_native_executable`]). Under WSL a program of
+/// either kind.
 fn is_program_file(os: DesktopOs, real: &Path) -> bool {
     match os {
         DesktopOs::Windows => is_windows_program(real),
@@ -599,8 +632,30 @@ fn is_app_bundle(real: &Path) -> bool {
             .is_some_and(|e| e.eq_ignore_ascii_case("app"))
 }
 
+/// Shells that may run a wrapper script (the launchers of VS Code, LibreOffice
+/// or Flatpak apps are shell scripts that pass their arguments on to the real
+/// program). Every other listed launcher as a script's interpreter is refused.
+const WRAPPER_SHELLS: &[&str] = &["sh", "bash", "dash", "ash", "zsh", "ksh", "mksh"];
+
+/// The program a `#!` line starts: its first word, or the word after `env`
+/// (skipping options and `NAME=value` words).
+fn script_interpreter(line: &str) -> Option<String> {
+    let mut words = line.split_whitespace();
+    let first = words.next()?;
+    if launcher_base_name(first) != "env" {
+        return Some(first.to_string());
+    }
+    words
+        .find(|w| !w.starts_with('-') && !w.contains('='))
+        .map(str::to_string)
+}
+
+/// An executable regular file. A script (`#!` line) counts only when its
+/// interpreter is a shell or not a listed launcher: a wrapper script is an
+/// ordinary program, but a script run by `python`, `perl`, `node` or
+/// `env python` hands the copy to an interpreter.
 fn is_native_executable(real: &Path) -> bool {
-    use std::io::Read;
+    use std::io::{BufRead, BufReader, Read};
     let Ok(meta) = std::fs::metadata(real) else {
         return false;
     };
@@ -611,12 +666,33 @@ fn is_native_executable(real: &Path) -> bool {
             return false;
         }
     }
+    if !meta.is_file() {
+        return false;
+    }
+    let Ok(file) = std::fs::File::open(real) else {
+        return false;
+    };
+    let mut reader = BufReader::new(file);
     let mut head = [0u8; 2];
-    meta.is_file()
-        && std::fs::File::open(real)
-            .and_then(|mut f| f.read_exact(&mut head))
-            .is_ok()
-        && head != *b"#!"
+    if reader.read_exact(&mut head).is_err() {
+        return false;
+    }
+    if head != *b"#!" {
+        return true;
+    }
+    let mut line = Vec::new();
+    // The kernel reads at most 255 bytes of the line.
+    if reader.take(256).read_until(b'\n', &mut line).is_err() {
+        return false;
+    }
+    let line = String::from_utf8_lossy(&line);
+    match script_interpreter(line.trim()) {
+        Some(interpreter) => {
+            WRAPPER_SHELLS.contains(&launcher_base_name(&interpreter).as_str())
+                || !is_launcher_name(&interpreter)
+        }
+        None => false,
+    }
 }
 
 /// Value the opener is given for a program the user set for a file type, or

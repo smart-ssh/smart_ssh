@@ -307,7 +307,10 @@ Wie „Edit with…“ in Transfer-Clients:
    wird zusätzlich zum eingestellten Namen beurteilt; dem System übergibt die
    App den aufgelösten Pfad. Als Programm gilt unter Windows nur eine
    `.exe`- oder `.com`-Datei, unter macOS nur ein Programmpaket (`.app`), unter
-   Linux nur eine ausführbare Datei ohne `#!`-Zeile (unter WSL beides). Sie
+   Linux nur eine ausführbare Datei; ein Skript (`#!`-Zeile) zählt mit, weil
+   Wrapper-Skripte gewöhnliche Programme sind, außer sein Interpreter (auch das
+   Programm nach `env`) ist ein aufgeführter Starter, der keine Shell ist, etwa
+   `python` oder `perl` (unter WSL beides). Sie
    lehnt es ab und öffnet die Kopie
    dann nicht, wenn es eine Shell, ein Skript-Interpreter, ein Terminal, ein
    Lader oder ein Starter ist (z. B. `sh`, `bash`, `python`, `perl`, `node`,
@@ -317,7 +320,9 @@ Wie „Edit with…“ in Transfer-Clients:
    `xdg-open`, `open`, `gio`, `explorer`, Dateimanager wie `nautilus` oder
    `Finder`, Starter-Apps wie Automator), wenn es nicht auffindbar ist, wenn es
    in den eigenen Ordnern der App oder im Download-Ordner liegt oder wenn die
-   Datei kein Programm der genannten Art ist. Fehlt ein Programm für einen
+   Datei kein Programm der genannten Art ist. Die Prüfung ist eine Sperrliste
+   bekannter Namen und kann nicht vollständig sein: Ein Programm, das nicht
+   aufgeführt ist und die übergebene Datei ausführt, wird nicht erkannt. Fehlt ein Programm für einen
    Programmtyp, meldet die App, warum die Datei nicht geöffnet wurde und wo
    sich ein Programm festlegen lässt, und entfernt die Kopie wieder. Bei
    einer Endung mit Zeichen außerhalb von ASCII lässt sich kein Programm

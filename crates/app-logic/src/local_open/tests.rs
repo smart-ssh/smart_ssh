@@ -413,19 +413,64 @@ fn an_ordinary_program_is_accepted_by_its_resolved_path_and_one_in_a_refused_fol
 
 #[cfg(unix)]
 #[test]
-fn on_linux_a_script_or_a_non_executable_file_is_not_a_program() {
+fn on_linux_a_non_executable_file_is_not_a_program() {
     let dir = tempfile::tempdir().unwrap();
-    let script = dir.path().join("wrapper");
-    write_executable(&script, b"#!/bin/sh\nexec sh \"$@\"\n");
     let plain = dir.path().join("data");
     std::fs::write(&plain, b"\x7fELF....").unwrap();
     let elf = dir.path().join("editor");
     write_executable(&elf, b"\x7fELF....");
-    for (file, ok) in [(&script, false), (&plain, false), (&elf, true)] {
+    for (file, ok) in [(&plain, false), (&elf, true)] {
         assert_eq!(
             accepted_program_on(DesktopOs::Linux, file.to_str().unwrap(), &[]).is_some(),
             ok,
             "{file:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn on_linux_a_shell_wrapper_script_is_a_program() {
+    let dir = tempfile::tempdir().unwrap();
+    for (i, content) in [
+        &b"#!/bin/sh\nexec editor \"$@\"\n"[..],
+        b"#!/usr/bin/env bash\nexec editor \"$@\"\n",
+        b"#! /usr/bin/env -S bash -e\nexec editor \"$@\"\n",
+        b"#!/opt/vendor/launcher\n",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let script = dir.path().join(format!("wrapper{i}"));
+        write_executable(&script, content);
+        assert!(
+            accepted_program_on(DesktopOs::Linux, script.to_str().unwrap(), &[]).is_some(),
+            "{content:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn on_linux_a_script_run_by_a_listed_interpreter_is_not_a_program() {
+    let dir = tempfile::tempdir().unwrap();
+    for (i, content) in [
+        &b"#!/usr/bin/python3\nimport sys\n"[..],
+        b"#!/usr/bin/env python3\n",
+        b"#!/usr/bin/env -S node --flag\n",
+        b"#!/usr/bin/env FOO=1 perl\n",
+        b"#!/usr/bin/perl5.38.2 -w\n",
+        b"#!/usr/bin/php8.2\n",
+        b"#!\n",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let script = dir.path().join(format!("script{i}"));
+        write_executable(&script, content);
+        assert!(
+            accepted_program_on(DesktopOs::Linux, script.to_str().unwrap(), &[]).is_none(),
+            "{content:?}"
         );
     }
 }
@@ -513,6 +558,17 @@ fn a_listed_name_with_a_version_suffix_is_a_launcher_but_an_editor_that_only_beg
         "pypy3",
         "/lib/ld-linux-x86-64.so.2",
         "/lib/ld-musl-aarch64.so.1",
+        "wine-stable",
+        "wine64",
+        "php-cgi",
+        "pythonw",
+        "nodejs",
+        "javaw.exe",
+        "pwsh-preview",
+        "powershell_ise.exe",
+        "kde-open5",
+        "busybox-static",
+        "/Applications/iTerm.app",
     ] {
         assert!(is_launcher_name(name), "{name}");
     }

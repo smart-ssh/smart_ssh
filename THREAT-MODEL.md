@@ -586,14 +586,16 @@ Risks we know about and accept, with the reason.
   managers, macOS launcher apps), when it cannot be found, when it lies in the
   app's own folders or the download folder, or when the file is not a plain
   program: on Windows only `.exe` and `.com` files count, on macOS only
-  application bundles, on Linux only executable files without a `#!` line
-  (under WSL either kind). The opener is given the resolved path, not the
+  application bundles, on Linux only executable files; a script (`#!` line)
+  counts too, as a wrapper script is an ordinary program, unless its
+  interpreter (the program after `env` included) is a listed launcher other
+  than a shell (under WSL either kind). The opener is given the resolved path, not the
   setting. The name check is a deny list and cannot be complete: a program
   that is not listed and that runs, installs or forwards what it is given
   (for example a plugin host or a custom wrapper binary) is accepted if the
   user or the webview sets it; the list names programs by file name only, so
   a copy of a listed program under another name passes the name check.
-  folders. A class id as extension counts as a program type on Windows and
+  A class id as extension counts as a program type on Windows and
   WSL. An extension with characters outside ASCII
   counts as such a type on every system; under WSL the Windows list applies
   too. On Linux, `.js`, `.py` and `.sh` stay ordinary text on purpose.

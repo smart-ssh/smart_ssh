@@ -417,7 +417,7 @@ pub(super) fn edit_copy_to_open(
             app_logic::local_open::accepted_program(&program, &refused_dirs).ok_or_else(|| {
                 CommandError::with_code(
                     "this program cannot be the program for a file type: it is a shell, \
-                     interpreter, terminal, scheduler or launcher, not a plain program, lies in \
+                     interpreter, terminal, scheduler or launcher, not a plain program, is in \
                      the app's own folders or the download folder, or was not found",
                     "EDIT_COPY_PROGRAM_REFUSED",
                 )
