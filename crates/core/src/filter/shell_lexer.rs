@@ -1012,6 +1012,11 @@ pub(super) fn scan_top_level_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<
                 i += 1;
                 continue;
             }
+            // `<&3`: the `&` belongs to the descriptor operator.
+            '&' if i > 0 && chars[i - 1] == '<' => {
+                i += 1;
+                continue;
+            }
             '&' => {
                 push_segment(&chars, current_start, i, &mut segments);
                 i += 1;

@@ -222,8 +222,8 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Index, auch als Wertliste `([i]=wert)`, ist ebenfalls mindestens
    `Confirm`, ebenso eine Umleitung, die ihren Dateideskriptor einem solchen
    Namen zuweist (`{name[i]}<datei`). `printf` wird an jedem `-v` geprüft. An der
-   Stelle einer Option von `printf`, `wait`, `test`, `compgen` und
-   `complete` wird nur ein Wort nach seinem Text beurteilt, das keine
+   Stelle einer Option von `printf`, `wait`, `test`, `compgen`,
+   `complete` und `mapfile`/`readarray` wird nur ein Wort nach seinem Text beurteilt, das keine
    Expansion enthält (kein `$`, keine Backticks, kein Glob, keine
    Klammer-Expansion, keine Tilde am Wortanfang). Nur die
    doppelt gequoteten `"$?"`, `"$#"`, `"$$"` und `"$!"` sind immer genau eine

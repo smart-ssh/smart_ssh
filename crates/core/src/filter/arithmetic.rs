@@ -241,7 +241,8 @@ const VALUE_OPTIONS: &str = "oAGWFCXPS";
 
 /// `words` without the redirections (`2>file`, `>&2`, `<<< text`, with the
 /// target of one whose operator stands alone), which bash removes before it
-/// reads the options.
+/// reads the options. A word that starts with something else and runs into a
+/// redirection (`-v>file`) keeps that part: it is still an argument.
 fn without_redirections(form: &str, words: Vec<PrefixWord>) -> Vec<PrefixWord> {
     let mut kept = Vec::new();
     let mut target_next = false;
@@ -250,24 +251,70 @@ fn without_redirections(form: &str, words: Vec<PrefixWord>) -> Vec<PrefixWord> {
             continue;
         }
         let raw = &form[word.start..word.end];
-        // An optional descriptor (`2`, `{name}`) or `&` starts the operator.
-        let operator = match raw.strip_prefix('&') {
-            Some(rest) => rest,
-            None => {
-                let rest = raw.trim_start_matches(|c: char| c.is_ascii_digit());
-                match rest.strip_prefix('{').and_then(|r| r.split_once('}')) {
-                    Some((_, after)) => after,
-                    None => rest,
-                }
-            }
-        };
-        if operator.starts_with(['<', '>']) {
-            target_next = operator.chars().all(|c| matches!(c, '<' | '>' | '&' | '|'));
+        let Some(at) = first_redirection(raw) else {
+            kept.push(word);
             continue;
+        };
+        let (before, operator) = raw.split_at(at);
+        if !is_descriptor(before) {
+            // Read the part before the operator as a word of its own.
+            let own = prefix_words(before);
+            kept.extend(own.into_iter().map(|part| PrefixWord {
+                start: part.start + word.start,
+                end: part.end + word.start,
+                ..part
+            }));
         }
-        kept.push(word);
+        target_next = operator.chars().all(|c| matches!(c, '<' | '>' | '&' | '|'));
     }
     kept
+}
+
+/// Whether `text` in front of a redirection operator belongs to it: nothing,
+/// `&`, a file descriptor number or a `{name}` variable.
+fn is_descriptor(text: &str) -> bool {
+    text.is_empty()
+        || text == "&"
+        || text.chars().all(|c| c.is_ascii_digit())
+        || text
+            .strip_prefix('{')
+            .and_then(|rest| rest.strip_suffix('}'))
+            .is_some_and(|name| {
+                name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            })
+}
+
+/// Byte offset of the first `<` or `>` in the word `raw` that is not quoted,
+/// escaped, inside an expansion, or the start of a process substitution.
+fn first_redirection(raw: &str) -> Option<usize> {
+    let mut chars = raw.char_indices().peekable();
+    let (mut single, mut double) = (false, false);
+    let mut depth = 0usize;
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '\\' if !single => {
+                chars.next();
+            }
+            _ if single => single = c != '\'',
+            '\'' if !double => single = true,
+            '"' => double = !double,
+            '$' if chars.next_if(|&(_, n)| n == '(' || n == '{').is_some() => depth += 1,
+            '(' if depth > 0 => depth += 1,
+            ')' | '}' if depth > 0 => depth -= 1,
+            _ if depth > 0 || double => {}
+            '<' | '>' => {
+                if chars.peek().is_some_and(|&(_, n)| n == '(') {
+                    chars.next();
+                    depth += 1;
+                } else {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Binary operators of `test`/`[`: a word before one of them is its left
@@ -277,8 +324,8 @@ const TEST_BINARY_OPERATORS: &[&str] = &[
     "-a", "-o",
 ];
 
-/// How a word in the option area of `printf`, `wait`, `test`, `compgen` and
-/// `complete` may expand. Only the first two are known not to become an
+/// How a word in the option area of `printf`, `wait`, `test`, `compgen`,
+/// `complete` and `mapfile`/`readarray` may expand. Only the first two are known not to become an
 /// option at run time.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Operand {
@@ -322,7 +369,8 @@ fn operand_kind(text: &str, word: &PrefixWord) -> Operand {
 }
 
 /// Whether a word of `test`/`[` may be `-v`/`-R` with a variable name after
-/// it. Literal words and number parameters never are. `"$name"` is one
+/// it. Literal words and double-quoted number parameters never are
+/// (an unquoted one may vanish, see below). `"$name"` is one
 /// argument: it counts when another word follows that is not a literal
 /// binary operator (the closing `]` does not count). Any other expanding
 /// word may bring its own name, so it counts wherever it stands.

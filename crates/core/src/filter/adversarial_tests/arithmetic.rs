@@ -275,6 +275,20 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         "complete -P -- -W q cmd",
         "compgen -P-- -W q x",
         "wait -p -- -p 'a[x]'",
+        // A redirection glued to a word does not hide the word.
+        "printf -v>/dev/null 'a[x]' %s 1",
+        "printf -v'a[x]'>/dev/null %s 1",
+        "printf -v 2>/dev/null 'a[x]' %s 1",
+        "printf -v<&3 'a[x]' %s 1",
+        "printf <&3 -v 'a[x]' %s 1",
+        "printf 0<&3 -v 'a[x]' %s 1",
+        "printf {fd}>/dev/null -v 'a[x]' %s 1",
+        // `{…}` that is not a descriptor name is a word (the option).
+        "printf {$x}>/dev/null -v 'a[x]' %s 1",
+        "printf {a,b}>/dev/null -v 'a[x]' %s 1",
+        "compgen -P>/dev/null -- -W q x",
+        "mapfile -d>/dev/null -- -C id",
+        "compgen -P 2>/dev/null -- -W q x",
     ] {
         assert_never_autoexec(cmd).await;
         assert_confirm_parse_ambiguous(allow_printf_and_echo(), cmd).await;
@@ -304,6 +318,8 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         "printf \"$!\" %s 1",
         "printf \"$?\" %s 1",
         "printf 2>/dev/null '%s' a",
+        "printf {fd}>/dev/null '%s' a",
+        "printf 3<&0 '%s' a",
         "printf '%s' a 2>&1",
         "compgen -- -W x",
         "compgen -A file -- -W",
