@@ -61,6 +61,9 @@ struct Node {
     content: Vec<u8>,
 }
 
+/// A request kind (`real_path`, `lstat`) and what happens right after it.
+type AfterCall = (&'static str, Box<dyn FnOnce() + Send>);
+
 /// In-memory tree. A symlink to a directory is `is_dir: false,
 /// is_symlink: true` under `lstat`/`list_dir` (like a real server's lstat
 /// view) and has the children of its target listed under the link path, so a
@@ -80,7 +83,7 @@ struct TreeSftp {
     odd_spelling: Arc<AtomicBool>,
     /// One-shot actions run after the next `real_path` / `lstat` answered:
     /// someone changing the tree between two requests.
-    after_call: Arc<Mutex<Vec<(&'static str, Box<dyn FnOnce() + Send>)>>>,
+    after_call: Arc<Mutex<Vec<AfterCall>>>,
 }
 
 impl TreeSftp {
