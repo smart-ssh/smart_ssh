@@ -345,11 +345,12 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      zusätzlich mit `2>&1`); das zweite wird wie jedes andere geprüft.
    - Ein Umleitungsoperator, der ohne Leerzeichen an einem Wort hängt
      (`docker rm>Datei -f`, `docker>Datei rm`), gilt wie ein getrenntes Wort.
-     Bei `&>` zwischen den Wörtern liest Bash `docker rm &>Datei -f x` als
-     ein Kommando `docker rm -f x`; auch diese Lesart wird geprüft.
+     `&>` und `&>>` zwischen den Wörtern, mit beliebigem Ziel (auch `/dev/null`)
+     und auch ohne Leerzeichen am Wort davor (`docker rm&>Datei -f x`), liest
+     Bash als Umleitung: `docker rm &>Datei -f x` ist das Kommando
+     `docker rm -f x`; auch diese Lesart wird geprüft.
    Diese Prüfung macht ein Ergebnis nur strenger: Das Teilkommando selbst
-   behält seine Entscheidung (die Syntax davor verlangt weiterhin mindestens
-   `Confirm`), und ein `Deny`, `Confirm` (auch aus einer Regel) oder
+   behält seine Entscheidung (die Syntax davor wird nicht gelockert), und ein `Deny`, `Confirm` (auch aus einer Regel) oder
    Hard-Blacklist-Treffer eines enthaltenen Kommandos setzt sich durch. Nur
    „keine Regel gefunden“ für das eigene Kommando ohne die Syntax zählt
    nicht (`ls 2>/dev/null` ohne Umleitung passt auf keine Regel `ls *`);

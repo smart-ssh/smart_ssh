@@ -304,7 +304,7 @@ async fn test_compound_attached_redirection_operator_hits_deny_rule() {
 /// two to the power of it.
 #[test]
 fn test_compound_nested_substitutions_are_split_in_linear_work() {
-    let levels = 16;
+    let levels = 18;
     let mut command = String::from("echo hi");
     for _ in 0..levels {
         command = format!("! echo $({command})");
@@ -330,6 +330,105 @@ async fn test_compound_pipe_ampersand_and_dup_with_word() {
         assert!(
             matches!(decision, Decision::Deny { .. }),
             "{cmd:?}: {decision:?}"
+        );
+    }
+}
+
+/// Bash reads `&>file` as one operator, with a real file as target and glued
+/// to the word before it as well; the segmenter ends the segment at the `&`
+/// there, so the command with the redirection taken out is read as well.
+#[tokio::test]
+async fn test_compound_ampersand_redirect_with_real_target_hits_deny_rule() {
+    for cmd in [
+        "docker &>/tmp/x rm -f prod",
+        "docker &>>/tmp/x rm -f prod",
+        "docker rm &>/tmp/x -f prod",
+        "docker rm &> /tmp/x -f prod",
+        "docker rm &>\"/tmp/x y\" -f prod",
+        "docker&>/tmp/x rm -f prod",
+        "docker&>>/tmp/x rm -f prod",
+        "docker rm&>/tmp/x -f prod",
+        "docker rm&>/dev/null -f prod",
+        "docker&>/dev/null rm -f prod",
+        "if true; then docker rm&>/tmp/x -f prod; fi",
+        "echo $(docker&>/tmp/x rm -f prod)",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+    for cmd in [
+        "rm &>/tmp/x -rf /",
+        "rm&>/tmp/x -rf /",
+        "rm&>/dev/null -rf /",
+        "rm -rf&>/tmp/x /",
+    ] {
+        let decision = decide(vec![allow_all()], cmd).await;
+        let text = format!("{decision:?}");
+        assert!(
+            matches!(&decision, Decision::Confirm { .. }) && text.contains("FILTER_HARD_BLACKLIST"),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+    // Controls: without a second command nothing changes, and a quoted `&>`
+    // is text.
+    for cmd in ["docker ps", "echo hi &>/dev/null", "echo '&>' docker rm"] {
+        assert_eq!(
+            decide(docker_rules(), cmd).await,
+            Decision::AutoExec,
+            "{cmd:?}"
+        );
+    }
+    assert!(matches!(
+        decide(docker_rules(), "echo hi &>/tmp/x").await,
+        Decision::Confirm { .. }
+    ));
+}
+
+/// A `(` or `{` inside a `${…}` is text: it must not hide the redirection
+/// operators after it from the spacer.
+#[tokio::test]
+async fn test_compound_attached_operator_after_parameter_expansion_with_bracket() {
+    for cmd in [
+        "X=${a:-(} docker rm>/tmp/x -f prod",
+        "X=${a:-{} docker rm>/tmp/x -f prod",
+        "X=${a:-\"(\"} docker rm>/tmp/x -f prod",
+        "X=${a:-(}${b:-{} docker>/tmp/x rm -f prod",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
+
+/// Nested command substitutions, each behind syntax that is read as a command
+/// of its own, are evaluated in time that grows with their number, not with
+/// two to the power of it. (A regression takes hours here, so the limit is
+/// generous.)
+#[tokio::test]
+async fn test_compound_nested_substitutions_are_evaluated_in_linear_work() {
+    let levels = 18;
+    for (name, wrap) in [
+        ("reserved word", "! echo $(INNER)"),
+        ("group", "( echo $(INNER) )"),
+        ("redirection", ">/dev/null echo $(INNER)"),
+        ("function", "f() { echo $(INNER); }"),
+        ("case body", "case x in x) echo $(INNER) ;; esac"),
+    ] {
+        let mut command = String::from("echo hi");
+        for _ in 0..levels {
+            command = wrap.replace("INNER", &command);
+        }
+        let started = std::time::Instant::now();
+        let decision = decide(vec![allow_all()], &command).await;
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(60),
+            "{name}: {elapsed:?} for {levels} levels ({decision:?})"
         );
     }
 }

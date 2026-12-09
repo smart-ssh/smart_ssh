@@ -403,6 +403,21 @@ impl<S: PolicyStore> FilterEngine<S> {
         rules: &[Rule],
         depth: usize,
     ) -> EvaluationTrace {
+        self.evaluate_parsed_skipping(command, rules, depth, &[])
+    }
+
+    /// [`Self::evaluate_parsed_explained`] for a command read out of a
+    /// segment (`compound::add_compound_traces`): the substitutions in
+    /// `read` are the segment's own and already evaluated there, so they are
+    /// not descended into again (that would double the work per level of
+    /// nesting).
+    pub(super) fn evaluate_parsed_skipping(
+        &self,
+        command: &str,
+        rules: &[Rule],
+        depth: usize,
+        read: &[String],
+    ) -> EvaluationTrace {
         // Spec 0043, Fund B: Tiefen-Cap VOR jedem weiteren Parsing/Abstieg
         // geprüft (tiefenbegrenzter Abstieg, nicht "erst komplett parsen,
         // dann Tiefe prüfen" — das hätte dasselbe Zu-spät-Problem wie Fund
@@ -442,6 +457,20 @@ impl<S: PolicyStore> FilterEngine<S> {
                 checks: Vec::new(),
             };
         }
+        let mut trace = self.evaluate_split_explained(command, rules, depth, read);
+        self.add_ampersand_reading(command, rules, depth, read, &mut trace);
+        trace
+    }
+
+    /// The segments of `command`, each evaluated (see
+    /// [`Self::evaluate_parsed_explained`]).
+    fn evaluate_split_explained(
+        &self,
+        command: &str,
+        rules: &[Rule],
+        depth: usize,
+        read: &[String],
+    ) -> EvaluationTrace {
         match parser::split_command(command) {
             ParseResult::Empty => EvaluationTrace {
                 decision: Decision::Deny {
@@ -460,7 +489,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                 self.evaluate_ambiguous_explained(command, reason, rules, depth)
             }
             ParseResult::Segments(segments) if segments.len() == 1 => {
-                let mut trace = self.evaluate_segment_explained(&segments[0], rules, depth);
+                let mut trace = self.evaluate_segment_explained(&segments[0], rules, depth, read);
                 trace.segment_index = Some(0);
                 trace
             }
@@ -469,7 +498,8 @@ impl<S: PolicyStore> FilterEngine<S> {
                     .iter()
                     .enumerate()
                     .map(|(index, segment)| {
-                        let mut trace = self.evaluate_segment_explained(segment, rules, depth);
+                        let mut trace =
+                            self.evaluate_segment_explained(segment, rules, depth, read);
                         trace.segment_index = Some(index);
                         trace
                     })
@@ -501,6 +531,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         raw_segment: &str,
         rules: &[Rule],
         depth: usize,
+        read: &[String],
     ) -> EvaluationTrace {
         let normalized = parser::normalize_whitespace(raw_segment);
         // `elevated` wird bewusst nicht in die öffentliche `Decision`
@@ -555,10 +586,11 @@ impl<S: PolicyStore> FilterEngine<S> {
             evaluate_rules_explained(rules, &original_literal, &stripped_literal, &resolved_forms);
 
         let mut sub_command_traces: Vec<EvaluationTrace> = inner_contents
-            .into_iter()
+            .iter()
+            .filter(|inner| !read.contains(inner))
             .map(|inner| {
                 as_kind(
-                    self.evaluate_parsed_explained(&inner, rules, depth + 1),
+                    self.evaluate_parsed_explained(inner, rules, depth + 1),
                     TraceKind::Substitution,
                 )
             })
@@ -668,11 +700,11 @@ impl<S: PolicyStore> FilterEngine<S> {
         if let Some(body) = prefix_words::group_body(&raw_text).or_else(|| group_body(&raw_literal))
         {
             code_traces.push(as_kind(
-                self.evaluate_parsed_explained(body, rules, depth + 1),
+                self.evaluate_parsed_skipping(body, rules, depth + 1, &inner_contents),
                 TraceKind::EmbeddedCode,
             ));
         }
-        self.add_compound_traces(&raw_text, rules, depth, &mut code_traces);
+        self.add_compound_traces(&raw_text, &inner_contents, rules, depth, &mut code_traces);
         // Issue #55: `trap` handlers and `alias` values are code that runs
         // later, outside this evaluation (on a signal / at shell exit, or
         // when a later command starts with the alias name). Floor at
@@ -1019,7 +1051,7 @@ fn severity(decision: &Decision) -> u8 {
 /// AutoExec`, Spec Abschnitt 3/4.3). `AutoExec` ist das neutrale Element
 /// (kombiniert mit irgendetwas ergibt es immer das andere Ergebnis), daher
 /// als Startwert für Falten über mehrere Teilkommandos geeignet.
-fn combine(a: Decision, b: Decision) -> Decision {
+pub(super) fn combine(a: Decision, b: Decision) -> Decision {
     match severity(&a).cmp(&severity(&b)) {
         Ordering::Greater => a,
         Ordering::Less => b,
@@ -1065,6 +1097,9 @@ pub(super) const FILTER_HARD_BLACKLIST: &str = "FILTER_HARD_BLACKLIST";
 pub(super) const FILTER_OUTPUT_REDIRECTION: &str = "FILTER_OUTPUT_REDIRECTION";
 pub(super) const FILTER_COMMAND_SUBSTITUTION: &str = "FILTER_COMMAND_SUBSTITUTION";
 // Spec 0043, Fund B: Tiefen-Cap für verschachtelte Command-Substitution.
+// Also the code of the syntax overflow of `compound` (more syntax or commands
+// than are read); the UI text says "nested too deeply" for both, a dedicated
+// code is a follow-up.
 pub(super) const FILTER_SUBSTITUTION_TOO_DEEP: &str = "FILTER_SUBSTITUTION_TOO_DEEP";
 const FILTER_RULE_DENY: &str = "FILTER_RULE_DENY";
 const FILTER_RULE_CONFIRM: &str = "FILTER_RULE_CONFIRM";
@@ -1184,50 +1219,7 @@ mod code_tests {
 }
 
 #[cfg(test)]
-mod here_string_depth_tests {
-    use super::*;
-
-    struct NoRules;
-
-    #[async_trait]
-    impl PolicyStore for NoRules {
-        async fn rules_for(&self, _scope: &EffectiveScope) -> PolicyRules {
-            PolicyRules::complete(Vec::new())
-        }
-    }
-
-    /// Issue #53: the code behind a here-string is evaluated one level
-    /// deeper, so at the cap it hits the ADR 0036 `Deny` instead of being
-    /// evaluated (or silently skipped).
-    #[test]
-    fn test_here_string_recursion_counts_towards_depth_cap() {
-        let engine = FilterEngine::new(NoRules);
-        let trace =
-            engine.evaluate_parsed_explained("bash <<< 'ls'", &[], parser::MAX_SUBSTITUTION_DEPTH);
-        match &trace.decision {
-            Decision::Deny { code, .. } => assert_eq!(code, FILTER_SUBSTITUTION_TOO_DEEP),
-            other => panic!("expected the depth-cap Deny, got {other:?}"),
-        }
-    }
-
-    /// Counter-check: one level below the cap the here-string code is
-    /// evaluated normally (`Confirm`, no depth-cap `Deny`).
-    #[test]
-    fn test_here_string_recursion_below_depth_cap_evaluates_normally() {
-        let engine = FilterEngine::new(NoRules);
-        let trace = engine.evaluate_parsed_explained(
-            "bash <<< 'ls'",
-            &[],
-            parser::MAX_SUBSTITUTION_DEPTH - 1,
-        );
-        assert!(
-            matches!(trace.decision, Decision::Confirm { .. }),
-            "expected Confirm, got {:?}",
-            trace.decision
-        );
-        assert_eq!(trace.sub_command_traces.len(), 1);
-    }
-}
+mod here_string_depth_tests;
 
 #[cfg(test)]
 mod hard_blacklist_only_tests {

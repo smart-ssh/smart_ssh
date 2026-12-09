@@ -6,21 +6,23 @@
 //! blacklist and the risk rating see it. They only ever add stricter
 //! results: the segment itself keeps its own verdict (Spec 0002, 4.9).
 
-use super::engine::{as_kind, FilterEngine, FILTER_NO_RULE_MATCHED, FILTER_SUBSTITUTION_TOO_DEEP};
+use super::engine::{
+    as_kind, combine, FilterEngine, FILTER_NO_RULE_MATCHED, FILTER_SUBSTITUTION_TOO_DEEP,
+};
 use super::prefix_words::{normalize_blanks, prefix_words, PrefixWord};
 use super::types::{Decision, EvaluationTrace, Rule, TraceKind};
 
-/// Bounds the number of stripping steps for one reading of a segment. A
-/// reading that runs out of steps is reported as
-/// [`InnerCommands::overflow`].
+/// Bounds the number of stripping steps for the bash reading of a segment and
+/// for each piece of its POSIX `&>` reading. A reading that runs out of steps
+/// is reported as [`InnerCommands::overflow`].
 const MAX_STEPS: usize = 64;
 
 /// Bounds the number of commands one segment yields; more are reported as
 /// [`InnerCommands::overflow`].
 const MAX_FORMS: usize = 8;
 
-const SYNTAX_OVERFLOW_REASON: &str = "Das Kommando enthält mehr Shell-Syntax oder Kommandos \
-     vor den eigentlichen Kommandos, als die Prüfung sicher auswertet";
+const SYNTAX_OVERFLOW_REASON: &str = "Das Kommando enthält mehr Shell-Syntax oder Kommandos, \
+     als die Prüfung sicher auswertet";
 
 /// The commands inside a segment (see the module doc).
 #[derive(Debug, Default)]
@@ -52,10 +54,13 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
     /// counts: with a redirection taken out of `ls 2>/dev/null` no `Allow ls *`
     /// rule matches the command any more, which says nothing about the
     /// segment. So a "no rule matched" for the segment's own command is
-    /// dropped; any other `Confirm` and every `Deny` stays.
+    /// dropped; any other `Confirm` and every `Deny` stays. The segment's own
+    /// `substitutions` are evaluated by the caller, so the commands read out
+    /// of it do not descend into them again.
     pub(super) fn add_compound_traces(
         &self,
         segment: &str,
+        substitutions: &[String],
         rules: &[Rule],
         depth: usize,
         code_traces: &mut Vec<EvaluationTrace>,
@@ -63,7 +68,7 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
         let inner = inner_commands(segment);
         code_traces.extend(inner.forms.iter().map(|form| {
             let mut trace = as_kind(
-                self.evaluate_parsed_explained(&form.text, rules, depth + 1),
+                self.evaluate_parsed_skipping(&form.text, rules, depth + 1, substitutions),
                 TraceKind::EmbeddedCode,
             );
             if form.same_command
@@ -90,6 +95,119 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
             });
         }
     }
+}
+
+impl<S: super::engine::PolicyStore> FilterEngine<S> {
+    /// Where bash reads `&>target` (and `&>>target`) as one redirection but
+    /// POSIX shells read `&` and `>target`, the segmenter ends the segment at
+    /// the `&` (unless the target is `/dev/null`), so the command after the
+    /// redirection is no longer seen with the words before it. Adds the trace
+    /// of `command` with every such redirection taken out (the bash reading,
+    /// wherever the operator stands and whatever its target is) to `trace`, so
+    /// a `Deny` rule or the hard blacklist bites on it. Only what makes the
+    /// command stricter counts, as in [`Self::add_compound_traces`].
+    pub(super) fn add_ampersand_reading(
+        &self,
+        command: &str,
+        rules: &[Rule],
+        depth: usize,
+        read: &[String],
+        trace: &mut EvaluationTrace,
+    ) {
+        let Some(reading) = without_ampersand_redirects(command) else {
+            return;
+        };
+        let mut extra = as_kind(
+            self.evaluate_parsed_skipping(&reading, rules, depth + 1, read),
+            TraceKind::EmbeddedCode,
+        );
+        if matches!(&extra.decision,
+                Decision::Confirm { code, .. } if code == FILTER_NO_RULE_MATCHED)
+        {
+            extra.decision = Decision::AutoExec;
+        }
+        trace.decision = combine(trace.decision.clone(), extra.decision.clone());
+        trace.sub_command_traces.push(extra);
+    }
+}
+
+/// `command` with every unquoted `&>target` and `&>>target` taken out, if it
+/// has one (the bash reading, see [`FilterEngine::add_ampersand_reading`]).
+/// An operator that is part of `&&>`, `|&>` or `>&>` is not one, and one
+/// without a target word is left as it is.
+pub(super) fn without_ampersand_redirects(command: &str) -> Option<String> {
+    let chars: Vec<char> = command.chars().collect();
+    let mut out = String::with_capacity(command.len());
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut found = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if escaped {
+            escaped = false;
+        } else {
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some('\''), _) => {}
+                (_, '\\') => escaped = true,
+                (Some(_), _) => {}
+                (None, '\'' | '"') => quote = Some(c),
+                (None, '&')
+                    if chars.get(i + 1) == Some(&'>')
+                        && !matches!(i.checked_sub(1).map(|p| chars[p]), Some('&' | '|' | '>')) =>
+                {
+                    let mut end = i + 2;
+                    if chars.get(end) == Some(&'>') {
+                        end += 1;
+                    }
+                    while chars.get(end).is_some_and(|c| matches!(c, ' ' | '\t')) {
+                        end += 1;
+                    }
+                    if let Some(after) = skip_word(&chars, end) {
+                        out.push(' ');
+                        found = true;
+                        i = after;
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    found.then_some(out)
+}
+
+/// The index after the shell word that starts at `chars[start]` (up to an
+/// unquoted blank or control operator), or `None` for an empty word.
+fn skip_word(chars: &[char], start: usize) -> Option<usize> {
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut i = start;
+    while let Some(&c) = chars.get(i) {
+        if escaped {
+            escaped = false;
+        } else {
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some('\''), _) => {}
+                (_, '\\') => escaped = true,
+                (Some(_), _) => {}
+                (None, '\'' | '"') => quote = Some(c),
+                (None, c)
+                    if c.is_whitespace()
+                        || matches!(c, ';' | '|' | '&' | '(' | ')' | '<' | '>') =>
+                {
+                    break;
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    (i > start).then_some(i)
 }
 
 /// Whether one of `segments` (as [`super::segment_command`] returns them,
@@ -146,8 +264,9 @@ fn space_redirection_operators(text: &str) -> String {
     let mut quote: Option<char> = None;
     let mut escaped = false;
     let mut backtick = false;
-    // The closers of the substitutions we are inside.
-    let mut closers: Vec<char> = Vec::new();
+    // The closers of the substitutions we are inside, and whether the
+    // innermost level is a `${…}` parameter expansion.
+    let mut closers: Vec<(char, bool)> = Vec::new();
     let mut word_start = 0;
     let mut previous: Option<char> = None;
     let mut chars = text.chars().peekable();
@@ -166,14 +285,18 @@ fn space_redirection_operators(text: &str) -> String {
                 _ => {}
             }
             if quote.is_none() && !backtick {
+                let in_parameter = closers.last().is_some_and(|(_, parameter)| *parameter);
                 match c {
+                    // Inside `${…}` a bare `(` or `{` is text; only `$(`,
+                    // `<(`, `>(` and `${` open a level there.
+                    '(' if in_parameter && !matches!(previous, Some('$' | '<' | '>')) => {}
                     '(' if !closers.is_empty() || matches!(previous, Some('$' | '<' | '>')) => {
-                        closers.push(')');
+                        closers.push((')', false));
                     }
-                    '{' if matches!(previous, Some('$')) || !closers.is_empty() => {
-                        closers.push('}');
-                    }
-                    ')' | '}' if closers.last() == Some(&c) => {
+                    '{' if matches!(previous, Some('$')) => closers.push(('}', true)),
+                    '{' if in_parameter => {}
+                    '{' if !closers.is_empty() => closers.push(('}', false)),
+                    ')' | '}' if closers.last().map(|(closer, _)| closer) == Some(&c) => {
                         closers.pop();
                     }
                     '<' | '>' if closers.is_empty() && chars.peek() != Some(&'(') => {

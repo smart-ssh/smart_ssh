@@ -120,7 +120,8 @@ impl<S: PolicyStore> FilterEngine<S> {
                     }
                     return fragment_trace;
                 }
-                let mut fragment_trace = self.evaluate_segment_explained(&fragment, rules, depth);
+                let mut fragment_trace =
+                    self.evaluate_segment_explained(&fragment, rules, depth, &[]);
                 fragment_trace.segment_index = Some(index);
                 fragment_trace
             })

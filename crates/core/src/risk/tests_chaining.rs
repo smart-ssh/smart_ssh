@@ -104,3 +104,16 @@ fn rating_is_red_when_the_syntax_exceeds_what_is_read() {
     let padded = format!("{}echo hi", "! ".repeat(100));
     assert_eq!(classify(&padded).server_risk, RiskLevel::Red);
 }
+
+#[test]
+fn rating_sees_substitutions_in_a_case_body() {
+    // The lexer gives up on the whole `case` segment (the `)` of the
+    // pattern), so only the body read out of it shows the substitution.
+    for command in [
+        "case x in x) echo $(reboot) ;; esac",
+        "case x in x) echo `reboot` ;; esac",
+        "case x in a) :;; x) echo $(reboot) ;; esac",
+    ] {
+        assert_eq!(classify(command).server_risk, RiskLevel::Red, "{command:?}");
+    }
+}
