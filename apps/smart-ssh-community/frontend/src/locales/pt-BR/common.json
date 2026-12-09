@@ -730,6 +730,7 @@
     "SESSION_NOT_FOUND": "Esta sessão não está mais aberta. Abra-a novamente na lista de servidores.",
     "SSH_SFTP_ALREADY_EXISTS": "Já existe um arquivo ou pasta com este nome",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "O arquivo é maior que o tamanho informado (por exemplo, um arquivo especial em /proc); o backup foi cancelado e o arquivo não foi alterado",
+    "SSH_SFTP_BACKUP_CHANGED": "O arquivo mudou durante o backup; o backup foi cancelado e o arquivo não foi gravado",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Arquivo de chave não encontrado neste dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nenhum algoritmo SSH em comum com o servidor. O software SSH dele é antigo ou restritivo demais. Atualize-o ou ative algoritmos modernos."
   },

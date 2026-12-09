@@ -10,7 +10,7 @@ The backup of a file the AI is about to overwrite is copied in chunks. If the fi
 
 ## Decision
 
-- After the copy, `path` is read again by path, with the same size bound and probe byte as the copy, and its SHA-256 is compared with that of the copied bytes. A mismatch fails the copy ("changed while it was being backed up"); a failing re-read fails it too. Either way nothing is written, the partial backup is removed, and the chat error names the cause without file content.
+- After the copy, `path` is read again by path, with the same size bound and probe byte as the copy, and its SHA-256 is compared with that of the copied bytes. A mismatch fails the copy ("changed while it was being backed up"); a failing re-read fails it too. Either way nothing is written, the partial backup is removed, and the chat error names the cause without file content (own error variant and code `SSH_SFTP_BACKUP_CHANGED`, translated).
 - The open handle and the attribute comparison stay: the handle makes every chunk come from one file, the attributes give an early, cheap failure. The decisive check is the content.
 - One shared helper reads the next bounded chunk for the copy and the re-read.
 
@@ -18,7 +18,8 @@ The backup of a file the AI is about to overwrite is copied in chunks. If the fi
 
 - Any change during the copy is detected, whatever attributes the new file has.
 - A backup reads the file twice, so a large file takes about twice as long before the write. This applies to AI writes only, which already wait for a confirmation.
-- A change after the re-read and before the write remains possible (a narrow window); the spec states it.
+- The attribute check runs after the re-read, so it also catches a change to a part the re-read has already passed. That change is detected only if it alters size or modification time (mode or owner alone only with a held handle, which also compares them on the handle). The spec states this.
+- A change after the last check and before the write is not detected; the spec states it.
 
 ## Alternatives considered
 

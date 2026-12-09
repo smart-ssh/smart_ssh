@@ -728,6 +728,7 @@
     "SESSION_NOT_FOUND": "Deze sessie is niet meer geopend. Open haar opnieuw vanuit de serverlijst.",
     "SSH_SFTP_ALREADY_EXISTS": "Er bestaat al een bestand of map met deze naam",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Het bestand is groter dan de opgegeven grootte (bijv. een speciaal bestand onder /proc); de back-up is afgebroken en het bestand is niet gewijzigd",
+    "SSH_SFTP_BACKUP_CHANGED": "Het bestand is tijdens de back-up gewijzigd; de back-up is afgebroken en het bestand is niet geschreven",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Sleutelbestand niet gevonden op dit apparaat",
     "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in."
   },

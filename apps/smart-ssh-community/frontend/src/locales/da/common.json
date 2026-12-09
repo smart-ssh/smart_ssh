@@ -728,6 +728,7 @@
     "SESSION_NOT_FOUND": "Denne session er ikke længere åben. Åbn den igen fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navn findes allerede",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større end den rapporterede størrelse (f.eks. en specialfil under /proc); sikkerhedskopien blev afbrudt, og filen er ikke ændret",
+    "SSH_SFTP_BACKUP_CHANGED": "Filen blev ændret under sikkerhedskopieringen, så kopieringen blev afbrudt, og filen blev ikke skrevet",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøglefilen blev ikke fundet på denne enhed",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er fælles med serveren. Dens SSH-software er for gammel eller for streng. Opdater den, eller aktiver moderne algoritmer."
   },

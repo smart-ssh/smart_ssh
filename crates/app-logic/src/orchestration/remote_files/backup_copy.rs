@@ -16,8 +16,10 @@ use super::{backup_size_mismatch, hex_of_digest, OLD_CONTENT_CHUNK_BYTES};
 /// `path` is read again and its SHA-256 must equal that of the copied bytes,
 /// so a replaced or rewritten file fails the copy even when its size,
 /// modification time, mode and owner are unchanged. The attribute check runs
-/// after the re-read. Only a change after that check and before the write is
-/// not covered.
+/// after the re-read; it catches a change to a part the re-read has already
+/// passed only if size or modification time change (mode or owner alone only
+/// with a held handle). A change after that check and before the write is not
+/// covered.
 ///
 /// The backup is created exclusively (`create_file_exclusive_writer`): a file
 /// or symlink already at `backup` fails the copy and is neither written
@@ -76,9 +78,9 @@ async fn copy_chunks(
     }
     let copied = hex_of_digest(hasher.finalize().as_slice());
     // The re-read by content comes first and the attribute check after it, so
-    // a change to a part that the re-read has already passed (mtime, size,
-    // mode or owner change) is still caught. The attribute check also catches
-    // a change that restores the content again.
+    // a change to a part that the re-read has already passed is still caught
+    // if it alters size or mtime (mode or owner only with a held handle). The
+    // attribute check also catches a change that restores the content again.
     let reread = reread_hash(sftp, path, size).await?;
     let unchanged = match source.as_mut() {
         Some(h) => {
@@ -92,7 +94,7 @@ async fn copy_chunks(
         }
     };
     if !unchanged || reread != copied {
-        return Err(SshError::ChannelError(format!(
+        return Err(SshError::SftpBackupChanged(format!(
             "'{path}' changed while it was being backed up; backup aborted"
         )));
     }

@@ -66,6 +66,8 @@ struct Inner {
     first_stat_sizes: HashMap<String, u64>,
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
+    /// Like `read_range_budget`, but the failure is no permission error.
+    read_range_error_budget: HashMap<String, usize>,
     write_fails_containing: Option<String>,
     finish_fails_containing: Option<String>,
     /// Path -> (number of `read_range` calls served first, new content, kind
@@ -126,8 +128,9 @@ impl Inner {
                 );
                 *self.replacements.entry(path.to_string()).or_insert(0) += 1;
             }
-            // The same file rewritten in place: attributes (also mtime, as a
-            // rewrite within the same second) stay, open handles see it.
+            // The same file rewritten in place: mtime (as a rewrite within
+            // the same second), mode and owner stay, the size follows the
+            // content; open handles see it.
             Change::InPlace => {
                 self.files
                     .insert(path.to_string(), MockFile { content, ..old });
@@ -230,6 +233,15 @@ impl MockSftpSession {
     pub fn with_read_failure_after(self, path: impl Into<String>, n: usize) -> Self {
         lock_tolerating_poison(&self.inner)
             .read_range_budget
+            .insert(path.into(), n);
+        self
+    }
+
+    /// Issue #1790: after `n` successful `read_range` calls on `path`, the
+    /// next ones fail with an error that is not a permission error.
+    pub fn with_read_error_after(self, path: impl Into<String>, n: usize) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .read_range_error_budget
             .insert(path.into(), n);
         self
     }
@@ -577,6 +589,12 @@ impl SftpSession for MockSftpSession {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("read_range {path}"));
         inner.count_read_for_replacement(path);
+        if let Some(budget) = inner.read_range_error_budget.get_mut(path) {
+            if *budget == 0 {
+                return Err(SshError::ChannelError(format!("read failed: {path}")));
+            }
+            *budget -= 1;
+        }
         if let Some(budget) = inner.read_range_budget.get_mut(path) {
             if *budget == 0 {
                 return Err(SshError::SftpPermissionDenied(format!(

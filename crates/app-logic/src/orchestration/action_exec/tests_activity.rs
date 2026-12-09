@@ -1747,6 +1747,7 @@ async fn test_backup_detects_a_replacement_with_identical_attributes() {
             message.contains("changed while it was being backed up"),
             "{message}"
         );
+        assert_eq!(error["code"], "SSH_SFTP_BACKUP_CHANGED", "{error}");
         assert!(
             !message.contains("aaaa") && !message.contains("bbbb"),
             "{message}"
@@ -1793,30 +1794,70 @@ async fn test_backup_detects_a_same_size_in_place_change() {
     }
 }
 
-/// Issue #1790: when the re-read itself fails, the copy fails closed.
+/// Asserts that a failed re-read is reported as the read error it is: not as
+/// "changed while backed up", and without any file content.
+fn assert_reread_error_reported_as_is(error: &serde_json::Value, content_marker: &str) {
+    assert_ne!(error["code"], "SSH_SFTP_BACKUP_CHANGED", "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(!message.contains("changed while"), "{message}");
+    assert!(!message.contains(content_marker), "{message}");
+}
+
+/// Issue #1790: when the re-read itself fails with a permission error, the
+/// copy fails closed; the error goes on to the sudo fallback (not set up here,
+/// so the chat shows it as it is).
 #[tokio::test]
 async fn test_backup_fails_when_the_reread_fails() {
     let path = "/home/deploy/reread.bin";
     let sftp = MockSftpSession::new()
-        .with_file(path, vec![1u8; 300 * 1024])
+        .with_file(path, vec![b'q'; 300 * 1024])
         .with_read_handles()
         .with_read_failure_after(path, 0);
-    let emitter = run_confirmed_write(&sftp, path).await;
+    let error = failed_write_error(&sftp, path).await;
     assert_failed_backup_left_nothing(&sftp);
-    // The read error is reported as it is: not as "changed while backed up",
-    // and without any file content.
-    let errors: Vec<serde_json::Value> = emitter
-        .events
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(name, _)| name == crate::event_names::CHAT_ERROR)
-        .map(|(_, payload)| payload.clone())
-        .collect();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    let message = errors[0]["message"].as_str().unwrap();
-    assert!(!message.contains("changed while"), "{message}");
-    assert!(!message.contains("\u{1}\u{1}"), "{message}");
+    assert_reread_error_reported_as_is(&error, "qqqq");
+}
+
+/// Issue #1790: a re-read that fails with an error that is no permission
+/// error (so the sudo fallback does not apply) fails the copy closed as well,
+/// and the chat shows that error.
+#[tokio::test]
+async fn test_backup_fails_when_the_reread_fails_without_permission_error() {
+    let path = "/home/deploy/reread-io.bin";
+    let sftp = MockSftpSession::new()
+        .with_file(path, vec![b'q'; 300 * 1024])
+        .with_read_handles()
+        .with_read_error_after(path, 0);
+    let error = failed_write_error(&sftp, path).await;
+    assert_failed_backup_left_nothing(&sftp);
+    assert_reread_error_reported_as_is(&error, "qqqq");
+    assert!(
+        error["message"].as_str().unwrap().contains("read failed"),
+        "{error}"
+    );
+}
+
+/// Issue #1790: a change that happens only after the re-read has read the
+/// last of the content (the new file has other bytes but the same size, and a
+/// new modification time) is caught by the attribute check, which therefore
+/// has to run after the re-read, with or without handle support.
+#[tokio::test]
+async fn test_backup_attribute_check_runs_after_the_reread() {
+    for handles in [false, true] {
+        let path = "/home/deploy/late.bin";
+        let mut sftp = MockSftpSession::new().with_file(path, vec![b'a'; 1000]);
+        if handles {
+            sftp = sftp.with_read_handles();
+        }
+        // Reads 1 and 2 (chunk, probe) are the copy; read 3 is the re-read's
+        // chunk; the swap happens before its probe read (4), which is empty
+        // for old and new file alike.
+        let sftp = sftp.with_replacement_after_reads(path, 3, vec![b'b'; 1000]);
+        let error = failed_write_error(&sftp, path).await;
+        assert_eq!(error["code"], "SSH_SFTP_BACKUP_CHANGED", "{error}");
+        assert_eq!(sftp.file_content(path), Some(vec![b'b'; 1000]));
+        assert_failed_backup_left_nothing(&sftp);
+    }
 }
 
 /// Runs one confirmed sudo-fallback write whose privileged `cp` ends with

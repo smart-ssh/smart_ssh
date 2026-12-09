@@ -81,6 +81,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_SFTP_ALREADY_EXISTS",
   // Issue #1738: backup before a write aborted, file larger than reported.
   "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+  // Issue #1790: backup before a write aborted, the file changed meanwhile.
+  "SSH_SFTP_BACKUP_CHANGED",
   // Spec 0069, Teil A3:
   "SSH_CONNECTION_REFUSED",
   "SSH_HOST_NOT_FOUND",

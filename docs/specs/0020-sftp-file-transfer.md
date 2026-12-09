@@ -132,8 +132,10 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    gleicher Größe, Änderungszeit, Rechten und Eigentümer, und auch wenn der
    Server keine Änderungszeit meldet). Nach dem erneuten Lesen prüft die App
    noch einmal Größe und Änderungszeit der Datei (mit offener Datei außerdem
-   Rechte und Eigentümer), sodass auch eine Änderung an einem schon erneut
-   gelesenen Teil erkannt wird. In allen diesen Fällen scheitert die Aktion:
+   Rechte und Eigentümer). Eine Änderung an einem Teil, den das erneute Lesen
+   schon hinter sich hat, erkennt die App daher nur, wenn sie Größe oder
+   Änderungszeit ändert; Rechte oder Eigentümer allein erkennt sie dabei nur
+   mit offener Datei. In allen diesen Fällen scheitert die Aktion:
    Es wird nicht geschrieben, eine angefangene Sicherungskopie wird entfernt.
    Die Meldung „Datei beim Sichern geändert“ erscheint bei abweichendem
    SHA-256 und bei geänderter Größe, Änderungszeit, Rechten oder Eigentümer
@@ -143,8 +145,8 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    Rechtefehler dabei startet weiterhin den Sudo-Rückfall). Keine Meldung
    enthält Dateiinhalt. Kann die Sitzung die Datei während des Kopierens
    geöffnet halten, stammen alle Stücke aus genau dieser einen Datei. Nicht
-   erkannt wird eine Änderung nach der letzten Prüfung und vor dem Schreiben
-   (ein kleines Zeitfenster). Das erneute Lesen verdoppelt die
+   erkannt wird außerdem eine Änderung nach der letzten Prüfung und vor dem
+   Schreiben. Das erneute Lesen verdoppelt die
    Lesezeit des Backups.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
