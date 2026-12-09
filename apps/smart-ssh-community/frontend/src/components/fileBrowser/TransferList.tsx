@@ -41,6 +41,7 @@ function Block({
   pulse,
   title,
   titleClass,
+  wrap = false,
   action,
   children,
 }: {
@@ -48,6 +49,8 @@ function Block({
   pulse?: boolean;
   title: ReactNode;
   titleClass: string;
+  /** Let a long text (an error with its next step) wrap instead of being cut off. */
+  wrap?: boolean;
   action: ReactNode;
   children?: ReactNode;
 }) {
@@ -55,7 +58,7 @@ function Block({
     <div className="space-y-1 px-3 py-1.5 text-xs">
       <div className="flex items-center gap-2">
         <StatusSquare tone={tone} pulse={pulse} />
-        <span className={`min-w-0 flex-1 truncate ${titleClass}`}>{title}</span>
+        <span className={`min-w-0 flex-1 ${wrap ? "break-words" : "truncate"} ${titleClass}`}>{title}</span>
         {action}
       </div>
       {children}
@@ -135,6 +138,7 @@ export function TransferList({ transfers, sessionId, onDismiss }: TransferListPr
               key={transfer.id}
               tone="danger"
               titleClass="text-danger-fg-soft"
+              wrap
               title={
                 <>
                   {transfer.fileName}: {translateErrorCode(t, transfer.errorCode, transfer.error)}

@@ -275,5 +275,7 @@ describe("useSftpTransfers", () => {
     expect(row).toHaveTextContent(testI18n.t("errors.SSH_SFTP_TREE_CHANGED"));
     expect(row).not.toHaveTextContent("führt nicht mehr an dieselbe Stelle");
     expect(row).toHaveTextContent("Geänderte Einträge: 4");
+    // The text carries the next step: it wraps instead of being cut off.
+    expect(row).not.toHaveClass("truncate");
   });
 });
