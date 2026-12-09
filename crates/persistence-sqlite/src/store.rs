@@ -152,31 +152,9 @@ impl SqliteProfileStore {
         // dem Schlüssel (gemessen, s. `encryption::contains_key_material`).
         // Deshalb läuft **jeder** Fehler dieses Wegs durch die Prüfung, nicht
         // nur die, bei denen es naheliegt.
-        //
-        // A database created right here has never had a `settings.json` or
-        // `host_keys.json` that belongs to it: whatever such a file holds was
-        // written without this database's key (Spec 0101, A12.1). Both move
-        // markers are set before the caller can read those files, which are
-        // then removed unread.
-        let created_here = !db_path.exists();
-        let store = Self::connect_prepared(db_path, options, true)
+        Self::connect_prepared(db_path, options, true)
             .await
-            .map_err(|err| crate::encryption::redact_if_key_bearing(err, key))?;
-        if created_here {
-            store.mark_security_data_moved().await?;
-        }
-        Ok(store)
-    }
-
-    /// Sets both markers of the one-time move out of the plain files (see
-    /// [`crate::SqliteSecurityStore`]), for a database that starts empty.
-    async fn mark_security_data_moved(&self) -> PersistenceResult<()> {
-        sqlx::query(
-            "UPDATE security_data_migration SET settings_done = 1, host_keys_done = 1 WHERE id = 1",
-        )
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+            .map_err(|err| crate::encryption::redact_if_key_bearing(err, key))
     }
 
     /// Der gemeinsame Rumpf von [`Self::connect_plaintext`] und
@@ -350,6 +328,18 @@ impl SqliteProfileStore {
         // unterscheidbarer Fehler (hängt die Migration, oder wurde die
         // Verbindung selbst nie aufgebaut?) lässt sich sonst aus dem Log
         // nicht mehr auseinanderhalten.
+        // A database that is empty at this point (no migration ever ran) has
+        // never had a `settings.json` or `host_keys.json` that belongs to it:
+        // whatever such a file holds was written without this database's key
+        // (Spec 0101, A12.1). All move markers are therefore created as
+        // "done" in one transaction before the first migration, so no crash
+        // window leaves a new database that would adopt those files. Only the
+        // encrypted start-up path does this (`probe_readable`).
+        close_on_error(
+            &pool,
+            Self::mark_new_database_moved(&pool, probe_readable).await,
+        )
+        .await?;
         tracing::info!("running database migrations");
         // Issue #42: Ab hier existiert der Pool. Jeder Fehlerweg schließt
         // ihn und **wartet** darauf (`close_on_error`), statt ihn nur zu
@@ -367,6 +357,43 @@ impl SqliteProfileStore {
             chat_removal: Default::default(),
             data_changes: Default::default(),
         })
+    }
+
+    /// Creates `security_data_migration` with all flags set when the database
+    /// has no migration history yet (see the call site). Migration 0034
+    /// leaves an existing table and row alone.
+    async fn mark_new_database_moved(
+        pool: &SqlitePool,
+        encrypted_startup: bool,
+    ) -> PersistenceResult<()> {
+        if !encrypted_startup {
+            return Ok(());
+        }
+        let mut tx = pool.begin().await?;
+        let has_history: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if has_history == 0 {
+            sqlx::query(
+                "CREATE TABLE IF NOT EXISTS security_data_migration (
+                    id              INTEGER PRIMARY KEY CHECK (id = 1),
+                    settings_done   INTEGER NOT NULL DEFAULT 0 CHECK (settings_done IN (0, 1)),
+                    host_keys_done  INTEGER NOT NULL DEFAULT 0 CHECK (host_keys_done IN (0, 1)),
+                    mcp_token_done  INTEGER NOT NULL DEFAULT 0 CHECK (mcp_token_done IN (0, 1))
+                )",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO security_data_migration (id, settings_done, host_keys_done, mcp_token_done) VALUES (1, 1, 1, 1)",
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Spec 0059 (fataler Startfehler-Dialog), Fall 1: die höchste

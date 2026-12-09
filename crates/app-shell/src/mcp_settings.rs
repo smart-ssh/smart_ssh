@@ -85,6 +85,14 @@ struct SettingsJsonToken<'a> {
 }
 
 impl app_logic::mcp_token::LegacyMcpTokenFile for SettingsJsonToken<'_> {
+    fn adoption_allowed(&self) -> CommandResult<bool> {
+        // An unreadable state is an error, never "allowed" (Spec 0101, A12.1).
+        let state = crate::security_settings::store(self.app)?
+            .migration_state_blocking()
+            .or_code("SETTINGS_STORE_FAILED")?;
+        Ok(!state.mcp_token_done)
+    }
+
     fn read_token(&self) -> CommandResult<Option<String>> {
         let store = self
             .app
@@ -120,11 +128,21 @@ fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String
     // gegenüber vorher ein Rückschritt, auch wenn das Geheimnis jetzt
     // nicht mehr darin steht.
     settings_store::harden_settings_store_permissions(app);
-    app_logic::mcp_token::load_or_init_token(
+    let token = app_logic::mcp_token::load_or_init_token(
         state.credential_store.as_ref(),
         &SettingsJsonToken { app },
         &generate_token,
-    )
+    )?;
+    mark_token_moved(app)?;
+    Ok(token)
+}
+
+/// From here on a token in `settings.json` is never adopted again: the
+/// database holds the token (Spec 0101, A12.1).
+fn mark_token_moved(app: &AppHandle) -> CommandResult<()> {
+    crate::security_settings::store(app)?
+        .mark_mcp_token_done_blocking()
+        .or_code("SETTINGS_STORE_FAILED")
 }
 
 fn load_allowed_servers<R: Runtime>(app: &AppHandle<R>) -> CommandResult<HashSet<ServerId>> {
@@ -275,6 +293,7 @@ pub async fn regenerate_mcp_server_token(
         &SettingsJsonToken { app: &app },
         &generate_token,
     )?;
+    mark_token_moved(&app)?;
     // Live-Effekt sofort, unabhängig davon, ob der Server gerade läuft
     // (Spec 0028, Abschnitt 9: "invalidiert das alte Token sofort") — ein
     // laufender Server prüft bei jedem Tool-Call gegen `state.mcp.token`,

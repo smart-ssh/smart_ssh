@@ -25,6 +25,8 @@ pub type HostKeyRecord = (String, u16, String, Vec<u8>);
 pub struct SecurityMigrationState {
     pub settings_done: bool,
     pub host_keys_done: bool,
+    /// The MCP token may no longer be adopted from `settings.json`.
+    pub mcp_token_done: bool,
 }
 
 /// See the module documentation.
@@ -45,13 +47,14 @@ impl SqliteSecurityStore {
 
     pub async fn migration_state(&self) -> PersistenceResult<SecurityMigrationState> {
         let row = sqlx::query(
-            "SELECT settings_done, host_keys_done FROM security_data_migration WHERE id = 1",
+            "SELECT settings_done, host_keys_done, mcp_token_done FROM security_data_migration WHERE id = 1",
         )
         .fetch_one(&self.pool)
         .await?;
         Ok(SecurityMigrationState {
             settings_done: row.get::<i64, _>("settings_done") != 0,
             host_keys_done: row.get::<i64, _>("host_keys_done") != 0,
+            mcp_token_done: row.get::<i64, _>("mcp_token_done") != 0,
         })
     }
 
@@ -60,6 +63,18 @@ impl SqliteSecurityStore {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    pub async fn mark_mcp_token_done(&self) -> PersistenceResult<()> {
+        sqlx::query("UPDATE security_data_migration SET mcp_token_done = 1 WHERE id = 1")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// [`Self::mark_mcp_token_done`] for synchronous callers.
+    pub fn mark_mcp_token_done_blocking(&self) -> PersistenceResult<()> {
+        crate::runtime_bridge::block_on_io(&self.handle, self.mark_mcp_token_done())
     }
 
     pub async fn mark_host_keys_done(&self) -> PersistenceResult<()> {

@@ -220,7 +220,9 @@ Nicht-Ziele:
   der Schlüsselbund später erreichbar ist.
 - **A12** Das MCP-Token liegt in der Datenbank. Ein Token aus der
   Einstellungsdatei wird mit gleichem Wert übernommen, zurückgelesen, dann
-  dort entfernt. Erzeugen und Erneuern schreiben nur in die Datenbank.
+  dort entfernt; in einer neu angelegten Datenbank (A12.1) und nach dem
+  ersten Umzug wird es nie übernommen, sondern ungelesen entfernt und ein
+  neues erzeugt. Erzeugen und Erneuern schreiben nur in die Datenbank.
 - **A12.1** Die Sicherheitseinstellungen (rote Befehle immer bestätigen,
   Risiko-Zweitmeinung, MCP-Schalter, freigegebene Server und
   Bestätigungs-Timeout, Leerlauf-Timeout der erhöhten Dateiübertragung, Tags
@@ -243,17 +245,19 @@ Nicht-Ziele:
   Zweitmeinung nicht verfügbar); eine nicht lesbare `settings.json` lässt ihn
   ausstehen, und ein schon in der Datenbank stehender Wert wird nie von einem
   Wert aus der Datei überschrieben. Eine neu angelegte Datenbank (erster
-  Start, „neu beginnen") beginnt mit beiden Vermerken auf „umgezogen": eine
+  Start, „neu beginnen") beginnt mit allen Vermerken (Einstellungen, Host-Keys, MCP-Token) auf
+  „umgezogen", gesetzt vor der ersten Migration: eine
   vorhandene `settings.json`/`host_keys.json` wird dort nie gelesen, nur
   gemeldet und entfernt. Tags des lokalen Pseudo-Servers werden beim
   Speichern gegen dieselbe Grenze geprüft (höchstens 10 000 Einträge zu je
   höchstens 1 024 Byte) wie beim Umzug und beim Backup-Import; ein Wert
   außerhalb davon wird abgelehnt, beim Umzug lässt er den Umzug scheitern
   (nie still verworfen), und das Backup lässt den ganzen Abschnitt weg statt
-  nur diesen Eintrag. Restrisiko: Wer die Datenbank durch eine ältere Kopie
-  aus der Zeit vor dem Umzug ersetzen kann, setzt den Umzug zurück und damit
-  die alten Dateien wieder in Kraft; das erfordert Schreibzugriff auf die
-  Datenbankdatei und eine solche Kopie (siehe THREAT-MODEL.md, Abschnitt 6).
+  nur diesen Eintrag. Restrisiko: Wer die Datenbankdatei ersetzen kann, kann
+  eine ältere Kopie aus der Zeit vor dem Umzug oder eine selbst angelegte
+  Klartext-Datenbank mit offenem Umzug einspielen und setzt damit die alten
+  Dateien wieder in Kraft; das erfordert Schreibzugriff auf die
+  Datenbankdatei, aber keine ältere Kopie und nicht den Schlüssel (siehe THREAT-MODEL.md, Abschnitt 6).
 
 ### Etappe 3 — Master-Passwort
 

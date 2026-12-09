@@ -19,12 +19,17 @@ CREATE TABLE security_settings (
     value TEXT NOT NULL
 );
 
--- The one-time move out of the files. A flag is set only after the values
--- were written, read back and compared; the file is cleaned up after that.
-CREATE TABLE security_data_migration (
+-- The one-time move out of the files (settings, host keys, MCP token). A flag
+-- is set only after the values were written, read back and compared; the file
+-- is cleaned up after that.
+-- A database that is created empty by the encrypted start-up path gets this
+-- table with all flags set before the first migration runs (no files can
+-- belong to it), hence IF NOT EXISTS / OR IGNORE.
+CREATE TABLE IF NOT EXISTS security_data_migration (
     id              INTEGER PRIMARY KEY CHECK (id = 1),
     settings_done   INTEGER NOT NULL DEFAULT 0 CHECK (settings_done IN (0, 1)),
-    host_keys_done  INTEGER NOT NULL DEFAULT 0 CHECK (host_keys_done IN (0, 1))
+    host_keys_done  INTEGER NOT NULL DEFAULT 0 CHECK (host_keys_done IN (0, 1)),
+    mcp_token_done  INTEGER NOT NULL DEFAULT 0 CHECK (mcp_token_done IN (0, 1))
 );
 
-INSERT INTO security_data_migration (id, settings_done, host_keys_done) VALUES (1, 0, 0);
+INSERT OR IGNORE INTO security_data_migration (id, settings_done, host_keys_done, mcp_token_done) VALUES (1, 0, 0, 0);

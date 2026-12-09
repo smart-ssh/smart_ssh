@@ -73,6 +73,16 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
     }
 }
 
+/// What the move does with a value of the wrong shape: `true` fails the move
+/// (marker unset, settings unavailable, logged, retried at the next start),
+/// `false` skips the value. Tags decide which tag-scoped rules apply to the
+/// local pseudo-server, so skipping them would silently switch those rules
+/// off. Any other invalid value would make every backup of the database
+/// unimportable, and readers treat it as "not set" anyway.
+fn invalid_value_blocks_move(key: &str) -> bool {
+    key == LOCAL_SERVER_TAGS_KEY
+}
+
 /// The old location of the security settings (`settings.json`).
 pub trait LegacySettingsFile: Sync {
     /// The security keys currently present in the file, with their values.
@@ -127,33 +137,7 @@ pub async fn migrate_security_settings(
             .all_settings()
             .await
             .map_err(|e| format!("security settings unreadable before the move: {e}"))?;
-        // Tags decide which tag-scoped rules apply to the local pseudo-server:
-        // skipping them would silently switch those rules off. The move
-        // fails instead (marker unset, settings unavailable, logged) until the
-        // value is fixed.
-        if let Some((key, _)) = entries.iter().find(|(key, value)| {
-            key == LOCAL_SERVER_TAGS_KEY
-                && !is_valid_setting(key, value)
-                && !existing.iter().any(|(k, _)| k == key)
-        }) {
-            return Err(format!(
-                "the setting {key} in settings.json has an invalid shape and was not moved"
-            ));
-        }
-        let missing: Vec<(String, Value)> = entries
-            .iter()
-            .filter(|(key, _)| !existing.iter().any(|(k, _)| k == key))
-            .filter(|(key, value)| {
-                // A value of the wrong shape would make every backup of this
-                // database unimportable; readers treat it as "not set" anyway.
-                let valid = is_valid_setting(key, value);
-                if !valid {
-                    tracing::warn!(key = %key, "invalid security setting in settings.json skipped (Spec 0101, A12.1)");
-                }
-                valid
-            })
-            .cloned()
-            .collect();
+        let missing = settings_to_move(&entries, &existing)?;
         if !missing.is_empty() {
             let writes: Vec<(&str, Value)> = missing
                 .iter()
@@ -185,6 +169,31 @@ pub async fn migrate_security_settings(
         );
     }
     Ok(())
+}
+
+/// The file entries the database does not have yet and that may be moved. A
+/// value of the wrong shape is skipped or stops the move, see
+/// [`invalid_value_blocks_move`].
+fn settings_to_move(
+    entries: &[(String, Value)],
+    existing: &[(String, Value)],
+) -> Result<Vec<(String, Value)>, String> {
+    let mut missing = Vec::new();
+    for (key, value) in entries
+        .iter()
+        .filter(|(k, _)| !existing.iter().any(|(e, _)| e == k))
+    {
+        if is_valid_setting(key, value) {
+            missing.push((key.clone(), value.clone()));
+        } else if invalid_value_blocks_move(key) {
+            return Err(format!(
+                "the setting {key} in settings.json has an invalid shape and was not moved"
+            ));
+        } else {
+            tracing::warn!(key = %key, "invalid security setting in settings.json skipped (Spec 0101, A12.1)");
+        }
+    }
+    Ok(missing)
 }
 
 fn remove_best_effort(legacy: &dyn LegacySettingsFile, keys: &[String]) {
@@ -359,5 +368,54 @@ mod tests {
         assert!(!db.migration_state().await.unwrap().settings_done);
         assert_eq!(file.0.lock().unwrap().len(), 2);
         assert!(db.all_settings().await.unwrap().is_empty());
+    }
+
+    /// Review of #1719, end to end: a database created by the encrypted
+    /// start-up path adopts nothing from planted `settings.json` /
+    /// `host_keys.json` files. The host stays unknown, the settings are
+    /// defaults, the files are gone and every marker is set.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_1719_a_new_database_ignores_planted_files() {
+        use crate::host_key_store::{migrate_legacy_host_keys, DatabaseHostKeyStore};
+        use ssh_manager_core::crypto::{DatabaseKey, RootKey};
+        use ssh_manager_core::ssh::{HostKeyDecision, HostKeyStore};
+
+        let dir = tempfile::tempdir().unwrap();
+        let key = DatabaseKey::from_root_key(&RootKey::for_tests([7u8; 32]));
+        let planted_key = {
+            let mut k = 11u32.to_be_bytes().to_vec();
+            k.extend_from_slice(b"ssh-ed25519planted");
+            k
+        };
+        let host_keys_file = dir.path().join("host_keys.json");
+        let raw: String = planted_key.iter().map(|b| format!("{b:02x}")).collect();
+        std::fs::write(
+            &host_keys_file,
+            format!(r#"[{{"host":"planted.example","port":22,"raw_key":"{raw}"}}]"#),
+        )
+        .unwrap();
+        let settings_file = FakeFile::new(&[("redRiskAlwaysConfirm", json!(false))]);
+
+        let store = SqliteProfileStore::connect_encrypted(&dir.path().join("db.sqlite"), &key)
+            .await
+            .unwrap();
+        let db = store.security_store(tokio::runtime::Handle::current());
+        migrate_security_settings(&db, &settings_file)
+            .await
+            .unwrap();
+        migrate_legacy_host_keys(&db, &host_keys_file)
+            .await
+            .unwrap();
+        let hosts = DatabaseHostKeyStore::load(db.clone()).await.unwrap();
+
+        assert!(matches!(
+            hosts.check("planted.example", 22, &planted_key),
+            HostKeyDecision::Unknown { .. }
+        ));
+        assert_eq!(db.get_setting("redRiskAlwaysConfirm").await.unwrap(), None);
+        assert!(settings_file.0.lock().unwrap().is_empty());
+        assert!(!host_keys_file.exists());
+        let state = db.migration_state().await.unwrap();
+        assert!(state.settings_done && state.host_keys_done && state.mcp_token_done);
     }
 }

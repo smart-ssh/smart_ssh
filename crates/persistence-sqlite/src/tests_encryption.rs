@@ -1403,11 +1403,11 @@ async fn test_issue_42_a_schema_too_new_failure_closes_the_pool_before_returning
 
 // --- Issue #1719: eine neu angelegte Datenbank übernimmt keine alten Dateien ---
 
-/// A new database has both move markers set from the start (nothing in
+/// A new database has all move markers set from the start (nothing in
 /// `settings.json` / `host_keys.json` belongs to it); reopening it leaves them
 /// as they are, and an existing database keeps its state.
 #[tokio::test(flavor = "multi_thread")]
-async fn test_1719_a_new_encrypted_database_starts_with_both_moves_done() {
+async fn test_1719_a_new_encrypted_database_starts_with_all_moves_done() {
     let dir = tempfile::tempdir().expect("Temp-Verzeichnis");
     let db_path = dir.path().join("smart-ssh.db");
     let key = test_key();
@@ -1417,7 +1417,7 @@ async fn test_1719_a_new_encrypted_database_starts_with_both_moves_done() {
         .expect("anlegbar");
     let security = store.security_store(tokio::runtime::Handle::current());
     let state = security.migration_state().await.unwrap();
-    assert!(state.settings_done && state.host_keys_done);
+    assert!(state.settings_done && state.host_keys_done && state.mcp_token_done);
     store.pool.close().await;
 
     // An existing database whose move is pending (created before the move

@@ -65,6 +65,17 @@ pub(crate) async fn set_all<R: Runtime>(
     settings: &[(&str, Value)],
 ) -> CommandResult<()> {
     debug_assert!(settings.iter().all(|(key, _)| is_moved_key(key)));
+    // The same limits the backup import enforces: a stored value outside them
+    // would drop the whole security section from every backup of this database.
+    if let Some((key, _)) = settings
+        .iter()
+        .find(|(key, value)| !app_logic::security_settings::is_valid_setting(key, value))
+    {
+        return Err(CommandError::with_code(
+            format!("the value of the security setting {key} is not valid"),
+            FAILED,
+        ));
+    }
     moved_store(app)?
         .set_settings(settings)
         .await
@@ -212,6 +223,44 @@ mod tests {
             store.delete(key);
         }
         let _ = store.save();
+    }
+
+    /// Review of #1719: `set_all` enforces the limits of the backup validator,
+    /// all or none. A confirm timeout above `u32::MAX` or an allow list entry
+    /// beyond 1024 bytes would otherwise drop the whole security section from
+    /// every backup.
+    #[test]
+    fn test_1719_set_all_refuses_values_outside_the_backup_limits() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        test_support::manage(&handle);
+        let too_long = "x".repeat(1025);
+        for bad in [
+            (
+                "mcpServerConfirmTimeoutSecs",
+                json!(u64::from(u32::MAX) + 1),
+            ),
+            ("mcpServerAllowedServerIds", json!([too_long])),
+            ("mcpServerAllowedServerIds", json!("not-an-array")),
+            ("redRiskAlwaysConfirm", json!("yes")),
+        ] {
+            let result = tauri::async_runtime::block_on(set_all(
+                &handle,
+                &[("mcpServerEnabled", json!(true)), bad.clone()],
+            ));
+            assert!(result.is_err(), "{bad:?} must be refused");
+            assert_eq!(
+                get(&handle, "mcpServerEnabled").unwrap(),
+                None,
+                "nothing of a refused write is stored"
+            );
+        }
+        tauri::async_runtime::block_on(set_all(
+            &handle,
+            &[("mcpServerConfirmTimeoutSecs", json!(u32::MAX))],
+        ))
+        .unwrap();
     }
 
     /// Issue #1719, AC 1 and 2 at the shell level: the keys move out of
