@@ -236,8 +236,9 @@ async fn test_sudo_fallback_backup_without_ln_t_succeeds_for_a_regular_file() {
     assert_eq!(rms, 1, "only the sibling is removed: {calls:?}");
 }
 
-/// Issue #1787: an existing directory at the backup name receives the link
-/// without `-T`; the write fails before `install` and the link inside the
+/// Issue #1787: `ln` runs without `-T`, so a directory at the backup name that
+/// appears after the free-name check, or that the check cannot see, receives
+/// the link; the write fails before `install` and the link inside the
 /// directory is removed along with the sibling.
 #[tokio::test]
 async fn test_sudo_fallback_backup_into_a_directory_fails_and_removes_the_stray_link() {

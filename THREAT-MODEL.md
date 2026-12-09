@@ -96,8 +96,9 @@ the proposed command or path text as is**, without redaction
   a regular file matching the copy in size, mode, owner, group and mtime; a
   missing type, owner, group or mtime fails the check, and then the write
   aborts and the copy and any link left inside a directory are removed on a
-  best-effort basis; such a link is possible only when a directory appears
-  between the free-name check and `ln`, on servers whose `ln` lacks `-T`)
+  best-effort basis; since `ln` runs without `-T`, it can create the link as an
+  entry inside a directory at the backup name if that directory appears after
+  the free-name check, or if the check cannot see it)
   ([`crates/app-logic/src/orchestration/remote_files.rs`](crates/app-logic/src/orchestration/remote_files.rs),
   [`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).

@@ -165,10 +165,9 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Zwischenkopie in Größe, Rechten, Eigentümer, Gruppe und Änderungszeit
    übereinstimmt; fehlt dem Eintrag der Dateityp, der Eigentümer, die Gruppe
    oder die Änderungszeit (bei Backup-Name oder Zwischenkopie), gilt die
-   Prüfung als fehlgeschlagen. Das funktioniert auch auf Servern, deren `ln` die Option
-   `-T` nicht kennt (z. B. BSD, macOS): Dort kann `ln` den Link als Eintrag in einem Verzeichnis anlegen, das erst
-   zwischen der Freiheitsprüfung und `ln` am Backup-Namen erscheint (ein schon
-   vorhandenes Verzeichnis wird vor `ln` auf jedem Server abgewiesen). Die
+   Prüfung als fehlgeschlagen. Da `ln` ohne `-T` läuft, kann es den Link als Eintrag in einem
+   Verzeichnis am Backup-Namen anlegen, wenn dieses Verzeichnis nach der
+   Freiheitsprüfung erscheint oder die Prüfung es nicht sehen kann. Die
    Prüfung erkennt das (kein Backup wird akzeptiert), die Aktion scheitert vor
    dem Schreiben mit einer Meldung, die den Grund nennt; die Zwischenkopie
    und ein solcher Link werden nach Möglichkeit entfernt. Scheitert das Backup, scheitert der Schreibvorgang.
