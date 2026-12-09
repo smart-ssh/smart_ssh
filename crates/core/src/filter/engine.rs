@@ -1219,7 +1219,7 @@ mod code_tests {
 }
 
 #[cfg(test)]
-mod here_string_depth_tests;
+mod tests_here_string_depth;
 
 #[cfg(test)]
 mod hard_blacklist_only_tests {
