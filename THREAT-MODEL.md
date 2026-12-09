@@ -88,11 +88,21 @@ the proposed command or path text as is**, without redaction
   authenticate, its buffer is zeroed afterwards
   ([Spec 0076](docs/specs/0076-identity-file-auth.md),
   [`crates/app-logic/src/key_files.rs`](crates/app-logic/src/key_files.rs)).
-- **A stored sudo password**: it is used only for a command that is exactly
-  one simple `sudo` call, judged by the filter parser with POSIX rules (no
-  chain, pipe, substitution, redirection or further command; not `doas`; no
-  own `-S`, `-A`, `-p` or `-n`), and never when the login user is root. That
-  command is rewritten so that `sudo -v` first checks the credentials with a
+- **A stored sudo password**: four callers use it, each only for a
+  command of a form fixed in advance. The AI command path feeds it to a
+  command that is exactly one simple
+  `sudo` call, judged by the filter parser with POSIX rules (no chain, pipe,
+  substitution, redirection or further command; not `doas`; no own `-S`,
+  `-A`, `-p` or `-n`), and never when the login user is root. The elevated
+  `sftp-server` start (Spec 0067) builds its command itself and feeds it in
+  the forms described below; the recursive delete, chmod and chown of the
+  file browser (Spec 0054, part 3) use the single-prompt form. The
+  file-write sudo fallback (Spec 0020) is different: it runs
+  `sudo -S cp` / `sudo -S install` and writes the password to its stdin
+  before the command starts, with no prompt marker, and only after the
+  user confirmed it in the dialog (Spec 0020 §4.3). It is not covered by
+  the prompt-only guarantees below and has no root exception.
+  The AI path's command is rewritten so that `sudo -v` first checks the credentials with a
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
   afterwards `sudo -k` drops the cached credentials, but only on a login
@@ -115,6 +125,11 @@ the proposed command or path text as is**, without redaction
   confirmation. Hosts whose PAM module asks with its own prompt, that print
   to stdout before the prompt, or whose sudo does not keep the credentials
   between the two calls do not get the password and the command fails. The
+  interactive terminal never gets the password. The two file-browser callers (the elevated `sftp-server` start and the
+  recursive command) are not chat commands and are bound to the elevated
+  channel's target user. The file-write fallback belongs to the AI's and MCP's
+  file-write action and runs as sudo's default target user on the session's
+  own connection. The
   command text that reaches the result, log and AI context contains the
   rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
@@ -536,6 +551,7 @@ into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
 | **Suspected prompt injection** in content just read (if the injection check is enabled) | Always for the next action | [Spec 0039](docs/specs/0039-untrusted-content-fencing.md), §5 |
 | **Any action after you rejected an earlier one in the same answer** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Commands too long, too nested or too opaque to check**, including line continuations, shell comments, backslashes inside backticks and control characters other than tab and newline, such as a carriage return (plain backslash escapes are resolved and checked against the rules; the confirmation card and its edit field show control and invisible characters as visible escapes like `\r`) | Always | [ADR 0107](docs/adr/0107-filter-fail-closed-on-opaque-input.md), [ADR 0162](docs/adr/0162-filter-shell-lexing-escapes-comments.md) |
+| **Commands in which the shell may evaluate a variable's content as code**: any parameter expansion other than `$name`, `${name}` and special parameters, `$[...]` (also when brace expansion assembles them), builtins that run an argument as shell code (`compgen`/`complete -W/-C/-F`, `mapfile -C`), and builtins that evaluate an argument arithmetically or as a variable name with a subscript (`let`, `declare -i`/`-n`, `printf -v`, `read`, `test -v`, …, also when an option word only appears at run time), assignments to such names or to bash's integer variables, and turning on tracing (`set -x`). Variables a login profile on the server makes integer are not visible to the filter | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.5 |
 | **Commands another program runs whose command line cannot be read for sure**: read from stdin or a file (`… \| ssh host`, `… \| sudo -i`, `at`), keys sent to a session (`tmux send-keys`), `cmd`/PowerShell command lines, encoded PowerShell, code of another language that starts commands. Where it can be read (`watch`, `su -c`, `find -exec`, `ssh host …`, …), deny rules, the hard blacklist and the risk rating apply to it as to the bare command | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §4.6; [ADR 0165](docs/adr/0165-filter-commands-run-by-other-programs.md) |
 | **Commands on a server whose shell is not `sh`, `bash`, `dash`, `ksh`, `ash` (also BusyBox), `mksh` or `posh`** (zsh, fish, csh, Windows `cmd.exe` or PowerShell, also the local pseudo-server on Windows), or whose shell could not be determined at connect: the filter reads commands as a POSIX shell does, another shell may read them differently | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §5 and §8 |
 | **Filter rules that cannot be loaded** (unreadable rule store or failing rule source): all allow rules are ignored | Always | [Spec 0002](docs/specs/0002-filter-engine-spec.md), §3.4 |
@@ -642,6 +658,47 @@ Risks we know about and accept, with the reason.
   redacted output, your messages and notes leave your machine and are
   subject to that provider's terms. The risk second opinion receives
   command text without redaction (section 1).
+- **Recursive file-browser actions on a tree that changes under them
+  ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).** Recursive delete,
+  chmod and chown re-check before every listing and change that the path
+  still leads to the same place below the chosen folder and that no folder
+  on the way has become a link; otherwise they stop. Check and action are
+  separate requests, so a short window remains. With elevated rights,
+  recursive delete, chmod and chown run on the server as one sudo command
+  (`rm -rf`, `chmod -R`, `chown -R -P -h`), but only when the command's own
+  probe finds tools that walk the tree by open folder handles: GNU
+  coreutils (`rm`, `chown`, `chmod`) or BSD/macOS (`rm`, `chown`). BusyBox
+  and unknown tools walk by path and would follow a replaced folder, so
+  there, and for a root that is a link or missing, or a name that is not
+  valid UTF-8, the checked per-step path runs. Remaining window per family:
+  `rm` and `chown` never follow a link below the root; `rm` checks the root
+  beforehand and, replaced between that check and the start, removes the link
+  itself; `chmod` and `chown` enter the root (`cd -P`), require that the
+  physical working folder, read from the external kernel-backed `pwd`
+  binary (not the shell built-in; a sentinel keeps trailing newlines; no
+  such binary means the check fails and the per-step path runs), is the
+  selected path and run on `.`, so
+  a root (or a folder above it) replaced before the entry is rejected
+  whatever its inode or filesystem, and one replaced after the `cd` is not
+  an operand (a selected path that is not canonical takes the per-step
+  path); GNU `chmod` from 9.5
+  follows no link, older versions change each entry by name and follow a link
+  in the last component (an entry below the root replaced between the
+  directory read and that entry's change; window: one entry's step); the per-step path keeps one
+  request between check and change. Probes, root check and tool run in one
+  shell under the same sudo, so they see the same `PATH`. A chmod with
+  setuid, setgid or sticky bits and the fallback when the command is not
+  allowed keep the per-step checks. The stored sudo password goes only to
+  sudo's own prompt (the single-prompt form of Spec 0018, section 5). A stop
+  or a revocation of the elevated channel closes the command's channel and
+  ends the operation in the app. That is a request only: the tool runs in a
+  shell without a terminal and is not replaced by `exec`, so it may run to
+  completion on the server (best effort, not guaranteed); what it did stays
+  done. The recursive command is one more caller of
+  the stored sudo password (Spec 0018, sections 5 and 8).
+  Accepted because only someone who can already write inside the tree can
+  use it; mitigation: do not run recursive actions on folders that other
+  users can write to without elevated rights.
 - **Plaintext outside the database.** `settings.json`, `host_keys.json`,
   edit copies and exports are not encrypted (section 3).
 - **Unlocked app, compromised OS account.** While Smart SSH is running and

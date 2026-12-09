@@ -57,7 +57,10 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
   der Fall „nicht erlaubt“ aus A3. Das Passwort steht nie im Kommando, in
   Logs, im Audit, in Fehlermeldungen, im Chat oder im KI-Kontext.
 - Die erhöhte Sitzung ist ein **zweiter, getrennter** Kanal neben dem
-  normalen; der normale Browser bleibt unverändert. Für den lokalen
+  normalen; der normale Browser bleibt unverändert. Rekursives Löschen,
+  chmod und chown laufen im erhöhten Modus zusätzlich als ein sudo-Befehl auf
+  dem Server (zweiter erhöhter Mechanismus neben `sftp-server`, mit
+  demselben Zielnutzer, Audit und Widerruf; Spec 0054, Teil 3). Für den lokalen
   Pseudo-Server (Spec 0032) gibt es keinen erhöhten Modus.
 
 ### A2. Pfad von `sftp-server`
