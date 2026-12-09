@@ -425,6 +425,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Comando — editável",
+    "hiddenCharsHint": "Contém caracteres ocultos exibidos como sequências de escape; ao editar, eles são enviados como estão escritos.",
     "execute": "Executar",
     "deny": "Negar",
     "scopeThisServer": "Este servidor",

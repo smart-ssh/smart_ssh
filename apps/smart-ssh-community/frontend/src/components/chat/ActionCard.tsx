@@ -1,7 +1,7 @@
 import { type ChatItem, describeAction, splitInjectionReason, formatReason, truncateMcpClientName, decisionBadge } from "./chatItem";
 import { SegmentRules, useRuleStaging } from "./RuleStaging";
 import { RiskBadges, RiskHintFootnote } from "./RiskBadges";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cancelRunningCommand, takeChatContentIntoNote } from "../../api/api";
 import { translateErrorCode } from "../../api/errorCodes";
@@ -16,7 +16,7 @@ import { InjectionCheckStatus } from "../InjectionCheckStatus";
 import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
 import { StatusSquare } from "../ui/StatusSquare";
 import { CommandText } from "./CommandText";
-import { escapeHiddenChars } from "../../lib/hiddenChars";
+import { escapeHiddenChars, HIDDEN_CHARS, hiddenCharEscape } from "../../lib/hiddenChars";
 
 export function ActionCard({
   item,
@@ -318,6 +318,11 @@ export function ConfirmActionForm({
   const shownCommand = escapeHiddenChars(initialCommand ?? "");
   const [edited, setEdited] = useState(shownCommand);
   const command = initialCommand !== undefined && edited === shownCommand ? initialCommand : edited;
+  // The hint stays while the field still holds an escape made from a hidden
+  // character: those are sent as typed text once the command is edited.
+  const hiddenEscapes = [...(initialCommand ?? "").matchAll(HIDDEN_CHARS)].map((m) => hiddenCharEscape(m[0]));
+  const showsHiddenEscapes = hiddenEscapes.some((escape) => edited.includes(escape));
+  const hintId = useId();
   const staging = useRuleStaging(sessionId, command, initialCommand !== undefined);
 
   const handleApprove = () => {
@@ -346,9 +351,15 @@ export function ConfirmActionForm({
             value={edited}
             onChange={(e) => setEdited(e.target.value)}
             rows={2}
+            aria-describedby={showsHiddenEscapes ? hintId : undefined}
             className="w-full border border-warning-border-strong/50 bg-surface-sunken px-3 py-2 font-mono text-sm break-all text-fg"
           />
         </label>
+      )}
+      {initialCommand !== undefined && showsHiddenEscapes && (
+        <p id={hintId} className="-mt-2 text-xs text-warning-fg-soft">
+          {t("confirmDialog.hiddenCharsHint")}
+        </p>
       )}
       {initialCommand !== undefined && (
         <SegmentRules staging={staging} sessionId={sessionId} command={command} serverId={serverId} />
