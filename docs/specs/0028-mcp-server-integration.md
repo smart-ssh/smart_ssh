@@ -157,6 +157,25 @@ ihn belegt), gilt:
   annimmt, und die Einstellungen zeigen Token, Beispielkonfiguration und
   „Konfiguration kopieren" nur, solange der Server läuft (sonst den Hinweis,
   dass beides erscheint, sobald er läuft).
+- Ein Token gilt nur als unbedenklich, solange eine positive Markierung dafür
+  bürgt: Nach jedem erfolgreichen Start speichert die App in den Einstellungen
+  eine Markierung, die an genau dieses Token gebunden ist (nie das Token
+  selbst). Die Markierung ist ein HMAC des Tokens unter einem zufälligen
+  Schlüssel, der nur im verschlüsselten Secret-Speicher liegt, nie in den
+  Einstellungen; sie wird in konstanter Zeit verglichen und lässt sich ohne
+  den Schlüssel weder fälschen noch aus einer älteren Datei wieder einspielen.
+  Vor jedem Bindeversuch wird der Schlüssel durch einen neuen ersetzt und die
+  Markierung entfernt; gelingt eines von beidem nicht, startet der Server
+  nicht. Fehlt die Markierung oder gehört sie zu einem anderen Token oder
+  Schlüssel – weil die Einstellungsdatei fehlt, leer, nicht lesbar oder
+  zurückgesetzt ist, mit einer anderen Installation geteilt oder zurückgespielt
+  wurde oder der Start zuvor scheiterte –, erneuert der Start das Token einmal,
+  bevor der Server eine Verbindung annimmt; dasselbe gilt, solange in dieser
+  Sitzung ein früherer Bindeversuch nicht erfolgreich abgeschlossen wurde.
+  Bestehende Installationen erneuern ihr Token deshalb beim ersten Start nach
+  dem Update einmal; die MCP-Clients brauchen dann das neue Token. Erneuert der
+  Nutzer das Token („Neu generieren") bei laufendem Server, gilt das neue Token
+  sofort als unbedenklich.
 - Schlägt eine Erneuerung fehl (Secret-Speicher schreibt nicht), startet
   der Server nicht mit dem alten Token: Der nächste Start versucht die
   Erneuerung erneut und bleibt aus, wenn sie wieder scheitert; die Warnung
@@ -282,14 +301,15 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   geschützter Zugang (Unix-Socket bzw. Named Pipe mit Zugriff nur für den
   eigenen Benutzer, angebunden über eine stdio-Brücke), ist für eine
   spätere Version vorgesehen.
-- Unter Windows bindet der Server ohne `SO_EXCLUSIVEADDRUSE`. Laut der
-  Microsoft-Dokumentation („Using SO_REUSEADDR and SO_EXCLUSIVEADDRUSE",
-  Abschnitt „Enhanced Socket Security") ändert die Option für eine Bindung
-  an eine bestimmte Adresse wie `127.0.0.1` seit Windows Server 2003 bzw.
-  Vista nichts: Ob mit oder ohne die Option, ein zweites Programm erhält
-  dieselbe Adresse mit demselben Port nicht, auch nicht mit
-  `SO_REUSEADDR`; eine Bindung an die Wildcard-Adresse bleibt in beiden
-  Fällen möglich.
+- Unter Windows setzt der Server `SO_EXCLUSIVEADDRUSE`, wie Microsoft es
+  für jeden Server verlangt („Using SO_REUSEADDR and SO_EXCLUSIVEADDRUSE“,
+  Abschnitt „Application Strategies“). Laut derselben Seite (Abschnitt
+  „Enhanced Socket Security“) erhält seit Windows Server 2003 bzw. Vista
+  ein zweites Programm `127.0.0.1` mit demselben Port ohnehin nicht, auch
+  nicht mit `SO_REUSEADDR`. Eine Bindung eines anderen Programms an die
+  Wildcard-Adresse mit demselben Port gelingt, umfasst dann aber alle
+  Schnittstellen außer `127.0.0.1` und erhält keine Verbindung, die an den
+  Endpunkt geht.
 - Ein Klick auf die OS-Benachrichtigung öffnet den MCP-Tab nicht gezielt;
   welches Fenster in den Vordergrund kommt, bestimmt das Betriebssystem.
 - Während die Verbindung auf eine Host-Key-Entscheidung wartet, gibt es

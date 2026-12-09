@@ -20,7 +20,7 @@ use tauri_plugin_store::StoreExt;
 
 use ssh_manager_core::shared::ServerId;
 
-use app_logic::mcp_token::start::{McpStartFailure, TokenSource};
+use app_logic::mcp_token::start::{CleanMarker, McpStartFailure, TokenSource};
 
 use crate::mcp_backend::AppMcpBackend;
 use crate::settings_store;
@@ -30,6 +30,9 @@ use app_logic::state::AppState;
 const ENABLED_KEY: &str = "mcpServerEnabled";
 const TOKEN_KEY: &str = "mcpServerToken";
 const ALLOWED_SERVERS_KEY: &str = "mcpServerAllowedServerIds";
+/// Spec 0028, §8a: hash of the token a successful start served; absent while
+/// the token is not vouched for.
+const TOKEN_CLEAN_KEY: &str = "mcpServerTokenClean";
 /// Spec 0028, Abschnitt 7: "konfigurierbares Timeout (Default 5 Minuten)" —
 /// bislang nur als Konstante (`mcp_server::DEFAULT_CONFIRM_TIMEOUT`)
 /// vorhanden, aber `start_server_if_not_running` konstruierte den Server
@@ -84,6 +87,15 @@ fn generate_token() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
+/// Random key of the clean marker (Spec 0028, §8a): two v4 UUIDs, 244 bits.
+fn generate_marker_key() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
 /// Spec 0101, A12: `settings.json` als **alter** Ablageort des Tokens.
 ///
 /// Nur noch Lesen und Entfernen — geschrieben wird dorthin nicht mehr. Die
@@ -112,6 +124,31 @@ impl app_logic::mcp_token::LegacyMcpTokenFile for SettingsJsonToken<'_> {
         // plaintext in the file while every later `read_token` returned
         // `None`, and the plaintext copy A12 removes would survive silently.
         settings_store::update(self.app, |changes| changes.delete(TOKEN_KEY))
+    }
+}
+
+/// Spec 0028, §8a: the clean marker in the settings store. A missing,
+/// unreadable or reset file has no marker, so the next start renews the token.
+struct SettingsCleanMarker<'a, R: Runtime = tauri::Wry> {
+    app: &'a AppHandle<R>,
+}
+
+impl<R: Runtime> CleanMarker for SettingsCleanMarker<'_, R> {
+    fn load(&self) -> Option<String> {
+        let store = self
+            .app
+            .store(crate::settings_store::settings_store_file())
+            .ok()?;
+        store
+            .get(TOKEN_CLEAN_KEY)
+            .and_then(|v| v.as_str().map(str::to_string))
+    }
+
+    fn store(&self, marker: Option<&str>) -> CommandResult<()> {
+        settings_store::update(self.app, |changes| match marker {
+            Some(marker) => changes.set(TOKEN_CLEAN_KEY, serde_json::json!(marker)),
+            None => changes.delete(TOKEN_CLEAN_KEY),
+        })
     }
 }
 
@@ -244,6 +281,8 @@ async fn start_server_if_not_running(
         credentials: state.credential_store.as_ref(),
         legacy: &SettingsJsonToken { app },
         generate: &generate_token,
+        generate_key: &generate_marker_key,
+        marker: &SettingsCleanMarker { app },
     };
     Ok(app_logic::mcp_token::start::start_server(&state.mcp, config, backend, &tokens).await)
 }
@@ -305,7 +344,22 @@ pub async fn regenerate_mcp_server_token(
     // (Spec 0028, Abschnitt 9: "invalidiert das alte Token sofort") — ein
     // laufender Server prüft bei jedem Tool-Call gegen `state.mcp.token`,
     // eine explizite Benachrichtigung des Servers ist nicht nötig.
-    state.mcp.token.set(new_token);
+    // A running server holds the port and serves the new token, so it is
+    // clean; otherwise the next start renews the token (Spec 0028, §8a).
+    // Holding the runtime lock keeps a start from running in between.
+    {
+        let runtime = state.mcp.runtime.lock().await;
+        state.mcp.token.set(new_token.clone());
+        if runtime.is_some() {
+            if let Err(err) = app_logic::mcp_token::start::mark_clean(
+                state.credential_store.as_ref(),
+                &SettingsCleanMarker { app: &app },
+                &new_token,
+            ) {
+                tracing::warn!(origin = "mcp", error = %err.message, "mcp token marker not stored");
+            }
+        }
+    }
     build_dto(&app, &state).await
 }
 
@@ -400,6 +454,9 @@ fn report_start_failure(app: &AppHandle, failure: McpStartFailure) {
         "The MCP server could not start. See Settings > MCP server.",
     );
 }
+
+#[cfg(test)]
+mod tests_marker;
 
 #[cfg(test)]
 mod tests {
@@ -585,6 +642,44 @@ mod tests {
 
         store.delete(CONFIRM_TIMEOUT_SECS_KEY);
         let _ = store.save();
+    }
+
+    /// Spec 0028, §8a: the clean marker round-trips through the settings
+    /// store, `None` removes the key, and a fresh file has no marker.
+    #[test]
+    fn test_clean_marker_round_trips_and_a_fresh_file_has_none() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle();
+        let marker = SettingsCleanMarker { app: handle };
+        let path = settings_store::settings_store_path(handle).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{}").unwrap();
+        assert_eq!(marker.load(), None);
+        let credentials = app_logic::test_support::InMemoryCredentialStore::default();
+        ssh_manager_core::profiles::CredentialStore::set(
+            &credentials,
+            &ssh_manager_core::profiles::CredentialRef::new(
+                ssh_manager_core::profiles::MCP_TOKEN_MARKER_KEY_REF.to_string(),
+            ),
+            secrecy::SecretString::from("k".repeat(40)),
+        )
+        .unwrap();
+        app_logic::mcp_token::start::mark_clean(&credentials, &marker, "tok").unwrap();
+        let stored = marker.load().expect("marker stored");
+        assert!(!stored.contains("tok"), "the token is not stored");
+        // A fresh read of the file, not the cached store.
+        let on_disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(on_disk[TOKEN_CLEAN_KEY], serde_json::json!(stored));
+        marker.store(None).unwrap();
+        assert_eq!(marker.load(), None);
+        let on_disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(on_disk.get(TOKEN_CLEAN_KEY).is_none());
+
+        // Leave a valid file for the next test.
+        std::fs::write(&path, b"{}").unwrap();
     }
 
     /// Issue #40, regression: the hardening must hit the `settings.json`

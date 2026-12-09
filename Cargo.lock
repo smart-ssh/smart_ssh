@@ -170,6 +170,7 @@ dependencies = [
  "directories",
  "futures",
  "globset",
+ "hmac",
  "libc",
  "mcp-server",
  "persistence-sqlite",
@@ -3428,6 +3429,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
