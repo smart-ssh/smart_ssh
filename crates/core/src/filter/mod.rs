@@ -20,6 +20,7 @@ mod prefix_strip;
 mod prefix_words;
 mod shell_lexer;
 mod types;
+mod unquote;
 mod wrapper_options;
 
 #[cfg(test)]
@@ -65,9 +66,9 @@ pub(crate) use command_runners::runner_commands;
 pub(crate) use naive_split::overlong_parts;
 pub(crate) use parser::{
     ambiguous_text_fragments, resolved_forms, segment_command, strip_substitutions,
-    unquoted_word_forms,
 };
 pub(crate) use pattern::CompiledPattern;
+pub(crate) use unquote::unquoted_word_forms;
 // Unabhängiger Review-Pass, Spec 0026: ebenfalls von `crate::risk` wieder-
 // verwendet — ohne diese Normalisierung sind die Risiko-Muster durch ein
 // vorangestelltes `sudo`/`env`/`bash -c` wirkungslos, weil fast alle Muster

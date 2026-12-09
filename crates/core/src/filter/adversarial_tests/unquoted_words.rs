@@ -3,7 +3,7 @@
 //! not only the command word.
 
 use super::*;
-use crate::filter::parser::unquote_all_words;
+use crate::filter::unquote::unquote_all_words;
 
 /// Spellings of `-rf` and `-r -f` with quoting inside the option word.
 const QUOTED_RM_OPTIONS: [&str; 8] = [

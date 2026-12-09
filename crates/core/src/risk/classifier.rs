@@ -217,6 +217,15 @@ fn rate_segments(
     // auch die aufgelöste Form prüfen — dasselbe Dual-Text-Muster wie
     // ADR 0002, hier für die Risiko-Einschätzung statt für Regeln.
     segments.extend(resolved);
+    // Issue #1982: every word without quotes and escapes, as the shell passes
+    // it to the program (`rm -r"f" /` runs `rm -rf /`), rated like the forms
+    // with quotes but not returned: the callers read code out of the
+    // returned forms, and the unquoted text has no word boundaries to read it by.
+    let unquoted: Vec<String> = unquoted_word_forms(&segments)
+        .into_iter()
+        .flat_map(|form| [format!("{form} "), form])
+        .collect();
+
     // Trailing-space form (issue #374): `segment_command` trims every
     // segment, so `rm  ` inside a chain reaches the patterns as `rm`,
     // while the same text classified alone matches the `rm *` glob. Also
@@ -228,15 +237,6 @@ fn rate_segments(
         .map(|segment| format!("{segment} "))
         .collect();
     segments.extend(padded);
-
-    // Issue #1982: every word without quotes and escapes, as the shell passes
-    // it to the program (`rm -r"f" /` runs `rm -rf /`), rated like the forms
-    // with quotes but not returned: the callers read code out of the
-    // returned forms, and the unquoted text has no word boundaries to read it by.
-    let unquoted: Vec<String> = unquoted_word_forms(&segments)
-        .into_iter()
-        .flat_map(|form| [format!("{form} "), form])
-        .collect();
 
     for segment in segments.iter().chain(&unquoted) {
         // Wie die Hard-Blacklist der Filter-Engine (s.
