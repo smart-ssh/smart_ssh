@@ -626,11 +626,15 @@ Risks we know about and accept, with the reason.
   next to it without the database key neither pre-trusts a host key nor
   weakens a confirmation. A new database starts with the one-time move
   marked done, so old files next to it are removed unread. Residual risk:
-  someone who can replace the database file can put in an older copy from
-  before the move, or a plaintext database they built themselves with the
-  move still open; either re-opens that move and with it the plain files.
-  This needs write access to the database file but neither an older copy
-  nor the key, and the page encryption does not cover it.
+  someone who can replace the database file has two routes, and the page
+  encryption covers neither. (a) They restore an older encrypted copy from
+  before the move, including a partial older copy (for example only some of
+  the database's files): the move is open again, so the plain files next to
+  it are read and adopted. This needs an older copy but not the key. (b) They
+  put in a plaintext database they built themselves. It can carry its own
+  trusted host keys, security settings and MCP token, with no plain file at
+  all, and it can leave the move open. This needs neither an older copy nor
+  the key. Both need write access to the database file.
 - **Unlocked app, compromised OS account.** While Smart SSH is running and
   unlocked, malware with your user's rights can read its memory or drive the
   UI. Encryption at rest does not help there.

@@ -137,6 +137,9 @@ impl SqliteProfileStore {
     /// [`PersistenceError::NotReadableWithKey`] zurückkommt — die Grundlage
     /// für Dialog D2.
     ///
+    /// Creates a missing file; a database without migration history starts
+    /// with all one-time moves marked done (Spec 0101, A12.1).
+    ///
     /// Der Aufrufer hat zu diesem Zeitpunkt bereits entschieden, dass die
     /// Datei entweder fehlt oder verschlüsselt ist (Tabelle A3); eine
     /// Klartext-Datei muss **vor** diesem Aufruf umgewandelt sein
@@ -160,7 +163,8 @@ impl SqliteProfileStore {
     /// Der gemeinsame Rumpf von [`Self::connect_plaintext`] und
     /// [`Self::connect_encrypted`]: Verzeichnis- und Datei-Proben (Spec
     /// 0059, Fall 4), Pool aufbauen, bei `probe_readable` die Lesbarkeit
-    /// prüfen (A4), migrieren, Rechte setzen.
+    /// prüfen (A4), eine Datenbank ohne Migrationsverlauf mit allen Umzugs-Vermerken
+    /// auf „erledigt" anlegen (Spec 0101, A12.1), migrieren, Rechte setzen.
     async fn connect_prepared(
         db_path: &Path,
         options: SqliteConnectOptions,
@@ -361,7 +365,10 @@ impl SqliteProfileStore {
 
     /// Creates `security_data_migration` with all flags set when the database
     /// has no migration history yet (see the call site). Migration 0034
-    /// leaves an existing table and row alone.
+    /// leaves an existing table and row alone. The table definition is the
+    /// same as in migration 0034
+    /// (`tests_encryption::new_database_marker_table_matches_the_migration`
+    /// compares the two).
     async fn mark_new_database_moved(
         pool: &SqlitePool,
         encrypted_startup: bool,

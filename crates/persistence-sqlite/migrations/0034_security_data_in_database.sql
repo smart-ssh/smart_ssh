@@ -20,11 +20,13 @@ CREATE TABLE security_settings (
 );
 
 -- The one-time move out of the files (settings, host keys, MCP token). A flag
--- is set only after the values were written, read back and compared; the file
+-- is set after the values were written, read back and compared, or at creation
+-- for a database created empty (nothing in the files belongs to it); the file
 -- is cleaned up after that.
--- A database that is created empty by the encrypted start-up path gets this
--- table with all flags set before the first migration runs (no files can
--- belong to it), hence IF NOT EXISTS / OR IGNORE.
+-- A database created empty by the encrypted start-up path gets this table with
+-- all flags set before the first migration runs, hence IF NOT EXISTS /
+-- OR IGNORE. The same definition is in `SqliteStore::mark_new_database_moved`
+-- (store.rs); a test compares the two.
 CREATE TABLE IF NOT EXISTS security_data_migration (
     id              INTEGER PRIMARY KEY CHECK (id = 1),
     settings_done   INTEGER NOT NULL DEFAULT 0 CHECK (settings_done IN (0, 1)),

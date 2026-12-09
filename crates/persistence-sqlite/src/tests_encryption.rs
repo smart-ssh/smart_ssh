@@ -1441,3 +1441,138 @@ async fn test_1719_a_new_encrypted_database_starts_with_all_moves_done() {
         "an existing database is not re-marked"
     );
 }
+
+/// The marker states of an opened store, as `(settings, host keys, MCP token)`.
+async fn move_markers(store: &SqliteProfileStore) -> (bool, bool, bool) {
+    let state = store
+        .security_store(tokio::runtime::Handle::current())
+        .migration_state()
+        .await
+        .expect("Vermerke lesbar");
+    (
+        state.settings_done,
+        state.host_keys_done,
+        state.mcp_token_done,
+    )
+}
+
+/// The SQL text of the `security_data_migration` table as SQLite stored it,
+/// with whitespace normalised.
+async fn marker_table_sql(store: &SqliteProfileStore) -> String {
+    sqlx::query_scalar(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'security_data_migration'",
+    )
+    .fetch_one(&store.pool)
+    .await
+    .map(|sql: String| sql.split_whitespace().collect::<Vec<_>>().join(" "))
+    .expect("table exists")
+}
+
+/// The marker table is defined twice (migration 0034 and
+/// `mark_new_database_moved`); `IF NOT EXISTS` would hide a drift between
+/// them, so both shapes must be identical.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_1719_the_marker_table_of_a_new_database_matches_migration_0034() {
+    let dir = tempfile::tempdir().expect("Temp-Verzeichnis");
+    let key = test_key();
+    let new_db = SqliteProfileStore::connect_encrypted(&dir.path().join("new.db"), &key)
+        .await
+        .expect("anlegbar");
+    // A database that already has migration history gets the table from the
+    // migrations alone.
+    let migrated_path = dir.path().join("migrated.db");
+    let migrated = SqliteProfileStore::connect_plaintext(&migrated_path)
+        .await
+        .expect("anlegbar");
+
+    assert_eq!(
+        marker_table_sql(&new_db).await,
+        marker_table_sql(&migrated).await
+    );
+}
+
+/// Old data, new version: an encrypted database whose migration history stops
+/// at 0033 is an existing database, not a new one. Its markers stay 0 so the
+/// settings and host keys in the files are moved, not removed unread.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_1719_an_upgraded_database_keeps_its_moves_pending() {
+    let dir = tempfile::tempdir().expect("Temp-Verzeichnis");
+    let db_path = dir.path().join("smart-ssh.db");
+    let key = test_key();
+    {
+        let mut conn = sqlx::SqliteConnection::connect_with(
+            &crate::encryption::encrypted_connect_options(&db_path, &key),
+        )
+        .await
+        .expect("creates the encrypted file");
+        let migrator = sqlx::migrate!();
+        let upto_0033: Vec<_> = migrator
+            .iter()
+            .filter(|m| m.version <= 33)
+            .cloned()
+            .collect();
+        assert!(upto_0033.len() < migrator.iter().count());
+        sqlx::migrate::Migrator {
+            migrations: upto_0033.into(),
+            ..sqlx::migrate::Migrator::DEFAULT
+        }
+        .run(&mut conn)
+        .await
+        .expect("history up to 0033 applies");
+        conn.close().await.expect("closes");
+    }
+
+    let upgraded = SqliteProfileStore::connect_encrypted(&db_path, &key)
+        .await
+        .expect("upgrade opens");
+
+    assert_eq!(move_markers(&upgraded).await, (false, false, false));
+}
+
+/// Start-up file states that count as "missing": a zero-byte database file,
+/// with and without empty companion files, is a new database.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_1719_a_zero_byte_database_file_is_a_new_database() {
+    for companions in [false, true] {
+        let dir = tempfile::tempdir().expect("Temp-Verzeichnis");
+        let db_path = dir.path().join("smart-ssh.db");
+        std::fs::write(&db_path, b"").unwrap();
+        if companions {
+            for suffix in ["-wal", "-shm"] {
+                let mut name = db_path.as_os_str().to_owned();
+                name.push(suffix);
+                std::fs::write(PathBuf::from(name), b"").unwrap();
+            }
+        }
+
+        let store = SqliteProfileStore::connect_encrypted(&db_path, &test_key())
+            .await
+            .expect("a zero-byte file opens as a new database");
+
+        assert_eq!(
+            move_markers(&store).await,
+            (true, true, true),
+            "companions: {companions}"
+        );
+    }
+}
+
+/// Master-password mode opens the database with a key derived from the
+/// unwrapped root key; the new-database rule does not depend on how the key
+/// was obtained.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_1719_a_new_database_in_master_password_mode_starts_with_all_moves_done() {
+    let password = SecretString::from("a master password of length");
+    let root = ssh_manager_core::crypto::RootKey::for_tests(TEST_ROOT_KEY);
+    let wrapped = ssh_manager_core::crypto::wrap_root_key(&root, &password).expect("wraps");
+    let unwrapped =
+        ssh_manager_core::crypto::unwrap_root_key(&wrapped, &password).expect("unwraps");
+    let key = DatabaseKey::from_root_key(&unwrapped);
+    let dir = tempfile::tempdir().expect("Temp-Verzeichnis");
+
+    let store = SqliteProfileStore::connect_encrypted(&dir.path().join("smart-ssh.db"), &key)
+        .await
+        .expect("anlegbar");
+
+    assert_eq!(move_markers(&store).await, (true, true, true));
+}

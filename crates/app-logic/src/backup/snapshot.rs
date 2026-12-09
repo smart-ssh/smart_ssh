@@ -80,8 +80,9 @@ pub struct Snapshot {
     pub ai_providers: Vec<AiProviderRow>,
     pub secrets: Vec<SecretRow>,
     pub host_keys: Vec<HostKeyRow>,
-    /// `None` for a backup written before this section existed; an import of
-    /// such a backup leaves the local security settings alone.
+    /// `None` when the section is absent: an older backup, an export while the
+    /// move is pending, or an export with an invalid stored value. An import
+    /// leaves the local security settings alone.
     pub security_settings: Option<Vec<SecuritySettingEntry>>,
 }
 

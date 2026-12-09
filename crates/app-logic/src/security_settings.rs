@@ -44,9 +44,9 @@ pub fn is_stored_security_setting(key: &str) -> bool {
     is_security_key(key) && key != MCP_TOKEN_KEY
 }
 
-/// Whether `value` has the shape the setting `key` is stored with. Used for
-/// settings that come from outside (a backup file); unknown keys and the MCP
-/// token are refused.
+/// The one shape and limit check for a stored security setting: writers
+/// (`SecurityStore` saves), the move out of `settings.json`, backup export and
+/// import. Unknown keys and the MCP token are refused.
 pub fn is_valid_setting(key: &str, value: &Value) -> bool {
     fn string_array(v: &Value) -> bool {
         v.as_array().is_some_and(|items| {
@@ -77,8 +77,8 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
 /// (marker unset, settings unavailable, logged, retried at the next start),
 /// `false` skips the value. Tags decide which tag-scoped rules apply to the
 /// local pseudo-server, so skipping them would silently switch those rules
-/// off. Any other invalid value would make every backup of the database
-/// unimportable, and readers treat it as "not set" anyway.
+/// off. Any other invalid value is skipped: the save path could not have
+/// stored it either, and readers treat it as "not set".
 fn invalid_value_blocks_move(key: &str) -> bool {
     key == LOCAL_SERVER_TAGS_KEY
 }

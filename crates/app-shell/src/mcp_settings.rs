@@ -23,6 +23,7 @@ use crate::mcp_backend::AppMcpBackend;
 use crate::settings_store;
 use app_logic::error::CommandResult;
 use app_logic::state::{AppState, McpState};
+use ssh_manager_core::profiles::CredentialStore;
 
 const ENABLED_KEY: &str = "mcpServerEnabled";
 const TOKEN_KEY: &str = "mcpServerToken";
@@ -80,11 +81,11 @@ fn generate_token() -> String {
 /// entfernen) steckt in `app_logic::mcp_token`, damit T12 ohne Fenster
 /// läuft; hier bleibt nur der Zugriff auf die Datei, der ohne Tauri nicht
 /// geht.
-struct SettingsJsonToken<'a> {
-    app: &'a AppHandle,
+struct SettingsJsonToken<'a, R: Runtime = tauri::Wry> {
+    app: &'a AppHandle<R>,
 }
 
-impl app_logic::mcp_token::LegacyMcpTokenFile for SettingsJsonToken<'_> {
+impl<R: Runtime> app_logic::mcp_token::LegacyMcpTokenFile for SettingsJsonToken<'_, R> {
     fn adoption_allowed(&self) -> CommandResult<bool> {
         // An unreadable state is an error, never "allowed" (Spec 0101, A12.1).
         let state = crate::security_settings::store(self.app)?
@@ -120,6 +121,15 @@ impl app_logic::mcp_token::LegacyMcpTokenFile for SettingsJsonToken<'_> {
 /// Seit Spec 0101 A12 liegt das Token in der verschlüsselten Datenbank; ein
 /// Token aus `settings.json` wird beim ersten Aufruf übernommen.
 fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String> {
+    load_or_init_token_from(app, state.credential_store.as_ref())
+}
+
+/// [`load_or_init_token`] on any runtime and credential store (the tests use
+/// a mock app and an in-memory store).
+fn load_or_init_token_from<R: Runtime>(
+    app: &AppHandle<R>,
+    credentials: &(dyn CredentialStore + Send + Sync),
+) -> CommandResult<String> {
     // **Die Härtung bleibt an diesem Weg** (spec-reviewer Runde 3): Vorher
     // schrieb das erstmalige Öffnen des Einstellungsschirms das Token in
     // die Datei und härtete sie dabei. Dieser Weg schreibt nicht mehr —
@@ -129,7 +139,7 @@ fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String
     // nicht mehr darin steht.
     settings_store::harden_settings_store_permissions(app);
     let token = app_logic::mcp_token::load_or_init_token(
-        state.credential_store.as_ref(),
+        credentials,
         &SettingsJsonToken { app },
         &generate_token,
     )?;
@@ -139,7 +149,7 @@ fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String
 
 /// From here on a token in `settings.json` is never adopted again: the
 /// database holds the token (Spec 0101, A12.1).
-fn mark_token_moved(app: &AppHandle) -> CommandResult<()> {
+fn mark_token_moved<R: Runtime>(app: &AppHandle<R>) -> CommandResult<()> {
     crate::security_settings::store(app)?
         .mark_mcp_token_done_blocking()
         .or_code("SETTINGS_STORE_FAILED")
@@ -442,6 +452,37 @@ mod tests {
 
         assert!(!run);
         assert!(mcp.allowed_servers.lock().unwrap().is_empty());
+    }
+
+    /// Issue #1719 (Spec 0101, A12.1), shell side of the token rule: in a new
+    /// database (token move marked done) a token planted in `settings.json` is
+    /// not adopted; it is removed unread and a fresh one is generated. In a
+    /// database whose move is still open the same token is adopted (the
+    /// counter-case that shows the marker is what decides).
+    #[test]
+    fn test_1719_a_new_database_does_not_adopt_a_planted_settings_token() {
+        let _guard = crate::first_run_notice::test_support::lock();
+        let planted = "planted-token-0101";
+        for (marked_done, adopted) in [(true, false), (false, true)] {
+            let app = test_app();
+            let handle = app.handle();
+            let file = handle
+                .store(crate::settings_store::settings_store_file())
+                .unwrap();
+            file.set(TOKEN_KEY, serde_json::json!(planted));
+            let db = crate::security_settings::store(handle).unwrap();
+            if marked_done {
+                db.mark_mcp_token_done_blocking().unwrap();
+            }
+            let credentials = app_logic::test_support::InMemoryCredentialStore::new();
+
+            let token = load_or_init_token_from(handle, &credentials).unwrap();
+
+            assert_eq!(token == planted, adopted);
+            assert!(!token.is_empty());
+            assert!(file.get(TOKEN_KEY).is_none(), "the file value is removed");
+            assert!(db.migration_state_blocking().unwrap().mcp_token_done);
+        }
     }
 
     #[test]

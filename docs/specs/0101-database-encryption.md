@@ -248,16 +248,25 @@ Nicht-Ziele:
   Start, „neu beginnen") beginnt mit allen Vermerken (Einstellungen, Host-Keys, MCP-Token) auf
   „umgezogen", gesetzt vor der ersten Migration: eine
   vorhandene `settings.json`/`host_keys.json` wird dort nie gelesen, nur
-  gemeldet und entfernt. Tags des lokalen Pseudo-Servers werden beim
-  Speichern gegen dieselbe Grenze geprüft (höchstens 10 000 Einträge zu je
-  höchstens 1 024 Byte) wie beim Umzug und beim Backup-Import; ein Wert
-  außerhalb davon wird abgelehnt, beim Umzug lässt er den Umzug scheitern
-  (nie still verworfen), und das Backup lässt den ganzen Abschnitt weg statt
-  nur diesen Eintrag. Restrisiko: Wer die Datenbankdatei ersetzen kann, kann
-  eine ältere Kopie aus der Zeit vor dem Umzug oder eine selbst angelegte
-  Klartext-Datenbank mit offenem Umzug einspielen und setzt damit die alten
-  Dateien wieder in Kraft; das erfordert Schreibzugriff auf die
-  Datenbankdatei, aber keine ältere Kopie und nicht den Schlüssel (siehe THREAT-MODEL.md, Abschnitt 6).
+  gemeldet und entfernt. Jede Sicherheitseinstellung wird beim
+  Speichern gegen dieselben Grenzen geprüft wie beim Umzug und beim
+  Backup-Import (Form des Werts; Listen höchstens 10 000 Einträge zu je
+  höchstens 1 024 Byte, Zahlen höchstens 4 294 967 295 – z. B. die Tags
+  des lokalen Pseudo-Servers, die freigegebenen Server und der
+  Bestätigungs-Timeout); ein Wert außerhalb davon wird abgelehnt, der
+  gespeicherte Wert bleibt unverändert. Beim Umzug lässt ein ungültiger
+  Tag-Wert den Umzug scheitern (nie still verworfen), jeder andere ungültige
+  Wert wird übersprungen (er gilt wie „nicht gesetzt"); das Backup lässt bei
+  einem ungültigen gespeicherten Wert den ganzen Abschnitt weg statt nur
+  diesen Eintrag. Restrisiko: Wer die Datenbankdatei ersetzen kann, hat zwei
+  Wege (siehe THREAT-MODEL.md, Abschnitt 6): (a) eine ältere verschlüsselte
+  Kopie aus der Zeit vor dem Umzug einspielen, auch eine nur teilweise ältere
+  Kopie; der Umzug ist dann wieder offen und die alten Dateien werden
+  übernommen; das erfordert eine ältere Kopie, aber nicht den Schlüssel.
+  (b) eine selbst angelegte Klartext-Datenbank einspielen, die eigene
+  vertraute Host-Keys, Sicherheitseinstellungen und ein MCP-Token mitbringen
+  kann, ohne dass eine alte Datei nötig ist; das erfordert weder eine ältere
+  Kopie noch den Schlüssel.
 
 ### Etappe 3 — Master-Passwort
 
@@ -428,8 +437,12 @@ Marker je Test eindeutig: `host-0101.example`, `user-0101`, `Header-0101`,
   Datei mit zusätzlichem Eintrag macht den Host nicht vertraut;
   Fehlerinjektion beim Schreiben → Dateien unverändert, kein Vermerk;
   neu angelegte Datenbank mit vorhandenen Dateien → beide Vermerke gesetzt,
-  Dateien ungelesen entfernt; Tags über der Grenze → beim Speichern
-  abgelehnt, beim Umzug Fehler.
+  Dateien ungelesen entfernt; jede Sicherheitseinstellung außerhalb der
+  Grenzen (z. B. Bestätigungs-Timeout über 4 294 967 295 Sekunden,
+  Zulassungsliste über 10 000 Einträge, Tags über der Grenze) → beim
+  Speichern abgelehnt, der gespeicherte Wert bleibt unverändert; beim Umzug
+  scheitern Tags über der Grenze, andere ungültige Werte werden
+  übersprungen.
 - **T13 (A13–A15):** Einrichten → Schlüsselbund ohne K, Verpackungsdatei da;
   Passwort mit 11 Zeichen und ohne Bestätigung abgelehnt; Fehlerinjektion
   nach dem Schreiben der Verpackung → K bleibt im Schlüsselbund. Neustart
