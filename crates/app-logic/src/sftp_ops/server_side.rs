@@ -7,21 +7,23 @@
 //! anything and the caller continues with the checked per-step path.
 //!
 //! What stays open, per tool family (Spec 0054, THREAT-MODEL.md §6):
-//! - `rm`, `chown` (GNU, BSD/macOS): a folder replaced by a link while the
-//!   command runs is not followed. The root of `rm` is looked at before the
-//!   command starts; replaced between that check and the command's first
-//!   step, `rm` removes the link itself. `chown` runs on the entered root.
+//! - `rm`, `chown` (GNU, BSD/macOS): a folder below the root replaced by a
+//!   link while the command runs is not followed. The root of `rm` is looked
+//!   at before the command starts; replaced between that check and the
+//!   command's first step, `rm` removes the link itself. `chown` runs on the
+//!   entered root.
 //! - `chmod` (GNU coreutils only): from 9.5 on no link is followed. Older
 //!   versions change each entry by its name and follow a link in the last
-//!   component: an entry (the root, or one below it) replaced by a link
-//!   between the tool's directory read and its change of that entry is
-//!   followed. The window is one entry's step, not a whole level. The root
-//!   is entered first and given as `.`, so it is never followed.
+//!   component: an entry below the root replaced by a link between the
+//!   tool's directory read and its change of that entry is followed. The
+//!   window is one entry's step, not a whole level. The root is entered first
+//!   and given as `.`, so it is never followed.
 //! - Everything else: the checked per-step path, whose window is one request
 //!   between the check of a folder and the change in it.
 //!
 //! chmod and chown enter the root and run on `.`, so a root replaced by a link
-//! after the check is not followed (see [`ServerSideOp::root_check`]).
+//! after the check is not followed, and one replaced before the entry is
+//! recognised by its physical path (see [`ServerSideOp::root_check`]).
 //!
 //! The probes, the root check and the tool run in one `/bin/sh` under the same
 //! sudo, so they see the `PATH` the tool gets.
@@ -79,14 +81,15 @@ impl ServerSideOp {
     /// Shell test of the root `"$p"` and, for chmod/chown, the entry into
     /// it. Delete needs something to delete (a link counts, `rm` removes the
     /// link itself). chmod/chown need a real folder, not a link (`chmod`
-    /// follows a link given as operand); they enter it with `cd` and run on
-    /// `.`, so a root replaced after the check is no operand the tool could
-    /// follow. The replaced root is caught by comparing the inode `ls -d`
-    /// reports for the name (a link has its own) with the one of the folder
-    /// entered; a mismatch exits with [`EXIT_ROOT_NOT_PLAIN`] before the tool
-    /// starts. Left open: a swap after the `cd` (the tool then works on the
-    /// folder entered) and an inode number that equals one of another
-    /// filesystem's (no portable device id in `sh`).
+    /// follows a link given as operand); they enter it with `cd -P` and run on
+    /// `.`, so a root replaced after the entry is no operand the tool could
+    /// follow. A root (or a folder above it) replaced by a link between the
+    /// check and the `cd` leads somewhere else: the physical working folder
+    /// (`pwd -P`) is then not the selected path, and the command exits with
+    /// [`EXIT_ROOT_NOT_PLAIN`] before the tool starts. A selected path that is
+    /// not canonical (a link above the root, `..`) never equals it and takes
+    /// the checked path. Left open: a swap after the `cd` (the tool then
+    /// works on the folder entered, which is the selected one).
     fn root_check(self) -> &'static str {
         match self {
             ServerSideOp::Delete => r#"[ -e "$p" ] || [ -h "$p" ] || exit 71"#,
@@ -103,9 +106,8 @@ impl ServerSideOp {
     }
 }
 
-/// Root check and entry of chmod/chown, see [`ServerSideOp::root_check`]
-/// (`set -f`: the words of `ls` output are not globbed).
-const ENTER_ROOT: &str = r#"{ [ -d "$p" ] && [ ! -h "$p" ]; } || exit 71; set -f; set -- $(ls -di -- "$p" 2>/dev/null); i=$1; cd -- "$p" 2>/dev/null || exit 71; set -- $(ls -di -- . 2>/dev/null); [ -n "$i" ] && [ "$1" = "$i" ] || exit 71"#;
+/// Root check and entry of chmod/chown, see [`ServerSideOp::root_check`].
+const ENTER_ROOT: &str = r#"{ [ -d "$p" ] && [ ! -h "$p" ]; } || exit 71; cd -P -- "$p" 2>/dev/null || exit 71; [ "$(pwd -P)" = "$p" ] || exit 71"#;
 
 /// The exec line of a server-side operation and, when the stored sudo
 /// password is to be fed, sudo's prompt marker in it.
@@ -396,7 +398,7 @@ mod tests {
     }
 
     /// Runs the root entry of chmod/chown under the local `sh`; `before_cd`
-    /// is shell text run right before `cd` (a swap in the check-to-use window).
+    /// is shell text run right before `cd` (a swap of `$p` in the check-to-use window).
     #[cfg(unix)]
     fn enter_root_locally(root: &std::path::Path, before_cd: &str) -> (i32, String) {
         let script = format!(
@@ -428,7 +430,7 @@ mod tests {
         let (code, cwd) = enter_root_locally(&root, ":");
         assert_eq!((code, cwd.as_str()), (0, root.to_str().unwrap()));
         let swap = format!(
-            "rmdir \"$2\"; ln -s {} \"$2\"",
+            "rmdir \"$p\"; ln -s {} \"$p\"",
             shell_single_quote(&outside.to_string_lossy())
         );
         let (code, cwd) = enter_root_locally(&root, &swap);
@@ -448,7 +450,7 @@ mod tests {
             },
         ] {
             let command = server_side_command(op, "/srv/x", "root", false).unwrap();
-            assert!(command.command.contains("cd -- "), "{command:?}");
+            assert!(command.command.contains("cd -P -- "), "{command:?}");
         }
     }
 
@@ -631,11 +633,12 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
     #[test]
     fn the_root_is_checked_before_the_command_runs() {
         let tree = tempfile::tempdir().unwrap();
-        let real = tree.path().join("real");
-        std::fs::create_dir(&real).unwrap();
-        let link = tree.path().join("link");
+        let tree_path = tree.path().canonicalize().unwrap();
+        let real = tree_path.join("real");
+        std::fs::create_dir_all(real.join("sub")).unwrap();
+        let link = tree_path.join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        let missing = tree.path().join("missing");
+        let missing = tree_path.join("missing");
         let server = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
         let run = |op, path: &std::path::Path| {
             let line = server_side_command(op, path.to_str().unwrap(), "root", false)
@@ -649,6 +652,16 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
             assert!(ran.iter().all(|l| !l.starts_with("ran ")));
             assert_eq!(run(*op, &missing).0, Some(EXIT_ROOT_NOT_PLAIN), "{op:?}");
             assert_eq!(run(*op, &real).0, Some(0), "{op:?} folder");
+        }
+        // A folder above the root that is a link leads `cd -P` elsewhere than
+        // the selected path (what a root swapped for a link to a folder on
+        // another filesystem looks like, whatever its inode number): the
+        // physical path differs, so nothing runs.
+        for op in &ops()[1..] {
+            let (code, ran) = run(*op, &link.join("sub"));
+            assert_eq!(code, Some(EXIT_ROOT_NOT_PLAIN), "{op:?} below a link");
+            assert!(ran.iter().all(|l| !l.starts_with("ran ")));
+            assert_eq!(run(*op, &real.join("sub")).0, Some(0), "{op:?} sub");
         }
         let (code, ran) = run(ServerSideOp::Delete, &missing);
         assert_eq!(code, Some(EXIT_ROOT_NOT_PLAIN));

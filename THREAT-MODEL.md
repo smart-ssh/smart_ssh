@@ -110,12 +110,14 @@ the proposed command or path text as is**, without redaction
   password away, which is why every command that gets it needs
   confirmation. Hosts whose PAM module asks with its own prompt, that print
   to stdout before the prompt, or whose sudo does not keep the credentials
-  between the two calls do not get the password and the command fails. Two
-  file-browser callers use the same single-prompt form besides the AI and
-  terminal path: the elevated `sftp-server` start (Spec 0067) and the
-  recursive delete, chmod and chown command on the server (Spec 0054,
-  part 3); neither is a chat command, both are bound to the elevated
-  channel's target user. The
+  between the two calls do not get the password and the command fails. The
+  interactive terminal never gets the password. Three callers use it: the
+  AI command path (the rewritten form above); the elevated `sftp-server`
+  start of the file browser (Spec 0067), which has its own form described
+  below, not this one; and the recursive delete, chmod and chown command of
+  the file browser (Spec 0054, part 3), which uses the single-prompt form
+  above. The two browser callers are not chat commands and are bound to the
+  elevated channel's target user. The
   command text that reaches the result, log and AI context contains the
   rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
@@ -658,10 +660,12 @@ Risks we know about and accept, with the reason.
   valid UTF-8, the checked per-step path runs. Remaining window per family:
   `rm` and `chown` never follow a link below the root; `rm` checks the root
   beforehand and, replaced between that check and the start, removes the link
-  itself; `chmod` and `chown` enter the root (`cd`), compare its inode with
-  the one seen before and run on `.`, so a root replaced meanwhile is
-  rejected and one replaced after the `cd` is not an operand (left open: an
-  inode number equal to one on another filesystem); GNU `chmod` from 9.5
+  itself; `chmod` and `chown` enter the root (`cd -P`), require that the
+  physical working folder (`pwd -P`) is the selected path and run on `.`, so
+  a root (or a folder above it) replaced before the entry is rejected
+  whatever its inode or filesystem, and one replaced after the `cd` is not
+  an operand (a selected path that is not canonical takes the per-step
+  path); GNU `chmod` from 9.5
   follows no link, older versions change each entry by name and follow a link
   in the last component (an entry below the root replaced between the
   directory read and that entry's change; window: one entry's step); the per-step path keeps one
@@ -670,9 +674,11 @@ Risks we know about and accept, with the reason.
   setuid, setgid or sticky bits and the fallback when the command is not
   allowed keep the per-step checks. The stored sudo password goes only to
   sudo's own prompt (the single-prompt form of Spec 0018, section 5). A stop
-  or a revocation of the elevated channel closes the command's channel; the
-  server ends the command when it notices (best effort, not immediate), and
-  what it already did stays done. The recursive command is one more caller of
+  or a revocation of the elevated channel closes the command's channel and
+  ends the operation in the app. That is a request only: the tool runs in a
+  shell without a terminal and is not replaced by `exec`, so it may run to
+  completion on the server (best effort, not guaranteed); what it did stays
+  done. The recursive command is one more caller of
   the stored sudo password (Spec 0018, sections 5 and 8).
   Accepted because only someone who can already write inside the tree can
   use it; mitigation: do not run recursive actions on folders that other

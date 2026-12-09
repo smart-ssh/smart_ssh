@@ -192,15 +192,18 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   existieren (ein Link zählt, er selbst wird entfernt); sonst ändert er
   nichts und die Einzelschritte laufen (und melden z. B. „nicht gefunden“).
   chmod und chown betreten die Wurzel (`cd`) und arbeiten auf `.`; ein
-  Vergleich der Inode-Nummer des Namens vor dem Betreten mit der des
-  betretenen Ordners fängt eine dazwischen durch einen Link ersetzte Wurzel
-  ab (dann ändert der Befehl nichts, und die Einzelschritte laufen).
+  Vergleich des physischen Arbeitsordners (`cd -P`, `pwd -P`) mit dem
+  gewählten Pfad fängt eine dazwischen durch einen Link ersetzte Wurzel (oder
+  einen ersetzten Ordner darüber) ab, gleich auf welchem Dateisystem das Ziel
+  liegt (dann ändert der Befehl nichts, und die Einzelschritte laufen); ein
+  gewählter Pfad, der nicht kanonisch ist (Link oberhalb, `..`), nimmt
+  deshalb die Einzelschritte.
   Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
   Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel;
   die Wurzel von chmod/chown ist nach dem Betreten kein Operand mehr (offen
-  bleibt nur ein Tausch nach dem `cd` und, praktisch ausgeschlossen, dieselbe
-  Inode-Nummer auf einem anderen Dateisystem). GNU-`chmod` ab 9.5 folgt keinem Link; ältere
+  bleibt nur ein Tausch nach dem `cd`; das Werkzeug arbeitet dann auf dem
+  betretenen, also dem gewählten Ordner). GNU-`chmod` ab 9.5 folgt keinem Link; ältere
   Versionen ändern jeden Eintrag über seinen Namen und folgen einem Link als
   letztem Teil: ein Eintrag unterhalb der Wurzel, der zwischen
   dem Lesen des Ordners und der Änderung dieses Eintrags durch einen Link
@@ -215,8 +218,10 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   auf dem Server läuft (Spinner und „Läuft auf dem Server…“, ohne Zähler und
   ohne Abbrechen-Knopf; wird die Aktion gestoppt – Ausschalten oder
   Nutzerwechsel mit Bestätigung – oder der erhöhte Modus widerrufen, wird der
-  Kanal des Befehls geschlossen (der Server beendet den Befehl, sobald er das
-  merkt; das ist nicht sofort garantiert) und die Zeile zeigt „gestoppt“; schon Geändertes bleibt; kurze Aktionen zeigen keine Zeile), und der Hinweis
+  Kanal des Befehls geschlossen und die Aktion in der App beendet; die Zeile
+  zeigt „gestoppt“. Das ist nur eine Bitte an den Server: Das Werkzeug läuft
+  ohne Terminal und ohne `exec`, kann also bis zum Ende weiterlaufen (nicht
+  garantiert beendet); schon Geändertes bleibt; kurze Aktionen zeigen keine Zeile), und der Hinweis
   verschwindet bei Erfolg, Fehler und Rückfall sofort; bei einem Fehler
   bleibt die Zeile mit der Meldung stehen. Der Befehl hält die Verbindung
   nicht für die ganze Dauer gesperrt: Terminal, andere Dateiaktionen und

@@ -47,9 +47,9 @@ pub trait DirLister: Send {
 /// chmod on the server ([`server_side`]) where the tools are known to be
 /// safe, and uses these checks as its fallback.
 ///
-/// The root is taken as the user selected it: the callers `lstat` it as a
-/// folder right before (a link there stops the operation), and replacing it
-/// afterwards needs write access above it. [`InsideRoot::new`] keeps the
+/// The root is taken as the user selected it: the callers `lstat` it right
+/// before (for recursive chmod/chown a link there stops the operation), and
+/// replacing it afterwards needs write access above it. [`InsideRoot::new`] keeps the
 /// canonical shortcut only when the server's canonical path equals the
 /// selected path, so the shortcut never accepts what the `lstat` chain
 /// rejects.
