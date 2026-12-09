@@ -271,6 +271,7 @@ fn remote_entry(name: String, path: String, metadata: &FileAttributes) -> Remote
         owner: metadata.user.clone(),
         group: metadata.group.clone(),
         is_symlink: metadata.is_symlink(),
+        is_regular_file: metadata.permissions.map(|_| metadata.is_regular()),
     }
 }
 

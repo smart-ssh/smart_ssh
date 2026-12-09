@@ -393,6 +393,7 @@ fn remote_entry(path: &str, entry: &Entry) -> RemoteEntry {
         owner: None,
         group: None,
         is_symlink: entry.symlink,
+        is_regular_file: Some(!entry.is_dir && !entry.symlink),
     }
 }
 

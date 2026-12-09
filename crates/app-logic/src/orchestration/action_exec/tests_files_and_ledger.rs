@@ -9,8 +9,8 @@ use ssh_manager_core::ai::{AiEvent, DefaultOutputRedactor, OutputRedactor};
 use ssh_manager_core::filter::normalize_lexical_path as normalize;
 use ssh_manager_core::filter::{EffectiveScope, FilterEngine, PolicyRules, PolicyStore, Rule};
 use ssh_manager_core::shared::ServerId;
-use ssh_manager_core::ssh::mock::MockSftpSession;
-use ssh_manager_core::ssh::CommandOutput;
+use ssh_manager_core::ssh::mock::{lstat_entry, MockSftpSession};
+use ssh_manager_core::ssh::{CommandOutput, RemoteEntry};
 use ssh_manager_core::testing::ServerBuilder;
 
 use crate::dto::ActionUserDecision;
@@ -875,7 +875,8 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     let mock_sftp = MockSftpSession::new()
         .with_file(path, b"alte config".to_vec())
-        .with_permission_denied(path);
+        .with_permission_denied(path)
+        .with_lstat_prefix(format!("{path}.smartssh-backup-"), false, false);
     session.set_sftp_for_tests(Box::new(mock_sftp)).await;
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
@@ -1811,10 +1812,19 @@ async fn read_remote_file_without_usable_stat_uses_capped_read_only() {
     }
 }
 
+/// Result of [`sudo_write_with_lstat`]: the sudo commands issued and the
+/// messages of the chat errors shown.
+struct SudoWriteRun {
+    commands: Vec<String>,
+    errors: Vec<String>,
+}
+
 /// Issue #1787: runs one confirmed sudo-fallback write on a server whose `ln`
-/// succeeds (it has no `-T`, so it also "links" into a directory) and where
-/// `lstat` of the backup name reports `backup_kind` (`is_dir`, `is_symlink`). Returns the sudo commands issued.
-async fn sudo_write_with_backup_kind(backup_kind: (bool, bool)) -> Vec<String> {
+/// succeeds (it has no `-T`, so it also "links" into a directory) and whose
+/// SFTP `lstat` answers by `with_lstat`.
+async fn sudo_write_with_lstat(
+    with_lstat: impl FnOnce(MockSftpSession, &str) -> MockSftpSession,
+) -> SudoWriteRun {
     let path = "/etc/nginx/nginx.conf";
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
@@ -1833,11 +1843,12 @@ async fn sudo_write_with_backup_kind(backup_kind: (bool, bool)) -> Vec<String> {
         transport,
     );
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
-    let mut mock_sftp = MockSftpSession::new()
-        .with_file(path, b"alte config".to_vec())
-        .with_permission_denied(path);
-    let (is_dir, is_symlink) = backup_kind;
-    mock_sftp = mock_sftp.with_lstat_prefix(format!("{path}.smartssh-backup-"), is_dir, is_symlink);
+    let mock_sftp = with_lstat(
+        MockSftpSession::new()
+            .with_file(path, b"alte config".to_vec())
+            .with_permission_denied(path),
+        path,
+    );
     session.set_sftp_for_tests(Box::new(mock_sftp)).await;
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
@@ -1851,13 +1862,154 @@ async fn sudo_write_with_backup_kind(backup_kind: (bool, bool)) -> Vec<String> {
     );
     let responder = approve_first_proposed_action(&emitter, &confirmations);
     tokio::join!(turn, responder);
-    let commands: Vec<String> = stdin_calls
+    let commands = stdin_calls
         .lock()
         .unwrap()
         .iter()
         .map(|(cmd, _)| cmd.clone())
         .collect();
-    commands
+    let errors = emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(name, _)| name == crate::event_names::CHAT_ERROR)
+        .map(|(_, payload)| payload["message"].as_str().unwrap_or_default().to_string())
+        .collect();
+    SudoWriteRun { commands, errors }
+}
+
+/// The sudo commands of a write where `lstat` of the backup name reports
+/// `backup_kind` (`is_dir`, `is_symlink`) once `ln` has run.
+async fn sudo_write_with_backup_kind(backup_kind: (bool, bool)) -> Vec<String> {
+    let (is_dir, is_symlink) = backup_kind;
+    sudo_write_with_lstat(|sftp, path| {
+        sftp.with_lstat_prefix(format!("{path}.smartssh-backup-"), is_dir, is_symlink)
+    })
+    .await
+    .commands
+}
+
+/// Backup name (absent before `ln`, then `backup`) and sibling (`sibling`)
+/// as `lstat` reports them; `None` for the backup stands for an `lstat` error
+/// after `ln`.
+fn lstat_backup_and_sibling(
+    sftp: MockSftpSession,
+    path: &str,
+    backup: Option<fn(RemoteEntry) -> RemoteEntry>,
+    sibling: fn(RemoteEntry) -> RemoteEntry,
+) -> MockSftpSession {
+    let prefix = format!("{path}.smartssh-backup-");
+    let backup_seen = std::sync::atomic::AtomicBool::new(false);
+    sftp.with_lstat_rule(move |p| {
+        let name = p.strip_prefix(prefix.as_str())?;
+        let base = lstat_entry(p, false, false);
+        if name.contains('.') {
+            return Some(Ok(sibling(base)));
+        }
+        if !backup_seen.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Some(Err(SshError::ChannelError("no such file".into())));
+        }
+        Some(match backup {
+            Some(f) => Ok(f(base)),
+            None => Err(SshError::ChannelError("lstat refused".into())),
+        })
+    })
+}
+
+fn assert_backup_refused(run: &SudoWriteRun, message_part: &str) {
+    assert!(
+        !run.commands
+            .iter()
+            .any(|c| c.starts_with("sudo -S install")),
+        "{:?}",
+        run.commands
+    );
+    assert_eq!(run.errors.len(), 1, "{:?}", run.errors);
+    assert!(run.errors[0].contains(message_part), "{:?}", run.errors);
+    let rms: Vec<&String> = run
+        .commands
+        .iter()
+        .filter(|c| c.starts_with("sudo -S rm -f "))
+        .collect();
+    assert_eq!(rms.len(), 2, "sibling and stray link removed: {rms:?}");
+}
+
+/// Issue #1787: if `lstat` of the backup name fails after `ln`, a directory
+/// cannot be ruled out; no `install`, the sibling and a possible stray link
+/// are removed, and the error names the cause.
+#[tokio::test]
+async fn test_sudo_fallback_backup_lstat_error_fails_closed() {
+    let run =
+        sudo_write_with_lstat(|sftp, path| lstat_backup_and_sibling(sftp, path, None, |e| e)).await;
+    assert_backup_refused(&run, "could not verify");
+    assert!(run.errors[0].contains("lstat refused"), "{:?}", run.errors);
+}
+
+/// Issue #1787: a server that omits the file type must not let a directory
+/// pass as a regular file.
+#[tokio::test]
+async fn test_sudo_fallback_backup_without_a_reported_type_fails_closed() {
+    let run = sudo_write_with_lstat(|sftp, path| {
+        lstat_backup_and_sibling(
+            sftp,
+            path,
+            Some(|mut e| {
+                e.is_regular_file = None;
+                e
+            }),
+            |e| e,
+        )
+    })
+    .await;
+    assert_backup_refused(&run, "not a regular file");
+}
+
+/// Issue #1787: a regular file at the backup name that is not the link just
+/// made (here: another size than the sibling) fails the write.
+#[tokio::test]
+async fn test_sudo_fallback_backup_that_is_not_the_new_link_fails_closed() {
+    let run = sudo_write_with_lstat(|sftp, path| {
+        lstat_backup_and_sibling(
+            sftp,
+            path,
+            Some(|mut e| {
+                e.size = 7;
+                e
+            }),
+            |e| e,
+        )
+    })
+    .await;
+    assert_backup_refused(&run, "not the backup copy that was just made");
+}
+
+/// Issue #1787: a name that already exists before `ln` fails the write
+/// without running `ln` at all.
+#[tokio::test]
+async fn test_sudo_fallback_backup_name_present_before_ln_fails_without_ln() {
+    let run = sudo_write_with_lstat(|sftp, path| {
+        let prefix = format!("{path}.smartssh-backup-");
+        sftp.with_lstat_rule(move |p| {
+            p.starts_with(&prefix)
+                .then(|| Ok(lstat_entry(p, true, false)))
+        })
+    })
+    .await;
+    assert!(
+        !run.commands.iter().any(|c| c.starts_with("sudo -S ln ")),
+        "{:?}",
+        run.commands
+    );
+    assert!(
+        !run.commands
+            .iter()
+            .any(|c| c.starts_with("sudo -S install")),
+        "{:?}",
+        run.commands
+    );
+    assert_eq!(run.errors.len(), 1, "{:?}", run.errors);
+    assert!(run.errors[0].contains("already exists"), "{:?}", run.errors);
 }
 
 /// Issue #1787: without `ln -T` the backup is made with plain `ln -n`, and a

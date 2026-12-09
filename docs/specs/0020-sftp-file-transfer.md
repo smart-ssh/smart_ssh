@@ -157,17 +157,20 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Modus, eine neue bekommt 0644.
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
    (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre. Auch
-   hier gilt, dass ein schon vorhandener Name oder Symlink am Backup-Pfad
-   nie überschrieben oder durchschrieben wird: Die Kopie entsteht zuerst
-   unter einem zufälligen Namen und wird dann ohne Überschreiben auf den
-   Backup-Namen gelinkt (auch ein dort vorhandenes Verzeichnis wird nicht als
-   Backup akzeptiert); scheitert das, scheitert der Schreibvorgang. Das
-   funktioniert auch auf Servern, deren `ln` die Option `-T` nicht kennt
-   (BSD, macOS): Nach dem Linken prüft die App über SFTP, dass der Backup-Name
-   eine reguläre Datei ist; sonst (Verzeichnis, Symlink oder nicht
-   prüfbar) scheitert die Aktion vor dem Schreiben mit einer Meldung, die den
-   Grund nennt, und ein dabei im Verzeichnis entstandener Link sowie die
-   Zwischenkopie werden entfernt.
+   hier wird ein schon vorhandener Name oder Symlink am Backup-Pfad nie
+   überschrieben oder durchgeschrieben: Die Kopie entsteht zuerst unter einem
+   zufälligen Namen und wird dann ohne Überschreiben auf den Backup-Namen
+   gelinkt. Die App prüft über SFTP vor dem Linken, dass der Backup-Name
+   noch frei ist, und danach, dass er eine reguläre Datei ist, die mit der
+   Zwischenkopie in Größe, Rechten, Eigentümer, Gruppe und Änderungszeit
+   übereinstimmt; meldet der Server keinen Dateityp, gilt die Prüfung als
+   fehlgeschlagen. Das funktioniert auch auf Servern, deren `ln` die Option
+   `-T` nicht kennt (z. B. BSD, macOS): Dort legt `ln` den Link, wenn am
+   Backup-Namen schon ein Verzeichnis liegt, kurzzeitig als Eintrag in diesem
+   Verzeichnis an. Die Prüfung erkennt das (kein Backup wird akzeptiert),
+   die Aktion scheitert vor dem Schreiben mit einer Meldung, die den Grund
+   nennt, und der Link im Verzeichnis sowie die Zwischenkopie werden
+   entfernt. Scheitert das Backup, scheitert der Schreibvorgang.
    Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
    Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
    Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert; die

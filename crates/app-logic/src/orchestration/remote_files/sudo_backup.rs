@@ -3,7 +3,7 @@
 use uuid::Uuid;
 
 use ssh_manager_core::ssh::elevated::shell_single_quote;
-use ssh_manager_core::ssh::{CommandOutput, SshError};
+use ssh_manager_core::ssh::{CommandOutput, RemoteEntry, SftpSession, SshError};
 
 use super::{backup_size_mismatch, execute_privileged, privileged_exit_result, run_privileged};
 use crate::orchestration::approval::ApprovedFileWrite;
@@ -52,14 +52,16 @@ fn hit_file_size_limit(output: &CommandOutput) -> bool {
 /// `ln` without `-f` fails on an existing file or symlink and `-n` keeps it
 /// from descending into a symlink to a directory. Without `-T` an existing
 /// real directory is not refused but receives the link as an entry named like
-/// the sibling; so after a successful `ln` the backup name is checked over
-/// SFTP (`lstat`, no symlink following) to be a regular file. Anything else,
-/// or a failed check, fails the backup, and the stray entry inside a
-/// directory is removed. The sibling is removed whether or not the copy, the
-/// link or the check succeeded; the first error wins. The copy is bounded by
-/// `old_size` (see [`privileged_copy_command`]); hitting that bound fails
-/// with `SftpBackupSizeMismatch`. Needs a file system that allows hard links;
-/// otherwise the backup, and with it the write, fails.
+/// the sibling. So before `ln` the backup name must not exist over SFTP, and
+/// after `ln` it must be a regular file (`lstat`, no symlink following) that
+/// matches the sibling in size, mode, owner, group and modification time
+/// (SFTP has no inode, so this is the strongest identity check available).
+/// Anything else, or a failed check, fails the backup, and a stray entry
+/// inside a directory is removed. The sibling is removed whether or not the
+/// copy, the link or the checks succeeded; the first error wins. The copy is
+/// bounded by `old_size` (see [`privileged_copy_command`]); hitting that bound
+/// fails with `SftpBackupSizeMismatch`. Needs a file system that allows hard
+/// links; otherwise the backup, and with it the write, fails.
 pub(super) async fn copy_to_backup_via_sudo(
     approval: &ApprovedFileWrite,
     session: &Session,
@@ -78,22 +80,18 @@ pub(super) async fn copy_to_backup_via_sudo(
         Err(e) => Err(e),
     };
     let mut stray = None;
-    let linked = if copied.is_ok() {
-        let ln_cmd = format!(
-            "sudo -S ln -n {} {}",
-            shell_single_quote(&tmp),
-            shell_single_quote(backup)
-        );
-        match execute_privileged(approval, session, &ln_cmd, password).await {
-            Ok(()) => check_backup_is_regular_file(session, backup, &tmp, &mut stray).await,
-            Err(e) => Err(e),
-        }
-    } else {
-        copied
+    let linked = match copied {
+        Ok(()) => match link_and_verify(approval, session, backup, &tmp, password).await {
+            Ok(()) => Ok(()),
+            Err((e, s)) => {
+                stray = s;
+                Err(e)
+            }
+        },
+        Err(e) => Err(e),
     };
     let rm_cmd = format!("sudo -S rm -f {}", shell_single_quote(&tmp));
     let removed = execute_privileged(approval, session, &rm_cmd, password).await;
-    // `ln -n` without `-T` put the link inside a directory at the backup name.
     let stray_removed = match stray {
         Some(stray) => {
             let cmd = format!("sudo -S rm -f {}", shell_single_quote(&stray));
@@ -106,43 +104,89 @@ pub(super) async fn copy_to_backup_via_sudo(
     stray_removed
 }
 
-/// After `ln -n sibling backup` succeeded: the backup name must be a regular
-/// file, i.e. the new link itself. `lstat` does not follow symlinks. For a
-/// directory (or when `lstat` fails, so a directory cannot be ruled out) the
-/// link possibly sits inside it as `backup/<name of sibling>`; that path is
-/// returned through `stray` for removal.
-async fn check_backup_is_regular_file(
+/// Checks that `backup` is free, links `tmp` to it and checks that the name
+/// now holds that link. On failure the error comes with the path of an entry
+/// that `ln` may have left inside a directory at `backup`, for the caller to
+/// remove.
+async fn link_and_verify(
+    approval: &ApprovedFileWrite,
     session: &Session,
     backup: &str,
     tmp: &str,
-    stray: &mut Option<String>,
-) -> Result<(), SshError> {
+    password: &secrecy::SecretString,
+) -> Result<(), (SshError, Option<String>)> {
     let sibling_name = tmp.rsplit('/').next().unwrap_or(tmp);
-    let entry = {
+    let stray = format!("{backup}/{sibling_name}");
+    // A successful `lstat` means something is there; a failure is the normal
+    // "not found" (SFTP cannot tell it apart from other errors), and `ln -n`
+    // refuses an existing file or symlink on its own.
+    if lstat_backup(session, backup).await.is_ok() {
+        return Err((
+            SshError::ChannelError(format!(
+                "Backup aborted: '{backup}' already exists; the file was not changed"
+            )),
+            None,
+        ));
+    }
+    let ln_cmd = format!(
+        "sudo -S ln -n {} {}",
+        shell_single_quote(tmp),
+        shell_single_quote(backup)
+    );
+    execute_privileged(approval, session, &ln_cmd, password)
+        .await
+        .map_err(|e| (e, None))?;
+    // `ln` ran, so the link may sit inside a directory: every failure from
+    // here on names the possible stray entry.
+    let verified = {
         let mut guard = session.lock_sftp().await;
-        match guard.sftp() {
-            Some(sftp) => sftp.lstat(backup).await,
-            None => Err(SshError::ChannelError("no SFTP session".into())),
+        match guard.sftp_or_err() {
+            Ok(sftp) => verify_link(sftp, backup, tmp).await,
+            Err(e) => Err(e),
         }
     };
-    match entry {
-        Ok(entry) if !entry.is_dir && !entry.is_symlink => Ok(()),
-        Ok(entry) => {
-            if entry.is_dir {
-                *stray = Some(format!("{backup}/{sibling_name}"));
-            }
-            Err(SshError::ChannelError(format!(
-                "Backup aborted: '{backup}' already exists and is not a regular file; \
-                 the file was not changed"
-            )))
-        }
-        Err(e) => {
-            *stray = Some(format!("{backup}/{sibling_name}"));
-            Err(SshError::ChannelError(format!(
-                "Backup aborted: could not verify that '{backup}' is a regular file ({e}); \
-                 the file was not changed"
-            )))
-        }
+    verified.map_err(|e| (e, Some(stray)))
+}
+
+async fn lstat_backup(session: &Session, path: &str) -> Result<RemoteEntry, SshError> {
+    let mut guard = session.lock_sftp().await;
+    guard.sftp_or_err()?.lstat(path).await
+}
+
+/// `backup` and the sibling `tmp` must both be regular files with the same
+/// size, mode, owner, group and modification time; a missing file type counts
+/// as a failure.
+async fn verify_link(sftp: &mut dyn SftpSession, backup: &str, tmp: &str) -> Result<(), SshError> {
+    let aborted = |why: String| {
+        SshError::ChannelError(format!("Backup aborted: {why}; the file was not changed"))
+    };
+    let link = sftp.lstat(backup).await.map_err(|e| {
+        aborted(format!(
+            "could not verify that '{backup}' is a regular file ({e})"
+        ))
+    })?;
+    if link.is_regular_file != Some(true) {
+        return Err(aborted(format!(
+            "'{backup}' already exists and is not a regular file"
+        )));
+    }
+    let sibling = sftp.lstat(tmp).await.map_err(|e| {
+        aborted(format!(
+            "could not verify that '{backup}' is the new backup copy ({e})"
+        ))
+    })?;
+    let same = sibling.is_regular_file == Some(true)
+        && link.size == sibling.size
+        && link.permissions == sibling.permissions
+        && link.uid == sibling.uid
+        && link.gid == sibling.gid
+        && link.modified == sibling.modified;
+    if same {
+        Ok(())
+    } else {
+        Err(aborted(format!(
+            "'{backup}' is not the backup copy that was just made"
+        )))
     }
 }
 
