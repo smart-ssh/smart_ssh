@@ -16,9 +16,11 @@ pub(crate) fn unquoted_word_forms(texts: &[String]) -> Vec<String> {
         texts.iter().map(|text| squash(text)).collect();
     let mut forms: Vec<String> = Vec::new();
     for text in texts.iter().filter(|text| text.contains(['\'', '"', '\\'])) {
-        let form = unquote_all_words(text);
-        if seen.insert(form.clone()) {
-            forms.push(form);
+        for nul_ends in [true, false] {
+            let form = unquote_words(text, nul_ends);
+            if seen.insert(form.clone()) {
+                forms.push(form);
+            }
         }
     }
     forms
@@ -31,7 +33,14 @@ pub(crate) fn unquoted_word_forms(texts: &[String]) -> Vec<String> {
 /// Escapes inside `$'…'` are decoded as bash does (`$'\x72m'` is `rm`). A `$`
 /// expansion inside the text stays as it is (its value is unknown, the text
 /// is not treated as safer); an unterminated quote runs to the end.
+#[cfg(test)]
 pub(crate) fn unquote_all_words(text: &str) -> String {
+    unquote_words(text, true)
+}
+
+/// [`unquote_all_words`]; `nul_ends` tells whether a NUL decoded from `$'…'`
+/// ends that string (bash) or is just dropped.
+fn unquote_words(text: &str, nul_ends: bool) -> String {
     let mut chars = text.chars().enumerate().peekable();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
@@ -57,18 +66,11 @@ pub(crate) fn unquote_all_words(text: &str) -> String {
                 chars.next();
             }
             '$' if chars.next_if(|&(_, n)| n == '\'').is_some() => {
-                while let Some((_, c)) = chars.next_if(|&(_, c)| c != '\'') {
-                    if c == '\\' {
-                        if super::prefix_words::ansi_c_escape(&mut chars, &mut word).is_none() {
-                            word.push('\\');
-                        }
-                    } else {
-                        word.push(c);
-                    }
-                }
-                chars.next();
+                // An unclosed quote runs to the end, as for the other quotes.
+                let _ = super::prefix_words::ansi_c_body(&mut chars, &mut word, nul_ends);
             }
-            '$' if chars.next_if(|&(_, n)| n == '"').is_some() => {}
+            // `$"…"` (locale translation) reads like `"…"`: drop only the `$`.
+            '$' if chars.peek().is_some_and(|&(_, n)| n == '"') => {}
             '\\' => {
                 if let Some((_, next)) = chars.next() {
                     word.push(next);

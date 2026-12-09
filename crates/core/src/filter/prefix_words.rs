@@ -187,13 +187,9 @@ fn read_word(
                 }
             },
             '\\' if quotes => text.push(chars.next()?.1),
-            '$' if quotes && chars.next_if(|&(_, c)| c == '\'').is_some() => loop {
-                match chars.next()?.1 {
-                    '\'' => break,
-                    '\\' => ansi_c_escape(chars, &mut text)?,
-                    c => text.push(c),
-                }
-            },
+            '$' if quotes && chars.next_if(|&(_, c)| c == '\'').is_some() => {
+                ansi_c_body(chars, &mut text, true)?;
+            }
             '$' | '`' => {
                 text.push(c);
                 skip_expansion(c, chars, &mut text)?;
@@ -202,6 +198,38 @@ fn read_word(
         }
     }
     Some(text)
+}
+
+/// Reads the body of a `$'…'` string (the opening quote is consumed) up to
+/// and including the closing quote, decoding the escapes ([`ansi_c_escape`]).
+/// A decoded NUL ends the string in bash, so with `nul_ends` the rest of the
+/// body is dropped; without it only the NUL itself is dropped (the other
+/// reading, matched in addition). `None` if the quote is not closed.
+pub(super) fn ansi_c_body(
+    chars: &mut Peekable<impl Iterator<Item = (usize, char)>>,
+    text: &mut String,
+    nul_ends: bool,
+) -> Option<()> {
+    let mut ended = false;
+    loop {
+        match chars.next()?.1 {
+            '\'' => return Some(()),
+            '\\' if ended => {
+                chars.next()?;
+            }
+            _ if ended => {}
+            '\\' => {
+                let before = text.len();
+                ansi_c_escape(chars, text)?;
+                if text[before..].starts_with('\0') {
+                    text.truncate(before);
+                    ended = nul_ends;
+                }
+            }
+            '\0' => ended = nul_ends,
+            c => text.push(c),
+        }
+    }
 }
 
 /// Decodes the escape after a backslash in `$'…'` as bash does (`\x44`,
@@ -221,10 +249,17 @@ pub(super) fn ansi_c_escape(
         'r' => Some('\r'),
         't' => Some('\t'),
         'v' => Some('\u{b}'),
-        'x' => escaped_number(chars, 16, 2, None),
-        'u' => escaped_number(chars, 16, 4, None),
-        'U' => escaped_number(chars, 16, 8, None),
-        '0'..='7' => escaped_number(chars, 8, 3, c.to_digit(8)),
+        'x' if chars.next_if(|&(_, n)| n == '{').is_some() => {
+            // `\x{41}`: any number of digits, the closing brace optional;
+            // the value is taken modulo 256 like every byte escape.
+            let value = escaped_number(chars, 16, usize::MAX, None, 0xff);
+            chars.next_if(|&(_, n)| n == '}');
+            Some(value.unwrap_or('\0'))
+        }
+        'x' => escaped_number(chars, 16, 2, None, 0xff),
+        'u' => escaped_number(chars, 16, 4, None, u32::MAX),
+        'U' => escaped_number(chars, 16, 8, None, u32::MAX),
+        '0'..='7' => escaped_number(chars, 8, 3, c.to_digit(8), 0xff),
         'c' => {
             let control = chars.next()?.1;
             char::from_u32(u32::from(control) & 0x1f)
@@ -243,12 +278,14 @@ pub(super) fn ansi_c_escape(
 }
 
 /// The character of a numeric escape in `$'…'`: up to `max` digits in
-/// `radix`, `first` already read. `None` without digits.
+/// `radix`, `first` already read, the value masked with `mask` (bash keeps
+/// the low byte of `\400` and `\x141`). `None` without digits.
 fn escaped_number(
     chars: &mut Peekable<impl Iterator<Item = (usize, char)>>,
     radix: u32,
     max: usize,
     first: Option<u32>,
+    mask: u32,
 ) -> Option<char> {
     let mut value = first.unwrap_or(0);
     let mut digits = usize::from(first.is_some());
@@ -256,7 +293,10 @@ fn escaped_number(
         let Some((_, c)) = chars.next_if(|(_, c)| c.is_digit(radix)) else {
             break;
         };
-        value = value * radix + c.to_digit(radix).unwrap_or(0);
+        value = value
+            .wrapping_mul(radix)
+            .wrapping_add(c.to_digit(radix).unwrap_or(0))
+            & mask;
         digits += 1;
     }
     (digits > 0).then(|| char::from_u32(value)).flatten()

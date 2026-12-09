@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::filter::unquote::unquote_all_words;
+use crate::risk::{RiskLevel, RuleBasedRiskClassifier};
 
 /// Spellings of `-rf` and `-r -f` with quoting inside the option word.
 const QUOTED_RM_OPTIONS: [&str; 8] = [
@@ -207,4 +208,61 @@ async fn unclear_command_is_matched_without_quotes() {
     ]);
     let decision = deny.evaluate("ls\u{7}; rm -r\"f;\" /", &ctx()).await;
     assert!(matches!(decision, Decision::Deny { .. }), "{decision:?}");
+}
+
+/// Spellings of `rm -rf /` where bash reads a locale string, masks an octal
+/// or braced hex value to a byte, or ends a `$'…'` string at a decoded NUL.
+const BASH_QUIRK_RM: [&str; 9] = [
+    "rm $\"-rf\"\\  /",
+    "rm -$\"r\"\\f /",
+    "rm -$'\\562'f /",
+    "rm -r$'\\x{66}' /",
+    "rm -rf $'\\x{2f}'",
+    "rm -rf $'\\x{12f}'",
+    "rm -rf $'/\\0 junk'",
+    "rm -rf $'/\\x00junk'",
+    "rm -rf $'/\\400'",
+];
+
+#[test]
+fn unquote_all_words_follows_bash_quirks() {
+    assert_eq!(unquote_all_words("a $\"b\"\\c"), "a bc");
+    assert_eq!(unquote_all_words("$'\\562'"), "r");
+    assert_eq!(unquote_all_words("$'\\x{41}'"), "A");
+    assert_eq!(unquote_all_words("$'\\x{41'"), "A");
+    assert_eq!(unquote_all_words("x$'a\\0b\\'c'd"), "xad");
+    assert_eq!(unquote_all_words("$'\\x{4g}'"), "\u{4}g}");
+}
+
+#[test]
+fn unquoted_forms_contain_the_nul_dropped_reading() {
+    let forms = crate::filter::unquoted_word_forms(&["x$'a\\0b'".to_string()]);
+    assert!(forms.contains(&"xa".to_string()), "{forms:?}");
+    assert!(forms.contains(&"xab".to_string()), "{forms:?}");
+}
+
+#[tokio::test]
+async fn bash_quirk_spellings_hit_deny_rule_blacklist_and_risk() {
+    let deny = engine(vec![
+        allow_all(),
+        rule("deny-rf", "rm -rf *", RuleAction::Deny, 0),
+    ]);
+    let open = engine(vec![allow_all()]);
+    for cmd in BASH_QUIRK_RM {
+        let decision = deny.evaluate(cmd, &ctx()).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+        let trace = open.evaluate_explained(cmd, &ctx()).await;
+        assert!(
+            trace.matched_hard_blacklist_entry.is_some(),
+            "{cmd:?} missed the blacklist"
+        );
+        let risk = RuleBasedRiskClassifier.classify(cmd);
+        assert_eq!(risk.server_risk, RiskLevel::Red, "{cmd:?}: {risk:?}");
+    }
+    let home = "rm -rf $'~\\0x'";
+    let trace = open.evaluate_explained(home, &ctx()).await;
+    assert!(trace.matched_hard_blacklist_entry.is_some(), "{home:?}");
 }
