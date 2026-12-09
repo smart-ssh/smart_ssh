@@ -2,7 +2,8 @@
 //! on the server as one sudo command (see
 //! `app_logic::sftp_ops::server_side`). When that is not possible (sudo does
 //! not allow the tool, the tool is missing, it fails), the caller continues
-//! with the checked SFTP steps (the probes exit before anything is changed);
+//! with the checked SFTP steps (a probe or root-check exit changed nothing; what a tool that failed
+//! partway already did stays done, and the checked steps continue from there);
 //! a stop or a revocation closes the command's channel and ends the
 //! operation in the app. Closing the channel is only a request to the
 //! server: the tool runs without a terminal and is not `exec`'d, so it may

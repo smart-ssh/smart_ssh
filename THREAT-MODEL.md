@@ -88,11 +88,16 @@ the proposed command or path text as is**, without redaction
   authenticate, its buffer is zeroed afterwards
   ([Spec 0076](docs/specs/0076-identity-file-auth.md),
   [`crates/app-logic/src/key_files.rs`](crates/app-logic/src/key_files.rs)).
-- **A stored sudo password**: it is used only for a command that is exactly
-  one simple `sudo` call, judged by the filter parser with POSIX rules (no
-  chain, pipe, substitution, redirection or further command; not `doas`; no
-  own `-S`, `-A`, `-p` or `-n`), and never when the login user is root. That
-  command is rewritten so that `sudo -v` first checks the credentials with a
+- **A stored sudo password**: three callers use it, each only for a
+  command of a form fixed in advance and never when the login user is root.
+  The AI command path feeds it to a command that is exactly one simple
+  `sudo` call, judged by the filter parser with POSIX rules (no chain, pipe,
+  substitution, redirection or further command; not `doas`; no own `-S`,
+  `-A`, `-p` or `-n`). The elevated `sftp-server` start (Spec 0067) and the
+  file-write sudo fallback (Spec 0020) build their command themselves and
+  feed it in the forms described below; the recursive delete, chmod and
+  chown of the file browser (Spec 0054, part 3) use the single-prompt form.
+  The AI path's command is rewritten so that `sudo -v` first checks the credentials with a
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
   afterwards `sudo -k` drops the cached credentials. On a login shell the
@@ -111,12 +116,7 @@ the proposed command or path text as is**, without redaction
   confirmation. Hosts whose PAM module asks with its own prompt, that print
   to stdout before the prompt, or whose sudo does not keep the credentials
   between the two calls do not get the password and the command fails. The
-  interactive terminal never gets the password. Three callers use it: the
-  AI command path (the rewritten form above); the elevated `sftp-server`
-  start of the file browser (Spec 0067), which has its own form described
-  below, not this one; and the recursive delete, chmod and chown command of
-  the file browser (Spec 0054, part 3), which uses the single-prompt form
-  above. The two browser callers are not chat commands and are bound to the
+  interactive terminal never gets the password. The browser callers are not chat commands and are bound to the
   elevated channel's target user. The
   command text that reaches the result, log and AI context contains the
   rewritten form but not the password. The session's redactor additionally
@@ -661,7 +661,10 @@ Risks we know about and accept, with the reason.
   `rm` and `chown` never follow a link below the root; `rm` checks the root
   beforehand and, replaced between that check and the start, removes the link
   itself; `chmod` and `chown` enter the root (`cd -P`), require that the
-  physical working folder (`pwd -P`) is the selected path and run on `.`, so
+  physical working folder, read from the external kernel-backed `pwd`
+  binary (not the shell built-in; a sentinel keeps trailing newlines; no
+  such binary means the check fails and the per-step path runs), is the
+  selected path and run on `.`, so
   a root (or a folder above it) replaced before the entry is rejected
   whatever its inode or filesystem, and one replaced after the `cd` is not
   an operand (a selected path that is not canonical takes the per-step

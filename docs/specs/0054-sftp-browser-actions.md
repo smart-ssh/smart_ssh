@@ -192,7 +192,7 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   existieren (ein Link zählt, er selbst wird entfernt); sonst ändert er
   nichts und die Einzelschritte laufen (und melden z. B. „nicht gefunden“).
   chmod und chown betreten die Wurzel (`cd`) und arbeiten auf `.`; ein
-  Vergleich des physischen Arbeitsordners (`cd -P`, `pwd -P`) mit dem
+  Vergleich des physischen Arbeitsordners (`cd -P`, gelesen vom externen `pwd`-Programm statt vom Shell-Builtin; fehlt es, gilt die Prüfung als nicht bestanden) mit dem
   gewählten Pfad fängt eine dazwischen durch einen Link ersetzte Wurzel (oder
   einen ersetzten Ordner darüber) ab, gleich auf welchem Dateisystem das Ziel
   liegt (dann ändert der Befehl nichts, und die Einzelschritte laufen); ein

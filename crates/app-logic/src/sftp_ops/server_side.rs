@@ -85,7 +85,11 @@ impl ServerSideOp {
     /// `.`, so a root replaced after the entry is no operand the tool could
     /// follow. A root (or a folder above it) replaced by a link between the
     /// check and the `cd` leads somewhere else: the physical working folder
-    /// (`pwd -P`) is then not the selected path, and the command exits with
+    /// is then not the selected path. It is read from the external, kernel-backed
+    /// `pwd` binary (`getcwd`), not the shell built-in, which on some `sh`
+    /// implementations reports the logical path; a sentinel keeps trailing
+    /// newlines of the path from being dropped. Without such a binary the
+    /// check fails closed. The command exits with
     /// [`EXIT_ROOT_NOT_PLAIN`] before the tool starts. A selected path that is
     /// not canonical (a link above the root, `..`) never equals it and takes
     /// the checked path. Left open: a swap after the `cd` (the tool then
@@ -107,7 +111,7 @@ impl ServerSideOp {
 }
 
 /// Root check and entry of chmod/chown, see [`ServerSideOp::root_check`].
-const ENTER_ROOT: &str = r#"{ [ -d "$p" ] && [ ! -h "$p" ]; } || exit 71; cd -P -- "$p" 2>/dev/null || exit 71; [ "$(pwd -P)" = "$p" ] || exit 71"#;
+const ENTER_ROOT: &str = r#"{ [ -d "$p" ] && [ ! -h "$p" ]; } || exit 71; cd -P -- "$p" 2>/dev/null || exit 71; w=$({ /bin/pwd -P || /usr/bin/pwd -P; } 2>/dev/null; echo x); [ "$w" = "$(printf '%s\nx' "$p")" ] || exit 71"#;
 
 /// The exec line of a server-side operation and, when the stored sudo
 /// password is to be fed, sudo's prompt marker in it.
@@ -435,6 +439,21 @@ mod tests {
         );
         let (code, cwd) = enter_root_locally(&root, &swap);
         assert_eq!((code, cwd.as_str()), (71, ""));
+        // The physical path comes from the external `pwd`: a shell whose
+        // built-in reports the selected path anyway does not hide the swap.
+        let root2 = base_path.join("second");
+        std::fs::create_dir(&root2).unwrap();
+        let swap2 = format!(
+            "pwd() {{ echo \"$p\"; }}; rmdir \"$p\"; ln -s {} \"$p\"",
+            shell_single_quote(&outside.to_string_lossy())
+        );
+        let (code, _) = enter_root_locally(&root2, &swap2);
+        assert_eq!(code, 71);
+        // A trailing newline in the folder name survives the comparison.
+        let nl_root = base_path.join("trail\n");
+        std::fs::create_dir(&nl_root).unwrap();
+        let (code, _) = enter_root_locally(&nl_root, ":");
+        assert_eq!(code, 0);
         // A link as root from the start stops at the check.
         let (code, _) = enter_root_locally(&root, ":");
         assert_eq!(code, 71);
@@ -564,7 +583,7 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
         ]
     }
 
-    /// BusyBox or unknown tools: the command stops before `sudo`, exit 70,
+    /// BusyBox or unknown tools: a probe exits 70 and changes nothing,
     /// so the caller takes the checked per-step path (rm, chown, chmod).
     #[cfg(unix)]
     #[test]
