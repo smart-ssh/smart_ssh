@@ -317,9 +317,10 @@ struct FollowedLink {
 /// components of its target are walked too (links nested in it included), the
 /// folder holding it is checked with its own ancestors (whoever can write
 /// there can replace the link), and the link itself must be owned by you or a
-/// system principal. A reparse point that is not a link (mount point of a
-/// volume without a path target, cloud placeholder) cannot be resolved and is
-/// refused.
+/// system principal. A reparse point that is not a link (cloud placeholder,
+/// anything `read_link` cannot resolve) is refused. A volume mount point is
+/// not refused: `read_link` follows it to `\\?\Volume{GUID}\`, and that
+/// path is walked and judged like any other.
 /// Every folder of the resolved chain is judged with `DaclRule::Ancestor`.
 /// Any failure to resolve, open or read is a refusal. Returns the resolved
 /// path, which the caller must use; `path` itself (the leaf) is checked by
@@ -621,8 +622,11 @@ fn create_missing_dirs_owner_only(path: &Path) -> Result<(), String> {
 /// rewrite the DACL, and another user could create the file or directory
 /// with a narrow DACL that names no broad group. The pointer file and the
 /// data directory are read from the opened handle (no path race for the
-/// check itself; the app later uses the directory by path). The accepted owners and the ignored deny ACEs
-/// are explained in ADR 0169.
+/// check itself; the app later uses the directory by path). Ancestors and
+/// links are opened without following reparse points (a reparse point found
+/// there after the walk is refused), and a link is judged by its owner only.
+/// The accepted owners and the ignored deny ACEs are explained in ADR 0169,
+/// the parent-chain walk in ADR 0170.
 #[cfg(windows)]
 #[allow(unsafe_code, reason = "Win32 security API calls")]
 pub(crate) mod windows_dacl {
@@ -865,7 +869,7 @@ pub(crate) mod windows_dacl {
     /// the folder would check the wrong object.
     fn open_folder_no_follow(path: &Path) -> Result<std::fs::File, String> {
         use std::os::windows::fs::MetadataExt;
-        let dir = open_for_reading_security(path, FILE_FLAG_OPEN_REPARSE_POINT)?;
+        let dir = open_for_reading_security_no_follow(path)?;
         let meta = dir
             .metadata()
             .map_err(|e| format!("cannot read the permissions of {{what}}: {e}"))?;
@@ -879,17 +883,19 @@ pub(crate) mod windows_dacl {
     /// and its owner must be the current user or a system principal, since
     /// its owner can remove and re-create it after the check.
     pub(super) fn check_link_owner(path: &Path) -> Result<(), String> {
-        let link = open_for_reading_security(path, FILE_FLAG_OPEN_REPARSE_POINT)?;
+        let link = open_for_reading_security_no_follow(path)?;
         let info = read_security_info(&link, OWNER_SECURITY_INFORMATION)?;
         judge_owner(info.owner)
     }
 
-    fn open_for_reading_security(path: &Path, extra_flags: u32) -> Result<std::fs::File, String> {
+    /// Opens `path` for reading its security descriptor and attributes
+    /// without following a reparse point (the link or folder itself).
+    fn open_for_reading_security_no_follow(path: &Path) -> Result<std::fs::File, String> {
         use std::os::windows::fs::OpenOptionsExt;
         std::fs::OpenOptions::new()
             .access_mode(READ_CONTROL | FILE_READ_ATTRIBUTES)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | extra_flags)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
             .open(path)
             .map_err(|e| format!("cannot open {{what}}: {e}"))
     }
