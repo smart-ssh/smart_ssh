@@ -1,6 +1,10 @@
 //! Issue #1982: words without quotes and escapes, as the shell passes them
 //! to a program, for matching rules, the hard blacklist and risk patterns.
 
+use std::iter::Peekable;
+
+use super::prefix_words::{ansi_c_body, AnsiCReading};
+
 /// Issue #1982: the forms of `texts` with the quotes and escapes removed from
 /// every word ([`unquote_all_words`]), without the ones already in `texts`.
 /// The shell passes the unquoted words to the program, so `rm -r"f" /` runs
@@ -16,8 +20,14 @@ pub(crate) fn unquoted_word_forms(texts: &[String]) -> Vec<String> {
         texts.iter().map(|text| squash(text)).collect();
     let mut forms: Vec<String> = Vec::new();
     for text in texts.iter().filter(|text| text.contains(['\'', '"', '\\'])) {
-        for nul_ends in [true, false] {
-            let form = unquote_words(text, nul_ends);
+        // The readings differ only in `$'…'`.
+        let readings = if text.contains("$'") {
+            &AnsiCReading::ALL[..]
+        } else {
+            &AnsiCReading::ALL[..1]
+        };
+        for &reading in readings {
+            let form = unquote_words(text, reading);
             if seen.insert(form.clone()) {
                 forms.push(form);
             }
@@ -35,12 +45,11 @@ pub(crate) fn unquoted_word_forms(texts: &[String]) -> Vec<String> {
 /// is not treated as safer); an unterminated quote runs to the end.
 #[cfg(test)]
 pub(crate) fn unquote_all_words(text: &str) -> String {
-    unquote_words(text, true)
+    unquote_words(text, AnsiCReading::Bash)
 }
 
-/// [`unquote_all_words`]; `nul_ends` tells whether a NUL decoded from `$'…'`
-/// ends that string (bash) or is just dropped.
-fn unquote_words(text: &str, nul_ends: bool) -> String {
+/// [`unquote_all_words`] with the escapes in `$'…'` read as `reading` says.
+fn unquote_words(text: &str, reading: AnsiCReading) -> String {
     let mut chars = text.chars().enumerate().peekable();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
@@ -67,7 +76,10 @@ fn unquote_words(text: &str, nul_ends: bool) -> String {
             }
             '$' if chars.next_if(|&(_, n)| n == '\'').is_some() => {
                 // An unclosed quote runs to the end, as for the other quotes.
-                let _ = super::prefix_words::ansi_c_body(&mut chars, &mut word, nul_ends);
+                if ansi_c_body(&mut chars, &mut word, reading) == Some(true) {
+                    // The rest of the word is dropped, quoted parts too.
+                    drop_rest_of_word(&mut chars);
+                }
             }
             // `$"…"` (locale translation) reads like `"…"`: drop only the `$`.
             '$' if chars.peek().is_some_and(|&(_, n)| n == '"') => {}
@@ -88,6 +100,22 @@ fn unquote_words(text: &str, nul_ends: bool) -> String {
         words.push(word);
     }
     words.join(" ")
+}
+
+/// Skips to the next unquoted whitespace character.
+fn drop_rest_of_word(chars: &mut Peekable<impl Iterator<Item = (usize, char)>>) {
+    while let Some((_, c)) = chars.next_if(|&(_, c)| !c.is_ascii_whitespace()) {
+        match c {
+            '\'' | '"' => {
+                while chars.next_if(|&(_, n)| n != c).is_some() {}
+                chars.next();
+            }
+            '\\' => {
+                chars.next();
+            }
+            _ => {}
+        }
+    }
 }
 
 /// `resolved` plus the unquoted forms ([`unquoted_word_forms`]) of it and of

@@ -212,16 +212,17 @@ async fn unclear_command_is_matched_without_quotes() {
 
 /// Spellings of `rm -rf /` where bash reads a locale string, masks an octal
 /// or braced hex value to a byte, or ends a `$'…'` string at a decoded NUL.
-const BASH_QUIRK_RM: [&str; 9] = [
+const BASH_QUIRK_RM: [&str; 10] = [
     "rm $\"-rf\"\\  /",
     "rm -$\"r\"\\f /",
     "rm -$'\\562'f /",
     "rm -r$'\\x{66}' /",
-    "rm -rf $'\\x{2f}'",
-    "rm -rf $'\\x{12f}'",
-    "rm -rf $'/\\0 junk'",
-    "rm -rf $'/\\x00junk'",
-    "rm -rf $'/\\400'",
+    "rm -r$'f\\0 x' $'\\x{2f}'",
+    "rm -$'rf\\x00junk' $'\\x{12f}'",
+    "rm -r$'f\\400' $'/\\0 junk'",
+    "rm -r$'\\x{66}' $'/\\x00junk'",
+    "rm -$'r'$'\\x66' $'/\\400'",
+    "rm -$'r\\0'f /",
 ];
 
 #[test]
@@ -239,6 +240,60 @@ fn unquoted_forms_contain_the_nul_dropped_reading() {
     let forms = crate::filter::unquoted_word_forms(&["x$'a\\0b'".to_string()]);
     assert!(forms.contains(&"xa".to_string()), "{forms:?}");
     assert!(forms.contains(&"xab".to_string()), "{forms:?}");
+}
+
+/// One spelling of `rm -rf /` per way the shells other than bash read
+/// `$'…'` differently: an escape without its backslash, more hex digits, a
+/// braced code point, a hex escape without digits, a NUL ending the word.
+const OTHER_SHELL_RM: [&str; 4] = [
+    "$'r\\m' -rf /",
+    "rm -r$'\\x0066' /",
+    "rm -rf $'\\u{2f}'",
+    "rm -rf$'\\0 junk' /",
+];
+
+#[test]
+fn unquoted_forms_contain_the_other_shell_readings() {
+    let forms = |text: &str| crate::filter::unquoted_word_forms(&[text.to_string()]);
+    let has = |text: &str, want: &str| {
+        let forms = forms(text);
+        assert!(forms.contains(&want.to_string()), "{text:?}: {forms:?}");
+    };
+    has("a$'\\q'", "aq");
+    has("a$'\\q'", "a\\q");
+    has("$'\\x0072m'", "rm");
+    has("$'\\u{72}m'", "rm");
+    has("a$'\\x'b", "axb");
+    has("a$'\\0b'c d", "a d");
+    // The closing quote ends the string, not the `\c` escape.
+    assert_eq!(unquote_all_words("x$'\\c'y"), "x\\cy");
+    assert_eq!(unquote_all_words("$'a\\\\'b"), "a\\b");
+}
+
+#[tokio::test]
+async fn other_shell_spellings_hit_deny_rule_blacklist_and_risk() {
+    let deny = engine(vec![
+        allow_all(),
+        rule("deny-rf", "rm -rf *", RuleAction::Deny, 0),
+    ]);
+    let open = engine(vec![allow_all()]);
+    for cmd in OTHER_SHELL_RM {
+        for target in ["/", "~"] {
+            let cmd = cmd.replace(" /", &format!(" {target}"));
+            let decision = deny.evaluate(&cmd, &ctx()).await;
+            assert!(
+                matches!(decision, Decision::Deny { .. }),
+                "{cmd:?}: {decision:?}"
+            );
+            let trace = open.evaluate_explained(&cmd, &ctx()).await;
+            assert!(
+                trace.matched_hard_blacklist_entry.is_some(),
+                "{cmd:?} missed the blacklist"
+            );
+            let risk = RuleBasedRiskClassifier.classify(&cmd);
+            assert_eq!(risk.server_risk, RiskLevel::Red, "{cmd:?}: {risk:?}");
+        }
+    }
 }
 
 #[tokio::test]

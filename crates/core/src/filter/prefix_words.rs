@@ -188,7 +188,7 @@ fn read_word(
             },
             '\\' if quotes => text.push(chars.next()?.1),
             '$' if quotes && chars.next_if(|&(_, c)| c == '\'').is_some() => {
-                ansi_c_body(chars, &mut text, true)?;
+                ansi_c_body(chars, &mut text, AnsiCReading::Bash)?;
             }
             '$' | '`' => {
                 text.push(c);
@@ -200,46 +200,104 @@ fn read_word(
     Some(text)
 }
 
-/// Reads the body of a `$'…'` string (the opening quote is consumed) up to
-/// and including the closing quote, decoding the escapes ([`ansi_c_escape`]).
-/// A decoded NUL ends the string in bash, so with `nul_ends` the rest of the
-/// body is dropped; without it only the NUL itself is dropped (the other
-/// reading, matched in addition). `None` if the quote is not closed.
-pub(super) fn ansi_c_body(
-    chars: &mut Peekable<impl Iterator<Item = (usize, char)>>,
-    text: &mut String,
-    nul_ends: bool,
-) -> Option<()> {
-    let mut ended = false;
-    loop {
-        match chars.next()?.1 {
-            '\'' => return Some(()),
-            '\\' if ended => {
-                chars.next()?;
-            }
-            _ if ended => {}
-            '\\' => {
-                let before = text.len();
-                ansi_c_escape(chars, text)?;
-                if text[before..].starts_with('\0') {
-                    text.truncate(before);
-                    ended = nul_ends;
-                }
-            }
-            '\0' => ended = nul_ends,
-            c => text.push(c),
-        }
+/// How the escapes in `$'…'` are read. bash is the reading the shell of a
+/// session most likely uses ([`AnsiCReading::Bash`]); the others differ from
+/// it in one point each, as zsh, ksh93, mksh and tcsh do, and are matched in
+/// addition (Issue #1982): a pattern that matches any reading is a match.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum AnsiCReading {
+    /// A decoded NUL ends the string; `\q` stays `\q`; `\x` takes two
+    /// digits, `\u{…}` is no escape, `\x` without digits stays `\x`.
+    Bash,
+    /// A NUL is dropped and the string goes on.
+    NulDropped,
+    /// A NUL ends the string and the rest of the word it is in.
+    NulEndsWord,
+    /// An unrecognised escape loses its backslash (`\q` is `q`).
+    UnknownDropsBackslash,
+    /// `\x` takes any number of digits (the low byte is kept).
+    LongHex,
+    /// `\u{41}` and `\U{41}` are the character with that code point.
+    BracedUnicode,
+    /// `\x`, `\u`, `\U` without digits are the plain letter.
+    BareLetter,
+}
+
+impl AnsiCReading {
+    pub(super) const ALL: [Self; 7] = [
+        Self::Bash,
+        Self::NulDropped,
+        Self::NulEndsWord,
+        Self::UnknownDropsBackslash,
+        Self::LongHex,
+        Self::BracedUnicode,
+        Self::BareLetter,
+    ];
+
+    fn nul_ends_string(self) -> bool {
+        !matches!(self, Self::NulDropped)
     }
 }
 
-/// Decodes the escape after a backslash in `$'…'` as bash does (`\x44`,
-/// `\104`, `\u0044`, `\n`, `\cA`, …) into `text`. `None` at the end of the
-/// input.
-pub(super) fn ansi_c_escape(
+/// Reads the body of a `$'…'` string (the opening quote is consumed) up to
+/// and including the closing quote and decodes the escapes
+/// ([`ansi_c_escape`]) into `text`. The end of the body is found first, a
+/// backslash taking the character after it (`\'` does not close the string,
+/// and `\c` cannot take the closing quote as its control character), as bash
+/// reads it. Returns whether the rest of the word is to be dropped
+/// ([`AnsiCReading::NulEndsWord`]); `None` if the quote is not closed.
+pub(super) fn ansi_c_body(
     chars: &mut Peekable<impl Iterator<Item = (usize, char)>>,
     text: &mut String,
-) -> Option<()> {
-    let c = chars.next()?.1;
+    reading: AnsiCReading,
+) -> Option<bool> {
+    let mut body = String::new();
+    loop {
+        match chars.next()?.1 {
+            '\'' => break,
+            '\\' => {
+                body.push('\\');
+                body.push(chars.next()?.1);
+            }
+            c => body.push(c),
+        }
+    }
+    let mut body = body.char_indices().peekable();
+    while let Some((_, c)) = body.next() {
+        let before = text.len();
+        if c == '\\' {
+            ansi_c_escape(&mut body, text, reading);
+        } else {
+            text.push(c);
+        }
+        // A decoded NUL: the bash reading ends the string, others drop it.
+        if text[before..].starts_with('\0') {
+            text.truncate(before);
+            if reading.nul_ends_string() {
+                return Some(reading == AnsiCReading::NulEndsWord);
+            }
+        }
+    }
+    Some(false)
+}
+
+/// Decodes the escape after a backslash in `$'…'` (`\x44`, `\104`,
+/// `\u0044`, `\n`, `\cA`, …) into `text` as `reading` says. An escape that
+/// is not recognised, or `\c` at the end, stays as it is.
+fn ansi_c_escape(
+    chars: &mut Peekable<impl Iterator<Item = (usize, char)>>,
+    text: &mut String,
+    reading: AnsiCReading,
+) {
+    let Some((_, c)) = chars.next() else {
+        text.push('\\');
+        return;
+    };
+    let braced = match c {
+        'x' => true,
+        'u' | 'U' => reading == AnsiCReading::BracedUnicode,
+        _ => false,
+    } && chars.next_if(|&(_, n)| n == '{').is_some();
     let decoded = match c {
         'a' => Some('\u{7}'),
         'b' => Some('\u{8}'),
@@ -249,32 +307,48 @@ pub(super) fn ansi_c_escape(
         'r' => Some('\r'),
         't' => Some('\t'),
         'v' => Some('\u{b}'),
-        'x' if chars.next_if(|&(_, n)| n == '{').is_some() => {
+        'x' if braced => {
             // `\x{41}`: any number of digits, the closing brace optional;
             // the value is taken modulo 256 like every byte escape.
             let value = escaped_number(chars, 16, usize::MAX, None, 0xff);
             chars.next_if(|&(_, n)| n == '}');
             Some(value.unwrap_or('\0'))
         }
+        'u' | 'U' if braced => {
+            let value = escaped_number(chars, 16, usize::MAX, None, u32::MAX);
+            chars.next_if(|&(_, n)| n == '}');
+            value
+        }
+        'x' if reading == AnsiCReading::LongHex => {
+            escaped_number(chars, 16, usize::MAX, None, 0xff)
+        }
         'x' => escaped_number(chars, 16, 2, None, 0xff),
         'u' => escaped_number(chars, 16, 4, None, u32::MAX),
         'U' => escaped_number(chars, 16, 8, None, u32::MAX),
         '0'..='7' => escaped_number(chars, 8, 3, c.to_digit(8), 0xff),
-        'c' => {
-            let control = chars.next()?.1;
-            char::from_u32(u32::from(control) & 0x1f)
-        }
+        'c' => match chars.next() {
+            Some((_, control)) => char::from_u32(u32::from(control) & 0x1f),
+            None => {
+                text.push_str("\\c");
+                return;
+            }
+        },
         '\\' | '\'' | '"' | '?' => Some(c),
         _ => None,
     };
     match decoded {
         Some(decoded) => text.push(decoded),
         None => {
-            text.push('\\');
+            let bare = match c {
+                'x' | 'u' | 'U' => reading == AnsiCReading::BareLetter,
+                _ => reading == AnsiCReading::UnknownDropsBackslash,
+            };
+            if !bare {
+                text.push('\\');
+            }
             text.push(c);
         }
     }
-    Some(())
 }
 
 /// The character of a numeric escape in `$'…'`: up to `max` digits in
