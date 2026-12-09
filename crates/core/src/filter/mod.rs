@@ -67,13 +67,15 @@ pub(crate) use parser::{
     ambiguous_text_fragments, resolved_forms, segment_command, strip_substitutions,
 };
 pub(crate) use pattern::CompiledPattern;
+// The risk rating denies what the engine denies for too much syntax
+// (`risk::classifier`); internal detail between the two modules.
+pub(crate) use compound::exceeds_syntax_bounds;
 // Unabhängiger Review-Pass, Spec 0026: ebenfalls von `crate::risk` wieder-
 // verwendet — ohne diese Normalisierung sind die Risiko-Muster durch ein
 // vorangestelltes `sudo`/`env`/`bash -c` wirkungslos, weil fast alle Muster
 // am Anfang verankert sind (`^(?:cat|less|...)`, `shutdown*`, `kill *`
 // usw.), s. `risk::classifier`-Doc-Kommentar. Wie `segment_command`
 // bewusst `pub(crate)` — internes Detail zwischen den beiden Modulen.
-pub(crate) use compound::exceeds_syntax_bounds;
 pub(crate) use parser::resolve_effective_command;
 use wrapper_options::{
     classify_env_option, env_split_string, has_splitting_expansion, is_argument_assignment,

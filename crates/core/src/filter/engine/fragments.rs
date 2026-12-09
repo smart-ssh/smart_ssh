@@ -15,6 +15,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         reason: String,
         rules: &[Rule],
         depth: usize,
+        read: &[String],
     ) -> EvaluationTrace {
         let baseline = Decision::Confirm {
             reason,
@@ -46,7 +47,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             .iter()
             .map(|code| {
                 as_kind(
-                    self.evaluate_parsed_explained(code, rules, depth + 1),
+                    self.evaluate_parsed_skipping(code, rules, depth + 1, read),
                     TraceKind::EmbeddedCode,
                 )
             })
@@ -111,7 +112,10 @@ impl<S: PolicyStore> FilterEngine<S> {
                 if !codes.is_empty() && whole.contains(&fragment) {
                     let substitutions = parser::strip_substitutions(&fragment).1;
                     let mut fragment_trace = matched_fragment_trace(&fragment, rules, index);
-                    for inner in substitutions.iter().filter(|s| !in_codes.contains(*s)) {
+                    for inner in substitutions
+                        .iter()
+                        .filter(|s| !in_codes.contains(*s) && !read.contains(*s))
+                    {
                         let inner_trace = as_kind(
                             self.evaluate_parsed_explained(inner, rules, depth + 1),
                             TraceKind::Substitution,
@@ -121,7 +125,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                     return fragment_trace;
                 }
                 let mut fragment_trace =
-                    self.evaluate_segment_explained(&fragment, rules, depth, &[]);
+                    self.evaluate_segment_explained(&fragment, rules, depth, read);
                 fragment_trace.segment_index = Some(index);
                 fragment_trace
             })

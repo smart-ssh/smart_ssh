@@ -5,6 +5,9 @@
 //! each of them as a command of its own, so a `Deny` rule, the hard
 //! blacklist and the risk rating see it. They only ever add stricter
 //! results: the segment itself keeps its own verdict (Spec 0002, 4.9).
+//!
+//! The module also builds the whole-command bash reading of `&>target`
+//! (`add_ampersand_reading`), which POSIX segmentation cuts apart.
 
 use super::engine::{
     as_kind, combine, FilterEngine, FILTER_NO_RULE_MATCHED, FILTER_SUBSTITUTION_TOO_DEEP,
@@ -117,8 +120,15 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
         let Some(reading) = without_ampersand_redirects(command) else {
             return;
         };
+        // The reading holds the substitutions of `command` again; the split
+        // of `command` evaluated them already.
+        let skip: Vec<String> = read
+            .iter()
+            .cloned()
+            .chain(super::parser::strip_substitutions(command).1)
+            .collect();
         let mut extra = as_kind(
-            self.evaluate_parsed_skipping(&reading, rules, depth + 1, read),
+            self.evaluate_parsed_skipping(&reading, rules, depth + 1, &skip),
             TraceKind::EmbeddedCode,
         );
         if matches!(&extra.decision,
@@ -129,6 +139,23 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
         trace.decision = combine(trace.decision.clone(), extra.decision.clone());
         trace.sub_command_traces.push(extra);
     }
+}
+
+/// The command list of the subshell (`( ... )`) or group (`{ ...`, the
+/// closing `}` is a segment of its own) that `literal` starts with: up to
+/// the last closing bracket, or to the end without one. `None` for any
+/// other segment or an empty list.
+pub(super) fn group_body(literal: &str) -> Option<&str> {
+    let literal = literal.trim();
+    let body = if let Some(rest) = literal.strip_prefix('(') {
+        &rest[..rest.rfind(')').unwrap_or(rest.len())]
+    } else {
+        let rest = literal
+            .strip_prefix('{')
+            .filter(|rest| rest.starts_with(char::is_whitespace))?;
+        &rest[..rest.rfind('}').unwrap_or(rest.len())]
+    };
+    Some(body).filter(|body| !body.trim().is_empty())
 }
 
 /// `command` with every unquoted `&>target` and `&>>target` taken out, if it

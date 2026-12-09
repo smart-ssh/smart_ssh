@@ -16,6 +16,8 @@ use super::types::{
 };
 
 mod fragments;
+mod work_budget;
+use work_budget::take_evaluation;
 
 /// Ab dieser Länge in **Bytes** (UTF-8) wird ein Kommando nicht mehr
 /// geparst, sondern auf `Confirm` gesetzt; nur Deny-Regeln und die
@@ -397,6 +399,10 @@ impl<S: PolicyStore> FilterEngine<S> {
     /// eindeutig), aber mit einem `sub_command_traces`-Eintrag pro
     /// Teilkommando — genau das macht Spec 0009 Abschnitt 6 für die
     /// Testen-Anzeige ("jeder Teil einzeln ... plus die Gesamt-Entscheidung").
+    ///
+    /// With a bash `&>target` in the text, the command without it is
+    /// evaluated too (`compound::add_ampersand_reading`) and added as one more
+    /// `sub_command_traces` entry, also for a single segment.
     pub(super) fn evaluate_parsed_explained(
         &self,
         command: &str,
@@ -406,11 +412,13 @@ impl<S: PolicyStore> FilterEngine<S> {
         self.evaluate_parsed_skipping(command, rules, depth, &[])
     }
 
-    /// [`Self::evaluate_parsed_explained`] for a command read out of a
-    /// segment (`compound::add_compound_traces`): the substitutions in
-    /// `read` are the segment's own and already evaluated there, so they are
-    /// not descended into again (that would double the work per level of
-    /// nesting).
+    /// [`Self::evaluate_parsed_explained`] for text read out of a segment or
+    /// the whole command (code of `-c`/`eval`/`trap`, runner command lines,
+    /// group bodies, commands behind shell syntax, the `&>` reading,
+    /// fragments of ambiguous text). The substitutions in `read` were
+    /// evaluated where the text came from, so they are not descended into
+    /// again. Every call counts against the work budget of the running
+    /// `evaluate()`; past it the result is a `Deny`.
     pub(super) fn evaluate_parsed_skipping(
         &self,
         command: &str,
@@ -440,7 +448,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         // angeboten"). Kein legitimes Kommando verschachtelt 33+ Ebenen tief
         // — dieselbe Fail-safe-Richtung wie der `Empty`-Fall direkt
         // darunter: `Deny`, nicht `Confirm`, nie `AutoExec`.
-        if depth > parser::MAX_SUBSTITUTION_DEPTH {
+        if depth > parser::MAX_SUBSTITUTION_DEPTH || !take_evaluation(command, depth) {
             return EvaluationTrace {
                 decision: Decision::Deny {
                     reason: "Kommando zu tief verschachtelt, konnte nicht sicher analysiert \
@@ -486,7 +494,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                 checks: Vec::new(),
             },
             ParseResult::Ambiguous { reason } => {
-                self.evaluate_ambiguous_explained(command, reason, rules, depth)
+                self.evaluate_ambiguous_explained(command, reason, rules, depth, read)
             }
             ParseResult::Segments(segments) if segments.len() == 1 => {
                 let mut trace = self.evaluate_segment_explained(&segments[0], rules, depth, read);
@@ -524,7 +532,10 @@ impl<S: PolicyStore> FilterEngine<S> {
 
     /// Wertet genau ein Teilkommando aus — Hard-Blacklist, Nutzerregeln und
     /// rekursiv jede darin gefundene Command-Substitution (als
-    /// `sub_command_traces`, s. `EvaluationTrace`-Doc-Kommentar).
+    /// `sub_command_traces`, s. `EvaluationTrace`-Doc-Kommentar). `read`: the
+    /// substitutions of the segment this text was read out of; they are
+    /// evaluated there, so they are not descended into again here. The code
+    /// read out of this segment skips its own substitutions as well.
     #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
     fn evaluate_segment_explained(
         &self,
@@ -585,6 +596,9 @@ impl<S: PolicyStore> FilterEngine<S> {
         let (rule_decision, matched_rule, matched_rule_origin) =
             evaluate_rules_explained(rules, &original_literal, &stripped_literal, &resolved_forms);
 
+        // Text read out of this segment (code, runner command lines, groups)
+        // holds its substitutions again; they are evaluated here only.
+        let skip: Vec<String> = read.iter().chain(&inner_contents).cloned().collect();
         let mut sub_command_traces: Vec<EvaluationTrace> = inner_contents
             .iter()
             .filter(|inner| !read.contains(inner))
@@ -636,7 +650,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                 code_traces.extend(codes.iter().filter(|code| !code.trim().is_empty()).map(
                     |code| {
                         as_kind(
-                            self.evaluate_parsed_explained(code, rules, depth + 1),
+                            self.evaluate_parsed_skipping(code, rules, depth + 1, &skip),
                             TraceKind::EmbeddedCode,
                         )
                     },
@@ -656,7 +670,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             .iter()
             .map(|code| {
                 as_kind(
-                    self.evaluate_parsed_explained(code, rules, depth + 1),
+                    self.evaluate_parsed_skipping(code, rules, depth + 1, &skip),
                     TraceKind::EmbeddedCode,
                 )
             })
@@ -688,7 +702,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             // still bites behind it.
             eval_traces.extend(codes.drain(..).map(|code| {
                 as_kind(
-                    self.evaluate_parsed_explained(&code, rules, depth + 1),
+                    self.evaluate_parsed_skipping(&code, rules, depth + 1, &skip),
                     TraceKind::EmbeddedCode,
                 )
             }));
@@ -697,14 +711,15 @@ impl<S: PolicyStore> FilterEngine<S> {
         // (`(docker rm -f prod)`, `{ docker rm -f prod`) are evaluated like
         // the code of `eval`; the compound syntax already asks for
         // `Confirm`.
-        if let Some(body) = prefix_words::group_body(&raw_text).or_else(|| group_body(&raw_literal))
+        if let Some(body) = prefix_words::group_body(&raw_text)
+            .or_else(|| super::compound::group_body(&raw_literal))
         {
             code_traces.push(as_kind(
-                self.evaluate_parsed_skipping(body, rules, depth + 1, &inner_contents),
+                self.evaluate_parsed_skipping(body, rules, depth + 1, &skip),
                 TraceKind::EmbeddedCode,
             ));
         }
-        self.add_compound_traces(&raw_text, &inner_contents, rules, depth, &mut code_traces);
+        self.add_compound_traces(&raw_text, &skip, rules, depth, &mut code_traces);
         // Issue #55: `trap` handlers and `alias` values are code that runs
         // later, outside this evaluation (on a signal / at shell exit, or
         // when a later command starts with the alias name). Floor at
@@ -732,7 +747,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             });
             code_traces.extend(codes.iter().map(|code| {
                 as_kind(
-                    self.evaluate_parsed_explained(code, rules, depth + 1),
+                    self.evaluate_parsed_skipping(code, rules, depth + 1, &skip),
                     TraceKind::EmbeddedCode,
                 )
             }));
@@ -805,23 +820,6 @@ impl<S: PolicyStore> FilterEngine<S> {
             checks,
         }
     }
-}
-
-/// The command list of the subshell (`( ... )`) or group (`{ ...`, the
-/// closing `}` is a segment of its own) that `literal` starts with: up to
-/// the last closing bracket, or to the end without one. `None` for any
-/// other segment or an empty list.
-fn group_body(literal: &str) -> Option<&str> {
-    let literal = literal.trim();
-    let body = if let Some(rest) = literal.strip_prefix('(') {
-        &rest[..rest.rfind(')').unwrap_or(rest.len())]
-    } else {
-        let rest = literal
-            .strip_prefix('{')
-            .filter(|rest| rest.starts_with(char::is_whitespace))?;
-        &rest[..rest.rfind('}').unwrap_or(rest.len())]
-    };
-    Some(body).filter(|body| !body.trim().is_empty())
 }
 
 /// Re-labels a nested trace (substitution / embedded code); such traces
@@ -1220,6 +1218,8 @@ mod code_tests {
 
 #[cfg(test)]
 mod tests_here_string_depth;
+#[cfg(test)]
+mod tests_work_budget;
 
 #[cfg(test)]
 mod hard_blacklist_only_tests {

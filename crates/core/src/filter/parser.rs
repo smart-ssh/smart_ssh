@@ -102,7 +102,8 @@ pub(super) fn normalize_whitespace(s: &str) -> String {
 /// Zerlegt `command` vollständig in einzeln klassifizierbare Teilstücke —
 /// Top-Level-Verkettungen (`split_command`) UND, pro Teilkommando,
 /// rekursiv jede darin enthaltene Command-Substitution (`strip_substitutions`,
-/// gleiche Rekursionstiefe wie `engine::evaluate_segment_explained`).
+/// gleiche Rekursionstiefe wie `engine::evaluate_segment_explained`) und
+/// jedes Kommando hinter Shell-Syntax (`compound::inner_commands`).
 ///
 /// `pub(crate)` statt `pub(super)` wie die übrigen Parser-Bausteine (Spec
 /// 0026, Abschnitt 2: "Wiederverwende die bestehende Kommando-
