@@ -1,2 +1,2 @@
 ### Fixed
-- A stored sudo password works again for simple `sudo` commands on fish.
+- A stored sudo password is used again for simple `sudo` commands on fish.

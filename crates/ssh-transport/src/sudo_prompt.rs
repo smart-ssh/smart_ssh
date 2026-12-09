@@ -33,11 +33,13 @@ impl StderrWatch {
         }
     }
 
-    /// Adds `data`; true once the buffer ends with the marker. sudo writes
-    /// the prompt and then waits for the password, so its prompt is always
-    /// the last thing on stderr. Text that merely contains the marker (a
-    /// shell echoing the command line, which carries `-p '<marker>'`, in an
-    /// error message) is followed by more text and does not count.
+    /// Adds `data`; true once the marker is the whole last line of stderr
+    /// (the buffer ends with it, and it starts the buffer or a line). sudo
+    /// writes the prompt and then waits for the password, so its prompt is
+    /// always the last thing on stderr. A shell echoing or tracing the
+    /// command line carries `-p '<marker>'`: there the marker follows a
+    /// quote, never a line start, so it does not count however the shell
+    /// splits its writes into chunks.
     pub(crate) fn push(&mut self, data: &[u8]) -> bool {
         self.buf.push_str(&String::from_utf8_lossy(data));
         if self.buf.len() > MAX_STDERR {
@@ -47,7 +49,9 @@ impl StderrWatch {
             }
             self.buf.drain(..cut);
         }
-        self.buf.ends_with(&self.marker)
+        self.buf
+            .strip_suffix(self.marker.as_str())
+            .is_some_and(|before| before.is_empty() || before.ends_with('\n'))
     }
 
     /// Forgets what was seen so far (after the password was sent).
@@ -286,12 +290,34 @@ mod tests {
         let mut w = StderrWatch::new("smart-ssh-sudo-abc:");
         assert!(!w.push(b"fish: Unknown command: sudo -S -p 'smart-ssh-sudo-abc:' -v\n"));
         assert!(!w.push(b"sudo -S -p 'smart-ssh-sudo-abc:' -v && x\n"));
+        assert!(!w.push(b"\n"));
         assert!(w.push(b"smart-ssh-sudo-abc:"));
         let mut f = feed();
         assert_eq!(
             f.step(&stderr(b"err: -p 'smart-ssh-sudo-abc:' -v && printf\n")),
             FeedStep::Wait
         );
+    }
+
+    fn stderr_chunk(c: &[u8]) -> ChannelMsg {
+        ChannelMsg::ExtendedData {
+            data: bytes::Bytes::copy_from_slice(c),
+            ext: STDERR_EXT,
+        }
+    }
+
+    #[test]
+    fn echoed_command_line_never_yields_the_prompt_in_any_chunking() {
+        let line = "+ sudo -S -p 'smart-ssh-sudo-abc:' -v && printf x";
+        // One byte per chunk, one word per chunk, and the whole line.
+        let bytes: Vec<&[u8]> = line.as_bytes().chunks(1).collect();
+        let words: Vec<&[u8]> = line.split_inclusive(' ').map(str::as_bytes).collect();
+        for chunks in [bytes, words, vec![line.as_bytes()]] {
+            let mut f = feed();
+            for c in chunks {
+                assert_eq!(f.step(&stderr_chunk(c)), FeedStep::Wait);
+            }
+        }
     }
 
     fn feed() -> PasswordFeed {

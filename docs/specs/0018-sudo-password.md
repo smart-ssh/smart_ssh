@@ -86,8 +86,8 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    `$status` liest es leer, sodass `exit` den letzten Status behält; dort bleiben die Anmeldedaten bis zum
    Ablauf der `sudo`-eigenen Frist gespeichert.
 2. Das Passwort wird mit abschließendem Zeilenumbruch genau einmal über die
-   Standardeingabe gesendet, und nur, wenn der Prompt-Marker auf der
-   Fehlerausgabe erscheint, bevor irgendetwas auf der Standardausgabe kam.
+   Standardeingabe gesendet, und nur, wenn der Prompt-Marker als
+   ganze letzte Zeile der Fehlerausgabe ansteht, bevor irgendetwas auf der Standardausgabe kam.
    Direkt danach wird die Standardeingabe geschlossen. Kommt zuerst
    Standardausgabe (der Fertig-Marker, z. B. bei gültigen gespeicherten
    Anmeldedaten oder `NOPASSWD`), endet das Kommando, oder erscheint der
@@ -188,8 +188,8 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
 - Ein `sudo` in einer Kommandokette, Pipe oder Substitution und `doas`
   werden nicht unterstützt (Abschnitt 3).
 - Das hinterlegte Passwort geht nur an die klassische Passwortabfrage von
-  `sudo` (der Marker über `-p`); als Abfrage gilt nur, was auf der
-  Fehlerausgabe mit dem Marker endet, nicht ein Text, der den Marker nur
+  `sudo` (der Marker über `-p`); als Abfrage gilt nur ein Marker, der die ganze letzte Zeile der
+  Fehlerausgabe bildet, nicht ein Text, der den Marker nur
   enthält (etwa eine Fehlermeldung der Shell mit der Kommandozeile). Hosts, deren PAM-Modul mit einer eigenen
   Abfrage fragt (z. B. ein Einmalcode), erhalten das hinterlegte Passwort
   nicht; das Kommando scheitert dann, und die App ergänzt den Hinweis aus

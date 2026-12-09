@@ -98,8 +98,9 @@ the proposed command or path text as is**, without redaction
   afterwards `sudo -k` drops the cached credentials. On a login shell the
   session does not read as POSIX (such as csh or tcsh), only a call with
   none of the characters such a shell may read as syntax after `sudo`, even
-  inside quotes, gets the password. The transport writes the password once, only if the prompt marker appears on
-  stderr before anything on stdout, and closes stdin right after it; after
+  inside quotes, gets the password. The transport writes the password once, only if the prompt marker is the whole
+  last line of stderr (a shell echoing the command line carries it after a
+  quote, so that never counts, however it chunks its writes) before anything on stdout, and closes stdin right after it; after
   the first stdout byte nothing is written in that run. So within a run the
   password reaches only sudo's own prompt, never the started program or
   another part of the command line. The second marker is removed from the
@@ -119,7 +120,7 @@ the proposed command or path text as is**, without redaction
   The elevated file browser ([Spec 0067](docs/specs/0067-sftp-elevated-and-toasts.md))
   uses it too, but only when `sudo -n -l` says a password is required: the
   channel runs `sudo -S -k -p '<random marker>' …`, and the password is
-  written once, and only after the marker was read from stderr. If the
+  written once, and only when the marker is the whole last line of stderr. If the
   marker does not appear, the channel is closed with nothing written, so the
   password cannot reach `sftp-server`. The password is not in the command,
   log, audit line or any error; the audit line records only `sudo_auth` and
