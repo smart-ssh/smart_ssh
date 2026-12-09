@@ -570,7 +570,10 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
     #[test]
     fn busybox_and_unknown_tools_exit_before_anything_runs() {
         let tree = tempfile::tempdir().unwrap();
-        let path = tree.path().to_str().unwrap();
+        // Canonical: the root check compares `pwd -P` with the path (the
+        // temp folder is a link on macOS).
+        let tree_path = tree.path().canonicalize().unwrap();
+        let path = tree_path.to_str().unwrap();
         for version in [
             "",
             "BusyBox v1.36 multi-call binary",
@@ -597,7 +600,10 @@ echo "ran {name}"; for a; do printf '%s\n' "$a"; done"#
     #[test]
     fn chmod_uses_the_server_path_only_with_gnu_coreutils() {
         let tree = tempfile::tempdir().unwrap();
-        let path = tree.path().to_str().unwrap();
+        // Canonical: the root check compares `pwd -P` with the path (the
+        // temp folder is a link on macOS).
+        let tree_path = tree.path().canonicalize().unwrap();
+        let path = tree_path.to_str().unwrap();
         let gnu = FakeServer::new("tool (GNU coreutils) 9.4", "Linux");
         for op in ops() {
             let line = server_side_command(op, path, "root", false)
