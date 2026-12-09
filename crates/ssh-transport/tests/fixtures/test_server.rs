@@ -969,11 +969,25 @@ fn spawn_server_channel_opens(handle: russh::server::Handle, channel: ChannelId,
             let opened = match kind.as_str() {
                 "x11" => handle.channel_open_x11("127.0.0.1", 6000).await,
                 "agent" => handle.channel_open_agent().await,
-                _ => {
+                "session" => handle.channel_open_session().await,
+                "direct-tcpip" => {
+                    handle
+                        .channel_open_direct_tcpip("localhost", 8080, "127.0.0.1", 40000)
+                        .await
+                }
+                "direct-streamlocal" => handle.channel_open_direct_streamlocal("/tmp/x.sock").await,
+                "forwarded-tcpip" => {
                     handle
                         .channel_open_forwarded_tcpip("localhost", 8080, "127.0.0.1", 40000)
                         .await
                 }
+                "forwarded-streamlocal" => {
+                    handle
+                        .channel_open_forwarded_streamlocal("/tmp/x.sock")
+                        .await
+                }
+                // A typo in a test must fail loudly, not silently open another kind.
+                other => panic!("unknown server channel kind {other:?}"),
             };
             if matches!(
                 opened,
