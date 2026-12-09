@@ -660,6 +660,7 @@ mod tests {
         std::fs::write(&path, b"{}").unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn test_harden_settings_store_permissions_targets_the_store_file() {
         use std::os::unix::fs::PermissionsExt;
