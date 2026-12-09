@@ -973,10 +973,23 @@ pub(super) fn scan_top_level_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<
                 i += 1;
                 continue;
             }
+            // `<&0`, `0<&3` and `>&word` (bash: output to the file `word`,
+            // POSIX: duplicate an fd): the `&` belongs to the operator in
+            // every shell, so it does not end the segment. The command after
+            // the operator is read from the same segment.
+            '&' if i > 0 && matches!(chars[i - 1], '<' | '>') && top_level[i - 1] => {
+                i += 1;
+                continue;
+            }
             '&' => {
                 push_segment(&chars, current_start, i, &mut segments);
                 i += 1;
                 current_start = i;
+                continue;
+            }
+            // `>|file` (clobber): the `|` belongs to the operator, not a pipe.
+            '|' if i > 0 && chars[i - 1] == '>' && top_level[i - 1] => {
+                i += 1;
                 continue;
             }
             '|' if chars.get(i + 1) == Some(&'|') => {

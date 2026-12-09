@@ -64,7 +64,8 @@ pub(crate) use command_runners::runs_given_commands;
 pub(crate) use command_runners::runner_commands;
 pub(crate) use naive_split::overlong_parts;
 pub(crate) use parser::{
-    ambiguous_text_fragments, resolved_forms, segment_command, strip_substitutions,
+    ambiguous_text_fragments, resolved_forms, segment_command, segment_command_checked,
+    strip_substitutions,
 };
 pub(crate) use pattern::CompiledPattern;
 // Unabhängiger Review-Pass, Spec 0026: ebenfalls von `crate::risk` wieder-

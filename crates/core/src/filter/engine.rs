@@ -673,7 +673,15 @@ impl<S: PolicyStore> FilterEngine<S> {
             ));
         }
         // The commands behind reserved words, openers and redirections.
-        code_traces.extend(self.compound_command_traces(&raw_text, rules, depth));
+        let (compound_traces, compound_overflow) =
+            self.compound_command_traces(&raw_text, rules, depth);
+        code_traces.extend(compound_traces);
+        if compound_overflow {
+            opaque_reasons.push(
+                "Das Kommando enthält mehr Shell-Syntax vor Kommandos, \
+                 als die Prüfung auswertet",
+            );
+        }
         // Issue #55: `trap` handlers and `alias` values are code that runs
         // later, outside this evaluation (on a signal / at shell exit, or
         // when a later command starts with the alias name). Floor at

@@ -317,27 +317,41 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
 9. **Kommandos hinter Shell-Syntax und Umleitungen.** Deny-Regeln, die
    Hard-Blacklist und die Risiko-Einstufung gelten für jedes Kommando, das
    die Shell ausführt, auch wenn vor dem Kommandonamen Syntax steht:
-   - Reservierte Wörter und Öffner: `!`, `time` (mit `-p`), `if`, `then`,
-     `elif`, `else`, `while`, `until`, `do`, `coproc` (mit optionalem Namen),
-     `case … in Muster)`, `{` und `(`. Schließer (`fi`, `done`, `esac`, `}`,
+   - Reservierte Wörter und Öffner: `!`, `time` (mit `-p` oder `--`; jede
+     andere Option von `time` macht das Kommando nicht lesbar und verlangt
+     mindestens `Confirm`), `if`, `then`, `elif`, `else`, `while`, `until`,
+     `do`, `coproc` (mit optionalem Namen), `case … in Muster)`, `{` und `(`. Schließer (`fi`, `done`, `esac`, `}`,
      `)`, `;;`) am Ende eines Teilkommandos zählen nicht zum Kommando.
    - Rümpfe zusammengesetzter Kommandos und von Funktionsdefinitionen
-     (`name() { … }`, `function name { … }`, `name() ( … )`) werden wie
+     (`name() { … }`, `name ( ) { … }`, `function name { … }`,
+     `name() ( … )`) werden wie
      Kommandos auf oberster Ebene ausgewertet: Das Kommando darin wird gegen
      Deny-Regeln, Hard-Blacklist und Risiko-Einstufung geprüft.
-   - Umleitungen (`N>Datei`, `N>>Datei`, `<Datei`, `N<>Datei`, `>&N`,
-     `N>&M`, `&>Datei`, `&>>Datei`, `<<<Wort`, `{fd}>Datei`) vor dem
+   - Umleitungen (`N>Datei`, `N>>Datei`, `N>|Datei`, `<Datei`, `N<>Datei`,
+     `N<&M`, `>&N`, `N>&M`, `>&Wort`, `&>Datei`, `&>>Datei`, `<<<Wort`,
+     `<<EOF`, `{fd}>Datei`) vor dem
      Kommandonamen und zwischen seinen Wörtern werden übersprungen; auch
      das Kommando ohne sie wird geprüft.
    - Wo Bash und POSIX-Shells ein Zeichen verschieden lesen (`&>` und `&>>`:
      bei Bash ein Umleitungsoperator, bei dash, ksh und anderen `&` gefolgt
      von `>`), wird das Kommando in beiden Lesarten geprüft; das strengere
      Ergebnis gilt.
+   - `>&Wort` (bei Bash eine Umleitung in die Datei `Wort`, bei POSIX-Shells
+     ein Duplizieren des Dateideskriptors `Wort`) und `|&` (nur bei Bash
+     eine Pipe mit `2>&1`) trennen kein Kommando ab; das Kommando dahinter
+     wird in beiden Lesarten wie jedes andere geprüft.
    Diese Prüfung macht ein Ergebnis nur strenger: Das Teilkommando selbst
    behält seine Entscheidung (die Syntax davor verlangt weiterhin mindestens
-   `Confirm`), und ein `Deny` oder Hard-Blacklist-Treffer eines enthaltenen
-   Kommandos setzt sich durch. Was die Zerlegung nicht abbildet, bleibt
-   mindestens `Confirm`, nie `AutoExec`.
+   `Confirm`), und ein `Deny`, `Confirm` (auch aus einer Regel) oder
+   Hard-Blacklist-Treffer eines enthaltenen Kommandos setzt sich durch. Nur
+   „keine Regel gefunden“ für das eigene Kommando ohne die Syntax zählt
+   nicht (`ls 2>/dev/null` ohne Umleitung passt auf keine Regel `ls *`);
+   in der POSIX-Lesart von `&>` ist das Kommando nach der Umleitung ein
+   eigenes Kommando, ohne passende Regel verlangt es `Confirm`. Hat das
+   Kommando mehr Syntax oder mehr Teilkommandos, als die Prüfung liest,
+   verlangt es mindestens `Confirm` und die Risiko-Einstufung ist `Red`,
+   nie `AutoExec`. Was die Zerlegung sonst nicht abbildet, bleibt ebenso
+   mindestens `Confirm`.
 
 ## 5. Auswertungskontext und Auswertung
 

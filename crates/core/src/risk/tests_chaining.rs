@@ -81,3 +81,26 @@ fn chaining_into_a_parameter_expansion_never_lowers_risk() {
         }
     }
 }
+
+// --- Issue #1962: commands behind shell syntax ---------------------------
+
+#[test]
+fn rating_sees_the_command_behind_reserved_words_and_redirections() {
+    for command in [
+        "if true; then reboot; fi",
+        "! reboot",
+        ">/dev/null reboot",
+        "<&0 reboot",
+        "f ( ) { reboot; }",
+        "echo hi &>/dev/null reboot",
+        "coproc reboot",
+    ] {
+        assert_eq!(classify(command).server_risk, RiskLevel::Red, "{command:?}");
+    }
+}
+
+#[test]
+fn rating_is_red_when_the_syntax_exceeds_what_is_read() {
+    let padded = format!("{}echo hi", "! ".repeat(100));
+    assert_eq!(classify(&padded).server_risk, RiskLevel::Red);
+}

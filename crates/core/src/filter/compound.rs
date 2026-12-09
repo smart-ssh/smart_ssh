@@ -6,72 +6,111 @@
 //! blacklist and the risk rating see it. They only ever add stricter
 //! results: the segment itself keeps its own verdict (Spec 0002, 4.9).
 
-use super::engine::{as_kind, FilterEngine, FILTER_HARD_BLACKLIST};
+use super::engine::{as_kind, FilterEngine, FILTER_NO_RULE_MATCHED};
 use super::prefix_words::{normalize_blanks, prefix_words, PrefixWord};
 use super::types::{Decision, EvaluationTrace, Rule, TraceKind};
 
-/// Bounds the number of stripping steps for one segment. Each form is
-/// evaluated again, so a longer run of syntax is stripped over several
-/// levels, up to the depth limit (where the engine denies).
+/// Bounds the number of stripping steps for one piece of a segment. Each
+/// form is evaluated again, so a longer run of syntax is stripped over
+/// several levels, up to the depth limit (where the engine denies). A piece
+/// that runs out of steps is reported as [`InnerCommands::overflow`].
 const MAX_STEPS: usize = 64;
 
-/// Bounds the number of commands one segment yields.
+/// Bounds the number of commands one segment yields; more are reported as
+/// [`InnerCommands::overflow`].
 const MAX_FORMS: usize = 8;
+
+/// The commands inside a segment (see the module doc).
+#[derive(Debug, Default)]
+pub(super) struct InnerCommands {
+    pub(super) forms: Vec<InnerCommand>,
+    /// More syntax or commands than the bounds allow: part of the segment
+    /// was not read, so a command hidden in it was not checked. The caller
+    /// must not treat the segment as checked (the engine asks for
+    /// `Confirm`, the risk rating is `Red`).
+    pub(super) overflow: bool,
+}
+
+#[derive(Debug)]
+pub(super) struct InnerCommand {
+    /// The command, as text that differs from the segment.
+    pub(super) text: String,
+    /// Whether it is the segment's own command with syntax taken out (so a
+    /// missing rule for it says nothing), as opposed to a command the
+    /// segment may also start (the POSIX reading of `&>`).
+    pub(super) same_command: bool,
+}
 
 impl<S: super::engine::PolicyStore> FilterEngine<S> {
     /// The traces of the commands inside `segment` (see [`inner_commands`]),
-    /// evaluated as commands of their own one level deeper. Only what makes
-    /// the segment stricter counts: with a redirection taken out of
-    /// `ls 2>/dev/null` no `Allow ls *` rule matches the command any more,
-    /// which says nothing about the segment.
+    /// evaluated as commands of their own one level deeper, and whether the
+    /// bounds were exceeded. Only what makes the segment stricter counts:
+    /// with a redirection taken out of `ls 2>/dev/null` no `Allow ls *`
+    /// rule matches the command any more, which says nothing about the
+    /// segment. So a "no rule matched" for the segment's own command is
+    /// dropped; any other `Confirm` and every `Deny` stays.
     pub(super) fn compound_command_traces(
         &self,
         segment: &str,
         rules: &[Rule],
         depth: usize,
-    ) -> Vec<EvaluationTrace> {
-        inner_commands(segment)
+    ) -> (Vec<EvaluationTrace>, bool) {
+        let inner = inner_commands(segment);
+        let traces = inner
+            .forms
             .iter()
             .map(|form| {
                 let mut trace = as_kind(
-                    self.evaluate_parsed_explained(form, rules, depth + 1),
+                    self.evaluate_parsed_explained(&form.text, rules, depth + 1),
                     TraceKind::EmbeddedCode,
                 );
-                trace.decision = match trace.decision {
-                    Decision::Confirm { ref code, .. } if !code.contains(FILTER_HARD_BLACKLIST) => {
-                        Decision::AutoExec
-                    }
-                    Decision::Confirm { .. } | Decision::Deny { .. } => trace.decision,
-                    Decision::AutoExec => Decision::AutoExec,
-                };
+                if form.same_command
+                    && matches!(&trace.decision,
+                        Decision::Confirm { code, .. } if code == FILTER_NO_RULE_MATCHED)
+                {
+                    trace.decision = Decision::AutoExec;
+                }
                 trace
             })
-            .collect()
+            .collect();
+        (traces, inner.overflow)
     }
 }
 
-/// The commands inside `segment` (see the module doc), each as text that
-/// differs from `segment`. Where bash and POSIX shells read `&>` and `&>>`
-/// differently (one redirection operator, or `&` followed by `>`), the
-/// text is also read the POSIX way, as two commands.
-pub(super) fn inner_commands(segment: &str) -> Vec<String> {
+/// The commands inside `segment` (see the module doc). Where bash and POSIX
+/// shells read `&>` and `&>>` differently (one redirection operator, or `&`
+/// followed by `>`), the text is also read the POSIX way, as two commands.
+pub(super) fn inner_commands(segment: &str) -> InnerCommands {
     let original = normalize_blanks(segment);
-    let mut forms = Vec::new();
+    let mut result = InnerCommands::default();
     let pieces = split_at_ampersand_redirects(segment);
-    for piece in &pieces {
+    for (index, piece) in pieces.iter().enumerate() {
+        // The first piece is the segment's own command; the later ones start
+        // with `>` and can be followed by a command of their own.
+        let same_command = index == 0;
         // A piece that starts with `>` is a redirection; `strip` reads it.
         if pieces.len() > 1 && !piece.starts_with('>') {
-            add(&mut forms, &original, normalize_blanks(piece));
+            add(
+                &mut result,
+                &original,
+                normalize_blanks(piece),
+                same_command,
+            );
         }
         let mut steps = MAX_STEPS;
-        strip(piece, &original, &mut steps, &mut forms);
+        strip(piece, &original, &mut steps, same_command, &mut result);
     }
-    forms
+    result
 }
 
-fn add(forms: &mut Vec<String>, original: &str, form: String) {
-    if forms.len() < MAX_FORMS && !form.is_empty() && form != original && !forms.contains(&form) {
-        forms.push(form);
+fn add(result: &mut InnerCommands, original: &str, text: String, same_command: bool) {
+    if text.is_empty() || text == original || result.forms.iter().any(|form| form.text == text) {
+        return;
+    }
+    if result.forms.len() < MAX_FORMS {
+        result.forms.push(InnerCommand { text, same_command });
+    } else {
+        result.overflow = true;
     }
 }
 
@@ -113,15 +152,25 @@ fn raw<'a>(text: &'a str, word: &PrefixWord) -> &'a str {
 /// that is left. Where a word can be read two ways (`(a)` as a group or as
 /// a case pattern), both readings are followed. A loop, not recursion: a
 /// long run of openers must not use the stack.
-fn strip(text: &str, original: &str, steps: &mut usize, forms: &mut Vec<String>) {
+fn strip(
+    text: &str,
+    original: &str,
+    steps: &mut usize,
+    same_command: bool,
+    result: &mut InnerCommands,
+) {
     let mut pending = vec![text];
     while let Some(mut text) = pending.pop() {
-        while *steps > 0 {
+        loop {
+            if *steps == 0 {
+                result.overflow = true;
+                return;
+            }
             *steps -= 1;
             match strip_one(text, &mut pending) {
                 Step::Next(rest) => text = rest,
                 Step::Command(words) => {
-                    add(forms, original, command_text(text, &words));
+                    add(result, original, command_text(text, &words), same_command);
                     break;
                 }
                 Step::Stop => break,
@@ -194,7 +243,11 @@ fn strip_one<'a>(text: &'a str, pending: &mut Vec<&'a str>) -> Step<'a> {
             };
         }
         "function" => {
-            let skipped = if word_at(2) == Some("()") { 3 } else { 2 };
+            let skipped = match (word_at(2), word_at(3)) {
+                (Some("()"), _) => 3,
+                (Some("("), Some(")")) => 4,
+                _ => 2,
+            };
             return Step::Next(from(skipped));
         }
         _ => {}
@@ -205,8 +258,13 @@ fn strip_one<'a>(text: &'a str, pending: &mut Vec<&'a str>) -> Step<'a> {
     if let Some(len) = function_head_len(word) {
         return Step::Next(&text[first.start + len..]);
     }
-    if is_name(word) && word_at(1) == Some("()") {
-        return Step::Next(from(2));
+    if is_name(word) {
+        // `name ()` and `name ( )`.
+        match (word_at(1), word_at(2)) {
+            (Some("()"), _) => return Step::Next(from(2)),
+            (Some("("), Some(")")) => return Step::Next(from(3)),
+            _ => {}
+        }
     }
     if let Some(needs_target) = redirection(word) {
         return Step::Next(from(1 + usize::from(needs_target)));

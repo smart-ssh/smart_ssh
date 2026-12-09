@@ -1,8 +1,8 @@
 use crate::filter::{
     ambiguous_text_fragments, exceeds_command_length_limit, extract_shell_c_style_codes,
     overlong_parts, program_source, resolve_effective_command, resolved_forms, runner_commands,
-    segment_command, strip_substitutions, ProgramSource, DEFAULT_MAX_COMMAND_LENGTH,
-    MAX_SUBSTITUTION_DEPTH,
+    segment_command, segment_command_checked, strip_substitutions, ProgramSource,
+    DEFAULT_MAX_COMMAND_LENGTH, MAX_SUBSTITUTION_DEPTH,
 };
 
 use super::patterns::{
@@ -114,7 +114,14 @@ impl RiskAccumulator {
 /// further (no unbounded recursion). The outer levels are still rated, so
 /// the result is never lower than without the unwrapping.
 pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulator) {
-    let mut segments = segment_command(command);
+    let (mut segments, syntax_overflow) = segment_command_checked(command);
+    // More shell syntax in front of the commands than the split reads: a
+    // command in the unread part was not rated, so the rating is not lower
+    // than Red.
+    if syntax_overflow && acc.server_risk < RiskLevel::Red {
+        acc.server_risk = RiskLevel::Red;
+        acc.server_risk_reason = Some(SYNTAX_OVERFLOW_RED_REASON);
+    }
     // Zusätzlich das unzerlegte Gesamtkommando prüfen: `scan_top_level_
     // segments` (`filter::parser`) verfolgt nur `(`/`)`, keine `{`/`}` —
     // ein Muster wie die klassische Fork-Bombe `:(){ :|:& };:`, dessen
@@ -281,6 +288,9 @@ impl CommandCheckFinding {
         matches!(self, Self::NotAssessable(_))
     }
 }
+
+const SYNTAX_OVERFLOW_RED_REASON: &str =
+    "Zu viel Shell-Syntax vor den Kommandos: ein Teil konnte nicht eingestuft werden";
 
 const SFTP_SERVER_RED_REASON: &str =
     "Startet sftp-server (mit sudo: Dateizugriff mit Root-Rechten)";

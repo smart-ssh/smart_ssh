@@ -162,3 +162,107 @@ async fn test_compound_unmodelled_syntax_is_never_autoexec() {
         );
     }
 }
+
+#[tokio::test]
+async fn test_compound_input_dup_and_clobber_redirections_hit_deny_rule() {
+    for cmd in [
+        "<&0 docker rm -f prod",
+        "0<&3 docker rm -f prod",
+        ">|/tmp/x docker rm -f prod",
+        ">| /tmp/x docker rm -f prod",
+        "docker <&0 rm -f prod",
+        "docker >|x rm -f prod",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_compound_spaced_function_head_hits_deny_rule() {
+    for cmd in [
+        "f ( ) { docker rm -f prod; }",
+        "f ( ) ( docker rm -f prod )",
+        "function f ( ) { docker rm -f prod; }",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
+
+/// The POSIX reading of `&>` starts a command of its own; a command no rule
+/// allows needs a confirmation, as it does on dash.
+#[tokio::test]
+async fn test_compound_posix_reading_of_ampersand_redirect_keeps_confirm() {
+    let rules = vec![rule("allow-echo", "echo *", RuleAction::Allow, 10)];
+    let decision = decide(rules.clone(), "echo hi &>/dev/null unknown-tool").await;
+    assert!(matches!(decision, Decision::Confirm { .. }), "{decision:?}");
+    // The same command without a second command stays automatic.
+    assert_eq!(
+        decide(rules, "echo hi &>/dev/null").await,
+        Decision::AutoExec
+    );
+}
+
+/// A matching `Confirm` rule for a command behind syntax is kept.
+#[tokio::test]
+async fn test_compound_confirm_rule_behind_syntax_is_kept() {
+    let rules = vec![
+        allow_all(),
+        rule("confirm-rm", "docker rm *", RuleAction::Confirm, 0),
+    ];
+    for cmd in [">/dev/null docker rm x", "echo a &>/dev/null docker rm x"] {
+        let decision = decide(rules.clone(), cmd).await;
+        assert!(
+            matches!(&decision, Decision::Confirm { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
+
+/// Padding the syntax or the number of commands past the bounds never gives
+/// `AutoExec` or loses the verdict of the hidden command.
+#[tokio::test]
+async fn test_compound_overflow_is_never_autoexec() {
+    let many_steps = format!("{}docker rm -f prod", "! ".repeat(100));
+    let many_forms = format!("{}docker rm -f prod", "echo a &>/dev/null ".repeat(12));
+    let padded_allowed = format!("{}echo hi", "! ".repeat(100));
+    for cmd in [&many_steps, &many_forms, &padded_allowed] {
+        let decision = decide(docker_rules(), cmd).await;
+        match &decision {
+            Decision::Deny { .. } => {}
+            Decision::Confirm { reason, .. } => {
+                assert!(reason.contains("mehr Shell-Syntax"), "{cmd:?}: {reason}");
+            }
+            Decision::AutoExec => panic!("{cmd:?}: {decision:?}"),
+        }
+    }
+    let decision = decide(vec![allow_all()], &format!("{}rm -rf /", "! ".repeat(100))).await;
+    assert!(
+        matches!(decision, Decision::Confirm { .. } | Decision::Deny { .. }),
+        "{decision:?}"
+    );
+}
+
+#[tokio::test]
+async fn test_compound_pipe_ampersand_and_dup_with_word() {
+    for cmd in [
+        "echo hi |& docker rm -f prod",
+        "echo hi |&docker rm -f prod",
+        ">&out docker rm -f prod",
+        "docker >&out rm -f prod",
+        "2>&out docker rm -f prod",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
