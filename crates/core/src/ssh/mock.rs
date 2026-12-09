@@ -107,8 +107,9 @@ impl Inner {
         match change {
             // A different file at the path: the old inode keeps its content
             // for whoever has it open. Permissions stay as they were; the
-            // owner is never reported by this mock, so size, mtime, mode and
-            // owner all match unless `keep_mtime` is false.
+            // owner is never reported by this mock. The size matches only if
+            // the new content has the old length, and the mtime only if
+            // `keep_mtime` is true.
             Change::NewFile { keep_mtime } => {
                 let modified = if keep_mtime {
                     old.modified
@@ -260,7 +261,8 @@ impl MockSftpSession {
 
     /// Like [`Self::with_replacement_after_reads`], but the modification time
     /// stays as it was (also when the server reports none); mode and owner
-    /// are the old ones too, so only the content can reveal the change.
+    /// are the old ones too. With content of the old length, only the content
+    /// can reveal the change.
     pub fn with_same_mtime_replacement_after_reads(
         self,
         path: impl Into<String>,
@@ -277,8 +279,9 @@ impl MockSftpSession {
     }
 
     /// Issue #1790: after `n` `read_range` calls on `path` its content
-    /// changes in place to `content` while size, modification time, mode and
-    /// owner stay (a same-size rewrite within the same second). Open read
+    /// changes in place to `content`; modification time, mode and owner stay,
+    /// and so does the size if `content` has the old length (a same-size
+    /// rewrite within the same second). Open read
     /// handles see the change.
     pub fn with_in_place_change_after_reads(
         self,

@@ -130,18 +130,22 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    mit dem der kopierten Bytes. Weicht er ab, hat sich die Datei während des
    Kopierens geändert (ersetzt oder an Ort und Stelle umgeschrieben, auch bei
    gleicher Größe, Änderungszeit, Rechten und Eigentümer, und auch wenn der
-   Server keine Änderungszeit meldet); scheitert das erneute Lesen, ändert sich
-   Größe oder Änderungszeit oder lässt sich der Zustand der Datei vor oder nach
-   dem Kopieren nicht abfragen, scheitert die Aktion ebenso: Es wird nicht
-   geschrieben, eine angefangene Sicherungskopie wird entfernt, und die
-   Fehlermeldung im Chat nennt die Ursache (Datei beim Sichern geändert), nie
-   Dateiinhalt. Kann die Sitzung die Datei während des Kopierens geöffnet
-   halten, stammen alle Stücke aus genau dieser einen Datei. Nicht erkannt wird
-   eine Änderung, die nach dem erneuten Lesen und vor dem Schreiben geschieht
-   (ein kleines Zeitfenster). Das erneute Lesen verdoppelt die Lesezeit des
-   Backups.
-   Dieser Fehler zeigt eine allgemeine Meldung, nicht die Größen-Meldung
-   oben.
+   Server keine Änderungszeit meldet). Nach dem erneuten Lesen prüft die App
+   noch einmal Größe und Änderungszeit der Datei (mit offener Datei außerdem
+   Rechte und Eigentümer), sodass auch eine Änderung an einem schon erneut
+   gelesenen Teil erkannt wird. In allen diesen Fällen scheitert die Aktion:
+   Es wird nicht geschrieben, eine angefangene Sicherungskopie wird entfernt.
+   Die Meldung „Datei beim Sichern geändert“ erscheint bei abweichendem
+   SHA-256 und bei geänderter Größe, Änderungszeit, Rechten oder Eigentümer
+   nach dem Kopieren; ist die Datei beim erneuten Lesen größer als gemeldet,
+   erscheint die Größen-Meldung oben; scheitert das erneute Lesen oder eine
+   Abfrage des Dateizustands, zeigt der Chat den jeweiligen Lesefehler (ein
+   Rechtefehler dabei startet weiterhin den Sudo-Rückfall). Keine Meldung
+   enthält Dateiinhalt. Kann die Sitzung die Datei während des Kopierens
+   geöffnet halten, stammen alle Stücke aus genau dieser einen Datei. Nicht
+   erkannt wird eine Änderung nach der letzten Prüfung und vor dem Schreiben
+   (ein kleines Zeitfenster). Das erneute Lesen verdoppelt die
+   Lesezeit des Backups.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 

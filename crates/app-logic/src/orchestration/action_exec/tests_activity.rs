@@ -1801,8 +1801,22 @@ async fn test_backup_fails_when_the_reread_fails() {
         .with_file(path, vec![1u8; 300 * 1024])
         .with_read_handles()
         .with_read_failure_after(path, 0);
-    run_confirmed_write(&sftp, path).await;
+    let emitter = run_confirmed_write(&sftp, path).await;
     assert_failed_backup_left_nothing(&sftp);
+    // The read error is reported as it is: not as "changed while backed up",
+    // and without any file content.
+    let errors: Vec<serde_json::Value> = emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(name, _)| name == crate::event_names::CHAT_ERROR)
+        .map(|(_, payload)| payload.clone())
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let message = errors[0]["message"].as_str().unwrap();
+    assert!(!message.contains("changed while"), "{message}");
+    assert!(!message.contains("\u{1}\u{1}"), "{message}");
 }
 
 /// Runs one confirmed sudo-fallback write whose privileged `cp` ends with
