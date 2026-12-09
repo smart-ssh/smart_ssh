@@ -156,12 +156,20 @@ ihn belegt), gilt:
   nächste Start das Token noch einmal, bevor der Server eine Verbindung
   annimmt, und die Einstellungen zeigen Token, Beispielkonfiguration und
   „Konfiguration kopieren" nur, solange der Server läuft (sonst den Hinweis,
-  dass beides erscheint, sobald er läuft). Der Verdacht steht auch in den
-  Einstellungen (`mcpServerTokenSuspect`), damit ein Neustart der App ihn
-  nicht vergisst: Der erste Start danach erneuert das Token ebenso.
-- Ist die Einstellungsdatei nicht lesbar, fehlt, ist leer oder enthält nur
-  Leerraum, gilt das Token ebenfalls als möglicherweise abgefangen: Der
-  nächste Start erneuert es einmal, bevor der Server eine Verbindung annimmt.
+  dass beides erscheint, sobald er läuft).
+- Ein Token gilt nur als unbedenklich, solange eine positive Markierung dafür
+  bürgt: Nach jedem erfolgreichen Start speichert die App in den Einstellungen
+  (`mcpServerTokenClean`) einen Schlüsselwert (Hash), der an genau dieses
+  Token gebunden ist, nie das Token selbst. Vor jedem Bindeversuch wird die
+  Markierung entfernt (gelingt das nicht, startet der Server nicht). Fehlt
+  die Markierung oder gehört sie zu einem anderen Token – weil die
+  Einstellungsdatei fehlt, leer, nicht lesbar oder zurückgesetzt ist, mit
+  einer anderen Installation geteilt wird oder der Start zuvor scheiterte –,
+  erneuert der Start das Token einmal, bevor der Server eine Verbindung
+  annimmt. Bestehende Installationen erneuern ihr Token deshalb beim ersten
+  Start nach dem Update einmal; die MCP-Clients brauchen dann das neue Token.
+  Erneuert der Nutzer das Token („Neu generieren") bei laufendem Server,
+  gilt das neue Token sofort als unbedenklich.
 - Schlägt eine Erneuerung fehl (Secret-Speicher schreibt nicht), startet
   der Server nicht mit dem alten Token: Der nächste Start versucht die
   Erneuerung erneut und bleibt aus, wenn sie wieder scheitert; die Warnung

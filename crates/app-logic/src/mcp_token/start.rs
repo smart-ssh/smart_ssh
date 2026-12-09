@@ -4,16 +4,17 @@
 //!
 //! Why renew: MCP clients are configured with the fixed endpoint and the
 //! token. If something else holds the port, the clients send their token
-//! there. A new token makes that copy worthless. Until a start succeeds the
-//! token counts as possibly taken: a token entered in a client meanwhile
-//! could have gone to the other program too, so the next start renews it
-//! again before the server accepts a connection. The suspicion is kept in
-//! the settings ([`SuspectFlag`]), so a restart of the app in between does
-//! not start with that token either.
+//! there. A new token makes that copy worthless. A token counts as safe only
+//! while a positive marker vouches for it ([`CleanMarker`]): the marker is
+//! written after a successful start and removed before every bind. A start
+//! whose marker is missing, unreadable or for another token renews the token
+//! before the server accepts a connection, so a lost or reset settings file
+//! can never make a possibly captured token look clean (fail closed).
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use secrecy::ExposeSecret;
 use ssh_manager_core::profiles::CredentialStore;
 use ssh_manager_core::sync::lock_tolerating_poison;
 
@@ -28,23 +29,45 @@ pub struct TokenSource<'a> {
     pub credentials: &'a (dyn CredentialStore + Send + Sync),
     pub legacy: &'a (dyn LegacyMcpTokenFile + Sync),
     pub generate: &'a (dyn Fn() -> String + Sync),
-    pub suspect: &'a (dyn SuspectFlag + Sync),
+    pub marker: &'a (dyn CleanMarker + Sync),
 }
 
-/// Spec 0028, §8a: the stored "token possibly taken" flag, so that it
-/// outlives a restart of the app.
-pub trait SuspectFlag {
-    /// The stored flag; `true` when it cannot be read.
-    fn load(&self) -> bool;
-    fn store(&self, suspect: bool) -> crate::error::CommandResult<()>;
+/// Spec 0028, §8a: the stored proof that the current token was served by a
+/// successful start and has not been exposed to a failed one since.
+pub trait CleanMarker {
+    /// The stored marker; `None` when missing or unreadable.
+    fn load(&self) -> Option<String>;
+    /// Stores the marker, or removes it for `None`.
+    fn store(&self, marker: Option<&str>) -> crate::error::CommandResult<()>;
 }
 
-/// Starts the server unless one runs. On a bind failure the token is
-/// renewed (database and live value), counts as possibly taken, and the
-/// failure is stored in `mcp.start_failure` and returned. The suspicion is
-/// stored before binding; the server does not start when that fails. A start
-/// after a failure renews the token first and does not start when that
-/// fails. A successful start clears the failure and the suspicion.
+/// The marker for `token`: a domain-separated SHA-256 of it, so the stored
+/// value never reveals the token and is bound to exactly this token.
+fn marker_for(token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"smart-ssh/mcp-token-clean/v1\0");
+    hasher.update(token.as_bytes());
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Marks `token` as clean: it is served by a running server that holds the
+/// port. Also used when the user renews the token while the server runs.
+pub fn mark_clean(marker: &dyn CleanMarker, token: &str) -> crate::error::CommandResult<()> {
+    marker.store(Some(&marker_for(token)))
+}
+
+/// Starts the server unless one runs. A start whose marker does not match
+/// the token renews it first and does not start when that fails. The marker
+/// is removed before binding (the server does not start when that fails), so
+/// a failed bind leaves no marker for a token that may have been captured.
+/// On a bind failure the token is renewed (database and live value) and the
+/// failure is stored in `mcp.start_failure` and returned. A successful start
+/// clears the failure and stores the marker for the token it serves.
 pub async fn start_server(
     mcp: &McpState,
     config: mcp_server::McpServerConfig,
@@ -55,15 +78,13 @@ pub async fn start_server(
     if runtime.is_some() {
         return Ok(());
     }
-    if tokens.suspect.load() {
-        mcp.token_suspect.store(true, Ordering::SeqCst);
-    }
-    // From here on a bind may hand the token to another program, so the
-    // suspicion is stored before anything binds (fail closed): when it
-    // cannot be stored, nothing binds. The in-memory flag keeps the next
-    // start renewing the token until a start succeeds.
-    let was_suspect = mcp.token_suspect.swap(true, Ordering::SeqCst);
-    if was_suspect && !renew(mcp, tokens) {
+    let vouched = tokens.marker.load() == Some(marker_for(mcp.token.get().expose_secret()));
+    let must_renew = !vouched || mcp.token_suspect.load(Ordering::SeqCst);
+    // From here on a bind may hand the token to another program; the
+    // in-memory flag keeps the next start in this session renewing it until
+    // a start succeeds.
+    mcp.token_suspect.store(true, Ordering::SeqCst);
+    if must_renew && !renew(mcp, tokens) {
         return Err(record(
             mcp,
             McpStartFailure {
@@ -72,12 +93,12 @@ pub async fn start_server(
             },
         ));
     }
-    if !store_suspicion(tokens) {
+    if !remove_marker(tokens) {
         return Err(record(
             mcp,
             McpStartFailure {
                 port_in_use: false,
-                token_renewed: was_suspect,
+                token_renewed: must_renew,
             },
         ));
     }
@@ -85,7 +106,7 @@ pub async fn start_server(
         Ok(handle) => {
             tracing::info!(origin = "mcp", addr = %handle.local_addr, "mcp server started");
             *runtime = Some(handle);
-            clear_suspicion(mcp, tokens);
+            mark_started(mcp, tokens);
             *lock_tolerating_poison(&mcp.start_failure) = None;
             Ok(())
         }
@@ -122,30 +143,31 @@ fn renew(mcp: &McpState, tokens: &TokenSource<'_>) -> bool {
     }
 }
 
-/// Stores the suspicion; `false` when that failed (the server must not bind).
-fn store_suspicion(tokens: &TokenSource<'_>) -> bool {
-    match tokens.suspect.store(true) {
+/// Removes the marker; `false` when that failed (the server must not bind).
+fn remove_marker(tokens: &TokenSource<'_>) -> bool {
+    match tokens.marker.store(None) {
         Ok(()) => true,
         Err(err) => {
             tracing::warn!(
                 origin = "mcp",
                 code = err.code.unwrap_or("none"),
-                "mcp token suspicion not stored; the server does not start"
+                "mcp token marker not removed; the server does not start"
             );
             false
         }
     }
 }
 
-/// Clears the suspicion after a successful start. A failed clear leaves the
-/// flags set: the next start renews the token once more, which is safe.
-fn clear_suspicion(mcp: &McpState, tokens: &TokenSource<'_>) {
-    match tokens.suspect.store(false) {
+/// Stores the marker for the served token after a successful start. A failed
+/// write leaves the in-memory flag set and the marker missing: the next start
+/// renews the token once more, which is safe.
+fn mark_started(mcp: &McpState, tokens: &TokenSource<'_>) {
+    match mark_clean(tokens.marker, mcp.token.get().expose_secret()) {
         Ok(()) => mcp.token_suspect.store(false, Ordering::SeqCst),
         Err(err) => tracing::warn!(
             origin = "mcp",
             code = err.code.unwrap_or("none"),
-            "mcp token suspicion not cleared"
+            "mcp token marker not stored"
         ),
     }
 }

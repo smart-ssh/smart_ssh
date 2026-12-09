@@ -25,16 +25,28 @@ impl LegacyMcpTokenFile for NoLegacyFile {
     }
 }
 
-/// The stored suspicion flag (Spec 0028, §8a), in memory.
+/// The stored clean marker (Spec 0028, §8a), in memory.
 #[derive(Default)]
-struct StoredFlag(std::sync::atomic::AtomicBool);
+struct StoredMarker(std::sync::Mutex<Option<String>>);
 
-impl SuspectFlag for StoredFlag {
-    fn load(&self) -> bool {
-        self.0.load(std::sync::atomic::Ordering::SeqCst)
+impl StoredMarker {
+    /// A marker vouching for `token`, as a successful start leaves it.
+    fn vouching_for(token: &str) -> Self {
+        let marker = Self::default();
+        mark_clean(&marker, token).unwrap();
+        marker
     }
-    fn store(&self, suspect: bool) -> CommandResult<()> {
-        self.0.store(suspect, std::sync::atomic::Ordering::SeqCst);
+    fn vouches_for(&self, token: &str) -> bool {
+        self.load() == Some(marker_for(token))
+    }
+}
+
+impl CleanMarker for StoredMarker {
+    fn load(&self) -> Option<String> {
+        self.0.lock().unwrap().clone()
+    }
+    fn store(&self, marker: Option<&str>) -> CommandResult<()> {
+        *self.0.lock().unwrap() = marker.map(str::to_string);
         Ok(())
     }
 }
@@ -121,6 +133,25 @@ impl CredentialStore for FailingStore {
     }
 }
 
+fn mcp_with(token: &str) -> McpState {
+    McpState {
+        token: mcp_server::SharedToken::new(token),
+        ..McpState::default()
+    }
+}
+
+fn free_addr() -> SocketAddr {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+}
+
+async fn stop(mcp: &McpState) {
+    let handle = mcp.runtime.lock().await.take().unwrap();
+    handle.shutdown().await;
+}
+
 /// Spec 0028, §8a: a taken port is a failure with a renewed token (database
 /// and live value). The next start renews it again before it accepts
 /// anything: the server refuses the old token and the one that existed
@@ -130,17 +161,15 @@ async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again()
     let squatter = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = squatter.local_addr().unwrap();
     let credentials = InMemoryCredentialStore::default();
-    let mcp = McpState {
-        token: mcp_server::SharedToken::new("old-token"),
-        ..McpState::default()
-    };
+    let mcp = mcp_with("old-token");
     let generate = counting_generator();
-    let flag = StoredFlag::default();
+    // The old token was vouched for: only the failed bind makes it suspect.
+    let marker = StoredMarker::vouching_for("old-token");
     let tokens = TokenSource {
         credentials: &credentials,
         legacy: &NoLegacyFile,
         generate: &generate,
-        suspect: &flag,
+        marker: &marker,
     };
 
     let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
@@ -159,7 +188,7 @@ async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again()
         .get(&CredentialRef::new(MCP_SERVER_TOKEN_REF.to_string()))
         .unwrap();
     assert_eq!(stored.expose_secret(), "token-1");
-    assert!(flag.load(), "the suspicion is stored");
+    assert_eq!(marker.load(), None, "no marker vouches for a failed start");
 
     drop(squatter);
     start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
@@ -170,17 +199,15 @@ async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again()
     assert_eq!(status_with_token(addr, "old-token").await, 401);
     assert_eq!(status_with_token(addr, "token-1").await, 401);
     assert_ne!(status_with_token(addr, "token-2").await, 401);
-    assert!(!flag.load(), "the stored suspicion ends with the start");
+    assert!(marker.vouches_for("token-2"));
 
-    // The suspicion ends with the successful start: a restart keeps the token.
-    let handle = mcp.runtime.lock().await.take().unwrap();
-    handle.shutdown().await;
+    // The success vouches for the token: a restart keeps it.
+    stop(&mcp).await;
     start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
         .await
         .unwrap();
     assert_eq!(live_token(&mcp), "token-2");
-    let handle = mcp.runtime.lock().await.take().unwrap();
-    handle.shutdown().await;
+    stop(&mcp).await;
 }
 
 /// A secret store that cannot write keeps the old token, and the failure
@@ -191,16 +218,13 @@ async fn test_a_taken_port_renews_the_token_and_the_next_start_renews_it_again()
 async fn test_without_a_renewed_token_the_server_does_not_start() {
     let squatter = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = squatter.local_addr().unwrap();
-    let mcp = McpState {
-        token: mcp_server::SharedToken::new("old-token"),
-        ..McpState::default()
-    };
-    let flag = StoredFlag::default();
+    let mcp = mcp_with("old-token");
+    let marker = StoredMarker::vouching_for("old-token");
     let tokens = TokenSource {
         credentials: &FailingStore,
         legacy: &NoLegacyFile,
         generate: &|| "new-token".to_string(),
-        suspect: &flag,
+        marker: &marker,
     };
 
     let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
@@ -226,16 +250,13 @@ async fn test_without_a_renewed_token_the_server_does_not_start() {
         "nothing listens on the port"
     );
 
-    // A restart of the app (fresh state, same stored flag): the port is free,
-    // renewal still fails, so the old token is not served.
+    // A restart of the app (fresh state, same stored marker): the port is
+    // free, renewal still fails, so the old token is not served.
     assert!(
-        flag.load(),
-        "the stored suspicion survives the failed renewal"
+        !marker.vouches_for("old-token"),
+        "the marker was removed before the failed bind"
     );
-    let restarted = McpState {
-        token: mcp_server::SharedToken::new("old-token"),
-        ..McpState::default()
-    };
+    let restarted = mcp_with("old-token");
     start_server(&restarted, config(addr), Arc::new(NoBackend), &tokens)
         .await
         .unwrap_err();
@@ -243,47 +264,76 @@ async fn test_without_a_renewed_token_the_server_does_not_start() {
     assert!(TcpListener::bind(addr).is_ok(), "still nothing listens");
 }
 
-/// Spec 0028, §8a: after a restart of the app (a fresh `McpState`) the
-/// stored suspicion still holds, so the first start renews the token before
-/// the server accepts a connection.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn test_a_stored_suspicion_renews_the_token_after_a_restart() {
-    let addr = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+/// Runs one start with an existing token `old-token` and the given stored
+/// marker; returns the state and the marker afterwards, the server is stopped.
+async fn start_with_marker(marker: StoredMarker) -> (McpState, StoredMarker, SocketAddr) {
+    let addr = free_addr();
     let credentials = InMemoryCredentialStore::default();
     let generate = counting_generator();
-    let flag = StoredFlag(std::sync::atomic::AtomicBool::new(true));
+    let mcp = mcp_with("old-token");
     let tokens = TokenSource {
         credentials: &credentials,
         legacy: &NoLegacyFile,
         generate: &generate,
-        suspect: &flag,
+        marker: &marker,
     };
-    let mcp = McpState {
-        token: mcp_server::SharedToken::new("old-token"),
-        ..McpState::default()
-    };
-
     start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
         .await
         .unwrap();
-    assert_eq!(live_token(&mcp), "token-1");
-    assert_eq!(status_with_token(addr, "old-token").await, 401);
-    assert!(!flag.load());
-    let handle = mcp.runtime.lock().await.take().unwrap();
-    handle.shutdown().await;
+    (mcp, marker, addr)
 }
 
-/// A stored flag whose writes fail.
-struct FailingFlag(std::sync::atomic::AtomicBool);
+/// Spec 0028, §8a, counter-proof: with no marker at all (settings file lost
+/// or reset) the existing token is renewed before the server accepts a
+/// connection. Serving `old-token` here is the bug this decision closes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_missing_marker_renews_the_token_before_binding() {
+    let (mcp, marker, addr) = start_with_marker(StoredMarker::default()).await;
+    assert_eq!(live_token(&mcp), "token-1");
+    assert_eq!(status_with_token(addr, "old-token").await, 401);
+    assert_ne!(status_with_token(addr, "token-1").await, 401);
+    assert!(marker.vouches_for("token-1"), "marker updated after start");
+    stop(&mcp).await;
+}
 
-impl SuspectFlag for FailingFlag {
-    fn load(&self) -> bool {
-        self.0.load(std::sync::atomic::Ordering::SeqCst)
+/// A marker for another token (e.g. a settings file shared with another
+/// installation) does not vouch for this one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_marker_for_another_token_renews_the_token() {
+    let (mcp, marker, addr) = start_with_marker(StoredMarker::vouching_for("other-token")).await;
+    assert_eq!(live_token(&mcp), "token-1");
+    assert_eq!(status_with_token(addr, "old-token").await, 401);
+    assert!(marker.vouches_for("token-1"));
+    assert!(!marker.vouches_for("other-token"));
+    stop(&mcp).await;
+}
+
+/// A marker for the current token lets the start keep it, and the marker
+/// stays for it afterwards. The stored value is not the token itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_matching_marker_keeps_the_token() {
+    let (mcp, marker, addr) = start_with_marker(StoredMarker::vouching_for("old-token")).await;
+    assert_eq!(live_token(&mcp), "old-token");
+    assert_ne!(status_with_token(addr, "old-token").await, 401);
+    assert!(marker.vouches_for("old-token"));
+    assert!(!marker.load().unwrap().contains("old-token"));
+    stop(&mcp).await;
+}
+
+/// A marker that cannot be stored.
+struct FailingMarker {
+    stored: Option<String>,
+    fail_removal: bool,
+}
+
+impl CleanMarker for FailingMarker {
+    fn load(&self) -> Option<String> {
+        self.stored.clone()
     }
-    fn store(&self, _: bool) -> CommandResult<()> {
+    fn store(&self, marker: Option<&str>) -> CommandResult<()> {
+        if marker.is_none() && !self.fail_removal {
+            return Ok(());
+        }
         Err(crate::error::CommandError::with_code(
             "no",
             "SETTINGS_STORE_FAILED",
@@ -291,73 +341,83 @@ impl SuspectFlag for FailingFlag {
     }
 }
 
-/// Spec 0028, §8a (fail closed): when the suspicion cannot be stored, the
-/// server does not bind, and the next start (in memory) renews the token.
+/// Fail closed: when the marker cannot be removed before the bind, the server
+/// does not bind.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn test_the_server_does_not_bind_when_the_suspicion_cannot_be_stored() {
-    let addr = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+async fn test_the_server_does_not_bind_when_the_marker_cannot_be_removed() {
+    let addr = free_addr();
     let credentials = InMemoryCredentialStore::default();
     let generate = counting_generator();
-    let flag = FailingFlag(Default::default());
+    let marker = FailingMarker {
+        stored: Some(marker_for("old-token")),
+        fail_removal: true,
+    };
     let tokens = TokenSource {
         credentials: &credentials,
         legacy: &NoLegacyFile,
         generate: &generate,
-        suspect: &flag,
+        marker: &marker,
     };
-    let mcp = McpState {
-        token: mcp_server::SharedToken::new("old-token"),
-        ..McpState::default()
-    };
+    let mcp = mcp_with("old-token");
     let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
         .await
         .unwrap_err();
     assert!(!failure.port_in_use);
     assert!(mcp.runtime.lock().await.is_none());
     assert!(TcpListener::bind(addr).is_ok(), "nothing listens");
-    assert!(mcp.token_suspect.load(std::sync::atomic::Ordering::SeqCst));
-    // The retry renews the token before it would bind (and still does not).
-    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap_err();
-    assert_eq!(live_token(&mcp), "token-1");
-    assert!(TcpListener::bind(addr).is_ok());
 }
 
-/// A stored flag that stays set after a failed bind survives the restart
-/// even when renewing the token fails too.
+/// When the marker cannot be written after a successful start, the server
+/// runs, but the next start renews the token (in memory and, with the marker
+/// missing, after a restart as well).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn test_a_failed_bind_with_failed_renewal_keeps_the_stored_suspicion() {
-    let blocker = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = blocker.local_addr().unwrap();
+async fn test_a_marker_that_cannot_be_stored_renews_the_token_at_the_next_start() {
+    let addr = free_addr();
+    let credentials = InMemoryCredentialStore::default();
     let generate = counting_generator();
-    let flag = StoredFlag::default();
+    let marker = FailingMarker {
+        stored: None,
+        fail_removal: false,
+    };
+    let tokens = TokenSource {
+        credentials: &credentials,
+        legacy: &NoLegacyFile,
+        generate: &generate,
+        marker: &marker,
+    };
+    let mcp = mcp_with("old-token");
+    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
+        .await
+        .unwrap();
+    assert_eq!(live_token(&mcp), "token-1");
+    stop(&mcp).await;
+    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
+        .await
+        .unwrap();
+    assert_eq!(live_token(&mcp), "token-2");
+    stop(&mcp).await;
+}
+
+/// Renewal failing with a missing marker: nothing binds and the old token is
+/// not served, also after a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_missing_marker_with_failing_renewal_does_not_start() {
+    let addr = free_addr();
+    let marker = StoredMarker::default();
     let tokens = TokenSource {
         credentials: &FailingStore,
         legacy: &NoLegacyFile,
-        generate: &generate,
-        suspect: &flag,
+        generate: &|| "new-token".to_string(),
+        marker: &marker,
     };
-    let mcp = McpState {
-        token: mcp_server::SharedToken::new("old-token"),
-        ..McpState::default()
-    };
-    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap_err();
-    assert!(flag.load(), "suspicion stored before the bind");
-    drop(blocker);
-    // Restart: fresh state; renewal still fails, so nothing binds.
-    let restarted = McpState {
-        token: mcp_server::SharedToken::new("old-token"),
-        ..McpState::default()
-    };
-    start_server(&restarted, config(addr), Arc::new(NoBackend), &tokens)
-        .await
-        .unwrap_err();
-    assert!(restarted.runtime.lock().await.is_none());
-    assert!(TcpListener::bind(addr).is_ok());
+    for _ in 0..2 {
+        let mcp = mcp_with("old-token");
+        let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
+            .await
+            .unwrap_err();
+        assert!(!failure.token_renewed);
+        assert!(mcp.runtime.lock().await.is_none());
+        assert!(TcpListener::bind(addr).is_ok(), "nothing listens");
+    }
+    assert_eq!(marker.load(), None);
 }
