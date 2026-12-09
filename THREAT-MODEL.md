@@ -121,8 +121,11 @@ the proposed command or path text as is**, without redaction
   confirmation. Hosts whose PAM module asks with its own prompt, that print
   to stdout before the prompt, or whose sudo does not keep the credentials
   between the two calls do not get the password and the command fails. The
-  interactive terminal never gets the password. The two file-browser callers (recursive command, file-write fallback)
-  are not chat commands and are bound to the elevated channel's target user. The
+  interactive terminal never gets the password. The two file-browser callers (the elevated `sftp-server` start and the
+  recursive command) are not chat commands and are bound to the elevated
+  channel's target user. The file-write fallback belongs to the AI's and MCP's
+  file-write action and runs as sudo's default target user on the session's
+  own connection. The
   command text that reaches the result, log and AI context contains the
   rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
