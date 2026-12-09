@@ -28,44 +28,50 @@ pub(crate) fn unquoted_word_forms(texts: &[String]) -> Vec<String> {
 /// and backslash escapes removed from every word, as the shell does before it
 /// passes the words to the program; the words are joined by single spaces
 /// (empty words are dropped). Only whitespace outside quotes separates words.
-/// A `$` expansion inside the text stays as it is (its value is unknown, the
-/// text is not treated as safer); an unterminated quote runs to the end.
-/// Escapes inside `$'…'` are not decoded: such text is already rated as not
-/// analysable ([`super::parser::opaque_encoding_reason`]).
+/// Escapes inside `$'…'` are decoded as bash does (`$'\x72m'` is `rm`). A `$`
+/// expansion inside the text stays as it is (its value is unknown, the text
+/// is not treated as safer); an unterminated quote runs to the end.
 pub(crate) fn unquote_all_words(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
+    let mut chars = text.chars().enumerate().peekable();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
-    let mut i = 0usize;
-    while i < chars.len() {
-        let c = chars[i];
+    while let Some((_, c)) = chars.next() {
         match c {
             '\'' => {
-                i += 1;
-                while i < chars.len() && chars[i] != '\'' {
-                    word.push(chars[i]);
-                    i += 1;
+                while let Some((_, c)) = chars.next_if(|&(_, c)| c != '\'') {
+                    word.push(c);
                 }
+                chars.next();
             }
             '"' => {
-                i += 1;
-                while i < chars.len() && chars[i] != '"' {
-                    if chars[i] == '\\'
-                        && chars
-                            .get(i + 1)
-                            .is_some_and(|n| matches!(n, '$' | '`' | '"' | '\\'))
-                    {
-                        i += 1;
+                while let Some((_, c)) = chars.next_if(|&(_, c)| c != '"') {
+                    if c == '\\' {
+                        match chars.next_if(|&(_, n)| matches!(n, '$' | '`' | '"' | '\\')) {
+                            Some((_, escaped)) => word.push(escaped),
+                            None => word.push(c),
+                        }
+                    } else {
+                        word.push(c);
                     }
-                    word.push(chars[i]);
-                    i += 1;
                 }
+                chars.next();
             }
-            '$' if matches!(chars.get(i + 1), Some('\'' | '"')) => {}
+            '$' if chars.next_if(|&(_, n)| n == '\'').is_some() => {
+                while let Some((_, c)) = chars.next_if(|&(_, c)| c != '\'') {
+                    if c == '\\' {
+                        if super::prefix_words::ansi_c_escape(&mut chars, &mut word).is_none() {
+                            word.push('\\');
+                        }
+                    } else {
+                        word.push(c);
+                    }
+                }
+                chars.next();
+            }
+            '$' if chars.next_if(|&(_, n)| n == '"').is_some() => {}
             '\\' => {
-                if let Some(next) = chars.get(i + 1) {
-                    word.push(*next);
-                    i += 1;
+                if let Some((_, next)) = chars.next() {
+                    word.push(next);
                 }
             }
             c if c.is_ascii_whitespace() => {
@@ -75,7 +81,6 @@ pub(crate) fn unquote_all_words(text: &str) -> String {
             }
             c => word.push(c),
         }
-        i += 1;
     }
     if !word.is_empty() {
         words.push(word);

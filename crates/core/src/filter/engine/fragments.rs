@@ -199,15 +199,16 @@ fn take_stricter(trace: &mut EvaluationTrace, inner: EvaluationTrace) {
 fn matched_fragment_trace(fragment: &str, rules: &[Rule], index: usize) -> EvaluationTrace {
     let (_elevated, stripped) = parser::detect_elevation(fragment);
     let resolved = parser::resolve_effective_command_readings(fragment);
+    let forms = unquote::with_unquoted(fragment, &stripped, &resolved);
     let (decision, matched_rule, matched_rule_origin) =
-        evaluate_rules_explained(rules, fragment, &stripped, &resolved);
+        evaluate_rules_explained(rules, fragment, &stripped, &forms);
     EvaluationTrace {
         decision,
         matched_rule,
         matched_rule_origin,
         matched_hard_blacklist_entry: blacklist::matching_entry(fragment)
             .or_else(|| blacklist::matching_entry(&stripped))
-            .or_else(|| blacklist::first_matching_entry(&resolved)),
+            .or_else(|| blacklist::first_matching_entry(&forms)),
         sub_command_traces: Vec::new(),
         kind: TraceKind::Segment,
         segment_index: Some(index),

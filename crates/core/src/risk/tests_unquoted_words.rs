@@ -24,10 +24,24 @@ fn quoted_or_escaped_rm_options_rate_like_the_plain_option() {
 }
 
 #[test]
-fn separately_quoted_options_rate_like_the_plain_options() {
-    let plain = RuleBasedRiskClassifier.classify("rm -r -f /");
-    let rated = RuleBasedRiskClassifier.classify("rm '-r' \"-f\" /");
-    assert_eq!(rated.server_risk, plain.server_risk);
-    assert_eq!(rated.data_risk, plain.data_risk);
-    assert!(rated.server_risk > RiskLevel::None);
+fn every_quoted_rm_spelling_is_red_for_root_and_home() {
+    for target in ["/", "~"] {
+        let plain = RuleBasedRiskClassifier.classify(&format!("rm -rf {target}"));
+        assert_eq!(plain.server_risk, RiskLevel::Red, "{target}");
+        for cmd in [
+            "rm -r'f' T",
+            "rm -r\"f\" T",
+            "rm '-rf' T",
+            "rm \"-rf\" T",
+            "rm -\\rf T",
+            "rm -r\\f T",
+            "rm -$'r'f T",
+            "rm -$'\\x72'f T",
+        ] {
+            let cmd = cmd.replace('T', target);
+            let rated = RuleBasedRiskClassifier.classify(&cmd);
+            assert_eq!(rated.server_risk, plain.server_risk, "{cmd:?}");
+            assert_eq!(rated.data_risk, plain.data_risk, "{cmd:?}");
+        }
+    }
 }

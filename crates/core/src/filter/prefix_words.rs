@@ -207,7 +207,7 @@ fn read_word(
 /// Decodes the escape after a backslash in `$'…'` as bash does (`\x44`,
 /// `\104`, `\u0044`, `\n`, `\cA`, …) into `text`. `None` at the end of the
 /// input.
-fn ansi_c_escape(
+pub(super) fn ansi_c_escape(
     chars: &mut Peekable<impl Iterator<Item = (usize, char)>>,
     text: &mut String,
 ) -> Option<()> {

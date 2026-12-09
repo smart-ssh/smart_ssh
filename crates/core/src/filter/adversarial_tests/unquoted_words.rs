@@ -127,3 +127,84 @@ async fn quoted_arguments_do_not_widen_allow_rules() {
     let decision = eng.evaluate("ls -'l'", &ctx()).await;
     assert!(!matches!(decision, Decision::AutoExec), "{decision:?}");
 }
+
+#[test]
+fn unquote_all_words_decodes_ansi_c_escapes() {
+    assert_eq!(unquote_all_words("rm -$'\\x72'f /"), "rm -rf /");
+    assert_eq!(
+        unquote_all_words("$'\\162\\x6d' -rf $'\\u002f'"),
+        "rm -rf /"
+    );
+    assert_eq!(unquote_all_words("a$'\\'b'c"), "a'bc");
+    assert_eq!(unquote_all_words("x $'\\q'"), "x \\q");
+}
+
+/// Spellings of `rm -rf /` with escapes decoded inside `$'…'`.
+const ANSI_C_RM: [&str; 4] = [
+    "rm -$'\\x72'f /",
+    "rm $'\\055rf' /",
+    "$'\\x72m' -rf /",
+    "rm -rf $'\\x2f'",
+];
+
+#[tokio::test]
+async fn ansi_c_escapes_are_matched_decoded_and_stay_confirm() {
+    let deny = engine(vec![
+        allow_all(),
+        rule("deny-rf", "rm -rf *", RuleAction::Deny, 0),
+    ]);
+    let open = engine(vec![allow_all()]);
+    for cmd in ANSI_C_RM {
+        let decision = deny.evaluate(cmd, &ctx()).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+        for target in ["/", "~"] {
+            let cmd = cmd
+                .replace("$'\\x2f'", target)
+                .replace(" /", &format!(" {target}"));
+            let trace = open.evaluate_explained(&cmd, &ctx()).await;
+            assert!(
+                trace.matched_hard_blacklist_entry.is_some(),
+                "{cmd:?} missed the blacklist"
+            );
+            assert!(
+                matches!(trace.decision, Decision::Confirm { .. }),
+                "{cmd:?}"
+            );
+        }
+    }
+    // Not analysable text keeps its Confirm floor without a matching rule.
+    let decision = open.evaluate("echo $'\\x68i'", &ctx()).await;
+    assert!(matches!(decision, Decision::Confirm { .. }), "{decision:?}");
+}
+
+#[tokio::test]
+async fn overlong_command_is_matched_without_quotes() {
+    let padding = "a".repeat(DEFAULT_MAX_COMMAND_LENGTH + 4);
+    let deny = engine(vec![
+        allow_all(),
+        rule("deny-rm", "docker rm *", RuleAction::Deny, 0),
+    ]);
+    let command = format!("echo {padding}; docker \"rm\" -f prod");
+    let decision = deny.evaluate(&command, &ctx()).await;
+    assert!(matches!(decision, Decision::Deny { .. }), "{decision:?}");
+    let open = engine(vec![allow_all()]);
+    let trace = open
+        .evaluate_explained(&format!("echo {padding}; rm -r'f' /"), &ctx())
+        .await;
+    assert!(trace.matched_hard_blacklist_entry.is_some(), "{trace:?}");
+}
+
+#[tokio::test]
+async fn unclear_command_is_matched_without_quotes() {
+    // A control character makes the command ambiguous. The reading with
+    // separators inside quotes kept in the word is matched too.
+    let deny = engine(vec![
+        allow_all(),
+        rule("deny-rf", "rm -rf;*", RuleAction::Deny, 0),
+    ]);
+    let decision = deny.evaluate("ls\u{7}; rm -r\"f;\" /", &ctx()).await;
+    assert!(matches!(decision, Decision::Deny { .. }), "{decision:?}");
+}

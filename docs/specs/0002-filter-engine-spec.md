@@ -137,10 +137,12 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Deny-/Bestätigungs-Regeln, die Hard-Blacklist und die Risikoeinstufung
    sehen jedes Wort des Kommandos auch in der Form, die die Shell an das
    Programm übergibt: einfache und doppelte Quotes, `$'…'` und
-   Backslash-Escapes sind entfernt, die Wörter durch je ein Leerzeichen
-   verbunden. `rm -r"f" /`, `find . -"delete"` und `systemctl "reboot"`
+   Backslash-Escapes sind entfernt (Escape-Folgen in `$'…'` sind wie in
+   bash dekodiert), die Wörter durch je ein Leerzeichen verbunden. `rm -r"f" /`, `find . -"delete"` und `systemctl "reboot"`
    treffen damit dieselben Regeln, Blacklist-Einträge und Risikomuster wie
-   die unquotierte Schreibweise. Das gilt zusätzlich zum Text, wie er
+   die unquotierte Schreibweise; ein Kommando mit Escape-Folgen in `$'…'`
+   bleibt zusätzlich „nicht sicher analysierbar“ und damit mindestens
+   Bestätigung. Das gilt zusätzlich zum Text, wie er
    geschrieben wurde, und nur für Deny/Confirm, Blacklist und Risiko, nie
    für eine Allow-Regel; ein Wort mit Expansion (`$x`) behält seinen Text.
    Die Anzeige im Bestätigungsdialog bleibt der Originaltext.

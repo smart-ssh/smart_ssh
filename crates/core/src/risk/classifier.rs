@@ -194,6 +194,16 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
     }
 }
 
+/// `forms` that do not end in whitespace, each with exactly one trailing
+/// space, so a pattern ending in `* ` also matches a trimmed command.
+fn trailing_space_forms(forms: &[String]) -> Vec<String> {
+    forms
+        .iter()
+        .filter(|form| !form.is_empty() && !form.ends_with(char::is_whitespace))
+        .map(|form| format!("{form} "))
+        .collect()
+}
+
 /// Rates `segments` plus `resolved` (their resolved forms) and the
 /// trailing-space forms of both, and the forms with every word unquoted,
 /// against both pattern lists into `acc`; returns the forms with quotes that
@@ -220,22 +230,17 @@ fn rate_segments(
     // Issue #1982: every word without quotes and escapes, as the shell passes
     // it to the program (`rm -r"f" /` runs `rm -rf /`), rated like the forms
     // with quotes but not returned: the callers read code out of the
-    // returned forms, and the unquoted text has no word boundaries to read it by.
-    let unquoted: Vec<String> = unquoted_word_forms(&segments)
-        .into_iter()
-        .flat_map(|form| [format!("{form} "), form])
-        .collect();
+    // returned forms, and the unquoted text has lost the quote boundaries
+    // they read it by.
+    let mut unquoted = unquoted_word_forms(&segments);
+    unquoted.extend(trailing_space_forms(&unquoted));
 
     // Trailing-space form (issue #374): `segment_command` trims every
     // segment, so `rm  ` inside a chain reaches the patterns as `rm`,
     // while the same text classified alone matches the `rm *` glob. Also
     // match each segment with exactly one trailing space so chaining can
     // never rate a command lower than the command on its own.
-    let padded: Vec<String> = segments
-        .iter()
-        .filter(|segment| !segment.is_empty() && !segment.ends_with(char::is_whitespace))
-        .map(|segment| format!("{segment} "))
-        .collect();
+    let padded = trailing_space_forms(&segments);
     segments.extend(padded);
 
     for segment in segments.iter().chain(&unquoted) {
