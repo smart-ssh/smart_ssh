@@ -258,26 +258,26 @@ Nicht-Ziele:
   Tag-Wert den Umzug scheitern (nie still verworfen), jeder andere ungültige
   Wert wird übersprungen (er gilt wie „nicht gesetzt"); das Backup lässt bei
   einem ungültigen gespeicherten Wert den ganzen Abschnitt weg statt nur
-  diesen Eintrag. Restrisiko: Wer die Datenbankdatei ersetzen kann, hat zwei
-  Wege (siehe THREAT-MODEL.md, Abschnitt 6): (a) eine verschlüsselte Kopie
-  beliebigen Alters einspielen (auch nur eine ältere Datenbankdatei neben der
-  aktuellen `-wal`); sie bringt die älteren Host-Keys,
-  Einstellungen und das MCP-Token zurück, und stammt sie aus der Zeit vor dem
-  Umzug, ist der Umzug wieder offen und die alten Dateien werden
-  übernommen; das erfordert eine ältere Kopie, aber nicht den Schlüssel.
-  (b) eine selbst angelegte Klartext-Datenbank einspielen, die eigene
+  diesen Eintrag. Restrisiko: Wer die Datenbankdatei oder die Dateien daneben
+  ersetzen kann, hat zwei Wege (siehe THREAT-MODEL.md, Abschnitt 6): (a) eine
+  verschlüsselte Kopie beliebigen Alters einspielen, auch eine teilweise,
+  etwa nur eine ältere Write-Ahead-Log-Datei (`-wal`) neben der aktuellen
+  Datenbankdatei. Eine solche Kopie setzt Umzugs-Vermerke zurück, deren
+  Checkpoint abgeschlossen war, sodass der Umzug aus den Klartext-Dateien
+  erneut läuft und diese übernommen werden; sie bringt außerdem ältere
+  Host-Keys, Einstellungen und das MCP-Token zurück. Das erfordert eine ältere
+  Kopie, aber nicht den Schlüssel; Schreibzugriff auf das Datenverzeichnis
+  genügt. (b) eine selbst angelegte Klartext-Datenbank einspielen, die eigene
   vertraute Host-Keys, Sicherheitseinstellungen und ein MCP-Token mitbringen
   kann, den Umzug offen lassen kann und eingeschleuste Werte gegen die
   Änderungen des Nutzers in Kraft halten kann; das erfordert weder eine
-  ältere Kopie noch den Schlüssel. Beide Wege erfordern Schreibzugriff auf die
+  ältere Kopie noch den Schlüssel, aber Schreibzugriff auf die
   Datenbankdatei. Jeder Umzugs-Vermerk wird beim Setzen in die Hauptdatei
-  übernommen (Checkpoint) und die Datenbank beim Beenden geschlossen; das
-  Entfernen einer übrig gebliebenen `-wal` ohne Schlüssel öffnet den Umzug
-  daher nicht wieder. Offen bleibt, dass noch nicht übernommene Änderungen
-  bei einem abgebrochenen Prozess so zurückgesetzt werden können; das gilt
-  auch für einen Vermerk, dessen Checkpoint nicht abgeschlossen wurde (Abbruch
-  unmittelbar nach dem Setzen, oder ein anderer Prozess hält die Datenbank
-  offen).
+  übernommen (Checkpoint) und die Datenbank beim Beenden geschlossen. Offen
+  bleibt, dass noch nicht übernommene Änderungen, auch ein Vermerk, dessen
+  Checkpoint nicht abgeschlossen wurde (auch bei normalem Beenden), durch
+  Entfernen der `-wal` zurückgesetzt werden können; der Umzug läuft dann
+  erneut aus den Klartext-Dateien.
 
 ### Etappe 3 — Master-Passwort
 
