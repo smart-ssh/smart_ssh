@@ -467,6 +467,34 @@ mod local_server_tests {
         assert_eq!(filtered[1].name, "beta");
     }
 
+    /// Issue #1719 (Spec 0101, A12.1): while the settings move is pending the
+    /// stored tags are unreadable; the list still shows the local entry (without
+    /// tags) and the remote servers instead of failing as a whole.
+    #[test]
+    fn test_list_servers_shows_the_local_entry_without_tags_when_they_are_unreadable() {
+        let _guard = crate::first_run_notice::test_support::lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        let profile_store = InMemoryProfileStore::new().with_server(dummy_server("alpha", None));
+        let credential_store = InMemoryCredentialStore::new();
+        let db = crate::security_settings::store(&handle).unwrap();
+        tauri::async_runtime::block_on(db.reset_settings_move()).unwrap();
+        assert!(crate::local_server::synthetic_server(&handle).is_err());
+
+        let all = tauri::async_runtime::block_on(list_servers_impl(
+            &handle,
+            &profile_store,
+            &credential_store,
+            None,
+        ))
+        .unwrap();
+
+        assert_eq!(all.len(), 2);
+        assert!(all[0].is_local);
+        assert!(all[0].tags.is_empty());
+        assert_eq!(all[1].name, "alpha");
+    }
+
     /// Spec 0058, Teil 2 (spec-reviewer-Fund, Review des Politur-Pakets):
     /// direkt gegen die tatsächliche `is_local`-Verzweigung getestet — der
     /// vorherige Test dafür saß in `orchestration::suggest_note_shrink_on_

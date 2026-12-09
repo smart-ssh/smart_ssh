@@ -5,14 +5,11 @@ use std::path::Path;
 
 use super::{cannot_start_title, sanitize_path_for_display, DialogText, Language};
 
-/// Nicht einer der vier in Spec 0059 namentlich benannten Fälle, aber auf
-/// demselben kritischen Pfad und derselben Fehlerklasse wie Fall 4
-/// (Datenverzeichnis-Zugriffsproblem) — `DatabaseHostKeyStore::load` teilt
-/// sich dasselbe Datenverzeichnis wie die SQLite-Datenbank (s.
-/// `app_shell::run`) und hatte vor diesem Schritt ein eigenes, unbehandeltes
-/// `.expect(...)`. Mit demselben Mechanismus geschlossen, statt eines
-/// bekannten, dokumentierten Panics direkt neben den vier behobenen
-/// Fällen.
+/// Text für eine alte `host_keys.json`, die sich für den einmaligen Umzug in
+/// die Datenbank (Spec 0101, A12.1) nicht lesen ließ. Nicht einer der vier in
+/// Spec 0059 namentlich benannten Fälle, aber auf demselben kritischen Pfad
+/// und derselben Fehlerklasse wie Fall 4 (Datenverzeichnis-Zugriffsproblem):
+/// Die Datei liegt im selben Datenverzeichnis wie die SQLite-Datenbank.
 ///
 /// Spec 0071, A11b/T11c: Die englische Fassung trägt die Sicherheitswarnung
 /// **ebenso ausdrücklich** wie die deutsche. Dieser Text steht auf einem

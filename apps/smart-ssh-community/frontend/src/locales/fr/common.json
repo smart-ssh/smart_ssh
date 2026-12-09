@@ -1573,8 +1573,8 @@
   "backup": {
     "title": "Sauvegarde chiffrée",
     "intro": "Enregistre toutes vos données Smart SSH dans un fichier chiffré et les restaure plus tard, par exemple sur un nouvel ordinateur.",
-    "included": "Inclus : serveurs, dossiers, étiquettes, règles de filtre, notes de serveur, fournisseurs d’IA, identifiants enregistrés (chiffrés) clés d’hôte approuvées et paramètres de sécurité.",
-    "excluded": "Non inclus : historique des conversations, relevés d’usage, réglages de l’appareil et fichiers de clés sur le disque.",
+    "included": "Inclus : serveurs, dossiers, étiquettes, règles de filtre, notes de serveur, fournisseurs d’IA, identifiants enregistrés (chiffrés), clés d’hôte approuvées et paramètres de sécurité.",
+    "excluded": "Non inclus : historique des conversations, relevés d’usage, autres réglages de l’appareil, jeton MCP et fichiers de clés sur le disque.",
     "restoreInfo": "La restauration remplace toutes les données de cet appareil. Vos données actuelles sont d’abord enregistrées et vos serveurs vont dans un dossier daté.",
     "export": "Exporter la sauvegarde…",
     "restore": "Restaurer depuis une sauvegarde…",

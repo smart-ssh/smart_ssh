@@ -202,8 +202,10 @@ pub enum ConnectFailureKind {
     /// falsche Tatsachenbehauptung an der Stelle, an der der Nutzer
     /// entscheiden muss, ob er die weggeschobenen Dateien noch braucht.
     MasterPasswordSetupFailedAfterRename,
-    /// Spec 0059 (ohne eigene Nummer) / Spec 0101 Etappe 3: Der
-    /// Host-Key-Speicher neben der Datenbank ließ sich nicht laden.
+    /// Spec 0059 (ohne eigene Nummer) / Spec 0101 Etappe 3, A12.1: Die alte
+    /// `host_keys.json` neben der Datenbank ließ sich für den einmaligen
+    /// Umzug in die Datenbank nicht lesen; nach dem Umzug wird sie nie mehr
+    /// gelesen.
     ///
     /// Eigener Fall, weil der Startablauf seit Etappe 3 auch aus einem
     /// Kommando heraus laufen kann (§2 Frage 3): Dort gibt es kein

@@ -1573,8 +1573,8 @@
   "backup": {
     "title": "Backup cifrato",
     "intro": "Salva tutti i tuoi dati di Smart SSH in un unico file cifrato e li ripristina in seguito, ad esempio su un nuovo computer.",
-    "included": "Inclusi: server, cartelle, tag, regole di filtro, note dei server, provider AI, credenziali salvate (cifrate) chiavi host attendibili e impostazioni di sicurezza.",
-    "excluded": "Non inclusi: cronologia chat, registri di utilizzo, impostazioni del dispositivo e file di chiavi su disco.",
+    "included": "Inclusi: server, cartelle, tag, regole di filtro, note dei server, provider AI, credenziali salvate (cifrate), chiavi host attendibili e impostazioni di sicurezza.",
+    "excluded": "Non inclusi: cronologia chat, registri di utilizzo, altre impostazioni del dispositivo, token MCP e file di chiavi su disco.",
     "restoreInfo": "Il ripristino sostituisce tutti i dati su questo dispositivo. I dati attuali vengono prima salvati e i tuoi server vanno in una cartella con data.",
     "export": "Esporta backup…",
     "restore": "Ripristina da backup…",

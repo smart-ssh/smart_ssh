@@ -3,8 +3,9 @@
 //! database, not in `settings.json`.
 //!
 //! This module defines which keys count as security keys
-//! ([`is_stored_security_setting`]; `app_shell::ui_preferences` uses it to bar
-//! them from the UI preferences) and moves what the [`LegacySettingsFile`]
+//! ([`is_stored_security_setting`] for the move out of `settings.json`,
+//! [`is_security_key`], which `app_shell::ui_preferences` uses to bar them
+//! from the UI preferences) and moves what the [`LegacySettingsFile`]
 //! hands over. Tauri-free so the order "write, read
 //! back, compare, mark, then remove" can be tested without a window.
 

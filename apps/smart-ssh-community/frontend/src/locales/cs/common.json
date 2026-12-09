@@ -1585,8 +1585,8 @@
   "backup": {
     "title": "Šifrovaná záloha",
     "intro": "Uloží všechna vaše data Smart SSH do jednoho šifrovaného souboru a později je obnoví, např. na novém počítači.",
-    "included": "Obsahuje: servery, složky, štítky, pravidla filtru, poznámky k serverům, poskytovatele AI, uložené přihlašovací údaje (šifrované) důvěryhodné klíče hostitelů a nastavení zabezpečení.",
-    "excluded": "Neobsahuje: historii chatu, záznamy o využití, nastavení zařízení a soubory klíčů na disku.",
+    "included": "Obsahuje: servery, složky, štítky, pravidla filtru, poznámky k serverům, poskytovatele AI, uložené přihlašovací údaje (šifrované), důvěryhodné klíče hostitelů a nastavení zabezpečení.",
+    "excluded": "Neobsahuje: historii chatu, záznamy o využití, ostatní nastavení zařízení, token MCP a soubory klíčů na disku.",
     "restoreInfo": "Obnovení nahradí všechna data v tomto zařízení. Aktuální data se nejprve uloží a vaše servery se přesunou do složky s datem.",
     "export": "Exportovat zálohu…",
     "restore": "Obnovit ze zálohy…",

@@ -233,8 +233,11 @@ Nicht-Ziele:
   `host_keys.json` nie mehr gelesen (nur einmal als Warnung ohne Werte
   gemeldet und entfernt). Ein Lesefehler der Datenbank ist ein Fehler, nie
   „keine Einstellung" oder „kein bekannter Host": Rote Befehle verlangen dann
-  Bestätigung, der Leerlauf-Timeout fällt auf den Standard, die Zweitmeinung
-  ist „nicht verfügbar", Tags und MCP-Einstellungen melden einen Fehler. Im
+  Bestätigung, der Leerlauf-Timeout nimmt den kürzesten Wert (5 Minuten), die
+  Zweitmeinung ist „nicht verfügbar", MCP-Einstellungen melden einen Fehler.
+  Sind die Tags des lokalen Pseudo-Servers nicht lesbar, zeigt die
+  Serverliste den lokalen Eintrag ohne Tags (die entfernten Server bleiben
+  sichtbar); Regeln, die von den Tags abhängen, scheitern weiterhin. Im
   Master-Passwort-Modus läuft der Umzug nach dem Entsperren. Solange der Umzug
   aussteht, gelten die sichersten Werte (rote Befehle verlangen Bestätigung,
   Zweitmeinung nicht verfügbar); eine nicht lesbare `settings.json` lässt ihn

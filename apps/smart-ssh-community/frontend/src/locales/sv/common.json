@@ -1561,8 +1561,8 @@
   "backup": {
     "title": "Krypterad säkerhetskopia",
     "intro": "Sparar alla dina Smart SSH-data i en krypterad fil och återställer dem senare, till exempel på en ny dator.",
-    "included": "Ingår: servrar, mappar, taggar, filterregler, serveranteckningar, AI-leverantörer, sparade inloggningsuppgifter (krypterade) betrodda värdnycklar och säkerhetsinställningar.",
-    "excluded": "Ingår inte: chatthistorik, användningsposter, enhetsinställningar och nyckelfiler på disken.",
+    "included": "Ingår: servrar, mappar, taggar, filterregler, serveranteckningar, AI-leverantörer, sparade inloggningsuppgifter (krypterade), betrodda värdnycklar och säkerhetsinställningar.",
+    "excluded": "Ingår inte: chatthistorik, användningsposter, övriga enhetsinställningar, MCP-token och nyckelfiler på disken.",
     "restoreInfo": "Återställning ersätter all data på den här enheten. Dina nuvarande data sparas först, och dina servrar flyttas till en daterad mapp.",
     "export": "Exportera säkerhetskopia…",
     "restore": "Återställ från säkerhetskopia…",

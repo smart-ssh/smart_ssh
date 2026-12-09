@@ -236,7 +236,8 @@ pub async fn server_scope_lookup(store: &dyn ProfileStore, server: &Server) -> (
 pub struct ScopeLookup {
     /// `None` only when the server is not stored (and not local).
     pub scope: Option<ServerScope>,
-    /// The profile store failed: the scope may lack groups or tags, so
+    /// The profile store failed or the tags of the local pseudo-server could
+    /// not be read: the scope may lack groups or tags, so
     /// secrets may be unknown to the redactor (issue #843).
     pub incomplete: bool,
 }

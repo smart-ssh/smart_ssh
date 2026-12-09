@@ -1561,8 +1561,8 @@
   "backup": {
     "title": "Versleutelde back-up",
     "intro": "Slaat al je Smart SSH-gegevens op in één versleuteld bestand en herstelt ze later, bijvoorbeeld op een nieuwe computer.",
-    "included": "Inbegrepen: servers, mappen, labels, filterregels, servernotities, AI-providers, opgeslagen inloggegevens (versleuteld) vertrouwde hostsleutels en beveiligingsinstellingen.",
-    "excluded": "Niet inbegrepen: chatgeschiedenis, gebruiksgegevens, apparaatinstellingen en sleutelbestanden op schijf.",
+    "included": "Inbegrepen: servers, mappen, labels, filterregels, servernotities, AI-providers, opgeslagen inloggegevens (versleuteld), vertrouwde hostsleutels en beveiligingsinstellingen.",
+    "excluded": "Niet inbegrepen: chatgeschiedenis, gebruiksgegevens, overige apparaatinstellingen, het MCP-token en sleutelbestanden op schijf.",
     "restoreInfo": "Herstellen vervangt alle gegevens op dit apparaat. Je huidige gegevens worden eerst opgeslagen en je servers gaan naar een map met datum.",
     "export": "Back-up exporteren…",
     "restore": "Herstellen uit back-up…",

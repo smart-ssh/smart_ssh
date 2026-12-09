@@ -1573,8 +1573,8 @@
   "backup": {
     "title": "Copie de rezervă criptată",
     "intro": "Salvează toate datele dvs. Smart SSH într-un singur fișier criptat și le restaurează ulterior, de exemplu pe un calculator nou.",
-    "included": "Incluse: servere, foldere, etichete, reguli de filtrare, notițe despre servere, furnizori AI, credențiale salvate (criptate) chei de gazdă de încredere și setări de securitate.",
-    "excluded": "Neincluse: istoricul conversațiilor, evidența utilizării, setările dispozitivului și fișierele de chei de pe disc.",
+    "included": "Incluse: servere, foldere, etichete, reguli de filtrare, notițe despre servere, furnizori AI, credențiale salvate (criptate), chei de gazdă de încredere și setări de securitate.",
+    "excluded": "Neincluse: istoricul conversațiilor, evidența utilizării, celelalte setări ale dispozitivului, tokenul MCP și fișierele de chei de pe disc.",
     "restoreInfo": "Restaurarea înlocuiește toate datele de pe acest dispozitiv. Datele curente se salvează mai întâi, iar serverele dvs. se mută într-un folder cu dată.",
     "export": "Exportă copia de rezervă…",
     "restore": "Restaurează din copie…",

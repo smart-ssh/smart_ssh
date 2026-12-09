@@ -170,8 +170,12 @@ fn is_enabled_setting<R: Runtime>(app: &AppHandle<R>) -> CommandResult<bool> {
 fn sync_live_state_from_store(app: &AppHandle, state: &AppState) -> CommandResult<()> {
     let token = load_or_init_token(app, state)?;
     state.mcp.token.set(token);
+    reload_allowed_servers(app, &state.mcp)
+}
+
+fn reload_allowed_servers<R: Runtime>(app: &AppHandle<R>, mcp: &McpState) -> CommandResult<()> {
     let allowed = load_allowed_servers(app)?;
-    *lock_tolerating_poison(&state.mcp.allowed_servers) = allowed;
+    *lock_tolerating_poison(&mcp.allowed_servers) = allowed;
     Ok(())
 }
 
@@ -317,37 +321,32 @@ pub async fn set_mcp_server_allowed_servers(
     build_dto(&app, &state).await
 }
 
-/// After a backup import replaced the stored security settings: the running
-/// server, the live allow list and the stored enabled flag follow them. The
-/// server is stopped first (a changed time limit or a now-disabled server must
-/// not keep serving) and the allow list starts empty, so a failed read leaves
-/// nothing allowed. Returns whether the server should run now.
-async fn apply_restored_settings<R: Runtime>(
-    app: &AppHandle<R>,
-    mcp: &McpState,
-) -> CommandResult<bool> {
-    stop_server_if_running(mcp).await;
-    lock_tolerating_poison(&mcp.allowed_servers).clear();
-    let allowed = load_allowed_servers(app)?;
-    *lock_tolerating_poison(&mcp.allowed_servers) = allowed;
-    is_enabled_setting(app)
-}
-
-/// Brings the MCP server in line with the settings a backup import restored
-/// (see [`apply_restored_settings`]). Errors are logged; the server then stays
-/// stopped.
-pub(crate) async fn reapply_after_restore(app: &AppHandle, state: &AppState) {
-    match apply_restored_settings(app, &state.mcp).await {
+/// Brings the running server and the live state in line with the stored
+/// settings: stops the server (a changed time limit or a now-disabled server
+/// must not keep serving), reloads the token and allow list, and starts the
+/// server again if the stored enabled flag says so. Used at app start and after
+/// a backup import replaced the stored security settings. The allow list is
+/// emptied first, so a failed read leaves nothing allowed. Errors are logged;
+/// the server then stays stopped.
+async fn apply_stored_settings(app: &AppHandle, state: &AppState) {
+    stop_server_if_running(&state.mcp).await;
+    lock_tolerating_poison(&state.mcp.allowed_servers).clear();
+    match sync_live_state_from_store(app, state).and(is_enabled_setting(app)) {
         Ok(true) => {
             if let Err(err) = start_server_if_not_running(app, state).await {
-                tracing::warn!(origin = "mcp", error = %err.message, "mcp restart after a backup import failed");
+                tracing::warn!(origin = "mcp", error = %err.message, "mcp start from the stored settings failed");
             }
         }
         Ok(false) => {}
         Err(err) => {
-            tracing::warn!(origin = "mcp", error = %err.message, "mcp settings read after a backup import failed");
+            tracing::warn!(origin = "mcp", error = %err.message, "mcp settings read failed");
         }
     }
+}
+
+/// After a backup import: the MCP server follows the restored settings.
+pub(crate) async fn reapply_after_restore(app: &AppHandle, state: &AppState) {
+    apply_stored_settings(app, state).await;
 }
 
 /// Beim App-Start aufgerufen (s. `lib.rs::run`s `.setup(...)`): startet den
@@ -361,17 +360,7 @@ pub async fn autostart_if_enabled(app: &AppHandle) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
-    match sync_live_state_from_store(app, &state).and(is_enabled_setting(app)) {
-        Ok(true) => {
-            if let Err(err) = start_server_if_not_running(app, &state).await {
-                tracing::warn!(origin = "mcp", error = %err.message, "mcp autostart failed");
-            }
-        }
-        Ok(false) => {}
-        Err(err) => {
-            tracing::warn!(origin = "mcp", error = %err.message, "mcp autostart settings read failed");
-        }
-    }
+    apply_stored_settings(app, &state).await;
 }
 
 #[cfg(test)]
@@ -400,10 +389,10 @@ mod tests {
     }
 
     /// Issue #1719: a backup import replaces the stored allow list and the
-    /// enabled flag; the live state follows (it must not keep serving a server
+    /// enabled flag; the live state follows (`apply_stored_settings` builds on this) (it must not keep serving a server
     /// the restored list no longer allows).
     #[test]
-    fn test_restored_settings_replace_the_live_allow_list_and_report_enabled() {
+    fn test_reloading_stored_settings_replaces_the_live_allow_list() {
         let app = test_app();
         let handle = app.handle();
         let mcp = McpState::default();
@@ -417,7 +406,8 @@ mod tests {
         ])
         .unwrap();
 
-        let run = tauri::async_runtime::block_on(apply_restored_settings(handle, &mcp)).unwrap();
+        reload_allowed_servers(handle, &mcp).unwrap();
+        let run = is_enabled_setting(handle).unwrap();
 
         assert!(run);
         assert_eq!(*mcp.allowed_servers.lock().unwrap(), HashSet::from([kept]));
@@ -427,7 +417,8 @@ mod tests {
             (ENABLED_KEY, serde_json::json!(false)),
         ])
         .unwrap();
-        let run = tauri::async_runtime::block_on(apply_restored_settings(handle, &mcp)).unwrap();
+        reload_allowed_servers(handle, &mcp).unwrap();
+        let run = is_enabled_setting(handle).unwrap();
 
         assert!(!run);
         assert!(mcp.allowed_servers.lock().unwrap().is_empty());
