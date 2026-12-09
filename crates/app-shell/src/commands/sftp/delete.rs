@@ -7,8 +7,10 @@ use super::server_side::{run_on_server, ServerRun};
 
 /// Issue #658: the row of a recursive delete/chmod. A ticker reads the
 /// operation's entry counters (monotonic, only ever increasing) and emits
-/// throttled progress; the row appears once the recursion found a folder, so
-/// a single file or a non-recursive chmod never gets one.
+/// throttled progress; the row appears once the recursion found a folder or,
+/// on the elevated channel, once the command on the server runs longer than
+/// one progress interval. A quick single-file delete and a non-recursive
+/// chmod never get one.
 pub(super) struct EntryRows<'a> {
     sink: Option<(&'a dyn EventEmitter, SessionId)>,
     kind: SftpTransferKind,
@@ -64,9 +66,9 @@ impl<'a> EntryRows<'a> {
 
     /// Spec 0054, part 3: runs `work`, one command on the server that
     /// reports what became of it. Once it takes longer than one
-    /// progress interval (a single file or a small tree never gets a row),
-    /// the row shows that it runs, without counts and without a cancel button
-    /// (a confirmed stop or a revocation still ends the command). When it
+    /// progress interval (a quick command never gets a row), the row shows
+    /// that it runs, without counts and without a cancel button (a confirmed
+    /// stop or a revocation still closes the command's channel). When it
     /// did not do the job (fallback or stop), the row stops saying so at
     /// once, not only with the first count.
     pub(super) async fn on_server(

@@ -110,7 +110,12 @@ the proposed command or path text as is**, without redaction
   password away, which is why every command that gets it needs
   confirmation. Hosts whose PAM module asks with its own prompt, that print
   to stdout before the prompt, or whose sudo does not keep the credentials
-  between the two calls do not get the password and the command fails. The
+  between the two calls do not get the password and the command fails. Two
+  file-browser callers use the same single-prompt form besides the AI and
+  terminal path: the elevated `sftp-server` start (Spec 0067) and the
+  recursive delete, chmod and chown command on the server (Spec 0054,
+  part 3); neither is a chat command, both are bound to the elevated
+  channel's target user. The
   command text that reaches the result, log and AI context contains the
   rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
@@ -651,18 +656,24 @@ Risks we know about and accept, with the reason.
   and unknown tools walk by path and would follow a replaced folder, so
   there, and for a root that is a link or missing, or a name that is not
   valid UTF-8, the checked per-step path runs. Remaining window per family:
-  `rm` and `chown` never follow a link below the root, only the root is
-  checked beforehand and replaced between that check and the start it is
-  handled as a link; GNU `chmod` from 9.5 follows no link, older versions
-  change each entry by name and follow a link in the last component (an
-  entry, the root or one below it, replaced between the directory read and
-  that entry's change; window: one entry's step); the per-step path keeps one
+  `rm` and `chown` never follow a link below the root; `rm` checks the root
+  beforehand and, replaced between that check and the start, removes the link
+  itself; `chmod` and `chown` enter the root (`cd`), compare its inode with
+  the one seen before and run on `.`, so a root replaced meanwhile is
+  rejected and one replaced after the `cd` is not an operand (left open: an
+  inode number equal to one on another filesystem); GNU `chmod` from 9.5
+  follows no link, older versions change each entry by name and follow a link
+  in the last component (an entry below the root replaced between the
+  directory read and that entry's change; window: one entry's step); the per-step path keeps one
   request between check and change. Probes, root check and tool run in one
   shell under the same sudo, so they see the same `PATH`. A chmod with
   setuid, setgid or sticky bits and the fallback when the command is not
   allowed keep the per-step checks. The stored sudo password goes only to
   sudo's own prompt (the single-prompt form of Spec 0018, section 5). A stop
-  or a revocation of the elevated channel ends the running command.
+  or a revocation of the elevated channel closes the command's channel; the
+  server ends the command when it notices (best effort, not immediate), and
+  what it already did stays done. The recursive command is one more caller of
+  the stored sudo password (Spec 0018, sections 5 and 8).
   Accepted because only someone who can already write inside the tree can
   use it; mitigation: do not run recursive actions on folders that other
   users can write to without elevated rights.

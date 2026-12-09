@@ -119,7 +119,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   (Besitzer/Gruppe/andere × lesen/schreiben/ausführen) und numerischer
   Eingabe sowie eigenen Kästchen für setuid, setgid und sticky (mit kurzem
   Hinweis). Für Ordner optional rekursiv, deutlich gekennzeichnet; das
-  Ergebnis nennt die Zahl der geänderten Einträge. Rekursiv arbeitet es wie
+  Ergebnis nennt die Zahl der geänderten Einträge (nicht, wenn die Änderung
+  im erhöhten Modus als Befehl auf dem Server läuft, s. u.). Rekursiv arbeitet es wie
   `chmod -R` mit großem `X`: Dateien erhalten genau die gewählten neun
   Rechtebits; Ordner erhalten dieselben Bits plus „ausführen“ für jede
   Klasse (Besitzer/Gruppe/andere), die „lesen“ hat, damit sie betretbar
@@ -143,7 +144,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   rekursive chmod (erst lesen, dann von unten nach oben ändern), folgt
   symbolischen Links nicht (Links unterhalb des Ordners bleiben unberührt),
   zeigt eine Fortschrittszeile mit Abbrechen-Knopf („Besitzer ändern: …“)
-  und meldet am Ende die Zahl geänderter Einträge; bei einem Fehler mitten
+  und meldet am Ende die Zahl geänderter Einträge (nicht bei einem Befehl
+  auf dem Server, s. u.); bei einem Fehler mitten
   im Baum bleibt Geändertes geändert und der Fehler wird gezeigt. Ohne erhöhte
   Rechte entscheidet der Server (meist darf nur root den Besitzer ändern); ein
   Rechtefehler wird klar angezeigt. Im erhöhten Modus (Spec 0067/0085) läuft
@@ -168,8 +170,7 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Link ist (eine Anfrage nach dem kanonischen Pfad, sonst ein `lstat` je
   Ebene). Ist das nicht mehr so, bricht die Aktion an dieser Stelle mit
   einer übersetzten Meldung ab, die sagt, dass sich der Ordner geändert hat,
-  und den nächsten Schritt nennt (Fehlercode `SSH_SFTP_TREE_CHANGED`; der Pfad
-  steht nur im Protokoll). Ist die gewählte Wurzel selbst inzwischen ein Link,
+  und den nächsten Schritt nennt (Fehlercode `SSH_SFTP_TREE_CHANGED`). Ist die gewählte Wurzel selbst inzwischen ein Link,
   endet die Aktion ebenso, bevor etwas geändert wird;
   schon Gelöschtes bzw. Geändertes bleibt. Die Prüfung engt das Fenster ein,
   schließt es aber nicht: Prüfung und Aktion sind getrennte Anfragen, es
@@ -177,8 +178,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   Eintrag eine zusätzliche Anfrage, ohne die Erweiterung eine je Ebene.
 - **Im erhöhten Modus auf dem Server:** Rekursives Löschen, chmod und chown
   laufen dort als ein einziger sudo-Befehl (`rm -rf -- <Pfad>`,
-  `chmod -R -- <Modus> <Pfad>` bzw. `chown -R -P -h -- <Besitzer> <Pfad>`,
-  unter `/bin/sh -c`, Pfad passend gequotet) – aber nur mit Werkzeugen, die
+  `chmod -R -- <Modus> .` bzw. `chown -R -P -h -- <Besitzer> .` im
+  betretenen Wurzelordner, unter `/bin/sh -c`, Pfad passend gequotet) – aber nur mit Werkzeugen, die
   den Baum über offene Ordner durchgehen und keinem Link folgen. Der Befehl
   prüft das selbst, bevor er etwas ändert: `rm` und `chown` müssen GNU
   coreutils oder BSD/macOS sein, `chmod` nur GNU coreutils (BSD/macOS-`chmod`
@@ -190,23 +191,32 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   und chown muss sie ein Ordner und kein Link sein, für Löschen muss sie
   existieren (ein Link zählt, er selbst wird entfernt); sonst ändert er
   nichts und die Einzelschritte laufen (und melden z. B. „nicht gefunden“).
+  chmod und chown betreten die Wurzel (`cd`) und arbeiten auf `.`; ein
+  Vergleich der Inode-Nummer des Namens vor dem Betreten mit der des
+  betretenen Ordners fängt eine dazwischen durch einen Link ersetzte Wurzel
+  ab (dann ändert der Befehl nichts, und die Einzelschritte laufen).
   Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
-  folgen keinem Link unterhalb der Wurzel; nur die Wurzel selbst wird vorher
-  geprüft, und wird sie zwischen Prüfung und Start ersetzt, behandelt das
-  Werkzeug den Link als Link. GNU-`chmod` ab 9.5 folgt keinem Link; ältere
+  folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
+  Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel;
+  die Wurzel von chmod/chown ist nach dem Betreten kein Operand mehr (offen
+  bleibt nur ein Tausch nach dem `cd` und, praktisch ausgeschlossen, dieselbe
+  Inode-Nummer auf einem anderen Dateisystem). GNU-`chmod` ab 9.5 folgt keinem Link; ältere
   Versionen ändern jeden Eintrag über seinen Namen und folgen einem Link als
-  letztem Teil: ein Eintrag (die Wurzel oder einer darunter), der zwischen
+  letztem Teil: ein Eintrag unterhalb der Wurzel, der zwischen
   dem Lesen des Ordners und der Änderung dieses Eintrags durch einen Link
   ersetzt wird, wird verfolgt (Fenster: der Schritt eines Eintrags). Alle übrigen Fälle haben
   das Fenster der Einzelschritte (eine Anfrage zwischen Prüfung und
   Änderung). Werkzeugprüfung, Wurzelprüfung und Werkzeug laufen in einer
   Shell unter demselben sudo und sehen so denselben `PATH`. Das gespeicherte
   Sudo-Passwort geht nur an die eigene Passwortabfrage von sudo (Spec 0018,
-  Abschnitt 5). Die Zeile zeigt, dass die Aktion
+  Abschnitte 5 und 8; auch dieser Befehl gehört zu den Aufrufern des
+  gespeicherten Passworts). Das Löschen einer einzelnen Datei läuft im
+  erhöhten Modus ebenso als Befehl auf dem Server. Die Zeile zeigt, dass die Aktion
   auf dem Server läuft (Spinner und „Läuft auf dem Server…“, ohne Zähler und
   ohne Abbrechen-Knopf; wird die Aktion gestoppt – Ausschalten oder
   Nutzerwechsel mit Bestätigung – oder der erhöhte Modus widerrufen, wird der
-  Befehl beendet und die Zeile zeigt „gestoppt“; schon Geändertes bleibt; kurze Aktionen zeigen keine Zeile), und der Hinweis
+  Kanal des Befehls geschlossen (der Server beendet den Befehl, sobald er das
+  merkt; das ist nicht sofort garantiert) und die Zeile zeigt „gestoppt“; schon Geändertes bleibt; kurze Aktionen zeigen keine Zeile), und der Hinweis
   verschwindet bei Erfolg, Fehler und Rückfall sofort; bei einem Fehler
   bleibt die Zeile mit der Meldung stehen. Der Befehl hält die Verbindung
   nicht für die ganze Dauer gesperrt: Terminal, andere Dateiaktionen und
@@ -235,7 +245,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   „abgebrochen“ mit der Zahl geänderter Einträge. Endet der Vorgang mit einem
   Fehler, zeigt die Zeile den Fehler und ebenfalls die Zahl geänderter
   Einträge. Eine einzelne Datei und ein nicht rekursives Ändern der Rechte
-  zeigen keine Zeile. Im erhöhten Modus zählen diese Vorgänge zu den laufenden
+  zeigen keine Zeile; nur im erhöhten Modus kann auch eine einzelne Datei die
+  Zeile „Läuft auf dem Server…“ zeigen, wenn der Befehl lange läuft. Im erhöhten Modus zählen diese Vorgänge zu den laufenden
   Operationen, die der Dialog zum Beenden der erhöhten Rechte mit
   „x von y Einträgen“ auflistet.
 - **Umbenennen:** per Dialog. Existiert der Zielname schon, warnt die App.

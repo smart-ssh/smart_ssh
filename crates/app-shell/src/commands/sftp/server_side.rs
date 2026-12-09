@@ -3,7 +3,9 @@
 //! `app_logic::sftp_ops::server_side`). When that is not possible (sudo does
 //! not allow the tool, the tool is missing, it fails), the caller continues
 //! with the checked SFTP steps (the probes exit before anything is changed);
-//! a stop or a revocation ends the command and the operation.
+//! a stop or a revocation closes the command's channel and ends the
+//! operation. Closing the channel is a request to the server: the tool may
+//! still run on for a moment, and what it already did stays done.
 
 use super::*;
 use crate::commands::elevation::ElevatedAudit;
@@ -58,8 +60,9 @@ impl ServerRun {
 /// keeps the lock for the whole command (and cannot end it early).
 ///
 /// Stop and revocation are checked before the command starts and while it
-/// runs (the exec channel is cancelled, which ends the command on the
-/// server); a command that already succeeded counts as done.
+/// runs (the exec channel is cancelled; the server ends the command when it
+/// notices the closed channel, which is best effort and not immediate); a
+/// command that already succeeded counts as done.
 pub(super) async fn run_on_server(
     session: &Session,
     channel: &BrowserChannel,
