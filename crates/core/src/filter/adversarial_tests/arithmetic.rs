@@ -253,6 +253,28 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         "unset v*",
         "read -r v?",
         "read -a x[ab]",
+        // An unquoted number parameter can expand to nothing, so the next
+        // word becomes the option.
+        "printf $! -v 'a[x]' %s 1",
+        "printf $? -v 'a[x]' %s 1",
+        "printf $# -v 'a[x]' %s 1",
+        // A redirection is not the format; the option after it still counts.
+        "printf 2>/dev/null -v 'a[x]' %s 1",
+        "printf 2>&1 -v 'a[x]' %s 1",
+        "printf >/dev/null -v 'a[x]' %s 1",
+        "printf > /dev/null -v 'a[x]' %s 1",
+        "printf 2> /dev/null -v 'a[x]' %s 1",
+        "printf &>/dev/null -v 'a[x]' %s 1",
+        "wait 2>/dev/null -p 'a[x]'",
+        "compgen 2>/dev/null -W 'q' x",
+        // `--` that is the value of an option is not the end of options.
+        "compgen -P -- -W 'q' x",
+        "compgen -X -- -C id x",
+        "compgen -P -- -F f x",
+        "mapfile -d -- -C id",
+        "complete -P -- -W q cmd",
+        "compgen -P-- -W q x",
+        "wait -p -- -p 'a[x]'",
     ] {
         assert_never_autoexec(cmd).await;
         assert_confirm_parse_ambiguous(allow_printf_and_echo(), cmd).await;
@@ -279,6 +301,13 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         "test \"$?\" = 0",
         "test \"${x}\" = y",
         "wait $!",
+        "printf \"$!\" %s 1",
+        "printf \"$?\" %s 1",
+        "printf 2>/dev/null '%s' a",
+        "printf '%s' a 2>&1",
+        "compgen -- -W x",
+        "compgen -A file -- -W",
+        "compgen -o default -- -W",
         "printf '%s' \"$x\"",
     ] {
         assert_benign_autoexec(cmd).await;

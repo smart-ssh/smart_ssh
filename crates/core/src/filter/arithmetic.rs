@@ -138,7 +138,7 @@ fn evaluates_arguments(form: &str) -> bool {
     if !BUILTINS.contains(&first) {
         return false;
     }
-    let words = prefix_words(form);
+    let words = without_redirections(form, prefix_words(form));
     let Some((program, args)) = words.split_first() else {
         return false;
     };
@@ -149,21 +149,40 @@ fn evaluates_arguments(form: &str) -> bool {
     let any_name_like = || (0..args.len()).any(name_like);
     let has = |option: &str| args.iter().any(|word| word.text == option);
     let kind = |word: &PrefixWord| operand_kind(&form[word.start..word.end], word);
-    // Only a literal word is judged by its text and a number parameter is
-    // never an option; any other word can become any option at run time, so
-    // it counts as the option asked for. Options end at a literal `--`.
-    let option_with = |letter: char| {
-        args.iter()
-            .take_while(|word| kind(word) != Operand::Literal || word.text != "--")
-            .any(|word| match kind(word) {
-                Operand::Literal => {
-                    word.text.starts_with('-')
-                        && !word.text.starts_with("--")
-                        && word.text.contains(letter)
+    // Only a literal word is judged by its text and a double-quoted number
+    // parameter is never an option; any other word can become any option at
+    // run time, so it counts as the option asked for. Options end at a
+    // literal `--` unless that is the value of an option taking an argument
+    // (`takes_value` lists their letters; bash keeps parsing after it).
+    let option_with = |letter: char, takes_value: &str| {
+        let mut value_pending = false;
+        for word in args {
+            let is_value = std::mem::take(&mut value_pending);
+            match kind(word) {
+                Operand::Literal if word.text == "--" => {
+                    if is_value {
+                        continue;
+                    }
+                    return false;
                 }
-                Operand::Number => false,
-                Operand::QuotedName | Operand::Other => true,
-            })
+                Operand::Literal => {
+                    let Some(cluster) = word.text.strip_prefix('-') else {
+                        continue;
+                    };
+                    if cluster.contains(letter) {
+                        return true;
+                    }
+                    // The first letter taking a value ends the cluster; the
+                    // value is the rest of the word or else the next word.
+                    value_pending = cluster
+                        .find(|c| takes_value.contains(c))
+                        .is_some_and(|i| i + 1 == cluster.len());
+                }
+                Operand::Number => {}
+                Operand::QuotedName | Operand::Other => return true,
+            }
+        }
+        false
     };
     let any_expands = || args.iter().any(|word| word.expands);
     match program.text.as_str() {
@@ -173,17 +192,23 @@ fn evaluates_arguments(form: &str) -> bool {
                 || (word.text.starts_with(['-', '+']) && word.text[1..].contains(['i', 'n']))
         }),
         // `-C` runs its argument as code.
-        "mapfile" | "readarray" => any_name_like() || option_with('C'),
+        "mapfile" | "readarray" => any_name_like() || option_with('C', "dnOsuCc"),
         name if NAME_OPERANDS.contains(&name) => any_name_like(),
-        "wait" => option_with('p') && any_name_like(),
+        // `wait $!` has no word after it that could become an option.
+        "wait" if args.len() == 1 && form[args[0].start..args[0].end] == *"$!" => false,
+        "wait" => option_with('p', "p") && any_name_like(),
         // `-W`, `-C` and `-F` take shell code (a word list that is expanded,
         // a command, a function).
-        "compgen" | "complete" => option_with('W') || option_with('C') || option_with('F'),
+        "compgen" | "complete" => {
+            option_with('W', VALUE_OPTIONS)
+                || option_with('C', VALUE_OPTIONS)
+                || option_with('F', VALUE_OPTIONS)
+        }
         "test" | "[" => {
             ((has("-v") || has("-R")) && any_name_like()) || expanding_unary_operator(args, kind)
         }
         // Tracing expands `PS4` as a prompt string before each command.
-        "set" => has("xtrace") || option_with('x') || any_expands(),
+        "set" => has("xtrace") || option_with('x', "") || any_expands(),
         "shopt" => has("xtrace") || any_expands(),
         // bash uses the last `-v`; check every one before the format, and
         // an expanding word up to the format may be a `-v` itself.
@@ -211,6 +236,40 @@ fn evaluates_arguments(form: &str) -> bool {
     }
 }
 
+/// Letters of the `compgen`/`complete` options that take a value.
+const VALUE_OPTIONS: &str = "oAGWFCXPS";
+
+/// `words` without the redirections (`2>file`, `>&2`, `<<< text`, with the
+/// target of one whose operator stands alone), which bash removes before it
+/// reads the options.
+fn without_redirections(form: &str, words: Vec<PrefixWord>) -> Vec<PrefixWord> {
+    let mut kept = Vec::new();
+    let mut target_next = false;
+    for word in words {
+        if std::mem::take(&mut target_next) {
+            continue;
+        }
+        let raw = &form[word.start..word.end];
+        // An optional descriptor (`2`, `{name}`) or `&` starts the operator.
+        let operator = match raw.strip_prefix('&') {
+            Some(rest) => rest,
+            None => {
+                let rest = raw.trim_start_matches(|c: char| c.is_ascii_digit());
+                match rest.strip_prefix('{').and_then(|r| r.split_once('}')) {
+                    Some((_, after)) => after,
+                    None => rest,
+                }
+            }
+        };
+        if operator.starts_with(['<', '>']) {
+            target_next = operator.chars().all(|c| matches!(c, '<' | '>' | '&' | '|'));
+            continue;
+        }
+        kept.push(word);
+    }
+    kept
+}
+
 /// Binary operators of `test`/`[`: a word before one of them is its left
 /// operand, not a unary operator.
 const TEST_BINARY_OPERATORS: &[&str] = &[
@@ -226,7 +285,8 @@ enum Operand {
     /// No expansion at all (no `$`, backtick, glob, brace or tilde prefix):
     /// judged by its text.
     Literal,
-    /// `$?`, `$#`, `$$` or `$!`, also double-quoted: always a number.
+    /// `"$?"`, `"$#"`, `"$$"` or `"$!"`, double-quoted: always one number.
+    /// Unquoted they may expand to nothing and so count as `Other`.
     Number,
     /// Exactly `"$name"` or `"${name}"`: one argument of any value.
     QuotedName,
@@ -239,11 +299,7 @@ fn operand_kind(text: &str, word: &PrefixWord) -> Operand {
     if !word.expands && !text.starts_with('~') {
         return Operand::Literal;
     }
-    let unquoted = text
-        .strip_prefix('"')
-        .and_then(|inner| inner.strip_suffix('"'))
-        .unwrap_or(text);
-    if matches!(unquoted, "$?" | "$#" | "$$" | "$!") {
+    if matches!(text, "\"$?\"" | "\"$#\"" | "\"$$\"" | "\"$!\"") {
         return Operand::Number;
     }
     let name = text
@@ -277,9 +333,23 @@ fn expanding_unary_operator(args: &[PrefixWord], kind: impl Fn(&PrefixWord) -> O
     };
     args.iter().enumerate().any(|(i, word)| match kind(word) {
         Operand::Literal | Operand::Number => false,
+        // An unquoted number parameter that may vanish is harmless in front
+        // of a binary operator, which then still has its left operand.
+        Operand::Other if matches!(word.text.as_str(), "$?" | "$#" | "$$" | "$!") => {
+            !followed_by_binary_operator(args, i, &kind)
+        }
         Operand::Other => true,
-        Operand::QuotedName => args.get(i + 1).is_some_and(|next| {
-            !(kind(next) == Operand::Literal && TEST_BINARY_OPERATORS.contains(&next.text.as_str()))
-        }),
+        Operand::QuotedName => !followed_by_binary_operator(args, i, &kind) && i + 1 < args.len(),
+    })
+}
+
+/// Whether the word after `args[i]` is a literal binary operator of `test`.
+fn followed_by_binary_operator(
+    args: &[PrefixWord],
+    i: usize,
+    kind: &impl Fn(&PrefixWord) -> Operand,
+) -> bool {
+    args.get(i + 1).is_some_and(|next| {
+        kind(next) == Operand::Literal && TEST_BINARY_OPERATORS.contains(&next.text.as_str())
     })
 }

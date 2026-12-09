@@ -225,8 +225,16 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Stelle einer Option von `printf`, `wait`, `test`, `compgen` und
    `complete` wird nur ein Wort nach seinem Text beurteilt, das keine
    Expansion enthält (kein `$`, keine Backticks, kein Glob, keine
-   Klammer-Expansion, keine Tilde am Wortanfang). `$?`, `$#`, `$$` und `$!`
-   sind immer Zahlen und nie eine Option. Jedes andere Wort kann zur
+   Klammer-Expansion, keine Tilde am Wortanfang). Nur die
+   doppelt gequoteten `"$?"`, `"$#"`, `"$$"` und `"$!"` sind immer genau eine
+   Zahl und nie eine Option; ungequotet können sie zu nichts expandieren,
+   sodass das nächste Wort zur Option wird, und zählen wie jede andere
+   Expansion (Ausnahme: `wait $!` als einziges Argument und bei `test` ein
+   solcher Parameter vor einem binären Operator). Umleitungen (`2>datei`,
+   `2>&1`, `> datei`) samt Ziel werden vor der Prüfung übersprungen, wo
+   immer sie unter den Argumenten stehen. `--` beendet die Optionen nur,
+   wenn es nicht der Wert einer Option mit Argument ist (`compgen -P -- -W …`
+   prüft das `-W` weiter). Jedes andere Wort kann zur
    Laufzeit eine Option oder mehrere Argumente werden und zählt als die
    gesuchte Option, bei `printf` jedes Wort bis zum Format. Bei `test` gilt
    genau `"$name"` bzw. `"${name}"` als ein Argument und zählt nur, wenn ihm
