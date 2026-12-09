@@ -578,8 +578,13 @@ Risks we know about and accept, with the reason.
   again from the name on disk and reads the application set for it from the
   settings. The webview names only the copy to this command and has no
   permission to open paths, but it can change the stored settings; the backend
-  therefore refuses a shell, script interpreter or launcher as the program
-  (also behind a symlink). An extension with characters outside ASCII
+  therefore judges the program as the opener will start it (a bare name is
+  resolved through the search path, a symlink is followed) and refuses it
+  when it is a shell, script interpreter, terminal, loader or launcher
+  (including versioned names), when it passes the copy on to the default
+  application, when it cannot be found, or when it lies in the app's own
+  folders. A class id as extension counts as a program type on Windows and
+  WSL. An extension with characters outside ASCII
   counts as such a type on every system; under WSL the Windows list applies
   too. On Linux, `.js`, `.py` and `.sh` stay ordinary text on purpose.
   The local copy is marked as downloaded (Windows

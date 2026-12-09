@@ -712,7 +712,9 @@
     "SESSION_NOT_FOUND": "Questa sessione non è più aperta. Riaprila dall’elenco dei server.",
     "SSH_SFTP_ALREADY_EXISTS": "Esiste già un file o una cartella con questo nome",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
-    "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni."
+    "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Questo programma non può essere usato per un tipo di file: è una shell, un interprete, un terminale o un launcher, si trova nelle cartelle dell'app oppure non è stato trovato. Scegli un'altra applicazione nelle impostazioni.",
+    "EDIT_COPY_PROGRAM_TYPE": "Questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’applicazione predefinita."
   },
   "mcpServer": {
     "hint": "I client MCP esterni possono usarlo per proporre comandi, letture/scritture di file e aggiornamenti di note sui server in elenco consentito; ogni richiesta richiede sempre conferma nell'app, indipendentemente dalle regole di consenso esistenti.",

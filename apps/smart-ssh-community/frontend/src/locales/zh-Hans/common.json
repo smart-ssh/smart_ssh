@@ -708,7 +708,9 @@
     "SESSION_NOT_FOUND": "此会话已不再打开。请从服务器列表重新打开。",
     "SSH_SFTP_ALREADY_EXISTS": "已存在同名的文件或文件夹",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "此设备上找不到密钥文件",
-    "SSH_NO_COMMON_ALGORITHM": "与服务器没有共同的 SSH 算法。其 SSH 软件过旧或限制过严。请更新，或启用现代算法。"
+    "SSH_NO_COMMON_ALGORITHM": "与服务器没有共同的 SSH 算法。其 SSH 软件过旧或限制过严。请更新，或启用现代算法。",
+    "EDIT_COPY_PROGRAM_REFUSED": "此程序不能用于文件类型：它是 shell、解释器、终端或启动器，位于应用自己的文件夹中，或未找到。请在设置中选择其他应用。",
+    "EDIT_COPY_PROGRAM_TYPE": "此文件类型可能作为程序运行，因此不会用系统默认应用打开。"
   },
   "mcpServer": {
     "hint": "外部 MCP 客户端可借此在允许列表中的服务器上提出命令、文件读写和备注更新的请求——无论现有的允许规则如何，每个请求始终都需要在应用中确认。",

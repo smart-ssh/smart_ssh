@@ -381,6 +381,7 @@ pub async fn open_edit_copy(
         session_id,
         &local_path,
         &apps,
+        &crate::edit_copies::app_dirs(),
     )?;
     app.opener()
         .open_path(path.to_string_lossy().into_owned(), open_with)
@@ -399,6 +400,7 @@ pub(super) fn edit_copy_to_open(
     session_id: SessionId,
     local_path: &str,
     apps: &serde_json::Value,
+    app_dirs: &[std::path::PathBuf],
 ) -> CommandResult<(std::path::PathBuf, Option<String>)> {
     let path = in_app_edit_copy(sessions, edit_root, session_id, local_path)?;
     let name = path
@@ -406,12 +408,14 @@ pub(super) fn edit_copy_to_open(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let open_with = app_logic::local_open::configured_app(apps, &name);
+    let app_dirs: Vec<&std::path::Path> = app_dirs.iter().map(|d| d.as_path()).collect();
     if open_with
         .as_deref()
-        .is_some_and(app_logic::local_open::is_launcher_program)
+        .is_some_and(|program| app_logic::local_open::is_refused_program(program, &app_dirs))
     {
         return Err(CommandError::with_code(
-            "a shell, script interpreter or launcher cannot be the program for a file type",
+            "this program cannot be the program for a file type: it is a shell, interpreter, \
+             terminal or launcher, lies in the app's own folders, or was not found",
             "EDIT_COPY_PROGRAM_REFUSED",
         ));
     }

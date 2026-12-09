@@ -1,5 +1,6 @@
 import type { TranslationKey } from "../../i18nTypes";
 import { useTranslation } from "react-i18next";
+import { translateErrorCode } from "../../api/errorCodes";
 import { commandErrorCode, commandErrorMessage, sftpElevationStatus } from "../../api/api";
 import { isMacLike, isWindowsLike } from "../../lib/platform";
 import { showToast } from "../../buses/toastBus";
@@ -38,7 +39,7 @@ export function useFileNotify(
     if (commandErrorCode(err) === "FILE_OPERATION_STOPPED") return;
     showToast({
       kind: "error",
-      message: t(key, { name, reason: commandErrorMessage(err) }) + modeSuffix,
+      message: t(key, { name, reason: translateErrorCode(t, commandErrorCode(err), commandErrorMessage(err)) }) + modeSuffix,
     });
     // Spec 0067, A5: ist der erhöhte Kanal inzwischen weg (z. B. nach einem
     // Verbindungsabbruch), wird der Modus sichtbar beendet statt weiter

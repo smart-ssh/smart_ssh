@@ -57,6 +57,13 @@ export interface UploadOffer {
   remoteChangedSinceDownload: boolean;
 }
 
+/** Whether `text` has only ASCII characters (an extension outside ASCII is
+ * folded differently by the system and the backend). */
+function isAscii(text: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /^[\x00-\x7f]*$/.test(text);
+}
+
 /**
  * Spec 0054, Teil 4: "Lokal öffnen → bearbeiten → Upload anbieten". Hält
  * genau EINE aktive Bearbeitung gleichzeitig (bewusste Vereinfachung — der
@@ -64,11 +71,6 @@ export interface UploadOffer {
  * Flow; ein zweiter "Lokal öffnen"-Klick während eine Bearbeitung bereits
  * läuft beendet die alte zuerst, s. `startEditing`).
  */
-function isAscii(text: string): boolean {
-  // eslint-disable-next-line no-control-regex
-  return /^[\x00-\x7f]*$/.test(text);
-}
-
 export function useLocalEditSession(sessionId: string) {
   const [session, setSession] = useState<LocalEditSessionState | null>(null);
   const lastSeenMtimeRef = useRef<string | null>(null);

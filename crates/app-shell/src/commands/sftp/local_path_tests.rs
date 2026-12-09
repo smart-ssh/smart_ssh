@@ -951,6 +951,10 @@ async fn open_edit_copy_refuses_program_types_without_a_set_program() {
     std::fs::write(&conf, "x").unwrap();
     let program = dir.join("run.jar");
     std::fs::write(&program, "x").unwrap();
+    let editor_dir = tempfile::tempdir().unwrap();
+    let editor = editor_dir.path().join("editor");
+    std::fs::write(&editor, "x").unwrap();
+    let editor = editor.to_str().unwrap().to_string();
     let open = |path: &std::path::Path, apps: serde_json::Value| {
         edit_copy_to_open(
             &s.sessions,
@@ -958,6 +962,7 @@ async fn open_edit_copy_refuses_program_types_without_a_set_program() {
             s.session_id,
             path.to_str().unwrap(),
             &apps,
+            &[],
         )
     };
     let none = serde_json::json!({});
@@ -966,22 +971,22 @@ async fn open_edit_copy_refuses_program_types_without_a_set_program() {
         (conf.canonicalize().unwrap(), None)
     );
     assert_eq!(
-        open(&conf, serde_json::json!({".conf": "/usr/bin/editor"}))
+        open(&conf, serde_json::json!({".conf": editor}))
             .unwrap()
             .1
             .as_deref(),
-        Some("/usr/bin/editor")
+        Some(editor.as_str())
     );
     let err = open(&program, none.clone()).unwrap_err();
     assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_TYPE"), "{err:?}");
     assert!(open(&program, serde_json::json!({".jar": "  "})).is_err());
-    assert!(open(&program, serde_json::json!({".conf": "/usr/bin/editor"})).is_err());
+    assert!(open(&program, serde_json::json!({".conf": editor})).is_err());
     assert_eq!(
-        open(&program, serde_json::json!({"JAR": "/usr/bin/editor"}))
+        open(&program, serde_json::json!({"JAR": editor}))
             .unwrap()
             .1
             .as_deref(),
-        Some("/usr/bin/editor")
+        Some(editor.as_str())
     );
     // A link inside the edit dir is judged by the file it leads to.
     #[cfg(unix)]
@@ -999,11 +1004,25 @@ async fn open_edit_copy_refuses_a_shell_or_interpreter_as_the_program() {
     std::fs::create_dir_all(&dir).unwrap();
     let conf = dir.join("nginx.conf");
     std::fs::write(&conf, "x").unwrap();
+    // A program inside the app's own folders and one that cannot be found.
+    let app_dir = tempfile::tempdir().unwrap();
+    let planted = app_dir.path().join("editor");
+    std::fs::write(&planted, "x").unwrap();
+    let planted = planted.to_string_lossy().into_owned();
+    let missing = app_dir
+        .path()
+        .join("missing")
+        .to_string_lossy()
+        .into_owned();
     for program in [
         "/bin/sh",
         "cmd.exe",
         "osascript",
         "C:\\Windows\\System32\\cmd.exe",
+        "xdg-open",
+        "no-such-editor-7c1f",
+        planted.as_str(),
+        missing.as_str(),
     ] {
         let err = edit_copy_to_open(
             &s.sessions,
@@ -1011,6 +1030,7 @@ async fn open_edit_copy_refuses_a_shell_or_interpreter_as_the_program() {
             s.session_id,
             conf.to_str().unwrap(),
             &serde_json::json!({ ".conf": program }),
+            &[app_dir.path().to_path_buf()],
         )
         .unwrap_err();
         assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_REFUSED"), "{program}");
@@ -1029,7 +1049,8 @@ async fn open_edit_copy_refuses_paths_outside_the_edit_dir() {
         s.edit_root(),
         s.session_id,
         outside.to_str().unwrap(),
-        &serde_json::json!({".txt": "/usr/bin/editor"})
+        &serde_json::json!({".txt": "/usr/bin/editor"}),
+        &[],
     )
     .is_err());
 }

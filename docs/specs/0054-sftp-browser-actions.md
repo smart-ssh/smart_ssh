@@ -293,22 +293,30 @@ Wie „Edit with…“ in Transfer-Clients:
    legt für die Endung ein Programm fest. Unter WSL (erkannt an der Interop-Registrierung
    oder am Kernel-Release) öffnet die App Dateien
    über die Windows-Shell, daher gelten dort die Linux- und die
-   Windows-Liste. Das Öffnen selbst übernimmt das Backend
-   (`open_edit_copy`): Es nimmt nur eine Kopie aus dem Bearbeitungsordner
-   dieser Sitzung an, leitet den Typ aus dem Namen auf der Platte erneut ab,
-   liest das für die Endung festgelegte Programm selbst aus den
-   Einstellungen und gibt einen Programmtyp nie an das Standardprogramm. Die
-   Webview nennt dem Befehl nur die Kopie und darf selbst keine Pfade
-   öffnen; sie kann die Einstellung der Programme je Endung aber ändern.
-   Deshalb lehnt das Backend ein festgelegtes Programm ab, das eine Shell,
-   ein Skript-Interpreter oder ein Starter ist (z. B. `sh`, `bash`, `zsh`,
-   `python`, `perl`, `node`, `osascript`, Terminal, `cmd`, `powershell`,
-   `wscript`, `mshta`, `rundll32`), auch über einen Symlink, und öffnet die
-   Kopie dann nicht. Fehlt ein Programm für einen Programmtyp, meldet die
-   App, warum die Datei nicht geöffnet wurde und wo sich ein Programm
-   festlegen lässt, und entfernt die Kopie wieder. Bei einer Endung mit
-   Zeichen außerhalb von ASCII lässt sich kein Programm festlegen; dort
-   nennt die Meldung nur den Grund, ohne diesen Hinweis. Gewöhnliche Text- und Konfigurationsdateien
+   Windows-Liste. Unter Windows und WSL zählt auch eine Klassenkennung als
+   Endung (`name.{…}`), weil die Windows-Shell dafür jedes registrierte
+   Programm wählt. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
+   Kopie aus dem Bearbeitungsordner dieser Sitzung, leitet den Typ aus dem
+   Namen auf der Platte erneut ab, liest das für die Endung festgelegte
+   Programm selbst aus den Einstellungen und gibt einen Programmtyp nie an
+   das Standardprogramm. Die Oberfläche nennt nur die Kopie und darf selbst
+   keine Pfade öffnen; sie kann die Einstellung der Programme je Endung aber
+   ändern. Deshalb prüft die App ein festgelegtes Programm so, wie das System
+   es starten würde (ein Name ohne Ordner wird über den Suchpfad aufgelöst,
+   unter macOS auch in den Programmordnern), und beurteilt die Datei, zu der
+   es führt, auch über einen Symlink. Sie lehnt es ab und öffnet die Kopie
+   dann nicht, wenn es eine Shell, ein Skript-Interpreter, ein Terminal, ein
+   Lader oder ein Starter ist (z. B. `sh`, `bash`, `python`, `perl`, `node`,
+   `osascript`, Terminal, `cmd`, `powershell`, `wscript`, `mshta`,
+   `rundll32`, jeweils auch mit Versionsnummer wie `python3.12`), wenn es die
+   Datei selbst an das Standardprogramm weitergibt (z. B. `xdg-open`,
+   `open`, `gio`, `explorer`), wenn es nicht auffindbar ist oder wenn es in
+   den eigenen Ordnern der App liegt. Fehlt ein Programm für einen
+   Programmtyp, meldet die App, warum die Datei nicht geöffnet wurde und wo
+   sich ein Programm festlegen lässt, und entfernt die Kopie wieder. Bei
+   einer Endung mit Zeichen außerhalb von ASCII lässt sich kein Programm
+   festlegen; dort nennt die Meldung nur den Grund, ohne diesen Hinweis.
+   Die Gründe der Ablehnung erscheinen in der Sprache der App. Gewöhnliche Text- und Konfigurationsdateien
    öffnen unverändert.
    Die Kopie trägt die Download-Markierung des Systems (Windows
    `Zone.Identifier` mit Internetzone, macOS `com.apple.quarantine`), damit
@@ -351,8 +359,8 @@ bisher.
 
 **Dateien mit führendem Punkt** (`.env.local`, `.bashrc`, `.gitignore`) lassen
 sich auf macOS, Linux und Windows gleich lokal öffnen. Geöffnet wird nur eine
-Datei im Ordner der Bearbeitungskopien dieser Sitzung (`open_edit_copy` prüft
-den kanonischen Pfad); Pfade außerhalb (auch Punkt-Dateien wie
+Datei im Ordner der Bearbeitungskopien dieser Sitzung (die App prüft den
+aufgelösten Pfad); Pfade außerhalb (auch Punkt-Dateien wie
 `~/.ssh/id_ed25519`) und Pfade mit `..` bleiben abgelehnt.
 Die Bearbeitungskopie behält den Originalnamen.
 

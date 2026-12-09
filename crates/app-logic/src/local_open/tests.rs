@@ -332,7 +332,8 @@ fn shells_interpreters_and_launchers_are_refused_as_a_program() {
         "/bin/dash",
         "/usr/bin/python3.12",
         "python",
-        "/usr/bin/perl",
+        "python3",
+        "/usr/bin/perl5.38.2",
         "ruby",
         "/usr/local/bin/node",
         "osascript",
@@ -349,17 +350,48 @@ fn shells_interpreters_and_launchers_are_refused_as_a_program() {
         "C:\\Windows\\System32\\mshta.exe",
         "rundll32.exe",
         "regsvr32",
+        // Pass the copy on to the default application.
+        "xdg-open",
+        "/usr/bin/gio",
+        "open",
+        "kde-open5",
+        "exo-open",
+        "wslview",
+        "explorer.exe",
+        // More interpreters, terminals, loaders.
+        "php8.2",
+        "lua5.4",
+        "/usr/bin/java",
+        "deno",
+        "gnome-terminal",
+        "/usr/bin/xterm",
+        "alacritty",
+        "/lib64/ld-linux-x86-64.so.2",
+        "/usr/bin/wine",
+        "sudo",
     ] {
-        assert!(is_launcher_program(program), "{program}");
+        assert!(is_refused_program(program, &[]), "{program}");
     }
-    for program in [
-        "/usr/bin/editor",
-        "C:/Tools/notepad++.exe",
-        "/Applications/TextEdit.app",
-        "code",
-    ] {
-        assert!(!is_launcher_program(program), "{program}");
-    }
+}
+
+#[test]
+fn a_bare_name_is_resolved_and_an_unresolvable_one_is_refused() {
+    // Not found through the search path: refused, as the opener could not
+    // start it either.
+    assert!(is_refused_program("no-such-editor-7c1f", &[]));
+    assert!(is_refused_program("/no/such/dir/editor", &[]));
+}
+
+#[test]
+fn an_ordinary_existing_program_is_accepted_and_one_in_an_app_folder_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let editor = dir.path().join("my-editor");
+    std::fs::write(&editor, "x").unwrap();
+    let editor = editor.to_str().unwrap();
+    assert!(!is_refused_program(editor, &[]));
+    let other = tempfile::tempdir().unwrap();
+    assert!(!is_refused_program(editor, &[other.path()]));
+    assert!(is_refused_program(editor, &[dir.path()]));
 }
 
 #[cfg(unix)]
@@ -371,5 +403,31 @@ fn a_symlink_to_a_shell_is_refused_as_a_program() {
     let dir = tempfile::tempdir().unwrap();
     let link = dir.path().join("my-editor");
     std::os::unix::fs::symlink(shell, &link).unwrap();
-    assert!(is_launcher_program(link.to_str().unwrap()));
+    assert!(is_refused_program(link.to_str().unwrap(), &[]));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bare_name_is_resolved_through_the_search_path_to_the_file_it_leads_to() {
+    let Ok(shell) = std::fs::canonicalize("/bin/sh") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(&shell, dir.path().join("harmless-looking")).unwrap();
+    let resolved = resolve_program_in("harmless-looking", vec![dir.path().to_path_buf()]);
+    assert_eq!(resolved, Some(shell));
+    assert!(is_launcher_name(&resolved.unwrap().to_string_lossy()));
+    assert_eq!(
+        resolve_program_in("missing", vec![dir.path().to_path_buf()]),
+        None
+    );
+}
+
+#[test]
+fn extensions_the_mime_database_maps_to_listed_linux_types_are_program_types() {
+    for name in [
+        "a.kdelnk", "a.udeb", "a.ddeb", "a.dll", "a.cpl", "a.drv", "a.ocx", "a.sys", "a.efi",
+    ] {
+        assert!(program_type_on(DesktopOs::Linux, name).is_some(), "{name}");
+    }
 }
