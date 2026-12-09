@@ -9,9 +9,12 @@
 //              every `with_code(message, CODE)` and `.or_code(CODE)` call in
 //              non-test Rust code (`#[cfg(test)] mod` blocks are blanked, the
 //              rest of the file counts). A call whose code argument is computed
-//              fails the check unless its site is listed in COMPUTED_CODE_SITES;
-//              the listed codes must equal the literals and constants of the
-//              mapping function the entry names.
+//              fails the check unless its site is listed in COMPUTED_CODE_SITES.
+//              An entry's codes must equal the literals and constants of its
+//              `mapping` function, or the code arguments of the calls of its
+//              `callers` function; an entry with neither and `codes: []` (the
+//              `err.code()` sites) is trusted: the code comes from the error
+//              type's own `CODES` list, which part (a) already covers.
 //              Constants resolve through the `const X: &str = "…";` items of
 //              all crates (one map; names are expected to be unique).
 //   Mentioned — every `"CODE"` string literal in the crates' non-test Rust files.
@@ -510,6 +513,26 @@ export function parseMappedCodes(src, fnName, consts, file) {
 }
 
 /**
+ * Calls of the functions matching `nameRe` (a regex source) in `body`, with the
+ * text of their arguments; `fn <name>(` definitions are skipped.
+ * @returns {{ name: string, index: number, where: string, args: string[] }[]}
+ */
+function scanCalls(body, nameRe, file) {
+  const out = [];
+  const re = new RegExp(`\\b(${nameRe})\\s*\\(`, "g");
+  let m;
+  while ((m = re.exec(body)) !== null) {
+    if (/\bfn\s+$/.test(body.slice(Math.max(0, m.index - 20), m.index))) continue;
+    const where = `${file}:${lineOf(body, m.index)}`;
+    const open = m.index + m[0].length - 1;
+    const end = matchingClose(body, open);
+    if (end === -1) fail(`${where}: unclosed \`${m[1]}(\``);
+    out.push({ name: m[1], index: m.index, where, args: splitArgs(body.slice(open + 1, end - 1)).map((a) => a.trim()) });
+  }
+  return out;
+}
+
+/**
  * Codes passed as the second argument of `with_code(message, CODE)` and the
  * argument of `.or_code(CODE)` in non-test code. A call whose argument is
  * neither a literal nor a constant path fails unless `file::argument` is in
@@ -523,27 +546,20 @@ export function parseWithCodeCalls(src, consts, file, computedSites = COMPUTED_C
   const out = [];
   const used = usedSites ?? new Set();
   const helperBodies = fnBodies(src, "or_code", file);
-  const re = /\b(with_code|or_code)\s*\(/g;
-  let m;
-  while ((m = re.exec(body)) !== null) {
-    const where = `${file}:${lineOf(body, m.index)}`;
-    if (/\bfn\s+$/.test(body.slice(Math.max(0, m.index - 20), m.index))) continue;
-    if (helperBodies.some(([from, to]) => m.index > from && m.index < to)) continue;
-    const open = m.index + m[0].length - 1;
-    const end = matchingClose(body, open);
-    if (end === -1) fail(`${where}: unclosed \`${m[1]}(\``);
-    const arg = splitArgs(body.slice(open + 1, end - 1))[m[1] === "with_code" ? 1 : 0]?.trim();
+  for (const call of scanCalls(body, "with_code|or_code", file)) {
+    if (helperBodies.some(([from, to]) => call.index > from && call.index < to)) continue;
+    const arg = call.args[call.name === "with_code" ? 1 : 0];
     if (arg === undefined) continue;
-    const code = resolveCode(arg, consts, where);
-    if (code !== null) out.push({ code, where });
+    const code = resolveCode(arg, consts, call.where);
+    if (code !== null) out.push({ code, where: call.where });
     else {
       const key = `${file}::${arg}`;
       const site = computedSites[key];
       if (!site) {
-        fail(`${where}: \`${m[1]}\` gets a computed code (\`${arg}\`); list \`${key}\` in COMPUTED_CODE_SITES with a reason and the codes it can hand out`);
+        fail(`${call.where}: \`${call.name}\` gets a computed code (\`${arg}\`); list \`${key}\` in COMPUTED_CODE_SITES with a reason and the codes it can hand out`);
       }
       used.add(key);
-      for (const c of site.codes) out.push({ code: c, where });
+      for (const c of site.codes) out.push({ code: c, where: call.where });
     }
   }
   return out;
@@ -555,24 +571,14 @@ export function parseWithCodeCalls(src, consts, file, computedSites = COMPUTED_C
  * Fails when there is no call at all. @returns {Set<string>}
  */
 export function parseCallerCodes(src, fnName, arg, consts, file) {
-  const body = blankTestModules(src, file);
+  const calls = scanCalls(blankTestModules(src, file), fnName, file);
+  if (calls.length === 0) fail(`${file}: no call of \`${fnName}\` found`);
   const out = new Set();
-  const re = new RegExp(`\\b${fnName}\\s*\\(`, "g");
-  let calls = 0;
-  let m;
-  while ((m = re.exec(body)) !== null) {
-    if (/\bfn\s+$/.test(body.slice(Math.max(0, m.index - 20), m.index))) continue;
-    const where = `${file}:${lineOf(body, m.index)}`;
-    const open = m.index + m[0].length - 1;
-    const end = matchingClose(body, open);
-    if (end === -1) fail(`${where}: unclosed \`${fnName}(\``);
-    const expr = splitArgs(body.slice(open + 1, end - 1))[arg]?.trim();
-    const code = expr === undefined ? null : resolveCode(expr, consts, where);
-    if (code === null) fail(`${where}: argument ${arg} of \`${fnName}\` is not a string literal or \`&str\` constant`);
+  for (const call of calls) {
+    const code = call.args[arg] === undefined ? null : resolveCode(call.args[arg], consts, call.where);
+    if (code === null) fail(`${call.where}: argument ${arg} of \`${fnName}\` is not a string literal or \`&str\` constant`);
     out.add(code);
-    calls++;
   }
-  if (calls === 0) fail(`${file}: no call of \`${fnName}\` found`);
   return out;
 }
 
