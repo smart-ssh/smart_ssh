@@ -78,6 +78,9 @@ struct TreeSftp {
     real_path: Arc<AtomicBool>,
     /// `real_path` answers with a doubled leading and a trailing slash.
     odd_spelling: Arc<AtomicBool>,
+    /// One-shot actions run after the next `real_path` / `lstat` answered:
+    /// someone changing the tree between two requests.
+    after_call: Arc<Mutex<Vec<(&'static str, Box<dyn FnOnce() + Send>)>>>,
 }
 
 impl TreeSftp {
@@ -167,6 +170,18 @@ impl TreeSftp {
             .lock()
             .unwrap()
             .insert(dir.to_string(), target.to_string());
+    }
+    fn fire_after(&self, call: &str) {
+        let hook = {
+            let mut hooks = self.after_call.lock().unwrap();
+            hooks
+                .iter()
+                .position(|(c, _)| *c == call)
+                .map(|i| hooks.remove(i).1)
+        };
+        if let Some(hook) = hook {
+            hook();
+        }
     }
     fn entry(path: &str, n: &Node) -> RemoteEntry {
         RemoteEntry {
@@ -289,26 +304,31 @@ impl SftpSession for TreeSftp {
     }
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         let resolved = self.resolve(path, false);
-        self.nodes
+        let answer = self
+            .nodes
             .lock()
             .unwrap()
             .get(&resolved)
             .map(|n| Self::entry(path, n))
-            .ok_or_else(|| Self::missing(path))
+            .ok_or_else(|| Self::missing(path));
+        self.fire_after("lstat");
+        answer
     }
     async fn real_path(&mut self, path: &str) -> Result<String, SshError> {
         if !self.real_path.load(Ordering::SeqCst) {
             return Err(SshError::ChannelError("real_path is not supported".into()));
         }
         let resolved = self.resolve(path, true);
-        if self.nodes.lock().unwrap().contains_key(&resolved) {
-            if self.odd_spelling.load(Ordering::SeqCst) {
-                return Ok(format!("/{resolved}/"));
-            }
-            Ok(resolved)
-        } else {
+        let known = self.nodes.lock().unwrap().contains_key(&resolved);
+        let answer = if !known {
             Err(Self::missing(path))
-        }
+        } else if self.odd_spelling.load(Ordering::SeqCst) {
+            Ok(format!("/{resolved}/"))
+        } else {
+            Ok(resolved)
+        };
+        self.fire_after("real_path");
+        answer
     }
     async fn remove(&mut self, path: &str) -> Result<(), SshError> {
         let path = &self.resolve(path, false);
@@ -1089,6 +1109,61 @@ async fn test_the_canonical_shortcut_never_accepts_a_swapped_root() {
     sftp.real_path.store(true, Ordering::SeqCst);
     sftp.swap_for_link("/t", "/keep");
     let inside = InsideRoot::new(&mut sftp, "/t").await;
+    let err = inside
+        .check(&mut sftp, "/t/sub", "sub", true)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
+}
+
+/// The root alternates between a link and a plain folder around the two
+/// requests of `InsideRoot::new`: a canonical path read while it was a link
+/// must not be stored, even though `lstat` then sees a folder.
+#[tokio::test]
+async fn test_the_canonical_shortcut_ignores_a_root_that_alternates() {
+    let mut sftp = TreeSftp::default()
+        .dir("/keep")
+        .dir("/keep/sub")
+        .link("/t", "/keep");
+    sftp.real_path.store(true, Ordering::SeqCst);
+    let as_folder = {
+        let tree = sftp.clone();
+        move || {
+            tree.link_targets.lock().unwrap().remove("/t");
+            let mut nodes = tree.nodes.lock().unwrap();
+            for path in ["/t", "/t/sub"] {
+                let mut node = nodes["/keep"].clone();
+                node.is_dir = true;
+                nodes.insert(path.to_string(), node);
+            }
+        }
+    };
+    let as_link = {
+        let tree = sftp.clone();
+        move || {
+            let mut nodes = tree.nodes.lock().unwrap();
+            nodes.remove("/t/sub");
+            let link = nodes.get_mut("/t").unwrap();
+            link.is_dir = false;
+            link.is_symlink = true;
+            tree.link_targets
+                .lock()
+                .unwrap()
+                .insert("/t".into(), "/keep".into());
+        }
+    };
+    {
+        let mut hooks = sftp.after_call.lock().unwrap();
+        hooks.push(("real_path", Box::new(as_folder)));
+        hooks.push(("lstat", Box::new(as_link)));
+    }
+    let inside = InsideRoot::new(&mut sftp, "/t").await;
+    // The root is a link again (the change that was not triggered yet
+    // happens now): `/t/sub` resolves into `/keep/sub`.
+    let pending: Vec<_> = sftp.after_call.lock().unwrap().drain(..).collect();
+    for (_, hook) in pending {
+        hook();
+    }
     let err = inside
         .check(&mut sftp, "/t/sub", "sub", true)
         .await

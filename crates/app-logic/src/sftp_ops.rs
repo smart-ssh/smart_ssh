@@ -50,8 +50,9 @@ pub trait DirLister: Send {
 /// The root is taken as the user selected it: the callers `lstat` it as a
 /// folder right before (a link there stops the operation), and replacing it
 /// afterwards needs write access above it. [`InsideRoot::new`] keeps the
-/// canonical shortcut only for a root that `lstat` still reports as a plain
-/// folder, so the shortcut never accepts what the `lstat` chain rejects.
+/// canonical shortcut only when the server's canonical path equals the
+/// selected path, so the shortcut never accepts what the `lstat` chain
+/// rejects.
 struct InsideRoot {
     root: String,
     canonical_root: Option<String>,
@@ -59,16 +60,14 @@ struct InsideRoot {
 
 impl InsideRoot {
     async fn new(sftp: &mut dyn SftpSession, root: &str) -> Self {
-        // The canonical path comes first and `lstat` confirms afterwards that
-        // the root is no link: a canonical path read from a swapped root
-        // (it would be the link's target) is never stored. Without a
-        // canonical path nothing is stored and `lstat` is not needed here.
+        // The shortcut is kept only when the server's canonical path is the
+        // selected path itself: then it cannot describe another object than
+        // the root, whatever the root is turned into afterwards. A root that
+        // is (or just was) a link, or lies below one, answers differently and
+        // gets no shortcut; the `lstat` chain decides then.
         let canonical_root = match sftp.real_path(root).await {
-            Ok(canonical) => match sftp.lstat(root).await {
-                Ok(entry) if entry.is_dir && !entry.is_symlink => Some(canonical),
-                _ => None,
-            },
-            Err(_) => None,
+            Ok(canonical) if normalized(&canonical) == normalized(root) => Some(canonical),
+            _ => None,
         };
         Self {
             root: root.to_string(),
