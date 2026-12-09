@@ -5,6 +5,7 @@ use regex::Regex;
 use super::command_runners::runner_commands;
 use super::prefix_strip::{resolve_segment_command, strip_prefix_readings, strip_prefixes};
 use super::prefix_words::normalize_blanks;
+pub(crate) use super::segments::{segment_command, segment_command_with};
 use super::shell_lexer;
 use super::wrapper_options::PASSTHROUGH_WRAPPERS;
 
@@ -99,27 +100,6 @@ pub(super) fn normalize_whitespace(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Zerlegt `command` vollständig in einzeln klassifizierbare Teilstücke —
-/// Top-Level-Verkettungen (`split_command`) UND, pro Teilkommando,
-/// rekursiv jede darin enthaltene Command-Substitution (`strip_substitutions`,
-/// gleiche Rekursionstiefe wie `engine::evaluate_segment_explained`) und
-/// jedes Kommando hinter Shell-Syntax (`compound::inner_commands`).
-///
-/// `pub(crate)` statt `pub(super)` wie die übrigen Parser-Bausteine (Spec
-/// 0026, Abschnitt 2: "Wiederverwende die bestehende Kommando-
-/// Segmentierungsfunktion ... falls sie aktuell nicht öffentlich/
-/// wiederverwendbar ist, mache sie das") — `crate::risk` braucht exakt
-/// dieselbe Zerlegung wie die Filter-Engine, nur ohne deren
-/// Decision-Aggregation (Hard-Blacklist/Regeln/Confirm-Eskalation bleiben
-/// reine `filter`-Interna). Bei `Empty`/`Ambiguous` wird das (normalisierte)
-/// Gesamtkommando als einzelnes Element zurückgegeben, statt nichts zu
-/// liefern — ein Risiko-Klassifizierer soll auch bei nicht sicher
-/// zerlegbaren Eingaben noch gegen die Muster prüfen können, nur eben ohne
-/// Teilkommando-Auflösung.
-pub(crate) fn segment_command(command: &str) -> Vec<String> {
-    segment_command_at_depth(command, 0, false, &[])
-}
-
 /// The resolved forms of `segments` and, Issue #1208, of the segments of
 /// `command` with their command substitutions and non-ASCII spaces kept:
 /// with the substitutions removed, `sudo -p $(x) reboot` reads as `sudo -p
@@ -131,7 +111,13 @@ pub(crate) fn resolved_forms(command: &str, segments: &[String]) -> Vec<String> 
         .iter()
         .map(|segment| resolve_effective_command(segment))
         .collect();
-    let raw_segments = segment_command_at_depth(command, 0, true, &[]);
+    let raw_segments = super::segments::segment_command_at_depth(
+        command,
+        0,
+        true,
+        &[],
+        super::compound::within_analysis_limit(command),
+    );
     for form in raw_segments
         .iter()
         .flat_map(|segment| resolve_effective_command_readings(segment))
@@ -191,64 +177,6 @@ pub(crate) fn ambiguous_text_fragments(command: &str) -> Vec<String> {
         return Vec::new();
     }
     super::naive_split::naive_text_fragments(command, usize::MAX, usize::MAX)
-}
-
-/// With `keep_substitutions`, each segment keeps its command substitutions
-/// and non-ASCII spaces (for [`resolved_forms`]). `read`: the substitutions the caller already descended into (the
-/// segment's own, for a command read out of it: twice doubles the work per
-/// level). One the segment did not see (a `case` pattern) is descended into.
-fn segment_command_at_depth(
-    command: &str,
-    depth: usize,
-    keep_substitutions: bool,
-    read: &[String],
-) -> Vec<String> {
-    match split_command(command) {
-        ParseResult::Empty => Vec::new(),
-        ParseResult::Ambiguous { .. } if keep_substitutions => vec![normalize_blanks(command)],
-        ParseResult::Ambiguous { .. } => vec![normalize_whitespace(command)],
-        ParseResult::Segments(segments) => {
-            let mut result = Vec::new();
-            for segment in segments {
-                let (literal, inner_contents) = strip_substitutions(&segment);
-                if keep_substitutions {
-                    result.push(normalize_blanks(&segment));
-                } else {
-                    let literal = normalize_whitespace(&literal);
-                    // A substitution can be the value of a wrapper option
-                    // (`sudo -D $(…) cmd`), which the stripped text no longer
-                    // shows; add the command resolved with it.
-                    let resolved = (!inner_contents.is_empty())
-                        .then(|| resolve_segment_command(&segment))
-                        .filter(|resolved| *resolved != resolve_effective_command(&literal));
-                    result.push(literal);
-                    result.extend(resolved);
-                }
-                if depth >= MAX_SUBSTITUTION_DEPTH {
-                    continue;
-                }
-                // The commands behind reserved words, openers and
-                // redirections count as segments of their own.
-                for inner in super::compound::inner_commands(&segment).forms {
-                    result.extend(segment_command_at_depth(
-                        &inner.text,
-                        depth + 1,
-                        keep_substitutions,
-                        &inner_contents,
-                    ));
-                }
-                for inner in inner_contents.iter().filter(|inner| !read.contains(inner)) {
-                    result.extend(segment_command_at_depth(
-                        inner,
-                        depth + 1,
-                        keep_substitutions,
-                        &[],
-                    ));
-                }
-            }
-            result
-        }
-    }
 }
 
 fn elevation_regex() -> &'static Regex {

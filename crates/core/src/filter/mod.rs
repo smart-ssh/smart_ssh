@@ -19,6 +19,7 @@ mod plain_sudo;
 mod policy_rules;
 mod prefix_strip;
 mod prefix_words;
+mod segments;
 mod shell_lexer;
 mod types;
 mod wrapper_options;
@@ -65,12 +66,15 @@ pub(crate) use command_runners::runs_given_commands;
 pub(crate) use command_runners::runner_commands;
 pub(crate) use naive_split::overlong_parts;
 pub(crate) use parser::{
-    ambiguous_text_fragments, resolved_forms, segment_command, strip_substitutions,
+    ambiguous_text_fragments, resolved_forms, segment_command, segment_command_with,
+    strip_substitutions,
 };
 pub(crate) use pattern::CompiledPattern;
 // The risk rating denies what the engine denies for too much syntax
 // (`risk::classifier`); internal detail between the two modules.
-pub(crate) use compound::exceeds_syntax_bounds;
+#[cfg(test)]
+pub(crate) use compound::ANALYSIS_MAX_BYTES;
+pub(crate) use compound::{exceeds_syntax_bounds, within_analysis_limit};
 // Unabhängiger Review-Pass, Spec 0026: ebenfalls von `crate::risk` wieder-
 // verwendet — ohne diese Normalisierung sind die Risiko-Muster durch ein
 // vorangestelltes `sudo`/`env`/`bash -c` wirkungslos, weil fast alle Muster

@@ -15,6 +15,19 @@ use super::engine::{
 use super::prefix_words::{normalize_blanks, prefix_words, PrefixWord};
 use super::types::{Decision, EvaluationTrace, Rule, TraceKind};
 
+/// The longest command (in bytes) whose commands behind shell syntax are read
+/// (this module, the `&>` reading). The work of the readings grows faster
+/// than the length of the text, so a longer command is not read this way: it
+/// goes through the checks for text over the length limit instead (Spec 0002,
+/// 4.7), which always ask for confirmation. 4 KB keeps the worst command
+/// measured in review well under a second.
+pub(crate) const ANALYSIS_MAX_BYTES: usize = 2048;
+
+/// Whether `command` is short enough for the readings of this module.
+pub(crate) fn within_analysis_limit(command: &str) -> bool {
+    command.len() <= ANALYSIS_MAX_BYTES
+}
+
 /// Bounds the number of stripping steps for the bash reading of a segment and
 /// for each piece of its POSIX `&>` reading. A reading that runs out of steps
 /// is reported as [`InnerCommands::overflow`].
@@ -120,13 +133,7 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
         let Some(reading) = without_ampersand_redirects(command) else {
             return;
         };
-        // The reading holds the substitutions of `command` again; the split
-        // of `command` evaluated them already.
-        let skip: Vec<String> = read
-            .iter()
-            .cloned()
-            .chain(super::parser::strip_substitutions(command).1)
-            .collect();
+        let skip = reading_skip(command, read);
         let mut extra = as_kind(
             self.evaluate_parsed_skipping(&reading, rules, depth + 1, &skip),
             TraceKind::EmbeddedCode,
@@ -139,6 +146,22 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
         trace.decision = combine(trace.decision.clone(), extra.decision.clone());
         trace.sub_command_traces.push(extra);
     }
+}
+
+/// The substitutions the `&>` reading of `command` does not descend into: the
+/// ones in `read`, and the ones of `command` itself where its split returned
+/// segments, which evaluated them. Text the split did not read (ambiguous) is
+/// checked by its fragments and codes only, so the reading has to descend
+/// into its substitutions.
+fn reading_skip(command: &str, read: &[String]) -> Vec<String> {
+    let mut skip = read.to_vec();
+    if matches!(
+        super::parser::split_command(command),
+        super::parser::ParseResult::Segments(_)
+    ) {
+        skip.extend(super::parser::strip_substitutions(command).1);
+    }
+    skip
 }
 
 /// The command list of the subshell (`( ... )`) or group (`{ ...`, the
@@ -623,4 +646,20 @@ fn redirection(word: &str) -> Option<bool> {
         return None;
     }
     Some(target.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reading_skip;
+
+    #[test]
+    fn test_reading_skip_holds_the_substitutions_of_split_text_only() {
+        let read = vec!["id".to_string()];
+        let split = reading_skip("echo $(ls) &>/tmp/o", &read);
+        assert_eq!(split, ["id", "ls"]);
+        // A control character makes the text ambiguous: not split, so its
+        // substitutions were not evaluated by the split.
+        let ambiguous = reading_skip("echo $(ls) &>/tmp/o \u{1}", &read);
+        assert_eq!(ambiguous, ["id"]);
+    }
 }

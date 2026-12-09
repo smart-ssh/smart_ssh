@@ -432,3 +432,42 @@ async fn test_compound_nested_substitutions_are_evaluated_in_linear_work() {
         );
     }
 }
+
+/// Over `ANALYSIS_MAX_BYTES` the commands behind shell syntax are not read:
+/// the text needs confirmation (never `AutoExec`, also with an allow-all
+/// rule), a `Deny` rule or the hard blacklist still bite on a command at the
+/// start of a fragment, and the same text just below the limit is read.
+#[tokio::test]
+async fn test_compound_text_over_the_analysis_limit_needs_confirmation() {
+    let limit = crate::filter::compound::ANALYSIS_MAX_BYTES;
+    let padded = |hidden: &str, len: usize| {
+        let head = format!("{hidden}; echo ");
+        format!("{head}{}", "a".repeat(len - head.len()))
+    };
+    let mut rules = docker_rules();
+    rules.push(allow_all());
+
+    let below = padded("! docker rm -f prod", limit);
+    assert!(matches!(
+        decide(rules.clone(), &below).await,
+        Decision::Deny { .. }
+    ));
+
+    let above = padded("! docker rm -f prod", limit + 1);
+    let decision = decide(rules.clone(), &above).await;
+    assert!(
+        matches!(decision, Decision::Confirm { ref code, .. } if code == "FILTER_COMMAND_TOO_LONG"),
+        "{decision:?}"
+    );
+
+    // Not behind syntax: the fragment check still denies.
+    let plain = padded("docker rm -f prod", limit + 1);
+    assert!(matches!(
+        decide(rules.clone(), &plain).await,
+        Decision::Deny { .. }
+    ));
+    let blacklisted = padded("rm -rf /", limit + 1);
+    let trace = engine(rules).evaluate_explained(&blacklisted, &ctx()).await;
+    assert!(trace.matched_hard_blacklist_entry.is_some());
+    assert!(!matches!(trace.decision, Decision::AutoExec));
+}

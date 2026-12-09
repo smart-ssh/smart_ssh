@@ -1,6 +1,6 @@
 //! The work one `evaluate()` may do is bounded by a count, not by time.
 
-use super::work_budget::{evaluations_used, BASE_EVALUATIONS, EVALUATIONS_PER_BYTE};
+use super::work_budget::{evaluations_used, BASE_EVALUATIONS, BYTES_PER_EVALUATION};
 use super::*;
 
 struct NoRules;
@@ -79,6 +79,50 @@ async fn test_work_over_the_budget_is_denied() {
     assert!(is_too_deep(&decision), "{decision:?}");
     assert_eq!(
         used,
-        BASE_EVALUATIONS + EVALUATIONS_PER_BYTE * command.len()
+        BASE_EVALUATIONS + command.len() / BYTES_PER_EVALUATION
+    );
+}
+
+/// Text over the limit for reading the commands behind shell syntax is not
+/// read that way: it costs no evaluation of its own and needs confirmation,
+/// while the same text just below the limit is read. Without the limit the
+/// nested text below uses the whole budget.
+#[tokio::test]
+async fn test_text_over_the_analysis_limit_is_not_read_behind_syntax() {
+    let limit = crate::filter::compound::ANALYSIS_MAX_BYTES;
+    let shape = "(ls $(INNER) &>/tmp/o)";
+    let mut over = nest(1, shape);
+    while over.len() <= limit {
+        over = shape.replace("INNER", &over);
+    }
+    let (used, decision) = used_for(&over).await;
+    assert!(used <= 1, "used {used} evaluations");
+    assert!(
+        matches!(decision, Decision::Confirm { ref code, .. } if code == FILTER_COMMAND_TOO_LONG),
+        "{decision:?}"
+    );
+
+    let mut under = nest(1, shape);
+    while shape.replace("INNER", &under).len() <= limit {
+        under = shape.replace("INNER", &under);
+    }
+    assert!(under.len() <= limit);
+    let (used, _) = used_for(&under).await;
+    assert!(used > 1, "used {used} evaluations");
+}
+
+/// A command with many groups, each with a redirection, stays below the
+/// budget up to the analysis limit: the budget does not deny harmless text.
+#[tokio::test]
+async fn test_harmless_text_up_to_the_analysis_limit_is_not_denied_by_the_budget() {
+    let limit = crate::filter::compound::ANALYSIS_MAX_BYTES;
+    let unit = "( ls &>/tmp/o ) ; ";
+    let command = unit.repeat(limit / unit.len());
+    assert!(command.len() <= limit);
+    let (used, decision) = used_for(&command).await;
+    assert!(!is_too_deep(&decision), "{decision:?}");
+    assert!(
+        used < BASE_EVALUATIONS + command.len() / BYTES_PER_EVALUATION,
+        "used {used} evaluations"
     );
 }

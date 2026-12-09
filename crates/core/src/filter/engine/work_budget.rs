@@ -1,13 +1,20 @@
 //! The work budget of one `evaluate()`.
 
 /// How many commands one `evaluate()` may evaluate: [`BASE_EVALUATIONS`] plus
-/// [`EVALUATIONS_PER_BYTE`] for every byte of the text (every command, code or
-/// substitution read out of the text counts one). Each level of nesting can
-/// read the same text more than one way, so without a bound the work grows
-/// exponentially with the depth; a command that needs more is denied like
-/// one that nests too deeply, never rated by the part that was read.
-pub(super) const BASE_EVALUATIONS: usize = 1024;
-pub(super) const EVALUATIONS_PER_BYTE: usize = 1;
+/// one for every [`BYTES_PER_EVALUATION`] bytes of the text (every command,
+/// code or substitution read out of the text counts one). Each level of
+/// nesting can read the same text more than one way, so without a bound the
+/// count grows exponentially with the depth; a command that needs more is
+/// denied like one that nests too deeply, never rated by the part that was
+/// read.
+///
+/// The budget bounds the number of evaluations, not the work of each one.
+/// That is bounded by the length of the text: only a command up to
+/// `compound::ANALYSIS_MAX_BYTES` is read at all (longer text takes the path
+/// of text over the length limit), so every evaluation is of a short text.
+pub(super) const BASE_EVALUATIONS: usize = 256;
+/// One more evaluation for every this many bytes of the text.
+pub(super) const BYTES_PER_EVALUATION: usize = 8;
 
 thread_local! {
     /// Evaluations left for the `evaluate()` running on this thread (the
@@ -30,8 +37,7 @@ pub(super) fn evaluations_used() -> usize {
 /// budget, sized by the text.
 pub(super) fn take_evaluation(command: &str, depth: usize) -> bool {
     if depth == 0 {
-        let budget =
-            BASE_EVALUATIONS.saturating_add(EVALUATIONS_PER_BYTE.saturating_mul(command.len()));
+        let budget = BASE_EVALUATIONS.saturating_add(command.len() / BYTES_PER_EVALUATION);
         EVALUATIONS_START.set(budget);
         EVALUATIONS_LEFT.set(budget);
     }

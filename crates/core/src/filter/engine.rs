@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use crate::ai::{default_log_redactor, OutputRedactor};
 
 use super::command_runners;
+use super::compound::ANALYSIS_MAX_BYTES;
 use super::parser::{self, ParseResult};
 use super::policy_rules::PolicyRules;
 use super::prefix_words::{self, normalize_blanks};
@@ -108,7 +109,8 @@ pub async fn matches_hard_blacklist(command: &str) -> bool {
     fn hit(trace: &EvaluationTrace) -> bool {
         trace.matched_hard_blacklist_entry.is_some() || trace.sub_command_traces.iter().any(hit)
     }
-    let engine = FilterEngine::with_max_command_length(NoRules, usize::MAX);
+    let mut engine = FilterEngine::with_max_command_length(NoRules, usize::MAX);
+    engine.analysis_limit = usize::MAX;
     let ctx = EvalContext {
         server_id: crate::shared::ServerId(uuid::Uuid::nil()),
         tags: Vec::new(),
@@ -121,6 +123,9 @@ pub async fn matches_hard_blacklist(command: &str) -> bool {
 pub struct FilterEngine<S: PolicyStore> {
     store: S,
     max_command_length: usize,
+    /// The length over which a command is not parsed as a whole: the maximum
+    /// or `compound::ANALYSIS_MAX_BYTES` if that is lower (Spec 0002, 4.9).
+    analysis_limit: usize,
     /// Bereits gemeldete ungültige Muster (Regel-Kennung + Hash des
     /// Musters). Hält nie den Mustertext selbst; begrenzt auf
     /// [`REPORTED_INVALID_PATTERNS_CAP`] Einträge.
@@ -201,6 +206,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         Self {
             store,
             max_command_length: DEFAULT_MAX_COMMAND_LENGTH,
+            analysis_limit: ANALYSIS_MAX_BYTES.min(DEFAULT_MAX_COMMAND_LENGTH),
             reported_invalid: std::sync::Mutex::new(std::collections::HashSet::new()),
         }
     }
@@ -209,6 +215,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         Self {
             store,
             max_command_length,
+            analysis_limit: ANALYSIS_MAX_BYTES.min(max_command_length),
             reported_invalid: std::sync::Mutex::new(std::collections::HashSet::new()),
         }
     }
@@ -276,7 +283,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         // A1.1 nennt sie ausdrücklich, und keines der drei trägt
         // Kommandotext. Nachgesehen statt angenommen — jede `reason`, die
         // `evaluate_explained_inner` erzeugt, ist entweder ein fester Text,
-        // enthält das Längenlimit (`self.max_command_length`) oder eine
+        // enthält das Längenlimit (`self.analysis_limit`) oder eine
         // `RuleId`; `matched_rule` ist eine `RuleId`, nicht die `Rule` samt
         // `pattern`; `matched_hard_blacklist_entry` ist der Anzeigetext
         // eines eingebauten Musters. `sub_command_traces` wird bewusst
@@ -350,7 +357,8 @@ impl<S: PolicyStore> FilterEngine<S> {
             // candidates) decide while the rule set is incomplete.
             rules.retain(|r| r.action != RuleAction::Allow);
         }
-        if exceeds_command_length_limit(command, self.max_command_length) {
+        if exceeds_command_length_limit(command, self.analysis_limit) {
+            // Over `analysis_limit` the text takes this path too (4.9).
             // Testfall 11: bewusst VOR jedem Parsing geprüft, damit extrem
             // lange Payloads gar nicht erst vollständig analysiert werden
             // müssen. Deny-Regeln und Hard-Blacklist sehen trotzdem die

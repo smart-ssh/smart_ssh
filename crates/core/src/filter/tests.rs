@@ -325,16 +325,19 @@ async fn test_multibyte_command_over_byte_limit_forces_confirm_despite_allow() {
     );
 }
 
-/// Issue #110: Grenze bei genau `DEFAULT_MAX_COMMAND_LENGTH` Bytes (mit Mehrbyte-Zeichen). Bis
-/// einschließlich der Grenze werten Filter-Engine **und** Klassifizierer
-/// normal aus, ein Byte darüber prüfen beide nur noch naive Teilstücke.
+/// Issue #110: Grenze bei genau `ANALYSIS_MAX_BYTES` Bytes (mit Mehrbyte-
+/// Zeichen). Bis einschließlich der Grenze wertet die Filter-Engine normal
+/// aus, ein Byte darüber prüft sie nur noch naive Teilstücke (Spec 0002,
+/// 4.7/4.9). Der Klassifizierer liest über dieser Grenze keine Kommandos
+/// hinter Shell-Syntax mehr, stuft den Text aber weiter ein; seine eigene
+/// Grenze ist `DEFAULT_MAX_COMMAND_LENGTH`.
 #[tokio::test]
 async fn test_byte_limit_boundary_is_shared_by_filter_and_classifier() {
     use crate::risk::{RiskLevel, RuleBasedRiskClassifier};
 
     let eng = engine(allow_iptables());
 
-    let at_limit = multibyte_command_with_bytes(DEFAULT_MAX_COMMAND_LENGTH);
+    let at_limit = multibyte_command_with_bytes(super::ANALYSIS_MAX_BYTES);
     let trace = eng.evaluate_explained(&at_limit, &ctx("srv1", &[])).await;
     assert!(
         matches!(trace.decision, Decision::AutoExec),
@@ -347,7 +350,7 @@ async fn test_byte_limit_boundary_is_shared_by_filter_and_classifier() {
         "an der Grenze stuft der Klassifizierer normal ein"
     );
 
-    let over_limit = multibyte_command_with_bytes(DEFAULT_MAX_COMMAND_LENGTH + 1);
+    let over_limit = multibyte_command_with_bytes(super::ANALYSIS_MAX_BYTES + 1);
     let trace = eng.evaluate_explained(&over_limit, &ctx("srv1", &[])).await;
     assert!(
         matches!(
@@ -357,11 +360,20 @@ async fn test_byte_limit_boundary_is_shared_by_filter_and_classifier() {
         "ein Byte über der Grenze: {:?}",
         trace.decision
     );
-    let assessment = RuleBasedRiskClassifier.classify(&over_limit);
     assert_eq!(
-        assessment.server_risk,
+        RuleBasedRiskClassifier.classify(&over_limit).server_risk,
         RiskLevel::Red,
-        "ein Byte über der Grenze stuft der Klassifizierer die Teilstücke ein"
+        "über der Grenze stuft der Klassifizierer den Text weiter ein"
+    );
+
+    // The classifier's own limit: one byte over it only the pieces are rated.
+    let over_classifier_limit = multibyte_command_with_bytes(DEFAULT_MAX_COMMAND_LENGTH + 1);
+    assert_eq!(
+        RuleBasedRiskClassifier
+            .classify(&over_classifier_limit)
+            .server_risk,
+        RiskLevel::Red,
+        "ein Byte über der Grenze des Klassifizierers stuft er die Teilstücke ein"
     );
 }
 

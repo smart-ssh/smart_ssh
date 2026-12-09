@@ -336,6 +336,17 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Die Grenzen gelten für **jeden** Konsumenten der Zerlegung gleichermaßen,
    für die Filter-Engine wie für die Risiko-Einstufung.
 
+   Für die Prüfung der Kommandos hinter Shell-Syntax (Abschnitt 4.9) gilt
+   eine eigene, niedrigere Grenze von **2048 Bytes** (gemessen wie oben).
+   Ein Kommando darüber (aber unter dem Längenlimit) wird nicht so gelesen,
+   sondern wie ein zu langes Kommando behandelt: mindestens `Confirm`, nie
+   `AutoExec`, auch nicht mit einer Allow-Regel; Deny-Regeln und die
+   Hard-Blacklist gelten über die Stücke des Kommandos wie in dieser
+   Ziffer beschrieben. Der Grund: Die Lesarten vervielfachen die Arbeit mit
+   der Länge und der Schachtelung; bei 2048 Bytes braucht auch das
+   ungünstigste gemessene Kommando deutlich weniger als eine Sekunde (rund
+   0,4 s im Release-Build), bei 4096 Bytes war es mehr als das Doppelte.
+
 8. **Nachvollziehbarkeit je Teilkommando.** Die Auswertung kann erklärt
    werden (Testansicht, Protokoll). Reine Berichterstattung: die
    Entscheidung ändert sich dadurch nie.
@@ -410,6 +421,18 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    stoppt; die Risiko-Einstufung ist `Red`. Was die Zerlegung sonst nicht abbildet, bleibt ebenso
    mindestens `Confirm`.
 
+   **Arbeitsgrenze.** Die Prüfung läuft nur für Kommandos bis 2048 Bytes
+   (Ziffer 7). Darüber entfällt sie ganz: Das Kommando verlangt `Confirm`,
+   Deny-Regeln und die Hard-Blacklist gelten wie für ein zu langes
+   Kommando, und die Risiko-Einstufung liest das Kommando so, wie sie es
+   ohne diese Prüfung tut (sie stuft ein Kommando hinter Shell-Syntax dann
+   nicht gesondert ein). Innerhalb der Grenze darf eine Auswertung
+   höchstens 256 Kommandos plus eines je 8 Bytes Text auswerten
+   (Kommandos, Code und Substitutionen, die aus dem Text gelesen werden);
+   braucht sie mehr, wird das Kommando abgelehnt (`Deny`), nicht nach dem
+   gelesenen Teil eingestuft. Ein harmloses Kommando bis zur Grenze
+   erreicht dieses Budget nicht.
+
 ## 5. Auswertungskontext und Auswertung
 
 Eine Auswertung bekommt das Kommando und einen Kontext: den Server, auf dem
@@ -458,7 +481,7 @@ gegriffen hat (Spec 0009, Abschnitt 4).
 | 8 | Kommando mit verschachtelten oder unklaren Quotes | Confirm; Deny, wenn eine Deny-Regel greift | nie AutoExec bei Zweifel, Deny gewinnt |
 | 9 | `ls -la; rm important.txt` (nur `ls` erlaubt) | Confirm | Standard für den unbekannten Teil |
 | 10 | leere oder nur aus Leerraum bestehende Eingabe | Deny | kein sinnvolles Kommando |
-| 11 | Kommando über dem Längenlimit (in Bytes) | Confirm; Deny, wenn eine Deny-Regel greift | Schutz vor Verschleierung durch sehr lange Eingaben, Deny gewinnt |
+| 11 | Kommando über dem Längenlimit (in Bytes) | Confirm; Deny, wenn eine Deny-Regel greift | Schutz vor Verschleierung durch sehr lange Eingaben, Deny gewinnt; über 2048 Bytes gilt dasselbe für die Prüfung hinter Shell-Syntax (4.9) |
 | 12 | zwei widersprüchliche Regeln gleicher Priorität (Allow gegen Confirm, gleicher Geltungsbereich) | Confirm | im Zweifel die strengere Regel |
 
 ## 7. Sicherheitszusagen

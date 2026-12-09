@@ -18,7 +18,18 @@ pub(crate) struct OverlongParts<'a> {
 }
 
 pub(crate) fn overlong_parts(command: &str, limit: usize) -> OverlongParts<'_> {
-    let head = fitting_head(command, limit);
+    overlong_parts_with_head_limit(command, limit, limit)
+}
+
+/// [`overlong_parts`] where the head has to fit `head_limit` (at most
+/// `limit`) bytes, not `limit`. Text the head would not take is part of the
+/// pieces.
+pub(crate) fn overlong_parts_with_head_limit(
+    command: &str,
+    limit: usize,
+    head_limit: usize,
+) -> OverlongParts<'_> {
+    let head = fitting_head(command, head_limit.min(limit));
     let (rest, max_pieces) = match head {
         Some(head) => (&command[head.len()..], (limit - head.len()) / 2),
         None => (command, limit / 2),

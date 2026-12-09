@@ -1,8 +1,8 @@
 use crate::filter::{
     ambiguous_text_fragments, exceeds_command_length_limit, extract_shell_c_style_codes,
     overlong_parts, program_source, resolve_effective_command, resolved_forms, runner_commands,
-    segment_command, strip_substitutions, ProgramSource, DEFAULT_MAX_COMMAND_LENGTH,
-    MAX_SUBSTITUTION_DEPTH,
+    segment_command, segment_command_with, strip_substitutions, within_analysis_limit,
+    ProgramSource, DEFAULT_MAX_COMMAND_LENGTH, MAX_SUBSTITUTION_DEPTH,
 };
 
 use super::patterns::{
@@ -45,6 +45,11 @@ impl RuleBasedRiskClassifier {
         // against its Deny rules (`overlong_parts`): the text without
         // trailing blanks and comment if that fits, the pieces unparsed.
         let mut acc = RiskAccumulator::new();
+        // Decided once for the whole text: the commands behind shell syntax
+        // are not read in a command over the limit of `compound`, as in the
+        // filter engine (Spec 0002, 4.9); the rating then reads it as it
+        // did without them.
+        acc.compound_analysis = within_analysis_limit(command);
         if exceeds_command_length_limit(command, DEFAULT_MAX_COMMAND_LENGTH) {
             let parts = overlong_parts(command, DEFAULT_MAX_COMMAND_LENGTH);
             if let Some(head) = parts.head {
@@ -82,6 +87,9 @@ pub(super) struct RiskAccumulator {
     server_risk_reason: Option<&'static str>,
     pub(super) data_risk: RiskLevel,
     data_risk_reason: Option<&'static str>,
+    /// Whether the commands behind shell syntax are read (see
+    /// `filter::within_analysis_limit`).
+    compound_analysis: bool,
 }
 
 impl RiskAccumulator {
@@ -91,6 +99,7 @@ impl RiskAccumulator {
             server_risk_reason: None,
             data_risk: RiskLevel::None,
             data_risk_reason: None,
+            compound_analysis: true,
         }
     }
 }
@@ -114,11 +123,14 @@ impl RiskAccumulator {
 /// further (no unbounded recursion). The outer levels are still rated, so
 /// the result is never lower than without the unwrapping.
 pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulator) {
-    let mut segments = segment_command(command);
+    let mut segments = segment_command_with(command, acc.compound_analysis);
     // More shell syntax in front of the commands, or more commands behind
     // it, than the split reads: a command in the unread part was not rated,
     // so the rating is not lower than Red.
-    if crate::filter::exceeds_syntax_bounds(&segments) && acc.server_risk < RiskLevel::Red {
+    if acc.compound_analysis
+        && crate::filter::exceeds_syntax_bounds(&segments)
+        && acc.server_risk < RiskLevel::Red
+    {
         acc.server_risk = RiskLevel::Red;
         acc.server_risk_reason = Some(SYNTAX_OVERFLOW_RED_REASON);
     }

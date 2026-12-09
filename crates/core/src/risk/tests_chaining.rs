@@ -117,3 +117,22 @@ fn rating_sees_substitutions_in_a_case_body() {
         assert_eq!(classify(command).server_risk, RiskLevel::Red, "{command:?}");
     }
 }
+
+/// The commands behind shell syntax are read up to `ANALYSIS_MAX_BYTES`, as
+/// in the filter engine; over it the rating reads the text as it does
+/// without them, so its run time stays bounded.
+#[test]
+fn rating_reads_commands_behind_syntax_only_up_to_the_analysis_limit() {
+    let limit = crate::filter::ANALYSIS_MAX_BYTES;
+    let padded = |len: usize| {
+        let head = "! reboot; echo ";
+        format!("{head}{}", "a".repeat(len - head.len()))
+    };
+    assert_eq!(classify(&padded(limit)).server_risk, RiskLevel::Red);
+    let over = padded(limit + 1);
+    let segments = crate::filter::segment_command(&over);
+    assert!(!segments.iter().any(|s| s == "reboot"), "{segments:?}");
+    assert!(crate::filter::segment_command(&padded(limit))
+        .iter()
+        .any(|s| s == "reboot"));
+}
