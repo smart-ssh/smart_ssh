@@ -285,13 +285,19 @@ fn is_descriptor(text: &str) -> bool {
             })
 }
 
-/// Byte offset of the first `<` or `>` in the word `raw` that is not quoted,
-/// escaped, inside an expansion, or the start of a process substitution.
+/// Byte offset where the first redirection operator in the word `raw` starts:
+/// its first `<` or `>` that is not quoted, escaped, inside a `$(…)`/`${…}`
+/// expansion or the start of a process substitution, or the unquoted `&` right
+/// in front of a `>` (`&>`, `&>>`). Backticks and `$[…]` are not tracked: a
+/// word with one is read from the first operator outside quotes.
 fn first_redirection(raw: &str) -> Option<usize> {
     let mut chars = raw.char_indices().peekable();
     let (mut single, mut double) = (false, false);
     let mut depth = 0usize;
+    // Offset of an unquoted `&` that is the previous character.
+    let mut ampersand = None;
     while let Some((i, c)) = chars.next() {
+        let before = ampersand.take();
         match c {
             '\\' if !single => {
                 chars.next();
@@ -303,10 +309,13 @@ fn first_redirection(raw: &str) -> Option<usize> {
             '(' if depth > 0 => depth += 1,
             ')' | '}' if depth > 0 => depth -= 1,
             _ if depth > 0 || double => {}
+            '&' => ampersand = Some(i),
             '<' | '>' => {
                 if chars.peek().is_some_and(|&(_, n)| n == '(') {
                     chars.next();
                     depth += 1;
+                } else if c == '>' {
+                    return Some(before.unwrap_or(i));
                 } else {
                     return Some(i);
                 }

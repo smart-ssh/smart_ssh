@@ -286,6 +286,18 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         // `{…}` that is not a descriptor name is a word (the option).
         "printf {$x}>/dev/null -v 'a[x]' %s 1",
         "printf {a,b}>/dev/null -v 'a[x]' %s 1",
+        // A glued `&>` is the operator, the `&` is not part of the option.
+        "printf -v&>/dev/null 'a[x]' %s 1",
+        "test -v&>/dev/null 'a[x]'",
+        "[ -v&>/dev/null 'a[x]' ]",
+        "wait -p&>/dev/null 'a[x]'",
+        "compgen -W&>/dev/null q x",
+        // The brace word itself expands to the option.
+        "printf {-v,}>/dev/null 'a[x]' %s 1",
+        "wait {-p,}>/dev/null 'a[x]'",
+        "compgen {-W,}>/dev/null q x",
+        "complete {-W,}>/dev/null q cmd",
+        "mapfile {-C,}>/dev/null id",
         "compgen -P>/dev/null -- -W q x",
         "mapfile -d>/dev/null -- -C id",
         "compgen -P 2>/dev/null -- -W q x",
