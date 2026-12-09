@@ -159,6 +159,9 @@ ihn belegt), gilt:
   dass beides erscheint, sobald er läuft). Der Verdacht steht auch in den
   Einstellungen (`mcpServerTokenSuspect`), damit ein Neustart der App ihn
   nicht vergisst: Der erste Start danach erneuert das Token ebenso.
+- Ist die Einstellungsdatei nicht lesbar, fehlt, ist leer oder enthält nur
+  Leerraum, gilt das Token ebenfalls als möglicherweise abgefangen: Der
+  nächste Start erneuert es einmal, bevor der Server eine Verbindung annimmt.
 - Schlägt eine Erneuerung fehl (Secret-Speicher schreibt nicht), startet
   der Server nicht mit dem alten Token: Der nächste Start versucht die
   Erneuerung erneut und bleibt aus, wenn sie wieder scheitert; die Warnung

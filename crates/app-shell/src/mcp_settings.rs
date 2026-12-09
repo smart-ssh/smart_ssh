@@ -123,13 +123,21 @@ struct SettingsSuspectFlag<'a, R: Runtime = tauri::Wry> {
 }
 
 impl<R: Runtime> SuspectFlag for SettingsSuspectFlag<'_, R> {
-    /// An unreadable settings file counts as suspect: the store opens empty
-    /// then, which would read as "not suspect" (fail closed).
+    /// An unreadable, missing, empty or whitespace-only settings file counts
+    /// as suspect: the store opens empty then, which would read as "not
+    /// suspect" and let a start serve a token that may have been taken
+    /// (fail closed). A file the app wrote always holds at least `{}`, so the
+    /// cost of a false alarm is one extra renewal.
     fn load(&self) -> bool {
-        let loadable = settings_store::settings_store_path(self.app)
-            .map_err(|_| ())
-            .and_then(|path| settings_store::check_file_loadable(&path).map_err(|_| ()));
-        if loadable.is_err() {
+        let Ok(path) = settings_store::settings_store_path(self.app) else {
+            return true;
+        };
+        match std::fs::read(&path) {
+            Ok(bytes) if bytes.iter().all(u8::is_ascii_whitespace) => return true,
+            Ok(_) => {}
+            Err(_) => return true,
+        }
+        if settings_store::check_file_loadable(&path).is_err() {
             return true;
         }
         match self.app.store(crate::settings_store::settings_store_file()) {
@@ -624,27 +632,22 @@ mod tests {
         let _ = store.save();
     }
 
-    /// Issue #40, regression: the hardening must hit the `settings.json`
-    /// the store actually reads and writes. It used to build the path from
-    /// `app_config_dir`, while `tauri-plugin-store` resolves against
-    /// `BaseDirectory::AppData`. On Linux those are different directories
-    /// (`~/.config/<id>` vs `~/.local/share/<id>`), so the real file kept
-    /// its umask mode (typically 0644). On macOS both directories coincide,
-    /// which is why this test only fails against the old code on Linux.
-    #[cfg(unix)]
     /// Spec 0028, §8a: the suspicion flag round-trips through the settings
-    /// store, `false` removes the key, and an unreadable file reads as suspect.
+    /// store, `false` removes the key, and a corrupt, empty, whitespace-only or missing
+    /// file reads as suspect.
     #[test]
-    fn test_suspect_flag_round_trips_and_a_corrupt_file_reads_as_suspect() {
+    fn test_suspect_flag_round_trips_and_a_damaged_file_reads_as_suspect() {
         let _guard = lock();
         let app = test_app();
         let handle = app.handle();
         let flag = SettingsSuspectFlag { app: handle };
+        let path = settings_store::settings_store_path(handle).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{}").unwrap();
         assert!(!flag.load());
         flag.store(true).unwrap();
         assert!(flag.load());
         // A fresh read of the file, not the cached store.
-        let path = settings_store::settings_store_path(handle).unwrap();
         let on_disk: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(on_disk[TOKEN_SUSPECT_KEY], serde_json::json!(true));
@@ -656,10 +659,28 @@ mod tests {
 
         std::fs::write(&path, b"{ not json").unwrap();
         assert!(flag.load(), "a corrupt settings file must read as suspect");
+
+        for content in [&b""[..], b"  \n\t "] {
+            std::fs::write(&path, content).unwrap();
+            assert!(
+                flag.load(),
+                "an empty or whitespace-only file must read as suspect"
+            );
+        }
+        std::fs::remove_file(&path).unwrap();
+        assert!(flag.load(), "a missing settings file must read as suspect");
         // Leave a valid file for the next test.
         std::fs::write(&path, b"{}").unwrap();
+        assert!(!flag.load(), "a valid empty object is a clean state");
     }
 
+    /// Issue #40, regression: the hardening must hit the `settings.json`
+    /// the store actually reads and writes. It used to build the path from
+    /// `app_config_dir`, while `tauri-plugin-store` resolves against
+    /// `BaseDirectory::AppData`. On Linux those are different directories
+    /// (`~/.config/<id>` vs `~/.local/share/<id>`), so the real file kept
+    /// its umask mode (typically 0644). On macOS both directories coincide,
+    /// which is why this test only fails against the old code on Linux.
     #[cfg(unix)]
     #[test]
     fn test_harden_settings_store_permissions_targets_the_store_file() {
