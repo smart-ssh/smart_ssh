@@ -440,6 +440,18 @@ impl SftpSession for RusshSftpSession {
             .map_err(|e| self.map_error(path, e))
     }
 
+    /// Through OpenSSH's `expand-path@openssh.com`, which resolves links
+    /// (`realpath(3)`). Plain `REALPATH` may only clean up the path text on
+    /// other servers, so a server without the extension reports
+    /// "unsupported" and callers check with `lstat` instead.
+    async fn real_path(&mut self, path: &str) -> Result<String, SshError> {
+        self.inner
+            .expand_path(path)
+            .await
+            .map_err(|e| self.map_error(path, e))?
+            .ok_or_else(|| SshError::ChannelError("real_path is not supported".into()))
+    }
+
     async fn remove(&mut self, path: &str) -> Result<(), SshError> {
         self.inner
             .remove_file(path)

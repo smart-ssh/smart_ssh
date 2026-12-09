@@ -143,14 +143,9 @@ pub(super) struct SudoMarkers {
 
 impl SudoMarkers {
     pub(super) fn new() -> Self {
-        let done = ssh_manager_core::ssh::elevated::new_sudo_prompt_marker().replacen(
-            "smart-ssh-sudo-",
-            "smart-ssh-sudo-done-",
-            1,
-        );
         Self {
             prompt: ssh_manager_core::ssh::elevated::new_sudo_prompt_marker(),
-            done,
+            done: ssh_manager_core::ssh::elevated::new_sudo_done_marker(),
         }
     }
 }

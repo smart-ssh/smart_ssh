@@ -28,6 +28,11 @@ const ALLOWLIST: &[(&str, &str)] = &[
         "the elevation probes (path detection, sudo -n -l), moved out of elevated_sftp.rs unchanged in kind",
     ),
     (
+        "app-shell/src/commands/sftp/server_side.rs",
+        "user-initiated elevated recursive delete/chmod/chown: fixed tool and flags, numeric \
+         ids or mode, validated target user, path single-quoted (Spec 0054, part 3)",
+    ),
+    (
         "core/src/ssh/transport.rs",
         "the SshTransport trait's default methods delegating to its own exec methods, and the fixed shell probe",
     ),
