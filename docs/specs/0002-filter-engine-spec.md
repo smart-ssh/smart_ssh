@@ -172,7 +172,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    gewinnt. Die Bestätigungskarte und ihr Bearbeitungsfeld zeigen solche
    Zeichen, ebenso Leerraum außerhalb von ASCII und unsichtbare
    Formatzeichen, als sichtbares Escape (`\r`, `\u200b`), nie als
-   Zeilenumbruch. Bleibt das Feld unverändert, läuft das Original; ein
+   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis, dass
+   bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
+   dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
    bearbeitetes Kommando wird so gesendet, wie es im Feld steht.
 5. Command-Substitution (`$(...)`, Backticks, `<(...)`/`>(...)` und die
    bash-5.3-Formen `${ ...; }` und `${| ...; }`) ist ein eigener
@@ -200,6 +202,53 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Abfrage- und Rücksetzformen speichern keinen Code und bleiben
    unverändert: `trap`, `trap -p`, `trap -l`, `trap - SIG`, `trap '' SIG`,
    `alias`, `alias NAME`, `alias -p`.
+
+   **Ausgewerteter Variableninhalt:** Die Shell kann den Inhalt einer
+   Variablen als Code auswerten (arithmetisch oder als Prompt-Text), ohne
+   dass der Text eine Substitution zeigt. Deshalb ist jede
+   Parameter-Expansion außer `$name`, `${name}` und den Spezialparametern
+   (`$1`, `${10}`, `$?`, `$#`, `$@`, …) mindestens `Confirm`, z. B.
+   `${a[i]}`, `${x:1}`, `${!x}`, `${#x}`, `${x:-a}`, `${x@P}`, ebenso
+   `$[...]` und ein ungequotetes `$` vor `,` oder `}`, das die
+   Klammer-Expansion zu einer solchen Expansion zusammensetzen kann
+   (`{$,}{...}`). Dasselbe gilt für Builtins, die ein Argument arithmetisch oder
+   als Variablennamen mit Index auswerten: `let`; `declare`, `typeset`,
+   `local`, `export` und `readonly` mit `-i`/`-n` oder mit einem Namen, der
+   einen Index (`[`) oder eine Expansion enthält; `printf -v`, `read`,
+   `mapfile`/`readarray`, `unset`, `getopts`, `wait -p` und `test -v`/`-R`
+   mit einem solchen Namen. Als solcher Name zählen auch die Variablen, die
+   bash selbst ganzzahlig führt (`RANDOM`, `SRANDOM`, `HISTCMD`, `OPTIND`,
+   `BASHPID`); eine Zuweisung an einen solchen Namen oder an einen Namen mit
+   Index, auch als Wertliste `([i]=wert)`, ist ebenfalls mindestens
+   `Confirm`, ebenso eine Umleitung, die ihren Dateideskriptor einem solchen
+   Namen zuweist (`{name[i]}<datei`). `printf` wird an jedem `-v` geprüft. An der
+   Stelle einer Option von `printf`, `wait`, `test`, `compgen`,
+   `complete` und `mapfile`/`readarray` wird nur ein Wort nach seinem Text beurteilt, das keine
+   Expansion enthält (kein `$`, keine Backticks, kein Glob, keine
+   Klammer-Expansion, keine Tilde am Wortanfang). Nur die
+   doppelt gequoteten `"$?"`, `"$#"`, `"$$"` und `"$!"` sind immer genau eine
+   Zahl und nie eine Option; ungequotet können sie zu nichts expandieren,
+   sodass das nächste Wort zur Option wird, und zählen wie jede andere
+   Expansion (Ausnahme: `wait $!` als einziges Argument und bei `test` ein
+   solcher Parameter vor einem binären Operator). Umleitungen (`2>datei`,
+   `2>&1`, `> datei`) samt Ziel werden vor der Prüfung übersprungen, wo
+   immer sie unter den Argumenten stehen. `--` beendet die Optionen nur,
+   wenn es nicht der Wert einer Option mit Argument ist (`compgen -P -- -W …`
+   prüft das `-W` weiter). Jedes andere Wort kann zur
+   Laufzeit eine Option oder mehrere Argumente werden und zählt als die
+   gesuchte Option, bei `printf` jedes Wort bis zum Format. Bei `test` gilt
+   genau `"$name"` bzw. `"${name}"` als ein Argument und zählt nur, wenn ihm
+   ein weiteres Wort folgt, das kein binärer Operator ist: `test -f "$f"`,
+   `test "$a" = "$b"` und `test $? -eq 0` bleiben unverändert, `test $a = b`,
+   `test -f $f` und `test -d ~/x` sind mindestens `Confirm`.
+   `mapfile -C` sowie `compgen`/`complete` mit `-W`, `-C` oder `-F` führen
+   ein Argument als Shell-Code aus und sind ebenfalls mindestens `Confirm`. Ebenso `set -x`,
+   `set -o xtrace` und `shopt -o xtrace` (die Ablaufverfolgung wertet `PS4`
+   als Prompt-Text aus). Eine Login-Konfiguration auf dem Server kann
+   weitere Variablen ganzzahlig machen; das sieht der Filter nicht. Das gilt auch hinter
+   `command`/`builtin` und im Code, den ein anderes Programm ausführt
+   (`watch …`). `$((...))`, `((...))`, `for ((...))` und `[[ ... ]]` sind
+   wie bisher mindestens `Confirm`. Ein `Deny` bleibt `Deny`.
 6. **Wrapper werden vollständig abgeschält.** Ein `sudo`- oder
    `doas`-Präfix wird vor dem Abgleich entfernt und zusätzlich vermerkt
    („erhöhte Rechte"), sodass sich z. B. eine Regel „alles mit sudo →

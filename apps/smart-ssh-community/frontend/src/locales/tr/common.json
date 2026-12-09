@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Komut — düzenlenebilir",
+    "hiddenCharsHint": "Kaçış dizisi olarak gösterilen gizli karakterler içeriyor; düzenlerseniz yazıldıkları gibi gönderilir.",
     "execute": "Çalıştır",
     "deny": "Reddet",
     "scopeThisServer": "Bu sunucu",

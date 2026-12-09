@@ -426,6 +426,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Příkaz — lze upravit",
+    "hiddenCharsHint": "Obsahuje skryté znaky zobrazené jako escape sekvence; při úpravě se odešlou tak, jak jsou napsané.",
     "execute": "Provést",
     "deny": "Zamítnout",
     "scopeThisServer": "Tento server",

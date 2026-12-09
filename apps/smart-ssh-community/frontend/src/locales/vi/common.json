@@ -423,6 +423,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Lệnh — có thể chỉnh sửa",
+    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi thoát; khi chỉnh sửa, chúng được gửi đúng như đã viết.",
     "execute": "Thực thi",
     "deny": "Từ chối",
     "scopeThisServer": "Máy chủ này",

@@ -423,6 +423,7 @@
   },
   "confirmDialog": {
     "editableCommand": "命令——可编辑",
+    "hiddenCharsHint": "包含以转义形式显示的隐藏字符；编辑后会按显示的文本发送。",
     "execute": "执行",
     "deny": "拒绝",
     "scopeThisServer": "此服务器",

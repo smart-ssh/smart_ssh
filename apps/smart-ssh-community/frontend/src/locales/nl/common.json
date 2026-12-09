@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Opdracht — bewerkbaar",
+    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond; bij bewerken worden ze verzonden zoals ze er staan.",
     "execute": "Uitvoeren",
     "deny": "Weigeren",
     "scopeThisServer": "Deze server",

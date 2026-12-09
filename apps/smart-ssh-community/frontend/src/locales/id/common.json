@@ -423,6 +423,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Perintah — dapat diubah",
+    "hiddenCharsHint": "Berisi karakter tersembunyi yang ditampilkan sebagai escape; jika diedit, karakter itu dikirim sesuai yang tertulis.",
     "execute": "Jalankan",
     "deny": "Tolak",
     "scopeThisServer": "Server Ini",
