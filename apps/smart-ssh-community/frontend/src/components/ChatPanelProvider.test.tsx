@@ -190,6 +190,55 @@ describe("provider confirmation card", () => {
     expect(card.querySelector("a, img, strong")).toBeNull();
   });
 
+  it("does not cut collapsed text inside a surrogate pair", async () => {
+    renderChatPanel();
+    await askConfirmation({ detail: `${"a".repeat(239)}😀${"b".repeat(50)}` });
+    const card = await screen.findByTestId("provider-confirmation");
+    expect(card.textContent).toContain(`${"a".repeat(239)}😀…`);
+    expect(card.textContent).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
+
+  it("wraps provider texts in bdi, including the chosen label", async () => {
+    const rlo = "\u202e";
+    renderChatPanel();
+    await askConfirmation({
+      title: `T${rlo}itle`,
+      detail: "Detail",
+      options: [{ id: "no", label: `No${rlo}pe`, kind: "reject" }],
+    });
+    const card = await screen.findByTestId("provider-confirmation");
+    const bdis = Array.from(card.querySelectorAll("bdi")).map((b) => b.textContent);
+    expect(bdis).toEqual([`T${rlo}itle`, "Detail", `No${rlo}pe`]);
+    await emit(onChatProviderConfirmationSettled as never, {
+      sessionId: "session-1",
+      requestId: "r1",
+      chosenOptionId: "no",
+    });
+    await waitFor(() => {
+      const result = screen.getByTestId("provider-confirmation-result");
+      expect(result.querySelector("bdi")?.textContent).toBe(`No${rlo}pe`);
+      expect(result).toHaveTextContent(`Du hast gewählt: No${rlo}pe`);
+    });
+  });
+
+  it("shows the not-run cue before the title in the foreground colour only while open", async () => {
+    renderChatPanel();
+    await askConfirmation();
+    const card = await screen.findByTestId("provider-confirmation");
+    const cue = within(card).getByText(/führt nichts auf dem Server aus|nichts auf dem Server/i);
+    const title = within(card).getByText("Allow tool X?");
+    expect(cue.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cue.className).not.toContain("text-fg-subtle");
+    expect(cue.className).not.toContain("text-fg-muted");
+    await emit(onChatProviderConfirmationSettled as never, {
+      sessionId: "session-1",
+      requestId: "r1",
+      chosenOptionId: "once",
+    });
+    await waitFor(() => expect(card).toHaveAttribute("data-status", "answered"));
+    expect(within(card).queryByText(/nichts auf dem Server/i)).toBeNull();
+  });
+
   it("collapses long text", async () => {
     renderChatPanel();
     await askConfirmation({ detail: "x".repeat(1000) });
@@ -205,6 +254,78 @@ describe("provider confirmation card", () => {
     const reject = await screen.findByRole("button", { name: "Reject" });
     await waitFor(() => expect(reject).toHaveFocus());
     expect(screen.getByRole("region", { name: "Frage des KI-Anbieters" })).toBeInTheDocument();
+  });
+
+  it("does not take focus from the composer when a question appears", async () => {
+    renderChatPanel();
+    const composer = await screen.findByRole("textbox");
+    composer.focus();
+    await askConfirmation();
+    await screen.findByRole("button", { name: "Reject" });
+    expect(document.activeElement).toBe(composer);
+  });
+
+  it("focuses the reject option when focus is not in a text field", async () => {
+    renderChatPanel();
+    (await screen.findByRole("textbox")).blur();
+    await askConfirmation();
+    const reject = await screen.findByRole("button", { name: "Reject" });
+    await waitFor(() => expect(reject).toHaveFocus());
+  });
+
+  it("moves focus off <body> after an answer", async () => {
+    renderChatPanel();
+    const composer = await screen.findByRole("textbox");
+    await askConfirmation();
+    const reject = await screen.findByRole("button", { name: "Reject" });
+    await waitFor(() => expect(reject).toHaveFocus());
+    fireEvent.click(reject);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Reject" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(composer));
+  });
+
+  it("focuses reject again when a failed answer reopens the card and no text field has focus", async () => {
+    let rejectAnswer: (e: Error) => void = () => {};
+    vi.mocked(answerProviderConfirmation).mockImplementationOnce(
+      () => new Promise<void>((_, rej) => (rejectAnswer = rej)),
+    );
+    renderChatPanel();
+    const composer = await screen.findByRole("textbox");
+    await askConfirmation();
+    const reject = await screen.findByRole("button", { name: "Reject" });
+    await waitFor(() => expect(reject).toHaveFocus());
+    fireEvent.click(reject);
+    await waitFor(() => expect(composer).toHaveFocus());
+    composer.blur();
+    await act(async () => rejectAnswer(new Error("boom")));
+    const again = await screen.findByRole("button", { name: "Reject" });
+    await waitFor(() => expect(again).toHaveFocus());
+  });
+
+  it("leaves a focused text field alone when a failed answer reopens the card", async () => {
+    let rejectAnswer: (e: Error) => void = () => {};
+    vi.mocked(answerProviderConfirmation).mockImplementationOnce(
+      () => new Promise<void>((_, rej) => (rejectAnswer = rej)),
+    );
+    renderChatPanel();
+    const composer = await screen.findByRole("textbox");
+    await askConfirmation();
+    const reject = await screen.findByRole("button", { name: "Reject" });
+    await waitFor(() => expect(reject).toHaveFocus());
+    fireEvent.click(reject);
+    await waitFor(() => expect(composer).toHaveFocus());
+    await act(async () => rejectAnswer(new Error("boom")));
+    await screen.findByRole("button", { name: "Reject" });
+    expect(composer).toHaveFocus();
+  });
+
+  it("a card without a reject option focuses nothing", async () => {
+    renderChatPanel();
+    const composer = await screen.findByRole("textbox");
+    composer.blur();
+    await askConfirmation({ options: OPTIONS.filter((o) => o.kind !== "reject") });
+    await screen.findByRole("button", { name: "Allow once" });
+    expect(document.body).toHaveFocus();
   });
 
   it("keeps 'new chat' disabled while the question is open, like a command confirmation", async () => {

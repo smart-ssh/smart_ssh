@@ -24,7 +24,7 @@ use app_logic::mcp_sessions::{
     ensure_mcp_session, normalize_client_name, EnsureMcpSessionError, McpSessionKey,
     MCP_SESSION_CLOSED_MESSAGE, MCP_SESSION_LIMIT_MESSAGE,
 };
-use app_logic::orchestration::handle_mcp_action_proposed;
+use app_logic::orchestration::{handle_mcp_action_proposed, ApprovalObserver};
 use app_logic::session::Session;
 use app_logic::state::{AppState, SessionId};
 
@@ -231,6 +231,7 @@ impl McpBackend for AppMcpBackend {
                     session_id,
                     action,
                     &capture,
+                    &capture,
                     state.profile_store.as_ref(),
                     &state.pending_action_confirmations,
                     client_name,
@@ -290,7 +291,7 @@ struct CaptureEmitter<'a> {
     decision: std::sync::Mutex<Option<serde_json::Value>>,
     result: std::sync::Mutex<Option<serde_json::Value>>,
     error: std::sync::Mutex<Option<String>>,
-    /// Fired once on approval (issue #1630), see `EventEmitter::action_approved`.
+    /// Fired once on approval (issue #1630), see `ApprovalObserver::action_approved`.
     approved: std::sync::Mutex<Option<mcp_server::ApprovalSignal>>,
     /// Issue #1632: set for a shell command only — feeds the handle of the
     /// approved command (live output, cancel through the app's stop path).
@@ -418,7 +419,9 @@ impl EventEmitter for CaptureEmitter<'_> {
         }
         self.inner.emit_event(event, payload);
     }
+}
 
+impl ApprovalObserver for CaptureEmitter<'_> {
     fn action_approved(&self) {
         if let Some(signal) = lock_tolerating_poison(&self.approved).take() {
             // The receiver is gone after the tool call ended; nothing to do.
@@ -446,7 +449,6 @@ impl EventEmitter for CaptureEmitter<'_> {
             });
             signal.approve(command.unwrap_or(mcp_server::Approval::Other));
         }
-        self.inner.action_approved();
     }
 }
 
@@ -762,7 +764,7 @@ mod tests {
         }
     }
 
-    /// Issue #1630: the approval fires the signal once and forwards it.
+    /// Issue #1630: the approval fires the signal once.
     #[test]
     fn test_capture_emitter_fires_the_approval_signal_once() {
         let inner = TestEmitter::default();

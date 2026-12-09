@@ -6,7 +6,7 @@ import {
   registerManageView,
   resetRegistryForTests,
   subscribeComposer,
-  subscribeFormSlots,
+  subscribeRegistry,
   unregisterComposerAction,
   unregisterManageView,
 } from "./registry";
@@ -30,7 +30,7 @@ describe("manage view / composer action removal", () => {
   it("unregisterManageView removes the view and notifies; unknown id is a no-op", () => {
     registerManageView(view);
     const l = vi.fn();
-    subscribeFormSlots(l);
+    subscribeRegistry(l);
     unregisterManageView("missing");
     expect(l).not.toHaveBeenCalled();
     const before = listManageViews();

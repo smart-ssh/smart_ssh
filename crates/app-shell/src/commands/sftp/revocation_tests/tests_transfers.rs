@@ -149,7 +149,7 @@ async fn test_622_a_download_over_100_mb_reads_in_bounded_chunks() {
     let progress = events_named(&emitter, "sftp-transfer-progress");
     let done: Vec<u64> = progress
         .iter()
-        .map(|p| p["bytesDone"].as_u64().unwrap())
+        .map(|p| p["progress"]["bytesDone"].as_u64().unwrap())
         .collect();
     assert!(!done.is_empty(), "mindestens ein Fortschrittsereignis");
     assert!(
@@ -163,7 +163,7 @@ async fn test_622_a_download_over_100_mb_reads_in_bounded_chunks() {
         done.len(),
         elapsed
     );
-    assert_eq!(progress[0]["totalBytes"].as_u64(), Some(size));
+    assert_eq!(progress[0]["progress"]["totalBytes"].as_u64(), Some(size));
 }
 
 /// Acceptance: ohne laufende Operation schaltet das Ausschalten sofort ab.
@@ -286,8 +286,7 @@ async fn test_622_confirmed_stop_ends_a_download_within_one_chunk_and_closes_the
     assert_eq!(std::fs::read(&local).unwrap(), b"ALT", "alte Datei bleibt");
     let finished = events_named(&emitter, "sftp-transfer-finished");
     assert_eq!(finished.len(), 1);
-    assert_eq!(finished[0]["stopped"], "stopped");
-    assert!(finished[0]["error"].is_null(), "kein Kanalfehler");
+    assert_eq!(finished[0]["end"]["state"], "stopped", "kein Kanalfehler");
 
     // Adversarial: nach dem Schließen läuft nichts mehr über den Kanal.
     let ops_before = elevated.op_count();
@@ -455,8 +454,7 @@ async fn test_622_cancel_stops_a_download_and_removes_the_partial_file() {
     assert_eq!(elevated.chunks(), 1);
     assert!(part_files(dir.path()).is_empty());
     let finished = events_named(&emitter, "sftp-transfer-finished");
-    assert_eq!(finished[0]["stopped"], "cancelled");
-    assert!(finished[0]["error"].is_null());
+    assert_eq!(finished[0]["end"]["state"], "cancelled");
     assert!(!slot.is_revoked());
 }
 
@@ -487,8 +485,8 @@ async fn test_622_cancel_removes_the_partial_remote_upload() {
     );
     assert!(!elevated.exists("/t/up.bin"), "Teildatei entfernt");
     let finished = events_named(&emitter, "sftp-transfer-finished");
-    assert_eq!(finished[0]["stopped"], "cancelled");
-    assert!(finished[0]["incompleteRemotePath"].is_null());
+    assert_eq!(finished[0]["end"]["state"], "cancelled");
+    assert!(finished[0]["end"]["incompleteRemotePath"].is_null());
 }
 
 /// Lässt sich die Teildatei nicht entfernen, nennt die Zeile ihren Pfad.
@@ -514,8 +512,8 @@ async fn test_622_cancel_names_the_incomplete_remote_file_when_removal_fails() {
 
     join(upload, &elevated).await.expect_err("abgebrochen");
     let finished = events_named(&emitter, "sftp-transfer-finished");
-    assert_eq!(finished[0]["stopped"], "cancelled");
-    assert_eq!(finished[0]["incompleteRemotePath"], "/t/up.bin");
+    assert_eq!(finished[0]["end"]["state"], "cancelled");
+    assert_eq!(finished[0]["end"]["incompleteRemotePath"], "/t/up.bin");
 }
 
 /// Ein erfolgreicher Download ist byte-identisch und ersetzt eine vorhandene
@@ -579,7 +577,7 @@ async fn test_622_folder_download_reports_aggregate_progress() {
     assert!(!progress.is_empty());
     let total_files = 3u64; // a.txt, b.txt, sub/c.txt
     for p in &progress {
-        let folder = &p["folder"];
+        let folder = &p["progress"]["folder"];
         assert_eq!(folder["filesTotal"].as_u64(), Some(total_files), "{p}");
         assert!(folder["bytesTotal"].as_u64().unwrap() >= three_chunk_content().len() as u64);
         assert!(folder["bytesDone"].as_u64().unwrap() <= folder["bytesTotal"].as_u64().unwrap());

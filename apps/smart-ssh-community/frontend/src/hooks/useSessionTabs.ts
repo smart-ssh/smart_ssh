@@ -394,29 +394,6 @@ export function useSessionTabs() {
     };
   }, []);
 
-  /** Adds a connected user tab for an already established session and
-   * focuses it; a no-op for the tab list if `sessionId` is already open. */
-  const openTab = (sessionId: string, serverId: string, serverName: string) => {
-    setTabs((prev) => {
-      if (prev.some((t) => t.sessionId === sessionId)) return prev;
-      return [
-        ...prev,
-        {
-          sessionId,
-          serverId,
-          serverName,
-          status: "connected",
-          hasPendingAction: false,
-          pendingActionId: null,
-          mcp: null,
-          serverNumber: nextServerNumber(prev, serverId),
-          ...CONNECTED_FIELDS,
-        },
-      ];
-    });
-    setActiveSessionId(sessionId);
-  };
-
   /** Issue #548: runs one connect attempt for the tab `key`. The tab turns
    * into the session tab in place on success, shows the failure on error and
    * is left alone if the attempt was cancelled / the tab closed meanwhile. */
@@ -621,7 +598,6 @@ export function useSessionTabs() {
   return {
     tabs: tabsWithLocal,
     activeSessionId,
-    openTab,
     startConnect,
     retryConnect,
     findExistingSessionId,

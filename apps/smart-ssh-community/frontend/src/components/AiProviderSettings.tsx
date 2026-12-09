@@ -16,7 +16,7 @@ import { SettingsActionSlotContext, SettingsSectionAction } from "./SettingsSect
 import { AddAiProviderDialog, type AddAiProviderResult } from "./AddAiProviderDialog";
 import { CARD_CLASS } from "./aiProviderFormStyles";
 import { commandErrorText } from "../api/errorCodes";
-import { listAiProviderKinds, subscribeFormSlots } from "../extensions/registry";
+import { listAiProviderKinds, subscribeRegistry } from "../extensions/registry";
 import { OLLAMA_BASE_URL, OLLAMA_PLACEHOLDER_API_KEY } from "../lib/ollama";
 import {
   loadRedRiskAlwaysConfirm,
@@ -103,7 +103,7 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
     tRef.current = t;
   }, [t]);
   const [providers, setProviders] = useState<AiProviderConfigDto[]>([]);
-  const registeredKinds = useSyncExternalStore(subscribeFormSlots, listAiProviderKinds);
+  const registeredKinds = useSyncExternalStore(subscribeRegistry, listAiProviderKinds);
   /** A contributed kind the backend flags unavailable, or that has no frontend
    * registration (Spec 0007 §8.3). Shared by the list and the classifier select. */
   const isUnavailable = (provider: AiProviderConfigDto) =>

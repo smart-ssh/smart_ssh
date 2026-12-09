@@ -13,104 +13,6 @@ mod unix {
         std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
     }
 
-    /// Runs `f` with the process umask set to `mask`, then restores it.
-    /// The umask is process-wide, so callers are serialised by a lock, and a
-    /// drop guard restores it even if `f` panics.
-    fn with_umask<T>(mask: u32, f: impl FnOnce() -> T) -> T {
-        static UMASK_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        struct Restore(libc::mode_t);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                // SAFETY: umask(2) is infallible.
-                #[expect(unsafe_code, reason = "umask(2) is infallible")]
-                unsafe {
-                    libc::umask(self.0)
-                };
-            }
-        }
-        let _lock = UMASK_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // SAFETY: umask(2) is infallible.
-        #[expect(unsafe_code, reason = "umask(2) is infallible")]
-        let old = unsafe { libc::umask(mask as libc::mode_t) };
-        let _restore = Restore(old);
-        f()
-    }
-
-    #[test]
-    fn test_create_data_dir_leaf_is_0700_under_open_umask() {
-        let tmp = tempfile::tempdir().unwrap();
-        let leaf = tmp.path().join("a/b/data");
-        with_umask(0o000, || create_data_dir(&leaf).unwrap());
-        assert_eq!(mode_of(&leaf), 0o700);
-    }
-
-    #[test]
-    fn test_create_data_dir_leaf_is_0700_when_created_not_chmodded_later() {
-        // The restriction step sees the mode already: the leaf never existed wider.
-        let tmp = tempfile::tempdir().unwrap();
-        let leaf = tmp.path().join("data");
-        let seen = std::cell::Cell::new(0);
-        with_umask(0o000, || {
-            create_owner_only_leaf(&leaf, |l| {
-                seen.set(mode_of(l));
-                Ok(())
-            })
-            .unwrap()
-        });
-        assert_eq!(seen.get(), 0o700);
-    }
-
-    #[test]
-    fn test_create_data_dir_existing_leaf_keeps_mode() {
-        let tmp = tempfile::tempdir().unwrap();
-        let leaf = tmp.path().join("data");
-        std::fs::create_dir(&leaf).unwrap();
-        set_mode(&leaf, 0o755);
-        create_data_dir(&leaf).unwrap();
-        assert!(leaf.is_dir());
-        assert_eq!(mode_of(&leaf), 0o755);
-    }
-
-    #[test]
-    fn test_create_owner_only_leaf_removes_leaf_when_restriction_fails() {
-        let tmp = tempfile::tempdir().unwrap();
-        let leaf = tmp.path().join("data");
-        let err = create_owner_only_leaf(&leaf, |_| Err("nope".to_owned())).unwrap_err();
-        assert_eq!(err, "nope");
-        assert!(!leaf.exists());
-        // The parent created along the way stays.
-        assert!(tmp.path().is_dir());
-    }
-
-    #[test]
-    fn test_create_owner_only_leaf_existing_leaf_is_not_restricted_or_removed() {
-        // A leaf that appeared before mkdir (race) is neither touched nor removed;
-        // the caller checks it afterwards.
-        let tmp = tempfile::tempdir().unwrap();
-        let leaf = tmp.path().join("data");
-        std::fs::create_dir(&leaf).unwrap();
-        set_mode(&leaf, 0o777);
-        create_owner_only_leaf(&leaf, |_| panic!("must not restrict an existing leaf")).unwrap();
-        assert_eq!(mode_of(&leaf), 0o777);
-        assert!(check_data_dir(&leaf).is_err());
-    }
-
-    #[test]
-    fn test_create_owner_only_leaf_dangling_symlink_is_not_accepted_unchecked() {
-        let tmp = tempfile::tempdir().unwrap();
-        let leaf = tmp.path().join("data");
-        symlink(tmp.path().join("missing"), &leaf).unwrap();
-        // `exists()` is false for a dangling link; mkdir refuses, the link stays.
-        create_owner_only_leaf(&leaf, |_| panic!("must not restrict")).unwrap();
-        assert!(std::fs::symlink_metadata(&leaf)
-            .unwrap()
-            .file_type()
-            .is_symlink());
-        assert!(check_data_dir(&leaf).is_err());
-    }
-
     #[test]
     fn test_pointer_file_verdict_owner_and_mode() {
         // Owned by the current user: 0644 and 0600 pass.
@@ -196,6 +98,128 @@ mod unix {
         // Group-writable parent too.
         set_mode(&open_parent, 0o770);
         assert!(resolve_with(Some(data.to_str().unwrap()), None, None, None).is_err());
+    }
+
+    /// Runs `body` in a child process (this test binary, same test) under
+    /// the given umask: the umask is process-wide and would change the
+    /// directories other tests create concurrently.
+    fn with_umask(mask: libc::mode_t, test: &str, body: impl FnOnce(&dyn Fn())) {
+        if std::env::var_os("DATA_DIR_UMASK_CHILD").is_some() {
+            // The body applies the mask after it has made its temp directory.
+            body(&|| {
+                // SAFETY: umask(2) cannot fail; this process only runs this test.
+                #[expect(unsafe_code, reason = "umask(2) is infallible")]
+                unsafe {
+                    libc::umask(mask)
+                };
+            });
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--test-threads=1", "--nocapture"])
+            .env("DATA_DIR_UMASK_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn test_missing_parents_are_created_owner_only_under_umask_000() {
+        with_umask(
+            0,
+            "data_dir_trust::tests::unix::test_missing_parents_are_created_owner_only_under_umask_000",
+            |apply_umask| {
+                let tmp = tempfile::tempdir().unwrap();
+                apply_umask();
+                let base = tmp.path().join("base");
+                std::fs::create_dir(&base).unwrap();
+                set_mode(&base, 0o755);
+                let data = base.join("a").join("b").join("data");
+                create_data_dir(&data).unwrap();
+                for d in [base.join("a"), base.join("a").join("b"), data.clone()] {
+                    assert_eq!(mode_of(&d), 0o700, "{}", d.display());
+                }
+                // The existing parent keeps its mode.
+                assert_eq!(mode_of(&base), 0o755);
+            },
+        );
+    }
+
+    #[test]
+    fn test_data_dir_with_created_parents_starts_under_umask_002() {
+        with_umask(
+            0o002,
+            "data_dir_trust::tests::unix::test_data_dir_with_created_parents_starts_under_umask_002",
+            |apply_umask| {
+                let tmp = tempfile::tempdir().unwrap();
+                apply_umask();
+                let data = tmp.path().join("x").join("y").join("data");
+                let resolved = resolve_with(Some(data.to_str().unwrap()), None, None, None);
+                assert!(resolved.is_ok(), "{:?}", resolved.err().map(|e| e.reason));
+            },
+        );
+    }
+
+    #[test]
+    fn test_refused_existing_chain_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open_parent = tmp.path().join("open");
+        std::fs::create_dir(&open_parent).unwrap();
+        set_mode(&open_parent, 0o777);
+        let data = open_parent.join("a").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(err.contains("modified by other users"), "{err}");
+        assert!(!open_parent.join("a").exists());
+    }
+
+    #[test]
+    fn test_refused_higher_ancestor_of_missing_chain_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = tmp.path().join("open");
+        let mid = open.join("mid");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::create_dir(&mid).unwrap();
+        set_mode(&mid, 0o755);
+        set_mode(&open, 0o777);
+        let data = mid.join("missing").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(
+            err.contains("modified by other users") && err.contains("open"),
+            "{err}"
+        );
+        assert!(!mid.join("missing").exists());
+    }
+
+    #[test]
+    fn test_symlink_into_open_folder_in_existing_prefix_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = tmp.path().join("open");
+        std::fs::create_dir(&open).unwrap();
+        let target = open.join("target");
+        std::fs::create_dir(&target).unwrap();
+        set_mode(&target, 0o755);
+        set_mode(&open, 0o777);
+        let link = tmp.path().join("link");
+        symlink(&target, &link).unwrap();
+        let data = link.join("missing").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(err.contains("modified by other users"), "{err}");
+        assert!(!target.join("missing").exists());
+    }
+
+    #[test]
+    fn test_dotdot_after_missing_folder_is_refused_creating_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("missing").join("..").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(err.contains("\"..\" follows a folder"), "{err}");
+        assert!(!tmp.path().join("missing").exists());
+        assert!(!tmp.path().join("data").exists());
     }
 
     #[test]
@@ -437,6 +461,158 @@ mod unix {
         let r = resolve_with(None, None, None, None).unwrap();
         assert_eq!(r.source, DataDirSource::Default);
         assert!(!r.group_writable);
+    }
+
+    /// `system.posix_acl_access` value: version 2, then (tag, perm, id) entries.
+    #[cfg(target_os = "linux")]
+    fn acl_value(entries: &[(u16, u16, u32)]) -> Vec<u8> {
+        let mut v = 2u32.to_le_bytes().to_vec();
+        // The kernel requires the entries sorted by tag.
+        let mut sorted = entries.to_vec();
+        sorted.sort_by_key(|e| e.0);
+        for (tag, perm, id) in &sorted {
+            v.extend_from_slice(&tag.to_le_bytes());
+            v.extend_from_slice(&perm.to_le_bytes());
+            v.extend_from_slice(&id.to_le_bytes());
+        }
+        v
+    }
+
+    #[cfg(target_os = "linux")]
+    const BASE_ACL: [(u16, u16, u32); 3] = [
+        (0x01, 7, u32::MAX),
+        (0x04, 5, u32::MAX),
+        (0x20, 0, u32::MAX),
+    ];
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_acl_verdict_refuses_named_writer_only() {
+        use crate::data_dir_trust::acl::acl_verdict;
+        let with = |extra: &[(u16, u16, u32)]| {
+            let mut e = BASE_ACL.to_vec();
+            e.extend_from_slice(extra);
+            acl_value(&e)
+        };
+        // Named user / group with write and a mask that allows it.
+        assert!(acl_verdict(&with(&[(0x02, 7, 1234), (0x10, 7, u32::MAX)])).is_err());
+        assert!(acl_verdict(&with(&[(0x08, 2, 1234), (0x10, 7, u32::MAX)])).is_err());
+        // Named entry without a mask entry counts as effective.
+        assert!(acl_verdict(&with(&[(0x02, 7, 1234)])).is_err());
+        // Mask cuts the write permission back: accepted.
+        assert!(acl_verdict(&with(&[(0x02, 7, 1234), (0x10, 5, u32::MAX)])).is_ok());
+        // Read-only named entry: accepted.
+        assert!(acl_verdict(&with(&[(0x02, 5, 1234), (0x10, 7, u32::MAX)])).is_ok());
+        // No named entry: accepted.
+        assert!(acl_verdict(&acl_value(&BASE_ACL)).is_ok());
+        let msg = acl_verdict(&with(&[(0x02, 7, 1234)])).unwrap_err();
+        assert!(msg.contains("ACL"), "{msg}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_read_acl_maps_errors_fail_closed() {
+        use crate::data_dir_trust::acl::read_acl;
+        let fail = |errno: i32| {
+            move |_: *mut libc::c_void, _: usize| Err(std::io::Error::from_raw_os_error(errno))
+        };
+        // No ACL / no xattr support: judged by owner and mode alone.
+        assert_eq!(read_acl("x", fail(libc::ENODATA)), Ok(None));
+        assert_eq!(read_acl("x", fail(libc::ENOTSUP)), Ok(None));
+        // Any other failure refuses and names the object.
+        for errno in [libc::EIO, libc::EACCES] {
+            let msg = read_acl("the data directory /d", fail(errno)).unwrap_err();
+            assert!(msg.contains("the data directory /d"), "{msg}");
+            assert!(msg.contains("cannot read the ACL"), "{msg}");
+        }
+        // A buffer that is too small grows until the value fits.
+        let value = vec![7u8; 1000];
+        let got = read_acl("x", |buf, len| {
+            if len < value.len() {
+                return Err(std::io::Error::from_raw_os_error(libc::ERANGE));
+            }
+            // SAFETY: `buf` points to `len >= value.len()` writable bytes.
+            #[allow(unsafe_code)]
+            unsafe {
+                std::ptr::copy_nonoverlapping(value.as_ptr(), buf.cast::<u8>(), value.len());
+            }
+            Ok(value.len())
+        });
+        assert_eq!(got, Ok(Some(value)));
+        // A permanently too-small buffer does not grow without bound.
+        assert!(read_acl("x", fail(libc::ERANGE)).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_acl_verdict_refuses_malformed_value() {
+        use crate::data_dir_trust::acl::acl_verdict;
+        assert!(acl_verdict(&[]).is_err());
+        assert!(acl_verdict(&[2, 0, 0]).is_err());
+        let mut wrong_version = acl_value(&BASE_ACL);
+        wrong_version[0] = 9;
+        assert!(acl_verdict(&wrong_version).is_err());
+        let mut truncated = acl_value(&BASE_ACL);
+        truncated.pop();
+        assert!(acl_verdict(&truncated).is_err());
+    }
+
+    /// Sets an ACL on `dir`; `false` (with a visible reason) when the
+    /// filesystem has no ACL support.
+    #[cfg(target_os = "linux")]
+    fn try_set_acl(dir: &Path, value: &[u8]) -> bool {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).unwrap();
+        // SAFETY: NUL-terminated strings and a live buffer for the call.
+        #[expect(unsafe_code, reason = "setxattr(2) for the ACL test")]
+        let rc = unsafe {
+            libc::setxattr(
+                c.as_ptr(),
+                c"system.posix_acl_access".as_ptr(),
+                value.as_ptr().cast(),
+                value.len(),
+                0,
+            )
+        };
+        if rc == 0 {
+            return true;
+        }
+        eprintln!(
+            "SKIP: cannot set a POSIX ACL here ({}); the ACL integration check is not run",
+            std::io::Error::last_os_error()
+        );
+        false
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_acl_widened_data_dir_is_refused_naming_it() {
+        // /dev/shm supports ACLs where the default temp dir may not.
+        let tmp = tempfile::tempdir_in("/dev/shm")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let dir = tmp.path().join("data");
+        std::fs::create_dir(&dir).unwrap();
+        set_mode(&dir, 0o700);
+        let mut e = BASE_ACL.to_vec();
+        e.extend_from_slice(&[(0x02, 7, 12345), (0x10, 7, u32::MAX)]);
+        if !try_set_acl(&dir, &acl_value(&e)) {
+            return;
+        }
+        let err = resolve_with(Some(dir.to_str().unwrap()), None, None, None).unwrap_err();
+        let canonical = std::fs::canonicalize(&dir).unwrap();
+        assert!(
+            err.reason.contains(canonical.to_str().unwrap()) && err.reason.contains("ACL"),
+            "{}",
+            err.reason
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_data_dir_without_acl_is_accepted() {
+        let (_tmp, dir) = dir_with_mode(0o700);
+        assert!(resolve_with(Some(dir.to_str().unwrap()), None, None, None).is_ok());
     }
 }
 

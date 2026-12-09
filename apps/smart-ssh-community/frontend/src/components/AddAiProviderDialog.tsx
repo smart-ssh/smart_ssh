@@ -33,7 +33,7 @@ import {
   shouldAutoDiscover,
 } from "../lib/modelDiscoveryTrigger";
 import { CARD_CLASS } from "./aiProviderFormStyles";
-import { listAiProviderKinds, subscribeFormSlots } from "../extensions/registry";
+import { listAiProviderKinds, subscribeRegistry } from "../extensions/registry";
 import type { AiProviderKindContribution } from "../extensions/registry";
 import { publishFeatureLocked } from "../extensions/featureLockedBus";
 import { useEntitlements } from "../extensions/useEntitlements";
@@ -165,7 +165,7 @@ export function AddAiProviderDialog({
     useState<TestAiProviderCredentialsResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const registeredKinds = useSyncExternalStore(subscribeFormSlots, listAiProviderKinds);
+  const registeredKinds = useSyncExternalStore(subscribeRegistry, listAiProviderKinds);
   // Only gated kinds need the entitlements; without any, nothing is loaded.
   const { entitlements } = useEntitlements(registeredKinds.some((k) => k.gate !== undefined));
   // Whether the contributed kind's form reported valid settings (see
