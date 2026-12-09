@@ -1,7 +1,7 @@
 //! Issue #1191: the sudo password path of the elevated file browser. The
 //! exec channel runs `sudo -S -k -p '<marker>' …`; the password is written
-//! only after the marker appeared on stderr, and a second marker (sudo asks
-//! again) means the password was wrong.
+//! only after the marker is the whole last line of stderr, and a second
+//! marker (sudo asks again) means the password was wrong.
 
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -33,7 +33,13 @@ impl StderrWatch {
         }
     }
 
-    /// Adds `data`; true once the marker is in the buffer.
+    /// Adds `data`; true once the marker is the whole last line of stderr
+    /// (the buffer ends with it, and it starts the buffer or a line). sudo
+    /// writes the prompt and then waits for the password, so its prompt is
+    /// always the last thing on stderr. A shell echoing or tracing the
+    /// command line carries `-p '<marker>'`: there the marker directly follows a
+    /// quote character, never a line start, so it does not count however the shell
+    /// splits its writes into chunks.
     pub(crate) fn push(&mut self, data: &[u8]) -> bool {
         self.buf.push_str(&String::from_utf8_lossy(data));
         if self.buf.len() > MAX_STDERR {
@@ -43,7 +49,9 @@ impl StderrWatch {
             }
             self.buf.drain(..cut);
         }
-        self.buf.contains(&self.marker)
+        self.buf
+            .strip_suffix(self.marker.as_str())
+            .is_some_and(|before| before.is_empty() || before.ends_with('\n'))
     }
 
     /// Forgets what was seen so far (after the password was sent).
@@ -70,7 +78,7 @@ impl StderrWatch {
     }
 }
 
-/// Reads channel messages until the marker is on stderr. sudo exiting first
+/// Reads channel messages until the marker is the whole last line of stderr. sudo exiting first
 /// (or the channel ending, or the timeout) is an error; nothing was written.
 pub(crate) async fn wait_for_marker(
     channel: &mut Channel<Msg>,
@@ -274,6 +282,41 @@ mod tests {
         ChannelMsg::ExtendedData {
             data: bytes::Bytes::from_static(data),
             ext: STDERR_EXT,
+        }
+    }
+
+    #[test]
+    fn marker_inside_an_echoed_command_line_is_not_the_prompt() {
+        let mut w = StderrWatch::new("smart-ssh-sudo-abc:");
+        assert!(!w.push(b"fish: Unknown command: sudo -S -p 'smart-ssh-sudo-abc:' -v\n"));
+        assert!(!w.push(b"sudo -S -p 'smart-ssh-sudo-abc:' -v && x\n"));
+        assert!(!w.push(b"\n"));
+        assert!(w.push(b"smart-ssh-sudo-abc:"));
+        let mut f = feed();
+        assert_eq!(
+            f.step(&stderr(b"err: -p 'smart-ssh-sudo-abc:' -v && printf\n")),
+            FeedStep::Wait
+        );
+    }
+
+    fn stderr_chunk(c: &[u8]) -> ChannelMsg {
+        ChannelMsg::ExtendedData {
+            data: bytes::Bytes::copy_from_slice(c),
+            ext: STDERR_EXT,
+        }
+    }
+
+    #[test]
+    fn echoed_command_line_never_yields_the_prompt_in_any_chunking() {
+        let line = "+ sudo -S -p 'smart-ssh-sudo-abc:' -v && printf x";
+        // One byte per chunk, one word per chunk, and the whole line.
+        let bytes: Vec<&[u8]> = line.as_bytes().chunks(1).collect();
+        let words: Vec<&[u8]> = line.split_inclusive(' ').map(str::as_bytes).collect();
+        for chunks in [bytes, words, vec![line.as_bytes()]] {
+            let mut f = feed();
+            for c in chunks {
+                assert_eq!(f.step(&stderr_chunk(c)), FeedStep::Wait);
+            }
         }
     }
 
