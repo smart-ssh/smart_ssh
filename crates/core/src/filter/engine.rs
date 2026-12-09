@@ -5,7 +5,6 @@ use async_trait::async_trait;
 
 use crate::ai::{default_log_redactor, OutputRedactor};
 
-use super::blacklist;
 use super::command_runners;
 use super::parser::{self, ParseResult};
 use super::policy_rules::PolicyRules;
@@ -14,6 +13,7 @@ use super::types::{
     Decision, EffectiveScope, EvalContext, EvaluationTrace, Rule, RuleAction, RuleId, RuleOrigin,
     Scope, TraceKind,
 };
+use super::{arithmetic, blacklist};
 
 mod fragments;
 mod work_budget;
@@ -665,6 +665,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         let runner_forms = [std::slice::from_ref(&original_literal), &resolved_forms].concat();
         let runner = command_runners::runner_commands(&runner_forms);
         opaque_reasons.extend(runner.unsure);
+        opaque_reasons.extend(arithmetic::opaque_reason(raw_segment, &runner_forms));
         let runner_traces: Vec<EvaluationTrace> = runner
             .codes
             .iter()

@@ -1654,6 +1654,7 @@ mod non_writing_redirection_adversarial {
         }
     }
 }
+mod arithmetic;
 mod carriage_return;
 mod compound_commands;
 mod env_assignments;
