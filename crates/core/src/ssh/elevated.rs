@@ -308,6 +308,13 @@ pub fn new_sudo_prompt_marker() -> String {
     format!("{SUDO_MARKER_PREFIX}{}:", &id[..16])
 }
 
+/// A fresh random marker that a command prints on stdout once sudo has
+/// checked the credentials (Spec 0018, section 5); different from the prompt
+/// marker so the two never match each other.
+pub fn new_sudo_done_marker() -> String {
+    new_sudo_prompt_marker().replacen("smart-ssh-sudo-", "smart-ssh-sudo-done-", 1)
+}
+
 /// A marker is safe for the unquoted `-p '<marker>'` argument: only letters,
 /// digits, `-` and a trailing `:` (no `%`, which sudo expands in prompts).
 pub fn is_valid_sudo_prompt_marker(marker: &str) -> bool {

@@ -843,11 +843,11 @@ impl SftpSession for CountingSftp {
     }
 }
 
-struct NoTransport;
+struct NoTransport; // Spec 0054, part 3: exec fails, elevated delete/chown use SFTP.
 #[async_trait]
 impl SshTransport for NoTransport {
     async fn execute(&mut self, _command: &str) -> Result<CommandOutput, SshError> {
-        unreachable!("diese Tests führen kein Kommando aus")
+        Err(SshError::ChannelError("no exec in these tests".into()))
     }
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         unreachable!()
@@ -1020,7 +1020,7 @@ fn test_capture_sees_a_line_whose_callsite_another_thread_reached_first() {
 // --- T1–T5: Widerruf mitten in einer Rekursion ------------------------------
 
 /// Spec 0085, T1: Rekursives Löschen über den erhöhten Kanal, der Mock hält
-/// nach der 5. Operation an (die erste Datei ist da schon gelöscht). Genau
+/// nach der 10. Operation an (die erste Datei ist da schon gelöscht). Genau
 /// dort schaltet der Nutzer die erhöhten Rechte aus.
 ///
 /// Scheitert gegen den Stand vor diesem Schritt (Widerruf nur bei
@@ -1028,7 +1028,7 @@ fn test_capture_sees_a_line_whose_callsite_another_thread_reached_first() {
 /// über den widerrufenen Kanal weiter und der Befehl endet mit `Ok`.
 #[tokio::test]
 async fn test_t1_disabling_during_a_recursive_delete_stops_it_immediately() {
-    let elevated = GatedSftp::small_tree(5);
+    let elevated = GatedSftp::small_tree(10);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
 
@@ -1086,11 +1086,11 @@ async fn test_t1_disabling_during_a_recursive_delete_stops_it_immediately() {
     );
 }
 
-/// Spec 0085, T2: dasselbe für rekursives chmod. Der Mock hält nach der 5.
+/// Spec 0085, T2: dasselbe für rekursives chmod. Der Mock hält nach der 13.
 /// Operation an — da hat der erste Eintrag die neuen Rechte schon.
 #[tokio::test]
 async fn test_t2_disabling_during_a_recursive_chmod_stops_it_immediately() {
-    let elevated = GatedSftp::small_tree(5);
+    let elevated = GatedSftp::small_tree(13);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
 
