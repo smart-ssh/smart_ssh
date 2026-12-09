@@ -423,6 +423,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Lệnh — có thể chỉnh sửa",
+    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi thoát; khi chỉnh sửa, chúng được gửi đúng như đã viết.",
     "execute": "Thực thi",
     "deny": "Từ chối",
     "scopeThisServer": "Máy chủ này",
@@ -727,7 +728,12 @@
     "copyConfigFailed": "Không thể sao chép cấu hình.",
     "tokenReveal": "Hiện token",
     "tokenHide": "Ẩn token",
-    "copyConfigNote": "Sao chép cấu hình đầy đủ với token thật, kể cả khi token đang ẩn."
+    "copyConfigNote": "Sao chép cấu hình đầy đủ với token thật, kể cả khi token đang ẩn.",
+    "startFailedPortInUse": "Không thể khởi động máy chủ MCP: cổng của nó đang bị một chương trình khác dùng. Chương trình đó có thể cố đánh cắp token mà các ứng dụng MCP của bạn gửi. Hãy đóng nó rồi tắt và bật lại máy chủ.",
+    "startFailed": "Không thể khởi động máy chủ MCP.",
+    "tokenRenewedAfterFailure": "Token đã được làm mới và sẽ được làm mới lần nữa khi máy chủ khởi động, nên bản sao bị đánh cắp là vô dụng. Chỉ nhập token vào các ứng dụng MCP của bạn khi máy chủ đang chạy.",
+    "tokenNotRenewedAfterFailure": "Không thể làm mới token nên máy chủ vẫn tắt. Hãy tắt rồi bật lại để thử lại.",
+    "tokenShownWhileRunning": "Token và cấu hình ứng dụng sẽ hiển thị khi máy chủ đang chạy."
   },
   "firstRunNotice": {
     "title": "Trước khi bắt đầu",
@@ -1630,6 +1636,7 @@
     "summaryRunning_other": "{{count}} đang chạy",
     "summaryInterrupted_other": "{{count}} bị gián đoạn",
     "summaryFailed_other": "{{count}} thất bại",
-    "remaining": "còn {{time}}"
+    "remaining": "còn {{time}}",
+    "mcpServerTitle": "Máy chủ MCP"
   }
 }

@@ -162,6 +162,20 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `ls a(b)`, `echo a)`), ist mindestens `Confirm`: Eine POSIX-Shell lehnt
    sie als Syntaxfehler ab, andere Shells geben ihr eine eigene Bedeutung.
    Quotiert oder mit Backslash (`'(a)'`, `\(a\)`) ist sie gewöhnlicher Text.
+   Ein Wagenrücklauf (`\r`) trennt für die Shell nichts: Er gehört zu dem
+   Wort, in dem er steht, auch in `\r\n` (das `\r` gehört zum Wort davor,
+   das `\n` trennt). Die Zerlegung trennt deshalb nur am `\n`. Weil eine
+   Anzeige ihn als Zeilenumbruch zeigen kann, ist ein Kommando mit `\r` wie
+   eines mit anderen Steuerzeichen (außer Tab und Zeilenumbruch) mindestens
+   `Confirm`; Deny-Regeln und die Hard-Blacklist gelten für die Lesart der
+   Shell und für den am `\r` getrennten Text, das strengere Ergebnis
+   gewinnt. Die Bestätigungskarte und ihr Bearbeitungsfeld zeigen solche
+   Zeichen, ebenso Leerraum außerhalb von ASCII und unsichtbare
+   Formatzeichen, als sichtbares Escape (`\r`, `\u200b`), nie als
+   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis, dass
+   bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
+   dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
+   bearbeitetes Kommando wird so gesendet, wie es im Feld steht.
 5. Command-Substitution (`$(...)`, Backticks, `<(...)`/`>(...)` und die
    bash-5.3-Formen `${ ...; }` und `${| ...; }`) ist ein eigener
    Prüfbestandteil und erzwingt mindestens `Confirm`, weil sie zur Laufzeit

@@ -1,7 +1,7 @@
 import { type ChatItem, describeAction, splitInjectionReason, formatReason, truncateMcpClientName, decisionBadge } from "./chatItem";
 import { SegmentRules, useRuleStaging } from "./RuleStaging";
 import { RiskBadges, RiskHintFootnote } from "./RiskBadges";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cancelRunningCommand, takeChatContentIntoNote } from "../../api/api";
 import { translateErrorCode } from "../../api/errorCodes";
@@ -15,6 +15,8 @@ import { AutoExecRulesLine } from "../AutoExecRulesLine";
 import { InjectionCheckStatus } from "../InjectionCheckStatus";
 import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
 import { StatusSquare } from "../ui/StatusSquare";
+import { CommandText } from "./CommandText";
+import { escapeHiddenChars, HIDDEN_CHARS, hiddenCharEscape } from "../../lib/hiddenChars";
 
 export function ActionCard({
   item,
@@ -122,7 +124,7 @@ export function ActionCard({
           }`}
         >
           <span aria-hidden="true" className="select-none">$ </span>
-          {command}
+          <CommandText text={command} />
         </code>
       )}
       {item.usesStoredSudoPassword && (
@@ -310,12 +312,22 @@ export function ConfirmActionForm({
   serverId: string;
 }) {
   const { t } = useTranslation();
-  const [edited, setEdited] = useState(initialCommand ?? "");
-  const staging = useRuleStaging(sessionId, edited, initialCommand !== undefined);
+  // The field shows hidden characters as escapes (`\r`), like the card: a
+  // textarea would draw a carriage return as a line break. Unchanged, the
+  // original command is approved; an edit sends the text as shown.
+  const shownCommand = escapeHiddenChars(initialCommand ?? "");
+  const [edited, setEdited] = useState(shownCommand);
+  const command = initialCommand !== undefined && edited === shownCommand ? initialCommand : edited;
+  // The hint stays while the field still holds an escape made from a hidden
+  // character: those are sent as typed text once the command is edited.
+  const hiddenEscapes = [...(initialCommand ?? "").matchAll(HIDDEN_CHARS)].map((m) => hiddenCharEscape(m[0]));
+  const showsHiddenEscapes = hiddenEscapes.some((escape) => edited.includes(escape));
+  const hintId = useId();
+  const staging = useRuleStaging(sessionId, command, initialCommand !== undefined);
 
   const handleApprove = () => {
-    if (initialCommand !== undefined && edited !== initialCommand) {
-      onRespond(actionId, { decision: "editThenApprove", command: edited });
+    if (initialCommand !== undefined && command !== initialCommand) {
+      onRespond(actionId, { decision: "editThenApprove", command });
     } else {
       onRespond(actionId, { decision: "approve" });
     }
@@ -339,12 +351,18 @@ export function ConfirmActionForm({
             value={edited}
             onChange={(e) => setEdited(e.target.value)}
             rows={2}
+            aria-describedby={showsHiddenEscapes ? hintId : undefined}
             className="w-full border border-warning-border-strong/50 bg-surface-sunken px-3 py-2 font-mono text-sm break-all text-fg"
           />
         </label>
       )}
+      {initialCommand !== undefined && showsHiddenEscapes && (
+        <p id={hintId} className="-mt-2 text-xs text-warning-fg-soft">
+          {t("confirmDialog.hiddenCharsHint")}
+        </p>
+      )}
       {initialCommand !== undefined && (
-        <SegmentRules staging={staging} sessionId={sessionId} command={edited} serverId={serverId} />
+        <SegmentRules staging={staging} sessionId={sessionId} command={command} serverId={serverId} />
       )}
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
         {canSaveRules && (

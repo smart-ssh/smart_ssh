@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
+    "hiddenCharsHint": "Inneholder skjulte tegn som vises som escape-sekvenser; ved redigering sendes de slik de står.",
     "execute": "Kjør",
     "deny": "Nekt",
     "scopeThisServer": "Denne serveren",
@@ -729,7 +730,12 @@
     "copyConfigFailed": "Kunne ikke kopiere konfigurasjonen.",
     "tokenReveal": "Vis token",
     "tokenHide": "Skjul token",
-    "copyConfigNote": "Kopierer hele konfigurasjonen med det ekte tokenet, også når det er skjult."
+    "copyConfigNote": "Kopierer hele konfigurasjonen med det ekte tokenet, også når det er skjult.",
+    "startFailedPortInUse": "MCP-serveren kunne ikke starte: porten brukes av et annet program. Det programmet kan prøve å fange opp tokenet MCP-klientene dine sender. Lukk det, og slå deretter serveren av og på igjen.",
+    "startFailed": "MCP-serveren kunne ikke starte.",
+    "tokenRenewedAfterFailure": "Tokenet ble fornyet og fornyes igjen når serveren starter, så en oppfanget kopi er verdiløs. Legg inn tokenet i MCP-klientene dine først når serveren kjører.",
+    "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes, så serveren forblir av. Slå den av og på igjen for å prøve på nytt.",
+    "tokenShownWhileRunning": "Tokenet og klientkonfigurasjonen vises når serveren kjører."
   },
   "firstRunNotice": {
     "title": "Før du begynner",
@@ -1645,6 +1651,7 @@
     "summaryInterrupted_other": "{{count}} avbrutt",
     "summaryFailed_one": "{{count}} mislyktes",
     "summaryFailed_other": "{{count}} mislyktes",
-    "remaining": "{{time}} igjen"
+    "remaining": "{{time}} igjen",
+    "mcpServerTitle": "MCP-server"
   }
 }

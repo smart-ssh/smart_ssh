@@ -425,6 +425,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Comandă — editabilă",
+    "hiddenCharsHint": "Conține caractere ascunse afișate ca secvențe escape; la editare, sunt trimise așa cum sunt scrise.",
     "execute": "Execută",
     "deny": "Refuză",
     "scopeThisServer": "Acest server",
@@ -731,7 +732,12 @@
     "copyConfigFailed": "Configurația nu a putut fi copiată.",
     "tokenReveal": "Afișează tokenul",
     "tokenHide": "Ascunde tokenul",
-    "copyConfigNote": "Copiază configurația completă cu tokenul real, chiar dacă este ascuns."
+    "copyConfigNote": "Copiază configurația completă cu tokenul real, chiar dacă este ascuns.",
+    "startFailedPortInUse": "Serverul MCP nu a putut porni: portul lui este folosit de alt program. Acel program ar putea încerca să intercepteze tokenul trimis de clienții tăi MCP. Închide-l, apoi oprește și pornește din nou serverul.",
+    "startFailed": "Serverul MCP nu a putut porni.",
+    "tokenRenewedAfterFailure": "Tokenul a fost reînnoit și va fi reînnoit din nou la pornirea serverului, deci o copie interceptată nu mai folosește la nimic. Introdu tokenul în clienții tăi MCP abia după ce serverul rulează.",
+    "tokenNotRenewedAfterFailure": "Tokenul nu a putut fi reînnoit, așa că serverul rămâne oprit. Oprește-l și pornește-l din nou pentru a reîncerca.",
+    "tokenShownWhileRunning": "Tokenul și configurația clientului apar după ce serverul rulează."
   },
   "firstRunNotice": {
     "title": "Înainte de a începe",
@@ -1660,6 +1666,7 @@
     "summaryFailed_one": "{{count}} eșuată",
     "summaryFailed_few": "{{count}} eșuate",
     "summaryFailed_other": "{{count}} eșuate",
-    "remaining": "mai rămân {{time}}"
+    "remaining": "mai rămân {{time}}",
+    "mcpServerTitle": "Server MCP"
   }
 }

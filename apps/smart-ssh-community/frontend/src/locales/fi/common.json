@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Komento – muokattavissa",
+    "hiddenCharsHint": "Sisältää piilotettuja merkkejä, jotka näytetään koodinvaihtomerkintöinä; muokattaessa ne lähetetään kirjoitetussa muodossa.",
     "execute": "Suorita",
     "deny": "Estä",
     "scopeThisServer": "Tämä palvelin",
@@ -729,7 +730,12 @@
     "copyConfigFailed": "Määritystä ei voitu kopioida.",
     "tokenReveal": "Näytä tunnus",
     "tokenHide": "Piilota tunnus",
-    "copyConfigNote": "Kopioi koko määrityksen todellisella tunnuksella, vaikka se on piilotettu."
+    "copyConfigNote": "Kopioi koko määrityksen todellisella tunnuksella, vaikka se on piilotettu.",
+    "startFailedPortInUse": "MCP-palvelin ei käynnistynyt: toinen ohjelma käyttää sen porttia. Ohjelma voi yrittää siepata pääsytunnisteen, jonka MCP-asiakkaasi lähettävät. Sulje se ja kytke palvelin sitten pois päältä ja takaisin päälle.",
+    "startFailed": "MCP-palvelin ei käynnistynyt.",
+    "tokenRenewedAfterFailure": "Pääsytunniste uusittiin, ja se uusitaan uudelleen, kun palvelin käynnistyy, joten siepattu kopio on hyödytön. Syötä pääsytunniste MCP-asiakkaisiisi vasta, kun palvelin on käynnissä.",
+    "tokenNotRenewedAfterFailure": "Pääsytunnistetta ei voitu uusia, joten palvelin pysyy pois päältä. Yritä uudelleen kytkemällä se pois päältä ja takaisin päälle.",
+    "tokenShownWhileRunning": "Pääsytunniste ja asiakkaan määritys näkyvät, kun palvelin on käynnissä."
   },
   "firstRunNotice": {
     "title": "Ennen aloitusta",
@@ -1645,6 +1651,7 @@
     "summaryInterrupted_other": "{{count}} keskeytetty",
     "summaryFailed_one": "{{count}} epäonnistui",
     "summaryFailed_other": "{{count}} epäonnistui",
-    "remaining": "{{time}} jäljellä"
+    "remaining": "{{time}} jäljellä",
+    "mcpServerTitle": "MCP-palvelin"
   }
 }
