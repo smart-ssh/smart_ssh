@@ -118,12 +118,20 @@ impl app_logic::mcp_token::LegacyMcpTokenFile for SettingsJsonToken<'_> {
 }
 
 /// Spec 0028, §8a: the "token possibly taken" flag in the settings store.
-struct SettingsSuspectFlag<'a> {
-    app: &'a AppHandle,
+struct SettingsSuspectFlag<'a, R: Runtime = tauri::Wry> {
+    app: &'a AppHandle<R>,
 }
 
-impl SuspectFlag for SettingsSuspectFlag<'_> {
+impl<R: Runtime> SuspectFlag for SettingsSuspectFlag<'_, R> {
+    /// An unreadable settings file counts as suspect: the store opens empty
+    /// then, which would read as "not suspect" (fail closed).
     fn load(&self) -> bool {
+        let loadable = settings_store::settings_store_path(self.app)
+            .map_err(|_| ())
+            .and_then(|path| settings_store::check_file_loadable(&path).map_err(|_| ()));
+        if loadable.is_err() {
+            return true;
+        }
         match self.app.store(crate::settings_store::settings_store_file()) {
             Ok(store) => store
                 .get(TOKEN_SUSPECT_KEY)
@@ -624,6 +632,34 @@ mod tests {
     /// its umask mode (typically 0644). On macOS both directories coincide,
     /// which is why this test only fails against the old code on Linux.
     #[cfg(unix)]
+    /// Spec 0028, §8a: the suspicion flag round-trips through the settings
+    /// store, `false` removes the key, and an unreadable file reads as suspect.
+    #[test]
+    fn test_suspect_flag_round_trips_and_a_corrupt_file_reads_as_suspect() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle();
+        let flag = SettingsSuspectFlag { app: handle };
+        assert!(!flag.load());
+        flag.store(true).unwrap();
+        assert!(flag.load());
+        // A fresh read of the file, not the cached store.
+        let path = settings_store::settings_store_path(handle).unwrap();
+        let on_disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(on_disk[TOKEN_SUSPECT_KEY], serde_json::json!(true));
+        flag.store(false).unwrap();
+        assert!(!flag.load());
+        let on_disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(on_disk.get(TOKEN_SUSPECT_KEY).is_none());
+
+        std::fs::write(&path, b"{ not json").unwrap();
+        assert!(flag.load(), "a corrupt settings file must read as suspect");
+        // Leave a valid file for the next test.
+        std::fs::write(&path, b"{}").unwrap();
+    }
+
     #[test]
     fn test_harden_settings_store_permissions_targets_the_store_file() {
         use std::os::unix::fs::PermissionsExt;

@@ -41,9 +41,10 @@ pub trait SuspectFlag {
 
 /// Starts the server unless one runs. On a bind failure the token is
 /// renewed (database and live value), counts as possibly taken, and the
-/// failure is stored in `mcp.start_failure` and returned. A start after such
-/// a failure renews the token first and does not start when that fails. A
-/// successful start clears the failure.
+/// failure is stored in `mcp.start_failure` and returned. The suspicion is
+/// stored before binding; the server does not start when that fails. A start
+/// after a failure renews the token first and does not start when that
+/// fails. A successful start clears the failure and the suspicion.
 pub async fn start_server(
     mcp: &McpState,
     config: mcp_server::McpServerConfig,
@@ -57,8 +58,12 @@ pub async fn start_server(
     if tokens.suspect.load() {
         mcp.token_suspect.store(true, Ordering::SeqCst);
     }
-    let suspect = mcp.token_suspect.load(Ordering::SeqCst);
-    if suspect && !renew(mcp, tokens) {
+    // From here on a bind may hand the token to another program, so the
+    // suspicion is stored before anything binds (fail closed): when it
+    // cannot be stored, nothing binds. The in-memory flag keeps the next
+    // start renewing the token until a start succeeds.
+    let was_suspect = mcp.token_suspect.swap(true, Ordering::SeqCst);
+    if was_suspect && !renew(mcp, tokens) {
         return Err(record(
             mcp,
             McpStartFailure {
@@ -67,22 +72,26 @@ pub async fn start_server(
             },
         ));
     }
+    if !store_suspicion(tokens) {
+        return Err(record(
+            mcp,
+            McpStartFailure {
+                port_in_use: false,
+                token_renewed: was_suspect,
+            },
+        ));
+    }
     match mcp_server::serve(config, backend, mcp.token.clone()).await {
         Ok(handle) => {
             tracing::info!(origin = "mcp", addr = %handle.local_addr, "mcp server started");
             *runtime = Some(handle);
-            mcp.token_suspect.store(false, Ordering::SeqCst);
-            if suspect {
-                persist_suspect(tokens, false);
-            }
+            clear_suspicion(mcp, tokens);
             *lock_tolerating_poison(&mcp.start_failure) = None;
             Ok(())
         }
         Err(err) => {
             let port_in_use = err.kind() == std::io::ErrorKind::AddrInUse;
             tracing::warn!(origin = "mcp", port_in_use, error = %err, "mcp server start failed");
-            mcp.token_suspect.store(true, Ordering::SeqCst);
-            persist_suspect(tokens, true);
             let token_renewed = renew(mcp, tokens);
             Err(record(
                 mcp,
@@ -113,15 +122,31 @@ fn renew(mcp: &McpState, tokens: &TokenSource<'_>) -> bool {
     }
 }
 
-/// Stores the flag; a failure is logged, the live flag still holds for this
-/// run of the app.
-fn persist_suspect(tokens: &TokenSource<'_>, suspect: bool) {
-    if let Err(err) = tokens.suspect.store(suspect) {
-        tracing::warn!(
+/// Stores the suspicion; `false` when that failed (the server must not bind).
+fn store_suspicion(tokens: &TokenSource<'_>) -> bool {
+    match tokens.suspect.store(true) {
+        Ok(()) => true,
+        Err(err) => {
+            tracing::warn!(
+                origin = "mcp",
+                code = err.code.unwrap_or("none"),
+                "mcp token suspicion not stored; the server does not start"
+            );
+            false
+        }
+    }
+}
+
+/// Clears the suspicion after a successful start. A failed clear leaves the
+/// flags set: the next start renews the token once more, which is safe.
+fn clear_suspicion(mcp: &McpState, tokens: &TokenSource<'_>) {
+    match tokens.suspect.store(false) {
+        Ok(()) => mcp.token_suspect.store(false, Ordering::SeqCst),
+        Err(err) => tracing::warn!(
             origin = "mcp",
             code = err.code.unwrap_or("none"),
-            "mcp token suspicion not stored"
-        );
+            "mcp token suspicion not cleared"
+        ),
     }
 }
 

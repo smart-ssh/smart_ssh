@@ -275,3 +275,89 @@ async fn test_a_stored_suspicion_renews_the_token_after_a_restart() {
     let handle = mcp.runtime.lock().await.take().unwrap();
     handle.shutdown().await;
 }
+
+/// A stored flag whose writes fail.
+struct FailingFlag(std::sync::atomic::AtomicBool);
+
+impl SuspectFlag for FailingFlag {
+    fn load(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn store(&self, _: bool) -> CommandResult<()> {
+        Err(crate::error::CommandError::with_code(
+            "no",
+            "SETTINGS_STORE_FAILED",
+        ))
+    }
+}
+
+/// Spec 0028, §8a (fail closed): when the suspicion cannot be stored, the
+/// server does not bind, and the next start (in memory) renews the token.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_the_server_does_not_bind_when_the_suspicion_cannot_be_stored() {
+    let addr = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let credentials = InMemoryCredentialStore::default();
+    let generate = counting_generator();
+    let flag = FailingFlag(Default::default());
+    let tokens = TokenSource {
+        credentials: &credentials,
+        legacy: &NoLegacyFile,
+        generate: &generate,
+        suspect: &flag,
+    };
+    let mcp = McpState {
+        token: mcp_server::SharedToken::new("old-token"),
+        ..McpState::default()
+    };
+    let failure = start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
+        .await
+        .unwrap_err();
+    assert!(!failure.port_in_use);
+    assert!(mcp.runtime.lock().await.is_none());
+    assert!(TcpListener::bind(addr).is_ok(), "nothing listens");
+    assert!(mcp.token_suspect.load(std::sync::atomic::Ordering::SeqCst));
+    // The retry renews the token before it would bind (and still does not).
+    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
+        .await
+        .unwrap_err();
+    assert_eq!(live_token(&mcp), "token-1");
+    assert!(TcpListener::bind(addr).is_ok());
+}
+
+/// A stored flag that stays set after a failed bind survives the restart
+/// even when renewing the token fails too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_a_failed_bind_with_failed_renewal_keeps_the_stored_suspicion() {
+    let blocker = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = blocker.local_addr().unwrap();
+    let generate = counting_generator();
+    let flag = StoredFlag::default();
+    let tokens = TokenSource {
+        credentials: &FailingStore,
+        legacy: &NoLegacyFile,
+        generate: &generate,
+        suspect: &flag,
+    };
+    let mcp = McpState {
+        token: mcp_server::SharedToken::new("old-token"),
+        ..McpState::default()
+    };
+    start_server(&mcp, config(addr), Arc::new(NoBackend), &tokens)
+        .await
+        .unwrap_err();
+    assert!(flag.load(), "suspicion stored before the bind");
+    drop(blocker);
+    // Restart: fresh state; renewal still fails, so nothing binds.
+    let restarted = McpState {
+        token: mcp_server::SharedToken::new("old-token"),
+        ..McpState::default()
+    };
+    start_server(&restarted, config(addr), Arc::new(NoBackend), &tokens)
+        .await
+        .unwrap_err();
+    assert!(restarted.runtime.lock().await.is_none());
+    assert!(TcpListener::bind(addr).is_ok());
+}
