@@ -333,7 +333,7 @@ pub(crate) fn sudo_fed(command: &str) -> String {
 /// session whose shell is not read as POSIX.
 pub(crate) fn sudo_fed_other_shell(command: &str) -> String {
     let rest = command.strip_prefix("sudo").expect("a sudo command");
-    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; exit $?")
+    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; exit $status")
 }
 
 /// A command whose result is already known.

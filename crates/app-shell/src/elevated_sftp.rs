@@ -877,7 +877,7 @@ enum OpenFailure {
 
 /// Issue #1191: opens the channel with `sudo -S -k -p '<marker>'` and the
 /// stored sudo password. The transport writes the password only after the
-/// marker appeared on stderr; the password is not part of any text here.
+/// marker is the whole last line of stderr; the password is not part of any text here.
 /// Issue #1192: first with the logging arguments; when sudo says that command
 /// is not allowed, one retry without arguments (fresh marker). Returns the
 /// channel and whether it logs on the server.
