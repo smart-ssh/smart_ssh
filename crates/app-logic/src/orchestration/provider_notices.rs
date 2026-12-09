@@ -109,8 +109,8 @@ pub(super) fn handle_confirmation(
         return;
     }
     let request = request.sanitized(session.redactor.as_ref());
-    if session.register_provider_confirmation(&request) {
-        emit_chat_provider_confirmation(emitter, session_id, &request);
+    if let Some(key) = session.register_provider_confirmation(&request) {
+        emit_chat_provider_confirmation(emitter, session_id, &key, &request);
     }
 }
 
@@ -125,13 +125,8 @@ pub(super) struct OpenConfirmationsGuard<'a> {
 
 impl Drop for OpenConfirmationsGuard<'_> {
     fn drop(&mut self) {
-        for request_id in self.session.cancel_provider_confirmations() {
-            emit_chat_provider_confirmation_settled(
-                self.emitter,
-                self.session_id,
-                &request_id,
-                None,
-            );
+        for key in self.session.cancel_provider_confirmations() {
+            emit_chat_provider_confirmation_settled(self.emitter, self.session_id, &key, None);
         }
     }
 }

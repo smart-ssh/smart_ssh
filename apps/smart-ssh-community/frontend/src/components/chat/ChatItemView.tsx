@@ -54,7 +54,7 @@ export const ChatItemView = memo(function ChatItemView({
   questionState?: QuestionState;
   onQuestionAnswer?: (text: string) => void;
   /** Answer to a provider question (issue #1641). */
-  onProviderAnswer?: (requestId: string, optionId: string) => void;
+  onProviderAnswer?: (key: string, optionId: string) => void;
   /** Focuses the composer; returns whether it took focus (provider card). */
   focusComposer?: () => boolean;
   serverId: string;

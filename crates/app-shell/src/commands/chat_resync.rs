@@ -1,13 +1,13 @@
 //! Issue #1020, Spec 0114 §4: `get_chat_resync`.
 
 use app_logic::chat_resync::ChatResyncDto;
-use app_logic::dto::ChatHistoryEntryDto;
+use app_logic::dto::{ChatHistoryEntryDto, OpenProviderConfirmationDto};
 use app_logic::state::{AppState, SessionId};
 use tauri::State;
 
 use app_logic::error::CommandResult;
 
-/// The history, the confirmation that is still waiting and the ids of the
+/// The history, the confirmation that is still waiting and the
 /// open provider requests, to rebuild a chat after the webview missed events
 /// (app returns from the background).
 #[tauri::command]
@@ -26,6 +26,10 @@ pub async fn get_chat_resync(
     Ok(ChatResyncDto {
         history: history.into_iter().map(ChatHistoryEntryDto::from).collect(),
         pending_proposal,
-        open_provider_requests: session.open_provider_confirmation_ids(),
+        open_provider_confirmations: session
+            .open_provider_confirmations()
+            .into_iter()
+            .map(|(key, request)| OpenProviderConfirmationDto::new(key, &request))
+            .collect(),
     })
 }

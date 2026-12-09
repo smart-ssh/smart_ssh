@@ -88,9 +88,9 @@ export type ChatInjectionCheckPayload = { sessionId: string, itemId: string, } &
 
 export type ChatProviderActivityPayload = { sessionId: string, activity: ProviderActivityDto, };
 
-export type ChatProviderConfirmationPayload = { sessionId: string, requestId: string, title: string, detail: string | null, options: Array<ProviderConfirmationOptionDto>, };
+export type ChatProviderConfirmationPayload = { sessionId: string, key: string, title: string, detail: string | null, options: Array<ProviderConfirmationOptionDto>, };
 
-export type ChatProviderConfirmationSettledPayload = { sessionId: string, requestId: string, chosenOptionId: string | null, };
+export type ChatProviderConfirmationSettledPayload = { sessionId: string, key: string, chosenOptionId: string | null, };
 
 export type ChatQuestionAskedPayload = { sessionId: string, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
 

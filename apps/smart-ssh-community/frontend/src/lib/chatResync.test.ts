@@ -16,7 +16,7 @@ const ALL: ReadonlySet<string> = new Set(["u1", "e1", "u3"]);
 const card = (id: string): ChatItem => ({
   type: "providerConfirmation",
   id,
-  requestId: `req-${id}`,
+  key: `req-${id}`,
   title: "t",
   detail: null,
   options: [],
@@ -100,5 +100,20 @@ describe("mergeResyncedItems live-only items (issue #1041)", () => {
   it("does not duplicate history items", () => {
     const merged = mergeResyncedItems([user], [rebuiltUser], null, [], ALL);
     expect(merged).toEqual([rebuiltUser]);
+  });
+
+  it("adds an open provider confirmation that has no card and keeps one that has", () => {
+    const listed = (key: string) => ({ key, title: `q-${key}`, detail: null, options: [] });
+    const shown = card("c1"); // key req-c1
+    const merged = mergeResyncedItems([shown], [], null, [listed("req-c1"), listed("req-new")], new Set(["c1"]));
+    expect(merged).toMatchObject([
+      { id: "c1", status: "open" },
+      { id: "provider-confirmation:req-new", key: "req-new", title: "q-req-new", status: "open" },
+    ]);
+  });
+
+  it("closes a card whose key is not listed even if another key is open", () => {
+    const merged = mergeResyncedItems([card("c1")], [], null, [{ key: "other", title: "t", detail: null, options: [] }], new Set(["c1"]));
+    expect(merged.map((i) => [i.id, (i as { status: string }).status])).toEqual([["c1", "cancelled"], ["provider-confirmation:other", "open"]]);
   });
 });

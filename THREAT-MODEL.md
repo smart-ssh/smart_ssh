@@ -542,7 +542,13 @@ cancelled, i.e. rejected. Ids are never rewritten: a notice with an empty,
 over-long, control-character or redacted id is dropped, a request whose id or
 option id breaks the same rule is refused as cancelled and never shown, and a
 request that reuses the id of an open one — from the chat turn or from a side
-call — is ignored, so the open one gets exactly one outcome. A provider can still phrase a question misleadingly;
+call — is ignored, so the open one gets exactly one outcome. Towards the user
+every shown request has its own registry-generated key (a per-session counter,
+never reused): the card, the answer, the settled event and the re-sync list use
+the key, and the provider's own id is used only when resolving. A provider that
+reuses an id after settlement therefore cannot make an answer or settled event
+meant for the earlier question touch the later one; an answer with an unknown
+key is ignored. A provider can still phrase a question misleadingly;
 what the answer unlocks inside the provider is the provider's responsibility.
 
 ---

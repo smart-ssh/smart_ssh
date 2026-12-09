@@ -263,22 +263,28 @@ describe("chatTranscriptReducer", () => {
   });
 
   it("a resync merges the rebuilt items", () => {
-    const s = run({ ...base(), items: [user("u")] }, { type: "resynced", token: "t", rebuilt: [user("u2")], pendingActionId: null, openProviderRequests: [] });
+    const s = run({ ...base(), items: [user("u")] }, { type: "resynced", token: "t", rebuilt: [user("u2")], pendingActionId: null, openProviderConfirmations: [] });
     expect(s.items.length).toBeGreaterThan(0);
   });
 
   it("a re-sync judges only items shown when its request was sent (issue #1823)", () => {
-    const card = (id: string): ChatItem => ({ type: "providerConfirmation", id, requestId: `r-${id}`, title: "t", detail: null, options: [], status: "open", chosenOptionId: null });
+    const card = (id: string): ChatItem => ({ type: "providerConfirmation", id, key: `r-${id}`, title: "t", detail: null, options: [], status: "open", chosenOptionId: null });
     let s = run({ ...base(), items: [card("old")] }, { type: "resyncRequested", token: "t" });
-    s = run(s, { type: "itemAppended", item: card("new") }, { type: "resynced", token: "t", rebuilt: [], pendingActionId: null, openProviderRequests: [] });
+    s = run(s, { type: "itemAppended", item: card("new") }, { type: "resynced", token: "t", rebuilt: [], pendingActionId: null, openProviderConfirmations: [] });
     expect(s.items.map((i) => [i.id, (i as { status: string }).status])).toEqual([["old", "cancelled"], ["new", "open"]]);
     expect(s.resyncBaselines).toEqual({});
   });
 
   it("a re-sync without a matching request judges no provider card", () => {
-    const card: ChatItem = { type: "providerConfirmation", id: "c", requestId: "r", title: "t", detail: null, options: [], status: "open", chosenOptionId: null };
-    const s = run({ ...base(), items: [card] }, { type: "resynced", token: "unknown", rebuilt: [], pendingActionId: null, openProviderRequests: [] });
+    const card: ChatItem = { type: "providerConfirmation", id: "c", key: "r", title: "t", detail: null, options: [], status: "open", chosenOptionId: null };
+    const s = run({ ...base(), items: [card] }, { type: "resynced", token: "unknown", rebuilt: [], pendingActionId: null, openProviderConfirmations: [] });
     expect(s.items).toMatchObject([{ id: "c", status: "open" }]);
+  });
+
+  it("a settled event only changes the card with its key (race a)", () => {
+    const ask = (id: string, key: string): ChatTranscriptAction => ({ type: "providerConfirmationAsked", id, key, title: "t", detail: null, options: [] });
+    const s = run(base(), ask("a", "1"), ask("b", "2"), { type: "providerConfirmationSettled", key: "1", chosenOptionId: "yes" }, { type: "providerConfirmationSettled", key: "unknown", chosenOptionId: null });
+    expect(s.items.map((i) => [i.id, (i as { status: string }).status])).toEqual([["a", "answered"], ["b", "open"]]);
   });
 
   it("a turn start drops a stale wait line", () => {
