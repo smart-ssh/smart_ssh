@@ -64,8 +64,7 @@ pub(crate) use command_runners::runs_given_commands;
 pub(crate) use command_runners::runner_commands;
 pub(crate) use naive_split::overlong_parts;
 pub(crate) use parser::{
-    ambiguous_text_fragments, resolved_forms, segment_command, segment_command_checked,
-    strip_substitutions,
+    ambiguous_text_fragments, resolved_forms, segment_command, strip_substitutions,
 };
 pub(crate) use pattern::CompiledPattern;
 // Unabhängiger Review-Pass, Spec 0026: ebenfalls von `crate::risk` wieder-
@@ -74,6 +73,7 @@ pub(crate) use pattern::CompiledPattern;
 // am Anfang verankert sind (`^(?:cat|less|...)`, `shutdown*`, `kill *`
 // usw.), s. `risk::classifier`-Doc-Kommentar. Wie `segment_command`
 // bewusst `pub(crate)` — internes Detail zwischen den beiden Modulen.
+pub(crate) use compound::exceeds_syntax_bounds;
 pub(crate) use parser::resolve_effective_command;
 use wrapper_options::{
     classify_env_option, env_split_string, has_splitting_expansion, is_argument_assignment,

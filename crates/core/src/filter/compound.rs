@@ -42,39 +42,50 @@ pub(super) struct InnerCommand {
 }
 
 impl<S: super::engine::PolicyStore> FilterEngine<S> {
-    /// The traces of the commands inside `segment` (see [`inner_commands`]),
-    /// evaluated as commands of their own one level deeper, and whether the
-    /// bounds were exceeded. Only what makes the segment stricter counts:
-    /// with a redirection taken out of `ls 2>/dev/null` no `Allow ls *`
+    /// Adds the traces of the commands inside `segment` (see
+    /// [`inner_commands`]) to `code_traces`, evaluated as commands of their
+    /// own one level deeper. Syntax or commands beyond the bounds return an
+    /// opaque reason (`Confirm`). Only what makes the segment stricter
+    /// counts: with a redirection taken out of `ls 2>/dev/null` no `Allow ls *`
     /// rule matches the command any more, which says nothing about the
     /// segment. So a "no rule matched" for the segment's own command is
     /// dropped; any other `Confirm` and every `Deny` stays.
-    pub(super) fn compound_command_traces(
+    pub(super) fn add_compound_traces(
         &self,
         segment: &str,
         rules: &[Rule],
         depth: usize,
-    ) -> (Vec<EvaluationTrace>, bool) {
+        code_traces: &mut Vec<EvaluationTrace>,
+    ) -> Option<&'static str> {
         let inner = inner_commands(segment);
-        let traces = inner
-            .forms
-            .iter()
-            .map(|form| {
-                let mut trace = as_kind(
-                    self.evaluate_parsed_explained(&form.text, rules, depth + 1),
-                    TraceKind::EmbeddedCode,
-                );
-                if form.same_command
-                    && matches!(&trace.decision,
+        code_traces.extend(inner.forms.iter().map(|form| {
+            let mut trace = as_kind(
+                self.evaluate_parsed_explained(&form.text, rules, depth + 1),
+                TraceKind::EmbeddedCode,
+            );
+            if form.same_command
+                && matches!(&trace.decision,
                         Decision::Confirm { code, .. } if code == FILTER_NO_RULE_MATCHED)
-                {
-                    trace.decision = Decision::AutoExec;
-                }
-                trace
-            })
-            .collect();
-        (traces, inner.overflow)
+            {
+                trace.decision = Decision::AutoExec;
+            }
+            trace
+        }));
+        inner.overflow.then_some(
+            "Das Kommando enthält mehr Shell-Syntax vor Kommandos, \
+             als die Prüfung auswertet",
+        )
     }
+}
+
+/// Whether one of `segments` (as [`super::segment_command`] returns them,
+/// which includes the commands inside each) has more syntax or commands than
+/// [`inner_commands`] reads. Each segment is checked on its own, so the
+/// nested levels count as well.
+pub(crate) fn exceeds_syntax_bounds(segments: &[String]) -> bool {
+    segments
+        .iter()
+        .any(|segment| inner_commands(segment).overflow)
 }
 
 /// The commands inside `segment` (see the module doc). Where bash and POSIX
