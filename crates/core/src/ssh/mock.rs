@@ -78,6 +78,10 @@ struct Inner {
     dirs: HashSet<String>,
     /// Issue #1291: symbolic link path -> target string for `read_link`.
     links: std::collections::HashMap<String, String>,
+    /// Name prefix -> (is_dir, is_symlink) that `lstat` reports for any path
+    /// starting with it, taking precedence over stored files (names with a timestamp the
+    /// test cannot predict, e.g. a link made by a privileged `ln`).
+    lstat_prefixes: Vec<(String, bool, bool)>,
 }
 
 #[derive(Default, Clone)]
@@ -231,6 +235,23 @@ impl MockSftpSession {
         lock_tolerating_poison(&self.inner)
             .links
             .insert(path.into(), target.into());
+        self
+    }
+
+    /// `lstat` of a path starting with `prefix` (and not holding a file)
+    /// reports a directory, a symlink or, with both `false`, a regular file
+    /// (taking precedence over a stored file of that name).
+    pub fn with_lstat_prefix(
+        self,
+        prefix: impl Into<String>,
+        is_dir: bool,
+        is_symlink: bool,
+    ) -> Self {
+        lock_tolerating_poison(&self.inner).lstat_prefixes.push((
+            prefix.into(),
+            is_dir,
+            is_symlink,
+        ));
         self
     }
 
@@ -630,6 +651,27 @@ impl SftpSession for MockSftpSession {
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("lstat {path}"));
+        {
+            if let Some((_, is_dir, is_symlink)) = inner
+                .lstat_prefixes
+                .iter()
+                .find(|(prefix, _, _)| path.starts_with(prefix.as_str()))
+            {
+                return Ok(RemoteEntry {
+                    name: path.rsplit('/').next().unwrap_or(path).to_string(),
+                    path: path.to_string(),
+                    is_dir: *is_dir,
+                    size: 0,
+                    permissions: 0o644,
+                    modified: None,
+                    uid: None,
+                    gid: None,
+                    owner: None,
+                    group: None,
+                    is_symlink: *is_symlink,
+                });
+            }
+        }
         inner
             .files
             .get(path)

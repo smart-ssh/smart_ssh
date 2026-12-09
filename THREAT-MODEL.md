@@ -91,6 +91,9 @@ the proposed command or path text as is**, without redaction
   with the limit derived from the file's reported size (paths single-quoted,
   password on stdin only), so a file that grows or is endless cannot fill the
   server disk; a hit limit aborts the write and removes the partial copy
+  (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
+  and without `-T`; an SFTP `lstat` must show a regular file there, otherwise
+  the write aborts and the link and the copy are removed)
   ([`crates/app-logic/src/orchestration/remote_files.rs`](crates/app-logic/src/orchestration/remote_files.rs),
   [`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).

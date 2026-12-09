@@ -624,16 +624,19 @@ fn hit_file_size_limit(output: &CommandOutput) -> bool {
 
 /// Copies `path` to `backup` as root without ever overwriting or writing
 /// through whatever already sits at the backup name: `cp -p` to a random
-/// sibling name, then a hard link (`ln -nT`, no `-f`) from the sibling to
-/// `backup`, then `rm -f` of the sibling. `ln` without `-f` fails on an
-/// existing file or symlink, `-n` keeps it from descending into a symlink to a
-/// directory, and `-T` treats an existing real directory as the target itself
-/// (so the link fails instead of being created inside it). The sibling is
-/// removed whether or not the copy or the link succeeded; the first error wins.
-/// The copy is bounded by `old_size` (see [`privileged_copy_command`]); hitting
-/// that bound fails with `SftpBackupSizeMismatch`.
-/// Needs a server whose `ln` supports `-T` and a file system that allows hard
-/// links; otherwise the backup, and with it the write, fails.
+/// sibling name, then a hard link (`ln -n`, no `-f`, no `-T`, which BSD and
+/// macOS lack) from the sibling to `backup`, then `rm -f` of the sibling.
+/// `ln` without `-f` fails on an existing file or symlink and `-n` keeps it
+/// from descending into a symlink to a directory. Without `-T` an existing
+/// real directory is not refused but receives the link as an entry named like
+/// the sibling; so after a successful `ln` the backup name is checked over
+/// SFTP (`lstat`, no symlink following) to be a regular file. Anything else,
+/// or a failed check, fails the backup, and the stray entry inside a
+/// directory is removed. The sibling is removed whether or not the copy, the
+/// link or the check succeeded; the first error wins. The copy is bounded by
+/// `old_size` (see [`privileged_copy_command`]); hitting that bound fails
+/// with `SftpBackupSizeMismatch`. Needs a file system that allows hard links;
+/// otherwise the backup, and with it the write, fails.
 async fn copy_to_backup_via_sudo(
     approval: &ApprovedFileWrite,
     session: &Session,
@@ -651,20 +654,73 @@ async fn copy_to_backup_via_sudo(
         Ok(output) => privileged_exit_result(&output),
         Err(e) => Err(e),
     };
+    let mut stray = None;
     let linked = if copied.is_ok() {
         let ln_cmd = format!(
-            "sudo -S ln -nT {} {}",
+            "sudo -S ln -n {} {}",
             shell_single_quote(&tmp),
             shell_single_quote(backup)
         );
-        execute_privileged(approval, session, &ln_cmd, password).await
+        match execute_privileged(approval, session, &ln_cmd, password).await {
+            Ok(()) => check_backup_is_regular_file(session, backup, &tmp, &mut stray).await,
+            Err(e) => Err(e),
+        }
     } else {
         copied
     };
     let rm_cmd = format!("sudo -S rm -f {}", shell_single_quote(&tmp));
     let removed = execute_privileged(approval, session, &rm_cmd, password).await;
+    // `ln -n` without `-T` put the link inside a directory at the backup name.
+    let stray_removed = match stray {
+        Some(stray) => {
+            let cmd = format!("sudo -S rm -f {}", shell_single_quote(&stray));
+            execute_privileged(approval, session, &cmd, password).await
+        }
+        None => Ok(()),
+    };
     linked?;
-    removed
+    removed?;
+    stray_removed
+}
+
+/// After `ln -n sibling backup` succeeded: the backup name must be a regular
+/// file, i.e. the new link itself. `lstat` does not follow symlinks. For a
+/// directory (or when `lstat` fails, so a directory cannot be ruled out) the
+/// link possibly sits inside it as `backup/<name of sibling>`; that path is
+/// returned through `stray` for removal.
+async fn check_backup_is_regular_file(
+    session: &Session,
+    backup: &str,
+    tmp: &str,
+    stray: &mut Option<String>,
+) -> Result<(), SshError> {
+    let sibling_name = tmp.rsplit('/').next().unwrap_or(tmp);
+    let entry = {
+        let mut guard = session.lock_sftp().await;
+        match guard.sftp() {
+            Some(sftp) => sftp.lstat(backup).await,
+            None => Err(SshError::ChannelError("no SFTP session".into())),
+        }
+    };
+    match entry {
+        Ok(entry) if !entry.is_dir && !entry.is_symlink => Ok(()),
+        Ok(entry) => {
+            if entry.is_dir {
+                *stray = Some(format!("{backup}/{sibling_name}"));
+            }
+            Err(SshError::ChannelError(format!(
+                "Backup aborted: '{backup}' already exists and is not a regular file; \
+                 the file was not changed"
+            )))
+        }
+        Err(e) => {
+            *stray = Some(format!("{backup}/{sibling_name}"));
+            Err(SshError::ChannelError(format!(
+                "Backup aborted: could not verify that '{backup}' is a regular file ({e}); \
+                 the file was not changed"
+            )))
+        }
+    }
 }
 
 /// Spec 0020, Abschnitt 4.3: Sudo-Rechte-Fallback, nachdem der reguläre

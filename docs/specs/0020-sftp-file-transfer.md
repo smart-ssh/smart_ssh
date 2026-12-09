@@ -161,7 +161,13 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    nie überschrieben oder durchschrieben wird: Die Kopie entsteht zuerst
    unter einem zufälligen Namen und wird dann ohne Überschreiben auf den
    Backup-Namen gelinkt (auch ein dort vorhandenes Verzeichnis wird nicht als
-   Backup akzeptiert); scheitert das, scheitert der Schreibvorgang.
+   Backup akzeptiert); scheitert das, scheitert der Schreibvorgang. Das
+   funktioniert auch auf Servern, deren `ln` die Option `-T` nicht kennt
+   (BSD, macOS): Nach dem Linken prüft die App über SFTP, dass der Backup-Name
+   eine reguläre Datei ist; sonst (Verzeichnis, Symlink oder nicht
+   prüfbar) scheitert die Aktion vor dem Schreiben mit einer Meldung, die den
+   Grund nennt, und ein dabei im Verzeichnis entstandener Link sowie die
+   Zwischenkopie werden entfernt.
    Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
    Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
    Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert; die

@@ -769,7 +769,7 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     // exakten Kommandos (s. `with_prefix_response`).
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
-        .with_prefix_response("sudo -S ln -nT ", output(""))
+        .with_prefix_response("sudo -S ln -n ", output(""))
         .with_prefix_response("sudo -S rm -f ", output(""))
         .with_prefix_response("sudo -S install -m 644 ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
@@ -787,7 +787,8 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     let mock_sftp = MockSftpSession::new()
         .with_file("/etc/nginx/nginx.conf", b"alte config".to_vec())
-        .with_permission_denied("/etc/nginx/nginx.conf");
+        .with_permission_denied("/etc/nginx/nginx.conf")
+        .with_lstat_prefix("/etc/nginx/nginx.conf.smartssh-backup-", false, false);
     session
         .set_sftp_for_tests(Box::new(mock_sftp.clone()))
         .await;
@@ -850,7 +851,7 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
         .with_prefix_response(
-            "sudo -S ln -nT ",
+            "sudo -S ln -n ",
             CommandOutput {
                 stdout: Vec::new(),
                 stderr: b"ln: failed to create hard link: File exists".to_vec(),
@@ -901,7 +902,7 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
         .unwrap();
     let ln = calls
         .iter()
-        .find(|c| c.starts_with("sudo -S ln -nT "))
+        .find(|c| c.starts_with("sudo -S ln -n "))
         .unwrap();
     let tmp = cp.rsplit(' ').next().unwrap();
     assert!(
@@ -935,7 +936,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
                 truncated: false,
             },
         )
-        .with_prefix_response("sudo -S ln -nT ", output(""))
+        .with_prefix_response("sudo -S ln -n ", output(""))
         .with_prefix_response("sudo -S rm -f ", output(""))
         .with_prefix_response("sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
@@ -1806,6 +1807,125 @@ async fn read_remote_file_without_usable_stat_uses_capped_read_only() {
         assert_eq!(
             sftp.capped_read_limits(),
             vec![crate::orchestration::remote_files::MAX_READ_FILE_BYTES + 1]
+        );
+    }
+}
+
+/// Issue #1787: runs one confirmed sudo-fallback write on a server whose `ln`
+/// succeeds (it has no `-T`, so it also "links" into a directory) and where
+/// `lstat` of the backup name reports `backup_kind` (`is_dir`, `is_symlink`). Returns the sudo commands issued.
+async fn sudo_write_with_backup_kind(backup_kind: (bool, bool)) -> Vec<String> {
+    let path = "/etc/nginx/nginx.conf";
+    let transport = MockSshTransport::default()
+        .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
+        .with_prefix_response("sudo -S ln -n ", output(""))
+        .with_prefix_response("sudo -S rm -f ", output(""))
+        .with_prefix_response("sudo -S install -m ", output(""));
+    let stdin_calls = transport.stdin_calls_handle();
+    let mut session = test_session_allowing_everything(
+        vec![
+            AiEvent::ActionProposed(AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "neue config".to_string(),
+            }),
+            AiEvent::Done,
+        ],
+        transport,
+    );
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
+    let mut mock_sftp = MockSftpSession::new()
+        .with_file(path, b"alte config".to_vec())
+        .with_permission_denied(path);
+    let (is_dir, is_symlink) = backup_kind;
+    mock_sftp = mock_sftp.with_lstat_prefix(format!("{path}.smartssh-backup-"), is_dir, is_symlink);
+    session.set_sftp_for_tests(Box::new(mock_sftp)).await;
+    let emitter = TestEmitter::default();
+    let profile_store = InMemoryProfileStore::default();
+    let confirmations = ConfirmationRegistry::new();
+    let turn = run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = approve_first_proposed_action(&emitter, &confirmations);
+    tokio::join!(turn, responder);
+    let commands: Vec<String> = stdin_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(cmd, _)| cmd.clone())
+        .collect();
+    commands
+}
+
+/// Issue #1787: without `ln -T` the backup is made with plain `ln -n`, and a
+/// regular file at the backup name lets the write go on.
+#[tokio::test]
+async fn test_sudo_fallback_backup_without_ln_t_succeeds_for_a_regular_file() {
+    let calls = sudo_write_with_backup_kind((false, false)).await;
+    let ln = calls.iter().find(|c| c.starts_with("sudo -S ln ")).unwrap();
+    assert!(
+        ln.starts_with("sudo -S ln -n '") && !ln.contains("-nT"),
+        "{ln}"
+    );
+    assert!(
+        calls.iter().any(|c| c.starts_with("sudo -S install")),
+        "{calls:?}"
+    );
+    let rms = calls
+        .iter()
+        .filter(|c| c.starts_with("sudo -S rm -f "))
+        .count();
+    assert_eq!(rms, 1, "only the sibling is removed: {calls:?}");
+}
+
+/// Issue #1787: an existing directory at the backup name receives the link
+/// without `-T`; the write fails before `install` and the link inside the
+/// directory is removed along with the sibling.
+#[tokio::test]
+async fn test_sudo_fallback_backup_into_a_directory_fails_and_removes_the_stray_link() {
+    let calls = sudo_write_with_backup_kind((true, false)).await;
+    let cp = calls
+        .iter()
+        .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
+        .unwrap();
+    let tmp = cp.rsplit(' ').next().unwrap().trim_matches('\'');
+    let name = tmp.rsplit('/').next().unwrap();
+    assert!(
+        calls.iter().any(|c| c.starts_with("sudo -S rm -f ")
+            && c.contains(tmp)
+            && !c.contains(&format!("/{name}/"))),
+        "sibling removed: {calls:?}"
+    );
+    let backup = tmp.rsplit_once('.').unwrap().0;
+    assert!(
+        calls
+            .iter()
+            .any(|c| c == &format!("sudo -S rm -f '{backup}/{name}'")),
+        "stray link inside the directory removed: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.starts_with("sudo -S install")),
+        "{calls:?}"
+    );
+}
+
+/// Issue #1787: a symlink at the backup name fails
+/// the write before `install` and still removes the sibling.
+#[tokio::test]
+async fn test_sudo_fallback_backup_symlink_fails_closed() {
+    {
+        let kind = (false, true);
+        let calls = sudo_write_with_backup_kind(kind).await;
+        assert!(
+            calls.iter().any(|c| c.starts_with("sudo -S rm -f ")),
+            "{kind:?}: {calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|c| c.starts_with("sudo -S install")),
+            "{kind:?}: {calls:?}"
         );
     }
 }
