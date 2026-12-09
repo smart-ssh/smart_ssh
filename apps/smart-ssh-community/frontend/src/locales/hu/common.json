@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Parancs – szerkeszthető",
+    "hiddenCharsHint": "Rejtett karaktereket tartalmaz, amelyek escape-sorozatként jelennek meg; szerkesztéskor úgy küldjük el őket, ahogy írva vannak.",
     "execute": "Végrehajtás",
     "deny": "Tiltás",
     "scopeThisServer": "Ez a szerver",

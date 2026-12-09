@@ -424,6 +424,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Komento – muokattavissa",
+    "hiddenCharsHint": "Sisältää piilotettuja merkkejä, jotka näytetään koodinvaihtomerkintöinä; muokattaessa ne lähetetään kirjoitetussa muodossa.",
     "execute": "Suorita",
     "deny": "Estä",
     "scopeThisServer": "Tämä palvelin",

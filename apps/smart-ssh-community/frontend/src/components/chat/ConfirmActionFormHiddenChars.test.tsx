@@ -28,6 +28,9 @@ describe("ConfirmActionForm with hidden characters", () => {
     const onRespond = renderForm();
     const field = screen.getByRole("textbox", { name: "Command — editable" });
     expect((field as HTMLTextAreaElement).value).toBe("find /srv -name a\\recho -o -print");
+    expect(field).toHaveAccessibleDescription(
+      "Contains hidden characters shown as escapes; editing sends them as typed text.",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Execute" }));
     expect(onRespond).toHaveBeenCalledWith("a1", { decision: "approve" });
   });
@@ -38,5 +41,13 @@ describe("ConfirmActionForm with hidden characters", () => {
     fireEvent.change(field, { target: { value: "find /srv -name a\\recho" } });
     fireEvent.click(screen.getByRole("button", { name: "Execute" }));
     expect(onRespond).toHaveBeenCalledWith("a1", { decision: "editThenApprove", command: "find /srv -name a\\recho" });
+  });
+
+  it("drops the hint once the escapes are gone from the field", () => {
+    renderForm();
+    const field = screen.getByRole("textbox", { name: "Command — editable" });
+    expect(screen.getByText(/hidden characters/)).toBeVisible();
+    fireEvent.change(field, { target: { value: "find /srv -name a" } });
+    expect(screen.queryByText(/hidden characters/)).toBeNull();
   });
 });
