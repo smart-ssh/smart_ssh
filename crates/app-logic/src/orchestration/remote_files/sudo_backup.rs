@@ -154,8 +154,8 @@ async fn lstat_backup(session: &Session, path: &str) -> Result<RemoteEntry, SshE
 }
 
 /// `backup` and the sibling `tmp` must both be regular files with the same
-/// size, mode, owner, group and modification time; a missing file type counts
-/// as a failure.
+/// size, mode, owner, group and modification time; a missing file type or a
+/// missing owner, group or modification time counts as a failure.
 async fn verify_link(sftp: &mut dyn SftpSession, backup: &str, tmp: &str) -> Result<(), SshError> {
     let aborted = |why: String| {
         SshError::ChannelError(format!("Backup aborted: {why}; the file was not changed"))
@@ -178,14 +178,14 @@ async fn verify_link(sftp: &mut dyn SftpSession, backup: &str, tmp: &str) -> Res
     let same = sibling.is_regular_file == Some(true)
         && link.size == sibling.size
         && link.permissions == sibling.permissions
-        && link.uid == sibling.uid
-        && link.gid == sibling.gid
-        && link.modified == sibling.modified;
+        && matches!((link.uid, sibling.uid), (Some(a), Some(b)) if a == b)
+        && matches!((link.gid, sibling.gid), (Some(a), Some(b)) if a == b)
+        && matches!((link.modified, sibling.modified), (Some(a), Some(b)) if a == b);
     if same {
         Ok(())
     } else {
         Err(aborted(format!(
-            "'{backup}' is not the backup copy that was just made"
+            "'{backup}' is not the backup copy that was just made (type, size, mode, owner, group or time differ or are unknown)"
         )))
     }
 }

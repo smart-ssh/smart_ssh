@@ -215,7 +215,11 @@ async fn test_sudo_fallback_backup_name_present_before_ln_fails_without_ln() {
 /// regular file at the backup name lets the write go on.
 #[tokio::test]
 async fn test_sudo_fallback_backup_without_ln_t_succeeds_for_a_regular_file() {
-    let calls = sudo_write_with_backup_kind((false, false)).await;
+    let calls = sudo_write_with_lstat(|sftp, path| {
+        lstat_backup_and_sibling(sftp, path, Some(|e| e), |e| e)
+    })
+    .await
+    .commands;
     let ln = calls.iter().find(|c| c.starts_with("sudo -S ln ")).unwrap();
     assert!(
         ln.starts_with("sudo -S ln -n '") && !ln.contains("-nT"),
@@ -279,4 +283,123 @@ async fn test_sudo_fallback_backup_symlink_fails_closed() {
             "{kind:?}: {calls:?}"
         );
     }
+}
+
+/// Issue #1787: a backup name that differs from the sibling in one attribute,
+/// or whose sibling is not a regular file or lacks an attribute, fails closed:
+/// no `install`, cleanup, and the error names the cause.
+async fn assert_pair_refused(
+    backup: fn(RemoteEntry) -> RemoteEntry,
+    sibling: fn(RemoteEntry) -> RemoteEntry,
+) {
+    let run = sudo_write_with_lstat(|sftp, path| {
+        lstat_backup_and_sibling(sftp, path, Some(backup), sibling)
+    })
+    .await;
+    assert_backup_refused(&run, "not the backup copy that was just made");
+}
+
+#[tokio::test]
+async fn test_sudo_fallback_backup_mode_mismatch_fails_closed() {
+    assert_pair_refused(
+        |mut e| {
+            e.permissions = 0o600;
+            e
+        },
+        |e| e,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn test_sudo_fallback_backup_owner_mismatch_fails_closed() {
+    assert_pair_refused(
+        |mut e| {
+            e.uid = Some(1000);
+            e
+        },
+        |e| e,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn test_sudo_fallback_backup_group_mismatch_fails_closed() {
+    assert_pair_refused(
+        |mut e| {
+            e.gid = Some(1000);
+            e
+        },
+        |e| e,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn test_sudo_fallback_backup_mtime_mismatch_fails_closed() {
+    assert_pair_refused(
+        |mut e| {
+            e.modified = chrono::DateTime::from_timestamp(1_600_000_000, 0);
+            e
+        },
+        |e| e,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn test_sudo_fallback_backup_non_regular_sibling_fails_closed() {
+    assert_pair_refused(
+        |e| e,
+        |mut e| {
+            e.is_regular_file = Some(false);
+            e
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn test_sudo_fallback_backup_missing_uid_fails_closed() {
+    assert_pair_refused(
+        |mut e| {
+            e.uid = None;
+            e
+        },
+        |mut e| {
+            e.uid = None;
+            e
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn test_sudo_fallback_backup_missing_gid_fails_closed() {
+    assert_pair_refused(
+        |mut e| {
+            e.gid = None;
+            e
+        },
+        |mut e| {
+            e.gid = None;
+            e
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn test_sudo_fallback_backup_missing_mtime_fails_closed() {
+    assert_pair_refused(
+        |mut e| {
+            e.modified = None;
+            e
+        },
+        |mut e| {
+            e.modified = None;
+            e
+        },
+    )
+    .await;
 }
