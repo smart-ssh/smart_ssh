@@ -107,7 +107,7 @@ impl<R: Runtime> Changes<R> {
 /// The store plugin writes by truncating and rewriting the file (also from a
 /// debounced auto-save), so a read can catch a half-written file. A failed
 /// parse is therefore retried a few times before the file counts as broken.
-pub(crate) fn check_file_loadable(path: &std::path::Path) -> CommandResult<bool> {
+fn check_file_loadable(path: &std::path::Path) -> CommandResult<bool> {
     const ATTEMPTS: u32 = 5;
     for attempt in 1..=ATTEMPTS {
         let bytes = match std::fs::read(path) {

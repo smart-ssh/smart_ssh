@@ -87,6 +87,15 @@ fn generate_token() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
+/// Random key of the clean marker (Spec 0028, §8a): two v4 UUIDs, 244 bits.
+fn generate_marker_key() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
 /// Spec 0101, A12: `settings.json` als **alter** Ablageort des Tokens.
 ///
 /// Nur noch Lesen und Entfernen — geschrieben wird dorthin nicht mehr. Die
@@ -272,6 +281,7 @@ async fn start_server_if_not_running(
         credentials: state.credential_store.as_ref(),
         legacy: &SettingsJsonToken { app },
         generate: &generate_token,
+        generate_key: &generate_marker_key,
         marker: &SettingsCleanMarker { app },
     };
     Ok(app_logic::mcp_token::start::start_server(&state.mcp, config, backend, &tokens).await)
@@ -342,6 +352,7 @@ pub async fn regenerate_mcp_server_token(
         state.mcp.token.set(new_token.clone());
         if runtime.is_some() {
             if let Err(err) = app_logic::mcp_token::start::mark_clean(
+                state.credential_store.as_ref(),
                 &SettingsCleanMarker { app: &app },
                 &new_token,
             ) {
@@ -443,6 +454,9 @@ fn report_start_failure(app: &AppHandle, failure: McpStartFailure) {
         "The MCP server could not start. See Settings > MCP server.",
     );
 }
+
+#[cfg(test)]
+mod tests_marker;
 
 #[cfg(test)]
 mod tests {
@@ -631,10 +645,9 @@ mod tests {
     }
 
     /// Spec 0028, §8a: the clean marker round-trips through the settings
-    /// store, `None` removes the key, and a corrupt, empty or missing file has
-    /// no marker.
+    /// store, `None` removes the key, and a fresh file has no marker.
     #[test]
-    fn test_clean_marker_round_trips_and_a_damaged_file_has_none() {
+    fn test_clean_marker_round_trips_and_a_fresh_file_has_none() {
         let _guard = lock();
         let app = test_app();
         let handle = app.handle();
@@ -643,7 +656,16 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"{}").unwrap();
         assert_eq!(marker.load(), None);
-        app_logic::mcp_token::start::mark_clean(&marker, "tok").unwrap();
+        let credentials = app_logic::test_support::InMemoryCredentialStore::default();
+        ssh_manager_core::profiles::CredentialStore::set(
+            &credentials,
+            &ssh_manager_core::profiles::CredentialRef::new(
+                ssh_manager_core::profiles::MCP_TOKEN_MARKER_KEY_REF.to_string(),
+            ),
+            secrecy::SecretString::from("k".repeat(40)),
+        )
+        .unwrap();
+        app_logic::mcp_token::start::mark_clean(&credentials, &marker, "tok").unwrap();
         let stored = marker.load().expect("marker stored");
         assert!(!stored.contains("tok"), "the token is not stored");
         // A fresh read of the file, not the cached store.

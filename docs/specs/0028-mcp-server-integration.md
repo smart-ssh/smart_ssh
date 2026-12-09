@@ -159,17 +159,23 @@ ihn belegt), gilt:
   dass beides erscheint, sobald er läuft).
 - Ein Token gilt nur als unbedenklich, solange eine positive Markierung dafür
   bürgt: Nach jedem erfolgreichen Start speichert die App in den Einstellungen
-  (`mcpServerTokenClean`) einen Schlüsselwert (Hash), der an genau dieses
-  Token gebunden ist, nie das Token selbst. Vor jedem Bindeversuch wird die
-  Markierung entfernt (gelingt das nicht, startet der Server nicht). Fehlt
-  die Markierung oder gehört sie zu einem anderen Token – weil die
-  Einstellungsdatei fehlt, leer, nicht lesbar oder zurückgesetzt ist, mit
-  einer anderen Installation geteilt wird oder der Start zuvor scheiterte –,
-  erneuert der Start das Token einmal, bevor der Server eine Verbindung
-  annimmt. Bestehende Installationen erneuern ihr Token deshalb beim ersten
-  Start nach dem Update einmal; die MCP-Clients brauchen dann das neue Token.
-  Erneuert der Nutzer das Token („Neu generieren") bei laufendem Server,
-  gilt das neue Token sofort als unbedenklich.
+  eine Markierung, die an genau dieses Token gebunden ist (nie das Token
+  selbst). Die Markierung ist ein HMAC des Tokens unter einem zufälligen
+  Schlüssel, der nur im verschlüsselten Secret-Speicher liegt, nie in den
+  Einstellungen; sie wird in konstanter Zeit verglichen und lässt sich ohne
+  den Schlüssel weder fälschen noch aus einer älteren Datei wieder einspielen.
+  Vor jedem Bindeversuch wird der Schlüssel durch einen neuen ersetzt und die
+  Markierung entfernt; gelingt eines von beidem nicht, startet der Server
+  nicht. Fehlt die Markierung oder gehört sie zu einem anderen Token oder
+  Schlüssel – weil die Einstellungsdatei fehlt, leer, nicht lesbar oder
+  zurückgesetzt ist, mit einer anderen Installation geteilt oder zurückgespielt
+  wurde oder der Start zuvor scheiterte –, erneuert der Start das Token einmal,
+  bevor der Server eine Verbindung annimmt; dasselbe gilt, solange in dieser
+  Sitzung ein früherer Bindeversuch nicht erfolgreich abgeschlossen wurde.
+  Bestehende Installationen erneuern ihr Token deshalb beim ersten Start nach
+  dem Update einmal; die MCP-Clients brauchen dann das neue Token. Erneuert der
+  Nutzer das Token („Neu generieren") bei laufendem Server, gilt das neue Token
+  sofort als unbedenklich.
 - Schlägt eine Erneuerung fehl (Secret-Speicher schreibt nicht), startet
   der Server nicht mit dem alten Token: Der nächste Start versucht die
   Erneuerung erneut und bleibt aus, wenn sie wieder scheitert; die Warnung

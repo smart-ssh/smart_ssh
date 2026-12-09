@@ -306,7 +306,7 @@ the start stops with the data directory error dialog. An instance with such an o
 | Secrets: SSH passwords, private keys, passphrases, certificates, sudo passwords, AI API keys, MCP token | Database `smart-ssh.db`, table `secrets` | Whole file encrypted with SQLCipher |
 | Database key (root key) | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) — **or**, if you set a master password, a key file `smart-ssh.db.master-key` next to the database | Keychain: protected by the OS. Key file: root key wrapped with ChaCha20-Poly1305 under a key derived from your master password with Argon2id |
 | Known host keys | `host_keys.json` next to the database | Plaintext (public keys and fingerprints) |
-| App settings (language, layout, MCP on/off and shared servers, risk settings, notes and tags of the local pseudo-server) | `settings.json` | Plaintext, no secrets; the MCP token is not stored here, only a hash marker bound to it |
+| App settings (language, layout, MCP on/off and shared servers, risk settings, notes and tags of the local pseudo-server) | `settings.json` | Plaintext, no secrets; the MCP token is not stored here, only a marker bound to it that cannot be made without a key from the encrypted store |
 | Logs | Log directory | Plaintext; no content at the default level (see below) |
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
 | Exports you save (e.g. diagnostics) | Wherever you save them | Plaintext, as you chose |
@@ -427,9 +427,12 @@ In short:
   app renews the token at once, renews it again before the next successful
   start accepts a connection, shows the token only while the server runs,
   and does not start without a renewed token. A token counts as safe only
-  while a hash marker bound to it (a successful start wrote it, every bind
-  attempt removes it first) is in `settings.json`; a missing or foreign
-  marker, e.g. after the file was lost, renews the token. It warns in the settings and,
+  while a marker bound to it is in `settings.json`: an HMAC of the token
+  under a random key that lives only in the encrypted store, compared in
+  constant time. A successful start writes it; every bind attempt first
+  replaces the key and removes the marker, and the server stays off when
+  either fails. A missing, forged, replayed or foreign marker, e.g. after
+  the file was lost or restored, renews the token. It warns in the settings and,
   at app start, in the activity center: a program on that port could
   capture the token clients send
   ([Spec 0028, §8a](docs/specs/0028-mcp-server-integration.md)). This is a
