@@ -33,7 +33,11 @@ impl StderrWatch {
         }
     }
 
-    /// Adds `data`; true once the marker is in the buffer.
+    /// Adds `data`; true once the buffer ends with the marker. sudo writes
+    /// the prompt and then waits for the password, so its prompt is always
+    /// the last thing on stderr. Text that merely contains the marker (a
+    /// shell echoing the command line, which carries `-p '<marker>'`, in an
+    /// error message) is followed by more text and does not count.
     pub(crate) fn push(&mut self, data: &[u8]) -> bool {
         self.buf.push_str(&String::from_utf8_lossy(data));
         if self.buf.len() > MAX_STDERR {
@@ -43,7 +47,7 @@ impl StderrWatch {
             }
             self.buf.drain(..cut);
         }
-        self.buf.contains(&self.marker)
+        self.buf.ends_with(&self.marker)
     }
 
     /// Forgets what was seen so far (after the password was sent).
@@ -275,6 +279,19 @@ mod tests {
             data: bytes::Bytes::from_static(data),
             ext: STDERR_EXT,
         }
+    }
+
+    #[test]
+    fn marker_inside_an_echoed_command_line_is_not_the_prompt() {
+        let mut w = StderrWatch::new("smart-ssh-sudo-abc:");
+        assert!(!w.push(b"fish: Unknown command: sudo -S -p 'smart-ssh-sudo-abc:' -v\n"));
+        assert!(!w.push(b"sudo -S -p 'smart-ssh-sudo-abc:' -v && x\n"));
+        assert!(w.push(b"smart-ssh-sudo-abc:"));
+        let mut f = feed();
+        assert_eq!(
+            f.step(&stderr(b"err: -p 'smart-ssh-sudo-abc:' -v && printf\n")),
+            FeedStep::Wait
+        );
     }
 
     fn feed() -> PasswordFeed {

@@ -82,8 +82,8 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    denselben. Auf einer Login-Shell, die die Sitzung nicht als POSIX-Shell
    liest (Abschnitt 9), endet die Form stattdessen auf `; exit $status`, denn
    `s=$?` ist in csh keine Zuweisung und `$?` in fish ein Syntaxfehler;
-   `$status` ist in fish nativ, und die anderen Shells lesen es leer, sodass
-   `exit` den letzten Status behält; dort bleiben die Anmeldedaten bis zum
+   `$status` ist in fish, csh, tcsh und zsh eingebaut, und eine Shell ohne
+   `$status` liest es leer, sodass `exit` den letzten Status behält; dort bleiben die Anmeldedaten bis zum
    Ablauf der `sudo`-eigenen Frist gespeichert.
 2. Das Passwort wird mit abschließendem Zeilenumbruch genau einmal über die
    Standardeingabe gesendet, und nur, wenn der Prompt-Marker auf der
@@ -188,7 +188,9 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
 - Ein `sudo` in einer Kommandokette, Pipe oder Substitution und `doas`
   werden nicht unterstützt (Abschnitt 3).
 - Das hinterlegte Passwort geht nur an die klassische Passwortabfrage von
-  `sudo` (der Marker über `-p`). Hosts, deren PAM-Modul mit einer eigenen
+  `sudo` (der Marker über `-p`); als Abfrage gilt nur, was auf der
+  Fehlerausgabe mit dem Marker endet, nicht ein Text, der den Marker nur
+  enthält (etwa eine Fehlermeldung der Shell mit der Kommandozeile). Hosts, deren PAM-Modul mit einer eigenen
   Abfrage fragt (z. B. ein Einmalcode), erhalten das hinterlegte Passwort
   nicht; das Kommando scheitert dann, und die App ergänzt den Hinweis aus
   Abschnitt 5, Punkt 6.
@@ -215,10 +217,14 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   endet dann früher, und ein Operator dahinter macht aus dem Aufruf eine
   Kette, die im Hintergrund läuft. Das Passwort geht dort deshalb nur an
   einen `sudo`-Aufruf, in dem nach `sudo` keines der Zeichen
-  `& | ; \ # ( ) $ < > !`, kein Backtick und kein Zeilenumbruch vorkommt,
+  `& | ; \ # ( ) $ < > !`, kein Backtick, kein Zeilenumbruch und kein
+  Wagenrücklauf (Carriage Return) vorkommt,
   auch nicht in Quotes. Jedes andere `sudo`-Kommando läuft unverändert
   ohne Passwort, und das Ergebnis eines fehlgeschlagenen Aufrufs nennt den
   Grund. Eine Login-Shell, die die umgeschriebene Form gar nicht versteht
-  (z. B. cmd), lässt das Kommando scheitern; fish versteht sie.
+  (z. B. cmd), lässt das Kommando scheitern; fish ab Version 3.0 versteht
+  sie. Das Ende ohne Zuweisung und ohne `sudo -k` (Abschnitt 5, Punkt 1)
+  heißt für diese Shells: Die gespeicherten Anmeldedaten bleiben bis zum
+  Ablauf der `sudo`-eigenen Frist bestehen.
 - Das Sudo-Passwort hat kein Ablaufdatum und keine erneute Abfrage; es folgt
   damit dem Modell des Login-Passworts.
