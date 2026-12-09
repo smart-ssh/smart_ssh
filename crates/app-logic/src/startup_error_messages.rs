@@ -272,15 +272,13 @@ pub fn db_connect_failure_text(
              cause.\n\n\
              Data path: {db_path}"
         ),
-        // Spec 0101 Etappe 3: Die alte Host-Key-Datei (nur noch für den
-        // Umzug in die Datenbank gelesen) hat ihren eigenen Text
+        // Spec 0101 Etappe 3: Die alte Host-Key-Datei hat ihren eigenen Text
         // (`legacy_host_key_file_failure_text`) — dieser Zweig wird nur erreicht,
         // wenn der Fall über die Startfehler-Rückgabe kommt (§2 Frage 3).
         //
-        // **Mit dem Pfad des Host-Key-Speichers, nicht dem der Datenbank**
-        // (spec-reviewer Lauf 4, Fund 9): Der Text rät dazu, die Datei zu
-        // löschen, wenn sie beschädigt ist — er darf dabei nicht die
-        // Datenbank nennen.
+        // **Mit dem Pfad der Host-Key-Datei, nicht dem der Datenbank**
+        // (spec-reviewer Lauf 4, Fund 9): Der Text rät, eine beschädigte Datei
+        // zu löschen — er darf dabei nicht die Datenbank nennen.
         //
         // **Beide Sprachen über diesen Zweig:** Vorher nahm der deutsche Weg
         // nur `.message` aus einer zweiten Aufrufstelle. Eine Stelle, ein
@@ -484,9 +482,8 @@ fn db_connect_failure_message_de(
 mod host_key_texts;
 pub use host_key_texts::{host_key_database_failure_text, legacy_host_key_file_failure_text};
 
-/// Wo die alte Host-Key-Datei liegt: `host_keys.json` **neben** der Datenbank.
-/// Die vertrauten Host-Keys selbst liegen seit Spec 0101 A12.1 in der
-/// Datenbank; die Datei wird nur noch für den einmaligen Umzug gelesen.
+/// Wo die alte Host-Key-Datei liegt: `host_keys.json` **neben** der Datenbank
+/// (Spec 0101 A12.1: nur noch für den einmaligen Umzug gelesen).
 ///
 /// Eine Funktion, damit `app_shell::run` (das die Datei lädt) und der
 /// Fehlertext hier denselben Pfad nennen. Vorher stand die Regel zweimal da,
