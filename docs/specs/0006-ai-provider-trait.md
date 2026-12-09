@@ -133,6 +133,15 @@ Regeln:
 - Alle Texte sind unvertraute Anzeige (Spec 0039): Steuerzeichen werden
   entfernt, Texte gekürzt und **vor** Anzeige und Speicherung redigiert; sie
   werden ausschließlich als Klartext dargestellt.
+- Anbieter-Texte (Titel, Detail, Antworten, die gewählte Antwort) werden
+  gegen den umgebenden Satz isoliert: Zeichen zur Richtungssteuerung ändern
+  weder die Reihenfolge der App-Texte noch werden sie entfernt. Ein gekürzter
+  Text wird nach Unicode-Zeichen (Codepoints) gekürzt, nie mitten in einem
+  Ersatzpaar; zusammengesetzte Emoji (z. B. mit Hautton oder Flaggen) können
+  dabei getrennt werden; Grenze bleibt 240 Zeichen.
+- Solange eine Rückfrage offen ist, steht der Hinweis, dass die Antwort nichts
+  auf dem Server ausführt, in normaler Textfarbe direkt unter der Überschrift
+  und vor dem Titel; nach der Antwort entfällt er.
 - Aktivitätshinweise werden mit dem Chat gespeichert und beim Fortsetzen
   wieder geladen, gehen aber **nie** als Eingabe an ein Modell zurück.
 - Unbeantwortet heißt abgelehnt: Bricht der Nutzer die Runde ab, endet der
@@ -140,15 +149,22 @@ Regeln:
   gewählt, gilt jede offene Rückfrage als abgebrochen; ihre Anzeige wird
   geschlossen.
 - Kennungen bleiben unverändert (nie gekürzt oder umgeschrieben). Ein
-  Aktivitätshinweis mit leerer, zu langer oder von der Redaktion veränderter
-  Kennung wird verworfen.
-- Eine unbrauchbare Rückfrage (leere oder doppelte Kennungen, keine oder mehr
-  als acht Antworten) wird nicht angezeigt und als abgebrochen beantwortet.
+  Aktivitätshinweis mit leerer, zu langer, ein Steuerzeichen enthaltender oder
+  von der Redaktion veränderter Kennung wird verworfen.
+- Für die Kennung einer Rückfrage und die ihrer Antworten gilt dieselbe Regel
+  wie für die eines Aktivitätshinweises: leer, zu lang, mit Steuerzeichen oder
+  von der Redaktion verändert (z. B. ein enthaltenes Geheimnis) macht sie
+  unbrauchbar.
+- Eine unbrauchbare Rückfrage (unbrauchbare oder doppelte Kennungen, keine oder
+  mehr als acht Antworten) wird nicht angezeigt und als abgebrochen beantwortet.
   Verwendet eine Rückfrage die Kennung einer noch offenen erneut, wird sie
   ignoriert: die offene Rückfrage bekommt genau ein Ergebnis. Eine Antwort mit
   unbekannter Kennung wird ignoriert.
 - Nebenaufrufe (Titel, Zusammenfassung, Notiz-Vorschlag, Zweitmeinung) zeigen
-  keine Rückfragen; sie gelten als abgebrochen.
+  keine Rückfragen; sie gelten als abgebrochen. Fragt ein Nebenaufruf mit einer
+  Kennung, die im Chat noch offen ist, bekommt der Anbieter dafür kein
+  Ergebnis: die offene Rückfrage behält genau ein Ergebnis, die Antwort des
+  Nutzers.
 - **Anzeige im Chat:**
   - Ein Aktivitätshinweis ist eine kompakte Zeile mit einem Symbol je Art
     (Werkzeug, Plan, Gedanke, Hinweis), dem Titel und dem Status; der
@@ -157,8 +173,13 @@ Regeln:
     Neuladen eines gespeicherten Chats sind die Zeilen wieder da.
   - Eine Rückfrage erscheint als eigene Karte im Chat (Überschrift „Frage des
     KI-Anbieters“, ausdrücklich nicht die Bestätigung eines Befehls) mit Titel,
-    Detailtext und einer Schaltfläche je Antwort; die Ablehnen-Antwort hat den
-    Anfangsfokus, alle Schaltflächen sind per Tab erreichbar. Ein Klick sendet
+    Detailtext und einer Schaltfläche je Antwort; die Ablehnen-Antwort bekommt
+    den Anfangsfokus, außer ein Textfeld (z. B. die Eingabe) hat gerade den
+    Fokus – dann bleibt er dort; dieselbe Regel gilt, wenn die Karte nach einem
+    fehlgeschlagenen Senden wieder bedienbar wird. Nach einer Antwort (oder wenn der Anbieter die Rückfrage abbricht) geht der
+    Fokus in die Eingabe (oder, wenn sie nicht erreichbar ist, auf die Karte),
+    sofern er auf der Karte oder nirgends war. Alle Schaltflächen sind per Tab
+    erreichbar. Ein Klick sendet
     die Antwort an den Anbieter; danach zeigt die Karte die Wahl und ist nicht
     mehr bedienbar. Eine abgebrochene Rückfrage zeigt „Abgebrochen“ ohne
     Schaltflächen. Schlägt das Senden fehl, erscheint eine Fehlermeldung und die

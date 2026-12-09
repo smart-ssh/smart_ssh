@@ -2347,9 +2347,9 @@ describe("FileBrowserPanel UI language (issue #91)", () => {
       act(() =>
         h.started({ sessionId: "session-1", transferId: "t1", kind: "download", fileName: "f.bin", totalBytes: 10 * MB }),
       );
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 0, totalBytes: 10 * MB });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 0, totalBytes: 10 * MB, folder: null } });
       now += 2000;
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 2 * MB, totalBytes: 10 * MB });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 2 * MB, totalBytes: 10 * MB, folder: null } });
       expect(screen.getByText("1.0 MB/s")).toBeVisible();
       expect(screen.getByText("00:08 left")).toBeVisible();
     });
@@ -2362,10 +2362,10 @@ describe("FileBrowserPanel UI language (issue #91)", () => {
         h.started({ sessionId: "session-1", transferId: "t1", kind: "download", fileName: "dir", totalBytes: null }),
       );
       const folder = (bytesDone: number) => ({ filesDone: 1, filesTotal: 3, bytesDone, bytesTotal: 20 * MB });
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 0, totalBytes: 1, folder: folder(0) });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 0, totalBytes: 1, folder: folder(0) } });
       now += 2000;
       // Per-file values are tiny; only the folder aggregate may drive the row.
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 1, totalBytes: 1, folder: folder(4 * MB) });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 1, totalBytes: 1, folder: folder(4 * MB) } });
       expect(screen.getByText("2.0 MB/s")).toBeVisible();
       expect(screen.getByText("00:08 left")).toBeVisible();
     });
@@ -2377,9 +2377,9 @@ describe("FileBrowserPanel UI language (issue #91)", () => {
       act(() =>
         h.started({ sessionId: "session-1", transferId: "t1", kind: "upload", fileName: "u.bin", totalBytes: null }),
       );
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 0, totalBytes: null });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 0, totalBytes: null, folder: null } });
       now += 2000;
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 2 * MB, totalBytes: null });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 2 * MB, totalBytes: null, folder: null } });
       expect(screen.getByText("1.0 MB/s")).toBeVisible();
       expect(screen.queryByText(/left/)).not.toBeInTheDocument();
     });
@@ -2952,7 +2952,7 @@ describe("FileBrowserPanel context menu on empty space (issue #570)", () => {
         ),
       );
     const finish = (h: ReturnType<typeof subscribe>, error: string | null, id = "t1") =>
-      act(() => h.finished.forEach((fn) => fn({ sessionId: "session-1", transferId: id, error })));
+      act(() => h.finished.forEach((fn) => fn({ sessionId: "session-1", transferId: id, entriesDone: null, end: error === null ? { state: "finished" } : { state: "failed", error } })));
 
     it("a transfer finishing right after elevation is switched off ends as done, with a note", async () => {
       const h = subscribe();
@@ -3046,7 +3046,7 @@ describe("FileBrowserPanel context menu on empty space (issue #570)", () => {
       start(h);
       act(() =>
         progress.forEach((fn) =>
-          fn({ sessionId: "session-1", transferId: "t1", bytesDone: 4, totalBytes: 10 }),
+          fn({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 4, totalBytes: 10, folder: null } }),
         ),
       );
       expect(screen.getByRole("progressbar", { name: "big.bin" })).toHaveAttribute("aria-valuenow", "4");
@@ -3055,7 +3055,7 @@ describe("FileBrowserPanel context menu on empty space (issue #570)", () => {
 
       act(() =>
         h.finished.forEach((fn) =>
-          fn({ sessionId: "session-1", transferId: "t1", error: null, stopped: "cancelled" }),
+          fn({ sessionId: "session-1", transferId: "t1", end: { state: "cancelled", incompleteRemotePath: null }, entriesDone: null }),
         ),
       );
       expect(screen.getByText("big.bin: abgebrochen")).toBeVisible();
@@ -3079,7 +3079,7 @@ describe("FileBrowserPanel context menu on empty space (issue #570)", () => {
       const emit = (done: number, total: number | null) =>
         act(() =>
           progress.forEach((fn) =>
-            fn({ sessionId: "session-1", transferId: "d1", bytesDone: 0, totalBytes: null, entries: { done, total } }),
+            fn({ sessionId: "session-1", transferId: "d1", progress: { kind: "entries", done, total } }),
           ),
         );
       emit(4120, 10951);
@@ -3093,7 +3093,7 @@ describe("FileBrowserPanel context menu on empty space (issue #570)", () => {
       expect(sftpCancelTransfer).toHaveBeenCalledWith("session-1", "d1");
       act(() =>
         h.finished.forEach((fn) =>
-          fn({ sessionId: "session-1", transferId: "d1", error: null, stopped: "cancelled", entriesDone: 4200 }),
+          fn({ sessionId: "session-1", transferId: "d1", end: { state: "cancelled", incompleteRemotePath: null }, entriesDone: 4200 }),
         ),
       );
       expect(screen.getByText(/\/tmp\/gross: abgebrochen/)).toBeVisible();
@@ -3271,7 +3271,7 @@ describe("FileBrowserPanel edit flow errors (issue #655)", () => {
       const transferId = `t-${Math.random()}`;
       act(() => {
         started?.({ sessionId: "session-1", transferId, kind: "upload", fileName: "a.txt", totalBytes: 3 });
-        finished?.({ sessionId: "session-1", transferId, error: message, stopped: null });
+        finished?.({ sessionId: "session-1", transferId, end: { state: "failed", error: message }, entriesDone: null });
       });
       throw { message };
     });
@@ -3305,7 +3305,7 @@ describe("FileBrowserPanel edit flow errors (issue #655)", () => {
     // A different file is uploaded while the edit session is idle.
     act(() => {
       started!({ sessionId: "session-1", transferId: "n1", kind: "upload", fileName: "other.txt", totalBytes: 3 });
-      finished!({ sessionId: "session-1", transferId: "n1", error: "kaputt", stopped: null });
+      finished!({ sessionId: "session-1", transferId: "n1", end: { state: "failed", error: "kaputt" }, entriesDone: null });
     });
     expect(screen.getByText(/other\.txt: kaputt/)).toBeVisible();
   }, 15000);

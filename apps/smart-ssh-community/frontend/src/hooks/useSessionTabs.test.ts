@@ -8,7 +8,7 @@
 // wartende Bestätigung nicht ablehnen.
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { disconnect, listServers, listSessions, respondToAction } from "../api/api";
+import { connect, disconnect, listServers, listSessions, respondToAction } from "../api/api";
 import {
   onActionDecisionEscalated,
   onChatActionProposed,
@@ -25,6 +25,7 @@ import { sessionTabLabel, useSessionTabs } from "./useSessionTabs";
 
 vi.mock("../api/api", async () =>
   (await import("../test/apiMock")).createApiMock({
+    connect: vi.fn(),
     disconnect: vi.fn(() => Promise.resolve()),
     getServer: vi.fn(() => Promise.resolve({ id: "server-1", name: "prod-db" } as never)),
     listSessions: vi.fn(() => Promise.resolve([])),
@@ -60,6 +61,19 @@ beforeEach(() => {
   ]);
   window.confirm = vi.fn(() => true);
 });
+
+/** Opens a connected user tab through the production path (`startConnect`). */
+async function openTab(
+  result: { current: ReturnType<typeof useSessionTabs> },
+  sessionId: string,
+  serverId: string,
+  serverName: string,
+) {
+  vi.mocked(connect).mockResolvedValueOnce(sessionId);
+  await act(async () => {
+    result.current.startConnect({ id: serverId, name: serverName });
+  });
+}
 
 async function renderWithOneTab() {
   const view = renderHook(() => useSessionTabs());
@@ -230,9 +244,7 @@ describe("useSessionTabs / MCP tabs (Spec 0104)", () => {
 
     expect(result.current.findExistingSessionId("server-1")).toBeUndefined();
 
-    act(() => {
-      result.current.openTab("user-1", "server-1", "prod-db");
-    });
+    await openTab(result, "user-1", "server-1", "prod-db");
     expect(result.current.findExistingSessionId("server-1")).toBe("user-1");
   });
 
@@ -420,9 +432,7 @@ describe("useSessionTabs / local tab marker (#1409, #1465)", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { result } = await renderWithOneTab();
     // The retry runs on the next tabs update.
-    act(() => {
-      result.current.openTab("session-2", "server-1", "Other");
-    });
+    await openTab(result, "session-2", "server-1", "Other");
     await waitFor(() => expect(result.current.tabs[0].isLocal).toBe(true));
   });
 
@@ -431,9 +441,7 @@ describe("useSessionTabs / local tab marker (#1409, #1465)", () => {
     vi.mocked(listServers).mockResolvedValue([server("server-1", false)]);
     const { result } = await renderWithOneTab();
     vi.mocked(listServers).mockResolvedValue([server("server-1", false), server("local-2", true)]);
-    act(() => {
-      result.current.openTab("session-9", "local-2", "Local");
-    });
+    await openTab(result, "session-9", "local-2", "Local");
     await waitFor(() =>
       expect(result.current.tabs.find((x) => x.sessionId === "session-9")?.isLocal).toBe(true),
     );
@@ -443,14 +451,10 @@ describe("useSessionTabs / local tab marker (#1409, #1465)", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.mocked(listServers).mockRejectedValue(new Error("boom"));
     const { result } = await renderWithOneTab();
-    act(() => {
-      result.current.openTab("session-2", "server-1", "Other");
-    });
+    await openTab(result, "session-2", "server-1", "Other");
     await waitFor(() => expect(vi.mocked(listServers).mock.calls.length).toBeGreaterThanOrEqual(2));
     vi.mocked(listServers).mockResolvedValue([server("server-1", true), server("local-9", true)]);
-    act(() => {
-      result.current.openTab("session-9", "local-9", "Local");
-    });
+    await openTab(result, "session-9", "local-9", "Local");
     await waitFor(() =>
       expect(result.current.tabs.find((x) => x.sessionId === "session-9")?.isLocal).toBe(true),
     );
@@ -461,14 +465,10 @@ describe("useSessionTabs / local tab marker (#1409, #1465)", () => {
     vi.mocked(listServers).mockResolvedValue([server("server-1", false)]);
     const { result } = await renderWithOneTab();
     const before = vi.mocked(listServers).mock.calls.length;
-    act(() => {
-      result.current.openTab("session-9", "removed-srv", "Gone");
-    });
+    await openTab(result, "session-9", "removed-srv", "Gone");
     await waitFor(() => expect(vi.mocked(listServers).mock.calls.length).toBe(before + 1));
     for (let i = 0; i < 4; i++) {
-      act(() => {
-        result.current.openTab(`session-x${i}`, "server-1", "Same");
-      });
+      await openTab(result, `session-x${i}`, "server-1", "Same");
     }
     await waitFor(() => expect(result.current.tabs).toHaveLength(5));
     expect(vi.mocked(listServers).mock.calls.length).toBe(before + 1);
