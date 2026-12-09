@@ -263,6 +263,32 @@ mod tests {
         .unwrap();
     }
 
+    /// Review of #1719: the entry count limit of a list setting is enforced by
+    /// the save path, and the stored value stays as it was.
+    #[test]
+    fn test_1719_set_all_refuses_a_list_with_too_many_entries() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        test_support::manage(&handle);
+        let at_limit: Vec<String> = (0..10_000).map(|i| format!("id-{i}")).collect();
+        tauri::async_runtime::block_on(set_all(
+            &handle,
+            &[("mcpServerAllowedServerIds", json!(at_limit))],
+        ))
+        .expect("10 000 entries are stored");
+        let over: Vec<String> = (0..10_001).map(|i| format!("id-{i}")).collect();
+        for key in ["mcpServerAllowedServerIds", "localServerTags"] {
+            let result = tauri::async_runtime::block_on(set_all(&handle, &[(key, json!(over))]));
+            assert!(result.is_err(), "{key}: 10 001 entries must be refused");
+        }
+        assert_eq!(
+            get(&handle, "mcpServerAllowedServerIds").unwrap(),
+            Some(json!(at_limit)),
+            "the stored value is unchanged"
+        );
+    }
+
     /// Issue #1719, AC 1 and 2 at the shell level: the keys move out of
     /// `settings.json` (the token stays for A12), and after the marker a value
     /// put back into the file has no effect on the effective setting.

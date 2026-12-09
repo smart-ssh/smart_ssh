@@ -62,6 +62,11 @@ pub(crate) fn shutdown_at_exit(app: &tauri::AppHandle) {
     } else if let Some(tasks) = app.try_state::<Arc<TaskSupervisor>>() {
         tauri::async_runtime::block_on(tasks.shutdown(Duration::from_secs(3)));
     }
+    // Last: closing the shared pool checkpoints the WAL, so no change (a move
+    // marker, a trusted host key) is left only in the `-wal` (Spec 0101, A12.1).
+    if let Some(handle) = app.try_state::<crate::security_settings::SecurityStoreHandle>() {
+        tauri::async_runtime::block_on(handle.0.close());
+    }
 }
 
 /// Activates the custom window decoration of the main window (desktop only).

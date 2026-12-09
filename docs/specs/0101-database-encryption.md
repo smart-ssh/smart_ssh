@@ -259,14 +259,21 @@ Nicht-Ziele:
   Wert wird übersprungen (er gilt wie „nicht gesetzt"); das Backup lässt bei
   einem ungültigen gespeicherten Wert den ganzen Abschnitt weg statt nur
   diesen Eintrag. Restrisiko: Wer die Datenbankdatei ersetzen kann, hat zwei
-  Wege (siehe THREAT-MODEL.md, Abschnitt 6): (a) eine ältere verschlüsselte
-  Kopie aus der Zeit vor dem Umzug einspielen, auch eine nur teilweise ältere
-  Kopie; der Umzug ist dann wieder offen und die alten Dateien werden
+  Wege (siehe THREAT-MODEL.md, Abschnitt 6): (a) eine verschlüsselte Kopie
+  beliebigen Alters einspielen; sie bringt die älteren Host-Keys,
+  Einstellungen und das MCP-Token zurück, und stammt sie aus der Zeit vor dem
+  Umzug, ist der Umzug wieder offen und die alten Dateien werden
   übernommen; das erfordert eine ältere Kopie, aber nicht den Schlüssel.
   (b) eine selbst angelegte Klartext-Datenbank einspielen, die eigene
   vertraute Host-Keys, Sicherheitseinstellungen und ein MCP-Token mitbringen
-  kann, ohne dass eine alte Datei nötig ist; das erfordert weder eine ältere
-  Kopie noch den Schlüssel.
+  kann, den Umzug offen lassen kann und eingeschleuste Werte gegen die
+  Änderungen des Nutzers in Kraft halten kann; das erfordert weder eine
+  ältere Kopie noch den Schlüssel. Beide Wege erfordern Schreibzugriff auf die
+  Datenbankdatei. Jeder Umzugs-Vermerk wird beim Setzen in die Hauptdatei
+  übernommen (Checkpoint) und die Datenbank beim Beenden geschlossen; das
+  Entfernen einer übrig gebliebenen `-wal` ohne Schlüssel öffnet den Umzug
+  daher nicht wieder. Offen bleibt, dass noch nicht übernommene Änderungen
+  bei einem abgebrochenen Prozess so zurückgesetzt werden können.
 
 ### Etappe 3 — Master-Passwort
 
@@ -439,7 +446,7 @@ Marker je Test eindeutig: `host-0101.example`, `user-0101`, `Header-0101`,
   neu angelegte Datenbank mit vorhandenen Dateien → beide Vermerke gesetzt,
   Dateien ungelesen entfernt; jede Sicherheitseinstellung außerhalb der
   Grenzen (z. B. Bestätigungs-Timeout über 4 294 967 295 Sekunden,
-  Zulassungsliste über 10 000 Einträge, Tags über der Grenze) → beim
+  Zulassungsliste und Tags mit 10 001 Einträgen) → beim
   Speichern abgelehnt, der gespeicherte Wert bleibt unverändert; beim Umzug
   scheitern Tags über der Grenze, andere ungültige Werte werden
   übersprungen.

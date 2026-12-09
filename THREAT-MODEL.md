@@ -625,16 +625,22 @@ Risks we know about and accept, with the reason.
   and the security settings are inside the database, so writing the files
   next to it without the database key neither pre-trusts a host key nor
   weakens a confirmation. A new database starts with the one-time move
-  marked done, so old files next to it are removed unread. Residual risk:
-  someone who can replace the database file has two routes, and the page
-  encryption covers neither. (a) They restore an older encrypted copy from
-  before the move, including a partial older copy (for example only some of
-  the database's files): the move is open again, so the plain files next to
-  it are read and adopted. This needs an older copy but not the key. (b) They
-  put in a plaintext database they built themselves. It can carry its own
-  trusted host keys, security settings and MCP token, with no plain file at
-  all, and it can leave the move open. This needs neither an older copy nor
-  the key. Both need write access to the database file.
+  marked done, so old files next to it are removed unread; every marker is
+  checkpointed into the main database file when it is set, and the database
+  is closed at exit, so deleting a leftover `-wal` without the key does not
+  re-open a move. Residual risk: someone who can replace the database file
+  has two routes, and the page encryption covers neither. (a) They restore an
+  older encrypted copy of any age: it brings back the older host keys,
+  settings and MCP token, and if it is from before the move, the move is open
+  again, so the plain files next to it are read and adopted. This needs an
+  older copy but not the key. (b) They put in a plaintext database they built
+  themselves. It can carry its own trusted host keys, security settings and
+  MCP token, with no plain file at all; it can leave the move open and can
+  keep planted values in force against the user's changes. This needs neither
+  an older copy nor the key. Both routes need write access to the database
+  file. Changes that were not yet checkpointed when the process was killed
+  can also be rolled back by removing the `-wal`; the move markers are not
+  among them.
 - **Unlocked app, compromised OS account.** While Smart SSH is running and
   unlocked, malware with your user's rights can read its memory or drive the
   UI. Encryption at rest does not help there.

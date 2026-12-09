@@ -40,9 +40,34 @@ fn decode_error(err: impl std::error::Error + Send + Sync + 'static) -> Persiste
     PersistenceError::Connect(sqlx::Error::Decode(Box::new(err)))
 }
 
+/// Moves every committed change into the main database file and empties the
+/// `-wal`. A move marker that only lives in the WAL could be undone by
+/// deleting that file without the key (Spec 0101, A12.1); after this call it
+/// is in the file that the page authentication covers. A checkpoint that
+/// could not finish (`busy`) is an error: the caller must not treat the
+/// marker as durable.
+pub(crate) async fn checkpoint_truncate(pool: &SqlitePool) -> PersistenceResult<()> {
+    let (busy, _, _): (i64, i64, i64) = sqlx::query_as("PRAGMA wal_checkpoint(TRUNCATE)")
+        .fetch_one(pool)
+        .await?;
+    if busy != 0 {
+        return Err(PersistenceError::Connect(sqlx::Error::Protocol(
+            "wal_checkpoint(TRUNCATE) was busy; the move marker is not durable yet".into(),
+        )));
+    }
+    Ok(())
+}
+
 impl SqliteSecurityStore {
     pub fn new(pool: SqlitePool, handle: Handle) -> Self {
         Self { pool, handle }
+    }
+
+    /// Closes the pool shared with the other stores and waits for the
+    /// connections; the last one checkpoints the WAL. Called at exit; later
+    /// calls fail.
+    pub async fn close(&self) {
+        self.pool.close().await;
     }
 
     pub async fn migration_state(&self) -> PersistenceResult<SecurityMigrationState> {
@@ -62,14 +87,14 @@ impl SqliteSecurityStore {
         sqlx::query("UPDATE security_data_migration SET settings_done = 1 WHERE id = 1")
             .execute(&self.pool)
             .await?;
-        Ok(())
+        checkpoint_truncate(&self.pool).await
     }
 
     pub async fn mark_mcp_token_done(&self) -> PersistenceResult<()> {
         sqlx::query("UPDATE security_data_migration SET mcp_token_done = 1 WHERE id = 1")
             .execute(&self.pool)
             .await?;
-        Ok(())
+        checkpoint_truncate(&self.pool).await
     }
 
     /// [`Self::mark_mcp_token_done`] for synchronous callers.
@@ -81,7 +106,7 @@ impl SqliteSecurityStore {
         sqlx::query("UPDATE security_data_migration SET host_keys_done = 1 WHERE id = 1")
             .execute(&self.pool)
             .await?;
-        Ok(())
+        checkpoint_truncate(&self.pool).await
     }
 
     // ----- security settings -------------------------------------------
@@ -227,12 +252,6 @@ impl SqliteSecurityStore {
         .execute(&self.pool)
         .await?;
         Ok(())
-    }
-
-    /// Closes the pool; later calls fail. For tests that inject a write error.
-    #[cfg(any(test, feature = "test-support"))]
-    pub async fn close(&self) {
-        self.pool.close().await;
     }
 
     // ----- synchronous entry points ------------------------------------

@@ -163,8 +163,9 @@ impl SqliteProfileStore {
     /// Der gemeinsame Rumpf von [`Self::connect_plaintext`] und
     /// [`Self::connect_encrypted`]: Verzeichnis- und Datei-Proben (Spec
     /// 0059, Fall 4), Pool aufbauen, bei `probe_readable` die Lesbarkeit
-    /// prüfen (A4), eine Datenbank ohne Migrationsverlauf mit allen Umzugs-Vermerken
-    /// auf „erledigt" anlegen (Spec 0101, A12.1), migrieren, Rechte setzen.
+    /// prüfen (A4), migrieren, Rechte setzen. Nur bei `probe_readable` (dem
+    /// verschlüsselten Startweg) bekommt eine Datenbank ohne Migrationsverlauf
+    /// vorher alle Umzugs-Vermerke auf „erledigt" (Spec 0101, A12.1).
     async fn connect_prepared(
         db_path: &Path,
         options: SqliteConnectOptions,
@@ -367,8 +368,9 @@ impl SqliteProfileStore {
     /// has no migration history yet (see the call site). Migration 0034
     /// leaves an existing table and row alone. The table definition is the
     /// same as in migration 0034
-    /// (`tests_encryption::new_database_marker_table_matches_the_migration`
-    /// compares the two).
+    /// (`tests_encryption::test_1719_the_marker_table_of_a_new_database_matches_migration_0034`
+    /// compares the two). The marker is checkpointed into the main file, so
+    /// removing a leftover `-wal` does not bring the move back.
     async fn mark_new_database_moved(
         pool: &SqlitePool,
         encrypted_startup: bool,
@@ -400,6 +402,9 @@ impl SqliteProfileStore {
             .await?;
         }
         tx.commit().await?;
+        if has_history == 0 {
+            crate::security_store::checkpoint_truncate(pool).await?;
+        }
         Ok(())
     }
 

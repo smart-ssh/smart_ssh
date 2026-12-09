@@ -45,8 +45,8 @@ pub fn is_stored_security_setting(key: &str) -> bool {
 }
 
 /// The one shape and limit check for a stored security setting: writers
-/// (`SecurityStore` saves), the move out of `settings.json`, backup export and
-/// import. Unknown keys and the MCP token are refused.
+/// (the shell's `set_all`, the tag save), the move out of `settings.json`,
+/// backup export and import. Unknown keys and the MCP token are refused.
 pub fn is_valid_setting(key: &str, value: &Value) -> bool {
     fn string_array(v: &Value) -> bool {
         v.as_array().is_some_and(|items| {
@@ -240,6 +240,15 @@ mod tests {
             .await
             .unwrap()
             .security_store(tokio::runtime::Handle::current())
+    }
+
+    #[test]
+    fn test_1719_list_settings_allow_10000_entries_and_not_10001() {
+        for key in ["mcpServerAllowedServerIds", LOCAL_SERVER_TAGS_KEY] {
+            let list = |n: usize| json!((0..n).map(|i| format!("id-{i}")).collect::<Vec<_>>());
+            assert!(is_valid_setting(key, &list(10_000)), "{key}");
+            assert!(!is_valid_setting(key, &list(10_001)), "{key}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

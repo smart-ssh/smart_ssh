@@ -25,7 +25,7 @@ CREATE TABLE security_settings (
 -- is cleaned up after that.
 -- A database created empty by the encrypted start-up path gets this table with
 -- all flags set before the first migration runs, hence IF NOT EXISTS /
--- OR IGNORE. The same definition is in `SqliteStore::mark_new_database_moved`
+-- OR IGNORE. The same definition is in `SqliteProfileStore::mark_new_database_moved`
 -- (store.rs); a test compares the two.
 CREATE TABLE IF NOT EXISTS security_data_migration (
     id              INTEGER PRIMARY KEY CHECK (id = 1),

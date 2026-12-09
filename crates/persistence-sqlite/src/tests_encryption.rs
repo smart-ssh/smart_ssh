@@ -1442,6 +1442,44 @@ async fn test_1719_a_new_encrypted_database_starts_with_all_moves_done() {
     );
 }
 
+/// A move marker is in the main file, not only in the WAL: deleting the `-wal`
+/// of a store that was not closed (here: copying the main file alone) must not
+/// bring the move back. Covers a new database and a marker set later.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_1719_move_markers_survive_losing_the_wal_without_closing() {
+    let dir = tempfile::tempdir().expect("Temp-Verzeichnis");
+    let db_path = dir.path().join("smart-ssh.db");
+    let key = test_key();
+
+    // New database, pool still open: only the main file is copied.
+    let store = SqliteProfileStore::connect_encrypted(&db_path, &key)
+        .await
+        .expect("anlegbar");
+    let copy_a = dir.path().join("copy-a.db");
+    std::fs::copy(&db_path, &copy_a).expect("copies the main file only");
+    let a = SqliteProfileStore::connect_encrypted(&copy_a, &key)
+        .await
+        .expect("the copy without -wal opens");
+    assert_eq!(move_markers(&a).await, (true, true, true));
+    a.close().await;
+
+    // A marker set on an open store.
+    let security = store.security_store(tokio::runtime::Handle::current());
+    security.reset_settings_move().await.unwrap();
+    store.close().await;
+    let store = SqliteProfileStore::connect_encrypted(&db_path, &key)
+        .await
+        .expect("öffnenbar");
+    let security = store.security_store(tokio::runtime::Handle::current());
+    security.mark_settings_done().await.unwrap();
+    let copy_b = dir.path().join("copy-b.db");
+    std::fs::copy(&db_path, &copy_b).expect("copies the main file only");
+    let b = SqliteProfileStore::connect_encrypted(&copy_b, &key)
+        .await
+        .expect("the copy without -wal opens");
+    assert_eq!(move_markers(&b).await, (true, true, true));
+}
+
 /// The marker states of an opened store, as `(settings, host keys, MCP token)`.
 async fn move_markers(store: &SqliteProfileStore) -> (bool, bool, bool) {
     let state = store
