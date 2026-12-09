@@ -370,7 +370,7 @@ fn shells_interpreters_and_launchers_are_refused_as_a_program() {
         "/usr/bin/wine",
         "sudo",
     ] {
-        assert!(is_refused_program(program, &[]), "{program}");
+        assert!(refused(program, &[]), "{program}");
     }
 }
 
@@ -378,20 +378,160 @@ fn shells_interpreters_and_launchers_are_refused_as_a_program() {
 fn a_bare_name_is_resolved_and_an_unresolvable_one_is_refused() {
     // Not found through the search path: refused, as the opener could not
     // start it either.
-    assert!(is_refused_program("no-such-editor-7c1f", &[]));
-    assert!(is_refused_program("/no/such/dir/editor", &[]));
+    assert!(refused("no-such-editor-7c1f", &[]));
+    assert!(refused("/no/such/dir/editor", &[]));
+}
+
+/// Whether `accepted_program` refuses `program`.
+fn refused(program: &str, dirs: &[&Path]) -> bool {
+    accepted_program(program, dirs).is_none()
+}
+
+#[cfg(unix)]
+fn write_executable(path: &Path, content: &[u8]) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, content).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ordinary_program_is_accepted_by_its_resolved_path_and_one_in_a_refused_folder_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let editor = dir.path().join("my-editor");
+    write_executable(&editor, b"\x7fELF....");
+    let editor = editor.to_str().unwrap();
+    let resolved = accepted_program_on(DesktopOs::Linux, editor, &[]).unwrap();
+    assert_eq!(
+        Path::new(&resolved),
+        std::fs::canonicalize(editor).unwrap().as_path()
+    );
+    let other = tempfile::tempdir().unwrap();
+    assert!(accepted_program_on(DesktopOs::Linux, editor, &[other.path()]).is_some());
+    assert!(accepted_program_on(DesktopOs::Linux, editor, &[dir.path()]).is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn on_linux_a_script_or_a_non_executable_file_is_not_a_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("wrapper");
+    write_executable(&script, b"#!/bin/sh\nexec sh \"$@\"\n");
+    let plain = dir.path().join("data");
+    std::fs::write(&plain, b"\x7fELF....").unwrap();
+    let elf = dir.path().join("editor");
+    write_executable(&elf, b"\x7fELF....");
+    for (file, ok) in [(&script, false), (&plain, false), (&elf, true)] {
+        assert_eq!(
+            accepted_program_on(DesktopOs::Linux, file.to_str().unwrap(), &[]).is_some(),
+            ok,
+            "{file:?}"
+        );
+    }
 }
 
 #[test]
-fn an_ordinary_existing_program_is_accepted_and_one_in_an_app_folder_is_not() {
+fn on_windows_only_exe_and_com_files_are_programs() {
     let dir = tempfile::tempdir().unwrap();
-    let editor = dir.path().join("my-editor");
-    std::fs::write(&editor, "x").unwrap();
-    let editor = editor.to_str().unwrap();
-    assert!(!is_refused_program(editor, &[]));
-    let other = tempfile::tempdir().unwrap();
-    assert!(!is_refused_program(editor, &[other.path()]));
-    assert!(is_refused_program(editor, &[dir.path()]));
+    for (name, ok) in [
+        ("editor.exe", true),
+        ("EDITOR.COM", true),
+        ("run.bat", false),
+        ("run.cmd", false),
+        ("run.ps1", false),
+        ("run.vbs", false),
+        ("run.lnk", false),
+        ("editor", false),
+    ] {
+        let file = dir.path().join(name);
+        std::fs::write(&file, "x").unwrap();
+        assert_eq!(
+            accepted_program_on(DesktopOs::Windows, file.to_str().unwrap(), &[]).is_some(),
+            ok,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn on_macos_only_an_application_bundle_is_a_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = dir.path().join("Editor.app");
+    std::fs::create_dir(&bundle).unwrap();
+    let plain_dir = dir.path().join("Editor");
+    std::fs::create_dir(&plain_dir).unwrap();
+    let file = dir.path().join("tool.app.txt");
+    std::fs::write(&file, "x").unwrap();
+    let inner = bundle.join("Contents");
+    std::fs::create_dir(&inner).unwrap();
+    for (path, ok) in [
+        (&bundle, true),
+        (&plain_dir, false),
+        (&file, false),
+        (&inner, false),
+    ] {
+        assert_eq!(
+            accepted_program_on(DesktopOs::MacOs, path.to_str().unwrap(), &[]).is_some(),
+            ok,
+            "{path:?}"
+        );
+    }
+}
+
+#[test]
+fn a_program_that_passes_the_file_on_is_a_launcher() {
+    for program in [
+        "nautilus",
+        "/usr/bin/dolphin",
+        "Thunar",
+        "pcmanfm-qt",
+        "/System/Library/CoreServices/Finder.app",
+        "/System/Applications/Automator.app",
+        "/System/Applications/Shortcuts.app",
+        "/Applications/Utilities/Script Editor.app",
+        "/Applications/Alfred 5.app",
+        "/Applications/Raycast.app",
+        "crontab",
+        "/usr/bin/tmux",
+        "/usr/bin/ipython3",
+        "C:\\Windows\\System32\\mmc.exe",
+    ] {
+        assert!(is_launcher_name(program), "{program}");
+    }
+}
+
+#[test]
+fn a_listed_name_with_a_version_suffix_is_a_launcher_but_an_editor_that_only_begins_like_one_is_not(
+) {
+    for name in [
+        "python3.12",
+        "/usr/bin/php8.2",
+        "perl5.38.2",
+        "lua5.4",
+        "tclsh-8.6",
+        "iTerm2.app",
+        "pypy3",
+        "/lib/ld-linux-x86-64.so.2",
+        "/lib/ld-musl-aarch64.so.1",
+    ] {
+        assert!(is_launcher_name(name), "{name}");
+    }
+    for name in [
+        "phpstorm",
+        "/opt/jetbrains/bin/rubymine",
+        "pycharm",
+        "webstorm64.exe",
+        "idea",
+        "nodepad",
+        "javaeditor",
+        "winedit",
+        "luaformat",
+        "perlbrew-editor",
+        "gedit",
+        "/Applications/PhpStorm.app",
+    ] {
+        assert!(!is_launcher_name(name), "{name}");
+    }
 }
 
 #[cfg(unix)]
@@ -403,7 +543,7 @@ fn a_symlink_to_a_shell_is_refused_as_a_program() {
     let dir = tempfile::tempdir().unwrap();
     let link = dir.path().join("my-editor");
     std::os::unix::fs::symlink(shell, &link).unwrap();
-    assert!(is_refused_program(link.to_str().unwrap(), &[]));
+    assert!(refused(link.to_str().unwrap(), &[]));
 }
 
 #[cfg(unix)]
@@ -427,6 +567,7 @@ fn a_bare_name_is_resolved_through_the_search_path_to_the_file_it_leads_to() {
 fn extensions_the_mime_database_maps_to_listed_linux_types_are_program_types() {
     for name in [
         "a.kdelnk", "a.udeb", "a.ddeb", "a.dll", "a.cpl", "a.drv", "a.ocx", "a.sys", "a.efi",
+        "a.lib", "a.xdgapp",
     ] {
         assert!(program_type_on(DesktopOs::Linux, name).is_some(), "{name}");
     }

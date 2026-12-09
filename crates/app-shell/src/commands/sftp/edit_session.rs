@@ -357,8 +357,8 @@ pub async fn write_edit_copy_text(
 /// program comes from the stored `fileTypeDefaultApps` setting. The webview
 /// can still change that setting (`set_ui_preference`), so the program is
 /// checked here too: a shell, script interpreter or launcher is refused.
-/// Any other program the user (or the webview) set for a type is used as
-/// is. The type is derived again from the name on disk: a type the desktop
+/// Any other program the user (or the webview) set for a type is started by
+/// its resolved path. The type is derived again from the name on disk: a type the desktop
 /// would run, install or follow never goes to the default application. The
 /// webview itself has no permission to open paths.
 #[tauri::command]
@@ -381,7 +381,7 @@ pub async fn open_edit_copy(
         session_id,
         &local_path,
         &apps,
-        &crate::edit_copies::app_dirs(),
+        &crate::edit_copies::refused_program_dirs(),
     )?;
     app.opener()
         .open_path(path.to_string_lossy().into_owned(), open_with)
@@ -393,32 +393,38 @@ pub async fn open_edit_copy(
 const FILE_TYPE_APPS_KEY: &str = "fileTypeDefaultApps";
 
 /// The canonical edit copy [`open_edit_copy`] may open and the program set
-/// for its type in `apps` (`None`: the default application), or why not.
+/// for its type in `apps` (`None`: the default application; otherwise the
+/// resolved path of the program, see `accepted_program`), or why not.
+/// `refused_dirs` are folders a program may not lie in.
 pub(super) fn edit_copy_to_open(
     sessions: &SessionManager,
     edit_root: Option<&std::path::Path>,
     session_id: SessionId,
     local_path: &str,
     apps: &serde_json::Value,
-    app_dirs: &[std::path::PathBuf],
+    refused_dirs: &[std::path::PathBuf],
 ) -> CommandResult<(std::path::PathBuf, Option<String>)> {
     let path = in_app_edit_copy(sessions, edit_root, session_id, local_path)?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let open_with = app_logic::local_open::configured_app(apps, &name);
-    let app_dirs: Vec<&std::path::Path> = app_dirs.iter().map(|d| d.as_path()).collect();
-    if open_with
-        .as_deref()
-        .is_some_and(|program| app_logic::local_open::is_refused_program(program, &app_dirs))
-    {
-        return Err(CommandError::with_code(
-            "this program cannot be the program for a file type: it is a shell, interpreter, \
-             terminal or launcher, lies in the app's own folders, or was not found",
-            "EDIT_COPY_PROGRAM_REFUSED",
-        ));
-    }
+    let refused_dirs: Vec<&std::path::Path> = refused_dirs.iter().map(|d| d.as_path()).collect();
+    // The resolved path goes to the opener, not the setting: the opener
+    // would resolve the raw text by its own rules on Windows and macOS.
+    let open_with = match app_logic::local_open::configured_app(apps, &name) {
+        Some(program) => Some(
+            app_logic::local_open::accepted_program(&program, &refused_dirs).ok_or_else(|| {
+                CommandError::with_code(
+                    "this program cannot be the program for a file type: it is a shell, \
+                     interpreter, terminal, scheduler or launcher, not a plain program, lies in \
+                     the app's own folders or the download folder, or was not found",
+                    "EDIT_COPY_PROGRAM_REFUSED",
+                )
+            })?,
+        ),
+        None => None,
+    };
     if open_with.is_none() {
         if let Some(extension) = app_logic::local_open::program_type(&name) {
             return Err(CommandError::with_code(

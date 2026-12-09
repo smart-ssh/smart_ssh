@@ -709,8 +709,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "Đã có tệp hoặc thư mục với tên này",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
     "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại.",
-    "EDIT_COPY_PROGRAM_REFUSED": "Không thể dùng chương trình này cho một loại tệp: đó là shell, trình thông dịch, terminal hoặc trình khởi chạy, nằm trong thư mục riêng của ứng dụng, hoặc không tìm thấy. Hãy chọn ứng dụng khác trong phần cài đặt.",
-    "EDIT_COPY_PROGRAM_TYPE": "Loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định."
+    "EDIT_COPY_PROGRAM_REFUSED": "Không thể dùng chương trình này cho một loại tệp: đó là shell, trình thông dịch, terminal hoặc trình khởi chạy, nằm trong thư mục riêng của ứng dụng, hoặc không tìm thấy. Hãy chọn ứng dụng khác trong Cài đặt → Tệp.",
+    "EDIT_COPY_PROGRAM_TYPE": "Loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định. Hãy đặt ứng dụng cho loại này trong Cài đặt → Tệp."
   },
   "mcpServer": {
     "hint": "Các ứng dụng khách MCP bên ngoài có thể dùng mục này để đề xuất lệnh, đọc/ghi tệp và cập nhật ghi chú trên các máy chủ trong danh sách cho phép — mọi yêu cầu luôn cần xác nhận trong ứng dụng, bất kể các quy tắc cho phép hiện có.",
@@ -792,7 +792,7 @@
     "copyFailed": "Sao chép vào bộ nhớ tạm thất bại: {{reason}}",
     "openedLocally": "Đã mở “{{name}}” cục bộ — các thay đổi sẽ được đề nghị tải lên",
     "openLocallyFailed": "Không thể mở “{{name}}” cục bộ: {{reason}}",
-    "programTypeNotOpened": "loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định. Hãy đặt ứng dụng cho “{{extension}}” trong Cài đặt › Tệp.",
+    "programTypeNotOpened": "loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định. Hãy đặt ứng dụng cho “{{extension}}” trong Cài đặt → Tệp.",
     "programTypeNotOpenedNoApp": "loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định.",
     "editUploaded": "Đã tải lên thay đổi của “{{name}}”",
     "uploadedFolder": "Đã tải lên thư mục “{{name}}” — {{count}} tệp",

@@ -711,8 +711,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "Már létezik ilyen nevű fájl vagy mappa",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat.",
-    "EDIT_COPY_PROGRAM_REFUSED": "Ez a program nem használható fájltípushoz: parancsértelmező, értelmező, terminál vagy indító, az alkalmazás saját mappáiban van, vagy nem található. Válasszon másik alkalmazást a beállításokban.",
-    "EDIT_COPY_PROGRAM_TYPE": "Ez a fájltípus programként futhat, ezért nem nyílik meg az alapértelmezett alkalmazással."
+    "EDIT_COPY_PROGRAM_REFUSED": "Ez a program nem használható fájltípushoz: parancsértelmező, értelmező, terminál vagy indító, az alkalmazás saját mappáiban van, vagy nem található. Válasszon másik alkalmazást itt: Beállítások → Fájlok.",
+    "EDIT_COPY_PROGRAM_TYPE": "Ez a fájltípus programként futhat, ezért nem nyílik meg az alapértelmezett alkalmazással. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok."
   },
   "mcpServer": {
     "hint": "Külső MCP-kliensek ezzel parancsokat, fájlolvasást/-írást és jegyzetfrissítéseket javasolhatnak az engedélyezett szervereken – minden kérés az alkalmazásban mindig megerősítést igényel, a meglévő engedélyező szabályoktól függetlenül.",
@@ -799,7 +799,7 @@
     "copyFailed": "A vágólapra másolás sikertelen: {{reason}}",
     "openedLocally": "A(z) „{{name}}” helyben megnyitva – a módosítások feltöltésre lesznek felkínálva",
     "openLocallyFailed": "A(z) „{{name}}” nem nyitható meg helyben: {{reason}}",
-    "programTypeNotOpened": "ez a fájltípus programként futhat, ezért nem a rendszer alapértelmezett alkalmazása nyitja meg. Állítson be alkalmazást a(z) „{{extension}}” típushoz: Beállítások › Fájlok.",
+    "programTypeNotOpened": "ez a fájltípus programként futhat, ezért nem a rendszer alapértelmezett alkalmazása nyitja meg. Állítson be alkalmazást a(z) „{{extension}}” típushoz: Beállítások → Fájlok.",
     "programTypeNotOpenedNoApp": "ez a fájltípus programként futhat, ezért nem nyílik meg az alapértelmezett alkalmazással.",
     "editUploaded": "A(z) „{{name}}” módosítása feltöltve",
     "uploadedFolder": "A(z) „{{name}}” mappa feltöltve – {{count}} fájl",

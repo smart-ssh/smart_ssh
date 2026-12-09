@@ -711,8 +711,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "A file or folder with this name already exists",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Key file not found on this device",
     "SSH_NO_COMMON_ALGORITHM": "No SSH algorithm in common with the server. Its SSH software is too old or too restrictive. Update it or enable modern algorithms.",
-    "EDIT_COPY_PROGRAM_REFUSED": "This program cannot be used for a file type: it is a shell, interpreter, terminal or launcher, lies in the app's own folders, or was not found. Choose another application in the settings.",
-    "EDIT_COPY_PROGRAM_TYPE": "This file type can run as a program, so it is not opened with the system default."
+    "EDIT_COPY_PROGRAM_REFUSED": "This program cannot be used for a file type: it is a shell, interpreter, terminal or launcher, lies in the app's own folders, or was not found. Choose another application under Settings → Files.",
+    "EDIT_COPY_PROGRAM_TYPE": "This file type can run as a program, so it is not opened with the system default. Set an application for this type under Settings → Files."
   },
   "mcpServer": {
     "hint": "External MCP clients can use this to propose commands, file reads/writes, and note updates on allow-listed servers — every request always requires confirmation in the app, regardless of existing allow rules.",
@@ -799,7 +799,7 @@
     "copyFailed": "Copying to clipboard failed: {{reason}}",
     "openedLocally": "“{{name}}” opened locally — changes will be offered for upload",
     "openLocallyFailed": "“{{name}}” could not be opened locally: {{reason}}",
-    "programTypeNotOpened": "this file type can run as a program, so it is not opened with the system default. Set an application for “{{extension}}” under Settings › Files.",
+    "programTypeNotOpened": "this file type can run as a program, so it is not opened with the system default. Set an application for “{{extension}}” under Settings → Files.",
     "programTypeNotOpenedNoApp": "this file type can run as a program, so it is not opened with the system default.",
     "editUploaded": "Change to “{{name}}” uploaded",
     "uploadedFolder": "Folder “{{name}}” uploaded — {{count}} files",

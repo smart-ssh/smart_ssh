@@ -301,17 +301,23 @@ Wie „Edit with…“ in Transfer-Clients:
    Programm selbst aus den Einstellungen und gibt einen Programmtyp nie an
    das Standardprogramm. Die Oberfläche nennt nur die Kopie und darf selbst
    keine Pfade öffnen; sie kann die Einstellung der Programme je Endung aber
-   ändern. Deshalb prüft die App ein festgelegtes Programm so, wie das System
-   es starten würde (ein Name ohne Ordner wird über den Suchpfad aufgelöst,
-   unter macOS auch in den Programmordnern), und beurteilt die Datei, zu der
-   es führt, auch über einen Symlink. Sie lehnt es ab und öffnet die Kopie
+   ändern. Deshalb prüft die App ein festgelegtes Programm: Ein Name ohne
+   Ordner wird über den Suchpfad aufgelöst (unter macOS auch in den
+   Programmordnern), und die Datei, zu der er führt, auch über einen Symlink,
+   wird zusätzlich zum eingestellten Namen beurteilt; dem System übergibt die
+   App den aufgelösten Pfad. Als Programm gilt unter Windows nur eine
+   `.exe`- oder `.com`-Datei, unter macOS nur ein Programmpaket (`.app`), unter
+   Linux nur eine ausführbare Datei ohne `#!`-Zeile (unter WSL beides). Sie
+   lehnt es ab und öffnet die Kopie
    dann nicht, wenn es eine Shell, ein Skript-Interpreter, ein Terminal, ein
    Lader oder ein Starter ist (z. B. `sh`, `bash`, `python`, `perl`, `node`,
    `osascript`, Terminal, `cmd`, `powershell`, `wscript`, `mshta`,
-   `rundll32`, jeweils auch mit Versionsnummer wie `python3.12`), wenn es die
-   Datei selbst an das Standardprogramm weitergibt (z. B. `xdg-open`,
-   `open`, `gio`, `explorer`), wenn es nicht auffindbar ist oder wenn es in
-   den eigenen Ordnern der App liegt. Fehlt ein Programm für einen
+   `rundll32`, `crontab`, jeweils auch mit Versionsnummer wie `python3.12`),
+   wenn es die Datei selbst an das Standardprogramm weitergibt (z. B.
+   `xdg-open`, `open`, `gio`, `explorer`, Dateimanager wie `nautilus` oder
+   `Finder`, Starter-Apps wie Automator), wenn es nicht auffindbar ist, wenn es
+   in den eigenen Ordnern der App oder im Download-Ordner liegt oder wenn die
+   Datei kein Programm der genannten Art ist. Fehlt ein Programm für einen
    Programmtyp, meldet die App, warum die Datei nicht geöffnet wurde und wo
    sich ein Programm festlegen lässt, und entfernt die Kopie wieder. Bei
    einer Endung mit Zeichen außerhalb von ASCII lässt sich kein Programm

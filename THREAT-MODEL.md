@@ -578,11 +578,21 @@ Risks we know about and accept, with the reason.
   again from the name on disk and reads the application set for it from the
   settings. The webview names only the copy to this command and has no
   permission to open paths, but it can change the stored settings; the backend
-  therefore judges the program as the opener will start it (a bare name is
-  resolved through the search path, a symlink is followed) and refuses it
-  when it is a shell, script interpreter, terminal, loader or launcher
-  (including versioned names), when it passes the copy on to the default
-  application, when it cannot be found, or when it lies in the app's own
+  therefore judges the program: a bare name is resolved through the search
+  path, a symlink is followed, and the file it leads to is judged as well as
+  the name that was set. The program is refused when it is a shell, script
+  interpreter, scheduler, terminal, loader or launcher (including versioned
+  names), when it passes the copy on to the default application (file
+  managers, macOS launcher apps), when it cannot be found, when it lies in the
+  app's own folders or the download folder, or when the file is not a plain
+  program: on Windows only `.exe` and `.com` files count, on macOS only
+  application bundles, on Linux only executable files without a `#!` line
+  (under WSL either kind). The opener is given the resolved path, not the
+  setting. The name check is a deny list and cannot be complete: a program
+  that is not listed and that runs, installs or forwards what it is given
+  (for example a plugin host or a custom wrapper binary) is accepted if the
+  user or the webview sets it; the list names programs by file name only, so
+  a copy of a listed program under another name passes the name check.
   folders. A class id as extension counts as a program type on Windows and
   WSL. An extension with characters outside ASCII
   counts as such a type on every system; under WSL the Windows list applies

@@ -101,16 +101,18 @@ pub(crate) fn instance_root() -> Option<PathBuf> {
         .clone()
 }
 
-/// The app's own folders (data directory and the cache folder with the edit
-/// copies): a program set for a file type may not lie in them, because
-/// whatever is written there by the app or through a download could be
-/// started from them.
-pub(crate) fn app_dirs() -> Vec<PathBuf> {
+/// Folders a program set for a file type may not lie in: the app's own
+/// folders (data directory and the cache folder with the edit copies) and
+/// the user's download folder. Whatever the app writes there, or a download
+/// puts there, could be started from them.
+pub(crate) fn refused_program_dirs() -> Vec<PathBuf> {
     let data = persistence_sqlite::default_db_path()
         .parent()
         .map(Path::to_path_buf);
     let cache = platform_cache_dir().map(|c| c.join("smart-ssh"));
-    data.into_iter().chain(cache).collect()
+    let downloads =
+        directories::UserDirs::new().and_then(|d| d.download_dir().map(Path::to_path_buf));
+    data.into_iter().chain(cache).chain(downloads).collect()
 }
 
 /// Issue #358: root of the "Copy file" clipboard staging area of this

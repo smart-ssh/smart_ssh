@@ -90,7 +90,7 @@ describe("useLocalEditSession", () => {
 
     expect(openEditCopy).not.toHaveBeenCalled();
     expect((error as Error).message).toContain("“.bat”");
-    expect((error as Error).message).toContain("Settings › Files");
+    expect((error as Error).message).toContain("Settings → Files");
     expect(closeEditSession).toHaveBeenCalledWith("session-1", "/tmp/edit/run.bat");
     expect(result.current.session).toBeNull();
   });
@@ -115,7 +115,7 @@ describe("useLocalEditSession", () => {
 
     expect(openEditCopy).not.toHaveBeenCalled();
     expect((error as Error).message).toContain("not opened with the system default");
-    expect((error as Error).message).not.toContain("Settings › Files");
+    expect((error as Error).message).not.toContain("Settings → Files");
     expect(closeEditSession).toHaveBeenCalledWith("session-1", "/tmp/edit/run.ſcr");
   });
 

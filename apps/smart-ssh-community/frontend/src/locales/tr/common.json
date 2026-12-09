@@ -711,8 +711,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "Bu adda bir dosya veya klasör zaten var",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Anahtar dosyası bu cihazda bulunamadı",
     "SSH_NO_COMMON_ALGORITHM": "Sunucuyla ortak bir SSH algoritması yok. SSH yazılımı çok eski veya çok kısıtlayıcı. Güncelleyin ya da modern algoritmaları etkinleştirin.",
-    "EDIT_COPY_PROGRAM_REFUSED": "Bu program bir dosya türü için kullanılamaz: bir kabuk, yorumlayıcı, terminal veya başlatıcıdır, uygulamanın kendi klasörlerinde bulunur ya da bulunamadı. Ayarlardan başka bir uygulama seçin.",
-    "EDIT_COPY_PROGRAM_TYPE": "Bu dosya türü program olarak çalışabilir, bu yüzden varsayılan uygulamayla açılmaz."
+    "EDIT_COPY_PROGRAM_REFUSED": "Bu program bir dosya türü için kullanılamaz: bir kabuk, yorumlayıcı, terminal veya başlatıcıdır, uygulamanın kendi klasörlerinde bulunur ya da bulunamadı. Ayarlar → Dosyalar bölümünde başka bir uygulama seçin.",
+    "EDIT_COPY_PROGRAM_TYPE": "Bu dosya türü program olarak çalışabilir, bu yüzden varsayılan uygulamayla açılmaz. Ayarlar → Dosyalar bölümünde bu tür için bir uygulama belirleyin."
   },
   "mcpServer": {
     "hint": "Harici MCP istemcileri bununla izin listesindeki sunucularda komut, dosya okuma/yazma ve not güncellemesi önerebilir — mevcut izin kurallarından bağımsız olarak her istek uygulamada her zaman onay gerektirir.",
@@ -799,7 +799,7 @@
     "copyFailed": "Panoya kopyalama başarısız: {{reason}}",
     "openedLocally": "“{{name}}” yerel olarak açıldı — değişiklikler yükleme için sunulacak",
     "openLocallyFailed": "“{{name}}” yerel olarak açılamadı: {{reason}}",
-    "programTypeNotOpened": "bu dosya türü program olarak çalışabilir, bu yüzden sistemin varsayılan uygulamasıyla açılmaz. Ayarlar › Dosyalar bölümünde “{{extension}}” için bir uygulama belirleyin.",
+    "programTypeNotOpened": "bu dosya türü program olarak çalışabilir, bu yüzden sistemin varsayılan uygulamasıyla açılmaz. Ayarlar → Dosyalar bölümünde “{{extension}}” için bir uygulama belirleyin.",
     "programTypeNotOpenedNoApp": "bu dosya türü program olarak çalışabilir, bu yüzden varsayılan uygulamayla açılmaz.",
     "editUploaded": "“{{name}}” değişikliği yüklendi",
     "uploadedFolder": "“{{name}}” klasörü yüklendi — {{count}} dosya",

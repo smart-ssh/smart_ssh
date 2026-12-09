@@ -99,7 +99,9 @@ const LINUX_PROGRAM_TYPES: &[&str] = &[
     "hta", "vbs", "vbe", "jse", "wsf", "wsh", "chm", "msp", "url", "reg",
     // Further extensions the shared MIME database maps to the types above:
     // desktop entries, Debian packages, Windows library and control-panel types.
-    "kdelnk", "udeb", "ddeb", "dll", "cpl", "drv", "ocx", "sys", "efi",
+    "kdelnk", "udeb", "ddeb", "dll", "cpl", "drv", "ocx", "sys", "efi", "lib",
+    // The Flatpak alias type.
+    "xdgapp",
 ];
 
 fn program_types(os: DesktopOs) -> &'static [&'static [&'static str]] {
@@ -176,7 +178,8 @@ pub fn configured_app_on(
 /// as the program for a file type they would turn an edit copy into a
 /// program run, or pass it on to the default application. Compared by file
 /// name without directory, case, a launcher suffix and a trailing version
-/// (`python3.12`, `php8.2`, `perl5.38.2`).
+/// (`python3.12`, `php8.2`, `perl5.38.2`); a name that only begins like a
+/// listed one (`phpstorm`) does not match.
 const LAUNCHER_PROGRAMS: &[&str] = &[
     // Shells.
     "sh",
@@ -277,6 +280,103 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "winrs",
     "schtasks",
     "at",
+    "batch",
+    "crontab",
+    "anacron",
+    "launchctl",
+    "systemd-run",
+    // Further shells, multiplexers and process wrappers.
+    "ion",
+    "oil",
+    "osh",
+    "ysh",
+    "rc",
+    "es",
+    "scsh",
+    "posh",
+    "sash",
+    "tmux",
+    "screen",
+    "dtach",
+    "abduco",
+    "nsenter",
+    "unshare",
+    "chroot",
+    "strace",
+    "ltrace",
+    "gdb",
+    "lldb",
+    "valgrind",
+    // Further interpreters and runtimes.
+    "pythonw",
+    "ipython",
+    "bpython",
+    "jupyter",
+    "tsx",
+    "ts-node",
+    "npx",
+    "bunx",
+    "raku",
+    "rakudo",
+    "guile",
+    "racket",
+    "sbcl",
+    "clisp",
+    "octave",
+    "gnuplot",
+    "elixir",
+    "escript",
+    "erl",
+    "bb",
+    "clj",
+    "clojure",
+    "dart",
+    "crystal",
+    "nim",
+    "r",
+    "jruby",
+    "jython",
+    "rhino",
+    "javaws",
+    "php-cgi",
+    "pwsh-preview",
+    "powershell-preview",
+    "wine-stable",
+    "wine-staging",
+    "wine-development",
+    "wine-preloader",
+    "wine64-preloader",
+    "busybox-static",
+    // Windows programs that run scripts, installers or other programs.
+    "mmc",
+    "hh",
+    "msxsl",
+    "odbcconf",
+    "presentationhost",
+    "ftp",
+    "netsh",
+    "sc",
+    "control",
+    "runas",
+    "wuauclt",
+    "xwizard",
+    "ieexec",
+    "msdt",
+    "scriptrunner",
+    "runscripthelper",
+    "pubprn",
+    "te",
+    "tracker",
+    "mavinject",
+    "diskshadow",
+    "esentutl",
+    "expand",
+    "extrac32",
+    "makecab",
+    "dnscmd",
+    "dfsvc",
+    "infdefaultinstall",
+    "syncappvpublishingserver",
     // Terminal emulators: they run what they are given.
     "terminal",
     "xterm",
@@ -333,31 +433,55 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "xdg-email",
     "shellexecute",
     "cygstart",
+    // File managers: they open the file with the default application.
+    "nautilus",
+    "nemo",
+    "dolphin",
+    "thunar",
+    "pcmanfm",
+    "pcmanfm-qt",
+    "caja",
+    "konqueror",
+    "krusader",
+    "doublecmd",
+    "spacefm",
+    "pantheon-files",
+    "files",
+    "finder",
+    "xplorer2",
+    "totalcmd",
+    "totalcmd64",
+    "q-dir",
+    "ranger",
+    "mc",
+    "nnn",
+    "lf",
+    "yazi",
+    // macOS launcher, automation and installer apps.
+    "automator",
+    "shortcuts",
+    "shortcuts events",
+    "script editor",
+    "system events",
+    "alfred",
+    "raycast",
+    "launchbar",
+    "quicksilver",
+    "keyboard maestro",
+    "keyboard maestro engine",
+    "bettertouchtool",
+    "hammerspoon",
+    "installer",
+    "archive utility",
+    "disk utility",
+    "dropzone",
 ];
 
-/// Name prefixes of launchers that come in versions or variants
-/// (`python3.12`, `iTerm2.app`, `ld-linux-x86-64.so.2`, `wine-stable`).
-const LAUNCHER_PREFIXES: &[&str] = &[
-    "python",
-    "pypy",
-    "iterm",
-    "perl",
-    "ruby",
-    "php",
-    "lua",
-    "ld-linux",
-    "ld.so",
-    "ld-musl",
-    "wine",
-    "powershell",
-    "pwsh",
-    "node",
-    "java",
-    "tclsh",
-    "kde-open",
-    "kioclient",
-    "busybox",
-];
+/// Name prefixes of dynamic loaders, whose names carry the architecture
+/// (`ld-linux-x86-64.so.2`, `ld-musl-aarch64.so.1`). Every other launcher is
+/// matched by its listed name only, so ordinary editors whose names begin
+/// like an interpreter (`phpstorm`, `rubymine`) stay usable.
+const LOADER_PREFIXES: &[&str] = &["ld-linux", "ld.so", "ld-musl"];
 
 /// Lower-case last path part of `path` without a launcher suffix.
 fn launcher_base_name(path: &str) -> String {
@@ -376,29 +500,32 @@ fn launcher_base_name(path: &str) -> String {
     name
 }
 
+/// Whether the file name in `path`, or an application bundle further up the
+/// path, is a listed launcher.
 fn is_launcher_name(path: &str) -> bool {
-    let name = launcher_base_name(path);
-    // `python3.12`, `lua5.4`, `tclsh-8.6`: the name without its version.
-    let unversioned = name
-        .trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '_'))
-        .to_string();
-    LAUNCHER_PROGRAMS.contains(&name.as_str())
-        || LAUNCHER_PROGRAMS.contains(&unversioned.as_str())
-        || LAUNCHER_PREFIXES.iter().any(|p| name.starts_with(p))
+    let listed = |name: &str| {
+        // `python3.12`, `lua5.4`, `tclsh-8.6`, `Alfred 5`: the listed name
+        // plus a version suffix.
+        let unversioned = name
+            .trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '_' | ' '));
+        LAUNCHER_PROGRAMS.contains(&name)
+            || LAUNCHER_PROGRAMS.contains(&unversioned)
+            || LOADER_PREFIXES.iter().any(|p| name.starts_with(p))
+    };
+    listed(&launcher_base_name(path))
         // An application bundle further up the path (`X.app/Contents/MacOS/x`).
         || path
             .split(['/', '\\'])
             .filter(|part| part.to_ascii_lowercase().ends_with(".app"))
-            .any(|part| {
-                let bundle = launcher_base_name(part);
-                LAUNCHER_PROGRAMS.contains(&bundle.as_str())
-                    || LAUNCHER_PREFIXES.iter().any(|p| bundle.starts_with(p))
-            })
+            .any(|part| listed(&launcher_base_name(part)))
 }
 
-/// The file the opener starts for `program`: a path as given, a bare name
-/// through the search path (and, on macOS, the application folders), as the
-/// opener does. `None` when nothing is found.
+/// The file `program` leads to: a path as given, a bare name through the
+/// search path. On Windows a bare name is tried with the `PATHEXT`
+/// extensions, on macOS also as an application in the application folders.
+/// This is this app's own lookup; the opener is given the result, not the
+/// raw setting, so it does not resolve the name again by rules of its own.
+/// `None` when nothing is found.
 fn resolve_program(program: &str) -> Option<std::path::PathBuf> {
     let dirs = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
@@ -442,26 +569,101 @@ fn resolve_program_in(
         .find_map(|candidate| std::fs::canonicalize(candidate).ok())
 }
 
-/// Whether `program` (a path or bare name set as the program for a file
-/// type) may not be used as one: it is a shell, script interpreter,
-/// terminal, loader or a program that hands the file to the default
-/// application, it cannot be found, or it lies in one of `app_dirs` (the
-/// app's own folders, where a program could be planted). The program is
-/// resolved as the opener will start it and the file it leads to is judged
-/// as well as the name that was set.
-pub fn is_refused_program(program: &str, app_dirs: &[&Path]) -> bool {
+/// Whether the file `real` (resolved, existing) is the kind of program that
+/// may be set for a file type on `os`: on Windows an `.exe` or `.com` file
+/// (no batch file, script or shortcut), on macOS an application bundle
+/// (`.app`), on Linux an executable file that is not a script (no `#!`
+/// line). Under WSL a program of either kind.
+fn is_program_file(os: DesktopOs, real: &Path) -> bool {
+    match os {
+        DesktopOs::Windows => is_windows_program(real),
+        DesktopOs::MacOs => is_app_bundle(real),
+        DesktopOs::Linux => is_native_executable(real),
+        DesktopOs::Wsl => is_native_executable(real) || is_windows_program(real),
+    }
+}
+
+fn is_windows_program(real: &Path) -> bool {
+    real.is_file()
+        && real
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "exe" | "com"))
+}
+
+fn is_app_bundle(real: &Path) -> bool {
+    real.is_dir()
+        && real
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+}
+
+fn is_native_executable(real: &Path) -> bool {
+    use std::io::Read;
+    let Ok(meta) = std::fs::metadata(real) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o111 == 0 {
+            return false;
+        }
+    }
+    let mut head = [0u8; 2];
+    meta.is_file()
+        && std::fs::File::open(real)
+            .and_then(|mut f| f.read_exact(&mut head))
+            .is_ok()
+        && head != *b"#!"
+}
+
+/// Value the opener is given for a program the user set for a file type, or
+/// `None` when `program` (a path or bare name) may not be used as one. It is
+/// refused when it is a shell, script interpreter, terminal, loader,
+/// scheduler or a program that hands the file to the default application
+/// (file managers, launcher apps); when it cannot be found; when the file it
+/// leads to is not a program of the kind [`is_program_file`] describes; or
+/// when it lies in one of `refused_dirs` (the app's own folders and the
+/// download folder, where a program could be planted).
+///
+/// The name that was set and the file it resolves to are both judged, and the
+/// resolved path is what the caller must pass on: the opener would otherwise
+/// resolve the raw setting by its own rules on Windows and macOS. This is a
+/// deny list and cannot be complete: a program that is not listed and runs
+/// what it is given is not caught (see THREAT-MODEL.md).
+pub fn accepted_program(program: &str, refused_dirs: &[&Path]) -> Option<String> {
+    accepted_program_on(DesktopOs::current(), program, refused_dirs)
+}
+
+/// [`accepted_program`] for `os`.
+fn accepted_program_on(os: DesktopOs, program: &str, refused_dirs: &[&Path]) -> Option<String> {
     let program = program.trim();
     if is_launcher_name(program) {
-        return true;
+        return None;
     }
-    let Some(real) = resolve_program(program) else {
-        return true;
-    };
-    is_launcher_name(&real.to_string_lossy())
-        || app_dirs.iter().any(|dir| {
+    let real = resolve_program(program)?;
+    if is_launcher_name(&real.to_string_lossy())
+        || !is_program_file(os, &real)
+        || refused_dirs.iter().any(|dir| {
             let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
             real.starts_with(dir)
         })
+    {
+        return None;
+    }
+    Some(without_verbatim_prefix(&real))
+}
+
+/// `path` as a string without the `\\?\` prefix `canonicalize` adds on
+/// Windows, which the shell does not take for a program.
+fn without_verbatim_prefix(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC\\") => rest.to_string(),
+        _ => text.into_owned(),
+    }
 }
 
 /// [`configured_app_on`] for the system this build runs on.

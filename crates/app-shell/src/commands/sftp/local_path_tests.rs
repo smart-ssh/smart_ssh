@@ -942,6 +942,54 @@ async fn in_app_edit_copy_refuses_other_paths_and_sizes() {
 // derives the type again from the name on disk and takes the program from
 // the settings, never from the webview.
 
+/// A program the check accepts on this system: an application bundle on
+/// macOS, an `.exe` on Windows, an executable file elsewhere.
+fn fake_editor_program(dir: &std::path::Path) -> String {
+    let editor = if cfg!(target_os = "macos") {
+        let bundle = dir.join("editor.app");
+        std::fs::create_dir(&bundle).unwrap();
+        bundle
+    } else {
+        let file = dir.join(if cfg!(windows) {
+            "editor.exe"
+        } else {
+            "editor"
+        });
+        std::fs::write(&file, b"MZ\x90\x00").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        file
+    };
+    editor.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn open_edit_copy_refuses_a_program_in_a_refused_folder_such_as_the_downloads() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let conf = dir.join("nginx.conf");
+    std::fs::write(&conf, "x").unwrap();
+    let downloads = tempfile::tempdir().unwrap();
+    let editor = fake_editor_program(downloads.path());
+    let open = |dirs: &[std::path::PathBuf]| {
+        edit_copy_to_open(
+            &s.sessions,
+            s.edit_root(),
+            s.session_id,
+            conf.to_str().unwrap(),
+            &serde_json::json!({ ".conf": editor }),
+            dirs,
+        )
+    };
+    assert!(open(&[]).is_ok());
+    let err = open(&[downloads.path().to_path_buf()]).unwrap_err();
+    assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_REFUSED"));
+}
+
 #[tokio::test]
 async fn open_edit_copy_refuses_program_types_without_a_set_program() {
     let s = setup().await;
@@ -952,9 +1000,7 @@ async fn open_edit_copy_refuses_program_types_without_a_set_program() {
     let program = dir.join("run.jar");
     std::fs::write(&program, "x").unwrap();
     let editor_dir = tempfile::tempdir().unwrap();
-    let editor = editor_dir.path().join("editor");
-    std::fs::write(&editor, "x").unwrap();
-    let editor = editor.to_str().unwrap().to_string();
+    let editor = fake_editor_program(editor_dir.path());
     let open = |path: &std::path::Path, apps: serde_json::Value| {
         edit_copy_to_open(
             &s.sessions,
@@ -970,24 +1016,25 @@ async fn open_edit_copy_refuses_program_types_without_a_set_program() {
         open(&conf, none.clone()).unwrap(),
         (conf.canonicalize().unwrap(), None)
     );
+    // The opener is given the resolved path, not the setting as typed.
+    let resolved = std::fs::canonicalize(&editor).unwrap();
     assert_eq!(
         open(&conf, serde_json::json!({".conf": editor}))
             .unwrap()
             .1
-            .as_deref(),
-        Some(editor.as_str())
+            .map(|p| p.trim_start_matches(r"\\?\").to_string()),
+        Some(
+            resolved
+                .to_string_lossy()
+                .trim_start_matches(r"\\?\")
+                .to_string()
+        )
     );
     let err = open(&program, none.clone()).unwrap_err();
     assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_TYPE"), "{err:?}");
     assert!(open(&program, serde_json::json!({".jar": "  "})).is_err());
     assert!(open(&program, serde_json::json!({".conf": editor})).is_err());
-    assert_eq!(
-        open(&program, serde_json::json!({"JAR": editor}))
-            .unwrap()
-            .1
-            .as_deref(),
-        Some(editor.as_str())
-    );
+    assert!(open(&program, serde_json::json!({"JAR": editor})).is_ok());
     // A link inside the edit dir is judged by the file it leads to.
     #[cfg(unix)]
     {
@@ -1006,9 +1053,7 @@ async fn open_edit_copy_refuses_a_shell_or_interpreter_as_the_program() {
     std::fs::write(&conf, "x").unwrap();
     // A program inside the app's own folders and one that cannot be found.
     let app_dir = tempfile::tempdir().unwrap();
-    let planted = app_dir.path().join("editor");
-    std::fs::write(&planted, "x").unwrap();
-    let planted = planted.to_string_lossy().into_owned();
+    let planted = fake_editor_program(app_dir.path());
     let missing = app_dir
         .path()
         .join("missing")

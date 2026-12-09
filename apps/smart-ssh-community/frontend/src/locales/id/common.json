@@ -709,8 +709,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "File atau folder dengan nama ini sudah ada",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Berkas kunci tidak ditemukan di perangkat ini",
     "SSH_NO_COMMON_ALGORITHM": "Tidak ada algoritma SSH yang sama dengan server. Perangkat lunak SSH-nya terlalu lama atau terlalu ketat. Perbarui atau aktifkan algoritma modern.",
-    "EDIT_COPY_PROGRAM_REFUSED": "Program ini tidak dapat dipakai untuk jenis berkas: ini adalah shell, interpreter, terminal, atau peluncur, berada di folder milik aplikasi, atau tidak ditemukan. Pilih aplikasi lain di pengaturan.",
-    "EDIT_COPY_PROGRAM_TYPE": "Jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan."
+    "EDIT_COPY_PROGRAM_REFUSED": "Program ini tidak dapat dipakai untuk jenis berkas: ini adalah shell, interpreter, terminal, atau peluncur, berada di folder milik aplikasi, atau tidak ditemukan. Pilih aplikasi lain di Pengaturan → Berkas.",
+    "EDIT_COPY_PROGRAM_TYPE": "Jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan. Atur aplikasi untuk jenis ini di Pengaturan → Berkas."
   },
   "mcpServer": {
     "hint": "Klien MCP eksternal dapat menggunakan ini untuk mengusulkan perintah, pembacaan/penulisan berkas, dan pembaruan catatan pada server yang masuk daftar izin — setiap permintaan selalu memerlukan konfirmasi di aplikasi, terlepas dari aturan izin yang ada.",
@@ -792,7 +792,7 @@
     "copyFailed": "Gagal menyalin ke papan klip: {{reason}}",
     "openedLocally": "“{{name}}” dibuka secara lokal — perubahan akan ditawarkan untuk diunggah",
     "openLocallyFailed": "“{{name}}” tidak dapat dibuka secara lokal: {{reason}}",
-    "programTypeNotOpened": "jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan sistem. Atur aplikasi untuk “{{extension}}” di Pengaturan › Berkas.",
+    "programTypeNotOpened": "jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan sistem. Atur aplikasi untuk “{{extension}}” di Pengaturan → Berkas.",
     "programTypeNotOpenedNoApp": "jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan.",
     "editUploaded": "Perubahan pada “{{name}}” diunggah",
     "uploadedFolder": "Folder “{{name}}” diunggah — {{count}} berkas",

@@ -711,8 +711,8 @@
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navnet finnes allerede",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøkkelfilen ble ikke funnet på denne enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer.",
-    "EDIT_COPY_PROGRAM_REFUSED": "Dette programmet kan ikke brukes for en filtype: det er et skall, en tolk, en terminal eller en starter, ligger i appens egne mapper eller ble ikke funnet. Velg et annet program i innstillingene.",
-    "EDIT_COPY_PROGRAM_TYPE": "Denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet."
+    "EDIT_COPY_PROGRAM_REFUSED": "Dette programmet kan ikke brukes for en filtype: det er et skall, en tolk, en terminal eller en starter, ligger i appens egne mapper eller ble ikke funnet. Velg et annet program under Innstillinger → Filer.",
+    "EDIT_COPY_PROGRAM_TYPE": "Denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet. Velg et program for denne filtypen under Innstillinger → Filer."
   },
   "mcpServer": {
     "hint": "Eksterne MCP-klienter kan bruke dette til å foreslå kommandoer, fillesing/-skriving og notatoppdateringer på tillatte servere – hver forespørsel krever alltid bekreftelse i appen, uavhengig av eksisterende tillat-regler.",
@@ -799,7 +799,7 @@
     "copyFailed": "Kopiering til utklippstavlen mislyktes: {{reason}}",
     "openedLocally": "“{{name}}” åpnet lokalt – endringer tilbys for opplasting",
     "openLocallyFailed": "“{{name}}” kunne ikke åpnes lokalt: {{reason}}",
-    "programTypeNotOpened": "denne filtypen kan kjøre som et program og åpnes derfor ikke med systemets standardprogram. Velg et program for «{{extension}}» under Innstillinger › Filer.",
+    "programTypeNotOpened": "denne filtypen kan kjøre som et program og åpnes derfor ikke med systemets standardprogram. Velg et program for «{{extension}}» under Innstillinger → Filer.",
     "programTypeNotOpenedNoApp": "denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet.",
     "editUploaded": "Endringen i “{{name}}” lastet opp",
     "uploadedFolder": "Mappen “{{name}}” lastet opp – {{count}} filer",
