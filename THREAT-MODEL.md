@@ -88,15 +88,20 @@ the proposed command or path text as is**, without redaction
   authenticate, its buffer is zeroed afterwards
   ([Spec 0076](docs/specs/0076-identity-file-auth.md),
   [`crates/app-logic/src/key_files.rs`](crates/app-logic/src/key_files.rs)).
-- **A stored sudo password**: three callers use it, each only for a
-  command of a form fixed in advance and never when the login user is root.
-  The AI command path feeds it to a command that is exactly one simple
+- **A stored sudo password**: four callers use it, each only for a
+  command of a form fixed in advance. The AI command path feeds it to a
+  command that is exactly one simple
   `sudo` call, judged by the filter parser with POSIX rules (no chain, pipe,
   substitution, redirection or further command; not `doas`; no own `-S`,
-  `-A`, `-p` or `-n`). The elevated `sftp-server` start (Spec 0067) and the
-  file-write sudo fallback (Spec 0020) build their command themselves and
-  feed it in the forms described below; the recursive delete, chmod and
-  chown of the file browser (Spec 0054, part 3) use the single-prompt form.
+  `-A`, `-p` or `-n`), and never when the login user is root. The elevated
+  `sftp-server` start (Spec 0067) builds its command itself and feeds it in
+  the forms described below; the recursive delete, chmod and chown of the
+  file browser (Spec 0054, part 3) use the single-prompt form. The
+  file-write sudo fallback (Spec 0020) is different: it runs
+  `sudo -S cp` / `sudo -S install` and writes the password to its stdin
+  before the command starts, with no prompt marker, and only after the
+  user confirmed it in the dialog (Spec 0020 §4.3). It is not covered by
+  the prompt-only guarantees below and has no root exception.
   The AI path's command is rewritten so that `sudo -v` first checks the credentials with a
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
@@ -116,8 +121,8 @@ the proposed command or path text as is**, without redaction
   confirmation. Hosts whose PAM module asks with its own prompt, that print
   to stdout before the prompt, or whose sudo does not keep the credentials
   between the two calls do not get the password and the command fails. The
-  interactive terminal never gets the password. The browser callers are not chat commands and are bound to the
-  elevated channel's target user. The
+  interactive terminal never gets the password. The two file-browser callers (recursive command, file-write fallback)
+  are not chat commands and are bound to the elevated channel's target user. The
   command text that reaches the result, log and AI context contains the
   rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
