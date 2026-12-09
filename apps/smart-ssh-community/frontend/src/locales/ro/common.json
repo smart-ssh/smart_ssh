@@ -805,6 +805,7 @@
     "openedLocally": "„{{name}}” deschis local — modificările vor fi oferite spre încărcare",
     "openLocallyFailed": "„{{name}}” nu a putut fi deschis local: {{reason}}",
     "programTypeNotOpened": "acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită. Setați o aplicație pentru „{{extension}}” în Setări › Fișiere.",
+    "programTypeNotOpenedNoApp": "acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită.",
     "editUploaded": "Modificarea „{{name}}” a fost încărcată",
     "uploadedFolder": "Folderul „{{name}}” încărcat — fișiere: {{count}}",
     "uploadFolderFailed": "Încărcarea folderului „{{name}}” a eșuat: {{reason}}",

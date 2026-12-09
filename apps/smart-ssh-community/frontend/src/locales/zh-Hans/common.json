@@ -791,6 +791,7 @@
     "openedLocally": "“{{name}}”已在本地打开——更改后将提示上传",
     "openLocallyFailed": "无法在本地打开“{{name}}”：{{reason}}",
     "programTypeNotOpened": "此类文件可能作为程序运行，因此不会用系统默认应用打开。请在 设置 › 文件 中为“{{extension}}”指定应用。",
+    "programTypeNotOpenedNoApp": "此文件类型可能作为程序运行，因此不会用系统默认应用打开。",
     "editUploaded": "对“{{name}}”的更改已上传",
     "uploadedFolder": "文件夹“{{name}}”已上传——{{count}} 个文件",
     "uploadFolderFailed": "上传文件夹“{{name}}”失败：{{reason}}",

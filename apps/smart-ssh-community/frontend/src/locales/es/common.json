@@ -805,6 +805,7 @@
     "openedLocally": "“{{name}}” abierto localmente: se ofrecerá subir los cambios",
     "openLocallyFailed": "No se pudo abrir “{{name}}” localmente: {{reason}}",
     "programTypeNotOpened": "este tipo de archivo puede ejecutarse como programa y no se abre con la aplicación predeterminada. Asigne una aplicación para “{{extension}}” en Ajustes › Archivos.",
+    "programTypeNotOpenedNoApp": "este tipo de archivo puede ejecutarse como programa, por lo que no se abre con la aplicación predeterminada.",
     "editUploaded": "Cambio en “{{name}}” subido",
     "uploadedFolder": "Carpeta “{{name}}” subida: {{count}} archivos",
     "uploadFolderFailed": "Error al subir la carpeta “{{name}}”: {{reason}}",

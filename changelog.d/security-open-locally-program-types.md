@@ -14,3 +14,4 @@
   as does any file extension with characters outside ASCII.
 - "Open locally" takes the application for a file type from the saved
   settings only.
+- More file types (for example terminal sessions, certificates and Office query files) only open locally with an application set for them, and a shell or script interpreter can no longer be set as that application.

@@ -798,6 +798,7 @@
     "openedLocally": "“{{name}}” åbnet lokalt – ændringer tilbydes uploadet",
     "openLocallyFailed": "“{{name}}” kunne ikke åbnes lokalt: {{reason}}",
     "programTypeNotOpened": "denne filtype kan køre som et program og åbnes derfor ikke med systemets standardprogram. Vælg et program til “{{extension}}” under Indstillinger › Filer.",
+    "programTypeNotOpenedNoApp": "denne filtype kan køre som et program og åbnes derfor ikke med standardprogrammet.",
     "editUploaded": "Ændring af “{{name}}” uploadet",
     "uploadedFolder": "Mappen “{{name}}” uploadet – {{count}} filer",
     "uploadFolderFailed": "Upload af mappen “{{name}}” mislykkedes: {{reason}}",

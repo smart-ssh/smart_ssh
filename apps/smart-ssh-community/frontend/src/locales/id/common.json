@@ -791,6 +791,7 @@
     "openedLocally": "“{{name}}” dibuka secara lokal — perubahan akan ditawarkan untuk diunggah",
     "openLocallyFailed": "“{{name}}” tidak dapat dibuka secara lokal: {{reason}}",
     "programTypeNotOpened": "jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan sistem. Atur aplikasi untuk “{{extension}}” di Pengaturan › Berkas.",
+    "programTypeNotOpenedNoApp": "jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan.",
     "editUploaded": "Perubahan pada “{{name}}” diunggah",
     "uploadedFolder": "Folder “{{name}}” diunggah — {{count}} berkas",
     "uploadFolderFailed": "Gagal mengunggah folder “{{name}}”: {{reason}}",

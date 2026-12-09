@@ -31,10 +31,25 @@ impl DesktopOs {
     }
 }
 
-/// WSL sets `WSL_DISTRO_NAME` and registers the Windows interop handler.
+/// WSL sets `WSL_DISTRO_NAME` and registers the Windows interop handler
+/// (`WSLInterop`, or `WSLInterop-late` on newer WSL2); its kernel release
+/// names Microsoft.
 fn running_in_wsl() -> bool {
     std::env::var_os("WSL_DISTRO_NAME").is_some()
-        || Path::new("/proc/sys/fs/binfmt_misc/WSLInterop").exists()
+        || is_wsl_host(
+            |name| Path::new("/proc/sys/fs/binfmt_misc").join(name).exists(),
+            std::fs::read_to_string("/proc/sys/kernel/osrelease")
+                .ok()
+                .as_deref(),
+        )
+}
+
+/// WSL test on the host's facts: whether a binfmt_misc entry exists and the
+/// kernel release string.
+fn is_wsl_host(binfmt_entry_exists: impl Fn(&str) -> bool, osrelease: Option<&str>) -> bool {
+    binfmt_entry_exists("WSLInterop")
+        || binfmt_entry_exists("WSLInterop-late")
+        || osrelease.is_some_and(|r| r.to_ascii_lowercase().contains("microsoft"))
 }
 
 /// Extensions the Windows shell runs, installs or follows when opened.
@@ -55,6 +70,7 @@ const WINDOWS_PROGRAM_TYPES: &[&str] = &[
     "mdb", "mdz", "mam", "maq", "mar", "mat", "maf",
     "inf", "diagcfg", "diagpkg", "xnk", "mad", "mag", "mas", "mau", "mav", "maw", "mdt",
     "mdw", "vsmacros", "ops", "prf", "grp", "hpj", "cnt", "chi", "u3p", "rgs",
+    "iqy", "slk", "dqy", "oqy", "rqy", "one", "ica",
 ];
 
 /// Extensions macOS runs, installs or follows when opened with the default
@@ -67,6 +83,8 @@ const MACOS_PROGRAM_TYPES: &[&str] = &[
     "newsloc", "pyc", "pyo", "ipa", "img", "iso", "cdr", "sparseimage", "smi",
     "configprofile", "provisionprofile", "cer", "crt", "der", "p12", "pfx", "keychain",
     "url", "wflow", "webarchive", "safariextz", "crx", "definition", "osax", "saver",
+    "term", "dylib", "pem", "p7b", "p7c", "cert", "toast", "dmgpart", "rdp", "webbookmark",
+    "networkconnect", "caction", "atloc", "xip",
 ];
 
 /// Extensions Linux desktops run, install or follow when opened with the
@@ -149,6 +167,68 @@ pub fn configured_app_on(
         let program = program.as_str()?.trim();
         (stored == key && !program.is_empty()).then(|| program.to_string())
     })
+}
+
+/// Programs that interpret or launch whatever they are given: set as the
+/// program for a file type they would turn an edit copy into a program run.
+/// Compared by file name without directory, case and a launcher suffix.
+const LAUNCHER_PROGRAMS: &[&str] = &[
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "ksh",
+    "csh",
+    "tcsh",
+    "fish",
+    "busybox",
+    "env",
+    "perl",
+    "ruby",
+    "node",
+    "nodejs",
+    "osascript",
+    "terminal",
+    "cmd",
+    "powershell",
+    "powershell_ise",
+    "pwsh",
+    "wscript",
+    "cscript",
+    "mshta",
+    "rundll32",
+    "regsvr32",
+];
+
+/// Name prefixes of launchers that come in versions (`python3.12`,
+/// `iTerm2.app`, `perl5.38`).
+const LAUNCHER_PREFIXES: &[&str] = &["python", "iterm", "perl", "ruby"];
+
+fn is_launcher_name(path: &str) -> bool {
+    let base = path
+        .rsplit(['/', '\\'])
+        .find(|p| !p.trim().is_empty())
+        .unwrap_or("");
+    // Windows drops trailing dots and spaces from names.
+    let mut name = base.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+    for suffix in [".exe", ".com", ".bat", ".cmd", ".app"] {
+        if let Some(stem) = name.strip_suffix(suffix) {
+            name = stem.trim_end_matches(['.', ' ']).to_string();
+            break;
+        }
+    }
+    LAUNCHER_PROGRAMS.contains(&name.as_str())
+        || LAUNCHER_PREFIXES.iter().any(|p| name.starts_with(p))
+}
+
+/// Whether `program` (a path or bare name set as the program for a file
+/// type) is a shell, script interpreter or launcher. A symlink is judged by
+/// its name and by the file it leads to; fail closed.
+pub fn is_launcher_program(program: &str) -> bool {
+    let program = program.trim();
+    is_launcher_name(program)
+        || std::fs::canonicalize(program)
+            .is_ok_and(|real| is_launcher_name(&real.to_string_lossy()))
 }
 
 /// [`configured_app_on`] for the system this build runs on.

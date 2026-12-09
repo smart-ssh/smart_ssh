@@ -798,6 +798,7 @@
     "openedLocally": "„{{name}}“ lokal geöffnet — Änderungen werden zum Hochladen angeboten",
     "openLocallyFailed": "„{{name}}“ konnte nicht lokal geöffnet werden: {{reason}}",
     "programTypeNotOpened": "dieser Dateityp kann als Programm laufen und wird nicht mit dem Standardprogramm geöffnet. Lege unter Einstellungen › Dateien ein Programm für „{{extension}}“ fest.",
+    "programTypeNotOpenedNoApp": "dieser Dateityp kann als Programm laufen und wird nicht mit dem Standardprogramm geöffnet.",
     "editUploaded": "Änderung an „{{name}}“ hochgeladen",
     "uploadedFolder": "Ordner „{{name}}“ hochgeladen — {{count}} Dateien",
     "uploadFolderFailed": "Ordner „{{name}}“ konnte nicht hochgeladen werden: {{reason}}",

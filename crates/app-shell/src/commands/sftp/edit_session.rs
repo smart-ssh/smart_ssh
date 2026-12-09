@@ -353,10 +353,14 @@ pub async fn write_edit_copy_text(
 /// Spec 0054, part 4: opens this session's edit copy at `local_path` with
 /// the program the user set for its type in the settings (read here from
 /// the settings store) or, without one, the system's default application.
-/// The webview only says which copy; it names no program. The type is
-/// derived again here from the name on disk: a type the desktop would run,
-/// install or follow never goes to the default application. The webview
-/// itself has no permission to open paths.
+/// The webview names only the copy as an argument of this command; the
+/// program comes from the stored `fileTypeDefaultApps` setting. The webview
+/// can still change that setting (`set_ui_preference`), so the program is
+/// checked here too: a shell, script interpreter or launcher is refused.
+/// Any other program the user (or the webview) set for a type is used as
+/// is. The type is derived again from the name on disk: a type the desktop
+/// would run, install or follow never goes to the default application. The
+/// webview itself has no permission to open paths.
 #[tauri::command]
 pub async fn open_edit_copy(
     app: AppHandle,
@@ -402,6 +406,15 @@ pub(super) fn edit_copy_to_open(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let open_with = app_logic::local_open::configured_app(apps, &name);
+    if open_with
+        .as_deref()
+        .is_some_and(app_logic::local_open::is_launcher_program)
+    {
+        return Err(CommandError::with_code(
+            "a shell, script interpreter or launcher cannot be the program for a file type",
+            "EDIT_COPY_PROGRAM_REFUSED",
+        ));
+    }
     if open_with.is_none() {
         if let Some(extension) = app_logic::local_open::program_type(&name) {
             return Err(CommandError::with_code(

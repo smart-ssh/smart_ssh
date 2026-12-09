@@ -798,6 +798,7 @@
     "openedLocally": "“{{name}}” avattu paikallisesti – muutokset tarjotaan lähetettäviksi",
     "openLocallyFailed": "Kohdetta “{{name}}” ei voitu avata paikallisesti: {{reason}}",
     "programTypeNotOpened": "tämä tiedostotyyppi voi käynnistyä ohjelmana, joten sitä ei avata järjestelmän oletussovelluksella. Määritä sovellus tyypille ”{{extension}}” kohdassa Asetukset › Tiedostot.",
+    "programTypeNotOpenedNoApp": "tämä tiedostotyyppi voi suorittaa ohjelmana, joten sitä ei avata oletussovelluksella.",
     "editUploaded": "Kohteen “{{name}}” muutos lähetetty",
     "uploadedFolder": "Kansio “{{name}}” lähetetty – {{count}} tiedostoa",
     "uploadFolderFailed": "Kansion “{{name}}” lähetys epäonnistui: {{reason}}",

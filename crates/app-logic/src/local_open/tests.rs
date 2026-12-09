@@ -280,3 +280,96 @@ fn mark_as_downloaded_is_a_no_op_elsewhere() {
     mark_as_downloaded(&file).unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), b"x");
 }
+
+#[test]
+fn newly_listed_types_are_program_types_on_their_system() {
+    for name in [
+        "x.term", "a.dylib", "k.pem", "b.p7b", "b.p7c", "c.cert", "d.toast",
+    ] {
+        assert!(program_type_on(DesktopOs::MacOs, name).is_some(), "{name}");
+    }
+    for name in [
+        "i.dmgpart",
+        "r.rdp",
+        "w.webbookmark",
+        "n.networkConnect",
+        "c.caction",
+    ] {
+        assert!(program_type_on(DesktopOs::MacOs, name).is_some(), "{name}");
+    }
+    for name in ["l.atloc", "z.xip"] {
+        assert!(program_type_on(DesktopOs::MacOs, name).is_some(), "{name}");
+    }
+    for name in [
+        "q.iqy", "s.slk", "d.dqy", "o.oqy", "r.rqy", "n.one", "c.ica",
+    ] {
+        for os in [DesktopOs::Windows, DesktopOs::Wsl] {
+            assert!(program_type_on(os, name).is_some(), "{os:?} {name}");
+        }
+    }
+    assert_eq!(program_type_on(DesktopOs::Linux, "n.one"), None);
+}
+
+#[test]
+fn wsl_is_detected_by_either_interop_entry_or_the_kernel_release() {
+    assert!(is_wsl_host(|n| n == "WSLInterop", None));
+    assert!(is_wsl_host(|n| n == "WSLInterop-late", None));
+    assert!(is_wsl_host(
+        |_| false,
+        Some("5.15.153.1-Microsoft-standard-WSL2\n")
+    ));
+    assert!(is_wsl_host(|_| false, Some("4.4.0-19041-microsoft")));
+    assert!(!is_wsl_host(|_| false, Some("6.8.0-generic")));
+    assert!(!is_wsl_host(|_| false, None));
+}
+
+#[test]
+fn shells_interpreters_and_launchers_are_refused_as_a_program() {
+    for program in [
+        "/bin/sh",
+        "/usr/bin/bash",
+        "zsh",
+        "/bin/dash",
+        "/usr/bin/python3.12",
+        "python",
+        "/usr/bin/perl",
+        "ruby",
+        "/usr/local/bin/node",
+        "osascript",
+        "/Applications/Utilities/Terminal.app",
+        "/Applications/Utilities/Terminal.app/",
+        "/Applications/iTerm.app",
+        "C:\\Windows\\System32\\cmd.exe",
+        "CMD.EXE",
+        "cmd.exe ",
+        "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+        "pwsh.exe",
+        "wscript.exe",
+        "cscript",
+        "C:\\Windows\\System32\\mshta.exe",
+        "rundll32.exe",
+        "regsvr32",
+    ] {
+        assert!(is_launcher_program(program), "{program}");
+    }
+    for program in [
+        "/usr/bin/editor",
+        "C:/Tools/notepad++.exe",
+        "/Applications/TextEdit.app",
+        "code",
+    ] {
+        assert!(!is_launcher_program(program), "{program}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_to_a_shell_is_refused_as_a_program() {
+    let Ok(shell) = std::fs::canonicalize("/bin/sh") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("my-editor");
+    std::os::unix::fs::symlink(shell, &link).unwrap();
+    assert!(is_launcher_program(link.to_str().unwrap()));
+}

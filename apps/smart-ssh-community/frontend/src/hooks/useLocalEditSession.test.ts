@@ -95,6 +95,30 @@ describe("useLocalEditSession", () => {
     expect(result.current.session).toBeNull();
   });
 
+  // No program can be set for an extension outside ASCII (the backend folds
+  // ASCII only), so the refusal carries no "set a program" hint.
+  it("refuses a non-ASCII program type without the set-a-program hint", async () => {
+    vi.mocked(sftpOpenForEditing).mockResolvedValue({
+      localPath: "/tmp/edit/run.ſcr",
+      remoteModified: null,
+      programType: ".ſcr",
+    });
+    vi.mocked(loadFileTypeApps).mockResolvedValue({ ".ſcr": "C:/Tools/editor.exe" });
+
+    const { result } = renderHook(() => useLocalEditSession("session-1"));
+    let error: unknown = null;
+    await act(async () => {
+      await result.current
+        .startEditing({ ...entry, name: "run.ſcr", path: "/srv/run.ſcr" })
+        .catch((err) => (error = err));
+    });
+
+    expect(openEditCopy).not.toHaveBeenCalled();
+    expect((error as Error).message).toContain("not opened with the system default");
+    expect((error as Error).message).not.toContain("Settings › Files");
+    expect(closeEditSession).toHaveBeenCalledWith("session-1", "/tmp/edit/run.ſcr");
+  });
+
   // The setting is looked up under the extension the backend reported, so a
   // trailing dot in the name does not hide the application set for ".bat".
   it("opens a program type with the application set for it", async () => {

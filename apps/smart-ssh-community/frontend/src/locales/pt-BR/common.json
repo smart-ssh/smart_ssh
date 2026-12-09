@@ -805,6 +805,7 @@
     "openedLocally": "“{{name}}” aberto localmente — as alterações serão oferecidas para envio",
     "openLocallyFailed": "Não foi possível abrir “{{name}}” localmente: {{reason}}",
     "programTypeNotOpened": "este tipo de arquivo pode ser executado como programa e não é aberto com o aplicativo padrão. Defina um aplicativo para “{{extension}}” em Configurações › Arquivos.",
+    "programTypeNotOpenedNoApp": "este tipo de arquivo pode ser executado como programa, por isso não é aberto com o aplicativo padrão.",
     "editUploaded": "Alteração em “{{name}}” enviada",
     "uploadedFolder": "Pasta “{{name}}” enviada — {{count}} arquivos",
     "uploadFolderFailed": "Falha ao enviar a pasta “{{name}}”: {{reason}}",

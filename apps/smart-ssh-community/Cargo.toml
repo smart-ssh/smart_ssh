@@ -26,8 +26,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 app-shell = { workspace = true }
 tauri = { workspace = true }
-# Issue #1607: `generate_context!` expands to `serde_json::json!` once
-# `tauri.conf.json` has a `plugins` section.
+# `generate_context!` expands to `serde_json::json!` (Issue #1607).
 serde_json = { workspace = true }
 # `tauri-build`'s ACL-/Capability-Auflösung (in `build.rs`, läuft für dieses
 # Binary-Crate) scannt nur die eigenen, direkten Abhängigkeiten dieser

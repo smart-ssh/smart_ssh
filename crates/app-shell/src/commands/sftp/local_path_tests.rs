@@ -993,6 +993,31 @@ async fn open_edit_copy_refuses_program_types_without_a_set_program() {
 }
 
 #[tokio::test]
+async fn open_edit_copy_refuses_a_shell_or_interpreter_as_the_program() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let conf = dir.join("nginx.conf");
+    std::fs::write(&conf, "x").unwrap();
+    for program in [
+        "/bin/sh",
+        "cmd.exe",
+        "osascript",
+        "C:\\Windows\\System32\\cmd.exe",
+    ] {
+        let err = edit_copy_to_open(
+            &s.sessions,
+            s.edit_root(),
+            s.session_id,
+            conf.to_str().unwrap(),
+            &serde_json::json!({ ".conf": program }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_REFUSED"), "{program}");
+    }
+}
+
+#[tokio::test]
 async fn open_edit_copy_refuses_paths_outside_the_edit_dir() {
     let s = setup().await;
     let outside_dir = tempfile::tempdir().unwrap();

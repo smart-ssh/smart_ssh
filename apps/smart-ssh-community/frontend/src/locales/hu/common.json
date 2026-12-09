@@ -798,6 +798,7 @@
     "openedLocally": "A(z) „{{name}}” helyben megnyitva – a módosítások feltöltésre lesznek felkínálva",
     "openLocallyFailed": "A(z) „{{name}}” nem nyitható meg helyben: {{reason}}",
     "programTypeNotOpened": "ez a fájltípus programként futhat, ezért nem a rendszer alapértelmezett alkalmazása nyitja meg. Állítson be alkalmazást a(z) „{{extension}}” típushoz: Beállítások › Fájlok.",
+    "programTypeNotOpenedNoApp": "ez a fájltípus programként futhat, ezért nem nyílik meg az alapértelmezett alkalmazással.",
     "editUploaded": "A(z) „{{name}}” módosítása feltöltve",
     "uploadedFolder": "A(z) „{{name}}” mappa feltöltve – {{count}} fájl",
     "uploadFolderFailed": "A(z) „{{name}}” mappa feltöltése sikertelen: {{reason}}",

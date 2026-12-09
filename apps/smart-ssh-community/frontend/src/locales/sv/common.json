@@ -798,6 +798,7 @@
     "openedLocally": "“{{name}}” öppnad lokalt — ändringar erbjuds för uppladdning",
     "openLocallyFailed": "“{{name}}” kunde inte öppnas lokalt: {{reason}}",
     "programTypeNotOpened": "den här filtypen kan köras som ett program och öppnas därför inte med systemets standardprogram. Välj ett program för ”{{extension}}” under Inställningar › Filer.",
+    "programTypeNotOpenedNoApp": "den här filtypen kan köras som program och öppnas därför inte med standardprogrammet.",
     "editUploaded": "Ändringen i “{{name}}” uppladdad",
     "uploadedFolder": "Mappen “{{name}}” uppladdad — {{count}} filer",
     "uploadFolderFailed": "Uppladdningen av mappen “{{name}}” misslyckades: {{reason}}",

@@ -812,6 +812,7 @@
     "openedLocally": "„{{name}}“ otevřeno lokálně — změny budou nabídnuty k nahrání",
     "openLocallyFailed": "„{{name}}“ se nepodařilo otevřít lokálně: {{reason}}",
     "programTypeNotOpened": "tento typ souboru lze spustit jako program, proto se neotevře výchozí aplikací systému. Nastavte aplikaci pro „{{extension}}“ v Nastavení › Soubory.",
+    "programTypeNotOpenedNoApp": "tento typ souboru může běžet jako program, proto se neotevře ve výchozí aplikaci.",
     "editUploaded": "Změna v „{{name}}“ nahrána",
     "uploadedFolder": "Složka „{{name}}“ nahrána — souborů: {{count}}",
     "uploadFolderFailed": "Nahrání složky „{{name}}“ selhalo: {{reason}}",

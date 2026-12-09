@@ -805,6 +805,7 @@
     "openedLocally": "« {{name}} » ouvert localement — les modifications seront proposées au téléversement",
     "openLocallyFailed": "« {{name}} » n’a pas pu être ouvert localement : {{reason}}",
     "programTypeNotOpened": "ce type de fichier peut s’exécuter comme un programme et n’est donc pas ouvert avec l’application par défaut. Définissez une application pour « {{extension}} » dans Paramètres › Fichiers.",
+    "programTypeNotOpenedNoApp": "ce type de fichier peut s’exécuter comme un programme et n’est donc pas ouvert avec l’application par défaut.",
     "editUploaded": "Modification de « {{name}} » téléversée",
     "uploadedFolder": "Dossier « {{name}} » téléversé — {{count}} fichiers",
     "uploadFolderFailed": "Échec du téléversement du dossier « {{name}} » : {{reason}}",

@@ -290,17 +290,25 @@ Wie „Edit with…“ in Transfer-Clients:
    nicht in der Linux-Liste stehen `.js`, `.py` und `.sh`: Sie sind dort
    alltägliche Textdateien zum Bearbeiten, und ein Standardprogramm, das sie
    ausführt statt öffnet, ist unüblich; wer ein solches eingerichtet hat,
-   legt für die Endung ein Programm fest. Unter WSL öffnet die App Dateien
+   legt für die Endung ein Programm fest. Unter WSL (erkannt an der Interop-Registrierung
+   oder am Kernel-Release) öffnet die App Dateien
    über die Windows-Shell, daher gelten dort die Linux- und die
    Windows-Liste. Das Öffnen selbst übernimmt das Backend
    (`open_edit_copy`): Es nimmt nur eine Kopie aus dem Bearbeitungsordner
    dieser Sitzung an, leitet den Typ aus dem Namen auf der Platte erneut ab,
    liest das für die Endung festgelegte Programm selbst aus den
    Einstellungen und gibt einen Programmtyp nie an das Standardprogramm. Die
-   Webview nennt nur die Kopie, kein Programm, und darf selbst keine Pfade
-   öffnen. Fehlt ein solches Programm, meldet die App, warum die Datei
-   nicht geöffnet wurde und wo sich ein Programm festlegen lässt, und
-   entfernt die Kopie wieder. Gewöhnliche Text- und Konfigurationsdateien
+   Webview nennt dem Befehl nur die Kopie und darf selbst keine Pfade
+   öffnen; sie kann die Einstellung der Programme je Endung aber ändern.
+   Deshalb lehnt das Backend ein festgelegtes Programm ab, das eine Shell,
+   ein Skript-Interpreter oder ein Starter ist (z. B. `sh`, `bash`, `zsh`,
+   `python`, `perl`, `node`, `osascript`, Terminal, `cmd`, `powershell`,
+   `wscript`, `mshta`, `rundll32`), auch über einen Symlink, und öffnet die
+   Kopie dann nicht. Fehlt ein Programm für einen Programmtyp, meldet die
+   App, warum die Datei nicht geöffnet wurde und wo sich ein Programm
+   festlegen lässt, und entfernt die Kopie wieder. Bei einer Endung mit
+   Zeichen außerhalb von ASCII lässt sich kein Programm festlegen; dort
+   nennt die Meldung nur den Grund, ohne diesen Hinweis. Gewöhnliche Text- und Konfigurationsdateien
    öffnen unverändert.
    Die Kopie trägt die Download-Markierung des Systems (Windows
    `Zone.Identifier` mit Internetzone, macOS `com.apple.quarantine`), damit
