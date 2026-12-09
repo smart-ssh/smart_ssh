@@ -1079,9 +1079,13 @@ async fn confirmed_write_with_size(
     path: &str,
     sudo: bool,
 ) -> (Option<String>, Option<u64>, Option<String>) {
+    // The privileged `ln` made the backup: `lstat` finds a regular file there.
+    let _ = sftp
+        .clone()
+        .with_lstat_prefix(format!("{path}.smartssh-backup-"), false, false);
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
-        .with_prefix_response("sudo -S ln -nT ", output(""))
+        .with_prefix_response("sudo -S ln -n ", output(""))
         .with_prefix_response("sudo -S rm -f ", output(""))
         .with_prefix_response("sudo -S install -m ", output(""));
     let mut session = session_allowing_all(transport);
@@ -1714,9 +1718,13 @@ async fn sudo_write_with_cp_output(
     path: &str,
     cp_output: CommandOutput,
 ) -> (Vec<String>, Vec<ActivityEventKind>) {
+    // The privileged `ln` made the backup: `lstat` finds a regular file there.
+    let _ = sftp
+        .clone()
+        .with_lstat_prefix(format!("{path}.smartssh-backup-"), false, false);
     let transport = MockSshTransport::default()
         .with_prefix_response("sudo -S sh -c 'ulimit -f ", cp_output)
-        .with_prefix_response("sudo -S ln -nT ", output(""))
+        .with_prefix_response("sudo -S ln -n ", output(""))
         .with_prefix_response("sudo -S rm -f ", output(""))
         .with_prefix_response("sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();

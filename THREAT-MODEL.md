@@ -91,6 +91,14 @@ the proposed command or path text as is**, without redaction
   with the limit derived from the file's reported size (paths single-quoted,
   password on stdin only), so a file that grows or is endless cannot fill the
   server disk; a hit limit aborts the write and removes the partial copy
+  (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
+  and without `-T`; an SFTP `lstat` must show the name free before and, after,
+  a regular file matching the copy in size, mode, owner, group and mtime; a
+  missing type, owner, group or mtime fails the check, and then the write
+  aborts and the copy and any link left inside a directory are removed on a
+  best-effort basis; since `ln` runs without `-T`, it can create the link as an
+  entry inside a directory at the backup name if that directory appears after
+  the free-name check, or if the check cannot see it)
   ([`crates/app-logic/src/orchestration/remote_files.rs`](crates/app-logic/src/orchestration/remote_files.rs),
   [`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).
