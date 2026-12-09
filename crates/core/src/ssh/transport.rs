@@ -384,6 +384,13 @@ pub trait SftpSession: Send {
     async fn read_link(&mut self, _path: &str) -> Result<String, SshError> {
         Err(SshError::ChannelError("read_link is not supported".into()))
     }
+    /// Canonical absolute form of `path` with every symbolic link resolved.
+    /// An implementation answers only where the server is known to resolve
+    /// links (plain SFTP `REALPATH` need not); the default reports
+    /// "unsupported", and callers then check the path with `lstat` instead.
+    async fn real_path(&mut self, _path: &str) -> Result<String, SshError> {
+        Err(SshError::ChannelError("real_path is not supported".into()))
+    }
     async fn remove(&mut self, path: &str) -> Result<(), SshError>;
     async fn rename(&mut self, from: &str, to: &str) -> Result<(), SshError>;
     /// Issue #625: benennt `from` atomar nach `to` um und **ersetzt** dabei

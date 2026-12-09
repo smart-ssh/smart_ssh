@@ -1,6 +1,9 @@
 use super::*;
 
+use app_logic::sftp_ops::server_side::ServerSideOp;
 pub(super) use app_logic::sftp_ops::{chmod_recursive, chown_recursive, resolve_chown_ids};
+
+use super::server_side::{run_on_server, ServerRun};
 
 /// Spec 0054, Teil 3: chmod. `recursive` gilt nur für Ordner (bei einer
 /// Datei ignoriert der Aufrufer das Frontend-seitig ohnehin, s. dortiger
@@ -79,6 +82,32 @@ pub(super) async fn chmod_impl_reporting(
     let mut sftp = guard.sftp().await?;
     let op = channel.register_op(Uuid::new_v4(), OpKind::Chmod, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Chmod, op.handle(), path);
+    // Spec 0054, part 3: elevated, a recursive chmod without special bits
+    // runs on the server in one command (no count: `0`); with special bits,
+    // or when that is not possible, the checked steps below run.
+    if let (Some(audit), true, false) = (&elevated_user, recursive, apply_special_bits) {
+        let on_server = run_on_server(
+            session,
+            channel,
+            audit,
+            op.handle(),
+            ServerSideOp::Chmod { mode },
+            path,
+        );
+        match rows.on_server(on_server).await {
+            ServerRun::Done => {
+                rows.finish(Ok(true));
+                audit_elevated_change(Some(audit), "chmod", path, true);
+                return Ok(0);
+            }
+            ServerRun::Stopped => {
+                rows.finish(Ok(false));
+                audit_elevated_change(Some(audit), "chmod", path, false);
+                return Err(ServerRun::stop_error(channel));
+            }
+            ServerRun::Fallback => {}
+        }
+    }
     let result = rows
         .run(chmod_recursive(
             &mut sftp,
@@ -93,7 +122,7 @@ pub(super) async fn chmod_impl_reporting(
         result
             .as_ref()
             .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| (e.code(), e.to_string())),
     );
     audit_elevated_change(
         elevated_user.as_ref(),
@@ -172,6 +201,32 @@ pub(super) async fn chown_impl_reporting(
     let (uid, gid) = resolve_chown_ids(&mut sftp, owner, group).await?;
     let op = channel.register_op(Uuid::new_v4(), OpKind::Chown, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Chown, op.handle(), path);
+    // Spec 0054, part 3: elevated, a recursive chown runs on the server in
+    // one command (it reports no count: `0`); the checked steps below only
+    // run when that is not possible.
+    if let (Some(audit), true) = (&elevated_user, recursive) {
+        let on_server = run_on_server(
+            session,
+            channel,
+            audit,
+            op.handle(),
+            ServerSideOp::Chown { uid, gid },
+            path,
+        );
+        match rows.on_server(on_server).await {
+            ServerRun::Done => {
+                rows.finish(Ok(true));
+                audit_elevated_change(Some(audit), "chown", path, true);
+                return Ok(0);
+            }
+            ServerRun::Stopped => {
+                rows.finish(Ok(false));
+                audit_elevated_change(Some(audit), "chown", path, false);
+                return Err(ServerRun::stop_error(channel));
+            }
+            ServerRun::Fallback => {}
+        }
+    }
     let result = rows
         .run(chown_recursive(
             &mut sftp,
@@ -186,7 +241,7 @@ pub(super) async fn chown_impl_reporting(
         result
             .as_ref()
             .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| (e.code(), e.to_string())),
     );
     audit_elevated_change(
         elevated_user.as_ref(),
