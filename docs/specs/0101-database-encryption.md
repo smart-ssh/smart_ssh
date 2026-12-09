@@ -242,7 +242,18 @@ Nicht-Ziele:
   aussteht, gelten die sichersten Werte (rote Befehle verlangen Bestätigung,
   Zweitmeinung nicht verfügbar); eine nicht lesbare `settings.json` lässt ihn
   ausstehen, und ein schon in der Datenbank stehender Wert wird nie von einem
-  Wert aus der Datei überschrieben.
+  Wert aus der Datei überschrieben. Eine neu angelegte Datenbank (erster
+  Start, „neu beginnen") beginnt mit beiden Vermerken auf „umgezogen": eine
+  vorhandene `settings.json`/`host_keys.json` wird dort nie gelesen, nur
+  gemeldet und entfernt. Tags des lokalen Pseudo-Servers werden beim
+  Speichern gegen dieselbe Grenze geprüft (höchstens 10 000 Einträge zu je
+  höchstens 1 024 Byte) wie beim Umzug und beim Backup-Import; ein Wert
+  außerhalb davon wird abgelehnt, beim Umzug lässt er den Umzug scheitern
+  (nie still verworfen), und das Backup lässt den ganzen Abschnitt weg statt
+  nur diesen Eintrag. Restrisiko: Wer die Datenbank durch eine ältere Kopie
+  aus der Zeit vor dem Umzug ersetzen kann, setzt den Umzug zurück und damit
+  die alten Dateien wieder in Kraft; das erfordert Schreibzugriff auf die
+  Datenbankdatei und eine solche Kopie (siehe THREAT-MODEL.md, Abschnitt 6).
 
 ### Etappe 3 — Master-Passwort
 
@@ -411,7 +422,10 @@ Marker je Test eindeutig: `host-0101.example`, `user-0101`, `Header-0101`,
   `redRiskAlwaysConfirm=false` in der Datei nicht; `host_keys.json` →
   gleiche Fingerabdrücke in der Datenbank, Datei entfernt, eine spätere
   Datei mit zusätzlichem Eintrag macht den Host nicht vertraut;
-  Fehlerinjektion beim Schreiben → Dateien unverändert, kein Vermerk.
+  Fehlerinjektion beim Schreiben → Dateien unverändert, kein Vermerk;
+  neu angelegte Datenbank mit vorhandenen Dateien → beide Vermerke gesetzt,
+  Dateien ungelesen entfernt; Tags über der Grenze → beim Speichern
+  abgelehnt, beim Umzug Fehler.
 - **T13 (A13–A15):** Einrichten → Schlüsselbund ohne K, Verpackungsdatei da;
   Passwort mit 11 Zeichen und ohne Bestätigung abgelehnt; Fehlerinjektion
   nach dem Schreiben der Verpackung → K bleibt im Schlüsselbund. Neustart

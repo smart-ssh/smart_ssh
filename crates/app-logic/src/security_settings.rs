@@ -20,9 +20,12 @@ pub const SECURITY_KEYS: &[&str] = &[
     "redRiskAlwaysConfirm",
     "riskClassifierEnabled",
     "riskClassifierProviderId",
-    "localServerTags",
+    LOCAL_SERVER_TAGS_KEY,
     "elevatedIdleTimeoutMinutes",
 ];
+
+/// The tags of the local pseudo-server.
+pub const LOCAL_SERVER_TAGS_KEY: &str = "localServerTags";
 
 /// Every key starting with one of these belongs to a security feature.
 pub const SECURITY_KEY_PREFIXES: &[&str] = &["mcpServer"];
@@ -64,7 +67,7 @@ pub fn is_valid_setting(key: &str, value: &Value) -> bool {
         "riskClassifierProviderId" => {
             value.is_null() || value.as_str().is_some_and(|s| s.len() <= 1024)
         }
-        "localServerTags" | "mcpServerAllowedServerIds" => string_array(value),
+        LOCAL_SERVER_TAGS_KEY | "mcpServerAllowedServerIds" => string_array(value),
         "elevatedIdleTimeoutMinutes" | "mcpServerConfirmTimeoutSecs" => small_int(value),
         _ => false,
     }
@@ -124,6 +127,19 @@ pub async fn migrate_security_settings(
             .all_settings()
             .await
             .map_err(|e| format!("security settings unreadable before the move: {e}"))?;
+        // Tags decide which tag-scoped rules apply to the local pseudo-server:
+        // skipping them would silently switch those rules off. The move
+        // fails instead (marker unset, settings unavailable, logged) until the
+        // value is fixed.
+        if let Some((key, _)) = entries.iter().find(|(key, value)| {
+            key == LOCAL_SERVER_TAGS_KEY
+                && !is_valid_setting(key, value)
+                && !existing.iter().any(|(k, _)| k == key)
+        }) {
+            return Err(format!(
+                "the setting {key} in settings.json has an invalid shape and was not moved"
+            ));
+        }
         let missing: Vec<(String, Value)> = entries
             .iter()
             .filter(|(key, _)| !existing.iter().any(|(k, _)| k == key))
@@ -324,5 +340,24 @@ mod tests {
             Some(json!(true))
         );
         assert!(file.0.lock().unwrap().is_empty());
+    }
+
+    /// Tags decide which rules apply to the local pseudo-server: an invalid
+    /// value is never dropped by the move. The move fails, the marker stays
+    /// unset and the file keeps its content.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_1719_invalid_tags_fail_the_move_instead_of_being_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(dir.path()).await;
+        let file = FakeFile::new(&[
+            ("localServerTags", json!(["a".repeat(2000)])),
+            ("redRiskAlwaysConfirm", json!(false)),
+        ]);
+
+        assert!(migrate_security_settings(&db, &file).await.is_err());
+
+        assert!(!db.migration_state().await.unwrap().settings_done);
+        assert_eq!(file.0.lock().unwrap().len(), 2);
+        assert!(db.all_settings().await.unwrap().is_empty());
     }
 }

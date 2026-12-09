@@ -38,7 +38,7 @@ use crate::settings_store;
 
 const LOCAL_SERVER_NAME: &str = "Localhost";
 const NOTES_KEY: &str = "localServerNotes";
-const TAGS_KEY: &str = "localServerTags";
+const TAGS_KEY: &str = app_logic::security_settings::LOCAL_SERVER_TAGS_KEY;
 
 pub(crate) fn load_notes<R: Runtime>(app: &AppHandle<R>) -> String {
     app.store(crate::settings_store::settings_store_file())
@@ -70,7 +70,13 @@ pub fn save_notes<R: Runtime>(app: &AppHandle<R>, notes: &str) -> Result<(), Str
 }
 
 pub async fn save_tags<R: Runtime>(app: &AppHandle<R>, tags: &[String]) -> Result<(), String> {
-    crate::security_settings::set_all(app, &[(TAGS_KEY, serde_json::json!(tags))])
+    let value = serde_json::json!(tags);
+    // The same limits as the move out of `settings.json` and the backup
+    // import, so a value the app accepts is never dropped later.
+    if !app_logic::security_settings::is_valid_setting(TAGS_KEY, &value) {
+        return Err("the tags are too many or too long".to_string());
+    }
+    crate::security_settings::set_all(app, &[(TAGS_KEY, value)])
         .await
         .map_err(|e| e.message)
 }
@@ -205,6 +211,26 @@ mod tests {
         assert_eq!(server.tags, vec!["dev".to_string(), "local".to_string()]);
         assert_eq!(server.group_id, None);
         assert_eq!(server.jump_host, None);
+
+        reset_local_store(&handle);
+    }
+
+    /// The writer uses the limit of the move and the backup import: tags it
+    /// accepts always survive both, tags beyond it are refused, not stored.
+    #[test]
+    fn test_save_tags_refuses_tags_the_move_and_backup_would_drop() {
+        let _guard = lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        reset_local_store(&handle);
+
+        let too_long = vec!["a".repeat(1025)];
+        assert!(tauri::async_runtime::block_on(save_tags(&handle, &too_long)).is_err());
+        assert!(synthetic_server(&handle).unwrap().tags.is_empty());
+
+        let at_limit = vec!["a".repeat(1024)];
+        tauri::async_runtime::block_on(save_tags(&handle, &at_limit)).expect("at the limit");
+        assert_eq!(synthetic_server(&handle).unwrap().tags, at_limit);
 
         reset_local_store(&handle);
     }

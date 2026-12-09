@@ -152,9 +152,31 @@ impl SqliteProfileStore {
         // dem Schlüssel (gemessen, s. `encryption::contains_key_material`).
         // Deshalb läuft **jeder** Fehler dieses Wegs durch die Prüfung, nicht
         // nur die, bei denen es naheliegt.
-        Self::connect_prepared(db_path, options, true)
+        //
+        // A database created right here has never had a `settings.json` or
+        // `host_keys.json` that belongs to it: whatever such a file holds was
+        // written without this database's key (Spec 0101, A12.1). Both move
+        // markers are set before the caller can read those files, which are
+        // then removed unread.
+        let created_here = !db_path.exists();
+        let store = Self::connect_prepared(db_path, options, true)
             .await
-            .map_err(|err| crate::encryption::redact_if_key_bearing(err, key))
+            .map_err(|err| crate::encryption::redact_if_key_bearing(err, key))?;
+        if created_here {
+            store.mark_security_data_moved().await?;
+        }
+        Ok(store)
+    }
+
+    /// Sets both markers of the one-time move out of the plain files (see
+    /// [`crate::SqliteSecurityStore`]), for a database that starts empty.
+    async fn mark_security_data_moved(&self) -> PersistenceResult<()> {
+        sqlx::query(
+            "UPDATE security_data_migration SET settings_done = 1, host_keys_done = 1 WHERE id = 1",
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     /// Der gemeinsame Rumpf von [`Self::connect_plaintext`] und

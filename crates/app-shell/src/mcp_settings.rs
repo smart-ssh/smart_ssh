@@ -389,8 +389,9 @@ mod tests {
     }
 
     /// Issue #1719: a backup import replaces the stored allow list and the
-    /// enabled flag; the live state follows (`apply_stored_settings` builds on this) (it must not keep serving a server
-    /// the restored list no longer allows).
+    /// enabled flag; the live state follows (`apply_stored_settings` builds on
+    /// this) and must not keep serving a server the restored list no longer
+    /// allows.
     #[test]
     fn test_reloading_stored_settings_replaces_the_live_allow_list() {
         let app = test_app();

@@ -618,7 +618,12 @@ Risks we know about and accept, with the reason.
   edit copies and exports are not encrypted (section 3). Trusted host keys
   and the security settings are inside the database, so writing the files
   next to it without the database key neither pre-trusts a host key nor
-  weakens a confirmation.
+  weakens a confirmation. A new database starts with the one-time move
+  marked done, so old files next to it are removed unread. Residual risk:
+  someone who can replace the database file with an older copy from before
+  the move re-opens that move and with it the plain files; this needs
+  write access to the database file plus such a copy and is not covered by
+  the page encryption.
 - **Unlocked app, compromised OS account.** While Smart SSH is running and
   unlocked, malware with your user's rights can read its memory or drive the
   UI. Encryption at rest does not help there.

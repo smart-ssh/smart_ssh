@@ -183,27 +183,33 @@ impl Snapshot {
         host_keys: Vec<HostKeyRow>,
     ) -> Result<Snapshot, BackupOpError> {
         let mut db = db;
-        let security_settings = db
-            .security_settings
-            .take()
-            .map(|rows| {
+        let security_settings = match db.security_settings.take() {
+            None => None,
+            Some(rows) => {
                 let mut entries = Vec::with_capacity(rows.len());
+                let mut all_valid = true;
                 for r in rows {
                     // A stored value that is not JSON is damage, not "no setting".
                     let value = serde_json::from_str(&r.value)
                         .map_err(|_| BackupOpError::Invalid("a security setting is damaged"))?;
-                    // The import refuses a value of the wrong shape, so the
-                    // file would not read back: leave it out. It reads as "not
-                    // set" locally as well.
-                    if crate::security_settings::is_valid_setting(&r.key, &value) {
-                        entries.push(SecuritySettingEntry { key: r.key, value });
-                    } else {
-                        tracing::warn!(key = %r.key, "invalid security setting left out of the backup");
-                    }
+                    all_valid &= crate::security_settings::is_valid_setting(&r.key, &value);
+                    entries.push(SecuritySettingEntry { key: r.key, value });
                 }
-                Ok::<_, BackupOpError>(entries)
-            })
-            .transpose()?;
+                if all_valid {
+                    Some(entries)
+                } else {
+                    // The import refuses a value of the wrong shape and replaces
+                    // the section wholesale. Leaving out just that entry would
+                    // delete a value that may still apply locally (e.g. tags), so
+                    // the whole section stays out and the importing device keeps
+                    // its own settings.
+                    tracing::warn!(
+                        "a stored security setting has an invalid shape; the security settings are left out of the backup"
+                    );
+                    None
+                }
+            }
+        };
         Ok(Snapshot {
             servers: std::mem::take(&mut db.servers),
             groups: std::mem::take(&mut db.groups),

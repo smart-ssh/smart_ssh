@@ -108,22 +108,28 @@ async fn export_leaves_the_security_settings_out_while_the_move_is_pending() {
     assert!(snapshot.to_sections().unwrap().iter().all(|s| s.kind != 9));
 }
 
-/// A stored value of the wrong shape is left out of the export, so the file
-/// still imports.
+/// A stored value of the wrong shape keeps the whole section out of the
+/// export: an import replaces the section wholesale, so leaving out only that
+/// entry would delete a value (e.g. tags) that still applies locally.
 #[tokio::test(flavor = "multi_thread")]
-async fn export_leaves_out_an_invalid_stored_security_setting() {
+async fn export_leaves_out_the_section_when_a_stored_setting_is_invalid() {
     let a = empty_fixture().await;
-    sqlx_set_setting(&a, "redRiskAlwaysConfirm", "\"no\"").await;
+    sqlx_set_setting(&a, "localServerTags", "[\"prod\", 1]").await;
     sqlx_set_setting(&a, "riskClassifierEnabled", "true").await;
     let snapshot = Snapshot::read(&a.backup, &a.host_keys).await.unwrap();
-    assert_eq!(
-        snapshot.security_settings,
-        Some(vec![setting(
-            "riskClassifierEnabled",
-            serde_json::json!(true)
-        )])
-    );
+    assert_eq!(snapshot.security_settings, None);
     assert!(validate::validate(&snapshot).is_ok());
+}
+
+/// Tags that the app saves are within the limit of the backup import (one
+/// limit for the writer, the move and the backup).
+#[test]
+fn the_tag_limit_is_the_one_the_app_saves_with() {
+    use crate::security_settings::is_valid_setting;
+    let at_limit = serde_json::json!(["a".repeat(1024)]);
+    let over = serde_json::json!(["a".repeat(1025)]);
+    assert!(is_valid_setting("localServerTags", &at_limit));
+    assert!(!is_valid_setting("localServerTags", &over));
 }
 
 /// U2/U6: unknown keys, the MCP token, wrong value types and duplicates reject
