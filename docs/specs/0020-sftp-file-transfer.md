@@ -144,8 +144,9 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    erscheint die Größen-Meldung oben; scheitert das erneute Lesen oder eine
    Abfrage des Dateizustands, zeigt der Chat den jeweiligen Lesefehler (ein
    Rechtefehler dabei startet weiterhin den Sudo-Rückfall). Ausnahme: Scheitert
-   die Abfrage nach dem Kopieren an einem Rechtefehler, erscheint „Datei beim
-   Sichern geändert“, und der Sudo-Rückfall startet nicht. Keine Meldung
+   das erneute Lesen (an einem beliebigen Stück) oder die Abfrage nach dem
+   Kopieren an einem Rechtefehler, erscheint „Datei beim Sichern geändert“
+   (die Datei ließ sich nicht prüfen), und der Sudo-Rückfall startet nicht. Keine Meldung
    enthält Dateiinhalt. Kann die Sitzung die Datei während des Kopierens
    geöffnet halten, stammen alle Stücke aus genau dieser einen Datei. Nicht
    erkannt wird außerdem eine Änderung nach der letzten Prüfung und vor dem

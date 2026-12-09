@@ -138,20 +138,69 @@ fn assert_reread_error_reported_as_is(error: &serde_json::Value, content_marker:
     assert!(!message.contains(content_marker), "{message}");
 }
 
-/// Issue #1790: when the re-read itself fails with a permission error, the
-/// copy fails closed; the error goes on to the sudo fallback (not set up here,
-/// no sudo password is stored, so the chat shows the fallback's
-/// missing-password message instead of the read error).
+/// Issue #1790: when the re-read itself fails with a permission error (on its
+/// first chunk, a later chunk or the probe byte), the copy fails closed as
+/// "could not be checked": no sudo fallback starts even though it is announced
+/// and a password is stored, and nothing is written.
 #[tokio::test]
 async fn test_backup_fails_when_the_reread_fails() {
-    let path = "/home/deploy/reread.bin";
-    let sftp = MockSftpSession::new()
-        .with_file(path, vec![b'q'; 300 * 1024])
-        .with_read_handles()
-        .with_read_failure_after(path, 0);
-    let error = failed_write_error(&sftp, path).await;
-    assert_failed_backup_left_nothing(&sftp);
-    assert_reread_error_reported_as_is(&error, "qqqq");
+    // 300 KiB: two chunks plus the probe byte per pass. Without handles the
+    // copy's three by-path reads count towards the budget first.
+    for handles in [false, true] {
+        for (reread_reads_ok, label) in [(0, "first chunk"), (1, "later chunk"), (2, "probe")] {
+            let path = "/home/deploy/reread.bin";
+            let mut sftp = MockSftpSession::new().with_file(path, vec![b'q'; 300 * 1024]);
+            let budget = if handles {
+                sftp = sftp.with_read_handles();
+                reread_reads_ok
+            } else {
+                3 + reread_reads_ok
+            };
+            let sftp = sftp.with_read_failure_after(path, budget);
+            let (emitter, commands) = run_confirmed_write_with_sudo(&sftp, path).await;
+            let error = single_chat_error(&emitter);
+            let case = format!("handles={handles}, {label}");
+            assert!(
+                commands.is_empty(),
+                "{case}: no sudo fallback: {commands:?}"
+            );
+            assert_eq!(error["code"], "SSH_SFTP_BACKUP_CHANGED", "{case}: {error}");
+            let message = error["message"].as_str().unwrap();
+            assert!(
+                message.contains("could not be checked"),
+                "{case}: {message}"
+            );
+            assert!(!message.contains("qqqq"), "{case}: {message}");
+            assert_eq!(sftp.file_content(path), Some(vec![b'q'; 300 * 1024]));
+            assert_failed_backup_left_nothing(&sftp);
+        }
+    }
+}
+
+/// Issue #1790: a permission error of the attribute check after the copy,
+/// with the content unchanged, fails closed as well: "could not be checked",
+/// no sudo fallback, nothing written, with and without handle support.
+#[tokio::test]
+async fn test_backup_unverifiable_attributes_after_the_copy_fail_closed() {
+    for handles in [false, true] {
+        let path = "/home/deploy/unverified.bin";
+        let mut sftp = MockSftpSession::new().with_file(path, vec![7u8; 1000]);
+        // Stats of `path`: the write flow, then (without handles only) the
+        // backup before the copy; the one after the copy is denied.
+        let allowed = if handles { 1 } else { 2 };
+        if handles {
+            sftp = sftp.with_read_handles();
+        }
+        let sftp = sftp.with_stat_permission_denied_after(path, allowed);
+        let (emitter, commands) = run_confirmed_write_with_sudo(&sftp, path).await;
+        let error = single_chat_error(&emitter);
+        assert!(commands.is_empty(), "no sudo fallback: {commands:?}");
+        assert_eq!(error["code"], "SSH_SFTP_BACKUP_CHANGED", "{error}");
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains("could not be checked"), "{message}");
+        assert_eq!(sftp.file_content(path), Some(vec![7u8; 1000]));
+        assert_failed_backup_left_nothing(&sftp);
+    }
 }
 
 /// Issue #1790: a re-read that fails with an error that is no permission
@@ -219,6 +268,11 @@ async fn test_backup_content_mismatch_wins_over_a_permission_error_after_the_cop
         let error = single_chat_error(&emitter);
         assert!(commands.is_empty(), "no sudo fallback: {commands:?}");
         assert_eq!(error["code"], "SSH_SFTP_BACKUP_CHANGED", "{error}");
+        let message = error["message"].as_str().unwrap();
+        assert!(
+            message.contains("changed while it was being backed up"),
+            "{message}"
+        );
         assert_eq!(sftp.file_content(path), Some(vec![2u8; len]));
         assert_failed_backup_left_nothing(&sftp);
     }
