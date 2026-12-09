@@ -17,6 +17,7 @@ import {
   parseCodeLists,
   parseFrontendCodes,
   parseMappedCodes,
+  parseCallerCodes,
   parseStrConsts,
   parseTestCodes,
   parseWithCodeCalls,
@@ -211,6 +212,48 @@ describe("computed-site mapping functions", () => {
   it("fails when the mapping function is gone", () => {
     const sites = { "x.rs::code": { reason: "r", codes: [], mapping: { file: "x.rs", fn: "gone" } } };
     expect(() => checkMappings(files, consts, sites)).toThrow(/exactly one `fn gone`/);
+  });
+});
+
+describe("computed-site caller arguments", () => {
+  const src = `
+    fn pick(a: u8, code: &'static str) -> Result<(), CommandError> {
+      Err(CommandError::with_code("m", code))
+    }
+    fn user() {
+      pick(1, "C_ONE")?;
+      pick(2, K_TWO)?;
+    }
+    pub const K_TWO: &str = "C_TWO";
+    #[cfg(test)]
+    mod tests {
+      fn t() { pick(3, "C_TEST_ONLY"); }
+    }`;
+  const consts = parseStrConsts(src);
+  const files = [{ file: "x.rs", src }];
+  const entry = (codes: string[]) => ({
+    "x.rs::code": { reason: "r", codes, callers: { fn: "pick", arg: 1 } },
+  });
+  it("reads the code argument of the non-test calls", () => {
+    expect([...parseCallerCodes(src, "pick", 1, consts, "x.rs")].sort()).toEqual(["C_ONE", "C_TWO"]);
+  });
+  it("passes when the list equals the caller codes", () => {
+    expect(checkMappings(files, consts, entry(["C_ONE", "C_TWO"]))).toEqual([]);
+  });
+  it("fails when a caller literal was renamed", () => {
+    const renamed = [{ file: "x.rs", src: src.replace('"C_ONE"', '"C_RENAMED"') }];
+    const problems = checkMappings(renamed, consts, entry(["C_ONE", "C_TWO"]));
+    expect(problems.map((p) => p.name).sort()).toEqual(["C_ONE", "C_RENAMED"]);
+  });
+  it("fails on a stale list entry", () => {
+    const problems = checkMappings(files, consts, entry(["C_ONE", "C_TWO", "C_STALE"]));
+    expect(problems.map((p) => p.name)).toEqual(["C_STALE"]);
+    expect(problems[0].kind).toMatch(/does not hand out/);
+  });
+  it("fails on a computed caller argument", () => {
+    expect(() => parseCallerCodes(src.replace('"C_ONE"', "some_var"), "pick", 1, consts, "x.rs")).toThrow(
+      /not a string literal/,
+    );
   });
 });
 

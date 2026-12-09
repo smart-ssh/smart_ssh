@@ -23,7 +23,9 @@
 // Fails when (a) a Rust code is missing in the frontend set and not in
 // RUST_ONLY, (b) a frontend code is not mentioned in Rust and is not in
 // FRONTEND_ONLY, (c) an allow list entry is stale, (d) the codes of a
-// COMPUTED_CODE_SITES entry differ from its mapping function. Text based, no dependencies, like `check-event-names.mjs`.
+// COMPUTED_CODE_SITES entry differ from its mapping function or from the code
+// arguments of its callers, (e) a code is listed twice in KNOWN_ERROR_CODES.
+// Text based, no dependencies, like `check-event-names.mjs`.
 //
 // Usage: `npm run check-error-codes` in the frontend (part of `npm run lint`).
 // No shebang, a frontend test imports this file.
@@ -47,6 +49,7 @@ export const FRONTEND_ONLY = {};
 
 const OWN_HANDLING = "the frontend handles it itself and does not translate it";
 const OWN_BACKUP = "translated by the backup import dialog itself (ERROR_KEYS in components/BackupImportDialog.tsx), not through KNOWN_ERROR_CODES";
+const OWN_BACKUP_FALLBACK = "the backup dialogs show their own generic text (backup.errors.failed in components/BackupImportDialog.tsx and components/BackupDialogs.tsx), not through KNOWN_ERROR_CODES";
 const BACKEND_TEXT = "no translation; the UI shows the backend's own message";
 
 /** Rust codes (code lists, uniqueness test, `with_code`/`or_code` calls) that the frontend does not translate. Each needs a reason. */
@@ -102,8 +105,8 @@ export const RUST_ONLY = {
   AI_BASE_URL_REQUIRED: BACKEND_TEXT,
   NO_CACHE_DIR: BACKEND_TEXT,
   BACKUP_SAFETY_DIR_UNSUPPORTED: BACKEND_TEXT,
-  BACKUP_FILE_REQUIRED: BACKEND_TEXT,
-  BACKUP_FAILED: BACKEND_TEXT,
+  BACKUP_FILE_REQUIRED: OWN_BACKUP_FALLBACK,
+  BACKUP_FAILED: OWN_BACKUP_FALLBACK,
   RETRY_NOT_POSSIBLE: BACKEND_TEXT,
   ATTACHMENTS_WHILE_BUSY: BACKEND_TEXT,
   SERVER_LOCAL_NOT_DELETABLE: BACKEND_TEXT,
@@ -146,7 +149,7 @@ export const RUST_ONLY = {
   BACKUP_CANNOT_OPEN: OWN_BACKUP,
   BACKUP_NOT_A_BACKUP: OWN_BACKUP,
   BACKUP_NEWER_VERSION: OWN_BACKUP,
-  BACKUP_VERIFICATION_FAILED: BACKEND_TEXT,
+  BACKUP_VERIFICATION_FAILED: OWN_BACKUP_FALLBACK,
   CHAT_SESSION_BEING_DELETED: BACKEND_TEXT,
   SESSION_NOT_RECONNECTABLE: BACKEND_TEXT,
   CHAT_SESSION_IN_USE: BACKEND_TEXT,
@@ -185,10 +188,16 @@ const FROM_ERROR_CODE_FN = "the code comes from the error type's own `code()`, w
  * `file::argument`). `codes` are the codes such a call can hand out; they count
  * as Rust codes, so the frontend set or RUST_ONLY has to cover them. A stale
  * entry (no such call any more) fails the check. Each needs a reason.
- * `mapping` names the function that picks the code: its string literals and
- * `&str` constants must equal `codes`, so a new match arm fails the check until
- * it is listed. Entries without `mapping` take the code from their callers.
- * @type {Record<string, { reason: string, codes: string[], mapping?: { file: string, fn: string } }>}
+ * Three kinds, by how the codes are known:
+ * - `mapping` names the function that picks the code: its string literals and
+ *   `&str` constants must equal `codes`, so a new match arm fails the check
+ *   until it is listed.
+ * - `callers` names a function of the same file that takes the code as its
+ *   `arg`-th argument (0-based): the literals and constants passed there by
+ *   its non-test calls must equal `codes`.
+ * - Neither, with `codes: []`: the code comes from the error type's own
+ *   `code()`, whose values are covered by that type's `CODES` list.
+ * @type {Record<string, { reason: string, codes: string[], mapping?: { file: string, fn: string }, callers?: { fn: string, arg: number } }>}
  */
 export const COMPUTED_CODE_SITES = {
   "crates/app-logic/src/error.rs::err.code()": { reason: FROM_ERROR_CODE_FN, codes: [] },
@@ -202,10 +211,12 @@ export const COMPUTED_CODE_SITES = {
   },
   "crates/app-logic/src/server_credentials.rs::code": {
     reason: "`write_or_reuse_secret` takes the code from its caller (one per credential kind)",
-    codes: ["SERVER_PRIVATE_KEY_REQUIRED", "SERVER_CERTIFICATE_REQUIRED", "SERVER_CERTIFICATE_KEY_REQUIRED", "SERVER_IDENTITY_FILE_REQUIRED"],
+    callers: { fn: "write_or_reuse_secret", arg: 5 },
+    codes: ["SERVER_PRIVATE_KEY_REQUIRED", "SERVER_CERTIFICATE_REQUIRED", "SERVER_CERTIFICATE_KEY_REQUIRED"],
   },
   "crates/app-logic/src/test_connection.rs::code": {
     reason: "the connection test takes the code from its caller (one per credential kind)",
+    callers: { fn: "resolve_secret", arg: 3 },
     codes: ["SERVER_PASSWORD_REQUIRED", "SERVER_PRIVATE_KEY_REQUIRED", "SERVER_CERTIFICATE_REQUIRED", "SERVER_CERTIFICATE_KEY_REQUIRED"],
   },
   "crates/app-shell/src/commands/backup.rs::code": {
@@ -539,18 +550,47 @@ export function parseWithCodeCalls(src, consts, file, computedSites = COMPUTED_C
 }
 
 /**
- * Compares each COMPUTED_CODE_SITES `codes` list with its mapping function.
+ * Codes passed as the `arg`-th argument (0-based) of the calls of `fn <fnName>`
+ * in non-test code. A call whose argument is not a literal or constant fails.
+ * Fails when there is no call at all. @returns {Set<string>}
+ */
+export function parseCallerCodes(src, fnName, arg, consts, file) {
+  const body = blankTestModules(src, file);
+  const out = new Set();
+  const re = new RegExp(`\\b${fnName}\\s*\\(`, "g");
+  let calls = 0;
+  let m;
+  while ((m = re.exec(body)) !== null) {
+    if (/\bfn\s+$/.test(body.slice(Math.max(0, m.index - 20), m.index))) continue;
+    const where = `${file}:${lineOf(body, m.index)}`;
+    const open = m.index + m[0].length - 1;
+    const end = matchingClose(body, open);
+    if (end === -1) fail(`${where}: unclosed \`${fnName}(\``);
+    const expr = splitArgs(body.slice(open + 1, end - 1))[arg]?.trim();
+    const code = expr === undefined ? null : resolveCode(expr, consts, where);
+    if (code === null) fail(`${where}: argument ${arg} of \`${fnName}\` is not a string literal or \`&str\` constant`);
+    out.add(code);
+    calls++;
+  }
+  if (calls === 0) fail(`${file}: no call of \`${fnName}\` found`);
+  return out;
+}
+
+/**
+ * Compares each COMPUTED_CODE_SITES `codes` list with its mapping function or
+ * the code arguments of its callers.
  * @param {{ file: string, src: string }[]} files
  * @returns {{ kind: string, name: string, where: string }[]}
  */
 export function checkMappings(files, consts, computedSites = COMPUTED_CODE_SITES) {
   const problems = [];
   for (const [key, site] of Object.entries(computedSites)) {
-    if (!site.mapping) continue;
-    const { file, fn } = site.mapping;
+    if (!site.mapping && !site.callers) continue;
+    const file = site.mapping ? site.mapping.file : key.slice(0, key.indexOf("::"));
+    const fn = site.mapping ? site.mapping.fn : site.callers.fn;
     const src = files.find((f) => f.file === file)?.src;
     if (src === undefined) fail(`${SELF}: COMPUTED_CODE_SITES entry \`${key}\` names the missing file \`${file}\``);
-    const actual = parseMappedCodes(src, fn, consts, file);
+    const actual = site.mapping ? parseMappedCodes(src, fn, consts, file) : parseCallerCodes(src, fn, site.callers.arg, consts, file);
     const listed = new Set(site.codes);
     for (const c of actual) {
       if (!listed.has(c)) problems.push({ kind: `\`${fn}\` hands out this code but the COMPUTED_CODE_SITES entry \`${key}\` does not list it`, name: c, where: file });
