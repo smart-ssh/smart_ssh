@@ -24,6 +24,9 @@ struct Exec {
     split: Option<Split>,
     /// Set when the run was cancelled through its cancel channel.
     cancelled: Arc<std::sync::atomic::AtomicBool>,
+    /// The prompt marker of each `start_exec_with_sudo_password` call (the
+    /// only entry point that writes the password after sudo's prompt).
+    prompt_markers: Arc<Mutex<Vec<String>>>,
 }
 
 #[derive(Clone)]
@@ -116,12 +119,13 @@ impl SshTransport for Exec {
     async fn start_exec_with_sudo_password(
         &mut self,
         command: &str,
-        _marker: &str,
+        marker: &str,
         password: &secrecy::SecretString,
     ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
         let Some(split) = self.split.clone() else {
             return Ok(None);
         };
+        self.prompt_markers.lock().unwrap().push(marker.to_string());
         let mut line = secrecy::ExposeSecret::expose_secret(password)
             .as_bytes()
             .to_vec();
@@ -155,6 +159,7 @@ fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
         takes: std::time::Duration::ZERO,
         split: None,
         cancelled: Arc::default(),
+        prompt_markers: Arc::default(),
     };
     let mut session = app_logic::test_support::session_with_transport(Box::new(exec.clone()));
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
@@ -247,6 +252,15 @@ async fn test_password_channel_feeds_the_password_only_through_sudos_prompt() {
     assert!(command.contains("sudo -k; exit $s"), "{command}");
     assert!(!command.contains("pw"), "{command}");
     assert_eq!(stdin, b"pw\n");
+    // Handed over through the prompt-waiting entry point, with the very
+    // marker that sudo's `-p` shows; plain stdin (`start_exec`) would feed the
+    // password before sudo asks.
+    let markers = f.exec.prompt_markers.lock().unwrap().clone();
+    assert_eq!(markers.len(), 1, "{markers:?}");
+    assert!(
+        command.contains(&format!("sudo -S -p '\\''{}'\\'' -v", markers[0])),
+        "{command}"
+    );
     assert!(f.elevated.file_content("/t").is_some(), "SFTP untouched");
 }
 
