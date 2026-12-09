@@ -42,7 +42,8 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
 - **Passwortweg (Issue #1191):** Die App öffnet den Kanal mit
   `sudo -S -k -p '<marker>' <sftp-server-pfad> -l INFO -f AUTHPRIV`; `<marker>` ist ein pro
   Aktivierung zufälliges Token. Sie liest die Fehlerausgabe, bis der Marker
-  erscheint, und schreibt erst dann das gespeicherte Passwort samt
+  als ganze letzte Zeile ansteht (nicht, wenn eine Shell die Kommandozeile mit
+  dem Marker ausgibt), und schreibt erst dann das gespeicherte Passwort samt
   Zeilenumbruch, genau einmal; danach beginnt der SFTP-Handshake auf
   demselben Kanal. Erscheint der Marker nicht rechtzeitig (z. B. weil eine
   Regel oder ein Zeitstempel die Abfrage überspringt), wird der Kanal
