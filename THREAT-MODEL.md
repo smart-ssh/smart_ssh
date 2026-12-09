@@ -95,12 +95,15 @@ the proposed command or path text as is**, without redaction
   command is rewritten so that `sudo -v` first checks the credentials with a
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
-  afterwards `sudo -k` drops the cached credentials. On a login shell the
+  afterwards `sudo -k` drops the cached credentials, but only on a login
+  shell that reads the ending as POSIX; on a non-POSIX login shell (fish,
+  tcsh) the command has no `sudo -k` and the credentials stay cached until
+  sudo's own timeout. On a login shell the
   session does not read as POSIX (such as csh or tcsh), only a call with
   none of the characters such a shell may read as syntax after `sudo`, even
   inside quotes, gets the password. The transport writes the password once, only if the prompt marker is the whole
-  last line of stderr (a shell echoing the command line carries it after a
-  quote, so that never counts, however it chunks its writes) before anything on stdout, and closes stdin right after it; after
+  last line of stderr (a shell echoing the command line carries it directly after a
+  quote character rather than at a line start, so that never counts, however it chunks its writes) before anything on stdout, and closes stdin right after it; after
   the first stdout byte nothing is written in that run. So within a run the
   password reaches only sudo's own prompt, never the started program or
   another part of the command line. The second marker is removed from the

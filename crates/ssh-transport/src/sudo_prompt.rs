@@ -1,7 +1,7 @@
 //! Issue #1191: the sudo password path of the elevated file browser. The
 //! exec channel runs `sudo -S -k -p '<marker>' …`; the password is written
-//! only after the marker appeared on stderr, and a second marker (sudo asks
-//! again) means the password was wrong.
+//! only after the marker is the whole last line of stderr, and a second
+//! marker (sudo asks again) means the password was wrong.
 
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -37,8 +37,8 @@ impl StderrWatch {
     /// (the buffer ends with it, and it starts the buffer or a line). sudo
     /// writes the prompt and then waits for the password, so its prompt is
     /// always the last thing on stderr. A shell echoing or tracing the
-    /// command line carries `-p '<marker>'`: there the marker follows a
-    /// quote, never a line start, so it does not count however the shell
+    /// command line carries `-p '<marker>'`: there the marker directly follows a
+    /// quote character, never a line start, so it does not count however the shell
     /// splits its writes into chunks.
     pub(crate) fn push(&mut self, data: &[u8]) -> bool {
         self.buf.push_str(&String::from_utf8_lossy(data));
@@ -78,7 +78,7 @@ impl StderrWatch {
     }
 }
 
-/// Reads channel messages until the marker is on stderr. sudo exiting first
+/// Reads channel messages until the marker is the whole last line of stderr. sudo exiting first
 /// (or the channel ending, or the timeout) is an error; nothing was written.
 pub(crate) async fn wait_for_marker(
     channel: &mut Channel<Msg>,
