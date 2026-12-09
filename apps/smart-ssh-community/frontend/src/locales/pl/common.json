@@ -426,6 +426,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Polecenie — do edycji",
+    "hiddenCharsHint": "Zawiera ukryte znaki pokazane jako sekwencje escape; po edycji zostaną wysłane tak, jak są zapisane.",
     "execute": "Wykonaj",
     "deny": "Odmów",
     "scopeThisServer": "Ten serwer",

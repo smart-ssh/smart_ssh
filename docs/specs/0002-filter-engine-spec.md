@@ -172,7 +172,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    gewinnt. Die Bestätigungskarte und ihr Bearbeitungsfeld zeigen solche
    Zeichen, ebenso Leerraum außerhalb von ASCII und unsichtbare
    Formatzeichen, als sichtbares Escape (`\r`, `\u200b`), nie als
-   Zeilenumbruch. Bleibt das Feld unverändert, läuft das Original; ein
+   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis, dass
+   bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
+   dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
    bearbeitetes Kommando wird so gesendet, wie es im Feld steht.
 5. Command-Substitution (`$(...)`, Backticks, `<(...)`/`>(...)` und die
    bash-5.3-Formen `${ ...; }` und `${| ...; }`) ist ein eigener
