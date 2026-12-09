@@ -9,10 +9,15 @@
 /// to see where a quoted word begins and ends. The forms only grow, so no
 /// verdict becomes less strict.
 pub(crate) fn unquoted_word_forms(texts: &[String]) -> Vec<String> {
+    // Rated texts compared by their words: a form that only differs in
+    // whitespace matches the same patterns, so it adds no work.
+    let squash = |text: &str| text.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+    let mut seen: std::collections::HashSet<String> =
+        texts.iter().map(|text| squash(text)).collect();
     let mut forms: Vec<String> = Vec::new();
     for text in texts.iter().filter(|text| text.contains(['\'', '"', '\\'])) {
         let form = unquote_all_words(text);
-        if !texts.contains(&form) && !forms.contains(&form) {
+        if seen.insert(form.clone()) {
             forms.push(form);
         }
     }
