@@ -389,10 +389,10 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
     }
     #[cfg(unix)]
     {
-        create_missing_dirs_owner_only(path)?;
-        ssh_manager_core::fs_hardening::try_harden_permissions(path, 0o700, "data directory")
-            .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))?;
-        Ok(true)
+        create_owner_only_leaf(path, |leaf| {
+            ssh_manager_core::fs_hardening::try_harden_permissions(leaf, 0o700, "data directory")
+                .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))
+        })
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -401,6 +401,24 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
             .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))?;
         Ok(true)
     }
+}
+
+/// Unix: creates the missing components of `path`, then runs `restrict` on the
+/// new leaf. If `restrict` fails, the leaf is removed again (best effort,
+/// `remove_dir` only succeeds on an empty directory) so a failed start does
+/// not leave a directory that was never restricted; created parents stay,
+/// they are 0700 already. Returns `Ok(true)` (the leaf was new).
+#[cfg(unix)]
+fn create_owner_only_leaf(
+    path: &Path,
+    restrict: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<bool, String> {
+    create_missing_dirs_owner_only(path)?;
+    if let Err(e) = restrict(path) {
+        let _ = std::fs::remove_dir(path);
+        return Err(e);
+    }
+    Ok(true)
 }
 
 /// Unix: creates the missing components of `path` (parents and leaf), each

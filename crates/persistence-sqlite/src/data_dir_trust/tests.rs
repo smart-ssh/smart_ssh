@@ -166,6 +166,26 @@ mod unix {
     }
 
     #[test]
+    fn test_failed_restrict_step_removes_the_new_leaf() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let err = create_owner_only_leaf(&data, |_| Err("restrict failed".to_owned())).unwrap_err();
+        assert_eq!(err, "restrict failed");
+        assert!(!data.exists());
+    }
+
+    #[test]
+    fn test_existing_leaf_keeps_its_mode_and_is_not_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir(&data).unwrap();
+        set_mode(&data, 0o755);
+        assert!(!create_data_dir(&data).unwrap());
+        assert!(data.is_dir());
+        assert_eq!(mode_of(&data), 0o755);
+    }
+
+    #[test]
     fn test_refused_existing_chain_creates_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let open_parent = tmp.path().join("open");
