@@ -116,7 +116,7 @@ pub(super) fn normalize_whitespace(s: &str) -> String {
 /// zerlegbaren Eingaben noch gegen die Muster prüfen können, nur eben ohne
 /// Teilkommando-Auflösung.
 pub(crate) fn segment_command(command: &str) -> Vec<String> {
-    segment_command_at_depth(command, 0, false)
+    segment_command_at_depth(command, 0, false, true)
 }
 
 /// The resolved forms of `segments` and, Issue #1208, of the segments of
@@ -130,7 +130,7 @@ pub(crate) fn resolved_forms(command: &str, segments: &[String]) -> Vec<String> 
         .iter()
         .map(|segment| resolve_effective_command(segment))
         .collect();
-    let raw_segments = segment_command_at_depth(command, 0, true);
+    let raw_segments = segment_command_at_depth(command, 0, true, true);
     for form in raw_segments
         .iter()
         .flat_map(|segment| resolve_effective_command_readings(segment))
@@ -194,7 +194,17 @@ pub(crate) fn ambiguous_text_fragments(command: &str) -> Vec<String> {
 
 /// With `keep_substitutions`, each segment keeps its command substitutions
 /// and non-ASCII spaces (for [`resolved_forms`]).
-fn segment_command_at_depth(command: &str, depth: usize, keep_substitutions: bool) -> Vec<String> {
+///
+/// `with_substitutions` is false for the text of a command read out of a
+/// segment ([`super::compound::inner_commands`]): its substitutions are the
+/// ones of the segment, which is descended into on its own. Descending again
+/// would read every nesting level twice, so the work doubled with each level.
+fn segment_command_at_depth(
+    command: &str,
+    depth: usize,
+    keep_substitutions: bool,
+    with_substitutions: bool,
+) -> Vec<String> {
     match split_command(command) {
         ParseResult::Empty => Vec::new(),
         ParseResult::Ambiguous { .. } if keep_substitutions => vec![normalize_blanks(command)],
@@ -226,13 +236,18 @@ fn segment_command_at_depth(command: &str, depth: usize, keep_substitutions: boo
                         &inner.text,
                         depth + 1,
                         keep_substitutions,
+                        false,
                     ));
+                }
+                if !with_substitutions {
+                    continue;
                 }
                 for inner in inner_contents {
                     result.extend(segment_command_at_depth(
                         &inner,
                         depth + 1,
                         keep_substitutions,
+                        true,
                     ));
                 }
             }

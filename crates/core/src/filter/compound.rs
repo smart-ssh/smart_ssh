@@ -6,28 +6,30 @@
 //! blacklist and the risk rating see it. They only ever add stricter
 //! results: the segment itself keeps its own verdict (Spec 0002, 4.9).
 
-use super::engine::{as_kind, FilterEngine, FILTER_NO_RULE_MATCHED};
+use super::engine::{as_kind, FilterEngine, FILTER_NO_RULE_MATCHED, FILTER_SUBSTITUTION_TOO_DEEP};
 use super::prefix_words::{normalize_blanks, prefix_words, PrefixWord};
 use super::types::{Decision, EvaluationTrace, Rule, TraceKind};
 
-/// Bounds the number of stripping steps for one piece of a segment. Each
-/// form is evaluated again, so a longer run of syntax is stripped over
-/// several levels, up to the depth limit (where the engine denies). A piece
-/// that runs out of steps is reported as [`InnerCommands::overflow`].
+/// Bounds the number of stripping steps for one reading of a segment. A
+/// reading that runs out of steps is reported as
+/// [`InnerCommands::overflow`].
 const MAX_STEPS: usize = 64;
 
 /// Bounds the number of commands one segment yields; more are reported as
 /// [`InnerCommands::overflow`].
 const MAX_FORMS: usize = 8;
 
+const SYNTAX_OVERFLOW_REASON: &str = "Das Kommando enthält mehr Shell-Syntax oder Kommandos \
+     vor den eigentlichen Kommandos, als die Prüfung sicher auswertet";
+
 /// The commands inside a segment (see the module doc).
 #[derive(Debug, Default)]
 pub(super) struct InnerCommands {
     pub(super) forms: Vec<InnerCommand>,
-    /// More syntax or commands than the bounds allow: part of the segment
-    /// was not read, so a command hidden in it was not checked. The caller
-    /// must not treat the segment as checked (the engine asks for
-    /// `Confirm`, the risk rating is `Red`).
+    /// More syntax (`MAX_STEPS`) or more commands (`MAX_FORMS`) than the
+    /// bounds allow: part of the segment was not read, so a command hidden in
+    /// it was not checked. The caller must not treat the segment as checked
+    /// (the engine denies it, the risk rating is `Red`).
     pub(super) overflow: bool,
 }
 
@@ -44,8 +46,9 @@ pub(super) struct InnerCommand {
 impl<S: super::engine::PolicyStore> FilterEngine<S> {
     /// Adds the traces of the commands inside `segment` (see
     /// [`inner_commands`]) to `code_traces`, evaluated as commands of their
-    /// own one level deeper. Syntax or commands beyond the bounds return an
-    /// opaque reason (`Confirm`). Only what makes the segment stricter
+    /// own one level deeper. Syntax or commands beyond the bounds add a `Deny`
+    /// trace, since the unread part could hide a command a `Deny` rule or the
+    /// hard blacklist would stop. Only what makes the segment stricter
     /// counts: with a redirection taken out of `ls 2>/dev/null` no `Allow ls *`
     /// rule matches the command any more, which says nothing about the
     /// segment. So a "no rule matched" for the segment's own command is
@@ -56,7 +59,7 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
         rules: &[Rule],
         depth: usize,
         code_traces: &mut Vec<EvaluationTrace>,
-    ) -> Option<&'static str> {
+    ) {
         let inner = inner_commands(segment);
         code_traces.extend(inner.forms.iter().map(|form| {
             let mut trace = as_kind(
@@ -71,10 +74,21 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
             }
             trace
         }));
-        inner.overflow.then_some(
-            "Das Kommando enthält mehr Shell-Syntax vor Kommandos, \
-             als die Prüfung auswertet",
-        )
+        if inner.overflow {
+            code_traces.push(EvaluationTrace {
+                decision: Decision::Deny {
+                    reason: SYNTAX_OVERFLOW_REASON.to_string(),
+                    code: FILTER_SUBSTITUTION_TOO_DEEP.to_string(),
+                },
+                matched_rule: None,
+                matched_rule_origin: None,
+                matched_hard_blacklist_entry: None,
+                sub_command_traces: Vec::new(),
+                kind: TraceKind::EmbeddedCode,
+                segment_index: None,
+                checks: Vec::new(),
+            });
+        }
     }
 }
 
@@ -93,25 +107,99 @@ pub(crate) fn exceeds_syntax_bounds(segments: &[String]) -> bool {
 /// followed by `>`), the text is also read the POSIX way, as two commands.
 pub(super) fn inner_commands(segment: &str) -> InnerCommands {
     let original = normalize_blanks(segment);
+    let spaced = space_redirection_operators(segment);
     let mut result = InnerCommands::default();
-    let pieces = split_at_ampersand_redirects(segment);
-    for (index, piece) in pieces.iter().enumerate() {
-        // The first piece is the segment's own command; the later ones start
-        // with `>` and can be followed by a command of their own.
-        let same_command = index == 0;
-        // A piece that starts with `>` is a redirection; `strip` reads it.
-        if pieces.len() > 1 && !piece.starts_with('>') {
-            add(
-                &mut result,
-                &original,
-                normalize_blanks(piece),
-                same_command,
-            );
+    // The bash reading (and the only one without `&>`): the whole segment,
+    // with its redirections taken out wherever they stand.
+    let mut steps = MAX_STEPS;
+    strip(&spaced, &original, &mut steps, true, &mut result);
+    let pieces = split_at_ampersand_redirects(&spaced);
+    if pieces.len() > 1 {
+        // The POSIX reading: the first piece is the segment's own command;
+        // the later ones start with `>` and can be followed by a command of
+        // their own.
+        for (index, piece) in pieces.iter().enumerate() {
+            let same_command = index == 0;
+            // A piece that starts with `>` is a redirection; `strip` reads it.
+            if !piece.starts_with('>') {
+                add(
+                    &mut result,
+                    &original,
+                    normalize_blanks(piece),
+                    same_command,
+                );
+            }
+            let mut steps = MAX_STEPS;
+            strip(piece, &original, &mut steps, same_command, &mut result);
         }
-        let mut steps = MAX_STEPS;
-        strip(piece, &original, &mut steps, same_command, &mut result);
     }
     result
+}
+
+/// `text` with a blank in front of every unquoted redirection operator that
+/// is attached to the word before it (`rm>f -rf` reads `rm >f -rf`), so the
+/// operator is a word of its own. A file descriptor (`2>f`), `{fd}>f`, a
+/// process substitution (`<(x)`) and anything inside a substitution stay as
+/// they are.
+fn space_redirection_operators(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut backtick = false;
+    // The closers of the substitutions we are inside.
+    let mut closers: Vec<char> = Vec::new();
+    let mut word_start = 0;
+    let mut previous: Option<char> = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let mut attached = false;
+        if escaped {
+            escaped = false;
+        } else {
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some('\''), _) => {}
+                (_, '\\') => escaped = true,
+                (Some(_), _) => {}
+                (None, '\'' | '"') => quote = Some(c),
+                (None, '`') => backtick = !backtick,
+                _ => {}
+            }
+            if quote.is_none() && !backtick {
+                match c {
+                    '(' if !closers.is_empty() || matches!(previous, Some('$' | '<' | '>')) => {
+                        closers.push(')');
+                    }
+                    '{' if matches!(previous, Some('$')) || !closers.is_empty() => {
+                        closers.push('}');
+                    }
+                    ')' | '}' if closers.last() == Some(&c) => {
+                        closers.pop();
+                    }
+                    '<' | '>' if closers.is_empty() && chars.peek() != Some(&'(') => {
+                        let word = &out[word_start..];
+                        attached = !word.is_empty()
+                            && !matches!(previous, Some('<' | '>' | '&' | '|'))
+                            && !word.chars().all(|w| w.is_ascii_digit())
+                            && !(word.starts_with('{')
+                                && word.ends_with('}')
+                                && is_name(&word[1..word.len() - 1]));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if attached {
+            out.push(' ');
+            word_start = out.len();
+        }
+        if c.is_whitespace() {
+            word_start = out.len() + c.len_utf8();
+        }
+        out.push(c);
+        previous = Some(c);
+    }
+    out
 }
 
 fn add(result: &mut InnerCommands, original: &str, text: String, same_command: bool) {

@@ -337,9 +337,14 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      von `>`), wird das Kommando in beiden Lesarten geprüft; das strengere
      Ergebnis gilt.
    - `>&Wort` (bei Bash eine Umleitung in die Datei `Wort`, bei POSIX-Shells
-     ein Duplizieren des Dateideskriptors `Wort`) und `|&` (nur bei Bash
-     eine Pipe mit `2>&1`) trennen kein Kommando ab; das Kommando dahinter
-     wird in beiden Lesarten wie jedes andere geprüft.
+     ein Duplizieren des Dateideskriptors `Wort`) trennt kein Kommando ab;
+     das Kommando dahinter wird in beiden Lesarten wie jedes andere
+     geprüft. `|&` trennt in jeder Lesart zwei Kommandos (bei Bash
+     zusätzlich mit `2>&1`); das zweite wird wie jedes andere geprüft.
+   - Ein Umleitungsoperator, der ohne Leerzeichen an einem Wort hängt
+     (`docker rm>Datei -f`, `docker>Datei rm`), gilt wie ein getrenntes Wort.
+     Bei `&>` zwischen den Wörtern liest Bash `docker rm &>Datei -f x` als
+     ein Kommando `docker rm -f x`; auch diese Lesart wird geprüft.
    Diese Prüfung macht ein Ergebnis nur strenger: Das Teilkommando selbst
    behält seine Entscheidung (die Syntax davor verlangt weiterhin mindestens
    `Confirm`), und ein `Deny`, `Confirm` (auch aus einer Regel) oder
@@ -348,9 +353,11 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    nicht (`ls 2>/dev/null` ohne Umleitung passt auf keine Regel `ls *`);
    in der POSIX-Lesart von `&>` ist das Kommando nach der Umleitung ein
    eigenes Kommando, ohne passende Regel verlangt es `Confirm`. Hat das
-   Kommando mehr Syntax oder mehr Teilkommandos, als die Prüfung liest,
-   verlangt es mindestens `Confirm` und die Risiko-Einstufung ist `Red`,
-   nie `AutoExec`. Was die Zerlegung sonst nicht abbildet, bleibt ebenso
+   Kommando mehr Syntax vor dem Kommandonamen (mehr als 64 Schritte) oder
+   mehr verschiedene enthaltene Kommandos (mehr als 8), als die Prüfung
+   liest, wird es abgelehnt (`Deny`), weil im ungelesenen Teil ein
+   Kommando stehen könnte, das eine Deny-Regel oder die Hard-Blacklist
+   stoppt; die Risiko-Einstufung ist `Red`. Was die Zerlegung sonst nicht abbildet, bleibt ebenso
    mindestens `Confirm`.
 
 ## 5. Auswertungskontext und Auswertung

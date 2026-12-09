@@ -672,7 +672,7 @@ impl<S: PolicyStore> FilterEngine<S> {
                 TraceKind::EmbeddedCode,
             ));
         }
-        opaque_reasons.extend(self.add_compound_traces(&raw_text, rules, depth, &mut code_traces));
+        self.add_compound_traces(&raw_text, rules, depth, &mut code_traces);
         // Issue #55: `trap` handlers and `alias` values are code that runs
         // later, outside this evaluation (on a signal / at shell exit, or
         // when a later command starts with the alias name). Floor at
@@ -1065,7 +1065,7 @@ pub(super) const FILTER_HARD_BLACKLIST: &str = "FILTER_HARD_BLACKLIST";
 pub(super) const FILTER_OUTPUT_REDIRECTION: &str = "FILTER_OUTPUT_REDIRECTION";
 pub(super) const FILTER_COMMAND_SUBSTITUTION: &str = "FILTER_COMMAND_SUBSTITUTION";
 // Spec 0043, Fund B: Tiefen-Cap für verschachtelte Command-Substitution.
-const FILTER_SUBSTITUTION_TOO_DEEP: &str = "FILTER_SUBSTITUTION_TOO_DEEP";
+pub(super) const FILTER_SUBSTITUTION_TOO_DEEP: &str = "FILTER_SUBSTITUTION_TOO_DEEP";
 const FILTER_RULE_DENY: &str = "FILTER_RULE_DENY";
 const FILTER_RULE_CONFIRM: &str = "FILTER_RULE_CONFIRM";
 pub(super) const FILTER_NO_RULE_MATCHED: &str = "FILTER_NO_RULE_MATCHED";

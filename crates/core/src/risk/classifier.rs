@@ -115,9 +115,9 @@ impl RiskAccumulator {
 /// the result is never lower than without the unwrapping.
 pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulator) {
     let mut segments = segment_command(command);
-    // More shell syntax in front of the commands than the split reads: a
-    // command in the unread part was not rated, so the rating is not lower
-    // than Red.
+    // More shell syntax in front of the commands, or more commands behind
+    // it, than the split reads: a command in the unread part was not rated,
+    // so the rating is not lower than Red.
     if crate::filter::exceeds_syntax_bounds(&segments) && acc.server_risk < RiskLevel::Red {
         acc.server_risk = RiskLevel::Red;
         acc.server_risk_reason = Some(SYNTAX_OVERFLOW_RED_REASON);
@@ -290,7 +290,7 @@ impl CommandCheckFinding {
 }
 
 const SYNTAX_OVERFLOW_RED_REASON: &str =
-    "Zu viel Shell-Syntax vor den Kommandos: ein Teil konnte nicht eingestuft werden";
+    "Zu viel Shell-Syntax oder zu viele Kommandos: ein Teil konnte nicht eingestuft werden";
 
 const SFTP_SERVER_RED_REASON: &str =
     "Startet sftp-server (mit sudo: Dateizugriff mit Root-Rechten)";

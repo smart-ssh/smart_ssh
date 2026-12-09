@@ -226,27 +226,94 @@ async fn test_compound_confirm_rule_behind_syntax_is_kept() {
     }
 }
 
-/// Padding the syntax or the number of commands past the bounds never gives
-/// `AutoExec` or loses the verdict of the hidden command.
+/// Padding the syntax or the number of commands past the bounds is denied: a
+/// command in the unread part could be one a `Deny` rule or the hard
+/// blacklist stops.
 #[tokio::test]
-async fn test_compound_overflow_is_never_autoexec() {
+async fn test_compound_overflow_is_denied() {
     let many_steps = format!("{}docker rm -f prod", "! ".repeat(100));
-    let many_forms = format!("{}docker rm -f prod", "echo a &>/dev/null ".repeat(12));
+    // Distinct pieces, so every one is a form of its own and the bound on
+    // the number of forms is reached.
+    let many_forms: String = (0..12)
+        .map(|i| format!("echo a{i} &>/dev/null "))
+        .collect::<String>()
+        + "docker rm -f prod";
     let padded_allowed = format!("{}echo hi", "! ".repeat(100));
-    for cmd in [&many_steps, &many_forms, &padded_allowed] {
+    let padded_forms_allowed: String = (0..12)
+        .map(|i| format!("echo a{i} &>/dev/null "))
+        .collect::<String>()
+        + "echo hi";
+    for cmd in [
+        &many_steps,
+        &many_forms,
+        &padded_allowed,
+        &padded_forms_allowed,
+    ] {
         let decision = decide(docker_rules(), cmd).await;
-        match &decision {
-            Decision::Deny { .. } => {}
-            Decision::Confirm { reason, .. } => {
-                assert!(reason.contains("mehr Shell-Syntax"), "{cmd:?}: {reason}");
-            }
-            Decision::AutoExec => panic!("{cmd:?}: {decision:?}"),
-        }
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
     }
     let decision = decide(vec![allow_all()], &format!("{}rm -rf /", "! ".repeat(100))).await;
+    assert!(matches!(decision, Decision::Deny { .. }), "{decision:?}");
+}
+
+/// Bash reads `&>file` as one operator, so the command after it is the same
+/// command with its arguments behind the redirection.
+#[tokio::test]
+async fn test_compound_ampersand_redirect_between_arguments_hits_deny_rule() {
+    for cmd in [
+        "docker &>/dev/null rm -f prod",
+        "docker rm &>/dev/null -f prod",
+        "docker rm &> /dev/null -f prod",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
+
+/// A redirection operator without a blank in front of it is read like one
+/// with a blank.
+#[tokio::test]
+async fn test_compound_attached_redirection_operator_hits_deny_rule() {
+    for cmd in [
+        "docker rm>/tmp/x -f prod",
+        "docker rm>>/tmp/x -f prod",
+        "docker>/tmp/x rm -f prod",
+        "docker rm -f>/tmp/x prod",
+        "docker rm 2>/dev/null -f prod",
+        "docker rm -f prod>/tmp/x",
+        "! docker>/tmp/x rm -f prod",
+        "if docker>/tmp/x rm -f prod; then :; fi",
+        "echo a>/tmp/x; docker rm>/tmp/x -f prod",
+    ] {
+        let decision = decide(docker_rules(), cmd).await;
+        assert!(
+            matches!(decision, Decision::Deny { .. }),
+            "{cmd:?}: {decision:?}"
+        );
+    }
+}
+
+/// A command with command substitutions nested many levels deep (each behind
+/// a reserved word) is split in time that grows with its length, not with
+/// two to the power of it.
+#[test]
+fn test_compound_nested_substitutions_are_split_in_linear_work() {
+    let levels = 16;
+    let mut command = String::from("echo hi");
+    for _ in 0..levels {
+        command = format!("! echo $({command})");
+    }
+    let segments = crate::filter::segment_command(&command);
     assert!(
-        matches!(decision, Decision::Confirm { .. } | Decision::Deny { .. }),
-        "{decision:?}"
+        segments.len() <= levels * 8,
+        "{} segments for {levels} levels",
+        segments.len()
     );
 }
 
