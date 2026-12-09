@@ -11,6 +11,7 @@ use super::patterns::{
     SFTP_SERVER_INVOCATION, SSH_KEY_GLOB_CANDIDATES,
 };
 use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
+use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::{RiskAssessment, RiskLevel};
 
 /// Regelbasierter Klassifikator (Spec 0026, Abschnitt 2) —
@@ -246,6 +247,10 @@ fn rate_segments(
                 acc.data_risk = level;
                 acc.data_risk_reason = Some(reason);
             }
+        }
+        if acc.server_risk < RiskLevel::Red && destructive_sql(&lower) {
+            acc.server_risk = RiskLevel::Red;
+            acc.server_risk_reason = Some(SQL_DESTRUCTIVE_REASON);
         }
         if acc.data_risk < RiskLevel::Red && glob_reads_private_key(&lower) {
             acc.data_risk = RiskLevel::Red;
