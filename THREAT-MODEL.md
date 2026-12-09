@@ -630,17 +630,20 @@ Risks we know about and accept, with the reason.
   is closed at exit, so deleting a leftover `-wal` without the key does not
   re-open a move. Residual risk: someone who can replace the database file
   has two routes, and the page encryption covers neither. (a) They restore an
-  older encrypted copy of any age: it brings back the older host keys,
-  settings and MCP token, and if it is from before the move, the move is open
-  again, so the plain files next to it are read and adopted. This needs an
-  older copy but not the key. (b) They put in a plaintext database they built
+  older encrypted copy of any age, or only an older database file next to
+  the current `-wal`: it brings back the older host keys, settings and MCP
+  token, and if it is from before the move, the move is open again, so the
+  plain files next to it are read and adopted. This needs an older copy but
+  not the key. (b) They put in a plaintext database they built
   themselves. It can carry its own trusted host keys, security settings and
   MCP token, with no plain file at all; it can leave the move open and can
   keep planted values in force against the user's changes. This needs neither
   an older copy nor the key. Both routes need write access to the database
   file. Changes that were not yet checkpointed when the process was killed
-  can also be rolled back by removing the `-wal`; the move markers are not
-  among them.
+  can also be rolled back by removing the `-wal`. The move markers are
+  normally not among them, but a marker whose checkpoint did not complete (a
+  kill right after it was set, or another process holding the database open)
+  can still be rolled back.
 - **Unlocked app, compromised OS account.** While Smart SSH is running and
   unlocked, malware with your user's rights can read its memory or drive the
   UI. Encryption at rest does not help there.

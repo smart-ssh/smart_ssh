@@ -1480,6 +1480,43 @@ async fn test_1719_move_markers_survive_losing_the_wal_without_closing() {
     assert_eq!(move_markers(&b).await, (true, true, true));
 }
 
+/// The marking of a new database on its own: with the automatic checkpoint
+/// off, the marker is in the main file only because `mark_new_database_moved`
+/// checkpoints it itself. Without that checkpoint the copy has no marker table.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_1719_marking_a_new_database_checkpoints_without_autocheckpoint() {
+    let dir = tempfile::tempdir().expect("Temp-Verzeichnis");
+    let db_path = dir.path().join("smart-ssh.db");
+    let key = test_key();
+    let options = crate::encryption::encrypted_connect_options(&db_path, &key)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+        .pragma("wal_autocheckpoint", "0");
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .expect("anlegbar");
+    SqliteProfileStore::mark_new_database_moved(&pool, true)
+        .await
+        .expect("markiert");
+    let copy = dir.path().join("copy.db");
+    std::fs::copy(&db_path, &copy).expect("copies the main file only");
+    let copy_pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(crate::encryption::encrypted_connect_options(&copy, &key))
+        .await
+        .expect("the copy without -wal opens");
+    let flags: (i64, i64, i64) = sqlx::query_as(
+        "SELECT settings_done, host_keys_done, mcp_token_done FROM security_data_migration WHERE id = 1",
+    )
+    .fetch_one(&copy_pool)
+    .await
+    .expect("the marker is in the main file");
+    assert_eq!(flags, (1, 1, 1));
+    copy_pool.close().await;
+    pool.close().await;
+}
+
 /// The marker states of an opened store, as `(settings, host keys, MCP token)`.
 async fn move_markers(store: &SqliteProfileStore) -> (bool, bool, bool) {
     let state = store

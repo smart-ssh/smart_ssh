@@ -260,7 +260,8 @@ Nicht-Ziele:
   einem ungültigen gespeicherten Wert den ganzen Abschnitt weg statt nur
   diesen Eintrag. Restrisiko: Wer die Datenbankdatei ersetzen kann, hat zwei
   Wege (siehe THREAT-MODEL.md, Abschnitt 6): (a) eine verschlüsselte Kopie
-  beliebigen Alters einspielen; sie bringt die älteren Host-Keys,
+  beliebigen Alters einspielen (auch nur eine ältere Datenbankdatei neben der
+  aktuellen `-wal`); sie bringt die älteren Host-Keys,
   Einstellungen und das MCP-Token zurück, und stammt sie aus der Zeit vor dem
   Umzug, ist der Umzug wieder offen und die alten Dateien werden
   übernommen; das erfordert eine ältere Kopie, aber nicht den Schlüssel.
@@ -273,7 +274,10 @@ Nicht-Ziele:
   übernommen (Checkpoint) und die Datenbank beim Beenden geschlossen; das
   Entfernen einer übrig gebliebenen `-wal` ohne Schlüssel öffnet den Umzug
   daher nicht wieder. Offen bleibt, dass noch nicht übernommene Änderungen
-  bei einem abgebrochenen Prozess so zurückgesetzt werden können.
+  bei einem abgebrochenen Prozess so zurückgesetzt werden können; das gilt
+  auch für einen Vermerk, dessen Checkpoint nicht abgeschlossen wurde (Abbruch
+  unmittelbar nach dem Setzen, oder ein anderer Prozess hält die Datenbank
+  offen).
 
 ### Etappe 3 — Master-Passwort
 

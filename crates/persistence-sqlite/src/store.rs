@@ -371,7 +371,7 @@ impl SqliteProfileStore {
     /// (`tests_encryption::test_1719_the_marker_table_of_a_new_database_matches_migration_0034`
     /// compares the two). The marker is checkpointed into the main file, so
     /// removing a leftover `-wal` does not bring the move back.
-    async fn mark_new_database_moved(
+    pub(crate) async fn mark_new_database_moved(
         pool: &SqlitePool,
         encrypted_startup: bool,
     ) -> PersistenceResult<()> {
