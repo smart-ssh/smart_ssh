@@ -133,9 +133,12 @@ export function useSftpTransfers(
               row.id === event.transferId
                 ? {
                     ...row,
+                    // Spec 0054, part 3: `onServer` while one server command
+                    // runs; the checked steps of a fallback send counts again.
                     entries: {
                       done: Math.max(row.entries?.done ?? 0, entries.done),
                       total: entries.total ?? row.entries?.total ?? null,
+                      onServer: entries.onServer,
                     },
                   }
                 : row,
@@ -189,7 +192,12 @@ export function useSftpTransfers(
           setTransfers((prev) =>
             prev.map((t) =>
               t.id === event.transferId
-                ? { ...t, error: event.error, entriesDone: event.entriesDone ?? undefined }
+                ? {
+                    ...t,
+                    error: event.error,
+                    errorCode: event.errorCode ?? undefined,
+                    entriesDone: event.entriesDone ?? undefined,
+                  }
                 : t,
             ),
           );

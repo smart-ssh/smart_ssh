@@ -280,11 +280,11 @@ export type SessionOnlyPayload = { sessionId: string, };
 
 export type SessionSummaryDto = { sessionId: string, serverId: ServerId, serverName: string, status: ConnectionStatus, hasPendingAction: boolean, chatSessionId: string | null, mcp: McpSessionDto | null, };
 
-export type SftpEntriesProgress = { done: number, total: number | null, };
+export type SftpEntriesProgress = { done: number, total: number | null, onServer: boolean, };
 
 export type SftpFolderProgress = { filesDone: number, filesTotal: number, bytesDone: number, bytesTotal: number, };
 
-export type SftpTransferFinishedPayload = { sessionId: string, transferId: string, error: string | null, stopped: "cancelled" | "stopped" | null, incompleteRemotePath: string | null, entriesDone: number | null, };
+export type SftpTransferFinishedPayload = { sessionId: string, transferId: string, error: string | null, errorCode: string | null, stopped: "cancelled" | "stopped" | null, incompleteRemotePath: string | null, entriesDone: number | null, };
 
 export type SftpTransferKind = "upload" | "download" | "delete" | "chmod" | "chown";
 

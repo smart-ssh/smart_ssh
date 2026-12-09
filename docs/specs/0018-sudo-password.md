@@ -40,6 +40,10 @@ Zielserver abgelegt.
 - Das gespeicherte Sudo-Passwort dient zusätzlich dem Dateibrowser mit
   erhöhten Rechten (Spec 0067, A1): nur wenn sudo für `sftp-server` ein
   Passwort verlangt, nur nach einem Prompt-Marker und ohne Passwort-Dialog.
+  Ebenso dient es dem rekursiven Löschen, chmod und chown dieses Browsers,
+  die als ein sudo-Befehl auf dem Server laufen (Spec 0054, Teil 3): in der
+  Form aus Abschnitt 5 (`sudo -v` mit Prompt-Marker, dann der Befehl mit
+  `sudo -n`), das Passwort geht nie an das Werkzeug.
 - Der lokale Pseudo-Server unterstützt die Übergabe über die Standardeingabe nicht.
 
 ## 4. Speicherung
@@ -162,6 +166,9 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   nichts gesendet. Andere Teile einer Kommandozeile und das Programm, das
   `sudo` startet, erhalten es nie.
 - Als `root` angemeldet wird das Passwort nie übergeben.
+- Für den rekursiven Befehl des Dateibrowsers (Spec 0054, Teil 3) ist der
+  Aktionsdialog des Browsers (Löschen, Rechte, Besitzer) die Bestätigung im
+  Sinn von Abschnitt 7; er läuft nur im erhöhten Modus, nie als `root`.
 - Diese Zusagen gelten je Ausführung. Vertraut wird dem Konto auf dem
   Zielserver selbst: Was dort vor dem Kommando läuft (z. B. Startdateien
   der Login-Shell, der Suchpfad, laufende Prozesse des Kontos), gehört zum
