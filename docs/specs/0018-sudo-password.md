@@ -80,8 +80,10 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
    nicht durch dieses: Ohne Terminal bindet `sudo` die gespeicherten
    Anmeldedaten an den Elternprozess, und alle `sudo`-Aufrufe brauchen
    denselben. Auf einer Login-Shell, die die Sitzung nicht als POSIX-Shell
-   liest (Abschnitt 9), endet die Form stattdessen auf `; exit $?`, denn
-   `s=$?` ist in csh keine Zuweisung; dort bleiben die Anmeldedaten bis zum
+   liest (Abschnitt 9), endet die Form stattdessen auf `; exit $status`, denn
+   `s=$?` ist in csh keine Zuweisung und `$?` in fish ein Syntaxfehler;
+   `$status` ist in fish nativ, und die anderen Shells lesen es leer, sodass
+   `exit` den letzten Status behält; dort bleiben die Anmeldedaten bis zum
    Ablauf der `sudo`-eigenen Frist gespeichert.
 2. Das Passwort wird mit abschließendem Zeilenumbruch genau einmal über die
    Standardeingabe gesendet, und nur, wenn der Prompt-Marker auf der
@@ -217,6 +219,6 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   auch nicht in Quotes. Jedes andere `sudo`-Kommando läuft unverändert
   ohne Passwort, und das Ergebnis eines fehlgeschlagenen Aufrufs nennt den
   Grund. Eine Login-Shell, die die umgeschriebene Form gar nicht versteht
-  (z. B. fish, cmd), lässt das Kommando scheitern.
+  (z. B. cmd), lässt das Kommando scheitern; fish versteht sie.
 - Das Sudo-Passwort hat kein Ablaufdatum und keine erneute Abfrage; es folgt
   damit dem Modell des Login-Passworts.

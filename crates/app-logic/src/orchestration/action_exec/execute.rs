@@ -176,7 +176,9 @@ impl SudoMarkers {
 /// On a login shell that is not read as POSIX (`posix_shell` false, e.g.
 /// csh or tcsh), only a call without any character such a shell may read
 /// as syntax qualifies ([`ssh_manager_core::filter::is_plain_sudo_for_other_shells`]),
-/// and the tail is `; exit $?`: `s=$?` is no assignment in csh, so the
+/// and the tail is `; exit $status`: `s=$?` is no assignment in csh and `$?` is
+/// a parse error in fish. `$status` is native in fish, and the other shells
+/// read an unset `$status` as empty, so `exit` keeps the last status. The
 /// credentials stay cached there until sudo's own timeout.
 pub(super) fn command_with_stdin_password_flag(
     command: &str,
@@ -191,7 +193,7 @@ pub(super) fn command_with_stdin_password_flag(
     let tail = if posix_shell {
         "s=$?; sudo -k; exit $s"
     } else {
-        "exit $?"
+        "exit $status"
     };
     Some(format!(
         "sudo -S -p {} -v && printf '%s\\n' {} && sudo -n{rest}; {tail}",
