@@ -82,21 +82,37 @@ async fn copy_chunks(
     // if it alters size or mtime (mode or owner only with a held handle). The
     // attribute check also catches a change that restores the content again.
     let reread = reread_hash(sftp, path, size).await?;
+    let changed = || {
+        SshError::SftpBackupChanged(format!(
+            "'{path}' changed while it was being backed up; backup aborted"
+        ))
+    };
+    // A detected content mismatch wins over any error of the attribute check.
+    if reread != copied {
+        return Err(changed());
+    }
+    // A permission error here must not start the sudo fallback (only
+    // `SftpPermissionDenied` does): the file could be read, so the check
+    // cannot be verified and the write is refused instead.
+    let unverified = |e: SshError| match e {
+        SshError::SftpPermissionDenied(_) => SshError::SftpBackupChanged(format!(
+            "'{path}' could not be checked after it was backed up; backup aborted"
+        )),
+        other => other,
+    };
     let unchanged = match source.as_mut() {
         Some(h) => {
-            let after = h.fstat().await?;
-            let at_path = sftp.stat(path).await?;
+            let after = h.fstat().await.map_err(unverified)?;
+            let at_path = sftp.stat(path).await.map_err(unverified)?;
             same_attributes(&before, &after) && same_attributes(&before, &at_path)
         }
         None => {
-            let after = sftp.stat(path).await?;
+            let after = sftp.stat(path).await.map_err(unverified)?;
             after.size == before.size && after.modified == before.modified
         }
     };
-    if !unchanged || reread != copied {
-        return Err(SshError::SftpBackupChanged(format!(
-            "'{path}' changed while it was being backed up; backup aborted"
-        )));
+    if !unchanged {
+        return Err(changed());
     }
     Ok((offset, copied))
 }

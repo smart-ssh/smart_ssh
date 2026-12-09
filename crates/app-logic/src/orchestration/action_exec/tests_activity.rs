@@ -1549,6 +1549,43 @@ pub(super) async fn run_confirmed_write(sftp: &MockSftpSession, path: &str) -> T
     emitter
 }
 
+/// Like [`run_confirmed_write`], with a stored sudo password (so the sudo
+/// fallback is announced); also returns the commands sent through sudo.
+pub(super) async fn run_confirmed_write_with_sudo(
+    sftp: &MockSftpSession,
+    path: &str,
+) -> (TestEmitter, Vec<String>) {
+    let transport = MockSshTransport::default();
+    let stdin_calls = transport.stdin_calls_handle();
+    let mut session = session_allowing_all(transport);
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
+    let (session, _rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    let commands = stdin_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(c, _)| c.clone())
+        .collect();
+    (emitter, commands)
+}
+
 fn assert_no_backup_left(sftp: &MockSftpSession) {
     assert!(
         sftp.paths()

@@ -145,9 +145,12 @@ pub enum SshError {
     /// starts the sudo fallback); the file was not changed.
     SftpBackupSizeMismatch(String),
     /// Issue #1790: the backup before a file write was aborted because the
-    /// file changed while it was being copied (its content, or its size or
-    /// modification time, differ afterwards). Own variant with its own code
-    /// so that the chat card names the cause; the file was not written.
+    /// file changed while it was being copied (its content differs when read
+    /// again, or its size or modification time differ afterwards; mode and
+    /// owner are compared only with a held handle), or the attributes could
+    /// not be checked after the copy because of a permission error. Own
+    /// variant with its own code, so that the chat card names the cause and
+    /// the sudo fallback does not start; the file was not written.
     SftpBackupChanged(String),
     /// Spec 0098, A4: Das Lesen eines Secrets aus dem [`CredentialStore`]
     /// ist mit [`crate::profiles::CredentialError::Backend`] gescheitert —

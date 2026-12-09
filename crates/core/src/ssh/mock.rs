@@ -82,7 +82,7 @@ struct Inner {
     /// opened on once this count has moved on.
     replacements: HashMap<String, u32>,
     /// Path -> number of `stat` calls that still succeed.
-    stat_budget: HashMap<String, usize>,
+    stat_budget: HashMap<String, (usize, bool)>,
     /// Issue #625: Quellpfade, bei denen `rename` scheitern soll.
     rename_fails_for: HashSet<String>,
     /// Issue #625: Pfade, die `stat` als Ordner meldet.
@@ -311,7 +311,16 @@ impl MockSftpSession {
     pub fn with_stat_failure_after(self, path: impl Into<String>, n: usize) -> Self {
         lock_tolerating_poison(&self.inner)
             .stat_budget
-            .insert(path.into(), n);
+            .insert(path.into(), (n, false));
+        self
+    }
+
+    /// Like [`Self::with_stat_failure_after`], but the failure is a
+    /// permission error ([`SshError::SftpPermissionDenied`]).
+    pub fn with_stat_permission_denied_after(self, path: impl Into<String>, n: usize) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .stat_budget
+            .insert(path.into(), (n, true));
         self
     }
 
@@ -710,10 +719,14 @@ impl SftpSession for MockSftpSession {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("stat {path}"));
         if let Some(budget) = inner.stat_budget.get_mut(path) {
-            if *budget == 0 {
-                return Err(SshError::ChannelError(format!("stat failed: {path}")));
+            if budget.0 == 0 {
+                return Err(if budget.1 {
+                    SshError::SftpPermissionDenied(format!("stat denied: {path}"))
+                } else {
+                    SshError::ChannelError(format!("stat failed: {path}"))
+                });
             }
-            *budget -= 1;
+            budget.0 -= 1;
         }
         if inner.dirs.contains(path) {
             return Ok(RemoteEntry {

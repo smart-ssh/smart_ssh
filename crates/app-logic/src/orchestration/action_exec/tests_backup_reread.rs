@@ -4,7 +4,8 @@
 use ssh_manager_core::ssh::mock::MockSftpSession;
 
 use super::tests_activity::{
-    assert_failed_backup_left_nothing, confirmed_write, run_confirmed_write, sha256_of,
+    assert_failed_backup_left_nothing, confirmed_write, run_confirmed_write,
+    run_confirmed_write_with_sudo, sha256_of,
 };
 
 /// Issue #1790: with handle support all chunks of the copy come from one open
@@ -45,7 +46,10 @@ async fn test_backup_through_one_handle_is_exact_and_rereads_the_path() {
 
 /// Runs a confirmed write and returns the single chat error it ended with.
 async fn failed_write_error(sftp: &MockSftpSession, path: &str) -> serde_json::Value {
-    let emitter = run_confirmed_write(sftp, path).await;
+    single_chat_error(&run_confirmed_write(sftp, path).await)
+}
+
+fn single_chat_error(emitter: &crate::events::TestEmitter) -> serde_json::Value {
     let errors: Vec<serde_json::Value> = emitter
         .events
         .lock()
@@ -125,8 +129,8 @@ async fn test_backup_detects_a_same_size_in_place_change() {
     }
 }
 
-/// Asserts that a failed re-read is reported as the read error it is: not as
-/// "changed while backed up", and without any file content.
+/// Asserts that a failed re-read is not reported as "changed while backed
+/// up" and that the message carries no file content.
 fn assert_reread_error_reported_as_is(error: &serde_json::Value, content_marker: &str) {
     assert_ne!(error["code"], "SSH_SFTP_BACKUP_CHANGED", "{error}");
     let message = error["message"].as_str().unwrap();
@@ -136,7 +140,8 @@ fn assert_reread_error_reported_as_is(error: &serde_json::Value, content_marker:
 
 /// Issue #1790: when the re-read itself fails with a permission error, the
 /// copy fails closed; the error goes on to the sudo fallback (not set up here,
-/// so the chat shows it as it is).
+/// no sudo password is stored, so the chat shows the fallback's
+/// missing-password message instead of the read error).
 #[tokio::test]
 async fn test_backup_fails_when_the_reread_fails() {
     let path = "/home/deploy/reread.bin";
@@ -187,6 +192,34 @@ async fn test_backup_attribute_check_runs_after_the_reread() {
         let error = failed_write_error(&sftp, path).await;
         assert_eq!(error["code"], "SSH_SFTP_BACKUP_CHANGED", "{error}");
         assert_eq!(sftp.file_content(path), Some(vec![b'b'; 1000]));
+        assert_failed_backup_left_nothing(&sftp);
+    }
+}
+
+/// Issue #1790: a content mismatch that the re-read already found is not
+/// hidden by a permission error of the attribute check that follows: the
+/// write ends as "changed while backed up" and the sudo fallback (announced,
+/// password stored) does not start.
+#[tokio::test]
+async fn test_backup_content_mismatch_wins_over_a_permission_error_after_the_copy() {
+    let len = 2 * 256 * 1024 + 5;
+    for handles in [false, true] {
+        let path = "/home/deploy/mismatch.bin";
+        let mut sftp = MockSftpSession::new().with_file(path, vec![1u8; len]);
+        // Stats of `path`: the write flow, then (without handles only) the
+        // backup before the copy; the one after the copy is denied.
+        let allowed = if handles { 1 } else { 2 };
+        if handles {
+            sftp = sftp.with_read_handles();
+        }
+        let sftp = sftp
+            .with_in_place_change_after_reads(path, 1, vec![2u8; len])
+            .with_stat_permission_denied_after(path, allowed);
+        let (emitter, commands) = run_confirmed_write_with_sudo(&sftp, path).await;
+        let error = single_chat_error(&emitter);
+        assert!(commands.is_empty(), "no sudo fallback: {commands:?}");
+        assert_eq!(error["code"], "SSH_SFTP_BACKUP_CHANGED", "{error}");
+        assert_eq!(sftp.file_content(path), Some(vec![2u8; len]));
         assert_failed_backup_left_nothing(&sftp);
     }
 }
