@@ -43,3 +43,5 @@ pub use classifier::{
     RuleBasedRiskClassifier,
 };
 pub use types::{RiskAssessment, RiskLevel};
+#[cfg(test)]
+mod tests_unquoted_words;

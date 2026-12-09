@@ -134,6 +134,17 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    unverändert; ein Allow-Treffer macht ein solches Kommando nie
    automatisch ausführbar.
 
+   Deny-/Bestätigungs-Regeln, die Hard-Blacklist und die Risikoeinstufung
+   sehen jedes Wort des Kommandos auch in der Form, die die Shell an das
+   Programm übergibt: einfache und doppelte Quotes, `$'…'` und
+   Backslash-Escapes sind entfernt, die Wörter durch je ein Leerzeichen
+   verbunden. `rm -r"f" /`, `find . -"delete"` und `systemctl "reboot"`
+   treffen damit dieselben Regeln, Blacklist-Einträge und Risikomuster wie
+   die unquotierte Schreibweise. Das gilt zusätzlich zum Text, wie er
+   geschrieben wurde, und nur für Deny/Confirm, Blacklist und Risiko, nie
+   für eine Allow-Regel; ein Wort mit Expansion (`$x`) behält seinen Text.
+   Die Anzeige im Bestätigungsdialog bleibt der Originaltext.
+
    Die Zerlegung liest das Kommando so, wie die Shell es liest: Ein
    Backslash außerhalb von Quotes macht das nächste Zeichen zu einem
    gewöhnlichen Zeichen (`\'` öffnet keinen quotierten Bereich, `\;` trennt

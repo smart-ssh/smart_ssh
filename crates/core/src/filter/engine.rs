@@ -524,9 +524,19 @@ impl<S: PolicyStore> FilterEngine<S> {
         // obwohl Abschnitt 3.1 sie ausdrücklich "unabhängig von
         // Nutzerregeln" verlangt (unabhängiger Review-Pass, Spec 0002).
         let resolved_forms = parser::resolved_segment_forms(&original_literal, raw_segment);
+        // Issue #1982: every word without quotes and escapes, as the shell
+        // passes it to the program; matched next to the forms above.
+        let unquoted_forms = parser::unquoted_word_forms(
+            &[
+                vec![original_literal.clone(), stripped_literal.clone()],
+                resolved_forms.clone(),
+            ]
+            .concat(),
+        );
         let matched_hard_blacklist_entry = blacklist::matching_entry(&original_literal)
             .or_else(|| blacklist::matching_entry(&stripped_literal))
-            .or_else(|| blacklist::first_matching_entry(&resolved_forms));
+            .or_else(|| blacklist::first_matching_entry(&resolved_forms))
+            .or_else(|| blacklist::first_matching_entry(&unquoted_forms));
         let blacklist_decision = if matched_hard_blacklist_entry.is_some() {
             Decision::Confirm {
                 reason: "Hard-Blacklist: potenziell gefährliches Kommando".to_string(),
@@ -551,8 +561,12 @@ impl<S: PolicyStore> FilterEngine<S> {
                 Decision::AutoExec
             };
 
-        let (rule_decision, matched_rule, matched_rule_origin) =
-            evaluate_rules_explained(rules, &original_literal, &stripped_literal, &resolved_forms);
+        let (rule_decision, matched_rule, matched_rule_origin) = evaluate_rules_explained(
+            rules,
+            &original_literal,
+            &stripped_literal,
+            &[resolved_forms.clone(), unquoted_forms.clone()].concat(),
+        );
 
         let mut sub_command_traces: Vec<EvaluationTrace> = inner_contents
             .into_iter()
@@ -907,6 +921,9 @@ fn pattern_fingerprint(pattern: &super::types::Pattern) -> u64 {
 /// Aufruf. Gilt einheitlich für alle drei Aktionen (auch Allow), damit das
 /// Matching-Verhalten pro Regel konsistent bleibt, unabhängig davon, ob sie
 /// gerade blockiert oder erlaubt.
+///
+/// `resolved` enthält seit Issue #1982 auch die Formen mit entfernten
+/// Quotes/Escapes in jedem Wort (`parser::unquoted_word_forms`).
 ///
 /// Wie zuvor `evaluate_rules`, liefert zusätzlich die `RuleId` **und**
 /// `RuleOrigin` der gegriffenen Regel (falls eine gegriffen hat) für

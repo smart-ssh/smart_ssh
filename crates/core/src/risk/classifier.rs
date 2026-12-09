@@ -1,8 +1,8 @@
 use crate::filter::{
     ambiguous_text_fragments, exceeds_command_length_limit, extract_shell_c_style_codes,
     overlong_parts, program_source, resolve_effective_command, resolved_forms, runner_commands,
-    segment_command, strip_substitutions, ProgramSource, DEFAULT_MAX_COMMAND_LENGTH,
-    MAX_SUBSTITUTION_DEPTH,
+    segment_command, strip_substitutions, unquoted_word_forms, ProgramSource,
+    DEFAULT_MAX_COMMAND_LENGTH, MAX_SUBSTITUTION_DEPTH,
 };
 
 use super::patterns::{
@@ -195,8 +195,9 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
 }
 
 /// Rates `segments` plus `resolved` (their resolved forms) and the
-/// trailing-space forms of both against both pattern lists into `acc`;
-/// returns all forms that were rated.
+/// trailing-space forms of both, and the forms with every word unquoted,
+/// against both pattern lists into `acc`; returns the forms with quotes that
+/// were rated.
 fn rate_segments(
     mut segments: Vec<String>,
     resolved: Vec<String>,
@@ -228,7 +229,16 @@ fn rate_segments(
         .collect();
     segments.extend(padded);
 
-    for segment in &segments {
+    // Issue #1982: every word without quotes and escapes, as the shell passes
+    // it to the program (`rm -r"f" /` runs `rm -rf /`), rated like the forms
+    // with quotes but not returned: the callers read code out of the
+    // returned forms, and the unquoted text has no word boundaries to read it by.
+    let unquoted: Vec<String> = unquoted_word_forms(&segments)
+        .into_iter()
+        .flat_map(|form| [format!("{form} "), form])
+        .collect();
+
+    for segment in segments.iter().chain(&unquoted) {
         // Wie die Hard-Blacklist der Filter-Engine (s.
         // `filter::blacklist`-Modul-Kommentar) case-insensitiv über
         // Lowercasing statt eines `case_insensitive`-Glob-Builders —
