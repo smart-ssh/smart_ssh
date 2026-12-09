@@ -116,6 +116,7 @@ pub(super) async fn propose(
         action_id,
         action,
         emitter,
+        &NoApprovalObserver,
         &InMemoryProfileStore::default(),
         confirmations,
         origin,
@@ -1079,7 +1080,7 @@ async fn confirmed_write_with_size(
     sudo: bool,
 ) -> (Option<String>, Option<u64>, Option<String>) {
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S cp -p ", output(""))
+        .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
         .with_prefix_response("sudo -S ln -nT ", output(""))
         .with_prefix_response("sudo -S rm -f ", output(""))
         .with_prefix_response("sudo -S install -m ", output(""));
@@ -1267,13 +1268,13 @@ async fn test_sudo_fallback_file_larger_than_its_stat_size_runs_no_sudo_command(
         // (otherwise the regular backup would already abort on the size).
         .with_read_failure_after(path, 0);
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S cp -p ", output(""))
+        .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
         .with_prefix_response("sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let executed = transport.executed_handle();
     let mut session = session_allowing_all(transport);
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
-    let (session, _rx) = observed(session);
+    let (session, rx) = observed(session);
     session.set_sftp_for_tests(Box::new(sftp.clone())).await;
     let emitter = TestEmitter::default();
     let confirmations = ConfirmationRegistry::new();
@@ -1311,6 +1312,37 @@ async fn test_sudo_fallback_file_larger_than_its_stat_size_runs_no_sudo_command(
         .map(|(_, payload)| payload["code"].as_str().unwrap_or_default().to_string())
         .collect();
     assert_eq!(codes, ["SSH_SFTP_BACKUP_SIZE_MISMATCH"]);
+    // The ledger records the failed write with the same code, and no write.
+    session
+        .emit_session_ended(crate::activity::SessionEndReason::Closed)
+        .await;
+    let mut kinds = Vec::new();
+    loop {
+        let event = take(&rx, 1).remove(0);
+        if matches!(event.kind, ActivityEventKind::SessionEnded { .. }) {
+            break;
+        }
+        kinds.push(event.kind);
+    }
+    let failed: Vec<(&str, &str)> = kinds
+        .iter()
+        .filter_map(|k| match k {
+            ActivityEventKind::FileWriteFailed {
+                path: p,
+                error_code,
+                ..
+            } => Some((p.as_str(), error_code.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        failed,
+        [(path, "SSH_SFTP_BACKUP_SIZE_MISMATCH")],
+        "{kinds:?}"
+    );
+    assert!(!kinds
+        .iter()
+        .any(|k| matches!(k, ActivityEventKind::FileWritten { .. })));
 }
 
 /// Issue #1714: a file that yields more bytes than `stat` reported (grown,
@@ -1673,4 +1705,123 @@ async fn test_backup_fails_when_the_second_stat_fails() {
         .with_stat_failure_after(path, 2);
     run_confirmed_write(&sftp, path).await;
     assert_failed_backup_left_nothing(&sftp);
+}
+
+/// Runs one confirmed sudo-fallback write whose privileged `cp` ends with
+/// `cp_output`; returns the issued sudo commands and the recorded activity.
+async fn sudo_write_with_cp_output(
+    sftp: &MockSftpSession,
+    path: &str,
+    cp_output: CommandOutput,
+) -> (Vec<String>, Vec<ActivityEventKind>) {
+    let transport = MockSshTransport::default()
+        .with_prefix_response("sudo -S sh -c 'ulimit -f ", cp_output)
+        .with_prefix_response("sudo -S ln -nT ", output(""))
+        .with_prefix_response("sudo -S rm -f ", output(""))
+        .with_prefix_response("sudo -S install -m ", output(""));
+    let stdin_calls = transport.stdin_calls_handle();
+    let mut session = session_allowing_all(transport);
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
+    let (session, rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    let commands = stdin_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(c, _)| c.clone())
+        .collect();
+    let kinds = take(&rx, 2).into_iter().map(|e| e.kind).collect();
+    (commands, kinds)
+}
+
+fn limit_hit_output() -> CommandOutput {
+    CommandOutput {
+        stdout: Vec::new(),
+        stderr: b"cp: error writing 'x': File too large".to_vec(),
+        exit_code: Some(153),
+        truncated: false,
+    }
+}
+
+fn assert_limit_abort(commands: &[String], kinds: &[ActivityEventKind]) {
+    let cp = commands
+        .iter()
+        .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
+        .unwrap_or_else(|| panic!("{commands:?}"));
+    let tmp = cp.rsplit(' ').next().unwrap();
+    assert!(
+        commands
+            .iter()
+            .any(|c| c.starts_with("sudo -S rm -f ") && c.contains(tmp)),
+        "partial copy must be removed: {commands:?}"
+    );
+    assert!(
+        !commands
+            .iter()
+            .any(|c| c.starts_with("sudo -S ln ") || c.starts_with("sudo -S install")),
+        "{commands:?}"
+    );
+    assert!(
+        matches!(
+            &kinds[1],
+            ActivityEventKind::FileWriteFailed { error_code, .. }
+                if error_code == "SSH_SFTP_BACKUP_SIZE_MISMATCH"
+        ),
+        "{kinds:?}"
+    );
+}
+
+/// Issue #1781: an old file that is unreadable over SFTP and whose privileged
+/// copy exceeds the limit fails the write; the partial copy is removed.
+#[tokio::test]
+async fn test_sudo_fallback_unreadable_file_exceeding_the_copy_limit_fails() {
+    let path = "/etc/shadow-like";
+    let sftp = MockSftpSession::new()
+        .with_file(path, b"old".to_vec())
+        .with_permission_denied(path)
+        .with_read_failure(path);
+    let (commands, kinds) = sudo_write_with_cp_output(&sftp, path, limit_hit_output()).await;
+    assert_limit_abort(&commands, &kinds);
+}
+
+/// Issue #1781: a file that grows after the hash read is covered the same way.
+#[tokio::test]
+async fn test_sudo_fallback_file_growing_after_the_hash_read_fails_the_copy() {
+    let path = "/etc/growing.log";
+    let sftp = MockSftpSession::new()
+        .with_file(path, b"old".to_vec())
+        .with_permission_denied(path);
+    let (commands, kinds) = sudo_write_with_cp_output(&sftp, path, limit_hit_output()).await;
+    assert_limit_abort(&commands, &kinds);
+    let cp = commands.iter().find(|c| c.contains("ulimit -f ")).unwrap();
+    assert!(cp.contains("ulimit -f 1 &&"), "{cp}");
+}
+
+/// Issue #1781: a file within its size is backed up and written as before.
+#[tokio::test]
+async fn test_sudo_fallback_file_within_its_size_is_backed_up_and_written() {
+    let path = "/etc/ok.conf";
+    let sftp = MockSftpSession::new()
+        .with_file(path, b"old".to_vec())
+        .with_permission_denied(path);
+    let (commands, kinds) = sudo_write_with_cp_output(&sftp, path, output("")).await;
+    assert!(commands.iter().any(|c| c.contains("cp -p \"$1\"")));
+    assert!(commands.iter().any(|c| c.starts_with("sudo -S install")));
+    assert!(matches!(&kinds[1], ActivityEventKind::FileWritten { .. }));
 }

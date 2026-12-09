@@ -21,7 +21,7 @@ use super::super::test_support::{
     output, session_with_ai_provider, session_with_second_opinion, test_fresh_rejection_flag,
     test_session, MockAiProvider, MockSshTransport,
 };
-use super::handle_action_proposed;
+use super::{handle_action_proposed, ApprovalObserver, NoApprovalObserver};
 
 /// Obergrenze für jedes Warten in dieser Datei — großzügig genug für
 /// langsame CI-Läufer, klein genug, dass ein Hänger als Testfehler endet
@@ -69,6 +69,14 @@ impl Fixture {
         &self,
         emitter: Arc<dyn EventEmitter>,
     ) -> tokio::task::JoinHandle<bool> {
+        self.spawn_proposal_with(emitter, Arc::new(NoApprovalObserver))
+    }
+
+    fn spawn_proposal_with(
+        &self,
+        emitter: Arc<dyn EventEmitter>,
+        approvals: Arc<dyn ApprovalObserver>,
+    ) -> tokio::task::JoinHandle<bool> {
         let session = self.session.clone();
         let profile_store = self.profile_store.clone();
         let confirmations = self.confirmations.clone();
@@ -81,6 +89,7 @@ impl Fixture {
                     command: TEST_COMMAND.to_string(),
                 },
                 emitter.as_ref(),
+                approvals.as_ref(),
                 profile_store.as_ref(),
                 confirmations.as_ref(),
                 ActionOrigin::Internal,
@@ -714,6 +723,7 @@ impl Fixture {
                     command: TEST_COMMAND.to_string(),
                 },
                 emitter.as_ref(),
+                &NoApprovalObserver,
                 profile_store.as_ref(),
                 confirmations.as_ref(),
                 Some("client".to_string()),
@@ -895,8 +905,8 @@ async fn test_waiting_confirmation_keeps_its_proposal_until_cleaned_up() {
 }
 
 // ---------------------------------------------------------------------------
-// Issue #1630 — the emitter learns about an approval (stops the MCP
-// confirmation timeout), but not about a rejection.
+// Issue #1630 / #1818 — the approval observer learns about an approval
+// (stops the MCP confirmation timeout), but not about a rejection.
 // ---------------------------------------------------------------------------
 
 /// Counts `action_approved` calls and ignores events.
@@ -905,8 +915,7 @@ struct ApprovalCounter {
     approvals: std::sync::atomic::AtomicUsize,
 }
 
-impl EventEmitter for ApprovalCounter {
-    fn emit_event(&self, _event: &str, _payload: serde_json::Value) {}
+impl ApprovalObserver for ApprovalCounter {
     fn action_approved(&self) {
         self.approvals
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -916,7 +925,7 @@ impl EventEmitter for ApprovalCounter {
 async fn approvals_after_decision(decision: ActionUserDecision) -> usize {
     let fixture = Fixture::new();
     let counter = Arc::new(ApprovalCounter::default());
-    let task = fixture.spawn_proposal_with_emitter(counter.clone());
+    let task = fixture.spawn_proposal_with(fixture.emitter.clone(), counter.clone());
     let id = fixture.await_pending_indicator().await;
     assert_eq!(
         counter.approvals.load(std::sync::atomic::Ordering::SeqCst),
@@ -933,7 +942,7 @@ async fn approvals_after_decision(decision: ActionUserDecision) -> usize {
 }
 
 #[tokio::test]
-async fn test_issue_1630_approval_is_announced_to_the_emitter_once() {
+async fn test_issue_1630_approval_is_announced_to_the_observer_once() {
     assert_eq!(
         approvals_after_decision(ActionUserDecision::Approve).await,
         1
@@ -943,4 +952,23 @@ async fn test_issue_1630_approval_is_announced_to_the_emitter_once() {
 #[tokio::test]
 async fn test_issue_1630_rejection_is_not_announced_as_approval() {
     assert_eq!(approvals_after_decision(ActionUserDecision::Deny).await, 0);
+}
+
+/// Issue #1818: the default observer ignores the notification, and a chat
+/// approval runs the command exactly as before.
+#[tokio::test]
+async fn test_issue_1818_default_observer_does_nothing_and_chat_approval_runs() {
+    NoApprovalObserver.action_approved();
+
+    let fixture = Fixture::new();
+    let task = fixture.spawn_proposal();
+    let id = fixture.await_pending_indicator().await;
+    fixture
+        .confirmations
+        .resolve(&id, ActionUserDecision::Approve)
+        .expect("confirmation is open");
+    let executed = with_timeout("the proposal task did not end", task)
+        .await
+        .expect("task without panic");
+    assert!(executed, "an approved chat action must run");
 }

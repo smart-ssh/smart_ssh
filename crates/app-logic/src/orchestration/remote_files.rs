@@ -13,7 +13,7 @@ use ssh_manager_core::profiles::{AiAction, ProfileStore};
 use ssh_manager_core::ssh::elevated::shell_single_quote;
 use ssh_manager_core::ssh::{CommandOutput, SshError};
 
-use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter};
+use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter, PreviousFile};
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
@@ -30,7 +30,7 @@ pub(crate) const MAX_READ_FILE_BYTES: u64 = 256 * 1024;
 
 /// Issue #1550, Spec 0020 section 4.2 point 3: upper bound for reading the
 /// current target file for the diff preview. A larger file gets no content
-/// preview (flagged `previous_file_too_large`, issue #1559).
+/// preview (`PreviousFile::TooLarge`, issue #1559).
 pub(crate) const MAX_PREVIEW_FILE_BYTES: u64 = 1024 * 1024;
 
 /// Lowercase hex SHA-256 of `bytes` — the content fingerprint the activity
@@ -105,42 +105,38 @@ pub async fn ensure_sftp_open(session: &Session) -> Result<(), SshError> {
 
 /// Spec 0020, Abschnitt 4.2, Punkt 3: liest die aktuelle Zieldatei einer
 /// `WriteRemoteFile`-Aktion (falls vorhanden) für die Diff-Vorschau im
-/// Bestätigungsdialog. `(None, None)` für alle anderen Aktionstypen sowie
-/// wenn die Datei nicht existiert oder SFTP aus einem anderen Grund gerade
-/// nicht verfügbar ist (kein harter Fehler an dieser Stelle — die Vorschau
-/// ist eine Zusatzinformation, kein Blocker für den Vorschlag selbst).
-/// `(Some(text), None)` bei einer als UTF-8 dekodierbaren bestehenden
-/// Datei; `(None, Some(size))` bei einer bestehenden Binärdatei (Abschnitt
-/// 4.2, Punkt 3, letzter Satz). The third element (issue #1559) is `true`
-/// only when the existing file is larger than `MAX_PREVIEW_FILE_BYTES`: then
-/// content and size are both `None` (the size is not known, only that it is
-/// over the cap).
-pub(crate) async fn previous_file_content_for_action(
+/// Bestätigungsdialog. `None` für alle anderen Aktionstypen sowie wenn die
+/// Datei nicht existiert oder SFTP aus einem anderen Grund gerade nicht
+/// verfügbar ist (kein harter Fehler an dieser Stelle — die Vorschau ist eine
+/// Zusatzinformation, kein Blocker für den Vorschlag selbst).
+/// `Text` bei einer als UTF-8 dekodierbaren bestehenden Datei, `Binary` bei
+/// einer bestehenden Binärdatei (Abschnitt 4.2, Punkt 3, letzter Satz) und
+/// `TooLarge` (issue #1559), wenn sie größer als `MAX_PREVIEW_FILE_BYTES` ist
+/// (die Größe ist dann nicht bekannt, nur dass sie über der Grenze liegt).
+pub(crate) async fn previous_file_for_action(
     action: &AiAction,
     session: &Session,
-) -> (Option<String>, Option<u64>, bool) {
+) -> Option<PreviousFile> {
     let AiAction::WriteRemoteFile { path, .. } = action else {
-        return (None, None, false);
+        return None;
     };
-    if ensure_sftp_open(session).await.is_err() {
-        return (None, None, false);
-    }
+    ensure_sftp_open(session).await.ok()?;
     let mut guard = session.lock_sftp().await;
-    let Some(sftp) = guard.sftp() else {
-        return (None, None, false);
-    };
+    let sftp = guard.sftp()?;
     // Issue #1550: bounded read (cap + 1 detects "larger than the cap"); the
     // target may be a huge file or a special file such as /dev/zero.
     match sftp
         .read_file_capped(path, MAX_PREVIEW_FILE_BYTES + 1, &mut |_| {})
         .await
     {
-        Ok(bytes) if bytes.len() as u64 > MAX_PREVIEW_FILE_BYTES => (None, None, true),
-        Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(text) => (Some(text), None, false),
-            Err(err) => (None, Some(err.into_bytes().len() as u64), false),
-        },
-        Err(_) => (None, None, false),
+        Ok(bytes) if bytes.len() as u64 > MAX_PREVIEW_FILE_BYTES => Some(PreviousFile::TooLarge),
+        Ok(bytes) => Some(match String::from_utf8(bytes) {
+            Ok(content) => PreviousFile::Text { content },
+            Err(err) => PreviousFile::Binary {
+                size: err.into_bytes().len() as u64,
+            },
+        }),
+        Err(_) => None,
     }
 }
 
@@ -428,11 +424,7 @@ async fn copy_chunks(
             // One probe byte: anything more means the file is not the size
             // `stat` reported.
             if !sftp.read_range(path, offset, 1).await?.is_empty() {
-                return Err(SshError::SftpBackupSizeMismatch(format!(
-                    "'{path}' is larger than its reported size (a special file such as one \
-                     under /proc, or a file that is still growing); backup aborted, \
-                     the file was not changed"
-                )));
+                return Err(backup_size_mismatch(path));
             }
             break;
         }
@@ -548,19 +540,32 @@ async fn write_via_sftp_with_backup(
 /// Exit-Code als Kommando-Ergebnis zurückgibt) braucht dieser interne
 /// Aufbauschritt ein hartes Erfolg/Fehlschlag-Signal.
 async fn execute_privileged(
+    approval: &ApprovedFileWrite,
+    session: &Session,
+    command: &str,
+    password: &secrecy::SecretString,
+) -> Result<(), SshError> {
+    let output = run_privileged(approval, session, command, password).await?;
+    privileged_exit_result(&output)
+}
+
+/// Runs `command` like [`execute_privileged`] but returns the raw output, for
+/// callers that must tell failure causes apart.
+async fn run_privileged(
     // Proof that a confirmed `WriteRemoteFile` action leads here.
     _approval: &ApprovedFileWrite,
     session: &Session,
     command: &str,
     password: &secrecy::SecretString,
-) -> Result<(), SshError> {
+) -> Result<CommandOutput, SshError> {
     use secrecy::ExposeSecret;
     let mut stdin = password.expose_secret().as_bytes().to_vec();
     stdin.push(b'\n');
-    let output = {
-        let mut transport = session.transport.lock().await;
-        transport.execute_with_stdin(command, &stdin).await?
-    };
+    let mut transport = session.transport.lock().await;
+    transport.execute_with_stdin(command, &stdin).await
+}
+
+fn privileged_exit_result(output: &CommandOutput) -> Result<(), SshError> {
     if output.exit_code == Some(0) {
         Ok(())
     } else {
@@ -572,6 +577,51 @@ async fn execute_privileged(
     }
 }
 
+/// The error for a file that turned out larger than its reported size.
+fn backup_size_mismatch(path: &str) -> SshError {
+    SshError::SftpBackupSizeMismatch(format!(
+        "'{path}' is larger than its reported size (a special file such as one \
+         under /proc, or a file that is still growing); backup aborted, \
+         the file was not changed"
+    ))
+}
+
+/// Exit status a POSIX shell reports for a child killed by `SIGXFSZ`
+/// (128 + 25), which is what `RLIMIT_FSIZE` raises when `cp` writes past it.
+const EXIT_FILE_SIZE_LIMIT: i32 = 153;
+
+/// Bytes per block of the shell's `ulimit -f`. POSIX (and `dash`, and `bash`
+/// in POSIX mode, which is how `sh` runs it) counts 512-byte blocks; a shell
+/// counting 1024 bytes only makes the limit looser, never tighter.
+const ULIMIT_BLOCK_BYTES: u64 = 512;
+
+/// The privileged `cp -p` of `path` to `tmp`. With a known `old_size` it runs
+/// under `ulimit -f` of `old_size` plus one probe byte (rounded up to whole
+/// blocks), so a file that grew or is endless cannot fill the disk. Paths are
+/// passed as quoted positional arguments of `sh -c`; the password stays on
+/// stdin. The trailing `exit $?` keeps the shell the parent of `cp` (bash would
+/// otherwise exec it), so a `SIGXFSZ` death surfaces as exit status 153 rather
+/// than as a signal exit without a code. Without a size nothing bounds the copy and the command is plain
+/// `cp -p`.
+fn privileged_copy_command(path: &str, tmp: &str, old_size: Option<u64>) -> String {
+    let (path, tmp) = (shell_single_quote(path), shell_single_quote(tmp));
+    match old_size {
+        Some(size) => {
+            let blocks = size.saturating_add(1).div_ceil(ULIMIT_BLOCK_BYTES);
+            format!("sudo -S sh -c 'ulimit -f {blocks} && cp -p \"$1\" \"$2\"; exit $?' sh {path} {tmp}")
+        }
+        None => format!("sudo -S cp -p {path} {tmp}"),
+    }
+}
+
+/// `true` if the failed privileged copy hit the file-size limit.
+fn hit_file_size_limit(output: &CommandOutput) -> bool {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    output.exit_code == Some(EXIT_FILE_SIZE_LIMIT)
+        || stderr.contains("File too large")
+        || stderr.contains("File size limit exceeded")
+}
+
 /// Copies `path` to `backup` as root without ever overwriting or writing
 /// through whatever already sits at the backup name: `cp -p` to a random
 /// sibling name, then a hard link (`ln -nT`, no `-f`) from the sibling to
@@ -580,6 +630,8 @@ async fn execute_privileged(
 /// directory, and `-T` treats an existing real directory as the target itself
 /// (so the link fails instead of being created inside it). The sibling is
 /// removed whether or not the copy or the link succeeded; the first error wins.
+/// The copy is bounded by `old_size` (see [`privileged_copy_command`]); hitting
+/// that bound fails with `SftpBackupSizeMismatch`.
 /// Needs a server whose `ln` supports `-T` and a file system that allows hard
 /// links; otherwise the backup, and with it the write, fails.
 async fn copy_to_backup_via_sudo(
@@ -587,15 +639,18 @@ async fn copy_to_backup_via_sudo(
     session: &Session,
     path: &str,
     backup: &str,
+    old_size: Option<u64>,
     password: &secrecy::SecretString,
 ) -> Result<(), SshError> {
     let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
-    let cp_cmd = format!(
-        "sudo -S cp -p {} {}",
-        shell_single_quote(path),
-        shell_single_quote(&tmp)
-    );
-    let copied = execute_privileged(approval, session, &cp_cmd, password).await;
+    let cp_cmd = privileged_copy_command(path, &tmp, old_size);
+    let copied = match run_privileged(approval, session, &cp_cmd, password).await {
+        Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output) => {
+            Err(backup_size_mismatch(path))
+        }
+        Ok(output) => privileged_exit_result(&output),
+        Err(e) => Err(e),
+    };
     let linked = if copied.is_ok() {
         let ln_cmd = format!(
             "sudo -S ln -nT {} {}",
@@ -619,6 +674,11 @@ async fn copy_to_backup_via_sudo(
 /// SFTP-Lesevesuch würde mit derselben Rechte-Einschränkung scheitern wie
 /// der ursprüngliche Schreibversuch, SFTP kennt zudem kein eigenes
 /// "Kopieren".
+///
+/// Before the backup, the fallback reads the old file over SFTP (if readable),
+/// bounded to its `stat` size, to compute the "before" hash; if it yields more
+/// bytes, the whole write aborts with `SftpBackupSizeMismatch` before any
+/// `sudo` command runs, and the file stays unchanged.
 #[allow(clippy::too_many_arguments)]
 async fn write_via_sudo_fallback(
     approval: &ApprovedFileWrite,
@@ -638,7 +698,8 @@ async fn write_via_sudo_fallback(
 
     // "Before" hash: only when the old content is readable over SFTP (e.g. a
     // 0644 root file); `None` when the read is denied or fails. A file larger
-    // than its `stat` size aborts before `cp`, so no unbounded copy is made.
+    // than its `stat` size aborts before `cp`; the copy itself is bounded by
+    // `old_size` as well, for files that are unreadable here or grow later.
     let mut sha256_before = None;
     if existed {
         let mut guard = session.lock_sftp().await;
@@ -647,18 +708,14 @@ async fn write_via_sudo_fallback(
                 OldContentHash::Hash(hash) => sha256_before = Some(hash),
                 OldContentHash::Unreadable => {}
                 OldContentHash::Exceeded => {
-                    return Err(SshError::SftpBackupSizeMismatch(format!(
-                        "'{path}' is larger than its reported size (a special file such as \
-                         one under /proc, or a file that is still growing); backup aborted, \
-                         the file was not changed"
-                    )));
+                    return Err(backup_size_mismatch(path));
                 }
             }
         }
     }
 
     if let Some(backup) = &backup_path {
-        copy_to_backup_via_sudo(approval, session, path, backup, password).await?;
+        copy_to_backup_via_sudo(approval, session, path, backup, old_size, password).await?;
     }
 
     // `install -m` statt `mv`, um Rechte/Eigentümer des Ziels in einem
@@ -1032,5 +1089,82 @@ mod backup_tests {
         assert!(sftp
             .calls()
             .contains(&"create_file_exclusive /h/e.smartssh-backup-1".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod privileged_copy_tests {
+    use super::*;
+
+    /// Issue #1781: the limit is `old_size` plus one probe byte in whole
+    /// blocks; both paths are single-quoted positional arguments.
+    #[test]
+    fn test_privileged_copy_command_has_limit_and_quotes_paths() {
+        let cmd = privileged_copy_command("/etc/it's a file", "/etc/it's a file.bak.1", Some(512));
+        assert_eq!(
+            cmd,
+            "sudo -S sh -c 'ulimit -f 2 && cp -p \"$1\" \"$2\"; exit $?' sh \
+             '/etc/it'\\''s a file' '/etc/it'\\''s a file.bak.1'"
+        );
+        assert!(privileged_copy_command("/f", "/t", Some(0)).contains("ulimit -f 1 &&"));
+        assert!(privileged_copy_command("/f", "/t", Some(511)).contains("ulimit -f 1 &&"));
+    }
+
+    /// Issue #1781: without a known size the command stays a plain `cp -p`.
+    #[test]
+    fn test_privileged_copy_command_without_size_is_unbounded() {
+        assert_eq!(
+            privileged_copy_command("/f", "/t", None),
+            "sudo -S cp -p '/f' '/t'"
+        );
+    }
+
+    /// Issue #1781: run the real shell command against an endless source with
+    /// the inner `sh -c` script executed by `shell` (`sudo -S sh` is replaced
+    /// by `shell`, so the `ulimit`/`cp` script itself runs in that shell): the copy stops at the limit and is
+    /// recognised as such by the exit status alone (stderr is empty or
+    /// locale-dependent, and a shell that execs `cp` would lose the status).
+    #[cfg(unix)]
+    fn run_endless_copy(shell: &[&str]) {
+        let dir = std::env::temp_dir().join(format!("smartssh-1781-{}", Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let dst = dir.join("copy");
+        let cmd = privileged_copy_command("/dev/zero", dst.to_str().unwrap(), Some(0));
+        let script = cmd.strip_prefix("sudo -S sh ").unwrap();
+        let output = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("exec {} {script}", shell.join(" ")))
+            .output()
+            .unwrap();
+        let size = std::fs::metadata(&dst).map(|m| m.len()).unwrap_or(0);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let out = CommandOutput {
+            stdout: output.stdout,
+            stderr: Vec::new(),
+            exit_code: output.status.code(),
+            truncated: false,
+        };
+        assert_eq!(out.exit_code, Some(EXIT_FILE_SIZE_LIMIT), "{shell:?}");
+        assert!(hit_file_size_limit(&out), "{out:?}");
+        assert!(size <= 1024, "copy not bounded: {size}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_copy_command_stops_an_endless_source_in_sh() {
+        run_endless_copy(&["sh"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_privileged_copy_command_stops_an_endless_source_in_bash_posix() {
+        if std::process::Command::new("bash")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        run_endless_copy(&["bash", "--posix"]);
     }
 }

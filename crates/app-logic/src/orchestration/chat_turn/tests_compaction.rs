@@ -1139,6 +1139,7 @@ async fn test_mcp_action_on_shared_human_session_writes_no_persisted_history() {
             path: "/home/deploy/app.conf".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Mcp {
@@ -1240,6 +1241,7 @@ async fn test_mcp_rounds_excluded_from_persisted_summary_but_retained_in_activit
             command: "cat mcp_secret.log".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Mcp {
@@ -1473,6 +1475,7 @@ async fn test_mcp_action_within_existing_chat_round_only_excludes_the_mcp_messag
             command: "cat mcp_secret.log".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Mcp {

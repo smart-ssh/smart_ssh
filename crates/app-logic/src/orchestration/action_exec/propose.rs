@@ -15,7 +15,7 @@ use crate::confirmation_settled::emit_settled_for_rejection;
 use crate::dto::{ActionOrigin, ActionUserDecision};
 use crate::events::{
     emit_action_decision_escalated, emit_chat_action_proposed, emit_chat_action_result,
-    emit_risk_assessment_updated, ActionResultPayload, EventEmitter,
+    emit_risk_assessment_updated, ActionResultPayload, ChatActionProposedPayload, EventEmitter,
 };
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
@@ -29,7 +29,7 @@ use super::super::notes::note_target_preview_for_action;
 use super::super::pending_confirmation::{
     PendingConfirmation, ANOTHER_CONFIRMATION_PENDING_MESSAGE,
 };
-use super::super::remote_files::previous_file_content_for_action;
+use super::super::remote_files::previous_file_for_action;
 use crate::system_prompt::RequiredCapability;
 
 /// Issue #1667: the capability `action` needs and this server lacks, or
@@ -86,6 +86,7 @@ pub(crate) async fn handle_action_proposed(
     session_id: SessionId,
     mut action: AiAction,
     emitter: &dyn EventEmitter,
+    approvals: &dyn ApprovalObserver,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     origin: ActionOrigin,
@@ -99,6 +100,7 @@ pub(crate) async fn handle_action_proposed(
         session,
         session_id,
         emitter,
+        approvals,
         profile_store,
         action_confirmations,
         origin,
@@ -198,11 +200,27 @@ pub(crate) async fn handle_action_proposed(
     }
 }
 
+/// Told once when the user has really approved an action, before it runs.
+/// Not an event for the UI: the MCP backend uses it to stop its confirmation
+/// timeout (issue #1630). Called only after a user decision that is not a
+/// deny; never for a rejection, a filter block or an auto-execution.
+pub trait ApprovalObserver: Send + Sync {
+    fn action_approved(&self);
+}
+
+/// Default observer (chat flow): nobody waits for the approval.
+pub struct NoApprovalObserver;
+
+impl ApprovalObserver for NoApprovalObserver {
+    fn action_approved(&self) {}
+}
+
 /// Inputs shared by all steps of one `handle_action_proposed` run.
 pub(super) struct ProposeCtx<'a> {
     pub(super) session: &'a Session,
     pub(super) session_id: SessionId,
     pub(super) emitter: &'a dyn EventEmitter,
+    pub(super) approvals: &'a dyn ApprovalObserver,
     pub(super) profile_store: &'a dyn ProfileStore,
     pub(super) action_confirmations: &'a ConfirmationRegistry<ActionId, ActionUserDecision>,
     pub(super) origin: ActionOrigin,
@@ -391,27 +409,26 @@ async fn announce_proposal(
     let (previous_note_content, target_name) =
         note_target_preview_for_action(action, ctx.session, ctx.profile_store).await;
     // Issue #1550: a denied action never reads the target file.
-    let (previous_file_content, previous_file_size, previous_file_too_large) =
-        if matches!(decision, Decision::Deny { .. }) {
-            (None, None, false)
-        } else {
-            previous_file_content_for_action(action, ctx.session).await
-        };
+    let previous_file = if matches!(decision, Decision::Deny { .. }) {
+        None
+    } else {
+        previous_file_for_action(action, ctx.session).await
+    };
     let payload = emit_chat_action_proposed(
         ctx.emitter,
-        ctx.session_id,
-        ctx.action_id,
-        action.clone(),
-        decision.clone(),
-        previous_note_content,
-        uses_password,
-        previous_file_content,
-        previous_file_size,
-        previous_file_too_large,
-        target_name,
-        risk_assessment,
-        ctx.origin.clone(),
-        auto_exec_rules,
+        ChatActionProposedPayload {
+            session_id: ctx.session_id,
+            action_id: ctx.action_id,
+            action: action.clone(),
+            decision: decision.clone(),
+            previous_note_content,
+            uses_stored_sudo_password: uses_password,
+            previous_file,
+            target_name,
+            risk_assessment,
+            origin: ctx.origin.clone(),
+            auto_exec_rules,
+        },
     );
     ctx.session
         .remember_proposal(ctx.action_id, payload.clone());
@@ -727,7 +744,7 @@ async fn await_confirmation(
         user_decision,
         ActionUserDecision::Deny | ActionUserDecision::DenyReconnect
     ) {
-        ctx.emitter.action_approved();
+        ctx.approvals.action_approved();
     }
     if matches!(user_decision, ActionUserDecision::Deny) {
         ctx.earlier_rejection
@@ -763,11 +780,13 @@ async fn await_confirmation(
 /// `handle_action_proposed` selbst `pub(crate)` zu machen: die
 /// internen Parameter `round`/`origin` sollen von außerhalb dieses Moduls
 /// nicht frei wählbar sein.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(
     session: &Session,
     session_id: SessionId,
     action: AiAction,
     emitter: &dyn EventEmitter,
+    approvals: &dyn ApprovalObserver,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     client_name: Option<String>,
@@ -796,6 +815,7 @@ pub async fn handle_mcp_action_proposed(
         session_id,
         action,
         emitter,
+        approvals,
         profile_store,
         action_confirmations,
         ActionOrigin::Mcp { client_name },

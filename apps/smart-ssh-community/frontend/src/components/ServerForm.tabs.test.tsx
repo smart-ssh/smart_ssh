@@ -3,7 +3,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createServer, getServer, updateServer } from "../api/api";
+import {
+  createServer,
+  getServer,
+  largeNoteDialogThresholdChars,
+  requestNoteShrink,
+  updateServer,
+} from "../api/api";
 import { testI18n } from "../testI18n";
 import type { ServerDto } from "../api/types";
 import { ServerForm } from "./ServerForm";
@@ -38,7 +44,9 @@ vi.mock("../api/fileDialog", () => ({
 }));
 
 vi.mock("../settings/riskSettings", () => ({
-  loadRiskClassifierSettings: vi.fn(() => Promise.resolve({ enabled: false, providerId: null })),
+  loadRiskClassifierSettings: vi.fn(() =>
+    Promise.resolve({ enabled: false, providerId: null }),
+  ),
 }));
 
 const SERVER_ID = "11111111-1111-4111-8111-111111111111";
@@ -70,11 +78,17 @@ function serverDto(overrides: Partial<ServerDto> = {}): ServerDto {
   };
 }
 
-const tabNames = () => screen.getAllByRole("tab").map((t) => t.textContent?.trim());
-const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
-const panelOf = (el: HTMLElement) => el.closest('[role="tabpanel"]') as HTMLElement;
+const tabNames = () =>
+  screen.getAllByRole("tab").map((t) => t.textContent?.trim());
+const openTab = (name: string) =>
+  fireEvent.click(screen.getByRole("tab", { name }));
+const panelOf = (el: HTMLElement) =>
+  el.closest('[role="tabpanel"]') as HTMLElement;
 
-function renderForm(serverId: string | null = SERVER_ID, extra: Partial<Parameters<typeof ServerForm>[0]> = {}) {
+function renderForm(
+  serverId: string | null = SERVER_ID,
+  extra: Partial<Parameters<typeof ServerForm>[0]> = {},
+) {
   return render(
     <I18nextProvider i18n={testI18n}>
       <ServerForm
@@ -102,28 +116,51 @@ describe("ServerForm tabs (issue #606)", () => {
     renderForm();
     expect(await screen.findByDisplayValue("web-01")).toBeInTheDocument();
 
-    expect(tabNames()).toEqual(["Allgemein", "Verbindung", "Sicherheit", "Notizen"]);
-    expect(screen.getByRole("tab", { name: "Allgemein" })).toHaveAttribute("aria-selected", "true");
+    expect(tabNames()).toEqual([
+      "Allgemein",
+      "Verbindung",
+      "Sicherheit",
+      "Notizen",
+    ]);
+    expect(screen.getByRole("tab", { name: "Allgemein" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
 
-    const inTab = (el: HTMLElement) => panelOf(el).getAttribute("id")?.split("-panel-")[1];
+    const inTab = (el: HTMLElement) =>
+      panelOf(el).getAttribute("id")?.split("-panel-")[1];
     expect(inTab(screen.getByDisplayValue("web-01"))).toBe("general");
     expect(inTab(screen.getByLabelText("Gruppe"))).toBe("general");
-    expect(inTab(screen.getByDisplayValue("example.invalid"))).toBe("connection");
+    expect(inTab(screen.getByDisplayValue("example.invalid"))).toBe(
+      "connection",
+    );
     expect(inTab(screen.getByDisplayValue("deploy"))).toBe("connection");
-    expect(inTab(screen.getByRole("button", { name: "Verbindung testen", hidden: true }))).toBe("connection");
-    expect(inTab(screen.getByRole("radio", { name: /Streng/, hidden: true }))).toBe("security");
+    expect(
+      inTab(
+        screen.getByRole("button", { name: "Verbindung testen", hidden: true }),
+      ),
+    ).toBe("connection");
+    expect(
+      inTab(screen.getByRole("radio", { name: /Streng/, hidden: true })),
+    ).toBe("security");
     expect(screen.getByDisplayValue("web-01")).toBeVisible();
     expect(screen.getByDisplayValue("example.invalid")).not.toBeVisible();
-    expect(screen.getByRole("button", { name: "Server löschen" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Server löschen" }),
+    ).toBeVisible();
   });
 
   it("keeps unsaved edits across tab switches and saves them with one updateServer call", async () => {
     renderForm();
     expect(await screen.findByDisplayValue("web-01")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByDisplayValue("web-01"), { target: { value: "web-02" } });
+    fireEvent.change(screen.getByDisplayValue("web-01"), {
+      target: { value: "web-02" },
+    });
     openTab("Verbindung");
-    fireEvent.change(screen.getByDisplayValue("example.invalid"), { target: { value: "other.invalid" } });
+    fireEvent.change(screen.getByDisplayValue("example.invalid"), {
+      target: { value: "other.invalid" },
+    });
     openTab("Sicherheit");
     openTab("Allgemein");
     expect(screen.getByDisplayValue("web-02")).toBeInTheDocument();
@@ -143,7 +180,9 @@ describe("ServerForm tabs (issue #606)", () => {
     expect(await screen.findByDisplayValue("web-01")).toBeInTheDocument();
     for (const name of ["Allgemein", "Verbindung", "Sicherheit"]) {
       openTab(name);
-      expect(screen.getByRole("button", { name: "Speichern" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Speichern" }),
+      ).toBeInTheDocument();
     }
     openTab("Notizen");
     expect(screen.queryByRole("button", { name: "Speichern" })).toBeNull();
@@ -153,20 +192,36 @@ describe("ServerForm tabs (issue #606)", () => {
     renderForm();
     expect(await screen.findByDisplayValue("web-01")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByDisplayValue("example.invalid"), { target: { value: "" } });
-    expect(screen.getByRole("tab", { name: "Allgemein" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.change(screen.getByDisplayValue("example.invalid"), {
+      target: { value: "" },
+    });
+    expect(screen.getByRole("tab", { name: "Allgemein" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
 
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: /Verbindung/ })).toHaveAttribute("aria-selected", "true"),
+      expect(screen.getByRole("tab", { name: /Verbindung/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
     );
-    expect(screen.getByRole("tab", { name: /Verbindung/ })).toHaveTextContent("Enthält Fehler");
-    expect(screen.getByRole("tab", { name: /Allgemein/ })).not.toHaveTextContent("Enthält Fehler");
+    expect(screen.getByRole("tab", { name: /Verbindung/ })).toHaveTextContent(
+      "Enthält Fehler",
+    );
+    expect(
+      screen.getByRole("tab", { name: /Allgemein/ }),
+    ).not.toHaveTextContent("Enthält Fehler");
     expect(updateServer).not.toHaveBeenCalled();
 
     // Fixing the field clears the mark.
-    fireEvent.change(screen.getByLabelText("Host"), { target: { value: "x.invalid" } });
-    expect(screen.getByRole("tab", { name: /Verbindung/ })).not.toHaveTextContent("Enthält Fehler");
+    fireEvent.change(screen.getByLabelText("Host"), {
+      target: { value: "x.invalid" },
+    });
+    expect(
+      screen.getByRole("tab", { name: /Verbindung/ }),
+    ).not.toHaveTextContent("Enthält Fehler");
   });
 
   it("moves between tabs with the arrow keys, Home and End", async () => {
@@ -180,10 +235,17 @@ describe("ServerForm tabs (issue #606)", () => {
     expect(connection).toHaveFocus();
     fireEvent.keyDown(connection, { key: "End" });
     expect(screen.getByRole("tab", { name: "Notizen" })).toHaveFocus();
-    fireEvent.keyDown(screen.getByRole("tab", { name: "Notizen" }), { key: "Home" });
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Notizen" }), {
+      key: "Home",
+    });
     expect(screen.getByRole("tab", { name: "Allgemein" })).toHaveFocus();
-    fireEvent.keyDown(screen.getByRole("tab", { name: "Allgemein" }), { key: "ArrowLeft" });
-    expect(screen.getByRole("tab", { name: "Notizen" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Allgemein" }), {
+      key: "ArrowLeft",
+    });
+    expect(screen.getByRole("tab", { name: "Notizen" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("shows General, Connection and Security for a new server", () => {
@@ -193,7 +255,11 @@ describe("ServerForm tabs (issue #606)", () => {
 
   it("shows General and Notes only for the local pseudo-server", async () => {
     vi.mocked(getServer).mockResolvedValue(
-      serverDto({ id: "00000000-0000-0000-0000-000000000000", isLocal: true, name: "Localhost" }),
+      serverDto({
+        id: "00000000-0000-0000-0000-000000000000",
+        isLocal: true,
+        name: "Localhost",
+      }),
     );
     renderForm("00000000-0000-0000-0000-000000000000");
     await waitFor(() => expect(tabNames()).toEqual(["Allgemein", "Notizen"]));
@@ -215,6 +281,33 @@ describe("ServerForm tabs (issue #606)", () => {
         />
       </I18nextProvider>,
     );
-    expect(screen.getByRole("tab", { name: "Allgemein" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Allgemein" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("shows the translated error of a failing 'summarise now' request on the local server's notes tab", async () => {
+    vi.mocked(getServer).mockResolvedValue(
+      serverDto({ isLocal: true, notes: "x".repeat(200) }),
+    );
+    vi.mocked(requestNoteShrink).mockRejectedValue({
+      code: "AI_TIMEOUT",
+      message: "raw backend text",
+    });
+    vi.mocked(largeNoteDialogThresholdChars).mockResolvedValue(10);
+    renderForm();
+
+    openTab("Notizen");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Jetzt zusammenfassen" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Der KI-Provider hat zu lange nicht geantwortet. Kurz warten und erneut senden; bei einem lokalen Modell: ist der Rechner ausgelastet oder das Modell zu groß?",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("raw backend text")).toBeNull();
   });
 });

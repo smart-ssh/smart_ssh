@@ -13,6 +13,9 @@
 
 use std::path::Path;
 
+#[cfg(unix)]
+mod acl;
+
 /// Result of a successful data directory check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct DirTrust {
@@ -151,7 +154,6 @@ struct FollowedLink {
 /// reason names the offending directory or link.
 #[cfg(unix)]
 pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<std::path::PathBuf, String> {
-    use std::os::unix::fs::MetadataExt;
     let (resolved, links) = walk_path(path).map_err(|e| format!("cannot resolve {what}: {e}"))?;
     let uid = current_uid();
     for link in &links {
@@ -167,22 +169,37 @@ pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<std::path::Path
         .flat_map(|l| l.holder.ancestors())
         .chain(resolved.ancestors().skip(1));
     for dir in chain {
-        let meta = std::fs::symlink_metadata(dir).map_err(|e| {
-            format!(
-                "cannot read the parent directory {} of {what}: {e}",
-                dir.display()
-            )
-        })?;
-        ancestor_verdict(
-            meta.uid(),
-            meta.gid(),
-            meta.mode(),
-            uid,
-            platform_admin_gids(),
-        )
-        .map_err(|why| format!("the parent directory {} of {what} {why}", dir.display()))?;
+        check_ancestor_dir(dir, what)?;
     }
     Ok(resolved)
+}
+
+/// Applies [`ancestor_verdict`] to one directory on the chain of `what`; on
+/// Linux it also refuses a write entry in the directory's ACL (not for sticky
+/// directories, which are accepted by mode).
+#[cfg(unix)]
+fn check_ancestor_dir(dir: &Path, what: &str) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(dir).map_err(|e| {
+        format!(
+            "cannot read the parent directory {} of {what}: {e}",
+            dir.display()
+        )
+    })?;
+    let described = format!("the parent directory {} of {what}", dir.display());
+    ancestor_verdict(
+        meta.uid(),
+        meta.gid(),
+        meta.mode(),
+        current_uid(),
+        platform_admin_gids(),
+    )
+    .map_err(|why| format!("{described} {why}"))?;
+    // A sticky directory is accepted by mode regardless of who may write.
+    if !sticky(meta.mode()) {
+        acl::check_path_acl(dir, &described)?;
+    }
+    Ok(())
 }
 
 /// Resolves `path` component by component. Returns the resolved path and the
@@ -475,6 +492,7 @@ pub(crate) fn read_pointer_file(path: &Path) -> Result<Option<String>, String> {
             return Err(REASON_POINTER_FILE_MODIFIABLE.to_owned());
         }
         pointer_file_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)?;
+        acl::check_file_acl(&file, "the pointer file")?;
     }
     #[cfg(windows)]
     windows_dacl::check_opened_pointer_file(&file)?;
@@ -498,6 +516,10 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
             std::fs::symlink_metadata(&resolved).map_err(|e| format!("cannot read it: {e}"))?;
         let trust =
             data_dir_verdict(meta.uid(), meta.mode(), current_uid()).map_err(str::to_owned)?;
+        acl::check_path_acl(
+            &resolved,
+            &format!("the data directory {}", resolved.display()),
+        )?;
         Ok((resolved, trust))
     }
     #[cfg(windows)]
@@ -517,8 +539,10 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
 /// leaf was new. A leaf the app creates itself is owner-only: 0700 on
 /// Linux/macOS, and on Windows created atomically with a protected
 /// owner-only DACL, because a leaf created with its parent's inherited ACL
-/// would let another user plant an entry before the ACL is replaced. Parents
-/// keep their mode or ACL; an existing leaf is left as it is (the caller
+/// would let another user plant an entry before the ACL is replaced. On Unix
+/// missing parents are created 0700 too, and only after the existing part of
+/// the chain passed the ancestor check; on Windows parents keep the inherited
+/// ACL. Existing parents keep their mode or ACL; an existing leaf is left as it is (the caller
 /// checks it with `check_data_dir`). The error is the reason text for
 /// `DataDirError`.
 pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
@@ -535,13 +559,57 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
             .map_err(|e| format!("cannot create it as owner-only: {e}"))?;
         Ok(true)
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        create_missing_dirs_owner_only(path)?;
+        ssh_manager_core::fs_hardening::try_harden_permissions(path, 0o700, "data directory")
+            .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))?;
+        Ok(true)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
         ssh_manager_core::fs_hardening::try_harden_permissions(path, 0o700, "data directory")
             .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))?;
         Ok(true)
     }
+}
+
+/// Unix: creates the missing components of `path` (parents and leaf), each
+/// with mode 0700 so the process umask cannot make them group- or
+/// world-writable. The existing part of the chain (the deepest existing
+/// ancestor, itself included, plus its own ancestors) is checked like
+/// `check_ancestors` does **before** the first component is created; if it is
+/// refused nothing is created. Existing directories keep their mode.
+#[cfg(unix)]
+fn create_missing_dirs_owner_only(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt;
+    use std::path::PathBuf;
+    let absolute = std::path::absolute(path).map_err(|e| format!("cannot create it: {e}"))?;
+    let comps: Vec<_> = absolute.components().collect();
+    let existing_len = (1..=comps.len())
+        .rev()
+        .find(|&n| std::fs::symlink_metadata(comps[..n].iter().collect::<PathBuf>()).is_ok())
+        .unwrap_or(0);
+    let prefix: PathBuf = comps[..existing_len].iter().collect();
+    let missing = &comps[existing_len..];
+    if missing
+        .iter()
+        .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err("cannot create it: a \"..\" follows a folder that does not exist".to_owned());
+    }
+    let what = "the data directory";
+    let mut dir = check_ancestors(&prefix, what)?;
+    check_ancestor_dir(&dir, what)?;
+    for component in missing {
+        dir.push(component);
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .map_err(|e| format!("cannot create it: {e}"))?;
+    }
+    Ok(())
 }
 
 /// Windows: the owner must be the current user (or Administrators, SYSTEM,
