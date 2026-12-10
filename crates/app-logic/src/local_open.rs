@@ -215,6 +215,11 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "timeout",
     "flock",
     "script",
+    "watch",
+    "pkexec",
+    "run0",
+    "firejail",
+    "jexec",
     // Interpreters and runtimes.
     "perl",
     "ruby",
@@ -244,6 +249,13 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "groovy",
     "scala",
     "kotlin",
+    "ocaml",
+    "mono",
+    "gjs",
+    "jrunscript",
+    "m4",
+    "dc",
+    "cmake",
     "julia",
     "rscript",
     "ghc",
@@ -295,6 +307,8 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "es",
     "scsh",
     "posh",
+    "oksh",
+    "lksh",
     "sash",
     "tmux",
     "screen",
@@ -310,6 +324,11 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "valgrind",
     // Further interpreters and runtimes.
     "pythonw",
+    "py",
+    "pyw",
+    "rubyw",
+    "phpdbg",
+    "nodemon",
     "ipython",
     "bpython",
     "jupyter",
@@ -347,6 +366,9 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "wine-development",
     "wine-preloader",
     "wine64-preloader",
+    "wineconsole",
+    "winedbg",
+    "winefile",
     "busybox-static",
     // Windows programs that run scripts, installers or other programs.
     "mmc",
@@ -378,6 +400,8 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "dfsvc",
     "infdefaultinstall",
     "syncappvpublishingserver",
+    "autohotkey",
+    "pcwrun",
     // Terminal emulators: they run what they are given.
     "terminal",
     "xterm",
@@ -404,6 +428,14 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "iterm2",
     "hyper",
     "warp",
+    "tabby",
+    "sakura",
+    "terminology",
+    "qterminal",
+    "cool-retro-term",
+    "windowsterminal",
+    "sensible-terminal",
+    "xdg-terminal-exec",
     // Dynamic loaders.
     "ld",
     "ld.so",
@@ -434,6 +466,9 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "xdg-email",
     "shellexecute",
     "cygstart",
+    "dex",
+    "appimagelauncher",
+    "gdebi-gtk",
     // File managers: they open the file with the default application.
     "nautilus",
     "nemo",
@@ -476,6 +511,10 @@ const LAUNCHER_PROGRAMS: &[&str] = &[
     "archive utility",
     "disk utility",
     "dropzone",
+    "jar launcher",
+    "python launcher",
+    "diskimagemounter",
+    "keychain access",
 ];
 
 /// Name prefixes of launchers that come in versions or variants
@@ -505,6 +544,8 @@ const LAUNCHER_PREFIXES: &[&str] = &[
     "kde-open",
     "kioclient",
     "busybox",
+    "wish",
+    "qemu",
 ];
 
 /// Whether `name` is `prefix` alone or `prefix` followed by a non-letter.
@@ -530,14 +571,50 @@ fn launcher_base_name(path: &str) -> String {
     name
 }
 
+/// `name` without the build variants distributions append to a program
+/// name: `-static` (`bash-static`), `.distrib` (`sh.distrib`) and an
+/// architecture triplet (`perl5.38-x86_64-linux-gnu`).
+fn without_build_suffix(name: &str) -> String {
+    let mut name = name;
+    for arch in [
+        "-x86_64",
+        "-aarch64",
+        "-arm",
+        "-i386",
+        "-i686",
+        "-riscv64",
+        "-powerpc64",
+        "-s390x",
+    ] {
+        if let Some(i) = name.find(arch) {
+            name = &name[..i];
+        }
+    }
+    let name = name.strip_suffix("-static").unwrap_or(name);
+    name.strip_suffix(".distrib").unwrap_or(name).to_string()
+}
+
 /// Whether the file name in `path`, or an application bundle further up the
 /// path, is a listed launcher.
 fn is_launcher_name(path: &str) -> bool {
     let listed = |name: &str| {
-        // `python3.12`, `lua5.4`, `tclsh-8.6`, `Alfred 5`: the listed name
-        // plus a version suffix.
-        let unversioned = name
-            .trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '_' | ' '));
+        let name = without_build_suffix(name);
+        let name = name.as_str();
+        // `python3.12`, `lua5.4`, `tclsh-8.6`, `Alfred 5`, `luajit-2.1.0-beta3`:
+        // the listed name plus a version suffix, also a pre-release one.
+        let mut unversioned = name;
+        loop {
+            unversioned = unversioned.trim_end_matches(|c: char| {
+                c.is_ascii_digit() || matches!(c, '.' | '-' | '_' | ' ')
+            });
+            match ["alpha", "beta", "rc", "pre"]
+                .iter()
+                .find_map(|tag| unversioned.strip_suffix(tag))
+            {
+                Some(rest) if rest.ends_with(['.', '-', '_']) => unversioned = rest,
+                _ => break,
+            }
+        }
         LAUNCHER_PROGRAMS.contains(&name)
             || LAUNCHER_PROGRAMS.contains(&unversioned)
             || LAUNCHER_PREFIXES
