@@ -164,7 +164,7 @@ fn ended_at_once(session: &Session, opened_at: tokio::time::Instant) -> bool {
 /// `true` unless the transport reported the loss of the connection (or does
 /// so right after). A transport that cannot tell counts as alive.
 async fn connection_alive(session: &Session) -> bool {
-    let Some(mut watch) = session.capabilities.loss_watch() else {
+    let Some(mut watch) = session.transport.loss_watch() else {
         return true;
     };
     if watch.borrow().is_some() {
