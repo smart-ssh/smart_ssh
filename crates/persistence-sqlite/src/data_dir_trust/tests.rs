@@ -185,14 +185,43 @@ mod unix {
     }
 
     #[test]
+    fn test_failed_restrict_step_removes_the_leaf_of_a_path_ending_in_dot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data").join(".");
+        let err = create_owner_only_leaf(&data, |_| Err("restrict failed".to_owned())).unwrap_err();
+        assert_eq!(err, "restrict failed");
+        assert!(!tmp.path().join("data").exists());
+    }
+
+    #[test]
     fn test_failed_restrict_step_leaves_an_existing_leaf_untouched() {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
         std::fs::create_dir(&data).unwrap();
-        std::fs::write(data.join("keep"), b"x").unwrap();
+        set_mode(&data, 0o755);
         let created = create_owner_only_leaf(&data, |_| Err("must not run".to_owned()));
         assert_eq!(created, Ok(false));
-        assert!(data.join("keep").exists());
+        assert!(data.is_dir());
+        assert_eq!(mode_of(&data), 0o755);
+    }
+
+    #[test]
+    fn test_new_leaf_is_created_0700_under_umask_000_without_a_prior_exists_check() {
+        with_umask(
+            0,
+            "data_dir_trust::tests::unix::test_new_leaf_is_created_0700_under_umask_000_without_a_prior_exists_check",
+            |apply_umask| {
+                let tmp = tempfile::tempdir().unwrap();
+                apply_umask();
+                let data = tmp.path().join("data");
+                // Every call goes through the single create step: a new leaf
+                // is 0700 from the start, an existing one is left alone.
+                assert!(create_data_dir(&data).unwrap());
+                assert_eq!(mode_of(&data), 0o700);
+                assert!(!create_data_dir(&data).unwrap());
+                assert_eq!(mode_of(&data), 0o700);
+            },
+        );
     }
 
     #[test]

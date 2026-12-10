@@ -370,17 +370,19 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
 /// would let another user plant an entry before the ACL is replaced. On Unix
 /// missing parents are created 0700 too, and only after the existing part of
 /// the chain passed the ancestor check; on Windows parents keep the inherited
-/// ACL. On Unix a new leaf that cannot be restricted is removed again. Existing
+/// ACL. On Unix every call goes through one create step (no exists-then-create gap, so a
+/// leaf never gets the umask mode) and a new leaf that cannot be restricted is
+/// removed again. Existing
 /// parents keep their mode or ACL; an existing leaf is left as it is (the caller
 /// checks it with `check_data_dir`). The error is the reason text for
 /// `DataDirError`.
 pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
-    if path.exists() {
-        std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
-        return Ok(false);
-    }
     #[cfg(windows)]
     {
+        if path.exists() {
+            std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
+            return Ok(false);
+        }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("cannot create it: {e}"))?;
         }
@@ -397,6 +399,10 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
     }
     #[cfg(not(any(unix, windows)))]
     {
+        if path.exists() {
+            std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
+            return Ok(false);
+        }
         std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
         ssh_manager_core::fs_hardening::try_harden_permissions(path, 0o700, "data directory")
             .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))?;
@@ -447,6 +453,12 @@ fn create_missing_dirs_owner_only(path: &Path) -> Result<Option<std::path::PathB
         .unwrap_or(0);
     let prefix: PathBuf = comps[..existing_len].iter().collect();
     let missing = &comps[existing_len..];
+    if missing.is_empty() {
+        // Nothing to create; this only refuses an existing non-directory. The
+        // caller checks the existing leaf itself.
+        std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
+        return Ok(None);
+    }
     if missing
         .iter()
         .any(|c| !matches!(c, std::path::Component::Normal(_)))
@@ -463,7 +475,7 @@ fn create_missing_dirs_owner_only(path: &Path) -> Result<Option<std::path::PathB
             .create(&dir)
             .map_err(|e| format!("cannot create it: {e}"))?;
     }
-    Ok((!missing.is_empty()).then_some(dir))
+    Ok(Some(dir))
 }
 
 /// Windows: the owner must be the current user (or Administrators, SYSTEM,
