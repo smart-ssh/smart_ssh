@@ -280,7 +280,7 @@ pub fn init_logging() -> WorkerGuard {
     // Log-Dateien (Spec 0016) tragen Kommando-
     // Text/System-Kontext (nur best-effort redigiert, s. `log_outgoing_
     // context`/`log_command_execution`) und verdienen dieselbe
-    // Zugriffsbeschränkung wie die SQLite-DB und `host_keys.json` (0700/
+    // Zugriffsbeschränkung wie die SQLite-DB (0700/
     // 0600) statt der OS-Standardrechte (typ. 0755/0644, weltlesbar).
     let permission_failures = harden_log_permissions(&dir);
 
@@ -305,9 +305,8 @@ pub fn init_logging() -> WorkerGuard {
 
 /// Setzt den Log-Ordner auf `0700` und jede darin liegende Datei auf
 /// `0600` — dasselbe Muster wie
-/// `persistence_sqlite::store::SqliteProfileStore` (DB-Datei und -Ordner) und
-/// `host_key_store::write_atomically` (`host_keys.json`). Best-effort (wie
-/// dort): ein fehlgeschlagenes `chmod` verhindert nicht den App-Start.
+/// `persistence_sqlite::store::SqliteProfileStore` (DB-Datei und -Ordner).
+/// Best-effort (wie dort): ein fehlgeschlagenes `chmod` verhindert nicht den App-Start.
 /// Failures are returned (not logged) because the subscriber is not yet
 /// installed at this point; the caller logs them after initialisation.
 #[cfg(unix)]
@@ -406,9 +405,8 @@ mod tests {
     }
 
     /// Spec 0016: Log-Ordner/-Dateien müssen
-    /// dieselbe 0700/0600-Beschränkung bekommen wie die SQLite-DB und
-    /// `host_keys.json` (s. `store::tests`/`host_key_store::tests::
-    /// test_t10_posix_permissions_enforced` für dasselbe Testmuster).
+    /// dieselbe 0700/0600-Beschränkung bekommen wie die SQLite-DB (s.
+    /// `store::tests` für dasselbe Testmuster).
     #[cfg(unix)]
     #[test]
     fn test_harden_log_permissions_sets_0700_dir_and_0600_files() {

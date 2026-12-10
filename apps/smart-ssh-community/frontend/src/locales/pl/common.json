@@ -1586,8 +1586,8 @@
   "backup": {
     "title": "Szyfrowana kopia zapasowa",
     "intro": "Zapisuje wszystkie dane Smart SSH w jednym zaszyfrowanym pliku i przywraca je później, np. na nowym komputerze.",
-    "included": "Zawiera: serwery, foldery, tagi, reguły filtrów, notatki o serwerach, dostawców AI, zapisane dane logowania (szyfrowane) i zaufane klucze hostów.",
-    "excluded": "Nie zawiera: historii czatu, zapisów użycia, ustawień urządzenia i plików kluczy na dysku.",
+    "included": "Zawiera: serwery, foldery, tagi, reguły filtrów, notatki o serwerach, dostawców AI, zapisane dane logowania (szyfrowane), zaufane klucze hostów i ustawienia bezpieczeństwa.",
+    "excluded": "Nie zawiera: historii czatu, zapisów użycia, pozostałych ustawień urządzenia, tokenu MCP i plików kluczy na dysku.",
     "restoreInfo": "Przywracanie zastępuje wszystkie dane na tym urządzeniu. Bieżące dane są najpierw zapisywane, a serwery trafiają do folderu z datą.",
     "export": "Eksportuj kopię…",
     "restore": "Przywróć z kopii…",

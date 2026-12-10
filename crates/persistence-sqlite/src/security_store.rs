@@ -1,0 +1,298 @@
+//! Issue #1719 (Spec 0101, A12.1): security settings and trusted host keys in
+//! the encrypted database.
+//!
+//! Integrity comes from SQLCipher's page authentication; there is no
+//! additional crypto here. A failing read is an error, never "no setting" or
+//! "no known hosts": the callers decide what a failure means and none of them
+//! may turn it into a relaxed default.
+//!
+//! The store is `async`; [`SqliteSecurityStore::host_keys_blocking`] and
+//! friends exist for the synchronous `HostKeyStore` trait and go through
+//! [`crate::runtime_bridge::block_on_io`], like the credential store.
+
+use serde_json::Value;
+use sqlx::sqlite::SqlitePool;
+use sqlx::Row;
+use tokio::runtime::Handle;
+
+use crate::error::{PersistenceError, PersistenceResult};
+
+/// One trusted host key: `(host, port, algorithm, raw key)`.
+pub type HostKeyRecord = (String, u16, String, Vec<u8>);
+
+/// Which parts of the one-time move out of the plain files are finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SecurityMigrationState {
+    pub settings_done: bool,
+    pub host_keys_done: bool,
+    /// The MCP token may no longer be adopted from `settings.json`.
+    pub mcp_token_done: bool,
+}
+
+/// See the module documentation.
+#[derive(Clone)]
+pub struct SqliteSecurityStore {
+    pool: SqlitePool,
+    handle: Handle,
+}
+
+fn decode_error(err: impl std::error::Error + Send + Sync + 'static) -> PersistenceError {
+    PersistenceError::Connect(sqlx::Error::Decode(Box::new(err)))
+}
+
+/// Moves every committed change into the main database file and empties the
+/// `-wal`. A move marker that only lives in the WAL could be undone by
+/// deleting that file without the key (Spec 0101, A12.1); after this call it
+/// is in the file that the page authentication covers. A checkpoint that
+/// could not finish (`busy`) is an error: the caller must not treat the
+/// marker as durable.
+pub(crate) async fn checkpoint_truncate(pool: &SqlitePool) -> PersistenceResult<()> {
+    let (busy, _, _): (i64, i64, i64) = sqlx::query_as("PRAGMA wal_checkpoint(TRUNCATE)")
+        .fetch_one(pool)
+        .await?;
+    if busy != 0 {
+        return Err(PersistenceError::Connect(sqlx::Error::Protocol(
+            "wal_checkpoint(TRUNCATE) was busy; the move marker is not durable yet".into(),
+        )));
+    }
+    Ok(())
+}
+
+impl SqliteSecurityStore {
+    pub fn new(pool: SqlitePool, handle: Handle) -> Self {
+        Self { pool, handle }
+    }
+
+    /// Closes the pool shared with the other stores and waits for the
+    /// connections; the last one checkpoints the WAL. Called at exit; later
+    /// calls fail.
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+
+    pub async fn migration_state(&self) -> PersistenceResult<SecurityMigrationState> {
+        let row = sqlx::query(
+            "SELECT settings_done, host_keys_done, mcp_token_done FROM security_data_migration WHERE id = 1",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(SecurityMigrationState {
+            settings_done: row.get::<i64, _>("settings_done") != 0,
+            host_keys_done: row.get::<i64, _>("host_keys_done") != 0,
+            mcp_token_done: row.get::<i64, _>("mcp_token_done") != 0,
+        })
+    }
+
+    pub async fn mark_settings_done(&self) -> PersistenceResult<()> {
+        sqlx::query("UPDATE security_data_migration SET settings_done = 1 WHERE id = 1")
+            .execute(&self.pool)
+            .await?;
+        checkpoint_truncate(&self.pool).await
+    }
+
+    pub async fn mark_mcp_token_done(&self) -> PersistenceResult<()> {
+        sqlx::query("UPDATE security_data_migration SET mcp_token_done = 1 WHERE id = 1")
+            .execute(&self.pool)
+            .await?;
+        checkpoint_truncate(&self.pool).await
+    }
+
+    /// [`Self::mark_mcp_token_done`] for synchronous callers.
+    pub fn mark_mcp_token_done_blocking(&self) -> PersistenceResult<()> {
+        crate::runtime_bridge::block_on_io(&self.handle, self.mark_mcp_token_done())
+    }
+
+    pub async fn mark_host_keys_done(&self) -> PersistenceResult<()> {
+        sqlx::query("UPDATE security_data_migration SET host_keys_done = 1 WHERE id = 1")
+            .execute(&self.pool)
+            .await?;
+        checkpoint_truncate(&self.pool).await
+    }
+
+    // ----- security settings -------------------------------------------
+
+    /// Every stored security setting, sorted by key. A value that is not
+    /// valid JSON is an error, not a missing setting.
+    pub async fn all_settings(&self) -> PersistenceResult<Vec<(String, Value)>> {
+        let rows = sqlx::query("SELECT key, value FROM security_settings ORDER BY key")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter()
+            .map(|row| {
+                let text: String = row.get("value");
+                let value = serde_json::from_str(&text).map_err(decode_error)?;
+                Ok((row.get("key"), value))
+            })
+            .collect()
+    }
+
+    pub async fn get_setting(&self, key: &str) -> PersistenceResult<Option<Value>> {
+        let text =
+            sqlx::query_scalar::<_, String>("SELECT value FROM security_settings WHERE key = ?")
+                .bind(key)
+                .fetch_optional(&self.pool)
+                .await?;
+        text.map(|t| serde_json::from_str(&t).map_err(decode_error))
+            .transpose()
+    }
+
+    /// Writes all `settings` in one transaction, replacing existing values:
+    /// either every value is stored or none.
+    pub async fn set_settings(&self, settings: &[(&str, Value)]) -> PersistenceResult<()> {
+        let mut tx = self.pool.begin().await?;
+        for (key, value) in settings {
+            let text = serde_json::to_string(value)
+                .map_err(|err| PersistenceError::Connect(sqlx::Error::Encode(Box::new(err))))?;
+            sqlx::query(
+                "INSERT INTO security_settings (key, value) VALUES (?, ?) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            )
+            .bind(key)
+            .bind(text)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    // ----- trusted host keys -------------------------------------------
+
+    pub async fn host_keys(&self) -> PersistenceResult<Vec<HostKeyRecord>> {
+        let rows = sqlx::query(
+            "SELECT host, port, algorithm, raw_key FROM known_host_keys \
+             ORDER BY host, port, algorithm",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                let port: i64 = row.get("port");
+                let port = u16::try_from(port).map_err(decode_error)?;
+                Ok((
+                    row.get("host"),
+                    port,
+                    row.get("algorithm"),
+                    row.get("raw_key"),
+                ))
+            })
+            .collect()
+    }
+
+    /// Stores `raw_key`, replacing the key of the same host, port and algorithm.
+    pub async fn upsert_host_key(
+        &self,
+        host: &str,
+        port: u16,
+        algorithm: &str,
+        raw_key: &[u8],
+    ) -> PersistenceResult<()> {
+        sqlx::query(
+            "INSERT INTO known_host_keys (host, port, algorithm, raw_key) VALUES (?, ?, ?, ?) \
+             ON CONFLICT(host, port, algorithm) DO UPDATE SET raw_key = excluded.raw_key",
+        )
+        .bind(host)
+        .bind(i64::from(port))
+        .bind(algorithm)
+        .bind(raw_key)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Replaces every trusted key with `records` in one transaction.
+    pub async fn replace_host_keys(&self, records: &[HostKeyRecord]) -> PersistenceResult<()> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM known_host_keys")
+            .execute(&mut *tx)
+            .await?;
+        for (host, port, algorithm, raw_key) in records {
+            sqlx::query(
+                "INSERT INTO known_host_keys (host, port, algorithm, raw_key) VALUES (?, ?, ?, ?) \
+                 ON CONFLICT(host, port, algorithm) DO UPDATE SET raw_key = excluded.raw_key",
+            )
+            .bind(host)
+            .bind(i64::from(*port))
+            .bind(algorithm)
+            .bind(raw_key)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Back to the state before the move: no settings, no marker. For tests
+    /// that run the move on a store a test fixture already marked done.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn reset_settings_move(&self) -> PersistenceResult<()> {
+        sqlx::query("DELETE FROM security_settings")
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("UPDATE security_data_migration SET settings_done = 0 WHERE id = 1")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Makes every later insert into `table` fail, after reads still work. For
+    /// tests of a move that fails at the write (a closed pool would already
+    /// fail the first read).
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn fail_inserts_into(&self, table: &str) -> PersistenceResult<()> {
+        assert!(
+            matches!(table, "security_settings" | "known_host_keys"),
+            "unexpected table {table}"
+        );
+        // `table` is one of the two literals asserted above.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE TRIGGER injected_failure_{table} BEFORE INSERT ON {table} \
+             BEGIN SELECT RAISE(ABORT, 'injected write failure'); END"
+        )))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    // ----- synchronous entry points ------------------------------------
+
+    /// [`Self::host_keys`] for synchronous callers.
+    pub fn host_keys_blocking(&self) -> PersistenceResult<Vec<HostKeyRecord>> {
+        crate::runtime_bridge::block_on_io(&self.handle, self.host_keys())
+    }
+
+    /// [`Self::upsert_host_key`] for synchronous callers.
+    pub fn upsert_host_key_blocking(
+        &self,
+        host: &str,
+        port: u16,
+        algorithm: &str,
+        raw_key: &[u8],
+    ) -> PersistenceResult<()> {
+        crate::runtime_bridge::block_on_io(
+            &self.handle,
+            self.upsert_host_key(host, port, algorithm, raw_key),
+        )
+    }
+
+    /// [`Self::replace_host_keys`] for synchronous callers.
+    pub fn replace_host_keys_blocking(&self, records: &[HostKeyRecord]) -> PersistenceResult<()> {
+        crate::runtime_bridge::block_on_io(&self.handle, self.replace_host_keys(records))
+    }
+
+    /// [`Self::migration_state`] for synchronous callers.
+    pub fn migration_state_blocking(&self) -> PersistenceResult<SecurityMigrationState> {
+        crate::runtime_bridge::block_on_io(&self.handle, self.migration_state())
+    }
+
+    /// [`Self::get_setting`] for synchronous callers.
+    pub fn get_setting_blocking(&self, key: &str) -> PersistenceResult<Option<Value>> {
+        crate::runtime_bridge::block_on_io(&self.handle, self.get_setting(key))
+    }
+
+    /// [`Self::set_settings`] for synchronous test code.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_settings_blocking(&self, settings: &[(&str, Value)]) -> PersistenceResult<()> {
+        crate::runtime_bridge::block_on_io(&self.handle, self.set_settings(settings))
+    }
+}

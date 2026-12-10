@@ -1562,8 +1562,8 @@
   "backup": {
     "title": "Krypteret sikkerhedskopi",
     "intro": "Gemmer alle dine Smart SSH-data i én krypteret fil og gendanner dem senere, f.eks. på en ny computer.",
-    "included": "Indeholder: servere, mapper, tags, filterregler, servernoter, AI-udbydere, gemte legitimationsoplysninger (krypteret) og betroede værtsnøgler.",
-    "excluded": "Indeholder ikke: chathistorik, forbrugsdata, enhedsindstillinger og nøglefiler på disken.",
+    "included": "Indeholder: servere, mapper, tags, filterregler, servernoter, AI-udbydere, gemte legitimationsoplysninger (krypteret), betroede værtsnøgler og sikkerhedsindstillinger.",
+    "excluded": "Indeholder ikke: chathistorik, forbrugsdata, øvrige enhedsindstillinger, MCP-tokenet og nøglefiler på disken.",
     "restoreInfo": "Gendannelse erstatter alle data på denne enhed. Dine nuværende data gemmes først, og dine servere flyttes til en mappe med dato.",
     "export": "Eksportér sikkerhedskopi…",
     "restore": "Gendan fra sikkerhedskopi…",

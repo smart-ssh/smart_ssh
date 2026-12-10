@@ -810,8 +810,8 @@ fn read_wrapping_file(db_path: &Path) -> Result<Vec<u8>, MasterPasswordError> {
 /// Von Anfang an mit 0600, und mit `sync_all`, bevor der Aufrufer die Datei
 /// weiterverwendet.
 ///
-/// **Die Rechte werden beim Anlegen gesetzt, nicht danach** — anders als in
-/// `host_key_store`. Zwischen `write` und `set_permissions` läge die Datei
+/// **Die Rechte werden beim Anlegen gesetzt, nicht danach.** Zwischen
+/// `write` und `set_permissions` läge die Datei
 /// mit den Rechten aus der `umask` auf der Platte; bei einem Chiffrat, das
 /// ein Offline-Rateangriff braucht, ist dieses Fenster eines zu viel.
 fn write_file_with_owner_only_permissions(

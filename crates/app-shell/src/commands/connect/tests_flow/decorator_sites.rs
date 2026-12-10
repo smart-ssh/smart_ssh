@@ -71,7 +71,8 @@ async fn test_notes_site_applies_decorator() {
     assert_seen_once(&seen);
 }
 
-#[tokio::test]
+// Multi-thread: the settings are read through the synchronous bridge.
+#[tokio::test(flavor = "multi_thread")]
 async fn test_second_opinion_site_applies_decorator() {
     let _guard = lock_async().await;
     let app = acknowledged_app();
@@ -79,12 +80,7 @@ async fn test_second_opinion_site_applies_decorator() {
     let mut fx = fixture(connector).await;
     let seen = with_marker(&mut fx);
     let active = fx.state.ai_provider_store.list().await.unwrap().remove(0);
-    let store = app.handle().store("settings.json").unwrap();
-    store.set("riskClassifierEnabled", serde_json::json!(true));
-    store.set(
-        "riskClassifierProviderId",
-        serde_json::json!(active.id.0.to_string()),
-    );
+    crate::security_settings::test_support::enable_second_opinion(app.handle(), active.id.0).await;
 
     let setup =
         crate::risk_second_opinion::resolve_second_opinion_provider(app.handle(), &fx.state).await;

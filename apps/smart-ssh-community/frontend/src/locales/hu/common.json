@@ -1562,8 +1562,8 @@
   "backup": {
     "title": "Titkosított mentés",
     "intro": "Egyetlen titkosított fájlba menti az összes Smart SSH-adatodat, és később visszaállítja, pl. új számítógépen.",
-    "included": "Tartalma: szerverek, mappák, címkék, szűrőszabályok, szerverjegyzetek, AI-szolgáltatók, mentett hitelesítő adatok (titkosítva) és megbízható gazdakulcsok.",
-    "excluded": "Nem tartalmaz: csevegési előzményeket, használati adatokat, eszközbeállításokat és a lemezen lévő kulcsfájlokat.",
+    "included": "Tartalma: szerverek, mappák, címkék, szűrőszabályok, szerverjegyzetek, AI-szolgáltatók, mentett hitelesítő adatok (titkosítva), megbízható gazdakulcsok és biztonsági beállítások.",
+    "excluded": "Nem tartalmaz: csevegési előzményeket, használati adatokat, egyéb eszközbeállításokat, az MCP-tokent és a lemezen lévő kulcsfájlokat.",
     "restoreInfo": "A visszaállítás felülírja az eszköz összes adatát. A jelenlegi adatok előbb mentésre kerülnek, a szerverek pedig egy dátumozott mappába kerülnek.",
     "export": "Mentés exportálása…",
     "restore": "Visszaállítás mentésből…",

@@ -21,7 +21,7 @@ use super::validate::validate;
 use super::{
     complete_pending_host_keys, BackupOpError, HostKeyRow, Snapshot, SnapshotCounts, SnapshotToken,
 };
-use crate::host_key_store::FileHostKeyStore;
+use crate::host_key_store::DatabaseHostKeyStore;
 
 /// One per-entry operation: insert-or-update the whole entry, or delete it
 /// by its key.
@@ -58,7 +58,7 @@ pub struct ChangeSet {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ApplySummary {
     pub counts: SnapshotCounts,
-    /// The host-key file could not be written right after the commit; the
+    /// The host keys could not be stored right after the commit; the
     /// next start completes it (I5).
     pub host_keys_pending: bool,
 }
@@ -68,7 +68,7 @@ pub struct ApplySummary {
 /// an export holds (Spec 0109, C1, C2).
 pub async fn read_snapshot(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
 ) -> Result<Snapshot, BackupOpError> {
     Snapshot::read(store, host_keys).await
 }
@@ -80,7 +80,7 @@ pub async fn read_snapshot(
 /// (views reload) fires for the affected kinds.
 pub async fn apply_changes(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     changes: &ChangeSet,
 ) -> Result<ApplySummary, BackupOpError> {
     apply_changes_with(store, host_keys, changes, &mut |_| false).await
@@ -90,7 +90,7 @@ pub async fn apply_changes(
 /// "delete" and fails the transaction when it returns `true` (tests).
 pub async fn apply_changes_with(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     changes: &ChangeSet,
     abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
 ) -> Result<ApplySummary, BackupOpError> {
@@ -108,13 +108,13 @@ pub async fn apply_changes_with(
 /// notification fires and the result is [`BackupOpError::Conflict`]. The check
 /// only rejects; validation of the result is unchanged.
 ///
-/// Host keys live in a file outside the database transaction: they are read
-/// once at the start of the apply and are part of the token, so an edit made
-/// before the apply starts is caught, but one racing in between that read and
-/// the commit is not (the same window the host-key write itself has).
+/// Host keys are part of the token. They are stored in the database, but the
+/// apply reads them once at its start, outside its own transaction: an edit
+/// made before the apply starts is caught, but one racing in between that
+/// read and the commit is not.
 pub async fn apply_changes_expecting(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     changes: &ChangeSet,
     expected: &SnapshotToken,
 ) -> Result<ApplySummary, BackupOpError> {
@@ -127,7 +127,7 @@ pub async fn apply_changes_expecting(
 
 async fn run(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     changes: &ChangeSet,
     expected: Option<&SnapshotToken>,
     abort_after: &mut (dyn FnMut(&'static str) -> bool + Send),
@@ -151,7 +151,7 @@ async fn run(
     store
         .apply_changes_with(
             |current| {
-                let current = Snapshot::from_parts(current.clone(), current_keys.clone());
+                let current = Snapshot::from_parts(current.clone(), current_keys.clone())?;
                 if expected.is_some_and(|t| *t != current.token()) {
                     return Err(BackupOpError::Conflict);
                 }
@@ -221,6 +221,8 @@ fn target_snapshot(current: Snapshot, changes: &ChangeSet, host_keys: Vec<HostKe
         ai_providers: apply(current.ai_providers, &changes.ai_providers, |a| a.id),
         secrets: apply(current.secrets, &changes.secrets, |s| s.owner_ref.clone()),
         host_keys,
+        // Not part of a change set: carried through unchanged.
+        security_settings: current.security_settings,
     };
     let alive: std::collections::HashSet<Uuid> = t.servers.iter().map(|s| s.id).collect();
     let gone: std::collections::HashSet<Uuid> = old_servers
