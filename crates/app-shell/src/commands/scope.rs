@@ -21,7 +21,14 @@ pub(crate) async fn extension_scope_lookup<R: tauri::Runtime>(
     profile_store: &dyn ProfileStore,
     server_id: ServerId,
 ) -> app_logic::session_extension::ScopeLookup {
-    let local_tags = app_logic::dto::is_local(server_id)
-        .then(|| crate::local_server::synthetic_server(app).tags);
+    use app_logic::session_extension::LocalTags;
+    // Unreadable tags: like a failed store lookup, the scope has only the
+    // server id and is flagged incomplete (issue #843, #1719).
+    let local_tags = if app_logic::dto::is_local(server_id) {
+        crate::local_server::synthetic_server(app)
+            .map_or(LocalTags::Unreadable, |local| LocalTags::Tags(local.tags))
+    } else {
+        LocalTags::NotLocal
+    };
     app_logic::session_extension::scope_lookup(profile_store, server_id, local_tags).await
 }

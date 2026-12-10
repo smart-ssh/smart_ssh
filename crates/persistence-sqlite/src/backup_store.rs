@@ -135,6 +135,10 @@ pub struct DatabaseSnapshot {
     pub notes: Vec<NoteRevisionRow>,
     pub ai_providers: Vec<AiProviderRow>,
     pub secrets: Vec<SecretRow>,
+    /// The security settings (`security_settings` table, JSON text values).
+    /// `None` when the source has no such section (an older backup): an
+    /// import then leaves the local settings as they are.
+    pub security_settings: Option<Vec<SecuritySettingRow>>,
 }
 
 /// Pool-backed access for the backup feature. Cheap to clone.
@@ -388,6 +392,9 @@ where
         }
         between("secrets").await;
 
+        snap.security_settings = security_settings::read_if_moved(&mut *conn).await?;
+        between("security_settings").await;
+
         Ok(snap)
     }
 }
@@ -518,6 +525,11 @@ impl SqliteBackupStore {
         // The moved copies (new IDs), then the file's content (its IDs).
         insert_owned_rows(&mut *conn, &moved).await?;
         insert_all(&mut *conn, &plan.data).await?;
+        // Security settings are replaced wholesale, and only when the backup
+        // carries them (an older backup leaves the local ones alone).
+        if let Some(settings) = &plan.data.security_settings {
+            security_settings::replace(&mut *conn, settings).await?;
+        }
 
         upsert_secret(
             &mut *conn,
@@ -1171,5 +1183,7 @@ async fn insert_all(
     }
     Ok(())
 }
+mod security_settings;
+pub use security_settings::SecuritySettingRow;
 #[cfg(test)]
 mod tests_insert_sql;

@@ -9,7 +9,7 @@
 //! - Datenbank: [`persistence_sqlite::default_db_path`] (inkl.
 //!   `SMART_SSH_DATA_DIR` und Debug-Suffix, ADR 0032)
 //! - Logs: [`crate::logging::default_log_dir`]
-//! - Host-Keys: [`crate::startup_error_messages::host_key_store_path`]
+//! - Host-Keys: [`crate::startup_error_messages::legacy_host_keys_path`]
 //! - Verpackungsdatei des Master-Passworts:
 //!   [`crate::master_password::wrapping_file_path`]
 //! - Speech models: [`speech_models_dir`] (issue #1313).
@@ -110,7 +110,7 @@ pub fn data_paths_for(
         builtin(LOGS, log_dir.to_path_buf(), true),
         builtin(
             HOST_KEYS,
-            crate::startup_error_messages::host_key_store_path(db_path),
+            crate::startup_error_messages::legacy_host_keys_path(db_path),
             false,
         ),
         builtin(
@@ -237,7 +237,7 @@ mod tests {
         assert!(entries[1].is_directory);
         assert_eq!(
             entries[2].path,
-            crate::startup_error_messages::host_key_store_path(&db)
+            crate::startup_error_messages::legacy_host_keys_path(&db)
         );
         assert_eq!(entries[2].path, PathBuf::from("/data/host_keys.json"));
         assert_eq!(

@@ -91,6 +91,14 @@ the proposed command or path text as is**, without redaction
   with the limit derived from the file's reported size (paths single-quoted,
   password on stdin only), so a file that grows or is endless cannot fill the
   server disk; a hit limit aborts the write and removes the partial copy
+  (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
+  and without `-T`; an SFTP `lstat` must show the name free before and, after,
+  a regular file matching the copy in size, mode, owner, group and mtime; a
+  missing type, owner, group or mtime fails the check, and then the write
+  aborts and the copy and any link left inside a directory are removed on a
+  best-effort basis; since `ln` runs without `-T`, it can create the link as an
+  entry inside a directory at the backup name if that directory appears after
+  the free-name check, or if the check cannot see it)
   ([`crates/app-logic/src/orchestration/remote_files.rs`](crates/app-logic/src/orchestration/remote_files.rs),
   [`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).
@@ -281,8 +289,9 @@ the start stops with the data directory error dialog. An instance with such an o
 | Server profiles, groups, notes, rules, chat sessions, AI provider settings | Database `smart-ssh.db` | Whole file encrypted with SQLCipher |
 | Secrets: SSH passwords, private keys, passphrases, certificates, sudo passwords, AI API keys, MCP token | Database `smart-ssh.db`, table `secrets` | Whole file encrypted with SQLCipher |
 | Database key (root key) | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) — **or**, if you set a master password, a key file `smart-ssh.db.master-key` next to the database | Keychain: protected by the OS. Key file: root key wrapped with ChaCha20-Poly1305 under a key derived from your master password with Argon2id |
-| Known host keys | `host_keys.json` next to the database | Plaintext (public keys and fingerprints) |
-| App settings (language, layout, MCP on/off and shared servers, risk settings, notes and tags of the local pseudo-server) | `settings.json` | Plaintext, no secrets; the MCP token is not stored here |
+| Known host keys | Database `smart-ssh.db`, table `known_host_keys` | Whole file encrypted with SQLCipher (a former `host_keys.json` is moved in once and removed) |
+| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server) | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token) as an optional, strictly validated section |
+| Other app settings (language, layout, …) | `settings.json` | Plaintext, no secrets and nothing that changes a confirmation |
 | Logs | Log directory | Plaintext; no content at the default level (see below) |
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
 | Exports you save (e.g. diagnostics) | Wherever you save them | Plaintext, as you chose |
@@ -625,8 +634,31 @@ Risks we know about and accept, with the reason.
   redacted output, your messages and notes leave your machine and are
   subject to that provider's terms. The risk second opinion receives
   command text without redaction (section 1).
-- **Plaintext outside the database.** `settings.json`, `host_keys.json`,
-  edit copies and exports are not encrypted (section 3).
+- **Plaintext outside the database.** `settings.json` (UI preferences only),
+  edit copies and exports are not encrypted (section 3). Trusted host keys
+  and the security settings are inside the database, so writing the files
+  next to it without the database key neither pre-trusts a host key nor
+  weakens a confirmation. A new database starts with the one-time move
+  marked done, so old files next to it are removed unread; every marker is
+  checkpointed into the main database file when it is set, and the database
+  is closed at exit. Residual risk: someone who can replace the database file
+  or the files next to it has two routes, and the page encryption covers
+  neither. (a) They restore an older encrypted copy of any age, also a
+  partial one (for example only an older write-ahead log (`-wal`) file next
+  to the current database file); it brings back the older host keys, settings
+  and MCP token, and if it is from before the move, the move runs again and
+  the plain files next to it are adopted. (b) They put in a plaintext
+  database they built themselves. It can carry its own trusted host keys,
+  security settings and MCP token, with no plain file at all; it can leave
+  the move open and can keep planted values in force against the user's
+  changes. Neither route needs the key. Route (a) needs only write access to
+  the data directory (an older write-ahead log file can be kept there without
+  the key); route (b) needs write access to the database file. Changes not
+  yet checkpointed can be rolled back by removing the write-ahead log file;
+  this includes a move marker whose checkpoint did not complete (a kill right
+  after it was set, or another process holding the database open, also on a
+  normal quit); then the move runs again from the plain files that are still
+  next to it.
 - **Unlocked app, compromised OS account.** While Smart SSH is running and
   unlocked, malware with your user's rights can read its memory or drive the
   UI. Encryption at rest does not help there.
