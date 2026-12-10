@@ -301,6 +301,7 @@ pub(crate) mod test_stubs {
                 owner: None,
                 group: None,
                 is_symlink: false,
+                is_regular_file: Some(!is_dir),
             })
         }
         async fn lstat(&mut self, _: &str) -> Result<RemoteEntry, SshError> {
