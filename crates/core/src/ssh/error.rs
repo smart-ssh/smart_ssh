@@ -144,6 +144,14 @@ pub enum SshError {
     /// own code so that the chat card can say so (only `SftpPermissionDenied`
     /// starts the sudo fallback); the file was not changed.
     SftpBackupSizeMismatch(String),
+    /// Issue #1790: the backup before a file write was aborted because the
+    /// file changed while it was being copied (its content differs when read
+    /// again, or its size or modification time differ afterwards; mode and
+    /// owner are compared only with a held handle), or the attributes could
+    /// not be checked after the copy because of a permission error. Own
+    /// variant with its own code, so that the chat card names the cause and
+    /// the sudo fallback does not start; the file was not written.
+    SftpBackupChanged(String),
     /// Spec 0098, A4: Das Lesen eines Secrets aus dem [`CredentialStore`]
     /// ist mit [`crate::profiles::CredentialError::Backend`] gescheitert —
     /// der Secret-Speicher hat nicht geantwortet oder abgelehnt. Eigene
@@ -218,6 +226,9 @@ impl fmt::Display for SshError {
             SshError::SftpAlreadyExists(msg) => write!(f, "Name existiert bereits: {msg}"),
             SshError::SftpBackupSizeMismatch(msg) => {
                 write!(f, "Sicherung abgebrochen, Datei unverändert: {msg}")
+            }
+            SshError::SftpBackupChanged(msg) => {
+                write!(f, "Sicherung abgebrochen, Datei nicht geschrieben: {msg}")
             }
             SshError::ConnectionRefused(msg) => write!(f, "Verbindung abgelehnt: {msg}"),
             SshError::HostNotFound(msg) => write!(f, "Host nicht gefunden: {msg}"),
@@ -294,6 +305,7 @@ impl SshError {
         "SSH_SFTP_PERMISSION_DENIED",
         "SSH_SFTP_ALREADY_EXISTS",
         "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+        "SSH_SFTP_BACKUP_CHANGED",
         "SSH_CONNECTION_REFUSED",
         "SSH_HOST_NOT_FOUND",
         "SSH_HOST_UNREACHABLE",
@@ -325,6 +337,7 @@ impl SshError {
             SshError::SftpPermissionDenied(_) => "SSH_SFTP_PERMISSION_DENIED",
             SshError::SftpAlreadyExists(_) => "SSH_SFTP_ALREADY_EXISTS",
             SshError::SftpBackupSizeMismatch(_) => "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+            SshError::SftpBackupChanged(_) => "SSH_SFTP_BACKUP_CHANGED",
             SshError::ConnectionRefused(_) => "SSH_CONNECTION_REFUSED",
             SshError::HostNotFound(_) => "SSH_HOST_NOT_FOUND",
             SshError::HostUnreachable(_) => "SSH_HOST_UNREACHABLE",
@@ -431,6 +444,8 @@ mod code_tests {
             SshError::SftpPermissionDenied("x".to_string()),
             // Issue #1738.
             SshError::SftpBackupSizeMismatch("x".to_string()),
+            // Issue #1790.
+            SshError::SftpBackupChanged("x".to_string()),
             SshError::ConnectionRefused("x".to_string()),
             SshError::HostNotFound("x".to_string()),
             SshError::HostUnreachable("x".to_string()),

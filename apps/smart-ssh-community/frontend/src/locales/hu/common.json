@@ -728,6 +728,7 @@
     "SESSION_NOT_FOUND": "Ez a munkamenet már nincs megnyitva. Nyisd meg újra a szerverlistából.",
     "SSH_SFTP_ALREADY_EXISTS": "Már létezik ilyen nevű fájl vagy mappa",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "A fájl nagyobb a jelzett méreténél (pl. egy /proc alatti speciális fájl); a biztonsági mentés megszakadt, a fájl nem módosult",
+    "SSH_SFTP_BACKUP_CHANGED": "A fájl megváltozott a mentés közben, ezért a mentés megszakadt, és a fájl nem lett írva",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat."
   },

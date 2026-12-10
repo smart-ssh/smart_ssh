@@ -176,3 +176,4 @@
 | 0172 | Session capability probes: deliberate decisions | Accepted | [0172-session-capability-probes-decisions.md](0172-session-capability-probes-decisions.md) |
 | 0173 | Early output before a channel request reply: bounded, shell and exec only | Accepted | [0173-bounded-early-output-before-channel-reply.md](0173-bounded-early-output-before-channel-reply.md) |
 | 0174 | Security settings and host keys in the database: cache, write order, backup | Accepted | [0174-security-data-in-database-decisions.md](0174-security-data-in-database-decisions.md) |
+| 0175 | Backup before an AI file write: check the content by re-reading the path | Accepted | [0175-backup-content-check-by-reread.md](0175-backup-content-check-by-reread.md) |

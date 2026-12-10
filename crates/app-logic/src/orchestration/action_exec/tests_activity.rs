@@ -1064,7 +1064,7 @@ async fn test_start_after_exit_began_is_refused_and_started_sessions_end_once() 
 
 /// Runs one confirmed `WriteRemoteFile` against `sftp` and returns the
 /// recorded `FileWritten` fields (`backup_path`, `sha256_before`).
-async fn confirmed_write(
+pub(super) async fn confirmed_write(
     sftp: &MockSftpSession,
     path: &str,
     sudo: bool,
@@ -1124,7 +1124,7 @@ async fn confirmed_write_with_size(
     (backup_path.clone(), *size_before, sha256_before.clone())
 }
 
-fn sha256_of(bytes: &[u8]) -> String {
+pub(super) fn sha256_of(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(bytes)
         .iter()
@@ -1561,7 +1561,7 @@ async fn test_backup_failing_on_a_later_chunk_removes_the_partial_backup() {
 
 /// Runs one confirmed `WriteRemoteFile` against `sftp` without looking at the
 /// result; the caller inspects `sftp` (and `emitter`) afterwards.
-async fn run_confirmed_write(sftp: &MockSftpSession, path: &str) -> TestEmitter {
+pub(super) async fn run_confirmed_write(sftp: &MockSftpSession, path: &str) -> TestEmitter {
     let session = session_allowing_all(MockSshTransport::default());
     let (session, _rx) = observed(session);
     session.set_sftp_for_tests(Box::new(sftp.clone())).await;
@@ -1584,6 +1584,43 @@ async fn run_confirmed_write(sftp: &MockSftpSession, path: &str) -> TestEmitter 
     emitter
 }
 
+/// Like [`run_confirmed_write`], with a stored sudo password (so the sudo
+/// fallback is announced); also returns the commands sent through sudo.
+pub(super) async fn run_confirmed_write_with_sudo(
+    sftp: &MockSftpSession,
+    path: &str,
+) -> (TestEmitter, Vec<String>) {
+    let transport = MockSshTransport::default();
+    let stdin_calls = transport.stdin_calls_handle();
+    let mut session = session_allowing_all(transport);
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
+    let (session, _rx) = observed(session);
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    tokio::join!(
+        propose(
+            &session,
+            AiAction::WriteRemoteFile {
+                path: path.to_string(),
+                content: "new".to_string(),
+            },
+            ActionOrigin::Internal,
+            &emitter,
+            &confirmations,
+            Uuid::new_v4(),
+        ),
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    let commands = stdin_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(c, _)| c.clone())
+        .collect();
+    (emitter, commands)
+}
+
 fn assert_no_backup_left(sftp: &MockSftpSession) {
     assert!(
         sftp.paths()
@@ -1594,7 +1631,7 @@ fn assert_no_backup_left(sftp: &MockSftpSession) {
     );
 }
 
-fn assert_failed_backup_left_nothing(sftp: &MockSftpSession) {
+pub(super) fn assert_failed_backup_left_nothing(sftp: &MockSftpSession) {
     let calls = sftp.calls();
     assert!(
         !calls.iter().any(|c| c.starts_with("write_file ")),

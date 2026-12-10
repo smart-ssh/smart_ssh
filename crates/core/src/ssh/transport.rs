@@ -266,6 +266,12 @@ pub enum TransferEnd {
 /// den inneren Kanal nicht, er kann nur andere — geprüfte — Trait-Methoden
 /// aufrufen), aber das Geländer wäre weg. Wer hier eine Methode ergänzt,
 /// deklariert sie also ohne Rumpf und trägt sie beim Wrapper nach.
+///
+/// Zwei Ausnahmen mit Default-Rumpf, beide bewusst: [`SftpSession::read_link`]
+/// (meldet „nicht unterstützt“) und [`SftpSession::open_read`] (`Ok(None)`,
+/// Issue #1790). Beide Rümpfe erreichen den inneren Kanal nicht; der Wrapper
+/// behält `open_read` bewusst auf dem Standard, sodass Aufrufer auf geprüfte
+/// Lesezugriffe per Pfad zurückfallen (ADR 0175).
 #[async_trait]
 pub trait SftpSession: Send {
     async fn list_dir(&mut self, path: &str) -> Result<Vec<RemoteEntry>, SshError>;
@@ -327,6 +333,17 @@ pub trait SftpSession: Send {
         data: &[u8],
         truncate: bool,
     ) -> Result<(), SshError>;
+    /// Issue #1790: opens `path` for reading and keeps it open, so every
+    /// range read through the returned handle comes from one and the same
+    /// file even when the path is replaced meanwhile. `Ok(None)` (the
+    /// default) means the session cannot do that; callers then fall back to
+    /// per-path [`Self::read_range`] and their own checks.
+    async fn open_read(
+        &mut self,
+        _path: &str,
+    ) -> Result<Option<Box<dyn SftpReadHandle>>, SshError> {
+        Ok(None)
+    }
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError>;
     /// Wie `stat`, folgt aber KEINEM Symlink am Zielpfad selbst (SFTP
     /// `LSTAT`) — meldet für einen Symlink dessen eigenen Typ (`is_dir ==
@@ -393,6 +410,20 @@ pub trait ExclusiveFileWriter: Send {
     /// Flushes and closes the handle. Dropping the writer without `finish`
     /// leaves the file as written so far.
     async fn finish(self: Box<Self>) -> Result<(), SshError>;
+}
+
+/// Issue #1790: a file opened for reading that stays open across calls (see
+/// [`SftpSession::open_read`]). Owns its server-side handle, so the session
+/// stays usable for other calls while it is held; dropping it closes the
+/// file.
+#[async_trait]
+pub trait SftpReadHandle: Send {
+    /// Reads up to `len` bytes at `offset` from the open file. An empty
+    /// result means end of file.
+    async fn read_range(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, SshError>;
+    /// Attributes of the open file itself (SFTP `FSTAT`), not of whatever
+    /// the path names now.
+    async fn fstat(&mut self) -> Result<RemoteEntry, SshError>;
 }
 
 /// Offene PTY-Shell für den interaktiven Modus (Terminal-Tab, xterm.js im

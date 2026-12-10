@@ -726,6 +726,7 @@
     "SESSION_NOT_FOUND": "Phiên này không còn mở nữa. Hãy mở lại từ danh sách máy chủ.",
     "SSH_SFTP_ALREADY_EXISTS": "Đã có tệp hoặc thư mục với tên này",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tệp lớn hơn kích thước được báo cáo (ví dụ tệp đặc biệt trong /proc); đã hủy sao lưu và tệp không bị thay đổi",
+    "SSH_SFTP_BACKUP_CHANGED": "Tệp đã thay đổi trong lúc sao lưu nên quá trình sao lưu bị hủy và tệp không được ghi",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
     "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại."
   },

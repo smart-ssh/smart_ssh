@@ -17,6 +17,8 @@ pub mod input_prompt;
 mod jump_host;
 #[cfg(any(test, feature = "test-support"))]
 pub mod mock;
+#[cfg(any(test, feature = "test-support"))]
+mod mock_key_file;
 mod task_spawner;
 mod transport;
 mod types;
@@ -44,7 +46,8 @@ pub use jump_host::resolve_connection_target;
 pub use task_spawner::{BoxedTask, TaskSpawner};
 pub use transport::{
     ChunkControl, ChunkSource, ConnectionLoss, ConnectionLossWatch, ExclusiveFileWriter,
-    InteractiveShell, RunningExec, SftpSession, SshTransport, SudoPromptError, TransferEnd,
+    InteractiveShell, RunningExec, SftpReadHandle, SftpSession, SshTransport, SudoPromptError,
+    TransferEnd,
 };
 pub use types::{
     exec_output_channel, CommandOutput, ConnectionTarget, ExecOutcome, ExecOutputChunk,

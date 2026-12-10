@@ -726,6 +726,7 @@
     "SESSION_NOT_FOUND": "此会话已不再打开。请从服务器列表重新打开。",
     "SSH_SFTP_ALREADY_EXISTS": "已存在同名的文件或文件夹",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "文件大于其报告的大小（例如 /proc 下的特殊文件），备份已中止，文件未被修改",
+    "SSH_SFTP_BACKUP_CHANGED": "备份期间文件发生了变化，因此备份已中止，文件未被写入",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "此设备上找不到密钥文件",
     "SSH_NO_COMMON_ALGORITHM": "与服务器没有共同的 SSH 算法。其 SSH 软件过旧或限制过严。请更新，或启用现代算法。"
   },

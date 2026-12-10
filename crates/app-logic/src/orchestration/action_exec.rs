@@ -125,6 +125,9 @@ mod tests_activity;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_activity_connection;
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_backup_reread;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.

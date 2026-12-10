@@ -361,92 +361,14 @@ pub(crate) async fn execute_read_remote_file(
     }
 }
 
+mod backup_copy;
+use backup_copy::copy_to_backup;
+
 fn backup_path_for(path: &str) -> String {
     format!(
         "{path}.smartssh-backup-{}",
         chrono::Utc::now().format("%Y%m%d%H%M%S")
     )
-}
-
-/// Copies `path` to `backup` in chunks of [`OLD_CONTENT_CHUNK_BYTES`] and
-/// returns the number of bytes copied and their SHA-256 (hex). The copy is bounded by
-/// the size `stat` reports before the copy: a file that yields more bytes
-/// (grew, endless special file) fails the copy instead of filling the
-/// server's disk. `read_range` reopens the file for every chunk, so the source
-/// is `stat`ed before and after the copy: a changed size or modification time
-/// (the file was replaced or written meanwhile) or a failing `stat` fails the
-/// copy.
-/// The backup is created exclusively (`create_file_exclusive_writer`): a file
-/// or symlink already at `backup` fails the copy and is neither written
-/// through nor removed. All chunks go through the handle of that create, never
-/// through a second open by name, so a symlink swapped in at the backup name
-/// afterwards cannot redirect the writes. Any read or write error after the
-/// create aborts the copy; the partial backup, and only that one, is removed
-/// best-effort so it is never mistaken for a complete one.
-async fn copy_to_backup(
-    sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
-    path: &str,
-    backup: &str,
-) -> Result<(u64, String), SshError> {
-    // Cleanup below runs only after the exclusive create succeeded, so it
-    // never removes a file this call did not create (an existing file or
-    // symlink at the backup name makes the create fail instead).
-    let mut writer = sftp.create_file_exclusive_writer(backup).await?;
-    let result = copy_chunks(sftp, writer.as_mut(), path).await;
-    let result = match result {
-        Ok(hash) => writer.finish().await.map(|()| hash),
-        Err(e) => {
-            // Release the handle before removing the file.
-            let _ = writer.finish().await;
-            Err(e)
-        }
-    };
-    if result.is_err() {
-        // Best effort: the original error is what the caller needs.
-        let _ = sftp.remove(backup).await;
-    }
-    result
-}
-
-async fn copy_chunks(
-    sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
-    writer: &mut dyn ssh_manager_core::ssh::ExclusiveFileWriter,
-    path: &str,
-) -> Result<(u64, String), SshError> {
-    use sha2::{Digest, Sha256};
-    let before = sftp.stat(path).await?;
-    let size = before.size;
-    let mut hasher = Sha256::new();
-    let mut offset: u64 = 0;
-    loop {
-        let remaining = size.saturating_sub(offset);
-        if remaining == 0 {
-            // One probe byte: anything more means the file is not the size
-            // `stat` reported.
-            if !sftp.read_range(path, offset, 1).await?.is_empty() {
-                return Err(backup_size_mismatch(path));
-            }
-            break;
-        }
-        let want = usize::try_from(remaining)
-            .unwrap_or(usize::MAX)
-            .min(OLD_CONTENT_CHUNK_BYTES);
-        let chunk = sftp.read_range(path, offset, want).await?;
-        if chunk.is_empty() {
-            // The file shrank since `stat`: back up what is there.
-            break;
-        }
-        hasher.update(&chunk);
-        writer.write(offset, &chunk).await?;
-        offset += chunk.len() as u64;
-    }
-    let after = sftp.stat(path).await?;
-    if after.size != before.size || after.modified != before.modified {
-        return Err(SshError::ChannelError(format!(
-            "'{path}' changed while it was being backed up; backup aborted"
-        )));
-    }
-    Ok((offset, hex_of_digest(hasher.finalize().as_slice())))
 }
 
 /// Outcome of [`hash_old_content`].

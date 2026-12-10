@@ -23,11 +23,12 @@ use std::sync::{Arc, Mutex as StdMutex};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use secrecy::SecretString;
 
-use super::auth::{KeyFileContent, KeyFileError, KeyFileFacts, KeyFileReader};
 use super::error::SshError;
-use super::transport::{ChunkControl, ChunkSource, ExclusiveFileWriter, SftpSession, TransferEnd};
+pub use super::mock_key_file::{MockKeyFile, MockKeyFileReader};
+use super::transport::{
+    ChunkControl, ChunkSource, ExclusiveFileWriter, SftpReadHandle, SftpSession, TransferEnd,
+};
 use super::types::RemoteEntry;
 
 #[derive(Debug, Clone)]
@@ -64,14 +65,23 @@ struct Inner {
     first_stat_sizes: HashMap<String, u64>,
     /// Issue #1714: path -> number of `read_range` calls that still succeed.
     read_range_budget: HashMap<String, usize>,
+    /// Like `read_range_budget`, but the failure is no permission error.
+    read_range_error_budget: HashMap<String, usize>,
     write_fails_containing: Option<String>,
     finish_fails_containing: Option<String>,
-    /// Path -> (number of `read_range` calls served first, replacement
-    /// content, keep the old modification time): simulates the file being
-    /// replaced during a chunked read.
-    replace_after_reads: HashMap<String, (usize, Vec<u8>, bool)>,
-    /// Path -> number of `stat` calls that still succeed.
-    stat_budget: HashMap<String, usize>,
+    /// Path -> (number of `read_range` calls served first, new content, kind
+    /// of change): simulates the file being replaced or rewritten during a
+    /// chunked read. Handle reads count like by-path reads.
+    replace_after_reads: HashMap<String, (usize, Vec<u8>, Change)>,
+    /// Issue #1790: `open_read` hands out handles (off: the default "no handle
+    /// support").
+    handle_reads: bool,
+    /// Issue #1790: path -> how often a replacement put a new file (a new
+    /// inode) at the path. An open read handle keeps serving the file it was
+    /// opened on once this count has moved on.
+    replacements: HashMap<String, u32>,
+    /// Path -> how many `stat` calls still succeed, and how the next one fails.
+    stat_budget: HashMap<String, StatBudget>,
     /// Issue #625: Quellpfade, bei denen `rename` scheitern soll.
     rename_fails_for: HashSet<String>,
     /// Issue #625: Pfade, die `stat` als Ordner meldet.
@@ -106,6 +116,70 @@ pub fn lstat_entry(path: &str, is_dir: bool, is_symlink: bool) -> RemoteEntry {
     }
 }
 
+/// How many `stat` calls of a path still succeed and what the one after them
+/// fails with.
+struct StatBudget {
+    remaining: usize,
+    /// The failure is a permission error instead of a channel error.
+    permission_denied: bool,
+}
+
+impl Inner {
+    /// Counts one `read_range` of `path` towards `replace_after_reads` and
+    /// applies the configured change once the count is used up.
+    fn count_read_for_replacement(&mut self, path: &str) {
+        let Some((remaining, _, _)) = self.replace_after_reads.get_mut(path) else {
+            return;
+        };
+        if *remaining > 0 {
+            *remaining -= 1;
+            return;
+        }
+        let (_, content, change) = self.replace_after_reads.remove(path).expect("present");
+        let Some(old) = self.files.get(path).cloned() else {
+            return;
+        };
+        match change {
+            // A different file at the path: the old inode keeps its content
+            // for whoever has it open. Permissions stay as they were; the
+            // owner is never reported by this mock. The size matches only if
+            // the new content has the old length, and the mtime only if
+            // `keep_mtime` is true.
+            Change::NewFile { keep_mtime } => {
+                let modified = if keep_mtime {
+                    old.modified
+                } else {
+                    Some(Utc::now() + chrono::Duration::seconds(5))
+                };
+                self.files.insert(
+                    path.to_string(),
+                    MockFile {
+                        content,
+                        permissions: old.permissions,
+                        modified,
+                    },
+                );
+                *self.replacements.entry(path.to_string()).or_insert(0) += 1;
+            }
+            // The same file rewritten in place: mtime (as a rewrite within
+            // the same second), mode and owner stay, the size follows the
+            // content; open handles see it.
+            Change::InPlace => {
+                self.files
+                    .insert(path.to_string(), MockFile { content, ..old });
+            }
+        }
+    }
+}
+
+/// What a configured change does to a file (see
+/// [`MockSftpSession::with_replacement_after_reads`]).
+#[derive(Clone, Copy)]
+enum Change {
+    NewFile { keep_mtime: bool },
+    InPlace,
+}
+
 #[derive(Default, Clone)]
 pub struct MockSftpSession {
     inner: Arc<StdMutex<Inner>>,
@@ -125,6 +199,15 @@ impl MockSftpSession {
                 modified: Some(Utc::now()),
             },
         );
+        self
+    }
+
+    /// Issue #1790: the server reports no modification time for `path`
+    /// (`modified: None`), also after a same-mtime replacement.
+    pub fn without_modified_time(self, path: &str) -> Self {
+        if let Some(f) = lock_tolerating_poison(&self.inner).files.get_mut(path) {
+            f.modified = None;
+        }
         self
     }
 
@@ -187,8 +270,25 @@ impl MockSftpSession {
         self
     }
 
-    /// After `n` `read_range` calls on `path`, the file is replaced by
-    /// `content` (new modification time), as an atomic rename over it would.
+    /// Issue #1790: after `n` successful `read_range` calls on `path`, the
+    /// next ones fail with an error that is not a permission error.
+    pub fn with_read_error_after(self, path: impl Into<String>, n: usize) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .read_range_error_budget
+            .insert(path.into(), n);
+        self
+    }
+
+    /// Issue #1790: `open_read` returns a handle that reads from the file as
+    /// it was when opened, whatever happens to the path afterwards.
+    pub fn with_read_handles(self) -> Self {
+        lock_tolerating_poison(&self.inner).handle_reads = true;
+        self
+    }
+
+    /// After `n` `read_range` calls on `path`, a different file with
+    /// `content` and a new modification time is put at the path, as an atomic
+    /// rename over it would.
     pub fn with_replacement_after_reads(
         self,
         path: impl Into<String>,
@@ -197,12 +297,17 @@ impl MockSftpSession {
     ) -> Self {
         lock_tolerating_poison(&self.inner)
             .replace_after_reads
-            .insert(path.into(), (n, content.into(), false));
+            .insert(
+                path.into(),
+                (n, content.into(), Change::NewFile { keep_mtime: false }),
+            );
         self
     }
 
     /// Like [`Self::with_replacement_after_reads`], but the modification time
-    /// stays as it was, so only the size can reveal the change.
+    /// stays as it was (also when the server reports none); mode and owner
+    /// are the old ones too. With content of the old length, only the content
+    /// can reveal the change.
     pub fn with_same_mtime_replacement_after_reads(
         self,
         path: impl Into<String>,
@@ -211,15 +316,52 @@ impl MockSftpSession {
     ) -> Self {
         lock_tolerating_poison(&self.inner)
             .replace_after_reads
-            .insert(path.into(), (n, content.into(), true));
+            .insert(
+                path.into(),
+                (n, content.into(), Change::NewFile { keep_mtime: true }),
+            );
+        self
+    }
+
+    /// Issue #1790: after `n` `read_range` calls on `path` its content
+    /// changes in place to `content`; modification time, mode and owner stay,
+    /// and so does the size if `content` has the old length (a same-size
+    /// rewrite within the same second). Open read
+    /// handles see the change.
+    pub fn with_in_place_change_after_reads(
+        self,
+        path: impl Into<String>,
+        n: usize,
+        content: impl Into<Vec<u8>>,
+    ) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .replace_after_reads
+            .insert(path.into(), (n, content.into(), Change::InPlace));
         self
     }
 
     /// After `n` successful `stat` calls on `path`, further ones fail.
     pub fn with_stat_failure_after(self, path: impl Into<String>, n: usize) -> Self {
-        lock_tolerating_poison(&self.inner)
-            .stat_budget
-            .insert(path.into(), n);
+        lock_tolerating_poison(&self.inner).stat_budget.insert(
+            path.into(),
+            StatBudget {
+                remaining: n,
+                permission_denied: false,
+            },
+        );
+        self
+    }
+
+    /// Like [`Self::with_stat_failure_after`], but the failure is a
+    /// permission error ([`SshError::SftpPermissionDenied`]).
+    pub fn with_stat_permission_denied_after(self, path: impl Into<String>, n: usize) -> Self {
+        lock_tolerating_poison(&self.inner).stat_budget.insert(
+            path.into(),
+            StatBudget {
+                remaining: n,
+                permission_denied: true,
+            },
+        );
         self
     }
 
@@ -533,26 +675,12 @@ impl SftpSession for MockSftpSession {
     ) -> Result<Vec<u8>, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("read_range {path}"));
-        if let Some((remaining, _, _)) = inner.replace_after_reads.get_mut(path) {
-            if *remaining == 0 {
-                let (_, content, keep_mtime) =
-                    inner.replace_after_reads.remove(path).expect("present");
-                let modified = if keep_mtime {
-                    inner.files.get(path).and_then(|f| f.modified)
-                } else {
-                    Some(Utc::now() + chrono::Duration::seconds(5))
-                };
-                inner.files.insert(
-                    path.to_string(),
-                    MockFile {
-                        content,
-                        permissions: 0o644,
-                        modified,
-                    },
-                );
-            } else {
-                *remaining -= 1;
+        inner.count_read_for_replacement(path);
+        if let Some(budget) = inner.read_range_error_budget.get_mut(path) {
+            if *budget == 0 {
+                return Err(SshError::ChannelError(format!("read failed: {path}")));
             }
+            *budget -= 1;
         }
         if let Some(budget) = inner.read_range_budget.get_mut(path) {
             if *budget == 0 {
@@ -577,6 +705,32 @@ impl SftpSession for MockSftpSession {
             .min(content.len());
         let end = start.saturating_add(len).min(content.len());
         Ok(content[start..end].to_vec())
+    }
+
+    async fn open_read(&mut self, path: &str) -> Result<Option<Box<dyn SftpReadHandle>>, SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        if !inner.handle_reads {
+            return Ok(None);
+        }
+        inner.calls.push(format!("open_read {path}"));
+        if inner.read_fails_for.contains(path) {
+            return Err(SshError::SftpPermissionDenied(format!(
+                "read denied: {path}"
+            )));
+        }
+        let file = inner
+            .files
+            .get(path)
+            .ok_or_else(|| Self::not_found(path))?
+            .clone();
+        let size = inner.reported_sizes.get(path).copied();
+        Ok(Some(Box::new(MockReadHandle {
+            inner: Arc::clone(&self.inner),
+            path: path.to_string(),
+            file,
+            size,
+            opened_at: inner.replacements.get(path).copied().unwrap_or(0),
+        })))
     }
 
     async fn write_range(
@@ -643,10 +797,14 @@ impl SftpSession for MockSftpSession {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("stat {path}"));
         if let Some(budget) = inner.stat_budget.get_mut(path) {
-            if *budget == 0 {
-                return Err(SshError::ChannelError(format!("stat failed: {path}")));
+            if budget.remaining == 0 {
+                return Err(if budget.permission_denied {
+                    SshError::SftpPermissionDenied(format!("stat denied: {path}"))
+                } else {
+                    SshError::ChannelError(format!("stat failed: {path}"))
+                });
             }
-            *budget -= 1;
+            budget.remaining -= 1;
         }
         if inner.dirs.contains(path) {
             return Ok(RemoteEntry {
@@ -828,169 +986,68 @@ impl SftpSession for MockSftpSession {
     }
 }
 
-// --- Spec 0076: Attrappe für den Dateizugriff ---------------------------
-
-/// Eine Schlüsseldatei, wie die Attrappe sie kennt — **ohne** Dateisystem
-/// (Spec 0076, §4.2: „in Tests steht eine Attrappe, mit der sich jeder
-/// Fehlerfall aus A-6 ohne echte Datei herstellen lässt").
-#[derive(Debug, Clone)]
-pub struct MockKeyFile {
-    /// Der Dateiinhalt, wie ihn [`KeyFileReader::read`] als
-    /// [`SecretString`] herausgibt.
-    pub content: String,
-    /// Ob der Schlüssel verschlüsselt ist — eine **Feststellung**, kein
-    /// Fehler (A-5): ob daraus ein Fehler folgt, entscheidet
-    /// `resolve_auth`.
-    pub encrypted: bool,
-    /// Rechte zu weit im Sinne von A-4. Wirkt in [`KeyFileReader::read`]
-    /// nur bei `enforce_permissions == true` — genau die Unterscheidung,
-    /// die Test §6.2.10 prüft.
-    pub permissions_too_open: bool,
+/// Handle of [`MockSftpSession::open_read`]: stands for the file it was opened
+/// on. A replacement puts a new file at the path and leaves this one as it was
+/// (like an unlinked inode); an in-place change is visible through it. Reads
+/// still count towards a configured change of the path.
+struct MockReadHandle {
+    inner: Arc<StdMutex<Inner>>,
+    path: String,
+    /// The file as it was when opened.
+    file: MockFile,
+    size: Option<u64>,
+    /// `replacements` of the path at open time.
+    opened_at: u32,
 }
 
-/// Test-Double für [`KeyFileReader`] (Spec 0076, §4.2). Gated wie
-/// [`MockSftpSession`] hinter `test-support`, damit auch `app-shell`s
-/// Tests ihn nutzen können.
-///
-/// Zählt seine Aufrufe: Test §6.3.2 verlangt, dass der Vorab-Befund
-/// `inspect` benutzt und **nicht** `read` (der Befund darf kein
-/// Schlüsselmaterial herausgeben), und E-5 verlangt, dass bei **jedem**
-/// Verbindungsaufbau neu gelesen wird.
-#[derive(Default, Clone)]
-pub struct MockKeyFileReader {
-    inner: Arc<StdMutex<KeyFileInner>>,
-}
-
-#[derive(Default)]
-struct KeyFileInner {
-    files: HashMap<String, Result<MockKeyFile, KeyFileError>>,
-    calls: Vec<String>,
-}
-
-impl MockKeyFileReader {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Eine lesbare Datei mit gültigem, unverschlüsseltem Schlüssel.
-    pub fn with_key(self, path: &str, content: &str) -> Self {
-        self.with_file(
-            path,
-            MockKeyFile {
-                content: content.to_string(),
-                encrypted: false,
-                permissions_too_open: false,
-            },
-        )
-    }
-
-    /// Eine lesbare Datei mit gültigem, **verschlüsseltem** Schlüssel.
-    pub fn with_encrypted_key(self, path: &str, content: &str) -> Self {
-        self.with_file(
-            path,
-            MockKeyFile {
-                content: content.to_string(),
-                encrypted: true,
-                permissions_too_open: false,
-            },
-        )
-    }
-
-    pub fn with_file(self, path: &str, file: MockKeyFile) -> Self {
-        lock_tolerating_poison(&self.inner)
-            .files
-            .insert(path.to_string(), Ok(file));
-        self
-    }
-
-    /// Stellt genau einen der Fehlerfälle aus A-6 her, ohne eine echte
-    /// Datei zu brauchen.
-    pub fn with_error(self, path: &str, error: KeyFileError) -> Self {
-        lock_tolerating_poison(&self.inner)
-            .files
-            .insert(path.to_string(), Err(error));
-        self
-    }
-
-    /// Alle Aufrufe in Reihenfolge, z. B. `"read /x true"`, `"inspect /x"`.
-    pub fn calls(&self) -> Vec<String> {
-        lock_tolerating_poison(&self.inner).calls.clone()
-    }
-
-    pub fn read_calls(&self) -> usize {
-        self.calls()
-            .iter()
-            .filter(|c| c.starts_with("read "))
-            .count()
-    }
-
-    /// Paths passed to [`KeyFileReader::read`], in call order.
-    pub fn read_paths(&self) -> Vec<String> {
-        self.calls()
-            .iter()
-            .filter_map(|c| c.strip_prefix("read "))
-            .filter_map(|c| c.rsplit_once(' ').map(|(p, _)| p.to_string()))
-            .collect()
-    }
-
-    fn lookup(&self, path: &str) -> Result<MockKeyFile, KeyFileError> {
-        match lock_tolerating_poison(&self.inner).files.get(path) {
-            Some(Ok(file)) => Ok(file.clone()),
-            Some(Err(err)) => Err(err.clone()),
-            None => Err(KeyFileError::NotFound {
-                path: path.to_string(),
-            }),
+impl MockReadHandle {
+    /// The file this handle stands for right now.
+    fn current(&self, inner: &Inner) -> MockFile {
+        let replaced = inner.replacements.get(&self.path).copied().unwrap_or(0) != self.opened_at;
+        match inner.files.get(&self.path) {
+            Some(live) if !replaced => live.clone(),
+            _ => self.file.clone(),
         }
     }
 }
 
-impl KeyFileReader for MockKeyFileReader {
-    fn read(&self, path: &str, enforce_permissions: bool) -> Result<KeyFileContent, KeyFileError> {
-        lock_tolerating_poison(&self.inner)
-            .calls
-            .push(format!("read {path} {enforce_permissions}"));
-        let file = self.lookup(path)?;
-        // A-4/§4.2: zu weite Rechte sperren **nur** den Anmeldepfad. Mit
-        // `enforce_permissions == false` (Überführung C-3) wird dieselbe
-        // Datei gelesen — sonst wäre der Rettungsknopf aus C-1 genau dann
-        // gesperrt, wenn er gebraucht wird.
-        if enforce_permissions && file.permissions_too_open {
-            return Err(KeyFileError::PermissionsTooOpen {
-                path: path.to_string(),
-                mode: 0o644,
-            });
-        }
-        Ok(KeyFileContent {
-            key: SecretString::from(file.content.clone()),
-            encrypted: file.encrypted,
+#[async_trait]
+impl SftpReadHandle for MockReadHandle {
+    async fn read_range(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("handle_read_range {}", self.path));
+        inner.count_read_for_replacement(&self.path);
+        let file = self.current(&inner);
+        let content = &file.content;
+        let start = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(content.len());
+        let end = start.saturating_add(len).min(content.len());
+        Ok(content[start..end].to_vec())
+    }
+
+    async fn fstat(&mut self) -> Result<RemoteEntry, SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("fstat {}", self.path));
+        let file = self.current(&inner);
+        Ok(RemoteEntry {
+            name: self
+                .path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&self.path)
+                .to_string(),
+            path: self.path.clone(),
+            is_dir: false,
+            size: self.size.unwrap_or(file.content.len() as u64),
+            permissions: file.permissions,
+            modified: file.modified,
+            uid: None,
+            gid: None,
+            owner: None,
+            group: None,
+            is_symlink: false,
+            is_regular_file: Some(true),
         })
-    }
-
-    fn inspect(&self, path: &str) -> KeyFileFacts {
-        lock_tolerating_poison(&self.inner)
-            .calls
-            .push(format!("inspect {path}"));
-        match self.lookup(path) {
-            Ok(file) => KeyFileFacts {
-                exists: true,
-                permissions_too_open: file.permissions_too_open,
-                valid_key: true,
-                encrypted: file.encrypted,
-                problem: None,
-            },
-            Err(err) => KeyFileFacts {
-                // Ein Pfad, der gar keiner ist, und eine fehlende Datei
-                // sind die beiden Fälle, in denen nichts existiert; bei
-                // allen übrigen gibt es etwas, es taugt nur nicht.
-                exists: !matches!(
-                    err,
-                    KeyFileError::NotFound { .. } | KeyFileError::PathNotAbsolute { .. }
-                ),
-                permissions_too_open: matches!(err, KeyFileError::PermissionsTooOpen { .. }),
-                valid_key: false,
-                encrypted: false,
-                problem: Some(err),
-            },
-        }
     }
 }
