@@ -4,6 +4,11 @@ import { mergeResyncedItems, openProviderConfirmationItem, type OpenProviderConf
 import type { ChatItem } from "./chatItem";
 
 /** Everything the chat event subscription writes. Pure data, no timers. */
+interface ResyncRequest {
+  baseline: ReadonlySet<string>;
+  order: number;
+}
+
 export interface ChatTranscriptState {
   items: ChatItem[];
   /** Issue #601: last real input size reported by the provider. */
@@ -22,13 +27,12 @@ export interface ChatTranscriptState {
   injectionChecks: Record<string, InjectionCheckState>;
   /** Issue #327: actions whose command is probably waiting for input. */
   waitingActions: Record<string, true>;
-  /** Issue #1823: ids of the items shown when each in-flight re-sync request
-   * was sent, by request token; a re-sync only judges these items. */
-  resyncBaselines: Record<string, ReadonlySet<string>>;
-  /** Re-sync requests in flight: their order number by token, plus the number
-   * of the newest response applied so far; an older response arriving later
-   * describes an older backend state and is dropped. */
-  resyncOrder: Record<string, number>;
+  /** Re-sync requests in flight, by request token (issue #1823): `baseline`
+   * holds the ids of the items shown when the request was sent (a re-sync only
+   * judges these items), `order` its request number. An older response
+   * arriving after a newer one was applied describes an older backend state
+   * and is dropped. */
+  resyncRequests: Record<string, ResyncRequest>;
   resyncRequestCount: number;
   resyncAppliedOrder: number;
   /** Keys of provider confirmations the backend reported settled, also those
@@ -49,8 +53,7 @@ export function initialChatTranscriptState(now: number = Date.now()): ChatTransc
     liveOutputs: {},
     injectionChecks: {},
     waitingActions: {},
-    resyncBaselines: {},
-    resyncOrder: {},
+    resyncRequests: {},
     resyncRequestCount: 0,
     resyncAppliedOrder: 0,
     settledProviderKeys: new Set(),
@@ -391,39 +394,54 @@ export function chatTranscriptReducer(
       return {
         ...state,
         resyncRequestCount: state.resyncRequestCount + 1,
-        resyncOrder: { ...state.resyncOrder, [action.token]: state.resyncRequestCount + 1 },
-        resyncBaselines: {
-          ...state.resyncBaselines,
-          [action.token]: new Set(state.items.map((it) => it.id)),
+        resyncRequests: {
+          ...state.resyncRequests,
+          [action.token]: {
+            baseline: new Set(state.items.map((it) => it.id)),
+            order: state.resyncRequestCount + 1,
+          },
         },
       };
     case "resyncFailed": {
-      const { [action.token]: _dropped, ...rest } = state.resyncBaselines;
-      const { [action.token]: _order, ...restOrder } = state.resyncOrder;
-      return { ...state, resyncBaselines: rest, resyncOrder: restOrder };
+      const { [action.token]: _dropped, ...rest } = state.resyncRequests;
+      return { ...state, resyncRequests: rest };
     }
     case "resynced": {
-      const { [action.token]: baseline, ...rest } = state.resyncBaselines;
-      const { [action.token]: order, ...restOrder } = state.resyncOrder;
+      const { [action.token]: request, ...rest } = state.resyncRequests;
       // A response older than one already applied is stale (responses can
       // overtake each other): applying it would bring back settled cards.
-      if (order !== undefined && order < state.resyncAppliedOrder) {
-        return { ...state, resyncBaselines: rest, resyncOrder: restOrder };
+      if (request !== undefined && request.order < state.resyncAppliedOrder) {
+        return { ...state, resyncRequests: rest };
       }
+      const items = mergeResyncedItems(
+        state.items,
+        action.rebuilt,
+        action.pendingActionId,
+        action.openProviderConfirmations,
+        // Unknown token (never requested): nothing is judged, all cards are carried.
+        request?.baseline ?? new Set<string>(),
+        state.settledProviderKeys,
+      );
+      // A card this response added is newer than the requests still in flight:
+      // their responses must carry it, not judge it, so it joins their baselines.
+      const before = new Set(state.items.map((it) => it.id));
+      const added = items.filter((it) => it.type === "providerConfirmation" && !before.has(it.id));
+      const requests =
+        request === undefined || added.length === 0
+          ? rest
+          : Object.fromEntries(
+              Object.entries(rest).map(([token, r]) => [
+                token,
+                r.order > request.order
+                  ? { ...r, baseline: new Set([...r.baseline, ...added.map((it) => it.id)]) }
+                  : r,
+              ]),
+            );
       return {
         ...state,
-        resyncBaselines: rest,
-        resyncOrder: restOrder,
-        resyncAppliedOrder: order ?? state.resyncAppliedOrder,
-        items: mergeResyncedItems(
-          state.items,
-          action.rebuilt,
-          action.pendingActionId,
-          action.openProviderConfirmations,
-          // Unknown token (never requested): nothing is judged, all cards are carried.
-          baseline ?? new Set<string>(),
-          state.settledProviderKeys,
-        ),
+        resyncRequests: requests,
+        resyncAppliedOrder: request?.order ?? state.resyncAppliedOrder,
+        items,
       };
     }
     case "itemAppended":

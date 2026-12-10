@@ -272,7 +272,7 @@ describe("chatTranscriptReducer", () => {
     let s = run({ ...base(), items: [card("old")] }, { type: "resyncRequested", token: "t" });
     s = run(s, { type: "itemAppended", item: card("new") }, { type: "resynced", token: "t", rebuilt: [], pendingActionId: null, openProviderConfirmations: [] });
     expect(s.items.map((i) => [i.id, (i as { status: string }).status])).toEqual([["old", "cancelled"], ["new", "open"]]);
-    expect(s.resyncBaselines).toEqual({});
+    expect(s.resyncRequests).toEqual({});
   });
 
   it("a re-sync without a matching request judges no provider card", () => {
@@ -304,10 +304,18 @@ describe("chatTranscriptReducer", () => {
     // Newer response (b) applies first and lists nothing; the older one (a) lists the card.
     let s = run(base(), { type: "resyncRequested", token: "a" }, { type: "resyncRequested", token: "b" }, resp("b", []), resp("a", [listed]));
     expect(s.items).toEqual([]);
-    expect(s.resyncOrder).toEqual({});
+    expect(s.resyncRequests).toEqual({});
     // In request order both apply.
     s = run(base(), { type: "resyncRequested", token: "a" }, { type: "resyncRequested", token: "b" }, resp("a", [listed]), resp("b", [listed]));
     expect(s.items).toMatchObject([{ key: "7", status: "open" }]);
+  });
+
+  it("a card added by an older response is judged by a newer in-flight request (issue #1824)", () => {
+    const listed = { key: "7", title: "t", detail: null, options: [] };
+    const resp = (token: string, open: typeof listed[]): ChatTranscriptAction => ({ type: "resynced", token, rebuilt: [], pendingActionId: null, openProviderConfirmations: open });
+    // a applies and adds card 7; b was sent before that, is newer in backend state and no longer lists it.
+    const s = run(base(), { type: "resyncRequested", token: "a" }, { type: "resyncRequested", token: "b" }, resp("a", [listed]), resp("b", []));
+    expect(s.items).toMatchObject([{ key: "7", status: "cancelled" }]);
   });
 
   it("a turn start drops a stale wait line", () => {

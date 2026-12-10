@@ -159,7 +159,7 @@ export function mergeResyncedItems(
   pendingActionId: string | null,
   openProviderConfirmations: readonly OpenProviderConfirmation[],
   existedAtRequest: ReadonlySet<string>,
-  settledProviderKeys: ReadonlySet<string> = new Set(),
+  settledProviderKeys: ReadonlySet<string>,
 ): ChatItem[] {
   const last = current[current.length - 1];
   const rebuiltLast = rebuilt[rebuilt.length - 1];
