@@ -436,6 +436,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Komut — düzenlenebilir",
+    "hiddenCharsHint": "Kaçış dizisi olarak gösterilen gizli karakterler içeriyor; düzenlerseniz yazıldıkları gibi gönderilir.",
     "execute": "Çalıştır",
     "deny": "Reddet",
     "scopeThisServer": "Bu sunucu",
@@ -685,6 +686,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Yapay zeka ikinci görüşü açık ama bu oturum için kurulamadı (sağlayıcı kaldırıldı veya kimlik bilgisi bulunamadı). Komutlar onunla denetlenmiyor – ayarı düzeltin ve yeniden bağlanın.",
     "REDACTION_INCOMPLETE": "Bu sunucunun bazı gizli değerleri yüklenemedi; yapay zekâya gönderilenlerde maskelenmemiş olabilirler.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Sunucunun güncel etiketleri okunamadı – onay gerektirir",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Sunucunun kabuğu bir POSIX kabuğu (sh, bash, dash, ksh, ash, mksh, posh) değil veya belirlenemedi ve komutu filtreden farklı okuyabilir – onay gerektirir",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risk kırmızı olarak değerlendirildi veya güvenilir biçimde değerlendirilemedi (örn. çok uzun) – her zaman onay gerektirir",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Not güncellemeleri her zaman onay gerektirir",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Dosya yazmaları her zaman onay gerektirir",
@@ -727,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "Bu kayıtlı sohbet artık yok. Devam ettirmeden normal şekilde bağlanmak için Yeniden dene'yi seçin.",
     "SESSION_NOT_FOUND": "Bu oturum artık açık değil. Sunucu listesinden yeniden açın.",
     "SSH_SFTP_ALREADY_EXISTS": "Bu adda bir dosya veya klasör zaten var",
+    "SSH_SFTP_TREE_CHANGED": "İşlem sürerken klasör değişti (içindeki bir klasör değiştirildi); işlem orada durdu. Klasörü kontrol edin, ardından işlemi yeniden çalıştırın",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Dosya bildirilen boyutundan büyük (ör. /proc altındaki özel bir dosya); yedekleme durduruldu ve dosya değiştirilmedi",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Anahtar dosyası bu cihazda bulunamadı",
     "SSH_NO_COMMON_ALGORITHM": "Sunucuyla ortak bir SSH algoritması yok. SSH yazılımı çok eski veya çok kısıtlayıcı. Güncelleyin ya da modern algoritmaları etkinleştirin."
@@ -749,7 +752,12 @@
     "copyConfigFailed": "Yapılandırma kopyalanamadı.",
     "tokenReveal": "Belirteci göster",
     "tokenHide": "Belirteci gizle",
-    "copyConfigNote": "Belirteç gizli olsa bile gerçek belirteçle tam yapılandırmayı kopyalar."
+    "copyConfigNote": "Belirteç gizli olsa bile gerçek belirteçle tam yapılandırmayı kopyalar.",
+    "startFailedPortInUse": "MCP sunucusu başlatılamadı: bağlantı noktası başka bir program tarafından kullanılıyor. Bu program, MCP istemcilerinizin gönderdiği belirteci ele geçirmeye çalışabilir. Programı kapatın, ardından sunucuyu kapatıp yeniden açın.",
+    "startFailed": "MCP sunucusu başlatılamadı.",
+    "tokenRenewedAfterFailure": "Belirteç yenilendi ve sunucu başladığında yeniden yenilenecek; ele geçirilen bir kopya işe yaramaz. Belirteci MCP istemcilerinize ancak sunucu çalışırken girin.",
+    "tokenNotRenewedAfterFailure": "Belirteç yenilenemedi, bu yüzden sunucu kapalı kalıyor. Yeniden denemek için sunucuyu kapatıp yeniden açın.",
+    "tokenShownWhileRunning": "Belirteç ve istemci yapılandırması sunucu çalıştığında görünür."
   },
   "firstRunNotice": {
     "title": "Başlamadan önce",
@@ -1024,6 +1032,7 @@
       "quit": "Çık",
       "startOver": "Baştan başla",
       "generateNewKey": "Yeni anahtar oluştur",
+      "convertAndContinue": "Dönüştür ve devam et",
       "continueWithoutMigration": "Aktarmadan devam et",
       "setUpMasterPassword": "Ana parola kur",
       "confirm": "Evet, devam et",
@@ -1159,6 +1168,7 @@
     "transferDelete": "{{name}} siliniyor",
     "transferChmod": "{{name}} izinleri değiştiriliyor",
     "entriesProgress": "{{total}} öğeden {{done}}",
+    "onServerRunning": "Sunucuda çalışıyor…",
     "entriesChanged": "Değiştirilen öğeler: {{count}}",
     "transferRemaining": "{{time}} kaldı",
     "loading": "Yükleniyor…",
@@ -1394,6 +1404,9 @@
     "injectionSuspected": "Uyarı: bu çıktı talimat enjekte etme girişimine benziyor.",
     "injectionSuspectedReason": "Denetleyen yapay zekanın gerekçesi: {{reason}}",
     "injectionConfirmReason": "Gerekçe: {{reason}}",
+    "openLinkTitle": "Bağlantı tarayıcıda açılsın mı?",
+    "openLinkMessage": "Bu bağlantı web tarayıcınızda açılacak:\n\n{{url}}",
+    "openLinkOpen": "Aç",
     "providerText": {
       "showMore": "Daha fazla göster",
       "showLess": "Daha az göster"
@@ -1694,6 +1707,7 @@
     "summaryInterrupted_other": "{{count}} kesintiye uğradı",
     "summaryFailed_one": "{{count}} başarısız",
     "summaryFailed_other": "{{count}} başarısız",
-    "remaining": "{{time}} kaldı"
+    "remaining": "{{time}} kaldı",
+    "mcpServerTitle": "MCP sunucusu"
   }
 }

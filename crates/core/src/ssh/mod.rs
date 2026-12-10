@@ -9,6 +9,7 @@
 
 mod auth;
 mod auth_prompt;
+mod command_shell;
 pub mod connect_log;
 pub mod elevated;
 mod error;
@@ -33,6 +34,7 @@ pub use auth_prompt::{
     NoPrompter, PromptCancelled, AUTH_PROMPT_TIMEOUT, MAX_PROMPTS_PER_REQUEST,
     MAX_PROMPT_TEXT_BYTES,
 };
+pub use command_shell::{CommandShell, SHELL_PROBE};
 pub use connect_log::{
     AuthMethodKind, ConnectLog, ConnectStep, ConnectStepRecord, ConnectStepSnapshot,
     ConnectWarning, HostKeyCheckResult, ProgressSink, PromptPause, StepDetail, StepId, StepStatus,

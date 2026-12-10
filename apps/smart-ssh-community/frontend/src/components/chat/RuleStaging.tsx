@@ -18,6 +18,7 @@ import type {
 import type { TranslateFn } from "../../i18nTypes";
 import { TECHNICAL_INPUT_PROPS } from "../../lib/technicalInputProps";
 import { Button, Icon } from "../ui";
+import { CommandText } from "./CommandText";
 import { reasonList } from "./reasonList";
 
 /** A rule picked for one sub-command; `saved` once the batch
@@ -156,7 +157,7 @@ export function SegmentRules({
                 }
               >
                 <Icon name="check" className="text-success-fg-soft" />
-                <code className="font-mono break-all text-fg-soft">{s.text}</code>
+                <code className="font-mono break-all text-fg-soft"><CommandText text={s.text} /></code>
                 <span className="ml-auto text-fg-subtle">
                   {s.rule
                     ? t("confirmDialog.explain.covered", { rule: s.rule.patternValue })
@@ -290,7 +291,7 @@ function SegmentRow({
             <Icon name={open ? "chev-d" : "chev-r"} />
           </Button>
         )}
-        <code className="font-mono break-all text-fg-soft">{segment.text}</code>
+        <code className="font-mono break-all text-fg-soft"><CommandText text={segment.text} /></code>
         {!entry && needsRule && (
           <span className="text-warning-fg-soft">{t("confirmDialog.explain.needsRule")}</span>
         )}

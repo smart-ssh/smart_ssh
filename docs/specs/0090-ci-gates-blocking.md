@@ -108,8 +108,11 @@ scheiterte jedes Kommando, das Fenster zeigte keine Server).
   vorbereiteten Datenverzeichnis, in einer Sitzung mit einem entsperrten
   Test-Schlüsselbund und einer virtuellen Anzeige:
   1. frisches Datenverzeichnis im Schlüsselbund-Modus,
-  2. Aktualisierung: eine von Version 0.5.2 geschriebene Klartext-Datenbank
-     mit den zugehörigen Zugangsdaten im Schlüsselbund,
+  2. Aktualisierung: eine von Version 0.5.2 geschriebene Datenbank mit den
+     zugehörigen Zugangsdaten im Schlüsselbund, **vor dem Start bereits
+     umgewandelt**, weil die App eine Klartext-Datenbank erst nach einer
+     Rückfrage im nativen Dialog umwandelt (Spec 0101, D5), die das
+     Fahrzeug nicht beantworten kann (ADR 0168),
   3. Passwort-Modus: gesperrter Start, Entsperren im Fenster, Liste.
 - **A15 — Was jeder Pfad prüft.** Das Fenster listet die erwarteten
   Server, und kein Kommando wird mit einem Zustands- oder Sperrfehler

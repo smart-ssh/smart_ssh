@@ -55,6 +55,7 @@ fn test_host_key_verification_needed_carries_prompt_id() {
         "SHA256:abc".to_string(),
         None,
         Some("ssh-ed25519".to_string()),
+        Vec::new(),
         Some("web-01".to_string()),
     );
     let events = emitter.events.lock().unwrap();
@@ -81,6 +82,7 @@ fn test_host_key_verification_needed_omits_server_name_when_unsaved() {
         "SHA256:abc".to_string(),
         None,
         None,
+        Vec::new(),
         None,
     );
     let events = emitter.events.lock().unwrap();
@@ -100,10 +102,37 @@ fn test_host_key_verification_needed_key_type_is_null_when_unknown() {
         "SHA256:abc".to_string(),
         None,
         None,
+        Vec::new(),
         None,
     );
     let events = emitter.events.lock().unwrap();
     assert!(events[0].1["keyType"].is_null());
+}
+
+#[test]
+fn test_host_key_verification_needed_carries_known_keys_of_other_types() {
+    let emitter = TestEmitter::default();
+    emit_host_key_verification_needed(
+        &emitter,
+        Uuid::new_v4(),
+        1,
+        "h".to_string(),
+        22,
+        HostKeyKind::Mismatch,
+        "SHA256:new".to_string(),
+        Some("SHA256:old".to_string()),
+        Some("ssh-ed25519".to_string()),
+        vec![crate::dto::StoredHostKeyDto {
+            algorithm: "ssh-rsa".to_string(),
+            fingerprint: "SHA256:old".to_string(),
+        }],
+        None,
+    );
+    let events = emitter.events.lock().unwrap();
+    assert_eq!(
+        events[0].1["knownKeys"],
+        serde_json::json!([{ "algorithm": "ssh-rsa", "fingerprint": "SHA256:old" }])
+    );
 }
 
 #[test]

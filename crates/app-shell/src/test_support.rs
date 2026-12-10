@@ -144,6 +144,18 @@ pub(crate) mod elevation {
             self.log.lock().unwrap().push(format!("exec:{command}"));
             if command.contains("-prune") {
                 Ok(self.safety.clone())
+            } else if ["rm -rf --", "chmod -R --", "chown -R -P"]
+                .iter()
+                .any(|tool| command.contains(tool))
+            {
+                // Spec 0054, part 3: the server-side recursive change is not
+                // allowed here, so the browser tests run the checked steps.
+                Ok(CommandOutput {
+                    stdout: Vec::new(),
+                    stderr: b"not allowed".to_vec(),
+                    exit_code: Some(1),
+                    truncated: false,
+                })
             } else if command.contains("sudo -n") && command.contains(" -l ") {
                 match &self.logging_check {
                     Some(logging) if command.ends_with("-l INFO -f AUTHPRIV") => {

@@ -1084,10 +1084,10 @@ async fn confirmed_write_with_size(
         .clone()
         .with_lstat_prefix(format!("{path}.smartssh-backup-"), false, false);
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
-        .with_prefix_response("sudo -S ln -n ", output(""))
-        .with_prefix_response("sudo -S rm -f ", output(""))
-        .with_prefix_response("sudo -S install -m ", output(""));
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let mut session = session_allowing_all(transport);
     if sudo {
         session
@@ -1272,8 +1272,8 @@ async fn test_sudo_fallback_file_larger_than_its_stat_size_runs_no_sudo_command(
         // (otherwise the regular backup would already abort on the size).
         .with_read_failure_after(path, 0);
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
-        .with_prefix_response("sudo -S install -m ", output(""));
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let executed = transport.executed_handle();
     let mut session = session_allowing_all(transport);
@@ -1723,10 +1723,10 @@ async fn sudo_write_with_cp_output(
         .clone()
         .with_lstat_prefix(format!("{path}.smartssh-backup-"), false, false);
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S sh -c 'ulimit -f ", cp_output)
-        .with_prefix_response("sudo -S ln -n ", output(""))
-        .with_prefix_response("sudo -S rm -f ", output(""))
-        .with_prefix_response("sudo -S install -m ", output(""));
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", cp_output)
+        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = session_allowing_all(transport);
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
@@ -1752,7 +1752,7 @@ async fn sudo_write_with_cp_output(
         .lock()
         .unwrap()
         .iter()
-        .map(|(c, _)| c.clone())
+        .map(|(c, _)| crate::orchestration::test_support::under_posix_sh_inner(c))
         .collect();
     let kinds = take(&rx, 2).into_iter().map(|e| e.kind).collect();
     (commands, kinds)
@@ -1776,7 +1776,7 @@ fn assert_limit_abort(commands: &[String], kinds: &[ActivityEventKind]) {
     assert!(
         commands
             .iter()
-            .any(|c| c.starts_with("sudo -S rm -f ") && c.contains(tmp)),
+            .any(|c| c.starts_with("sudo -S rm -f -- ") && c.contains(tmp)),
         "partial copy must be removed: {commands:?}"
     );
     assert!(
@@ -1829,7 +1829,7 @@ async fn test_sudo_fallback_file_within_its_size_is_backed_up_and_written() {
         .with_file(path, b"old".to_vec())
         .with_permission_denied(path);
     let (commands, kinds) = sudo_write_with_cp_output(&sftp, path, output("")).await;
-    assert!(commands.iter().any(|c| c.contains("cp -p \"$1\"")));
+    assert!(commands.iter().any(|c| c.contains("cp -p -- \"$1\"")));
     assert!(commands.iter().any(|c| c.starts_with("sudo -S install")));
     assert!(matches!(&kinds[1], ActivityEventKind::FileWritten { .. }));
 }

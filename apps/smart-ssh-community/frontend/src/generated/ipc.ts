@@ -74,9 +74,9 @@ export type ChatContextUsagePayload = { sessionId: string, inputTokens: number, 
 
 export type ChatDocumentGeneratedPayload = { sessionId: string, actionId: string, title: string, contentMarkdown: string, };
 
-export type ChatErrorDetails = { providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, };
+export type ChatErrorDetails = { providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, aiText: string | null, };
 
-export type ChatErrorPayload = { sessionId: string, message: string, code: string | null, providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, };
+export type ChatErrorPayload = { sessionId: string, message: string, code: string | null, providerErrorType: string | null, httpStatus: number | null, providerMessage: string | null, providerName: string | null, timeoutSecs: number | null, accessReturns: string | null, aiText: string | null, };
 
 export type ChatHistoryEntryDto = { "type": "text", role: ChatHistoryRoleDto, text: string, } | { "type": "commandResult", role: ChatHistoryRoleDto, command: string, stdout: string, stderr: string, exitCode: number | null, cancelled: boolean, truncated: boolean, } | { "type": "actionRejected", role: ChatHistoryRoleDto, command: string, reason: string, } | { "type": "webActivity", role: ChatHistoryRoleDto, activity: WebActivityDto, } | { "type": "providerActivity", role: ChatHistoryRoleDto, activity: ProviderActivityDto, } | { "type": "extensionParts", role: ChatHistoryRoleDto, items: Array<ChatHistoryExtensionPartDto>, } | { "type": "question", role: ChatHistoryRoleDto, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
 
@@ -190,7 +190,7 @@ export type HostKeyUserDecision = { "decision": "trust" } | { "decision": "rejec
 
 export type HostKeyVerificationEndedPayload = { sessionId: string, promptId: number, reason: HostKeyPromptEndReason, };
 
-export type HostKeyVerificationNeededPayload = { sessionId: string, promptId: number, host: string, port: number, kind: HostKeyKind, fingerprint: string, expectedFingerprint: string | null, keyType: string | null, serverName?: string, };
+export type HostKeyVerificationNeededPayload = { sessionId: string, promptId: number, host: string, port: number, kind: HostKeyKind, fingerprint: string, expectedFingerprint: string | null, keyType: string | null, knownKeys: Array<StoredHostKeyDto>, serverName?: string, };
 
 export type InjectionCheckState = { "state": "running" } | { "state": "clean" } | { "state": "suspected", reason: string, } | { "state": "unavailable" };
 
@@ -306,9 +306,9 @@ export type SessionSummaryDto = { sessionId: string, serverId: ServerId, serverN
 
 export type SftpFolderProgress = { filesDone: number, filesTotal: number, bytesDone: number, bytesTotal: number, };
 
-export type SftpProgress = { "kind": "bytes", bytesDone: number, totalBytes: number | null, folder: SftpFolderProgress | null, } | { "kind": "entries", done: number, total: number | null, };
+export type SftpProgress = { "kind": "bytes", bytesDone: number, totalBytes: number | null, folder: SftpFolderProgress | null, } | { "kind": "entries", done: number, total: number | null, onServer: boolean, };
 
-export type SftpTransferEnd = { "state": "finished" } | { "state": "cancelled", incompleteRemotePath: string | null, } | { "state": "stopped", incompleteRemotePath: string | null, } | { "state": "failed", error: string, };
+export type SftpTransferEnd = { "state": "finished" } | { "state": "cancelled", incompleteRemotePath: string | null, } | { "state": "stopped", incompleteRemotePath: string | null, } | { "state": "failed", error: string, errorCode: string | null, };
 
 export type SftpTransferFinishedPayload = { sessionId: string, transferId: string, end: SftpTransferEnd, entriesDone: number | null, };
 
@@ -336,9 +336,9 @@ export type SuggestionVerdictDto = { autoExec: boolean, reasons: Array<VerdictRe
 
 export type TerminalOutputPayload = { sessionId: string, data: string, };
 
-export type TestConnectionReport = { steps: Array<ConnectStepRecord>, } & ({ "kind": "success" } | { "kind": "authenticationFailed" } | { "kind": "hostKeyUnknown", host: string, port: number, rawKey: Array<number>, fingerprint: string, keyType: string | null, } | { "kind": "hostKeyMismatch", host: string, port: number, rawKey: Array<number>, expectedFingerprint: string, actualFingerprint: string, keyType: string | null, } | { "kind": "networkError", message: string, code: string | null, } | { "kind": "timeout" });
+export type TestConnectionReport = { steps: Array<ConnectStepRecord>, } & ({ "kind": "success" } | { "kind": "authenticationFailed" } | { "kind": "hostKeyUnknown", host: string, port: number, rawKey: Array<number>, fingerprint: string, keyType: string | null, } | { "kind": "hostKeyMismatch", host: string, port: number, rawKey: Array<number>, expectedFingerprint: string, actualFingerprint: string, keyType: string | null, knownKeys: Array<StoredHostKeyDto>, } | { "kind": "networkError", message: string, code: string | null, } | { "kind": "timeout" });
 
-export type TestConnectionResult = { "kind": "success" } | { "kind": "authenticationFailed" } | { "kind": "hostKeyUnknown", host: string, port: number, rawKey: Array<number>, fingerprint: string, keyType: string | null, } | { "kind": "hostKeyMismatch", host: string, port: number, rawKey: Array<number>, expectedFingerprint: string, actualFingerprint: string, keyType: string | null, } | { "kind": "networkError", message: string, code: string | null, } | { "kind": "timeout" };
+export type TestConnectionResult = { "kind": "success" } | { "kind": "authenticationFailed" } | { "kind": "hostKeyUnknown", host: string, port: number, rawKey: Array<number>, fingerprint: string, keyType: string | null, } | { "kind": "hostKeyMismatch", host: string, port: number, rawKey: Array<number>, expectedFingerprint: string, actualFingerprint: string, keyType: string | null, knownKeys: Array<StoredHostKeyDto>, } | { "kind": "networkError", message: string, code: string | null, } | { "kind": "timeout" };
 
 export type TierId = string;
 

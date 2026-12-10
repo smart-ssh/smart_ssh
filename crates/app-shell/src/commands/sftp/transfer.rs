@@ -283,6 +283,7 @@ pub(super) async fn download_file(
                 transfer_id,
                 SftpTransferEnd::Failed {
                     error: run.channel.transfer_error_message(&err),
+                    error_code: None,
                 },
             );
             Err(err)
@@ -444,6 +445,7 @@ pub(super) async fn upload_file(
                 transfer_id,
                 SftpTransferEnd::Failed {
                     error: run.channel.transfer_error_message(&err),
+                    error_code: None,
                 },
             );
             Err(err)

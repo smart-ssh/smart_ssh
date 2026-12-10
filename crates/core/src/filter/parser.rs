@@ -55,7 +55,7 @@ pub(super) fn split_command(cmd: &str) -> ParseResult {
     if cmd.chars().any(|c| {
         matches!(
             c,
-            '\0' | '\x1b' | '\x00'..='\x08' | '\x0b'..='\x0c' | '\x0e'..='\x1f' | '\x7f'
+            '\0' | '\x1b' | '\x00'..='\x08' | '\x0b'..='\x1f' | '\x7f'
         )
     }) {
         return ParseResult::Ambiguous {

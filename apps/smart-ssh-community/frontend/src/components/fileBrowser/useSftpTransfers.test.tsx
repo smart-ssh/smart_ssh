@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ import type {
   SftpTransferProgressEvent,
   SftpTransferStartedEvent,
 } from "../../api/types";
+import { TransferList } from "./TransferList";
 import { useSftpTransfers } from "./useSftpTransfers";
 
 vi.mock("@tauri-apps/api/webview", () => ({
@@ -56,22 +57,22 @@ const notifyOk = vi.fn();
 const notifyFailed = vi.fn();
 
 function setup(channelUser: string | null = null) {
-  return renderHook(
-    () =>
-      useSftpTransfers("s1", {
-        isVisible: false,
-        panelRef: { current: null },
-        channelUser,
-        path: "/home/u",
-        pathRef: { current: "/home/u" },
-        load,
-        entries: [],
-        notifyOk,
-        notifyFailed,
-        modeSuffix: "",
-      }),
-    { wrapper },
-  );
+  return renderHook(() => useTransfers(channelUser), { wrapper });
+}
+
+function useTransfers(channelUser: string | null) {
+  return useSftpTransfers("s1", {
+    isVisible: false,
+    panelRef: { current: null },
+    channelUser,
+    path: "/home/u",
+    pathRef: { current: "/home/u" },
+    load,
+    entries: [],
+    notifyOk,
+    notifyFailed,
+    modeSuffix: "",
+  });
 }
 
 const start = (sessionId: string, transferId: string) =>
@@ -145,7 +146,7 @@ describe("useSftpTransfers", () => {
   it("keeps a failed transfer with its error", () => {
     const { result } = setup();
     start("s1", "a");
-    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "failed", error: "boom" }, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "failed", error: "boom", errorCode: null }, entriesDone: null }));
     expect(result.current.transfers[0].error).toBe("boom");
   });
 
@@ -182,5 +183,102 @@ describe("useSftpTransfers", () => {
     act(() => result.current.setUploadConflict(null));
     expect(result.current.uploadConflict).toBeNull();
     expect(sftpUpload).not.toHaveBeenCalled();
+  });
+
+  it("a recursive action running on the server shows an activity indicator until it ends (spec 0054, part 3)", () => {
+    function Rows() {
+      const { transfers } = useTransfers(null);
+      return <TransferList transfers={transfers} sessionId="s1" onDismiss={() => {}} />;
+    }
+    render(<Rows />, { wrapper });
+    const begin = (id: string) =>
+      act(() => started({ sessionId: "s1", transferId: id, kind: "delete", fileName: `/srv/${id}`, totalBytes: null }));
+    const emit = (id: string, entries: { done: number; total: number | null; onServer: boolean }) =>
+      act(() => progress({ sessionId: "s1", transferId: id, progress: { kind: "entries", ...entries } }));
+    const end = (id: string, error: string | null) =>
+      act(() =>
+        finished({
+          sessionId: "s1",
+          transferId: id,
+          end: error === null ? { state: "finished" } : { state: "failed", error, errorCode: null },
+          entriesDone: null,
+        }),
+      );
+    const indicator = () => screen.queryByRole("status");
+    const cancel = () => screen.queryByRole("button", { name: "Übertragung abbrechen" });
+
+    // Success: shown while running (no cancel, no bar), gone afterwards.
+    begin("ok");
+    emit("ok", { done: 0, total: null, onServer: true });
+    expect(indicator()).toHaveTextContent("Läuft auf dem Server…");
+    expect(cancel()).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    end("ok", null);
+    expect(indicator()).toBeNull();
+
+    // Error: gone, the error shows.
+    begin("err");
+    emit("err", { done: 0, total: null, onServer: true });
+    expect(indicator()).toBeVisible();
+    end("err", "kaputt");
+    expect(indicator()).toBeNull();
+    expect(screen.getByText(/\/srv\/err: kaputt/)).toBeVisible();
+
+    // Fallback to the checked steps: counts and cancel come back.
+    begin("fb");
+    emit("fb", { done: 0, total: null, onServer: true });
+    expect(indicator()).toBeVisible();
+    emit("fb", { done: 3, total: 10, onServer: false });
+    expect(indicator()).toBeNull();
+    expect(screen.getByText("3 von 10 Einträgen")).toBeVisible();
+    expect(cancel()).toBeVisible();
+  });
+  it("a fallback row stops saying it runs on the server at once, before any count exists (spec 0054, part 3)", () => {
+    function Rows() {
+      const { transfers } = useTransfers(null);
+      return <TransferList transfers={transfers} sessionId="s1" onDismiss={() => {}} />;
+    }
+    render(<Rows />, { wrapper });
+    act(() => started({ sessionId: "s1", transferId: "a", kind: "delete", fileName: "/srv/a", totalBytes: null }));
+    const entries = (onServer: boolean) =>
+      act(() =>
+        progress({
+          sessionId: "s1",
+          transferId: "a",
+          progress: { kind: "entries", done: 0, total: null, onServer },
+        }),
+      );
+    entries(true);
+    expect(screen.getByRole("status")).toHaveTextContent("Läuft auf dem Server…");
+    entries(false);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "Übertragung abbrechen" })).toBeVisible();
+  });
+
+  it("a failed recursive action shows the error translated by its code and the count of changed entries (spec 0054, part 3)", () => {
+    function Rows() {
+      const { transfers } = useTransfers(null);
+      return <TransferList transfers={transfers} sessionId="s1" onDismiss={() => {}} />;
+    }
+    render(<Rows />, { wrapper });
+    act(() => started({ sessionId: "s1", transferId: "t", kind: "delete", fileName: "/srv/t", totalBytes: null }));
+    act(() =>
+      finished({
+        sessionId: "s1",
+        transferId: "t",
+        end: {
+          state: "failed",
+          error: "/srv/t/x führt nicht mehr an dieselbe Stelle",
+          errorCode: "SSH_SFTP_TREE_CHANGED",
+        },
+        entriesDone: 4,
+      }),
+    );
+    const row = screen.getByText(/\/srv\/t: /);
+    expect(row).toHaveTextContent(testI18n.t("errors.SSH_SFTP_TREE_CHANGED"));
+    expect(row).not.toHaveTextContent("führt nicht mehr an dieselbe Stelle");
+    expect(row).toHaveTextContent("Geänderte Einträge: 4");
+    // The text carries the next step: it wraps instead of being cut off.
+    expect(row).not.toHaveClass("truncate");
   });
 });

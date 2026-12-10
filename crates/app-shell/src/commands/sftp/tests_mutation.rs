@@ -155,7 +155,7 @@ async fn delete_with_rows(
         result
             .as_ref()
             .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| (e.code(), e.to_string())),
     );
     result
 }
@@ -282,7 +282,7 @@ async fn test_recursive_chmod_reports_progress_and_cancel_count() {
         result
             .as_ref()
             .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| (e.code(), e.to_string())),
     );
 
     assert!(result.unwrap().is_none());
@@ -331,7 +331,11 @@ async fn test_single_file_delete_and_non_recursive_chmod_show_no_row() {
             guard.handle(),
         ))
         .await;
-    rows.finish(r.as_ref().map(|r| r.is_some()).map_err(|e| e.to_string()));
+    rows.finish(
+        r.as_ref()
+            .map(|r| r.is_some())
+            .map_err(|e| (e.code(), e.to_string())),
+    );
 
     assert!(rows_of(&emitter).is_empty());
 }
@@ -415,7 +419,9 @@ async fn test_chmod_recursive_does_not_follow_a_symlink_at_the_root() {
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     let mut sftp = LocalFileSession::new();
 
-    chmod_recursive(
+    // Ein Wurzelordner, der inzwischen ein Link ist, wurde ersetzt: die
+    // Aktion hört auf, statt `SETSTAT` durch den Link zu schicken.
+    let err = chmod_recursive(
         &mut sftp,
         link.to_str().unwrap(),
         0o700,
@@ -424,7 +430,8 @@ async fn test_chmod_recursive_does_not_follow_a_symlink_at_the_root() {
         &OpHandle::detached(),
     )
     .await
-    .expect("chmod_recursive() sollte gelingen (setzt nur den Symlink selbst)");
+    .expect_err("chmod_recursive() must stop at a root that is a link");
+    assert_eq!(err.code(), "SSH_SFTP_TREE_CHANGED", "{err}");
 
     let victim_entry = sftp.stat(victim.to_str().unwrap()).await.unwrap();
     assert_eq!(

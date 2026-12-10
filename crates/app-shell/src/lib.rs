@@ -42,6 +42,7 @@ mod mcp_backend;
 /// Issue #1632: the MCP extension API (Spec 0028, §11), registered in `Wiring::mcp_extensions`.
 pub mod mcp_extension;
 mod mcp_settings;
+mod navigation_guard;
 mod required_plugins;
 mod risk_second_opinion;
 /// Spec 0101, §2 Frage 2: gemessene Annahme über Tauris Async-Runtime (Secret-Speicher).
@@ -70,7 +71,7 @@ use startup_gate::gated;
 /// sitzt und der MCP-Server vor der Entsperrung nicht startet.
 #[cfg(test)]
 mod startup_gate_wiring;
-/// Spec 0101, A3/A5: die nativen Startdialoge zu den Fällen D1–D4 —
+/// Spec 0101, A3/A5: die nativen Startdialoge zu den Fällen D1–D5 —
 /// Zuordnung von Fall zu Text und Knöpfen, ohne eigene Logik.
 mod startup_inputs;
 mod startup_prompt;
@@ -173,6 +174,7 @@ pub(crate) async fn open_and_assemble(
     .await?;
     let profile_store = opened.store;
     let root_key = opened.root_key;
+    let plaintext_conversion_confirmed = opened.plaintext_conversion_confirmed;
     let ai_provider_store = profile_store.ai_provider_store();
     let policy_store = profile_store.policy_store();
 
@@ -315,7 +317,10 @@ pub(crate) async fn open_and_assemble(
         connect_attempts: Default::default(),
         pending_action_confirmations: ConfirmationRegistry::new(),
         running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
-        mcp: app_logic::state::McpState::default(),
+        mcp: app_logic::state::McpState {
+            plaintext_conversion_confirmed,
+            ..Default::default()
+        },
         rate_limit_registry: ai_providers::RateLimitRegistry::new(),
         pending_ssh_config_import: std::sync::Mutex::new(None),
         outgoing_transform: inputs.outgoing_transform.clone(),
@@ -590,6 +595,9 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
 
     // Issue #19: als erstes Plugin, s. `single_instance::register_on`.
     let builder = crate::single_instance::register_on(tauri::Builder::default());
+    // Spec 0012, §3: no webview may navigate away from the app, from the
+    // first start on (also while locked).
+    let builder = builder.plugin(navigation_guard::plugin());
     let builder = plugins
         .into_iter()
         .fold(builder, |builder, plugin| plugin(builder));

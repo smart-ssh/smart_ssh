@@ -79,6 +79,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   "SSH_SFTP_PERMISSION_DENIED",
   // Issue #570: name already exists in the file browser.
   "SSH_SFTP_ALREADY_EXISTS",
+  // Spec 0054, part 3: a recursive action stopped because the tree changed.
+  "SSH_SFTP_TREE_CHANGED",
   // Issue #1738: backup before a write aborted, file larger than reported.
   "SSH_SFTP_BACKUP_SIZE_MISMATCH",
   // Spec 0069, Teil A3:
@@ -166,6 +168,8 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Issue #843: secret values may not be masked / server tags unreadable.
   "REDACTION_INCOMPLETE",
   "FILTER_SERVER_TAGS_UNAVAILABLE",
+  // The server's shell is not one the filter follows.
+  "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM",
   // Issue #231: Injection-Prüfung am Server an, aber kein KI-Anbieter.
   "AI_INJECTION_CHECK_INACTIVE",
   "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM",

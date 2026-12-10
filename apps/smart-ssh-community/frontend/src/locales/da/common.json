@@ -436,6 +436,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
+    "hiddenCharsHint": "Indeholder skjulte tegn, der vises som escape-sekvenser; ved redigering sendes de som skrevet.",
     "execute": "Udfør",
     "deny": "Forbyd",
     "scopeThisServer": "Denne server",
@@ -685,6 +686,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "AI-anden vurdering er slået til, men kunne ikke opsættes for denne session (udbyder fjernet eller legitimationsoplysninger ikke fundet). Kommandoer kontrolleres ikke af den – ret indstillingen, og opret forbindelse igen.",
     "REDACTION_INCOMPLETE": "Nogle hemmelige værdier for denne server kunne ikke indlæses; de maskeres muligvis ikke i det, der sendes til AI'en.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "De aktuelle servertags kunne ikke læses – kræver bekræftelse",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Serverens shell er ikke en POSIX-shell (sh, bash, dash, ksh, ash, mksh, posh) eller kunne ikke bestemmes og kan læse kommandoen anderledes end filteret – kræver bekræftelse",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risiko vurderet rød eller kunne ikke vurderes pålideligt (f.eks. for lang) – kræver altid bekræftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Noteopdateringer kræver altid bekræftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskrivninger kræver altid bekræftelse",
@@ -727,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "Denne gemte chat findes ikke længere. Vælg Prøv igen for at forbinde normalt uden at genoptage den.",
     "SESSION_NOT_FOUND": "Denne session er ikke længere åben. Åbn den igen fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navn findes allerede",
+    "SSH_SFTP_TREE_CHANGED": "Mappen ændrede sig, mens handlingen kørte (en mappe i den blev erstattet); den stoppede der. Tjek mappen, og kør derefter handlingen igen",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større end den rapporterede størrelse (f.eks. en specialfil under /proc); sikkerhedskopien blev afbrudt, og filen er ikke ændret",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøglefilen blev ikke fundet på denne enhed",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er fælles med serveren. Dens SSH-software er for gammel eller for streng. Opdater den, eller aktiver moderne algoritmer."
@@ -749,7 +752,12 @@
     "copyConfigFailed": "Konfigurationen kunne ikke kopieres.",
     "tokenReveal": "Vis token",
     "tokenHide": "Skjul token",
-    "copyConfigNote": "Kopierer hele konfigurationen med det rigtige token, også når det er skjult."
+    "copyConfigNote": "Kopierer hele konfigurationen med det rigtige token, også når det er skjult.",
+    "startFailedPortInUse": "MCP-serveren kunne ikke starte: dens port bruges af et andet program. Det program kan forsøge at opfange det token, dine MCP-klienter sender. Luk det, og slå derefter serveren fra og til igen.",
+    "startFailed": "MCP-serveren kunne ikke starte.",
+    "tokenRenewedAfterFailure": "Tokenet blev fornyet og fornyes igen, når serveren starter, så en opfanget kopi er værdiløs. Indtast først tokenet i dine MCP-klienter, når serveren kører.",
+    "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes, så serveren forbliver slået fra. Slå den fra og til igen for at prøve igen.",
+    "tokenShownWhileRunning": "Tokenet og klientkonfigurationen vises, når serveren kører."
   },
   "firstRunNotice": {
     "title": "Før du starter",
@@ -1024,6 +1032,7 @@
       "quit": "Afslut",
       "startOver": "Start forfra",
       "generateNewKey": "Generér en ny nøgle",
+      "convertAndContinue": "Konvertér og fortsæt",
       "continueWithoutMigration": "Fortsæt uden at overføre dem",
       "setUpMasterPassword": "Opsæt en hovedadgangskode",
       "confirm": "Ja, fortsæt",
@@ -1159,6 +1168,7 @@
     "transferDelete": "Sletter {{name}}",
     "transferChmod": "Ændrer rettigheder for {{name}}",
     "entriesProgress": "{{done}} af {{total}} poster",
+    "onServerRunning": "Kører på serveren…",
     "entriesChanged": "Ændrede poster: {{count}}",
     "transferRemaining": "{{time}} tilbage",
     "loading": "Indlæser…",
@@ -1394,6 +1404,9 @@
     "injectionSuspected": "Advarsel: dette output ligner et forsøg på at indsprøjte instruktioner.",
     "injectionSuspectedReason": "Begrundelse fra den kontrollerende AI: {{reason}}",
     "injectionConfirmReason": "Begrundelse: {{reason}}",
+    "openLinkTitle": "Åbn link i browseren?",
+    "openLinkMessage": "Dette link åbnes i din webbrowser:\n\n{{url}}",
+    "openLinkOpen": "Åbn",
     "providerText": {
       "showMore": "Vis mere",
       "showLess": "Vis mindre"
@@ -1694,6 +1707,7 @@
     "summaryInterrupted_other": "{{count}} afbrudt",
     "summaryFailed_one": "{{count}} mislykkedes",
     "summaryFailed_other": "{{count}} mislykkedes",
-    "remaining": "{{time}} tilbage"
+    "remaining": "{{time}} tilbage",
+    "mcpServerTitle": "MCP-server"
   }
 }

@@ -61,6 +61,8 @@ export interface Transfer {
   fileName: string;
   totalBytes: number | null;
   error: string | null;
+  /** Stable error code of `error` (`SshError::code`), when the backend sent one. */
+  errorCode?: string;
   /** The transfer started while elevated mode was on. */
   startedElevated?: boolean;
   /** Finished successfully, but elevated mode ended meanwhile —
@@ -76,7 +78,7 @@ export interface Transfer {
    * (elevated rights ended). */
   stopped?: "cancelled" | "stopped";
   /** Recursive delete/chmod/chown — entries done / total (`null` while counting). */
-  entries?: { done: number; total: number | null };
+  entries?: { done: number; total: number | null; onServer?: boolean };
   /** Entries changed when the row ended (cancelled / stopped / failed). */
   entriesDone?: number;
   /** A stopped upload left this incomplete remote file behind. */

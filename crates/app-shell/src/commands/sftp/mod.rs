@@ -98,6 +98,7 @@ mod upload_clipboard;
 pub(crate) use upload_clipboard::*;
 
 mod delete;
+mod server_side;
 pub(crate) use delete::*;
 
 mod permissions;

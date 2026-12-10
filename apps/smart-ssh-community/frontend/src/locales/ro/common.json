@@ -437,6 +437,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Comandă — editabilă",
+    "hiddenCharsHint": "Conține caractere ascunse afișate ca secvențe escape; la editare, sunt trimise așa cum sunt scrise.",
     "execute": "Execută",
     "deny": "Refuză",
     "scopeThisServer": "Acest server",
@@ -687,6 +688,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "A doua opinie a IA este activată, dar nu a putut fi configurată pentru această sesiune (furnizor eliminat sau date de autentificare negăsite). Comenzile nu sunt verificate de ea – corectați setarea și reconectați-vă.",
     "REDACTION_INCOMPLETE": "Unele valori secrete ale acestui server nu au putut fi încărcate; este posibil să nu fie mascate în ceea ce se trimite către IA.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Etichetele curente ale serverului nu au putut fi citite – necesită confirmare",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Shell-ul serverului nu este un shell POSIX (sh, bash, dash, ksh, ash, mksh, posh) sau nu a putut fi determinat și poate citi comanda altfel decât filtrul – necesită confirmare",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risc evaluat ca roșu sau care nu a putut fi evaluat fiabil (de ex. prea lung) – necesită întotdeauna confirmare",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Actualizările notițelor necesită întotdeauna confirmare",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Scrierile de fișiere necesită întotdeauna confirmare",
@@ -729,6 +731,7 @@
     "CHAT_SESSION_NOT_FOUND": "Această conversație salvată nu mai există. Alegeți Reîncearcă pentru a vă conecta normal, fără a o relua.",
     "SESSION_NOT_FOUND": "Această sesiune nu mai este deschisă. Deschide-o din nou din lista de servere.",
     "SSH_SFTP_ALREADY_EXISTS": "Există deja un fișier sau un dosar cu acest nume",
+    "SSH_SFTP_TREE_CHANGED": "Folderul s-a schimbat în timpul acțiunii (un folder din el a fost înlocuit); acțiunea s-a oprit acolo. Verificați folderul, apoi rulați din nou acțiunea",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Fișierul este mai mare decât dimensiunea raportată (de ex. un fișier special din /proc); copia de rezervă a fost oprită, iar fișierul nu a fost modificat",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fișierul cheie nu a fost găsit pe acest dispozitiv",
     "SSH_NO_COMMON_ALGORITHM": "Niciun algoritm SSH în comun cu serverul. Software-ul lui SSH este prea vechi sau prea restrictiv. Actualizează-l sau activează algoritmi moderni."
@@ -751,7 +754,12 @@
     "copyConfigFailed": "Configurația nu a putut fi copiată.",
     "tokenReveal": "Afișează tokenul",
     "tokenHide": "Ascunde tokenul",
-    "copyConfigNote": "Copiază configurația completă cu tokenul real, chiar dacă este ascuns."
+    "copyConfigNote": "Copiază configurația completă cu tokenul real, chiar dacă este ascuns.",
+    "startFailedPortInUse": "Serverul MCP nu a putut porni: portul lui este folosit de alt program. Acel program ar putea încerca să intercepteze tokenul trimis de clienții tăi MCP. Închide-l, apoi oprește și pornește din nou serverul.",
+    "startFailed": "Serverul MCP nu a putut porni.",
+    "tokenRenewedAfterFailure": "Tokenul a fost reînnoit și va fi reînnoit din nou la pornirea serverului, deci o copie interceptată nu mai folosește la nimic. Introdu tokenul în clienții tăi MCP abia după ce serverul rulează.",
+    "tokenNotRenewedAfterFailure": "Tokenul nu a putut fi reînnoit, așa că serverul rămâne oprit. Oprește-l și pornește-l din nou pentru a reîncerca.",
+    "tokenShownWhileRunning": "Tokenul și configurația clientului apar după ce serverul rulează."
   },
   "firstRunNotice": {
     "title": "Înainte de a începe",
@@ -1032,6 +1040,7 @@
       "quit": "Ieși",
       "startOver": "Începe de la zero",
       "generateNewKey": "Generează o cheie nouă",
+      "convertAndContinue": "Convertește și continuă",
       "continueWithoutMigration": "Continuă fără a le prelua",
       "setUpMasterPassword": "Configurează o parolă principală",
       "confirm": "Da, continuă",
@@ -1167,6 +1176,7 @@
     "transferDelete": "Se șterge {{name}}",
     "transferChmod": "Se modifică permisiunile pentru {{name}}",
     "entriesProgress": "{{done}} din {{total}} elemente",
+    "onServerRunning": "Rulează pe server…",
     "entriesChanged": "Elemente modificate: {{count}}",
     "transferRemaining": "au mai rămas {{time}}",
     "loading": "Se încarcă…",
@@ -1406,6 +1416,9 @@
     "injectionSuspected": "Avertisment: acest rezultat pare o încercare de a injecta instrucțiuni.",
     "injectionSuspectedReason": "Motivul dat de IA-ul de verificare: {{reason}}",
     "injectionConfirmReason": "Motiv: {{reason}}",
+    "openLinkTitle": "Deschideți linkul în browser?",
+    "openLinkMessage": "Acest link se va deschide în browserul dvs. web:\n\n{{url}}",
+    "openLinkOpen": "Deschide",
     "providerText": {
       "showMore": "Arată mai mult",
       "showLess": "Arată mai puțin"
@@ -1709,6 +1722,7 @@
     "summaryFailed_one": "{{count}} eșuată",
     "summaryFailed_few": "{{count}} eșuate",
     "summaryFailed_other": "{{count}} eșuate",
-    "remaining": "mai rămân {{time}}"
+    "remaining": "mai rămân {{time}}",
+    "mcpServerTitle": "Server MCP"
   }
 }

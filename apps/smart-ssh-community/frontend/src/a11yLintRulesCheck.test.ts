@@ -5,6 +5,7 @@
 // steht (Spec 0100 A6.1, ADR 0116). Die Vergleichslogik läuft hier mit
 // festen Eingaben; ein Fall ruft das installierte oxlint gegen die echte
 // Konfiguration auf.
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -205,9 +206,15 @@ describe("checkA11yRules", () => {
 });
 
 describe("findRequiredRuleProblems", () => {
-  const ok = { "react/rules-of-hooks": "error", "react/exhaustive-deps": "error" };
+  const ok = {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "no-alert": "error",
+    "no-restricted-properties": ["error", { object: "window", property: "confirm" }],
+  };
+  const without = (name: string) => Object.fromEntries(Object.entries(ok).filter(([key]) => key !== name));
 
-  it("passes when both hook rules are error", () => {
+  it("passes when all required rules are error", () => {
     expect(findRequiredRuleProblems(config(ok))).toEqual([]);
   });
 
@@ -215,7 +222,7 @@ describe("findRequiredRuleProblems", () => {
     expect(findRequiredRuleProblems(config({ ...ok, "react/exhaustive-deps": "warn" }))).toEqual([
       { name: "react/exhaustive-deps", severity: "warn" },
     ]);
-    expect(findRequiredRuleProblems(config({ "react/rules-of-hooks": "error" }))).toEqual([
+    expect(findRequiredRuleProblems(config(without("react/exhaustive-deps")))).toEqual([
       { name: "react/exhaustive-deps", severity: undefined },
     ]);
     expect(findRequiredRuleProblems(config({ ...ok, "react/exhaustive-deps": "off" }))[0].name).toBe(
@@ -229,7 +236,85 @@ describe("findRequiredRuleProblems", () => {
     ]);
   });
 
+  it("reports no-alert when it is missing or downgraded", () => {
+    expect(findRequiredRuleProblems(config(without("no-alert")))).toEqual([{ name: "no-alert", severity: undefined }]);
+    expect(findRequiredRuleProblems(config({ ...ok, "no-alert": "warn" }))).toEqual([
+      { name: "no-alert", severity: "warn" },
+    ]);
+  });
+
+  it("reports an override that replaces the window.confirm restrictions", () => {
+    const configText = JSON.stringify({
+      rules: ok,
+      overrides: [
+        {
+          files: ["src/**/*.ts"],
+          rules: { "no-restricted-properties": ["error", { object: "window", property: "confirm" }] },
+        },
+      ],
+    });
+    expect(findRequiredRuleProblems(configText)).toEqual([
+      { name: "no-restricted-properties", severity: "error", missing: "globalThis.confirm" },
+      { name: "no-restricted-properties", severity: "error", missing: "self.confirm" },
+    ]);
+  });
+
+  it("accepts an override that keeps all window.confirm restrictions", () => {
+    const entries = ["window", "globalThis", "self"].map((object) => ({ object, property: "confirm" }));
+    const configText = JSON.stringify({
+      rules: ok,
+      overrides: [{ files: ["src/**/*.ts"], rules: { "no-restricted-properties": ["error", ...entries] } }],
+    });
+    expect(findRequiredRuleProblems(configText)).toEqual([]);
+  });
+
+  it("reports a required rule that an override switches off", () => {
+    const configText = JSON.stringify({
+      rules: ok,
+      overrides: [{ files: ["src/**/*.ts"], rules: { "no-alert": "off", "react/rules-of-hooks": "error" } }],
+    });
+    expect(findRequiredRuleProblems(configText)).toEqual([{ name: "no-alert", severity: "off" }]);
+  });
+
   it("finds no problem in the real config", () => {
     expect(checkA11yRules({ frontendDir: FRONTEND_DIR }).requiredProblems).toEqual([]);
+  });
+});
+
+describe("no-alert with the real config and the installed oxlint", () => {
+  const tmpDirs: string[] = [];
+  afterEach(() => {
+    for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  });
+
+  function lint(source: string) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "no-alert-"));
+    tmpDirs.push(dir);
+    const file = path.join(dir, "sample.ts");
+    fs.writeFileSync(file, source);
+    const bin = path.join(FRONTEND_DIR, "node_modules/oxlint/bin/oxlint");
+    return spawnSync(process.execPath, [bin, "-c", path.join(FRONTEND_DIR, ".oxlintrc.json"), file], {
+      cwd: FRONTEND_DIR,
+      encoding: "utf8",
+    });
+  }
+
+  it.each([
+    'if (!window.confirm("Delete?")) return;',
+    'if (!self.confirm("Delete?")) return;',
+    "const ask = window.confirm;",
+    'if (!confirm("Delete?")) return;',
+  ])("fails on %s", (statement) => {
+    const result = lint(`export function f(): void {\n  ${statement}\n}\n`);
+    expect(result.status).not.toBe(0);
+    expect(result.stdout + result.stderr).toMatch(/no-alert|no-restricted-properties/);
+  });
+
+  it("accepts the awaited dialog confirmation", () => {
+    const result = lint(
+      'import { confirm } from "@tauri-apps/plugin-dialog";\nexport async function f(): Promise<boolean> {\n  return confirm("Delete?");\n}\n',
+    );
+    expect(result.stdout + result.stderr).not.toContain("no-alert");
+    expect(result.status).toBe(0);
   });
 });

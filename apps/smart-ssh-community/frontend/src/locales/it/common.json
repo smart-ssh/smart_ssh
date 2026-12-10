@@ -437,6 +437,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Comando — modificabile",
+    "hiddenCharsHint": "Contiene caratteri nascosti mostrati come sequenze di escape; modificando, vengono inviati così come sono scritti.",
     "execute": "Esegui",
     "deny": "Nega",
     "scopeThisServer": "Questo server",
@@ -687,6 +688,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "La seconda opinione IA è attivata ma non è stato possibile configurarla per questa sessione (provider rimosso o credenziale non trovata). I comandi non vengono controllati da essa: corregga l'impostazione e si riconnetta.",
     "REDACTION_INCOMPLETE": "Alcuni valori segreti di questo server non sono stati caricati; potrebbero non essere mascherati in ciò che viene inviato all'IA.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Impossibile leggere i tag attuali del server – richiede conferma",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "La shell del server non è una shell POSIX (sh, bash, dash, ksh, ash, mksh, posh) o non è stato possibile determinarla e potrebbe leggere il comando diversamente dal filtro – richiede conferma",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Rischio valutato rosso, o non valutabile in modo affidabile (ad es. troppo lungo): richiede sempre conferma",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Gli aggiornamenti delle note richiedono sempre conferma",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Le scritture di file richiedono sempre conferma",
@@ -729,6 +731,7 @@
     "CHAT_SESSION_NOT_FOUND": "Questa chat salvata non esiste più. Scegli Riprova per connetterti normalmente senza riprenderla.",
     "SESSION_NOT_FOUND": "Questa sessione non è più aperta. Riaprila dall’elenco dei server.",
     "SSH_SFTP_ALREADY_EXISTS": "Esiste già un file o una cartella con questo nome",
+    "SSH_SFTP_TREE_CHANGED": "La cartella è cambiata durante l’azione (una cartella al suo interno è stata sostituita); l’azione si è fermata lì. Controlla la cartella, poi esegui di nuovo l’azione",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Il file è più grande della dimensione dichiarata (ad es. un file speciale in /proc); il backup è stato interrotto e il file non è stato modificato",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni."
@@ -751,7 +754,12 @@
     "copyConfigFailed": "Impossibile copiare la configurazione.",
     "tokenReveal": "Mostra token",
     "tokenHide": "Nascondi token",
-    "copyConfigNote": "Copia la configurazione completa con il token reale, anche se è nascosto."
+    "copyConfigNote": "Copia la configurazione completa con il token reale, anche se è nascosto.",
+    "startFailedPortInUse": "Impossibile avviare il server MCP: la sua porta è usata da un altro programma. Quel programma potrebbe tentare di intercettare il token inviato dai tuoi client MCP. Chiudilo, poi disattiva e riattiva il server.",
+    "startFailed": "Impossibile avviare il server MCP.",
+    "tokenRenewedAfterFailure": "Il token è stato rinnovato e verrà rinnovato di nuovo all'avvio del server, quindi una copia intercettata è inutile. Inserisci il token nei tuoi client MCP solo quando il server è in esecuzione.",
+    "tokenNotRenewedAfterFailure": "Impossibile rinnovare il token, quindi il server resta spento. Disattivalo e riattivalo per riprovare.",
+    "tokenShownWhileRunning": "Il token e la configurazione del client compaiono quando il server è in esecuzione."
   },
   "firstRunNotice": {
     "title": "Prima di iniziare",
@@ -1032,6 +1040,7 @@
       "quit": "Esci",
       "startOver": "Ricomincia da capo",
       "generateNewKey": "Genera una nuova chiave",
+      "convertAndContinue": "Converti e continua",
       "continueWithoutMigration": "Continua senza acquisirli",
       "setUpMasterPassword": "Imposta una password principale",
       "confirm": "Sì, continua",
@@ -1167,6 +1176,7 @@
     "transferDelete": "Eliminazione di {{name}}",
     "transferChmod": "Modifica dei permessi di {{name}}",
     "entriesProgress": "{{done}} di {{total}} elementi",
+    "onServerRunning": "In esecuzione sul server…",
     "entriesChanged": "Elementi modificati: {{count}}",
     "transferRemaining": "{{time}} rimanenti",
     "loading": "Caricamento…",
@@ -1406,6 +1416,9 @@
     "injectionSuspected": "Attenzione: questo output sembra un tentativo di inserire istruzioni.",
     "injectionSuspectedReason": "Motivo indicato dall’IA di controllo: {{reason}}",
     "injectionConfirmReason": "Motivo: {{reason}}",
+    "openLinkTitle": "Aprire il link nel browser?",
+    "openLinkMessage": "Questo link verrà aperto nel tuo browser web:\n\n{{url}}",
+    "openLinkOpen": "Apri",
     "providerText": {
       "showMore": "Mostra di più",
       "showLess": "Mostra meno"
@@ -1709,6 +1722,7 @@
     "summaryFailed_one": "{{count}} non riuscita",
     "summaryFailed_many": "{{count}} non riuscite",
     "summaryFailed_other": "{{count}} non riuscite",
-    "remaining": "{{time}} rimanenti"
+    "remaining": "{{time}} rimanenti",
+    "mcpServerTitle": "Server MCP"
   }
 }

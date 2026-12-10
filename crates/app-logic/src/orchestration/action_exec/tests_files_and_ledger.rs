@@ -768,10 +768,10 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     // Test nicht vorhersagen kann — daher Präfix-Matching statt eines
     // exakten Kommandos (s. `with_prefix_response`).
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
-        .with_prefix_response("sudo -S ln -n ", output(""))
-        .with_prefix_response("sudo -S rm -f ", output(""))
-        .with_prefix_response("sudo -S install -m 644 ", output(""));
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m 644 ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
 
     let mut session = test_session_allowing_everything(
@@ -819,13 +819,13 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     assert!(
         calls
             .iter()
-            .any(|(cmd, _)| cmd.starts_with("sudo -S sh -c 'ulimit -f ")),
+            .any(|(cmd, _)| cmd.starts_with("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ")),
         "Backup muss über sudo -S cp -p laufen, tatsächliche Aufrufe: {calls:?}"
     );
     assert!(
         calls
             .iter()
-            .any(|(cmd, _)| cmd.starts_with("sudo -S install -m")),
+            .any(|(cmd, _)| cmd.starts_with("/bin/sh -c 'sudo -S install -m")),
         "Schreiben muss über sudo -S install laufen, tatsächliche Aufrufe: {calls:?}"
     );
     assert!(
@@ -849,9 +849,9 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
 async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     let path = "/etc/nginx/nginx.conf";
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
         .with_prefix_response(
-            "sudo -S ln -n ",
+            "/bin/sh -c 'sudo -S ln -n -- ",
             CommandOutput {
                 stdout: Vec::new(),
                 stderr: b"ln: failed to create hard link: File exists".to_vec(),
@@ -859,8 +859,8 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
                 truncated: false,
             },
         )
-        .with_prefix_response("sudo -S rm -f ", output(""))
-        .with_prefix_response("sudo -S install -m ", output(""));
+        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
         vec![
@@ -895,7 +895,7 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
         .lock()
         .unwrap()
         .iter()
-        .map(|(cmd, _)| cmd.clone())
+        .map(|(cmd, _)| under_posix_sh_inner(cmd))
         .collect();
     let cp = calls
         .iter()
@@ -903,7 +903,7 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
         .unwrap();
     let ln = calls
         .iter()
-        .find(|c| c.starts_with("sudo -S ln -n "))
+        .find(|c| c.starts_with("sudo -S ln -n -- "))
         .unwrap();
     let tmp = cp.rsplit(' ').next().unwrap();
     assert!(
@@ -913,7 +913,7 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     assert!(
         calls
             .iter()
-            .any(|c| c.starts_with("sudo -S rm -f ") && c.contains(tmp)),
+            .any(|c| c.starts_with("sudo -S rm -f -- ") && c.contains(tmp)),
         "the sibling copy must be removed: {calls:?}"
     );
     assert!(
@@ -929,7 +929,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
     let path = "/etc/nginx/nginx.conf";
     let transport = MockSshTransport::default()
         .with_prefix_response(
-            "sudo -S sh -c 'ulimit -f ",
+            "/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ",
             CommandOutput {
                 stdout: Vec::new(),
                 stderr: b"cp: cannot create regular file: Permission denied".to_vec(),
@@ -937,9 +937,9 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
                 truncated: false,
             },
         )
-        .with_prefix_response("sudo -S ln -n ", output(""))
-        .with_prefix_response("sudo -S rm -f ", output(""))
-        .with_prefix_response("sudo -S install -m ", output(""));
+        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
         vec![
@@ -973,7 +973,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
         .lock()
         .unwrap()
         .iter()
-        .map(|(cmd, _)| cmd.clone())
+        .map(|(cmd, _)| under_posix_sh_inner(cmd))
         .collect();
     let cp = calls
         .iter()
@@ -987,7 +987,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
     assert!(
         calls
             .iter()
-            .any(|c| c.starts_with("sudo -S rm -f ") && c.contains(tmp)),
+            .any(|c| c.starts_with("sudo -S rm -f -- ") && c.contains(tmp)),
         "the sibling copy must be removed: {calls:?}"
     );
     assert!(

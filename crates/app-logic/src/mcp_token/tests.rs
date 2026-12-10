@@ -124,7 +124,7 @@ fn test_t12_a_token_in_settings_json_moves_into_the_database_unchanged() {
     let credentials = InMemoryCredentialStore::new();
     let legacy = FakeSettingsFile::with_token(TOKEN_MARKER);
 
-    let token = load_or_init_token(&credentials, &legacy, &never_generate)
+    let token = load_or_init_token(&credentials, &legacy, true, &never_generate)
         .expect("der Umzug muss gelingen");
 
     assert_eq!(
@@ -197,7 +197,7 @@ fn test_a12_an_empty_legacy_token_is_never_adopted() {
     let credentials = InMemoryCredentialStore::new();
     let legacy = FakeSettingsFile::with_token("   ");
 
-    let token = load_or_init_token(&credentials, &legacy, &|| TOKEN_MARKER.to_string())
+    let token = load_or_init_token(&credentials, &legacy, true, &|| TOKEN_MARKER.to_string())
         .expect("muss gelingen");
 
     assert_eq!(
@@ -229,7 +229,7 @@ fn test_a12_1_a_new_database_does_not_adopt_the_legacy_token() {
         ..FakeSettingsFile::with_token("planted-token")
     };
 
-    let token = load_or_init_token(&credentials, &legacy, &|| TOKEN_MARKER.to_string())
+    let token = load_or_init_token(&credentials, &legacy, true, &|| TOKEN_MARKER.to_string())
         .expect("muss gelingen");
 
     assert_eq!(token, TOKEN_MARKER);
@@ -249,7 +249,8 @@ fn test_a12_the_database_wins_and_a_leftover_in_settings_json_is_removed() {
     let credentials = InMemoryCredentialStore::new().with_secret(&reference(), &database_token);
     let legacy = FakeSettingsFile::with_token("Token-0101-alt");
 
-    let token = load_or_init_token(&credentials, &legacy, &never_generate).expect("muss gelingen");
+    let token =
+        load_or_init_token(&credentials, &legacy, true, &never_generate).expect("muss gelingen");
 
     assert_eq!(token, database_token, "die Datenbank entscheidet");
     assert_eq!(
@@ -271,7 +272,7 @@ fn test_a12_a_store_failure_never_silently_mints_a_new_token() {
     let credentials = InMemoryCredentialStore::new().with_failing_get();
     let legacy = FakeSettingsFile::with_token(TOKEN_MARKER);
 
-    let err = load_or_init_token(&credentials, &legacy, &never_generate)
+    let err = load_or_init_token(&credentials, &legacy, true, &never_generate)
         .expect_err("ein klemmender Speicher muss sichtbar scheitern");
 
     assert_eq!(
@@ -300,7 +301,7 @@ fn test_a12_the_legacy_token_stays_until_the_database_gives_the_value_back() {
     let credentials = LyingCredentialStore::default();
     let legacy = FakeSettingsFile::with_token(TOKEN_MARKER);
 
-    let err = load_or_init_token(&credentials, &legacy, &never_generate)
+    let err = load_or_init_token(&credentials, &legacy, true, &never_generate)
         .expect_err("ein nicht zurücklesbarer Wert muss den Umzug abbrechen");
 
     assert_eq!(err.code, Some(SECRET_STORE_FAILED));
@@ -317,13 +318,36 @@ fn test_a12_the_legacy_token_stays_until_the_database_gives_the_value_back() {
     assert_eq!(legacy.removes(), 0);
 }
 
+/// Issue #1718: Ohne bestätigte Umwandlung in diesem Start wird ein Token
+/// aus `settings.json` **nicht** übernommen — es wird entfernt, und die
+/// Datenbank bekommt ein neu erzeugtes.
+#[test]
+fn test_1718_a_settings_token_is_not_adopted_without_a_confirmed_conversion() {
+    let credentials = InMemoryCredentialStore::new();
+    let legacy = FakeSettingsFile::with_token("planted-by-someone-else");
+
+    let token = load_or_init_token(&credentials, &legacy, false, &|| TOKEN_MARKER.to_string())
+        .expect("muss gelingen");
+
+    assert_eq!(token, TOKEN_MARKER, "ein neues Token statt des Dateiwerts");
+    assert_eq!(
+        credentials
+            .get(&reference())
+            .expect("in der Datenbank")
+            .expose_secret(),
+        TOKEN_MARKER
+    );
+    assert_eq!(legacy.current(), None, "der Dateiwert muss verschwinden");
+    assert_eq!(legacy.removes(), 1);
+}
+
 /// A12: Nirgends ein Token → eines erzeugen, nur in die Datenbank.
 #[test]
 fn test_a12_a_fresh_installation_generates_the_token_into_the_database() {
     let credentials = InMemoryCredentialStore::new();
     let legacy = FakeSettingsFile::empty();
 
-    let token = load_or_init_token(&credentials, &legacy, &|| TOKEN_MARKER.to_string())
+    let token = load_or_init_token(&credentials, &legacy, true, &|| TOKEN_MARKER.to_string())
         .expect("muss gelingen");
 
     assert_eq!(token, TOKEN_MARKER);
@@ -354,13 +378,13 @@ fn test_a12_a_failed_cleanup_does_not_block_the_settings() {
         ..FakeSettingsFile::default()
     };
 
-    let token = load_or_init_token(&credentials, &legacy, &never_generate)
+    let token = load_or_init_token(&credentials, &legacy, true, &never_generate)
         .expect("ein gescheitertes Aufräumen darf die Einstellungen nicht blockieren");
     assert_eq!(token, database_token);
     assert_eq!(legacy.removes(), 1);
 
     // Zweiter Aufruf: erneuter Versuch, nicht aufgegeben.
-    load_or_init_token(&credentials, &legacy, &never_generate).expect("muss wieder gelingen");
+    load_or_init_token(&credentials, &legacy, true, &never_generate).expect("muss wieder gelingen");
     assert_eq!(legacy.removes(), 2, "jeder Aufruf versucht es erneut");
 }
 
@@ -375,7 +399,7 @@ fn test_a12_an_unreadable_settings_file_does_not_block_the_cleanup_path() {
         ..FakeSettingsFile::default()
     };
 
-    let token = load_or_init_token(&credentials, &legacy, &never_generate)
+    let token = load_or_init_token(&credentials, &legacy, true, &never_generate)
         .expect("der Aufräumweg darf das Laden nicht aufhalten");
     assert_eq!(token, database_token);
     assert_eq!(legacy.removes(), 0);
@@ -397,7 +421,7 @@ fn test_issue_115_an_empty_database_token_is_replaced() {
         let legacy = FakeSettingsFile::with_token("Token-0101-alt");
         let generated = AtomicUsize::new(0);
 
-        let token = load_or_init_token(&credentials, &legacy, &|| {
+        let token = load_or_init_token(&credentials, &legacy, true, &|| {
             generated.fetch_add(1, Ordering::SeqCst);
             TOKEN_MARKER.to_string()
         })
@@ -458,7 +482,7 @@ fn test_issue_115_replacing_an_empty_database_token_is_verified() {
     let credentials = EmptyThenLying(LyingCredentialStore::default(), AtomicUsize::new(0));
     let legacy = FakeSettingsFile::empty();
 
-    let err = load_or_init_token(&credentials, &legacy, &|| TOKEN_MARKER.to_string())
+    let err = load_or_init_token(&credentials, &legacy, true, &|| TOKEN_MARKER.to_string())
         .expect_err("ein nicht zurücklesbarer Wert muss sichtbar scheitern");
 
     assert_eq!(err.code, Some(SECRET_STORE_FAILED));
@@ -476,7 +500,7 @@ fn test_issue_115_a_store_failure_still_does_not_generate_a_token() {
     let credentials = InMemoryCredentialStore::new().with_failing_get();
     let legacy = FakeSettingsFile::empty();
 
-    let err = load_or_init_token(&credentials, &legacy, &never_generate)
+    let err = load_or_init_token(&credentials, &legacy, true, &never_generate)
         .expect_err("ein klemmender Speicher muss sichtbar scheitern");
 
     assert_eq!(err.code, Some(SECRET_STORE_FAILED));

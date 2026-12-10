@@ -6,6 +6,7 @@
 //! verweigert wird (`Deny`). Siehe die Spec für die vollständige
 //! Präzedenz-Kette (Abschnitt 3) und den Test-Katalog (Abschnitt 6).
 
+mod arithmetic;
 mod blacklist;
 mod combined;
 mod command_runners;
@@ -14,6 +15,7 @@ mod engine;
 mod naive_split;
 mod parser;
 mod pattern;
+mod plain_sudo;
 mod policy_rules;
 mod prefix_strip;
 mod prefix_words;
@@ -40,6 +42,7 @@ pub use engine::{
     scope_applies, FilterEngine, PolicySource, PolicySourceError, PolicySourceResult, PolicyStore,
     DEFAULT_MAX_COMMAND_LENGTH,
 };
+pub use plain_sudo::{is_plain_sudo_for_other_shells, is_plain_sudo_invocation};
 pub use policy_rules::PolicyRules;
 // Spec 0043, Fund B: von `crate::risk::classifier` wiederverwendet, damit
 // beide Konsumenten (Filter-Engine hier, Risiko-Klassifizierer dort)

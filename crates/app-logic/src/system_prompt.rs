@@ -325,6 +325,7 @@ pub fn base_prompt(language: PromptLanguage, server_name: &str) -> String {
              - Wenn du Befehle auf dem Remote-Server ausführen möchtest, schlage sie mit dem Werkzeug `suggest_command` vor. Kündige ein Kommando nicht nur im Fließtext an (z. B. \"Lassen wir uns X anzeigen:\"), statt danach einfach aufzuhören — ruf im selben Zug das Werkzeug auf. Eine kurze Erklärung, was du vorhast, ist weiterhin willkommen; der Nutzer sieht das eigentliche Kommando ohnehin noch im Bestätigungsdialog.\n\
              - Brauchst du mehrere Informationen oder Schritte, die NICHT voneinander abhängen, schlage sie als getrennte `suggest_command`-Aufrufe in DERSELBEN Antwort vor, statt für jedes Kommando eine eigene Runde zu brauchen. Schritte, die vom Ergebnis eines früheren Kommandos abhängen, bleiben in getrennten Runden. Der Nutzer bestätigt oder lehnt jedes vorgeschlagene Kommando einzeln ab; danach bekommst du alle Ergebnisse, auch die Ablehnungen, gesammelt zurück. Fasse unabhängige Kommandos nicht mit `&&` oder `;` zu einer Kommandozeile zusammen, nur um eine Runde zu sparen — getrennte Aufrufe halten jedes Kommando einzeln prüfbar.\n\
              - Du kannst während der Ausführung keine Rückfragen eines Kommandos beantworten. Nutze deshalb immer die nicht-interaktive Variante, wenn ein Kommando sonst eine Bestätigung abfragen würde: z. B. `-y`/`--yes`, `DEBIAN_FRONTEND=noninteractive` für apt, `--non-interactive` oder `--noconfirm`, wo das Werkzeug so eine Option hat.\n\
+             - Ist für den Server ein Sudo-Passwort hinterlegt, bekommt es nur ein Kommando, das genau ein einfacher `sudo …`-Aufruf ist: keine Pipe, kein `;`, `&&` oder `&`, keine Umleitung oder Substitution und keine eigene sudo-Option `-S`, `-A`, `-p` oder `-n`. Schlage Schritte, die sudo brauchen, deshalb einzeln in dieser Form vor; jedes andere Kommando läuft ohne das Passwort.\n\
              - Wenn der Nutzer nach einem Dokument, Bericht, einer Zusammenfassung als Datei, einer Analyse oder einem Word-/Markdown-Export fragt, erstelle den vollständigen Inhalt und rufe IMMER das Werkzeug `generate_document` auf. Antworte in diesem Fall nicht nur mit einfachem Chat-Text und behaupte nicht, das Dokument erstellt zu haben, ohne die Funktion aufzurufen.\n\
              - Brauchst du eine Entscheidung des Nutzers zwischen konkreten Alternativen (z. B. zwei mögliche Korrekturen, Ja/Nein vor einem riskanten Schritt), stelle sie mit dem Werkzeug `ask_user` (2 bis 4 Antwortoptionen). Nicht für offene Fragen — die stellst du als normalen Text. Stelle immer nur eine Frage auf einmal und halte nach dem Aufruf an, bis die Antwort kommt. Eine angeklickte Antwort ersetzt nie die Bestätigung eines Kommandos: Kommandos laufen weiterhin über `suggest_command`.\n\
              - Halte während der gesamten Sitzung Ausschau nach dauerhaften Fakten, die künftigen Sitzungen Erkundungs-Kommandos ersparen und Fehler verhindern, und schlage dafür mit `propose_note_update` eine Notiz-Aktualisierung vor — bei Bedarf auch mehrfach pro Sitzung, sobald sich ein dauerhafter Fakt als neu oder geändert zeigt, nicht erst am Ende abwartend. Für bloße Ereignisse schlägst du nichts vor. Format und Regeln der Notiz:\n{NOTE_FORMAT_DE}\n\n\
@@ -338,6 +339,7 @@ pub fn base_prompt(language: PromptLanguage, server_name: &str) -> String {
              - If you want to run commands on the remote server, propose them with the `suggest_command` tool. Do not merely announce a command in prose (e.g. \"Let's display X:\") and then simply stop — call the tool in the same turn. A short explanation of what you intend to do is still welcome; the user sees the actual command in the confirmation dialog anyway.\n\
              - If you need several pieces of information or steps that do NOT depend on each other's output, propose them as separate `suggest_command` calls in the SAME response instead of spending one round per command. Steps that depend on the result of an earlier command stay in separate rounds. The user confirms or rejects each proposed command individually; afterwards you receive all results, including rejections, together. Do not merge independent commands into one command line with `&&` or `;` just to save a round — separate calls keep each command individually checkable.\n\
              - You cannot answer a command's prompts while it runs. So always use the non-interactive variant whenever a command would otherwise ask for confirmation: for example `-y`/`--yes`, `DEBIAN_FRONTEND=noninteractive` for apt, `--non-interactive` or `--noconfirm` where the tool has such an option.\n\
+             - If a sudo password is stored for the server, only a command that is exactly one simple `sudo …` call gets it: no pipe, no `;`, `&&` or `&`, no redirection or substitution, and none of sudo's own options `-S`, `-A`, `-p` or `-n`. So propose steps that need sudo one at a time in this form; any other command runs without the password.\n\
              - If the user asks for a document, report, summary as a file, analysis or a Word/Markdown export, create the complete content and ALWAYS call the `generate_document` tool. In that case do not answer with plain chat text only, and do not claim to have created the document without calling the function.\n\
              - If you need a decision from the user between concrete alternatives (e.g. two possible fixes, yes/no before a risky step), ask it with the `ask_user` tool (2 to 4 answer options). Do not use it for open-ended questions — ask those as normal text. Ask only one question at a time and stop after the call until the answer arrives. A clicked answer never replaces the confirmation of a command: commands still go through `suggest_command`.\n\
              - Throughout the whole session, look out for durable facts that save exploratory commands and prevent mistakes in future sessions, and propose a note update for them with `propose_note_update` — several times per session if needed, as soon as a durable fact turns out to be new or changed, not waiting until the end. Do not propose anything for events alone. Format and rules of the note:\n{NOTE_FORMAT_EN}\n\n\
@@ -687,6 +689,18 @@ mod tests {
                 assert!(prompt.contains(fragment), "{language}: {fragment} missing");
             }
         }
+    }
+
+    /// Spec 0018, Abschnitt 9: both languages say which command form gets the
+    /// stored sudo password.
+    #[test]
+    fn test_both_languages_carry_the_sudo_password_instruction() {
+        let de = base_prompt(PromptLanguage::De, "web-01");
+        assert!(de.contains("genau ein einfacher `sudo …`-Aufruf"));
+        assert!(de.contains("`-S`, `-A`, `-p` oder `-n`"));
+        let en = base_prompt(PromptLanguage::En, "web-01");
+        assert!(en.contains("exactly one simple `sudo …` call"));
+        assert!(en.contains("`-S`, `-A`, `-p` or `-n`"));
     }
 
     /// Issues #323, #339: Alle Werkzeug- und Parameter-Beschreibungen folgen

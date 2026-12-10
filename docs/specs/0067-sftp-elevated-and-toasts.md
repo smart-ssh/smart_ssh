@@ -42,7 +42,8 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
 - **Passwortweg (Issue #1191):** Die App öffnet den Kanal mit
   `sudo -S -k -p '<marker>' <sftp-server-pfad> -l INFO -f AUTHPRIV`; `<marker>` ist ein pro
   Aktivierung zufälliges Token. Sie liest die Fehlerausgabe, bis der Marker
-  erscheint, und schreibt erst dann das gespeicherte Passwort samt
+  als ganze letzte Zeile ansteht (nicht, wenn eine Shell die Kommandozeile mit
+  dem Marker ausgibt), und schreibt erst dann das gespeicherte Passwort samt
   Zeilenumbruch, genau einmal; danach beginnt der SFTP-Handshake auf
   demselben Kanal. Erscheint der Marker nicht rechtzeitig (z. B. weil eine
   Regel oder ein Zeitstempel die Abfrage überspringt), wird der Kanal
@@ -56,7 +57,10 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
   der Fall „nicht erlaubt“ aus A3. Das Passwort steht nie im Kommando, in
   Logs, im Audit, in Fehlermeldungen, im Chat oder im KI-Kontext.
 - Die erhöhte Sitzung ist ein **zweiter, getrennter** Kanal neben dem
-  normalen; der normale Browser bleibt unverändert. Für den lokalen
+  normalen; der normale Browser bleibt unverändert. Rekursives Löschen,
+  chmod und chown laufen im erhöhten Modus zusätzlich als ein sudo-Befehl auf
+  dem Server (zweiter erhöhter Mechanismus neben `sftp-server`, mit
+  demselben Zielnutzer, Audit und Widerruf; Spec 0054, Teil 3). Für den lokalen
   Pseudo-Server (Spec 0032) gibt es keinen erhöhten Modus.
 
 ### A2. Pfad von `sftp-server`

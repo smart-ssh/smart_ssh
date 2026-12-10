@@ -6,10 +6,14 @@ import { listDocumentActions, subscribeDocumentActions } from "../../extensions/
 import type { DocumentFormat } from "../../api/types";
 import { Button, ErrorBoundary, Icon } from "../ui";
 import { CodeBlock } from "./CodeBlock";
+import { MarkdownLink } from "./MarkdownLink";
 
 /** `react-markdown` overrides shared by chat messages and document cards:
- * fenced code renders as a `CodeBlock`. */
-export const MARKDOWN_COMPONENTS = { pre: ({ node: _node, ...rest }: ComponentPropsWithoutRef<"pre"> & { node?: unknown }) => <CodeBlock {...rest} /> };
+ * fenced code renders as a `CodeBlock`, links open through `MarkdownLink`. */
+export const MARKDOWN_COMPONENTS = {
+  pre: ({ node: _node, ...rest }: ComponentPropsWithoutRef<"pre"> & { node?: unknown }) => <CodeBlock {...rest} />,
+  a: MarkdownLink,
+};
 
 /** Spec 0012, Abschnitt 3: eigene Karte für `chat-document-generated`,
  * gerendertes Markdown statt Rohtext, mit den beiden Export-Buttons. Kein

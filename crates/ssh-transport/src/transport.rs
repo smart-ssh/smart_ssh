@@ -19,6 +19,7 @@ use crate::request_reply::{
 };
 use crate::sftp::{map_sftp_init_error, RusshSftpSession, SessionProbe};
 use crate::shell::RusshShell;
+use crate::sudo_prompt::{FeedStep, PasswordFeed};
 
 /// `russh`-gestützte Implementierung von `SshTransport` (Spec 0005,
 /// Abschnitt 4).
@@ -74,6 +75,7 @@ async fn drain_channel(
         std::future::pending::<()>(),
         max_output_bytes,
         None,
+        None,
     )
     .await
     .map(|outcome| outcome.output)
@@ -101,6 +103,7 @@ async fn drain_channel_cancellable(
     mut cancel: impl Future<Output = impl Sized> + Unpin,
     max_output_bytes: usize,
     sink: Option<ExecOutputSink>,
+    mut feed: Option<PasswordFeed>,
 ) -> Result<ExecOutcome, SshError> {
     let mut acc = ExecAccumulator::with_limit_and_sink(max_output_bytes, sink);
     loop {
@@ -109,6 +112,7 @@ async fn drain_channel_cancellable(
             let _ = channel.close().await;
             break;
         }
+        let prompt_deadline = feed.as_ref().map(|f| f.deadline);
         tokio::select! {
             _ = &mut cancel => {
                 let _ = channel.signal(russh::Sig::INT).await;
@@ -119,7 +123,27 @@ async fn drain_channel_cancellable(
                     cancelled: true,
                 });
             }
+            // Spec 0018: no prompt in time, so sudo did not ask.
+            () = sleep_until_or_never(prompt_deadline), if feed.is_some() => {
+                feed = None;
+                let _ = channel.eof().await;
+            }
             msg = channel.wait() => {
+                if let (Some(pending), Some(msg)) = (feed.as_mut(), msg.as_ref()) {
+                    match pending.step(msg) {
+                        FeedStep::Wait => {}
+                        FeedStep::Write => {
+                            if let Some(pending) = feed.take() {
+                                let _ = channel.data_bytes(pending.into_line()).await;
+                            }
+                            let _ = channel.eof().await;
+                        }
+                        FeedStep::CloseStdin => {
+                            feed = None;
+                            let _ = channel.eof().await;
+                        }
+                    }
+                }
                 match msg {
                     None => break,
                     Some(msg) => {
@@ -137,6 +161,13 @@ async fn drain_channel_cancellable(
         output: acc.into_output(),
         cancelled: false,
     })
+}
+
+async fn sleep_until_or_never(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
 }
 
 fn exec_refused_error() -> SshError {
@@ -159,6 +190,8 @@ fn early_overflow_error() -> SshError {
 struct RunningRusshExec {
     channel: ReplayChannel,
     max_output_bytes: usize,
+    /// Spec 0018: the stored sudo password, until it is written or dropped.
+    feed: Option<PasswordFeed>,
 }
 
 #[async_trait]
@@ -168,7 +201,14 @@ impl RunningExec for RunningRusshExec {
         cancel: oneshot::Receiver<()>,
         sink: ExecOutputSink,
     ) -> Result<ExecOutcome, SshError> {
-        drain_channel_cancellable(self.channel, cancel, self.max_output_bytes, Some(sink)).await
+        drain_channel_cancellable(
+            self.channel,
+            cancel,
+            self.max_output_bytes,
+            Some(sink),
+            self.feed,
+        )
+        .await
     }
 }
 
@@ -203,7 +243,7 @@ impl SshTransport for RusshTransport {
         cancel: oneshot::Receiver<()>,
     ) -> Result<ExecOutcome, SshError> {
         let channel = self.open_exec(command, None).await?;
-        drain_channel_cancellable(channel, cancel, self.max_output_bytes, None).await
+        drain_channel_cancellable(channel, cancel, self.max_output_bytes, None, None).await
     }
 
     async fn execute_with_stdin_cancellable(
@@ -213,7 +253,7 @@ impl SshTransport for RusshTransport {
         cancel: oneshot::Receiver<()>,
     ) -> Result<ExecOutcome, SshError> {
         let channel = self.open_exec(command, Some(stdin)).await?;
-        drain_channel_cancellable(channel, cancel, self.max_output_bytes, None).await
+        drain_channel_cancellable(channel, cancel, self.max_output_bytes, None, None).await
     }
 
     /// Issue #325: same channel handling as `execute_cancellable` /
@@ -227,7 +267,7 @@ impl SshTransport for RusshTransport {
         sink: ExecOutputSink,
     ) -> Result<ExecOutcome, SshError> {
         let channel = self.open_exec(command, stdin).await?;
-        drain_channel_cancellable(channel, cancel, self.max_output_bytes, Some(sink)).await
+        drain_channel_cancellable(channel, cancel, self.max_output_bytes, Some(sink), None).await
     }
 
     /// Issue #328: opens the channel under the caller's lock, drains it later
@@ -241,6 +281,23 @@ impl SshTransport for RusshTransport {
         Ok(Some(Box::new(RunningRusshExec {
             channel,
             max_output_bytes: self.max_output_bytes,
+            feed: None,
+        })))
+    }
+
+    /// Spec 0018: stdin stays open until the drain loop decides (see
+    /// `PasswordFeed`).
+    async fn start_exec_with_sudo_password(
+        &mut self,
+        command: &str,
+        marker: &str,
+        password: &secrecy::SecretString,
+    ) -> Result<Option<Box<dyn RunningExec>>, SshError> {
+        let channel = self.open_exec_interactive(command).await?;
+        Ok(Some(Box::new(RunningRusshExec {
+            channel,
+            max_output_bytes: self.max_output_bytes,
+            feed: Some(PasswordFeed::new(marker, password, SUDO_PROMPT_TIMEOUT)),
         })))
     }
 
@@ -558,8 +615,9 @@ impl RusshTransport {
         ));
         line.extend_from_slice(secrecy::ExposeSecret::expose_secret(password).as_bytes());
         line.push(b'\n');
-        let sent = channel.data_bytes(std::mem::take(&mut *line)).await;
-        drop(line);
+        let sent = channel
+            .data_bytes(crate::sudo_prompt::zeroized_bytes(line))
+            .await;
         if let Err(e) = sent {
             let _ = channel.close().await;
             return Err(SudoPromptError::Failed(map_session_russh_error(e)));
