@@ -107,17 +107,26 @@ pub(super) fn normalize_whitespace(s: &str) -> String {
 /// does not separate words for the shell. Used by `crate::risk`, next to
 /// [`segment_command`].
 pub(crate) fn resolved_forms(command: &str, segments: &[String]) -> Vec<String> {
+    resolved_forms_with(
+        command,
+        segments,
+        super::compound::within_analysis_limit(command),
+    )
+}
+
+/// [`resolved_forms`] with the choice whether the commands behind shell
+/// syntax are read made by the caller, as for [`segment_command_with`].
+pub(crate) fn resolved_forms_with(
+    command: &str,
+    segments: &[String],
+    compound_analysis: bool,
+) -> Vec<String> {
     let mut resolved: Vec<String> = segments
         .iter()
         .map(|segment| resolve_effective_command(segment))
         .collect();
-    let raw_segments = super::segments::segment_command_at_depth(
-        command,
-        0,
-        true,
-        &[],
-        super::compound::within_analysis_limit(command),
-    );
+    let raw_segments =
+        super::segments::segment_command_at_depth(command, 0, true, &[], compound_analysis);
     for form in raw_segments
         .iter()
         .flat_map(|segment| resolve_effective_command_readings(segment))

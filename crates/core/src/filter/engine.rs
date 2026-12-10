@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use crate::ai::{default_log_redactor, OutputRedactor};
 
 use super::command_runners;
-use super::compound::ANALYSIS_MAX_BYTES;
+use super::compound::{floor_ampersand_redirect, floor_over_analysis_limit};
 use super::parser::{self, ParseResult};
 use super::policy_rules::PolicyRules;
 use super::prefix_words::{self, normalize_blanks};
@@ -17,7 +17,7 @@ use super::types::{
 use super::{arithmetic, blacklist};
 
 mod fragments;
-mod work_budget;
+pub(in crate::filter) mod work_budget;
 use work_budget::take_evaluation;
 
 /// Ab dieser Länge in **Bytes** (UTF-8) wird ein Kommando nicht mehr
@@ -109,8 +109,7 @@ pub async fn matches_hard_blacklist(command: &str) -> bool {
     fn hit(trace: &EvaluationTrace) -> bool {
         trace.matched_hard_blacklist_entry.is_some() || trace.sub_command_traces.iter().any(hit)
     }
-    let mut engine = FilterEngine::with_max_command_length(NoRules, usize::MAX);
-    engine.analysis_limit = usize::MAX;
+    let engine = FilterEngine::with_max_command_length(NoRules, usize::MAX);
     let ctx = EvalContext {
         server_id: crate::shared::ServerId(uuid::Uuid::nil()),
         tags: Vec::new(),
@@ -123,9 +122,6 @@ pub async fn matches_hard_blacklist(command: &str) -> bool {
 pub struct FilterEngine<S: PolicyStore> {
     store: S,
     max_command_length: usize,
-    /// The length over which a command is not parsed as a whole: the maximum
-    /// or `compound::ANALYSIS_MAX_BYTES` if that is lower (Spec 0002, 4.9).
-    analysis_limit: usize,
     /// Bereits gemeldete ungültige Muster (Regel-Kennung + Hash des
     /// Musters). Hält nie den Mustertext selbst; begrenzt auf
     /// [`REPORTED_INVALID_PATTERNS_CAP`] Einträge.
@@ -206,7 +202,6 @@ impl<S: PolicyStore> FilterEngine<S> {
         Self {
             store,
             max_command_length: DEFAULT_MAX_COMMAND_LENGTH,
-            analysis_limit: ANALYSIS_MAX_BYTES.min(DEFAULT_MAX_COMMAND_LENGTH),
             reported_invalid: std::sync::Mutex::new(std::collections::HashSet::new()),
         }
     }
@@ -215,7 +210,6 @@ impl<S: PolicyStore> FilterEngine<S> {
         Self {
             store,
             max_command_length,
-            analysis_limit: ANALYSIS_MAX_BYTES.min(max_command_length),
             reported_invalid: std::sync::Mutex::new(std::collections::HashSet::new()),
         }
     }
@@ -283,7 +277,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         // A1.1 nennt sie ausdrücklich, und keines der drei trägt
         // Kommandotext. Nachgesehen statt angenommen — jede `reason`, die
         // `evaluate_explained_inner` erzeugt, ist entweder ein fester Text,
-        // enthält das Längenlimit (`self.analysis_limit`) oder eine
+        // enthält das Längenlimit (`self.max_command_length`) oder eine
         // `RuleId`; `matched_rule` ist eine `RuleId`, nicht die `Rule` samt
         // `pattern`; `matched_hard_blacklist_entry` ist der Anzeigetext
         // eines eingebauten Musters. `sub_command_traces` wird bewusst
@@ -357,8 +351,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             // candidates) decide while the rule set is incomplete.
             rules.retain(|r| r.action != RuleAction::Allow);
         }
-        if exceeds_command_length_limit(command, self.analysis_limit) {
-            // Over `analysis_limit` the text takes this path too (4.9).
+        if exceeds_command_length_limit(command, self.max_command_length) {
             // Testfall 11: bewusst VOR jedem Parsing geprüft, damit extrem
             // lange Payloads gar nicht erst vollständig analysiert werden
             // müssen. Deny-Regeln und Hard-Blacklist sehen trotzdem die
@@ -366,6 +359,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             return self.evaluate_overlong_explained(command, &rules);
         }
         let mut trace = self.evaluate_parsed_explained(command, &rules, 0);
+        floor_over_analysis_limit(&mut trace, command);
         if rules_unavailable {
             // `combine` never lowers: a Deny (rules or hard blacklist) wins.
             trace.decision = combine(
@@ -408,9 +402,9 @@ impl<S: PolicyStore> FilterEngine<S> {
     /// Teilkommando — genau das macht Spec 0009 Abschnitt 6 für die
     /// Testen-Anzeige ("jeder Teil einzeln ... plus die Gesamt-Entscheidung").
     ///
-    /// With a bash `&>target` in the text, the command without it is
-    /// evaluated too (`compound::add_ampersand_reading`) and added as one more
-    /// `sub_command_traces` entry, also for a single segment.
+    /// A bash `&>target` that can hide the words around it
+    /// (`compound::ampersand_redirect_hides_words`) floors the result at
+    /// `Confirm`.
     pub(super) fn evaluate_parsed_explained(
         &self,
         command: &str,
@@ -422,7 +416,7 @@ impl<S: PolicyStore> FilterEngine<S> {
 
     /// [`Self::evaluate_parsed_explained`] for text read out of a segment or
     /// the whole command (code of `-c`/`eval`/`trap`, runner command lines,
-    /// group bodies, commands behind shell syntax, the `&>` reading,
+    /// group bodies, commands behind shell syntax,
     /// fragments of ambiguous text). The substitutions in `read` were
     /// evaluated where the text came from, so they are not descended into
     /// again. Every call counts against the work budget of the running
@@ -474,7 +468,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             };
         }
         let mut trace = self.evaluate_split_explained(command, rules, depth, read);
-        self.add_ampersand_reading(command, rules, depth, read, &mut trace);
+        floor_ampersand_redirect(&mut trace, command);
         trace
     }
 
@@ -839,7 +833,7 @@ pub(super) fn as_kind(mut trace: EvaluationTrace, kind: TraceKind) -> Evaluation
     trace
 }
 
-fn push_check(checks: &mut Vec<String>, code: &str) {
+pub(super) fn push_check(checks: &mut Vec<String>, code: &str) {
     if !checks.iter().any(|c| c == code) {
         checks.push(code.to_string());
     }
@@ -1098,7 +1092,7 @@ pub(super) fn combine(a: Decision, b: Decision) -> Decision {
 // Spec 0024, Abschnitt 5: stabile Codes je Grund-Art, fürs Frontend-Mapping
 // auf Übersetzungs-Keys (s. `Decision`-Doc-Kommentar in `types.rs`).
 const FILTER_EMPTY_COMMAND: &str = "FILTER_EMPTY_COMMAND";
-const FILTER_COMMAND_TOO_LONG: &str = "FILTER_COMMAND_TOO_LONG";
+pub(super) const FILTER_COMMAND_TOO_LONG: &str = "FILTER_COMMAND_TOO_LONG";
 pub(super) const FILTER_PARSE_AMBIGUOUS: &str = "FILTER_PARSE_AMBIGUOUS";
 pub(super) const FILTER_HARD_BLACKLIST: &str = "FILTER_HARD_BLACKLIST";
 pub(super) const FILTER_OUTPUT_REDIRECTION: &str = "FILTER_OUTPUT_REDIRECTION";

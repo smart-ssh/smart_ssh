@@ -1,6 +1,6 @@
 //! The work one `evaluate()` may do is bounded by a count, not by time.
 
-use super::work_budget::{evaluations_used, BASE_EVALUATIONS, BYTES_PER_EVALUATION};
+use super::work_budget::{evaluations_used, take_evaluation, BASE_EVALUATIONS};
 use super::*;
 
 struct NoRules;
@@ -70,59 +70,79 @@ async fn test_code_read_out_of_a_segment_does_not_reevaluate_substitutions() {
     }
 }
 
-/// Whatever nesting still multiplies the readings ends in a `Deny` after the
-/// budget, never in an unbounded run.
-#[tokio::test]
-async fn test_work_over_the_budget_is_denied() {
-    let command = nest(12, "(ls $(INNER) &>/tmp/o)");
-    let (used, decision) = used_for(&command).await;
-    assert!(is_too_deep(&decision), "{decision:?}");
-    assert_eq!(
-        used,
-        BASE_EVALUATIONS + command.len() / BYTES_PER_EVALUATION
-    );
+/// The budget is a bound, not a count that harmless text can reach: the
+/// evaluation after the last one it allows is refused, a new top-level call
+/// starts a new budget sized by the text.
+#[test]
+fn test_budget_refuses_the_evaluation_after_its_last() {
+    let text = "ls";
+    let budget = BASE_EVALUATIONS + text.len();
+    assert!(take_evaluation(text, 0));
+    for _ in 1..budget {
+        assert!(take_evaluation(text, 1));
+    }
+    assert_eq!(evaluations_used(), budget);
+    assert!(!take_evaluation(text, 1));
+    assert!(take_evaluation(text, 0));
+    assert_eq!(evaluations_used(), 1);
 }
 
-/// Text over the limit for reading the commands behind shell syntax is not
-/// read that way: it costs no evaluation of its own and needs confirmation,
-/// while the same text just below the limit is read. Without the limit the
-/// nested text below uses the whole budget.
+/// Nested commands of about 150 bytes, in the shapes the evaluation reads
+/// more than once (groups, substitutions, code, redirections), are not
+/// denied by the budget, and cost a number of evaluations that grows by a few
+/// per level, not by a factor.
+#[tokio::test]
+async fn test_harmless_nested_commands_are_not_denied_by_the_budget() {
+    for (wrap, levels) in [
+        ("( INNER )", 31),
+        ("{ INNER; }", 31),
+        ("(ls $(INNER))", 12),
+        ("(ls $(INNER) 2>/dev/null)", 7),
+        ("(ls $(INNER) &>/tmp/o)", 7),
+        ("(bash -c \"ls $(INNER)\" &>/tmp/o)", 4),
+        ("if true; then ls $(INNER) &>/tmp/o; fi", 3),
+    ] {
+        let command = nest(levels, wrap);
+        let (used, decision) = used_for(&command).await;
+        assert!(!is_too_deep(&decision), "{wrap}: {decision:?}");
+        assert!(
+            used <= command.len() / 2 + 20,
+            "{wrap}: {used} evaluations for {} bytes",
+            command.len()
+        );
+    }
+}
+
+/// Text over the limit for reading the commands behind shell syntax is
+/// evaluated as in 0.8.0: the commands behind syntax are not read (the
+/// nested text below costs a handful of evaluations, the same text just below
+/// the limit costs many), and the result is at least `Confirm`.
 #[tokio::test]
 async fn test_text_over_the_analysis_limit_is_not_read_behind_syntax() {
     let limit = crate::filter::compound::ANALYSIS_MAX_BYTES;
-    let shape = "(ls $(INNER) &>/tmp/o)";
-    let mut over = nest(1, shape);
-    while over.len() <= limit {
-        over = shape.replace("INNER", &over);
-    }
-    let (used, decision) = used_for(&over).await;
-    assert!(used <= 1, "used {used} evaluations");
-    assert!(
-        matches!(decision, Decision::Confirm { ref code, .. } if code == FILTER_COMMAND_TOO_LONG),
-        "{decision:?}"
-    );
-
-    let mut under = nest(1, shape);
-    while shape.replace("INNER", &under).len() <= limit {
-        under = shape.replace("INNER", &under);
-    }
+    let unit = "! ls $(id) ; ";
+    let over = unit.repeat(limit / unit.len() + 1);
+    assert!(over.len() > limit);
+    let (used_over, decision) = used_for(&over).await;
+    assert!(matches!(decision, Decision::Confirm { .. }), "{decision:?}");
+    let under = unit.repeat(limit / unit.len());
     assert!(under.len() <= limit);
-    let (used, _) = used_for(&under).await;
-    assert!(used > 1, "used {used} evaluations");
+    let (used_under, _) = used_for(&under).await;
+    assert!(
+        used_over < used_under,
+        "over: {used_over} evaluations, under: {used_under}"
+    );
 }
 
-/// A command with many groups, each with a redirection, stays below the
-/// budget up to the analysis limit: the budget does not deny harmless text.
+/// A command with many groups stays below the budget at the analysis limit
+/// and at the length limit: the budget does not deny harmless text.
 #[tokio::test]
-async fn test_harmless_text_up_to_the_analysis_limit_is_not_denied_by_the_budget() {
-    let limit = crate::filter::compound::ANALYSIS_MAX_BYTES;
-    let unit = "( ls &>/tmp/o ) ; ";
-    let command = unit.repeat(limit / unit.len());
-    assert!(command.len() <= limit);
-    let (used, decision) = used_for(&command).await;
-    assert!(!is_too_deep(&decision), "{decision:?}");
-    assert!(
-        used < BASE_EVALUATIONS + command.len() / BYTES_PER_EVALUATION,
-        "used {used} evaluations"
-    );
+async fn test_harmless_text_up_to_the_length_limit_is_not_denied_by_the_budget() {
+    let unit = "( ls ) ; ";
+    for len in [crate::filter::compound::ANALYSIS_MAX_BYTES, 16_000] {
+        let command = unit.repeat(len / unit.len());
+        assert!(command.len() <= len);
+        let (_, decision) = used_for(&command).await;
+        assert!(!is_too_deep(&decision), "{len}: {decision:?}");
+    }
 }

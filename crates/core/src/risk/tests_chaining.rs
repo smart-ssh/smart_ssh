@@ -136,3 +136,52 @@ fn rating_reads_commands_behind_syntax_only_up_to_the_analysis_limit() {
         .iter()
         .any(|s| s == "reboot"));
 }
+
+fn nest(levels: usize, wrap: &str) -> String {
+    let mut text = String::from("echo x");
+    for _ in 0..levels {
+        text = wrap.replace("INNER", &text);
+    }
+    text
+}
+
+/// Text that reads the same piece more than one way per level (the
+/// substitution and the runner command line both hold the inner text) grows
+/// exponentially with the depth: the rating stops at its work budget and is
+/// `Red`, with the reason of the budget. The work is bounded by a count of
+/// text bytes, not by time.
+#[test]
+fn rating_is_red_when_the_work_budget_is_used_up() {
+    let command = nest(30, "watch \"ls $(INNER)\" 2>&1 | cat");
+    assert!(
+        command.len() <= crate::filter::ANALYSIS_MAX_BYTES,
+        "{}",
+        command.len()
+    );
+    let assessment = classify(&command);
+    assert_eq!(assessment.server_risk, RiskLevel::Red);
+    assert!(assessment
+        .server_risk_reason
+        .is_some_and(|reason| reason.contains("verschachtelt mehr Kommandos")));
+}
+
+/// Harmless nested commands of about 150 bytes are not `Red` by the budget.
+#[test]
+fn rating_does_not_exhaust_the_work_budget_on_harmless_nesting() {
+    for (wrap, levels) in [
+        ("( INNER )", 31),
+        ("(ls $(INNER))", 12),
+        ("(ls $(INNER) 2>/dev/null)", 7),
+        ("(bash -c \"ls $(INNER)\" &>/tmp/o)", 4),
+        ("watch \"ls $(INNER)\" 2>&1", 4),
+        ("if true; then ls $(INNER); fi", 8),
+    ] {
+        let command = nest(levels, wrap);
+        let assessment = classify(&command);
+        assert_eq!(
+            assessment.server_risk,
+            RiskLevel::None,
+            "{wrap}: {assessment:?}"
+        );
+    }
+}

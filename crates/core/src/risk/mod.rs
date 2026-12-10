@@ -23,6 +23,7 @@ mod classifier;
 mod patterns;
 mod sftp_word_check;
 mod types;
+mod work_budget;
 mod wrapper_state;
 
 #[cfg(test)]

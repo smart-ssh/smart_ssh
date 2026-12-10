@@ -149,20 +149,17 @@ impl<S: PolicyStore> FilterEngine<S> {
         escalate_by_fragments(trace, fragments.into_iter().chain(quoted))
     }
 
-    /// Text over the length limit (Spec 0002, test case 11) or over the limit
-    /// for reading the commands behind shell syntax (§4.9, `analysis_limit`)
-    /// is not parsed as a whole. What is checked
-    /// ([`naive_split::overlong_parts`]): the text without trailing blanks and
-    /// comment, evaluated like any command if it fits `analysis_limit`, and
-    /// pieces of the rest, found within the length limit, matched against the
-    /// rules and the hard blacklist. Only a `Deny` or a blacklist hit is taken
-    /// over.
+    /// Text over the length limit (Spec 0002, test case 11) is not parsed as
+    /// a whole. What is checked ([`naive_split::overlong_parts`]): the text
+    /// without trailing blanks and comment, evaluated like any command if it
+    /// fits the limit, and pieces of the rest matched against the rules and
+    /// the hard blacklist. Only a `Deny` or a blacklist hit is taken over.
     pub(super) fn evaluate_overlong_explained(
         &self,
         command: &str,
         rules: &[Rule],
     ) -> EvaluationTrace {
-        let limit = self.analysis_limit;
+        let limit = self.max_command_length;
         let trace = EvaluationTrace {
             decision: Decision::Confirm {
                 reason: format!("Kommando überschreitet Längenlimit von {limit} Bytes"),
@@ -176,8 +173,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             segment_index: None,
             checks: Vec::new(),
         };
-        let parts =
-            naive_split::overlong_parts_with_head_limit(command, self.max_command_length, limit);
+        let parts = naive_split::overlong_parts(command, limit);
         let head = parts
             .head
             .map(|head| self.evaluate_parsed_explained(head, rules, 0));

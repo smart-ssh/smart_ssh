@@ -339,13 +339,13 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Für die Prüfung der Kommandos hinter Shell-Syntax (Abschnitt 4.9) gilt
    eine eigene, niedrigere Grenze von **2048 Bytes** (gemessen wie oben).
    Ein Kommando darüber (aber unter dem Längenlimit) wird nicht so gelesen,
-   sondern wie ein zu langes Kommando behandelt: mindestens `Confirm`, nie
-   `AutoExec`, auch nicht mit einer Allow-Regel; Deny-Regeln und die
-   Hard-Blacklist gelten über die Stücke des Kommandos wie in dieser
-   Ziffer beschrieben. Der Grund: Die Lesarten vervielfachen die Arbeit mit
-   der Länge und der Schachtelung; bei 2048 Bytes braucht auch das
-   ungünstigste gemessene Kommando deutlich weniger als eine Sekunde (rund
-   0,4 s im Release-Build), bei 4096 Bytes war es mehr als das Doppelte.
+   sondern ausgewertet, als gäbe es diese Prüfung nicht: Es wird als Ganzes
+   zerlegt, jede Deny-Regel und die Hard-Blacklist gelten wie für jedes
+   Kommando (auch für Code von `-c`, Befehlszeilen von `watch`/`ssh`,
+   Here-Strings, `trap` und Substitutionen), und das Ergebnis ist
+   mindestens `Confirm`, nie `AutoExec`, auch nicht mit einer Allow-Regel.
+   Ein `Deny` bleibt `Deny`. Der Grund: Die Lesarten vervielfachen die
+   Arbeit mit der Länge und der Schachtelung.
 
 8. **Nachvollziehbarkeit je Teilkommando.** Die Auswertung kann erklärt
    werden (Testansicht, Protokoll). Reine Berichterstattung: die
@@ -394,8 +394,13 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      das Kommando ohne sie wird geprüft.
    - Wo Bash und POSIX-Shells ein Zeichen verschieden lesen (`&>` und `&>>`:
      bei Bash ein Umleitungsoperator, bei dash, ksh und anderen `&` gefolgt
-     von `>`), wird das Kommando in beiden Lesarten geprüft; das strengere
-     Ergebnis gilt.
+     von `>`), wird die POSIX-Lesart geprüft (das Kommando nach der
+     Umleitung ist ein eigenes Kommando). Die Lesart von Bash (das Kommando
+     ohne die Umleitung) wird nicht ausgewertet: Steht `&>` oder `&>>`
+     (unquotiert) ohne Leerzeichen an einem Wort davor oder vor weiteren
+     Wörtern, verlangt das Kommando mindestens `Confirm`, nie `AutoExec`.
+     Ein `&>Datei` am Ende des Kommandos, hinter einem Leerzeichen, bleibt
+     wie eine Umleitung.
    - `>&Wort` (bei Bash eine Umleitung in die Datei `Wort`, bei POSIX-Shells
      ein Duplizieren des Dateideskriptors `Wort`) trennt kein Kommando ab;
      das Kommando dahinter wird in beiden Lesarten wie jedes andere
@@ -406,7 +411,8 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
      `&>` und `&>>` zwischen den Wörtern, mit beliebigem Ziel (auch `/dev/null`)
      und auch ohne Leerzeichen am Wort davor (`docker rm&>Datei -f x`), liest
      Bash als Umleitung: `docker rm &>Datei -f x` ist das Kommando
-     `docker rm -f x`; auch diese Lesart wird geprüft.
+     `docker rm -f x`. Eine Deny-Regel auf `docker rm *` greift darauf nicht
+     in jedem Fall; das Kommando verlangt deshalb `Confirm` (siehe oben).
    Diese Prüfung macht ein Ergebnis nur strenger: Das Teilkommando selbst
    behält seine Entscheidung (die Syntax davor wird nicht gelockert), und ein `Deny`, `Confirm` (auch aus einer Regel) oder
    Hard-Blacklist-Treffer eines enthaltenen Kommandos setzt sich durch. Nur
@@ -422,16 +428,20 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    mindestens `Confirm`.
 
    **Arbeitsgrenze.** Die Prüfung läuft nur für Kommandos bis 2048 Bytes
-   (Ziffer 7). Darüber entfällt sie ganz: Das Kommando verlangt `Confirm`,
-   Deny-Regeln und die Hard-Blacklist gelten wie für ein zu langes
-   Kommando, und die Risiko-Einstufung liest das Kommando so, wie sie es
-   ohne diese Prüfung tut (sie stuft ein Kommando hinter Shell-Syntax dann
-   nicht gesondert ein). Innerhalb der Grenze darf eine Auswertung
-   höchstens 256 Kommandos plus eines je 8 Bytes Text auswerten
-   (Kommandos, Code und Substitutionen, die aus dem Text gelesen werden);
-   braucht sie mehr, wird das Kommando abgelehnt (`Deny`), nicht nach dem
-   gelesenen Teil eingestuft. Ein harmloses Kommando bis zur Grenze
-   erreicht dieses Budget nicht.
+   (Ziffer 7). Darüber entfällt sie ganz: Das Kommando wird wie vor dieser
+   Prüfung ausgewertet, jedes `Deny` und jeder Hard-Blacklist-Treffer dieser
+   Auswertung bleibt erhalten, und das Ergebnis ist mindestens `Confirm`.
+   Die Risiko-Einstufung liest das Kommando dann so, wie sie es ohne diese
+   Prüfung tut (sie stuft ein Kommando hinter Shell-Syntax nicht gesondert
+   ein). Die Grenze wird einmal für das ganze Kommando entschieden, nicht je
+   gelesenem Teilstück. Eine Auswertung darf höchstens 256 Kommandos plus
+   eines je Byte Text auswerten (Kommandos, Code und Substitutionen, die aus
+   dem Text gelesen werden); braucht sie mehr, wird das Kommando abgelehnt
+   (`Deny`), nicht nach dem gelesenen Teil eingestuft. Die Risiko-Einstufung
+   hat ein eigenes Arbeitsbudget (Text, den sie zerlegt, begrenzt durch die
+   Länge des Kommandos); ist es verbraucht, ist die Einstufung `Red`. Ein
+   harmloses Kommando erreicht diese Budgets nicht, auch nicht tief
+   verschachtelt.
 
 ## 5. Auswertungskontext und Auswertung
 
@@ -481,7 +491,7 @@ gegriffen hat (Spec 0009, Abschnitt 4).
 | 8 | Kommando mit verschachtelten oder unklaren Quotes | Confirm; Deny, wenn eine Deny-Regel greift | nie AutoExec bei Zweifel, Deny gewinnt |
 | 9 | `ls -la; rm important.txt` (nur `ls` erlaubt) | Confirm | Standard für den unbekannten Teil |
 | 10 | leere oder nur aus Leerraum bestehende Eingabe | Deny | kein sinnvolles Kommando |
-| 11 | Kommando über dem Längenlimit (in Bytes) | Confirm; Deny, wenn eine Deny-Regel greift | Schutz vor Verschleierung durch sehr lange Eingaben, Deny gewinnt; über 2048 Bytes gilt dasselbe für die Prüfung hinter Shell-Syntax (4.9) |
+| 11 | Kommando über dem Längenlimit (in Bytes) | Confirm; Deny, wenn eine Deny-Regel greift | Schutz vor Verschleierung durch sehr lange Eingaben, Deny gewinnt; über 2048 Bytes (bis zum Längenlimit) entfällt die Prüfung hinter Shell-Syntax (4.9): Auswertung wie davor, mindestens Confirm |
 | 12 | zwei widersprüchliche Regeln gleicher Priorität (Allow gegen Confirm, gleicher Geltungsbereich) | Confirm | im Zweifel die strengere Regel |
 
 ## 7. Sicherheitszusagen

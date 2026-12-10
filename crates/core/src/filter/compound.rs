@@ -5,27 +5,64 @@
 //! each of them as a command of its own, so a `Deny` rule, the hard
 //! blacklist and the risk rating see it. They only ever add stricter
 //! results: the segment itself keeps its own verdict (Spec 0002, 4.9).
-//!
-//! The module also builds the whole-command bash reading of `&>target`
-//! (`add_ampersand_reading`), which POSIX segmentation cuts apart.
 
 use super::engine::{
-    as_kind, combine, FilterEngine, FILTER_NO_RULE_MATCHED, FILTER_SUBSTITUTION_TOO_DEEP,
+    as_kind, combine, push_check, FilterEngine, FILTER_COMMAND_TOO_LONG, FILTER_NO_RULE_MATCHED,
+    FILTER_PARSE_AMBIGUOUS, FILTER_SUBSTITUTION_TOO_DEEP,
 };
 use super::prefix_words::{normalize_blanks, prefix_words, PrefixWord};
 use super::types::{Decision, EvaluationTrace, Rule, TraceKind};
 
 /// The longest command (in bytes) whose commands behind shell syntax are read
-/// (this module, the `&>` reading). The work of the readings grows faster
-/// than the length of the text, so a longer command is not read this way: it
-/// goes through the checks for text over the length limit instead (Spec 0002,
-/// 4.7), which always ask for confirmation. 4 KB keeps the worst command
-/// measured in review well under a second.
+/// (this module). The work of the readings grows faster than the length of
+/// the text, so a longer command is not read this way: it is evaluated
+/// without them (as in 0.8.0) and always asks for confirmation (Spec 0002,
+/// 4.9). 2 KB keeps the worst command measured in review well under a second.
 pub(crate) const ANALYSIS_MAX_BYTES: usize = 2048;
 
 /// Whether `command` is short enough for the readings of this module.
 pub(crate) fn within_analysis_limit(command: &str) -> bool {
     command.len() <= ANALYSIS_MAX_BYTES
+}
+
+/// Over `ANALYSIS_MAX_BYTES` the evaluation did not read the commands behind
+/// shell syntax (Spec 0002, 4.9), so a command hidden behind it was not
+/// checked: the result is never below `Confirm`. `combine` keeps a `Deny`.
+pub(super) fn floor_over_analysis_limit(trace: &mut EvaluationTrace, command: &str) {
+    if within_analysis_limit(command) {
+        return;
+    }
+    trace.decision = combine(
+        trace.decision.clone(),
+        Decision::Confirm {
+            reason: format!(
+                "Kommando überschreitet {ANALYSIS_MAX_BYTES} Bytes, die Kommandos hinter \
+                 Shell-Syntax werden nicht gelesen"
+            ),
+            code: FILTER_COMMAND_TOO_LONG.to_string(),
+        },
+    );
+    push_check(&mut trace.checks, FILTER_COMMAND_TOO_LONG);
+}
+
+/// Bash reads `&>target` as one redirection and runs the command without it;
+/// POSIX segmentation reads `&` and `>target`. The reading bash runs is not
+/// evaluated, so a `&>` that can hide words (see
+/// [`ampersand_redirect_hides_words`]) floors the result at `Confirm`.
+pub(super) fn floor_ampersand_redirect(trace: &mut EvaluationTrace, command: &str) {
+    if !ampersand_redirect_hides_words(command) {
+        return;
+    }
+    trace.decision = combine(
+        trace.decision.clone(),
+        Decision::Confirm {
+            reason: "Das Kommando enthält `&>` vor weiteren Wörtern; Bash liest es als eine \
+                     Umleitung, die Prüfung als zwei Kommandos"
+                .to_string(),
+            code: FILTER_PARSE_AMBIGUOUS.to_string(),
+        },
+    );
+    push_check(&mut trace.checks, FILTER_PARSE_AMBIGUOUS);
 }
 
 /// Bounds the number of stripping steps for the bash reading of a segment and
@@ -69,7 +106,8 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
     /// hard blacklist would stop. Only what makes the segment stricter
     /// counts: with a redirection taken out of `ls 2>/dev/null` no `Allow ls *`
     /// rule matches the command any more, which says nothing about the
-    /// segment. So a "no rule matched" for the segment's own command is
+    /// segment. Over `ANALYSIS_MAX_BYTES` (decided once per `evaluate()`)
+    /// nothing is read. So a "no rule matched" for the segment's own command is
     /// dropped; any other `Confirm` and every `Deny` stays. The segment's own
     /// `substitutions` are evaluated by the caller, so the commands read out
     /// of it do not descend into them again.
@@ -81,6 +119,9 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
         depth: usize,
         code_traces: &mut Vec<EvaluationTrace>,
     ) {
+        if !super::engine::work_budget::compound_analysis() {
+            return;
+        }
         let inner = inner_commands(segment);
         code_traces.extend(inner.forms.iter().map(|form| {
             let mut trace = as_kind(
@@ -113,57 +154,6 @@ impl<S: super::engine::PolicyStore> FilterEngine<S> {
     }
 }
 
-impl<S: super::engine::PolicyStore> FilterEngine<S> {
-    /// Where bash reads `&>target` (and `&>>target`) as one redirection but
-    /// POSIX shells read `&` and `>target`, the segmenter ends the segment at
-    /// the `&` (unless the target is `/dev/null`), so the command after the
-    /// redirection is no longer seen with the words before it. Adds the trace
-    /// of `command` with every such redirection taken out (the bash reading,
-    /// wherever the operator stands and whatever its target is) to `trace`, so
-    /// a `Deny` rule or the hard blacklist bites on it. Only what makes the
-    /// command stricter counts, as in [`Self::add_compound_traces`].
-    pub(super) fn add_ampersand_reading(
-        &self,
-        command: &str,
-        rules: &[Rule],
-        depth: usize,
-        read: &[String],
-        trace: &mut EvaluationTrace,
-    ) {
-        let Some(reading) = without_ampersand_redirects(command) else {
-            return;
-        };
-        let skip = reading_skip(command, read);
-        let mut extra = as_kind(
-            self.evaluate_parsed_skipping(&reading, rules, depth + 1, &skip),
-            TraceKind::EmbeddedCode,
-        );
-        if matches!(&extra.decision,
-                Decision::Confirm { code, .. } if code == FILTER_NO_RULE_MATCHED)
-        {
-            extra.decision = Decision::AutoExec;
-        }
-        trace.decision = combine(trace.decision.clone(), extra.decision.clone());
-        trace.sub_command_traces.push(extra);
-    }
-}
-
-/// The substitutions the `&>` reading of `command` does not descend into: the
-/// ones in `read`, and the ones of `command` itself where its split returned
-/// segments, which evaluated them. Text the split did not read (ambiguous) is
-/// checked by its fragments and codes only, so the reading has to descend
-/// into its substitutions.
-fn reading_skip(command: &str, read: &[String]) -> Vec<String> {
-    let mut skip = read.to_vec();
-    if matches!(
-        super::parser::split_command(command),
-        super::parser::ParseResult::Segments(_)
-    ) {
-        skip.extend(super::parser::strip_substitutions(command).1);
-    }
-    skip
-}
-
 /// The command list of the subshell (`( ... )`) or group (`{ ...`, the
 /// closing `}` is a segment of its own) that `literal` starts with: up to
 /// the last closing bracket, or to the end without one. `None` for any
@@ -181,16 +171,19 @@ pub(super) fn group_body(literal: &str) -> Option<&str> {
     Some(body).filter(|body| !body.trim().is_empty())
 }
 
-/// `command` with every unquoted `&>target` and `&>>target` taken out, if it
-/// has one (the bash reading, see [`FilterEngine::add_ampersand_reading`]).
-/// An operator that is part of `&&>`, `|&>` or `>&>` is not one, and one
-/// without a target word is left as it is.
-pub(super) fn without_ampersand_redirects(command: &str) -> Option<String> {
+/// Whether `command` has an unquoted bash `&>target` or `&>>target` that
+/// bash reads as one redirection but POSIX segmentation cuts at the `&`
+/// (the segmenter ends the segment there unless the target is `/dev/null`),
+/// and that sits where it can hide the words around it: glued to the word
+/// before it (`rm&>f -rf /`) or followed by more words (`docker &>f rm -f
+/// prod`). Bash runs the command with the redirection taken out, which no
+/// rule was matched against, so the filter asks for confirmation. An operator
+/// that is part of `&&>`, `|&>` or `>&>` is not one, and one without a target
+/// word is not either. A trailing `echo hi &>/dev/null` is plain.
+pub(super) fn ampersand_redirect_hides_words(command: &str) -> bool {
     let chars: Vec<char> = command.chars().collect();
-    let mut out = String::with_capacity(command.len());
     let mut quote: Option<char> = None;
     let mut escaped = false;
-    let mut found = false;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -215,8 +208,15 @@ pub(super) fn without_ampersand_redirects(command: &str) -> Option<String> {
                         end += 1;
                     }
                     if let Some(after) = skip_word(&chars, end) {
-                        out.push(' ');
-                        found = true;
+                        let glued = i
+                            .checked_sub(1)
+                            .is_some_and(|p| !chars[p].is_whitespace() && chars[p] != ';');
+                        let rest = chars[after..].iter().find(|c| !matches!(c, ' ' | '\t'));
+                        let more_words =
+                            rest.is_some_and(|c| !matches!(c, ';' | '|' | '&' | ')' | '\n'));
+                        if glued || more_words {
+                            return true;
+                        }
                         i = after;
                         continue;
                     }
@@ -224,10 +224,9 @@ pub(super) fn without_ampersand_redirects(command: &str) -> Option<String> {
                 _ => {}
             }
         }
-        out.push(c);
         i += 1;
     }
-    found.then_some(out)
+    false
 }
 
 /// The index after the shell word that starts at `chars[start]` (up to an
@@ -646,20 +645,4 @@ fn redirection(word: &str) -> Option<bool> {
         return None;
     }
     Some(target.is_empty())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::reading_skip;
-
-    #[test]
-    fn test_reading_skip_holds_the_substitutions_of_split_text_only() {
-        let read = vec!["id".to_string()];
-        let split = reading_skip("echo $(ls) &>/tmp/o", &read);
-        assert_eq!(split, ["id", "ls"]);
-        // A control character makes the text ambiguous: not split, so its
-        // substitutions were not evaluated by the split.
-        let ambiguous = reading_skip("echo $(ls) &>/tmp/o \u{1}", &read);
-        assert_eq!(ambiguous, ["id"]);
-    }
 }

@@ -336,9 +336,14 @@ async fn test_compound_pipe_ampersand_and_dup_with_word() {
 
 /// Bash reads `&>file` as one operator, with a real file as target and glued
 /// to the word before it as well; the segmenter ends the segment at the `&`
-/// there, so the command with the redirection taken out is read as well.
+/// there. The command as bash reads it (the redirection taken out) is not
+/// evaluated: such text asks for confirmation (the redirection is a write),
+/// never `AutoExec`, also with an allow-all rule, and the hard blacklist and
+/// the rules still see what the POSIX reading finds.
 #[tokio::test]
-async fn test_compound_ampersand_redirect_with_real_target_hits_deny_rule() {
+async fn test_compound_ampersand_redirect_with_real_target_needs_confirmation() {
+    let mut rules = docker_rules();
+    rules.push(allow_all());
     for cmd in [
         "docker &>/tmp/x rm -f prod",
         "docker &>>/tmp/x rm -f prod",
@@ -352,23 +357,14 @@ async fn test_compound_ampersand_redirect_with_real_target_hits_deny_rule() {
         "docker&>/dev/null rm -f prod",
         "if true; then docker rm&>/tmp/x -f prod; fi",
         "echo $(docker&>/tmp/x rm -f prod)",
-    ] {
-        let decision = decide(docker_rules(), cmd).await;
-        assert!(
-            matches!(decision, Decision::Deny { .. }),
-            "{cmd:?}: {decision:?}"
-        );
-    }
-    for cmd in [
         "rm &>/tmp/x -rf /",
         "rm&>/tmp/x -rf /",
         "rm&>/dev/null -rf /",
         "rm -rf&>/tmp/x /",
     ] {
-        let decision = decide(vec![allow_all()], cmd).await;
-        let text = format!("{decision:?}");
+        let decision = decide(rules.clone(), cmd).await;
         assert!(
-            matches!(&decision, Decision::Confirm { .. }) && text.contains("FILTER_HARD_BLACKLIST"),
+            matches!(decision, Decision::Confirm { .. } | Decision::Deny { .. }),
             "{cmd:?}: {decision:?}"
         );
     }
@@ -435,8 +431,7 @@ async fn test_compound_nested_substitutions_are_evaluated_in_linear_work() {
 
 /// Over `ANALYSIS_MAX_BYTES` the commands behind shell syntax are not read:
 /// the text needs confirmation (never `AutoExec`, also with an allow-all
-/// rule), a `Deny` rule or the hard blacklist still bite on a command at the
-/// start of a fragment, and the same text just below the limit is read.
+/// rule), and the same text just below the limit is read.
 #[tokio::test]
 async fn test_compound_text_over_the_analysis_limit_needs_confirmation() {
     let limit = crate::filter::compound::ANALYSIS_MAX_BYTES;
@@ -455,19 +450,62 @@ async fn test_compound_text_over_the_analysis_limit_needs_confirmation() {
 
     let above = padded("! docker rm -f prod", limit + 1);
     let decision = decide(rules.clone(), &above).await;
-    assert!(
-        matches!(decision, Decision::Confirm { ref code, .. } if code == "FILTER_COMMAND_TOO_LONG"),
-        "{decision:?}"
-    );
+    assert!(matches!(decision, Decision::Confirm { .. }), "{decision:?}");
+}
 
-    // Not behind syntax: the fragment check still denies.
-    let plain = padded("docker rm -f prod", limit + 1);
-    assert!(matches!(
-        decide(rules.clone(), &plain).await,
-        Decision::Deny { .. }
-    ));
-    let blacklisted = padded("rm -rf /", limit + 1);
-    let trace = engine(rules).evaluate_explained(&blacklisted, &ctx()).await;
-    assert!(trace.matched_hard_blacklist_entry.is_some());
-    assert!(!matches!(trace.decision, Decision::AutoExec));
+/// Between `ANALYSIS_MAX_BYTES` and the length limit a command is evaluated
+/// as in 0.8.0 (without the commands behind shell syntax): every `Deny` and
+/// blacklist verdict that 0.8.0 gives at about 3 KB is kept, and what the
+/// evaluation does not see is at least `Confirm`.
+#[tokio::test]
+async fn test_compound_text_between_the_limits_keeps_the_verdicts_of_0_8_0() {
+    let padded = |hidden: &str, len: usize| {
+        let head = format!("{hidden}; echo ");
+        format!("{head}{}", "a".repeat(len - head.len()))
+    };
+    let mut rules = docker_rules();
+    rules.push(allow_all());
+    for len in [3000, crate::filter::engine::DEFAULT_MAX_COMMAND_LENGTH] {
+        for hidden in [
+            "docker rm -f prod",
+            "bash -c 'docker rm -f prod'",
+            "sh -c \"docker rm -f prod\"",
+            "watch docker rm -f prod",
+            "bash <<< 'docker rm -f prod'",
+            "trap 'docker rm -f prod' EXIT",
+            "echo $(docker rm -f prod)",
+            "echo `docker rm -f prod`",
+            "( docker rm -f prod )",
+            "{ docker rm -f prod; }",
+            "echo $(bash -c 'docker rm -f prod')",
+        ] {
+            let command = padded(hidden, len);
+            let decision = decide(rules.clone(), &command).await;
+            assert!(
+                matches!(decision, Decision::Deny { .. }),
+                "{len} bytes, {hidden:?}: {decision:?}"
+            );
+        }
+        for hidden in ["rm -rf /", "bash -c 'rm -rf /'", "echo $(rm -rf /)"] {
+            let command = padded(hidden, len);
+            let trace = engine(rules.clone())
+                .evaluate_explained(&command, &ctx())
+                .await;
+            assert!(
+                trace.matched_hard_blacklist_entry.is_some()
+                    || trace.sub_command_traces.iter().any(|t| {
+                        t.matched_hard_blacklist_entry.is_some()
+                            || t.sub_command_traces
+                                .iter()
+                                .any(|t| t.matched_hard_blacklist_entry.is_some())
+                    }),
+                "{len} bytes, {hidden:?}: {trace:?}"
+            );
+            assert!(!matches!(trace.decision, Decision::AutoExec));
+        }
+        // Behind syntax the evaluation does not read: never `AutoExec`.
+        let command = padded("! docker ps", len);
+        let decision = decide(rules.clone(), &command).await;
+        assert!(matches!(decision, Decision::Confirm { .. }), "{decision:?}");
+    }
 }

@@ -1,8 +1,8 @@
 use crate::filter::{
     ambiguous_text_fragments, exceeds_command_length_limit, extract_shell_c_style_codes,
-    overlong_parts, program_source, resolve_effective_command, resolved_forms, runner_commands,
-    segment_command, segment_command_with, strip_substitutions, within_analysis_limit,
-    ProgramSource, DEFAULT_MAX_COMMAND_LENGTH, MAX_SUBSTITUTION_DEPTH,
+    overlong_parts, program_source, resolve_effective_command, resolved_forms, resolved_forms_with,
+    runner_commands, segment_command, segment_command_with, strip_substitutions,
+    within_analysis_limit, ProgramSource, DEFAULT_MAX_COMMAND_LENGTH, MAX_SUBSTITUTION_DEPTH,
 };
 
 use super::patterns::{
@@ -12,6 +12,7 @@ use super::patterns::{
 };
 use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
 use super::types::{RiskAssessment, RiskLevel};
+use super::work_budget::{WorkBudget, SYNTAX_OVERFLOW_RED_REASON, WORK_BUDGET_RED_REASON};
 
 /// Regelbasierter Klassifikator (Spec 0026, Abschnitt 2) —
 /// zustandslos, hält keine eigenen Daten (die Musterlisten sind
@@ -45,11 +46,10 @@ impl RuleBasedRiskClassifier {
         // against its Deny rules (`overlong_parts`): the text without
         // trailing blanks and comment if that fits, the pieces unparsed.
         let mut acc = RiskAccumulator::new();
-        // Decided once for the whole text: the commands behind shell syntax
-        // are not read in a command over the limit of `compound`, as in the
-        // filter engine (Spec 0002, 4.9); the rating then reads it as it
-        // did without them.
+        // Decided once for the whole text, as in the filter engine (Spec
+        // 0002, 4.9): over the limit the rating reads no commands behind syntax.
         acc.compound_analysis = within_analysis_limit(command);
+        acc.work = WorkBudget::for_command(command);
         if exceeds_command_length_limit(command, DEFAULT_MAX_COMMAND_LENGTH) {
             let parts = overlong_parts(command, DEFAULT_MAX_COMMAND_LENGTH);
             if let Some(head) = parts.head {
@@ -87,9 +87,10 @@ pub(super) struct RiskAccumulator {
     server_risk_reason: Option<&'static str>,
     pub(super) data_risk: RiskLevel,
     data_risk_reason: Option<&'static str>,
-    /// Whether the commands behind shell syntax are read (see
-    /// `filter::within_analysis_limit`).
+    /// Whether the commands behind shell syntax are read.
     compound_analysis: bool,
+    /// The text the rating may still take apart.
+    work: WorkBudget,
 }
 
 impl RiskAccumulator {
@@ -100,6 +101,7 @@ impl RiskAccumulator {
             data_risk: RiskLevel::None,
             data_risk_reason: None,
             compound_analysis: true,
+            work: WorkBudget::default(),
         }
     }
 }
@@ -123,10 +125,14 @@ impl RiskAccumulator {
 /// further (no unbounded recursion). The outer levels are still rated, so
 /// the result is never lower than without the unwrapping.
 pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulator) {
+    if !acc.work.take(command) {
+        acc.server_risk = RiskLevel::Red;
+        acc.server_risk_reason = Some(WORK_BUDGET_RED_REASON);
+        return;
+    }
     let mut segments = segment_command_with(command, acc.compound_analysis);
-    // More shell syntax in front of the commands, or more commands behind
-    // it, than the split reads: a command in the unread part was not rated,
-    // so the rating is not lower than Red.
+    // More syntax or commands than the split reads: the unread part was not
+    // rated, so the rating is not lower than Red.
     if acc.compound_analysis
         && crate::filter::exceeds_syntax_bounds(&segments)
         && acc.server_risk < RiskLevel::Red
@@ -159,7 +165,7 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
         let lower = fragment.to_lowercase();
         segments.extend([fragment, lower]);
     }
-    let resolved = resolved_forms(command, &segments);
+    let resolved = resolved_forms_with(command, &segments, acc.compound_analysis);
     let segments = rate_segments(segments, resolved, acc);
 
     // Issue #1232: the whitespace-based resolver above cannot see through
@@ -300,9 +306,6 @@ impl CommandCheckFinding {
         matches!(self, Self::NotAssessable(_))
     }
 }
-
-const SYNTAX_OVERFLOW_RED_REASON: &str =
-    "Zu viel Shell-Syntax oder zu viele Kommandos: ein Teil konnte nicht eingestuft werden";
 
 const SFTP_SERVER_RED_REASON: &str =
     "Startet sftp-server (mit sudo: Dateizugriff mit Root-Rechten)";
