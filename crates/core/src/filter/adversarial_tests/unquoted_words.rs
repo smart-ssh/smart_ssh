@@ -214,7 +214,7 @@ async fn unclear_command_is_matched_without_quotes() {
 /// Spellings of `rm -rf /` where bash reads a locale string, masks an octal
 /// or braced hex value to a byte, or ends a `$'…'` string at a decoded NUL.
 const BASH_QUIRK_RM: [&str; 12] = [
-    "rm -rf $'/",
+    "rm -$'\\x72f /",
     "rm -r$'\\x66 /",
     "rm $\"-rf\"\\  /",
     "rm -$\"r\"\\f /",
@@ -252,19 +252,16 @@ fn unquoted_forms_contain_the_nul_readings() {
 /// bash, each with the decoded part inside the option word (so the raw text
 /// matches no pattern) and a shell that reads it differently from bash.
 fn other_shell_rm(target: char) -> Vec<(AnsiCReading, String)> {
-    let coded = format!("rm -rf $'\\u{{{:x}}}'", u32::from(target));
+    let coded = format!("rm -r$'\\u{{66}}' {target}");
     vec![
         // zsh: `\x` without digits is a NUL, the C string ends there.
         (AnsiCReading::ZSH, format!("rm -rf$'\\x'junk {target}")),
         (AnsiCReading::ZSH, format!("rm -rf$'\\u'junk {target}")),
-        (AnsiCReading::ZSH, format!("$'r\\m' -rf {target}")),
         // ksh93: nothing for a hex escape without digits, long hex, braces.
         (AnsiCReading::KSH93, format!("rm -r$'f\\x' {target}")),
         (AnsiCReading::KSH93, format!("rm -r$'\\x0066' {target}")),
         (AnsiCReading::KSH93, coded),
-        (AnsiCReading::KSH93, format!("$'r\\m' -rf {target}")),
         // mksh: the plain letter, an overflowing byte ends the word.
-        (AnsiCReading::MKSH, format!("$'r\\m' -rf {target}")),
         (AnsiCReading::MKSH, format!("rm -r$'\\x0066' {target}")),
         (
             AnsiCReading::MKSH_OVERFLOW,
@@ -274,7 +271,6 @@ fn other_shell_rm(target: char) -> Vec<(AnsiCReading, String)> {
         (AnsiCReading::NUL_DROPPED, format!("rm -r$'\\0f' {target}")),
         // tcsh: a NUL ends the word.
         (AnsiCReading::TCSH, format!("rm -rf$'\\0'x {target}")),
-        (AnsiCReading::TCSH, format!("$'r\\m' -rf {target}")),
     ]
 }
 
@@ -289,6 +285,43 @@ fn each_other_shell_row_needs_that_shells_reading() {
             assert!(forms.contains(&want), "{cmd:?}: {forms:?}");
         }
     }
+}
+
+/// Shells whose `$'…'` drops the backslash of an escape it does not know;
+/// bash keeps it (`x\m`), so only these readings give `xm`.
+const BACKSLASH_DROPPING: [AnsiCReading; 4] = [
+    AnsiCReading::ZSH,
+    AnsiCReading::KSH93,
+    AnsiCReading::MKSH,
+    AnsiCReading::TCSH,
+];
+
+#[tokio::test]
+async fn unknown_escape_in_an_argument_is_matched_without_its_backslash() {
+    let cmd = "rm -rf $'x\\m'";
+    for reading in BACKSLASH_DROPPING {
+        assert_eq!(unquote_words(cmd, reading), "rm -rf xm");
+    }
+    assert_eq!(unquote_words(cmd, AnsiCReading::BASH), "rm -rf x\\m");
+    let deny = engine(vec![
+        allow_all(),
+        rule("deny-xm", "rm -rf xm", RuleAction::Deny, 0),
+    ]);
+    let decision = deny.evaluate(cmd, &ctx()).await;
+    assert!(matches!(decision, Decision::Deny { .. }), "{decision:?}");
+}
+
+#[tokio::test]
+async fn control_escape_does_not_take_the_closing_quote() {
+    // `$'\\c'` is a complete string: the quote after `\\c` closes it, so the
+    // `-r$'\\x66'` behind it is a word of its own and decodes to `-rf`.
+    let deny = engine(vec![
+        allow_all(),
+        rule("deny-echo-rf", "echo * -rf /", RuleAction::Deny, 0),
+    ]);
+    let cmd = "echo $'\\c' -r$'\\x66' /";
+    let decision = deny.evaluate(cmd, &ctx()).await;
+    assert!(matches!(decision, Decision::Deny { .. }), "{decision:?}");
 }
 
 #[test]
@@ -362,7 +395,7 @@ async fn bash_quirk_spellings_hit_deny_rule_blacklist_and_risk() {
         let risk = RuleBasedRiskClassifier.classify(cmd);
         assert_eq!(risk.server_risk, RiskLevel::Red, "{cmd:?}: {risk:?}");
     }
-    let home = "rm -rf $'~\\0x'";
+    let home = "rm -r$'f\\0x' ~";
     let trace = open.evaluate_explained(home, &ctx()).await;
     assert!(trace.matched_hard_blacklist_entry.is_some(), "{home:?}");
 }
