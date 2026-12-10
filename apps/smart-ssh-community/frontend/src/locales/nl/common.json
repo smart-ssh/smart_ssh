@@ -711,7 +711,9 @@
     "SSH_SFTP_ALREADY_EXISTS": "Er bestaat al een bestand of map met deze naam",
     "SSH_SFTP_TREE_CHANGED": "De map is tijdens de actie gewijzigd (een map erin is vervangen); de actie is daar gestopt. Controleer de map en voer de actie daarna opnieuw uit",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Sleutelbestand niet gevonden op dit apparaat",
-    "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in."
+    "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Dit programma kan niet voor een bestandstype worden gebruikt: het is een shell, interpreter, terminal, planner of starter, een script dat door een interpreter wordt uitgevoerd of geen programmabestand, staat in de eigen mappen van de app of de downloadmap, of is niet gevonden. Kies een andere toepassing onder Instellingen → Bestanden.",
+    "EDIT_COPY_PROGRAM_TYPE": "Dit bestandstype kan als programma draaien en wordt daarom niet met de standaardtoepassing geopend. Stel een app in voor dit bestandstype onder Instellingen → Bestanden."
   },
   "mcpServer": {
     "hint": "Externe MCP-clients kunnen hiermee opdrachten, bestandsleesacties/-schrijfacties en notitiewijzigingen voorstellen op servers op de toelatingslijst — elk verzoek vereist altijd bevestiging in de app, ongeacht bestaande toestaan-regels.",
@@ -798,6 +800,8 @@
     "copyFailed": "Kopiëren naar klembord mislukt: {{reason}}",
     "openedLocally": "“{{name}}” lokaal geopend — wijzigingen worden ter upload aangeboden",
     "openLocallyFailed": "“{{name}}” kon niet lokaal worden geopend: {{reason}}",
+    "programTypeNotOpened": "dit bestandstype kan als programma worden uitgevoerd en wordt daarom niet met de standaardapp geopend. Stel een app in voor ‘{{extension}}’ onder Instellingen → Bestanden.",
+    "programTypeNotOpenedNoApp": "dit bestandstype kan als programma draaien en wordt daarom niet met de standaardtoepassing geopend.",
     "editUploaded": "Wijziging in “{{name}}” geüpload",
     "uploadedFolder": "Map “{{name}}” geüpload — {{count}} bestanden",
     "uploadFolderFailed": "Uploaden van map “{{name}}” mislukt: {{reason}}",

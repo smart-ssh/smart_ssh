@@ -593,6 +593,47 @@ Risks we know about and accept, with the reason.
   legacy algorithm, and a missing strict key exchange (Terrapin), is shown
   to the user as a warning; the connection is not refused. Accepted so
   that legacy devices work; mitigation: update the server.
+- **Opening server files locally relies on a list of file types
+  ([Spec 0054](docs/specs/0054-sftp-browser-actions.md), part 4).** A file
+  from a server is content to edit, never a program to start. "Open locally"
+  does not hand a type that the system would run, install or follow
+  (executables, scripts, installers, shortcuts; per system, regardless of
+  case, double extensions and trailing dots or spaces) to the system's
+  default application; only an application the user set for that type in the
+  settings opens it. The backend opens the copy itself, derives the type
+  again from the name on disk and reads the application set for it from the
+  settings. The webview names only the copy to this command and has no
+  permission to open paths, but it can change the stored settings; the backend
+  therefore judges the program: a bare name is resolved through the search
+  path, a symlink is followed, and the file it leads to is judged as well as
+  the name that was set. The program is refused when it is a shell, script
+  interpreter, scheduler, terminal, loader or launcher (including versioned
+  names), when it passes the copy on to the default application (file
+  managers, macOS launcher apps), when it cannot be found, when it lies in the
+  app's own folders or the download folder, or when the file is not a plain
+  program: on Windows only `.exe` and `.com` files count, on macOS only
+  application bundles, on Linux only executable files; a script (`#!` line)
+  counts too, as a wrapper script is an ordinary program, but only
+  when its `#!` line (raw bytes, split on space and tab) is one absolute path
+  that resolves to a listed shell which is not itself a script, or the
+  absolute path of `env` plus exactly one bare name that the search path
+  resolves to such a shell; every other script is refused, as is a line that
+  does not end inside the kernel's window. The opener is given the resolved path, not the
+  setting. The name check is a deny list and cannot be complete: a program
+  that is not listed and that runs, installs or forwards what it is given
+  (for example a plugin host or a custom wrapper binary) is accepted if the
+  user or the webview sets it; the list names programs by file name only, so
+  a copy of a listed program under another name passes the name check.
+  A class id as extension counts as a program type on Windows and
+  WSL. An extension with characters outside ASCII
+  counts as such a type on every system; under WSL the Windows list applies
+  too. On Linux, `.js`, `.py` and `.sh` stay ordinary text on purpose.
+  The local copy is marked as downloaded (Windows
+  `Zone.Identifier`, macOS quarantine), so the system treats it with the
+  caution it applies to downloads. The list cannot cover every handler a user
+  may have installed; a type missing from it still opens with its default
+  application. Accepted because a list of safe types would block ordinary
+  configuration and text files; mitigation: set an editor for such types.
 - **Redaction is pattern-based.** Unknown secret formats reach the AI
   provider (section 2). Accepted because a generic entropy fallback would
   break the copilot's usefulness without closing the gap

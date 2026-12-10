@@ -48,4 +48,10 @@ pub struct LocalFilePreviewDto {
 pub struct EditSessionDto {
     pub local_path: String,
     pub remote_modified: Option<String>,
+    /// Spec 0054, part 4: `.ext` when the system's default application
+    /// would run, install or follow a file of this type; such a copy only
+    /// opens with an application the user set for the type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub program_type: Option<String>,
 }

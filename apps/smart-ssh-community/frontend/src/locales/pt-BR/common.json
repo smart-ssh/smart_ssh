@@ -713,7 +713,9 @@
     "SSH_SFTP_ALREADY_EXISTS": "Já existe um arquivo ou pasta com este nome",
     "SSH_SFTP_TREE_CHANGED": "A pasta mudou durante a ação (uma pasta dentro dela foi substituída); a ação parou ali. Verifique a pasta e execute a ação novamente",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Arquivo de chave não encontrado neste dispositivo",
-    "SSH_NO_COMMON_ALGORITHM": "Nenhum algoritmo SSH em comum com o servidor. O software SSH dele é antigo ou restritivo demais. Atualize-o ou ative algoritmos modernos."
+    "SSH_NO_COMMON_ALGORITHM": "Nenhum algoritmo SSH em comum com o servidor. O software SSH dele é antigo ou restritivo demais. Atualize-o ou ative algoritmos modernos.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Este programa não pode ser usado para um tipo de arquivo: é um shell, interpretador, terminal, agendador ou inicializador, é um script executado por um interpretador ou não é um arquivo de programa, está nas pastas do próprio app ou na pasta de downloads, ou não foi encontrado. Escolha outro aplicativo em Configurações → Arquivos.",
+    "EDIT_COPY_PROGRAM_TYPE": "Este tipo de arquivo pode ser executado como programa, por isso não é aberto com o aplicativo padrão. Defina um aplicativo para este tipo em Configurações → Arquivos."
   },
   "mcpServer": {
     "hint": "Clientes MCP externos podem usá-lo para propor comandos, leituras/gravações de arquivos e atualizações de anotações em servidores da lista de permitidos — toda solicitação sempre exige confirmação no app, independentemente das regras de permissão existentes.",
@@ -805,6 +807,8 @@
     "copyFailed": "Falha ao copiar para a área de transferência: {{reason}}",
     "openedLocally": "“{{name}}” aberto localmente — as alterações serão oferecidas para envio",
     "openLocallyFailed": "Não foi possível abrir “{{name}}” localmente: {{reason}}",
+    "programTypeNotOpened": "este tipo de arquivo pode ser executado como programa e não é aberto com o aplicativo padrão. Defina um aplicativo para “{{extension}}” em Configurações → Arquivos.",
+    "programTypeNotOpenedNoApp": "este tipo de arquivo pode ser executado como programa, por isso não é aberto com o aplicativo padrão.",
     "editUploaded": "Alteração em “{{name}}” enviada",
     "uploadedFolder": "Pasta “{{name}}” enviada — {{count}} arquivos",
     "uploadFolderFailed": "Falha ao enviar a pasta “{{name}}”: {{reason}}",

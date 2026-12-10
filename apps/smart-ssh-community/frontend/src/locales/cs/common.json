@@ -715,7 +715,9 @@
     "SSH_SFTP_ALREADY_EXISTS": "Soubor nebo složka s tímto názvem již existuje",
     "SSH_SFTP_TREE_CHANGED": "Složka se během akce změnila (složka uvnitř byla nahrazena); akce se tam zastavila. Zkontrolujte složku a pak akci spusťte znovu",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Soubor s klíčem nebyl na tomto zařízení nalezen",
-    "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy."
+    "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Tento program nelze použít pro typ souboru: je to shell, interpret, terminál, plánovač nebo spouštěč, skript spouštěný interpretem nebo není programový soubor, leží ve vlastních složkách aplikace nebo ve složce stažených souborů, nebo nebyl nalezen. Vyberte jinou aplikaci v části Nastavení → Soubory.",
+    "EDIT_COPY_PROGRAM_TYPE": "Tento typ souboru může běžet jako program, proto se neotevře ve výchozí aplikaci. Nastavte pro tento typ aplikaci v části Nastavení → Soubory."
   },
   "mcpServer": {
     "hint": "Externí klienti MCP mohou prostřednictvím toho navrhovat příkazy, čtení/zápisy souborů a aktualizace poznámek na povolených serverech — každý požadavek vždy vyžaduje potvrzení v aplikaci, bez ohledu na stávající pravidla povolení.",
@@ -812,6 +814,8 @@
     "copyFailed": "Kopírování do schránky selhalo: {{reason}}",
     "openedLocally": "„{{name}}“ otevřeno lokálně — změny budou nabídnuty k nahrání",
     "openLocallyFailed": "„{{name}}“ se nepodařilo otevřít lokálně: {{reason}}",
+    "programTypeNotOpened": "tento typ souboru lze spustit jako program, proto se neotevře výchozí aplikací systému. Nastavte aplikaci pro „{{extension}}“ v Nastavení → Soubory.",
+    "programTypeNotOpenedNoApp": "tento typ souboru může běžet jako program, proto se neotevře ve výchozí aplikaci.",
     "editUploaded": "Změna v „{{name}}“ nahrána",
     "uploadedFolder": "Složka „{{name}}“ nahrána — souborů: {{count}}",
     "uploadFolderFailed": "Nahrání složky „{{name}}“ selhalo: {{reason}}",

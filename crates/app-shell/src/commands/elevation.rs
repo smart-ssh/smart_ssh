@@ -751,16 +751,29 @@ pub(super) fn file_name_of(path: &str) -> String {
 /// führende Root/Präfix-Komponente) — funktioniert plattformunabhängig,
 /// da `Path::components()` die jeweils betriebssystemeigene
 /// Separator-/Präfix-Erkennung übernimmt.
+///
+/// Spec 0054, Teil 4: unter Windows zusätzlich kein `:` — dort wäre
+/// `a.txt:b.lnk:$DATA` kein Dateiname, sondern ein Datenstrom einer
+/// anderen Datei, und der Download-Vermerk (`:Zone.Identifier`) hinge an
+/// der falschen Stelle.
 pub(super) fn safe_local_segment(name: &str) -> CommandResult<()> {
-    use std::path::{Component, Path};
-    let mut components = Path::new(name).components();
-    match (components.next(), components.next()) {
-        (Some(Component::Normal(_)), None) => Ok(()),
-        _ => Err(CommandError::with_code(
+    if is_safe_local_segment(name, cfg!(windows)) {
+        Ok(())
+    } else {
+        Err(CommandError::with_code(
             format!("Unsicherer Dateiname vom Server abgelehnt: '{name}'"),
             "SFTP_UNSAFE_FILE_NAME",
-        )),
+        ))
     }
+}
+
+fn is_safe_local_segment(name: &str, windows: bool) -> bool {
+    use std::path::{Component, Path};
+    let mut components = Path::new(name).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    ) && !(windows && name.contains(':'))
 }
 
 #[cfg(test)]

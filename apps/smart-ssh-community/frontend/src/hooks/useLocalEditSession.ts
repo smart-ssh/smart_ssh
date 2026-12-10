@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import i18next from "i18next";
-import { openPath } from "@tauri-apps/plugin-opener";
 import { detectFallbackPlatform, platformCapabilities } from "../lib/platform";
 import {
   closeEditSession,
   commandErrorCode,
   commandErrorMessage,
   localFileMtime,
+  openEditCopy,
   readLocalTextPreview,
   sftpOpenForEditing,
   sftpReadText,
@@ -14,7 +14,10 @@ import {
   sftpUpload,
 } from "../api/api";
 import { translateErrorCode } from "../api/errorCodes";
-import { appForFileName, loadFileTypeApps } from "../settings/fileTypeSettings";
+import {
+  type FileTypeAppSettings,
+  loadFileTypeApps,
+} from "../settings/fileTypeSettings";
 import { classifyPreviewReadFailure, type PreviewReadFailure } from "../lib/previewReadFailure";
 import type { RemoteEntryDto } from "../api/types";
 
@@ -52,6 +55,13 @@ export interface UploadOffer {
    * stillschweigend als "unverändert" werten, wenn es nicht sicher
    * feststellbar ist). */
   remoteChangedSinceDownload: boolean;
+}
+
+/** Whether `text` has only ASCII characters (an extension outside ASCII is
+ * folded differently by the system and the backend). */
+function isAscii(text: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /^[\x00-\x7f]*$/.test(text);
 }
 
 /**
@@ -108,7 +118,7 @@ export function useLocalEditSession(sessionId: string) {
       // `FileBrowserPanel`s bestehende `setError`-Anzeige — dieser Hook
       // bleibt UI-frei, s. Moduldoc-Kommentar zu `buildUploadOffer`), aber
       // NACH einem erfolgreichen Download muss ein späterer Fehlschlag
-      // (z. B. `openPath`: "Programm nicht gefunden") die bereits
+      // (z. B. `openEditCopy`: "Programm nicht gefunden") die bereits
       // heruntergeladene Temp-Kopie wieder aufräumen — sonst bliebe sie
       // für immer liegen, weil ohne gesetzten Session-State kein Weg mehr
       // existiert, `close_edit_session` später dafür auszulösen
@@ -118,12 +128,30 @@ export function useLocalEditSession(sessionId: string) {
       try {
         remoteModifiedAtDownloadRef.current = editSession.remoteModified;
 
-        const apps = await loadFileTypeApps().catch(() => ({}));
-        const appPath = appForFileName(apps, entry.name) ?? undefined;
         // Issue #679: no external program on Android — the panel shows the
         // app's own editor on the edit copy instead.
         if (platformCapabilities(detectFallbackPlatform()).externalEditor) {
-          await openPath(editSession.localPath, appPath);
+          // Spec 0054, Teil 4: a type the system would run, install or follow
+          // never goes to its default application — only to one the user set
+          // for that type. The backend decides and picks the program from the
+          // settings itself; this check only words the message. A program
+          // type is looked up under the extension the backend reported
+          // (trailing dots or spaces already dropped).
+          if (editSession.programType) {
+            const apps: FileTypeAppSettings = await loadFileTypeApps().catch(() => ({}));
+            // An extension outside ASCII is folded differently by the system
+            // and the backend, so no program can be set for it: refuse
+            // without pointing to a setting that cannot help.
+            if (!isAscii(editSession.programType)) {
+              throw new Error(i18next.t("fileToasts.programTypeNotOpenedNoApp"));
+            }
+            if (!apps[editSession.programType]?.trim()) {
+              throw new Error(
+                i18next.t("fileToasts.programTypeNotOpened", { extension: editSession.programType }),
+              );
+            }
+          }
+          await openEditCopy(sessionId, editSession.localPath);
         }
 
         lastSeenMtimeRef.current = await localFileMtime(sessionId, editSession.localPath);

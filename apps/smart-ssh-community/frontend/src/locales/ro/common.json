@@ -713,7 +713,9 @@
     "SSH_SFTP_ALREADY_EXISTS": "Există deja un fișier sau un dosar cu acest nume",
     "SSH_SFTP_TREE_CHANGED": "Folderul s-a schimbat în timpul acțiunii (un folder din el a fost înlocuit); acțiunea s-a oprit acolo. Verificați folderul, apoi rulați din nou acțiunea",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fișierul cheie nu a fost găsit pe acest dispozitiv",
-    "SSH_NO_COMMON_ALGORITHM": "Niciun algoritm SSH în comun cu serverul. Software-ul lui SSH este prea vechi sau prea restrictiv. Actualizează-l sau activează algoritmi moderni."
+    "SSH_NO_COMMON_ALGORITHM": "Niciun algoritm SSH în comun cu serverul. Software-ul lui SSH este prea vechi sau prea restrictiv. Actualizează-l sau activează algoritmi moderni.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Acest program nu poate fi folosit pentru un tip de fișier: este un shell, interpretor, terminal, planificator sau lansator, este un script rulat de un interpretor sau nu este un fișier de program, se află în folderele proprii ale aplicației sau în folderul de descărcări, sau nu a fost găsit. Alege altă aplicație în Setări → Fișiere.",
+    "EDIT_COPY_PROGRAM_TYPE": "Acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită. Setați o aplicație pentru acest tip în Setări → Fișiere."
   },
   "mcpServer": {
     "hint": "Clienții MCP externi îl pot folosi pentru a propune comenzi, citiri/scrieri de fișiere și actualizări de notițe pe servere din lista de permise — fiecare cerere necesită întotdeauna confirmare în aplicație, indiferent de regulile de permitere existente.",
@@ -805,6 +807,8 @@
     "copyFailed": "Copierea în clipboard a eșuat: {{reason}}",
     "openedLocally": "„{{name}}” deschis local — modificările vor fi oferite spre încărcare",
     "openLocallyFailed": "„{{name}}” nu a putut fi deschis local: {{reason}}",
+    "programTypeNotOpened": "acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită. Setați o aplicație pentru „{{extension}}” în Setări → Fișiere.",
+    "programTypeNotOpenedNoApp": "acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită.",
     "editUploaded": "Modificarea „{{name}}” a fost încărcată",
     "uploadedFolder": "Folderul „{{name}}” încărcat — fișiere: {{count}}",
     "uploadFolderFailed": "Încărcarea folderului „{{name}}” a eșuat: {{reason}}",

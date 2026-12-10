@@ -711,7 +711,9 @@
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mapp med det här namnet finns redan",
     "SSH_SFTP_TREE_CHANGED": "Mappen ändrades medan åtgärden pågick (en mapp i den ersattes); den stoppade där. Kontrollera mappen och kör sedan åtgärden igen",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nyckelfilen hittades inte på den här enheten",
-    "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritm är gemensam med servern. Dess SSH-programvara är för gammal eller för sträng. Uppdatera den eller aktivera moderna algoritmer."
+    "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritm är gemensam med servern. Dess SSH-programvara är för gammal eller för sträng. Uppdatera den eller aktivera moderna algoritmer.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Det här programmet kan inte användas för en filtyp: det är ett skal, en tolk, en terminal, en schemaläggare eller en startare, ett skript som körs av en tolk eller inte en programfil, ligger i appens egna mappar eller nedladdningsmappen eller hittades inte. Välj ett annat program under Inställningar → Filer.",
+    "EDIT_COPY_PROGRAM_TYPE": "Den här filtypen kan köras som program och öppnas därför inte med standardprogrammet. Välj ett program för den här filtypen under Inställningar → Filer."
   },
   "mcpServer": {
     "hint": "Externa MCP-klienter kan använda detta för att föreslå kommandon, filläsningar/filskrivningar och anteckningsuppdateringar på tillåtlistade servrar — varje begäran kräver alltid bekräftelse i appen, oavsett befintliga tillåtregler.",
@@ -798,6 +800,8 @@
     "copyFailed": "Kopieringen till urklipp misslyckades: {{reason}}",
     "openedLocally": "“{{name}}” öppnad lokalt — ändringar erbjuds för uppladdning",
     "openLocallyFailed": "“{{name}}” kunde inte öppnas lokalt: {{reason}}",
+    "programTypeNotOpened": "den här filtypen kan köras som ett program och öppnas därför inte med systemets standardprogram. Välj ett program för ”{{extension}}” under Inställningar → Filer.",
+    "programTypeNotOpenedNoApp": "den här filtypen kan köras som program och öppnas därför inte med standardprogrammet.",
     "editUploaded": "Ändringen i “{{name}}” uppladdad",
     "uploadedFolder": "Mappen “{{name}}” uppladdad — {{count}} filer",
     "uploadFolderFailed": "Uppladdningen av mappen “{{name}}” misslyckades: {{reason}}",

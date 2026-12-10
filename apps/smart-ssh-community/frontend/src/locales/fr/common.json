@@ -713,7 +713,9 @@
     "SSH_SFTP_ALREADY_EXISTS": "Un fichier ou un dossier portant ce nom existe déjà",
     "SSH_SFTP_TREE_CHANGED": "Le dossier a changé pendant l’action (un dossier à l’intérieur a été remplacé) ; elle s’est arrêtée là. Vérifiez le dossier, puis relancez l’action",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fichier de clé introuvable sur cet appareil",
-    "SSH_NO_COMMON_ALGORITHM": "Aucun algorithme SSH en commun avec le serveur. Son logiciel SSH est trop ancien ou trop restrictif. Mettez-le à jour ou activez des algorithmes modernes."
+    "SSH_NO_COMMON_ALGORITHM": "Aucun algorithme SSH en commun avec le serveur. Son logiciel SSH est trop ancien ou trop restrictif. Mettez-le à jour ou activez des algorithmes modernes.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Ce programme ne peut pas servir pour un type de fichier : c'est un shell, un interpréteur, un terminal, un planificateur ou un lanceur, un script exécuté par un interpréteur ou un fichier qui n'est pas un programme, il se trouve dans les dossiers de l'application ou le dossier de téléchargement, ou il est introuvable. Choisissez une autre application dans Paramètres → Fichiers.",
+    "EDIT_COPY_PROGRAM_TYPE": "Ce type de fichier peut s’exécuter comme un programme et n’est donc pas ouvert avec l’application par défaut. Définissez une application pour ce type dans Paramètres → Fichiers."
   },
   "mcpServer": {
     "hint": "Des clients MCP externes peuvent l’utiliser pour proposer des commandes, des lectures/écritures de fichiers et des mises à jour de notes sur les serveurs autorisés — chaque demande exige toujours une confirmation dans l’application, indépendamment des règles d’autorisation existantes.",
@@ -805,6 +807,8 @@
     "copyFailed": "Échec de la copie dans le presse-papiers : {{reason}}",
     "openedLocally": "« {{name}} » ouvert localement — les modifications seront proposées au téléversement",
     "openLocallyFailed": "« {{name}} » n’a pas pu être ouvert localement : {{reason}}",
+    "programTypeNotOpened": "ce type de fichier peut s’exécuter comme un programme et n’est donc pas ouvert avec l’application par défaut. Définissez une application pour « {{extension}} » dans Paramètres → Fichiers.",
+    "programTypeNotOpenedNoApp": "ce type de fichier peut s’exécuter comme un programme et n’est donc pas ouvert avec l’application par défaut.",
     "editUploaded": "Modification de « {{name}} » téléversée",
     "uploadedFolder": "Dossier « {{name}} » téléversé — {{count}} fichiers",
     "uploadFolderFailed": "Échec du téléversement du dossier « {{name}} » : {{reason}}",

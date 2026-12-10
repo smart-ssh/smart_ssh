@@ -817,6 +817,13 @@ export const readEditCopyText = (sessionId: string, localPath: string) =>
 export const writeEditCopyText = (sessionId: string, localPath: string, content: string) =>
   invoke<void>("write_edit_copy_text", { sessionId, localPath, content });
 
+/** Spec 0054, Teil 4: opens this session's edit copy with the program set
+ * for its type in the settings or the system's default application. The
+ * backend reads the setting, derives the type again and never hands a
+ * program type to the default application. */
+export const openEditCopy = (sessionId: string, localPath: string) =>
+  invoke<void>("open_edit_copy", { sessionId, localPath });
+
 /** Spec 0054, Teil 4, Punkt 6: Watcher beenden + Temp-Datei aufräumen.
  * `sessionId` schränkt den Befehl auf den Editier-Temp-Ordner GENAU dieser
  * Session ein (Spec-Reviewer-Fund: sonst könnte der Befehl jeden
