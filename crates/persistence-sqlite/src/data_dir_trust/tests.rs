@@ -264,6 +264,22 @@ mod unix {
     }
 
     #[test]
+    fn test_leaf_that_is_a_dangling_link_is_refused_without_rescan_or_creation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        let data = tmp.path().join("data");
+        std::os::unix::fs::symlink(&target, &data).unwrap();
+        let mut scans = 0;
+        let err = create_missing_dirs_owner_only_with(&data, &mut || scans += 1).unwrap_err();
+        assert!(
+            err.contains("link to a folder that does not exist"),
+            "{err}"
+        );
+        assert_eq!(scans, 1);
+        assert!(!target.exists());
+    }
+
+    #[test]
     fn test_existing_leaf_keeps_its_mode_and_is_not_removed() {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");

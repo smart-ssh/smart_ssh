@@ -454,7 +454,9 @@ fn create_missing_dirs_owner_only(path: &Path) -> Result<Option<std::path::PathB
 /// `SCAN_ATTEMPTS` times), so a leaf is only ever created by the exclusive
 /// 0700 `mkdir`. A leaf that appears after a scan that found it missing makes
 /// that `mkdir` fail with `AlreadyExists`: the call is refused, the leaf is
-/// not touched.
+/// not touched. The same holds for a parent that appears after the scan.
+/// A leaf that is a link to a missing target is refused at once (nothing is
+/// created, no rescan).
 #[cfg(unix)]
 fn create_missing_dirs_owner_only_with(
     path: &Path,
@@ -462,20 +464,32 @@ fn create_missing_dirs_owner_only_with(
 ) -> Result<Option<std::path::PathBuf>, String> {
     const SCAN_ATTEMPTS: usize = 3;
     for _ in 0..SCAN_ATTEMPTS {
-        if let Some(result) = scan_and_create_owner_only(path, after_scan)? {
-            return Ok(result);
+        match scan_and_create_owner_only(path, after_scan)? {
+            ScanOutcome::Created(leaf) => return Ok(Some(leaf)),
+            ScanOutcome::Existed => return Ok(None),
+            ScanOutcome::Vanished => {}
         }
     }
     Err("cannot create it: the folder keeps changing while it is checked".to_owned())
 }
 
-/// One scan-and-create pass. `Ok(None)` means the leaf vanished after the scan
-/// found it: scan again.
+/// Result of one scan-and-create pass.
+#[cfg(unix)]
+enum ScanOutcome {
+    /// The pass created the leaf; its resolved path.
+    Created(std::path::PathBuf),
+    /// Every component already existed.
+    Existed,
+    /// The leaf vanished after the scan found it: scan again.
+    Vanished,
+}
+
+/// One scan-and-create pass.
 #[cfg(unix)]
 fn scan_and_create_owner_only(
     path: &Path,
     after_scan: &mut dyn FnMut(),
-) -> Result<Option<Option<std::path::PathBuf>>, String> {
+) -> Result<ScanOutcome, String> {
     use std::os::unix::fs::DirBuilderExt;
     use std::path::PathBuf;
     let absolute = std::path::absolute(path).map_err(|e| format!("cannot create it: {e}"))?;
@@ -492,9 +506,19 @@ fn scan_and_create_owner_only(
         // checks the existing leaf itself. A leaf that vanished since the scan
         // is never created here (that would use the umask mode): rescan.
         return match std::fs::metadata(path) {
-            Ok(m) if m.is_dir() => Ok(Some(None)),
+            Ok(m) if m.is_dir() => Ok(ScanOutcome::Existed),
             Ok(_) => Err("cannot create it: it exists and is not a folder".to_owned()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Gone entirely: rescan. A link whose target is missing is
+                // still there and nothing will change: refuse, create nothing.
+                match std::fs::symlink_metadata(path) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ScanOutcome::Vanished),
+                    Ok(_) => Err(
+                        "cannot create it: it is a link to a folder that does not exist".to_owned(),
+                    ),
+                    Err(e) => Err(format!("cannot create it: {e}")),
+                }
+            }
             Err(e) => Err(format!("cannot create it: {e}")),
         };
     }
@@ -514,7 +538,7 @@ fn scan_and_create_owner_only(
             .create(&dir)
             .map_err(|e| format!("cannot create it: {e}"))?;
     }
-    Ok(Some(Some(dir)))
+    Ok(ScanOutcome::Created(dir))
 }
 
 /// Windows: the owner must be the current user (or Administrators, SYSTEM,
