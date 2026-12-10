@@ -69,38 +69,12 @@ struct WriteDone {
 /// braucht dieselbe Öffnen-Logik, läuft aber außerhalb der KI-Kernschleife
 /// dieser Datei.
 pub async fn ensure_sftp_open(session: &Session) -> Result<(), SshError> {
-    // Lock hierarchy (docs/architecture.md, "Lock hierarchy of a session"):
-    // SFTP channel first, transport second — only `SessionLocks` offers it.
-    let mut locks = session.locks();
-    let (mut guard, transport) = locks.sftp_then_transport_if_closed().await;
-    if let Some(mut transport) = transport {
-        // Issue #1666: the subsystem only. The exec fallback is opened by the
-        // connect and the reconnect, never from here (this runs for AI file
-        // actions, which must not start a process on the server).
-        let sftp = match crate::sftp_open::open_sftp(
-            &mut *transport,
-            crate::sftp_open::Fallback::SubsystemOnly,
-        )
+    // Issue #1666: the subsystem only. The exec fallback is opened by the
+    // connect and the reconnect, never from here (this runs for AI file
+    // actions, which must not start a process on the server).
+    session
+        .open_normal_sftp(crate::sftp_open::Fallback::SubsystemOnly)
         .await
-        {
-            Ok((sftp, _)) => sftp,
-            Err(err) => {
-                session.update_capabilities(|c| {
-                    c.sftp = false;
-                    c.sftp_via_exec = false;
-                });
-                return Err(err);
-            }
-        };
-        // Spec 0085, A3.2: befüllt über `NormalSftpGuard::install`, aus dem
-        // Transport dieser Sitzung selbst.
-        guard.install(sftp);
-        session.update_capabilities(|c| {
-            c.sftp = true;
-            c.sftp_via_exec = false;
-        });
-    }
-    Ok(())
 }
 
 /// Spec 0020, Abschnitt 4.2, Punkt 3: liest die aktuelle Zieldatei einer

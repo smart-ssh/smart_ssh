@@ -21,7 +21,7 @@ use tokio::sync::OnceCell;
 use ssh_manager_core::profiles::{start_directory_cd_command, start_directory_sftp_path};
 use ssh_manager_core::ssh::{InteractiveShell, PtySize, SshError};
 
-use crate::session::{Session, ShellCapability};
+use crate::session::Session;
 
 /// Ergebnis der einmaligen Prüfung des Startverzeichnisses einer Sitzung.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,29 +155,7 @@ pub async fn open_shell_in_start_directory(
     session: &Session,
     size: PtySize,
 ) -> Result<(Box<dyn InteractiveShell>, TerminalStartDto), SshError> {
-    // Issue #1666: a shell known to be unavailable is not tried; the answer
-    // is the same error the server would give.
-    if session.capabilities().shell == ShellCapability::Unavailable {
-        return Err(SshError::ShellUnavailable(
-            "the server offers no interactive shell for this login".to_string(),
-        ));
-    }
-    let opened = {
-        let mut transport = session.transport.lock().await;
-        transport.open_shell(size).await
-    };
-    let mut shell = match opened {
-        Ok(shell) => {
-            session.update_capabilities(|c| c.shell = ShellCapability::Available);
-            shell
-        }
-        Err(err) => {
-            if matches!(err, SshError::ShellUnavailable(_)) {
-                session.update_capabilities(|c| c.shell = ShellCapability::Unavailable);
-            }
-            return Err(err);
-        }
-    };
+    let mut shell = session.open_shell(size).await?;
     // Sperrreihenfolge: docs/architecture.md, "Lock hierarchy of a session".
     // Erst nach dem Öffnen: die Prüfung braucht den Transport-Lock für den
     // SFTP-Kanal selbst, und der Hinweis soll nur verbraucht werden, wenn es
@@ -353,6 +331,7 @@ pub(crate) mod test_stubs {
 
 #[cfg(test)]
 mod tests {
+    use crate::session::ShellCapability;
     use std::sync::{Arc, Mutex as StdMutex};
 
     use async_trait::async_trait;

@@ -42,7 +42,7 @@ use ssh_manager_core::ai::AiProvider;
 use ssh_manager_core::ai::OutputRedactor;
 use ssh_manager_core::filter::{EvalContext, EvaluationTrace, FilterEngine, PolicyStore};
 use ssh_manager_core::shared::ServerId;
-use ssh_manager_core::ssh::{PtySize, SftpSession, SshError, SshTransport};
+use ssh_manager_core::ssh::{ConnectionLossWatch, PtySize, SftpSession, SshError, SshTransport};
 
 use crate::confirmation::ConfirmationRegistry;
 use crate::events::{emit_connection_status_changed, ConnectionStatus, EventEmitter};
@@ -324,6 +324,10 @@ pub struct SessionTransport {
     /// for the epoch it was started in, so a signal of a replaced transport
     /// never marks the new connection as lost.
     epoch: std::sync::atomic::AtomicU64,
+    /// Loss signal of the current connection (issue #1666); taken from the
+    /// transport at construction and replaced together with it by
+    /// [`SessionTransport::replace`].
+    loss_watch: std::sync::Mutex<Option<ConnectionLossWatch>>,
     /// Issue #328: action currently running as an AI command, so a
     /// disconnect can cancel it (Spec 0027).
     running_action: std::sync::Mutex<Option<(ActionId, bool)>>,
@@ -347,8 +351,10 @@ impl SessionTransport {
     /// bleibt erlaubt — `connect()` in `app-shell` legt den frisch
     /// aufgebauten Transport hier ab, bevor die [`Session`] entsteht.
     pub fn new(transport: Box<dyn SshTransport>) -> Self {
+        let loss_watch = std::sync::Mutex::new(transport.connection_loss_watch());
         Self {
             inner: AsyncMutex::new(transport),
+            loss_watch,
             command_guard: AsyncMutex::new(()),
             closed: std::sync::atomic::AtomicBool::new(false),
             epoch: std::sync::atomic::AtomicU64::new(0),
@@ -395,6 +401,12 @@ impl SessionTransport {
         self.closed.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
+    /// Loss signal of the current connection; `None` for a transport that
+    /// cannot tell.
+    pub(crate) fn loss_watch(&self) -> Option<ConnectionLossWatch> {
+        lock_tolerating_poison(&self.loss_watch).clone()
+    }
+
     fn epoch(&self) -> u64 {
         self.epoch.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -408,6 +420,7 @@ impl SessionTransport {
     /// [`Session::replace_connection`] calls this, so transport and the
     /// normal SFTP channel are always replaced together.
     async fn replace(&self, transport: Box<dyn SshTransport>) {
+        *lock_tolerating_poison(&self.loss_watch) = transport.connection_loss_watch();
         *self.inner.lock().await = transport;
         self.epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.closed
@@ -847,8 +860,6 @@ impl Session {
         sudo_password: Option<secrecy::SecretString>,
     ) {
         *self.sftp.inner.lock().await = None;
-        self.capabilities
-            .set_loss_watch(transport.connection_loss_watch());
         self.transport.replace(transport).await;
         // One read feeds both: the password sent to `sudo -S` and the
         // redactor always agree.
@@ -1135,7 +1146,7 @@ pub async fn report_connection_lost(
 pub fn spawn_connection_watch(
     session_id: SessionId,
     session: &Arc<Session>,
-    mut watch: ssh_manager_core::ssh::ConnectionLossWatch,
+    mut watch: ConnectionLossWatch,
     emitter: Arc<dyn EventEmitter>,
     tasks: &crate::tasks::TaskScope,
 ) {

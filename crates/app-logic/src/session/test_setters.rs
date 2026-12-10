@@ -130,6 +130,6 @@ impl Session {
         &self,
         watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
     ) {
-        self.capabilities.set_loss_watch(watch);
+        *lock_tolerating_poison(&self.transport.loss_watch) = watch;
     }
 }

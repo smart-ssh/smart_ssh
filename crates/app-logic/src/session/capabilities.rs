@@ -3,17 +3,13 @@
 //! ends at once, SFTP is re-opened after a reconnect) and published through
 //! a watch channel so that a change is announced exactly once.
 
-use ssh_manager_core::ssh::ConnectionLossWatch;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex as StdMutex;
 use tokio::sync::watch;
-
-use ssh_manager_core::sync::lock_tolerating_poison;
 
 use super::SessionId;
 use crate::events::EventEmitter;
 use serde::Serialize;
-use ssh_manager_core::ssh::SftpSession;
+use ssh_manager_core::ssh::{InteractiveShell, PtySize, SftpSession, SshError};
 use std::sync::Arc;
 
 /// Whether the server gives this login an interactive shell.
@@ -55,12 +51,10 @@ impl SessionCapabilities {
 }
 
 /// Capability state of a session: the current value, its change channel and
-/// what the terminal actor needs to tell "the shell ended at once" from "the
-/// connection is gone".
+/// the input flag the terminal actor needs to tell "the shell ended at once"
+/// from "the user quit".
 pub struct CapabilityState {
     tx: watch::Sender<SessionCapabilities>,
-    /// Loss signal of the current connection; replaced by a reconnect.
-    loss_watch: StdMutex<Option<ConnectionLossWatch>>,
     /// Set by terminal input; read by the terminal actor of the next shell.
     pub(super) shell_input_seen: AtomicBool,
 }
@@ -69,7 +63,6 @@ impl CapabilityState {
     pub(super) fn new(initial: SessionCapabilities) -> Self {
         Self {
             tx: watch::channel(initial).0,
-            loss_watch: StdMutex::new(None),
             shell_input_seen: AtomicBool::new(false),
         }
     }
@@ -89,14 +82,6 @@ impl CapabilityState {
             change(caps);
             *caps != before
         })
-    }
-
-    pub(super) fn set_loss_watch(&self, watch: Option<ConnectionLossWatch>) {
-        *lock_tolerating_poison(&self.loss_watch) = watch;
-    }
-
-    pub(super) fn loss_watch(&self) -> Option<ConnectionLossWatch> {
-        lock_tolerating_poison(&self.loss_watch).clone()
     }
 
     pub(super) fn note_input(&self) {
@@ -161,13 +146,8 @@ pub fn spawn_capabilities_watch(
 impl super::Session {
     /// Issue #1666: records the probe results of the connect; only at
     /// construction. Later changes go through [`Self::update_capabilities`].
-    pub fn with_capabilities(
-        self,
-        capabilities: SessionCapabilities,
-        loss_watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
-    ) -> Self {
+    pub fn with_capabilities(self, capabilities: SessionCapabilities) -> Self {
         self.capabilities.update(|c| *c = capabilities);
-        self.capabilities.set_loss_watch(loss_watch);
         self
     }
 
@@ -178,35 +158,75 @@ impl super::Session {
         self.lock_sftp().await.install(sftp);
     }
 
-    /// Issue #1666: opens the normal SFTP channel on the new transport of a
-    /// reconnect, the way the connect did (subsystem, else over exec), so a
-    /// server that only offers SFTP over exec keeps its file browser. Runs
-    /// from the reconnect and not lazily, because the lazy open serves AI
-    /// file actions and must not start a process on the server.
-    pub(super) async fn reopen_sftp_after_reconnect(&self) {
-        let exec = self.capabilities().exec;
+    /// Issue #1666: opens the normal SFTP channel if none is open, installs
+    /// it and records the outcome in the capabilities (also a failed open:
+    /// `sftp` is then cleared). The one place for "take the locks, open,
+    /// install, update the flags"; lock order as in `docs/architecture.md`
+    /// (SFTP channel first, transport second). `fallback` says whether the
+    /// open may fall back to exec: the lazy open of a file action passes
+    /// `SubsystemOnly` so it never starts a process on the server.
+    pub(crate) async fn open_normal_sftp(
+        &self,
+        fallback: crate::sftp_open::Fallback,
+    ) -> Result<(), SshError> {
         let mut locks = self.locks();
         let (mut guard, transport) = locks.sftp_then_transport_if_closed().await;
         let Some(mut transport) = transport else {
-            return;
+            return Ok(());
         };
-        let fallback = crate::sftp_open::Fallback::for_exec(exec);
-        let opened = crate::sftp_open::open_sftp(&mut *transport, fallback).await;
-        match opened {
+        match crate::sftp_open::open_sftp(&mut *transport, fallback).await {
             Ok((sftp, via_exec)) => {
                 guard.install(sftp);
                 self.update_capabilities(|c| {
                     c.sftp = true;
                     c.sftp_via_exec = via_exec;
                 });
+                Ok(())
             }
-            Err(_) => {
+            Err(err) => {
                 self.update_capabilities(|c| {
                     c.sftp = false;
                     c.sftp_via_exec = false;
                 });
+                Err(err)
             }
         }
+    }
+
+    /// Issue #1666: opens the normal SFTP channel on the new transport of a
+    /// reconnect, the way the connect did (subsystem, else over exec), so a
+    /// server that only offers SFTP over exec keeps its file browser. Runs
+    /// from the reconnect and not lazily, because the lazy open serves AI
+    /// file actions and must not start a process on the server. A failure
+    /// only clears the flags; the file browser reports it on use.
+    pub(super) async fn reopen_sftp_after_reconnect(&self) {
+        let fallback = crate::sftp_open::Fallback::for_exec(self.capabilities().exec);
+        let _ = self.open_normal_sftp(fallback).await;
+    }
+
+    /// Issue #1666: opens an interactive shell on the transport and records
+    /// the outcome in the capabilities. A shell known to be unavailable is not
+    /// tried; the answer is the same error the server would give.
+    pub(crate) async fn open_shell(
+        &self,
+        size: PtySize,
+    ) -> Result<Box<dyn InteractiveShell>, SshError> {
+        if self.capabilities().shell == ShellCapability::Unavailable {
+            return Err(SshError::ShellUnavailable(
+                "the server offers no interactive shell for this login".to_string(),
+            ));
+        }
+        let opened = self.transport.lock().await.open_shell(size).await;
+        match &opened {
+            Ok(_) => {
+                self.update_capabilities(|c| c.shell = ShellCapability::Available);
+            }
+            Err(SshError::ShellUnavailable(_)) => {
+                self.update_capabilities(|c| c.shell = ShellCapability::Unavailable);
+            }
+            Err(_) => {}
+        }
+        opened
     }
 
     /// Issue #1666: what the server of this session offers.
