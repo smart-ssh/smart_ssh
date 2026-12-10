@@ -260,24 +260,25 @@ Nicht-Ziele:
   einem ungültigen gespeicherten Wert den ganzen Abschnitt weg statt nur
   diesen Eintrag. Restrisiko: Wer die Datenbankdatei oder die Dateien daneben
   ersetzen kann, hat zwei Wege (siehe THREAT-MODEL.md, Abschnitt 6): (a) eine
-  verschlüsselte Kopie beliebigen Alters einspielen, auch eine teilweise,
-  etwa nur eine ältere Write-Ahead-Log-Datei (`-wal`) neben der aktuellen
-  Datenbankdatei. Eine solche Kopie setzt Umzugs-Vermerke zurück, deren
-  Checkpoint abgeschlossen war, sodass der Umzug aus den Klartext-Dateien
-  erneut läuft und diese übernommen werden; sie bringt außerdem ältere
-  Host-Keys, Einstellungen und das MCP-Token zurück. Das erfordert eine ältere
-  Kopie, aber nicht den Schlüssel; Schreibzugriff auf das Datenverzeichnis
-  genügt. (b) eine selbst angelegte Klartext-Datenbank einspielen, die eigene
-  vertraute Host-Keys, Sicherheitseinstellungen und ein MCP-Token mitbringen
-  kann, den Umzug offen lassen kann und eingeschleuste Werte gegen die
-  Änderungen des Nutzers in Kraft halten kann; das erfordert weder eine
-  ältere Kopie noch den Schlüssel, aber Schreibzugriff auf die
-  Datenbankdatei. Jeder Umzugs-Vermerk wird beim Setzen in die Hauptdatei
-  übernommen (Checkpoint) und die Datenbank beim Beenden geschlossen. Offen
-  bleibt, dass noch nicht übernommene Änderungen, auch ein Vermerk, dessen
-  Checkpoint nicht abgeschlossen wurde (auch bei normalem Beenden), durch
-  Entfernen der `-wal` zurückgesetzt werden können; der Umzug läuft dann
-  erneut aus den Klartext-Dateien.
+  verschlüsselte Kopie beliebigen Alters einspielen, auch eine teilweise
+  (etwa nur eine ältere Write-Ahead-Log-Datei (`-wal`) neben der aktuellen
+  Datenbankdatei); sie bringt ältere Host-Keys, Einstellungen und das
+  MCP-Token zurück, und stammt sie aus der Zeit vor dem Umzug, läuft der
+  Umzug erneut und die Klartext-Dateien daneben werden übernommen. (b) eine
+  selbst angelegte Klartext-Datenbank einspielen, die eigene vertraute
+  Host-Keys, Sicherheitseinstellungen und ein MCP-Token mitbringen kann, den
+  Umzug offen lassen kann und eingeschleuste Werte gegen die Änderungen des
+  Nutzers in Kraft halten kann. Keiner der Wege braucht den Schlüssel. Weg (a)
+  braucht nur Schreibzugriff auf das Datenverzeichnis (eine ältere
+  Write-Ahead-Log-Datei kann dort ohne den Schlüssel liegen bleiben); Weg (b)
+  braucht Schreibzugriff auf die Datenbankdatei. Jeder Umzugs-Vermerk wird
+  beim Setzen in die Hauptdatei übernommen (Checkpoint) und die Datenbank beim
+  Beenden geschlossen. Noch nicht übernommene Änderungen können durch Entfernen
+  der Write-Ahead-Log-Datei zurückgesetzt werden; das gilt auch für einen
+  Umzugs-Vermerk, dessen Checkpoint nicht abgeschlossen wurde (ein Abbruch
+  direkt nach dem Setzen oder ein anderer Prozess, der die Datenbank offen
+  hält, auch bei normalem Beenden); dann läuft der Umzug erneut aus den
+  Klartext-Dateien, die noch daneben liegen.
 
 ### Etappe 3 — Master-Passwort
 

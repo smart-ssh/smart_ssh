@@ -630,19 +630,21 @@ Risks we know about and accept, with the reason.
   is closed at exit. Residual risk: someone who can replace the database file
   or the files next to it has two routes, and the page encryption covers
   neither. (a) They restore an older encrypted copy of any age, also a
-  partial one, for example only an older write-ahead log (`-wal`) next to the
-  current database file. Such a copy rolls back move markers whose checkpoint
-  completed, so the move runs again from the plain files next to it, which
-  are read and adopted; it also brings back older host keys, settings and MCP
-  token. This needs an older copy but not the key, and write access to the
-  data directory is enough. (b) They put in a plaintext database they built
-  themselves. It can carry its own trusted host keys, security settings and
-  MCP token, with no plain file at all; it can leave the move open and can
-  keep planted values in force against the user's changes. This needs neither
-  an older copy nor the key, and write access to the database file. Changes
-  that were not yet checkpointed, including a move marker whose checkpoint did
-  not complete (also on a normal quit), can be rolled back by removing the
-  `-wal`, and the move then runs again from the plain files.
+  partial one (for example only an older write-ahead log (`-wal`) file next
+  to the current database file); it brings back the older host keys, settings
+  and MCP token, and if it is from before the move, the move runs again and
+  the plain files next to it are adopted. (b) They put in a plaintext
+  database they built themselves. It can carry its own trusted host keys,
+  security settings and MCP token, with no plain file at all; it can leave
+  the move open and can keep planted values in force against the user's
+  changes. Neither route needs the key. Route (a) needs only write access to
+  the data directory (an older write-ahead log file can be kept there without
+  the key); route (b) needs write access to the database file. Changes not
+  yet checkpointed can be rolled back by removing the write-ahead log file;
+  this includes a move marker whose checkpoint did not complete (a kill right
+  after it was set, or another process holding the database open, also on a
+  normal quit); then the move runs again from the plain files that are still
+  next to it.
 - **Unlocked app, compromised OS account.** While Smart SSH is running and
   unlocked, malware with your user's rights can read its memory or drive the
   UI. Encryption at rest does not help there.
