@@ -36,6 +36,12 @@ pub trait LegacyMcpTokenFile {
     /// Das Token aus `settings.json`, falls dort noch eines steht.
     fn read_token(&self) -> CommandResult<Option<String>>;
 
+    /// Whether a token from `settings.json` may still be adopted. `false` for
+    /// a database that was created empty (the file was written without its
+    /// key, Spec 0101, A12.1) and once the move has happened; a token in the
+    /// file is then only removed, never read as the token.
+    fn adoption_allowed(&self) -> CommandResult<bool>;
+
     /// Entfernt den Schlüssel aus `settings.json` und schreibt die Datei.
     fn remove_token(&self) -> CommandResult<()>;
 }
@@ -117,6 +123,9 @@ fn remove_legacy_token_best_effort(legacy: &dyn LegacyMcpTokenFile) {
 ///    bleibt **gleich** (A12) — ein neues Token würde jede bestehende
 ///    Client-Konfiguration ungültig machen, ohne dass der Nutzer es
 ///    merkt.
+///    Das gilt nur, solange [`LegacyMcpTokenFile::adoption_allowed`] es
+///    erlaubt: Für eine neu angelegte Datenbank (A12.1) wird ein Token aus
+///    der Datei nie übernommen, sondern wie ein Rest entfernt.
 /// 3. **Nirgends eines** → erzeugen und nur in die Datenbank schreiben.
 ///
 /// Ein [`CredentialError::Backend`] des Speichers wird **nicht** als „kein
@@ -157,7 +166,12 @@ pub fn load_or_init_token(
             // heißt MCP ohne Geheimnis. Also nicht übernehmen, sondern ein
             // richtiges erzeugen; der leere Alt-Eintrag wird unten
             // mitentfernt.
-            if let Some(token) = legacy.read_token()?.filter(|t| !t.trim().is_empty()) {
+            let adoptable = if legacy.adoption_allowed()? {
+                legacy.read_token()?.filter(|t| !t.trim().is_empty())
+            } else {
+                None
+            };
+            if let Some(token) = adoptable {
                 write_and_verify(credentials, &token)?;
                 // Erst jetzt — der neue Ort hat den Wert nachweislich
                 // hergegeben.
