@@ -573,23 +573,30 @@ fn launcher_base_name(path: &str) -> String {
 
 /// `name` without the build variants distributions append to a program
 /// name: `-static` (`bash-static`), `.distrib` (`sh.distrib`) and an
-/// architecture triplet (`perl5.38-x86_64-linux-gnu`).
+/// architecture suffix (`perl5.38-x86_64-linux-gnu`), cut at the first
+/// whole `-<arch>` segment (so `code-x86_64-editor` is cut, `armadillo` or
+/// `-armor` is not).
 fn without_build_suffix(name: &str) -> String {
-    let mut name = name;
-    for arch in [
-        "-x86_64",
-        "-aarch64",
-        "-arm",
-        "-i386",
-        "-i686",
-        "-riscv64",
-        "-powerpc64",
-        "-s390x",
-    ] {
-        if let Some(i) = name.find(arch) {
-            name = &name[..i];
+    const ARCHS: &[&str] = &[
+        "x86_64",
+        "aarch64",
+        "arm",
+        "armv7",
+        "i386",
+        "i686",
+        "riscv64",
+        "powerpc64",
+        "s390x",
+    ];
+    let mut cut = name.len();
+    for (i, _) in name.match_indices('-') {
+        let segment = name[i + 1..].split(['-', '.']).next().unwrap_or("");
+        if ARCHS.contains(&segment) {
+            cut = i;
+            break;
         }
     }
+    let name = &name[..cut];
     let name = name.strip_suffix("-static").unwrap_or(name);
     name.strip_suffix(".distrib").unwrap_or(name).to_string()
 }
@@ -715,16 +722,39 @@ fn is_app_bundle(real: &Path) -> bool {
 const WRAPPER_SHELLS: &[&str] = &["sh", "bash", "dash", "ash", "zsh", "ksh", "mksh"];
 
 /// The program a `#!` line starts: its first word, or the word after `env`
-/// (skipping options and `NAME=value` words).
+/// (skipping `NAME=value` words). `None` when the line cannot be judged
+/// safely: after `env` any option (`-S` splits a string into words), quote,
+/// `$` or `\\` makes the word the kernel hands over differ from the program
+/// that is run.
 fn script_interpreter(line: &str) -> Option<String> {
     let mut words = line.split_whitespace();
     let first = words.next()?;
     if launcher_base_name(first) != "env" {
         return Some(first.to_string());
     }
-    words
-        .find(|w| !w.starts_with('-') && !w.contains('='))
+    let rest: Vec<&str> = words.collect();
+    if rest
+        .iter()
+        .any(|w| w.starts_with('-') || w.contains(['\'', '"', '`', '$', '\\']))
+    {
+        return None;
+    }
+    rest.into_iter()
+        .find(|w| !w.contains('='))
         .map(str::to_string)
+}
+
+/// Whether the interpreter a `#!` line names may run a wrapper script. It
+/// must lead to a file (a path as the kernel takes it, a bare name through
+/// the search path as `env` does); a shell is accepted by its name, any
+/// other program only when neither the word nor the file it leads to is a
+/// listed launcher.
+fn is_accepted_interpreter(interpreter: &str) -> bool {
+    let Some(real) = resolve_program(interpreter) else {
+        return false;
+    };
+    WRAPPER_SHELLS.contains(&launcher_base_name(interpreter).as_str())
+        || (!is_launcher_name(interpreter) && !is_launcher_name(&real.to_string_lossy()))
 }
 
 /// An executable regular file. A script (`#!` line) counts only when its
@@ -758,18 +788,13 @@ fn is_native_executable(real: &Path) -> bool {
         return true;
     }
     let mut line = Vec::new();
-    // The kernel reads at most 255 bytes of the line.
-    if reader.take(256).read_until(b'\n', &mut line).is_err() {
+    // The kernel reads 256 bytes including `#!`; a line without its newline
+    // in that window is cut off, so what it runs cannot be judged.
+    if reader.take(254).read_until(b'\n', &mut line).is_err() || line.last() != Some(&b'\n') {
         return false;
     }
     let line = String::from_utf8_lossy(&line);
-    match script_interpreter(line.trim()) {
-        Some(interpreter) => {
-            WRAPPER_SHELLS.contains(&launcher_base_name(&interpreter).as_str())
-                || !is_launcher_name(&interpreter)
-        }
-        None => false,
-    }
+    script_interpreter(line.trim()).is_some_and(|i| is_accepted_interpreter(&i))
 }
 
 /// Value the opener is given for a program the user set for a file type, or

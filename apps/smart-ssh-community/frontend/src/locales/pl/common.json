@@ -716,7 +716,7 @@
     "SSH_SFTP_TREE_CHANGED": "Folder zmienił się w trakcie działania (folder w nim został zastąpiony); działanie zatrzymało się w tym miejscu. Sprawdź folder, a potem uruchom działanie ponownie",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nie znaleziono pliku klucza na tym urządzeniu",
     "SSH_NO_COMMON_ALGORITHM": "Brak wspólnego algorytmu SSH z serwerem. Jego oprogramowanie SSH jest zbyt stare lub zbyt restrykcyjne. Zaktualizuj je lub włącz nowoczesne algorytmy.",
-    "EDIT_COPY_PROGRAM_REFUSED": "Tego programu nie można użyć dla typu pliku: to powłoka, interpreter, terminal lub program uruchamiający, leży w folderach aplikacji albo nie został znaleziony. Wybierz inną aplikację w Ustawienia → Pliki.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Tego programu nie można użyć dla typu pliku: to powłoka, interpreter, terminal, harmonogram zadań lub program uruchamiający, skrypt uruchamiany przez interpreter lub plik niebędący programem, leży w folderach aplikacji lub w folderze pobierania albo nie został znaleziony. Wybierz inną aplikację w Ustawienia → Pliki.",
     "EDIT_COPY_PROGRAM_TYPE": "Ten typ pliku może działać jako program, więc nie jest otwierany w aplikacji domyślnej. Ustaw aplikację dla tego typu w Ustawienia → Pliki."
   },
   "mcpServer": {

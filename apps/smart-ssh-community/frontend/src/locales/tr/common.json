@@ -712,7 +712,7 @@
     "SSH_SFTP_TREE_CHANGED": "İşlem sürerken klasör değişti (içindeki bir klasör değiştirildi); işlem orada durdu. Klasörü kontrol edin, ardından işlemi yeniden çalıştırın",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Anahtar dosyası bu cihazda bulunamadı",
     "SSH_NO_COMMON_ALGORITHM": "Sunucuyla ortak bir SSH algoritması yok. SSH yazılımı çok eski veya çok kısıtlayıcı. Güncelleyin ya da modern algoritmaları etkinleştirin.",
-    "EDIT_COPY_PROGRAM_REFUSED": "Bu program bir dosya türü için kullanılamaz: bir kabuk, yorumlayıcı, terminal veya başlatıcıdır, uygulamanın kendi klasörlerinde bulunur ya da bulunamadı. Ayarlar → Dosyalar bölümünde başka bir uygulama seçin.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Bu program bir dosya türü için kullanılamaz: bir kabuk, yorumlayıcı, terminal, zamanlayıcı veya başlatıcıdır, bir yorumlayıcının çalıştırdığı betiktir ya da program dosyası değildir, uygulamanın kendi klasörlerinde veya indirme klasöründe bulunur ya da bulunamadı. Ayarlar → Dosyalar bölümünde başka bir uygulama seçin.",
     "EDIT_COPY_PROGRAM_TYPE": "Bu dosya türü program olarak çalışabilir, bu yüzden varsayılan uygulamayla açılmaz. Ayarlar → Dosyalar bölümünde bu tür için bir uygulama belirleyin."
   },
   "mcpServer": {

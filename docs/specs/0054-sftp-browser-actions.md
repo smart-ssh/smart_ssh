@@ -391,7 +391,10 @@ Wie „Edit with…“ in Transfer-Clients:
    Linux nur eine ausführbare Datei; ein Skript (`#!`-Zeile) zählt mit, weil
    Wrapper-Skripte gewöhnliche Programme sind, außer sein Interpreter (auch das
    Programm nach `env`) ist ein aufgeführter Starter, der keine Shell ist, etwa
-   `python` oder `perl` (unter WSL beides). Sie
+   `python` oder `perl` (unter WSL beides). Ein Skript wird auch abgelehnt,
+   wenn seine `#!`-Zeile nicht innerhalb der vom Kernel gelesenen Länge endet,
+   der Interpreter nicht gefunden wird (der aufgelöste Pfad wird mitbeurteilt)
+   oder nach `env` eine Option, ein Anführungszeichen, `$` oder `\` steht. Sie
    lehnt es ab und öffnet die Kopie
    dann nicht, wenn es eine Shell, ein Skript-Interpreter, ein Terminal, ein
    Lader oder ein Starter ist (z. B. `sh`, `bash`, `python`, `perl`, `node`,

@@ -714,7 +714,7 @@
     "SSH_SFTP_TREE_CHANGED": "La cartella è cambiata durante l’azione (una cartella al suo interno è stata sostituita); l’azione si è fermata lì. Controlla la cartella, poi esegui di nuovo l’azione",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni.",
-    "EDIT_COPY_PROGRAM_REFUSED": "Questo programma non può essere usato per un tipo di file: è una shell, un interprete, un terminale o un launcher, si trova nelle cartelle dell'app oppure non è stato trovato. Scegli un'altra applicazione in Impostazioni → File.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Questo programma non può essere usato per un tipo di file: è una shell, un interprete, un terminale, un pianificatore o un launcher, è uno script eseguito da un interprete o non è un file di programma, si trova nelle cartelle dell'app o nella cartella dei download, oppure non è stato trovato. Scegli un'altra applicazione in Impostazioni → File.",
     "EDIT_COPY_PROGRAM_TYPE": "Questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’applicazione predefinita. Imposta un’app per questo tipo in Impostazioni → File."
   },
   "mcpServer": {

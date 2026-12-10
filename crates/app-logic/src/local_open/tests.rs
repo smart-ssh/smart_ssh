@@ -432,11 +432,13 @@ fn on_linux_a_non_executable_file_is_not_a_program() {
 #[test]
 fn on_linux_a_shell_wrapper_script_is_a_program() {
     let dir = tempfile::tempdir().unwrap();
+    let other = dir.path().join("vendor-launcher");
+    write_executable(&other, b"\x7fELF");
     for (i, content) in [
         &b"#!/bin/sh\nexec editor \"$@\"\n"[..],
         b"#!/usr/bin/env bash\nexec editor \"$@\"\n",
-        b"#! /usr/bin/env -S bash -e\nexec editor \"$@\"\n",
-        b"#!/opt/vendor/launcher\n",
+        b"#!/usr/bin/env FOO=1 bash\n",
+        format!("#!{}\n", other.display()).as_bytes(),
     ]
     .into_iter()
     .enumerate()
@@ -450,27 +452,48 @@ fn on_linux_a_shell_wrapper_script_is_a_program() {
     }
 }
 
+/// Scripts named neutrally so the name check does not refuse them: only the
+/// `#!` rules can.
 #[cfg(unix)]
 #[test]
 fn on_linux_a_script_run_by_a_listed_interpreter_is_not_a_program() {
     let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    write_executable(&real.join("python3"), b"\x7fELF");
+    // A neutral name that leads to a listed launcher.
+    let link = dir.path().join("helper");
+    std::os::unix::fs::symlink(real.join("python3"), &link).unwrap();
+    let mut long = b"#!/bin/sh ".to_vec();
+    long.extend(std::iter::repeat_n(b'x', 300));
+    long.push(b'\n');
     for (i, content) in [
-        &b"#!/usr/bin/python3\nimport sys\n"[..],
-        b"#!/usr/bin/env python3\n",
-        b"#!/usr/bin/env -S node --flag\n",
-        b"#!/usr/bin/env FOO=1 perl\n",
-        b"#!/usr/bin/perl5.38.2 -w\n",
-        b"#!/usr/bin/php8.2\n",
-        b"#!\n",
+        b"#!/usr/bin/python3\nimport sys\n".to_vec(),
+        b"#!/usr/bin/env python3\n".to_vec(),
+        b"#!/usr/bin/env -S node --flag\n".to_vec(),
+        b"#!/usr/bin/env -i bash\n".to_vec(),
+        b"#!/usr/bin/env FOO=1 perl\n".to_vec(),
+        b"#!/usr/bin/env \"bash\"\n".to_vec(),
+        b"#!/usr/bin/env 'bash'\n".to_vec(),
+        b"#!/usr/bin/env $SHELL\n".to_vec(),
+        b"#!/usr/bin/env ba\\sh\n".to_vec(),
+        b"#!/usr/bin/perl5.38.2 -w\n".to_vec(),
+        b"#!/usr/bin/php8.2\n".to_vec(),
+        format!("#!{}\n", link.display()).into_bytes(),
+        b"#!/nonexistent/interpreter\n".to_vec(),
+        b"#!/bin/sh".to_vec(),
+        long,
+        b"#!\n".to_vec(),
     ]
     .into_iter()
     .enumerate()
     {
-        let script = dir.path().join(format!("script{i}"));
-        write_executable(&script, content);
+        let script = dir.path().join(format!("tool{i}"));
+        write_executable(&script, &content);
         assert!(
             accepted_program_on(DesktopOs::Linux, script.to_str().unwrap(), &[]).is_none(),
-            "{content:?}"
+            "{:?}",
+            String::from_utf8_lossy(&content)
         );
     }
 }
@@ -606,6 +629,10 @@ fn a_listed_name_with_a_version_suffix_is_a_launcher_but_an_editor_that_only_beg
         "zsh-static",
         "/bin/sh.distrib",
         "perl5.38-x86_64-linux-gnu",
+        // Only the architecture rule catches these: `bash` and `sh` are exact names.
+        "bash-x86_64-linux-gnu",
+        "/usr/bin/sh-aarch64-linux-musl",
+        "zsh-armv7",
         "qemu-x86_64",
         "/usr/bin/luajit-2.1.0-beta3",
         "wish86t.exe",
@@ -638,6 +665,8 @@ fn a_listed_name_with_a_version_suffix_is_a_launcher_but_an_editor_that_only_beg
         "monodevelop",
         "wishlist",
         "code-x86_64",
+        "armadillo-editor",
+        "editor-armor",
     ] {
         assert!(!is_launcher_name(name), "{name}");
     }

@@ -710,7 +710,7 @@
     "SSH_SFTP_TREE_CHANGED": "Folder berubah saat tindakan berjalan (folder di dalamnya diganti); tindakan berhenti di sana. Periksa folder, lalu jalankan tindakan lagi",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Berkas kunci tidak ditemukan di perangkat ini",
     "SSH_NO_COMMON_ALGORITHM": "Tidak ada algoritma SSH yang sama dengan server. Perangkat lunak SSH-nya terlalu lama atau terlalu ketat. Perbarui atau aktifkan algoritma modern.",
-    "EDIT_COPY_PROGRAM_REFUSED": "Program ini tidak dapat dipakai untuk jenis berkas: ini adalah shell, interpreter, terminal, atau peluncur, berada di folder milik aplikasi, atau tidak ditemukan. Pilih aplikasi lain di Pengaturan → Berkas.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Program ini tidak dapat dipakai untuk jenis berkas: ini adalah shell, interpreter, terminal, penjadwal, atau peluncur, skrip yang dijalankan interpreter atau bukan berkas program, berada di folder milik aplikasi atau folder unduhan, atau tidak ditemukan. Pilih aplikasi lain di Pengaturan → Berkas.",
     "EDIT_COPY_PROGRAM_TYPE": "Jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan. Atur aplikasi untuk jenis ini di Pengaturan → Berkas."
   },
   "mcpServer": {

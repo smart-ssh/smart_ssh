@@ -712,7 +712,7 @@
     "SSH_SFTP_TREE_CHANGED": "Mappen ändrades medan åtgärden pågick (en mapp i den ersattes); den stoppade där. Kontrollera mappen och kör sedan åtgärden igen",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nyckelfilen hittades inte på den här enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritm är gemensam med servern. Dess SSH-programvara är för gammal eller för sträng. Uppdatera den eller aktivera moderna algoritmer.",
-    "EDIT_COPY_PROGRAM_REFUSED": "Det här programmet kan inte användas för en filtyp: det är ett skal, en tolk, en terminal eller en startare, ligger i appens egna mappar eller hittades inte. Välj ett annat program under Inställningar → Filer.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Det här programmet kan inte användas för en filtyp: det är ett skal, en tolk, en terminal, en schemaläggare eller en startare, ett skript som körs av en tolk eller inte en programfil, ligger i appens egna mappar eller nedladdningsmappen eller hittades inte. Välj ett annat program under Inställningar → Filer.",
     "EDIT_COPY_PROGRAM_TYPE": "Den här filtypen kan köras som program och öppnas därför inte med standardprogrammet. Välj ett program för den här filtypen under Inställningar → Filer."
   },
   "mcpServer": {

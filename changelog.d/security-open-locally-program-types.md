@@ -14,4 +14,6 @@
   as does any file extension with characters outside ASCII.
 - "Open locally" takes the application for a file type from the saved
   settings only.
-- More file types (for example terminal sessions, certificates and Office query files) only open locally with an application set for them, and a shell, interpreter, terminal, launcher, a program that hands the file on to the default application, a program that cannot be found or one in the app's own folders or the download folder, or a file that is not a plain program (a batch file or a script run by an interpreter, for example) can no longer be set as that application.
+- A shell, interpreter, terminal, scheduler, launcher, a script run by one of
+  these, or a program in the app's own folders or the download folder can no
+  longer be set as the application for a file type.

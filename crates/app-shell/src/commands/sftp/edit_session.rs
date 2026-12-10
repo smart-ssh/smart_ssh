@@ -356,11 +356,13 @@ pub async fn write_edit_copy_text(
 /// The webview names only the copy as an argument of this command; the
 /// program comes from the stored `fileTypeDefaultApps` setting. The webview
 /// can still change that setting (`set_ui_preference`), so the program is
-/// checked here too: a shell, script interpreter or launcher is refused.
-/// Any other program the user (or the webview) set for a type is started by
-/// its resolved path. The type is derived again from the name on disk: a type the desktop
-/// would run, install or follow never goes to the default application. The
-/// webview itself has no permission to open paths.
+/// checked here too (`accepted_program`): a shell, interpreter, terminal,
+/// scheduler, launcher, a script run by one of these, a program that cannot
+/// be found or one in the app's own folders or the download folder is
+/// refused. Any other program is started by its resolved path. The type is
+/// derived again from the name on disk: a type the desktop would run,
+/// install or follow never goes to the default application. The webview
+/// itself has no permission to open paths.
 #[tauri::command]
 pub async fn open_edit_copy(
     app: AppHandle,

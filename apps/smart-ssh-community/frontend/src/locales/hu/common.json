@@ -712,7 +712,7 @@
     "SSH_SFTP_TREE_CHANGED": "A mappa megváltozott a művelet közben (egy benne lévő mappát lecseréltek); a művelet ott leállt. Ellenőrizze a mappát, majd futtassa újra a műveletet",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat.",
-    "EDIT_COPY_PROGRAM_REFUSED": "Ez a program nem használható fájltípushoz: parancsértelmező, értelmező, terminál vagy indító, az alkalmazás saját mappáiban van, vagy nem található. Válasszon másik alkalmazást itt: Beállítások → Fájlok.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Ez a program nem használható fájltípushoz: parancsértelmező, értelmező, terminál, ütemező vagy indító, értelmező által futtatott szkript vagy nem programfájl, az alkalmazás saját mappáiban vagy a letöltési mappában van, vagy nem található. Válasszon másik alkalmazást itt: Beállítások → Fájlok.",
     "EDIT_COPY_PROGRAM_TYPE": "Ez a fájltípus programként futhat, ezért nem nyílik meg az alapértelmezett alkalmazással. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok."
   },
   "mcpServer": {
