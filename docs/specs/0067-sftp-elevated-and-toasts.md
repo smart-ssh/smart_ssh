@@ -58,6 +58,13 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
 - Die erhöhte Sitzung ist ein **zweiter, getrennter** Kanal neben dem
   normalen; der normale Browser bleibt unverändert. Für den lokalen
   Pseudo-Server (Spec 0032) gibt es keinen erhöhten Modus.
+- **Ohne Kommando-Ausführung keine erhöhten Rechte.** Der erhöhte Modus
+  startet `sudo` über Exec. Erlaubt der Server in dieser Sitzung kein Exec
+  (Spec 0057, §10), sind erhöhte Rechte für Dateien nicht verfügbar: Der
+  Dateibrowser zeigt keinen Schalter dafür, es erscheint keine Meldung und
+  kein Versuch wird gestartet. Dasselbe gilt, wenn der Schalter „Erhöhte
+  Rechte erlauben“ im Server-Profil aus ist oder das Profil nicht gelesen
+  werden kann.
 
 ### A2. Pfad von `sftp-server`
 
