@@ -964,46 +964,52 @@ fn spawn_server_channel_opens(handle: russh::server::Handle, channel: ChannelId,
     let mut parts = rest.split(' ');
     let kind = parts.next().unwrap_or("").to_string();
     let count: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
-    // Checked before spawning, so a typo fails at once instead of after the
-    // client's timeout.
-    const KINDS: [&str; 7] = [
-        "x11",
-        "agent",
-        "session",
-        "direct-tcpip",
-        "direct-streamlocal",
-        "forwarded-tcpip",
-        "forwarded-streamlocal",
-    ];
-    assert!(
-        KINDS.contains(&kind.as_str()),
-        "unknown server channel kind {kind:?}"
-    );
+    // Parsed before spawning, so a typo fails at once instead of after the
+    // client's timeout; the task then matches exhaustively.
+    enum Kind {
+        X11,
+        Agent,
+        Session,
+        DirectTcpip,
+        DirectStreamlocal,
+        ForwardedTcpip,
+        ForwardedStreamlocal,
+    }
+    let kind = match kind.as_str() {
+        "x11" => Kind::X11,
+        "agent" => Kind::Agent,
+        "session" => Kind::Session,
+        "direct-tcpip" => Kind::DirectTcpip,
+        "direct-streamlocal" => Kind::DirectStreamlocal,
+        "forwarded-tcpip" => Kind::ForwardedTcpip,
+        "forwarded-streamlocal" => Kind::ForwardedStreamlocal,
+        other => panic!("unknown server channel kind {other:?}"),
+    };
     tokio::spawn(async move {
         let mut refused = 0usize;
         for _ in 0..count {
-            let opened = match kind.as_str() {
-                "x11" => handle.channel_open_x11("127.0.0.1", 6000).await,
-                "agent" => handle.channel_open_agent().await,
-                "session" => handle.channel_open_session().await,
-                "direct-tcpip" => {
+            let opened = match kind {
+                Kind::X11 => handle.channel_open_x11("127.0.0.1", 6000).await,
+                Kind::Agent => handle.channel_open_agent().await,
+                Kind::Session => handle.channel_open_session().await,
+                Kind::DirectTcpip => {
                     handle
                         .channel_open_direct_tcpip("localhost", 8080, "127.0.0.1", 40000)
                         .await
                 }
-                "direct-streamlocal" => handle.channel_open_direct_streamlocal("/tmp/x.sock").await,
-                "forwarded-tcpip" => {
+                Kind::DirectStreamlocal => {
+                    handle.channel_open_direct_streamlocal("/tmp/x.sock").await
+                }
+                Kind::ForwardedTcpip => {
                     handle
                         .channel_open_forwarded_tcpip("localhost", 8080, "127.0.0.1", 40000)
                         .await
                 }
-                "forwarded-streamlocal" => {
+                Kind::ForwardedStreamlocal => {
                     handle
                         .channel_open_forwarded_streamlocal("/tmp/x.sock")
                         .await
                 }
-                // A typo in a test must fail loudly, not silently open another kind.
-                other => panic!("unknown server channel kind {other:?}"),
             };
             if matches!(
                 opened,
