@@ -616,10 +616,119 @@ mod unix {
     }
 }
 
+/// The Windows ACE rule is pure, so it is tested on every host.
+mod dacl_rule {
+    use crate::data_dir_trust::{broad_allow_ace_refuses, DaclRule};
+
+    const FILE_WRITE_DATA: u32 = 0x0002;
+    const FILE_APPEND_DATA: u32 = 0x0004;
+    const FILE_DELETE_CHILD: u32 = 0x0040;
+    const DELETE: u32 = 0x0001_0000;
+    const WRITE_DAC: u32 = 0x0004_0000;
+    const WRITE_OWNER: u32 = 0x0008_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const GENERIC_ALL: u32 = 0x1000_0000;
+    const READ_AND_EXECUTE: u32 = 0x0012_00A9;
+    const INHERIT_ONLY: u8 = 0x08;
+    const OBJECT_AND_CONTAINER_INHERIT: u8 = 0x03;
+
+    #[test]
+    fn test_leaf_rule_counts_every_write_right() {
+        for right in [
+            FILE_WRITE_DATA,
+            FILE_APPEND_DATA,
+            FILE_DELETE_CHILD,
+            DELETE,
+            WRITE_DAC,
+            WRITE_OWNER,
+            GENERIC_WRITE,
+            GENERIC_ALL,
+        ] {
+            assert!(
+                broad_allow_ace_refuses(DaclRule::Leaf, 0, right),
+                "{right:#x}"
+            );
+        }
+        assert!(!broad_allow_ace_refuses(
+            DaclRule::Leaf,
+            0,
+            READ_AND_EXECUTE
+        ));
+        // Unchanged: the leaf rule does not look at the inherit-only flag.
+        assert!(broad_allow_ace_refuses(
+            DaclRule::Leaf,
+            INHERIT_ONLY,
+            FILE_WRITE_DATA
+        ));
+    }
+
+    #[test]
+    fn test_ancestor_rule_refuses_rights_that_replace_or_take_over() {
+        for right in [
+            FILE_DELETE_CHILD,
+            DELETE,
+            WRITE_DAC,
+            WRITE_OWNER,
+            GENERIC_WRITE,
+            GENERIC_ALL,
+            // "Modify" and "full control" as stored on disk.
+            0x0013_01BF,
+            0x001F_01FF,
+        ] {
+            assert!(
+                broad_allow_ace_refuses(DaclRule::Ancestor, 0, right),
+                "{right:#x}"
+            );
+            assert!(broad_allow_ace_refuses(
+                DaclRule::Ancestor,
+                OBJECT_AND_CONTAINER_INHERIT,
+                right
+            ));
+        }
+    }
+
+    #[test]
+    fn test_ancestor_rule_allows_creating_entries_and_reading() {
+        // `C:\`: Users may create files and folders but not change existing ones.
+        assert!(!broad_allow_ace_refuses(
+            DaclRule::Ancestor,
+            0,
+            FILE_WRITE_DATA
+        ));
+        assert!(!broad_allow_ace_refuses(
+            DaclRule::Ancestor,
+            0,
+            FILE_APPEND_DATA
+        ));
+        assert!(!broad_allow_ace_refuses(
+            DaclRule::Ancestor,
+            0,
+            FILE_WRITE_DATA | FILE_APPEND_DATA | READ_AND_EXECUTE
+        ));
+        assert!(!broad_allow_ace_refuses(
+            DaclRule::Ancestor,
+            0,
+            READ_AND_EXECUTE
+        ));
+    }
+
+    #[test]
+    fn test_ancestor_rule_ignores_inherit_only_entries() {
+        // `C:\` carries `Authenticated Users (OI)(CI)(IO) Modify`: it applies to
+        // children only, whose own DACL is checked in turn.
+        assert!(!broad_allow_ace_refuses(
+            DaclRule::Ancestor,
+            INHERIT_ONLY | OBJECT_AND_CONTAINER_INHERIT,
+            0x0013_01BF
+        ));
+    }
+}
+
 #[cfg(windows)]
 mod windows {
     use crate::data_dir_trust::windows_dacl::{
-        allow_ace_sid_offset, owner_verdict, sid_fits_in_ace, BROAD_SID_KINDS,
+        allow_ace_sid_offset, check_trusted_ancestor, check_trusted_dir, owner_verdict,
+        sid_fits_in_ace, BROAD_SID_KINDS,
     };
     use crate::data_dir_trust::{check_data_dir, read_pointer_file};
     use crate::paths::resolve_with;
@@ -776,11 +885,193 @@ mod windows {
         eprintln!("skipped: {reason}");
     }
 
+    fn icacls(args: &[&str]) {
+        let status = std::process::Command::new("icacls")
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "icacls {args:?}");
+    }
+
+    /// BUILTIN\Users (S-1-5-32-545) gets `rights` on `dir` only.
+    fn grant_users(dir: &std::path::Path, rights: &str) {
+        icacls(&[
+            dir.to_str().unwrap(),
+            "/grant",
+            &format!("*S-1-5-32-545:{rights}"),
+        ]);
+    }
+
+    #[test]
+    fn test_parent_users_modify_refuses_data_dir_and_names_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = tmp.path().join("parent");
+        let dir = parent.join("data");
+        std::fs::create_dir_all(&dir).unwrap();
+        check_data_dir(&dir).expect("own chain");
+        grant_users(&parent, "(M)");
+        let err = check_data_dir(&dir).unwrap_err();
+        assert!(
+            err.contains(&format!(
+                "the parent directory {} of the data directory can be modified by other users",
+                parent.display()
+            )),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn test_parent_users_modify_refuses_pointer_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = tmp.path().join("parent");
+        std::fs::create_dir_all(&parent).unwrap();
+        let file = parent.join("pointer");
+        std::fs::write(&file, "C:\\data").unwrap();
+        assert!(read_pointer_file(&file).unwrap().is_some());
+        grant_users(&parent, "(M)");
+        let err = read_pointer_file(&file).unwrap_err();
+        assert!(
+            err.contains(&format!("the parent directory {}", parent.display())),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn test_parent_that_only_allows_creating_or_inherits_modify_is_accepted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = tmp.path().join("parent");
+        let dir = parent.join("data");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Protect the leaf first: the inheritable grant below would otherwise
+        // propagate to it, and the leaf rule refuses it there.
+        icacls(&[dir.to_str().unwrap(), "/inheritance:d"]);
+        // Like `C:\`: create folders on the folder itself, modify inherit-only.
+        grant_users(&parent, "(AD)");
+        grant_users(&parent, "(OI)(CI)(IO)(M)");
+        check_data_dir(&dir).expect("create-only and inherit-only entries are not modify rights");
+    }
+
+    #[test]
+    fn test_standard_locations_are_accepted() {
+        let program_files = std::env::var_os("ProgramFiles").expect("ProgramFiles");
+        check_data_dir(std::path::Path::new(&program_files)).expect("Program Files");
+        let profile = std::env::var_os("USERPROFILE").expect("USERPROFILE");
+        check_data_dir(std::path::Path::new(&profile)).expect("profile folder");
+    }
+
+    fn junction(link: &std::path::Path, target: &std::path::Path) {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .status()
+            .unwrap();
+        assert!(status.success(), "mklink /J");
+    }
+
+    #[test]
+    fn test_nested_junction_in_a_link_target_is_recorded_and_checked() {
+        let tmp = tempfile::tempdir().unwrap();
+        // outer -> real_outer, and real_outer\inner -> real_inner (a junction
+        // that only exists inside the target of the first one).
+        let real_outer = tmp.path().join("real_outer");
+        let real_inner = tmp.path().join("real_inner");
+        let nested_holder = tmp.path().join("nested_holder");
+        let dir = real_inner.join("data");
+        std::fs::create_dir_all(&real_outer).unwrap();
+        std::fs::create_dir_all(&nested_holder).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        junction(&nested_holder.join("inner"), &real_inner);
+        junction(&real_outer.join("inner"), &nested_holder.join("inner"));
+        let outer = tmp.path().join("outer");
+        junction(&outer, &real_outer);
+        let path = outer.join("inner").join("data");
+        let (resolved, _) = check_data_dir(&path).expect("trusted chain of junctions");
+        assert_eq!(
+            std::fs::canonicalize(&resolved).unwrap(),
+            std::fs::canonicalize(&dir).unwrap()
+        );
+        // The folder holding the nested junction is only reachable through the
+        // target of the outer one: it must be checked too.
+        grant_users(&nested_holder, "(M)");
+        let err = check_data_dir(&path).unwrap_err();
+        assert!(
+            err.contains(&format!("the parent directory {}", nested_holder.display())),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn test_reparse_point_in_the_resolved_chain_is_refused() {
+        // A junction swapped in after the walk must not be followed and judged
+        // instead of the folder.
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        std::fs::create_dir_all(&target).unwrap();
+        let link = tmp.path().join("link");
+        junction(&link, &target);
+        let err = check_trusted_dir(&link).unwrap_err();
+        assert!(err.contains("{what}") && err.contains("link"), "{err}");
+        let err = check_trusted_ancestor(&link).unwrap_err();
+        assert!(err.contains("{what}") && err.contains("link"), "{err}");
+    }
+
+    #[test]
+    fn test_junction_is_resolved_and_its_holder_is_checked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let holder = tmp.path().join("holder");
+        let target = tmp.path().join("target");
+        let dir = target.join("data");
+        std::fs::create_dir_all(&holder).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let link = holder.join("link");
+        junction(&link, &target);
+        let (resolved, _) = check_data_dir(&link.join("data")).expect("trusted junction");
+        assert_eq!(
+            std::fs::canonicalize(&resolved).unwrap(),
+            std::fs::canonicalize(&dir).unwrap()
+        );
+        assert!(!resolved.starts_with(&holder), "{}", resolved.display());
+        // Whoever can modify the folder holding the junction can repoint it.
+        grant_users(&holder, "(M)");
+        let err = check_data_dir(&link.join("data")).unwrap_err();
+        assert!(
+            err.contains(&format!("the parent directory {}", holder.display())),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn test_link_target_with_trailing_dot_or_space_is_refused() {
+        // Win32 normalisation would open `target` for `target.`, while the app
+        // would later use the verbatim path.
+        for suffix in [".", " "] {
+            let tmp = tempfile::tempdir().unwrap();
+            let target = tmp.path().join("target");
+            std::fs::create_dir_all(target.join("data")).unwrap();
+            let verbatim = format!(r"\\?\{}{suffix}", target.display());
+            let link = tmp.path().join("link");
+            if let Err(e) = std::os::windows::fs::symlink_dir(&verbatim, &link) {
+                // A runner without the symlink privilege cannot build the case.
+                eprintln!("skipped, cannot create the symlink: {e}");
+                return;
+            }
+            let err = check_data_dir(&link.join("data")).unwrap_err();
+            assert!(err.contains("ends in a space or a dot"), "{err}");
+        }
+    }
+
     #[test]
     fn test_unopenable_data_dir_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let err = check_data_dir(&tmp.path().join("missing")).unwrap_err();
-        assert!(err.contains("cannot open the data directory"), "{err}");
+        // Windows resolves the path first and refuses there; either way the
+        // directory is refused, never trusted.
+        assert!(
+            err.contains("cannot open the data directory")
+                || err.contains("cannot resolve the data directory"),
+            "{err}"
+        );
     }
 
     #[test]
