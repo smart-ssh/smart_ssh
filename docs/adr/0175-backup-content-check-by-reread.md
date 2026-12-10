@@ -21,6 +21,8 @@ The backup of a file the AI is about to overwrite is copied in chunks. If the fi
 - The attribute check runs after the re-read, so it also catches a change to a part the re-read has already passed. That change is detected only if it alters size or modification time (mode or owner alone only with a held handle, which also compares them on the handle). The spec states this.
 - A change after the last check and before the write is not detected; the spec states it.
 
+- `SftpSession::open_read` has a default body (`Ok(None)`, "no held handle"), like `read_link`. This relaxes the ADR 0078 guardrail of "no default bodies" for these two methods only: a default body cannot reach the inner channel, and the elevated-mode wrapper deliberately keeps the default for `open_read`, so callers there fall back to the checked per-path reads.
+
 ## Alternatives considered
 
 - Accept the limit and document it: small, but the AI could overwrite content that was never backed up without notice.

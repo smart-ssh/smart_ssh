@@ -266,6 +266,12 @@ pub enum TransferEnd {
 /// den inneren Kanal nicht, er kann nur andere — geprüfte — Trait-Methoden
 /// aufrufen), aber das Geländer wäre weg. Wer hier eine Methode ergänzt,
 /// deklariert sie also ohne Rumpf und trägt sie beim Wrapper nach.
+///
+/// Zwei Ausnahmen mit Default-Rumpf, beide bewusst: [`SftpSession::read_link`]
+/// (meldet „nicht unterstützt“) und [`SftpSession::open_read`] (`Ok(None)`,
+/// Issue #1790). Beide Rümpfe erreichen den inneren Kanal nicht; der Wrapper
+/// behält `open_read` bewusst auf dem Standard, sodass Aufrufer auf geprüfte
+/// Lesezugriffe per Pfad zurückfallen (ADR 0175).
 #[async_trait]
 pub trait SftpSession: Send {
     async fn list_dir(&mut self, path: &str) -> Result<Vec<RemoteEntry>, SshError>;
