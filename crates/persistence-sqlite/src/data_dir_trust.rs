@@ -370,9 +370,10 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
 /// would let another user plant an entry before the ACL is replaced. On Unix
 /// missing parents are created 0700 too, and only after the existing part of
 /// the chain passed the ancestor check; on Windows parents keep the inherited
-/// ACL. On Unix every call goes through one create step (no exists-then-create gap, so a
-/// leaf never gets the umask mode) and a new leaf that cannot be restricted is
-/// removed again. Existing
+/// ACL. On Unix every directory this call creates is created 0700 by
+/// `mkdir` itself (never with the umask mode, also when the leaf vanishes or
+/// appears while the chain is scanned), and a new leaf that cannot be
+/// restricted is removed again. Existing
 /// parents keep their mode or ACL; an existing leaf is left as it is (the caller
 /// checks it with `check_data_dir`). The error is the reason text for
 /// `DataDirError`.
@@ -443,6 +444,38 @@ fn create_owner_only_leaf(
 /// already existed.
 #[cfg(unix)]
 fn create_missing_dirs_owner_only(path: &Path) -> Result<Option<std::path::PathBuf>, String> {
+    create_missing_dirs_owner_only_with(path, &mut || {})
+}
+
+/// As `create_missing_dirs_owner_only`; `after_scan` runs after each scan of
+/// the chain and before anything is created or the leaf is checked (a seam for
+/// tests of the scan-to-create window). If every component was found but the
+/// leaf is gone when it is checked, the chain is scanned again (at most
+/// `SCAN_ATTEMPTS` times), so a leaf is only ever created by the exclusive
+/// 0700 `mkdir`. A leaf that appears after a scan that found it missing makes
+/// that `mkdir` fail with `AlreadyExists`: the call is refused, the leaf is
+/// not touched.
+#[cfg(unix)]
+fn create_missing_dirs_owner_only_with(
+    path: &Path,
+    after_scan: &mut dyn FnMut(),
+) -> Result<Option<std::path::PathBuf>, String> {
+    const SCAN_ATTEMPTS: usize = 3;
+    for _ in 0..SCAN_ATTEMPTS {
+        if let Some(result) = scan_and_create_owner_only(path, after_scan)? {
+            return Ok(result);
+        }
+    }
+    Err("cannot create it: the folder keeps changing while it is checked".to_owned())
+}
+
+/// One scan-and-create pass. `Ok(None)` means the leaf vanished after the scan
+/// found it: scan again.
+#[cfg(unix)]
+fn scan_and_create_owner_only(
+    path: &Path,
+    after_scan: &mut dyn FnMut(),
+) -> Result<Option<Option<std::path::PathBuf>>, String> {
     use std::os::unix::fs::DirBuilderExt;
     use std::path::PathBuf;
     let absolute = std::path::absolute(path).map_err(|e| format!("cannot create it: {e}"))?;
@@ -453,11 +486,17 @@ fn create_missing_dirs_owner_only(path: &Path) -> Result<Option<std::path::PathB
         .unwrap_or(0);
     let prefix: PathBuf = comps[..existing_len].iter().collect();
     let missing = &comps[existing_len..];
+    after_scan();
     if missing.is_empty() {
-        // Nothing to create; this only refuses an existing non-directory. The
-        // caller checks the existing leaf itself.
-        std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
-        return Ok(None);
+        // Nothing to create; only refuse an existing non-directory. The caller
+        // checks the existing leaf itself. A leaf that vanished since the scan
+        // is never created here (that would use the umask mode): rescan.
+        return match std::fs::metadata(path) {
+            Ok(m) if m.is_dir() => Ok(Some(None)),
+            Ok(_) => Err("cannot create it: it exists and is not a folder".to_owned()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("cannot create it: {e}")),
+        };
     }
     if missing
         .iter()
@@ -475,7 +514,7 @@ fn create_missing_dirs_owner_only(path: &Path) -> Result<Option<std::path::PathB
             .create(&dir)
             .map_err(|e| format!("cannot create it: {e}"))?;
     }
-    Ok(Some(dir))
+    Ok(Some(Some(dir)))
 }
 
 /// Windows: the owner must be the current user (or Administrators, SYSTEM,

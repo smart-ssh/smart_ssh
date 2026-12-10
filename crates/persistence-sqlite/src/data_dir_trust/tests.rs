@@ -214,14 +214,53 @@ mod unix {
                 let tmp = tempfile::tempdir().unwrap();
                 apply_umask();
                 let data = tmp.path().join("data");
-                // Every call goes through the single create step: a new leaf
-                // is 0700 from the start, an existing one is left alone.
+                // A new leaf is created 0700 by mkdir itself; an existing one
+                // is left alone.
                 assert!(create_data_dir(&data).unwrap());
                 assert_eq!(mode_of(&data), 0o700);
                 assert!(!create_data_dir(&data).unwrap());
                 assert_eq!(mode_of(&data), 0o700);
             },
         );
+    }
+
+    #[test]
+    fn test_leaf_vanishing_after_the_scan_is_never_created_with_the_umask_mode() {
+        with_umask(
+            0,
+            "data_dir_trust::tests::unix::test_leaf_vanishing_after_the_scan_is_never_created_with_the_umask_mode",
+            |apply_umask| {
+                let tmp = tempfile::tempdir().unwrap();
+                apply_umask();
+                let data = tmp.path().join("data");
+                std::fs::create_dir(&data).unwrap();
+                set_mode(&data, 0o755);
+                let mut first = true;
+                let created = create_missing_dirs_owner_only_with(&data, &mut || {
+                    if std::mem::take(&mut first) {
+                        std::fs::remove_dir(&data).unwrap();
+                    }
+                })
+                .unwrap();
+                // Rescanned: the leaf went through the exclusive 0700 mkdir.
+                assert!(created.is_some());
+                assert_eq!(mode_of(&data), 0o700);
+            },
+        );
+    }
+
+    #[test]
+    fn test_leaf_appearing_after_the_scan_is_refused_and_left_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let err = create_missing_dirs_owner_only_with(&data, &mut || {
+            std::fs::create_dir(&data).unwrap();
+            set_mode(&data, 0o755);
+        })
+        .unwrap_err();
+        assert!(err.contains("cannot create it"), "{err}");
+        assert!(data.is_dir());
+        assert_eq!(mode_of(&data), 0o755);
     }
 
     #[test]
