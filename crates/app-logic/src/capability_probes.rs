@@ -7,39 +7,10 @@
 //! (invariant 13). The general exec wrapper [`probe`] is private on purpose:
 //! other modules get fixed-purpose probes only.
 
-use std::time::Duration;
-
-use tokio::time::Instant;
+use crate::check_deadline::CheckDeadline;
 
 use ssh_manager_core::ssh::elevated::{parse_sftp_server_probe, sftp_server_probe_command};
 use ssh_manager_core::ssh::{CommandOutput, PtySize, SshError, SshTransport};
-
-/// Time limit of each probe; a server that never answers must not hang the
-/// connect.
-pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// Time all capability checks of one connect (or the SFTP re-open of a
-/// reconnect) may use together; a server that answers none of them ends the
-/// connect within it.
-pub(crate) const CHECKS_BUDGET: Duration = Duration::from_secs(25);
-
-/// One deadline over the capability checks of a connect: each check gets the
-/// time left, at most [`PROBE_TIMEOUT`]. A check that finds nothing left is
-/// skipped and counts as not answered.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct CheckDeadline(Instant);
-
-impl CheckDeadline {
-    pub(crate) fn start() -> Self {
-        Self(Instant::now() + CHECKS_BUDGET)
-    }
-
-    /// The limit for the next check; `None` once the deadline is used up.
-    pub(crate) fn limit(self) -> Option<Duration> {
-        let left = self.0.saturating_duration_since(Instant::now());
-        (!left.is_zero()).then(|| left.min(PROBE_TIMEOUT))
-    }
-}
 
 enum Probe {
     Ran(CommandOutput),
@@ -190,59 +161,6 @@ mod tests {
         assert!(!probes.exec);
         assert_eq!(transport.0, 1, "no second probe after a timeout");
         assert!(started.elapsed() <= Duration::from_secs(25));
-    }
-
-    /// Issue #1833: every request hangs; all checks together stay within the
-    /// deadline, and the shell check that was cut short does not say the
-    /// shell is unavailable.
-    #[tokio::test(start_paused = true)]
-    async fn test_nothing_answered_all_checks_end_within_one_deadline() {
-        struct Silent;
-        #[async_trait]
-        impl SshTransport for Silent {
-            async fn execute(&mut self, _: &str) -> Result<CommandOutput, SshError> {
-                std::future::pending().await
-            }
-            async fn open_shell(
-                &mut self,
-                _: PtySize,
-            ) -> Result<Box<dyn InteractiveShell>, SshError> {
-                std::future::pending().await
-            }
-            async fn open_sftp(
-                &mut self,
-            ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
-                std::future::pending().await
-            }
-            async fn disconnect(&mut self) -> Result<(), SshError> {
-                Ok(())
-            }
-        }
-        let started = tokio::time::Instant::now();
-        let deadline = CheckDeadline::start();
-        let mut transport = Silent;
-        // Another 10 s of time is spent before the checks: they get the rest.
-        tokio::time::sleep(Duration::from_secs(8)).await;
-        assert!(!run_exec_probes(&mut transport, false, deadline).await.exec);
-        let sftp = crate::sftp_open::open_sftp(
-            &mut transport,
-            crate::sftp_open::Fallback::OverExec,
-            deadline,
-        )
-        .await;
-        assert!(matches!(sftp, Err(SshError::Timeout)));
-        assert!(shell_possible(&mut transport, deadline).await);
-        assert_eq!(started.elapsed(), CHECKS_BUDGET);
-        // Used up: nothing is started any more.
-        assert!(deadline.limit().is_none());
-        let again = crate::sftp_open::open_sftp(
-            &mut transport,
-            crate::sftp_open::Fallback::SubsystemOnly,
-            deadline,
-        )
-        .await;
-        assert!(matches!(again, Err(SshError::Timeout)));
-        assert_eq!(started.elapsed(), CHECKS_BUDGET);
     }
 
     /// `uname -a` with empty stdout turns exec off only on exit 0; a probe

@@ -198,7 +198,7 @@ pub async fn build_session(
     // nothing but the SFTP subsystem: no exec probe, no exec fallback and no
     // shell check.
     let file_transfer_only = server.file_transfer_only;
-    let deadline = capability_probes::CheckDeadline::start();
+    let deadline = crate::check_deadline::CheckDeadline::start();
     let exec_probes = if file_transfer_only {
         capability_probes::ExecProbes::none()
     } else {

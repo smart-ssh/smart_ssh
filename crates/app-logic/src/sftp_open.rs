@@ -10,7 +10,8 @@
 
 use ssh_manager_core::ssh::{SftpSession, SshError, SshTransport};
 
-use crate::capability_probes::{sftp_server_path, CheckDeadline};
+use crate::capability_probes::sftp_server_path;
+use crate::check_deadline::CheckDeadline;
 
 /// Whether a refused SFTP subsystem may fall back to an exec channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,5 +72,62 @@ async fn open_unbounded(
             tracing::debug!(error = %err, "sftp over exec failed");
             Err(subsystem_error)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use async_trait::async_trait;
+    use ssh_manager_core::ssh::{CommandOutput, InteractiveShell, PtySize};
+
+    use super::*;
+
+    /// Issue #1833: every request hangs; all checks together stay within the
+    /// deadline, and the shell check that was cut short does not say the
+    /// shell is unavailable.
+    #[tokio::test(start_paused = true)]
+    async fn test_nothing_answered_all_checks_end_within_one_deadline() {
+        struct Silent;
+        #[async_trait]
+        impl SshTransport for Silent {
+            async fn execute(&mut self, _: &str) -> Result<CommandOutput, SshError> {
+                std::future::pending().await
+            }
+            async fn open_shell(
+                &mut self,
+                _: PtySize,
+            ) -> Result<Box<dyn InteractiveShell>, SshError> {
+                std::future::pending().await
+            }
+            async fn open_sftp(
+                &mut self,
+            ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+                std::future::pending().await
+            }
+            async fn disconnect(&mut self) -> Result<(), SshError> {
+                Ok(())
+            }
+        }
+        let started = tokio::time::Instant::now();
+        let deadline = CheckDeadline::start();
+        let mut transport = Silent;
+        // Another 10 s of time is spent before the checks: they get the rest.
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        assert!(
+            !crate::capability_probes::run_exec_probes(&mut transport, false, deadline)
+                .await
+                .exec
+        );
+        let sftp = open_sftp(&mut transport, Fallback::OverExec, deadline).await;
+        assert!(matches!(sftp, Err(SshError::Timeout)));
+        assert!(crate::capability_probes::shell_possible(&mut transport, deadline).await);
+        assert_eq!(started.elapsed(), crate::check_deadline::CHECKS_BUDGET);
+        // Used up: nothing is started any more.
+        assert!(deadline.limit().is_none());
+        let again = open_sftp(&mut transport, Fallback::SubsystemOnly, deadline).await;
+        assert!(matches!(again, Err(SshError::Timeout)));
+        assert_eq!(started.elapsed(), crate::check_deadline::CHECKS_BUDGET);
     }
 }

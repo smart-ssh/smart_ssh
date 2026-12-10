@@ -194,7 +194,7 @@ impl super::Session {
         let opened = crate::sftp_open::open_sftp(
             &mut *transport,
             fallback,
-            crate::capability_probes::CheckDeadline::start(),
+            crate::check_deadline::CheckDeadline::start(),
         )
         .await;
         match opened {
