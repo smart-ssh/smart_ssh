@@ -8,7 +8,9 @@ mod import;
 mod key;
 mod snapshot;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
+#[cfg(test)]
+mod tests_security_settings;
 mod validate;
 
 pub use changes::{
@@ -21,7 +23,9 @@ pub use import::{
     ImportPreview, ImportStart, ImportSummary, NoSessions, OpenSessions, PendingImport,
 };
 pub use key::{BackupKey, BackupKeyStatus};
-pub use snapshot::{HostKeyRow, Snapshot, SnapshotCounts, SnapshotToken, KNOWN_SECTIONS};
+pub use snapshot::{
+    HostKeyRow, SecuritySettingEntry, Snapshot, SnapshotCounts, SnapshotToken, KNOWN_SECTIONS,
+};
 
 use ssh_manager_core::backup::BackupError as FormatError;
 

@@ -1549,8 +1549,8 @@
   "backup": {
     "title": "Cadangan terenkripsi",
     "intro": "Menyimpan semua data Smart SSH Anda dalam satu file terenkripsi dan memulihkannya nanti, misalnya di komputer baru.",
-    "included": "Termasuk: server, folder, tag, aturan filter, catatan server, penyedia AI, kredensial tersimpan (terenkripsi), dan kunci host tepercaya.",
-    "excluded": "Tidak termasuk: riwayat obrolan, catatan penggunaan, pengaturan perangkat, dan file kunci di disk.",
+    "included": "Termasuk: server, folder, tag, aturan filter, catatan server, penyedia AI, kredensial tersimpan (terenkripsi), kunci host tepercaya, dan pengaturan keamanan.",
+    "excluded": "Tidak termasuk: riwayat obrolan, catatan penggunaan, pengaturan perangkat lainnya, token MCP, dan file kunci di disk.",
     "restoreInfo": "Pemulihan mengganti semua data di perangkat ini. Data Anda saat ini disimpan dulu, dan server Anda dipindahkan ke folder bertanggal.",
     "export": "Ekspor cadangan…",
     "restore": "Pulihkan dari cadangan…",

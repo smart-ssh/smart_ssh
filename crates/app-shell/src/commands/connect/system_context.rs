@@ -16,7 +16,7 @@ pub(crate) async fn build_session_system_context<R: tauri::Runtime>(
     policy_store: &persistence_sqlite::SqlitePolicyStore,
 ) -> (app_logic::compaction::SystemContextParts, bool) {
     let local_notes = if app_logic::dto::is_local(*server_id) {
-        crate::local_server::synthetic_server(app).notes
+        crate::local_server::load_notes(app)
     } else {
         String::new()
     };

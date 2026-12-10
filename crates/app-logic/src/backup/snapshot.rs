@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use ssh_manager_core::backup::Section;
 
 use super::BackupOpError;
-use crate::host_key_store::FileHostKeyStore;
+use crate::host_key_store::DatabaseHostKeyStore;
 
 /// Section types of format version 1 (F10); all are required and version 1.
 const SECTION_SERVERS: u16 = 1;
@@ -20,6 +20,8 @@ const SECTION_NOTES: u16 = 5;
 const SECTION_AI_PROVIDERS: u16 = 6;
 const SECTION_SECRETS: u16 = 7;
 const SECTION_HOST_KEYS: u16 = 8;
+/// Optional (F7): older backups do not have it and an older program may skip it.
+const SECTION_SECURITY_SETTINGS: u16 = 9;
 const SECTION_VERSION: u16 = 1;
 
 /// The section types this program understands (for `open`).
@@ -32,6 +34,7 @@ pub const KNOWN_SECTIONS: &[u16] = &[
     SECTION_AI_PROVIDERS,
     SECTION_SECRETS,
     SECTION_HOST_KEYS,
+    SECTION_SECURITY_SETTINGS,
 ];
 
 /// A trusted host key. The key blob is base64 (JSON has no byte strings).
@@ -41,6 +44,14 @@ pub struct HostKeyRow {
     pub host: String,
     pub port: u16,
     pub raw_key: String,
+}
+
+/// One security setting (Spec 0101, A12.1). The MCP token is never part of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecuritySettingEntry {
+    pub key: String,
+    pub value: serde_json::Value,
 }
 
 /// Row counts only; safe to log.
@@ -69,6 +80,10 @@ pub struct Snapshot {
     pub ai_providers: Vec<AiProviderRow>,
     pub secrets: Vec<SecretRow>,
     pub host_keys: Vec<HostKeyRow>,
+    /// `None` when the section is absent: an older backup, an export while the
+    /// move is pending, or an export with an invalid stored value. An import
+    /// leaves the local security settings alone.
+    pub security_settings: Option<Vec<SecuritySettingEntry>>,
 }
 
 /// Opaque digest of a [`Snapshot`]'s content (SHA-256 over a canonical,
@@ -134,6 +149,12 @@ impl Snapshot {
             d.finalize().to_vec()
         });
         section(&mut h, "host_keys", &self.host_keys, json);
+        section(
+            &mut h,
+            "security_settings",
+            self.security_settings.as_deref().unwrap_or(&[]),
+            json,
+        );
         SnapshotToken(h.finalize().into())
     }
 
@@ -142,7 +163,7 @@ impl Snapshot {
     /// part of this single call and nothing else happens in between.
     pub async fn read(
         store: &SqliteBackupStore,
-        host_keys: &FileHostKeyStore,
+        host_keys: &DatabaseHostKeyStore,
     ) -> Result<Snapshot, BackupOpError> {
         let b64 = base64::engine::general_purpose::STANDARD;
         let host_keys: Vec<HostKeyRow> = host_keys
@@ -155,12 +176,42 @@ impl Snapshot {
             })
             .collect();
         let db = store.read_snapshot().await?;
-        Ok(Snapshot::from_parts(db, host_keys))
+        Snapshot::from_parts(db, host_keys)
     }
 
-    pub fn from_parts(db: DatabaseSnapshot, host_keys: Vec<HostKeyRow>) -> Snapshot {
+    pub fn from_parts(
+        db: DatabaseSnapshot,
+        host_keys: Vec<HostKeyRow>,
+    ) -> Result<Snapshot, BackupOpError> {
         let mut db = db;
-        Snapshot {
+        let security_settings = match db.security_settings.take() {
+            None => None,
+            Some(rows) => {
+                let mut entries = Vec::with_capacity(rows.len());
+                let mut all_valid = true;
+                for r in rows {
+                    // A stored value that is not JSON is damage, not "no setting".
+                    let value = serde_json::from_str(&r.value)
+                        .map_err(|_| BackupOpError::Invalid("a security setting is damaged"))?;
+                    all_valid &= crate::security_settings::is_valid_setting(&r.key, &value);
+                    entries.push(SecuritySettingEntry { key: r.key, value });
+                }
+                if all_valid {
+                    Some(entries)
+                } else {
+                    // The import refuses a value of the wrong shape and replaces
+                    // the section wholesale. Leaving out just that entry would
+                    // delete a value that may still apply locally (e.g. tags), so
+                    // the whole section stays out and the importing device keeps
+                    // its own settings.
+                    tracing::warn!(
+                        "a stored security setting has an invalid shape; the security settings are left out of the backup"
+                    );
+                    None
+                }
+            }
+        };
+        Ok(Snapshot {
             servers: std::mem::take(&mut db.servers),
             groups: std::mem::take(&mut db.groups),
             tags: std::mem::take(&mut db.tags),
@@ -169,7 +220,8 @@ impl Snapshot {
             ai_providers: std::mem::take(&mut db.ai_providers),
             secrets: std::mem::take(&mut db.secrets),
             host_keys,
-        }
+            security_settings,
+        })
     }
 
     pub fn counts(&self) -> SnapshotCounts {
@@ -195,7 +247,7 @@ impl Snapshot {
             })?;
             Ok(Section::new(kind, SECTION_VERSION, true, payload))
         }
-        Ok(vec![
+        let mut sections = vec![
             section(SECTION_SERVERS, &self.servers)?,
             section(SECTION_GROUPS, &self.groups)?,
             section(SECTION_TAGS, &self.tags)?,
@@ -204,7 +256,13 @@ impl Snapshot {
             section(SECTION_AI_PROVIDERS, &self.ai_providers)?,
             section(SECTION_SECRETS, &self.secrets)?,
             section(SECTION_HOST_KEYS, &self.host_keys)?,
-        ])
+        ];
+        if let Some(settings) = &self.security_settings {
+            let mut s = section(SECTION_SECURITY_SETTINGS, settings)?;
+            s.required = false;
+            sections.push(s);
+        }
+        Ok(sections)
     }
 
     /// Strict inverse of [`Self::to_sections`]: every section exactly once,
@@ -222,6 +280,11 @@ impl Snapshot {
             }
             serde_json::from_slice(&section.payload).map_err(|_| bad())
         }
+        let security_settings = if sections.iter().any(|s| s.kind == SECTION_SECURITY_SETTINGS) {
+            Some(parse(sections, SECTION_SECURITY_SETTINGS)?)
+        } else {
+            None
+        };
         Ok(Snapshot {
             servers: parse(sections, SECTION_SERVERS)?,
             groups: parse(sections, SECTION_GROUPS)?,
@@ -231,6 +294,7 @@ impl Snapshot {
             ai_providers: parse(sections, SECTION_AI_PROVIDERS)?,
             secrets: parse(sections, SECTION_SECRETS)?,
             host_keys: parse(sections, SECTION_HOST_KEYS)?,
+            security_settings,
         })
     }
 }

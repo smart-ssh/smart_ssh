@@ -1549,8 +1549,8 @@
   "backup": {
     "title": "Sao lưu mã hóa",
     "intro": "Lưu toàn bộ dữ liệu Smart SSH của bạn vào một tệp mã hóa và khôi phục sau, ví dụ trên máy tính mới.",
-    "included": "Bao gồm: máy chủ, thư mục, thẻ, quy tắc bộ lọc, ghi chú máy chủ, nhà cung cấp AI, thông tin xác thực đã lưu (mã hóa) và khóa máy chủ tin cậy.",
-    "excluded": "Không bao gồm: lịch sử trò chuyện, bản ghi sử dụng, cài đặt thiết bị và tệp khóa trên đĩa.",
+    "included": "Bao gồm: máy chủ, thư mục, thẻ, quy tắc bộ lọc, ghi chú máy chủ, nhà cung cấp AI, thông tin xác thực đã lưu (mã hóa), khóa máy chủ tin cậy và cài đặt bảo mật.",
+    "excluded": "Không bao gồm: lịch sử trò chuyện, bản ghi sử dụng, các cài đặt thiết bị khác, token MCP và tệp khóa trên đĩa.",
     "restoreInfo": "Khôi phục sẽ thay thế toàn bộ dữ liệu trên thiết bị này. Dữ liệu hiện tại được lưu trước, và máy chủ của bạn chuyển vào thư mục có ngày.",
     "export": "Xuất bản sao lưu…",
     "restore": "Khôi phục từ bản sao lưu…",

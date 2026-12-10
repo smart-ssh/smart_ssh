@@ -44,7 +44,8 @@ pub(crate) fn session_spawner<R: tauri::Runtime>(
 /// cannot block exit: (1) stop background services, (2) cancel and await the
 /// session scopes, (3) emit `SessionEnded { AppExit }` for the started
 /// sessions, (4) shut down the app scope, which holds the activity worker and
-/// gets its own budget to drain the queue.
+/// gets its own budget to drain the queue, (5) close the database pool so the
+/// WAL is checkpointed.
 pub(crate) fn shutdown_at_exit(app: &tauri::AppHandle) {
     use tauri::Manager;
     if let Some(host) = app.try_state::<crate::ServiceHost>() {
@@ -61,6 +62,17 @@ pub(crate) fn shutdown_at_exit(app: &tauri::AppHandle) {
         );
     } else if let Some(tasks) = app.try_state::<Arc<TaskSupervisor>>() {
         tauri::async_runtime::block_on(tasks.shutdown(Duration::from_secs(3)));
+    }
+    // Last: closing the shared pool checkpoints the WAL, so no change (a move
+    // marker, a trusted host key) is left only in the `-wal` (Spec 0101, A12.1).
+    if let Some(handle) = app.try_state::<crate::security_settings::SecurityStoreHandle>() {
+        let closed = tauri::async_runtime::block_on(tokio::time::timeout(
+            Duration::from_secs(3),
+            handle.0.close(),
+        ));
+        if closed.is_err() {
+            tracing::warn!("closing the database pool at exit timed out");
+        }
     }
 }
 
