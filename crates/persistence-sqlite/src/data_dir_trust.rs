@@ -370,16 +370,20 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
 /// would let another user plant an entry before the ACL is replaced. On Unix
 /// missing parents are created 0700 too, and only after the existing part of
 /// the chain passed the ancestor check; on Windows parents keep the inherited
-/// ACL. Existing parents keep their mode or ACL; an existing leaf is left as it is (the caller
+/// ACL. On Unix every directory this call creates is created 0700 by
+/// `mkdir` itself (never with the umask mode, also when the leaf vanishes or
+/// appears while the chain is scanned), and a new leaf that cannot be
+/// restricted is removed again. Existing
+/// parents keep their mode or ACL; an existing leaf is left as it is (the caller
 /// checks it with `check_data_dir`). The error is the reason text for
 /// `DataDirError`.
 pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
-    if path.exists() {
-        std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
-        return Ok(false);
-    }
     #[cfg(windows)]
     {
+        if path.exists() {
+            std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
+            return Ok(false);
+        }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("cannot create it: {e}"))?;
         }
@@ -389,13 +393,17 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
     }
     #[cfg(unix)]
     {
-        create_missing_dirs_owner_only(path)?;
-        ssh_manager_core::fs_hardening::try_harden_permissions(path, 0o700, "data directory")
-            .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))?;
-        Ok(true)
+        create_owner_only_leaf(path, |leaf| {
+            ssh_manager_core::fs_hardening::try_harden_permissions(leaf, 0o700, "data directory")
+                .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))
+        })
     }
     #[cfg(not(any(unix, windows)))]
     {
+        if path.exists() {
+            std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
+            return Ok(false);
+        }
         std::fs::create_dir_all(path).map_err(|e| format!("cannot create it: {e}"))?;
         ssh_manager_core::fs_hardening::try_harden_permissions(path, 0o700, "data directory")
             .map_err(|e| format!("cannot restrict it to your account: {:?}", e.error_kind))?;
@@ -403,14 +411,85 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
     }
 }
 
+/// Unix: creates the missing components of `path`, then runs `restrict` on the
+/// leaf this call created. The leaf is created 0700 already; if `restrict`
+/// fails it is removed again (best effort, `remove_dir` only succeeds on an
+/// empty directory) so a failed start does not leave a directory behind that
+/// was not verified as owner-only. Created parents stay, they are 0700
+/// already. A leaf that already existed (or appeared before the scan) was not
+/// created by this call: it is neither restricted nor removed and the result
+/// is `Ok(false)`. `Ok(true)` means the leaf was new.
+#[cfg(unix)]
+fn create_owner_only_leaf(
+    path: &Path,
+    restrict: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<bool, String> {
+    let Some(leaf) = create_missing_dirs_owner_only(path)? else {
+        return Ok(false);
+    };
+    if let Err(e) = restrict(&leaf) {
+        let _ = std::fs::remove_dir(&leaf);
+        return Err(e);
+    }
+    Ok(true)
+}
+
 /// Unix: creates the missing components of `path` (parents and leaf), each
 /// with mode 0700 so the process umask cannot make them group- or
 /// world-writable. The existing part of the chain (the deepest existing
 /// ancestor, itself included, plus its own ancestors) is checked like
 /// `check_ancestors` does **before** the first component is created; if it is
-/// refused nothing is created. Existing directories keep their mode.
+/// refused nothing is created. Existing directories keep their mode. Returns the
+/// resolved path of the leaf if this call created it, `None` if every component
+/// already existed.
 #[cfg(unix)]
-fn create_missing_dirs_owner_only(path: &Path) -> Result<(), String> {
+fn create_missing_dirs_owner_only(path: &Path) -> Result<Option<std::path::PathBuf>, String> {
+    create_missing_dirs_owner_only_with(path, &mut || {})
+}
+
+/// As `create_missing_dirs_owner_only`; `after_scan` runs after each scan of
+/// the chain and before anything is created or the leaf is checked (a seam for
+/// tests of the scan-to-create window). If every component was found but the
+/// leaf is gone when it is checked, the chain is scanned again (at most
+/// `SCAN_ATTEMPTS` times), so a leaf is only ever created by the exclusive
+/// 0700 `mkdir`. A leaf that appears after a scan that found it missing makes
+/// that `mkdir` fail with `AlreadyExists`: the call is refused, the leaf is
+/// not touched. The same holds for a parent that appears after the scan.
+/// A leaf that is a link to a missing target is refused at once (nothing is
+/// created, no rescan).
+#[cfg(unix)]
+fn create_missing_dirs_owner_only_with(
+    path: &Path,
+    after_scan: &mut dyn FnMut(),
+) -> Result<Option<std::path::PathBuf>, String> {
+    const SCAN_ATTEMPTS: usize = 3;
+    for _ in 0..SCAN_ATTEMPTS {
+        match scan_and_create_owner_only(path, after_scan)? {
+            ScanOutcome::Created(leaf) => return Ok(Some(leaf)),
+            ScanOutcome::Existed => return Ok(None),
+            ScanOutcome::Vanished => {}
+        }
+    }
+    Err("cannot create it: the folder keeps changing while it is checked".to_owned())
+}
+
+/// Result of one scan-and-create pass.
+#[cfg(unix)]
+enum ScanOutcome {
+    /// The pass created the leaf; its resolved path.
+    Created(std::path::PathBuf),
+    /// Every component already existed.
+    Existed,
+    /// The leaf vanished after the scan found it: scan again.
+    Vanished,
+}
+
+/// One scan-and-create pass.
+#[cfg(unix)]
+fn scan_and_create_owner_only(
+    path: &Path,
+    after_scan: &mut dyn FnMut(),
+) -> Result<ScanOutcome, String> {
     use std::os::unix::fs::DirBuilderExt;
     use std::path::PathBuf;
     let absolute = std::path::absolute(path).map_err(|e| format!("cannot create it: {e}"))?;
@@ -421,6 +500,31 @@ fn create_missing_dirs_owner_only(path: &Path) -> Result<(), String> {
         .unwrap_or(0);
     let prefix: PathBuf = comps[..existing_len].iter().collect();
     let missing = &comps[existing_len..];
+    after_scan();
+    if missing.is_empty() {
+        // Nothing to create; only refuse an existing non-directory. The caller
+        // checks the existing leaf itself. A leaf that vanished since the scan
+        // is never created here (that would use the umask mode): rescan.
+        // Use the leaf rebuilt from the scanned components, not the raw input:
+        // both calls must look at the very path the scan found.
+        let leaf: PathBuf = comps.iter().collect();
+        return match std::fs::metadata(&leaf) {
+            Ok(m) if m.is_dir() => Ok(ScanOutcome::Existed),
+            Ok(_) => Err("cannot create it: it exists and is not a folder".to_owned()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Gone entirely: rescan. A link whose target is missing is
+                // still there and nothing will change: refuse, create nothing.
+                match std::fs::symlink_metadata(&leaf) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ScanOutcome::Vanished),
+                    Ok(_) => Err(
+                        "cannot create it: it is a link to a folder that does not exist".to_owned(),
+                    ),
+                    Err(e) => Err(format!("cannot create it: {e}")),
+                }
+            }
+            Err(e) => Err(format!("cannot create it: {e}")),
+        };
+    }
     if missing
         .iter()
         .any(|c| !matches!(c, std::path::Component::Normal(_)))
@@ -437,7 +541,7 @@ fn create_missing_dirs_owner_only(path: &Path) -> Result<(), String> {
             .create(&dir)
             .map_err(|e| format!("cannot create it: {e}"))?;
     }
-    Ok(())
+    Ok(ScanOutcome::Created(dir))
 }
 
 /// Windows: the owner must be the current user (or Administrators, SYSTEM,
