@@ -14,7 +14,8 @@ use ssh_manager_core::ssh::{CommandOutput, PtySize, SshError, SshTransport};
 
 enum Probe {
     Ran(CommandOutput),
-    /// The server refused the exec request, or did not answer in time.
+    /// The server refused the exec request, or did not answer in time; also
+    /// when the deadline had no time left (no request is sent then).
     NoExec,
     /// Another failure: says nothing about whether exec works.
     Failed(SshError),
@@ -161,6 +162,18 @@ mod tests {
         assert!(!probes.exec);
         assert_eq!(transport.0, 1, "no second probe after a timeout");
         assert!(started.elapsed() <= Duration::from_secs(25));
+    }
+
+    /// A used-up deadline sends nothing: exec off, root unknown.
+    #[tokio::test(start_paused = true)]
+    async fn test_used_up_deadline_skips_the_probes() {
+        let deadline = CheckDeadline::start();
+        tokio::time::advance(crate::check_deadline::CHECKS_BUDGET).await;
+        let mut transport = Hanging(0);
+        let probes = run_exec_probes(&mut transport, false, deadline).await;
+        assert!(!probes.exec);
+        assert!(probes.is_root.is_none());
+        assert_eq!(transport.0, 0, "no execute call");
     }
 
     /// `uname -a` with empty stdout turns exec off only on exit 0; a probe

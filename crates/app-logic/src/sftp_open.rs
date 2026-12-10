@@ -113,7 +113,7 @@ mod tests {
         let started = tokio::time::Instant::now();
         let deadline = CheckDeadline::start();
         let mut transport = Silent;
-        // Another 10 s of time is spent before the checks: they get the rest.
+        // Another 8 s of time is spent before the checks: they get the rest.
         tokio::time::sleep(Duration::from_secs(8)).await;
         assert!(
             !crate::capability_probes::run_exec_probes(&mut transport, false, deadline)
