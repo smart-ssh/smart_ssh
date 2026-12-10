@@ -188,6 +188,7 @@ impl SftpSession for MismatchSftp {
                 owner: None,
                 group: None,
                 is_symlink: false,
+                is_regular_file: Some(true),
             }),
             StatResult::Fails => Err(SshError::ChannelError("stat nicht möglich".to_string())),
         }
@@ -216,6 +217,13 @@ impl SftpSession for MismatchSftp {
         unreachable!()
     }
 
+    async fn create_file_exclusive_writer(
+        &mut self,
+        _: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
+        unreachable!()
+    }
     async fn remove_dir(&mut self, _path: &str) -> Result<(), SshError> {
         unreachable!("diese Tests löschen kein Verzeichnis")
     }

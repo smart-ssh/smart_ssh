@@ -169,4 +169,11 @@
 | 0163 | License change Apache-2.0 → GPL-3.0-only | Accepted | [0163-license-change-gpl-3-0-only.md](0163-license-change-gpl-3-0-only.md) |
 | 0164 | ONNX Runtime license texts are committed, not taken from a crate | Accepted | [0164-onnx-runtime-license-texts-committed.md](0164-onnx-runtime-license-texts-committed.md) |
 | 0165 | Filter: commands that another program runs | Accepted | [0165-filter-commands-run-by-other-programs.md](0165-filter-commands-run-by-other-programs.md) |
+| 0166 | AI provider kinds contributed by the embedding application | Accepted | [0166-ai-provider-kinds-from-the-embedding-app.md](0166-ai-provider-kinds-from-the-embedding-app.md) |
 | 0168 | The real-app upgrade path starts on an already converted database | Accepted | [0168-real-app-upgrade-path-seeded-converted.md](0168-real-app-upgrade-path-seeded-converted.md) |
+| 0169 | Data directory trust check: deliberate decisions | Accepted | [0169-data-directory-trust-check-decisions.md](0169-data-directory-trust-check-decisions.md) |
+| 0170 | Parent chain check for the data directory override | Accepted | [0170-data-dir-parent-chain-check.md](0170-data-dir-parent-chain-check.md) |
+| 0171 | Provider notices and confirmations: storage, ids and side calls | Accepted | [0171-provider-notices-and-confirmations-decisions.md](0171-provider-notices-and-confirmations-decisions.md) |
+| 0172 | Session capability probes: deliberate decisions | Accepted | [0172-session-capability-probes-decisions.md](0172-session-capability-probes-decisions.md) |
+| 0173 | Early output before a channel request reply: bounded, shell and exec only | Accepted | [0173-bounded-early-output-before-channel-reply.md](0173-bounded-early-output-before-channel-reply.md) |
+| 0174 | Security settings and host keys in the database: cache, write order, backup | Accepted | [0174-security-data-in-database-decisions.md](0174-security-data-in-database-decisions.md) |

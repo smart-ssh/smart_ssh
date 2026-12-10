@@ -39,6 +39,19 @@ there checks that every exemption in `.cargo/audit.toml` still matches a
 current finding (Spec 0090, A4) — a stale exemption (e.g. for a withdrawn
 advisory) fails the job too.
 
+**What CI runs where (issue #1642).** A pull request against `develop` runs
+the Ubuntu `test` job, the two Playwright shards, `Dependency Audit`, the
+Android jobs and (path-dependent) the real-app job. The Windows and macOS
+`test` jobs run there only when `Cargo.lock`, the root `Cargo.toml`,
+`rust-toolchain.toml`, `.cargo/**`, a `build` script, the community workflow or
+`.github/actions/**` changed; otherwise they run on every push to `develop`,
+`main`, `release/**` and `hotfix/**`, on the nightly schedule, on
+`workflow_dispatch` and on pull requests against `release/**`. So a
+platform-specific failure may first show up in the push run on `develop` or in
+the nightly run. A documentation-only pull request against `develop` (`*.md`, `docs/**`, issue
+templates) skips all test, audit and build jobs. The decision is made by
+`scripts/ci-scope.mjs`.
+
 ```bash
 scripts/gate.sh                  # all stages, in order
 scripts/gate.sh rust             # fmt --check, clippy, test, build
@@ -74,9 +87,9 @@ screen or command needs a handler in `e2e/harness/fakeBackend.ts` or a
 per-test override. Layout checks (inside the viewport, not covered, reachable
 by Tab, only the content scrolls) live in `e2e/support/layout.ts`; known axe
 findings are listed with a reason in `e2e/support/axe.ts`. CI runs the
-suite in the separate `browser-tests` job (`ubuntu-24.04` only, pinned for Playwright's WebKit); on
-failure it uploads traces and the HTML report as the `playwright-traces`
-artifact.
+suite in the separate `browser-tests` job (`ubuntu-24.04` only, pinned for Playwright's WebKit, two shards); on
+failure each shard uploads traces and the HTML report as the
+`playwright-traces-<shard>` artifact.
 
 ```bash
 cd apps/smart-ssh-community/frontend
@@ -89,7 +102,7 @@ npm run test:e2e:ui   # Playwright UI mode, for local debugging
 `#[tauri::command]` is not in `generate_handler!`, a `generate_handler!`
 entry has no definition, a non-test frontend file `invoke`s an
 unregistered name, or a name in the startup gate's allow list is not
-registered (issue #101). Then `npm run check-events` (`scripts/check-event-names.mjs`, issue #918) fails when the event name constants in `crates/app-logic/src/event_names.rs` and `src/api/eventNames.ts` drift apart or a `listen(`/`once(` call uses a string literal. Then it runs `npm run check-a11y-rules`
+registered (issue #101). Then `npm run check-events` (`scripts/check-event-names.mjs`, issue #918) fails when the event name constants in `crates/app-logic/src/event_names.rs` and `src/api/eventNames.ts` drift apart or a `listen(`/`once(` call uses a string literal. Then `npm run check-error-codes` (`scripts/check-error-codes.mjs`, issue #1772) fails when an error code in a Rust `CODES` list (or in the `CommandError::with_code` uniqueness test in `crates/app-logic/src/error.rs`, or passed as the code of a non-test `with_code(…)` / `.or_code(…)` call) is missing in `KNOWN_ERROR_CODES` in `src/api/errorCodes.ts`, or a `KNOWN_ERROR_CODES` entry is named by no Rust file; deliberate exceptions are listed with a reason in the script (`RUST_ONLY`, `FRONTEND_ONLY`), a stale exception fails too. A call whose code is computed fails unless it is listed in `COMPUTED_CODE_SITES` with a reason; entries with a `mapping` function must list exactly the codes that function hands out (a new `match` arm fails the check), entries with `callers` exactly the code arguments of that function's calls, and an entry without a matching call fails as stale. Then it runs `npm run check-a11y-rules`
 (`scripts/check-a11y-lint-rules.mjs`, issue #146): it fails when a
 `jsx-a11y` rule that the installed oxlint enables is not listed with
 `error` in `.oxlintrc.json` (Spec 0100 A6.1, ADR 0116) — after an oxlint

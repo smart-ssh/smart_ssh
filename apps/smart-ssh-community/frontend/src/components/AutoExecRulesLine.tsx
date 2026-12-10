@@ -6,8 +6,8 @@ import type { AutoExecRule, Scope } from "../api/types";
 import { Button, Icon } from "./ui";
 
 /** Issue #696/#1371, Spec 0011: left part of the executed-action card header —
- * bolt icon, "Ran automatically" and per rule "rule `<pattern>` · <scope>". The pattern is a link into the filter rules tab while the rule still
- * exists, plain text otherwise. Display only. */
+ * bolt icon, "Ran automatically" and per rule "rule `<pattern>` · <scope>". The pattern is a link into the filter rules
+ * tab while the rule still exists, plain text otherwise. Display only. */
 export function AutoExecRulesLine({ rules }: { rules: AutoExecRule[] }) {
   const { t } = useTranslation();
   const [existing, setExisting] = useState<Set<string>>(new Set());

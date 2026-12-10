@@ -137,8 +137,10 @@
     "close": "Sulje"
   },
   "sidebar": {
-    "addGroup": "+ Ryhmä",
-    "addServer": "+ Palvelin",
+    "addGroup": "Uusi ryhmä",
+    "addServer": "Uusi palvelin",
+    "addTo": "Lisää kohteeseen {{name}}",
+    "addTopLevel": "Lisää ylimmälle tasolle",
     "empty": "Mitään ei ole vielä luotu.",
     "importSshConfig": "Tuo …",
     "importSshConfigHint": "Tuo palvelimia OpenSSH:n ssh_config-tiedostosta",
@@ -154,7 +156,9 @@
     "current": "nykyinen",
     "hintGroup": "→ siirrä tähän ryhmään",
     "hintCycle": "Ryhmää ei voi siirtää omaan aliryhmäänsä",
-    "moveTo": "Siirrä ”{{name}}” kohteeseen…"
+    "moveTo": "Siirrä ”{{name}}” kohteeseen…",
+    "actionsFor": "Toiminnot: ”{{name}}”",
+    "moveToEntry": "Siirrä kohteeseen…"
   },
   "copyMarker": {
     "badge": "Kopio",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Poistaa kopiomerkinnän tästä ryhmästä ja kaikesta sen sisällä (ryhmiä: {{groups}}, palvelimia: {{servers}})."
   },
   "management": {
-    "emptyState": "Valitse vasemmalta ryhmä tai palvelin tai luo uusi toiminnolla \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Valitse vasemmalta ryhmä tai palvelin tai luo uusi \"+\"-painikkeilla.",
     "back": "Takaisin"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Yhdistä",
     "connectSaveFirst": "Tallenna muutokset ensin",
+    "duplicate": "Kahdenna",
+    "duplicateSaveFirst": "Tallenna ensin",
+    "copyName": "{{name}} (kopio)",
+    "copyNameN": "{{name}} (kopio {{n}})",
     "hostKeys": {
       "title": "Isäntäavaimet",
       "none": "Isäntäavainta ei ole vielä tallennettu. Se tallennetaan ensimmäisen yhteyden yhteydessä."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Tarvitaan vain, jos automaattinen tunnistus epäonnistuu tiedostoselaimessa korotetuilla oikeuksilla, esim. /usr/lib/openssh/sftp-server. Tyhjä = automaattinen.",
     "elevationAllowedLabel": "Salli korotetut oikeudet tiedostoselaimessa",
     "elevationAllowedHint": "Kun asetus on pois päältä, tiedostoselain ei tarjoa korotettuja oikeuksia tälle palvelimelle.",
+    "fileTransferOnlyLabel": "Vain tiedostonsiirto (ei päätettä)",
+    "fileTransferOnlyHint": "Ohittaa päätteen ja komentotarkistukset. Palvelimille, jotka sallivat vain SFTP:n.",
     "startDirectoryLabel": "Aloitushakemisto (pääte ja tiedostoselain)",
     "startDirectoryPlaceholder": "Kotihakemisto",
     "startDirectoryHint": "Absoluuttinen polku (/…) tai ~/-alkuinen polku. Pääte siirtyy sinne näkyvällä cd-komennolla, tiedostoselain avautuu sinne. Tekoälyn komennot suoritetaan aina kotihakemistossa. Tyhjä = kotihakemisto.",
@@ -420,7 +430,9 @@
     "autoRanOpenRule": "Avaa tämä sääntö suodatinsäännöissä",
     "mcpOrigin": "Ulkoinen työkalu (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "ulkoinen työkalu (MCP)",
-    "mcpOriginHint": "Tätä toimintoa ei pyytänyt sisäinen keskustelu vaan ulkoinen työkalu paikallisen MCP-palvelimen kautta."
+    "mcpOriginHint": "Tätä toimintoa ei pyytänyt sisäinen keskustelu vaan ulkoinen työkalu paikallisen MCP-palvelimen kautta.",
+    "showOriginal": "Näytä alkuperäinen",
+    "showFormatted": "Näytä muotoiltu"
   },
   "confirmDialog": {
     "editableCommand": "Komento – muokattavissa",
@@ -514,7 +526,8 @@
     },
     "confirmClosePending": "Kohteelle \"{{name}}\" odottaa vielä vahvistus. Suljetaanko välilehti silti? Odottava toiminto katsotaan tällöin hylätyksi.",
     "pendingBadge": "Odottaa",
-    "newConnection": "Uusi yhteys"
+    "newConnection": "Uusi yhteys",
+    "allTabs": "Kaikki välilehdet"
   },
   "aiProvider": {
     "openLogs": "Avaa diagnostiikkalokit tiedostonhallinnassa",
@@ -522,6 +535,7 @@
     "configuredProvidersTitle": "Määritetyt palveluntarjoajat",
     "active": "aktiivinen",
     "setActive": "Aseta aktiiviseksi",
+    "unavailableNote": "Ei käytettävissä – tämä palveluntarjoajatyyppi ei kuulu tähän asennukseen. Sen voi vain poistaa.",
     "addProvider": "Lisää palveluntarjoaja",
     "editProvider": "Muokkaa palveluntarjoajaa",
     "apiKeyUnchangedPlaceholder": "Ei muutosta – syötä uusi avain korvataksesi sen",
@@ -603,6 +617,12 @@
     "SSH_AUTH_FAILED": "Kirjautuminen hylättiin. Tarkista käyttäjätunnus ja salasana tai avain palvelimen asetuksista.",
     "SSH_HOST_KEY_REJECTED": "Isäntäavain hylätty",
     "SSH_CHANNEL_ERROR": "Kanavavirhe",
+    "SSH_SHELL_UNAVAILABLE": "Palvelin ei tarjoa interaktiivista komentotulkkia tälle kirjautumiselle.",
+    "SSH_EXEC_UNAVAILABLE": "Palvelin ei salli komentojen suorittamista tällä kirjautumisella.",
+    "SERVER_NO_USABLE_CHANNEL": "Palvelin ei tarjoa tälle kirjautumiselle komentotulkkia, komentojen suorittamista eikä tiedostonsiirtoa.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP ei ole käytettävissä tällä palvelimella, jonka asetuksena on ”Vain tiedostonsiirto”. Poista asetus käytöstä palvelimen asetuksista käyttääksesi päätettä.",
+    "ACTION_EXEC_MISSING": "Tämä palvelin ei salli komentojen suorittamista. Tekoälyn komentoa ei suoritettu.",
+    "ACTION_SFTP_MISSING": "Tämä palvelin ei tarjoa tiedostoihin pääsyä (SFTP). Tekoälyn tiedostotoimintoa ei suoritettu.",
     "SSH_TIMEOUT": "Palvelin ei vastaa. Tarkista osoite, portti ja palomuuri ja yhdistä uudelleen.",
     "SSH_JUMP_HOST_CYCLE": "Hyppypalvelinketjussa havaittiin silmukka",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Tunnistetietojen selvitys epäonnistui",
@@ -710,6 +730,7 @@
     "SESSION_NOT_FOUND": "Tämä istunto ei ole enää auki. Avaa se uudelleen palvelinluettelosta.",
     "SSH_SFTP_ALREADY_EXISTS": "Tämänniminen tiedosto tai kansio on jo olemassa",
     "SSH_SFTP_TREE_CHANGED": "Kansio muuttui toiminnon aikana (sen sisällä oleva kansio korvattiin); toiminto pysähtyi siihen. Tarkista kansio ja suorita toiminto sitten uudelleen",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tiedosto on ilmoitettua kokoa suurempi (esim. /proc-hakemiston erikoistiedosto); varmuuskopiointi keskeytettiin eikä tiedostoa muutettu",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Avaintiedostoa ei löytynyt tältä laitteelta",
     "SSH_NO_COMMON_ALGORITHM": "Palvelimen kanssa ei ole yhteistä SSH-algoritmia. Sen SSH-ohjelmisto on liian vanha tai liian tiukka. Päivitä se tai ota nykyaikaiset algoritmit käyttöön."
   },
@@ -1385,7 +1406,33 @@
     "injectionConfirmReason": "Syy: {{reason}}",
     "openLinkTitle": "Avataanko linkki selaimessa?",
     "openLinkMessage": "Tämä linkki avautuu verkkoselaimessasi:\n\n{{url}}",
-    "openLinkOpen": "Avaa"
+    "openLinkOpen": "Avaa",
+    "providerText": {
+      "showMore": "Näytä lisää",
+      "showLess": "Näytä vähemmän"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Työkalu",
+        "plan": "Suunnitelma",
+        "thought": "Ajatus",
+        "notice": "Ilmoitus"
+      },
+      "status": {
+        "pending": "Odottaa",
+        "running": "Käynnissä",
+        "completed": "Valmis",
+        "failed": "Epäonnistui"
+      },
+      "showDetail": "Näytä tiedot",
+      "hideDetail": "Piilota tiedot"
+    },
+    "providerConfirmation": {
+      "heading": "Tekoälypalveluntarjoajan kysymys",
+      "notRun": "Tämä vastaus ei suorita mitään palvelimella.",
+      "chosen": "Valitsit: {{label}}",
+      "cancelled": "Peruttu"
+    }
   },
   "notes": {
     "largeNoteHint": "Tämä muistiinpano on hyvin suuri, ja sitä voidaan lyhentää tekoälyn kontekstia varten pitkissä istunnoissa. Tallennettu muistiinpano säilyy täydellisenä.",
@@ -1421,6 +1468,14 @@
     "splitHandle": "Paneelien jakaja",
     "terminalTab": "Pääte",
     "filesTab": "Tiedostot",
+    "noShell": {
+      "title": "Komentotulkki ei käytettävissä",
+      "text": "Tämä palvelin sallii vain tiedostonsiirron. Hallitse tiedostoja tiedostoselaimessa."
+    },
+    "noSftp": {
+      "title": "Tiedostonsiirto ei käytettävissä",
+      "text": "Tämä palvelin ei tarjoa SFTP-yhteyttä. Käytä päätettä tiedostojen käsittelyyn."
+    },
     "aiTab": "Tekoäly",
     "paneTabs": "Istunnon osat",
     "moreActions": "Lisää toimintoja",
@@ -1519,8 +1574,8 @@
   "backup": {
     "title": "Salattu varmuuskopio",
     "intro": "Tallentaa kaikki Smart SSH -tietosi yhteen salattuun tiedostoon ja palauttaa ne myöhemmin, esim. uudelle tietokoneelle.",
-    "included": "Mukana: palvelimet, kansiot, tunnisteet, suodatussäännöt, palvelinmuistiinpanot, tekoälypalvelut, tallennetut tunnistetiedot (salattu) ja luotetut isäntäavaimet.",
-    "excluded": "Ei mukana: keskusteluhistoria, käyttötiedot, laiteasetukset ja levyllä olevat avaintiedostot.",
+    "included": "Mukana: palvelimet, kansiot, tunnisteet, suodatussäännöt, palvelinmuistiinpanot, tekoälypalvelut, tallennetut tunnistetiedot (salattu), luotetut isäntäavaimet ja suojausasetukset.",
+    "excluded": "Ei mukana: keskusteluhistoria, käyttötiedot, muut laiteasetukset, MCP-tunniste ja levyllä olevat avaintiedostot.",
     "restoreInfo": "Palautus korvaa kaikki tämän laitteen tiedot. Nykyiset tiedot tallennetaan ensin ja palvelimesi siirtyvät päivättyyn kansioon.",
     "export": "Vie varmuuskopio…",
     "restore": "Palauta varmuuskopiosta…",

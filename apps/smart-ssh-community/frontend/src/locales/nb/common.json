@@ -137,8 +137,10 @@
     "close": "Lukk"
   },
   "sidebar": {
-    "addGroup": "+ Gruppe",
-    "addServer": "+ Server",
+    "addGroup": "Ny gruppe",
+    "addServer": "Ny server",
+    "addTo": "Legg til i {{name}}",
+    "addTopLevel": "Legg til på øverste nivå",
     "empty": "Ingenting opprettet ennå.",
     "importSshConfig": "Importer …",
     "importSshConfigHint": "Importer servere fra en OpenSSH ssh_config-fil",
@@ -154,7 +156,9 @@
     "current": "gjeldende",
     "hintGroup": "→ flytt inn i denne gruppen",
     "hintCycle": "En gruppe kan ikke flyttes inn i sin egen undergruppe",
-    "moveTo": "Flytt «{{name}}» til…"
+    "moveTo": "Flytt «{{name}}» til…",
+    "actionsFor": "Handlinger for «{{name}}»",
+    "moveToEntry": "Flytt til…"
   },
   "copyMarker": {
     "badge": "Kopi",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Fjerner kopimerkingen fra denne gruppen og alt i den (grupper: {{groups}}, servere: {{servers}})."
   },
   "management": {
-    "emptyState": "Velg en gruppe eller server til venstre, eller opprett noe nytt via “{{addGroup}}”/“{{addServer}}”.",
+    "emptyState": "Velg en gruppe eller server til venstre, eller opprett noe nytt med «+»-knappene.",
     "back": "Tilbake"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Koble til",
     "connectSaveFirst": "Lagre endringene først",
+    "duplicate": "Dupliser",
+    "duplicateSaveFirst": "Lagre først",
+    "copyName": "{{name}} (kopi)",
+    "copyNameN": "{{name}} (kopi {{n}})",
     "hostKeys": {
       "title": "Vertsnøkler",
       "none": "Ingen vertsnøkkel er lagret ennå. Den lagres ved første tilkobling."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Trengs bare hvis automatisk gjenkjenning mislykkes for filutforskeren med utvidede rettigheter, f.eks. /usr/lib/openssh/sftp-server. Tomt = automatisk.",
     "elevationAllowedLabel": "Tillat forhøyede rettigheter i filleseren",
     "elevationAllowedHint": "Når dette er av, tilbyr filleseren ikke forhøyede rettigheter for denne serveren.",
+    "fileTransferOnlyLabel": "Bare filoverføring (ingen terminal)",
+    "fileTransferOnlyHint": "Hopper over terminalen og kommandokontrollene. For servere som bare tillater SFTP.",
     "startDirectoryLabel": "Startkatalog (terminal og filutforsker)",
     "startDirectoryPlaceholder": "Hjemmekatalog",
     "startDirectoryHint": "Absolutt sti (/…) eller en sti som starter med ~/. Terminalen bytter dit med en synlig cd, filutforskeren åpnes der. AI-kommandoer kjøres alltid i hjemmekatalogen. Tomt = hjemmekatalog.",
@@ -420,7 +430,9 @@
     "autoRanOpenRule": "Åpne denne regelen i filterreglene",
     "mcpOrigin": "Eksternt verktøy (MCP): “{{name}}”",
     "mcpOriginGeneric": "eksternt verktøy (MCP)",
-    "mcpOriginHint": "Denne handlingen ble ikke forespurt av den interne chatten, men av et eksternt verktøy via den lokale MCP-serveren."
+    "mcpOriginHint": "Denne handlingen ble ikke forespurt av den interne chatten, men av et eksternt verktøy via den lokale MCP-serveren.",
+    "showOriginal": "Vis original",
+    "showFormatted": "Vis formatert"
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
@@ -514,7 +526,8 @@
     },
     "confirmClosePending": "En bekreftelse venter fortsatt for “{{name}}”. Lukke fanen likevel? Den ventende handlingen regnes da som avvist.",
     "pendingBadge": "Venter",
-    "newConnection": "Ny tilkobling"
+    "newConnection": "Ny tilkobling",
+    "allTabs": "Alle faner"
   },
   "aiProvider": {
     "openLogs": "Åpne diagnoselogger i filbehandleren",
@@ -522,6 +535,7 @@
     "configuredProvidersTitle": "Oppsatte leverandører",
     "active": "aktiv",
     "setActive": "Gjør aktiv",
+    "unavailableNote": "Ikke tilgjengelig – denne leverandørtypen er ikke en del av denne installasjonen. Du kan bare slette den.",
     "addProvider": "Legg til leverandør",
     "editProvider": "Rediger leverandør",
     "apiKeyUnchangedPlaceholder": "Uendret – skriv inn en ny nøkkel for å erstatte den",
@@ -603,6 +617,12 @@
     "SSH_AUTH_FAILED": "Pålogging avvist. Sjekk brukernavn og passord eller nøkkel i serverinnstillingene.",
     "SSH_HOST_KEY_REJECTED": "Vertsnøkkel avvist",
     "SSH_CHANNEL_ERROR": "Kanalfeil",
+    "SSH_SHELL_UNAVAILABLE": "Serveren tilbyr ikke et interaktivt skall for denne innloggingen.",
+    "SSH_EXEC_UNAVAILABLE": "Serveren tillater ikke å kjøre kommandoer for denne innloggingen.",
+    "SERVER_NO_USABLE_CHANNEL": "Serveren tilbyr verken skall, kommandokjøring eller filoverføring for denne innloggingen.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP er ikke tilgjengelig på denne serveren, som er satt til «Bare filoverføring». Slå av innstillingen i serverinnstillingene for å bruke terminalen.",
+    "ACTION_EXEC_MISSING": "Denne serveren tillater ikke kjøring av kommandoer. AI-ens kommando ble ikke kjørt.",
+    "ACTION_SFTP_MISSING": "Denne serveren tilbyr ikke filtilgang (SFTP). AI-ens filhandling ble ikke utført.",
     "SSH_TIMEOUT": "Serveren svarer ikke. Sjekk adresse, port og brannmur, og koble til på nytt.",
     "SSH_JUMP_HOST_CYCLE": "Syklisk kjede av hoppverter oppdaget",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Kunne ikke finne legitimasjonen",
@@ -710,6 +730,7 @@
     "SESSION_NOT_FOUND": "Denne økten er ikke lenger åpen. Åpne den på nytt fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navnet finnes allerede",
     "SSH_SFTP_TREE_CHANGED": "Mappen endret seg mens handlingen pågikk (en mappe i den ble erstattet); den stoppet der. Sjekk mappen, og kjør deretter handlingen på nytt",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større enn den rapporterte størrelsen (f.eks. en spesialfil under /proc); sikkerhetskopien ble avbrutt, og filen er ikke endret",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøkkelfilen ble ikke funnet på denne enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer."
   },
@@ -1385,7 +1406,33 @@
     "injectionConfirmReason": "Begrunnelse: {{reason}}",
     "openLinkTitle": "Åpne lenken i nettleseren?",
     "openLinkMessage": "Denne lenken åpnes i nettleseren din:\n\n{{url}}",
-    "openLinkOpen": "Åpne"
+    "openLinkOpen": "Åpne",
+    "providerText": {
+      "showMore": "Vis mer",
+      "showLess": "Vis mindre"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Verktøy",
+        "plan": "Plan",
+        "thought": "Tanke",
+        "notice": "Varsel"
+      },
+      "status": {
+        "pending": "Venter",
+        "running": "Kjører",
+        "completed": "Ferdig",
+        "failed": "Mislyktes"
+      },
+      "showDetail": "Vis detaljer",
+      "hideDetail": "Skjul detaljer"
+    },
+    "providerConfirmation": {
+      "heading": "Spørsmål fra KI-leverandøren",
+      "notRun": "Dette svaret kjører ingenting på serveren.",
+      "chosen": "Du valgte: {{label}}",
+      "cancelled": "Avbrutt"
+    }
   },
   "notes": {
     "largeNoteHint": "Dette notatet er svært stort og kan bli forkortet for AI-konteksten i lange økter. Det lagrede notatet forblir komplett.",
@@ -1421,6 +1468,14 @@
     "splitHandle": "Panelskille",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Ingen shell tilgjengelig",
+      "text": "Denne serveren tillater bare filoverføring. Administrer filer i filleseren."
+    },
+    "noSftp": {
+      "title": "Filoverføring er ikke tilgjengelig",
+      "text": "Denne serveren tilbyr ingen SFTP-tilgang. Bruk terminalen til å jobbe med filer."
+    },
     "aiTab": "KI",
     "paneTabs": "Øktdeler",
     "moreActions": "Flere handlinger",
@@ -1519,8 +1574,8 @@
   "backup": {
     "title": "Kryptert sikkerhetskopi",
     "intro": "Lagrer alle Smart SSH-dataene dine i én kryptert fil og gjenoppretter dem senere, for eksempel på en ny datamaskin.",
-    "included": "Inkludert: servere, mapper, merkelapper, filterregler, servernotater, AI-leverandører, lagret legitimasjon (kryptert) og klarerte vertsnøkler.",
-    "excluded": "Ikke inkludert: chathistorikk, bruksdata, enhetsinnstillinger og nøkkelfiler på disken.",
+    "included": "Inkludert: servere, mapper, merkelapper, filterregler, servernotater, AI-leverandører, lagret legitimasjon (kryptert), klarerte vertsnøkler og sikkerhetsinnstillinger.",
+    "excluded": "Ikke inkludert: chathistorikk, bruksdata, øvrige enhetsinnstillinger, MCP-tokenet og nøkkelfiler på disken.",
     "restoreInfo": "Gjenoppretting erstatter alle data på denne enheten. Dine nåværende data lagres først, og serverne dine flyttes til en mappe med dato.",
     "export": "Eksporter sikkerhetskopi…",
     "restore": "Gjenopprett fra sikkerhetskopi…",

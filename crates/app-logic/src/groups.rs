@@ -5,12 +5,12 @@
 
 use std::collections::HashSet;
 
-use ssh_manager_core::profiles::{CredentialStore, GroupId, ProfileStore};
+use ssh_manager_core::profiles::{CredentialStore, Group, GroupId, ProfileStore};
 
 use crate::dto::{DeleteGroupResult, GroupDto, ServerDto, UnusableServerDto};
 use crate::error::{CommandError, CommandResult, StoreResultExt};
 
-/// Aufgabenstellung Teil 1, Punkt 5: eine Gruppe darf nicht sich selbst
+/// Spec 0008: eine Gruppe darf nicht sich selbst
 /// oder einen ihrer eigenen Nachfahren als `parent_id` bekommen.
 /// `group_id` ist `None` bei `create_group` (eine gerade erst entstehende
 /// Gruppe kann strukturell noch kein Vorfahre von irgendetwas sein, der
@@ -68,6 +68,23 @@ pub async fn move_group(
     Ok(())
 }
 
+/// All groups below `id` at any depth (not `id` itself): `ON DELETE CASCADE`
+/// removes them transitively when `id` is deleted.
+fn descendant_groups(all_groups: &[Group], id: GroupId) -> Vec<&Group> {
+    let mut seen: HashSet<GroupId> = HashSet::from([id]);
+    let mut descendants = Vec::new();
+    let mut frontier = vec![id];
+    while let Some(current) = frontier.pop() {
+        for group in all_groups {
+            if group.parent_id == Some(current) && seen.insert(group.id) {
+                descendants.push(group);
+                frontier.push(group.id);
+            }
+        }
+    }
+    descendants
+}
+
 /// Baut die Vorschau/das Ergebnis von `delete_group` (Spec 0008, Abschnitt
 /// 3): alle Nachfahre-Gruppen (rekursiv, da `ON DELETE CASCADE` in SQLite
 /// transitiv über mehrere Ebenen greift) sowie alle Server, die direkt in
@@ -90,18 +107,10 @@ pub async fn compute_delete_group_result(
     let listing = store.list_server_entries().await.store_err()?;
     let all_servers = listing.servers;
 
-    let mut affected: HashSet<GroupId> = HashSet::new();
-    affected.insert(id);
-    let mut child_groups = Vec::new();
-    let mut frontier = vec![id];
-    while let Some(current) = frontier.pop() {
-        for group in &all_groups {
-            if group.parent_id == Some(current) && affected.insert(group.id) {
-                child_groups.push(group);
-                frontier.push(group.id);
-            }
-        }
-    }
+    let child_groups = descendant_groups(&all_groups, id);
+    let affected: HashSet<GroupId> = std::iter::once(id)
+        .chain(child_groups.iter().map(|g| g.id))
+        .collect();
 
     let servers_to_unassign: Vec<ServerDto> = all_servers
         .iter()
@@ -141,17 +150,9 @@ pub async fn delete_group(
         // Descendants are collected before the delete: afterwards the rows
         // are gone.
         let all_groups = store.list_groups().await.store_err()?;
-        let mut removed = vec![id];
-        let mut index = 0;
-        while index < removed.len() {
-            let current = removed[index];
-            index += 1;
-            for group in &all_groups {
-                if group.parent_id == Some(current) && !removed.contains(&group.id) {
-                    removed.push(group.id);
-                }
-            }
-        }
+        let removed: Vec<GroupId> = std::iter::once(id)
+            .chain(descendant_groups(&all_groups, id).iter().map(|g| g.id))
+            .collect();
         store.delete_group(&id).await.store_err()?;
         if let Some(extension) = extension {
             for group_id in removed {
@@ -201,6 +202,7 @@ mod tests {
             ai_injection_check_enabled: false,
             sftp_server_path: None,
             elevation_allowed: true,
+            file_transfer_only: false,
             start_directory: None,
             created_at: now,
             updated_at: now,

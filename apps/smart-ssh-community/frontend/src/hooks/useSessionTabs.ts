@@ -168,6 +168,8 @@ const CONNECTED_FIELDS: Pick<SessionTab, "phase" | "attemptId" | "progress" | "f
   failure: null,
 };
 
+/** Open session tabs, the active one and the actions on them (connect, retry,
+ * close, switch). */
 export function useSessionTabs() {
   const { t: translate } = useTranslation();
   const [tabs, setTabs] = useState<SessionTab[]>([]);
@@ -175,9 +177,6 @@ export function useSessionTabs() {
   // "keine Tabs offen" — beides ist gleichzeitig möglich (Tabs bleiben im
   // Hintergrund offen, während der Nutzer einen weiteren Server sucht).
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  // Zuletzt gerenderter Tab-Stand für Callbacks, die erst nach einem `await`
-  // weiterlaufen (`requestCloseTab`) und sonst einen veralteten `tabs`-Wert
-  // aus ihrer Closure lesen würden.
   // Ids of the local pseudo-server(s), from the server list (marker colour only).
   const [localServerIds, setLocalServerIds] = useState<ReadonlySet<string>>(new Set());
   // Server ids seen in the last successful list; a tab for an id outside it
@@ -222,6 +221,10 @@ export function useSessionTabs() {
     () => (localServerIds.size === 0 ? tabs : tabs.map((x) => (localServerIds.has(x.serverId) ? { ...x, isLocal: true } : x))),
     [tabs, localServerIds],
   );
+  // Aktueller Tab-Stand für Callbacks, die erst nach einem `await`
+  // weiterlaufen (`requestCloseTab`) und sonst einen veralteten `tabs`-Wert
+  // aus ihrer Closure lesen würden. Nach jedem Render aktualisiert; die
+  // Verbindungsstarts (`startConnect`/`retryConnect`) schreiben eifrig vor.
   const tabsRef = useRef(tabs);
   useEffect(() => {
     tabsRef.current = tabs;
@@ -391,30 +394,6 @@ export function useSessionTabs() {
       unlisten.forEach((p) => p.then((fn) => fn()));
     };
   }, []);
-
-  /** Neuer Tab nach erfolgreichem `connect()` (`ServerList`) — Aufrufer hat
-   * bereits geprüft, dass für `serverId` noch kein Tab existiert
-   * (`findExistingSessionId`). */
-  const openTab = (sessionId: string, serverId: string, serverName: string) => {
-    setTabs((prev) => {
-      if (prev.some((t) => t.sessionId === sessionId)) return prev;
-      return [
-        ...prev,
-        {
-          sessionId,
-          serverId,
-          serverName,
-          status: "connected",
-          hasPendingAction: false,
-          pendingActionId: null,
-          mcp: null,
-          serverNumber: nextServerNumber(prev, serverId),
-          ...CONNECTED_FIELDS,
-        },
-      ];
-    });
-    setActiveSessionId(sessionId);
-  };
 
   /** Issue #548: runs one connect attempt for the tab `key`. The tab turns
    * into the session tab in place on success, shows the failure on error and
@@ -626,7 +605,6 @@ export function useSessionTabs() {
   return {
     tabs: tabsWithLocal,
     activeSessionId,
-    openTab,
     startConnect,
     retryConnect,
     findExistingSessionId,

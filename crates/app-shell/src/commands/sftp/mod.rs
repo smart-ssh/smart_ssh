@@ -35,7 +35,7 @@ use app_logic::error::{
 };
 use app_logic::events::{
     emit_sftp_entries_finished, emit_sftp_entries_progress, emit_sftp_transfer_started,
-    EventEmitter, SftpEntriesProgress, SftpTransferKind,
+    EventEmitter, SftpTransferEnd, SftpTransferKind,
 };
 use app_logic::local_path_grants::{GrantedLocalPath, LocalPathGrants};
 
@@ -60,7 +60,7 @@ use super::elevation::{
     audit_elevated_change, file_name_of, lock_browser_sftp, run_browser_command,
     safe_local_segment, BrowserChannel,
 };
-use crate::file_ops::{OpHandle, OpKind, StopReason};
+use crate::file_ops::{OpHandle, OpKind};
 
 /// Spec 0085, A1 (T1–T9): Widerruf des erhöhten Modus innerhalb eines schon
 /// laufenden Browser-Befehls. Eigene Datei, weil der Aufbau (Test-Double mit
@@ -69,7 +69,7 @@ mod folder_upload;
 pub(crate) use folder_upload::*;
 
 mod transfer;
-use transfer::{download_file, stopped_error, upload_file, FileRun};
+use transfer::{download_file, stop_end, stopped_error, upload_file, FileRun};
 
 #[cfg(test)]
 mod revocation_tests;

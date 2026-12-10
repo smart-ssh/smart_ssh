@@ -137,8 +137,10 @@
     "close": "Schließen"
   },
   "sidebar": {
-    "addGroup": "+ Gruppe",
-    "addServer": "+ Server",
+    "addGroup": "Neue Gruppe",
+    "addServer": "Neuer Server",
+    "addTo": "Zu {{name}} hinzufügen",
+    "addTopLevel": "Auf oberster Ebene hinzufügen",
     "empty": "Noch nichts angelegt.",
     "importSshConfig": "Import …",
     "importSshConfigHint": "Server aus einer OpenSSH-ssh_config-Datei importieren",
@@ -154,7 +156,9 @@
     "current": "aktuell",
     "hintGroup": "→ in diese Gruppe verschieben",
     "hintCycle": "Eine Gruppe kann nicht in ihre eigene Untergruppe verschoben werden",
-    "moveTo": "„{{name}}“ verschieben nach…"
+    "moveTo": "„{{name}}“ verschieben nach…",
+    "actionsFor": "Aktionen für „{{name}}“",
+    "moveToEntry": "Verschieben nach…"
   },
   "copyMarker": {
     "badge": "Kopie",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Entfernt die Kopie-Markierung von dieser Gruppe und allem darin (Gruppen: {{groups}}, Server: {{servers}})."
   },
   "management": {
-    "emptyState": "Links eine Gruppe oder einen Server auswählen, oder über \"{{addGroup}}\"/\"{{addServer}}\" etwas Neues anlegen.",
+    "emptyState": "Links eine Gruppe oder einen Server auswählen, oder über die „+“-Schaltflächen etwas Neues anlegen.",
     "back": "Zurück"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Verbinden",
     "connectSaveFirst": "Zuerst Änderungen speichern",
+    "duplicate": "Duplizieren",
+    "duplicateSaveFirst": "Zuerst speichern",
+    "copyName": "{{name}} (Kopie)",
+    "copyNameN": "{{name}} (Kopie {{n}})",
     "hostKeys": {
       "title": "Host-Keys",
       "none": "Noch kein Host-Key gespeichert. Er wird bei der ersten Verbindung gespeichert."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Nur nötig, wenn die automatische Erkennung für den Dateibrowser mit erhöhten Rechten scheitert, z. B. /usr/lib/openssh/sftp-server. Leer lassen = automatisch.",
     "elevationAllowedLabel": "Erhöhte Rechte im Dateibrowser erlauben",
     "elevationAllowedHint": "Wenn aus, bietet der Dateibrowser für diesen Server keine erhöhten Rechte an.",
+    "fileTransferOnlyLabel": "Nur Dateiübertragung (kein Terminal)",
+    "fileTransferOnlyHint": "Überspringt das Terminal und die Befehlsprüfungen. Für Server, die nur SFTP erlauben.",
     "startDirectoryLabel": "Startverzeichnis (Terminal und Dateibrowser)",
     "startDirectoryPlaceholder": "Home-Verzeichnis",
     "startDirectoryHint": "Absoluter Pfad (/…) oder ein Pfad, der mit ~/ beginnt. Das Terminal wechselt mit einem sichtbaren cd dorthin, der Dateibrowser öffnet dort. KI-Befehle laufen immer im Home-Verzeichnis. Leer lassen = Home-Verzeichnis.",
@@ -420,7 +430,9 @@
     "autoRanOpenRule": "Diese Regel in den Filterregeln öffnen",
     "mcpOrigin": "Externes Tool (MCP): „{{name}}“",
     "mcpOriginGeneric": "externes Tool (MCP)",
-    "mcpOriginHint": "Diese Aktion wurde nicht vom internen Chat, sondern über den lokalen MCP-Server von einem externen Tool angefragt."
+    "mcpOriginHint": "Diese Aktion wurde nicht vom internen Chat, sondern über den lokalen MCP-Server von einem externen Tool angefragt.",
+    "showOriginal": "Original anzeigen",
+    "showFormatted": "Formatiert anzeigen"
   },
   "confirmDialog": {
     "editableCommand": "Kommando — editierbar",
@@ -514,7 +526,8 @@
     },
     "confirmClosePending": "Für \"{{name}}\" wartet noch eine Bestätigung. Tab wirklich schließen? Die wartende Aktion gilt dann als abgelehnt.",
     "pendingBadge": "Ausstehend",
-    "newConnection": "Neue Verbindung"
+    "newConnection": "Neue Verbindung",
+    "allTabs": "Alle Tabs"
   },
   "aiProvider": {
     "openLogs": "Diagnose-Logs im Dateimanager öffnen",
@@ -522,6 +535,7 @@
     "configuredProvidersTitle": "Konfigurierte Provider",
     "active": "aktiv",
     "setActive": "Aktiv setzen",
+    "unavailableNote": "Nicht verfügbar – dieser Provider-Typ gehört nicht zu dieser Installation. Du kannst den Eintrag nur löschen.",
     "addProvider": "Provider hinzufügen",
     "editProvider": "Provider bearbeiten",
     "apiKeyUnchangedPlaceholder": "Unverändert – neuen Key eingeben, um ihn zu ersetzen",
@@ -603,6 +617,12 @@
     "SSH_AUTH_FAILED": "Anmeldung abgelehnt. Benutzername und Passwort bzw. Schlüssel in den Server-Einstellungen prüfen.",
     "SSH_HOST_KEY_REJECTED": "Host-Key abgelehnt",
     "SSH_CHANNEL_ERROR": "Verbindungskanal-Fehler",
+    "SSH_SHELL_UNAVAILABLE": "Der Server bietet für diese Anmeldung keine interaktive Shell an.",
+    "SSH_EXEC_UNAVAILABLE": "Der Server erlaubt für diese Anmeldung keine Befehlsausführung.",
+    "SERVER_NO_USABLE_CHANNEL": "Der Server bietet für diese Anmeldung weder eine Shell noch Befehlsausführung noch Dateiübertragung an.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP ist auf diesem Server nicht verfügbar, der auf „Nur Dateiübertragung“ steht. Schalte die Einstellung in den Servereinstellungen aus, um das Terminal zu nutzen.",
+    "ACTION_EXEC_MISSING": "Dieser Server erlaubt keine Befehlsausführung. Der Befehl der KI wurde nicht ausgeführt.",
+    "ACTION_SFTP_MISSING": "Dieser Server bietet keinen Dateizugriff (SFTP). Die Dateiaktion der KI wurde nicht ausgeführt.",
     "SSH_TIMEOUT": "Der Server antwortet nicht. Adresse, Port und Firewall prüfen und erneut verbinden.",
     "SSH_JUMP_HOST_CYCLE": "Zyklische Jump-Host-Kette erkannt",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Zugangsdaten konnten nicht aufgelöst werden",
@@ -710,6 +730,7 @@
     "SESSION_NOT_FOUND": "Diese Sitzung ist nicht mehr geöffnet. Öffne sie erneut über die Serverliste.",
     "SSH_SFTP_ALREADY_EXISTS": "Eine Datei oder ein Ordner mit diesem Namen existiert bereits",
     "SSH_SFTP_TREE_CHANGED": "Der Ordner hat sich während der Aktion verändert (ein Ordner darin wurde ersetzt); sie hat dort angehalten. Prüfe den Ordner und starte die Aktion dann erneut",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Die Datei ist größer als ihre gemeldete Größe (z. B. eine Spezialdatei unter /proc); die Sicherung wurde abgebrochen, die Datei blieb unverändert",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Schlüsseldatei auf diesem Gerät nicht gefunden",
     "SSH_NO_COMMON_ALGORITHM": "Kein gemeinsamer SSH-Algorithmus mit dem Server. Dessen SSH-Software ist zu alt oder zu streng konfiguriert. Aktualisiere sie oder aktiviere moderne Algorithmen."
   },
@@ -1385,7 +1406,33 @@
     "injectionConfirmReason": "Grund: {{reason}}",
     "openLinkTitle": "Link im Browser öffnen?",
     "openLinkMessage": "Dieser Link wird in deinem Webbrowser geöffnet:\n\n{{url}}",
-    "openLinkOpen": "Öffnen"
+    "openLinkOpen": "Öffnen",
+    "providerText": {
+      "showMore": "Mehr anzeigen",
+      "showLess": "Weniger anzeigen"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Werkzeug",
+        "plan": "Plan",
+        "thought": "Gedanke",
+        "notice": "Hinweis"
+      },
+      "status": {
+        "pending": "Wartet",
+        "running": "Läuft",
+        "completed": "Fertig",
+        "failed": "Fehlgeschlagen"
+      },
+      "showDetail": "Details anzeigen",
+      "hideDetail": "Details ausblenden"
+    },
+    "providerConfirmation": {
+      "heading": "Frage des KI-Anbieters",
+      "notRun": "Diese Antwort führt nichts auf dem Server aus.",
+      "chosen": "Du hast gewählt: {{label}}",
+      "cancelled": "Abgebrochen"
+    }
   },
   "notes": {
     "largeNoteHint": "Diese Notiz ist sehr groß und kann bei langen Sitzungen für den KI-Kontext gekürzt werden. Die gespeicherte Notiz bleibt vollständig erhalten.",
@@ -1421,6 +1468,14 @@
     "splitHandle": "Bereichsaufteilung",
     "terminalTab": "Terminal",
     "filesTab": "Dateien",
+    "noShell": {
+      "title": "Keine Shell verfügbar",
+      "text": "Dieser Server erlaubt nur Dateiübertragung. Verwalte die Dateien im Dateibrowser."
+    },
+    "noSftp": {
+      "title": "Dateiübertragung nicht verfügbar",
+      "text": "Dieser Server bietet keinen SFTP-Zugang. Nutze das Terminal, um mit Dateien zu arbeiten."
+    },
     "aiTab": "KI",
     "paneTabs": "Sitzungsbereiche",
     "moreActions": "Weitere Aktionen",
@@ -1519,8 +1574,8 @@
   "backup": {
     "title": "Verschlüsseltes Backup",
     "intro": "Sichert alle deine Smart SSH-Daten in einer verschlüsselten Datei und stellt sie später wieder her, z. B. auf einem neuen Computer.",
-    "included": "Enthalten: Server, Ordner, Tags, Filterregeln, Servernotizen, KI-Anbieter, gespeicherte Zugangsdaten (verschlüsselt) und vertraute Host-Keys.",
-    "excluded": "Nicht enthalten: Chatverlauf, Nutzungsdaten, Geräteeinstellungen und Schlüsseldateien auf der Festplatte.",
+    "included": "Enthalten: Server, Ordner, Tags, Filterregeln, Servernotizen, KI-Anbieter, gespeicherte Zugangsdaten (verschlüsselt), vertraute Host-Keys und Sicherheitseinstellungen.",
+    "excluded": "Nicht enthalten: Chatverlauf, Nutzungsdaten, übrige Geräteeinstellungen, das MCP-Token und Schlüsseldateien auf der Festplatte.",
     "restoreInfo": "Beim Wiederherstellen werden alle Daten auf diesem Gerät ersetzt. Deine aktuellen Daten werden vorher gesichert, deine Server kommen in einen Ordner mit Datum.",
     "export": "Backup exportieren…",
     "restore": "Aus Backup wiederherstellen…",

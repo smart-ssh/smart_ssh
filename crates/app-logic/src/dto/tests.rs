@@ -389,6 +389,8 @@ fn ai_provider_config_input(api_key: &str, base_url: Option<&str>) -> AiProvider
         attestation_url: None,
         max_tokens_override: None,
         web_research_enabled: true,
+        extension_kind: None,
+        extension_settings: None,
     }
 }
 
@@ -485,6 +487,9 @@ fn ai_provider_config_dto_serializes_without_any_key_field() {
         attestation_url: None,
         max_tokens_override: None,
         web_research_enabled: true,
+        extension_kind: None,
+        extension_settings: None,
+        available: true,
     };
     let json = serde_json::to_value(&dto).unwrap();
     let keys: Vec<String> = json.as_object().unwrap().keys().cloned().collect();
@@ -564,4 +569,29 @@ fn test_keychain_status_dto_serialises_each_unavailable_reason() {
         assert_eq!(json["available"], false);
         assert_eq!(json["reason"], expected);
     }
+}
+
+/// Issue #1639: a stored provider activity reaches the frontend as a
+/// `providerActivity` entry with camelCase fields.
+#[test]
+fn test_chat_history_provider_activity_entry_shape() {
+    use ssh_manager_core::ai::{
+        ChatMessage, MessageContent, ProviderActivity, ProviderActivityKind,
+        ProviderActivityStatus, Role,
+    };
+    let entry = ChatHistoryEntryDto::from(ChatMessage {
+        role: Role::Assistant,
+        content: MessageContent::ProviderActivity(ProviderActivity {
+            id: "t1".to_string(),
+            kind: ProviderActivityKind::Tool,
+            title: "Reading".to_string(),
+            detail: Some("file".to_string()),
+            status: ProviderActivityStatus::Completed,
+        }),
+    });
+    let json = serde_json::to_value(entry).unwrap();
+    assert_eq!(json["type"], "providerActivity");
+    assert_eq!(json["activity"]["id"], "t1");
+    assert_eq!(json["activity"]["title"], "Reading");
+    assert_eq!(json["activity"]["detail"], "file");
 }

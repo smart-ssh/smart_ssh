@@ -31,6 +31,14 @@ pub struct AiProviderConfigDto {
     /// Issue #162: serverseitige Web-Recherche (nur Provider, die sie
     /// unterstützen).
     pub web_research_enabled: bool,
+    /// Issue #1637: the kind id of an `extension` config, else `None`.
+    pub extension_kind: Option<String>,
+    /// Issue #1637: the kind's settings (not secret storage).
+    #[cfg_attr(feature = "ts-export", ts(type = "unknown | null"))]
+    pub extension_settings: Option<serde_json::Value>,
+    /// Issue #1637: `false` for an extension config whose kind is not
+    /// registered in this installation (it can still be deleted).
+    pub available: bool,
 }
 
 impl From<&AiProviderConfig> for AiProviderConfigDto {
@@ -47,7 +55,27 @@ impl From<&AiProviderConfig> for AiProviderConfigDto {
             attestation_url: config.attestation_url.clone(),
             max_tokens_override: config.max_tokens_override,
             web_research_enabled: config.web_research_enabled,
+            extension_kind: config.extension_kind.clone(),
+            extension_settings: config.extension_settings.clone(),
+            // Availability depends on the registry: see `with_availability`.
+            available: true,
         }
+    }
+}
+
+impl AiProviderConfigDto {
+    /// Marks an extension config whose kind is not registered as unavailable.
+    pub fn with_availability(
+        mut self,
+        kinds: &crate::ai_provider_kind::AiProviderKindRegistry,
+    ) -> Self {
+        if self.provider_type == ProviderType::Extension {
+            self.available = self
+                .extension_kind
+                .as_deref()
+                .is_some_and(|k| kinds.get(k).is_some());
+        }
+        self
     }
 }
 
@@ -79,6 +107,13 @@ pub struct AiProviderConfigInput {
     /// „an".
     #[serde(default = "default_web_research_enabled")]
     pub web_research_enabled: bool,
+    /// Issue #1637: required for `extension`, must be absent otherwise.
+    #[serde(default)]
+    pub extension_kind: Option<String>,
+    /// Issue #1637: required for `extension`, must be absent otherwise.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(type = "unknown | null"))]
+    pub extension_settings: Option<serde_json::Value>,
 }
 
 fn default_web_research_enabled() -> bool {
@@ -154,6 +189,16 @@ impl AiProviderConfigInput {
     /// `add_ai_provider`, s. Spec Abschnitt 8.2: "Backend generiert eine
     /// neue `ProviderId`, erzeugt daraus einen `CredentialRef`").
     pub fn into_new_config(self, id: ProviderId) -> AiProviderConfig {
+        self.into_new_config_with_credential(id, true)
+    }
+
+    /// Like [`Self::into_new_config`]; `has_credential` is `false` only for
+    /// an extension kind that needs none (issue #1637).
+    pub fn into_new_config_with_credential(
+        self,
+        id: ProviderId,
+        has_credential: bool,
+    ) -> AiProviderConfig {
         let now = Utc::now();
         AiProviderConfig {
             id,
@@ -162,17 +207,20 @@ impl AiProviderConfigInput {
             base_url: self.base_url,
             model: self.model,
             supports_native_tool_calling: self.supports_native_tool_calling,
-            credential_ref: credential_ref_for(id),
+            credential_ref: has_credential.then(|| credential_ref_for(id)),
             is_active: false,
             extra_headers: self.extra_headers,
             attestation_url: self.attestation_url,
             max_tokens_override: self.max_tokens_override,
             web_research_enabled: self.web_research_enabled,
+            extension_kind: self.extension_kind,
+            extension_settings: self.extension_settings,
             created_at: now,
             updated_at: now,
         }
     }
 
+    /// Macht aus der Eingabe ein Update der Konfiguration des Anbieters `id`.
     pub fn into_update(self, id: ProviderId) -> AiProviderConfigUpdate {
         AiProviderConfigUpdate {
             id,
@@ -185,6 +233,8 @@ impl AiProviderConfigInput {
             attestation_url: self.attestation_url,
             max_tokens_override: self.max_tokens_override,
             web_research_enabled: self.web_research_enabled,
+            extension_kind: self.extension_kind,
+            extension_settings: self.extension_settings,
             updated_at: Utc::now(),
         }
     }

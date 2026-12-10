@@ -30,9 +30,7 @@ export function combinedProgress(list: Activity[]): number | null {
   return total > 0 ? done / total : null;
 }
 
-/** Speed and remaining time per running activity (Spec 0054 moving average).
- * Lives in the trigger, which is mounted while the panel is closed, so the
- * window is filled from the progress updates before the panel opens. */
+/** Moving-average state (Spec 0054) of one running activity. */
 interface RateEntry {
   rate: RateState;
   done: number;
@@ -42,6 +40,9 @@ interface RateEntry {
   stalled: boolean;
 }
 
+/** Speed and remaining time per running activity id. Called from the trigger,
+ * which is mounted while the panel is closed, so the window is filled from the
+ * progress updates before the panel opens. */
 function useRates(list: Activity[]): Map<string, RateState> {
   const [entries, setEntries] = useState<Map<string, RateEntry>>(() => new Map());
   // Bumped when the stall timer fires without marking anything (early firing,
@@ -111,6 +112,7 @@ function useRates(list: Activity[]): Map<string, RateState> {
   );
 }
 
+/** Flat progress bar; `total` null or 0 means indeterminate (striped). */
 function ProgressBar({
   label,
   valueText,
@@ -161,6 +163,7 @@ function ProgressBar({
   );
 }
 
+/** One row of the popover: title, state, progress, meta line and cancel/dismiss. */
 function ActivityRow({ activity, rate }: { activity: Activity; rate: RateState | undefined }) {
   const { t } = useTranslation();
   // Title and status keys come from the backend or an extension at run time.
@@ -322,7 +325,7 @@ function InterruptedRowItem({ row }: { row: InterruptedRow }) {
   );
 }
 
-/** Header trigger (activity icon, mono count, thin progress rule); hidden without activities. */
+/** Header trigger (activity icon, mono count, thin progress rule) with its popover; hidden when there are neither activities nor interrupted rows. */
 export function ActivityCenter() {
   const { t } = useTranslation();
   const list = useActivities();

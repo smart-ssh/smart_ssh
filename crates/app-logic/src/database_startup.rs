@@ -240,11 +240,9 @@ pub enum RootKeyAccess<'a> {
     Keychain(&'a (dyn CredentialStore + Send + Sync)),
     /// Passwort-Modus, entsperrt (A16): K liegt vor.
     ///
-    /// **Als [`RootKey`] und nicht als `[u8; 32]`** (A19, spec-reviewer
-    /// Lauf 4, Fund 11): Der Typ überschreibt sich beim Freigeben und lässt
-    /// sich nicht ausgeben. Vorher kopierte die Aufrufstelle K in ein
-    /// gewöhnliches Array — der `RootKey` daneben wurde korrekt
-    /// überschrieben, die Kopie nicht.
+    /// **Als [`RootKey`] und nicht als `[u8; 32]`** (A19): Der Typ überschreibt sich beim Freigeben und lässt
+    /// sich nicht ausgeben. Eine Kopie in ein gewöhnliches Array
+    /// würde beim Freigeben nicht überschrieben.
     ///
     /// Besitzend: Der Startablauf hält K für seine Dauer und gibt ihn danach
     /// frei — eine geliehene Fassung ginge nicht, weil der Moduswechsel aus
@@ -427,13 +425,13 @@ pub async fn open_or_prepare_database(
         };
         // A6 verweigert die Umwandlung eines Symlinks (T20), aber
         // `detect_database_file_state` folgt ihm: Eine Verknüpfung auf ein
-        // **nicht vorhandenes** Ziel ergab *fehlt*, und
-        // `create_if_missing` legte die neue, verschlüsselte Datenbank am
-        // Ziel der Verknüpfung an (spec-reviewer Runde 1). Dieselbe Regel
+        // **nicht vorhandenes** Ziel gilt als *fehlt*, und
+        // `create_if_missing` würde die neue, verschlüsselte Datenbank am
+        // Ziel der Verknüpfung anlegen. Dieselbe Regel
         // gilt deshalb für jeden Weg, auf dem eine Datei **angelegt oder
         // umbenannt** wird — also für *fehlt* und *Klartext*.
         //
-        // **Nicht** für *sonst* (spec-reviewer Runde 2): Eine bewusst
+        // **Nicht** für *sonst*: Eine bewusst
         // gesetzte Verknüpfung auf eine bereits verschlüsselte Datenbank
         // wird nur geöffnet; es entsteht keine Datei und es wird nichts
         // umbenannt. Sie weiter abzulehnen wäre eine Verschärfung ohne
@@ -478,7 +476,7 @@ pub async fn open_or_prepare_database(
         // Umbenennen weiter bei einem unbrauchbaren Schlüssel).
         match plan {
             StartupPlan::CreateFresh | StartupPlan::OpenExisting => {
-                // spec-reviewer Runde 1: kein `expect` im Startpfad. Die
+                // Kein `expect` im Startpfad. Die
                 // Zusicherung haelt (nur `KeyState::Present` fuehrt
                 // hierher, und `read_key_state` liefert Zustand und
                 // Schluessel als Paar), aber ein Panic an dieser Stelle
@@ -722,9 +720,9 @@ fn start_over(
     // nennen kann (A5: „nennt im Dialog den neuen Dateinamen“).
     //
     // `None`, wenn es gar keine Datei zum Umbenennen gibt — das Feld
-    // *fehlt* × *ungültig* der Tabelle A3 führt ebenfalls über D3 hierher
-    // (spec-reviewer Runde 1). Vorher nannten Bestätigung und Meldung dort
-    // einen Dateinamen, den es nicht gab.
+    // *fehlt* × *ungültig* der Tabelle A3 führt ebenfalls über D3 hierher.
+    // Sonst nennten Bestätigung und Meldung dort
+    // einen Dateinamen, den es nicht gibt.
     let plan = plan_start_over_renames(db_path, include_wrapping);
     let renamed_to = plan.main_target_name();
     if !prompt.confirm_start_over(renamed_to.as_deref()) {
@@ -739,7 +737,7 @@ fn start_over(
         match prompt.ask_for_new_master_password() {
             Some(password) => {
                 // **Und geprüft, bevor das erste `rename` läuft**
-                // (Klarstellung 12, spec-reviewer Runde 2): Sonst stünde
+                // (Klarstellung 12): Sonst stünde
                 // die Datenbank schon unter ihrem neuen Namen, wenn das
                 // Einrichten die fehlende Bestätigung ablehnt — „verändert
                 // nichts" wäre nicht mehr wahr, und zurück bliebe ein
@@ -813,8 +811,7 @@ fn generate_key(
                 return Err(StartupAbort::UserQuit);
             };
             // Dasselbe wie in `start_over`: **vor** dem Umbenennen der
-            // alten Verpackung prüfen (Klarstellung 12, spec-reviewer
-            // Runde 2).
+            // alten Verpackung prüfen (Klarstellung 12).
             check_new_password_upfront(&password)?;
             let key = ssh_manager_core::crypto::generate_root_key();
             // Die alte Verpackung aus dem Weg räumen, bevor die neue
@@ -857,8 +854,7 @@ fn store_new_key_in_keychain(store: &dyn CredentialStore) -> Result<RootKey, Sta
 /// A13 aus dem Startablauf heraus. Die Reihenfolge und der Vergleich liegen
 /// in [`crate::master_password::set_up_master_password`]; hier wird nur der
 /// Fehler in einen Startfehler übersetzt.
-/// Was beim Scheitern über den Zustand zu sagen ist (Klarstellung 9,
-/// spec-reviewer Lauf 4, Fund 2).
+/// Was beim Scheitern über den Zustand zu sagen ist (Klarstellung 9).
 ///
 /// Der Fehlertext zu A13 sagt „Es ist nichts verändert — dein Schlüssel
 /// liegt weiter dort, wo er lag". Das stimmt für das Einrichten aus den
@@ -872,7 +868,7 @@ enum FilesAlreadyMoved {
     Yes,
 }
 
-/// Klarstellung 12/A13 **vor** dem ersten `rename` (spec-reviewer Runde 2).
+/// Klarstellung 12/A13 **vor** dem ersten `rename`.
 ///
 /// Die Fehlerart ist `MasterPasswordSetupFailed`, also die Variante „es ist
 /// nichts verändert" — und das stimmt hier per Konstruktion, denn der
@@ -986,8 +982,7 @@ pub struct StartOverPlan {
     main_target: PathBuf,
     /// Gibt es überhaupt eine Datenbank**datei**? Eine verwaiste `-wal`
     /// ohne sie ergibt ebenfalls einen nicht leeren Plan — dann darf der
-    /// Dialog aber keinen Namen für die Hauptdatei nennen (spec-reviewer
-    /// Runde 2).
+    /// Dialog aber keinen Namen für die Hauptdatei nennen.
     main_present: bool,
 }
 
@@ -1006,17 +1001,17 @@ impl StartOverPlan {
     /// Benennt alle vier möglichen Dateien um — **löscht nichts** (A5).
     ///
     /// Die Prüfung vor dem ersten `rename` ist der eigentliche Beweis
-    /// dafür (spec-reviewer Runde 1): Der Zähler in
+    /// dafür: Der Zähler in
     /// [`plan_start_over_renames`] kann theoretisch auslaufen, und zwischen
     /// Planen und Ausführen liegt die zweite Bestätigung des Nutzers, also
     /// beliebig viel Zeit. `fs::rename` würde ein vorhandenes Ziel
     /// stillschweigend überschreiben; hier bricht es stattdessen ab.
     pub fn execute(&self) -> std::io::Result<()> {
-        // **Erst alle Ziele prüfen, dann umbenennen** (spec-reviewer
-        // Runde 2): Prüfen und Umbenennen in einer Schleife konnte den Satz
-        // zur Hälfte ausführen — Hauptdatei umbenannt, `-wal` nicht. Der
-        // nächste Start hätte dann *fehlt* gesehen und eine neue Datenbank
-        // direkt neben das fremde `-wal` der alten gelegt. Genau die
+        // **Erst alle Ziele prüfen, dann umbenennen** (A5): Prüfen und Umbenennen in einer
+        // Schleife könnte den Satz zur Hälfte ausführen — Hauptdatei
+        // umbenannt, `-wal` nicht. Der nächste Start sähe dann *fehlt* und
+        // legte eine neue Datenbank direkt neben das fremde `-wal` der alten.
+        // Genau die
         // Angriffsrichtung „alte `-wal` wird auf die neue Datei angewandt".
         for (_, to) in &self.renames {
             if std::fs::symlink_metadata(to).is_ok() {
@@ -1047,7 +1042,7 @@ impl StartOverPlan {
 ///
 /// `include_wrapping` nimmt die Verpackungsdatei des Passwort-Modus mit
 /// (A5). **Nur, wenn sie selbst unbrauchbar ist** — die Begründung steht
-/// bei [`StartOverKey`].
+/// bei `StartOverKey`.
 pub fn plan_start_over_renames(db_path: &Path, include_wrapping: bool) -> StartOverPlan {
     let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
     let mut suffix = format!(".unreadable-{stamp}");
@@ -1070,7 +1065,7 @@ pub fn plan_start_over_renames(db_path: &Path, include_wrapping: bool) -> StartO
 
     let mut renames = Vec::new();
     let main_target = with_suffix(db_path, &suffix);
-    // `-journal` mit (spec-reviewer Runde 1): A5 nennt wörtlich nur Datei,
+    // `-journal` mit: A5 nennt wörtlich nur Datei,
     // `-wal` und `-shm`, aber A6 Schritt 4 entfernt `-journal` „aus
     // demselben Grund mit" — ein altes Rollback-Journal neben einer neuen,
     // leeren Datenbank gehört zu einer anderen Datei. Strenger als der

@@ -666,12 +666,12 @@ async fn assemble_and_open_the_gate(
     // Klarstellung 9: Erst jetzt dürfen die Plugins da sein, die Dateien,
     // Einstellungen oder das Betriebssystem berühren (A16).
     crate::register_unlocked_plugins(app);
+    // Issue #1719 (Spec 0101, A12.1): the security settings first, before any reader.
+    crate::security_settings::apply_after_unlock(app).await;
     // A16, zweite Hälfte: **nach** der Entsperrung gilt der Normalbetrieb
-    // (spec-reviewer Runde 6). Ohne diesen Aufruf liefen MCP-Autostart
-    // (Spec 0028 §9), das Aufräumen alter Sitzungen (0034) und die
-    // Migration der Klartext-Zeilen (0040) im Passwort-Modus für die ganze
-    // Sitzung nicht — der Doc-Kommentar von `spawn_post_startup_tasks`
-    // behauptete diesen Aufruf, und es gab ihn nicht.
+    // (spec-reviewer Runde 6): MCP-Autostart (Spec 0028 §9), Aufräumen alter
+    // Sitzungen (0034) und Migration der Klartext-Zeilen (0040) liefen sonst
+    // im Passwort-Modus nie.
     crate::spawn_post_startup_tasks(app);
     tracing::info!("unlocked and assembled the application state (Spec 0101, A16)");
     let _ = app.emit(UNLOCKED_EVENT, ());
@@ -1173,6 +1173,7 @@ mod tests {
                 ai_usage_observers: Default::default(),
                 activity: Default::default(),
                 ai_provider_decorators: Default::default(),
+                ai_provider_kinds: Default::default(),
             },
             Arc::new(ssh_manager_core::entitlements::FixedEntitlements(
                 ssh_manager_core::entitlements::Entitlements::free(),
@@ -1189,7 +1190,6 @@ mod tests {
         let wrapping = master_password::wrapping_file_path(&db_path);
         let gate = StartupGate::new(false);
         let pending = pending_for(db_path.clone());
-
         // Keine Datei: Schlüsselbund-Modus.
         let state = startup_state(&gate, &pending);
         assert_eq!(state.screen, "setUpMasterPassword");

@@ -14,15 +14,11 @@ use tracing_appender::non_blocking::WorkerGuard;
 /// Spec 0016, Abschnitt 3: "Aufbewahrung der letzten 14 Tage".
 const MAX_LOG_AGE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
-/// Fund (2026-09): mit `tracing_appender::rolling::daily`s alter
-/// Kurzform (`daily(dir, "smart-ssh.log")`) landete das Datum ans Ende des
-/// Dateinamens (`smart-ssh.log.2026-09-19`) — das `.log` in der Mitte
-/// bricht die dateityp-basierte Programm-/Icon-Zuordnung des
-/// Betriebssystems, die auf eine ENDENDE Erweiterung angewiesen ist (jeder
-/// Tageswechsel hätte sonst erneut zugeordnet werden müssen). Getrennt in
-/// Präfix + Suffix (s. `init_logging`s `Builder`-Aufruf), damit
-/// `tracing_appender` stattdessen `smart-ssh.2026-09-19.log` erzeugt —
-/// `.log` bleibt am Ende, unabhängig vom Datum dazwischen.
+/// Dateiname `smart-ssh.<Datum>.log`: Präfix und Suffix getrennt (s.
+/// `init_logging`s `Builder`-Aufruf), weil die Kurzform `rolling::daily(dir,
+/// "smart-ssh.log")` das Datum hinter `.log` hängt und die dateityp-basierte
+/// Programm-/Icon-Zuordnung des Betriebssystems eine ENDENDE Erweiterung
+/// braucht.
 const LOG_FILE_PREFIX: &str = "smart-ssh";
 const LOG_FILE_SUFFIX: &str = "log";
 
@@ -31,6 +27,8 @@ const LOG_FILE_SUFFIX: &str = "log";
 /// - macOS: `~/Library/Logs/Smart SSH/`
 /// - Windows: `%APPDATA%\Smart SSH\logs\`
 /// - Linux: `~/.local/state/smart-ssh/logs/`
+/// - Android: `logs` im App-Files-Ordner (Spec 0114)
+/// - mit Datenordner-Override: `logs` darin (siehe [`log_dir_in`])
 ///
 /// **Kein `directories::BaseDirs::data_dir()`-Wiederverwendungsmuster wie
 /// bei `persistence_sqlite::default_db_path`**: `~/Library/Logs` ist auf
@@ -44,7 +42,7 @@ const LOG_FILE_SUFFIX: &str = "log";
 /// `data_dir()` — Logs sind laut XDG-Basisverzeichnis-Spezifikation "state
 /// data", nicht "data", und die Spec verlangt exakt diesen Pfad.
 pub fn default_log_dir() -> PathBuf {
-    // Issue #1313: with a data-directory override the logs live inside it.
+    // With a data-directory override the logs live inside it.
     if let Some(dir) = persistence_sqlite::data_dir_override() {
         return log_dir_in(&dir);
     }
@@ -130,20 +128,14 @@ pub fn cleanup_old_logs(dir: &Path, max_age: Duration, now: SystemTime) -> io::R
 }
 
 /// Spec 0063, Teil 3: die zuletzt beschriebene Log-Datei in `dir` (nach
-/// `mtime` unter den Dateien, die mit [`LOG_FILE_PREFIX`] beginnen —
+/// `mtime` unter den Dateien, die mit [`LOG_FILE_PREFIX`] beginnen und auf
+/// [`LOG_FILE_SUFFIX`] enden; ein Fremdartefakt im Ordner darf nicht in ein
+/// geteiltes Diagnosepaket wandern —
 /// bewusst nicht das exakte `tracing_appender`-Datumssuffix geparst,
 /// funktioniert also unabhängig vom genauen Namensschema). `None`, falls
 /// der Ordner fehlt/leer ist oder keine passende, lesbare Datei enthält —
 /// der Diagnose-Export degradiert dann auf "keine Log-Zeilen verfügbar"
 /// statt abzustürzen.
-///
-/// Spec-reviewer-Fund (Follow-up-Review, Spec 0063): ursprünglich ohne
-/// Präfix-Filter (wie [`cleanup_old_logs`], das dieselbe Annahme trifft) —
-/// dort ist die Konsequenz eines Fremdartefakts mit neuerer `mtime` im
-/// (app-exklusiven) Log-Ordner nur eine überzählige Löschung, hier aber
-/// eine ungeprüfte Aufnahme in ein öffentlich geteiltes Diagnosepaket.
-/// Deshalb hier zusätzlich eingegrenzt, dort unverändert gelassen (kein
-/// Grund, dessen Verhalten zu ändern).
 fn most_recently_modified_file(dir: &Path) -> Option<PathBuf> {
     let entries = fs::read_dir(dir).ok()?;
     entries
@@ -199,25 +191,8 @@ pub fn default_filter() -> tracing_subscriber::EnvFilter {
     tracing_subscriber::EnvFilter::new(DEFAULT_FILTER_DIRECTIVES)
 }
 
-/// Richtet den globalen `tracing`-Subscriber ein: JSON-Lines in eine
-/// täglich rotierende Datei im plattformspezifischen Log-Ordner (Spec
-/// 0016, Abschnitt 2/3). Räumt vor dem Öffnen der aktuellen Datei alte
-/// Log-Dateien auf (s. [`cleanup_old_logs`]).
-///
-/// Gibt den [`WorkerGuard`] des nicht-blockierenden Writers zurück — dieser
-/// muss so lange am Leben bleiben, wie geloggt werden soll (er flusht den
-/// internen Puffer beim `Drop`). Der Aufrufer (`app_shell::run`) hält ihn
-/// deshalb als lokale Variable über die gesamte App-Laufzeit
-/// (`tauri::Builder::run` blockiert bis zum Beenden der App, danach ist ein
-/// finaler Flush ohnehin nicht mehr relevant).
-///
-/// Log-Level per `RUST_LOG`-Umgebungsvariable konfigurierbar
-/// (`tracing_subscriber::EnvFilter`), Default `info` — reicht für Spec
-/// 0016 Abschnitt 4 (Kontext/Chunks/Parsing/Filter-Entscheidung/SSH/
-/// Lifecycle sind alle `info`, nicht `debug`), ohne die Log-Dateien mit
-/// `trace`-Rauschen aus Bibliotheks-Crates aufzublähen.
 /// Hält den Flush-Wächter so, dass ihn auch ein Kommando auslösen kann
-/// (Spec 0101, Klarstellung 9; spec-reviewer Lauf 4, Fund 8).
+/// (Spec 0101, Klarstellung 9).
 ///
 /// **Warum es das braucht:** Der [`WorkerGuard`] schreibt den Puffer beim
 /// Freigeben. `run()` hält ihn über die ganze Laufzeit, und an den beiden
@@ -260,6 +235,21 @@ impl LogFlushOnDemand {
     }
 }
 
+/// Richtet den globalen `tracing`-Subscriber ein: JSON-Lines in eine
+/// täglich rotierende Datei im plattformspezifischen Log-Ordner (Spec
+/// 0016, Abschnitt 2/3). Räumt vor dem Öffnen der aktuellen Datei alte
+/// Log-Dateien auf (s. [`cleanup_old_logs`]).
+///
+/// Gibt den [`WorkerGuard`] des nicht-blockierenden Writers zurück — dieser
+/// muss so lange am Leben bleiben, wie geloggt werden soll (er flusht den
+/// internen Puffer beim `Drop`). Der Aufrufer (`app_shell::run`) legt ihn
+/// deshalb in [`LogFlushOnDemand`] ab, das über die gesamte App-Laufzeit
+/// lebt.
+///
+/// Log-Level per `RUST_LOG`-Umgebungsvariable konfigurierbar
+/// (`tracing_subscriber::EnvFilter`); ohne `RUST_LOG` gilt
+/// [`default_filter`] (`info`, Spec 0094 A3): Inhalte wie Kommandotexte
+/// stehen erst auf `debug` und gelangen so nicht ungefragt in die Datei.
 pub fn init_logging() -> WorkerGuard {
     let dir = default_log_dir();
     if let Err(err) = fs::create_dir_all(&dir) {
@@ -287,10 +277,10 @@ pub fn init_logging() -> WorkerGuard {
         .expect("Log-Datei-Rotation konnte nicht initialisiert werden");
     let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
 
-    // Unabhängiger Review-Pass (Spec 0016): Log-Dateien tragen Kommando-
+    // Log-Dateien (Spec 0016) tragen Kommando-
     // Text/System-Kontext (nur best-effort redigiert, s. `log_outgoing_
     // context`/`log_command_execution`) und verdienen dieselbe
-    // Zugriffsbeschränkung wie die SQLite-DB und `host_keys.json` (0700/
+    // Zugriffsbeschränkung wie die SQLite-DB (0700/
     // 0600) statt der OS-Standardrechte (typ. 0755/0644, weltlesbar).
     let permission_failures = harden_log_permissions(&dir);
 
@@ -315,9 +305,8 @@ pub fn init_logging() -> WorkerGuard {
 
 /// Setzt den Log-Ordner auf `0700` und jede darin liegende Datei auf
 /// `0600` — dasselbe Muster wie
-/// `persistence_sqlite::store::SqliteProfileStore::connect` (DB-Datei) und
-/// `host_key_store::write_atomically` (`host_keys.json`). Best-effort (wie
-/// dort): ein fehlgeschlagenes `chmod` verhindert nicht den App-Start.
+/// `persistence_sqlite::store::SqliteProfileStore` (DB-Datei und -Ordner).
+/// Best-effort (wie dort): ein fehlgeschlagenes `chmod` verhindert nicht den App-Start.
 /// Failures are returned (not logged) because the subscriber is not yet
 /// installed at this point; the caller logs them after initialisation.
 #[cfg(unix)]
@@ -415,10 +404,9 @@ mod tests {
         assert!(!path.exists());
     }
 
-    /// Unabhängiger Review-Pass (Spec 0016): Log-Ordner/-Dateien müssen
-    /// dieselbe 0700/0600-Beschränkung bekommen wie die SQLite-DB und
-    /// `host_keys.json` (s. `store::tests`/`host_key_store::tests::
-    /// test_t10_posix_permissions_enforced` für dasselbe Testmuster).
+    /// Spec 0016: Log-Ordner/-Dateien müssen
+    /// dieselbe 0700/0600-Beschränkung bekommen wie die SQLite-DB (s.
+    /// `store::tests` für dasselbe Testmuster).
     #[cfg(unix)]
     #[test]
     fn test_harden_log_permissions_sets_0700_dir_and_0600_files() {
@@ -601,7 +589,7 @@ mod tests {
         assert_eq!(result, vec!["new content"]);
     }
 
-    /// Spec-reviewer-Fund (Follow-up-Review, Spec 0063): eine Fremddatei im
+    /// Spec 0063: eine Fremddatei im
     /// Log-Ordner mit neuerer `mtime` als die eigentliche Log-Datei darf
     /// nicht ausgewählt werden — sonst würde ihr (unbekannter, ggf.
     /// sensibler) Inhalt ungeprüft ins öffentlich geteilte Diagnosepaket
@@ -632,7 +620,7 @@ mod tests {
         assert_eq!(result, vec!["actual log content"]);
     }
 
-    /// Spec 0101, Klarstellung 9 (spec-reviewer Lauf 4, Fund 8): Der
+    /// Spec 0101, Klarstellung 9: Der
     /// Flush-Wächter lässt sich aus einem Kommando heraus auslösen — genau
     /// einmal, und ein zweiter Aufruf ist harmlos.
     ///

@@ -1,5 +1,5 @@
-//! Spec 0020, section 4.3: the privileged write fallback runs `cp`/`install`
-//! under `/bin/sh -c`, so the login shell of the server account only reads
+//! Spec 0020, section 4.3: the privileged write fallback runs `cp`, `ln`,
+//! `rm` and `install` under `/bin/sh -c`, so the login shell of the server account only reads
 //! one quoted word. The commands built here are run through every login
 //! shell installed on the test machine with a stand-in `sudo` that prints
 //! its arguments: each path must arrive as exactly one argument.
@@ -18,7 +18,9 @@ use super::*;
 /// all emitted events.
 async fn sudo_fallback_for(path: &str) -> (Vec<String>, Vec<serde_json::Value>) {
     let transport = MockSshTransport::default()
-        .with_prefix_response("/bin/sh -c 'sudo -S cp -p ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
         .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
@@ -32,9 +34,11 @@ async fn sudo_fallback_for(path: &str) -> (Vec<String>, Vec<serde_json::Value>) 
         transport,
     );
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
+    // The privileged `ln` made the backup: `lstat` finds a regular file there.
     let sftp = MockSftpSession::new()
         .with_file(path, b"alt".to_vec())
-        .with_permission_denied(path);
+        .with_permission_denied(path)
+        .with_lstat_prefix(format!("{path}.smartssh-backup-"), false, false);
     session.set_sftp_for_tests(Box::new(sftp)).await;
 
     let emitter = TestEmitter::default();
@@ -100,7 +104,7 @@ fn arguments_seen_by_sudo(shell: &str, line: &str, bin: &std::path::Path) -> Vec
 
 #[cfg(unix)]
 #[tokio::test]
-async fn test_sudo_fallback_paths_reach_cp_and_install_unchanged_in_every_login_shell() {
+async fn test_sudo_fallback_paths_reach_cp_ln_rm_and_install_unchanged_in_every_login_shell() {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = tempfile::tempdir().unwrap();
@@ -125,17 +129,28 @@ async fn test_sudo_fallback_paths_reach_cp_and_install_unchanged_in_every_login_
         "-t/etc/cron.d".to_string(),
     ] {
         let (commands, _) = sudo_fallback_for(&path).await;
-        assert_eq!(commands.len(), 2, "{path}: {commands:?}");
+        // Backup copy (bounded `cp -p` in `sh -c` with the paths as
+        // positional arguments), link, removal of the copy, install.
+        assert_eq!(commands.len(), 4, "{path}: {commands:?}");
         for shell in &shells {
             let cp = arguments_seen_by_sudo(shell, &commands[0], &bin);
+            assert_eq!(cp.len(), 7, "{shell} {path}: {cp:?}");
+            assert_eq!(cp[..3], ["-S", "sh", "-c"], "{shell} {path}");
+            assert!(cp[3].contains("cp -p -- \"$1\" \"$2\""), "{shell}: {cp:?}");
+            assert_eq!(cp[5], path, "{shell}");
+            assert!(cp[6].starts_with(&path), "{shell}: {cp:?}");
+            let ln = arguments_seen_by_sudo(shell, &commands[1], &bin);
+            assert_eq!(ln.len(), 6, "{shell} {path}: {ln:?}");
+            assert_eq!(ln[..4], ["-S", "ln", "-n", "--"], "{shell} {path}");
+            assert_eq!(ln[4], cp[6], "{shell}");
+            assert!(ln[5].starts_with(&path), "{shell}: {ln:?}");
+            let rm = arguments_seen_by_sudo(shell, &commands[2], &bin);
             assert_eq!(
-                cp[..5],
-                ["-S", "cp", "-p", "--", path.as_str()],
+                rm,
+                ["-S", "rm", "-f", "--", cp[6].as_str()],
                 "{shell} {path}"
             );
-            assert_eq!(cp.len(), 6, "{shell} {path}: {cp:?}");
-            assert!(cp[5].starts_with(&path), "{shell}: {cp:?}");
-            let install = arguments_seen_by_sudo(shell, &commands[1], &bin);
+            let install = arguments_seen_by_sudo(shell, &commands[3], &bin);
             assert_eq!(install.len(), 7, "{shell} {path}: {install:?}");
             assert_eq!(
                 install[..5],

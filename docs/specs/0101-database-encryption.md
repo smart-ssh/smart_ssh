@@ -179,6 +179,9 @@ Nicht-Ziele:
   das neue Master-Passwort wird **zuerst** eingerichtet (A13), die neue
   Verpackungsdatei geschrieben, erst dann werden die alten Dateien
   umbenannt. Bricht der Nutzer das Einrichten ab, bleibt alles unverändert.
+  Die vertrauten Host-Keys und Sicherheitseinstellungen (A12.1) liegen in der
+  umbenannten Datenbank; der frische Start beginnt ohne vertraute Hosts und
+  mit den Standardwerten.
 - **A6** Umwandlung einer Klartext-Datei, vor den Migrationen:
   1. Original öffnen, WAL vollständig einspielen, schließen;
   2. verschlüsselte Kopie in eine Zwischendatei schreiben; die Zwischendatei
@@ -234,9 +237,67 @@ Nicht-Ziele:
   Einstellungsdatei wird mit gleichem Wert übernommen, zurückgelesen, dann
   dort entfernt — **nur in dem Start, in dem der Nutzer die Umwandlung einer
   Klartext-Datenbank in D5 bestätigt hat** (der einmalige Umzug beim
-  Upgrade). In jedem anderen Start wird ein Token in der Einstellungsdatei
-  nicht benutzt, sondern entfernt, und hat die Datenbank keines, wird ein
-  neues erzeugt. Erzeugen und Erneuern schreiben nur in die Datenbank.
+  Upgrade), und nie in einer neu angelegten Datenbank (A12.1) oder nach dem
+  ersten Umzug. In jedem anderen Fall wird ein Token in der
+  Einstellungsdatei nicht benutzt, sondern ungelesen entfernt, und hat die
+  Datenbank keines, wird ein neues erzeugt. Erzeugen und Erneuern schreiben
+  nur in die Datenbank.
+- **A12.1** Die Sicherheitseinstellungen (rote Befehle immer bestätigen,
+  Risiko-Zweitmeinung, MCP-Schalter, freigegebene Server und
+  Bestätigungs-Timeout, Leerlauf-Timeout der erhöhten Dateiübertragung, Tags
+  des lokalen Pseudo-Servers) und die vertrauten Host-Keys liegen in der
+  Datenbank. Einmalig beim Upgrade werden sie aus `settings.json` bzw.
+  `host_keys.json` geschrieben, zurückgelesen und verglichen, dann erst in
+  der Datei entfernt und als „umgezogen" in der Datenbank vermerkt; scheitert
+  ein Schritt davor, bleibt die Datei unverändert und es wird beim nächsten
+  Start erneut versucht. Nach dem Vermerk wird ein solcher Wert bzw. eine
+  `host_keys.json` nie mehr gelesen (nur einmal als Warnung ohne Werte
+  gemeldet und entfernt). Ein Lesefehler der Datenbank ist ein Fehler, nie
+  „keine Einstellung" oder „kein bekannter Host": Rote Befehle verlangen dann
+  Bestätigung, der Leerlauf-Timeout nimmt den kürzesten Wert (5 Minuten), die
+  Zweitmeinung ist „nicht verfügbar", MCP-Einstellungen melden einen Fehler.
+  Sind die Tags des lokalen Pseudo-Servers nicht lesbar, zeigt die
+  Serverliste den lokalen Eintrag ohne Tags (die entfernten Server bleiben
+  sichtbar); Regeln, die von den Tags abhängen, scheitern weiterhin. Im
+  Master-Passwort-Modus läuft der Umzug nach dem Entsperren. Solange der Umzug
+  aussteht, gelten die sichersten Werte (rote Befehle verlangen Bestätigung,
+  Zweitmeinung nicht verfügbar); eine nicht lesbare `settings.json` lässt ihn
+  ausstehen, und ein schon in der Datenbank stehender Wert wird nie von einem
+  Wert aus der Datei überschrieben. Eine neu angelegte Datenbank (erster
+  Start, „neu beginnen") beginnt mit allen Vermerken (Einstellungen, Host-Keys, MCP-Token) auf
+  „umgezogen", gesetzt vor der ersten Migration: eine
+  vorhandene `settings.json`/`host_keys.json` wird dort nie gelesen, nur
+  gemeldet und entfernt. Jede Sicherheitseinstellung wird beim
+  Speichern gegen dieselben Grenzen geprüft wie beim Umzug und beim
+  Backup-Import (Form des Werts; Listen höchstens 10 000 Einträge zu je
+  höchstens 1 024 Byte, Zahlen höchstens 4 294 967 295 – z. B. die Tags
+  des lokalen Pseudo-Servers, die freigegebenen Server und der
+  Bestätigungs-Timeout); ein Wert außerhalb davon wird abgelehnt, der
+  gespeicherte Wert bleibt unverändert. Beim Umzug lässt ein ungültiger
+  Tag-Wert den Umzug scheitern (nie still verworfen), jeder andere ungültige
+  Wert wird übersprungen (er gilt wie „nicht gesetzt"); das Backup lässt bei
+  einem ungültigen gespeicherten Wert den ganzen Abschnitt weg statt nur
+  diesen Eintrag. Restrisiko: Wer die Datenbankdatei oder die Dateien daneben
+  ersetzen kann, hat zwei Wege (siehe THREAT-MODEL.md, Abschnitt 6): (a) eine
+  verschlüsselte Kopie beliebigen Alters einspielen, auch eine teilweise
+  (etwa nur eine ältere Write-Ahead-Log-Datei (`-wal`) neben der aktuellen
+  Datenbankdatei); sie bringt ältere Host-Keys, Einstellungen und das
+  MCP-Token zurück, und stammt sie aus der Zeit vor dem Umzug, läuft der
+  Umzug erneut und die Klartext-Dateien daneben werden übernommen. (b) eine
+  selbst angelegte Klartext-Datenbank einspielen, die eigene vertraute
+  Host-Keys, Sicherheitseinstellungen und ein MCP-Token mitbringen kann, den
+  Umzug offen lassen kann und eingeschleuste Werte gegen die Änderungen des
+  Nutzers in Kraft halten kann. Keiner der Wege braucht den Schlüssel. Weg (a)
+  braucht nur Schreibzugriff auf das Datenverzeichnis (eine ältere
+  Write-Ahead-Log-Datei kann dort ohne den Schlüssel liegen bleiben); Weg (b)
+  braucht Schreibzugriff auf die Datenbankdatei. Jeder Umzugs-Vermerk wird
+  beim Setzen in die Hauptdatei übernommen (Checkpoint) und die Datenbank beim
+  Beenden geschlossen. Noch nicht übernommene Änderungen können durch Entfernen
+  der Write-Ahead-Log-Datei zurückgesetzt werden; das gilt auch für einen
+  Umzugs-Vermerk, dessen Checkpoint nicht abgeschlossen wurde (ein Abbruch
+  direkt nach dem Setzen oder ein anderer Prozess, der die Datenbank offen
+  hält, auch bei normalem Beenden); dann läuft der Umzug erneut aus den
+  Klartext-Dateien, die noch daneben liegen.
 
 ### Etappe 3 — Master-Passwort
 
@@ -406,6 +467,19 @@ Marker je Test eindeutig: `host-0101.example`, `user-0101`, `Header-0101`,
   Token in der Datenbank, gleicher Wert, Schlüssel dort entfernt; ohne
   bestätigte Umwandlung → neues Token in der Datenbank, Wert aus der Datei
   entfernt und nicht benutzt; Erneuern schreibt nicht dorthin.
+- **T12.1 (A12.1):** Schlüssel in `settings.json` ohne Vermerk → Werte in der
+  Datenbank, aus der Datei entfernt, Vermerk gesetzt; danach wirkt
+  `redRiskAlwaysConfirm=false` in der Datei nicht; `host_keys.json` →
+  gleiche Fingerabdrücke in der Datenbank, Datei entfernt, eine spätere
+  Datei mit zusätzlichem Eintrag macht den Host nicht vertraut;
+  Fehlerinjektion beim Schreiben → Dateien unverändert, kein Vermerk;
+  neu angelegte Datenbank mit vorhandenen Dateien → beide Vermerke gesetzt,
+  Dateien ungelesen entfernt; jede Sicherheitseinstellung außerhalb der
+  Grenzen (z. B. Bestätigungs-Timeout über 4 294 967 295 Sekunden,
+  Zulassungsliste und Tags mit 10 001 Einträgen) → beim
+  Speichern abgelehnt, der gespeicherte Wert bleibt unverändert; beim Umzug
+  scheitern Tags über der Grenze, andere ungültige Werte werden
+  übersprungen.
 - **T13 (A13–A15):** Einrichten → Schlüsselbund ohne K, Verpackungsdatei da;
   Passwort mit 11 Zeichen und ohne Bestätigung abgelehnt; Fehlerinjektion
   nach dem Schreiben der Verpackung → K bleibt im Schlüsselbund. Neustart

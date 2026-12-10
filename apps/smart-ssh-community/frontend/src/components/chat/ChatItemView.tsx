@@ -8,6 +8,8 @@ import { useTranslation } from "react-i18next";
 import { type LiveOutput } from "../../lib/liveOutput";
 import { type ComposerAttachment } from "../../extensions/registry";
 import type { ActionUserDecision, DocumentFormat, InjectionCheckState } from "../../api/types";
+import { ProviderActivityCard } from "./ProviderActivityCard";
+import { ProviderConfirmationCard } from "./ProviderConfirmationCard";
 import { DocumentCard } from "./DocumentCard";
 import { WebActivityCard } from "../WebActivityCard";
 import { InjectionCheckStatus } from "../InjectionCheckStatus";
@@ -15,6 +17,7 @@ import { QuestionCard, type QuestionState } from "../QuestionCard";
 import type { TranslateFn } from "../../i18nTypes";
 import { CommandText } from "./CommandText";
 
+/** One transcript entry; picks the card for `item.type` (an `action` item falls through to `ActionCard`). */
 export const ChatItemView = memo(function ChatItemView({
   item,
   liveOutput,
@@ -27,28 +30,34 @@ export const ChatItemView = memo(function ChatItemView({
   retryDisabled = false,
   questionState,
   onQuestionAnswer,
+  onProviderAnswer,
+  focusComposer,
   serverId,
   sessionId,
 }: {
   item: ChatItem;
-  /** Issue #325: live output while the command runs (`undefined` before
+  /** Live output while the command runs (`undefined` before
    * the first output and after the result). */
   liveOutput?: LiveOutput;
-  /** Issue #327: the backend marked the running command as probably
+  /** The backend marked the running command as probably
    * waiting for input. */
   waitingForInput?: boolean;
-  /** Issue #693: state of the injection check of this item, if any. */
+  /** State of the injection check of this item, if any. */
   injectionCheck?: InjectionCheckState;
   onRespond: (actionId: string, decision: ActionUserDecision) => void;
   onExport: (contentMarkdown: string, title: string, format: DocumentFormat) => Promise<void>;
-  /** Spec 0065, Teil 2 — s. `ChatPanel`s `handleContinueTruncated`-Kommentar. */
+  /** Spec 0065, Teil 2 — s. `useChatSend`s `handleContinueTruncated`-Kommentar. */
   onContinueTruncated: (itemId: string) => void;
-  /** Issue #600 — "Try again" on a retryable error card. */
+  /** "Try again" on a retryable error card. */
   onRetryTurn?: (itemId: string) => void;
   retryDisabled?: boolean;
-  /** Issue #547: derived lock state / answer handler of a question card. */
+  /** Derived lock state / answer handler of a question card. */
   questionState?: QuestionState;
   onQuestionAnswer?: (text: string) => void;
+  /** Answer to a provider question (issue #1641). */
+  onProviderAnswer?: (requestId: string, optionId: string) => void;
+  /** Focuses the composer; returns whether it took focus (provider card). */
+  focusComposer?: () => boolean;
   serverId: string;
   sessionId: string;
 }) {
@@ -63,6 +72,14 @@ export const ChatItemView = memo(function ChatItemView({
         onAnswer={onQuestionAnswer ?? (() => {})}
       />
     );
+  }
+  if (item.type === "providerActivity") {
+    return <ProviderActivityCard activity={item.activity} />;
+  }
+  if (item.type === "providerConfirmation") {
+    return <ProviderConfirmationCard item={item} onAnswer={onProviderAnswer ?? (() => {})}
+        focusComposer={focusComposer}
+      />;
   }
   if (item.type === "document") {
     return (
@@ -121,11 +138,9 @@ export const ChatItemView = memo(function ChatItemView({
     return <div className="px-1 text-xs text-fg-subtle"><Icon name="stop" className="mr-1 inline align-text-bottom" /> {t("chat.responseCancelled")}</div>;
   }
   if (item.type === "emptyResponse") {
-    // Spec 0080, A3: kein „Weiter"-Knopf (der Fortsetzungstext meint eine
-    // abgeschnittene Antwort, das passt hier nicht) und keine
-    // Export-/Notiz-Leiste (es gibt nichts zu exportieren) — anders als die
-    // Kürzungs-Karte unten (`AssistantMessageView`, `truncated`) bewusst
-    // kein eigenständiges Element mit Aktionen, nur ein Hinweis.
+    // Spec 0080, A3: a notice only. No "Continue" button (its text refers to a
+    // truncated reply) and no export/note bar (nothing to export), unlike the
+    // truncation notice in `AssistantMessageView`.
     return (
       <div className="border border-warning-border-strong/40 bg-surface-raised px-3 py-2 text-sm text-warning-fg-softer">
         {t("chat.emptyResponse")}
@@ -224,7 +239,7 @@ export const ChatItemView = memo(function ChatItemView({
       waitingForInput={waitingForInput}
       injectionCheck={injectionCheck}
       onRespond={onRespond}
-            serverId={serverId}
+      serverId={serverId}
       sessionId={sessionId}
     />
   );

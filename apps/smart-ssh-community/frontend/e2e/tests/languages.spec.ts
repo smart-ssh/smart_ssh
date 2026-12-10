@@ -57,7 +57,6 @@ async function switchLanguage(page: Page, from: Catalog, to: "de" | "en") {
   await page.getByRole("button", { name: ENDONYMS[to], exact: true }).click();
   // The UI switches at once: the settings title is now in the new language.
   await expect(page.getByRole("heading", { name: tr(CATALOGS[to], "settings.title"), exact: true })).toBeVisible();
-  await page.getByRole("button", { name: tr(CATALOGS[to], "common.close"), exact: true }).click();
 }
 
 async function checkMainScreens(page: Page, c: Catalog) {
@@ -91,7 +90,6 @@ async function checkSettings(page: Page, c: Catalog) {
     await expect(category).toHaveAttribute("aria-current", "page");
     await expectNoRawKeys(page, `Settings → ${await category.innerText()}`);
   }
-  await page.getByRole("button", { name: tr(c, "common.close"), exact: true }).click();
 }
 
 test("the selected language segment has a 2 px accent bottom border, the other has none", async ({ app }) => {

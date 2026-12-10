@@ -3,7 +3,7 @@
 // goes through the same `onMove` (→ `performMove`) as a drop.
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { buildGroupTree, type GroupTreeNode } from "../lib/groupTree";
+import { flattenGroupOptions } from "../lib/groupTree";
 import { classifyDrop, type DragItem, type DropTarget } from "../lib/treeDrag";
 import type { GroupDto, ServerDto } from "../api/types";
 import { Button, DialogFrame, Icon } from "./ui";
@@ -18,20 +18,10 @@ interface Props {
   onClose: () => void;
 }
 
-function flatten(nodes: GroupTreeNode[], depth: number, out: { group: GroupDto; depth: number }[]) {
-  for (const n of nodes) {
-    out.push({ group: n.group, depth });
-    flatten(n.children, depth + 1, out);
-  }
-  return out;
-}
-
 export function MoveToDialog({ item, groups, servers, onMove, onKeepAsRegular, onClose }: Props) {
   const { t } = useTranslation();
-  const entries = useMemo(
-    () => flatten(buildGroupTree(groups, servers, []).roots, 0, []),
-    [groups, servers],
-  );
+  // Groups with a missing parent are listed at depth 0, like in the other group pickers.
+  const entries = useMemo(() => flattenGroupOptions(groups), [groups]);
   const choose = (target: DropTarget) => {
     onClose();
     onMove(item, target);

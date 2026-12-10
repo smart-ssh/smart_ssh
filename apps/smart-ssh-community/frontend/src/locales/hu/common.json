@@ -137,8 +137,10 @@
     "close": "Bezárás"
   },
   "sidebar": {
-    "addGroup": "+ Csoport",
-    "addServer": "+ Szerver",
+    "addGroup": "Új csoport",
+    "addServer": "Új szerver",
+    "addTo": "Hozzáadás: {{name}}",
+    "addTopLevel": "Hozzáadás a legfelső szintre",
     "empty": "Még nincs létrehozva semmi.",
     "importSshConfig": "Importálás …",
     "importSshConfigHint": "Szerverek importálása OpenSSH ssh_config fájlból",
@@ -154,7 +156,9 @@
     "current": "jelenlegi",
     "hintGroup": "→ áthelyezés ebbe a csoportba",
     "hintCycle": "A csoport nem helyezhető a saját alcsoportjába",
-    "moveTo": "„{{name}}” áthelyezése ide…"
+    "moveTo": "„{{name}}” áthelyezése ide…",
+    "actionsFor": "Műveletek: „{{name}}”",
+    "moveToEntry": "Áthelyezés ide…"
   },
   "copyMarker": {
     "badge": "Másolat",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Eltávolítja a másolatjelölést erről a csoportról és mindenről, ami benne van (csoport: {{groups}}, szerver: {{servers}})."
   },
   "management": {
-    "emptyState": "Válasszon ki egy csoportot vagy szervert balra, vagy hozzon létre újat a(z) \"{{addGroup}}\"/\"{{addServer}}\" gombbal.",
+    "emptyState": "Válasszon ki egy csoportot vagy szervert balra, vagy hozzon létre újat a „+” gombokkal.",
     "back": "Vissza"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Csatlakozás",
     "connectSaveFirst": "Először mentse a módosításokat",
+    "duplicate": "Duplikálás",
+    "duplicateSaveFirst": "Előbb mentse",
+    "copyName": "{{name}} (másolat)",
+    "copyNameN": "{{name}} (másolat {{n}})",
     "hostKeys": {
       "title": "Gazdakulcsok",
       "none": "Még nincs tárolt gazdakulcs. Az első csatlakozáskor kerül mentésre."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Csak akkor szükséges, ha az automatikus felismerés nem sikerül az emelt jogú fájlböngészőnél, pl. /usr/lib/openssh/sftp-server. Üres = automatikus.",
     "elevationAllowedLabel": "Emelt jogosultságok engedélyezése a fájlböngészőben",
     "elevationAllowedHint": "Kikapcsolva a fájlböngésző nem kínál emelt jogosultságokat ehhez a szerverhez.",
+    "fileTransferOnlyLabel": "Csak fájlátvitel (terminál nélkül)",
+    "fileTransferOnlyHint": "Kihagyja a terminált és a parancsellenőrzéseket. Olyan szerverekhez, amelyek csak SFTP-t engedélyeznek.",
     "startDirectoryLabel": "Kezdőkönyvtár (terminál és fájlböngésző)",
     "startDirectoryPlaceholder": "Saját könyvtár",
     "startDirectoryHint": "Abszolút útvonal (/…) vagy ~/-lel kezdődő útvonal. A terminál látható cd-vel vált oda, a fájlböngésző ott nyílik meg. Az AI-parancsok mindig a saját könyvtárban futnak. Üres = saját könyvtár.",
@@ -420,7 +430,9 @@
     "mcpOrigin": "Külső eszköz (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "külső eszköz (MCP)",
     "mcpOriginHint": "Ezt a műveletet nem a belső csevegés, hanem egy külső eszköz kérte a helyi MCP-szerveren keresztül.",
-    "waitingForInputHint": "Ez a parancs valószínűleg bemenetre vár. Állítsa le, és az MI nem interaktív változatot javasol."
+    "waitingForInputHint": "Ez a parancs valószínűleg bemenetre vár. Állítsa le, és az MI nem interaktív változatot javasol.",
+    "showOriginal": "Eredeti megjelenítése",
+    "showFormatted": "Formázott megjelenítése"
   },
   "confirmDialog": {
     "editableCommand": "Parancs – szerkeszthető",
@@ -514,7 +526,8 @@
     },
     "confirmClosePending": "A(z) \"{{name}}\" megerősítése még függőben van. Mégis bezárja a lapot? A függő művelet ekkor elutasítottnak minősül.",
     "pendingBadge": "Függőben",
-    "newConnection": "Új kapcsolat"
+    "newConnection": "Új kapcsolat",
+    "allTabs": "Összes lap"
   },
   "aiProvider": {
     "openLogs": "Diagnosztikai naplók megnyitása a fájlkezelőben",
@@ -522,6 +535,7 @@
     "configuredProvidersTitle": "Beállított szolgáltatók",
     "active": "aktív",
     "setActive": "Aktívvá tétel",
+    "unavailableNote": "Nem érhető el – ez a szolgáltatótípus nem része ennek a telepítésnek. Csak törölni lehet.",
     "addProvider": "Szolgáltató hozzáadása",
     "editProvider": "Szolgáltató szerkesztése",
     "apiKeyUnchangedPlaceholder": "Változatlan – adjon meg új kulcsot a cseréhez",
@@ -603,6 +617,12 @@
     "SSH_AUTH_FAILED": "A bejelentkezés elutasítva. Ellenőrizze a felhasználónevet és a jelszót vagy kulcsot a szerverbeállításokban.",
     "SSH_HOST_KEY_REJECTED": "A gazdakulcs elutasítva",
     "SSH_CHANNEL_ERROR": "Csatornahiba",
+    "SSH_SHELL_UNAVAILABLE": "A szerver ehhez a bejelentkezéshez nem kínál interaktív shellt.",
+    "SSH_EXEC_UNAVAILABLE": "A szerver ehhez a bejelentkezéshez nem engedélyezi a parancsok futtatását.",
+    "SERVER_NO_USABLE_CHANNEL": "A szerver ehhez a bejelentkezéshez sem shellt, sem parancsfuttatást, sem fájlátvitelt nem kínál.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "Az SFTP nem érhető el ezen a szerveren, amely „Csak fájlátvitel” beállítású. A terminál használatához kapcsold ki ezt a beállítást a szerver beállításaiban.",
+    "ACTION_EXEC_MISSING": "Ez a szerver nem engedi a parancsok futtatását. Az MI parancsa nem futott le.",
+    "ACTION_SFTP_MISSING": "Ez a szerver nem kínál fájlhozzáférést (SFTP). Az MI fájlműveletét nem hajtotta végre.",
     "SSH_TIMEOUT": "A szerver nem válaszol. Ellenőrizze a címet, a portot és a tűzfalat, majd csatlakozzon újra.",
     "SSH_JUMP_HOST_CYCLE": "Körkörös ugrógép-lánc észlelve",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "A hitelesítő adatok feloldása sikertelen",
@@ -710,6 +730,7 @@
     "SESSION_NOT_FOUND": "Ez a munkamenet már nincs megnyitva. Nyisd meg újra a szerverlistából.",
     "SSH_SFTP_ALREADY_EXISTS": "Már létezik ilyen nevű fájl vagy mappa",
     "SSH_SFTP_TREE_CHANGED": "A mappa megváltozott a művelet közben (egy benne lévő mappát lecseréltek); a művelet ott leállt. Ellenőrizze a mappát, majd futtassa újra a műveletet",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "A fájl nagyobb a jelzett méreténél (pl. egy /proc alatti speciális fájl); a biztonsági mentés megszakadt, a fájl nem módosult",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat."
   },
@@ -1385,7 +1406,33 @@
     "injectionConfirmReason": "Indok: {{reason}}",
     "openLinkTitle": "Megnyitja a hivatkozást a böngészőben?",
     "openLinkMessage": "Ez a hivatkozás a webböngészőjében nyílik meg:\n\n{{url}}",
-    "openLinkOpen": "Megnyitás"
+    "openLinkOpen": "Megnyitás",
+    "providerText": {
+      "showMore": "Több megjelenítése",
+      "showLess": "Kevesebb megjelenítése"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Eszköz",
+        "plan": "Terv",
+        "thought": "Gondolat",
+        "notice": "Értesítés"
+      },
+      "status": {
+        "pending": "Várakozik",
+        "running": "Fut",
+        "completed": "Kész",
+        "failed": "Sikertelen"
+      },
+      "showDetail": "Részletek megjelenítése",
+      "hideDetail": "Részletek elrejtése"
+    },
+    "providerConfirmation": {
+      "heading": "Az AI-szolgáltató kérdése",
+      "notRun": "Ez a válasz nem futtat semmit a szerveren.",
+      "chosen": "Ezt választottad: {{label}}",
+      "cancelled": "Megszakítva"
+    }
   },
   "notes": {
     "largeNoteHint": "Ez a jegyzet nagyon nagy, ezért hosszú munkamenetekben lerövidülhet az AI-kontextusban. A mentett jegyzet teljes marad.",
@@ -1417,6 +1464,14 @@
     "splitHandle": "Panelelválasztó",
     "terminalTab": "Terminál",
     "filesTab": "Fájlok",
+    "noShell": {
+      "title": "Nincs elérhető shell",
+      "text": "Ez a szerver csak fájlátvitelt engedélyez. A fájlokat a fájlböngészőben kezelheti."
+    },
+    "noSftp": {
+      "title": "A fájlátvitel nem érhető el",
+      "text": "Ez a szerver nem kínál SFTP-hozzáférést. A fájlokkal a terminálban dolgozhat."
+    },
     "aiTab": "MI",
     "paneTabs": "Munkamenet-panelek",
     "moreActions": "További műveletek",
@@ -1519,8 +1574,8 @@
   "backup": {
     "title": "Titkosított mentés",
     "intro": "Egyetlen titkosított fájlba menti az összes Smart SSH-adatodat, és később visszaállítja, pl. új számítógépen.",
-    "included": "Tartalma: szerverek, mappák, címkék, szűrőszabályok, szerverjegyzetek, AI-szolgáltatók, mentett hitelesítő adatok (titkosítva) és megbízható gazdakulcsok.",
-    "excluded": "Nem tartalmaz: csevegési előzményeket, használati adatokat, eszközbeállításokat és a lemezen lévő kulcsfájlokat.",
+    "included": "Tartalma: szerverek, mappák, címkék, szűrőszabályok, szerverjegyzetek, AI-szolgáltatók, mentett hitelesítő adatok (titkosítva), megbízható gazdakulcsok és biztonsági beállítások.",
+    "excluded": "Nem tartalmaz: csevegési előzményeket, használati adatokat, egyéb eszközbeállításokat, az MCP-tokent és a lemezen lévő kulcsfájlokat.",
     "restoreInfo": "A visszaállítás felülírja az eszköz összes adatát. A jelenlegi adatok előbb mentésre kerülnek, a szerverek pedig egy dátumozott mappába kerülnek.",
     "export": "Mentés exportálása…",
     "restore": "Visszaállítás mentésből…",

@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 
 /// Current number of production exceptions. May only be lowered.
-const MAX_EXCEPTIONS: usize = 24;
+const MAX_EXCEPTIONS: usize = 22;
 
 const MARKERS: [&str; 2] = [
     "#[expect(clippy::too_many_lines",

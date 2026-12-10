@@ -6,8 +6,8 @@
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use russh::client::Msg;
-use russh::{Channel, ChannelMsg};
+use crate::request_reply::ReplayChannel;
+use russh::ChannelMsg;
 use ssh_manager_core::ssh::{SshError, SudoPromptError, TaskSpawner};
 use ssh_manager_core::sync::lock_tolerating_poison;
 use tokio::io::{duplex, split, AsyncReadExt, AsyncWriteExt, DuplexStream};
@@ -81,7 +81,7 @@ impl StderrWatch {
 /// Reads channel messages until the marker is the whole last line of stderr. sudo exiting first
 /// (or the channel ending, or the timeout) is an error; nothing was written.
 pub(crate) async fn wait_for_marker(
-    channel: &mut Channel<Msg>,
+    channel: &mut ReplayChannel,
     watch: &mut StderrWatch,
     timeout: Duration,
 ) -> Result<(), SudoPromptError> {
@@ -207,7 +207,7 @@ impl BridgeHandle {
 /// the returned stream (the SFTP protocol) and keeps watching stderr. A
 /// second marker means a wrong password: the channel is closed at once.
 pub(crate) fn bridge(
-    mut channel: Channel<Msg>,
+    mut channel: ReplayChannel,
     mut watch: StderrWatch,
     spawner: Option<&TaskSpawner>,
 ) -> (DuplexStream, BridgeHandle) {

@@ -137,8 +137,10 @@
     "close": "Fermer"
   },
   "sidebar": {
-    "addGroup": "+ Groupe",
-    "addServer": "+ Serveur",
+    "addGroup": "Nouveau groupe",
+    "addServer": "Nouveau serveur",
+    "addTo": "Ajouter à {{name}}",
+    "addTopLevel": "Ajouter au niveau supérieur",
     "empty": "Rien n’a encore été créé.",
     "importSshConfig": "Importer …",
     "importSshConfigHint": "Importer des serveurs depuis un fichier ssh_config OpenSSH",
@@ -154,7 +156,9 @@
     "current": "actuel",
     "hintGroup": "→ déplacer dans ce groupe",
     "hintCycle": "Un groupe ne peut pas être déplacé dans son propre sous-groupe",
-    "moveTo": "Déplacer « {{name}} » vers…"
+    "moveTo": "Déplacer « {{name}} » vers…",
+    "actionsFor": "Actions pour « {{name}} »",
+    "moveToEntry": "Déplacer vers…"
   },
   "copyMarker": {
     "badge": "Copie",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Retire le marquage de copie de ce groupe et de tout son contenu (groupes : {{groups}}, serveurs : {{servers}})."
   },
   "management": {
-    "emptyState": "Sélectionnez un groupe ou un serveur à gauche, ou créez un élément via « {{addGroup}} »/« {{addServer}} ».",
+    "emptyState": "Sélectionnez un groupe ou un serveur à gauche, ou créez un élément avec les boutons « + ».",
     "back": "Retour"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Se connecter",
     "connectSaveFirst": "Enregistrez d'abord vos modifications",
+    "duplicate": "Dupliquer",
+    "duplicateSaveFirst": "Enregistrez d'abord",
+    "copyName": "{{name}} (copie)",
+    "copyNameN": "{{name}} (copie {{n}})",
     "hostKeys": {
       "title": "Clés d’hôte",
       "none": "Aucune clé d’hôte enregistrée. Elle est enregistrée à la première connexion."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Nécessaire uniquement si la détection automatique échoue pour l’explorateur de fichiers avec privilèges élevés, p. ex. /usr/lib/openssh/sftp-server. Laisser vide = automatique.",
     "elevationAllowedLabel": "Autoriser les droits élevés dans l’explorateur de fichiers",
     "elevationAllowedHint": "Si désactivé, l’explorateur de fichiers ne propose pas de droits élevés pour ce serveur.",
+    "fileTransferOnlyLabel": "Transfert de fichiers uniquement (pas de terminal)",
+    "fileTransferOnlyHint": "Ignore le terminal et les vérifications de commandes. Pour les serveurs qui n’autorisent que SFTP.",
     "startDirectoryLabel": "Répertoire de départ (terminal et explorateur de fichiers)",
     "startDirectoryPlaceholder": "Répertoire personnel",
     "startDirectoryHint": "Chemin absolu (/…) ou chemin commençant par ~/. Le terminal s’y place avec un cd visible, l’explorateur de fichiers s’y ouvre. Les commandes de l’IA s’exécutent toujours dans le répertoire personnel. Laisser vide = répertoire personnel.",
@@ -421,7 +431,9 @@
     "autoRanOpenRule": "Ouvrir cette règle dans les règles de filtrage",
     "mcpOrigin": "Outil externe (MCP) : « {{name}} »",
     "mcpOriginGeneric": "outil externe (MCP)",
-    "mcpOriginHint": "Cette action n’a pas été demandée par le chat interne, mais par un outil externe via le serveur MCP local."
+    "mcpOriginHint": "Cette action n’a pas été demandée par le chat interne, mais par un outil externe via le serveur MCP local.",
+    "showOriginal": "Afficher l'original",
+    "showFormatted": "Afficher formaté"
   },
   "confirmDialog": {
     "editableCommand": "Commande — modifiable",
@@ -516,7 +528,8 @@
     },
     "confirmClosePending": "Une confirmation est encore en attente pour « {{name}} ». Fermer l’onglet malgré tout ? L’action en attente sera alors considérée comme rejetée.",
     "pendingBadge": "En attente",
-    "newConnection": "Nouvelle connexion"
+    "newConnection": "Nouvelle connexion",
+    "allTabs": "Tous les onglets"
   },
   "aiProvider": {
     "openLogs": "Ouvrir les journaux de diagnostic dans le gestionnaire de fichiers",
@@ -524,6 +537,7 @@
     "configuredProvidersTitle": "Fournisseurs configurés",
     "active": "actif",
     "setActive": "Définir comme actif",
+    "unavailableNote": "Indisponible – ce type de fournisseur ne fait pas partie de cette installation. Vous pouvez seulement le supprimer.",
     "addProvider": "Ajouter un fournisseur",
     "editProvider": "Modifier le fournisseur",
     "apiKeyUnchangedPlaceholder": "Inchangée – saisissez une nouvelle clé pour la remplacer",
@@ -605,6 +619,12 @@
     "SSH_AUTH_FAILED": "Connexion refusée. Vérifiez le nom d’utilisateur et le mot de passe ou la clé dans les paramètres du serveur.",
     "SSH_HOST_KEY_REJECTED": "Clé d’hôte rejetée",
     "SSH_CHANNEL_ERROR": "Erreur de canal",
+    "SSH_SHELL_UNAVAILABLE": "Le serveur ne propose pas de shell interactif pour cette connexion.",
+    "SSH_EXEC_UNAVAILABLE": "Le serveur n'autorise pas l'exécution de commandes pour cette connexion.",
+    "SERVER_NO_USABLE_CHANNEL": "Le serveur ne propose pour cette connexion ni shell, ni exécution de commandes, ni transfert de fichiers.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP n’est pas disponible sur ce serveur, réglé sur « Transfert de fichiers uniquement ». Désactivez ce réglage dans les paramètres du serveur pour utiliser le terminal.",
+    "ACTION_EXEC_MISSING": "Ce serveur n'autorise pas l'exécution de commandes. La commande de l'IA n'a pas été exécutée.",
+    "ACTION_SFTP_MISSING": "Ce serveur n'offre pas d'accès aux fichiers (SFTP). L'action sur fichier de l'IA n'a pas été exécutée.",
     "SSH_TIMEOUT": "Le serveur ne répond pas. Vérifiez l’adresse, le port et le pare-feu, puis reconnectez-vous.",
     "SSH_JUMP_HOST_CYCLE": "Chaîne d’hôtes de rebond cyclique détectée",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Échec de la résolution des identifiants",
@@ -712,6 +732,7 @@
     "SESSION_NOT_FOUND": "Cette session n’est plus ouverte. Rouvrez-la depuis la liste des serveurs.",
     "SSH_SFTP_ALREADY_EXISTS": "Un fichier ou un dossier portant ce nom existe déjà",
     "SSH_SFTP_TREE_CHANGED": "Le dossier a changé pendant l’action (un dossier à l’intérieur a été remplacé) ; elle s’est arrêtée là. Vérifiez le dossier, puis relancez l’action",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Le fichier est plus grand que sa taille déclarée (par ex. un fichier spécial sous /proc) ; la sauvegarde a été interrompue, le fichier n'a pas été modifié",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fichier de clé introuvable sur cet appareil",
     "SSH_NO_COMMON_ALGORITHM": "Aucun algorithme SSH en commun avec le serveur. Son logiciel SSH est trop ancien ou trop restrictif. Mettez-le à jour ou activez des algorithmes modernes."
   },
@@ -1397,7 +1418,33 @@
     "injectionConfirmReason": "Motif : {{reason}}",
     "openLinkTitle": "Ouvrir le lien dans le navigateur ?",
     "openLinkMessage": "Ce lien s'ouvrira dans votre navigateur web :\n\n{{url}}",
-    "openLinkOpen": "Ouvrir"
+    "openLinkOpen": "Ouvrir",
+    "providerText": {
+      "showMore": "Afficher plus",
+      "showLess": "Afficher moins"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Outil",
+        "plan": "Plan",
+        "thought": "Réflexion",
+        "notice": "Avis"
+      },
+      "status": {
+        "pending": "En attente",
+        "running": "En cours",
+        "completed": "Terminé",
+        "failed": "Échec"
+      },
+      "showDetail": "Afficher les détails",
+      "hideDetail": "Masquer les détails"
+    },
+    "providerConfirmation": {
+      "heading": "Question du fournisseur d'IA",
+      "notRun": "Cette réponse n'exécute rien sur le serveur.",
+      "chosen": "Vous avez choisi : {{label}}",
+      "cancelled": "Annulé"
+    }
   },
   "notes": {
     "largeNoteHint": "Cette note est très volumineuse et peut être raccourcie dans le contexte de l’IA lors de longues sessions. La note enregistrée reste complète.",
@@ -1433,6 +1480,14 @@
     "splitHandle": "Séparateur de panneau",
     "terminalTab": "Terminal",
     "filesTab": "Fichiers",
+    "noShell": {
+      "title": "Aucun shell disponible",
+      "text": "Ce serveur n’autorise que le transfert de fichiers. Gérez les fichiers dans l’explorateur de fichiers."
+    },
+    "noSftp": {
+      "title": "Transfert de fichiers indisponible",
+      "text": "Ce serveur n’offre aucun accès SFTP. Utilisez le terminal pour travailler avec les fichiers."
+    },
     "aiTab": "IA",
     "paneTabs": "Zones de la session",
     "moreActions": "Plus d’actions",
@@ -1531,8 +1586,8 @@
   "backup": {
     "title": "Sauvegarde chiffrée",
     "intro": "Enregistre toutes vos données Smart SSH dans un fichier chiffré et les restaure plus tard, par exemple sur un nouvel ordinateur.",
-    "included": "Inclus : serveurs, dossiers, étiquettes, règles de filtre, notes de serveur, fournisseurs d’IA, identifiants enregistrés (chiffrés) et clés d’hôte approuvées.",
-    "excluded": "Non inclus : historique des conversations, relevés d’usage, réglages de l’appareil et fichiers de clés sur le disque.",
+    "included": "Inclus : serveurs, dossiers, étiquettes, règles de filtre, notes de serveur, fournisseurs d’IA, identifiants enregistrés (chiffrés), clés d’hôte approuvées et paramètres de sécurité.",
+    "excluded": "Non inclus : historique des conversations, relevés d’usage, autres réglages de l’appareil, jeton MCP et fichiers de clés sur le disque.",
     "restoreInfo": "La restauration remplace toutes les données de cet appareil. Vos données actuelles sont d’abord enregistrées et vos serveurs vont dans un dossier daté.",
     "export": "Exporter la sauvegarde…",
     "restore": "Restaurer depuis une sauvegarde…",

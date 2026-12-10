@@ -137,8 +137,10 @@
     "close": "閉じる"
   },
   "sidebar": {
-    "addGroup": "+ グループ",
-    "addServer": "+ サーバー",
+    "addGroup": "新しいグループ",
+    "addServer": "新しいサーバー",
+    "addTo": "{{name}} に追加",
+    "addTopLevel": "最上位に追加",
     "empty": "まだ何も作成されていません。",
     "importSshConfig": "インポート…",
     "importSshConfigHint": "OpenSSHのssh_configファイルからサーバーをインポートします",
@@ -154,7 +156,9 @@
     "current": "現在",
     "hintGroup": "→ このグループに移動",
     "hintCycle": "グループを自分自身のサブグループへ移動することはできません",
-    "moveTo": "「{{name}}」の移動先…"
+    "moveTo": "「{{name}}」の移動先…",
+    "actionsFor": "「{{name}}」の操作",
+    "moveToEntry": "移動先…"
   },
   "copyMarker": {
     "badge": "コピー",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "このグループとその中のすべてからコピーの印を外します（グループ: {{groups}}、サーバー: {{servers}}）。"
   },
   "management": {
-    "emptyState": "左側でグループまたはサーバーを選択するか、「{{addGroup}}」／「{{addServer}}」から新規作成してください。",
+    "emptyState": "左側でグループまたはサーバーを選択するか、「+」ボタンから新規作成してください。",
     "back": "戻る"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "接続",
     "connectSaveFirst": "先に変更を保存してください",
+    "duplicate": "複製",
+    "duplicateSaveFirst": "先に保存してください",
+    "copyName": "{{name}}（コピー）",
+    "copyNameN": "{{name}}（コピー {{n}}）",
     "hostKeys": {
       "title": "ホストキー",
       "none": "ホストキーはまだ保存されていません。最初の接続時に保存されます。"
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "昇格した権限でのファイルブラウザーで自動検出が失敗する場合にのみ必要です（例: /usr/lib/openssh/sftp-server）。空欄 = 自動。",
     "elevationAllowedLabel": "ファイルブラウザーで昇格した権限を許可する",
     "elevationAllowedHint": "オフの場合、このサーバーではファイルブラウザーが昇格した権限を提供しません。",
+    "fileTransferOnlyLabel": "ファイル転送のみ(ターミナルなし)",
+    "fileTransferOnlyHint": "ターミナルとコマンドの確認を省略します。SFTP のみを許可するサーバー向けです。",
     "startDirectoryLabel": "開始ディレクトリ（ターミナルとファイルブラウザー）",
     "startDirectoryPlaceholder": "ホームディレクトリ",
     "startDirectoryHint": "絶対パス（/…）または ~/ で始まるパス。ターミナルでは表示される cd で移動し、ファイルブラウザーではそこを開きます。AIのコマンドは常にホームディレクトリで実行されます。空欄 = ホームディレクトリ。",
@@ -419,7 +429,9 @@
     "autoRanOpenRule": "このルールをフィルタルールで開く",
     "mcpOrigin": "外部ツール（MCP）: 「{{name}}」",
     "mcpOriginGeneric": "外部ツール（MCP）",
-    "mcpOriginHint": "この操作は内部チャットからではなく、外部ツールがローカルのMCPサーバー経由でリクエストしたものです。"
+    "mcpOriginHint": "この操作は内部チャットからではなく、外部ツールがローカルのMCPサーバー経由でリクエストしたものです。",
+    "showOriginal": "元のコマンドを表示",
+    "showFormatted": "整形して表示"
   },
   "confirmDialog": {
     "editableCommand": "コマンド — 編集可能",
@@ -512,7 +524,8 @@
     },
     "confirmClosePending": "「{{name}}」の確認がまだ保留中です。それでもタブを閉じますか？ 保留中の操作は拒否されたものとして扱われます。",
     "pendingBadge": "保留中",
-    "newConnection": "新しい接続"
+    "newConnection": "新しい接続",
+    "allTabs": "すべてのタブ"
   },
   "aiProvider": {
     "openLogs": "診断ログをファイルマネージャーで開く",
@@ -520,6 +533,7 @@
     "configuredProvidersTitle": "設定済みのプロバイダー",
     "active": "有効",
     "setActive": "有効にする",
+    "unavailableNote": "利用できません – このプロバイダー種別はこのインストールに含まれていません。削除のみ可能です。",
     "addProvider": "プロバイダーを追加",
     "editProvider": "プロバイダーを編集",
     "apiKeyUnchangedPlaceholder": "変更なし – 置き換えるには新しいキーを入力",
@@ -601,6 +615,12 @@
     "SSH_AUTH_FAILED": "ログインが拒否されました。サーバー設定のユーザー名とパスワードまたは鍵を確認してください。",
     "SSH_HOST_KEY_REJECTED": "ホストキーが拒否されました",
     "SSH_CHANNEL_ERROR": "チャネルエラー",
+    "SSH_SHELL_UNAVAILABLE": "このログインでは、サーバーが対話型シェルを提供していません。",
+    "SSH_EXEC_UNAVAILABLE": "このログインでは、サーバーがコマンドの実行を許可していません。",
+    "SERVER_NO_USABLE_CHANNEL": "このログインでは、サーバーがシェルもコマンド実行もファイル転送も提供していません。",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "このサーバーは「ファイル転送のみ」に設定されていますが、SFTP を利用できません。ターミナルを使うには、サーバー設定でこの項目をオフにしてください。",
+    "ACTION_EXEC_MISSING": "このサーバーはコマンドの実行を許可していません。AI のコマンドは実行されませんでした。",
+    "ACTION_SFTP_MISSING": "このサーバーはファイルアクセス (SFTP) を提供していません。AI のファイル操作は実行されませんでした。",
     "SSH_TIMEOUT": "サーバーが応答しません。アドレス、ポート、ファイアウォールを確認してから、もう一度接続してください。",
     "SSH_JUMP_HOST_CYCLE": "踏み台ホストの連鎖が循環しています",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "認証情報を解決できませんでした",
@@ -708,6 +728,7 @@
     "SESSION_NOT_FOUND": "このセッションは既に閉じられています。サーバー一覧からもう一度開いてください。",
     "SSH_SFTP_ALREADY_EXISTS": "この名前のファイルまたはフォルダーはすでに存在します",
     "SSH_SFTP_TREE_CHANGED": "操作中にフォルダーが変更されました（中のフォルダーが置き換えられました）。そこで停止しました。フォルダーを確認してから、もう一度実行してください",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "ファイルが報告されたサイズより大きいため（例: /proc 配下の特殊ファイル）、バックアップを中止しました。ファイルは変更されていません",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "このデバイスにキーファイルが見つかりません",
     "SSH_NO_COMMON_ALGORITHM": "サーバーと共通の SSH アルゴリズムがありません。サーバーの SSH ソフトウェアが古すぎるか制限が厳しすぎます。更新するか、新しいアルゴリズムを有効にしてください。"
   },
@@ -1373,7 +1394,33 @@
     "injectionConfirmReason": "理由：{{reason}}",
     "openLinkTitle": "リンクをブラウザで開きますか？",
     "openLinkMessage": "このリンクはウェブブラウザで開きます:\n\n{{url}}",
-    "openLinkOpen": "開く"
+    "openLinkOpen": "開く",
+    "providerText": {
+      "showMore": "もっと見る",
+      "showLess": "表示を減らす"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "ツール",
+        "plan": "計画",
+        "thought": "思考",
+        "notice": "お知らせ"
+      },
+      "status": {
+        "pending": "待機中",
+        "running": "実行中",
+        "completed": "完了",
+        "failed": "失敗"
+      },
+      "showDetail": "詳細を表示",
+      "hideDetail": "詳細を隠す"
+    },
+    "providerConfirmation": {
+      "heading": "AIプロバイダーからの質問",
+      "notRun": "この回答でサーバー上では何も実行されません。",
+      "chosen": "選択: {{label}}",
+      "cancelled": "キャンセル済み"
+    }
   },
   "notes": {
     "largeNoteHint": "このメモは非常に大きいため、長いセッションではAIのコンテキスト用に短縮されることがあります。保存されたメモは完全なまま残ります。",
@@ -1409,6 +1456,14 @@
     "splitHandle": "パネルの区切り",
     "terminalTab": "ターミナル",
     "filesTab": "ファイル",
+    "noShell": {
+      "title": "シェルは利用できません",
+      "text": "このサーバーはファイル転送のみ許可しています。ファイルブラウザーでファイルを管理してください。"
+    },
+    "noSftp": {
+      "title": "ファイル転送は利用できません",
+      "text": "このサーバーはSFTPアクセスを提供していません。ファイルの操作にはターミナルを使用してください。"
+    },
     "aiTab": "AI",
     "paneTabs": "セッションのパネル",
     "moreActions": "その他の操作",
@@ -1507,8 +1562,8 @@
   "backup": {
     "title": "暗号化バックアップ",
     "intro": "Smart SSH のすべてのデータを暗号化した1つのファイルに保存し、新しいコンピューターなどで後から復元できます。",
-    "included": "含まれるもの：サーバー、フォルダー、タグ、フィルタールール、サーバーのメモ、AIプロバイダー、保存済みの認証情報（暗号化）、信頼済みホストキー。",
-    "excluded": "含まれないもの：チャット履歴、使用状況の記録、デバイス設定、ディスク上のキーファイル。",
+    "included": "含まれるもの：サーバー、フォルダー、タグ、フィルタールール、サーバーのメモ、AIプロバイダー、保存済みの認証情報（暗号化）、信頼済みホストキー、セキュリティ設定。",
+    "excluded": "含まれないもの：チャット履歴、使用状況の記録、その他のデバイス設定、MCPトークン、ディスク上のキーファイル。",
     "restoreInfo": "復元すると、このデバイスのすべてのデータが置き換えられます。現在のデータは先に保存され、現在のサーバーは日付付きフォルダーに移動します。",
     "export": "バックアップをエクスポート…",
     "restore": "バックアップから復元…",

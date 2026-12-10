@@ -345,7 +345,15 @@ fn entries_events(emitter: &app_logic::events::TestEmitter) -> Vec<serde_json::V
         .lock()
         .unwrap()
         .iter()
-        .filter_map(|(_, p)| p.get("entries").filter(|e| !e.is_null()).cloned())
+        .filter_map(|(_, p)| {
+            p.get("progress")
+                .filter(|e| e["kind"] == "entries")
+                .cloned()
+        })
+        .map(|mut e| {
+            e.as_object_mut().unwrap().remove("kind");
+            e
+        })
         .collect()
 }
 

@@ -47,7 +47,12 @@ anmelden, die nur der Zertifizierungsstelle vertrauen.
 
 **4.1 Einzelkommando.** Ergebnis ist Standardausgabe, Fehlerausgabe und der
 Exit-Code. Beendet sich der Kanal ohne Exit-Code (etwa nach einem Abbruch,
-Spec 0027), bleibt der Exit-Code leer; das ist kein Fehler.
+Spec 0027), bleibt der Exit-Code leer; das ist kein Fehler. Der Server
+bestätigt oder lehnt den Start des Kommandos ab; eine Ablehnung scheitert sofort
+mit „Befehlsausführung nicht verfügbar“, ohne zu warten. Ein Kommando ohne
+Eingabedaten bekommt gleich nach der Bestätigung das Ende der Standardeingabe
+(wie `ssh host cmd </dev/null`), damit ein Programm, das von der Eingabe liest
+(`cat`, ein erzwungener SFTP-Server), endet statt zu hängen.
 
 **4.2 Eingabe über Standardeingabe.** Ein Kommando kann Eingabedaten
 mitbekommen, die sofort nach dem Start geschrieben werden und danach den Kanal
@@ -62,7 +67,20 @@ ist als abgeschnitten gekennzeichnet (Spec 0043).
 **4.4 Interaktives Terminal.** Die Shell wird mit Terminal-Typ `xterm-256color`
 geöffnet, die Größe wird beim Öffnen übergeben und kann später geändert werden.
 Gelesen wird ein freier Datenstrom; Ende des Kanals meldet sich als leere
-Antwort, danach gilt die Sitzung als getrennt (Spec 0017).
+Antwort, danach gilt die Sitzung als getrennt (Spec 0017). Der Server
+bestätigt oder lehnt die Shell ab; bei einer Ablehnung scheitert das Öffnen
+sofort mit „Shell nicht verfügbar“, ein Schließen des Kanals vor der Antwort
+meldet „Sitzung verloren“. Antwortet der Server nicht innerhalb von
+30 Sekunden, scheitert das Öffnen mit „Zeitüberschreitung“. Das Limit gilt je
+Anfrage (Terminal-Anfrage und Shell-Anfrage zusammen können 60 Sekunden
+dauern) und ebenso für eine Kommando- und eine SFTP-Anfrage; für das Öffnen
+des Dateikanals gilt zusätzlich das engere Limit aus Spec 0057 §10 (10
+Sekunden). Ausgabe und Exit-Status, die der Server vor seiner Antwort einer
+Shell- oder Kommando-Anfrage sendet, gehen nicht verloren, sondern kommen nach
+der Bestätigung in der gesendeten Reihenfolge an; sendet er davor mehr als
+1 MiB (oder mehr als 1024 Meldungen), scheitert die Anfrage mit
+„Kanalfehler“. Bei der SFTP-Anfrage wird solche Ausgabe verworfen, weil ein
+SFTP-Server erst nach dem Init des Clients spricht (ADR 0173).
 
 **4.5 Trennen.** Trennen schließt die Verbindung samt aller Kanäle. Ein Fehler
 dabei lässt die Sitzung trotzdem als beendet gelten.
@@ -201,12 +219,16 @@ verständliche Meldung zeigen kann (Texte und Codes: Spec 0069, Spec 0024):
 | Zugangsdaten nicht auflösbar | Eintrag fehlt oder ist ungültig |
 | Secret-Speicher nicht erreichbar | der Speicher der Zugangsdaten hat nicht geantwortet (Spec 0098, Spec 0101) |
 | Kanalfehler | Fehler bei einem Kommando, einer Shell oder einem Dateizugriff |
+| Shell nicht verfügbar | der Server lehnt die Shell-Anfrage ab (z. B. erzwungener SFTP-Zugang) |
+| Befehlsausführung nicht verfügbar | der Server lehnt die Kommando-Anfrage ab |
 | Sitzung verloren | eine bereits aufgebaute Verbindung ist abgerissen |
 | fehlende Rechte | Dateizugriff ohne die nötigen Rechte (Spec 0020) |
 
 Je Hop gilt eine Zeitgrenze von 10 Sekunden für Verbindung und Handshake und
 60 Sekunden für die Anmeldung. Um den gesamten Versuch liegt ein
-Sicherheitsnetz, das mit der Zahl der Hops wächst. Das Warten auf eine
+Sicherheitsnetz, das mit der Zahl der Hops wächst. Auf die Antwort des Servers
+auf eine Terminal-, Shell-, Kommando- oder SFTP-Anfrage wartet die Sitzung je
+Anfrage höchstens 30 Sekunden (Abschnitt 4.4). Das Warten auf eine
 Host-Key-Entscheidung zählt nicht dazu und kann nie als „vertraut"
 enden. Scheitert das Lesen von Zugangsdaten in einer Kette, nennt die Meldung den
 betroffenen Hop als `Benutzer@Host:Port`.
@@ -325,6 +347,12 @@ Docker-Container oder ein externer Server ist dafür nicht nötig.
   des Servers) endet als Fehler der Verbindung, nie als stilles „vertraut".
 - Veraltete Algorithmen werden nur angeboten, wenn die aktuellen nicht
   reichen, und jede Aushandlung eines veralteten wird dem Nutzer gezeigt.
+- Die App fordert weder X11-, Agent- noch Port-Weiterleitung an und lehnt
+  jeden Kanal ab, den der Server von sich aus öffnet (X11, Agent,
+  weitergeleiteter Port, Socket, Sitzung); der Server erhält eine
+  Ablehnung („administrativ verboten"), gleich wie viele Kanäle er
+  nacheinander öffnet. Shell, Kommandos, Dateizugriff und Jump-Hosts laufen
+  unverändert weiter.
 - Das Schritt-Protokoll beobachtet nur; keine Vertrauens- oder
   Anmeldeentscheidung hängt an ihm.
 

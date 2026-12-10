@@ -283,3 +283,76 @@ async fn test_ai_command_without_prompt_or_output_gets_eof_after_the_timeout() {
     assert_eq!(outcome.output.exit_code, Some(0));
     assert!(server.sudo_stdin.lock().unwrap().is_empty());
 }
+
+/// Issue #1665: a refused exec request fails with `SSH_EXEC_UNAVAILABLE`
+/// right away instead of waiting for the channel to end.
+#[tokio::test]
+async fn test_refused_exec_request_is_exec_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.execute("refused-exec"),
+    )
+    .await
+    .expect("a refused exec must not hang");
+    let err = res.expect_err("refused exec must fail");
+    assert_eq!(err.code(), "SSH_EXEC_UNAVAILABLE", "{err:?}");
+}
+
+/// Issue #1665: a refused shell request fails `open_shell` with
+/// `SSH_SHELL_UNAVAILABLE` right away.
+#[tokio::test]
+async fn test_refused_shell_request_is_shell_unavailable() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::REFUSE_SHELL_COLS as u16,
+            rows: 24,
+        }),
+    )
+    .await
+    .expect("a refused shell must not hang");
+    let err = res.err().expect("refused shell must fail");
+    assert_eq!(err.code(), "SSH_SHELL_UNAVAILABLE", "{err:?}");
+}
+
+/// Issue #1767: a server that never answers the exec, shell or SFTP
+/// subsystem request makes the call fail with a timeout instead of hanging.
+/// Time is paused after the connection stands, so the limit passes at once.
+#[tokio::test]
+async fn test_unanswered_requests_time_out_instead_of_hanging() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    // Arms the server so that the SFTP subsystem request stays unanswered.
+    transport
+        .execute("silent-sftp")
+        .await
+        .expect("the arming exec is answered");
+    tokio::time::pause();
+
+    let err = transport
+        .execute("silent-exec")
+        .await
+        .expect_err("an unanswered exec must fail");
+    assert_eq!(err.code(), "SSH_TIMEOUT", "{err:?}");
+
+    let err = transport
+        .open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::SILENT_SHELL_COLS as u16,
+            rows: 24,
+        })
+        .await
+        .err()
+        .expect("an unanswered shell must fail");
+    assert_eq!(err.code(), "SSH_TIMEOUT", "{err:?}");
+
+    let err = transport
+        .open_sftp()
+        .await
+        .err()
+        .expect("an unanswered sftp must fail");
+    assert_eq!(err.code(), "SSH_TIMEOUT", "{err:?}");
+}

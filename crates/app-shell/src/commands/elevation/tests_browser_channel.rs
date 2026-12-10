@@ -595,7 +595,7 @@ async fn test_ai_and_mcp_file_actions_never_use_the_elevated_channel() {
     use ssh_manager_core::ssh::mock::MockSftpSession;
 
     use app_logic::confirmation::ConfirmationRegistry;
-    use app_logic::orchestration::{handle_mcp_action_proposed, run_chat_turn};
+    use app_logic::orchestration::{handle_mcp_action_proposed, run_chat_turn, NoApprovalObserver};
     use app_logic::test_support::InMemoryProfileStore;
 
     use crate::test_support::waiting::{expect_within, render_events, NotifyingEmitter};
@@ -659,6 +659,7 @@ async fn test_ai_and_mcp_file_actions_never_use_the_elevated_channel() {
                     path: "/etc/secret.conf".to_string(),
                 },
                 &emitter,
+                &NoApprovalObserver,
                 &profile_store,
                 &confirmations,
                 Some("test-client".to_string()),
@@ -709,7 +710,7 @@ async fn test_mcp_write_actions_never_use_the_elevated_channel() {
     use ssh_manager_core::ssh::mock::MockSftpSession;
 
     use app_logic::confirmation::ConfirmationRegistry;
-    use app_logic::orchestration::handle_mcp_action_proposed;
+    use app_logic::orchestration::{handle_mcp_action_proposed, NoApprovalObserver};
     use app_logic::test_support::InMemoryProfileStore;
 
     use crate::test_support::waiting::{expect_within, render_events, NotifyingEmitter};
@@ -739,6 +740,7 @@ async fn test_mcp_write_actions_never_use_the_elevated_channel() {
             content: "MCP-WRITE".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         Some("test-client".to_string()),
@@ -771,4 +773,28 @@ async fn test_mcp_write_actions_never_use_the_elevated_channel() {
             .is_some(),
         "Vorbedingung — der erhöhte Kanal war die ganze Zeit aktiv"
     );
+}
+
+/// Issue #1666: without command execution there is no elevation, whatever
+/// the profile says; the profile is not even read.
+#[tokio::test]
+async fn test_elevation_is_not_allowed_without_exec() {
+    use app_logic::session::SessionCapabilities;
+    use app_logic::test_support::InMemoryProfileStore;
+    use ssh_manager_core::profiles::ProfileStore;
+    let store = InMemoryProfileStore::new();
+    let mut server = ssh_manager_core::testing::ServerBuilder::new().build();
+    server.elevation_allowed = true;
+    store.create_server(&server).await.unwrap();
+    let session = app_logic::test_support::session_with_transport_and_server_id(
+        Box::new(NoTransport),
+        server.id,
+    );
+
+    assert!(elevation_allowed(&session, &store).await.unwrap());
+    session.set_capabilities_for_tests(SessionCapabilities {
+        exec: false,
+        ..SessionCapabilities::ASSUMED
+    });
+    assert!(!elevation_allowed(&session, &store).await.unwrap());
 }

@@ -137,8 +137,10 @@
     "close": "关闭"
   },
   "sidebar": {
-    "addGroup": "+ 分组",
-    "addServer": "+ 服务器",
+    "addGroup": "新建分组",
+    "addServer": "新建服务器",
+    "addTo": "添加到 {{name}}",
+    "addTopLevel": "添加到顶层",
     "empty": "尚未创建任何内容。",
     "importSshConfig": "导入…",
     "importSshConfigHint": "从 OpenSSH ssh_config 文件导入服务器",
@@ -154,7 +156,9 @@
     "current": "当前",
     "hintGroup": "→ 移入此分组",
     "hintCycle": "分组不能移入其自身的子分组",
-    "moveTo": "将“{{name}}”移动到…"
+    "moveTo": "将“{{name}}”移动到…",
+    "actionsFor": "“{{name}}”的操作",
+    "moveToEntry": "移动到…"
   },
   "copyMarker": {
     "badge": "副本",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "移除此分组及其中所有内容的副本标记（分组：{{groups}}，服务器：{{servers}}）。"
   },
   "management": {
-    "emptyState": "请在左侧选择一个分组或服务器，或通过“{{addGroup}}”/“{{addServer}}”新建。",
+    "emptyState": "请在左侧选择一个分组或服务器，或使用“+”按钮新建。",
     "back": "返回"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "连接",
     "connectSaveFirst": "请先保存更改",
+    "duplicate": "复制",
+    "duplicateSaveFirst": "请先保存",
+    "copyName": "{{name}}（副本）",
+    "copyNameN": "{{name}}（副本 {{n}}）",
     "hostKeys": {
       "title": "主机密钥",
       "none": "尚未保存主机密钥。首次连接时会保存。"
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "仅当文件浏览器在提权时自动检测失败才需要填写，例如 /usr/lib/openssh/sftp-server。留空 = 自动。",
     "elevationAllowedLabel": "允许在文件浏览器中使用提升的权限",
     "elevationAllowedHint": "关闭后，文件浏览器不会为此服务器提供提升的权限。",
+    "fileTransferOnlyLabel": "仅文件传输(无终端)",
+    "fileTransferOnlyHint": "跳过终端和命令检查。适用于仅允许 SFTP 的服务器。",
     "startDirectoryLabel": "起始目录（终端和文件浏览器）",
     "startDirectoryPlaceholder": "主目录",
     "startDirectoryHint": "绝对路径（/…）或以 ~/ 开头的路径。终端会通过可见的 cd 切换到该目录，文件浏览器会在此打开。AI 命令始终在主目录中运行。留空 = 主目录。",
@@ -419,7 +429,9 @@
     "autoRanOpenRule": "在过滤规则中打开此规则",
     "mcpOrigin": "外部工具（MCP）：“{{name}}”",
     "mcpOriginGeneric": "外部工具（MCP）",
-    "mcpOriginHint": "此操作并非由内部聊天发起，而是由外部工具通过本地 MCP 服务器请求的。"
+    "mcpOriginHint": "此操作并非由内部聊天发起，而是由外部工具通过本地 MCP 服务器请求的。",
+    "showOriginal": "显示原始命令",
+    "showFormatted": "显示格式化命令"
   },
   "confirmDialog": {
     "editableCommand": "命令——可编辑",
@@ -512,7 +524,8 @@
     },
     "confirmClosePending": "“{{name}}”仍有待处理的确认。仍要关闭标签页吗？待处理的操作将视为已拒绝。",
     "pendingBadge": "待处理",
-    "newConnection": "新建连接"
+    "newConnection": "新建连接",
+    "allTabs": "所有标签页"
   },
   "aiProvider": {
     "openLogs": "在文件管理器中打开诊断日志",
@@ -520,6 +533,7 @@
     "configuredProvidersTitle": "已配置的提供商",
     "active": "活动",
     "setActive": "设为活动",
+    "unavailableNote": "不可用 – 该提供商类型不属于此安装。只能将其删除。",
     "addProvider": "添加提供商",
     "editProvider": "编辑提供商",
     "apiKeyUnchangedPlaceholder": "保持不变 – 输入新密钥以替换",
@@ -601,6 +615,12 @@
     "SSH_AUTH_FAILED": "登录被拒绝。请在服务器设置中检查用户名以及密码或密钥。",
     "SSH_HOST_KEY_REJECTED": "主机密钥已被拒绝",
     "SSH_CHANNEL_ERROR": "通道错误",
+    "SSH_SHELL_UNAVAILABLE": "服务器不为此登录提供交互式 shell。",
+    "SSH_EXEC_UNAVAILABLE": "服务器不允许此登录运行命令。",
+    "SERVER_NO_USABLE_CHANNEL": "服务器不为此登录提供 shell、命令执行或文件传输。",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "此服务器设置为“仅文件传输”,但 SFTP 不可用。要使用终端,请在服务器设置中关闭该选项。",
+    "ACTION_EXEC_MISSING": "此服务器不允许执行命令。AI 的命令未被执行。",
+    "ACTION_SFTP_MISSING": "此服务器不提供文件访问 (SFTP)。AI 的文件操作未被执行。",
     "SSH_TIMEOUT": "服务器没有响应。请检查地址、端口和防火墙，然后重新连接。",
     "SSH_JUMP_HOST_CYCLE": "检测到跳板机链存在循环",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "无法解析凭据",
@@ -708,6 +728,7 @@
     "SESSION_NOT_FOUND": "此会话已不再打开。请从服务器列表重新打开。",
     "SSH_SFTP_ALREADY_EXISTS": "已存在同名的文件或文件夹",
     "SSH_SFTP_TREE_CHANGED": "操作进行时文件夹发生了变化（其中的一个文件夹被替换）；操作已在该处停止。请检查该文件夹，然后重新执行操作",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "文件大于其报告的大小（例如 /proc 下的特殊文件），备份已中止，文件未被修改",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "此设备上找不到密钥文件",
     "SSH_NO_COMMON_ALGORITHM": "与服务器没有共同的 SSH 算法。其 SSH 软件过旧或限制过严。请更新，或启用现代算法。"
   },
@@ -1373,7 +1394,33 @@
     "injectionConfirmReason": "原因：{{reason}}",
     "openLinkTitle": "在浏览器中打开链接？",
     "openLinkMessage": "此链接将在你的网页浏览器中打开：\n\n{{url}}",
-    "openLinkOpen": "打开"
+    "openLinkOpen": "打开",
+    "providerText": {
+      "showMore": "显示更多",
+      "showLess": "显示更少"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "工具",
+        "plan": "计划",
+        "thought": "思考",
+        "notice": "通知"
+      },
+      "status": {
+        "pending": "等待中",
+        "running": "运行中",
+        "completed": "已完成",
+        "failed": "失败"
+      },
+      "showDetail": "显示详情",
+      "hideDetail": "隐藏详情"
+    },
+    "providerConfirmation": {
+      "heading": "AI 提供商的提问",
+      "notRun": "此回答不会在服务器上运行任何内容。",
+      "chosen": "你选择了：{{label}}",
+      "cancelled": "已取消"
+    }
   },
   "notes": {
     "largeNoteHint": "此备注非常大，在长时间会话中可能会被缩短后再提供给 AI 作为上下文。已保存的备注保持完整。",
@@ -1409,6 +1456,14 @@
     "splitHandle": "面板分隔条",
     "terminalTab": "终端",
     "filesTab": "文件",
+    "noShell": {
+      "title": "没有可用的 Shell",
+      "text": "此服务器仅允许文件传输。请在文件浏览器中管理文件。"
+    },
+    "noSftp": {
+      "title": "文件传输不可用",
+      "text": "此服务器不提供 SFTP 访问。请使用终端处理文件。"
+    },
     "aiTab": "AI",
     "paneTabs": "会话面板",
     "moreActions": "更多操作",
@@ -1507,8 +1562,8 @@
   "backup": {
     "title": "加密备份",
     "intro": "将你的所有 Smart SSH 数据保存到一个加密文件中，之后可恢复，例如在新电脑上。",
-    "included": "包含：服务器、文件夹、标签、过滤规则、服务器备注、AI 提供商、已保存的凭据（已加密）和受信任的主机密钥。",
-    "excluded": "不包含：聊天记录、使用记录、设备设置和磁盘上的密钥文件。",
+    "included": "包含：服务器、文件夹、标签、过滤规则、服务器备注、AI 提供商、已保存的凭据（已加密）、受信任的主机密钥和安全设置。",
+    "excluded": "不包含：聊天记录、使用记录、其他设备设置、MCP 令牌和磁盘上的密钥文件。",
     "restoreInfo": "恢复会替换此设备上的所有数据。当前数据会先被保存，你的服务器会移到带日期的文件夹。",
     "export": "导出备份…",
     "restore": "从备份恢复…",

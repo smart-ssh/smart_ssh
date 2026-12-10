@@ -206,7 +206,7 @@ Schlüsselbund erreichbar war. Kandidat für ein eigenes, kleines Vorhaben.
 ### 6. §7 Schritte 4 und 5 sind ein Commit
 
 Schritt 4 (Texte) ändert die Signaturen von `db_connect_failure_text`,
-`host_key_store_failure_text` und `keychain_unavailable_text`. Deren
+`legacy_host_key_file_failure_text` und `keychain_unavailable_text`. Deren
 Aufrufstellen in `lib.rs` (Schritt 5) müssen im selben Commit mitgehen,
 sonst ist das Test-Gate rot. Die Alternative — vorübergehend doppelte
 Funktionen mit `#[allow(dead_code)]` — wäre mehr Rauschen als Nutzen

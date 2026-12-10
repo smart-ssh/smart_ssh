@@ -31,6 +31,7 @@ pub(crate) const SERVER_COLUMNS: &[&str] = &[
     "start_directory",
     "is_copy",
     "elevation_allowed",
+    "file_transfer_only",
 ];
 
 /// Columns the profile store does not change on `UPDATE`: the key, the
@@ -128,6 +129,7 @@ fn bind_column<'q>(q: Q<'q>, column: &str, s: &'q ServerRow) -> Q<'q> {
         "start_directory" => q.bind(&s.start_directory),
         "is_copy" => q.bind(s.is_copy),
         "elevation_allowed" => q.bind(s.elevation_allowed),
+        "file_transfer_only" => q.bind(s.file_transfer_only),
         other => panic!("servers column `{other}` has no binding in server_columns.rs"),
     }
 }

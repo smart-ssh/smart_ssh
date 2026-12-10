@@ -4,6 +4,9 @@
 use std::sync::Arc;
 
 use crate::ai_provider_decorator::{apply_decorators, AiProviderDecorator, AiProviderInfo};
+use crate::ai_provider_kind::{
+    AiProviderBuildInput, AiProviderBuildPurpose, AiProviderKindRegistry,
+};
 use ai_providers::{
     provider_identity_key, AnthropicProvider, OpenAiCompatibleProvider, OpenAiResponsesProvider,
     ProviderBudgetGuard, RateLimitRegistry,
@@ -88,6 +91,11 @@ pub fn build_ai_provider(
             )
             .with_web_research(web_research_enabled),
         ),
+        // Issue #1637: an extension config is built through its kind
+        // (`build_ai_provider_from_config`), never here. Reaching this arm is
+        // a programming error: answer with a provider that fails every
+        // request instead of talking to a default endpoint with the key.
+        ProviderType::Extension => Box::new(RefusingProvider),
         ProviderType::OpenAi | ProviderType::GenericOpenAiCompatible | ProviderType::Ollama => {
             if is_official_openai(provider_type, base_url) {
                 // Issue #168: only the official provider has the Responses
@@ -119,6 +127,23 @@ pub fn build_ai_provider(
     (provider, budget)
 }
 
+/// Fails every request; see the `ProviderType::Extension` arm of
+/// [`build_ai_provider`].
+struct RefusingProvider;
+
+impl AiProvider for RefusingProvider {
+    fn send(
+        &self,
+        _context: ssh_manager_core::ai::RedactedContext,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>> {
+        Box::pin(futures::stream::once(async {
+            ssh_manager_core::ai::AiEvent::Error(ssh_manager_core::ai::AiError::InvalidResponse(
+                "an extension provider must be built through its kind".to_string(),
+            ))
+        }))
+    }
+}
+
 /// Issue #1246: passes a built provider through the registered decorators
 /// (registration order). No decorator: the provider is returned unchanged.
 /// Only type, effective endpoint and model reach a decorator, never the key
@@ -143,74 +168,244 @@ pub fn decorate_provider(
     apply_decorators(decorators, &info, provider)
 }
 
-/// Issue #249: der eine Pfad „API-Key aus dem `CredentialStore` lesen und
-/// den Provider bauen“ für `connect()` und die Notiz-Kürzung. Der Key wird
-/// hier genau einmal gelesen (Spec 0022, Abschnitt 3); der gebaute Provider
-/// hat strukturell keinen Zugriff auf den Store, `send()` liest also nie
-/// erneut. Die Anzahl der Store-Lesevorgänge ist damit eine Eigenschaft
-/// dieser Funktion und wird dort getestet.
-pub fn build_ai_provider_from_config(
-    registry: &RateLimitRegistry,
-    credential_store: &dyn CredentialStore,
-    config: &AiProviderConfig,
-    web_research_enabled: bool,
-    decorators: &[Arc<dyn AiProviderDecorator>],
-) -> Result<(Box<dyn AiProvider>, Arc<ProviderBudgetGuard>), CredentialError> {
-    let api_key = credential_store.get(&config.credential_ref)?;
-    let (provider, budget) = build_ai_provider(
-        registry,
-        config.provider_type,
-        config.base_url.as_deref(),
-        &config.model,
-        api_key,
-        config.supports_native_tool_calling,
-        config.extra_headers.clone(),
-        config.max_tokens_override,
-        web_research_enabled,
+/// Why a provider could not be built from a stored config.
+#[derive(Debug)]
+pub enum AiProviderBuildError {
+    Credential(CredentialError),
+    /// Issue #1637: the config names an extension kind this installation
+    /// does not register (or the config has no kind at all).
+    UnknownKind(String),
+    /// Issue #1637: the kind refused to build; the kind's own message.
+    Kind {
+        kind: String,
+        message: String,
+    },
+}
+
+impl std::fmt::Display for AiProviderBuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Credential(e) => write!(f, "{e}"),
+            Self::UnknownKind(kind) => write!(
+                f,
+                "The AI provider kind '{kind}' is not available in this installation"
+            ),
+            Self::Kind { kind, message } => {
+                write!(f, "The AI provider kind '{kind}' failed: {message}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for AiProviderBuildError {}
+
+/// The command error of a failed build: the credential error as before, an
+/// unknown kind and a failing kind with their own codes.
+pub fn build_error_to_command(err: AiProviderBuildError) -> crate::error::CommandError {
+    match err {
+        AiProviderBuildError::Credential(e) => crate::error::secret_store_error(e),
+        AiProviderBuildError::UnknownKind(_) => crate::error::CommandError::with_code(
+            err.to_string(),
+            crate::ai_provider_management::AI_PROVIDER_KIND_UNKNOWN,
+        ),
+        AiProviderBuildError::Kind { .. } => {
+            crate::error::CommandError::with_code(err.to_string(), "AI_PROVIDER_BUILD_FAILED")
+        }
+    }
+}
+
+impl From<CredentialError> for AiProviderBuildError {
+    fn from(e: CredentialError) -> Self {
+        Self::Credential(e)
+    }
+}
+
+/// Issue #1637: the budget identity of an extension config is the kind id
+/// (as endpoint), the model and a hash of the credential and the settings
+/// JSON: two configs of one kind share a budget exactly when they would talk
+/// to the same account, settings and model; changing either starts afresh.
+fn extension_budget_key(
+    kind: &str,
+    model: &str,
+    credential: Option<&SecretString>,
+    settings: &serde_json::Value,
+) -> String {
+    let material = format!(
+        "{}\0{}",
+        credential.map_or("", |c| c.expose_secret()),
+        settings
     );
+    provider_identity_key(&format!("extension:{kind}"), model, &material)
+}
+
+/// The id of the kind a config names; `None` for a built-in config.
+fn extension_kind_of(config: &AiProviderConfig) -> Option<&str> {
+    (config.provider_type == ProviderType::Extension)
+        .then(|| config.extension_kind.as_deref().unwrap_or(""))
+}
+
+/// Whether a credential has to be read for `config`. A built-in config
+/// always needs one; an extension config only when its kind says so. An
+/// unregistered kind needs none: the build fails before any read.
+fn credential_needed(kinds: &AiProviderKindRegistry, config: &AiProviderConfig) -> bool {
+    match extension_kind_of(config) {
+        None => true,
+        Some(kind) => kinds.get(kind).is_some_and(|k| k.needs_credential()),
+    }
+}
+
+/// Builds the provider of an extension config through its kind (no fallback
+/// to another provider) and the matching budget guard.
+fn build_extension_provider(
+    registry: &RateLimitRegistry,
+    kinds: &AiProviderKindRegistry,
+    config: &AiProviderConfig,
+    credential: Option<SecretString>,
+    purpose: AiProviderBuildPurpose,
+) -> Result<(Box<dyn AiProvider>, Arc<ProviderBudgetGuard>), AiProviderBuildError> {
+    let kind_id = extension_kind_of(config).unwrap_or("");
+    let kind = kinds
+        .get(kind_id)
+        .ok_or_else(|| AiProviderBuildError::UnknownKind(kind_id.to_string()))?;
+    let settings = config
+        .extension_settings
+        .clone()
+        .unwrap_or(serde_json::Value::Null);
+    let budget = registry.guard_for(&extension_budget_key(
+        kind_id,
+        &config.model,
+        credential.as_ref(),
+        &settings,
+    ));
+    let provider = kind
+        .build(AiProviderBuildInput {
+            settings: &settings,
+            model: &config.model,
+            credential,
+            purpose,
+            supports_native_tool_calling: config.supports_native_tool_calling,
+            max_tokens_override: config.max_tokens_override,
+        })
+        .map_err(|message| AiProviderBuildError::Kind {
+            kind: kind_id.to_string(),
+            message,
+        })?;
+    Ok((provider, budget))
+}
+
+/// The "endpoint" a decorator sees for a config: the effective base URL, or
+/// `extension:<kind>` for an extension config.
+fn decorator_endpoint(config: &AiProviderConfig) -> Option<String> {
+    extension_kind_of(config)
+        .map(|k| format!("extension:{k}"))
+        .or_else(|| config.base_url.clone())
+}
+
+fn build_from_credential(
+    registry: &RateLimitRegistry,
+    kinds: &AiProviderKindRegistry,
+    config: &AiProviderConfig,
+    credential: Option<SecretString>,
+    web_research_enabled: bool,
+    purpose: AiProviderBuildPurpose,
+    decorators: &[Arc<dyn AiProviderDecorator>],
+) -> Result<(Box<dyn AiProvider>, Arc<ProviderBudgetGuard>), AiProviderBuildError> {
+    let (provider, budget) = if config.provider_type == ProviderType::Extension {
+        build_extension_provider(registry, kinds, config, credential, purpose)?
+    } else {
+        let api_key = credential.ok_or_else(|| {
+            AiProviderBuildError::Credential(CredentialError::Backend(
+                "no credential reference stored for this provider".to_string(),
+            ))
+        })?;
+        build_ai_provider(
+            registry,
+            config.provider_type,
+            config.base_url.as_deref(),
+            &config.model,
+            api_key,
+            config.supports_native_tool_calling,
+            config.extra_headers.clone(),
+            config.max_tokens_override,
+            web_research_enabled,
+        )
+    };
     let provider = decorate_provider(
         decorators,
         config.provider_type,
-        config.base_url.as_deref(),
+        decorator_endpoint(config).as_deref(),
         &config.model,
         provider,
     );
     Ok((provider, budget))
 }
 
+/// Issue #249: der eine Pfad „API-Key aus dem `CredentialStore` lesen und
+/// den Provider bauen“ für `connect()` und die Notiz-Kürzung. Der Key wird
+/// hier genau einmal gelesen (Spec 0022, Abschnitt 3); der gebaute Provider
+/// hat strukturell keinen Zugriff auf den Store, `send()` liest also nie
+/// erneut. Die Anzahl der Store-Lesevorgänge ist damit eine Eigenschaft
+/// dieser Funktion und wird dort getestet.
+///
+/// Issue #1637: a credential is read only when one is needed (always for the
+/// built-in kinds, for an extension config when its kind says so); an
+/// extension config is built through its registered kind.
+pub fn build_ai_provider_from_config(
+    registry: &RateLimitRegistry,
+    kinds: &AiProviderKindRegistry,
+    credential_store: &dyn CredentialStore,
+    config: &AiProviderConfig,
+    web_research_enabled: bool,
+    purpose: AiProviderBuildPurpose,
+    decorators: &[Arc<dyn AiProviderDecorator>],
+) -> Result<(Box<dyn AiProvider>, Arc<ProviderBudgetGuard>), AiProviderBuildError> {
+    let credential = match (&config.credential_ref, credential_needed(kinds, config)) {
+        (Some(r), true) => Some(credential_store.get(r)?),
+        _ => None,
+    };
+    build_from_credential(
+        registry,
+        kinds,
+        config,
+        credential,
+        web_research_enabled,
+        purpose,
+        decorators,
+    )
+}
+
 /// [`build_ai_provider_from_config`] for async callers: the key is read on
 /// the blocking pool (issue #898), then the provider is built as before.
 pub async fn build_ai_provider_from_config_async(
     registry: &RateLimitRegistry,
+    kinds: &AiProviderKindRegistry,
     credential_store: Arc<dyn CredentialStore + Send + Sync>,
     config: &AiProviderConfig,
     web_research_enabled: bool,
+    purpose: AiProviderBuildPurpose,
     decorators: &[Arc<dyn AiProviderDecorator>],
-) -> Result<(Box<dyn AiProvider>, Arc<ProviderBudgetGuard>), CredentialError> {
-    let credential_ref = config.credential_ref.clone();
-    let api_key = persistence_sqlite::runtime_bridge::spawn_blocking_io(move || {
-        credential_store.get(&credential_ref)
-    })
-    .await?;
-    let (provider, budget) = build_ai_provider(
+) -> Result<(Box<dyn AiProvider>, Arc<ProviderBudgetGuard>), AiProviderBuildError> {
+    let credential = match (&config.credential_ref, credential_needed(kinds, config)) {
+        (Some(r), true) => {
+            let credential_ref = r.clone();
+            Some(
+                persistence_sqlite::runtime_bridge::spawn_blocking_io(move || {
+                    credential_store.get(&credential_ref)
+                })
+                .await?,
+            )
+        }
+        _ => None,
+    };
+    build_from_credential(
         registry,
-        config.provider_type,
-        config.base_url.as_deref(),
-        &config.model,
-        api_key,
-        config.supports_native_tool_calling,
-        config.extra_headers.clone(),
-        config.max_tokens_override,
+        kinds,
+        config,
+        credential,
         web_research_enabled,
-    );
-    let provider = decorate_provider(
+        purpose,
         decorators,
-        config.provider_type,
-        config.base_url.as_deref(),
-        &config.model,
-        provider,
-    );
-    Ok((provider, budget))
+    )
 }
 
 #[cfg(test)]
@@ -266,15 +461,36 @@ mod tests {
             base_url: None,
             model: "gpt-4o".to_string(),
             supports_native_tool_calling: true,
-            credential_ref,
+            credential_ref: Some(credential_ref),
             is_active: true,
             extra_headers: Vec::new(),
             attestation_url: None,
             max_tokens_override: None,
             web_research_enabled: false,
+            extension_kind: None,
+            extension_settings: None,
             created_at: now,
             updated_at: now,
         }
+    }
+
+    /// Issue #1637: the budget identity covers the credential and the
+    /// settings; changing either gives a fresh budget.
+    #[test]
+    fn test_extension_budget_key_depends_on_credential_and_settings() {
+        let a = SecretString::from("key-a".to_string());
+        let b = SecretString::from("key-b".to_string());
+        let s1 = serde_json::json!({"region": "eu"});
+        let s2 = serde_json::json!({"region": "us"});
+        let base = extension_budget_key("acme", "m", Some(&a), &s1);
+        assert_eq!(base, extension_budget_key("acme", "m", Some(&a), &s1));
+        assert_ne!(base, extension_budget_key("acme", "m", Some(&b), &s1));
+        assert_ne!(base, extension_budget_key("acme", "m", Some(&a), &s2));
+        assert_ne!(base, extension_budget_key("acme", "m", None, &s1));
+        assert_ne!(
+            extension_budget_key("acme", "m", None, &s1),
+            extension_budget_key("acme", "m", None, &s2)
+        );
     }
 
     /// Spec 0022, Abschnitt 3, erster Punkt (Issue #249): der Provider-API-
@@ -291,9 +507,16 @@ mod tests {
         let config = test_config(credential_ref);
 
         let registry = RateLimitRegistry::new();
-        let (provider, _budget) =
-            build_ai_provider_from_config(&registry, &store, &config, false, &[])
-                .expect("Key muss auflösbar sein");
+        let (provider, _budget) = build_ai_provider_from_config(
+            &registry,
+            &AiProviderKindRegistry::default(),
+            &store,
+            &config,
+            false,
+            AiProviderBuildPurpose::Chat,
+            &[],
+        )
+        .expect("Key muss auflösbar sein");
         assert_eq!(store.get_calls(), 1);
 
         for _ in 0..5 {
@@ -309,6 +532,59 @@ mod tests {
         );
     }
 
+    /// Spec 0007, 8.3: a contributed kind receives the config's native tool
+    /// calling flag and max-tokens override unchanged; the dialog offers both
+    /// controls for such kinds because of this.
+    #[test]
+    fn test_extension_kind_receives_tool_calling_flag_and_max_tokens() {
+        use std::sync::Mutex;
+
+        type Seen = Option<(bool, Option<u32>)>;
+        struct Capture(Arc<Mutex<Seen>>);
+        impl crate::ai_provider_kind::AiProviderKind for Capture {
+            fn id(&self) -> &str {
+                "acme"
+            }
+            fn needs_credential(&self) -> bool {
+                false
+            }
+            fn validate_settings(&self, _: &serde_json::Value) -> Result<(), String> {
+                Ok(())
+            }
+            fn build(
+                &self,
+                input: AiProviderBuildInput<'_>,
+            ) -> Result<Box<dyn AiProvider>, String> {
+                *self.0.lock().unwrap() = Some((
+                    input.supports_native_tool_calling,
+                    input.max_tokens_override,
+                ));
+                Ok(Box::new(RefusingProvider))
+            }
+        }
+
+        let seen = Arc::new(Mutex::new(None));
+        let kinds = AiProviderKindRegistry::new(vec![Arc::new(Capture(seen.clone()))]).unwrap();
+        let mut config = test_config(CredentialRef::new("unused"));
+        config.provider_type = ProviderType::Extension;
+        config.extension_kind = Some("acme".to_string());
+        config.credential_ref = None;
+        config.supports_native_tool_calling = false;
+        config.max_tokens_override = Some(2048);
+
+        let result = build_ai_provider_from_config(
+            &RateLimitRegistry::new(),
+            &kinds,
+            &InMemoryCredentialStore::new(),
+            &config,
+            false,
+            AiProviderBuildPurpose::Chat,
+            &[],
+        );
+        assert!(result.is_ok());
+        assert_eq!(*seen.lock().unwrap(), Some((false, Some(2048))));
+    }
+
     /// Ein fehlender Key ist ein Fehler des Helpers, kein stiller Fallback.
     #[test]
     fn test_build_ai_provider_from_config_fails_without_stored_key() {
@@ -316,9 +592,22 @@ mod tests {
         let config = test_config(CredentialRef::new("ai-provider:missing"));
         let registry = RateLimitRegistry::new();
 
-        let result = build_ai_provider_from_config(&registry, &store, &config, false, &[]);
+        let result = build_ai_provider_from_config(
+            &registry,
+            &AiProviderKindRegistry::default(),
+            &store,
+            &config,
+            false,
+            AiProviderBuildPurpose::Chat,
+            &[],
+        );
 
-        assert!(matches!(result, Err(CredentialError::NotFound(_))));
+        assert!(matches!(
+            result,
+            Err(AiProviderBuildError::Credential(CredentialError::NotFound(
+                _
+            )))
+        ));
     }
 
     /// Spec 0061, Abschnitt 2 (die Kern-Entscheidung): zwei Aufrufe mit
@@ -404,6 +693,7 @@ mod tests {
 
     struct Inner {
         web_disabled: Arc<AtomicBool>,
+        resolved: Arc<Mutex<Vec<String>>>,
     }
     impl AiProvider for Inner {
         fn send(&self, _c: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>> {
@@ -414,6 +704,13 @@ mod tests {
         }
         fn last_request_id(&self) -> Option<uuid::Uuid> {
             Some(uuid::Uuid::nil())
+        }
+        fn resolve_confirmation(
+            &self,
+            request_id: &str,
+            _outcome: ssh_manager_core::ai::ConfirmationOutcome,
+        ) {
+            self.resolved.lock().unwrap().push(request_id.to_string());
         }
     }
 
@@ -428,6 +725,13 @@ mod tests {
         }
         fn last_request_id(&self) -> Option<uuid::Uuid> {
             self.0.last_request_id()
+        }
+        fn resolve_confirmation(
+            &self,
+            request_id: &str,
+            outcome: ssh_manager_core::ai::ConfirmationOutcome,
+        ) {
+            self.0.resolve_confirmation(request_id, outcome);
         }
     }
 
@@ -462,7 +766,10 @@ mod tests {
     #[test]
     fn test_no_decorator_returns_provider_unchanged() {
         let flag = Arc::new(AtomicBool::new(false));
-        let provider: Box<dyn AiProvider> = Box::new(Inner { web_disabled: flag });
+        let provider: Box<dyn AiProvider> = Box::new(Inner {
+            web_disabled: flag,
+            resolved: Arc::default(),
+        });
         let raw = &*provider as *const dyn AiProvider as *const ();
         let out = decorate_provider(&[], ProviderType::OpenAi, None, "m", provider);
         assert_eq!(&*out as *const dyn AiProvider as *const (), raw);
@@ -481,9 +788,17 @@ mod tests {
         let decorators = vec![recorder("first", &log), recorder("second", &log)];
 
         let registry = RateLimitRegistry::new();
-        let _ = build_ai_provider_from_config_async(&registry, store, &config, false, &decorators)
-            .await
-            .expect("key resolvable");
+        let _ = build_ai_provider_from_config_async(
+            &registry,
+            &AiProviderKindRegistry::default(),
+            store,
+            &config,
+            false,
+            AiProviderBuildPurpose::Chat,
+            &decorators,
+        )
+        .await
+        .expect("key resolvable");
 
         let log = log.lock().unwrap();
         let names: Vec<_> = log.iter().map(|(n, _)| n.as_str()).collect();
@@ -502,9 +817,11 @@ mod tests {
         let registry = RateLimitRegistry::new();
         let _ = build_ai_provider_from_config(
             &registry,
+            &AiProviderKindRegistry::default(),
             &store,
             &config,
             false,
+            AiProviderBuildPurpose::Chat,
             &[recorder("only", &log)],
         )
         .unwrap();
@@ -542,8 +859,10 @@ mod tests {
     #[test]
     fn test_forwarding_wrapper_keeps_web_research_and_request_id() {
         let flag = Arc::new(AtomicBool::new(false));
+        let resolved = Arc::new(Mutex::new(Vec::new()));
         let inner: Box<dyn AiProvider> = Box::new(Inner {
             web_disabled: flag.clone(),
+            resolved: resolved.clone(),
         });
         let log = Arc::new(Mutex::new(Vec::new()));
         let out = decorate_provider(
@@ -556,5 +875,7 @@ mod tests {
         out.disable_web_research();
         assert!(flag.load(Ordering::SeqCst));
         assert_eq!(out.last_request_id(), Some(uuid::Uuid::nil()));
+        out.resolve_confirmation("req", ssh_manager_core::ai::ConfirmationOutcome::Cancelled);
+        assert_eq!(*resolved.lock().unwrap(), vec!["req".to_string()]);
     }
 }

@@ -12,12 +12,8 @@
 //!
 //! Der erhöhte SFTP-Kanal (Spec 0067 A) ist die eine bewusste Ausnahme in
 //! die andere Richtung: Obwohl er keine Tauri-Abhängigkeit hat, bleibt er in
-//! `app-shell` (dort: `elevated_sftp`, `event_emitter`,
-//! `risk_second_opinion`, `local_server`, `commands`, `mcp_backend`,
-//! `mcp_settings`, `first_run_notice`, `chat_retention`, `ssh_config_apply`,
-//! `ssh_config_export`, `startup_dialog`, `wiring`) — diese Crate
-//! (`app-logic`) enthält keinen Typ, keine Funktion und kein Feld, über das
-//! er erreichbar ist (A1).
+//! `app-shell` (`elevated_sftp`) — diese Crate (`app-logic`) enthält keinen
+//! Typ, keine Funktion und kein Feld, über das er erreichbar ist (A1).
 
 #[cfg(all(test, feature = "ts-export"))]
 mod ts_export;
@@ -26,12 +22,15 @@ pub mod activities;
 pub mod activity;
 pub mod ai_provider_decorator;
 pub mod ai_provider_factory;
+pub mod ai_provider_kind;
+pub mod ai_provider_management;
 pub mod ai_usage;
 pub mod auth_prompt_events;
 pub mod auth_prompter;
 pub mod auto_reconnect;
 pub mod background_keepalive;
 pub mod backup;
+pub(crate) mod capability_probes;
 pub mod chat_content_extension;
 pub mod chat_resync;
 pub mod compaction;
@@ -82,7 +81,7 @@ pub mod mcp_sessions;
 /// Spec 0101, A12: das MCP-Server-Token im Secret-Speicher.
 pub mod mcp_token;
 pub mod orchestration;
-/// Spec 0102: Startverzeichnis für Terminal und Dateibrowser.
+/// Issue #653: owner/group names for the file browser's Owner column.
 pub mod owner_names;
 /// Spec 0084, A5: `NoRulesPolicyStore` ist ein Testdouble, das sowohl
 /// innerhalb dieser Crate (`session.rs`, `orchestration::test_support`) als
@@ -91,6 +90,8 @@ pub mod owner_names;
 /// `#[cfg(test)]`.
 #[cfg(any(test, feature = "test-support"))]
 pub mod policy;
+pub mod provider_confirmation;
+pub mod provider_events;
 pub mod quick_rules_batch;
 mod redact_for_server;
 pub mod rule_suggestions;
@@ -98,6 +99,8 @@ pub mod second_opinion;
 /// Spec 0101, A10/A11: der einmalige Umzug der Secrets aus dem
 /// Schlüsselbund in die verschlüsselte Datenbank.
 pub mod secret_migration;
+/// Issue #1719: security settings in the encrypted database.
+pub mod security_settings;
 pub mod server_credentials;
 pub mod server_guards;
 pub mod server_paths;
@@ -107,9 +110,11 @@ pub mod server_redaction;
 pub mod servers;
 pub mod session;
 pub mod session_extension;
+pub(crate) mod sftp_open;
 pub mod sftp_ops;
 pub mod single_instance;
 pub mod ssh_config_import;
+/// Spec 0102: Startverzeichnis für Terminal und Dateibrowser.
 pub mod start_directory;
 /// Spec 0101, A3/A5: Texte der Startdialoge mit Wahl (D1–D5 und die
 /// zweiten Bestätigungen).

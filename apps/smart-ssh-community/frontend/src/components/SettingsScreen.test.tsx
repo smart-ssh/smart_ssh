@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerSettingsSection, resetRegistryForTests } from "../extensions/registry";
 import { SUPPORTED_LANGUAGES } from "../lib/languages";
 import { testI18n } from "../testI18n";
-import { ChatRetentionSettings } from "./ChatRetentionSettings";
+import { SessionsAndDataSettings } from "./SessionsAndDataSettings";
 import { McpServerSettings } from "./McpServerSettings";
 import { SettingsScreen } from "./SettingsScreen";
 import { SettingsSectionAction } from "./SettingsSectionAction";
@@ -34,6 +34,8 @@ vi.mock("../api/api", async () =>
     // echte Daten.
     getChatSessionRetentionDays: vi.fn(() => Promise.resolve(null)),
     setChatSessionRetentionDays: vi.fn(),
+    getElevatedIdleTimeout: vi.fn(() => Promise.resolve(0)),
+    setElevatedIdleTimeout: vi.fn(),
     getMcpServerSettings: vi.fn(() =>
       Promise.resolve({
         enabled: false,
@@ -67,7 +69,7 @@ function TestSection() {
 function renderSettingsScreen() {
   return render(
     <I18nextProvider i18n={testI18n}>
-      <SettingsScreen onClose={vi.fn()} onProvidersChanged={vi.fn()} />
+      <SettingsScreen onProvidersChanged={vi.fn()} />
     </I18nextProvider>,
   );
 }
@@ -195,7 +197,7 @@ describe("SettingsScreen section headings (Spec 0055, Teil 3)", () => {
     registerSettingsSection({
       id: "chat-retention",
       label: "Sitzungen & Daten",
-      component: ChatRetentionSettings,
+      component: SessionsAndDataSettings,
     });
     registerSettingsSection({ id: "mcp-server", label: "MCP-Server", component: McpServerSettings });
   });
@@ -236,13 +238,20 @@ describe("SettingsScreen section headings (Spec 0055, Teil 3)", () => {
     );
   });
 
-  it("'Sitzungen & Daten' (registered ChatRetentionSettings) shows the category title exactly once", async () => {
-    // `registerBuiltinExtensions.ts` registriert dies als Modul-Nebeneffekt
-    // beim Import von `AiProviderSettings.tsx` — hier über denselben Import
-    // wie `SettingsScreen.tsx` selbst bereits sichergestellt.
+  it("'Sitzungen & Daten' (registered SessionsAndDataSettings) shows the category title exactly once", async () => {
+    // Die Sektion wird hier von Hand registriert; dass die echte Registrierung
+    // dieselbe Komponente nutzt, prüft `registerBuiltinExtensions.test.ts`.
     await expectExactlyOneSectionHeading("Sitzungen & Daten", () =>
       screen.findByText("Chat-Verlauf aufbewahren für"),
     );
+    // Drei gleichrangige Abschnitte, jeder mit eigener Legende.
+    for (const name of [
+      "Chat-Verlauf aufbewahren für",
+      "Automatisch neu verbinden",
+      "Erhöhte Rechte nach Inaktivität ausschalten",
+    ]) {
+      expect(await screen.findByRole("group", { name })).toBeInTheDocument();
+    }
   });
 
   it("'MCP-Server' (registered McpServerSettings) shows the category title exactly once", async () => {
@@ -293,111 +302,40 @@ describe("SettingsScreen registered section labels follow the UI language (Spec 
   });
 });
 
-describe("SettingsScreen keyboard behaviour (issue #385)", () => {
+describe("SettingsScreen as a view (issue #1627)", () => {
   beforeEach(() => resetRegistryForTests());
   afterEach(() => resetRegistryForTests());
 
-  function renderWithTrigger(onClose: () => void) {
+  function renderScreen() {
     return render(
       <I18nextProvider i18n={testI18n}>
-        <button type="button">open settings</button>
-        <SettingsScreen onClose={onClose} onProvidersChanged={vi.fn()} />
+        <SettingsScreen onProvidersChanged={vi.fn()} />
       </I18nextProvider>,
     );
   }
 
-  it("is a labelled modal dialog and focuses the active category on open", () => {
-    renderWithTrigger(vi.fn());
-    const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(dialog).toHaveAccessibleName(testI18n.t("settings.title"));
+  it("is not a dialog, has no close button and focuses the active category", () => {
+    renderScreen();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: testI18n.t("common.close") })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { current: "page" }));
   });
 
-  it("closes on Escape from inside the dialog", () => {
-    const onClose = vi.fn();
-    renderWithTrigger(onClose);
+  it("stays when Escape is pressed", () => {
+    renderScreen();
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("heading", { level: 1, name: testI18n.t("settings.title") })).toBeInTheDocument();
   });
 
-  // WebKit on macOS does not focus a button on click: focus stays on <body>.
-  it("moves focus back into the dialog after a click that leaves it on body", () => {
-    renderWithTrigger(vi.fn());
-    const dialog = screen.getByRole("dialog");
-    const category = within(dialog).getAllByRole("button", { current: false })[0]!;
-    (document.activeElement as HTMLElement).blur();
-    expect(document.activeElement).toBe(document.body);
-    fireEvent.click(category);
-    expect(dialog.contains(document.activeElement)).toBe(true);
-  });
-
-  it("does not steal focus for clicks outside the dialog DOM (nested dialog)", () => {
-    renderWithTrigger(vi.fn());
-    const nested = document.createElement("button");
-    document.body.appendChild(nested);
-    (document.activeElement as HTMLElement).blur();
-    fireEvent.click(nested);
-    expect(document.activeElement).toBe(document.body);
-    nested.remove();
-  });
-
-  it("ignores Escape from a dialog opened on top of it", () => {
-    const onClose = vi.fn();
-    renderWithTrigger(onClose);
-    const nested = document.createElement("button");
-    document.body.appendChild(nested);
-    fireEvent.keyDown(nested, { key: "Escape" });
-    nested.remove();
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it("wraps Tab at both ends and keeps focus inside", () => {
-    renderWithTrigger(vi.fn());
-    const dialog = screen.getByRole("dialog");
-    const stops = Array.from(dialog.querySelectorAll<HTMLElement>("button:not([disabled]), input, select, textarea"));
-    const first = stops[0]!;
-    const last = stops[stops.length - 1]!;
-    last.focus();
-    fireEvent.keyDown(last, { key: "Tab" });
-    expect(document.activeElement).toBe(first);
-    first.focus();
-    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(last);
-  });
-
-  it("returns focus to the previously focused element when it closes", () => {
-    const { unmount } = renderWithTrigger(vi.fn());
-    unmount();
-    // The trigger was unmounted too; a fresh one stands in for it.
-    const trigger = document.createElement("button");
-    document.body.appendChild(trigger);
-    trigger.focus();
+  it("restores the chosen category from the controlled state after a remount", () => {
+    const aboutLabel = testI18n.t("settings.categories.displayLanguage");
     const view = render(
       <I18nextProvider i18n={testI18n}>
-        <SettingsScreen onClose={vi.fn()} onProvidersChanged={vi.fn()} />
+        <SettingsScreen nav={{ activeId: "display-language", narrowView: "list" }} onNavChange={vi.fn()} onProvidersChanged={vi.fn()} />
       </I18nextProvider>,
     );
-    expect(document.activeElement).not.toBe(trigger);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(aboutLabel);
     view.unmount();
-    expect(document.activeElement).toBe(trigger);
-    trigger.remove();
-  });
-
-  // WebKit on macOS: a clicked trigger loses focus, so activeElement is <body> at mount.
-  it("returns focus to the explicit returnFocusTo element even when body was focused at mount", () => {
-    const trigger = document.createElement("button");
-    document.body.appendChild(trigger);
-    (document.activeElement as HTMLElement | null)?.blur();
-    expect(document.activeElement).toBe(document.body);
-    const view = render(
-      <I18nextProvider i18n={testI18n}>
-        <SettingsScreen onClose={vi.fn()} onProvidersChanged={vi.fn()} returnFocusTo={trigger} />
-      </I18nextProvider>,
-    );
-    view.unmount();
-    expect(document.activeElement).toBe(trigger);
-    trigger.remove();
   });
 });
 
@@ -428,10 +366,9 @@ describe("SettingsScreen shell (Issue #1376)", () => {
     expect(await within(slot).findByRole("button", { name: "+ Add thing" })).toBeInTheDocument();
   });
 
-  it("is not a modal frame: no dimmed backdrop class", async () => {
+  it("mounts no modal frame or backdrop", async () => {
     renderSettingsScreen();
     await screen.findByRole("navigation");
-    const backdrop = document.querySelector("[data-modal-backdrop]")!;
-    expect(backdrop.className).not.toMatch(/bg-overlay/);
+    expect(document.querySelector("[data-modal-backdrop]")).toBeNull();
   });
 });

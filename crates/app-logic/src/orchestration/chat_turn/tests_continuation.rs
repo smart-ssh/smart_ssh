@@ -1242,7 +1242,6 @@ async fn test_stop_prevents_auto_exec_that_has_not_started_yet() {
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
-
     let executed = handle_action_proposed(
         &session,
         Uuid::new_v4(),
@@ -1250,6 +1249,7 @@ async fn test_stop_prevents_auto_exec_that_has_not_started_yet() {
             command: "echo nie".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -1450,12 +1450,12 @@ async fn test_secret_path_read_always_requires_confirm_even_with_allow_rule() {
         let emitter = TestEmitter::default();
         let profile_store = InMemoryProfileStore::default();
         let confirmations = ConfirmationRegistry::new();
-
         let handled = handle_action_proposed(
             &session,
             Uuid::new_v4(),
             action.clone(),
             &emitter,
+            &NoApprovalObserver,
             &profile_store,
             &confirmations,
             ActionOrigin::Internal,

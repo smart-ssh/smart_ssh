@@ -42,9 +42,10 @@ pub async fn export_document(
     use tauri_plugin_dialog::DialogExt;
 
     let file_name = app_logic::document_export::default_export_file_name(&title, format);
-    let (filter_name, extension): (&str, &str) = match format {
-        DocumentFormat::Markdown => ("Markdown", "md"),
+    let filter_name = match format {
+        DocumentFormat::Markdown => "Markdown",
     };
+    let extension = format.extension();
 
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
@@ -257,7 +258,7 @@ pub async fn generate_diagnostics_bundle<R: tauri::Runtime>(
     // Issue #16: dieselbe Funktion wie beim Laden des Speichers und in den
     // Einstellungen (`get_data_paths`), damit alle drei denselben Pfad
     // nennen.
-    let host_key_path = app_logic::startup_error_messages::host_key_store_path(&db_path);
+    let host_key_path = app_logic::startup_error_messages::legacy_host_keys_path(&db_path);
 
     // Spec-reviewer-Fund (Follow-up-Review): `None` nur bei einem echten
     // Lese-/DB-Fehler, NICHT bei "null konfiguriert" — ein `unwrap_or_default`
@@ -292,6 +293,10 @@ pub async fn generate_diagnostics_bundle<R: tauri::Runtime>(
                     max_tokens_override: _,
                     // Issue #162: ebenfalls nicht Diagnose-relevant.
                     web_research_enabled: _,
+                    // Issue #1637: the kind id and its settings are the
+                    // embedding application's data, not diagnostics.
+                    extension_kind: _,
+                    extension_settings: _,
                     created_at: _,
                     updated_at: _,
                 } = config;
@@ -349,7 +354,7 @@ pub async fn save_diagnostics_bundle(app: AppHandle, content: String) -> Command
     app.dialog()
         .file()
         .set_file_name("smart-ssh-diagnose.md")
-        .add_filter("Markdown", &["md"])
+        .add_filter("Markdown", &[DocumentFormat::Markdown.extension()])
         .save_file(move |path| {
             let _ = tx.send(path);
         });
@@ -450,6 +455,7 @@ mod unusable_server_tests {
             ai_injection_check_enabled: false,
             sftp_server_path: None,
             elevation_allowed: true,
+            file_transfer_only: false,
             start_directory: None,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),

@@ -8,12 +8,13 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use russh::client::Handle;
 use russh_sftp::client::error::Error as RusshSftpError;
+use russh_sftp::client::fs::File as RusshFile;
 use russh_sftp::client::SftpSession as RusshSftpClient;
 use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use ssh_manager_core::ssh::{
-    ChunkControl, ChunkSource, RemoteEntry, SftpSession, SshError, TransferEnd,
+    ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpSession, SshError, TransferEnd,
 };
 
 use crate::handler::ClientHandler;
@@ -44,18 +45,69 @@ impl RusshSftpSession {
         map_sftp_error(path, e, self.session.is_closed())
     }
 
-    /// `SessionClosed` if the channel is gone and the session closed (#155).
-    fn closed_or_channel(&self, message: String, channel_gone: bool) -> SshError {
-        if channel_gone && self.session.is_closed() {
-            SshError::SessionClosed(message)
-        } else {
-            SshError::ChannelError(message)
-        }
-    }
-
     fn map_io_error(&self, op: &str, path: &str, e: &std::io::Error) -> SshError {
         let message = format!("SFTP-{op} bei '{path}': {e}");
-        self.closed_or_channel(message, is_channel_gone_io(e))
+        self.session
+            .closed_or_channel(message, is_channel_gone_io(e))
+    }
+
+    /// SFTP `OPEN` with CREATE|EXCL|WRITE (issue #570): an existing name
+    /// (file, directory, symlink) fails atomically with
+    /// [`SshError::SftpAlreadyExists`].
+    async fn open_exclusive(&self, path: &str) -> Result<RusshFile, SshError> {
+        let flags = OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE;
+        match self.inner.open_with_flags(path, flags).await {
+            Ok(file) => Ok(file),
+            Err(e) => {
+                // SFTP v3 hat keinen „existiert"-Status: ein Server meldet
+                // EXCL-Konflikte als generisches `Failure`. Nur in diesem
+                // Fall wird nachgeschaut; jeder andere Fehler (auch
+                // `PermissionDenied`) bleibt unverändert.
+                if matches!(&e, RusshSftpError::Status(s) if s.status_code == StatusCode::Failure)
+                    && self.inner.symlink_metadata(path).await.is_ok()
+                {
+                    return Err(SshError::SftpAlreadyExists(path.to_string()));
+                }
+                Err(self.map_error(path, e))
+            }
+        }
+    }
+}
+
+/// Writer over the handle of an exclusively created file (issue #1785).
+struct RusshExclusiveWriter {
+    file: RusshFile,
+    session: SessionProbe,
+    path: String,
+}
+
+impl RusshExclusiveWriter {
+    fn map_io_error(&self, e: &std::io::Error) -> SshError {
+        let message = format!("SFTP-Schreibfehler bei '{}': {e}", self.path);
+        self.session
+            .closed_or_channel(message, is_channel_gone_io(e))
+    }
+}
+
+#[async_trait]
+impl ExclusiveFileWriter for RusshExclusiveWriter {
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError> {
+        use tokio::io::AsyncSeekExt;
+        self.file
+            .seek(std::io::SeekFrom::Start(offset))
+            .await
+            .map_err(|e| self.map_io_error(&e))?;
+        self.file
+            .write_all(data)
+            .await
+            .map_err(|e| self.map_io_error(&e))
+    }
+
+    async fn finish(mut self: Box<Self>) -> Result<(), SshError> {
+        self.file
+            .shutdown()
+            .await
+            .map_err(|e| self.map_io_error(&e))
     }
 }
 
@@ -86,6 +138,15 @@ impl SessionProbe {
 
     fn is_closed(&self) -> bool {
         self.0.upgrade().is_none_or(|handle| handle.is_closed())
+    }
+
+    /// `SessionClosed` if the channel is gone and the session closed (#155).
+    fn closed_or_channel(&self, message: String, channel_gone: bool) -> SshError {
+        if channel_gone && self.is_closed() {
+            SshError::SessionClosed(message)
+        } else {
+            SshError::ChannelError(message)
+        }
     }
 }
 
@@ -194,6 +255,13 @@ pub(crate) fn map_sftp_init_error(
     }
 }
 
+/// Regular file by the full `S_IFMT` field. `russh-sftp`'s `is_regular()` only
+/// tests whether the `S_IFREG` bit is set, which sockets (`S_IFSOCK`) and
+/// symlinks (`S_IFLNK`) also contain.
+fn is_regular_mode(mode: u32) -> bool {
+    mode & 0o170000 == 0o100000
+}
+
 /// `permissions` liefert `russh-sftp` als rohen `st_mode`-Wert inkl.
 /// Dateityp-Bits — `RemoteEntry::permissions` soll nur die reinen
 /// Rechte-Bits tragen (s. dortiger Doc-Kommentar), daher hier maskiert.
@@ -210,6 +278,7 @@ fn remote_entry(name: String, path: String, metadata: &FileAttributes) -> Remote
         owner: metadata.user.clone(),
         group: metadata.group.clone(),
         is_symlink: metadata.is_symlink(),
+        is_regular_file: metadata.permissions.map(is_regular_mode),
     }
 }
 
@@ -483,9 +552,9 @@ impl SftpSession for RusshSftpSession {
                 }
             }
             Err(TapError::Timeout) => Err(SshError::Timeout),
-            Err(TapError::Closed) => {
-                Err(self.closed_or_channel(format!("SFTP-Kanal bei '{from}' geschlossen"), true))
-            }
+            Err(TapError::Closed) => Err(self
+                .session
+                .closed_or_channel(format!("SFTP-Kanal bei '{from}' geschlossen"), true)),
         }
     }
 
@@ -497,25 +566,26 @@ impl SftpSession for RusshSftpSession {
     }
 
     async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError> {
-        let flags = OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE;
-        match self.inner.open_with_flags(path, flags).await {
-            Ok(mut file) => file
-                .shutdown()
-                .await
-                .map_err(|e| self.map_io_error("Schreibfehler", path, &e)),
-            Err(e) => {
-                // SFTP v3 hat keinen „existiert"-Status: ein Server meldet
-                // EXCL-Konflikte als generisches `Failure`. Nur in diesem
-                // Fall wird nachgeschaut; jeder andere Fehler (auch
-                // `PermissionDenied`) bleibt unverändert.
-                if matches!(&e, RusshSftpError::Status(s) if s.status_code == StatusCode::Failure)
-                    && self.inner.symlink_metadata(path).await.is_ok()
-                {
-                    return Err(SshError::SftpAlreadyExists(path.to_string()));
-                }
-                Err(self.map_error(path, e))
-            }
-        }
+        let mut file = self.open_exclusive(path).await?;
+        let closed = file
+            .shutdown()
+            .await
+            .map_err(|e| self.map_io_error("Schreibfehler", path, &e));
+        // The open created the file, so it is ours; a failed close must not
+        // leave behind an empty file the user was told was not created.
+        remove_after_failed_close(closed, || self.remove(path)).await
+    }
+
+    async fn create_file_exclusive_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError> {
+        let file = self.open_exclusive(path).await?;
+        Ok(Box::new(RusshExclusiveWriter {
+            file,
+            session: self.session.clone(),
+            path: path.to_string(),
+        }))
     }
 
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {
@@ -547,6 +617,23 @@ impl SftpSession for RusshSftpSession {
             .await
             .map_err(|e| self.map_error(path, e))
     }
+}
+
+/// Returns the close result; if closing a just-created file failed, removes
+/// the file best-effort first. A failed removal never replaces the close error.
+/// Only called after the exclusive open succeeded, so the file is ours.
+async fn remove_after_failed_close<F, Fut>(
+    closed: Result<(), SshError>,
+    remove: F,
+) -> Result<(), SshError>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<(), SshError>>,
+{
+    if closed.is_err() {
+        let _ = remove().await;
+    }
+    closed
 }
 
 #[cfg(test)]
@@ -831,5 +918,200 @@ mod map_sftp_error_tests {
         );
         assert!(is_channel_gone(&next));
         assert_session_closed(&map_sftp_error(PATH, next, true), "next request");
+    }
+}
+
+#[cfg(test)]
+mod close_cleanup_tests {
+    //! Issue #1786: a failed close of a just-created exclusive file removes it.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use ssh_manager_core::ssh::SshError;
+
+    use super::remove_after_failed_close;
+
+    #[tokio::test]
+    async fn close_failure_removes_and_returns_close_error() {
+        let removed = AtomicUsize::new(0);
+        let r = remove_after_failed_close(Err(SshError::Timeout), || async {
+            removed.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+        .await;
+        assert!(matches!(r, Err(SshError::Timeout)));
+        assert_eq!(removed.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn removal_failure_keeps_close_error() {
+        let r = remove_after_failed_close(Err(SshError::Timeout), || async {
+            Err(SshError::SftpPermissionDenied("x".into()))
+        })
+        .await;
+        assert!(matches!(r, Err(SshError::Timeout)));
+    }
+
+    #[tokio::test]
+    async fn successful_close_sends_no_remove() {
+        let removed = AtomicUsize::new(0);
+        let r = remove_after_failed_close(Ok(()), || async {
+            removed.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+        .await;
+        assert!(r.is_ok());
+        assert_eq!(removed.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[cfg(test)]
+mod create_exclusive_cleanup_tests {
+    //! Issue #1786: `create_file_exclusive` against a scripted SFTP server.
+    use std::sync::Weak;
+
+    use ssh_manager_core::ssh::{SftpSession, SshError};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+
+    use super::{RusshSftpClient, RusshSftpSession, SessionProbe};
+
+    const FXP_INIT: u8 = 1;
+    const FXP_OPEN: u8 = 3;
+    const FXP_CLOSE: u8 = 4;
+    const FXP_LSTAT: u8 = 7;
+    const FXP_REMOVE: u8 = 13;
+    const FXP_STATUS: u8 = 101;
+    const FXP_HANDLE: u8 = 102;
+
+    async fn send(server: &mut DuplexStream, body: Vec<u8>) {
+        server
+            .write_all(&(body.len() as u32).to_be_bytes())
+            .await
+            .unwrap();
+        server.write_all(&body).await.unwrap();
+    }
+
+    fn status(id: u32, code: u32) -> Vec<u8> {
+        let mut b = vec![FXP_STATUS];
+        b.extend_from_slice(&id.to_be_bytes());
+        b.extend_from_slice(&code.to_be_bytes());
+        b.extend_from_slice(&0u32.to_be_bytes()); // message
+        b.extend_from_slice(&0u32.to_be_bytes()); // language
+        b
+    }
+
+    /// Answers INIT/OPEN/CLOSE/REMOVE; `open_ok` and `close_ok` script the
+    /// outcome. Returns the paths of the REMOVE requests once the stream ends.
+    fn spawn_server(
+        mut server: DuplexStream,
+        open_ok: bool,
+        close_ok: bool,
+    ) -> tokio::task::JoinHandle<Vec<String>> {
+        tokio::spawn(async move {
+            let mut removes = Vec::new();
+            while let Ok(len) = server.read_u32().await {
+                let mut body = vec![0u8; len as usize];
+                server.read_exact(&mut body).await.unwrap();
+                let id = u32::from_be_bytes(body[1..5].try_into().unwrap());
+                match body[0] {
+                    FXP_INIT => send(&mut server, vec![2, 0, 0, 0, 3]).await,
+                    FXP_OPEN if open_ok => {
+                        let mut b = vec![FXP_HANDLE];
+                        b.extend_from_slice(&id.to_be_bytes());
+                        b.extend_from_slice(&1u32.to_be_bytes());
+                        b.push(b'h');
+                        send(&mut server, b).await;
+                    }
+                    // Generic failure (SSH_FX_FAILURE = 4).
+                    FXP_OPEN => send(&mut server, status(id, 4)).await,
+                    FXP_CLOSE => send(&mut server, status(id, if close_ok { 0 } else { 4 })).await,
+                    FXP_REMOVE => {
+                        let n = u32::from_be_bytes(body[5..9].try_into().unwrap()) as usize;
+                        removes.push(String::from_utf8(body[9..9 + n].to_vec()).unwrap());
+                        send(&mut server, status(id, 0)).await;
+                    }
+                    // Existence probe after a failed open: no such file.
+                    FXP_LSTAT => send(&mut server, status(id, 2)).await,
+                    other => panic!("unexpected SFTP request type {other}"),
+                }
+            }
+            removes
+        })
+    }
+
+    async fn run(open_ok: bool, close_ok: bool) -> (Result<(), SshError>, Vec<String>) {
+        let (client, server) = tokio::io::duplex(4096);
+        let server = spawn_server(server, open_ok, close_ok);
+        let (stream, tap) = crate::sftp_tap::tap(client, None);
+        let inner = RusshSftpClient::new(stream).await.unwrap();
+        let mut session = RusshSftpSession::new(inner, SessionProbe(Weak::new()), tap);
+        let result = session.create_file_exclusive("/tmp/backup").await;
+        drop(session);
+        (
+            result,
+            tokio::time::timeout(std::time::Duration::from_secs(10), server)
+                .await
+                .unwrap()
+                .unwrap(),
+        )
+    }
+
+    #[tokio::test]
+    async fn failed_close_removes_the_created_file_and_returns_the_close_error() {
+        let (result, removes) = run(true, false).await;
+        assert!(result.is_err(), "{result:?}");
+        assert_eq!(removes, vec!["/tmp/backup".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn successful_close_keeps_the_file() {
+        let (result, removes) = run(true, true).await;
+        assert!(result.is_ok(), "{result:?}");
+        assert!(removes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn failed_open_sends_no_remove() {
+        let (result, removes) = run(false, true).await;
+        assert!(result.is_err());
+        assert!(removes.is_empty(), "{removes:?}");
+    }
+}
+
+#[cfg(test)]
+mod regular_mode_tests {
+    use super::*;
+
+    /// Issue #1787: only `S_IFREG` is a regular file; a symlink, directory,
+    /// socket, FIFO, block device and character device are not.
+    #[test]
+    fn test_is_regular_mode_checks_the_whole_type_field() {
+        assert!(is_regular_mode(0o100644));
+        assert!(!is_regular_mode(0o120777), "symlink");
+        assert!(!is_regular_mode(0o040755), "directory");
+        assert!(!is_regular_mode(0o140755), "socket");
+        assert!(!is_regular_mode(0o010644), "fifo");
+        assert!(!is_regular_mode(0o060644), "block device");
+        assert!(!is_regular_mode(0o020644), "char device");
+        assert!(!is_regular_mode(0o000644), "no type bits");
+    }
+
+    /// Issue #1787: without permissions the type stays unknown.
+    #[test]
+    fn test_remote_entry_without_permissions_has_no_file_type() {
+        let mut attrs = FileAttributes::default();
+        assert_eq!(
+            remote_entry("f".into(), "/f".into(), &attrs).is_regular_file,
+            None
+        );
+        attrs.permissions = Some(0o140644);
+        assert_eq!(
+            remote_entry("f".into(), "/f".into(), &attrs).is_regular_file,
+            Some(false)
+        );
+        attrs.permissions = Some(0o100644);
+        assert_eq!(
+            remote_entry("f".into(), "/f".into(), &attrs).is_regular_file,
+            Some(true)
+        );
     }
 }

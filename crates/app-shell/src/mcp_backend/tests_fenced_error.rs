@@ -47,7 +47,7 @@ async fn test_a_server_error_reaches_the_mcp_client_fenced() {
         ))
         .await;
     let emitter = NotifyingEmitter::default();
-    let capture = CaptureEmitter::new(&emitter);
+    let capture = CaptureEmitter::new(&emitter, mcp_server::ApprovalSignal::channel().0, None);
     let confirmations = ConfirmationRegistry::new();
     let profile_store = InMemoryProfileStore::default();
 
@@ -57,6 +57,7 @@ async fn test_a_server_error_reaches_the_mcp_client_fenced() {
         AiAction::ReadRemoteFile {
             path: PATH.to_string(),
         },
+        &capture,
         &capture,
         &profile_store,
         &confirmations,

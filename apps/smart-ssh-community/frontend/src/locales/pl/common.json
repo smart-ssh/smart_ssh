@@ -137,8 +137,10 @@
     "close": "Zamknij"
   },
   "sidebar": {
-    "addGroup": "+ Grupa",
-    "addServer": "+ Serwer",
+    "addGroup": "Nowa grupa",
+    "addServer": "Nowy serwer",
+    "addTo": "Dodaj do {{name}}",
+    "addTopLevel": "Dodaj na najwyższym poziomie",
     "empty": "Nic jeszcze nie utworzono.",
     "importSshConfig": "Importuj …",
     "importSshConfigHint": "Importuj serwery z pliku ssh_config OpenSSH",
@@ -154,7 +156,9 @@
     "current": "bieżąca",
     "hintGroup": "→ przenieś do tej grupy",
     "hintCycle": "Grupy nie można przenieść do jej własnej podgrupy",
-    "moveTo": "Przenieś „{{name}}” do…"
+    "moveTo": "Przenieś „{{name}}” do…",
+    "actionsFor": "Akcje dla „{{name}}”",
+    "moveToEntry": "Przenieś do…"
   },
   "copyMarker": {
     "badge": "Kopia",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Usuwa oznaczenie kopii z tej grupy i wszystkiego, co w niej jest (grupy: {{groups}}, serwery: {{servers}})."
   },
   "management": {
-    "emptyState": "Wybierz grupę lub serwer po lewej albo utwórz coś nowego przez „{{addGroup}}”/„{{addServer}}”.",
+    "emptyState": "Wybierz grupę lub serwer po lewej albo utwórz coś nowego przyciskami „+”.",
     "back": "Wstecz"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Połącz",
     "connectSaveFirst": "Najpierw zapisz zmiany",
+    "duplicate": "Duplikuj",
+    "duplicateSaveFirst": "Najpierw zapisz",
+    "copyName": "{{name}} (kopia)",
+    "copyNameN": "{{name}} (kopia {{n}})",
     "hostKeys": {
       "title": "Klucze hostów",
       "none": "Nie zapisano jeszcze klucza hosta. Zostanie zapisany przy pierwszym połączeniu."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Potrzebne tylko wtedy, gdy automatyczne wykrywanie zawodzi dla przeglądarki plików z podwyższonymi uprawnieniami, np. /usr/lib/openssh/sftp-server. Puste = automatycznie.",
     "elevationAllowedLabel": "Zezwalaj na podwyższone uprawnienia w przeglądarce plików",
     "elevationAllowedHint": "Gdy wyłączone, przeglądarka plików nie oferuje podwyższonych uprawnień dla tego serwera.",
+    "fileTransferOnlyLabel": "Tylko transfer plików (bez terminala)",
+    "fileTransferOnlyHint": "Pomija terminal i sprawdzanie poleceń. Dla serwerów, które zezwalają tylko na SFTP.",
     "startDirectoryLabel": "Katalog startowy (terminal i przeglądarka plików)",
     "startDirectoryPlaceholder": "Katalog domowy",
     "startDirectoryHint": "Ścieżka bezwzględna (/…) lub ścieżka zaczynająca się od ~/. Terminal przechodzi tam widocznym poleceniem cd, przeglądarka plików otwiera się tam. Polecenia AI zawsze działają w katalogu domowym. Puste = katalog domowy.",
@@ -422,7 +432,9 @@
     "autoRanOpenRule": "Otwórz tę regułę w regułach filtrów",
     "mcpOrigin": "Narzędzie zewnętrzne (MCP): „{{name}}”",
     "mcpOriginGeneric": "narzędzie zewnętrzne (MCP)",
-    "mcpOriginHint": "To działanie nie zostało zażądane przez wewnętrzny czat, lecz przez zewnętrzne narzędzie za pośrednictwem lokalnego serwera MCP."
+    "mcpOriginHint": "To działanie nie zostało zażądane przez wewnętrzny czat, lecz przez zewnętrzne narzędzie za pośrednictwem lokalnego serwera MCP.",
+    "showOriginal": "Pokaż oryginał",
+    "showFormatted": "Pokaż sformatowane"
   },
   "confirmDialog": {
     "editableCommand": "Polecenie — do edycji",
@@ -518,7 +530,8 @@
     },
     "confirmClosePending": "Dla „{{name}}” nadal oczekuje potwierdzenie. Zamknąć kartę mimo to? Oczekujące działanie zostanie wtedy uznane za odrzucone.",
     "pendingBadge": "Oczekuje",
-    "newConnection": "Nowe połączenie"
+    "newConnection": "Nowe połączenie",
+    "allTabs": "Wszystkie karty"
   },
   "aiProvider": {
     "openLogs": "Otwórz dzienniki diagnostyczne w menedżerze plików",
@@ -526,6 +539,7 @@
     "configuredProvidersTitle": "Skonfigurowani dostawcy",
     "active": "aktywny",
     "setActive": "Ustaw jako aktywny",
+    "unavailableNote": "Niedostępny – ten typ dostawcy nie jest częścią tej instalacji. Można go tylko usunąć.",
     "addProvider": "Dodaj dostawcę",
     "editProvider": "Edytuj dostawcę",
     "apiKeyUnchangedPlaceholder": "Bez zmian – wpisz nowy klucz, aby go zastąpić",
@@ -607,6 +621,12 @@
     "SSH_AUTH_FAILED": "Logowanie odrzucone. Sprawdź nazwę użytkownika oraz hasło lub klucz w ustawieniach serwera.",
     "SSH_HOST_KEY_REJECTED": "Klucz hosta odrzucony",
     "SSH_CHANNEL_ERROR": "Błąd kanału",
+    "SSH_SHELL_UNAVAILABLE": "Serwer nie udostępnia interaktywnej powłoki dla tego logowania.",
+    "SSH_EXEC_UNAVAILABLE": "Serwer nie zezwala na uruchamianie poleceń dla tego logowania.",
+    "SERVER_NO_USABLE_CHANNEL": "Serwer nie oferuje dla tego logowania ani powłoki, ani wykonywania poleceń, ani transferu plików.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP nie jest dostępny na tym serwerze, który ma ustawienie „Tylko transfer plików”. Wyłącz to ustawienie w ustawieniach serwera, aby używać terminala.",
+    "ACTION_EXEC_MISSING": "Ten serwer nie zezwala na wykonywanie poleceń. Polecenie od AI nie zostało wykonane.",
+    "ACTION_SFTP_MISSING": "Ten serwer nie oferuje dostępu do plików (SFTP). Operacja na pliku od AI nie została wykonana.",
     "SSH_TIMEOUT": "Serwer nie odpowiada. Sprawdź adres, port i zaporę, a potem połącz się ponownie.",
     "SSH_JUMP_HOST_CYCLE": "Wykryto cykliczny łańcuch hostów pośredniczących",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Nie udało się ustalić danych uwierzytelniających",
@@ -714,6 +734,7 @@
     "SESSION_NOT_FOUND": "Ta sesja nie jest już otwarta. Otwórz ją ponownie z listy serwerów.",
     "SSH_SFTP_ALREADY_EXISTS": "Plik lub folder o tej nazwie już istnieje",
     "SSH_SFTP_TREE_CHANGED": "Folder zmienił się w trakcie działania (folder w nim został zastąpiony); działanie zatrzymało się w tym miejscu. Sprawdź folder, a potem uruchom działanie ponownie",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Plik jest większy niż zgłoszony rozmiar (np. plik specjalny w /proc); kopia zapasowa została przerwana, a plik nie został zmieniony",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nie znaleziono pliku klucza na tym urządzeniu",
     "SSH_NO_COMMON_ALGORITHM": "Brak wspólnego algorytmu SSH z serwerem. Jego oprogramowanie SSH jest zbyt stare lub zbyt restrykcyjne. Zaktualizuj je lub włącz nowoczesne algorytmy."
   },
@@ -1409,7 +1430,33 @@
     "injectionConfirmReason": "Powód: {{reason}}",
     "openLinkTitle": "Otworzyć link w przeglądarce?",
     "openLinkMessage": "Ten link otworzy się w Twojej przeglądarce internetowej:\n\n{{url}}",
-    "openLinkOpen": "Otwórz"
+    "openLinkOpen": "Otwórz",
+    "providerText": {
+      "showMore": "Pokaż więcej",
+      "showLess": "Pokaż mniej"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Narzędzie",
+        "plan": "Plan",
+        "thought": "Myśl",
+        "notice": "Powiadomienie"
+      },
+      "status": {
+        "pending": "Oczekuje",
+        "running": "W toku",
+        "completed": "Gotowe",
+        "failed": "Niepowodzenie"
+      },
+      "showDetail": "Pokaż szczegóły",
+      "hideDetail": "Ukryj szczegóły"
+    },
+    "providerConfirmation": {
+      "heading": "Pytanie dostawcy AI",
+      "notRun": "Ta odpowiedź nic nie uruchamia na serwerze.",
+      "chosen": "Wybrano: {{label}}",
+      "cancelled": "Anulowano"
+    }
   },
   "notes": {
     "largeNoteHint": "Ta notatka jest bardzo duża i w długich sesjach może zostać skrócona w kontekście AI. Zapisana notatka pozostaje kompletna.",
@@ -1445,6 +1492,14 @@
     "splitHandle": "Separator paneli",
     "terminalTab": "Terminal",
     "filesTab": "Pliki",
+    "noShell": {
+      "title": "Powłoka niedostępna",
+      "text": "Ten serwer zezwala tylko na przesyłanie plików. Zarządzaj plikami w przeglądarce plików."
+    },
+    "noSftp": {
+      "title": "Przesyłanie plików niedostępne",
+      "text": "Ten serwer nie oferuje dostępu SFTP. Użyj terminala do pracy z plikami."
+    },
     "aiTab": "AI",
     "paneTabs": "Panele sesji",
     "moreActions": "Więcej akcji",
@@ -1543,8 +1598,8 @@
   "backup": {
     "title": "Szyfrowana kopia zapasowa",
     "intro": "Zapisuje wszystkie dane Smart SSH w jednym zaszyfrowanym pliku i przywraca je później, np. na nowym komputerze.",
-    "included": "Zawiera: serwery, foldery, tagi, reguły filtrów, notatki o serwerach, dostawców AI, zapisane dane logowania (szyfrowane) i zaufane klucze hostów.",
-    "excluded": "Nie zawiera: historii czatu, zapisów użycia, ustawień urządzenia i plików kluczy na dysku.",
+    "included": "Zawiera: serwery, foldery, tagi, reguły filtrów, notatki o serwerach, dostawców AI, zapisane dane logowania (szyfrowane), zaufane klucze hostów i ustawienia bezpieczeństwa.",
+    "excluded": "Nie zawiera: historii czatu, zapisów użycia, pozostałych ustawień urządzenia, tokenu MCP i plików kluczy na dysku.",
     "restoreInfo": "Przywracanie zastępuje wszystkie dane na tym urządzeniu. Bieżące dane są najpierw zapisywane, a serwery trafiają do folderu z datą.",
     "export": "Eksportuj kopię…",
     "restore": "Przywróć z kopii…",

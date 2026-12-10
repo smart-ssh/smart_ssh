@@ -199,6 +199,7 @@ impl TreeSftp {
             owner: None,
             group: None,
             is_symlink: n.is_symlink,
+            is_regular_file: Some(!n.is_dir && !n.is_symlink),
         }
     }
     fn missing(path: &str) -> SshError {
@@ -353,6 +354,13 @@ impl SftpSession for TreeSftp {
         unreachable!()
     }
     async fn create_file_exclusive(&mut self, _: &str) -> Result<(), SshError> {
+        unreachable!()
+    }
+    async fn create_file_exclusive_writer(
+        &mut self,
+        _: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, ssh_manager_core::ssh::SshError>
+    {
         unreachable!()
     }
     async fn remove_dir(&mut self, path: &str) -> Result<(), SshError> {

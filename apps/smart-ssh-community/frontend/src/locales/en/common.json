@@ -137,8 +137,10 @@
     "close": "Close"
   },
   "sidebar": {
-    "addGroup": "+ Group",
-    "addServer": "+ Server",
+    "addGroup": "New group",
+    "addServer": "New server",
+    "addTo": "Add to {{name}}",
+    "addTopLevel": "Add at top level",
     "empty": "Nothing created yet.",
     "importSshConfig": "Import …",
     "importSshConfigHint": "Import servers from an OpenSSH ssh_config file",
@@ -154,7 +156,9 @@
     "current": "current",
     "hintGroup": "→ move into this group",
     "hintCycle": "A group cannot be moved into its own subgroup",
-    "moveTo": "Move “{{name}}” to…"
+    "moveTo": "Move “{{name}}” to…",
+    "actionsFor": "Actions for “{{name}}”",
+    "moveToEntry": "Move to…"
   },
   "copyMarker": {
     "badge": "Copy",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Removes the copy marker from this group and everything inside it (groups: {{groups}}, servers: {{servers}})."
   },
   "management": {
-    "emptyState": "Select a group or server on the left, or create something new via \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Select a group or server on the left, or create something new with the \"+\" buttons.",
     "back": "Back"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Connect",
     "connectSaveFirst": "Save your changes first",
+    "duplicate": "Duplicate",
+    "duplicateSaveFirst": "Save first",
+    "copyName": "{{name}} (copy)",
+    "copyNameN": "{{name}} (copy {{n}})",
     "hostKeys": {
       "title": "Host keys",
       "none": "No host key stored yet. It is stored on the first connection."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Only needed if automatic detection fails for the file browser with elevated rights, e.g. /usr/lib/openssh/sftp-server. Leave empty = automatic.",
     "elevationAllowedLabel": "Allow elevated rights in the file browser",
     "elevationAllowedHint": "When off, the file browser does not offer elevated rights for this server.",
+    "fileTransferOnlyLabel": "File transfer only (no terminal)",
+    "fileTransferOnlyHint": "Skips the terminal and command checks. For servers that only allow SFTP.",
     "startDirectoryLabel": "Start directory (terminal and file browser)",
     "startDirectoryPlaceholder": "Home directory",
     "startDirectoryHint": "Absolute path (/…) or a path starting with ~/. The terminal changes there with a visible cd, the file browser opens there. AI commands always run in the home directory. Leave empty = home directory.",
@@ -420,7 +430,9 @@
     "autoRanOpenRule": "Open this rule in the filter rules",
     "mcpOrigin": "External tool (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "external tool (MCP)",
-    "mcpOriginHint": "This action was not requested by the internal chat, but by an external tool via the local MCP server."
+    "mcpOriginHint": "This action was not requested by the internal chat, but by an external tool via the local MCP server.",
+    "showOriginal": "Show original",
+    "showFormatted": "Show formatted"
   },
   "confirmDialog": {
     "editableCommand": "Command — editable",
@@ -514,7 +526,8 @@
     },
     "confirmClosePending": "A confirmation is still pending for \"{{name}}\". Close the tab anyway? The pending action will then count as rejected.",
     "pendingBadge": "Pending",
-    "newConnection": "New connection"
+    "newConnection": "New connection",
+    "allTabs": "All tabs"
   },
   "aiProvider": {
     "openLogs": "Open diagnostic logs in file manager",
@@ -522,6 +535,7 @@
     "configuredProvidersTitle": "Configured providers",
     "active": "active",
     "setActive": "Set Active",
+    "unavailableNote": "Unavailable – this provider type is not part of this installation. You can only delete it.",
     "addProvider": "Add Provider",
     "editProvider": "Edit provider",
     "apiKeyUnchangedPlaceholder": "Unchanged – enter a new key to replace it",
@@ -603,6 +617,12 @@
     "SSH_AUTH_FAILED": "Login rejected. Check the user name and password or key in the server settings.",
     "SSH_HOST_KEY_REJECTED": "Host key rejected",
     "SSH_CHANNEL_ERROR": "Channel error",
+    "SSH_SHELL_UNAVAILABLE": "The server does not offer an interactive shell for this login.",
+    "SSH_EXEC_UNAVAILABLE": "The server does not allow running commands for this login.",
+    "SERVER_NO_USABLE_CHANNEL": "The server offers no shell, no command execution and no file transfer for this login.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP is not available on this server, which is set to “File transfer only”. Turn that setting off in the server settings to use the terminal.",
+    "ACTION_EXEC_MISSING": "This server does not allow running commands. The AI's command was not run.",
+    "ACTION_SFTP_MISSING": "This server offers no file access (SFTP). The AI's file action was not run.",
     "SSH_TIMEOUT": "The server isn't responding. Check address, port and firewall, then connect again.",
     "SSH_JUMP_HOST_CYCLE": "Cyclic jump host chain detected",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Failed to resolve credentials",
@@ -710,6 +730,7 @@
     "SESSION_NOT_FOUND": "This session is no longer open. Open it again from the server list.",
     "SSH_SFTP_ALREADY_EXISTS": "A file or folder with this name already exists",
     "SSH_SFTP_TREE_CHANGED": "The folder changed while the action ran (a folder inside was replaced); it stopped there. Check the folder, then run the action again",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "The file is larger than its reported size (for example a special file under /proc), so the backup was aborted and the file was not changed",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Key file not found on this device",
     "SSH_NO_COMMON_ALGORITHM": "No SSH algorithm in common with the server. Its SSH software is too old or too restrictive. Update it or enable modern algorithms."
   },
@@ -1385,7 +1406,33 @@
     "injectionConfirmReason": "Reason: {{reason}}",
     "openLinkTitle": "Open link in browser?",
     "openLinkMessage": "This link opens in your web browser:\n\n{{url}}",
-    "openLinkOpen": "Open"
+    "openLinkOpen": "Open",
+    "providerText": {
+      "showMore": "Show more",
+      "showLess": "Show less"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Tool",
+        "plan": "Plan",
+        "thought": "Thought",
+        "notice": "Notice"
+      },
+      "status": {
+        "pending": "Waiting",
+        "running": "Running",
+        "completed": "Done",
+        "failed": "Failed"
+      },
+      "showDetail": "Show details",
+      "hideDetail": "Hide details"
+    },
+    "providerConfirmation": {
+      "heading": "Question from the AI provider",
+      "notRun": "Nothing is run on the server by this answer.",
+      "chosen": "You chose: {{label}}",
+      "cancelled": "Cancelled"
+    }
   },
   "notes": {
     "largeNoteHint": "This note is very large and may be shortened for the AI context in long sessions. The saved note stays complete.",
@@ -1421,6 +1468,14 @@
     "splitHandle": "Panel divider",
     "terminalTab": "Terminal",
     "filesTab": "Files",
+    "noShell": {
+      "title": "No shell available",
+      "text": "This server only allows file transfer. Manage files in the file browser."
+    },
+    "noSftp": {
+      "title": "File transfer not available",
+      "text": "This server offers no SFTP access. Use the terminal to work with files."
+    },
     "aiTab": "AI",
     "paneTabs": "Session panes",
     "moreActions": "More actions",
@@ -1519,8 +1574,8 @@
   "backup": {
     "title": "Encrypted backup",
     "intro": "Saves all your Smart SSH data in one encrypted file and restores it later, for example on a new computer.",
-    "included": "Included: servers, folders, tags, filter rules, server notes, AI providers, saved credentials (encrypted) and trusted host keys.",
-    "excluded": "Not included: chat history, usage records, device settings and key files on disk.",
+    "included": "Included: servers, folders, tags, filter rules, server notes, AI providers, saved credentials (encrypted), trusted host keys and security settings.",
+    "excluded": "Not included: chat history, usage records, other device settings, the MCP token and key files on disk.",
     "restoreInfo": "Restoring replaces all data on this device. Your current data is saved first, and your current servers move to a dated folder.",
     "export": "Export backup…",
     "restore": "Restore from backup…",

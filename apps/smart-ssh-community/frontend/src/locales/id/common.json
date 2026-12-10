@@ -137,8 +137,10 @@
     "close": "Tutup"
   },
   "sidebar": {
-    "addGroup": "+ Grup",
-    "addServer": "+ Server",
+    "addGroup": "Grup baru",
+    "addServer": "Server baru",
+    "addTo": "Tambahkan ke {{name}}",
+    "addTopLevel": "Tambahkan di tingkat teratas",
     "empty": "Belum ada yang dibuat.",
     "importSshConfig": "Impor …",
     "importSshConfigHint": "Impor server dari berkas ssh_config OpenSSH",
@@ -154,7 +156,9 @@
     "current": "saat ini",
     "hintGroup": "→ pindahkan ke grup ini",
     "hintCycle": "Grup tidak dapat dipindahkan ke subgrupnya sendiri",
-    "moveTo": "Pindahkan “{{name}}” ke…"
+    "moveTo": "Pindahkan “{{name}}” ke…",
+    "actionsFor": "Tindakan untuk “{{name}}”",
+    "moveToEntry": "Pindahkan ke…"
   },
   "copyMarker": {
     "badge": "Salinan",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Menghapus tanda salinan dari grup ini dan semua isinya (grup: {{groups}}, server: {{servers}})."
   },
   "management": {
-    "emptyState": "Pilih grup atau server di sebelah kiri, atau buat yang baru melalui \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Pilih grup atau server di sebelah kiri, atau buat yang baru dengan tombol \"+\".",
     "back": "Kembali"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Hubungkan",
     "connectSaveFirst": "Simpan perubahan Anda terlebih dahulu",
+    "duplicate": "Duplikat",
+    "duplicateSaveFirst": "Simpan dulu",
+    "copyName": "{{name}} (salinan)",
+    "copyNameN": "{{name}} (salinan {{n}})",
     "hostKeys": {
       "title": "Kunci host",
       "none": "Belum ada kunci host yang tersimpan. Kunci disimpan pada koneksi pertama."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Hanya diperlukan jika deteksi otomatis gagal untuk penjelajah berkas dengan hak tinggi, mis. /usr/lib/openssh/sftp-server. Kosong = otomatis.",
     "elevationAllowedLabel": "Izinkan hak akses tinggi di penjelajah berkas",
     "elevationAllowedHint": "Jika nonaktif, penjelajah berkas tidak menawarkan hak akses tinggi untuk server ini.",
+    "fileTransferOnlyLabel": "Hanya transfer file (tanpa terminal)",
+    "fileTransferOnlyHint": "Melewati terminal dan pemeriksaan perintah. Untuk server yang hanya mengizinkan SFTP.",
     "startDirectoryLabel": "Direktori awal (terminal dan penjelajah berkas)",
     "startDirectoryPlaceholder": "Direktori home",
     "startDirectoryHint": "Jalur absolut (/…) atau jalur yang diawali ~/. Terminal berpindah ke sana dengan cd yang terlihat, penjelajah berkas terbuka di sana. Perintah AI selalu berjalan di direktori home. Kosong = direktori home.",
@@ -419,7 +429,9 @@
     "autoRanOpenRule": "Buka aturan ini di aturan filter",
     "mcpOrigin": "Alat eksternal (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "alat eksternal (MCP)",
-    "mcpOriginHint": "Tindakan ini tidak diminta oleh obrolan internal, melainkan oleh alat eksternal melalui server MCP lokal."
+    "mcpOriginHint": "Tindakan ini tidak diminta oleh obrolan internal, melainkan oleh alat eksternal melalui server MCP lokal.",
+    "showOriginal": "Tampilkan asli",
+    "showFormatted": "Tampilkan terformat"
   },
   "confirmDialog": {
     "editableCommand": "Perintah — dapat diubah",
@@ -512,7 +524,8 @@
     },
     "confirmClosePending": "Konfirmasi untuk \"{{name}}\" masih tertunda. Tetap tutup tab? Tindakan yang tertunda akan dianggap ditolak.",
     "pendingBadge": "Tertunda",
-    "newConnection": "Koneksi baru"
+    "newConnection": "Koneksi baru",
+    "allTabs": "Semua tab"
   },
   "aiProvider": {
     "openLogs": "Buka log diagnostik di pengelola berkas",
@@ -520,6 +533,7 @@
     "configuredProvidersTitle": "Penyedia yang dikonfigurasi",
     "active": "aktif",
     "setActive": "Jadikan Aktif",
+    "unavailableNote": "Tidak tersedia – jenis penyedia ini bukan bagian dari instalasi ini. Anda hanya dapat menghapusnya.",
     "addProvider": "Tambah Penyedia",
     "editProvider": "Edit penyedia",
     "apiKeyUnchangedPlaceholder": "Tidak diubah – masukkan kunci baru untuk menggantinya",
@@ -601,6 +615,12 @@
     "SSH_AUTH_FAILED": "Login ditolak. Periksa nama pengguna dan kata sandi atau kunci di pengaturan server.",
     "SSH_HOST_KEY_REJECTED": "Kunci host ditolak",
     "SSH_CHANNEL_ERROR": "Kesalahan kanal",
+    "SSH_SHELL_UNAVAILABLE": "Server tidak menyediakan shell interaktif untuk login ini.",
+    "SSH_EXEC_UNAVAILABLE": "Server tidak mengizinkan menjalankan perintah untuk login ini.",
+    "SERVER_NO_USABLE_CHANNEL": "Server tidak menyediakan shell, eksekusi perintah, maupun transfer file untuk login ini.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP tidak tersedia di server ini, yang diatur ke “Hanya transfer file”. Matikan pengaturan itu di pengaturan server untuk memakai terminal.",
+    "ACTION_EXEC_MISSING": "Server ini tidak mengizinkan menjalankan perintah. Perintah dari AI tidak dijalankan.",
+    "ACTION_SFTP_MISSING": "Server ini tidak menyediakan akses file (SFTP). Tindakan file dari AI tidak dijalankan.",
     "SSH_TIMEOUT": "Server tidak merespons. Periksa alamat, port, dan firewall, lalu hubungkan lagi.",
     "SSH_JUMP_HOST_CYCLE": "Rantai jump host siklik terdeteksi",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Gagal menyelesaikan kredensial",
@@ -708,6 +728,7 @@
     "SESSION_NOT_FOUND": "Sesi ini tidak lagi terbuka. Buka lagi dari daftar server.",
     "SSH_SFTP_ALREADY_EXISTS": "File atau folder dengan nama ini sudah ada",
     "SSH_SFTP_TREE_CHANGED": "Folder berubah saat tindakan berjalan (folder di dalamnya diganti); tindakan berhenti di sana. Periksa folder, lalu jalankan tindakan lagi",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Berkas lebih besar dari ukuran yang dilaporkan (misalnya berkas khusus di /proc); pencadangan dibatalkan dan berkas tidak diubah",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Berkas kunci tidak ditemukan di perangkat ini",
     "SSH_NO_COMMON_ALGORITHM": "Tidak ada algoritma SSH yang sama dengan server. Perangkat lunak SSH-nya terlalu lama atau terlalu ketat. Perbarui atau aktifkan algoritma modern."
   },
@@ -1373,7 +1394,33 @@
     "injectionConfirmReason": "Alasan: {{reason}}",
     "openLinkTitle": "Buka tautan di browser?",
     "openLinkMessage": "Tautan ini akan dibuka di browser web Anda:\n\n{{url}}",
-    "openLinkOpen": "Buka"
+    "openLinkOpen": "Buka",
+    "providerText": {
+      "showMore": "Tampilkan lebih banyak",
+      "showLess": "Tampilkan lebih sedikit"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Alat",
+        "plan": "Rencana",
+        "thought": "Pemikiran",
+        "notice": "Pemberitahuan"
+      },
+      "status": {
+        "pending": "Menunggu",
+        "running": "Berjalan",
+        "completed": "Selesai",
+        "failed": "Gagal"
+      },
+      "showDetail": "Tampilkan detail",
+      "hideDetail": "Sembunyikan detail"
+    },
+    "providerConfirmation": {
+      "heading": "Pertanyaan dari penyedia AI",
+      "notRun": "Jawaban ini tidak menjalankan apa pun di server.",
+      "chosen": "Anda memilih: {{label}}",
+      "cancelled": "Dibatalkan"
+    }
   },
   "notes": {
     "largeNoteHint": "Catatan ini sangat besar dan dapat dipersingkat untuk konteks AI dalam sesi panjang. Catatan yang tersimpan tetap lengkap.",
@@ -1409,6 +1456,14 @@
     "splitHandle": "Pembagi panel",
     "terminalTab": "Terminal",
     "filesTab": "Berkas",
+    "noShell": {
+      "title": "Shell tidak tersedia",
+      "text": "Server ini hanya mengizinkan transfer file. Kelola file di penjelajah file."
+    },
+    "noSftp": {
+      "title": "Transfer file tidak tersedia",
+      "text": "Server ini tidak menyediakan akses SFTP. Gunakan terminal untuk mengerjakan file."
+    },
     "aiTab": "AI",
     "paneTabs": "Panel sesi",
     "moreActions": "Tindakan lainnya",
@@ -1507,8 +1562,8 @@
   "backup": {
     "title": "Cadangan terenkripsi",
     "intro": "Menyimpan semua data Smart SSH Anda dalam satu file terenkripsi dan memulihkannya nanti, misalnya di komputer baru.",
-    "included": "Termasuk: server, folder, tag, aturan filter, catatan server, penyedia AI, kredensial tersimpan (terenkripsi), dan kunci host tepercaya.",
-    "excluded": "Tidak termasuk: riwayat obrolan, catatan penggunaan, pengaturan perangkat, dan file kunci di disk.",
+    "included": "Termasuk: server, folder, tag, aturan filter, catatan server, penyedia AI, kredensial tersimpan (terenkripsi), kunci host tepercaya, dan pengaturan keamanan.",
+    "excluded": "Tidak termasuk: riwayat obrolan, catatan penggunaan, pengaturan perangkat lainnya, token MCP, dan file kunci di disk.",
     "restoreInfo": "Pemulihan mengganti semua data di perangkat ini. Data Anda saat ini disimpan dulu, dan server Anda dipindahkan ke folder bertanggal.",
     "export": "Ekspor cadangan…",
     "restore": "Pulihkan dari cadangan…",

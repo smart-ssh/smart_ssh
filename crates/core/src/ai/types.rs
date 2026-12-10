@@ -46,6 +46,11 @@ pub enum ProviderType {
     GenericOpenAiCompatible,
     #[serde(rename = "ollama")]
     Ollama,
+    /// A kind contributed by the embedding application through
+    /// `Wiring::ai_provider_kinds`; the kind id and its settings live on
+    /// the stored config, not in this enum (which stays `Copy`).
+    #[serde(rename = "extension")]
+    Extension,
 }
 
 impl ProviderType {
@@ -59,6 +64,7 @@ impl ProviderType {
             ProviderType::Anthropic => "anthropic",
             ProviderType::GenericOpenAiCompatible => "generic_openai_compatible",
             ProviderType::Ollama => "ollama",
+            ProviderType::Extension => "extension",
         }
     }
 
@@ -68,6 +74,7 @@ impl ProviderType {
             "anthropic" => Some(ProviderType::Anthropic),
             "generic_openai_compatible" => Some(ProviderType::GenericOpenAiCompatible),
             "ollama" => Some(ProviderType::Ollama),
+            "extension" => Some(ProviderType::Extension),
             _ => None,
         }
     }
@@ -178,6 +185,16 @@ pub enum AiEvent {
         tool_name: String,
         reason: InvalidToolCallReason,
     },
+    /// Issue #1639 (Spec 0006): a notice the provider shows in the chat. A
+    /// later event with the same id updates the entry. Informational only,
+    /// like [`Self::WebActivity`]: no filter engine, no follow-up round, no
+    /// execution, never sent back to a provider. Untrusted text (Spec 0039).
+    ProviderActivity(super::ProviderActivity),
+    /// Issue #1639 (Spec 0006): the provider asks the user a yes/no-style
+    /// question while its answer streams. Not an `ActionProposed`: it never
+    /// reaches the filter engine. The answer goes back through
+    /// [`super::AiProvider::resolve_confirmation`].
+    ConfirmationRequested(super::ProviderConfirmation),
     Error(AiError),
 }
 
@@ -409,6 +426,11 @@ pub enum MessageContent {
     /// the content stays with the extension. Untrusted (Spec 0039/0110).
     /// Triggers no follow-up round by itself.
     Extension(super::ExtensionPart),
+    /// Issue #1639: a provider activity notice (always stored with
+    /// [`Role::Assistant`]), shown again after a reload. Display only: it is
+    /// dropped from every request (`reapply_redaction_for_send`) and triggers
+    /// no follow-up round. Texts are already redacted.
+    ProviderActivity(super::ProviderActivity),
     /// Issue #545: a clarifying question the AI asked with answer options
     /// (always stored with [`Role::Assistant`]). Texts are already redacted.
     /// Triggers no follow-up round; the answer arrives as a normal user
@@ -1144,77 +1166,4 @@ impl AiError {
 impl std::error::Error for AiError {}
 
 #[cfg(test)]
-mod ai_error_code_tests {
-    use super::*;
-
-    /// Spec 0024, Abschnitt 5: Codes müssen stabil und eindeutig sein — kein
-    /// Code darf für zwei unterschiedliche Fehlerarten doppelt vergeben sein.
-    #[test]
-    fn test_ai_error_codes_are_unique() {
-        let samples = [
-            AiError::AuthenticationFailed,
-            AiError::RateLimited,
-            AiError::NetworkError("x".to_string()),
-            AiError::InvalidResponse("x".to_string()),
-            AiError::ContextTooLarge,
-            AiError::ProviderUnavailable("x".to_string()),
-            AiError::ResponseTruncated,
-            AiError::ModelNotFound("x".to_string()),
-            AiError::ModelNoToolSupport("x".to_string()),
-            AiError::LocalProviderUnreachable("x".to_string()),
-            AiError::Timeout { secs: 90 },
-            AiError::TotalDeadline { secs: 600 },
-            AiError::WebResearchRejected("x".to_string()),
-            AiError::InputUnsupported(MediaClass::Image),
-            AiError::Overloaded { retry_after: None },
-            AiError::Billing("x".to_string()),
-            AiError::UsageLimit {
-                detail: "x".to_string(),
-                regain_access: None,
-            },
-            AiError::RejectedRequest("x".to_string()),
-        ];
-        let codes: Vec<&'static str> = samples.iter().map(AiError::code).collect();
-        let mut unique = codes.clone();
-        unique.sort_unstable();
-        unique.dedup();
-        assert_eq!(
-            codes.len(),
-            unique.len(),
-            "doppelt vergebener AiError-Code: {codes:?}"
-        );
-    }
-
-    #[test]
-    fn test_ai_error_code_stable_across_payload_variation() {
-        assert_eq!(
-            AiError::NetworkError("a".to_string()).code(),
-            AiError::NetworkError("b".to_string()).code(),
-        );
-        assert_eq!(
-            AiError::Timeout { secs: 30 }.code(),
-            AiError::Timeout { secs: 90 }.code(),
-        );
-    }
-
-    /// Spec 0069, Teil A2: der `Display`-Text von `AiError::Timeout` muss
-    /// wörtlich der bisherigen, an fünf Stellen wiederholten
-    /// String-Konstruktion entsprechen (Log-Kontinuität) — kein neuer Text.
-    #[test]
-    fn test_timeout_display_matches_the_historical_wording_verbatim() {
-        assert_eq!(
-            AiError::Timeout { secs: 90 }.to_string(),
-            "Keine Antwort vom KI-Provider seit über 90 Sekunden"
-        );
-    }
-
-    /// Spec 0087, T12b (A1.5): der `Display`-Text von `ContextTooLarge`
-    /// nennt die Abhilfe (die Einstellung „Max. Antwortlänge (Tokens)"
-    /// niedriger setzen) statt nur den Zustand zu beschreiben.
-    #[test]
-    fn test_context_too_large_display_names_the_max_tokens_override_setting() {
-        assert!(AiError::ContextTooLarge
-            .to_string()
-            .contains("Max. Antwortlänge"));
-    }
-}
+mod tests_ai_error_code;

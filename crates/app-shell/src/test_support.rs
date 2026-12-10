@@ -15,7 +15,8 @@
 
 /// Spec 0050, Fund 3: fest verdrahteter Event-Stream, unabhängig vom
 /// übergebenen `SessionContext` — reicht für
-/// `commands::classify_credential_test_result`, das nur das **erste**
+/// `commands::classify_credential_test_result`, das führende
+/// Bestätigungsanfragen abbricht (höchstens 8) und dann das erste andere
 /// Event auswertet (s. dortiger Doc-Kommentar). `ssh_manager_core::ai`
 /// hat mit `MockAiProvider` (`crates/core/src/ai/tests.rs`) bereits ein
 /// Äquivalent, das aber modul-privat ist (nur für Cores eigene Tests
@@ -24,11 +25,20 @@
 /// einer anderen Crate.
 pub struct MockAiProvider {
     events: Vec<ssh_manager_core::ai::AiEvent>,
+    resolved: std::sync::Mutex<Vec<(String, ssh_manager_core::ai::ConfirmationOutcome)>>,
 }
 
 impl MockAiProvider {
     pub fn new(events: Vec<ssh_manager_core::ai::AiEvent>) -> Self {
-        Self { events }
+        Self {
+            events,
+            resolved: Default::default(),
+        }
+    }
+
+    /// Confirmation answers the code under test gave, in order.
+    pub fn resolved(&self) -> Vec<(String, ssh_manager_core::ai::ConfirmationOutcome)> {
+        self.resolved.lock().unwrap().clone()
     }
 }
 
@@ -38,6 +48,17 @@ impl ssh_manager_core::ai::AiProvider for MockAiProvider {
         _context: ssh_manager_core::ai::RedactedContext,
     ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>> {
         Box::pin(futures::stream::iter(self.events.clone()))
+    }
+
+    fn resolve_confirmation(
+        &self,
+        request_id: &str,
+        outcome: ssh_manager_core::ai::ConfirmationOutcome,
+    ) {
+        self.resolved
+            .lock()
+            .unwrap()
+            .push((request_id.to_string(), outcome));
     }
 }
 

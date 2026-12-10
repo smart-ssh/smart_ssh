@@ -137,8 +137,10 @@
     "close": "Đóng"
   },
   "sidebar": {
-    "addGroup": "+ Nhóm",
-    "addServer": "+ Máy chủ",
+    "addGroup": "Nhóm mới",
+    "addServer": "Máy chủ mới",
+    "addTo": "Thêm vào {{name}}",
+    "addTopLevel": "Thêm ở cấp cao nhất",
     "empty": "Chưa tạo mục nào.",
     "importSshConfig": "Nhập …",
     "importSshConfigHint": "Nhập máy chủ từ tệp ssh_config của OpenSSH",
@@ -154,7 +156,9 @@
     "current": "hiện tại",
     "hintGroup": "→ chuyển vào nhóm này",
     "hintCycle": "Không thể chuyển một nhóm vào nhóm con của chính nó",
-    "moveTo": "Di chuyển “{{name}}” tới…"
+    "moveTo": "Di chuyển “{{name}}” tới…",
+    "actionsFor": "Thao tác cho “{{name}}”",
+    "moveToEntry": "Di chuyển đến…"
   },
   "copyMarker": {
     "badge": "Bản sao",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Gỡ dấu bản sao khỏi nhóm này và mọi thứ bên trong (nhóm: {{groups}}, máy chủ: {{servers}})."
   },
   "management": {
-    "emptyState": "Chọn một nhóm hoặc máy chủ ở bên trái, hoặc tạo mới qua \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Chọn một nhóm hoặc máy chủ ở bên trái, hoặc tạo mới bằng các nút \"+\".",
     "back": "Quay lại"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Kết nối",
     "connectSaveFirst": "Hãy lưu thay đổi trước",
+    "duplicate": "Nhân bản",
+    "duplicateSaveFirst": "Hãy lưu trước",
+    "copyName": "{{name}} (bản sao)",
+    "copyNameN": "{{name}} (bản sao {{n}})",
     "hostKeys": {
       "title": "Khóa máy chủ",
       "none": "Chưa lưu khóa máy chủ nào. Khóa sẽ được lưu ở lần kết nối đầu tiên."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Chỉ cần khi tự động phát hiện thất bại đối với trình duyệt tệp với quyền nâng cao, ví dụ /usr/lib/openssh/sftp-server. Để trống = tự động.",
     "elevationAllowedLabel": "Cho phép quyền nâng cao trong trình duyệt tệp",
     "elevationAllowedHint": "Khi tắt, trình duyệt tệp không cung cấp quyền nâng cao cho máy chủ này.",
+    "fileTransferOnlyLabel": "Chỉ truyền tệp (không có terminal)",
+    "fileTransferOnlyHint": "Bỏ qua terminal và việc kiểm tra lệnh. Dành cho máy chủ chỉ cho phép SFTP.",
     "startDirectoryLabel": "Thư mục khởi đầu (terminal và trình duyệt tệp)",
     "startDirectoryPlaceholder": "Thư mục home",
     "startDirectoryHint": "Đường dẫn tuyệt đối (/…) hoặc đường dẫn bắt đầu bằng ~/. Terminal chuyển đến đó bằng một lệnh cd hiển thị rõ, trình duyệt tệp mở tại đó. Lệnh của AI luôn chạy trong thư mục home. Để trống = thư mục home.",
@@ -419,7 +429,9 @@
     "autoRanOpenRule": "Mở quy tắc này trong quy tắc bộ lọc",
     "mcpOrigin": "Công cụ bên ngoài (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "công cụ bên ngoài (MCP)",
-    "mcpOriginHint": "Hành động này không do cuộc trò chuyện nội bộ yêu cầu, mà do một công cụ bên ngoài yêu cầu qua máy chủ MCP cục bộ."
+    "mcpOriginHint": "Hành động này không do cuộc trò chuyện nội bộ yêu cầu, mà do một công cụ bên ngoài yêu cầu qua máy chủ MCP cục bộ.",
+    "showOriginal": "Hiện bản gốc",
+    "showFormatted": "Hiện bản định dạng"
   },
   "confirmDialog": {
     "editableCommand": "Lệnh — có thể chỉnh sửa",
@@ -512,7 +524,8 @@
     },
     "confirmClosePending": "Vẫn còn một yêu cầu xác nhận đang chờ cho \"{{name}}\". Vẫn đóng tab? Hành động đang chờ khi đó sẽ được tính là bị từ chối.",
     "pendingBadge": "Đang chờ",
-    "newConnection": "Kết nối mới"
+    "newConnection": "Kết nối mới",
+    "allTabs": "Tất cả tab"
   },
   "aiProvider": {
     "openLogs": "Mở nhật ký chẩn đoán trong trình quản lý tệp",
@@ -520,6 +533,7 @@
     "configuredProvidersTitle": "Các nhà cung cấp đã cấu hình",
     "active": "đang dùng",
     "setActive": "Đặt làm đang dùng",
+    "unavailableNote": "Không khả dụng – loại nhà cung cấp này không thuộc bản cài đặt này. Bạn chỉ có thể xóa nó.",
     "addProvider": "Thêm nhà cung cấp",
     "editProvider": "Sửa nhà cung cấp",
     "apiKeyUnchangedPlaceholder": "Không đổi – nhập khóa mới để thay thế",
@@ -601,6 +615,12 @@
     "SSH_AUTH_FAILED": "Đăng nhập bị từ chối. Kiểm tra tên người dùng và mật khẩu hoặc khóa trong cài đặt máy chủ.",
     "SSH_HOST_KEY_REJECTED": "Khóa máy chủ bị từ chối",
     "SSH_CHANNEL_ERROR": "Lỗi kênh",
+    "SSH_SHELL_UNAVAILABLE": "Máy chủ không cung cấp shell tương tác cho lần đăng nhập này.",
+    "SSH_EXEC_UNAVAILABLE": "Máy chủ không cho phép chạy lệnh với lần đăng nhập này.",
+    "SERVER_NO_USABLE_CHANNEL": "Máy chủ không cung cấp shell, thực thi lệnh hay truyền tệp cho lần đăng nhập này.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP không khả dụng trên máy chủ này, vốn được đặt là “Chỉ truyền tệp”. Hãy tắt tùy chọn đó trong cài đặt máy chủ để dùng terminal.",
+    "ACTION_EXEC_MISSING": "Máy chủ này không cho phép chạy lệnh. Lệnh của AI đã không được chạy.",
+    "ACTION_SFTP_MISSING": "Máy chủ này không cung cấp quyền truy cập tệp (SFTP). Thao tác tệp của AI đã không được thực hiện.",
     "SSH_TIMEOUT": "Máy chủ không phản hồi. Kiểm tra địa chỉ, cổng và tường lửa, rồi kết nối lại.",
     "SSH_JUMP_HOST_CYCLE": "Phát hiện chuỗi máy chủ trung chuyển lặp vòng",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Không thể xác định thông tin xác thực",
@@ -708,6 +728,7 @@
     "SESSION_NOT_FOUND": "Phiên này không còn mở nữa. Hãy mở lại từ danh sách máy chủ.",
     "SSH_SFTP_ALREADY_EXISTS": "Đã có tệp hoặc thư mục với tên này",
     "SSH_SFTP_TREE_CHANGED": "Thư mục đã thay đổi trong khi thao tác chạy (một thư mục bên trong bị thay thế); thao tác đã dừng tại đó. Hãy kiểm tra thư mục, rồi chạy lại thao tác",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tệp lớn hơn kích thước được báo cáo (ví dụ tệp đặc biệt trong /proc); đã hủy sao lưu và tệp không bị thay đổi",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
     "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại."
   },
@@ -1373,7 +1394,33 @@
     "injectionConfirmReason": "Lý do: {{reason}}",
     "openLinkTitle": "Mở liên kết trong trình duyệt?",
     "openLinkMessage": "Liên kết này sẽ mở trong trình duyệt web của bạn:\n\n{{url}}",
-    "openLinkOpen": "Mở"
+    "openLinkOpen": "Mở",
+    "providerText": {
+      "showMore": "Xem thêm",
+      "showLess": "Thu gọn"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Công cụ",
+        "plan": "Kế hoạch",
+        "thought": "Suy nghĩ",
+        "notice": "Thông báo"
+      },
+      "status": {
+        "pending": "Đang chờ",
+        "running": "Đang chạy",
+        "completed": "Xong",
+        "failed": "Thất bại"
+      },
+      "showDetail": "Hiện chi tiết",
+      "hideDetail": "Ẩn chi tiết"
+    },
+    "providerConfirmation": {
+      "heading": "Câu hỏi từ nhà cung cấp AI",
+      "notRun": "Câu trả lời này không chạy gì trên máy chủ.",
+      "chosen": "Bạn đã chọn: {{label}}",
+      "cancelled": "Đã hủy"
+    }
   },
   "notes": {
     "largeNoteHint": "Ghi chú này rất lớn và có thể bị rút gọn trong ngữ cảnh AI ở các phiên dài. Ghi chú đã lưu vẫn đầy đủ.",
@@ -1409,6 +1456,14 @@
     "splitHandle": "Thanh chia khung",
     "terminalTab": "Dòng lệnh",
     "filesTab": "Tệp",
+    "noShell": {
+      "title": "Không có shell",
+      "text": "Máy chủ này chỉ cho phép truyền tệp. Hãy quản lý tệp trong trình duyệt tệp."
+    },
+    "noSftp": {
+      "title": "Không thể truyền tệp",
+      "text": "Máy chủ này không cung cấp truy cập SFTP. Hãy dùng terminal để làm việc với tệp."
+    },
     "aiTab": "AI",
     "paneTabs": "Các ngăn của phiên",
     "moreActions": "Thêm hành động",
@@ -1507,8 +1562,8 @@
   "backup": {
     "title": "Sao lưu mã hóa",
     "intro": "Lưu toàn bộ dữ liệu Smart SSH của bạn vào một tệp mã hóa và khôi phục sau, ví dụ trên máy tính mới.",
-    "included": "Bao gồm: máy chủ, thư mục, thẻ, quy tắc bộ lọc, ghi chú máy chủ, nhà cung cấp AI, thông tin xác thực đã lưu (mã hóa) và khóa máy chủ tin cậy.",
-    "excluded": "Không bao gồm: lịch sử trò chuyện, bản ghi sử dụng, cài đặt thiết bị và tệp khóa trên đĩa.",
+    "included": "Bao gồm: máy chủ, thư mục, thẻ, quy tắc bộ lọc, ghi chú máy chủ, nhà cung cấp AI, thông tin xác thực đã lưu (mã hóa), khóa máy chủ tin cậy và cài đặt bảo mật.",
+    "excluded": "Không bao gồm: lịch sử trò chuyện, bản ghi sử dụng, các cài đặt thiết bị khác, token MCP và tệp khóa trên đĩa.",
     "restoreInfo": "Khôi phục sẽ thay thế toàn bộ dữ liệu trên thiết bị này. Dữ liệu hiện tại được lưu trước, và máy chủ của bạn chuyển vào thư mục có ngày.",
     "export": "Xuất bản sao lưu…",
     "restore": "Khôi phục từ bản sao lưu…",

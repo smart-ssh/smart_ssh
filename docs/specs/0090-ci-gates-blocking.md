@@ -1,9 +1,10 @@
 # Spec 0090 — CI-Prüfungen und Release-Gate
 
 Status: umgesetzt
-Zweck: Was die CI prüft, färbt sie auch rot. Jeder Pull Request und jeder
-Stand von `main` durchläuft dieselben Prüfungen auf Linux, Windows und
-macOS, dazu eine Prüfung der Abhängigkeiten. Ein Release entsteht nur aus
+Zweck: Was die CI prüft, färbt sie auch rot. Jeder Stand der langlebigen
+Branches durchläuft die Prüfungen auf Linux, Windows und macOS, dazu eine
+Prüfung der Abhängigkeiten; ein Pull Request gegen `develop` läuft
+schneller (§1). Ein Release entsteht nur aus
 einem Commit, auf dem genau diese Prüfungen grün sind.
 Bezüge: Spec 0099 (Drittlizenzen), Spec 0084 (Tauri-freie
 Anwendungslogik), ADR 0028 (Ausnahme RUSTSEC-2023-0071), ADR 0083
@@ -29,12 +30,29 @@ Diese Spec fasst die früheren Specs 0035, 0089, 0091 (CI-Teil), 0093 und
 - Ein neuer Push auf denselben Pull Request bricht dessen noch laufenden
   Lauf ab. Push-Läufe auf den langlebigen Branches sowie nächtliche und von Hand
   gestartete Läufe brechen sich gegenseitig und andere Läufe nicht ab.
+- **Umfang bei Pull Requests gegen `develop`.** Ein solcher Pull Request
+  führt den Test-Job nur auf Linux aus, dazu die beiden Teile der
+  Browser-Tests, die Abhängigkeitsprüfung, die Android-Prüfungen und (nur
+  bei Änderungen an startrelevanten Pfaden) die Prüfung der echten App. Die
+  Test-Jobs für Windows und macOS laufen dort nur, wenn `Cargo.lock`, die
+  `Cargo.toml` im Wurzelverzeichnis, `rust-toolchain.toml`, `.cargo/**`, ein
+  `build.rs`, der CI-Workflow oder `.github/actions/**` geändert wurde. Ein
+  Pull Request gegen `develop`, der nur Dokumentation ändert (`*.md`,
+  `docs/**`, Issue-Vorlagen), überspringt alle Test-, Audit- und Build-Jobs.
+  Pushes auf die langlebigen Branches, der nächtliche Lauf, der Lauf von Hand
+  und Pull Requests gegen jeden anderen Basis-Branch (z. B. `release/*`)
+  führen immer alle Prüfungen auf allen drei Betriebssystemen aus, auch bei
+  reinen Dokumentationsänderungen. Ein plattformspezifischer Fehler kann
+  deshalb erst im Push-Lauf auf `develop` oder im nächtlichen Lauf auffallen.
+  Lässt sich der Umfang nicht ermitteln (das Skript schlägt fehl), wird der
+  Lauf rot, statt Prüfungen zu überspringen; liefert es keine ausdrückliche
+  Angabe „full=false“, laufen alle drei Betriebssysteme.
 - Die CI baut aus einem frischen Klon ohne Secrets. Scheitert ein Schritt,
   weil etwas außerhalb dieses Repositorys fehlt, ist das ein Fehler.
 
 ## 2. Test-Job
 
-Läuft auf Linux, Windows und macOS. Ein rotes Betriebssystem bricht die
+Läuft auf Linux, Windows und macOS (bei Pull Requests gegen `develop` gemäß §1 meist nur auf Linux). Ein rotes Betriebssystem bricht die
 anderen nicht ab, jedes meldet sein eigenes Ergebnis.
 
 - **A9 — Rust.** In dieser Reihenfolge, jeder Schritt blockierend:

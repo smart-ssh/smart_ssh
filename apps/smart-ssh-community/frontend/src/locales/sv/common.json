@@ -137,8 +137,10 @@
     "close": "Stäng"
   },
   "sidebar": {
-    "addGroup": "+ Grupp",
-    "addServer": "+ Server",
+    "addGroup": "Ny grupp",
+    "addServer": "Ny server",
+    "addTo": "Lägg till i {{name}}",
+    "addTopLevel": "Lägg till på översta nivån",
     "empty": "Inget skapat ännu.",
     "importSshConfig": "Importera …",
     "importSshConfigHint": "Importera servrar från en OpenSSH-ssh_config-fil",
@@ -154,7 +156,9 @@
     "current": "nuvarande",
     "hintGroup": "→ flytta in i den här gruppen",
     "hintCycle": "En grupp kan inte flyttas in i sin egen undergrupp",
-    "moveTo": "Flytta ”{{name}}” till…"
+    "moveTo": "Flytta ”{{name}}” till…",
+    "actionsFor": "Åtgärder för ”{{name}}”",
+    "moveToEntry": "Flytta till…"
   },
   "copyMarker": {
     "badge": "Kopia",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Tar bort kopiamarkeringen från den här gruppen och allt i den (grupper: {{groups}}, servrar: {{servers}})."
   },
   "management": {
-    "emptyState": "Välj en grupp eller server till vänster, eller skapa något nytt via \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Välj en grupp eller server till vänster, eller skapa något nytt med \"+\"-knapparna.",
     "back": "Tillbaka"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Anslut",
     "connectSaveFirst": "Spara dina ändringar först",
+    "duplicate": "Duplicera",
+    "duplicateSaveFirst": "Spara först",
+    "copyName": "{{name}} (kopia)",
+    "copyNameN": "{{name}} (kopia {{n}})",
     "hostKeys": {
       "title": "Värdnycklar",
       "none": "Ingen värdnyckel har sparats ännu. Den sparas vid första anslutningen."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Behövs bara om den automatiska identifieringen misslyckas för filbläddraren med förhöjda rättigheter, t.ex. /usr/lib/openssh/sftp-server. Tomt = automatiskt.",
     "elevationAllowedLabel": "Tillåt förhöjda rättigheter i filläsaren",
     "elevationAllowedHint": "När detta är av erbjuder filläsaren inga förhöjda rättigheter för den här servern.",
+    "fileTransferOnlyLabel": "Endast filöverföring (ingen terminal)",
+    "fileTransferOnlyHint": "Hoppar över terminalen och kommandokontrollerna. För servrar som bara tillåter SFTP.",
     "startDirectoryLabel": "Startkatalog (terminal och filbläddrare)",
     "startDirectoryPlaceholder": "Hemkatalog",
     "startDirectoryHint": "Absolut sökväg (/…) eller en sökväg som börjar med ~/. Terminalen byter dit med ett synligt cd, filbläddraren öppnas där. AI-kommandon körs alltid i hemkatalogen. Tomt = hemkatalog.",
@@ -420,7 +430,9 @@
     "autoRanOpenRule": "Öppna regeln i filterreglerna",
     "mcpOrigin": "Externt verktyg (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "externt verktyg (MCP)",
-    "mcpOriginHint": "Åtgärden begärdes inte av den interna chatten utan av ett externt verktyg via den lokala MCP-servern."
+    "mcpOriginHint": "Åtgärden begärdes inte av den interna chatten utan av ett externt verktyg via den lokala MCP-servern.",
+    "showOriginal": "Visa original",
+    "showFormatted": "Visa formaterat"
   },
   "confirmDialog": {
     "editableCommand": "Kommando — redigerbart",
@@ -514,7 +526,8 @@
     },
     "confirmClosePending": "En bekräftelse väntar fortfarande för \"{{name}}\". Stänga fliken ändå? Den väntande åtgärden räknas då som avvisad.",
     "pendingBadge": "Väntar",
-    "newConnection": "Ny anslutning"
+    "newConnection": "Ny anslutning",
+    "allTabs": "Alla flikar"
   },
   "aiProvider": {
     "openLogs": "Öppna diagnostikloggar i filhanteraren",
@@ -522,6 +535,7 @@
     "configuredProvidersTitle": "Inställda leverantörer",
     "active": "aktiv",
     "setActive": "Gör aktiv",
+    "unavailableNote": "Inte tillgänglig – den här leverantörstypen ingår inte i den här installationen. Du kan bara ta bort den.",
     "addProvider": "Lägg till leverantör",
     "editProvider": "Redigera leverantör",
     "apiKeyUnchangedPlaceholder": "Oförändrad – ange en ny nyckel för att ersätta den",
@@ -603,6 +617,12 @@
     "SSH_AUTH_FAILED": "Inloggningen avvisades. Kontrollera användarnamn och lösenord eller nyckel i serverinställningarna.",
     "SSH_HOST_KEY_REJECTED": "Värdnyckeln avvisades",
     "SSH_CHANNEL_ERROR": "Kanalfel",
+    "SSH_SHELL_UNAVAILABLE": "Servern erbjuder inget interaktivt skal för den här inloggningen.",
+    "SSH_EXEC_UNAVAILABLE": "Servern tillåter inte att köra kommandon för den här inloggningen.",
+    "SERVER_NO_USABLE_CHANNEL": "Servern erbjuder varken skal, kommandokörning eller filöverföring för den här inloggningen.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP är inte tillgängligt på den här servern, som är inställd på ”Endast filöverföring”. Stäng av inställningen i serverinställningarna för att använda terminalen.",
+    "ACTION_EXEC_MISSING": "Den här servern tillåter inte körning av kommandon. AI:ns kommando kördes inte.",
+    "ACTION_SFTP_MISSING": "Den här servern erbjuder ingen filåtkomst (SFTP). AI:ns filåtgärd utfördes inte.",
     "SSH_TIMEOUT": "Servern svarar inte. Kontrollera adress, port och brandvägg och anslut sedan igen.",
     "SSH_JUMP_HOST_CYCLE": "Cirkulär hoppvärdskedja upptäcktes",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Det gick inte att lösa upp inloggningsuppgifterna",
@@ -710,6 +730,7 @@
     "SESSION_NOT_FOUND": "Den här sessionen är inte längre öppen. Öppna den igen från serverlistan.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mapp med det här namnet finns redan",
     "SSH_SFTP_TREE_CHANGED": "Mappen ändrades medan åtgärden pågick (en mapp i den ersattes); den stoppade där. Kontrollera mappen och kör sedan åtgärden igen",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen är större än den rapporterade storleken (t.ex. en specialfil under /proc); säkerhetskopian avbröts och filen ändrades inte",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nyckelfilen hittades inte på den här enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritm är gemensam med servern. Dess SSH-programvara är för gammal eller för sträng. Uppdatera den eller aktivera moderna algoritmer."
   },
@@ -1385,7 +1406,33 @@
     "injectionConfirmReason": "Skäl: {{reason}}",
     "openLinkTitle": "Öppna länken i webbläsaren?",
     "openLinkMessage": "Den här länken öppnas i din webbläsare:\n\n{{url}}",
-    "openLinkOpen": "Öppna"
+    "openLinkOpen": "Öppna",
+    "providerText": {
+      "showMore": "Visa mer",
+      "showLess": "Visa mindre"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Verktyg",
+        "plan": "Plan",
+        "thought": "Tanke",
+        "notice": "Meddelande"
+      },
+      "status": {
+        "pending": "Väntar",
+        "running": "Pågår",
+        "completed": "Klart",
+        "failed": "Misslyckades"
+      },
+      "showDetail": "Visa detaljer",
+      "hideDetail": "Dölj detaljer"
+    },
+    "providerConfirmation": {
+      "heading": "Fråga från AI-leverantören",
+      "notRun": "Det här svaret kör inget på servern.",
+      "chosen": "Du valde: {{label}}",
+      "cancelled": "Avbruten"
+    }
   },
   "notes": {
     "largeNoteHint": "Anteckningen är mycket stor och kan förkortas i AI-kontexten under långa sessioner. Den sparade anteckningen förblir komplett.",
@@ -1421,6 +1468,14 @@
     "splitHandle": "Panelavdelare",
     "terminalTab": "Terminal",
     "filesTab": "Filer",
+    "noShell": {
+      "title": "Inget skal tillgängligt",
+      "text": "Den här servern tillåter bara filöverföring. Hantera filer i filläsaren."
+    },
+    "noSftp": {
+      "title": "Filöverföring är inte tillgänglig",
+      "text": "Den här servern erbjuder ingen SFTP-åtkomst. Använd terminalen för att arbeta med filer."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessionsdelar",
     "moreActions": "Fler åtgärder",
@@ -1519,8 +1574,8 @@
   "backup": {
     "title": "Krypterad säkerhetskopia",
     "intro": "Sparar alla dina Smart SSH-data i en krypterad fil och återställer dem senare, till exempel på en ny dator.",
-    "included": "Ingår: servrar, mappar, taggar, filterregler, serveranteckningar, AI-leverantörer, sparade inloggningsuppgifter (krypterade) och betrodda värdnycklar.",
-    "excluded": "Ingår inte: chatthistorik, användningsposter, enhetsinställningar och nyckelfiler på disken.",
+    "included": "Ingår: servrar, mappar, taggar, filterregler, serveranteckningar, AI-leverantörer, sparade inloggningsuppgifter (krypterade), betrodda värdnycklar och säkerhetsinställningar.",
+    "excluded": "Ingår inte: chatthistorik, användningsposter, övriga enhetsinställningar, MCP-token och nyckelfiler på disken.",
     "restoreInfo": "Återställning ersätter all data på den här enheten. Dina nuvarande data sparas först, och dina servrar flyttas till en daterad mapp.",
     "export": "Exportera säkerhetskopia…",
     "restore": "Återställ från säkerhetskopia…",

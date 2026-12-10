@@ -137,8 +137,10 @@
     "close": "Fechar"
   },
   "sidebar": {
-    "addGroup": "+ Grupo",
-    "addServer": "+ Servidor",
+    "addGroup": "Novo grupo",
+    "addServer": "Novo servidor",
+    "addTo": "Adicionar a {{name}}",
+    "addTopLevel": "Adicionar no nível superior",
     "empty": "Nada criado ainda.",
     "importSshConfig": "Importar …",
     "importSshConfigHint": "Importar servidores de um arquivo ssh_config do OpenSSH",
@@ -154,7 +156,9 @@
     "current": "atual",
     "hintGroup": "→ mover para este grupo",
     "hintCycle": "Um grupo não pode ser movido para o seu próprio subgrupo",
-    "moveTo": "Mover “{{name}}” para…"
+    "moveTo": "Mover “{{name}}” para…",
+    "actionsFor": "Ações para “{{name}}”",
+    "moveToEntry": "Mover para…"
   },
   "copyMarker": {
     "badge": "Cópia",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Remove a marca de cópia deste grupo e de tudo dentro dele (grupos: {{groups}}, servidores: {{servers}})."
   },
   "management": {
-    "emptyState": "Selecione um grupo ou servidor à esquerda, ou crie algo novo com \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Selecione um grupo ou servidor à esquerda, ou crie algo novo com os botões \"+\".",
     "back": "Voltar"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Conectar",
     "connectSaveFirst": "Salve suas alterações primeiro",
+    "duplicate": "Duplicar",
+    "duplicateSaveFirst": "Salve primeiro",
+    "copyName": "{{name}} (cópia)",
+    "copyNameN": "{{name}} (cópia {{n}})",
     "hostKeys": {
       "title": "Chaves de host",
       "none": "Nenhuma chave de host armazenada ainda. Ela é armazenada na primeira conexão."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Necessário apenas se a detecção automática falhar para o navegador de arquivos com direitos elevados, por exemplo /usr/lib/openssh/sftp-server. Vazio = automático.",
     "elevationAllowedLabel": "Permitir direitos elevados no navegador de arquivos",
     "elevationAllowedHint": "Se desativado, o navegador de arquivos não oferece direitos elevados para este servidor.",
+    "fileTransferOnlyLabel": "Somente transferência de arquivos (sem terminal)",
+    "fileTransferOnlyHint": "Ignora o terminal e as verificações de comandos. Para servidores que só permitem SFTP.",
     "startDirectoryLabel": "Diretório inicial (terminal e navegador de arquivos)",
     "startDirectoryPlaceholder": "Diretório pessoal",
     "startDirectoryHint": "Caminho absoluto (/…) ou um caminho iniciado por ~/. O terminal muda para lá com um cd visível, e o navegador de arquivos abre lá. Comandos da IA sempre são executados no diretório pessoal. Vazio = diretório pessoal.",
@@ -421,7 +431,9 @@
     "autoRanOpenRule": "Abrir esta regra nas regras de filtro",
     "mcpOrigin": "Ferramenta externa (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "ferramenta externa (MCP)",
-    "mcpOriginHint": "Esta ação não foi solicitada pelo chat interno, mas por uma ferramenta externa por meio do servidor MCP local."
+    "mcpOriginHint": "Esta ação não foi solicitada pelo chat interno, mas por uma ferramenta externa por meio do servidor MCP local.",
+    "showOriginal": "Mostrar original",
+    "showFormatted": "Mostrar formatado"
   },
   "confirmDialog": {
     "editableCommand": "Comando — editável",
@@ -516,7 +528,8 @@
     },
     "confirmClosePending": "Ainda há uma confirmação pendente para \"{{name}}\". Fechar a aba mesmo assim? A ação pendente será considerada rejeitada.",
     "pendingBadge": "Pendente",
-    "newConnection": "Nova conexão"
+    "newConnection": "Nova conexão",
+    "allTabs": "Todas as abas"
   },
   "aiProvider": {
     "openLogs": "Abrir logs de diagnóstico no gerenciador de arquivos",
@@ -524,6 +537,7 @@
     "configuredProvidersTitle": "Provedores configurados",
     "active": "ativo",
     "setActive": "Definir como ativo",
+    "unavailableNote": "Indisponível – este tipo de provedor não faz parte desta instalação. Você só pode excluí-lo.",
     "addProvider": "Adicionar provedor",
     "editProvider": "Editar provedor",
     "apiKeyUnchangedPlaceholder": "Inalterada – insira uma nova chave para substituí-la",
@@ -605,6 +619,12 @@
     "SSH_AUTH_FAILED": "Login recusado. Verifique o nome de usuário e a senha ou chave nas configurações do servidor.",
     "SSH_HOST_KEY_REJECTED": "Chave de host rejeitada",
     "SSH_CHANNEL_ERROR": "Erro de canal",
+    "SSH_SHELL_UNAVAILABLE": "O servidor não oferece um shell interativo para este login.",
+    "SSH_EXEC_UNAVAILABLE": "O servidor não permite executar comandos com este login.",
+    "SERVER_NO_USABLE_CHANNEL": "O servidor não oferece shell, execução de comandos nem transferência de arquivos para este login.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "O SFTP não está disponível neste servidor, configurado como “Somente transferência de arquivos”. Desative essa opção nas configurações do servidor para usar o terminal.",
+    "ACTION_EXEC_MISSING": "Este servidor não permite executar comandos. O comando da IA não foi executado.",
+    "ACTION_SFTP_MISSING": "Este servidor não oferece acesso a arquivos (SFTP). A ação de arquivo da IA não foi executada.",
     "SSH_TIMEOUT": "O servidor não está respondendo. Verifique o endereço, a porta e o firewall e conecte novamente.",
     "SSH_JUMP_HOST_CYCLE": "Cadeia cíclica de hosts de salto detectada",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Falha ao resolver as credenciais",
@@ -712,6 +732,7 @@
     "SESSION_NOT_FOUND": "Esta sessão não está mais aberta. Abra-a novamente na lista de servidores.",
     "SSH_SFTP_ALREADY_EXISTS": "Já existe um arquivo ou pasta com este nome",
     "SSH_SFTP_TREE_CHANGED": "A pasta mudou durante a ação (uma pasta dentro dela foi substituída); a ação parou ali. Verifique a pasta e execute a ação novamente",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "O arquivo é maior que o tamanho informado (por exemplo, um arquivo especial em /proc); o backup foi cancelado e o arquivo não foi alterado",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Arquivo de chave não encontrado neste dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nenhum algoritmo SSH em comum com o servidor. O software SSH dele é antigo ou restritivo demais. Atualize-o ou ative algoritmos modernos."
   },
@@ -1397,7 +1418,33 @@
     "injectionConfirmReason": "Motivo: {{reason}}",
     "openLinkTitle": "Abrir link no navegador?",
     "openLinkMessage": "Este link será aberto no seu navegador:\n\n{{url}}",
-    "openLinkOpen": "Abrir"
+    "openLinkOpen": "Abrir",
+    "providerText": {
+      "showMore": "Mostrar mais",
+      "showLess": "Mostrar menos"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Ferramenta",
+        "plan": "Plano",
+        "thought": "Pensamento",
+        "notice": "Aviso"
+      },
+      "status": {
+        "pending": "Aguardando",
+        "running": "Em execução",
+        "completed": "Concluído",
+        "failed": "Falhou"
+      },
+      "showDetail": "Mostrar detalhes",
+      "hideDetail": "Ocultar detalhes"
+    },
+    "providerConfirmation": {
+      "heading": "Pergunta do provedor de IA",
+      "notRun": "Esta resposta não executa nada no servidor.",
+      "chosen": "Você escolheu: {{label}}",
+      "cancelled": "Cancelado"
+    }
   },
   "notes": {
     "largeNoteHint": "Esta anotação é muito grande e pode ser encurtada para o contexto da IA em sessões longas. A anotação salva permanece completa.",
@@ -1433,6 +1480,14 @@
     "splitHandle": "Divisor de painel",
     "terminalTab": "Terminal",
     "filesTab": "Arquivos",
+    "noShell": {
+      "title": "Nenhum shell disponível",
+      "text": "Este servidor só permite transferência de arquivos. Gerencie os arquivos no navegador de arquivos."
+    },
+    "noSftp": {
+      "title": "Transferência de arquivos indisponível",
+      "text": "Este servidor não oferece acesso SFTP. Use o terminal para trabalhar com arquivos."
+    },
     "aiTab": "IA",
     "paneTabs": "Painéis da sessão",
     "moreActions": "Mais ações",
@@ -1531,8 +1586,8 @@
   "backup": {
     "title": "Backup criptografado",
     "intro": "Salva todos os seus dados do Smart SSH em um arquivo criptografado e os restaura depois, por exemplo em um computador novo.",
-    "included": "Inclui: servidores, pastas, tags, regras de filtro, anotações de servidores, provedores de IA, credenciais salvas (criptografadas) e chaves de host confiáveis.",
-    "excluded": "Não inclui: histórico de chat, registros de uso, configurações do dispositivo e arquivos de chave no disco.",
+    "included": "Inclui: servidores, pastas, tags, regras de filtro, anotações de servidores, provedores de IA, credenciais salvas (criptografadas), chaves de host confiáveis e configurações de segurança.",
+    "excluded": "Não inclui: histórico de chat, registros de uso, outras configurações do dispositivo, o token MCP e arquivos de chave no disco.",
     "restoreInfo": "A restauração substitui todos os dados deste dispositivo. Seus dados atuais são salvos antes e seus servidores vão para uma pasta com data.",
     "export": "Exportar backup…",
     "restore": "Restaurar de um backup…",

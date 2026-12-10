@@ -34,6 +34,7 @@ import type {
   NoteTarget,
   PatternDto,
   ConfirmationExplanationDto,
+  DisplayLineDto,
   SegmentRuleSuggestionsDto,
   StagedRuleDto,
   RemoteEntryDto,
@@ -42,6 +43,7 @@ import type {
   Scope,
   ServerDto,
   ServerInput,
+  SessionCapabilitiesDto,
   SessionSummaryDto,
   SshConfigApplyOutcomeDto,
   SshConfigEntryChoice,
@@ -229,6 +231,19 @@ export const setRiskSecondOpinionSettings = (enabled: boolean, providerId: strin
 export const setRedRiskAlwaysConfirm = (value: boolean) =>
   invoke<void>("set_red_risk_always_confirm", { value });
 
+/** Issue #1719: the security switches live in the encrypted database, so the
+ * webview reads them through the backend (which also applies the fail-safe
+ * for a missing or malformed value) instead of the settings file. */
+export const getRedRiskAlwaysConfirm = () => invoke<boolean>("get_red_risk_always_confirm");
+
+export interface RiskSecondOpinionSettingsDto {
+  enabled: boolean;
+  providerId: string | null;
+}
+
+export const getRiskSecondOpinionSettings = () =>
+  invoke<RiskSecondOpinionSettingsDto>("get_risk_second_opinion_settings");
+
 export const getChatResync = (sessionId: string) =>
   invoke<ChatResyncDto>("get_chat_resync", { sessionId });
 
@@ -307,6 +322,15 @@ export const stopAutoReconnect = (sessionId: string) =>
 export const stopAutoContinuation = (sessionId: string) =>
   invoke<void>("stop_auto_continuation", { sessionId });
 
+/** Issue #1639: the answer to a question the AI provider asked
+ * (`chat-provider-confirmation`). Nothing is executed by it; an unknown
+ * request or option is ignored. */
+export const answerProviderConfirmation = (
+  sessionId: string,
+  requestId: string,
+  optionId: string,
+) => invoke<void>("answer_provider_confirmation", { sessionId, requestId, optionId });
+
 /** Issue #1372: the provider name and model this session was pinned to at
  * connect time (shown in the chat header). */
 export const getSessionAiProvider = (sessionId: string) =>
@@ -332,6 +356,10 @@ export const cancelRunningCommand = (actionId: string) =>
  * dem Wiederherstellen der Tab-Leiste bei einem Frontend-Neuladen (s.
  * `crate::commands::list_sessions`). */
 export const listSessions = () => invoke<SessionSummaryDto[]>("list_sessions");
+
+/** Issue #1666: what the server of a session offers (shell, exec, SFTP). */
+export const sessionCapabilities = (sessionId: string) =>
+  invoke<SessionCapabilitiesDto>("session_capabilities", { sessionId });
 
 // --- Spec 0008: Server-/Gruppen-Verwaltung ------------------------------
 
@@ -365,6 +393,11 @@ export const getServer = (id: string) => invoke<ServerDto>("get_server", { id })
 
 export const createServer = (input: ServerInput) =>
   invoke<string>("create_server", { input });
+
+/** Issue #1618: copies a server with its stored secrets and server-scoped
+ * filter rules; only the new `ServerDto` is returned. */
+export const duplicateServer = (sourceId: string, name: string) =>
+  invoke<ServerDto>("duplicate_server", { sourceId, name });
 
 export const updateServer = (id: string, input: ServerInput) =>
   invoke<void>("update_server", { id, input });
@@ -480,6 +513,11 @@ export const evaluateExplained = (command: string, ctx: EvalContextInput) =>
   invoke<EvaluationTraceDto>("evaluate_explained", { command, ctx });
 
 // --- Spec 0011: Regel-Schnellvorschlag im Bestätigungsdialog ------------
+
+/** Issue #1662: the command shown one independent command per line, split by
+ * the filter engine's lexer; `null` when it cannot be laid out. Display only. */
+export const commandDisplayLayout = (command: string) =>
+  invoke<DisplayLineDto[] | null>("command_display_layout", { command });
 
 /** Issue #596: coverage per segment, suggestions for uncovered segments and a
  * verdict per suggestion, evaluated by the backend for the session's server. */
@@ -819,8 +857,8 @@ export const writeEditCopyText = (sessionId: string, localPath: string, content:
 
 /** Spec 0054, Teil 4, Punkt 6: Watcher beenden + Temp-Datei aufräumen.
  * `sessionId` schränkt den Befehl auf den Editier-Temp-Ordner GENAU dieser
- * Session ein (Spec-Reviewer-Fund: sonst könnte der Befehl jeden
- * beliebigen lokalen Pfad löschen). */
+ * Session ein, damit der Befehl keinen beliebigen lokalen Pfad löschen
+ * kann. */
 export const closeEditSession = (sessionId: string, localPath: string) =>
   invoke<void>("close_edit_session", { sessionId, localPath });
 
@@ -845,6 +883,8 @@ export const setMcpServerConfirmTimeoutSecs = (secs: number) =>
 
 export const getAppInfo = () => invoke<AppInfoDto>("get_app_info");
 
+// --- Spec 0067: Erhöhter Dateibrowser-Kanal ----------------------------
+
 /** Spec 0067, A1–A3: erhöhten Dateibrowser-Kanal einschalten (`sudo -n
  * <sftp-server>`). Ein Fehlschlag kommt als `failure`, nicht als Exception. */
 export const sftpElevationEnable = (
@@ -862,11 +902,11 @@ export const sftpElevationDisable = (sessionId: string, confirmStop = false) =>
 export const sftpCancelTransfer = (sessionId: string, transferId: string) =>
   invoke<boolean>("sftp_cancel_transfer", { sessionId, transferId });
 
-/** Ziel-Nutzer des aktiven erhöhten Kanals, `null` = aus. */
 /** Issue #1194: does the server profile allow elevated rights? */
 export const sftpElevationAllowed = (sessionId: string) =>
   invoke<boolean>("sftp_elevation_allowed", { sessionId });
 
+/** Ziel-Nutzer des aktiven erhöhten Kanals, `null` = aus. */
 export const sftpElevationStatus = (sessionId: string) =>
   invoke<string | null>("sftp_elevation_status", { sessionId });
 

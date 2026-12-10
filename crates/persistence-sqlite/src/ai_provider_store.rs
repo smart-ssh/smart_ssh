@@ -40,7 +40,9 @@ pub struct AiProviderConfig {
     pub base_url: Option<String>,
     pub model: String,
     pub supports_native_tool_calling: bool,
-    pub credential_ref: CredentialRef,
+    /// `None` only for an `extension` config whose kind needs no credential
+    /// (issue #1637).
+    pub credential_ref: Option<CredentialRef>,
     pub is_active: bool,
     /// Spec 0025, Abschnitt 3 — als JSON-Array in der `extra_headers`-Spalte
     /// gespeichert (s. Migration `0005_...sql`), hier bereits geparst.
@@ -58,6 +60,12 @@ pub struct AiProviderConfig {
     /// `0019_...sql`) — wirkt nur bei Providern mit serverseitigen
     /// Web-Werkzeugen.
     pub web_research_enabled: bool,
+    /// Issue #1637: id of the embedding application's provider kind; set
+    /// exactly when `provider_type` is `extension`.
+    pub extension_kind: Option<String>,
+    /// Issue #1637: the kind's validated settings (JSON). Not secret
+    /// storage. Set exactly when `provider_type` is `extension`.
+    pub extension_settings: Option<serde_json::Value>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -86,6 +94,10 @@ pub struct AiProviderConfigUpdate {
     pub max_tokens_override: Option<u32>,
     /// Issue #162 — s. `AiProviderConfig::web_research_enabled`.
     pub web_research_enabled: bool,
+    /// Issue #1637 — see `AiProviderConfig::extension_kind`.
+    pub extension_kind: Option<String>,
+    /// Issue #1637 — see `AiProviderConfig::extension_settings`.
+    pub extension_settings: Option<serde_json::Value>,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -148,6 +160,21 @@ fn parse_extra_headers(raw: &str) -> Result<Vec<(String, String)>, AiProviderSto
         .map_err(|e| AiProviderStoreError::Backend(format!("ungültige extra_headers '{raw}': {e}")))
 }
 
+fn parse_extension_settings(
+    raw: Option<String>,
+) -> Result<Option<serde_json::Value>, AiProviderStoreError> {
+    raw.map(|raw| {
+        serde_json::from_str(&raw).map_err(|e| {
+            AiProviderStoreError::Backend(format!("ungültige extension_settings: {e}"))
+        })
+    })
+    .transpose()
+}
+
+fn encode_extension_settings(settings: &Option<serde_json::Value>) -> Option<String> {
+    settings.as_ref().map(|v| v.to_string())
+}
+
 fn row_to_config(row: &sqlx::sqlite::SqliteRow) -> Result<AiProviderConfig, AiProviderStoreError> {
     let id: String = row.get("id");
     let provider_type_raw: String = row.get("provider_type");
@@ -173,7 +200,9 @@ fn row_to_config(row: &sqlx::sqlite::SqliteRow) -> Result<AiProviderConfig, AiPr
         base_url: row.get("base_url"),
         model: row.get("model"),
         supports_native_tool_calling: row.get("supports_native_tool_calling"),
-        credential_ref: CredentialRef::new(row.get::<String, _>("credential_ref")),
+        credential_ref: row
+            .get::<Option<String>, _>("credential_ref")
+            .map(CredentialRef::new),
         is_active: row.get("is_active"),
         extra_headers: parse_extra_headers(&extra_headers_raw)?,
         attestation_url: row.get("attestation_url"),
@@ -183,6 +212,8 @@ fn row_to_config(row: &sqlx::sqlite::SqliteRow) -> Result<AiProviderConfig, AiPr
         // die Validierung greift nur am Command-Layer, nicht hier.
         max_tokens_override: max_tokens_override.map(|v| v.clamp(0, i64::from(u32::MAX)) as u32),
         web_research_enabled: row.get("web_research_enabled"),
+        extension_kind: row.get("extension_kind"),
+        extension_settings: parse_extension_settings(row.get("extension_settings"))?,
         created_at: parse_timestamp(&created_at)?,
         updated_at: parse_timestamp(&updated_at)?,
     })
@@ -208,8 +239,8 @@ impl SqliteAiProviderStore {
         let rows = sqlx::query(
             "SELECT id, provider_type, display_name, base_url, model, \
              supports_native_tool_calling, credential_ref, is_active, extra_headers, \
-             attestation_url, max_tokens_override, web_research_enabled, created_at, \
-             updated_at FROM ai_provider_configs ORDER BY created_at",
+             attestation_url, max_tokens_override, web_research_enabled, extension_kind, \
+             extension_settings, created_at, updated_at FROM ai_provider_configs ORDER BY created_at",
         )
         .fetch_all(&self.pool)
         .await
@@ -226,8 +257,8 @@ impl SqliteAiProviderStore {
         let row = sqlx::query(
             "SELECT id, provider_type, display_name, base_url, model, \
              supports_native_tool_calling, credential_ref, is_active, extra_headers, \
-             attestation_url, max_tokens_override, web_research_enabled, created_at, \
-             updated_at FROM ai_provider_configs WHERE id = ?",
+             attestation_url, max_tokens_override, web_research_enabled, extension_kind, \
+             extension_settings, created_at, updated_at FROM ai_provider_configs WHERE id = ?",
         )
         .bind(id.0.to_string())
         .fetch_optional(&self.pool)
@@ -251,8 +282,8 @@ impl SqliteAiProviderStore {
             "INSERT INTO ai_provider_configs \
              (id, provider_type, display_name, base_url, model, supports_native_tool_calling, \
               credential_ref, is_active, extra_headers, attestation_url, max_tokens_override, \
-              web_research_enabled, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?, ?, ?, ?)",
+              web_research_enabled, extension_kind, extension_settings, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(config.id.0.to_string())
         .bind(config.provider_type.as_db_str())
@@ -260,11 +291,13 @@ impl SqliteAiProviderStore {
         .bind(&config.base_url)
         .bind(&config.model)
         .bind(config.supports_native_tool_calling)
-        .bind(config.credential_ref.as_str())
+        .bind(config.credential_ref.as_ref().map(|r| r.as_str()))
         .bind(encode_extra_headers(&config.extra_headers))
         .bind(&config.attestation_url)
         .bind(config.max_tokens_override.map(|v| v as i64))
         .bind(config.web_research_enabled)
+        .bind(&config.extension_kind)
+        .bind(encode_extension_settings(&config.extension_settings))
         .bind(config.created_at.to_rfc3339())
         .bind(config.updated_at.to_rfc3339())
         .execute(&self.pool)
@@ -285,7 +318,7 @@ impl SqliteAiProviderStore {
             "UPDATE ai_provider_configs SET provider_type = ?, display_name = ?, base_url = ?, \
              model = ?, supports_native_tool_calling = ?, extra_headers = ?, \
              attestation_url = ?, max_tokens_override = ?, web_research_enabled = ?, \
-             updated_at = ? WHERE id = ?",
+             extension_kind = ?, extension_settings = ?, updated_at = ? WHERE id = ?",
         )
         .bind(update.provider_type.as_db_str())
         .bind(&update.display_name)
@@ -296,6 +329,8 @@ impl SqliteAiProviderStore {
         .bind(&update.attestation_url)
         .bind(update.max_tokens_override.map(|v| v as i64))
         .bind(update.web_research_enabled)
+        .bind(&update.extension_kind)
+        .bind(encode_extension_settings(&update.extension_settings))
         .bind(update.updated_at.to_rfc3339())
         .bind(update.id.0.to_string())
         .execute(&self.pool)
@@ -413,12 +448,14 @@ mod tests {
             base_url: None,
             model: "claude-sonnet-5".to_string(),
             supports_native_tool_calling: true,
-            credential_ref: CredentialRef::new(format!("ai-provider:{display_name}")),
+            credential_ref: Some(CredentialRef::new(format!("ai-provider:{display_name}"))),
             is_active: false,
             extra_headers: Vec::new(),
             attestation_url: None,
             max_tokens_override: None,
             web_research_enabled: true,
+            extension_kind: None,
+            extension_settings: None,
             created_at: now,
             updated_at: now,
         }
@@ -456,6 +493,8 @@ mod tests {
             attestation_url: Some("https://attest.example/report".to_string()),
             max_tokens_override: Some(16_384),
             web_research_enabled: true,
+            extension_kind: None,
+            extension_settings: None,
             updated_at: Utc::now(),
         };
         store.update_fields(&update).await.unwrap();
@@ -510,6 +549,8 @@ mod tests {
             attestation_url: config.attestation_url.clone(),
             max_tokens_override: Some(32_000),
             web_research_enabled: true,
+            extension_kind: None,
+            extension_settings: None,
             updated_at: Utc::now(),
         };
         store.update_fields(&update).await.unwrap();
@@ -549,6 +590,8 @@ mod tests {
             attestation_url: config.attestation_url.clone(),
             max_tokens_override: None,
             web_research_enabled: false,
+            extension_kind: None,
+            extension_settings: None,
             updated_at: Utc::now(),
         };
         store.update_fields(&update).await.unwrap();
@@ -597,6 +640,8 @@ mod tests {
             attestation_url: None,
             max_tokens_override: None,
             web_research_enabled: true,
+            extension_kind: None,
+            extension_settings: None,
             updated_at: Utc::now(),
         };
 

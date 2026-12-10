@@ -1,4 +1,4 @@
-import type { ActionResultPayload, ActionUserDecision, InjectionCheckState, QuestionOption, WebActivityDto } from "../../api/types";
+import type { ActionResultPayload, ActionUserDecision, InjectionCheckState, QuestionOption, WebActivityDto, ProviderActivityDto, ProviderConfirmationOptionDto } from "../../api/types";
 import { appendLiveOutput, type LiveOutput } from "../../lib/liveOutput";
 import { mergeResyncedItems } from "../../lib/chatResync";
 import type { ChatItem } from "./chatItem";
@@ -22,8 +22,12 @@ export interface ChatTranscriptState {
   injectionChecks: Record<string, InjectionCheckState>;
   /** Issue #327: actions whose command is probably waiting for input. */
   waitingActions: Record<string, true>;
+  /** Issue #1823: ids of the items shown when each in-flight re-sync request
+   * was sent, by request token; a re-sync only judges these items. */
+  resyncBaselines: Record<string, ReadonlySet<string>>;
 }
 
+/** Empty transcript; `now` seeds the wait and retry clocks. */
 export function initialChatTranscriptState(now: number = Date.now()): ChatTranscriptState {
   return {
     items: [],
@@ -36,7 +40,26 @@ export function initialChatTranscriptState(now: number = Date.now()): ChatTransc
     liveOutputs: {},
     injectionChecks: {},
     waitingActions: {},
+    resyncBaselines: {},
   };
+}
+
+type ProviderConfirmationItem = Extract<ChatItem, { type: "providerConfirmation" }>;
+
+function mapProviderConfirmation(
+  state: ChatTranscriptState,
+  requestId: string,
+  update: (item: ProviderConfirmationItem) => ProviderConfirmationItem,
+): ChatTranscriptState {
+  // A provider may reuse an id once its request is settled: only the newest
+  // card with the id is live, earlier ones keep their outcome.
+  let at = -1;
+  state.items.forEach((it, i) => {
+    if (it.type === "providerConfirmation" && it.requestId === requestId) at = i;
+  });
+  if (at < 0) return state;
+  const card = state.items[at] as ProviderConfirmationItem;
+  return { ...state, items: state.items.map((it, i) => (i === at ? update(card) : it)) };
 }
 
 type ActionItem = Extract<ChatItem, { type: "action" }>;
@@ -78,6 +101,17 @@ export type ChatTranscriptAction =
   | { type: "autoContinuationLimitReached"; id: string; limit: number }
   | { type: "autoContinuationStarted" }
   | { type: "aiBudgetWaiting"; id: string; waitSeconds: number }
+  | { type: "providerActivity"; activity: ProviderActivityDto }
+  | {
+      type: "providerConfirmationAsked";
+      id: string;
+      requestId: string;
+      title: string;
+      detail: string | null;
+      options: ProviderConfirmationOptionDto[];
+    }
+  /** `chosenOptionId: null` = cancelled by the backend. */
+  | { type: "providerConfirmationSettled"; requestId: string; chosenOptionId: string | null }
   | { type: "questionAsked"; id: string; questionId: string; question: string; options: QuestionOption[]; multiSelect: boolean }
   | { type: "documentGenerated"; id: string; title: string; contentMarkdown: string }
   // --- timers (owned by the hook) ---
@@ -85,7 +119,16 @@ export type ChatTranscriptAction =
   | { type: "retryTick"; now: number }
   // --- local actions ---
   | { type: "historyLoaded"; entries: ChatItem[] }
-  | { type: "resynced"; rebuilt: ChatItem[]; pendingActionId: string | null }
+  /** A re-sync request is about to be sent: remembers which items exist now. */
+  | { type: "resyncRequested"; token: string }
+  /** `token` is the one of the matching `resyncRequested`.
+   * `openProviderRequests`: request ids of the provider confirmations the backend still holds open. */
+  | { type: "resynced"; token: string; rebuilt: ChatItem[]; pendingActionId: string | null; openProviderRequests: string[] }
+  /** The re-sync request failed; drops its baseline. */
+  | { type: "resyncFailed"; token: string }
+  /** The user clicked an option; rolled back by `providerConfirmationAnswerFailed`. */
+  | { type: "providerConfirmationAnswered"; requestId: string; optionId: string }
+  | { type: "providerConfirmationAnswerFailed"; requestId: string }
   | { type: "itemAppended"; item: ChatItem }
   | { type: "itemRemoved"; id: string }
   | { type: "truncatedCleared"; id: string }
@@ -117,6 +160,7 @@ const append = (state: ChatTranscriptState, item: ChatItem): ChatTranscriptState
   items: [...state.items, item],
 });
 
+/** Pure reducer over `ChatTranscriptState`; one case per `ChatTranscriptAction`. */
 export function chatTranscriptReducer(
   state: ChatTranscriptState,
   action: ChatTranscriptAction,
@@ -276,6 +320,50 @@ export function chatTranscriptReducer(
       return { ...state, autoContinuing: true };
     case "aiBudgetWaiting":
       return append(state, { type: "aiBudgetWaiting", id: action.id, waitSeconds: action.waitSeconds });
+    case "providerActivity": {
+      const item: ChatItem = {
+        type: "providerActivity",
+        id: `provider-activity:${action.activity.id}`,
+        activity: action.activity,
+      };
+      const at = state.items.findIndex((it) => it.id === item.id);
+      if (at < 0) return append(state, item);
+      return { ...state, items: state.items.map((it, i) => (i === at ? item : it)) };
+    }
+    case "providerConfirmationAsked":
+      // The backend ignores a request that reuses the id of an open one; a
+      // settled card does not block the id.
+      if (
+        state.items.some(
+          (it) => it.type === "providerConfirmation" && it.requestId === action.requestId && it.status === "open",
+        )
+      ) {
+        return state;
+      }
+      return append(state, {
+        type: "providerConfirmation",
+        id: action.id,
+        requestId: action.requestId,
+        title: action.title,
+        detail: action.detail,
+        options: action.options,
+        status: "open",
+        chosenOptionId: null,
+      });
+    case "providerConfirmationSettled":
+      return mapProviderConfirmation(state, action.requestId, (item) => ({
+        ...item,
+        status: action.chosenOptionId === null ? "cancelled" : "answered",
+        chosenOptionId: action.chosenOptionId,
+      }));
+    case "providerConfirmationAnswered":
+      return mapProviderConfirmation(state, action.requestId, (item) =>
+        item.status === "open" ? { ...item, status: "answered", chosenOptionId: action.optionId } : item,
+      );
+    case "providerConfirmationAnswerFailed":
+      return mapProviderConfirmation(state, action.requestId, (item) =>
+        item.status === "answered" ? { ...item, status: "open", chosenOptionId: null } : item,
+      );
     case "questionAsked":
       return append(state, {
         type: "question",
@@ -299,8 +387,33 @@ export function chatTranscriptReducer(
     case "historyLoaded":
       if (action.entries.length === 0) return state;
       return { ...state, items: [...action.entries, ...state.items] };
-    case "resynced":
-      return { ...state, items: mergeResyncedItems(state.items, action.rebuilt, action.pendingActionId) };
+    case "resyncRequested":
+      return {
+        ...state,
+        resyncBaselines: {
+          ...state.resyncBaselines,
+          [action.token]: new Set(state.items.map((it) => it.id)),
+        },
+      };
+    case "resyncFailed": {
+      const { [action.token]: _dropped, ...rest } = state.resyncBaselines;
+      return { ...state, resyncBaselines: rest };
+    }
+    case "resynced": {
+      const { [action.token]: baseline, ...rest } = state.resyncBaselines;
+      return {
+        ...state,
+        resyncBaselines: rest,
+        items: mergeResyncedItems(
+          state.items,
+          action.rebuilt,
+          action.pendingActionId,
+          action.openProviderRequests,
+          // Unknown token (never requested): nothing is judged, all cards are carried.
+          baseline ?? new Set<string>(),
+        ),
+      };
+    }
     case "itemAppended":
       return append(state, action.item);
     case "itemRemoved":

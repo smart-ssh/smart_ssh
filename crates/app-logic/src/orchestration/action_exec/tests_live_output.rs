@@ -313,3 +313,82 @@ async fn test_stop_of_a_command_without_prompt_is_not_marked() {
     assert!(cancelled);
     assert!(!waiting);
 }
+
+/// Issue #1632: a secret in the output is masked in the live events of the
+/// real execution path (what an MCP `live_output()` handle forwards).
+#[tokio::test(start_paused = true)]
+async fn test_live_events_of_a_command_are_redacted() {
+    const SECRET: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    let session = session_with_ai_provider(
+        MockAiProvider::new(vec![AiEvent::Done]),
+        MockSshTransport::default()
+            .with_streamed_output(
+                "show",
+                vec![
+                    stdout_chunk(&format!("token {SECRET} in use\n")),
+                    stdout_chunk("done\n"),
+                ],
+            )
+            .with_response("show", output("token x\ndone\n")),
+    );
+    let emitter = TestEmitter::default();
+    let action_id = Uuid::new_v4();
+    let executed = execute_suggested_command(
+        &session,
+        Uuid::new_v4(),
+        action_id,
+        ApprovedCommand::new("show".to_string()),
+        &emitter,
+        empty_store(),
+        true,
+        LedgerSource::Ai,
+        false,
+    )
+    .await;
+    assert!(executed);
+    let shown = live_stdout(&emitter, action_id);
+    assert!(shown.contains("[REDACTED]"), "{shown:?}");
+    assert!(!shown.contains("ghp_abc"), "{shown:?}");
+}
+
+/// Issue #1632: a cancel that arrives before the command is registered
+/// (between approval and start) is kept: the command ends cancelled.
+#[tokio::test(start_paused = true)]
+async fn test_cancel_before_the_command_started_is_not_lost() {
+    let session = session_with_ai_provider(
+        MockAiProvider::new(vec![AiEvent::Done]),
+        MockSshTransport::default().with_never_completing("sleep 99"),
+    );
+    let emitter = TestEmitter::default();
+    let action_id = Uuid::new_v4();
+    assert!(
+        !session
+            .conn
+            .running_command_cancellations
+            .resolve_or_remember(action_id, ()),
+        "nothing registered yet: the cancel is remembered"
+    );
+    let executed = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        execute_suggested_command(
+            &session,
+            Uuid::new_v4(),
+            action_id,
+            ApprovedCommand::new("sleep 99".to_string()),
+            &emitter,
+            empty_store(),
+            true,
+            LedgerSource::Ai,
+            false,
+        ),
+    )
+    .await
+    .expect("the remembered cancel must end the command");
+    assert!(executed);
+    let events = emitter.events.lock().unwrap().clone();
+    let (_, result) = events
+        .iter()
+        .find(|(name, _)| name == "chat-action-result")
+        .expect("chat-action-result");
+    assert_eq!(result["result"]["cancelled"], serde_json::json!(true));
+}

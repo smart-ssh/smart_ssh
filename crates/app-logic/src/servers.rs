@@ -17,6 +17,8 @@
 //! - [`delete_server`] läuft durch und meldet, was im Schlüsselbund
 //!   zurückblieb (Spec 0071, A17).
 
+pub mod duplicate;
+
 use chrono::Utc;
 
 use ssh_manager_core::profiles::{AuthMethod, CredentialStore, ProfileStore, Server};
@@ -90,6 +92,7 @@ pub async fn create_server(
         sftp_server_path,
         start_directory,
         elevation_allowed: input.elevation_allowed,
+        file_transfer_only: input.file_transfer_only,
         created_at: now,
         updated_at: now,
     };
@@ -218,6 +221,7 @@ async fn write_edited_server(
         sftp_server_path,
         start_directory: input.start_directory,
         elevation_allowed: input.elevation_allowed,
+        file_transfer_only: input.file_transfer_only,
         created_at: existing.created_at,
         updated_at: Utc::now(),
     };

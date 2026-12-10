@@ -137,8 +137,10 @@
     "close": "Zavřít"
   },
   "sidebar": {
-    "addGroup": "+ Skupina",
-    "addServer": "+ Server",
+    "addGroup": "Nová skupina",
+    "addServer": "Nový server",
+    "addTo": "Přidat do {{name}}",
+    "addTopLevel": "Přidat na nejvyšší úroveň",
     "empty": "Zatím nic nevytvořeno.",
     "importSshConfig": "Importovat …",
     "importSshConfigHint": "Importovat servery ze souboru ssh_config OpenSSH",
@@ -154,7 +156,9 @@
     "current": "aktuální",
     "hintGroup": "→ přesunout do této skupiny",
     "hintCycle": "Skupinu nelze přesunout do její vlastní podskupiny",
-    "moveTo": "Přesunout „{{name}}“ do…"
+    "moveTo": "Přesunout „{{name}}“ do…",
+    "actionsFor": "Akce pro „{{name}}“",
+    "moveToEntry": "Přesunout do…"
   },
   "copyMarker": {
     "badge": "Kopie",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Odstraní označení kopie z této skupiny a ze všeho v ní (skupiny: {{groups}}, servery: {{servers}})."
   },
   "management": {
-    "emptyState": "Vyberte vlevo skupinu nebo server, nebo vytvořte něco nového pomocí „{{addGroup}}“/„{{addServer}}“.",
+    "emptyState": "Vyberte vlevo skupinu nebo server, nebo vytvořte něco nového tlačítky „+“.",
     "back": "Zpět"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Připojit",
     "connectSaveFirst": "Nejprve uložte změny",
+    "duplicate": "Duplikovat",
+    "duplicateSaveFirst": "Nejprve uložte",
+    "copyName": "{{name}} (kopie)",
+    "copyNameN": "{{name}} (kopie {{n}})",
     "hostKeys": {
       "title": "Klíče hostitelů",
       "none": "Zatím není uložen žádný klíč hostitele. Uloží se při prvním připojení."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Potřeba pouze tehdy, když automatické zjištění pro prohlížeč souborů se zvýšenými právy selže, např. /usr/lib/openssh/sftp-server. Prázdné = automaticky.",
     "elevationAllowedLabel": "Povolit zvýšená oprávnění v prohlížeči souborů",
     "elevationAllowedHint": "Když je vypnuto, prohlížeč souborů pro tento server nenabízí zvýšená oprávnění.",
+    "fileTransferOnlyLabel": "Pouze přenos souborů (bez terminálu)",
+    "fileTransferOnlyHint": "Přeskočí terminál a kontroly příkazů. Pro servery, které povolují jen SFTP.",
     "startDirectoryLabel": "Úvodní adresář (terminál a prohlížeč souborů)",
     "startDirectoryPlaceholder": "Domovský adresář",
     "startDirectoryHint": "Absolutní cesta (/…) nebo cesta začínající ~/. Terminál se tam přepne viditelným cd, prohlížeč souborů se tam otevře. Příkazy AI se vždy spouštějí v domovském adresáři. Prázdné = domovský adresář.",
@@ -422,7 +432,9 @@
     "autoRanOpenRule": "Otevřít toto pravidlo v pravidlech filtru",
     "mcpOrigin": "Externí nástroj (MCP): „{{name}}“",
     "mcpOriginGeneric": "externí nástroj (MCP)",
-    "mcpOriginHint": "Tuto akci nevyžádal interní chat, ale externí nástroj přes místní server MCP."
+    "mcpOriginHint": "Tuto akci nevyžádal interní chat, ale externí nástroj přes místní server MCP.",
+    "showOriginal": "Zobrazit originál",
+    "showFormatted": "Zobrazit formátovaně"
   },
   "confirmDialog": {
     "editableCommand": "Příkaz — lze upravit",
@@ -518,7 +530,8 @@
     },
     "confirmClosePending": "Pro „{{name}}“ stále čeká potvrzení. Zavřít kartu přesto? Čekající akce se pak bude považovat za zamítnutou.",
     "pendingBadge": "Čeká",
-    "newConnection": "Nové připojení"
+    "newConnection": "Nové připojení",
+    "allTabs": "Všechny karty"
   },
   "aiProvider": {
     "openLogs": "Otevřít diagnostické logy ve správci souborů",
@@ -526,6 +539,7 @@
     "configuredProvidersTitle": "Nastavení poskytovatelé",
     "active": "aktivní",
     "setActive": "Nastavit jako aktivní",
+    "unavailableNote": "Nedostupné – tento typ poskytovatele není součástí této instalace. Lze jej pouze smazat.",
     "addProvider": "Přidat poskytovatele",
     "editProvider": "Upravit poskytovatele",
     "apiKeyUnchangedPlaceholder": "Beze změny – zadejte nový klíč pro nahrazení",
@@ -607,6 +621,12 @@
     "SSH_AUTH_FAILED": "Přihlášení odmítnuto. Zkontrolujte uživatelské jméno a heslo nebo klíč v nastavení serveru.",
     "SSH_HOST_KEY_REJECTED": "Klíč hostitele odmítnut",
     "SSH_CHANNEL_ERROR": "Chyba kanálu",
+    "SSH_SHELL_UNAVAILABLE": "Server pro toto přihlášení nenabízí interaktivní shell.",
+    "SSH_EXEC_UNAVAILABLE": "Server pro toto přihlášení nepovoluje spouštění příkazů.",
+    "SERVER_NO_USABLE_CHANNEL": "Server pro toto přihlášení nenabízí ani shell, ani spouštění příkazů, ani přenos souborů.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP na tomto serveru není dostupné a server je nastaven na „Pouze přenos souborů“. Chcete-li používat terminál, vypněte toto nastavení v nastavení serveru.",
+    "ACTION_EXEC_MISSING": "Tento server nepovoluje spouštění příkazů. Příkaz od AI nebyl spuštěn.",
+    "ACTION_SFTP_MISSING": "Tento server nenabízí přístup k souborům (SFTP). Akce AI se souborem nebyla provedena.",
     "SSH_TIMEOUT": "Server neodpovídá. Zkontrolujte adresu, port a firewall a připojte se znovu.",
     "SSH_JUMP_HOST_CYCLE": "Zjištěn cyklický řetězec jump hostů",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Přihlašovací údaje se nepodařilo zjistit",
@@ -714,6 +734,7 @@
     "SESSION_NOT_FOUND": "Tato relace už není otevřená. Otevřete ji znovu ze seznamu serverů.",
     "SSH_SFTP_ALREADY_EXISTS": "Soubor nebo složka s tímto názvem již existuje",
     "SSH_SFTP_TREE_CHANGED": "Složka se během akce změnila (složka uvnitř byla nahrazena); akce se tam zastavila. Zkontrolujte složku a pak akci spusťte znovu",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Soubor je větší než jeho hlášená velikost (např. speciální soubor v /proc); záloha byla přerušena a soubor nebyl změněn",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Soubor s klíčem nebyl na tomto zařízení nalezen",
     "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy."
   },
@@ -1409,7 +1430,33 @@
     "injectionConfirmReason": "Důvod: {{reason}}",
     "openLinkTitle": "Otevřít odkaz v prohlížeči?",
     "openLinkMessage": "Tento odkaz se otevře ve vašem webovém prohlížeči:\n\n{{url}}",
-    "openLinkOpen": "Otevřít"
+    "openLinkOpen": "Otevřít",
+    "providerText": {
+      "showMore": "Zobrazit více",
+      "showLess": "Zobrazit méně"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Nástroj",
+        "plan": "Plán",
+        "thought": "Úvaha",
+        "notice": "Oznámení"
+      },
+      "status": {
+        "pending": "Čeká",
+        "running": "Běží",
+        "completed": "Hotovo",
+        "failed": "Selhalo"
+      },
+      "showDetail": "Zobrazit podrobnosti",
+      "hideDetail": "Skrýt podrobnosti"
+    },
+    "providerConfirmation": {
+      "heading": "Dotaz poskytovatele AI",
+      "notRun": "Touto odpovědí se na serveru nic nespustí.",
+      "chosen": "Zvolili jste: {{label}}",
+      "cancelled": "Zrušeno"
+    }
   },
   "notes": {
     "largeNoteHint": "Tato poznámka je velmi rozsáhlá a může být při dlouhých relacích zkrácena v kontextu AI. Uložená poznámka zůstane úplná.",
@@ -1445,6 +1492,14 @@
     "splitHandle": "Dělicí lišta panelů",
     "terminalTab": "Terminál",
     "filesTab": "Soubory",
+    "noShell": {
+      "title": "Shell není k dispozici",
+      "text": "Tento server umožňuje pouze přenos souborů. Spravujte soubory v prohlížeči souborů."
+    },
+    "noSftp": {
+      "title": "Přenos souborů není k dispozici",
+      "text": "Tento server nenabízí přístup přes SFTP. Se soubory pracujte v terminálu."
+    },
     "aiTab": "AI",
     "paneTabs": "Části relace",
     "moreActions": "Další akce",
@@ -1543,8 +1598,8 @@
   "backup": {
     "title": "Šifrovaná záloha",
     "intro": "Uloží všechna vaše data Smart SSH do jednoho šifrovaného souboru a později je obnoví, např. na novém počítači.",
-    "included": "Obsahuje: servery, složky, štítky, pravidla filtru, poznámky k serverům, poskytovatele AI, uložené přihlašovací údaje (šifrované) a důvěryhodné klíče hostitelů.",
-    "excluded": "Neobsahuje: historii chatu, záznamy o využití, nastavení zařízení a soubory klíčů na disku.",
+    "included": "Obsahuje: servery, složky, štítky, pravidla filtru, poznámky k serverům, poskytovatele AI, uložené přihlašovací údaje (šifrované), důvěryhodné klíče hostitelů a nastavení zabezpečení.",
+    "excluded": "Neobsahuje: historii chatu, záznamy o využití, ostatní nastavení zařízení, token MCP a soubory klíčů na disku.",
     "restoreInfo": "Obnovení nahradí všechna data v tomto zařízení. Aktuální data se nejprve uloží a vaše servery se přesunou do složky s datem.",
     "export": "Exportovat zálohu…",
     "restore": "Obnovit ze zálohy…",

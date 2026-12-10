@@ -21,6 +21,7 @@ export function server(overrides: Partial<ServerDto> & Pick<ServerDto, "id" | "n
     aiInjectionCheckEnabled: false,
     sftpServerPath: null,
     elevationAllowed: true,
+    fileTransferOnly: false,
     startDirectory: null,
     isCopy: false,
     ...overrides,
@@ -44,6 +45,9 @@ export function aiProvider(overrides: Partial<AiProviderConfigDto> = {}): AiProv
     attestationUrl: null,
     maxTokensOverride: null,
     webResearchEnabled: false,
+    extensionKind: null,
+    extensionSettings: null,
+    available: true,
     ...overrides,
   };
 }

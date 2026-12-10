@@ -40,6 +40,7 @@ impl mcp_server::McpBackend for NoBackend {
         _: ServerId,
         _: ssh_manager_core::profiles::AiAction,
         _: Option<String>,
+        _: mcp_server::ApprovalSignal,
     ) -> Result<mcp_server::ActionOutcome, mcp_server::LookupError> {
         Err(mcp_server::LookupError::UnknownServer)
     }
@@ -48,6 +49,9 @@ impl mcp_server::McpBackend for NoBackend {
 struct NoLegacyFile;
 
 impl app_logic::mcp_token::LegacyMcpTokenFile for NoLegacyFile {
+    fn adoption_allowed(&self) -> CommandResult<bool> {
+        Ok(false)
+    }
     fn read_token(&self) -> CommandResult<Option<String>> {
         Ok(None)
     }
@@ -196,7 +200,7 @@ async fn enable_after_restart(
         bind_addr: addr,
         confirm_timeout: Duration::from_secs(5),
     };
-    let result = start_server(&mcp, config, Arc::new(NoBackend), &tokens).await;
+    let result = start_server(&mcp, config, Arc::new(NoBackend), Arc::default(), &tokens).await;
     (result, mcp, addr, guard, app)
 }
 
@@ -303,7 +307,7 @@ async fn test_a_corrupt_settings_file_does_not_bind() {
         bind_addr: addr,
         confirm_timeout: Duration::from_secs(5),
     };
-    start_server(&mcp, config, Arc::new(NoBackend), &tokens)
+    start_server(&mcp, config, Arc::new(NoBackend), Arc::default(), &tokens)
         .await
         .unwrap_err();
     assert!(mcp.runtime.lock().await.is_none());

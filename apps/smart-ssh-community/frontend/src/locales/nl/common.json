@@ -137,8 +137,10 @@
     "close": "Sluiten"
   },
   "sidebar": {
-    "addGroup": "+ Groep",
-    "addServer": "+ Server",
+    "addGroup": "Nieuwe groep",
+    "addServer": "Nieuwe server",
+    "addTo": "Toevoegen aan {{name}}",
+    "addTopLevel": "Toevoegen op het hoogste niveau",
     "empty": "Nog niets aangemaakt.",
     "importSshConfig": "Importeren …",
     "importSshConfigHint": "Servers importeren uit een OpenSSH ssh_config-bestand",
@@ -154,7 +156,9 @@
     "current": "huidig",
     "hintGroup": "→ naar deze groep verplaatsen",
     "hintCycle": "Een groep kan niet naar een eigen subgroep worden verplaatst",
-    "moveTo": "“{{name}}” verplaatsen naar…"
+    "moveTo": "“{{name}}” verplaatsen naar…",
+    "actionsFor": "Acties voor “{{name}}”",
+    "moveToEntry": "Verplaatsen naar…"
   },
   "copyMarker": {
     "badge": "Kopie",
@@ -163,7 +167,7 @@
     "groupConfirmBody": "Verwijdert de kopiemarkering van deze groep en alles erin (groepen: {{groups}}, servers: {{servers}})."
   },
   "management": {
-    "emptyState": "Selecteer links een groep of server, of maak iets nieuws aan via \"{{addGroup}}\"/\"{{addServer}}\".",
+    "emptyState": "Selecteer links een groep of server, of maak iets nieuws aan met de knoppen \"+\".",
     "back": "Terug"
   },
   "groupForm": {
@@ -182,6 +186,10 @@
   "serverForm": {
     "connect": "Verbinden",
     "connectSaveFirst": "Sla eerst je wijzigingen op",
+    "duplicate": "Dupliceren",
+    "duplicateSaveFirst": "Eerst opslaan",
+    "copyName": "{{name}} (kopie)",
+    "copyNameN": "{{name}} (kopie {{n}})",
     "hostKeys": {
       "title": "Hostsleutels",
       "none": "Nog geen hostsleutel opgeslagen. Deze wordt bij de eerste verbinding opgeslagen."
@@ -305,6 +313,8 @@
     "sftpServerPathHint": "Alleen nodig als automatische detectie mislukt voor het bestandsbeheer met verhoogde rechten, bijv. /usr/lib/openssh/sftp-server. Leeg laten = automatisch.",
     "elevationAllowedLabel": "Verhoogde rechten toestaan in de bestandsbrowser",
     "elevationAllowedHint": "Als dit uit staat, biedt de bestandsbrowser geen verhoogde rechten aan voor deze server.",
+    "fileTransferOnlyLabel": "Alleen bestandsoverdracht (geen terminal)",
+    "fileTransferOnlyHint": "Slaat de terminal en de commandocontroles over. Voor servers die alleen SFTP toestaan.",
     "startDirectoryLabel": "Startmap (terminal en bestandsbeheer)",
     "startDirectoryPlaceholder": "Thuismap",
     "startDirectoryHint": "Absoluut pad (/…) of een pad dat met ~/ begint. De terminal gaat daarheen met een zichtbare cd, het bestandsbeheer opent daar. AI-opdrachten draaien altijd in de thuismap. Leeg laten = thuismap.",
@@ -420,7 +430,9 @@
     "autoRanOpenRule": "Open deze regel in de filterregels",
     "mcpOrigin": "Extern hulpmiddel (MCP): \"{{name}}\"",
     "mcpOriginGeneric": "extern hulpmiddel (MCP)",
-    "mcpOriginHint": "Deze actie is niet aangevraagd door de interne chat, maar door een extern hulpmiddel via de lokale MCP-server."
+    "mcpOriginHint": "Deze actie is niet aangevraagd door de interne chat, maar door een extern hulpmiddel via de lokale MCP-server.",
+    "showOriginal": "Origineel tonen",
+    "showFormatted": "Opgemaakt tonen"
   },
   "confirmDialog": {
     "editableCommand": "Opdracht — bewerkbaar",
@@ -514,7 +526,8 @@
     },
     "confirmClosePending": "Voor \"{{name}}\" is nog een bevestiging in behandeling. Het tabblad toch sluiten? De openstaande actie geldt dan als geweigerd.",
     "pendingBadge": "In behandeling",
-    "newConnection": "Nieuwe verbinding"
+    "newConnection": "Nieuwe verbinding",
+    "allTabs": "Alle tabbladen"
   },
   "aiProvider": {
     "openLogs": "Diagnostische logboeken openen in bestandsbeheer",
@@ -522,6 +535,7 @@
     "configuredProvidersTitle": "Ingestelde providers",
     "active": "actief",
     "setActive": "Actief maken",
+    "unavailableNote": "Niet beschikbaar – dit providertype maakt geen deel uit van deze installatie. Je kunt het alleen verwijderen.",
     "addProvider": "Provider toevoegen",
     "editProvider": "Provider bewerken",
     "apiKeyUnchangedPlaceholder": "Ongewijzigd – voer een nieuwe sleutel in om te vervangen",
@@ -603,6 +617,12 @@
     "SSH_AUTH_FAILED": "Aanmelding geweigerd. Controleer de gebruikersnaam en het wachtwoord of de sleutel in de serverinstellingen.",
     "SSH_HOST_KEY_REJECTED": "Hostsleutel geweigerd",
     "SSH_CHANNEL_ERROR": "Kanaalfout",
+    "SSH_SHELL_UNAVAILABLE": "De server biedt voor deze aanmelding geen interactieve shell aan.",
+    "SSH_EXEC_UNAVAILABLE": "De server staat voor deze aanmelding het uitvoeren van opdrachten niet toe.",
+    "SERVER_NO_USABLE_CHANNEL": "De server biedt voor deze aanmelding geen shell, geen opdrachtuitvoering en geen bestandsoverdracht aan.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP is niet beschikbaar op deze server, die op “Alleen bestandsoverdracht” staat. Zet die instelling uit in de serverinstellingen om de terminal te gebruiken.",
+    "ACTION_EXEC_MISSING": "Deze server staat het uitvoeren van opdrachten niet toe. De opdracht van de AI is niet uitgevoerd.",
+    "ACTION_SFTP_MISSING": "Deze server biedt geen bestandstoegang (SFTP). De bestandsactie van de AI is niet uitgevoerd.",
     "SSH_TIMEOUT": "De server reageert niet. Controleer adres, poort en firewall en verbind opnieuw.",
     "SSH_JUMP_HOST_CYCLE": "Cyclische jumphost-keten gedetecteerd",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Inloggegevens ophalen mislukt",
@@ -710,6 +730,7 @@
     "SESSION_NOT_FOUND": "Deze sessie is niet meer geopend. Open haar opnieuw vanuit de serverlijst.",
     "SSH_SFTP_ALREADY_EXISTS": "Er bestaat al een bestand of map met deze naam",
     "SSH_SFTP_TREE_CHANGED": "De map is tijdens de actie gewijzigd (een map erin is vervangen); de actie is daar gestopt. Controleer de map en voer de actie daarna opnieuw uit",
+    "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Het bestand is groter dan de opgegeven grootte (bijv. een speciaal bestand onder /proc); de back-up is afgebroken en het bestand is niet gewijzigd",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Sleutelbestand niet gevonden op dit apparaat",
     "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in."
   },
@@ -1385,7 +1406,33 @@
     "injectionConfirmReason": "Reden: {{reason}}",
     "openLinkTitle": "Link openen in de browser?",
     "openLinkMessage": "Deze link wordt geopend in je webbrowser:\n\n{{url}}",
-    "openLinkOpen": "Openen"
+    "openLinkOpen": "Openen",
+    "providerText": {
+      "showMore": "Meer tonen",
+      "showLess": "Minder tonen"
+    },
+    "providerActivity": {
+      "kind": {
+        "tool": "Hulpmiddel",
+        "plan": "Plan",
+        "thought": "Gedachte",
+        "notice": "Melding"
+      },
+      "status": {
+        "pending": "Wacht",
+        "running": "Bezig",
+        "completed": "Klaar",
+        "failed": "Mislukt"
+      },
+      "showDetail": "Details tonen",
+      "hideDetail": "Details verbergen"
+    },
+    "providerConfirmation": {
+      "heading": "Vraag van de AI-aanbieder",
+      "notRun": "Dit antwoord voert niets uit op de server.",
+      "chosen": "Je koos: {{label}}",
+      "cancelled": "Geannuleerd"
+    }
   },
   "notes": {
     "largeNoteHint": "Deze notitie is erg groot en kan in lange sessies worden ingekort voor de AI-context. De opgeslagen notitie blijft compleet.",
@@ -1421,6 +1468,14 @@
     "splitHandle": "Paneelscheiding",
     "terminalTab": "Terminal",
     "filesTab": "Bestanden",
+    "noShell": {
+      "title": "Geen shell beschikbaar",
+      "text": "Deze server staat alleen bestandsoverdracht toe. Beheer bestanden in de bestandsbrowser."
+    },
+    "noSftp": {
+      "title": "Bestandsoverdracht niet beschikbaar",
+      "text": "Deze server biedt geen SFTP-toegang. Gebruik de terminal om met bestanden te werken."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessiedelen",
     "moreActions": "Meer acties",
@@ -1519,8 +1574,8 @@
   "backup": {
     "title": "Versleutelde back-up",
     "intro": "Slaat al je Smart SSH-gegevens op in één versleuteld bestand en herstelt ze later, bijvoorbeeld op een nieuwe computer.",
-    "included": "Inbegrepen: servers, mappen, labels, filterregels, servernotities, AI-providers, opgeslagen inloggegevens (versleuteld) en vertrouwde hostsleutels.",
-    "excluded": "Niet inbegrepen: chatgeschiedenis, gebruiksgegevens, apparaatinstellingen en sleutelbestanden op schijf.",
+    "included": "Inbegrepen: servers, mappen, labels, filterregels, servernotities, AI-providers, opgeslagen inloggegevens (versleuteld), vertrouwde hostsleutels en beveiligingsinstellingen.",
+    "excluded": "Niet inbegrepen: chatgeschiedenis, gebruiksgegevens, overige apparaatinstellingen, het MCP-token en sleutelbestanden op schijf.",
     "restoreInfo": "Herstellen vervangt alle gegevens op dit apparaat. Je huidige gegevens worden eerst opgeslagen en je servers gaan naar een map met datum.",
     "export": "Back-up exporteren…",
     "restore": "Herstellen uit back-up…",

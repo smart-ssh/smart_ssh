@@ -179,8 +179,10 @@ async fn test_sudo_write_fallback_error_is_fenced() {
         truncated: false,
     };
     let transport = MockSshTransport::default()
-        .with_prefix_response(format!("sudo -S cp -p '{PATH}' "), output(""))
-        .with_prefix_response("sudo -S install -m 644 ", failed_install);
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m 644 ", failed_install);
     let mut session = test_session_allowing_everything(
         vec![
             AiEvent::ActionProposed(AiAction::WriteRemoteFile {
@@ -196,7 +198,9 @@ async fn test_sudo_write_fallback_error_is_fenced() {
         .set_sftp_for_tests(Box::new(
             MockSftpSession::new()
                 .with_file(PATH, b"old".to_vec())
-                .with_permission_denied(PATH),
+                .with_permission_denied(PATH)
+                // The privileged `ln` made the backup.
+                .with_lstat_prefix(format!("{PATH}.smartssh-backup-"), false, false),
         ))
         .await;
     let emitter = TestEmitter::default();

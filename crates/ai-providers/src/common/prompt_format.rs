@@ -6,21 +6,26 @@
 use ssh_manager_core::ai::{fence_untrusted, MessageContent, RejectionReason, Role, UntrustedKind};
 use ssh_manager_core::ssh::CommandOutput;
 
-/// Wire role for a history role.
-pub(crate) fn role_str(role: Role) -> &'static str {
+/// Wire role for a history role. Exported as `ai_providers::role_label`.
+pub fn role_label(role: Role) -> &'static str {
     match role {
         Role::User => "user",
         // Neither Anthropic nor OpenAI has a role for a "loose" action
         // result without a matching tool-call id (`SessionContext` does not
         // track tool-call ids across turns), so it is sent as a `user`
-        // message with clearly labelled content (see `message_content_text`).
+        // message with clearly labelled content (see `history_entry_text`).
         Role::ActionResult => "user",
         Role::Assistant => "assistant",
     }
 }
 
-/// Model-facing text of one history entry.
-pub(crate) fn message_content_text(content: &MessageContent) -> String {
+/// Model-facing text of one history entry. Exported as
+/// `ai_providers::history_entry_text`.
+///
+/// The text contains fenced untrusted content (remote output, web content,
+/// attached files); it must be passed to a model unmodified, or the fence
+/// and its `security_notice` lose their meaning.
+pub fn history_entry_text(content: &MessageContent) -> String {
     match content {
         MessageContent::Text(text) => text.clone(),
         MessageContent::CommandResult {
@@ -40,6 +45,9 @@ pub(crate) fn message_content_text(content: &MessageContent) -> String {
         MessageContent::Extension(part) => part.unavailable_model_text(),
         // Issue #505: sealed by the core (redacted, fenced).
         MessageContent::Sealed(sealed) => sealed.text_for_model(),
+        // Issue #1639: display only; `reapply_redaction_for_send` removes it
+        // before any request is built, so no text is ever produced for it.
+        MessageContent::ProviderActivity(_) => String::new(),
         // Issue #545: question and numbered labels as assistant text.
         MessageContent::Question {
             question, options, ..
@@ -50,7 +58,7 @@ pub(crate) fn message_content_text(content: &MessageContent) -> String {
 /// Spec 0021, section 3: no `security_notice` is needed, unlike in
 /// [`format_command_result`] — neither the proposed command (it comes from
 /// the AI's own earlier `ActionProposed`) nor the rejection reason (user
-/// click or own filter-engine rule) originates from a possibly manipulated
+/// click, own filter-engine rule, confirmation timeout or reconnect) originates from a possibly manipulated
 /// remote server.
 pub(crate) fn format_action_rejected(command: &str, reason: &RejectionReason) -> String {
     let reason_text = match reason {
@@ -288,9 +296,9 @@ mod tests {
 
     #[test]
     fn test_role_str_maps_action_result_to_user() {
-        assert_eq!(role_str(Role::User), "user");
-        assert_eq!(role_str(Role::ActionResult), "user");
-        assert_eq!(role_str(Role::Assistant), "assistant");
+        assert_eq!(role_label(Role::User), "user");
+        assert_eq!(role_label(Role::ActionResult), "user");
+        assert_eq!(role_label(Role::Assistant), "assistant");
     }
 
     /// Both request builders render the same command-result text.

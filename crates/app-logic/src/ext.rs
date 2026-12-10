@@ -58,6 +58,17 @@ pub fn dropped_activity_events(state: &AppState) -> u64 {
 pub use crate::ai_provider_decorator::{apply_decorators, AiProviderDecorator, AiProviderInfo};
 pub use ssh_manager_core::ai::{AiError, AiEvent, AiProvider, ProviderType, RedactedContext};
 
+// --- AI provider kinds ---------------------------------------------------
+pub use crate::ai_provider_kind::{
+    AiProviderBuildInput, AiProviderBuildPurpose, AiProviderKind, AiProviderKindRegistry,
+    AiProviderKindTestFuture, AiProviderKindTestOutcome,
+};
+
+// --- Secrets -------------------------------------------------------------
+// The type of `AiProviderBuildInput::credential`; a kind reads its key with
+// `ExposeSecret` without declaring its own `secrecy` dependency.
+pub use secrecy::{ExposeSecret, SecretString};
+
 // --- Backup / snapshot ---------------------------------------------------
 pub use crate::backup::{
     apply_changes, apply_changes_expecting, open_backup, start_import_snapshot, BackupKey,
@@ -65,7 +76,7 @@ pub use crate::backup::{
     ImportSummary, NoSessions, OpenSessions, PendingImport, Snapshot, SnapshotCounts,
     SnapshotToken, KNOWN_SECTIONS,
 };
-pub use crate::host_key_store::FileHostKeyStore;
+pub use crate::host_key_store::DatabaseHostKeyStore;
 
 // --- Background tasks ----------------------------------------------------
 // Supervised spawning: an extension obtains the app scope through
@@ -92,15 +103,15 @@ pub fn backup_store(state: &AppState) -> &persistence_sqlite::SqliteBackupStore 
     &state.backup_store
 }
 
-/// The file-backed store of trusted host keys.
-pub fn file_host_keys(state: &AppState) -> &FileHostKeyStore {
-    state.file_host_keys.as_ref()
+/// The database-backed store of trusted host keys.
+pub fn database_host_keys(state: &AppState) -> &DatabaseHostKeyStore {
+    state.database_host_keys.as_ref()
 }
 
-/// Ids of the servers that have at least one open session, each once,
-/// sorted by id.
+/// Ids of the servers that have at least one open session or a connection
+/// waiting on a host-key decision, each once, sorted by id.
 pub fn open_session_server_ids(state: &AppState) -> Vec<ServerId> {
-    server_ids_of(&state.sessions)
+    state.sessions.server_ids()
 }
 
 /// Rebuilds the redactor of every server that has an open session (and of
@@ -126,17 +137,6 @@ pub async fn redact_for_server(state: &AppState, server_id: ServerId, text: &str
         text,
     )
     .await
-}
-
-pub(crate) fn server_ids_of(sessions: &crate::session::SessionManager) -> Vec<ServerId> {
-    let mut ids: Vec<ServerId> = sessions
-        .snapshot()
-        .into_iter()
-        .map(|e| e.server_id)
-        .collect();
-    ids.sort_by_key(|id| id.0);
-    ids.dedup();
-    ids
 }
 
 /// Test doubles, for tests of extension crates.

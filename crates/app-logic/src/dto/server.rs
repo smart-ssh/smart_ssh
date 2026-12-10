@@ -22,6 +22,7 @@ use crate::credential_slots::sudo_password_credential_ref;
 /// als Reservierung kollisionsfrei.
 pub const LOCAL_SERVER_ID: ServerId = ServerId(uuid::Uuid::nil());
 
+/// `true` für die lokale Pseudo-Server-ID [`LOCAL_SERVER_ID`].
 pub fn is_local(id: ServerId) -> bool {
     id == LOCAL_SERVER_ID
 }
@@ -29,7 +30,7 @@ pub fn is_local(id: ServerId) -> bool {
 /// Sicht auf einen [`Server`] für Liste und Bearbeiten-Formular (Spec
 /// 0007 Abschnitt 7 zunächst nur für die Liste eingeführt, Spec 0008
 /// Abschnitt 4 erweitert sie um die für das Formular nötigen Felder,
-/// inkl. `notes` — analog zu [`GroupDto`]s `notes`-Feld: ohne dieses
+/// inkl. `notes` — analog zu `GroupDto`s `notes`-Feld: ohne dieses
 /// Feld bräuchte das Server-Formular einen eigenen Befehl nur für die
 /// Notiz-Vorbefüllung, obwohl `get_server`/`list_servers` ohnehin schon
 /// die volle `Server`-Struktur lesen. **Kein** Secret-Inhalt — nur
@@ -71,9 +72,9 @@ pub struct ServerDto {
     pub has_sudo_password: bool,
     /// Spec 0071, A14/I4: `true`, wenn der Schlüsselbund **nicht sagen
     /// konnte**, ob ein Sudo-Passwort hinterlegt ist (`CredentialError::
-    /// Backend`). Vorher lieferte `.is_ok()` in diesem Fall `false` — die
-    /// Oberfläche behauptete also "kein Sudo-Passwort hinterlegt", obwohl
-    /// sie es schlicht nicht wusste. "Unbekannt" ist nicht "nein".
+    /// Backend`). Ein `.is_ok()` würde hier `false` liefern — die
+    /// Oberfläche behauptete dann "kein Sudo-Passwort hinterlegt", obwohl
+    /// sie es schlicht nicht wüsste. "Unbekannt" ist nicht "nein".
     ///
     /// `has_sudo_password` ist dann ebenfalls `false`; die Oberfläche muss
     /// dieses Feld zuerst prüfen und einen neutralen Zustand anzeigen,
@@ -96,6 +97,8 @@ pub struct ServerDto {
     pub start_directory: Option<String>,
     /// Issue #1194, Spec 0067 A5.
     pub elevation_allowed: bool,
+    /// Issue #1669, Spec 0003: no terminal, no command probes.
+    pub file_transfer_only: bool,
     /// Spec 0103: the server was moved into "Previous data" by a backup
     /// import. Not part of `Server` (no effect on connecting, rules or the
     /// filter engine); the list commands fill it from the marker store.
@@ -103,6 +106,8 @@ pub struct ServerDto {
 }
 
 impl ServerDto {
+    /// Baut das DTO aus dem Server und fragt den Schlüsselbund, ob ein
+    /// Sudo-Passwort hinterlegt ist.
     pub fn from_server(server: &Server, credential_store: &dyn CredentialStore) -> Self {
         // Spec 0071, A14/X4: drei Ausgänge statt zwei. Der Unterschied
         // zwischen "es gibt keinen Eintrag" und "der Schlüsselbund konnte
@@ -137,19 +142,13 @@ impl ServerDto {
             sftp_server_path: server.sftp_server_path.clone(),
             start_directory: server.start_directory.clone(),
             elevation_allowed: server.elevation_allowed,
+            file_transfer_only: server.file_transfer_only,
             is_copy: false,
         }
     }
 }
 
-/// Spec 0076, B-3/C-7: der Vorab-Befund über eine Schlüsseldatei.
-///
-/// **Kein Feld für den Schlüssel.** Der Befund entsteht über
-/// [`ssh_manager_core::ssh::KeyFileReader::inspect`], das per Konstruktion
-/// kein Schlüsselmaterial herausgibt (§4.2) — dieses DTO hat deshalb gar
-/// keine Stelle, an der welches hinausgehen könnte (§5.2). Der Pfad ist
-/// ebenfalls nicht enthalten: Das Frontend hat ihn gerade selbst
-/// geschickt.
+/// A stored host key as shown to the user: algorithm and fingerprint only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -169,6 +168,17 @@ impl From<ssh_manager_core::ssh::StoredHostKeyInfo> for StoredHostKeyDto {
     }
 }
 
+/// Spec 0076, B-3/C-7: der Vorab-Befund über eine Schlüsseldatei.
+///
+/// **Kein Feld für den Schlüssel.** Der Befund entsteht über
+/// [`ssh_manager_core::ssh::KeyFileReader::inspect`], das per Konstruktion
+/// kein Schlüsselmaterial herausgibt (§4.2) — dieses DTO hat deshalb gar
+/// keine Stelle, an der welches hinausgehen könnte (§5.2). Der Pfad ist
+/// ebenfalls nicht enthalten: Das Frontend hat ihn gerade selbst
+/// geschickt.
+///
+/// Befund zu einer Schlüsseldatei für die Oberfläche (Existenz, Rechte,
+/// Gültigkeit, Verschlüsselung).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
@@ -299,7 +309,7 @@ impl From<&AuthMethod> for AuthMethodKind {
 }
 
 /// Vorschau bzw. Ergebnis von `delete_server` (Spec 0046, Fund 1 — analog
-/// zu [`DeleteGroupResult`]). `server` trägt bereits `authKind`/
+/// zu `DeleteGroupResult`). `server` trägt bereits `authKind`/
 /// `hasSudoPassword` (s. [`ServerDto::from_server`]), das Frontend kann
 /// daraus ableiten, welche Keychain-Secrets beim Löschen entfernt würden,
 /// ohne dass diese DTO die Secrets selbst benennen muss.
@@ -429,16 +439,19 @@ pub struct ServerInput {
     pub ai_injection_check_enabled: bool,
     /// Spec 0067, A2: Override für den `sftp-server`-Pfad im erhöhten
     /// Dateibrowser. Leer/fehlend = automatisch (s.
-    /// [`normalize_sftp_server_path`]).
+    /// `crate::server_paths::normalize_sftp_server_path`).
     #[serde(default)]
     pub sftp_server_path: Option<String>,
     /// Spec 0102: optionales Startverzeichnis. Leer/fehlend = nicht gesetzt
-    /// (s. [`normalize_start_directory_input`]).
+    /// (s. `crate::server_paths::normalize_start_directory_input`).
     #[serde(default)]
     pub start_directory: Option<String>,
     /// Issue #1194, Spec 0067 A5. Missing field = allowed.
     #[serde(default = "default_elevation_allowed")]
     pub elevation_allowed: bool,
+    /// Issue #1669, Spec 0003. Missing field = off.
+    #[serde(default)]
+    pub file_transfer_only: bool,
 }
 
 fn default_elevation_allowed() -> bool {
@@ -446,7 +459,7 @@ fn default_elevation_allowed() -> bool {
 }
 
 /// Spec 0008, Abschnitt 4. `#[serde(tag = "kind", rename_all =
-/// "camelCase")]` (wie bei [`ActionUserDecision`]/[`HostKeyUserDecision`])
+/// "camelCase")]` (wie bei `ActionUserDecision`/`HostKeyUserDecision`)
 /// statt Serdes Standard-Außen-Tagging — ergibt z. B. `{"kind":
 /// "privateKey", "keyContent": "...", "passphrase": null}`, die
 /// natürliche Form für das TypeScript-Frontend, dieses Objekt selbst zu
