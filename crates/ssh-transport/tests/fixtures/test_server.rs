@@ -719,9 +719,10 @@ impl Handler for TestHandler {
             });
             return Ok(());
         }
-        // Issue #1721: `open-server-channels <x11|agent|forwarded-tcpip> <n>`
-        // opens `n` channels towards the client, which never asked for them,
-        // and reports how many were refused with
+        // Issue #1721: `open-server-channels <kind> <n>` opens `n` channels
+        // towards the client, which never asked for them. The seven kinds
+        // are listed in `spawn_server_channel_opens`; an unknown kind panics
+        // at once. It reports how many were refused with
         // `AdministrativelyProhibited` as `refused:<count>` on stdout.
         if let Some(rest) = command.strip_prefix("open-server-channels ") {
             session.channel_success(channel)?;
@@ -963,6 +964,21 @@ fn spawn_server_channel_opens(handle: russh::server::Handle, channel: ChannelId,
     let mut parts = rest.split(' ');
     let kind = parts.next().unwrap_or("").to_string();
     let count: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    // Checked before spawning, so a typo fails at once instead of after the
+    // client's timeout.
+    const KINDS: [&str; 7] = [
+        "x11",
+        "agent",
+        "session",
+        "direct-tcpip",
+        "direct-streamlocal",
+        "forwarded-tcpip",
+        "forwarded-streamlocal",
+    ];
+    assert!(
+        KINDS.contains(&kind.as_str()),
+        "unknown server channel kind {kind:?}"
+    );
     tokio::spawn(async move {
         let mut refused = 0usize;
         for _ in 0..count {
