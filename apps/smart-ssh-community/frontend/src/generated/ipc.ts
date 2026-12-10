@@ -230,6 +230,8 @@ export type NoteUpdateExpiredPayload = { actionId: string, };
 
 export type NoteUpdateSuggestedPayload = { sessionId: string, actionId: string, action: AiAction, previousNoteContent: string | null, targetName: string | null, summaryIncomplete: boolean, };
 
+export type OpenProviderConfirmationDto = { key: string, title: string, detail: string | null, options: Array<ProviderConfirmationOptionDto>, };
+
 export type PatternDto = { kind: string, value: string, };
 
 export type PatternSuggestionDto = { kind: SuggestionKind, names: Array<string>, patterns: Array<SuggestionPatternDto>, };

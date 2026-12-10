@@ -394,6 +394,7 @@ impl From<&ssh_manager_core::ai::ProviderActivity> for ProviderActivityDto {
 /// delivery the webview may have missed).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub struct OpenProviderConfirmationDto {
     pub key: String,
     pub title: String,

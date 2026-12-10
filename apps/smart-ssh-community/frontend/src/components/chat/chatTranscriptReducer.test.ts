@@ -282,9 +282,32 @@ describe("chatTranscriptReducer", () => {
   });
 
   it("a settled event only changes the card with its key (race a)", () => {
-    const ask = (id: string, key: string): ChatTranscriptAction => ({ type: "providerConfirmationAsked", id, key, title: "t", detail: null, options: [] });
-    const s = run(base(), ask("a", "1"), ask("b", "2"), { type: "providerConfirmationSettled", key: "1", chosenOptionId: "yes" }, { type: "providerConfirmationSettled", key: "unknown", chosenOptionId: null });
-    expect(s.items.map((i) => [i.id, (i as { status: string }).status])).toEqual([["a", "answered"], ["b", "open"]]);
+    const ask = (key: string): ChatTranscriptAction => ({ type: "providerConfirmationAsked", confirmation: { key, title: "t", detail: null, options: [] } });
+    const s = run(base(), ask("1"), ask("2"), { type: "providerConfirmationSettled", key: "1", chosenOptionId: "yes" }, { type: "providerConfirmationSettled", key: "unknown", chosenOptionId: null });
+    expect(s.items.map((i) => [i.id, (i as { status: string }).status])).toEqual([["provider-confirmation:1", "answered"], ["provider-confirmation:2", "open"]]);
+  });
+
+  it("a settled question does not come back as an open card from a re-sync listing it (issue #1824)", () => {
+    const listed = { key: "7", title: "t", detail: null, options: [] };
+    // Settled event first (no card yet), then a response read before the settle.
+    let s = run(base(), { type: "resyncRequested", token: "t" }, { type: "providerConfirmationSettled", key: "7", chosenOptionId: "yes" });
+    s = run(s, { type: "resynced", token: "t", rebuilt: [], pendingActionId: null, openProviderConfirmations: [listed] });
+    expect(s.items).toEqual([]);
+    // A late ask event of the same key does not reopen it either.
+    s = run(s, { type: "providerConfirmationAsked", confirmation: listed });
+    expect(s.items).toEqual([]);
+  });
+
+  it("a re-sync response older than an applied one is ignored (issue #1824)", () => {
+    const listed = { key: "7", title: "t", detail: null, options: [] };
+    const resp = (token: string, open: typeof listed[]): ChatTranscriptAction => ({ type: "resynced", token, rebuilt: [], pendingActionId: null, openProviderConfirmations: open });
+    // Newer response (b) applies first and lists nothing; the older one (a) lists the card.
+    let s = run(base(), { type: "resyncRequested", token: "a" }, { type: "resyncRequested", token: "b" }, resp("b", []), resp("a", [listed]));
+    expect(s.items).toEqual([]);
+    expect(s.resyncOrder).toEqual({});
+    // In request order both apply.
+    s = run(base(), { type: "resyncRequested", token: "a" }, { type: "resyncRequested", token: "b" }, resp("a", [listed]), resp("b", [listed]));
+    expect(s.items).toMatchObject([{ key: "7", status: "open" }]);
   });
 
   it("a turn start drops a stale wait line", () => {

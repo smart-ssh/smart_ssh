@@ -37,12 +37,11 @@ pub fn emit_chat_provider_activity(
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub(crate) struct ChatProviderConfirmationPayload {
     session_id: SessionId,
-    /// Registry key of this registration (never reused in a session); the
-    /// answer and the settled event refer to it, not to the provider's id.
-    key: String,
-    title: String,
-    detail: Option<String>,
-    options: Vec<crate::dto::ProviderConfirmationOptionDto>,
+    /// The question, with the registry key of its registration (never reused
+    /// in a session); the answer and the settled event refer to that key, not
+    /// to the provider's id. Same shape the chat re-sync lists.
+    #[serde(flatten)]
+    confirmation: crate::dto::OpenProviderConfirmationDto,
 }
 
 /// Issue #1639: an AI provider asks the user a question while its answer
@@ -59,14 +58,10 @@ pub fn emit_chat_provider_confirmation(
         names::CHAT_PROVIDER_CONFIRMATION,
         &ChatProviderConfirmationPayload {
             session_id,
-            key: key.to_string(),
-            title: confirmation.title.clone(),
-            detail: confirmation.detail.clone(),
-            options: confirmation
-                .options
-                .iter()
-                .map(crate::dto::ProviderConfirmationOptionDto::from)
-                .collect(),
+            confirmation: crate::dto::OpenProviderConfirmationDto::new(
+                key.to_string(),
+                confirmation,
+            ),
         },
     );
 }

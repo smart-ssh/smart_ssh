@@ -51,6 +51,14 @@ pub struct ProviderConfirmations {
     inner: Mutex<Inner>,
 }
 
+/// The registry key a caller-supplied string stands for: only the exact string
+/// `register` issued (decimal, no sign, no leading zeros). Anything else that
+/// `u64::from_str` would still accept (`+5`, `05`) names no registration, so
+/// the settled event can only ever echo a key the registry issued.
+fn parse_key(key: &str) -> Option<u64> {
+    key.parse::<u64>().ok().filter(|k| k.to_string() == key)
+}
+
 impl ProviderConfirmations {
     /// `true` while a request with this provider request id is open.
     pub fn is_open(&self, request_id: &str) -> bool {
@@ -103,11 +111,7 @@ impl ProviderConfirmations {
         option_id: &str,
     ) -> ProviderAnswerResult {
         let mut inner = lock_tolerating_poison(&self.inner);
-        let Some(key) = key
-            .parse::<u64>()
-            .ok()
-            .filter(|k| inner.open.contains_key(k))
-        else {
+        let Some(key) = parse_key(key).filter(|k| inner.open.contains_key(k)) else {
             tracing::warn!("answer for an unknown provider confirmation ignored");
             return ProviderAnswerResult::UnknownRequest;
         };
@@ -153,7 +157,7 @@ impl ProviderConfirmations {
     /// lock); `false` if it was not open.
     pub fn cancel(&self, provider: &dyn AiProvider, key: &str) -> bool {
         let mut inner = lock_tolerating_poison(&self.inner);
-        let Some(request) = key.parse::<u64>().ok().and_then(|k| inner.open.remove(&k)) else {
+        let Some(request) = parse_key(key).and_then(|k| inner.open.remove(&k)) else {
             return false;
         };
         provider.resolve_confirmation(&request.request.request_id, ConfirmationOutcome::Cancelled);
@@ -249,6 +253,29 @@ mod tests {
             ProviderAnswerResult::Resolved
         );
         assert_eq!(probe.resolved.lock().unwrap().len(), 2);
+    }
+
+    /// A key that parses to an issued number but is not the issued string
+    /// (`+0`, `00`) does not answer or cancel that registration.
+    #[test]
+    fn only_the_exact_issued_key_is_accepted() {
+        let registry = ProviderConfirmations::default();
+        let probe = LockProbe::new(&registry);
+        let key = registry.register(&request("a")).unwrap();
+        assert_eq!(key, "0");
+        for alias in ["+0", "00", " 0", "0 ", "-0", ""] {
+            assert_eq!(
+                registry.answer(&probe, alias, "yes"),
+                ProviderAnswerResult::UnknownRequest,
+                "{alias:?}"
+            );
+            assert!(!registry.cancel(&probe, alias), "{alias:?}");
+        }
+        assert!(probe.resolved.lock().unwrap().is_empty());
+        assert_eq!(
+            registry.answer(&probe, &key, "yes"),
+            ProviderAnswerResult::Resolved
+        );
     }
 
     /// Provider that records whether the registry lock was held while it was

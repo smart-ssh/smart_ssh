@@ -225,11 +225,7 @@ export function useChatTranscript(
       onSession(onChatProviderConfirmation, (e) => {
         dispatch({
           type: "providerConfirmationAsked",
-          id: freshId(),
-          key: e.key,
-          title: e.title,
-          detail: e.detail,
-          options: e.options,
+          confirmation: { key: e.key, title: e.title, detail: e.detail, options: e.options },
         });
       }),
       onSession(onChatProviderConfirmationSettled, (e) => {

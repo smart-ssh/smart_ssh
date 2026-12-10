@@ -1,6 +1,6 @@
-import type { ActionResultPayload, ActionUserDecision, InjectionCheckState, QuestionOption, WebActivityDto, ProviderActivityDto, ProviderConfirmationOptionDto } from "../../api/types";
+import type { ActionResultPayload, ActionUserDecision, InjectionCheckState, QuestionOption, WebActivityDto, ProviderActivityDto } from "../../api/types";
 import { appendLiveOutput, type LiveOutput } from "../../lib/liveOutput";
-import { mergeResyncedItems, type OpenProviderConfirmation } from "../../lib/chatResync";
+import { mergeResyncedItems, openProviderConfirmationItem, type OpenProviderConfirmation } from "../../lib/chatResync";
 import type { ChatItem } from "./chatItem";
 
 /** Everything the chat event subscription writes. Pure data, no timers. */
@@ -25,6 +25,15 @@ export interface ChatTranscriptState {
   /** Issue #1823: ids of the items shown when each in-flight re-sync request
    * was sent, by request token; a re-sync only judges these items. */
   resyncBaselines: Record<string, ReadonlySet<string>>;
+  /** Re-sync requests in flight: their order number by token, plus the number
+   * of the newest response applied so far; an older response arriving later
+   * describes an older backend state and is dropped. */
+  resyncOrder: Record<string, number>;
+  resyncRequestCount: number;
+  resyncAppliedOrder: number;
+  /** Keys of provider confirmations the backend reported settled, also those
+   * without a card (yet): such a key never becomes an open card again. */
+  settledProviderKeys: ReadonlySet<string>;
 }
 
 /** Empty transcript; `now` seeds the wait and retry clocks. */
@@ -41,6 +50,10 @@ export function initialChatTranscriptState(now: number = Date.now()): ChatTransc
     injectionChecks: {},
     waitingActions: {},
     resyncBaselines: {},
+    resyncOrder: {},
+    resyncRequestCount: 0,
+    resyncAppliedOrder: 0,
+    settledProviderKeys: new Set(),
   };
 }
 
@@ -101,11 +114,7 @@ export type ChatTranscriptAction =
   | { type: "providerActivity"; activity: ProviderActivityDto }
   | {
       type: "providerConfirmationAsked";
-      id: string;
-      key: string;
-      title: string;
-      detail: string | null;
-      options: ProviderConfirmationOptionDto[];
+      confirmation: OpenProviderConfirmation;
     }
   /** `chosenOptionId: null` = cancelled by the backend. */
   | { type: "providerConfirmationSettled"; key: string; chosenOptionId: string | null }
@@ -328,26 +337,25 @@ export function chatTranscriptReducer(
       return { ...state, items: state.items.map((it, i) => (i === at ? item : it)) };
     }
     case "providerConfirmationAsked":
-      // The event of a registration the re-sync already showed is a duplicate.
-      if (state.items.some((it) => it.type === "providerConfirmation" && it.key === action.key)) {
+      // The event of a registration the re-sync already showed is a duplicate,
+      // and one that is already settled must not come back as an open card.
+      if (
+        state.settledProviderKeys.has(action.confirmation.key) ||
+        state.items.some((it) => it.type === "providerConfirmation" && it.key === action.confirmation.key)
+      ) {
         return state;
       }
-      return append(state, {
-        type: "providerConfirmation",
-        id: action.id,
-        key: action.key,
-        title: action.title,
-        detail: action.detail,
-        options: action.options,
-        status: "open",
-        chosenOptionId: null,
-      });
+      return append(state, openProviderConfirmationItem(action.confirmation));
     case "providerConfirmationSettled":
-      return mapProviderConfirmation(state, action.key, (item) => ({
-        ...item,
-        status: action.chosenOptionId === null ? "cancelled" : "answered",
-        chosenOptionId: action.chosenOptionId,
-      }));
+      return mapProviderConfirmation(
+        { ...state, settledProviderKeys: new Set(state.settledProviderKeys).add(action.key) },
+        action.key,
+        (item) => ({
+          ...item,
+          status: action.chosenOptionId === null ? "cancelled" : "answered",
+          chosenOptionId: action.chosenOptionId,
+        }),
+      );
     case "providerConfirmationAnswered":
       return mapProviderConfirmation(state, action.key, (item) =>
         item.status === "open" ? { ...item, status: "answered", chosenOptionId: action.optionId } : item,
@@ -382,6 +390,8 @@ export function chatTranscriptReducer(
     case "resyncRequested":
       return {
         ...state,
+        resyncRequestCount: state.resyncRequestCount + 1,
+        resyncOrder: { ...state.resyncOrder, [action.token]: state.resyncRequestCount + 1 },
         resyncBaselines: {
           ...state.resyncBaselines,
           [action.token]: new Set(state.items.map((it) => it.id)),
@@ -389,13 +399,22 @@ export function chatTranscriptReducer(
       };
     case "resyncFailed": {
       const { [action.token]: _dropped, ...rest } = state.resyncBaselines;
-      return { ...state, resyncBaselines: rest };
+      const { [action.token]: _order, ...restOrder } = state.resyncOrder;
+      return { ...state, resyncBaselines: rest, resyncOrder: restOrder };
     }
     case "resynced": {
       const { [action.token]: baseline, ...rest } = state.resyncBaselines;
+      const { [action.token]: order, ...restOrder } = state.resyncOrder;
+      // A response older than one already applied is stale (responses can
+      // overtake each other): applying it would bring back settled cards.
+      if (order !== undefined && order < state.resyncAppliedOrder) {
+        return { ...state, resyncBaselines: rest, resyncOrder: restOrder };
+      }
       return {
         ...state,
         resyncBaselines: rest,
+        resyncOrder: restOrder,
+        resyncAppliedOrder: order ?? state.resyncAppliedOrder,
         items: mergeResyncedItems(
           state.items,
           action.rebuilt,
@@ -403,6 +422,7 @@ export function chatTranscriptReducer(
           action.openProviderConfirmations,
           // Unknown token (never requested): nothing is judged, all cards are carried.
           baseline ?? new Set<string>(),
+          state.settledProviderKeys,
         ),
       };
     }
