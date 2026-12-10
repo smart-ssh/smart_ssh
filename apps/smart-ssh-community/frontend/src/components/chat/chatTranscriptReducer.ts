@@ -34,7 +34,7 @@ export interface ChatTranscriptState {
    * arriving after a newer one was applied describes an older backend state
    * and is dropped. */
   resyncRequests: Record<string, ResyncRequest>;
-  /** Number of re-sync requests sent so far; the next request's `order`. */
+  /** Number of re-sync requests sent so far, i.e. the newest request's `order` (0: none yet). */
   resyncRequestCount: number;
   /** `order` of the newest request whose response was applied (0: none yet). */
   resyncAppliedOrder: number;
