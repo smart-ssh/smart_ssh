@@ -1042,6 +1042,26 @@ mod windows {
     }
 
     #[test]
+    fn test_link_target_with_trailing_dot_or_space_is_refused() {
+        // Win32 normalisation would open `target` for `target.`, while the app
+        // would later use the verbatim path.
+        for suffix in [".", " "] {
+            let tmp = tempfile::tempdir().unwrap();
+            let target = tmp.path().join("target");
+            std::fs::create_dir_all(target.join("data")).unwrap();
+            let verbatim = format!(r"\\?\{}{suffix}", target.display());
+            let link = tmp.path().join("link");
+            if let Err(e) = std::os::windows::fs::symlink_dir(&verbatim, &link) {
+                // A runner without the symlink privilege cannot build the case.
+                eprintln!("skipped, cannot create the symlink: {e}");
+                return;
+            }
+            let err = check_data_dir(&link.join("data")).unwrap_err();
+            assert!(err.contains("ends in a space or a dot"), "{err}");
+        }
+    }
+
+    #[test]
     fn test_unopenable_data_dir_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let err = check_data_dir(&tmp.path().join("missing")).unwrap_err();

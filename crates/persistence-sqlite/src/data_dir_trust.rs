@@ -357,6 +357,7 @@ pub(crate) fn check_ancestors(path: &Path, what: &str) -> Result<std::path::Path
 fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<FollowedLink>)> {
     use std::collections::VecDeque;
     use std::ffi::OsString;
+    use std::os::windows::ffi::OsStrExt;
     use std::os::windows::fs::MetadataExt;
     use std::path::{Component, PathBuf};
     const MAX_LINKS: usize = 40;
@@ -390,6 +391,19 @@ fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<FollowedLi
                 resolved.pop();
             }
             Step::Name(name) => {
+                // Win32 path normalisation drops a trailing space or dot, so
+                // `evil.` would be opened as `evil` here but used verbatim
+                // later; refuse such a name (also in a link target).
+                if name
+                    .encode_wide()
+                    .last()
+                    .is_some_and(|c| c == u16::from(b' ') || c == u16::from(b'.'))
+                {
+                    return Err(std::io::Error::other(format!(
+                        "the path component {} ends in a space or a dot",
+                        name.to_string_lossy()
+                    )));
+                }
                 let next = resolved.join(name);
                 let meta = std::fs::symlink_metadata(&next)?;
                 if meta.file_attributes() & windows_dacl::FILE_ATTRIBUTE_REPARSE_POINT != 0 {
@@ -623,8 +637,9 @@ fn create_missing_dirs_owner_only(path: &Path) -> Result<(), String> {
 /// with a narrow DACL that names no broad group. The pointer file and the
 /// data directory are read from the opened handle (no path race for the
 /// check itself; the app later uses the directory by path). Ancestors and
-/// links are opened without following reparse points (a reparse point found
-/// there after the walk is refused), and a link is judged by its owner only.
+/// the data directory are opened without following reparse points, and one
+/// found there after the walk is refused; links are opened as themselves and
+/// judged by their owner only.
 /// The accepted owners and the ignored deny ACEs are explained in ADR 0169,
 /// the parent-chain walk in ADR 0170.
 #[cfg(windows)]
