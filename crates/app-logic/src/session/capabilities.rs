@@ -63,6 +63,10 @@ pub struct CapabilityState {
     loss_watch: StdMutex<Option<ConnectionLossWatch>>,
     /// Set by terminal input; read by the terminal actor of the next shell.
     pub(super) shell_input_seen: AtomicBool,
+    /// The current `shell == Unavailable` came only from the "ends at once"
+    /// heuristic of the terminal actor, which a connection loss that was
+    /// reported late can fake. Cleared by any other verdict.
+    shell_verdict_from_early_end: AtomicBool,
 }
 
 impl CapabilityState {
@@ -71,6 +75,7 @@ impl CapabilityState {
             tx: watch::channel(initial).0,
             loss_watch: StdMutex::new(None),
             shell_input_seen: AtomicBool::new(false),
+            shell_verdict_from_early_end: AtomicBool::new(false),
         }
     }
 
@@ -207,6 +212,44 @@ impl super::Session {
                 });
             }
         }
+    }
+
+    /// Issue #1834: records the shell verdict of a refused shell/PTY request
+    /// (or an opened shell). Such a verdict survives a reconnect.
+    pub(crate) fn record_shell_verdict(&self, shell: ShellCapability) -> bool {
+        self.capabilities
+            .shell_verdict_from_early_end
+            .store(false, Ordering::SeqCst);
+        self.update_capabilities(|c| c.shell = shell)
+    }
+
+    /// Issue #1834: records `shell = Unavailable` because the shell ended at
+    /// once; [`Self::forget_early_end_shell_verdict`] takes it back.
+    pub(crate) fn record_shell_unavailable_from_early_end(&self) -> bool {
+        // Flag first: a reconnect in between must not keep the verdict.
+        self.capabilities
+            .shell_verdict_from_early_end
+            .store(true, Ordering::SeqCst);
+        self.update_capabilities(|c| c.shell = ShellCapability::Unavailable)
+    }
+
+    /// Issue #1834: a reconnect replaces the connection the early end was
+    /// seen on, so a verdict that only the early-end heuristic set goes back
+    /// to unknown (the next terminal tries again). Verdicts of the connect
+    /// check or of a refused request stay.
+    pub(super) fn forget_early_end_shell_verdict(&self) -> bool {
+        if !self
+            .capabilities
+            .shell_verdict_from_early_end
+            .swap(false, Ordering::SeqCst)
+        {
+            return false;
+        }
+        self.update_capabilities(|c| {
+            if c.shell == ShellCapability::Unavailable {
+                c.shell = ShellCapability::Unknown;
+            }
+        })
     }
 
     /// Issue #1666: what the server of this session offers.

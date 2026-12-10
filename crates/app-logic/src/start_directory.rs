@@ -168,12 +168,12 @@ pub async fn open_shell_in_start_directory(
     };
     let mut shell = match opened {
         Ok(shell) => {
-            session.update_capabilities(|c| c.shell = ShellCapability::Available);
+            session.record_shell_verdict(ShellCapability::Available);
             shell
         }
         Err(err) => {
             if matches!(err, SshError::ShellUnavailable(_)) {
-                session.update_capabilities(|c| c.shell = ShellCapability::Unavailable);
+                session.record_shell_verdict(ShellCapability::Unavailable);
             }
             return Err(err);
         }
