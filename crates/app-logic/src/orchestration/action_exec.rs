@@ -114,6 +114,8 @@ mod tests_check_unavailable;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_files_and_ledger;
+#[cfg(test)]
+mod tests_sudo_backup;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 // Test code exception to the `deny` (see `orchestration.rs`, module head).

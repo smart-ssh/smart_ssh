@@ -314,6 +314,13 @@ impl SftpReadHandle for RusshReadHandle {
     }
 }
 
+/// Regular file by the full `S_IFMT` field. `russh-sftp`'s `is_regular()` only
+/// tests whether the `S_IFREG` bit is set, which sockets (`S_IFSOCK`) and
+/// symlinks (`S_IFLNK`) also contain.
+fn is_regular_mode(mode: u32) -> bool {
+    mode & 0o170000 == 0o100000
+}
+
 /// `permissions` liefert `russh-sftp` als rohen `st_mode`-Wert inkl.
 /// Dateityp-Bits — `RemoteEntry::permissions` soll nur die reinen
 /// Rechte-Bits tragen (s. dortiger Doc-Kommentar), daher hier maskiert.
@@ -330,6 +337,7 @@ fn remote_entry(name: String, path: String, metadata: &FileAttributes) -> Remote
         owner: metadata.user.clone(),
         group: metadata.group.clone(),
         is_symlink: metadata.is_symlink(),
+        is_regular_file: metadata.permissions.map(is_regular_mode),
     }
 }
 
@@ -1110,5 +1118,44 @@ mod create_exclusive_cleanup_tests {
         let (result, removes) = run(false, true).await;
         assert!(result.is_err());
         assert!(removes.is_empty(), "{removes:?}");
+    }
+}
+
+#[cfg(test)]
+mod regular_mode_tests {
+    use super::*;
+
+    /// Issue #1787: only `S_IFREG` is a regular file; a symlink, directory,
+    /// socket, FIFO, block device and character device are not.
+    #[test]
+    fn test_is_regular_mode_checks_the_whole_type_field() {
+        assert!(is_regular_mode(0o100644));
+        assert!(!is_regular_mode(0o120777), "symlink");
+        assert!(!is_regular_mode(0o040755), "directory");
+        assert!(!is_regular_mode(0o140755), "socket");
+        assert!(!is_regular_mode(0o010644), "fifo");
+        assert!(!is_regular_mode(0o060644), "block device");
+        assert!(!is_regular_mode(0o020644), "char device");
+        assert!(!is_regular_mode(0o000644), "no type bits");
+    }
+
+    /// Issue #1787: without permissions the type stays unknown.
+    #[test]
+    fn test_remote_entry_without_permissions_has_no_file_type() {
+        let mut attrs = FileAttributes::default();
+        assert_eq!(
+            remote_entry("f".into(), "/f".into(), &attrs).is_regular_file,
+            None
+        );
+        attrs.permissions = Some(0o140644);
+        assert_eq!(
+            remote_entry("f".into(), "/f".into(), &attrs).is_regular_file,
+            Some(false)
+        );
+        attrs.permissions = Some(0o100644);
+        assert_eq!(
+            remote_entry("f".into(), "/f".into(), &attrs).is_regular_file,
+            Some(true)
+        );
     }
 }
