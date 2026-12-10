@@ -12,7 +12,6 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use serde_json::Value;
-use tauri_plugin_store::StoreExt;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -22,11 +21,14 @@ use super::ElevatedSftpSlot;
 use crate::file_ops::{FileOps, StopReason};
 use app_logic::state::SessionId;
 
-/// Key in `settings.json`. A security setting: written only by
-/// [`set_elevated_idle_timeout`], listed in `ui_preferences::SECURITY_KEYS`.
+/// Key in the security settings (database, Spec 0101 A12.1). Written only by
+/// [`set_elevated_idle_timeout`].
 pub(crate) const IDLE_TIMEOUT_KEY: &str = "elevatedIdleTimeoutMinutes";
 /// Default (and fallback for a missing or invalid stored value).
 pub(crate) const DEFAULT_IDLE_MINUTES: u32 = 15;
+/// The shortest allowed timeout: what applies when the stored value cannot be
+/// read, so a read error never keeps elevated rights longer than any setting.
+pub(crate) const SHORTEST_IDLE_MINUTES: u32 = 5;
 /// The stored value for "never".
 pub(crate) const NEVER: u32 = 0;
 const ALLOWED_MINUTES: [u32; 5] = [5, 15, 30, 60, NEVER];
@@ -193,11 +195,15 @@ impl IdleTimer {
     }
 }
 
-/// Reads the stored idle timeout (minutes, `0` = never).
+/// Reads the stored idle timeout (minutes, `0` = never). A read error gives
+/// [`SHORTEST_IDLE_MINUTES`], never a longer value than the user may have set.
 pub(crate) fn read_stored<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u32 {
-    match app.store(crate::settings_store::settings_store_file()) {
-        Ok(store) => from_stored(store.get(IDLE_TIMEOUT_KEY)),
-        Err(_) => DEFAULT_IDLE_MINUTES,
+    match crate::security_settings::get(app, IDLE_TIMEOUT_KEY) {
+        Ok(value) => from_stored(value),
+        Err(err) => {
+            tracing::warn!(error = %err.message, "elevated idle timeout unreadable; using the shortest timeout");
+            SHORTEST_IDLE_MINUTES
+        }
     }
 }
 
@@ -207,15 +213,15 @@ pub fn get_elevated_idle_timeout(app: tauri::AppHandle) -> u32 {
 }
 
 #[tauri::command]
-pub fn set_elevated_idle_timeout(
+pub async fn set_elevated_idle_timeout(
     app: tauri::AppHandle,
     registry: tauri::State<'_, super::ElevatedSftpRegistry>,
     minutes: u32,
 ) -> app_logic::error::CommandResult<()> {
-    write_timeout(&app, &registry, minutes)
+    write_timeout(&app, &registry, minutes).await
 }
 
-pub(crate) fn write_timeout<R: tauri::Runtime>(
+pub(crate) async fn write_timeout<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     registry: &super::ElevatedSftpRegistry,
     minutes: u32,
@@ -226,14 +232,14 @@ pub(crate) fn write_timeout<R: tauri::Runtime>(
             app_logic::error::UI_PREFERENCE_REJECTED,
         ));
     }
-    crate::settings_store::update(app, |changes| {
-        changes.set(IDLE_TIMEOUT_KEY, serde_json::json!(minutes))
-    })?;
+    crate::security_settings::set_all(app, &[(IDLE_TIMEOUT_KEY, serde_json::json!(minutes))])
+        .await?;
     registry.idle().set_minutes(minutes);
     Ok(())
 }
 
-/// Applies the stored value once the store plugin exists (after unlocking).
+/// Applies the stored value once the database is open and the settings move
+/// is done (after unlocking).
 pub(crate) fn reload_stored<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     use tauri::Manager;
     let registry = app.state::<super::ElevatedSftpRegistry>();
@@ -245,10 +251,9 @@ pub(crate) fn reload_stored<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 pub(crate) fn install<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     use tauri::Manager;
     let registry = app.state::<super::ElevatedSftpRegistry>();
-    // With a master password the store plugin exists only after unlocking
+    // With a master password the database exists only after unlocking
     // (Spec 0101, A16); `reload_stored` applies the value then.
-    let pending = app.try_state::<crate::extension_plugins::UnlockedPluginsPendingSlot>();
-    if !pending.is_some_and(|slot| slot.0) {
+    if app.try_state::<app_logic::state::AppState>().is_some() {
         registry.idle().set_minutes(read_stored(app));
     }
     let scopes = app.clone();

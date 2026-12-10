@@ -409,13 +409,13 @@ fn test_the_plugins_are_deferred_exactly_when_the_app_starts_locked() {
 /// nicht. Das hängt an zwei Stellen, und beide sind eine Bedingung auf einen
 /// verwalteten `AppState` — die zweite ist die, auf die es ankommt:
 /// [`crate::mcp_settings::autostart_if_enabled`] kehrt ohne ihn zurück,
-/// **bevor** `start_server_if_not_running` erreichbar ist. Auch ein
+/// **bevor** `apply_stored_settings` (das den Server startet) erreichbar ist. Auch ein
 /// verlorener Wächter an der Aufrufstelle in `run()` könnte den Server damit
 /// nicht starten.
 ///
 /// **Warum dieser Test die Quelle liest, statt die Funktion zu rufen:** Der
 /// ganze Startpfad ist auf `tauri::Wry` festgelegt (`autostart_if_enabled`
-/// → `start_server_if_not_running` → `AppMcpBackend`, das die Kommandos
+/// → `apply_stored_settings` → `start_server_if_not_running` → `AppMcpBackend`, das die Kommandos
 /// aufruft). Mit Tauris Test-Laufzeit ist er nicht aufrufbar, und ein echter
 /// `Wry`-Start braucht ein Fenstersystem. Die Alternativen wären gewesen,
 /// die Kette für den Test über `R` zu abstrahieren (ein Umbau des
@@ -455,7 +455,7 @@ fn test_t18_the_mcp_autostart_gives_up_before_it_can_start_a_server() {
          ohne diese Prüfung könnte der MCP-Server vor der Entsperrung starten",
     );
     let starts_the_server = body
-        .find("start_server_if_not_running")
+        .find("apply_stored_settings(")
         .expect("der Server wird hier nicht mehr gestartet — s. Doc-Kommentar");
 
     assert!(

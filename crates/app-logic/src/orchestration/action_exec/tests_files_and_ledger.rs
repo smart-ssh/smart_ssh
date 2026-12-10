@@ -768,8 +768,8 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     // Test nicht vorhersagen kann — daher Präfix-Matching statt eines
     // exakten Kommandos (s. `with_prefix_response`).
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S cp -p '/etc/nginx/nginx.conf' ", output(""))
-        .with_prefix_response("sudo -S ln -nT ", output(""))
+        .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
+        .with_prefix_response("sudo -S ln -n ", output(""))
         .with_prefix_response("sudo -S rm -f ", output(""))
         .with_prefix_response("sudo -S install -m 644 ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
@@ -787,7 +787,8 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     let mock_sftp = MockSftpSession::new()
         .with_file("/etc/nginx/nginx.conf", b"alte config".to_vec())
-        .with_permission_denied("/etc/nginx/nginx.conf");
+        .with_permission_denied("/etc/nginx/nginx.conf")
+        .with_lstat_prefix("/etc/nginx/nginx.conf.smartssh-backup-", false, false);
     session
         .set_sftp_for_tests(Box::new(mock_sftp.clone()))
         .await;
@@ -818,7 +819,7 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     assert!(
         calls
             .iter()
-            .any(|(cmd, _)| cmd.starts_with("sudo -S cp -p")),
+            .any(|(cmd, _)| cmd.starts_with("sudo -S sh -c 'ulimit -f ")),
         "Backup muss über sudo -S cp -p laufen, tatsächliche Aufrufe: {calls:?}"
     );
     assert!(
@@ -848,9 +849,9 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
 async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     let path = "/etc/nginx/nginx.conf";
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S cp -p ", output(""))
+        .with_prefix_response("sudo -S sh -c 'ulimit -f ", output(""))
         .with_prefix_response(
-            "sudo -S ln -nT ",
+            "sudo -S ln -n ",
             CommandOutput {
                 stdout: Vec::new(),
                 stderr: b"ln: failed to create hard link: File exists".to_vec(),
@@ -874,7 +875,8 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     let mock_sftp = MockSftpSession::new()
         .with_file(path, b"alte config".to_vec())
-        .with_permission_denied(path);
+        .with_permission_denied(path)
+        .with_lstat_prefix(format!("{path}.smartssh-backup-"), false, false);
     session.set_sftp_for_tests(Box::new(mock_sftp)).await;
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
@@ -897,11 +899,11 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
         .collect();
     let cp = calls
         .iter()
-        .find(|c| c.starts_with("sudo -S cp -p "))
+        .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap();
     let ln = calls
         .iter()
-        .find(|c| c.starts_with("sudo -S ln -nT "))
+        .find(|c| c.starts_with("sudo -S ln -n "))
         .unwrap();
     let tmp = cp.rsplit(' ').next().unwrap();
     assert!(
@@ -927,7 +929,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
     let path = "/etc/nginx/nginx.conf";
     let transport = MockSshTransport::default()
         .with_prefix_response(
-            "sudo -S cp -p ",
+            "sudo -S sh -c 'ulimit -f ",
             CommandOutput {
                 stdout: Vec::new(),
                 stderr: b"cp: cannot create regular file: Permission denied".to_vec(),
@@ -935,7 +937,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
                 truncated: false,
             },
         )
-        .with_prefix_response("sudo -S ln -nT ", output(""))
+        .with_prefix_response("sudo -S ln -n ", output(""))
         .with_prefix_response("sudo -S rm -f ", output(""))
         .with_prefix_response("sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
@@ -975,7 +977,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
         .collect();
     let cp = calls
         .iter()
-        .find(|c| c.starts_with("sudo -S cp -p "))
+        .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap();
     let tmp = cp.rsplit(' ').next().unwrap();
     assert!(

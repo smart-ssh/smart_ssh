@@ -424,11 +424,7 @@ async fn copy_chunks(
             // One probe byte: anything more means the file is not the size
             // `stat` reported.
             if !sftp.read_range(path, offset, 1).await?.is_empty() {
-                return Err(SshError::SftpBackupSizeMismatch(format!(
-                    "'{path}' is larger than its reported size (a special file such as one \
-                     under /proc, or a file that is still growing); backup aborted, \
-                     the file was not changed"
-                )));
+                return Err(backup_size_mismatch(path));
             }
             break;
         }
@@ -544,19 +540,32 @@ async fn write_via_sftp_with_backup(
 /// Exit-Code als Kommando-Ergebnis zurückgibt) braucht dieser interne
 /// Aufbauschritt ein hartes Erfolg/Fehlschlag-Signal.
 async fn execute_privileged(
+    approval: &ApprovedFileWrite,
+    session: &Session,
+    command: &str,
+    password: &secrecy::SecretString,
+) -> Result<(), SshError> {
+    let output = run_privileged(approval, session, command, password).await?;
+    privileged_exit_result(&output)
+}
+
+/// Runs `command` like [`execute_privileged`] but returns the raw output, for
+/// callers that must tell failure causes apart.
+async fn run_privileged(
     // Proof that a confirmed `WriteRemoteFile` action leads here.
     _approval: &ApprovedFileWrite,
     session: &Session,
     command: &str,
     password: &secrecy::SecretString,
-) -> Result<(), SshError> {
+) -> Result<CommandOutput, SshError> {
     use secrecy::ExposeSecret;
     let mut stdin = password.expose_secret().as_bytes().to_vec();
     stdin.push(b'\n');
-    let output = {
-        let mut transport = session.transport.lock().await;
-        transport.execute_with_stdin(command, &stdin).await?
-    };
+    let mut transport = session.transport.lock().await;
+    transport.execute_with_stdin(command, &stdin).await
+}
+
+fn privileged_exit_result(output: &CommandOutput) -> Result<(), SshError> {
     if output.exit_code == Some(0) {
         Ok(())
     } else {
@@ -568,45 +577,17 @@ async fn execute_privileged(
     }
 }
 
-/// Copies `path` to `backup` as root without ever overwriting or writing
-/// through whatever already sits at the backup name: `cp -p` to a random
-/// sibling name, then a hard link (`ln -nT`, no `-f`) from the sibling to
-/// `backup`, then `rm -f` of the sibling. `ln` without `-f` fails on an
-/// existing file or symlink, `-n` keeps it from descending into a symlink to a
-/// directory, and `-T` treats an existing real directory as the target itself
-/// (so the link fails instead of being created inside it). The sibling is
-/// removed whether or not the copy or the link succeeded; the first error wins.
-/// Needs a server whose `ln` supports `-T` and a file system that allows hard
-/// links; otherwise the backup, and with it the write, fails.
-async fn copy_to_backup_via_sudo(
-    approval: &ApprovedFileWrite,
-    session: &Session,
-    path: &str,
-    backup: &str,
-    password: &secrecy::SecretString,
-) -> Result<(), SshError> {
-    let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
-    let cp_cmd = format!(
-        "sudo -S cp -p {} {}",
-        shell_single_quote(path),
-        shell_single_quote(&tmp)
-    );
-    let copied = execute_privileged(approval, session, &cp_cmd, password).await;
-    let linked = if copied.is_ok() {
-        let ln_cmd = format!(
-            "sudo -S ln -nT {} {}",
-            shell_single_quote(&tmp),
-            shell_single_quote(backup)
-        );
-        execute_privileged(approval, session, &ln_cmd, password).await
-    } else {
-        copied
-    };
-    let rm_cmd = format!("sudo -S rm -f {}", shell_single_quote(&tmp));
-    let removed = execute_privileged(approval, session, &rm_cmd, password).await;
-    linked?;
-    removed
+/// The error for a file that turned out larger than its reported size.
+fn backup_size_mismatch(path: &str) -> SshError {
+    SshError::SftpBackupSizeMismatch(format!(
+        "'{path}' is larger than its reported size (a special file such as one \
+         under /proc, or a file that is still growing); backup aborted, \
+         the file was not changed"
+    ))
 }
+
+mod sudo_backup;
+use sudo_backup::copy_to_backup_via_sudo;
 
 /// Spec 0020, Abschnitt 4.3: Sudo-Rechte-Fallback, nachdem der reguläre
 /// SFTP-Schreibversuch mit `SftpPermissionDenied` gescheitert ist. Das
@@ -615,6 +596,11 @@ async fn copy_to_backup_via_sudo(
 /// SFTP-Lesevesuch würde mit derselben Rechte-Einschränkung scheitern wie
 /// der ursprüngliche Schreibversuch, SFTP kennt zudem kein eigenes
 /// "Kopieren".
+///
+/// Before the backup, the fallback reads the old file over SFTP (if readable),
+/// bounded to its `stat` size, to compute the "before" hash; if it yields more
+/// bytes, the whole write aborts with `SftpBackupSizeMismatch` before any
+/// `sudo` command runs, and the file stays unchanged.
 #[allow(clippy::too_many_arguments)]
 async fn write_via_sudo_fallback(
     approval: &ApprovedFileWrite,
@@ -634,7 +620,8 @@ async fn write_via_sudo_fallback(
 
     // "Before" hash: only when the old content is readable over SFTP (e.g. a
     // 0644 root file); `None` when the read is denied or fails. A file larger
-    // than its `stat` size aborts before `cp`, so no unbounded copy is made.
+    // than its `stat` size aborts before `cp`; the copy itself is bounded by
+    // `old_size` as well, for files that are unreadable here or grow later.
     let mut sha256_before = None;
     if existed {
         let mut guard = session.lock_sftp().await;
@@ -643,18 +630,14 @@ async fn write_via_sudo_fallback(
                 OldContentHash::Hash(hash) => sha256_before = Some(hash),
                 OldContentHash::Unreadable => {}
                 OldContentHash::Exceeded => {
-                    return Err(SshError::SftpBackupSizeMismatch(format!(
-                        "'{path}' is larger than its reported size (a special file such as \
-                         one under /proc, or a file that is still growing); backup aborted, \
-                         the file was not changed"
-                    )));
+                    return Err(backup_size_mismatch(path));
                 }
             }
         }
     }
 
     if let Some(backup) = &backup_path {
-        copy_to_backup_via_sudo(approval, session, path, backup, password).await?;
+        copy_to_backup_via_sudo(approval, session, path, backup, old_size, password).await?;
     }
 
     // `install -m` statt `mv`, um Rechte/Eigentümer des Ziels in einem

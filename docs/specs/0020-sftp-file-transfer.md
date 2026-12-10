@@ -157,11 +157,20 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Modus, eine neue bekommt 0644.
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
    (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre. Auch
-   hier gilt, dass ein schon vorhandener Name oder Symlink am Backup-Pfad
-   nie überschrieben oder durchschrieben wird: Die Kopie entsteht zuerst
-   unter einem zufälligen Namen und wird dann ohne Überschreiben auf den
-   Backup-Namen gelinkt (auch ein dort vorhandenes Verzeichnis wird nicht als
-   Backup akzeptiert); scheitert das, scheitert der Schreibvorgang.
+   hier wird ein schon vorhandener Name oder Symlink am Backup-Pfad nie
+   überschrieben oder durchgeschrieben: Die Kopie entsteht zuerst unter einem
+   zufälligen Namen und wird dann ohne Überschreiben auf den Backup-Namen
+   gelinkt. Die App prüft über SFTP vor dem Linken, dass der Backup-Name
+   noch frei ist, und danach, dass er eine reguläre Datei ist, die mit der
+   Zwischenkopie in Größe, Rechten, Eigentümer, Gruppe und Änderungszeit
+   übereinstimmt; fehlt dem Eintrag der Dateityp, der Eigentümer, die Gruppe
+   oder die Änderungszeit (bei Backup-Name oder Zwischenkopie), gilt die
+   Prüfung als fehlgeschlagen. Da `ln` ohne `-T` läuft, kann es den Link als Eintrag in einem
+   Verzeichnis am Backup-Namen anlegen, wenn dieses Verzeichnis nach der
+   Freiheitsprüfung erscheint oder die Prüfung es nicht sehen kann. Die
+   Prüfung erkennt das (kein Backup wird akzeptiert), die Aktion scheitert vor
+   dem Schreiben mit einer Meldung, die den Grund nennt; die Zwischenkopie
+   und ein solcher Link werden nach Möglichkeit entfernt. Scheitert das Backup, scheitert der Schreibvorgang.
    Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
    Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
    Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert; die
@@ -169,7 +178,13 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    größer als ihre gemeldete Größe, Datei nicht geändert). Lässt
    sich die Datei ohne Sudo gar nicht lesen, läuft die Sudo-Kopie weiter; der
    SHA-256-Wert „vorher“ fehlt dann.
-   Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert.
+   Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert, ist
+   aber selbst größenbegrenzt: `cp -p` läuft unter einem Dateigrößen-Limit (`ulimit -f`) von der gemeldeten Größe der Datei
+   plus einem Byte, aufgerundet auf ganze Blöcke. Wächst die Datei über das
+   Limit (auch eine ohne Sudo nicht lesbare Datei), bricht die Kopie ab, die Teilkopie wird mit Sudo entfernt, die
+   Zieldatei wird nicht geschrieben, und die Aktion endet mit demselben
+   sichtbaren Fehler wie oben (Datei größer als ihre gemeldete Größe, Backup
+   abgebrochen) und einem Eintrag „Datei-Schreiben fehlgeschlagen“ im Protokoll (Spec 0057).
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.

@@ -202,15 +202,22 @@ pub enum ConnectFailureKind {
     /// falsche Tatsachenbehauptung an der Stelle, an der der Nutzer
     /// entscheiden muss, ob er die weggeschobenen Dateien noch braucht.
     MasterPasswordSetupFailedAfterRename,
-    /// Spec 0059 (ohne eigene Nummer) / Spec 0101 Etappe 3: Der
-    /// Host-Key-Speicher neben der Datenbank ließ sich nicht laden.
+    /// Spec 0059 (ohne eigene Nummer) / Spec 0101 Etappe 3, A12.1: Die alte
+    /// `host_keys.json` neben der Datenbank ließ sich für den einmaligen
+    /// Umzug in die Datenbank nicht lesen; nach dem Umzug wird sie nie mehr
+    /// gelesen.
     ///
     /// Eigener Fall, weil der Startablauf seit Etappe 3 auch aus einem
     /// Kommando heraus laufen kann (§2 Frage 3): Dort gibt es kein
     /// `process::exit` mit nativem Dialog mehr, der Fall muss also als
     /// Fehlerart durch die Rückgabe wandern. Der Text kommt weiter aus
-    /// `app_logic::startup_error_messages::host_key_store_failure_text`.
-    HostKeyStoreFailed,
+    /// `app_logic::startup_error_messages::legacy_host_key_file_failure_text`.
+    LegacyHostKeyFileUnreadable,
+    /// Issue #1719 (Spec 0101, A12.1): the trusted host keys live in the
+    /// encrypted database and reading or writing them there failed. There is
+    /// no file to check or delete, so this has its own text
+    /// (`app_logic::startup_error_messages::host_key_database_failure_text`).
+    HostKeyDatabaseFailed,
     /// Issue #19: Ein anderer Prozess hält die Sperre auf das
     /// Datenverzeichnis ([`crate::DataDirLock`]) — Smart SSH läuft bereits
     /// mit diesem Datenverzeichnis. Die Datenbank wurde nicht angefasst.
