@@ -80,6 +80,7 @@ pub async fn ensure_sftp_open(session: &Session) -> Result<(), SshError> {
         let sftp = match crate::sftp_open::open_sftp(
             &mut *transport,
             crate::sftp_open::Fallback::SubsystemOnly,
+            crate::check_deadline::CheckDeadline::start(),
         )
         .await
         {

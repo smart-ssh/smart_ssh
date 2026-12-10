@@ -7,25 +7,25 @@
 //! (invariant 13). The general exec wrapper [`probe`] is private on purpose:
 //! other modules get fixed-purpose probes only.
 
-use std::time::Duration;
+use crate::check_deadline::CheckDeadline;
 
 use ssh_manager_core::ssh::elevated::{parse_sftp_server_probe, sftp_server_probe_command};
 use ssh_manager_core::ssh::{CommandOutput, PtySize, SshError, SshTransport};
 
-/// Time limit of each probe; a server that never answers must not hang the
-/// connect.
-pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
-
 enum Probe {
     Ran(CommandOutput),
-    /// The server refused the exec request, or did not answer in time.
+    /// The server refused the exec request, or did not answer in time; also
+    /// when the deadline had no time left (no request is sent then).
     NoExec,
     /// Another failure: says nothing about whether exec works.
     Failed(SshError),
 }
 
-async fn probe(transport: &mut dyn SshTransport, command: &str) -> Probe {
-    match tokio::time::timeout(PROBE_TIMEOUT, transport.execute(command)).await {
+async fn probe(transport: &mut dyn SshTransport, command: &str, deadline: CheckDeadline) -> Probe {
+    let Some(limit) = deadline.limit() else {
+        return Probe::NoExec;
+    };
+    match tokio::time::timeout(limit, transport.execute(command)).await {
         Ok(Ok(output)) => Probe::Ran(output),
         Ok(Err(SshError::ExecUnavailable(_))) | Err(_) => Probe::NoExec,
         Ok(Err(err)) => Probe::Failed(err),
@@ -35,8 +35,11 @@ async fn probe(transport: &mut dyn SshTransport, command: &str) -> Probe {
 /// The path of the server's `sftp-server` binary (`sshd_config`, then the
 /// usual places), validated before it becomes part of a command line.
 /// `None` if the probe finds none or does not run.
-pub(crate) async fn sftp_server_path(transport: &mut dyn SshTransport) -> Option<String> {
-    match probe(transport, &sftp_server_probe_command()).await {
+pub(crate) async fn sftp_server_path(
+    transport: &mut dyn SshTransport,
+    deadline: CheckDeadline,
+) -> Option<String> {
+    match probe(transport, &sftp_server_probe_command(), deadline).await {
         Probe::Ran(output) => parse_sftp_server_probe(&output),
         Probe::NoExec | Probe::Failed(_) => None,
     }
@@ -68,17 +71,19 @@ impl ExecProbes {
 /// `ForceCommand` that swallows the command); a probe that exits non-zero
 /// keeps it `true`, whatever it printed (a restricted shell, or a server
 /// without `uname` such as the Windows local terminal). After a refusal or
-/// timeout the second probe is not tried.
+/// timeout the second probe is not tried; a probe the `deadline` leaves no
+/// time for counts as a timeout.
 pub(crate) async fn run_exec_probes(
     transport: &mut dyn SshTransport,
     is_local: bool,
+    deadline: CheckDeadline,
 ) -> ExecProbes {
     let mut result = ExecProbes {
         exec: true,
         sanitized_os: None,
         is_root: None,
     };
-    match probe(transport, "uname -a").await {
+    match probe(transport, "uname -a", deadline).await {
         Probe::Ran(output) if output.stdout.is_empty() && output.exit_code == Some(0) => {
             result.exec = false;
         }
@@ -92,7 +97,7 @@ pub(crate) async fn run_exec_probes(
     // Issue #544: root probe for the file browser's elevation controls. Real
     // SSH sessions only; any failure means "unknown" (never fails connect).
     if result.exec && !is_local {
-        match probe(transport, "id -u").await {
+        match probe(transport, "id -u", deadline).await {
             Probe::Ran(out) => {
                 result.is_root =
                     crate::orchestration::parse_id_u_output(&String::from_utf8_lossy(&out.stdout));
@@ -107,14 +112,16 @@ pub(crate) async fn run_exec_probes(
 /// With neither exec nor SFTP the connect only makes sense if there is a
 /// shell: opens one and drops it. `false` if the server refuses the shell or
 /// its terminal (`SSH_SHELL_UNAVAILABLE`, which the transport also answers to
-/// a refused PTY); any other outcome counts as "possible".
-pub(crate) async fn shell_possible(transport: &mut dyn SshTransport) -> bool {
-    match tokio::time::timeout(
-        PROBE_TIMEOUT,
-        transport.open_shell(PtySize { cols: 80, rows: 24 }),
-    )
-    .await
-    {
+/// a refused PTY); any other outcome counts as "possible", also a check the
+/// `deadline` leaves no time for (it did not run, so it proves nothing).
+pub(crate) async fn shell_possible(
+    transport: &mut dyn SshTransport,
+    deadline: CheckDeadline,
+) -> bool {
+    let Some(limit) = deadline.limit() else {
+        return true;
+    };
+    match tokio::time::timeout(limit, transport.open_shell(PtySize { cols: 80, rows: 24 })).await {
         Ok(Err(SshError::ShellUnavailable(_))) => false,
         Ok(_) | Err(_) => true,
     }
@@ -151,10 +158,22 @@ mod tests {
     async fn test_hanging_exec_ends_within_one_probe_timeout() {
         let started = tokio::time::Instant::now();
         let mut transport = Hanging(0);
-        let probes = run_exec_probes(&mut transport, false).await;
+        let probes = run_exec_probes(&mut transport, false, CheckDeadline::start()).await;
         assert!(!probes.exec);
         assert_eq!(transport.0, 1, "no second probe after a timeout");
         assert!(started.elapsed() <= Duration::from_secs(25));
+    }
+
+    /// A used-up deadline sends nothing: exec off, root unknown.
+    #[tokio::test(start_paused = true)]
+    async fn test_used_up_deadline_skips_the_probes() {
+        let deadline = CheckDeadline::start();
+        tokio::time::advance(crate::check_deadline::CHECKS_BUDGET).await;
+        let mut transport = Hanging(0);
+        let probes = run_exec_probes(&mut transport, false, deadline).await;
+        assert!(!probes.exec);
+        assert!(probes.is_root.is_none());
+        assert_eq!(transport.0, 0, "no execute call");
     }
 
     /// `uname -a` with empty stdout turns exec off only on exit 0; a probe
@@ -184,9 +203,13 @@ mod tests {
             }
         }
         let exec = |out: &'static [u8], code| async move {
-            run_exec_probes(&mut Answers(out.to_vec(), code), false)
-                .await
-                .exec
+            run_exec_probes(
+                &mut Answers(out.to_vec(), code),
+                false,
+                CheckDeadline::start(),
+            )
+            .await
+            .exec
         };
         assert!(exec(b"Linux x", Some(1)).await);
         assert!(exec(b"", Some(1)).await, "non-zero exit, empty stdout");
@@ -225,7 +248,7 @@ mod shell_tests {
 
     #[tokio::test]
     async fn test_refused_shell_or_pty_is_not_possible_other_errors_are() {
-        assert!(!shell_possible(&mut OpenShell(true)).await);
-        assert!(shell_possible(&mut OpenShell(false)).await);
+        assert!(!shell_possible(&mut OpenShell(true), CheckDeadline::start()).await);
+        assert!(shell_possible(&mut OpenShell(false), CheckDeadline::start()).await);
     }
 }

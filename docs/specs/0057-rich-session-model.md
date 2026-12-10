@@ -391,6 +391,12 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   Dateikanals hat ein Limit von 10 s; danach sind Dateien nicht verfügbar,
   genauso wie bei einem abgelehnten Subsystem. Das gilt beim Verbinden, beim
   Wiederverbinden, im Dateibrowser und bei KI-Dateiaktionen.
+- **Gemeinsame Frist:** Alle Prüfungen eines Verbindens (Exec-Tests,
+  Öffnen des Dateikanals, Shell-Prüfung) teilen sich 25 s; jede bekommt die
+  verbleibende Zeit, höchstens 10 s. Ist die Frist verbraucht, entfallen die
+  übrigen Prüfungen: Exec und Dateien gelten als nicht verfügbar, die Shell
+  bleibt unbekannt (nicht „nicht verfügbar“). Das Wiederöffnen des
+  Dateikanals beim Wiederverbinden hat dieselbe Regel mit eigener Frist.
 - **Shell:** Kann der Server weder Exec noch SFTP, wird einmal geprüft, ob eine
   Shell möglich ist; lehnt der Server die Shell oder das Terminal (PTY, etwa
   `PermitTTY no`) ab, ist sie es nicht. Öffnet der Nutzer ein Terminal und der

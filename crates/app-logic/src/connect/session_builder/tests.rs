@@ -665,6 +665,8 @@ struct CapabilityTransport {
     subsystem: bool,
     sftp_over_exec: bool,
     shell: bool,
+    /// Every request (exec, SFTP, shell) hangs (issue #1833).
+    never_answers: bool,
 }
 
 const SFTP_SERVER: &str = "/usr/lib/openssh/sftp-server";
@@ -691,6 +693,9 @@ fn sftp_with_file() -> Box<dyn ssh_manager_core::ssh::SftpSession> {
 #[async_trait]
 impl SshTransport for CapabilityTransport {
     async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
+        if self.never_answers {
+            std::future::pending::<()>().await;
+        }
         match self.exec {
             Exec::Refused => return Err(SshError::ExecUnavailable("refused".into())),
             Exec::Hangs => std::future::pending::<()>().await,
@@ -710,6 +715,9 @@ impl SshTransport for CapabilityTransport {
         })
     }
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+        if self.never_answers {
+            std::future::pending::<()>().await;
+        }
         if self.shell {
             Ok(Box::new(EndedShell))
         } else {
@@ -717,6 +725,9 @@ impl SshTransport for CapabilityTransport {
         }
     }
     async fn open_sftp(&mut self) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        if self.never_answers {
+            std::future::pending::<()>().await;
+        }
         if self.subsystem {
             Ok(sftp_with_file())
         } else {
@@ -750,16 +761,25 @@ async fn connect_capabilities_for(
     transport: CapabilityTransport,
     file_transfer_only: bool,
 ) -> Result<BuiltSession, CommandError> {
+    let pause = transport.exec == Exec::Hangs || transport.never_answers;
+    connect_with_transport(Box::new(transport), file_transfer_only, pause).await
+}
+
+async fn connect_with_transport(
+    transport: Box<dyn SshTransport>,
+    file_transfer_only: bool,
+    pause_time: bool,
+) -> Result<BuiltSession, CommandError> {
     let fx = fixture(InMemoryCredentialStore::new(), None).await;
     let mut server = fx.server.clone();
     server.file_transfer_only = file_transfer_only;
-    if transport.exec == Exec::Hangs {
+    if pause_time {
         // After the fixture: the SQLite pool needs real time to start.
         tokio::time::pause();
     }
     build_session(
         &fx.state,
-        Box::new(transport),
+        transport,
         SessionBuildInput {
             server_id: server.id,
             session_id: uuid::Uuid::new_v4(),
@@ -799,6 +819,7 @@ async fn test_exec_refused_means_no_shell_but_sftp_works() {
         subsystem: true,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -817,6 +838,7 @@ async fn test_session_tools_and_prompt_follow_the_capabilities() {
         subsystem: true,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -838,6 +860,7 @@ async fn test_session_tools_and_prompt_follow_the_capabilities() {
         subsystem: false,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -857,6 +880,7 @@ async fn test_session_tools_and_prompt_follow_the_capabilities() {
         subsystem: true,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -878,6 +902,7 @@ async fn test_exec_that_hangs_means_no_exec_and_no_shell() {
         subsystem: true,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -893,6 +918,7 @@ async fn test_subsystem_refused_opens_sftp_over_exec_and_lists_files() {
         subsystem: false,
         sftp_over_exec: true,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -917,6 +943,7 @@ async fn test_subsystem_and_exec_refused_without_shell_check_keeps_connect_when_
         subsystem: false,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -932,6 +959,7 @@ async fn test_subsystem_refused_and_sftp_over_exec_refused_means_no_sftp() {
         subsystem: false,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -948,6 +976,7 @@ async fn test_nothing_usable_fails_the_connect_with_a_clear_code() {
         subsystem: false,
         sftp_over_exec: false,
         shell: false,
+        never_answers: false,
     })
     .await
     .err()
@@ -963,6 +992,7 @@ async fn test_file_transfer_only_skips_exec_and_shell_and_keeps_sftp() {
             subsystem: true,
             sftp_over_exec: true,
             shell: true,
+            never_answers: false,
         },
         true,
     )
@@ -982,6 +1012,7 @@ async fn test_file_transfer_only_fails_naming_the_setting_when_sftp_is_refused()
             subsystem: false,
             sftp_over_exec: true,
             shell: true,
+            never_answers: false,
         },
         true,
     )
@@ -1003,11 +1034,118 @@ async fn test_normal_server_has_everything() {
         subsystem: true,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
     assert_eq!(
         built.session.capabilities(),
         caps(ShellCapability::Unknown, true, true, false)
+    );
+}
+
+/// Issue #1833: a server that answers no request still connects, and the
+/// checks that hang or are skipped by the deadline leave the shell unknown
+/// (the time bound is tested in
+/// `test_hanging_checks_of_one_connect_share_one_deadline`).
+#[tokio::test]
+async fn test_server_that_answers_nothing_ends_within_the_deadline() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: true,
+        sftp_over_exec: true,
+        shell: true,
+        never_answers: true,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unknown, false, false, false)
+    );
+}
+
+/// Wraps a [`CapabilityTransport`] and records when each request starts and
+/// when it is dropped (answered or cut off by a timeout).
+struct Recording {
+    inner: CapabilityTransport,
+    spans: Arc<std::sync::Mutex<Vec<(tokio::time::Instant, tokio::time::Instant)>>>,
+}
+
+struct SpanGuard {
+    start: tokio::time::Instant,
+    spans: Arc<std::sync::Mutex<Vec<(tokio::time::Instant, tokio::time::Instant)>>>,
+}
+
+impl Drop for SpanGuard {
+    fn drop(&mut self) {
+        self.spans
+            .lock()
+            .unwrap()
+            .push((self.start, tokio::time::Instant::now()));
+    }
+}
+
+impl Recording {
+    fn span(&self) -> SpanGuard {
+        SpanGuard {
+            start: tokio::time::Instant::now(),
+            spans: self.spans.clone(),
+        }
+    }
+}
+
+#[async_trait]
+impl SshTransport for Recording {
+    async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
+        let _span = self.span();
+        self.inner.execute(command).await
+    }
+    async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+        let _span = self.span();
+        self.inner.open_shell(size).await
+    }
+    async fn open_sftp(&mut self) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        let _span = self.span();
+        self.inner.open_sftp().await
+    }
+    async fn open_sftp_via_exec(
+        &mut self,
+        command: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        let _span = self.span();
+        self.inner.open_sftp_via_exec(command).await
+    }
+    async fn disconnect(&mut self) -> Result<(), SshError> {
+        self.inner.disconnect().await
+    }
+}
+
+/// Issue #1833: when every request hangs, the last check of a connect ends
+/// within the shared 25 s (plus scheduling slack) of the first one (not one fresh limit per check).
+#[tokio::test]
+async fn test_hanging_checks_of_one_connect_share_one_deadline() {
+    let spans = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let transport = Recording {
+        inner: CapabilityTransport {
+            exec: Exec::Works,
+            subsystem: true,
+            sftp_over_exec: true,
+            shell: true,
+            never_answers: true,
+        },
+        spans: spans.clone(),
+    };
+    connect_with_transport(Box::new(transport), false, true)
+        .await
+        .unwrap();
+    let spans = spans.lock().unwrap();
+    assert!(spans.len() >= 3, "the checks ran: {}", spans.len());
+    let first_start = spans.iter().map(|(start, _)| *start).min().unwrap();
+    let last_end = spans.iter().map(|(_, end)| *end).max().unwrap();
+    assert!(
+        last_end - first_start < std::time::Duration::from_secs(26),
+        "checks took {:?}",
+        last_end - first_start
     );
 }
