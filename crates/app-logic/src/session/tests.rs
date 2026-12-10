@@ -1603,6 +1603,60 @@ mod reconnect_reopens_sftp {
     }
 
     #[tokio::test]
+    async fn test_reconnect_resets_a_shell_verdict_from_the_early_end() {
+        let session = dummy_session(ServerId::new());
+        session.record_shell_unavailable_from_early_end();
+        assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+        reconnect(&session).await;
+        assert_eq!(session.capabilities().shell, ShellCapability::Unknown);
+    }
+
+    #[tokio::test]
+    async fn test_reconnect_keeps_a_shell_verdict_from_a_refused_request() {
+        let session = dummy_session(ServerId::new());
+        session.record_shell_verdict(ShellCapability::Unavailable);
+        reconnect(&session).await;
+        assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+        // A later refusal replaces an earlier early-end verdict.
+        session.record_shell_unavailable_from_early_end();
+        session.record_shell_verdict(ShellCapability::Unavailable);
+        reconnect(&session).await;
+        assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+    }
+
+    #[tokio::test]
+    async fn test_reconnect_keeps_the_verdict_of_the_connect_check() {
+        let session = dummy_session(ServerId::new()).with_capabilities(
+            SessionCapabilities {
+                shell: ShellCapability::Unavailable,
+                ..SessionCapabilities::ASSUMED
+            },
+            None,
+        );
+        reconnect(&session).await;
+        assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+    }
+
+    #[tokio::test]
+    async fn test_reset_of_the_early_end_verdict_is_announced() {
+        let session = dummy_session(ServerId::new());
+        let events = Arc::new(crate::events::TestEmitter::default());
+        spawn_capabilities_watch(Uuid::new_v4(), &session, events.clone(), &test_scope());
+        session.record_shell_unavailable_from_early_end();
+        reconnect(&session).await;
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        let seen = events.events.lock().unwrap();
+        let shells: Vec<_> = seen
+            .iter()
+            .filter(|(name, _)| name == "session-capabilities-changed")
+            .map(|(_, p)| p["capabilities"]["shell"].clone())
+            .collect();
+        assert_eq!(shells.last().unwrap(), "unknown");
+    }
+
+    #[tokio::test]
     async fn test_reconnect_opens_sftp_over_exec_and_records_it() {
         let session = dummy_session(ServerId::new());
         reconnect(&session).await;

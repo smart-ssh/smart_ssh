@@ -400,10 +400,17 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
 - **Endet die Shell sofort** (innerhalb von 5 s, ohne dass der Nutzer etwas
   eingegeben hat, und ohne dass die Verbindung abgerissen ist), gilt die Shell
   als nicht verfügbar. Es folgt weder ein „Verbindung getrennt“ noch eine
-  Wiederverbindungsschleife; das Terminal öffnet keinen weiteren Kanal.
+  Wiederverbindungsschleife; das Terminal öffnet keinen weiteren Kanal. Weil
+  ein Verbindungsabriss kurz nach dem Öffnen so spät gemeldet werden kann,
+  dass er wie ein sofortiges Ende aussieht, gilt dieses Urteil nur bis zum
+  nächsten Neuverbinden: Dann wird die Shell wieder „unbekannt“ (mit
+  `session-capabilities-changed`) und das nächste Terminal versucht es erneut.
 - **Die Shell ist unbekannt, bis das erste Terminal sie bestätigt oder
   widerlegt** (bei Exec ohne Vorprüfung). Gilt sie einmal als nicht verfügbar,
-  schlägt jedes weitere Terminal sofort fehl, auch nach einem Neuverbinden.
+  schlägt jedes weitere Terminal sofort fehl, auch nach einem Neuverbinden –
+  außer das Urteil stammt nur aus dem sofortigen Ende der Shell (siehe oben);
+  das Urteil der Prüfung beim Verbinden und das einer abgelehnten Shell- oder
+  PTY-Anfrage bleiben.
 - Die Prüfung beim Verbinden öffnet eine Shell und kann dadurch eine
   `ForceCommand` oder Login-Skripte des Servers einmal ausführen.
 - **Nur Dateiübertragung** (Schalter am Server, Spec 0003): Die Sitzung stellt

@@ -120,7 +120,7 @@ pub fn spawn_terminal_actor_with_idle(
         let reason = match end {
             TerminalEnd::Dropped => return,
             TerminalEnd::ShellRefused => {
-                session.update_capabilities(|c| c.shell = ShellCapability::Unavailable);
+                session.record_shell_unavailable_from_early_end();
                 *lock_tolerating_poison(&session.conn.terminal) = None;
                 return;
             }

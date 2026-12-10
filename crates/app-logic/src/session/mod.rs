@@ -856,6 +856,7 @@ impl Session {
         // Issue #1543: swap and flag under one lock, after the awaits above.
         apply_reconnect_redactor(self, redactor, redaction_incomplete, || {});
         self.reopen_sftp_after_reconnect().await;
+        self.forget_early_end_shell_verdict();
     }
 
     /// Replaces the redactor of the open session (an extension's secret
