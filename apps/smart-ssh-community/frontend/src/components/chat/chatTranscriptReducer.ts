@@ -3,12 +3,13 @@ import { appendLiveOutput, type LiveOutput } from "../../lib/liveOutput";
 import { mergeResyncedItems, openProviderConfirmationItem, type OpenProviderConfirmation } from "../../lib/chatResync";
 import type { ChatItem } from "./chatItem";
 
-/** Everything the chat event subscription writes. Pure data, no timers. */
+/** One re-sync request in flight (issue #1823). */
 interface ResyncRequest {
   baseline: ReadonlySet<string>;
   order: number;
 }
 
+/** Everything the chat event subscription writes. Pure data, no timers. */
 export interface ChatTranscriptState {
   items: ChatItem[];
   /** Issue #601: last real input size reported by the provider. */
@@ -33,7 +34,9 @@ export interface ChatTranscriptState {
    * arriving after a newer one was applied describes an older backend state
    * and is dropped. */
   resyncRequests: Record<string, ResyncRequest>;
+  /** Number of re-sync requests sent so far; the next request's `order`. */
   resyncRequestCount: number;
+  /** `order` of the newest request whose response was applied (0: none yet). */
   resyncAppliedOrder: number;
   /** Keys of provider confirmations the backend reported settled, also those
    * without a card (yet): such a key never becomes an open card again. */
