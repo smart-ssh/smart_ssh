@@ -666,6 +666,8 @@ struct CapabilityTransport {
     subsystem: bool,
     sftp_over_exec: bool,
     shell: bool,
+    /// Every request (exec, SFTP, shell) hangs (issue #1833).
+    never_answers: bool,
 }
 
 const SFTP_SERVER: &str = "/usr/lib/openssh/sftp-server";
@@ -692,6 +694,9 @@ fn sftp_with_file() -> Box<dyn ssh_manager_core::ssh::SftpSession> {
 #[async_trait]
 impl SshTransport for CapabilityTransport {
     async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
+        if self.never_answers {
+            std::future::pending::<()>().await;
+        }
         match self.exec {
             Exec::Refused => return Err(SshError::ExecUnavailable("refused".into())),
             Exec::Hangs => std::future::pending::<()>().await,
@@ -711,6 +716,9 @@ impl SshTransport for CapabilityTransport {
         })
     }
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+        if self.never_answers {
+            std::future::pending::<()>().await;
+        }
         if self.shell {
             Ok(Box::new(EndedShell))
         } else {
@@ -718,6 +726,9 @@ impl SshTransport for CapabilityTransport {
         }
     }
     async fn open_sftp(&mut self) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        if self.never_answers {
+            std::future::pending::<()>().await;
+        }
         if self.subsystem {
             Ok(sftp_with_file())
         } else {
@@ -754,7 +765,7 @@ async fn connect_capabilities_for(
     let fx = fixture(InMemoryCredentialStore::new(), None).await;
     let mut server = fx.server.clone();
     server.file_transfer_only = file_transfer_only;
-    if transport.exec == Exec::Hangs {
+    if transport.exec == Exec::Hangs || transport.never_answers {
         // After the fixture: the SQLite pool needs real time to start.
         tokio::time::pause();
     }
@@ -800,6 +811,7 @@ async fn test_exec_refused_means_no_shell_but_sftp_works() {
         subsystem: true,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -818,6 +830,7 @@ async fn test_session_tools_and_prompt_follow_the_capabilities() {
         subsystem: true,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -839,6 +852,7 @@ async fn test_session_tools_and_prompt_follow_the_capabilities() {
         subsystem: false,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -858,6 +872,7 @@ async fn test_session_tools_and_prompt_follow_the_capabilities() {
         subsystem: true,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -879,6 +894,7 @@ async fn test_exec_that_hangs_means_no_exec_and_no_shell() {
         subsystem: true,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -894,6 +910,7 @@ async fn test_subsystem_refused_opens_sftp_over_exec_and_lists_files() {
         subsystem: false,
         sftp_over_exec: true,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -918,6 +935,7 @@ async fn test_subsystem_and_exec_refused_without_shell_check_keeps_connect_when_
         subsystem: false,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -933,6 +951,7 @@ async fn test_subsystem_refused_and_sftp_over_exec_refused_means_no_sftp() {
         subsystem: false,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
@@ -949,6 +968,7 @@ async fn test_nothing_usable_fails_the_connect_with_a_clear_code() {
         subsystem: false,
         sftp_over_exec: false,
         shell: false,
+        never_answers: false,
     })
     .await
     .err()
@@ -964,6 +984,7 @@ async fn test_file_transfer_only_skips_exec_and_shell_and_keeps_sftp() {
             subsystem: true,
             sftp_over_exec: true,
             shell: true,
+            never_answers: false,
         },
         true,
     )
@@ -983,6 +1004,7 @@ async fn test_file_transfer_only_fails_naming_the_setting_when_sftp_is_refused()
             subsystem: false,
             sftp_over_exec: true,
             shell: true,
+            never_answers: false,
         },
         true,
     )
@@ -1004,11 +1026,32 @@ async fn test_normal_server_has_everything() {
         subsystem: true,
         sftp_over_exec: false,
         shell: true,
+        never_answers: false,
     })
     .await
     .unwrap();
     assert_eq!(
         built.session.capabilities(),
         caps(ShellCapability::Unknown, true, true, false)
+    );
+}
+
+/// Issue #1833: a server that answers no request still connects, and the
+/// checks that hang or are skipped by the deadline leave the shell unknown
+/// (the time bound is tested in `capability_probes`).
+#[tokio::test]
+async fn test_server_that_answers_nothing_ends_within_the_deadline() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: true,
+        sftp_over_exec: true,
+        shell: true,
+        never_answers: true,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unknown, false, false, false)
     );
 }

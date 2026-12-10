@@ -191,7 +191,12 @@ impl super::Session {
             return;
         };
         let fallback = crate::sftp_open::Fallback::for_exec(exec);
-        let opened = crate::sftp_open::open_sftp(&mut *transport, fallback).await;
+        let opened = crate::sftp_open::open_sftp(
+            &mut *transport,
+            fallback,
+            crate::capability_probes::CheckDeadline::start(),
+        )
+        .await;
         match opened {
             Ok((sftp, via_exec)) => {
                 guard.install(sftp);

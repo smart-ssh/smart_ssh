@@ -1,6 +1,7 @@
 //! Issue #1666: the one place that opens the normal SFTP channel — at
 //! connect, at reconnect and for the lazy open of the AI file actions
-//! (`ensure_sftp_open`). Every open is bounded by [`PROBE_TIMEOUT`], so a
+//! (`ensure_sftp_open`). Every open is bounded by the time its
+//! [`CheckDeadline`] has left (at most `PROBE_TIMEOUT`), so a
 //! server that accepts the request and never answers cannot hold a connect
 //! or a reconnect.
 //!
@@ -9,7 +10,7 @@
 
 use ssh_manager_core::ssh::{SftpSession, SshError, SshTransport};
 
-use crate::capability_probes::{sftp_server_path, PROBE_TIMEOUT};
+use crate::capability_probes::{sftp_server_path, CheckDeadline};
 
 /// Whether a refused SFTP subsystem may fall back to an exec channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,14 +33,19 @@ impl Fallback {
     }
 }
 
-/// Opens the normal SFTP channel within [`PROBE_TIMEOUT`]. Returns it and
+/// Opens the normal SFTP channel within the time `deadline` has left (at
+/// most `PROBE_TIMEOUT`; none left: `SshError::Timeout`). Returns it and
 /// whether it runs over an exec channel. If the fallback is not allowed or
 /// fails, the subsystem error is returned as it is.
 pub(crate) async fn open_sftp(
     transport: &mut dyn SshTransport,
     fallback: Fallback,
+    deadline: CheckDeadline,
 ) -> Result<(Box<dyn SftpSession>, bool), SshError> {
-    tokio::time::timeout(PROBE_TIMEOUT, open_unbounded(transport, fallback))
+    let Some(limit) = deadline.limit() else {
+        return Err(SshError::Timeout);
+    };
+    tokio::time::timeout(limit, open_unbounded(transport, fallback, deadline))
         .await
         .unwrap_or(Err(SshError::Timeout))
 }
@@ -47,6 +53,7 @@ pub(crate) async fn open_sftp(
 async fn open_unbounded(
     transport: &mut dyn SshTransport,
     fallback: Fallback,
+    deadline: CheckDeadline,
 ) -> Result<(Box<dyn SftpSession>, bool), SshError> {
     let subsystem_error = match transport.open_sftp().await {
         Ok(sftp) => return Ok((sftp, false)),
@@ -55,7 +62,7 @@ async fn open_unbounded(
     if fallback == Fallback::SubsystemOnly {
         return Err(subsystem_error);
     }
-    let Some(path) = sftp_server_path(transport).await else {
+    let Some(path) = sftp_server_path(transport, deadline).await else {
         return Err(subsystem_error);
     };
     match transport.open_sftp_via_exec(&path).await {
