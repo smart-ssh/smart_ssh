@@ -138,7 +138,9 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    sehen jedes Wort des Kommandos auch in der Form, die die Shell an das
    Programm übergibt: einfache und doppelte Quotes, `$'…'` und
    Backslash-Escapes sind entfernt (Escape-Folgen in `$'…'` sind wie in
-   bash dekodiert), die Wörter durch je ein Leerzeichen verbunden. `rm -r"f" /`, `find . -"delete"` und `systemctl "reboot"`
+   bash dekodiert, zusätzlich so, wie zsh, ksh93, mksh und tcsh sie lesen;
+   ein Muster, das eine dieser Lesarten trifft, trifft; ein nicht
+   geschlossenes `$'…'` wird so weit dekodiert, wie es gelesen wurde), die Wörter durch je ein Leerzeichen verbunden. `rm -r"f" /`, `find . -"delete"` und `systemctl "reboot"`
    treffen damit dieselben Regeln, Blacklist-Einträge und Risikomuster wie
    die unquotierte Schreibweise; ein Kommando mit Escape-Folgen in `$'…'`
    bleibt zusätzlich „nicht sicher analysierbar“ und damit mindestens

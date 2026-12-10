@@ -188,7 +188,7 @@ fn read_word(
             },
             '\\' if quotes => text.push(chars.next()?.1),
             '$' if quotes && chars.next_if(|&(_, c)| c == '\'').is_some() => {
-                ansi_c_body(chars, &mut text, AnsiCReading::Bash)?;
+                ansi_c_body(chars, &mut text, AnsiCReading::BASH)?;
             }
             '$' | '`' => {
                 text.push(c);
@@ -200,43 +200,103 @@ fn read_word(
     Some(text)
 }
 
-/// How the escapes in `$'…'` are read. bash is the reading the shell of a
-/// session most likely uses ([`AnsiCReading::Bash`]); the others differ from
-/// it in one point each, as zsh, ksh93, mksh and tcsh do, and are matched in
-/// addition (Issue #1982): a pattern that matches any reading is a match.
+/// What a decoded NUL does in `$'…'`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum AnsiCReading {
-    /// A decoded NUL ends the string; `\q` stays `\q`; `\x` takes two
-    /// digits, `\u{…}` is no escape, `\x` without digits stays `\x`.
-    Bash,
-    /// A NUL is dropped and the string goes on.
-    NulDropped,
-    /// A NUL ends the string and the rest of the word it is in.
-    NulEndsWord,
+pub(crate) enum NulEnds {
+    /// The rest of the string is dropped, the word goes on (bash, ksh93, mksh).
+    String,
+    /// The rest of the word is dropped, as the C string a program gets ends
+    /// there (zsh, tcsh).
+    Word,
+}
+
+/// What `\x`, `\u` and `\U` without digits are in `$'…'`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum EmptyHex {
+    /// The escape as written, backslash included (bash).
+    Kept,
+    /// The plain letter (mksh).
+    Letter,
+    /// Nothing (ksh93, tcsh).
+    Nothing,
+    /// A NUL character (zsh).
+    Nul,
+}
+
+/// How the escapes in `$'…'` are read. The shells differ in several points at
+/// once, so a reading is one shell's whole behaviour (as tried against the
+/// shells themselves); bash is the one a session most likely uses. The
+/// readings of [`AnsiCReading::ALL`] are matched in addition to each other
+/// (Issue #1982): a pattern that matches any reading is a match.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct AnsiCReading {
+    pub nul: NulEnds,
     /// An unrecognised escape loses its backslash (`\q` is `q`).
-    UnknownDropsBackslash,
+    pub unknown_drops_backslash: bool,
+    /// `\x{41}` is a hex escape with the digits in braces.
+    pub braced_hex: bool,
     /// `\x` takes any number of digits (the low byte is kept).
-    LongHex,
+    pub long_hex: bool,
     /// `\u{41}` and `\U{41}` are the character with that code point.
-    BracedUnicode,
-    /// `\x`, `\u`, `\U` without digits are the plain letter.
-    BareLetter,
+    pub braced_unicode: bool,
+    pub empty_hex: EmptyHex,
 }
 
 impl AnsiCReading {
-    pub(super) const ALL: [Self; 7] = [
-        Self::Bash,
-        Self::NulDropped,
-        Self::NulEndsWord,
-        Self::UnknownDropsBackslash,
-        Self::LongHex,
-        Self::BracedUnicode,
-        Self::BareLetter,
-    ];
+    pub(crate) const BASH: Self = Self {
+        nul: NulEnds::String,
+        unknown_drops_backslash: false,
+        braced_hex: true,
+        long_hex: false,
+        braced_unicode: false,
+        empty_hex: EmptyHex::Kept,
+    };
+    pub(crate) const ZSH: Self = Self {
+        nul: NulEnds::Word,
+        unknown_drops_backslash: true,
+        braced_hex: false,
+        long_hex: false,
+        braced_unicode: false,
+        empty_hex: EmptyHex::Nul,
+    };
+    pub(crate) const KSH93: Self = Self {
+        nul: NulEnds::String,
+        unknown_drops_backslash: true,
+        braced_hex: true,
+        long_hex: true,
+        braced_unicode: true,
+        empty_hex: EmptyHex::Nothing,
+    };
+    pub(crate) const MKSH: Self = Self {
+        nul: NulEnds::String,
+        unknown_drops_backslash: true,
+        braced_hex: false,
+        long_hex: true,
+        braced_unicode: false,
+        empty_hex: EmptyHex::Letter,
+    };
+    /// mksh ends the word at a byte escape that overflows to NUL (`\400`).
+    pub(crate) const MKSH_OVERFLOW: Self = Self {
+        nul: NulEnds::Word,
+        ..Self::MKSH
+    };
+    pub(crate) const TCSH: Self = Self {
+        nul: NulEnds::Word,
+        unknown_drops_backslash: true,
+        braced_hex: true,
+        long_hex: false,
+        braced_unicode: false,
+        empty_hex: EmptyHex::Nothing,
+    };
 
-    fn nul_ends_string(self) -> bool {
-        !matches!(self, Self::NulDropped)
-    }
+    pub(crate) const ALL: [Self; 6] = [
+        Self::BASH,
+        Self::ZSH,
+        Self::KSH93,
+        Self::MKSH,
+        Self::MKSH_OVERFLOW,
+        Self::TCSH,
+    ];
 }
 
 /// Reads the body of a `$'…'` string (the opening quote is consumed) up to
@@ -244,20 +304,25 @@ impl AnsiCReading {
 /// ([`ansi_c_escape`]) into `text`. The end of the body is found first, a
 /// backslash taking the character after it (`\'` does not close the string,
 /// and `\c` cannot take the closing quote as its control character), as bash
-/// reads it. Returns whether the rest of the word is to be dropped
-/// ([`AnsiCReading::NulEndsWord`]); `None` if the quote is not closed.
+/// reads it. An unclosed quote runs to the end of the input; what was read is
+/// decoded all the same. Returns `None` if the quote is not closed, else
+/// whether the rest of the word is to be dropped ([`NulEnds::Word`]).
 pub(super) fn ansi_c_body(
     chars: &mut Peekable<impl Iterator<Item = (usize, char)>>,
     text: &mut String,
     reading: AnsiCReading,
 ) -> Option<bool> {
     let mut body = String::new();
-    loop {
-        match chars.next()?.1 {
-            '\'' => break,
+    let mut closed = false;
+    while let Some((_, c)) = chars.next() {
+        match c {
+            '\'' => {
+                closed = true;
+                break;
+            }
             '\\' => {
                 body.push('\\');
-                body.push(chars.next()?.1);
+                body.extend(chars.next().map(|(_, c)| c));
             }
             c => body.push(c),
         }
@@ -270,20 +335,20 @@ pub(super) fn ansi_c_body(
         } else {
             text.push(c);
         }
-        // A decoded NUL: the bash reading ends the string, others drop it.
+        // A decoded NUL ends the string (or the word) for the shells that
+        // read it as a C string.
         if text[before..].starts_with('\0') {
             text.truncate(before);
-            if reading.nul_ends_string() {
-                return Some(reading == AnsiCReading::NulEndsWord);
-            }
+            return closed.then_some(reading.nul == NulEnds::Word);
         }
     }
-    Some(false)
+    closed.then_some(false)
 }
 
 /// Decodes the escape after a backslash in `$'…'` (`\x44`, `\104`,
-/// `\u0044`, `\n`, `\cA`, …) into `text` as `reading` says. An escape that
-/// is not recognised, or `\c` at the end, stays as it is.
+/// `D`, `\n`, `\cA`, …) into `text` as `reading` says. An escape that
+/// is not recognised stays as it is, or loses its backslash in the readings
+/// that say so; `\c` at the end stays as it is.
 fn ansi_c_escape(
     chars: &mut Peekable<impl Iterator<Item = (usize, char)>>,
     text: &mut String,
@@ -294,8 +359,8 @@ fn ansi_c_escape(
         return;
     };
     let braced = match c {
-        'x' => true,
-        'u' | 'U' => reading == AnsiCReading::BracedUnicode,
+        'x' => reading.braced_hex,
+        'u' | 'U' => reading.braced_unicode,
         _ => false,
     } && chars.next_if(|&(_, n)| n == '{').is_some();
     let decoded = match c {
@@ -319,9 +384,7 @@ fn ansi_c_escape(
             chars.next_if(|&(_, n)| n == '}');
             value
         }
-        'x' if reading == AnsiCReading::LongHex => {
-            escaped_number(chars, 16, usize::MAX, None, 0xff)
-        }
+        'x' if reading.long_hex => escaped_number(chars, 16, usize::MAX, None, 0xff),
         'x' => escaped_number(chars, 16, 2, None, 0xff),
         'u' => escaped_number(chars, 16, 4, None, u32::MAX),
         'U' => escaped_number(chars, 16, 8, None, u32::MAX),
@@ -338,12 +401,14 @@ fn ansi_c_escape(
     };
     match decoded {
         Some(decoded) => text.push(decoded),
+        None if matches!(c, 'x' | 'u' | 'U') => match reading.empty_hex {
+            EmptyHex::Kept => text.extend(['\\', c]),
+            EmptyHex::Letter => text.push(c),
+            EmptyHex::Nothing => {}
+            EmptyHex::Nul => text.push('\0'),
+        },
         None => {
-            let bare = match c {
-                'x' | 'u' | 'U' => reading == AnsiCReading::BareLetter,
-                _ => reading == AnsiCReading::UnknownDropsBackslash,
-            };
-            if !bare {
+            if !reading.unknown_drops_backslash {
                 text.push('\\');
             }
             text.push(c);

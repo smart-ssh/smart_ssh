@@ -3,7 +3,8 @@
 //! not only the command word.
 
 use super::*;
-use crate::filter::unquote::unquote_all_words;
+use crate::filter::prefix_words::AnsiCReading;
+use crate::filter::unquote::{unquote_all_words, unquote_words};
 use crate::risk::{RiskLevel, RuleBasedRiskClassifier};
 
 /// Spellings of `-rf` and `-r -f` with quoting inside the option word.
@@ -212,7 +213,9 @@ async fn unclear_command_is_matched_without_quotes() {
 
 /// Spellings of `rm -rf /` where bash reads a locale string, masks an octal
 /// or braced hex value to a byte, or ends a `$'…'` string at a decoded NUL.
-const BASH_QUIRK_RM: [&str; 10] = [
+const BASH_QUIRK_RM: [&str; 12] = [
+    "rm -rf $'/",
+    "rm -r$'\\x66 /",
     "rm $\"-rf\"\\  /",
     "rm -$\"r\"\\f /",
     "rm -$'\\562'f /",
@@ -236,21 +239,53 @@ fn unquote_all_words_follows_bash_quirks() {
 }
 
 #[test]
-fn unquoted_forms_contain_the_nul_dropped_reading() {
-    let forms = crate::filter::unquoted_word_forms(&["x$'a\\0b'".to_string()]);
-    assert!(forms.contains(&"xa".to_string()), "{forms:?}");
-    assert!(forms.contains(&"xab".to_string()), "{forms:?}");
+fn unquoted_forms_contain_the_nul_readings() {
+    // bash ends the string at a NUL, zsh and tcsh the whole word.
+    let forms = crate::filter::unquoted_word_forms(&["x$'a\\0b'y z".to_string()]);
+    assert!(forms.contains(&"xay z".to_string()), "{forms:?}");
+    assert!(forms.contains(&"xa z".to_string()), "{forms:?}");
 }
 
-/// One spelling of `rm -rf /` per way the shells other than bash read
-/// `$'…'` differently: an escape without its backslash, more hex digits, a
-/// braced code point, a hex escape without digits, a NUL ending the word.
-const OTHER_SHELL_RM: [&str; 4] = [
-    "$'r\\m' -rf /",
-    "rm -r$'\\x0066' /",
-    "rm -rf $'\\u{2f}'",
-    "rm -rf$'\\0 junk' /",
-];
+/// Spellings of `rm -rf <target>` per shell whose `$'…'` reading differs from
+/// bash, each with the decoded part inside the option word (so the raw text
+/// matches no pattern) and a shell that reads it differently from bash.
+fn other_shell_rm(target: char) -> Vec<(AnsiCReading, String)> {
+    let coded = format!("rm -rf $'\\u{{{:x}}}'", u32::from(target));
+    vec![
+        // zsh: `\x` without digits is a NUL, the C string ends there.
+        (AnsiCReading::ZSH, format!("rm -rf$'\\x'junk {target}")),
+        (AnsiCReading::ZSH, format!("rm -rf$'\\u'junk {target}")),
+        (AnsiCReading::ZSH, format!("$'r\\m' -rf {target}")),
+        // ksh93: nothing for a hex escape without digits, long hex, braces.
+        (AnsiCReading::KSH93, format!("rm -r$'f\\x' {target}")),
+        (AnsiCReading::KSH93, format!("rm -r$'\\x0066' {target}")),
+        (AnsiCReading::KSH93, coded),
+        (AnsiCReading::KSH93, format!("$'r\\m' -rf {target}")),
+        // mksh: the plain letter, an overflowing byte ends the word.
+        (AnsiCReading::MKSH, format!("$'r\\m' -rf {target}")),
+        (AnsiCReading::MKSH, format!("rm -r$'\\x0066' {target}")),
+        (
+            AnsiCReading::MKSH_OVERFLOW,
+            format!("rm -rf$'\\400'x {target}"),
+        ),
+        // tcsh: a NUL ends the word.
+        (AnsiCReading::TCSH, format!("rm -rf$'\\0'x {target}")),
+        (AnsiCReading::TCSH, format!("$'r\\m' -rf {target}")),
+    ]
+}
+
+#[test]
+fn each_other_shell_row_needs_that_shells_reading() {
+    for target in ['/', '~'] {
+        for (reading, cmd) in other_shell_rm(target) {
+            let want = format!("rm -rf {target}");
+            assert_eq!(unquote_words(&cmd, reading), want, "{cmd:?}");
+            assert_ne!(unquote_words(&cmd, AnsiCReading::BASH), want, "{cmd:?}");
+            let forms = crate::filter::unquoted_word_forms(std::slice::from_ref(&cmd));
+            assert!(forms.contains(&want), "{cmd:?}: {forms:?}");
+        }
+    }
+}
 
 #[test]
 fn unquoted_forms_contain_the_other_shell_readings() {
@@ -265,9 +300,16 @@ fn unquoted_forms_contain_the_other_shell_readings() {
     has("$'\\u{72}m'", "rm");
     has("a$'\\x'b", "axb");
     has("a$'\\0b'c d", "a d");
+    // An unclosed `$'…'` is decoded as far as it is read.
+    has("rm -$'\\x72f /", "rm -rf /");
     // The closing quote ends the string, not the `\c` escape.
     assert_eq!(unquote_all_words("x$'\\c'y"), "x\\cy");
     assert_eq!(unquote_all_words("$'a\\\\'b"), "a\\b");
+    // A backslash in double quotes protects the quote while a word is dropped.
+    assert_eq!(
+        unquote_words("a$'\\0'\"\\\" b\" c", AnsiCReading::TCSH),
+        "a c"
+    );
 }
 
 #[tokio::test]
@@ -277,9 +319,8 @@ async fn other_shell_spellings_hit_deny_rule_blacklist_and_risk() {
         rule("deny-rf", "rm -rf *", RuleAction::Deny, 0),
     ]);
     let open = engine(vec![allow_all()]);
-    for cmd in OTHER_SHELL_RM {
-        for target in ["/", "~"] {
-            let cmd = cmd.replace(" /", &format!(" {target}"));
+    for target in ['/', '~'] {
+        for (_, cmd) in other_shell_rm(target) {
             let decision = deny.evaluate(&cmd, &ctx()).await;
             assert!(
                 matches!(decision, Decision::Deny { .. }),

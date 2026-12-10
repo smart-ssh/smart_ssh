@@ -24,7 +24,7 @@ pub(crate) fn unquoted_word_forms(texts: &[String]) -> Vec<String> {
         let readings = if text.contains("$'") {
             &AnsiCReading::ALL[..]
         } else {
-            &AnsiCReading::ALL[..1]
+            &[AnsiCReading::BASH][..]
         };
         for &reading in readings {
             let form = unquote_words(text, reading);
@@ -45,11 +45,11 @@ pub(crate) fn unquoted_word_forms(texts: &[String]) -> Vec<String> {
 /// is not treated as safer); an unterminated quote runs to the end.
 #[cfg(test)]
 pub(crate) fn unquote_all_words(text: &str) -> String {
-    unquote_words(text, AnsiCReading::Bash)
+    unquote_words(text, AnsiCReading::BASH)
 }
 
 /// [`unquote_all_words`] with the escapes in `$'…'` read as `reading` says.
-fn unquote_words(text: &str, reading: AnsiCReading) -> String {
+pub(crate) fn unquote_words(text: &str, reading: AnsiCReading) -> String {
     let mut chars = text.chars().enumerate().peekable();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
@@ -102,12 +102,22 @@ fn unquote_words(text: &str, reading: AnsiCReading) -> String {
     words.join(" ")
 }
 
-/// Skips to the next unquoted whitespace character.
+/// Skips to the next unquoted whitespace character (quoted parts and
+/// backslash escapes are skipped as in [`unquote_words`]).
 fn drop_rest_of_word(chars: &mut Peekable<impl Iterator<Item = (usize, char)>>) {
     while let Some((_, c)) = chars.next_if(|&(_, c)| !c.is_ascii_whitespace()) {
         match c {
-            '\'' | '"' => {
-                while chars.next_if(|&(_, n)| n != c).is_some() {}
+            '\'' => {
+                while chars.next_if(|&(_, n)| n != '\'').is_some() {}
+                chars.next();
+            }
+            '"' => {
+                // A backslash takes the next character, a quote included.
+                while let Some((_, n)) = chars.next_if(|&(_, n)| n != '"') {
+                    if n == '\\' {
+                        chars.next();
+                    }
+                }
                 chars.next();
             }
             '\\' => {
