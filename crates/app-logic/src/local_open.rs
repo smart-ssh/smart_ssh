@@ -574,24 +574,64 @@ fn launcher_base_name(path: &str) -> String {
 /// `name` without the build variants distributions append to a program
 /// name: `-static` (`bash-static`), `.distrib` (`sh.distrib`) and an
 /// architecture suffix (`perl5.38-x86_64-linux-gnu`), cut at the first
-/// whole `-<arch>` segment (so `code-x86_64-editor` is cut, `armadillo` or
-/// `-armor` is not).
+/// `-<arch>` segment. A segment is an architecture when it is a listed token
+/// alone or followed by a non-letter (`arm64`, `x86_64_v2`), so
+/// `code-x86_64-editor` is cut but `armadillo` or `-armor` is not.
 fn without_build_suffix(name: &str) -> String {
     const ARCHS: &[&str] = &[
         "x86_64",
+        "x86",
+        "x64",
+        "x32",
+        "amd64",
         "aarch64",
+        "arm64",
         "arm",
+        "armv5",
+        "armv5tel",
+        "armv6",
+        "armv6l",
         "armv7",
+        "armv7l",
+        "armv8",
+        "armv8l",
+        "armhf",
+        "armel",
+        "armeb",
         "i386",
+        "i486",
+        "i586",
         "i686",
+        "riscv32",
         "riscv64",
+        "ppc",
+        "ppc64",
+        "ppc64le",
+        "powerpc",
         "powerpc64",
+        "powerpc64le",
+        "s390",
         "s390x",
+        "mips",
+        "mipsel",
+        "mips64",
+        "mips64el",
+        "loongarch64",
+        "sparc",
+        "sparc64",
+        "ia64",
     ];
+    let is_arch = |segment: &str| {
+        ARCHS.iter().any(|arch| {
+            segment
+                .strip_prefix(arch)
+                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphabetic()))
+        })
+    };
     let mut cut = name.len();
     for (i, _) in name.match_indices('-') {
         let segment = name[i + 1..].split(['-', '.']).next().unwrap_or("");
-        if ARCHS.contains(&segment) {
+        if is_arch(segment) {
             cut = i;
             break;
         }
@@ -718,49 +758,71 @@ fn is_app_bundle(real: &Path) -> bool {
 
 /// Shells that may run a wrapper script (the launchers of VS Code, LibreOffice
 /// or Flatpak apps are shell scripts that pass their arguments on to the real
-/// program). Every other listed launcher as a script's interpreter is refused.
+/// program). Every other `#!` interpreter is refused.
 const WRAPPER_SHELLS: &[&str] = &["sh", "bash", "dash", "ash", "zsh", "ksh", "mksh"];
 
-/// The program a `#!` line starts: its first word, or the word after `env`
-/// (skipping `NAME=value` words). `None` when the line cannot be judged
-/// safely: after `env` any option (`-S` splits a string into words), quote,
-/// `$` or `\\` makes the word the kernel hands over differ from the program
-/// that is run.
-fn script_interpreter(line: &str) -> Option<String> {
-    let mut words = line.split_whitespace();
-    let first = words.next()?;
-    if launcher_base_name(first) != "env" {
-        return Some(first.to_string());
+/// Whether `real` (resolved) is a listed shell that is a program of its own,
+/// not itself a `#!` script. Judged by the file's name, not the name it was
+/// reached by.
+fn is_wrapper_shell_file(real: &Path) -> bool {
+    use std::io::Read;
+    if !WRAPPER_SHELLS.contains(&launcher_base_name(&real.to_string_lossy()).as_str()) {
+        return false;
     }
-    let rest: Vec<&str> = words.collect();
-    if rest
-        .iter()
-        .any(|w| w.starts_with('-') || w.contains(['\'', '"', '`', '$', '\\']))
-    {
-        return None;
-    }
-    rest.into_iter()
-        .find(|w| !w.contains('='))
-        .map(str::to_string)
-}
-
-/// Whether the interpreter a `#!` line names may run a wrapper script. It
-/// must lead to a file (a path as the kernel takes it, a bare name through
-/// the search path as `env` does); a shell is accepted by its name, any
-/// other program only when neither the word nor the file it leads to is a
-/// listed launcher.
-fn is_accepted_interpreter(interpreter: &str) -> bool {
-    let Some(real) = resolve_program(interpreter) else {
+    let Ok(mut file) = std::fs::File::open(real) else {
         return false;
     };
-    WRAPPER_SHELLS.contains(&launcher_base_name(interpreter).as_str())
-        || (!is_launcher_name(interpreter) && !is_launcher_name(&real.to_string_lossy()))
+    let mut head = [0u8; 2];
+    file.read_exact(&mut head).is_ok() && head != *b"#!"
+}
+
+/// Whether a `#!` line (without its newline) names a shell to run a wrapper
+/// script. The line is read as raw bytes split on space and tab. Accepted are
+/// exactly two forms, everything else is refused:
+/// - an absolute path that resolves to a listed shell, and nothing more;
+/// - an absolute path that resolves to `env`, plus exactly one bare word
+///   (no path, no option, no `NAME=value`) that the search path resolves to a
+///   listed shell.
+fn is_accepted_shebang(line: &[u8]) -> bool {
+    let words: Vec<&[u8]> = line
+        .split(|b| matches!(b, b' ' | b'\t'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let Some(first) = words.first().and_then(|w| std::str::from_utf8(w).ok()) else {
+        return false;
+    };
+    if !first.starts_with('/') {
+        return false;
+    }
+    let Ok(real) = std::fs::canonicalize(first) else {
+        return false;
+    };
+    match words.len() {
+        1 => is_wrapper_shell_file(&real),
+        2 => {
+            if launcher_base_name(&real.to_string_lossy()) != "env" {
+                return false;
+            }
+            let Ok(name) = std::str::from_utf8(words[1]) else {
+                return false;
+            };
+            if name.starts_with('-')
+                || name.contains(|c: char| {
+                    !(c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '.'))
+                })
+            {
+                return false;
+            }
+            resolve_program(name).is_some_and(|shell| is_wrapper_shell_file(&shell))
+        }
+        _ => false,
+    }
 }
 
 /// An executable regular file. A script (`#!` line) counts only when its
-/// interpreter is a shell or not a listed launcher: a wrapper script is an
-/// ordinary program, but a script run by `python`, `perl`, `node` or
-/// `env python` hands the copy to an interpreter.
+/// interpreter line passes [`is_accepted_shebang`]: a wrapper script is an
+/// ordinary program, but a script run by `python`, `perl`, `node` or any other
+/// non-shell interpreter hands the copy to that interpreter.
 fn is_native_executable(real: &Path) -> bool {
     use std::io::{BufRead, BufReader, Read};
     let Ok(meta) = std::fs::metadata(real) else {
@@ -793,8 +855,8 @@ fn is_native_executable(real: &Path) -> bool {
     if reader.take(254).read_until(b'\n', &mut line).is_err() || line.last() != Some(&b'\n') {
         return false;
     }
-    let line = String::from_utf8_lossy(&line);
-    script_interpreter(line.trim()).is_some_and(|i| is_accepted_interpreter(&i))
+    line.pop();
+    is_accepted_shebang(&line)
 }
 
 /// Value the opener is given for a program the user set for a file type, or

@@ -432,22 +432,90 @@ fn on_linux_a_non_executable_file_is_not_a_program() {
 #[test]
 fn on_linux_a_shell_wrapper_script_is_a_program() {
     let dir = tempfile::tempdir().unwrap();
-    let other = dir.path().join("vendor-launcher");
-    write_executable(&other, b"\x7fELF");
-    for (i, content) in [
-        &b"#!/bin/sh\nexec editor \"$@\"\n"[..],
-        b"#!/usr/bin/env bash\nexec editor \"$@\"\n",
-        b"#!/usr/bin/env FOO=1 bash\n",
-        format!("#!{}\n", other.display()).as_bytes(),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let shells = dir.path().join("shells");
+    std::fs::create_dir(&shells).unwrap();
+    write_executable(&shells.join("bash"), b"\x7fELF");
+    let fake_shell = shells.join("bash");
+    let mut cases: Vec<Vec<u8>> = vec![
+        format!("#!{}\nexec editor \"$@\"\n", fake_shell.display()).into_bytes(),
+        format!("#!\t{}\t\n", fake_shell.display()).into_bytes(),
+    ];
+    // The shells the common wrappers (VS Code, LibreOffice, Flatpak) name,
+    // when this machine has them as listed shells.
+    for (path, line) in [
+        ("/bin/sh", &b"#!/bin/sh\nexec editor \"$@\"\n"[..]),
+        ("/bin/bash", b"#!/bin/bash\n"),
+        (
+            "/usr/bin/bash",
+            b"#!/usr/bin/env bash\nexec editor \"$@\"\n",
+        ),
+    ] {
+        let listed = std::fs::canonicalize(path)
+            .map(|r| WRAPPER_SHELLS.contains(&launcher_base_name(&r.to_string_lossy()).as_str()))
+            .unwrap_or(false);
+        let env_ok =
+            !line.starts_with(b"#!/usr/bin/env") || std::fs::canonicalize("/usr/bin/env").is_ok();
+        if listed && env_ok {
+            cases.push(line.to_vec());
+        }
+    }
+    assert!(!cases.is_empty());
+    for (i, content) in cases.iter().enumerate() {
         let script = dir.path().join(format!("wrapper{i}"));
         write_executable(&script, content);
         assert!(
             accepted_program_on(DesktopOs::Linux, script.to_str().unwrap(), &[]).is_some(),
-            "{content:?}"
+            "{:?}",
+            String::from_utf8_lossy(content)
+        );
+    }
+}
+
+/// Only a listed shell (judged by the file it resolves to) or `env` plus one
+/// bare shell name may run a script; every other form is refused.
+#[cfg(unix)]
+#[test]
+fn on_linux_a_script_with_any_other_interpreter_line_is_not_a_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    write_executable(&bin.join("bash"), b"\x7fELF");
+    write_executable(&bin.join("vendor-launcher"), b"\x7fELF");
+    write_executable(&bin.join("nested"), b"#!/bin/sh\n");
+    std::os::unix::fs::symlink(bin.join("vendor-launcher"), bin.join("sh")).unwrap();
+    let nested_shell = bin.join("dash");
+    write_executable(&nested_shell, b"#!/bin/sh\n");
+    let bash = bin.join("bash");
+    let mut cases: Vec<Vec<u8>> = vec![
+        // Not a listed shell.
+        format!("#!{}\n", bin.join("vendor-launcher").display()).into_bytes(),
+        // A name that says shell but resolves to another program.
+        format!("#!{}\n", bin.join("sh").display()).into_bytes(),
+        // A shell that is itself a script.
+        format!("#!{}\n", nested_shell.display()).into_bytes(),
+        // A shell with an argument or more words.
+        format!("#!{} -e\n", bash.display()).into_bytes(),
+        format!("#!{} -c x\n", bash.display()).into_bytes(),
+        // Relative interpreter, carriage return, other separators.
+        b"#!bash\n".to_vec(),
+        b"#!./bash\n".to_vec(),
+        format!("#!{}\r\n", bash.display()).into_bytes(),
+        format!("#!{}\x0b-e\n", bash.display()).into_bytes(),
+        // `env` forms beyond one bare name.
+        b"#!/usr/bin/env\n".to_vec(),
+        b"#!/usr/bin/env bash -e\n".to_vec(),
+        b"#!/usr/bin/env ../bin/bash\n".to_vec(),
+        b"#!/usr/bin/env -S bash\n".to_vec(),
+    ];
+    // `env` followed by a bare name that is not a shell.
+    cases.push(b"#!/usr/bin/env vendor-launcher\n".to_vec());
+    for (i, content) in cases.iter().enumerate() {
+        let script = dir.path().join(format!("tool{i}"));
+        write_executable(&script, content);
+        assert!(
+            accepted_program_on(DesktopOs::Linux, script.to_str().unwrap(), &[]).is_none(),
+            "{:?}",
+            String::from_utf8_lossy(content)
         );
     }
 }
@@ -634,6 +702,21 @@ fn a_listed_name_with_a_version_suffix_is_a_launcher_but_an_editor_that_only_beg
         "/usr/bin/sh-aarch64-linux-musl",
         "zsh-armv7",
         "qemu-x86_64",
+        // One row per architecture token family.
+        "bash-amd64",
+        "bash-x64",
+        "bash-arm64",
+        "bash-armhf",
+        "bash-armel",
+        "bash-armv7l",
+        "bash-i686",
+        "bash-ppc64le",
+        "sh-riscv64",
+        "sh-s390x",
+        "sh-mips64el",
+        "sh-loongarch64",
+        "/usr/bin/python3-x86",
+        "bash-x86_64_v2",
         "/usr/bin/luajit-2.1.0-beta3",
         "wish86t.exe",
         "tclsh86t",
@@ -667,6 +750,9 @@ fn a_listed_name_with_a_version_suffix_is_a_launcher_but_an_editor_that_only_beg
         "code-x86_64",
         "armadillo-editor",
         "editor-armor",
+        "armadillo-editor",
+        "code-amd64",
+        "editor-arm64-gui",
     ] {
         assert!(!is_launcher_name(name), "{name}");
     }

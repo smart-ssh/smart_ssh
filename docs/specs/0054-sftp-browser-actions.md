@@ -389,12 +389,13 @@ Wie „Edit with…“ in Transfer-Clients:
    App den aufgelösten Pfad. Als Programm gilt unter Windows nur eine
    `.exe`- oder `.com`-Datei, unter macOS nur ein Programmpaket (`.app`), unter
    Linux nur eine ausführbare Datei; ein Skript (`#!`-Zeile) zählt mit, weil
-   Wrapper-Skripte gewöhnliche Programme sind, außer sein Interpreter (auch das
-   Programm nach `env`) ist ein aufgeführter Starter, der keine Shell ist, etwa
-   `python` oder `perl` (unter WSL beides). Ein Skript wird auch abgelehnt,
-   wenn seine `#!`-Zeile nicht innerhalb der vom Kernel gelesenen Länge endet,
-   der Interpreter nicht gefunden wird (der aufgelöste Pfad wird mitbeurteilt)
-   oder nach `env` eine Option, ein Anführungszeichen, `$` oder `\` steht. Sie
+   Wrapper-Skripte gewöhnliche Programme sind, aber nur, wenn die
+   `#!`-Zeile aus genau einem absoluten Pfad besteht, der zu einer Shell
+   (`sh`, `bash`, `dash`, `ash`, `zsh`, `ksh`, `mksh`) führt, die selbst kein
+   Skript ist, oder aus dem absoluten Pfad von `env` und genau einem Namen
+   ohne Pfad, Option oder `NAME=wert`, den die Suchpfade zu einer solchen Shell
+   auflösen. Jedes andere Skript wird abgelehnt, ebenso eine `#!`-Zeile, die
+   nicht innerhalb der vom Kernel gelesenen Länge endet. Sie
    lehnt es ab und öffnet die Kopie
    dann nicht, wenn es eine Shell, ein Skript-Interpreter, ein Terminal, ein
    Lader oder ein Starter ist (z. B. `sh`, `bash`, `python`, `perl`, `node`,

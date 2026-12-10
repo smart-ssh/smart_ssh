@@ -603,12 +603,12 @@ Risks we know about and accept, with the reason.
   app's own folders or the download folder, or when the file is not a plain
   program: on Windows only `.exe` and `.com` files count, on macOS only
   application bundles, on Linux only executable files; a script (`#!` line)
-  counts too, as a wrapper script is an ordinary program, unless its
-  interpreter (the program after `env` included) is a listed launcher other
-  than a shell (under WSL either kind); the interpreter must resolve to a
-  file and is judged by the resolved path too, and a script is refused when
-  its `#!` line does not end inside the kernel's window or has an option,
-  quote, `$` or `\` after `env`. The opener is given the resolved path, not the
+  counts too, as a wrapper script is an ordinary program, but only
+  when its `#!` line (raw bytes, split on space and tab) is one absolute path
+  that resolves to a listed shell which is not itself a script, or the
+  absolute path of `env` plus exactly one bare name that the search path
+  resolves to such a shell; every other script is refused, as is a line that
+  does not end inside the kernel's window. The opener is given the resolved path, not the
   setting. The name check is a deny list and cannot be complete: a program
   that is not listed and that runs, installs or forwards what it is given
   (for example a plugin host or a custom wrapper binary) is accepted if the
