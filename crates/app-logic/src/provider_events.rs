@@ -37,10 +37,11 @@ pub fn emit_chat_provider_activity(
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub(crate) struct ChatProviderConfirmationPayload {
     session_id: SessionId,
-    request_id: String,
-    title: String,
-    detail: Option<String>,
-    options: Vec<crate::dto::ProviderConfirmationOptionDto>,
+    /// The question, with the registry key of its registration (never reused
+    /// in a session); the answer and the settled event refer to that key, not
+    /// to the provider's id. Same shape the chat re-sync lists.
+    #[serde(flatten)]
+    confirmation: crate::dto::OpenProviderConfirmationDto,
 }
 
 /// Issue #1639: an AI provider asks the user a question while its answer
@@ -49,6 +50,7 @@ pub(crate) struct ChatProviderConfirmationPayload {
 pub fn emit_chat_provider_confirmation(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
+    key: &str,
     confirmation: &ssh_manager_core::ai::ProviderConfirmation,
 ) {
     emit(
@@ -56,14 +58,10 @@ pub fn emit_chat_provider_confirmation(
         names::CHAT_PROVIDER_CONFIRMATION,
         &ChatProviderConfirmationPayload {
             session_id,
-            request_id: confirmation.request_id.clone(),
-            title: confirmation.title.clone(),
-            detail: confirmation.detail.clone(),
-            options: confirmation
-                .options
-                .iter()
-                .map(crate::dto::ProviderConfirmationOptionDto::from)
-                .collect(),
+            confirmation: crate::dto::OpenProviderConfirmationDto::new(
+                key.to_string(),
+                confirmation,
+            ),
         },
     );
 }
@@ -73,7 +71,8 @@ pub fn emit_chat_provider_confirmation(
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 pub(crate) struct ChatProviderConfirmationSettledPayload {
     session_id: SessionId,
-    request_id: String,
+    /// Registry key of the settled registration.
+    key: String,
     /// The chosen option id; `None` when the request was cancelled (turn
     /// stopped or stream ended): treated as rejected. When the session is
     /// closed no settled event is sent.
@@ -85,7 +84,7 @@ pub(crate) struct ChatProviderConfirmationSettledPayload {
 pub fn emit_chat_provider_confirmation_settled(
     emitter: &dyn EventEmitter,
     session_id: SessionId,
-    request_id: &str,
+    key: &str,
     chosen_option_id: Option<String>,
 ) {
     emit(
@@ -93,7 +92,7 @@ pub fn emit_chat_provider_confirmation_settled(
         names::CHAT_PROVIDER_CONFIRMATION_SETTLED,
         &ChatProviderConfirmationSettledPayload {
             session_id,
-            request_id: request_id.to_string(),
+            key: key.to_string(),
             chosen_option_id,
         },
     );

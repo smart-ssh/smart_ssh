@@ -1,15 +1,34 @@
 // Issue #1020, Spec 0114 §4: rebuilding the chat from the backend after the
 // app returns from the background.
 import type { ChatItem } from "../components/ChatPanel";
-import type { ChatActionProposedEvent, ChatHistoryEntryDto } from "../api/types";
+import type { ChatActionProposedEvent, ChatHistoryEntryDto, OpenProviderConfirmationDto } from "../api/types";
 
 /** History plus the confirmation that still waits (`chat-action-proposed`
  * payload), to rebuild a chat after missed events. */
 export interface ChatResyncDto {
   history: ChatHistoryEntryDto[];
   pendingProposal: ChatActionProposedEvent | null;
-  /** Request ids of the provider confirmations that are still open. */
-  openProviderRequests: string[];
+  /** The provider confirmations that are still open. */
+  openProviderConfirmations: OpenProviderConfirmation[];
+}
+
+/** An open provider confirmation as listed by the re-sync (same content as
+ * the `chat-provider-confirmation` event). */
+export type OpenProviderConfirmation = OpenProviderConfirmationDto;
+
+/** The open card for a provider confirmation (live event and re-sync). The id
+ * derives from the key, which is never reused in a session. */
+export function openProviderConfirmationItem(c: OpenProviderConfirmation): ChatItem {
+  return {
+    type: "providerConfirmation",
+    id: `provider-confirmation:${c.key}`,
+    key: c.key,
+    title: c.title,
+    detail: c.detail,
+    options: c.options,
+    status: "open",
+    chosenOptionId: null,
+  };
 }
 
 /** Process-wide counter behind `freshId`. */
@@ -125,9 +144,12 @@ const LIVE_ONLY_TYPES: ReadonlySet<ChatItem["type"]> = new Set([
 /** Issue #1020: the chat after a re-sync — stored history, the still-waiting
  * confirmation, and the live items the backend history does not hold yet
  * (running commands, the partial answer being streamed). A carried provider
- * confirmation whose request id is not in `openProviderRequests` was settled
+ * confirmation whose key is not in `openProviderConfirmations` was settled
  * while events were missed (an unanswered request counts as rejected), so it
- * is closed as cancelled. Only items that existed when the re-sync request was
+ * is closed as cancelled; a listed one without a card was asked while events
+ * were missed and is added as an open card unless its settled event was seen
+ * (`settledProviderKeys`). Keys are never reused, so a card and a listed
+ * confirmation are the same question exactly when the keys match. Only items that existed when the re-sync request was
  * sent (`existedAtRequest`, item ids) are judged by the backend's answer: a
  * provider card or action card added after that point is carried unchanged,
  * since the backend may have registered it after reading its state (issue #1823). */
@@ -135,8 +157,9 @@ export function mergeResyncedItems(
   current: ChatItem[],
   rebuilt: ChatItem[],
   pendingActionId: string | null,
-  openProviderRequests: readonly string[],
+  openProviderConfirmations: readonly OpenProviderConfirmation[],
   existedAtRequest: ReadonlySet<string>,
+  settledProviderKeys: ReadonlySet<string>,
 ): ChatItem[] {
   const last = current[current.length - 1];
   const rebuiltLast = rebuilt[rebuilt.length - 1];
@@ -159,15 +182,25 @@ export function mergeResyncedItems(
               (item.decision === "AutoExec" ||
                 (item.responded && item.userDecision !== "deny"))))),
   );
+  const openKeys = new Set(openProviderConfirmations.map((c) => c.key));
+  const shownKeys = new Set(
+    current.flatMap((item) => (item.type === "providerConfirmation" ? [item.key] : [])),
+  );
+  // A key the backend reported settled (event seen) is not open any more,
+  // whatever an older listing says.
+  const missed: ChatItem[] = openProviderConfirmations
+    .filter((c) => !shownKeys.has(c.key) && !settledProviderKeys.has(c.key))
+    .map(openProviderConfirmationItem);
   return [
     ...rebuilt,
     ...carried.map((item) =>
       item.type === "providerConfirmation" &&
       item.status === "open" &&
       existedAtRequest.has(item.id) &&
-      !openProviderRequests.includes(item.requestId)
+      !openKeys.has(item.key)
         ? { ...item, status: "cancelled" as const }
         : item,
     ),
+    ...missed,
   ];
 }

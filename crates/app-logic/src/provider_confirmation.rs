@@ -9,7 +9,7 @@
 //! `Cancelled`: unanswered means rejected. Nothing here executes anything or
 //! touches the filter engine; a confirmation is not an `ActionProposed`.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use ssh_manager_core::ai::{AiProvider, ConfirmationOutcome, ProviderConfirmation};
@@ -20,114 +20,164 @@ use ssh_manager_core::sync::lock_tolerating_poison;
 pub enum ProviderAnswerResult {
     /// Handed to the provider.
     Resolved,
-    /// No open request with this id (already settled, never existed): ignored.
+    /// No open registration with this key (already settled, never existed): ignored.
     UnknownRequest,
-    /// The request is open but has no such option: ignored, stays open.
+    /// The registration is open but has no such option: ignored, stays open.
     UnknownOption,
 }
 
-/// Open provider confirmations: request id → the option ids it accepts.
+/// One open registration; the provider's own request id is `request.request_id`.
+struct OpenRequest {
+    /// The sanitized request as shown to the user (kept so a re-sync can show
+    /// a question whose event the webview missed).
+    request: ProviderConfirmation,
+}
+
+#[derive(Default)]
+struct Inner {
+    /// Next key; only ever incremented, so a key is never reused in a session.
+    next_key: u64,
+    open: BTreeMap<u64, OpenRequest>,
+}
+
+/// Open provider confirmations of a session, keyed by a registry-generated key
+/// (per-session monotonic counter, rendered as a decimal string). The key, not
+/// the provider's request id, identifies a question towards the user: a
+/// provider that reuses a request id after settlement gets a new key, so an
+/// answer or settle event can only ever concern the registration it was made
+/// for. The provider's request id is used only for `resolve_confirmation`.
 #[derive(Default)]
 pub struct ProviderConfirmations {
-    open: Mutex<HashMap<String, Vec<String>>>,
+    inner: Mutex<Inner>,
+}
+
+/// The registry key a caller-supplied string stands for: only the exact string
+/// `register` issued (decimal, no sign, no leading zeros). Anything else that
+/// `u64::from_str` would still accept (`+5`, `05`) names no registration, so
+/// the settled event can only ever echo a key the registry issued.
+fn parse_key(key: &str) -> Option<u64> {
+    key.parse::<u64>().ok().filter(|k| k.to_string() == key)
 }
 
 impl ProviderConfirmations {
-    /// `true` while a request with this id is open.
+    /// `true` while a request with this provider request id is open.
     pub fn is_open(&self, request_id: &str) -> bool {
-        lock_tolerating_poison(&self.open).contains_key(request_id)
+        lock_tolerating_poison(&self.inner)
+            .open
+            .values()
+            .any(|r| r.request.request_id == request_id)
     }
 
-    /// Ids of all open requests, sorted for a stable order.
-    pub fn open_ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = lock_tolerating_poison(&self.open).keys().cloned().collect();
-        ids.sort();
-        ids
+    /// All open registrations as (key, request), in registration order.
+    pub fn open_requests(&self) -> Vec<(String, ProviderConfirmation)> {
+        lock_tolerating_poison(&self.inner)
+            .open
+            .iter()
+            .map(|(key, r)| (key.to_string(), r.request.clone()))
+            .collect()
     }
 
-    /// Registers an open request. `false` when the id is already open (the
-    /// provider reused it): the new request is ignored, so the open one gets
-    /// exactly one outcome.
-    pub fn register(&self, request: &ProviderConfirmation) -> bool {
-        let mut open = lock_tolerating_poison(&self.open);
-        if open.contains_key(&request.request_id) {
-            return false;
+    /// Registers an open request and returns its new key. `None` when the
+    /// provider request id is already open (the provider reused it): the new
+    /// request is ignored, so the open one gets exactly one outcome.
+    pub fn register(&self, request: &ProviderConfirmation) -> Option<String> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        if inner
+            .open
+            .values()
+            .any(|r| r.request.request_id == request.request_id)
+        {
+            return None;
         }
-        open.insert(
-            request.request_id.clone(),
-            request.options.iter().map(|o| o.id.clone()).collect(),
+        let key = inner.next_key;
+        inner.next_key += 1;
+        inner.open.insert(
+            key,
+            OpenRequest {
+                request: request.clone(),
+            },
         );
-        true
+        Some(key.to_string())
     }
 
-    /// Passes the user's choice to `provider`. Unknown request or option ids
-    /// are ignored and logged, never an error for the caller. The removal and
-    /// the resolve happen under the registry lock, so a concurrent
-    /// `refuse_unless_open` of the same id cannot add a second outcome.
+    /// Passes the user's choice to `provider`. Unknown keys or option ids are
+    /// ignored and logged, never an error for the caller. The removal and the
+    /// resolve happen under the registry lock, so a concurrent
+    /// `refuse_unless_open` of the same request id cannot add a second outcome.
     pub fn answer(
         &self,
         provider: &dyn AiProvider,
-        request_id: &str,
+        key: &str,
         option_id: &str,
     ) -> ProviderAnswerResult {
-        let mut open = lock_tolerating_poison(&self.open);
-        match open.get(request_id) {
-            None => {
-                tracing::warn!("answer for an unknown provider confirmation ignored");
-                return ProviderAnswerResult::UnknownRequest;
-            }
-            Some(options) if !options.iter().any(|o| o == option_id) => {
-                tracing::warn!("answer with an unknown option for a provider confirmation ignored");
-                return ProviderAnswerResult::UnknownOption;
-            }
-            Some(_) => {
-                open.remove(request_id);
-            }
+        let mut inner = lock_tolerating_poison(&self.inner);
+        let Some(key) = parse_key(key).filter(|k| inner.open.contains_key(k)) else {
+            tracing::warn!("answer for an unknown provider confirmation ignored");
+            return ProviderAnswerResult::UnknownRequest;
+        };
+        if !inner.open[&key]
+            .request
+            .options
+            .iter()
+            .any(|o| o.id == option_id)
+        {
+            tracing::warn!("answer with an unknown option for a provider confirmation ignored");
+            return ProviderAnswerResult::UnknownOption;
         }
+        let Some(request) = inner.open.remove(&key) else {
+            return ProviderAnswerResult::UnknownRequest;
+        };
         provider.resolve_confirmation(
-            request_id,
+            &request.request.request_id,
             ConfirmationOutcome::Chosen(option_id.to_string()),
         );
-        drop(open);
+        drop(inner);
         ProviderAnswerResult::Resolved
     }
 
-    /// Resolves a request that is never shown as `Cancelled`, unless its id is
-    /// open: the check and the resolve happen under the registry lock, so a
-    /// concurrent `register` of the same id cannot get a second outcome.
-    /// Returns `false` (nothing resolved) when the id is open.
+    /// Resolves a request that is never shown as `Cancelled`, unless its
+    /// request id is open: the check and the resolve happen under the registry
+    /// lock, so a concurrent `register` of the same id cannot get a second
+    /// outcome. Returns `false` (nothing resolved) when the id is open.
     pub fn refuse_unless_open(&self, provider: &dyn AiProvider, request_id: &str) -> bool {
-        let open = lock_tolerating_poison(&self.open);
-        if open.contains_key(request_id) {
+        let inner = lock_tolerating_poison(&self.inner);
+        if inner
+            .open
+            .values()
+            .any(|r| r.request.request_id == request_id)
+        {
             return false;
         }
         provider.resolve_confirmation(request_id, ConfirmationOutcome::Cancelled);
-        drop(open);
+        drop(inner);
         true
     }
 
-    /// Resolves one open request as `Cancelled` (under the registry lock);
-    /// `false` if it was not open.
-    pub fn cancel(&self, provider: &dyn AiProvider, request_id: &str) -> bool {
-        let mut open = lock_tolerating_poison(&self.open);
-        let was_open = open.remove(request_id).is_some();
-        if was_open {
-            provider.resolve_confirmation(request_id, ConfirmationOutcome::Cancelled);
-        }
-        drop(open);
-        was_open
+    /// Resolves one open registration as `Cancelled` (under the registry
+    /// lock); `false` if it was not open.
+    pub fn cancel(&self, provider: &dyn AiProvider, key: &str) -> bool {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        let Some(request) = parse_key(key).and_then(|k| inner.open.remove(&k)) else {
+            return false;
+        };
+        provider.resolve_confirmation(&request.request.request_id, ConfirmationOutcome::Cancelled);
+        drop(inner);
+        true
     }
 
-    /// Resolves every open request as `Cancelled` (under the registry lock)
-    /// and returns their ids.
+    /// Resolves every open registration as `Cancelled` (under the registry
+    /// lock) and returns their keys.
     pub fn cancel_all(&self, provider: &dyn AiProvider) -> Vec<String> {
-        let mut open = lock_tolerating_poison(&self.open);
-        let ids: Vec<String> = open.drain().map(|(id, _)| id).collect();
-        for id in &ids {
-            provider.resolve_confirmation(id, ConfirmationOutcome::Cancelled);
+        let mut inner = lock_tolerating_poison(&self.inner);
+        let open = std::mem::take(&mut inner.open);
+        let mut keys = Vec::with_capacity(open.len());
+        for (key, request) in open {
+            provider
+                .resolve_confirmation(&request.request.request_id, ConfirmationOutcome::Cancelled);
+            keys.push(key.to_string());
         }
-        drop(open);
-        ids
+        drop(inner);
+        keys
     }
 }
 
@@ -150,15 +200,82 @@ mod tests {
     }
 
     #[test]
-    fn open_ids_lists_only_requests_that_are_still_open() {
+    fn open_requests_lists_only_registrations_that_are_still_open() {
         let open = ProviderConfirmations::default();
-        assert!(open.register(&request("b")));
-        assert!(open.register(&request("a")));
-        assert_eq!(open.open_ids(), vec!["a".to_string(), "b".to_string()]);
-        assert!(!open.register(&request("a")), "a reused open id is refused");
-        // The re-sync list must drop a request once it is settled.
-        open.open.lock().unwrap().remove("a");
-        assert_eq!(open.open_ids(), vec!["b".to_string()]);
+        let b = open.register(&request("b")).unwrap();
+        let a = open.register(&request("a")).unwrap();
+        let keys = |open: &ProviderConfirmations| -> Vec<String> {
+            open.open_requests().into_iter().map(|(k, _)| k).collect()
+        };
+        assert_eq!(keys(&open), vec![b.clone(), a.clone()]);
+        assert_eq!(open.open_requests()[0].1.request_id, "b");
+        assert!(
+            open.register(&request("a")).is_none(),
+            "a reused open id is refused"
+        );
+        // The re-sync list must drop a registration once it is settled.
+        let probe = LockProbe::new(&open);
+        assert!(open.cancel(&probe, &a));
+        assert_eq!(keys(&open), vec![b]);
+    }
+
+    /// A provider that reuses a request id after settlement gets a new key,
+    /// and an answer with the old key neither resolves nor disturbs the new
+    /// registration: each registration gets exactly one outcome.
+    #[test]
+    fn reused_request_id_gets_a_new_key_and_a_stale_key_is_ignored() {
+        let registry = ProviderConfirmations::default();
+        let probe = LockProbe::new(&registry);
+        let first = registry.register(&request("x")).unwrap();
+        assert_eq!(
+            registry.answer(&probe, &first, "yes"),
+            ProviderAnswerResult::Resolved
+        );
+        let second = registry.register(&request("x")).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(
+            registry.answer(&probe, &first, "yes"),
+            ProviderAnswerResult::UnknownRequest
+        );
+        assert!(!registry.cancel(&probe, &first));
+        assert!(registry.is_open("x"), "the newer registration stays open");
+        assert_eq!(probe.resolved.lock().unwrap().len(), 1);
+        assert_eq!(
+            registry.answer(&probe, "not-a-key", "yes"),
+            ProviderAnswerResult::UnknownRequest
+        );
+        assert_eq!(
+            registry.answer(&probe, &second, "nope"),
+            ProviderAnswerResult::UnknownOption
+        );
+        assert_eq!(
+            registry.answer(&probe, &second, "yes"),
+            ProviderAnswerResult::Resolved
+        );
+        assert_eq!(probe.resolved.lock().unwrap().len(), 2);
+    }
+
+    /// A key that parses to an issued number but is not the issued string
+    /// (`+0`, `00`) does not answer or cancel that registration.
+    #[test]
+    fn only_the_exact_issued_key_is_accepted() {
+        let registry = ProviderConfirmations::default();
+        let probe = LockProbe::new(&registry);
+        let key = registry.register(&request("a")).unwrap();
+        assert_eq!(key, "0");
+        for alias in ["+0", "00", " 0", "0 ", "-0", ""] {
+            assert_eq!(
+                registry.answer(&probe, alias, "yes"),
+                ProviderAnswerResult::UnknownRequest,
+                "{alias:?}"
+            );
+            assert!(!registry.cancel(&probe, alias), "{alias:?}");
+        }
+        assert!(probe.resolved.lock().unwrap().is_empty());
+        assert_eq!(
+            registry.answer(&probe, &key, "yes"),
+            ProviderAnswerResult::Resolved
+        );
     }
 
     /// Provider that records whether the registry lock was held while it was
@@ -166,6 +283,18 @@ mod tests {
     struct LockProbe<'a> {
         registry: &'a ProviderConfirmations,
         lock_was_held: Mutex<Vec<bool>>,
+        /// Provider request ids that got an outcome.
+        resolved: Mutex<Vec<String>>,
+    }
+
+    impl<'a> LockProbe<'a> {
+        fn new(registry: &'a ProviderConfirmations) -> Self {
+            Self {
+                registry,
+                lock_was_held: Mutex::new(Vec::new()),
+                resolved: Mutex::new(Vec::new()),
+            }
+        }
     }
 
     impl AiProvider for LockProbe<'_> {
@@ -177,8 +306,9 @@ mod tests {
             Box::pin(futures::stream::empty())
         }
 
-        fn resolve_confirmation(&self, _request_id: &str, _outcome: ConfirmationOutcome) {
-            let held = self.registry.open.try_lock().is_err();
+        fn resolve_confirmation(&self, request_id: &str, _outcome: ConfirmationOutcome) {
+            self.resolved.lock().unwrap().push(request_id.to_string());
+            let held = self.registry.inner.try_lock().is_err();
             self.lock_was_held.lock().unwrap().push(held);
         }
     }
@@ -188,11 +318,8 @@ mod tests {
     #[test]
     fn refuse_unless_open_resolves_under_the_registry_lock() {
         let registry = ProviderConfirmations::default();
-        let probe = LockProbe {
-            registry: &registry,
-            lock_was_held: Mutex::new(Vec::new()),
-        };
-        assert!(registry.register(&request("a")));
+        let probe = LockProbe::new(&registry);
+        registry.register(&request("a")).unwrap();
         assert!(
             !registry.refuse_unless_open(&probe, "a"),
             "open id: no outcome"
@@ -207,19 +334,16 @@ mod tests {
     #[test]
     fn answer_cancel_and_cancel_all_resolve_under_the_registry_lock() {
         let registry = ProviderConfirmations::default();
-        let probe = LockProbe {
-            registry: &registry,
-            lock_was_held: Mutex::new(Vec::new()),
-        };
-        assert!(registry.register(&request("a")));
+        let probe = LockProbe::new(&registry);
+        let a = registry.register(&request("a")).unwrap();
         assert_eq!(
-            registry.answer(&probe, "a", "yes"),
+            registry.answer(&probe, &a, "yes"),
             ProviderAnswerResult::Resolved
         );
-        assert!(registry.register(&request("b")));
-        assert!(registry.cancel(&probe, "b"));
-        assert!(registry.register(&request("c")));
-        assert_eq!(registry.cancel_all(&probe), vec!["c".to_string()]);
+        let b = registry.register(&request("b")).unwrap();
+        assert!(registry.cancel(&probe, &b));
+        let c = registry.register(&request("c")).unwrap();
+        assert_eq!(registry.cancel_all(&probe), vec![c]);
         assert_eq!(*probe.lock_was_held.lock().unwrap(), vec![true, true, true]);
     }
 }

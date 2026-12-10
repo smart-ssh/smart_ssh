@@ -11,7 +11,7 @@ function item(status: CardItem["status"]): CardItem {
   return {
     type: "providerConfirmation",
     id: "c1",
-    requestId: "r1",
+    key: "r1",
     title: "Continue?",
     detail: null,
     options: [{ id: "no", label: "No", kind: "reject" }],

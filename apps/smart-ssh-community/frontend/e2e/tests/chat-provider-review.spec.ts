@@ -37,7 +37,7 @@ test("provider confirmation: reject focused first, Tab reaches every button, car
   const sessionId = await openSession(app, "db-primary");
   await app.emit("chat-provider-confirmation", {
     sessionId,
-    requestId: "r1",
+    key: "r1",
     title: "Allow the tool to read /etc?",
     detail: "The provider wants to read configuration files.",
     options,
@@ -55,7 +55,7 @@ test("provider confirmation: reject focused first, Tab reaches every button, car
   await card.getByRole("button", { name: "Allow once" }).focus();
   await app.page.keyboard.press("Enter");
   const answers = await app.calls("answer_provider_confirmation");
-  expect(answers.map((c) => c.args)).toEqual([{ sessionId, requestId: "r1", optionId: "once" }]);
+  expect(answers.map((c) => c.args)).toEqual([{ sessionId, key: "r1", optionId: "once" }]);
   await expect(card.getByRole("button")).toHaveCount(0);
   await expect(card).toContainText("You chose: Allow once");
   await expect(card).not.toContainText("Nothing is run on the server");
@@ -65,8 +65,8 @@ test("provider confirmation: reject focused first, Tab reaches every button, car
 test("provider confirmation: a cancelled request shows 'Cancelled'", async ({ app }) => {
   await app.launch(populated());
   const sessionId = await openSession(app, "db-primary");
-  await app.emit("chat-provider-confirmation", { sessionId, requestId: "r2", title: "Allow?", detail: null, options });
-  await app.emit("chat-provider-confirmation-settled", { sessionId, requestId: "r2", chosenOptionId: null });
+  await app.emit("chat-provider-confirmation", { sessionId, key: "r2", title: "Allow?", detail: null, options });
+  await app.emit("chat-provider-confirmation-settled", { sessionId, key: "r2", chosenOptionId: null });
   const card = app.page.getByTestId("provider-confirmation");
   await expect(card).toContainText("Cancelled");
   await expect(card.getByRole("button")).toHaveCount(0);

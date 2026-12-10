@@ -116,6 +116,14 @@ fn confirmation(request_id: &str) -> ProviderConfirmation {
     }
 }
 
+fn open_keys(session: &Session) -> Vec<String> {
+    session
+        .open_provider_confirmations()
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect()
+}
+
 async fn run_turn(session: &Session, emitter: &TestEmitter) {
     run_chat_turn(
         session,
@@ -231,7 +239,7 @@ async fn test_provider_receives_exactly_the_option_the_user_chose() {
     let user = async {
         wait_for_event(&emitter, "chat-provider-confirmation").await;
         assert_eq!(
-            session.answer_provider_confirmation("r1", "yes"),
+            session.answer_provider_confirmation("0", "yes"),
             ProviderAnswerResult::Resolved
         );
         release.notify_one();
@@ -317,7 +325,7 @@ async fn test_a_stream_that_ends_resolves_an_open_confirmation_as_cancelled() {
     );
     // A late answer for the settled request is ignored.
     assert_eq!(
-        session.answer_provider_confirmation("r1", "yes"),
+        session.answer_provider_confirmation("0", "yes"),
         ProviderAnswerResult::UnknownRequest
     );
     assert_eq!(resolutions.lock().unwrap().len(), 1);
@@ -340,13 +348,13 @@ async fn test_answer_for_an_unknown_request_or_option_is_ignored() {
         ProviderAnswerResult::UnknownRequest
     );
     assert_eq!(
-        session.answer_provider_confirmation("r1", "not-an-option"),
+        session.answer_provider_confirmation("0", "not-an-option"),
         ProviderAnswerResult::UnknownOption
     );
     assert!(resolutions.lock().unwrap().is_empty());
     // The request is still open and can be answered properly.
     assert_eq!(
-        session.answer_provider_confirmation("r1", "no"),
+        session.answer_provider_confirmation("0", "no"),
         ProviderAnswerResult::Resolved
     );
 }
@@ -549,7 +557,7 @@ async fn test_reused_open_request_id_is_ignored_without_an_outcome() {
     assert_eq!(count(&emitter, "chat-provider-confirmation"), 1);
     assert!(resolutions.lock().unwrap().is_empty());
     assert_eq!(
-        session.answer_provider_confirmation("r1", "yes"),
+        session.answer_provider_confirmation("0", "yes"),
         ProviderAnswerResult::Resolved
     );
     assert_eq!(
@@ -637,7 +645,7 @@ async fn test_side_call_with_an_open_chat_id_gets_no_outcome() {
     );
 
     assert_eq!(
-        session.answer_provider_confirmation("r1", "yes"),
+        session.answer_provider_confirmation("0", "yes"),
         ProviderAnswerResult::Resolved
     );
     assert_eq!(
@@ -680,7 +688,7 @@ async fn test_confirmation_with_an_unusable_id_is_refused_and_not_emitted() {
         .unwrap()
         .iter()
         .all(|(_, o)| *o == ConfirmationOutcome::Cancelled));
-    assert!(session.open_provider_confirmation_ids().is_empty());
+    assert!(session.open_provider_confirmations().is_empty());
 }
 
 /// The explicit close path (`reject_pending_confirmation_on_close`) resolves
@@ -821,4 +829,46 @@ async fn test_summary_and_title_side_calls_leave_an_open_chat_id_alone() {
         resolutions.lock().unwrap().is_empty(),
         "title call must not resolve the open id"
     );
+}
+
+#[tokio::test]
+async fn test_reused_request_id_is_announced_under_a_new_key() {
+    let (provider, resolutions, _release) = ScriptedProvider::new(vec![], End::Hang);
+    let session = session_with_ai_provider(provider, MockSshTransport::default());
+    let emitter = TestEmitter::default();
+    let handle = |emitter: &TestEmitter| {
+        super::super::provider_notices::handle_confirmation(
+            &session,
+            Uuid::new_v4(),
+            emitter,
+            confirmation("x"),
+        )
+    };
+    handle(&emitter);
+    let first = open_keys(&session);
+    assert_eq!(first.len(), 1);
+    assert_eq!(
+        session.answer_provider_confirmation(&first[0], "yes"),
+        ProviderAnswerResult::Resolved
+    );
+    handle(&emitter);
+    let second = open_keys(&session);
+    assert_eq!(second.len(), 1);
+    assert_ne!(first, second);
+
+    // The answer meant for the first question cannot resolve the second.
+    assert_eq!(
+        session.answer_provider_confirmation(&first[0], "yes"),
+        ProviderAnswerResult::UnknownRequest
+    );
+    assert_eq!(resolutions.lock().unwrap().len(), 1);
+    let keys: Vec<String> = emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(n, _)| n == "chat-provider-confirmation")
+        .map(|(_, p)| p["key"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(keys, vec![first[0].clone(), second[0].clone()]);
 }

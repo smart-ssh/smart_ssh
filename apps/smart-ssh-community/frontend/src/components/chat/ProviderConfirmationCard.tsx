@@ -31,7 +31,7 @@ export function ProviderConfirmationCard({
   focusComposer,
 }: {
   item: CardItem;
-  onAnswer: (requestId: string, optionId: string) => void;
+  onAnswer: (key: string, optionId: string) => void;
   /** Focuses the chat composer; returns whether it now has focus. */
   focusComposer?: () => boolean;
 }) {
@@ -85,7 +85,7 @@ export function ProviderConfirmationCard({
                 variant={option.kind === "reject" ? "secondary" : "ghost"}
                 size="sm"
                 className="max-w-full !whitespace-normal break-words"
-                onClick={() => onAnswer(item.requestId, option.id)}
+                onClick={() => onAnswer(item.key, option.id)}
               >
                 <bdi>{option.label}</bdi>
               </Button>

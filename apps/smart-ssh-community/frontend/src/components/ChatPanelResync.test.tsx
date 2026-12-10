@@ -52,8 +52,8 @@ const RESULT_ENTRY = {
   truncated: false,
 };
 
-async function resume(resync: Omit<ChatResyncDto, "openProviderRequests">) {
-  vi.mocked(getChatResync).mockResolvedValue({ openProviderRequests: [], ...resync });
+async function resume(resync: Omit<ChatResyncDto, "openProviderConfirmations">) {
+  vi.mocked(getChatResync).mockResolvedValue({ openProviderConfirmations: [], ...resync });
   act(() => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
