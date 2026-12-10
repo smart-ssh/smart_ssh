@@ -203,6 +203,8 @@ fn read_word(
 /// What a decoded NUL does in `$'…'`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum NulEnds {
+    /// The NUL is dropped and the string goes on.
+    Dropped,
     /// The rest of the string is dropped, the word goes on (bash, ksh93, mksh).
     String,
     /// The rest of the word is dropped, as the C string a program gets ends
@@ -289,8 +291,15 @@ impl AnsiCReading {
         empty_hex: EmptyHex::Nothing,
     };
 
-    pub(crate) const ALL: [Self; 6] = [
+    /// bash with a NUL that is dropped, the string goes on.
+    pub(crate) const NUL_DROPPED: Self = Self {
+        nul: NulEnds::Dropped,
+        ..Self::BASH
+    };
+
+    pub(crate) const ALL: [Self; 7] = [
         Self::BASH,
+        Self::NUL_DROPPED,
         Self::ZSH,
         Self::KSH93,
         Self::MKSH,
@@ -339,7 +348,9 @@ pub(super) fn ansi_c_body(
         // read it as a C string.
         if text[before..].starts_with('\0') {
             text.truncate(before);
-            return closed.then_some(reading.nul == NulEnds::Word);
+            if reading.nul != NulEnds::Dropped {
+                return closed.then_some(reading.nul == NulEnds::Word);
+            }
         }
     }
     closed.then_some(false)

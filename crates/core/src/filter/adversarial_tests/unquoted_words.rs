@@ -240,8 +240,10 @@ fn unquote_all_words_follows_bash_quirks() {
 
 #[test]
 fn unquoted_forms_contain_the_nul_readings() {
-    // bash ends the string at a NUL, zsh and tcsh the whole word.
+    // bash ends the string at a NUL, zsh and tcsh the whole word, another
+    // reading drops the NUL and goes on.
     let forms = crate::filter::unquoted_word_forms(&["x$'a\\0b'y z".to_string()]);
+    assert!(forms.contains(&"xaby z".to_string()), "{forms:?}");
     assert!(forms.contains(&"xay z".to_string()), "{forms:?}");
     assert!(forms.contains(&"xa z".to_string()), "{forms:?}");
 }
@@ -268,6 +270,8 @@ fn other_shell_rm(target: char) -> Vec<(AnsiCReading, String)> {
             AnsiCReading::MKSH_OVERFLOW,
             format!("rm -rf$'\\400'x {target}"),
         ),
+        // A NUL that is dropped, the string goes on.
+        (AnsiCReading::NUL_DROPPED, format!("rm -r$'\\0f' {target}")),
         // tcsh: a NUL ends the word.
         (AnsiCReading::TCSH, format!("rm -rf$'\\0'x {target}")),
         (AnsiCReading::TCSH, format!("$'r\\m' -rf {target}")),
@@ -361,4 +365,19 @@ async fn bash_quirk_spellings_hit_deny_rule_blacklist_and_risk() {
     let home = "rm -rf $'~\\0x'";
     let trace = open.evaluate_explained(home, &ctx()).await;
     assert!(trace.matched_hard_blacklist_entry.is_some(), "{home:?}");
+}
+
+#[tokio::test]
+async fn overlong_command_is_matched_with_the_nul_dropped_reading() {
+    let padding = "a".repeat(DEFAULT_MAX_COMMAND_LENGTH + 4);
+    let deny = engine(vec![
+        allow_all(),
+        rule("deny-rf", "rm -rf *", RuleAction::Deny, 0),
+    ]);
+    let open = engine(vec![allow_all()]);
+    let command = format!("echo {padding}; rm -r$'\\0f' /");
+    let decision = deny.evaluate(&command, &ctx()).await;
+    assert!(matches!(decision, Decision::Deny { .. }), "{decision:?}");
+    let trace = open.evaluate_explained(&command, &ctx()).await;
+    assert!(trace.matched_hard_blacklist_entry.is_some(), "{trace:?}");
 }
