@@ -1,5 +1,5 @@
-//! Issue #1721: channels the server opens on its own (X11, agent, forwarded
-//! ports) are refused with `AdministrativelyProhibited`, and the connection
+//! Issue #1721: channels the server opens on its own (X11, agent, session, direct and
+//! forwarded TCP/streamlocal) are refused with `AdministrativelyProhibited`, and the connection
 //! keeps working. The in-process server opens them on request (exec command
 //! `open-server-channels <kind> <n>`).
 #![expect(clippy::unwrap_used, reason = "integration test")]
@@ -140,6 +140,26 @@ async fn test_server_opened_agent_channel_is_refused() {
 #[tokio::test]
 async fn test_server_opened_forwarded_tcpip_channel_is_refused() {
     assert_eq!(refused_count("forwarded-tcpip", 1).await, 1);
+}
+
+#[tokio::test]
+async fn test_server_opened_session_channel_is_refused() {
+    assert_eq!(refused_count("session", 1).await, 1);
+}
+
+#[tokio::test]
+async fn test_server_opened_direct_tcpip_channel_is_refused() {
+    assert_eq!(refused_count("direct-tcpip", 1).await, 1);
+}
+
+#[tokio::test]
+async fn test_server_opened_direct_streamlocal_channel_is_refused() {
+    assert_eq!(refused_count("direct-streamlocal", 1).await, 1);
+}
+
+#[tokio::test]
+async fn test_server_opened_forwarded_streamlocal_channel_is_refused() {
+    assert_eq!(refused_count("forwarded-streamlocal", 1).await, 1);
 }
 
 #[tokio::test]

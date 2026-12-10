@@ -719,9 +719,10 @@ impl Handler for TestHandler {
             });
             return Ok(());
         }
-        // Issue #1721: `open-server-channels <x11|agent|forwarded-tcpip> <n>`
-        // opens `n` channels towards the client, which never asked for them,
-        // and reports how many were refused with
+        // Issue #1721: `open-server-channels <kind> <n>` opens `n` channels
+        // towards the client, which never asked for them. The seven kinds
+        // are listed in `spawn_server_channel_opens`; an unknown kind panics
+        // at once. It reports how many were refused with
         // `AdministrativelyProhibited` as `refused:<count>` on stdout.
         if let Some(rest) = command.strip_prefix("open-server-channels ") {
             session.channel_success(channel)?;
@@ -963,15 +964,50 @@ fn spawn_server_channel_opens(handle: russh::server::Handle, channel: ChannelId,
     let mut parts = rest.split(' ');
     let kind = parts.next().unwrap_or("").to_string();
     let count: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    // Parsed before spawning, so a typo fails at once instead of after the
+    // client's timeout; the task then matches exhaustively.
+    enum Kind {
+        X11,
+        Agent,
+        Session,
+        DirectTcpip,
+        DirectStreamlocal,
+        ForwardedTcpip,
+        ForwardedStreamlocal,
+    }
+    let kind = match kind.as_str() {
+        "x11" => Kind::X11,
+        "agent" => Kind::Agent,
+        "session" => Kind::Session,
+        "direct-tcpip" => Kind::DirectTcpip,
+        "direct-streamlocal" => Kind::DirectStreamlocal,
+        "forwarded-tcpip" => Kind::ForwardedTcpip,
+        "forwarded-streamlocal" => Kind::ForwardedStreamlocal,
+        other => panic!("unknown server channel kind {other:?}"),
+    };
     tokio::spawn(async move {
         let mut refused = 0usize;
         for _ in 0..count {
-            let opened = match kind.as_str() {
-                "x11" => handle.channel_open_x11("127.0.0.1", 6000).await,
-                "agent" => handle.channel_open_agent().await,
-                _ => {
+            let opened = match kind {
+                Kind::X11 => handle.channel_open_x11("127.0.0.1", 6000).await,
+                Kind::Agent => handle.channel_open_agent().await,
+                Kind::Session => handle.channel_open_session().await,
+                Kind::DirectTcpip => {
+                    handle
+                        .channel_open_direct_tcpip("localhost", 8080, "127.0.0.1", 40000)
+                        .await
+                }
+                Kind::DirectStreamlocal => {
+                    handle.channel_open_direct_streamlocal("/tmp/x.sock").await
+                }
+                Kind::ForwardedTcpip => {
                     handle
                         .channel_open_forwarded_tcpip("localhost", 8080, "127.0.0.1", 40000)
+                        .await
+                }
+                Kind::ForwardedStreamlocal => {
+                    handle
+                        .channel_open_forwarded_streamlocal("/tmp/x.sock")
                         .await
                 }
             };
