@@ -175,6 +175,27 @@ mod unix {
     }
 
     #[test]
+    fn test_failed_restrict_step_removes_the_leaf_at_a_relative_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("sub").join("..").join("data");
+        std::fs::create_dir(tmp.path().join("sub")).unwrap();
+        let err = create_owner_only_leaf(&data, |_| Err("restrict failed".to_owned())).unwrap_err();
+        assert_eq!(err, "restrict failed");
+        assert!(!tmp.path().join("data").exists());
+    }
+
+    #[test]
+    fn test_failed_restrict_step_leaves_an_existing_leaf_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir(&data).unwrap();
+        std::fs::write(data.join("keep"), b"x").unwrap();
+        let created = create_owner_only_leaf(&data, |_| Err("must not run".to_owned()));
+        assert_eq!(created, Ok(false));
+        assert!(data.join("keep").exists());
+    }
+
+    #[test]
     fn test_existing_leaf_keeps_its_mode_and_is_not_removed() {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");

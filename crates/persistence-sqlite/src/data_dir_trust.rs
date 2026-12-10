@@ -370,7 +370,8 @@ pub(crate) fn check_data_dir(path: &Path) -> Result<(std::path::PathBuf, DirTrus
 /// would let another user plant an entry before the ACL is replaced. On Unix
 /// missing parents are created 0700 too, and only after the existing part of
 /// the chain passed the ancestor check; on Windows parents keep the inherited
-/// ACL. Existing parents keep their mode or ACL; an existing leaf is left as it is (the caller
+/// ACL. On Unix a new leaf that cannot be restricted is removed again. Existing
+/// parents keep their mode or ACL; an existing leaf is left as it is (the caller
 /// checks it with `check_data_dir`). The error is the reason text for
 /// `DataDirError`.
 pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
@@ -404,18 +405,23 @@ pub(crate) fn create_data_dir(path: &Path) -> Result<bool, String> {
 }
 
 /// Unix: creates the missing components of `path`, then runs `restrict` on the
-/// new leaf. If `restrict` fails, the leaf is removed again (best effort,
-/// `remove_dir` only succeeds on an empty directory) so a failed start does
-/// not leave a directory that was never restricted; created parents stay,
-/// they are 0700 already. Returns `Ok(true)` (the leaf was new).
+/// leaf this call created. The leaf is created 0700 already; if `restrict`
+/// fails it is removed again (best effort, `remove_dir` only succeeds on an
+/// empty directory) so a failed start does not leave a directory behind that
+/// was not verified as owner-only. Created parents stay, they are 0700
+/// already. A leaf that already existed (or appeared before the scan) was not
+/// created by this call: it is neither restricted nor removed and the result
+/// is `Ok(false)`. `Ok(true)` means the leaf was new.
 #[cfg(unix)]
 fn create_owner_only_leaf(
     path: &Path,
     restrict: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<bool, String> {
-    create_missing_dirs_owner_only(path)?;
-    if let Err(e) = restrict(path) {
-        let _ = std::fs::remove_dir(path);
+    let Some(leaf) = create_missing_dirs_owner_only(path)? else {
+        return Ok(false);
+    };
+    if let Err(e) = restrict(&leaf) {
+        let _ = std::fs::remove_dir(&leaf);
         return Err(e);
     }
     Ok(true)
@@ -426,9 +432,11 @@ fn create_owner_only_leaf(
 /// world-writable. The existing part of the chain (the deepest existing
 /// ancestor, itself included, plus its own ancestors) is checked like
 /// `check_ancestors` does **before** the first component is created; if it is
-/// refused nothing is created. Existing directories keep their mode.
+/// refused nothing is created. Existing directories keep their mode. Returns the
+/// resolved path of the leaf if this call created it, `None` if every component
+/// already existed.
 #[cfg(unix)]
-fn create_missing_dirs_owner_only(path: &Path) -> Result<(), String> {
+fn create_missing_dirs_owner_only(path: &Path) -> Result<Option<std::path::PathBuf>, String> {
     use std::os::unix::fs::DirBuilderExt;
     use std::path::PathBuf;
     let absolute = std::path::absolute(path).map_err(|e| format!("cannot create it: {e}"))?;
@@ -455,7 +463,7 @@ fn create_missing_dirs_owner_only(path: &Path) -> Result<(), String> {
             .create(&dir)
             .map_err(|e| format!("cannot create it: {e}"))?;
     }
-    Ok(())
+    Ok((!missing.is_empty()).then_some(dir))
 }
 
 /// Windows: the owner must be the current user (or Administrators, SYSTEM,
