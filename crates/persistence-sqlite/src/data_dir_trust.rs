@@ -505,13 +505,16 @@ fn scan_and_create_owner_only(
         // Nothing to create; only refuse an existing non-directory. The caller
         // checks the existing leaf itself. A leaf that vanished since the scan
         // is never created here (that would use the umask mode): rescan.
-        return match std::fs::metadata(path) {
+        // Use the leaf rebuilt from the scanned components, not the raw input:
+        // both calls must look at the very path the scan found.
+        let leaf: PathBuf = comps.iter().collect();
+        return match std::fs::metadata(&leaf) {
             Ok(m) if m.is_dir() => Ok(ScanOutcome::Existed),
             Ok(_) => Err("cannot create it: it exists and is not a folder".to_owned()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 // Gone entirely: rescan. A link whose target is missing is
                 // still there and nothing will change: refuse, create nothing.
-                match std::fs::symlink_metadata(path) {
+                match std::fs::symlink_metadata(&leaf) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ScanOutcome::Vanished),
                     Ok(_) => Err(
                         "cannot create it: it is a link to a folder that does not exist".to_owned(),

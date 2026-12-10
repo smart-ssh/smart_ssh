@@ -280,6 +280,41 @@ mod unix {
     }
 
     #[test]
+    fn test_dangling_link_leaf_with_unnormalised_forms_is_refused_as_a_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        std::os::unix::fs::symlink(tmp.path().join("target"), &data).unwrap();
+        for raw in [
+            tmp.path().join("data").join("."),
+            tmp.path().join(".").join("data"),
+            tmp.path().join("x").join("..").join("data"),
+        ] {
+            let mut scans = 0;
+            let err = create_missing_dirs_owner_only_with(&raw, &mut || scans += 1).unwrap_err();
+            assert!(!err.contains("keeps changing"), "{raw:?}: {err}");
+            assert!(scans <= 1, "{raw:?}: {scans} scans");
+        }
+    }
+
+    #[test]
+    fn test_leaf_appearing_between_scan_and_check_is_not_reported_as_a_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let mut scans = 0;
+        // The leaf is absent at the scan, then created by someone else: the
+        // later pass sees an existing folder, never "a link".
+        let result = create_missing_dirs_owner_only_with(&data, &mut || {
+            scans += 1;
+            if scans == 1 {
+                std::fs::create_dir(&data).unwrap();
+            }
+        });
+        if let Err(e) = result {
+            assert!(!e.contains("link"), "{e}");
+        }
+    }
+
+    #[test]
     fn test_existing_leaf_keeps_its_mode_and_is_not_removed() {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
