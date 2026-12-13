@@ -57,7 +57,9 @@ impl ProviderConfirmations {
 
     /// Registers an open request. `false` when the id is already open (the
     /// provider reused it): the new request is ignored, so the open one gets
-    /// exactly one outcome.
+    /// exactly one outcome. `notice` is the pending-request guard of this
+    /// request: it is kept while the request is open, and dropped (the user
+    /// is no longer told) once it is answered, cancelled or ignored here.
     pub fn register(
         &self,
         request: &ProviderConfirmation,

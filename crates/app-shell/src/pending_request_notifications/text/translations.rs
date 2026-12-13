@@ -17,7 +17,13 @@ pub(super) struct Texts {
     pub(super) categories: [&'static str; 6],
 }
 
-pub(super) const ENGLISH: &Texts = &TEXTS[0];
+/// The fallback for a language without a table entry.
+pub(super) fn english() -> &'static Texts {
+    TEXTS
+        .iter()
+        .find(|t| t.code == "en")
+        .expect("the table has an English entry")
+}
 
 pub(super) const TEXTS: &[Texts] = &[
     Texts {

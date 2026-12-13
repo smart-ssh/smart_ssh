@@ -1135,8 +1135,9 @@ pub(crate) fn register_unlocked_plugins(app: &tauri::AppHandle) {
             );
         }
     }
-    extension_plugins::register_pending(app); // Issue #894: after the core's own
-                                              // Issue #1709: the state is managed and the notification plugin is there.
+    // Issue #894: after the core's own.
+    extension_plugins::register_pending(app);
+    // Issue #1709: the state is managed and the notification plugin is there.
     pending_request_notifications::install(app);
     tracing::info!(
         "registered the plugins that touch files, settings or the operating system after \

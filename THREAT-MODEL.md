@@ -653,10 +653,10 @@ carries only the kind of request, the server name and, for MCP, the client
 name — never a command, path, file content, note, question or prompt text, so
 nothing sensitive reaches the notification centre or its history. The text is
 built from fixed per-language templates plus those two names only. Names are
-untrusted (the MCP client chooses its own): control characters, non-ASCII
-whitespace and separators, bidi and other invisible format characters (the set
-the filter engine treats as deceptive) and quotation marks are removed, the
-length is capped, and on Linux, where the notification service renders markup,
+untrusted (the MCP client chooses its own) and cleaned with an allow-list:
+only letters and digits of any script, the plain space and a few ASCII marks
+(`-_.:@#+,/`) stay, so no quotation mark, bracket, lookalike of either, control,
+invisible, bidi or noncharacter can survive; the length is capped, and on Linux, where the notification service renders markup,
 `&`, `<` and `>` are escaped. A notification has no actions: it cannot approve,
 deny or answer anything. Today it is only shown: a delivered notification stays
 in the notification centre after the request is over, and a click is not yet

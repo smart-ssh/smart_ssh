@@ -10,38 +10,32 @@ use app_logic::system_prompt::PromptLanguage;
 use ssh_manager_core::filter::is_deceptive_unicode;
 
 mod translations;
-use translations::{Texts, ENGLISH, TEXTS};
+use translations::{english, Texts, TEXTS};
 
 /// Longest name (server, MCP client) that goes into the text.
 const MAX_NAME_CHARS: usize = 64;
 
-/// Quotation marks of any script. The text puts the client name between
-/// quotes of its own; a name containing one could close them early.
-fn is_quote(c: char) -> bool {
-    matches!(
-        c,
-        '\'' | '"'
-            | '`'
-            | '\u{00B4}'
-            | '\u{00AB}'
-            | '\u{00BB}'
-            | '\u{2018}'..='\u{201F}'
-            | '\u{2039}'
-            | '\u{203A}'
-            | '\u{300C}'..='\u{300F}'
-            | '\u{301D}'..='\u{301F}'
-            | '\u{FF02}'
-            | '\u{FF07}'
-    )
+/// Characters a name may keep: letters and digits of any script, the plain
+/// space and a few ASCII marks that real host names use. Everything else is
+/// dropped, in particular every quotation mark and bracket (the text puts the
+/// client name between quotes and brackets of its own, so a name that could
+/// imitate them could fake the end of the name), control, invisible and
+/// bidi characters, and Unicode noncharacters (which break the toast on
+/// Windows). Combining marks are dropped too: the standard library cannot
+/// tell them apart from other symbols, and a plain name is safer than an
+/// imitated one.
+fn is_name_char(c: char) -> bool {
+    // The spacing modifier letters (U+02B0..U+02FF) count as letters but include
+    // apostrophe and quote lookalikes.
+    (c.is_alphanumeric() && !matches!(c, '\u{02B0}'..='\u{02FF}'))
+        || matches!(c, ' ' | '-' | '_' | '.' | ':' | '@' | '#' | '+' | ',' | '/')
 }
 
-/// Names come from outside (the MCP client chooses its own). Dropped:
-/// control characters and newlines, non-ASCII whitespace and separators,
-/// bidi and other invisible format characters (the same set the filter
-/// engine treats as deceptive) and quotation marks. The length is capped.
+/// Names come from outside (the MCP client chooses its own): only the
+/// characters of [`is_name_char`] stay, the length is capped.
 pub(crate) fn sanitize_name(raw: &str) -> String {
     raw.chars()
-        .filter(|c| !c.is_control() && !is_deceptive_unicode(*c) && !is_quote(*c))
+        .filter(|c| is_name_char(*c) && !is_deceptive_unicode(*c))
         .take(MAX_NAME_CHARS)
         .collect::<String>()
         .trim()
@@ -55,7 +49,10 @@ fn texts(language: PromptLanguage) -> &'static Texts {
         PromptLanguage::En => "en",
         PromptLanguage::Other(l) => l.code,
     };
-    TEXTS.iter().find(|t| t.code == code).unwrap_or(ENGLISH)
+    TEXTS
+        .iter()
+        .find(|t| t.code == code)
+        .unwrap_or_else(|| english())
 }
 
 fn category_index(category: ActionCategory) -> usize {

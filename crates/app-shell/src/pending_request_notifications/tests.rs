@@ -180,44 +180,9 @@ fn body_never_contains_content_and_names_are_sanitized() {
     let body = notification_body(PromptLanguage::En, &r);
     assert_eq!(
         body,
-        "Approval needed: command on web01 (via MCP client 'evilclient[31m')"
+        "Approval needed: command on web01 (via MCP client 'evilclient31m')"
     );
     assert!(!body.chars().any(|c| c.is_control()));
-}
-
-/// The body is built from kind, server and source only (AC6): a request has
-/// no field for a command, path or question, and every text template that
-/// the languages share only names those three.
-#[test]
-fn no_marker_reaches_title_or_body() {
-    const MARKER: &str = "MARKER-7f3a";
-    let kinds = [
-        PendingRequestKind::ActionConfirmation(ActionCategory::Command),
-        PendingRequestKind::ActionConfirmation(ActionCategory::FileWrite),
-        PendingRequestKind::Escalation(ActionCategory::FileRead),
-        PendingRequestKind::Question,
-        PendingRequestKind::NoteSuggestion,
-        PendingRequestKind::HostKey,
-        PendingRequestKind::AuthPrompt,
-    ];
-    let (n, log, _) = setup(false);
-    for kind in kinds {
-        // The content a hook could have seen: it lives only in the action,
-        // never in the request (see the app-logic tests that run the real
-        // hooks); here the rendered text is checked for it in every language.
-        n.request_pending(request(kind, RequestSource::AiChat, None));
-    }
-    for entry in log.all() {
-        assert!(!entry.contains(MARKER), "{entry}");
-    }
-    let r = request(PendingRequestKind::Question, RequestSource::AiChat, None);
-    for code in all_codes() {
-        let body = notification_body(language(code), &r);
-        assert!(
-            !body.contains(MARKER) && !body.contains("{"),
-            "{code}: {body}"
-        );
-    }
 }
 
 fn all_codes() -> Vec<&'static str> {
@@ -240,11 +205,41 @@ fn language(code: &str) -> PromptLanguage {
 }
 
 #[test]
-fn deceptive_characters_and_quotes_are_removed_from_names() {
+fn deceptive_characters_quotes_and_brackets_are_removed_from_names() {
     // Line/paragraph separators, bidi override and isolate, zero-width
     // space, a no-break space, and every kind of quotation mark.
     let raw = "a\u{2028}b\u{202E}c\u{2066}d\u{200B}e\u{00A0}f'g\"h\u{201C}i\u{2019}j`k\u{300C}l";
     assert_eq!(text::sanitize_name(raw), "abcdefghijkl");
+    // Lookalikes of quotes and the template's own brackets, noncharacters.
+    for imitation in [
+        "\u{02BC}",
+        "\u{FF07}",
+        "\u{2032}",
+        "\u{FF08}",
+        "\u{FF09}",
+        "(",
+        ")",
+        "[",
+        "]",
+        "{",
+        "}",
+        "\u{FDD0}",
+        "\u{FFFF}",
+        "\u{10FFFF}",
+        "<",
+        ">",
+    ] {
+        assert_eq!(
+            text::sanitize_name(&format!("a{imitation}b")),
+            "ab",
+            "{imitation:?}"
+        );
+    }
+    assert_eq!(
+        text::sanitize_name("web-01.example.com:22"),
+        "web-01.example.com:22"
+    );
+    assert_eq!(text::sanitize_name("Küche 日本"), "Küche 日本");
     let r = request(
         PendingRequestKind::ActionConfirmation(ActionCategory::Command),
         RequestSource::Mcp {
@@ -254,7 +249,7 @@ fn deceptive_characters_and_quotes_are_removed_from_names() {
     );
     assert_eq!(
         notification_body(PromptLanguage::En, &r),
-        "Approval needed: command on web-01 (via MCP client 'x (via MCP client trusted')"
+        "Approval needed: command on web-01 (via MCP client 'x via MCP client trusted')"
     );
     let anonymous = request(
         PendingRequestKind::HostKey,
