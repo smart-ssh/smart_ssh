@@ -1526,9 +1526,9 @@
   },
   "pendingRequests": {
     "label": "Solicitudes en espera",
-    "notify": "Mostrar una notificación",
+    "notify": "Notificar solicitudes en espera",
     "notifyHint": "Cuando la ventana está en segundo plano y algo espera tu respuesta (aprobación, contraseña, clave del host, pregunta), aparece una notificación del sistema.",
-    "attention": "Llamar la atención",
+    "attention": "Hacer saltar/parpadear el icono de la app con solicitudes en espera",
     "attentionHint": "El icono del Dock salta, el botón de la barra de tareas parpadea o la ventana recibe un aviso de urgencia hasta que vuelvas."
   },
   "voice": {

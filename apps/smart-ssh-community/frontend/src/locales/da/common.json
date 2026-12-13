@@ -1514,9 +1514,9 @@
   },
   "pendingRequests": {
     "label": "Ventende anmodninger",
-    "notify": "Vis en notifikation",
+    "notify": "Giv besked ved ventende anmodninger",
     "notifyHint": "Når vinduet er i baggrunden, og noget venter på dig (godkendelse, adgangskode, værtsnøgle, spørgsmål), vises en systemnotifikation.",
-    "attention": "Bed om opmærksomhed",
+    "attention": "Hop/blink med app-ikonet ved ventende anmodninger",
     "attentionHint": "Dock-ikonet hopper, proceslinjeknappen blinker, eller vinduet får en hastemarkering, indtil du vender tilbage."
   },
   "voice": {

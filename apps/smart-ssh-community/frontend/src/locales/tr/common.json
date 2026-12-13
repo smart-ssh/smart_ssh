@@ -1514,9 +1514,9 @@
   },
   "pendingRequests": {
     "label": "Bekleyen istekler",
-    "notify": "Bildirim göster",
+    "notify": "Bekleyen isteklerde bildirim ver",
     "notifyHint": "Pencere arka plandayken sizi bekleyen bir şey olduğunda (onay, parola, ana makine anahtarı, soru) bir sistem bildirimi görünür.",
-    "attention": "Dikkat çek",
+    "attention": "Bekleyen isteklerde uygulama simgesini zıplat/yanıp söndür",
     "attentionHint": "Siz dönene kadar Dock simgesi zıplar, görev çubuğu düğmesi yanıp söner veya pencere bir aciliyet işareti alır."
   },
   "voice": {

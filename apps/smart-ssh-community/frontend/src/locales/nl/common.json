@@ -1514,9 +1514,9 @@
   },
   "pendingRequests": {
     "label": "Wachtende verzoeken",
-    "notify": "Melding tonen",
+    "notify": "Melden bij wachtende verzoeken",
     "notifyHint": "Als het venster op de achtergrond staat en er iets op jou wacht (goedkeuring, wachtwoord, hostsleutel, vraag), verschijnt een systeemmelding.",
-    "attention": "Aandacht vragen",
+    "attention": "App-pictogram laten springen/knipperen bij wachtende verzoeken",
     "attentionHint": "Het Dock-pictogram springt, de taakbalkknop knippert of het venster krijgt een urgentiesignaal tot je terugkeert."
   },
   "voice": {

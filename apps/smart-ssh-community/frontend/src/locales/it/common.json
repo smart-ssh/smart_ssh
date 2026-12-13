@@ -1526,9 +1526,9 @@
   },
   "pendingRequests": {
     "label": "Richieste in attesa",
-    "notify": "Mostra una notifica",
+    "notify": "Notifica le richieste in attesa",
     "notifyHint": "Quando la finestra è in secondo piano e qualcosa attende te (approvazione, password, chiave host, domanda), compare una notifica di sistema.",
-    "attention": "Richiama l’attenzione",
+    "attention": "Fai rimbalzare/lampeggiare l’icona dell’app per le richieste in attesa",
     "attentionHint": "L’icona del Dock rimbalza, il pulsante nella barra delle applicazioni lampeggia o la finestra riceve un avviso di urgenza finché non torni."
   },
   "voice": {

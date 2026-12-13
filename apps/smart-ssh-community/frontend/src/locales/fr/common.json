@@ -1526,9 +1526,9 @@
   },
   "pendingRequests": {
     "label": "Demandes en attente",
-    "notify": "Afficher une notification",
+    "notify": "Notifier les demandes en attente",
     "notifyHint": "Quand la fenêtre est en arrière-plan et qu’une demande attend votre réponse (approbation, mot de passe, clé d’hôte, question), une notification système apparaît.",
-    "attention": "Attirer l’attention",
+    "attention": "Faire rebondir/clignoter l’icône de l’app pour les demandes en attente",
     "attentionHint": "L’icône du Dock rebondit, le bouton de la barre des tâches clignote ou la fenêtre reçoit une alerte d’urgence jusqu’à votre retour."
   },
   "voice": {

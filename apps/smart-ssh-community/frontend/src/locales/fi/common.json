@@ -1514,9 +1514,9 @@
   },
   "pendingRequests": {
     "label": "Odottavat pyynnöt",
-    "notify": "Näytä ilmoitus",
+    "notify": "Ilmoita odottavista pyynnöistä",
     "notifyHint": "Kun ikkuna on taustalla ja jokin odottaa sinua (hyväksyntä, salasana, isäntäavain, kysymys), näytetään järjestelmäilmoitus.",
-    "attention": "Pyydä huomiota",
+    "attention": "Pomputa/vilkuta sovelluskuvaketta odottavista pyynnöistä",
     "attentionHint": "Dock-kuvake pomppii, tehtäväpalkin painike vilkkuu tai ikkuna saa kiireellisyysmerkinnän, kunnes palaat."
   },
   "voice": {

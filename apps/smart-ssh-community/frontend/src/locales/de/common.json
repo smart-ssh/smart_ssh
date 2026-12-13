@@ -1514,9 +1514,9 @@
   },
   "pendingRequests": {
     "label": "Wartende Anfragen",
-    "notify": "Benachrichtigung anzeigen",
+    "notify": "Bei wartenden Anfragen benachrichtigen",
     "notifyHint": "Ist das Fenster im Hintergrund und wartet etwas auf dich (Freigabe, Passwort, Host-Key, Frage), erscheint eine Systembenachrichtigung.",
-    "attention": "Aufmerksamkeit erregen",
+    "attention": "App-Symbol bei wartenden Anfragen springen/blinken lassen",
     "attentionHint": "Das Dock-Symbol springt, die Taskleistenschaltfläche blinkt oder das Fenster bekommt einen Dringlichkeitshinweis, bis du zurückkehrst."
   },
   "voice": {

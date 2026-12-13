@@ -1514,9 +1514,9 @@
   },
   "pendingRequests": {
     "label": "Waiting requests",
-    "notify": "Show a notification",
+    "notify": "Notify on pending requests",
     "notifyHint": "When the window is in the background and something waits for you (approval, password, host key, question), a system notification appears.",
-    "attention": "Ask for attention",
+    "attention": "Bounce/flash the app icon on pending requests",
     "attentionHint": "The Dock icon bounces, the taskbar button flashes or the window gets an urgency hint until you return."
   },
   "voice": {

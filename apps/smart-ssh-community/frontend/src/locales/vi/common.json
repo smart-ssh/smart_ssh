@@ -1502,9 +1502,9 @@
   },
   "pendingRequests": {
     "label": "Yêu cầu đang chờ",
-    "notify": "Hiện thông báo",
+    "notify": "Thông báo khi có yêu cầu đang chờ",
     "notifyHint": "Khi cửa sổ ở nền và có việc đang chờ bạn (phê duyệt, mật khẩu, khóa máy chủ, câu hỏi), một thông báo hệ thống sẽ xuất hiện.",
-    "attention": "Thu hút sự chú ý",
+    "attention": "Nhảy/nhấp nháy biểu tượng ứng dụng khi có yêu cầu đang chờ",
     "attentionHint": "Biểu tượng Dock nảy lên, nút thanh tác vụ nhấp nháy hoặc cửa sổ được đánh dấu khẩn cấp cho đến khi bạn quay lại."
   },
   "voice": {

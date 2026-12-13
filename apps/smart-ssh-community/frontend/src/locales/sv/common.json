@@ -1514,9 +1514,9 @@
   },
   "pendingRequests": {
     "label": "Väntande förfrågningar",
-    "notify": "Visa en avisering",
+    "notify": "Avisera om väntande förfrågningar",
     "notifyHint": "När fönstret är i bakgrunden och något väntar på dig (godkännande, lösenord, värdnyckel, fråga) visas en systemavisering.",
-    "attention": "Be om uppmärksamhet",
+    "attention": "Låt appikonen studsa/blinka vid väntande förfrågningar",
     "attentionHint": "Dock-ikonen studsar, aktivitetsfältets knapp blinkar eller fönstret får en brådskande markering tills du kommer tillbaka."
   },
   "voice": {

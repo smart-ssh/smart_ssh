@@ -1,6 +1,6 @@
 import { setUiPreference, settingsStore } from "../i18n";
 
-/** Issue #1709, Spec 0028: the two switches for requests that wait for the
+/** Issue #1709, Spec 0119: the two switches for requests that wait for the
  * user while the window is in the background. The backend reads the same keys
  * (`pending_request_notifications::desktop`), so a change applies to the next
  * request. A missing or non-boolean value means the default: on. */

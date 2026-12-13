@@ -1526,9 +1526,9 @@
   },
   "pendingRequests": {
     "label": "Cereri în așteptare",
-    "notify": "Afișează o notificare",
+    "notify": "Notifică pentru cereri în așteptare",
     "notifyHint": "Când fereastra e în fundal și ceva te așteaptă (aprobare, parolă, cheia gazdei, întrebare), apare o notificare de sistem.",
-    "attention": "Cere atenția",
+    "attention": "Fă pictograma aplicației să salte/clipească la cereri în așteptare",
     "attentionHint": "Pictograma din Dock sare, butonul din bara de activități clipește sau fereastra primește un semnal de urgență până revii."
   },
   "voice": {

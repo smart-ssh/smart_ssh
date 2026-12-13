@@ -1526,9 +1526,9 @@
   },
   "pendingRequests": {
     "label": "Solicitações pendentes",
-    "notify": "Mostrar uma notificação",
+    "notify": "Notificar sobre solicitações pendentes",
     "notifyHint": "Quando a janela está em segundo plano e algo aguarda você (aprovação, senha, chave do host, pergunta), uma notificação do sistema aparece.",
-    "attention": "Chamar a atenção",
+    "attention": "Saltar/piscar o ícone do app em solicitações pendentes",
     "attentionHint": "O ícone do Dock pula, o botão da barra de tarefas pisca ou a janela recebe um aviso de urgência até você voltar."
   },
   "voice": {

@@ -39,18 +39,18 @@ function SettingToggle({
   };
 
   return (
-    <label className="flex items-start gap-2 text-sm text-fg-muted narrow:min-h-11">
-      <input
-        type="checkbox"
-        className="mt-0.5"
-        checked={enabled}
-        onChange={(e) => void handleChange(e.target.checked)}
-      />
-      <span>
-        <span className="block text-fg">{label}</span>
-        <span className="block">{hint}</span>
-      </span>
-    </label>
+    <div className="mb-3">
+      <label className="flex items-center gap-3 text-sm text-fg-muted narrow:min-h-11">
+        <input
+          type="checkbox"
+          className="switch"
+          checked={enabled}
+          onChange={(e) => void handleChange(e.target.checked)}
+        />
+        {label}
+      </label>
+      <p className="mt-1 text-xs text-fg-subtle">{hint}</p>
+    </div>
   );
 }
 
@@ -63,7 +63,7 @@ export function PendingRequestSettings() {
   const [error, setError] = useState<string | null>(null);
 
   return (
-    <fieldset className="mt-6 space-y-3 border-t border-border pt-3">
+    <fieldset className="mt-6 border-t border-border pt-3">
       <legend className="text-label pr-2">{t("pendingRequests.label")}</legend>
       {error && (
         <p role="alert" className="mb-2 flex items-center gap-2 border border-danger-border bg-danger-subtle px-3 py-2 text-sm text-danger-fg-soft">

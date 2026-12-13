@@ -1502,9 +1502,9 @@
   },
   "pendingRequests": {
     "label": "等待中的请求",
-    "notify": "显示通知",
+    "notify": "有等待中的请求时通知",
     "notifyHint": "当窗口在后台且有事项等待您处理（批准、密码、主机密钥、问题）时，会显示系统通知。",
-    "attention": "请求关注",
+    "attention": "有等待中的请求时让应用图标跳动/闪烁",
     "attentionHint": "在您返回之前，Dock 图标会跳动、任务栏按钮会闪烁，或窗口会获得紧急提示。"
   },
   "voice": {
