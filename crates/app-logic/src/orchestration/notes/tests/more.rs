@@ -344,3 +344,213 @@ async fn test_issue_564_disconnect_request_plain_session_and_secret_absent() {
     assert!(first.starts_with("prüfe"));
     assert!(!format!("{history:?}").contains(SECRET_0096));
 }
+
+/// Issue #1709: a note-shrink suggestion is reported once while it waits
+/// and ended once, whether approved, denied or left unanswered; the report
+/// names the server, never the note.
+async fn run_shrink_with_recorder(
+    decision: Option<ActionUserDecision>,
+) -> std::sync::Arc<crate::pending_request_notifier::RecordingPendingRequestNotifier> {
+    use crate::pending_request_notifier::{
+        PendingRequestNotifier, RecordingPendingRequestNotifier,
+    };
+    let provider =
+        MockAiProvider::new(vec![AiEvent::TextDelta("Kurz.".to_string()), AiEvent::Done]);
+    let redactor = DefaultOutputRedactor::new();
+    let server_id = ServerId::new();
+    let profile_store = crate::test_support::InMemoryProfileStore::new()
+        .with_server(server_with_notes(server_id, "Geheime lange Notiz."));
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let recorder = std::sync::Arc::new(RecordingPendingRequestNotifier::default());
+    let notifier: std::sync::Arc<dyn PendingRequestNotifier> = recorder.clone();
+    let target = crate::orchestration::ProfileStoreNoteShrinkTarget {
+        profile_store: &profile_store,
+        server_id,
+        provider_label: "Test-Provider".to_string(),
+        model: "test-model".to_string(),
+    };
+    let budget = ai_providers::ProviderBudgetGuard::new();
+    let flow = execute_note_shrink_request(
+        Uuid::new_v4(),
+        server_id,
+        &provider,
+        &budget,
+        &redactor,
+        &emitter,
+        &target,
+        &confirmations,
+        Some(&notifier),
+        PromptLanguage::En,
+    );
+    let responder = async {
+        loop {
+            let action_id = {
+                let events = emitter.events.lock().unwrap();
+                events.iter().find_map(|(name, payload)| {
+                    (name == "note-update-suggested")
+                        .then(|| payload["actionId"].as_str().unwrap().to_string())
+                })
+            };
+            if let Some(action_id) = action_id {
+                assert_eq!(recorder.pending().len(), 1, "reported while waiting");
+                assert!(recorder.ended().is_empty());
+                match decision {
+                    Some(decision) => {
+                        let action_id: ActionId = action_id.parse().unwrap();
+                        confirmations.resolve(&action_id, decision).unwrap();
+                    }
+                    None => {
+                        tokio::time::advance(
+                            PENDING_ACTION_CONFIRM_TIMEOUT + std::time::Duration::from_secs(1),
+                        )
+                        .await;
+                    }
+                }
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::join!(flow, responder);
+    recorder
+}
+
+#[tokio::test(start_paused = true)]
+async fn test_note_shrink_reports_pending_then_ended_once() {
+    use crate::pending_request_notifier::PendingRequestKind;
+    for decision in [
+        Some(ActionUserDecision::Approve),
+        Some(ActionUserDecision::Deny),
+        None,
+    ] {
+        let recorder = run_shrink_with_recorder(decision.clone()).await;
+        let pending = recorder.pending();
+        assert_eq!(pending.len(), 1, "{decision:?}");
+        assert_eq!(pending[0].kind, PendingRequestKind::NoteSuggestion);
+        assert_eq!(recorder.ended(), vec![pending[0].id], "{decision:?}");
+    }
+}
+
+/// Issue #1709: the note-update suggestion at the end of a session is
+/// reported once and ended once.
+#[tokio::test]
+async fn test_note_update_suggestion_reports_pending_then_ended_once() {
+    use crate::pending_request_notifier::{
+        PendingRequestKind, PendingRequestNotifier, PendingRequestReporting,
+        RecordingPendingRequestNotifier,
+    };
+    let recorder = std::sync::Arc::new(RecordingPendingRequestNotifier::default());
+    let notifier: std::sync::Arc<dyn PendingRequestNotifier> = recorder.clone();
+    let session = session_with_ai_provider(
+        MockAiProvider::new(vec![
+            AiEvent::ActionProposed(AiAction::ProposeNoteUpdate {
+                target: NoteTargetSelector::CurrentServer,
+                new_content: "Neuer Kontext".to_string(),
+            }),
+            AiEvent::Done,
+        ]),
+        MockSshTransport::default(),
+    )
+    .with_pending_request_reporting(Some(PendingRequestReporting::new(
+        notifier,
+        "web-01".to_string(),
+    )));
+    session
+        .ai
+        .context
+        .lock()
+        .await
+        .history
+        .push(command_result_message());
+    let server = ServerBuilder::new()
+        .id(session.server_id)
+        .name("web-01")
+        .host("web.example.invalid")
+        .build();
+    let profile_store = crate::test_support::InMemoryProfileStore::new().with_server(server);
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+
+    let flow = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = async {
+        loop {
+            let action_id = {
+                let events = emitter.events.lock().unwrap();
+                events.iter().find_map(|(name, payload)| {
+                    (name == "note-update-suggested")
+                        .then(|| payload["actionId"].as_str().unwrap().to_string())
+                })
+            };
+            if let Some(action_id) = action_id {
+                assert_eq!(recorder.pending().len(), 1);
+                assert!(recorder.ended().is_empty());
+                let action_id: ActionId = action_id.parse().unwrap();
+                confirmations
+                    .resolve(&action_id, ActionUserDecision::Approve)
+                    .unwrap();
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::join!(flow, responder);
+
+    let pending = recorder.pending();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].kind, PendingRequestKind::NoteSuggestion);
+    assert_eq!(recorder.ended(), vec![pending[0].id]);
+}
+
+#[tokio::test]
+async fn test_issue_107_dropping_the_note_shrink_wait_removes_the_registry_entry() {
+    let provider = shrink_provider();
+    let redactor = DefaultOutputRedactor::new();
+    let server_id = ServerId::new();
+    let profile_store = crate::test_support::InMemoryProfileStore::new()
+        .with_server(server_with_notes(server_id, "Unveränderte Notiz."));
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let target = shrink_target(&profile_store, server_id);
+    let budget = ai_providers::ProviderBudgetGuard::new();
+
+    let flow = execute_note_shrink_request(
+        Uuid::new_v4(),
+        server_id,
+        &provider,
+        &budget,
+        &redactor,
+        &emitter,
+        &target,
+        &confirmations,
+        None,
+        PromptLanguage::De,
+    );
+    let action_id = tokio::time::timeout(ISSUE_107_TEST_TIMEOUT, async {
+        tokio::select! {
+            biased;
+            () = flow => panic!("der Ablauf darf ohne Entscheidung nicht enden"),
+            action_id = await_registered_suggestion(&emitter, &confirmations) => action_id,
+        }
+    })
+    .await
+    .expect("der Vorschlag muss innerhalb der Testgrenze registriert werden");
+
+    assert!(
+        !confirmations.contains(&action_id),
+        "nach dem Fallenlassen des wartenden Futures darf kein Registry-Eintrag bleiben"
+    );
+    assert!(confirmations
+        .resolve(&action_id, ActionUserDecision::Approve)
+        .is_err());
+    assert_eq!(
+        profile_store.get_server(&server_id).await.unwrap().notes,
+        "Unveränderte Notiz."
+    );
+}

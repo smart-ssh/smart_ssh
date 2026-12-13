@@ -1536,6 +1536,13 @@
     "seconds60": "60 sekund",
     "minutes5": "5 minut"
   },
+  "pendingRequests": {
+    "label": "Oczekujące prośby",
+    "notify": "Pokaż powiadomienie",
+    "notifyHint": "Gdy okno jest w tle, a coś czeka na Ciebie (zatwierdzenie, hasło, klucz hosta, pytanie), pojawia się powiadomienie systemowe.",
+    "attention": "Zwróć uwagę",
+    "attentionHint": "Ikona w Docku podskakuje, przycisk na pasku zadań miga lub okno dostaje oznaczenie pilności, dopóki nie wrócisz."
+  },
   "voice": {
     "start": "Rozpocznij wprowadzanie głosowe",
     "stop": "Zatrzymaj nagrywanie i zamień na tekst ({{time}})",

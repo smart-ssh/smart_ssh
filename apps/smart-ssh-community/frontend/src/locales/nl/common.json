@@ -1512,6 +1512,13 @@
     "seconds60": "60 seconden",
     "minutes5": "5 minuten"
   },
+  "pendingRequests": {
+    "label": "Wachtende verzoeken",
+    "notify": "Melding tonen",
+    "notifyHint": "Als het venster op de achtergrond staat en er iets op jou wacht (goedkeuring, wachtwoord, hostsleutel, vraag), verschijnt een systeemmelding.",
+    "attention": "Aandacht vragen",
+    "attentionHint": "Het Dock-pictogram springt, de taakbalkknop knippert of het venster krijgt een urgentiesignaal tot je terugkeert."
+  },
   "voice": {
     "start": "Spraakinvoer starten",
     "stop": "Opname stoppen en omzetten ({{time}})",

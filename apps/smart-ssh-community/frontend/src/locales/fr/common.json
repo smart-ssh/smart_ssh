@@ -1524,6 +1524,13 @@
     "seconds60": "60 secondes",
     "minutes5": "5 min"
   },
+  "pendingRequests": {
+    "label": "Demandes en attente",
+    "notify": "Afficher une notification",
+    "notifyHint": "Quand la fenêtre est en arrière-plan et qu’une demande attend votre réponse (approbation, mot de passe, clé d’hôte, question), une notification système apparaît.",
+    "attention": "Attirer l’attention",
+    "attentionHint": "L’icône du Dock rebondit, le bouton de la barre des tâches clignote ou la fenêtre reçoit une alerte d’urgence jusqu’à votre retour."
+  },
   "voice": {
     "start": "Démarrer la saisie vocale",
     "stop": "Arrêter l'enregistrement et transcrire ({{time}})",

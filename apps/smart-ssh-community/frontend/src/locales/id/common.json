@@ -1500,6 +1500,13 @@
     "seconds60": "60 detik",
     "minutes5": "5 menit"
   },
+  "pendingRequests": {
+    "label": "Permintaan yang menunggu",
+    "notify": "Tampilkan notifikasi",
+    "notifyHint": "Saat jendela berada di latar belakang dan ada yang menunggu Anda (persetujuan, kata sandi, kunci host, pertanyaan), notifikasi sistem muncul.",
+    "attention": "Minta perhatian",
+    "attentionHint": "Ikon Dock melompat, tombol bilah tugas berkedip, atau jendela mendapat tanda mendesak sampai Anda kembali."
+  },
   "voice": {
     "start": "Mulai input suara",
     "stop": "Hentikan rekaman dan transkripsikan ({{time}})",

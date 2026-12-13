@@ -77,13 +77,7 @@ pub(super) async fn establish_transport<R: tauri::Runtime>(
                 state.pending_auth_prompts.clone(),
                 std::sync::Arc::new(crate::event_emitter::TauriEventEmitter(app.clone())),
             )
-            .with_pending_requests(
-                app_logic::pending_request_notifier::PendingRequestReporting::new(
-                    state.pending_request_notifier(),
-                    server.name.clone(),
-                ),
-                session_id,
-            )
+            .with_pending_requests(state.pending_request_reporting(&server.name), session_id)
         });
         let prompter: &dyn ssh_manager_core::ssh::AuthPrompter = match &event_prompter {
             Some(p) => p,
@@ -196,7 +190,6 @@ pub(super) async fn establish_transport<R: tauri::Runtime>(
                     // Issue #835: the whole host key decision (prompt, wait,
                     // trust) lives in `app_logic::connect::host_key_flow`.
                     let emitter = crate::event_emitter::TauriEventEmitter(app.clone());
-                    let pending_request_notifier = state.pending_request_notifier();
                     let report = |steps| {
                         if let Some(p) = progress {
                             p.emit(server_id, attempt_no, steps);
@@ -223,7 +216,7 @@ pub(super) async fn establish_transport<R: tauri::Runtime>(
                             progress: &report,
                             interactive,
                             timeout: app_logic::orchestration::PENDING_ACTION_CONFIRM_TIMEOUT,
-                            pending_requests: Some(&pending_request_notifier),
+                            pending_requests: Some(&state.pending_request_notifier()),
                         },
                         host,
                         port,

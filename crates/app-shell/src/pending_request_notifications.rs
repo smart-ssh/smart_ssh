@@ -29,6 +29,15 @@ pub(crate) use text::NoticeLanguage;
 #[cfg(not(target_os = "android"))]
 pub(crate) mod desktop;
 
+/// Installs the platform's notifier once the app state is managed; Android
+/// has none (the call does nothing there).
+pub(crate) fn install(app: &tauri::AppHandle) {
+    #[cfg(not(target_os = "android"))]
+    desktop::install(app);
+    #[cfg(target_os = "android")]
+    let _ = app;
+}
+
 /// The title of every notification.
 pub(crate) const NOTIFICATION_TITLE: &str = "Smart SSH";
 

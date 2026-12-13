@@ -122,6 +122,9 @@ impl UiPreferenceRegistry {
             ("first_run_notice_acknowledged", Bool),
             ("voiceInputEnabled", Bool),
             ("commandFormatted", Bool),
+            // Issue #1709: read by the pending-request notifier.
+            ("notifyPendingRequests", Bool),
+            ("attentionOnPendingRequests", Bool),
             (
                 "autoReconnectSeconds",
                 Integer {

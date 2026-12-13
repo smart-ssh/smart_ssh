@@ -677,8 +677,7 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             );
 
             security_settings::migrate_in_setup(app.handle());
-            #[cfg(not(target_os = "android"))]
-            pending_request_notifications::desktop::install(app.handle());
+            pending_request_notifications::install(app.handle());
             crate::elevated_sftp::install_idle_timer(app.handle());
 
             // Spec 0108: old whisper.cpp model files are obsolete.
@@ -1137,6 +1136,8 @@ pub(crate) fn register_unlocked_plugins(app: &tauri::AppHandle) {
         }
     }
     extension_plugins::register_pending(app); // Issue #894: after the core's own
+                                              // Issue #1709: the state is managed and the notification plugin is there.
+    pending_request_notifications::install(app);
     tracing::info!(
         "registered the plugins that touch files, settings or the operating system after \
          unlocking (Spec 0101, A16)"

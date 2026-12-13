@@ -1512,6 +1512,13 @@
     "seconds60": "60 sekunder",
     "minutes5": "5 minuter"
   },
+  "pendingRequests": {
+    "label": "Väntande förfrågningar",
+    "notify": "Visa en avisering",
+    "notifyHint": "När fönstret är i bakgrunden och något väntar på dig (godkännande, lösenord, värdnyckel, fråga) visas en systemavisering.",
+    "attention": "Be om uppmärksamhet",
+    "attentionHint": "Dock-ikonen studsar, aktivitetsfältets knapp blinkar eller fönstret får en brådskande markering tills du kommer tillbaka."
+  },
   "voice": {
     "start": "Starta röstinmatning",
     "stop": "Stoppa inspelningen och transkribera ({{time}})",

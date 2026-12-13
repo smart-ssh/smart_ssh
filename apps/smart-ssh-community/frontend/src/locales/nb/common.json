@@ -1512,6 +1512,13 @@
     "seconds60": "60 sekunder",
     "minutes5": "5 minutter"
   },
+  "pendingRequests": {
+    "label": "Ventende forespørsler",
+    "notify": "Vis et varsel",
+    "notifyHint": "Når vinduet er i bakgrunnen og noe venter på deg (godkjenning, passord, vertsnøkkel, spørsmål), vises et systemvarsel.",
+    "attention": "Be om oppmerksomhet",
+    "attentionHint": "Dock-ikonet spretter, oppgavelinjeknappen blinker, eller vinduet får et hastemerke til du kommer tilbake."
+  },
   "voice": {
     "start": "Start taleinndata",
     "stop": "Stopp opptaket og transkriber ({{time}})",

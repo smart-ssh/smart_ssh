@@ -50,6 +50,7 @@ use crate::state::{ActionId, SessionId};
 
 mod activity_events;
 mod capabilities;
+mod pending_requests;
 mod untrusted_history;
 pub use activity_events::{spawn_user_activity_tick, USER_ACTIVITY_INTERVAL};
 pub use untrusted_history::history_contains_untrusted_content;
@@ -719,52 +720,6 @@ impl Session {
             pending_requests: None,
             question_request: std::sync::Mutex::new(None),
         }
-    }
-
-    /// Issue #1709: sets up reporting of pending requests. Only at
-    /// construction.
-    pub fn with_pending_request_reporting(
-        mut self,
-        reporting: Option<crate::pending_request_notifier::PendingRequestReporting>,
-    ) -> Self {
-        self.pending_requests = reporting;
-        self
-    }
-
-    /// Issue #1709: reports a request of this session that waits for the
-    /// user. `None` when nobody listens; the guard ends the request when it
-    /// drops.
-    pub(crate) fn begin_pending_request(
-        &self,
-        kind: crate::pending_request_notifier::PendingRequestKind,
-        source: crate::pending_request_notifier::RequestSource,
-        tab: Option<SessionId>,
-    ) -> Option<crate::pending_request_notifier::PendingRequestGuard> {
-        self.pending_requests
-            .as_ref()
-            .map(|reporting| reporting.begin(kind, source, tab))
-    }
-
-    /// Issue #1709: the AI asked a question; it waits until the user writes
-    /// the next message. An earlier open question ends first.
-    pub(crate) fn begin_question_request(&self, tab: SessionId) {
-        use crate::pending_request_notifier::{PendingRequestKind, RequestSource};
-        let guard = self.begin_pending_request(
-            PendingRequestKind::Question,
-            RequestSource::AiChat,
-            Some(tab),
-        );
-        // Dropped after the lock is released: the notifier runs lock-free.
-        let previous =
-            std::mem::replace(&mut *lock_tolerating_poison(&self.question_request), guard);
-        drop(previous);
-    }
-
-    /// Issue #1709: ends the open AI question (next user message, new chat,
-    /// tab closed). A no-op without one.
-    pub(crate) fn end_question_request(&self) {
-        let previous = lock_tolerating_poison(&self.question_request).take();
-        drop(previous);
     }
 
     /// Issue #1505: sets up reporting of activity events to observers. Only

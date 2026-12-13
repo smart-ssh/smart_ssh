@@ -1524,6 +1524,13 @@
     "seconds60": "60 segundos",
     "minutes5": "5 minutos"
   },
+  "pendingRequests": {
+    "label": "Solicitudes en espera",
+    "notify": "Mostrar una notificación",
+    "notifyHint": "Cuando la ventana está en segundo plano y algo espera tu respuesta (aprobación, contraseña, clave del host, pregunta), aparece una notificación del sistema.",
+    "attention": "Llamar la atención",
+    "attentionHint": "El icono del Dock salta, el botón de la barra de tareas parpadea o la ventana recibe un aviso de urgencia hasta que vuelvas."
+  },
   "voice": {
     "start": "Iniciar entrada de voz",
     "stop": "Detener la grabación y transcribir ({{time}})",

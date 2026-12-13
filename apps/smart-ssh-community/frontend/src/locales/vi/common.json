@@ -1500,6 +1500,13 @@
     "seconds60": "60 giây",
     "minutes5": "5 phút"
   },
+  "pendingRequests": {
+    "label": "Yêu cầu đang chờ",
+    "notify": "Hiện thông báo",
+    "notifyHint": "Khi cửa sổ ở nền và có việc đang chờ bạn (phê duyệt, mật khẩu, khóa máy chủ, câu hỏi), một thông báo hệ thống sẽ xuất hiện.",
+    "attention": "Thu hút sự chú ý",
+    "attentionHint": "Biểu tượng Dock nảy lên, nút thanh tác vụ nhấp nháy hoặc cửa sổ được đánh dấu khẩn cấp cho đến khi bạn quay lại."
+  },
   "voice": {
     "start": "Bắt đầu nhập bằng giọng nói",
     "stop": "Dừng ghi âm và chuyển thành văn bản ({{time}})",

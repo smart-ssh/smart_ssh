@@ -1524,6 +1524,13 @@
     "seconds60": "60 de secunde",
     "minutes5": "5 minute"
   },
+  "pendingRequests": {
+    "label": "Cereri în așteptare",
+    "notify": "Afișează o notificare",
+    "notifyHint": "Când fereastra e în fundal și ceva te așteaptă (aprobare, parolă, cheia gazdei, întrebare), apare o notificare de sistem.",
+    "attention": "Cere atenția",
+    "attentionHint": "Pictograma din Dock sare, butonul din bara de activități clipește sau fereastra primește un semnal de urgență până revii."
+  },
   "voice": {
     "start": "Pornește intrarea vocală",
     "stop": "Oprește înregistrarea și transcrie ({{time}})",

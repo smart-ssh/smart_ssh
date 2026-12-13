@@ -238,6 +238,17 @@ impl AppState {
     ) -> Arc<dyn crate::pending_request_notifier::PendingRequestNotifier> {
         self.pending_request_hub.clone()
     }
+
+    /// Issue #1709: reporting for requests of the server `server_name`.
+    pub fn pending_request_reporting(
+        &self,
+        server_name: &str,
+    ) -> crate::pending_request_notifier::PendingRequestReporting {
+        crate::pending_request_notifier::PendingRequestReporting::new(
+            self.pending_request_notifier(),
+            server_name.to_string(),
+        )
+    }
 }
 
 /// Spec 0028, §8a: why the last start of the MCP server failed.
