@@ -169,6 +169,8 @@ crates/
 │   ├── ai/                  # AI provider abstraction + output redaction
 │   ├── profiles/              # server/group/credential domain types
 │   └── entitlements.rs         # `Feature` enum and `EntitlementProvider` trait
+├── shell-syntax/        # shell tokenizer, parser, syntax tree with byte spans;
+│                        # no workspace dependency, no async/UI/SSH dependency (ADR 0176)
 ├── ssh-transport/       # concrete SshTransport impl (russh + local pseudo-server)
 ├── persistence-sqlite/  # concrete ProfileStore/PolicyStore impl
 ├── credentials-keyring/ # concrete CredentialStore impl (OS keychain)
@@ -242,7 +244,8 @@ inside the security logic itself.
 
 ## Security-critical modules — extra care
 
-`crates/core/src/filter/` (policy engine), `crates/core/src/risk/` (risk
+`crates/core/src/filter/` (policy engine), `crates/shell-syntax/` (shell
+parser the filter will build on), `crates/core/src/risk/` (risk
 classifier), `crates/core/src/ai/` output redaction, and credential
 handling (`credentials-keyring`, `crates/core/src/profiles/credentials.rs`)
 are the modules standing between an AI suggestion and something

@@ -1,4 +1,4 @@
-# ADR 0176 — Notifications for waiting requests: decisions the issue left open
+# ADR 0177 — Notifications for waiting requests: decisions the issue left open
 
 ## Status
 
