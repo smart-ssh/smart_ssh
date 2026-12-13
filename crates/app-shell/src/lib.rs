@@ -43,6 +43,7 @@ mod mcp_backend;
 pub mod mcp_extension;
 mod mcp_settings;
 mod navigation_guard;
+mod pending_request_notifications;
 mod required_plugins;
 mod risk_second_opinion;
 /// Spec 0101, §2 Frage 2: gemessene Annahme über Tauris Async-Runtime (Secret-Speicher).
@@ -676,6 +677,8 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
             );
 
             security_settings::migrate_in_setup(app.handle());
+            #[cfg(not(target_os = "android"))]
+            pending_request_notifications::desktop::install(app.handle());
             crate::elevated_sftp::install_idle_timer(app.handle());
 
             // Spec 0108: old whisper.cpp model files are obsolete.
@@ -733,7 +736,11 @@ pub fn run(mut wiring: Wiring, context: tauri::Context<tauri::Wry>) {
         // dialog, native drop, own edit copy). The drop paths come from the
         // window's native drag-and-drop event below, never from the webview.
         .manage(app_logic::local_path_grants::LocalPathGrants::new())
-        .on_window_event(commands::sftp::record_drag_drop)
+        .on_window_event(|window, event| {
+            commands::sftp::record_drag_drop(window, event);
+            #[cfg(not(target_os = "android"))]
+            pending_request_notifications::desktop::on_window_event(window, event);
+        })
         .manage(crate::speech_models::SpeechModels::default())
         .manage(crate::activities::Activities::default())
         .manage(crate::voice_input::VoiceRecorder::default())

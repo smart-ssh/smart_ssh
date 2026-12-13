@@ -662,6 +662,8 @@ async fn assemble_and_open_the_gate(
         // getan.
         tracing::warn!("the application state was already managed; this unlock changed nothing");
     }
+    #[cfg(not(target_os = "android"))]
+    crate::pending_request_notifications::desktop::install(&app);
     gate.unlock();
     // Klarstellung 9: Erst jetzt dürfen die Plugins da sein, die Dateien,
     // Einstellungen oder das Betriebssystem berühren (A16).
