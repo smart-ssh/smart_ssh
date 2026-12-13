@@ -140,6 +140,37 @@ describe("CommandBlock", () => {
     expect(setData).toHaveBeenCalledWith("text/plain", CHAIN);
   });
 
+  it("handles a copy fired as soon as the lines are committed, before passive effects", async () => {
+    vi.mocked(commandDisplayLayout).mockResolvedValue(CHAIN_LINES);
+    const { container } = renderBlock();
+    const setData = vi.fn();
+    let fired = false;
+    const observer = new MutationObserver(() => {
+      const code = container.querySelector("code");
+      if (fired || !code?.querySelector("[data-line]")) return;
+      fired = true;
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      fireEvent.copy(code, { clipboardData: { setData } });
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    // Outside `act`, so React commits on its own schedule and the passive
+    // effects run after the observer, as in the browser.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const wasActEnv = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      await vi.waitFor(() => expect(fired).toBe(true));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = wasActEnv;
+      observer.disconnect();
+    }
+    expect(fired).toBe(true);
+    expect(setData).toHaveBeenCalledWith("text/plain", CHAIN);
+  });
+
   it("leaves a copy to the browser when the card has no layout or shows the original", async () => {
     const copyAll = async (code: HTMLElement) => {
       const r = document.createRange();
