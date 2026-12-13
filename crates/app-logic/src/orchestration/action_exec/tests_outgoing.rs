@@ -942,8 +942,10 @@ async fn test_chain_whose_final_text_is_blacklisted_is_rejected() {
 
 /// Substitutes the placeholder `PLACEHOLDER` by a path: `preview` is what the filter
 /// is shown (`None` = no preview), `prepare_outgoing` leaves the text alone.
-struct PathPreview {
+pub(super) struct PathPreview {
     preview: Option<&'static str>,
+    /// The preview replaces the whole command instead of the placeholder.
+    whole: bool,
     calls: Mutex<usize>,
 }
 
@@ -951,6 +953,15 @@ impl PathPreview {
     fn new(preview: Option<&'static str>) -> Arc<Self> {
         Arc::new(Self {
             preview,
+            whole: false,
+            calls: Mutex::new(0),
+        })
+    }
+
+    pub(super) fn whole(preview: &'static str) -> Arc<Self> {
+        Arc::new(Self {
+            preview: Some(preview),
+            whole: true,
             calls: Mutex::new(0),
         })
     }
@@ -970,12 +981,18 @@ impl OutgoingTransform for PathPreview {
     fn filter_preview(&self, _: &ServerScope, kind: OutgoingKind, text: &str) -> Option<String> {
         *self.calls.lock().unwrap() += 1;
         assert_eq!(kind, OutgoingKind::Command);
-        self.preview.map(|p| text.replace("PLACEHOLDER", p))
+        self.preview.map(|p| {
+            if self.whole {
+                p.to_string()
+            } else {
+                text.replace("PLACEHOLDER", p)
+            }
+        })
     }
 }
 
 /// Allows everything except a command containing `DENIED`.
-struct AllowExceptDenied;
+pub(super) struct AllowExceptDenied;
 
 #[async_trait]
 impl PolicyStore for AllowExceptDenied {
@@ -1024,12 +1041,15 @@ async fn test_preview_hitting_a_deny_rule_denies_the_command() {
 
 #[tokio::test]
 async fn test_less_strict_preview_never_lowers_the_original_decision() {
-    // The original is a secret-path read (confirm); the preview is harmless.
-    let (session, _) = preview_session("cat /etc/shadow PLACEHOLDER", Some("x"));
+    // The original is a secret-path read (confirm); the preview drops that
+    // part and is harmless.
+    let (mut session, _) = preview_session("cat /etc/shadow PLACEHOLDER", None);
+    session.set_outgoing_transform_for_tests(Some(PathPreview::whole("echo ok")));
     let p = first_proposal(&session, &TestEmitter::default()).await;
     assert_eq!(p["decision"]["Confirm"]["code"], SECRET_PATH, "{p}");
     // Same for a denied original with a harmless preview.
-    let (session, _) = preview_session("echo DENIED PLACEHOLDER", Some("x"));
+    let (mut session, _) = preview_session("echo DENIED PLACEHOLDER", None);
+    session.set_outgoing_transform_for_tests(Some(PathPreview::whole("echo ok")));
     let p = first_proposal(&session, &TestEmitter::default()).await;
     assert!(p["decision"]["Deny"].is_object(), "{p}");
 }
@@ -1106,4 +1126,48 @@ async fn test_preview_never_reaches_the_ai_request() {
         !format!("{contexts:?}").contains("/etc/shadow"),
         "the preview must not be part of any AI request"
     );
+}
+
+#[tokio::test]
+async fn test_preview_that_modifies_needs_confirmation_after_untrusted_content() {
+    // Balanced policy: only a modifying action escalates after ingest. The
+    // original is harmless, its preview is not.
+    let (mut session, _) = preview_session("echo PLACEHOLDER", None);
+    session.set_outgoing_transform_for_tests(Some(PathPreview::whole("apt remove nginx")));
+    session
+        .set_post_ingest_policy_for_tests(ssh_manager_core::profiles::PostIngestPolicy::Balanced);
+    session
+        .safety
+        .untrusted_content_ingested
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let p = first_proposal(&session, &TestEmitter::default()).await;
+    assert!(p["decision"]["Confirm"].is_object(), "{p}");
+    // Control: the same original without the modifying preview runs.
+    let (mut session, _) = preview_session("echo PLACEHOLDER", None);
+    session.set_outgoing_transform_for_tests(Some(PathPreview::whole("echo ok")));
+    session
+        .set_post_ingest_policy_for_tests(ssh_manager_core::profiles::PostIngestPolicy::Balanced);
+    session
+        .safety
+        .untrusted_content_ingested
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let p = first_proposal(&session, &TestEmitter::default()).await;
+    assert_eq!(p["decision"], "AutoExec", "{p}");
+}
+
+#[tokio::test]
+async fn test_outgoing_preview_of_the_card_passes_the_session_redactor() {
+    const SECRET: &str = "s3cr3t-value-1855";
+    let (session, _) = preview_session("echo PLACEHOLDER", Some(SECRET));
+    session.swap_redactor(
+        crate::session_extension::redactor_with_secrets_checked(
+            None,
+            &[SecretString::from(SECRET.to_string())],
+        )
+        .0,
+    );
+    let p = first_proposal(&session, &TestEmitter::default()).await;
+    let shown = p["outgoingPreview"].as_str().expect("a preview");
+    assert!(!shown.contains(SECRET), "{p}");
+    assert!(shown.starts_with("echo "), "{p}");
 }

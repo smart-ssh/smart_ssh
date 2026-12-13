@@ -286,30 +286,17 @@ impl DecisionEnv<'_> {
             .await;
         // Issue #1855: the transform's preview of the edited text is held to
         // the same rule; only a `Deny` of either text blocks the edit.
-        let scope = if session.safety.outgoing_transform.is_some() {
-            Some(super::super::outgoing::outgoing_scope(session, self.profile_store).await)
-        } else {
-            None
-        };
-        let preview = Box::pin(evaluate_outgoing_preview(
+        let (_, preview) = Box::pin(evaluate_outgoing_preview(
             session,
             self.profile_store,
-            scope.as_ref(),
             &AiAction::SuggestCommand {
                 command: edited.clone(),
             },
+            Some(&ctx),
         ))
         .await;
-        let preview_denial = preview
-            .as_ref()
-            .filter(|p| matches!(p.evaluation.decision, Decision::Deny { .. }));
-        let (blocking_decision, blocking_evaluation) = match preview_denial {
-            Some(p) if !matches!(re_evaluation.decision, Decision::Deny { .. }) => {
-                (p.evaluation.decision.clone(), &p.evaluation)
-            }
-            _ => (re_evaluation.decision.clone(), &re_evaluation),
-        };
-        if let Decision::Deny { reason, code } = blocking_decision {
+        let blocking = deciding_evaluation(re_evaluation, preview.as_ref());
+        if let Decision::Deny { reason, code } = blocking.decision {
             self.earlier_rejection
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             emit_activity_event(
@@ -319,8 +306,8 @@ impl DecisionEnv<'_> {
                     outcome: LedgerDecisionOutcome::Rejected,
                     reason: Some(reason.clone()),
                     code: Some(code.clone()),
-                    matched_rule: blocking_evaluation.matched_rule.clone(),
-                    matched_rule_origin: blocking_evaluation.matched_rule_origin,
+                    matched_rule: blocking.matched_rule,
+                    matched_rule_origin: blocking.matched_rule_origin,
                 },
                 Some(self.action_id),
             )
@@ -335,8 +322,8 @@ impl DecisionEnv<'_> {
                 outcome: LedgerDecisionOutcome::Confirmed,
                 reason: None,
                 code: None,
-                matched_rule: re_evaluation.matched_rule,
-                matched_rule_origin: re_evaluation.matched_rule_origin,
+                matched_rule: blocking.matched_rule,
+                matched_rule_origin: blocking.matched_rule_origin,
             },
             Some(self.action_id),
         )

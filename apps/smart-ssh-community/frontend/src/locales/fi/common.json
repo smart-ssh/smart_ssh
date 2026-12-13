@@ -403,7 +403,7 @@
     "discardedAfterReconnect": "Hylätty yhteyden uudelleenmuodostuksen jälkeen. Mitään ei suoritettu.",
     "expiredTimeout": "Ei vastattu ajoissa, hylätty. Mitään ei suoritettu.",
     "expiredUnknown": "Pyyntö ei ole enää odottamassa. Mitään ei suoritettu.",
-    "outgoingPreview": "Suoritetaan muodossa:",
+    "outgoingPreview": "Suoritetaan muodossa",
     "usesStoredSudoPassword": "Suoritetaan tallennetulla sudo-salasanalla.",
     "writeMayUseStoredSudoPassword": "Jos kirjoitusoikeus puuttuu, sovellus kirjoittaa tallennetulla sudo-salasanalla (sudo).",
     "takeIntoNote": "Lisää muistiinpanoon",

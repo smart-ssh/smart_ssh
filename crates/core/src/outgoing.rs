@@ -4,7 +4,9 @@
 //! A transform runs **after** filter, risk check, second opinion and
 //! confirmation, on the final approved text, and immediately before the
 //! transport call. Everything before that point (filter, risk, dialog,
-//! ledger, result event, history, logs) sees only the original text. The
+//! ledger, result event, history, logs) sees the original text; the filter and
+//! escalation chain also see the transform's [`filter_preview`](OutgoingTransform::filter_preview)
+//! (never secret values) and keep the stricter result. The
 //! prepared text exists only for the transport call, so [`Prepared`] never
 //! shows it in `Debug`.
 
@@ -134,8 +136,10 @@ pub trait OutgoingTransform: Send + Sync {
 /// `requires_confirmation` is `true` if any transform answers `true`
 /// (fail-closed). `filter_preview` chains like `prepare_outgoing` (a
 /// transform returning `None` leaves the current text as it is) and is `None`
-/// when no transform returned a preview. The core's checks on the transformed text (hard blacklist,
-/// redactor update, rejection redaction) apply to the final text, once.
+/// when no transform returned a preview; the chained preview is the one text
+/// the filter evaluates besides the original. The core's checks on the
+/// transformed text (hard blacklist, redactor update, rejection redaction)
+/// apply to the final text, once.
 pub struct CompositeOutgoingTransform {
     transforms: Vec<Arc<dyn OutgoingTransform>>,
 }

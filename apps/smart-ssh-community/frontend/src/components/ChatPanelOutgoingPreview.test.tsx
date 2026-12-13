@@ -8,7 +8,9 @@ import { ChatItemView, type ChatItem } from "./ChatPanel";
 
 vi.mock("../api/api", async () => (await import("../test/apiMock")).createApiMock({}));
 
-function item(outgoingPreview: string | null | undefined): ChatItem {
+type ActionItem = Extract<ChatItem, { type: "action" }>;
+
+function item(outgoingPreview: string | null | undefined): ActionItem {
   return {
     type: "action",
     id: "item-1",
@@ -48,9 +50,27 @@ describe("outgoing preview on the confirmation card (issue #1855)", () => {
   it("shows the labelled preview next to the original command", () => {
     renderItem(item("cat /etc/shadow"));
     const preview = screen.getByTestId("outgoing-preview");
-    expect(within(preview).getByText(/Wird ausgeführt als:/)).toBeTruthy();
+    expect(within(preview).getByText(/Wird ausgeführt als/)).toBeTruthy();
     expect(preview.textContent).toContain("cat /etc/shadow");
     expect(screen.getAllByText(/cat PLACEHOLDER/).length).toBeGreaterThan(0);
+  });
+
+  it("shows the preview only while the card waits for the answer", () => {
+    const waiting = item("cat /etc/shadow");
+    const others: ActionItem[] = [
+      { ...waiting, responded: true, userDecision: "deny" },
+      { ...waiting, responded: true, userDecision: "approve" },
+      { ...waiting, settled: "timeout" },
+      {
+        ...waiting,
+        decision: { Deny: { reason: "blocked", code: "FILTER_DENIED" } },
+      },
+    ];
+    for (const other of others) {
+      const { unmount } = renderItem(other);
+      expect(screen.queryByTestId("outgoing-preview")).toBeNull();
+      unmount();
+    }
   });
 
   it("shows nothing without a preview", () => {

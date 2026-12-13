@@ -403,7 +403,7 @@
     "discardedAfterReconnect": "Bağlantı yeniden kurulduğu için atıldı. Hiçbir şey çalıştırılmadı.",
     "expiredTimeout": "Zamanında yanıtlanmadı ve atıldı. Hiçbir şey çalıştırılmadı.",
     "expiredUnknown": "Bu istek artık beklemede değil. Hiçbir şey çalıştırılmadı.",
-    "outgoingPreview": "Şu şekilde çalışacak:",
+    "outgoingPreview": "Şu şekilde çalışacak",
     "usesStoredSudoPassword": "Kayıtlı sudo parolasıyla çalışır.",
     "writeMayUseStoredSudoPassword": "Yazma izni yoksa uygulama kayıtlı sudo parolasıyla (sudo) yazar.",
     "takeIntoNote": "Nota ekle",

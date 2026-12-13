@@ -117,11 +117,12 @@ export function ActionCard({
           struck={Boolean(settled || rejectedByUser || blockedByFilter)}
         />
       )}
-      {item.outgoingPreview && (
+      {item.outgoingPreview && needsConfirmation && !settled && (
         // Issue #1855: the text the user confirms is the one with the
-        // substitutions applied; both are evaluated by the filter.
+        // substitutions applied; both are evaluated by the filter. Only while the
+        // card waits for the answer; afterwards the original is the record.
         <div className="mt-2" data-testid="outgoing-preview">
-          <p className="text-xs text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
+          <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
           <CommandBlock command={item.outgoingPreview} struck={Boolean(settled || rejectedByUser || blockedByFilter)} />
         </div>
       )}

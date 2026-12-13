@@ -4,15 +4,13 @@
 //! A registered [`OutgoingTransform`](ssh_manager_core::outgoing::OutgoingTransform)
 //! may name the text it will send for a command with every non-secret
 //! substitution applied. The core then evaluates that text like the original
-//! one (same engine, context and escalation facts) and keeps the stricter
-//! result, so a substitution can never turn a command that needs confirmation
+//! one (same engine, context and escalation facts) and the stricter result
+//! decides, so a substitution can never turn a command that needs confirmation
 //! into one that runs without it. The preview is only shown to the user (after
 //! the session redactor); it never goes to the AI provider or into a prompt.
 
-use super::*;
-
 use ssh_manager_core::ai::OutputRedactor;
-use ssh_manager_core::filter::{Decision, EvalContext, EvaluationTrace};
+use ssh_manager_core::filter::{EvalContext, EvaluationTrace};
 use ssh_manager_core::outgoing::{OutgoingKind, ServerScope};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
 
@@ -50,40 +48,60 @@ fn preview_text(session: &Session, scope: Option<&ServerScope>, command: &str) -
         .filter(|preview| preview != command)
 }
 
-/// Evaluates the preview of a command action with the filter engine, with the
-/// same tags and context as the original. `None` for any other action, without
-/// a transform, and when the transform gives no differing preview (then there
-/// is no second evaluation).
+/// The outgoing transform's server scope (if a transform is registered) and
+/// the evaluation of its preview of a command action, with `original_ctx` —
+/// the context the original text was evaluated with, so both texts meet the
+/// same tags and rules. The preview is `None` for any other action, without a
+/// scope or context, and when the transform gives no differing preview (then
+/// there is no second evaluation).
 pub(super) async fn evaluate_outgoing_preview(
     session: &Session,
     profile_store: &dyn ProfileStore,
-    scope: Option<&ServerScope>,
     action: &AiAction,
-) -> Option<OutgoingPreview> {
-    let AiAction::SuggestCommand { command } = action else {
-        return None;
+    original_ctx: Option<&EvalContext>,
+) -> (Option<ServerScope>, Option<OutgoingPreview>) {
+    let scope = if session.safety.outgoing_transform.is_some() {
+        Some(super::super::outgoing::outgoing_scope(session, profile_store).await)
+    } else {
+        None
     };
-    let text = preview_text(session, scope, command)?;
-    let (tags, _tags_unavailable) = server_tags_lookup(session, profile_store).await;
-    let ctx = EvalContext {
-        server_id: session.server_id,
-        tags,
+    let preview = match (action, original_ctx) {
+        (AiAction::SuggestCommand { command }, Some(ctx)) => {
+            match preview_text(session, scope.as_ref(), command) {
+                Some(text) => {
+                    let evaluation = session
+                        .safety
+                        .filter_engine
+                        .evaluate_explained(&text, ctx)
+                        .await;
+                    Some(OutgoingPreview { text, evaluation })
+                }
+                None => None,
+            }
+        }
+        _ => None,
     };
-    let evaluation = session
-        .safety
-        .filter_engine
-        .evaluate_explained(&text, &ctx)
-        .await;
-    Some(OutgoingPreview { text, evaluation })
+    (scope, preview)
 }
 
-/// Merges the preview into the engine decision: the stricter of both.
-pub(super) fn stricter_with_preview(
-    original: Decision,
+/// The evaluation that decides the engine step: the preview's if its decision
+/// is strictly stricter than the original's, otherwise the original's. The
+/// decision, the matched rule and the rules named for an automatic run all
+/// come from this one trace, so they never describe different texts.
+pub(super) fn deciding_evaluation(
+    original: EvaluationTrace,
     preview: Option<&OutgoingPreview>,
-) -> Decision {
+) -> EvaluationTrace {
     match preview {
-        Some(p) => original.stricter(p.evaluation.decision.clone()),
-        None => original,
+        Some(p)
+            if original
+                .decision
+                .clone()
+                .stricter(p.evaluation.decision.clone())
+                != original.decision =>
+        {
+            p.evaluation.clone()
+        }
+        _ => original,
     }
 }

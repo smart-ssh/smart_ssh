@@ -403,7 +403,7 @@
     "discardedAfterReconnect": "Kasserad efter att anslutningen återupprättats. Inget kördes.",
     "expiredTimeout": "Inte besvarad i tid och kasserad. Inget kördes.",
     "expiredUnknown": "Begäran väntar inte längre. Inget kördes.",
-    "outgoingPreview": "Körs som:",
+    "outgoingPreview": "Körs som",
     "usesStoredSudoPassword": "Körs med det sparade sudo-lösenordet.",
     "writeMayUseStoredSudoPassword": "Om skrivbehörighet saknas skriver appen med det sparade sudo-lösenordet (sudo).",
     "takeIntoNote": "Ta med i anteckning",
