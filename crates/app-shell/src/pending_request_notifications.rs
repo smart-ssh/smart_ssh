@@ -6,8 +6,11 @@
 //! is the desktop side: it follows the window focus, shows a notification
 //! (through a small [`NotificationBackend`] that follow-up work replaces per
 //! OS) and asks the OS for attention. It only informs; a notification never
-//! approves or denies anything, and a click can only bring the window to the
-//! front ([`PendingRequestNotifications::activate`]).
+//! approves or denies anything. Activation can only bring the window to the
+//! front and show the request's tab
+//! ([`PendingRequestNotifications::activate`]); on desktop nothing calls it
+//! yet, and a delivered notification is not removed when its request ends
+//! (the plugin can do neither; the per-OS backends of follow-up work will).
 //!
 //! Everything here is independent of Tauri (window, notification and
 //! settings sit behind traits) so that it is tested without a window.

@@ -4,6 +4,7 @@
 
 use super::*;
 
+/// Eigener Zeitrahmen für den Notiz-Kürzungs-KI-Aufruf (Spec 0057, §4.2/§6:
 /// "Rate-Limit-Handling + Body-Timeout — nicht ungeschützt") — bewusst eine
 /// eigene Konstante statt `compaction`s privater `SUMMARY_CALL_TIMEOUT`
 /// (anderes Modul, außerdem ein semantisch eigenständiger Aufruf:

@@ -1104,7 +1104,6 @@ pub fn suggest_note_shrink_on_disconnect(
     emit_note_shrink_suggested(emitter, server_id, server_name);
 }
 
-/// Eigener Zeitrahmen für den Notiz-Kürzungs-KI-Aufruf (Spec 0057, §4.2/§6:
 /// Spec 0040, Abschnitt 6: "In Notiz übernehmen" — eine UI-Aktion auf einer
 /// Chat-/Ergebnis-Zeile, die den bestehenden `ProposeNoteUpdate`-Ablauf
 /// (Spec 0003, Abschnitt 5.2) mit deren Inhalt vorbefüllt, statt auf einen

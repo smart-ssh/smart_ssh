@@ -35,7 +35,8 @@ struct OpenRequest {
     _notice: Option<PendingRequestGuard>,
 }
 
-/// Open provider confirmations: request id → the option ids it accepts.
+/// Open provider confirmations: request id → the open request (accepted
+/// option ids and the report that the user is being asked).
 #[derive(Default)]
 pub struct ProviderConfirmations {
     open: Mutex<HashMap<String, OpenRequest>>,
