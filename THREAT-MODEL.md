@@ -651,15 +651,23 @@ When the window is in the background and something waits for the user, the
 app shows an operating-system notification and asks for attention. The text
 carries only the kind of request, the server name and, for MCP, the client
 name — never a command, path, file content, note, question or prompt text, so
-nothing sensitive reaches the notification centre or its history. Names are
-untrusted (the MCP client chooses its own): control characters are dropped and
-the length is capped. A notification has no actions: it cannot approve, deny or
-answer anything, and a click only focuses the window and switches to the
-request's tab. The text is never logged (Spec 0094). A notification that cannot
-be shown changes nothing about the request it observes. The only residual
-exposure is that the existence of a request, its kind and the server name are
-visible on a locked screen; the user can switch notifications off in the
-settings.
+nothing sensitive reaches the notification centre or its history. The text is
+built from fixed per-language templates plus those two names only. Names are
+untrusted (the MCP client chooses its own): control characters, non-ASCII
+whitespace and separators, bidi and other invisible format characters (the set
+the filter engine treats as deceptive) and quotation marks are removed, the
+length is capped, and on Linux, where the notification service renders markup,
+`&`, `<` and `>` are escaped. A notification has no actions: it cannot approve,
+deny or answer anything. Today it is only shown: a delivered notification stays
+in the notification centre after the request is over, and a click is not yet
+routed to the app (when it is, it can only focus the window and show the
+request's tab). The text is never logged (Spec 0094). A notification that
+cannot be shown changes nothing about the request it observes: the reports are
+made by observers that run without registry locks and behind `catch_unwind`.
+Android shows no notification for waiting requests. The only residual exposure
+is that the existence of a request, its kind and the server name are visible
+(also in the notification history) on a locked screen; the user can switch
+notifications off in the settings.
 
 ---
 

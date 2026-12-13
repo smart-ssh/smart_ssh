@@ -20,16 +20,16 @@ Sie endet mit jeder Art von Abschluss (bestätigt, abgelehnt, abgelaufen, abgebr
 ## 2. Wann die App sich meldet
 
 - Nur wenn das Fenster nicht im Vordergrund ist (nicht fokussiert, nicht sichtbar oder minimiert). Im Vordergrund erscheint nichts zusätzlich.
-- Je wartender Anfrage eine Benachrichtigung mit dem Titel „Smart SSH“. Sie nennt nur Art der Anfrage, Servernamen und bei MCP den Client-Namen, nie Befehl, Pfad, Dateiinhalt, Notiz-, Frage- oder Abfragetext. Namen sind auf 64 Zeichen gekürzt, Steuerzeichen entfallen. Der Text ist deutsch oder englisch; jede andere Sprache bekommt Englisch.
+- Je wartender Anfrage eine Benachrichtigung mit dem Titel „Smart SSH“. Sie nennt nur Art der Anfrage, Servernamen und bei MCP den Client-Namen, nie Befehl, Pfad, Dateiinhalt, Notiz-, Frage- oder Abfragetext. Namen sind auf 64 Zeichen gekürzt; Steuerzeichen, unsichtbare Formatzeichen, Bidi-Steuerzeichen, andere Leerzeichen als das normale und Anführungszeichen entfallen (der Client-Name ist Eingabe von außen). Der Text steht in der Sprache der App-Oberfläche (alle ihre Sprachen); ist eine Sprache unbekannt, wird Englisch verwendet. Auf Linux werden Markup-Zeichen im Text maskiert, damit ein Name nichts formatieren kann.
 - Zusätzlich fordert die App Aufmerksamkeit an (Dock-Symbol springt, Taskleisten-Schaltfläche blinkt oder Dringlichkeits-Hinweis des Fensters). Das endet, sobald das Fenster in den Vordergrund kommt oder keine Anfrage mehr wartet.
-- Ist die Anfrage vorbei, wird ihre Benachrichtigung, wo das System es erlaubt, entfernt.
+- Ist die Anfrage vorbei, bleibt ihre Benachrichtigung zunächst im Benachrichtigungscenter des Systems stehen; die Aufmerksamkeitsanforderung endet dagegen wie oben beschrieben. Das Entfernen einer erledigten Benachrichtigung ist noch nicht umgesetzt.
 - Kann eine Benachrichtigung nicht gezeigt werden (z. B. keine Berechtigung), läuft alles unverändert weiter; es entsteht kein Fehler für den Nutzer oder einen MCP-Client.
-- Auf Android gibt es keine dieser Hinweise.
+- Auf Android gibt es keine dieser Hinweise; dort entfällt auch die frühere Benachrichtigung für wartende MCP-Aktionen.
 
 ## 3. Klick auf die Benachrichtigung
 
-Ein Klick holt das Fenster in den Vordergrund und zeigt den Tab, zu dem die Anfrage gehört. Gehört sie zu keinem Tab (z. B. Host-Key beim Verbindungsaufbau) oder ist sie schon vorbei, wird nur das Fenster gezeigt. Eine Benachrichtigung bestätigt oder lehnt nie etwas ab.
+Die App kann das Fenster in den Vordergrund holen und den Tab zeigen, zu dem die Anfrage gehört (Host-Key und Anmeldeabfrage gehören zum Tab des Verbindungsaufbaus; ein Notiz-Vorschlag nach dem Trennen gehört zu keinem Tab, dann wird nur das Fenster gezeigt, ebenso wenn die Anfrage schon vorbei ist). Dass ein Klick auf die System-Benachrichtigung diesen Weg auslöst, ist noch nicht umgesetzt: Die verwendete Benachrichtigungskomponente meldet Klicks auf dem Desktop nicht an die App; was ein Klick bewirkt, bestimmt dort das Betriebssystem. Eine Benachrichtigung bestätigt oder lehnt nie etwas ab.
 
 ## 4. Einstellungen
 
-In den Einstellungen unter „Sitzungen & Daten“ gibt es zwei Schalter, beide standardmäßig an: „Benachrichtigung zeigen“ und „Aufmerksamkeit anfordern“ (auf Android ohne den zweiten). Eine Änderung gilt für die nächste wartende Anfrage; bei Fehler beim Speichern springt der Schalter zurück und die Meldung steht daneben.
+In den Einstellungen unter „Sitzungen & Daten“ gibt es zwei Schalter, beide standardmäßig an: „Bei wartenden Anfragen benachrichtigen“ und „App-Symbol bei wartenden Anfragen springen/blinken lassen“ (auf Android ohne den zweiten). Eine Änderung gilt für die nächste wartende Anfrage; bei Fehler beim Speichern springt der Schalter zurück und die Meldung steht daneben.

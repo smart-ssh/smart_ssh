@@ -277,8 +277,10 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   Namen (`clientInfo.name`), nennen Abzeichen, Tab und Benachrichtigung ihn
   (gekürzt nach Spec 0104, §2); sonst steht dort die allgemeine
   Bezeichnung „externes Tool".
-- **Nur die vier aktionsauslösenden Tools** legen Sitzung und Tab an und
-  benachrichtigen. `list_servers` und `get_server_notes` bleiben still.
+- **Nur die vier aktionsauslösenden Tools** legen Sitzung und Tab an; eine
+  Benachrichtigung entsteht nur, wenn ihre Aktion auf eine Bestätigung wartet
+  (nicht bei einer Ablehnung durch den Filter oder einer Aktion ohne
+  Bestätigung). `list_servers` und `get_server_notes` bleiben still.
 
 ## 10a. Erweiterungspunkt für Editionen
 
@@ -446,7 +448,11 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   Wildcard-Adresse mit demselben Port gelingt, umfasst dann aber alle
   Schnittstellen außer `127.0.0.1` und erhält keine Verbindung, die an den
   Endpunkt geht.
-- Ein Klick auf die OS-Benachrichtigung zeigt den Tab der Aktion, sofern die
-  Plattform den Klick meldet (Spec 0119, §3).
+- Ein Klick auf die OS-Benachrichtigung zeigt den MCP-Tab noch nicht gezielt;
+  was er bewirkt, bestimmt das Betriebssystem (Spec 0119, §3).
+- Eine erledigte Benachrichtigung bleibt im Benachrichtigungscenter stehen
+  (Spec 0119, §2). Auf Android gibt es keine OS-Benachrichtigung für
+  wartende MCP-Aktionen.
 - Während die Verbindung auf eine Host-Key-Entscheidung wartet, meldet die
-  App den Host-Key nach Spec 0119 (Art „Host-Key“, ohne Tab).
+  App den Host-Key nach Spec 0119 (Art „Host-Key“, mit dem Tab des
+  Verbindungsaufbaus).
