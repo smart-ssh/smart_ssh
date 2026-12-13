@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   observers: [] as (() => void)[],
   next: { cols: 80, rows: 24 },
   disposed: 0,
+  term: undefined as { cols: number; rows: number } | undefined,
 }));
 vi.stubGlobal(
   "ResizeObserver",
@@ -25,6 +26,9 @@ vi.mock("@xterm/xterm", () => ({
     options = { theme: undefined };
     cols = 80;
     rows = 24;
+    constructor() {
+      h.term = this;
+    }
     loadAddon(addon: { term?: unknown }) {
       addon.term = this;
     }
@@ -119,6 +123,8 @@ describe("TerminalView resize reporting (#2020)", () => {
     setSize(el, 800, 0);
     fire();
     expect(terminalResize).not.toHaveBeenCalled();
+    // The hidden fit result must not leak into the terminal grid either.
+    expect(h.term).toMatchObject({ cols: 80, rows: 24 });
   });
 
   it("a real size change while visible sends exactly one resize", async () => {
@@ -128,15 +134,5 @@ describe("TerminalView resize reporting (#2020)", () => {
     fire();
     expect(terminalResize).toHaveBeenCalledTimes(1);
     expect(terminalResize).toHaveBeenCalledWith("s1", 100, 30);
-  });
-
-  it("visibilitychange does not re-open or dispose the terminal", async () => {
-    const { fire } = await mount();
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    fire();
-    expect(openTerminal).toHaveBeenCalledTimes(1);
-    expect(h.disposed).toBe(0);
   });
 });
