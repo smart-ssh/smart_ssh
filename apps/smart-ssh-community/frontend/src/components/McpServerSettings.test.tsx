@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { confirm } from "@tauri-apps/plugin-dialog";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getMcpServerSettings, listServers } from "../api/api";
+import { getMcpServerSettings, listServers, regenerateMcpServerToken } from "../api/api";
+import { afterConfirmDialog, answerConfirmDialog } from "../test/desktopConfirm";
 import { testI18n } from "../testI18n";
 import { McpServerSettings } from "./McpServerSettings";
 
@@ -16,12 +18,16 @@ vi.mock("../api/api", async () =>
   }),
 );
 
+vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
+
 const settings = {
   enabled: true,
   endpoint: "http://127.0.0.1:4711",
   token: "tok-secret-123",
   allowedServerIds: [],
   confirmTimeoutSecs: 300,
+  startError: null,
+  running: true,
 };
 
 function renderIt() {
@@ -101,5 +107,108 @@ describe("McpServerSettings token masking (issue #427)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Konfiguration kopieren" }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(writeText.mock.calls[0][0]).toContain("Bearer tok-secret-123");
+  });
+});
+
+describe("McpServerSettings token regeneration asks first (Spec 0028, section 9)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getMcpServerSettings).mockResolvedValue(settings);
+    vi.mocked(listServers).mockResolvedValue([]);
+    vi.mocked(regenerateMcpServerToken).mockResolvedValue({ ...settings, token: "tok-new-456" });
+  });
+
+  it("keeps the token when the user cancels", async () => {
+    answerConfirmDialog(false);
+    renderIt();
+    fireEvent.click(await screen.findByRole("button", { name: "Token neu generieren" }));
+    await afterConfirmDialog();
+    expect(confirm).toHaveBeenCalledWith(
+      "Neues Token generieren? Das alte Token wird sofort ungültig — bereits konfigurierte externe Clients müssen den neuen Wert eintragen.",
+      { title: "Token neu generieren", kind: "warning", okLabel: "OK", cancelLabel: "Abbrechen" },
+    );
+    expect(regenerateMcpServerToken).not.toHaveBeenCalled();
+  });
+
+  it("shows the dialog buttons in the UI language", async () => {
+    answerConfirmDialog(false);
+    await testI18n.changeLanguage("fr");
+    try {
+      renderIt();
+      fireEvent.click(await screen.findByRole("button", { name: "Régénérer le jeton" }));
+      await afterConfirmDialog();
+      expect(confirm).toHaveBeenCalledWith(expect.any(String), {
+        title: "Régénérer le jeton",
+        kind: "warning",
+        okLabel: "OK",
+        cancelLabel: "Annuler",
+      });
+    } finally {
+      await testI18n.changeLanguage("de");
+    }
+  });
+
+  it("regenerates the token once when the user confirms", async () => {
+    answerConfirmDialog(true);
+    renderIt();
+    fireEvent.click(await screen.findByRole("button", { name: "Token neu generieren" }));
+    await afterConfirmDialog();
+    expect(regenerateMcpServerToken).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("McpServerSettings start failure (Spec 0028, §8a)", () => {
+  beforeEach(() => {
+    vi.mocked(listServers).mockResolvedValue([]);
+  });
+
+  it("warns that the port is taken and the clients need the renewed token", async () => {
+    vi.mocked(getMcpServerSettings).mockResolvedValue({
+      ...settings,
+      running: false,
+      startError: { portInUse: true, tokenRenewed: true },
+    });
+    renderIt();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/von einem anderen Programm belegt/);
+    expect(alert).toHaveTextContent(/abzufangen/);
+    // The order: close the program, switch off and on, only then the token.
+    expect(alert).toHaveTextContent(/Beende es und schalte den Server dann aus und wieder ein/);
+    expect(alert).toHaveTextContent(/Trage das Token erst in deinen MCP-Clients ein, wenn der Server läuft/);
+  });
+
+  it("keeps the switch on but shows no token and no configuration until the server runs", async () => {
+    vi.mocked(getMcpServerSettings).mockResolvedValue({
+      ...settings,
+      enabled: true,
+      running: false,
+      startError: { portInUse: true, tokenRenewed: true },
+    });
+    renderIt();
+    await screen.findByRole("alert");
+    expect(screen.getByRole("checkbox", { name: "MCP-Server aktivieren" })).toBeChecked();
+    expect(screen.getByText("Token und Client-Konfiguration erscheinen, sobald der Server läuft.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Konfiguration kopieren" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Token anzeigen/ })).toBeNull();
+    expect(document.body.textContent).not.toContain("tok-secret-123");
+  });
+
+  it("says the server stays off when the token could not be renewed", async () => {
+    vi.mocked(getMcpServerSettings).mockResolvedValue({
+      ...settings,
+      running: false,
+      startError: { portInUse: false, tokenRenewed: false },
+    });
+    renderIt();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Der MCP-Server konnte nicht starten.");
+    expect(alert).toHaveTextContent(/deshalb bleibt der Server aus/);
+  });
+
+  it("shows no warning while the server runs", async () => {
+    vi.mocked(getMcpServerSettings).mockResolvedValue(settings);
+    renderIt();
+    await screen.findByRole("button", { name: "Konfiguration kopieren" });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

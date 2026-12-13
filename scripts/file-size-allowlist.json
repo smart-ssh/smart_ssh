@@ -1,8 +1,8 @@
 {
   "apps/smart-ssh-community/frontend/src/components/FileBrowserPanel.test.tsx": 3347,
-  "crates/app-logic/src/database_startup/tests.rs": 2296,
+  "crates/app-logic/src/database_startup/tests.rs": 2293,
   "crates/app-logic/src/orchestration/chat_turn/tests_compaction.rs": 2457,
-  "crates/app-logic/src/orchestration/chat_turn/tests_continuation.rs": 2458,
+  "crates/app-logic/src/orchestration/chat_turn/tests_continuation.rs": 2455,
   "crates/app-logic/src/orchestration/notes.rs": 1581,
   "crates/app-logic/src/orchestration/notes/tests.rs": 2407,
   "crates/app-logic/src/server_credentials.rs": 1752,
@@ -12,7 +12,6 @@
   "crates/core/src/ai/redactor_reference.rs": 1424,
   "crates/core/src/ai/tests.rs": 3036,
   "crates/core/src/filter/engine.rs": 1495,
-  "crates/core/src/filter/tests.rs": 3164,
-  "crates/ssh-transport/src/local.rs": 1397,
+  "crates/core/src/filter/tests.rs": 3160,
   "crates/ssh-transport/tests/integration.rs": 2648
 }

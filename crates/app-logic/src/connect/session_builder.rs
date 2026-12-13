@@ -21,7 +21,7 @@ use ssh_manager_core::ai::{AiProvider, ChatMessage, MessageContent, Role, Sessio
 use ssh_manager_core::filter::{EffectiveScope, EvalContext, FilterEngine, PolicyStore};
 use ssh_manager_core::profiles::{effective_notes_sections, ProfileStore, Server};
 use ssh_manager_core::shared::ServerId;
-use ssh_manager_core::ssh::{ConnectionLossWatch, SshTransport};
+use ssh_manager_core::ssh::{CommandShell, ConnectionLossWatch, SshTransport};
 
 use persistence_sqlite::AiProviderConfig;
 
@@ -202,6 +202,14 @@ pub async fn build_session(
         capability_probes::ExecProbes::none()
     } else {
         capability_probes::run_exec_probes(transport.as_mut(), is_local).await
+    };
+    // Which shell runs the commands (`posix_shell` below). Without command
+    // execution (none offered, or "file transfer only") nothing is asked:
+    // the shell stays unknown, so commands keep needing confirmation.
+    let command_shell = if exec_probes.exec {
+        transport.probe_command_shell().await
+    } else {
+        CommandShell::Other
     };
     let sanitized_os = exec_probes.sanitized_os;
     let is_root = exec_probes.is_root;
@@ -495,6 +503,7 @@ pub async fn build_session(
             risk_second_opinion_provider,
             risk_second_opinion_budget,
             red_risk_always_confirm,
+            posix_shell: std::sync::atomic::AtomicBool::new(command_shell == CommandShell::Posix),
             outgoing_transform: state.outgoing_transform.clone(),
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(
                 starts_with_untrusted_content,
