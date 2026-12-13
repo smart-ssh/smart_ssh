@@ -10,7 +10,7 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_store::StoreExt;
 
 use super::{
-    MainWindow, NoticeLanguage, NoticeSettings, NoticeSettingsSource, NotificationBackend,
+    MainWindow, NoticeSettings, NoticeSettingsSource, NotificationBackend,
     PendingRequestNotifications,
 };
 use crate::event_emitter::TauriEventEmitter;
@@ -34,7 +34,7 @@ impl NotificationBackend for PluginBackend {
             .notification()
             .builder()
             .title(title)
-            .body(body)
+            .body(super::text::body_for_platform(body))
             .show()
         {
             tracing::warn!(error = %err, request = %id, "pending request notification could not be shown");
@@ -81,7 +81,7 @@ impl NoticeSettingsSource for StoreSettings {
         NoticeSettings {
             notify: flag(NOTIFY_KEY),
             attention: flag(ATTENTION_KEY),
-            language: NoticeLanguage::from(crate::ui_language::session_prompt_language(&self.0)),
+            language: crate::ui_language::session_prompt_language(&self.0),
         }
     }
 }

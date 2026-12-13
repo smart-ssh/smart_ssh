@@ -6,6 +6,8 @@ use app_logic::pending_request_notifier::{
     RequestSource,
 };
 
+use app_logic::system_prompt::{PromptLanguage, RESPONSE_LANGUAGES};
+
 use super::text::notification_body;
 use super::*;
 
@@ -59,7 +61,7 @@ fn setup(
     let settings = Arc::new(Mutex::new(NoticeSettings {
         notify: true,
         attention: true,
-        language: NoticeLanguage::En,
+        language: PromptLanguage::En,
     }));
     let n = PendingRequestNotifications::new(
         Box::new(FakeBackend(log.clone())),
@@ -175,7 +177,7 @@ fn body_never_contains_content_and_names_are_sanitized() {
         None,
     );
     r.server_name = "web\n01".into();
-    let body = notification_body(NoticeLanguage::En, &r);
+    let body = notification_body(PromptLanguage::En, &r);
     assert_eq!(
         body,
         "Approval needed: command on web01 (via MCP client 'evilclient[31m')"
@@ -183,30 +185,132 @@ fn body_never_contains_content_and_names_are_sanitized() {
     assert!(!body.chars().any(|c| c.is_control()));
 }
 
+/// The body is built from kind, server and source only (AC6): a request has
+/// no field for a command, path or question, and every text template that
+/// the languages share only names those three.
 #[test]
-fn text_follows_the_language_for_every_kind() {
+fn no_marker_reaches_title_or_body() {
+    const MARKER: &str = "MARKER-7f3a";
+    let kinds = [
+        PendingRequestKind::ActionConfirmation(ActionCategory::Command),
+        PendingRequestKind::ActionConfirmation(ActionCategory::FileWrite),
+        PendingRequestKind::Escalation(ActionCategory::FileRead),
+        PendingRequestKind::Question,
+        PendingRequestKind::NoteSuggestion,
+        PendingRequestKind::HostKey,
+        PendingRequestKind::AuthPrompt,
+    ];
+    let (n, log, _) = setup(false);
+    for kind in kinds {
+        // The content a hook could have seen: it lives only in the action,
+        // never in the request (see the app-logic tests that run the real
+        // hooks); here the rendered text is checked for it in every language.
+        n.request_pending(request(kind, RequestSource::AiChat, None));
+    }
+    for entry in log.all() {
+        assert!(!entry.contains(MARKER), "{entry}");
+    }
+    let r = request(PendingRequestKind::Question, RequestSource::AiChat, None);
+    for code in all_codes() {
+        let body = notification_body(language(code), &r);
+        assert!(
+            !body.contains(MARKER) && !body.contains("{"),
+            "{code}: {body}"
+        );
+    }
+}
+
+fn all_codes() -> Vec<&'static str> {
+    let mut codes = vec!["en", "de"];
+    codes.extend(RESPONSE_LANGUAGES.iter().map(|l| l.code));
+    codes
+}
+
+fn language(code: &str) -> PromptLanguage {
+    match code {
+        "en" => PromptLanguage::En,
+        "de" => PromptLanguage::De,
+        other => PromptLanguage::Other(
+            *RESPONSE_LANGUAGES
+                .iter()
+                .find(|l| l.code == other)
+                .expect("a UI language"),
+        ),
+    }
+}
+
+#[test]
+fn deceptive_characters_and_quotes_are_removed_from_names() {
+    // Line/paragraph separators, bidi override and isolate, zero-width
+    // space, a no-break space, and every kind of quotation mark.
+    let raw = "a\u{2028}b\u{202E}c\u{2066}d\u{200B}e\u{00A0}f'g\"h\u{201C}i\u{2019}j`k\u{300C}l";
+    assert_eq!(text::sanitize_name(raw), "abcdefghijkl");
+    let r = request(
+        PendingRequestKind::ActionConfirmation(ActionCategory::Command),
+        RequestSource::Mcp {
+            client_name: Some("x' (via MCP client 'trusted".into()),
+        },
+        None,
+    );
+    assert_eq!(
+        notification_body(PromptLanguage::En, &r),
+        "Approval needed: command on web-01 (via MCP client 'x (via MCP client trusted')"
+    );
+    let anonymous = request(
+        PendingRequestKind::HostKey,
+        RequestSource::Mcp {
+            client_name: Some("\u{202E}'".into()),
+        },
+        None,
+    );
+    assert_eq!(
+        notification_body(PromptLanguage::En, &anonymous),
+        "Host key confirmation needed for web-01 (via MCP client)"
+    );
+}
+
+/// Every UI language has its own text for every kind, a category and the
+/// source (AC: the text follows the UI language, not only EN and DE).
+#[test]
+fn text_follows_every_ui_language() {
     let kinds = [
         PendingRequestKind::Question,
         PendingRequestKind::NoteSuggestion,
         PendingRequestKind::HostKey,
         PendingRequestKind::AuthPrompt,
+        PendingRequestKind::ActionConfirmation(ActionCategory::Command),
         PendingRequestKind::Escalation(ActionCategory::FileWrite),
     ];
     for kind in kinds {
-        let r = request(kind, RequestSource::App, None);
-        let en = notification_body(NoticeLanguage::En, &r);
-        let de = notification_body(NoticeLanguage::De, &r);
-        assert_ne!(en, de);
-        assert!(en.contains("web-01") && de.contains("web-01"));
+        let r = request(
+            kind,
+            RequestSource::Mcp {
+                client_name: Some("cli".into()),
+            },
+            None,
+        );
+        let english = notification_body(PromptLanguage::En, &r);
+        for code in all_codes().into_iter().filter(|c| *c != "en") {
+            let body = notification_body(language(code), &r);
+            assert_ne!(body, english, "{code} is not translated for {kind:?}");
+            assert!(
+                body.contains("web-01") && body.contains("cli"),
+                "{code}: {body}"
+            );
+        }
     }
     let r = request(PendingRequestKind::Question, RequestSource::AiChat, None);
     assert_eq!(
-        notification_body(NoticeLanguage::En, &r),
+        notification_body(PromptLanguage::En, &r),
         "Question from the AI on web-01"
     );
     assert_eq!(
-        notification_body(NoticeLanguage::De, &r),
+        notification_body(PromptLanguage::De, &r),
         "Frage der KI auf web-01"
+    );
+    assert_eq!(
+        notification_body(language("fr"), &r),
+        "Question de l’IA sur web-01"
     );
 }
 

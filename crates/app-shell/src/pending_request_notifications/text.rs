@@ -1,116 +1,164 @@
 //! The notification text: kind, server name and source — never content.
+//! Every UI language has its own wording (`translations`).
+
+use std::borrow::Cow;
 
 use app_logic::pending_request_notifier::{
     ActionCategory, PendingRequest, PendingRequestKind, RequestSource,
 };
 use app_logic::system_prompt::PromptLanguage;
+use ssh_manager_core::filter::is_deceptive_unicode;
 
-/// Languages the notification text exists in; every other UI language gets
-/// English.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NoticeLanguage {
-    En,
-    De,
-}
-
-impl From<PromptLanguage> for NoticeLanguage {
-    fn from(language: PromptLanguage) -> Self {
-        match language {
-            PromptLanguage::De => Self::De,
-            PromptLanguage::En | PromptLanguage::Other(_) => Self::En,
-        }
-    }
-}
+mod translations;
+use translations::{Texts, ENGLISH, TEXTS};
 
 /// Longest name (server, MCP client) that goes into the text.
 const MAX_NAME_CHARS: usize = 64;
 
-/// Names come from outside (the MCP client chooses its own): control
-/// characters and newlines are dropped, the length is capped.
+/// Quotation marks of any script. The text puts the client name between
+/// quotes of its own; a name containing one could close them early.
+fn is_quote(c: char) -> bool {
+    matches!(
+        c,
+        '\'' | '"'
+            | '`'
+            | '\u{00B4}'
+            | '\u{00AB}'
+            | '\u{00BB}'
+            | '\u{2018}'..='\u{201F}'
+            | '\u{2039}'
+            | '\u{203A}'
+            | '\u{300C}'..='\u{300F}'
+            | '\u{301D}'..='\u{301F}'
+            | '\u{FF02}'
+            | '\u{FF07}'
+    )
+}
+
+/// Names come from outside (the MCP client chooses its own). Dropped:
+/// control characters and newlines, non-ASCII whitespace and separators,
+/// bidi and other invisible format characters (the same set the filter
+/// engine treats as deceptive) and quotation marks. The length is capped.
 pub(crate) fn sanitize_name(raw: &str) -> String {
     raw.chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !c.is_control() && !is_deceptive_unicode(*c) && !is_quote(*c))
         .take(MAX_NAME_CHARS)
         .collect::<String>()
         .trim()
         .to_string()
 }
 
-fn category(language: NoticeLanguage, category: ActionCategory) -> &'static str {
-    match (language, category) {
-        (NoticeLanguage::En, ActionCategory::Command) => "command",
-        (NoticeLanguage::En, ActionCategory::FileRead) => "file read",
-        (NoticeLanguage::En, ActionCategory::FileWrite) => "file write",
-        (NoticeLanguage::En, ActionCategory::NoteUpdate) => "note update",
-        (NoticeLanguage::En, ActionCategory::Document) => "document",
-        (NoticeLanguage::En, ActionCategory::Provider) => "action",
-        (NoticeLanguage::De, ActionCategory::Command) => "Befehl",
-        (NoticeLanguage::De, ActionCategory::FileRead) => "Datei lesen",
-        (NoticeLanguage::De, ActionCategory::FileWrite) => "Datei schreiben",
-        (NoticeLanguage::De, ActionCategory::NoteUpdate) => "Notiz ändern",
-        (NoticeLanguage::De, ActionCategory::Document) => "Dokument",
-        (NoticeLanguage::De, ActionCategory::Provider) => "Aktion",
+/// The text table of the UI language; English for a language without one.
+fn texts(language: PromptLanguage) -> &'static Texts {
+    let code = match language {
+        PromptLanguage::De => "de",
+        PromptLanguage::En => "en",
+        PromptLanguage::Other(l) => l.code,
+    };
+    TEXTS.iter().find(|t| t.code == code).unwrap_or(ENGLISH)
+}
+
+fn category_index(category: ActionCategory) -> usize {
+    match category {
+        ActionCategory::Command => 0,
+        ActionCategory::FileRead => 1,
+        ActionCategory::FileWrite => 2,
+        ActionCategory::NoteUpdate => 3,
+        ActionCategory::Document => 4,
+        ActionCategory::Provider => 5,
     }
 }
 
-fn source_suffix(language: NoticeLanguage, source: &RequestSource) -> String {
-    match (language, source) {
-        (_, RequestSource::App | RequestSource::AiChat) => String::new(),
-        (NoticeLanguage::En, RequestSource::Mcp { client_name }) => match client_name {
-            Some(name) => format!(" (via MCP client '{}')", sanitize_name(name)),
-            None => " (via MCP client)".to_string(),
-        },
-        (NoticeLanguage::De, RequestSource::Mcp { client_name }) => match client_name {
-            Some(name) => format!(" (über MCP-Client '{}')", sanitize_name(name)),
-            None => " (über MCP-Client)".to_string(),
-        },
+fn source_suffix(texts: &Texts, source: &RequestSource) -> String {
+    match source {
+        RequestSource::App | RequestSource::AiChat => String::new(),
+        RequestSource::Mcp { client_name } => {
+            // A name that is empty after cleaning is no name.
+            match client_name.as_deref().map(sanitize_name) {
+                Some(name) if !name.is_empty() => texts.via_named.replace("{n}", &name),
+                _ => texts.via_anonymous.to_string(),
+            }
+        }
     }
 }
 
 /// The body of the notification. Only the kind, the server name and the
 /// source go in.
-pub(crate) fn notification_body(language: NoticeLanguage, request: &PendingRequest) -> String {
+pub(crate) fn notification_body(language: PromptLanguage, request: &PendingRequest) -> String {
+    let texts = texts(language);
     let server = sanitize_name(&request.server_name);
-    let source = source_suffix(language, &request.source);
-    let head = match (language, request.kind) {
-        (NoticeLanguage::En, PendingRequestKind::ActionConfirmation(c)) => {
-            format!("Approval needed: {} on {server}", category(language, c))
-        }
-        (NoticeLanguage::En, PendingRequestKind::Escalation(c)) => format!(
-            "Approval needed after a safety re-check: {} on {server}",
-            category(language, c)
-        ),
-        (NoticeLanguage::En, PendingRequestKind::Question) => {
-            format!("Question from the AI on {server}")
-        }
-        (NoticeLanguage::En, PendingRequestKind::NoteSuggestion) => {
-            format!("Note suggestion for {server}")
-        }
-        (NoticeLanguage::En, PendingRequestKind::HostKey) => {
-            format!("Host key confirmation needed for {server}")
-        }
-        (NoticeLanguage::En, PendingRequestKind::AuthPrompt) => {
-            format!("Login prompt for {server}")
-        }
-        (NoticeLanguage::De, PendingRequestKind::ActionConfirmation(c)) => {
-            format!("Freigabe nötig: {} auf {server}", category(language, c))
-        }
-        (NoticeLanguage::De, PendingRequestKind::Escalation(c)) => format!(
-            "Freigabe nach erneuter Sicherheitsprüfung nötig: {} auf {server}",
-            category(language, c)
-        ),
-        (NoticeLanguage::De, PendingRequestKind::Question) => {
-            format!("Frage der KI auf {server}")
-        }
-        (NoticeLanguage::De, PendingRequestKind::NoteSuggestion) => {
-            format!("Notiz-Vorschlag für {server}")
-        }
-        (NoticeLanguage::De, PendingRequestKind::HostKey) => {
-            format!("Host-Key-Bestätigung nötig für {server}")
-        }
-        (NoticeLanguage::De, PendingRequestKind::AuthPrompt) => {
-            format!("Anmeldeabfrage für {server}")
-        }
+    let with_category = |template: &str, category: ActionCategory| {
+        template.replace("{c}", texts.categories[category_index(category)])
     };
-    format!("{head}{source}")
+    let head = match request.kind {
+        PendingRequestKind::ActionConfirmation(c) => with_category(texts.action, c),
+        PendingRequestKind::Escalation(c) => with_category(texts.escalation, c),
+        PendingRequestKind::Question => texts.question.to_string(),
+        PendingRequestKind::NoteSuggestion => texts.note.to_string(),
+        PendingRequestKind::HostKey => texts.host_key.to_string(),
+        PendingRequestKind::AuthPrompt => texts.auth.to_string(),
+    };
+    // The server name goes in last: nothing after it is expanded again.
+    format!(
+        "{}{}",
+        head.replace("{s}", &server),
+        source_suffix(texts, &request.source)
+    )
+}
+
+/// The body for the freedesktop notification service, which renders a
+/// small markup language (`<b>`, `<a href>`, …) in the body. A server or
+/// client name is untrusted text, so markup characters are escaped there;
+/// other platforms show the body as it is.
+pub(crate) fn body_for_platform(body: &str) -> Cow<'_, str> {
+    escape_markup_if(cfg!(target_os = "linux"), body)
+}
+
+fn escape_markup_if(escape: bool, body: &str) -> Cow<'_, str> {
+    if !escape || !body.contains(['&', '<', '>']) {
+        return Cow::Borrowed(body);
+    }
+    Cow::Owned(
+        body.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use app_logic::system_prompt::RESPONSE_LANGUAGES;
+
+    #[test]
+    fn markup_is_escaped_where_the_platform_renders_it() {
+        let body = "Approval needed: command on <b>web</b> & <a href=x>y</a>";
+        assert_eq!(
+            escape_markup_if(true, body),
+            "Approval needed: command on &lt;b&gt;web&lt;/b&gt; &amp; &lt;a href=x&gt;y&lt;/a&gt;"
+        );
+        assert_eq!(escape_markup_if(false, body), body);
+    }
+
+    #[test]
+    fn every_ui_language_has_complete_texts() {
+        let mut codes: Vec<&str> = vec!["en", "de"];
+        codes.extend(RESPONSE_LANGUAGES.iter().map(|l| l.code));
+        assert_eq!(TEXTS.len(), codes.len(), "one table entry per UI language");
+        for code in codes {
+            let t = TEXTS.iter().find(|t| t.code == code).expect(code);
+            for template in [t.action, t.escalation] {
+                assert!(
+                    template.contains("{c}") && template.contains("{s}"),
+                    "{code}"
+                );
+            }
+            for template in [t.question, t.note, t.host_key, t.auth] {
+                assert!(template.contains("{s}"), "{code}");
+            }
+            assert!(t.via_named.contains("{n}"), "{code}");
+            assert!(!t.via_anonymous.contains("{n}"), "{code}");
+            assert!(t.categories.iter().all(|c| !c.is_empty()), "{code}");
+        }
+    }
 }

@@ -101,6 +101,13 @@ impl crate::session::Session {
         tab: crate::state::SessionId,
     ) -> bool {
         use crate::pending_request_notifier::{ActionCategory, PendingRequestKind, RequestSource};
+        // A reused open id is ignored, so it must not be reported either: the
+        // report starts only for a request that is going to be registered.
+        // (The registry lock is not held while the notifier runs; a racing
+        // duplicate still ends its report when `register` refuses it.)
+        if self.ai.provider_confirmations.is_open(&request.request_id) {
+            return false;
+        }
         // Issue #1709: reported like an action confirmation; the content is
         // the provider's, so only the kind is named.
         let notice = self.begin_pending_request(

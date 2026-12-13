@@ -21,10 +21,10 @@ use app_logic::pending_request_notifier::{
     PendingRequest, PendingRequestId, PendingRequestNotifier,
 };
 use app_logic::state::SessionId;
+use app_logic::system_prompt::PromptLanguage;
 use ssh_manager_core::sync::lock_tolerating_poison;
 
 mod text;
-pub(crate) use text::NoticeLanguage;
 
 #[cfg(not(target_os = "android"))]
 pub(crate) mod desktop;
@@ -65,7 +65,7 @@ pub(crate) trait MainWindow: Send + Sync {
 pub(crate) struct NoticeSettings {
     pub notify: bool,
     pub attention: bool,
-    pub language: NoticeLanguage,
+    pub language: PromptLanguage,
 }
 
 pub(crate) trait NoticeSettingsSource: Send + Sync {

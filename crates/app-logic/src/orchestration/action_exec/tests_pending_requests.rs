@@ -98,7 +98,11 @@ impl Fixture {
         )
     }
 
-    fn spawn_action(&self, action: AiAction, origin: ActionOrigin) -> tokio::task::JoinHandle<bool> {
+    fn spawn_action(
+        &self,
+        action: AiAction,
+        origin: ActionOrigin,
+    ) -> tokio::task::JoinHandle<bool> {
         let session = self.session.clone();
         let profile_store = self.profile_store.clone();
         let confirmations = self.confirmations.clone();
@@ -421,4 +425,32 @@ async fn test_content_never_reaches_the_pending_request() {
     let requests = fx.recorder.pending();
     assert_eq!(requests.len(), 1);
     assert!(!format!("{:?}", requests[0]).contains(MARKER));
+}
+
+/// A reused open provider request id is ignored and is not reported at all.
+#[tokio::test]
+async fn test_reused_provider_confirmation_id_is_not_reported() {
+    use ssh_manager_core::ai::{ConfirmationOption, ConfirmationOptionKind, ProviderConfirmation};
+    let fx = Fixture::new();
+    let request = ProviderConfirmation {
+        request_id: "r1".to_string(),
+        title: "Read file?".to_string(),
+        detail: None,
+        options: vec![ConfirmationOption {
+            id: "yes".to_string(),
+            label: "Allow once".to_string(),
+            kind: ConfirmationOptionKind::AllowOnce,
+        }],
+    };
+    assert!(fx
+        .session
+        .register_provider_confirmation(&request, fx.session_id));
+    assert!(!fx
+        .session
+        .register_provider_confirmation(&request, fx.session_id));
+    fx.assert_waiting();
+    assert_eq!(
+        fx.recorder.pending()[0].kind,
+        PendingRequestKind::ActionConfirmation(ActionCategory::Provider)
+    );
 }
