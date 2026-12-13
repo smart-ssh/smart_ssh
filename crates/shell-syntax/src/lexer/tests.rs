@@ -1,0 +1,788 @@
+//! Unit tests of the tokenizer: one block per construct.
+
+use super::*;
+use crate::token::{FlagKind, ParamOpKind, ParamPrefix, PartKind, RedirectFd, RedirectOp, Word};
+
+fn lex(input: &str) -> Tokenized {
+    Lexer::tokenize(input, DialectSet::BASH)
+}
+
+/// Short names for the kinds of the tokens, with the text of words and
+/// operators.
+fn shape(input: &str) -> Vec<String> {
+    lex(input)
+        .tokens
+        .iter()
+        .map(|token| {
+            let text = token.span.slice(input).unwrap_or("?");
+            match &token.kind {
+                TokenKind::Word(_) => format!("W:{text}"),
+                TokenKind::Operator(_) => format!("O:{text}"),
+                TokenKind::Redirect(_) => format!("R:{text}"),
+                TokenKind::Newline => "NL".to_string(),
+                TokenKind::Comment => format!("C:{text}"),
+                TokenKind::HereDocBody(_) => format!("H:{text:?}"),
+                TokenKind::Error(reason) => format!("E:{reason:?}"),
+                TokenKind::Eof => "EOF".to_string(),
+            }
+        })
+        .collect()
+}
+
+fn words(input: &str) -> Vec<Word> {
+    lex(input)
+        .tokens
+        .into_iter()
+        .filter_map(|token| match token.kind {
+            TokenKind::Word(word) => Some(word),
+            _ => None,
+        })
+        .collect()
+}
+
+fn kinds(word: &Word) -> Vec<&PartKind> {
+    word.parts.iter().map(|part| &part.kind).collect()
+}
+
+fn error_of(input: &str) -> LexError {
+    match lex(input).tokens.last().map(|token| token.kind.clone()) {
+        Some(TokenKind::Error(reason)) => reason,
+        other => panic!("{input:?}: expected an error, got {other:?}"),
+    }
+}
+
+// ---- words and their parts ---------------------------------------------------
+
+#[test]
+fn plain_words_and_blanks() {
+    assert_eq!(shape("ls  -la\t/tmp"), ["W:ls", "W:-la", "W:/tmp"]);
+    assert!(shape("").is_empty());
+    assert!(shape("  \t ").is_empty());
+}
+
+#[test]
+fn single_quoted_part() {
+    let w = &words("a'b c'd")[0];
+    assert_eq!(w.parts.len(), 3);
+    assert_eq!(w.parts[1].kind, PartKind::SingleQuoted);
+    assert_eq!(w.parts[1].span.slice("a'b c'd"), Some("'b c'"));
+}
+
+#[test]
+fn double_quoted_part_holds_nested_parts() {
+    let input = r#""a $x ${y} $(z) `w` \$ \n""#;
+    let w = &words(input)[0];
+    let PartKind::DoubleQuoted(inner) = &w.parts[0].kind else {
+        panic!("not double quoted")
+    };
+    let inner_kinds: Vec<_> = inner.iter().map(|p| &p.kind).collect();
+    assert!(matches!(inner_kinds[1], PartKind::Parameter(p) if !p.braced));
+    assert!(matches!(inner_kinds[3], PartKind::Parameter(p) if p.braced));
+    assert!(matches!(inner_kinds[5], PartKind::CommandSubstitution(_)));
+    assert!(matches!(inner_kinds[7], PartKind::Backticks { .. }));
+    assert!(matches!(inner_kinds[9], PartKind::Escape));
+    // `\n` is not an escape inside double quotes: the backslash is text.
+    assert!(matches!(inner_kinds[10], PartKind::Literal));
+}
+
+#[test]
+fn ansi_c_and_locale_quoted_parts() {
+    let w = &words(r#"$'a\'b' $"x $y""#);
+    assert_eq!(w[0].parts[0].kind, PartKind::AnsiCQuoted);
+    assert_eq!(w[0].span.len(), 7);
+    assert!(matches!(&w[1].parts[0].kind, PartKind::LocaleQuoted(inner) if inner.len() == 2));
+    // Inside double quotes `$'` is text, not an ANSI-C string.
+    let quoted = &words(r#""$'a'""#)[0];
+    let PartKind::DoubleQuoted(inner) = &quoted.parts[0].kind else {
+        panic!()
+    };
+    assert!(inner.iter().all(|p| p.kind == PartKind::Literal));
+}
+
+#[test]
+fn backslash_escape_and_line_continuation() {
+    let w = &words(r"a\ b")[0];
+    assert_eq!(w.parts.len(), 3);
+    let input = "r\\\nm -rf";
+    let w = &words(input)[0];
+    assert_eq!(
+        kinds(w),
+        [
+            &PartKind::Literal,
+            &PartKind::LineContinuation,
+            &PartKind::Literal
+        ]
+    );
+    assert_eq!(shape(input), ["W:r\\\nm", "W:-rf"]);
+    assert_eq!(shape("a \\\n b"), ["W:a", "W:b"]);
+}
+
+#[test]
+fn line_continuation_inside_double_quotes() {
+    let input = "\"a\\\nb\"";
+    let PartKind::DoubleQuoted(inner) = &words(input)[0].parts[0].kind else {
+        panic!()
+    };
+    assert_eq!(inner[1].kind, PartKind::LineContinuation);
+}
+
+#[test]
+fn simple_parameters() {
+    let input = "$a1 $1 $10 $@ $# $? $$ $- $! $ $,";
+    let w = words(input);
+    let names: Vec<_> = w
+        .iter()
+        .map(|w| match &w.parts[0].kind {
+            PartKind::Parameter(p) => p.name.slice(input).unwrap().to_string(),
+            _ => "literal".to_string(),
+        })
+        .collect();
+    assert_eq!(
+        names,
+        ["a1", "1", "1", "@", "#", "?", "$", "-", "!", "literal", "literal"]
+    );
+    // `$10` is `$1` followed by `0`.
+    assert_eq!(w[2].parts.len(), 2);
+}
+
+#[test]
+fn braced_parameter_operators() {
+    let cases = [
+        ("${a}", None),
+        ("${a:-x}", Some(ParamOpKind::UseDefault)),
+        ("${a-x}", Some(ParamOpKind::UseDefault)),
+        ("${a:=x}", Some(ParamOpKind::AssignDefault)),
+        ("${a:?x}", Some(ParamOpKind::ErrorIfUnset)),
+        ("${a:+x}", Some(ParamOpKind::UseAlternative)),
+        ("${a:1:2}", Some(ParamOpKind::Substring)),
+        ("${a##x}", Some(ParamOpKind::TrimPrefix)),
+        ("${a%%x}", Some(ParamOpKind::TrimSuffix)),
+        ("${a//x/y}", Some(ParamOpKind::Replace)),
+        ("${a^^}", Some(ParamOpKind::UpperCase)),
+        ("${a,}", Some(ParamOpKind::LowerCase)),
+        ("${a@Q}", Some(ParamOpKind::Transform)),
+    ];
+    for (input, expected) in cases {
+        let PartKind::Parameter(p) = &words(input)[0].parts[0].kind else {
+            panic!("{input}")
+        };
+        assert!(p.braced, "{input}");
+        assert_eq!(p.op.map(|op| op.kind), expected, "{input}");
+    }
+}
+
+#[test]
+fn parameter_prefix_subscript_and_special_names() {
+    let input = "${#a} ${!a} ${a[1]} ${#} ${!a*} ${a[$((1))]:-x}";
+    let w = words(input);
+    let param = |i: usize| match &w[i].parts[0].kind {
+        PartKind::Parameter(p) => p.clone(),
+        _ => panic!(),
+    };
+    assert_eq!(param(0).prefix, ParamPrefix::Length);
+    assert_eq!(param(1).prefix, ParamPrefix::Indirect);
+    assert!(param(2).subscript.is_some());
+    assert_eq!(param(3).name.slice(input), Some("#"));
+    assert_eq!(
+        param(4).op.map(|op| op.kind),
+        Some(ParamOpKind::PrefixNames)
+    );
+    assert!(matches!(
+        param(5).subscript.as_ref().map(|s| &s[0].kind),
+        Some(PartKind::Arithmetic(_))
+    ));
+}
+
+#[test]
+fn quotes_nest_inside_parameter_expansions() {
+    // The `}` inside the inner quotes does not end the expansion.
+    let input = r#"${a:-"x}y"} ${a:-'}'} ${a:-$(echo "}")} ${a:-\}}"#;
+    let w = words(input);
+    assert_eq!(w.len(), 4, "{w:?}");
+    assert!(w.iter().all(|w| w.parts.len() == 1));
+}
+
+#[test]
+fn invalid_parameter_forms_are_errors() {
+    assert_eq!(error_of("echo ${a;rm;}"), LexError::InvalidParameter);
+    assert_eq!(error_of("${a|b}"), LexError::InvalidParameter);
+    assert_eq!(error_of("${}"), LexError::InvalidParameter);
+    assert_eq!(error_of("${a"), LexError::InvalidParameter);
+}
+
+#[test]
+fn command_substitution_holds_its_tokens() {
+    let input = "echo $(ls -l; pwd)x";
+    let w = words(input);
+    let PartKind::CommandSubstitution(tokens) = &w[1].parts[0].kind else {
+        panic!()
+    };
+    let inner: Vec<_> = tokens
+        .iter()
+        .map(|t| t.span.slice(input).unwrap())
+        .collect();
+    assert_eq!(inner, ["ls", "-l", ";", "pwd"]);
+    assert_eq!(w[1].parts[0].span.slice(input), Some("$(ls -l; pwd)"));
+    assert_eq!(w[1].parts[1].span.slice(input), Some("x"));
+}
+
+#[test]
+fn nested_quotes_inside_command_substitution() {
+    let input = r#"echo $(echo ")" ')' \) # ) 
+)"#;
+    let w = words(input);
+    assert_eq!(w.len(), 2);
+    assert_eq!(w[1].span.end, input.len());
+}
+
+#[test]
+fn case_pattern_paren_inside_command_substitution() {
+    let input = "echo $(case x in a) echo 1;; (b|c) echo 2;; esac) done";
+    assert_eq!(
+        shape(input),
+        [
+            "W:echo",
+            "W:$(case x in a) echo 1;; (b|c) echo 2;; esac)",
+            "W:done"
+        ]
+    );
+    // The statement without a final `;;`.
+    let input = "echo $(case x in a) echo 1 ; esac) done";
+    assert_eq!(shape(input).len(), 3);
+    // A subshell in a clause and a nested case.
+    let input = "echo $(case x in a) (ls) ;; b) case y in c) :;; esac ;; esac) z";
+    assert_eq!(shape(input).len(), 3, "{:?}", shape(input));
+}
+
+#[test]
+fn process_substitution_only_at_word_start() {
+    let input = "diff <(a) >(b)";
+    let w = words(input);
+    assert!(matches!(
+        &w[1].parts[0].kind,
+        PartKind::ProcessSubstitution { input: true, .. }
+    ));
+    assert!(matches!(
+        &w[2].parts[0].kind,
+        PartKind::ProcessSubstitution { input: false, .. }
+    ));
+    // After other text `<` is a redirection operator.
+    assert_eq!(shape("a<(b)"), ["W:a", "W:<(b)"]);
+}
+
+#[test]
+fn backticks_with_and_without_escape() {
+    let input = "echo `ls a` `ls \\`x\\``";
+    let w = words(input);
+    assert!(matches!(
+        &w[1].parts[0].kind,
+        PartKind::Backticks { tokens, has_escape: false } if tokens.len() == 2
+    ));
+    assert!(matches!(
+        &w[2].parts[0].kind,
+        PartKind::Backticks { tokens, has_escape: true } if tokens.is_empty()
+    ));
+}
+
+#[test]
+fn arithmetic_expansions() {
+    let input = "echo $((1 + (2*3))) $[1+2] $(( $(echo 1) ))";
+    let w = words(input);
+    assert!(matches!(&w[1].parts[0].kind, PartKind::Arithmetic(_)));
+    assert!(matches!(
+        &w[2].parts[0].kind,
+        PartKind::ArithmeticBracket(_)
+    ));
+    let PartKind::Arithmetic(inner) = &w[3].parts[0].kind else {
+        panic!()
+    };
+    assert!(inner
+        .iter()
+        .any(|p| matches!(p.kind, PartKind::CommandSubstitution(_))));
+}
+
+#[test]
+fn double_paren_that_is_not_arithmetic_is_a_substitution_with_a_subshell() {
+    let input = "echo $((echo a) ; (echo b))";
+    let w = words(input);
+    assert!(matches!(
+        &w[1].parts[0].kind,
+        PartKind::CommandSubstitution(_)
+    ));
+    assert_eq!(w[1].span.end, input.len());
+}
+
+#[test]
+fn function_substitution() {
+    let input = "echo ${ ls; }x ${| echo a; } ${ { :; }; }";
+    let w = words(input);
+    assert!(matches!(
+        &w[1].parts[0].kind,
+        PartKind::FunctionSubstitution { reply: false, .. }
+    ));
+    assert_eq!(w[1].parts.len(), 2);
+    assert!(matches!(
+        &w[2].parts[0].kind,
+        PartKind::FunctionSubstitution { reply: true, .. }
+    ));
+    assert_eq!(w[3].span.slice(input), Some("${ { :; }; }"));
+}
+
+#[test]
+fn tilde_glob_and_brace_parts() {
+    let w = words("~ ~user/x ~\"a\" a*b? [a] {a,b}c");
+    assert_eq!(w[0].parts[0].kind, PartKind::Tilde);
+    assert_eq!(w[1].parts[0].kind, PartKind::Tilde);
+    assert_eq!(w[2].parts[0].kind, PartKind::Literal);
+    assert_eq!(
+        kinds(&w[3]),
+        [
+            &PartKind::Literal,
+            &PartKind::Glob,
+            &PartKind::Literal,
+            &PartKind::Glob
+        ]
+    );
+    assert_eq!(w[4].parts[0].kind, PartKind::Glob);
+    let brace: Vec<_> = w[5].parts.iter().map(|p| p.kind.clone()).collect();
+    assert_eq!(brace[0], PartKind::BraceExpansion);
+    assert_eq!(brace[2], PartKind::BraceExpansion);
+}
+
+// ---- operators, redirections, comments ---------------------------------------
+
+#[test]
+fn every_operator() {
+    let input = "a && b || c ; d ;; e ;& f ;;& g & h | i |& j ( k ) l";
+    let ops: Vec<_> = lex(input)
+        .tokens
+        .iter()
+        .filter_map(|t| match t.kind {
+            TokenKind::Operator(op) => Some(op),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        ops,
+        [
+            Operator::AndIf,
+            Operator::OrIf,
+            Operator::Semi,
+            Operator::DoubleSemi,
+            Operator::SemiAmp,
+            Operator::DoubleSemiAmp,
+            Operator::Amp,
+            Operator::Pipe,
+            Operator::PipeAmp,
+            Operator::LParen,
+            Operator::RParen
+        ]
+    );
+}
+
+#[test]
+fn braces_are_operators_only_as_whole_words() {
+    let t = lex("{ a; } {} a{b}c }x");
+    let ops: Vec<_> = t
+        .tokens
+        .iter()
+        .filter_map(|t| match t.kind {
+            TokenKind::Operator(op) => Some(op),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ops, [Operator::LBrace, Operator::Semi, Operator::RBrace]);
+}
+
+fn redirects(input: &str) -> Vec<(RedirectOp, Option<RedirectFd>)> {
+    lex(input)
+        .tokens
+        .iter()
+        .filter_map(|t| match &t.kind {
+            TokenKind::Redirect(r) => Some((r.op, r.fd)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn every_redirection() {
+    let input = "< a > b >> c >| d <> e <& 0 >& 1 &> f &>> g <<< h";
+    let ops: Vec<_> = redirects(input).into_iter().map(|r| r.0).collect();
+    assert_eq!(
+        ops,
+        [
+            RedirectOp::In,
+            RedirectOp::Out,
+            RedirectOp::Append,
+            RedirectOp::Clobber,
+            RedirectOp::ReadWrite,
+            RedirectOp::DupIn,
+            RedirectOp::DupOut,
+            RedirectOp::OutErr,
+            RedirectOp::AppendErr,
+            RedirectOp::HereString,
+        ]
+    );
+}
+
+#[test]
+fn redirection_descriptors() {
+    let input = "cmd 2>&1 {fd}>out 10<in 2 >x a2>y";
+    let r = redirects(input);
+    assert!(
+        matches!(r[0], (RedirectOp::DupOut, Some(RedirectFd::Number(s))) if s.slice(input) == Some("2"))
+    );
+    assert!(
+        matches!(r[1], (RedirectOp::Out, Some(RedirectFd::Name(s))) if s.slice(input) == Some("fd"))
+    );
+    assert!(
+        matches!(r[2], (RedirectOp::In, Some(RedirectFd::Number(s))) if s.slice(input) == Some("10"))
+    );
+    // A descriptor must touch the operator and start a word.
+    assert!(matches!(r[3], (RedirectOp::Out, None)));
+    assert!(matches!(r[4], (RedirectOp::Out, None)));
+    assert_eq!(shape("a2>y"), ["W:a2", "R:>", "W:y"]);
+}
+
+#[test]
+fn comment_only_at_the_start_of_a_word() {
+    assert_eq!(shape("echo a#b"), ["W:echo", "W:a#b"]);
+    assert_eq!(shape("echo $# $#a"), ["W:echo", "W:$#", "W:$#a"]);
+    assert_eq!(
+        shape("echo a #b c\nls"),
+        ["W:echo", "W:a", "C:#b c", "NL", "W:ls"]
+    );
+    assert_eq!(shape("a;#x"), ["W:a", "O:;", "C:#x"]);
+    assert_eq!(
+        shape("echo ${a#b} \"#\" '#' \\#"),
+        ["W:echo", "W:${a#b}", "W:\"#\"", "W:'#'", "W:\\#"]
+    );
+}
+
+#[test]
+fn carriage_return_stays_in_its_word_and_is_flagged() {
+    let input = "a\r\nb";
+    assert_eq!(shape(input), ["W:a\r", "NL", "W:b"]);
+    assert_eq!(
+        lex(input).flags,
+        [Flag {
+            pos: 1,
+            kind: FlagKind::Control
+        }]
+    );
+}
+
+#[test]
+fn flags_for_control_whitespace_and_format_characters() {
+    let input = "a\u{1}b\u{7f} c\u{a0}d \u{200b}\u{202e}e\u{85}\u{0}";
+    let kinds: Vec<_> = lex(input).flags.into_iter().map(|f| f.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            FlagKind::Control,
+            FlagKind::Control,
+            FlagKind::NonAsciiWhitespace,
+            FlagKind::InvisibleFormat,
+            FlagKind::InvisibleFormat,
+            FlagKind::Control,
+            FlagKind::Control
+        ]
+    );
+    assert!(lex("a\tb\nc é ü").flags.is_empty());
+    // A control character is word content, never a separator.
+    assert_eq!(shape("a\u{1}b"), ["W:a\u{1}b"]);
+}
+
+// ---- here-documents ----------------------------------------------------------------
+
+#[test]
+fn heredoc_unquoted_with_expansions() {
+    let input = "cat <<EOF\nline $x $(ls)\nEOF\nnext";
+    assert_eq!(
+        shape(input),
+        [
+            "W:cat",
+            "R:<<",
+            "W:EOF",
+            "NL",
+            "H:\"line $x $(ls)\\nEOF\\n\"",
+            "W:next"
+        ]
+    );
+    let body = lex(input)
+        .tokens
+        .into_iter()
+        .find_map(|t| match t.kind {
+            TokenKind::HereDocBody(b) => Some(b),
+            _ => None,
+        })
+        .unwrap();
+    assert!(!body.quoted);
+    assert_eq!(body.delimiter, "EOF");
+    assert_eq!(body.content.slice(input), Some("line $x $(ls)\n"));
+    assert!(body
+        .parts
+        .iter()
+        .any(|p| matches!(p.kind, PartKind::CommandSubstitution(_))));
+}
+
+#[test]
+fn heredoc_quoted_delimiter_has_no_expansions() {
+    for delimiter in ["'EOF'", "\"EOF\"", "\\EOF", "E\"O\"F"] {
+        let input = format!("cat <<{delimiter}\n$(rm x)\nEOF\n");
+        let body = lex(&input)
+            .tokens
+            .into_iter()
+            .find_map(|t| match t.kind {
+                TokenKind::HereDocBody(b) => Some(b),
+                _ => None,
+            })
+            .unwrap();
+        assert!(body.quoted, "{delimiter}");
+        assert_eq!(body.delimiter, "EOF");
+        assert!(body.parts.is_empty());
+    }
+}
+
+#[test]
+fn heredoc_strips_tabs_only_with_dash() {
+    let tabs = "cat <<-EOF\n\tx\n\t\tEOF\nnext";
+    assert_eq!(shape(tabs).last().unwrap(), "W:next");
+    // Without the dash a tab-indented delimiter line does not end the body.
+    assert_eq!(
+        error_of("cat <<EOF\n\tEOF\n"),
+        LexError::UnterminatedHereDoc
+    );
+    // The delimiter line must match exactly.
+    assert_eq!(error_of("cat <<EOF\nEOF \n"), LexError::UnterminatedHereDoc);
+    assert_eq!(error_of("cat <<EOF\n EOF\n"), LexError::UnterminatedHereDoc);
+}
+
+#[test]
+fn two_heredocs_on_one_line() {
+    let input = "cat <<A <<B\na\nA\nb\nB\nls";
+    let s = shape(input);
+    assert_eq!(s.iter().filter(|t| t.starts_with("H:")).count(), 2);
+    assert_eq!(s.last().unwrap(), "W:ls");
+}
+
+#[test]
+fn heredoc_body_may_hold_code_that_is_not_executed_as_tokens() {
+    let input = "cat <<EOF\n; rm -rf / ; '\nEOF\n";
+    let s = shape(input);
+    assert_eq!(s.len(), 5, "{s:?}");
+}
+
+#[test]
+fn heredoc_in_command_substitution() {
+    let input = "echo $(cat <<EOF\nbody )\nEOF\n) after";
+    assert_eq!(shape(input).len(), 3, "{:?}", shape(input));
+}
+
+#[test]
+fn heredoc_delimiter_line_ends_the_body_before_expansions_are_read() {
+    // The `$(` in the body is never closed inside it; the shell ends the
+    // body at the delimiter line, so the line after it is code.
+    let input = "cat <<EOF\n$(\nEOF\nrm -rf /\n)\nEOF\n";
+    let s = shape(input);
+    assert_eq!(error_of(input), LexError::UnterminatedSubstitution, "{s:?}");
+}
+
+#[test]
+fn explicit_heredoc_mode() {
+    let input = "a\nbody\nEND\nz";
+    let mut lexer = Lexer::new(input, DialectSet::BASH);
+    assert!(matches!(
+        lexer.next_token(Mode::Normal).kind,
+        TokenKind::Word(_)
+    ));
+    assert_eq!(lexer.next_token(Mode::Normal).kind, TokenKind::Newline);
+    let body = lexer.next_token(Mode::HereDocBody {
+        delimiter: "END",
+        strip_tabs: false,
+        quoted: true,
+    });
+    assert!(matches!(body.kind, TokenKind::HereDocBody(_)));
+    assert_eq!(body.span.slice(input), Some("body\nEND\n"));
+}
+
+// ---- modes, unread -------------------------------------------------------------------
+
+#[test]
+fn arithmetic_and_parameter_modes() {
+    let input = "1 + (2))) rest";
+    let mut lexer = Lexer::new(input, DialectSet::BASH);
+    let body = lexer.next_token(Mode::Arithmetic);
+    assert_eq!(body.span.slice(input), Some("1 + (2)"));
+    let end = lexer.next_token(Mode::Arithmetic);
+    assert_eq!(end.kind, TokenKind::Operator(Operator::DoubleRParen));
+    let mut lexer = Lexer::new("x:-a} z", DialectSet::BASH);
+    let body = lexer.next_token(Mode::Parameter);
+    assert_eq!(body.span.len(), 4);
+    assert_eq!(
+        lexer.next_token(Mode::Parameter).kind,
+        TokenKind::Operator(Operator::RBrace)
+    );
+    let mut lexer = Lexer::new("1 + 2", DialectSet::BASH);
+    assert_eq!(
+        lexer.next_token(Mode::Arithmetic).kind,
+        TokenKind::Error(LexError::UnterminatedArithmetic)
+    );
+}
+
+#[test]
+fn unread_reads_a_token_again_in_another_mode() {
+    let input = "{ a";
+    let mut lexer = Lexer::new(input, DialectSet::BASH);
+    assert_eq!(
+        lexer.next_token(Mode::Normal).kind,
+        TokenKind::Operator(Operator::LBrace)
+    );
+    lexer.unread();
+    assert!(matches!(
+        lexer.next_token(Mode::CasePattern).kind,
+        TokenKind::Word(_)
+    ));
+}
+
+#[test]
+fn unread_restores_the_here_document_delimiter() {
+    let input = "cat <<EOF\nx\nEOF\n";
+    let mut lexer = Lexer::new(input, DialectSet::BASH);
+    lexer.next_token(Mode::Normal);
+    lexer.next_token(Mode::Normal);
+    let word = lexer.next_token(Mode::Normal);
+    assert!(matches!(word.kind, TokenKind::Word(_)));
+    lexer.unread();
+    let again = lexer.next_token(Mode::Normal);
+    assert_eq!(word, again);
+    assert_eq!(lexer.next_token(Mode::Normal).kind, TokenKind::Newline);
+    assert!(matches!(
+        lexer.next_token(Mode::Normal).kind,
+        TokenKind::HereDocBody(_)
+    ));
+}
+
+// ---- errors ----------------------------------------------------------------------------
+
+#[test]
+fn unterminated_forms() {
+    assert_eq!(error_of("echo 'a"), LexError::UnterminatedSingleQuote);
+    assert_eq!(error_of("echo \"a"), LexError::UnterminatedDoubleQuote);
+    assert_eq!(error_of("echo $'a"), LexError::UnterminatedAnsiC);
+    assert_eq!(error_of("echo $'a\\'"), LexError::UnterminatedAnsiC);
+    assert_eq!(error_of("echo `a"), LexError::UnterminatedBackticks);
+    assert_eq!(error_of("echo $(a"), LexError::UnterminatedSubstitution);
+    assert_eq!(error_of("echo <(a"), LexError::UnterminatedSubstitution);
+    assert_eq!(
+        error_of("echo ${ a;"),
+        LexError::UnterminatedFunctionSubstitution
+    );
+    assert_eq!(error_of("echo ${a:-b"), LexError::UnterminatedParameter);
+    assert_eq!(error_of("echo $((1+"), LexError::UnterminatedSubstitution);
+    assert_eq!(error_of("echo $[1+"), LexError::UnterminatedArithmetic);
+    assert_eq!(error_of("cat <<EOF\nx"), LexError::UnterminatedHereDoc);
+    assert_eq!(error_of("cat <<EOF"), LexError::UnterminatedHereDoc);
+    assert_eq!(error_of("echo a\\"), LexError::TrailingBackslash);
+    assert_eq!(
+        error_of("echo $(echo 'a)"),
+        LexError::UnterminatedSingleQuote
+    );
+}
+
+#[test]
+fn error_token_runs_to_the_end_and_eof_follows() {
+    let input = "ls 'a\nb";
+    let mut lexer = Lexer::new(input, DialectSet::BASH);
+    lexer.next_token(Mode::Normal);
+    let error = lexer.next_token(Mode::Normal);
+    assert!(matches!(error.kind, TokenKind::Error(_)));
+    assert_eq!(error.span, Span::new(3, input.len()));
+    assert_eq!(lexer.next_token(Mode::Normal).kind, TokenKind::Eof);
+    assert_eq!(lexer.next_token(Mode::Normal).kind, TokenKind::Eof);
+}
+
+#[test]
+fn deep_nesting_is_an_error_not_a_crash() {
+    let input = "$(".repeat(5000);
+    assert_eq!(error_of(&input), LexError::NestingTooDeep);
+    let input = format!("{}x{}", "\"$(".repeat(40), ")\"".repeat(40));
+    assert!(!matches!(
+        lex(&input).tokens.last().map(|t| &t.kind),
+        Some(TokenKind::Error(_))
+    ));
+    let input = "${a:-".repeat(5000);
+    assert_eq!(error_of(&input), LexError::NestingTooDeep);
+}
+
+// ---- invariants ------------------------------------------------------------------------
+
+/// Tokens and the blanks and line continuations between them give the input
+/// back.
+pub(super) fn assert_covers(input: &str, tokens: &[Token]) {
+    let mut at = 0usize;
+    for token in tokens {
+        assert!(token.span.start >= at, "{input:?}: overlap at {token:?}");
+        let gap = &input[at..token.span.start];
+        assert!(
+            gap.replace("\\\n", "")
+                .chars()
+                .all(|c| c == ' ' || c == '\t'),
+            "{input:?}: gap {gap:?} before {token:?}"
+        );
+        assert!(input.is_char_boundary(token.span.end));
+        at = token.span.end;
+    }
+    let tail = &input[at..];
+    assert!(
+        tail.replace("\\\n", "")
+            .chars()
+            .all(|c| c == ' ' || c == '\t'),
+        "{input:?}: tail {tail:?}"
+    );
+}
+
+#[test]
+fn tokens_and_blanks_cover_the_input() {
+    for input in [
+        "echo  a \\\n b ; ls",
+        "cat <<EOF\nx $(a)\nEOF\nls  # c",
+        "a && b || { c; } | d |& e &> f 2>&1",
+        "echo ünï ${a:-$(b)} `c` $((1))",
+        "echo 'unterminated",
+        "x <<-A <<'B'\n\ta\n\tA\nb\nB\n",
+        "case x in a) ls;; esac",
+    ] {
+        assert_covers(input, &lex(input).tokens);
+    }
+}
+
+#[test]
+fn work_is_linear_on_adversarial_shapes() {
+    let n = 20_000;
+    let shapes = [
+        "$((".repeat(n),
+        "$((1)".repeat(n),
+        "$(( (".repeat(n),
+        "`a` ".repeat(n),
+        "${a:-b} $'x\\'' ".repeat(n / 2),
+        "cat <<A\n$x\nA\n".repeat(n / 8),
+        "(".repeat(n),
+        "case a in ".repeat(n / 5),
+        "\\\n".repeat(n),
+        "'a' \"b\" ".repeat(n),
+    ];
+    for input in shapes {
+        let mut lexer = Lexer::new(&input, DialectSet::BASH);
+        let tokens = lexer.top_level();
+        assert_covers(&input, &tokens);
+        assert!(
+            lexer.work() <= 4 * input.len() + 16,
+            "{:?}…: work {} for {} bytes",
+            &input[..input.len().min(12)],
+            lexer.work(),
+            input.len()
+        );
+    }
+}

@@ -15,13 +15,18 @@
 
 pub mod ast;
 pub mod dialect;
-mod lexer;
+pub mod lexer;
 mod parser;
 pub mod span;
 pub mod token;
 
 pub use dialect::{Dialect, DialectSet};
+pub use lexer::{Lexer, Mode, Tokenized};
 pub use span::Span;
 
-/// Entry point of the fuzz target; does nothing until the parser exists.
-pub fn fuzz_entry(_input: &[u8]) {}
+/// Entry point of the fuzz target: tokenizes the input if it is text.
+pub fn fuzz_entry(input: &[u8]) {
+    if let Ok(text) = std::str::from_utf8(input) {
+        let _ = Lexer::tokenize(text, DialectSet::BASH);
+    }
+}

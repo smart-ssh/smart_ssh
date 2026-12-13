@@ -1,9 +1,31 @@
-//! Shell dialects: which syntax a command is parsed as. Filled by later changes.
+//! Shell dialects: which syntax a command is parsed as.
+//!
+//! The tokenizer implements the bash reading only; the places where dialects
+//! diverge are marked `DIALECT` in `lexer/` (sub-issue #1988 fills them).
 
-/// One shell dialect. No variants yet.
+/// One shell dialect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Dialect(());
+pub enum Dialect {
+    Bash,
+}
 
-/// A set of dialects. Empty until dialects exist.
+impl Dialect {
+    const fn bit(self) -> u8 {
+        match self {
+            Dialect::Bash => 1,
+        }
+    }
+}
+
+/// A set of dialects a command is read as.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct DialectSet(());
+pub struct DialectSet(u8);
+
+impl DialectSet {
+    /// The bash reading.
+    pub const BASH: DialectSet = DialectSet(Dialect::Bash.bit());
+
+    pub const fn contains(self, dialect: Dialect) -> bool {
+        self.0 & dialect.bit() != 0
+    }
+}

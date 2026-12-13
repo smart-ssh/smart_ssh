@@ -1,1 +1,297 @@
-//! Tokens: the units the lexer produces, each carrying a [`Span`](crate::Span).
+//! Tokens: the units the lexer produces, each carrying a [`Span`].
+//!
+//! Spans are byte ranges into the lexed text and always fall on character
+//! boundaries. Tokens plus the blanks (space, tab) and line continuations
+//! between them cover the input exactly.
+
+use crate::Span;
+
+/// One token of the command text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Token {
+    pub kind: TokenKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenKind {
+    /// A word with its quoted and expanded parts.
+    Word(Word),
+    /// A control operator or a bracket.
+    Operator(Operator),
+    /// A redirection operator with its optional leading descriptor.
+    Redirect(Redirect),
+    /// An unquoted newline.
+    Newline,
+    /// A `#` comment, up to (not including) the newline.
+    Comment,
+    /// The body of a here-document, read after the newline that ends the line
+    /// with its `<<`.
+    HereDocBody(HereDocBody),
+    /// Something the tokenizer cannot read; the span runs to the end of the
+    /// input. After it only [`TokenKind::Eof`] follows.
+    Error(LexError),
+    /// The end of the input (empty span at the end).
+    Eof,
+}
+
+/// A word: parts in order, together covering `span`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Word {
+    pub span: Span,
+    pub parts: Vec<WordPart>,
+}
+
+impl Word {
+    /// The text of the word if it consists of unquoted literal text only
+    /// (what reserved words such as `case` or `esac` need).
+    pub fn plain_text<'a>(&self, input: &'a str) -> Option<&'a str> {
+        self.parts
+            .iter()
+            .all(|part| matches!(part.kind, PartKind::Literal))
+            .then(|| self.span.slice(input))
+            .flatten()
+    }
+}
+
+/// A part of a word with its own span.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WordPart {
+    pub kind: PartKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PartKind {
+    /// Unquoted text without special meaning (also quoted-context text).
+    Literal,
+    /// `'…'`.
+    SingleQuoted,
+    /// `"…"` with the parts inside.
+    DoubleQuoted(Vec<WordPart>),
+    /// `$'…'`.
+    AnsiCQuoted,
+    /// `$"…"` with the parts inside.
+    LocaleQuoted(Vec<WordPart>),
+    /// A backslash and the character it escapes.
+    Escape,
+    /// A backslash followed by a newline.
+    LineContinuation,
+    /// `$name`, `$1`, `$@`, … or `${…}`.
+    Parameter(Parameter),
+    /// `$(…)`; the tokens inside, without the closing parenthesis.
+    CommandSubstitution(Vec<Token>),
+    /// `` `…` ``. When the text inside has a backslash (which the shell
+    /// removes before reading the command), `tokens` is empty and
+    /// `has_escape` is set: the parser must decode the text itself.
+    Backticks {
+        tokens: Vec<Token>,
+        has_escape: bool,
+    },
+    /// `$((…))`; the parts of the expression.
+    Arithmetic(Vec<WordPart>),
+    /// `$[…]`; the parts of the expression.
+    ArithmeticBracket(Vec<WordPart>),
+    /// `<(…)` (`input`) or `>(…)`; the tokens inside.
+    ProcessSubstitution { input: bool, tokens: Vec<Token> },
+    /// bash 5.3 `${ …; }` or, with `reply`, `${| …; }`.
+    FunctionSubstitution { reply: bool, tokens: Vec<Token> },
+    /// `~` or `~user` at the start of a word.
+    Tilde,
+    /// One of `*`, `?`, `[`.
+    Glob,
+    /// One of `{`, `}` and, inside braces, `,`.
+    BraceExpansion,
+}
+
+/// A parameter expansion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parameter {
+    pub braced: bool,
+    /// `${#name}` or `${!name}`.
+    pub prefix: ParamPrefix,
+    /// The name, the digits or the special parameter character.
+    pub name: Span,
+    /// The parts of `[…]` after the name.
+    pub subscript: Option<Vec<WordPart>>,
+    pub op: Option<ParamOp>,
+    /// The parts after the operator, up to the closing brace.
+    pub arg: Vec<WordPart>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamPrefix {
+    None,
+    /// `${#name}`.
+    Length,
+    /// `${!name}`.
+    Indirect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParamOp {
+    pub kind: ParamOpKind,
+    /// The operator text (`:-`, `##`, `@Q`, …).
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamOpKind {
+    /// `-` / `:-`.
+    UseDefault,
+    /// `=` / `:=`.
+    AssignDefault,
+    /// `?` / `:?`.
+    ErrorIfUnset,
+    /// `+` / `:+`.
+    UseAlternative,
+    /// `:` (substring).
+    Substring,
+    /// `#` / `##`.
+    TrimPrefix,
+    /// `%` / `%%`.
+    TrimSuffix,
+    /// `/`, `//`, `/#`, `/%`.
+    Replace,
+    /// `^` / `^^`.
+    UpperCase,
+    /// `,` / `,,`.
+    LowerCase,
+    /// `@` and one letter.
+    Transform,
+    /// `*` (or `@`) after `${!prefix`.
+    PrefixNames,
+}
+
+/// Control operators and brackets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operator {
+    /// `&&`
+    AndIf,
+    /// `||`
+    OrIf,
+    /// `;`
+    Semi,
+    /// `;;`
+    DoubleSemi,
+    /// `;&`
+    SemiAmp,
+    /// `;;&`
+    DoubleSemiAmp,
+    /// `&`
+    Amp,
+    /// `|`
+    Pipe,
+    /// `|&`
+    PipeAmp,
+    /// `(`
+    LParen,
+    /// `)`
+    RParen,
+    /// A word that is exactly `{`: a reserved-word candidate.
+    LBrace,
+    /// A word that is exactly `}`: a reserved-word candidate.
+    RBrace,
+    /// `))` that ends an arithmetic command ([`Mode::Arithmetic`](crate::lexer::Mode)).
+    DoubleRParen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Redirect {
+    pub op: RedirectOp,
+    /// The descriptor before the operator (`2` in `2>`, `{fd}` in `{fd}>`).
+    pub fd: Option<RedirectFd>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedirectFd {
+    /// Digits.
+    Number(Span),
+    /// The name between the braces of `{name}`.
+    Name(Span),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedirectOp {
+    /// `<`
+    In,
+    /// `>`
+    Out,
+    /// `>>`
+    Append,
+    /// `>|`
+    Clobber,
+    /// `<>`
+    ReadWrite,
+    /// `<&`
+    DupIn,
+    /// `>&`
+    DupOut,
+    /// `&>`
+    OutErr,
+    /// `&>>`
+    AppendErr,
+    /// `<<`
+    HereDoc,
+    /// `<<-`
+    HereDocStripTabs,
+    /// `<<<`
+    HereString,
+}
+
+/// The body of a here-document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HereDocBody {
+    /// The body lines without the delimiter line.
+    pub content: Span,
+    /// The delimiter line (the token's span ends after its newline).
+    pub delimiter_line: Span,
+    /// The delimiter the body was read for, without quotes.
+    pub delimiter: String,
+    /// The delimiter was quoted: the body is taken literally.
+    pub quoted: bool,
+    /// Expansions in the body (empty when `quoted`).
+    pub parts: Vec<WordPart>,
+}
+
+/// Why the tokenizer produced an [`TokenKind::Error`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LexError {
+    UnterminatedSingleQuote,
+    UnterminatedDoubleQuote,
+    UnterminatedAnsiC,
+    UnterminatedBackticks,
+    /// `$(`, `<(`, `>(`.
+    UnterminatedSubstitution,
+    /// `${ …; }` / `${| …; }`.
+    UnterminatedFunctionSubstitution,
+    /// `${` without its `}`.
+    UnterminatedParameter,
+    /// `$((`, `$[`, `((`.
+    UnterminatedArithmetic,
+    UnterminatedHereDoc,
+    /// The input ends with a lone backslash.
+    TrailingBackslash,
+    /// A `${` that is neither a parameter expansion nor a function
+    /// substitution (`${a;rm;}`, `${a|b}`): bash reports "bad substitution".
+    InvalidParameter,
+    /// More than the supported number of nested substitutions or quotes.
+    NestingTooDeep,
+}
+
+/// A position the evaluation must treat with care (it feeds the Confirm floor).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Flag {
+    pub pos: usize,
+    pub kind: FlagKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FlagKind {
+    /// A control character other than tab and newline (also carriage return).
+    Control,
+    /// A whitespace character outside ASCII.
+    NonAsciiWhitespace,
+    /// An invisible format character (zero-width, bidi control, BOM, …).
+    InvisibleFormat,
+}
