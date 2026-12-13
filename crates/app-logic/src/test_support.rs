@@ -63,7 +63,7 @@ pub fn session_with_ai_and_transport(
     ai_provider: impl ssh_manager_core::ai::AiProvider + 'static,
     transport: Box<dyn ssh_manager_core::ssh::SshTransport>,
 ) -> crate::session::Session {
-    session_with_ai_transport_and_server_id(ai_provider, transport, crate::dto::LOCAL_SERVER_ID)
+    session_with_ai_transport_and_server_id(ai_provider, transport, ServerId::new())
 }
 
 /// Like [`session_with_transport`], but with a chosen `ServerId` (e.g. the
