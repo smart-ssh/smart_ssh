@@ -227,6 +227,50 @@ mod tests {
             .to_string()
     }
 
+    /// Issue #1709: a waiting login prompt is reported once and ended once,
+    /// answered or cancelled, and the report never names prompt text.
+    #[tokio::test]
+    async fn test_prompt_reports_pending_then_ended_once_answered_and_cancelled() {
+        use crate::pending_request_notifier::{
+            PendingRequestKind, PendingRequestNotifier, PendingRequestReporting,
+            RecordingPendingRequestNotifier,
+        };
+        for cancel in [false, true] {
+            let reg = Arc::new(AuthPromptRegistry::new());
+            let em = Arc::new(Collect::default());
+            let rec = Arc::new(RecordingPendingRequestNotifier::default());
+            let notifier: Arc<dyn PendingRequestNotifier> = rec.clone();
+            let tab = uuid::Uuid::new_v4();
+            let p = Arc::new(
+                EventAuthPrompter::new(reg.clone(), em.clone()).with_pending_requests(
+                    PendingRequestReporting::new(notifier, "web-01".into()),
+                    tab,
+                ),
+            );
+            let task = tokio::spawn({
+                let p = p.clone();
+                async move { p.prompt(request()).await }
+            });
+            while em.0.lock().unwrap().is_empty() {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(rec.pending().len(), 1);
+            assert!(rec.ended().is_empty());
+            let response = if cancel {
+                AuthPromptResponse::Cancel
+            } else {
+                AuthPromptResponse::Answers(AuthPromptAnswers::new(vec!["a".into(), "b".into()]))
+            };
+            resolve_auth_prompt(&reg, &first_id(&em), response).unwrap();
+            let _ = task.await.unwrap();
+            let pending = rec.pending();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].kind, PendingRequestKind::AuthPrompt);
+            assert_eq!(pending[0].tab, Some(tab));
+            assert_eq!(rec.ended(), vec![pending[0].id], "cancel={cancel}");
+        }
+    }
+
     #[tokio::test]
     async fn test_connect_id_is_shared_per_prompter_and_differs_between_prompters() {
         let (reg, em, p) = setup();

@@ -245,4 +245,44 @@ mod tests {
         assert_eq!(registry.cancel_all(&probe), vec!["c".to_string()]);
         assert_eq!(*probe.lock_was_held.lock().unwrap(), vec![true, true, true]);
     }
+
+    /// Issue #1709: an open request reports pending; answering and
+    /// cancelling each end the report exactly once.
+    #[test]
+    fn answered_and_cancelled_requests_end_their_report_once() {
+        use crate::pending_request_notifier::{
+            ActionCategory, PendingRequestKind, PendingRequestNotifier, PendingRequestReporting,
+            RecordingPendingRequestNotifier, RequestSource,
+        };
+        let recorder = std::sync::Arc::new(RecordingPendingRequestNotifier::default());
+        let notifier: std::sync::Arc<dyn PendingRequestNotifier> = recorder.clone();
+        let reporting = PendingRequestReporting::new(notifier, "web-01".into());
+        let registry = ProviderConfirmations::default();
+        let probe = LockProbe {
+            registry: &registry,
+            lock_was_held: Mutex::new(Vec::new()),
+        };
+        for id in ["a", "b"] {
+            let guard = reporting.begin(
+                PendingRequestKind::ActionConfirmation(ActionCategory::Provider),
+                RequestSource::AiChat,
+                None,
+            );
+            assert!(registry.register(&request(id), Some(guard)));
+        }
+        assert_eq!(recorder.pending().len(), 2);
+        assert!(recorder.ended().is_empty());
+        assert_eq!(
+            registry.answer(&probe, "a", "yes"),
+            ProviderAnswerResult::Resolved
+        );
+        assert_eq!(recorder.ended().len(), 1);
+        assert!(registry.cancel(&probe, "b"));
+        assert!(!registry.cancel(&probe, "b"), "already settled");
+        let mut ended = recorder.ended();
+        ended.sort();
+        let mut pending: Vec<_> = recorder.pending().iter().map(|p| p.id).collect();
+        pending.sort();
+        assert_eq!(ended, pending, "each request ended exactly once");
+    }
 }

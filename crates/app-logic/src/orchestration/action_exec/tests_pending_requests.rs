@@ -267,3 +267,83 @@ async fn test_filter_deny_and_automatic_run_report_nothing() {
         fx.recorder.calls()
     );
 }
+
+// --- AI questions: end with the next user message, tab close, new chat ---
+
+fn ask(question: &str) -> AiAction {
+    AiAction::AskUser {
+        question: question.to_string(),
+        options: ["A", "B"]
+            .into_iter()
+            .map(|label| ssh_manager_core::profiles::AskUserOption {
+                label: label.to_string(),
+                description: None,
+            })
+            .collect(),
+        multi_select: false,
+    }
+}
+
+async fn ask_question(fx: &Fixture, question: &str) {
+    let shown = crate::orchestration::notes::handle_question_asked(
+        &fx.session,
+        fx.session_id,
+        ask(question),
+        fx.emitter.as_ref(),
+    )
+    .await;
+    assert!(shown.is_none(), "the question must be valid and emitted");
+}
+
+#[tokio::test]
+async fn test_question_ends_with_the_next_user_message() {
+    let fx = Fixture::new();
+    ask_question(&fx, "Which service should restart?").await;
+    let pending = fx.recorder.pending();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].kind, PendingRequestKind::Question);
+    assert_eq!(pending[0].tab, Some(fx.session_id));
+    assert!(fx.recorder.ended().is_empty(), "waits for the user");
+    // The next chat turn answers the user's message.
+    crate::orchestration::run_chat_turn(
+        &fx.session,
+        fx.session_id,
+        fx.emitter.as_ref(),
+        fx.profile_store.as_ref(),
+        fx.confirmations.as_ref(),
+    )
+    .await;
+    assert_eq!(fx.recorder.pending().len(), 1);
+    assert_eq!(fx.recorder.ended(), vec![pending[0].id]);
+}
+
+#[tokio::test]
+async fn test_question_ends_when_the_tab_closes() {
+    let fx = Fixture::new();
+    ask_question(&fx, "Which service should restart?").await;
+    crate::session::reject_pending_confirmation_on_close(
+        fx.session_id,
+        Some(&fx.session),
+        &crate::mcp_sessions::McpSessionRegistry::new(),
+        &fx.confirmations,
+    );
+    let pending = fx.recorder.pending();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(fx.recorder.ended(), vec![pending[0].id]);
+}
+
+#[tokio::test]
+async fn test_a_second_question_ends_the_first_and_each_ends_once() {
+    let fx = Fixture::new();
+    ask_question(&fx, "First?").await;
+    ask_question(&fx, "Second?").await;
+    fx.session.end_question_request();
+    fx.session.end_question_request(); // no-op without an open question
+    let pending = fx.recorder.pending();
+    assert_eq!(pending.len(), 2);
+    let mut ended = fx.recorder.ended();
+    ended.sort();
+    let mut expected: Vec<_> = pending.iter().map(|p| p.id).collect();
+    expected.sort();
+    assert_eq!(ended, expected);
+}
