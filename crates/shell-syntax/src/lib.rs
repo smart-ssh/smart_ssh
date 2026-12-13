@@ -15,7 +15,7 @@
 
 pub mod ast;
 pub mod dialect;
-pub mod lexer;
+mod lexer;
 mod parser;
 pub mod span;
 pub mod token;

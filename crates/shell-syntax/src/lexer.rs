@@ -3,15 +3,21 @@
 //!
 //! The parser drives the cursor with a [`Mode`], because shell tokenization
 //! depends on the grammar position (`case` patterns, arithmetic, here-doc
-//! bodies, parameter expansions). Every mode consumes each byte at most once.
-//! The cursor moves backwards only
+//! bodies, parameter expansions). The cursor reads forward; it moves backwards
+//! only
 //!
 //! - for [`Lexer::unread`] (re-read the last token under another mode),
 //! - to read the inside of `` `…` `` and of an unquoted here-document body a
 //!   second time after their end was found (the shell delimits them first),
-//! - to give up `$((` as arithmetic and read it as `$(` + `(`; these rewinds
-//!   are budgeted so that the total work stays below a small multiple of the
-//!   input length.
+//! - to give up `$((` as arithmetic and read it as `$(` + `(`; the work of
+//!   failed attempts is charged to a budget of the input length, and using it
+//!   up is an error (`LexError::WorkBudget`), so the total work stays below a
+//!   small multiple of the input length,
+//! - to end a here-document body at `EOF)` inside `$(…)`, one `)` back.
+//!
+//! Where the shell would read another command than the tokenizer (a line
+//! continuation inside an operator, constructs the list driver cannot follow)
+//! the tokenizer reports an `Error` token instead (ADR 0178).
 //!
 //! Nested substitutions are tokenized in the same pass: a word part holds the
 //! tokens inside `$(…)`, `<(…)`, `` `…` `` and `${ …; }`; a small list driver

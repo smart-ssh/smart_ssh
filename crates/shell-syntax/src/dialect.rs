@@ -1,7 +1,9 @@
 //! Shell dialects: which syntax a command is parsed as.
 //!
-//! The tokenizer implements the bash reading only; the places where dialects
-//! diverge are marked `DIALECT` in `lexer/` (sub-issue #1988 fills them).
+//! The tokenizer implements the bash reading only. Some places where dialects
+//! diverge are marked `DIALECT` in `lexer/` (function substitutions, extended
+//! globs); sub-issue #1988 walks the whole tokenizer for the rest, so the
+//! markers are a starting point, not a complete list.
 
 /// One shell dialect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

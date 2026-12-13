@@ -241,10 +241,7 @@ impl Lexer<'_> {
                 _ => {
                     self.bump();
                     while self.peek().is_some_and(|b| {
-                        !matches!(
-                            b,
-                            b'\\' | b'"' | b'`' | b'$' | b'(' | b')' | b'[' | b']'
-                        )
+                        !matches!(b, b'\\' | b'"' | b'`' | b'$' | b'(' | b')' | b'[' | b']')
                     }) {
                         self.bump();
                     }
@@ -416,8 +413,9 @@ impl Lexer<'_> {
     }
 
     /// The text of a parameter expansion's argument or subscript up to
-    /// `terminator` (not consumed). Quotes nest in it, also inside double
-    /// quotes, and `#` is never a comment.
+    /// `terminator` (not consumed). Quotes nest in it; inside double quotes
+    /// only double quotes do (a single quote is text there), and `#` is never
+    /// a comment.
     pub(super) fn parameter_argument(&mut self, terminator: u8, ctx: Ctx) -> Res<Vec<WordPart>> {
         let mut parts = Vec::new();
         loop {

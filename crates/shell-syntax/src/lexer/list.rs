@@ -309,12 +309,10 @@ impl Lexer<'_> {
             return Ok(());
         }
         let ambiguous = match &token.kind {
-            TokenKind::Operator(Operator::LParen) => {
-                before.is_some_and(|b| {
-                    matches!(b.kind, TokenKind::Operator(Operator::LParen))
-                        && b.span.end == token.span.start
-                })
-            }
+            TokenKind::Operator(Operator::LParen) => before.is_some_and(|b| {
+                matches!(b.kind, TokenKind::Operator(Operator::LParen))
+                    && b.span.end == token.span.start
+            }),
             TokenKind::Word(word) => matches!(
                 word.span.slice(self.input),
                 Some("[[" | "function" | "coproc")
