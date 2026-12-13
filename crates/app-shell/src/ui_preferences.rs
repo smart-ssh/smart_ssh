@@ -298,7 +298,7 @@ mod tests {
     fn test_builtin_registry_has_no_security_key() {
         let registry = UiPreferenceRegistry::builtin();
         assert!(registry.entries.keys().all(|k| !is_security_key(k)));
-        assert_eq!(registry.entries.len(), 12);
+        assert_eq!(registry.entries.len(), 14);
     }
 
     #[test]
