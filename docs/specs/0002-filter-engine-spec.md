@@ -157,6 +157,25 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    `${`, auf das weder eine Funktions-Substitution noch eine gültige
    Parameter-Expansion folgt (`${a;b}`, `${a|b}`, `${a b}`, `${}`), ist
    mindestens `Confirm`.
+   Eine Klammer `(` oder `)` ohne Quotes in oder als Argument, die keine
+   Subshell, Gruppe oder Substitution öffnet oder schließt (`ls (a)`,
+   `ls a(b)`, `echo a)`), ist mindestens `Confirm`: Eine POSIX-Shell lehnt
+   sie als Syntaxfehler ab, andere Shells geben ihr eine eigene Bedeutung.
+   Quotiert oder mit Backslash (`'(a)'`, `\(a\)`) ist sie gewöhnlicher Text.
+   Ein Wagenrücklauf (`\r`) trennt für die Shell nichts: Er gehört zu dem
+   Wort, in dem er steht, auch in `\r\n` (das `\r` gehört zum Wort davor,
+   das `\n` trennt). Die Zerlegung trennt deshalb nur am `\n`. Weil eine
+   Anzeige ihn als Zeilenumbruch zeigen kann, ist ein Kommando mit `\r` wie
+   eines mit anderen Steuerzeichen (außer Tab und Zeilenumbruch) mindestens
+   `Confirm`; Deny-Regeln und die Hard-Blacklist gelten für die Lesart der
+   Shell und für den am `\r` getrennten Text, das strengere Ergebnis
+   gewinnt. Die Bestätigungskarte und ihr Bearbeitungsfeld zeigen solche
+   Zeichen, ebenso Leerraum außerhalb von ASCII und unsichtbare
+   Formatzeichen, als sichtbares Escape (`\r`, `\u200b`), nie als
+   Zeilenumbruch. Solange das Feld solche Escapes enthält, steht darunter ein Hinweis, dass
+   bearbeitet gesendet wird, was im Feld steht; er verschwindet, sobald keine
+   dieser Escapes mehr im Feld stehen. Bleibt das Feld unverändert, läuft das Original; ein
+   bearbeitetes Kommando wird so gesendet, wie es im Feld steht.
 5. Command-Substitution (`$(...)`, Backticks, `<(...)`/`>(...)` und die
    bash-5.3-Formen `${ ...; }` und `${| ...; }`) ist ein eigener
    Prüfbestandteil und erzwingt mindestens `Confirm`, weil sie zur Laufzeit
@@ -183,6 +202,53 @@ wird nicht als Ganzes gegen `ls *` geprüft. Stattdessen gilt:
    Abfrage- und Rücksetzformen speichern keinen Code und bleiben
    unverändert: `trap`, `trap -p`, `trap -l`, `trap - SIG`, `trap '' SIG`,
    `alias`, `alias NAME`, `alias -p`.
+
+   **Ausgewerteter Variableninhalt:** Die Shell kann den Inhalt einer
+   Variablen als Code auswerten (arithmetisch oder als Prompt-Text), ohne
+   dass der Text eine Substitution zeigt. Deshalb ist jede
+   Parameter-Expansion außer `$name`, `${name}` und den Spezialparametern
+   (`$1`, `${10}`, `$?`, `$#`, `$@`, …) mindestens `Confirm`, z. B.
+   `${a[i]}`, `${x:1}`, `${!x}`, `${#x}`, `${x:-a}`, `${x@P}`, ebenso
+   `$[...]` und ein ungequotetes `$` vor `,` oder `}`, das die
+   Klammer-Expansion zu einer solchen Expansion zusammensetzen kann
+   (`{$,}{...}`). Dasselbe gilt für Builtins, die ein Argument arithmetisch oder
+   als Variablennamen mit Index auswerten: `let`; `declare`, `typeset`,
+   `local`, `export` und `readonly` mit `-i`/`-n` oder mit einem Namen, der
+   einen Index (`[`) oder eine Expansion enthält; `printf -v`, `read`,
+   `mapfile`/`readarray`, `unset`, `getopts`, `wait -p` und `test -v`/`-R`
+   mit einem solchen Namen. Als solcher Name zählen auch die Variablen, die
+   bash selbst ganzzahlig führt (`RANDOM`, `SRANDOM`, `HISTCMD`, `OPTIND`,
+   `BASHPID`); eine Zuweisung an einen solchen Namen oder an einen Namen mit
+   Index, auch als Wertliste `([i]=wert)`, ist ebenfalls mindestens
+   `Confirm`, ebenso eine Umleitung, die ihren Dateideskriptor einem solchen
+   Namen zuweist (`{name[i]}<datei`). `printf` wird an jedem `-v` geprüft. An der
+   Stelle einer Option von `printf`, `wait`, `test`, `compgen`,
+   `complete` und `mapfile`/`readarray` wird nur ein Wort nach seinem Text beurteilt, das keine
+   Expansion enthält (kein `$`, keine Backticks, kein Glob, keine
+   Klammer-Expansion, keine Tilde am Wortanfang). Nur die
+   doppelt gequoteten `"$?"`, `"$#"`, `"$$"` und `"$!"` sind immer genau eine
+   Zahl und nie eine Option; ungequotet können sie zu nichts expandieren,
+   sodass das nächste Wort zur Option wird, und zählen wie jede andere
+   Expansion (Ausnahme: `wait $!` als einziges Argument und bei `test` ein
+   solcher Parameter vor einem binären Operator). Umleitungen (`2>datei`,
+   `2>&1`, `> datei`) samt Ziel werden vor der Prüfung übersprungen, wo
+   immer sie unter den Argumenten stehen. `--` beendet die Optionen nur,
+   wenn es nicht der Wert einer Option mit Argument ist (`compgen -P -- -W …`
+   prüft das `-W` weiter). Jedes andere Wort kann zur
+   Laufzeit eine Option oder mehrere Argumente werden und zählt als die
+   gesuchte Option, bei `printf` jedes Wort bis zum Format. Bei `test` gilt
+   genau `"$name"` bzw. `"${name}"` als ein Argument und zählt nur, wenn ihm
+   ein weiteres Wort folgt, das kein binärer Operator ist: `test -f "$f"`,
+   `test "$a" = "$b"` und `test $? -eq 0` bleiben unverändert, `test $a = b`,
+   `test -f $f` und `test -d ~/x` sind mindestens `Confirm`.
+   `mapfile -C` sowie `compgen`/`complete` mit `-W`, `-C` oder `-F` führen
+   ein Argument als Shell-Code aus und sind ebenfalls mindestens `Confirm`. Ebenso `set -x`,
+   `set -o xtrace` und `shopt -o xtrace` (die Ablaufverfolgung wertet `PS4`
+   als Prompt-Text aus). Eine Login-Konfiguration auf dem Server kann
+   weitere Variablen ganzzahlig machen; das sieht der Filter nicht. Das gilt auch hinter
+   `command`/`builtin` und im Code, den ein anderes Programm ausführt
+   (`watch …`). `$((...))`, `((...))`, `for ((...))` und `[[ ... ]]` sind
+   wie bisher mindestens `Confirm`. Ein `Deny` bleibt `Deny`.
 6. **Wrapper werden vollständig abgeschält.** Ein `sudo`- oder
    `doas`-Präfix wird vor dem Abgleich entfernt und zusätzlich vermerkt
    („erhöhte Rechte"), sodass sich z. B. eine Regel „alles mit sudo →
@@ -331,6 +397,20 @@ Pseudo-Server), gelten die beim Verbinden gemerkten Tags, und eine Aktion, die
 sonst automatisch liefe, verlangt eine Bestätigung
 (`FILTER_SERVER_TAGS_UNAVAILABLE`); ein `Deny` bleibt `Deny`.
 
+Beim Verbinden bestimmt die App einmal, welche Shell die Kommandos der
+Sitzung ausführt: über ein festes internes Kommando, das nicht durch den
+Filter läuft, oder, beim lokalen Pseudo-Server, über dessen Transport
+(`sh -c` unter Unix, `cmd /C` unter Windows). Nur unter `sh`, `bash`, `dash`,
+`ksh`, `ash` (auch BusyBox), `mksh` und `posh` darf ein Kommando automatisch
+laufen. Unter jeder anderen Shell
+(zsh, fish, csh, `cmd.exe`, PowerShell, …), und wenn sich die Shell nicht
+bestimmen lässt, verlangt ein Kommando, das sonst automatisch liefe, eine
+Bestätigung (`FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM`); ein `Deny` bleibt
+`Deny`. Das Lesen und Schreiben von Dateien läuft über SFTP und ist davon
+nicht betroffen (ein Schreiben über das hinterlegte Sudo-Passwort verlangt
+ohnehin immer eine Bestätigung). Bei einer Wiederverbindung wird die Shell
+der neuen Verbindung erneut bestimmt.
+
 Die Regeln kommen aus einer austauschbaren Quelle. Tests und die laufende
 App nutzen dieselbe Auswertung, nur mit anderer Quelle; die Logik hängt
 weder von SSH noch von einer KI-API noch von der Oberfläche ab.
@@ -371,6 +451,15 @@ gegriffen hat (Spec 0009, Abschnitt 4).
 
 ## 8. Grenzen
 
+- Der Filter liest ein Kommando so, wie eine POSIX-Shell (bash) es liest.
+  Eine andere Shell kann denselben Text anders lesen; deshalb läuft dort
+  kein Kommando automatisch (Abschnitt 5). Dass die beim Verbinden
+  bestimmte Shell während einer Verbindung gleich bleibt, wird angenommen.
+  Code, den ein Kommando an eine weitere Shell übergibt (`ssh host '…'`,
+  `su -c`, `runuser -c`, `sudo -i`/`-s`) oder über `$SHELL` ausführt
+  (`script -c`, `flock -c`, `tmux new-session '…'`; `$SHELL` kann von der
+  beim Verbinden bestimmten Shell abweichen), wird ebenfalls nach
+  POSIX-Regeln gelesen, obwohl diese Shell nicht bestimmt wird.
 - Mehrzeilige Skripte und Here-Docs werden nicht im Einzelnen analysiert,
   sondern als Ganzes bestätigt (ADR 0001).
 - Was ein Programm von der Standardeingabe, aus einer Datei oder aus seiner

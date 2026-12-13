@@ -436,6 +436,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando – kan redigeres",
+    "hiddenCharsHint": "Inneholder skjulte tegn som vises som escape-sekvenser; ved redigering sendes de slik de står.",
     "execute": "Kjør",
     "deny": "Nekt",
     "scopeThisServer": "Denne serveren",
@@ -685,6 +686,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "AI-andremeningen er slått på, men kunne ikke settes opp for denne økten (leverandøren er fjernet eller legitimasjon ble ikke funnet). Kommandoer sjekkes ikke av den – rett opp innstillingen og koble til på nytt.",
     "REDACTION_INCOMPLETE": "Noen hemmelige verdier for denne serveren kunne ikke lastes; de blir kanskje ikke maskert i det som sendes til KI-en.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "De gjeldende servertaggene kunne ikke leses – krever bekreftelse",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Serverens skall er ikke et POSIX-skall (sh, bash, dash, ksh, ash, mksh, posh) eller kunne ikke fastslås og kan lese kommandoen annerledes enn filteret – krever bekreftelse",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risikoen er vurdert som rød, eller kunne ikke vurderes pålitelig (f.eks. for lang) – krever alltid bekreftelse",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notatoppdateringer krever alltid bekreftelse",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Filskriving krever alltid bekreftelse",
@@ -727,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "Denne lagrede chatten finnes ikke lenger. Velg Prøv igjen for å koble til som vanlig uten å gjenoppta den.",
     "SESSION_NOT_FOUND": "Denne økten er ikke lenger åpen. Åpne den på nytt fra serverlisten.",
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navnet finnes allerede",
+    "SSH_SFTP_TREE_CHANGED": "Mappen endret seg mens handlingen pågikk (en mappe i den ble erstattet); den stoppet der. Sjekk mappen, og kjør deretter handlingen på nytt",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større enn den rapporterte størrelsen (f.eks. en spesialfil under /proc); sikkerhetskopien ble avbrutt, og filen er ikke endret",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøkkelfilen ble ikke funnet på denne enheten",
     "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer."
@@ -749,7 +752,12 @@
     "copyConfigFailed": "Kunne ikke kopiere konfigurasjonen.",
     "tokenReveal": "Vis token",
     "tokenHide": "Skjul token",
-    "copyConfigNote": "Kopierer hele konfigurasjonen med det ekte tokenet, også når det er skjult."
+    "copyConfigNote": "Kopierer hele konfigurasjonen med det ekte tokenet, også når det er skjult.",
+    "startFailedPortInUse": "MCP-serveren kunne ikke starte: porten brukes av et annet program. Det programmet kan prøve å fange opp tokenet MCP-klientene dine sender. Lukk det, og slå deretter serveren av og på igjen.",
+    "startFailed": "MCP-serveren kunne ikke starte.",
+    "tokenRenewedAfterFailure": "Tokenet ble fornyet og fornyes igjen når serveren starter, så en oppfanget kopi er verdiløs. Legg inn tokenet i MCP-klientene dine først når serveren kjører.",
+    "tokenNotRenewedAfterFailure": "Tokenet kunne ikke fornyes, så serveren forblir av. Slå den av og på igjen for å prøve på nytt.",
+    "tokenShownWhileRunning": "Tokenet og klientkonfigurasjonen vises når serveren kjører."
   },
   "firstRunNotice": {
     "title": "Før du begynner",
@@ -1024,6 +1032,7 @@
       "quit": "Avslutt",
       "startOver": "Begynn på nytt",
       "generateNewKey": "Lag en ny nøkkel",
+      "convertAndContinue": "Konverter og fortsett",
       "continueWithoutMigration": "Fortsett uten å ta dem med",
       "setUpMasterPassword": "Sett opp et hovedpassord",
       "confirm": "Ja, fortsett",
@@ -1159,6 +1168,7 @@
     "transferDelete": "Sletter {{name}}",
     "transferChmod": "Endrer rettigheter for {{name}}",
     "entriesProgress": "{{done}} av {{total}} oppføringer",
+    "onServerRunning": "Kjører på serveren…",
     "entriesChanged": "Endrede oppføringer: {{count}}",
     "transferRemaining": "{{time}} igjen",
     "loading": "Laster…",
@@ -1394,6 +1404,9 @@
     "injectionSuspected": "Advarsel: denne utdataen ligner et forsøk på å injisere instruksjoner.",
     "injectionSuspectedReason": "Begrunnelse fra den kontrollerende AI-en: {{reason}}",
     "injectionConfirmReason": "Begrunnelse: {{reason}}",
+    "openLinkTitle": "Åpne lenken i nettleseren?",
+    "openLinkMessage": "Denne lenken åpnes i nettleseren din:\n\n{{url}}",
+    "openLinkOpen": "Åpne",
     "providerText": {
       "showMore": "Vis mer",
       "showLess": "Vis mindre"
@@ -1694,6 +1707,7 @@
     "summaryInterrupted_other": "{{count}} avbrutt",
     "summaryFailed_one": "{{count}} mislyktes",
     "summaryFailed_other": "{{count}} mislyktes",
-    "remaining": "{{time}} igjen"
+    "remaining": "{{time}} igjen",
+    "mcpServerTitle": "MCP-server"
   }
 }

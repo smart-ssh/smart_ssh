@@ -108,6 +108,7 @@ const events: HostKeyVerificationNeededEvent[] = [
     fingerprint: "SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     expectedFingerprint: null,
     keyType: null,
+    knownKeys: [],
   },
   {
     sessionId,
@@ -118,6 +119,7 @@ const events: HostKeyVerificationNeededEvent[] = [
     fingerprint: "SHA256:newnewnewnewnewnewnewnewnewnewnewnewnewn",
     expectedFingerprint: "SHA256:oldoldoldoldoldoldoldoldoldoldoldoldold",
     keyType: null,
+    knownKeys: [],
   },
 ];
 

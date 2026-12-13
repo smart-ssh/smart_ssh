@@ -88,8 +88,9 @@ pub fn start_directory_sftp_path(dir: &str) -> String {
 /// (Issue-Entscheidung 1): sichtbar für den Nutzer, funktioniert mit jeder
 /// gängigen Login-Shell, ohne die Shell-Anfrage selbst zu verändern.
 ///
-/// Der Pfad steht in einfachen Anführungszeichen; ein `'` darin wird als
-/// `'\''` geschrieben (Anführung schließen, maskiertes `'`, neu öffnen).
+/// Der Pfad ist mit [`shell_single_quote`] gequotet, das bash, zsh,
+/// csh/tcsh und fish gleich lesen (`'`, `\` und `!` stehen maskiert
+/// außerhalb der Anführung).
 /// Für `~/…` bleibt nur das `~/` außerhalb der Anführung, damit die Shell
 /// die Tilde expandiert; der Rest ist ebenso gequotet. Abgeschlossen mit
 /// `\r` — dasselbe Byte, das das Terminal für die Eingabetaste sendet.
@@ -198,5 +199,51 @@ mod tests {
         // kein `$()`, kein `;`, kein Glob wird ausgewertet.
         let cmd = start_directory_cd_command("/tmp/$(id); rm -rf *");
         assert_eq!(cmd, "cd -- '/tmp/$(id); rm -rf *'\r");
+    }
+
+    /// The `cd` line reaches the folder in every installed login shell, also
+    /// for names with `\`, `\'` (fish) and `!` (csh/tcsh history).
+    #[cfg(unix)]
+    #[test]
+    fn cd_command_reaches_the_folder_in_every_login_shell() {
+        let base = std::env::temp_dir().join(format!("start-dir-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        // Physical path: `pwd -P` below prints it (macOS: /var -> /private/var).
+        let base = base.canonicalize().unwrap();
+        let shells: Vec<&str> = ["sh", "bash", "dash", "zsh", "csh", "tcsh", "fish"]
+            .into_iter()
+            .filter(|shell| {
+                std::process::Command::new(shell)
+                    .args(["-c", "true"])
+                    .output()
+                    .is_ok_and(|o| o.status.success())
+            })
+            .collect();
+        for name in [
+            "it's",
+            r"a\b",
+            r"x\'y",
+            r"x\';echo hit;'",
+            "a!b",
+            "!#",
+            "$(id)",
+        ] {
+            let dir = base.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let line = start_directory_cd_command(&dir.display().to_string());
+            let line = format!("{} && /bin/pwd -P", line.trim_end_matches('\r'));
+            for shell in &shells {
+                let out = std::process::Command::new(shell)
+                    .args(["-c", &line])
+                    .output()
+                    .unwrap();
+                assert_eq!(
+                    String::from_utf8_lossy(&out.stdout).trim_end(),
+                    dir.display().to_string(),
+                    "{shell} {name}: {out:?}"
+                );
+            }
+        }
+        std::fs::remove_dir_all(&base).ok();
     }
 }

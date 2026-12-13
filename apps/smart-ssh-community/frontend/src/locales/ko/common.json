@@ -435,6 +435,7 @@
   },
   "confirmDialog": {
     "editableCommand": "명령 — 편집 가능",
+    "hiddenCharsHint": "숨겨진 문자가 이스케이프로 표시되어 있습니다. 편집하면 표시된 그대로 전송됩니다.",
     "execute": "실행",
     "deny": "거부",
     "scopeThisServer": "이 서버",
@@ -683,6 +684,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "AI 세컨드 오피니언이 켜져 있지만 이 세션에서 설정하지 못했습니다(제공자가 제거되었거나 자격 증명을 찾을 수 없음). 명령이 세컨드 오피니언으로 검사되지 않습니다 – 설정을 수정하고 다시 연결하십시오.",
     "REDACTION_INCOMPLETE": "이 서버의 일부 비밀 값을 불러오지 못했습니다. AI로 전송되는 내용에서 가려지지 않을 수 있습니다.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "서버의 현재 태그를 읽지 못했습니다 – 확인이 필요합니다",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "서버의 셸이 POSIX 셸(sh, bash, dash, ksh, ash, mksh, posh)이 아니거나 확인할 수 없어 필터와 다르게 명령을 해석할 수 있습니다 – 확인 필요",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "위험도가 빨간색으로 평가되었거나 신뢰할 수 있게 평가할 수 없습니다(예: 너무 김) – 항상 확인이 필요합니다",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "메모 업데이트에는 항상 확인이 필요합니다",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "파일 쓰기에는 항상 확인이 필요합니다",
@@ -725,6 +727,7 @@
     "CHAT_SESSION_NOT_FOUND": "저장된 이 채팅이 더 이상 없습니다. 다시 시도를 선택하면 재개하지 않고 일반적으로 연결합니다.",
     "SESSION_NOT_FOUND": "이 세션은 더 이상 열려 있지 않습니다. 서버 목록에서 다시 여세요.",
     "SSH_SFTP_ALREADY_EXISTS": "이 이름의 파일 또는 폴더가 이미 있습니다",
+    "SSH_SFTP_TREE_CHANGED": "작업 중에 폴더가 변경되었습니다(안의 폴더가 교체됨). 작업이 그 지점에서 중지되었습니다. 폴더를 확인한 다음 작업을 다시 실행하세요",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "파일이 보고된 크기보다 큽니다(예: /proc 아래의 특수 파일). 백업을 중단했으며 파일은 변경되지 않았습니다",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "이 기기에서 키 파일을 찾을 수 없습니다",
     "SSH_NO_COMMON_ALGORITHM": "서버와 공통된 SSH 알고리즘이 없습니다. 서버의 SSH 소프트웨어가 너무 오래되었거나 제한이 너무 엄격합니다. 업데이트하거나 최신 알고리즘을 활성화하세요."
@@ -747,7 +750,12 @@
     "copyConfigFailed": "설정을 복사하지 못했습니다.",
     "tokenReveal": "토큰 표시",
     "tokenHide": "토큰 숨기기",
-    "copyConfigNote": "토큰이 숨겨져 있어도 실제 토큰이 포함된 전체 구성을 복사합니다."
+    "copyConfigNote": "토큰이 숨겨져 있어도 실제 토큰이 포함된 전체 구성을 복사합니다.",
+    "startFailedPortInUse": "MCP 서버를 시작할 수 없습니다. 다른 프로그램이 포트를 사용 중입니다. 그 프로그램이 MCP 클라이언트가 보내는 토큰을 가로채려 할 수 있습니다. 해당 프로그램을 종료한 뒤 서버를 껐다가 다시 켜세요.",
+    "startFailed": "MCP 서버를 시작할 수 없습니다.",
+    "tokenRenewedAfterFailure": "토큰이 갱신되었고 서버가 시작될 때 다시 갱신되므로 가로챈 사본은 쓸모가 없습니다. 토큰은 서버가 실행된 뒤에 MCP 클라이언트에 입력하세요.",
+    "tokenNotRenewedAfterFailure": "토큰을 갱신할 수 없어 서버가 꺼진 상태로 유지됩니다. 다시 시도하려면 서버를 껐다가 다시 켜세요.",
+    "tokenShownWhileRunning": "토큰과 클라이언트 구성은 서버가 실행되면 표시됩니다."
   },
   "firstRunNotice": {
     "title": "시작하기 전에",
@@ -1016,6 +1024,7 @@
       "quit": "종료",
       "startOver": "처음부터 다시 시작",
       "generateNewKey": "새 키 생성",
+      "convertAndContinue": "변환 후 계속",
       "continueWithoutMigration": "가져오지 않고 계속",
       "setUpMasterPassword": "마스터 비밀번호 설정",
       "confirm": "예, 계속",
@@ -1151,6 +1160,7 @@
     "transferDelete": "{{name}} 삭제 중",
     "transferChmod": "{{name}} 권한 변경 중",
     "entriesProgress": "{{total}}개 중 {{done}}개 항목",
+    "onServerRunning": "서버에서 실행 중…",
     "entriesChanged": "변경된 항목: {{count}}",
     "transferRemaining": "{{time}} 남음",
     "loading": "불러오는 중…",
@@ -1382,6 +1392,9 @@
     "injectionSuspected": "경고: 이 출력은 지시를 주입하려는 시도로 보입니다.",
     "injectionSuspectedReason": "검사한 AI가 제시한 이유: {{reason}}",
     "injectionConfirmReason": "이유: {{reason}}",
+    "openLinkTitle": "브라우저에서 링크를 열까요?",
+    "openLinkMessage": "이 링크는 웹 브라우저에서 열립니다:\n\n{{url}}",
+    "openLinkOpen": "열기",
     "providerText": {
       "showMore": "더 보기",
       "showLess": "간단히 보기"
@@ -1679,6 +1692,7 @@
     "summaryRunning_other": "실행 중 {{count}}",
     "summaryInterrupted_other": "중단됨 {{count}}",
     "summaryFailed_other": "실패 {{count}}",
-    "remaining": "{{time}} 남음"
+    "remaining": "{{time}} 남음",
+    "mcpServerTitle": "MCP 서버"
   }
 }

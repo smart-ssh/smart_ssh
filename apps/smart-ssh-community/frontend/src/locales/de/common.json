@@ -436,6 +436,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando — editierbar",
+    "hiddenCharsHint": "Enthält versteckte Zeichen, die als Escape angezeigt werden; beim Bearbeiten werden sie so gesendet, wie sie dastehen.",
     "execute": "Ausführen",
     "deny": "Ablehnen",
     "scopeThisServer": "Dieser Server",
@@ -685,6 +686,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Die KI-Zweitmeinung ist eingeschaltet, konnte für diese Sitzung aber nicht eingerichtet werden (Anbieter entfernt oder Zugangsdaten nicht gefunden). Befehle werden nicht damit geprüft – Einstellung korrigieren und neu verbinden.",
     "REDACTION_INCOMPLETE": "Einige geheime Werte dieses Servers konnten nicht geladen werden; sie werden in dem, was an die KI geht, möglicherweise nicht maskiert.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Die aktuellen Server-Tags konnten nicht gelesen werden – erfordert Bestätigung",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Die Shell des Servers ist keine POSIX-Shell (sh, bash, dash, ksh, ash, mksh, posh) oder unbekannt und liest das Kommando womöglich anders als der Filter – erfordert Bestätigung",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risiko rot eingestuft oder nicht sicher einschätzbar (z. B. zu lang) – erfordert immer Bestätigung",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notiz-Aktualisierungen erfordern immer eine Bestätigung",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Dateischreibvorgänge erfordern immer eine Bestätigung",
@@ -727,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "Dieser gespeicherte Chat existiert nicht mehr. Wähle „Erneut versuchen“, um normal zu verbinden, ohne ihn fortzusetzen.",
     "SESSION_NOT_FOUND": "Diese Sitzung ist nicht mehr geöffnet. Öffne sie erneut über die Serverliste.",
     "SSH_SFTP_ALREADY_EXISTS": "Eine Datei oder ein Ordner mit diesem Namen existiert bereits",
+    "SSH_SFTP_TREE_CHANGED": "Der Ordner hat sich während der Aktion verändert (ein Ordner darin wurde ersetzt); sie hat dort angehalten. Prüfe den Ordner und starte die Aktion dann erneut",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Die Datei ist größer als ihre gemeldete Größe (z. B. eine Spezialdatei unter /proc); die Sicherung wurde abgebrochen, die Datei blieb unverändert",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Schlüsseldatei auf diesem Gerät nicht gefunden",
     "SSH_NO_COMMON_ALGORITHM": "Kein gemeinsamer SSH-Algorithmus mit dem Server. Dessen SSH-Software ist zu alt oder zu streng konfiguriert. Aktualisiere sie oder aktiviere moderne Algorithmen."
@@ -749,7 +752,12 @@
     "copyConfigFailed": "Die Konfiguration konnte nicht kopiert werden.",
     "tokenReveal": "Token anzeigen",
     "tokenHide": "Token verbergen",
-    "copyConfigNote": "Kopiert die vollständige Konfiguration mit dem echten Token, auch wenn es verborgen ist."
+    "copyConfigNote": "Kopiert die vollständige Konfiguration mit dem echten Token, auch wenn es verborgen ist.",
+    "startFailedPortInUse": "Der MCP-Server konnte nicht starten: Sein Port wird von einem anderen Programm belegt. Dieses Programm könnte versuchen, das Token abzufangen, das deine MCP-Clients senden. Beende es und schalte den Server dann aus und wieder ein.",
+    "startFailed": "Der MCP-Server konnte nicht starten.",
+    "tokenRenewedAfterFailure": "Das Token wurde erneuert und wird beim Start des Servers noch einmal erneuert, eine abgefangene Kopie ist also wertlos. Trage das Token erst in deinen MCP-Clients ein, wenn der Server läuft.",
+    "tokenNotRenewedAfterFailure": "Das Token konnte nicht erneuert werden, deshalb bleibt der Server aus. Schalte ihn aus und wieder ein, um es erneut zu versuchen.",
+    "tokenShownWhileRunning": "Token und Client-Konfiguration erscheinen, sobald der Server läuft."
   },
   "firstRunNotice": {
     "title": "Bevor es losgeht",
@@ -1024,6 +1032,7 @@
       "quit": "Beenden",
       "startOver": "Neu anfangen",
       "generateNewKey": "Neuen Schlüssel erzeugen",
+      "convertAndContinue": "Umwandeln und fortfahren",
       "continueWithoutMigration": "Ohne Übernahme fortfahren",
       "setUpMasterPassword": "Master-Passwort einrichten",
       "confirm": "Ja, fortfahren",
@@ -1159,6 +1168,7 @@
     "transferDelete": "Löschen: {{name}}",
     "transferChmod": "Rechte ändern: {{name}}",
     "entriesProgress": "{{done}} von {{total}} Einträgen",
+    "onServerRunning": "Läuft auf dem Server…",
     "entriesChanged": "Geänderte Einträge: {{count}}",
     "transferRemaining": "noch {{time}}",
     "loading": "Lädt…",
@@ -1394,6 +1404,9 @@
     "injectionSuspected": "Warnung: Diese Ausgabe sieht nach einem Versuch aus, Anweisungen einzuschleusen.",
     "injectionSuspectedReason": "Begründung der prüfenden KI: {{reason}}",
     "injectionConfirmReason": "Grund: {{reason}}",
+    "openLinkTitle": "Link im Browser öffnen?",
+    "openLinkMessage": "Dieser Link wird in deinem Webbrowser geöffnet:\n\n{{url}}",
+    "openLinkOpen": "Öffnen",
     "providerText": {
       "showMore": "Mehr anzeigen",
       "showLess": "Weniger anzeigen"
@@ -1694,6 +1707,7 @@
     "summaryInterrupted_other": "{{count}} unterbrochen",
     "summaryFailed_one": "{{count}} fehlgeschlagen",
     "summaryFailed_other": "{{count}} fehlgeschlagen",
-    "remaining": "noch {{time}}"
+    "remaining": "noch {{time}}",
+    "mcpServerTitle": "MCP-Server"
   }
 }

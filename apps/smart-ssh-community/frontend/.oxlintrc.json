@@ -9,6 +9,19 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
+    "no-alert": "error",
+    "no-restricted-properties": [
+      "error",
+      { "object": "window", "property": "confirm", "message": "Use confirmAction from src/api/confirmDialog.ts." },
+      { "object": "globalThis", "property": "confirm", "message": "Use confirmAction from src/api/confirmDialog.ts." },
+      { "object": "self", "property": "confirm", "message": "Use confirmAction from src/api/confirmDialog.ts." },
+      { "object": "window", "property": "alert" },
+      { "object": "globalThis", "property": "alert" },
+      { "object": "self", "property": "alert" },
+      { "object": "window", "property": "prompt" },
+      { "object": "globalThis", "property": "prompt" },
+      { "object": "self", "property": "prompt" }
+    ],
     "react/only-export-components": [
       "warn",
       {
