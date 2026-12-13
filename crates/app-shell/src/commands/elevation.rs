@@ -621,6 +621,7 @@ pub async fn sftp_elevation_enable(
     session_id: SessionId,
     target_user: Option<String>,
     confirm_stop: Option<bool>,
+    confirm_unsafe_sftp_server: Option<bool>,
 ) -> CommandResult<app_logic::dto::ElevationResultDto> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
     // Transport-Grenze statt Sonderfall in der Logik: der lokale
@@ -642,6 +643,7 @@ pub async fn sftp_elevation_enable(
             running_operations: Vec::new(),
             server_logging: false,
             sudo_auth: None,
+            unsafe_sftp_server_confirmation: None,
         });
     }
     let server = state.profile_store.get_server(&session.server_id).await?;
@@ -655,6 +657,7 @@ pub async fn sftp_elevation_enable(
         &server,
         target_user.as_deref(),
         confirm_stop.unwrap_or(false),
+        confirm_unsafe_sftp_server.unwrap_or(false),
         &BrowserAccess(()),
     )
     .await

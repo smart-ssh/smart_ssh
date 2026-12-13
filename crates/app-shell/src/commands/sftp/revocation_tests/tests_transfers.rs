@@ -373,6 +373,7 @@ async fn test_622_changing_the_target_user_while_an_operation_runs_asks_first() 
         None,
         None,
         false,
+        false,
         &crate::test_support::elevation::access(),
     )
     .await
@@ -389,6 +390,7 @@ async fn test_622_changing_the_target_user_while_an_operation_runs_asks_first() 
         "deploy",
         None,
         Some("www-data"),
+        false,
         false,
         &crate::test_support::elevation::access(),
     )

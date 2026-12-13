@@ -511,6 +511,7 @@ fn failure(
         running_operations: Vec::new(),
         server_logging: false,
         sudo_auth: None,
+        unsafe_sftp_server_confirmation: None,
     })
 }
 
@@ -540,6 +541,7 @@ pub(crate) async fn enable_for_server(
     server: &ssh_manager_core::profiles::Server,
     requested_user: Option<&str>,
     confirm_stop: bool,
+    confirm_unsafe_sftp_server: bool,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     if !server.elevation_allowed {
@@ -561,6 +563,7 @@ pub(crate) async fn enable_for_server(
         server.sftp_server_path.as_deref(),
         requested_user,
         confirm_stop,
+        confirm_unsafe_sftp_server,
         access,
     )
     .await
@@ -587,6 +590,7 @@ pub(crate) async fn enable(
     override_path: Option<&str>,
     requested_user: Option<&str>,
     confirm_stop: bool,
+    confirm_unsafe_sftp_server: bool,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     let target_user = requested_user
@@ -609,11 +613,20 @@ pub(crate) async fn enable(
                 running_operations: running,
                 server_logging: false,
                 sudo_auth: None,
+                unsafe_sftp_server_confirmation: None,
             });
         }
         stop_running_and_wait(ctx.registry, ctx.session_id).await;
     }
-    enable_after_confirmation(ctx, login, override_path, requested_user, access).await
+    enable_after_confirmation(
+        ctx,
+        login,
+        override_path,
+        requested_user,
+        confirm_unsafe_sftp_server,
+        access,
+    )
+    .await
 }
 
 /// [`enable`] ohne die Prüfung auf laufende Operationen (Issue #622). Der
@@ -625,6 +638,7 @@ pub(crate) async fn enable_after_confirmation(
     login: &str,
     override_path: Option<&str>,
     requested_user: Option<&str>,
+    confirm_unsafe_sftp_server: bool,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     let session = ctx.session;
@@ -781,6 +795,23 @@ pub(crate) async fn enable_after_confirmation(
         }
     }
 
+    // Spec 0067, A3: both ways to start (sudo allows the command, stored
+    // password) end here with an unsafe path. Nothing is sent to sudo before
+    // the user confirmed; the consent is the flag of this one call.
+    if let Some(unsafe_path) = unsafe_path.as_ref().filter(|_| !confirm_unsafe_sftp_server) {
+        return Ok(ElevationResultDto {
+            active: false,
+            target_user,
+            sftp_server_path: path_for_dto,
+            failure: None,
+            warning: None,
+            running_operations: Vec::new(),
+            server_logging: false,
+            sudo_auth: None,
+            unsafe_sftp_server_confirmation: Some(unsafe_path.clone()),
+        });
+    }
+
     let opened = if use_password {
         open_with_password(session, &path, &target_user, stored_password.as_deref()).await
     } else {
@@ -842,6 +873,7 @@ pub(crate) async fn enable_after_confirmation(
                 running_operations: Vec::new(),
                 server_logging,
                 sudo_auth: Some(if use_password { "password" } else { "nopasswd" }),
+                unsafe_sftp_server_confirmation: None,
             })
         }
         Err(OpenFailure::WrongPassword) => failure(
