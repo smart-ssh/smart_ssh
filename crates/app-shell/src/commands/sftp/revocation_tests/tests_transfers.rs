@@ -300,7 +300,8 @@ async fn test_622_confirmed_stop_ends_a_download_within_one_chunk_and_closes_the
 /// Eintrag, dann ist der Kanal zu.
 #[tokio::test]
 async fn test_622_confirmed_stop_ends_a_recursive_delete_at_the_next_entry() {
-    let elevated = GatedSftp::small_tree(5);
+    // Op 10: the first `remove`, after reading the tree and the path checks.
+    let elevated = GatedSftp::small_tree(10);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
     let command = spawn_command(
@@ -331,7 +332,8 @@ async fn test_622_confirmed_stop_ends_a_recursive_delete_at_the_next_entry() {
 /// Dasselbe für rekursives chmod.
 #[tokio::test]
 async fn test_622_confirmed_stop_ends_a_recursive_chmod_at_the_next_entry() {
-    let elevated = GatedSftp::small_tree(5);
+    // Op 13: the second `set_permissions`, after the path checks.
+    let elevated = GatedSftp::small_tree(13);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
     let command = spawn_command(
@@ -616,7 +618,8 @@ async fn test_656_stale_expected_identity_is_refused_and_explicit_current_identi
 /// chown stops it at once, like chmod (T2): no further `set_owner`.
 #[tokio::test]
 async fn test_654_disabling_during_a_recursive_chown_stops_it_immediately() {
-    let elevated = GatedSftp::small_tree(5);
+    // Op 13: the second `set_owner`, after the path checks.
+    let elevated = GatedSftp::small_tree(13);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
 
@@ -1037,5 +1040,45 @@ fn test_921_no_blocking_std_fs_outside_spawn_blocking() {
                 i + 1
             );
         }
+    }
+}
+
+/// A folder of the tree that is replaced by a link once the tree was read
+/// stops a recursive delete, chmod or chown over the elevated channel before
+/// anything below it is touched. In this fake `/t/sub/c.txt` then stands for
+/// the file behind the link. The mock pauses after op 6 (`list_dir
+/// /t/sub`, the last read); the swap happens there.
+#[tokio::test]
+async fn test_elevated_recursive_operations_stop_when_a_folder_becomes_a_link() {
+    for op in ["delete", "chmod", "chown"] {
+        let elevated = GatedSftp::small_tree(6);
+        let s = setup(Box::new(elevated.clone())).await;
+        let command = spawn_command(
+            s.session.clone(),
+            s.elevated_channel(),
+            move |session, channel| async move {
+                match op {
+                    "delete" => delete_impl(&session, &channel, "/t").await.map(|()| 0),
+                    "chmod" => chmod_impl(&session, &channel, "/t", 0o600, true, false).await,
+                    _ => chown_impl(&session, &channel, "/t", Some("0"), Some("0"), true).await,
+                }
+            },
+        );
+        elevated.wait_until_paused().await;
+        assert_eq!(elevated.ops().last().unwrap(), "list_dir /t/sub", "{op}");
+        elevated.mark_symlink("/t/sub");
+        elevated.release();
+
+        let err = join(command, &elevated).await.expect_err(op);
+        assert!(err.message.contains("/t/sub"), "{op}: {}", err.message);
+        let ops = elevated.ops();
+        assert!(
+            !ops.iter()
+                .any(|o| !o.starts_with("lstat ") && o.contains("/t/sub/")),
+            "{op}: {ops:?}"
+        );
+        assert!(elevated.exists("/t/sub/c.txt"), "{op}");
+        assert_eq!(elevated.permissions("/t/sub/c.txt"), Some(0o644), "{op}");
+        assert!(s.normal.calls().is_empty(), "{op}: {:?}", s.normal.calls());
     }
 }

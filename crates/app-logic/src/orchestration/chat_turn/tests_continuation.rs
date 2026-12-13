@@ -681,8 +681,8 @@ async fn test_sudo_password_credential_store_not_read_again_across_multiple_comm
             vec![AiEvent::Done],
         ]),
         MockSshTransport::default()
-            .with_response("sudo -S systemctl restart nginx", output(""))
-            .with_response("sudo -S systemctl status nginx", output("active")),
+            .with_response(SUDO_RESTART, output(""))
+            .with_response(SUDO_STATUS, output("active")),
     );
     session.set_sudo_password_for_tests(resolved_password);
 
@@ -747,19 +747,16 @@ async fn test_sudo_password_credential_store_not_read_again_across_multiple_comm
     );
 
     let history = session.ai.context.lock().await.history.clone();
-    let executed: Vec<&str> = history
+    let executed: Vec<String> = history
         .iter()
         .filter_map(|m| match &m.content {
-            MessageContent::CommandResult { command, .. } => Some(command.as_str()),
+            MessageContent::CommandResult { command, .. } => Some(without_sudo_marker(command)),
             _ => None,
         })
         .collect();
     assert_eq!(
         executed,
-        vec![
-            "sudo -S systemctl restart nginx",
-            "sudo -S systemctl status nginx"
-        ],
+        vec![SUDO_RESTART, SUDO_STATUS],
         "beide Kommandos müssen tatsächlich mit dem gecachten Passwort gelaufen sein"
     );
 }

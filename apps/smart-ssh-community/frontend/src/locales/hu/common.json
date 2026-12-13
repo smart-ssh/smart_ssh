@@ -436,6 +436,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Parancs – szerkeszthető",
+    "hiddenCharsHint": "Rejtett karaktereket tartalmaz, amelyek escape-sorozatként jelennek meg; szerkesztéskor úgy küldjük el őket, ahogy írva vannak.",
     "execute": "Végrehajtás",
     "deny": "Tiltás",
     "scopeThisServer": "Ez a szerver",
@@ -685,6 +686,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Az AI második vélemény be van kapcsolva, de ehhez a munkamenethez nem állítható be (a szolgáltató el lett távolítva, vagy a hitelesítő adat nem található). A parancsokat nem ellenőrzi – javítsa a beállítást, és csatlakozzon újra.",
     "REDACTION_INCOMPLETE": "A kiszolgáló néhány titkos értékét nem sikerült betölteni; előfordulhat, hogy az AI-nak küldött tartalomban nem lesznek maszkolva.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "A kiszolgáló aktuális címkéit nem sikerült beolvasni – megerősítést igényel",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "A szerver parancsértelmezője nem POSIX-shell (sh, bash, dash, ksh, ash, mksh, posh), vagy nem sikerült megállapítani, és a parancsot a szűrőtől eltérően értelmezheti – megerősítés szükséges",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "A kockázat piros, vagy nem értékelhető megbízhatóan (pl. túl hosszú) – mindig megerősítés szükséges",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "A jegyzetfrissítések mindig megerősítést igényelnek",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "A fájlírások mindig megerősítést igényelnek",
@@ -727,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "Ez a mentett csevegés már nem létezik. Válassza az Újra lehetőséget a szokásos csatlakozáshoz a folytatás nélkül.",
     "SESSION_NOT_FOUND": "Ez a munkamenet már nincs megnyitva. Nyisd meg újra a szerverlistából.",
     "SSH_SFTP_ALREADY_EXISTS": "Már létezik ilyen nevű fájl vagy mappa",
+    "SSH_SFTP_TREE_CHANGED": "A mappa megváltozott a művelet közben (egy benne lévő mappát lecseréltek); a művelet ott leállt. Ellenőrizze a mappát, majd futtassa újra a műveletet",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "A fájl nagyobb a jelzett méreténél (pl. egy /proc alatti speciális fájl); a biztonsági mentés megszakadt, a fájl nem módosult",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat."
@@ -749,7 +752,12 @@
     "copyConfigFailed": "A konfiguráció nem másolható.",
     "tokenReveal": "Token megjelenítése",
     "tokenHide": "Token elrejtése",
-    "copyConfigNote": "A teljes konfigurációt a valódi tokennel másolja, akkor is, ha el van rejtve."
+    "copyConfigNote": "A teljes konfigurációt a valódi tokennel másolja, akkor is, ha el van rejtve.",
+    "startFailedPortInUse": "Az MCP-szerver nem tudott elindulni: a portját egy másik program használja. Ez a program megpróbálhatja elfogni a tokent, amelyet az MCP-kliensei küldenek. Zárja be, majd kapcsolja ki és újra be a szervert.",
+    "startFailed": "Az MCP-szerver nem tudott elindulni.",
+    "tokenRenewedAfterFailure": "A token megújult, és a szerver indulásakor ismét megújul, így egy elfogott másolat használhatatlan. A tokent csak akkor adja meg az MCP-klienseiben, amikor a szerver fut.",
+    "tokenNotRenewedAfterFailure": "A tokent nem sikerült megújítani, ezért a szerver kikapcsolva marad. Újrapróbálkozáshoz kapcsolja ki, majd újra be.",
+    "tokenShownWhileRunning": "A token és a kliens konfigurációja akkor jelenik meg, amikor a szerver fut."
   },
   "firstRunNotice": {
     "title": "Mielőtt elkezdi",
@@ -1024,6 +1032,7 @@
       "quit": "Kilépés",
       "startOver": "Újrakezdés",
       "generateNewKey": "Új kulcs generálása",
+      "convertAndContinue": "Átalakítás és folytatás",
       "continueWithoutMigration": "Folytatás átvétel nélkül",
       "setUpMasterPassword": "Mesterjelszó beállítása",
       "confirm": "Igen, tovább",
@@ -1159,6 +1168,7 @@
     "transferDelete": "{{name}} törlése",
     "transferChmod": "{{name}} jogosultságainak módosítása",
     "entriesProgress": "{{done}} / {{total}} elem",
+    "onServerRunning": "Fut a szerveren…",
     "entriesChanged": "Módosított elemek: {{count}}",
     "transferRemaining": "{{time}} van hátra",
     "loading": "Betöltés…",
@@ -1394,6 +1404,9 @@
     "injectionSuspected": "Figyelem: ez a kimenet utasítások beinjektálására tett kísérletnek tűnik.",
     "injectionSuspectedReason": "Az ellenőrző MI indoklása: {{reason}}",
     "injectionConfirmReason": "Indok: {{reason}}",
+    "openLinkTitle": "Megnyitja a hivatkozást a böngészőben?",
+    "openLinkMessage": "Ez a hivatkozás a webböngészőjében nyílik meg:\n\n{{url}}",
+    "openLinkOpen": "Megnyitás",
     "providerText": {
       "showMore": "Több megjelenítése",
       "showLess": "Kevesebb megjelenítése"
@@ -1694,6 +1707,7 @@
     "summaryInterrupted_other": "{{count}} megszakadt",
     "summaryFailed_one": "{{count}} sikertelen",
     "summaryFailed_other": "{{count}} sikertelen",
-    "remaining": "{{time}} van hátra"
+    "remaining": "{{time}} van hátra",
+    "mcpServerTitle": "MCP-szerver"
   }
 }

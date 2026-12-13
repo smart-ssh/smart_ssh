@@ -17,7 +17,9 @@ use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter, 
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::action_exec::{check_for_injected_instructions, emit_action_error};
+use super::action_exec::{
+    check_for_injected_instructions, emit_action_error, emit_action_error_with_server_text,
+};
 use super::chat_turn::{emit_activity_for_action, push_history_scoped};
 
 // --- Spec 0020: SFTP-Dateizugriff (ReadRemoteFile/WriteRemoteFile) --------
@@ -157,20 +159,56 @@ pub(crate) async fn previous_file_for_action(
 async fn emit_sftp_channel_error(
     session: &Session,
     emitter: &dyn EventEmitter,
-    session_id: SessionId,
+    (session_id, action_id): (SessionId, ActionId),
     path: &str,
     err: SshError,
     persist: bool,
 ) -> bool {
-    let code = err.code();
-    emit_action_error(
+    emit_sftp_error(
+        session,
+        emitter,
+        (session_id, action_id),
+        (
+            &format!("SFTP-Zugriff auf '{path}' nicht möglich"),
+            "SFTP-Zugriff nicht möglich",
+        ),
+        path,
+        &err,
+        persist,
+    )
+    .await
+}
+
+/// Names no path, so the UI and the AI get the same text.
+const SFTP_OPEN_FAILED: (&str, &str) = (
+    "SFTP konnte nicht geöffnet werden",
+    "SFTP konnte nicht geöffnet werden",
+);
+
+/// Spec 0039: an SFTP/transport error carries text the server controls; it
+/// reaches the AI fenced, with `messages` (the app's part for the UI and for
+/// the AI, see [`emit_action_error_with_server_text`]) outside the fence.
+async fn emit_sftp_error(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    (session_id, action_id): (SessionId, ActionId),
+    messages: (&str, &str),
+    path: &str,
+    err: &SshError,
+    persist: bool,
+) -> bool {
+    // Boxed: the fenced error path (with its injection check) stays out of
+    // the futures of every read and write.
+    Box::pin(emit_action_error_with_server_text(
         session,
         emitter,
         session_id,
-        format!("SFTP-Zugriff auf '{path}' nicht möglich: {err}"),
-        Some(code),
+        action_id,
+        messages,
+        (path, &err.to_string()),
+        Some(err.code()),
         persist,
-    )
+    ))
     .await
 }
 
@@ -190,13 +228,13 @@ pub(crate) async fn execute_read_remote_file(
     ledger_source: LedgerSource,
 ) -> bool {
     if let Err(err) = ensure_sftp_open(session).await {
-        let code = err.code();
-        return emit_action_error(
+        return emit_sftp_error(
             session,
             emitter,
-            session_id,
-            format!("SFTP konnte nicht geöffnet werden: {err}"),
-            Some(code),
+            (session_id, action_id),
+            SFTP_OPEN_FAILED,
+            &path,
+            &err,
             persist,
         )
         .await;
@@ -226,7 +264,15 @@ pub(crate) async fn execute_read_remote_file(
     let size = match size {
         Ok(size) => size,
         Err(err) => {
-            return emit_sftp_channel_error(session, emitter, session_id, &path, err, persist).await
+            return emit_sftp_channel_error(
+                session,
+                emitter,
+                (session_id, action_id),
+                &path,
+                err,
+                persist,
+            )
+            .await
         }
     };
     if let Some(size) = size {
@@ -347,13 +393,16 @@ pub(crate) async fn execute_read_remote_file(
             true
         }
         Err(err) => {
-            let code = err.code();
-            emit_action_error(
+            emit_sftp_error(
                 session,
                 emitter,
-                session_id,
-                format!("Lesen von '{path}' fehlgeschlagen: {err}"),
-                Some(code),
+                (session_id, action_id),
+                (
+                    &format!("Lesen von '{path}' fehlgeschlagen"),
+                    "Lesen fehlgeschlagen",
+                ),
+                &path,
+                &err,
                 persist,
             )
             .await
@@ -577,6 +626,14 @@ fn privileged_exit_result(output: &CommandOutput) -> Result<(), SshError> {
     }
 }
 
+/// `command` (POSIX `sh` syntax) as a line for the SSH exec channel: run by
+/// `/bin/sh -c`, so the login shell of the account (fish, csh, …) only has
+/// to read one quoted word and never parses the command itself (Spec 0020,
+/// section 4.3).
+pub(crate) fn under_posix_sh(command: &str) -> String {
+    format!("/bin/sh -c {}", shell_single_quote(command))
+}
+
 /// The error for a file that turned out larger than its reported size.
 fn backup_size_mismatch(path: &str) -> SshError {
     SshError::SftpBackupSizeMismatch(format!(
@@ -612,6 +669,14 @@ async fn write_via_sudo_fallback(
     old_size: Option<u64>,
     password: &secrecy::SecretString,
 ) -> Result<WriteDone, SshError> {
+    // The commands below go through the login shell of the server account,
+    // which `shell_single_quote` covers for every common shell except for
+    // control characters (csh/tcsh cannot quote them).
+    if path.chars().any(char::is_control) {
+        return Err(SshError::ChannelError(
+            "Der Pfad enthält Steuerzeichen; erhöhtes Schreiben ist dafür nicht möglich".into(),
+        ));
+    }
     let backup_path = if existed {
         Some(backup_path_for(path))
     } else {
@@ -660,11 +725,11 @@ async fn write_via_sudo_fallback(
             })?;
     }
 
-    let install_cmd = format!(
-        "sudo -S install -m {mode:o} {} {}",
+    let install_cmd = under_posix_sh(&format!(
+        "sudo -S install -m {mode:o} -- {} {}",
         shell_single_quote(&temp_name),
         shell_single_quote(path)
-    );
+    ));
     let install_result = execute_privileged(approval, session, &install_cmd, password).await;
 
     // Temp-Datei aufräumen, unabhängig vom Ergebnis des `install`-Aufrufs.
@@ -731,13 +796,13 @@ pub(crate) async fn execute_write_remote_file(
     };
 
     if let Err(err) = ensure_sftp_open(session).await {
-        let code = err.code();
-        return emit_action_error(
+        return emit_sftp_error(
             session,
             emitter,
-            session_id,
-            format!("SFTP konnte nicht geöffnet werden: {err}"),
-            Some(code),
+            (session_id, action_id),
+            SFTP_OPEN_FAILED,
+            &path,
+            &err,
             persist,
         )
         .await;
@@ -757,7 +822,15 @@ pub(crate) async fn execute_write_remote_file(
     let (existed, old_mode, stat_size) = match stat_result {
         Ok(found) => found,
         Err(err) => {
-            return emit_sftp_channel_error(session, emitter, session_id, &path, err, persist).await
+            return emit_sftp_channel_error(
+                session,
+                emitter,
+                (session_id, action_id),
+                &path,
+                err,
+                persist,
+            )
+            .await
         }
     };
 
@@ -829,14 +902,18 @@ pub(crate) async fn execute_write_remote_file(
                     session
                         .emit_file_write_failed(ledger_source, action_id, &path, code)
                         .await;
-                    return emit_action_error(
+                    return emit_sftp_error(
                         session,
                         emitter,
-                        session_id,
-                        format!(
-                            "Schreiben von '{path}' fehlgeschlagen (auch mit Sudo-Rechten): {err}"
+                        (session_id, action_id),
+                        (
+                            &format!(
+                                "Schreiben von '{path}' fehlgeschlagen (auch mit Sudo-Rechten)"
+                            ),
+                            "Schreiben fehlgeschlagen (auch mit Sudo-Rechten)",
                         ),
-                        Some(code),
+                        &path,
+                        &err,
                         persist,
                     )
                     .await;
@@ -848,12 +925,16 @@ pub(crate) async fn execute_write_remote_file(
             session
                 .emit_file_write_failed(ledger_source, action_id, &path, code)
                 .await;
-            return emit_action_error(
+            return emit_sftp_error(
                 session,
                 emitter,
-                session_id,
-                format!("Schreiben von '{path}' fehlgeschlagen: {err}"),
-                Some(code),
+                (session_id, action_id),
+                (
+                    &format!("Schreiben von '{path}' fehlgeschlagen"),
+                    "Schreiben fehlgeschlagen",
+                ),
+                &path,
+                &err,
                 persist,
             )
             .await;
