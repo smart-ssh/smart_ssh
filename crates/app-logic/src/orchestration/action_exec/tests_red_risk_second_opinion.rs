@@ -675,6 +675,11 @@ async fn test_escalation_reports_pending_then_ended_once() {
         test_fresh_rejection_flag(),
     );
     let responder = async {
+        while escalated_event(&emitter.events.lock().unwrap().clone()).is_none() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(recorder.pending().len(), 1, "reported while it waits");
+        assert!(recorder.ended().is_empty(), "nothing ended while it waits");
         resolve_first_escalated_action(&emitter, &confirmations, ActionUserDecision::Deny).await;
     };
     tokio::time::timeout(std::time::Duration::from_secs(5), async {

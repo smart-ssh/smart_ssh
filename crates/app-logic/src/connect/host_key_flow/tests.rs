@@ -319,6 +319,11 @@ impl Fixture {
         while !self.confirmations.contains(&self.session_id) {
             tokio::task::yield_now().await;
         }
+        assert_eq!(self.recorder.pending().len(), 1, "reported while it waits");
+        assert!(
+            self.recorder.ended().is_empty(),
+            "nothing ended while the prompt waits"
+        );
         self.confirmations
             .resolve(&self.session_id, decision)
             .expect("the prompt is open");

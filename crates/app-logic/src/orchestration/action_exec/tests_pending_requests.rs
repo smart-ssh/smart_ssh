@@ -90,17 +90,25 @@ impl Fixture {
     }
 
     fn spawn(&self, command: &str, origin: ActionOrigin) -> tokio::task::JoinHandle<bool> {
+        self.spawn_action(
+            AiAction::SuggestCommand {
+                command: command.to_string(),
+            },
+            origin,
+        )
+    }
+
+    fn spawn_action(&self, action: AiAction, origin: ActionOrigin) -> tokio::task::JoinHandle<bool> {
         let session = self.session.clone();
         let profile_store = self.profile_store.clone();
         let confirmations = self.confirmations.clone();
         let emitter = self.emitter.clone();
         let session_id = self.session_id;
-        let command = command.to_string();
         tokio::spawn(async move {
             handle_action_proposed(
                 &session,
                 session_id,
-                AiAction::SuggestCommand { command },
+                action,
                 emitter.as_ref(),
                 &NoApprovalObserver,
                 profile_store.as_ref(),
@@ -126,6 +134,15 @@ impl Fixture {
         })
         .await
         .expect("the confirmation never started waiting")
+    }
+
+    /// While the request waits: reported, and nothing has ended yet.
+    fn assert_waiting(&self) {
+        assert_eq!(self.recorder.pending().len(), 1, "one request_pending");
+        assert!(
+            self.recorder.ended().is_empty(),
+            "nothing may end while the request waits"
+        );
     }
 
     /// Asserts exactly one pending report followed by exactly one end.
@@ -174,6 +191,7 @@ async fn test_denied_confirmation_reports_ended_once() {
     let fx = Fixture::new();
     let task = fx.spawn("uptime", ActionOrigin::Internal);
     let id = fx.waiting_action().await;
+    fx.assert_waiting();
     fx.confirmations
         .resolve(&id, ActionUserDecision::Deny)
         .expect("open");
@@ -186,6 +204,7 @@ async fn test_reconnect_denial_reports_ended_once() {
     let fx = Fixture::new();
     let task = fx.spawn("uptime", ActionOrigin::Internal);
     let id = fx.waiting_action().await;
+    fx.assert_waiting();
     fx.confirmations
         .resolve(&id, ActionUserDecision::DenyReconnect)
         .expect("open");
@@ -198,6 +217,7 @@ async fn test_tab_close_reports_ended_once() {
     let fx = Fixture::new();
     let task = fx.spawn("uptime", ActionOrigin::Internal);
     fx.waiting_action().await;
+    fx.assert_waiting();
     crate::session::reject_pending_confirmation_on_close(
         fx.session_id,
         Some(&fx.session),
@@ -213,6 +233,7 @@ async fn test_dropped_future_reports_ended_once() {
     let fx = Fixture::new();
     let task = fx.spawn("uptime", ActionOrigin::Internal);
     fx.waiting_action().await;
+    fx.assert_waiting();
     task.abort();
     let _ = task.await;
     fx.assert_reported_once();
@@ -223,6 +244,7 @@ async fn test_timeout_reports_ended_once() {
     let fx = Fixture::new();
     let task = fx.spawn("uptime", ActionOrigin::Internal);
     fx.waiting_action().await;
+    fx.assert_waiting();
     tokio::time::advance(super::PENDING_ACTION_CONFIRM_TIMEOUT + Duration::from_secs(1)).await;
     fx.finish(task).await;
     fx.assert_reported_once();
@@ -238,6 +260,7 @@ async fn test_mcp_confirmation_names_the_client_as_source() {
         },
     );
     let id = fx.waiting_action().await;
+    fx.assert_waiting();
     fx.confirmations
         .resolve(&id, ActionUserDecision::Deny)
         .expect("open");
@@ -321,6 +344,7 @@ async fn test_question_ends_with_the_next_user_message() {
 async fn test_question_ends_when_the_tab_closes() {
     let fx = Fixture::new();
     ask_question(&fx, "Which service should restart?").await;
+    fx.assert_waiting();
     crate::session::reject_pending_confirmation_on_close(
         fx.session_id,
         Some(&fx.session),
@@ -346,4 +370,55 @@ async fn test_a_second_question_ends_the_first_and_each_ends_once() {
     let mut expected: Vec<_> = pending.iter().map(|p| p.id).collect();
     expected.sort();
     assert_eq!(ended, expected);
+}
+
+#[tokio::test]
+async fn test_new_chat_ends_an_open_question() {
+    let fx = Fixture::new();
+    ask_question(&fx, "Which service should restart?").await;
+    fx.assert_waiting();
+    crate::orchestration::start_new_chat(&fx.session, fx.session_id, fx.emitter.as_ref(), None)
+        .await
+        .expect("a new chat starts");
+    let pending = fx.recorder.pending();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(fx.recorder.ended(), vec![pending[0].id]);
+}
+
+/// The request carries kind, server, source and tab only (AC6): content that
+/// goes through the real hooks — command, file path, file content, question
+/// text — cannot reach a notification, whatever the platform side does.
+#[tokio::test]
+async fn test_content_never_reaches_the_pending_request() {
+    const MARKER: &str = "MARKER-7f3a";
+    let actions = [
+        AiAction::SuggestCommand {
+            command: format!("echo {MARKER}"),
+        },
+        AiAction::WriteRemoteFile {
+            path: format!("/etc/{MARKER}.conf"),
+            content: MARKER.to_string(),
+        },
+        AiAction::ReadRemoteFile {
+            path: format!("/etc/{MARKER}.conf"),
+        },
+    ];
+    for action in actions {
+        let fx = Fixture::new();
+        let task = fx.spawn_action(action, ActionOrigin::Internal);
+        fx.waiting_action().await;
+        let requests = fx.recorder.pending();
+        assert_eq!(requests.len(), 1, "{requests:?}");
+        assert!(
+            !format!("{:?}", requests[0]).contains(MARKER),
+            "content in {:?}",
+            requests[0]
+        );
+        task.abort();
+    }
+    let fx = Fixture::new();
+    ask_question(&fx, &format!("Restart {MARKER}?")).await;
+    let requests = fx.recorder.pending();
+    assert_eq!(requests.len(), 1);
+    assert!(!format!("{:?}", requests[0]).contains(MARKER));
 }
