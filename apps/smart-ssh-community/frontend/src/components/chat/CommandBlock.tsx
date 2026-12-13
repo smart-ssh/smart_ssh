@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { loadCommandLayout } from "../../lib/commandLayoutCache";
 import type { DisplayLineDto } from "../../api/types";
@@ -40,7 +40,10 @@ export function CommandBlock({ command, struck }: { command: string; struck: boo
   // Only a block that is currently shown as lines takes over the copy; every
   // other block (no layout, original view) is left to the browser's own copy.
   const copyLines = showLines ? lines : null;
-  useEffect(() => {
+  // A layout effect, so the copy handling exists in the same commit as the
+  // lines it serves: a passive effect leaves a gap in which the lines are
+  // visible but a copy still falls back to the browser's formatted text.
+  useLayoutEffect(() => {
     if (!copyLines || !blockRef.current) return;
     return registerFormattedBlock(blockRef.current, { command, lines: copyLines });
   }, [command, copyLines]);
