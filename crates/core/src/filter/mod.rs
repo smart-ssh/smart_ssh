@@ -33,6 +33,9 @@ mod adversarial_tests;
 mod property_tests;
 
 #[cfg(test)]
+mod shell_syntax_equivalence;
+
+#[cfg(test)]
 mod tests_ambiguous_overlong;
 
 pub use combined::CombinedPolicySource;
