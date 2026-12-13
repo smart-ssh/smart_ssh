@@ -9,6 +9,62 @@ Features that are only available in a paid edition are marked with
 
 ## [Unreleased]
 
+## [0.8.1] — 2026-12-13
+
+### Highlights
+- Commands are now checked more strictly: carriage returns, variable expansions, parentheses and unusual shells ask for confirmation.
+- Links in AI answers open in your browser only after a dialog shows the full address.
+- The local MCP server is hardened: it renews its access token after a failed start, limits connections and closes stalled ones.
+- A stored sudo password is used only by a single simple sudo command and works again on fish and other login shells.
+- Recursive file browser actions stop when a folder is replaced by a link, and a host key of a different type triggers the red warning.
+
+### Changed
+- The edit field of a proposed command now explains that hidden characters shown as escapes are sent as typed text once you edit the command.
+
+### Fixed
+- A stored sudo password is used again for simple `sudo` commands on fish. On fish and other non-POSIX login shells the cached sudo credentials stay until sudo's own timeout.
+- The local MCP server now closes connections that never finish their request, limits open connections, and always stops promptly when switched off.
+- The "folder changed while the action ran" message is shown in your language.
+
+### Security
+- An unencrypted database found where the encrypted one is expected is now converted only after you confirm it in a start-up dialog; quitting changes nothing.
+- An MCP token in `settings.json` is no longer taken over outside that one-time upgrade step.
+- Malformed or very deeply nested JSON from AI providers or other external sources can no longer crash the app.
+- The MCP server no longer starts with an access token that may have been captured after a failed start, not even after restarting the app or losing the settings file; on Windows it also binds its port exclusively.
+- Existing installations renew their MCP access token once on the first start after the update, so MCP clients need the new token once.
+- If the MCP server cannot start because another program holds its port, the token is renewed at once and again
+  before the next successful start, it is shown only while the server runs, and the server does not start without a
+  renewed token. The settings (and, at app start, the activity center) warn that this program could capture the token.
+  This is a partial fix; an endpoint protected by the operating system is planned for a later version.
+- Regenerating the MCP token, deleting a past conversation and closing a tab with a pending
+  confirmation now wait for your answer in the confirmation dialog; Cancel stops the action.
+- A command that contains a carriage return now always requires confirmation,
+  and the confirmation card shows control and invisible characters visibly
+  (for example as `\r`) instead of as a line break.
+- Commands with parameter expansions other than `$name`/`${name}` (e.g. `${VAR:-default}`), with `$[...]`,
+  or with builtins that evaluate variable values as numbers (`let`, `declare -i`, ...) now ask for confirmation.
+- Commands that hide an evaluating option of `printf`, `wait`, `compgen`, `complete` or `mapfile` behind an unquoted `$?`/`$!`/`$#`, a redirection or a `--` that is an option's value now ask for confirmation.
+- Commands on a server whose shell is not sh, bash, dash, ksh, ash (also BusyBox), mksh or posh (for example
+  zsh, fish or Windows `cmd.exe`, also the local server on Windows), or whose
+  shell could not be determined when connecting, now always require
+  confirmation, even if an allow rule matches.
+- A command with an unquoted parenthesis inside or as an argument now
+  requires confirmation.
+- A known server that presents a host key of a different type now gets the
+  red "host key changed" warning, which lists the keys trusted so far.
+- Connections to a known server prefer the host key type already trusted for it.
+- A web link in an AI answer or generated document opens in your browser after a dialog shows its full address;
+  other link types are shown as plain text. The app window always stays on the app.
+- Recursive delete, permission and owner changes in the file browser stop when a folder in the tree is replaced by a link; with elevated rights they run as one server command where the tools are safe.
+- Error messages from the server (for example a failed file read) now reach the AI marked as untrusted
+  server content, and later actions are checked as carefully as after any other server output.
+- The stored sudo password is handed only to sudo's own password prompt of a single, simple `sudo` command,
+  never to the command it starts or to other parts of a command line.
+- Writing a file with the stored sudo password now works the same with every
+  common login shell on the server (sh, bash, zsh, csh/tcsh, fish): file paths reach
+  `cp` and `install` unchanged. A path with control characters is refused.
+  The start folder of the terminal is quoted the same way.
+
 ## [0.8.0] — 2026-12-05
 
 ### Highlights
