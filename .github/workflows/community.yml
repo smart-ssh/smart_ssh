@@ -27,7 +27,7 @@ name: Community
 # base (e.g. `release/**`). A platform-specific failure may therefore first
 # show up in the push run on `develop` or in the nightly run. A pull request
 # against `develop` that changes only documentation (`*.md`, `docs/**`, issue
-# templates) skips all jobs but the scope job. Decision logic: `scripts/ci-scope.mjs`.
+# templates) skips all jobs but the scope job and `CI result`. Decision logic: `scripts/ci-scope.mjs`.
 on:
   push:
     branches: [main, develop, "release/**", "hotfix/**"]
