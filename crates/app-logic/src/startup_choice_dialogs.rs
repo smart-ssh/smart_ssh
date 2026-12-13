@@ -8,8 +8,9 @@
 //! Anforderung, nicht Kosmetik, und gehören in denselben testbaren,
 //! Tauri-freien Bereich wie der Text.
 //!
-//! DE und EN wie überall in den Startdialogen (A20); die englischen
-//! Fassungen sind **Übersetzungen**, keine Neufassungen.
+//! Alle Sprachen der Oberfläche wie überall in den Startdialogen (A20); die
+//! Fassungen sind **Übersetzungen** der deutschen, keine Neufassungen. Die
+//! Texte stehen in `startup_texts/<code>.json`.
 
 use std::path::Path;
 
@@ -19,6 +20,7 @@ use crate::startup_error_messages::{
     cannot_start_title, keychain_unavailable_text, sanitize_path_for_display,
     sanitize_text_for_display, DialogText, Language,
 };
+use crate::startup_texts::{plain, render};
 
 /// Ein Startdialog mit Wahl. Anders als [`DialogText`] (nur melden, dann
 /// beenden) trägt er die Beschriftungen seiner Knöpfe.
@@ -35,16 +37,39 @@ pub struct ChoiceDialogText {
 }
 
 fn quit_label(language: Language) -> String {
-    match language {
-        Language::De => "Beenden".to_string(),
-        Language::En => "Quit".to_string(),
-    }
+    plain(language, "label.quit")
 }
 
 fn cancel_label(language: Language) -> String {
-    match language {
-        Language::De => "Abbrechen".to_string(),
-        Language::En => "Cancel".to_string(),
+    plain(language, "label.cancel")
+}
+
+/// A choice dialog whose title, message and confirm button are the catalogue
+/// entries `<prefix>.title` / `.message` / `.confirm`, with a "Quit" button.
+fn quit_dialog(
+    language: Language,
+    title: String,
+    message: String,
+    confirm_key: &str,
+) -> ChoiceDialogText {
+    ChoiceDialogText {
+        title,
+        message,
+        confirm: plain(language, confirm_key),
+        cancel: quit_label(language),
+        extra: None,
+    }
+}
+
+/// A choice dialog with a "Cancel" button (the second confirmations and the
+/// master-password set-up).
+fn cancel_dialog(language: Language, prefix: &str, message: String) -> ChoiceDialogText {
+    ChoiceDialogText {
+        title: plain(language, &format!("{prefix}.title")),
+        message,
+        confirm: plain(language, &format!("{prefix}.confirm")),
+        cancel: cancel_label(language),
+        extra: None,
     }
 }
 
@@ -71,41 +96,17 @@ pub fn d1_keychain_unreachable_text(
     language: Language,
 ) -> ChoiceDialogText {
     let cause = keychain_unavailable_text(reason, target_os, language);
-    let (untouched, retry, setup) = match language {
-        Language::De => (
-            "An deinen Daten wurde nichts verändert. Smart SSH hat die Datenbank nicht geöffnet.",
-            "Erneut versuchen",
-            "Master-Passwort einrichten",
-        ),
-        Language::En => (
-            "Nothing about your data has been changed. Smart SSH has not opened the database.",
-            "Try again",
-            "Set up a master password",
-        ),
-    };
-    let history_warning = match (offers_password_setup && plaintext_database, language) {
-        (true, Language::De) => Some(
-            "Richtest du jetzt ein Master-Passwort ein, entsteht dabei ein neuer Schlüssel: \
-             Server, Regeln und Einstellungen bleiben, der bisherige Chatverlauf wird \
-             unlesbar.",
-        ),
-        (true, Language::En) => Some(
-            "Setting up a master password now creates a new key: servers, rules and settings \
-             are kept, but the existing chat history becomes unreadable.",
-        ),
-        (false, _) => None,
-    };
-    let mut message = format!("{}\n\n{untouched}", cause.message);
-    if let Some(warning) = history_warning {
+    let mut message = format!("{}\n\n{}", cause.message, plain(language, "d1.untouched"));
+    if offers_password_setup && plaintext_database {
         message.push_str("\n\n");
-        message.push_str(warning);
+        message.push_str(&plain(language, "d1.history_warning"));
     }
     ChoiceDialogText {
         title: cause.title,
         message,
-        confirm: retry.to_string(),
+        confirm: plain(language, "d1.retry"),
         cancel: quit_label(language),
-        extra: offers_password_setup.then(|| setup.to_string()),
+        extra: offers_password_setup.then(|| plain(language, "d1.setup")),
     }
 }
 
@@ -118,37 +119,12 @@ pub fn d1_keychain_unreachable_text(
 /// einen Weg stecken, der nicht hilft.
 pub fn d2_not_readable_text(db_path: &Path, language: Language) -> ChoiceDialogText {
     let db_path = sanitize_path_for_display(db_path);
-    let (message, confirm) = match language {
-        Language::De => (
-            format!(
-                "Die Datenbank von Smart SSH lässt sich mit dem vorhandenen Schlüssel nicht \
-                 lesen. Entweder ist die Datei beschädigt, oder sie gehört zu einem anderen \
-                 Schlüssel.\n\n\
-                 Du kannst neu anfangen: Die bisherige Datei wird dabei umbenannt und bleibt \
-                 liegen — gelöscht wird nichts. Smart SSH startet dann mit einer leeren \
-                 Datenbank.\n\n\
-                 Datenpfad: {db_path}"
-            ),
-            "Neu anfangen",
-        ),
-        Language::En => (
-            format!(
-                "Smart SSH's database cannot be read with the available key. The file is \
-                 either damaged or belongs to a different key.\n\n\
-                 You can start over: the existing file is renamed and kept — nothing is \
-                 deleted. Smart SSH then starts with an empty database.\n\n\
-                 Data path: {db_path}"
-            ),
-            "Start over",
-        ),
-    };
-    ChoiceDialogText {
-        title: cannot_start_title(language).to_string(),
-        message,
-        confirm: confirm.to_string(),
-        cancel: quit_label(language),
-        extra: None,
-    }
+    quit_dialog(
+        language,
+        cannot_start_title(language),
+        render(language, "d2.message", &[("db_path", &db_path)]),
+        "d2.confirm",
+    )
 }
 
 /// Spec 0101, D3: „Schlüssel unbrauchbar“. Der vorhandene Eintrag wird
@@ -157,40 +133,12 @@ pub fn d2_not_readable_text(db_path: &Path, language: Language) -> ChoiceDialogT
 /// entschieden".
 pub fn d3_unusable_key_text(db_path: &Path, language: Language) -> ChoiceDialogText {
     let db_path = sanitize_path_for_display(db_path);
-    let (title, message, confirm) = match language {
-        Language::De => (
-            "Schlüssel unbrauchbar",
-            format!(
-                "Der im Schlüsselbund hinterlegte Schlüssel von Smart SSH ist kein gültiger \
-                 Schlüssel. Ohne ihn lässt sich die Datenbank nicht öffnen.\n\n\
-                 Bis du hier wählst, wird nichts verändert — weder der Eintrag im \
-                 Schlüsselbund noch die Datenbank. Mit „Neu anfangen“ wird ein neuer \
-                 Schlüssel erzeugt, die bisherige Datei umbenannt (nicht gelöscht), und \
-                 Smart SSH startet leer.\n\n\
-                 Datenpfad: {db_path}"
-            ),
-            "Neu anfangen",
-        ),
-        Language::En => (
-            "Unusable key",
-            format!(
-                "The key stored for Smart SSH in the keychain is not a valid key. Without it \
-                 the database cannot be opened.\n\n\
-                 Nothing is changed until you choose here — neither the keychain entry nor \
-                 the database. Start over creates a new key, renames the existing file (it \
-                 is not deleted), and starts Smart SSH empty.\n\n\
-                 Data path: {db_path}"
-            ),
-            "Start over",
-        ),
-    };
-    ChoiceDialogText {
-        title: title.to_string(),
-        message,
-        confirm: confirm.to_string(),
-        cancel: quit_label(language),
-        extra: None,
-    }
+    quit_dialog(
+        language,
+        plain(language, "d3.title"),
+        render(language, "d3.message", &[("db_path", &db_path)]),
+        "d3.confirm",
+    )
 }
 
 /// Spec 0101, D4: wie D3, aber die Klartext-Datei bleibt lesbar — es geht
@@ -198,42 +146,12 @@ pub fn d3_unusable_key_text(db_path: &Path, language: Language) -> ChoiceDialogT
 /// benennt genau das, statt pauschal vor Datenverlust zu warnen.
 pub fn d4_new_key_for_plaintext_text(db_path: &Path, language: Language) -> ChoiceDialogText {
     let db_path = sanitize_path_for_display(db_path);
-    let (title, message, confirm) = match language {
-        Language::De => (
-            "Schlüssel unbrauchbar",
-            format!(
-                "Der im Schlüsselbund hinterlegte Schlüssel von Smart SSH ist kein gültiger \
-                 Schlüssel. Deine Datenbank ist noch unverschlüsselt und damit lesbar.\n\n\
-                 Mit einem neuen Schlüssel bleiben Server, Gruppen, Regeln und Einstellungen \
-                 vollständig erhalten. Verloren geht allein der bisherige Chatverlauf \
-                 (einschließlich Eingabe-Historie) — er war mit dem \
-                 unbrauchbaren Schlüssel verschlüsselt.\n\n\
-                 Bis du hier wählst, wird nichts verändert.\n\n\
-                 Datenpfad: {db_path}"
-            ),
-            "Neuen Schlüssel erzeugen",
-        ),
-        Language::En => (
-            "Unusable key",
-            format!(
-                "The key stored for Smart SSH in the keychain is not a valid key. Your \
-                 database is still unencrypted and therefore readable.\n\n\
-                 With a new key, servers, groups, rules and settings are kept in full. The \
-                 only thing lost is the existing chat history (including the \
-                 input history) — it was encrypted with the unusable key.\n\n\
-                 Nothing is changed until you choose here.\n\n\
-                 Data path: {db_path}"
-            ),
-            "Create a new key",
-        ),
-    };
-    ChoiceDialogText {
-        title: title.to_string(),
-        message,
-        confirm: confirm.to_string(),
-        cancel: quit_label(language),
-        extra: None,
-    }
+    quit_dialog(
+        language,
+        plain(language, "d4.title"),
+        render(language, "d4.message", &[("db_path", &db_path)]),
+        "d4.confirm",
+    )
 }
 
 /// Spec 0101, A5: die **zweite** Bestätigung für „Neu anfangen“ — mit dem
@@ -245,79 +163,20 @@ pub fn start_over_confirmation_text(
     // `None`: Es gibt keine Datenbankdatei (Feld *fehlt* × *ungültig* der
     // Tabelle A3). Dann darf der Text auch keine nennen — vorher stand dort
     // ein Dateiname, den es nicht gab (spec-reviewer Runde 1).
-    let renamed_to = renamed_to.map(sanitize_text_for_display);
-    let (title, message, confirm) = match (language, renamed_to.as_deref()) {
-        (Language::De, Some(renamed_to)) => (
-            "Wirklich neu anfangen?",
-            format!(
-                "Smart SSH startet danach mit einer leeren Datenbank. Server, Gruppen, \
-                 Regeln, Chatverlauf und Einstellungen sind dann nicht mehr sichtbar.\n\n\
-                 Gelöscht wird nichts: Die bisherige Datei bleibt als \"{renamed_to}\" im \
-                 Datenverzeichnis liegen."
-            ),
-            "Ja, neu anfangen",
+    let message = match renamed_to.map(sanitize_text_for_display) {
+        Some(renamed_to) => render(
+            language,
+            "start_over.message_renamed",
+            &[("renamed_to", &renamed_to)],
         ),
-        (Language::De, None) => (
-            "Wirklich neu anfangen?",
-            "Es gibt noch keine Datenbank — Smart SSH legt eine neue an und erzeugt dafür \
-             einen neuen Schlüssel. Der bisher hinterlegte, unbrauchbare Schlüssel wird \
-             dabei ersetzt; ein mit ihm verschlüsselter Chatverlauf wäre damit endgültig \
-             unlesbar."
-                .to_string(),
-            "Ja, neu anfangen",
-        ),
-        (Language::En, Some(renamed_to)) => (
-            "Really start over?",
-            format!(
-                "Smart SSH will then start with an empty database. Servers, groups, rules, \
-                 chat history and settings will no longer be visible.\n\n\
-                 Nothing is deleted: the existing file is kept as \"{renamed_to}\" in the \
-                 data directory."
-            ),
-            "Yes, start over",
-        ),
-        (Language::En, None) => (
-            "Really start over?",
-            "There is no database yet — Smart SSH will create one and generate a new key \
-             for it. The unusable key stored so far is replaced in the process; a chat \
-             history encrypted with it would be permanently unreadable."
-                .to_string(),
-            "Yes, start over",
-        ),
+        None => plain(language, "start_over.message_new"),
     };
-    ChoiceDialogText {
-        title: title.to_string(),
-        message,
-        confirm: confirm.to_string(),
-        cancel: cancel_label(language),
-        extra: None,
-    }
+    cancel_dialog(language, "start_over", message)
 }
 
 /// Spec 0101, D4 („Zweite Bestätigung wie A5“).
 pub fn new_key_confirmation_text(language: Language) -> ChoiceDialogText {
-    let (title, message, confirm) = match language {
-        Language::De => (
-            "Wirklich einen neuen Schlüssel erzeugen?",
-            "Der bisherige Chatverlauf und die Eingabe-Historie \
-             werden damit unlesbar. Server, Gruppen, Regeln und Einstellungen bleiben \
-             erhalten.",
-            "Ja, neuen Schlüssel erzeugen",
-        ),
-        Language::En => (
-            "Really create a new key?",
-            "The existing chat history and input history will become \
-             unreadable. Servers, groups, rules and settings are kept.",
-            "Yes, create a new key",
-        ),
-    };
-    ChoiceDialogText {
-        title: title.to_string(),
-        message: message.to_string(),
-        confirm: confirm.to_string(),
-        cancel: cancel_label(language),
-        extra: None,
-    }
+    cancel_dialog(language, "new_key", plain(language, "new_key.message"))
 }
 
 /// Spec 0101, A13/E10: die Warnung über der Eingabemaske für ein neues
@@ -330,57 +189,24 @@ pub fn new_key_confirmation_text(language: Language) -> ChoiceDialogText {
 /// Oberfläche — die Maske erscheint auch vor dem ersten Fenster-Zustand,
 /// in dem die Oberfläche ihre Sprache schon gewählt hätte.
 pub fn master_password_setup_text(language: Language) -> ChoiceDialogText {
-    let (title, message, confirm) = match language {
-        Language::De => (
-            "Master-Passwort einrichten",
-            "Dieses Passwort verschlüsselt den Schlüssel zu deiner Datenbank. Es gibt \
-             **keine Wiederherstellung**: Ist das Passwort vergessen, sind alle Server, \
-             Zugangsdaten, Regeln und Verläufe endgültig verloren. Wähle ein Passwort mit \
-             mindestens 12 Zeichen und verwahre es dort, wo du auch einen Hausschlüssel \
-             verwahrst.",
-            "Master-Passwort einrichten",
-        ),
-        Language::En => (
-            "Set up a master password",
-            "This password encrypts the key to your database. There is **no recovery**: if \
-             you forget it, every server, credential, rule and history is lost for good. \
-             Choose a password of at least 12 characters and keep it where you would keep a \
-             house key.",
-            "Set up master password",
-        ),
-    };
-    ChoiceDialogText {
-        title: title.to_string(),
-        message: message.to_string(),
-        confirm: confirm.to_string(),
-        cancel: cancel_label(language),
-        extra: None,
-    }
+    cancel_dialog(
+        language,
+        "master_password",
+        plain(language, "master_password.message"),
+    )
 }
 
 /// Spec 0101, A5: „nennt im Dialog den neuen Dateinamen“ — nach dem
 /// Umbenennen, damit der Nutzer die Datei wiederfindet.
 pub fn started_over_notice_text(renamed_to: &str, language: Language) -> DialogText {
     let renamed_to = sanitize_text_for_display(renamed_to);
-    let (title, message) = match language {
-        Language::De => (
-            "Smart SSH startet neu",
-            format!(
-                "Die bisherige Datenbank liegt jetzt als \"{renamed_to}\" im \
-                 Datenverzeichnis. Sie wurde nicht gelöscht."
-            ),
-        ),
-        Language::En => (
-            "Smart SSH is starting fresh",
-            format!(
-                "The previous database is now stored as \"{renamed_to}\" in the data \
-                 directory. It has not been deleted."
-            ),
-        ),
-    };
     DialogText {
-        title: title.to_string(),
-        message,
+        title: plain(language, "started_over.title"),
+        message: render(
+            language,
+            "started_over.message",
+            &[("renamed_to", &renamed_to)],
+        ),
     }
 }
 
@@ -389,40 +215,17 @@ pub fn started_over_notice_text(renamed_to: &str, language: Language) -> DialogT
 /// aktuellen Schlüssel nicht lesbar waren und entfernt wurden. `removed` ist
 /// immer mindestens 1 — ohne Entferntes gibt es keinen Hinweis.
 pub fn unreadable_history_removed_notice_text(removed: u64, language: Language) -> DialogText {
-    let (title, message) = match language {
-        Language::De => (
-            "Alte Verlaufseinträge entfernt",
-            if removed == 1 {
-                "1 alter Eintrag aus Chat-Verlauf, \
-                 Eingabe-Historie oder Sitzungszusammenfassungen ließ sich mit dem aktuellen Schlüssel nicht lesen und \
-                 wurde entfernt. Alles andere ist erhalten."
-                    .to_string()
-            } else {
-                format!(
-                    "{removed} alte Einträge aus Chat-Verlauf, \
-                     Eingabe-Historie oder Sitzungszusammenfassungen ließen sich mit dem aktuellen Schlüssel nicht lesen \
-                     und wurden entfernt. Alles andere ist erhalten."
-                )
-            },
-        ),
-        Language::En => (
-            "Old history entries removed",
-            if removed == 1 {
-                "1 old entry from the chat history, input history or session \
-                 summaries could not be read with the current key and was removed. Everything else has been \
-                 kept."
-                    .to_string()
-            } else {
-                format!(
-                    "{removed} old entries from the chat history, input \
-                     history or session summaries could not be read with the current key and were removed. \
-                     Everything else has been kept."
-                )
-            },
-        ),
+    let message = if removed == 1 {
+        plain(language, "removed.one")
+    } else {
+        render(
+            language,
+            "removed.many",
+            &[("removed", &removed.to_string())],
+        )
     };
     DialogText {
-        title: title.to_string(),
+        title: plain(language, "removed.title"),
         message,
     }
 }
@@ -477,11 +280,17 @@ mod tests {
                 );
                 // Spec 0036 U4/U5: auch eine entfernte Zusammenfassung zählt
                 // mit — der Hinweis muss sie deshalb auch nennen.
+                // Die Wortwahl prüft der Test nur für die beiden
+                // Ursprungssprachen; die übrigen sind durch die
+                // Katalog-Paritätstests abgedeckt.
                 let summary_word = match language {
-                    Language::De => "Sitzungszusammenfassungen",
-                    Language::En => "session summaries",
+                    Language::De => Some("Sitzungszusammenfassungen"),
+                    Language::En => Some("session summaries"),
+                    _ => None,
                 };
-                assert!(notice.message.contains(summary_word), "{}", notice.message);
+                if let Some(summary_word) = summary_word {
+                    assert!(notice.message.contains(summary_word), "{}", notice.message);
+                }
             }
         }
     }
