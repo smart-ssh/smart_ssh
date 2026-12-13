@@ -278,8 +278,8 @@ irreversible happening on a real server. For changes here:
   (new outgoing connection, listener, MCP), an IPC command with side
   effects, a stored secret, an external process, or a trust boundary
   updates `THREAT-MODEL.md` in the same pull request. This applies to
-  `crates/core/src/filter/`, `crates/core/src/risk/`, `crates/core/src/ai/`,
-  `crates/core/src/profiles/credentials.rs`, `crates/credentials-keyring/`,
+  `crates/core/src/filter/`, `crates/shell-syntax/`, `crates/core/src/risk/`,
+  `crates/core/src/ai/`, `crates/core/src/profiles/credentials.rs`, `crates/credentials-keyring/`,
   `crates/app-logic/src/orchestration/`, `crates/mcp-server/`,
   `crates/ssh-transport/` and `crates/app-shell/src/elevated_sftp.rs`. If it
   does not need to change, the pull request description says
