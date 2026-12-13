@@ -601,7 +601,9 @@ async fn test_queued_message_injected_then_stopped_before_send_is_still_answered
     let _guard = lock_async().await;
     let gate = Arc::new(tokio::sync::Notify::new());
     let contexts = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut session = test_session(ServerId::new());
+    // The profile store below is empty: use the local pseudo-server so a missing
+    // row is not read as a deleted server (issue #1952).
+    let mut session = test_session(app_logic::dto::LOCAL_SERVER_ID);
     session.set_transport_for_tests(app_logic::session::SessionTransport::new(Box::new(
         EchoTransport,
     )));
