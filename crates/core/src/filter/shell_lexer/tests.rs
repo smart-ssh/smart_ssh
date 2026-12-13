@@ -333,3 +333,15 @@ fn bad_substitutions_are_reported() {
         );
     }
 }
+
+/// The segment scanner splits where the shell does: at `\n`, never at a
+/// carriage return, which stays in its word (`a\r\nb` runs `a\r`).
+#[test]
+fn test_carriage_return_does_not_split_a_segment() {
+    assert_eq!(lexed_segments("a\rb").unwrap(), ["a\rb"]);
+    assert_eq!(lexed_segments("a\r\nb").unwrap(), ["a\r", "b"]);
+    assert_eq!(
+        lexed_segments("find /srv -name a\recho -o -print").unwrap(),
+        ["find /srv -name a\recho -o -print"]
+    );
+}

@@ -438,6 +438,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Příkaz — lze upravit",
+    "hiddenCharsHint": "Obsahuje skryté znaky zobrazené jako escape sekvence; při úpravě se odešlou tak, jak jsou napsané.",
     "execute": "Provést",
     "deny": "Zamítnout",
     "scopeThisServer": "Tento server",
@@ -689,6 +690,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Druhý názor AI je zapnutý, ale pro tuto relaci jej nebylo možné nastavit (poskytovatel odebrán nebo přihlašovací údaj nenalezen). Příkazy jím nejsou kontrolovány – opravte nastavení a připojte se znovu.",
     "REDACTION_INCOMPLETE": "Některé tajné hodnoty tohoto serveru se nepodařilo načíst; v tom, co se posílá AI, nemusí být zamaskovány.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Aktuální značky serveru se nepodařilo přečíst – vyžaduje potvrzení",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Shell serveru není shell POSIX (sh, bash, dash, ksh, ash, mksh, posh) nebo ji nebylo možné zjistit a může příkaz číst jinak než filtr – vyžaduje potvrzení",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Riziko vyhodnoceno jako červené, nebo je nelze spolehlivě posoudit (např. příliš dlouhé) – vždy vyžaduje potvrzení",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Aktualizace poznámek vždy vyžadují potvrzení",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Zápisy souborů vždy vyžadují potvrzení",
@@ -731,6 +733,7 @@
     "CHAT_SESSION_NOT_FOUND": "Tento uložený chat už neexistuje. Zvolte Zkusit znovu a připojte se normálně bez jeho obnovení.",
     "SESSION_NOT_FOUND": "Tato relace už není otevřená. Otevřete ji znovu ze seznamu serverů.",
     "SSH_SFTP_ALREADY_EXISTS": "Soubor nebo složka s tímto názvem již existuje",
+    "SSH_SFTP_TREE_CHANGED": "Složka se během akce změnila (složka uvnitř byla nahrazena); akce se tam zastavila. Zkontrolujte složku a pak akci spusťte znovu",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Soubor je větší než jeho hlášená velikost (např. speciální soubor v /proc); záloha byla přerušena a soubor nebyl změněn",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Soubor s klíčem nebyl na tomto zařízení nalezen",
     "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy."
@@ -753,7 +756,12 @@
     "copyConfigFailed": "Konfiguraci se nepodařilo zkopírovat.",
     "tokenReveal": "Zobrazit token",
     "tokenHide": "Skrýt token",
-    "copyConfigNote": "Zkopíruje celou konfiguraci se skutečným tokenem, i když je skrytý."
+    "copyConfigNote": "Zkopíruje celou konfiguraci se skutečným tokenem, i když je skrytý.",
+    "startFailedPortInUse": "MCP server se nepodařilo spustit: jeho port používá jiný program. Ten se může pokusit zachytit token, který posílají vaši MCP klienti. Ukončete ho a pak server vypněte a znovu zapněte.",
+    "startFailed": "MCP server se nepodařilo spustit.",
+    "tokenRenewedAfterFailure": "Token byl obnoven a při spuštění serveru se obnoví znovu, takže zachycená kopie je k ničemu. Do MCP klientů zadejte token až ve chvíli, kdy server běží.",
+    "tokenNotRenewedAfterFailure": "Token se nepodařilo obnovit, proto server zůstane vypnutý. Pro nový pokus ho vypněte a znovu zapněte.",
+    "tokenShownWhileRunning": "Token a konfigurace klienta se zobrazí, jakmile server poběží."
   },
   "firstRunNotice": {
     "title": "Než začnete",
@@ -1040,6 +1048,7 @@
       "quit": "Ukončit",
       "startOver": "Začít znovu",
       "generateNewKey": "Vytvořit nový klíč",
+      "convertAndContinue": "Převést a pokračovat",
       "continueWithoutMigration": "Pokračovat bez jejich převzetí",
       "setUpMasterPassword": "Nastavit hlavní heslo",
       "confirm": "Ano, pokračovat",
@@ -1175,6 +1184,7 @@
     "transferDelete": "Mazání {{name}}",
     "transferChmod": "Změna oprávnění {{name}}",
     "entriesProgress": "{{done}} z {{total}} položek",
+    "onServerRunning": "Probíhá na serveru…",
     "entriesChanged": "Změněné položky: {{count}}",
     "transferRemaining": "zbývá {{time}}",
     "loading": "Načítání…",
@@ -1418,6 +1428,9 @@
     "injectionSuspected": "Varování: tento výstup vypadá jako pokus o vložení instrukcí.",
     "injectionSuspectedReason": "Důvod uvedený kontrolující AI: {{reason}}",
     "injectionConfirmReason": "Důvod: {{reason}}",
+    "openLinkTitle": "Otevřít odkaz v prohlížeči?",
+    "openLinkMessage": "Tento odkaz se otevře ve vašem webovém prohlížeči:\n\n{{url}}",
+    "openLinkOpen": "Otevřít",
     "providerText": {
       "showMore": "Zobrazit více",
       "showLess": "Zobrazit méně"
@@ -1724,6 +1737,7 @@
     "summaryFailed_few": "selhalo: {{count}}",
     "summaryFailed_many": "selhalo: {{count}}",
     "summaryFailed_other": "selhalo: {{count}}",
-    "remaining": "zbývá {{time}}"
+    "remaining": "zbývá {{time}}",
+    "mcpServerTitle": "MCP server"
   }
 }
