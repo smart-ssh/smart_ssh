@@ -1,4 +1,4 @@
-//! Issue #1709, Spec 0121: native notification for requests that wait for the
+//! Issue #1709, Spec 0119: native notification for requests that wait for the
 //! user while the app window is not in the foreground.
 //!
 //! The backend reports every pending request through

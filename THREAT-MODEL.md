@@ -645,6 +645,22 @@ request that reuses the id of an open one — from the chat turn or from a side
 call — is ignored, so the open one gets exactly one outcome. A provider can still phrase a question misleadingly;
 what the answer unlocks inside the provider is the provider's responsibility.
 
+### Notifications for waiting requests
+
+When the window is in the background and something waits for the user, the
+app shows an operating-system notification and asks for attention. The text
+carries only the kind of request, the server name and, for MCP, the client
+name — never a command, path, file content, note, question or prompt text, so
+nothing sensitive reaches the notification centre or its history. Names are
+untrusted (the MCP client chooses its own): control characters are dropped and
+the length is capped. A notification has no actions: it cannot approve, deny or
+answer anything, and a click only focuses the window and switches to the
+request's tab. The text is never logged (Spec 0094). A notification that cannot
+be shown changes nothing about the request it observes. The only residual
+exposure is that the existence of a request, its kind and the server name are
+visible on a locked screen; the user can switch notifications off in the
+settings.
+
 ---
 
 ## 6. Known residual risks

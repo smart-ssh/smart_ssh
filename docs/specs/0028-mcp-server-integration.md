@@ -266,12 +266,13 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   aktiven Tab. Solange der Hinweis beim ersten Start (Spec 0031) nicht
   bestätigt ist, scheitert der Verbindungsaufbau wie bei einem manuellen
   Verbindungsversuch.
-- **OS-Benachrichtigung.** Sobald die Sitzung steht, zeigt die App eine
-  native Benachrichtigung „Smart SSH: Bestätigung erforderlich" mit dem
-  Text „<Client> möchte eine Aktion auf '<Server>' ausführen." (ohne
-  Client-Namen „Ein externes Tool (MCP) …"). Kann die Benachrichtigung
-  nicht gezeigt werden (z. B. keine Berechtigung), läuft die Aktion trotzdem
-  normal weiter; der Client bekommt deswegen keinen Fehler.
+- **OS-Benachrichtigung.** Wartet die Aktion auf die Bestätigung und ist
+  das App-Fenster nicht im Vordergrund, meldet die App das nach Spec 0119
+  (Benachrichtigung und Aufmerksamkeitsanforderung, abschaltbar); der Text
+  nennt die Art, den Server und den Client-Namen („über MCP-Client '<Name>'“),
+  nie den Inhalt der Aktion. Kann die Benachrichtigung nicht gezeigt werden
+  (z. B. keine Berechtigung), läuft die Aktion trotzdem normal weiter; der
+  Client bekommt deswegen keinen Fehler.
 - **Client-Name.** Übermittelt der Client beim Verbindungsaufbau einen
   Namen (`clientInfo.name`), nennen Abzeichen, Tab und Benachrichtigung ihn
   (gekürzt nach Spec 0104, §2); sonst steht dort die allgemeine
@@ -445,8 +446,7 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   Wildcard-Adresse mit demselben Port gelingt, umfasst dann aber alle
   Schnittstellen außer `127.0.0.1` und erhält keine Verbindung, die an den
   Endpunkt geht.
-- Ein Klick auf die OS-Benachrichtigung öffnet den MCP-Tab nicht gezielt;
-  welches Fenster in den Vordergrund kommt, bestimmt das Betriebssystem.
-- Während die Verbindung auf eine Host-Key-Entscheidung wartet, gibt es
-  noch keine OS-Benachrichtigung; sichtbar ist dann nur der Host-Key-Dialog
-  in der App.
+- Ein Klick auf die OS-Benachrichtigung zeigt den Tab der Aktion, sofern die
+  Plattform den Klick meldet (Spec 0119, §3).
+- Während die Verbindung auf eine Host-Key-Entscheidung wartet, meldet die
+  App den Host-Key nach Spec 0119 (Art „Host-Key“, ohne Tab).

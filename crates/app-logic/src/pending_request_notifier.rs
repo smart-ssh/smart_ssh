@@ -1,4 +1,4 @@
-//! Pending requests that wait for the user (issue #1709, Spec 0121).
+//! Pending requests that wait for the user (issue #1709, Spec 0119).
 //!
 //! The backend tells a [`PendingRequestNotifier`] when a request starts
 //! waiting for the user and when it ends, on every path. The platform side
