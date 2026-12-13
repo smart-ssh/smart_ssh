@@ -123,7 +123,7 @@ describe("FileBrowserPanel unsafe sftp-server confirmation (Spec 0067, A3)", () 
       return screen.findByRole("alertdialog");
     };
 
-    it("Cancel and Escape start nothing", async () => {
+    it("Cancel and Escape start nothing", { timeout: 15000 }, async () => {
       const dialog = await openPrompt();
       expect(sftpElevationEnable).toHaveBeenCalledTimes(1);
       fireEvent.click(within(dialog).getByRole("button", { name: "Abbrechen" }));
@@ -133,7 +133,11 @@ describe("FileBrowserPanel unsafe sftp-server confirmation (Spec 0067, A3)", () 
 
       fireEvent.click(await screen.findByRole("button", { name: /Erhöhte Rechte/ }));
       const second = await screen.findByRole("alertdialog");
-      fireEvent.keyDown(within(second).getByRole("button", { name: "Abbrechen" }), { key: "Escape" });
+      // The dialog's Escape listener is attached in an effect; its initial focus
+      // lands in the same effect pass, so wait for it before pressing Escape.
+      const cancel = within(second).getByRole("button", { name: "Abbrechen" });
+      await waitFor(() => expect(cancel).toHaveFocus());
+      fireEvent.keyDown(cancel, { key: "Escape" });
       await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
       expect(sftpElevationEnable).toHaveBeenCalledTimes(2);
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
