@@ -853,3 +853,33 @@ jobs:
           path: app-logcat.txt
           if-no-files-found: warn
           retention-days: 7
+
+  # The single check that branch protection requires. It reports on every run,
+  # also when jobs are skipped on purpose (e.g. a documentation-only pull
+  # request), which a required matrix job cannot do. A new job in this file
+  # must be added to `needs` below.
+  ci-result:
+    name: CI result
+    if: always()
+    needs:
+      - real-app-changes
+      - test
+      - dependency-audit
+      - browser-tests
+      - real-app-tests
+      - android-build
+      - android-launch-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check results of all jobs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"')
+          if [ -n "$failed" ]; then
+            echo "These jobs did not succeed:"
+            echo "$failed"
+            exit 1
+          fi
+          echo "All jobs succeeded or were skipped."
