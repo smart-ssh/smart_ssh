@@ -34,6 +34,10 @@ impl Lexer<'_> {
     pub(super) fn dollar(&mut self, ctx: Ctx, parts: &mut Vec<WordPart>) -> Res<()> {
         let start = self.pos;
         let next = self.peek_at(1);
+        if next == Some(b'\\') && self.peek_at(2) == Some(b'\n') {
+            // The shell removes `\<newline>` first: `$\<newline>(` is `$(`.
+            return Err(LexError::LineContinuation);
+        }
         let read = match next {
             Some(b'(') if self.peek_at(2) == Some(b'(') => self.arithmetic_or_substitution()?,
             Some(b'(') => self.command_substitution()?,
@@ -52,6 +56,7 @@ impl Lexer<'_> {
                 {
                     self.bump();
                 }
+                self.refuse_continuation_before(|b| b.is_ascii_alphanumeric() || b == b'_')?;
                 self.simple_parameter(start, name)
             }
             Some(b)
@@ -94,6 +99,7 @@ impl Lexer<'_> {
     fn command_substitution(&mut self) -> Res<WordPart> {
         let start = self.pos;
         self.bump_n(2);
+        self.refuse_continuation_before(|b| b == b'(')?;
         let tokens = self.nested(|lexer| lexer.list(Closer::Paren))?;
         Ok(part(PartKind::CommandSubstitution(tokens), start, self.pos))
     }
@@ -153,23 +159,33 @@ impl Lexer<'_> {
 
     /// `$((`: arithmetic if the matching `))` follows, otherwise `$(` and a
     /// subshell. The attempt is read again as a command substitution when it
-    /// fails; the budget keeps that bounded (see the module comment).
+    /// fails. The work of failed attempts is charged to a budget of the input
+    /// length; when it is used up the input is refused, never read the other
+    /// way, so the reading of one `$((` does not depend on what came before it.
     fn arithmetic_or_substitution(&mut self) -> Res<WordPart> {
-        if self.rewound <= self.pos {
-            let start = self.pos;
-            let attempt = self.nested(|lexer| {
-                lexer.bump_n(3);
-                let parts = lexer.arithmetic_body(false)?;
-                lexer.bump_n(2);
-                Ok(parts)
-            });
-            match attempt {
-                Ok(parts) => return Ok(part(PartKind::Arithmetic(parts), start, self.pos)),
-                Err(LexError::NestingTooDeep) => return Err(LexError::NestingTooDeep),
-                Err(_) => {
-                    self.rewound += self.pos - start;
-                    self.rewind(start);
+        let start = self.pos;
+        let work_before = self.work;
+        let attempt = self.nested(|lexer| {
+            lexer.bump_n(3);
+            let parts = lexer.arithmetic_body(false)?;
+            lexer.bump_n(2);
+            Ok(parts)
+        });
+        match attempt {
+            Ok(parts) => return Ok(part(PartKind::Arithmetic(parts), start, self.pos)),
+            Err(
+                refusal @ (LexError::NestingTooDeep
+                | LexError::LineContinuation
+                | LexError::AmbiguousConstruct
+                | LexError::AmbiguousHereDocDelimiter
+                | LexError::WorkBudget),
+            ) => return Err(refusal),
+            Err(_) => {
+                self.wasted += self.work - work_before;
+                if self.wasted > self.input.len() {
+                    return Err(LexError::WorkBudget);
                 }
+                self.rewind(start);
             }
         }
         self.command_substitution()
@@ -201,6 +217,12 @@ impl Lexer<'_> {
                     self.bump();
                     push_literal(&mut parts, at, self.pos);
                 }
+                _ if byte == close && !bracket && self.peek_at(1) == Some(b'\\') => {
+                    // `)\<newline>)` is `))` for the shell.
+                    self.bump();
+                    self.refuse_continuation_before(|b| b == b')')?;
+                    return Err(LexError::UnterminatedArithmetic);
+                }
                 _ if byte == close && (bracket || self.peek_at(1) == Some(b')')) => {
                     return Ok(parts);
                 }
@@ -211,16 +233,17 @@ impl Lexer<'_> {
                     push_literal(&mut parts, at, self.pos);
                 }
                 b'\\' => parts.push(self.escape()?),
-                b'\'' => parts.push(self.single_quoted()?),
                 b'"' => parts.push(self.double_quoted(false)?),
                 b'`' => parts.push(self.backticks()?),
                 b'$' => self.dollar(Ctx::Quoted, &mut parts)?,
+                // A single quote does not quote in an arithmetic expression
+                // (bash: `$(( '3' ))` is a syntax error), so it is text here.
                 _ => {
                     self.bump();
                     while self.peek().is_some_and(|b| {
                         !matches!(
                             b,
-                            b'\\' | b'\'' | b'"' | b'`' | b'$' | b'(' | b')' | b'[' | b']'
+                            b'\\' | b'"' | b'`' | b'$' | b'(' | b')' | b'[' | b']'
                         )
                     }) {
                         self.bump();
@@ -406,7 +429,9 @@ impl Lexer<'_> {
                 _ if byte == terminator => return Ok(parts),
                 b'\\' if ctx.quoted() => parts.push(self.quoted_escape()?),
                 b'\\' => parts.push(self.escape()?),
-                b'\'' => parts.push(self.single_quoted()?),
+                // Inside double quotes a single quote is text and the
+                // expansions after it are still read (`"${a:-'$(cmd)'}"`).
+                b'\'' if !ctx.quoted() => parts.push(self.single_quoted()?),
                 b'"' => parts.push(self.nested(|lexer| lexer.double_quoted(false))?),
                 b'`' => parts.push(self.backticks()?),
                 b'$' => self.dollar(ctx, &mut parts)?,
@@ -417,7 +442,8 @@ impl Lexer<'_> {
                     self.bump();
                     while self.peek().is_some_and(|b| {
                         b != terminator
-                            && !matches!(b, b'\\' | b'\'' | b'"' | b'`' | b'$' | b'<' | b'>')
+                            && !matches!(b, b'\\' | b'"' | b'`' | b'$' | b'<' | b'>')
+                            && !(b == b'\'' && !ctx.quoted())
                     }) {
                         self.bump();
                     }

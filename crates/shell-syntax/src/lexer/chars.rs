@@ -20,18 +20,24 @@ pub(super) fn flag_of(c: char) -> Option<FlagKind> {
     }
 }
 
-/// Format characters (Unicode category Cf) and other invisible characters
-/// that change how text reads without showing up in it.
+/// Characters that change how text reads without showing up in it: at least
+/// everything the current filter flags (`is_deceptive_unicode` in
+/// `crates/core/src/filter/parser.rs`) plus the Unicode property
+/// `Default_Ignorable_Code_Point` and the format characters (category Cf) of
+/// the scripts that have them.
 fn is_invisible_format(c: char) -> bool {
     matches!(
         c as u32,
         0x00AD
+            | 0x034F
             | 0x0600..=0x0605
             | 0x061C
             | 0x06DD
             | 0x070F
             | 0x0890..=0x0891
             | 0x08E2
+            | 0x115F..=0x1160
+            | 0x17B4..=0x17B5
             | 0x180B..=0x180F
             | 0x200B..=0x200F
             | 0x202A..=0x202E
@@ -40,14 +46,12 @@ fn is_invisible_format(c: char) -> bool {
             | 0xFE00..=0xFE0F
             | 0xFEFF
             | 0xFFA0
-            | 0xFFF9..=0xFFFB
+            | 0xFFF0..=0xFFFB
             | 0x110BD
             | 0x110CD
             | 0x13430..=0x1343F
             | 0x1BCA0..=0x1BCA3
             | 0x1D173..=0x1D17A
-            | 0xE0001
-            | 0xE0020..=0xE007F
-            | 0xE0100..=0xE01EF
+            | 0xE0000..=0xE0FFF
     )
 }

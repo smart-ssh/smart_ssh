@@ -277,6 +277,21 @@ pub enum LexError {
     InvalidParameter,
     /// More than the supported number of nested substitutions or quotes.
     NestingTooDeep,
+    /// A `\<newline>` inside an operator, a `$`-form or a reserved word. The
+    /// shell removes it before it recognizes the token; the tokenizer reads
+    /// tokens as written, so it refuses the input instead of reading another
+    /// command than the shell runs.
+    LineContinuation,
+    /// A construct whose end the tokenizer cannot find with the shell's rules
+    /// inside a nested list (`((…))`, `[[ … ]]`, extended glob groups,
+    /// `function` and `coproc`), or that bash reads depending on options.
+    AmbiguousConstruct,
+    /// A here-document delimiter whose text the tokenizer cannot compute as
+    /// the shell does (`$'\n'` escapes, expansions inside the word).
+    AmbiguousHereDocDelimiter,
+    /// Reading `$((` as arithmetic failed so often that trying the other
+    /// reading again would exceed the work budget.
+    WorkBudget,
 }
 
 /// A position the evaluation must treat with care (it feeds the Confirm floor).

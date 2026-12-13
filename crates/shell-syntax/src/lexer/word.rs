@@ -1,7 +1,7 @@
 //! Words and their quoted parts.
 
 use super::expansion::Ctx;
-use super::{Lexer, Mode, Res};
+use super::{Lexer, Res};
 use crate::span::Span;
 use crate::token::{LexError, PartKind, Word, WordPart};
 
@@ -43,16 +43,16 @@ pub(super) fn push_literal(parts: &mut Vec<WordPart>, start: usize, end: usize) 
 }
 
 impl Lexer<'_> {
-    /// Reads a word at the cursor. In [`Mode::CasePattern`] nothing differs
-    /// here; `{`/`}` are just not turned into operators by the caller.
-    pub(super) fn word(&mut self, _mode: Mode<'_>) -> Res<Word> {
+    /// Reads a word at the cursor. The grammar position does not change how a
+    /// word is read; the caller decides what `{` and `}` alone mean.
+    pub(super) fn word(&mut self) -> Res<Word> {
         let start = self.pos;
         let mut parts: Vec<WordPart> = Vec::new();
         let mut brace_depth = 0usize;
         while let Some(byte) = self.peek() {
             let at = self.pos;
             match byte {
-                b'<' | b'>' if parts.is_empty() && self.peek_at(1) == Some(b'(') => {
+                b'<' | b'>' if self.peek_at(1) == Some(b'(') => {
                     parts.push(self.process_substitution()?);
                 }
                 _ if ends_word(byte) => break,
@@ -65,6 +65,7 @@ impl Lexer<'_> {
                 b'*' | b'?' | b'[' => {
                     self.bump();
                     parts.push(part(PartKind::Glob, at, self.pos));
+                    self.refuse_extglob()?;
                 }
                 b'{' | b'}' | b',' => {
                     if byte == b'{' {
@@ -88,6 +89,9 @@ impl Lexer<'_> {
                         self.bump();
                     }
                     push_literal(&mut parts, at, self.pos);
+                    if matches!(self.bytes[self.pos - 1], b'+' | b'@' | b'!') {
+                        self.refuse_extglob()?;
+                    }
                 }
             }
         }
@@ -95,6 +99,18 @@ impl Lexer<'_> {
             span: Span::new(start, self.pos),
             parts,
         })
+    }
+
+    /// `?(`, `*(`, `+(`, `@(` and `!(` open an extended glob group when
+    /// `extglob` is set; the group may hold `)`, `|`, quotes and blanks the
+    /// tokenizer would read as operators. Whether it is set is not in the
+    /// text, and without it the same text is a syntax error: refuse it.
+    fn refuse_extglob(&self) -> Res<()> {
+        if self.peek() == Some(b'(') {
+            // DIALECT: only bash (and ksh) have extended globs.
+            return Err(LexError::AmbiguousConstruct);
+        }
+        Ok(())
     }
 
     /// `\x` or a line continuation, outside quotes.

@@ -255,7 +255,7 @@ fn case_pattern_paren_inside_command_substitution() {
 }
 
 #[test]
-fn process_substitution_only_at_word_start() {
+fn process_substitution_inside_a_word_stays_in_the_word() {
     let input = "diff <(a) >(b)";
     let w = words(input);
     assert!(matches!(
@@ -266,8 +266,10 @@ fn process_substitution_only_at_word_start() {
         &w[2].parts[0].kind,
         PartKind::ProcessSubstitution { input: false, .. }
     ));
-    // After other text `<` is a redirection operator.
-    assert_eq!(shape("a<(b)"), ["W:a", "W:<(b)"]);
+    // bash: `echo a<(true)` is one word (`a/dev/fd/63`).
+    assert_eq!(shape("a<(b)"), ["W:a<(b)"]);
+    assert_eq!(shape("2>(b)"), ["W:2>(b)"]);
+    assert_eq!(shape("a >(b)c"), ["W:a", "W:>(b)c"]);
 }
 
 #[test]
@@ -786,3 +788,138 @@ fn work_is_linear_on_adversarial_shapes() {
         );
     }
 }
+
+// ---- review round: fail closed where the shell reads another command -----
+
+#[test]
+fn line_continuation_inside_a_token_is_refused() {
+    for input in [
+        "a &\\\n& b",
+        "a |\\\n| b",
+        "a ;\\\n; b",
+        "a ;;\\\n& b",
+        "echo <\\\n< x",
+        "echo <<\\\n- EOF",
+        "echo $\\\n(id)",
+        "echo $(\\\n(id))",
+        "echo $((1)\\\n)",
+        "echo $a\\\nb",
+        "ca\\\nse x in x) y;; esac",
+    ] {
+        assert_eq!(error_of(input), LexError::LineContinuation, "{input:?}");
+    }
+    // Between tokens a continuation is blank space.
+    assert_eq!(shape("a &&\\\n b"), ["W:a", "O:&&", "W:b"]);
+    assert_eq!(shape("a |\\\n b"), ["W:a", "O:|", "W:b"]);
+}
+
+#[test]
+fn single_quote_does_not_quote_in_arithmetic_and_double_quoted_parameter_arguments() {
+    // bash: `echo "${x:-'$(echo hi)'}"` runs the substitution.
+    let w = &words("echo \"${x:-'$(id)'}\"")[1];
+    let PartKind::DoubleQuoted(inner) = &w.parts[0].kind else { panic!() };
+    let PartKind::Parameter(p) = &inner[0].kind else { panic!() };
+    assert!(p
+        .arg
+        .iter()
+        .any(|a| matches!(a.kind, PartKind::CommandSubstitution(_))));
+    // Unquoted, the single quotes protect the substitution.
+    let w = &words("echo ${x:-'$(id)'}")[1];
+    let PartKind::Parameter(p) = &w.parts[0].kind else { panic!() };
+    assert!(p.arg.iter().all(|a| !matches!(a.kind, PartKind::CommandSubstitution(_))));
+    // bash: `$(( '3' + 1 ))` is a syntax error; a quote there is text, and the
+    // expansion after it is read.
+    let w = &words("echo $(( '$(id)' ))")[1];
+    let PartKind::Arithmetic(parts) = &w.parts[0].kind else { panic!() };
+    assert!(parts
+        .iter()
+        .any(|a| matches!(a.kind, PartKind::CommandSubstitution(_))));
+}
+
+#[test]
+fn here_document_delimiter_forms_the_tokenizer_cannot_compute_are_refused() {
+    for input in [
+        "cat <<$'E\\x4fF'\nx\nEOF\n",
+        "cat <<$(id)\nx\n",
+        "cat <<\"$(id)\"\nx\n",
+        "cat <<`id`\nx\n",
+        "cat <<$((1))\nx\n",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousHereDocDelimiter, "{input:?}");
+    }
+    // A plain `$'…'` is quoted text; `$name` is text, not an expansion.
+    assert!(lex("cat <<$'EOF'\nx\nEOF\n").tokens.iter().all(|t| !matches!(t.kind, TokenKind::Error(_))));
+}
+
+#[test]
+fn here_document_ends_at_delimiter_followed_by_paren_inside_a_substitution() {
+    let input = "echo $(cat <<EOF\nx\nEOF) y";
+    let w = words(input);
+    let PartKind::CommandSubstitution(tokens) = &w[1].parts[0].kind else { panic!() };
+    assert!(tokens
+        .iter()
+        .any(|t| matches!(&t.kind, TokenKind::HereDocBody(b) if b.delimiter_line.slice(input) == Some("EOF"))));
+    assert_eq!(words(input).len(), 3);
+    // At the top level `EOF)` is not the delimiter.
+    assert_eq!(error_of("cat <<EOF\nx\nEOF)\n"), LexError::UnterminatedHereDoc);
+    // Inside backticks the end is ambiguous: refused.
+    assert_eq!(
+        error_of("echo `cat <<EOF\nx\nEOF)`"),
+        LexError::AmbiguousConstruct
+    );
+}
+
+#[test]
+fn commands_the_nested_list_driver_cannot_follow_are_refused() {
+    for input in [
+        "echo $(((a)) )",
+        "echo $( ((a=\")\")) )",
+        "echo $([[ a == b ]] && id)",
+        "echo $(function f { id; }; f)",
+        "echo $(coproc c { id; })",
+        "echo a@(b|c) d",
+        "echo $(echo +(a))",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+}
+
+#[test]
+fn failed_arithmetic_attempts_have_a_work_budget_and_exhausting_it_is_an_error() {
+    // Each level reads the next one as arithmetic, fails at the end and reads
+    // it again as a substitution: without a budget the work doubles per level.
+    let input = "echo ".to_string() + &"$(( ".repeat(50) + "x )" + &" )".repeat(50);
+    let mut lexer = Lexer::new(&input, DialectSet::BASH);
+    let tokens = lexer.top_level();
+    assert!(lexer.work() <= 12 * input.len(), "work {}", lexer.work());
+    assert!(
+        matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Error(LexError::WorkBudget))),
+        "{:?}",
+        tokens.last()
+    );
+}
+
+#[test]
+fn many_here_documents_on_one_line_are_read_in_linear_time() {
+    let n = 2000;
+    let input = "cat ".to_string()
+        + &"<<E ".repeat(n)
+        + "\n"
+        + &"x\nE\n".repeat(n);
+    let mut lexer = Lexer::new(&input, DialectSet::BASH);
+    let tokens = lexer.top_level();
+    assert_eq!(
+        tokens.iter().filter(|t| matches!(t.kind, TokenKind::HereDocBody(_))).count(),
+        n
+    );
+    assert!(lexer.work() <= 4 * input.len(), "work {}", lexer.work());
+}
+
+#[test]
+fn hidden_characters_the_current_filter_flags_are_flagged() {
+    for c in ['\u{034f}', '\u{115f}', '\u{17b4}', '\u{fff0}', '\u{e0fff}', '\u{1160}'] {
+        let input = format!("echo a{c}b");
+        assert!(!lex(&input).flags.is_empty(), "U+{:04X}", c as u32);
+    }
+}
+

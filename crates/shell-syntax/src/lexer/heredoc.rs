@@ -1,6 +1,7 @@
 //! Here-document delimiters and bodies.
 
 use super::expansion::Ctx;
+use super::list::Closer;
 use super::word::push_literal;
 use super::{Lexer, Res, MAX_HEREDOC_DEPTH};
 use crate::span::Span;
@@ -8,8 +9,10 @@ use crate::token::{HereDocBody, LexError, PartKind, Token, TokenKind, Word, Word
 
 /// The delimiter a word stands for and whether any part of it is quoted
 /// (then the body is taken literally). The shell removes quotes and
-/// backslashes but expands nothing in the delimiter.
-pub(super) fn delimiter_of(input: &str, word: &Word) -> (String, bool) {
+/// backslashes but expands nothing in the delimiter. Forms whose text the
+/// shell computes in ways this function does not (escapes in `$'…'`, command
+/// substitutions and other expansions inside the word) are refused.
+pub(super) fn delimiter_of(input: &str, word: &Word) -> Res<(String, bool)> {
     let mut text = String::new();
     let mut quoted = false;
     let slice = |span: Span| span.slice(input).unwrap_or("");
@@ -23,6 +26,9 @@ pub(super) fn delimiter_of(input: &str, word: &Word) -> (String, bool) {
             PartKind::AnsiCQuoted => {
                 quoted = true;
                 let whole = slice(part.span);
+                if whole.contains('\\') {
+                    return Err(LexError::AmbiguousHereDocDelimiter);
+                }
                 text.push_str(whole.get(2..whole.len().saturating_sub(1)).unwrap_or(""));
             }
             PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
@@ -32,6 +38,9 @@ pub(super) fn delimiter_of(input: &str, word: &Word) -> (String, bool) {
                     match piece.kind {
                         PartKind::Escape => text.push_str(raw.get(1..).unwrap_or("")),
                         PartKind::LineContinuation => {}
+                        _ if is_substitution(&piece.kind) => {
+                            return Err(LexError::AmbiguousHereDocDelimiter)
+                        }
                         _ => text.push_str(raw),
                     }
                 }
@@ -41,10 +50,26 @@ pub(super) fn delimiter_of(input: &str, word: &Word) -> (String, bool) {
                 text.push_str(slice(part.span).get(1..).unwrap_or(""));
             }
             PartKind::LineContinuation => {}
+            _ if is_substitution(&part.kind) => return Err(LexError::AmbiguousHereDocDelimiter),
             _ => text.push_str(slice(part.span)),
         }
     }
-    (text, quoted)
+    Ok((text, quoted))
+}
+
+/// Parts whose text the shell may replace before it compares the delimiter
+/// line (or that hide nested commands): refuse them in a delimiter.
+fn is_substitution(kind: &PartKind) -> bool {
+    matches!(
+        kind,
+        PartKind::CommandSubstitution(_)
+            | PartKind::Backticks { .. }
+            | PartKind::Arithmetic(_)
+            | PartKind::ArithmeticBracket(_)
+            | PartKind::ProcessSubstitution { .. }
+            | PartKind::FunctionSubstitution { .. }
+            | PartKind::Parameter(_)
+    )
 }
 
 impl Lexer<'_> {
@@ -71,10 +96,30 @@ impl Lexer<'_> {
             } else {
                 line
             };
-            let found = line == delimiter;
-            self.bump_if(b'\n');
+            let mut found = line == delimiter;
+            // In `$(…)` the shell ends the body at a line that starts with the
+            // delimiter and a `)` (`EOF) y`); the `)` closes the substitution.
+            // Other lists end differently, so refuse it there.
+            let close_paren = if found || delimiter.is_empty() || self.closer.is_none() {
+                None
+            } else {
+                line.strip_prefix(delimiter)
+                    .filter(|rest| rest.starts_with(')'))
+                    .map(str::len)
+            };
+            let mut delimiter_end = line_end;
+            if let Some(rest) = close_paren {
+                if self.closer != Some(Closer::Paren) {
+                    return Err(LexError::AmbiguousConstruct);
+                }
+                delimiter_end = line_end - rest;
+                self.rewind(delimiter_end);
+                found = true;
+            } else {
+                self.bump_if(b'\n');
+            }
             if found {
-                break (line_start, Span::new(line_start, line_end));
+                break (line_start, Span::new(line_start, delimiter_end));
             }
         };
         let after = self.pos;

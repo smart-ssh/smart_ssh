@@ -236,7 +236,9 @@ impl Lexer<'_> {
         let saved_pending = std::mem::take(&mut self.pending);
         let saved_due = std::mem::replace(&mut self.heredoc_due, false);
         let saved_expect = self.expect_delimiter.take();
+        let saved_closer = self.closer.replace(closer);
         let result = self.read_list(closer);
+        self.closer = saved_closer;
         let leftover = !self.pending.is_empty();
         self.pending = saved_pending;
         self.heredoc_due = saved_due;
@@ -285,8 +287,43 @@ impl Lexer<'_> {
                 }
                 _ => {}
             }
+            self.refuse_unreadable_command(&state, &token, tokens.last())?;
             state.observe(&token, self.input);
             tokens.push(token);
         }
+    }
+
+    /// Commands inside a nested list whose end the list driver cannot find:
+    /// it does not read `((…))` (arithmetic text with unbalanced quotes or
+    /// parentheses), `[[ … ]]` (operands that look like operators), or the
+    /// forms `function NAME` and `coproc NAME`, after which a compound command
+    /// follows without a command word. The top level is read by the parser,
+    /// which switches modes; inside `$(…)` there is no such driver yet.
+    fn refuse_unreadable_command(
+        &self,
+        state: &State,
+        token: &Token,
+        before: Option<&Token>,
+    ) -> Res<()> {
+        if !state.command_start {
+            return Ok(());
+        }
+        let ambiguous = match &token.kind {
+            TokenKind::Operator(Operator::LParen) => {
+                before.is_some_and(|b| {
+                    matches!(b.kind, TokenKind::Operator(Operator::LParen))
+                        && b.span.end == token.span.start
+                })
+            }
+            TokenKind::Word(word) => matches!(
+                word.span.slice(self.input),
+                Some("[[" | "function" | "coproc")
+            ),
+            _ => false,
+        };
+        if ambiguous {
+            return Err(LexError::AmbiguousConstruct);
+        }
+        Ok(())
     }
 }
