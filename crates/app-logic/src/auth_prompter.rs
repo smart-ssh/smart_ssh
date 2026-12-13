@@ -77,7 +77,7 @@ pub struct EventAuthPrompter {
     /// connect.
     pending_requests: Option<(
         crate::pending_request_notifier::PendingRequestReporting,
-        crate::state::SessionId,
+        crate::ids::SessionId,
     )>,
 }
 
@@ -104,7 +104,7 @@ impl EventAuthPrompter {
     pub fn with_pending_requests(
         mut self,
         reporting: crate::pending_request_notifier::PendingRequestReporting,
-        tab: crate::state::SessionId,
+        tab: crate::ids::SessionId,
     ) -> Self {
         self.pending_requests = Some((reporting, tab));
         self

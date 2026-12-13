@@ -14,7 +14,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
 
-use crate::state::SessionId;
+use crate::ids::SessionId;
 #[cfg(any(test, feature = "test-support"))]
 use ssh_manager_core::sync::lock_tolerating_poison;
 
