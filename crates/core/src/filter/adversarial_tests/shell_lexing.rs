@@ -352,10 +352,8 @@ async fn test_adv_ordinary_quoting_stays_autoexec() {
         "grep -E 'a|b'",
         "ps aux | grep java | sort",
         "echo \"${HOME}\"",
-        "echo \"${var:-x}\"",
-        "echo \"${x:-\"a b\"}\" ${#x} ${x#a}",
-        "echo ${#} ${!} ${#@} ${10} ${!x} ${!x*} ${!x@} ${a[0]} ${x@Q} ${x,,} ${x/a/b}",
-        "echo ${$} ${?} ${-} ${_x1:2:3}",
+        "echo ${#} ${!} ${10} ${_x1} ${@} ${*}",
+        "echo ${$} ${?} ${-}",
         "echo \"a (b) c\" 'd)'",
         "echo \"it's\"",
     ] {

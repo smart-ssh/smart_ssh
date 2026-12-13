@@ -117,7 +117,49 @@ pub trait SshTransport: Send + Sync {
         let _ = (command, stdin);
         Ok(None)
     }
+    /// Spec 0018, Abschnitt 5: like [`start_exec`](Self::start_exec) for a
+    /// command of the form `sudo -S -p '<marker>' -v && printf '%s\n'
+    /// '<done>' && sudo -n …`. While the command runs, the transport writes
+    /// `password` plus `\n` exactly once, and only when `marker` appears on
+    /// stderr before anything came on stdout (the done marker is the first
+    /// stdout); stdin is closed right after it. If stdout comes first, the
+    /// command ends, or the marker does not appear in time, stdin is closed
+    /// with nothing written. `Ok(None)` (default): not supported; the caller
+    /// then runs the command with stdin closed at once and never hands the
+    /// password over.
+    async fn start_exec_with_sudo_password(
+        &mut self,
+        command: &str,
+        marker: &str,
+        password: &secrecy::SecretString,
+    ) -> Result<Option<Box<dyn RunningExec>>, SshError> {
+        let _ = (command, marker, password);
+        Ok(None)
+    }
     async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError>;
+    /// The shell this transport runs commands with, if the transport fixes
+    /// it (the local pseudo-server). `None` (default): the account's shell
+    /// on the server, which the session determines with
+    /// [`SHELL_PROBE`](super::SHELL_PROBE).
+    fn command_shell(&self) -> Option<super::CommandShell> {
+        None
+    }
+    /// The shell this transport runs commands with: [`command_shell`]
+    /// (Self::command_shell), else the result of the fixed
+    /// [`SHELL_PROBE`](super::SHELL_PROBE), which does not pass the filter. A
+    /// failed probe counts as a shell the filter does not follow.
+    async fn probe_command_shell(&mut self) -> super::CommandShell {
+        if let Some(shell) = self.command_shell() {
+            return shell;
+        }
+        match self.execute(super::SHELL_PROBE).await {
+            Ok(output) => super::CommandShell::from_probe(&output),
+            Err(err) => {
+                tracing::debug!(error = %err, "shell probe failed");
+                super::CommandShell::Other
+            }
+        }
+    }
     /// Öffnet eine SFTP-Session als weiteren Subsystem-Channel derselben
     /// Verbindung (Spec 0020, Abschnitt 3) — kein zweiter Verbindungsaufbau,
     /// keine erneute Auth/Host-Key-Prüfung. Default-Implementierung liefert
@@ -341,6 +383,13 @@ pub trait SftpSession: Send {
     /// fakes need no change; callers treat any error as "target unknown".
     async fn read_link(&mut self, _path: &str) -> Result<String, SshError> {
         Err(SshError::ChannelError("read_link is not supported".into()))
+    }
+    /// Canonical absolute form of `path` with every symbolic link resolved.
+    /// An implementation answers only where the server is known to resolve
+    /// links (plain SFTP `REALPATH` need not); the default reports
+    /// "unsupported", and callers then check the path with `lstat` instead.
+    async fn real_path(&mut self, _path: &str) -> Result<String, SshError> {
+        Err(SshError::ChannelError("real_path is not supported".into()))
     }
     async fn remove(&mut self, path: &str) -> Result<(), SshError>;
     async fn rename(&mut self, from: &str, to: &str) -> Result<(), SshError>;

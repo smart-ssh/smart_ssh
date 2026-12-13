@@ -111,6 +111,10 @@ impl SftpSession for BrowserSftp<'_> {
         self.operation().await?.sftp().lstat(path).await
     }
 
+    async fn real_path(&mut self, path: &str) -> Result<String, SshError> {
+        self.operation().await?.sftp().real_path(path).await
+    }
+
     async fn remove(&mut self, path: &str) -> Result<(), SshError> {
         self.operation().await?.sftp().remove(path).await
     }
