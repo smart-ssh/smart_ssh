@@ -316,7 +316,8 @@ Nicht-Ziele:
 
 ### Etappe 4 — Texte
 
-- **A20** Alle neuen Dialoge, Masken und Codes in DE und EN. Bestehende
+- **A20** Alle neuen Dialoge, Masken und Codes in allen Sprachen der Oberfläche;
+  die Startdialoge nach der Regel aus Spec 0071 (A11a), Englisch als Rückfall. Bestehende
   Texte, die Secrets im Schlüsselbund verorten, sagen „in der
   verschlüsselten Datenbank".
 - **A21** Erststart-Hinweis nach Klarstellung 1.

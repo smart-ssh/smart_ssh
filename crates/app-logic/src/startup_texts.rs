@@ -251,3 +251,95 @@ pub(crate) fn language_for_locale(raw: &str) -> Option<Language> {
             .find(|l| l.code().to_ascii_lowercase() == other),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn parsed(language: Language) -> BTreeMap<String, String> {
+        serde_json::from_str(language.catalogue_source())
+            .unwrap_or_else(|e| panic!("{} does not parse: {e}", language.code()))
+    }
+
+    fn placeholders(text: &str) -> Vec<String> {
+        let mut found: Vec<String> = Vec::new();
+        let mut rest = text;
+        while let Some(start) = rest.find('{') {
+            let after = &rest[start + 1..];
+            let Some(end) = after.find('}') else { break };
+            found.push(after[..end].to_string());
+            rest = &after[end + 1..];
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn test_every_locale_has_exactly_the_keys_of_english() {
+        let english = parsed(Language::En);
+        assert!(!english.is_empty());
+        for language in Language::ALL {
+            let catalogue = parsed(language);
+            let code = language.code();
+            assert!(
+                catalogue.keys().eq(english.keys()),
+                "{code}: keys differ from en.json"
+            );
+            for (key, value) in &catalogue {
+                let en = &english[key];
+                assert!(!value.trim().is_empty(), "{code}/{key}: empty");
+                assert_eq!(
+                    placeholders(value),
+                    placeholders(en),
+                    "{code}/{key}: placeholders differ"
+                );
+                assert_eq!(
+                    value.matches("\n\n").count(),
+                    en.matches("\n\n").count(),
+                    "{code}/{key}: paragraph count differs"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_language_list_matches_the_frontend_registry() {
+        let ts = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../apps/smart-ssh-community/frontend/src/lib/languages.ts"),
+        )
+        .expect("languages.ts is readable");
+        let mut registered: Vec<String> = ts
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("code: \""))
+            .filter_map(|rest| rest.split('"').next())
+            .map(str::to_string)
+            .collect();
+        let mut ours: Vec<String> = Language::ALL.iter().map(|l| l.code().to_string()).collect();
+        registered.sort();
+        ours.sort();
+        assert_eq!(ours, registered);
+    }
+
+    #[test]
+    fn test_fill_substitutes_in_one_pass() {
+        assert_eq!(
+            fill("a {x} b {y} {z}", &[("x", "{y}"), ("y", "2")]),
+            "a {y} b 2 {z}"
+        );
+        assert_eq!(fill("open { brace", &[("x", "1")]), "open { brace");
+    }
+
+    #[test]
+    fn test_language_for_locale_rule() {
+        assert_eq!(language_for_locale("de_DE.UTF-8"), Some(Language::De));
+        assert_eq!(language_for_locale("pt_PT"), Some(Language::PtBr));
+        assert_eq!(language_for_locale("zh_CN.UTF-8"), Some(Language::ZhHans));
+        assert_eq!(language_for_locale("zh-TW"), None);
+        assert_eq!(language_for_locale("zh-Hant"), None);
+        assert_eq!(language_for_locale("nn_NO@euro"), Some(Language::Nb));
+        assert_eq!(language_for_locale("xx_YY"), None);
+        assert_eq!(language_for_locale("C"), None);
+    }
+}

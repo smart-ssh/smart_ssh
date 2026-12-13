@@ -147,15 +147,19 @@ Sprachdateien der Oberfläche.
 **A11a** Der Startdialog läuft vor der Oberflächen-Sprachwahl und wählt seine
 Sprache aus der Systemumgebung: erste gesetzte, nicht leere Variable aus
 `LC_ALL`, `LC_MESSAGES`, `LANG`; ausgewertet wird nur das Präfix vor `_`, `.`
-oder `@` (`de_DE.UTF-8` → `de`). Beginnt es mit `de` → Deutsch, sonst Englisch.
-Ist keine Variable gesetzt oder der Wert unbrauchbar (`C`, `POSIX`, leer), gilt
-Deutsch.
+oder `@` (`de_DE.UTF-8` → `de`). Der Startdialog erscheint in jeder
+Sprache der Oberfläche, nach derselben Regel wie die Oberfläche selbst
+(Portugiesisch ist brasilianisch, Chinesisch vereinfacht, es sei denn eine
+traditionelle Schrift oder Region wie `TW`/`HK`/`Hant` genannt ist, `no`/`nn`
+sind Norwegisch Bokmål). Eine Sprache, die die Oberfläche nicht kennt, ergibt
+Englisch. Ist keine Variable gesetzt oder der Wert unbrauchbar (`C`, `POSIX`,
+leer), gilt Deutsch.
 
 **A11b** Die Sprachwahl gilt für **alle** Startdialog-Texte, auch die aus
-Spec 0059 (Datenbankfehler, Host-Key-Speicher, Schlüsselbund). Die EN-Fassungen
-sind Übersetzungen; insbesondere bleibt die Warnung beim Host-Key-Speicher, dass
+Spec 0059 (Datenbankfehler, Host-Key-Speicher, Schlüsselbund). Die Fassungen
+in den übrigen Sprachen sind Übersetzungen; insbesondere bleibt die Warnung beim Host-Key-Speicher, dass
 eine erneute Erstbestätigung **keinen** Schutz vor einem untergeschobenen Server
-bietet, in beiden Sprachen gleich deutlich.
+bietet, in allen Sprachen gleich deutlich.
 
 **A11c** Die Sprachwahl ist eine reine Funktion über den Umgebungswert.
 
