@@ -113,18 +113,32 @@ POSIX-Werkzeuge. Ist ein Eintrag unsicher, oder scheitert die Prüfung oder
 liefert nichts Verwertbares (im Zweifel unsicher):
 
 - **sudo verlangt ein Passwort und eins ist gespeichert (Passwortweg):**
-  wie „sudo erlaubt den Befehl bereits“ — der erhöhte Modus startet, im
-  Dateibrowser steht die Warnung.
+  wie „sudo erlaubt den Befehl bereits“ — der erhöhte Modus startet nicht von
+  selbst, sondern erst nach der Rückfrage (siehe unten). Das gespeicherte
+  Passwort wird vorher nicht an sudo gesendet.
 - **sudo verlangt ein Passwort (keins gespeichert) oder erlaubt den Befehl
   nicht:** Der erhöhte Modus bleibt aus, es wird **keine sudoers-Zeile** gezeigt. Die Meldung nennt
   den auffälligen Pfad und sagt, dass er root gehören und für Gruppe und
   andere nicht beschreibbar sein muss; auf so einem Server könnte jeder, der
   das Binary ersetzen kann, mit der Regel root werden.
-- **sudo erlaubt den Befehl bereits:** Der erhöhte Modus startet wie bisher,
-  im Dateibrowser steht aber eine Warnung mit demselben Text.
+- **sudo erlaubt den Befehl bereits:** Der erhöhte Modus startet nicht von
+  selbst, sondern erst nach der Rückfrage (siehe unten).
 
-Die Prüfung verschärft nur: Sie kann die Zeile unterdrücken oder eine Warnung
-hinzufügen, nie den erhöhten Modus dort freigeben, wo er vorher abgelehnt
+**Rückfrage.** In den beiden Fällen, die starten könnten, öffnet sich ein
+Dialog „Erhöhten Modus trotzdem starten?“. Er nennt den Pfad von
+`sftp-server` und sagt, dass er nicht root gehört, für Gruppe oder andere
+beschreibbar ist oder nicht geprüft werden konnte, und dass jeder, der ihn
+ersetzen kann, beim Start des erhöhten Modus root wird. Die Schaltflächen sind
+„Abbrechen“ (vorausgewählt, auch Escape) und „Trotzdem starten“. „Abbrechen“
+startet nichts und führt keinen sudo-Befehl aus. „Trotzdem starten“ wiederholt
+den Start einmal mit dieser Zustimmung; die App prüft dabei erneut und startet
+nur, wenn der Pfad weiterhin unsicher (dann mit der Warnung im Dateibrowser)
+oder inzwischen sicher ist (dann ohne Warnung). Die Zustimmung gilt für genau
+diesen einen Start und wird nirgends gespeichert; der nächste Start fragt
+erneut.
+
+Die Prüfung verschärft nur: Sie kann die Zeile unterdrücken oder eine Rückfrage
+vor dem Start einfügen, nie den erhöhten Modus dort freigeben, wo er vorher abgelehnt
 wurde. Ist alles sicher, ändert sich nichts.
 
 ### A4. Anderer Nutzer

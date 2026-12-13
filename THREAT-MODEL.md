@@ -113,6 +113,20 @@ the proposed command or path text as is**, without redaction
   `-l INFO -f AUTHPRIV` (the suggested sudoers rule allows exactly these, or
   none for older rules), so the server's own auth log records every file
   request; the arguments are a constant, never user input.
+  Before the elevated channel opens, a read-only check (never run with sudo)
+  verifies that `sftp-server`, its parent directories and every symlink on its
+  path are owned by root and not writable by group or others; a failed or
+  unreadable check counts as unsafe. With an unsafe path, whoever can replace
+  the binary becomes root when the mode starts, so neither sudo path (a rule
+  that already allows the command, or the stored sudo password) starts the
+  channel on its own: the call returns "confirmation needed" with the path,
+  nothing is sent to sudo and the stored password is not used, and only an
+  explicit "Start anyway" repeats the call with a flag that covers that one
+  start. The consent is not stored anywhere; the check runs again on the
+  repeated call, which starts only on the same unsafe result or a safe one. Without a
+  usable sudo rule or stored password an unsafe path still refuses with no
+  sudoers line, and a started unsafe channel keeps its warning in the file
+  browser.
   Elevated rights end on their own as well: a per-channel idle timer
   (default 15 minutes, `elevatedIdleTimeoutMinutes` ∈ 5/15/30/60/0 = never,
   a security setting only changeable through its own validated command)

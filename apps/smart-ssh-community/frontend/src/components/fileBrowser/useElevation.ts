@@ -45,6 +45,11 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
   // Sudo needed no password for the active channel.
   const [passwordless, setPasswordless] = useState(false);
   const [stopPrompt, setStopPrompt] = useState<StopPrompt | null>(null);
+  // Spec 0067, A3: the safety check of sftp-server failed; nothing started yet.
+  // Held only while the dialog is open — the consent is never remembered.
+  const [unsafePrompt, setUnsafePrompt] = useState<{ targetUser: string; path: string } | null>(
+    null,
+  );
 
   const elevated = elevation !== null;
   const elevatedUser = elevation?.targetUser ?? "";
@@ -123,16 +128,31 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
     };
   }, [sessionId, t]);
 
-  const enableElevation = async (targetUser: string, confirmStop = false) => {
+  const enableElevation = async (
+    targetUser: string,
+    confirmStop = false,
+    confirmUnsafeSftpServer = false,
+  ) => {
     setEnablingElevation(true);
     const generation = elevationGenerationRef.current;
     try {
-      const result = await sftpElevationEnable(sessionId, targetUser.trim() || null, confirmStop);
+      const result = await sftpElevationEnable(
+        sessionId,
+        targetUser.trim() || null,
+        confirmStop,
+        confirmUnsafeSftpServer,
+      );
       if (result.runningOperations && result.runningOperations.length > 0) {
         setStopPrompt({
           operations: result.runningOperations,
           action: { kind: "switch", targetUser },
         });
+        return;
+      }
+      if (result.unsafeSftpServerConfirmation != null) {
+        if (generation === elevationGenerationRef.current) {
+          setUnsafePrompt({ targetUser, path: result.unsafeSftpServerConfirmation });
+        }
         return;
       }
       if (generation !== elevationGenerationRef.current) {
@@ -160,6 +180,7 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
         runningOperations: [],
         serverLogging: false,
         sudoAuth: null,
+        unsafeSftpServerConfirmation: null,
       });
     } finally {
       setEnablingElevation(false);
@@ -207,6 +228,14 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
     }
   };
 
+  /** "Start anyway" in the unsafe-sftp-server dialog: repeats the enable call once with the flag. */
+  const confirmUnsafePrompt = async () => {
+    const prompt = unsafePrompt;
+    setUnsafePrompt(null);
+    if (!prompt) return;
+    await enableElevation(prompt.targetUser, false, true);
+  };
+
   return {
     elevation,
     elevated,
@@ -228,6 +257,9 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
     passwordless,
     stopPrompt,
     setStopPrompt,
+    unsafePrompt,
+    setUnsafePrompt,
+    confirmUnsafePrompt,
     updateElevation,
     handleToggleElevation,
     confirmStopPrompt,
