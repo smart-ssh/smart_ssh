@@ -841,12 +841,13 @@ impl Session {
     /// and is dropped by the caller.
     async fn replace_connection(
         &self,
-        transport: Box<dyn SshTransport>,
+        mut transport: Box<dyn SshTransport>,
         redactor: Box<dyn OutputRedactor>,
         redaction_incomplete: bool,
         sudo_password: Option<secrecy::SecretString>,
     ) {
         *self.sftp.inner.lock().await = None;
+        self.safety.reprobe_command_shell(transport.as_mut()).await;
         self.capabilities
             .set_loss_watch(transport.connection_loss_watch());
         self.transport.replace(transport).await;

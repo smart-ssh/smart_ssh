@@ -161,7 +161,7 @@ pub fn show_warning(title: &str, message: &str) {
 }
 
 /// Welchen Knopf der Nutzer in einem Dialog mit Wahl gedrückt hat (Spec
-/// 0101, D1–D4).
+/// 0101, D1–D5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogAnswer {
     /// Der Knopf, der die Handlung auslöst.

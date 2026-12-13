@@ -47,9 +47,17 @@ const CONFIG_PREFIXES = ["jsx-a11y/", "jsx_a11y/"];
 /**
  * Issue #912: Regeln außerhalb von jsx-a11y, die in `.oxlintrc.json` ausdrücklich
  * `error` sein müssen (oxlint meldet `exhaustive-deps` standardmäßig nur als
- * Warnung, und eine Warnung lässt CI nicht scheitern).
+ * Warnung, und eine Warnung lässt CI nicht scheitern), auch in keinem
+ * `overrides`-Eintrag abgeschwächt. `no-alert` und `no-restricted-properties`
+ * verbieten `window.confirm` und Verwandte; Bestätigungen laufen über
+ * `confirmAction` (`src/api/confirmDialog.ts`).
  */
-export const REQUIRED_ERROR_RULES = ["react/rules-of-hooks", "react/exhaustive-deps"];
+export const REQUIRED_ERROR_RULES = [
+  "react/rules-of-hooks",
+  "react/exhaustive-deps",
+  "no-alert",
+  "no-restricted-properties",
+];
 
 /** Strukturfehler: eine Eingabe ist nicht eindeutig lesbar. */
 export class ParseError extends Error {}
@@ -159,7 +167,8 @@ export function findA11yRuleProblems({ enabled, configured }) {
 
 /**
  * Prüft, dass jede Regel aus REQUIRED_ERROR_RULES in der Konfiguration mit
- * `error` steht. Liefert die Namen der Regeln, bei denen das nicht stimmt.
+ * `error` steht und kein `overrides`-Eintrag sie anders setzt. Liefert die
+ * Namen der Regeln, bei denen das nicht stimmt.
  */
 export function findRequiredRuleProblems(configText, required = REQUIRED_ERROR_RULES) {
   const config = parseJsonObject(configText, CONFIG_FILE);
@@ -167,9 +176,46 @@ export function findRequiredRuleProblems(configText, required = REQUIRED_ERROR_R
   if (rules === null || typeof rules !== "object" || Array.isArray(rules)) {
     fail(`\`rules\` in ${CONFIG_FILE} ist kein Objekt`);
   }
-  return required
+  const problems = required
     .filter((name) => severityOf(rules[name]) !== "error")
     .map((name) => ({ name, severity: severityOf(rules[name]) }));
+  for (const override of Array.isArray(config.overrides) ? config.overrides : []) {
+    const overridden = override?.rules ?? {};
+    for (const name of required) {
+      if (!(name in overridden)) continue;
+      if (severityOf(overridden[name]) !== "error") {
+        problems.push({ name, severity: severityOf(overridden[name]) });
+      } else if (name === "no-restricted-properties") {
+        problems.push(...missingRestrictedDialogs(overridden[name]));
+      }
+    }
+  }
+  return problems;
+}
+
+/** Objekte und Eigenschaften, die `no-restricted-properties` immer verbieten muss. */
+export const RESTRICTED_DIALOG_OBJECTS = ["window", "globalThis", "self"];
+export const RESTRICTED_DIALOG_PROPERTIES = ["confirm"];
+
+/**
+ * Ein `no-restricted-properties`-Eintrag in `overrides` ersetzt die Liste der
+ * Hauptkonfiguration; er muss deshalb selbst jede Kombination aus
+ * RESTRICTED_DIALOG_OBJECTS und RESTRICTED_DIALOG_PROPERTIES verbieten.
+ */
+export function missingRestrictedDialogs(value) {
+  const entries = Array.isArray(value) ? value.slice(1) : [];
+  const listed = new Set(
+    entries.filter((e) => e && typeof e === "object").map((e) => `${e.object}.${e.property}`),
+  );
+  const missing = [];
+  for (const object of RESTRICTED_DIALOG_OBJECTS) {
+    for (const property of RESTRICTED_DIALOG_PROPERTIES) {
+      if (!listed.has(`${object}.${property}`)) {
+        missing.push({ name: "no-restricted-properties", severity: "error", missing: `${object}.${property}` });
+      }
+    }
+  }
+  return missing;
 }
 
 /** Ruft das installierte oxlint mit `--print-config` auf und liefert stdout. */
@@ -220,7 +266,9 @@ function main() {
       console.error(`Pflichtregeln müssen Fehler sein (Issue #912); ${requiredProblems.length} Abweichung(en):`);
       for (const p of requiredProblems) {
         console.error(
-          `  - ${p.name} steht in ${CONFIG_FILE} mit Schweregrad ${JSON.stringify(p.severity)} statt "error" — als "${p.name}": "error" eintragen`,
+          p.missing
+            ? `  - ${p.name} in einem \`overrides\`-Eintrag von ${CONFIG_FILE} verbietet ${p.missing} nicht — den Eintrag ergänzen`
+            : `  - ${p.name} steht in ${CONFIG_FILE} mit Schweregrad ${JSON.stringify(p.severity)} statt "error" — als "${p.name}": "error" eintragen`,
         );
       }
       process.exitCode = 1;

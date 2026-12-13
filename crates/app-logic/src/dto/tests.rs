@@ -288,11 +288,16 @@ fn test_test_connection_result_host_key_mismatch_uses_camel_case_fields() {
         expected_fingerprint: "SHA256:old".to_string(),
         actual_fingerprint: "SHA256:new".to_string(),
         key_type: None,
+        known_keys: vec![StoredHostKeyDto {
+            algorithm: "ssh-rsa".to_string(),
+            fingerprint: "SHA256:old".to_string(),
+        }],
     };
     let json = serde_json::to_value(&value).unwrap();
 
     assert_eq!(json["expectedFingerprint"], "SHA256:old");
     assert_eq!(json["actualFingerprint"], "SHA256:new");
+    assert_eq!(json["knownKeys"][0]["algorithm"], "ssh-rsa");
 }
 
 #[test]

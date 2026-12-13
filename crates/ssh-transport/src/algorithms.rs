@@ -55,6 +55,29 @@ pub(crate) fn preferred() -> Preferred {
     }
 }
 
+/// Spec 0005, 6.1: the host key algorithms of keys already stored for a hop
+/// (`known`, key type names like `ssh-ed25519` or `ssh-rsa`) move to the
+/// front, keeping their order; the rest keep theirs. A server that still has
+/// a known key therefore presents it instead of one of another type. The
+/// legacy `ssh-rsa` stays last (Spec 0005, "Outdated algorithms").
+pub(crate) fn known_host_key_algorithms_first(
+    key: &[Algorithm],
+    known: &[String],
+) -> Vec<Algorithm> {
+    let is_known = |a: &Algorithm| {
+        let key_type = if matches!(a, Algorithm::Rsa { .. }) {
+            "ssh-rsa"
+        } else {
+            a.as_str()
+        };
+        a.as_str() != LEGACY_HOST_KEY && known.iter().any(|k| k == key_type)
+    };
+    let (mut first, rest): (Vec<Algorithm>, Vec<Algorithm>) =
+        key.iter().cloned().partition(|a| is_known(a));
+    first.extend(rest);
+    first
+}
+
 /// The negotiated algorithm names of one hop that are outdated, plus the
 /// Terrapin marker when the server lacks strict key exchange. Empty if
 /// nothing is outdated.
@@ -164,6 +187,45 @@ mod tests {
             assert!(p.mac.contains(m));
         }
         assert_eq!(p.key.last(), Some(&Algorithm::Rsa { hash: None }));
+    }
+
+    #[test]
+    fn known_host_key_algorithms_move_to_the_front() {
+        let key = preferred().key.to_vec();
+        let ordered = known_host_key_algorithms_first(&key, &["ssh-rsa".to_string()]);
+        assert_eq!(
+            &ordered[..2],
+            &[
+                Algorithm::Rsa {
+                    hash: Some(russh::keys::HashAlg::Sha512)
+                },
+                Algorithm::Rsa {
+                    hash: Some(russh::keys::HashAlg::Sha256)
+                },
+            ]
+        );
+        assert_eq!(ordered[2], Algorithm::Ed25519);
+        assert_eq!(ordered.last(), Some(&Algorithm::Rsa { hash: None }));
+        assert_eq!(ordered.len(), key.len());
+
+        let ecdsa = known_host_key_algorithms_first(&key, &["ecdsa-sha2-nistp384".to_string()]);
+        assert_eq!(
+            ecdsa[0],
+            Algorithm::Ecdsa {
+                curve: russh::keys::EcdsaCurve::NistP384
+            }
+        );
+        assert_eq!(ecdsa[1], Algorithm::Ed25519);
+    }
+
+    #[test]
+    fn host_key_order_unchanged_without_known_keys() {
+        let key = preferred().key.to_vec();
+        assert_eq!(known_host_key_algorithms_first(&key, &[]), key);
+        assert_eq!(
+            known_host_key_algorithms_first(&key, &["unknown".to_string()]),
+            key
+        );
     }
 
     #[test]
