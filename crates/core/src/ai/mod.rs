@@ -23,6 +23,7 @@ mod redacted_context;
 mod redactor;
 #[cfg(test)]
 mod redactor_generators;
+mod redactor_key_names;
 mod redactor_netrc;
 #[cfg(test)]
 mod redactor_property;

@@ -2,6 +2,7 @@ use regex::Regex;
 
 use crate::ssh::CommandOutput;
 
+use super::redactor_key_names::credential_line_rules;
 use super::redactor_netrc;
 
 /// Läuft über einen [`CommandOutput`], bevor er als
@@ -67,9 +68,9 @@ pub struct DefaultOutputRedactor {
 /// ein individuelles
 /// `replacement` pro Muster statt des bisherigen einzigen globalen
 /// `REDACTED_PLACEHOLDER`-Aufrufs in `redact_bytes`.
-struct PatternRule {
-    regex: Regex,
-    replacement: &'static str,
+pub(super) struct PatternRule {
+    pub(super) regex: Regex,
+    pub(super) replacement: &'static str,
 }
 
 impl DefaultOutputRedactor {
@@ -284,7 +285,8 @@ const HT_OPT: &str = r"(?:(?:[ \t]|\\\r?\n)+-[A-Za-z]+(?:(?:[ \t]|\\\r?\n)+\d+)?
 
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 fn built_in_patterns() -> Vec<PatternRule> {
-    let mut patterns: Vec<PatternRule> = vec![
+    let mut patterns: Vec<PatternRule> = [
+        vec![
         // Spec 0078 §3 (Q-BL-0248-02, Fund des regression-guard, gemessen):
         // KOPIEN der vier Schlüsselmuster ganz am Anfang der Liste. Die
         // Originale bleiben wörtlich an ihrer Stelle weiter unten; hier
@@ -715,7 +717,10 @@ fn built_in_patterns() -> Vec<PatternRule> {
         // bisher das Schlüsselwort-Muster.
         PatternRule {
             regex: Regex::new(
-                &query_param_pattern(),
+                &format!(
+                    r#"(?i)(?P<sep>\?(?:[^\s,;"'#?@&]*&)*)(?P<key>{})=(?:'[^'\r\n]*@[^'\r\n]*'|"[^"\r\n]*@[^"\r\n]*"|[^&#\s,;"']*@[^&#\s,;"']*)"#,
+                    super::keywords::keyword_alternation()
+                ),
             )
             .expect("eingebautes Query-Parameter-Muster ist gültig"),
             replacement: "${sep}${key}=[REDACTED]",
@@ -761,7 +766,10 @@ fn built_in_patterns() -> Vec<PatternRule> {
         // `…_redacts_two_at_bearing_query_parameters_in_one_token`.
         PatternRule {
             regex: Regex::new(
-                &query_param_pattern(),
+                &format!(
+                    r#"(?i)(?P<sep>\?(?:[^\s,;"'#?@&]*&)*)(?P<key>{})=(?:'[^'\r\n]*@[^'\r\n]*'|"[^"\r\n]*@[^"\r\n]*"|[^&#\s,;"']*@[^&#\s,;"']*)"#,
+                    super::keywords::keyword_alternation()
+                ),
             )
             .expect("eingebautes Query-Parameter-Muster (zweite Anwendung) ist gültig"),
             replacement: "${sep}${key}=[REDACTED]",
@@ -945,43 +953,19 @@ fn built_in_patterns() -> Vec<PatternRule> {
             r"(?s)-----BEGIN PGP PRIVATE KEY BLOCK-----.*",
             "eingebautes PGP-Private-Key-Rückfallmuster ist gültig",
         ),
-    ];
-    // Issue #1951: ganze Schlüsselnamen und mehrwortige Passphrasen, VOR der
-    // Schlüsselwort-Zeile unten (s. dort).
-    patterns.extend(key_name_patterns());
-    patterns.extend(vec![
-        // password=/token=/api_key=/secret=/passphrase=-artige Zeilen, auch
-        // mit : und Quotes. `['"]?` direkt nach dem Schlüsselwort deckt
-        // JSON-artige Ausgaben ab (`"password": "hunter2"` — der Schlüssel
-        // selbst steht dort in Anführungszeichen, direkt gefolgt vom
-        // schließenden Quote, nicht vom Trenner; ohne dieses `['"]?` bricht
-        // das Matching genau an dieser Stelle ab, unabhängiger Review-Pass
-        // Spec 0006).
-        // Die Schlüsselwörter kommen aus allen UI-Sprachen (`keywords.rs`,
-        // Issue #261), nicht nur aus dem Englischen.
-        // Die Schlüsselwort-Zeile für ein Schlüsselwort ohne Namenszusatz
-        // (`password=…`, `--x password=…`): ersetzt den ganzen Treffer. Ein
-        // Schlüsselwort INNERHALB eines längeren Namens (`db_password=`,
-        // `clientSecret:`) gehört den Mustern von `key_name_patterns` oben:
-        // sie lassen den Namen stehen, deshalb muss dieses hier vor einem
-        // Namenszeichen aufhören (`pre`), sonst fräße es den Namen nachträglich
-        // weg. `pre` ist Teil des Treffers und wird zurückgeschrieben; dadurch
-        // kann ein Treffer den Anfang des nächsten nicht mehr liefern
-        // (`"a"password=b`), und die Regel läuft deshalb ein zweites Mal.
-        PatternRule {
-            regex: bare_credential_line_regex(),
-            replacement: "${pre}[REDACTED]",
-        },
-        PatternRule {
-            regex: bare_credential_line_regex(),
-            replacement: "${pre}[REDACTED]",
-        },
-        // `aws_secret_access_key = ...` — vom Muster oben NICHT erfasst:
-        // "secret" ist zwar als Teilstring in "aws_secret_access_key"
-        // enthalten, aber unmittelbar danach folgt "_access_key", kein
-        // Trenner, wodurch das obige Muster dort nicht matcht. Eigenes,
-        // spezifisches Muster für genau diesen (extrem gebräuchlichen,
-        // z. B. `~/.aws/credentials`) Schlüsselnamen.
+    ],
+    // password=/token=/api_key=/secret=/passphrase=-artige Zeilen, auch
+    // mit : und Quotes — ausgelagert nach `redactor_key_names` (Issue #1951,
+    // ADR 0179), zweimal wegen der Überlappung des `pre`-Zeichens.
+    credential_line_rules(),
+    credential_line_rules(),
+    vec![
+        // `aws_secret_access_key = ...` — `secret` steht dort vor `_access_key`,
+        // das Schlüsselwort-Muster oben schreibt nur ein Schlüsselwort ohne
+        // Namenszusatz um. Seit Issue #1951 deckt `redactor_key_names` den
+        // Namen mit Präfix/Suffix ebenfalls ab (am Listenende, mit lesbarem
+        // Namen); dieses Muster bleibt, weil es hier schon vor den Mustern mit
+        // Anker greift und seinen ganzen Namen ersetzt.
         simple(
             r"(?i)aws_secret_access_key\s*[:=]\s*\S+",
             "eingebautes AWS-Secret-Key-Muster ist gültig",
@@ -1140,7 +1124,10 @@ fn built_in_patterns() -> Vec<PatternRule> {
             .expect("eingebautes URL-Muster mit @ in den Zugangsdaten ist gültig"),
             replacement: "${scheme}://${user}:[REDACTED]@",
         },
-    ]);
+    ]]
+    .into_iter()
+    .flatten()
+    .collect();
     // Spec 0095, A1: die Kommandozeilen-Regeln **zweimal** anhängen, wörtlich
     // gleich. Dasselbe Mittel, mit dem schon die Query-Parameter-Regel zweimal
     // läuft (s. dort) und aus demselben Grund.
@@ -1166,97 +1153,9 @@ fn built_in_patterns() -> Vec<PatternRule> {
     patterns.extend(command_line_password_patterns(CMD_VALUE));
     patterns.extend(htpasswd_patterns(CMD_VALUE));
     patterns.extend(command_line_password_patterns(CMD_VALUE_AFTER_PLACEHOLDER));
+    // Issue #1951: erst nach allen Mustern mit Anker (ADR 0179).
+    patterns.extend(super::redactor_key_names::late_rules());
     patterns
-}
-
-/// Query-Parameter mit `@` im Wert (Spec 0078, A1); der Schlüssel darf ein
-/// ganzer Name sein (`?apiKey=…`, `?db_password=…`, Issue #1951).
-fn query_param_pattern() -> String {
-    let name = super::keywords::KEY_NAME_CHARS;
-    let kw = super::keywords::key_name_alternation();
-    format!(
-        r#"(?i)(?P<sep>\?(?:[^\s,;"'#?@&]*&)*)(?P<key>{name}(?:{kw}))=(?:'[^'\r\n]*@[^'\r\n]*'|"[^"\r\n]*@[^"\r\n]*"|[^&#\s,;"']*@[^&#\s,;"']*)"#
-    )
-}
-
-/// Schlüsselwort-Zeile (`password=x`, `token: x`) für ein Schlüsselwort, vor
-/// dem kein Namenszeichen steht; `pre` ist das Zeichen davor (oder der
-/// Zeilenanfang). Alles andere erledigt [`key_name_patterns`].
-fn bare_credential_line_regex() -> Regex {
-    Regex::new(&format!(
-        r#"(?im)(?P<pre>^|[^A-Za-z0-9_-])(?:{})['"]?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|\S+)"#,
-        super::keywords::keyword_alternation()
-    ))
-    .expect("eingebautes Credential-Zeilen-Muster ist gültig")
-}
-
-/// Issue #1951: Schlüsselnamen, die ein Schlüsselwort nur enthalten
-/// (`db_password=`, `clientSecret:`, `SECRET_KEY=`, `"apiKey":`), und der
-/// ganze Wert einer mehrwortigen Passphrase. Der Name bleibt lesbar, nur der
-/// Wert wird ersetzt. Läuft vor der Schlüsselwort-Zeile; steht dort ein
-/// bloßes Schlüsselwort, schreibt diese den Treffer danach noch einmal ganz
-/// um (`password=[REDACTED]` → `[REDACTED]`, wie bisher).
-fn key_name_patterns() -> Vec<PatternRule> {
-    let name = super::keywords::KEY_NAME_CHARS;
-    let pw = super::keywords::password_family_alternation();
-    let kw = super::keywords::key_name_alternation();
-    let mut rules = Vec::new();
-
-    // YAML-Blockskalar (`password: |`): alle folgenden Zeilen, die tiefer
-    // eingerückt sind als die Schlüsselzeile. Eine Regex kennt keine
-    // Rückverweise, deshalb eine Regel je Einrückungstiefe 0..=8 (Leerzeichen),
-    // eine für tiefere und eine für Tabulator-Einrückung; die beiden letzten
-    // sind gröber und schwärzen im Zweifel mehr (nie weniger).
-    let block = |ind: String, deeper: String, what: &str| {
-        let re = format!(
-            r#"(?im)^(?P<ind>{ind})(?P<head>(?:[^ \t\r\n][^\r\n]*?)?(?:{pw}){name}['"]?[ \t]*[:=][ \t]*)[|>][+-]?[ \t]*(?:(?:\r?\n[ \t]*)*\r?\n(?:{deeper})[^\r\n]*)*"#
-        );
-        PatternRule {
-            regex: Regex::new(&re).unwrap_or_else(|e| panic!("{what} ist gültig: {e}")),
-            replacement: "${ind}${head}[REDACTED]",
-        }
-    };
-    for n in 0..=8 {
-        rules.push(block(
-            format!(" {{{n}}}"),
-            format!(" {{{}}}|\t", n + 1),
-            "eingebautes Blockskalar-Muster",
-        ));
-    }
-    rules.push(block(
-        " {9,}".to_string(),
-        " {10}|\t".to_string(),
-        "eingebautes tiefes Blockskalar-Muster",
-    ));
-    rules.push(block(
-        "[ ]*\t[ \t]*".to_string(),
-        "\t|  ".to_string(),
-        "eingebautes Tabulator-Blockskalar-Muster",
-    ));
-
-    // Wert von Kennwort/Passphrase: in Quotes bis zum schließenden Quote,
-    // sonst bis zum Zeilenende (mehrere Wörter). Der Wert reicht nie über
-    // den Zeilenumbruch. Ein `machine …`/`default …` am Zeilenende bleibt
-    // stehen: Es ist der Anker eines netrc-Eintrags, dessen Geheimnis in den
-    // Folgezeilen steht und den die netrc-Regel weiter unten nur mit diesem
-    // Anker findet (`redactor_property`).
-    rules.push(PatternRule {
-        regex: Regex::new(&format!(
-            r#"(?im)(?P<head>(?:{pw}){name}['"]?[ \t]*[:=][ \t]*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\r\n]+?(?P<anchor>[ \t]+(?:machine|default)\b[^\r\n]*)?(?P<eol>\r?$))"#
-        ))
-        .expect("eingebautes Passphrasen-Muster ist gültig"),
-        replacement: "${head}[REDACTED]${anchor}${eol}",
-    });
-
-    // Ganzer Schlüsselname + Wert (ein Wort oder in Quotes).
-    rules.push(PatternRule {
-        regex: Regex::new(&format!(
-            r#"(?i)(?P<head>{name}(?:{kw})['"]?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|\S+)"#
-        ))
-        .expect("eingebautes Schlüsselnamen-Muster ist gültig"),
-        replacement: "${head}[REDACTED]",
-    });
-    rules
 }
 
 /// Die Regeln aus Spec 0095, A1 — Passwörter als Argument eines

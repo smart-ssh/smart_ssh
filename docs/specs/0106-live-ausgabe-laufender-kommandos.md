@@ -61,6 +61,10 @@ Kommandos, auch wenn in mehreren Tabs gleichzeitig Kommandos laufen.
 
 **3.1** Die Live-Ausgabe läuft durch denselben Redactor wie das Ergebnis im
 Chat (Spec 0006). Ein Geheimnis, das das Ergebnis maskiert, ist auch live
+maskiert. Die einzige Ausnahme: Ein YAML-Blockskalar hinter einem
+Kennwort-Schlüssel (Spec 0095, A8), dessen Rumpf länger ist als der Kontext von
+4 KB bereits angezeigter Ausgabe, wird live ab der Stelle gezeigt, an der die
+Schlüsselzeile aus dem Kontext fällt; das Ergebnis im Chat ist vollständig
 maskiert.
 
 **3.2 Nur ganze, stabile Zeilen.** Weil Geheimnisse über Zeilen reichen

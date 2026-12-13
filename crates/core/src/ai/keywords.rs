@@ -16,7 +16,8 @@
 //! Die Muster sind reine Alternationen ohne verschachtelte Quantoren.
 //!
 //! Ganze Schlüsselnamen (`SECRET_KEY`, `db_password`, `apiKey`) und der
-//! Wert einer Passphrase aus mehreren Wörtern: `redactor.rs`, Issue #1951.
+//! Wert einer Passphrase aus mehreren Wörtern: `redactor_key_names.rs`,
+//! Issue #1951.
 
 use std::sync::LazyLock;
 
@@ -509,88 +510,181 @@ pub fn keyword_languages() -> Vec<&'static str> {
 /// Alternation (ohne Gruppe) über die Listen aller Sprachen, einmal gebaut.
 pub fn keyword_alternation() -> &'static str {
     static ALT: LazyLock<String> = LazyLock::new(|| {
-        let mut all: Vec<&str> = CREDENTIAL_KEYWORDS
-            .iter()
-            .flat_map(|(_, kws)| kws.iter().copied())
-            .collect();
-        all.sort_unstable();
-        all.dedup();
-        // Zusätzlich je Eintrag die NFD-Form (Grundbuchstabe + kombinierendes
-        // Zeichen, macOS, Zwischenablage) und, bei ASCII-Apostroph, die Form mit
-        // typografischem Apostroph (U+2019), jeweils auch kombiniert. Der
-        // Eingabetext wird nicht normalisiert, Offsets bleiben gleich.
-        let mut variants: Vec<String> = Vec::new();
-        for k in &all {
-            let curly = k.replace('\'', "\u{2019}");
-            let nfd = decompose_accents(k);
-            let curly_nfd = decompose_accents(&curly);
-            for v in [k.to_string(), curly, nfd, curly_nfd] {
-                variants.push(v);
-            }
-        }
-        variants.sort_unstable();
-        variants.dedup();
-        variants
-            .iter()
-            .map(|k| regex::escape(k).replace(' ', "[ _-]"))
-            .collect::<Vec<_>>()
-            .join("|")
+        alternation(
+            CREDENTIAL_KEYWORDS
+                .iter()
+                .flat_map(|(_, kws)| kws.iter().copied()),
+        )
     });
     &ALT
 }
 
-/// Zeichen, die an einen Schlüsselnamen anschließen dürfen (`db_password`,
+/// Baut die Alternation (ohne Gruppe) für `words`: je Eintrag zusätzlich die
+/// NFD-Form (Grundbuchstabe + kombinierendes Zeichen, macOS, Zwischenablage)
+/// und, bei ASCII-Apostroph, die Form mit typografischem Apostroph (U+2019),
+/// jeweils auch kombiniert. Der Eingabetext wird nicht normalisiert, Offsets
+/// bleiben gleich.
+fn alternation<'a>(words: impl Iterator<Item = &'a str>) -> String {
+    let mut all: Vec<&str> = words.collect();
+    all.sort_unstable();
+    all.dedup();
+    let mut variants: Vec<String> = Vec::new();
+    for k in &all {
+        let curly = k.replace('\'', "\u{2019}");
+        let nfd = decompose_accents(k);
+        let curly_nfd = decompose_accents(&curly);
+        for v in [k.to_string(), curly, nfd, curly_nfd] {
+            variants.push(v);
+        }
+    }
+    variants.sort_unstable();
+    variants.dedup();
+    variants
+        .iter()
+        .map(|k| regex::escape(k).replace(' ', "[ _-]"))
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+/// Ein Zeichen, das in einem Schlüsselnamen vorkommen darf (`db_password`,
 /// `password-file`, `clientSecret`): Buchstaben, Ziffern, `_` und `-`.
-pub const KEY_NAME_CHARS: &str = r"[A-Za-z0-9_-]*";
+pub const KEY_NAME_CHAR: &str = "[A-Za-z0-9_-]";
 
 /// Alternation (ohne Gruppe) für den Rest eines Schlüsselnamens hinter seinem
-/// Präfix ([`KEY_NAME_CHARS`]): ein Schlüsselwort mit beliebigem Suffix **oder**
-/// ein Name, der auf `key` endet und einen typischen Geheimnis-Stamm
-/// haben (`app_key`, `ENCRYPTION_KEY`, `apiKey`, `signing-key`; Issue #1951).
-/// Ein bloßes `key` und Namen wie `primary_key`/`sort_key`/`cache_key`
-/// gehören nicht dazu; hinter dem Stamm folgt kein Suffix (`SharedAccessKeyName`
-/// bleibt, ein Name und kein Geheimnis). Groß-/Kleinschreibung regelt das `(?i)` des Musters,
-/// so deckt `apikey` auch die camelCase-Schreibweise ab.
+/// Präfix (`KEY_NAME_CHAR*`): ein Schlüsselwort mit beliebigem Suffix **oder**
+/// ein Name, der auf `key` endet und einen typischen Geheimnis-Stamm hat
+/// (`app_key`, `ENCRYPTION_KEY`, `apiKey`, `signing-key`; Issue #1951). Ein
+/// bloßes `key` und Namen wie `primary_key`/`sort_key`/`cache_key` gehören
+/// nicht dazu; hinter dem Stamm folgt kein Suffix (`SharedAccessKeyName` ist
+/// ein Name, kein Geheimnis). Groß-/Kleinschreibung regelt das `(?i)` des
+/// Musters, so deckt `apikey` auch die camelCase-Schreibweise ab.
 pub fn key_name_alternation() -> &'static str {
     static ALT: LazyLock<String> = LazyLock::new(|| {
         format!(
-            "(?:{}){KEY_NAME_CHARS}|(?:app|api|secret|encryption|signing|master|private|access)[_-]?key",
+            "(?:{}){KEY_NAME_CHAR}*|(?:app|api|secret|encryption|signing|master|private|access)[_-]?key",
             keyword_alternation()
         )
     });
     &ALT
 }
 
-/// Wörter für Kennwort/Passphrase (Teilmenge der Listen oben), deren
-/// unquotierter Wert bis zum Zeilenende reicht, weil Passphrasen aus
-/// mehreren Wörtern bestehen (Issue #1951). Ein Leerzeichen steht wie in
-/// den Listen für „Leerzeichen, `_` oder `-`“.
-const PASSWORD_FAMILY: &[&str] = &[
-    "password",
-    "passwd",
-    "passphrase",
-    "passwort",
-    "kennwort",
-    "mot de passe",
-    "phrase de passe",
-    "contraseña",
-    "contrasena",
-    "senha",
-    "passord",
-    "wachtwoord",
-    "lösenord",
+/// Die Kennwort- und Passphrasen-Wörter je UI-Sprache (Teilmenge von
+/// [`CREDENTIAL_KEYWORDS`], ein Test hält das fest): Der unquotierte Wert
+/// hinter ihnen reicht bis zum Zeilenende, weil Passphrasen aus mehreren
+/// Wörtern bestehen (Issue #1951). Jede Sprache aus
+/// [`CREDENTIAL_KEYWORDS`] hat hier mindestens einen Eintrag.
+pub const PASSWORD_KEYWORDS: &[(&str, &[&str])] = &[
+    ("en", &["password", "passwd", "passphrase"]),
+    ("de", &["passwort", "kennwort"]),
+    (
+        "fr",
+        &[
+            "mot de passe",
+            "mots de passe",
+            "phrase secrète",
+            "phrase secrete",
+            "phrase de passe",
+        ],
+    ),
+    (
+        "es",
+        &[
+            "contraseña",
+            "contrasena",
+            "frase de contraseña",
+            "frase de contrasena",
+        ],
+    ),
+    ("pt-BR", &["senha", "palavra-passe", "frase secreta"]),
+    (
+        "it",
+        &[
+            "parola d'ordine",
+            "parola chiave",
+            "frase di accesso",
+            "frase segreta",
+        ],
+    ),
+    (
+        "pl",
+        &[
+            "hasło",
+            "haslo",
+            "hasła",
+            "hasla",
+            "fraza hasła",
+            "fraza szyfrująca",
+        ],
+    ),
+    (
+        "cs",
+        &["heslo", "hesla", "přístupová fráze", "pristupova fraze"],
+    ),
+    ("uk", &["пароль", "парольна фраза"]),
+    ("ru", &["пароль", "парольная фраза", "кодовая фраза"]),
+    ("nl", &["wachtwoord", "wachtzin"]),
+    (
+        "ja",
+        &[
+            "パスワード",
+            "パスフレーズ",
+            "パスコード",
+            "暗証番号",
+            "合言葉",
+        ],
+    ),
+    ("zh-Hans", &["密码", "口令", "密码短语"]),
+    ("ko", &["비밀번호", "패스워드", "암호", "패스프레이즈"]),
+    ("sv", &["lösenord", "lösenordsfras", "nyckelfras"]),
+    ("da", &["adgangskode", "kodeord", "adgangsfrase"]),
+    ("nb", &["passord", "passfrase"]),
+    ("fi", &["salasana", "salasanalause"]),
+    ("id", &["kata sandi", "kata kunci", "sandi", "frasa sandi"]),
+    (
+        "vi",
+        &["mật khẩu", "mat khau", "cụm mật khẩu", "cum mat khau"],
+    ),
+    ("hi", &["पासवर्ड", "पासफ़्रेज़", "पासफ्रेज", "कूटशब्द"]),
+    (
+        "tr",
+        &[
+            "şifre",
+            "ŞİFRE",
+            "sifre",
+            "parola",
+            "parola ifadesi",
+            "PAROLA İFADESİ",
+        ],
+    ),
+    (
+        "el",
+        &[
+            "κωδικός πρόσβασης",
+            "κωδικος προσβασης",
+            "κωδικός",
+            "κωδικος",
+            "συνθηματικό",
+            "συνθηματικο",
+            "φράση πρόσβασης",
+            "φραση προσβασης",
+        ],
+    ),
+    ("hu", &["jelszó", "jelszo", "jelmondat"]),
+    (
+        "ro",
+        &["parolă", "parola", "frază secretă", "fraza secreta"],
+    ),
 ];
 
-/// Alternation (ohne Gruppe) über [`PASSWORD_FAMILY`].
-pub fn password_family_alternation() -> &'static str {
+/// Alternation (ohne Gruppe) über [`PASSWORD_KEYWORDS`], mit denselben
+/// Schreibweisen wie [`keyword_alternation`] (NFD, typografischer Apostroph).
+pub fn password_alternation() -> &'static str {
     static ALT: LazyLock<String> = LazyLock::new(|| {
-        let mut all: Vec<&str> = PASSWORD_FAMILY.to_vec();
-        all.sort_unstable();
-        all.dedup();
-        all.iter()
-            .map(|k| regex::escape(k).replace(' ', "[ _-]"))
-            .collect::<Vec<_>>()
-            .join("|")
+        alternation(
+            PASSWORD_KEYWORDS
+                .iter()
+                .flat_map(|(_, kws)| kws.iter().copied()),
+        )
     });
     &ALT
 }
@@ -605,6 +699,12 @@ fn decompose_accents(k: &str) -> String {
         decompose_char(c, &mut out);
     }
     out
+}
+
+/// The NFD spelling of a keyword, for tests of the keyword rules.
+#[cfg(test)]
+pub(super) fn nfd_for_tests(k: &str) -> String {
+    decompose_accents(k)
 }
 
 /// Volle kanonische Zerlegung eines Zeichens (rekursiv, damit Buchstaben mit

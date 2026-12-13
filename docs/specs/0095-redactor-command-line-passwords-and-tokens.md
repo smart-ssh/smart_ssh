@@ -81,15 +81,34 @@ bleiben unverändert.
 
 **A8.** Ein Wert in Anführungszeichen wird bis zum schließenden Anführungszeichen
 geschwärzt. Ein Wert ohne Anführungszeichen hinter einem Kennwort-Schlüssel
-(`password`, `passwd`, `passphrase` und ihre Entsprechungen in Deutsch,
-Französisch, Spanisch, Portugiesisch, Norwegisch, Niederländisch und
-Schwedisch) und `:` oder `=` wird bis zum Zeilenende geschwärzt, so dass
-`passphrase: correct horse battery staple` keines der Wörter behält.
-Ist der Wert ein YAML-Blockskalar (`|`, `|-`, `>`, `>-`), werden alle folgenden
-Zeilen geschwärzt, die tiefer eingerückt sind als die Schlüsselzeile; die erste
-Zeile ohne diese Einrückung bleibt. Ein Wert reicht nie über den Zeilenumbruch
-oder das Ende des Blockskalars hinaus. Bei sehr tiefer Einrückung (mehr als
-acht Leerzeichen) oder Tabulatoren wird im Zweifel mehr geschwärzt.
+und `:` oder `=` wird bis zum Zeilenende geschwärzt, so dass
+`passphrase: correct horse battery staple` keines der Wörter behält. Kennwort-
+Schlüssel sind `password`, `passwd`, `passphrase` und die Wörter für Kennwort
+und Passphrase in jeder Sprache der Schlüsselwortliste (A2), mit denselben
+Schreibweisen (Akzentformen, typografischer Apostroph), auch als Teil eines
+längeren Namens (`db_passphrase`). Beginnt der Wert mit einem Anführungszeichen,
+zu dem es auf der Zeile kein schließendes gibt, gilt er als Wert ohne
+Anführungszeichen und reicht bis zum Zeilenende. Steht der Wert erst auf der
+nächsten Zeile (`password:` ⏎ `hunter2`), wird er wie bisher geschwärzt, bei
+Wert ohne Anführungszeichen bis zum Ende seiner Zeile.
+
+Ist der Wert ein YAML-Blockskalar (`|`, `|-`, `|+`, `>`, `>-`, `>+`, auch mit
+Einrückungsziffer oder Kommentar), werden alle folgenden Zeilen geschwärzt, die
+tiefer eingerückt sind als die Schlüsselzeile (Leerzeichen und Tabulatoren
+zählen je als eine Einheit); leere Zeilen dazwischen gehören dazu, wenn danach
+noch eine tiefere Zeile folgt. Die erste Zeile, die nicht tiefer eingerückt ist,
+bleibt. Ein Wert reicht nie über den Zeilenumbruch oder das Ende des
+Blockskalars hinaus. Als Zeilenende gelten `\n`, `\r\n` und ein einzelnes `\r`.
+Steht die Schlüsselzeile tiefer als 32 Einheiten eingerückt, wird der
+Blockskalar ebenfalls vollständig geschwärzt, im Zweifel aber auch eine
+Folgezeile, die nicht tiefer eingerückt ist als die Schlüsselzeile.
+
+**A9 — Reihenfolge.** Die Regeln aus A7 und A8 laufen nach allen Regeln mit
+Anker (A1, Bearer/Basic, Docker-Authentifizierung, htpasswd, netrc,
+URL-Zugangsdaten). Sie nehmen ihnen den Anker nicht weg: `password=a curl -u
+user:x http://h` schwärzt beide Geheimnisse, und `db_token: Bearer …` behält die
+Wirkung der Bearer-Regel. Ein Wert, der auf der nächsten Zeile steht, bleibt
+geschwärzt, auch wenn auf der Schlüsselzeile nur Leerraum folgt.
 
 ## 4. Sicherheitszusagen
 
@@ -133,6 +152,24 @@ Bewusst nicht erkannt:
   Ausgang fest.
 - Solaris-Crypt-Formen (`$sha1$`, `$md5$`).
 - Ein generischer Hoch-Entropie-Fallback.
+- Schlüsselnamen (A7): Eine Zeile mit einem Namen, der kein Schlüsselwort
+  enthält und nicht auf `key` mit einem der genannten Stämme endet
+  (`token_value` ist erfasst, `credential_blob` nicht), bleibt unverändert.
+  Ein Name mit einem Schlüsselwort darin wird auch dann geschwärzt, wenn es
+  kein Geheimnis ist (`tokenizer=…`).
+- Mehrwortige Werte (A8): Der Wert endet am Zeilenende, nicht an einem
+  Trenner; `--password=x --host=h` schwärzt auch `--host=h`. Ein Wert in
+  Anführungszeichen, der über einen Zeilenumbruch reicht, wird nur bis zum
+  Zeilenende geschwärzt.
+- Blockskalare (A8): Die Schlüsselzeile muss `|`/`>` unmittelbar als Wert
+  tragen. Eine Schlüsselzeile tiefer als 32 Einheiten eingerückt kann
+  Geschwister mitschwärzen (nie weniger). Die Live-Ausgabe (Spec 0106) sieht
+  nur die letzten 4 KB der bereits angezeigten Ausgabe als Kontext: Ein
+  Blockskalar, dessen Rumpf länger ist, zeigt dort die Zeilen hinter diesen
+  4 KB im Klartext; das Ergebnis im Chat ist vollständig geschwärzt.
+- Die Marker der Regeln für A8 sind zwei Zeichen aus dem Unicode-Bereich für
+  private Nutzung (U+E000, U+E001); sie werden entfernt, wenn sie direkt hinter
+  einem Platzhalter stehen.
 
 ## 6. Abnahmefälle
 
