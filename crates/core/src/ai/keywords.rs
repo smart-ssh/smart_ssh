@@ -14,6 +14,9 @@
 //!
 //! Ein Leerzeichen in einem Eintrag steht für „Leerzeichen, `_` oder `-`“.
 //! Die Muster sind reine Alternationen ohne verschachtelte Quantoren.
+//!
+//! Ganze Schlüsselnamen (`SECRET_KEY`, `db_password`, `apiKey`) und der
+//! Wert einer Passphrase aus mehreren Wörtern: `redactor.rs`, Issue #1951.
 
 use std::sync::LazyLock;
 
@@ -529,6 +532,62 @@ pub fn keyword_alternation() -> &'static str {
         variants.dedup();
         variants
             .iter()
+            .map(|k| regex::escape(k).replace(' ', "[ _-]"))
+            .collect::<Vec<_>>()
+            .join("|")
+    });
+    &ALT
+}
+
+/// Zeichen, die an einen Schlüsselnamen anschließen dürfen (`db_password`,
+/// `password-file`, `clientSecret`): Buchstaben, Ziffern, `_` und `-`.
+pub const KEY_NAME_CHARS: &str = r"[A-Za-z0-9_-]*";
+
+/// Alternation (ohne Gruppe) für den Rest eines Schlüsselnamens hinter seinem
+/// Präfix ([`KEY_NAME_CHARS`]): ein Schlüsselwort mit beliebigem Suffix **oder**
+/// ein Name, der auf `key` endet und einen typischen Geheimnis-Stamm
+/// haben (`app_key`, `ENCRYPTION_KEY`, `apiKey`, `signing-key`; Issue #1951).
+/// Ein bloßes `key` und Namen wie `primary_key`/`sort_key`/`cache_key`
+/// gehören nicht dazu; hinter dem Stamm folgt kein Suffix (`SharedAccessKeyName`
+/// bleibt, ein Name und kein Geheimnis). Groß-/Kleinschreibung regelt das `(?i)` des Musters,
+/// so deckt `apikey` auch die camelCase-Schreibweise ab.
+pub fn key_name_alternation() -> &'static str {
+    static ALT: LazyLock<String> = LazyLock::new(|| {
+        format!(
+            "(?:{}){KEY_NAME_CHARS}|(?:app|api|secret|encryption|signing|master|private|access)[_-]?key",
+            keyword_alternation()
+        )
+    });
+    &ALT
+}
+
+/// Wörter für Kennwort/Passphrase (Teilmenge der Listen oben), deren
+/// unquotierter Wert bis zum Zeilenende reicht, weil Passphrasen aus
+/// mehreren Wörtern bestehen (Issue #1951). Ein Leerzeichen steht wie in
+/// den Listen für „Leerzeichen, `_` oder `-`“.
+const PASSWORD_FAMILY: &[&str] = &[
+    "password",
+    "passwd",
+    "passphrase",
+    "passwort",
+    "kennwort",
+    "mot de passe",
+    "phrase de passe",
+    "contraseña",
+    "contrasena",
+    "senha",
+    "passord",
+    "wachtwoord",
+    "lösenord",
+];
+
+/// Alternation (ohne Gruppe) über [`PASSWORD_FAMILY`].
+pub fn password_family_alternation() -> &'static str {
+    static ALT: LazyLock<String> = LazyLock::new(|| {
+        let mut all: Vec<&str> = PASSWORD_FAMILY.to_vec();
+        all.sort_unstable();
+        all.dedup();
+        all.iter()
             .map(|k| regex::escape(k).replace(' ', "[ _-]"))
             .collect::<Vec<_>>()
             .join("|")

@@ -239,7 +239,10 @@ and before server notes are returned to an MCP client
 The redactor recognises a **finite list of known secret formats**:
 
 - private key blocks (`-----BEGIN … PRIVATE KEY-----`);
-- `password=`, `token=`, `api_key=`-style assignments;
+- `password=`, `token=`, `api_key=`-style assignments, also for longer key
+  names (`SECRET_KEY=`, `db_password=`, `"apiKey":`) and with the whole
+  value of a multi-word passphrase or YAML block scalar
+  ([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md));
 - well-known token formats: AWS, GitHub, GitLab, Slack, Stripe, Google, npm,
   Anthropic, OpenAI, OpenRouter, Hugging Face, Twilio, SendGrid, JWTs,
   Azure `AccountKey=`;

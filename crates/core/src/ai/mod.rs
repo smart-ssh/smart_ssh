@@ -39,6 +39,8 @@ mod tests;
 #[cfg(test)]
 mod tests_issue270;
 #[cfg(test)]
+mod tests_key_names;
+#[cfg(test)]
 mod tests_netrc;
 #[cfg(test)]
 mod tests_provider_interaction;

@@ -64,6 +64,33 @@ ADO-Strings `Password=…;`, `glpat-`, `sk-ant-`, `sk-proj-`, `x-api-key:`,
 `Authorization: Basic`, Zugangsdaten in `https://`- und `ftp://`-URLs,
 `wget --password=`.
 
+## 3a. Schlüsselnamen und mehrwortige Werte (Issue #1951)
+
+**A7.** Ein Schlüsselname, der ein Schlüsselwort mit Präfix und/oder Suffix
+aus Buchstaben, Ziffern, `_` oder `-` enthält (`db_password=`, `clientSecret:`,
+`password-file=`) oder auf `key` endet und einen geheimnistypischen Stamm hat
+(`app`, `api`, `secret`, `encryption`, `signing`, `master`, `private`,
+`access`; `SECRET_KEY=`, `APP_KEY=`, `ENCRYPTION_KEY=`, `SIGNING_KEY=`,
+`apiKey`), gefolgt von einem optionalen schließenden Anführungszeichen und
+`:` oder `=`, wird im Wert geschwärzt; der Schlüsselname bleibt lesbar
+(`SECRET_KEY=[REDACTED]`, `{"apiKey": [REDACTED]}`). JSON-Schlüssel in
+Anführungszeichen zählen mit, ebenso die Query-Parameter-Form
+(`?apiKey=abc@def`). Ein bloßes `key=` und Namen ohne Geheimnis-Stamm
+(`primary_key`, `sort_key`, `cache_key`, `foreign_key`, `ssh_key_path`)
+bleiben unverändert.
+
+**A8.** Ein Wert in Anführungszeichen wird bis zum schließenden Anführungszeichen
+geschwärzt. Ein Wert ohne Anführungszeichen hinter einem Kennwort-Schlüssel
+(`password`, `passwd`, `passphrase` und ihre Entsprechungen in Deutsch,
+Französisch, Spanisch, Portugiesisch, Norwegisch, Niederländisch und
+Schwedisch) und `:` oder `=` wird bis zum Zeilenende geschwärzt, so dass
+`passphrase: correct horse battery staple` keines der Wörter behält.
+Ist der Wert ein YAML-Blockskalar (`|`, `|-`, `>`, `>-`), werden alle folgenden
+Zeilen geschwärzt, die tiefer eingerückt sind als die Schlüsselzeile; die erste
+Zeile ohne diese Einrückung bleibt. Ein Wert reicht nie über den Zeilenumbruch
+oder das Ende des Blockskalars hinaus. Bei sehr tiefer Einrückung (mehr als
+acht Leerzeichen) oder Tabulatoren wird im Zweifel mehr geschwärzt.
+
 ## 4. Sicherheitszusagen
 
 - **A3 — Nichts wird schwächer.** Jede Eingabe, die vor dieser Spec
@@ -92,7 +119,8 @@ Bewusst nicht erkannt:
   IPv6, Zeitangaben).
 - `echo <pw> | sudo -S …`: das Geheimnis ist im Text nicht als solches
   erkennbar.
-- `mysql -p <wert>` und `--password <wert>` mit Leerzeichen sowie
+- `mysql -p <wert>` und `--password <wert>` mit Leerzeichen (auch
+  `mysql -u root --password mydb`) sowie
   `ssh -p <port>`.
 - Datenbank-Strings mit rohem `,`, `;` oder `"` im Passwort (bräuchte
   Prozent-Dekodierung oder URL-Parsing).
