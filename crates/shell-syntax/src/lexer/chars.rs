@@ -22,7 +22,8 @@ pub(super) fn flag_of(c: char) -> Option<FlagKind> {
 
 /// Characters that change how text reads without showing up in it: at least
 /// everything the current filter flags (`is_deceptive_unicode` in
-/// `crates/core/src/filter/parser.rs`) plus the Unicode property
+/// `crates/core/src/filter/parser.rs`) plus the blank-looking braille pattern U+2800 and the object
+/// replacement character U+FFFC, the Unicode property
 /// `Default_Ignorable_Code_Point` and the format characters (category Cf) of
 /// the scripts that have them.
 fn is_invisible_format(c: char) -> bool {
@@ -42,11 +43,13 @@ fn is_invisible_format(c: char) -> bool {
             | 0x200B..=0x200F
             | 0x202A..=0x202E
             | 0x2060..=0x206F
+            | 0x2800
             | 0x3164
             | 0xFE00..=0xFE0F
             | 0xFEFF
             | 0xFFA0
             | 0xFFF0..=0xFFFB
+            | 0xFFFC
             | 0x110BD
             | 0x110CD
             | 0x13430..=0x1343F

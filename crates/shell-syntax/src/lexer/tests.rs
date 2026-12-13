@@ -79,7 +79,7 @@ fn double_quoted_part_holds_nested_parts() {
     assert!(matches!(inner_kinds[1], PartKind::Parameter(p) if !p.braced));
     assert!(matches!(inner_kinds[3], PartKind::Parameter(p) if p.braced));
     assert!(matches!(inner_kinds[5], PartKind::CommandSubstitution(_)));
-    assert!(matches!(inner_kinds[7], PartKind::Backticks { .. }));
+    assert!(matches!(inner_kinds[7], PartKind::Backticks(_)));
     assert!(matches!(inner_kinds[9], PartKind::Escape));
     // `\n` is not an escape inside double quotes: the backslash is text.
     assert!(matches!(inner_kinds[10], PartKind::Literal));
@@ -278,12 +278,25 @@ fn backticks_with_and_without_escape() {
     let w = words(input);
     assert!(matches!(
         &w[1].parts[0].kind,
-        PartKind::Backticks { tokens, has_escape: false } if tokens.len() == 2
+        PartKind::Backticks(tokens) if tokens.len() == 2
     ));
-    assert!(matches!(
-        &w[2].parts[0].kind,
-        PartKind::Backticks { tokens, has_escape: true } if tokens.is_empty()
-    ));
+    assert_eq!(w.len(), 2);
+}
+
+#[test]
+fn backticks_with_a_backslash_are_an_error_in_every_context() {
+    for input in [
+        "echo `ls \\`x\\``",
+        "echo \"`ls \\`x\\``\"",
+        "echo $(echo `ls \\`x\\``)",
+        "echo $(( `echo \\`1\\`` ))",
+        "echo ${a:-`ls \\`x\\``}",
+        "cat <<E\n`ls \\`x\\``\nE\n",
+        "echo `echo \\$HOME`",
+    ] {
+        assert_eq!(error_of(input), LexError::EscapedBackticks, "{input:?}");
+    }
+    assert!(LexError::EscapedBackticks.is_refusal());
 }
 
 #[test]
@@ -578,8 +591,13 @@ fn heredoc_body_may_hold_code_that_is_not_executed_as_tokens() {
 
 #[test]
 fn heredoc_in_command_substitution() {
-    let input = "echo $(cat <<EOF\nbody )\nEOF\n) after";
+    let input = "echo $(cat <<EOF\nbody\nEOF\n) after";
     assert_eq!(shape(input).len(), 3, "{:?}", shape(input));
+    // A body line with the closer is refused inside a substitution.
+    assert_eq!(
+        error_of("echo $(cat <<EOF\nbody )\nEOF\n) after"),
+        LexError::AmbiguousConstruct
+    );
 }
 
 #[test]
@@ -814,19 +832,7 @@ fn line_continuation_inside_a_token_is_refused() {
 }
 
 #[test]
-fn single_quote_does_not_quote_in_arithmetic_and_double_quoted_parameter_arguments() {
-    // bash: `echo "${x:-'$(echo hi)'}"` runs the substitution.
-    let w = &words("echo \"${x:-'$(id)'}\"")[1];
-    let PartKind::DoubleQuoted(inner) = &w.parts[0].kind else {
-        panic!()
-    };
-    let PartKind::Parameter(p) = &inner[0].kind else {
-        panic!()
-    };
-    assert!(p
-        .arg
-        .iter()
-        .any(|a| matches!(a.kind, PartKind::CommandSubstitution(_))));
+fn single_quotes_in_parameter_arguments_and_arithmetic() {
     // Unquoted, the single quotes protect the substitution.
     let w = &words("echo ${x:-'$(id)'}")[1];
     let PartKind::Parameter(p) = &w.parts[0].kind else {
@@ -836,15 +842,44 @@ fn single_quote_does_not_quote_in_arithmetic_and_double_quoted_parameter_argumen
         .arg
         .iter()
         .all(|a| !matches!(a.kind, PartKind::CommandSubstitution(_))));
-    // bash: `$(( '3' + 1 ))` is a syntax error; a quote there is text, and the
-    // expansion after it is read.
-    let w = &words("echo $(( '$(id)' ))")[1];
-    let PartKind::Arithmetic(parts) = &w.parts[0].kind else {
-        panic!()
-    };
-    assert!(parts
-        .iter()
-        .any(|a| matches!(a.kind, PartKind::CommandSubstitution(_))));
+    // After a trim or replace operator a single quote quotes, also inside
+    // double quotes.
+    for input in [
+        "echo \"${x#'}'}\"",
+        "echo \"${x//'}'/y}\"",
+        "echo \"${x%%'}'}\"",
+    ] {
+        assert!(
+            lex(input)
+                .tokens
+                .iter()
+                .all(|t| !matches!(t.kind, TokenKind::Error(_))),
+            "{input:?}"
+        );
+    }
+    // After the other operators (and in a subscript) the shells disagree
+    // where the expansion ends.
+    for input in [
+        "echo \"${x:-'}'$(id)}\"",
+        "echo \"${x=\'}\"",
+        "echo \"${x:+'a}\"",
+        "echo \"${x[']']}\"",
+        "echo $(( '3' + 1 ))",
+        "echo $(( '$(id)' ))",
+        "echo $[ '1' ]",
+        "echo $(( ')' ))",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+}
+
+#[test]
+fn ansi_c_quotes_in_double_quoted_parameter_arguments_and_here_document_bodies_are_refused() {
+    for input in ["echo \"${x:-$'a'}\"", "cat <<E\n$'a$(id)'\nE\n"] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    // In double quotes themselves `$'` is text.
+    assert!(shape("echo \"$'a'\"").len() == 2);
 }
 
 #[test]
@@ -862,34 +897,48 @@ fn here_document_delimiter_forms_the_tokenizer_cannot_compute_are_refused() {
             "{input:?}"
         );
     }
-    // A plain `$'…'` is quoted text; `$name` is text, not an expansion.
-    assert!(lex("cat <<$'EOF'\nx\nEOF\n")
-        .tokens
-        .iter()
-        .all(|t| !matches!(t.kind, TokenKind::Error(_))));
+    for input in ["cat <<$'EOF'\nx\nEOF\n", "cat <<$\"EOF\"\nx\nEOF\n"] {
+        assert_eq!(
+            error_of(input),
+            LexError::AmbiguousHereDocDelimiter,
+            "{input:?}"
+        );
+    }
 }
 
 #[test]
-fn here_document_ends_at_delimiter_followed_by_paren_inside_a_substitution() {
-    let input = "echo $(cat <<EOF\nx\nEOF) y";
-    let w = words(input);
-    let PartKind::CommandSubstitution(tokens) = &w[1].parts[0].kind else {
-        panic!()
-    };
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(&t.kind, TokenKind::HereDocBody(b) if b.delimiter_line.slice(input) == Some("EOF"))));
-    assert_eq!(words(input).len(), 3);
+fn here_document_body_lines_that_look_like_the_end_are_refused_inside_a_substitution() {
+    for input in [
+        "echo $(cat <<EOF\nx\nEOF) y",
+        "echo $(cat <<EOF\nx\nEOF \nEOF\n)",
+        "echo $(cat <<EOF\nEOF2\nEOF\n)",
+        "echo $(cat <<EOF\nx)\nEOF\n)",
+        "echo $(cat <<\"\"\nx\n\n)",
+        "echo `cat <<EOF\nx\nEOF)`",
+        "echo ${ cat <<EOF\nx}\nEOF\n}",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
     // At the top level `EOF)` is not the delimiter.
     assert_eq!(
         error_of("cat <<EOF\nx\nEOF)\n"),
         LexError::UnterminatedHereDoc
     );
-    // Inside backticks the end is ambiguous: refused.
-    assert_eq!(
-        error_of("echo `cat <<EOF\nx\nEOF)`"),
-        LexError::AmbiguousConstruct
-    );
+}
+
+#[test]
+fn a_continuation_that_joins_the_delimiter_line_is_refused() {
+    for input in [
+        "cat <<EOF\nEO\\\nF\nrm x\nEOF\n",
+        "echo $(cat <<EOF\nEO\\\nF\n)",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    // A quoted body has no continuations.
+    assert!(lex("cat <<'EOF'\nEO\\\nF\nEOF\n")
+        .tokens
+        .iter()
+        .all(|t| !matches!(t.kind, TokenKind::Error(_))));
 }
 
 #[test]
@@ -939,6 +988,8 @@ fn many_here_documents_on_one_line_are_read_in_linear_time() {
         n
     );
     assert!(lexer.work() <= 4 * input.len(), "work {}", lexer.work());
+    // One delimiter copied per body, however long the queue is.
+    assert_eq!(lexer.pending.copied, n);
 }
 
 #[test]
@@ -950,8 +1001,105 @@ fn hidden_characters_the_current_filter_flags_are_flagged() {
         '\u{fff0}',
         '\u{e0fff}',
         '\u{1160}',
+        '\u{2800}',
+        '\u{fffc}',
     ] {
         let input = format!("echo a{c}b");
         assert!(!lex(&input).flags.is_empty(), "U+{:04X}", c as u32);
     }
+}
+
+#[test]
+fn continuations_before_a_comment_or_a_descriptor_are_refused() {
+    for input in [
+        "echo a \\\n#; rm x",
+        "echo a \\\n\\\n#c",
+        "echo a \\\n2>f",
+        "echo a 2\\\n>f",
+        "echo a {fd}\\\n>f",
+    ] {
+        assert_eq!(error_of(input), LexError::LineContinuation, "{input:?}");
+    }
+    // Inside a word a `#` is text.
+    assert_eq!(shape("echo a\\\n#b"), ["W:echo", "W:a\\\n#b"]);
+}
+
+#[test]
+fn a_here_document_operator_without_a_word_after_it_is_refused() {
+    for input in [
+        "cat <<",
+        "cat << ;",
+        "cat << >f EOF\nx\nEOF\n",
+        "cat <<\nEOF\n",
+    ] {
+        assert_eq!(
+            error_of(input),
+            LexError::AmbiguousHereDocDelimiter,
+            "{input:?}"
+        );
+    }
+}
+
+#[test]
+fn reserved_words_and_double_parentheses_hidden_by_continuations_are_refused() {
+    for input in [
+        "echo $(\\\n[\\\n[ a ]])",
+        "echo $(f\\\nunction f { id; })",
+        "echo $(\\\n(\\\n(id)))",
+        "echo $(;\\\n(\\\n(id)))",
+        "i\\\nf",
+        "[\\\n[",
+    ] {
+        let found = lex(input).tokens.last().map(|t| t.kind.clone());
+        assert!(
+            matches!(found, Some(TokenKind::Error(_))),
+            "{input:?}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn extglob_groups_after_expansions_are_refused() {
+    for input in [
+        "echo $@(a|b)",
+        "echo $*(a)",
+        "echo $?(a)",
+        "echo a$!(b)",
+        "echo *(a)",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    assert_eq!(
+        shape("echo $a (b)"),
+        ["W:echo", "W:$a", "O:(", "W:b", "O:)"]
+    );
+}
+
+#[test]
+fn reserved_words_after_a_leading_redirection_in_a_nested_list_are_refused() {
+    for input in [
+        "echo $(>f if true; then id; fi)",
+        "echo $(2>f { id; })",
+        "echo $(<f while true; do id; done)",
+        "echo $(>f case a in a) id;; esac)",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    // A redirection after the command word changes nothing.
+    assert_eq!(shape("echo $(id >f; if true; then id; fi)").len(), 2);
+}
+
+#[test]
+fn unread_twice_restores_the_first_position_only_once() {
+    let mut lexer = Lexer::new("a b", DialectSet::BASH);
+    lexer.next_token(Mode::Normal);
+    let second = lexer.next_token(Mode::Normal);
+    lexer.unread();
+    lexer.unread();
+    assert_eq!(lexer.next_token(Mode::Normal), second);
+}
+
+#[test]
+fn words_are_not_split_inside() {
+    assert_eq!(shape("a-b c_d=e:f -x"), ["W:a-b", "W:c_d=e:f", "W:-x"]);
 }

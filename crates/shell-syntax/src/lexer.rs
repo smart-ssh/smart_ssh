@@ -13,7 +13,10 @@
 //!   failed attempts is charged to a budget of the input length, and using it
 //!   up is an error (`LexError::WorkBudget`), so the total work stays below a
 //!   small multiple of the input length,
-//! - to end a here-document body at `EOF)` inside `$(…)`, one `)` back.
+//!
+//! A here-document body that cannot be delimited without knowing the shell
+//! (a line that starts with the delimiter but is not exactly it, or that holds
+//! the closer of the surrounding substitution) is refused inside nested lists.
 //!
 //! Where the shell would read another command than the tokenizer (a line
 //! continuation inside an operator, constructs the list driver cannot follow)
@@ -24,7 +27,8 @@
 //! ([`list`]) tracks what it needs to find their end (`case` patterns,
 //! subshells, groups).
 //!
-//! Where the shell dialects diverge the code says `DIALECT` (sub-issue #1988).
+//! Where the shell dialects diverge the code says `DIALECT` (sub-issue #1988);
+//! the list is not complete (see `dialect.rs`).
 
 mod chars;
 mod expansion;
@@ -93,11 +97,16 @@ struct PendingHereDoc {
 /// The here-documents of the current line whose bodies are still to be read.
 /// Entries are never removed, only passed (`head`), so a snapshot is two
 /// numbers and restoring it costs nothing however many here-documents a line
-/// has.
-#[derive(Debug, Clone, Default)]
+/// has. It is deliberately not `Clone`: copying the queue per token is what
+/// made many here-documents on one line quadratic.
+#[derive(Debug, Default)]
 struct Pending {
     items: Vec<PendingHereDoc>,
     head: usize,
+    /// Delimiters copied out of the queue (one per body read); the tests bound
+    /// it.
+    #[cfg(test)]
+    copied: usize,
 }
 
 impl Pending {
@@ -112,6 +121,10 @@ impl Pending {
     fn pop_front(&mut self) -> Option<PendingHereDoc> {
         let item = self.items.get(self.head)?.clone();
         self.head += 1;
+        #[cfg(test)]
+        {
+            self.copied += 1;
+        }
         Some(item)
     }
 
@@ -130,7 +143,7 @@ impl Pending {
 }
 
 /// What [`Lexer::unread`] restores.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct Snapshot {
     pos: usize,
     pending: (usize, usize),
@@ -157,7 +170,7 @@ pub struct Lexer<'a> {
     /// `<<` (`Some(false)`) or `<<-` (`Some(true)`) was read: the next word is
     /// the delimiter.
     expect_delimiter: Option<bool>,
-    before_last: Snapshot,
+    before_last: Option<Snapshot>,
     /// Bytes consumed, re-reads counted again. Budgets the re-reads of failed
     /// `$((` attempts; the tests read it through [`Lexer::work`].
     work: usize,
@@ -181,7 +194,7 @@ impl<'a> Lexer<'a> {
             pending: Pending::default(),
             heredoc_due: false,
             expect_delimiter: None,
-            before_last: Snapshot::default(),
+            before_last: None,
             work: 0,
             wasted: 0,
             closer: None,
@@ -224,25 +237,30 @@ impl<'a> Lexer<'a> {
     }
 
     /// Puts the last token back, so it can be read again in another mode. Only
-    /// the last token can be un-read, and only once.
+    /// the last token can be un-read; a second call without a token in
+    /// between does nothing.
     pub fn unread(&mut self) {
-        let snapshot = std::mem::take(&mut self.before_last);
+        let Some(snapshot) = self.before_last.take() else {
+            return;
+        };
         self.pos = snapshot.pos;
         self.pending.restore(snapshot.pending);
         self.heredoc_due = snapshot.heredoc_due;
         self.expect_delimiter = snapshot.expect_delimiter;
     }
 
-    /// The next token in `mode`. After [`TokenKind::Error`] and at the end of
-    /// the input it yields [`TokenKind::Eof`] forever.
+    /// The next token in `mode`. At the end of the input it yields
+    /// [`TokenKind::Eof`] forever. After a [`TokenKind::Error`] the cursor is
+    /// at the end, so the list modes yield `Eof`; the explicit modes
+    /// (arithmetic, parameter) report their error again.
     pub fn next_token(&mut self, mode: Mode<'_>) -> Token {
         if self.depth == 0 {
-            self.before_last = Snapshot {
+            self.before_last = Some(Snapshot {
                 pos: self.pos,
                 pending: self.pending.mark(),
                 heredoc_due: self.heredoc_due,
                 expect_delimiter: self.expect_delimiter,
-            };
+            });
         }
         let blanks_first = matches!(mode, Mode::Normal | Mode::CasePattern) && !self.heredoc_due;
         if blanks_first {
@@ -278,8 +296,8 @@ impl<'a> Lexer<'a> {
     }
 
     /// Consumes one character (all its bytes) and returns its first byte.
-    /// This is the only place the cursor advances, so every byte is counted
-    /// and checked for flags here.
+    /// This is the only place bytes are consumed, so every byte is counted
+    /// and checked for flags here (rewinds move the cursor without it).
     fn bump(&mut self) -> Option<u8> {
         let first = self.peek()?;
         let len = if first < 0x80 {
@@ -380,13 +398,17 @@ impl<'a> Lexer<'a> {
             self.skip_blanks();
             let start = self.pos;
             let Some(byte) = self.peek() else {
+                if self.expect_delimiter.is_some() {
+                    return Err(LexError::AmbiguousHereDocDelimiter);
+                }
                 if !self.pending.is_empty() {
                     return Err(LexError::UnterminatedHereDoc);
                 }
                 return Ok(self.make(TokenKind::Eof, start));
             };
+            self.refuse_continued_word_start()?;
             let fd = if matches!(byte, b'0'..=b'9' | b'{') {
-                self.fd_prefix()
+                self.fd_prefix()?
             } else {
                 None
             };
@@ -414,6 +436,10 @@ impl<'a> Lexer<'a> {
                 }
                 _ => {
                     let word = self.word()?;
+                    if self.pos == start {
+                        // No byte consumed: refuse instead of looping.
+                        return Err(LexError::AmbiguousConstruct);
+                    }
                     if word
                         .parts
                         .iter()
@@ -430,6 +456,12 @@ impl<'a> Lexer<'a> {
                     }
                 }
             };
+            if self.expect_delimiter.is_some() && !matches!(kind, TokenKind::Word(_)) {
+                // `<<` followed by an operator, a redirection or a newline:
+                // the delimiter is a later word, which the shells read
+                // differently.
+                return Err(LexError::AmbiguousHereDocDelimiter);
+            }
             if let TokenKind::Redirect(redirect) = &kind {
                 if matches!(
                     redirect.op,
@@ -477,30 +509,49 @@ impl<'a> Lexer<'a> {
         Ok(())
     }
 
-    /// A word made of the parts of a reserved word with a continuation inside
+    /// The text of `word` without its line continuations: the text the shell
+    /// recognizes reserved words in. Every part counts with its source text,
+    /// so quoted or expanded parts never equal a reserved word.
+    pub(super) fn text_without_continuations(&self, word: &Word) -> String {
+        word.parts
+            .iter()
+            .filter(|p| !matches!(p.kind, crate::token::PartKind::LineContinuation))
+            .map(|p| p.span.slice(self.input).unwrap_or(""))
+            .collect()
+    }
+
+    /// A word that is a reserved word once its continuations are removed
     /// (`ca\<newline>se`) is that reserved word for the shell.
     fn refuse_hidden_reserved_word(&self, word: &Word) -> Res<()> {
-        const RESERVED: &[&str] = &[
-            "if", "then", "else", "elif", "fi", "do", "done", "case", "esac", "for", "while",
-            "until", "select", "in", "function", "coproc", "time", "{", "}", "[[", "]]", "!",
-        ];
-        use crate::token::PartKind;
         if !word
             .parts
             .iter()
-            .any(|p| matches!(p.kind, PartKind::LineContinuation))
+            .any(|p| matches!(p.kind, crate::token::PartKind::LineContinuation))
         {
             return Ok(());
         }
-        let mut text = String::new();
-        for part in &word.parts {
-            match part.kind {
-                PartKind::LineContinuation => {}
-                PartKind::Literal => text.push_str(part.span.slice(self.input).unwrap_or("")),
-                _ => return Ok(()),
-            }
+        if list::RESERVED_WORDS.contains(&self.text_without_continuations(word).as_str()) {
+            return Err(LexError::LineContinuation);
         }
-        if RESERVED.contains(&text.as_str()) {
+        Ok(())
+    }
+
+    /// Fails when continuations at the start of a word hide a `#` (a comment
+    /// for the shell) or the digits of a redirection descriptor.
+    fn refuse_continued_word_start(&self) -> Res<()> {
+        let mut at = 0;
+        while self.peek_at(at) == Some(b'\\') && self.peek_at(at + 1) == Some(b'\n') {
+            at += 2;
+        }
+        if at == 0 {
+            return Ok(());
+        }
+        let mut end = at;
+        while self.peek_at(end).is_some_and(|b| b.is_ascii_digit()) {
+            end += 1;
+        }
+        let descriptor = end > at && matches!(self.peek_at(end), Some(b'<' | b'>'));
+        if self.peek_at(at) == Some(b'#') || descriptor {
             return Err(LexError::LineContinuation);
         }
         Ok(())
@@ -593,16 +644,25 @@ impl<'a> Lexer<'a> {
 
     /// Digits or `{name}` directly before `<` or `>`: the descriptor and the
     /// number of bytes it takes. Only looks ahead over the descriptor itself.
-    fn fd_prefix(&self) -> Option<(RedirectFd, usize)> {
+    /// A continuation between the descriptor and the operator is refused: the
+    /// shell removes it and redirects that descriptor.
+    fn fd_prefix(&self) -> Res<Option<(RedirectFd, usize)>> {
         let start = self.pos;
-        let mut at = 0usize;
-        let after_digits = |at: usize| {
-            self.peek_at(at)
-                .is_some_and(|b| b == b'<' || b == b'>')
-                .then_some(())
-                .filter(|()| self.peek_at(at + 1) != Some(b'('))
+        let operator_at = |mut at: usize| -> Res<bool> {
+            let mut continued = false;
+            while self.peek_at(at) == Some(b'\\') && self.peek_at(at + 1) == Some(b'\n') {
+                at += 2;
+                continued = true;
+            }
+            let is_operator =
+                matches!(self.peek_at(at), Some(b'<' | b'>')) && self.peek_at(at + 1) != Some(b'(');
+            if continued && is_operator {
+                return Err(LexError::LineContinuation);
+            }
+            Ok(is_operator && !continued)
         };
-        if self.peek()? == b'{' {
+        let mut at = 0usize;
+        if self.peek().is_some_and(|b| b == b'{') {
             at = 1;
             while self
                 .peek_at(at)
@@ -610,20 +670,21 @@ impl<'a> Lexer<'a> {
             {
                 at += 1;
             }
-            if at == 1 || self.peek_at(at) != Some(b'}') {
-                return None;
+            if at == 1 || self.peek_at(at) != Some(b'}') || !operator_at(at + 1)? {
+                return Ok(None);
             }
-            after_digits(at + 1)?;
-            return Some((RedirectFd::Name(Span::new(start + 1, start + at)), at + 1));
+            return Ok(Some((
+                RedirectFd::Name(Span::new(start + 1, start + at)),
+                at + 1,
+            )));
         }
         while self.peek_at(at).is_some_and(|b| b.is_ascii_digit()) {
             at += 1;
         }
-        if at == 0 {
-            return None;
+        if at == 0 || !operator_at(at)? {
+            return Ok(None);
         }
-        after_digits(at)?;
-        Some((RedirectFd::Number(Span::new(start, start + at)), at))
+        Ok(Some((RedirectFd::Number(Span::new(start, start + at)), at)))
     }
 
     /// Registers the word after `<<` / `<<-` as a here-document delimiter.
@@ -666,7 +727,11 @@ impl<'a> Lexer<'a> {
         if self.peek().is_none() {
             return Err(LexError::UnterminatedParameter);
         }
-        let parts = self.parameter_argument(b'}', expansion::Ctx::ParamUnquoted)?;
+        let parts = self.parameter_argument(
+            b'}',
+            expansion::Ctx::ParamUnquoted,
+            expansion::SingleQuote::Quotes,
+        )?;
         let span = Span::new(start, self.pos);
         Ok(self.make(TokenKind::Word(Word { span, parts }), start))
     }

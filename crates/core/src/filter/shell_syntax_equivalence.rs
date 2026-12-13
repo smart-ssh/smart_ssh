@@ -70,7 +70,7 @@ fn scan_parts(parts: &[WordPart], input: &str, f: &mut Features) {
                 f.substitution_form = true;
                 scan_tokens(tokens, input, f);
             }
-            PartKind::CommandSubstitution(tokens) | PartKind::Backticks { tokens, .. } => {
+            PartKind::CommandSubstitution(tokens) | PartKind::Backticks(tokens) => {
                 scan_tokens(tokens, input, f);
             }
             _ => {}
@@ -146,10 +146,19 @@ fn old_word_ranges(cmd: &str, limit: usize) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// The same for the new tokens: runs of tokens with no blank between them.
-fn new_word_ranges(input: &str, limit: usize) -> Vec<(usize, usize)> {
+/// The same for the new tokens: runs of tokens with no blank between them,
+/// and the number of `Word` tokens that directly follow another `Word` token
+/// (a word the tokenizer split, which no shell does).
+fn new_word_ranges(input: &str, limit: usize) -> (Vec<(usize, usize)>, usize) {
     let mut ranges: Vec<(usize, usize)> = Vec::new();
+    let mut split_words = 0usize;
+    let mut previous_word_end = None;
     for token in Lexer::tokenize(input, DialectSet::BASH).tokens {
+        let is_word = matches!(token.kind, TokenKind::Word(_));
+        if token.span.start < limit && is_word && previous_word_end == Some(token.span.start) {
+            split_words += 1;
+        }
+        previous_word_end = is_word.then_some(token.span.end);
         if token.span.start >= limit
             || matches!(
                 token.kind,
@@ -167,7 +176,7 @@ fn new_word_ranges(input: &str, limit: usize) -> Vec<(usize, usize)> {
         }
     }
     ranges.retain(|&(_, end)| end < limit);
-    ranges
+    (ranges, split_words)
 }
 
 /// Where the old reading stops being comparable: the first comment or
@@ -185,39 +194,112 @@ fn comparable_limit(input: &str) -> usize {
         .map_or(input.len() + 1, |t| t.span.start)
 }
 
-/// Why `old` and `new` may differ for `input`: every difference between the
-/// two readings is listed here with its reason, and each reason must occur.
-const REASONS: &[&str] = &[
-    "here-document bodies are read as bodies, not as commands",
-    "a comment inside a substitution stays in the text of its word",
-    "the old canonical form writes `\\'` in `$'…'` as `\\x27`",
-    "the tokenizer ends with an Error token (unterminated quote or substitution) where the old lexer accepts the text",
-    "the old segment scanner splits at the `&` of `>&…` and `&>…` and at the `|` of `>|` (the filter strips those redirections before segmenting); the tokenizer reads each as one operator",
+/// The reasons a difference between the readings is accepted. Each excused
+/// input is listed with its reason in `filter-test-differences.jsonl`; the
+/// tests below compare that list with the differences they find, in both
+/// directions, so a new difference (or a fixed one) fails until the list says
+/// so.
+const REASONS: &[(&str, &str)] = &[
+    (
+        "heredoc",
+        "here-document bodies are read as bodies, not as commands",
+    ),
+    (
+        "comment",
+        "the old reading keeps a comment inside a substitution in the text of its word (and reads a quote in it as a quote)",
+    ),
+    (
+        "ansi-c-quote",
+        "the old canonical form writes `\\'` in `$'…'` as `\\x27`",
+    ),
+    (
+        "error",
+        "the tokenizer ends with an Error token (unterminated quote or substitution, or a refused form) where the old lexer accepts the text",
+    ),
+    (
+        "fd-operator",
+        "the old segment scanner splits at the `&` of `>&…` and `&>…` and at the `|` of `>|` (the filter strips those redirections before segmenting); the tokenizer reads each as one operator",
+    ),
+    (
+        "substitution-form",
+        "the old word splitter does not read `<(…)`, `>(…)` and `${ …; }` as one word; the shell does",
+    ),
+    (
+        "continuation-word",
+        "the old word splitter returns a line continuation between words as a word of its own; for the shell it is blank space",
+    ),
 ];
 
-fn known_difference(features: &Features) -> Option<&'static str> {
+const DIFFERENCES: &str =
+    include_str!("../../../shell-syntax/tests/data/filter-test-differences.jsonl");
+
+/// One excused input: `kind` is `segments` or `words`.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize)]
+struct Excused {
+    kind: String,
+    reason: String,
+    input: String,
+}
+
+/// The excused inputs of one kind, from the data file.
+fn listed(kind: &str) -> Vec<Excused> {
+    let mut list: Vec<Excused> = DIFFERENCES
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("an excused input per line"))
+        .filter(|e: &Excused| e.kind == kind)
+        .collect();
+    for excused in &list {
+        assert!(
+            REASONS.iter().any(|(key, _)| *key == excused.reason),
+            "unknown reason {:?}",
+            excused.reason
+        );
+    }
+    list.sort();
+    list
+}
+
+/// Fails with the differences between the found and the listed inputs. With
+/// `UPDATE_FILTER_DIFFERENCES` set it prints the found ones as lines for the
+/// data file instead.
+fn assert_listed(kind: &str, mut found: Vec<Excused>) {
+    found.sort();
+    let listed = listed(kind);
+    if found != listed {
+        let lines: Vec<String> = found
+            .iter()
+            .map(|e| serde_json::to_string(e).expect("serializable"))
+            .collect();
+        let missing: Vec<_> = found.iter().filter(|e| !listed.contains(e)).collect();
+        let stale: Vec<_> = listed.iter().filter(|e| !found.contains(e)).collect();
+        panic!(
+            "{kind}: unlisted differences: {missing:#?}\nlisted but gone: {stale:#?}\nall found:\n{}",
+            lines.join("\n")
+        );
+    }
+}
+
+/// The reason a difference is accepted for, by what the tokens show.
+fn segment_reason(features: &Features) -> Option<&'static str> {
     if features.heredoc {
-        return Some(REASONS[0]);
+        Some("heredoc")
+    } else if features.comment {
+        Some("comment")
+    } else if features.ansi_c_escaped_quote {
+        Some("ansi-c-quote")
+    } else if features.error {
+        Some("error")
+    } else if features.fd_operator {
+        Some("fd-operator")
+    } else {
+        None
     }
-    if features.comment {
-        return Some(REASONS[1]);
-    }
-    if features.ansi_c_escaped_quote {
-        return Some(REASONS[2]);
-    }
-    if features.error {
-        return Some(REASONS[3]);
-    }
-    if features.fd_operator {
-        return Some(REASONS[4]);
-    }
-    None
 }
 
 #[test]
 fn top_level_segments_equal_the_current_lexer() {
     let mut unexplained = Vec::new();
-    let mut seen = [0usize; REASONS.len()];
+    let mut found = Vec::new();
     let mut compared = 0usize;
     for input in inputs() {
         // The new tokenizer reports an error where the old lexer returns `None`.
@@ -229,11 +311,12 @@ fn top_level_segments_equal_the_current_lexer() {
         if old == new {
             continue;
         }
-        match known_difference(&features) {
-            Some(reason) => {
-                let at = REASONS.iter().position(|r| *r == reason).unwrap_or(0);
-                seen[at] += 1;
-            }
+        match segment_reason(&features) {
+            Some(reason) => found.push(Excused {
+                kind: "segments".into(),
+                reason: reason.into(),
+                input,
+            }),
             None => unexplained.push(format!("{input:?}\n   old {old:?}\n   new {new:?}")),
         }
     }
@@ -242,93 +325,79 @@ fn top_level_segments_equal_the_current_lexer() {
         unexplained.is_empty(),
         "{} differences without a reason:\n{}",
         unexplained.len(),
-        unexplained
-            .iter()
-            .take(40)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n")
+        unexplained.join("\n")
     );
-    for (reason, count) in REASONS.iter().zip(seen) {
-        assert!(count > 0, "stale reason: {reason}");
-    }
+    assert_listed("segments", found);
 }
-
-/// Why the word boundaries may differ (each must occur).
-const WORD_REASONS: &[&str] = &[
-    "the old word splitter does not read `<(…)`, `>(…)` and `${ …; }` as one word; the shell does (blanks and `;` inside them separate nothing)",
-    "the old word splitter does not start a comment after an operator or inside a substitution, so it reads a quote in the comment as a quote",
-    "the old word splitter returns a line continuation between words as a word of its own; for the shell it is blank space",
-];
 
 /// The words the tokenizer finds are the words the old reading finds, byte
 /// range for byte range, wherever the old lexer accepts the input and both
-/// stop at the same comment or here-document body.
+/// stop at the same comment or here-document body; and the tokenizer never
+/// splits a word in two (no `Word` token starts where another ends).
 #[test]
 fn word_boundaries_equal_the_current_lexer() {
-    let mut differing = Vec::new();
-    let mut seen = [0usize; WORD_REASONS.len()];
+    let mut unexplained = Vec::new();
+    let mut found = Vec::new();
     let mut compared = 0usize;
     for input in inputs() {
         if lex(&input, CommentMode::Strip).is_none() {
             continue;
         }
         let limit = comparable_limit(&input);
-        let (old, new) = (
-            old_word_ranges(&input, limit),
-            new_word_ranges(&input, limit),
-        );
+        let old = old_word_ranges(&input, limit);
+        let (new, split_words) = new_word_ranges(&input, limit);
         compared += 1;
-        if old != new {
-            let mut features = Features::default();
-            scan_tokens(
-                &Lexer::tokenize(&input, DialectSet::BASH).tokens,
-                &input,
-                &mut features,
-            );
-            let continuation_word = old.iter().any(|&(a, b)| {
-                input
-                    .get(a..b)
-                    .is_some_and(|w| !w.is_empty() && w.replace("\\\n", "").is_empty())
-            });
-            if features.substitution_form {
-                seen[0] += 1;
-                continue;
+        assert_eq!(split_words, 0, "a word split in two: {input:?}");
+        if old == new {
+            continue;
+        }
+        let mut features = Features::default();
+        scan_tokens(
+            &Lexer::tokenize(&input, DialectSet::BASH).tokens,
+            &input,
+            &mut features,
+        );
+        let continuation_word = old.iter().any(|&(a, b)| {
+            input
+                .get(a..b)
+                .is_some_and(|w| !w.is_empty() && w.replace("\\\n", "").is_empty())
+        });
+        let reason = if features.substitution_form {
+            Some("substitution-form")
+        } else if features.comment {
+            Some("comment")
+        } else if continuation_word {
+            Some("continuation-word")
+        } else {
+            None
+        };
+        match reason {
+            Some(reason) => found.push(Excused {
+                kind: "words".into(),
+                reason: reason.into(),
+                input,
+            }),
+            None => {
+                let show = |ranges: &[(usize, usize)]| {
+                    ranges
+                        .iter()
+                        .map(|&(a, b)| input.get(a..b).unwrap_or("?").to_string())
+                        .collect::<Vec<_>>()
+                };
+                unexplained.push(format!(
+                    "{input:?}\n   old {:?}\n   new {:?}",
+                    show(&old),
+                    show(&new)
+                ));
             }
-            if features.comment {
-                seen[1] += 1;
-                continue;
-            }
-            if continuation_word {
-                seen[2] += 1;
-                continue;
-            }
-            let show = |ranges: &[(usize, usize)]| {
-                ranges
-                    .iter()
-                    .map(|&(a, b)| input.get(a..b).unwrap_or("?").to_string())
-                    .collect::<Vec<_>>()
-            };
-            differing.push(format!(
-                "{input:?}\n   old {:?}\n   new {:?}",
-                show(&old),
-                show(&new)
-            ));
         }
     }
     assert!(compared > 1000, "only {compared} inputs compared");
-    for (reason, count) in WORD_REASONS.iter().zip(seen) {
-        assert!(count > 0, "stale reason: {reason}");
-    }
     assert!(
-        differing.is_empty(),
+        unexplained.is_empty(),
         "{} word boundary differences:\n{}",
-        differing.len(),
-        differing
-            .iter()
-            .take(40)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n")
+        unexplained.len(),
+        unexplained.join("\n")
     );
+    assert_listed("words", found);
 }

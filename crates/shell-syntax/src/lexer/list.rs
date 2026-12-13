@@ -44,8 +44,18 @@ const COMMAND_PREFIX_WORDS: &[&str] = &[
     "if", "then", "else", "elif", "do", "while", "until", "!", "time",
 ];
 
+/// Words the shell reads as reserved words in command position.
+pub(super) const RESERVED_WORDS: &[&str] = &[
+    "if", "then", "else", "elif", "fi", "do", "done", "case", "esac", "for", "while", "until",
+    "select", "in", "function", "coproc", "time", "{", "}", "[[", "]]", "!",
+];
+
 struct State {
     command_start: bool,
+    /// A redirection came before the command word: whether a reserved word
+    /// after it is one depends on the shell (DIALECT: bash 5 reads it, bash
+    /// 3.2, dash, mksh, posh and ash do not).
+    leading_redirect: bool,
     /// The next word is the target of a redirection, not a command.
     redirect_target: bool,
     /// `time` was read in command position: `-p` and `--` keep the command
@@ -60,6 +70,7 @@ impl State {
     fn new() -> Self {
         Self {
             command_start: true,
+            leading_redirect: false,
             redirect_target: false,
             after_time: false,
             parens: 0,
@@ -94,8 +105,14 @@ impl State {
         );
         match &token.kind {
             TokenKind::Newline if in_patterns => {}
-            TokenKind::Newline => self.command_start = true,
-            TokenKind::Redirect(_) => self.redirect_target = true,
+            TokenKind::Newline => {
+                self.command_start = true;
+                self.leading_redirect = false;
+            }
+            TokenKind::Redirect(_) => {
+                self.leading_redirect |= self.command_start;
+                self.redirect_target = true;
+            }
             TokenKind::Word(word) => {
                 if std::mem::take(&mut self.redirect_target) {
                     return;
@@ -154,12 +171,16 @@ impl State {
             Some(word) if COMMAND_PREFIX_WORDS.contains(&word) => {
                 self.after_time = word == "time";
             }
-            _ => self.command_start = false,
+            _ => {
+                self.command_start = false;
+                self.leading_redirect = false;
+            }
         }
     }
 
     fn operator(&mut self, op: Operator) {
         self.redirect_target = false;
+        self.leading_redirect = false;
         if let Some(case) = self.cases.last_mut() {
             match (case.state, op) {
                 (CaseState::Head { .. }, _) => return,
@@ -297,8 +318,10 @@ impl Lexer<'_> {
     /// it does not read `((…))` (arithmetic text with unbalanced quotes or
     /// parentheses), `[[ … ]]` (operands that look like operators), or the
     /// forms `function NAME` and `coproc NAME`, after which a compound command
-    /// follows without a command word. The top level is read by the parser,
-    /// which switches modes; inside `$(…)` there is no such driver yet.
+    /// follows without a command word; and reserved words after a leading
+    /// redirection, which the shells read differently. Continuations between
+    /// the parts of these forms do not hide them. The top level is read by the
+    /// parser, which switches modes; inside `$(…)` there is no such driver yet.
     fn refuse_unreadable_command(
         &self,
         state: &State,
@@ -309,19 +332,29 @@ impl Lexer<'_> {
             return Ok(());
         }
         let ambiguous = match &token.kind {
+            // Two `(` with nothing but continuations between them are `((`.
             TokenKind::Operator(Operator::LParen) => before.is_some_and(|b| {
                 matches!(b.kind, TokenKind::Operator(Operator::LParen))
-                    && b.span.end == token.span.start
+                    && self.only_continuations(b.span.end, token.span.start)
             }),
-            TokenKind::Word(word) => matches!(
-                word.span.slice(self.input),
-                Some("[[" | "function" | "coproc")
-            ),
+            TokenKind::Word(word) => {
+                let text = self.text_without_continuations(word);
+                matches!(text.as_str(), "[[" | "function" | "coproc")
+                    || (state.leading_redirect && RESERVED_WORDS.contains(&text.as_str()))
+            }
+            TokenKind::Operator(Operator::LBrace | Operator::RBrace) => state.leading_redirect,
             _ => false,
         };
         if ambiguous {
             return Err(LexError::AmbiguousConstruct);
         }
         Ok(())
+    }
+
+    /// Whether `from..to` holds nothing but `\<newline>` pairs.
+    fn only_continuations(&self, from: usize, to: usize) -> bool {
+        self.input
+            .get(from..to)
+            .is_some_and(|text| text.replace("\\\n", "").is_empty())
     }
 }

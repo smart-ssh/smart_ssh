@@ -12,9 +12,12 @@ use crate::token::{LexError, ParamOp, ParamOpKind, ParamPrefix, Parameter, PartK
 pub(super) enum Ctx {
     /// A word outside quotes.
     Unquoted,
-    /// Inside double quotes, an arithmetic expression or a here-document body:
-    /// `$'` and `$"` are text.
+    /// Inside double quotes or an arithmetic expression: `$'` and `$"` are
+    /// text.
     Quoted,
+    /// An unquoted here-document body. `$'` is text for bash, but other
+    /// shells differ, so it is refused.
+    HereDoc,
     /// The argument of `${…}` outside double quotes.
     ParamUnquoted,
     /// The argument of `${…}` inside double quotes. bash reads `$'…'` there
@@ -22,9 +25,18 @@ pub(super) enum Ctx {
     ParamQuoted,
 }
 
+/// How a single quote inside double-quoted `${…}` is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SingleQuote {
+    /// It quotes (after `#`, `%`, `/`).
+    Quotes,
+    /// The shells disagree where the expansion ends: refuse it.
+    Refuse,
+}
+
 impl Ctx {
     fn quoted(self) -> bool {
-        matches!(self, Ctx::Quoted | Ctx::ParamQuoted)
+        matches!(self, Ctx::Quoted | Ctx::HereDoc | Ctx::ParamQuoted)
     }
 }
 
@@ -43,6 +55,11 @@ impl Lexer<'_> {
             Some(b'(') => self.command_substitution()?,
             Some(b'{') => self.nested(|lexer| lexer.braced_expansion(ctx))?,
             Some(b'[') => self.arithmetic_bracket()?,
+            // DIALECT: only bash reads `$'…'` inside `"${…}"` (`extquote`);
+            // elsewhere the shells disagree about where it ends.
+            Some(b'\'') if matches!(ctx, Ctx::HereDoc | Ctx::ParamQuoted) => {
+                return Err(LexError::AmbiguousConstruct)
+            }
             Some(b'\'') if ctx != Ctx::Quoted => self.ansi_c_quoted()?,
             Some(b'"') if matches!(ctx, Ctx::Unquoted | Ctx::ParamUnquoted) => {
                 self.nested(|lexer| lexer.double_quoted(true))?
@@ -120,6 +137,8 @@ impl Lexer<'_> {
     /// `` `…` ``. The shell finds the closing backtick first (a backslash
     /// escapes the next character), then reads the text inside as a command
     /// list; so the text is read a second time here, bounded to that range.
+    /// A backslash inside is refused ([`LexError::EscapedBackticks`]): the
+    /// shell removes it before reading, which the spans cannot express.
     pub(super) fn backticks(&mut self) -> Res<WordPart> {
         let start = self.pos;
         self.bump();
@@ -138,21 +157,16 @@ impl Lexer<'_> {
                 Some(_) => {}
             }
         }
+        if has_escape {
+            return Err(LexError::EscapedBackticks);
+        }
         let after = self.pos;
-        let tokens = if has_escape {
-            Vec::new()
-        } else {
-            self.nested(|lexer| {
-                lexer.reread(inner_start, after - 1, after, |lexer| {
-                    lexer.list(Closer::Backticks)
-                })
-            })?
-        };
-        Ok(part(
-            PartKind::Backticks { tokens, has_escape },
-            start,
-            self.pos,
-        ))
+        let tokens = self.nested(|lexer| {
+            lexer.reread(inner_start, after - 1, after, |lexer| {
+                lexer.list(Closer::Backticks)
+            })
+        })?;
+        Ok(part(PartKind::Backticks(tokens), start, self.pos))
     }
 
     // ---- arithmetic -------------------------------------------------------------
@@ -173,13 +187,7 @@ impl Lexer<'_> {
         });
         match attempt {
             Ok(parts) => return Ok(part(PartKind::Arithmetic(parts), start, self.pos)),
-            Err(
-                refusal @ (LexError::NestingTooDeep
-                | LexError::LineContinuation
-                | LexError::AmbiguousConstruct
-                | LexError::AmbiguousHereDocDelimiter
-                | LexError::WorkBudget),
-            ) => return Err(refusal),
+            Err(refusal) if refusal.is_refusal() => return Err(refusal),
             Err(_) => {
                 self.wasted += self.work - work_before;
                 if self.wasted > self.input.len() {
@@ -236,12 +244,16 @@ impl Lexer<'_> {
                 b'"' => parts.push(self.double_quoted(false)?),
                 b'`' => parts.push(self.backticks()?),
                 b'$' => self.dollar(Ctx::Quoted, &mut parts)?,
-                // A single quote does not quote in an arithmetic expression
-                // (bash: `$(( '3' ))` is a syntax error), so it is text here.
+                // The shells pair single quotes in an expression to find its
+                // end, or reject them; the tokenizer does not tell which.
+                b'\'' => return Err(LexError::AmbiguousConstruct),
                 _ => {
                     self.bump();
                     while self.peek().is_some_and(|b| {
-                        !matches!(b, b'\\' | b'"' | b'`' | b'$' | b'(' | b')' | b'[' | b']')
+                        !matches!(
+                            b,
+                            b'\\' | b'"' | b'`' | b'$' | b'\'' | b'(' | b')' | b'[' | b']'
+                        )
                     }) {
                         self.bump();
                     }
@@ -301,7 +313,7 @@ impl Lexer<'_> {
             Ctx::ParamUnquoted
         };
         let subscript = if self.bump_if(b'[') {
-            let parts = self.parameter_argument(b']', arg_ctx)?;
+            let parts = self.parameter_argument(b']', arg_ctx, SingleQuote::Refuse)?;
             self.bump();
             Some(parts)
         } else {
@@ -310,8 +322,17 @@ impl Lexer<'_> {
         let op = self.parameter_operator(prefix == ParamPrefix::Indirect);
         let arg = if self.peek() == Some(b'}') {
             Vec::new()
-        } else if op.is_some() {
-            self.parameter_argument(b'}', arg_ctx)?
+        } else if let Some(op) = op {
+            // After a trim or replace operator a single quote quotes the
+            // pattern in every shell; after the others the shells disagree
+            // about where the expansion ends.
+            let single = match op.kind {
+                ParamOpKind::TrimPrefix | ParamOpKind::TrimSuffix | ParamOpKind::Replace => {
+                    SingleQuote::Quotes
+                }
+                _ => SingleQuote::Refuse,
+            };
+            self.parameter_argument(b'}', arg_ctx, single)?
         } else {
             return Err(LexError::InvalidParameter);
         };
@@ -330,8 +351,8 @@ impl Lexer<'_> {
         ))
     }
 
-    /// The length (in bytes, from the cursor + `ahead`) of the name, positional
-    /// or special parameter at that offset, as the offset after it.
+    /// The offset from the cursor just after the name, positional or special
+    /// parameter that starts at `ahead`, or `None` when none starts there.
     fn name_end(&self, ahead: usize) -> Option<usize> {
         let first = self.peek_at(ahead)?;
         let run = |predicate: fn(u8) -> bool| {
@@ -413,10 +434,14 @@ impl Lexer<'_> {
     }
 
     /// The text of a parameter expansion's argument or subscript up to
-    /// `terminator` (not consumed). Quotes nest in it; inside double quotes
-    /// only double quotes do (a single quote is text there), and `#` is never
-    /// a comment.
-    pub(super) fn parameter_argument(&mut self, terminator: u8, ctx: Ctx) -> Res<Vec<WordPart>> {
+    /// `terminator` (not consumed). Quotes nest in it. Inside double quotes a
+    /// single quote is read as `single` says; `#` is never a comment.
+    pub(super) fn parameter_argument(
+        &mut self,
+        terminator: u8,
+        ctx: Ctx,
+        single: SingleQuote,
+    ) -> Res<Vec<WordPart>> {
         let mut parts = Vec::new();
         loop {
             let Some(byte) = self.peek() else {
@@ -427,9 +452,9 @@ impl Lexer<'_> {
                 _ if byte == terminator => return Ok(parts),
                 b'\\' if ctx.quoted() => parts.push(self.quoted_escape()?),
                 b'\\' => parts.push(self.escape()?),
-                // Inside double quotes a single quote is text and the
-                // expansions after it are still read (`"${a:-'$(cmd)'}"`).
                 b'\'' if !ctx.quoted() => parts.push(self.single_quoted()?),
+                b'\'' if single == SingleQuote::Quotes => parts.push(self.single_quoted()?),
+                b'\'' => return Err(LexError::AmbiguousConstruct),
                 b'"' => parts.push(self.nested(|lexer| lexer.double_quoted(false))?),
                 b'`' => parts.push(self.backticks()?),
                 b'$' => self.dollar(ctx, &mut parts)?,
@@ -441,7 +466,7 @@ impl Lexer<'_> {
                     while self.peek().is_some_and(|b| {
                         b != terminator
                             && !matches!(b, b'\\' | b'"' | b'`' | b'$' | b'<' | b'>')
-                            && !(b == b'\'' && !ctx.quoted())
+                            && b != b'\''
                     }) {
                         self.bump();
                     }

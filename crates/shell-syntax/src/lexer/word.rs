@@ -55,6 +55,21 @@ impl Lexer<'_> {
                 b'<' | b'>' if self.peek_at(1) == Some(b'(') => {
                     parts.push(self.process_substitution()?);
                 }
+                b'(' => {
+                    // A group after a part that ends in an extglob prefix,
+                    // also an expansion (`$@(`, `$?(`).
+                    if parts.last().is_some_and(|last| {
+                        last.span.end == self.pos
+                            && matches!(
+                                last.kind,
+                                PartKind::Literal | PartKind::Glob | PartKind::Parameter(_)
+                            )
+                            && matches!(self.bytes[self.pos - 1], b'?' | b'*' | b'+' | b'@' | b'!')
+                    }) {
+                        self.refuse_extglob()?;
+                    }
+                    break;
+                }
                 _ if ends_word(byte) => break,
                 b'\\' => parts.push(self.escape()?),
                 b'\'' => parts.push(self.single_quoted()?),

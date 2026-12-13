@@ -81,13 +81,9 @@ pub enum PartKind {
     Parameter(Parameter),
     /// `$(…)`; the tokens inside, without the closing parenthesis.
     CommandSubstitution(Vec<Token>),
-    /// `` `…` ``. When the text inside has a backslash (which the shell
-    /// removes before reading the command), `tokens` is empty and
-    /// `has_escape` is set: the parser must decode the text itself.
-    Backticks {
-        tokens: Vec<Token>,
-        has_escape: bool,
-    },
+    /// `` `…` `` without a backslash inside; the tokens inside. With a
+    /// backslash the tokenizer reports [`LexError::EscapedBackticks`].
+    Backticks(Vec<Token>),
     /// `$((…))`; the parts of the expression.
     Arithmetic(Vec<WordPart>),
     /// `$[…]`; the parts of the expression.
@@ -289,9 +285,32 @@ pub enum LexError {
     /// A here-document delimiter whose text the tokenizer cannot compute as
     /// the shell does (`$'\n'` escapes, expansions inside the word).
     AmbiguousHereDocDelimiter,
+    /// A backtick substitution with a backslash inside. The shell removes the
+    /// backslashes before it reads the command, so the text has other byte
+    /// offsets than the input; until the parser decodes it (#1987) the
+    /// tokenizer refuses it instead of returning a part without tokens.
+    EscapedBackticks,
     /// Reading `$((` as arithmetic failed so often that trying the other
     /// reading again would exceed the work budget.
     WorkBudget,
+}
+
+impl LexError {
+    /// The errors that say "the tokenizer refuses to read this input" (as
+    /// opposed to "the input is incomplete"). A failed `$((` attempt passes
+    /// them through instead of reading the text as `$(` + `(`, because the
+    /// other reading would hide what the refusal protects.
+    pub fn is_refusal(self) -> bool {
+        matches!(
+            self,
+            LexError::NestingTooDeep
+                | LexError::LineContinuation
+                | LexError::AmbiguousConstruct
+                | LexError::AmbiguousHereDocDelimiter
+                | LexError::EscapedBackticks
+                | LexError::WorkBudget
+        )
+    }
 }
 
 /// A position the evaluation must treat with care (it feeds the Confirm floor).

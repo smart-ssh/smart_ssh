@@ -10,8 +10,9 @@ use crate::token::{HereDocBody, LexError, PartKind, Token, TokenKind, Word, Word
 /// The delimiter a word stands for and whether any part of it is quoted
 /// (then the body is taken literally). The shell removes quotes and
 /// backslashes but expands nothing in the delimiter. Forms whose text the
-/// shell computes in ways this function does not (escapes in `$'…'`, command
-/// substitutions and other expansions inside the word) are refused.
+/// shell computes in ways this function does not (command
+/// substitutions and other expansions inside the word, `$'…'` and `$"…"`)
+/// are refused.
 pub(super) fn delimiter_of(input: &str, word: &Word) -> Res<(String, bool)> {
     let mut text = String::new();
     let mut quoted = false;
@@ -23,15 +24,12 @@ pub(super) fn delimiter_of(input: &str, word: &Word) -> Res<(String, bool)> {
                 let whole = slice(part.span);
                 text.push_str(whole.get(1..whole.len().saturating_sub(1)).unwrap_or(""));
             }
-            PartKind::AnsiCQuoted => {
-                quoted = true;
-                let whole = slice(part.span);
-                if whole.contains('\\') {
-                    return Err(LexError::AmbiguousHereDocDelimiter);
-                }
-                text.push_str(whole.get(2..whole.len().saturating_sub(1)).unwrap_or(""));
+            // DIALECT: dash, zsh, posh and ash compute the text of `$'…'` and
+            // `$"…"` differently from bash.
+            PartKind::AnsiCQuoted | PartKind::LocaleQuoted(_) => {
+                return Err(LexError::AmbiguousHereDocDelimiter)
             }
-            PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
+            PartKind::DoubleQuoted(inner) => {
                 quoted = true;
                 for piece in inner {
                     let raw = slice(piece.span);
@@ -63,7 +61,7 @@ fn is_substitution(kind: &PartKind) -> bool {
     matches!(
         kind,
         PartKind::CommandSubstitution(_)
-            | PartKind::Backticks { .. }
+            | PartKind::Backticks(_)
             | PartKind::Arithmetic(_)
             | PartKind::ArithmeticBracket(_)
             | PartKind::ProcessSubstitution { .. }
@@ -90,36 +88,28 @@ impl Lexer<'_> {
             }
             self.skip_heredoc_line(quoted);
             let line_end = self.pos;
-            let line = &self.input[line_start..line_end];
-            let line = if strip_tabs {
-                line.trim_start_matches('\t')
+            let raw = &self.input[line_start..line_end];
+            let raw = if strip_tabs {
+                raw.trim_start_matches('\t')
             } else {
-                line
+                raw
             };
-            let mut found = line == delimiter;
-            // In `$(…)` the shell ends the body at a line that starts with the
-            // delimiter and a `)` (`EOF) y`); the `)` closes the substitution.
-            // Other lists end differently, so refuse it there.
-            let close_paren = if found || delimiter.is_empty() || self.closer.is_none() {
-                None
+            // The shell removes the continuations of an unquoted body before
+            // it compares the line with the delimiter.
+            let joined = if quoted {
+                std::borrow::Cow::Borrowed(raw)
             } else {
-                line.strip_prefix(delimiter)
-                    .filter(|rest| rest.starts_with(')'))
-                    .map(str::len)
+                std::borrow::Cow::Owned(raw.replace("\\\n", ""))
             };
-            let mut delimiter_end = line_end;
-            if let Some(rest) = close_paren {
-                if self.closer != Some(Closer::Paren) {
-                    return Err(LexError::AmbiguousConstruct);
-                }
-                delimiter_end = line_end - rest;
-                self.rewind(delimiter_end);
-                found = true;
-            } else {
-                self.bump_if(b'\n');
+            let found = joined == delimiter;
+            if !found {
+                self.refuse_unsafe_body_line(&joined, delimiter, raw.len() != joined.len())?;
+            } else if joined != raw {
+                return Err(LexError::AmbiguousConstruct);
             }
+            self.bump_if(b'\n');
             if found {
-                break (line_start, Span::new(line_start, delimiter_end));
+                break (line_start, Span::new(line_start, line_end));
             }
         };
         let after = self.pos;
@@ -148,6 +138,28 @@ impl Lexer<'_> {
         })
     }
 
+    /// Inside a nested list the shells disagree about where a body (and with
+    /// it the list) ends when a body line looks like the end: it starts with
+    /// the delimiter without being it, or it holds the closer of the list.
+    /// Such a line is refused there (DIALECT: bash ends `$(…)` at `EOF)`,
+    /// dash and others read it as body). A joined continuation that spells the
+    /// delimiter is refused everywhere.
+    fn refuse_unsafe_body_line(&self, line: &str, delimiter: &str, continued: bool) -> Res<()> {
+        if continued && line.starts_with(delimiter) && !delimiter.is_empty() {
+            return Err(LexError::AmbiguousConstruct);
+        }
+        let closer = match self.closer {
+            None => return Ok(()),
+            Some(Closer::Paren) => Some(')'),
+            Some(Closer::Brace) => Some('}'),
+            Some(Closer::Backticks) => None,
+        };
+        if line.starts_with(delimiter) || closer.is_some_and(|c| line.contains(c)) {
+            return Err(LexError::AmbiguousConstruct);
+        }
+        Ok(())
+    }
+
     /// Consumes a line up to (not including) its newline. In an unquoted body
     /// a backslash before the newline continues the line.
     fn skip_heredoc_line(&mut self, quoted: bool) {
@@ -173,7 +185,7 @@ impl Lexer<'_> {
             let at = self.pos;
             match byte {
                 b'\\' => parts.push(self.quoted_escape()?),
-                b'$' => self.dollar(Ctx::Quoted, &mut parts)?,
+                b'$' => self.dollar(Ctx::HereDoc, &mut parts)?,
                 b'`' => parts.push(self.backticks()?),
                 _ => {
                     self.bump();
