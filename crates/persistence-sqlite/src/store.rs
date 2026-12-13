@@ -939,18 +939,41 @@ impl ProfileStore for SqliteProfileStore {
                 .iter()
                 .filter_map(|raw| uuid::Uuid::parse_str(raw).ok())
                 .collect();
-        // `server_tags` wird per `ON DELETE CASCADE` automatisch entfernt.
+        // One transaction: the server row, and the rows that refer to it by
+        // text and so cannot cascade (issue #1952). `server_tags` and the chat
+        // sessions go via `ON DELETE CASCADE`. Checked tables that refer to a
+        // server id: `server_tags`, `prompt_history`, `chat_sessions` (all
+        // cascade), `filter_rules` and `note_revisions` (deleted here);
+        // `secrets` is cleared by `app_logic::servers::delete_server` before.
+        let server_id = id.0.to_string();
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
         let result = sqlx::query("DELETE FROM servers WHERE id = ?")
-            .bind(id.0.to_string())
-            .execute(&self.pool)
+            .bind(&server_id)
+            .execute(&mut *tx)
             .await
             .map_err(backend_err)?;
-
         if result.rows_affected() == 0 {
             return Err(ProfileError::ServerNotFound(*id));
         }
-        self.data_changes
-            .notify_many(&[DataKind::Servers, DataKind::Tags]);
+        // Exactly this server's scope: global and tag rules never match.
+        sqlx::query("DELETE FROM filter_rules WHERE scope_type = 'server' AND scope_value = ?")
+            .bind(&server_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(backend_err)?;
+        sqlx::query("DELETE FROM note_revisions WHERE target_type = 'server' AND target_id = ?")
+            .bind(&server_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(backend_err)?;
+        tx.commit().await.map_err(backend_err)?;
+
+        self.data_changes.notify_many(&[
+            DataKind::Servers,
+            DataKind::Tags,
+            DataKind::Rules,
+            DataKind::Notes,
+        ]);
         crate::chat_session_store::notify_removed(&self.chat_removal, &session_ids).await;
         Ok(())
     }
