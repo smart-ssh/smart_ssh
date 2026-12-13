@@ -216,59 +216,32 @@ pub fn plaintext_found_text(
                 .format("%Y-%m-%d %H:%M:%S UTC")
                 .to_string()
         })
-        .unwrap_or_else(|| match language {
-            Language::De => "unbekannt".to_string(),
-            Language::En => "unknown".to_string(),
-        });
+        .unwrap_or_else(|| plain(language, "label.unknown"));
     let size = info
         .size_bytes
         .map(format_size)
-        .unwrap_or_else(|| match language {
-            Language::De => "unbekannt".to_string(),
-            Language::En => "unknown".to_string(),
-        });
-    let (title, message, confirm) = match language {
-        Language::De => (
-            "Unverschlüsselte Datenbank gefunden",
-            format!(
-                "Am Datenpfad von Smart SSH liegt eine unverschlüsselte Datenbank. Sie wird \
-                 nur nach deiner Bestätigung verschlüsselt und danach wie deine eigene \
-                 verwendet: Server, Regeln und Einstellungen darin gelten dann als deine.{key}\n\n\
-                 Erkennst du die Datei nicht wieder, wähle „Beenden“: Dann wird nichts \
-                 verändert.\n\n\
-                 Datenpfad: {db_path}\nGröße: {size}\nZuletzt geändert: {modified}",
-                key = if generates_key {
-                    " Dafür wird auch ein neuer Schlüssel erzeugt."
-                } else {
-                    ""
-                },
-            ),
-            "Umwandeln und fortfahren",
-        ),
-        Language::En => (
-            "Unencrypted database found",
-            format!(
-                "An unencrypted database was found at the Smart SSH data path. It is only \
-                 encrypted after you confirm, and then used as your own: the servers, rules \
-                 and settings in it are treated as yours.{key}\n\n\
-                 If you do not recognize the file, choose Quit: nothing is changed.\n\n\
-                 Data path: {db_path}\nSize: {size}\nLast modified: {modified}",
-                key = if generates_key {
-                    " A new key is created for this."
-                } else {
-                    ""
-                },
-            ),
-            "Convert and continue",
-        ),
+        .unwrap_or_else(|| plain(language, "label.unknown"));
+    let key = if generates_key {
+        plain(language, "plaintext.new_key_note")
+    } else {
+        String::new()
     };
-    ChoiceDialogText {
-        title: title.to_string(),
+    let message = render(
+        language,
+        "plaintext.message",
+        &[
+            ("key", &key),
+            ("db_path", &db_path),
+            ("size", &size),
+            ("modified", &modified),
+        ],
+    );
+    quit_dialog(
+        language,
+        plain(language, "plaintext.title"),
         message,
-        confirm: confirm.to_string(),
-        cancel: quit_label(language),
-        extra: None,
-    }
+        "plaintext.confirm",
+    )
 }
 
 /// Spec 0101, A5: die **zweite** Bestätigung für „Neu anfangen“ — mit dem
