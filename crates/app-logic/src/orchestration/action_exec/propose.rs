@@ -307,9 +307,13 @@ pub(super) async fn apply_escalations(
     } else {
         None
     };
-    let preview =
-        evaluate_outgoing_preview(session, ctx.profile_store, transform_scope.as_ref(), action)
-            .await;
+    let preview = Box::pin(evaluate_outgoing_preview(
+        session,
+        ctx.profile_store,
+        transform_scope.as_ref(),
+        action,
+    ))
+    .await;
     let engine_decision = stricter_with_preview(evaluation.decision.clone(), preview.as_ref());
     let decision = engine_decision.clone();
     // `risk_assessment_for_action` is a pure function of `action`.

@@ -291,14 +291,14 @@ impl DecisionEnv<'_> {
         } else {
             None
         };
-        let preview = evaluate_outgoing_preview(
+        let preview = Box::pin(evaluate_outgoing_preview(
             session,
             self.profile_store,
             scope.as_ref(),
             &AiAction::SuggestCommand {
                 command: edited.clone(),
             },
-        )
+        ))
         .await;
         let preview_denial = preview
             .as_ref()
