@@ -103,13 +103,16 @@ stage_boundary() {
   # ADR 0176: `shell-syntax` has no normal dependency on another workspace crate
   # and none on an async runtime, UI or SSH library. Same pattern as above: the
   # tree goes into a variable so a failing `cargo tree` has its own error path.
-  # The first line is `shell-syntax` itself and is the only allowed workspace crate.
+  # The first line is `shell-syntax` itself and is the only allowed workspace crate:
+  # every other line that carries a local path `(/...)` is a workspace (path)
+  # dependency and fails, whatever its name. All features and all targets, so a
+  # feature-gated or target-specific dependency is seen too.
   step "shell-syntax has no workspace, async, UI or SSH dependency (ADR 0176)"
-  if ! tree_output="$(cargo tree -p shell-syntax -e normal --locked --prefix none)"; then
+  if ! tree_output="$(cargo tree -p shell-syntax -e normal --all-features --target all --locked --prefix none)"; then
     echo "::error::cargo tree -p shell-syntax failed - boundary check (ADR 0176) could not run"
     exit 1
   fi
-  if echo "$tree_output" | grep -vE '^shell-syntax ' | grep -E '^(ssh-manager-core|ssh-transport|persistence-sqlite|credentials-keyring|tls-config|ai-providers|mcp-server|speech|app-logic|app-shell|real-app-tests|smart-ssh-[a-zA-Z0-9_-]*|tokio|tokio-[a-zA-Z0-9_-]*|futures|futures-[a-zA-Z0-9_-]*|async-trait|tauri|tauri-[a-zA-Z0-9_-]*|russh|russh-[a-zA-Z0-9_-]*|reqwest)( |$)'; then
+  if echo "$tree_output" | grep -vE '^shell-syntax ' | grep -E '( \(/|^(tokio|tokio-[a-zA-Z0-9_-]*|futures|futures-[a-zA-Z0-9_-]*|async-trait|tauri|tauri-[a-zA-Z0-9_-]*|russh|russh-[a-zA-Z0-9_-]*|reqwest)( |$))'; then
     echo "::error::shell-syntax depends on a workspace crate, tokio, futures, async-trait, tauri, russh or reqwest (ADR 0176) - see line(s) above"
     exit 1
   fi
