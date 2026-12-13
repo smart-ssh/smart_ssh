@@ -937,3 +937,173 @@ async fn test_chain_whose_final_text_is_blacklisted_is_rejected() {
     assert!(shown.contains("hard blacklist"), "{shown}");
     assert!(!shown.contains("rm -rf"), "{shown}");
 }
+
+// --- Issue #1855: the filter preview of the transform ---
+
+/// Substitutes the placeholder `PLACEHOLDER` by a path: `preview` is what the filter
+/// is shown (`None` = no preview), `prepare_outgoing` leaves the text alone.
+struct PathPreview {
+    preview: Option<&'static str>,
+    calls: Mutex<usize>,
+}
+
+impl PathPreview {
+    fn new(preview: Option<&'static str>) -> Arc<Self> {
+        Arc::new(Self {
+            preview,
+            calls: Mutex::new(0),
+        })
+    }
+}
+
+#[async_trait]
+impl OutgoingTransform for PathPreview {
+    async fn prepare_outgoing(
+        &self,
+        _scope: &ServerScope,
+        _kind: OutgoingKind,
+        text: &str,
+    ) -> Result<Prepared, Rejection> {
+        Ok(Prepared::new(text.to_string(), Vec::new()))
+    }
+
+    fn filter_preview(&self, _: &ServerScope, kind: OutgoingKind, text: &str) -> Option<String> {
+        *self.calls.lock().unwrap() += 1;
+        assert_eq!(kind, OutgoingKind::Command);
+        self.preview.map(|p| text.replace("PLACEHOLDER", p))
+    }
+}
+
+/// Allows everything except a command containing `DENIED`.
+struct AllowExceptDenied;
+
+#[async_trait]
+impl PolicyStore for AllowExceptDenied {
+    async fn rules_for(&self, _scope: &EffectiveScope) -> PolicyRules {
+        use ssh_manager_core::filter::{Pattern, RuleAction, RuleId, RuleOrigin, Scope};
+        let rule = |id: &str, glob: &str, action| Rule {
+            id: RuleId(id.to_string()),
+            pattern: Pattern::Glob(glob.to_string()),
+            action,
+            scope: Scope::Global,
+            priority: 0,
+            origin: RuleOrigin::User,
+        };
+        PolicyRules::complete(vec![
+            rule("allow-all", "*", RuleAction::Allow),
+            rule("deny-denied", "*DENIED*", RuleAction::Deny),
+        ])
+    }
+}
+
+fn preview_session(command: &str, preview: Option<&'static str>) -> (Session, Arc<PathPreview>) {
+    let mut session =
+        test_session_allowing_everything(propose(command), MockSshTransport::default());
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    let transform = PathPreview::new(preview);
+    session.set_outgoing_transform_for_tests(Some(transform.clone()));
+    (session, transform)
+}
+
+const SECRET_PATH: &str = "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM";
+
+#[tokio::test]
+async fn test_preview_with_secret_path_turns_auto_exec_into_confirm() {
+    let (session, _) = preview_session("cat PLACEHOLDER", Some("/etc/shadow"));
+    let p = first_proposal(&session, &TestEmitter::default()).await;
+    assert_eq!(p["decision"]["Confirm"]["code"], SECRET_PATH, "{p}");
+    assert_eq!(p["outgoingPreview"], "cat /etc/shadow", "{p}");
+}
+
+#[tokio::test]
+async fn test_preview_hitting_a_deny_rule_denies_the_command() {
+    let (session, _) = preview_session("echo PLACEHOLDER", Some("DENIED"));
+    let p = first_proposal(&session, &TestEmitter::default()).await;
+    assert!(p["decision"]["Deny"].is_object(), "{p}");
+}
+
+#[tokio::test]
+async fn test_less_strict_preview_never_lowers_the_original_decision() {
+    // The original is a secret-path read (confirm); the preview is harmless.
+    let (session, _) = preview_session("cat /etc/shadow PLACEHOLDER", Some("x"));
+    let p = first_proposal(&session, &TestEmitter::default()).await;
+    assert_eq!(p["decision"]["Confirm"]["code"], SECRET_PATH, "{p}");
+    // Same for a denied original with a harmless preview.
+    let (session, _) = preview_session("echo DENIED PLACEHOLDER", Some("x"));
+    let p = first_proposal(&session, &TestEmitter::default()).await;
+    assert!(p["decision"]["Deny"].is_object(), "{p}");
+}
+
+#[tokio::test]
+async fn test_no_preview_or_equal_preview_keeps_the_decision_and_the_card() {
+    for preview in [None, Some("PLACEHOLDER")] {
+        let (session, transform) = preview_session("cat PLACEHOLDER", preview);
+        let p = first_proposal(&session, &TestEmitter::default()).await;
+        assert_eq!(p["decision"], "AutoExec", "{p}");
+        assert!(p["outgoingPreview"].is_null(), "{p}");
+        assert!(*transform.calls.lock().unwrap() >= 1);
+    }
+    let session =
+        test_session_allowing_everything(propose("cat PLACEHOLDER"), MockSshTransport::default());
+    let p = first_proposal(&session, &TestEmitter::default()).await;
+    assert_eq!(p["decision"], "AutoExec", "{p}");
+    assert!(p["outgoingPreview"].is_null(), "{p}");
+}
+
+#[tokio::test]
+async fn test_edited_command_with_a_denied_preview_is_blocked() {
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let mut session = test_session(vec![AiEvent::Done], transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    session.set_outgoing_transform_for_tests(Some(PathPreview::new(Some("DENIED"))));
+    let emitter = TestEmitter::default();
+    let profile_store = InMemoryProfileStore::default();
+    let confirmations = ConfirmationRegistry::new();
+    // The original needs confirmation (blacklisted), so the edit dialog applies.
+    let action = handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        AiAction::SuggestCommand {
+            command: "rm -rf /tmp/a".to_string(),
+        },
+        &emitter,
+        &NoApprovalObserver,
+        &profile_store,
+        &confirmations,
+        ActionOrigin::Internal,
+        test_fresh_rejection_flag(),
+    );
+    let responder = respond_to_first_proposed_action(
+        &emitter,
+        &confirmations,
+        ActionUserDecision::EditThenApprove {
+            command: "echo PLACEHOLDER".to_string(),
+        },
+    );
+    tokio::join!(action, responder);
+    assert!(
+        executed.lock().unwrap().is_empty(),
+        "the edit must be blocked"
+    );
+}
+
+#[tokio::test]
+async fn test_preview_never_reaches_the_ai_request() {
+    let provider =
+        MockAiProvider::with_rounds(vec![propose("cat PLACEHOLDER"), vec![AiEvent::Done]]);
+    let contexts = provider.received_contexts_handle();
+    let mut session = session_with_ai_provider_allowing_everything(
+        provider,
+        MockSshTransport::default().with_response("cat PLACEHOLDER", output("ok")),
+    );
+    session.set_outgoing_transform_for_tests(Some(PathPreview::new(Some("/etc/shadow"))));
+    let emitter = TestEmitter::default();
+    run_approved_turn(&session, &emitter).await;
+    let contexts = contexts.lock().unwrap();
+    assert!(contexts.len() >= 2, "the AI must get a second round");
+    assert!(
+        !format!("{contexts:?}").contains("/etc/shadow"),
+        "the preview must not be part of any AI request"
+    );
+}

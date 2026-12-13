@@ -122,6 +122,7 @@ pub(crate) async fn handle_action_proposed(
     let escalated = apply_escalations(&ctx, &action, &evaluation, server_tags_unavailable).await;
     let risk_assessment = escalated.risk_assessment;
     let uses_password = escalated.uses_password;
+    let preview = escalated.preview;
 
     // Spec 0088, A1.2/A1.4: registration stays BEFORE the awaits for preview
     // and second opinion (a click in between must not be lost).
@@ -136,6 +137,7 @@ pub(crate) async fn handle_action_proposed(
         &escalated.decision,
         uses_password,
         risk_assessment.clone(),
+        preview.as_ref(),
     )
     .await;
 
@@ -246,6 +248,8 @@ pub(super) struct Escalated {
     pub(super) decision: Decision,
     risk_assessment: Option<RiskAssessment>,
     uses_password: bool,
+    /// Issue #1855: the evaluated preview of the outgoing transform, if any.
+    preview: Option<OutgoingPreview>,
 }
 
 /// Outcome of the second-opinion step (Spec 0026, 0092 A3, issue #102).
@@ -296,8 +300,18 @@ pub(super) async fn apply_escalations(
     server_tags_unavailable: bool,
 ) -> Escalated {
     let session = ctx.session;
-    let engine_decision = evaluation.decision.clone();
-    let decision = evaluation.decision.clone();
+    // Issue #1855: the transform's preview is evaluated like the original
+    // text; the stricter engine decision goes into the chain.
+    let transform_scope = if session.safety.outgoing_transform.is_some() {
+        Some(super::super::outgoing::outgoing_scope(session, ctx.profile_store).await)
+    } else {
+        None
+    };
+    let preview =
+        evaluate_outgoing_preview(session, ctx.profile_store, transform_scope.as_ref(), action)
+            .await;
+    let engine_decision = stricter_with_preview(evaluation.decision.clone(), preview.as_ref());
+    let decision = engine_decision.clone();
     // `risk_assessment_for_action` is a pure function of `action`.
     let risk_assessment = risk_assessment_for_action(action);
 
@@ -305,17 +319,15 @@ pub(super) async fn apply_escalations(
     // (issue #826). Here: read the facts, escalate, then consume exactly the
     // one-shot flags the result names.
     let uses_password = feeds_stored_sudo_password(session, action);
-    let transform_scope = if session.safety.outgoing_transform.is_some() {
-        Some(super::super::outgoing::outgoing_scope(session, ctx.profile_store).await)
-    } else {
-        None
-    };
     let mut facts = escalation_facts(
         session,
         action,
         risk_assessment.as_ref(),
         transform_scope.as_ref(),
     );
+    if let Some(preview) = &preview {
+        merge_preview_facts(&mut facts, session, preview, transform_scope.as_ref());
+    }
     facts.mcp_origin = ctx.is_mcp();
     facts.server_tags_unavailable = server_tags_unavailable;
     facts.earlier_rejection = ctx
@@ -345,6 +357,7 @@ pub(super) async fn apply_escalations(
         decision,
         risk_assessment,
         uses_password,
+        preview,
     }
 }
 
@@ -400,6 +413,7 @@ async fn announce_proposal(
     decision: &Decision,
     uses_password: bool,
     risk_assessment: Option<RiskAssessment>,
+    preview: Option<&OutgoingPreview>,
 ) -> Option<serde_json::Value> {
     let auto_exec_rules = if matches!(decision, Decision::AutoExec) {
         auto_exec_rules_for(ctx.session, ctx.profile_store, action, evaluation).await
@@ -428,6 +442,7 @@ async fn announce_proposal(
             risk_assessment,
             origin: ctx.origin.clone(),
             auto_exec_rules,
+            outgoing_preview: preview.map(|p| p.redacted_text(ctx.session)),
         },
     );
     ctx.session

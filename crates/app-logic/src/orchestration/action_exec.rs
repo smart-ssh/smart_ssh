@@ -7,6 +7,7 @@ mod decision;
 mod execute;
 mod injection;
 mod logging;
+mod outgoing_preview;
 mod propose;
 mod rejected_action;
 mod risk;
@@ -21,7 +22,8 @@ pub(crate) use risk::state_independent_escalation_code;
 
 // Sibling items reach each other (and the test modules) through this module.
 use self::{
-    decision::*, execute::*, injection::*, logging::*, propose::*, rejected_action::*, risk::*,
+    decision::*, execute::*, injection::*, logging::*, outgoing_preview::*, propose::*,
+    rejected_action::*, risk::*,
 };
 use super::pending_confirmation::PendingConfirmation;
 

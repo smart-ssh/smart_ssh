@@ -402,6 +402,7 @@
     "discardedAfterReconnect": "Dibuang setelah koneksi dibuat ulang. Tidak ada yang dijalankan.",
     "expiredTimeout": "Tidak dijawab tepat waktu dan dibuang. Tidak ada yang dijalankan.",
     "expiredUnknown": "Permintaan ini tidak lagi tertunda. Tidak ada yang dijalankan.",
+    "outgoingPreview": "Akan dijalankan sebagai:",
     "usesStoredSudoPassword": "Dijalankan dengan kata sandi sudo yang tersimpan.",
     "writeMayUseStoredSudoPassword": "Jika izin tulis tidak ada, aplikasi menulis menggunakan kata sandi sudo yang tersimpan (sudo).",
     "takeIntoNote": "Masukkan ke catatan",

@@ -404,6 +404,7 @@
     "discardedAfterReconnect": "Eliminată după restabilirea conexiunii. Nu s-a executat nimic.",
     "expiredTimeout": "Fără răspuns la timp, eliminată. Nu s-a executat nimic.",
     "expiredUnknown": "Cererea nu mai este în așteptare. Nu s-a executat nimic.",
+    "outgoingPreview": "Se va rula ca:",
     "usesStoredSudoPassword": "Rulează cu parola sudo stocată.",
     "writeMayUseStoredSudoPassword": "Dacă lipsește permisiunea de scriere, aplicația scrie cu parola sudo stocată (sudo).",
     "takeIntoNote": "Preia în notiță",

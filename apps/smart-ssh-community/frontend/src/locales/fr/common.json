@@ -404,6 +404,7 @@
     "discardedAfterReconnect": "Abandonnée après le rétablissement de la connexion. Rien n’a été exécuté.",
     "expiredTimeout": "Sans réponse à temps, donc abandonnée. Rien n’a été exécuté.",
     "expiredUnknown": "Cette demande n’est plus en attente. Rien n’a été exécuté.",
+    "outgoingPreview": "S’exécutera comme :",
     "usesStoredSudoPassword": "S’exécute avec le mot de passe sudo enregistré.",
     "writeMayUseStoredSudoPassword": "Si la permission d’écriture manque, l’application écrit avec le mot de passe sudo enregistré (sudo).",
     "takeIntoNote": "Reprendre dans la note",

@@ -403,6 +403,7 @@
     "discardedAfterReconnect": "Forkastet etter at forbindelsen ble gjenopprettet. Ingenting ble kjørt.",
     "expiredTimeout": "Ikke besvart i tide og forkastet. Ingenting ble kjørt.",
     "expiredUnknown": "Forespørselen venter ikke lenger. Ingenting ble kjørt.",
+    "outgoingPreview": "Kjøres som:",
     "usesStoredSudoPassword": "Kjøres med det lagrede sudo-passordet.",
     "writeMayUseStoredSudoPassword": "Hvis skrivetillatelse mangler, skriver appen med det lagrede sudo-passordet (sudo).",
     "takeIntoNote": "Ta inn i notat",

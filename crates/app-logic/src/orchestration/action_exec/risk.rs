@@ -127,6 +127,26 @@ pub(super) fn escalation_facts(
     }
 }
 
+/// Issue #1855: the preview of the outgoing transform is a second text the
+/// secret-path, `sftp-server` and red-risk steps look at. The original's
+/// finding stays; the preview's fills in where the original has none.
+pub(super) fn merge_preview_facts(
+    facts: &mut super::super::escalation::EscalationFacts,
+    session: &Session,
+    preview: &OutgoingPreview,
+    transform_scope: Option<&ssh_manager_core::outgoing::ServerScope>,
+) {
+    let action = preview.action();
+    let assessment = risk_assessment_for_action(&action);
+    let from_preview = escalation_facts(session, &action, assessment.as_ref(), transform_scope);
+    facts.secret_path = facts.secret_path.take().or(from_preview.secret_path);
+    facts.sftp_server = facts.sftp_server.take().or(from_preview.sftp_server);
+    facts.red_risk_reason = facts
+        .red_risk_reason
+        .take()
+        .or(from_preview.red_risk_reason);
+}
+
 /// Issue #596: the escalation code that does not depend on the user's choice,
 /// for the verdict of a rule suggestion: the code of the step that would turn
 /// an `AutoExec` into a `Confirm` for `command` (chat origin, no earlier

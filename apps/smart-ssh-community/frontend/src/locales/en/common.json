@@ -403,6 +403,7 @@
     "discardedAfterReconnect": "Discarded after the connection was re-established. Nothing was run.",
     "expiredTimeout": "Not answered in time and discarded. Nothing was run.",
     "expiredUnknown": "This request is no longer pending. Nothing was run.",
+    "outgoingPreview": "Will run as:",
     "usesStoredSudoPassword": "Runs using the stored sudo password.",
     "writeMayUseStoredSudoPassword": "If write permission is missing, the app writes using the stored sudo password (sudo).",
     "takeIntoNote": "Take into note",

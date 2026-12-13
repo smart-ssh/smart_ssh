@@ -150,6 +150,22 @@ unmittelbar nach dem Sudo-Passwort-Schritt; die Erklärung zur Bestätigung
 (Regelvorschlag) nennt denselben Code. Ohne registrierte Umwandlung ändert sich
 nichts.
 
+**Vorschau für den Filter.** Die Umwandlung kann zu einem Befehl zusätzlich eine
+**Vorschau** nennen: den Text, den sie senden wird, mit allen Ersetzungen, deren
+Wert angezeigt werden darf (z. B. ein Pfad). Geheimnisse bleiben in der Vorschau
+unersetzt; sie enthält nie einen geheimen Wert (reine Abfrage ohne
+Nebenwirkung, Standardantwort: keine Vorschau). Bei mehreren Umwandlungen wirken
+die Vorschauen in der Reihenfolge der Registrierung hintereinander. Weicht die
+Vorschau vom Original ab, wertet der Kern beide mit Filter und Eskalationskette
+aus (Spec 0002, Abschnitt 7); die strengere Entscheidung gilt, auch für einen
+bearbeiteten Befehl (dort blockiert ein Deny von Original oder Vorschau). Die
+Bestätigungskarte zeigt die Vorschau zusätzlich zum Original („Wird ausgeführt
+als:“), damit der Nutzer den ersetzten Pfad sieht, den er bestätigt. Die Vorschau
+geht nie an den KI-Anbieter oder in einen Prompt und läuft vor Anzeige durch den
+Redactor der Sitzung. Für `WriteRemoteFile`-Inhalt gibt es keine Vorschau. Ohne
+Umwandlung oder ohne Vorschau gibt es keine zweite Auswertung; Entscheidungen und
+Karte bleiben unverändert.
+
 **Struktur-Prüfung.** Ein umgewandeltes Kommando muss, wenn es vom
 freigegebenen abweicht, in dieselbe Anzahl Top-Level-Teilkommandos zerfallen
 (`|`, `&&`, `||`, `;`, mit dem Parser der Filter-Engine, ohne Zählung von

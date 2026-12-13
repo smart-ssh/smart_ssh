@@ -104,6 +104,25 @@ pub trait OutgoingTransform: Send + Sync {
     ) -> bool {
         false
     }
+
+    /// Pure query: the text this transform will send for `text`, with every
+    /// substitution whose value may be shown applied (e.g. a path). Values
+    /// that must stay secret remain in their unsubstituted form, so the
+    /// preview never contains a secret value. No side effects; synchronous.
+    ///
+    /// The core evaluates the original text and the preview with the filter
+    /// and escalation chain and applies the stricter decision, so a
+    /// substitution cannot turn a command that needs confirmation into one
+    /// that runs without it. Only consulted for [`OutgoingKind::Command`].
+    /// Default: `None` (no preview; only the original text is evaluated).
+    fn filter_preview(
+        &self,
+        _scope: &ServerScope,
+        _kind: OutgoingKind,
+        _text: &str,
+    ) -> Option<String> {
+        None
+    }
 }
 
 /// Several transforms run as one (issue #893, Spec 0038).
@@ -113,7 +132,9 @@ pub trait OutgoingTransform: Send + Sync {
 /// transforms are returned together, in order. The first [`Rejection`] stops
 /// the chain and nothing of the partial result is returned.
 /// `requires_confirmation` is `true` if any transform answers `true`
-/// (fail-closed). The core's checks on the transformed text (hard blacklist,
+/// (fail-closed). `filter_preview` chains like `prepare_outgoing` (a
+/// transform returning `None` leaves the current text as it is) and is `None`
+/// when no transform returned a preview. The core's checks on the transformed text (hard blacklist,
 /// redactor update, rejection redaction) apply to the final text, once.
 pub struct CompositeOutgoingTransform {
     transforms: Vec<Arc<dyn OutgoingTransform>>,
@@ -162,6 +183,24 @@ impl OutgoingTransform for CompositeOutgoingTransform {
         self.transforms
             .iter()
             .any(|t| t.requires_confirmation(scope, kind, text))
+    }
+
+    /// Chains the previews in registration order: transform *n+1* gets the
+    /// preview of transform *n*, or the current text if *n* returned `None`.
+    fn filter_preview(
+        &self,
+        scope: &ServerScope,
+        kind: OutgoingKind,
+        text: &str,
+    ) -> Option<String> {
+        let mut current: Option<String> = None;
+        for transform in &self.transforms {
+            let input = current.as_deref().unwrap_or(text);
+            if let Some(preview) = transform.filter_preview(scope, kind, input) {
+                current = Some(preview);
+            }
+        }
+        current
     }
 }
 
@@ -228,6 +267,65 @@ mod tests {
         fn requires_confirmation(&self, _: &ServerScope, _: OutgoingKind, _: &str) -> bool {
             self.confirm
         }
+        fn filter_preview(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> Option<String> {
+            (!self.to.is_empty() && text.contains(self.from))
+                .then(|| text.replace(self.from, self.to))
+        }
+    }
+
+    /// Transform without a preview: relies on the trait default.
+    struct NoPreview;
+
+    #[async_trait]
+    impl OutgoingTransform for NoPreview {
+        async fn prepare_outgoing(
+            &self,
+            _: &ServerScope,
+            _: OutgoingKind,
+            text: &str,
+        ) -> Result<Prepared, Rejection> {
+            Ok(Prepared::new(text.to_string(), Vec::new()))
+        }
+    }
+
+    #[test]
+    fn test_filter_preview_default_is_none() {
+        assert_eq!(
+            NoPreview.filter_preview(&scope(), OutgoingKind::Command, "cat P"),
+            None
+        );
+    }
+
+    #[test]
+    fn test_composite_filter_preview_chains_in_order() {
+        let a = Step::new("AAA", "BBB", "s1");
+        let b = Step::new("BBB", "CCC", "s2");
+        let c = composite(&[&a, &b]);
+        assert_eq!(
+            c.filter_preview(&scope(), OutgoingKind::Command, "echo AAA"),
+            Some("echo CCC".to_string())
+        );
+    }
+
+    #[test]
+    fn test_composite_filter_preview_skips_none_and_is_none_without_preview() {
+        let a = Step::new("AAA", "BBB", "s1");
+        let none: Arc<dyn OutgoingTransform> = Arc::new(NoPreview);
+        let c = CompositeOutgoingTransform::new(vec![
+            Arc::clone(&none),
+            Arc::clone(&a) as Arc<dyn OutgoingTransform>,
+            none.clone(),
+        ]);
+        // A transform without a preview leaves the current text for the next.
+        assert_eq!(
+            c.filter_preview(&scope(), OutgoingKind::Command, "echo AAA"),
+            Some("echo BBB".to_string())
+        );
+        let only_none = CompositeOutgoingTransform::new(vec![none]);
+        assert_eq!(
+            only_none.filter_preview(&scope(), OutgoingKind::Command, "echo AAA"),
+            None
+        );
     }
 
     fn scope() -> ServerScope {
