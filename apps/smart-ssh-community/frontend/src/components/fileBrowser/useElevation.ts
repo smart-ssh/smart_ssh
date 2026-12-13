@@ -203,7 +203,8 @@ export function useElevation(sessionId: string, { onElevationChange, reload }: U
         runningOperations: [],
         serverLogging: false,
         sudoAuth: null,
-        unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
+        unsafeSftpServerConfirmation: null,
+        unsafeSftpServerAuth: null,
       });
     } finally {
       setEnablingElevation(false);

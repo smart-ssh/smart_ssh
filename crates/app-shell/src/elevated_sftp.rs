@@ -807,9 +807,10 @@ pub(crate) async fn enable_after_confirmation(
     }
 
     // Spec 0067, A3: both ways to start (sudo allows the command, stored
-    // password) end here with an unsafe path. The consent is the unsafe path
-    // the user was shown; it covers this one call and only the same result —
-    // another unsafe path (the binary was swapped meanwhile) asks again.
+    // password) end here with an unsafe path. The consent is the pair the user
+    // was shown: the unsafe path and the sudo auth mode. It covers this one call
+    // and only the same result — another path (the binary was swapped meanwhile)
+    // or another auth mode asks again.
     let sudo_auth = if use_password { "password" } else { "nopasswd" };
     if let Some(unsafe_path) = unsafe_path.as_ref().filter(|path| {
         confirmed_unsafe_sftp_server
@@ -892,7 +893,7 @@ pub(crate) async fn enable_after_confirmation(
                 }),
                 running_operations: Vec::new(),
                 server_logging,
-                sudo_auth: Some(if use_password { "password" } else { "nopasswd" }),
+                sudo_auth: Some(sudo_auth),
                 unsafe_sftp_server_confirmation: None,
                 unsafe_sftp_server_auth: None,
             })
