@@ -12,10 +12,18 @@ use super::*;
 const CMD: &str = "ls -la";
 
 async fn propose(store: &InMemoryProfileStore) -> Vec<(String, serde_json::Value)> {
-    let session = test_session_allowing_everything(
+    propose_as(store, crate::dto::LOCAL_SERVER_ID).await
+}
+
+async fn propose_as(
+    store: &InMemoryProfileStore,
+    server_id: ssh_manager_core::shared::ServerId,
+) -> Vec<(String, serde_json::Value)> {
+    let mut session = test_session_allowing_everything(
         vec![AiEvent::Done],
         MockSshTransport::default().with_response(CMD, output("ok")),
     );
+    session.set_server_id_for_tests(server_id);
     let emitter = TestEmitter::default();
     let confirmations = ConfirmationRegistry::new();
     let handled = handle_action_proposed(
@@ -92,7 +100,22 @@ async fn test_store_failure_reading_tags_turns_allow_into_confirm() {
     );
 }
 
-/// Counter-check: `ServerNotFound` keeps today's decision (auto run).
+/// Issue #1952: the session's server was deleted while the session was open.
+/// Its server-scoped rules (maybe a Deny) went with it, so nothing runs
+/// without a click.
+#[tokio::test]
+async fn test_deleted_server_turns_allow_into_confirm() {
+    let store = InMemoryProfileStore::default();
+    let events = propose_as(&store, ssh_manager_core::shared::ServerId::new()).await;
+    assert_eq!(
+        proposed_decision(&events)["Confirm"]["code"],
+        "FILTER_SERVER_TAGS_UNAVAILABLE"
+    );
+    assert!(events.iter().all(|(n, _)| n != "chat-action-result"));
+}
+
+/// Counter-check: the local pseudo-server has no row and keeps its decision
+/// (auto run).
 #[tokio::test]
 async fn test_server_not_found_keeps_auto_exec() {
     let store = InMemoryProfileStore::default();

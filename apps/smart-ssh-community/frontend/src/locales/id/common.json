@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Tidak dapat diperiksa (basis data tidak dapat dibaca), akan dihapus jika memungkinkan: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Jika frasa sandi tersimpan untuk berkas kunci ini, frasa sandi itu juga akan dihapus. Berkas kunci itu sendiri tidak disentuh di disk — berkas itu tidak pernah ada di basis data.",
     "serverWillLoseJumpHost": "Kehilangan referensi jump host ke server ini: {{name}}",
-    "deleteAlwaysRemovesHistory": "Ini juga menghapus permanen riwayat obrolan, catatan, dan tag server ini.",
+    "deleteAlwaysRemovesHistory": "Ini juga menghapus permanen riwayat obrolan, catatan, tag, dan aturan filter server ini.",
     "confirmDeleteServer": "Hapus permanen",
     "testResult": {
       "success": "Koneksi berhasil",

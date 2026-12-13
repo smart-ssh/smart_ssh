@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Kon niet worden gecontroleerd (database niet leesbaar), wordt indien mogelijk verwijderd: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Als voor dit sleutelbestand een wachtzin is opgeslagen, wordt die ook verwijderd. Het sleutelbestand zelf blijft ongemoeid op schijf — het staat nooit in de database.",
     "serverWillLoseJumpHost": "Verliest de jumphost-verwijzing naar deze server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Hiermee worden ook de chatgeschiedenis, notities en labels van deze server definitief verwijderd.",
+    "deleteAlwaysRemovesHistory": "Hiermee worden ook de chatgeschiedenis, notities, labels en filterregels van deze server definitief verwijderd.",
     "confirmDeleteServer": "Definitief verwijderen",
     "testResult": {
       "success": "Verbinding geslaagd",

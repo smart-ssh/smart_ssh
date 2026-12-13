@@ -346,7 +346,7 @@ pub(crate) fn session_with_ai_provider(
 ) -> Session {
     let session = Session::new(SessionParts {
         transport: crate::session::SessionTransport::new(Box::new(transport)),
-        server_id: ServerId::new(),
+        server_id: crate::dto::LOCAL_SERVER_ID,
         tags: Vec::new(),
         redactor: crate::session::SwappableRedactor::new(Box::new(DefaultOutputRedactor::new())),
         ai: AiConfig {

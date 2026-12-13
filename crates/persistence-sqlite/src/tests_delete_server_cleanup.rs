@@ -12,6 +12,8 @@ use ssh_manager_core::shared::ServerId;
 const A: &str = "11111111-1111-4111-8111-111111111111";
 const B: &str = "22222222-2222-4222-8222-222222222222";
 const C: &str = "33333333-3333-4333-8333-333333333333";
+/// Hex letters, so the spellings below really differ.
+const H: &str = "abcdef12-3456-4abc-8def-0123456789ab";
 const GONE: &str = "99999999-9999-4999-8999-999999999999";
 const GROUP: &str = "44444444-4444-4444-8444-444444444444";
 
@@ -206,4 +208,82 @@ async fn test_migration_0035_removes_orphans_and_keeps_the_rest() {
             ("server".into(), A.into()),
         ]
     );
+}
+
+/// The match is on the parsed id: a row spelling the id in upper case, without
+/// hyphens or in braces goes with the server; another server's rows stay.
+#[tokio::test]
+async fn test_delete_server_matches_the_parsed_id_not_the_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = seeded(dir.path()).await;
+    sqlx::query(sqlx::AssertSqlSafe(server_sql(H)))
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    let spellings = [
+        H.to_uppercase(),
+        H.replace('-', ""),
+        format!("{{{H}}}"),
+        format!("urn:uuid:{H}"),
+    ];
+    for v in &spellings {
+        for sql in [rule_sql("server", Some(v)), note_sql("server", v)] {
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&store.pool)
+                .await
+                .unwrap();
+        }
+    }
+    store.delete_server(&sid(H)).await.unwrap();
+    // Dangling means: no server row with this parsed id.
+    let rules: Vec<String> = sqlx::query_scalar(
+        "SELECT scope_value FROM filter_rules WHERE scope_type='server' ORDER BY 1",
+    )
+    .fetch_all(&store.pool)
+    .await
+    .unwrap();
+    assert_eq!(rules, vec![A.to_string(), B.to_string()]);
+    let notes: Vec<String> = sqlx::query_scalar(
+        "SELECT target_id FROM note_revisions WHERE target_type='server' ORDER BY 1",
+    )
+    .fetch_all(&store.pool)
+    .await
+    .unwrap();
+    assert_eq!(notes, vec![A.to_string(), C.to_string()]);
+}
+
+/// Migration 0035 compares ids like a parsed UUID: another spelling of an
+/// existing server is kept, another spelling of a missing one is removed.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_migration_0035_compares_ids_like_parsed_uuids() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("smart-ssh.db");
+    let upper = H.to_uppercase();
+    let gone_simple = GONE.replace('-', "");
+    crate::test_support::seed_database_at_version(
+        &path,
+        34,
+        &[
+            server_sql(H),
+            rule_sql("server", Some(&upper)),
+            note_sql("server", &upper),
+            rule_sql("server", Some(&gone_simple)),
+            note_sql("server", &gone_simple),
+            rule_sql("server", Some("not-an-id")),
+        ],
+    )
+    .await;
+    crate::test_support::migrate_up_to(&path, None, 35).await;
+    let mut conn = open_raw(&path, None).await;
+    let rules: Vec<String> = sqlx::query_scalar("SELECT scope_value FROM filter_rules ORDER BY 1")
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+    // Not a 32-digit id: not a candidate, left for validation to report.
+    assert_eq!(rules, vec![upper.clone(), "not-an-id".to_string()]);
+    let notes: Vec<String> = sqlx::query_scalar("SELECT target_id FROM note_revisions")
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(notes, vec![upper]);
 }

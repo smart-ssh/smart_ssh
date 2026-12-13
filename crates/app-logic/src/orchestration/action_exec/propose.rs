@@ -837,10 +837,11 @@ pub(super) async fn tags_for_session(
     server_tags_lookup(session, profile_store).await.0
 }
 
-/// [`tags_for_session`] plus whether the profile store failed with anything
-/// but "server not stored" (issue #843). `ServerNotFound` is normal (the
-/// local pseudo-server has no row) and keeps the frozen tags silently; any
-/// other error keeps them too but is reported, so the caller can escalate.
+/// [`tags_for_session`] plus whether the server's data could not be read
+/// (issue #843): a store error, or a missing row of a server other than the
+/// local pseudo-server (deleted during the session, issue #1952). Both keep
+/// the frozen tags but are reported, so the caller can escalate. A missing row
+/// of the local pseudo-server is normal and silent.
 /// Logs the server id and error kind only.
 pub(super) async fn server_tags_lookup(
     session: &Session,
@@ -848,9 +849,14 @@ pub(super) async fn server_tags_lookup(
 ) -> (Vec<String>, bool) {
     match profile_store.get_server(&session.server_id).await {
         Ok(server) => (server.tags, false),
-        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => {
-            (session.tags.clone(), false)
-        }
+        // The local pseudo-server has no row. For any other server a missing
+        // row means it was deleted while the session was open: its
+        // server-scoped rules went with it, so an auto run could slip past a
+        // Deny rule that existed at connect time (issue #1952). Fail closed.
+        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => (
+            session.tags.clone(),
+            !crate::dto::is_local(session.server_id),
+        ),
         Err(_) => {
             // Error kind only, never the message (ADR 0086).
             tracing::warn!(

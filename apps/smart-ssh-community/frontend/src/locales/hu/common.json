@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Nem ellenőrizhető (az adatbázis nem olvasható), lehetőség szerint eltávolításra kerül: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Ha ehhez a kulcsfájlhoz jelmondat van tárolva, az is eltávolításra kerül. Maga a kulcsfájl érintetlen marad a lemezen – soha nincs az adatbázisban.",
     "serverWillLoseJumpHost": "Elveszíti az erre a szerverre mutató ugrógép-hivatkozást: {{name}}",
-    "deleteAlwaysRemovesHistory": "Ez véglegesen törli a szerver csevegési előzményeit, jegyzeteit és címkéit is.",
+    "deleteAlwaysRemovesHistory": "Ez véglegesen törli a szerver csevegési előzményeit, jegyzeteit, címkéit és szűrőszabályait is.",
     "confirmDeleteServer": "Végleges törlés",
     "testResult": {
       "success": "A kapcsolat sikeres",

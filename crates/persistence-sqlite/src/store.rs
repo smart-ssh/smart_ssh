@@ -955,17 +955,11 @@ impl ProfileStore for SqliteProfileStore {
         if result.rows_affected() == 0 {
             return Err(ProfileError::ServerNotFound(*id));
         }
-        // Exactly this server's scope: global and tag rules never match.
-        sqlx::query("DELETE FROM filter_rules WHERE scope_type = 'server' AND scope_value = ?")
-            .bind(&server_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(backend_err)?;
-        sqlx::query("DELETE FROM note_revisions WHERE target_type = 'server' AND target_id = ?")
-            .bind(&server_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(backend_err)?;
+        // Exactly this server's scope: global and tag rules never match. The
+        // match is on the parsed id, as in the filter engine and backup
+        // validation, so a row that spells the id differently goes too.
+        delete_rows_of_server(&mut tx, "filter_rules", "scope_value", "scope_type", id).await?;
+        delete_rows_of_server(&mut tx, "note_revisions", "target_id", "target_type", id).await?;
         tx.commit().await.map_err(backend_err)?;
 
         self.data_changes.notify_many(&[
@@ -1114,6 +1108,37 @@ fn row_to_note_revision(
         edited_by,
         created_at: parse_timestamp(&created_at, "note_revisions.created_at")?,
     })
+}
+
+/// Deletes the rows of `table` whose `kind_col` is `'server'` and whose
+/// `id_col` parses to `server`'s id (any spelling `Uuid::parse_str` accepts).
+/// Table and column names are constants of this file, never input.
+async fn delete_rows_of_server(
+    tx: &mut sqlx::SqliteConnection,
+    table: &'static str,
+    id_col: &'static str,
+    kind_col: &'static str,
+    server: &ServerId,
+) -> ProfileResult<()> {
+    let spellings: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT DISTINCT {id_col} FROM {table} WHERE {kind_col} = 'server' AND {id_col} IS NOT NULL"
+    )))
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(backend_err)?;
+    for spelling in spellings
+        .into_iter()
+        .filter(|raw| uuid::Uuid::parse_str(raw).ok() == Some(server.0))
+    {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE {kind_col} = 'server' AND {id_col} = ?"
+        )))
+        .bind(spelling)
+        .execute(&mut *tx)
+        .await
+        .map_err(backend_err)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

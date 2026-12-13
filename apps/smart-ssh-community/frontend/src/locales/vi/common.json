@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Không thể kiểm tra (không đọc được cơ sở dữ liệu), sẽ được gỡ nếu có thể: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Nếu có cụm mật khẩu được lưu cho tệp khóa này, nó cũng sẽ bị xóa. Bản thân tệp khóa vẫn giữ nguyên trên đĩa — nó không bao giờ nằm trong cơ sở dữ liệu.",
     "serverWillLoseJumpHost": "Mất tham chiếu máy chủ trung chuyển tới máy chủ này: {{name}}",
-    "deleteAlwaysRemovesHistory": "Việc này cũng xóa vĩnh viễn lịch sử trò chuyện, ghi chú và thẻ của máy chủ này.",
+    "deleteAlwaysRemovesHistory": "Việc này cũng xóa vĩnh viễn lịch sử trò chuyện, ghi chú, thẻ và quy tắc lọc của máy chủ này.",
     "confirmDeleteServer": "Xóa vĩnh viễn",
     "testResult": {
       "success": "Kết nối thành công",

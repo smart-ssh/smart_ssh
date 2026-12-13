@@ -1,0 +1,120 @@
+//! Issue #1952: after a server is deleted (or after the cleanup migration)
+//! the data set passes the validation of an import again, so a backup made
+//! from it can be imported and change sets can be applied.
+
+use super::validate::validate;
+use persistence_sqlite::test_support::seed_database_at_version;
+use persistence_sqlite::ServerRow;
+use uuid::Uuid;
+
+use super::tests::*;
+use super::*;
+use crate::host_key_store::DatabaseHostKeyStore;
+
+const ORPHAN: &str = "99999999-9999-4999-8999-999999999999";
+
+fn server_id(row: &ServerRow) -> ssh_manager_core::shared::ServerId {
+    ssh_manager_core::shared::ServerId(row.id)
+}
+
+/// `app_logic::servers::delete_server` removes a server's secrets before the
+/// store deletes the row; these tests call the store directly, so the fixture
+/// holds no server secrets.
+fn without_server_secrets(mut snap: Snapshot) -> Snapshot {
+    snap.secrets.retain(|s| !s.owner_ref.starts_with("server:"));
+    snap
+}
+
+/// Deleting the server that has a Deny rule and a note leaves a snapshot that
+/// passes validation. Fails on the code before #1952 ("a rule refers to a
+/// missing server").
+#[tokio::test(flavor = "multi_thread")]
+async fn snapshot_validates_after_deleting_a_server_with_rule_and_note() {
+    let f = empty_fixture().await;
+    let snap = without_server_secrets(build("D", 3, 3, 3));
+    seed(&f, &snap).await;
+    // Server 0 has the server-scoped rule and the first note.
+    let gone = snap.servers[0].clone();
+    use ssh_manager_core::profiles::ProfileStore;
+    f.db.delete_server(&server_id(&gone)).await.unwrap();
+
+    let read = read_snapshot(&f.backup, &f.host_keys).await.unwrap();
+    validate(&read).expect("the snapshot after the delete validates");
+    assert!(read.servers.iter().all(|s| s.id != gone.id));
+    assert!(read
+        .rules
+        .iter()
+        .all(|r| r.scope_value.as_deref() != Some(&gone.id.to_string())));
+    assert_eq!(read.rules.len(), 2, "global rules stay");
+    assert!(read.notes.iter().all(|n| n.target_id != gone.id));
+}
+
+/// A change set writes a server scope in the canonical spelling, so deleting
+/// the server afterwards finds the rule.
+#[tokio::test(flavor = "multi_thread")]
+async fn change_set_stores_the_server_scope_canonically() {
+    let f = empty_fixture().await;
+    let snap = without_server_secrets(build("E", 2, 1, 1));
+    seed(&f, &snap).await;
+    let server = snap.servers[1].clone();
+    let mut rule = snap.rules[0].clone();
+    rule.id = Uuid::new_v4();
+    rule.scope_type = "server".into();
+    rule.scope_value = Some(server.id.simple().to_string().to_uppercase());
+    let cs = ChangeSet {
+        rules: vec![Change::Upsert(rule.clone())],
+        ..Default::default()
+    };
+    apply_changes(&f.backup, &f.host_keys, &cs).await.unwrap();
+
+    let read = read_snapshot(&f.backup, &f.host_keys).await.unwrap();
+    let stored = read.rules.iter().find(|r| r.id == rule.id).unwrap();
+    assert_eq!(stored.scope_value, Some(server.id.to_string()));
+
+    use ssh_manager_core::profiles::ProfileStore;
+    f.db.delete_server(&server_id(&server)).await.unwrap();
+    let read = read_snapshot(&f.backup, &f.host_keys).await.unwrap();
+    validate(&read).expect("no rule of the deleted server is left");
+    assert!(read.rules.iter().all(|r| r.id != rule.id));
+}
+
+/// Migration 0035 on a database that holds orphans: afterwards the snapshot
+/// validates and the rows of the existing server (also spelled differently)
+/// are kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn snapshot_validates_after_the_orphan_migration() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.db");
+    let keep = "11111111-1111-4111-8111-111111111111";
+    let keep_upper = keep.to_uppercase();
+    let rule = |scope: &str| {
+        format!("INSERT INTO filter_rules (id,pattern_type,pattern_value,action,scope_type,scope_value,priority,created_at,updated_at) VALUES ('{}','glob','rm *','deny','server','{scope}',1,'2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00')", Uuid::new_v4())
+    };
+    let note = |target: &str| {
+        format!("INSERT INTO note_revisions (id,target_type,target_id,content,editor_type,created_at) VALUES ('{}','server','{target}','n','user','2026-01-01T00:00:00+00:00')", Uuid::new_v4())
+    };
+    let agent = serde_json::to_string(&ssh_manager_core::profiles::AuthMethod::Agent).unwrap();
+    let statements = [
+        format!("INSERT INTO servers (id,name,host,port,username,auth_method,notes,created_at,updated_at) VALUES ('{keep}','s','h',22,'u','{agent}','','2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00')"),
+        rule(keep),
+        rule(&keep_upper),
+        rule(ORPHAN),
+        note(keep),
+        note(ORPHAN),
+    ];
+    seed_database_at_version(&path, 34, &statements).await;
+
+    let db = persistence_sqlite::SqliteProfileStore::connect_plaintext(&path)
+        .await
+        .unwrap();
+    let host_keys: DatabaseHostKeyStore = crate::test_support::database_host_keys(dir.path()).await;
+    let backup = db.backup_store();
+    let read = read_snapshot(&backup, &host_keys).await.unwrap();
+    validate(&read).expect("no dangling row is left after the migration");
+    assert_eq!(
+        read.rules.len(),
+        2,
+        "both spellings of the live server stay"
+    );
+    assert_eq!(read.notes.len(), 1);
+}

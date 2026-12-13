@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Nelze zkontrolovat (databáze není čitelná), bude odebráno, pokud to půjde: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Pokud je pro tento soubor klíče uložena přístupová fráze, bude také odebrána. Samotný soubor klíče na disku zůstane nedotčen — v databázi nikdy není.",
     "serverWillLoseJumpHost": "Ztratí odkaz na jump host na tento server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Tím se také trvale smaže historie chatu, poznámky a štítky tohoto serveru.",
+    "deleteAlwaysRemovesHistory": "Tím se také trvale smaže historie chatu, poznámky, štítky a pravidla filtru tohoto serveru.",
     "confirmDeleteServer": "Smazat trvale",
     "testResult": {
       "success": "Připojení úspěšné",

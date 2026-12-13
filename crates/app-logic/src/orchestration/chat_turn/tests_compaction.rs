@@ -85,9 +85,10 @@ async fn test_compaction_shrinks_sent_copy_but_activity_event_keeps_full_output(
         received_contexts: received_contexts.clone(),
     }));
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
-    // Winzig: erzwingt, dass die 100.000-Byte-Ausgabe beim ZWEITEN
-    // `send()` (der die erste Runde bereits in der Historie trägt)
-    // gekürzt werden MUSS.
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
+                                                                  // Winzig: erzwingt, dass die 100.000-Byte-Ausgabe beim ZWEITEN
+                                                                  // `send()` (der die erste Runde bereits in der Historie trägt)
+                                                                  // gekürzt werden MUSS.
     session.set_model_context_window_tokens_for_tests(2_000);
 
     let emitter = TestEmitter::default();
@@ -202,6 +203,7 @@ async fn test_compaction_does_not_bypass_redaction_for_truncated_output() {
         received_contexts: received_contexts.clone(),
     }));
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     session.set_model_context_window_tokens_for_tests(2_000);
 
     let emitter = TestEmitter::default();
@@ -932,6 +934,7 @@ async fn test_summarization_leaves_activity_events_and_stored_note_untouched() {
         ],
     ])));
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     session.set_model_context_window_tokens_for_tests(2_000);
     let parts = crate::compaction::SystemContextParts {
         base: "Basis".to_string(),
