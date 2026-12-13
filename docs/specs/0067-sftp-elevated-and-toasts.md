@@ -132,8 +132,10 @@ ersetzen kann, beim Start des erhöhten Modus root wird. Die Schaltflächen sind
 „Abbrechen“ (vorausgewählt, auch Escape) und „Trotzdem starten“. „Abbrechen“
 startet nichts und führt keinen sudo-Befehl aus. „Trotzdem starten“ wiederholt
 den Start einmal mit dieser Zustimmung; die App prüft dabei erneut und startet
-nur, wenn der Pfad weiterhin unsicher (dann mit der Warnung im Dateibrowser)
-oder inzwischen sicher ist (dann ohne Warnung). Die Zustimmung gilt für genau
+nur, wenn sie genau denselben unsicheren Pfad meldet (dann mit der Warnung im
+Dateibrowser) oder der Pfad inzwischen sicher ist (dann ohne Warnung); meldet
+sie einen anderen unsicheren Pfad, fragt die App erneut. Wechselt währenddessen
+die Verbindung oder der Modus, verfällt der offene Dialog. Die Zustimmung gilt für genau
 diesen einen Start und wird nirgends gespeichert; der nächste Start fragt
 erneut.
 

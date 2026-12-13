@@ -18,8 +18,8 @@ function setup() {
 describe("UnsafeSftpServerDialog (Spec 0067, A3)", () => {
   it("names the path and focuses Cancel; Cancel and Escape confirm nothing", async () => {
     const { onCancel, onConfirm } = setup();
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/\/usr\/lib\/openssh\/sftp-server/)).toBeVisible();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByTestId("unsafe-sftp-server-path")).toHaveTextContent("/usr/lib/openssh/sftp-server");
     const cancel = within(dialog).getByRole("button", { name: "Abbrechen" });
     await waitFor(() => expect(cancel).toHaveFocus());
 

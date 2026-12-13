@@ -541,7 +541,7 @@ pub(crate) async fn enable_for_server(
     server: &ssh_manager_core::profiles::Server,
     requested_user: Option<&str>,
     confirm_stop: bool,
-    confirm_unsafe_sftp_server: bool,
+    confirmed_unsafe_sftp_server: Option<&str>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     if !server.elevation_allowed {
@@ -563,7 +563,7 @@ pub(crate) async fn enable_for_server(
         server.sftp_server_path.as_deref(),
         requested_user,
         confirm_stop,
-        confirm_unsafe_sftp_server,
+        confirmed_unsafe_sftp_server,
         access,
     )
     .await
@@ -590,7 +590,7 @@ pub(crate) async fn enable(
     override_path: Option<&str>,
     requested_user: Option<&str>,
     confirm_stop: bool,
-    confirm_unsafe_sftp_server: bool,
+    confirmed_unsafe_sftp_server: Option<&str>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     let target_user = requested_user
@@ -623,7 +623,7 @@ pub(crate) async fn enable(
         login,
         override_path,
         requested_user,
-        confirm_unsafe_sftp_server,
+        confirmed_unsafe_sftp_server,
         access,
     )
     .await
@@ -638,7 +638,7 @@ pub(crate) async fn enable_after_confirmation(
     login: &str,
     override_path: Option<&str>,
     requested_user: Option<&str>,
-    confirm_unsafe_sftp_server: bool,
+    confirmed_unsafe_sftp_server: Option<&str>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     let session = ctx.session;
@@ -796,9 +796,13 @@ pub(crate) async fn enable_after_confirmation(
     }
 
     // Spec 0067, A3: both ways to start (sudo allows the command, stored
-    // password) end here with an unsafe path. Nothing is sent to sudo before
-    // the user confirmed; the consent is the flag of this one call.
-    if let Some(unsafe_path) = unsafe_path.as_ref().filter(|_| !confirm_unsafe_sftp_server) {
+    // password) end here with an unsafe path. The consent is the unsafe path
+    // the user was shown; it covers this one call and only the same result —
+    // another unsafe path (the binary was swapped meanwhile) asks again.
+    if let Some(unsafe_path) = unsafe_path
+        .as_ref()
+        .filter(|path| confirmed_unsafe_sftp_server != Some(path.as_str()))
+    {
         return Ok(ElevationResultDto {
             active: false,
             target_user,

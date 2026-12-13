@@ -18,6 +18,7 @@ export function UnsafeSftpServerDialog({ path, onCancel, onConfirm }: UnsafeSftp
       layer="sessionTab"
       icon={<Icon name="warn" />}
       size="md"
+      role="alertdialog"
       title={t("fileElevation.unsafeStartTitle")}
       onClose={onCancel}
       initialFocusRef={cancelRef}
@@ -33,6 +34,12 @@ export function UnsafeSftpServerDialog({ path, onCancel, onConfirm }: UnsafeSftp
       }
     >
       <p>{t("fileElevation.unsafeStartBody", { path })}</p>
+      <code
+        className="mt-2 block break-all rounded border border-border-strong bg-surface-sunken px-2 py-1.5 font-mono text-xs text-fg"
+        data-testid="unsafe-sftp-server-path"
+      >
+        {path}
+      </code>
     </DialogFrame>
   );
 }

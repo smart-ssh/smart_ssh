@@ -888,19 +888,20 @@ export const getAppInfo = () => invoke<AppInfoDto>("get_app_info");
 /** Spec 0067, A1–A3: erhöhten Dateibrowser-Kanal einschalten (`sudo -n
  * <sftp-server>`). Ein Fehlschlag kommt als `failure`, nicht als Exception.
  * Meldet die Prüfung von `sftp-server` einen unsicheren Pfad, startet nichts
- * (`unsafeSftpServerConfirmation`), bis der Aufruf mit `confirmUnsafeSftpServer`
- * wiederholt wird — die Zustimmung gilt nur für diesen einen Aufruf. */
+ * (`unsafeSftpServerConfirmation`), bis der Aufruf mit `confirmedUnsafeSftpServer` (genau der gemeldete Pfad)
+ * wiederholt wird — die Zustimmung gilt nur für diesen einen Aufruf und nur,
+ * wenn die Prüfung wieder denselben Pfad meldet. */
 export const sftpElevationEnable = (
   sessionId: string,
   targetUser: string | null,
   confirmStop = false,
-  confirmUnsafeSftpServer = false,
+  confirmedUnsafeSftpServer: string | null = null,
 ) =>
   invoke<ElevationResultDto>("sftp_elevation_enable", {
     sessionId,
     targetUser,
     confirmStop,
-    confirmUnsafeSftpServer,
+    confirmedUnsafeSftpServer,
   });
 
 /** Issue #622: without `confirmStop`, running elevated operations are listed

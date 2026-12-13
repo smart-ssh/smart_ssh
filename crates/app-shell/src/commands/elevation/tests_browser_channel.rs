@@ -276,7 +276,7 @@ async fn test_t10b_a_held_channel_cannot_be_used_after_reactivating_for_another_
         None,
         None,
         false,
-        false,
+        None,
         &BrowserAccess(()),
     )
     .await
@@ -295,7 +295,7 @@ async fn test_t10b_a_held_channel_cannot_be_used_after_reactivating_for_another_
         None,
         Some("www-data"),
         false,
-        false,
+        None,
         &BrowserAccess(()),
     )
     .await
@@ -421,7 +421,7 @@ async fn test_a_command_already_waiting_on_the_channel_fails_after_the_user_swit
         None,
         None,
         false,
-        false,
+        None,
         &BrowserAccess(()),
     )
     .await
@@ -449,7 +449,7 @@ async fn test_a_command_already_waiting_on_the_channel_fails_after_the_user_swit
             None,
             Some("www-data"),
             false,
-            false,
+            None,
             &BrowserAccess(()),
         )
         .await

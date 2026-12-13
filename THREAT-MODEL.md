@@ -119,14 +119,15 @@ the proposed command or path text as is**, without redaction
   unreadable check counts as unsafe. With an unsafe path, whoever can replace
   the binary becomes root when the mode starts, so neither sudo path (a rule
   that already allows the command, or the stored sudo password) starts the
-  channel on its own: the call returns "confirmation needed" with the path,
-  nothing is sent to sudo and the stored password is not used, and only an
-  explicit "Start anyway" repeats the call with a flag that covers that one
-  start. The consent is not stored anywhere; the check runs again on the
-  repeated call, which starts only on the same unsafe result or a safe one. Without a
-  usable sudo rule or stored password an unsafe path still refuses with no
-  sudoers line, and a started unsafe channel keeps its warning in the file
-  browser.
+  channel on its own: after the read-only `sudo -n -l` checks, the call returns
+  "confirmation needed" with the unsafe path, no `sudo` start command is sent
+  and the stored password is not used. Only an explicit "Start anyway" repeats
+  the call, and the consent is that very path: the check runs again, and the
+  channel starts only if it reports the same unsafe path (or a safe result);
+  any other unsafe path asks again. The consent is not stored anywhere and a
+  pending dialog is dropped on a connection or mode change. Without a usable
+  sudo rule or stored password an unsafe path still refuses with no sudoers
+  line, and a started unsafe channel keeps its warning in the file browser.
   Elevated rights end on their own as well: a per-channel idle timer
   (default 15 minutes, `elevatedIdleTimeoutMinutes` ∈ 5/15/30/60/0 = never,
   a security setting only changeable through its own validated command)

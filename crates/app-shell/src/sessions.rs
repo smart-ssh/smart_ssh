@@ -335,7 +335,7 @@ mod tests {
         tokio::sync::oneshot::Receiver<ActionUserDecision>,
     ) {
         let rig = Rig::new(Box::new(working_transport()));
-        enable(&rig.f.ctx(), "deploy", None, None, false, false, &access())
+        enable(&rig.f.ctx(), "deploy", None, None, false, None, &access())
             .await
             .expect("precondition: enabling succeeds");
         let slot = rig

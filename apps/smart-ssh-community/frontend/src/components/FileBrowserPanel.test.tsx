@@ -1643,7 +1643,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
     fireEvent.change(screen.getByLabelText("Ziel-Nutzer"), { target: { value: "www-data" } });
     fireEvent.click(screen.getByRole("button", { name: "Erhöhen" }));
 
-    await waitFor(() => expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "www-data", false, false));
+    await waitFor(() => expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "www-data", false, null));
     expect(await screen.findByRole("alert")).toHaveTextContent("www-data");
   });
 
@@ -1697,7 +1697,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
     fireEvent.click(screen.getByRole("menuitem"));
     fireEvent.change(screen.getByLabelText("Ziel-Nutzer"), { target: { value: "postgres" } });
     fireEvent.click(screen.getByRole("button", { name: "Erhöhen" }));
-    await waitFor(() => expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "postgres", false, false));
+    await waitFor(() => expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "postgres", false, null));
     // The arrow is disabled until enabling has finished (`finally` after the
     // mock resolved); wait for that end state, not just for the call.
     await waitFor(() => expect(arrow).toBeEnabled());
@@ -1709,7 +1709,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
 
   it("uses root when no target user is given", async () => {
     await enableElevation();
-    expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "root", false, false);
+    expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "root", false, null);
   });
 
   it("a drag-and-drop upload after switching uses the elevated channel (no stale closure)", async () => {
