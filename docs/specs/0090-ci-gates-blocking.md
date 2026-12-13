@@ -47,6 +47,10 @@ Diese Spec fasst die früheren Specs 0035, 0089, 0091 (CI-Teil), 0093 und
   Lässt sich der Umfang nicht ermitteln (das Skript schlägt fehl), wird der
   Lauf rot, statt Prüfungen zu überspringen; liefert es keine ausdrückliche
   Angabe „full=false“, laufen alle drei Betriebssysteme.
+- Jeder Lauf endet mit einer einzigen Gesamtprüfung. Übersprungene Prüfungen
+  zählen dabei als bestanden; scheitert eine Prüfung oder wird sie
+  abgebrochen, ist die Gesamtprüfung rot. Ein Pull Request, der nur
+  Dokumentation ändert, erhält dadurch ein grünes Ergebnis.
 - Die CI baut aus einem frischen Klon ohne Secrets. Scheitert ein Schritt,
   weil etwas außerhalb dieses Repositorys fehlt, ist das ein Fehler.
 
