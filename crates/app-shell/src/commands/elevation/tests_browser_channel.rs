@@ -291,9 +291,17 @@ async fn test_t10b_a_held_channel_cannot_be_used_after_reactivating_for_another_
         crate::test_support::elevation::working_transport(),
     ));
     // Ausgangslage über den echten Weg: erhöhte Rechte als root aktiv.
-    crate::elevated_sftp::enable(&f.ctx(), "deploy", None, None, false, &BrowserAccess(()))
-        .await
-        .expect("Vorbedingung: Aktivieren als root gelingt");
+    crate::elevated_sftp::enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        None,
+        &BrowserAccess(()),
+    )
+    .await
+    .expect("Vorbedingung: Aktivieren als root gelingt");
     let channel = BrowserChannel::from_request(&f.registry, f.session_id, Some("root".to_string()));
     let mut guard = lock_browser_sftp(&f.session, &channel).await;
     assert!(
@@ -308,6 +316,7 @@ async fn test_t10b_a_held_channel_cannot_be_used_after_reactivating_for_another_
         None,
         Some("www-data"),
         false,
+        None,
         &BrowserAccess(()),
     )
     .await
@@ -427,9 +436,17 @@ async fn test_a_command_already_waiting_on_the_channel_fails_after_the_user_swit
     let f = crate::test_support::elevation::fixture(Box::new(
         crate::test_support::elevation::working_transport(),
     ));
-    crate::elevated_sftp::enable(&f.ctx(), "deploy", None, None, false, &BrowserAccess(()))
-        .await
-        .expect("Vorbedingung: Aktivieren als root gelingt");
+    crate::elevated_sftp::enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        None,
+        &BrowserAccess(()),
+    )
+    .await
+    .expect("Vorbedingung: Aktivieren als root gelingt");
 
     // Befehl B hat den Kanal schon nachgeschlagen und wartet auf die
     // Sperre, die Befehl A gerade hält.
@@ -453,6 +470,7 @@ async fn test_a_command_already_waiting_on_the_channel_fails_after_the_user_swit
             None,
             Some("www-data"),
             false,
+            None,
             &BrowserAccess(()),
         )
         .await
