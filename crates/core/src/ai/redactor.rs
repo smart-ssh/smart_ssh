@@ -1236,13 +1236,16 @@ fn key_name_patterns() -> Vec<PatternRule> {
 
     // Wert von Kennwort/Passphrase: in Quotes bis zum schließenden Quote,
     // sonst bis zum Zeilenende (mehrere Wörter). Der Wert reicht nie über
-    // den Zeilenumbruch.
+    // den Zeilenumbruch. Ein `machine …`/`default …` am Zeilenende bleibt
+    // stehen: Es ist der Anker eines netrc-Eintrags, dessen Geheimnis in den
+    // Folgezeilen steht und den die netrc-Regel weiter unten nur mit diesem
+    // Anker findet (`redactor_property`).
     rules.push(PatternRule {
         regex: Regex::new(&format!(
-            r#"(?i)(?P<head>(?:{pw}){name}['"]?[ \t]*[:=][ \t]*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\r\n]+)"#
+            r#"(?im)(?P<head>(?:{pw}){name}['"]?[ \t]*[:=][ \t]*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\r\n]+?(?P<anchor>[ \t]+(?:machine|default)\b[^\r\n]*)?(?P<eol>\r?$))"#
         ))
         .expect("eingebautes Passphrasen-Muster ist gültig"),
-        replacement: "${head}[REDACTED]",
+        replacement: "${head}[REDACTED]${anchor}${eol}",
     });
 
     // Ganzer Schlüsselname + Wert (ein Wort oder in Quotes).

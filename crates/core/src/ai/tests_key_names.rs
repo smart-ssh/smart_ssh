@@ -105,3 +105,14 @@ fn test_redactor_still_masks_a_keyword_right_after_a_quoted_value() {
     let out = redact(r#"password="a"password=b"#);
     assert!(!out.contains("=b"), "{out}");
 }
+
+/// The end-of-line value must not swallow the `default` anchor of a
+/// multi-line netrc entry that follows on the same line.
+#[test]
+fn test_redactor_end_of_line_value_keeps_the_netrc_anchor_working() {
+    let out = redact(" password=aaaaaaaa  default\n\tlogin aaa\n\tpassword \"bbbbbbbb\" a\n");
+    assert!(
+        !out.contains("aaaaaaaa") && !out.contains("bbbbbbbb"),
+        "{out}"
+    );
+}
