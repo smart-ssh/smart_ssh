@@ -860,7 +860,7 @@
     "editIdentityElevatedOn": "Åpnet uten utvidet modus, den kjører nå som {{user}}.",
     "editOpenedAs": "(åpnet som {{user}})",
     "unsafeStartTitle": "Starte forhøyet modus likevel?",
-    "unsafeStartBody": "Stien til sftp-server, «{{path}}», eies ikke av root, kan skrives av gruppe eller andre, eller kunne ikke kontrolleres. Den som kan erstatte den (eller en mappe eller lenke på stien), blir root på serveren når forhøyet modus starter.",
+    "unsafeStartBody": "Stien til sftp-server eies ikke av root, kan skrives av gruppe eller andre, eller kunne ikke kontrolleres. Den som kan erstatte den (eller en mappe eller lenke på stien), blir root på serveren når forhøyet modus starter.",
     "unsafeStartConfirm": "Start likevel",
     "failureTitle": "Utvidede rettigheter er ikke mulig",
     "sudoersIntro": "Utvidet modus trenger en sudo-regel uten passord for sftp-server på serveren. Denne linjen passer til denne serveren og påloggingen:",

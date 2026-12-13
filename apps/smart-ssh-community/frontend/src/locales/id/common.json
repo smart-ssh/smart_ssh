@@ -853,7 +853,7 @@
     "editIdentityElevatedOn": "Dibuka tanpa mode tinggi, kini berjalan sebagai {{user}}.",
     "editOpenedAs": "(dibuka sebagai {{user}})",
     "unsafeStartTitle": "Tetap mulai mode tinggi?",
-    "unsafeStartBody": "Jalur sftp-server “{{path}}” tidak dimiliki root, dapat ditulis oleh grup atau pihak lain, atau tidak dapat diperiksa. Siapa pun yang dapat menggantinya (atau folder atau tautan pada jalurnya) menjadi root di server ini saat mode tinggi dimulai.",
+    "unsafeStartBody": "Jalur sftp-server tidak dimiliki root, dapat ditulis oleh grup atau pihak lain, atau tidak dapat diperiksa. Siapa pun yang dapat menggantinya (atau folder atau tautan pada jalurnya) menjadi root di server ini saat mode tinggi dimulai.",
     "unsafeStartConfirm": "Tetap mulai",
     "failureTitle": "Hak tinggi tidak dimungkinkan",
     "sudoersIntro": "Mode hak tinggi memerlukan aturan sudo tanpa kata sandi untuk sftp-server di server. Baris ini cocok dengan server dan login ini:",

@@ -512,6 +512,7 @@ fn failure(
         server_logging: false,
         sudo_auth: None,
         unsafe_sftp_server_confirmation: None,
+        unsafe_sftp_server_auth: None,
     })
 }
 
@@ -533,6 +534,15 @@ pub(crate) fn revoke_for_server(
         .collect()
 }
 
+/// Spec 0067, A3: what the user consented to when asked about an unsafe
+/// `sftp-server`: this path, started with this sudo auth mode (`"nopasswd"` |
+/// `"password"`). Anything else the probes report asks again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct UnsafeConsent<'a> {
+    pub path: &'a str,
+    pub sudo_auth: &'a str,
+}
+
 /// Issue #1194: [`enable`] for a stored server. Refuses with
 /// `DisabledForServer` — before any probe reaches the transport — when the
 /// profile does not allow elevated rights.
@@ -541,7 +551,7 @@ pub(crate) async fn enable_for_server(
     server: &ssh_manager_core::profiles::Server,
     requested_user: Option<&str>,
     confirm_stop: bool,
-    confirmed_unsafe_sftp_server: Option<&str>,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     if !server.elevation_allowed {
@@ -590,7 +600,7 @@ pub(crate) async fn enable(
     override_path: Option<&str>,
     requested_user: Option<&str>,
     confirm_stop: bool,
-    confirmed_unsafe_sftp_server: Option<&str>,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     let target_user = requested_user
@@ -614,6 +624,7 @@ pub(crate) async fn enable(
                 server_logging: false,
                 sudo_auth: None,
                 unsafe_sftp_server_confirmation: None,
+                unsafe_sftp_server_auth: None,
             });
         }
         stop_running_and_wait(ctx.registry, ctx.session_id).await;
@@ -638,7 +649,7 @@ pub(crate) async fn enable_after_confirmation(
     login: &str,
     override_path: Option<&str>,
     requested_user: Option<&str>,
-    confirmed_unsafe_sftp_server: Option<&str>,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     let session = ctx.session;
@@ -799,10 +810,14 @@ pub(crate) async fn enable_after_confirmation(
     // password) end here with an unsafe path. The consent is the unsafe path
     // the user was shown; it covers this one call and only the same result —
     // another unsafe path (the binary was swapped meanwhile) asks again.
-    if let Some(unsafe_path) = unsafe_path
-        .as_ref()
-        .filter(|path| confirmed_unsafe_sftp_server != Some(path.as_str()))
-    {
+    let sudo_auth = if use_password { "password" } else { "nopasswd" };
+    if let Some(unsafe_path) = unsafe_path.as_ref().filter(|path| {
+        confirmed_unsafe_sftp_server
+            != Some(UnsafeConsent {
+                path: path.as_str(),
+                sudo_auth,
+            })
+    }) {
         return Ok(ElevationResultDto {
             active: false,
             target_user,
@@ -813,6 +828,7 @@ pub(crate) async fn enable_after_confirmation(
             server_logging: false,
             sudo_auth: None,
             unsafe_sftp_server_confirmation: Some(unsafe_path.clone()),
+            unsafe_sftp_server_auth: Some(sudo_auth),
         });
     }
 
@@ -878,6 +894,7 @@ pub(crate) async fn enable_after_confirmation(
                 server_logging,
                 sudo_auth: Some(if use_password { "password" } else { "nopasswd" }),
                 unsafe_sftp_server_confirmation: None,
+                unsafe_sftp_server_auth: None,
             })
         }
         Err(OpenFailure::WrongPassword) => failure(

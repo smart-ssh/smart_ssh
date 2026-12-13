@@ -867,7 +867,7 @@
     "editIdentityElevatedOn": "Ouvert sans mode élevé, il s’exécute maintenant en tant que {{user}}.",
     "editOpenedAs": "(ouvert en tant que {{user}})",
     "unsafeStartTitle": "Démarrer quand même le mode élevé ?",
-    "unsafeStartBody": "Le chemin « {{path}} » de sftp-server n’appartient pas à root, est modifiable par le groupe ou les autres, ou n’a pas pu être vérifié. Quiconque peut le remplacer (ou un dossier ou lien de son chemin) devient root sur ce serveur au démarrage du mode élevé.",
+    "unsafeStartBody": "Le chemin de sftp-server n’appartient pas à root, est modifiable par le groupe ou les autres, ou n’a pas pu être vérifié. Quiconque peut le remplacer (ou un dossier ou lien de son chemin) devient root sur ce serveur au démarrage du mode élevé.",
     "unsafeStartConfirm": "Démarrer quand même",
     "failureTitle": "Droits élevés impossibles",
     "sudoersIntro": "Le mode élevé nécessite sur le serveur une règle sudo sans mot de passe pour sftp-server. Cette ligne correspond à ce serveur et à cette connexion :",

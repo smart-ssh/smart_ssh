@@ -33,7 +33,7 @@ export function UnsafeSftpServerDialog({ path, onCancel, onConfirm }: UnsafeSftp
         </>
       }
     >
-      <p>{t("fileElevation.unsafeStartBody", { path })}</p>
+      <p>{t("fileElevation.unsafeStartBody")}</p>
       <code
         className="mt-2 block break-all rounded border border-border-strong bg-surface-sunken px-2 py-1.5 font-mono text-xs text-fg"
         data-testid="unsafe-sftp-server-path"

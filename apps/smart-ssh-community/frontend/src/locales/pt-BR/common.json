@@ -867,7 +867,7 @@
     "editIdentityElevatedOn": "Aberto sem modo elevado, agora ele é executado como {{user}}.",
     "editOpenedAs": "(aberto como {{user}})",
     "unsafeStartTitle": "Iniciar o modo elevado mesmo assim?",
-    "unsafeStartBody": "O caminho do sftp-server “{{path}}” não pertence ao root, é gravável pelo grupo ou por outros, ou não pôde ser verificado. Quem puder substituí-lo (ou uma pasta ou link do caminho) se torna root neste servidor quando o modo elevado é iniciado.",
+    "unsafeStartBody": "O caminho do sftp-server não pertence ao root, é gravável pelo grupo ou por outros, ou não pôde ser verificado. Quem puder substituí-lo (ou uma pasta ou link do caminho) se torna root neste servidor quando o modo elevado é iniciado.",
     "unsafeStartConfirm": "Iniciar mesmo assim",
     "failureTitle": "Direitos elevados não são possíveis",
     "sudoersIntro": "O modo elevado precisa de uma regra de sudo sem senha para o sftp-server no servidor. Esta linha corresponde a este servidor e login:",

@@ -867,7 +867,7 @@
     "editIdentityElevatedOn": "Aperto senza modalità elevata, ora viene eseguita come {{user}}.",
     "editOpenedAs": "(aperto come {{user}})",
     "unsafeStartTitle": "Avviare comunque la modalità elevata?",
-    "unsafeStartBody": "Il percorso di sftp-server «{{path}}» non appartiene a root, è scrivibile da gruppo o altri oppure non è stato possibile verificarlo. Chi può sostituirlo (o una cartella o un link nel suo percorso) diventa root su questo server all’avvio della modalità elevata.",
+    "unsafeStartBody": "Il percorso di sftp-server non appartiene a root, è scrivibile da gruppo o altri oppure non è stato possibile verificarlo. Chi può sostituirlo (o una cartella o un link nel suo percorso) diventa root su questo server all’avvio della modalità elevata.",
     "unsafeStartConfirm": "Avvia comunque",
     "failureTitle": "Diritti elevati non possibili",
     "sudoersIntro": "La modalità elevata richiede sul server una regola sudo senza password per sftp-server. Questa riga corrisponde a questo server e accesso:",

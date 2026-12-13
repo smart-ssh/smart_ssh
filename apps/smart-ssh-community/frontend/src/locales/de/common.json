@@ -860,7 +860,7 @@
     "editIdentityElevatedOn": "Ohne erhöhten Modus geöffnet, er läuft jetzt als {{user}}.",
     "editOpenedAs": "(als {{user}} geöffnet)",
     "unsafeStartTitle": "Erhöhten Modus trotzdem starten?",
-    "unsafeStartBody": "Der Pfad „{{path}}“ von sftp-server gehört nicht root, ist für Gruppe oder andere beschreibbar oder konnte nicht geprüft werden. Wer ihn (oder einen Ordner oder Link auf dem Pfad) austauschen kann, wird auf diesem Server zu root, sobald der erhöhte Modus startet.",
+    "unsafeStartBody": "Der Pfad von sftp-server gehört nicht root, ist für Gruppe oder andere beschreibbar oder konnte nicht geprüft werden. Wer ihn (oder einen Ordner oder Link auf dem Pfad) austauschen kann, wird auf diesem Server zu root, sobald der erhöhte Modus startet.",
     "unsafeStartConfirm": "Trotzdem starten",
     "failureTitle": "Erhöhte Rechte nicht möglich",
     "sudoersIntro": "Für den erhöhten Modus braucht der Server eine sudo-Regel ohne Passwort für sftp-server. Diese Zeile passt zu diesem Server und Login:",

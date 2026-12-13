@@ -860,7 +860,7 @@
     "editIdentityElevatedOn": "Megemelt mód nélkül nyitva, mostantól {{user}} néven fut.",
     "editOpenedAs": "({{user}} néven megnyitva)",
     "unsafeStartTitle": "Mégis elindítja az emelt módot?",
-    "unsafeStartBody": "Az sftp-server „{{path}}” útvonala nem a root tulajdona, a csoport vagy mások írhatják, vagy nem sikerült ellenőrizni. Aki le tudja cserélni (vagy az útvonalon lévő mappát vagy hivatkozást), root lesz ezen a szerveren, amint az emelt mód elindul.",
+    "unsafeStartBody": "Az sftp-server útvonala nem a root tulajdona, a csoport vagy mások írhatják, vagy nem sikerült ellenőrizni. Aki le tudja cserélni (vagy az útvonalon lévő mappát vagy hivatkozást), root lesz ezen a szerveren, amint az emelt mód elindul.",
     "unsafeStartConfirm": "Indítás mégis",
     "failureTitle": "Az emelt jogok nem lehetségesek",
     "sudoersIntro": "Az emelt mód jelszó nélküli sudo-szabályt igényel az sftp-serverhez a szerveren. Ez a sor illik ehhez a szerverhez és bejelentkezéshez:",

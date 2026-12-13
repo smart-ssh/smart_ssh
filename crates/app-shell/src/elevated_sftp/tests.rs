@@ -98,6 +98,13 @@ async fn test_unsafe_binary_with_password_required_withholds_sudoers_line() {
     }
 }
 
+fn consent(sudo_auth: &str) -> UnsafeConsent<'_> {
+    UnsafeConsent {
+        path: PATH,
+        sudo_auth,
+    }
+}
+
 #[tokio::test]
 async fn test_unsafe_binary_with_sudo_not_allowed_withholds_sudoers_line() {
     let (mut t, _log) = transport(
@@ -129,6 +136,7 @@ async fn test_unsafe_binary_with_sudo_allowed_asks_before_starting() {
 
         assert!(!result.active, "{result:?}");
         assert!(result.failure.is_none() && result.warning.is_none());
+        assert_eq!(result.unsafe_sftp_server_auth, Some("nopasswd"));
         assert_eq!(
             result.unsafe_sftp_server_confirmation.as_deref(),
             Some(PATH)
@@ -150,9 +158,17 @@ async fn test_confirmed_unsafe_binary_starts_channel_with_warning() {
         t.safety = safety;
         let f = fixture(Box::new(t));
 
-        let result = enable(&f.ctx(), "deploy", None, None, false, Some(PATH), &access())
-            .await
-            .unwrap();
+        let result = enable(
+            &f.ctx(),
+            "deploy",
+            None,
+            None,
+            false,
+            Some(consent("nopasswd")),
+            &access(),
+        )
+        .await
+        .unwrap();
 
         assert!(result.active, "{result:?}");
         assert!(result.unsafe_sftp_server_confirmation.is_none());
@@ -174,9 +190,17 @@ async fn test_consent_for_another_unsafe_path_asks_again() {
     let (mut t, log) = transport(probe, check);
     t.safety = output(0, "UNSAFE /usr/lib/other\n", "");
     let f = fixture(Box::new(t));
-    let result = enable(&f.ctx(), "deploy", None, None, false, Some(PATH), &access())
-        .await
-        .unwrap();
+    let result = enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        Some(consent("nopasswd")),
+        &access(),
+    )
+    .await
+    .unwrap();
     assert!(!result.active, "{result:?}");
     assert_eq!(
         result.unsafe_sftp_server_confirmation.as_deref(),
@@ -194,9 +218,17 @@ async fn test_confirmation_flag_with_a_now_safe_binary_starts_without_warning() 
     let (probe, check) = working_probes();
     let (t, _log) = transport(probe, check);
     let f = fixture(Box::new(t));
-    let result = enable(&f.ctx(), "deploy", None, None, false, Some(PATH), &access())
-        .await
-        .unwrap();
+    let result = enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        Some(consent("nopasswd")),
+        &access(),
+    )
+    .await
+    .unwrap();
     assert!(result.active, "{result:?}");
     assert!(result.warning.is_none());
     assert!(result.unsafe_sftp_server_confirmation.is_none());
@@ -878,6 +910,7 @@ async fn test_unsafe_binary_in_the_password_path_asks_before_sending_the_passwor
         result.unsafe_sftp_server_confirmation.as_deref(),
         Some(PATH)
     );
+    assert_eq!(result.unsafe_sftp_server_auth, Some("password"));
     assert!(received.lock().unwrap().is_empty());
     assert!(!log
         .lock()
@@ -887,14 +920,84 @@ async fn test_unsafe_binary_in_the_password_path_asks_before_sending_the_passwor
     assert!(!f.is_active().await);
 }
 
+/// Spec 0067, A3: a consent given for the passwordless start does not cover
+/// the password start the probes report now (the sudo rule changed between
+/// the two calls); the stored password is not sent.
+#[tokio::test]
+async fn test_consent_for_another_auth_mode_asks_again_without_sending_the_password() {
+    let (mut t, log) = password_required_transport();
+    t.safety = output(0, &format!("UNSAFE {PATH}\n"), "");
+    let received = t.received_passwords.clone();
+    let f = fixture_with_sudo_password(Box::new(t), Some(STORED));
+    let result = enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        Some(consent("nopasswd")),
+        &access(),
+    )
+    .await
+    .unwrap();
+    assert!(!result.active, "{result:?}");
+    assert_eq!(
+        result.unsafe_sftp_server_confirmation.as_deref(),
+        Some(PATH)
+    );
+    assert_eq!(result.unsafe_sftp_server_auth, Some("password"));
+    assert!(received.lock().unwrap().is_empty());
+    assert!(!log
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|c| c.starts_with("sftp-exec")));
+}
+
+/// The opposite direction: a consent for the password start does not cover a
+/// passwordless start.
+#[tokio::test]
+async fn test_password_consent_does_not_cover_a_passwordless_start() {
+    let (probe, check) = working_probes();
+    let (mut t, log) = transport(probe, check);
+    t.safety = output(0, &format!("UNSAFE {PATH}\n"), "");
+    let f = fixture(Box::new(t));
+    let result = enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        Some(consent("password")),
+        &access(),
+    )
+    .await
+    .unwrap();
+    assert!(!result.active, "{result:?}");
+    assert_eq!(result.unsafe_sftp_server_auth, Some("nopasswd"));
+    assert!(!log
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|c| c.starts_with("sftp-exec:")));
+}
+
 #[tokio::test]
 async fn test_confirmed_unsafe_binary_in_the_password_path_starts_with_warning() {
     let (mut t, _log) = password_required_transport();
     t.safety = output(0, &format!("UNSAFE {PATH}\n"), "");
     let f = fixture_with_sudo_password(Box::new(t), Some(STORED));
-    let result = enable(&f.ctx(), "deploy", None, None, false, Some(PATH), &access())
-        .await
-        .unwrap();
+    let result = enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        Some(consent("password")),
+        &access(),
+    )
+    .await
+    .unwrap();
     assert!(result.active, "{result:?}");
     assert_eq!(
         result.warning.unwrap().kind,

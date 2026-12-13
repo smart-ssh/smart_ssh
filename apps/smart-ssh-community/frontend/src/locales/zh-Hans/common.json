@@ -853,7 +853,7 @@
     "editIdentityElevatedOn": "未使用提权模式打开，现以 {{user}} 身份运行。",
     "editOpenedAs": "（以 {{user}} 身份打开）",
     "unsafeStartTitle": "仍要启动提权模式吗？",
-    "unsafeStartBody": "sftp-server 的路径“{{path}}”不属于 root、可被组或其他用户写入，或无法检查。能够替换它（或路径上的文件夹或链接）的人，会在提权模式启动时成为此服务器上的 root。",
+    "unsafeStartBody": "sftp-server 的路径不属于 root、可被组或其他用户写入，或无法检查。能够替换它（或路径上的文件夹或链接）的人，会在提权模式启动时成为此服务器上的 root。",
     "unsafeStartConfirm": "仍然启动",
     "failureTitle": "无法提权",
     "sudoersIntro": "提权模式需要服务器上有针对 sftp-server 的免密码 sudo 规则。下面这一行适用于此服务器和此登录：",

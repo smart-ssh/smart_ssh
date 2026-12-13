@@ -860,7 +860,7 @@
     "editIdentityElevatedOn": "Opened without elevated mode, it now runs as {{user}}.",
     "editOpenedAs": "(opened as {{user}})",
     "unsafeStartTitle": "Start the elevated mode anyway?",
-    "unsafeStartBody": "The sftp-server path “{{path}}” is not owned by root, is writable by group or others, or could not be checked. Anyone who can replace it, or a folder or link on its path, becomes root on this server when the elevated mode starts.",
+    "unsafeStartBody": "The sftp-server path is not owned by root, is writable by group or others, or could not be checked. Anyone who can replace it, or a folder or link on its path, becomes root on this server when the elevated mode starts.",
     "unsafeStartConfirm": "Start anyway",
     "failureTitle": "Elevated rights not possible",
     "sudoersIntro": "Elevated mode needs a sudo rule without password for sftp-server on the server. This line matches this server and login:",

@@ -113,7 +113,7 @@ describe("FileBrowserPanel unsafe sftp-server confirmation (Spec 0067, A3)", () 
     const unsafeResult = {
       warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
       active: false, targetUser: "root", sftpServerPath: "/usr/lib/openssh/sftp-server", failure: null,
-      unsafeSftpServerConfirmation: "/usr/lib/openssh",
+      unsafeSftpServerConfirmation: "/usr/lib/openssh", unsafeSftpServerAuth: "password",
     };
     const openPrompt = async () => {
       vi.mocked(sftpElevationEnable).mockResolvedValue(unsafeResult);
@@ -139,9 +139,9 @@ describe("FileBrowserPanel unsafe sftp-server confirmation (Spec 0067, A3)", () 
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
-    it("'Trotzdem starten' repeats the call exactly once with the shown path", async () => {
+    it("'Trotzdem starten' repeats the call exactly once with the shown path and auth mode", async () => {
       const dialog = await openPrompt();
-      vi.mocked(sftpElevationEnable).mockResolvedValue({ ...unsafeResult, active: true, unsafeSftpServerConfirmation: null });
+      vi.mocked(sftpElevationEnable).mockResolvedValue({ ...unsafeResult, active: true, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null });
       const start = within(dialog).getByRole("button", { name: "Trotzdem starten" });
       act(() => {
         start.click();
@@ -149,6 +149,6 @@ describe("FileBrowserPanel unsafe sftp-server confirmation (Spec 0067, A3)", () 
       });
       await screen.findByRole("alert");
       expect(sftpElevationEnable).toHaveBeenCalledTimes(2);
-      expect(sftpElevationEnable).toHaveBeenLastCalledWith("session-1", "root", false, "/usr/lib/openssh");
+      expect(sftpElevationEnable).toHaveBeenLastCalledWith("session-1", "root", false, "/usr/lib/openssh", "password");
     });
 });

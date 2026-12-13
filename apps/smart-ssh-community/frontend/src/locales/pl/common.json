@@ -874,7 +874,7 @@
     "editIdentityElevatedOn": "Otwarto bez trybu podwyższonego, teraz działa jako {{user}}.",
     "editOpenedAs": "(otwarto jako {{user}})",
     "unsafeStartTitle": "Uruchomić tryb podwyższony mimo to?",
-    "unsafeStartBody": "Ścieżka sftp-server „{{path}}” nie należy do roota, jest zapisywalna dla grupy lub innych albo nie dało się jej sprawdzić. Kto może ją (lub folder albo link na tej ścieżce) podmienić, zostaje rootem na tym serwerze, gdy tryb podwyższony się uruchomi.",
+    "unsafeStartBody": "Ścieżka sftp-server nie należy do roota, jest zapisywalna dla grupy lub innych albo nie dało się jej sprawdzić. Kto może ją (lub folder albo link na tej ścieżce) podmienić, zostaje rootem na tym serwerze, gdy tryb podwyższony się uruchomi.",
     "unsafeStartConfirm": "Uruchom mimo to",
     "failureTitle": "Podwyższone uprawnienia niemożliwe",
     "sudoersIntro": "Tryb podwyższony wymaga na serwerze reguły sudo bez hasła dla sftp-server. Ta linia pasuje do tego serwera i loginu:",

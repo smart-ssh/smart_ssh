@@ -122,9 +122,12 @@ the proposed command or path text as is**, without redaction
   channel on its own: after the read-only `sudo -n -l` checks, the call returns
   "confirmation needed" with the unsafe path, no `sudo` start command is sent
   and the stored password is not used. Only an explicit "Start anyway" repeats
-  the call, and the consent is that very path: the check runs again, and the
-  channel starts only if it reports the same unsafe path (or a safe result);
-  any other unsafe path asks again. The consent is not stored anywhere and a
+  the call, and the consent is that very path started with that very sudo
+  authentication (passwordless or stored password): the checks run again, and
+  the channel starts only if they report the same unsafe path and the same
+  authentication (or a safe result); any other unsafe path, or a switch
+  between passwordless and password start (e.g. the sudo rule changed in
+  between), asks again before the stored password is sent. The consent is not stored anywhere and a
   pending dialog is dropped on a connection or mode change. Without a usable
   sudo rule or stored password an unsafe path still refuses with no sudoers
   line, and a started unsafe channel keeps its warning in the file browser.

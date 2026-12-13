@@ -853,7 +853,7 @@
     "editIdentityElevatedOn": "Đã mở không có chế độ nâng quyền, hiện chạy với tư cách {{user}}.",
     "editOpenedAs": "(được mở với tư cách {{user}})",
     "unsafeStartTitle": "Vẫn bắt đầu chế độ nâng quyền?",
-    "unsafeStartBody": "Đường dẫn sftp-server “{{path}}” không thuộc sở hữu của root, cho phép nhóm hoặc người khác ghi, hoặc không thể kiểm tra. Ai có thể thay thế nó (hoặc một thư mục hay liên kết trên đường dẫn) sẽ trở thành root trên máy chủ này khi chế độ nâng quyền bắt đầu.",
+    "unsafeStartBody": "Đường dẫn sftp-server không thuộc sở hữu của root, cho phép nhóm hoặc người khác ghi, hoặc không thể kiểm tra. Ai có thể thay thế nó (hoặc một thư mục hay liên kết trên đường dẫn) sẽ trở thành root trên máy chủ này khi chế độ nâng quyền bắt đầu.",
     "unsafeStartConfirm": "Vẫn bắt đầu",
     "failureTitle": "Không thể dùng quyền nâng cao",
     "sudoersIntro": "Chế độ nâng cao cần một quy tắc sudo không mật khẩu cho sftp-server trên máy chủ. Dòng này phù hợp với máy chủ và tài khoản đăng nhập này:",
