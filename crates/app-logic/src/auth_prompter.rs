@@ -73,6 +73,12 @@ pub struct EventAuthPrompter {
     timeout: std::time::Duration,
     /// One per prompter, i.e. per connect; sent with every prompt event.
     connect_id: String,
+    /// Issue #1709: where a waiting prompt is reported, with the tab of the
+    /// connect.
+    pending_requests: Option<(
+        crate::pending_request_notifier::PendingRequestReporting,
+        crate::state::SessionId,
+    )>,
 }
 
 impl EventAuthPrompter {
@@ -90,7 +96,18 @@ impl EventAuthPrompter {
             emitter,
             timeout,
             connect_id: uuid::Uuid::new_v4().to_string(),
+            pending_requests: None,
         }
+    }
+
+    /// Issue #1709: reports every waiting prompt of this connect (`tab`).
+    pub fn with_pending_requests(
+        mut self,
+        reporting: crate::pending_request_notifier::PendingRequestReporting,
+        tab: crate::state::SessionId,
+    ) -> Self {
+        self.pending_requests = Some((reporting, tab));
+        self
     }
 }
 
@@ -130,6 +147,15 @@ impl AuthPrompter for EventAuthPrompter {
         // Only the id and the hop are logged — never texts or answers.
         tracing::info!(prompt_id = %id, "login prompt shown");
         emit_auth_prompt_needed(self.emitter.as_ref(), &id, &self.connect_id, &request);
+        // Issue #1709: ends with the prompt, on every path (also a dropped
+        // future); the report names the kind only, never the prompt text.
+        let _notice = self.pending_requests.as_ref().map(|(reporting, tab)| {
+            reporting.begin(
+                crate::pending_request_notifier::PendingRequestKind::AuthPrompt,
+                crate::pending_request_notifier::RequestSource::App,
+                Some(*tab),
+            )
+        });
         let outcome = tokio::time::timeout(self.timeout, rx).await;
         match outcome {
             Err(_) => {

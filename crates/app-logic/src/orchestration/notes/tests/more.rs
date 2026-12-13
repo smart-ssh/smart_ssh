@@ -69,6 +69,7 @@ async fn test_issue_107_note_shrink_timeout_leaves_no_entry_and_rejects_late_res
         &emitter,
         &target,
         &confirmations,
+        None,
         PromptLanguage::De,
     );
     let advancer = async {

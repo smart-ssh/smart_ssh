@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use crate::pending_request_notifier::PendingRequestGuard;
 use ssh_manager_core::ai::{AiProvider, ConfirmationOutcome, ProviderConfirmation};
 use ssh_manager_core::sync::lock_tolerating_poison;
 
@@ -26,10 +27,18 @@ pub enum ProviderAnswerResult {
     UnknownOption,
 }
 
+/// One open request: the option ids it accepts, and (issue #1709) the report
+/// that the user is being asked. The report ends when the entry is dropped;
+/// it is dropped after the registry lock is released.
+struct OpenRequest {
+    options: Vec<String>,
+    _notice: Option<PendingRequestGuard>,
+}
+
 /// Open provider confirmations: request id → the option ids it accepts.
 #[derive(Default)]
 pub struct ProviderConfirmations {
-    open: Mutex<HashMap<String, Vec<String>>>,
+    open: Mutex<HashMap<String, OpenRequest>>,
 }
 
 impl ProviderConfirmations {
@@ -48,14 +57,21 @@ impl ProviderConfirmations {
     /// Registers an open request. `false` when the id is already open (the
     /// provider reused it): the new request is ignored, so the open one gets
     /// exactly one outcome.
-    pub fn register(&self, request: &ProviderConfirmation) -> bool {
+    pub fn register(
+        &self,
+        request: &ProviderConfirmation,
+        notice: Option<PendingRequestGuard>,
+    ) -> bool {
         let mut open = lock_tolerating_poison(&self.open);
         if open.contains_key(&request.request_id) {
             return false;
         }
         open.insert(
             request.request_id.clone(),
-            request.options.iter().map(|o| o.id.clone()).collect(),
+            OpenRequest {
+                options: request.options.iter().map(|o| o.id.clone()).collect(),
+                _notice: notice,
+            },
         );
         true
     }
@@ -71,24 +87,24 @@ impl ProviderConfirmations {
         option_id: &str,
     ) -> ProviderAnswerResult {
         let mut open = lock_tolerating_poison(&self.open);
-        match open.get(request_id) {
+        let removed = match open.get(request_id) {
             None => {
                 tracing::warn!("answer for an unknown provider confirmation ignored");
                 return ProviderAnswerResult::UnknownRequest;
             }
-            Some(options) if !options.iter().any(|o| o == option_id) => {
+            Some(open_request) if !open_request.options.iter().any(|o| o == option_id) => {
                 tracing::warn!("answer with an unknown option for a provider confirmation ignored");
                 return ProviderAnswerResult::UnknownOption;
             }
-            Some(_) => {
-                open.remove(request_id);
-            }
-        }
+            Some(_) => open.remove(request_id),
+        };
         provider.resolve_confirmation(
             request_id,
             ConfirmationOutcome::Chosen(option_id.to_string()),
         );
         drop(open);
+        // The report ends here, outside the registry lock.
+        drop(removed);
         ProviderAnswerResult::Resolved
     }
 
@@ -110,11 +126,14 @@ impl ProviderConfirmations {
     /// `false` if it was not open.
     pub fn cancel(&self, provider: &dyn AiProvider, request_id: &str) -> bool {
         let mut open = lock_tolerating_poison(&self.open);
-        let was_open = open.remove(request_id).is_some();
-        if was_open {
+        let removed = open.remove(request_id);
+        if removed.is_some() {
             provider.resolve_confirmation(request_id, ConfirmationOutcome::Cancelled);
         }
         drop(open);
+        // The report ends outside the registry lock.
+        let was_open = removed.is_some();
+        drop(removed);
         was_open
     }
 
@@ -122,12 +141,13 @@ impl ProviderConfirmations {
     /// and returns their ids.
     pub fn cancel_all(&self, provider: &dyn AiProvider) -> Vec<String> {
         let mut open = lock_tolerating_poison(&self.open);
-        let ids: Vec<String> = open.drain().map(|(id, _)| id).collect();
-        for id in &ids {
+        let removed: Vec<(String, OpenRequest)> = open.drain().collect();
+        for (id, _) in &removed {
             provider.resolve_confirmation(id, ConfirmationOutcome::Cancelled);
         }
         drop(open);
-        ids
+        // The reports end outside the registry lock.
+        removed.into_iter().map(|(id, _)| id).collect()
     }
 }
 
@@ -152,10 +172,13 @@ mod tests {
     #[test]
     fn open_ids_lists_only_requests_that_are_still_open() {
         let open = ProviderConfirmations::default();
-        assert!(open.register(&request("b")));
-        assert!(open.register(&request("a")));
+        assert!(open.register(&request("b"), None));
+        assert!(open.register(&request("a"), None));
         assert_eq!(open.open_ids(), vec!["a".to_string(), "b".to_string()]);
-        assert!(!open.register(&request("a")), "a reused open id is refused");
+        assert!(
+            !open.register(&request("a"), None),
+            "a reused open id is refused"
+        );
         // The re-sync list must drop a request once it is settled.
         open.open.lock().unwrap().remove("a");
         assert_eq!(open.open_ids(), vec!["b".to_string()]);
@@ -192,7 +215,7 @@ mod tests {
             registry: &registry,
             lock_was_held: Mutex::new(Vec::new()),
         };
-        assert!(registry.register(&request("a")));
+        assert!(registry.register(&request("a"), None));
         assert!(
             !registry.refuse_unless_open(&probe, "a"),
             "open id: no outcome"
@@ -211,14 +234,14 @@ mod tests {
             registry: &registry,
             lock_was_held: Mutex::new(Vec::new()),
         };
-        assert!(registry.register(&request("a")));
+        assert!(registry.register(&request("a"), None));
         assert_eq!(
             registry.answer(&probe, "a", "yes"),
             ProviderAnswerResult::Resolved
         );
-        assert!(registry.register(&request("b")));
+        assert!(registry.register(&request("b"), None));
         assert!(registry.cancel(&probe, "b"));
-        assert!(registry.register(&request("c")));
+        assert!(registry.register(&request("c"), None));
         assert_eq!(registry.cancel_all(&probe), vec!["c".to_string()]);
         assert_eq!(*probe.lock_was_held.lock().unwrap(), vec![true, true, true]);
     }

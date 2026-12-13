@@ -241,11 +241,18 @@ struct Fixture {
     log: ConnectLog,
     session_id: SessionId,
     server_name: Option<String>,
+    recorder: std::sync::Arc<crate::pending_request_notifier::RecordingPendingRequestNotifier>,
+    notifier: std::sync::Arc<dyn crate::pending_request_notifier::PendingRequestNotifier>,
 }
 
 impl Fixture {
     fn new() -> Self {
+        let recorder: std::sync::Arc<
+            crate::pending_request_notifier::RecordingPendingRequestNotifier,
+        > = std::sync::Arc::new(Default::default());
         Self {
+            notifier: recorder.clone(),
+            recorder,
             store: RecordingStore::default(),
             confirmations: ConfirmationRegistry::new(),
             sessions: SessionManager::new(),
@@ -283,6 +290,7 @@ impl Fixture {
             progress: &progress,
             interactive,
             timeout,
+            pending_requests: Some(&self.notifier),
         };
         tokio::time::timeout(
             std::time::Duration::from_secs(10),
@@ -529,4 +537,67 @@ async fn test_flow_passes_the_hop_name_to_the_prompt_event() {
     );
     let _ = result;
     assert_eq!(recorded_events(&fx.emitter)[0].1["serverName"], "bastion");
+}
+
+/// Issue #1709: exactly one `request_pending` and one `request_ended` per
+/// prompt, for a decision, a reject, an abandon and a timeout.
+mod pending_request_reports {
+    use super::*;
+    use crate::pending_request_notifier::{PendingRequestKind, RequestSource};
+
+    fn assert_reported_once(fx: &Fixture) {
+        let pending = fx.recorder.pending();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].kind, PendingRequestKind::HostKey);
+        assert_eq!(pending[0].source, RequestSource::App);
+        assert_eq!(pending[0].tab, Some(fx.session_id));
+        assert_eq!(pending[0].server_name, HOST, "falls back to the host");
+        assert_eq!(fx.recorder.ended(), vec![pending[0].id]);
+    }
+
+    #[tokio::test]
+    async fn test_host_key_trusted_reports_pending_and_ended_once() {
+        let fx = Fixture::new();
+        let (result, ()) = tokio::join!(
+            fx.run(true, LONG, unknown(), std::future::pending()),
+            fx.answer(HostKeyUserDecision::Trust),
+        );
+        result.expect("trust");
+        assert_reported_once(&fx);
+    }
+
+    #[tokio::test]
+    async fn test_host_key_rejected_reports_pending_and_ended_once() {
+        let fx = Fixture::new();
+        let (result, ()) = tokio::join!(
+            fx.run(true, LONG, unknown(), std::future::pending()),
+            fx.answer(HostKeyUserDecision::Reject),
+        );
+        result.expect_err("reject");
+        assert_reported_once(&fx);
+    }
+
+    #[tokio::test]
+    async fn test_host_key_timeout_reports_ended() {
+        let fx = Fixture::new();
+        let result = fx
+            .run(
+                true,
+                std::time::Duration::from_millis(20),
+                unknown(),
+                std::future::pending(),
+            )
+            .await;
+        result.expect_err("timeout");
+        assert_reported_once(&fx);
+    }
+
+    #[tokio::test]
+    async fn test_automatic_reconnect_reports_nothing() {
+        let fx = Fixture::new();
+        fx.run(false, LONG, unknown(), std::future::pending())
+            .await
+            .expect_err("no prompt");
+        assert!(fx.recorder.calls().is_empty());
+    }
 }

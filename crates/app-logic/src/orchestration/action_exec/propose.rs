@@ -17,6 +17,7 @@ use crate::events::{
     emit_action_decision_escalated, emit_chat_action_proposed, emit_chat_action_result,
     emit_risk_assessment_updated, ActionResultPayload, ChatActionProposedPayload, EventEmitter,
 };
+use crate::pending_request_notifier::{ActionCategory, PendingRequestKind, RequestSource};
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
@@ -186,11 +187,13 @@ pub(crate) async fn handle_action_proposed(
             reason,
             code,
             pending,
+            escalated,
         } => {
             await_confirmation(
                 &ctx,
                 action,
                 pending,
+                escalated,
                 (reason, code),
                 (matched_rule, matched_rule_origin),
                 uses_password,
@@ -233,6 +236,30 @@ pub(super) struct ProposeCtx<'a> {
 impl ProposeCtx<'_> {
     fn is_mcp(&self) -> bool {
         matches!(self.origin, ActionOrigin::Mcp { .. })
+    }
+
+    /// Who proposed the action, for the pending-request report.
+    fn request_source(&self) -> RequestSource {
+        match &self.origin {
+            ActionOrigin::Internal => RequestSource::AiChat,
+            ActionOrigin::Mcp { client_name } => RequestSource::Mcp {
+                client_name: client_name.clone(),
+            },
+        }
+    }
+}
+
+/// The category of an action for the pending-request report: only what kind
+/// of thing is asked, never its content.
+fn action_category(action: &AiAction) -> ActionCategory {
+    match action {
+        AiAction::SuggestCommand { .. } => ActionCategory::Command,
+        AiAction::ReadRemoteFile { .. } => ActionCategory::FileRead,
+        AiAction::WriteRemoteFile { .. } => ActionCategory::FileWrite,
+        AiAction::ProposeNoteUpdate { .. } => ActionCategory::NoteUpdate,
+        AiAction::GenerateDocument { .. } => ActionCategory::Document,
+        // A question is not an action to confirm; it never reaches this step.
+        AiAction::AskUser { .. } => ActionCategory::Command,
     }
 }
 
@@ -371,6 +398,7 @@ pub(super) fn prepare_decision<'a>(
                 reason,
                 code,
                 pending,
+                escalated: false,
             })
         }
     }
@@ -591,6 +619,7 @@ fn escalate_after_second_opinion<'a>(
         reason,
         code,
         pending,
+        escalated: true,
     })
 }
 
@@ -714,12 +743,24 @@ async fn await_confirmation(
     ctx: &ProposeCtx<'_>,
     action: AiAction,
     pending: PendingConfirmation<'_>,
+    escalated: bool,
     (confirm_reason, confirm_code): (String, String),
     (matched_rule, matched_rule_origin): MatchedRule,
     uses_password: bool,
 ) -> bool {
+    // Issue #1709: told only now that the user really is asked; the guard
+    // ends the request with the cleanup, on every path.
+    let notice = ctx.session.begin_pending_request(
+        if escalated {
+            PendingRequestKind::Escalation(action_category(&action))
+        } else {
+            PendingRequestKind::ActionConfirmation(action_category(&action))
+        },
+        ctx.request_source(),
+        Some(ctx.session_id),
+    );
     let (timeout_result, cleanup) = pending
-        .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT)
+        .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT, notice)
         .await;
     let (user_decision, deny_reason) = match settle_confirmation(ctx.action_id, timeout_result) {
         ConfirmationSettlement::Decided(decision, reason) => (decision, reason),

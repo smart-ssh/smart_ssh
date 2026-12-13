@@ -137,6 +137,10 @@ mod tests_pending_confirmation;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
+mod tests_pending_requests;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
 mod tests_red_risk;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
@@ -191,6 +195,9 @@ pub(super) enum PreparedDecision<'a> {
         reason: String,
         code: String,
         pending: PendingConfirmation<'a>,
+        /// `true` when a check after the engine (second opinion) turned an
+        /// automatic run into this confirmation (issue #1709).
+        escalated: bool,
     },
 }
 

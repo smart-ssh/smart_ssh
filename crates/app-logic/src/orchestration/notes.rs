@@ -37,6 +37,9 @@ use super::chat_turn::{
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT, SIDE_CALL_MAX_TOKENS,
 };
 use super::pending_confirmation::RegisteredConfirmation;
+use crate::pending_request_notifier::{
+    begin_request, PendingRequestKind, PendingRequestNotifier, RequestSource,
+};
 use crate::second_opinion::{collect_session_side_call_text, collect_side_call_text, SideCallEnd};
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
@@ -369,6 +372,8 @@ pub(crate) async fn handle_question_asked(
         options.iter().map(QuestionOptionDto::from).collect(),
         multi_select,
     );
+    // Issue #1709: waits until the user's next message in this chat.
+    session.begin_question_request(session_id);
     emit_activity(
         session,
         LedgerSource::Ai,
@@ -957,8 +962,14 @@ pub async fn suggest_note_update_on_disconnect(
     // dieser Future fallen gelassen wird. Bewusst ohne Tab-Indikator
     // (`Session::pending_action`): diese Benachrichtigung ist app-weit.
     let pending = RegisteredConfirmation::register(action_confirmations, action_id);
+    // Issue #1709: app-wide, so no tab; ends with the registry cleanup.
+    let notice = session.begin_pending_request(
+        PendingRequestKind::NoteSuggestion,
+        RequestSource::AiChat,
+        None,
+    );
     let (wait_outcome, _registry_cleanup) = pending
-        .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT)
+        .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT, notice)
         .await;
     let user_decision = match wait_outcome {
         Ok(Ok(decision)) => decision,
@@ -1384,6 +1395,7 @@ pub async fn execute_note_shrink_request(
     emitter: &dyn EventEmitter,
     target: &dyn NoteShrinkTarget,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
+    notifier: Option<&std::sync::Arc<dyn PendingRequestNotifier>>,
     language: PromptLanguage,
 ) {
     let Some((server_name, note_text)) = target.read().await else {
@@ -1422,6 +1434,7 @@ pub async fn execute_note_shrink_request(
 
     let action_id: ActionId = Uuid::new_v4();
     let previous_notes = note_text;
+    let server_name_for_notice = server_name.clone();
     emit_note_update_suggested(
         emitter,
         session_id,
@@ -1431,15 +1444,25 @@ pub async fn execute_note_shrink_request(
             new_content: new_content.clone(),
         },
         Some(previous_notes.clone()),
-        Some(server_name),
+        Some(server_name.clone()),
         summary_incomplete,
     );
 
     // Issue #107: wie in `suggest_note_update_on_disconnect` — drop-basiert
     // abräumen, kein Tab-Indikator (es gibt hier keine Session).
     let pending = RegisteredConfirmation::register(action_confirmations, action_id);
+    // Issue #1709: no session here, so the notifier comes in by argument.
+    let notice = notifier.map(|notifier| {
+        begin_request(
+            notifier,
+            server_name_for_notice,
+            PendingRequestKind::NoteSuggestion,
+            RequestSource::AiChat,
+            None,
+        )
+    });
     let (wait_outcome, _registry_cleanup) = pending
-        .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT)
+        .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT, notice)
         .await;
     let user_decision = match wait_outcome {
         Ok(Ok(decision)) => decision,
@@ -1464,7 +1487,7 @@ pub async fn execute_note_shrink_request(
     }
 
     // spec-reviewer-Fund (Review dieses Schritts): das Bestätigungsfenster
-    // ist bis zu `PENDING_ACTION_CONFIRM_TIMEOUT` (3600s) lang — genug
+    // ist bis zu `PENDING_ACTION_CONFIRM_TIMEOUT` lang — genug
     // Zeit, dass der Nutzer die Notiz in der Zwischenzeit selbst bearbeitet
     // (z. B. über "Mache ich selbst" auf einem ZWEITEN Aufruf desselben
     // Dialogs, oder einfach über die normale Notiz-Bearbeitung). Der Diff,

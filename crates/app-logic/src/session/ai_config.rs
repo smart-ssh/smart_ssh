@@ -98,8 +98,17 @@ impl crate::session::Session {
     pub(crate) fn register_provider_confirmation(
         &self,
         request: &ssh_manager_core::ai::ProviderConfirmation,
+        tab: crate::state::SessionId,
     ) -> bool {
-        self.ai.provider_confirmations.register(request)
+        use crate::pending_request_notifier::{ActionCategory, PendingRequestKind, RequestSource};
+        // Issue #1709: reported like an action confirmation; the content is
+        // the provider's, so only the kind is named.
+        let notice = self.begin_pending_request(
+            PendingRequestKind::ActionConfirmation(ActionCategory::Provider),
+            RequestSource::AiChat,
+            Some(tab),
+        );
+        self.ai.provider_confirmations.register(request, notice)
     }
 
     /// The user's answer to a provider confirmation, handed to the provider.
