@@ -1,6 +1,8 @@
 //! The notification texts, one entry per UI language (the codes of the
 //! frontend locales). `{c}` is the action category, `{s}` the server name and
-//! `{n}` the MCP client name; none of them ever carries request content.
+//! `{n}` the MCP client name; none of them ever carries request content. A
+//! `via_named` template ends with `{n}`: no text of the app follows the
+//! untrusted client name.
 
 /// All texts of one language.
 pub(super) struct Texts {
@@ -34,7 +36,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Note suggestion for {s}",
         host_key: "Host key confirmation needed for {s}",
         auth: "Login prompt for {s}",
-        via_named: " (via MCP client '{n}')",
+        via_named: " – via MCP client: {n}",
         via_anonymous: " (via MCP client)",
         categories: [
             "command",
@@ -53,7 +55,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Notiz-Vorschlag für {s}",
         host_key: "Host-Key-Bestätigung nötig für {s}",
         auth: "Anmeldeabfrage für {s}",
-        via_named: " (über MCP-Client '{n}')",
+        via_named: " – über MCP-Client: {n}",
         via_anonymous: " (über MCP-Client)",
         categories: [
             "Befehl",
@@ -72,7 +74,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Návrh poznámky pro {s}",
         host_key: "Nutné potvrdit klíč hostitele pro {s}",
         auth: "Výzva k přihlášení pro {s}",
-        via_named: " (přes klienta MCP '{n}')",
+        via_named: " – přes klienta MCP: {n}",
         via_anonymous: " (přes klienta MCP)",
         categories: [
             "příkaz",
@@ -91,7 +93,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Forslag til note for {s}",
         host_key: "Bekræftelse af værtsnøgle påkrævet for {s}",
         auth: "Loginanmodning for {s}",
-        via_named: " (via MCP-klient '{n}')",
+        via_named: " – via MCP-klient: {n}",
         via_anonymous: " (via MCP-klient)",
         categories: [
             "kommando",
@@ -110,7 +112,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Πρόταση σημείωσης για το {s}",
         host_key: "Απαιτείται επιβεβαίωση κλειδιού διακομιστή για το {s}",
         auth: "Αίτημα σύνδεσης για το {s}",
-        via_named: " (μέσω πελάτη MCP '{n}')",
+        via_named: " – μέσω πελάτη MCP: {n}",
         via_anonymous: " (μέσω πελάτη MCP)",
         categories: [
             "εντολή",
@@ -129,7 +131,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Sugerencia de nota para {s}",
         host_key: "Se necesita confirmar la clave del host de {s}",
         auth: "Solicitud de inicio de sesión para {s}",
-        via_named: " (mediante el cliente MCP '{n}')",
+        via_named: " – mediante el cliente MCP: {n}",
         via_anonymous: " (mediante un cliente MCP)",
         categories: [
             "comando",
@@ -148,7 +150,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Muistiinpanoehdotus palvelimelle {s}",
         host_key: "Isäntäavaimen vahvistus tarvitaan palvelimelle {s}",
         auth: "Kirjautumiskysely palvelimelle {s}",
-        via_named: " (MCP-asiakkaan '{n}' kautta)",
+        via_named: " – MCP-asiakas: {n}",
         via_anonymous: " (MCP-asiakkaan kautta)",
         categories: [
             "komento",
@@ -167,7 +169,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Suggestion de note pour {s}",
         host_key: "Confirmation de la clé d’hôte requise pour {s}",
         auth: "Demande de connexion pour {s}",
-        via_named: " (via le client MCP '{n}')",
+        via_named: " – via le client MCP: {n}",
         via_anonymous: " (via un client MCP)",
         categories: [
             "commande",
@@ -186,7 +188,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "{s} के लिए नोट का सुझाव",
         host_key: "{s} के लिए होस्ट कुंजी की पुष्टि आवश्यक",
         auth: "{s} के लिए लॉगिन अनुरोध",
-        via_named: " (MCP क्लाइंट '{n}' के माध्यम से)",
+        via_named: " – MCP क्लाइंट: {n}",
         via_anonymous: " (MCP क्लाइंट के माध्यम से)",
         categories: [
             "कमांड",
@@ -205,7 +207,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Jegyzetjavaslat ehhez: {s}",
         host_key: "Gazdakulcs megerősítése szükséges: {s}",
         auth: "Bejelentkezési kérés ehhez: {s}",
-        via_named: " (MCP-kliensen keresztül: '{n}')",
+        via_named: " – MCP-kliens: {n}",
         via_anonymous: " (MCP-kliensen keresztül)",
         categories: [
             "parancs",
@@ -224,7 +226,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Saran catatan untuk {s}",
         host_key: "Konfirmasi kunci host diperlukan untuk {s}",
         auth: "Permintaan login untuk {s}",
-        via_named: " (melalui klien MCP '{n}')",
+        via_named: " – melalui klien MCP: {n}",
         via_anonymous: " (melalui klien MCP)",
         categories: [
             "perintah",
@@ -243,7 +245,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Suggerimento di nota per {s}",
         host_key: "Conferma della chiave host necessaria per {s}",
         auth: "Richiesta di accesso per {s}",
-        via_named: " (tramite il client MCP '{n}')",
+        via_named: " – tramite il client MCP: {n}",
         via_anonymous: " (tramite un client MCP)",
         categories: [
             "comando",
@@ -262,7 +264,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "{s} のメモの提案",
         host_key: "{s} のホストキーの確認が必要です",
         auth: "{s} のログイン入力",
-        via_named: " （MCP クライアント '{n}' 経由）",
+        via_named: " – MCP クライアント: {n}",
         via_anonymous: " （MCP クライアント経由）",
         categories: [
             "コマンド",
@@ -281,7 +283,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "{s}의 메모 제안",
         host_key: "{s}의 호스트 키 확인 필요",
         auth: "{s}의 로그인 요청",
-        via_named: " (MCP 클라이언트 '{n}' 경유)",
+        via_named: " – MCP 클라이언트: {n}",
         via_anonymous: " (MCP 클라이언트 경유)",
         categories: [
             "명령",
@@ -300,7 +302,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Notatforslag for {s}",
         host_key: "Bekreftelse av vertsnøkkel kreves for {s}",
         auth: "Påloggingsforespørsel for {s}",
-        via_named: " (via MCP-klient '{n}')",
+        via_named: " – via MCP-klient: {n}",
         via_anonymous: " (via MCP-klient)",
         categories: [
             "kommando",
@@ -319,7 +321,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Notitievoorstel voor {s}",
         host_key: "Bevestiging van de hostsleutel nodig voor {s}",
         auth: "Inlogverzoek voor {s}",
-        via_named: " (via MCP-client '{n}')",
+        via_named: " – via MCP-client: {n}",
         via_anonymous: " (via MCP-client)",
         categories: [
             "opdracht",
@@ -338,7 +340,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Propozycja notatki dla {s}",
         host_key: "Wymagane potwierdzenie klucza hosta dla {s}",
         auth: "Prośba o dane logowania dla {s}",
-        via_named: " (przez klienta MCP '{n}')",
+        via_named: " – przez klienta MCP: {n}",
         via_anonymous: " (przez klienta MCP)",
         categories: [
             "polecenie",
@@ -357,7 +359,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Sugestão de nota para {s}",
         host_key: "Confirmação da chave do host necessária para {s}",
         auth: "Solicitação de login para {s}",
-        via_named: " (via cliente MCP '{n}')",
+        via_named: " – via cliente MCP: {n}",
         via_anonymous: " (via cliente MCP)",
         categories: [
             "comando",
@@ -376,7 +378,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Sugestie de notă pentru {s}",
         host_key: "Confirmarea cheii gazdei necesară pentru {s}",
         auth: "Solicitare de autentificare pentru {s}",
-        via_named: " (prin clientul MCP '{n}')",
+        via_named: " – prin clientul MCP: {n}",
         via_anonymous: " (prin clientul MCP)",
         categories: [
             "comandă",
@@ -395,7 +397,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Предложение заметки для {s}",
         host_key: "Требуется подтверждение ключа хоста для {s}",
         auth: "Запрос входа для {s}",
-        via_named: " (через клиент MCP '{n}')",
+        via_named: " – через клиент MCP: {n}",
         via_anonymous: " (через клиент MCP)",
         categories: [
             "команда",
@@ -414,7 +416,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Anteckningsförslag för {s}",
         host_key: "Bekräftelse av värdnyckel krävs för {s}",
         auth: "Inloggningsfråga för {s}",
-        via_named: " (via MCP-klienten '{n}')",
+        via_named: " – via MCP-klienten: {n}",
         via_anonymous: " (via MCP-klient)",
         categories: [
             "kommando",
@@ -433,7 +435,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "{s} için not önerisi",
         host_key: "{s} için ana makine anahtarı onayı gerekiyor",
         auth: "{s} için oturum açma istemi",
-        via_named: " (MCP istemcisi '{n}' aracılığıyla)",
+        via_named: " – MCP istemcisi: {n}",
         via_anonymous: " (MCP istemcisi aracılığıyla)",
         categories: [
             "komut",
@@ -452,7 +454,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Пропозиція нотатки для {s}",
         host_key: "Потрібне підтвердження ключа хоста для {s}",
         auth: "Запит на вхід для {s}",
-        via_named: " (через клієнт MCP '{n}')",
+        via_named: " – через клієнт MCP: {n}",
         via_anonymous: " (через клієнт MCP)",
         categories: [
             "команда",
@@ -471,7 +473,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "Gợi ý ghi chú cho {s}",
         host_key: "Cần xác nhận khóa máy chủ cho {s}",
         auth: "Yêu cầu đăng nhập cho {s}",
-        via_named: " (qua ứng dụng khách MCP '{n}')",
+        via_named: " – qua ứng dụng khách MCP: {n}",
         via_anonymous: " (qua ứng dụng khách MCP)",
         categories: [
             "lệnh",
@@ -490,7 +492,7 @@ pub(super) const TEXTS: &[Texts] = &[
         note: "{s} 的笔记建议",
         host_key: "需要确认 {s} 的主机密钥",
         auth: "{s} 的登录提示",
-        via_named: "（通过 MCP 客户端 '{n}'）",
+        via_named: " – 通过 MCP 客户端: {n}",
         via_anonymous: "（通过 MCP 客户端）",
         categories: ["命令", "文件读取", "文件写入", "笔记更改", "文档", "操作"],
     },

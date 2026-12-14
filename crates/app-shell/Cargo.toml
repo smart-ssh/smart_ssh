@@ -31,6 +31,7 @@ ssh-manager-core = { workspace = true }
 ssh-transport = { workspace = true }
 tauri = { workspace = true }
 tls-config = { workspace = true }
+unicode-normalization = { workspace = true }
 tauri-plugin-android-host = { workspace = true }
 tauri-plugin-dialog = { workspace = true }
 tauri-plugin-notification = { workspace = true }

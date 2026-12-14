@@ -655,8 +655,11 @@ nothing sensitive reaches the notification centre or its history. The text is
 built from fixed per-language templates plus those two names only. Names are
 untrusted (the MCP client chooses its own) and cleaned with an allow-list:
 only letters and digits of any script, the plain space and a few ASCII marks
-(`-_.:@#+,/`) stay, so no quotation mark, bracket, lookalike of either, control,
-invisible, bidi or noncharacter can survive; the length is capped, and on Linux, where the notification service renders markup,
+(`-_.:@#+,/`) stay, so no quotation mark, bracket, combining mark, control,
+invisible, bidi or noncharacter survives; letters that merely look like a quote
+or bracket can still pass, so the client name is always the last thing of the
+text (no closing quote or app text after it) and cannot imitate the end of its
+own quote (ADR 0177); the length is capped, and on Linux, where the notification service renders markup,
 `&`, `<` and `>` are escaped. A notification has no actions: it cannot approve,
 deny or answer anything. Today it is only shown: a delivered notification stays
 in the notification centre after the request is over, and a click is not yet

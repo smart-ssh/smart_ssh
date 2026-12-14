@@ -388,7 +388,7 @@ export function useSessionTabs() {
         // Spec 0104, §3: kein Fokus-Wechsel — der Tab erscheint im
         // Hintergrund, der aktive Tab des Nutzers bleibt aktiv. Eine
         // wartende Bestätigung signalisieren der Tab-Indikator und die
-        // OS-Benachrichtigung (`mcp_backend::notify_pending_confirmation`).
+        // OS-Benachrichtigung (Spec 0119, `pending_request_notifications`).
         getServer(event.serverId)
           .then((server) => {
             setTabs((prev) =>

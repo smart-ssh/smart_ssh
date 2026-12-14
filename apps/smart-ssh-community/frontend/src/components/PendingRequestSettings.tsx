@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StatusSquare } from "./ui";
+import { commandErrorMessage } from "../api/api";
 import { usePlatform, platformCapabilities } from "../lib/platform";
 import {
   loadPendingRequestSetting,
@@ -20,11 +21,12 @@ function SettingToggle({
   onError: (message: string | null) => void;
 }) {
   const [enabled, setEnabled] = useState(true);
+  const hintId = useId();
 
   useEffect(() => {
     loadPendingRequestSetting(settingKey)
       .then(setEnabled)
-      .catch((err) => onError(String(err)));
+      .catch((err) => onError(commandErrorMessage(err)));
   }, [settingKey, onError]);
 
   const handleChange = async (value: boolean) => {
@@ -34,7 +36,7 @@ function SettingToggle({
       await savePendingRequestSetting(settingKey, value);
     } catch (err) {
       setEnabled(!value);
-      onError(String(err));
+      onError(commandErrorMessage(err));
     }
   };
 
@@ -44,12 +46,13 @@ function SettingToggle({
         <input
           type="checkbox"
           className="switch"
+          aria-describedby={hintId}
           checked={enabled}
           onChange={(e) => void handleChange(e.target.checked)}
         />
         {label}
       </label>
-      <p className="mt-1 text-xs text-fg-subtle">{hint}</p>
+      <p id={hintId} className="mt-1 text-xs text-fg-subtle">{hint}</p>
     </div>
   );
 }

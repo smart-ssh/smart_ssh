@@ -269,7 +269,7 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
 - **OS-Benachrichtigung.** Wartet die Aktion auf die Bestätigung und ist
   das App-Fenster nicht im Vordergrund, meldet die App das nach Spec 0119
   (Benachrichtigung und Aufmerksamkeitsanforderung, abschaltbar); der Text
-  nennt die Art, den Server und den Client-Namen („über MCP-Client '<Name>'“),
+  nennt die Art, den Server und den Client-Namen („… – über MCP-Client: <Name>“, der Name steht zuletzt),
   nie den Inhalt der Aktion. Kann die Benachrichtigung nicht gezeigt werden
   (z. B. keine Berechtigung), läuft die Aktion trotzdem normal weiter; der
   Client bekommt deswegen keinen Fehler.

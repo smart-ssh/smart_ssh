@@ -8,6 +8,7 @@ use app_logic::pending_request_notifier::{
 };
 use app_logic::system_prompt::PromptLanguage;
 use ssh_manager_core::filter::is_deceptive_unicode;
+use unicode_normalization::char::is_combining_mark;
 
 mod translations;
 use translations::{english, Texts, TEXTS};
@@ -17,17 +18,17 @@ const MAX_NAME_CHARS: usize = 64;
 
 /// Characters a name may keep: letters and digits of any script, the plain
 /// space and a few ASCII marks that real host names use. Everything else is
-/// dropped, in particular every quotation mark and bracket (the text puts the
-/// client name between quotes and brackets of its own, so a name that could
-/// imitate them could fake the end of the name), control, invisible and
-/// bidi characters, and Unicode noncharacters (which break the toast on
-/// Windows). Combining marks are dropped too: the standard library cannot
-/// tell them apart from other symbols, and a plain name is safer than an
-/// imitated one.
+/// dropped: quotation marks, brackets, control, invisible and bidi
+/// characters, and Unicode noncharacters (which break the toast on Windows).
+/// Combining marks (general category Mark, including the alphabetic ones such
+/// as Indic vowel signs) are dropped too, so nothing can be stacked on a
+/// neighbouring character. The cleaning is basic: lookalikes that are letters
+/// can survive, which is why the text never puts anything of the app after
+/// the client name (see `source_suffix`).
 fn is_name_char(c: char) -> bool {
     // The spacing modifier letters (U+02B0..U+02FF) count as letters but include
     // apostrophe and quote lookalikes.
-    (c.is_alphanumeric() && !matches!(c, '\u{02B0}'..='\u{02FF}'))
+    (c.is_alphanumeric() && !matches!(c, '\u{02B0}'..='\u{02FF}') && !is_combining_mark(c))
         || matches!(c, ' ' | '-' | '_' | '.' | ':' | '@' | '#' | '+' | ',' | '/')
 }
 
@@ -66,6 +67,9 @@ fn category_index(category: ActionCategory) -> usize {
     }
 }
 
+/// The source of the request. The untrusted MCP client name is the very last
+/// thing of the body: the `via_named` templates end with `{n}`, so no text of
+/// the app follows it and a name cannot imitate the end of its own quote.
 fn source_suffix(texts: &Texts, source: &RequestSource) -> String {
     match source {
         RequestSource::App | RequestSource::AiChat => String::new(),
@@ -95,7 +99,8 @@ pub(crate) fn notification_body(language: PromptLanguage, request: &PendingReque
         PendingRequestKind::HostKey => texts.host_key.to_string(),
         PendingRequestKind::AuthPrompt => texts.auth.to_string(),
     };
-    // The server name goes in last: nothing after it is expanded again.
+    // The server name is expanded before the source suffix is appended, so the
+    // suffix (with the client name last) is never expanded again.
     format!(
         "{}{}",
         head.replace("{s}", &server),
@@ -153,7 +158,8 @@ mod tests {
             for template in [t.question, t.note, t.host_key, t.auth] {
                 assert!(template.contains("{s}"), "{code}");
             }
-            assert!(t.via_named.contains("{n}"), "{code}");
+            assert!(t.via_named.ends_with("{n}"), "{code}");
+            assert_eq!(t.via_named.matches("{n}").count(), 1, "{code}");
             assert!(!t.via_anonymous.contains("{n}"), "{code}");
             assert!(t.categories.iter().all(|c| !c.is_empty()), "{code}");
         }

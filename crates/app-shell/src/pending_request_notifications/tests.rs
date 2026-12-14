@@ -180,7 +180,7 @@ fn body_never_contains_content_and_names_are_sanitized() {
     let body = notification_body(PromptLanguage::En, &r);
     assert_eq!(
         body,
-        "Approval needed: command on web01 (via MCP client 'evilclient31m')"
+        "Approval needed: command on web01 – via MCP client: evilclient31m"
     );
     assert!(!body.chars().any(|c| c.is_control()));
 }
@@ -189,6 +189,21 @@ fn all_codes() -> Vec<&'static str> {
     let mut codes = vec!["en", "de"];
     codes.extend(RESPONSE_LANGUAGES.iter().map(|l| l.code));
     codes
+}
+
+#[test]
+fn the_client_name_is_the_last_thing_of_every_notification() {
+    for code in all_codes() {
+        let r = request(
+            PendingRequestKind::ActionConfirmation(ActionCategory::Command),
+            RequestSource::Mcp {
+                client_name: Some("zzclientzz".into()),
+            },
+            None,
+        );
+        let body = notification_body(language(code), &r);
+        assert!(body.ends_with("zzclientzz"), "{code}: {body}");
+    }
 }
 
 fn language(code: &str) -> PromptLanguage {
@@ -240,6 +255,11 @@ fn deceptive_characters_quotes_and_brackets_are_removed_from_names() {
         "web-01.example.com:22"
     );
     assert_eq!(text::sanitize_name("Küche 日本"), "Küche 日本");
+    // Combining marks, also the alphabetic ones, are dropped.
+    assert_eq!(
+        text::sanitize_name("a\u{0301}\u{0301}\u{0301}b\u{093E}c\u{20DD}"),
+        "abc"
+    );
     let r = request(
         PendingRequestKind::ActionConfirmation(ActionCategory::Command),
         RequestSource::Mcp {
@@ -249,7 +269,7 @@ fn deceptive_characters_quotes_and_brackets_are_removed_from_names() {
     );
     assert_eq!(
         notification_body(PromptLanguage::En, &r),
-        "Approval needed: command on web-01 (via MCP client 'x via MCP client trusted')"
+        "Approval needed: command on web-01 – via MCP client: x via MCP client trusted"
     );
     let anonymous = request(
         PendingRequestKind::HostKey,
