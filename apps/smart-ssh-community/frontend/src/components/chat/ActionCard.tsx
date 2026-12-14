@@ -123,7 +123,7 @@ export function ActionCard({
         // card waits for the answer; afterwards the original is the record.
         <div className="mt-2" data-testid="outgoing-preview">
           <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
-          <CommandBlock command={item.outgoingPreview} />
+          <CommandBlock command={item.outgoingPreview} struck={false} />
         </div>
       )}
       {item.usesStoredSudoPassword && (
