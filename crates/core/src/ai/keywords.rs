@@ -550,6 +550,10 @@ fn alternation<'a>(words: impl Iterator<Item = &'a str>) -> String {
 /// `password-file`, `clientSecret`): Buchstaben, Ziffern, `_` und `-`.
 pub const KEY_NAME_CHAR: &str = "[A-Za-z0-9_-]";
 
+/// Stämme, die vor `key` einen Schlüsselnamen zum Geheimnis machen
+/// (`app_key`, `apiKey`, `SIGNING_KEY`), als Alternation.
+pub const SECRET_KEY_STEMS: &str = "app|api|secret|encryption|signing|master|private|access";
+
 /// Alternation (ohne Gruppe) für den Rest eines Schlüsselnamens hinter seinem
 /// Präfix (`KEY_NAME_CHAR*`): ein Schlüsselwort mit beliebigem Suffix **oder**
 /// ein Name, der auf `key` endet und einen typischen Geheimnis-Stamm hat
@@ -561,7 +565,7 @@ pub const KEY_NAME_CHAR: &str = "[A-Za-z0-9_-]";
 pub fn key_name_alternation() -> &'static str {
     static ALT: LazyLock<String> = LazyLock::new(|| {
         format!(
-            "(?:{}){KEY_NAME_CHAR}*|(?:app|api|secret|encryption|signing|master|private|access)[_-]?key",
+            "(?:{}){KEY_NAME_CHAR}*|(?:{SECRET_KEY_STEMS})[_-]?key",
             keyword_alternation()
         )
     });

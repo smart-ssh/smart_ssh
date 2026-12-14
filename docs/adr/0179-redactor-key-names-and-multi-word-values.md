@@ -23,22 +23,26 @@ Redaction may only grow: nothing masked before may become visible.
    that would have masked something else (`password=a curl -u user:x`,
    `db_token: Bearer …`, a netrc entry behind a password). The early
    query-parameter rules keep the plain keywords for the same reason.
-2. **The keyword-line rule stays where it was and only gets sharper.** It is
-   split into block header, quoted value, unquoted password word and all other
-   keywords (`credential_line_rules`) and still replaces exactly what the former
-   single rule replaced. For an unquoted password word it leaves a private-use
-   marker (U+E000) after the placeholder instead of masking the rest of the
-   line at once; the late rules turn the marker into "mask to the line end" and
-   remove it. A block scalar header leaves U+E001 the same way. A marker in the
-   input itself can only cause more masking and is removed only directly behind
-   a placeholder.
-3. **The keyword rule consumes the character in front of the keyword (`pre`)
-   and runs twice.** A keyword inside a longer name (`db_password`,
-   `clientSecret`) must reach the name rule with its name intact, so the keyword
-   rule only matches behind a character that cannot be part of a name. Because
-   `pre` is part of the match, a match cannot supply the first character of the
-   next one (`"a"password=b`); the second application closes that gap, as the
-   query-parameter and command-line rules do.
+2. **The keyword-line rule stays where it was.** It is split into block
+   header, quoted value, unquoted password word and all other keywords
+   (`credential_line_rules`) and consumes what the former single rule consumed
+   (an HTTP credential `Bearer <token>` as a value is taken whole). A bare
+   keyword is replaced together with its separator as before; the same value
+   shapes after a keyword that ends a longer name (`db_token:`) are masked at
+   the same place, with the name kept readable. Names that only the new rules
+   know (a keyword with a suffix, the `…_KEY` stems) run late, so they can
+   never take an anchor away. For an unquoted password word the early rule
+   leaves a private-use marker (U+E000) after the placeholder instead of
+   masking the rest of the line at once; the late rules turn the marker into
+   "mask to the line end" and remove it. A block scalar header leaves U+E001
+   the same way. Every late rule keeps a marker it finds as a value. A marker in
+   the input itself can only cause more masking and is removed only directly
+   behind a placeholder.
+3. **The bare keyword rule consumes the character in front of the keyword
+   (`pre`) and runs twice.** `pre` is part of the match, so a match cannot
+   supply the first character of the next one (`"a"password=b`); the second
+   application closes that gap, as the query-parameter and command-line rules
+   do. The name rules for a longer name need no `pre`.
 4. **Block scalar rules exist per indentation depth.** A body ends at the first
    line that is not indented deeper than the key line. A regex cannot compare
    two indentations, so there is one rule per depth of the key line (0 to 32,
@@ -63,6 +67,10 @@ Redaction may only grow: nothing masked before may become visible.
   "late" rules must stay behind the anchor rules.
 - Over-masking is possible and accepted: `--password=x --host=h` masks the rest
   of the line, a key name with any keyword inside (`tokenizer=…`) is masked.
-- Live output (Spec 0106) redacts with up to 4 KB of earlier output as context,
-  so a block scalar body longer than that shows its tail unmasked live; the
-  final result is masked (Spec 0095 §5, Spec 0106 §3.1).
+- Live output (Spec 0106) redacts with up to 4 KB of earlier output as context.
+  While the context ends inside a block scalar, `live_redaction` keeps the key
+  line as well (up to the hold limit, then the live view of that stream stops),
+  so Spec 0106 §3.1 holds for block scalars of any length.
+- A name rule that is new (suffix, `…_KEY` stem) only masks a value on the
+  line of its key; a value on the next line is not taken, because that line may
+  be a key of its own.

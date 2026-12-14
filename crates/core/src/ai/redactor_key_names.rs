@@ -3,21 +3,27 @@
 //!
 //! Two groups of rules, in two places of the rule list (`built_in_patterns`):
 //!
-//! - [`credential_line_rules`] replace the former single keyword-line rule at
-//!   its old position. They match exactly what that rule matched (a keyword
-//!   without any name character in front) and replace it exactly as before.
-//!   Where the value of a password keyword runs on to the end of the line,
-//!   they only leave a marker; the text itself is not touched yet.
+//! - [`credential_line_rules`] stand where the former single keyword-line rule
+//!   stood. They match every name whose keyword is directly followed by the
+//!   separator (`password=`, `db_password:`, `"apiToken":`): the value has the
+//!   same shape as before (a quoted string or the next word, also on the next
+//!   line; an HTTP credential such as `Bearer <token>` as a whole), so they
+//!   consume at least what that rule consumed. The keyword is replaced
+//!   together with its separator as before; the name in front of it stays
+//!   readable. Where the value of a password keyword runs on
+//!   to the end of the line, they only leave a marker; the text itself is not
+//!   touched yet.
 //! - [`late_rules`] run **after** every rule that depends on an anchor
 //!   (Bearer/Basic, Docker auth, command-line passwords, htpasswd, netrc, URL
-//!   userinfo). They mask names that merely contain a keyword
-//!   (`db_password=`, `SECRET_KEY=`, `"apiKey":`) with the name kept readable,
-//!   extend a marked value to the end of the line and mask the body of a YAML
-//!   block scalar. Because they run last they cannot take an anchor away from
-//!   a rule that would have masked something else.
+//!   userinfo). They mask names that are new to the redactor (a keyword with a
+//!   suffix: `password_file=`; a secret stem: `SECRET_KEY=`, `"apiKey":`) with
+//!   the name kept readable, extend a marked value to the end of the line and
+//!   mask the body of a YAML block scalar. Because they run last they cannot
+//!   take an anchor away from a rule that would have masked something else;
+//!   their value stays on the line of its key, so it is never the next key.
 //!
 //! A regex has no look-behind and no back-reference. Two consequences shape
-//! this file: the keyword rule consumes the one character in front of a
+//! this file: the bare keyword rules consume the one character in front of a
 //! keyword (`pre`), and a block scalar needs one rule per indentation depth.
 
 use regex::Regex;
@@ -36,17 +42,24 @@ use super::redactor::PatternRule;
 /// A line break. `\r\r\n` is a line break plus an empty line; a lone `\r`
 /// ends a line as well (progress output, old Mac files).
 const NL: &str = r"(?:\r\n|\r|\n)";
-/// A placeholder with a block marker that an earlier late rule left: the
-/// marker is kept (`${keep}`) so that the block body rules still find it.
-const KEEP: &str = r"\[REDACTED\](?P<keep>\x{E001})";
+/// A placeholder with a marker that an earlier rule left: the marker is kept
+/// (`${keep}`) so that the end-of-line and block body rules still find it.
+const KEEP: &str = r"\[REDACTED\](?P<keep>[\x{E000}\x{E001}])";
+/// A blank that is not a line break (any Unicode white space).
+const HS: &str = r"[^\S\r\n]";
 /// A value in quotes (up to the closing quote, never across a line break).
 const QUOTED: &str = r#""[^"\r\n]*"|'[^'\r\n]*'"#;
 /// The part in front of a bare keyword: line start or one character that
 /// cannot belong to a key name. Part of the match and written back.
 const PRE: &str = r"(?P<pre>^|[^A-Za-z0-9_-])";
+/// An HTTP credential as a value (`Bearer <token>`, `Authorization: Basic
+/// <data>`): both words belong to the secret, the Bearer/Basic rules further
+/// down need their anchor and would not see it behind a one-word value.
+const AUTH_VALUE: &str =
+    r#"(?i:(?:Authorization['"]?[ \t]*[:=][ \t]*)?(?:Bearer|Basic|Digest)[ \t]+\S+)"#;
 /// Block scalar header after the key (`|`, `|-`, `>+`, `|2`, optional
 /// comment), up to and including the line break.
-const BLOCK_HEADER: &str = r"[|>][0-9+-]*[ \t]*(?:#[^\r\n]*)?(?P<eol>\r\n|\r|\n|\z)";
+const BLOCK_HEADER: &str = r"[|>][0-9+-]*[^\S\r\n]*(?:#[^\r\n]*)?(?P<eol>\r\n|\r|\n|\z)";
 
 /// Deepest indentation with an exact block scalar rule. Deeper keys use one
 /// coarser rule (Spec 0095 §5).
@@ -60,14 +73,18 @@ fn rule(re: &str, replacement: &'static str) -> PatternRule {
 }
 
 /// The keyword-line rules at the position of the former single rule (applied
-/// twice by the caller, see below). All of them need a keyword without a name
-/// character in front, as before; a keyword inside a longer name belongs to
-/// [`late_rules`].
+/// twice by the caller, see below).
 ///
-/// `pre` is part of the match and written back. A match can therefore not
-/// supply the first character of the next one (`"a"password=b`): the caller
-/// applies the rules a second time, as for the query-parameter and
-/// command-line rules.
+/// The first four are that rule, split by value kind: a keyword without a name
+/// character in front of it, directly followed by the separator. The keyword
+/// is replaced together with its value as before. `pre` is part of the match
+/// and written back; a match can therefore not supply the first character of
+/// the next one (`"a"password=b`), which is why the caller applies the rules a
+/// second time, as for the query-parameter and command-line rules.
+///
+/// The last two take the same value for a keyword at the end of a longer name
+/// (`db_password=`, `"clientSecret":`); the name stays readable. They leave the
+/// value of an unquoted password word to the late rules.
 ///
 /// Order matters: block header, quoted value and unquoted word of a password
 /// keyword first (they leave a marker or are the same as the last rule), the
@@ -75,9 +92,10 @@ fn rule(re: &str, replacement: &'static str) -> PatternRule {
 pub(super) fn credential_line_rules() -> Vec<PatternRule> {
     let pw = password_alternation();
     let kw = keyword_alternation();
+    let name = KEY_NAME_CHAR;
     vec![
         rule(
-            &format!(r#"(?im){PRE}(?:{pw})['"]?[ \t]*[:=][ \t]*{BLOCK_HEADER}"#),
+            &format!(r#"(?im){PRE}(?:{pw})['"]?{HS}*[:=]{HS}*{BLOCK_HEADER}"#),
             "${pre}[REDACTED]\u{E001}${eol}",
         ),
         rule(
@@ -89,8 +107,18 @@ pub(super) fn credential_line_rules() -> Vec<PatternRule> {
             "${pre}[REDACTED]\u{E000}",
         ),
         rule(
-            &format!(r#"(?im){PRE}(?:{kw})['"]?\s*[:=]\s*(?:{QUOTED}|\S+)"#),
+            &format!(r#"(?im){PRE}(?:{kw})['"]?\s*[:=]\s*(?:{QUOTED}|{AUTH_VALUE}|\S+)"#),
             "${pre}[REDACTED]",
+        ),
+        rule(
+            &format!(r#"(?im)(?P<head>{name}+(?:{pw})['"]?{HS}*[:=]{HS}*){BLOCK_HEADER}"#),
+            "${head}[REDACTED]\u{E001}${eol}",
+        ),
+        rule(
+            &format!(
+                r#"(?i)(?P<head>{name}+(?:{kw})['"]?\s*[:=]\s*)(?:{KEEP}|{QUOTED}|{AUTH_VALUE}|\S+)"#
+            ),
+            "${head}[REDACTED]${keep}",
         ),
     ]
 }
@@ -112,30 +140,31 @@ pub(super) fn late_rules() -> Vec<PatternRule> {
     rules.push(rule(&query, "${sep}${key}=[REDACTED]"));
     rules.push(rule(&query, "${sep}${key}=[REDACTED]"));
 
-    // Password key inside a longer name: a block scalar header leaves the
-    // marker for the body rules below, otherwise the value is masked up to the
-    // closing quote or, unquoted, up to the end of the line.
-    let pw_head = format!(r#"(?P<head>{name}*(?:{pw}){name}*['"]?"#);
+    // Password keyword followed by a name suffix (`password_file=`): a block
+    // scalar header leaves the marker for the body rules below, otherwise the
+    // value is masked up to the closing quote or, unquoted, up to the end of
+    // the line. The value starts on the line of its key.
+    let pw_head = format!(r#"(?P<head>{name}*(?:{pw}){name}*['"]?{HS}*[:=]{HS}*)"#);
     rules.push(rule(
-        &format!(r#"(?im){pw_head}[ \t]*[:=][ \t]*){BLOCK_HEADER}"#),
+        &format!(r"(?im){pw_head}{BLOCK_HEADER}"),
         "${head}[REDACTED]\u{E001}${eol}",
     ));
     rules.push(rule(
-        &format!(r#"(?i){pw_head}\s*[:=]\s*)(?:{KEEP}|{QUOTED}|\S[^\r\n]*)"#),
+        &format!(r"(?i){pw_head}(?:{KEEP}|{QUOTED}|\S[^\r\n]*)"),
         "${head}[REDACTED]${keep}",
     ));
 
-    // Any other key name that contains a keyword or ends in a typical secret
-    // stem (`SECRET_KEY`, `clientSecret`, `"apiKey"`): one word or a quoted
-    // value.
+    // Any other key name that contains a keyword or ends in a secret stem
+    // (`SECRET_KEY`, `clientSecret`, `"apiKey"`): one word or a quoted value on
+    // the line of the key. A key on the next line is not its value.
     rules.push(rule(
-        &format!(r#"(?i)(?P<head>{name}*(?:{key})['"]?\s*[:=]\s*)(?:{KEEP}|{QUOTED}|\S+)"#),
+        &format!(r#"(?i)(?P<head>{name}*(?:{key})['"]?{HS}*[:=]{HS}*)(?:{KEEP}|{QUOTED}|\S+)"#),
         "${head}[REDACTED]${keep}",
     ));
 
-    // The marked word of a bare password keyword: the rest of its line.
+    // The marked word of a password keyword: the rest of its line.
     rules.push(rule(
-        r"\[REDACTED\]\x{E000}(?:[ \t]+[^\r\n]*)?",
+        &format!(r"\[REDACTED\]\x{{E000}}(?:{HS}[^\r\n]*)?"),
         "[REDACTED]",
     ));
 

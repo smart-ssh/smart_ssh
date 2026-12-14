@@ -51,7 +51,7 @@ pub const REDACTED_PLACEHOLDER: &str = "[REDACTED]";
 /// Teil 1, Punkt 2 — die Speicherung dieser Muster ist explizit noch nicht
 /// Teil dieses Schritts, s. Spec Abschnitt 5), akzeptiert
 /// [`DefaultOutputRedactor::with_extra_patterns`] zusätzliche `Regex`-Werte,
-/// die nach den eingebauten Mustern angewendet werden.
+/// die vor den eingebauten Mustern angewendet werden.
 pub struct DefaultOutputRedactor {
     patterns: Vec<PatternRule>,
 }
@@ -81,11 +81,17 @@ impl DefaultOutputRedactor {
     }
 
     pub fn with_extra_patterns(extra: Vec<Regex>) -> Self {
-        let mut patterns = built_in_patterns();
-        patterns.extend(extra.into_iter().map(|regex| PatternRule {
-            regex,
-            replacement: REDACTED_PLACEHOLDER,
-        }));
+        // The literals (e.g. the session's sudo password) run first: later
+        // rules mask one word of a multi-word value, and a literal that is
+        // already replaced as a whole cannot be cut in the middle.
+        let mut patterns: Vec<PatternRule> = extra
+            .into_iter()
+            .map(|regex| PatternRule {
+                regex,
+                replacement: REDACTED_PLACEHOLDER,
+            })
+            .collect();
+        patterns.extend(built_in_patterns());
         Self { patterns }
     }
 }
@@ -285,8 +291,7 @@ const HT_OPT: &str = r"(?:(?:[ \t]|\\\r?\n)+-[A-Za-z]+(?:(?:[ \t]|\\\r?\n)+\d+)?
 
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
 fn built_in_patterns() -> Vec<PatternRule> {
-    let mut patterns: Vec<PatternRule> = [
-        vec![
+    let mut patterns: Vec<PatternRule> = vec![
         // Spec 0078 §3 (Q-BL-0248-02, Fund des regression-guard, gemessen):
         // KOPIEN der vier Schlüsselmuster ganz am Anfang der Liste. Die
         // Originale bleiben wörtlich an ihrer Stelle weiter unten; hier
@@ -953,19 +958,18 @@ fn built_in_patterns() -> Vec<PatternRule> {
             r"(?s)-----BEGIN PGP PRIVATE KEY BLOCK-----.*",
             "eingebautes PGP-Private-Key-Rückfallmuster ist gültig",
         ),
-    ],
+    ];
     // password=/token=/api_key=/secret=/passphrase=-artige Zeilen, auch
     // mit : und Quotes — ausgelagert nach `redactor_key_names` (Issue #1951,
     // ADR 0179), zweimal wegen der Überlappung des `pre`-Zeichens.
-    credential_line_rules(),
-    credential_line_rules(),
-    vec![
-        // `aws_secret_access_key = ...` — `secret` steht dort vor `_access_key`,
-        // das Schlüsselwort-Muster oben schreibt nur ein Schlüsselwort ohne
-        // Namenszusatz um. Seit Issue #1951 deckt `redactor_key_names` den
-        // Namen mit Präfix/Suffix ebenfalls ab (am Listenende, mit lesbarem
-        // Namen); dieses Muster bleibt, weil es hier schon vor den Mustern mit
-        // Anker greift und seinen ganzen Namen ersetzt.
+    patterns.extend(credential_line_rules());
+    patterns.extend(credential_line_rules());
+    patterns.extend(vec![
+        // `aws_secret_access_key = ...` — älteres, eigenes Muster: `secret`
+        // steht hier vor `_access_key`, die Schlüsselwort-Regeln oben erfassen
+        // den Namen deshalb nicht. Die Schlüsselnamen-Regel am Listenende
+        // (Issue #1951) erfasst ihn zwar; dieses Muster bleibt, weil es schon
+        // vor den Mustern mit Anker greift und den ganzen Namen ersetzt.
         simple(
             r"(?i)aws_secret_access_key\s*[:=]\s*\S+",
             "eingebautes AWS-Secret-Key-Muster ist gültig",
@@ -1124,10 +1128,7 @@ fn built_in_patterns() -> Vec<PatternRule> {
             .expect("eingebautes URL-Muster mit @ in den Zugangsdaten ist gültig"),
             replacement: "${scheme}://${user}:[REDACTED]@",
         },
-    ]]
-    .into_iter()
-    .flatten()
-    .collect();
+    ]);
     // Spec 0095, A1: die Kommandozeilen-Regeln **zweimal** anhängen, wörtlich
     // gleich. Dasselbe Mittel, mit dem schon die Query-Parameter-Regel zweimal
     // läuft (s. dort) und aus demselben Grund.

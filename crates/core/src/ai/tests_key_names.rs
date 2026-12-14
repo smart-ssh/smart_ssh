@@ -158,7 +158,6 @@ fn test_redactor_masks_a_value_on_the_next_line() {
         "password:   \nhunter2",
         "db_password=\nhunter2",
         "db_password:  \n  hunter2",
-        "SECRET_KEY=\nhunter2",
         "passphrase=\nhunter2 and more",
     ] {
         let out = redact(input);
@@ -300,4 +299,100 @@ fn test_redactor_block_scalar_marker_never_shows() {
             "{out}"
         );
     }
+}
+
+// --- Review round 2 ---------------------------------------------------------
+
+/// A keyword at the end of a name is matched where the keyword rule always
+/// matched it, with the same value: the one word, a quoted value or an HTTP
+/// credential, also on the next line. The name stays readable.
+#[test]
+fn test_redactor_prefixed_keyword_names_are_masked_early_and_stay_readable() {
+    for (input, secret) in [
+        ("POSTGRES_PASSWORD=hunter2x", "hunter2x"),
+        (
+            "db_token: Bearer abcdefghijklmnop1234",
+            "abcdefghijklmnop1234",
+        ),
+        (
+            "my_secret: Authorization: Basic dXNlcjpwYXNz",
+            "dXNlcjpwYXNz",
+        ),
+        ("x-api-token:\n  hunter2x", "hunter2x"),
+        (r#""dbPassword": "hunter2x""#, "hunter2x"),
+        ("db_password='hunter two'", "hunter"),
+    ] {
+        let out = redact(input);
+        assert!(!out.contains(secret), "{input} -> {out}");
+    }
+    assert_eq!(
+        redact("POSTGRES_PASSWORD=x1"),
+        "POSTGRES_PASSWORD=[REDACTED]"
+    );
+    // Text glued to the left of a keyword belongs to the name.
+    assert_eq!(redact("xxpassword=hunter2"), "xxpassword=[REDACTED]");
+}
+
+/// The value of a name rule that is new to the redactor is never another key:
+/// a key on the next line keeps its own rule.
+#[test]
+fn test_redactor_name_rule_does_not_take_the_next_key_as_its_value() {
+    for input in [
+        "SECRET_KEY:\n  password: hunter2x",
+        "SECRET_KEY=\npassword=hunter2x",
+        "password_file:\n  token: hunter2x",
+        "{\"apiKey\":\n \"password\": \"hunter2x\"}",
+    ] {
+        let out = redact(input);
+        assert!(!out.contains("hunter2x"), "{input} -> {out}");
+    }
+    assert_eq!(
+        redact("SECRET_KEY=\nnext: visible"),
+        "SECRET_KEY=\nnext: visible"
+    );
+}
+
+/// Session literals (the sudo password) run before the built-in rules, so a
+/// multi-word literal after a new-style key is masked as a whole.
+#[test]
+fn test_redactor_session_literals_run_before_the_key_name_rules() {
+    let literal = regex::Regex::new(&regex::escape("my sudo phrase")).unwrap();
+    let redactor = DefaultOutputRedactor::with_extra_patterns(vec![literal]);
+    for input in [
+        "SECRET_KEY=my sudo phrase",
+        "password_file: my sudo phrase",
+        "APP_KEY=my sudo phrase and more",
+    ] {
+        let out = redactor.redact_text(input);
+        assert!(!out.contains("sudo") && !out.contains("phrase"), "{out}");
+    }
+}
+
+/// A password word marker survives a name rule in front of it, and the rest of
+/// the line is masked after any blank (not only a space or a tab).
+#[test]
+fn test_redactor_end_of_line_value_keeps_its_marker_and_stops_at_the_line_end() {
+    for input in [
+        "secret_key: password: alpha bravo charlie",
+        "token_file=password=alpha bravo charlie",
+        "password: alpha\u{a0}bravo charlie",
+        "password: alpha\u{2003}bravo charlie",
+        "password: alpha\u{b}bravo charlie",
+        "db_password=alpha\u{3000}bravo charlie",
+    ] {
+        let out = redact(&format!("{input}\nnext: visible"));
+        assert!(
+            !out.contains("bravo") && !out.contains("charlie"),
+            "{input:?} -> {out:?}"
+        );
+        assert!(out.ends_with("\nnext: visible"), "{input:?} -> {out:?}");
+    }
+}
+
+/// A block scalar header behind a name rule keeps its marker, too.
+#[test]
+fn test_redactor_block_scalar_behind_a_name_rule_is_masked() {
+    let out = redact("secret_key: password: |\n  alpha\n  bravo\nnext: visible");
+    assert!(!out.contains("alpha") && !out.contains("bravo"), "{out}");
+    assert!(out.ends_with("\nnext: visible"), "{out}");
 }

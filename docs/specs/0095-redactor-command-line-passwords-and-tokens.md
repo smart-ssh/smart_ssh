@@ -108,7 +108,13 @@ Anker (A1, Bearer/Basic, Docker-Authentifizierung, htpasswd, netrc,
 URL-Zugangsdaten). Sie nehmen ihnen den Anker nicht weg: `password=a curl -u
 user:x http://h` schwärzt beide Geheimnisse, und `db_token: Bearer …` behält die
 Wirkung der Bearer-Regel. Ein Wert, der auf der nächsten Zeile steht, bleibt
-geschwärzt, auch wenn auf der Schlüsselzeile nur Leerraum folgt.
+geschwärzt, auch wenn auf der Schlüsselzeile nur Leerraum folgt. Ausgenommen
+sind nur die Namen, die erst A7 erfasst (Schlüsselwort mit Suffix,
+`…_KEY`-Stämme): Ihr Wert steht auf der Zeile des Namens, ein Schlüssel auf der
+nächsten Zeile gilt nie als ihr Wert und behält seine eigene Regel. Ein Name,
+dessen Schlüsselwort unmittelbar vor dem Trenner steht (`db_token:`), wird wie
+bisher früh geschwärzt, der Name davor bleibt lesbar. Sitzungsgeheimnisse
+(das sudo-Passwort) werden vor allen diesen Regeln ersetzt.
 
 ## 4. Sicherheitszusagen
 
@@ -163,10 +169,10 @@ Bewusst nicht erkannt:
   Zeilenende geschwärzt.
 - Blockskalare (A8): Die Schlüsselzeile muss `|`/`>` unmittelbar als Wert
   tragen. Eine Schlüsselzeile tiefer als 32 Einheiten eingerückt kann
-  Geschwister mitschwärzen (nie weniger). Die Live-Ausgabe (Spec 0106) sieht
-  nur die letzten 4 KB der bereits angezeigten Ausgabe als Kontext: Ein
-  Blockskalar, dessen Rumpf länger ist, zeigt dort die Zeilen hinter diesen
-  4 KB im Klartext; das Ergebnis im Chat ist vollständig geschwärzt.
+  Geschwister mitschwärzen (nie weniger). Die Live-Ausgabe (Spec 0106) hält die
+  Schlüsselzeile eines offenen Blockskalars im Kontext; ist der Rumpf länger als
+  256 KB, endet die Live-Anzeige dieses Stroms, das Ergebnis im Chat bleibt
+  vollständig geschwärzt.
 - Die Marker der Regeln für A8 sind zwei Zeichen aus dem Unicode-Bereich für
   private Nutzung (U+E000, U+E001); sie werden entfernt, wenn sie direkt hinter
   einem Platzhalter stehen.

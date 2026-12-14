@@ -100,7 +100,14 @@ impl LiveOutputRedactor {
                 };
                 let lines: Vec<u8> = self.pending.drain(..cut).collect();
                 self.context.extend_from_slice(&lines);
-                trim_context(&mut self.context);
+                if !trim_context(&mut self.context) {
+                    // An open block scalar is longer than the context may
+                    // grow: stop showing live output instead of showing its
+                    // body unmasked.
+                    self.stalled = true;
+                    self.pending = Vec::new();
+                    self.context = Vec::new();
+                }
                 return released;
             }
         }
@@ -143,10 +150,13 @@ fn line_ends(data: &[u8]) -> Vec<usize> {
 }
 
 /// Keeps at most [`CONTEXT_BYTES`] of the released tail, starting at a line
-/// start when the tail contains one.
-fn trim_context(context: &mut Vec<u8>) {
+/// start when the tail contains one. The cut moves further back, up to the
+/// key line, while the tail is the body of a YAML block scalar (Spec 0095,
+/// A8): the body is masked only together with its key line. Returns `false`
+/// when that would keep more than [`MAX_HELD_BYTES`].
+fn trim_context(context: &mut Vec<u8>) -> bool {
     if context.len() <= CONTEXT_BYTES {
-        return;
+        return true;
     }
     let mut start = context.len() - CONTEXT_BYTES;
     if let Some(pos) = context[start..context.len() - 1]
@@ -155,7 +165,75 @@ fn trim_context(context: &mut Vec<u8>) {
     {
         start += pos + 1;
     }
+    let start = block_scalar_start(context, start);
+    if context.len() - start > MAX_HELD_BYTES {
+        return false;
+    }
     context.drain(..start);
+    true
+}
+
+/// Number of leading blanks of a line, `None` for a blank line.
+fn indent_of(line: &[u8]) -> Option<usize> {
+    let indent = line
+        .iter()
+        .take_while(|b| matches!(b, b' ' | b'\t'))
+        .count();
+    (indent < line.len()).then_some(indent)
+}
+
+/// `true` for a line that ends in a YAML block scalar header (`|`, `|-`,
+/// `>+`, `|2`, optional comment).
+fn ends_in_block_header(line: &[u8]) -> bool {
+    let line = String::from_utf8_lossy(line);
+    let code = line
+        .split_once(" #")
+        .or_else(|| line.split_once("\t#"))
+        .map_or(&*line, |(code, _)| code);
+    let code = code
+        .trim_end()
+        .trim_end_matches(|c: char| c.is_ascii_digit() || c == '+' || c == '-');
+    code.ends_with('|') || code.ends_with('>')
+}
+
+/// The line start from which the context has to be kept: `start` itself, or
+/// the start of a block scalar header line that all non-blank lines from
+/// `start` on are indented deeper than (a line that is less indented than
+/// the key line ends the block, so only deeper lines can belong to one).
+fn block_scalar_start(context: &[u8], start: usize) -> usize {
+    if start == 0 || !matches!(context[start - 1], b'\n' | b'\r') {
+        return start;
+    }
+    let mut limit = match context[start..]
+        .split(|b| *b == b'\n' || *b == b'\r')
+        .filter_map(indent_of)
+        .min()
+    {
+        Some(indent) if indent > 0 => indent,
+        _ => return start,
+    };
+    // Lines before `start`, newest first, as (offset, text).
+    let mut end = start;
+    while end > 0 {
+        let begin = context[..end - 1]
+            .iter()
+            .rposition(|b| *b == b'\n' || *b == b'\r')
+            .map_or(0, |p| p + 1);
+        let line = &context[begin..end - 1];
+        if let Some(indent) = indent_of(line) {
+            if indent < limit {
+                if ends_in_block_header(line) {
+                    return begin;
+                }
+                if indent == 0 {
+                    return start;
+                }
+                limit = indent;
+            }
+        }
+        end = begin;
+    }
+    start
 }
 
 #[cfg(test)]
@@ -319,6 +397,37 @@ mod tests {
         context.extend_from_slice(b"\nlast line\n");
         trim_context(&mut context);
         assert_eq!(context, b"last line\n");
+    }
+
+    #[test]
+    fn test_block_scalar_longer_than_the_context_is_never_shown() {
+        // The body is longer than `CONTEXT_BYTES`: the key line leaves the
+        // plain context long before the body ends.
+        let mut raw = String::from("app:\n  password: |\n");
+        for i in 0..400 {
+            raw.push_str(&format!("    blockword{i} filler filler\n"));
+        }
+        raw.push_str("  next: visible\nend\n");
+        assert!(raw.len() > 3 * CONTEXT_BYTES);
+        assert!(!final_redaction(&raw).contains("blockword"));
+        for chunk in [7, 100, 1000, 100_000] {
+            let shown = live_view(&raw, chunk);
+            assert!(
+                !shown.contains("blockword"),
+                "chunk size {chunk}: live view showed the block body"
+            );
+            assert!(shown.contains("next: visible"), "chunk size {chunk}");
+        }
+    }
+
+    #[test]
+    fn test_block_scalar_beyond_the_hold_limit_stalls_the_live_view() {
+        let mut raw = String::from("password: |\n");
+        while raw.len() < 2 * MAX_HELD_BYTES {
+            raw.push_str("  blockword filler filler filler filler\n");
+        }
+        let shown = live_view(&raw, 10_000);
+        assert!(!shown.contains("blockword"));
     }
 
     #[test]
