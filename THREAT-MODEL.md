@@ -128,11 +128,13 @@ the proposed command or path text as is**, without redaction
 - **Connect-time capability probes (issue #1666).** Without an SFTP
   subsystem the connect and the reconnect start a non-elevated `sftp-server`
   over exec (never an AI file action: its lazy open uses the subsystem only); exec and
-  shell are probed once at connect with fixed, harmless text (no user or AI
+  shell are probed at connect (the shell only when the server offers neither
+  exec nor SFTP and the profile is not "File transfer only"; never on a
+  reconnect) with fixed, harmless text (no user or AI
   input, 10 s limit). Nothing is written to a probed shell channel, which is
   dropped at once. The shell check opens a real shell (and PTY) on the
   server, so the server's `ForceCommand` and login hooks (e.g. `sshrc`,
-  `/etc/profile`, `.bash_profile`) run once per connect, as for any login;
+  `/etc/profile`, `.bash_profile`) run in that case, as for any login;
   only the server's own configuration decides what they do, the app sends
   nothing into them.
 

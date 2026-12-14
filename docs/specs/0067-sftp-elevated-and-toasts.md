@@ -62,9 +62,8 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
   startet `sudo` über Exec. Erlaubt der Server in dieser Sitzung kein Exec
   (Spec 0057, §10), sind erhöhte Rechte für Dateien nicht verfügbar: Der
   Dateibrowser zeigt keinen Schalter dafür, es erscheint keine Meldung und
-  kein Versuch wird gestartet. Dasselbe gilt, wenn der Schalter „Erhöhte
-  Rechte erlauben“ im Server-Profil aus ist oder das Profil nicht gelesen
-  werden kann.
+  kein Versuch wird gestartet. Zum Profilschalter „Erhöhte Rechte im
+  Dateibrowser erlauben“ siehe A5.
 
 ### A2. Pfad von `sftp-server`
 
