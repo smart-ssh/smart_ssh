@@ -122,6 +122,8 @@ pub(super) fn escalation_facts(
         transform_marks_text: transform_requires_confirmation(session, transform_scope, action),
         earlier_rejection: false,
         server_tags_unavailable: false,
+        shell_not_posix: matches!(action, AiAction::SuggestCommand { .. })
+            && !session.safety.posix_shell.load(SeqCst),
     }
 }
 

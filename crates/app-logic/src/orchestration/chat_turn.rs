@@ -1117,6 +1117,7 @@ pub(crate) fn ai_error_details(
                 .filter(|d| !d.trim().is_empty()),
             _ => None,
         },
+        ai_text: None,
     }
 }
 

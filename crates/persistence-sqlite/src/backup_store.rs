@@ -1091,7 +1091,10 @@ async fn write_rule(conn: &mut Conn, r: &RuleRow, upsert: bool) -> Res {
         .bind(&r.pattern_value)
         .bind(&r.action)
         .bind(&r.scope_type)
-        .bind(&r.scope_value)
+        .bind(crate::store::canonical_scope_value(
+            &r.scope_type,
+            r.scope_value.as_deref(),
+        ))
         .bind(r.priority)
         .bind(&r.created_at)
         .bind(&r.updated_at)

@@ -290,7 +290,8 @@ struct CaptureEmitter<'a> {
     inner: &'a dyn EventEmitter,
     decision: std::sync::Mutex<Option<serde_json::Value>>,
     result: std::sync::Mutex<Option<serde_json::Value>>,
-    error: std::sync::Mutex<Option<String>>,
+    /// The error for the client and whether it is the fenced form.
+    error: std::sync::Mutex<Option<(String, bool)>>,
     /// Fired once on approval (issue #1630), see `ApprovalObserver::action_approved`.
     approved: std::sync::Mutex<Option<mcp_server::ApprovalSignal>>,
     /// Issue #1632: set for a shell command only — feeds the handle of the
@@ -357,7 +358,7 @@ impl<'a> CaptureEmitter<'a> {
                 summary: format_action_result(&result),
             };
         }
-        if let Some(message) = self.error.into_inner().expect("Mutex vergiftet") {
+        if let Some((message, _)) = self.error.into_inner().expect("Mutex vergiftet") {
             return ActionOutcome::Failed { message };
         }
         let decision = self.decision.into_inner().expect("Mutex vergiftet");
@@ -411,8 +412,20 @@ impl EventEmitter for CaptureEmitter<'_> {
                 }
             }
             "chat-error" => {
-                if let Some(message) = payload["message"].as_str() {
-                    *lock_tolerating_poison(&self.error) = Some(message.to_string());
+                // Spec 0039: `aiText` carries the server's text fenced; only
+                // the action's own error has it. It wins over every error
+                // without it, earlier (a once-per-session notice) or later
+                // (the injection check that could not run). Otherwise the
+                // last error counts, as before.
+                let fenced = payload["aiText"].as_str();
+                let mut error = lock_tolerating_poison(&self.error);
+                let holds_fenced = error.as_ref().is_some_and(|(_, f)| *f);
+                if let Some(text) = fenced {
+                    if !holds_fenced {
+                        *error = Some((text.to_string(), true));
+                    }
+                } else if let (false, Some(text)) = (holds_fenced, payload["message"].as_str()) {
+                    *error = Some((text.to_string(), false));
                 }
             }
             _ => {}
@@ -514,6 +527,9 @@ fn format_action_result(result: &serde_json::Value) -> String {
         _ => result.to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests_fenced_error;
 
 #[cfg(test)]
 mod tests {
@@ -875,6 +891,65 @@ mod tests {
     fn test_capture_emitter_failed_on_error_event() {
         let inner = TestEmitter::default();
         let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
+        capture.emit_event(
+            "chat-error",
+            serde_json::json!({ "sessionId": "x", "message": "SFTP-Fehler: No such file" }),
+        );
+        match capture.into_outcome(false) {
+            ActionOutcome::Failed { message } => assert!(message.contains("No such file")),
+            other => panic!("erwartete Failed, war: {other:?}"),
+        }
+    }
+
+    /// Spec 0039, §3: an error with server text reaches the MCP client in
+    /// its fenced form; neither a notice before it nor an error after it
+    /// replaces it.
+    #[test]
+    fn test_capture_emitter_keeps_the_fenced_error() {
+        let inner = TestEmitter::default();
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
+        capture.emit_event(
+            "chat-error",
+            serde_json::json!({
+                "sessionId": "x",
+                "message": "second opinion could not be set up",
+                "code": "AI_SECOND_OPINION_SETUP_FAILED",
+            }),
+        );
+        capture.emit_event(
+            "chat-error",
+            serde_json::json!({
+                "sessionId": "x",
+                "message": "Lesen von '/x' fehlgeschlagen: denied",
+                "aiText": "Lesen fehlgeschlagen:\n<stderr>denied</stderr>",
+            }),
+        );
+        capture.emit_event(
+            "chat-error",
+            serde_json::json!({ "sessionId": "x", "message": "check unavailable" }),
+        );
+        match capture.into_outcome(false) {
+            ActionOutcome::Failed { message } => {
+                assert_eq!(message, "Lesen fehlgeschlagen:\n<stderr>denied</stderr>");
+            }
+            other => panic!("erwartete Failed, war: {other:?}"),
+        }
+    }
+
+    /// Without a fenced error the action's own error, which comes after a
+    /// once-per-session notice, is the one the client gets.
+    #[test]
+    fn test_capture_emitter_prefers_the_action_error_over_an_earlier_notice() {
+        let inner = TestEmitter::default();
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
+        capture.emit_event(
+            "chat-error",
+            serde_json::json!({
+                "sessionId": "x",
+                "message": "second opinion could not be set up",
+                "code": "AI_SECOND_OPINION_SETUP_FAILED",
+            }),
+        );
         capture.emit_event(
             "chat-error",
             serde_json::json!({ "sessionId": "x", "message": "SFTP-Fehler: No such file" }),

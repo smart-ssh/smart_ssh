@@ -39,7 +39,10 @@ Die Oberfläche kann:
   Host-Key-Abfrage entstehen, die der Nutzer mit „Vertrauen" oder „Ablehnen"
   beantwortet (Spec 0005, Abschnitt 6);
 - für eine Sitzung ein **Terminal** öffnen, Eingaben senden und die Größe
-  ändern;
+  ändern; die Größe wird nur gemeldet, wenn das Terminal sichtbar ist und sich
+  Spalten oder Zeilen gegenüber der zuletzt gemeldeten Größe geändert haben —
+  beim Wechsel des Tabs, Verbergen oder Minimieren des Fensters bleibt der
+  Inhalt unverändert;
 - eine **Chat-Nachricht** senden;
 - auf eine wartende Aktion mit **Ausführen**, **Ablehnen** oder
   **Ausführen nach Bearbeiten** (mit geändertem Kommando) antworten;

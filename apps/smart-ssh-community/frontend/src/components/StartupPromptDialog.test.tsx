@@ -37,6 +37,7 @@ const EXPECTED: Record<StartupPromptKind, string[]> = {
   retrySetUpOrQuit: ["Beenden", "Master-Passwort einrichten", "Erneut versuchen"],
   startOverOrQuit: ["Beenden", "Neu anfangen"],
   newKeyOrQuit: ["Beenden", "Neuen Schlüssel erzeugen"],
+  convertOrQuit: ["Beenden", "Umwandeln und fortfahren"],
   confirmStartOver: ["Abbrechen", "Ja, fortfahren"],
   confirmNewKey: ["Abbrechen", "Ja, fortfahren"],
   newMasterPassword: ["Abbrechen", "Ja, fortfahren"],

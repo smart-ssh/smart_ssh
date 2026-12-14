@@ -163,6 +163,16 @@ fn register_and_emit_prompt(
     tokio::sync::oneshot::Receiver<HostKeyUserDecision>,
 ) {
     let key_type = crate::host_key_store::offered_key_type(raw_key);
+    // A changed key: the keys stored for the host under other algorithms are
+    // shown as "known" (display-only).
+    let known_keys = if matches!(prompt.kind, HostKeyKind::Mismatch) {
+        crate::host_key_store::trusted_keys_of_other_types(ctx.host_key_store, host, port, raw_key)
+            .into_iter()
+            .map(crate::dto::StoredHostKeyDto::from)
+            .collect()
+    } else {
+        Vec::new()
+    };
     tracing::info!(
         session_id = %ctx.session_id,
         host = %host,
@@ -196,6 +206,7 @@ fn register_and_emit_prompt(
         prompt.fingerprint,
         prompt.expected_fingerprint,
         key_type,
+        known_keys,
         ctx.server_name.clone(),
     );
     (generation, rx)

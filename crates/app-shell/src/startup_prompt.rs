@@ -153,6 +153,15 @@ impl StartupPrompt for NativeStartupPrompt {
                 texts::d3_unusable_key_text(path, self.language),
                 StartupChoice::StartOver,
             ),
+            StartupDialog::PlaintextFound { generates_key } => self.ask_choice(
+                texts::plaintext_found_text(
+                    path,
+                    &texts::PlaintextFileInfo::read(path),
+                    generates_key,
+                    self.language,
+                ),
+                StartupChoice::ConvertAndContinue,
+            ),
             StartupDialog::D4 => self.ask_choice(
                 texts::d4_new_key_for_plaintext_text(path, self.language),
                 StartupChoice::GenerateNewKey,

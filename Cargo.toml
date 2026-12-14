@@ -1,9 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "apps/*"]
+exclude = ["crates/shell-syntax/fuzz"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.8.1"
 edition = "2021"
 rust-version = "1.99"
 license = "GPL-3.0-only"
@@ -26,6 +27,7 @@ iana-time-zone = { version = "0.1.65", default-features = false }
 directories = { version = "6.0.0" }
 futures = { version = "0.3.34" }
 globset = { version = "0.4.20" }
+hmac = { version = "0.13.0" }
 libc = { version = "0.2.189" }
 proptest = { version = "1" }
 rand = { version = "0.10.2" }
@@ -55,20 +57,22 @@ tracing = { version = "0.1.44" }
 tracing-subscriber = { version = "0.3.23" }
 unicode-normalization = { version = "0.1.25" }
 uuid = { version = "1.26.0" }
+windows-sys = { version = "0.61", default-features = false }
 zeroize = { version = "1.9.0" }
 
 # Internal path dependencies (version pins must match [workspace.package]).
-ai-providers = { version = "0.8.0", path = "crates/ai-providers" }
-app-logic = { version = "0.8.0", path = "crates/app-logic" }
-app-shell = { version = "0.8.0", path = "crates/app-shell" }
-credentials-keyring = { version = "0.8.0", path = "crates/credentials-keyring" }
-mcp-server = { version = "0.8.0", path = "crates/mcp-server" }
-persistence-sqlite = { version = "0.8.0", path = "crates/persistence-sqlite" }
-speech = { version = "0.8.0", path = "crates/speech" }
-ssh-manager-core = { version = "0.8.0", path = "crates/core" }
-ssh-transport = { version = "0.8.0", path = "crates/ssh-transport" }
-tauri-plugin-android-host = { version = "0.8.0", path = "crates/tauri-plugin-android-host" }
-tls-config = { version = "0.8.0", path = "crates/tls-config" }
+ai-providers = { version = "0.8.1", path = "crates/ai-providers" }
+app-logic = { version = "0.8.1", path = "crates/app-logic" }
+app-shell = { version = "0.8.1", path = "crates/app-shell" }
+credentials-keyring = { version = "0.8.1", path = "crates/credentials-keyring" }
+mcp-server = { version = "0.8.1", path = "crates/mcp-server" }
+persistence-sqlite = { version = "0.8.1", path = "crates/persistence-sqlite" }
+speech = { version = "0.8.1", path = "crates/speech" }
+ssh-manager-core = { version = "0.8.1", path = "crates/core" }
+shell-syntax = { version = "0.8.1", path = "crates/shell-syntax" }
+ssh-transport = { version = "0.8.1", path = "crates/ssh-transport" }
+tauri-plugin-android-host = { version = "0.8.1", path = "crates/tauri-plugin-android-host" }
+tls-config = { version = "0.8.1", path = "crates/tls-config" }
 
 # Spec 0101, A14: Argon2id rechnet absichtlich teuer (m = 64 MiB, t = 3).
 # Unoptimiert dauert ein einzelner Durchlauf gut zwei Sekunden statt rund
