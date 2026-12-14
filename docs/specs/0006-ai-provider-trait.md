@@ -158,8 +158,17 @@ Regeln:
 - Eine unbrauchbare Rückfrage (unbrauchbare oder doppelte Kennungen, keine oder
   mehr als acht Antworten) wird nicht angezeigt und als abgebrochen beantwortet.
   Verwendet eine Rückfrage die Kennung einer noch offenen erneut, wird sie
-  ignoriert: die offene Rückfrage bekommt genau ein Ergebnis. Eine Antwort mit
-  unbekannter Kennung wird ignoriert.
+  ignoriert: die offene Rückfrage bekommt genau ein Ergebnis.
+- Jede angezeigte Rückfrage bekommt einen eigenen Schlüssel, den die App
+  vergibt und der in einer Sitzung nie ein zweites Mal vorkommt. Karte,
+  Antwort und „erledigt“-Meldung gehören über diesen Schlüssel zusammen, nicht
+  über die Kennung des Anbieters (die nirgends zusätzlich angezeigt wird).
+  Verwendet der Anbieter eine Kennung nach der Erledigung erneut, ist das eine
+  neue Rückfrage mit neuem Schlüssel: eine Antwort oder Meldung zur früheren
+  Rückfrage kann sie weder beantworten noch ändern. Eine Antwort oder Meldung
+  mit unbekanntem Schlüssel wird ignoriert. Kommt die App aus dem Hintergrund
+  zurück, werden Karten, deren Schlüssel nicht mehr offen ist, geschlossen und
+  offene Rückfragen ohne Karte angezeigt.
 - Nebenaufrufe (Titel, Zusammenfassung, Notiz-Vorschlag, Zweitmeinung) zeigen
   keine Rückfragen; sie gelten als abgebrochen. Fragt ein Nebenaufruf mit einer
   Kennung, die im Chat noch offen ist, bekommt der Anbieter dafür kein

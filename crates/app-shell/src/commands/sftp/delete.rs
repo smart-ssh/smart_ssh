@@ -1,11 +1,16 @@
 use super::*;
 
+use app_logic::sftp_ops::server_side::ServerSideOp;
 pub(super) use app_logic::sftp_ops::{delete_recursive, walk_dirs_and_count_files};
+
+use super::server_side::{run_on_server, ServerRun};
 
 /// Issue #658: the row of a recursive delete/chmod. A ticker reads the
 /// operation's entry counters (monotonic, only ever increasing) and emits
-/// throttled progress; the row appears once the recursion found a folder, so
-/// a single file or a non-recursive chmod never gets one.
+/// throttled progress; the row appears once the recursion found a folder or,
+/// on the elevated channel, once the command on the server runs longer than
+/// one progress interval. A quick single-file delete and a non-recursive
+/// chmod never get one.
 pub(super) struct EntryRows<'a> {
     sink: Option<(&'a dyn EventEmitter, SessionId)>,
     kind: SftpTransferKind,
@@ -47,7 +52,55 @@ impl<'a> EntryRows<'a> {
                 None,
             );
         }
-        emit_sftp_entries_progress(emitter, session_id, self.op.id(), done, total);
+        emit_sftp_entries_progress(emitter, session_id, self.op.id(), done, total, false);
+    }
+
+    /// Spec 0054, part 3: runs `work`, one command on the server that
+    /// reports what became of it. Once it takes longer than one
+    /// progress interval (a quick command never gets a row), the row shows
+    /// that it runs, without counts and without a cancel button (a confirmed
+    /// stop or a revocation still closes the command's channel). When it
+    /// did not do the job (fallback or stop), the row stops saying so at
+    /// once, not only with the first count.
+    pub(super) async fn on_server(
+        &mut self,
+        work: impl std::future::Future<Output = ServerRun>,
+    ) -> ServerRun {
+        if self.sink.is_none() {
+            return work.await;
+        }
+        tokio::pin!(work);
+        let shown = tokio::select! {
+            r = &mut work => return r,
+            () = tokio::time::sleep(crate::file_ops::PROGRESS_MIN_INTERVAL) => {
+                self.show_on_server(true);
+                true
+            }
+        };
+        let result = work.await;
+        if shown && result != ServerRun::Done {
+            self.show_on_server(false);
+        }
+        result
+    }
+
+    /// Row with `on_server` as given and no counts; starts the row if needed.
+    fn show_on_server(&mut self, on_server: bool) {
+        let Some((emitter, session_id)) = self.sink else {
+            return;
+        };
+        if !self.started {
+            self.started = true;
+            emit_sftp_transfer_started(
+                emitter,
+                session_id,
+                self.op.id(),
+                self.kind,
+                self.path.clone(),
+                None,
+            );
+        }
+        emit_sftp_entries_progress(emitter, session_id, self.op.id(), 0, None, on_server);
     }
 
     pub(super) async fn run<T>(&mut self, work: impl std::future::Future<Output = T>) -> T {
@@ -67,7 +120,7 @@ impl<'a> EntryRows<'a> {
 
     /// Final state: done / cancelled / stopped / failed, with the number of
     /// entries changed. `Ok(false)` = stopped before the end.
-    pub(super) fn finish(&mut self, outcome: Result<bool, String>) {
+    pub(super) fn finish(&mut self, outcome: Result<bool, (&'static str, String)>) {
         self.sync();
         let (Some((emitter, session_id)), true) = (self.sink, self.started) else {
             return;
@@ -76,7 +129,10 @@ impl<'a> EntryRows<'a> {
         let end = match outcome {
             Ok(true) => SftpTransferEnd::Finished,
             Ok(false) => stop_end(self.op.stop_reason(), None),
-            Err(error) => SftpTransferEnd::Failed { error },
+            Err((code, error)) => SftpTransferEnd::Failed {
+                error,
+                error_code: Some(code),
+            },
         };
         emit_sftp_entries_finished(emitter, session_id, self.op.id(), end, done);
     }
@@ -191,6 +247,31 @@ pub(super) async fn delete_impl_reporting(
     // Issue #622: als laufende Operation eingetragen (Bestätigungsdialog).
     let op = channel.register_op(Uuid::new_v4(), OpKind::Delete, path);
     let mut rows = EntryRows::new(progress, SftpTransferKind::Delete, op.handle(), path);
+    // Spec 0054, part 3: elevated, the entry is deleted on the server in one
+    // command; the checked steps below only run when that is not possible.
+    if let Some(audit) = &elevated_user {
+        let on_server = run_on_server(
+            session,
+            channel,
+            audit,
+            op.handle(),
+            ServerSideOp::Delete,
+            path,
+        );
+        match rows.on_server(on_server).await {
+            ServerRun::Done => {
+                rows.finish(Ok(true));
+                audit_elevated_change(Some(audit), "delete", path, true);
+                return Ok(());
+            }
+            ServerRun::Stopped => {
+                rows.finish(Ok(false));
+                audit_elevated_change(Some(audit), "delete", path, false);
+                return Err(ServerRun::stop_error(channel));
+            }
+            ServerRun::Fallback => {}
+        }
+    }
     let result = rows
         .run(delete_recursive(&mut sftp, path, op.handle()))
         .await;
@@ -198,7 +279,7 @@ pub(super) async fn delete_impl_reporting(
         result
             .as_ref()
             .map(|r| r.is_some())
-            .map_err(|e| e.to_string()),
+            .map_err(|e| (e.code(), e.to_string())),
     );
     audit_elevated_change(
         elevated_user.as_ref(),

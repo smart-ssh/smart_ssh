@@ -594,23 +594,24 @@ pub async fn stop_auto_continuation(
 /// Issue #1639: the user's answer to a question the AI provider asked during
 /// its answer (`chat-provider-confirmation`). The chosen option goes back to
 /// the provider; nothing is executed by it. An unknown request or option is
-/// ignored (already settled, stale view) and is no error.
+/// ignored (already settled, stale view) and is no error. `key` is the
+/// registry key from the event, not the provider's request id.
 #[tauri::command]
 pub async fn answer_provider_confirmation(
     app: AppHandle,
     state: State<'_, AppState>,
     session_id: SessionId,
-    request_id: String,
+    key: String,
     option_id: String,
 ) -> CommandResult<()> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
-    if session.answer_provider_confirmation(&request_id, &option_id)
+    if session.answer_provider_confirmation(&key, &option_id)
         == app_logic::provider_confirmation::ProviderAnswerResult::Resolved
     {
         app_logic::provider_events::emit_chat_provider_confirmation_settled(
             &TauriEventEmitter(app),
             session_id,
-            &request_id,
+            &key,
             Some(option_id),
         );
     }

@@ -48,6 +48,10 @@ describe("check-threat-model-note", () => {
       ]),
     ).toBeNull();
   });
+  it("shell-syntax: source needs the note, its test files do not", () => {
+    expect(run(["crates/shell-syntax/src/lexer.rs"])).not.toBeNull();
+    expect(run(["crates/shell-syntax/tests/span_smoke.rs"])).toBeNull();
+  });
   it("passes: no security path", () => {
     expect(run(["README.md", "crates/app-shell/src/lib.rs"])).toBeNull();
   });

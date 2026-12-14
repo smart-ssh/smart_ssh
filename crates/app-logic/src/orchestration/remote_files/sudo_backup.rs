@@ -5,7 +5,10 @@ use uuid::Uuid;
 use ssh_manager_core::ssh::elevated::shell_single_quote;
 use ssh_manager_core::ssh::{CommandOutput, RemoteEntry, SftpSession, SshError};
 
-use super::{backup_size_mismatch, execute_privileged, privileged_exit_result, run_privileged};
+use super::{
+    backup_size_mismatch, execute_privileged, privileged_exit_result, run_privileged,
+    under_posix_sh,
+};
 use crate::orchestration::approval::ApprovedFileWrite;
 use crate::session::Session;
 
@@ -26,14 +29,15 @@ const ULIMIT_BLOCK_BYTES: u64 = 512;
 /// otherwise exec it), so a `SIGXFSZ` death surfaces as exit status 153 rather
 /// than as a signal exit without a code. Without a size nothing bounds the copy and the command is plain
 /// `cp -p`.
+/// The caller runs it under [`under_posix_sh`], like every command here.
 fn privileged_copy_command(path: &str, tmp: &str, old_size: Option<u64>) -> String {
     let (path, tmp) = (shell_single_quote(path), shell_single_quote(tmp));
     match old_size {
         Some(size) => {
             let blocks = size.saturating_add(1).div_ceil(ULIMIT_BLOCK_BYTES);
-            format!("sudo -S sh -c 'ulimit -f {blocks} && cp -p \"$1\" \"$2\"; exit $?' sh {path} {tmp}")
+            format!("sudo -S sh -c 'ulimit -f {blocks} && cp -p -- \"$1\" \"$2\"; exit $?' sh {path} {tmp}")
         }
-        None => format!("sudo -S cp -p {path} {tmp}"),
+        None => format!("sudo -S cp -p -- {path} {tmp}"),
     }
 }
 
@@ -71,7 +75,7 @@ pub(super) async fn copy_to_backup_via_sudo(
     password: &secrecy::SecretString,
 ) -> Result<(), SshError> {
     let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
-    let cp_cmd = privileged_copy_command(path, &tmp, old_size);
+    let cp_cmd = under_posix_sh(&privileged_copy_command(path, &tmp, old_size));
     let copied = match run_privileged(approval, session, &cp_cmd, password).await {
         Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output) => {
             Err(backup_size_mismatch(path))
@@ -90,11 +94,11 @@ pub(super) async fn copy_to_backup_via_sudo(
         },
         Err(e) => Err(e),
     };
-    let rm_cmd = format!("sudo -S rm -f {}", shell_single_quote(&tmp));
+    let rm_cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(&tmp)));
     let removed = execute_privileged(approval, session, &rm_cmd, password).await;
     let stray_removed = match stray {
         Some(stray) => {
-            let cmd = format!("sudo -S rm -f {}", shell_single_quote(&stray));
+            let cmd = under_posix_sh(&format!("sudo -S rm -f -- {}", shell_single_quote(&stray)));
             execute_privileged(approval, session, &cmd, password).await
         }
         None => Ok(()),
@@ -128,11 +132,11 @@ async fn link_and_verify(
             None,
         ));
     }
-    let ln_cmd = format!(
-        "sudo -S ln -n {} {}",
+    let ln_cmd = under_posix_sh(&format!(
+        "sudo -S ln -n -- {} {}",
         shell_single_quote(tmp),
         shell_single_quote(backup)
-    );
+    ));
     execute_privileged(approval, session, &ln_cmd, password)
         .await
         .map_err(|e| (e, None))?;
@@ -201,7 +205,7 @@ mod tests {
         let cmd = privileged_copy_command("/etc/it's a file", "/etc/it's a file.bak.1", Some(512));
         assert_eq!(
             cmd,
-            "sudo -S sh -c 'ulimit -f 2 && cp -p \"$1\" \"$2\"; exit $?' sh \
+            "sudo -S sh -c 'ulimit -f 2 && cp -p -- \"$1\" \"$2\"; exit $?' sh \
              '/etc/it'\\''s a file' '/etc/it'\\''s a file.bak.1'"
         );
         assert!(privileged_copy_command("/f", "/t", Some(0)).contains("ulimit -f 1 &&"));
@@ -213,7 +217,7 @@ mod tests {
     fn test_privileged_copy_command_without_size_is_unbounded() {
         assert_eq!(
             privileged_copy_command("/f", "/t", None),
-            "sudo -S cp -p '/f' '/t'"
+            "sudo -S cp -p -- '/f' '/t'"
         );
     }
 

@@ -389,6 +389,34 @@ impl From<&ssh_manager_core::ai::ProviderActivity> for ProviderActivityDto {
     }
 }
 
+/// Issue #1824: a provider confirmation that is still open, as listed by the
+/// chat re-sync (same content as the `chat-provider-confirmation` event, whose
+/// delivery the webview may have missed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub struct OpenProviderConfirmationDto {
+    pub key: String,
+    pub title: String,
+    pub detail: Option<String>,
+    pub options: Vec<ProviderConfirmationOptionDto>,
+}
+
+impl OpenProviderConfirmationDto {
+    pub fn new(key: String, request: &ssh_manager_core::ai::ProviderConfirmation) -> Self {
+        Self {
+            key,
+            title: request.title.clone(),
+            detail: request.detail.clone(),
+            options: request
+                .options
+                .iter()
+                .map(ProviderConfirmationOptionDto::from)
+                .collect(),
+        }
+    }
+}
+
 /// Issue #1639: one answer option of a provider confirmation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

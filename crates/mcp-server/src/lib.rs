@@ -21,8 +21,8 @@ mod tool_server;
 pub use auth::SharedToken;
 pub use backend::{ActionOutcome, LookupError, McpBackend, ServerSummary};
 pub use config::{
-    serve, serve_with_extensions, McpServerConfig, McpServerHandle, DEFAULT_CONFIRM_TIMEOUT,
-    DEFAULT_PORT,
+    serve, serve_with_extensions, serve_with_limits, ListenerLimits, McpServerConfig,
+    McpServerHandle, DEFAULT_CONFIRM_TIMEOUT, DEFAULT_PORT,
 };
 pub use extension::{
     fence_server_content, Approval, ApprovalSignal, ApprovedCommand, CancelFn, ExtensionSet,

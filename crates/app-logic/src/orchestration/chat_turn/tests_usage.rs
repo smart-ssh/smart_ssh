@@ -97,7 +97,7 @@ async fn run_turn(session: &Session) -> TestEmitter {
 #[tokio::test]
 async fn test_chat_turn_reports_one_record_with_ids_and_usage() {
     let (observer, rx) = recorder();
-    let session = test_session(
+    let mut session = test_session(
         vec![
             AiEvent::TextDelta("hi".to_string()),
             AiEvent::RequestUsage(usage(42)),
@@ -106,6 +106,8 @@ async fn test_chat_turn_reports_one_record_with_ids_and_usage() {
         MockSshTransport::default(),
     )
     .with_usage_reporting(Some(reporting(vec![observer])));
+    // The record only names a real server, never the local pseudo-server.
+    session.set_server_id_for_tests(ssh_manager_core::shared::ServerId::new());
     let chat_id = Uuid::new_v4();
     *session.persistence.chat_session_id.lock().await = Some(chat_id);
 

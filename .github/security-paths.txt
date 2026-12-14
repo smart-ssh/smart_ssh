@@ -3,6 +3,7 @@
 # the line `Threat model: no change – <reason>` in its description
 # (checked by scripts/check-threat-model-note.mjs, job `threat-model-note`).
 crates/core/src/filter/
+crates/shell-syntax/
 crates/core/src/risk/
 crates/core/src/ai/
 crates/core/src/profiles/credentials.rs
