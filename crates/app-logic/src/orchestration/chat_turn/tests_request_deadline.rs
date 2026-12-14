@@ -10,6 +10,8 @@ use ssh_manager_core::ai::{AiError, AiEvent, AiProvider};
 use crate::events::TestEmitter;
 use crate::test_support::log_capture;
 
+use ssh_manager_core::filter::FilterEngine;
+
 use super::super::test_support::*;
 use super::*;
 
@@ -358,6 +360,101 @@ async fn test_stream_error_after_the_first_event_is_still_an_error_card() {
     };
     tokio::join!(turn, responder);
     assert!(names(&emitter).iter().any(|(n, _)| n == "chat-error"));
+}
+
+/// Issue #2044: a quick approval followed by a long command run (the
+/// decision wait itself was short) must still show a transport error as an
+/// error card: only the confirmation wait counts, not the run.
+#[tokio::test(start_paused = true)]
+async fn test_quick_approval_then_long_command_run_still_shows_the_error_card() {
+    let provider = MockAiProvider::with_rounds(vec![
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: "rm -rf /data".to_string(),
+            }),
+            AiEvent::Error(AiError::NetworkError("stream closed".to_string())),
+        ],
+        vec![AiEvent::Done],
+    ]);
+    let session = session_with_ai_provider(
+        provider,
+        MockSshTransport::default()
+            .with_response("rm -rf /data", output(""))
+            .with_delay("rm -rf /data", Duration::from_secs(3600)),
+    );
+    session.ai.context.lock().await.history.push(ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text("hello".to_string()),
+    });
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let profile_store = InMemoryProfileStore::default();
+    let turn = run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = async {
+        let id = loop {
+            if let Some(id) =
+                *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.pending_action)
+            {
+                break id;
+            }
+            tokio::task::yield_now().await;
+        };
+        confirmations
+            .resolve(&id, ActionUserDecision::Approve)
+            .expect("still pending");
+    };
+    tokio::join!(turn, responder);
+    assert!(
+        names(&emitter).iter().any(|(n, _)| n == "chat-error"),
+        "quick approval, long run: {:?}",
+        names(&emitter)
+    );
+}
+
+/// Issue #2044: an Allow rule auto-runs a long command (no user decision at
+/// all); a transport error right after it is still an error card.
+#[tokio::test(start_paused = true)]
+async fn test_long_rule_approved_auto_run_still_shows_the_error_card() {
+    let provider = MockAiProvider::with_rounds(vec![
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: "echo long".to_string(),
+            }),
+            AiEvent::Error(AiError::NetworkError("stream closed".to_string())),
+        ],
+        vec![AiEvent::Done],
+    ]);
+    let mut session = session_with_ai_provider(
+        provider,
+        MockSshTransport::default()
+            .with_response("echo long", output(""))
+            .with_delay("echo long", Duration::from_secs(3600)),
+    );
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.ai.context.lock().await.history.push(ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text("hello".to_string()),
+    });
+    let emitter = TestEmitter::default();
+    run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
+    )
+    .await;
+    let events = names(&emitter);
+    assert!(
+        events.iter().any(|(n, _)| n == "chat-error"),
+        "auto-run: {events:?}"
+    );
 }
 
 /// Issue #2044: only the confirmation wait makes an approval "long": a quick
