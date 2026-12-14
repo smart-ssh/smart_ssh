@@ -88,30 +88,33 @@ impl crate::session::Session {
         self.ai.provider_confirmations.is_open(request_id)
     }
 
-    /// Request ids of the provider confirmations that are still open.
-    pub fn open_provider_confirmation_ids(&self) -> Vec<String> {
-        self.ai.provider_confirmations.open_ids()
+    /// The provider confirmations that are still open, as shown to the user
+    /// (key and sanitized request), in registration order.
+    pub fn open_provider_confirmations(
+        &self,
+    ) -> Vec<(String, ssh_manager_core::ai::ProviderConfirmation)> {
+        self.ai.provider_confirmations.open_requests()
     }
 
-    /// Registers an open provider confirmation; `false` when its id is
-    /// already open.
+    /// Registers an open provider confirmation and returns its key; `None`
+    /// when its request id is already open.
     pub(crate) fn register_provider_confirmation(
         &self,
         request: &ssh_manager_core::ai::ProviderConfirmation,
-    ) -> bool {
+    ) -> Option<String> {
         self.ai.provider_confirmations.register(request)
     }
 
-    /// The user's answer to a provider confirmation, handed to the provider.
-    /// An unknown request or option is ignored and logged.
+    /// The user's answer to a provider confirmation (by registration key),
+    /// handed to the provider. An unknown key or option is ignored and logged.
     pub fn answer_provider_confirmation(
         &self,
-        request_id: &str,
+        key: &str,
         option_id: &str,
     ) -> crate::provider_confirmation::ProviderAnswerResult {
         self.ai
             .provider_confirmations
-            .answer(&*self.ai.provider, request_id, option_id)
+            .answer(&*self.ai.provider, key, option_id)
     }
 
     /// Resolves a request that is never shown (malformed, side call without a
@@ -132,7 +135,7 @@ impl crate::session::Session {
     }
 
     /// Resolves every open provider confirmation as cancelled (turn stopped
-    /// or ended, session closed). Returns their request ids.
+    /// or ended, session closed). Returns their keys.
     pub fn cancel_provider_confirmations(&self) -> Vec<String> {
         self.ai
             .provider_confirmations

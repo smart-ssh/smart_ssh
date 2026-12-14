@@ -123,6 +123,7 @@ fn generate() -> String {
         ProviderActivityDto,
         ProviderActivityKindDto,
         ProviderActivityStatusDto,
+        OpenProviderConfirmationDto,
         ProviderConfirmationOptionDto,
         ProviderConfirmationOptionKindDto,
         InjectionCheckState,
