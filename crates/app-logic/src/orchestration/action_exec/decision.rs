@@ -51,6 +51,9 @@ pub(super) async fn handle_user_decision(
     // angekündigte Wert (`usesStoredSudoPassword`) — nur damit darf ein
     // Schreib-Fallback Sudo nutzen.
     sudo_fallback_announced: bool,
+    // Issue #1855: the outgoing preview the decision evaluated for `action`;
+    // the send step refuses when the transform's preview changed since.
+    evaluated_preview: Option<String>,
     // Spec 0068, Teil 4 (zweite Review-Runde): auch ein vom Nutzer
     // bearbeitetes, dann regelbasiert blockiertes Kommando zählt als
     // Ablehnung für die übrigen Aktionen derselben Antwort.
@@ -81,7 +84,7 @@ pub(super) async fn handle_user_decision(
         ActionUserDecision::Deny | ActionUserDecision::DenyReconnect => {
             env.reject(&record, &action, deny_reason).await
         }
-        ActionUserDecision::Approve => env.approve(&record, action).await,
+        ActionUserDecision::Approve => env.approve(&record, action, evaluated_preview).await,
         ActionUserDecision::EditThenApprove { command: edited } => {
             env.edit_then_approve(action, edited).await
         }
@@ -170,12 +173,17 @@ impl DecisionRecord {
 
 impl DecisionEnv<'_> {
     /// Hands the approved action to `execute_action`.
-    async fn run(&self, action: AiAction, source: LedgerSource) -> bool {
+    async fn run(
+        &self,
+        action: AiAction,
+        evaluated_preview: Option<String>,
+        source: LedgerSource,
+    ) -> bool {
         execute_action(
             self.session,
             self.session_id,
             self.action_id,
-            ApprovedAction::from_user_approval(action),
+            ApprovedAction::from_user_approval(action, evaluated_preview),
             self.emitter,
             self.profile_store,
             self.persist,
@@ -219,7 +227,12 @@ impl DecisionEnv<'_> {
         true
     }
 
-    async fn approve(&self, record: &DecisionRecord, action: AiAction) -> bool {
+    async fn approve(
+        &self,
+        record: &DecisionRecord,
+        action: AiAction,
+        evaluated_preview: Option<String>,
+    ) -> bool {
         if records_decision(&action) {
             emit_activity_event(
                 self.session,
@@ -229,13 +242,18 @@ impl DecisionEnv<'_> {
             )
             .await;
         }
-        self.run(action, record.source).await
+        self.run(action, evaluated_preview, record.source).await
     }
 
     async fn edit_then_approve(&self, action: AiAction, edited: String) -> bool {
+        // The edited text is bound to its own preview; the original's is void.
+        let mut evaluated_preview = None;
         let effective_action = match &action {
             AiAction::SuggestCommand { .. } => match self.reevaluate_edited(edited).await {
-                Some(edited_action) => edited_action,
+                Some((edited_action, preview)) => {
+                    evaluated_preview = preview;
+                    edited_action
+                }
                 None => return true,
             },
             // Neither `ProposeNoteUpdate` nor `ReadRemoteFile`/`WriteRemoteFile`
@@ -251,15 +269,17 @@ impl DecisionEnv<'_> {
                 unreachable!("GenerateDocument braucht nie eine Bestätigung, s. evaluate_action")
             }
         };
-        self.run(effective_action, LedgerSource::User).await
+        self.run(effective_action, evaluated_preview, LedgerSource::User)
+            .await
     }
 
     /// An edited command must not bypass the check: it goes through the
     /// filter engine again. Only a hard `Deny` overrides the user's approval;
     /// a repeated `Confirm` does not, since the click on "run" in the edit
-    /// dialog *is* the required confirmation. Returns the action to run, or
-    /// `None` when it was blocked (already reported).
-    async fn reevaluate_edited(&self, edited: String) -> Option<AiAction> {
+    /// dialog *is* the required confirmation. Returns the action to run with
+    /// the outgoing preview that was evaluated for it, or `None` when it was
+    /// blocked (already reported).
+    async fn reevaluate_edited(&self, edited: String) -> Option<(AiAction, Option<String>)> {
         let session = self.session;
         // Spec 0057, §1.1: the edited text is a proposal of its own, written
         // by the user, hence `LedgerSource::User`.
@@ -328,7 +348,10 @@ impl DecisionEnv<'_> {
             Some(self.action_id),
         )
         .await;
-        Some(AiAction::SuggestCommand { command: edited })
+        Some((
+            AiAction::SuggestCommand { command: edited },
+            preview.map(|p| p.text),
+        ))
     }
 
     /// Spec 0021, Abschnitt 3, Fall 4: the blocked edit is shown as a denied

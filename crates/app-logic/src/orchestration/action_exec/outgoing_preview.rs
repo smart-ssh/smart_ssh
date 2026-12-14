@@ -11,7 +11,7 @@
 
 use ssh_manager_core::ai::OutputRedactor;
 use ssh_manager_core::filter::{EvalContext, EvaluationTrace};
-use ssh_manager_core::outgoing::{OutgoingKind, ServerScope};
+use ssh_manager_core::outgoing::ServerScope;
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
 
 use crate::session::Session;
@@ -39,15 +39,6 @@ impl OutgoingPreview {
     }
 }
 
-/// The preview of `command`, if a transform is registered, `scope` is given
-/// and the transform returns a text that differs from the original. Pure query.
-fn preview_text(session: &Session, scope: Option<&ServerScope>, command: &str) -> Option<String> {
-    let (transform, scope) = (session.safety.outgoing_transform.as_ref()?, scope?);
-    transform
-        .filter_preview(scope, OutgoingKind::Command, command)
-        .filter(|preview| preview != command)
-}
-
 /// The outgoing transform's server scope (if a transform is registered) and
 /// the evaluation of its preview of a command action, with `original_ctx` —
 /// the context the original text was evaluated with, so both texts meet the
@@ -67,7 +58,7 @@ pub(super) async fn evaluate_outgoing_preview(
     };
     let preview = match (action, original_ctx) {
         (AiAction::SuggestCommand { command }, Some(ctx)) => {
-            match preview_text(session, scope.as_ref(), command) {
+            match super::super::outgoing::preview_text(session, scope.as_ref(), command) {
                 Some(text) => {
                     let evaluation = session
                         .safety

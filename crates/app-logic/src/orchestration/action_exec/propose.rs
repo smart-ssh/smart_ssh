@@ -131,6 +131,8 @@ pub(crate) async fn handle_action_proposed(
     let risk_assessment = escalated.risk_assessment;
     let uses_password = escalated.uses_password;
     let preview = escalated.preview;
+    // Issue #1855: what the send step is bound to; the UI gets the redacted text.
+    let evaluated_preview = preview.as_ref().map(|p| p.text.clone());
 
     // Spec 0088, A1.2/A1.4: registration stays BEFORE the awaits for preview
     // and second opinion (a click in between must not be lost).
@@ -178,6 +180,7 @@ pub(crate) async fn handle_action_proposed(
                 matched_rule,
                 matched_rule_origin,
                 uses_password,
+                evaluated_preview,
             )
             .await
         }
@@ -204,6 +207,7 @@ pub(crate) async fn handle_action_proposed(
                 (reason, code),
                 (matched_rule, matched_rule_origin),
                 uses_password,
+                evaluated_preview,
             )
             .await
         }
@@ -646,6 +650,7 @@ async fn run_approved(
     matched_rule: Option<ssh_manager_core::filter::RuleId>,
     matched_rule_origin: Option<ssh_manager_core::filter::RuleOrigin>,
     uses_password: bool,
+    evaluated_preview: Option<String>,
 ) -> bool {
     if records_decision(&action) {
         emit_activity_event(
@@ -666,7 +671,7 @@ async fn run_approved(
         ctx.session,
         ctx.session_id,
         ctx.action_id,
-        ApprovedAction::from_auto_exec(action),
+        ApprovedAction::from_auto_exec(action, evaluated_preview),
         ctx.emitter,
         ctx.profile_store,
         ctx.persist,
@@ -759,6 +764,7 @@ async fn await_confirmation(
     (confirm_reason, confirm_code): (String, String),
     (matched_rule, matched_rule_origin): MatchedRule,
     uses_password: bool,
+    evaluated_preview: Option<String>,
 ) -> bool {
     let (timeout_result, cleanup) = pending
         .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT)
@@ -807,6 +813,7 @@ async fn await_confirmation(
         confirm_reason,
         confirm_code,
         uses_password,
+        evaluated_preview,
         ctx.earlier_rejection,
     )
     .await

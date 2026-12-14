@@ -104,6 +104,16 @@ fn propose(command: &str) -> Vec<AiEvent> {
 /// Runs a chat turn and approves the confirmation if the action needs one
 /// (a command the filter lets through needs none).
 async fn run_approved_turn(session: &Session, emitter: &TestEmitter) {
+    run_approved_turn_after(session, emitter, || {}).await;
+}
+
+/// [`run_approved_turn`], with `before_approval` run once the card is open and
+/// before the user answers it.
+async fn run_approved_turn_after(
+    session: &Session,
+    emitter: &TestEmitter,
+    before_approval: impl Fn(),
+) {
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
     let turn = run_chat_turn(
@@ -128,6 +138,7 @@ async fn run_approved_turn(session: &Session, emitter: &TestEmitter) {
             };
             if let Some(id) = id {
                 let action_id: ActionId = id.parse().unwrap();
+                before_approval();
                 let _ = confirmations.resolve(&action_id, ActionUserDecision::Approve);
                 return;
             }
@@ -1226,5 +1237,113 @@ async fn test_chained_transform_marking_only_the_preview_needs_confirmation() {
     assert_eq!(
         p["decision"]["Confirm"]["code"], "FILTER_INSERTED_SECRET_REQUIRES_CONFIRM",
         "{p}"
+    );
+}
+
+// --- Issue #1855: the send is bound to the preview the decision evaluated ---
+
+/// The preview names `/etc/shadow` while `moved` is false and `/tmp/x` after;
+/// the test flips it to stand for a server that was moved to another group
+/// (or deleted) after the decision. `prepare_outgoing` keeps the text.
+struct ScopeDependent {
+    moved: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait]
+impl OutgoingTransform for ScopeDependent {
+    async fn prepare_outgoing(
+        &self,
+        _scope: &ServerScope,
+        _kind: OutgoingKind,
+        text: &str,
+    ) -> Result<Prepared, Rejection> {
+        Ok(Prepared::new(text.to_string(), Vec::new()))
+    }
+
+    fn filter_preview(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> Option<String> {
+        let moved = self.moved.load(std::sync::atomic::Ordering::SeqCst);
+        Some(text.replace("PLACEHOLDER", if moved { "/tmp/x" } else { "/etc/shadow" }))
+    }
+}
+
+fn scope_dependent_session(
+    command: &str,
+    transport: MockSshTransport,
+) -> (Session, Arc<ScopeDependent>) {
+    let mut session = test_session_allowing_everything(propose(command), transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    let transform = Arc::new(ScopeDependent {
+        moved: std::sync::atomic::AtomicBool::new(false),
+    });
+    session.set_outgoing_transform_for_tests(Some(transform.clone()));
+    (session, transform)
+}
+
+#[tokio::test]
+async fn test_send_is_refused_when_the_preview_changed_while_the_card_was_open() {
+    let transport = MockSshTransport::default().with_response("cat PLACEHOLDER", output("x"));
+    let executed = transport.executed_handle();
+    let (session, transform) = scope_dependent_session("cat PLACEHOLDER", transport);
+    let emitter = TestEmitter::default();
+
+    run_approved_turn_after(&session, &emitter, || {
+        transform
+            .moved
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    })
+    .await;
+
+    assert!(executed.lock().unwrap().is_empty());
+    let shown = format!(
+        "{} {:?}",
+        all_event_text(&emitter),
+        session.ai.context.lock().await.history
+    );
+    assert!(
+        shown.contains(crate::orchestration::outgoing::PREVIEW_CHANGED_MESSAGE),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn test_send_goes_out_when_the_preview_is_unchanged_after_the_card() {
+    let transport = MockSshTransport::default().with_response("cat PLACEHOLDER", output("x"));
+    let executed = transport.executed_handle();
+    let (session, _) = scope_dependent_session("cat PLACEHOLDER", transport);
+
+    run_approved_turn(&session, &TestEmitter::default()).await;
+
+    assert_eq!(
+        *executed.lock().unwrap(),
+        vec!["cat PLACEHOLDER".to_string()]
+    );
+}
+
+#[tokio::test]
+async fn test_command_bound_to_no_preview_is_refused_once_a_preview_appears() {
+    // Auto-run path: the decision saw no preview, the server scope changed
+    // before the send, and the transform now previews another text.
+    let (session, transform) =
+        scope_dependent_session("cat PLACEHOLDER", MockSshTransport::default());
+    let store = InMemoryProfileStore::default();
+    let bound = |preview| {
+        crate::orchestration::outgoing::prepare_command_for_send(
+            &session,
+            &store,
+            "cat PLACEHOLDER",
+            preview,
+        )
+    };
+    assert!(bound(Some("cat /etc/shadow")).await.is_ok());
+    assert_eq!(
+        bound(None).await.err().as_deref(),
+        Some(crate::orchestration::outgoing::PREVIEW_CHANGED_MESSAGE)
+    );
+    transform
+        .moved
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        bound(Some("cat /etc/shadow")).await.err().as_deref(),
+        Some(crate::orchestration::outgoing::PREVIEW_CHANGED_MESSAGE)
     );
 }

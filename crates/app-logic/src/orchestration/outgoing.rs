@@ -42,6 +42,24 @@ pub(crate) async fn outgoing_scope(
         })
 }
 
+/// Shown to the AI when the outgoing preview changed after the decision. Does
+/// not quote either text.
+pub(crate) const PREVIEW_CHANGED_MESSAGE: &str =
+    "The command was not sent: the server's settings changed after it was checked, so the text to send no longer matches the checked one. Propose it again.";
+
+/// The transform's filter preview of `command` under `scope` if it differs
+/// from the original. Pure query; `None` without a transform.
+pub(crate) fn preview_text(
+    session: &Session,
+    scope: Option<&ServerScope>,
+    command: &str,
+) -> Option<String> {
+    let (transform, scope) = (session.safety.outgoing_transform.as_ref()?, scope?);
+    transform
+        .filter_preview(scope, OutgoingKind::Command, command)
+        .filter(|preview| preview != command)
+}
+
 /// Shown to the AI when the prepared command has another number of top-level
 /// segments than the approved one. Does not quote the prepared text.
 pub(crate) const PREPARED_STRUCTURE_MESSAGE: &str =
@@ -72,11 +90,44 @@ pub(crate) async fn prepare_for_send(
     kind: OutgoingKind,
     text: &str,
 ) -> Result<Option<SecretString>, String> {
+    if session.safety.outgoing_transform.is_none() {
+        return Ok(None);
+    }
+    let scope = outgoing_scope(session, profile_store).await;
+    prepare_in_scope(session, &scope, kind, text).await
+}
+
+/// [`prepare_for_send`] for an approved command (issue #1855): the send is
+/// bound to the preview the decision evaluated. The scope is built once; if
+/// the transform's preview under it is not `evaluated_preview` (the server
+/// moved to another group, was deleted, its tags changed since the decision),
+/// nothing is sent, because the filter never saw the text that would go out.
+pub(crate) async fn prepare_command_for_send(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    command: &str,
+    evaluated_preview: Option<&str>,
+) -> Result<Option<SecretString>, String> {
+    if session.safety.outgoing_transform.is_none() {
+        return Ok(None);
+    }
+    let scope = outgoing_scope(session, profile_store).await;
+    if preview_text(session, Some(&scope), command).as_deref() != evaluated_preview {
+        return Err(PREVIEW_CHANGED_MESSAGE.to_string());
+    }
+    prepare_in_scope(session, &scope, OutgoingKind::Command, command).await
+}
+
+async fn prepare_in_scope(
+    session: &Session,
+    scope: &ServerScope,
+    kind: OutgoingKind,
+    text: &str,
+) -> Result<Option<SecretString>, String> {
     let Some(transform) = session.safety.outgoing_transform.as_ref() else {
         return Ok(None);
     };
-    let scope = outgoing_scope(session, profile_store).await;
-    let prepared = match transform.prepare_outgoing(&scope, kind, text).await {
+    let prepared = match transform.prepare_outgoing(scope, kind, text).await {
         Ok(prepared) => prepared,
         // The extension is trusted, but its message still goes through the
         // session redactor before it reaches the UI and the AI.

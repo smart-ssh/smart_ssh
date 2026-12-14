@@ -457,8 +457,12 @@ gegriffen hat (Spec 0009, Abschnitt 4).
   strengere Entscheidung. Ein Treffer der Vorschau auf eine Deny-Regel lehnt
   ab, ein Fund der Vorschau (Geheimnis-Pfad, `sftp-server`, rotes Risiko)
   verlangt Bestätigung mit dem üblichen Code. Die Vorschau senkt nie die
-  Entscheidung des Originals. Ein umgewandelter Befehl wird danach nur noch
-  gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
+  Entscheidung des Originals. Beim Senden wird die Vorschau mit dem dann
+  aktuellen Server-Bezug (Gruppe, Tags) erneut ermittelt; weicht sie von
+  der ausgewerteten ab (etwa weil der Server nach der Entscheidung in eine
+  andere Gruppe verschoben oder gelöscht wurde), wird nichts gesendet und
+  die KI erhält eine Meldung ohne den Text. Ein umgewandelter Befehl wird
+  danach nur noch gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
 
 ## 8. Grenzen
 

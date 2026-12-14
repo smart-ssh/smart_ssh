@@ -34,11 +34,32 @@ use ssh_manager_core::profiles::AiAction;
 #[derive(Debug, Clone)]
 pub struct ApprovedCommand {
     command: String,
+    /// Issue #1855: the outgoing transform's filter preview that the decision
+    /// evaluated (`None`: no differing preview was evaluated). The send step
+    /// refuses when the transform's current preview is another text.
+    evaluated_preview: Option<String>,
 }
 
 impl ApprovedCommand {
+    /// A command whose decision evaluated no outgoing preview.
+    #[cfg(test)]
     pub(super) fn new(command: String) -> Self {
-        Self { command }
+        Self::with_evaluated_preview(command, None)
+    }
+
+    pub(super) fn with_evaluated_preview(
+        command: String,
+        evaluated_preview: Option<String>,
+    ) -> Self {
+        Self {
+            command,
+            evaluated_preview,
+        }
+    }
+
+    /// The preview text the decision evaluated, if any (issue #1855).
+    pub(super) fn evaluated_preview(&self) -> Option<&str> {
+        self.evaluated_preview.as_deref()
     }
 
     /// The approved command text.
@@ -81,19 +102,22 @@ pub(super) enum ApprovedAction {
 
 impl ApprovedAction {
     /// Auto-run branch: call only after `escalate()` returned `AutoExec`.
-    pub(super) fn from_auto_exec(action: AiAction) -> Self {
-        Self::wrap(action)
+    pub(super) fn from_auto_exec(action: AiAction, evaluated_preview: Option<String>) -> Self {
+        Self::wrap(action, evaluated_preview)
     }
 
     /// The user approved the action (also an edited command that passed
     /// the re-evaluation).
-    pub(super) fn from_user_approval(action: AiAction) -> Self {
-        Self::wrap(action)
+    pub(super) fn from_user_approval(action: AiAction, evaluated_preview: Option<String>) -> Self {
+        Self::wrap(action, evaluated_preview)
     }
 
-    fn wrap(action: AiAction) -> Self {
+    /// `evaluated_preview` is only meaningful for a command (issue #1855).
+    fn wrap(action: AiAction, evaluated_preview: Option<String>) -> Self {
         match action {
-            AiAction::SuggestCommand { command } => Self::Command(ApprovedCommand::new(command)),
+            AiAction::SuggestCommand { command } => Self::Command(
+                ApprovedCommand::with_evaluated_preview(command, evaluated_preview),
+            ),
             AiAction::WriteRemoteFile { path, content } => {
                 Self::FileWrite(ApprovedFileWrite::new(path, content))
             }
