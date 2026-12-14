@@ -236,7 +236,7 @@ fn generate() -> String {
         WebActivityKindDto,
         WebSourceDto,
     ];
-    // The Rust doc comments are not part of the contract (and not in English);
+    // The Rust doc comments are not part of the contract (many are not in English);
     // drop them so the file holds one declaration per line.
     let docs = regex::Regex::new(r"(?s)\n?/\*\*.*?\*/\n?").unwrap();
     let body = docs

@@ -2,8 +2,8 @@
 //!
 //! Every background task the app starts belongs to a *scope* of the
 //! [`TaskSupervisor`]. A scope can cancel its tasks and wait for them with a
-//! deadline. This issue only uses the **app scope** (ends at app exit); the
-//! scope key leaves room for per-session scopes.
+//! deadline. There is one **app scope** (ends at app exit) and one scope per
+//! open session (ends when the session is closed, or at app exit).
 //!
 //! A task spawned with [`TaskScope::spawn`] is raced against the scope's
 //! cancellation token, so cancelling drops the future at its next `.await`.
@@ -28,10 +28,10 @@ use uuid::Uuid;
 
 use ssh_manager_core::sync::lock_tolerating_poison;
 
-/// Identifies a scope. The app scope is one key; session scopes follow.
+/// Identifies a scope: the app scope or the scope of one session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScopeKey {
-    /// Lives until the app exits (or, later, until it is locked again).
+    /// Lives until the app exits.
     App,
     /// Tasks of one open session; ends when the session is closed
     /// ([`TaskSupervisor::close_session_scope`]).
@@ -339,13 +339,20 @@ impl TaskSupervisor {
         reports
     }
 
+    /// Shuts down the session scopes (`sessions == true`) or all other scopes
+    /// within one shared deadline.
     async fn shutdown_matching(&self, timeout: Duration, sessions: bool) -> Vec<ShutdownReport> {
-        let deadline = Instant::now() + timeout;
         let scopes: Vec<TaskScope> = lock_tolerating_poison(&self.scopes)
             .iter()
             .filter(|(key, _)| matches!(key, ScopeKey::Session(_)) == sessions)
             .map(|(_, scope)| scope.clone())
             .collect();
+        Self::shutdown_scopes(scopes, timeout).await
+    }
+
+    /// Shuts the scopes down one after the other; they share one deadline.
+    async fn shutdown_scopes(scopes: Vec<TaskScope>, timeout: Duration) -> Vec<ShutdownReport> {
+        let deadline = Instant::now() + timeout;
         let mut reports = Vec::new();
         for scope in scopes {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -354,18 +361,14 @@ impl TaskSupervisor {
         reports
     }
 
-    /// Shuts down every scope within one shared deadline.
+    /// Shuts down every scope within one shared deadline, then cancels the
+    /// root.
     pub async fn shutdown(&self, timeout: Duration) -> Vec<ShutdownReport> {
-        let deadline = Instant::now() + timeout;
         let scopes: Vec<TaskScope> = lock_tolerating_poison(&self.scopes)
             .values()
             .cloned()
             .collect();
-        let mut reports = Vec::new();
-        for scope in scopes {
-            let left = deadline.saturating_duration_since(Instant::now());
-            reports.push(scope.shutdown(left).await);
-        }
+        let reports = Self::shutdown_scopes(scopes, timeout).await;
         self.root.cancel();
         reports
     }
