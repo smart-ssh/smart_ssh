@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "apps/*"]
+exclude = ["crates/shell-syntax/fuzz"]
 
 [workspace.package]
 version = "0.8.0"
@@ -68,6 +69,7 @@ mcp-server = { version = "0.8.0", path = "crates/mcp-server" }
 persistence-sqlite = { version = "0.8.0", path = "crates/persistence-sqlite" }
 speech = { version = "0.8.0", path = "crates/speech" }
 ssh-manager-core = { version = "0.8.0", path = "crates/core" }
+shell-syntax = { version = "0.8.0", path = "crates/shell-syntax" }
 ssh-transport = { version = "0.8.0", path = "crates/ssh-transport" }
 tauri-plugin-android-host = { version = "0.8.0", path = "crates/tauri-plugin-android-host" }
 tls-config = { version = "0.8.0", path = "crates/tls-config" }
