@@ -621,6 +621,8 @@ pub async fn sftp_elevation_enable(
     session_id: SessionId,
     target_user: Option<String>,
     confirm_stop: Option<bool>,
+    confirmed_unsafe_sftp_server: Option<String>,
+    confirmed_unsafe_sftp_server_auth: Option<String>,
 ) -> CommandResult<app_logic::dto::ElevationResultDto> {
     let session = app_logic::session::require_session(&state.sessions, session_id)?;
     // Transport-Grenze statt Sonderfall in der Logik: der lokale
@@ -642,6 +644,8 @@ pub async fn sftp_elevation_enable(
             running_operations: Vec::new(),
             server_logging: false,
             sudo_auth: None,
+            unsafe_sftp_server_confirmation: None,
+            unsafe_sftp_server_auth: None,
         });
     }
     let server = state.profile_store.get_server(&session.server_id).await?;
@@ -655,6 +659,11 @@ pub async fn sftp_elevation_enable(
         &server,
         target_user.as_deref(),
         confirm_stop.unwrap_or(false),
+        // Both halves are needed; one alone is no consent.
+        confirmed_unsafe_sftp_server
+            .as_deref()
+            .zip(confirmed_unsafe_sftp_server_auth.as_deref())
+            .map(|(path, sudo_auth)| crate::elevated_sftp::UnsafeConsent { path, sudo_auth }),
         &BrowserAccess(()),
     )
     .await
