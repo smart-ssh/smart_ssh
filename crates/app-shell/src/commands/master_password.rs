@@ -371,7 +371,7 @@ pub struct StartupStateDto {
     /// Entscheidung hängt nicht an diesem Wert, sondern an
     /// `offers_start_over`.
     pub failed_unlock_attempts: u32,
-    /// Die Sprache der Startmasken, `"de"` oder `"en"`.
+    /// Die Sprache der Startmasken, ein UI-Sprachcode (`"de"`, `"fr"`, …).
     ///
     /// **Warum aus dem Backend und nicht aus der Einstellungsdatei:**
     /// Klarstellung 9 verlangt, dass Einstellungsdateien vor der
@@ -437,10 +437,7 @@ fn startup_state(gate: &StartupGate, pending: &PendingStartup) -> StartupStateDt
         mode: mode_name(mode),
         offers_start_over: decision.offers_start_over,
         failed_unlock_attempts: pending.failed_unlock_attempts(),
-        language: match pending.inputs.language {
-            app_logic::startup_error_messages::Language::De => "de",
-            app_logic::startup_error_messages::Language::En => "en",
-        },
+        language: pending.inputs.language.code(),
     }
 }
 

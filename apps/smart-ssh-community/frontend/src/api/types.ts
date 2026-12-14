@@ -713,7 +713,7 @@ export interface StartupStateDto {
    * Spec 0024 nicht lesbar (das `store`-Plugin ist noch nicht
    * registriert). Die Startmasken nehmen deshalb die Sprache, die das
    * Backend einmal aus der Umgebung bestimmt hat (Spec 0071, A11a/A11b). */
-  language: "de" | "en";
+  language: string;
 }
 
 /** Welche Knöpfe eine Startfrage anbietet (`crate::window_prompt::
