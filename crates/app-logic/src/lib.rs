@@ -121,6 +121,7 @@ pub mod start_directory;
 /// zweiten Bestätigungen).
 pub mod startup_choice_dialogs;
 pub mod startup_error_messages;
+pub mod startup_texts;
 pub mod state;
 pub mod status;
 /// Issue #90: Sitzungs-System-Prompt auf Deutsch und Englisch, gewählt
