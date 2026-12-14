@@ -1,0 +1,33 @@
+{
+  "version": "0.8.1",
+  "highlights": {
+    "en": [
+      "Commands are now checked more strictly: carriage returns, variable expansions, parentheses and unusual shells ask for confirmation.",
+      "Links in AI answers open in your browser only after a dialog shows the full address.",
+      "The local MCP server is hardened: it renews its access token after a failed start, limits connections and closes stalled ones.",
+      "A stored sudo password is used only by a single simple sudo command and works again on fish and other login shells.",
+      "Recursive file browser actions stop when a folder is replaced by a link, and a host key of a different type triggers the red warning."
+    ],
+    "de": [
+      "Befehle werden strenger geprüft: Wagenrückläufe, Variablen-Expansionen, Klammern und ungewöhnliche Shells verlangen eine Bestätigung.",
+      "Links in KI-Antworten öffnen sich erst im Browser, nachdem ein Dialog die vollständige Adresse zeigt.",
+      "Der lokale MCP-Server ist gehärtet: Er erneuert sein Zugriffstoken nach einem fehlgeschlagenen Start, begrenzt Verbindungen und schließt hängende.",
+      "Ein gespeichertes sudo-Passwort wird nur noch für einen einzelnen einfachen sudo-Befehl verwendet und funktioniert wieder mit fish und anderen Login-Shells.",
+      "Rekursive Aktionen im Dateibrowser stoppen, wenn ein Ordner durch einen Link ersetzt wird, und ein Host-Key anderen Typs löst die rote Warnung aus."
+    ],
+    "fr": [
+      "Les commandes sont vérifiées plus strictement : retours chariot, expansions de variables, parenthèses et shells inhabituels demandent confirmation.",
+      "Les liens dans les réponses de l'IA ne s'ouvrent dans votre navigateur qu'après une boîte de dialogue affichant l'adresse complète.",
+      "Le serveur MCP local est renforcé : il renouvelle son jeton après un démarrage échoué, limite les connexions et ferme celles qui restent bloquées.",
+      "Un mot de passe sudo enregistré n'est utilisé que par une seule commande sudo simple et refonctionne avec fish et d'autres shells de connexion.",
+      "Les actions récursives de l'explorateur de fichiers s'arrêtent si un dossier est remplacé par un lien, et une clé d'hôte d'un autre type déclenche l'alerte rouge."
+    ],
+    "es": [
+      "Los comandos se comprueban con más rigor: retornos de carro, expansiones de variables, paréntesis y shells poco habituales piden confirmación.",
+      "Los enlaces en las respuestas de la IA solo se abren en el navegador tras un diálogo que muestra la dirección completa.",
+      "El servidor MCP local está reforzado: renueva su token tras un inicio fallido, limita las conexiones y cierra las que se quedan colgadas.",
+      "Una contraseña sudo guardada solo la usa un único comando sudo simple y vuelve a funcionar con fish y otros shells de inicio de sesión.",
+      "Las acciones recursivas del explorador de archivos se detienen si una carpeta se sustituye por un enlace, y una clave de host de otro tipo activa la advertencia roja."
+    ]
+  }
+}
