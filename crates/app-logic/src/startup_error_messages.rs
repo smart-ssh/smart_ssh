@@ -1,5 +1,5 @@
-//! Baut die Nutzer-sichtbaren Texte für die vier Startup-Fehlerfälle (Spec
-//! 0059) — bewusst getrennt von `app_shell::startup_dialog` (dem eigentlichen
+//! Baut die Nutzer-sichtbaren Texte für die Startup-Fehlerfälle (Spec
+//! 0059, 0071, 0101) — bewusst getrennt von `app_shell::startup_dialog` (dem eigentlichen
 //! GUI-Aufruf): die "richtiger Text für den richtigen Fall"-Logik ist so
 //! ohne jede GUI-/`rfd`-Abhängigkeit unit-testbar (Spec 0059, Testbarkeit:
 //! "die Fehlererkennung + der Dialog-Aufruf mit richtigem Text unit-testbar
@@ -19,6 +19,7 @@ use persistence_sqlite::ConnectFailureKind;
 pub use crate::startup_texts::Language;
 use crate::startup_texts::{language_for_locale, plain, render};
 
+/// Titel und Meldung eines Startdialogs, der nur meldet und dann beendet.
 pub struct DialogText {
     pub title: String,
     pub message: String,
@@ -126,7 +127,7 @@ pub(crate) fn sanitize_text_for_display(text: &str) -> String {
 /// Spec 0059, Fälle 1/2/4 — baut den Dialogtext aus einer bereits
 /// klassifizierten [`ConnectFailureKind`] (s. `PersistenceError::classify`)
 /// und dem Datenpfad, den `SqliteProfileStore::connect` versucht hat zu
-/// öffnen. `log_dir`: der `Other`-Auffangfall (unten)
+/// öffnen. `log_dir`: der `Other`-Auffangfall
 /// beschreibt eine Diagnose, die er nicht wirklich hat (er deckt auch
 /// SQLITE_BUSY/gesperrte Datei, eine künftige fehlerhafte Migration, etc.
 /// ab, nicht nur echte Korruption); der Logpfad gibt dem Nutzer/Support
@@ -221,7 +222,7 @@ pub fn legacy_host_keys_path(db_path: impl AsRef<Path>) -> std::path::PathBuf {
 /// [`KeychainUnavailableReason`]. Jeder Text nennt (a) den Zustand in einem
 /// Satz, (b) die blockierten Funktionen und (c) genau einen nächsten Schritt.
 ///
-/// `target_os` bleibt wie vor Spec 0071 ein Parameter statt
+/// `target_os` ist ein Parameter statt
 /// `#[cfg(target_os = "linux")]`, damit alle Zweige unabhängig vom
 /// tatsächlichen Build-Ziel unit-testbar sind — der Aufrufer übergibt
 /// `std::env::consts::OS`.
