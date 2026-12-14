@@ -16,7 +16,8 @@
 //!
 //! A here-document body that cannot be delimited without knowing the shell
 //! (a line that starts with the delimiter but is not exactly it, or that holds
-//! the closer of the surrounding substitution) is refused inside nested lists.
+//! the closer of the surrounding substitution or backticks) is refused inside
+//! nested lists and, once a `(` was read, at the top level (a subshell).
 //!
 //! Where the shell would read another command than the tokenizer (a line
 //! continuation inside an operator, constructs the list driver cannot follow)
@@ -87,11 +88,32 @@ pub struct Tokenized {
     pub flags: Vec<Flag>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct PendingHereDoc {
     delimiter: String,
     strip_tabs: bool,
     quoted: bool,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Queue elements copied on this thread, wherever the copy happens.
+    static QUEUE_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+// Written by hand so that the tests can count every copy of a queue element:
+// copying the whole queue per token is what made many here-documents on one
+// line quadratic.
+impl Clone for PendingHereDoc {
+    fn clone(&self) -> Self {
+        #[cfg(test)]
+        QUEUE_COPIES.with(|copies| copies.set(copies.get() + 1));
+        Self {
+            delimiter: self.delimiter.clone(),
+            strip_tabs: self.strip_tabs,
+            quoted: self.quoted,
+        }
+    }
 }
 
 /// The here-documents of the current line whose bodies are still to be read.
@@ -103,10 +125,6 @@ struct PendingHereDoc {
 struct Pending {
     items: Vec<PendingHereDoc>,
     head: usize,
-    /// Queue elements copied so far: one per body read, and whatever a
-    /// snapshot copies (nothing); the tests bound it.
-    #[cfg(test)]
-    copied: std::cell::Cell<usize>,
 }
 
 impl Pending {
@@ -121,8 +139,6 @@ impl Pending {
     fn pop_front(&mut self) -> Option<PendingHereDoc> {
         let item = self.items.get(self.head)?.clone();
         self.head += 1;
-        #[cfg(test)]
-        self.copied.set(self.copied.get() + 1);
         Some(item)
     }
 
@@ -131,7 +147,7 @@ impl Pending {
     }
 
     fn mark(&self) -> (usize, usize) {
-        // A snapshot is two numbers: no element is copied (`copied` stays).
+        // A snapshot is two numbers: no element is copied.
         (self.items.len(), self.head)
     }
 

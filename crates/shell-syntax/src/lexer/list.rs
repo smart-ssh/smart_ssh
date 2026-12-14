@@ -287,13 +287,12 @@ impl Lexer<'_> {
                 && state.braces == 0
                 && state.cases.is_empty()
             {
-                let before = self.pos;
-                self.skip_blanks();
+                let continued = self.skip_blanks_and_continuations();
                 // No delimiter needed after the `}` of `${ …; }`: `${ a; }x`.
                 if self.peek() == Some(b'}') {
                     // Whether the shells read a `}` after a continuation as
                     // the closer differs: refuse it.
-                    if self.input[before..self.pos].contains("\\\n") {
+                    if continued {
                         return Err(LexError::LineContinuation);
                     }
                     self.bump();
@@ -355,6 +354,20 @@ impl Lexer<'_> {
             return Err(LexError::AmbiguousConstruct);
         }
         Ok(())
+    }
+
+    /// Skips blanks and `\<newline>` pairs; whether a continuation was skipped.
+    fn skip_blanks_and_continuations(&mut self) -> bool {
+        let mut continued = false;
+        loop {
+            self.skip_blanks();
+            if self.peek() == Some(b'\\') && self.peek_at(1) == Some(b'\n') {
+                self.bump_n(2);
+                continued = true;
+            } else {
+                return continued;
+            }
+        }
     }
 
     /// Whether `from..to` holds nothing but `\<newline>` pairs.

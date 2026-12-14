@@ -56,32 +56,7 @@ impl Lexer<'_> {
                     parts.push(self.process_substitution()?);
                 }
                 b'(' => {
-                    // A group after a part that ends in an extglob prefix,
-                    // also an expansion (`$@(`, `$?(`) or a tilde prefix
-                    // (`~+(`), and also when line continuations sit between
-                    // the prefix and the `(`: the shell joins them.
-                    let mut before = parts.len();
-                    let mut end = self.pos;
-                    while before > 0
-                        && parts[before - 1].kind == PartKind::LineContinuation
-                        && parts[before - 1].span.end == end
-                    {
-                        end = parts[before - 1].span.start;
-                        before -= 1;
-                    }
-                    if parts[..before].last().is_some_and(|last| {
-                        last.span.end == end
-                            && matches!(
-                                last.kind,
-                                PartKind::Literal
-                                    | PartKind::Glob
-                                    | PartKind::Parameter(_)
-                                    | PartKind::Tilde
-                            )
-                            && matches!(self.bytes[end - 1], b'?' | b'*' | b'+' | b'@' | b'!')
-                    }) {
-                        return Err(LexError::AmbiguousConstruct);
-                    }
+                    self.refuse_extglob(&parts)?;
                     break;
                 }
                 _ if ends_word(byte) => break,
@@ -94,7 +69,6 @@ impl Lexer<'_> {
                 b'*' | b'?' | b'[' => {
                     self.bump();
                     parts.push(part(PartKind::Glob, at, self.pos));
-                    self.refuse_extglob()?;
                 }
                 b'{' | b'}' | b',' => {
                     if byte == b'{' {
@@ -118,9 +92,6 @@ impl Lexer<'_> {
                         self.bump();
                     }
                     push_literal(&mut parts, at, self.pos);
-                    if matches!(self.bytes[self.pos - 1], b'+' | b'@' | b'!') {
-                        self.refuse_extglob()?;
-                    }
                 }
             }
         }
@@ -133,10 +104,30 @@ impl Lexer<'_> {
     /// `?(`, `*(`, `+(`, `@(` and `!(` open an extended glob group when
     /// `extglob` is set; the group may hold `)`, `|`, quotes and blanks the
     /// tokenizer would read as operators. Whether it is set is not in the
-    /// text, and without it the same text is a syntax error: refuse it.
-    fn refuse_extglob(&self) -> Res<()> {
-        if self.peek() == Some(b'(') {
-            // DIALECT: only bash (and ksh) have extended globs.
+    /// text, and without it the same text is a syntax error: refuse it. Called
+    /// at a `(` that ends the word's parts so far: the prefix may be a glob
+    /// character (`[(` is refused alike), an expansion (`$@(`, `$?(`) or a
+    /// tilde prefix (`~+(`), also when line continuations sit between the
+    /// prefix and the `(`: the shell joins them.
+    fn refuse_extglob(&self, parts: &[WordPart]) -> Res<()> {
+        let mut before = parts.len();
+        let mut end = self.pos;
+        while before > 0
+            && parts[before - 1].kind == PartKind::LineContinuation
+            && parts[before - 1].span.end == end
+        {
+            end = parts[before - 1].span.start;
+            before -= 1;
+        }
+        // DIALECT: only bash (and ksh) have extended globs.
+        if parts[..before].last().is_some_and(|last| {
+            last.span.end == end
+                && matches!(
+                    last.kind,
+                    PartKind::Literal | PartKind::Glob | PartKind::Parameter(_) | PartKind::Tilde
+                )
+                && matches!(self.bytes[end - 1], b'?' | b'*' | b'[' | b'+' | b'@' | b'!')
+        }) {
             return Err(LexError::AmbiguousConstruct);
         }
         Ok(())

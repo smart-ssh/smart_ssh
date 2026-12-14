@@ -968,6 +968,7 @@ fn failed_arithmetic_attempts_have_a_work_budget_and_exhausting_it_is_an_error()
 fn many_here_documents_on_one_line_are_read_in_linear_time() {
     let n = 2000;
     let input = "cat ".to_string() + &"<<E ".repeat(n) + "\n" + &"x\nE\n".repeat(n);
+    super::QUEUE_COPIES.with(|copies| copies.set(0));
     let mut lexer = Lexer::new(&input, DialectSet::BASH);
     let tokens = lexer.top_level();
     assert_eq!(
@@ -978,9 +979,9 @@ fn many_here_documents_on_one_line_are_read_in_linear_time() {
         n
     );
     assert!(lexer.work() <= 4 * input.len(), "work {}", lexer.work());
-    // One delimiter copied per body; the snapshots taken per token copy
+    // One queue element copied per body; the snapshots taken per token copy
     // nothing, however long the queue is.
-    assert_eq!(lexer.pending.copied.get(), n);
+    assert_eq!(super::QUEUE_COPIES.with(std::cell::Cell::get), n);
 }
 
 #[test]
@@ -1011,6 +1012,27 @@ fn hidden_characters_the_current_filter_flags_are_flagged() {
     ] {
         let input = format!("echo a{c}b");
         assert!(!lex(&input).flags.is_empty(), "U+{:04X}", c as u32);
+    }
+}
+
+#[test]
+fn every_default_ignorable_and_format_character_is_flagged() {
+    // Edges of each range of `Default_Ignorable_Code_Point` and of the format
+    // characters (category Cf), and what lies just outside them.
+    for c in [
+        0x00ad, 0x034f, 0x0600, 0x0605, 0x061c, 0x06dd, 0x070f, 0x0890, 0x0891, 0x08e2, 0x115f,
+        0x1160, 0x17b4, 0x17b5, 0x180b, 0x180e, 0x180f, 0x200b, 0x200f, 0x202a, 0x202e, 0x2060,
+        0x2064, 0x2065, 0x2066, 0x206f, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xfeff, 0xffa0, 0xfff0,
+        0xfff8, 0xfff9, 0xfffb, 0xfffc, 0x110bd, 0x110cd, 0x13430, 0x1343f, 0x1bca0, 0x1bca3,
+        0x1d173, 0x1d17a, 0xe0000, 0xe0001, 0xe0020, 0xe007f, 0xe0100, 0xe01ef, 0xe0fff,
+    ] {
+        let c = char::from_u32(c).unwrap();
+        let input = format!("echo a{c}b");
+        assert!(!lex(&input).flags.is_empty(), "U+{:04X}", c as u32);
+    }
+    for c in ['\u{00ac}', '\u{00ae}', 'é', '日'] {
+        let input = format!("echo a{c}b");
+        assert!(lex(&input).flags.is_empty(), "U+{:04X}", c as u32);
     }
 }
 
@@ -1151,9 +1173,18 @@ fn continuations_next_to_an_extglob_group_are_refused() {
 
 #[test]
 fn a_continuation_before_the_closing_brace_of_a_function_substitution_is_refused() {
-    assert!(is_refused("echo ${ a;\\\n}"));
-    assert!(is_refused("echo ${ a; \\\n }"));
+    for input in [
+        "echo ${ a;\\\n}",
+        "echo ${ a; \\\n }",
+        "echo ${ a;\\\n\\\n}x",
+        "echo ${| a; \\\n}",
+        "echo ${ a\n\\\n}",
+    ] {
+        assert_eq!(error_of(input), LexError::LineContinuation, "{input:?}");
+    }
     assert!(!is_refused("echo ${ a; }"));
+    // A continuation that does not end up before the `}` is not refused.
+    assert!(!is_refused("echo ${ a;\\\nb; }"));
 }
 
 #[test]
@@ -1181,4 +1212,21 @@ fn here_document_lines_that_look_like_an_end_are_refused_in_any_subshell() {
     }
     assert!(!is_refused("cat <<E\nEOF )\nE\n"));
     assert!(!is_refused("(cat <<E\nx\nE\n)"));
+}
+
+#[test]
+fn a_closer_of_any_kind_on_a_here_document_body_line_in_a_nested_list_is_refused() {
+    for input in [
+        "echo $(cat <<E\nx}\nE\n)",
+        "echo $(cat <<E\nx`y\nE\n)",
+        "echo ${ cat <<E\nx)\nE\n}",
+        "echo ${ cat <<E\nx`y\nE\n}",
+        "echo `cat <<E\nx)\nE\n`",
+        "echo `cat <<E\nx}\nE\n`",
+        "( cat <<E\nx)\nE\n)",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    assert!(!is_refused("echo `cat <<E\nab\nE\n`"));
+    assert!(!is_refused("cat <<'E'\nx})`\nE\n"));
 }

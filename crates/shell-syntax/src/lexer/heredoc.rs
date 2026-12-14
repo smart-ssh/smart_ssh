@@ -1,7 +1,6 @@
 //! Here-document delimiters and bodies.
 
 use super::expansion::Ctx;
-use super::list::Closer;
 use super::word::push_literal;
 use super::{Lexer, Res, MAX_HEREDOC_DEPTH};
 use crate::span::Span;
@@ -157,14 +156,14 @@ impl Lexer<'_> {
         if continued && !delimiter.is_empty() && line.contains(delimiter) {
             return Err(LexError::AmbiguousConstruct);
         }
-        let closer = match self.closer {
-            None if self.paren_seen => Some(')'),
+        // Any closer of an enclosing list ends it for some shell, whichever
+        // list is the innermost one.
+        let closers: &[char] = match self.closer {
+            None if self.paren_seen => &[')'],
             None => return Ok(()),
-            Some(Closer::Paren) => Some(')'),
-            Some(Closer::Brace) => Some('}'),
-            Some(Closer::Backticks) => None,
+            Some(_) => &[')', '}', '`'],
         };
-        if line.starts_with(delimiter) || closer.is_some_and(|c| line.contains(c)) {
+        if line.starts_with(delimiter) || line.contains(closers) {
             return Err(LexError::AmbiguousConstruct);
         }
         Ok(())

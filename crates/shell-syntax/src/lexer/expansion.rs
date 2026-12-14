@@ -20,8 +20,8 @@ pub(super) enum Ctx {
     HereDoc,
     /// The argument of `${…}` outside double quotes.
     ParamUnquoted,
-    /// The argument of `${…}` inside double quotes. bash reads `$'…'` there
-    /// (`extquote`).
+    /// The argument of `${…}` inside double quotes. Only bash reads `$'…'`
+    /// there (`extquote`), so it is refused.
     ParamQuoted,
 }
 
@@ -235,8 +235,9 @@ impl Lexer<'_> {
                 b'"' => parts.push(self.double_quoted(false)?),
                 b'`' => parts.push(self.backticks()?),
                 b'$' => self.dollar(Ctx::Quoted, &mut parts)?,
-                // The shells pair single quotes in an expression to find its
-                // end, or reject them; the tokenizer does not tell which.
+                // DIALECT: the shells pair single quotes in an expression to
+                // find its end, or reject them; the tokenizer does not tell
+                // which.
                 b'\'' => return Err(LexError::AmbiguousConstruct),
                 _ => {
                     self.bump();
@@ -432,6 +433,8 @@ impl Lexer<'_> {
                 b'\\' if ctx.quoted() => parts.push(self.quoted_escape()?),
                 b'\\' => parts.push(self.escape()?),
                 b'\'' if !ctx.quoted() => parts.push(self.single_quoted()?),
+                // DIALECT: bash 3.2 and zsh run the substitution inside the
+                // single quotes; the other shells quote.
                 b'\'' => return Err(LexError::AmbiguousConstruct),
                 b'"' => parts.push(self.nested(|lexer| lexer.double_quoted(false))?),
                 b'`' => parts.push(self.backticks()?),
