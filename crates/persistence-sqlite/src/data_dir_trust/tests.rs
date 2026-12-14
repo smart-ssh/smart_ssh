@@ -303,17 +303,19 @@ mod unix {
         let tmp = tempfile::tempdir().unwrap();
         let folder = std::fs::symlink_metadata(tmp.path());
         assert!(matches!(
-            classify_leaf_after_not_found(folder),
+            classify_leaf_after_not_found(folder, || unreachable!()),
             Ok(ScanOutcome::Vanished)
         ));
         let gone = std::fs::symlink_metadata(tmp.path().join("gone"));
         assert!(matches!(
-            classify_leaf_after_not_found(gone),
+            classify_leaf_after_not_found(gone, || unreachable!()),
             Ok(ScanOutcome::Vanished)
         ));
         let link = tmp.path().join("link");
         std::os::unix::fs::symlink(tmp.path().join("target"), &link).unwrap();
-        let err = match classify_leaf_after_not_found(std::fs::symlink_metadata(&link)) {
+        let err = match classify_leaf_after_not_found(std::fs::symlink_metadata(&link), || {
+            std::fs::metadata(&link)
+        }) {
             Err(e) => e,
             Ok(_) => panic!("a dangling link must be refused"),
         };
@@ -321,6 +323,15 @@ mod unix {
             err.contains("link to a folder that does not exist"),
             "{err}"
         );
+        // The target appeared between the two checks: the link is no longer
+        // dangling, so the reason would be false: rescan.
+        std::fs::create_dir(tmp.path().join("target")).unwrap();
+        assert!(matches!(
+            classify_leaf_after_not_found(std::fs::symlink_metadata(&link), || {
+                std::fs::metadata(&link)
+            }),
+            Ok(ScanOutcome::Vanished)
+        ));
     }
 
     #[test]

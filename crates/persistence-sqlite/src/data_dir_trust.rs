@@ -486,17 +486,24 @@ enum ScanOutcome {
 
 /// Decides what a leaf means whose `metadata` (link followed) said "not found",
 /// given the result of `symlink_metadata` taken right after. The link reason
-/// is only true for an entry that really is a link; an entry that appeared in
-/// between (or a vanished one) means the scan is out of date: rescan.
+/// is only true for an entry that really is a link whose target is still
+/// missing: `follow_again` (a second link-following `metadata`, run only for a
+/// link) must say NotFound again. An entry that appeared in between, a vanished
+/// one, or a link whose target appeared means the scan is out of date: rescan.
 #[cfg(unix)]
 fn classify_leaf_after_not_found(
     lstat: std::io::Result<std::fs::Metadata>,
+    follow_again: impl FnOnce() -> std::io::Result<std::fs::Metadata>,
 ) -> Result<ScanOutcome, String> {
     match lstat {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ScanOutcome::Vanished),
-        Ok(m) if m.file_type().is_symlink() => {
-            Err("cannot create it: it is a link to a folder that does not exist".to_owned())
-        }
+        Ok(m) if m.file_type().is_symlink() => match follow_again() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Err("cannot create it: it is a link to a folder that does not exist".to_owned())
+            }
+            Err(e) => Err(format!("cannot create it: {e}")),
+            Ok(_) => Ok(ScanOutcome::Vanished),
+        },
         Ok(_) => Ok(ScanOutcome::Vanished),
         Err(e) => Err(format!("cannot create it: {e}")),
     }
@@ -534,7 +541,9 @@ fn scan_and_create_owner_only(
                 // still there and nothing will change: refuse, create nothing.
                 // Anything else that is there now appeared after the check
                 // above: rescan, never report it as a link.
-                classify_leaf_after_not_found(std::fs::symlink_metadata(&leaf))
+                classify_leaf_after_not_found(std::fs::symlink_metadata(&leaf), || {
+                    std::fs::metadata(&leaf)
+                })
             }
             Err(e) => Err(format!("cannot create it: {e}")),
         };
@@ -543,7 +552,16 @@ fn scan_and_create_owner_only(
         .iter()
         .any(|c| !matches!(c, std::path::Component::Normal(_)))
     {
-        return Err("cannot create it: a \"..\" follows a folder that does not exist".to_owned());
+        // Report it only if the first missing component is still missing; if
+        // it appeared since the scan, the scan is out of date: rescan.
+        let first_missing: PathBuf = comps[..=existing_len].iter().collect();
+        return match std::fs::symlink_metadata(&first_missing) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Err("cannot create it: a \"..\" follows a folder that does not exist".to_owned())
+            }
+            Err(e) => Err(format!("cannot create it: {e}")),
+            Ok(_) => Ok(ScanOutcome::Vanished),
+        };
     }
     let what = "the data directory";
     let mut dir = check_ancestors(&prefix, what)?;
