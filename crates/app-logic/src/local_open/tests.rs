@@ -509,6 +509,11 @@ fn on_linux_a_script_with_any_other_interpreter_line_is_not_a_program() {
     ];
     // `env` followed by a bare name that is not a shell.
     cases.push(b"#!/usr/bin/env vendor-launcher\n".to_vec());
+    // Two words whose first word is not `env`: the second word resolves to a
+    // listed shell on the search path, only the `env` check refuses it.
+    if let (Ok(first), Some(_)) = (std::fs::canonicalize("/bin/sh"), resolve_program("sh")) {
+        cases.push(format!("#!{} sh\n", first.display()).into_bytes());
+    }
     for (i, content) in cases.iter().enumerate() {
         let script = dir.path().join(format!("tool{i}"));
         write_executable(&script, content);
@@ -717,6 +722,22 @@ fn a_listed_name_with_a_version_suffix_is_a_launcher_but_an_editor_that_only_beg
         "sh-loongarch64",
         "/usr/bin/python3-x86",
         "bash-x86_64_v2",
+        // ISA/ABI/endianness spellings: refused like the plain name.
+        "bash-armv7hl",
+        "bash-armv7hnl",
+        "bash-armv8a",
+        "bash-armv7a",
+        "bash-armv6hf",
+        "bash-armv5tel",
+        "bash-armhfp",
+        "bash-aarch64be",
+        "bash-arm64e",
+        "bash-riscv64gc",
+        "bash-riscv64imac",
+        "bash-riscv32gc",
+        "bash-mips64el",
+        "bash-ppc64le",
+        "/usr/bin/sh-powerpc64le-linux-gnu",
         "/usr/bin/luajit-2.1.0-beta3",
         "wish86t.exe",
         "tclsh86t",
@@ -753,6 +774,8 @@ fn a_listed_name_with_a_version_suffix_is_a_launcher_but_an_editor_that_only_beg
         "armadillo-editor",
         "code-amd64",
         "editor-arm64-gui",
+        "editor-armv7hl-gui",
+        "editor-riscv64gc-gui",
     ] {
         assert!(!is_launcher_name(name), "{name}");
     }

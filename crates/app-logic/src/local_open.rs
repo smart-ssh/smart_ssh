@@ -575,7 +575,8 @@ fn launcher_base_name(path: &str) -> String {
 /// name: `-static` (`bash-static`), `.distrib` (`sh.distrib`) and an
 /// architecture suffix (`perl5.38-x86_64-linux-gnu`), cut at the first
 /// `-<arch>` segment. A segment is an architecture when it is a listed token
-/// alone or followed by a non-letter (`arm64`, `x86_64_v2`), so
+/// alone, followed by a non-letter (`arm64`, `x86_64_v2`) or by ISA/ABI
+/// letters (`armv7hl`, `riscv64gc`, `aarch64be`), so
 /// `code-x86_64-editor` is cut but `armadillo` or `-armor` is not.
 fn without_build_suffix(name: &str) -> String {
     const ARCHS: &[&str] = &[
@@ -621,11 +622,30 @@ fn without_build_suffix(name: &str) -> String {
         "sparc64",
         "ia64",
     ];
+    // ISA/ABI/endianness letters distributions append to an architecture
+    // (`armv7hl`, `armv8a`, `aarch64be`, `riscv64gc`, `riscv64imac`).
+    const ARCH_LETTERS: &[&str] = &[
+        "hnl", "hfp", "imafdc", "imac", "ima", "hf", "hl", "el", "eb", "be", "le", "sf", "gc",
+        "gcv", "a", "e", "l", "v",
+    ];
+    fn only_arch_letters(mut rest: &str) -> bool {
+        while !rest.is_empty() {
+            let Some(next) = ARCH_LETTERS.iter().find_map(|l| rest.strip_prefix(l)) else {
+                return false;
+            };
+            rest = next;
+        }
+        true
+    }
     let is_arch = |segment: &str| {
         ARCHS.iter().any(|arch| {
-            segment
-                .strip_prefix(arch)
-                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphabetic()))
+            segment.strip_prefix(arch).is_some_and(|rest| {
+                let letters = rest
+                    .split(|c: char| !c.is_alphabetic())
+                    .next()
+                    .unwrap_or("");
+                !rest.starts_with(|c: char| c.is_alphabetic()) || only_arch_letters(letters)
+            })
         })
     };
     let mut cut = name.len();
