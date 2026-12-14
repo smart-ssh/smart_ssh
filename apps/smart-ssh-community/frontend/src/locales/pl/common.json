@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Nie udało się sprawdzić (baza danych nieczytelna), zostanie usunięte, jeśli to możliwe: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Jeśli dla tego pliku klucza zapisano hasło, również zostanie usunięte. Sam plik klucza pozostaje na dysku nietknięty — nigdy nie ma go w bazie danych.",
     "serverWillLoseJumpHost": "Traci odwołanie do tego serwera jako hosta pośredniczącego: {{name}}",
-    "deleteAlwaysRemovesHistory": "Trwale usuwa to także historię czatu, notatki i tagi tego serwera.",
+    "deleteAlwaysRemovesHistory": "Trwale usuwa to także historię czatu, notatki, tagi i reguły filtrowania tego serwera.",
     "confirmDeleteServer": "Usuń na stałe",
     "testResult": {
       "success": "Połączenie udane",

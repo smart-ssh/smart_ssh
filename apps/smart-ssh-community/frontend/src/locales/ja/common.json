@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "確認できませんでした（データベースを読み取れません）。可能であれば削除されます: {{label}}",
     "identityFilePassphraseMayBeDeleted": "この鍵ファイルのパスフレーズが保存されている場合は、それも削除されます。鍵ファイル自体はディスク上でそのまま残ります。データベースには含まれません。",
     "serverWillLoseJumpHost": "このサーバーへの踏み台ホストの参照が失われます: {{name}}",
-    "deleteAlwaysRemovesHistory": "このサーバーのチャット履歴、メモ、タグも完全に削除されます。",
+    "deleteAlwaysRemovesHistory": "このサーバーのチャット履歴、メモ、タグ、フィルタールールも完全に削除されます。",
     "confirmDeleteServer": "完全に削除",
     "testResult": {
       "success": "接続に成功しました",

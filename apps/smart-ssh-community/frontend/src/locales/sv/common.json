@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Kunde inte kontrolleras (databasen oläsbar), tas bort om möjligt: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Om en lösenfras är sparad för den här nyckelfilen tas även den bort. Själva nyckelfilen lämnas orörd på disken — den finns aldrig i databasen.",
     "serverWillLoseJumpHost": "Förlorar hoppvärdsreferensen till den här servern: {{name}}",
-    "deleteAlwaysRemovesHistory": "Detta raderar även serverns chatthistorik, anteckningar och taggar permanent.",
+    "deleteAlwaysRemovesHistory": "Detta raderar även serverns chatthistorik, anteckningar, taggar och filterregler permanent.",
     "confirmDeleteServer": "Ta bort permanent",
     "testResult": {
       "success": "Anslutningen lyckades",

@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "No se pudo comprobar (base de datos ilegible); se quitará si es posible: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Si hay una frase de contraseña guardada para este archivo de clave, también se quitará. El archivo de clave en sí no se toca en el disco: nunca está en la base de datos.",
     "serverWillLoseJumpHost": "Pierde la referencia de host de salto a este servidor: {{name}}",
-    "deleteAlwaysRemovesHistory": "Esto también elimina definitivamente el historial de chat, las notas y las etiquetas de este servidor.",
+    "deleteAlwaysRemovesHistory": "Esto también elimina definitivamente el historial de chat, las notas, las etiquetas y las reglas de filtro de este servidor.",
     "confirmDeleteServer": "Eliminar definitivamente",
     "testResult": {
       "success": "Conexión correcta",
