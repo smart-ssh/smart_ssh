@@ -129,19 +129,15 @@ const MAX_AUTO_FOLLOWUP_ROUNDS: usize = 10;
 pub(crate) const SIDE_CALL_MAX_TOKENS: u32 = 4096;
 
 /// Spec 0046, Fund 4: Backend-seitige Grundsicherung gegen eine wartende
-/// `Confirm`-Aktion, die niemals aufgelöst wird — "Tab schließen = wartende
-/// Aktion ablehnen" (Spec 0017, Abschnitt 5) hängt am Frontend-State, den
-/// ein Reload (Dev-Hot-Reload, Frontend-Neustart) verliert; ohne dieses
-/// Timeout würde der `oneshot`-Kanal aus `ConfirmationRegistry` dann nie
-/// aufgelöst und dieser Task ewig auf `rx.await` warten. Drei Tage (Issue
-/// #2044, ADR 0038): ein Vorschlag vom Morgen soll abends noch bestätigt
-/// werden können; nur der Fall „nie beantwortet" braucht eine Grenze, keine
-/// technische Grenze bindet diese Wartezeit (anders als das kurze
-/// MCP-Timeout aus Spec 0028, das einen *externen Tool-Aufrufer* betrifft).
-/// Läuft es ab, gilt die Aktion als **abgelehnt** (fail-safe, s.
-/// `handle_action_proposed`/`handle_note_update_suggested`), nie als
-/// genehmigt. Die Host-Key-Bestätigung hat eine eigene, kürzere Grenze
-/// (`SSH_HOST_KEY_CONFIRM_TIMEOUT`).
+/// `Confirm`-Aktion, die niemals aufgelöst wird (ein Frontend-Reload verliert
+/// den „Tab schließen = ablehnen"-State, Spec 0017, Abschnitt 5; sonst
+/// wartete dieser Task ewig auf den `oneshot`-Kanal der
+/// `ConfirmationRegistry`). Drei Tage (Issue #2044, ADR 0038): nur „nie
+/// beantwortet" braucht eine Grenze, keine technische Grenze bindet diese
+/// Wartezeit (anders als das MCP-Timeout, Spec 0028). Läuft es ab, gilt die
+/// Aktion als **abgelehnt** (fail-safe, s. `handle_action_proposed`/
+/// `handle_note_update_suggested`), nie als genehmigt. Die Host-Key-Abfrage
+/// hat eine eigene Grenze (`SSH_HOST_KEY_CONFIRM_TIMEOUT`).
 pub const PENDING_ACTION_CONFIRM_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(3 * 24 * 3600);
 
