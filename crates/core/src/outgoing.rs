@@ -135,8 +135,8 @@ pub trait OutgoingTransform: Send + Sync {
 /// transforms are returned together, in order. The first [`Rejection`] stops
 /// the chain and nothing of the partial result is returned.
 /// `requires_confirmation` is `true` if any transform answers `true`
-/// (fail-closed); each is asked about the given text and about the chained
-/// preview of its predecessors, i.e. the text it will actually receive.
+/// (fail-closed); each is asked about the given text and, for commands, about
+/// the chained preview of its predecessors (secret values unsubstituted).
 /// `filter_preview` chains like `prepare_outgoing` (a
 /// transform returning `None` leaves the current text as it is) and is `None`
 /// when no transform returned a preview; the chained preview is the one text
@@ -185,8 +185,8 @@ impl OutgoingTransform for CompositeOutgoingTransform {
     }
 
     /// `true` if any transform answers `true`. Transform *n* is asked about
-    /// the given text and about the chained preview of transforms *0..n*
-    /// (the text it will receive), so a transform that only marks its
+    /// the given text and, for [`OutgoingKind::Command`], about the chained
+    /// preview of transforms *0..n* (secret values unsubstituted), so a transform that only marks its
     /// predecessor's output is caught wherever it sits in the chain.
     fn requires_confirmation(&self, scope: &ServerScope, kind: OutgoingKind, text: &str) -> bool {
         let mut current: Option<String> = None;
@@ -197,8 +197,10 @@ impl OutgoingTransform for CompositeOutgoingTransform {
             {
                 return true;
             }
-            if let Some(preview) = transform.filter_preview(scope, kind, input) {
-                current = Some(preview);
+            if kind == OutgoingKind::Command {
+                if let Some(preview) = transform.filter_preview(scope, kind, input) {
+                    current = Some(preview);
+                }
             }
         }
         false
@@ -212,6 +214,9 @@ impl OutgoingTransform for CompositeOutgoingTransform {
         kind: OutgoingKind,
         text: &str,
     ) -> Option<String> {
+        if kind != OutgoingKind::Command {
+            return None;
+        }
         let mut current: Option<String> = None;
         for transform in &self.transforms {
             let input = current.as_deref().unwrap_or(text);
@@ -453,6 +458,40 @@ mod tests {
         // the marker; only the third transform's own input does.
         assert!(c.requires_confirmation(&scope(), OutgoingKind::Command, "echo AAA"));
         assert!(!c.requires_confirmation(&scope(), OutgoingKind::Command, "echo ZZZ"));
+    }
+
+    /// Panics when asked for a preview of anything but a command.
+    struct CommandOnly;
+
+    #[async_trait]
+    impl OutgoingTransform for CommandOnly {
+        async fn prepare_outgoing(
+            &self,
+            _: &ServerScope,
+            _: OutgoingKind,
+            text: &str,
+        ) -> Result<Prepared, Rejection> {
+            Ok(Prepared::new(text.to_string(), Vec::new()))
+        }
+        fn filter_preview(&self, _: &ServerScope, kind: OutgoingKind, t: &str) -> Option<String> {
+            assert_eq!(kind, OutgoingKind::Command, "preview for a non-command");
+            Some(t.to_string())
+        }
+    }
+
+    #[test]
+    fn test_composite_previews_only_commands() {
+        let c = CompositeOutgoingTransform::new(vec![Arc::new(CommandOnly)]);
+        assert!(!c.requires_confirmation(&scope(), OutgoingKind::FileContent, "x"));
+        assert_eq!(
+            c.filter_preview(&scope(), OutgoingKind::FileContent, "x"),
+            None
+        );
+        assert_eq!(
+            c.filter_preview(&scope(), OutgoingKind::Command, "x")
+                .as_deref(),
+            Some("x")
+        );
     }
 
     #[test]

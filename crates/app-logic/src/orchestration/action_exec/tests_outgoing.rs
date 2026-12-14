@@ -1141,8 +1141,11 @@ async fn test_preview_that_modifies_needs_confirmation_after_untrusted_content()
         .untrusted_content_ingested
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let p = first_proposal(&session, &TestEmitter::default()).await;
-    assert!(p["decision"]["Confirm"].is_object(), "{p}");
-    // Control: the same original without the modifying preview runs.
+    assert_eq!(
+        p["decision"]["Confirm"]["code"], "FILTER_POST_INGEST_REQUIRES_CONFIRM",
+        "{p}"
+    );
+    // Control: a preview that does not modify (`echo ok`) runs.
     let (mut session, _) = preview_session("echo PLACEHOLDER", None);
     session.set_outgoing_transform_for_tests(Some(PathPreview::whole("echo ok")));
     session

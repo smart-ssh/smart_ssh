@@ -305,9 +305,9 @@ pub(super) async fn prepare_action(ctx: &ProposeCtx<'_>, action: &mut AiAction) 
 /// when stricter, the outgoing transform's preview, issue #1855), the preview
 /// for the card, the rule-based risk assessment and whether a stored sudo
 /// password is used. The stricter of the two evaluations starts the chain.
-/// Safety property: the chain only combines
-/// via `Decision::stricter` (`escalation::escalate`), so the engine decision
-/// is never lowered; the one-shot flags the result names are consumed here.
+/// Safety property: the chain only combines via `Decision::stricter`
+/// (`escalation::escalate`), so the engine decision is never lowered; the
+/// one-shot flags the result names are consumed here.
 pub(super) async fn apply_escalations(
     ctx: &ProposeCtx<'_>,
     action: &AiAction,

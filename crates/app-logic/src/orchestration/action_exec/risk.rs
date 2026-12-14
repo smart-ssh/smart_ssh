@@ -129,9 +129,9 @@ pub(super) fn escalation_facts(
 
 /// Issue #1855: the preview of the outgoing transform is a second text the
 /// text-derived steps (secret path, `sftp-server`, red risk, post-ingest,
-/// stored sudo password, inserted-secret mark) look at. The original's finding stays; the preview's
-/// fills in where the original has none, and the boolean steps apply if either
-/// text needs them. The destructuring is exhaustive on purpose: a new fact
+/// stored sudo password, inserted-secret mark) look at. The original's finding
+/// stays; the preview's fills in where the original has none, and the boolean
+/// steps apply if either text needs them. The destructuring is exhaustive on purpose: a new fact
 /// must be classified here as text-derived or session/origin-derived.
 pub(super) fn merge_preview_facts(
     facts: &mut super::super::escalation::EscalationFacts,
