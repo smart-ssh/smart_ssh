@@ -988,6 +988,30 @@ pub(super) async fn skip_auto_exec_after_stop(
     false
 }
 
+/// Evaluates `command` against the filter engine with the server's current
+/// tags. The server row is read before the rules (tags) and again after the
+/// evaluation: a delete that commits in between would otherwise let the
+/// decision rest on rules that were already gone (issue #1952). Either read
+/// reporting the row as unavailable makes the result `unavailable`.
+async fn evaluate_for_server(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    command: &str,
+) -> (EvaluationTrace, bool) {
+    let (tags, before_unavailable) = server_tags_lookup(session, profile_store).await;
+    let ctx = EvalContext {
+        server_id: session.server_id,
+        tags,
+    };
+    let trace = session
+        .safety
+        .filter_engine
+        .evaluate_explained(command, &ctx)
+        .await;
+    let (_, after_unavailable) = server_tags_lookup(session, profile_store).await;
+    (trace, before_unavailable || after_unavailable)
+}
+
 /// `AiAction::SuggestCommand` läuft durch die Filter-Engine;
 /// `AiAction::ProposeNoteUpdate` verlangt **immer** eine Bestätigung,
 /// unabhängig von der Filter-Engine (Spec 0003, Abschnitt 5.2 — explizit
@@ -1003,16 +1027,8 @@ pub(super) async fn evaluate_action(
 ) -> (EvaluationTrace, bool) {
     match action {
         AiAction::SuggestCommand { command } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(command, &ctx)
-                .await;
+            let (trace, tags_unavailable) =
+                evaluate_for_server(session, profile_store, command).await;
             (trace, tags_unavailable)
         }
         AiAction::ProposeNoteUpdate { .. } => (
@@ -1042,29 +1058,13 @@ pub(super) async fn evaluate_action(
              and never reaches evaluate_action"
         ),
         AiAction::ReadRemoteFile { path } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(&sftp_read_pseudo_command(path), &ctx)
-                .await;
+            let (trace, tags_unavailable) =
+                evaluate_for_server(session, profile_store, &sftp_read_pseudo_command(path)).await;
             (trace, tags_unavailable)
         }
         AiAction::WriteRemoteFile { path, .. } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let mut trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(&sftp_write_pseudo_command(path), &ctx)
-                .await;
+            let (mut trace, tags_unavailable) =
+                evaluate_for_server(session, profile_store, &sftp_write_pseudo_command(path)).await;
             if matches!(trace.decision, Decision::AutoExec) {
                 trace.decision = Decision::Confirm {
                     reason: "Dateischreibvorgänge werden immer zur Bestätigung angezeigt \

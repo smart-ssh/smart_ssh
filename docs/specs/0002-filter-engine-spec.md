@@ -326,10 +326,14 @@ es laufen soll, und dessen Tags. Aus dem Kontext ergibt sich, welche Regeln
 gelten (Global immer, Server und Tag nur bei Übereinstimmung).
 
 Die Tags eines Servers liest die App für jede Aktion neu aus dem Profilspeicher.
-Schlägt das fehl (anders als „Server nicht gespeichert“, etwa beim lokalen
-Pseudo-Server), gelten die beim Verbinden gemerkten Tags, und eine Aktion, die
+Schlägt das fehl, gelten die beim Verbinden gemerkten Tags, und eine Aktion, die
 sonst automatisch liefe, verlangt eine Bestätigung
-(`FILTER_SERVER_TAGS_UNAVAILABLE`); ein `Deny` bleibt `Deny`.
+(`FILTER_SERVER_TAGS_UNAVAILABLE`); ein `Deny` bleibt `Deny`. Dasselbe gilt,
+wenn der Server nicht mehr gespeichert ist (er wurde gelöscht, solange die
+Sitzung offen war: seine Server-Regeln sind mit ihm gelöscht). Die Zeile wird
+vor und nach der Auswertung gelesen; fehlt sie bei einer der beiden Lesungen,
+wird bestätigt. Nur der lokale Pseudo-Server hat keine Zeile und behält die
+Verbindungs-Tags ohne Bestätigung.
 
 Die Regeln kommen aus einer austauschbaren Quelle. Tests und die laufende
 App nutzen dieselbe Auswertung, nur mit anderer Quelle; die Logik hängt

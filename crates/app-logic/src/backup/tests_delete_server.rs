@@ -85,7 +85,7 @@ async fn change_set_stores_the_server_scope_canonically() {
 async fn snapshot_validates_after_the_orphan_migration() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("t.db");
-    let keep = "11111111-1111-4111-8111-111111111111";
+    let keep = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     let keep_upper = keep.to_uppercase();
     let rule = |scope: &str| {
         format!("INSERT INTO filter_rules (id,pattern_type,pattern_value,action,scope_type,scope_value,priority,created_at,updated_at) VALUES ('{}','glob','rm *','deny','server','{scope}',1,'2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00')", Uuid::new_v4())
