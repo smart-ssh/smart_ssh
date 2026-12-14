@@ -781,6 +781,100 @@ fn a_listed_name_with_a_version_suffix_is_a_launcher_but_an_editor_that_only_beg
     }
 }
 
+#[test]
+fn every_listed_name_is_refused_with_every_architecture_spelling() {
+    let archs = [
+        "x86_64",
+        "x86",
+        "x64",
+        "x32",
+        "amd64",
+        "aarch64",
+        "arm64",
+        "arm",
+        "armv5",
+        "armv5tel",
+        "armv6",
+        "armv7",
+        "armv7l",
+        "armv8",
+        "armhf",
+        "armel",
+        "armeb",
+        "i386",
+        "i486",
+        "i586",
+        "i686",
+        "riscv32",
+        "riscv64",
+        "ppc",
+        "ppc64",
+        "ppc64le",
+        "powerpc",
+        "powerpc64",
+        "powerpc64le",
+        "s390",
+        "s390x",
+        "mips",
+        "mipsel",
+        "mips64",
+        "mips64el",
+        "loongarch64",
+        "sparc",
+        "sparc64",
+        "ia64",
+    ];
+    let continuations = [
+        "",
+        "a",
+        "e",
+        "hl",
+        "hnl",
+        "be",
+        "gc",
+        "imac",
+        "imafdc",
+        "gcv",
+        "_v2",
+        "-v7a",
+        "eabi",
+        "-v8a",
+        "e1",
+        "xyz",
+        "-linux-gnu",
+        "-linux-musl",
+        "-unknown-linux-gnu",
+    ];
+    for name in LAUNCHER_PROGRAMS.iter().filter(|n| !n.contains(['/', ' '])) {
+        assert!(is_launcher_name(name), "{name}");
+        for arch in archs {
+            for cont in continuations {
+                for form in [
+                    format!("{name}-{arch}{cont}"),
+                    format!("/usr/bin/{name}-{arch}{cont}"),
+                    format!("/usr/bin/{name}-{arch}{cont}-linux-gnu"),
+                    format!("{name}-{arch}{cont}.exe"),
+                ] {
+                    assert!(is_launcher_name(&form), "{form}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn ordinary_words_that_start_with_an_architecture_token_stay_accepted() {
+    for name in [
+        "armadillo-editor",
+        "editor-armor",
+        "bash-armor",
+        "sh-armadillo",
+        "sh-army",
+    ] {
+        assert!(!is_launcher_name(name), "{name}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_symlink_to_a_shell_is_refused_as_a_program() {

@@ -574,10 +574,10 @@ fn launcher_base_name(path: &str) -> String {
 /// `name` without the build variants distributions append to a program
 /// name: `-static` (`bash-static`), `.distrib` (`sh.distrib`) and an
 /// architecture suffix (`perl5.38-x86_64-linux-gnu`), cut at the first
-/// `-<arch>` segment. A segment is an architecture when it is a listed token
-/// alone, followed by a non-letter (`arm64`, `x86_64_v2`) or by ISA/ABI
-/// letters (`armv7hl`, `riscv64gc`, `aarch64be`), so
-/// `code-x86_64-editor` is cut but `armadillo` or `-armor` is not.
+/// `-<arch>` segment. A segment is an architecture when it starts with a
+/// listed token, whatever follows (`arm64`, `armv7hl`, `riscv64gc`), unless
+/// it is an ordinary word on an explicit exception list (`armadillo`,
+/// `armor`).
 fn without_build_suffix(name: &str) -> String {
     const ARCHS: &[&str] = &[
         "x86_64",
@@ -622,31 +622,27 @@ fn without_build_suffix(name: &str) -> String {
         "sparc64",
         "ia64",
     ];
-    // ISA/ABI/endianness letters distributions append to an architecture
-    // (`armv7hl`, `armv8a`, `aarch64be`, `riscv64gc`, `riscv64imac`).
-    const ARCH_LETTERS: &[&str] = &[
-        "hnl", "hfp", "imafdc", "imac", "ima", "hf", "hl", "el", "eb", "be", "le", "sf", "gc",
-        "gcv", "a", "e", "l", "v",
+    // Ordinary words that merely begin with an architecture token. Every
+    // other continuation (`armv7hl`, `arm64e`, `armeabi-v7a`, `riscv64gc`,
+    // `rv64imafdc`, ...) is part of the architecture, as established
+    // spellings are too many to list.
+    const NOT_ARCHITECTURES: &[&str] = &[
+        "armadillo",
+        "armor",
+        "armour",
+        "armory",
+        "armchair",
+        "armstrong",
+        "armed",
+        "arming",
+        "army",
+        "arms",
+        "armlet",
+        "armband",
+        "mipsy",
     ];
-    fn only_arch_letters(mut rest: &str) -> bool {
-        while !rest.is_empty() {
-            let Some(next) = ARCH_LETTERS.iter().find_map(|l| rest.strip_prefix(l)) else {
-                return false;
-            };
-            rest = next;
-        }
-        true
-    }
     let is_arch = |segment: &str| {
-        ARCHS.iter().any(|arch| {
-            segment.strip_prefix(arch).is_some_and(|rest| {
-                let letters = rest
-                    .split(|c: char| !c.is_alphabetic())
-                    .next()
-                    .unwrap_or("");
-                !rest.starts_with(|c: char| c.is_alphabetic()) || only_arch_letters(letters)
-            })
-        })
+        !NOT_ARCHITECTURES.contains(&segment) && ARCHS.iter().any(|arch| segment.starts_with(arch))
     };
     let mut cut = name.len();
     for (i, _) in name.match_indices('-') {
