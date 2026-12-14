@@ -135,9 +135,9 @@ pub trait OutgoingTransform: Send + Sync {
 /// transforms are returned together, in order. The first [`Rejection`] stops
 /// the chain and nothing of the partial result is returned.
 /// `requires_confirmation` is `true` if any transform answers `true`
-/// (fail-closed); each is asked about the text it is given, so a transform
-/// that only marks its predecessor's output is caught when the caller also
-/// asks about the chained `filter_preview`. `filter_preview` chains like `prepare_outgoing` (a
+/// (fail-closed); each is asked about the given text and about the chained
+/// preview of its predecessors, i.e. the text it will actually receive.
+/// `filter_preview` chains like `prepare_outgoing` (a
 /// transform returning `None` leaves the current text as it is) and is `None`
 /// when no transform returned a preview; the chained preview is the one text
 /// the filter evaluates besides the original. The core's checks on the
@@ -184,13 +184,24 @@ impl OutgoingTransform for CompositeOutgoingTransform {
         })
     }
 
-    /// `true` if any transform answers `true`. Each one is asked about the
-    /// text given here (a pure query cannot see its predecessor's output);
-    /// callers ask again with the chained preview.
+    /// `true` if any transform answers `true`. Transform *n* is asked about
+    /// the given text and about the chained preview of transforms *0..n*
+    /// (the text it will receive), so a transform that only marks its
+    /// predecessor's output is caught wherever it sits in the chain.
     fn requires_confirmation(&self, scope: &ServerScope, kind: OutgoingKind, text: &str) -> bool {
-        self.transforms
-            .iter()
-            .any(|t| t.requires_confirmation(scope, kind, text))
+        let mut current: Option<String> = None;
+        for transform in &self.transforms {
+            let input = current.as_deref().unwrap_or(text);
+            if transform.requires_confirmation(scope, kind, text)
+                || transform.requires_confirmation(scope, kind, input)
+            {
+                return true;
+            }
+            if let Some(preview) = transform.filter_preview(scope, kind, input) {
+                current = Some(preview);
+            }
+        }
+        false
     }
 
     /// Chains the previews in registration order: transform *n+1* gets the
@@ -406,6 +417,42 @@ mod tests {
         assert!(q(&composite(&[&no, &yes])));
         assert!(q(&composite(&[&yes, &yes])));
         assert!(!q(&composite(&[&no, &no])));
+    }
+
+    /// Confirms only when its input contains the marker; rewrites it away.
+    struct MarkerAsk;
+
+    #[async_trait]
+    impl OutgoingTransform for MarkerAsk {
+        async fn prepare_outgoing(
+            &self,
+            _: &ServerScope,
+            _: OutgoingKind,
+            text: &str,
+        ) -> Result<Prepared, Rejection> {
+            Ok(Prepared::new(text.replace("MARK", "DONE"), Vec::new()))
+        }
+        fn requires_confirmation(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> bool {
+            text.contains("MARK")
+        }
+        fn filter_preview(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> Option<String> {
+            text.contains("MARK").then(|| text.replace("MARK", "DONE"))
+        }
+    }
+
+    #[test]
+    fn test_composite_asks_each_transform_about_its_own_chained_input() {
+        let a = Step::new("AAA", "BBB", "s1");
+        let b = Step::new("BBB", "MARK", "s2");
+        let c = CompositeOutgoingTransform::new(vec![
+            a as Arc<dyn OutgoingTransform>,
+            b as Arc<dyn OutgoingTransform>,
+            Arc::new(MarkerAsk),
+        ]);
+        // Neither the original nor the final preview ("echo DONE") contains
+        // the marker; only the third transform's own input does.
+        assert!(c.requires_confirmation(&scope(), OutgoingKind::Command, "echo AAA"));
+        assert!(!c.requires_confirmation(&scope(), OutgoingKind::Command, "echo ZZZ"));
     }
 
     #[test]
