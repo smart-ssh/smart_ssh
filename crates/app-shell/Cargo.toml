@@ -116,8 +116,8 @@ rand = { workspace = true }
 russh = { workspace = true }
 russh-sftp = { workspace = true }
 # Spec 0046, Fund 4: `start_paused`/`tokio::time::advance` fürs Testen des
-# Backend-Timeouts auf eine wartende `Confirm`-Aktion, ohne 3600 echte
-# Sekunden abzuwarten. Nur unter `[dev-dependencies]`, landet nie in einem
+# Backend-Timeouts auf eine wartende `Confirm`-Aktion, ohne 3 Tage echte
+# Zeit abzuwarten. Nur unter `[dev-dependencies]`, landet nie in einem
 # Release-Build.
 tokio = { workspace = true, features = ["test-util"] }
 

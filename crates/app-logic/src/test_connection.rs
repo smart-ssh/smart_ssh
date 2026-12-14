@@ -35,7 +35,7 @@ use crate::events::{emit_connect_progress, EventEmitter};
 /// Werte stehen in der Spec. Den ganzen Versuch umschließt zusätzlich
 /// `SSH_CONNECT_LIMITS.overall(hop_count)` als Sicherheitsnetz. Keine der
 /// Grenzen umfasst das Warten auf eine Host-Key-Entscheidung (das bleibt
-/// bei `crate::orchestration::PENDING_ACTION_CONFIRM_TIMEOUT`, Spec 0068
+/// bei `crate::orchestration::SSH_HOST_KEY_CONFIRM_TIMEOUT`, Spec 0068
 /// Teil 5b) — s. `ssh_transport::connect_with_timeout`s Doc-Kommentar zur
 /// Sicherheits-Invariante ("liefert immer einen Fehler, nie `Connected`,
 /// nie `trust()`").
