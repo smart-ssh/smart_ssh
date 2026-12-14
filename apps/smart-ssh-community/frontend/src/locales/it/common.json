@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Non è stato possibile verificarlo (database non leggibile), verrà rimosso se possibile: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Se per questo file della chiave è memorizzata una passphrase, verrà rimossa anch'essa. Il file della chiave resta intatto sul disco: non si trova mai nel database.",
     "serverWillLoseJumpHost": "Perde il riferimento jump host a questo server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Verranno eliminati definitivamente anche cronologia chat, note e tag di questo server.",
+    "deleteAlwaysRemovesHistory": "Verranno eliminati definitivamente anche cronologia chat, note, tag e regole di filtro di questo server.",
     "confirmDeleteServer": "Elimina definitivamente",
     "testResult": {
       "success": "Connessione riuscita",

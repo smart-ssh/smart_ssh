@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Konnte nicht geprüft werden (Datenbank nicht lesbar), wird nach Möglichkeit entfernt: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Falls für diese Schlüsseldatei eine Passphrase hinterlegt ist, wird sie mit entfernt. Die Schlüsseldatei selbst bleibt unangetastet auf der Platte liegen — sie liegt nie in der Datenbank.",
     "serverWillLoseJumpHost": "Verliert die Jump-Host-Referenz auf diesen Server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Zusätzlich werden Chat-Historie, Notizen und Tags dieses Servers unwiderruflich gelöscht.",
+    "deleteAlwaysRemovesHistory": "Zusätzlich werden Chat-Historie, Notizen, Tags und Filterregeln dieses Servers unwiderruflich gelöscht.",
     "confirmDeleteServer": "Endgültig löschen",
     "testResult": {
       "success": "Verbindung erfolgreich",

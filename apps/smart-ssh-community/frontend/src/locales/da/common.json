@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Kunne ikke kontrolleres (databasen kan ikke læses), fjernes om muligt: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Hvis der er gemt en adgangsfrase til denne nøglefil, fjernes den også. Selve nøglefilen forbliver urørt på disken – den ligger aldrig i databasen.",
     "serverWillLoseJumpHost": "Mister jump-vært-referencen til denne server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Dette sletter også denne servers chathistorik, noter og tags permanent.",
+    "deleteAlwaysRemovesHistory": "Dette sletter også denne servers chathistorik, noter, tags og filterregler permanent.",
     "confirmDeleteServer": "Slet permanent",
     "testResult": {
       "success": "Forbindelse oprettet",

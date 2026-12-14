@@ -46,7 +46,6 @@ use ssh_manager_core::filter::{
     DEFAULT_MAX_COMMAND_LENGTH,
 };
 #[cfg(test)]
-#[expect(unused_imports, reason = "reached by sibling tests via `use super::*`")]
 use ssh_manager_core::profiles::{AiAction, PostIngestPolicy, ProfileStore};
 #[cfg(test)]
 use ssh_manager_core::risk::{RiskAssessment, RiskLevel, RuleBasedRiskClassifier};

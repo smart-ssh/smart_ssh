@@ -1521,6 +1521,7 @@ async fn test_persisted_command_result_contains_redacted_not_raw_secret() {
     )
     .await;
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();

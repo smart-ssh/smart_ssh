@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Nu a putut fi verificat (baza de date nu poate fi citită), va fi eliminat dacă este posibil: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Dacă pentru acest fișier de cheie este stocată o frază-parolă, va fi eliminată și ea. Fișierul de cheie în sine rămâne neatins pe disc — nu se află niciodată în baza de date.",
     "serverWillLoseJumpHost": "Pierde referința jump host către acest server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Aceasta șterge definitiv și istoricul conversațiilor, notițele și etichetele acestui server.",
+    "deleteAlwaysRemovesHistory": "Aceasta șterge definitiv și istoricul conversațiilor, notițele, etichetele și regulile de filtrare ale acestui server.",
     "confirmDeleteServer": "Șterge definitiv",
     "testResult": {
       "success": "Conectare reușită",
