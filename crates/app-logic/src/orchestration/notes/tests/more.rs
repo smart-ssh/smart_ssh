@@ -343,3 +343,69 @@ async fn test_issue_564_disconnect_request_plain_session_and_secret_absent() {
     assert!(first.starts_with("prüfe"));
     assert!(!format!("{history:?}").contains(SECRET_0096));
 }
+
+/// Issue #2044: a note-update suggestion approved after two days is applied.
+#[tokio::test(start_paused = true)]
+async fn test_issue_2044_note_update_approved_after_two_days_is_applied() {
+    let session = disconnect_session_with_note_proposal();
+    let emitter = TestEmitter::default();
+    let profile_store =
+        InMemoryProfileStore::new().with_server(ServerBuilder::new().id(session.server_id).build());
+    let confirmations = ConfirmationRegistry::new();
+
+    let flow = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = async {
+        let action_id = await_registered_suggestion(&emitter, &confirmations).await;
+        tokio::time::advance(std::time::Duration::from_secs(2 * 24 * 3600)).await;
+        confirmations
+            .resolve(&action_id, ActionUserDecision::Approve)
+            .expect("the suggestion is still open after two days");
+    };
+    tokio::join!(flow, responder);
+
+    assert_eq!(profile_store.note_revisions.lock().unwrap().len(), 1);
+    assert!(emitter
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(name, _)| name != "note-update-expired"));
+}
+
+/// Issue #2044: left for three days, the suggestion expires.
+#[tokio::test(start_paused = true)]
+async fn test_issue_2044_note_update_left_for_three_days_expires() {
+    let session = disconnect_session_with_note_proposal();
+    let emitter = TestEmitter::default();
+    let profile_store = InMemoryProfileStore::default();
+    let confirmations = ConfirmationRegistry::new();
+
+    let flow = suggest_note_update_on_disconnect(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let advancer = async {
+        let action_id = await_registered_suggestion(&emitter, &confirmations).await;
+        tokio::time::advance(std::time::Duration::from_secs(3 * 24 * 3600 - 1)).await;
+        tokio::task::yield_now().await;
+        assert!(
+            confirmations.contains(&action_id),
+            "open just before 3 days"
+        );
+        tokio::time::advance(std::time::Duration::from_secs(2)).await;
+        action_id
+    };
+    let (_, action_id) = tokio::join!(flow, advancer);
+
+    assert!(profile_store.note_revisions.lock().unwrap().is_empty());
+    assert_expired_event_emitted(&emitter, action_id);
+}

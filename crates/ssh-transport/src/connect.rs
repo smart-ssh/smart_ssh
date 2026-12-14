@@ -835,7 +835,7 @@ mod connect_with_timeout_tests {
     /// umschlossene Future liefert schnell ein Ergebnis (dort:
     /// `PendingHostKeyConfirmation`), danach vergeht — AUSSERHALB dieses
     /// Aufrufs, während der eigentlichen Host-Key-Wartezeit
-    /// (`PENDING_ACTION_CONFIRM_TIMEOUT`, Spec 0068 Teil 5b) — mehr Zeit
+    /// (`SSH_HOST_KEY_CONFIRM_TIMEOUT`, Spec 0068 Teil 5b) — mehr Zeit
     /// als `SSH_CONNECT_TIMEOUT`. Der `.await` oben ist zu diesem
     /// Zeitpunkt bereits vollständig abgeschlossen; es gibt keinen
     /// zweiten Poll-Punkt, an dem der 10-Sekunden-Timeout erneut greifen

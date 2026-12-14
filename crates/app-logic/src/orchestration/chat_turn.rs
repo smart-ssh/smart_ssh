@@ -133,16 +133,22 @@ pub(crate) const SIDE_CALL_MAX_TOKENS: u32 = 4096;
 /// Aktion ablehnen" (Spec 0017, Abschnitt 5) hängt am Frontend-State, den
 /// ein Reload (Dev-Hot-Reload, Frontend-Neustart) verliert; ohne dieses
 /// Timeout würde der `oneshot`-Kanal aus `ConfirmationRegistry` dann nie
-/// aufgelöst und dieser Task ewig auf `rx.await` warten. Bewusst großzügig
-/// (nicht wie das kurze MCP-Timeout aus Spec 0028, das einen *externen
-/// Tool-Aufrufer* betrifft, der typischerweise Sekunden, nicht Stunden
-/// wartet) — ein Mensch soll einen riskanten Vorschlag in Ruhe prüfen
-/// können, dieses Timeout ist ein Sicherheitsnetz gegen "nie", nicht eine
-/// UX-Grenze gegen "lange". Läuft es ab, gilt die Aktion als **abgelehnt**
-/// (fail-safe, s. `handle_action_proposed`/`handle_note_update_suggested`),
-/// nie als genehmigt.
+/// aufgelöst und dieser Task ewig auf `rx.await` warten. Drei Tage (Issue
+/// #2044, ADR 0038): ein Vorschlag vom Morgen soll abends noch bestätigt
+/// werden können; nur der Fall „nie beantwortet" braucht eine Grenze, keine
+/// technische Grenze bindet diese Wartezeit (anders als das kurze
+/// MCP-Timeout aus Spec 0028, das einen *externen Tool-Aufrufer* betrifft).
+/// Läuft es ab, gilt die Aktion als **abgelehnt** (fail-safe, s.
+/// `handle_action_proposed`/`handle_note_update_suggested`), nie als
+/// genehmigt. Die Host-Key-Bestätigung hat eine eigene, kürzere Grenze
+/// (`SSH_HOST_KEY_CONFIRM_TIMEOUT`).
 pub const PENDING_ACTION_CONFIRM_TIMEOUT: std::time::Duration =
-    std::time::Duration::from_secs(3600);
+    std::time::Duration::from_secs(3 * 24 * 3600);
+
+/// Host-key confirmation while connecting (Spec 0068, Teil 5b): stays at one
+/// hour. A connection attempt waiting for it holds a half-open session, so
+/// unlike an action proposal it should not linger for days.
+pub const SSH_HOST_KEY_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// Spec 0034, Abschnitt 4: "Jede Nachricht ... wird fortlaufend
 /// geschrieben, sobald sie entsteht — kein Sammeln bis zum
@@ -703,6 +709,7 @@ async fn run_one_round(
         session_id,
         emitter,
     };
+    let mut long_user_wait = false;
     loop {
         // Spec 0066, §1: Stopp gewinnt (`biased`) gegen jedes weitere
         // Stream-Event — nach einem Stopp wird kein Event mehr verarbeitet,
@@ -793,9 +800,11 @@ async fn run_one_round(
                 round_had_content = true;
                 question_asked = true;
                 flush_text_buffer(session, &mut text_buffer).await;
-                if let Some(text) =
-                    super::notes::handle_question_asked(session, session_id, action, emitter).await
-                {
+                let wait_started = tokio::time::Instant::now();
+                let question_text =
+                    super::notes::handle_question_asked(session, session_id, action, emitter).await;
+                long_user_wait |= trace.exclude_user_wait(wait_started);
+                if let Some(text) = question_text {
                     // Invalid call: shown and stored as ordinary text.
                     emit_chat_text_delta(emitter, session_id, text.clone());
                     text_buffer.push_str(&text);
@@ -844,7 +853,8 @@ async fn run_one_round(
                     .await;
                     continue;
                 };
-                if handle_action_proposed(
+                let wait_started = tokio::time::Instant::now();
+                let executed = handle_action_proposed(
                     session,
                     session_id,
                     action,
@@ -855,8 +865,9 @@ async fn run_one_round(
                     ActionOrigin::Internal,
                     &response_had_rejection,
                 )
-                .await
-                {
+                .await;
+                long_user_wait |= trace.exclude_user_wait(wait_started);
+                if executed {
                     executed_action = true;
                 }
             }
@@ -988,6 +999,21 @@ async fn run_one_round(
                 crate::events::emit_chat_ai_request_started(emitter, session_id, &session.ai.label);
                 trace = RequestTrace::new();
             }
+            // Issue #2044: the provider closed the stream while the user
+            // decided. What was proposed is already handled; the round ends
+            // like a normal end (a follow-up round starts if an action ran).
+            AiEvent::Error(err)
+                if long_user_wait && !matches!(err, AiError::TotalDeadline { .. }) =>
+            {
+                tracing::warn!(
+                    session_id = %session_id,
+                    code = err.code(),
+                    "AI stream ended with an error after a long wait for the user",
+                );
+                trace.log_finished(session, "error_after_user_wait");
+                flush_text_buffer(session, &mut text_buffer).await;
+                break;
+            }
             AiEvent::Error(err) => {
                 trace.log_finished(
                     session,
@@ -1090,6 +1116,11 @@ pub(crate) fn ai_error_details(
 /// keeps arriving.
 pub(crate) const TOTAL_REQUEST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(600);
 
+/// A wait for a user decision at least this long: a provider may drop the
+/// stream during it (waits can last days, `PENDING_ACTION_CONFIRM_TIMEOUT`),
+/// so a stream error after it is not shown as an error card (Issue #2044).
+const LONG_USER_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Issue #694: timing and log lines of one AI request. Logs carry the request
 /// id, durations and the outcome only, never prompt or answer text.
 struct RequestTrace {
@@ -1106,6 +1137,18 @@ impl RequestTrace {
             deadline: started + TOTAL_REQUEST_DEADLINE,
             first_content_logged: false,
         }
+    }
+
+    /// The time a user decision took does not count toward the deadline: it
+    /// limits how long the AI request itself runs, not how long a person
+    /// takes to answer (those waits have their own bound,
+    /// `PENDING_ACTION_CONFIRM_TIMEOUT`).
+    /// Returns whether the wait was long enough that the provider may have
+    /// closed the stream meanwhile (`LONG_USER_WAIT`).
+    fn exclude_user_wait(&mut self, wait_started: tokio::time::Instant) -> bool {
+        let waited = wait_started.elapsed();
+        self.deadline += waited;
+        waited >= LONG_USER_WAIT
     }
 
     fn log_first_content(&mut self, session: &Session) {

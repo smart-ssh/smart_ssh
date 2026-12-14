@@ -165,3 +165,125 @@ async fn test_stop_during_wait_logs_stopped_by_user() {
     assert!(log.contains("\"outcome\":\"stopped_by_user\""), "{log}");
     assert!(log.contains("\"duration_ms\":7000"), "{log}");
 }
+
+/// Issue #2044: the time a person takes to decide on a proposed action does
+/// not count toward the total deadline; the rest of the round still runs.
+#[tokio::test(start_paused = true)]
+async fn test_user_wait_does_not_count_toward_the_total_deadline() {
+    let provider = MockAiProvider::with_rounds(vec![
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: "rm -rf /data".to_string(),
+            }),
+            AiEvent::TextDelta("after the decision".to_string()),
+            AiEvent::Done,
+        ],
+        vec![AiEvent::Done],
+    ]);
+    let session = session_with_ai_provider(
+        provider,
+        MockSshTransport::default().with_response("rm -rf /data", output("")),
+    );
+    session.ai.context.lock().await.history.push(ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text("hello".to_string()),
+    });
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let profile_store = InMemoryProfileStore::default();
+    let turn = run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = async {
+        let id = loop {
+            if let Some(id) =
+                *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.pending_action)
+            {
+                break id;
+            }
+            tokio::task::yield_now().await;
+        };
+        tokio::time::advance(TOTAL_REQUEST_DEADLINE + Duration::from_secs(100)).await;
+        confirmations
+            .resolve(&id, ActionUserDecision::Approve)
+            .expect("still pending");
+    };
+    tokio::join!(turn, responder);
+
+    let events = names(&emitter);
+    assert!(
+        events.iter().all(|(n, _)| n != "chat-error"),
+        "no error after a long user wait: {events:?}"
+    );
+    assert!(events
+        .iter()
+        .any(|(n, p)| n == "chat-text-delta" && p.to_string().contains("after the decision")));
+}
+
+/// Issue #2044: a provider that closes the stream with an error while the
+/// user decided does not leave an error card; the approved action still runs
+/// and its follow-up round starts (as it does after a short wait too). Without a long wait the error is shown.
+#[tokio::test(start_paused = true)]
+async fn test_stream_error_after_a_long_user_wait_is_not_an_error_card() {
+    for (wait, expect_error) in [
+        (Duration::from_secs(2 * 24 * 3600), false),
+        (Duration::ZERO, true),
+    ] {
+        let provider = MockAiProvider::with_rounds(vec![
+            vec![
+                AiEvent::ActionProposed(AiAction::SuggestCommand {
+                    command: "rm -rf /data".to_string(),
+                }),
+                AiEvent::Error(AiError::NetworkError("stream closed".to_string())),
+            ],
+            vec![AiEvent::Done],
+        ]);
+        let session = session_with_ai_provider(
+            provider,
+            MockSshTransport::default().with_response("rm -rf /data", output("")),
+        );
+        session.ai.context.lock().await.history.push(ChatMessage {
+            role: Role::User,
+            content: MessageContent::Text("hello".to_string()),
+        });
+        let emitter = TestEmitter::default();
+        let confirmations = ConfirmationRegistry::new();
+        let profile_store = InMemoryProfileStore::default();
+        let turn = run_chat_turn(
+            &session,
+            Uuid::new_v4(),
+            &emitter,
+            &profile_store,
+            &confirmations,
+        );
+        let responder = async {
+            let id = loop {
+                if let Some(id) =
+                    *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.pending_action)
+                {
+                    break id;
+                }
+                tokio::task::yield_now().await;
+            };
+            tokio::time::advance(wait).await;
+            confirmations
+                .resolve(&id, ActionUserDecision::Approve)
+                .expect("still pending");
+        };
+        tokio::join!(turn, responder);
+
+        let events = names(&emitter);
+        let has_error = events.iter().any(|(n, _)| n == "chat-error");
+        assert_eq!(has_error, expect_error, "wait {wait:?}: {events:?}");
+        assert!(
+            events
+                .iter()
+                .any(|(n, _)| n == "chat-auto-continuation-started"),
+            "the approved action's follow-up round starts: wait {wait:?}"
+        );
+    }
+}
