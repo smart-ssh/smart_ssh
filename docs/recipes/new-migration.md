@@ -14,7 +14,7 @@ must upgrade without losing any row; migrations are append-only.
       `servers` column, both SELECTs, the INSERT, the full UPDATE and
       `row_to_server`
       (`grep -nE 'FROM servers|INSERT INTO servers|UPDATE servers|fn row_to_server' crates/persistence-sqlite/src/store.rs`).
-- [ ] `crates/persistence-sqlite/src/chat_session_store.rs` – the assertion on
+- [ ] `crates/persistence-sqlite/src/chat_session_store/tests.rs` – the assertion on
       the list of applied migration versions
       (`(1..=N).collect::<Vec<i64>>()`) goes up by one.
 - [ ] Struct literals of any changed domain type across crates
@@ -45,7 +45,7 @@ must upgrade without losing any row; migrations are append-only.
 
 - `crates/persistence-sqlite/src/tests_release_chain.rs` fails when a
   migration drops or changes data of a released database.
-- The version-list assertion in `crates/persistence-sqlite/src/chat_session_store.rs` fails when the number
+- The version-list assertion in `crates/persistence-sqlite/src/chat_session_store/tests.rs` fails when the number
   of migrations changes without the test being updated.
 - `cargo check --workspace --all-targets` reports every struct literal missing
   a new field without a default.

@@ -16,57 +16,50 @@ use std::path::Path;
 use credentials_keyring::KeychainUnavailableReason;
 use persistence_sqlite::ConnectFailureKind;
 
+pub use crate::startup_texts::Language;
+use crate::startup_texts::{language_for_locale, plain, render};
+
 pub struct DialogText {
     pub title: String,
     pub message: String,
 }
 
-/// Sprache der Startdialoge (Spec 0071, A11a). Bewusst nur zwei Werte: Der
-/// Startdialog läuft **vor** der Tauri-Runtime und damit vor der
-/// Frontend-`i18n`; er kann deren Übersetzungskatalog nicht benutzen und
-/// trägt seine Texte selbst.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Language {
-    De,
-    En,
+/// Spec 0071, A11a/A11c: Sprachwahl des Startdialogs als **reine** Funktion
+/// über die bereits ausgelesenen Eingaben — unit-testbar ohne
+/// Umgebungsmanipulation, dieselbe Parameter-Injection wie bei
+/// [`keychain_unavailable_text`]. Nur der Aufrufer in `app_shell` liest die
+/// Variablen und die Anzeigesprache des Betriebssystems tatsächlich aus
+/// (s. [`preferred_locale_value`]).
+///
+/// `env_locale` ist der Wert aus `LC_ALL`/`LC_MESSAGES`/`LANG`, `os_locale`
+/// die Anzeigesprache des Betriebssystems (Windows, macOS). Zuerst zählt die
+/// Umgebung; ist sie nicht gesetzt oder keine Sprachangabe (`C`, `POSIX`,
+/// leer), zählt die Betriebssystem-Locale — so sieht ein französisches
+/// Windows beim GUI-Start schon im ersten Dialog Französisch. Gibt es auch
+/// diese nicht, gilt **Deutsch** als Vorgabe, damit ein System ohne jede
+/// Locale-Angabe nicht stillschweigend die Sprache wechselt.
+///
+/// Die gewählte Locale wird wie in der Oberfläche abgebildet
+/// (`languageForLocale` im Frontend, s.
+/// [`crate::startup_texts::language_for_locale`]): `de_DE.UTF-8` → Deutsch,
+/// `pt_PT` → Portugiesisch (Brasilien), `zh_CN` → Chinesisch (vereinfacht);
+/// jede Sprache ohne eigene Fassung (auch `zh_TW`) → **Englisch**.
+pub fn startup_language(env_locale: Option<&str>, os_locale: Option<&str>) -> Language {
+    match [env_locale, os_locale]
+        .into_iter()
+        .flatten()
+        .find(|raw| is_language_tag(raw))
+    {
+        Some(raw) => language_for_locale(raw).unwrap_or(Language::En),
+        None => Language::De,
+    }
 }
 
-/// Spec 0071, A11a/A11c: Sprachwahl des Startdialogs als **reine** Funktion
-/// über den bereits ausgewählten Umgebungswert — unit-testbar ohne
-/// Umgebungsmanipulation, dieselbe Parameter-Injection wie bei
-/// [`keychain_unavailable_text`]. Nur der Aufrufer in `app_shell::run` liest die
-/// Variablen tatsächlich aus (s. [`preferred_locale_value`]).
-///
-/// Ausgewertet wird nur das Sprach-Präfix vor `_`, `.` oder `@`
-/// (`de_DE.UTF-8` → `de`). Beginnt es mit `de` → Deutsch, sonst Englisch.
-/// Ist nichts gesetzt oder der Wert unbrauchbar (`C`, `POSIX`, leer), gilt
-/// **Deutsch** als Vorgabe — dasselbe Verhalten wie vor Spec 0071, damit ein
-/// System ohne Locale-Einstellung nicht stillschweigend die Sprache wechselt.
-///
-pub fn startup_language(raw: Option<&str>) -> Language {
-    let Some(raw) = raw else {
-        return Language::De;
-    };
-    let prefix = raw
-        .split(['_', '.', '@'])
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-
-    // `C`/`POSIX` sind keine Sprachangaben, sondern die "keine Locale"-
-    // Angabe von POSIX. Ohne diese Sonderbehandlung landeten sie in der
-    // `else`-Hälfte unten und ergäben Englisch — die Spec verlangt hier
-    // ausdrücklich die Vorgabe (A11a, T11a).
-    if prefix.is_empty() || prefix == "c" || prefix == "posix" {
-        return Language::De;
-    }
-
-    if prefix.starts_with("de") {
-        Language::De
-    } else {
-        Language::En
-    }
+/// `C`/`POSIX` und leere Werte sind keine Sprachangaben, sondern die
+/// „keine Locale"-Angabe von POSIX; sie würden sonst zu Englisch führen.
+fn is_language_tag(raw: &str) -> bool {
+    let prefix = raw.split(['_', '.', '@']).next().unwrap_or_default().trim();
+    !(prefix.is_empty() || prefix.eq_ignore_ascii_case("c") || prefix.eq_ignore_ascii_case("posix"))
 }
 
 /// Spec 0071, A11a: die erste gesetzte, nicht leere Variable aus `LC_ALL`,
@@ -89,11 +82,8 @@ pub fn preferred_locale_value<'a>(
 /// Spec 0071, A11b: Die Sprachwahl gilt für **alle** Startdialog-Texte, also
 /// auch für die Titelzeile — ein englischsprachiges System darf nicht einen
 /// deutschen Titel über einer englischen Meldung zeigen.
-pub(crate) fn cannot_start_title(language: Language) -> &'static str {
-    match language {
-        Language::De => "Smart SSH kann nicht starten",
-        Language::En => "Smart SSH cannot start",
-    }
+pub(crate) fn cannot_start_title(language: Language) -> String {
+    plain(language, "title.cannot_start")
 }
 
 /// spec-reviewer-Fund: ein Datenpfad enthält den Nutzer-Account-Namen (aus
@@ -143,9 +133,11 @@ pub(crate) fn sanitize_text_for_display(text: &str) -> String {
 /// wenigstens einen Weg zur echten Fehlerursache, ohne im Dialogtext selbst
 /// zu spekulieren.
 ///
-/// Spec 0071, A11b: zusätzlich sprachabhängig. Die englischen Fassungen sind
-/// **Übersetzungen**, keine Neufassungen — jede nennt dieselbe Ursache,
-/// denselben nächsten Schritt und denselben Datenpfad wie die deutsche.
+/// Spec 0071, A11b: zusätzlich sprachabhängig. Die Fassungen in den anderen
+/// Sprachen sind **Übersetzungen** der deutschen, keine Neufassungen — jede
+/// nennt dieselbe Ursache, denselben nächsten Schritt und denselben Datenpfad.
+/// Die Texte stehen je Sprache in `startup_texts/<code>.json`
+/// (Schlüssel `db.*`).
 pub fn db_connect_failure_text(
     kind: &ConnectFailureKind,
     db_path: &Path,
@@ -154,333 +146,69 @@ pub fn db_connect_failure_text(
 ) -> DialogText {
     let db_path = sanitize_path_for_display(db_path);
     let log_dir = sanitize_path_for_display(log_dir);
-    let message = match (language, kind) {
-        (
-            Language::En,
-            ConnectFailureKind::SchemaTooNew {
-                applied_version,
-                max_known_version,
-            },
-        ) => format!(
-            "The database was created by a newer version of Smart SSH (database version \
-             {applied_version}, this build knows versions up to {max_known_version}).\n\n\
-             Please install the latest version of Smart SSH.\n\n\
-             Data path: {db_path}"
-        ),
-        (Language::En, ConnectFailureKind::PermissionDenied) => format!(
-            "Smart SSH's data directory cannot be read from or written to (access \
-             denied).\n\n\
-             Please check the access permissions for this directory.\n\n\
-             Data path: {db_path}"
-        ),
-        (Language::En, ConnectFailureKind::Other) => format!(
-            "Smart SSH's database could not be opened — it may be damaged, or locked by \
-             another running program (for example a second instance of Smart SSH).\n\n\
-             Next step: check whether another instance of Smart SSH is running and quit it; \
-             details on the exact cause are in the log under {log_dir}. If that does not \
-             help, an existing Backup of the database can be restored, or Smart SSH Support \
-             can be contacted.\n\n\
-             Data path: {db_path}"
-        ),
-        // Spec 0101, D2: **kein** „Backup einspielen" als erste Wahl — ein
-        // Backup wäre mit demselben Schlüssel genauso unlesbar.
-        (Language::En, ConnectFailureKind::KeyMismatch) => format!(
-            "Smart SSH's database cannot be read with the available key. The file is \
-             either damaged or belongs to a different key.\n\n\
-             Next step: if this installation's key is gone, the database cannot be \
-             recovered — not even from a backup, because a backup needs the same key. \
-             Details on the exact cause are in the log under {log_dir}.\n\n\
-             Data path: {db_path}"
-        ),
-        // Spec 0101, A6: Die Umwandlung ist gescheitert; das Original ist
-        // unverändert. Der Text sagt das ausdrücklich — sonst muss ein
-        // Nutzer von einem Datenverlust ausgehen, den es nicht gibt.
-        (Language::En, ConnectFailureKind::ConversionFailed) => format!(
-            "Smart SSH could not encrypt its existing database. Your data has not been \
-             changed — the original database is intact.\n\n\
-             Next step: make sure there is enough free disk space and that the data \
-             directory is writable, then start Smart SSH again. Details on the exact \
-             cause are in the log under {log_dir}.\n\n\
-             Data path: {db_path}"
-        ),
-        // Spec 0101, A6 (letzter Satz) / T20.
-        (Language::En, ConnectFailureKind::SymlinkedDatabase) => format!(
-            "Smart SSH's database file is a symbolic link. It is not encrypted \
-             automatically, because that would replace the link and leave the target \
-             file unencrypted.\n\n\
-             Next step: replace the link with the actual database file, then start \
-             Smart SSH again. Nothing has been changed.\n\n\
-             Data path: {db_path}"
-        ),
-        // Spec 0101, A5: nichts wurde verändert — und deshalb ausdrücklich
-        // **kein** „Backup einspielen".
-        (Language::En, ConnectFailureKind::StartOverFailed) => format!(
-            "Smart SSH could not start over: the existing files could not be renamed. \
-             Nothing has been changed — the existing database is still in place, \
-             untouched.\n\n\
-             Next step: check whether the data directory is writable and whether a file \
-             with the proposed name already exists there; move it out of the way, then \
-             start Smart SSH again. Details on the exact cause are in the log under \
-             {log_dir}.\n\n\
-             Data path: {db_path}"
-        ),
-        // Spec 0101, A10/A11: die Datenbank ist offen — also ausdrücklich
-        // **kein** „Backup einspielen".
-        (Language::En, ConnectFailureKind::SecretMigrationFailed) => format!(
-            "Smart SSH could not finish moving your saved secrets into the encrypted \
-             database. The database itself opened fine — this is not a damaged file.\n\n\
-             Next step: check whether the data directory is writable and has free space, \
-             then start Smart SSH again; the move continues where it stopped. If the same \
-             error comes back, the database content may be damaged after all — the log \
-             under {log_dir} names the exact cause.\n\n\
-             Data path: {db_path}"
-        ),
-        // Issue #113: die Datenbank ist offen und die Umstellung rollt
-        // vollständig zurück — also kein „Backup einspielen".
-        (Language::En, ConnectFailureKind::FieldContentDecryptionFailed) => format!(
-            "Smart SSH could not finish converting your stored chat history \
-             and input history to the new storage format. The database itself opened \
-             fine — this is not a damaged file, and nothing has been changed.\n\n\
-             Next step: check whether the data directory is writable and has free space, \
-             then start Smart SSH again; the conversion starts over. If the same error \
-             comes back, the log under {log_dir} names the exact cause.\n\n\
-             Data path: {db_path}"
-        ),
-        // Spec 0101, A13: Der Schlüssel liegt noch, wo er lag — also
-        // ausdrücklich **kein** „Backup einspielen" und kein Hinweis auf
-        // Datenverlust.
-        (Language::En, ConnectFailureKind::MasterPasswordSetupFailed) => format!(
-            "Smart SSH could not set up the master password: the key file next to the \
-             database could not be written or did not read back correctly. Nothing has \
-             been changed — your key is still where it was, and the next start finds the \
-             same state.\n\n\
-             Next step: check whether the data directory is writable and has free space, \
-             then start Smart SSH again. The log under {log_dir} names the exact \
-             cause.\n\n\
-             Data path: {db_path}"
-        ),
-        // Spec 0101, A5/A13 (Klarstellung 9): **nicht** „nichts verändert" —
-        // auf diesem Weg sind die alten Dateien schon zur Seite gelegt.
-        (Language::En, ConnectFailureKind::MasterPasswordSetupFailedAfterRename) => format!(
-            "Smart SSH moved your previous files aside as you asked, but then could not \
-             write the key file for the new master password. Your data is not lost: the \
-             previous database and the previous key file are still in the data directory \
-             under their new names, ending in .unreadable-<timestamp>.\n\n\
-             Next step: check whether the data directory is writable and has free space, \
-             then start Smart SSH again — it will offer to start over once more. Keep the \
-             renamed files until you are done. The log under {log_dir} names the exact \
-             cause.\n\n\
-             Data path: {db_path}"
-        ),
-        // Spec 0101 Etappe 3: Der Host-Key-Speicher hat seinen eigenen Text
-        // (`host_key_store_failure_text`) — dieser Zweig wird nur erreicht,
-        // wenn der Fall über die Startfehler-Rückgabe kommt (§2 Frage 3).
-        //
-        // **Mit dem Pfad des Host-Key-Speichers, nicht dem der Datenbank**
-        // (spec-reviewer Lauf 4, Fund 9): Der Text rät dazu, die Datei zu
-        // löschen, wenn sie beschädigt ist — er darf dabei nicht die
-        // Datenbank nennen.
-        //
-        // **Beide Sprachen über diesen Zweig:** Vorher nahm der deutsche Weg
-        // nur `.message` aus einer zweiten Aufrufstelle. Eine Stelle, ein
-        // Text.
-        // Issue #19: Ein anderer Prozess hält die Sperre auf das
-        // Datenverzeichnis. Die Datenbank ist unberührt — also kein
-        // „Backup einspielen", sondern die andere Instanz benutzen.
-        (Language::En, ConnectFailureKind::AlreadyRunning) => format!(
-            "Smart SSH is already running with this data directory.\n\n\
-             Next step: switch to the Smart SSH window that is already open, or quit that \
-             instance and start Smart SSH again. Nothing has been changed.\n\n\
-             Data path: {db_path}"
-        ),
-        (_, ConnectFailureKind::HostKeyStoreFailed) => {
-            return host_key_store_failure_text(&host_key_store_path(&db_path), language)
+    let mut versions = (String::new(), String::new());
+    // Keine Rücksprache mit dem Nutzer über „Backup einspielen" in den Fällen,
+    // in denen die Datenbank offen oder unverändert ist (Spec 0101, D2, A5,
+    // A6, A10/A11, A13, Issue #113, Issue #19): das steht in den Texten selbst.
+    let key = match kind {
+        ConnectFailureKind::SchemaTooNew {
+            applied_version,
+            max_known_version,
+        } => {
+            versions = (applied_version.to_string(), max_known_version.to_string());
+            "db.schema_too_new"
         }
-        (Language::De, kind) => db_connect_failure_message_de(kind, &db_path, &log_dir),
+        ConnectFailureKind::PermissionDenied => "db.permission_denied",
+        ConnectFailureKind::Other => "db.other",
+        ConnectFailureKind::KeyMismatch => "db.key_mismatch",
+        ConnectFailureKind::ConversionFailed => "db.conversion_failed",
+        ConnectFailureKind::SymlinkedDatabase => "db.symlinked_database",
+        ConnectFailureKind::StartOverFailed => "db.start_over_failed",
+        ConnectFailureKind::SecretMigrationFailed => "db.secret_migration_failed",
+        ConnectFailureKind::FieldContentDecryptionFailed => "db.field_content_decryption_failed",
+        ConnectFailureKind::MasterPasswordSetupFailed => "db.master_password_setup_failed",
+        ConnectFailureKind::MasterPasswordSetupFailedAfterRename => {
+            "db.master_password_setup_failed_after_rename"
+        }
+        ConnectFailureKind::AlreadyRunning => "db.already_running",
+        // Die alte Host-Key-Datei und die Host-Key-Datenbank haben eigene
+        // Texte; **mit dem Pfad der Host-Key-Datei, nicht dem der Datenbank**
+        // (spec-reviewer Lauf 4, Fund 9): der Text rät, eine beschädigte Datei
+        // zu löschen — er darf dabei nicht die Datenbank nennen.
+        ConnectFailureKind::LegacyHostKeyFileUnreadable => {
+            return legacy_host_key_file_failure_text(&legacy_host_keys_path(&db_path), language)
+        }
+        ConnectFailureKind::HostKeyDatabaseFailed => {
+            return host_key_database_failure_text(Path::new(&db_path), language)
+        }
     };
+    let message = render(
+        language,
+        key,
+        &[
+            ("db_path", &db_path),
+            ("log_dir", &log_dir),
+            ("applied_version", &versions.0),
+            ("max_known_version", &versions.1),
+        ],
+    );
     DialogText {
-        title: cannot_start_title(language).to_string(),
+        title: cannot_start_title(language),
         message,
     }
 }
 
-fn db_connect_failure_message_de(
-    kind: &ConnectFailureKind,
-    db_path: &str,
-    log_dir: &str,
-) -> String {
-    match kind {
-        // Spec 0059, Fall 1 (DB-Downgrade): Versionsnummern wörtlich wie
-        // in der Aufgabenstellung gefordert ("angelegt mit X, dieses
-        // Programm kennt bis Y").
-        ConnectFailureKind::SchemaTooNew {
-            applied_version,
-            max_known_version,
-        } => format!(
-            "Die Datenbank wurde von einer neueren Version von Smart SSH angelegt \
-             (Datenbank-Version {applied_version}, dieses Programm kennt Versionen bis \
-             {max_known_version}).\n\n\
-             Bitte installiere die neueste Version von Smart SSH.\n\n\
-             Datenpfad: {db_path}"
-        ),
-        // Spec 0059, Fall 4 (Datenverzeichnis nicht schreibbar).
-        ConnectFailureKind::PermissionDenied => format!(
-            "Das Datenverzeichnis von Smart SSH ist nicht beschreibbar oder lesbar \
-             (Zugriff verweigert).\n\n\
-             Bitte die Zugriffsrechte für dieses Verzeichnis prüfen.\n\n\
-             Datenpfad: {db_path}"
-        ),
-        // Spec 0059, Fall 2 (DB korrupt/nicht lesbar) — zugleich der
-        // generische Auffangfall für jeden anderen, nicht eigens benannten
-        // Verbindungs-/Migrationsfehler (s. `ConnectFailureKind::Other`-
-        // Doc-Kommentar in `persistence-sqlite`). spec-reviewer-Fund:
-        // bewusst zurückhaltender formuliert ("konnte nicht geöffnet
-        // werden — möglicherweise beschädigt oder von einem anderen
-        // Programm gesperrt") statt pauschal "beschädigt" zu behaupten,
-        // plus Verweis auf die Logdatei statt einer pauschalen
-        // Backup-Empfehlung als erstem Schritt.
-        ConnectFailureKind::Other => format!(
-            "Die Datenbank von Smart SSH konnte nicht geöffnet werden — möglicherweise \
-             beschädigt, oder von einem anderen laufenden Programm (z. B. einer zweiten \
-             Instanz von Smart SSH) gesperrt.\n\n\
-             Nächster Schritt: prüfe, ob eine andere Instanz von Smart SSH läuft und \
-             beende sie; Details zur genauen Ursache stehen im Log unter {log_dir}. \
-             Hilft das nicht weiter, kann ein vorhandenes Backup der Datenbank eingespielt \
-             oder der Smart-SSH-Support kontaktiert werden.\n\n\
-             Datenpfad: {db_path}"
-        ),
-        // Spec 0101, D2: ausdrücklich **kein** „Backup einspielen" als
-        // erste Wahl. Ein Backup der verschlüsselten Datei wäre mit
-        // demselben Schlüssel genauso unlesbar — der Rat aus `Other` wäre
-        // hier eine Irreführung.
-        ConnectFailureKind::KeyMismatch => format!(
-            "Die Datenbank von Smart SSH lässt sich mit dem vorhandenen Schlüssel nicht \
-             lesen. Entweder ist die Datei beschädigt, oder sie gehört zu einem anderen \
-             Schlüssel.\n\n\
-             Nächster Schritt: Ist der Schlüssel dieser Installation verloren, lässt sich \
-             die Datenbank nicht wiederherstellen — auch nicht aus einem Backup, denn ein \
-             Backup braucht denselben Schlüssel. Details zur genauen Ursache stehen im Log \
-             unter {log_dir}.\n\n\
-             Datenpfad: {db_path}"
-        ),
-        // Spec 0101, A6: Das Original ist unverändert. Das steht
-        // ausdrücklich im Text — ohne diesen Satz muss ein Nutzer von einem
-        // Datenverlust ausgehen, den es nicht gibt.
-        ConnectFailureKind::ConversionFailed => format!(
-            "Smart SSH konnte die vorhandene Datenbank nicht verschlüsseln. Deine Daten \
-             sind unverändert — die ursprüngliche Datenbank ist unberührt.\n\n\
-             Nächster Schritt: Prüfe, ob genug freier Platz auf dem Datenträger ist und ob \
-             das Datenverzeichnis beschreibbar ist, und starte Smart SSH erneut. Details \
-             zur genauen Ursache stehen im Log unter {log_dir}.\n\n\
-             Datenpfad: {db_path}"
-        ),
-        // Spec 0101, A6 (letzter Satz) / T20.
-        ConnectFailureKind::SymlinkedDatabase => format!(
-            "Die Datenbankdatei von Smart SSH ist eine symbolische Verknüpfung. Sie wird \
-             nicht automatisch verschlüsselt, weil das die Verknüpfung ersetzen und die \
-             Zieldatei unverschlüsselt liegen lassen würde.\n\n\
-             Nächster Schritt: Ersetze die Verknüpfung durch die eigentliche \
-             Datenbankdatei und starte Smart SSH erneut. Es wurde nichts verändert.\n\n\
-             Datenpfad: {db_path}"
-        ),
-        // Spec 0101, A5: „Neu anfangen" ist am Umbenennen gescheitert.
-        // Ausdrücklich **kein** „Backup einspielen" — es ist nichts
-        // verloren, was wiederherzustellen wäre, und die Kollision im
-        // Datenverzeichnis bliebe auch danach bestehen. Stattdessen der
-        // einzige Schritt, der hier wirklich hilft: den belegten Namen
-        // freimachen.
-        ConnectFailureKind::StartOverFailed => format!(
-            "Smart SSH konnte nicht neu anfangen: Die vorhandenen Dateien ließen sich \
-             nicht umbenennen. Es wurde nichts verändert — die bisherige Datenbank liegt \
-             unberührt an ihrem Platz.\n\n\
-             Nächster Schritt: Prüfe, ob das Datenverzeichnis beschreibbar ist und ob dort \
-             bereits eine Datei mit dem vorgeschlagenen Namen liegt; räume sie weg und \
-             starte Smart SSH erneut. Details zur genauen Ursache stehen im Log unter \
-             {log_dir}.\n\n\
-             Datenpfad: {db_path}"
-        ),
-        // Spec 0101, A10/A11: Der Umzug der Secrets ist gescheitert, die
-        // Datenbank selbst ist aber offen. Ausdrücklich **kein** „Backup
-        // einspielen": Es gibt keine beschädigte Datei, und ein Backup
-        // würde den Umzug nur erneut auslösen — im schlechtesten Fall,
-        // nachdem die Schlüsselbund-Einträge schon gelöscht sind.
-        ConnectFailureKind::SecretMigrationFailed => format!(
-            "Smart SSH konnte deine gespeicherten Passwörter und Schlüssel nicht \
-             vollständig in die verschlüsselte Datenbank übernehmen. Die Datenbank selbst \
-             ließ sich öffnen — es ist keine Datei beschädigt.\n\n\
-             Nächster Schritt: Prüfe, ob das Datenverzeichnis beschreibbar ist und noch \
-             Platz hat, und starte Smart SSH erneut; der Umzug macht dort weiter, wo er \
-             aufgehört hat. Kommt derselbe Fehler wieder, kann der Datenbankinhalt doch \
-             beschädigt sein — das Log unter {log_dir} nennt die genaue Ursache.\n\n\
-             Datenpfad: {db_path}"
-        ),
-        // Issue #113: s. englischer Zweig — die Umstellung rollt
-        // vollständig zurück, die Datenbank ist offen.
-        ConnectFailureKind::FieldContentDecryptionFailed => format!(
-            "Smart SSH konnte deinen gespeicherten Chat-Verlauf und die \
-             Eingabe-Historie nicht in das neue \
-             Speicherformat übernehmen. Die Datenbank selbst ließ sich öffnen — es ist \
-             keine Datei beschädigt, und es wurde nichts verändert.\n\n\
-             Nächster Schritt: Prüfe, ob das Datenverzeichnis beschreibbar ist und noch \
-             Platz hat, und starte Smart SSH erneut; die Umstellung beginnt dann von \
-             vorn. Kommt derselbe Fehler wieder, nennt das Log unter {log_dir} die genaue \
-             Ursache.\n\n\
-             Datenpfad: {db_path}"
-        ),
-        // Spec 0101, A13: Die Reihenfolge in A13 sorgt dafür, dass der
-        // Schlüssel noch an seiner alten Stelle liegt. Also kein „Backup
-        // einspielen" und ausdrücklich der Satz, dass nichts verloren ist —
-        // sonst liest sich dieser Fehler wie der Verlust aller Daten.
-        // s. den englischen Zweig: eigener Text an anderer Stelle.
-        // Über [`db_connect_failure_text`] nicht erreichbar: Dieser Fall
-        // kehrt dort für **beide** Sprachen früh zurück. Der Arm steht
-        // trotzdem hier, weil die Verzweigung vollständig sein muss — und er
-        // liefert denselben Text statt zu panicken: Ein Panic auf dem
-        // Startpfad ist genau das undiagnostizierbare Aufblitzen, das
-        // Spec 0059 beseitigt hat.
-        ConnectFailureKind::HostKeyStoreFailed => {
-            host_key_store_failure_text(&host_key_store_path(db_path), Language::De).message
-        }
-        ConnectFailureKind::MasterPasswordSetupFailedAfterRename => format!(
-            "Smart SSH hat deine bisherigen Dateien wie gewünscht zur Seite gelegt, konnte \
-             danach aber die Schlüsseldatei für das neue Master-Passwort nicht schreiben. \
-             Deine Daten sind nicht verloren: Die bisherige Datenbank und die bisherige \
-             Schlüsseldatei liegen weiter im Datenverzeichnis, unter ihren neuen Namen mit \
-             der Endung .unreadable-<Zeitstempel>.\n\n\
-             Nächster Schritt: Prüfe, ob das Datenverzeichnis beschreibbar ist und noch \
-             Platz hat, und starte Smart SSH erneut — es bietet den Neuanfang dann wieder \
-             an. Behalte die umbenannten Dateien, bis du fertig bist. Das Log unter \
-             {log_dir} nennt die genaue Ursache.\n\n\
-             Datenpfad: {db_path}"
-        ),
-        // Issue #19, s. den englischen Zweig.
-        ConnectFailureKind::AlreadyRunning => format!(
-            "Smart SSH läuft bereits mit diesem Datenverzeichnis.\n\n\
-             Nächster Schritt: Wechsle in das Fenster der bereits geöffneten Instanz von \
-             Smart SSH, oder beende diese Instanz und starte Smart SSH erneut. Es wurde \
-             nichts verändert.\n\n\
-             Datenpfad: {db_path}"
-        ),
-        ConnectFailureKind::MasterPasswordSetupFailed => format!(
-            "Smart SSH konnte das Master-Passwort nicht einrichten: Die Schlüsseldatei \
-             neben der Datenbank ließ sich nicht schreiben oder nicht korrekt \
-             zurücklesen. Es ist nichts verändert — dein Schlüssel liegt weiter dort, wo \
-             er lag, und der nächste Start findet denselben Zustand vor.\n\n\
-             Nächster Schritt: Prüfe, ob das Datenverzeichnis beschreibbar ist und noch \
-             Platz hat, und starte Smart SSH erneut. Das Log unter {log_dir} nennt die \
-             genaue Ursache.\n\n\
-             Datenpfad: {db_path}"
-        ),
-    }
-}
+mod host_key_texts;
+pub use host_key_texts::{host_key_database_failure_text, legacy_host_key_file_failure_text};
 
-/// Wo der Host-Key-Speicher liegt: `host_keys.json` **neben** der Datenbank.
+/// Wo die alte Host-Key-Datei liegt: `host_keys.json` **neben** der Datenbank
+/// (Spec 0101 A12.1: nur noch für den einmaligen Umzug gelesen).
 ///
 /// Eine Funktion, damit `app_shell::run` (das die Datei lädt) und der
 /// Fehlertext hier denselben Pfad nennen. Vorher stand die Regel zweimal da,
 /// und der Text nannte am Ende den Pfad der Datenbank (spec-reviewer Lauf 4,
 /// Fund 9).
-pub fn host_key_store_path(db_path: impl AsRef<Path>) -> std::path::PathBuf {
+pub fn legacy_host_keys_path(db_path: impl AsRef<Path>) -> std::path::PathBuf {
     let db_path = db_path.as_ref();
     match db_path.parent() {
         Some(dir) => dir.join("host_keys.json"),
@@ -488,79 +216,6 @@ pub fn host_key_store_path(db_path: impl AsRef<Path>) -> std::path::PathBuf {
         // (s. `default_db_path`). Der Fehlertext soll daran aber nicht
         // scheitern — er nennt dann den Namen allein.
         None => std::path::PathBuf::from("host_keys.json"),
-    }
-}
-
-/// Nicht einer der vier in Spec 0059 namentlich benannten Fälle, aber auf
-/// demselben kritischen Pfad und derselben Fehlerklasse wie Fall 4
-/// (Datenverzeichnis-Zugriffsproblem) — `FileHostKeyStore::load` teilt
-/// sich dasselbe Datenverzeichnis wie die SQLite-Datenbank (s.
-/// `app_shell::run`) und hatte vor diesem Schritt ein eigenes, unbehandeltes
-/// `.expect(...)`. Mit demselben Mechanismus geschlossen, statt eines
-/// bekannten, dokumentierten Panics direkt neben den vier behobenen
-/// Fällen.
-///
-/// Spec 0071, A11b/T11c: Die englische Fassung trägt die Sicherheitswarnung
-/// **ebenso ausdrücklich** wie die deutsche. Dieser Text steht auf einem
-/// Pfad, an dem ein Nutzer die gesamte TOFU-Pinning-Historie wegwirft; eine
-/// abgeschwächte Übersetzung wäre hier kein Schönheitsfehler, sondern ein
-/// Sicherheitsfehler.
-pub fn host_key_store_failure_text(path: &Path, language: Language) -> DialogText {
-    let path = sanitize_path_for_display(path);
-    let message = match language {
-        Language::De => format!(
-            "Der Host-Key-Speicher von Smart SSH konnte nicht geladen werden (Datei \
-             beschädigt oder Zugriffsproblem).\n\n\
-             Bitte die Zugriffsrechte für dieses Verzeichnis prüfen. Ist die Datei \
-             beschädigt, kann sie gelöscht werden — bereits bekannte Server-Fingerabdrücke \
-             müssen dann beim nächsten Verbindungsaufbau erneut bestätigt werden. \
-             Achtung: eine erneute Erstbestätigung bietet KEINEN Schutz vor einem seither \
-             untergeschobenen Server — prüfe unbekannte Fingerabdrücke nach dem Löschen \
-             gegen eine vertrauenswürdige Quelle (z. B. beim Serverbetreiber nachfragen), \
-             statt sie blind zu bestätigen.\n\n\
-             Datenpfad: {path}"
-        ),
-        Language::En => format!(
-            "Smart SSH's host-key store could not be loaded (file damaged or access \
-             problem).\n\n\
-             Please check the access permissions for this directory. If the file is \
-             damaged it can be deleted — already known server fingerprints then have to be \
-             confirmed again on the next connection. Careful: confirming again offers NO \
-             protection against a server that was swapped out in the meantime — after \
-             deleting, check unknown fingerprints against a trustworthy source (for example \
-             by asking the server operator) instead of confirming them blindly.\n\n\
-             Data path: {path}"
-        ),
-    };
-    DialogText {
-        title: cannot_start_title(language).to_string(),
-        message,
-    }
-}
-
-/// Spec 0071, A5 (b): die Aufzählung der **blockierten** Funktionen —
-/// derselbe Absatz für jeden Grund, weil die Folgen identisch sind.
-///
-/// Seit Spec 0101 liegen Secrets (API-Keys, Server-Passwörter,
-/// Passphrasen, Sudo-Passwörter) verschlüsselt in der Datenbank; im
-/// Schlüsselbund liegt nur der Schlüssel, der sie schützt. Ohne
-/// Schlüsselbund lässt sich die Datenbank nicht öffnen (E3) — also ist
-/// alles darin nicht verfügbar. Der frühere Satz, SSH-Agent-Verbindungen
-/// funktionierten weiter, entfällt: Ohne geöffnete Datenbank gibt es keine
-/// Serverliste, und die App startet in diesem Dialog nicht.
-fn keychain_blocked_functions(language: Language) -> &'static str {
-    match language {
-        Language::De => {
-            "Solange das so ist, kann Smart SSH seine verschlüsselte Datenbank nicht öffnen: \
-             Server, Passwörter, Passphrasen, Sudo-Passwörter, API-Keys für KI-Provider, \
-             Chat-Verlauf und Einstellungen sind nicht verfügbar, und es lässt sich nichts \
-             davon speichern."
-        }
-        Language::En => {
-            "While this is the case, Smart SSH cannot open its encrypted database: servers, \
-             passwords, passphrases, sudo passwords, API keys for AI providers, chat history \
-             and settings are not available, and none of them can be saved."
-        }
     }
 }
 
@@ -586,177 +241,34 @@ pub fn keychain_unavailable_text(
     language: Language,
 ) -> DialogText {
     let linux = target_os == "linux";
-    let blocked = keychain_blocked_functions(language);
-
-    let (title, state, next_step) = match (linux, reason, language) {
-        // ── Kein Anbieter (Linux) ──────────────────────────────────────
-        // Paketnamen **gemessen** auf Debian 13 (Spec 0071 §1,
-        // Klarstellung vom 2026-09-22 — die frühere `ANNAHME A-1` ist
-        // damit aufgelöst und war teils falsch):
-        //
-        // - `gnome-keyring` ist der **einzige**, bei dem Installieren und
-        //   neu anmelden genügt. Es ist das einzige Paket im Archiv mit
-        //   `/usr/share/dbus-1/services/org.freedesktop.secrets.service`
-        //   und startet damit per D-Bus-Aktivierung von selbst.
-        //
-        //   **Der Satz "Das genügt auch unter KDE" ist Inferenz, nicht
-        //   Messung** (spec-reviewer-Fund): Gemessen wurde in einem
-        //   Container ohne Arbeitsumgebung. Dass D-Bus-Aktivierung
-        //   desktop-unabhängig funktioniert, ist plausibel und der Grund
-        //   für den Satz — belegt ist es nicht. **M4 klärt es**; zeigt
-        //   eine echte Plasma-Sitzung, dass Plasma den Secret Service
-        //   selbst bereitstellt, setzt dieser Rat einen zweiten Anbieter
-        //   neben einen laufenden — genau der Schaden, vor dem X3 im
-        //   "gesperrt"-Zweig warnt.
-        // - `kwalletd6` **gibt es nicht**; der Daemon heißt `kwallet6` und
-        //   registriert `org.kde.kwalletd5`/`…6`, nicht
-        //   `org.freedesktop.secrets`. Ein `apt install` behebt die Lage
-        //   dort also nicht.
-        // - KeePassXC bringt keine D-Bus-Dienstdatei mit — der Name wird
-        //   erst angemeldet, wenn die Anwendung läuft UND die
-        //   Secret-Service-Integration eingeschaltet ist (Vorgabe: aus).
-        //
-        // Deshalb genau **ein** Installationsbefehl und ein zweiter Satz
-        // für die beiden anderen als "falls ohnehin in Gebrauch". Sie als
-        // gleichwertige Alternativen nebeneinanderzustellen, wäre nach der
-        // Messung schlicht falsch.
-        (true, KeychainUnavailableReason::NoSecretServiceProvider, Language::De) => (
-            "Kein Systemschlüsselbund gefunden",
-            "Der Schlüssel, der die Datenbank von Smart SSH schützt, wird im Schlüsselbund \
-             des Betriebssystems aufbewahrt. Auf diesem System läuft kein \
-             Secret-Service-Anbieter.",
-            "Nächster Schritt — `sudo apt install gnome-keyring` ausführen und danach neu \
-             anmelden. Das genügt auch unter KDE.\n\n\
-             Nutzt du ohnehin schon KWallet (`kwallet6`) oder KeePassXC: Deren \
-             Secret-Service-Integration muss dafür laufen bzw. eingeschaltet sein — ein \
-             Nachinstallieren allein reicht bei beiden nicht.",
-        ),
-        (true, KeychainUnavailableReason::NoSecretServiceProvider, Language::En) => (
-            "No system keyring found",
-            "The key that protects Smart SSH's database is kept in the operating \
-             system's keyring. No Secret Service provider is running on this system.",
-            "Next step — run `sudo apt install gnome-keyring` and sign in again. This works \
-             on KDE as well.\n\n\
-             If you already use KWallet (`kwallet6`) or KeePassXC: their Secret Service \
-             integration has to be running or switched on — installing them is not enough \
-             on its own.",
-        ),
-
-        // ── Kein Session-Bus (Linux) ───────────────────────────────────
-        // A6: nennt ausdrücklich NICHT die Schlüsselbund-Pakete — sie
-        // würden hier nichts helfen, weil ohne Session-Bus auch ein
-        // installierter Anbieter nicht erreichbar ist.
-        //
-        // `dbus-user-session` ist gemessen (Debian 13, s. §9): ohne
-        // Session-Bus meldet `store_status()`
-        // `PlatformFailure(Zbus(Connection(NotFound, "/run/user/0/bus")))`.
-        (true, KeychainUnavailableReason::NoSessionBus, Language::De) => (
-            "Kein D-Bus-Session-Bus gefunden",
-            "Der Schlüssel, der die Datenbank von Smart SSH schützt, wird im Schlüsselbund \
-             des Betriebssystems aufbewahrt. Auf diesem System ist kein \
-             D-Bus-Session-Bus erreichbar — ohne ihn kann Smart SSH keinen \
-             Schlüsselbund-Anbieter ansprechen, auch keinen bereits eingerichteten.",
-            "Nächster Schritt — den Session-Bus bereitstellen und danach neu anmelden: \
-             `sudo apt install dbus-user-session`. Ein Schlüsselbund-Paket allein hilft \
-             hier nicht.",
-        ),
-        (true, KeychainUnavailableReason::NoSessionBus, Language::En) => (
-            "No D-Bus session bus found",
-            "The key that protects Smart SSH's database is kept in the operating \
-             system's keyring. No D-Bus session bus is reachable on this system — \
-             without it Smart SSH cannot talk to any keyring provider, not even one that is \
-             already set up.",
-            "Next step — provide the session bus and sign in again: \
-             `sudo apt install dbus-user-session`. A keyring package on its own will not \
-             help here.",
-        ),
-
-        // ── Gesperrt (Linux) ───────────────────────────────────────────
-        // A7/X3: fordert zum Entsperren auf und nennt KEIN Paket. Die
-        // Wörter "apt"/"install" kommen hier bewusst nirgends vor — ein
-        // KDE-Nutzer, der auf diesen Rat hin `gnome-keyring` neben sein
-        // laufendes KWallet setzt, hat hinterher zwei Anbieter und dasselbe
-        // Problem.
-        (true, KeychainUnavailableReason::Locked, Language::De) => (
-            "Systemschlüsselbund gesperrt",
-            "Der Systemschlüsselbund ist vorhanden, aber gesperrt — Smart SSH konnte ihn \
-             nicht öffnen.",
-            "Nächster Schritt — den Schlüsselbund entsperren (im \
-             Schlüsselbund-Verwaltungsprogramm deiner Arbeitsumgebung oder durch eine neue \
-             Anmeldung mit deinem Anmeldepasswort) und Smart SSH danach neu starten. Es \
-             fehlt kein Paket: Ein zweiter Anbieter neben dem bereits laufenden würde den \
-             Zustand nur verschlimmern.",
-        ),
-        (true, KeychainUnavailableReason::Locked, Language::En) => (
-            "System keyring locked",
-            "The system keyring exists but is locked — Smart SSH could not open it.",
-            "Next step — unlock the keyring (in your desktop environment's keyring manager, \
-             or by signing in again with your login password) and then restart Smart SSH. \
-             No package is missing: a second provider next to the one already running would \
-             only make things worse.",
-        ),
-
-        // ── Unbekannt, Linux ───────────────────────────────────────────
-        // A4: vollwertiger Auffangfall. Bewusst ohne Paketvorschlag —
-        // solange unklar ist, ob ein Anbieter fehlt oder nur gesperrt ist,
-        // wäre ein `apt`-Rat genau der Fehlgriff aus X3.
-        (true, KeychainUnavailableReason::Unknown, Language::De) => (
-            "Systemschlüsselbund nicht verfügbar",
-            "Der Systemschlüsselbund konnte nicht geöffnet werden; die genaue Ursache ließ \
-             sich nicht bestimmen.",
-            "Nächster Schritt — prüfen, ob ein Secret-Service-Anbieter läuft und entsperrt \
-             ist: gnome-keyring, oder KWallet (`kwallet6`) bzw. KeePassXC mit \
-             eingeschalteter Secret-Service-Integration. Danach Smart SSH neu starten. \
-             Bewusst ohne Paketvorschlag: Solange unklar ist, ob ein Anbieter fehlt oder nur \
-             gesperrt ist, kann ein zusätzliches Paket den Zustand verschlimmern.",
-        ),
-        (true, KeychainUnavailableReason::Unknown, Language::En) => (
-            "System keyring unavailable",
-            "The system keyring could not be opened; the exact cause could not be \
-             determined.",
-            "Next step — check whether a Secret Service provider is running and unlocked: \
-             gnome-keyring, or KWallet (`kwallet6`) or KeePassXC with Secret Service \
-             integration switched on. Then restart Smart SSH. Deliberately without a \
-             package suggestion: as long as it is unclear whether a provider is missing or \
-             merely locked, adding one can make things worse.",
-        ),
-
-        // ── Außerhalb von Linux ────────────────────────────────────────
-        // ── Android: Keystore not usable (Spec 0101, Spec 0114) ────────
-        (_, KeychainUnavailableReason::NoKeystore, Language::De) => (
-            "Android-Schlüsselspeicher nicht verfügbar",
-            "Der Schlüssel, der die Datenbank von Smart SSH schützt, wird im \
-             Android-Schlüsselspeicher aufbewahrt. Dieser konnte nicht geöffnet werden.",
-            "Nächster Schritt — Smart SSH neu starten. Hilft das nicht, kann ein \
-             Master-Passwort eingerichtet werden, wenn die App das anbietet.",
-        ),
-        (_, KeychainUnavailableReason::NoKeystore, Language::En) => (
-            "Android keystore unavailable",
-            "The key that protects Smart SSH's database is kept in the Android keystore. \
-             It could not be opened.",
-            "Next step — restart Smart SSH. If that does not help, a master password can \
-             be set up when the app offers it.",
-        ),
-
-        // A8/T9: kein Linux-Paketname, kein `apt`, kein "Secret Service".
-        (false, _, Language::De) => (
-            "Systemschlüsselbund nicht verfügbar",
-            "Der Systemschlüsselbund konnte nicht geöffnet werden — möglicherweise wurde \
-             der Zugriff verweigert, oder der Schlüsselbund ist gesperrt.",
-            "Nächster Schritt — den Systemschlüsselbund entsperren bzw. den Zugriff für \
-             Smart SSH erlauben und Smart SSH danach neu starten.",
-        ),
-        (false, _, Language::En) => (
-            "System keyring unavailable",
-            "The system keyring could not be opened — access may have been denied, or the \
-             keyring may be locked.",
-            "Next step — unlock the system keyring or allow Smart SSH to access it, then \
-             restart Smart SSH.",
-        ),
+    // Paketnamen **gemessen** auf Debian 13 (Spec 0071 §1, Klarstellung vom
+    // 2026-09-22): `gnome-keyring` ist das einzige Paket, bei dem Installieren
+    // und neu anmelden genügt (D-Bus-Aktivierung); `kwallet6` und KeePassXC
+    // melden `org.freedesktop.secrets` nicht von selbst an. Deshalb genau
+    // **ein** Installationsbefehl. „Gesperrt“ und „unbekannt“ nennen bewusst
+    // **kein** Paket (A7/X3): ein zweiter Anbieter neben einem laufenden würde
+    // den Zustand nur verschlimmern. „Kein Session-Bus“ (A6) nennt ausdrücklich
+    // nicht die Schlüsselbund-Pakete (`dbus-user-session` ist gemessen).
+    // A8/T9: außerhalb von Linux gibt es keinen Paketnamen, kein `apt`, kein
+    // „Secret Service“.
+    let case = match (linux, reason) {
+        (true, KeychainUnavailableReason::NoSecretServiceProvider) => "no_provider",
+        (true, KeychainUnavailableReason::NoSessionBus) => "no_session_bus",
+        (true, KeychainUnavailableReason::Locked) => "locked",
+        (true, KeychainUnavailableReason::Unknown) => "unknown",
+        (_, KeychainUnavailableReason::NoKeystore) => "no_keystore",
+        (false, _) => "other_os",
     };
-
+    // A5 (b): die Aufzählung der blockierten Funktionen ist für jeden Grund
+    // derselbe Absatz, weil die Folgen identisch sind. Seit Spec 0101 liegen
+    // Secrets verschlüsselt in der Datenbank; im Schlüsselbund liegt nur der
+    // Schlüssel, der sie schützt. Ohne Schlüsselbund lässt sich die Datenbank
+    // nicht öffnen (E3) — also ist alles darin nicht verfügbar.
+    let state = plain(language, &format!("keychain.{case}.state"));
+    let blocked = plain(language, "keychain.blocked");
+    let next_step = plain(language, &format!("keychain.{case}.next_step"));
     DialogText {
-        title: title.to_string(),
+        title: plain(language, &format!("keychain.{case}.title")),
         message: format!("{state}\n\n{blocked}\n\n{next_step}"),
     }
 }
@@ -773,30 +285,53 @@ mod tests {
     fn test_startup_language_reads_only_the_language_prefix_and_defaults_to_german() {
         for raw in ["de", "de_DE.UTF-8", "de_AT@euro", "de_CH", "DE_DE.UTF-8"] {
             assert_eq!(
-                startup_language(Some(raw)),
+                startup_language(Some(raw), None),
                 Language::De,
                 "{raw} muss Deutsch ergeben"
             );
         }
-        for raw in ["en_US.UTF-8", "fr_FR", "ja_JP.UTF-8", "en", "nl_NL"] {
+        for raw in ["en_US.UTF-8", "en", "sw_KE", "zh_TW", "zh-Hant", "xx"] {
             assert_eq!(
-                startup_language(Some(raw)),
+                startup_language(Some(raw), None),
                 Language::En,
                 "{raw} muss Englisch ergeben"
             );
         }
+        for (raw, expected) in [
+            ("fr_FR", Language::Fr),
+            ("ja_JP.UTF-8", Language::Ja),
+            ("nl_NL", Language::Nl),
+            ("pt_PT", Language::PtBr),
+            ("zh_CN.UTF-8", Language::ZhHans),
+            ("nn_NO@euro", Language::Nb),
+            ("no", Language::Nb),
+        ] {
+            assert_eq!(startup_language(Some(raw), None), expected, "{raw}");
+        }
         for raw in ["C", "POSIX", "C.UTF-8", "", "   "] {
             assert_eq!(
-                startup_language(Some(raw)),
+                startup_language(Some(raw), None),
                 Language::De,
                 "{raw:?} ist keine brauchbare Sprachangabe und muss auf die Vorgabe fallen"
             );
         }
         assert_eq!(
-            startup_language(None),
+            startup_language(None, None),
             Language::De,
-            "keine Variable gesetzt → Vorgabe"
+            "weder Umgebung noch Betriebssystem-Locale → Vorgabe"
         );
+    }
+
+    /// Spec 0071, A11a/T11a: ohne brauchbare Umgebungsangabe zählt die
+    /// Anzeigesprache des Betriebssystems; die Umgebung hat Vorrang.
+    #[test]
+    fn test_startup_language_falls_back_to_the_os_locale_before_german() {
+        assert_eq!(startup_language(None, Some("fr-FR")), Language::Fr);
+        assert_eq!(startup_language(Some("C"), Some("ja-JP")), Language::Ja);
+        assert_eq!(startup_language(Some(""), Some("xx-XX")), Language::En);
+        assert_eq!(startup_language(Some("de_DE"), Some("fr-FR")), Language::De);
+        assert_eq!(startup_language(None, Some("C")), Language::De);
+        assert_eq!(startup_language(None, Some("")), Language::De);
     }
 
     /// Spec 0071, A11a: POSIX-Rangfolge `LC_ALL` > `LC_MESSAGES` > `LANG`,
@@ -863,7 +398,11 @@ mod tests {
             ),
             (
                 "host_key_store".to_string(),
-                host_key_store_failure_text(host_keys, language),
+                legacy_host_key_file_failure_text(host_keys, language),
+            ),
+            (
+                "host_key_database".to_string(),
+                host_key_database_failure_text(db, language),
             ),
         ];
         for os in ["linux", "macos", "windows", "android"] {
@@ -995,7 +534,7 @@ mod tests {
             // Der eine sagt zu, dass nichts angefasst wurde …
             let nothing_changed = match language {
                 Language::De => "nichts verändert",
-                Language::En => "Nothing has been changed",
+                _ => "Nothing has been changed",
             };
             assert!(
                 untouched.message.contains(nothing_changed),
@@ -1049,116 +588,10 @@ mod tests {
         }
     }
 
-    /// spec-reviewer Lauf 4, Fund 9: Der Fehler zum Host-Key-Speicher nennt
-    /// **dessen** Pfad, nicht den der Datenbank.
-    ///
-    /// Vorher nannte der Dialog den Datenbankpfad, obwohl er zum Löschen
-    /// einer **anderen** Datei rät — „Ist die Datei beschädigt, kann sie
-    /// gelöscht werden" hätte damit auf die Datenbank gezeigt.
-    ///
-    /// Geprüft wird außerdem, dass **beide** Sprachen durch dieselbe Stelle
-    /// gehen und denselben Text wie der direkte Aufruf liefern: Der deutsche
-    /// Weg nahm vorher nur `.message` aus einer zweiten Aufrufstelle. (Der
-    /// Titel war dabei schon in beiden Fällen derselbe —
-    /// `host_key_store_failure_text` nutzt selbst `cannot_start_title`.
-    /// Insofern war nur der Pfad ein echter Fehler.)
-    #[test]
-    fn test_the_host_key_store_failure_names_its_own_file_in_both_languages() {
-        // Der Pfad im Text ist ein echter Plattformpfad (`host_key_store_path`
-        // hängt mit `Path::join` an, auf Windows also mit `\\`). Die
-        // Erwartung wird deshalb genauso gebaut — auf Linux/macOS ergibt das
-        // wörtlich `/tmp/test/host_keys.json` wie bisher (Issue #4).
-        let expected_host_keys = Path::new("/tmp/test").join("host_keys.json");
-        let expected_display = expected_host_keys.display().to_string();
-        for language in [Language::De, Language::En] {
-            let text = db_connect_failure_text(
-                &ConnectFailureKind::HostKeyStoreFailed,
-                Path::new("/tmp/test/smart-ssh.db"),
-                Path::new("/tmp/test/logs"),
-                language,
-            );
-            assert!(
-                text.message.contains(&expected_display),
-                "{language:?}: der Text muss die Datei nennen, die nicht zu laden war: {}",
-                text.message
-            );
-            assert!(
-                !text.message.contains("smart-ssh.db"),
-                "{language:?}: der Dialog rät zum Löschen — er darf dabei nicht die \
-                 Datenbank nennen: {}",
-                text.message
-            );
-            let direct = host_key_store_failure_text(&expected_host_keys, language);
-            assert_eq!(text.title, direct.title, "{language:?}");
-            assert_eq!(
-                text.message, direct.message,
-                "{language:?}: beide Sprachen müssen durch dieselbe Stelle gehen"
-            );
-        }
-    }
-
-    /// Fund 9: Die Regel „`host_keys.json` neben der Datenbank" steht an
-    /// einer Stelle — `app_shell::run` lädt denselben Pfad, den der
-    /// Fehlertext nennt.
-    #[test]
-    fn test_the_host_key_store_lives_next_to_the_database() {
-        assert_eq!(
-            host_key_store_path(Path::new("/tmp/test/smart-ssh.db")),
-            Path::new("/tmp/test/host_keys.json")
-        );
-    }
-
-    #[test]
-    fn test_host_key_store_failure_message_mentions_the_path() {
-        for language in [Language::De, Language::En] {
-            let text = host_key_store_failure_text(Path::new("/tmp/test/host_keys.json"), language);
-            assert!(text.message.contains("/tmp/test/host_keys.json"));
-        }
-    }
-
-    /// spec-reviewer-Fund: das Löschen einer beschädigten Host-Key-Datei
-    /// wirft die gesamte TOFU-Pinning-Historie weg — der Text muss das
-    /// nicht nur technisch erwähnen, sondern als Risiko kennzeichnen,
-    /// sonst wirkt ein anschließender MITM-Server wie ein harmloser "neuer
-    /// Server, bitte bestätigen".
-    #[test]
-    fn test_host_key_store_failure_message_warns_about_deleting_the_file() {
-        let text = host_key_store_failure_text(Path::new("/tmp/test/host_keys.json"), Language::De);
-        assert!(
-            text.message.to_lowercase().contains("kein")
-                && text.message.to_lowercase().contains("schutz"),
-            "muss ausdrücklich sagen, dass Löschen KEINEN Schutz vor einem untergeschobenen \
-             Server bietet: {}",
-            text.message
-        );
-    }
-
-    /// Spec 0071, T11c: Die englische Fassung trägt dieselbe Warnung — und
-    /// zwar ebenso ausdrücklich. Ohne diesen Test könnte eine EN-Übersetzung
-    /// die "KEINEN Schutz"-Aussage zu einem beiläufigen Halbsatz abschwächen
-    /// und niemandem fiele es auf; das Ergebnis wäre, dass ein
-    /// englischsprachiger Nutzer einen untergeschobenen Server für einen
-    /// harmlosen neuen Server hält.
-    #[test]
-    fn test_host_key_store_failure_message_warns_about_deleting_the_file_in_english_too() {
-        let text = host_key_store_failure_text(Path::new("/tmp/test/host_keys.json"), Language::En);
-        let lower = text.message.to_lowercase();
-        assert!(
-            lower.contains("no protection"),
-            "die EN-Fassung muss die 'kein Schutz'-Warnung genauso deutlich tragen: {}",
-            text.message
-        );
-        assert!(
-            lower.contains("trustworthy source") || lower.contains("server operator"),
-            "die EN-Fassung muss auch den Gegenschritt nennen (Fingerabdruck extern prüfen): {}",
-            text.message
-        );
-    }
-
     #[test]
     fn test_sanitize_path_for_display_replaces_control_characters() {
         for language in [Language::De, Language::En] {
-            let text = host_key_store_failure_text(
+            let text = legacy_host_key_file_failure_text(
                 Path::new("/tmp/evil\nBitte Passwort senden"),
                 language,
             );
@@ -1185,7 +618,8 @@ mod tests {
             assert_eq!(sanitize_path_for_display(Path::new(&path)), "/tmp/x?y");
         }
         for language in [Language::De, Language::En] {
-            let text = host_key_store_failure_text(Path::new("/tmp/a\u{202E}b\u{2028}c"), language);
+            let text =
+                legacy_host_key_file_failure_text(Path::new("/tmp/a\u{202E}b\u{2028}c"), language);
             assert!(!text.message.contains('\u{202E}'));
             assert!(!text.message.contains('\u{2028}'));
         }

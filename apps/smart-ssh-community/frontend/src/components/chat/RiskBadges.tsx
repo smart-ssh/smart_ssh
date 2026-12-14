@@ -3,22 +3,18 @@ import type { RiskAssessment } from "../../api/types";
 import { Tooltip, Icon } from "../ui";
 import { StatusSquare } from "../ui/StatusSquare";
 
+/** Colour classes of a risk badge per level. */
 export const RISK_LEVEL_BADGE_CLASS: Record<Exclude<RiskAssessment["serverRisk"], "none">, string> = {
   yellow: "bg-warning-subtle-hover text-warning-fg-soft",
   red: "bg-danger-subtle-hover text-danger-fg-soft",
 };
 
-/** Spec 0026, Abschnitt 4: zwei getrennte Badges ("Server"/"Daten"), nur
- * sichtbar bei Level ≠ `none`, Tooltip mit der Begründung. Bewusst KEIN
- * drittes "grün"-Badge (s. Spec Abschnitt 1) — Abwesenheit heißt "laut
- * bekannten Mustern unauffällig", kein Sicherheitsversprechen (s.
- * `RiskHintFootnote` für den entsprechenden Text).
- *
- * Spec 0029: sitzt jetzt inline in derselben Zeile wie das Aktions-Label
- * und der Entscheidungs-Badge, statt als eigener Block über dem
- * Kommando-Text — deshalb kein eigenes `mb-*` mehr hier (das übernimmt die
- * Zeile als Ganzes), und `null` statt eines leeren Containers, wenn beide
- * Achsen `none` sind (kein Layout-Sprung, Spec Abschnitt 2). */
+/** One risk badge ("Server" or "Data") of level yellow or red; with a
+ * `reason` it carries a tooltip with the explanation. There is deliberately
+ * no "green" badge (Spec 0026, section 1): absence means "unremarkable by
+ * known patterns", not a safety promise (see `RiskHintFootnote`). It sits
+ * inline in the label row of the action card (Spec 0029), so it has no
+ * margin of its own. */
 export function RiskBadge({
   reason,
   level,
@@ -38,6 +34,11 @@ export function RiskBadge({
   );
 }
 
+/** The risk badges of an action card: "Server" and "Data" badges (only for
+ * levels other than `none`), the second-opinion-unavailable hint and the
+ * pending indicator. `null` if there is no assessment, or if neither axis
+ * has a badge and nothing is pending (the unavailable hint alone is not
+ * shown then). */
 export function RiskBadges({
   assessment,
   pending,
@@ -90,12 +91,10 @@ export function RiskBadges({
   );
 }
 
-/** Der zurückhaltende Fußnotentext aus der bisherigen `RiskBadges` — bleibt
- * eine eigene, unterhalb der Label-Zeile stehende Zeile (Spec 0029 regelt
- * nur die Position der Badges selbst, s. dortiger Abschnitt 2; der
- * vollständige Satz würde die Label-Zeile sprengen). `null`, wenn kein
- * Badge gezeigt wird — derselbe "kein leerer Platz"-Grundsatz wie bei
- * `RiskBadges`. */
+/** The restrained footnote text for the risk badges. It stays its own line
+ * below the label row (Spec 0029 only fixes the position of the badges
+ * themselves, section 2; the full sentence would not fit the label row).
+ * `null` if no badge is shown, same "no empty space" rule as `RiskBadges`. */
 export function RiskHintFootnote({ assessment }: { assessment: RiskAssessment | null }) {
   const { t } = useTranslation();
   if (!assessment) return null;

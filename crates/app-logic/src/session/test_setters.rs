@@ -126,4 +126,17 @@ impl Session {
     pub async fn set_sftp_for_tests(&self, sftp: Box<dyn SftpSession>) {
         *self.sftp.inner.lock().await = Some(sftp);
     }
+
+    /// Issue #1666: sets the capabilities of a session built by a test.
+    pub fn set_capabilities_for_tests(&self, capabilities: super::SessionCapabilities) {
+        self.capabilities.update(|c| *c = capabilities);
+    }
+
+    /// Issue #1666: sets the loss signal of a session built by a test.
+    pub fn set_loss_watch_for_tests(
+        &self,
+        watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
+    ) {
+        self.capabilities.set_loss_watch(watch);
+    }
 }

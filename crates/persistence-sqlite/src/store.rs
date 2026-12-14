@@ -137,6 +137,9 @@ impl SqliteProfileStore {
     /// [`PersistenceError::NotReadableWithKey`] zurückkommt — die Grundlage
     /// für Dialog D2.
     ///
+    /// Creates a missing file; a database without migration history starts
+    /// with all one-time moves marked done (Spec 0101, A12.1).
+    ///
     /// Der Aufrufer hat zu diesem Zeitpunkt bereits entschieden, dass die
     /// Datei entweder fehlt oder verschlüsselt ist (Tabelle A3); eine
     /// Klartext-Datei muss **vor** diesem Aufruf umgewandelt sein
@@ -160,7 +163,9 @@ impl SqliteProfileStore {
     /// Der gemeinsame Rumpf von [`Self::connect_plaintext`] und
     /// [`Self::connect_encrypted`]: Verzeichnis- und Datei-Proben (Spec
     /// 0059, Fall 4), Pool aufbauen, bei `probe_readable` die Lesbarkeit
-    /// prüfen (A4), migrieren, Rechte setzen.
+    /// prüfen (A4), migrieren, Rechte setzen. Nur bei `probe_readable` (dem
+    /// verschlüsselten Startweg) bekommt eine Datenbank ohne Migrationsverlauf
+    /// vorher alle Umzugs-Vermerke auf „erledigt" (Spec 0101, A12.1).
     async fn connect_prepared(
         db_path: &Path,
         options: SqliteConnectOptions,
@@ -328,6 +333,18 @@ impl SqliteProfileStore {
         // unterscheidbarer Fehler (hängt die Migration, oder wurde die
         // Verbindung selbst nie aufgebaut?) lässt sich sonst aus dem Log
         // nicht mehr auseinanderhalten.
+        // A database that is empty at this point (no migration ever ran) has
+        // never had a `settings.json` or `host_keys.json` that belongs to it:
+        // whatever such a file holds was written without this database's key
+        // (Spec 0101, A12.1). All move markers are therefore created as
+        // "done" in one transaction before the first migration, so no crash
+        // window leaves a new database that would adopt those files. Only the
+        // encrypted start-up path does this (`probe_readable`).
+        close_on_error(
+            &pool,
+            Self::mark_new_database_moved(&pool, probe_readable).await,
+        )
+        .await?;
         tracing::info!("running database migrations");
         // Issue #42: Ab hier existiert der Pool. Jeder Fehlerweg schließt
         // ihn und **wartet** darauf (`close_on_error`), statt ihn nur zu
@@ -345,6 +362,50 @@ impl SqliteProfileStore {
             chat_removal: Default::default(),
             data_changes: Default::default(),
         })
+    }
+
+    /// Creates `security_data_migration` with all flags set when the database
+    /// has no migration history yet (see the call site). Migration 0034
+    /// leaves an existing table and row alone. The table definition is the
+    /// same as in migration 0034
+    /// (`tests_encryption::test_1719_the_marker_table_of_a_new_database_matches_migration_0034`
+    /// compares the two). The marker is checkpointed into the main file, so
+    /// removing a leftover `-wal` does not bring the move back.
+    pub(crate) async fn mark_new_database_moved(
+        pool: &SqlitePool,
+        encrypted_startup: bool,
+    ) -> PersistenceResult<()> {
+        if !encrypted_startup {
+            return Ok(());
+        }
+        let mut tx = pool.begin().await?;
+        let has_history: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if has_history == 0 {
+            sqlx::query(
+                "CREATE TABLE IF NOT EXISTS security_data_migration (
+                    id              INTEGER PRIMARY KEY CHECK (id = 1),
+                    settings_done   INTEGER NOT NULL DEFAULT 0 CHECK (settings_done IN (0, 1)),
+                    host_keys_done  INTEGER NOT NULL DEFAULT 0 CHECK (host_keys_done IN (0, 1)),
+                    mcp_token_done  INTEGER NOT NULL DEFAULT 0 CHECK (mcp_token_done IN (0, 1))
+                )",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO security_data_migration (id, settings_done, host_keys_done, mcp_token_done) VALUES (1, 1, 1, 1)",
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        if has_history == 0 {
+            crate::security_store::checkpoint_truncate(pool).await?;
+        }
+        Ok(())
     }
 
     /// Spec 0059 (fataler Startfehler-Dialog), Fall 1: die höchste
@@ -448,6 +509,13 @@ impl SqliteProfileStore {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// Issue #1719: security settings and trusted host keys on the same pool.
+    /// `handle` is the runtime the synchronous `HostKeyStore` calls block on
+    /// (see [`crate::runtime_bridge`]).
+    pub fn security_store(&self, handle: tokio::runtime::Handle) -> crate::SqliteSecurityStore {
+        crate::SqliteSecurityStore::new(self.pool.clone(), handle)
     }
 
     /// Issue #664: snapshot and backup key access on the same pool.
@@ -607,6 +675,7 @@ fn row_to_server(row: &sqlx::sqlite::SqliteRow, tags: Vec<String>) -> ProfileRes
         sftp_server_path,
         start_directory,
         elevation_allowed: row.get("elevation_allowed"),
+        file_transfer_only: row.get("file_transfer_only"),
         created_at: parse_timestamp(&created_at, "servers.created_at")?,
         updated_at: parse_timestamp(&updated_at, "servers.updated_at")?,
     })
@@ -633,6 +702,7 @@ fn server_to_row(server: &Server) -> ProfileResult<ServerRow> {
         start_directory: server.start_directory.clone(),
         is_copy: false,
         elevation_allowed: server.elevation_allowed,
+        file_transfer_only: server.file_transfer_only,
     })
 }
 

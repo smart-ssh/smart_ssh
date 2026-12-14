@@ -91,6 +91,17 @@ impl AiProvider for NoopAi {
     }
 }
 
+struct IncompleteSecretExtension;
+#[async_trait]
+impl SessionExtension for IncompleteSecretExtension {
+    fn known_secrets(&self, _scope: &ServerScope) -> Vec<SecretString> {
+        vec![SecretString::from(EXT_SECRET.to_string())]
+    }
+    fn known_secrets_incomplete(&self, _scope: &ServerScope) -> bool {
+        true
+    }
+}
+
 struct SecretExtension;
 #[async_trait]
 impl SessionExtension for SecretExtension {
@@ -107,12 +118,14 @@ fn provider_config() -> AiProviderConfig {
         provider_type: ProviderType::Anthropic,
         base_url: None,
         model: "claude-test".to_string(),
-        credential_ref: CredentialRef::new("test:ai"),
+        credential_ref: Some(CredentialRef::new("test:ai")),
         is_active: true,
         supports_native_tool_calling: true,
         extra_headers: Vec::new(),
         max_tokens_override: None,
         web_research_enabled: false,
+        extension_kind: None,
+        extension_settings: None,
         attestation_url: None,
         created_at: now,
         updated_at: now,
@@ -156,9 +169,8 @@ async fn fixture(
         credential_store: Arc::new(credentials),
         key_file_reader: Arc::new(ssh_manager_core::ssh::mock::MockKeyFileReader::new()),
         keychain: credentials_keyring::KeychainAvailability::Available,
-        file_host_keys: Arc::new(
-            crate::ext::FileHostKeyStore::load(dir.path().join("hk.json")).unwrap(),
-        ),
+        database_host_keys: Arc::new(crate::test_support::database_host_keys(dir.path()).await),
+        security_store: crate::test_support::security_store(dir.path()).await,
         host_key_store: Arc::new(NoHostKeys),
         data_changes,
         connector: Arc::new(crate::test_connection::RealConnector),
@@ -179,6 +191,7 @@ async fn fixture(
         ai_usage_observers: Default::default(),
         activity: Default::default(),
         ai_provider_decorators: Default::default(),
+        ai_provider_kinds: Default::default(),
     };
     Fixture {
         state,
@@ -502,10 +515,12 @@ async fn test_local_pseudo_server_gets_no_sudo_password_and_no_root_probe() {
     assert!(built.session.safety.sudo_password.get().is_none());
     assert_eq!(built.session.is_root(), None);
     assert_eq!(built.chat_session_id, None);
-    assert_eq!(
-        run.commands.lock().unwrap().as_slice(),
-        ["uname -a", SHELL_PROBE]
-    );
+    // No `id -u`; after the shell probe the only other command is the fixed
+    // sftp-server probe of the SFTP fallback (the scripted transport has no
+    // SFTP subsystem).
+    let commands = run.commands.lock().unwrap();
+    assert_eq!(commands[..2], ["uname -a", SHELL_PROBE]);
+    assert!(commands[2..].iter().all(|c| c.contains("sftp-server")));
 }
 
 fn redaction_notices(emitter: &crate::events::TestEmitter) -> usize {
@@ -649,5 +664,443 @@ async fn test_transport_shell_is_used_without_probe() {
     .await;
     let built = run.built.expect("connect must not fail");
     assert!(!built.session.safety.posix_shell.load(Ordering::SeqCst));
-    assert_eq!(run.commands.lock().unwrap().as_slice(), ["uname -a"]);
+    let commands = run.commands.lock().unwrap();
+    assert_eq!(commands[0], "uname -a");
+    assert!(commands[1..].iter().all(|c| c.contains("sftp-server")));
+}
+
+/// Issue #1647: an extension reporting its known secrets as incomplete
+/// raises the flag and the one-time notice at connect; the secret stays masked.
+#[tokio::test]
+async fn test_extension_incomplete_sets_flag_notice_and_keeps_masking() {
+    let fx = fixture(
+        InMemoryCredentialStore::new(),
+        Some(Arc::new(IncompleteSecretExtension)),
+    )
+    .await;
+    let run = run(
+        &fx,
+        fx.server.id,
+        fx.server.clone(),
+        ok("Linux x 6.1"),
+        ok("1000"),
+        None,
+    )
+    .await;
+    let session = run.built.unwrap().session;
+    assert!(session.safety.redaction_incomplete.load(Ordering::SeqCst));
+    assert!(session
+        .safety
+        .redaction_incomplete_notice_pending
+        .load(Ordering::SeqCst));
+    let out = session.redactor.redact_text(&format!("t {EXT_SECRET}"));
+    assert!(!out.contains(EXT_SECRET), "extension secret leaked: {out}");
+}
+
+/// Issue #1647: the reconnect path takes the extension's signal as well.
+#[tokio::test]
+async fn test_redaction_for_reconnect_follows_extension_incomplete() {
+    for (ext, expected) in [
+        (
+            Arc::new(IncompleteSecretExtension) as Arc<dyn SessionExtension>,
+            true,
+        ),
+        (
+            Arc::new(SecretExtension) as Arc<dyn SessionExtension>,
+            false,
+        ),
+    ] {
+        let fx = fixture(InMemoryCredentialStore::new(), Some(ext)).await;
+        let session = run(
+            &fx,
+            fx.server.id,
+            fx.server.clone(),
+            ok("Linux x 6.1"),
+            ok("1000"),
+            None,
+        )
+        .await
+        .built
+        .unwrap()
+        .session;
+        let lookup = ScopeLookup {
+            scope: Some(ServerScope {
+                server_id: fx.server.id,
+                group_chain: Vec::new(),
+                tags: Vec::new(),
+            }),
+            incomplete: false,
+        };
+        let (redactor, incomplete, _) =
+            redaction_for_reconnect(&fx.state, &session, fx.server.id, &lookup).await;
+        assert_eq!(incomplete, expected);
+        assert!(!redactor
+            .redact_text(&format!("t {EXT_SECRET}"))
+            .contains(EXT_SECRET));
+    }
+}
+
+// --- Issue #1666: what the server offers ---------------------------------
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Exec {
+    Works,
+    Refused,
+    Hangs,
+    /// Any exec request (probe or SFTP fallback) fails the test.
+    Forbidden,
+}
+
+/// A server whose exec, SFTP subsystem, SFTP-over-exec and shell are set
+/// up per test.
+struct CapabilityTransport {
+    exec: Exec,
+    subsystem: bool,
+    sftp_over_exec: bool,
+    shell: bool,
+}
+
+const SFTP_SERVER: &str = "/usr/lib/openssh/sftp-server";
+
+struct EndedShell;
+
+#[async_trait]
+impl InteractiveShell for EndedShell {
+    async fn write(&mut self, _data: &[u8]) -> Result<(), SshError> {
+        Ok(())
+    }
+    async fn read(&mut self) -> Result<Vec<u8>, SshError> {
+        Ok(Vec::new())
+    }
+    async fn resize(&mut self, _size: PtySize) -> Result<(), SshError> {
+        Ok(())
+    }
+}
+
+fn sftp_with_file() -> Box<dyn ssh_manager_core::ssh::SftpSession> {
+    Box::new(ssh_manager_core::ssh::mock::MockSftpSession::new().with_file("/home/a.txt", "x"))
+}
+
+#[async_trait]
+impl SshTransport for CapabilityTransport {
+    async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
+        match self.exec {
+            Exec::Refused => return Err(SshError::ExecUnavailable("refused".into())),
+            Exec::Hangs => std::future::pending::<()>().await,
+            Exec::Forbidden => panic!("no exec call expected: {command}"),
+            Exec::Works => {}
+        }
+        let stdout = if command.contains("sftp-server") {
+            format!("{SFTP_SERVER}\n")
+        } else {
+            "Linux x 6.1".to_string()
+        };
+        Ok(CommandOutput {
+            stdout: stdout.into_bytes(),
+            stderr: Vec::new(),
+            exit_code: Some(0),
+            truncated: false,
+        })
+    }
+    async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+        if self.shell {
+            Ok(Box::new(EndedShell))
+        } else {
+            Err(SshError::ShellUnavailable("refused".into()))
+        }
+    }
+    async fn open_sftp(&mut self) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        if self.subsystem {
+            Ok(sftp_with_file())
+        } else {
+            Err(SshError::ChannelError("subsystem refused".into()))
+        }
+    }
+    async fn open_sftp_via_exec(
+        &mut self,
+        command: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        assert_ne!(self.exec, Exec::Forbidden, "no exec call expected");
+        assert_eq!(command, SFTP_SERVER, "no sudo, only the probed path");
+        if self.sftp_over_exec {
+            Ok(sftp_with_file())
+        } else {
+            Err(SshError::ExecUnavailable("refused".into()))
+        }
+    }
+    async fn disconnect(&mut self) -> Result<(), SshError> {
+        Ok(())
+    }
+}
+
+async fn connect_capabilities(
+    transport: CapabilityTransport,
+) -> Result<BuiltSession, CommandError> {
+    connect_capabilities_for(transport, false).await
+}
+
+async fn connect_capabilities_for(
+    transport: CapabilityTransport,
+    file_transfer_only: bool,
+) -> Result<BuiltSession, CommandError> {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let mut server = fx.server.clone();
+    server.file_transfer_only = file_transfer_only;
+    if transport.exec == Exec::Hangs {
+        // After the fixture: the SQLite pool needs real time to start.
+        tokio::time::pause();
+    }
+    build_session(
+        &fx.state,
+        Box::new(transport),
+        SessionBuildInput {
+            server_id: server.id,
+            session_id: uuid::Uuid::new_v4(),
+            server,
+            resume: None,
+            persist_chat_session: false,
+            active_config: fx.config.clone(),
+            ai_provider: Box::new(NoopAi),
+            ai_provider_budget: Arc::new(ProviderBudgetGuard::new()),
+            scope_lookup: ScopeLookup {
+                scope: None,
+                incomplete: false,
+            },
+            prompt_language: PromptLanguage::En,
+            second_opinion: None,
+            second_opinion_setup_failed: false,
+            injection_check: None,
+            red_risk_always_confirm: true,
+        },
+    )
+    .await
+}
+
+fn caps(shell: ShellCapability, exec: bool, sftp: bool, via_exec: bool) -> SessionCapabilities {
+    SessionCapabilities {
+        shell,
+        exec,
+        sftp,
+        sftp_via_exec: via_exec,
+    }
+}
+
+#[tokio::test]
+async fn test_exec_refused_means_no_shell_but_sftp_works() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unavailable, false, true, false)
+    );
+}
+
+/// Issue #1667: the tools and the prompt of a session follow what the
+/// server offers; with everything available nothing is added.
+#[tokio::test]
+async fn test_session_tools_and_prompt_follow_the_capabilities() {
+    let no_exec = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    let ctx = no_exec.session.ai.context.lock().await;
+    let names: Vec<&str> = ctx
+        .available_actions
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect();
+    assert!(!names.contains(&"suggest_command"), "{names:?}");
+    assert!(names.contains(&"read_remote_file"));
+    assert!(ctx
+        .system_context
+        .contains("does not allow running commands"));
+    drop(ctx);
+
+    let no_sftp = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    let ctx = no_sftp.session.ai.context.lock().await;
+    let names: Vec<&str> = ctx
+        .available_actions
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect();
+    assert!(names.contains(&"suggest_command"));
+    assert!(!names.contains(&"read_remote_file") && !names.contains(&"write_remote_file"));
+    assert!(ctx.system_context.contains("offers no file access (SFTP)"));
+    drop(ctx);
+
+    let full = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    let ctx = full.session.ai.context.lock().await;
+    assert_eq!(
+        ctx.available_actions,
+        crate::system_prompt::session_action_schemas(crate::system_prompt::PromptLanguage::En)
+    );
+    assert!(!ctx
+        .system_context
+        .contains("does not allow running commands"));
+    assert!(!ctx.system_context.contains("offers no file access"));
+}
+
+#[tokio::test]
+async fn test_exec_that_hangs_means_no_exec_and_no_shell() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Hangs,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    let caps = built.session.capabilities();
+    assert!(!caps.exec);
+    assert_eq!(caps.shell, ShellCapability::Unavailable);
+}
+
+#[tokio::test]
+async fn test_subsystem_refused_opens_sftp_over_exec_and_lists_files() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: false,
+        sftp_over_exec: true,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unknown, true, true, true)
+    );
+    let mut guard = built.session.lock_sftp().await;
+    let entries = guard
+        .sftp_or_err()
+        .unwrap()
+        .list_dir("/home")
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+}
+
+#[tokio::test]
+async fn test_subsystem_and_exec_refused_without_shell_check_keeps_connect_when_shell_possible() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    let caps = built.session.capabilities();
+    assert!(!caps.sftp && !caps.exec);
+    assert_ne!(caps.shell, ShellCapability::Unavailable);
+}
+
+#[tokio::test]
+async fn test_subsystem_refused_and_sftp_over_exec_refused_means_no_sftp() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unknown, true, false, false)
+    );
+}
+
+#[tokio::test]
+async fn test_nothing_usable_fails_the_connect_with_a_clear_code() {
+    let err = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: false,
+    })
+    .await
+    .err()
+    .expect("connect must fail");
+    assert_eq!(err.code, Some("SERVER_NO_USABLE_CHANNEL"));
+}
+
+#[tokio::test]
+async fn test_file_transfer_only_skips_exec_and_shell_and_keeps_sftp() {
+    let built = connect_capabilities_for(
+        CapabilityTransport {
+            exec: Exec::Forbidden,
+            subsystem: true,
+            sftp_over_exec: true,
+            shell: true,
+        },
+        true,
+    )
+    .await
+    .expect("connect");
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unavailable, false, true, false)
+    );
+}
+
+#[tokio::test]
+async fn test_file_transfer_only_fails_naming_the_setting_when_sftp_is_refused() {
+    let err = connect_capabilities_for(
+        CapabilityTransport {
+            exec: Exec::Forbidden,
+            subsystem: false,
+            sftp_over_exec: true,
+            shell: true,
+        },
+        true,
+    )
+    .await
+    .err()
+    .expect("connect must fail");
+    assert_eq!(err.code, Some("FILE_TRANSFER_ONLY_SFTP_FAILED"));
+    assert!(
+        err.message.contains("File transfer only"),
+        "{}",
+        err.message
+    );
+}
+
+#[tokio::test]
+async fn test_normal_server_has_everything() {
+    let built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Works,
+        subsystem: true,
+        sftp_over_exec: false,
+        shell: true,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unknown, true, true, false)
+    );
 }

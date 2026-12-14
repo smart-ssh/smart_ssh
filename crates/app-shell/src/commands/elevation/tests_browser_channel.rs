@@ -291,9 +291,17 @@ async fn test_t10b_a_held_channel_cannot_be_used_after_reactivating_for_another_
         crate::test_support::elevation::working_transport(),
     ));
     // Ausgangslage über den echten Weg: erhöhte Rechte als root aktiv.
-    crate::elevated_sftp::enable(&f.ctx(), "deploy", None, None, false, &BrowserAccess(()))
-        .await
-        .expect("Vorbedingung: Aktivieren als root gelingt");
+    crate::elevated_sftp::enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        None,
+        &BrowserAccess(()),
+    )
+    .await
+    .expect("Vorbedingung: Aktivieren als root gelingt");
     let channel = BrowserChannel::from_request(&f.registry, f.session_id, Some("root".to_string()));
     let mut guard = lock_browser_sftp(&f.session, &channel).await;
     assert!(
@@ -308,6 +316,7 @@ async fn test_t10b_a_held_channel_cannot_be_used_after_reactivating_for_another_
         None,
         Some("www-data"),
         false,
+        None,
         &BrowserAccess(()),
     )
     .await
@@ -427,9 +436,17 @@ async fn test_a_command_already_waiting_on_the_channel_fails_after_the_user_swit
     let f = crate::test_support::elevation::fixture(Box::new(
         crate::test_support::elevation::working_transport(),
     ));
-    crate::elevated_sftp::enable(&f.ctx(), "deploy", None, None, false, &BrowserAccess(()))
-        .await
-        .expect("Vorbedingung: Aktivieren als root gelingt");
+    crate::elevated_sftp::enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        None,
+        &BrowserAccess(()),
+    )
+    .await
+    .expect("Vorbedingung: Aktivieren als root gelingt");
 
     // Befehl B hat den Kanal schon nachgeschlagen und wartet auf die
     // Sperre, die Befehl A gerade hält.
@@ -453,6 +470,7 @@ async fn test_a_command_already_waiting_on_the_channel_fails_after_the_user_swit
             None,
             Some("www-data"),
             false,
+            None,
             &BrowserAccess(()),
         )
         .await
@@ -595,7 +613,7 @@ async fn test_ai_and_mcp_file_actions_never_use_the_elevated_channel() {
     use ssh_manager_core::ssh::mock::MockSftpSession;
 
     use app_logic::confirmation::ConfirmationRegistry;
-    use app_logic::orchestration::{handle_mcp_action_proposed, run_chat_turn};
+    use app_logic::orchestration::{handle_mcp_action_proposed, run_chat_turn, NoApprovalObserver};
     use app_logic::test_support::InMemoryProfileStore;
 
     use crate::test_support::waiting::{expect_within, render_events, NotifyingEmitter};
@@ -659,6 +677,7 @@ async fn test_ai_and_mcp_file_actions_never_use_the_elevated_channel() {
                     path: "/etc/secret.conf".to_string(),
                 },
                 &emitter,
+                &NoApprovalObserver,
                 &profile_store,
                 &confirmations,
                 Some("test-client".to_string()),
@@ -709,7 +728,7 @@ async fn test_mcp_write_actions_never_use_the_elevated_channel() {
     use ssh_manager_core::ssh::mock::MockSftpSession;
 
     use app_logic::confirmation::ConfirmationRegistry;
-    use app_logic::orchestration::handle_mcp_action_proposed;
+    use app_logic::orchestration::{handle_mcp_action_proposed, NoApprovalObserver};
     use app_logic::test_support::InMemoryProfileStore;
 
     use crate::test_support::waiting::{expect_within, render_events, NotifyingEmitter};
@@ -739,6 +758,7 @@ async fn test_mcp_write_actions_never_use_the_elevated_channel() {
             content: "MCP-WRITE".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         Some("test-client".to_string()),
@@ -771,4 +791,28 @@ async fn test_mcp_write_actions_never_use_the_elevated_channel() {
             .is_some(),
         "Vorbedingung — der erhöhte Kanal war die ganze Zeit aktiv"
     );
+}
+
+/// Issue #1666: without command execution there is no elevation, whatever
+/// the profile says; the profile is not even read.
+#[tokio::test]
+async fn test_elevation_is_not_allowed_without_exec() {
+    use app_logic::session::SessionCapabilities;
+    use app_logic::test_support::InMemoryProfileStore;
+    use ssh_manager_core::profiles::ProfileStore;
+    let store = InMemoryProfileStore::new();
+    let mut server = ssh_manager_core::testing::ServerBuilder::new().build();
+    server.elevation_allowed = true;
+    store.create_server(&server).await.unwrap();
+    let session = app_logic::test_support::session_with_transport_and_server_id(
+        Box::new(NoTransport),
+        server.id,
+    );
+
+    assert!(elevation_allowed(&session, &store).await.unwrap());
+    session.set_capabilities_for_tests(SessionCapabilities {
+        exec: false,
+        ..SessionCapabilities::ASSUMED
+    });
+    assert!(!elevation_allowed(&session, &store).await.unwrap());
 }

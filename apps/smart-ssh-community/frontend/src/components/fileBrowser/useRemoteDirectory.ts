@@ -24,12 +24,17 @@ export function useRemoteDirectory(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // `elevatedOverride`: beim Umschalten ist der neue Modus im State noch
-  // nicht angekommen — der Aufrufer übergibt ihn dann explizit.
   // Issue #624: the mode of every listed entry, so an empty listing of a
   // folder can be explained by the folder's own (missing) execute bit.
   const knownDirModes = useRef(new Map<string, number>());
 
+  /**
+   * Lists `targetPath` and, on success, makes it the current path. Resolves to
+   * `true` on success, `false` on failure (the message is then in `error` and
+   * the previous listing stays). `userOverride` replaces `channelUser` when
+   * switching the mode: the new mode has not reached the state yet, so the
+   * caller passes it explicitly (`null` = normal channel).
+   */
   const load = useCallback(
     (targetPath: string, userOverride?: string | null): Promise<boolean> => {
       setLoading(true);
@@ -82,6 +87,7 @@ export function useRemoteDirectory(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per session
   }, [sessionId]);
 
+  // Current path for callbacks that must not close over a stale render.
   const pathRef = useRef(path);
   pathRef.current = path;
   /** Issue #355: reloads the current directory on the normal channel (home if it is gone). */

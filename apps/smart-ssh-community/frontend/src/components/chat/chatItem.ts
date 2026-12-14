@@ -1,7 +1,8 @@
 import { type ComposerAttachment } from "../../extensions/registry";
-import type { ActionOrigin, ActionResultPayload, AiAction, AutoExecRule, Decision, RiskAssessment, WebActivityDto, QuestionOption } from "../../api/types";
+import type { ActionOrigin, ActionResultPayload, AiAction, PreviousFile, AutoExecRule, Decision, RiskAssessment, WebActivityDto, QuestionOption, ProviderActivityDto, ProviderConfirmationOptionDto } from "../../api/types";
 import type { TranslateFn } from "../../i18nTypes";
 
+/** One entry of the chat transcript; `type` selects the card that renders it. */
 export type ChatItem =
   | {
       type: "user";
@@ -50,14 +51,10 @@ export type ChatItem =
       previousNoteContent: string | null;
       /** Spec 0018, Abschnitt 7 — nur bei `SuggestCommand` relevant. */
       usesStoredSudoPassword: boolean;
-      /** Spec 0020, Abschnitt 4.2, Punkt 3 — nur bei `WriteRemoteFile`
-       * gesetzt (`null` bei neuer oder bei binärer Datei — dann
-       * unterscheidet `previousFileSize`). */
-      previousFileContent: string | null;
-      previousFileSize: number | null;
-      /** Issue #1559 — `true` only when the existing file is over the preview cap
-       * (content and size are then both `null`). */
-      previousFileTooLarge: boolean;
+      /** Spec 0020, Abschnitt 4.2, Punkt 3 — only for `WriteRemoteFile`:
+       * the existing target file (text / binary / over the preview cap,
+       * issue #1559); `null` for a new file. */
+      previousFile: PreviousFile | null;
       /** Spec 0023, Abschnitt 3 — nur bei `ProposeNoteUpdate` gesetzt,
        * *immer* angezeigt (auch wenn es der aktuell offene Server der
        * Session ist — Konsistenz statt Redundanzvermeidung). */
@@ -159,6 +156,24 @@ export type ChatItem =
   // (`chat-web-activity`) und aus einer fortgesetzten Historie gleich
   // dargestellt.
   | { type: "webActivity"; id: string; activity: WebActivityDto; activityId?: string }
+  // Issue #1641 (Spec 0006 §5b): an activity notice of the AI provider; the
+  // item id is `provider-activity:<activity.id>`, so a later notice with the
+  // same activity id replaces it.
+  | { type: "providerActivity"; id: string; activity: ProviderActivityDto }
+  // Issue #1641: a question the AI provider asks. Not an action proposal:
+  // answering never runs anything on a server.
+  | {
+      type: "providerConfirmation";
+      id: string;
+      requestId: string;
+      title: string;
+      detail: string | null;
+      options: ProviderConfirmationOptionDto[];
+      /** `open` until answered (here or by `settled`), `cancelled` when the
+       * backend closed it without an answer (counts as rejected). */
+      status: "open" | "answered" | "cancelled";
+      chosenOptionId: string | null;
+    }
   // Issue #471 (Spec 0110, §5): Anhänge einer fortgesetzten Nutzer-Nachricht.
   | {
       type: "historyAttachments";
@@ -206,11 +221,8 @@ export function describeAction(
   };
 }
 
-/// `Decision::Confirm`/`Deny`-Reasons aus der Filter-Engine sind
-/// `"; "`-getrennte Einzelgründe (`crate::filter::engine::merge_reasons`).
-/// Als ein durchgehender Satz mit Semikola wirkt das bei mehreren Gründen
-/// unübersichtlich — hier stattdessen als kompakte, durch " · " getrennte
-/// Liste dargestellt.
+/** Separator the backend puts before the checker's reason in an
+ * injection-suspected confirmation reason; see {@link splitInjectionReason}. */
 export const INJECTION_REASON_MARKER = "\nReason: ";
 
 /** Issue #693: splits the checker's reason off a confirmation reason of
@@ -231,6 +243,9 @@ export function splitInjectionReason(
   };
 }
 
+/** `Decision::Confirm`/`Deny` reasons from the filter engine are `"; "`-joined
+ * single reasons (`crate::filter::engine::merge_reasons`). Shows them as a
+ * compact list joined by " · ", with duplicates removed. */
 export function formatReason(reason: string): string {
   return reason
     .split("; ")
@@ -240,17 +255,18 @@ export function formatReason(reason: string): string {
 
 export const MCP_CLIENT_NAME_MAX_LENGTH = 40;
 
-/** Unabhängiger Review-Pass (Spec 0028): `clientName` ist ein vom
- * MCP-Client selbst gewählter, ungeprüfter String (Handshake-`clientInfo.
- * name`) — ohne Längenbegrenzung könnte ein sehr langer Name das
- * Badge-Layout sprengen (Risiko-/Entscheidungs-Badge in eine zweite Zeile
- * gedrückt). Kürzt auf {@link MCP_CLIENT_NAME_MAX_LENGTH} Zeichen. */
+/** `clientName` is an unchecked string chosen by the MCP client itself
+ * (handshake `clientInfo.name`); without a limit a very long name would break
+ * the badge layout (risk/decision badge pushed onto a second line). Trims it
+ * and cuts it to {@link MCP_CLIENT_NAME_MAX_LENGTH} characters plus "…". */
 export function truncateMcpClientName(name: string): string {
   const trimmed = name.trim();
   if (trimmed.length <= MCP_CLIENT_NAME_MAX_LENGTH) return trimmed;
   return `${trimmed.slice(0, MCP_CLIENT_NAME_MAX_LENGTH)}…`;
 }
 
+/** Text, colour class and icon of the decision badge on an action card
+ * (auto-executed, confirmation needed, or blocked). */
 export function decisionBadge(
   t: TranslateFn,
   decision: Decision,

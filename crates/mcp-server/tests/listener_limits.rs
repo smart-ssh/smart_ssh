@@ -40,6 +40,7 @@ impl McpBackend for NoopBackend {
         _: ServerId,
         _: AiAction,
         _: Option<String>,
+        _: mcp_server::ApprovalSignal,
     ) -> Result<ActionOutcome, LookupError> {
         Err(LookupError::UnknownServer)
     }

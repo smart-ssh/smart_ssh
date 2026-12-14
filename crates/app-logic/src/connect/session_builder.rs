@@ -1,7 +1,8 @@
 //! Session assembly after a successful transport (issue #839).
 //!
 //! Everything that turns a connected transport into a [`Session`] without
-//! needing the Tauri runtime: the OS and root probes, the sudo password, the
+//! needing the Tauri runtime: the capability probes (command execution, OS,
+//! root, SFTP, shell), the sudo password, the
 //! redactor (with the extension's known secrets), the system prompt, the
 //! chat history and the `SessionParts` literal. What needs Tauri (the
 //! extension scope of the local pseudo-server, the prompt language, the
@@ -25,10 +26,11 @@ use ssh_manager_core::ssh::{CommandShell, ConnectionLossWatch, SshTransport};
 use persistence_sqlite::AiProviderConfig;
 
 use crate::ai_usage::{AiUsageReporting, AiUsageSource};
+use crate::capability_probes;
 use crate::error::CommandError;
 use crate::session::{
     history_contains_untrusted_content, AiConfig, ChatPersistence, SafetyState, Session,
-    SessionParts, TransportState,
+    SessionCapabilities, SessionParts, ShellCapability, TransportState,
 };
 use crate::session_extension::ScopeLookup;
 use crate::state::{AppState, SessionId};
@@ -104,7 +106,7 @@ pub async fn build_session_system_context(
 ) -> (crate::compaction::SystemContextParts, bool) {
     // Spec 0032: the local pseudo-server has no `servers` row, so
     // `get_server` would always fail for it and silently drop its notes
-    // (independent review, docs/adr/0026). A failed lookup is logged: it
+    // (docs/adr/0026). A failed lookup is logged: it
     // means security-relevant context vanishes from the prompt. Spec 0039,
     // section 3: sections stay separate so each is fenced on its own.
     let note_sections: Vec<(String, String)> = if crate::dto::is_local(*server_id) {
@@ -188,29 +190,70 @@ pub async fn build_session(
     } = input;
     let is_local = crate::dto::is_local(server_id);
 
-    let sanitized_os = if let Ok(uname_output) = transport.execute("uname -a").await {
-        let uname_text = String::from_utf8_lossy(&uname_output.stdout);
-        crate::orchestration::sanitize_uname_output(&uname_text)
+    // Issue #1666: what the server offers is decided at connect: command
+    // execution by the probes, then SFTP (subsystem, else over exec), then
+    // whether a shell can still be expected.
+    //
+    // Issue #1669: a profile marked "file transfer only" asks the server
+    // nothing but the SFTP subsystem: no exec probe, no exec fallback and no
+    // shell check.
+    let file_transfer_only = server.file_transfer_only;
+    let exec_probes = if file_transfer_only {
+        capability_probes::ExecProbes::none()
     } else {
-        None
+        capability_probes::run_exec_probes(transport.as_mut(), is_local).await
     };
-
-    let command_shell = transport.probe_command_shell().await;
-
-    // Issue #544: root probe for the file browser's elevation controls. Real
-    // SSH sessions only; any failure means "unknown" (never fails connect).
-    let is_root = if is_local {
-        None
+    // Which shell runs the commands (`posix_shell` below). Without command
+    // execution (none offered, or "file transfer only") nothing is asked:
+    // the shell stays unknown, so commands keep needing confirmation.
+    let command_shell = if exec_probes.exec {
+        transport.probe_command_shell().await
     } else {
-        match transport.execute("id -u").await {
-            Ok(out) => {
-                crate::orchestration::parse_id_u_output(&String::from_utf8_lossy(&out.stdout))
-            }
-            Err(err) => {
-                tracing::debug!(error = %err, "id -u probe failed");
-                None
-            }
+        CommandShell::Other
+    };
+    let sanitized_os = exec_probes.sanitized_os;
+    let is_root = exec_probes.is_root;
+    let exec = exec_probes.exec;
+    let fallback = crate::sftp_open::Fallback::for_exec(exec);
+    let connect_sftp = match crate::sftp_open::open_sftp(transport.as_mut(), fallback).await {
+        Ok(opened) => Some(opened),
+        Err(err) => {
+            tracing::info!(code = err.code(), "SFTP is not available on this server");
+            None
         }
+    };
+    if file_transfer_only && connect_sftp.is_none() {
+        transport.disconnect().await.ok();
+        return Err(CommandError::with_code(
+            "SFTP is not available on this server, but the server is set to \"File transfer only\". \
+             Turn off \"File transfer only\" in the server settings to use the terminal.",
+            crate::error::FILE_TRANSFER_ONLY_SFTP_FAILED,
+        ));
+    }
+    let shell = if exec {
+        ShellCapability::Unknown
+    } else if file_transfer_only {
+        ShellCapability::Unavailable
+    } else if connect_sftp.is_some() || !capability_probes::shell_possible(transport.as_mut()).await
+    {
+        // Without command execution there is no shell either; only a server
+        // that offers nothing else is asked once.
+        ShellCapability::Unavailable
+    } else {
+        ShellCapability::Unknown
+    };
+    if shell == ShellCapability::Unavailable && connect_sftp.is_none() {
+        transport.disconnect().await.ok();
+        return Err(CommandError::with_code(
+            "The server offers no shell, no command execution and no SFTP for this login.",
+            crate::error::SERVER_NO_USABLE_CHANNEL,
+        ));
+    }
+    let capabilities = SessionCapabilities {
+        shell,
+        exec,
+        sftp: connect_sftp.is_some(),
+        sftp_via_exec: matches!(connect_sftp, Some((_, true))),
     };
 
     // Spec 0018, Abschnitt 6: read once; a missing entry is `None`, no hard
@@ -232,8 +275,16 @@ pub async fn build_session(
         state.session_extension.as_deref(),
         extension_scope.as_ref(),
     );
-    let (redactor, redaction_incomplete) =
-        crate::session_extension::redactor_for_connect(&sudo, &scope_lookup, &extension_secrets);
+    let extension_incomplete = crate::session_extension::known_secrets_incomplete(
+        state.session_extension.as_deref(),
+        extension_scope.as_ref(),
+    );
+    let (redactor, redaction_incomplete) = crate::session_extension::redactor_for_connect(
+        &sudo,
+        &scope_lookup,
+        &extension_secrets,
+        extension_incomplete,
+    );
 
     let (mut system_context_parts, notes_present) = build_session_system_context(
         prompt_language,
@@ -253,10 +304,20 @@ pub async fn build_session(
     )
     .await;
     let notes_present = notes_present || extension_present;
+    // Issue #1667: what the server does not allow. Appended to the base,
+    // which otherwise ends with the allow-rules section; `send_turn_impl`
+    // does the same on every message from the live capabilities.
+    system_context_parts
+        .base
+        .push_str(&crate::system_prompt::capabilities_section(
+            system_context_parts.language,
+            capabilities,
+        ));
     let system_context = system_context_parts.assemble();
     // Issue #323: the `suggest_command` description follows the prompt language.
+    // Issue #1667: only the tools the server allows.
     let available_actions =
-        crate::system_prompt::session_action_schemas(system_context_parts.language);
+        crate::system_prompt::available_action_schemas(system_context_parts.language, capabilities);
 
     // Spec 0064: the banner is its own fenced history message, built fresh on
     // every connect and put before the (resumed or fresh) history; it is not
@@ -325,7 +386,7 @@ pub async fn build_session(
     // `resume`: the stored history MUST be loadable (Spec 0034, section 5,
     // point 1); a load failure is a hard error, not a fallback to an empty
     // history. The SSH connection is already up, so both error branches
-    // disconnect explicitly (independent review, Spec 0040, section 7).
+    // disconnect explicitly (Spec 0040, section 7).
     let (mut initial_history, chat_session_id, initial_summary) = if let Some(existing_id) = resume
     {
         let store = &state.chat_session_store;
@@ -373,7 +434,7 @@ pub async fn build_session(
                 None
             }
         };
-        // Deliberately NO round truncation here (spec-reviewer finding): it
+        // Deliberately NO round truncation here: it
         // would cut every resumed session to the last rounds regardless of
         // the token budget, and `history_contains_untrusted_content` below
         // could miss earlier injected content. `compact_for_send` runs
@@ -418,6 +479,7 @@ pub async fn build_session(
         redactor: crate::session::SwappableRedactor::new(redactor),
         ai: AiConfig {
             provider: ai_provider,
+            provider_confirmations: Default::default(),
             provider_budget: ai_provider_budget,
             context: tokio::sync::Mutex::new(SessionContext {
                 system_context,
@@ -483,8 +545,12 @@ pub async fn build_session(
     })
     .with_start_directory(start_directory)
     .with_is_root(is_root)
+    .with_capabilities(capabilities, loss_watch.clone())
     .with_usage_reporting(Some(ai_usage_reporting))
     .with_activity_reporting(activity_reporting);
+    if let Some((sftp, _)) = connect_sftp {
+        session.install_connect_sftp(sftp).await;
+    }
     // Byte-wise copy: stays masked if a later lookup fails (issue #843).
     session.redactor.add_secret_values(&extension_secrets);
     Ok(BuiltSession {
@@ -516,11 +582,16 @@ pub async fn redaction_for_reconnect(
         state.session_extension.as_deref(),
         scope_lookup.scope.as_ref(),
     );
+    let extension_incomplete = crate::session_extension::known_secrets_incomplete(
+        state.session_extension.as_deref(),
+        scope_lookup.scope.as_ref(),
+    );
     let (redactor, incomplete) = crate::session_extension::redactor_for_reconnect(
         session,
         &sudo,
         scope_lookup,
         &extension_secrets,
+        extension_incomplete,
     );
     (redactor, incomplete, sudo.0)
 }

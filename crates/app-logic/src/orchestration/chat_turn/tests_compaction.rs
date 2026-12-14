@@ -39,11 +39,9 @@ fn truncation_marker(language: crate::system_prompt::PromptLanguage) -> &'static
 /// rollierende Zusammenfassung.
 fn summary_marker(language: crate::system_prompt::PromptLanguage) -> &'static str {
     match language {
-        crate::system_prompt::PromptLanguage::De => {
-            "[Zusammenfassung der bisherigen Konversation: "
-        }
+        crate::system_prompt::PromptLanguage::De => "[Zusammenfassung der bisherigen Konversation.",
         crate::system_prompt::PromptLanguage::En
-        | crate::system_prompt::PromptLanguage::Other(_) => "[Summary of the conversation so far: ",
+        | crate::system_prompt::PromptLanguage::Other(_) => "[Summary of the conversation so far.",
     }
 }
 
@@ -360,14 +358,14 @@ async fn test_immich_case_large_note_and_long_history_stays_under_budget() {
 
 // --- Spec 0057, §2: rollierende Zusammenfassung (Etappe 3) -------------
 
-fn user_msg(text: &str) -> ChatMessage {
+pub(super) fn user_msg(text: &str) -> ChatMessage {
     ChatMessage {
         role: Role::User,
         content: MessageContent::Text(text.to_string()),
     }
 }
 
-fn command_result_msg(command: &str, stdout: &str) -> ChatMessage {
+pub(super) fn command_result_msg(command: &str, stdout: &str) -> ChatMessage {
     ChatMessage {
         role: Role::ActionResult,
         content: MessageContent::CommandResult {
@@ -383,16 +381,14 @@ fn command_result_msg(command: &str, stdout: &str) -> ChatMessage {
 /// Nachricht) direkt in `session.context` — für Tests, die eine lange
 /// Historie brauchen, ohne dafür jede Runde über einen echten
 /// `run_chat_turn` laufen zu lassen.
-async fn push_synthetic_rounds(session: &Session, count: usize, stdout_bytes_each: usize) {
+pub(super) async fn push_synthetic_rounds(session: &Session, count: usize, bytes: usize) {
     let mut ctx = session.ai.context.lock().await;
     let mut flags = session.safety.mcp_origin_flags.lock().unwrap();
     for i in 0..count {
         ctx.history.push(user_msg(&format!("Frage {i}")));
         flags.push(false);
-        ctx.history.push(command_result_msg(
-            &format!("cmd-{i}"),
-            &"x".repeat(stdout_bytes_each),
-        ));
+        ctx.history
+            .push(command_result_msg(&format!("cmd-{i}"), &"x".repeat(bytes)));
         flags.push(false);
     }
 }
@@ -1143,6 +1139,7 @@ async fn test_mcp_action_on_shared_human_session_writes_no_persisted_history() {
             path: "/home/deploy/app.conf".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Mcp {
@@ -1244,6 +1241,7 @@ async fn test_mcp_rounds_excluded_from_persisted_summary_but_retained_in_activit
             command: "cat mcp_secret.log".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Mcp {
@@ -1477,6 +1475,7 @@ async fn test_mcp_action_within_existing_chat_round_only_excludes_the_mcp_messag
             command: "cat mcp_secret.log".to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Mcp {
@@ -2138,9 +2137,8 @@ async fn test_english_prompt_gets_english_wrapper_for_a_generated_summary() {
 
     let texts = history_texts(&result);
     assert!(
-        texts
-            .iter()
-            .any(|t| t == "[Summary of the conversation so far: Nutzer prüfte Logs.]"),
+        texts.iter().any(|t| t
+            == &crate::system_prompt::summary_notice(PromptLanguage::En, "Nutzer prüfte Logs.")),
         "die erzeugte Zusammenfassung muss in der englischen Hülle stehen: {texts:?}"
     );
     assert!(
@@ -2160,11 +2158,11 @@ async fn test_reused_summary_wrapper_follows_the_prompt_language() {
     for (language, expected) in [
         (
             PromptLanguage::En,
-            "[Summary of the conversation so far: Vorhandene Zusammenfassung.]",
+            crate::system_prompt::summary_notice(PromptLanguage::En, "Vorhandene Zusammenfassung."),
         ),
         (
             PromptLanguage::De,
-            "[Zusammenfassung der bisherigen Konversation: Vorhandene Zusammenfassung.]",
+            crate::system_prompt::summary_notice(PromptLanguage::De, "Vorhandene Zusammenfassung."),
         ),
     ] {
         let received_contexts = std::sync::Arc::new(StdMutex::new(Vec::new()));
@@ -2187,7 +2185,7 @@ async fn test_reused_summary_wrapper_follows_the_prompt_language() {
         assert!(received_contexts.lock().unwrap().is_empty());
         assert_eq!(result.history[0].role, Role::ActionResult);
         assert!(
-            matches!(&result.history[0].content, MessageContent::Text(t) if t == expected),
+            matches!(&result.history[0].content, MessageContent::Text(t) if *t == expected),
             "{language:?}: {:?}",
             result.history[0]
         );

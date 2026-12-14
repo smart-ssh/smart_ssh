@@ -1,3 +1,4 @@
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { useEffect, useReducer, useRef, type Dispatch } from "react";
 import { getChatHistory, getChatResync } from "../../api/api";
 import { isRetryableAiError } from "../../api/errorCodes";
@@ -19,6 +20,9 @@ import {
   onChatDocumentGenerated,
   onChatError,
   onChatInjectionCheck,
+  onChatProviderActivity,
+  onChatProviderConfirmation,
+  onChatProviderConfirmationSettled,
   onChatQuestionAsked,
   onChatQueuedMessagesSent,
   onChatResponseCancelled,
@@ -47,7 +51,9 @@ export interface UseChatTranscriptOptions {
 
 /**
  * Subscribes to the chat events of one session and reduces them into the
- * visible transcript (see `chatTranscriptReducer`). The subscription effect
+ * visible transcript (see `chatTranscriptReducer`). Also loads the history of
+ * a resumed session, rebuilds the transcript when the app becomes visible
+ * again, and drives the wait/retry clocks. The event subscription effect
  * depends only on `sessionId`.
  */
 export function useChatTranscript(
@@ -94,6 +100,9 @@ export function useChatTranscript(
     let cancelled = false;
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
+      // Taken when the request is sent, not when the answer arrives (issue #1823).
+      const token = freshId();
+      dispatch({ type: "resyncRequested", token });
       getChatResync(sessionId)
         .then((resync) => {
           if (cancelled) return;
@@ -102,9 +111,16 @@ export function useChatTranscript(
           if (pending) {
             rebuilt.push(actionItemFromProposed(pending, optionsRef.current.riskSecondOpinionEnabled));
           }
-          dispatch({ type: "resynced", rebuilt, pendingActionId: pending?.actionId ?? null });
+          dispatch({
+            type: "resynced",
+            token,
+            rebuilt,
+            pendingActionId: pending?.actionId ?? null,
+            openProviderRequests: resync.openProviderRequests,
+          });
         })
         .catch(() => {
+          dispatch({ type: "resyncFailed", token });
           // Best-effort like the initial history load: keep what is shown.
         });
     };
@@ -116,27 +132,32 @@ export function useChatTranscript(
   }, [sessionId]);
 
   useEffect(() => {
-    // Spec 0061 Follow-up: timers for removing the `aiBudgetWaiting` card must
+    // Spec 0061: timers for removing the `aiBudgetWaiting` card must
     // not outlive the session / unmount.
     const pendingBudgetTimers: number[] = [];
+    // Every chat event carries its session; events of other sessions are dropped.
+    const onSession = <E extends { sessionId: string }>(
+      subscribe: (handler: (payload: E) => void) => Promise<UnlistenFn>,
+      handler: (payload: E) => void,
+    ) =>
+      subscribe((payload) => {
+        if (payload.sessionId !== sessionId) return;
+        handler(payload);
+      });
     const unlisten = [
-      onChatAiRequestStarted((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatAiRequestStarted, (e) => {
         dispatch({ type: "aiRequestStarted", provider: e.providerName, now: Date.now() });
       }),
-      onChatTextDelta((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatTextDelta, (e) => {
         dispatch({ type: "textDelta", delta: e.delta, now: Date.now(), newId: freshId() });
       }),
-      onChatActionProposed((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatActionProposed, (e) => {
         dispatch({
           type: "actionProposed",
           item: actionItemFromProposed(e, optionsRef.current.riskSecondOpinionEnabled),
         });
       }),
-      onRiskAssessmentUpdated((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onRiskAssessmentUpdated, (e) => {
         dispatch({
           type: "riskAssessmentUpdated",
           actionId: e.actionId,
@@ -145,29 +166,23 @@ export function useChatTranscript(
           secondOpinionUnavailable: e.secondOpinionUnavailable,
         });
       }),
-      onActionDecisionEscalated((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onActionDecisionEscalated, (e) => {
         dispatch({ type: "decisionEscalated", actionId: e.actionId, reason: e.reason, code: e.code });
       }),
-      onChatActionOutput((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatActionOutput, (e) => {
         dispatch({ type: "actionOutput", actionId: e.actionId, event: e });
       }),
-      onChatActionWaitingInput((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatActionWaitingInput, (e) => {
         dispatch({ type: "actionWaitingInput", actionId: e.actionId, waiting: e.waiting });
       }),
-      onActionConfirmationSettled((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onActionConfirmationSettled, (e) => {
         dispatch({ type: "confirmationSettled", actionId: e.actionId, reason: e.reason });
         optionsRef.current.onActionSettled(sessionId);
       }),
-      onChatActionResult((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatActionResult, (e) => {
         dispatch({ type: "actionResult", actionId: e.actionId, result: e.result });
       }),
-      onChatError((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatError, (e) => {
         dispatch({
           type: "error",
           id: freshId(),
@@ -184,8 +199,7 @@ export function useChatTranscript(
           isRetryableCode: isRetryableAiError(e.code),
         });
       }),
-      onChatAiRetrying((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatAiRetrying, (e) => {
         const now = Date.now();
         dispatch({
           type: "aiRetrying",
@@ -195,57 +209,64 @@ export function useChatTranscript(
           now,
         });
       }),
-      onChatResponseTruncated((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatResponseTruncated, () => {
         dispatch({ type: "responseTruncated", newId: freshId() });
       }),
-      onChatInjectionCheck((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatInjectionCheck, (e) => {
         const { sessionId: _s, itemId, ...rest } = e;
         dispatch({ type: "injectionCheck", itemId, state: rest as InjectionCheckState });
       }),
-      onChatWebActivity((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatWebActivity, (e) => {
         dispatch({ type: "webActivity", id: freshId(), activity: e.activity, activityId: e.activityId });
       }),
-      onChatResponseEmpty((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatProviderActivity, (e) => {
+        dispatch({ type: "providerActivity", activity: e.activity });
+      }),
+      onSession(onChatProviderConfirmation, (e) => {
+        dispatch({
+          type: "providerConfirmationAsked",
+          id: freshId(),
+          requestId: e.requestId,
+          title: e.title,
+          detail: e.detail,
+          options: e.options,
+        });
+      }),
+      onSession(onChatProviderConfirmationSettled, (e) => {
+        dispatch({
+          type: "providerConfirmationSettled",
+          requestId: e.requestId,
+          chosenOptionId: e.chosenOptionId,
+        });
+      }),
+      onSession(onChatResponseEmpty, () => {
         dispatch({ type: "responseEmpty", id: freshId() });
       }),
-      onChatResponseRefused((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatResponseRefused, () => {
         dispatch({ type: "responseRefused", id: freshId() });
       }),
-      onChatWebResearchUnavailable((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatWebResearchUnavailable, () => {
         dispatch({ type: "webResearchUnavailable", id: freshId() });
       }),
-      onChatQueuedMessagesSent((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatQueuedMessagesSent, () => {
         dispatch({ type: "queuedMessagesSent" });
       }),
-      onChatContextUsage((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatContextUsage, (e) => {
         dispatch({ type: "contextUsage", inputTokens: e.inputTokens, windowTokens: e.windowTokens });
       }),
-      onChatContextCompacted((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatContextCompacted, () => {
         dispatch({ type: "contextCompacted", id: freshId() });
       }),
-      onChatResponseCancelled((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatResponseCancelled, () => {
         dispatch({ type: "responseCancelled", id: freshId() });
       }),
-      onChatAutoContinuationLimitReached((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatAutoContinuationLimitReached, (e) => {
         dispatch({ type: "autoContinuationLimitReached", id: freshId(), limit: e.limit });
       }),
-      onChatAutoContinuationStarted((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatAutoContinuationStarted, () => {
         dispatch({ type: "autoContinuationStarted" });
       }),
-      onAiBudgetWaiting((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onAiBudgetWaiting, (e) => {
         const id = freshId();
         dispatch({ type: "aiBudgetWaiting", id, waitSeconds: e.waitSeconds });
         // Spec 0061 §4: the card vanishes once the request goes out. There is
@@ -255,8 +276,7 @@ export function useChatTranscript(
           window.setTimeout(() => dispatch({ type: "itemRemoved", id }), Math.max(e.waitSeconds, 1) * 1000),
         );
       }),
-      onChatQuestionAsked((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatQuestionAsked, (e) => {
         dispatch({
           type: "questionAsked",
           id: freshId(),
@@ -266,8 +286,7 @@ export function useChatTranscript(
           multiSelect: e.multiSelect,
         });
       }),
-      onChatDocumentGenerated((e) => {
-        if (e.sessionId !== sessionId) return;
+      onSession(onChatDocumentGenerated, (e) => {
         dispatch({
           type: "documentGenerated",
           id: freshId(),

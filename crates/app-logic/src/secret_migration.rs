@@ -121,8 +121,11 @@ async fn refs_in_database(store: &SqliteProfileStore) -> Result<Vec<CredentialRe
         }
     }
     for provider in &providers {
-        if is_migratable(&provider.credential_ref) && !refs.contains(&provider.credential_ref) {
-            refs.push(provider.credential_ref.clone());
+        // Issue #1637: an extension config whose kind needs no credential has none.
+        if let Some(reference) = &provider.credential_ref {
+            if is_migratable(reference) && !refs.contains(reference) {
+                refs.push(reference.clone());
+            }
         }
     }
     Ok(refs)

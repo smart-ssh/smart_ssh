@@ -2,12 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ServerFormSections } from "../../extensions/FormSlots";
 import {
-  commandErrorMessage,
-  largeNoteDialogThresholdChars,
-  requestNoteShrink,
   updateLocalServerNotes,
   updateLocalServerTags,
 } from "../../api/api";
+import { useLargeNote } from "../../hooks/useLargeNote";
 import { commandErrorText } from "../../api/errorCodes";
 import type { ServerDto } from "../../api/types";
 import { Button, Icon, TabPanel, Tabs } from "../ui";
@@ -49,31 +47,10 @@ export function LocalServerForm({ loaded, model, tabs, error, setError, onSaved,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- auto-focus once per loaded server, guarded by a ref
   }, [loaded.id]);
-  // Spec 0058, Teil 1 (Etappe 5): derselbe Hinweis wie `NotesPanel`, hier
-  // für den lokalen Pseudo-Server separat nachgebaut (der `NotesPanel`
-  // nicht verwendet, s. Kommentar am lokalen Zweig unten).
-  const [largeLocalNoteThreshold, setLargeLocalNoteThreshold] = useState<number | null>(null);
-  const [localShrink, setLocalShrink] = useState<{ requesting: boolean; error: string | null }>({
-    requesting: false,
-    error: null,
-  });
-  useEffect(() => {
-    largeNoteDialogThresholdChars()
-      .then(setLargeLocalNoteThreshold)
-      .catch((err) => console.error(commandErrorMessage(err)));
-  }, []);
-  // Spec 0079, A4: Unicode-Skalarwerte (`[...text].length`), nicht Byte.
-  const isLocalNoteLarge =
-    largeLocalNoteThreshold !== null && [...localNotes].length >= largeLocalNoteThreshold;
-  const handleSummarizeLocalNoteNow = async () => {
-    setLocalShrink({ requesting: true, error: null });
-    try {
-      await requestNoteShrink(loaded.id);
-      setLocalShrink((prev) => ({ ...prev, requesting: false }));
-    } catch (err) {
-      setLocalShrink({ requesting: false, error: commandErrorMessage(err) });
-    }
-  };
+  // Spec 0058, part 1: the same large-note hint as `NotesPanel`; the local
+  // pseudo-server keeps its own editor and Save button
+  // (`updateLocalServerNotes`).
+  const largeNote = useLargeNote(loaded.id, localNotes);
 
   const handleSaveLocalTags = async () => {
     setSavingLocal((prev) => ({ ...prev, tags: true }));
@@ -102,7 +79,6 @@ export function LocalServerForm({ loaded, model, tabs, error, setError, onSaved,
       setSavingLocal((prev) => ({ ...prev, notes: false }));
     }
   };
-
 
   return (
     <div className="max-w-2xl space-y-6 p-4" onChange={() => markDirty()}>
@@ -148,18 +124,18 @@ export function LocalServerForm({ loaded, model, tabs, error, setError, onSaved,
       <NotesTab idBase={tabsIdBase} active={activeTab === "notes"} serverId={loaded.id} dirty={dirty}>
         <div className="block text-sm text-fg-muted">
           {t("common.notes")}
-          {isLocalNoteLarge && (
+          {largeNote.isLarge && (
             <div className="mt-1 rounded border border-warning-border/50 bg-warning-subtle/30 px-3 py-2 text-xs text-warning-fg-soft">
               <p>{t("serverForm.largeNoteHint")}</p>
               <Button variant="bare"
                 type="button"
-                onClick={handleSummarizeLocalNoteNow}
-                disabled={localShrink.requesting}
+                onClick={largeNote.summarizeNow}
+                disabled={largeNote.requesting}
                 className="mt-1.5 underline hover:no-underline disabled:opacity-50"
               >
-                {localShrink.requesting ? t("serverForm.summarizeRequesting") : t("serverForm.summarizeNow")}
+                {largeNote.requesting ? t("serverForm.summarizeRequesting") : t("serverForm.summarizeNow")}
               </Button>
-              {localShrink.error && <p className="mt-1 text-danger-fg">{localShrink.error}</p>}
+              {largeNote.error && <p className="mt-1 text-danger-fg">{largeNote.error}</p>}
             </div>
           )}
           <textarea

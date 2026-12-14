@@ -4,14 +4,16 @@ import type { RateState } from "../../lib/transferRate";
 import type { PreviewReadFailure } from "../../lib/previewReadFailure";
 import type { LocalFilePreviewDto, RemoteEntryDto } from "../../api/types";
 
-/** Issue #653: display order of the hideable columns (Name comes first). */
+/** Display order of the hideable columns (Name comes first). */
 export const COLUMN_ORDER: readonly HideableFileColumn[] = ["size", "permissions", "modified", "owner"];
 
+/** Capabilities of the platform detected at call time. */
 export const currentCaps = () => platformCapabilities(detectFallbackPlatform());
 
+/** What triggered a path change: `rename` (rename prompt) or `move` (to another directory). */
 export type MoveKind = "rename" | "move";
 
-/** Focuses the ⋮ button of the entry with this path (no-op for the context menu). */
+/** Finds the ⋮ button of the entry with this path; `null` if none is rendered (e.g. context menu on a row). */
 export function findMenuTrigger(path: string): HTMLElement | null {
   for (const el of document.querySelectorAll<HTMLElement>("[data-menu-trigger]")) {
     if (el.dataset.menuTrigger === path) return el;
@@ -19,15 +21,17 @@ export function findMenuTrigger(path: string): HTMLElement | null {
   return null;
 }
 
+/** Focuses the ⋮ button of the entry with this path; no-op if there is none. */
 export function focusMenuTrigger(path: string): void {
   findMenuTrigger(path)?.focus();
 }
 
+/** Bytes as megabytes (1 MiB = 1 MB here) with one decimal, without unit. */
 export function formatMb(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1);
 }
 
-/** Issue #570: Namen für neue Einträge — nicht leer, kein `/`, nicht `.`
+/** Namen für neue Einträge — nicht leer, kein `/`, nicht `.`
  * oder `..` (wie bei Umbenennen). */
 export function isValidEntryName(name: string): boolean {
   return name !== "" && !name.includes("/") && name !== "." && name !== "..";
@@ -50,6 +54,7 @@ export type OpenEntryMenu = {
   anchor: "row" | { x: number; y: number };
 };
 
+/** One row of the transfer list: a running, finished, stopped or failed file operation. */
 export interface Transfer {
   id: string;
   kind: "upload" | "download" | "delete" | "chmod" | "chown";
@@ -58,25 +63,25 @@ export interface Transfer {
   error: string | null;
   /** Stable error code of `error` (`SshError::code`), when the backend sent one. */
   errorCode?: string;
-  /** Issue #621: the transfer started while elevated mode was on. */
+  /** The transfer started while elevated mode was on. */
   startedElevated?: boolean;
-  /** Issue #621: finished successfully, but elevated mode ended meanwhile —
+  /** Finished successfully, but elevated mode ended meanwhile —
    * the row stays (as done) with a note. */
   doneElevationEnded?: boolean;
-  /** Issue #622: bytes transferred so far (progress events, throttled). */
+  /** Bytes transferred so far (progress events, throttled). */
   bytesDone?: number;
-  /** Issue #623: moving-average speed and remaining time. */
+  /** Moving-average speed and remaining time. */
   rate?: RateState;
-  /** Issue #622: folder transfers — files done / total (known once the walk is done). */
+  /** Folder transfers — files done / total (known once the walk is done). */
   folder?: { filesDone: number; filesTotal: number };
-  /** Issue #622: ended without error — `cancelled` (cancel button) or `stopped`
+  /** Ended without error — `cancelled` (cancel button) or `stopped`
    * (elevated rights ended). */
   stopped?: "cancelled" | "stopped";
-  /** Issue #658: recursive delete/chmod — entries done / total (`null` while counting). */
+  /** Recursive delete/chmod/chown — entries done / total (`null` while counting). */
   entries?: { done: number; total: number | null; onServer?: boolean };
-  /** Issue #658: entries changed when the row ended (cancelled / stopped / failed). */
+  /** Entries changed when the row ended (cancelled / stopped / failed). */
   entriesDone?: number;
-  /** Issue #622: a stopped upload left this incomplete remote file behind. */
+  /** A stopped upload left this incomplete remote file behind. */
   incompleteRemotePath?: string;
 }
 
@@ -88,7 +93,7 @@ export interface UploadConflict {
   remotePath: string;
   localPreview: LocalFilePreviewDto;
   remoteText: string | null;
-  /** Issue #655: why `remoteText` is `null`. */
+  /** Why `remoteText` is `null`. */
   remoteReadFailure: PreviewReadFailure | null;
   remoteSize: number;
 }

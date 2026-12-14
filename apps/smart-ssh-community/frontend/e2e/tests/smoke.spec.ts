@@ -17,8 +17,7 @@ async function expectNavigationUsable(page: Page) {
 async function expectSidebar(app: AppDriver, entries: string[]) {
   const page = app.page;
   await page.getByRole("button", { name: "Manage", exact: true }).click();
-  await expectUsable(page.getByRole("button", { name: "+ Server", exact: true }));
-  await expectUsable(page.getByRole("button", { name: "+ Group", exact: true }));
+  await expectUsable(page.getByRole("button", { name: "Add at top level", exact: true }));
   for (const entry of entries) {
     await expect(page.getByRole("treeitem", { name: entry, exact: true })).toBeVisible();
   }

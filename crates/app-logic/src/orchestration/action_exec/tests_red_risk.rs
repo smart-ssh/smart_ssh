@@ -214,6 +214,7 @@ async fn test_t1_t2_nothing_runs_while_the_confirmation_is_pending() {
                 command: command.to_string(),
             },
             &emitter,
+            &NoApprovalObserver,
             &profile_store,
             &confirmations,
             ActionOrigin::Internal,

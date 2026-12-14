@@ -15,7 +15,7 @@ use crate::confirmation_settled::emit_settled_for_rejection;
 use crate::dto::{ActionOrigin, ActionUserDecision};
 use crate::events::{
     emit_action_decision_escalated, emit_chat_action_proposed, emit_chat_action_result,
-    emit_risk_assessment_updated, ActionResultPayload, EventEmitter,
+    emit_risk_assessment_updated, ActionResultPayload, ChatActionProposedPayload, EventEmitter,
 };
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
@@ -29,13 +29,55 @@ use super::super::notes::note_target_preview_for_action;
 use super::super::pending_confirmation::{
     PendingConfirmation, ANOTHER_CONFIRMATION_PENDING_MESSAGE,
 };
-use super::super::remote_files::previous_file_content_for_action;
+use super::super::remote_files::previous_file_for_action;
+use crate::system_prompt::RequiredCapability;
+
+/// Issue #1667: the capability `action` needs and this server lacks, or
+/// `None`. Command execution is read from the session; a file action first
+/// tries to open the SFTP channel once more (subsystem only, bounded) because
+/// the capability is also cleared by a failed open, which a later reconnect
+/// can undo.
+async fn missing_capability(session: &Session, action: &AiAction) -> Option<RequiredCapability> {
+    let mut capabilities = session.capabilities();
+    if !capabilities.sftp
+        && RequiredCapability::of_tool(action.kind()) == Some(RequiredCapability::Sftp)
+        && super::super::remote_files::ensure_sftp_open(session)
+            .await
+            .is_ok()
+    {
+        capabilities = session.capabilities();
+        capabilities.sftp = true;
+    }
+    crate::system_prompt::missing_capability(action, capabilities)
+}
+
+/// Issue #1667: reports the refusal and returns `Some(handled)` if `action`
+/// cannot run on this server; `None` lets the normal path continue. Like a
+/// blocked or rejected action it marks `earlier_rejection`, so a later action
+/// of the same reply is not run without a confirmation.
+async fn refuse_missing_capability(ctx: &ProposeCtx<'_>, action: &AiAction) -> Option<bool> {
+    let (code, message) = missing_capability(ctx.session, action).await?.refusal();
+    ctx.earlier_rejection
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    Some(
+        emit_action_error(
+            ctx.session,
+            ctx.emitter,
+            ctx.session_id,
+            message.to_string(),
+            Some(code),
+            ctx.persist,
+        )
+        .await,
+    )
+}
 
 /// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde.
 ///
 /// `earlier_rejection` (Spec 0068, Teil 4, Review-Fund): gemeinsam für alle
 /// Aktionen EINER KI-Antwort. Wird hier gesetzt, sobald eine Aktion
-/// blockiert (`Deny`) oder vom Nutzer abgelehnt wird; ist es gesetzt, wird
+/// blockiert (`Deny`), wegen fehlender Server-Fähigkeit (Capability)
+/// abgewiesen oder vom Nutzer abgelehnt wird; ist es gesetzt, wird
 /// jede weitere Aktion derselben Antwort von `AutoExec` auf `Confirm`
 /// eskaliert — sie kann inhaltlich auf der abgelehnten aufbauen.
 #[expect(clippy::too_many_arguments, reason = "one argument per input")]
@@ -44,6 +86,7 @@ pub(crate) async fn handle_action_proposed(
     session_id: SessionId,
     mut action: AiAction,
     emitter: &dyn EventEmitter,
+    approvals: &dyn ApprovalObserver,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     origin: ActionOrigin,
@@ -57,6 +100,7 @@ pub(crate) async fn handle_action_proposed(
         session,
         session_id,
         emitter,
+        approvals,
         profile_store,
         action_confirmations,
         origin,
@@ -64,6 +108,13 @@ pub(crate) async fn handle_action_proposed(
         action_id: Uuid::new_v4(),
         persist,
     };
+
+    // Issue #1667: an action the server cannot carry out ends here, before
+    // the filter and any confirmation. This only refuses; it never decides
+    // an action on its own.
+    if let Some(handled) = Box::pin(refuse_missing_capability(&ctx, &action)).await {
+        return handled;
+    }
 
     prepare_action(&ctx, &mut action).await;
     let (evaluation, server_tags_unavailable) =
@@ -149,11 +200,27 @@ pub(crate) async fn handle_action_proposed(
     }
 }
 
+/// Told once when the user has really approved an action, before it runs.
+/// Not an event for the UI: the MCP backend uses it to stop its confirmation
+/// timeout (issue #1630). Called only after a user decision that is not a
+/// deny; never for a rejection, a filter block or an auto-execution.
+pub trait ApprovalObserver: Send + Sync {
+    fn action_approved(&self);
+}
+
+/// Default observer (chat flow): nobody waits for the approval.
+pub struct NoApprovalObserver;
+
+impl ApprovalObserver for NoApprovalObserver {
+    fn action_approved(&self) {}
+}
+
 /// Inputs shared by all steps of one `handle_action_proposed` run.
 pub(super) struct ProposeCtx<'a> {
     pub(super) session: &'a Session,
     pub(super) session_id: SessionId,
     pub(super) emitter: &'a dyn EventEmitter,
+    pub(super) approvals: &'a dyn ApprovalObserver,
     pub(super) profile_store: &'a dyn ProfileStore,
     pub(super) action_confirmations: &'a ConfirmationRegistry<ActionId, ActionUserDecision>,
     pub(super) origin: ActionOrigin,
@@ -342,27 +409,26 @@ async fn announce_proposal(
     let (previous_note_content, target_name) =
         note_target_preview_for_action(action, ctx.session, ctx.profile_store).await;
     // Issue #1550: a denied action never reads the target file.
-    let (previous_file_content, previous_file_size, previous_file_too_large) =
-        if matches!(decision, Decision::Deny { .. }) {
-            (None, None, false)
-        } else {
-            previous_file_content_for_action(action, ctx.session).await
-        };
+    let previous_file = if matches!(decision, Decision::Deny { .. }) {
+        None
+    } else {
+        previous_file_for_action(action, ctx.session).await
+    };
     let payload = emit_chat_action_proposed(
         ctx.emitter,
-        ctx.session_id,
-        ctx.action_id,
-        action.clone(),
-        decision.clone(),
-        previous_note_content,
-        uses_password,
-        previous_file_content,
-        previous_file_size,
-        previous_file_too_large,
-        target_name,
-        risk_assessment,
-        ctx.origin.clone(),
-        auto_exec_rules,
+        ChatActionProposedPayload {
+            session_id: ctx.session_id,
+            action_id: ctx.action_id,
+            action: action.clone(),
+            decision: decision.clone(),
+            previous_note_content,
+            uses_stored_sudo_password: uses_password,
+            previous_file,
+            target_name,
+            risk_assessment,
+            origin: ctx.origin.clone(),
+            auto_exec_rules,
+        },
     );
     ctx.session
         .remember_proposal(ctx.action_id, payload.clone());
@@ -412,7 +478,10 @@ async fn run_second_opinion(
     .await;
     if let Some(usage) = request_usage {
         session
-            .report_ai_usage(crate::ai_usage::AiUsagePurpose::RiskSecondOpinion, usage)
+            .report_ai_usage(
+                ssh_manager_core::ai::AiRequestPurpose::RiskSecondOpinion.into(),
+                usage,
+            )
             .await;
     }
     // Issue #102: "could not be checked" differs from "checked, unremarkable".
@@ -671,6 +740,12 @@ async fn await_confirmation(
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
     emit_settled_for_rejection(ctx.emitter, ctx.session_id, ctx.action_id, &deny_reason);
+    if !matches!(
+        user_decision,
+        ActionUserDecision::Deny | ActionUserDecision::DenyReconnect
+    ) {
+        ctx.approvals.action_approved();
+    }
     if matches!(user_decision, ActionUserDecision::Deny) {
         ctx.earlier_rejection
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -705,11 +780,13 @@ async fn await_confirmation(
 /// `handle_action_proposed` selbst `pub(crate)` zu machen: die
 /// internen Parameter `round`/`origin` sollen von außerhalb dieses Moduls
 /// nicht frei wählbar sein.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 pub async fn handle_mcp_action_proposed(
     session: &Session,
     session_id: SessionId,
     action: AiAction,
     emitter: &dyn EventEmitter,
+    approvals: &dyn ApprovalObserver,
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
     client_name: Option<String>,
@@ -738,6 +815,7 @@ pub async fn handle_mcp_action_proposed(
         session_id,
         action,
         emitter,
+        approvals,
         profile_store,
         action_confirmations,
         ActionOrigin::Mcp { client_name },

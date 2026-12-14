@@ -5,8 +5,7 @@
 //! funktioniert.
 //!
 //! **SSE-Format-Annahme** (nicht bis auf Byte-Ebene in Spec 0006
-//! festgelegt, s. Aufgabenstellung Teil 2, Punkt 6 — ADR wird am Ende
-//! vorgeschlagen): `data: {...}`-Frames ohne `event:`-Feld,
+//! festgelegt): `data: {...}`-Frames ohne `event:`-Feld,
 //! `choices[0].delta.content` für Text-Fragmente,
 //! `choices[0].delta.tool_calls[].function.{name,arguments}` für
 //! akkumulierende Tool-Call-Fragmente (nach `index` gruppiert),
@@ -30,7 +29,7 @@ use crate::common::frame_loop;
 use crate::common::max_tokens_retry::{
     retry_stream_with_overload, ConnectFn, RawEvent, RetryParams,
 };
-use crate::common::prompt_format::{message_content_text, role_str};
+use crate::common::prompt_format::{history_entry_text, role_label};
 use crate::error::error_stream;
 use crate::fallback::fallback_system_prompt_addition;
 use crate::openai_common::{
@@ -116,7 +115,7 @@ impl OpenAiCompatibleProvider {
         // out as one message, texts joined by a blank line. Runs on the
         // already fenced/formatted text; the stored history is untouched.
         for (role, parts) in
-            crate::content::group_parts(&context.history, role_str, message_content_text)
+            crate::content::group_parts(&context.history, role_label, history_entry_text)
         {
             messages.push(json!({
                 "role": role,

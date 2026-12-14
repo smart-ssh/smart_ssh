@@ -98,6 +98,12 @@ impl SftpSession for CancelAfter {
     async fn create_file_exclusive(&mut self, p: &str) -> Result<(), SshError> {
         self.inner.create_file_exclusive(p).await
     }
+    async fn create_file_exclusive_writer(
+        &mut self,
+        p: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::ExclusiveFileWriter>, SshError> {
+        self.inner.create_file_exclusive_writer(p).await
+    }
     async fn remove_dir(&mut self, p: &str) -> Result<(), SshError> {
         self.inner.remove_dir(p).await?;
         self.tick();
@@ -180,7 +186,7 @@ async fn test_recursive_delete_reports_monotonic_throttled_progress_with_total()
     let progress: Vec<_> = events
         .iter()
         .filter(|(n, _)| n == "sftp-transfer-progress")
-        .map(|(_, p)| p["entries"].clone())
+        .map(|(_, p)| p["progress"].clone())
         .collect();
     // 201 files + 2 folders; far fewer events than entries (throttled).
     assert!(progress.len() < 20, "not throttled: {}", progress.len());
@@ -198,7 +204,7 @@ async fn test_recursive_delete_reports_monotonic_throttled_progress_with_total()
     let (name, fin) = events.last().unwrap();
     assert_eq!(name, "sftp-transfer-finished");
     assert_eq!(fin["entriesDone"], 203);
-    assert!(fin["error"].is_null() && fin.get("stopped").is_none());
+    assert_eq!(fin["end"], serde_json::json!({"state": "finished"}));
     assert!(!root.exists());
 }
 
@@ -233,7 +239,7 @@ async fn test_recursive_delete_cancel_stops_within_one_entry_and_reports_count()
     assert_eq!(sftp.calls, 5, "no further entry after the cancel");
     let events = rows_of(&emitter);
     let (_, fin) = events.last().unwrap();
-    assert_eq!(fin["stopped"], "cancelled");
+    assert_eq!(fin["end"]["state"], "cancelled");
     assert_eq!(fin["entriesDone"], 5);
     assert!(root.exists(), "the rest stays");
 }
@@ -284,12 +290,12 @@ async fn test_recursive_chmod_reports_progress_and_cancel_count() {
     let events = rows_of(&emitter);
     assert_eq!(events[0].1["kind"], "chmod");
     let (_, fin) = events.last().unwrap();
-    assert_eq!(fin["stopped"], "cancelled");
+    assert_eq!(fin["end"]["state"], "cancelled");
     assert_eq!(fin["entriesDone"], 4);
     // total is the whole tree: root + sub + 11 files
     let total = events
         .iter()
-        .filter_map(|(_, p)| p["entries"]["total"].as_u64())
+        .filter_map(|(_, p)| p["progress"]["total"].as_u64())
         .next_back();
     assert_eq!(total, Some(13));
 }

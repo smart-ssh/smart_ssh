@@ -8,7 +8,7 @@ use ssh_manager_core::atomic_write::write_atomically;
 use ssh_manager_core::backup::{open_with_slot, seal, KdfParams, SealInput};
 
 use super::{BackupKey, BackupOpError, Snapshot, SnapshotCounts, KNOWN_SECTIONS};
-use crate::host_key_store::FileHostKeyStore;
+use crate::host_key_store::DatabaseHostKeyStore;
 
 /// What the export reports on success: counts, never content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub struct ExportSummary {
 /// before success is reported; on a failed check it is removed (X4).
 pub async fn export_backup(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     target: &Path,
     writer_version: &str,
 ) -> Result<ExportSummary, BackupOpError> {
@@ -35,7 +35,7 @@ pub async fn export_backup(
 /// read-back (tests damage the file there).
 pub async fn export_backup_with(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     target: &Path,
     writer_version: &str,
     after_write: &mut (dyn FnMut(&Path) + Send),
@@ -59,7 +59,7 @@ pub async fn export_backup_with(
 
 async fn run(
     store: &SqliteBackupStore,
-    host_keys: &FileHostKeyStore,
+    host_keys: &DatabaseHostKeyStore,
     target: &Path,
     writer_version: &str,
     after_write: &mut (dyn FnMut(&Path) + Send),

@@ -50,6 +50,309 @@ mod unix {
         assert!(data_dir_verdict(1000, 0o41777, 1000).is_err());
     }
 
+    #[test]
+    fn test_ancestor_verdict() {
+        let none: &[u32] = &[0];
+        // Root-owned 0755 (/home) and own 0700 pass.
+        assert!(ancestor_verdict(0, 0, 0o40755, 1000, none).is_ok());
+        assert!(ancestor_verdict(1000, 100, 0o40700, 1000, none).is_ok());
+        // Sticky world-writable root-owned (/tmp) passes.
+        assert!(ancestor_verdict(0, 0, 0o41777, 1000, none).is_ok());
+        // Writable by others without sticky bit.
+        assert!(ancestor_verdict(0, 0, 0o40777, 1000, none).is_err());
+        assert!(ancestor_verdict(1000, 100, 0o40775, 1000, none).is_err());
+        assert!(ancestor_verdict(1000, 100, 0o40757, 1000, none).is_err());
+        // Another non-root user, even with a safe mode or sticky bit.
+        assert!(ancestor_verdict(1001, 100, 0o40755, 1000, none).is_err());
+        assert!(ancestor_verdict(1001, 100, 0o41777, 1000, none).is_err());
+    }
+
+    #[test]
+    fn test_ancestor_verdict_trusts_root_owned_admin_group_only() {
+        let macos: &[u32] = &[0, 80];
+        // /Applications on stock macOS: root:admin 0775.
+        assert!(ancestor_verdict(0, 80, 0o40775, 501, macos).is_ok());
+        // Same mode with an unrelated group, or on a platform without gid 80.
+        assert!(ancestor_verdict(0, 20, 0o40775, 501, macos).is_err());
+        assert!(ancestor_verdict(0, 80, 0o40775, 501, &[0]).is_err());
+        // World-writable stays refused, and so does a user-owned admin-group dir.
+        assert!(ancestor_verdict(0, 80, 0o40777, 501, macos).is_err());
+        assert!(ancestor_verdict(501, 80, 0o40775, 501, macos).is_err());
+    }
+
+    #[test]
+    fn test_writable_parent_without_sticky_is_refused_naming_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open_parent = tmp.path().join("open");
+        std::fs::create_dir(&open_parent).unwrap();
+        set_mode(&open_parent, 0o777);
+        let data = open_parent.join("data");
+        let err = resolve_with(Some(data.to_str().unwrap()), None, None, None).unwrap_err();
+        let canonical = std::fs::canonicalize(&open_parent).unwrap();
+        assert!(
+            err.reason.contains(canonical.to_str().unwrap())
+                && err.reason.contains("modified by other users"),
+            "{}",
+            err.reason
+        );
+        // Group-writable parent too.
+        set_mode(&open_parent, 0o770);
+        assert!(resolve_with(Some(data.to_str().unwrap()), None, None, None).is_err());
+    }
+
+    /// Runs `body` in a child process (this test binary, same test) under
+    /// the given umask: the umask is process-wide and would change the
+    /// directories other tests create concurrently.
+    fn with_umask(mask: libc::mode_t, test: &str, body: impl FnOnce(&dyn Fn())) {
+        if std::env::var_os("DATA_DIR_UMASK_CHILD").is_some() {
+            // The body applies the mask after it has made its temp directory.
+            body(&|| {
+                // SAFETY: umask(2) cannot fail; this process only runs this test.
+                #[expect(unsafe_code, reason = "umask(2) is infallible")]
+                unsafe {
+                    libc::umask(mask)
+                };
+            });
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--test-threads=1", "--nocapture"])
+            .env("DATA_DIR_UMASK_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn test_missing_parents_are_created_owner_only_under_umask_000() {
+        with_umask(
+            0,
+            "data_dir_trust::tests::unix::test_missing_parents_are_created_owner_only_under_umask_000",
+            |apply_umask| {
+                let tmp = tempfile::tempdir().unwrap();
+                apply_umask();
+                let base = tmp.path().join("base");
+                std::fs::create_dir(&base).unwrap();
+                set_mode(&base, 0o755);
+                let data = base.join("a").join("b").join("data");
+                create_data_dir(&data).unwrap();
+                for d in [base.join("a"), base.join("a").join("b"), data.clone()] {
+                    assert_eq!(mode_of(&d), 0o700, "{}", d.display());
+                }
+                // The existing parent keeps its mode.
+                assert_eq!(mode_of(&base), 0o755);
+            },
+        );
+    }
+
+    #[test]
+    fn test_data_dir_with_created_parents_starts_under_umask_002() {
+        with_umask(
+            0o002,
+            "data_dir_trust::tests::unix::test_data_dir_with_created_parents_starts_under_umask_002",
+            |apply_umask| {
+                let tmp = tempfile::tempdir().unwrap();
+                apply_umask();
+                let data = tmp.path().join("x").join("y").join("data");
+                let resolved = resolve_with(Some(data.to_str().unwrap()), None, None, None);
+                assert!(resolved.is_ok(), "{:?}", resolved.err().map(|e| e.reason));
+            },
+        );
+    }
+
+    #[test]
+    fn test_refused_existing_chain_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open_parent = tmp.path().join("open");
+        std::fs::create_dir(&open_parent).unwrap();
+        set_mode(&open_parent, 0o777);
+        let data = open_parent.join("a").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(err.contains("modified by other users"), "{err}");
+        assert!(!open_parent.join("a").exists());
+    }
+
+    #[test]
+    fn test_refused_higher_ancestor_of_missing_chain_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = tmp.path().join("open");
+        let mid = open.join("mid");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::create_dir(&mid).unwrap();
+        set_mode(&mid, 0o755);
+        set_mode(&open, 0o777);
+        let data = mid.join("missing").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(
+            err.contains("modified by other users") && err.contains("open"),
+            "{err}"
+        );
+        assert!(!mid.join("missing").exists());
+    }
+
+    #[test]
+    fn test_symlink_into_open_folder_in_existing_prefix_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = tmp.path().join("open");
+        std::fs::create_dir(&open).unwrap();
+        let target = open.join("target");
+        std::fs::create_dir(&target).unwrap();
+        set_mode(&target, 0o755);
+        set_mode(&open, 0o777);
+        let link = tmp.path().join("link");
+        symlink(&target, &link).unwrap();
+        let data = link.join("missing").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(err.contains("modified by other users"), "{err}");
+        assert!(!target.join("missing").exists());
+    }
+
+    #[test]
+    fn test_dotdot_after_missing_folder_is_refused_creating_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("missing").join("..").join("data");
+        let err = create_data_dir(&data).unwrap_err();
+        assert!(err.contains("\"..\" follows a folder"), "{err}");
+        assert!(!tmp.path().join("missing").exists());
+        assert!(!tmp.path().join("data").exists());
+    }
+
+    #[test]
+    fn test_sticky_parent_is_accepted() {
+        // The temp dir itself lives under /tmp (sticky) and is accepted too.
+        let tmp = tempfile::tempdir().unwrap();
+        let sticky = tmp.path().join("sticky");
+        std::fs::create_dir(&sticky).unwrap();
+        set_mode(&sticky, 0o1777);
+        let data = sticky.join("data");
+        assert!(resolve_with(Some(data.to_str().unwrap()), None, None, None).is_ok());
+    }
+
+    #[test]
+    fn test_writable_parent_of_pointer_file_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open_parent = tmp.path().join("open");
+        std::fs::create_dir(&open_parent).unwrap();
+        let file = open_parent.join("App.data-dir");
+        std::fs::write(&file, tmp.path().join("data").to_str().unwrap()).unwrap();
+        set_mode(&file, 0o644);
+        set_mode(&open_parent, 0o777);
+        let err = resolve_with(None, None, Some(&file), None).unwrap_err();
+        assert!(err.reason.contains("parent directory"), "{}", err.reason);
+    }
+
+    #[test]
+    fn test_symlinked_ancestor_is_resolved_before_checking() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open_parent = tmp.path().join("open");
+        std::fs::create_dir(&open_parent).unwrap();
+        set_mode(&open_parent, 0o777);
+        let link = tmp.path().join("link");
+        symlink(&open_parent, &link).unwrap();
+        let data = link.join("data");
+        assert!(resolve_with(Some(data.to_str().unwrap()), None, None, None).is_err());
+    }
+
+    #[test]
+    fn test_symlink_to_safe_folder_is_accepted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let safe = tmp.path().join("safe");
+        std::fs::create_dir(&safe).unwrap();
+        set_mode(&safe, 0o700);
+        let link = tmp.path().join("link");
+        symlink(&safe, &link).unwrap();
+        let data = link.join("data");
+        assert!(resolve_with(Some(data.to_str().unwrap()), None, None, None).is_ok());
+    }
+
+    #[test]
+    fn test_writable_directory_holding_a_symlink_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let safe = tmp.path().join("safe");
+        std::fs::create_dir(&safe).unwrap();
+        set_mode(&safe, 0o700);
+        let open_dir = tmp.path().join("open");
+        std::fs::create_dir(&open_dir).unwrap();
+        set_mode(&open_dir, 0o777);
+        symlink(&safe, open_dir.join("data")).unwrap();
+        let err = resolve_with(
+            Some(open_dir.join("data").to_str().unwrap()),
+            None,
+            None,
+            None,
+        )
+        .unwrap_err();
+        let canonical = std::fs::canonicalize(&open_dir).unwrap();
+        assert!(
+            err.reason.contains(canonical.to_str().unwrap())
+                && err.reason.contains("modified by other users"),
+            "{}",
+            err.reason
+        );
+    }
+
+    #[test]
+    fn test_link_owner_verdict() {
+        assert!(link_owner_verdict(501, 501).is_ok());
+        assert!(link_owner_verdict(0, 501).is_ok());
+        assert!(link_owner_verdict(502, 501).is_err());
+    }
+
+    #[test]
+    fn test_parent_dir_component_uses_the_resolved_path() {
+        // `open/x/../../safe/data` never leads through `open` once resolved;
+        // the returned path is the resolved one, so `open` cannot be used to
+        // swap `x` afterwards.
+        let tmp = tempfile::tempdir().unwrap();
+        let open_dir = tmp.path().join("open");
+        std::fs::create_dir_all(open_dir.join("x")).unwrap();
+        set_mode(&open_dir, 0o777);
+        let safe = tmp.path().join("safe");
+        std::fs::create_dir(&safe).unwrap();
+        set_mode(&safe, 0o700);
+        let data = open_dir.join("x/../../safe/data");
+        let resolved = resolve_with(Some(data.to_str().unwrap()), None, None, None).unwrap();
+        assert_eq!(
+            resolved.dir,
+            std::fs::canonicalize(&safe).unwrap().join("data")
+        );
+    }
+
+    #[test]
+    fn test_parent_dir_component_behind_a_symlink_checks_the_real_chain() {
+        // `link/..` backs out of the link's *target*, not of the holder.
+        let tmp = tempfile::tempdir().unwrap();
+        let open_dir = tmp.path().join("open");
+        std::fs::create_dir_all(open_dir.join("inner")).unwrap();
+        set_mode(&open_dir, 0o777);
+        let link = tmp.path().join("link");
+        symlink(open_dir.join("inner"), &link).unwrap();
+        let data = link.join("../data");
+        let err = resolve_with(Some(data.to_str().unwrap()), None, None, None).unwrap_err();
+        assert!(
+            err.reason.contains("modified by other users"),
+            "{}",
+            err.reason
+        );
+    }
+
+    #[test]
+    fn test_override_through_a_symlink_returns_the_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let safe = tmp.path().join("safe");
+        std::fs::create_dir(&safe).unwrap();
+        set_mode(&safe, 0o700);
+        let link = tmp.path().join("link");
+        symlink(&safe, &link).unwrap();
+        let resolved = resolve_with(Some(link.to_str().unwrap()), None, None, None).unwrap();
+        assert_eq!(resolved.dir, std::fs::canonicalize(&safe).unwrap());
+    }
+
     fn pointer_error(mode: u32) -> Option<String> {
         let tmp = tempfile::tempdir().unwrap();
         let target = tmp.path().join("data");
@@ -159,11 +462,166 @@ mod unix {
         assert_eq!(r.source, DataDirSource::Default);
         assert!(!r.group_writable);
     }
+
+    /// `system.posix_acl_access` value: version 2, then (tag, perm, id) entries.
+    #[cfg(target_os = "linux")]
+    fn acl_value(entries: &[(u16, u16, u32)]) -> Vec<u8> {
+        let mut v = 2u32.to_le_bytes().to_vec();
+        // The kernel requires the entries sorted by tag.
+        let mut sorted = entries.to_vec();
+        sorted.sort_by_key(|e| e.0);
+        for (tag, perm, id) in &sorted {
+            v.extend_from_slice(&tag.to_le_bytes());
+            v.extend_from_slice(&perm.to_le_bytes());
+            v.extend_from_slice(&id.to_le_bytes());
+        }
+        v
+    }
+
+    #[cfg(target_os = "linux")]
+    const BASE_ACL: [(u16, u16, u32); 3] = [
+        (0x01, 7, u32::MAX),
+        (0x04, 5, u32::MAX),
+        (0x20, 0, u32::MAX),
+    ];
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_acl_verdict_refuses_named_writer_only() {
+        use crate::data_dir_trust::acl::acl_verdict;
+        let with = |extra: &[(u16, u16, u32)]| {
+            let mut e = BASE_ACL.to_vec();
+            e.extend_from_slice(extra);
+            acl_value(&e)
+        };
+        // Named user / group with write and a mask that allows it.
+        assert!(acl_verdict(&with(&[(0x02, 7, 1234), (0x10, 7, u32::MAX)])).is_err());
+        assert!(acl_verdict(&with(&[(0x08, 2, 1234), (0x10, 7, u32::MAX)])).is_err());
+        // Named entry without a mask entry counts as effective.
+        assert!(acl_verdict(&with(&[(0x02, 7, 1234)])).is_err());
+        // Mask cuts the write permission back: accepted.
+        assert!(acl_verdict(&with(&[(0x02, 7, 1234), (0x10, 5, u32::MAX)])).is_ok());
+        // Read-only named entry: accepted.
+        assert!(acl_verdict(&with(&[(0x02, 5, 1234), (0x10, 7, u32::MAX)])).is_ok());
+        // No named entry: accepted.
+        assert!(acl_verdict(&acl_value(&BASE_ACL)).is_ok());
+        let msg = acl_verdict(&with(&[(0x02, 7, 1234)])).unwrap_err();
+        assert!(msg.contains("ACL"), "{msg}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_read_acl_maps_errors_fail_closed() {
+        use crate::data_dir_trust::acl::read_acl;
+        let fail = |errno: i32| {
+            move |_: *mut libc::c_void, _: usize| Err(std::io::Error::from_raw_os_error(errno))
+        };
+        // No ACL / no xattr support: judged by owner and mode alone.
+        assert_eq!(read_acl("x", fail(libc::ENODATA)), Ok(None));
+        assert_eq!(read_acl("x", fail(libc::ENOTSUP)), Ok(None));
+        // Any other failure refuses and names the object.
+        for errno in [libc::EIO, libc::EACCES] {
+            let msg = read_acl("the data directory /d", fail(errno)).unwrap_err();
+            assert!(msg.contains("the data directory /d"), "{msg}");
+            assert!(msg.contains("cannot read the ACL"), "{msg}");
+        }
+        // A buffer that is too small grows until the value fits.
+        let value = vec![7u8; 1000];
+        let got = read_acl("x", |buf, len| {
+            if len < value.len() {
+                return Err(std::io::Error::from_raw_os_error(libc::ERANGE));
+            }
+            // SAFETY: `buf` points to `len >= value.len()` writable bytes.
+            #[allow(unsafe_code)]
+            unsafe {
+                std::ptr::copy_nonoverlapping(value.as_ptr(), buf.cast::<u8>(), value.len());
+            }
+            Ok(value.len())
+        });
+        assert_eq!(got, Ok(Some(value)));
+        // A permanently too-small buffer does not grow without bound.
+        assert!(read_acl("x", fail(libc::ERANGE)).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_acl_verdict_refuses_malformed_value() {
+        use crate::data_dir_trust::acl::acl_verdict;
+        assert!(acl_verdict(&[]).is_err());
+        assert!(acl_verdict(&[2, 0, 0]).is_err());
+        let mut wrong_version = acl_value(&BASE_ACL);
+        wrong_version[0] = 9;
+        assert!(acl_verdict(&wrong_version).is_err());
+        let mut truncated = acl_value(&BASE_ACL);
+        truncated.pop();
+        assert!(acl_verdict(&truncated).is_err());
+    }
+
+    /// Sets an ACL on `dir`; `false` (with a visible reason) when the
+    /// filesystem has no ACL support.
+    #[cfg(target_os = "linux")]
+    fn try_set_acl(dir: &Path, value: &[u8]) -> bool {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).unwrap();
+        // SAFETY: NUL-terminated strings and a live buffer for the call.
+        #[expect(unsafe_code, reason = "setxattr(2) for the ACL test")]
+        let rc = unsafe {
+            libc::setxattr(
+                c.as_ptr(),
+                c"system.posix_acl_access".as_ptr(),
+                value.as_ptr().cast(),
+                value.len(),
+                0,
+            )
+        };
+        if rc == 0 {
+            return true;
+        }
+        eprintln!(
+            "SKIP: cannot set a POSIX ACL here ({}); the ACL integration check is not run",
+            std::io::Error::last_os_error()
+        );
+        false
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_acl_widened_data_dir_is_refused_naming_it() {
+        // /dev/shm supports ACLs where the default temp dir may not.
+        let tmp = tempfile::tempdir_in("/dev/shm")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let dir = tmp.path().join("data");
+        std::fs::create_dir(&dir).unwrap();
+        set_mode(&dir, 0o700);
+        let mut e = BASE_ACL.to_vec();
+        e.extend_from_slice(&[(0x02, 7, 12345), (0x10, 7, u32::MAX)]);
+        if !try_set_acl(&dir, &acl_value(&e)) {
+            return;
+        }
+        let err = resolve_with(Some(dir.to_str().unwrap()), None, None, None).unwrap_err();
+        let canonical = std::fs::canonicalize(&dir).unwrap();
+        assert!(
+            err.reason.contains(canonical.to_str().unwrap()) && err.reason.contains("ACL"),
+            "{}",
+            err.reason
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_data_dir_without_acl_is_accepted() {
+        let (_tmp, dir) = dir_with_mode(0o700);
+        assert!(resolve_with(Some(dir.to_str().unwrap()), None, None, None).is_ok());
+    }
 }
 
 #[cfg(windows)]
 mod windows {
-    use crate::data_dir_trust::windows_dacl::{allow_ace_sid_offset, owner_verdict};
+    use crate::data_dir_trust::windows_dacl::{
+        allow_ace_sid_offset, owner_verdict, sid_fits_in_ace, BROAD_SID_KINDS,
+    };
+    use crate::data_dir_trust::{check_data_dir, read_pointer_file};
     use crate::paths::resolve_with;
 
     #[test]
@@ -191,6 +649,168 @@ mod windows {
     }
 
     #[test]
+    fn test_sid_fits_in_ace() {
+        // An ACE with an 8-byte fixed part followed by `sid`.
+        let ace = |sid: &[u8]| [&[0u8; 8][..], sid].concat();
+        // S-1-5-18 (SYSTEM): revision 1, one sub-authority, 12 bytes.
+        let system = [1u8, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+        assert!(sid_fits_in_ace(&ace(&system), 8));
+        // The ACE ends one byte before the SID does.
+        assert!(!sid_fits_in_ace(&ace(&system[..11]), 8));
+        // A claimed sub-authority count that reaches past AceSize.
+        let long = [1u8, 15, 0, 0, 0, 0, 0, 5];
+        assert!(!sid_fits_in_ace(&ace(&long), 8));
+        assert!(sid_fits_in_ace(&ace(&[&long[..], &[0u8; 60]].concat()), 8));
+        // More sub-authorities than a SID can have, and a truncated header.
+        assert!(!sid_fits_in_ace(&ace(&[1u8, 16]), 8));
+        assert!(!sid_fits_in_ace(&ace(&[1u8]), 8));
+        assert!(!sid_fits_in_ace(&ace(&[]), 8));
+        assert!(!sid_fits_in_ace(&[], usize::MAX));
+    }
+
+    /// Makes `path` owned by a SID that is neither the current user nor a
+    /// system principal. Needs `SeRestorePrivilege` (held by an elevated
+    /// token); returns `false` when it cannot be enabled.
+    #[allow(unsafe_code, reason = "Win32 security API calls")]
+    fn set_foreign_owner(path: &std::path::Path) -> bool {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, LUID};
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertStringSidToSidW, SetNamedSecurityInfoW, SE_FILE_OBJECT,
+        };
+        use windows_sys::Win32::Security::{
+            AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES,
+            OWNER_SECURITY_INFORMATION, SE_PRIVILEGE_ENABLED, SE_RESTORE_NAME,
+            TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        // SAFETY: plain Win32 calls with valid out-pointers and NUL-terminated
+        // wide strings that outlive them; `token` and `sid` are released below.
+        unsafe {
+            let mut token: HANDLE = std::ptr::null_mut();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token) == 0 {
+                return false;
+            }
+            let mut luid = LUID {
+                LowPart: 0,
+                HighPart: 0,
+            };
+            let mut enabled =
+                LookupPrivilegeValueW(std::ptr::null(), SE_RESTORE_NAME, &mut luid) != 0;
+            if enabled {
+                let privileges = TOKEN_PRIVILEGES {
+                    PrivilegeCount: 1,
+                    Privileges: [LUID_AND_ATTRIBUTES {
+                        Luid: luid,
+                        Attributes: SE_PRIVILEGE_ENABLED,
+                    }],
+                };
+                enabled = AdjustTokenPrivileges(
+                    token,
+                    0,
+                    &privileges,
+                    0,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                ) != 0
+                    // `AdjustTokenPrivileges` succeeds with ERROR_NOT_ALL_ASSIGNED
+                    // when the token does not hold the privilege.
+                    && windows_sys::Win32::Foundation::GetLastError() == 0;
+            }
+            CloseHandle(token);
+            if !enabled {
+                return false;
+            }
+            // A made-up domain SID: not the current user, not Administrators.
+            let sid_text: Vec<u16> = "S-1-5-21-111111111-222222222-333333333-1234"
+                .encode_utf16()
+                .chain(Some(0))
+                .collect();
+            let mut sid = std::ptr::null_mut();
+            assert_ne!(ConvertStringSidToSidW(sid_text.as_ptr(), &mut sid), 0);
+            let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+            let status = SetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                sid,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+            LocalFree(sid);
+            assert_eq!(status, 0, "SetNamedSecurityInfoW failed");
+            true
+        }
+    }
+
+    #[test]
+    fn test_foreign_owner_is_refused_for_pointer_file_and_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("pointer");
+        std::fs::write(&file, "C:\\data").unwrap();
+        let dir = tmp.path().join("data");
+        std::fs::create_dir(&dir).unwrap();
+        // Both are accepted while they belong to the current user.
+        assert!(read_pointer_file(&file).unwrap().is_some());
+        check_data_dir(&dir).expect("own directory");
+        if !set_foreign_owner(&file) || !set_foreign_owner(&dir) {
+            // Without SeRestorePrivilege Windows refuses to hand an object to
+            // another owner; the elevated CI runner can.
+            skip_or_fail("cannot assign a foreign owner without SeRestorePrivilege");
+            return;
+        }
+        let err = read_pointer_file(&file).unwrap_err();
+        assert!(err.contains("not owned by you"), "{err}");
+        let err = check_data_dir(&dir).unwrap_err();
+        assert!(err.contains("not owned by you"), "{err}");
+    }
+
+    /// A missing privilege skips the test locally but fails it on CI, where a
+    /// silent skip would leave the case unchecked (nextest hides the output of
+    /// passing tests).
+    fn skip_or_fail(reason: &str) {
+        if std::env::var_os("CI").is_some() {
+            panic!("{reason}: the CI runner must provide this privilege");
+        }
+        eprintln!("skipped: {reason}");
+    }
+
+    #[test]
+    fn test_unopenable_data_dir_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let err = check_data_dir(&tmp.path().join("missing")).unwrap_err();
+        assert!(err.contains("cannot open the data directory"), "{err}");
+    }
+
+    #[test]
+    fn test_reparse_point_pointer_file_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        std::fs::write(&target, "C:\\data").unwrap();
+        let link = tmp.path().join("pointer");
+        // Needs the symlink privilege (Developer Mode or elevation).
+        if std::os::windows::fs::symlink_file(&target, &link).is_err() {
+            skip_or_fail("cannot create a symbolic link");
+            return;
+        }
+        // The pre-check in `read_pointer_file` already refuses the link, so
+        // test the post-open checks directly on a handle to the link itself.
+        use std::os::windows::fs::OpenOptionsExt;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(crate::data_dir_trust::windows_dacl::FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&link)
+            .expect("open the link itself");
+        let err =
+            crate::data_dir_trust::windows_dacl::check_opened_pointer_file(&file).unwrap_err();
+        assert!(err.contains("link or reparse point"), "{err}");
+        assert!(!err.contains("symbolic"), "{err}");
+        let err = read_pointer_file(&link).unwrap_err();
+        assert!(err.contains("symbolic link"), "{err}");
+    }
+
+    #[test]
     fn test_default_per_user_dir_is_accepted_and_everyone_write_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("data");
@@ -208,5 +828,49 @@ mod windows {
             "{}",
             err.reason
         );
+    }
+
+    /// Everyone (S-1-1-0), Authenticated Users (S-1-5-11) and INTERACTIVE
+    /// (S-1-5-4) each make an existing directory untrusted.
+    #[test]
+    fn test_modify_rights_for_each_broad_sid_are_refused() {
+        // Pure part: INTERACTIVE is on the list next to the older entries.
+        assert_eq!(BROAD_SID_KINDS.len(), 6);
+        for sid in ["S-1-1-0", "S-1-5-11", "S-1-5-4"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join("data");
+            std::fs::create_dir(&dir).unwrap();
+            let s = dir.to_str().unwrap();
+            resolve_with(Some(s), None, None, None).expect("default per-user permissions");
+            let status = std::process::Command::new("icacls")
+                .args([s, "/grant", &format!("*{sid}:(OI)(CI)(M)")])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let err = resolve_with(Some(s), None, None, None).unwrap_err();
+            assert!(
+                err.reason.contains("modified by other users"),
+                "{sid}: {}",
+                err.reason
+            );
+        }
+    }
+
+    #[test]
+    fn test_created_dir_has_protected_owner_only_dacl() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("created");
+        let s = dir.to_str().unwrap();
+        resolve_with(Some(s), None, None, None).expect("created and trusted");
+        let out = std::process::Command::new("icacls")
+            .arg(s)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        // No inherited entry, and exactly one full-control entry.
+        assert!(!text.contains("(I)"), "{text}");
+        assert_eq!(text.matches("(F)").count(), 1, "{text}");
+        // Children inherit the owner-only entry.
+        assert!(text.contains("(OI)(CI)(F)"), "{text}");
     }
 }

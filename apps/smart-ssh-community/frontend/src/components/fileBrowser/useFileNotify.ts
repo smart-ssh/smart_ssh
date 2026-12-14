@@ -12,7 +12,9 @@ function revealLabelKey(): TranslationKey {
   return "fileToasts.revealFileManager";
 }
 
+/** Shows a success toast (`modeSuffix` appended); `action` adds a "reveal in file manager" button. */
 export type NotifyOk = (key: TranslationKey, options: Record<string, unknown>, action?: () => void) => void;
+/** Shows an error toast for a failed action on `name`; ends elevated mode visibly if its channel is gone. */
 export type NotifyFailed = (key: TranslationKey, name: string, err: unknown) => void;
 
 const TRANSLATED_CODES = new Set<string | null | undefined>([
@@ -41,7 +43,7 @@ export function useFileNotify(
       action: action ? { label: t(revealLabelKey()), onClick: action } : undefined,
     });
   const notifyFailed: NotifyFailed = (key, name, err) => {
-    // Issue #622: a stopped operation is not an error — its row shows the state.
+    // A stopped operation is not an error — its row shows the state.
     if (commandErrorCode(err) === "FILE_OPERATION_STOPPED") return;
     // Spec 0054: the codes of a stopped tree and of a refused program are
     // shown in the user's language; other errors by the backend's message.

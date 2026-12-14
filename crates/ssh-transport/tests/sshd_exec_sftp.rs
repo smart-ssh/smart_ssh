@@ -79,8 +79,8 @@ async fn permit_tty_no_fails_pty_shell_but_exec_works() {
     match shell {
         Ok(_) => panic!("PTY shell must fail with PermitTTY no"),
         Err(e) => assert!(
-            !e.to_string().is_empty(),
-            "error must have a message: {e:?}"
+            matches!(e, ssh_manager_core::ssh::SshError::ShellUnavailable(_)),
+            "a refused PTY is a shell that is not available: {e:?}"
         ),
     }
     let out = step("execute(echo ok)", t.execute("echo ok"))

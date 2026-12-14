@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { onConnectionStatusChanged } from "../../api/events";
 
-/** Connection lost / restored handling of the file browser. */
+/** Connection lost / restored handling of the file browser: a lost connection ends elevated mode, a restored one reloads the directory. */
 export function useConnectionLoss(
   sessionId: string,
   updateElevation: (next: null) => void,
@@ -9,10 +9,10 @@ export function useConnectionLoss(
 ) {
   const connectionLostRef = useRef(false);
 
-  // Verbindung weg → erhöhter Kanal ist weg (lebt nur in der Session).
-  // Issue #355: nach einem Reconnect das bisherige Verzeichnis neu laden
-  // (Home, falls es nicht mehr existiert). Der erhöhte Kanal kommt nicht
-  // zurück, daher immer im normalen Modus.
+  // Connection lost: the elevated channel lives only in the session and is
+  // gone. After a reconnect the previous directory is reloaded (the caller
+  // falls back to home if it no longer exists) in normal mode, since the
+  // elevated channel does not come back.
   useEffect(() => {
     const unlisten = onConnectionStatusChanged((event) => {
       if (event.sessionId !== sessionId) return;
@@ -27,7 +27,7 @@ export function useConnectionLoss(
     return () => {
       unlisten.then((fn) => fn());
     };
-    // `updateElevation` liest nur Refs/State-Setter und `sessionId`.
+    // `updateElevation` only uses refs, state setters and `sessionId`.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- listener is re-registered per session only
   }, [sessionId]);
 }

@@ -98,13 +98,44 @@ test.describe("narrow Manage area @phone", () => {
     await app.launch(populated());
     const page = app.page;
     await openManage(app);
-    await page.getByRole("button", { name: "Move “standalone” to…", exact: true }).click();
+    await page.getByRole("button", { name: "Actions for “standalone”", exact: true }).click();
+    const menu = page.getByRole("menu", { name: "Actions for “standalone”" });
+    await expect(menu.getByRole("menuitem")).toHaveText(["Duplicate", "Move to…"]);
+    await menu.getByRole("menuitem", { name: "Move to…", exact: true }).click();
     await expect(page.getByRole("dialog").getByRole("button", { name: /top level/ })).toBeDisabled();
     await expect(page.getByRole("dialog").getByText("current")).toHaveCount(1);
     await expectNoSeriousA11yViolations(page, "narrow move-to");
     await captureScreen(page, "manage-narrow-move-to");
     await page.getByRole("dialog").getByRole("button", { name: /Lab/ }).click();
     await expect.poll(() => app.calls("move_server_to_group")).toHaveLength(1);
+  });
+
+  test("Duplicate from a server row's ⋯ menu copies it and opens the copy", async ({ app }) => {
+    await app.launch(populated());
+    const page = app.page;
+    await openManage(app);
+    await page.getByRole("button", { name: "Actions for “standalone”", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Duplicate", exact: true }).click();
+    await expect(page.getByRole("heading", { name: /standalone \(copy\)/i })).toBeVisible();
+    await expect.poll(() => app.calls("duplicate_server")).toHaveLength(1);
+  });
+
+  test("each group row has an always-visible + that opens the bottom-sheet menu; ⋯ still works", async ({ app }) => {
+    await app.launch(populated());
+    const page = app.page;
+    await openManage(app);
+    const plus = page.getByRole("button", { name: "Add to Lab", exact: true });
+    await expectUsable(plus);
+    await plus.click();
+    const menu = page.getByRole("menu", { name: "Add to Lab" });
+    await expect(menu).toHaveAttribute("data-narrow", "true");
+    await expectNoSeriousA11yViolations(page, "narrow + menu");
+    await captureScreen(page, "manage-narrow-add-menu");
+    await menu.getByRole("menuitem", { name: "New server", exact: true }).click();
+    await expect(page.getByLabel("Group", { exact: true })).toHaveValue("g-lab");
+    await back(app).click();
+    await page.getByRole("button", { name: "Move “Lab” to…", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
   });
 
   test("group form, import and export fit", async ({ app }) => {

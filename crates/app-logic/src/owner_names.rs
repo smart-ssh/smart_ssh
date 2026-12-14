@@ -124,6 +124,7 @@ mod tests {
             owner: owner.map(String::from),
             group: None,
             is_symlink: false,
+            is_regular_file: Some(true),
         }
     }
 

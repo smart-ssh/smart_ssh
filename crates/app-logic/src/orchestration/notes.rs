@@ -31,13 +31,13 @@ use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 use crate::system_prompt::{note_format, with_response_language, PromptLanguage};
 
-use super::action_exec::{emit_action_error, handle_action_proposed};
+use super::action_exec::{emit_action_error, handle_action_proposed, NoApprovalObserver};
 use super::chat_turn::{
-    emit_activity, push_history, seal_session_for_send, wait_for_ai_request_slot,
+    emit_activity, push_history, seal_for_note, seal_for_title, wait_for_ai_request_slot,
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT, SIDE_CALL_MAX_TOKENS,
 };
 use super::pending_confirmation::RegisteredConfirmation;
-use crate::second_opinion::{collect_side_call_text, SideCallEnd};
+use crate::second_opinion::{collect_session_side_call_text, collect_side_call_text, SideCallEnd};
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
@@ -608,7 +608,7 @@ async fn request_ai_title(
     // Haupt-Chat-Default erben.
     request_context.max_tokens_hint = Some(SIDE_CALL_MAX_TOKENS);
     // Issue #562/#833: seal last; a sealing failure means no title request.
-    let request_context = seal_session_for_send(session, session_id, request_context)
+    let request_context = seal_for_title(session, session_id, request_context)
         .await
         .map_err(|_| TitleFailure::SealFailed)?;
 
@@ -620,12 +620,11 @@ async fn request_ai_title(
         session_id,
     )
     .await;
-    // Issue #610: usage is reported as title usage (passive).
-    let (text_buffer, end) =
-        collect_side_call_text(session.ai.provider.send(request_context), |u| {
-            session.report_ai_usage(crate::ai_usage::AiUsagePurpose::SessionTitle, u)
-        })
-        .await;
+    let usage_purpose = request_context.purpose();
+    let (text_buffer, end) = collect_session_side_call_text(session, request_context, |u| {
+        session.report_ai_usage(usage_purpose.into(), u)
+    })
+    .await;
     // Refused/error and a truncated title (Spec 0065, Teil 2) count as failed;
     // a plain stream end is a success.
     match end {
@@ -837,8 +836,7 @@ pub async fn suggest_note_update_on_disconnect(
     // (analog zur Auto-Titel-Stelle oben).
     request_context.max_tokens_hint = Some(SIDE_CALL_MAX_TOKENS);
     // Issue #564/#833: seal last; a sealing failure means no request.
-    let Ok(request_context) = seal_session_for_send(session, session_id, request_context).await
-    else {
+    let Ok(request_context) = seal_for_note(session, session_id, request_context).await else {
         tracing::info!("skipping note-update suggestion on disconnect: sealing failed");
         return false;
     };
@@ -851,6 +849,7 @@ pub async fn suggest_note_update_on_disconnect(
         session_id,
     )
     .await;
+    let usage_purpose = request_context.purpose();
     let mut stream = session.ai.provider.send(request_context);
     let mut proposed: Option<AiAction> = None;
     while let Some(event) = stream.next().await {
@@ -888,14 +887,14 @@ pub async fn suggest_note_update_on_disconnect(
             // unchanged: usage that arrives after the loop stopped (e.g.
             // behind `ActionProposed`) is not reported and never awaited.
             AiEvent::RequestUsage(usage) => {
-                session
-                    .report_ai_usage(crate::ai_usage::AiUsagePurpose::NoteSuggestion, usage)
-                    .await;
+                session.report_ai_usage(usage_purpose.into(), usage).await;
             }
-            // Issue #162: Nebenaufruf ohne Web-Werkzeuge; defensiv
-            // ignoriert.
+            // Issue #1639: nobody can answer in a side call.
+            AiEvent::ConfirmationRequested(r) => session.refuse_provider_confirmation(&r),
+            // Issue #162: Nebenaufruf ohne Web-Werkzeuge; defensiv ignoriert.
             AiEvent::TextDelta(_)
             | AiEvent::WebActivity(_)
+            | AiEvent::ProviderActivity(_)
             | AiEvent::WebContentIngested
             | AiEvent::Usage { .. }
             | AiEvent::Retrying { .. }
@@ -1201,10 +1200,10 @@ async fn summarize_note_for_shrink(
         max_tokens_hint: Some(SIDE_CALL_MAX_TOKENS),
     };
     // Issue #833: no session, no extension content: `NoExtensionSealer` cannot fail.
-    let Ok(request_context) = ssh_manager_core::ai::RedactedContext::seal(
+    let request_context = ssh_manager_core::ai::RedactedContext::seal_plain(
         request_context,
+        ssh_manager_core::ai::RequestMeta::other(),
         redactor,
-        &ssh_manager_core::ai::NoExtensionSealer,
     )
     .await;
 
@@ -1223,34 +1222,32 @@ async fn summarize_note_for_shrink(
     )
     .await;
 
-    let call =
-        async {
-            let (text, end) = collect_side_call_text(ai_provider.send(request_context), |_| {
-                std::future::ready(())
-            })
-            .await;
-            match end {
-                SideCallEnd::Done => Some((text, false)),
-                // Spec 0065, Teil 2 / Issue #94 / Spec 0057 §4.2: a truncated
-                // shrink is still the result, but marked incomplete.
-                SideCallEnd::Truncated => Some((text, true)),
-                // Issue #647: a refused summary is no summary. A stream end
-                // without `Done`/`Error` is treated like an error.
-                SideCallEnd::Refused | SideCallEnd::StreamEnded => None,
-                SideCallEnd::Error(err) => {
-                    // Spec 0094, A1.7: s. `compaction::generate_rolling_summary` —
-                    // from `warn` on only the code, the text goes to `debug`.
-                    tracing::warn!(code = err.code(), "note shrink summarization failed");
-                    tracing::debug!(
-                        code = err.code(),
-                        error = %ssh_manager_core::ai::default_log_redactor()
-                            .redact_text(&err.to_string()),
-                        "note shrink summarization failed (error text)"
-                    );
-                    None
-                }
+    let call = async {
+        let (text, end) =
+            collect_side_call_text(&*ai_provider, request_context, |_| std::future::ready(()))
+                .await;
+        match end {
+            SideCallEnd::Done => Some((text, false)),
+            // Spec 0065, Teil 2 / Issue #94 / Spec 0057 §4.2: a truncated
+            // shrink is still the result, but marked incomplete.
+            SideCallEnd::Truncated => Some((text, true)),
+            // Issue #647: a refused summary is no summary. A stream end
+            // without `Done`/`Error` is treated like an error.
+            SideCallEnd::Refused | SideCallEnd::StreamEnded => None,
+            SideCallEnd::Error(err) => {
+                // Spec 0094, A1.7: s. `compaction::generate_rolling_summary` —
+                // from `warn` on only the code, the text goes to `debug`.
+                tracing::warn!(code = err.code(), "note shrink summarization failed");
+                tracing::debug!(
+                    code = err.code(),
+                    error = %ssh_manager_core::ai::default_log_redactor()
+                        .redact_text(&err.to_string()),
+                    "note shrink summarization failed (error text)"
+                );
+                None
             }
-        };
+        }
+    };
 
     let (text, incomplete) = match tokio::time::timeout(NOTE_SHRINK_CALL_TIMEOUT, call).await {
         Ok(result) => result,
@@ -1567,7 +1564,6 @@ pub async fn propose_note_from_chat_content(
         Some(existing) if !existing.trim().is_empty() => format!("{existing}\n\n{content}"),
         _ => content,
     };
-
     handle_action_proposed(
         session,
         session_id,
@@ -1576,6 +1572,7 @@ pub async fn propose_note_from_chat_content(
             new_content,
         },
         emitter,
+        &NoApprovalObserver,
         profile_store,
         action_confirmations,
         ActionOrigin::Internal,

@@ -64,12 +64,14 @@ async fn list_servers_impl<R: tauri::Runtime>(
     // Element, unabhängig von `group_id` — er gehört nie einer Gruppe an,
     // ein Gruppenfilter kann ihn also nie sinnvoll ausschließen.
     // Android (Spec 0114): no local shell; the entry is not offered there.
-    let local = crate::local_server::offered().then(|| {
-        ServerDto::from_server(
-            &crate::local_server::synthetic_server(app),
+    let local = if crate::local_server::offered() {
+        Some(ServerDto::from_server(
+            &crate::local_server::synthetic_server_for_listing(app),
             credential_store,
-        )
-    });
+        ))
+    } else {
+        None
+    };
     let rest = servers
         .iter()
         .filter(|s| group_id.is_none() || s.group_id == group_id)
@@ -93,7 +95,7 @@ pub(super) async fn resolve_server_for_note_shrink<R: tauri::Runtime>(
     server_id: ServerId,
 ) -> Option<Server> {
     if app_logic::dto::is_local(server_id) {
-        Some(crate::local_server::synthetic_server(app))
+        crate::local_server::synthetic_server(app).ok()
     } else {
         profile_store.get_server(&server_id).await.ok()
     }
@@ -109,7 +111,7 @@ pub async fn get_server(
 ) -> CommandResult<ServerDto> {
     if app_logic::dto::is_local(id) {
         return Ok(ServerDto::from_server(
-            &crate::local_server::synthetic_server(&app),
+            &crate::local_server::synthetic_server(&app)?,
             state.credential_store.as_ref(),
         ));
     }
@@ -169,6 +171,26 @@ pub async fn update_server(
         }
     }
     Ok(())
+}
+
+/// Issue #1618: copy a server with its stored secrets and server-scoped
+/// filter rules. Logic and rollback live in
+/// `app_logic::servers::duplicate::duplicate_server`; only the `ServerDto`
+/// leaves the backend.
+#[tauri::command]
+pub async fn duplicate_server(
+    state: State<'_, AppState>,
+    source_id: ServerId,
+    name: String,
+) -> CommandResult<ServerDto> {
+    app_logic::servers::duplicate::duplicate_server(
+        state.profile_store.as_ref(),
+        state.credential_store.as_ref(),
+        &state.policy_store,
+        source_id,
+        name,
+    )
+    .await
 }
 
 /// Issue #48: Drag-and-drop in der Server-Liste — ändert nur `group_id`
@@ -443,6 +465,34 @@ mod local_server_tests {
         assert_eq!(filtered[0].id, LOCAL_SERVER_ID.0.to_string());
         assert!(filtered[0].is_local);
         assert_eq!(filtered[1].name, "beta");
+    }
+
+    /// Issue #1719 (Spec 0101, A12.1): while the settings move is pending the
+    /// stored tags are unreadable; the list still shows the local entry (without
+    /// tags) and the remote servers instead of failing as a whole.
+    #[test]
+    fn test_list_servers_shows_the_local_entry_without_tags_when_they_are_unreadable() {
+        let _guard = crate::first_run_notice::test_support::lock();
+        let app = test_app();
+        let handle = app.handle().clone();
+        let profile_store = InMemoryProfileStore::new().with_server(dummy_server("alpha", None));
+        let credential_store = InMemoryCredentialStore::new();
+        let db = crate::security_settings::store(&handle).unwrap();
+        tauri::async_runtime::block_on(db.reset_settings_move()).unwrap();
+        assert!(crate::local_server::synthetic_server(&handle).is_err());
+
+        let all = tauri::async_runtime::block_on(list_servers_impl(
+            &handle,
+            &profile_store,
+            &credential_store,
+            None,
+        ))
+        .unwrap();
+
+        assert_eq!(all.len(), 2);
+        assert!(all[0].is_local);
+        assert!(all[0].tags.is_empty());
+        assert_eq!(all[1].name, "alpha");
     }
 
     /// Spec 0058, Teil 2 (spec-reviewer-Fund, Review des Politur-Pakets):

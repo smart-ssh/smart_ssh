@@ -73,7 +73,7 @@ title, note suggestion, note shortening, and — if you enable them — a risk
 second opinion and an injection check. The full list with triggers is in
 [docs/netzwerkverbindungen.md](docs/netzwerkverbindungen.md). Compaction,
 title, note suggestion and note shortening send redacted history; the
-injection check receives redacted output. The **risk second opinion receives
+injection check receives redacted output (head and tail of long output, stdout and stderr each with their own share). The rolling conversation summary is fenced as untrusted content when it re-enters the context. The **risk second opinion receives
 the proposed command or path text as is**, without redaction
 ([`crates/app-logic/src/second_opinion.rs`](crates/app-logic/src/second_opinion.rs)).
 
@@ -105,11 +105,15 @@ the proposed command or path text as is**, without redaction
   The AI path's command is rewritten so that `sudo -v` first checks the credentials with a
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
-  afterwards `sudo -k` drops the cached credentials. On a login shell the
+  afterwards `sudo -k` drops the cached credentials, but only on a login
+  shell that reads the ending as POSIX; on a non-POSIX login shell (fish,
+  tcsh) the command has no `sudo -k` and the credentials stay cached until
+  sudo's own timeout. On a login shell the
   session does not read as POSIX (such as csh or tcsh), only a call with
   none of the characters such a shell may read as syntax after `sudo`, even
-  inside quotes, gets the password. The transport writes the password once, only if the prompt marker appears on
-  stderr before anything on stdout, and closes stdin right after it; after
+  inside quotes, gets the password. The transport writes the password once, only if the prompt marker is the whole
+  last line of stderr (a shell echoing the command line carries it directly after a
+  quote character rather than at a line start, so that never counts, however it chunks its writes) before anything on stdout, and closes stdin right after it; after
   the first stdout byte nothing is written in that run. So within a run the
   password reaches only sudo's own prompt, never the started program or
   another part of the command line. The second marker is removed from the
@@ -129,12 +133,26 @@ the proposed command or path text as is**, without redaction
   command text that reaches the result, log and AI context contains the
   rewritten form but not the password. The session's redactor additionally
   knows the password as an extra pattern, so if the server echoes it, it is
-  masked ([`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
+  masked. The privileged backup copy of the sudo write fallback runs as
+  `sudo -S sh -c 'ulimit -f <blocks> && cp -p "$1" "$2"; exit $?' sh '<path>' '<copy>'`
+  with the limit derived from the file's reported size (paths single-quoted,
+  password on stdin only), so a file that grows or is endless cannot fill the
+  server disk; a hit limit aborts the write and removes the partial copy
+  (the copy is then linked to the backup name with `sudo -S ln -n`, without `-f`
+  and without `-T`; an SFTP `lstat` must show the name free before and, after,
+  a regular file matching the copy in size, mode, owner, group and mtime; a
+  missing type, owner, group or mtime fails the check, and then the write
+  aborts and the copy and any link left inside a directory are removed on a
+  best-effort basis; since `ln` runs without `-T`, it can create the link as an
+  entry inside a directory at the backup name if that directory appears after
+  the free-name check, or if the check cannot see it)
+  ([`crates/app-logic/src/orchestration/remote_files.rs`](crates/app-logic/src/orchestration/remote_files.rs),
+  [`crates/app-logic/src/orchestration/action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs),
   [`crates/app-logic/src/server_redaction.rs`](crates/app-logic/src/server_redaction.rs)).
   The elevated file browser ([Spec 0067](docs/specs/0067-sftp-elevated-and-toasts.md))
   uses it too, but only when `sudo -n -l` says a password is required: the
   channel runs `sudo -S -k -p '<random marker>' …`, and the password is
-  written once, and only after the marker was read from stderr. If the
+  written once, and only when the marker is the whole last line of stderr. If the
   marker does not appear, the channel is closed with nothing written, so the
   password cannot reach `sftp-server`. The password is not in the command,
   log, audit line or any error; the audit line records only `sudo_auth` and
@@ -142,6 +160,24 @@ the proposed command or path text as is**, without redaction
   `-l INFO -f AUTHPRIV` (the suggested sudoers rule allows exactly these, or
   none for older rules), so the server's own auth log records every file
   request; the arguments are a constant, never user input.
+  Before the elevated channel opens, a read-only check (never run with sudo)
+  verifies that `sftp-server`, its parent directories and every symlink on its
+  path are owned by root and not writable by group or others; a failed or
+  unreadable check counts as unsafe. With an unsafe path, whoever can replace
+  the binary becomes root when the mode starts, so neither sudo path (a rule
+  that already allows the command, or the stored sudo password) starts the
+  channel on its own: after the read-only `sudo -n -l` checks, the call returns
+  "confirmation needed" with the unsafe path, no `sudo` start command is sent
+  and the stored password is not used. Only an explicit "Start anyway" repeats
+  the call, and the consent is that very path started with that very sudo
+  authentication (passwordless or stored password): the checks run again, and
+  the channel starts only if they report the same unsafe path and the same
+  authentication (or a safe result); any other unsafe path, or a switch
+  between passwordless and password start (e.g. the sudo rule changed in
+  between), asks again before the stored password is sent. The consent is not stored anywhere and a
+  pending dialog is dropped on a connection or mode change. Without a usable
+  sudo rule or stored password an unsafe path still refuses with no sudoers
+  line, and a started unsafe channel keeps its warning in the file browser.
   Elevated rights end on their own as well: a per-channel idle timer
   (default 15 minutes, `elevatedIdleTimeoutMinutes` ∈ 5/15/30/60/0 = never,
   a security setting only changeable through its own validated command)
@@ -161,6 +197,13 @@ the proposed command or path text as is**, without redaction
   the account then only passes one quoted word on. A file path with control characters is refused before the
   write fallback runs ([Spec 0020](docs/specs/0020-sftp-file-transfer.md),
   §4.3).
+
+- **Connect-time capability probes (issue #1666).** Without an SFTP
+  subsystem the connect and the reconnect start a non-elevated `sftp-server`
+  over exec (never an AI file action: its lazy open uses the subsystem only); exec and
+  shell are probed once at connect with fixed, harmless text (no user or AI
+  input, 10 s limit). Nothing is written to a probed shell channel, which is
+  dropped at once.
 
 ### What the AI can still see
 
@@ -305,14 +348,13 @@ pointer file only names a path and holds no secret, but whoever can replace it
 could point the instance at a directory they control. An override therefore only
 takes effect when other local users cannot modify the files: the pointer file
 must be owned by the current user or root and not group- or world-writable (not
-a symbolic link or other non-regular file; on Windows it and the data directory must be owned by
+a symbolic link or other non-regular file; on Windows the pointer file is opened without following reparse points, a reparse point is refused, and its owner and ACL are read from the opened handle, so it cannot be swapped after the check; the data directory is opened (links followed) with backup semantics and its owner and ACL are read from that opened handle, so the object judged is the object opened, but the app later uses the directory by path, so this narrows and does not eliminate the window between check and use; both must be owned by
 the current user, Administrators, SYSTEM or TrustedInstaller, and the ACL must
-grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests
-or Anonymous, including conditional and object ACEs), and an existing data
+grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests,
+Anonymous or INTERACTIVE, including conditional and object ACEs), and an existing data
 directory (any override source) must be owned by the current user and not
 world-writable (Windows: see above; group-writable is accepted with a
-logged warning). A directory the app creates is owner-only (`0700`) on Linux and macOS, inherits
-its parent's ACL on Windows, and is then checked like an existing one. Otherwise
+logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); Windows does not check the chain yet. On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); default ACLs and non-POSIX (NFSv4) ACLs are not evaluated; on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
 the start stops with the data directory error dialog. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
 
 | Data | Location | Protection |
@@ -320,11 +362,21 @@ the start stops with the data directory error dialog. An instance with such an o
 | Server profiles, groups, notes, rules, chat sessions, AI provider settings | Database `smart-ssh.db` | Whole file encrypted with SQLCipher |
 | Secrets: SSH passwords, private keys, passphrases, certificates, sudo passwords, AI API keys, MCP token | Database `smart-ssh.db`, table `secrets` | Whole file encrypted with SQLCipher |
 | Database key (root key) | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) — **or**, if you set a master password, a key file `smart-ssh.db.master-key` next to the database | Keychain: protected by the OS. Key file: root key wrapped with ChaCha20-Poly1305 under a key derived from your master password with Argon2id |
-| Known host keys | `host_keys.json` next to the database | Plaintext (public keys and fingerprints) |
-| App settings (language, layout, MCP on/off and shared servers, risk settings, notes and tags of the local pseudo-server) | `settings.json` | Plaintext, no secrets; the MCP token is not stored here |
+| Known host keys | Database `smart-ssh.db`, table `known_host_keys` | Whole file encrypted with SQLCipher (a former `host_keys.json` is moved in once and removed) |
+| Security settings (always confirm red-risk commands, risk second opinion, MCP on/off, shared servers and confirmation timeout, elevated idle timeout, tags of the local pseudo-server) | Database `smart-ssh.db`, table `security_settings` | Whole file encrypted with SQLCipher; a value of these keys left in `settings.json` is ignored and removed; the encrypted backup carries them (without the MCP token) as an optional, strictly validated section |
+| Other app settings (language, layout, …) | `settings.json` | Plaintext, no secrets and nothing that changes a confirmation; the MCP token is not stored here, only a marker bound to it that cannot be made without a key from the encrypted store |
 | Logs | Log directory | Plaintext; no content at the default level (see below) |
 | Edit copies of remote files you open in a local editor | User cache directory, one folder per data directory and session | Plaintext; owner-only permissions on Unix; removed when editing ends, the session disconnects, and at startup |
 | Exports you save (e.g. diagnostics) | Wherever you save them | Plaintext, as you chose |
+
+**Duplicating a server** (`duplicate_server`) reads every stored secret of
+the source server and writes it under the new server's own entries, inside the
+backend; the values are never returned, logged or formatted, and the command
+returns only the server profile. It also copies the source's server-scoped
+filter rules as new rules for the copy (it only adds rules; the filter engine
+is unchanged). If a step fails, the copy's server row, secrets and rules are
+removed again and the source is untouched. It opens no network connection and
+trusts the same caller as `create_server`.
 
 Backing documents:
 
@@ -425,7 +477,9 @@ the connection leaves your machine is in
 In short:
 
 - **SSH** goes to the servers (and jump hosts) in your profiles, when you
-  connect or test a connection.
+  connect or test a connection. The app never requests X11, agent or port
+  forwarding and refuses every channel a server opens on its own, so a
+  server cannot make it hold channels or reach local services.
 - **AI calls** go only to the base URL of providers you configured. With a
   local provider they stay on your machine.
 - **Model discovery** in the provider form goes to the base URL entered
@@ -438,10 +492,23 @@ In short:
   ([Spec 0028](docs/specs/0028-mcp-server-integration.md)). The token is held
   as a secret type and compared in constant time; input types that carry
   secrets have a redacting `Debug`, so they cannot leak through a `?value`
-  log field. If the port cannot be bound (another program holds it), the
-  app renews the token at once, renews it again before the next successful
+  log field. An edition may register MCP extensions (extra tools, a handle for
+  approved commands): they run in the app process, never execute anything on
+  a server, never skip the confirmation, and only receive redacted content
+  (live output, final result) and the normalized client name. A client that
+  announces MCP tasks may get a `propose_command` answered with a task by
+  such an extension; the confirmation still decides, nothing runs without
+  approval, and `tasks/get` / `tasks/cancel` only reach tasks created for
+  the same client (other ids give not-found). If the port cannot be bound
+  (another program holds it), the app renews the token at once, renews it again before the next successful
   start accepts a connection, shows the token only while the server runs,
-  and does not start without a renewed token. It warns in the settings and,
+  and does not start without a renewed token. A token counts as safe only
+  while a marker bound to it is in `settings.json`: an HMAC of the token
+  under a random key that lives only in the encrypted store, compared in
+  constant time. A successful start writes it; every bind attempt first
+  replaces the key and removes the marker, and the server stays off when
+  either fails. A missing, forged, replayed or foreign marker, e.g. after
+  the file was lost or restored, renews the token. It warns in the settings and,
   at app start, in the activity center: a program on that port could
   capture the token clients send
   ([Spec 0028, §8a](docs/specs/0028-mcp-server-integration.md)). This is a
@@ -483,6 +550,17 @@ the MCP settings) have their own commands
 UI preferences go through one command that accepts only registered keys and
 value shapes and never a security key
 ([`ui_preferences.rs`](crates/app-shell/src/ui_preferences.rs)).
+
+An embedding application can register AI provider kinds (`app_shell::Wiring`,
+[`ai_provider_kind.rs`](crates/app-logic/src/ai_provider_kind.rs)). A kind is
+code of that application and is trusted like the rest of it, but it only builds
+an AI provider: the provider gets the same redacted context as every other one,
+can only propose actions, and everything it proposes goes through the filter
+engine and the confirmation flow. A kind's settings are stored as plain JSON in
+the database, are included in backups and are shown in the interface, so a
+secret must go through the credential instead. Extension configs cannot carry a
+base URL, attestation URL or extra headers. The Community Edition registers no
+kind.
 
 The confirmation boundaries below protect you against the AI and against
 external tools, not against code running in the webview.
@@ -566,6 +644,24 @@ connection on. If you edit a command in the confirmation dialog and run it,
 your click is the confirmation: the edited text passes the filter engine
 again, but not the red-risk check
 ([ADR 0084](docs/adr/0084-red-risk-requires-confirm.md), §7–§8).
+
+### Provider notices and provider confirmations
+
+An AI provider contributed by the embedding application can show activity
+notices in the chat and ask the user a question while its answer streams.
+Both are untrusted display text: control characters are stripped, lengths are
+capped and the text is redacted before it is shown or stored, and it is only
+rendered as plain text. Stored notices are never sent back to a model. A
+provider confirmation is not an action proposal: it never reaches the filter
+engine and cannot run anything on a server. Its answer (`answer_provider_confirmation`)
+goes only to the provider that asked; unanswered, malformed, side-call or
+orphaned requests (turn cancelled, session or provider gone) resolve as
+cancelled, i.e. rejected. Ids are never rewritten: a notice with an empty,
+over-long, control-character or redacted id is dropped, a request whose id or
+option id breaks the same rule is refused as cancelled and never shown, and a
+request that reuses the id of an open one — from the chat turn or from a side
+call — is ignored, so the open one gets exactly one outcome. A provider can still phrase a question misleadingly;
+what the answer unlocks inside the provider is the provider's responsibility.
 
 ---
 
@@ -736,8 +832,31 @@ Risks we know about and accept, with the reason.
   Accepted because only someone who can already write inside the tree can
   use it; mitigation: do not run recursive actions on folders that other
   users can write to without elevated rights.
-- **Plaintext outside the database.** `settings.json`, `host_keys.json`,
-  edit copies and exports are not encrypted (section 3).
+- **Plaintext outside the database.** `settings.json` (UI preferences only),
+  edit copies and exports are not encrypted (section 3). Trusted host keys
+  and the security settings are inside the database, so writing the files
+  next to it without the database key neither pre-trusts a host key nor
+  weakens a confirmation. A new database starts with the one-time move
+  marked done, so old files next to it are removed unread; every marker is
+  checkpointed into the main database file when it is set, and the database
+  is closed at exit. Residual risk: someone who can replace the database file
+  or the files next to it has two routes, and the page encryption covers
+  neither. (a) They restore an older encrypted copy of any age, also a
+  partial one (for example only an older write-ahead log (`-wal`) file next
+  to the current database file); it brings back the older host keys, settings
+  and MCP token, and if it is from before the move, the move runs again and
+  the plain files next to it are adopted. (b) They put in a plaintext
+  database they built themselves. It can carry its own trusted host keys,
+  security settings and MCP token, with no plain file at all; it can leave
+  the move open and can keep planted values in force against the user's
+  changes. Neither route needs the key. Route (a) needs only write access to
+  the data directory (an older write-ahead log file can be kept there without
+  the key); route (b) needs write access to the database file. Changes not
+  yet checkpointed can be rolled back by removing the write-ahead log file;
+  this includes a move marker whose checkpoint did not complete (a kill right
+  after it was set, or another process holding the database open, also on a
+  normal quit); then the move runs again from the plain files that are still
+  next to it.
 - **Unlocked app, compromised OS account.** While Smart SSH is running and
   unlocked, malware with your user's rights can read its memory or drive the
   UI. Encryption at rest does not help there.

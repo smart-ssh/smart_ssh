@@ -9,7 +9,8 @@ test("move-to dialog is captured", async ({ app }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Open navigation menu", exact: true }).click();
   await page.getByRole("dialog", { name: "Navigation menu" }).getByRole("button", { name: "Manage", exact: true }).click();
-  await page.getByRole("button", { name: "Move “web-1” to…", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for “web-1”", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Move to…", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await captureScreen(page, "move-to-dialog");
 });

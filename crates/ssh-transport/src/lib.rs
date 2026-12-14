@@ -12,6 +12,7 @@ mod handler;
 mod host_key;
 mod local;
 mod local_sftp;
+mod request_reply;
 mod sftp;
 mod sftp_tap;
 mod shell;

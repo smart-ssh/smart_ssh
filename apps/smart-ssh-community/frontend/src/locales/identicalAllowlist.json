@@ -36,7 +36,8 @@
     "elevatedIdle.minutes60": "same word in this language (number plus \"minutes\")",
     "chat.messageLabel": "same word in this language",
     "mainScreen.localBadge": "same word in this language",
-    "serverForm.testResult.successTimed": "status word and unit, same in every language"
+    "serverForm.testResult.successTimed": "status word and unit, same in every language",
+    "chat.providerActivity.kind.plan": "same word in this language"
   },
   "es": {
     "common.ok": "same word in this language",
@@ -59,13 +60,13 @@
     "serverForm.tabs.general": "same word in this language",
     "actionCard.autoRanScopeGlobal": "same word in this language",
     "mainScreen.localBadge": "same word in this language",
-    "serverForm.testResult.successTimed": "status word and unit, same in every language"
+    "serverForm.testResult.successTimed": "status word and unit, same in every language",
+    "chat.providerActivity.kind.plan": "same word in this language"
   },
   "it": {
     "authPrompt.password": "same word in this language",
     "common.ok": "same word in this language",
     "diagnostics.dataPaths.database": "same word in this language",
-    "sidebar.addServer": "same word in this language",
     "serverForm.titleExisting": "same word in this language",
     "serverForm.host": "same word in this language",
     "serverForm.authKind.password": "same word in this language",
@@ -128,11 +129,11 @@
     "unusableServer.host": "same word in this language",
     "session.aiTab": "abbreviation AI is used as is in this language",
     "actionCard.autoRanScopeTag": "same word in this language",
-    "serverForm.testResult.successTimed": "status word and unit, same in every language"
+    "serverForm.testResult.successTimed": "status word and unit, same in every language",
+    "chat.providerActivity.kind.plan": "same word in this language"
   },
   "cs": {
     "common.ok": "same word in this language",
-    "sidebar.addServer": "same word in this language",
     "serverForm.titleExisting": "same word in this language",
     "serverForm.port": "same word in this language",
     "serverForm.identityFilePathPlaceholder": "product name, protocol or path placeholder; not translated (glossary)",
@@ -227,7 +228,6 @@
   "sv": {
     "common.ok": "the word is spelled the same in Swedish",
     "about.version": "the word is spelled the same in Swedish",
-    "sidebar.addServer": "the word is spelled the same in Swedish",
     "serverForm.titleExisting": "product or protocol name, or placeholder-led string",
     "serverForm.port": "the word is spelled the same in Swedish",
     "serverForm.identityFilePathPlaceholder": "product or protocol name, or placeholder-led string",
@@ -253,14 +253,14 @@
     "session.aiTab": "abbreviation AI is used as is in this language",
     "actionCard.autoRanScopeGlobal": "same word in this language",
     "actionCard.autoRanScopeServer": "same word in this language",
-    "serverForm.testResult.successTimed": "status word and unit, same in every language"
+    "serverForm.testResult.successTimed": "status word and unit, same in every language",
+    "chat.providerActivity.kind.plan": "same word in this language"
   },
   "da": {
     "aiProvider.typeLabel": "the word is spelled the same in Danish",
     "common.ok": "the word is spelled the same in Danish",
     "about.version": "the word is spelled the same in Danish",
     "diagnostics.dataPaths.database": "the word is spelled the same in Danish",
-    "sidebar.addServer": "the word is spelled the same in Danish",
     "serverForm.titleExisting": "product or protocol name, or placeholder-led string",
     "serverForm.port": "the word is spelled the same in Danish",
     "serverForm.tags": "the word is spelled the same in Danish",
@@ -300,13 +300,13 @@
     "actionCard.autoRanScopeGlobal": "same word in this language",
     "actionCard.autoRanScopeServer": "same word in this language",
     "actionCard.autoRanScopeTag": "same word in this language",
-    "serverForm.testResult.successTimed": "status word and unit, same in every language"
+    "serverForm.testResult.successTimed": "status word and unit, same in every language",
+    "chat.providerActivity.kind.plan": "same word in this language"
   },
   "nb": {
     "aiProvider.typeLabel": "the word is spelled the same in Norwegian",
     "common.ok": "the word is spelled the same in Norwegian",
     "diagnostics.dataPaths.database": "the word is spelled the same in Norwegian",
-    "sidebar.addServer": "the word is spelled the same in Norwegian",
     "serverForm.titleExisting": "product or protocol name, or placeholder-led string",
     "serverForm.port": "the word is spelled the same in Norwegian",
     "serverForm.identityFilePathPlaceholder": "product or protocol name, or placeholder-led string",
@@ -335,7 +335,8 @@
     "session.terminalTab": "the word is spelled the same in Norwegian",
     "actionCard.autoRanScopeGlobal": "same word in this language",
     "actionCard.autoRanScopeServer": "same word in this language",
-    "serverForm.testResult.successTimed": "status word and unit, same in every language"
+    "serverForm.testResult.successTimed": "status word and unit, same in every language",
+    "chat.providerActivity.kind.plan": "same word in this language"
   },
   "fi": {
     "common.ok": "the word is spelled the same in Finnish",
@@ -362,7 +363,8 @@
     "aiProvider.providerTypes.ollama": "product name, protocol or path placeholder; not translated (glossary)",
     "connectLog.detail.mac": "product name, protocol or path placeholder; not translated (glossary)",
     "session.terminalTab": "same word in this language",
-    "serverForm.testResult.successTimed": "status word and unit, same in every language"
+    "serverForm.testResult.successTimed": "status word and unit, same in every language",
+    "chat.providerActivity.kind.plan": "same word in this language"
   },
   "el": {
     "serverForm.identityFilePathPlaceholder": "product name, protocol or path placeholder; not translated (glossary)",
@@ -396,7 +398,6 @@
   "ro": {
     "sshConfigImport.field.include": "same word in this language",
     "common.ok": "same word in this language",
-    "sidebar.addServer": "same word in this language",
     "serverForm.titleExisting": "same word in this language",
     "serverForm.host": "same word in this language",
     "serverForm.port": "same word in this language",
@@ -431,7 +432,8 @@
     "serverForm.tabs.general": "same word in this language",
     "actionCard.autoRanScopeServer": "same word in this language",
     "mainScreen.localBadge": "same word in this language",
-    "serverForm.testResult.successTimed": "status word and unit, same in every language"
+    "serverForm.testResult.successTimed": "status word and unit, same in every language",
+    "chat.providerActivity.kind.plan": "same word in this language"
   },
   "hi": {
     "serverForm.testResult.successTimed": "status word and unit, same in every language"

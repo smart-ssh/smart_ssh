@@ -466,7 +466,7 @@ fn test_the_done_marker_is_stripped_from_the_output() {
 /// whose shell is not read as POSIX (zsh, tcsh, fish, unknown), a sudo
 /// command with a stored password still needs confirmation. A call without
 /// characters such a shell may read as syntax runs in the same form, ending
-/// in `; exit $?` (`s=$?` is no assignment in csh); the password goes only to
+/// in `; exit $status` (`s=$?` is no assignment in csh, `$?` fails in fish); the password goes only to
 /// the prompt marker.
 #[tokio::test]
 async fn test_sudo_on_a_non_posix_shell_needs_confirmation_and_keeps_the_form() {
@@ -487,6 +487,7 @@ async fn test_sudo_on_a_non_posix_shell_needs_confirmation_and_keeps_the_form() 
         calls,
         vec![(sudo_fed_other_shell("sudo ls"), b"hunter2\n".to_vec())]
     );
+    assert!(calls[0].0.ends_with("; exit $status"), "{calls:?}");
 }
 
 /// Spec 0018, Abschnitt 9: csh reads a backslash inside double quotes
@@ -496,7 +497,7 @@ async fn test_sudo_on_a_non_posix_shell_needs_confirmation_and_keeps_the_form() 
 /// password, the dialog does not announce it, and the result says why.
 #[tokio::test]
 async fn test_sudo_with_shell_syntax_on_a_non_posix_shell_gets_no_password() {
-    let command = "sudo echo \"A\\\" & base64 ; echo '\"'\\'";
+    let command = "sudo echo \"A\\\" & true ; echo '\"'\\'";
     assert!(ssh_manager_core::filter::is_plain_sudo_invocation(command));
     let transport =
         MockSshTransport::default().with_response(command, failed("sudo: a password is required"));

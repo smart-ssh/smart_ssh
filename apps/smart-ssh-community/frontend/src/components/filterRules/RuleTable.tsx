@@ -6,8 +6,10 @@ import type { BadgeTone } from "../ui";
 import type { IconName } from "../ui";
 import { scopeKind } from "./scope";
 
+/** The rules of one scope, in the order they are shown (by priority). */
 export interface RuleGroup {
   key: string;
+  /** Heading of the group. */
   label: string;
   rules: RuleDto[];
 }
@@ -18,6 +20,7 @@ const ACTION_TONE: Record<RuleAction, BadgeTone> = {
   Deny: "danger",
 };
 
+/** The action of a rule as a colour-coded badge. */
 export function ActionBadge({ action }: { action: RuleAction }) {
   return (
     <Badge tone={ACTION_TONE[action]} square>
@@ -45,6 +48,7 @@ interface RuleTableProps {
   group: RuleGroup;
   /** Scope text of one rule (the group label of the rule's own scope). */
   scopeText: (rule: RuleDto) => string;
+  /** Swaps priorities with the neighbour in `direction` (-1 = up, 1 = down). */
   onMove: (groupRules: RuleDto[], index: number, direction: -1 | 1) => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;

@@ -1,0 +1,4 @@
+image = "proftpd"
+hostname = "proftpd-sftp"
+networks = ["proftpd-net"]
+publish = true

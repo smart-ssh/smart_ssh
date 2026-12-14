@@ -3,8 +3,9 @@
 //! It owns: attempt counting, the 429 back-off with `Retry-After`
 //! ([`crate::retry`], Spec 0051), the total-time cap, the send timeout,
 //! recording of rate-limit headers, and the logging of transport errors,
-//! retried 429s and error responses — always with the caller's full list of
-//! secrets scrubbed. It contains no provider names: how a rejected response
+//! retried 429s and quota-exhausted 429s — always with the caller's full list
+//! of secrets scrubbed. Other error responses are handed back unlogged; the
+//! caller maps and logs them (see [`RejectedResponse::log`]). It contains no provider names: how a rejected response
 //! is interpreted (web tools disabled, `stream_options` rejected, context
 //! length exceeded, …) is up to the caller, which gets the already-read
 //! [`RejectedResponse`] back.

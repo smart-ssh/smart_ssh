@@ -21,6 +21,8 @@ struct FakeSettingsFile {
     removes: AtomicUsize,
     fail_read: bool,
     fail_remove: bool,
+    /// A database created empty: the file's token must not be adopted.
+    adoption_blocked: bool,
 }
 
 impl FakeSettingsFile {
@@ -45,6 +47,10 @@ impl FakeSettingsFile {
 }
 
 impl LegacyMcpTokenFile for FakeSettingsFile {
+    fn adoption_allowed(&self) -> CommandResult<bool> {
+        Ok(!self.adoption_blocked)
+    }
+
     fn read_token(&self) -> CommandResult<Option<String>> {
         if self.fail_read {
             return Err(CommandError::with_code(
@@ -210,6 +216,28 @@ fn test_a12_an_empty_legacy_token_is_never_adopted() {
         None,
         "der leere Eintrag gehört trotzdem aus der Datei"
     );
+}
+
+/// A12.1: A new database never adopts the token of a `settings.json` that was
+/// written without its key: a fresh token is generated, the file's one is
+/// removed.
+#[test]
+fn test_a12_1_a_new_database_does_not_adopt_the_legacy_token() {
+    let credentials = InMemoryCredentialStore::new();
+    let legacy = FakeSettingsFile {
+        adoption_blocked: true,
+        ..FakeSettingsFile::with_token("planted-token")
+    };
+
+    let token = load_or_init_token(&credentials, &legacy, true, &|| TOKEN_MARKER.to_string())
+        .expect("muss gelingen");
+
+    assert_eq!(token, TOKEN_MARKER);
+    assert_eq!(
+        credentials.get(&reference()).unwrap().expose_secret(),
+        TOKEN_MARKER
+    );
+    assert_eq!(legacy.current(), None, "the planted token is removed");
 }
 
 /// A12: Die Datenbank ist die Quelle. Ein Rest in `settings.json` — ein

@@ -73,6 +73,7 @@ const server: ServerDto = { isCopy: false, startDirectory: null,
   aiInjectionCheckEnabled: false,
   sftpServerPath: null,
   elevationAllowed: true,
+  fileTransferOnly: false,
 };
 
 const step = (

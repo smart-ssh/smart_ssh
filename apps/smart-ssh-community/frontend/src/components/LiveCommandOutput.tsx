@@ -2,9 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { Icon } from "./ui";
 import { useTranslation } from "react-i18next";
 import type { LiveOutput } from "../lib/liveOutput";
-
-/** Distance (px) from the bottom that still counts as "at the end". */
-const STICK_THRESHOLD_PX = 16;
+import { STICK_THRESHOLD_PX } from "../hooks/useStickToBottom";
 
 /** Issue #325 (Spec 0106): live output of the running command inside its
  * chat block — stdout and stderr in the same colours as the final result.

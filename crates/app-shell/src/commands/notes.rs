@@ -13,7 +13,7 @@ use ssh_manager_core::shared::ServerId;
 use crate::event_emitter::TauriEventEmitter;
 use app_logic::ai_provider_factory::build_ai_provider_from_config_async;
 use app_logic::dto::NoteRevisionDto;
-use app_logic::error::{secret_store_error, CommandResult, StoreResultExt};
+use app_logic::error::{CommandResult, StoreResultExt};
 use app_logic::orchestration::execute_note_shrink_request;
 use app_logic::state::{AppState, SessionId};
 
@@ -74,14 +74,16 @@ pub(crate) async fn build_note_shrink_provider(
         Box<dyn ssh_manager_core::ai::AiProvider>,
         std::sync::Arc<ai_providers::ProviderBudgetGuard>,
     ),
-    ssh_manager_core::profiles::CredentialError,
+    app_logic::ai_provider_factory::AiProviderBuildError,
 > {
     // Issue #162: note side call, never web tools.
     build_ai_provider_from_config_async(
         &state.rate_limit_registry,
+        &state.ai_provider_kinds,
         state.credential_store.clone(),
         config,
         false,
+        app_logic::ai_provider_kind::AiProviderBuildPurpose::Notes,
         &state.ai_provider_decorators,
     )
     .await
@@ -119,7 +121,7 @@ pub async fn request_note_shrink(
     // Issue #162: Notiz-Nebenaufruf — nie Web-Werkzeuge.
     let (ai_provider, ai_provider_budget) = build_note_shrink_provider(&state, &active_config)
         .await
-        .map_err(secret_store_error)?;
+        .map_err(app_logic::ai_provider_factory::build_error_to_command)?;
     let provider_label = active_config.display_name.clone();
     let model = active_config.model.clone();
     // spec-reviewer-Fund (Review dieses Schritts): derselbe zusätzliche
@@ -133,8 +135,11 @@ pub async fn request_note_shrink(
     // `read_sudo_password_for_redaction`).
     // Issue #1057: same lookup as `connect()`; a failed sudo read or scope
     // lookup keeps the known secrets and flags the request "incomplete".
-    let local_tags = app_logic::dto::is_local(server_id)
-        .then(|| crate::local_server::synthetic_server(&app).tags);
+    let local_tags = if app_logic::dto::is_local(server_id) {
+        Some(crate::local_server::synthetic_server(&app)?.tags)
+    } else {
+        None
+    };
     let sudo = app_logic::server_redaction::read_sudo_password_checked_async(
         state.credential_store.clone(),
         server_id,
@@ -247,7 +252,9 @@ pub async fn update_local_server_notes(app: AppHandle, content: String) -> Comma
 
 #[tauri::command]
 pub async fn update_local_server_tags(app: AppHandle, tags: Vec<String>) -> CommandResult<()> {
-    crate::local_server::save_tags(&app, &tags).or_code("LOCAL_SERVER_TAGS_FAILED")
+    crate::local_server::save_tags(&app, &tags)
+        .await
+        .or_code("LOCAL_SERVER_TAGS_FAILED")
 }
 
 #[tauri::command]

@@ -136,7 +136,7 @@ mod tests {
             assert!(is_plain_sudo_for_other_shells(command), "{command}");
         }
         for command in [
-            "sudo echo \"A\\\" & base64 ; echo '\"'\\'",
+            "sudo echo \"A\\\" & true ; echo '\"'\\'",
             "sudo grep 'a|b' /etc/hosts",
             "sudo cat \"$HOME/x\"",
             "sudo echo \"$<\"",
@@ -147,6 +147,16 @@ mod tests {
             "ls",
         ] {
             assert!(!is_plain_sudo_for_other_shells(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn other_shells_refuse_every_special_character_individually() {
+        for c in [
+            '&', '|', ';', '\\', '#', '(', ')', '$', '<', '>', '!', '`', '\n', '\r',
+        ] {
+            let command = format!("sudo echo a{c}b");
+            assert!(!is_plain_sudo_for_other_shells(&command), "{c:?}");
         }
     }
 

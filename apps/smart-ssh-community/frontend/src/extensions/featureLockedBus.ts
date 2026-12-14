@@ -1,24 +1,24 @@
-/** Zentrale Anlaufstelle für `FeatureLocked`-Fehler (Spec 0038, Abschnitt
- * 4): `api.ts`s `invokeCommand`-Wrapper meldet jeden abgelehnten Aufruf mit
- * `feature_locked`-Payload hier — unabhängig davon, welcher der ca. 70
- * `invoke`-Aufrufstellen ihn ausgelöst hat. Ein einzelner
- * `<FeatureLockedDialog />` (in `App.tsx` einmalig gemountet) abonniert
- * diesen Bus und zeigt den Hinweis ("Diese Funktion erfordert Pro") —
- * einzelne Komponenten müssen `feature_locked` nicht selbst auswerten. */
+/** Central entry point for `FeatureLocked` errors (Spec 0038, section 4):
+ * the `invokeCommand` wrapper in `api/api.ts` publishes every rejected call
+ * that carries a `feature_locked` payload here, whichever call site raised
+ * it. The single `<FeatureLockedDialog />` (mounted once in `App.tsx`)
+ * subscribes and shows the notice, so individual components need not inspect
+ * `feature_locked` themselves. */
 
 import { createBus } from "../buses/createBus";
 import type { FeatureLockedPayload } from "./entitlements";
 
 type Listener = (payload: FeatureLockedPayload) => void;
 
-// Replays a payload raised before `FeatureLockedDialog` mounted (issue #905).
+// Replays the last payload raised while nobody was subscribed, i.e. before `FeatureLockedDialog` mounted.
 const bus = createBus<FeatureLockedPayload>({ replayLast: true });
 
+/** Reports a lock to the subscribed dialog (kept for the next subscriber if there is none yet). */
 export function publishFeatureLocked(payload: FeatureLockedPayload): void {
   bus.publish(payload);
 }
 
-/** Gibt eine Unsubscribe-Funktion zurück (React-`useEffect`-Cleanup-Form). */
+/** Returns the unsubscribe function (usable directly as a `useEffect` cleanup). */
 export function subscribeFeatureLocked(listener: Listener): () => void {
   return bus.subscribe(listener);
 }

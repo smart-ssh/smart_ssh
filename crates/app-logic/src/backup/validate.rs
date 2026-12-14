@@ -142,6 +142,23 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
     ensure(s.tags.len() <= MAX_TAGS, "too many tags")?;
     ensure(s.host_keys.len() <= MAX_HOST_KEYS, "too many host keys")?;
 
+    // Security settings: only known keys, each once, each with the value
+    // shape the setting is stored with (Spec 0109, U6).
+    if let Some(settings) = &s.security_settings {
+        let keys: HashSet<&str> = settings.iter().map(|e| e.key.as_str()).collect();
+        ensure(
+            keys.len() == settings.len(),
+            "a security setting occurs twice",
+        )?;
+        ensure(settings.len() <= 64, "too many security settings")?;
+        for e in settings {
+            ensure(
+                crate::security_settings::is_valid_setting(&e.key, &e.value),
+                "a security setting is not valid",
+            )?;
+        }
+    }
+
     // Folders: unique ids, existing parents, no cycle, bounded depth.
     let group_ids = unique(s.groups.iter().map(|g| g.id))?;
     let parents: HashMap<Uuid, Option<Uuid>> =
@@ -282,6 +299,10 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
         for t in [&a.display_name, &a.model, &a.extra_headers].into_iter() {
             text(t)?;
         }
+        // The provider store reads the column as `[name, value]` pairs; any
+        // other value would make the restored row unlistable (all types).
+        let headers = parse_extra_headers(&a.extra_headers);
+        ensure(headers.is_some(), "a provider has unreadable extra headers")?;
         for t in [&a.base_url, &a.attestation_url].into_iter().flatten() {
             text(t)?;
         }
@@ -291,10 +312,45 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
             ProviderType::from_db_str(&a.provider_type).is_some(),
             "a provider has an unknown type",
         )?;
+        // Issue #1637: an extension config carries its kind and settings; a
+        // kind that needs no credential has none. The kind id may be unknown
+        // to this installation (the row is kept, marked unavailable).
+        let is_extension = a.provider_type == ProviderType::Extension.as_db_str();
         ensure(
-            a.credential_ref == format!("ai-provider:{}", a.id),
-            "a provider refers to a credential of another owner",
+            is_extension == a.extension_kind.is_some()
+                && is_extension == a.extension_settings.is_some(),
+            "a provider has inconsistent extension fields",
         )?;
+        // Same rule as the management path: an extension config has no
+        // endpoint of its own, hence no headers either.
+        if is_extension {
+            ensure(
+                a.base_url.is_none()
+                    && a.attestation_url.is_none()
+                    && headers.as_ref().is_some_and(|v| v.is_empty()),
+                "a provider has an endpoint or headers that its type does not use",
+            )?;
+        }
+        if let Some(kind) = &a.extension_kind {
+            ensure(
+                crate::ai_provider_kind::is_valid_kind_id(kind),
+                "a provider has an invalid extension kind",
+            )?;
+        }
+        if let Some(settings) = &a.extension_settings {
+            text(settings)?;
+            ensure(
+                serde_json::from_str::<serde_json::Value>(settings).is_ok(),
+                "a provider has invalid extension settings",
+            )?;
+        }
+        match &a.credential_ref {
+            Some(r) => ensure(
+                *r == format!("ai-provider:{}", a.id),
+                "a provider refers to a credential of another owner",
+            )?,
+            None => ensure(is_extension, "a provider has no credential reference")?,
+        }
         ensure(
             a.max_tokens_override.is_none_or(|v| v > 0),
             "a provider has an invalid limit",
@@ -341,4 +397,12 @@ pub(crate) fn validate(s: &Snapshot) -> Result<(), BackupOpError> {
         )?;
     }
     Ok(())
+}
+
+/// Reads the stored `extra_headers` column the way the provider store does: a
+/// JSON array of `[name, value]` pairs. `None` for everything else (empty
+/// text, `{}`, `null`, malformed JSON), so an imported row can always be
+/// listed and edited.
+fn parse_extra_headers(raw: &str) -> Option<Vec<(String, String)>> {
+    serde_json::from_str(raw).ok()
 }

@@ -25,6 +25,7 @@ async fn propose(store: &InMemoryProfileStore) -> Vec<(String, serde_json::Value
             command: CMD.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         store,
         &confirmations,
         ActionOrigin::Internal,

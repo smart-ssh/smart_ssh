@@ -8,6 +8,8 @@ import { Button, ErrorBoundary, Icon } from "../ui";
 import { CodeBlock } from "./CodeBlock";
 import { MarkdownLink } from "./MarkdownLink";
 
+/** `react-markdown` overrides shared by chat messages and document cards:
+ * fenced code renders as a `CodeBlock`, links open through `MarkdownLink`. */
 export const MARKDOWN_COMPONENTS = {
   pre: ({ node: _node, ...rest }: ComponentPropsWithoutRef<"pre"> & { node?: unknown }) => <CodeBlock {...rest} />,
   a: MarkdownLink,

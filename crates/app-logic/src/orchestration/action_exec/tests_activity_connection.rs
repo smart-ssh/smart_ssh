@@ -249,6 +249,7 @@ async fn running_command_is_user_activity(
                     command: LONG.to_string(),
                 },
                 emitter.as_ref(),
+                &NoApprovalObserver,
                 store.as_ref(),
                 confirmations.as_ref(),
                 origin,

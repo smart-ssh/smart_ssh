@@ -27,6 +27,7 @@ use std::convert::Infallible;
 
 use super::fence_markers;
 use super::redactor::OutputRedactor;
+use super::request_meta::{AiRequestPurpose, RequestMeta};
 use super::types::{
     ActionSchema, ChatMessage, MessageContent, SessionContext, WebActivity, WebSource,
 };
@@ -71,6 +72,8 @@ impl ExtensionSealer for NoExtensionSealer {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RedactedContext {
     inner: SessionContext,
+    /// Issue #1638: request metadata, never content.
+    meta: RequestMeta,
 }
 
 impl RedactedContext {
@@ -80,6 +83,7 @@ impl RedactedContext {
     /// the history is redacted again (additive only, invariant 11).
     pub async fn seal<S: ExtensionSealer + ?Sized>(
         context: SessionContext,
+        meta: RequestMeta,
         redactor: &dyn OutputRedactor,
         sealer: &S,
     ) -> Result<Self, S::Error> {
@@ -91,6 +95,7 @@ impl RedactedContext {
         } = context;
         let history = sealer.seal_extensions(history, redactor).await?;
         Ok(Self {
+            meta,
             inner: SessionContext {
                 // Deliberately not redacted (THREAT-MODEL.md §2).
                 system_context,
@@ -99,6 +104,17 @@ impl RedactedContext {
                 max_tokens_hint,
             },
         })
+    }
+
+    /// [`RedactedContext::seal`] for requests without extension content (no
+    /// session): cannot fail.
+    pub async fn seal_plain(
+        context: SessionContext,
+        meta: RequestMeta,
+        redactor: &dyn OutputRedactor,
+    ) -> Self {
+        let Ok(sealed) = Self::seal(context, meta, redactor, &NoExtensionSealer).await;
+        sealed
     }
 
     /// The single named exception to [`RedactedContext::seal`]: the risk second
@@ -112,6 +128,7 @@ impl RedactedContext {
         max_tokens_hint: Option<u32>,
     ) -> Self {
         Self {
+            meta: RequestMeta::new(AiRequestPurpose::RiskSecondOpinion, None),
             inner: SessionContext {
                 system_context: system_prompt,
                 history: vec![ChatMessage {
@@ -124,10 +141,49 @@ impl RedactedContext {
         }
     }
 
+    /// Appends app-authored instruction text to the system context (issue
+    /// #1637: the text-action fallback wrapper adds its marker format
+    /// description). Like the system context itself this text is not
+    /// redacted; the history is untouched, so nothing unredacted is added.
+    pub fn with_system_text_appended(mut self, text: &str) -> Self {
+        self.inner.system_context.push_str(text);
+        self
+    }
+
+    /// Issue #1637: the same context without the structured action schemas
+    /// (a text-only provider behind the fallback wrapper does not send them).
+    pub fn without_available_actions(mut self) -> Self {
+        self.inner.available_actions.clear();
+        self
+    }
+
     /// Test-only: wraps a context without redaction.
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_tests(context: SessionContext) -> Self {
-        Self { inner: context }
+        Self {
+            inner: context,
+            meta: RequestMeta::other(),
+        }
+    }
+
+    /// Test-only: the same request with other metadata.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_meta_for_tests(mut self, meta: RequestMeta) -> Self {
+        self.meta = meta;
+        self
+    }
+
+    /// Issue #1638: why this request is made and for which saved chat session.
+    pub fn meta(&self) -> RequestMeta {
+        self.meta
+    }
+
+    pub fn purpose(&self) -> AiRequestPurpose {
+        self.meta.purpose
+    }
+
+    pub fn chat_session_id(&self) -> Option<uuid::Uuid> {
+        self.meta.chat_session_id
     }
 
     pub fn system_context(&self) -> &str {
@@ -231,9 +287,14 @@ pub fn reapply_redaction_for_send(
 ) -> Vec<ChatMessage> {
     history
         .into_iter()
+        // Issue #1639: provider activity is display only, never model input.
+        .filter(|message| !matches!(message.content, MessageContent::ProviderActivity(_)))
         .map(|message| ChatMessage {
             role: message.role,
             content: match message.content {
+                // Unreachable after the filter above; kept as a pass-through so
+                // a future change of the filter cannot panic here.
+                other @ MessageContent::ProviderActivity(_) => other,
                 MessageContent::Text(text) => {
                     MessageContent::Text(redact_text_preserving_fence_markers(&text, redactor))
                 }
@@ -340,6 +401,7 @@ mod tests {
     async fn test_seal_redacts_the_result_of_the_sealer() {
         let sealed = RedactedContext::seal(
             context(vec![text("x")]),
+            RequestMeta::other(),
             &DefaultOutputRedactor::new(),
             &RawTextSealer,
         )
@@ -354,6 +416,7 @@ mod tests {
     async fn test_seal_keeps_system_context_unredacted_and_propagates_sealer_error() {
         let Ok(sealed) = RedactedContext::seal(
             context(Vec::new()),
+            RequestMeta::other(),
             &DefaultOutputRedactor::new(),
             &NoExtensionSealer,
         )
@@ -361,6 +424,7 @@ mod tests {
         assert!(sealed.system_context().contains("hunter2geheim"));
         let failed = RedactedContext::seal(
             context(Vec::new()),
+            RequestMeta::other(),
             &DefaultOutputRedactor::new(),
             &FailingSealer,
         )

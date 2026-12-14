@@ -35,17 +35,12 @@ function rowsFromSettings(apps: FileTypeAppSettings): Row[] {
 }
 
 /** Spec 0054, Teil 5: pro Dateiendung ein lokales Standardprogramm — rein
- * lokal (kein Server-Bezug), Voraussetzung für den "Lokal öffnen"-Flow
- * (Teil 4), der noch nicht Teil dieses Schritts ist. Eigene Settings-
- * Kategorie statt einer Erweiterung von `DiagnosticsSettings`/
- * `AiProviderSettings` — eine eigenständige, wachsende Liste von
- * Zuordnungen passt thematisch zu keiner der bestehenden Kategorien.
+ * lokal (kein Server-Bezug); der "Lokal öffnen"-Flow (Teil 4,
+ * `useLocalEditSession`) liest diese Zuordnung.
  *
  * Bearbeitung als lokale Zeilen-Liste mit einem einzigen expliziten
- * "Speichern" statt Auto-Save pro Tastenanschlag — bei einer Liste
- * beliebiger Länge mit zwei Freitextfeldern pro Zeile wäre Auto-Save pro
- * Zeichen unnötig geschwätzig (viele Store-Schreibvorgänge während des
- * Tippens einer Endung/eines Pfads). */
+ * "Speichern" statt Auto-Save pro Tastenanschlag — bei zwei Freitextfeldern
+ * pro Zeile gäbe das viele Store-Schreibvorgänge während des Tippens. */
 export function FileTypeSettings() {
   const { t } = useTranslation();
   const [rows, setRows] = useState<Row[]>([]);

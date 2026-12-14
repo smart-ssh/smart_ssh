@@ -45,14 +45,18 @@ Kommandos und Terminal (Spec 0005): kein zweiter Verbindungsaufbau, keine
 erneute Anmeldung, keine erneute Host-Key-Prüfung, auch nicht über eine
 Jump-Host-Kette. Es wird ausschließlich das SFTP-Protokoll verwendet, kein
 SCP; die Oberfläche verhält sich wie ein klassischer Transfer-Client.
+Bietet der Server kein SFTP-Subsystem, wird `sftp-server` beim Verbinden und
+bei einer Wiederverbindung (nicht erhöht) über Exec gestartet (Spec 0057 §10).
+KI-Dateiaktionen starten nie einen Prozess auf dem Server.
 
 Angeboten werden: Verzeichnis auflisten, Datei lesen, Datei schreiben,
 Eintrag abfragen, löschen, umbenennen/verschieben, Ordner anlegen und
 Rechte setzen. Je Eintrag sind Name, Pfad, Typ, Größe, Rechte und
 Änderungszeit bekannt.
 
-Der Dateikanal einer Sitzung wird beim ersten Dateizugriff geöffnet und
-bleibt für die Dauer der Sitzung offen. Er gehört der Sitzung; kein Code
+Der Dateikanal einer Sitzung wird beim Verbinden geöffnet (nach einer
+Wiederverbindung sofort neu); gelingt das nicht, öffnet ihn der nächste
+Dateizugriff nur als SFTP-Subsystem. Er bleibt für die Dauer der Sitzung offen. Er gehört der Sitzung; kein Code
 außerhalb der Anwendungslogik kann ihn ersetzen (Spec 0085 A3).
 
 ## 4. KI-Zugriff: Aktionen und ihre Kontrolle
@@ -111,10 +115,23 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
 4. **Automatisches Backup.** Vor dem Überschreiben einer bestehenden Datei
    legt die App auf dem Server eine Sicherungskopie
    `<pfad>.smartssh-backup-<zeitstempel>` an. Der Backup-Pfad steht im
-   Chat-Ergebnis. Beim regulären Schreiben ist die Kopie durch die Dateigröße
+   Chat-Ergebnis. Eine Datei (oder ein Symlink), die unter diesem Namen schon
+   existiert, wird nie überschrieben, durchschrieben oder entfernt: Die Aktion
+   scheitert, bevor die Zieldatei angefasst wird. Beim regulären Schreiben ist die Kopie durch die Dateigröße
    vor dem Schreiben begrenzt: Liefert die Datei mehr Bytes (gewachsen, Endlos-Spezialdatei),
    scheitert die Aktion, die Zieldatei bleibt unverändert und eine
-   angefangene Sicherungskopie wird entfernt.
+   angefangene Sicherungskopie wird entfernt. Die Fehlermeldung im Chat nennt
+   die Ursache (Datei größer als ihre gemeldete Größe, z. B. eine Spezialdatei
+   unter `/proc`) und dass die Datei nicht geändert wurde; dieser Fall löst
+   nie den Sudo-Rückfall aus.
+   Ebenfalls beim regulären
+   Schreiben gilt: Ändert sich die Datei während des Kopierens (Größe oder
+   Änderungszeit), oder lässt sich ihr Zustand vor oder nach dem Kopieren
+   nicht abfragen, scheitert die Aktion ebenso. Eine Änderung, die weder
+   Größe noch Änderungszeit (sekundengenau) verändert, wird nicht erkannt;
+   meldet der Server keine Änderungszeit, wird nur eine Größenänderung erkannt.
+   Dieser Fehler zeigt eine allgemeine Meldung, nicht die Größen-Meldung
+   oben.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 
@@ -139,10 +156,35 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    von der temporären Datei zu erben. Eine bestehende Datei behält ihren
    Modus, eine neue bekommt 0644.
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
-   (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre.
-   Diese Sudo-Kopie ist nicht größenbegrenzt; nur der SHA-256-Wert „vorher“
-   ist begrenzt und fehlt bei einer Datei, die größer ist als ihre
-   Größenabfrage meldet.
+   (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre. Auch
+   hier wird ein schon vorhandener Name oder Symlink am Backup-Pfad nie
+   überschrieben oder durchgeschrieben: Die Kopie entsteht zuerst unter einem
+   zufälligen Namen und wird dann ohne Überschreiben auf den Backup-Namen
+   gelinkt. Die App prüft über SFTP vor dem Linken, dass der Backup-Name
+   noch frei ist, und danach, dass er eine reguläre Datei ist, die mit der
+   Zwischenkopie in Größe, Rechten, Eigentümer, Gruppe und Änderungszeit
+   übereinstimmt; fehlt dem Eintrag der Dateityp, der Eigentümer, die Gruppe
+   oder die Änderungszeit (bei Backup-Name oder Zwischenkopie), gilt die
+   Prüfung als fehlgeschlagen. Da `ln` ohne `-T` läuft, kann es den Link als Eintrag in einem
+   Verzeichnis am Backup-Namen anlegen, wenn dieses Verzeichnis nach der
+   Freiheitsprüfung erscheint oder die Prüfung es nicht sehen kann. Die
+   Prüfung erkennt das (kein Backup wird akzeptiert), die Aktion scheitert vor
+   dem Schreiben mit einer Meldung, die den Grund nennt; die Zwischenkopie
+   und ein solcher Link werden nach Möglichkeit entfernt. Scheitert das Backup, scheitert der Schreibvorgang.
+   Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
+   Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
+   Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert; die
+   Fehlermeldung im Chat ist dieselbe wie beim regulären Schreiben (Datei
+   größer als ihre gemeldete Größe, Datei nicht geändert). Lässt
+   sich die Datei ohne Sudo gar nicht lesen, läuft die Sudo-Kopie weiter; der
+   SHA-256-Wert „vorher“ fehlt dann.
+   Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert, ist
+   aber selbst größenbegrenzt: `cp -p` läuft unter einem Dateigrößen-Limit (`ulimit -f`) von der gemeldeten Größe der Datei
+   plus einem Byte, aufgerundet auf ganze Blöcke. Wächst die Datei über das
+   Limit (auch eine ohne Sudo nicht lesbare Datei), bricht die Kopie ab, die Teilkopie wird mit Sudo entfernt, die
+   Zieldatei wird nicht geschrieben, und die Aktion endet mit demselben
+   sichtbaren Fehler wie oben (Datei größer als ihre gemeldete Größe, Backup
+   abgebrochen) und einem Eintrag „Datei-Schreiben fehlgeschlagen“ im Protokoll (Spec 0057).
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
@@ -151,8 +193,13 @@ Die Sudo-Kommandos aus Punkt 3 und 4 laufen unter `/bin/sh -c`, unabhängig
 von der Login-Shell des Kontos (bash, zsh, csh/tcsh, fish …). Pfade sind so
 gequotet, dass jede dieser Shells sie gleich liest; `'`, `\` und `!` im Pfad
 stehen maskiert außerhalb der Anführungszeichen, und die Pfade folgen auf
-`--`, damit `cp`/`install` keinen als Option lesen. Ein Pfad mit Steuerzeichen
+`--`, damit `cp`, `ln`, `rm` und `install` keinen als Option lesen. Ein Pfad mit Steuerzeichen
 (z. B. Zeilenumbruch) wird vor dem ersten Sudo-Kommando abgelehnt.
+
+Der Sudo-Fallback führt Kommandos aus. Erlaubt der Server keine
+Befehlsausführung, wird er weder angekündigt noch versucht und löst keine
+Bestätigung wegen des Sudo-Passworts aus; das Schreiben scheitert mit dem
+Fehler „Zugriff verweigert“.
 
 Auch Lesen kann an Rechten scheitern. Dort wird der Fehler gemeldet, ohne
 Sudo-Eskalation; die KI kann stattdessen ein regulär geprüftes
@@ -167,6 +214,37 @@ inklusive der harten Sperrliste läuft (Spec 0002, Abschnitt 3.1). Für diese
 Operationen bietet SFTP keinen der Vorteile aus Abschnitt 2 (kein Diff, kein
 Quoting-Problem), aber ein zusätzliches Umgehungsrisiko; einen zweiten Weg
 gibt es deshalb nicht.
+
+### 4.5 Was der Server erlaubt
+
+Die KI bekommt nur die Werkzeuge, die der Server der Sitzung anbietet:
+
+- **Keine Befehlsausführung:** `suggest_command` entfällt. Ein Abschnitt nach
+  den freigegebenen Befehlen sagt der KI (in jeder Prompt-Sprache), dass sie nur
+  mit `read_remote_file` und `write_remote_file` Dateien lesen und schreiben kann.
+- **Kein SFTP:** `read_remote_file` und `write_remote_file` entfallen; der
+  Abschnitt sagt, dass die KI nur Befehle vorschlagen kann.
+- **Weder Befehlsausführung noch SFTP** (z. B. nur eine Shell): beide Fälle
+  zugleich; die KI bekommt keines der drei Werkzeuge, und der Abschnitt sagt,
+  dass sie weder Befehle vorschlagen noch Dateien lesen oder schreiben kann.
+- **Beides vorhanden:** Werkzeugliste und Prompt sind unverändert.
+
+Werkzeugliste und Abschnitt werden bei jeder Nutzer-Nachricht aus den aktuellen
+Fähigkeiten des Servers neu gebildet, nicht nur beim Verbinden; ändern sich die
+Fähigkeiten in der Sitzung (z. B. nach einer Wiederverbindung), gilt das ab der
+nächsten Nachricht.
+
+Schlägt die KI trotzdem eine Aktion einer entfallenen Art vor (und kommt ein
+MCP-Client mit einer solchen Aktion), endet sie sofort mit einem Fehler – ohne
+Bestätigungsdialog und ohne Filter-Auswertung. Der Chat zeigt je fehlender
+Fähigkeit einen eigenen Text (Fehlercode `ACTION_EXEC_MISSING` bzw.
+`ACTION_SFTP_MISSING`), der sagt, was fehlt und dass nichts ausgeführt wurde.
+Das ist nur eine Ablehnung; sie gibt keine Aktion frei und ändert keine
+Filter-Entscheidung. Wie eine blockierte oder abgelehnte Aktion zählt sie als
+frühere Ablehnung derselben KI-Antwort (Spec 0068, Teil 4): eine spätere Aktion
+derselben Antwort läuft dann nicht ohne Bestätigung. Vor der Ablehnung einer
+Dateiaktion versucht die App einmal, den SFTP-Kanal (nur Subsystem) zu öffnen,
+falls er zuvor wegen eines fehlgeschlagenen Öffnens als nicht verfügbar galt.
 
 ## 5. Manueller Dateibrowser
 
@@ -283,6 +361,11 @@ Retina-Skalierung ein Ablegen über dem Dateibrowser nicht beim Chat landet.
 - Die Abbildung auf `sftp-read`/`sftp-write`, die Pfad-Normalisierung, die
   Größengrenze, die Redaktion gelesener Inhalte, der Backup-Pfad, die
   Diff-Vorschau und die Sudo-Ankündigung sind mit Test-Doubles geprüft.
+- Werkzeugliste und Prompt-Abschnitt je Fähigkeit des Servers, die sofortige
+  Ablehnung einer Aktion ohne die Fähigkeit (Chat und MCP) und der
+  ausbleibende Sudo-Fallback samt Sudo-Ankündigung ohne Befehlsausführung, der
+  Fall ohne beides und die Neubildung bei jeder Nachricht sind mit Test-Doubles
+  geprüft (Abschnitt 4.5).
 - Upload, Download, Verzeichnisliste, Umbenennen und Löschen sind gegen einen
   echten SFTP-Server im Test geprüft, auch über den erhöhten Kanal
   (Spec 0067).

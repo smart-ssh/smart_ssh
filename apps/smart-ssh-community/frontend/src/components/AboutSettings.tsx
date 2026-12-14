@@ -9,18 +9,13 @@ import { Button, Icon } from "./ui";
  * (Spec 0050) — Version + Commit-Hash **sichtbar und kopierbar**, damit ein
  * Tester sie ohne manuelles Abtippen in einen Bug-Report übernehmen kann.
  *
- * Spec-Reviewer-Fund (Spec 0052, Review dieses Schritts): eine frühere
- * Fassung legte den Text *in* den Kopieren-Button — ein Mousedown auf
- * einem `<Button variant="bare">` startet in mehreren Browser-Engines aber keine
- * Textselektion, womit der von der Spec verlangte Minimalfall ("mind.
- * selektierbarer Text") am Ende weder per Klick noch per Markieren
- * funktioniert hätte. Text (`<code>`, `select-text`) und Kopieren-Button
- * sind deshalb jetzt getrennte Elemente: Markieren+⌘C/Strg+C funktioniert
- * unabhängig vom Button, der Button ist ein zusätzlicher Komfort-Weg.
- * Ein fehlgeschlagenes `navigator.clipboard.writeText` (Secure-Context-
- * gebunden, hier die erste Clipboard-Nutzung im Projekt) zeigt jetzt
- * sichtbar eine Fehlermeldung statt nur in der Konsole zu verschwinden —
- * der Text bleibt in jedem Fall markierbar. */
+ * Text (`<code>`, `select-text`) und Kopieren-Button sind getrennte Elemente:
+ * ein Mousedown auf einem `<Button variant="bare">` startet in mehreren
+ * Browser-Engines keine Textselektion, der Text soll aber immer markierbar
+ * sein. Markieren+⌘C/Strg+C funktioniert also unabhängig vom Button, der
+ * Button ist ein zusätzlicher Komfort-Weg. Schlägt `navigator.clipboard.writeText`
+ * fehl (nur im Secure Context verfügbar), erscheint eine sichtbare
+ * Fehlermeldung. */
 export function AboutSettings() {
   const { t } = useTranslation();
   const [info, setInfo] = useState<AppInfoDto | null>(null);

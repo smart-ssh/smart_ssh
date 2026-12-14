@@ -132,17 +132,17 @@ test("toasts: long messages wrap, actions and dismiss are reachable by keyboard"
   await expectNoSeriousA11yViolations(page, "toasts");
 });
 
-test("no-provider hint: Settings opened from the link close with Escape and focus returns to it", async ({ app }) => {
+test("no-provider hint: the link opens the Settings view, which Escape does not leave", async ({ app }) => {
   await app.launch({ ...populated(), aiProviders: [] });
   const page = app.page;
   const link = page.getByRole("button", { name: "Set it up now in Settings" });
   await link.focus();
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const dialog = page.getByRole("region", { name: "Settings" });
   await expect(dialog).toBeVisible();
+  await expect(page.getByRole("button", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  await expect(link).toBeFocused();
+  await expect(dialog).toBeVisible();
 });
 
 
