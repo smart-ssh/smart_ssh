@@ -293,6 +293,7 @@ async fn run_test_connection(
     // äußere Timeout ist nur das Sicherheitsnetz, das mit der Hop-Zahl
     // wächst — wie in `connect_session`.
     let overall = limits.overall(target.hops.len());
+    let known_key_lookup = host_key_store.clone();
     let attempt = connector.connect(
         &target,
         &tiered,
@@ -354,14 +355,26 @@ async fn run_test_connection(
                 HostKeyDecision::Mismatch {
                     expected_fingerprint,
                     actual_fingerprint,
-                } => TestConnectionResult::HostKeyMismatch {
-                    host,
-                    port,
-                    raw_key,
-                    expected_fingerprint,
-                    actual_fingerprint,
-                    key_type,
-                },
+                } => {
+                    let known_keys = crate::host_key_store::trusted_keys_of_other_types(
+                        known_key_lookup.as_ref(),
+                        &host,
+                        port,
+                        &raw_key,
+                    )
+                    .into_iter()
+                    .map(crate::dto::StoredHostKeyDto::from)
+                    .collect();
+                    TestConnectionResult::HostKeyMismatch {
+                        host,
+                        port,
+                        raw_key,
+                        expected_fingerprint,
+                        actual_fingerprint,
+                        key_type,
+                        known_keys,
+                    }
+                }
                 HostKeyDecision::Trusted => {
                     unreachable!("PendingHostKeyConfirmation wird nur für Unknown/Mismatch gebaut")
                 }

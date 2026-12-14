@@ -124,6 +124,27 @@ async fn test_elevated_channel_delegates_read_link_to_the_elevated_session() {
     );
 }
 
+/// Spec 0054, part 3: the elevated channel forwards `real_path` to its own
+/// session; with the trait default every recursive check there would take
+/// the slower `lstat` route.
+#[tokio::test]
+async fn test_elevated_channel_delegates_real_path_to_the_elevated_session() {
+    let session = app_logic::test_support::session_with_transport(Box::new(NoTransport));
+    let normal = ssh_manager_core::ssh::mock::MockSftpSession::new().with_real_path("/d", "/USER");
+    let elevated =
+        ssh_manager_core::ssh::mock::MockSftpSession::new().with_real_path("/d", "/root/d");
+    session.set_sftp_for_tests(Box::new(normal)).await;
+    let session_id = SessionId::new_v4();
+    let registry = registry_with_channel(session_id, "root", elevated);
+
+    let channel = BrowserChannel::from_request(&registry, session_id, Some("root".to_string()));
+    let mut guard = lock_browser_sftp(&session, &channel).await;
+    assert_eq!(
+        guard.sftp().await.unwrap().real_path("/d").await.unwrap(),
+        "/root/d"
+    );
+}
+
 /// Spec 0084, T7: Zwei gleichzeitige Sitzungen zum **selben** Server,
 /// der erhöhte Kanal ist nur in A aktiv. B muss über den normalen Kanal
 /// laufen, und Ausschalten in B darf A nicht berühren. Scheitert, wenn
@@ -270,9 +291,17 @@ async fn test_t10b_a_held_channel_cannot_be_used_after_reactivating_for_another_
         crate::test_support::elevation::working_transport(),
     ));
     // Ausgangslage über den echten Weg: erhöhte Rechte als root aktiv.
-    crate::elevated_sftp::enable(&f.ctx(), "deploy", None, None, false, &BrowserAccess(()))
-        .await
-        .expect("Vorbedingung: Aktivieren als root gelingt");
+    crate::elevated_sftp::enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        None,
+        &BrowserAccess(()),
+    )
+    .await
+    .expect("Vorbedingung: Aktivieren als root gelingt");
     let channel = BrowserChannel::from_request(&f.registry, f.session_id, Some("root".to_string()));
     let mut guard = lock_browser_sftp(&f.session, &channel).await;
     assert!(
@@ -287,6 +316,7 @@ async fn test_t10b_a_held_channel_cannot_be_used_after_reactivating_for_another_
         None,
         Some("www-data"),
         false,
+        None,
         &BrowserAccess(()),
     )
     .await
@@ -406,9 +436,17 @@ async fn test_a_command_already_waiting_on_the_channel_fails_after_the_user_swit
     let f = crate::test_support::elevation::fixture(Box::new(
         crate::test_support::elevation::working_transport(),
     ));
-    crate::elevated_sftp::enable(&f.ctx(), "deploy", None, None, false, &BrowserAccess(()))
-        .await
-        .expect("Vorbedingung: Aktivieren als root gelingt");
+    crate::elevated_sftp::enable(
+        &f.ctx(),
+        "deploy",
+        None,
+        None,
+        false,
+        None,
+        &BrowserAccess(()),
+    )
+    .await
+    .expect("Vorbedingung: Aktivieren als root gelingt");
 
     // Befehl B hat den Kanal schon nachgeschlagen und wartet auf die
     // Sperre, die Befehl A gerade hält.
@@ -432,6 +470,7 @@ async fn test_a_command_already_waiting_on_the_channel_fails_after_the_user_swit
             None,
             Some("www-data"),
             false,
+            None,
             &BrowserAccess(()),
         )
         .await
@@ -594,6 +633,9 @@ async fn test_ai_and_mcp_file_actions_never_use_the_elevated_channel() {
             ProposeOnceAiProvider::new(ai_events),
             Box::new(NoTransport),
         );
+        // The profile store below is empty: use the local pseudo-server so a
+        // missing row is not read as a deleted server (issue #1952).
+        session.set_server_id_for_tests(app_logic::dto::LOCAL_SERVER_ID);
         session.set_filter_engine_for_tests(Box::new(ssh_manager_core::filter::FilterEngine::new(
             AllowEverythingPolicyStore,
         )));

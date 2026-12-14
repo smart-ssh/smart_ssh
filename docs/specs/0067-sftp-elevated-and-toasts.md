@@ -42,7 +42,8 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
 - **Passwortweg (Issue #1191):** Die App öffnet den Kanal mit
   `sudo -S -k -p '<marker>' <sftp-server-pfad> -l INFO -f AUTHPRIV`; `<marker>` ist ein pro
   Aktivierung zufälliges Token. Sie liest die Fehlerausgabe, bis der Marker
-  erscheint, und schreibt erst dann das gespeicherte Passwort samt
+  als ganze letzte Zeile ansteht (nicht, wenn eine Shell die Kommandozeile mit
+  dem Marker ausgibt), und schreibt erst dann das gespeicherte Passwort samt
   Zeilenumbruch, genau einmal; danach beginnt der SFTP-Handshake auf
   demselben Kanal. Erscheint der Marker nicht rechtzeitig (z. B. weil eine
   Regel oder ein Zeitstempel die Abfrage überspringt), wird der Kanal
@@ -56,7 +57,10 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
   der Fall „nicht erlaubt“ aus A3. Das Passwort steht nie im Kommando, in
   Logs, im Audit, in Fehlermeldungen, im Chat oder im KI-Kontext.
 - Die erhöhte Sitzung ist ein **zweiter, getrennter** Kanal neben dem
-  normalen; der normale Browser bleibt unverändert. Für den lokalen
+  normalen; der normale Browser bleibt unverändert. Rekursives Löschen,
+  chmod und chown laufen im erhöhten Modus zusätzlich als ein sudo-Befehl auf
+  dem Server (zweiter erhöhter Mechanismus neben `sftp-server`, mit
+  demselben Zielnutzer, Audit und Widerruf; Spec 0054, Teil 3). Für den lokalen
   Pseudo-Server (Spec 0032) gibt es keinen erhöhten Modus.
 - **Ohne Kommando-Ausführung keine erhöhten Rechte.** Der erhöhte Modus
   startet `sudo` über Exec. Erlaubt der Server in dieser Sitzung kein Exec
@@ -119,18 +123,37 @@ POSIX-Werkzeuge. Ist ein Eintrag unsicher, oder scheitert die Prüfung oder
 liefert nichts Verwertbares (im Zweifel unsicher):
 
 - **sudo verlangt ein Passwort und eins ist gespeichert (Passwortweg):**
-  wie „sudo erlaubt den Befehl bereits“ — der erhöhte Modus startet, im
-  Dateibrowser steht die Warnung.
+  wie „sudo erlaubt den Befehl bereits“ — der erhöhte Modus startet nicht von
+  selbst, sondern erst nach der Rückfrage (siehe unten). Das gespeicherte
+  Passwort wird vorher nicht an sudo gesendet.
 - **sudo verlangt ein Passwort (keins gespeichert) oder erlaubt den Befehl
   nicht:** Der erhöhte Modus bleibt aus, es wird **keine sudoers-Zeile** gezeigt. Die Meldung nennt
   den auffälligen Pfad und sagt, dass er root gehören und für Gruppe und
   andere nicht beschreibbar sein muss; auf so einem Server könnte jeder, der
   das Binary ersetzen kann, mit der Regel root werden.
-- **sudo erlaubt den Befehl bereits:** Der erhöhte Modus startet wie bisher,
-  im Dateibrowser steht aber eine Warnung mit demselben Text.
+- **sudo erlaubt den Befehl bereits:** Der erhöhte Modus startet nicht von
+  selbst, sondern erst nach der Rückfrage (siehe unten).
 
-Die Prüfung verschärft nur: Sie kann die Zeile unterdrücken oder eine Warnung
-hinzufügen, nie den erhöhten Modus dort freigeben, wo er vorher abgelehnt
+**Rückfrage.** In den beiden Fällen, die starten könnten, öffnet sich ein
+Dialog „Erhöhten Modus trotzdem starten?“. Er nennt den Pfad von
+`sftp-server` und sagt, dass er nicht root gehört, für Gruppe oder andere
+beschreibbar ist oder nicht geprüft werden konnte, und dass jeder, der ihn
+ersetzen kann, beim Start des erhöhten Modus root wird. Die Schaltflächen sind
+„Abbrechen“ (vorausgewählt, auch Escape) und „Trotzdem starten“. „Abbrechen“
+startet nichts und führt keinen sudo-Befehl aus. „Trotzdem starten“ wiederholt
+den Start einmal mit dieser Zustimmung; die App prüft dabei erneut und startet
+nur, wenn sie genau denselben unsicheren Pfad **und** dieselbe Anmeldeart bei
+sudo (ohne Passwort bzw. mit dem gespeicherten Passwort) meldet (dann mit der
+Warnung im Dateibrowser) oder der Pfad inzwischen sicher ist (dann ohne
+Warnung); meldet sie einen anderen unsicheren Pfad oder eine andere Anmeldeart
+(etwa weil sich die sudo-Regel inzwischen geändert hat), fragt die App erneut,
+und das gespeicherte Passwort wird nicht gesendet. Wechselt währenddessen
+die Verbindung oder der Modus, verfällt der offene Dialog. Die Zustimmung gilt für genau
+diesen einen Start und wird nirgends gespeichert; der nächste Start fragt
+erneut.
+
+Die Prüfung verschärft nur: Sie kann die Zeile unterdrücken oder eine Rückfrage
+vor dem Start einfügen, nie den erhöhten Modus dort freigeben, wo er vorher abgelehnt
 wurde. Ist alles sicher, ändert sich nichts.
 
 ### A4. Anderer Nutzer

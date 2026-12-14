@@ -225,6 +225,17 @@ pub struct AppState {
     pub ai_provider_kinds: Arc<crate::ai_provider_kind::AiProviderKindRegistry>,
 }
 
+/// Spec 0028, §8a: why the last start of the MCP server failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStartFailure {
+    /// The port was taken by another program.
+    pub port_in_use: bool,
+    /// The token was renewed; `false` when renewal failed or no renewal was
+    /// needed (then the server stays off, see `start_server`).
+    pub token_renewed: bool,
+}
+
 pub struct McpState {
     /// Live-veränderlich (s. `mcp_server::SharedToken`-Doc-Kommentar) —
     /// bei "Neu generieren" wird hier direkt hineingeschrieben, ein bereits
@@ -242,6 +253,18 @@ pub struct McpState {
     /// Spec 0104 / Issue #50: welche offenen Sitzungen MCP-Sitzungen sind
     /// und welche je (Server, MCP-Client) aktuell zu verwenden ist.
     pub sessions: crate::mcp_sessions::McpSessionRegistry,
+    /// Spec 0028, §8a: why the last start failed; `None` after a successful
+    /// start or once MCP is switched off.
+    pub start_failure: std::sync::Mutex<Option<McpStartFailure>>,
+    /// Spec 0028, §8a: set before every bind and cleared once a successful
+    /// start has stored the clean marker; while set, the next start in this
+    /// session renews the token first.
+    pub token_suspect: std::sync::atomic::AtomicBool,
+    /// Issue #1718: Der Nutzer hat in diesem Start die Umwandlung einer
+    /// Klartext-Datenbank bestätigt. Nur dann darf ein MCP-Token aus
+    /// `settings.json` übernommen werden (Spec 0101, A12); sonst wird es
+    /// nur entfernt.
+    pub plaintext_conversion_confirmed: bool,
 }
 
 impl Default for McpState {
@@ -255,6 +278,9 @@ impl Default for McpState {
             allowed_servers: std::sync::Mutex::new(std::collections::HashSet::new()),
             runtime: tokio::sync::Mutex::new(None),
             sessions: crate::mcp_sessions::McpSessionRegistry::new(),
+            start_failure: std::sync::Mutex::new(None),
+            token_suspect: std::sync::atomic::AtomicBool::new(false),
+            plaintext_conversion_confirmed: false,
         }
     }
 }

@@ -32,6 +32,18 @@ pub struct ElevationResultDto {
     /// active.
     #[serde(default)]
     pub sudo_auth: Option<&'static str>,
+    /// Spec 0067, A3: the safety check of `sftp-server` reported this path as
+    /// unsafe and the channel was **not** opened. The caller must ask the user
+    /// and may repeat the call with `confirmed_unsafe_sftp_server` set to this
+    /// value and the matching auth mode; the consent covers that one call and
+    /// only the same path **and** the same auth mode.
+    #[serde(default)]
+    pub unsafe_sftp_server_confirmation: Option<String>,
+    /// How sudo would authenticate for that start (`"nopasswd"` |
+    /// `"password"`); set together with `unsafe_sftp_server_confirmation`
+    /// and handed back with it as `confirmed_unsafe_sftp_server_auth`.
+    #[serde(default)]
+    pub unsafe_sftp_server_auth: Option<&'static str>,
 }
 
 /// Issue #622: eine laufende Operation des erhöhten Kanals — für den
