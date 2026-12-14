@@ -56,6 +56,8 @@ struct Inner {
     posix_rename: bool,
     /// Issue #1714: paths whose chunked/ranged reads fail.
     read_fails_for: HashSet<String>,
+    /// Path -> the server's status text a capped read fails with.
+    read_errors: HashMap<String, String>,
     /// Issue #1714: `stat` size override per path (a file that is larger than
     /// reported, like a grown log or an endless special file).
     reported_sizes: HashMap<String, u64>,
@@ -78,6 +80,8 @@ struct Inner {
     dirs: HashSet<String>,
     /// Issue #1291: symbolic link path -> target string for `read_link`.
     links: std::collections::HashMap<String, String>,
+    /// Spec 0054, part 3: answers of `real_path`.
+    real_paths: std::collections::HashMap<String, String>,
     /// Rules asked first by `lstat`; the first one that answers wins over
     /// stored files (for names the test cannot predict, e.g. a link made by a
     /// privileged `ln`).
@@ -132,6 +136,15 @@ impl MockSftpSession {
         lock_tolerating_poison(&self.inner)
             .permission_denied_paths
             .insert(path.into());
+        self
+    }
+
+    /// `read_file_capped` of `path` fails with `message` as the server's
+    /// status text (a text the server chooses).
+    pub fn with_read_error(self, path: impl Into<String>, message: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .read_errors
+            .insert(path.into(), message.into());
         self
     }
 
@@ -257,6 +270,15 @@ impl MockSftpSession {
         lock_tolerating_poison(&self.inner)
             .links
             .insert(path.into(), target.into());
+        self
+    }
+
+    /// Spec 0054, part 3: `real_path` returns `canonical` for `path`
+    /// (otherwise it reports "unsupported" like the trait default).
+    pub fn with_real_path(self, path: impl Into<String>, canonical: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .real_paths
+            .insert(path.into(), canonical.into());
         self
     }
 
@@ -431,6 +453,9 @@ impl SftpSession for MockSftpSession {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("read_file_capped {path}"));
         inner.capped_limits.push(max_bytes);
+        if let Some(message) = inner.read_errors.get(path) {
+            return Err(SshError::SftpPermissionDenied(message.clone()));
+        }
         let content = inner
             .files
             .get(path)
@@ -637,6 +662,16 @@ impl SftpSession for MockSftpSession {
             .get(path)
             .cloned()
             .ok_or_else(|| SshError::ChannelError(format!("not a link: {path}")))
+    }
+
+    async fn real_path(&mut self, path: &str) -> Result<String, SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("real_path {path}"));
+        inner
+            .real_paths
+            .get(path)
+            .cloned()
+            .ok_or_else(|| SshError::ChannelError("real_path is not supported".into()))
     }
 
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {

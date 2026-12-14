@@ -99,6 +99,23 @@ stage_boundary() {
     echo "::error::app-logic depends on tauri/tauri-*/wry/tao/rfd (Spec 0084, A3) - see line(s) above"
     exit 1
   fi
+
+  # ADR 0176: `shell-syntax` has no normal dependency at all (allow list: none).
+  # Same pattern as above: the tree goes into a variable so a failing `cargo tree`
+  # has its own error path. The first line is `shell-syntax` itself; every other
+  # line fails, whatever its name, source (path, git, registry) or OS, so neither a
+  # workspace crate nor a third-party crate pulled in by feature unification can
+  # slip in. All features and all targets, so a feature-gated or target-specific
+  # dependency is seen too. Dev-dependencies (criterion) are not in `-e normal`.
+  step "shell-syntax has no normal dependency (ADR 0176)"
+  if ! tree_output="$(cargo tree -p shell-syntax -e normal --all-features --target all --locked --prefix none)"; then
+    echo "::error::cargo tree -p shell-syntax failed - boundary check (ADR 0176) could not run"
+    exit 1
+  fi
+  if echo "$tree_output" | grep -vE '^shell-syntax ' | grep -E '.'; then
+    echo "::error::shell-syntax has a normal dependency (ADR 0176 allows none) - see line(s) above"
+    exit 1
+  fi
 }
 
 stage_frontend() {
