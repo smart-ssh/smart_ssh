@@ -31,13 +31,13 @@ use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 use crate::system_prompt::{note_format, with_response_language, PromptLanguage};
 
-use super::action_exec::{emit_action_error, handle_action_proposed};
+use super::action_exec::{emit_action_error, handle_action_proposed, NoApprovalObserver};
 use super::chat_turn::{
     emit_activity, push_history, seal_for_note, seal_for_title, wait_for_ai_request_slot,
     wait_for_rate_limit_budget, PENDING_ACTION_CONFIRM_TIMEOUT, SIDE_CALL_MAX_TOKENS,
 };
 use super::pending_confirmation::RegisteredConfirmation;
-use crate::second_opinion::{collect_side_call_text, SideCallEnd};
+use crate::second_opinion::{collect_session_side_call_text, collect_side_call_text, SideCallEnd};
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
@@ -621,7 +621,7 @@ async fn request_ai_title(
     )
     .await;
     let usage_purpose = request_context.purpose();
-    let (text_buffer, end) = collect_side_call_text(&*session.ai.provider, request_context, |u| {
+    let (text_buffer, end) = collect_session_side_call_text(session, request_context, |u| {
         session.report_ai_usage(usage_purpose.into(), u)
     })
     .await;
@@ -1564,7 +1564,6 @@ pub async fn propose_note_from_chat_content(
         Some(existing) if !existing.trim().is_empty() => format!("{existing}\n\n{content}"),
         _ => content,
     };
-
     handle_action_proposed(
         session,
         session_id,
@@ -1573,6 +1572,7 @@ pub async fn propose_note_from_chat_content(
             new_content,
         },
         emitter,
+        &NoApprovalObserver,
         profile_store,
         action_confirmations,
         ActionOrigin::Internal,

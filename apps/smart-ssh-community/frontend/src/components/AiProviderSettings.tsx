@@ -16,7 +16,7 @@ import { SettingsActionSlotContext, SettingsSectionAction } from "./SettingsSect
 import { AddAiProviderDialog, type AddAiProviderResult } from "./AddAiProviderDialog";
 import { CARD_CLASS } from "./aiProviderFormStyles";
 import { commandErrorText } from "../api/errorCodes";
-import { listAiProviderKinds, subscribeFormSlots } from "../extensions/registry";
+import { listAiProviderKinds, subscribeRegistry } from "../extensions/registry";
 import { OLLAMA_BASE_URL, OLLAMA_PLACEHOLDER_API_KEY } from "../lib/ollama";
 import {
   loadRedRiskAlwaysConfirm,
@@ -103,7 +103,12 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
     tRef.current = t;
   }, [t]);
   const [providers, setProviders] = useState<AiProviderConfigDto[]>([]);
-  const registeredKinds = useSyncExternalStore(subscribeFormSlots, listAiProviderKinds);
+  const registeredKinds = useSyncExternalStore(subscribeRegistry, listAiProviderKinds);
+  /** A contributed kind the backend flags unavailable, or that has no frontend
+   * registration (Spec 0007 §8.3). Shared by the list and the classifier select. */
+  const isUnavailable = (provider: AiProviderConfigDto) =>
+    provider.providerType === "extension" &&
+    (!provider.available || !registeredKinds.some((k) => k.id === provider.extensionKind));
   const [error, setError] = useState<string | null>(null);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<AiProviderConfigDto | null>(null);
@@ -434,10 +439,7 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
             const typeLabel = providerTypeLabel(t, provider.providerType, provider.extensionKind);
             // A contributed kind the backend flags unavailable, or that has no
             // frontend registration, can only be deleted.
-            const unavailable =
-              provider.providerType === "extension" &&
-              (!provider.available ||
-                !registeredKinds.some((k) => k.id === provider.extensionKind));
+            const unavailable = isUnavailable(provider);
             const connection = provider.baseUrl
               ? `${t("aiProvider.typeLabel")}: ${typeLabel} · ${provider.baseUrl}`
               : `${t("aiProvider.typeLabel")}: ${typeLabel}`;
@@ -563,11 +565,15 @@ export function AiProviderSettings({ onProvidersChanged }: AiProviderSettingsPro
               className={`w-full aria-disabled:opacity-50 md:w-auto ${FIELD_CONTROL_CLASS}`}
             >
               <option value="">{t("aiProvider.riskClassifierNoProvider")}</option>
-              {providers.map((provider) => (
-                <option key={provider.id} value={provider.id}>
-                  {provider.displayName}
-                </option>
-              ))}
+              {/* Unavailable kinds are not offered; one that is the stored choice
+               * stays visible but not selectable, the stored value is untouched. */}
+              {providers
+                .filter((p) => !isUnavailable(p) || p.id === riskClassifierProviderId)
+                .map((provider) => (
+                  <option key={provider.id} value={provider.id} disabled={isUnavailable(provider)}>
+                    {provider.displayName}
+                  </option>
+                ))}
             </select>
             )}
           </Field>

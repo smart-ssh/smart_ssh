@@ -26,7 +26,7 @@ export function ProviderActivityCard({ activity }: { activity: ProviderActivityD
     >
       <div className="flex items-center gap-2">
         <Icon name={KIND_ICON[activity.kind]} label={t(`chat.providerActivity.kind.${activity.kind}`)} />
-        <span className="min-w-0 flex-1 break-words font-medium text-fg-soft">{activity.title}</span>
+        <span className="min-w-0 flex-1 break-words font-medium text-fg-soft"><bdi>{activity.title}</bdi></span>
         <span className={failed ? "shrink-0 text-warning-fg-soft" : "shrink-0 text-fg-subtle"}>
           {t(`chat.providerActivity.status.${activity.status}`)}
         </span>

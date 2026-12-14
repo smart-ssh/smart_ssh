@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Denetlenemedi (veritabanı okunamıyor), mümkünse kaldırılacak: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Bu anahtar dosyası için kayıtlı bir parola ifadesi varsa o da kaldırılır. Anahtar dosyasının kendisi diskte dokunulmadan kalır — hiçbir zaman veritabanında değildir.",
     "serverWillLoseJumpHost": "Bu sunucuya olan atlama sunucusu başvurusunu kaybeder: {{name}}",
-    "deleteAlwaysRemovesHistory": "Bu işlem ayrıca bu sunucunun sohbet geçmişini, notlarını ve etiketlerini kalıcı olarak siler.",
+    "deleteAlwaysRemovesHistory": "Bu işlem ayrıca bu sunucunun sohbet geçmişini, notlarını, etiketlerini ve filtre kurallarını kalıcı olarak siler.",
     "confirmDeleteServer": "Kalıcı olarak sil",
     "testResult": {
       "success": "Bağlantı başarılı",
@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Yalnızca yükseltilmiş haklarla dosya tarayıcısı için otomatik algılama başarısız olursa gerekir, örn. /usr/lib/openssh/sftp-server. Boş bırakın = otomatik.",
     "elevationAllowedLabel": "Dosya tarayıcısında yükseltilmiş haklara izin ver",
     "elevationAllowedHint": "Kapalıyken dosya tarayıcısı bu sunucu için yükseltilmiş hak sunmaz.",
+    "fileTransferOnlyLabel": "Yalnızca dosya aktarımı (terminal yok)",
+    "fileTransferOnlyHint": "Terminali ve komut denetimlerini atlar. Yalnızca SFTP'ye izin veren sunucular için.",
     "startDirectoryLabel": "Başlangıç dizini (terminal ve dosya tarayıcısı)",
     "startDirectoryPlaceholder": "Ana dizin",
     "startDirectoryHint": "Mutlak yol (/…) veya ~/ ile başlayan yol. Terminal görünür bir cd ile oraya geçer, dosya tarayıcısı orada açılır. Yapay zeka komutları her zaman ana dizinde çalışır. Boş bırakın = ana dizin.",
@@ -434,6 +436,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Komut — düzenlenebilir",
+    "hiddenCharsHint": "Kaçış dizisi olarak gösterilen gizli karakterler içeriyor; düzenlerseniz yazıldıkları gibi gönderilir.",
     "execute": "Çalıştır",
     "deny": "Reddet",
     "scopeThisServer": "Bu sunucu",
@@ -617,6 +620,9 @@
     "SSH_SHELL_UNAVAILABLE": "Sunucu bu oturum için etkileşimli bir kabuk sunmuyor.",
     "SSH_EXEC_UNAVAILABLE": "Sunucu bu oturum için komut çalıştırmaya izin vermiyor.",
     "SERVER_NO_USABLE_CHANNEL": "Sunucu bu oturum için ne kabuk, ne komut çalıştırma, ne de dosya aktarımı sunuyor.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "Bu sunucuda SFTP kullanılamıyor ve sunucu “Yalnızca dosya aktarımı” olarak ayarlı. Terminali kullanmak için sunucu ayarlarında bu seçeneği kapatın.",
+    "ACTION_EXEC_MISSING": "Bu sunucu komut çalıştırmaya izin vermiyor. Yapay zekânın komutu çalıştırılmadı.",
+    "ACTION_SFTP_MISSING": "Bu sunucu dosya erişimi (SFTP) sunmuyor. Yapay zekânın dosya işlemi yapılmadı.",
     "SSH_TIMEOUT": "Sunucu yanıt vermiyor. Adresi, bağlantı noktasını ve güvenlik duvarını denetleyin, sonra yeniden bağlanın.",
     "SSH_JUMP_HOST_CYCLE": "Döngüsel atlama sunucusu zinciri algılandı",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Kimlik bilgileri çözümlenemedi",
@@ -680,6 +686,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Yapay zeka ikinci görüşü açık ama bu oturum için kurulamadı (sağlayıcı kaldırıldı veya kimlik bilgisi bulunamadı). Komutlar onunla denetlenmiyor – ayarı düzeltin ve yeniden bağlanın.",
     "REDACTION_INCOMPLETE": "Bu sunucunun bazı gizli değerleri yüklenemedi; yapay zekâya gönderilenlerde maskelenmemiş olabilirler.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Sunucunun güncel etiketleri okunamadı – onay gerektirir",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Sunucunun kabuğu bir POSIX kabuğu (sh, bash, dash, ksh, ash, mksh, posh) değil veya belirlenemedi ve komutu filtreden farklı okuyabilir – onay gerektirir",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risk kırmızı olarak değerlendirildi veya güvenilir biçimde değerlendirilemedi (örn. çok uzun) – her zaman onay gerektirir",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Not güncellemeleri her zaman onay gerektirir",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Dosya yazmaları her zaman onay gerektirir",
@@ -722,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "Bu kayıtlı sohbet artık yok. Devam ettirmeden normal şekilde bağlanmak için Yeniden dene'yi seçin.",
     "SESSION_NOT_FOUND": "Bu oturum artık açık değil. Sunucu listesinden yeniden açın.",
     "SSH_SFTP_ALREADY_EXISTS": "Bu adda bir dosya veya klasör zaten var",
+    "SSH_SFTP_TREE_CHANGED": "İşlem sürerken klasör değişti (içindeki bir klasör değiştirildi); işlem orada durdu. Klasörü kontrol edin, ardından işlemi yeniden çalıştırın",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Dosya bildirilen boyutundan büyük (ör. /proc altındaki özel bir dosya); yedekleme durduruldu ve dosya değiştirilmedi",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Anahtar dosyası bu cihazda bulunamadı",
     "SSH_NO_COMMON_ALGORITHM": "Sunucuyla ortak bir SSH algoritması yok. SSH yazılımı çok eski veya çok kısıtlayıcı. Güncelleyin ya da modern algoritmaları etkinleştirin."
@@ -744,7 +752,12 @@
     "copyConfigFailed": "Yapılandırma kopyalanamadı.",
     "tokenReveal": "Belirteci göster",
     "tokenHide": "Belirteci gizle",
-    "copyConfigNote": "Belirteç gizli olsa bile gerçek belirteçle tam yapılandırmayı kopyalar."
+    "copyConfigNote": "Belirteç gizli olsa bile gerçek belirteçle tam yapılandırmayı kopyalar.",
+    "startFailedPortInUse": "MCP sunucusu başlatılamadı: bağlantı noktası başka bir program tarafından kullanılıyor. Bu program, MCP istemcilerinizin gönderdiği belirteci ele geçirmeye çalışabilir. Programı kapatın, ardından sunucuyu kapatıp yeniden açın.",
+    "startFailed": "MCP sunucusu başlatılamadı.",
+    "tokenRenewedAfterFailure": "Belirteç yenilendi ve sunucu başladığında yeniden yenilenecek; ele geçirilen bir kopya işe yaramaz. Belirteci MCP istemcilerinize ancak sunucu çalışırken girin.",
+    "tokenNotRenewedAfterFailure": "Belirteç yenilenemedi, bu yüzden sunucu kapalı kalıyor. Yeniden denemek için sunucuyu kapatıp yeniden açın.",
+    "tokenShownWhileRunning": "Belirteç ve istemci yapılandırması sunucu çalıştığında görünür."
   },
   "firstRunNotice": {
     "title": "Başlamadan önce",
@@ -854,6 +867,9 @@
     "editIdentityElevatedOff": "{{from}} olarak açıldı, yükseltilmiş mod artık kapalı.",
     "editIdentityElevatedOn": "Yükseltilmiş mod olmadan açıldı, artık {{user}} olarak çalışıyor.",
     "editOpenedAs": "({{user}} olarak açıldı)",
+    "unsafeStartTitle": "Yükseltilmiş mod yine de başlatılsın mı?",
+    "unsafeStartBody": "sftp-server yolu root'a ait değil, grup veya diğerleri tarafından yazılabilir ya da denetlenemedi. Onu (veya yolundaki bir klasörü ya da bağlantıyı) değiştirebilen herkes, yükseltilmiş mod başladığında bu sunucuda root olur.",
+    "unsafeStartConfirm": "Yine de başlat",
     "failureTitle": "Yükseltilmiş haklar mümkün değil",
     "sudoersIntro": "Yükseltilmiş mod, sunucuda sftp-server için parolasız bir sudo kuralı gerektirir. Bu satır bu sunucu ve oturum açma bilgisiyle eşleşir:",
     "sudoersHowTo": "Sunucuya ekleyin, örn. “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp” ile.",
@@ -1019,6 +1035,7 @@
       "quit": "Çık",
       "startOver": "Baştan başla",
       "generateNewKey": "Yeni anahtar oluştur",
+      "convertAndContinue": "Dönüştür ve devam et",
       "continueWithoutMigration": "Aktarmadan devam et",
       "setUpMasterPassword": "Ana parola kur",
       "confirm": "Evet, devam et",
@@ -1154,6 +1171,7 @@
     "transferDelete": "{{name}} siliniyor",
     "transferChmod": "{{name}} izinleri değiştiriliyor",
     "entriesProgress": "{{total}} öğeden {{done}}",
+    "onServerRunning": "Sunucuda çalışıyor…",
     "entriesChanged": "Değiştirilen öğeler: {{count}}",
     "transferRemaining": "{{time}} kaldı",
     "loading": "Yükleniyor…",
@@ -1389,6 +1407,9 @@
     "injectionSuspected": "Uyarı: bu çıktı talimat enjekte etme girişimine benziyor.",
     "injectionSuspectedReason": "Denetleyen yapay zekanın gerekçesi: {{reason}}",
     "injectionConfirmReason": "Gerekçe: {{reason}}",
+    "openLinkTitle": "Bağlantı tarayıcıda açılsın mı?",
+    "openLinkMessage": "Bu bağlantı web tarayıcınızda açılacak:\n\n{{url}}",
+    "openLinkOpen": "Aç",
     "providerText": {
       "showMore": "Daha fazla göster",
       "showLess": "Daha az göster"
@@ -1446,6 +1467,14 @@
     "splitHandle": "Panel ayırıcı",
     "terminalTab": "Terminal",
     "filesTab": "Dosyalar",
+    "noShell": {
+      "title": "Kabuk kullanılamıyor",
+      "text": "Bu sunucu yalnızca dosya aktarımına izin verir. Dosyaları dosya tarayıcısında yönetin."
+    },
+    "noSftp": {
+      "title": "Dosya aktarımı kullanılamıyor",
+      "text": "Bu sunucu SFTP erişimi sunmuyor. Dosyalarla çalışmak için terminali kullanın."
+    },
     "aiTab": "YZ",
     "paneTabs": "Oturum bölmeleri",
     "moreActions": "Diğer işlemler",
@@ -1548,8 +1577,8 @@
   "backup": {
     "title": "Şifreli yedek",
     "intro": "Tüm Smart SSH verilerinizi tek bir şifreli dosyaya kaydeder ve daha sonra, örneğin yeni bir bilgisayarda geri yükler.",
-    "included": "Dahil: sunucular, klasörler, etiketler, filtre kuralları, sunucu notları, yapay zekâ sağlayıcıları, kayıtlı kimlik bilgileri (şifreli) ve güvenilen ana makine anahtarları.",
-    "excluded": "Dahil değil: sohbet geçmişi, kullanım kayıtları, cihaz ayarları ve diskteki anahtar dosyaları.",
+    "included": "Dahil: sunucular, klasörler, etiketler, filtre kuralları, sunucu notları, yapay zekâ sağlayıcıları, kayıtlı kimlik bilgileri (şifreli), güvenilen ana makine anahtarları ve güvenlik ayarları.",
+    "excluded": "Dahil değil: sohbet geçmişi, kullanım kayıtları, diğer cihaz ayarları, MCP belirteci ve diskteki anahtar dosyaları.",
     "restoreInfo": "Geri yükleme bu cihazdaki tüm verilerin yerine geçer. Mevcut verileriniz önce kaydedilir, sunucularınız tarihli bir klasöre taşınır.",
     "export": "Yedeği dışa aktar…",
     "restore": "Yedekten geri yükle…",
@@ -1681,6 +1710,7 @@
     "summaryInterrupted_other": "{{count}} kesintiye uğradı",
     "summaryFailed_one": "{{count}} başarısız",
     "summaryFailed_other": "{{count}} başarısız",
-    "remaining": "{{time}} kaldı"
+    "remaining": "{{time}} kaldı",
+    "mcpServerTitle": "MCP sunucusu"
   }
 }

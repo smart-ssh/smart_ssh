@@ -32,6 +32,7 @@ function server(id: string, name: string, over: Partial<ServerDto> = {}): Server
     aiInjectionCheckEnabled: false,
     sftpServerPath: null,
     elevationAllowed: true,
+    fileTransferOnly: false,
     ...over,
   };
 }

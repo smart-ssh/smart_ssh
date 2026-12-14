@@ -70,7 +70,17 @@ Gelesen wird ein freier Datenstrom; Ende des Kanals meldet sich als leere
 Antwort, danach gilt die Sitzung als getrennt (Spec 0017). Der Server
 bestätigt oder lehnt die Shell ab; bei einer Ablehnung scheitert das Öffnen
 sofort mit „Shell nicht verfügbar“, ein Schließen des Kanals vor der Antwort
-meldet „Sitzung verloren“.
+meldet „Sitzung verloren“. Antwortet der Server nicht innerhalb von
+30 Sekunden, scheitert das Öffnen mit „Zeitüberschreitung“. Das Limit gilt je
+Anfrage (Terminal-Anfrage und Shell-Anfrage zusammen können 60 Sekunden
+dauern) und ebenso für eine Kommando- und eine SFTP-Anfrage; für das Öffnen
+des Dateikanals gilt zusätzlich das engere Limit aus Spec 0057 §10 (10
+Sekunden). Ausgabe und Exit-Status, die der Server vor seiner Antwort einer
+Shell- oder Kommando-Anfrage sendet, gehen nicht verloren, sondern kommen nach
+der Bestätigung in der gesendeten Reihenfolge an; sendet er davor mehr als
+1 MiB (oder mehr als 1024 Meldungen), scheitert die Anfrage mit
+„Kanalfehler“. Bei der SFTP-Anfrage wird solche Ausgabe verworfen, weil ein
+SFTP-Server erst nach dem Init des Clients spricht (ADR 0173).
 
 **4.5 Trennen.** Trennen schließt die Verbindung samt aller Kanäle. Ein Fehler
 dabei lässt die Sitzung trotzdem als beendet gelten.
@@ -115,14 +125,22 @@ nicht bestätigt ist. Das Ergebnis ist eines von drei:
 
 - **Bekannt.** Der gespeicherte Schlüssel für diesen Host, diesen Port und diesen
   Schlüsselalgorithmus stimmt überein; der Aufbau läuft ohne Rückfrage weiter.
-- **Unbekannt.** Für Host und Port ist (für diesen Algorithmus) noch kein
-  Schlüssel gespeichert. Der Aufbau hält an, der Nutzer sieht Host:Port und den
+- **Unbekannt.** Für Host und Port ist noch gar kein Schlüssel gespeichert,
+  in keinem Algorithmus. Der Aufbau hält an, der Nutzer sieht Host:Port und den
   Fingerprint und entscheidet. Erst mit „Vertrauen" wird der Schlüssel
   gespeichert und der Aufbau von vorn wiederholt; bei einer Kette folgt für
   jeden weiteren unbekannten Hop eine eigene Abfrage.
 - **Geändert.** Für Host, Port und Algorithmus ist ein anderer Schlüssel
+  gespeichert, oder für Host und Port sind nur Schlüssel anderer Algorithmen
   gespeichert. Das ist ein harter Stopp mit eigener, deutlich strengerer
-  Warnung (Abschnitt 6.3).
+  Warnung (Abschnitt 6.3). Ein bekannter Host bekommt nie die Abfrage
+  „Unbekannt".
+
+Sind für Host und Port schon Schlüssel gespeichert, bietet die App deren
+Algorithmen beim Aushandeln zuerst an (in der sonst üblichen Reihenfolge,
+der veraltete `ssh-rsa` bleibt hinten, Abschnitt 7b). Ein Server, der den
+bekannten Schlüssel noch hat, legt deshalb diesen vor und nicht einen anderen
+Typ. Die Reihenfolge entscheidet nie über das Vertrauen.
 
 **6.2 Fingerprint und Schlüsseltyp.** Der Fingerprint wird als `SHA256:` mit
 Base64 angezeigt, wie ihn `ssh-keygen -l` und OpenSSH-Clients ausgeben, sodass
@@ -130,7 +148,7 @@ er sich mit einer Angabe des Server-Betreibers vergleichen lässt. Beide
 Abfragen zeigen zusätzlich den Schlüsseltyp (z. B. `ssh-ed25519`), damit der
 Nutzer Host:Port, Fingerprint und Typ gegen eine Quelle außerhalb der
 Verbindung halten kann. Lässt sich der Typ nicht lesen, entfällt die Zeile.
-Der Typ ist rein anzeigend und fließt nie in die Entscheidung ein. Präsentiert
+Diese Typ-Zeile ist rein anzeigend; die Entscheidung folgt allein Abschnitt 6.1. Präsentiert
 der Server ein Host-Zertifikat, zählt der darin enthaltene Schlüssel.
 
 **6.3 Dialog.**
@@ -139,7 +157,9 @@ der Server ein Host-Zertifikat, zählt der darin enthaltene Schlüssel.
   Schlüsseltyp, Schaltflächen „Ablehnen" und „Vertrauen".
 - *Geändert:* rot gestalteter Warndialog „Host-Schlüssel geändert" mit dem
   Hinweis auf einen möglichen Man-in-the-Middle-Angriff und der
-  Gegenüberstellung „Bekannt" und „Jetzt angeboten"; Schaltflächen
+  Gegenüberstellung „Bekannt" und „Jetzt angeboten". Sind für den Host nur
+  Schlüssel anderer Algorithmen gespeichert, steht unter „Bekannt" jeder davon
+  mit Typ und Fingerprint; Schaltflächen
   „Verbindung abbrechen" und „Trotzdem vertrauen". Der Anfangsfokus liegt auf
   der ablehnenden Schaltfläche; Escape lehnt ab (Spec 0100).
 
@@ -154,7 +174,9 @@ der Server ein Host-Zertifikat, zählt der darin enthaltene Schlüssel.
 - „Vertrauen" speichert den Schlüssel. Bei „geändert" ersetzt der neue Schlüssel
   den alten desselben Algorithmus, sodass der alte, womöglich kompromittierte
   Schlüssel nicht weiter gilt. Schlüssel anderer Algorithmen desselben Hosts
-  bleiben nebeneinander bestehen.
+  bleiben nebeneinander bestehen. Ein Schlüssel eines neuen Algorithmus für
+  einen bekannten Host kommt nur über „Trotzdem vertrauen" in diesem
+  Warndialog hinzu.
 
 **6.5 Wo die Abfrage erscheint.** Dieselbe Abfrage erscheint bei jedem
 Verbindungsaufbau: aus der Serverliste, bei „Verbindung testen" im Server-Formular
@@ -204,7 +226,9 @@ verständliche Meldung zeigen kann (Texte und Codes: Spec 0069, Spec 0024):
 
 Je Hop gilt eine Zeitgrenze von 10 Sekunden für Verbindung und Handshake und
 60 Sekunden für die Anmeldung. Um den gesamten Versuch liegt ein
-Sicherheitsnetz, das mit der Zahl der Hops wächst. Das Warten auf eine
+Sicherheitsnetz, das mit der Zahl der Hops wächst. Auf die Antwort des Servers
+auf eine Terminal-, Shell-, Kommando- oder SFTP-Anfrage wartet die Sitzung je
+Anfrage höchstens 30 Sekunden (Abschnitt 4.4). Das Warten auf eine
 Host-Key-Entscheidung zählt nicht dazu und kann nie als „vertraut"
 enden. Scheitert das Lesen von Zugangsdaten in einer Kette, nennt die Meldung den
 betroffenen Hop als `Benutzer@Host:Port`.
@@ -315,7 +339,8 @@ Docker-Container oder ein externer Server ist dafür nicht nötig.
 - Zugangsdaten werden erst gesendet, nachdem der Schlüssel des jeweiligen Hops
   bekannt oder bestätigt ist.
 - Ein geänderter Schlüssel wird nie wie ein unbekannter behandelt: eigener
-  Dialog, kein „Vertrauen"-Standard, Fokus auf Ablehnen.
+  Dialog, kein „Vertrauen"-Standard, Fokus auf Ablehnen. Das gilt auch für
+  einen Schlüssel eines anderen Algorithmus bei einem bekannten Host.
 - Jeder Hop einer Kette wird einzeln geprüft; ein bestätigter Hop macht den
   nächsten nicht vertrauenswürdig.
 - Ein Fehler im Fehlerpfad (Schreibfehler der Ablage, unlesbarer Schlüssel
@@ -344,11 +369,6 @@ Docker-Container oder ein externer Server ist dafür nicht nötig.
   Nutzer schließt den Tab und verbindet neu.
 - **Keine geteilten Verbindungen.** Ein Server-Tab hat seine eigene Verbindung;
   mehrere Tabs zum selben Server oder ein Pool werden nicht angeboten.
-- **Neuer Algorithmus gilt als „unbekannt".** Hat ein Host bisher nur einen
-  Schlüssel eines Algorithmus gespeichert und bietet er jetzt einen anderen an,
-  erscheint die normale „Unbekannt"-Abfrage, nicht die Warnung „geändert";
-  verglichen wird nur je Algorithmus. Der Fingerprint des anderen gespeicherten
-  Schlüssels wird in der Abfrage nicht gezeigt.
 - **Abbruch ohne Garantie.** Das Schließen eines Kommando-Kanals beendet nur
   das lokale Warten, nicht den Prozess auf dem Server (Spec 0027).
 - **Host-Key-Datei ohne Austauschformat.** Die Ablage ist keine

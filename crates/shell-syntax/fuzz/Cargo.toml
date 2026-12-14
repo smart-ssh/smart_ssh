@@ -1,0 +1,21 @@
+[package]
+name = "shell-syntax-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+shell-syntax = { path = ".." }
+
+[[bin]]
+name = "placeholder"
+path = "fuzz_targets/placeholder.rs"
+test = false
+doc = false
+
+# Not a member of the main workspace.
+[workspace]

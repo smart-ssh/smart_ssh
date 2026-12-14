@@ -166,12 +166,16 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
   );
   // Stable identities for the memoised item views.
   const respond = useStableCallback(respondRaw);
-  const handleProviderAnswer = useStableCallback((requestId: string, optionId: string) => {
-    dispatch({ type: "providerConfirmationAnswered", requestId, optionId });
-    answerProviderConfirmation(sessionId, requestId, optionId).catch((err) => {
-      dispatch({ type: "providerConfirmationAnswerFailed", requestId });
+  const handleProviderAnswer = useStableCallback((key: string, optionId: string) => {
+    dispatch({ type: "providerConfirmationAnswered", key, optionId });
+    answerProviderConfirmation(sessionId, key, optionId).catch((err) => {
+      dispatch({ type: "providerConfirmationAnswerFailed", key });
       dispatch({ type: "itemAppended", item: { type: "error", id: freshId(), message: commandErrorMessage(err), code: null } });
     });
+  });
+  const focusComposer = useStableCallback(() => {
+    inputRef.current?.focus();
+    return inputRef.current !== null && document.activeElement === inputRef.current;
   });
   const handleContinueTruncated = useStableCallback(continueTruncatedRaw);
   const handleRetryTurn = useStableCallback(retryTurnRaw);
@@ -267,6 +271,7 @@ export function ChatPanel({ sessionId, serverId, onActionSettled, readOnlyHint }
             questionState={questionStates.get(item.id)}
             onQuestionAnswer={handleQuestionAnswerStable}
             onProviderAnswer={handleProviderAnswer}
+            focusComposer={focusComposer}
             serverId={serverId}
             sessionId={sessionId}
           />

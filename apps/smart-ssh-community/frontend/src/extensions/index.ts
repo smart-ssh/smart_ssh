@@ -32,7 +32,7 @@ export {
   listServerFormSections,
   listGroupFormSections,
   listManageViews,
-  subscribeFormSlots,
+  subscribeRegistry,
   resetRegistryForTests,
 } from "./registry";
 export type {

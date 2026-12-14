@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Kon niet worden gecontroleerd (database niet leesbaar), wordt indien mogelijk verwijderd: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Als voor dit sleutelbestand een wachtzin is opgeslagen, wordt die ook verwijderd. Het sleutelbestand zelf blijft ongemoeid op schijf — het staat nooit in de database.",
     "serverWillLoseJumpHost": "Verliest de jumphost-verwijzing naar deze server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Hiermee worden ook de chatgeschiedenis, notities en labels van deze server definitief verwijderd.",
+    "deleteAlwaysRemovesHistory": "Hiermee worden ook de chatgeschiedenis, notities, labels en filterregels van deze server definitief verwijderd.",
     "confirmDeleteServer": "Definitief verwijderen",
     "testResult": {
       "success": "Verbinding geslaagd",
@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Alleen nodig als automatische detectie mislukt voor het bestandsbeheer met verhoogde rechten, bijv. /usr/lib/openssh/sftp-server. Leeg laten = automatisch.",
     "elevationAllowedLabel": "Verhoogde rechten toestaan in de bestandsbrowser",
     "elevationAllowedHint": "Als dit uit staat, biedt de bestandsbrowser geen verhoogde rechten aan voor deze server.",
+    "fileTransferOnlyLabel": "Alleen bestandsoverdracht (geen terminal)",
+    "fileTransferOnlyHint": "Slaat de terminal en de commandocontroles over. Voor servers die alleen SFTP toestaan.",
     "startDirectoryLabel": "Startmap (terminal en bestandsbeheer)",
     "startDirectoryPlaceholder": "Thuismap",
     "startDirectoryHint": "Absoluut pad (/…) of een pad dat met ~/ begint. De terminal gaat daarheen met een zichtbare cd, het bestandsbeheer opent daar. AI-opdrachten draaien altijd in de thuismap. Leeg laten = thuismap.",
@@ -434,6 +436,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Opdracht — bewerkbaar",
+    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond; bij bewerken worden ze verzonden zoals ze er staan.",
     "execute": "Uitvoeren",
     "deny": "Weigeren",
     "scopeThisServer": "Deze server",
@@ -617,6 +620,9 @@
     "SSH_SHELL_UNAVAILABLE": "De server biedt voor deze aanmelding geen interactieve shell aan.",
     "SSH_EXEC_UNAVAILABLE": "De server staat voor deze aanmelding het uitvoeren van opdrachten niet toe.",
     "SERVER_NO_USABLE_CHANNEL": "De server biedt voor deze aanmelding geen shell, geen opdrachtuitvoering en geen bestandsoverdracht aan.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP is niet beschikbaar op deze server, die op “Alleen bestandsoverdracht” staat. Zet die instelling uit in de serverinstellingen om de terminal te gebruiken.",
+    "ACTION_EXEC_MISSING": "Deze server staat het uitvoeren van opdrachten niet toe. De opdracht van de AI is niet uitgevoerd.",
+    "ACTION_SFTP_MISSING": "Deze server biedt geen bestandstoegang (SFTP). De bestandsactie van de AI is niet uitgevoerd.",
     "SSH_TIMEOUT": "De server reageert niet. Controleer adres, poort en firewall en verbind opnieuw.",
     "SSH_JUMP_HOST_CYCLE": "Cyclische jumphost-keten gedetecteerd",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Inloggegevens ophalen mislukt",
@@ -680,6 +686,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "De AI second opinion is ingeschakeld, maar kon voor deze sessie niet worden ingesteld (provider verwijderd of inloggegevens niet gevonden). Opdrachten worden er niet door gecontroleerd – herstel de instelling en verbind opnieuw.",
     "REDACTION_INCOMPLETE": "Sommige geheime waarden van deze server konden niet worden geladen; ze worden mogelijk niet gemaskeerd in wat naar de AI wordt gestuurd.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "De huidige servertags konden niet worden gelezen – bevestiging vereist",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "De shell van de server is geen POSIX-shell (sh, bash, dash, ksh, ash, mksh, posh) of kon niet worden bepaald en kan de opdracht anders lezen dan het filter – bevestiging vereist",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risico als rood beoordeeld, of niet betrouwbaar te beoordelen (bijv. te lang) – vereist altijd bevestiging",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notitiewijzigingen vereisen altijd bevestiging",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Bestandsschrijfacties vereisen altijd bevestiging",
@@ -722,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "Deze opgeslagen chat bestaat niet meer. Kies Opnieuw proberen om normaal te verbinden zonder hem te hervatten.",
     "SESSION_NOT_FOUND": "Deze sessie is niet meer geopend. Open haar opnieuw vanuit de serverlijst.",
     "SSH_SFTP_ALREADY_EXISTS": "Er bestaat al een bestand of map met deze naam",
+    "SSH_SFTP_TREE_CHANGED": "De map is tijdens de actie gewijzigd (een map erin is vervangen); de actie is daar gestopt. Controleer de map en voer de actie daarna opnieuw uit",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Het bestand is groter dan de opgegeven grootte (bijv. een speciaal bestand onder /proc); de back-up is afgebroken en het bestand is niet gewijzigd",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Sleutelbestand niet gevonden op dit apparaat",
     "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in."
@@ -744,7 +752,12 @@
     "copyConfigFailed": "De configuratie kon niet worden gekopieerd.",
     "tokenReveal": "Token tonen",
     "tokenHide": "Token verbergen",
-    "copyConfigNote": "Kopieert de volledige configuratie met het echte token, ook als het verborgen is."
+    "copyConfigNote": "Kopieert de volledige configuratie met het echte token, ook als het verborgen is.",
+    "startFailedPortInUse": "De MCP-server kon niet starten: zijn poort wordt door een ander programma gebruikt. Dat programma kan proberen het token te onderscheppen dat je MCP-clients versturen. Sluit het en zet de server daarna uit en weer aan.",
+    "startFailed": "De MCP-server kon niet starten.",
+    "tokenRenewedAfterFailure": "Het token is vernieuwd en wordt opnieuw vernieuwd wanneer de server start, dus een onderschepte kopie is waardeloos. Vul het token pas in je MCP-clients in als de server draait.",
+    "tokenNotRenewedAfterFailure": "Het token kon niet worden vernieuwd, dus de server blijft uit. Zet hem uit en weer aan om het opnieuw te proberen.",
+    "tokenShownWhileRunning": "Het token en de clientconfiguratie verschijnen zodra de server draait."
   },
   "firstRunNotice": {
     "title": "Voordat u begint",
@@ -854,6 +867,9 @@
     "editIdentityElevatedOff": "Geopend als {{from}}, de verhoogde modus is nu uit.",
     "editIdentityElevatedOn": "Geopend zonder verhoogde modus, die draait nu als {{user}}.",
     "editOpenedAs": "(geopend als {{user}})",
+    "unsafeStartTitle": "Verhoogde modus toch starten?",
+    "unsafeStartBody": "Het sftp-server-pad is niet van root, is schrijfbaar voor groep of anderen, of kon niet worden gecontroleerd. Wie het (of een map of link in het pad) kan vervangen, wordt root op deze server zodra de verhoogde modus start.",
+    "unsafeStartConfirm": "Toch starten",
     "failureTitle": "Verhoogde rechten niet mogelijk",
     "sudoersIntro": "De verhoogde modus vereist op de server een sudo-regel zonder wachtwoord voor sftp-server. Deze regel past bij deze server en aanmelding:",
     "sudoersHowTo": "Voeg die op de server toe, bijv. met “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1019,6 +1035,7 @@
       "quit": "Afsluiten",
       "startOver": "Opnieuw beginnen",
       "generateNewKey": "Een nieuwe sleutel genereren",
+      "convertAndContinue": "Converteren en doorgaan",
       "continueWithoutMigration": "Doorgaan zonder over te nemen",
       "setUpMasterPassword": "Hoofdwachtwoord instellen",
       "confirm": "Ja, doorgaan",
@@ -1154,6 +1171,7 @@
     "transferDelete": "{{name}} verwijderen",
     "transferChmod": "Rechten wijzigen van {{name}}",
     "entriesProgress": "{{done}} van {{total}} items",
+    "onServerRunning": "Wordt uitgevoerd op de server…",
     "entriesChanged": "Gewijzigde items: {{count}}",
     "transferRemaining": "nog {{time}}",
     "loading": "Laden…",
@@ -1389,6 +1407,9 @@
     "injectionSuspected": "Waarschuwing: deze uitvoer lijkt een poging om instructies in te voegen.",
     "injectionSuspectedReason": "Reden van de controlerende AI: {{reason}}",
     "injectionConfirmReason": "Reden: {{reason}}",
+    "openLinkTitle": "Link openen in de browser?",
+    "openLinkMessage": "Deze link wordt geopend in je webbrowser:\n\n{{url}}",
+    "openLinkOpen": "Openen",
     "providerText": {
       "showMore": "Meer tonen",
       "showLess": "Minder tonen"
@@ -1450,6 +1471,14 @@
     "splitHandle": "Paneelscheiding",
     "terminalTab": "Terminal",
     "filesTab": "Bestanden",
+    "noShell": {
+      "title": "Geen shell beschikbaar",
+      "text": "Deze server staat alleen bestandsoverdracht toe. Beheer bestanden in de bestandsbrowser."
+    },
+    "noSftp": {
+      "title": "Bestandsoverdracht niet beschikbaar",
+      "text": "Deze server biedt geen SFTP-toegang. Gebruik de terminal om met bestanden te werken."
+    },
     "aiTab": "AI",
     "paneTabs": "Sessiedelen",
     "moreActions": "Meer acties",
@@ -1548,8 +1577,8 @@
   "backup": {
     "title": "Versleutelde back-up",
     "intro": "Slaat al je Smart SSH-gegevens op in één versleuteld bestand en herstelt ze later, bijvoorbeeld op een nieuwe computer.",
-    "included": "Inbegrepen: servers, mappen, labels, filterregels, servernotities, AI-providers, opgeslagen inloggegevens (versleuteld) en vertrouwde hostsleutels.",
-    "excluded": "Niet inbegrepen: chatgeschiedenis, gebruiksgegevens, apparaatinstellingen en sleutelbestanden op schijf.",
+    "included": "Inbegrepen: servers, mappen, labels, filterregels, servernotities, AI-providers, opgeslagen inloggegevens (versleuteld), vertrouwde hostsleutels en beveiligingsinstellingen.",
+    "excluded": "Niet inbegrepen: chatgeschiedenis, gebruiksgegevens, overige apparaatinstellingen, het MCP-token en sleutelbestanden op schijf.",
     "restoreInfo": "Herstellen vervangt alle gegevens op dit apparaat. Je huidige gegevens worden eerst opgeslagen en je servers gaan naar een map met datum.",
     "export": "Back-up exporteren…",
     "restore": "Herstellen uit back-up…",
@@ -1681,6 +1710,7 @@
     "summaryInterrupted_other": "{{count}} onderbroken",
     "summaryFailed_one": "{{count}} mislukt",
     "summaryFailed_other": "{{count}} mislukt",
-    "remaining": "nog {{time}}"
+    "remaining": "nog {{time}}",
+    "mcpServerTitle": "MCP-server"
   }
 }

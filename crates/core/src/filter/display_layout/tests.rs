@@ -43,9 +43,11 @@ fn pipeline_stays_on_one_line() {
 #[test]
 fn newline_has_no_operator() {
     assert_eq!(
-        lines("echo a\necho b\r\necho c"),
+        lines("echo a\necho b\necho c"),
         vec![l("echo a", None), l("echo b", None), l("echo c", None)]
     );
+    // A carriage return is shown visibly, so the command is not reformatted.
+    assert_eq!(display_layout("echo a\necho b\r\necho c"), None);
     assert_eq!(
         lines("echo a;\necho b"),
         vec![l("echo a", Some(";")), l("echo b", None)]
@@ -85,12 +87,17 @@ fn never_splits_inside_quotes_or_substitutions() {
         assert_eq!(display_layout(cmd), None, "{cmd}");
     }
     assert_eq!(
-        lines("echo \"a; b\"; echo $(c; d) && x=${y:-a;b}"),
+        lines("echo \"a; b\"; echo $(c; d) && x=${y}"),
         vec![
             l("echo \"a; b\"", Some(";")),
             l("echo $(c; d)", Some("&&")),
-            l("x=${y:-a;b}", None),
+            l("x=${y}", None),
         ]
+    );
+    // A default-value expansion makes the command opaque: shown as typed.
+    assert_eq!(
+        display_layout("echo \"a; b\"; echo $(c; d) && x=${y:-a;b}"),
+        None
     );
 }
 
@@ -184,6 +191,47 @@ fn command() -> impl Strategy<Value = String> {
     })
 }
 
+/// A command built from a small pool of segments (always including one with
+/// `${...}`), joined by `;`, `&&` or a newline, in which at least one
+/// segment occurs twice. The token generator draws tokens independently, so
+/// it rarely yields a `${...}` command that repeats a top-level segment.
+fn repeated_segments_command() -> impl Strategy<Value = String> {
+    let segment = proptest::sample::select(vec![
+        "ls",
+        "rm x",
+        "echo a | wc",
+        "${y:-a;b}",
+        "echo ${z}",
+        "\"a; b\"",
+    ]);
+    let separator = proptest::sample::select(vec![";", " ; ", "&&", " && ", "\n", ";\n"]);
+    (
+        proptest::collection::vec(segment, 1..4),
+        proptest::sample::select(vec!["${y:-a;b}", "echo ${z}"]),
+        any::<proptest::sample::Index>(),
+        any::<proptest::sample::Index>(),
+        proptest::collection::vec(separator, 6),
+    )
+        .prop_map(|(mut segs, expansion, repeat, at, seps)| {
+            segs.push(expansion);
+            let dup = segs[repeat.index(segs.len())];
+            segs.insert(at.index(segs.len() + 1), dup);
+            let mut out = String::new();
+            for (i, seg) in segs.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(seps[i - 1]);
+                }
+                out.push_str(seg);
+            }
+            out
+        })
+}
+
+/// Token soup half the time, repeated top-level segments the other half.
+fn generated_command() -> impl Strategy<Value = String> {
+    prop_oneof![command(), repeated_segments_command()]
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2000))]
 
@@ -241,7 +289,7 @@ proptest! {
     /// operator) gives exactly the engine's segments for the whole command,
     /// so the display neither under- nor over-splits.
     #[test]
-    fn agrees_with_the_engine_segmentation(cmd in command()) {
+    fn agrees_with_the_engine_segmentation(cmd in generated_command()) {
         if let Some(lines) = display_layout(&cmd) {
             let engine = split_top_level_segments(&cmd).expect("engine splits it");
             let mut from_lines = Vec::new();
@@ -250,22 +298,65 @@ proptest! {
             }
             if cmd.contains("${") {
                 // Parameter expansions add extra views (their text read as
-                // code) to the engine's list: drop exactly those, then the
-                // remaining segments must equal the display's pieces.
-                let mut rest = from_lines.clone();
-                let mut matched = Vec::new();
-                for seg in &engine {
-                    if let Some(i) = rest.iter().position(|p| p == seg) {
-                        matched.push(rest.remove(i));
-                    }
+                // code) to the engine's list, which the display does not
+                // show. Every other segment, in each comment mode, must be
+                // displayed, and the display may show nothing the engine
+                // does not know.
+                if let Err(why) = display_agrees_with_engine(&cmd, &engine, &from_lines) {
+                    prop_assert!(false, "{}", why);
                 }
-                prop_assert!(rest.is_empty(), "display pieces not in engine: {rest:?}");
-                prop_assert_eq!(matched.len(), from_lines.len());
                 return Ok(());
             }
             prop_assert_eq!(from_lines, engine);
         }
     }
+}
+
+/// The top-level segments of `cmd`, one list per comment mode that lexes,
+/// without the extra views that read a parameter expansion's text as code.
+fn top_level_segments(cmd: &str) -> Vec<Vec<String>> {
+    use crate::filter::shell_lexer::{lex, scan_top_level_segments, CommentMode};
+    [CommentMode::Strip, CommentMode::AsCode]
+        .into_iter()
+        .filter_map(|mode| lex(cmd, mode))
+        .map(|lexed| scan_top_level_segments(&lexed, &lexed.top_level))
+        .collect()
+}
+
+/// Count-based check for a `${...}` command: the display pieces match
+/// engine segments one to one (nothing shown that the engine lacks or
+/// that is repeated), and in each comment mode every top-level segment
+/// is displayed, once per occurrence.
+fn display_agrees_with_engine(
+    cmd: &str,
+    engine: &[String],
+    from_lines: &[String],
+) -> Result<(), String> {
+    let mut rest = from_lines.to_vec();
+    for seg in engine {
+        if let Some(i) = rest.iter().position(|p| p == seg) {
+            rest.remove(i);
+        }
+    }
+    if !rest.is_empty() {
+        return Err(format!("{cmd:?}: display pieces not in engine: {rest:?}"));
+    }
+    for mode_segments in top_level_segments(cmd) {
+        let mut shown = from_lines.to_vec();
+        for seg in mode_segments {
+            match shown.iter().position(|p| *p == seg) {
+                Some(i) => {
+                    shown.remove(i);
+                }
+                None => {
+                    return Err(format!(
+                        "{cmd:?}: top-level segment {seg:?} is not displayed: {from_lines:?}"
+                    ))
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Splits a displayed line at its top-level `|` / `|&` only.
@@ -347,4 +438,55 @@ fn opaque_encodings_are_not_displayed() {
         assert_eq!(display_layout(cmd), None, "{cmd:?}");
     }
     assert!(display_layout("rm -rf /tmp/x; ls").is_some());
+}
+
+/// A `${...}` command: every top-level segment is displayed. A display that
+/// drops one (also one containing a `${...}` or repeated inside one) fails.
+#[test]
+fn parameter_expansion_commands_keep_every_top_level_segment() {
+    fn shown(cmd: &str) -> Vec<String> {
+        display_layout(cmd)
+            .expect("layout")
+            .iter()
+            .flat_map(|l| split_at_top_level_pipes(&l.text))
+            .collect()
+    }
+    for cmd in [
+        "x=${a}&&ls",
+        "x=${a:-b;c}; ls | wc",
+        "echo ${a} || rm x; ${b}",
+        "ls; rm -rf ${d}/x",
+        "x=${a:-ls}&&ls",
+        "x=${y:-a;b}; ls; a",
+        "x=${a}; rm x; rm x",
+    ] {
+        // An expansion other than `${name}` makes the command opaque; it is
+        // shown as typed, so no segment can be dropped.
+        if display_layout(cmd).is_none() {
+            assert!(
+                crate::filter::parser::opaque_encoding_reason(cmd).is_some(),
+                "{cmd:?}"
+            );
+            continue;
+        }
+        let engine = split_top_level_segments(cmd).expect("engine splits it");
+        if let Err(why) = display_agrees_with_engine(cmd, &engine, &shown(cmd)) {
+            panic!("{why}");
+        }
+    }
+    // A display that drops a segment, drops one of two identical segments,
+    // or repeats a piece is rejected.
+    let strs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    for (cmd, display) in [
+        ("ls; rm -rf ${d}/x", strs(&["ls"])),
+        ("x=${a:-ls}&&ls", strs(&["x=${a:-ls}"])),
+        ("x=${a}; rm x; rm x", strs(&["x=${a}", "rm x"])),
+        ("ls;${y:-a;b}", strs(&["ls", "${y:-a;b}", "ls"])),
+    ] {
+        let engine = split_top_level_segments(cmd).expect("engine splits it");
+        assert!(
+            display_agrees_with_engine(cmd, &engine, &display).is_err(),
+            "{cmd:?}: {display:?} was accepted"
+        );
+    }
 }

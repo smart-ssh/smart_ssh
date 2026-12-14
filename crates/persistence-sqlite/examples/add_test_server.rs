@@ -62,6 +62,7 @@ async fn main() {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,

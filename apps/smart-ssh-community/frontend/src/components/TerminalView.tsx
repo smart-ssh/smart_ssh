@@ -133,11 +133,20 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
       send(data);
     });
 
+    // Last size reported to the backend. A spurious window-change makes the
+    // remote shell redraw its prompt and shift the visible text, so a resize
+    // is only sent when cols/rows really differ from this.
+    let lastSent: { cols: number; rows: number } | undefined;
+    const sendSize = () => {
+      lastSent = { cols: term.cols, rows: term.rows };
+      return terminalResize(sessionId, term.cols, term.rows);
+    };
+
     const startShell = () => {
       openTerminal(sessionId)
         .then((start) => {
           notifyMissingStartDirectory(t, start?.missingDirectory ?? null);
-          return terminalResize(sessionId, term.cols, term.rows);
+          return sendSize();
         })
         .catch((err) => {
           term.writeln(
@@ -161,9 +170,16 @@ export function TerminalView({ sessionId, link = "live", onReconnect }: Terminal
     });
 
     if (containerRef.current) {
+      const container = containerRef.current;
       resizeObserver = new ResizeObserver(() => {
+        // Hidden (`display: none`, inactive tab) or minimized: the container
+        // has no size, so neither fit nor send — the terminal keeps its grid.
+        if (container.clientWidth === 0 || container.clientHeight === 0) return;
         fitAddon.fit();
-        terminalResize(sessionId, term.cols, term.rows).catch(() => {
+        if (lastSent && lastSent.cols === term.cols && lastSent.rows === term.rows) {
+          return;
+        }
+        sendSize().catch(() => {
           // Session evtl. schon getrennt — beim nächsten Resize/Reconnect
           // greift es wieder, kein Grund für eine sichtbare Fehlermeldung.
         });

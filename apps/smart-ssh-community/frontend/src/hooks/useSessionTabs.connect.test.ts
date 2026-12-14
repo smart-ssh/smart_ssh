@@ -87,11 +87,13 @@ describe("connecting tab (issue #548)", () => {
   });
 
   it("turns into the session tab in place on success", async () => {
-    const d = deferConnect();
     const { result } = renderHook(() => useSessionTabs());
-    act(() => result.current.openTab("s-0", "srv-0", "other"));
+    vi.mocked(connect).mockResolvedValueOnce("s-0");
+    await act(async () => result.current.startConnect({ id: "srv-0", name: "other" }));
+    const d = deferConnect();
     act(() => result.current.startConnect(server));
-    act(() => result.current.openTab("s-2", "srv-2", "third"));
+    vi.mocked(connect).mockResolvedValueOnce("s-2");
+    await act(async () => result.current.startConnect({ id: "srv-2", name: "third" }));
     act(() => result.current.switchTo(result.current.tabs[1].sessionId));
     await act(async () => d.resolve("session-1"));
     expect(result.current.tabs.map((t) => t.sessionId)).toEqual(["s-0", "session-1", "s-2"]);

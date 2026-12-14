@@ -51,6 +51,18 @@ pub(crate) struct ExecProbes {
     pub is_root: Option<bool>,
 }
 
+impl ExecProbes {
+    /// Nothing was asked of the server (profile "file transfer only",
+    /// issue #1669): no command execution, nothing known about it.
+    pub(crate) fn none() -> Self {
+        Self {
+            exec: false,
+            sanitized_os: None,
+            is_root: None,
+        }
+    }
+}
+
 /// Runs `uname -a` and `id -u`. `exec` is `false` when the exec request is
 /// refused, a probe times out, or `uname -a` exits 0 with an empty stdout (a
 /// `ForceCommand` that swallows the command); a probe that exits non-zero

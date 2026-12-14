@@ -101,9 +101,11 @@ export function DeleteServerSection({ del }: Props) {
           {/* The preview above covers only secrets and jump hosts
            * (Spec 0046, finding 1). Without this line "no secrets, no
            * other servers affected" would read as "deleting has no
-           * consequences", although the chat history, notes and tags
-           * of this server vanish irrevocably with it (`ON DELETE
-           * CASCADE`, Spec 0034/0008). */}
+           * consequences", although the chat history, notes, tags
+           * and filter rules of this server vanish irrevocably with it
+           * (chat sessions and tags by `ON DELETE CASCADE`; filter rules
+           * and note revisions are deleted explicitly, Spec 0034/0008,
+           * issue #1952). */}
           <p className="mb-2 text-danger-fg-softer">{t("serverForm.deleteAlwaysRemovesHistory")}</p>
           <div className="flex gap-2">
             <Button size="sm"

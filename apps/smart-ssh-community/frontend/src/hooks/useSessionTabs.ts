@@ -24,6 +24,7 @@ import {
   respondToAction,
   resumeChatSession,
 } from "../api/api";
+import { confirmAction } from "../api/confirmDialog";
 import { CHAT_SESSION_NOT_FOUND_CODE, translateErrorCode } from "../api/errorCodes";
 import { showOutdatedAlgorithmsToast } from "../lib/outdatedAlgorithmsToast";
 import {
@@ -394,29 +395,6 @@ export function useSessionTabs() {
     };
   }, []);
 
-  /** Adds a connected user tab for an already established session and
-   * focuses it; a no-op for the tab list if `sessionId` is already open. */
-  const openTab = (sessionId: string, serverId: string, serverName: string) => {
-    setTabs((prev) => {
-      if (prev.some((t) => t.sessionId === sessionId)) return prev;
-      return [
-        ...prev,
-        {
-          sessionId,
-          serverId,
-          serverName,
-          status: "connected",
-          hasPendingAction: false,
-          pendingActionId: null,
-          mcp: null,
-          serverNumber: nextServerNumber(prev, serverId),
-          ...CONNECTED_FIELDS,
-        },
-      ];
-    });
-    setActiveSessionId(sessionId);
-  };
-
   /** Issue #548: runs one connect attempt for the tab `key`. The tab turns
    * into the session tab in place on success, shows the failure on error and
    * is left alone if the attempt was cancelled / the tab closed meanwhile. */
@@ -594,13 +572,19 @@ export function useSessionTabs() {
       return;
     }
     if (tab?.hasPendingAction) {
-      const proceed = window.confirm(
-        translate("sessionTabs.confirmClosePending", { name: tab.serverName }),
-      );
+      const proceed = await confirmAction({
+        title: translate("sessionTabs.closeTab", { name: tab.serverName }),
+        message: translate("sessionTabs.confirmClosePending", { name: tab.serverName }),
+        okLabel: translate("common.ok"),
+        cancelLabel: translate("common.cancel"),
+      });
       if (!proceed) return;
-      if (tab.pendingActionId) {
+      // Read again after the dialog: a newer action may be waiting by now.
+      const pendingActionId =
+        tabsRef.current.find((t) => t.sessionId === sessionId)?.pendingActionId ?? tab.pendingActionId;
+      if (pendingActionId) {
         try {
-          await respondToAction(sessionId, tab.pendingActionId, { decision: "deny" });
+          await respondToAction(sessionId, pendingActionId, { decision: "deny" });
         } catch (err) {
           // Best-effort: die Aktion wurde evtl. inzwischen anderweitig
           // aufgelöst (z. B. Sender bereits weg) — das Schließen des Tabs
@@ -621,7 +605,6 @@ export function useSessionTabs() {
   return {
     tabs: tabsWithLocal,
     activeSessionId,
-    openTab,
     startConnect,
     retryConnect,
     findExistingSessionId,

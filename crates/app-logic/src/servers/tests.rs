@@ -461,6 +461,7 @@ fn password_input(password_value: &str, sudo_password: &str) -> ServerInput {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
     }
 }
@@ -542,6 +543,7 @@ fn certificate_input(cert_value: &str, key_value: &str) -> ServerInput {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
     }
 }
@@ -564,6 +566,7 @@ fn private_key_input(key_value: &str, passphrase_value: &str) -> ServerInput {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
     }
 }
@@ -682,6 +685,7 @@ fn edit_input(auth: AuthMethodInput) -> ServerInput {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
     }
 }
@@ -1672,4 +1676,22 @@ async fn test_move_local_pseudo_server_is_rejected() {
     let result = move_server_to_group(&store, LOCAL_SERVER_ID, Some(target.id)).await;
 
     assert!(result.is_err());
+}
+
+/// Issue #1669: create and update carry "file transfer only" into the profile.
+#[tokio::test]
+async fn test_create_and_update_server_keep_file_transfer_only() {
+    let store = InMemoryProfileStore::new();
+    let credentials = InMemoryCredentialStore::new();
+    let mut input = password_input("pw", "sudo");
+    input.file_transfer_only = true;
+    let id = create_server(&store, &credentials, input).await.unwrap();
+    assert!(store.get_server(&id).await.unwrap().file_transfer_only);
+
+    let mut edit = password_input("pw", "sudo");
+    edit.auth = crate::dto::AuthMethodInput::Password { value: None };
+    edit.sudo_password = None;
+    edit.file_transfer_only = false;
+    update_server(&store, &credentials, id, edit).await.unwrap();
+    assert!(!store.get_server(&id).await.unwrap().file_transfer_only);
 }

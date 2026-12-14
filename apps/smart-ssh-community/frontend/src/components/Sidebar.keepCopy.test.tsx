@@ -45,6 +45,7 @@ const srv = (id: string, name: string, isCopy: boolean): ServerDto => ({
   aiInjectionCheckEnabled: false,
   sftpServerPath: null,
   elevationAllowed: true,
+  fileTransferOnly: false,
   isCopy,
   startDirectory: null,
 });

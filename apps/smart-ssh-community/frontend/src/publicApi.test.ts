@@ -28,7 +28,7 @@ const EXPECTED: Record<string, Kind> = {
   subscribeComposer: fn, registerServerFormSection: fn, registerGroupFormSection: fn,
   registerManageView: fn, unregisterManageView: fn, registerSessionHeaderItem: fn, unregisterSessionHeaderItem: fn,
   listSessionHeaderItems: fn, listServerFormSections: fn, listGroupFormSections: fn,
-  listManageViews: fn, subscribeFormSlots: fn, resetRegistryForTests: fn,
+  listManageViews: fn, subscribeRegistry: fn, resetRegistryForTests: fn,
   requestResumeChatSession: fn, useEntitlements: fn, FREE_TIER: "string" as Kind, registerTier: fn,
   tierLabel: fn, publishFeatureLocked: fn, subscribeFeatureLocked: fn,
   FeatureLockedDialog: fn, ModalBackdrop: fn,

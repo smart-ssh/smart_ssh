@@ -356,6 +356,10 @@ async fn assert_release_data_readable(store: &SqliteProfileStore, release: &str)
         a.start_directory, None,
         "{release}: a column added later must start empty"
     );
+    assert!(
+        !a.file_transfer_only,
+        "{release}: a server from before the column must keep its shell"
+    );
     match &a.auth {
         AuthMethod::Password { credential_ref } => {
             assert_eq!(

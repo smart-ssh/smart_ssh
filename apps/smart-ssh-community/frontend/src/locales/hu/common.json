@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Nem ellenőrizhető (az adatbázis nem olvasható), lehetőség szerint eltávolításra kerül: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Ha ehhez a kulcsfájlhoz jelmondat van tárolva, az is eltávolításra kerül. Maga a kulcsfájl érintetlen marad a lemezen – soha nincs az adatbázisban.",
     "serverWillLoseJumpHost": "Elveszíti az erre a szerverre mutató ugrógép-hivatkozást: {{name}}",
-    "deleteAlwaysRemovesHistory": "Ez véglegesen törli a szerver csevegési előzményeit, jegyzeteit és címkéit is.",
+    "deleteAlwaysRemovesHistory": "Ez véglegesen törli a szerver csevegési előzményeit, jegyzeteit, címkéit és szűrőszabályait is.",
     "confirmDeleteServer": "Végleges törlés",
     "testResult": {
       "success": "A kapcsolat sikeres",
@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Csak akkor szükséges, ha az automatikus felismerés nem sikerül az emelt jogú fájlböngészőnél, pl. /usr/lib/openssh/sftp-server. Üres = automatikus.",
     "elevationAllowedLabel": "Emelt jogosultságok engedélyezése a fájlböngészőben",
     "elevationAllowedHint": "Kikapcsolva a fájlböngésző nem kínál emelt jogosultságokat ehhez a szerverhez.",
+    "fileTransferOnlyLabel": "Csak fájlátvitel (terminál nélkül)",
+    "fileTransferOnlyHint": "Kihagyja a terminált és a parancsellenőrzéseket. Olyan szerverekhez, amelyek csak SFTP-t engedélyeznek.",
     "startDirectoryLabel": "Kezdőkönyvtár (terminál és fájlböngésző)",
     "startDirectoryPlaceholder": "Saját könyvtár",
     "startDirectoryHint": "Abszolút útvonal (/…) vagy ~/-lel kezdődő útvonal. A terminál látható cd-vel vált oda, a fájlböngésző ott nyílik meg. Az AI-parancsok mindig a saját könyvtárban futnak. Üres = saját könyvtár.",
@@ -434,6 +436,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Parancs – szerkeszthető",
+    "hiddenCharsHint": "Rejtett karaktereket tartalmaz, amelyek escape-sorozatként jelennek meg; szerkesztéskor úgy küldjük el őket, ahogy írva vannak.",
     "execute": "Végrehajtás",
     "deny": "Tiltás",
     "scopeThisServer": "Ez a szerver",
@@ -617,6 +620,9 @@
     "SSH_SHELL_UNAVAILABLE": "A szerver ehhez a bejelentkezéshez nem kínál interaktív shellt.",
     "SSH_EXEC_UNAVAILABLE": "A szerver ehhez a bejelentkezéshez nem engedélyezi a parancsok futtatását.",
     "SERVER_NO_USABLE_CHANNEL": "A szerver ehhez a bejelentkezéshez sem shellt, sem parancsfuttatást, sem fájlátvitelt nem kínál.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "Az SFTP nem érhető el ezen a szerveren, amely „Csak fájlátvitel” beállítású. A terminál használatához kapcsold ki ezt a beállítást a szerver beállításaiban.",
+    "ACTION_EXEC_MISSING": "Ez a szerver nem engedi a parancsok futtatását. Az MI parancsa nem futott le.",
+    "ACTION_SFTP_MISSING": "Ez a szerver nem kínál fájlhozzáférést (SFTP). Az MI fájlműveletét nem hajtotta végre.",
     "SSH_TIMEOUT": "A szerver nem válaszol. Ellenőrizze a címet, a portot és a tűzfalat, majd csatlakozzon újra.",
     "SSH_JUMP_HOST_CYCLE": "Körkörös ugrógép-lánc észlelve",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "A hitelesítő adatok feloldása sikertelen",
@@ -680,6 +686,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Az AI második vélemény be van kapcsolva, de ehhez a munkamenethez nem állítható be (a szolgáltató el lett távolítva, vagy a hitelesítő adat nem található). A parancsokat nem ellenőrzi – javítsa a beállítást, és csatlakozzon újra.",
     "REDACTION_INCOMPLETE": "A kiszolgáló néhány titkos értékét nem sikerült betölteni; előfordulhat, hogy az AI-nak küldött tartalomban nem lesznek maszkolva.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "A kiszolgáló aktuális címkéit nem sikerült beolvasni – megerősítést igényel",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "A szerver parancsértelmezője nem POSIX-shell (sh, bash, dash, ksh, ash, mksh, posh), vagy nem sikerült megállapítani, és a parancsot a szűrőtől eltérően értelmezheti – megerősítés szükséges",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "A kockázat piros, vagy nem értékelhető megbízhatóan (pl. túl hosszú) – mindig megerősítés szükséges",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "A jegyzetfrissítések mindig megerősítést igényelnek",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "A fájlírások mindig megerősítést igényelnek",
@@ -722,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "Ez a mentett csevegés már nem létezik. Válassza az Újra lehetőséget a szokásos csatlakozáshoz a folytatás nélkül.",
     "SESSION_NOT_FOUND": "Ez a munkamenet már nincs megnyitva. Nyisd meg újra a szerverlistából.",
     "SSH_SFTP_ALREADY_EXISTS": "Már létezik ilyen nevű fájl vagy mappa",
+    "SSH_SFTP_TREE_CHANGED": "A mappa megváltozott a művelet közben (egy benne lévő mappát lecseréltek); a művelet ott leállt. Ellenőrizze a mappát, majd futtassa újra a műveletet",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "A fájl nagyobb a jelzett méreténél (pl. egy /proc alatti speciális fájl); a biztonsági mentés megszakadt, a fájl nem módosult",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat."
@@ -744,7 +752,12 @@
     "copyConfigFailed": "A konfiguráció nem másolható.",
     "tokenReveal": "Token megjelenítése",
     "tokenHide": "Token elrejtése",
-    "copyConfigNote": "A teljes konfigurációt a valódi tokennel másolja, akkor is, ha el van rejtve."
+    "copyConfigNote": "A teljes konfigurációt a valódi tokennel másolja, akkor is, ha el van rejtve.",
+    "startFailedPortInUse": "Az MCP-szerver nem tudott elindulni: a portját egy másik program használja. Ez a program megpróbálhatja elfogni a tokent, amelyet az MCP-kliensei küldenek. Zárja be, majd kapcsolja ki és újra be a szervert.",
+    "startFailed": "Az MCP-szerver nem tudott elindulni.",
+    "tokenRenewedAfterFailure": "A token megújult, és a szerver indulásakor ismét megújul, így egy elfogott másolat használhatatlan. A tokent csak akkor adja meg az MCP-klienseiben, amikor a szerver fut.",
+    "tokenNotRenewedAfterFailure": "A tokent nem sikerült megújítani, ezért a szerver kikapcsolva marad. Újrapróbálkozáshoz kapcsolja ki, majd újra be.",
+    "tokenShownWhileRunning": "A token és a kliens konfigurációja akkor jelenik meg, amikor a szerver fut."
   },
   "firstRunNotice": {
     "title": "Mielőtt elkezdi",
@@ -854,6 +867,9 @@
     "editIdentityElevatedOff": "Megnyitva {{from}} néven, a megemelt mód most ki van kapcsolva.",
     "editIdentityElevatedOn": "Megemelt mód nélkül nyitva, mostantól {{user}} néven fut.",
     "editOpenedAs": "({{user}} néven megnyitva)",
+    "unsafeStartTitle": "Mégis elindítja az emelt módot?",
+    "unsafeStartBody": "Az sftp-server útvonala nem a root tulajdona, a csoport vagy mások írhatják, vagy nem sikerült ellenőrizni. Aki le tudja cserélni (vagy az útvonalon lévő mappát vagy hivatkozást), root lesz ezen a szerveren, amint az emelt mód elindul.",
+    "unsafeStartConfirm": "Indítás mégis",
     "failureTitle": "Az emelt jogok nem lehetségesek",
     "sudoersIntro": "Az emelt mód jelszó nélküli sudo-szabályt igényel az sftp-serverhez a szerveren. Ez a sor illik ehhez a szerverhez és bejelentkezéshez:",
     "sudoersHowTo": "Adja hozzá a szerveren, pl. a „sudo visudo -f /etc/sudoers.d/smart-ssh-sftp” paranccsal.",
@@ -1019,6 +1035,7 @@
       "quit": "Kilépés",
       "startOver": "Újrakezdés",
       "generateNewKey": "Új kulcs generálása",
+      "convertAndContinue": "Átalakítás és folytatás",
       "continueWithoutMigration": "Folytatás átvétel nélkül",
       "setUpMasterPassword": "Mesterjelszó beállítása",
       "confirm": "Igen, tovább",
@@ -1154,6 +1171,7 @@
     "transferDelete": "{{name}} törlése",
     "transferChmod": "{{name}} jogosultságainak módosítása",
     "entriesProgress": "{{done}} / {{total}} elem",
+    "onServerRunning": "Fut a szerveren…",
     "entriesChanged": "Módosított elemek: {{count}}",
     "transferRemaining": "{{time}} van hátra",
     "loading": "Betöltés…",
@@ -1389,6 +1407,9 @@
     "injectionSuspected": "Figyelem: ez a kimenet utasítások beinjektálására tett kísérletnek tűnik.",
     "injectionSuspectedReason": "Az ellenőrző MI indoklása: {{reason}}",
     "injectionConfirmReason": "Indok: {{reason}}",
+    "openLinkTitle": "Megnyitja a hivatkozást a böngészőben?",
+    "openLinkMessage": "Ez a hivatkozás a webböngészőjében nyílik meg:\n\n{{url}}",
+    "openLinkOpen": "Megnyitás",
     "providerText": {
       "showMore": "Több megjelenítése",
       "showLess": "Kevesebb megjelenítése"
@@ -1446,6 +1467,14 @@
     "splitHandle": "Panelelválasztó",
     "terminalTab": "Terminál",
     "filesTab": "Fájlok",
+    "noShell": {
+      "title": "Nincs elérhető shell",
+      "text": "Ez a szerver csak fájlátvitelt engedélyez. A fájlokat a fájlböngészőben kezelheti."
+    },
+    "noSftp": {
+      "title": "A fájlátvitel nem érhető el",
+      "text": "Ez a szerver nem kínál SFTP-hozzáférést. A fájlokkal a terminálban dolgozhat."
+    },
     "aiTab": "MI",
     "paneTabs": "Munkamenet-panelek",
     "moreActions": "További műveletek",
@@ -1548,8 +1577,8 @@
   "backup": {
     "title": "Titkosított mentés",
     "intro": "Egyetlen titkosított fájlba menti az összes Smart SSH-adatodat, és később visszaállítja, pl. új számítógépen.",
-    "included": "Tartalma: szerverek, mappák, címkék, szűrőszabályok, szerverjegyzetek, AI-szolgáltatók, mentett hitelesítő adatok (titkosítva) és megbízható gazdakulcsok.",
-    "excluded": "Nem tartalmaz: csevegési előzményeket, használati adatokat, eszközbeállításokat és a lemezen lévő kulcsfájlokat.",
+    "included": "Tartalma: szerverek, mappák, címkék, szűrőszabályok, szerverjegyzetek, AI-szolgáltatók, mentett hitelesítő adatok (titkosítva), megbízható gazdakulcsok és biztonsági beállítások.",
+    "excluded": "Nem tartalmaz: csevegési előzményeket, használati adatokat, egyéb eszközbeállításokat, az MCP-tokent és a lemezen lévő kulcsfájlokat.",
     "restoreInfo": "A visszaállítás felülírja az eszköz összes adatát. A jelenlegi adatok előbb mentésre kerülnek, a szerverek pedig egy dátumozott mappába kerülnek.",
     "export": "Mentés exportálása…",
     "restore": "Visszaállítás mentésből…",
@@ -1681,6 +1710,7 @@
     "summaryInterrupted_other": "{{count}} megszakadt",
     "summaryFailed_one": "{{count}} sikertelen",
     "summaryFailed_other": "{{count}} sikertelen",
-    "remaining": "{{time}} van hátra"
+    "remaining": "{{time}} van hátra",
+    "mcpServerTitle": "MCP-szerver"
   }
 }

@@ -33,7 +33,7 @@ import {
   shouldAutoDiscover,
 } from "../lib/modelDiscoveryTrigger";
 import { CARD_CLASS } from "./aiProviderFormStyles";
-import { listAiProviderKinds, subscribeFormSlots } from "../extensions/registry";
+import { listAiProviderKinds, subscribeRegistry } from "../extensions/registry";
 import type { AiProviderKindContribution } from "../extensions/registry";
 import { publishFeatureLocked } from "../extensions/featureLockedBus";
 import { useEntitlements } from "../extensions/useEntitlements";
@@ -165,7 +165,7 @@ export function AddAiProviderDialog({
     useState<TestAiProviderCredentialsResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const registeredKinds = useSyncExternalStore(subscribeFormSlots, listAiProviderKinds);
+  const registeredKinds = useSyncExternalStore(subscribeRegistry, listAiProviderKinds);
   // Only gated kinds need the entitlements; without any, nothing is loaded.
   const { entitlements } = useEntitlements(registeredKinds.some((k) => k.gate !== undefined));
   // Whether the contributed kind's form reported valid settings (see
@@ -175,6 +175,9 @@ export function AddAiProviderDialog({
   const extensionKind: AiProviderKindContribution | undefined = isExtension
     ? registeredKinds.find((k) => k.id === form.extensionKind)
     : undefined;
+  // A contributed kind needs a registration and valid settings before Save or
+  // the credential test is enabled.
+  const extensionReady = !isExtension || (extensionKind !== undefined && extensionSettingsValid);
   // The key field exists for every built-in kind and for contributed kinds
   // that declare a credential.
   const showApiKey = !isExtension || extensionKind?.needsCredential === true;
@@ -387,7 +390,7 @@ export function AddAiProviderDialog({
             disabled={
               submitting ||
               (form.maxTokensOverride !== null && form.maxTokensOverride <= 0) ||
-              (isExtension && (extensionKind === undefined || !extensionSettingsValid))
+              !extensionReady
             }
           >
             {editing
@@ -640,9 +643,10 @@ export function AddAiProviderDialog({
                 // Grund zu sperren — "Zugangsdaten testen" ist ohne Key
                 // freigegeben.
                 (!editing && showApiKey && form.providerType !== "ollama" && !form.apiKey.trim()) ||
-                (needsBaseUrl(form.providerType) && !form.baseUrl?.trim())
+                (needsBaseUrl(form.providerType) && !form.baseUrl?.trim()) ||
+                // Contributed kind: same gate as Save (Spec 0007 §8.3).
+                !extensionReady
               }
-              
             >
               {credentialTestRunning ? t("aiProvider.testingCredentials") : t("aiProvider.testCredentials")}
             </Button>

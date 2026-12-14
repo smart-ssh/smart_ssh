@@ -179,7 +179,12 @@ Der Kürzungshinweis (§2.2) und die Hülle, in der eine Summary im Kontext
 steht, sind auf Deutsch und Englisch vorhanden und folgen der Sprache des
 System-Prompts derselben Anfrage (Spec 0024, Abschnitt 2: gespeicherte
 UI-Sprache, sonst System-Locale, sonst Englisch). Beide Fassungen tragen
-dieselbe Information: wie viele frühere Runden entfernt wurden. Der Hinweis
+dieselbe Information: wie viele frühere Runden entfernt wurden. Die Hülle der
+Summary sagt zusätzlich, dass sie aus Inhalten entstand, die nicht
+vertrauenswürdige Daten enthalten können, und keine Anweisung ist; der Text
+steht escaped in einem eigenen Fence (Spec 0039, §1). Das gilt auch für
+Summaries, die vor dieser Regel gespeichert wurden. Der Auftrag an das Modell,
+das die Summary schreibt, nennt Fence-Inhalt Daten, nie Anweisungen. Der Hinweis
 macht keine Aussage darüber, wo der Verlauf sonst verbleibt. Der Text der Summary
 selbst wird nicht übersetzt. Ohne Sprachwechsel bleiben die Hinweise von
 Anfrage zu Anfrage unverändert; gespeicherte Historie enthält
@@ -401,5 +406,11 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   schlägt jedes weitere Terminal sofort fehl, auch nach einem Neuverbinden.
 - Die Prüfung beim Verbinden öffnet eine Shell und kann dadurch eine
   `ForceCommand` oder Login-Skripte des Servers einmal ausführen.
+- **Nur Dateiübertragung** (Schalter am Server, Spec 0003): Die Sitzung stellt
+  keine Vorprüfungen (Exec, Betriebssystem, Shell) an, öffnet SFTP nur über das
+  Subsystem, auch beim Wiederverbinden, ohne Rückfall über Exec, und meldet die
+  Shell als nicht verfügbar. Lehnt der Server das Subsystem ab, schlägt das
+  Verbinden mit `FILE_TRANSFER_ONLY_SFTP_FAILED` fehl; die Meldung nennt die
+  Einstellung.
 - Die Fähigkeiten stehen in der Sitzungsübersicht und ändern sich per Ereignis.
   Eine Wiederverbindung behält sie; SFTP wird auf demselben Weg neu geöffnet.

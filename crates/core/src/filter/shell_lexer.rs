@@ -60,6 +60,13 @@ pub(super) struct Lexed {
     /// A `${` that starts neither a function substitution nor a parameter
     /// expansion bash accepts (`${a;rm;}`, `${a|b}`): a "bad substitution".
     pub(super) bad_substitution: bool,
+    /// A parameter expansion other than `${name}`, `${digits}` or a special
+    /// parameter (subscript, offset, indirection, transformation, ...), an
+    /// arithmetic expansion `$[...]`, or an unquoted `$` before `,` or `}`,
+    /// which brace expansion can turn into one of them. bash may evaluate the content of a
+    /// variable in it as an arithmetic expression or a prompt string, which
+    /// can run commands the text does not show.
+    pub(super) evaluating_expansion: bool,
     /// Per char: in the top-level command list, outside any quote,
     /// expansion or substitution. Only there do operators split segments.
     pub(super) top_level: Vec<bool>,
@@ -72,6 +79,10 @@ pub(super) struct Lexed {
     pub(super) substitutions: Vec<Substitution>,
     /// Contents of single-quoted and ANSI-C strings outside substitutions.
     pub(super) single_quoted: Vec<Range<usize>>,
+    /// An unquoted `(` or `)` in the top-level list that opens or closes no
+    /// subshell, group or substitution: inside or as an argument (`ls (a)`,
+    /// `ls *(x)`, `echo a)`). POSIX shells reject it, others give it a meaning.
+    pub(super) argument_parenthesis: bool,
 }
 
 /// A command substitution: `$(...)`, `<(...)`, `>(...)`, `` `...` ``, or
@@ -185,10 +196,12 @@ pub(super) fn lex(cmd: &str, mode: CommentMode) -> Option<Lexed> {
             comment: false,
             escape_in_backticks: false,
             bad_substitution: false,
+            evaluating_expansion: false,
             top_level: Vec::with_capacity(chars.len()),
             top_level_in_parameters: Vec::with_capacity(chars.len()),
             substitutions: Vec::new(),
             single_quoted: Vec::new(),
+            argument_parenthesis: false,
         },
     };
     let mut i = 0usize;
@@ -239,7 +252,15 @@ impl Lexer<'_> {
                 return Some(i + 2);
             }
             '$' if next == Some('{') => return Some(self.dollar_brace(i, false)),
+            // `$[`, and a `$` that brace expansion may join with the next
+            // word (`{$,}{...}`, `{a,$}[...]`) into an expansion.
+            '$' if matches!(next, Some('[' | ',' | '}')) => {
+                self.out.evaluating_expansion = true;
+                self.push(c);
+                self.mark(false, false);
+            }
             '(' => {
+                self.out.argument_parenthesis |= !list.command_start && self.stack.len() == 1;
                 self.push(c);
                 self.update(|list| list.parens += 1);
                 self.mark(true, true);
@@ -258,6 +279,7 @@ impl Lexer<'_> {
             }
             ')' if list.closer == Closer::Paren => self.close(&[c]),
             ')' | '<' | '>' => {
+                self.out.argument_parenthesis |= c == ')' && self.stack.len() == 1;
                 self.push(c);
                 self.mark(true, false);
             }
@@ -367,6 +389,10 @@ impl Lexer<'_> {
                 return Some(i + 2);
             }
             ('$', Some('{')) => return Some(self.dollar_brace(i, true)),
+            ('$', Some('[')) => {
+                self.out.evaluating_expansion = true;
+                self.push(c);
+            }
             ('`', _) => return self.backticks(i),
             _ => self.push(c),
         }
@@ -524,19 +550,21 @@ impl Lexer<'_> {
                 if !self.parameter_start(i + 2) {
                     self.out.bad_substitution = true;
                 }
+                if self
+                    .parameter_end(i + 2)
+                    .is_none_or(|end| self.chars.get(end) != Some(&'}'))
+                {
+                    self.out.evaluating_expansion = true;
+                }
                 self.open(Context::Parameter { quoted }, &['$', '{']);
                 i + 2
             }
         }
     }
 
-    /// Whether the text at `i`, after `${`, starts a parameter expansion:
-    /// an optional `#` (length) or `!` (indirection), a name, a positional
-    /// or a special parameter, then `}`, a subscript or an operator. Close
-    /// to what bash accepts; it does not check what follows the operator.
-    fn parameter_start(&self, i: usize) -> bool {
-        let at = |i: usize| self.chars.get(i).copied();
-        let parameter_end = |i: usize| match at(i)? {
+    /// The index after the name, positional or special parameter at `i`.
+    fn parameter_end(&self, i: usize) -> Option<usize> {
+        match *self.chars.get(i)? {
             c if c.is_ascii_alphabetic() || c == '_' => Some(
                 i + self.chars[i..]
                     .iter()
@@ -551,7 +579,16 @@ impl Lexer<'_> {
             ),
             '@' | '*' | '#' | '?' | '-' | '$' | '!' => Some(i + 1),
             _ => None,
-        };
+        }
+    }
+
+    /// Whether the text at `i`, after `${`, starts a parameter expansion:
+    /// an optional `#` (length) or `!` (indirection), a name, a positional
+    /// or a special parameter, then `}`, a subscript or an operator. Close
+    /// to what bash accepts; it does not check what follows the operator.
+    fn parameter_start(&self, i: usize) -> bool {
+        let at = |i: usize| self.chars.get(i).copied();
+        let parameter_end = |i: usize| self.parameter_end(i);
         let operator = |i: usize, indirect: bool| {
             at(i).is_some_and(|c| {
                 matches!(
@@ -860,7 +897,31 @@ pub(super) fn opaque_syntax_reason(cmd: &str) -> Option<&'static str> {
              konnte nicht sicher analysiert werden",
         );
     }
+    if lexed.evaluating_expansion {
+        return Some(EVALUATING_EXPANSION);
+    }
     None
+}
+
+/// Why a command with [`Lexed::evaluating_expansion`] needs a confirmation.
+pub(super) const EVALUATING_EXPANSION: &str =
+    "Kommando enthält eine Parameter-Expansion außer ${name} (Index, Offset, Verweis, \
+     Standardwert, Umwandlung, ...) oder eine arithmetische Expansion ($[...]), deren \
+     Ergebnis vom Inhalt von Variablen abhängt und nicht sicher prüfbar ist";
+
+/// Reason of [`argument_parenthesis_reason`].
+pub(super) const ARGUMENT_PARENTHESIS: &str =
+    "Argument enthält eine Klammer ohne Anführungszeichen, die nicht jede Shell gleich \
+     liest, und konnte nicht sicher analysiert werden";
+
+/// Reason for one segment with an unquoted parenthesis in an argument (see
+/// [`Lexed::argument_parenthesis`]): the filter reads the text as a POSIX
+/// shell does, where such a word is a syntax error, while other shells give
+/// it a meaning. `None` if there is none or the text does not lex.
+pub(super) fn argument_parenthesis_reason(segment: &str) -> Option<&'static str> {
+    lex(segment, CommentMode::Strip)?
+        .argument_parenthesis
+        .then_some(ARGUMENT_PARENTHESIS)
 }
 
 /// Lexes `cmd` and splits the canonical text into its top-level segments.
@@ -906,9 +967,10 @@ fn add_new(extra: Vec<String>, segments: &mut Vec<String>) {
 }
 
 /// Zerlegt den kanonischen Text an den Top-Level-Operatoren `&&`, `||`,
-/// `;`, `|`, `&` sowie Zeilenumbrüchen (`\n`, `\r`, `\r\n`), ohne in Quotes,
+/// `;`, `|`, `&` sowie Zeilenumbrüchen (`\n`), ohne in Quotes,
 /// Expansionen oder Substitutionen hineinzuspalten (`top_level`, eine der
-/// beiden Sichten von `lexed`).
+/// beiden Sichten von `lexed`). A carriage return separates nothing, as in
+/// the shell: it is part of the word it is in (`a\r\nb` is `a\r` and `b`).
 pub(super) fn scan_top_level_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<String> {
     let chars: Vec<char> = lexed.canonical.chars().collect();
     let mut segments = Vec::new();
@@ -922,11 +984,8 @@ pub(super) fn scan_top_level_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<
             continue;
         }
         match c {
-            '\n' | '\r' => {
+            '\n' => {
                 push_segment(&chars, current_start, i, &mut segments);
-                if c == '\r' && chars.get(i + 1) == Some(&'\n') {
-                    i += 1;
-                }
                 i += 1;
                 current_start = i;
                 continue;
@@ -950,6 +1009,11 @@ pub(super) fn scan_top_level_segments(lexed: &Lexed, top_level: &[bool]) -> Vec<
                 && chars[i - 1] == '>'
                 && non_writing_redirection_len(&chars, i - 1).is_some() =>
             {
+                i += 1;
+                continue;
+            }
+            // `<&3`: the `&` belongs to the descriptor operator.
+            '&' if i > 0 && chars[i - 1] == '<' => {
                 i += 1;
                 continue;
             }
@@ -987,7 +1051,7 @@ fn push_segment(chars: &[char], start: usize, end: usize, segments: &mut Vec<Str
     let trimmed: String = chars[start..end]
         .iter()
         .collect::<String>()
-        .trim()
+        .trim_matches(super::prefix_words::is_blank)
         .to_string();
     if !trimmed.is_empty() {
         segments.push(trimmed);

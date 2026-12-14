@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted · Issue: #1749 · Follow-up of #1717 (PR #1734) · Spec 0115
+Accepted · Issues: #1749, #1805 · Follow-up of #1717 (PR #1734) · Spec 0115
 
 ## Context
 
-A data directory override (and the pointer file that names it) holds everything of an instance: database, host keys, settings, key wrapping file. It only takes effect when other local accounts cannot place or change it. The trust check in `crates/persistence-sqlite/src/data_dir_trust.rs` refuses an override that others can modify, and never falls back to another directory. Four choices the spec leaves open were made on purpose and are recorded here.
+A data directory override (and the pointer file that names it) holds everything of an instance: database, host keys, settings, key wrapping file. It only takes effect when other local accounts cannot place or change it. The trust check in `crates/persistence-sqlite/src/data_dir_trust.rs` refuses an override that others can modify, and never falls back to another directory. Five choices the spec leaves open were made on purpose and are recorded here.
 
 ## Decision
 
@@ -42,7 +42,15 @@ The reasons carried by `DataDirError` are plain English text, not translation ke
 - Consequence: a refusal shows an English reason inside a localised dialog. Refusals are not logged, because the data directory is resolved before logging is initialised.
 - Rejected: stable codes with English and German texts in `data_dir_error_messages`, so the reason could be localised in the UI layer. It would need a code set kept in sync with the check; it can be done later without changing the decisions above.
 
+### 5. Linux ACL check: what it covers (issue #1805)
+
+The Linux check reads only `system.posix_acl_access` and refuses any named user or group entry with effective write permission, including one that names the current user or root.
+
+- Not evaluated: default ACLs (they only shape files created later), non-POSIX (NFSv4) ACLs, and sticky ancestors (accepted by mode regardless of who may write, so their ACL is skipped too). macOS extended ACLs are not evaluated either.
+- Fail closed: `ENODATA` and `ENOTSUP` mean "no ACL"; any other read error (`EIO`, `EACCES`, …) and an unparsable value refuse, naming the object.
+- Rejected: exempting entries that name the current user or root. It needs a name lookup that can fail, and the entry is easily replaced by a plain mode bit if it is wanted.
+
 ## Consequences
 
-- Each of the four decisions is justified by "no weaker than what the same principal can do anyway" or errs on the strict side. This does not make the whole check strict: Spec 0115 §4.1 documents known limits (a group-writable directory is accepted on Unix; on Windows only the broad groups listed in Spec 0115 §4.1 are checked).
-- Changing any of these four points loosens or changes the trust boundary and needs a new ADR that supersedes this one.
+- Decisions 1–4 are justified by "no weaker than what the same principal can do anyway" or err on the strict side; decision 5 records what the Linux ACL check covers and what it leaves out. This does not make the whole check strict: Spec 0115 §4.1 documents known limits (a group-writable directory is accepted on Unix; on Windows only the broad groups listed in Spec 0115 §4.1 are checked).
+- Changing any of these five points loosens or changes the trust boundary and needs a new ADR that supersedes this one.

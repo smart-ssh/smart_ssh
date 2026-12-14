@@ -131,6 +131,7 @@ fn session_with_ai_transport_and_server_id(
             risk_second_opinion_budget: None,
             // Spec 0092, A1.2: standardmäßig „an", wie in der App.
             red_risk_always_confirm: true,
+            posix_shell: std::sync::atomic::AtomicBool::new(true),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),
@@ -448,4 +449,30 @@ pub mod key_leak_needles {
             }
         }
     }
+}
+
+/// Issue #1719: a [`crate::host_key_store::DatabaseHostKeyStore`] on its own
+/// throw-away database in `dir`. Must run inside a multi-thread runtime when
+/// the store is used synchronously from async code (`trust` blocks on the
+/// database through the runtime bridge).
+pub async fn database_host_keys(
+    dir: &std::path::Path,
+) -> crate::host_key_store::DatabaseHostKeyStore {
+    let store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.join("host-keys.db"))
+            .await
+            .expect("test database");
+    let security = store.security_store(tokio::runtime::Handle::current());
+    crate::host_key_store::DatabaseHostKeyStore::load(security)
+        .await
+        .expect("load host keys")
+}
+
+/// Issue #1719: a [`persistence_sqlite::SqliteSecurityStore`] on its own
+/// throw-away database in `dir`.
+pub async fn security_store(dir: &std::path::Path) -> persistence_sqlite::SqliteSecurityStore {
+    persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.join("security.db"))
+        .await
+        .expect("test database")
+        .security_store(tokio::runtime::Handle::current())
 }

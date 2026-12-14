@@ -77,6 +77,8 @@ enum MockOutcome {
     Success,
     UnknownHostKey,
     MismatchHostKey,
+    /// Changed key of another type than the stored one (Ed25519 offered).
+    MismatchOtherType,
     AuthenticationFailed,
     NetworkError,
     Timeout,
@@ -104,6 +106,15 @@ impl Connector for MockConnector {
                 raw_key: [&[0, 0, 0, 11][..], b"ssh-ed25519", b"data"].concat(),
                 decision: HostKeyDecision::Unknown {
                     fingerprint: "SHA256:unknown".to_string(),
+                },
+            }),
+            MockOutcome::MismatchOtherType => Ok(ConnectOutcome::PendingHostKeyConfirmation {
+                host: "example.invalid".to_string(),
+                port: 22,
+                raw_key: [&[0, 0, 0, 11][..], b"ssh-ed25519", b"data"].concat(),
+                decision: HostKeyDecision::Mismatch {
+                    expected_fingerprint: "SHA256:expected".to_string(),
+                    actual_fingerprint: "SHA256:actual".to_string(),
                 },
             }),
             MockOutcome::MismatchHostKey => Ok(ConnectOutcome::PendingHostKeyConfirmation {
@@ -144,6 +155,7 @@ fn password_input() -> ServerInput {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
     }
 }
@@ -214,6 +226,7 @@ fn stored_server(
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -699,8 +712,48 @@ async fn test_host_key_mismatch() {
 
     // The mock key blob has no parseable algorithm name: `None`, not a guess.
     match result {
-        TestConnectionResult::HostKeyMismatch { key_type, .. } => {
+        TestConnectionResult::HostKeyMismatch {
+            key_type,
+            known_keys,
+            ..
+        } => {
             assert_eq!(key_type, None);
+            assert!(known_keys.is_empty());
+        }
+        other => panic!("expected HostKeyMismatch, got {other:?}"),
+    }
+}
+
+/// A changed-key result for a host whose stored keys all have another
+/// algorithm lists those keys, so the prompt can name them.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_host_key_mismatch_lists_stored_keys_of_other_types() {
+    let profile_store = InMemoryProfileStore::new();
+    let credential_store = InMemoryCredentialStore::new();
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::test_support::database_host_keys(dir.path()).await;
+    let rsa_key = [&[0, 0, 0, 7][..], b"ssh-rsa", b"data"].concat();
+    store.trust("example.invalid", 22, &rsa_key).unwrap();
+    let expected = store.stored_keys("example.invalid", 22);
+
+    let result = test_connection_result(
+        &profile_store,
+        &credential_store,
+        &MockKeyFileReader::new(),
+        Arc::new(store),
+        &MockConnector(MockOutcome::MismatchOtherType),
+        password_input(),
+        None,
+        Duration::from_millis(200),
+    )
+    .await
+    .unwrap();
+
+    match result {
+        TestConnectionResult::HostKeyMismatch { known_keys, .. } => {
+            assert_eq!(known_keys.len(), 1);
+            assert_eq!(known_keys[0].algorithm, "ssh-rsa");
+            assert_eq!(known_keys[0].fingerprint, expected[0].fingerprint);
         }
         other => panic!("expected HostKeyMismatch, got {other:?}"),
     }
@@ -938,6 +991,7 @@ async fn test_empty_secret_with_existing_server_falls_back_to_stored_credential(
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -1005,6 +1059,7 @@ async fn test_spec_0098_t2_failed_read_of_a_stored_secret_reports_the_access_cod
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -1119,6 +1174,7 @@ async fn test_t8_jump_host_credentials_resolved_from_real_store() {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -1144,6 +1200,7 @@ async fn test_t8_jump_host_credentials_resolved_from_real_store() {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
     };
 

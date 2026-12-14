@@ -30,7 +30,10 @@ pub(super) async fn handle_activity(
     activity: ProviderActivity,
 ) {
     let Some(activity) = activity.sanitized(session.redactor.as_ref()) else {
-        tracing::warn!("provider activity dropped: empty, over-long or redacted id");
+        tracing::warn!(
+            "provider activity dropped: id is empty, over-long, contains a control \
+         character or is changed by the redactor"
+        );
         return;
     };
     emit_chat_provider_activity(emitter, session_id, ProviderActivityDto::from(&activity));
@@ -100,14 +103,14 @@ pub(super) fn handle_confirmation(
         tracing::warn!("provider confirmation ignored: request id is already open");
         return;
     }
-    if !request.is_well_formed() {
+    if !request.is_well_formed(session.redactor.as_ref()) {
         tracing::warn!("provider confirmation refused: malformed request");
         session.refuse_provider_confirmation(&request);
         return;
     }
     let request = request.sanitized(session.redactor.as_ref());
-    if session.register_provider_confirmation(&request) {
-        emit_chat_provider_confirmation(emitter, session_id, &request);
+    if let Some(key) = session.register_provider_confirmation(&request) {
+        emit_chat_provider_confirmation(emitter, session_id, &key, &request);
     }
 }
 
@@ -122,13 +125,8 @@ pub(super) struct OpenConfirmationsGuard<'a> {
 
 impl Drop for OpenConfirmationsGuard<'_> {
     fn drop(&mut self) {
-        for request_id in self.session.cancel_provider_confirmations() {
-            emit_chat_provider_confirmation_settled(
-                self.emitter,
-                self.session_id,
-                &request_id,
-                None,
-            );
+        for key in self.session.cancel_provider_confirmations() {
+            emit_chat_provider_confirmation_settled(self.emitter, self.session_id, &key, None);
         }
     }
 }

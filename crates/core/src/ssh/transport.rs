@@ -117,7 +117,49 @@ pub trait SshTransport: Send + Sync {
         let _ = (command, stdin);
         Ok(None)
     }
+    /// Spec 0018, Abschnitt 5: like [`start_exec`](Self::start_exec) for a
+    /// command of the form `sudo -S -p '<marker>' -v && printf '%s\n'
+    /// '<done>' && sudo -n …`. While the command runs, the transport writes
+    /// `password` plus `\n` exactly once, and only when `marker` appears on
+    /// stderr before anything came on stdout (the done marker is the first
+    /// stdout); stdin is closed right after it. If stdout comes first, the
+    /// command ends, or the marker does not appear in time, stdin is closed
+    /// with nothing written. `Ok(None)` (default): not supported; the caller
+    /// then runs the command with stdin closed at once and never hands the
+    /// password over.
+    async fn start_exec_with_sudo_password(
+        &mut self,
+        command: &str,
+        marker: &str,
+        password: &secrecy::SecretString,
+    ) -> Result<Option<Box<dyn RunningExec>>, SshError> {
+        let _ = (command, marker, password);
+        Ok(None)
+    }
     async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError>;
+    /// The shell this transport runs commands with, if the transport fixes
+    /// it (the local pseudo-server). `None` (default): the account's shell
+    /// on the server, which the session determines with
+    /// [`SHELL_PROBE`](super::SHELL_PROBE).
+    fn command_shell(&self) -> Option<super::CommandShell> {
+        None
+    }
+    /// The shell this transport runs commands with: [`command_shell`]
+    /// (Self::command_shell), else the result of the fixed
+    /// [`SHELL_PROBE`](super::SHELL_PROBE), which does not pass the filter. A
+    /// failed probe counts as a shell the filter does not follow.
+    async fn probe_command_shell(&mut self) -> super::CommandShell {
+        if let Some(shell) = self.command_shell() {
+            return shell;
+        }
+        match self.execute(super::SHELL_PROBE).await {
+            Ok(output) => super::CommandShell::from_probe(&output),
+            Err(err) => {
+                tracing::debug!(error = %err, "shell probe failed");
+                super::CommandShell::Other
+            }
+        }
+    }
     /// Öffnet eine SFTP-Session als weiteren Subsystem-Channel derselben
     /// Verbindung (Spec 0020, Abschnitt 3) — kein zweiter Verbindungsaufbau,
     /// keine erneute Auth/Host-Key-Prüfung. Default-Implementierung liefert
@@ -342,6 +384,13 @@ pub trait SftpSession: Send {
     async fn read_link(&mut self, _path: &str) -> Result<String, SshError> {
         Err(SshError::ChannelError("read_link is not supported".into()))
     }
+    /// Canonical absolute form of `path` with every symbolic link resolved.
+    /// An implementation answers only where the server is known to resolve
+    /// links (plain SFTP `REALPATH` need not); the default reports
+    /// "unsupported", and callers then check the path with `lstat` instead.
+    async fn real_path(&mut self, _path: &str) -> Result<String, SshError> {
+        Err(SshError::ChannelError("real_path is not supported".into()))
+    }
     async fn remove(&mut self, path: &str) -> Result<(), SshError>;
     async fn rename(&mut self, from: &str, to: &str) -> Result<(), SshError>;
     /// Issue #625: benennt `from` atomar nach `to` um und **ersetzt** dabei
@@ -355,6 +404,16 @@ pub trait SftpSession: Send {
     /// SFTP `OPEN` mit CREATE|EXCL, ein vorhandener Name (Datei, Ordner,
     /// Symlink) scheitert atomar mit [`SshError::SftpAlreadyExists`].
     async fn create_file_exclusive(&mut self, path: &str) -> Result<(), SshError>;
+    /// Like [`create_file_exclusive`](Self::create_file_exclusive), but keeps
+    /// the handle of the new file open and returns it as a writer. Writes go
+    /// through that handle, never through a second open by name, so nothing
+    /// that replaces the name afterwards (a symlink) can redirect them
+    /// (issue #1785). A failing create (existing name of any kind) returns
+    /// the same errors as `create_file_exclusive` and creates nothing.
+    async fn create_file_exclusive_writer(
+        &mut self,
+        path: &str,
+    ) -> Result<Box<dyn ExclusiveFileWriter>, SshError>;
     /// Löscht ein **leeres** Verzeichnis (SFTP `RMDIR`) — Gegenstück zu
     /// `remove()`, das nur auf Dateien wirkt (Spec 0054, Teil 3: rekursives
     /// Ordner-Löschen im Aufrufer baut darauf auf, indem zuerst alle
@@ -372,6 +431,17 @@ pub trait SftpSession: Send {
     /// caller resolves names and fills in the side it does not change. The
     /// server decides whether the change is allowed.
     async fn set_owner(&mut self, path: &str, uid: u32, gid: u32) -> Result<(), SshError>;
+}
+
+/// Handle of a file created by
+/// [`SftpSession::create_file_exclusive_writer`] (issue #1785).
+#[async_trait]
+pub trait ExclusiveFileWriter: Send {
+    /// Writes `data` at `offset` through the open handle.
+    async fn write(&mut self, offset: u64, data: &[u8]) -> Result<(), SshError>;
+    /// Flushes and closes the handle. Dropping the writer without `finish`
+    /// leaves the file as written so far.
+    async fn finish(self: Box<Self>) -> Result<(), SshError>;
 }
 
 /// Offene PTY-Shell für den interaktiven Modus (Terminal-Tab, xterm.js im

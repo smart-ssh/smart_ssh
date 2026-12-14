@@ -9,7 +9,7 @@ use ssh_manager_core::filter::{Decision, EvalContext, RuleId, RuleOrigin};
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
 
 use crate::dto::{ActionOrigin, ActionUserDecision};
-use crate::events::{emit_chat_action_proposed, EventEmitter};
+use crate::events::{emit_chat_action_proposed, ChatActionProposedPayload, EventEmitter};
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
@@ -328,22 +328,22 @@ impl DecisionEnv<'_> {
         let risk_assessment = risk_assessment_for_action(&blocked);
         emit_chat_action_proposed(
             self.emitter,
-            self.session_id,
-            Uuid::new_v4(),
-            blocked,
-            Decision::Deny {
-                reason: reason.clone(),
-                code,
+            ChatActionProposedPayload {
+                session_id: self.session_id,
+                action_id: Uuid::new_v4(),
+                action: blocked,
+                decision: Decision::Deny {
+                    reason: reason.clone(),
+                    code,
+                },
+                previous_note_content: None,
+                uses_stored_sudo_password: false,
+                previous_file: None,
+                target_name: None,
+                risk_assessment,
+                origin: self.origin.clone(),
+                auto_exec_rules: Vec::new(),
             },
-            None,
-            false,
-            None,
-            None,
-            false,
-            None,
-            risk_assessment,
-            self.origin.clone(),
-            Vec::new(),
         );
         push_history_scoped(
             self.session,

@@ -117,8 +117,9 @@ fn id_usable(id: &str, redactor: &dyn OutputRedactor) -> bool {
 
 impl ProviderActivity {
     /// Redacts and length-limits the text fields (untrusted, Spec 0039).
-    /// `None` when the id is empty, over-long or changed by the redactor:
-    /// the id stays verbatim or the activity is dropped.
+    /// `None` when the id is empty, over-long, contains a control character
+    /// or is changed by the redactor: the id stays verbatim or the activity
+    /// is dropped.
     pub fn sanitized(self, redactor: &dyn OutputRedactor) -> Option<Self> {
         if !id_usable(&self.id, redactor) {
             return None;
@@ -138,12 +139,13 @@ impl ProviderActivity {
 impl ProviderConfirmation {
     /// `true` when the request can be shown and answered verbatim: ids are
     /// never truncated (the provider matches the answer by them) and options
-    /// are never cut, so an over-long or empty id, a duplicate option id, an
-    /// empty option list or more than [`PROVIDER_MAX_OPTIONS`] options makes
-    /// the request unusable. Check this on the raw request, before
-    /// [`Self::sanitized`].
-    pub fn is_well_formed(&self) -> bool {
-        let id_ok = |id: &str| !id.is_empty() && id.chars().count() <= PROVIDER_ID_MAX_CHARS;
+    /// are never cut, so a request or option id that is empty, over-long,
+    /// holds a control character or is changed by the redactor (same rule as
+    /// an activity id), a duplicate option id, an empty option list or more
+    /// than [`PROVIDER_MAX_OPTIONS`] options makes the request unusable.
+    /// Check this on the raw request, before [`Self::sanitized`].
+    pub fn is_well_formed(&self, redactor: &dyn OutputRedactor) -> bool {
+        let id_ok = |id: &str| id_usable(id, redactor);
         id_ok(&self.request_id)
             && !self.options.is_empty()
             && self.options.len() <= PROVIDER_MAX_OPTIONS

@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Could not be checked (database not readable), will be removed if possible: {{label}}",
     "identityFilePassphraseMayBeDeleted": "If a passphrase is stored for this key file, it will be removed as well. The key file itself stays untouched on disk — it is never in the database.",
     "serverWillLoseJumpHost": "Loses the jump-host reference to this server: {{name}}",
-    "deleteAlwaysRemovesHistory": "This also permanently deletes this server's chat history, notes, and tags.",
+    "deleteAlwaysRemovesHistory": "This also permanently deletes this server's chat history, notes, tags, and filter rules.",
     "confirmDeleteServer": "Delete permanently",
     "testResult": {
       "success": "Connection successful",
@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Only needed if automatic detection fails for the file browser with elevated rights, e.g. /usr/lib/openssh/sftp-server. Leave empty = automatic.",
     "elevationAllowedLabel": "Allow elevated rights in the file browser",
     "elevationAllowedHint": "When off, the file browser does not offer elevated rights for this server.",
+    "fileTransferOnlyLabel": "File transfer only (no terminal)",
+    "fileTransferOnlyHint": "Skips the terminal and command checks. For servers that only allow SFTP.",
     "startDirectoryLabel": "Start directory (terminal and file browser)",
     "startDirectoryPlaceholder": "Home directory",
     "startDirectoryHint": "Absolute path (/…) or a path starting with ~/. The terminal changes there with a visible cd, the file browser opens there. AI commands always run in the home directory. Leave empty = home directory.",
@@ -434,6 +436,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Command — editable",
+    "hiddenCharsHint": "Contains hidden characters shown as escapes; editing sends them as typed text.",
     "execute": "Execute",
     "deny": "Deny",
     "scopeThisServer": "This Server",
@@ -617,6 +620,9 @@
     "SSH_SHELL_UNAVAILABLE": "The server does not offer an interactive shell for this login.",
     "SSH_EXEC_UNAVAILABLE": "The server does not allow running commands for this login.",
     "SERVER_NO_USABLE_CHANNEL": "The server offers no shell, no command execution and no file transfer for this login.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP is not available on this server, which is set to “File transfer only”. Turn that setting off in the server settings to use the terminal.",
+    "ACTION_EXEC_MISSING": "This server does not allow running commands. The AI's command was not run.",
+    "ACTION_SFTP_MISSING": "This server offers no file access (SFTP). The AI's file action was not run.",
     "SSH_TIMEOUT": "The server isn't responding. Check address, port and firewall, then connect again.",
     "SSH_JUMP_HOST_CYCLE": "Cyclic jump host chain detected",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Failed to resolve credentials",
@@ -680,6 +686,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "The AI second opinion is switched on but could not be set up for this session (provider removed or credential not found). Commands are not checked by it – fix the setting and reconnect.",
     "REDACTION_INCOMPLETE": "Some secret values for this server could not be loaded; they may not be masked in what is sent to the AI.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "The current server tags could not be read – requires confirmation",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "The server's shell is not a POSIX shell (sh, bash, dash, ksh, ash, mksh, posh) or could not be determined and may read the command differently than the filter – requires confirmation",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risk assessed as red, or could not be assessed reliably (e.g. too long) – always requires confirmation",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Note updates always require confirmation",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "File writes always require confirmation",
@@ -722,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "This saved chat no longer exists. Select Retry to connect normally without resuming it.",
     "SESSION_NOT_FOUND": "This session is no longer open. Open it again from the server list.",
     "SSH_SFTP_ALREADY_EXISTS": "A file or folder with this name already exists",
+    "SSH_SFTP_TREE_CHANGED": "The folder changed while the action ran (a folder inside was replaced); it stopped there. Check the folder, then run the action again",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "The file is larger than its reported size (for example a special file under /proc), so the backup was aborted and the file was not changed",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Key file not found on this device",
     "SSH_NO_COMMON_ALGORITHM": "No SSH algorithm in common with the server. Its SSH software is too old or too restrictive. Update it or enable modern algorithms."
@@ -744,7 +752,12 @@
     "copyConfigFailed": "Could not copy the configuration.",
     "tokenReveal": "Show token",
     "tokenHide": "Hide token",
-    "copyConfigNote": "Copies the complete configuration with the real token, even while it is hidden."
+    "copyConfigNote": "Copies the complete configuration with the real token, even while it is hidden.",
+    "startFailedPortInUse": "The MCP server could not start: its port is used by another program. That program may try to capture the token your MCP clients send. Close it, then switch the server off and on again.",
+    "startFailed": "The MCP server could not start.",
+    "tokenRenewedAfterFailure": "The token was renewed and is renewed again when the server starts, so a captured copy is useless. Enter the token in your MCP clients only once the server runs.",
+    "tokenNotRenewedAfterFailure": "The token could not be renewed, so the server stays off. Switch it off and on again to try again.",
+    "tokenShownWhileRunning": "The token and the client configuration appear once the server runs."
   },
   "firstRunNotice": {
     "title": "Before you start",
@@ -854,6 +867,9 @@
     "editIdentityElevatedOff": "Opened as {{from}}, elevated mode is now off.",
     "editIdentityElevatedOn": "Opened without elevated mode, it now runs as {{user}}.",
     "editOpenedAs": "(opened as {{user}})",
+    "unsafeStartTitle": "Start the elevated mode anyway?",
+    "unsafeStartBody": "The sftp-server path is not owned by root, is writable by group or others, or could not be checked. Anyone who can replace it, or a folder or link on its path, becomes root on this server when the elevated mode starts.",
+    "unsafeStartConfirm": "Start anyway",
     "failureTitle": "Elevated rights not possible",
     "sudoersIntro": "Elevated mode needs a sudo rule without password for sftp-server on the server. This line matches this server and login:",
     "sudoersHowTo": "Add it on the server, e.g. with “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1019,6 +1035,7 @@
       "quit": "Quit",
       "startOver": "Start over",
       "generateNewKey": "Generate a new key",
+      "convertAndContinue": "Convert and continue",
       "continueWithoutMigration": "Continue without carrying them over",
       "setUpMasterPassword": "Set up a master password",
       "confirm": "Yes, continue",
@@ -1154,6 +1171,7 @@
     "transferDelete": "Deleting {{name}}",
     "transferChmod": "Changing permissions of {{name}}",
     "entriesProgress": "{{done}} of {{total}} entries",
+    "onServerRunning": "Running on the server…",
     "entriesChanged": "Entries changed: {{count}}",
     "transferRemaining": "{{time}} left",
     "loading": "Loading…",
@@ -1389,6 +1407,9 @@
     "injectionSuspected": "Warning: this output looks like an attempt to inject instructions.",
     "injectionSuspectedReason": "Reason given by the checking AI: {{reason}}",
     "injectionConfirmReason": "Reason: {{reason}}",
+    "openLinkTitle": "Open link in browser?",
+    "openLinkMessage": "This link opens in your web browser:\n\n{{url}}",
+    "openLinkOpen": "Open",
     "providerText": {
       "showMore": "Show more",
       "showLess": "Show less"
@@ -1450,6 +1471,14 @@
     "splitHandle": "Panel divider",
     "terminalTab": "Terminal",
     "filesTab": "Files",
+    "noShell": {
+      "title": "No shell available",
+      "text": "This server only allows file transfer. Manage files in the file browser."
+    },
+    "noSftp": {
+      "title": "File transfer not available",
+      "text": "This server offers no SFTP access. Use the terminal to work with files."
+    },
     "aiTab": "AI",
     "paneTabs": "Session panes",
     "moreActions": "More actions",
@@ -1548,8 +1577,8 @@
   "backup": {
     "title": "Encrypted backup",
     "intro": "Saves all your Smart SSH data in one encrypted file and restores it later, for example on a new computer.",
-    "included": "Included: servers, folders, tags, filter rules, server notes, AI providers, saved credentials (encrypted) and trusted host keys.",
-    "excluded": "Not included: chat history, usage records, device settings and key files on disk.",
+    "included": "Included: servers, folders, tags, filter rules, server notes, AI providers, saved credentials (encrypted), trusted host keys and security settings.",
+    "excluded": "Not included: chat history, usage records, other device settings, the MCP token and key files on disk.",
     "restoreInfo": "Restoring replaces all data on this device. Your current data is saved first, and your current servers move to a dated folder.",
     "export": "Export backup…",
     "restore": "Restore from backup…",
@@ -1681,6 +1710,7 @@
     "summaryInterrupted_other": "{{count}} interrupted",
     "summaryFailed_one": "{{count}} failed",
     "summaryFailed_other": "{{count}} failed",
-    "remaining": "{{time}} left"
+    "remaining": "{{time}} left",
+    "mcpServerTitle": "MCP server"
   }
 }

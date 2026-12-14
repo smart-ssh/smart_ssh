@@ -13,11 +13,13 @@ use ssh_manager_core::profiles::{AiAction, ProfileStore};
 use ssh_manager_core::ssh::elevated::shell_single_quote;
 use ssh_manager_core::ssh::{CommandOutput, SshError};
 
-use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter};
+use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter, PreviousFile};
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::action_exec::{check_for_injected_instructions, emit_action_error};
+use super::action_exec::{
+    check_for_injected_instructions, emit_action_error, emit_action_error_with_server_text,
+};
 use super::chat_turn::{emit_activity_for_action, push_history_scoped};
 
 // --- Spec 0020: SFTP-Dateizugriff (ReadRemoteFile/WriteRemoteFile) --------
@@ -30,7 +32,7 @@ pub(crate) const MAX_READ_FILE_BYTES: u64 = 256 * 1024;
 
 /// Issue #1550, Spec 0020 section 4.2 point 3: upper bound for reading the
 /// current target file for the diff preview. A larger file gets no content
-/// preview (flagged `previous_file_too_large`, issue #1559).
+/// preview (`PreviousFile::TooLarge`, issue #1559).
 pub(crate) const MAX_PREVIEW_FILE_BYTES: u64 = 1024 * 1024;
 
 /// Lowercase hex SHA-256 of `bytes` — the content fingerprint the activity
@@ -50,10 +52,14 @@ const OLD_CONTENT_CHUNK_BYTES: usize = 256 * 1024;
 
 /// What a successful write leaves for the activity record. `sha256_before`
 /// is `None` when the old content was not read (new file, or only readable
-/// with elevated rights).
+/// with elevated rights). `bytes_before` is the old size of the record: on the
+/// SFTP path the size the backup copy hashed (the same bytes as
+/// `sha256_before`), on the sudo path the size from the stat taken right before the write;
+/// `None` for a new file.
 struct WriteDone {
     backup_path: Option<String>,
     sha256_before: Option<String>,
+    bytes_before: Option<u64>,
 }
 
 /// Spec 0020, Abschnitt 3: öffnet die SFTP-Session, falls noch keine offen
@@ -65,78 +71,48 @@ struct WriteDone {
 /// braucht dieselbe Öffnen-Logik, läuft aber außerhalb der KI-Kernschleife
 /// dieser Datei.
 pub async fn ensure_sftp_open(session: &Session) -> Result<(), SshError> {
-    // Lock hierarchy (docs/architecture.md, "Lock hierarchy of a session"):
-    // SFTP channel first, transport second — only `SessionLocks` offers it.
-    let mut locks = session.locks();
-    let (mut guard, transport) = locks.sftp_then_transport_if_closed().await;
-    if let Some(mut transport) = transport {
-        // Issue #1666: the subsystem only. The exec fallback is opened by the
-        // connect and the reconnect, never from here (this runs for AI file
-        // actions, which must not start a process on the server).
-        let sftp = match crate::sftp_open::open_sftp(
-            &mut *transport,
-            crate::sftp_open::Fallback::SubsystemOnly,
-        )
+    // Issue #1666: the subsystem only. The exec fallback is opened by the
+    // connect and the reconnect, never from here (this runs for AI file
+    // actions, which must not start a process on the server).
+    session
+        .open_normal_sftp(crate::sftp_open::Fallback::SubsystemOnly)
         .await
-        {
-            Ok((sftp, _)) => sftp,
-            Err(err) => {
-                session.update_capabilities(|c| {
-                    c.sftp = false;
-                    c.sftp_via_exec = false;
-                });
-                return Err(err);
-            }
-        };
-        // Spec 0085, A3.2: befüllt über `NormalSftpGuard::install`, aus dem
-        // Transport dieser Sitzung selbst.
-        guard.install(sftp);
-        session.update_capabilities(|c| {
-            c.sftp = true;
-            c.sftp_via_exec = false;
-        });
-    }
-    Ok(())
 }
 
 /// Spec 0020, Abschnitt 4.2, Punkt 3: liest die aktuelle Zieldatei einer
 /// `WriteRemoteFile`-Aktion (falls vorhanden) für die Diff-Vorschau im
-/// Bestätigungsdialog. `(None, None)` für alle anderen Aktionstypen sowie
-/// wenn die Datei nicht existiert oder SFTP aus einem anderen Grund gerade
-/// nicht verfügbar ist (kein harter Fehler an dieser Stelle — die Vorschau
-/// ist eine Zusatzinformation, kein Blocker für den Vorschlag selbst).
-/// `(Some(text), None)` bei einer als UTF-8 dekodierbaren bestehenden
-/// Datei; `(None, Some(size))` bei einer bestehenden Binärdatei (Abschnitt
-/// 4.2, Punkt 3, letzter Satz). The third element (issue #1559) is `true`
-/// only when the existing file is larger than `MAX_PREVIEW_FILE_BYTES`: then
-/// content and size are both `None` (the size is not known, only that it is
-/// over the cap).
-pub(crate) async fn previous_file_content_for_action(
+/// Bestätigungsdialog. `None` für alle anderen Aktionstypen sowie wenn die
+/// Datei nicht existiert oder SFTP aus einem anderen Grund gerade nicht
+/// verfügbar ist (kein harter Fehler an dieser Stelle — die Vorschau ist eine
+/// Zusatzinformation, kein Blocker für den Vorschlag selbst).
+/// `Text` bei einer als UTF-8 dekodierbaren bestehenden Datei, `Binary` bei
+/// einer bestehenden Binärdatei (Abschnitt 4.2, Punkt 3, letzter Satz) und
+/// `TooLarge` (issue #1559), wenn sie größer als `MAX_PREVIEW_FILE_BYTES` ist
+/// (die Größe ist dann nicht bekannt, nur dass sie über der Grenze liegt).
+pub(crate) async fn previous_file_for_action(
     action: &AiAction,
     session: &Session,
-) -> (Option<String>, Option<u64>, bool) {
+) -> Option<PreviousFile> {
     let AiAction::WriteRemoteFile { path, .. } = action else {
-        return (None, None, false);
+        return None;
     };
-    if ensure_sftp_open(session).await.is_err() {
-        return (None, None, false);
-    }
+    ensure_sftp_open(session).await.ok()?;
     let mut guard = session.lock_sftp().await;
-    let Some(sftp) = guard.sftp() else {
-        return (None, None, false);
-    };
+    let sftp = guard.sftp()?;
     // Issue #1550: bounded read (cap + 1 detects "larger than the cap"); the
     // target may be a huge file or a special file such as /dev/zero.
     match sftp
         .read_file_capped(path, MAX_PREVIEW_FILE_BYTES + 1, &mut |_| {})
         .await
     {
-        Ok(bytes) if bytes.len() as u64 > MAX_PREVIEW_FILE_BYTES => (None, None, true),
-        Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(text) => (Some(text), None, false),
-            Err(err) => (None, Some(err.into_bytes().len() as u64), false),
-        },
-        Err(_) => (None, None, false),
+        Ok(bytes) if bytes.len() as u64 > MAX_PREVIEW_FILE_BYTES => Some(PreviousFile::TooLarge),
+        Ok(bytes) => Some(match String::from_utf8(bytes) {
+            Ok(content) => PreviousFile::Text { content },
+            Err(err) => PreviousFile::Binary {
+                size: err.into_bytes().len() as u64,
+            },
+        }),
+        Err(_) => None,
     }
 }
 
@@ -157,20 +133,56 @@ pub(crate) async fn previous_file_content_for_action(
 async fn emit_sftp_channel_error(
     session: &Session,
     emitter: &dyn EventEmitter,
-    session_id: SessionId,
+    (session_id, action_id): (SessionId, ActionId),
     path: &str,
     err: SshError,
     persist: bool,
 ) -> bool {
-    let code = err.code();
-    emit_action_error(
+    emit_sftp_error(
+        session,
+        emitter,
+        (session_id, action_id),
+        (
+            &format!("SFTP-Zugriff auf '{path}' nicht möglich"),
+            "SFTP-Zugriff nicht möglich",
+        ),
+        path,
+        &err,
+        persist,
+    )
+    .await
+}
+
+/// Names no path, so the UI and the AI get the same text.
+const SFTP_OPEN_FAILED: (&str, &str) = (
+    "SFTP konnte nicht geöffnet werden",
+    "SFTP konnte nicht geöffnet werden",
+);
+
+/// Spec 0039: an SFTP/transport error carries text the server controls; it
+/// reaches the AI fenced, with `messages` (the app's part for the UI and for
+/// the AI, see [`emit_action_error_with_server_text`]) outside the fence.
+async fn emit_sftp_error(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    (session_id, action_id): (SessionId, ActionId),
+    messages: (&str, &str),
+    path: &str,
+    err: &SshError,
+    persist: bool,
+) -> bool {
+    // Boxed: the fenced error path (with its injection check) stays out of
+    // the futures of every read and write.
+    Box::pin(emit_action_error_with_server_text(
         session,
         emitter,
         session_id,
-        format!("SFTP-Zugriff auf '{path}' nicht möglich: {err}"),
-        Some(code),
+        action_id,
+        messages,
+        (path, &err.to_string()),
+        Some(err.code()),
         persist,
-    )
+    ))
     .await
 }
 
@@ -190,13 +202,13 @@ pub(crate) async fn execute_read_remote_file(
     ledger_source: LedgerSource,
 ) -> bool {
     if let Err(err) = ensure_sftp_open(session).await {
-        let code = err.code();
-        return emit_action_error(
+        return emit_sftp_error(
             session,
             emitter,
-            session_id,
-            format!("SFTP konnte nicht geöffnet werden: {err}"),
-            Some(code),
+            (session_id, action_id),
+            SFTP_OPEN_FAILED,
+            &path,
+            &err,
             persist,
         )
         .await;
@@ -226,7 +238,15 @@ pub(crate) async fn execute_read_remote_file(
     let size = match size {
         Ok(size) => size,
         Err(err) => {
-            return emit_sftp_channel_error(session, emitter, session_id, &path, err, persist).await
+            return emit_sftp_channel_error(
+                session,
+                emitter,
+                (session_id, action_id),
+                &path,
+                err,
+                persist,
+            )
+            .await
         }
     };
     if let Some(size) = size {
@@ -347,13 +367,16 @@ pub(crate) async fn execute_read_remote_file(
             true
         }
         Err(err) => {
-            let code = err.code();
-            emit_action_error(
+            emit_sftp_error(
                 session,
                 emitter,
-                session_id,
-                format!("Lesen von '{path}' fehlgeschlagen: {err}"),
-                Some(code),
+                (session_id, action_id),
+                (
+                    &format!("Lesen von '{path}' fehlgeschlagen"),
+                    "Lesen fehlgeschlagen",
+                ),
+                &path,
+                &err,
                 persist,
             )
             .await
@@ -369,28 +392,38 @@ fn backup_path_for(path: &str) -> String {
 }
 
 /// Copies `path` to `backup` in chunks of [`OLD_CONTENT_CHUNK_BYTES`] and
-/// returns the SHA-256 (hex) of the bytes copied. The copy is bounded by
+/// returns the number of bytes copied and their SHA-256 (hex). The copy is bounded by
 /// the size `stat` reports before the copy: a file that yields more bytes
 /// (grew, endless special file) fails the copy instead of filling the
 /// server's disk. `read_range` reopens the file for every chunk, so the source
 /// is `stat`ed before and after the copy: a changed size or modification time
 /// (the file was replaced or written meanwhile) or a failing `stat` fails the
 /// copy.
-/// The backup is created exclusively (`create_file_exclusive`): a file or
-/// symlink already at `backup` fails the copy and is neither written through
-/// nor removed. Any read or write error after that aborts the copy; the
-/// partial backup, and only that one, is removed best-effort so it is never
-/// mistaken for a complete one.
+/// The backup is created exclusively (`create_file_exclusive_writer`): a file
+/// or symlink already at `backup` fails the copy and is neither written
+/// through nor removed. All chunks go through the handle of that create, never
+/// through a second open by name, so a symlink swapped in at the backup name
+/// afterwards cannot redirect the writes. Any read or write error after the
+/// create aborts the copy; the partial backup, and only that one, is removed
+/// best-effort so it is never mistaken for a complete one.
 async fn copy_to_backup(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
     path: &str,
     backup: &str,
-) -> Result<String, SshError> {
+) -> Result<(u64, String), SshError> {
     // Cleanup below runs only after the exclusive create succeeded, so it
     // never removes a file this call did not create (an existing file or
     // symlink at the backup name makes the create fail instead).
-    sftp.create_file_exclusive(backup).await?;
-    let result = copy_chunks(sftp, path, backup).await;
+    let mut writer = sftp.create_file_exclusive_writer(backup).await?;
+    let result = copy_chunks(sftp, writer.as_mut(), path).await;
+    let result = match result {
+        Ok(hash) => writer.finish().await.map(|()| hash),
+        Err(e) => {
+            // Release the handle before removing the file.
+            let _ = writer.finish().await;
+            Err(e)
+        }
+    };
     if result.is_err() {
         // Best effort: the original error is what the caller needs.
         let _ = sftp.remove(backup).await;
@@ -400,9 +433,9 @@ async fn copy_to_backup(
 
 async fn copy_chunks(
     sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
+    writer: &mut dyn ssh_manager_core::ssh::ExclusiveFileWriter,
     path: &str,
-    backup: &str,
-) -> Result<String, SshError> {
+) -> Result<(u64, String), SshError> {
     use sha2::{Digest, Sha256};
     let before = sftp.stat(path).await?;
     let size = before.size;
@@ -414,11 +447,7 @@ async fn copy_chunks(
             // One probe byte: anything more means the file is not the size
             // `stat` reported.
             if !sftp.read_range(path, offset, 1).await?.is_empty() {
-                return Err(SshError::SftpBackupSizeMismatch(format!(
-                    "'{path}' is larger than its reported size (a special file such as one \
-                     under /proc, or a file that is still growing); backup aborted, \
-                     the file was not changed"
-                )));
+                return Err(backup_size_mismatch(path));
             }
             break;
         }
@@ -431,7 +460,7 @@ async fn copy_chunks(
             break;
         }
         hasher.update(&chunk);
-        sftp.write_range(backup, offset, &chunk, false).await?;
+        writer.write(offset, &chunk).await?;
         offset += chunk.len() as u64;
     }
     let after = sftp.stat(path).await?;
@@ -440,7 +469,7 @@ async fn copy_chunks(
             "'{path}' changed while it was being backed up; backup aborted"
         )));
     }
-    Ok(hex_of_digest(hasher.finalize().as_slice()))
+    Ok((offset, hex_of_digest(hasher.finalize().as_slice())))
 }
 
 /// Outcome of [`hash_old_content`].
@@ -490,7 +519,8 @@ async fn hash_old_content(
 /// Regulärer (nicht-privilegierter) Schreibversuch per SFTP: Backup (falls
 /// die Datei existiert) + eigentliches Schreiben, in dieser Reihenfolge
 /// (Spec 0020, Abschnitt 4.2, Punkt 4: "vor jedem Überschreiben"). Gibt den
-/// Backup-Pfad zurück, falls einer angelegt wurde. Ein
+/// Backup-Pfad sowie Größe und Hash der gesicherten Bytes zurück, falls ein
+/// Backup angelegt wurde. Ein
 /// `SshError::SftpPermissionDenied` an beliebiger Stelle signalisiert dem
 /// Aufrufer, dass Abschnitt 4.3 (Sudo-Rechte-Fallback) greifen sollte.
 async fn write_via_sftp_with_backup(
@@ -505,12 +535,16 @@ async fn write_via_sftp_with_backup(
         None
     };
 
-    let mut sha256_before = None;
+    let mut backed_up = None;
     if let Some(backup) = &backup_path {
         let mut guard = session.lock_sftp().await;
         let sftp = guard.sftp_or_err()?;
-        sha256_before = Some(copy_to_backup(sftp, path, backup).await?);
+        backed_up = Some(copy_to_backup(sftp, path, backup).await?);
     }
+    let (bytes_before, sha256_before) = match backed_up {
+        Some((bytes, hash)) => (Some(bytes), Some(hash)),
+        None => (None, None),
+    };
 
     let mut guard = session.lock_sftp().await;
     let sftp = guard.sftp_or_err()?;
@@ -519,6 +553,7 @@ async fn write_via_sftp_with_backup(
     Ok(WriteDone {
         backup_path,
         sha256_before,
+        bytes_before,
     })
 }
 
@@ -528,19 +563,32 @@ async fn write_via_sftp_with_backup(
 /// Exit-Code als Kommando-Ergebnis zurückgibt) braucht dieser interne
 /// Aufbauschritt ein hartes Erfolg/Fehlschlag-Signal.
 async fn execute_privileged(
+    approval: &ApprovedFileWrite,
+    session: &Session,
+    command: &str,
+    password: &secrecy::SecretString,
+) -> Result<(), SshError> {
+    let output = run_privileged(approval, session, command, password).await?;
+    privileged_exit_result(&output)
+}
+
+/// Runs `command` like [`execute_privileged`] but returns the raw output, for
+/// callers that must tell failure causes apart.
+async fn run_privileged(
     // Proof that a confirmed `WriteRemoteFile` action leads here.
     _approval: &ApprovedFileWrite,
     session: &Session,
     command: &str,
     password: &secrecy::SecretString,
-) -> Result<(), SshError> {
+) -> Result<CommandOutput, SshError> {
     use secrecy::ExposeSecret;
     let mut stdin = password.expose_secret().as_bytes().to_vec();
     stdin.push(b'\n');
-    let output = {
-        let mut transport = session.transport.lock().await;
-        transport.execute_with_stdin(command, &stdin).await?
-    };
+    let mut transport = session.transport.lock().await;
+    transport.execute_with_stdin(command, &stdin).await
+}
+
+fn privileged_exit_result(output: &CommandOutput) -> Result<(), SshError> {
     if output.exit_code == Some(0) {
         Ok(())
     } else {
@@ -552,45 +600,25 @@ async fn execute_privileged(
     }
 }
 
-/// Copies `path` to `backup` as root without ever overwriting or writing
-/// through whatever already sits at the backup name: `cp -p` to a random
-/// sibling name, then a hard link (`ln -nT`, no `-f`) from the sibling to
-/// `backup`, then `rm -f` of the sibling. `ln` without `-f` fails on an
-/// existing file or symlink, `-n` keeps it from descending into a symlink to a
-/// directory, and `-T` treats an existing real directory as the target itself
-/// (so the link fails instead of being created inside it). The sibling is
-/// removed whether or not the copy or the link succeeded; the first error wins.
-/// Needs a server whose `ln` supports `-T` and a file system that allows hard
-/// links; otherwise the backup, and with it the write, fails.
-async fn copy_to_backup_via_sudo(
-    approval: &ApprovedFileWrite,
-    session: &Session,
-    path: &str,
-    backup: &str,
-    password: &secrecy::SecretString,
-) -> Result<(), SshError> {
-    let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
-    let cp_cmd = format!(
-        "sudo -S cp -p {} {}",
-        shell_single_quote(path),
-        shell_single_quote(&tmp)
-    );
-    let copied = execute_privileged(approval, session, &cp_cmd, password).await;
-    let linked = if copied.is_ok() {
-        let ln_cmd = format!(
-            "sudo -S ln -nT {} {}",
-            shell_single_quote(&tmp),
-            shell_single_quote(backup)
-        );
-        execute_privileged(approval, session, &ln_cmd, password).await
-    } else {
-        copied
-    };
-    let rm_cmd = format!("sudo -S rm -f {}", shell_single_quote(&tmp));
-    let removed = execute_privileged(approval, session, &rm_cmd, password).await;
-    linked?;
-    removed
+/// `command` (POSIX `sh` syntax) as a line for the SSH exec channel: run by
+/// `/bin/sh -c`, so the login shell of the account (fish, csh, …) only has
+/// to read one quoted word and never parses the command itself (Spec 0020,
+/// section 4.3).
+pub(crate) fn under_posix_sh(command: &str) -> String {
+    format!("/bin/sh -c {}", shell_single_quote(command))
 }
+
+/// The error for a file that turned out larger than its reported size.
+fn backup_size_mismatch(path: &str) -> SshError {
+    SshError::SftpBackupSizeMismatch(format!(
+        "'{path}' is larger than its reported size (a special file such as one \
+         under /proc, or a file that is still growing); backup aborted, \
+         the file was not changed"
+    ))
+}
+
+mod sudo_backup;
+use sudo_backup::copy_to_backup_via_sudo;
 
 /// Spec 0020, Abschnitt 4.3: Sudo-Rechte-Fallback, nachdem der reguläre
 /// SFTP-Schreibversuch mit `SftpPermissionDenied` gescheitert ist. Das
@@ -599,6 +627,11 @@ async fn copy_to_backup_via_sudo(
 /// SFTP-Lesevesuch würde mit derselben Rechte-Einschränkung scheitern wie
 /// der ursprüngliche Schreibversuch, SFTP kennt zudem kein eigenes
 /// "Kopieren".
+///
+/// Before the backup, the fallback reads the old file over SFTP (if readable),
+/// bounded to its `stat` size, to compute the "before" hash; if it yields more
+/// bytes, the whole write aborts with `SftpBackupSizeMismatch` before any
+/// `sudo` command runs, and the file stays unchanged.
 #[allow(clippy::too_many_arguments)]
 async fn write_via_sudo_fallback(
     approval: &ApprovedFileWrite,
@@ -610,6 +643,14 @@ async fn write_via_sudo_fallback(
     old_size: Option<u64>,
     password: &secrecy::SecretString,
 ) -> Result<WriteDone, SshError> {
+    // The commands below go through the login shell of the server account,
+    // which `shell_single_quote` covers for every common shell except for
+    // control characters (csh/tcsh cannot quote them).
+    if path.chars().any(char::is_control) {
+        return Err(SshError::ChannelError(
+            "Der Pfad enthält Steuerzeichen; erhöhtes Schreiben ist dafür nicht möglich".into(),
+        ));
+    }
     let backup_path = if existed {
         Some(backup_path_for(path))
     } else {
@@ -618,7 +659,8 @@ async fn write_via_sudo_fallback(
 
     // "Before" hash: only when the old content is readable over SFTP (e.g. a
     // 0644 root file); `None` when the read is denied or fails. A file larger
-    // than its `stat` size aborts before `cp`, so no unbounded copy is made.
+    // than its `stat` size aborts before `cp`; the copy itself is bounded by
+    // `old_size` as well, for files that are unreadable here or grow later.
     let mut sha256_before = None;
     if existed {
         let mut guard = session.lock_sftp().await;
@@ -627,18 +669,14 @@ async fn write_via_sudo_fallback(
                 OldContentHash::Hash(hash) => sha256_before = Some(hash),
                 OldContentHash::Unreadable => {}
                 OldContentHash::Exceeded => {
-                    return Err(SshError::SftpBackupSizeMismatch(format!(
-                        "'{path}' is larger than its reported size (a special file such as \
-                         one under /proc, or a file that is still growing); backup aborted, \
-                         the file was not changed"
-                    )));
+                    return Err(backup_size_mismatch(path));
                 }
             }
         }
     }
 
     if let Some(backup) = &backup_path {
-        copy_to_backup_via_sudo(approval, session, path, backup, password).await?;
+        copy_to_backup_via_sudo(approval, session, path, backup, old_size, password).await?;
     }
 
     // `install -m` statt `mv`, um Rechte/Eigentümer des Ziels in einem
@@ -661,11 +699,11 @@ async fn write_via_sudo_fallback(
             })?;
     }
 
-    let install_cmd = format!(
-        "sudo -S install -m {mode:o} {} {}",
+    let install_cmd = under_posix_sh(&format!(
+        "sudo -S install -m {mode:o} -- {} {}",
         shell_single_quote(&temp_name),
         shell_single_quote(path)
-    );
+    ));
     let install_result = execute_privileged(approval, session, &install_cmd, password).await;
 
     // Temp-Datei aufräumen, unabhängig vom Ergebnis des `install`-Aufrufs.
@@ -680,6 +718,7 @@ async fn write_via_sudo_fallback(
     Ok(WriteDone {
         backup_path,
         sha256_before,
+        bytes_before: old_size,
     })
 }
 
@@ -731,13 +770,13 @@ pub(crate) async fn execute_write_remote_file(
     };
 
     if let Err(err) = ensure_sftp_open(session).await {
-        let code = err.code();
-        return emit_action_error(
+        return emit_sftp_error(
             session,
             emitter,
-            session_id,
-            format!("SFTP konnte nicht geöffnet werden: {err}"),
-            Some(code),
+            (session_id, action_id),
+            SFTP_OPEN_FAILED,
+            &path,
+            &err,
             persist,
         )
         .await;
@@ -754,10 +793,18 @@ pub(crate) async fn execute_write_remote_file(
             Err(err) => Err(err),
         }
     };
-    let (existed, old_mode, bytes_before) = match stat_result {
+    let (existed, old_mode, stat_size) = match stat_result {
         Ok(found) => found,
         Err(err) => {
-            return emit_sftp_channel_error(session, emitter, session_id, &path, err, persist).await
+            return emit_sftp_channel_error(
+                session,
+                emitter,
+                (session_id, action_id),
+                &path,
+                err,
+                persist,
+            )
+            .await
         }
     };
 
@@ -765,7 +812,7 @@ pub(crate) async fn execute_write_remote_file(
 
     let (done, used_sudo_password) = match regular {
         Ok(done) => (done, false),
-        Err(SshError::SftpPermissionDenied(_)) => {
+        Err(SshError::SftpPermissionDenied(original)) => {
             // Spec 0068, Teil 3: Sudo-Fallback nur, wenn der Dialog ihn vorab
             // angekündigt hat — genau der im Event gesendete Wert
             // (Review-Fund: keine Neuberechnung, die auseinanderlaufen kann).
@@ -783,18 +830,29 @@ pub(crate) async fn execute_write_remote_file(
                         SshError::SftpPermissionDenied(String::new()).code(),
                     )
                     .await;
+                // Without command execution sudo is impossible whatever is
+                // stored, so the message must not claim a missing password and
+                // keeps the original SFTP error.
+                let message = if session.capabilities().exec {
+                    format!(
+                        "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte nötig, \
+                         aber kein Sudo-Passwort für diesen Server hinterlegt."
+                    )
+                } else {
+                    format!(
+                        "Zugriff verweigert beim Schreiben von '{path}' ({original}) — erhöhte \
+                         Rechte würden Sudo und damit Befehlsausführung auf diesem Server \
+                         erfordern, die nicht verfügbar ist."
+                    )
+                };
                 return emit_action_error(
                     session,
                     emitter,
                     session_id,
-                    format!(
-                        "Zugriff verweigert beim Schreiben von '{path}' — erhöhte Rechte nötig, \
-                         aber kein Sudo-Passwort für diesen Server hinterlegt."
-                    ),
-                    // Kein Sudo-Passwort hinterlegt — derselbe zugrundeliegende
-                    // Fehlerfall (`SftpPermissionDenied`) wie der Err-Zweig oben,
-                    // hier aber ohne Passwort-Fallback-Versuch abgefangen, bevor
-                    // ein neuer `SshError`-Wert entstünde.
+                    message,
+                    // Same underlying error case (`SftpPermissionDenied`) as the
+                    // Err arm above, caught here without a sudo attempt (no
+                    // password announced, or no command execution).
                     Some(SshError::SftpPermissionDenied(String::new()).code()),
                     persist,
                 )
@@ -807,7 +865,7 @@ pub(crate) async fn execute_write_remote_file(
                 wire_content,
                 existed,
                 old_mode,
-                bytes_before,
+                stat_size,
                 &password,
             )
             .await
@@ -818,14 +876,18 @@ pub(crate) async fn execute_write_remote_file(
                     session
                         .emit_file_write_failed(ledger_source, action_id, &path, code)
                         .await;
-                    return emit_action_error(
+                    return emit_sftp_error(
                         session,
                         emitter,
-                        session_id,
-                        format!(
-                            "Schreiben von '{path}' fehlgeschlagen (auch mit Sudo-Rechten): {err}"
+                        (session_id, action_id),
+                        (
+                            &format!(
+                                "Schreiben von '{path}' fehlgeschlagen (auch mit Sudo-Rechten)"
+                            ),
+                            "Schreiben fehlgeschlagen (auch mit Sudo-Rechten)",
                         ),
-                        Some(code),
+                        &path,
+                        &err,
                         persist,
                     )
                     .await;
@@ -837,12 +899,16 @@ pub(crate) async fn execute_write_remote_file(
             session
                 .emit_file_write_failed(ledger_source, action_id, &path, code)
                 .await;
-            return emit_action_error(
+            return emit_sftp_error(
                 session,
                 emitter,
-                session_id,
-                format!("Schreiben von '{path}' fehlgeschlagen: {err}"),
-                Some(code),
+                (session_id, action_id),
+                (
+                    &format!("Schreiben von '{path}' fehlgeschlagen"),
+                    "Schreiben fehlgeschlagen",
+                ),
+                &path,
+                &err,
                 persist,
             )
             .await;
@@ -852,6 +918,7 @@ pub(crate) async fn execute_write_remote_file(
     let WriteDone {
         backup_path,
         sha256_before,
+        bytes_before,
     } = done;
     // Activity record (Spec 0057): written only now, when bytes were written.
     // The hash is of the bytes that went over the wire; no content, no diff.
@@ -905,7 +972,7 @@ mod hash_tests {
     /// and is `Exceeded` for a file that yields more, `Unreadable` on a read error.
     #[tokio::test]
     async fn test_hash_old_content_is_bounded_by_the_stat_size() {
-        let content = vec![3u8; OLD_CONTENT_CHUNK_BYTES + 7];
+        let content = vec![3u8; super::OLD_CONTENT_CHUNK_BYTES + 7];
         let mut sftp = MockSftpSession::new().with_file("/f", content.clone());
         assert_eq!(
             hash_old_content(&mut sftp, "/f", content.len() as u64).await,
@@ -949,6 +1016,39 @@ mod backup_tests {
                 .all(|c| !c.starts_with("write_range") && !c.starts_with("remove")),
             "{calls:?}"
         );
+    }
+
+    /// Issue #1785: the chunks go through the handle of the exclusive create
+    /// at the right offsets; the backup is never reopened by name.
+    #[tokio::test]
+    async fn test_backup_chunks_are_written_through_the_exclusive_handle() {
+        let content = vec![9u8; super::OLD_CONTENT_CHUNK_BYTES + 7];
+        let mut sftp = MockSftpSession::new().with_file("/h/big", content.clone());
+        copy_to_backup(&mut sftp, "/h/big", "/h/big.smartssh-backup-1")
+            .await
+            .unwrap();
+        assert_eq!(sftp.file_content("/h/big.smartssh-backup-1"), Some(content));
+        let calls = sftp.calls();
+        assert!(
+            calls.iter().all(|c| !c.starts_with("write_range")),
+            "{calls:?}"
+        );
+        let writes: Vec<_> = calls
+            .iter()
+            .filter(|c| c.starts_with("exclusive_write "))
+            .cloned()
+            .collect();
+        assert_eq!(
+            writes,
+            vec![
+                "exclusive_write /h/big.smartssh-backup-1 0".to_string(),
+                format!(
+                    "exclusive_write /h/big.smartssh-backup-1 {}",
+                    super::OLD_CONTENT_CHUNK_BYTES
+                ),
+            ]
+        );
+        assert!(calls.contains(&"exclusive_finish /h/big.smartssh-backup-1".to_string()));
     }
 
     /// Issue #1735: an empty source still gets an empty backup, created

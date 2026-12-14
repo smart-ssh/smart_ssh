@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Não foi possível verificar (banco de dados ilegível); será removido, se possível: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Se houver uma frase secreta armazenada para este arquivo de chave, ela também será removida. O arquivo de chave em si permanece intacto no disco — ele nunca está no banco de dados.",
     "serverWillLoseJumpHost": "Perde a referência de host de salto a este servidor: {{name}}",
-    "deleteAlwaysRemovesHistory": "Isso também exclui permanentemente o histórico de chat, as anotações e as tags deste servidor.",
+    "deleteAlwaysRemovesHistory": "Isso também exclui permanentemente o histórico de chat, as anotações, as tags e as regras de filtro deste servidor.",
     "confirmDeleteServer": "Excluir permanentemente",
     "testResult": {
       "success": "Conexão bem-sucedida",
@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Necessário apenas se a detecção automática falhar para o navegador de arquivos com direitos elevados, por exemplo /usr/lib/openssh/sftp-server. Vazio = automático.",
     "elevationAllowedLabel": "Permitir direitos elevados no navegador de arquivos",
     "elevationAllowedHint": "Se desativado, o navegador de arquivos não oferece direitos elevados para este servidor.",
+    "fileTransferOnlyLabel": "Somente transferência de arquivos (sem terminal)",
+    "fileTransferOnlyHint": "Ignora o terminal e as verificações de comandos. Para servidores que só permitem SFTP.",
     "startDirectoryLabel": "Diretório inicial (terminal e navegador de arquivos)",
     "startDirectoryPlaceholder": "Diretório pessoal",
     "startDirectoryHint": "Caminho absoluto (/…) ou um caminho iniciado por ~/. O terminal muda para lá com um cd visível, e o navegador de arquivos abre lá. Comandos da IA sempre são executados no diretório pessoal. Vazio = diretório pessoal.",
@@ -435,6 +437,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Comando — editável",
+    "hiddenCharsHint": "Contém caracteres ocultos exibidos como sequências de escape; ao editar, eles são enviados como estão escritos.",
     "execute": "Executar",
     "deny": "Negar",
     "scopeThisServer": "Este servidor",
@@ -619,6 +622,9 @@
     "SSH_SHELL_UNAVAILABLE": "O servidor não oferece um shell interativo para este login.",
     "SSH_EXEC_UNAVAILABLE": "O servidor não permite executar comandos com este login.",
     "SERVER_NO_USABLE_CHANNEL": "O servidor não oferece shell, execução de comandos nem transferência de arquivos para este login.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "O SFTP não está disponível neste servidor, configurado como “Somente transferência de arquivos”. Desative essa opção nas configurações do servidor para usar o terminal.",
+    "ACTION_EXEC_MISSING": "Este servidor não permite executar comandos. O comando da IA não foi executado.",
+    "ACTION_SFTP_MISSING": "Este servidor não oferece acesso a arquivos (SFTP). A ação de arquivo da IA não foi executada.",
     "SSH_TIMEOUT": "O servidor não está respondendo. Verifique o endereço, a porta e o firewall e conecte novamente.",
     "SSH_JUMP_HOST_CYCLE": "Cadeia cíclica de hosts de salto detectada",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Falha ao resolver as credenciais",
@@ -682,6 +688,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "A segunda opinião da IA está ativada, mas não pôde ser configurada para esta sessão (provedor removido ou credencial não encontrada). Os comandos não são verificados por ela – corrija a configuração e reconecte.",
     "REDACTION_INCOMPLETE": "Alguns valores secretos deste servidor não puderam ser carregados; podem não ser mascarados no que é enviado à IA.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Não foi possível ler as tags atuais do servidor – requer confirmação",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "O shell do servidor não é um shell POSIX (sh, bash, dash, ksh, ash, mksh, posh) ou não pôde ser determinado e pode ler o comando de forma diferente do filtro – requer confirmação",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risco avaliado como vermelho, ou não pôde ser avaliado com segurança (p. ex., longo demais) – sempre exige confirmação",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Atualizações de anotações sempre exigem confirmação",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Gravações de arquivos sempre exigem confirmação",
@@ -724,6 +731,7 @@
     "CHAT_SESSION_NOT_FOUND": "Este chat salvo não existe mais. Selecione Tentar novamente para conectar normalmente sem retomá-lo.",
     "SESSION_NOT_FOUND": "Esta sessão não está mais aberta. Abra-a novamente na lista de servidores.",
     "SSH_SFTP_ALREADY_EXISTS": "Já existe um arquivo ou pasta com este nome",
+    "SSH_SFTP_TREE_CHANGED": "A pasta mudou durante a ação (uma pasta dentro dela foi substituída); a ação parou ali. Verifique a pasta e execute a ação novamente",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "O arquivo é maior que o tamanho informado (por exemplo, um arquivo especial em /proc); o backup foi cancelado e o arquivo não foi alterado",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Arquivo de chave não encontrado neste dispositivo",
     "SSH_NO_COMMON_ALGORITHM": "Nenhum algoritmo SSH em comum com o servidor. O software SSH dele é antigo ou restritivo demais. Atualize-o ou ative algoritmos modernos."
@@ -746,7 +754,12 @@
     "copyConfigFailed": "Não foi possível copiar a configuração.",
     "tokenReveal": "Mostrar token",
     "tokenHide": "Ocultar token",
-    "copyConfigNote": "Copia a configuração completa com o token real, mesmo oculto."
+    "copyConfigNote": "Copia a configuração completa com o token real, mesmo oculto.",
+    "startFailedPortInUse": "Não foi possível iniciar o servidor MCP: a porta dele está sendo usada por outro programa. Esse programa pode tentar capturar o token que seus clientes MCP enviam. Feche-o e, depois, desative e ative o servidor novamente.",
+    "startFailed": "Não foi possível iniciar o servidor MCP.",
+    "tokenRenewedAfterFailure": "O token foi renovado e será renovado de novo quando o servidor iniciar, então uma cópia capturada não serve para nada. Informe o token nos seus clientes MCP só quando o servidor estiver em execução.",
+    "tokenNotRenewedAfterFailure": "Não foi possível renovar o token, então o servidor continua desativado. Desative e ative de novo para tentar outra vez.",
+    "tokenShownWhileRunning": "O token e a configuração do cliente aparecem quando o servidor estiver em execução."
   },
   "firstRunNotice": {
     "title": "Antes de começar",
@@ -861,6 +874,9 @@
     "editIdentityElevatedOff": "Aberto como {{from}}, o modo elevado agora está desligado.",
     "editIdentityElevatedOn": "Aberto sem modo elevado, agora ele é executado como {{user}}.",
     "editOpenedAs": "(aberto como {{user}})",
+    "unsafeStartTitle": "Iniciar o modo elevado mesmo assim?",
+    "unsafeStartBody": "O caminho do sftp-server não pertence ao root, é gravável pelo grupo ou por outros, ou não pôde ser verificado. Quem puder substituí-lo (ou uma pasta ou link do caminho) se torna root neste servidor quando o modo elevado é iniciado.",
+    "unsafeStartConfirm": "Iniciar mesmo assim",
     "failureTitle": "Direitos elevados não são possíveis",
     "sudoersIntro": "O modo elevado precisa de uma regra de sudo sem senha para o sftp-server no servidor. Esta linha corresponde a este servidor e login:",
     "sudoersHowTo": "Adicione-a no servidor, p. ex., com “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1027,6 +1043,7 @@
       "quit": "Sair",
       "startOver": "Recomeçar",
       "generateNewKey": "Gerar uma nova chave",
+      "convertAndContinue": "Converter e continuar",
       "continueWithoutMigration": "Continuar sem transferi-los",
       "setUpMasterPassword": "Configurar uma senha mestra",
       "confirm": "Sim, continuar",
@@ -1162,6 +1179,7 @@
     "transferDelete": "Excluindo {{name}}",
     "transferChmod": "Alterando permissões de {{name}}",
     "entriesProgress": "{{done}} de {{total}} itens",
+    "onServerRunning": "Executando no servidor…",
     "entriesChanged": "Itens alterados: {{count}}",
     "transferRemaining": "restam {{time}}",
     "loading": "Carregando…",
@@ -1401,6 +1419,9 @@
     "injectionSuspected": "Aviso: esta saída parece uma tentativa de injetar instruções.",
     "injectionSuspectedReason": "Motivo informado pela IA de verificação: {{reason}}",
     "injectionConfirmReason": "Motivo: {{reason}}",
+    "openLinkTitle": "Abrir link no navegador?",
+    "openLinkMessage": "Este link será aberto no seu navegador:\n\n{{url}}",
+    "openLinkOpen": "Abrir",
     "providerText": {
       "showMore": "Mostrar mais",
       "showLess": "Mostrar menos"
@@ -1462,6 +1483,14 @@
     "splitHandle": "Divisor de painel",
     "terminalTab": "Terminal",
     "filesTab": "Arquivos",
+    "noShell": {
+      "title": "Nenhum shell disponível",
+      "text": "Este servidor só permite transferência de arquivos. Gerencie os arquivos no navegador de arquivos."
+    },
+    "noSftp": {
+      "title": "Transferência de arquivos indisponível",
+      "text": "Este servidor não oferece acesso SFTP. Use o terminal para trabalhar com arquivos."
+    },
     "aiTab": "IA",
     "paneTabs": "Painéis da sessão",
     "moreActions": "Mais ações",
@@ -1560,8 +1589,8 @@
   "backup": {
     "title": "Backup criptografado",
     "intro": "Salva todos os seus dados do Smart SSH em um arquivo criptografado e os restaura depois, por exemplo em um computador novo.",
-    "included": "Inclui: servidores, pastas, tags, regras de filtro, anotações de servidores, provedores de IA, credenciais salvas (criptografadas) e chaves de host confiáveis.",
-    "excluded": "Não inclui: histórico de chat, registros de uso, configurações do dispositivo e arquivos de chave no disco.",
+    "included": "Inclui: servidores, pastas, tags, regras de filtro, anotações de servidores, provedores de IA, credenciais salvas (criptografadas), chaves de host confiáveis e configurações de segurança.",
+    "excluded": "Não inclui: histórico de chat, registros de uso, outras configurações do dispositivo, o token MCP e arquivos de chave no disco.",
     "restoreInfo": "A restauração substitui todos os dados deste dispositivo. Seus dados atuais são salvos antes e seus servidores vão para uma pasta com data.",
     "export": "Exportar backup…",
     "restore": "Restaurar de um backup…",
@@ -1696,6 +1725,7 @@
     "summaryFailed_one": "{{count}} com falha",
     "summaryFailed_many": "{{count}} com falha",
     "summaryFailed_other": "{{count}} com falha",
-    "remaining": "restam {{time}}"
+    "remaining": "restam {{time}}",
+    "mcpServerTitle": "Servidor MCP"
   }
 }

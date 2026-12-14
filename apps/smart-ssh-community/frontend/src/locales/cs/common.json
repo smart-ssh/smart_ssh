@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Nelze zkontrolovat (databáze není čitelná), bude odebráno, pokud to půjde: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Pokud je pro tento soubor klíče uložena přístupová fráze, bude také odebrána. Samotný soubor klíče na disku zůstane nedotčen — v databázi nikdy není.",
     "serverWillLoseJumpHost": "Ztratí odkaz na jump host na tento server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Tím se také trvale smaže historie chatu, poznámky a štítky tohoto serveru.",
+    "deleteAlwaysRemovesHistory": "Tím se také trvale smaže historie chatu, poznámky, štítky a pravidla filtru tohoto serveru.",
     "confirmDeleteServer": "Smazat trvale",
     "testResult": {
       "success": "Připojení úspěšné",
@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Potřeba pouze tehdy, když automatické zjištění pro prohlížeč souborů se zvýšenými právy selže, např. /usr/lib/openssh/sftp-server. Prázdné = automaticky.",
     "elevationAllowedLabel": "Povolit zvýšená oprávnění v prohlížeči souborů",
     "elevationAllowedHint": "Když je vypnuto, prohlížeč souborů pro tento server nenabízí zvýšená oprávnění.",
+    "fileTransferOnlyLabel": "Pouze přenos souborů (bez terminálu)",
+    "fileTransferOnlyHint": "Přeskočí terminál a kontroly příkazů. Pro servery, které povolují jen SFTP.",
     "startDirectoryLabel": "Úvodní adresář (terminál a prohlížeč souborů)",
     "startDirectoryPlaceholder": "Domovský adresář",
     "startDirectoryHint": "Absolutní cesta (/…) nebo cesta začínající ~/. Terminál se tam přepne viditelným cd, prohlížeč souborů se tam otevře. Příkazy AI se vždy spouštějí v domovském adresáři. Prázdné = domovský adresář.",
@@ -436,6 +438,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Příkaz — lze upravit",
+    "hiddenCharsHint": "Obsahuje skryté znaky zobrazené jako escape sekvence; při úpravě se odešlou tak, jak jsou napsané.",
     "execute": "Provést",
     "deny": "Zamítnout",
     "scopeThisServer": "Tento server",
@@ -621,6 +624,9 @@
     "SSH_SHELL_UNAVAILABLE": "Server pro toto přihlášení nenabízí interaktivní shell.",
     "SSH_EXEC_UNAVAILABLE": "Server pro toto přihlášení nepovoluje spouštění příkazů.",
     "SERVER_NO_USABLE_CHANNEL": "Server pro toto přihlášení nenabízí ani shell, ani spouštění příkazů, ani přenos souborů.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP na tomto serveru není dostupné a server je nastaven na „Pouze přenos souborů“. Chcete-li používat terminál, vypněte toto nastavení v nastavení serveru.",
+    "ACTION_EXEC_MISSING": "Tento server nepovoluje spouštění příkazů. Příkaz od AI nebyl spuštěn.",
+    "ACTION_SFTP_MISSING": "Tento server nenabízí přístup k souborům (SFTP). Akce AI se souborem nebyla provedena.",
     "SSH_TIMEOUT": "Server neodpovídá. Zkontrolujte adresu, port a firewall a připojte se znovu.",
     "SSH_JUMP_HOST_CYCLE": "Zjištěn cyklický řetězec jump hostů",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Přihlašovací údaje se nepodařilo zjistit",
@@ -684,6 +690,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Druhý názor AI je zapnutý, ale pro tuto relaci jej nebylo možné nastavit (poskytovatel odebrán nebo přihlašovací údaj nenalezen). Příkazy jím nejsou kontrolovány – opravte nastavení a připojte se znovu.",
     "REDACTION_INCOMPLETE": "Některé tajné hodnoty tohoto serveru se nepodařilo načíst; v tom, co se posílá AI, nemusí být zamaskovány.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Aktuální značky serveru se nepodařilo přečíst – vyžaduje potvrzení",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Shell serveru není shell POSIX (sh, bash, dash, ksh, ash, mksh, posh) nebo ji nebylo možné zjistit a může příkaz číst jinak než filtr – vyžaduje potvrzení",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Riziko vyhodnoceno jako červené, nebo je nelze spolehlivě posoudit (např. příliš dlouhé) – vždy vyžaduje potvrzení",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Aktualizace poznámek vždy vyžadují potvrzení",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Zápisy souborů vždy vyžadují potvrzení",
@@ -726,6 +733,7 @@
     "CHAT_SESSION_NOT_FOUND": "Tento uložený chat už neexistuje. Zvolte Zkusit znovu a připojte se normálně bez jeho obnovení.",
     "SESSION_NOT_FOUND": "Tato relace už není otevřená. Otevřete ji znovu ze seznamu serverů.",
     "SSH_SFTP_ALREADY_EXISTS": "Soubor nebo složka s tímto názvem již existuje",
+    "SSH_SFTP_TREE_CHANGED": "Složka se během akce změnila (složka uvnitř byla nahrazena); akce se tam zastavila. Zkontrolujte složku a pak akci spusťte znovu",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Soubor je větší než jeho hlášená velikost (např. speciální soubor v /proc); záloha byla přerušena a soubor nebyl změněn",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Soubor s klíčem nebyl na tomto zařízení nalezen",
     "SSH_NO_COMMON_ALGORITHM": "Se serverem nemáte žádný společný algoritmus SSH. Jeho software SSH je příliš starý nebo příliš přísný. Aktualizujte jej nebo povolte moderní algoritmy."
@@ -748,7 +756,12 @@
     "copyConfigFailed": "Konfiguraci se nepodařilo zkopírovat.",
     "tokenReveal": "Zobrazit token",
     "tokenHide": "Skrýt token",
-    "copyConfigNote": "Zkopíruje celou konfiguraci se skutečným tokenem, i když je skrytý."
+    "copyConfigNote": "Zkopíruje celou konfiguraci se skutečným tokenem, i když je skrytý.",
+    "startFailedPortInUse": "MCP server se nepodařilo spustit: jeho port používá jiný program. Ten se může pokusit zachytit token, který posílají vaši MCP klienti. Ukončete ho a pak server vypněte a znovu zapněte.",
+    "startFailed": "MCP server se nepodařilo spustit.",
+    "tokenRenewedAfterFailure": "Token byl obnoven a při spuštění serveru se obnoví znovu, takže zachycená kopie je k ničemu. Do MCP klientů zadejte token až ve chvíli, kdy server běží.",
+    "tokenNotRenewedAfterFailure": "Token se nepodařilo obnovit, proto server zůstane vypnutý. Pro nový pokus ho vypněte a znovu zapněte.",
+    "tokenShownWhileRunning": "Token a konfigurace klienta se zobrazí, jakmile server poběží."
   },
   "firstRunNotice": {
     "title": "Než začnete",
@@ -868,6 +881,9 @@
     "editIdentityElevatedOff": "Otevřeno jako {{from}}, zvýšený režim je nyní vypnutý.",
     "editIdentityElevatedOn": "Otevřeno bez zvýšeného režimu, nyní běží jako {{user}}.",
     "editOpenedAs": "(otevřeno jako {{user}})",
+    "unsafeStartTitle": "Přesto spustit zvýšený režim?",
+    "unsafeStartBody": "Cesta k sftp-server nepatří uživateli root, je zapisovatelná pro skupinu nebo ostatní, nebo ji nebylo možné zkontrolovat. Kdo ji (nebo složku či odkaz na její cestě) dokáže nahradit, stane se na tomto serveru rootem, jakmile se zvýšený režim spustí.",
+    "unsafeStartConfirm": "Přesto spustit",
     "failureTitle": "Zvýšená práva nejsou možná",
     "sudoersIntro": "Zvýšený režim potřebuje na serveru pravidlo sudo bez hesla pro sftp-server. Tento řádek odpovídá tomuto serveru a přihlášení:",
     "sudoersHowTo": "Přidejte jej na serveru, např. pomocí „sudo visudo -f /etc/sudoers.d/smart-ssh-sftp“.",
@@ -1035,6 +1051,7 @@
       "quit": "Ukončit",
       "startOver": "Začít znovu",
       "generateNewKey": "Vytvořit nový klíč",
+      "convertAndContinue": "Převést a pokračovat",
       "continueWithoutMigration": "Pokračovat bez jejich převzetí",
       "setUpMasterPassword": "Nastavit hlavní heslo",
       "confirm": "Ano, pokračovat",
@@ -1170,6 +1187,7 @@
     "transferDelete": "Mazání {{name}}",
     "transferChmod": "Změna oprávnění {{name}}",
     "entriesProgress": "{{done}} z {{total}} položek",
+    "onServerRunning": "Probíhá na serveru…",
     "entriesChanged": "Změněné položky: {{count}}",
     "transferRemaining": "zbývá {{time}}",
     "loading": "Načítání…",
@@ -1413,6 +1431,9 @@
     "injectionSuspected": "Varování: tento výstup vypadá jako pokus o vložení instrukcí.",
     "injectionSuspectedReason": "Důvod uvedený kontrolující AI: {{reason}}",
     "injectionConfirmReason": "Důvod: {{reason}}",
+    "openLinkTitle": "Otevřít odkaz v prohlížeči?",
+    "openLinkMessage": "Tento odkaz se otevře ve vašem webovém prohlížeči:\n\n{{url}}",
+    "openLinkOpen": "Otevřít",
     "providerText": {
       "showMore": "Zobrazit více",
       "showLess": "Zobrazit méně"
@@ -1474,6 +1495,14 @@
     "splitHandle": "Dělicí lišta panelů",
     "terminalTab": "Terminál",
     "filesTab": "Soubory",
+    "noShell": {
+      "title": "Shell není k dispozici",
+      "text": "Tento server umožňuje pouze přenos souborů. Spravujte soubory v prohlížeči souborů."
+    },
+    "noSftp": {
+      "title": "Přenos souborů není k dispozici",
+      "text": "Tento server nenabízí přístup přes SFTP. Se soubory pracujte v terminálu."
+    },
     "aiTab": "AI",
     "paneTabs": "Části relace",
     "moreActions": "Další akce",
@@ -1572,8 +1601,8 @@
   "backup": {
     "title": "Šifrovaná záloha",
     "intro": "Uloží všechna vaše data Smart SSH do jednoho šifrovaného souboru a později je obnoví, např. na novém počítači.",
-    "included": "Obsahuje: servery, složky, štítky, pravidla filtru, poznámky k serverům, poskytovatele AI, uložené přihlašovací údaje (šifrované) a důvěryhodné klíče hostitelů.",
-    "excluded": "Neobsahuje: historii chatu, záznamy o využití, nastavení zařízení a soubory klíčů na disku.",
+    "included": "Obsahuje: servery, složky, štítky, pravidla filtru, poznámky k serverům, poskytovatele AI, uložené přihlašovací údaje (šifrované), důvěryhodné klíče hostitelů a nastavení zabezpečení.",
+    "excluded": "Neobsahuje: historii chatu, záznamy o využití, ostatní nastavení zařízení, token MCP a soubory klíčů na disku.",
     "restoreInfo": "Obnovení nahradí všechna data v tomto zařízení. Aktuální data se nejprve uloží a vaše servery se přesunou do složky s datem.",
     "export": "Exportovat zálohu…",
     "restore": "Obnovit ze zálohy…",
@@ -1711,6 +1740,7 @@
     "summaryFailed_few": "selhalo: {{count}}",
     "summaryFailed_many": "selhalo: {{count}}",
     "summaryFailed_other": "selhalo: {{count}}",
-    "remaining": "zbývá {{time}}"
+    "remaining": "zbývá {{time}}",
+    "mcpServerTitle": "MCP server"
   }
 }

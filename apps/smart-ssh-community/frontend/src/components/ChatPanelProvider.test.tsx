@@ -54,7 +54,7 @@ const sendActivity = (a: ProviderActivityDto) =>
 const askConfirmation = (over: Record<string, unknown> = {}) =>
   emit(onChatProviderConfirmation as never, {
     sessionId: "session-1",
-    requestId: "r1",
+    key: "r1",
     title: "Allow tool X?",
     detail: null,
     options: OPTIONS,
@@ -94,7 +94,7 @@ describe("provider activity entries", () => {
     vi.mocked(getChatResync).mockResolvedValue({
       history: [{ type: "providerActivity", role: "assistant", activity: activity() }],
       pendingProposal: null,
-      openProviderRequests: [],
+      openProviderConfirmations: [],
     } as never);
     renderChatPanel();
     await sendActivity(activity());
@@ -153,7 +153,7 @@ describe("provider confirmation card", () => {
     await screen.findByTestId("provider-confirmation");
     await emit(onChatProviderConfirmationSettled as never, {
       sessionId: "session-1",
-      requestId: "r1",
+      key: "r1",
       chosenOptionId: null,
     });
     const card = screen.getByTestId("provider-confirmation");
@@ -168,7 +168,7 @@ describe("provider confirmation card", () => {
     await screen.findByTestId("provider-confirmation");
     await emit(onChatProviderConfirmationSettled as never, {
       sessionId: "session-1",
-      requestId: "r1",
+      key: "r1",
       chosenOptionId: "no",
     });
     await waitFor(() =>
@@ -190,6 +190,55 @@ describe("provider confirmation card", () => {
     expect(card.querySelector("a, img, strong")).toBeNull();
   });
 
+  it("does not cut collapsed text inside a surrogate pair", async () => {
+    renderChatPanel();
+    await askConfirmation({ detail: `${"a".repeat(239)}😀${"b".repeat(50)}` });
+    const card = await screen.findByTestId("provider-confirmation");
+    expect(card.textContent).toContain(`${"a".repeat(239)}😀…`);
+    expect(card.textContent).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
+
+  it("wraps provider texts in bdi, including the chosen label", async () => {
+    const rlo = "\u202e";
+    renderChatPanel();
+    await askConfirmation({
+      title: `T${rlo}itle`,
+      detail: "Detail",
+      options: [{ id: "no", label: `No${rlo}pe`, kind: "reject" }],
+    });
+    const card = await screen.findByTestId("provider-confirmation");
+    const bdis = Array.from(card.querySelectorAll("bdi")).map((b) => b.textContent);
+    expect(bdis).toEqual([`T${rlo}itle`, "Detail", `No${rlo}pe`]);
+    await emit(onChatProviderConfirmationSettled as never, {
+      sessionId: "session-1",
+      key: "r1",
+      chosenOptionId: "no",
+    });
+    await waitFor(() => {
+      const result = screen.getByTestId("provider-confirmation-result");
+      expect(result.querySelector("bdi")?.textContent).toBe(`No${rlo}pe`);
+      expect(result).toHaveTextContent(`Du hast gewählt: No${rlo}pe`);
+    });
+  });
+
+  it("shows the not-run cue before the title in the foreground colour only while open", async () => {
+    renderChatPanel();
+    await askConfirmation();
+    const card = await screen.findByTestId("provider-confirmation");
+    const cue = within(card).getByText(/führt nichts auf dem Server aus|nichts auf dem Server/i);
+    const title = within(card).getByText("Allow tool X?");
+    expect(cue.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cue.className).not.toContain("text-fg-subtle");
+    expect(cue.className).not.toContain("text-fg-muted");
+    await emit(onChatProviderConfirmationSettled as never, {
+      sessionId: "session-1",
+      key: "r1",
+      chosenOptionId: "once",
+    });
+    await waitFor(() => expect(card).toHaveAttribute("data-status", "answered"));
+    expect(within(card).queryByText(/nichts auf dem Server/i)).toBeNull();
+  });
+
   it("collapses long text", async () => {
     renderChatPanel();
     await askConfirmation({ detail: "x".repeat(1000) });
@@ -207,6 +256,78 @@ describe("provider confirmation card", () => {
     expect(screen.getByRole("region", { name: "Frage des KI-Anbieters" })).toBeInTheDocument();
   });
 
+  it("does not take focus from the composer when a question appears", async () => {
+    renderChatPanel();
+    const composer = await screen.findByRole("textbox");
+    composer.focus();
+    await askConfirmation();
+    await screen.findByRole("button", { name: "Reject" });
+    expect(document.activeElement).toBe(composer);
+  });
+
+  it("focuses the reject option when focus is not in a text field", async () => {
+    renderChatPanel();
+    (await screen.findByRole("textbox")).blur();
+    await askConfirmation();
+    const reject = await screen.findByRole("button", { name: "Reject" });
+    await waitFor(() => expect(reject).toHaveFocus());
+  });
+
+  it("moves focus off <body> after an answer", async () => {
+    renderChatPanel();
+    const composer = await screen.findByRole("textbox");
+    await askConfirmation();
+    const reject = await screen.findByRole("button", { name: "Reject" });
+    await waitFor(() => expect(reject).toHaveFocus());
+    fireEvent.click(reject);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Reject" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(composer));
+  });
+
+  it("focuses reject again when a failed answer reopens the card and no text field has focus", async () => {
+    let rejectAnswer: (e: Error) => void = () => {};
+    vi.mocked(answerProviderConfirmation).mockImplementationOnce(
+      () => new Promise<void>((_, rej) => (rejectAnswer = rej)),
+    );
+    renderChatPanel();
+    const composer = await screen.findByRole("textbox");
+    await askConfirmation();
+    const reject = await screen.findByRole("button", { name: "Reject" });
+    await waitFor(() => expect(reject).toHaveFocus());
+    fireEvent.click(reject);
+    await waitFor(() => expect(composer).toHaveFocus());
+    composer.blur();
+    await act(async () => rejectAnswer(new Error("boom")));
+    const again = await screen.findByRole("button", { name: "Reject" });
+    await waitFor(() => expect(again).toHaveFocus());
+  });
+
+  it("leaves a focused text field alone when a failed answer reopens the card", async () => {
+    let rejectAnswer: (e: Error) => void = () => {};
+    vi.mocked(answerProviderConfirmation).mockImplementationOnce(
+      () => new Promise<void>((_, rej) => (rejectAnswer = rej)),
+    );
+    renderChatPanel();
+    const composer = await screen.findByRole("textbox");
+    await askConfirmation();
+    const reject = await screen.findByRole("button", { name: "Reject" });
+    await waitFor(() => expect(reject).toHaveFocus());
+    fireEvent.click(reject);
+    await waitFor(() => expect(composer).toHaveFocus());
+    await act(async () => rejectAnswer(new Error("boom")));
+    await screen.findByRole("button", { name: "Reject" });
+    expect(composer).toHaveFocus();
+  });
+
+  it("a card without a reject option focuses nothing", async () => {
+    renderChatPanel();
+    const composer = await screen.findByRole("textbox");
+    composer.blur();
+    await askConfirmation({ options: OPTIONS.filter((o) => o.kind !== "reject") });
+    await screen.findByRole("button", { name: "Allow once" });
+    expect(document.body).toHaveFocus();
+  });
+
   it("keeps 'new chat' disabled while the question is open, like a command confirmation", async () => {
     renderChatPanel();
     await askConfirmation();
@@ -217,7 +338,7 @@ describe("provider confirmation card", () => {
     await waitFor(() => expect(newChat).toBeEnabled());
   });
 
-  it("ignores a second request that reuses the id of an open one", async () => {
+  it("ignores a second event with the key of a shown card", async () => {
     renderChatPanel();
     await askConfirmation();
     await askConfirmation({ title: "Duplicate" });
@@ -225,29 +346,59 @@ describe("provider confirmation card", () => {
     expect(screen.queryByText("Duplicate")).toBeNull();
   });
 
-  it("a request reusing the id of a settled one is shown and does not rewrite the earlier card", async () => {
+  it("a settled event for one key never changes the card of another key (race a)", async () => {
     renderChatPanel();
     await askConfirmation({ title: "First" });
-    await emit(onChatProviderConfirmationSettled as never, {
-      sessionId: "session-1",
-      requestId: "r1",
-      chosenOptionId: "once",
-    });
-    await askConfirmation({ title: "Second" });
+    // The provider reuses its request id before the settled event of the
+    // first question arrives: the new question has its own key.
+    await askConfirmation({ title: "Second", key: "r2" });
     await waitFor(() => expect(screen.getAllByTestId("provider-confirmation")).toHaveLength(2));
-    expect(
-      within(screen.getAllByTestId("provider-confirmation")[1]).getByRole("button", { name: "Reject" }),
-    ).toBeInTheDocument();
     await emit(onChatProviderConfirmationSettled as never, {
       sessionId: "session-1",
-      requestId: "r1",
-      chosenOptionId: null,
+      key: "r1",
+      chosenOptionId: "once",
     });
     await waitFor(() => {
       const [first, second] = screen.getAllByTestId("provider-confirmation");
       expect(first).toHaveAttribute("data-status", "answered");
-      expect(second).toHaveAttribute("data-status", "cancelled");
+      expect(second).toHaveAttribute("data-status", "open");
     });
+    fireEvent.click(
+      within(screen.getAllByTestId("provider-confirmation")[1]).getByRole("button", { name: "Reject" }),
+    );
+    expect(answerProviderConfirmation).toHaveBeenCalledWith("session-1", "r2", "no");
+  });
+
+  it("a settled event for an unknown key is ignored", async () => {
+    renderChatPanel();
+    await askConfirmation();
+    await emit(onChatProviderConfirmationSettled as never, {
+      sessionId: "session-1",
+      key: "other",
+      chosenOptionId: null,
+    });
+    await screen.findByTestId("provider-confirmation");
+    expect(screen.getByTestId("provider-confirmation")).toHaveAttribute("data-status", "open");
+  });
+
+  it("a re-sync that lost the cancel of A and the request of B closes A and shows B (race b)", async () => {
+    renderChatPanel();
+    await askConfirmation({ title: "Question A" });
+    await screen.findByTestId("provider-confirmation");
+    vi.mocked(getChatResync).mockResolvedValue({
+      history: [],
+      pendingProposal: null,
+      openProviderConfirmations: [{ key: "r2", title: "Question B", detail: null, options: OPTIONS }],
+    } as never);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(screen.getAllByTestId("provider-confirmation")).toHaveLength(2));
+    const [a, b] = screen.getAllByTestId("provider-confirmation");
+    expect(a).toHaveAttribute("data-status", "cancelled");
+    expect(b).toHaveAttribute("data-status", "open");
+    fireEvent.click(within(b).getByRole("button", { name: "Reject" }));
+    expect(answerProviderConfirmation).toHaveBeenCalledWith("session-1", "r2", "no");
   });
 
   it("a re-sync cancels an open card the backend no longer holds open", async () => {
@@ -257,7 +408,7 @@ describe("provider confirmation card", () => {
     vi.mocked(getChatResync).mockResolvedValue({
       history: [],
       pendingProposal: null,
-      openProviderRequests: [],
+      openProviderConfirmations: [],
     } as never);
     act(() => {
       document.dispatchEvent(new Event("visibilitychange"));
@@ -276,7 +427,7 @@ describe("provider confirmation card", () => {
     vi.mocked(getChatResync).mockResolvedValue({
       history: [],
       pendingProposal: null,
-      openProviderRequests: ["r1"],
+      openProviderConfirmations: [{ key: "r1", title: "Allow tool X?", detail: null, options: OPTIONS }],
     } as never);
     act(() => {
       document.dispatchEvent(new Event("visibilitychange"));

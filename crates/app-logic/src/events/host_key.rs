@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use super::{emit, EventEmitter};
+use crate::dto::StoredHostKeyDto;
 use crate::event_names as names;
 use crate::ids::SessionId;
 
@@ -38,6 +39,10 @@ pub(crate) struct HostKeyVerificationNeededPayload {
     /// Algorithm name of the key the server offers now (e.g.
     /// `ssh-ed25519`); `null` when it cannot be determined. Display-only.
     key_type: Option<String>,
+    /// Only for `kind: Mismatch` when the host has no stored key of the
+    /// offered algorithm: the keys stored for it (algorithm and
+    /// fingerprint), shown as "known". Empty otherwise. Display-only.
+    known_keys: Vec<StoredHostKeyDto>,
     /// Name the user gave the saved server this connection belongs to;
     /// `None` when there is none. Display-only: never used for the trust
     /// decision or the known-hosts entry.
@@ -59,6 +64,7 @@ pub fn emit_host_key_verification_needed(
     fingerprint: String,
     expected_fingerprint: Option<String>,
     key_type: Option<String>,
+    known_keys: Vec<StoredHostKeyDto>,
     server_name: Option<String>,
 ) {
     emit(
@@ -73,7 +79,51 @@ pub fn emit_host_key_verification_needed(
             fingerprint,
             expected_fingerprint,
             key_type,
+            known_keys,
             server_name,
+        },
+    );
+}
+
+/// Issue #37: warum eine Host-Key-Abfrage im Backend geendet hat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub enum HostKeyPromptEndReason {
+    /// Der Nutzer hat über `confirm_host_key` entschieden.
+    Decided,
+    /// Frist abgelaufen — gilt als Ablehnung (Spec 0068, Teil 5b).
+    TimedOut,
+    /// Wartender aufgegeben (Neu-Registrierung, App-Ende) — Abbruch.
+    Abandoned,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub(crate) struct HostKeyVerificationEndedPayload {
+    session_id: SessionId,
+    prompt_id: u64,
+    reason: HostKeyPromptEndReason,
+}
+
+/// Issue #37: das Backend wartet nicht mehr auf die Abfrage `prompt_id`
+/// (jeder Ausgang des Wartens, auch `Decided`). Rein informativ fürs
+/// Frontend — schließt dort die passende Abfrage; an der Vertrauens-
+/// entscheidung ändert das Ereignis nichts.
+pub fn emit_host_key_verification_ended(
+    emitter: &dyn EventEmitter,
+    session_id: SessionId,
+    prompt_id: u64,
+    reason: HostKeyPromptEndReason,
+) {
+    emit(
+        emitter,
+        names::HOST_KEY_VERIFICATION_ENDED,
+        &HostKeyVerificationEndedPayload {
+            session_id,
+            prompt_id,
+            reason,
         },
     );
 }

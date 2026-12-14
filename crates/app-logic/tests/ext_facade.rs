@@ -9,8 +9,8 @@ use std::sync::Arc;
 use app_logic::ext::{
     self, AiProvider, AiProviderBuildInput, AiProviderBuildPurpose, AiProviderKind,
     AiProviderKindRegistry, AiProviderKindTestFuture, AiProviderKindTestOutcome, AiUsageObserver,
-    AiUsagePurpose, AiUsageRecord, AppState, ChatContentExtension, PendingContent, PromptLanguage,
-    ResolvedBlock, ServerScope, SessionExtension,
+    AiUsagePurpose, AiUsageRecord, AppState, ChatContentExtension, ExposeSecret, PendingContent,
+    PromptLanguage, ResolvedBlock, SecretString, ServerScope, SessionExtension,
 };
 use ssh_manager_core::shared::ServerId;
 
@@ -18,7 +18,7 @@ mod fixture {
     use std::sync::Arc;
 
     use app_logic::confirmation::ConfirmationRegistry;
-    use app_logic::ext::{AppState, FileHostKeyStore};
+    use app_logic::ext::AppState;
     use persistence_sqlite::SqliteProfileStore;
     use ssh_manager_core::profiles::{CredentialError, CredentialRef, CredentialResult};
     use ssh_manager_core::ssh::{HostKeyDecision, HostKeyStore, SshError};
@@ -37,10 +37,14 @@ mod fixture {
 
     struct NoCredentials;
     impl ssh_manager_core::profiles::CredentialStore for NoCredentials {
-        fn get(&self, r: &CredentialRef) -> CredentialResult<secrecy::SecretString> {
+        fn get(&self, r: &CredentialRef) -> CredentialResult<app_logic::ext::SecretString> {
             Err(CredentialError::NotFound(r.clone()))
         }
-        fn set(&self, _r: &CredentialRef, _v: secrecy::SecretString) -> CredentialResult<()> {
+        fn set(
+            &self,
+            _r: &CredentialRef,
+            _v: app_logic::ext::SecretString,
+        ) -> CredentialResult<()> {
             Ok(())
         }
         fn delete(&self, _r: &CredentialRef) -> CredentialResult<()> {
@@ -70,7 +74,14 @@ mod fixture {
             credential_store: Arc::new(NoCredentials),
             key_file_reader: Arc::new(ssh_manager_core::ssh::mock::MockKeyFileReader::new()),
             keychain: credentials_keyring::KeychainAvailability::Available,
-            file_host_keys: Arc::new(FileHostKeyStore::load(dir.join("hk.json")).unwrap()),
+            database_host_keys: Arc::new(
+                app_logic::ext::DatabaseHostKeyStore::load(
+                    db.security_store(tokio::runtime::Handle::current()),
+                )
+                .await
+                .unwrap(),
+            ),
+            security_store: db.security_store(tokio::runtime::Handle::current()),
             host_key_store: Arc::new(NoHostKeys),
             data_changes,
             connector: Arc::new(app_logic::test_connection::RealConnector),
@@ -155,6 +166,48 @@ impl AiProviderKind for MyKind {
     }
 }
 
+/// A kind that needs a credential and reads it through the facade types only.
+struct MyKeyKind;
+
+impl AiProviderKind for MyKeyKind {
+    fn id(&self) -> &str {
+        "facade_key_kind"
+    }
+    fn needs_credential(&self) -> bool {
+        true
+    }
+    fn validate_settings(&self, _settings: &serde_json::Value) -> Result<(), String> {
+        Ok(())
+    }
+    fn build(&self, input: AiProviderBuildInput<'_>) -> Result<Box<dyn AiProvider>, String> {
+        let key = input.credential.ok_or("missing credential")?;
+        Err(format!("key={}", key.expose_secret()))
+    }
+    fn test(&self, _input: AiProviderBuildInput<'_>) -> AiProviderKindTestFuture<'_> {
+        Box::pin(async { AiProviderKindTestOutcome::Valid })
+    }
+}
+
+#[test]
+fn test_credential_kind_reads_secret_through_the_facade() {
+    let registry = AiProviderKindRegistry::new(vec![Arc::new(MyKeyKind)]).unwrap();
+    let kind = registry.get("facade_key_kind").unwrap();
+    assert!(kind.needs_credential());
+    let settings = serde_json::json!({});
+    let input = AiProviderBuildInput {
+        settings: &settings,
+        model: "m",
+        credential: Some(SecretString::from("sk-facade-secret".to_string())),
+        purpose: AiProviderBuildPurpose::Chat,
+        supports_native_tool_calling: true,
+        max_tokens_override: None,
+    };
+    // The input's Debug output never shows the plaintext.
+    let debug = format!("{input:?}");
+    assert!(!debug.contains("sk-facade-secret"), "{debug}");
+    assert_eq!(kind.build(input).err().unwrap(), "key=sk-facade-secret");
+}
+
 #[tokio::test]
 async fn test_ai_provider_kind_registers_through_the_facade() {
     let registry = AiProviderKindRegistry::new(vec![Arc::new(MyKind)]).unwrap();
@@ -189,7 +242,7 @@ async fn test_extension_uses_only_the_facade() {
     assert!(profiles.list_servers().await.unwrap().is_empty());
     let snapshot = ext::backup_store(&state);
     let _ = snapshot;
-    let host_keys = ext::file_host_keys(&state);
+    let host_keys = ext::database_host_keys(&state);
     let _ = host_keys;
     assert!(ext::open_session_server_ids(&state).is_empty());
     ext::rebuild_redactors_for_open_sessions(&state).await;

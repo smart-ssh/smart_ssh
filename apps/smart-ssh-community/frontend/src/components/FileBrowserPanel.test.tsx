@@ -1522,7 +1522,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
   });
 
   const enableElevation = async (alreadyRendered = false) => {
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
       active: true,
       targetUser: "root",
       sftpServerPath: "/usr/lib/openssh/sftp-server",
@@ -1568,7 +1568,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
   });
 
   it("explains a missing sudo rule with the tailored sudoers line and an honest warning", async () => {
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
       active: false,
       targetUser: "root",
       sftpServerPath: "/usr/lib/openssh/sftp-server",
@@ -1598,7 +1598,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
   });
 
   it("shows the unsafe sftp-server message and no sudoers line", async () => {
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
       active: false,
       targetUser: "root",
       sftpServerPath: "/usr/lib/openssh/sftp-server",
@@ -1614,7 +1614,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
   });
 
   it("warns in the file browser when elevated mode started with an unsafe sftp-server", async () => {
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ runningOperations: [], serverLogging: false, sudoAuth: null,
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
       active: true,
       targetUser: "root",
       sftpServerPath: "/usr/lib/openssh/sftp-server",
@@ -1630,7 +1630,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
   });
 
   it("can elevate to another user (A4) and names that user everywhere", async () => {
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
       active: true,
       targetUser: "www-data",
       sftpServerPath: "/usr/lib/openssh/sftp-server",
@@ -1643,7 +1643,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
     fireEvent.change(screen.getByLabelText("Ziel-Nutzer"), { target: { value: "www-data" } });
     fireEvent.click(screen.getByRole("button", { name: "Erhöhen" }));
 
-    await waitFor(() => expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "www-data", false));
+    await waitFor(() => expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "www-data", false, null, null));
     expect(await screen.findByRole("alert")).toHaveTextContent("www-data");
   });
 
@@ -1678,7 +1678,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
   });
 
   it("closes the menu with Escape and returns focus to the arrow button; remembers the user", async () => {
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
       active: false,
       targetUser: "postgres",
       sftpServerPath: null,
@@ -1697,7 +1697,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
     fireEvent.click(screen.getByRole("menuitem"));
     fireEvent.change(screen.getByLabelText("Ziel-Nutzer"), { target: { value: "postgres" } });
     fireEvent.click(screen.getByRole("button", { name: "Erhöhen" }));
-    await waitFor(() => expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "postgres", false));
+    await waitFor(() => expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "postgres", false, null, null));
     // The arrow is disabled until enabling has finished (`finally` after the
     // mock resolved); wait for that end state, not just for the call.
     await waitFor(() => expect(arrow).toBeEnabled());
@@ -1709,7 +1709,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
 
   it("uses root when no target user is given", async () => {
     await enableElevation();
-    expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "root", false);
+    expect(sftpElevationEnable).toHaveBeenCalledWith("session-1", "root", false, null, null);
   });
 
   it("a drag-and-drop upload after switching uses the elevated channel (no stale closure)", async () => {
@@ -1723,7 +1723,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
         return Promise.resolve();
       });
     });
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
       active: true,
       targetUser: "root",
       sftpServerPath: "/usr/lib/openssh/sftp-server",
@@ -1759,7 +1759,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
   it("a drop via the listener registered before switching elevated on uploads as root", async () => {
     vi.mocked(sftpExists).mockResolvedValue(false);
     vi.mocked(sftpUpload).mockResolvedValue(undefined);
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
       active: true,
       targetUser: "root",
       sftpServerPath: "/usr/lib/openssh/sftp-server",
@@ -1864,7 +1864,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
 
   it("reports the elevated user upward so it stays visible when the browser is hidden", async () => {
     const onElevationChange = vi.fn();
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
       active: true,
       targetUser: "root",
       sftpServerPath: "/usr/lib/openssh/sftp-server",
@@ -1921,7 +1921,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
     });
 
     it("does not show the menu again after elevating and returning to normal rights", async () => {
-      vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+      vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
         active: true,
         targetUser: "root",
         sftpServerPath: "/usr/lib/openssh/sftp-server",
@@ -2041,7 +2041,7 @@ describe("FileBrowserPanel elevated mode (Spec 0067, A5)", () => {
 
   it("off -> elevated (issue #656): offers 'Upload as root' and sends root explicitly", async () => {
     arrangeEditMocks();
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
       active: true,
       targetUser: "root",
       sftpServerPath: "/usr/lib/openssh/sftp-server",
@@ -2347,9 +2347,9 @@ describe("FileBrowserPanel UI language (issue #91)", () => {
       act(() =>
         h.started({ sessionId: "session-1", transferId: "t1", kind: "download", fileName: "f.bin", totalBytes: 10 * MB }),
       );
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 0, totalBytes: 10 * MB });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 0, totalBytes: 10 * MB, folder: null } });
       now += 2000;
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 2 * MB, totalBytes: 10 * MB });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 2 * MB, totalBytes: 10 * MB, folder: null } });
       expect(screen.getByText("1.0 MB/s")).toBeVisible();
       expect(screen.getByText("00:08 left")).toBeVisible();
     });
@@ -2362,10 +2362,10 @@ describe("FileBrowserPanel UI language (issue #91)", () => {
         h.started({ sessionId: "session-1", transferId: "t1", kind: "download", fileName: "dir", totalBytes: null }),
       );
       const folder = (bytesDone: number) => ({ filesDone: 1, filesTotal: 3, bytesDone, bytesTotal: 20 * MB });
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 0, totalBytes: 1, folder: folder(0) });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 0, totalBytes: 1, folder: folder(0) } });
       now += 2000;
       // Per-file values are tiny; only the folder aggregate may drive the row.
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 1, totalBytes: 1, folder: folder(4 * MB) });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 1, totalBytes: 1, folder: folder(4 * MB) } });
       expect(screen.getByText("2.0 MB/s")).toBeVisible();
       expect(screen.getByText("00:08 left")).toBeVisible();
     });
@@ -2377,9 +2377,9 @@ describe("FileBrowserPanel UI language (issue #91)", () => {
       act(() =>
         h.started({ sessionId: "session-1", transferId: "t1", kind: "upload", fileName: "u.bin", totalBytes: null }),
       );
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 0, totalBytes: null });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 0, totalBytes: null, folder: null } });
       now += 2000;
-      h.emit({ sessionId: "session-1", transferId: "t1", bytesDone: 2 * MB, totalBytes: null });
+      h.emit({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 2 * MB, totalBytes: null, folder: null } });
       expect(screen.getByText("1.0 MB/s")).toBeVisible();
       expect(screen.queryByText(/left/)).not.toBeInTheDocument();
     });
@@ -2908,7 +2908,7 @@ describe("FileBrowserPanel context menu on empty space (issue #570)", () => {
   describe("transfer rows across an elevation switch (issue #621)", () => {
     type Handler<T> = (event: T) => void;
     const enableElevation = async () => {
-      vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+      vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
         active: true,
         targetUser: "root",
         sftpServerPath: "/usr/lib/openssh/sftp-server",
@@ -2952,7 +2952,7 @@ describe("FileBrowserPanel context menu on empty space (issue #570)", () => {
         ),
       );
     const finish = (h: ReturnType<typeof subscribe>, error: string | null, id = "t1") =>
-      act(() => h.finished.forEach((fn) => fn({ sessionId: "session-1", transferId: id, error })));
+      act(() => h.finished.forEach((fn) => fn({ sessionId: "session-1", transferId: id, entriesDone: null, end: error === null ? { state: "finished" } : { state: "failed", error } })));
 
     it("a transfer finishing right after elevation is switched off ends as done, with a note", async () => {
       const h = subscribe();
@@ -3046,7 +3046,7 @@ describe("FileBrowserPanel context menu on empty space (issue #570)", () => {
       start(h);
       act(() =>
         progress.forEach((fn) =>
-          fn({ sessionId: "session-1", transferId: "t1", bytesDone: 4, totalBytes: 10 }),
+          fn({ sessionId: "session-1", transferId: "t1", progress: { kind: "bytes", bytesDone: 4, totalBytes: 10, folder: null } }),
         ),
       );
       expect(screen.getByRole("progressbar", { name: "big.bin" })).toHaveAttribute("aria-valuenow", "4");
@@ -3055,7 +3055,7 @@ describe("FileBrowserPanel context menu on empty space (issue #570)", () => {
 
       act(() =>
         h.finished.forEach((fn) =>
-          fn({ sessionId: "session-1", transferId: "t1", error: null, stopped: "cancelled" }),
+          fn({ sessionId: "session-1", transferId: "t1", end: { state: "cancelled", incompleteRemotePath: null }, entriesDone: null }),
         ),
       );
       expect(screen.getByText("big.bin: abgebrochen")).toBeVisible();
@@ -3079,7 +3079,7 @@ describe("FileBrowserPanel context menu on empty space (issue #570)", () => {
       const emit = (done: number, total: number | null) =>
         act(() =>
           progress.forEach((fn) =>
-            fn({ sessionId: "session-1", transferId: "d1", bytesDone: 0, totalBytes: null, entries: { done, total } }),
+            fn({ sessionId: "session-1", transferId: "d1", progress: { kind: "entries", done, total } }),
           ),
         );
       emit(4120, 10951);
@@ -3093,7 +3093,7 @@ describe("FileBrowserPanel context menu on empty space (issue #570)", () => {
       expect(sftpCancelTransfer).toHaveBeenCalledWith("session-1", "d1");
       act(() =>
         h.finished.forEach((fn) =>
-          fn({ sessionId: "session-1", transferId: "d1", error: null, stopped: "cancelled", entriesDone: 4200 }),
+          fn({ sessionId: "session-1", transferId: "d1", end: { state: "cancelled", incompleteRemotePath: null }, entriesDone: 4200 }),
         ),
       );
       expect(screen.getByText(/\/tmp\/gross: abgebrochen/)).toBeVisible();
@@ -3154,7 +3154,7 @@ describe("FileBrowserPanel menus stay inside the window (issue #627)", () => {
   });
 
   it("shifts the target user form inside the window near the right edge", async () => {
-    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null,
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ warning: null, runningOperations: [], serverLogging: false, sudoAuth: null, unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
       active: true,
       targetUser: "root",
       sftpServerPath: "",
@@ -3271,7 +3271,7 @@ describe("FileBrowserPanel edit flow errors (issue #655)", () => {
       const transferId = `t-${Math.random()}`;
       act(() => {
         started?.({ sessionId: "session-1", transferId, kind: "upload", fileName: "a.txt", totalBytes: 3 });
-        finished?.({ sessionId: "session-1", transferId, error: message, stopped: null });
+        finished?.({ sessionId: "session-1", transferId, end: { state: "failed", error: message }, entriesDone: null });
       });
       throw { message };
     });
@@ -3305,7 +3305,7 @@ describe("FileBrowserPanel edit flow errors (issue #655)", () => {
     // A different file is uploaded while the edit session is idle.
     act(() => {
       started!({ sessionId: "session-1", transferId: "n1", kind: "upload", fileName: "other.txt", totalBytes: 3 });
-      finished!({ sessionId: "session-1", transferId: "n1", error: "kaputt", stopped: null });
+      finished!({ sessionId: "session-1", transferId: "n1", end: { state: "failed", error: "kaputt" }, entriesDone: null });
     });
     expect(screen.getByText(/other\.txt: kaputt/)).toBeVisible();
   }, 15000);

@@ -267,6 +267,9 @@ impl AuthAttemptLog {
 /// dadurch spätestens beim nächsten `select!`-Durchlauf).
 /// PTY width that makes the test server refuse the following shell request.
 pub const REFUSE_SHELL_COLS: u32 = 13;
+/// PTY width that makes the test server never answer the following shell
+/// request (issue #1767).
+pub const SILENT_SHELL_COLS: u32 = 17;
 
 pub struct RunningTestServer {
     pub addr: SocketAddr,
@@ -396,6 +399,8 @@ impl RunningTestServer {
                                 channels: HashMap::new(),
                                 no_echo: HashSet::new(),
                 refuse_shell: HashSet::new(),
+                silent_shell: HashSet::new(),
+                silent_subsystem: false,
                                 sftp_root,
                                 exec_channel,
                                 sudo_stdin,
@@ -454,6 +459,11 @@ struct TestHandler {
     /// Issue #1665: channels whose shell request is refused (PTY width
     /// [`REFUSE_SHELL_COLS`]).
     refuse_shell: HashSet<ChannelId>,
+    /// Issue #1767: channels whose shell request is never answered.
+    silent_shell: HashSet<ChannelId>,
+    /// Issue #1767: set by the `silent-sftp` exec; the connection's later
+    /// subsystem requests are never answered.
+    silent_subsystem: bool,
     sftp_root: PathBuf,
     /// Spec 0085, A2.1/T14: bekommt nur das SFTP-Subsystem des über `exec`
     /// geöffneten Kanals mit — das normale `sftp`-Subsystem soll den Zähler
@@ -475,6 +485,96 @@ struct TestHandler {
 }
 
 impl TestHandler {
+    /// Spec 0018: an AI command `sudo -S -p '<marker>' -v && printf '%s\n'
+    /// '<done>' && sudo -n … <mode>; exit $?` (no sftp-server), played
+    /// as `sudo -v` followed by the command:
+    /// - `ask`: `sudo -v` prompts with the marker and takes "secret" (a
+    ///   wrong password gets a second marker); then `<done>` and "ran".
+    /// - `noprompt`: credentials cached or NOPASSWD: `<done>` and "ran" at
+    ///   once.
+    /// - `forged`: no prompt; after `<done>` the started command prints 9 KiB
+    ///   on stderr and then the marker itself, as if it were sudo asking.
+    /// - `silent`: neither prompt nor output (e.g. a PAM module asking with
+    ///   its own prompt, not the marker).
+    ///
+    /// All then read stdin up to EOF; every byte is logged.
+    fn simulated_sudo_command(
+        &mut self,
+        channel: ChannelId,
+        command: &str,
+        session: &mut Session,
+    ) -> Result<(), russh::Error> {
+        let quoted = |after: &str| {
+            command
+                .split_once(after)
+                .and_then(|(_, rest)| rest.split('\'').next())
+                .unwrap_or("")
+                .to_string()
+        };
+        let marker = quoted("sudo -S -p '");
+        let done = format!("{}\n", quoted("printf '%s\\n' '"));
+        let mode = command
+            .trim_end_matches("; exit $?")
+            .rsplit(' ')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        let Some(mut chan) = self.channels.remove(&channel) else {
+            session.channel_failure(channel)?;
+            return Ok(());
+        };
+        session.channel_success(channel)?;
+        self.no_echo.insert(channel);
+        let log = self.sudo_stdin.clone();
+        tokio::spawn(async move {
+            let mut err = chan.make_writer_ext(Some(1));
+            let asks = mode == "ask";
+            match mode.as_str() {
+                "ask" => {
+                    let _ = err.write_all(marker.as_bytes()).await;
+                }
+                "noprompt" => {
+                    let _ = chan.data(done.as_bytes()).await;
+                    let _ = chan.data(&b"ran\n"[..]).await;
+                }
+                "forged" => {
+                    let _ = chan.data(done.as_bytes()).await;
+                    let mut noise = vec![b'x'; 9 * 1024];
+                    noise.extend_from_slice(marker.as_bytes());
+                    let _ = err.write_all(&noise).await;
+                }
+                _ => {}
+            }
+            let mut ok = !asks;
+            let mut line = Vec::new();
+            loop {
+                match chan.wait().await {
+                    Some(russh::ChannelMsg::Data { data }) => {
+                        log.lock().unwrap().extend_from_slice(&data);
+                        line.extend_from_slice(&data);
+                        if asks && !ok && line.ends_with(b"\n") {
+                            if line == b"secret\n" {
+                                ok = true;
+                                let _ = chan.data(done.as_bytes()).await;
+                                let _ = chan.data(&b"ran\n"[..]).await;
+                            } else {
+                                let _ = err.write_all(b"Sorry, try again.\n").await;
+                                let _ = err.write_all(marker.as_bytes()).await;
+                                line.clear();
+                            }
+                        }
+                    }
+                    Some(russh::ChannelMsg::Eof | russh::ChannelMsg::Close) | None => break,
+                    Some(_) => {}
+                }
+            }
+            let _ = chan.exit_status(u32::from(!ok)).await;
+            let _ = chan.eof().await;
+            let _ = chan.close().await;
+        });
+        Ok(())
+    }
+
     fn ki_partial(round: KiRound) -> Auth {
         Auth::Partial {
             name: "test".into(),
@@ -640,6 +740,9 @@ impl Handler for TestHandler {
             russh_sftp::server::run(chan.into_stream(), handler).await;
             return Ok(());
         }
+        if command.starts_with("sudo -S -p '") && command.contains("' -v && printf ") {
+            return self.simulated_sudo_command(channel, &command, session);
+        }
         // Issue #1191: simulated `sudo -S -k -p '<marker>' … <path>`. The
         // sftp-server path selects the behaviour: `/pw/` asks for the
         // password "secret" (marker on stderr) and serves SFTP after it,
@@ -716,6 +819,20 @@ impl Handler for TestHandler {
         if let Some(rest) = command.strip_prefix("open-server-channels ") {
             session.channel_success(channel)?;
             spawn_server_channel_opens(session.handle(), channel, rest);
+            return Ok(());
+        }
+        // Issue #1767: a server that never answers the exec request.
+        if command == "silent-exec" {
+            return Ok(());
+        }
+        // Issue #1767: accepted, but this connection never answers a later
+        // subsystem request.
+        if command == "silent-sftp" {
+            self.silent_subsystem = true;
+            session.channel_success(channel)?;
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            session.close(channel)?;
             return Ok(());
         }
         // Issue #1665: a server that refuses the exec request.
@@ -800,6 +917,9 @@ impl Handler for TestHandler {
         if col_width == REFUSE_SHELL_COLS {
             self.refuse_shell.insert(channel);
         }
+        if col_width == SILENT_SHELL_COLS {
+            self.silent_shell.insert(channel);
+        }
         session.channel_success(channel)?;
         Ok(())
     }
@@ -811,6 +931,9 @@ impl Handler for TestHandler {
     ) -> Result<(), Self::Error> {
         if self.refuse_shell.contains(&channel) {
             session.channel_failure(channel)?;
+            return Ok(());
+        }
+        if self.silent_shell.contains(&channel) {
             return Ok(());
         }
         session.channel_success(channel)?;
@@ -900,6 +1023,9 @@ impl Handler for TestHandler {
         name: &str,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.silent_subsystem {
+            return Ok(());
+        }
         if name != "sftp" {
             session.channel_failure(channel_id)?;
             return Ok(());

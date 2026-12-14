@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "无法检查（数据库不可读），将尽可能移除：{{label}}",
     "identityFilePassphraseMayBeDeleted": "如果为此密钥文件保存了口令短语，也会一并移除。密钥文件本身在磁盘上保持不变——它从不在数据库中。",
     "serverWillLoseJumpHost": "将失去对此服务器的跳板机引用：{{name}}",
-    "deleteAlwaysRemovesHistory": "这也会永久删除该服务器的聊天记录、备注和标签。",
+    "deleteAlwaysRemovesHistory": "这也会永久删除该服务器的聊天记录、备注、标签和过滤规则。",
     "confirmDeleteServer": "永久删除",
     "testResult": {
       "success": "连接成功",
@@ -313,6 +313,8 @@
     "sftpServerPathHint": "仅当文件浏览器在提权时自动检测失败才需要填写，例如 /usr/lib/openssh/sftp-server。留空 = 自动。",
     "elevationAllowedLabel": "允许在文件浏览器中使用提升的权限",
     "elevationAllowedHint": "关闭后，文件浏览器不会为此服务器提供提升的权限。",
+    "fileTransferOnlyLabel": "仅文件传输(无终端)",
+    "fileTransferOnlyHint": "跳过终端和命令检查。适用于仅允许 SFTP 的服务器。",
     "startDirectoryLabel": "起始目录（终端和文件浏览器）",
     "startDirectoryPlaceholder": "主目录",
     "startDirectoryHint": "绝对路径（/…）或以 ~/ 开头的路径。终端会通过可见的 cd 切换到该目录，文件浏览器会在此打开。AI 命令始终在主目录中运行。留空 = 主目录。",
@@ -433,6 +435,7 @@
   },
   "confirmDialog": {
     "editableCommand": "命令——可编辑",
+    "hiddenCharsHint": "包含以转义形式显示的隐藏字符；编辑后会按显示的文本发送。",
     "execute": "执行",
     "deny": "拒绝",
     "scopeThisServer": "此服务器",
@@ -615,6 +618,9 @@
     "SSH_SHELL_UNAVAILABLE": "服务器不为此登录提供交互式 shell。",
     "SSH_EXEC_UNAVAILABLE": "服务器不允许此登录运行命令。",
     "SERVER_NO_USABLE_CHANNEL": "服务器不为此登录提供 shell、命令执行或文件传输。",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "此服务器设置为“仅文件传输”,但 SFTP 不可用。要使用终端,请在服务器设置中关闭该选项。",
+    "ACTION_EXEC_MISSING": "此服务器不允许执行命令。AI 的命令未被执行。",
+    "ACTION_SFTP_MISSING": "此服务器不提供文件访问 (SFTP)。AI 的文件操作未被执行。",
     "SSH_TIMEOUT": "服务器没有响应。请检查地址、端口和防火墙，然后重新连接。",
     "SSH_JUMP_HOST_CYCLE": "检测到跳板机链存在循环",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "无法解析凭据",
@@ -678,6 +684,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "AI 二次意见已开启，但无法为本会话建立（提供商已被移除或找不到凭据）。命令不会经过它的检查——请修正设置并重新连接。",
     "REDACTION_INCOMPLETE": "无法加载此服务器的部分机密值；发送给 AI 的内容中可能未对其进行遮盖。",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "无法读取服务器的当前标签——需要确认",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "服务器的 shell 不是 POSIX shell（sh、bash、dash、ksh、ash、mksh、posh）或无法确定，可能会以不同于过滤器的方式解读命令——需要确认",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "风险被评为红色，或无法可靠评估（例如过长）——始终需要确认",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "更新备注始终需要确认",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "写入文件始终需要确认",
@@ -720,6 +727,7 @@
     "CHAT_SESSION_NOT_FOUND": "这个已保存的聊天已不存在。选择“重试”即可正常连接，而不恢复它。",
     "SESSION_NOT_FOUND": "此会话已不再打开。请从服务器列表重新打开。",
     "SSH_SFTP_ALREADY_EXISTS": "已存在同名的文件或文件夹",
+    "SSH_SFTP_TREE_CHANGED": "操作进行时文件夹发生了变化（其中的一个文件夹被替换）；操作已在该处停止。请检查该文件夹，然后重新执行操作",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "文件大于其报告的大小（例如 /proc 下的特殊文件），备份已中止，文件未被修改",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "此设备上找不到密钥文件",
     "SSH_NO_COMMON_ALGORITHM": "与服务器没有共同的 SSH 算法。其 SSH 软件过旧或限制过严。请更新，或启用现代算法。"
@@ -742,7 +750,12 @@
     "copyConfigFailed": "无法复制配置。",
     "tokenReveal": "显示令牌",
     "tokenHide": "隐藏令牌",
-    "copyConfigNote": "即使令牌已隐藏，也会复制包含真实令牌的完整配置。"
+    "copyConfigNote": "即使令牌已隐藏，也会复制包含真实令牌的完整配置。",
+    "startFailedPortInUse": "MCP 服务器无法启动：其端口被另一个程序占用。该程序可能会尝试截获你的 MCP 客户端发送的令牌。请关闭该程序，然后关闭并重新开启服务器。",
+    "startFailed": "MCP 服务器无法启动。",
+    "tokenRenewedAfterFailure": "令牌已更新，服务器启动时还会再次更新，被截获的副本已无用。请在服务器运行后再将令牌填入你的 MCP 客户端。",
+    "tokenNotRenewedAfterFailure": "无法更新令牌，因此服务器保持关闭。请关闭后重新开启以重试。",
+    "tokenShownWhileRunning": "服务器运行后会显示令牌和客户端配置。"
   },
   "firstRunNotice": {
     "title": "开始之前",
@@ -847,6 +860,9 @@
     "editIdentityElevatedOff": "以 {{from}} 身份打开，提权模式现已关闭。",
     "editIdentityElevatedOn": "未使用提权模式打开，现以 {{user}} 身份运行。",
     "editOpenedAs": "（以 {{user}} 身份打开）",
+    "unsafeStartTitle": "仍要启动提权模式吗？",
+    "unsafeStartBody": "sftp-server 的路径不属于 root、可被组或其他用户写入，或无法检查。能够替换它（或路径上的文件夹或链接）的人，会在提权模式启动时成为此服务器上的 root。",
+    "unsafeStartConfirm": "仍然启动",
     "failureTitle": "无法提权",
     "sudoersIntro": "提权模式需要服务器上有针对 sftp-server 的免密码 sudo 规则。下面这一行适用于此服务器和此登录：",
     "sudoersHowTo": "请在服务器上添加它，例如使用“sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”。",
@@ -1011,6 +1027,7 @@
       "quit": "退出",
       "startOver": "重新开始",
       "generateNewKey": "生成新密钥",
+      "convertAndContinue": "转换并继续",
       "continueWithoutMigration": "不迁移，直接继续",
       "setUpMasterPassword": "设置主密码",
       "confirm": "是，继续",
@@ -1146,6 +1163,7 @@
     "transferDelete": "正在删除 {{name}}",
     "transferChmod": "正在更改 {{name}} 的权限",
     "entriesProgress": "{{done}} / {{total}} 项",
+    "onServerRunning": "正在服务器上运行…",
     "entriesChanged": "已更改的项目：{{count}}",
     "transferRemaining": "剩余 {{time}}",
     "loading": "正在加载…",
@@ -1377,6 +1395,9 @@
     "injectionSuspected": "警告：此输出看起来像是注入指令的企图。",
     "injectionSuspectedReason": "检查用 AI 给出的原因：{{reason}}",
     "injectionConfirmReason": "原因：{{reason}}",
+    "openLinkTitle": "在浏览器中打开链接？",
+    "openLinkMessage": "此链接将在你的网页浏览器中打开：\n\n{{url}}",
+    "openLinkOpen": "打开",
     "providerText": {
       "showMore": "显示更多",
       "showLess": "显示更少"
@@ -1438,6 +1459,14 @@
     "splitHandle": "面板分隔条",
     "terminalTab": "终端",
     "filesTab": "文件",
+    "noShell": {
+      "title": "没有可用的 Shell",
+      "text": "此服务器仅允许文件传输。请在文件浏览器中管理文件。"
+    },
+    "noSftp": {
+      "title": "文件传输不可用",
+      "text": "此服务器不提供 SFTP 访问。请使用终端处理文件。"
+    },
     "aiTab": "AI",
     "paneTabs": "会话面板",
     "moreActions": "更多操作",
@@ -1536,8 +1565,8 @@
   "backup": {
     "title": "加密备份",
     "intro": "将你的所有 Smart SSH 数据保存到一个加密文件中，之后可恢复，例如在新电脑上。",
-    "included": "包含：服务器、文件夹、标签、过滤规则、服务器备注、AI 提供商、已保存的凭据（已加密）和受信任的主机密钥。",
-    "excluded": "不包含：聊天记录、使用记录、设备设置和磁盘上的密钥文件。",
+    "included": "包含：服务器、文件夹、标签、过滤规则、服务器备注、AI 提供商、已保存的凭据（已加密）、受信任的主机密钥和安全设置。",
+    "excluded": "不包含：聊天记录、使用记录、其他设备设置、MCP 令牌和磁盘上的密钥文件。",
     "restoreInfo": "恢复会替换此设备上的所有数据。当前数据会先被保存，你的服务器会移到带日期的文件夹。",
     "export": "导出备份…",
     "restore": "从备份恢复…",
@@ -1666,6 +1695,7 @@
     "summaryRunning_other": "{{count}} 个运行中",
     "summaryInterrupted_other": "{{count}} 个已中断",
     "summaryFailed_other": "{{count}} 个失败",
-    "remaining": "剩余 {{time}}"
+    "remaining": "剩余 {{time}}",
+    "mcpServerTitle": "MCP 服务器"
   }
 }

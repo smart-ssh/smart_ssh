@@ -2,14 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../lib/formatDateTime";
 import {
-  commandErrorMessage,
-  largeNoteDialogThresholdChars,
   listNoteRevisions,
-  requestNoteShrink,
   rollbackNote,
   updateGroupNotes,
   updateServerNotes,
 } from "../api/api";
+import { useLargeNote } from "../hooks/useLargeNote";
 import { commandErrorText } from "../api/errorCodes";
 import type { NoteRevisionDto, NoteTarget } from "../api/types";
 import { NoteDiffPreview } from "./NoteDiffPreview";
@@ -48,18 +46,10 @@ export function NotesPanel({ target, currentNotes, onNotesChanged, autoFocus = f
   // gleichzeitig möglich — standardmäßig leer (alles eingeklappt).
   const [expandedRevisionIds, setExpandedRevisionIds] = useState<Set<string>>(new Set());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // Spec 0058, Teil 1 (Etappe 5): `null`, solange der Schwellwert noch
-  // nicht geladen ist — der Hinweis bleibt in dieser Zeit ausgeblendet
-  // (kein falsches "nicht groß genug"-Aufblitzen).
-  const [largeNoteThreshold, setLargeNoteThreshold] = useState<number | null>(null);
-  const [shrinkRequesting, setShrinkRequesting] = useState(false);
-  const [shrinkError, setShrinkError] = useState<string | null>(null);
-
-  useEffect(() => {
-    largeNoteDialogThresholdChars()
-      .then(setLargeNoteThreshold)
-      .catch((err) => console.error(commandErrorMessage(err)));
-  }, []);
+  // Spec 0058, Teil 1 (Etappe 5): Der Hinweis erscheint für Server und
+  // Gruppen; "jetzt zusammenfassen" nur für Server,
+  // `NoteTargetSelector::CurrentServer` kennt keine Gruppen-Variante (s. `orchestration::execute_note_shrink_request`).
+  const largeNote = useLargeNote("Server" in target ? target.Server : null, draft);
 
   // Nur beim Mounten ausgewertet (leere Dependency-Liste) — `NotesPanel`
   // wird über `ServerForm`s `key={selection.id}` (`ManagementView.tsx`)
@@ -132,51 +122,27 @@ export function NotesPanel({ target, currentNotes, onNotesChanged, autoFocus = f
     }
   };
 
-  // Spec 0058, Teil 1 (Etappe 5), optionaler "jetzt zusammenfassen"-Link:
-  // löst denselben KI-Kürzungs-Fluss wie der Sitzungsende-Dialog aus
-  // (Etappe 4, `commands::request_note_shrink`) — inkl. Diff-Bestätigung
-  // über die bereits an der App-Wurzel gemountete `NoteSuggestionToast`.
-  // Nur für Server-Notizen: `NoteTargetSelector::CurrentServer` kennt keine
-  // Gruppen-Variante (s. `orchestration::execute_note_shrink_request`).
-  const handleSummarizeNow = async () => {
-    if (!("Server" in target)) return;
-    setShrinkRequesting(true);
-    setShrinkError(null);
-    try {
-      await requestNoteShrink(target.Server);
-    } catch (err) {
-      setShrinkError(commandErrorText(t, err));
-    } finally {
-      setShrinkRequesting(false);
-    }
-  };
-
-  // Spec 0079, A4: Unicode-Skalarwerte (`[...text].length`), nicht
-  // UTF-16-Code-Einheiten (`.length`) — Zeichen außerhalb der BMP (z. B.
-  // Emoji) zählen sonst doppelt.
-  const isLarge = largeNoteThreshold !== null && [...draft].length >= largeNoteThreshold;
-
   return (
     <div className="space-y-2">
-      {isLarge && (
+      {largeNote.isLarge && (
         <div className="rounded border border-warning-border/50 bg-warning-subtle/30 px-3 py-2 text-xs text-warning-fg-soft">
           <p>
             {t("notes.largeNoteHint")}
           </p>
-          {"Server" in target && (
+          {largeNote.canSummarize && (
             <>
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={handleSummarizeNow}
-                disabled={shrinkRequesting}
+                onClick={largeNote.summarizeNow}
+                disabled={largeNote.requesting}
                 className="mt-1.5 underline"
               >
-                {shrinkRequesting ? t("notes.summarizeRequesting") : t("notes.summarizeNow")}
+                {largeNote.requesting ? t("notes.summarizeRequesting") : t("notes.summarizeNow")}
               </Button>
-              {shrinkError && (
+              {largeNote.error && (
                 <p role="alert" className="mt-1 text-danger-fg-soft">
-                  {shrinkError}
+                  {largeNote.error}
                 </p>
               )}
             </>

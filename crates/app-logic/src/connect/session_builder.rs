@@ -21,7 +21,7 @@ use ssh_manager_core::ai::{AiProvider, ChatMessage, MessageContent, Role, Sessio
 use ssh_manager_core::filter::{EffectiveScope, EvalContext, FilterEngine, PolicyStore};
 use ssh_manager_core::profiles::{effective_notes_sections, ProfileStore, Server};
 use ssh_manager_core::shared::ServerId;
-use ssh_manager_core::ssh::{ConnectionLossWatch, SshTransport};
+use ssh_manager_core::ssh::{CommandShell, ConnectionLossWatch, SshTransport};
 
 use persistence_sqlite::AiProviderConfig;
 
@@ -193,7 +193,24 @@ pub async fn build_session(
     // Issue #1666: what the server offers is decided at connect: command
     // execution by the probes, then SFTP (subsystem, else over exec), then
     // whether a shell can still be expected.
-    let exec_probes = capability_probes::run_exec_probes(transport.as_mut(), is_local).await;
+    //
+    // Issue #1669: a profile marked "file transfer only" asks the server
+    // nothing but the SFTP subsystem: no exec probe, no exec fallback and no
+    // shell check.
+    let file_transfer_only = server.file_transfer_only;
+    let exec_probes = if file_transfer_only {
+        capability_probes::ExecProbes::none()
+    } else {
+        capability_probes::run_exec_probes(transport.as_mut(), is_local).await
+    };
+    // Which shell runs the commands (`posix_shell` below). Without command
+    // execution (none offered, or "file transfer only") nothing is asked:
+    // the shell stays unknown, so commands keep needing confirmation.
+    let command_shell = if exec_probes.exec {
+        transport.probe_command_shell().await
+    } else {
+        CommandShell::Other
+    };
     let sanitized_os = exec_probes.sanitized_os;
     let is_root = exec_probes.is_root;
     let exec = exec_probes.exec;
@@ -205,8 +222,18 @@ pub async fn build_session(
             None
         }
     };
+    if file_transfer_only && connect_sftp.is_none() {
+        transport.disconnect().await.ok();
+        return Err(CommandError::with_code(
+            "SFTP is not available on this server, but the server is set to \"File transfer only\". \
+             Turn off \"File transfer only\" in the server settings to use the terminal.",
+            crate::error::FILE_TRANSFER_ONLY_SFTP_FAILED,
+        ));
+    }
     let shell = if exec {
         ShellCapability::Unknown
+    } else if file_transfer_only {
+        ShellCapability::Unavailable
     } else if connect_sftp.is_some() || !capability_probes::shell_possible(transport.as_mut()).await
     {
         // Without command execution there is no shell either; only a server
@@ -277,10 +304,20 @@ pub async fn build_session(
     )
     .await;
     let notes_present = notes_present || extension_present;
+    // Issue #1667: what the server does not allow. Appended to the base,
+    // which otherwise ends with the allow-rules section; `send_turn_impl`
+    // does the same on every message from the live capabilities.
+    system_context_parts
+        .base
+        .push_str(&crate::system_prompt::capabilities_section(
+            system_context_parts.language,
+            capabilities,
+        ));
     let system_context = system_context_parts.assemble();
     // Issue #323: the `suggest_command` description follows the prompt language.
+    // Issue #1667: only the tools the server allows.
     let available_actions =
-        crate::system_prompt::session_action_schemas(system_context_parts.language);
+        crate::system_prompt::available_action_schemas(system_context_parts.language, capabilities);
 
     // Spec 0064: the banner is its own fenced history message, built fresh on
     // every connect and put before the (resumed or fresh) history; it is not
@@ -466,6 +503,7 @@ pub async fn build_session(
             risk_second_opinion_provider,
             risk_second_opinion_budget,
             red_risk_always_confirm,
+            posix_shell: std::sync::atomic::AtomicBool::new(command_shell == CommandShell::Posix),
             outgoing_transform: state.outgoing_transform.clone(),
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(
                 starts_with_untrusted_content,
@@ -507,7 +545,7 @@ pub async fn build_session(
     })
     .with_start_directory(start_directory)
     .with_is_root(is_root)
-    .with_capabilities(capabilities, loss_watch.clone())
+    .with_capabilities(capabilities)
     .with_usage_reporting(Some(ai_usage_reporting))
     .with_activity_reporting(activity_reporting);
     if let Some((sftp, _)) = connect_sftp {

@@ -231,6 +231,19 @@ export const setRiskSecondOpinionSettings = (enabled: boolean, providerId: strin
 export const setRedRiskAlwaysConfirm = (value: boolean) =>
   invoke<void>("set_red_risk_always_confirm", { value });
 
+/** Issue #1719: the security switches live in the encrypted database, so the
+ * webview reads them through the backend (which also applies the fail-safe
+ * for a missing or malformed value) instead of the settings file. */
+export const getRedRiskAlwaysConfirm = () => invoke<boolean>("get_red_risk_always_confirm");
+
+export interface RiskSecondOpinionSettingsDto {
+  enabled: boolean;
+  providerId: string | null;
+}
+
+export const getRiskSecondOpinionSettings = () =>
+  invoke<RiskSecondOpinionSettingsDto>("get_risk_second_opinion_settings");
+
 export const getChatResync = (sessionId: string) =>
   invoke<ChatResyncDto>("get_chat_resync", { sessionId });
 
@@ -310,13 +323,13 @@ export const stopAutoContinuation = (sessionId: string) =>
   invoke<void>("stop_auto_continuation", { sessionId });
 
 /** Issue #1639: the answer to a question the AI provider asked
- * (`chat-provider-confirmation`). Nothing is executed by it; an unknown
- * request or option is ignored. */
+ * (`chat-provider-confirmation`), by the key of that event. Nothing is
+ * executed by it; an unknown key or option is ignored. */
 export const answerProviderConfirmation = (
   sessionId: string,
-  requestId: string,
+  key: string,
   optionId: string,
-) => invoke<void>("answer_provider_confirmation", { sessionId, requestId, optionId });
+) => invoke<void>("answer_provider_confirmation", { sessionId, key, optionId });
 
 /** Issue #1372: the provider name and model this session was pinned to at
  * connect time (shown in the chat header). */
@@ -873,12 +886,26 @@ export const getAppInfo = () => invoke<AppInfoDto>("get_app_info");
 // --- Spec 0067: Erhöhter Dateibrowser-Kanal ----------------------------
 
 /** Spec 0067, A1–A3: erhöhten Dateibrowser-Kanal einschalten (`sudo -n
- * <sftp-server>`). Ein Fehlschlag kommt als `failure`, nicht als Exception. */
+ * <sftp-server>`). Ein Fehlschlag kommt als `failure`, nicht als Exception.
+ * Meldet die Prüfung von `sftp-server` einen unsicheren Pfad, startet nichts
+ * (`unsafeSftpServerConfirmation`), bis der Aufruf mit `confirmedUnsafeSftpServer` (genau der gemeldete Pfad)
+ * und `confirmedUnsafeSftpServerAuth` (der gemeldete `unsafeSftpServerAuth`)
+ * wiederholt wird — die Zustimmung gilt nur für diesen einen Aufruf und nur,
+ * wenn die Prüfung wieder denselben Pfad und denselben sudo-Anmeldemodus meldet. */
 export const sftpElevationEnable = (
   sessionId: string,
   targetUser: string | null,
   confirmStop = false,
-) => invoke<ElevationResultDto>("sftp_elevation_enable", { sessionId, targetUser, confirmStop });
+  confirmedUnsafeSftpServer: string | null = null,
+  confirmedUnsafeSftpServerAuth: string | null = null,
+) =>
+  invoke<ElevationResultDto>("sftp_elevation_enable", {
+    sessionId,
+    targetUser,
+    confirmStop,
+    confirmedUnsafeSftpServer,
+    confirmedUnsafeSftpServerAuth,
+  });
 
 /** Issue #622: without `confirmStop`, running elevated operations are listed
  * in `runningOperations` and nothing changes (`disabled: false`). */

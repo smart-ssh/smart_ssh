@@ -89,6 +89,7 @@ function serverDto(overrides: Partial<ServerDto> = {}): ServerDto {
     aiInjectionCheckEnabled: false,
     sftpServerPath: null,
     elevationAllowed: true,
+    fileTransferOnly: false,
     isCopy: false,
     startDirectory: null,
     ...overrides,
@@ -746,6 +747,7 @@ describe("ServerForm — Host-Key-Dialog in jedem Tab-Zustand (Issue #12)", () =
       expectedFingerprint: "SHA256:oldoldoldoldoldoldoldoldoldoldoldoldold",
       actualFingerprint: "SHA256:newnewnewnewnewnewnewnewnewnewnewnewnewn",
       keyType: "ssh-ed25519",
+      knownKeys: [],
     },
   ];
 

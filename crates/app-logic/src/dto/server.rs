@@ -97,6 +97,8 @@ pub struct ServerDto {
     pub start_directory: Option<String>,
     /// Issue #1194, Spec 0067 A5.
     pub elevation_allowed: bool,
+    /// Issue #1669, Spec 0003: no terminal, no command probes.
+    pub file_transfer_only: bool,
     /// Spec 0103: the server was moved into "Previous data" by a backup
     /// import. Not part of `Server` (no effect on connecting, rules or the
     /// filter engine); the list commands fill it from the marker store.
@@ -140,6 +142,7 @@ impl ServerDto {
             sftp_server_path: server.sftp_server_path.clone(),
             start_directory: server.start_directory.clone(),
             elevation_allowed: server.elevation_allowed,
+            file_transfer_only: server.file_transfer_only,
             is_copy: false,
         }
     }
@@ -154,6 +157,15 @@ pub struct StoredHostKeyDto {
     pub algorithm: String,
     /// `SHA256:<base64>`; the raw key never leaves the backend.
     pub fingerprint: String,
+}
+
+impl From<ssh_manager_core::ssh::StoredHostKeyInfo> for StoredHostKeyDto {
+    fn from(info: ssh_manager_core::ssh::StoredHostKeyInfo) -> Self {
+        Self {
+            algorithm: info.algorithm,
+            fingerprint: info.fingerprint,
+        }
+    }
 }
 
 /// Spec 0076, B-3/C-7: der Vorab-Befund über eine Schlüsseldatei.
@@ -437,6 +449,9 @@ pub struct ServerInput {
     /// Issue #1194, Spec 0067 A5. Missing field = allowed.
     #[serde(default = "default_elevation_allowed")]
     pub elevation_allowed: bool,
+    /// Issue #1669, Spec 0003. Missing field = off.
+    #[serde(default)]
+    pub file_transfer_only: bool,
 }
 
 fn default_elevation_allowed() -> bool {
@@ -529,6 +544,9 @@ pub enum TestConnectionResult {
         actual_fingerprint: String,
         /// Algorithm of the offered key; `None` if undeterminable.
         key_type: Option<String>,
+        /// The keys stored for the host when none has the offered
+        /// algorithm (shown as "known"); empty otherwise. Display-only.
+        known_keys: Vec<StoredHostKeyDto>,
     },
     NetworkError {
         message: String,

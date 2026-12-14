@@ -25,14 +25,27 @@ fn confirmation(request_id: &str, options: Vec<ConfirmationOption>) -> ProviderC
 
 #[test]
 fn confirmation_well_formedness() {
-    assert!(confirmation("r", vec![opt("a"), opt("b")]).is_well_formed());
-    assert!(!confirmation("", vec![opt("a")]).is_well_formed());
-    assert!(!confirmation(&"x".repeat(129), vec![opt("a")]).is_well_formed());
-    assert!(!confirmation("r", vec![]).is_well_formed());
-    assert!(!confirmation("r", vec![opt("a"), opt("a")]).is_well_formed());
-    assert!(!confirmation("r", vec![opt("")]).is_well_formed());
+    let r = DefaultOutputRedactor::new();
+    assert!(confirmation("r", vec![opt("a"), opt("b")]).is_well_formed(&r));
+    assert!(!confirmation("", vec![opt("a")]).is_well_formed(&r));
+    assert!(!confirmation(&"x".repeat(129), vec![opt("a")]).is_well_formed(&r));
+    assert!(!confirmation("r", vec![]).is_well_formed(&r));
+    assert!(!confirmation("r", vec![opt("a"), opt("a")]).is_well_formed(&r));
+    assert!(!confirmation("r", vec![opt("")]).is_well_formed(&r));
     let nine: Vec<_> = (0..9).map(|i| opt(&format!("o{i}"))).collect();
-    assert!(!confirmation("r", nine).is_well_formed());
+    assert!(!confirmation("r", nine).is_well_formed(&r));
+}
+
+/// Request and option ids follow the activity id rule: a control character
+/// or an id the redactor would change makes the request unusable.
+#[test]
+fn confirmation_ids_follow_the_activity_id_rule() {
+    let r = DefaultOutputRedactor::new();
+    assert!(!confirmation("r\u{7}", vec![opt("a")]).is_well_formed(&r));
+    assert!(!confirmation("r\n1", vec![opt("a")]).is_well_formed(&r));
+    assert!(!confirmation(SECRET, vec![opt("a")]).is_well_formed(&r));
+    assert!(!confirmation("r", vec![opt("a\u{1b}")]).is_well_formed(&r));
+    assert!(!confirmation("r", vec![opt("a"), opt(SECRET)]).is_well_formed(&r));
 }
 
 #[test]

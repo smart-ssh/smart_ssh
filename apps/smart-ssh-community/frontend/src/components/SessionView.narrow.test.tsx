@@ -22,6 +22,7 @@ vi.mock("./FileBrowserPanel", () => ({
 vi.mock("../api/events", () => ({
   onConnectionStatusChanged: vi.fn(() => Promise.resolve(() => {})),
   onAutoReconnectChanged: vi.fn(() => Promise.resolve(() => {})),
+  onSessionCapabilitiesChanged: vi.fn(() => Promise.resolve(() => {})),
   onElevationAutoDisabled: vi.fn(() => Promise.resolve(() => {})),
   onElevationRevokedByProfile: vi.fn(() => Promise.resolve(() => {})),
 }));
@@ -101,8 +102,9 @@ describe("SessionView narrow layout (#580)", () => {
     setWide();
   });
 
-  it("shows the tab strip with AI active and no separator", () => {
+  it("shows the tab strip with AI active and no separator", async () => {
     renderView();
+    await screen.findByText("terminal-stub");
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((x) => x.textContent)).toEqual([t("session.aiTab"), t("session.terminalTab"), t("session.filesTab")]);
     expect(screen.getByRole("tab", { name: t("session.aiTab") })).toHaveAttribute("aria-selected", "true");
@@ -111,8 +113,9 @@ describe("SessionView narrow layout (#580)", () => {
     expect(screen.getByText("terminal-stub").closest("[role=tabpanel]")).toHaveClass("hidden");
   });
 
-  it("switches panes, keeps all mounted and only marks files visible on the Files tab", () => {
+  it("switches panes, keeps all mounted and only marks files visible on the Files tab", async () => {
     renderView();
+    await screen.findByText("terminal-stub");
     expect(fileBrowserVisible).toHaveBeenLastCalledWith(false);
     fireEvent.click(screen.getByRole("tab", { name: t("session.terminalTab") }));
     expect(screen.getByText("terminal-stub").closest("[role=tabpanel]")).not.toHaveClass("hidden");

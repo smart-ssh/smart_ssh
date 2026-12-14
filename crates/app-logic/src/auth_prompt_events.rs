@@ -5,14 +5,7 @@
 use serde::Serialize;
 
 use crate::event_names as names;
-use crate::events::EventEmitter;
-
-fn emit<T: Serialize>(emitter: &dyn EventEmitter, event: &str, payload: &T) {
-    match serde_json::to_value(payload) {
-        Ok(value) => emitter.emit_event(event, value),
-        Err(err) => eprintln!("Event '{event}' nicht serialisierbar: {err}"),
-    }
-}
+use crate::events::{emit, EventEmitter};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -84,6 +84,16 @@ pub enum DocumentFormat {
     Markdown,
 }
 
+impl DocumentFormat {
+    /// File extension (without the dot) of an exported document in this
+    /// format. The single place that maps a format to its extension.
+    pub fn extension(self) -> &'static str {
+        match self {
+            DocumentFormat::Markdown => "md",
+        }
+    }
+}
+
 // --- Spec 0017: Multi-Tab-Sessions ---------------------------------------
 
 /// Sicht auf eine laufende (oder auf Host-Key-Bestätigung wartende) Session
@@ -375,6 +385,34 @@ impl From<&ssh_manager_core::ai::ProviderActivity> for ProviderActivityDto {
                 S::Completed => ProviderActivityStatusDto::Completed,
                 S::Failed => ProviderActivityStatusDto::Failed,
             },
+        }
+    }
+}
+
+/// Issue #1824: a provider confirmation that is still open, as listed by the
+/// chat re-sync (same content as the `chat-provider-confirmation` event, whose
+/// delivery the webview may have missed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+pub struct OpenProviderConfirmationDto {
+    pub key: String,
+    pub title: String,
+    pub detail: Option<String>,
+    pub options: Vec<ProviderConfirmationOptionDto>,
+}
+
+impl OpenProviderConfirmationDto {
+    pub fn new(key: String, request: &ssh_manager_core::ai::ProviderConfirmation) -> Self {
+        Self {
+            key,
+            title: request.title.clone(),
+            detail: request.detail.clone(),
+            options: request
+                .options
+                .iter()
+                .map(ProviderConfirmationOptionDto::from)
+                .collect(),
         }
     }
 }

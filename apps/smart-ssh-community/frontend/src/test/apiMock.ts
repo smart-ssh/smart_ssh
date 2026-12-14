@@ -25,6 +25,9 @@ export type ApiModule = typeof import("../api/api");
 /** Success-path defaults for calls that screens make on mount or on a click. */
 function defaultImplementations(): Partial<Record<keyof ApiModule, unknown>> {
   return {
+    sessionCapabilities: vi.fn(() =>
+      Promise.resolve({ shell: "unknown", exec: true, sftp: true, sftpViaExec: false }),
+    ),
     getChatHistory: vi.fn(() => Promise.resolve([])),
     listServers: vi.fn(() => Promise.resolve([])),
     getKeychainService: vi.fn(() => Promise.resolve("Smart SSH")),

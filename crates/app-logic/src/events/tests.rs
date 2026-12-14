@@ -55,6 +55,7 @@ fn test_host_key_verification_needed_carries_prompt_id() {
         "SHA256:abc".to_string(),
         None,
         Some("ssh-ed25519".to_string()),
+        Vec::new(),
         Some("web-01".to_string()),
     );
     let events = emitter.events.lock().unwrap();
@@ -81,6 +82,7 @@ fn test_host_key_verification_needed_omits_server_name_when_unsaved() {
         "SHA256:abc".to_string(),
         None,
         None,
+        Vec::new(),
         None,
     );
     let events = emitter.events.lock().unwrap();
@@ -100,10 +102,37 @@ fn test_host_key_verification_needed_key_type_is_null_when_unknown() {
         "SHA256:abc".to_string(),
         None,
         None,
+        Vec::new(),
         None,
     );
     let events = emitter.events.lock().unwrap();
     assert!(events[0].1["keyType"].is_null());
+}
+
+#[test]
+fn test_host_key_verification_needed_carries_known_keys_of_other_types() {
+    let emitter = TestEmitter::default();
+    emit_host_key_verification_needed(
+        &emitter,
+        Uuid::new_v4(),
+        1,
+        "h".to_string(),
+        22,
+        HostKeyKind::Mismatch,
+        "SHA256:new".to_string(),
+        Some("SHA256:old".to_string()),
+        Some("ssh-ed25519".to_string()),
+        vec![crate::dto::StoredHostKeyDto {
+            algorithm: "ssh-rsa".to_string(),
+            fingerprint: "SHA256:old".to_string(),
+        }],
+        None,
+    );
+    let events = emitter.events.lock().unwrap();
+    assert_eq!(
+        events[0].1["knownKeys"],
+        serde_json::json!([{ "algorithm": "ssh-rsa", "fingerprint": "SHA256:old" }])
+    );
 }
 
 #[test]
@@ -120,4 +149,48 @@ fn test_action_result_payload_command_uses_camel_case_exit_code() {
 
     assert_eq!(json["exitCode"], 0);
     assert!(json.get("exit_code").is_none());
+}
+
+/// A payload whose `Serialize` always fails; the message carries a marker
+/// that must never reach the log.
+struct FailingPayload;
+
+impl Serialize for FailingPayload {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("serialization refused"))
+    }
+}
+
+#[derive(Clone, Default)]
+struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A payload that cannot be serialized is logged as an error (event name
+/// only) and nothing reaches the emitter.
+#[test]
+fn test_emit_logs_serialization_failure_and_emits_nothing() {
+    let log = LogBuffer::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_ansi(false)
+        .finish();
+    let emitter = TestEmitter::default();
+    tracing::subscriber::with_default(subscriber, || {
+        emit(&emitter, "some-event", &FailingPayload);
+    });
+    assert!(emitter.events.lock().unwrap().is_empty());
+    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("ERROR"), "{logged}");
+    assert!(logged.contains("some-event"), "{logged}");
+    assert!(!logged.contains("serialization refused"), "{logged}");
 }

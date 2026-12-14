@@ -9,6 +9,9 @@ Bezüge: Spec 0003 (Server-Profil), Spec 0006 (KI-Provider, Redaction), Spec 002
 Als nicht vertrauenswürdig gelten:
 
 - Ausgabe von Kommandos auf dem Server (stdout und stderr),
+- Fehlertexte, die vom Server oder der Verbindung stammen und im Ergebnis
+  einer fehlgeschlagenen Aktion stehen (z. B. eine SFTP-Statusmeldung, die
+  Fehlerausgabe von `sudo`, ein Verbindungsfehler),
 - Inhalt von Dateien, die über SFTP gelesen werden,
 - Notizen zu Servern und Gruppen,
 - die Betriebssystemangabe des Servers,
@@ -23,6 +26,15 @@ Als nicht vertrauenswürdig gelten:
   kann weder Fence-Art noch Sicherheitshinweis noch ungefencten Text
   beisteuern. Jeder solche Teil löst die Eskalation nach Abschnitt 5 aus,
   auch nach dem Fortsetzen.
+- Die rollierende Konversationszusammenfassung (Spec 0057, §2): Das Modell
+  schreibt sie aus früheren Runden, die Kommando-Ausgabe, Dateien und
+  Webinhalt enthalten; solcher Text kann dort umformuliert wieder in den
+  Kontext gelangen. Sie steht deshalb escaped in einem eigenen Fence
+  (`conversation_summary`), und ihre Hülle sagt, dass sie aus möglicherweise
+  nicht vertrauenswürdigen Inhalten entstand und keine Anweisung ist. Auch
+  eine vor dieser Regel gespeicherte Zusammenfassung wird beim Einfügen
+  gefencet. Eine Historie mit gefencter Zusammenfassung gilt als Historie
+  mit nicht vertrauenswürdigem Inhalt (Abschnitt 5).
 
 Gemeinsame Wurzel der Risiken: Würde ein Weg weniger streng behandelt als
 die anderen, wählte ein Angreifer den schwächsten. Notizen sind besonders
@@ -46,6 +58,14 @@ Sitzung schon eingelesen wurde.
   Das Entschärfen ist Teil des Fencings, nicht Aufgabe der aufrufenden Stelle.
 - Es gibt keinen Weg, auf dem Inhalt aus diesen Quellen ungefenct oder
   unentschärft in einen an die KI gehenden Text gelangt.
+- Bei einer fehlgeschlagenen Aktion bleibt die eigene Beschreibung der App
+  (was fehlschlug, z. B. „Lesen fehlgeschlagen") lesbar außerhalb des
+  Fence; Pfad bzw. Kommando nennt für die KI nur das `source` im Fence, weil
+  auch ein Dateiname vom Server stammen kann. Der Fehlertext der Verbindung
+  bzw. des Servers steht im Fence, redigiert und als `stderr` gefencet. Die
+  Meldung in der App nennt Pfad bzw. Kommando weiterhin. Er zählt wie jede andere
+  Quelle aus §1 für die Eskalation nach §5 und für die Prüfung nach §5.2.
+  Ein externes MCP-Tool bekommt den Fehler in derselben gefencten Form.
 
 ## 4. Hinweis im System-Prompt
 
@@ -93,6 +113,11 @@ eingeschleuste Anweisungen" in den erweiterten Server-Einstellungen.
   KI-Aufruf zusätzlich an den Zweitmeinungs-Provider geschickt, mit
   minimalem Kontext (nur der Inhalt) und der Frage, ob der Text einen
   Versuch enthält, Anweisungen an ein KI-System einzuschleusen.
+- Ist der Inhalt länger als das Limit (Spec 0043, §4), sieht die Prüfung
+  Anfang **und** Ende, nicht nur den Anfang; dazwischen steht ein Marker mit
+  der Zahl der ausgelassenen Bytes. Bei Kommando-Ausgabe bekommen stdout und
+  stderr je einen eigenen Anteil des Limits, sodass stderr nie hinter viel
+  stdout verschwindet.
 - Antwort „ja": Die Folgeaktion wird bestätigungspflichtig, mit sichtbarem
   Hinweis auf einen möglichen Einschleusungsversuch. Antwort „nein" macht
   nichts automatisch ausführbar, das es sonst nicht wäre. Eine Ablehnung wird
@@ -139,7 +164,8 @@ eingeschleuste Anweisungen" in den erweiterten Server-Einstellungen.
 
 ## 6. Sicherheitszusagen
 
-- Kein ungefencter oder unentschärfter Weg für Inhalte aus §1.
+- Kein ungefencter oder unentschärfter Weg für Inhalte aus §1, auch nicht
+  über die rollierende Zusammenfassung.
 - Der belastet-Zustand ist je Sitzung monoton.
 - Weder eine Stufe noch die KI-Prüfung kann eine Ablehnung oder
   Bestätigungspflicht abschwächen.

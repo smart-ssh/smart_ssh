@@ -68,6 +68,7 @@ impl ServerBuilder {
                 ai_injection_check_enabled: false,
                 sftp_server_path: None,
                 elevation_allowed: true,
+                file_transfer_only: false,
                 start_directory: None,
                 created_at: now,
                 updated_at: now,
@@ -142,6 +143,11 @@ impl ServerBuilder {
 
     pub fn elevation_allowed(mut self, allowed: bool) -> Self {
         self.server.elevation_allowed = allowed;
+        self
+    }
+
+    pub fn file_transfer_only(mut self, on: bool) -> Self {
+        self.server.file_transfer_only = on;
         self
     }
 

@@ -149,7 +149,7 @@ async fn test_622_a_download_over_100_mb_reads_in_bounded_chunks() {
     let progress = events_named(&emitter, "sftp-transfer-progress");
     let done: Vec<u64> = progress
         .iter()
-        .map(|p| p["bytesDone"].as_u64().unwrap())
+        .map(|p| p["progress"]["bytesDone"].as_u64().unwrap())
         .collect();
     assert!(!done.is_empty(), "mindestens ein Fortschrittsereignis");
     assert!(
@@ -163,7 +163,7 @@ async fn test_622_a_download_over_100_mb_reads_in_bounded_chunks() {
         done.len(),
         elapsed
     );
-    assert_eq!(progress[0]["totalBytes"].as_u64(), Some(size));
+    assert_eq!(progress[0]["progress"]["totalBytes"].as_u64(), Some(size));
 }
 
 /// Acceptance: ohne laufende Operation schaltet das Ausschalten sofort ab.
@@ -286,8 +286,7 @@ async fn test_622_confirmed_stop_ends_a_download_within_one_chunk_and_closes_the
     assert_eq!(std::fs::read(&local).unwrap(), b"ALT", "alte Datei bleibt");
     let finished = events_named(&emitter, "sftp-transfer-finished");
     assert_eq!(finished.len(), 1);
-    assert_eq!(finished[0]["stopped"], "stopped");
-    assert!(finished[0]["error"].is_null(), "kein Kanalfehler");
+    assert_eq!(finished[0]["end"]["state"], "stopped", "kein Kanalfehler");
 
     // Adversarial: nach dem Schließen läuft nichts mehr über den Kanal.
     let ops_before = elevated.op_count();
@@ -301,7 +300,8 @@ async fn test_622_confirmed_stop_ends_a_download_within_one_chunk_and_closes_the
 /// Eintrag, dann ist der Kanal zu.
 #[tokio::test]
 async fn test_622_confirmed_stop_ends_a_recursive_delete_at_the_next_entry() {
-    let elevated = GatedSftp::small_tree(5);
+    // Op 10: the first `remove`, after reading the tree and the path checks.
+    let elevated = GatedSftp::small_tree(10);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
     let command = spawn_command(
@@ -332,7 +332,8 @@ async fn test_622_confirmed_stop_ends_a_recursive_delete_at_the_next_entry() {
 /// Dasselbe für rekursives chmod.
 #[tokio::test]
 async fn test_622_confirmed_stop_ends_a_recursive_chmod_at_the_next_entry() {
-    let elevated = GatedSftp::small_tree(5);
+    // Op 13: the second `set_permissions`, after the path checks.
+    let elevated = GatedSftp::small_tree(13);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
     let command = spawn_command(
@@ -374,6 +375,7 @@ async fn test_622_changing_the_target_user_while_an_operation_runs_asks_first() 
         None,
         None,
         false,
+        None,
         &crate::test_support::elevation::access(),
     )
     .await
@@ -391,6 +393,7 @@ async fn test_622_changing_the_target_user_while_an_operation_runs_asks_first() 
         None,
         Some("www-data"),
         false,
+        None,
         &crate::test_support::elevation::access(),
     )
     .await
@@ -455,8 +458,7 @@ async fn test_622_cancel_stops_a_download_and_removes_the_partial_file() {
     assert_eq!(elevated.chunks(), 1);
     assert!(part_files(dir.path()).is_empty());
     let finished = events_named(&emitter, "sftp-transfer-finished");
-    assert_eq!(finished[0]["stopped"], "cancelled");
-    assert!(finished[0]["error"].is_null());
+    assert_eq!(finished[0]["end"]["state"], "cancelled");
     assert!(!slot.is_revoked());
 }
 
@@ -487,8 +489,8 @@ async fn test_622_cancel_removes_the_partial_remote_upload() {
     );
     assert!(!elevated.exists("/t/up.bin"), "Teildatei entfernt");
     let finished = events_named(&emitter, "sftp-transfer-finished");
-    assert_eq!(finished[0]["stopped"], "cancelled");
-    assert!(finished[0]["incompleteRemotePath"].is_null());
+    assert_eq!(finished[0]["end"]["state"], "cancelled");
+    assert!(finished[0]["end"]["incompleteRemotePath"].is_null());
 }
 
 /// Lässt sich die Teildatei nicht entfernen, nennt die Zeile ihren Pfad.
@@ -514,8 +516,8 @@ async fn test_622_cancel_names_the_incomplete_remote_file_when_removal_fails() {
 
     join(upload, &elevated).await.expect_err("abgebrochen");
     let finished = events_named(&emitter, "sftp-transfer-finished");
-    assert_eq!(finished[0]["stopped"], "cancelled");
-    assert_eq!(finished[0]["incompleteRemotePath"], "/t/up.bin");
+    assert_eq!(finished[0]["end"]["state"], "cancelled");
+    assert_eq!(finished[0]["end"]["incompleteRemotePath"], "/t/up.bin");
 }
 
 /// Ein erfolgreicher Download ist byte-identisch und ersetzt eine vorhandene
@@ -579,7 +581,7 @@ async fn test_622_folder_download_reports_aggregate_progress() {
     assert!(!progress.is_empty());
     let total_files = 3u64; // a.txt, b.txt, sub/c.txt
     for p in &progress {
-        let folder = &p["folder"];
+        let folder = &p["progress"]["folder"];
         assert_eq!(folder["filesTotal"].as_u64(), Some(total_files), "{p}");
         assert!(folder["bytesTotal"].as_u64().unwrap() >= three_chunk_content().len() as u64);
         assert!(folder["bytesDone"].as_u64().unwrap() <= folder["bytesTotal"].as_u64().unwrap());
@@ -618,7 +620,8 @@ async fn test_656_stale_expected_identity_is_refused_and_explicit_current_identi
 /// chown stops it at once, like chmod (T2): no further `set_owner`.
 #[tokio::test]
 async fn test_654_disabling_during_a_recursive_chown_stops_it_immediately() {
-    let elevated = GatedSftp::small_tree(5);
+    // Op 13: the second `set_owner`, after the path checks.
+    let elevated = GatedSftp::small_tree(13);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
 
@@ -1039,5 +1042,45 @@ fn test_921_no_blocking_std_fs_outside_spawn_blocking() {
                 i + 1
             );
         }
+    }
+}
+
+/// A folder of the tree that is replaced by a link once the tree was read
+/// stops a recursive delete, chmod or chown over the elevated channel before
+/// anything below it is touched. In this fake `/t/sub/c.txt` then stands for
+/// the file behind the link. The mock pauses after op 6 (`list_dir
+/// /t/sub`, the last read); the swap happens there.
+#[tokio::test]
+async fn test_elevated_recursive_operations_stop_when_a_folder_becomes_a_link() {
+    for op in ["delete", "chmod", "chown"] {
+        let elevated = GatedSftp::small_tree(6);
+        let s = setup(Box::new(elevated.clone())).await;
+        let command = spawn_command(
+            s.session.clone(),
+            s.elevated_channel(),
+            move |session, channel| async move {
+                match op {
+                    "delete" => delete_impl(&session, &channel, "/t").await.map(|()| 0),
+                    "chmod" => chmod_impl(&session, &channel, "/t", 0o600, true, false).await,
+                    _ => chown_impl(&session, &channel, "/t", Some("0"), Some("0"), true).await,
+                }
+            },
+        );
+        elevated.wait_until_paused().await;
+        assert_eq!(elevated.ops().last().unwrap(), "list_dir /t/sub", "{op}");
+        elevated.mark_symlink("/t/sub");
+        elevated.release();
+
+        let err = join(command, &elevated).await.expect_err(op);
+        assert!(err.message.contains("/t/sub"), "{op}: {}", err.message);
+        let ops = elevated.ops();
+        assert!(
+            !ops.iter()
+                .any(|o| !o.starts_with("lstat ") && o.contains("/t/sub/")),
+            "{op}: {ops:?}"
+        );
+        assert!(elevated.exists("/t/sub/c.txt"), "{op}");
+        assert_eq!(elevated.permissions("/t/sub/c.txt"), Some(0o644), "{op}");
+        assert!(s.normal.calls().is_empty(), "{op}: {:?}", s.normal.calls());
     }
 }

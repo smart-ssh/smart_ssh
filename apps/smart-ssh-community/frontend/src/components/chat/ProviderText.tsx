@@ -6,15 +6,21 @@ import { Button } from "../ui";
 export const PROVIDER_TEXT_COLLAPSED_CHARS = 240;
 
 /** Issue #1641: untrusted text of an AI provider. Rendered only as a React
- * text node (no markdown, no HTML, no links) and collapsed when long. */
+ * text node inside `<bdi>` (so bidi controls cannot reorder the app's own
+ * text; no characters are stripped; no markdown, no HTML, no links) and collapsed when long. */
 export function ProviderText({ text, className = "" }: { text: string; className?: string }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
-  const long = text.length > PROVIDER_TEXT_COLLAPSED_CHARS;
-  const shown = long && !expanded ? `${text.slice(0, PROVIDER_TEXT_COLLAPSED_CHARS)}…` : text;
+  // Cut on code points, never inside a surrogate pair.
+  const chars = Array.from(text);
+  const long = chars.length > PROVIDER_TEXT_COLLAPSED_CHARS;
+  const shown =
+    long && !expanded ? `${chars.slice(0, PROVIDER_TEXT_COLLAPSED_CHARS).join("")}…` : text;
   return (
     <div className={className}>
-      <p className="whitespace-pre-wrap break-words">{shown}</p>
+      <p className="whitespace-pre-wrap break-words">
+        <bdi>{shown}</bdi>
+      </p>
       {long && (
         <Button
           variant="ghost"

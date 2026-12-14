@@ -83,37 +83,6 @@ pub struct GroupRow {
     pub is_copy: bool,
 }
 
-/// Row of `servers`. `auth_method` is the stored JSON text, as is (C3:
-/// a key file is exported as the path the record holds). `is_copy` as for
-/// [`GroupRow`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ServerRow {
-    pub id: Uuid,
-    pub name: String,
-    pub host: String,
-    pub port: u16,
-    pub username: String,
-    pub group_id: Option<Uuid>,
-    pub auth_method: String,
-    pub notes: String,
-    pub jump_host_id: Option<Uuid>,
-    pub created_at: String,
-    pub updated_at: String,
-    pub post_ingest_policy: String,
-    pub ai_injection_check_enabled: bool,
-    pub sftp_server_path: Option<String>,
-    pub start_directory: Option<String>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub is_copy: bool,
-    /// Backups made before issue #1194 lack the field: restore as allowed.
-    #[serde(default = "default_true")]
-    pub elevation_allowed: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-
 rows! {
     /// Row of `server_tags`.
     TagRow { server_id: Uuid, tag: String }
@@ -133,6 +102,8 @@ rows! {
 
 mod ai_provider_row;
 pub use ai_provider_row::AiProviderRow;
+mod server_row;
+pub use server_row::ServerRow;
 
 /// Row of `secrets` (`value` is cleared when dropped).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -164,6 +135,10 @@ pub struct DatabaseSnapshot {
     pub notes: Vec<NoteRevisionRow>,
     pub ai_providers: Vec<AiProviderRow>,
     pub secrets: Vec<SecretRow>,
+    /// The security settings (`security_settings` table, JSON text values).
+    /// `None` when the source has no such section (an older backup): an
+    /// import then leaves the local settings as they are.
+    pub security_settings: Option<Vec<SecuritySettingRow>>,
 }
 
 /// Pool-backed access for the backup feature. Cheap to clone.
@@ -303,6 +278,7 @@ where
                 start_directory: r.get("start_directory"),
                 is_copy: r.get("is_copy"),
                 elevation_allowed: r.get("elevation_allowed"),
+                file_transfer_only: r.get("file_transfer_only"),
             });
         }
         between("servers").await;
@@ -415,6 +391,9 @@ where
             });
         }
         between("secrets").await;
+
+        snap.security_settings = security_settings::read_if_moved(&mut *conn).await?;
+        between("security_settings").await;
 
         Ok(snap)
     }
@@ -546,6 +525,11 @@ impl SqliteBackupStore {
         // The moved copies (new IDs), then the file's content (its IDs).
         insert_owned_rows(&mut *conn, &moved).await?;
         insert_all(&mut *conn, &plan.data).await?;
+        // Security settings are replaced wholesale, and only when the backup
+        // carries them (an older backup leaves the local ones alone).
+        if let Some(settings) = &plan.data.security_settings {
+            security_settings::replace(&mut *conn, settings).await?;
+        }
 
         upsert_secret(
             &mut *conn,
@@ -1107,7 +1091,10 @@ async fn write_rule(conn: &mut Conn, r: &RuleRow, upsert: bool) -> Res {
         .bind(&r.pattern_value)
         .bind(&r.action)
         .bind(&r.scope_type)
-        .bind(&r.scope_value)
+        .bind(crate::store::canonical_scope_value(
+            &r.scope_type,
+            r.scope_value.as_deref(),
+        ))
         .bind(r.priority)
         .bind(&r.created_at)
         .bind(&r.updated_at)
@@ -1199,5 +1186,7 @@ async fn insert_all(
     }
     Ok(())
 }
+mod security_settings;
+pub use security_settings::SecuritySettingRow;
 #[cfg(test)]
 mod tests_insert_sql;

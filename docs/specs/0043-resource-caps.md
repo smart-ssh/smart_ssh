@@ -56,7 +56,12 @@ Der Inhalt, der an den optionalen Zweitmeinungs-Anbieter geht
 16 KB begrenzt.
 
 - Längerer Inhalt wird **vor dem Senden** gekürzt, nie mitten in einem
-  Zeichen. Die Kürzung betrifft nur die Zweitmeinung, nicht die
+  Zeichen: Behalten werden Anfang und Ende, dazwischen steht ein Marker mit der
+  Zahl der ausgelassenen Bytes; zusammen mit dem Marker bleibt der Text
+  innerhalb der 16 KB (auch das Ende kann eine
+  eingeschleuste Anweisung tragen, Spec 0039, §5.2). Bei Kommando-Ausgabe
+  bekommen stdout und stderr je die Hälfte (der Trenner zählt mit); ein kürzerer Strom überlässt den
+  Rest dem anderen. Die Kürzung betrifft nur die Zweitmeinung, nicht die
   Ausführung. Die Zweitmeinung erfährt, dass gekürzt wurde.
 - Schwärzung (Spec 0016) läuft vor dem Kürzen und dem Senden.
 - Da die Zweitmeinung nur eskalieren kann, ist die Kürzung fail-safe: Im

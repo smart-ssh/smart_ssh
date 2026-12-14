@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Konnte nicht geprüft werden (Datenbank nicht lesbar), wird nach Möglichkeit entfernt: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Falls für diese Schlüsseldatei eine Passphrase hinterlegt ist, wird sie mit entfernt. Die Schlüsseldatei selbst bleibt unangetastet auf der Platte liegen — sie liegt nie in der Datenbank.",
     "serverWillLoseJumpHost": "Verliert die Jump-Host-Referenz auf diesen Server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Zusätzlich werden Chat-Historie, Notizen und Tags dieses Servers unwiderruflich gelöscht.",
+    "deleteAlwaysRemovesHistory": "Zusätzlich werden Chat-Historie, Notizen, Tags und Filterregeln dieses Servers unwiderruflich gelöscht.",
     "confirmDeleteServer": "Endgültig löschen",
     "testResult": {
       "success": "Verbindung erfolgreich",
@@ -313,6 +313,8 @@
     "sftpServerPathHint": "Nur nötig, wenn die automatische Erkennung für den Dateibrowser mit erhöhten Rechten scheitert, z. B. /usr/lib/openssh/sftp-server. Leer lassen = automatisch.",
     "elevationAllowedLabel": "Erhöhte Rechte im Dateibrowser erlauben",
     "elevationAllowedHint": "Wenn aus, bietet der Dateibrowser für diesen Server keine erhöhten Rechte an.",
+    "fileTransferOnlyLabel": "Nur Dateiübertragung (kein Terminal)",
+    "fileTransferOnlyHint": "Überspringt das Terminal und die Befehlsprüfungen. Für Server, die nur SFTP erlauben.",
     "startDirectoryLabel": "Startverzeichnis (Terminal und Dateibrowser)",
     "startDirectoryPlaceholder": "Home-Verzeichnis",
     "startDirectoryHint": "Absoluter Pfad (/…) oder ein Pfad, der mit ~/ beginnt. Das Terminal wechselt mit einem sichtbaren cd dorthin, der Dateibrowser öffnet dort. KI-Befehle laufen immer im Home-Verzeichnis. Leer lassen = Home-Verzeichnis.",
@@ -434,6 +436,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Kommando — editierbar",
+    "hiddenCharsHint": "Enthält versteckte Zeichen, die als Escape angezeigt werden; beim Bearbeiten werden sie so gesendet, wie sie dastehen.",
     "execute": "Ausführen",
     "deny": "Ablehnen",
     "scopeThisServer": "Dieser Server",
@@ -617,6 +620,9 @@
     "SSH_SHELL_UNAVAILABLE": "Der Server bietet für diese Anmeldung keine interaktive Shell an.",
     "SSH_EXEC_UNAVAILABLE": "Der Server erlaubt für diese Anmeldung keine Befehlsausführung.",
     "SERVER_NO_USABLE_CHANNEL": "Der Server bietet für diese Anmeldung weder eine Shell noch Befehlsausführung noch Dateiübertragung an.",
+    "FILE_TRANSFER_ONLY_SFTP_FAILED": "SFTP ist auf diesem Server nicht verfügbar, der auf „Nur Dateiübertragung“ steht. Schalte die Einstellung in den Servereinstellungen aus, um das Terminal zu nutzen.",
+    "ACTION_EXEC_MISSING": "Dieser Server erlaubt keine Befehlsausführung. Der Befehl der KI wurde nicht ausgeführt.",
+    "ACTION_SFTP_MISSING": "Dieser Server bietet keinen Dateizugriff (SFTP). Die Dateiaktion der KI wurde nicht ausgeführt.",
     "SSH_TIMEOUT": "Der Server antwortet nicht. Adresse, Port und Firewall prüfen und erneut verbinden.",
     "SSH_JUMP_HOST_CYCLE": "Zyklische Jump-Host-Kette erkannt",
     "SSH_CREDENTIAL_RESOLUTION_FAILED": "Zugangsdaten konnten nicht aufgelöst werden",
@@ -680,6 +686,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Die KI-Zweitmeinung ist eingeschaltet, konnte für diese Sitzung aber nicht eingerichtet werden (Anbieter entfernt oder Zugangsdaten nicht gefunden). Befehle werden nicht damit geprüft – Einstellung korrigieren und neu verbinden.",
     "REDACTION_INCOMPLETE": "Einige geheime Werte dieses Servers konnten nicht geladen werden; sie werden in dem, was an die KI geht, möglicherweise nicht maskiert.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Die aktuellen Server-Tags konnten nicht gelesen werden – erfordert Bestätigung",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Die Shell des Servers ist keine POSIX-Shell (sh, bash, dash, ksh, ash, mksh, posh) oder unbekannt und liest das Kommando womöglich anders als der Filter – erfordert Bestätigung",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risiko rot eingestuft oder nicht sicher einschätzbar (z. B. zu lang) – erfordert immer Bestätigung",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notiz-Aktualisierungen erfordern immer eine Bestätigung",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Dateischreibvorgänge erfordern immer eine Bestätigung",
@@ -722,6 +729,7 @@
     "CHAT_SESSION_NOT_FOUND": "Dieser gespeicherte Chat existiert nicht mehr. Wähle „Erneut versuchen“, um normal zu verbinden, ohne ihn fortzusetzen.",
     "SESSION_NOT_FOUND": "Diese Sitzung ist nicht mehr geöffnet. Öffne sie erneut über die Serverliste.",
     "SSH_SFTP_ALREADY_EXISTS": "Eine Datei oder ein Ordner mit diesem Namen existiert bereits",
+    "SSH_SFTP_TREE_CHANGED": "Der Ordner hat sich während der Aktion verändert (ein Ordner darin wurde ersetzt); sie hat dort angehalten. Prüfe den Ordner und starte die Aktion dann erneut",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Die Datei ist größer als ihre gemeldete Größe (z. B. eine Spezialdatei unter /proc); die Sicherung wurde abgebrochen, die Datei blieb unverändert",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Schlüsseldatei auf diesem Gerät nicht gefunden",
     "SSH_NO_COMMON_ALGORITHM": "Kein gemeinsamer SSH-Algorithmus mit dem Server. Dessen SSH-Software ist zu alt oder zu streng konfiguriert. Aktualisiere sie oder aktiviere moderne Algorithmen."
@@ -744,7 +752,12 @@
     "copyConfigFailed": "Die Konfiguration konnte nicht kopiert werden.",
     "tokenReveal": "Token anzeigen",
     "tokenHide": "Token verbergen",
-    "copyConfigNote": "Kopiert die vollständige Konfiguration mit dem echten Token, auch wenn es verborgen ist."
+    "copyConfigNote": "Kopiert die vollständige Konfiguration mit dem echten Token, auch wenn es verborgen ist.",
+    "startFailedPortInUse": "Der MCP-Server konnte nicht starten: Sein Port wird von einem anderen Programm belegt. Dieses Programm könnte versuchen, das Token abzufangen, das deine MCP-Clients senden. Beende es und schalte den Server dann aus und wieder ein.",
+    "startFailed": "Der MCP-Server konnte nicht starten.",
+    "tokenRenewedAfterFailure": "Das Token wurde erneuert und wird beim Start des Servers noch einmal erneuert, eine abgefangene Kopie ist also wertlos. Trage das Token erst in deinen MCP-Clients ein, wenn der Server läuft.",
+    "tokenNotRenewedAfterFailure": "Das Token konnte nicht erneuert werden, deshalb bleibt der Server aus. Schalte ihn aus und wieder ein, um es erneut zu versuchen.",
+    "tokenShownWhileRunning": "Token und Client-Konfiguration erscheinen, sobald der Server läuft."
   },
   "firstRunNotice": {
     "title": "Bevor es losgeht",
@@ -854,6 +867,9 @@
     "editIdentityElevatedOff": "Als {{from}} geöffnet, der erhöhte Modus ist jetzt aus.",
     "editIdentityElevatedOn": "Ohne erhöhten Modus geöffnet, er läuft jetzt als {{user}}.",
     "editOpenedAs": "(als {{user}} geöffnet)",
+    "unsafeStartTitle": "Erhöhten Modus trotzdem starten?",
+    "unsafeStartBody": "Der Pfad von sftp-server gehört nicht root, ist für Gruppe oder andere beschreibbar oder konnte nicht geprüft werden. Wer ihn (oder einen Ordner oder Link auf dem Pfad) austauschen kann, wird auf diesem Server zu root, sobald der erhöhte Modus startet.",
+    "unsafeStartConfirm": "Trotzdem starten",
     "failureTitle": "Erhöhte Rechte nicht möglich",
     "sudoersIntro": "Für den erhöhten Modus braucht der Server eine sudo-Regel ohne Passwort für sftp-server. Diese Zeile passt zu diesem Server und Login:",
     "sudoersHowTo": "Auf dem Server z. B. mit „sudo visudo -f /etc/sudoers.d/smart-ssh-sftp“ eintragen.",
@@ -1019,6 +1035,7 @@
       "quit": "Beenden",
       "startOver": "Neu anfangen",
       "generateNewKey": "Neuen Schlüssel erzeugen",
+      "convertAndContinue": "Umwandeln und fortfahren",
       "continueWithoutMigration": "Ohne Übernahme fortfahren",
       "setUpMasterPassword": "Master-Passwort einrichten",
       "confirm": "Ja, fortfahren",
@@ -1154,6 +1171,7 @@
     "transferDelete": "Löschen: {{name}}",
     "transferChmod": "Rechte ändern: {{name}}",
     "entriesProgress": "{{done}} von {{total}} Einträgen",
+    "onServerRunning": "Läuft auf dem Server…",
     "entriesChanged": "Geänderte Einträge: {{count}}",
     "transferRemaining": "noch {{time}}",
     "loading": "Lädt…",
@@ -1389,6 +1407,9 @@
     "injectionSuspected": "Warnung: Diese Ausgabe sieht nach einem Versuch aus, Anweisungen einzuschleusen.",
     "injectionSuspectedReason": "Begründung der prüfenden KI: {{reason}}",
     "injectionConfirmReason": "Grund: {{reason}}",
+    "openLinkTitle": "Link im Browser öffnen?",
+    "openLinkMessage": "Dieser Link wird in deinem Webbrowser geöffnet:\n\n{{url}}",
+    "openLinkOpen": "Öffnen",
     "providerText": {
       "showMore": "Mehr anzeigen",
       "showLess": "Weniger anzeigen"
@@ -1450,6 +1471,14 @@
     "splitHandle": "Bereichsaufteilung",
     "terminalTab": "Terminal",
     "filesTab": "Dateien",
+    "noShell": {
+      "title": "Keine Shell verfügbar",
+      "text": "Dieser Server erlaubt nur Dateiübertragung. Verwalte die Dateien im Dateibrowser."
+    },
+    "noSftp": {
+      "title": "Dateiübertragung nicht verfügbar",
+      "text": "Dieser Server bietet keinen SFTP-Zugang. Nutze das Terminal, um mit Dateien zu arbeiten."
+    },
     "aiTab": "KI",
     "paneTabs": "Sitzungsbereiche",
     "moreActions": "Weitere Aktionen",
@@ -1548,8 +1577,8 @@
   "backup": {
     "title": "Verschlüsseltes Backup",
     "intro": "Sichert alle deine Smart SSH-Daten in einer verschlüsselten Datei und stellt sie später wieder her, z. B. auf einem neuen Computer.",
-    "included": "Enthalten: Server, Ordner, Tags, Filterregeln, Servernotizen, KI-Anbieter, gespeicherte Zugangsdaten (verschlüsselt) und vertraute Host-Keys.",
-    "excluded": "Nicht enthalten: Chatverlauf, Nutzungsdaten, Geräteeinstellungen und Schlüsseldateien auf der Festplatte.",
+    "included": "Enthalten: Server, Ordner, Tags, Filterregeln, Servernotizen, KI-Anbieter, gespeicherte Zugangsdaten (verschlüsselt), vertraute Host-Keys und Sicherheitseinstellungen.",
+    "excluded": "Nicht enthalten: Chatverlauf, Nutzungsdaten, übrige Geräteeinstellungen, das MCP-Token und Schlüsseldateien auf der Festplatte.",
     "restoreInfo": "Beim Wiederherstellen werden alle Daten auf diesem Gerät ersetzt. Deine aktuellen Daten werden vorher gesichert, deine Server kommen in einen Ordner mit Datum.",
     "export": "Backup exportieren…",
     "restore": "Aus Backup wiederherstellen…",
@@ -1681,6 +1710,7 @@
     "summaryInterrupted_other": "{{count}} unterbrochen",
     "summaryFailed_one": "{{count}} fehlgeschlagen",
     "summaryFailed_other": "{{count}} fehlgeschlagen",
-    "remaining": "noch {{time}}"
+    "remaining": "noch {{time}}",
+    "mcpServerTitle": "MCP-Server"
   }
 }

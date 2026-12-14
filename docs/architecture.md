@@ -28,7 +28,8 @@ Alle Kanten (nur normale Abhängigkeiten zwischen Workspace-Crates):
 | `app-shell` | `app-logic`, `ssh-manager-core`, `ai-providers`, `ssh-transport`, `persistence-sqlite`, `credentials-keyring`, `mcp-server`, `speech` |
 | `app-logic` | `ssh-manager-core`, `ai-providers`, `ssh-transport`, `persistence-sqlite`, `credentials-keyring`, `mcp-server` |
 | `ai-providers`, `ssh-transport`, `persistence-sqlite`, `credentials-keyring`, `mcp-server` | `ssh-manager-core` |
-| `ssh-manager-core` (`crates/core`) | — |
+| `ssh-manager-core` (`crates/core`) | `shell-syntax` |
+| `shell-syntax` | — (Shell-Tokenizer und Syntaxbaum; keine Workspace-Abhängigkeit, ADR 0176) |
 | `speech` | — (Spracherkennung, nur von `app-shell` genutzt) |
 | `real-app-tests` | — (startet die echte App über tauri-driver, Spec 0090) |
 

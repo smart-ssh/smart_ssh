@@ -17,8 +17,11 @@ Review-Priorität: ERHÖHT (Verschlüsselung, Credentials, Migration, Start)
 - **E4** Ist die Datei verschlüsselt und K fehlt, wird nie still ein neuer K
   erzeugt; „Neu anfangen" ist nur eine bewusste Wahl, die alte Datei wird nur
   umbenannt.
-- **E5** Eine Klartext-Datenbank wird beim ersten Start automatisch
-  umgewandelt, das Original nach erfolgreicher Prüfung entfernt.
+- **E5** Eine Klartext-Datenbank wird nur umgewandelt, nachdem der Nutzer es
+  in einem Startdialog bestätigt hat („Umwandeln und fortfahren" / „Beenden"),
+  das Original wird nach erfolgreicher Prüfung entfernt. Wer direkt von einer
+  Version vor der Verschlüsselung aktualisiert, sieht diesen Dialog einmal;
+  eine später untergeschobene Klartext-Datei wird so nie still übernommen.
 - **E6** Ältere Versionen können die Datei nicht mehr öffnen (Changelog).
 - **E7** Alte Schlüsselbund-Einträge werden gelöscht, sobald jedes Secret aus
   der Datenbank zurückgelesen und gleich ist.
@@ -82,7 +85,7 @@ Anmeldeart der Server). Bei fehlendem K wurde früher still ein neuer erzeugt.
   Fenster, bevor der Zustand da ist; der Startablauf läuft deshalb aus einem
   Kommando heraus. Native Dialoge tragen das auf macOS nicht, und sie haben
   keine Texteingabe. Entsperr- und Einrichtemasken sowie die Startdialoge
-  D1–D4 erscheinen daher **im Fenster**; die Entscheidungslogik bleibt
+  D1–D5 erscheinen daher **im Fenster**; die Entscheidungslogik bleibt
   dieselbe. Vor der Entsperrung ist ein Kommando mit nicht verwaltetem
   Zustand ein sichtbarer Fehler, kein Panic.
 
@@ -125,9 +128,19 @@ Nicht-Ziele:
   | Datei \ K | da | NotFound | nicht erreichbar | ungültig |
   |---|---|---|---|---|
   | fehlt | neu anlegen | K erzeugen, neu anlegen | Dialog D1 | Dialog D3 |
-  | Klartext | umwandeln (A6) | K erzeugen, umwandeln | Dialog D1 | Dialog D4 |
+  | Klartext | Dialog D5, dann umwandeln (A6) | Dialog D5, dann K erzeugen und umwandeln | Dialog D1 | Dialog D4 |
   | sonst | öffnen; nicht lesbar → Dialog D2 | Dialog D2 | Dialog D1 ohne Einrichten | Dialog D3 |
 
+  - **D5** „Unverschlüsselte Datenbank gefunden": nennt den vollen Pfad,
+    die Größe und den Zeitpunkt der letzten Änderung der Datei, dazu, dass
+    ihr Inhalt nach der Umwandlung als der eigene gilt. „Umwandeln und
+    fortfahren" / „Beenden". „Beenden" ändert nichts: Datei, `-wal`, `-shm`
+    bleiben byte-gleich, und D5 selbst legt keinen K an. Hat der Nutzer
+    zuvor in D1 „Master-Passwort einrichten" gewählt, besteht die
+    Verpackungsdatei aus dieser Einrichtung schon (A13) und bleibt; die
+    Klartext-Datei wird erst nach D5 umgewandelt. Die Texte gibt es in
+    allen Sprachen der Oberfläche (A20); der Dialog erscheint vor dem
+    Fenster, seine Sprache folgt der Regel aus Spec 0071 A11a.
   - **D1** „Erneut versuchen" / „Beenden"; zusätzlich „Master-Passwort
     einrichten" — **nur** bei Datei *fehlt* oder *Klartext* **und** Grund
     `NoSecretServiceProvider` oder `NoSessionBus` (dort kann kein erreichbarer
@@ -152,9 +165,10 @@ Nicht-Ziele:
 
   In keinem Dialog-Fall wird die Datenbank geöffnet, verändert oder
   umbenannt, solange der Nutzer nicht gewählt hat. **Ein neuer K entsteht
-  nur** in den beiden Feldern „K erzeugen" und nach einer ausdrücklichen Wahl
-  „Neu anfangen" (D2, D3, A16), „Neuen Schlüssel erzeugen" (D4) oder
-  „Master-Passwort einrichten" (D1).
+  nur** im Feld „K erzeugen, neu anlegen" und nach einer ausdrücklichen Wahl
+  „Neu anfangen" (D2, D3, A16), „Neuen Schlüssel erzeugen" (D4),
+  „Master-Passwort einrichten" (D1) oder „Umwandeln und fortfahren" (D5,
+  wenn es keinen K-Eintrag gibt).
 - **A4** Nie „out of memory" oder ein Migrationsfehler für einen
   Schlüssel-Fall: Die Lesbarkeit wird vor der Migration geprüft.
 - **A5** „Neu anfangen" verlangt eine zweite Bestätigung, benennt Datei,
@@ -164,6 +178,9 @@ Nicht-Ziele:
   das neue Master-Passwort wird **zuerst** eingerichtet (A13), die neue
   Verpackungsdatei geschrieben, erst dann werden die alten Dateien
   umbenannt. Bricht der Nutzer das Einrichten ab, bleibt alles unverändert.
+  Die vertrauten Host-Keys und Sicherheitseinstellungen (A12.1) liegen in der
+  umbenannten Datenbank; der frische Start beginnt ohne vertraute Hosts und
+  mit den Standardwerten.
 - **A6** Umwandlung einer Klartext-Datei, vor den Migrationen:
   1. Original öffnen, WAL vollständig einspielen, schließen;
   2. verschlüsselte Kopie in eine Zwischendatei schreiben; die Zwischendatei
@@ -217,7 +234,69 @@ Nicht-Ziele:
   der Schlüsselbund später erreichbar ist.
 - **A12** Das MCP-Token liegt in der Datenbank. Ein Token aus der
   Einstellungsdatei wird mit gleichem Wert übernommen, zurückgelesen, dann
-  dort entfernt. Erzeugen und Erneuern schreiben nur in die Datenbank.
+  dort entfernt — **nur in dem Start, in dem der Nutzer die Umwandlung einer
+  Klartext-Datenbank in D5 bestätigt hat** (der einmalige Umzug beim
+  Upgrade), und nie in einer neu angelegten Datenbank (A12.1) oder nach dem
+  ersten Umzug. In jedem anderen Fall wird ein Token in der
+  Einstellungsdatei nicht benutzt, sondern ungelesen entfernt, und hat die
+  Datenbank keines, wird ein neues erzeugt. Erzeugen und Erneuern schreiben
+  nur in die Datenbank.
+- **A12.1** Die Sicherheitseinstellungen (rote Befehle immer bestätigen,
+  Risiko-Zweitmeinung, MCP-Schalter, freigegebene Server und
+  Bestätigungs-Timeout, Leerlauf-Timeout der erhöhten Dateiübertragung, Tags
+  des lokalen Pseudo-Servers) und die vertrauten Host-Keys liegen in der
+  Datenbank. Einmalig beim Upgrade werden sie aus `settings.json` bzw.
+  `host_keys.json` geschrieben, zurückgelesen und verglichen, dann erst in
+  der Datei entfernt und als „umgezogen" in der Datenbank vermerkt; scheitert
+  ein Schritt davor, bleibt die Datei unverändert und es wird beim nächsten
+  Start erneut versucht. Nach dem Vermerk wird ein solcher Wert bzw. eine
+  `host_keys.json` nie mehr gelesen (nur einmal als Warnung ohne Werte
+  gemeldet und entfernt). Ein Lesefehler der Datenbank ist ein Fehler, nie
+  „keine Einstellung" oder „kein bekannter Host": Rote Befehle verlangen dann
+  Bestätigung, der Leerlauf-Timeout nimmt den kürzesten Wert (5 Minuten), die
+  Zweitmeinung ist „nicht verfügbar", MCP-Einstellungen melden einen Fehler.
+  Sind die Tags des lokalen Pseudo-Servers nicht lesbar, zeigt die
+  Serverliste den lokalen Eintrag ohne Tags (die entfernten Server bleiben
+  sichtbar); Regeln, die von den Tags abhängen, scheitern weiterhin. Im
+  Master-Passwort-Modus läuft der Umzug nach dem Entsperren. Solange der Umzug
+  aussteht, gelten die sichersten Werte (rote Befehle verlangen Bestätigung,
+  Zweitmeinung nicht verfügbar); eine nicht lesbare `settings.json` lässt ihn
+  ausstehen, und ein schon in der Datenbank stehender Wert wird nie von einem
+  Wert aus der Datei überschrieben. Eine neu angelegte Datenbank (erster
+  Start, „neu beginnen") beginnt mit allen Vermerken (Einstellungen, Host-Keys, MCP-Token) auf
+  „umgezogen", gesetzt vor der ersten Migration: eine
+  vorhandene `settings.json`/`host_keys.json` wird dort nie gelesen, nur
+  gemeldet und entfernt. Jede Sicherheitseinstellung wird beim
+  Speichern gegen dieselben Grenzen geprüft wie beim Umzug und beim
+  Backup-Import (Form des Werts; Listen höchstens 10 000 Einträge zu je
+  höchstens 1 024 Byte, Zahlen höchstens 4 294 967 295 – z. B. die Tags
+  des lokalen Pseudo-Servers, die freigegebenen Server und der
+  Bestätigungs-Timeout); ein Wert außerhalb davon wird abgelehnt, der
+  gespeicherte Wert bleibt unverändert. Beim Umzug lässt ein ungültiger
+  Tag-Wert den Umzug scheitern (nie still verworfen), jeder andere ungültige
+  Wert wird übersprungen (er gilt wie „nicht gesetzt"); das Backup lässt bei
+  einem ungültigen gespeicherten Wert den ganzen Abschnitt weg statt nur
+  diesen Eintrag. Restrisiko: Wer die Datenbankdatei oder die Dateien daneben
+  ersetzen kann, hat zwei Wege (siehe THREAT-MODEL.md, Abschnitt 6): (a) eine
+  verschlüsselte Kopie beliebigen Alters einspielen, auch eine teilweise
+  (etwa nur eine ältere Write-Ahead-Log-Datei (`-wal`) neben der aktuellen
+  Datenbankdatei); sie bringt ältere Host-Keys, Einstellungen und das
+  MCP-Token zurück, und stammt sie aus der Zeit vor dem Umzug, läuft der
+  Umzug erneut und die Klartext-Dateien daneben werden übernommen. (b) eine
+  selbst angelegte Klartext-Datenbank einspielen, die eigene vertraute
+  Host-Keys, Sicherheitseinstellungen und ein MCP-Token mitbringen kann, den
+  Umzug offen lassen kann und eingeschleuste Werte gegen die Änderungen des
+  Nutzers in Kraft halten kann. Keiner der Wege braucht den Schlüssel. Weg (a)
+  braucht nur Schreibzugriff auf das Datenverzeichnis (eine ältere
+  Write-Ahead-Log-Datei kann dort ohne den Schlüssel liegen bleiben); Weg (b)
+  braucht Schreibzugriff auf die Datenbankdatei. Jeder Umzugs-Vermerk wird
+  beim Setzen in die Hauptdatei übernommen (Checkpoint) und die Datenbank beim
+  Beenden geschlossen. Noch nicht übernommene Änderungen können durch Entfernen
+  der Write-Ahead-Log-Datei zurückgesetzt werden; das gilt auch für einen
+  Umzugs-Vermerk, dessen Checkpoint nicht abgeschlossen wurde (ein Abbruch
+  direkt nach dem Setzen oder ein anderer Prozess, der die Datenbank offen
+  hält, auch bei normalem Beenden); dann läuft der Umzug erneut aus den
+  Klartext-Dateien, die noch daneben liegen.
 
 ### Etappe 3 — Master-Passwort
 
@@ -255,7 +334,8 @@ Nicht-Ziele:
 
 ### Etappe 4 — Texte
 
-- **A20** Alle neuen Dialoge, Masken und Codes in DE und EN. Bestehende
+- **A20** Alle neuen Dialoge, Masken und Codes in allen Sprachen der Oberfläche;
+  die Startdialoge nach der Regel aus Spec 0071 (A11a), Englisch als Rückfall. Bestehende
   Texte, die Secrets im Schlüsselbund verorten, sagen „in der
   verschlüsselten Datenbank".
 - **A21** Erststart-Hinweis nach Klarstellung 1.
@@ -346,9 +426,13 @@ Marker je Test eindeutig: `host-0101.example`, `user-0101`, `Header-0101`,
   → verschiedene Schlüssel, Schlüssel ≠ K.
 - **T3 (A3/A4, Tabelle):** je Feld der Tabelle ein Fall mit Test-Speicher,
   der Aufrufe zählt: erwarteter Ausgang, Schreiben von K ohne Nutzerwahl nur
-  in den zwei „K erzeugen"-Feldern, Datei in allen Dialog-Fällen byte-gleich,
+  im Feld „K erzeugen, neu anlegen", Datei in allen Dialog-Fällen byte-gleich,
   solange nichts gewählt ist, nie Code 7.
-- **T4 (A6, A7):** Fixture umwandeln → Zeilen je Tabelle gleich,
+- **T4 (A6, A7, D5):** Fixture über D5 bestätigt umwandeln (mit und ohne K);
+  „Beenden" in D5 → Datei, `-wal`, `-shm` und K byte-gleich; D1
+  „Einrichten" → D5 „Beenden" → Klartext-Datei byte-gleich, Verpackungsdatei
+  aus der Einrichtung da. Fixture
+  umwandeln → Zeilen je Tabelle gleich,
   `user_version` gleich, `journal_mode=wal`, Migrationen vollständig, kein
   Marker, kein Klartext-Original, Chatinhalt mit Test-K lesbar.
 - **T5 (A6, Abbruch):** Fehlerinjektion nach Schritt 2 und nach Schritt 3 →
@@ -379,8 +463,23 @@ Marker je Test eindeutig: `host-0101.example`, `user-0101`, `Header-0101`,
   gelöscht; *übersprungen*, danach Schlüsselbund erreichbar → kein einziges
   Löschen; Schlüsselbund-Modus mit scheiterndem Lesen → keine Option „Ohne
   Übernahme".
-- **T12 (A12):** Einstellungsdatei mit Token → Token in der Datenbank,
-  gleicher Wert, Schlüssel dort entfernt; Erneuern schreibt nicht dorthin.
+- **T12 (A12):** Einstellungsdatei mit Token und bestätigter Umwandlung →
+  Token in der Datenbank, gleicher Wert, Schlüssel dort entfernt; ohne
+  bestätigte Umwandlung → neues Token in der Datenbank, Wert aus der Datei
+  entfernt und nicht benutzt; Erneuern schreibt nicht dorthin.
+- **T12.1 (A12.1):** Schlüssel in `settings.json` ohne Vermerk → Werte in der
+  Datenbank, aus der Datei entfernt, Vermerk gesetzt; danach wirkt
+  `redRiskAlwaysConfirm=false` in der Datei nicht; `host_keys.json` →
+  gleiche Fingerabdrücke in der Datenbank, Datei entfernt, eine spätere
+  Datei mit zusätzlichem Eintrag macht den Host nicht vertraut;
+  Fehlerinjektion beim Schreiben → Dateien unverändert, kein Vermerk;
+  neu angelegte Datenbank mit vorhandenen Dateien → beide Vermerke gesetzt,
+  Dateien ungelesen entfernt; jede Sicherheitseinstellung außerhalb der
+  Grenzen (z. B. Bestätigungs-Timeout über 4 294 967 295 Sekunden,
+  Zulassungsliste und Tags mit 10 001 Einträgen) → beim
+  Speichern abgelehnt, der gespeicherte Wert bleibt unverändert; beim Umzug
+  scheitern Tags über der Grenze, andere ungültige Werte werden
+  übersprungen.
 - **T13 (A13–A15):** Einrichten → Schlüsselbund ohne K, Verpackungsdatei da;
   Passwort mit 11 Zeichen und ohne Bestätigung abgelehnt; Fehlerinjektion
   nach dem Schreiben der Verpackung → K bleibt im Schlüsselbund. Neustart
@@ -426,7 +525,7 @@ Adversarial (ERHÖHT):
   Umsetzung auf Android: Weil das Betriebssystem keine nativen Dialoge vor dem
   Fenster zeigt, läuft der gesamte Startablauf im Schlüsselbund-Modus im
   Fenster; bis zur Antwort wird nichts geöffnet oder verändert. Alle Dialoge
-  (D1–D4, Unlesbarer Verlauf), beide zweiten Bestätigungen (A5) und beide
+  (D1–D5, Unlesbarer Verlauf), beide zweiten Bestätigungen (A5) und beide
   Hinweise erscheinen dort mit denselben Texten und Knöpfen wie auf dem
   Desktop. Gewählt wird nur, was der Nutzer drückt. „Beenden“ bricht den Startversuch ab (nichts wird verändert); das Fenster zeigt dann die Maske „Der Start wurde abgebrochen“ mit „Erneut versuchen“ und „Beenden“, und dieses „Beenden“ schließt die App.
 - Wer Zugriff auf das entsperrte Benutzerkonto hat, kann die Daten lesen.
