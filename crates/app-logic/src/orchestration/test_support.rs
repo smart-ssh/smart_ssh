@@ -124,6 +124,9 @@ pub(crate) struct MockSshTransport {
     /// Issue #325: live chunks `execute_streaming` sends (one every 200 ms
     /// of virtual time) before it returns the regular response.
     streamed: HashMap<String, Vec<ssh_manager_core::ssh::ExecOutputChunk>>,
+    /// Issue #2044: virtual time `execute` takes for a command before it
+    /// answers (a long-running command under a paused clock).
+    delays: HashMap<String, std::time::Duration>,
 }
 
 pub(crate) type StdinCalls = Arc<StdMutex<Vec<(String, Vec<u8>)>>>;
@@ -164,6 +167,15 @@ impl MockSshTransport {
         self
     }
 
+    pub(crate) fn with_delay(
+        mut self,
+        command: impl Into<String>,
+        delay: std::time::Duration,
+    ) -> Self {
+        self.delays.insert(command.into(), delay);
+        self
+    }
+
     pub(crate) fn with_never_completing(mut self, command: impl Into<String>) -> Self {
         self.never_completing.insert(command.into());
         self
@@ -174,6 +186,9 @@ impl MockSshTransport {
 impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
     async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
         self.executed.lock().unwrap().push(command.to_string());
+        if let Some(delay) = self.delays.get(command).copied() {
+            tokio::time::sleep(delay).await;
+        }
         if let Some(output) = self.responses.get(command).cloned() {
             return Ok(output);
         }
