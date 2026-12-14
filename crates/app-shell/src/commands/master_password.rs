@@ -371,8 +371,7 @@ pub struct StartupStateDto {
     /// Entscheidung hängt nicht an diesem Wert, sondern an
     /// `offers_start_over`.
     pub failed_unlock_attempts: u32,
-    /// Die Sprache der Startmasken, ein Sprachcode aus den UI-Sprachen
-    /// (z. B. `"de"`, `"en"`, `"fr"`).
+    /// Die Sprache der Startmasken, ein UI-Sprachcode (`"de"`, `"fr"`, …).
     ///
     /// **Warum aus dem Backend und nicht aus der Einstellungsdatei:**
     /// Klarstellung 9 verlangt, dass Einstellungsdateien vor der
