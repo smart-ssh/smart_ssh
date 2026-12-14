@@ -59,7 +59,7 @@
   "new_key.message": "Istoricul existent al conversațiilor și istoricul de introducere vor deveni ilizibile. Serverele, grupurile, regulile și setările sunt păstrate.",
   "new_key.title": "Sigur creați o cheie nouă?",
   "plaintext.confirm": "Convertește și continuă",
-  "plaintext.message": "În calea de date Smart SSH a fost găsită o bază de date necriptată. Ea este criptată doar după confirmarea ta și apoi folosită ca a ta: serverele, regulile și setările din ea sunt tratate ca fiind ale tale.{key}\n\nDacă nu recunoști fișierul, alege „Ieșire”: nu se modifică nimic.\n\nCalea datelor: {db_path}\nDimensiune: {size}\nUltima modificare: {modified}",
+  "plaintext.message": "În calea de date Smart SSH a fost găsită o bază de date necriptată. Ea este criptată doar după confirmarea ta și apoi folosită ca a ta: serverele, regulile și setările din ea sunt tratate ca fiind ale tale.{key}\n\nDacă nu recunoști fișierul, alege „Ieși”: nu se modifică nimic.\n\nCalea datelor: {db_path}\nDimensiune: {size}\nUltima modificare: {modified}",
   "plaintext.new_key_note": " Pentru aceasta se creează și o cheie nouă.",
   "plaintext.title": "Bază de date necriptată găsită",
   "removed.many": "{removed} intrări vechi din istoricul conversațiilor, din istoricul de introducere sau din rezumatele sesiunilor nu au putut fi citite cu cheia curentă și au fost eliminate. Tot restul a fost păstrat.",

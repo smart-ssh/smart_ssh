@@ -9,7 +9,7 @@ Review-Priorität: ERHÖHT (Credential-Handling)
 
 - Es geht um eine **Meldung**, nicht um einen Ersatzspeicher im Schlüsselbund-
   Modus. Ein Ersatz ohne Schlüsselbund ist das Master-Passwort aus Spec 0101.
-- Der Startdialog wählt seine Sprache aus der Systemumgebung (A11a), und die
+- Der Startdialog wählt seine Sprache aus der Systemumgebung und, wenn diese nichts sagt, aus der Anzeigesprache des Betriebssystems (A11a), und die
   Wahl gilt für alle Startdialog-Texte, auch die aus Spec 0059.
 - Ein leerer API-Key schreibt kein Credential: nicht Teil dieser Spec.
 
@@ -141,19 +141,22 @@ Scheitert ein Zugriff, obwohl der Schlüsselbund beim Start da war, gilt Spec
 einen Benutzernamen oder einen Pfad, der nicht vorher durch eine
 Steuerzeichen-Bereinigung gelaufen ist.
 
-**A11** Alle Texte liegen in DE und EN vor; neue Schlüssel stehen in beiden
+**A11** Alle Texte liegen in jeder Sprache der Oberfläche vor; neue Schlüssel stehen in beiden
 Sprachdateien der Oberfläche.
 
 **A11a** Der Startdialog läuft vor der Oberflächen-Sprachwahl und wählt seine
 Sprache aus der Systemumgebung: erste gesetzte, nicht leere Variable aus
 `LC_ALL`, `LC_MESSAGES`, `LANG`; ausgewertet wird nur das Präfix vor `_`, `.`
-oder `@` (`de_DE.UTF-8` → `de`). Der Startdialog erscheint in jeder
+oder `@` (`de_DE.UTF-8` → `de`). Ist keine dieser Variablen gesetzt oder
+brauchbar (`C`, `POSIX`, leer) — der Normalfall bei einem Start über die
+Oberfläche von Windows oder macOS —, gilt die Anzeigesprache des
+Betriebssystems, nach derselben Regel. Der Startdialog erscheint in jeder
 Sprache der Oberfläche, nach derselben Regel wie die Oberfläche selbst
 (Portugiesisch ist brasilianisch, Chinesisch vereinfacht, es sei denn eine
 traditionelle Schrift oder Region wie `TW`/`HK`/`Hant` genannt ist, `no`/`nn`
 sind Norwegisch Bokmål). Eine Sprache, die die Oberfläche nicht kennt, ergibt
-Englisch. Ist keine Variable gesetzt oder der Wert unbrauchbar (`C`, `POSIX`,
-leer), gilt Deutsch.
+Englisch. Gibt es weder eine brauchbare Variable noch eine
+Betriebssystem-Sprache, gilt Deutsch.
 
 **A11b** Die Sprachwahl gilt für **alle** Startdialog-Texte, auch die aus
 Spec 0059 (Datenbankfehler, Host-Key-Speicher, Schlüsselbund). Die Fassungen
@@ -161,7 +164,8 @@ in den übrigen Sprachen sind Übersetzungen; insbesondere bleibt die Warnung be
 eine erneute Erstbestätigung **keinen** Schutz vor einem untergeschobenen Server
 bietet, in allen Sprachen gleich deutlich.
 
-**A11c** Die Sprachwahl ist eine reine Funktion über den Umgebungswert.
+**A11c** Die Sprachwahl ist eine reine Funktion über den Umgebungswert und die
+Betriebssystem-Sprache; beide werden dem Aufrufer übergeben.
 
 ### Verdrahtung
 
@@ -252,12 +256,16 @@ wird, nicht *ob* gestartet wird.
 - T11 Kein Text enthält „trotzdem gestartet" und behauptet nicht, die App starte
   weiter oder SSH-Verbindungen liefen weiter (A9, Spec 0101 E3); die Ursache
   nennt den Datenbankschlüssel im Schlüsselbund (A9a).
-- T11a Sprachwahl: `de_DE.UTF-8`, `de`, `de_AT@euro` → Deutsch; `en_US.UTF-8`,
-  `fr_FR`, `ja_JP.UTF-8` → Englisch; `C`, `POSIX`, `""`, nicht gesetzt →
+- T11a Sprachwahl: `de_DE.UTF-8`, `de`, `de_AT@euro` → Deutsch; `en_US.UTF-8`
+  → Englisch; `fr_FR` → Französisch; `ja_JP.UTF-8` → Japanisch; eine Sprache
+  ohne Fassung (`xx`) → Englisch. Umgebung `C`, `POSIX`, `""` oder nicht
+  gesetzt: Betriebssystem-Sprache `fr-FR` → Französisch; die Umgebung hat
+  Vorrang vor der Betriebssystem-Sprache; ohne beides (oder nur `C`/leer) →
   Deutsch.
-- T11b Für **jeden** Startdialog-Text existieren DE und EN, nicht identisch.
-- T11c Die EN-Fassung des Host-Key-Hinweises enthält die „kein Schutz"-Warnung
-  ebenso ausdrücklich wie die deutsche.
+- T11b Für **jeden** Startdialog-Text existiert eine Fassung in jeder Sprache
+  der Oberfläche.
+- T11c Die Fassungen des Host-Key-Hinweises in allen Sprachen enthalten die
+  „kein Schutz"-Warnung ebenso ausdrücklich wie die deutsche.
 - T12 Kein erzeugter Text enthält einen Platzhalter-Secret-Wert.
 
 ### 6.3 Adversarial

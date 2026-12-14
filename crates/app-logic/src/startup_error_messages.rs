@@ -25,38 +25,41 @@ pub struct DialogText {
 }
 
 /// Spec 0071, A11a/A11c: Sprachwahl des Startdialogs als **reine** Funktion
-/// über den bereits ausgewählten Umgebungswert — unit-testbar ohne
+/// über die bereits ausgelesenen Eingaben — unit-testbar ohne
 /// Umgebungsmanipulation, dieselbe Parameter-Injection wie bei
-/// [`keychain_unavailable_text`]. Nur der Aufrufer in `app_shell::run` liest die
-/// Variablen tatsächlich aus (s. [`preferred_locale_value`]).
+/// [`keychain_unavailable_text`]. Nur der Aufrufer in `app_shell` liest die
+/// Variablen und die Anzeigesprache des Betriebssystems tatsächlich aus
+/// (s. [`preferred_locale_value`]).
 ///
-/// Die Sprache folgt derselben Regel wie die Oberfläche
+/// `env_locale` ist der Wert aus `LC_ALL`/`LC_MESSAGES`/`LANG`, `os_locale`
+/// die Anzeigesprache des Betriebssystems (Windows, macOS). Zuerst zählt die
+/// Umgebung; ist sie nicht gesetzt oder keine Sprachangabe (`C`, `POSIX`,
+/// leer), zählt die Betriebssystem-Locale — so sieht ein französisches
+/// Windows beim GUI-Start schon im ersten Dialog Französisch. Gibt es auch
+/// diese nicht, gilt **Deutsch** als Vorgabe, damit ein System ohne jede
+/// Locale-Angabe nicht stillschweigend die Sprache wechselt.
+///
+/// Die gewählte Locale wird wie in der Oberfläche abgebildet
 /// (`languageForLocale` im Frontend, s.
 /// [`crate::startup_texts::language_for_locale`]): `de_DE.UTF-8` → Deutsch,
 /// `pt_PT` → Portugiesisch (Brasilien), `zh_CN` → Chinesisch (vereinfacht);
 /// jede Sprache ohne eigene Fassung (auch `zh_TW`) → **Englisch**.
-/// Ist nichts gesetzt oder der Wert keine Sprachangabe (`C`, `POSIX`, leer),
-/// gilt **Deutsch** als Vorgabe — dasselbe Verhalten wie vor Spec 0071, damit
-/// ein System ohne Locale-Einstellung nicht stillschweigend die Sprache wechselt.
-pub fn startup_language(raw: Option<&str>) -> Language {
-    let Some(raw) = raw else {
-        return Language::De;
-    };
-    let prefix = raw
-        .split(['_', '.', '@'])
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-
-    // `C`/`POSIX` sind keine Sprachangaben, sondern die "keine Locale"-
-    // Angabe von POSIX. Ohne diese Sonderbehandlung ergäben sie Englisch —
-    // die Spec verlangt hier ausdrücklich die Vorgabe (A11a, T11a).
-    if prefix.is_empty() || prefix == "c" || prefix == "posix" {
-        return Language::De;
+pub fn startup_language(env_locale: Option<&str>, os_locale: Option<&str>) -> Language {
+    match [env_locale, os_locale]
+        .into_iter()
+        .flatten()
+        .find(|raw| is_language_tag(raw))
+    {
+        Some(raw) => language_for_locale(raw).unwrap_or(Language::En),
+        None => Language::De,
     }
+}
 
-    language_for_locale(raw).unwrap_or(Language::En)
+/// `C`/`POSIX` und leere Werte sind keine Sprachangaben, sondern die
+/// „keine Locale"-Angabe von POSIX; sie würden sonst zu Englisch führen.
+fn is_language_tag(raw: &str) -> bool {
+    let prefix = raw.split(['_', '.', '@']).next().unwrap_or_default().trim();
+    !(prefix.is_empty() || prefix.eq_ignore_ascii_case("c") || prefix.eq_ignore_ascii_case("posix"))
 }
 
 /// Spec 0071, A11a: die erste gesetzte, nicht leere Variable aus `LC_ALL`,
@@ -282,14 +285,14 @@ mod tests {
     fn test_startup_language_reads_only_the_language_prefix_and_defaults_to_german() {
         for raw in ["de", "de_DE.UTF-8", "de_AT@euro", "de_CH", "DE_DE.UTF-8"] {
             assert_eq!(
-                startup_language(Some(raw)),
+                startup_language(Some(raw), None),
                 Language::De,
                 "{raw} muss Deutsch ergeben"
             );
         }
         for raw in ["en_US.UTF-8", "en", "sw_KE", "zh_TW", "zh-Hant", "xx"] {
             assert_eq!(
-                startup_language(Some(raw)),
+                startup_language(Some(raw), None),
                 Language::En,
                 "{raw} muss Englisch ergeben"
             );
@@ -303,20 +306,32 @@ mod tests {
             ("nn_NO@euro", Language::Nb),
             ("no", Language::Nb),
         ] {
-            assert_eq!(startup_language(Some(raw)), expected, "{raw}");
+            assert_eq!(startup_language(Some(raw), None), expected, "{raw}");
         }
         for raw in ["C", "POSIX", "C.UTF-8", "", "   "] {
             assert_eq!(
-                startup_language(Some(raw)),
+                startup_language(Some(raw), None),
                 Language::De,
                 "{raw:?} ist keine brauchbare Sprachangabe und muss auf die Vorgabe fallen"
             );
         }
         assert_eq!(
-            startup_language(None),
+            startup_language(None, None),
             Language::De,
-            "keine Variable gesetzt → Vorgabe"
+            "weder Umgebung noch Betriebssystem-Locale → Vorgabe"
         );
+    }
+
+    /// Spec 0071, A11a/T11a: ohne brauchbare Umgebungsangabe zählt die
+    /// Anzeigesprache des Betriebssystems; die Umgebung hat Vorrang.
+    #[test]
+    fn test_startup_language_falls_back_to_the_os_locale_before_german() {
+        assert_eq!(startup_language(None, Some("fr-FR")), Language::Fr);
+        assert_eq!(startup_language(Some("C"), Some("ja-JP")), Language::Ja);
+        assert_eq!(startup_language(Some(""), Some("xx-XX")), Language::En);
+        assert_eq!(startup_language(Some("de_DE"), Some("fr-FR")), Language::De);
+        assert_eq!(startup_language(None, Some("C")), Language::De);
+        assert_eq!(startup_language(None, Some("")), Language::De);
     }
 
     /// Spec 0071, A11a: POSIX-Rangfolge `LC_ALL` > `LC_MESSAGES` > `LANG`,
