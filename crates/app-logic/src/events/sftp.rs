@@ -80,8 +80,13 @@ pub enum SftpTransferEnd {
         #[serde(skip_serializing_if = "Option::is_none")]
         incomplete_remote_path: Option<String>,
     },
+    /// `error_code`: stable code of the error (`SshError::code`), when the
+    /// failure has one, so the row can show it translated instead of `error`.
+    #[serde(rename_all = "camelCase")]
     Failed {
         error: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error_code: Option<&'static str>,
     },
 }
 
@@ -143,6 +148,7 @@ pub fn emit_sftp_entries_progress(
     transfer_id: Uuid,
     done: u64,
     total: Option<u64>,
+    on_server: bool,
 ) {
     emit(
         emitter,
@@ -150,7 +156,11 @@ pub fn emit_sftp_entries_progress(
         &SftpTransferProgressPayload {
             session_id,
             transfer_id,
-            progress: SftpProgress::Entries { done, total },
+            progress: SftpProgress::Entries {
+                done,
+                total,
+                on_server,
+            },
         },
     );
 }
@@ -170,9 +180,12 @@ pub enum SftpProgress {
         #[serde(skip_serializing_if = "Option::is_none")]
         folder: Option<SftpFolderProgress>,
     },
+    #[serde(rename_all = "camelCase")]
     Entries {
         done: u64,
         total: Option<u64>,
+        /// Spec 0054, part 3: runs on the server as one command (no counts).
+        on_server: bool,
     },
 }
 

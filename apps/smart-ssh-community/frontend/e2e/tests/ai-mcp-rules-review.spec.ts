@@ -22,6 +22,18 @@ const RULES = [
   { id: "r3", patternType: "exact", patternValue: "reboot", action: "Confirm", scope: { Server: "s-db" }, priority: 5, patternError: null },
 ];
 
+// A running server; the save of the timeout (on blur while tabbing) answers
+// with the same state, as the real backend would.
+const MCP_RUNNING = {
+  enabled: true,
+  running: true,
+  endpoint: "http://127.0.0.1:7777/" + LONG,
+  token: LONG,
+  allowedServerIds: ["s-2"],
+  confirmTimeoutSecs: 120,
+  startError: null,
+};
+
 const longContent = () => ({
   ...populated(),
   aiProviders: [
@@ -32,15 +44,8 @@ const longContent = () => ({
   commands: {
     list_rules: { result: RULES },
     list_hard_blacklist: { result: [{ kind: "regex", value: LONG }] },
-    get_mcp_server_settings: {
-      result: {
-        enabled: true,
-        endpoint: "http://127.0.0.1:7777/" + LONG,
-        token: LONG,
-        allowedServerIds: ["s-2"],
-        confirmTimeoutSecs: 120,
-      },
-    },
+    get_mcp_server_settings: { result: MCP_RUNNING },
+    set_mcp_server_confirm_timeout_secs: { result: MCP_RUNNING },
   },
 });
 

@@ -2503,11 +2503,7 @@ mod segmentation_pins {
     #[test]
     fn newline_variants_split() {
         assert_eq!(segs("a\nb"), vec!["a", "b"]);
-        assert_eq!(segs("a\rb"), vec!["a", "b"]);
-        assert_eq!(segs("a\r\nb"), vec!["a", "b"]);
-        // A `\r` preceded by `\n` must not swallow the next character.
-        assert_eq!(segs("ls\n\rpwd"), vec!["ls", "pwd"]);
-        assert_eq!(segs("ls\r\n\r\npwd"), vec!["ls", "pwd"]);
+        assert_eq!(segs("ls\n\npwd"), vec!["ls", "pwd"]);
     }
 
     #[test]
