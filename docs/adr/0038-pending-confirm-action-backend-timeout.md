@@ -99,6 +99,7 @@ still be approvable in the evening; only the "never answered" case needs a
 bound, and expiry still counts as denied. The host-key confirmation keeps one
 hour in its own constant, `SSH_HOST_KEY_CONFIRM_TIMEOUT`. Time spent waiting
 for a decision is excluded from the total AI request deadline (the deadline is
-shifted by the wait), and a stream error that arrives after a wait of a
-minute or more is not shown as an error card, because a provider may close an
+shifted by the wait), and a transport error (network error or timeout) that is the first event after
+an approved confirmation wait of a minute or more is not shown as an error
+card, because a provider may close an
 idle stream during a long wait.

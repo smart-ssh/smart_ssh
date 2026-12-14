@@ -225,16 +225,19 @@ API-Key erscheint als Authentifizierungsfehler, nicht als leere Antwort.
   zählen nicht als Inhalt und verlängern die Frist nicht. Die Meldung nennt den
   Anbieter und die Wartezeit und bietet „Erneut versuchen" an.
 - **Gesamtfrist:** Eine einzelne KI-Anfrage läuft höchstens **10 Minuten**,
-  auch wenn laufend Inhalt eintrifft. Die Zeit, in der die Anfrage auf die
-  Entscheidung des Nutzers über einen Vorschlag wartet, zählt nicht dazu.
-  Schließt der Anbieter den Stream während einer solchen Wartezeit von
-  mindestens einer Minute (Verbindungsfehler, Zeitüberschreitung oder
-  „nicht verfügbar“ als nächstes Ereignis nach einem bestätigten Vorschlag),
-  erscheint keine Fehlerkarte; die Runde endet normal. Andere Fehler, Fehler
-  nach einer Ablehnung oder nach kurzer Wartezeit werden wie gewohnt gezeigt.
-  Danach wird sie abgebrochen; bereits
+  auch wenn laufend Inhalt eintrifft. Danach wird sie abgebrochen; bereits
   empfangener Text bleibt erhalten, die Meldung nennt den Anbieter und bietet
   „Erneut versuchen" an.
+- **Wartezeit auf den Nutzer:** Die Zeit, in der die Anfrage bei einem
+  Vorschlag auf die Entscheidung des Nutzers wartet (samt Zweitmeinung und
+  Ausführung des Vorschlags), zählt nicht zur Gesamtfrist.
+- **Stream während der Wartezeit geschlossen:** Dauerte die Wartezeit auf die
+  Bestätigung mindestens eine Minute und hat der Nutzer den Vorschlag
+  bestätigt, erscheint bei einem Verbindungsfehler oder einer
+  Zeitüberschreitung als nächstem Ereignis keine Fehlerkarte; die Runde endet
+  normal. Andere Fehler, Fehler nach einer Ablehnung, einer automatischen
+  Ausführung oder kurzer Wartezeit sowie spätere Ereignisse werden wie
+  gewohnt gezeigt.
 
 Fehler, die der Anbieter mitten im Stream meldet, werden genauso eingeordnet
 wie HTTP-Fehler.

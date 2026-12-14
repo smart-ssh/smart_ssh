@@ -2,8 +2,6 @@
 //! `orchestration.rs` für den vollständigen Kontext (Spec 0083: reine
 //! Verschiebung aus `orchestration.rs`, keine Verhaltensänderung).
 
-use std::sync::atomic::Ordering;
-
 use futures::StreamExt;
 
 use ssh_manager_core::ai::{
@@ -872,10 +870,11 @@ async fn run_one_round(
                     &response_had_rejection,
                 )
                 .await;
-                let long_wait = trace.exclude_user_wait(wait_started);
-                // Only the wait for an approval counts: after a denial the
-                // next event is an ordinary one.
-                trace.stream_may_have_closed = long_wait && approval.0.load(Ordering::SeqCst);
+                trace.exclude_user_wait(wait_started);
+                // Only a long confirmation wait that ended in an approval
+                // counts: after a denial, an auto-run or a long second
+                // opinion/command run the next event is an ordinary one.
+                trace.stream_may_have_closed = approval.approved_after_long_wait();
                 if executed {
                     executed_action = true;
                 }
@@ -1011,11 +1010,9 @@ async fn run_one_round(
             // Issue #2044: the provider closed the stream while the user
             // decided. What was proposed is already handled; the round ends
             // like a normal end (a follow-up round starts if an action ran).
-            AiEvent::Error(
-                err @ (AiError::NetworkError(_)
-                | AiError::Timeout { .. }
-                | AiError::ProviderUnavailable(_)),
-            ) if after_user_wait => {
+            AiEvent::Error(err @ (AiError::NetworkError(_) | AiError::Timeout { .. }))
+                if after_user_wait =>
+            {
                 tracing::warn!(
                     session_id = %session_id,
                     code = err.code(),

@@ -54,8 +54,8 @@ der Grenze erscheint der normale Diff.
 
 „Tab schließen = wartende Aktion ablehnen" (Spec 0017, Abschnitt 5) hängt am
 Zustand der Oberfläche, der bei einem Neuladen verloren geht. Damit eine
-Bestätigung nie ewig wartet, läuft jede wartende Bestätigung im Kern nach **einer
-Stunde** ab. Der Ablauf gilt als **Ablehnung**, nie als Genehmigung. Die Aktion
+Bestätigung nie ewig wartet, läuft jede wartende Bestätigung im Kern nach **drei
+Tagen** ab (vorgeschlagene Aktionen und Notiz-Änderungen). Der Ablauf gilt als **Ablehnung**, nie als Genehmigung. Die Aktion
 wird nicht ausgeführt, die Sitzung läuft weiter. Im Verlauf steht ein eigener Text
 („Zeitüberschreitung — nicht innerhalb der zulässigen Zeit beantwortet,
 automatisch abgelehnt."), kein „Vom Nutzer abgelehnt", und das Protokoll

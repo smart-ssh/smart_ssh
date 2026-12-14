@@ -239,6 +239,13 @@ async fn test_stream_error_after_a_long_user_wait_is_not_an_error_card() {
         (two_days, false, closed(), true),
         // Only transport-class errors count as a closed stream.
         (two_days, true, AiError::AuthenticationFailed, true),
+        // ProviderUnavailable is the catch-all of unclassified errors.
+        (
+            two_days,
+            true,
+            AiError::ProviderUnavailable("boom".to_string()),
+            true,
+        ),
     ] {
         let provider = MockAiProvider::with_rounds(vec![
             vec![
@@ -301,4 +308,81 @@ async fn test_stream_error_after_a_long_user_wait_is_not_an_error_card() {
             );
         }
     }
+}
+
+/// Issue #2044: the hidden-error flag covers the first event after the wait
+/// only; an error later in the same round is shown.
+#[tokio::test(start_paused = true)]
+async fn test_stream_error_after_the_first_event_is_still_an_error_card() {
+    let provider = MockAiProvider::with_rounds(vec![
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: "rm -rf /data".to_string(),
+            }),
+            AiEvent::TextDelta("more".to_string()),
+            AiEvent::Error(AiError::NetworkError("late".to_string())),
+        ],
+        vec![AiEvent::Done],
+    ]);
+    let session = session_with_ai_provider(
+        provider,
+        MockSshTransport::default().with_response("rm -rf /data", output("")),
+    );
+    session.ai.context.lock().await.history.push(ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text("hello".to_string()),
+    });
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let profile_store = InMemoryProfileStore::default();
+    let turn = run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = async {
+        let id = loop {
+            if let Some(id) =
+                *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.pending_action)
+            {
+                break id;
+            }
+            tokio::task::yield_now().await;
+        };
+        tokio::time::advance(Duration::from_secs(2 * 24 * 3600)).await;
+        confirmations
+            .resolve(&id, ActionUserDecision::Approve)
+            .expect("still pending");
+    };
+    tokio::join!(turn, responder);
+    assert!(names(&emitter).iter().any(|(n, _)| n == "chat-error"));
+}
+
+/// Issue #2044: only the confirmation wait makes an approval "long": a quick
+/// approval, a long wait that ended in a denial and a long wait without any
+/// approval suppress nothing.
+#[test]
+fn test_user_approval_counts_only_a_long_approved_confirmation_wait() {
+    use super::request_trace::UserApproval;
+    use crate::orchestration::ApprovalObserver;
+    let long = Duration::from_secs(3600);
+
+    let quick = UserApproval::default();
+    quick.confirmation_waited(Duration::from_secs(1));
+    quick.action_approved();
+    assert!(!quick.approved_after_long_wait());
+
+    let auto_run = UserApproval::default();
+    assert!(!auto_run.approved_after_long_wait());
+
+    let denied = UserApproval::default();
+    denied.confirmation_waited(long);
+    assert!(!denied.approved_after_long_wait());
+
+    let approved = UserApproval::default();
+    approved.confirmation_waited(long);
+    approved.action_approved();
+    assert!(approved.approved_after_long_wait());
 }

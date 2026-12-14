@@ -13,16 +13,38 @@ pub(crate) const TOTAL_REQUEST_DEADLINE: std::time::Duration = std::time::Durati
 
 /// A wait for a user decision at least this long: a provider may drop the
 /// stream during it (waits can last days, `PENDING_ACTION_CONFIRM_TIMEOUT`),
-/// so a stream error after it is not shown as an error card (Issue #2044).
+/// so a transport error as the first event after an approved wait is not
+/// shown as an error card (Issue #2044).
 const LONG_USER_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// Records that the user (not a rule) approved the proposed action.
+/// Records that the user (not a rule) approved the proposed action and how
+/// long the confirmation wait lasted (nanoseconds).
 #[derive(Default)]
-pub(super) struct UserApproval(pub(super) std::sync::atomic::AtomicBool);
+pub(super) struct UserApproval {
+    approved: std::sync::atomic::AtomicBool,
+    waited_nanos: std::sync::atomic::AtomicU64,
+}
+
+impl UserApproval {
+    /// Whether the user approved after a wait long enough that the provider
+    /// may have closed the stream (`LONG_USER_WAIT`). Only the confirmation
+    /// wait counts, not the second opinion or the command run.
+    pub(super) fn approved_after_long_wait(&self) -> bool {
+        self.approved.load(Ordering::SeqCst)
+            && self.waited_nanos.load(Ordering::SeqCst) >= LONG_USER_WAIT.as_nanos() as u64
+    }
+}
 
 impl ApprovalObserver for UserApproval {
     fn action_approved(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.approved.store(true, Ordering::SeqCst);
+    }
+
+    fn confirmation_waited(&self, waited: std::time::Duration) {
+        self.waited_nanos.store(
+            waited.as_nanos().min(u64::MAX as u128) as u64,
+            Ordering::SeqCst,
+        );
     }
 }
 
@@ -53,12 +75,8 @@ impl RequestTrace {
     /// limits how long the AI request itself runs, not how long a person
     /// takes to answer (those waits have their own bound,
     /// `PENDING_ACTION_CONFIRM_TIMEOUT`, 3 days).
-    /// Returns whether the wait was long enough that the provider may have
-    /// closed the stream meanwhile (`LONG_USER_WAIT`).
-    pub(super) fn exclude_user_wait(&mut self, wait_started: tokio::time::Instant) -> bool {
-        let waited = wait_started.elapsed();
-        self.deadline += waited;
-        waited >= LONG_USER_WAIT
+    pub(super) fn exclude_user_wait(&mut self, wait_started: tokio::time::Instant) {
+        self.deadline += wait_started.elapsed();
     }
 
     pub(super) fn log_first_content(&mut self, session: &Session) {
