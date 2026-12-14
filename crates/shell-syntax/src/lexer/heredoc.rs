@@ -99,7 +99,14 @@ impl Lexer<'_> {
             let joined = if quoted {
                 std::borrow::Cow::Borrowed(raw)
             } else {
-                std::borrow::Cow::Owned(raw.replace("\\\n", ""))
+                let joined = raw.replace("\\\n", "");
+                // `<<-` strips the tabs of the joined line too, or not,
+                // depending on the shell: compare as if it did.
+                std::borrow::Cow::Owned(if strip_tabs {
+                    joined.trim_start_matches('\t').to_string()
+                } else {
+                    joined
+                })
             };
             let found = joined == delimiter;
             if !found {
@@ -138,17 +145,20 @@ impl Lexer<'_> {
         })
     }
 
-    /// Inside a nested list the shells disagree about where a body (and with
-    /// it the list) ends when a body line looks like the end: it starts with
-    /// the delimiter without being it, or it holds the closer of the list.
-    /// Such a line is refused there (DIALECT: bash ends `$(…)` at `EOF)`,
-    /// dash and others read it as body). A joined continuation that spells the
-    /// delimiter is refused everywhere.
+    /// Inside a nested list or a subshell the shells disagree about where a
+    /// body (and with it the list) ends when a body line looks like the end:
+    /// it starts with the delimiter without being it, or it holds the closer
+    /// of the list. Such a line is refused there (DIALECT: bash ends `$(…)` at
+    /// `EOF)`, dash and others read it as body; ksh93 and mksh do the same in
+    /// a subshell). At the top level a subshell is assumed once a `(` was
+    /// read. A continued line that contains the delimiter is refused
+    /// everywhere.
     fn refuse_unsafe_body_line(&self, line: &str, delimiter: &str, continued: bool) -> Res<()> {
-        if continued && line.starts_with(delimiter) && !delimiter.is_empty() {
+        if continued && !delimiter.is_empty() && line.contains(delimiter) {
             return Err(LexError::AmbiguousConstruct);
         }
         let closer = match self.closer {
+            None if self.paren_seen => Some(')'),
             None => return Ok(()),
             Some(Closer::Paren) => Some(')'),
             Some(Closer::Brace) => Some('}'),

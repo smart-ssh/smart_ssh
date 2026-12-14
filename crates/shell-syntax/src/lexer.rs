@@ -103,10 +103,10 @@ struct PendingHereDoc {
 struct Pending {
     items: Vec<PendingHereDoc>,
     head: usize,
-    /// Delimiters copied out of the queue (one per body read); the tests bound
-    /// it.
+    /// Queue elements copied so far: one per body read, and whatever a
+    /// snapshot copies (nothing); the tests bound it.
     #[cfg(test)]
-    copied: usize,
+    copied: std::cell::Cell<usize>,
 }
 
 impl Pending {
@@ -122,9 +122,7 @@ impl Pending {
         let item = self.items.get(self.head)?.clone();
         self.head += 1;
         #[cfg(test)]
-        {
-            self.copied += 1;
-        }
+        self.copied.set(self.copied.get() + 1);
         Some(item)
     }
 
@@ -133,6 +131,7 @@ impl Pending {
     }
 
     fn mark(&self) -> (usize, usize) {
+        // A snapshot is two numbers: no element is copied (`copied` stays).
         (self.items.len(), self.head)
     }
 
@@ -178,6 +177,9 @@ pub struct Lexer<'a> {
     wasted: usize,
     /// What ends the nested list being read, if any.
     closer: Option<list::Closer>,
+    /// A `(` operator has been read: a subshell (or a `case` pattern list or
+    /// function body, which are not told apart) may be open at the top level.
+    paren_seen: bool,
 }
 
 impl<'a> Lexer<'a> {
@@ -198,6 +200,7 @@ impl<'a> Lexer<'a> {
             work: 0,
             wasted: 0,
             closer: None,
+            paren_seen: false,
         }
     }
 
@@ -537,24 +540,59 @@ impl<'a> Lexer<'a> {
     }
 
     /// Fails when continuations at the start of a word hide a `#` (a comment
-    /// for the shell) or the digits of a redirection descriptor.
+    /// for the shell) or sit inside, before or after the descriptor of a
+    /// redirection (`2\<newline>>`, `{fd\<newline>}>`, `\<newline>2>`): the
+    /// shell joins them and redirects that descriptor.
     fn refuse_continued_word_start(&self) -> Res<()> {
-        let mut at = 0;
-        while self.peek_at(at) == Some(b'\\') && self.peek_at(at + 1) == Some(b'\n') {
-            at += 2;
+        let mut at = self.skip_continuations(0);
+        let continued_start = at > 0;
+        if continued_start && self.peek_at(at) == Some(b'#') {
+            return Err(LexError::LineContinuation);
         }
-        if at == 0 {
-            return Ok(());
+        let mut continued = continued_start;
+        let mut step = |at: &mut usize| {
+            *at += 1;
+            let next = self.skip_continuations(*at);
+            continued |= next > *at;
+            *at = next;
+        };
+        match self.peek_at(at) {
+            Some(b'0'..=b'9') => {
+                while self.peek_at(at).is_some_and(|b| b.is_ascii_digit()) {
+                    step(&mut at);
+                }
+            }
+            Some(b'{') => {
+                step(&mut at);
+                while self
+                    .peek_at(at)
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+                {
+                    step(&mut at);
+                }
+                if self.peek_at(at) != Some(b'}') {
+                    return Ok(());
+                }
+                step(&mut at);
+            }
+            _ => return Ok(()),
         }
-        let mut end = at;
-        while self.peek_at(end).is_some_and(|b| b.is_ascii_digit()) {
-            end += 1;
-        }
-        let descriptor = end > at && matches!(self.peek_at(end), Some(b'<' | b'>'));
-        if self.peek_at(at) == Some(b'#') || descriptor {
+        if continued
+            && matches!(self.peek_at(at), Some(b'<' | b'>'))
+            && self.peek_at(at + 1) != Some(b'(')
+        {
             return Err(LexError::LineContinuation);
         }
         Ok(())
+    }
+
+    /// The offset from the cursor after the `\<newline>` pairs that start at
+    /// `at`.
+    fn skip_continuations(&self, mut at: usize) -> usize {
+        while self.peek_at(at) == Some(b'\\') && self.peek_at(at + 1) == Some(b'\n') {
+            at += 2;
+        }
+        at
     }
 
     fn operator(&mut self) -> Res<Operator> {
@@ -580,7 +618,10 @@ impl<'a> Lexer<'a> {
             }
             (b';', Some(b'&')) => (Operator::SemiAmp, 1),
             (b';', _) => (Operator::Semi, 0),
-            (b'(', _) => (Operator::LParen, 0),
+            (b'(', _) => {
+                self.paren_seen = true;
+                (Operator::LParen, 0)
+            }
             _ => (Operator::RParen, 0),
         };
         self.bump_n(extra);
@@ -727,11 +768,7 @@ impl<'a> Lexer<'a> {
         if self.peek().is_none() {
             return Err(LexError::UnterminatedParameter);
         }
-        let parts = self.parameter_argument(
-            b'}',
-            expansion::Ctx::ParamUnquoted,
-            expansion::SingleQuote::Quotes,
-        )?;
+        let parts = self.parameter_argument(b'}', expansion::Ctx::ParamUnquoted)?;
         let span = Span::new(start, self.pos);
         Ok(self.make(TokenKind::Word(Word { span, parts }), start))
     }

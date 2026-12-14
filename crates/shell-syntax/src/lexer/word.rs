@@ -57,16 +57,30 @@ impl Lexer<'_> {
                 }
                 b'(' => {
                     // A group after a part that ends in an extglob prefix,
-                    // also an expansion (`$@(`, `$?(`).
-                    if parts.last().is_some_and(|last| {
-                        last.span.end == self.pos
+                    // also an expansion (`$@(`, `$?(`) or a tilde prefix
+                    // (`~+(`), and also when line continuations sit between
+                    // the prefix and the `(`: the shell joins them.
+                    let mut before = parts.len();
+                    let mut end = self.pos;
+                    while before > 0
+                        && parts[before - 1].kind == PartKind::LineContinuation
+                        && parts[before - 1].span.end == end
+                    {
+                        end = parts[before - 1].span.start;
+                        before -= 1;
+                    }
+                    if parts[..before].last().is_some_and(|last| {
+                        last.span.end == end
                             && matches!(
                                 last.kind,
-                                PartKind::Literal | PartKind::Glob | PartKind::Parameter(_)
+                                PartKind::Literal
+                                    | PartKind::Glob
+                                    | PartKind::Parameter(_)
+                                    | PartKind::Tilde
                             )
-                            && matches!(self.bytes[self.pos - 1], b'?' | b'*' | b'+' | b'@' | b'!')
+                            && matches!(self.bytes[end - 1], b'?' | b'*' | b'+' | b'@' | b'!')
                     }) {
-                        self.refuse_extglob()?;
+                        return Err(LexError::AmbiguousConstruct);
                     }
                     break;
                 }

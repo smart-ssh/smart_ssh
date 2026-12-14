@@ -259,9 +259,8 @@ fn listed(kind: &str) -> Vec<Excused> {
     list
 }
 
-/// Fails with the differences between the found and the listed inputs. With
-/// `UPDATE_FILTER_DIFFERENCES` set it prints the found ones as lines for the
-/// data file instead.
+/// Fails with the differences between the found and the listed inputs; the
+/// failure message also prints every found input as a line for the data file.
 fn assert_listed(kind: &str, mut found: Vec<Excused>) {
     found.sort();
     let listed = listed(kind);

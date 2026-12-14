@@ -287,9 +287,15 @@ impl Lexer<'_> {
                 && state.braces == 0
                 && state.cases.is_empty()
             {
+                let before = self.pos;
                 self.skip_blanks();
                 // No delimiter needed after the `}` of `${ …; }`: `${ a; }x`.
                 if self.peek() == Some(b'}') {
+                    // Whether the shells read a `}` after a continuation as
+                    // the closer differs: refuse it.
+                    if self.input[before..self.pos].contains("\\\n") {
+                        return Err(LexError::LineContinuation);
+                    }
                     self.bump();
                     return Ok(tokens);
                 }

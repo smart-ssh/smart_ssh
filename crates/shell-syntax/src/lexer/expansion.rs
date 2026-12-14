@@ -25,15 +25,6 @@ pub(super) enum Ctx {
     ParamQuoted,
 }
 
-/// How a single quote inside double-quoted `${…}` is read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SingleQuote {
-    /// It quotes (after `#`, `%`, `/`).
-    Quotes,
-    /// The shells disagree where the expansion ends: refuse it.
-    Refuse,
-}
-
 impl Ctx {
     fn quoted(self) -> bool {
         matches!(self, Ctx::Quoted | Ctx::HereDoc | Ctx::ParamQuoted)
@@ -313,7 +304,7 @@ impl Lexer<'_> {
             Ctx::ParamUnquoted
         };
         let subscript = if self.bump_if(b'[') {
-            let parts = self.parameter_argument(b']', arg_ctx, SingleQuote::Refuse)?;
+            let parts = self.parameter_argument(b']', arg_ctx)?;
             self.bump();
             Some(parts)
         } else {
@@ -322,17 +313,8 @@ impl Lexer<'_> {
         let op = self.parameter_operator(prefix == ParamPrefix::Indirect);
         let arg = if self.peek() == Some(b'}') {
             Vec::new()
-        } else if let Some(op) = op {
-            // After a trim or replace operator a single quote quotes the
-            // pattern in every shell; after the others the shells disagree
-            // about where the expansion ends.
-            let single = match op.kind {
-                ParamOpKind::TrimPrefix | ParamOpKind::TrimSuffix | ParamOpKind::Replace => {
-                    SingleQuote::Quotes
-                }
-                _ => SingleQuote::Refuse,
-            };
-            self.parameter_argument(b'}', arg_ctx, single)?
+        } else if op.is_some() {
+            self.parameter_argument(b'}', arg_ctx)?
         } else {
             return Err(LexError::InvalidParameter);
         };
@@ -434,14 +416,11 @@ impl Lexer<'_> {
     }
 
     /// The text of a parameter expansion's argument or subscript up to
-    /// `terminator` (not consumed). Quotes nest in it. Inside double quotes a
-    /// single quote is read as `single` says; `#` is never a comment.
-    pub(super) fn parameter_argument(
-        &mut self,
-        terminator: u8,
-        ctx: Ctx,
-        single: SingleQuote,
-    ) -> Res<Vec<WordPart>> {
+    /// `terminator` (not consumed). Quotes nest in it. Inside double quotes (or
+    /// a here-document body) any single quote is refused, after every
+    /// operator: the shells disagree whether it quotes and where the expansion
+    /// ends. `#` is never a comment.
+    pub(super) fn parameter_argument(&mut self, terminator: u8, ctx: Ctx) -> Res<Vec<WordPart>> {
         let mut parts = Vec::new();
         loop {
             let Some(byte) = self.peek() else {
@@ -453,7 +432,6 @@ impl Lexer<'_> {
                 b'\\' if ctx.quoted() => parts.push(self.quoted_escape()?),
                 b'\\' => parts.push(self.escape()?),
                 b'\'' if !ctx.quoted() => parts.push(self.single_quoted()?),
-                b'\'' if single == SingleQuote::Quotes => parts.push(self.single_quoted()?),
                 b'\'' => return Err(LexError::AmbiguousConstruct),
                 b'"' => parts.push(self.nested(|lexer| lexer.double_quoted(false))?),
                 b'`' => parts.push(self.backticks()?),

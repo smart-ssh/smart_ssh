@@ -842,24 +842,14 @@ fn single_quotes_in_parameter_arguments_and_arithmetic() {
         .arg
         .iter()
         .all(|a| !matches!(a.kind, PartKind::CommandSubstitution(_))));
-    // After a trim or replace operator a single quote quotes, also inside
-    // double quotes.
+    // Inside double quotes (or a here-document body) the shells disagree
+    // whether a single quote quotes, after every operator and in a subscript.
     for input in [
         "echo \"${x#'}'}\"",
         "echo \"${x//'}'/y}\"",
+        "echo \"${x//a/'}'}\"",
         "echo \"${x%%'}'}\"",
-    ] {
-        assert!(
-            lex(input)
-                .tokens
-                .iter()
-                .all(|t| !matches!(t.kind, TokenKind::Error(_))),
-            "{input:?}"
-        );
-    }
-    // After the other operators (and in a subscript) the shells disagree
-    // where the expansion ends.
-    for input in [
+        "cat <<E\n${x#'}'}\nE\n",
         "echo \"${x:-'}'$(id)}\"",
         "echo \"${x=\'}\"",
         "echo \"${x:+'a}\"",
@@ -988,8 +978,9 @@ fn many_here_documents_on_one_line_are_read_in_linear_time() {
         n
     );
     assert!(lexer.work() <= 4 * input.len(), "work {}", lexer.work());
-    // One delimiter copied per body, however long the queue is.
-    assert_eq!(lexer.pending.copied, n);
+    // One delimiter copied per body; the snapshots taken per token copy
+    // nothing, however long the queue is.
+    assert_eq!(lexer.pending.copied.get(), n);
 }
 
 #[test]
@@ -1003,6 +994,20 @@ fn hidden_characters_the_current_filter_flags_are_flagged() {
         '\u{1160}',
         '\u{2800}',
         '\u{fffc}',
+        '\u{0600}',
+        '\u{061c}',
+        '\u{06dd}',
+        '\u{070f}',
+        '\u{0890}',
+        '\u{08e2}',
+        '\u{180b}',
+        '\u{3164}',
+        '\u{ffa0}',
+        '\u{110bd}',
+        '\u{110cd}',
+        '\u{13430}',
+        '\u{1bca0}',
+        '\u{1d173}',
     ] {
         let input = format!("echo a{c}b");
         assert!(!lex(&input).flags.is_empty(), "U+{:04X}", c as u32);
@@ -1102,4 +1107,78 @@ fn unread_twice_restores_the_first_position_only_once() {
 #[test]
 fn words_are_not_split_inside() {
     assert_eq!(shape("a-b c_d=e:f -x"), ["W:a-b", "W:c_d=e:f", "W:-x"]);
+}
+
+/// Whether the text ends in an error token.
+fn is_refused(input: &str) -> bool {
+    lex(input)
+        .tokens
+        .iter()
+        .any(|t| matches!(t.kind, TokenKind::Error(_)))
+}
+
+#[test]
+fn continuations_next_to_a_descriptor_prefix_are_refused() {
+    for input in [
+        "echo 1\\\n2>f",
+        "echo 2\\\n>f",
+        "echo \\\n2>f",
+        "echo {fd\\\n}>f",
+        "echo {fd}\\\n>f",
+        "echo {\\\nfd}>f",
+    ] {
+        assert!(is_refused(input), "{input:?}");
+    }
+    assert!(!is_refused("echo 2>f"));
+    assert!(!is_refused("echo {fd}>f"));
+    assert!(!is_refused("echo 12 \\\n 3"));
+}
+
+#[test]
+fn continuations_next_to_an_extglob_group_are_refused() {
+    for input in [
+        "echo +(a)",
+        "echo +\\\n(a)",
+        "echo ?\\\n\\\n(a|b)",
+        "echo ~+(a)",
+        "echo $@(a)",
+        "echo *\\\n(a)",
+    ] {
+        assert!(is_refused(input), "{input:?}");
+    }
+    assert!(!is_refused("echo a\\\n b"));
+}
+
+#[test]
+fn a_continuation_before_the_closing_brace_of_a_function_substitution_is_refused() {
+    assert!(is_refused("echo ${ a;\\\n}"));
+    assert!(is_refused("echo ${ a; \\\n }"));
+    assert!(!is_refused("echo ${ a; }"));
+}
+
+#[test]
+fn continuations_next_to_a_here_document_delimiter_line_are_refused() {
+    for input in [
+        "cat <<E\nE\\\n\nE\n",
+        "cat <<E\n\\\nE\n",
+        "cat <<E\nxE\\\nEy\nE\n",
+        "cat <<-E\n\t\\\n\tE\nE\n",
+        "cat <<-E\n\tE\\\n\nE\n",
+    ] {
+        assert!(is_refused(input), "{input:?}");
+    }
+    assert!(!is_refused("cat <<E\na\\\nb\nE\n"));
+}
+
+#[test]
+fn here_document_lines_that_look_like_an_end_are_refused_in_any_subshell() {
+    for input in [
+        "(cat <<E\nEOF\nE\n)",
+        "(cat <<E\nx)\nE\n)",
+        "( cat <<E\nx\nE\n)\ncat <<F\nF2\nF\n",
+    ] {
+        assert!(is_refused(input), "{input:?}");
+    }
+    assert!(!is_refused("cat <<E\nEOF )\nE\n"));
+    assert!(!is_refused("(cat <<E\nx\nE\n)"));
 }
