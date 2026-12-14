@@ -2,6 +2,8 @@
 //! `orchestration.rs` für den vollständigen Kontext (Spec 0083: reine
 //! Verschiebung aus `orchestration.rs`, keine Verhaltensänderung).
 
+use std::sync::atomic::Ordering;
+
 use futures::StreamExt;
 
 use ssh_manager_core::ai::{
@@ -23,10 +25,16 @@ use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
 pub(super) use self::activity_funnel::emit_activity_event;
-use super::action_exec::{handle_action_proposed, NoApprovalObserver};
+use super::action_exec::handle_action_proposed;
+// Reached by the test modules through `use super::*`.
+#[cfg(test)]
+use super::action_exec::NoApprovalObserver;
 use super::notes::handle_document_generated;
 
 mod activity_funnel;
+mod request_trace;
+pub(crate) use self::request_trace::TOTAL_REQUEST_DEADLINE;
+use self::request_trace::{RequestTrace, UserApproval};
 mod activity_redaction;
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
@@ -705,7 +713,6 @@ async fn run_one_round(
         session_id,
         emitter,
     };
-    let mut long_user_wait = false;
     loop {
         // Spec 0066, §1: Stopp gewinnt (`biased`) gegen jedes weitere
         // Stream-Event — nach einem Stopp wird kein Event mehr verarbeitet,
@@ -733,6 +740,8 @@ async fn run_one_round(
             return RoundOutcome::Finished;
         };
         let Some(event) = event else { break };
+        // The flag covers the first event after the wait only.
+        let after_user_wait = std::mem::take(&mut trace.stream_may_have_closed);
         if !matches!(
             event,
             AiEvent::Retrying { .. } | AiEvent::WebContentIngested
@@ -799,7 +808,7 @@ async fn run_one_round(
                 let wait_started = tokio::time::Instant::now();
                 let question_text =
                     super::notes::handle_question_asked(session, session_id, action, emitter).await;
-                long_user_wait |= trace.exclude_user_wait(wait_started);
+                trace.exclude_user_wait(wait_started);
                 if let Some(text) = question_text {
                     // Invalid call: shown and stored as ordinary text.
                     emit_chat_text_delta(emitter, session_id, text.clone());
@@ -850,19 +859,23 @@ async fn run_one_round(
                     continue;
                 };
                 let wait_started = tokio::time::Instant::now();
+                let approval = UserApproval::default();
                 let executed = handle_action_proposed(
                     session,
                     session_id,
                     action,
                     emitter,
-                    &NoApprovalObserver,
+                    &approval,
                     profile_store,
                     action_confirmations,
                     ActionOrigin::Internal,
                     &response_had_rejection,
                 )
                 .await;
-                long_user_wait |= trace.exclude_user_wait(wait_started);
+                let long_wait = trace.exclude_user_wait(wait_started);
+                // Only the wait for an approval counts: after a denial the
+                // next event is an ordinary one.
+                trace.stream_may_have_closed = long_wait && approval.0.load(Ordering::SeqCst);
                 if executed {
                     executed_action = true;
                 }
@@ -998,9 +1011,11 @@ async fn run_one_round(
             // Issue #2044: the provider closed the stream while the user
             // decided. What was proposed is already handled; the round ends
             // like a normal end (a follow-up round starts if an action ran).
-            AiEvent::Error(err)
-                if long_user_wait && !matches!(err, AiError::TotalDeadline { .. }) =>
-            {
+            AiEvent::Error(
+                err @ (AiError::NetworkError(_)
+                | AiError::Timeout { .. }
+                | AiError::ProviderUnavailable(_)),
+            ) if after_user_wait => {
                 tracing::warn!(
                     session_id = %session_id,
                     code = err.code(),
@@ -1105,67 +1120,6 @@ pub(crate) fn ai_error_details(
                 .filter(|d| !d.trim().is_empty()),
             _ => None,
         },
-    }
-}
-
-/// Issue #694: no AI request lasts longer than this, however much content
-/// keeps arriving.
-pub(crate) const TOTAL_REQUEST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(600);
-
-/// A wait for a user decision at least this long: a provider may drop the
-/// stream during it (waits can last days, `PENDING_ACTION_CONFIRM_TIMEOUT`),
-/// so a stream error after it is not shown as an error card (Issue #2044).
-const LONG_USER_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// Issue #694: timing and log lines of one AI request. Logs carry the request
-/// id, durations and the outcome only, never prompt or answer text.
-struct RequestTrace {
-    started: tokio::time::Instant,
-    deadline: tokio::time::Instant,
-    first_content_logged: bool,
-}
-
-impl RequestTrace {
-    fn new() -> Self {
-        let started = tokio::time::Instant::now();
-        Self {
-            started,
-            deadline: started + TOTAL_REQUEST_DEADLINE,
-            first_content_logged: false,
-        }
-    }
-
-    /// The time a user decision took does not count toward the deadline: it
-    /// limits how long the AI request itself runs, not how long a person
-    /// takes to answer (those waits have their own bound,
-    /// `PENDING_ACTION_CONFIRM_TIMEOUT`).
-    /// Returns whether the wait was long enough that the provider may have
-    /// closed the stream meanwhile (`LONG_USER_WAIT`).
-    fn exclude_user_wait(&mut self, wait_started: tokio::time::Instant) -> bool {
-        let waited = wait_started.elapsed();
-        self.deadline += waited;
-        waited >= LONG_USER_WAIT
-    }
-
-    fn log_first_content(&mut self, session: &Session) {
-        if self.first_content_logged {
-            return;
-        }
-        self.first_content_logged = true;
-        tracing::info!(
-            request_id = ?session.ai.provider.last_request_id(),
-            time_to_first_content_ms = self.started.elapsed().as_millis() as u64,
-            "AI request: first content received",
-        );
-    }
-
-    fn log_finished(&self, session: &Session, outcome: &'static str) {
-        tracing::info!(
-            request_id = ?session.ai.provider.last_request_id(),
-            duration_ms = self.started.elapsed().as_millis() as u64,
-            outcome,
-            "AI request finished",
-        );
     }
 }
 

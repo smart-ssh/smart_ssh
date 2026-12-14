@@ -163,7 +163,7 @@ Bestätigung geben, ohne zu sehen, auf welchem Server sie wirkt.
   Schließen lehnt genau sie ab. Der MCP-Client erfährt „Sitzung geschlossen",
   nicht „vom Nutzer abgelehnt".
 
-Ein Bestätigungsdialog läuft nach spätestens einer Stunde ohne Entscheidung
+Ein Bestätigungsdialog läuft nach spätestens drei Tagen ohne Entscheidung
 ab und gilt dann als abgelehnt (Spec 0007, ADR 0038).
 
 ## 6. Schließen und Verbindungsabbau

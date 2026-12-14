@@ -67,7 +67,7 @@ Aktionen und für vorgeschlagene Notiz-Änderungen.
 Löst das Backend eine wartende Bestätigung ohne Nutzer auf, zeigt die Karte im
 Chat das sofort als Endzustand („abgelaufen") ohne Knöpfe:
 
-- **Ablauf nach einer Stunde:** Hinweis „Nicht rechtzeitig beantwortet und
+- **Ablauf nach drei Tagen:** Hinweis „Nicht rechtzeitig beantwortet und
   verworfen. Es wurde nichts ausgeführt."
 - **Neuaufbau der Verbindung** (manuell oder automatisch): Hinweis „Verworfen,
   nachdem die Verbindung neu aufgebaut wurde. Es wurde nichts ausgeführt." Im

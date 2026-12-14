@@ -229,16 +229,23 @@ async fn test_user_wait_does_not_count_toward_the_total_deadline() {
 /// and its follow-up round starts (as it does after a short wait too). Without a long wait the error is shown.
 #[tokio::test(start_paused = true)]
 async fn test_stream_error_after_a_long_user_wait_is_not_an_error_card() {
-    for (wait, expect_error) in [
-        (Duration::from_secs(2 * 24 * 3600), false),
-        (Duration::ZERO, true),
+    let two_days = Duration::from_secs(2 * 24 * 3600);
+    let closed = || AiError::NetworkError("stream closed".to_string());
+    // (wait, approve, error, error card expected)
+    for (wait, approve, error, expect_error) in [
+        (two_days, true, closed(), false),
+        (Duration::ZERO, true, closed(), true),
+        // A denied proposal executes nothing: the error is not hidden.
+        (two_days, false, closed(), true),
+        // Only transport-class errors count as a closed stream.
+        (two_days, true, AiError::AuthenticationFailed, true),
     ] {
         let provider = MockAiProvider::with_rounds(vec![
             vec![
                 AiEvent::ActionProposed(AiAction::SuggestCommand {
                     command: "rm -rf /data".to_string(),
                 }),
-                AiEvent::Error(AiError::NetworkError("stream closed".to_string())),
+                AiEvent::Error(error),
             ],
             vec![AiEvent::Done],
         ]);
@@ -270,20 +277,28 @@ async fn test_stream_error_after_a_long_user_wait_is_not_an_error_card() {
                 tokio::task::yield_now().await;
             };
             tokio::time::advance(wait).await;
-            confirmations
-                .resolve(&id, ActionUserDecision::Approve)
-                .expect("still pending");
+            let decision = if approve {
+                ActionUserDecision::Approve
+            } else {
+                ActionUserDecision::Deny
+            };
+            confirmations.resolve(&id, decision).expect("still pending");
         };
         tokio::join!(turn, responder);
 
         let events = names(&emitter);
         let has_error = events.iter().any(|(n, _)| n == "chat-error");
-        assert_eq!(has_error, expect_error, "wait {wait:?}: {events:?}");
-        assert!(
-            events
-                .iter()
-                .any(|(n, _)| n == "chat-auto-continuation-started"),
-            "the approved action's follow-up round starts: wait {wait:?}"
+        assert_eq!(
+            has_error, expect_error,
+            "wait {wait:?}, approve {approve}: {events:?}"
         );
+        if approve {
+            assert!(
+                events
+                    .iter()
+                    .any(|(n, _)| n == "chat-auto-continuation-started"),
+                "the approved action's follow-up round starts: wait {wait:?}"
+            );
+        }
     }
 }

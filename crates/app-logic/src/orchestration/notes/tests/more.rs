@@ -363,6 +363,11 @@ async fn test_issue_2044_note_update_approved_after_two_days_is_applied() {
     let responder = async {
         let action_id = await_registered_suggestion(&emitter, &confirmations).await;
         tokio::time::advance(std::time::Duration::from_secs(2 * 24 * 3600)).await;
+        tokio::task::yield_now().await;
+        assert!(
+            confirmations.contains(&action_id),
+            "still pending after two days (the old 1 h limit would have expired it)"
+        );
         confirmations
             .resolve(&action_id, ActionUserDecision::Approve)
             .expect("the suggestion is still open after two days");
