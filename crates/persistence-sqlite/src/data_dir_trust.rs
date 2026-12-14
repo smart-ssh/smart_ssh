@@ -484,6 +484,24 @@ enum ScanOutcome {
     Vanished,
 }
 
+/// Decides what a leaf means whose `metadata` (link followed) said "not found",
+/// given the result of `symlink_metadata` taken right after. The link reason
+/// is only true for an entry that really is a link; an entry that appeared in
+/// between (or a vanished one) means the scan is out of date: rescan.
+#[cfg(unix)]
+fn classify_leaf_after_not_found(
+    lstat: std::io::Result<std::fs::Metadata>,
+) -> Result<ScanOutcome, String> {
+    match lstat {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ScanOutcome::Vanished),
+        Ok(m) if m.file_type().is_symlink() => {
+            Err("cannot create it: it is a link to a folder that does not exist".to_owned())
+        }
+        Ok(_) => Ok(ScanOutcome::Vanished),
+        Err(e) => Err(format!("cannot create it: {e}")),
+    }
+}
+
 /// One scan-and-create pass.
 #[cfg(unix)]
 fn scan_and_create_owner_only(
@@ -514,13 +532,9 @@ fn scan_and_create_owner_only(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 // Gone entirely: rescan. A link whose target is missing is
                 // still there and nothing will change: refuse, create nothing.
-                match std::fs::symlink_metadata(&leaf) {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ScanOutcome::Vanished),
-                    Ok(_) => Err(
-                        "cannot create it: it is a link to a folder that does not exist".to_owned(),
-                    ),
-                    Err(e) => Err(format!("cannot create it: {e}")),
-                }
+                // Anything else that is there now appeared after the check
+                // above: rescan, never report it as a link.
+                classify_leaf_after_not_found(std::fs::symlink_metadata(&leaf))
             }
             Err(e) => Err(format!("cannot create it: {e}")),
         };

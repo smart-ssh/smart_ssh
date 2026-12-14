@@ -297,21 +297,30 @@ mod unix {
     }
 
     #[test]
-    fn test_leaf_appearing_between_scan_and_check_is_not_reported_as_a_link() {
+    fn test_leaf_appearing_after_not_found_is_rescanned_not_reported_as_a_link() {
+        // The window: `metadata` said "not found", then a real folder is there
+        // when `symlink_metadata` runs. It is not a link: rescan.
         let tmp = tempfile::tempdir().unwrap();
-        let data = tmp.path().join("data");
-        let mut scans = 0;
-        // The leaf is absent at the scan, then created by someone else: the
-        // later pass sees an existing folder, never "a link".
-        let result = create_missing_dirs_owner_only_with(&data, &mut || {
-            scans += 1;
-            if scans == 1 {
-                std::fs::create_dir(&data).unwrap();
-            }
-        });
-        if let Err(e) = result {
-            assert!(!e.contains("link"), "{e}");
-        }
+        let folder = std::fs::symlink_metadata(tmp.path());
+        assert!(matches!(
+            classify_leaf_after_not_found(folder),
+            Ok(ScanOutcome::Vanished)
+        ));
+        let gone = std::fs::symlink_metadata(tmp.path().join("gone"));
+        assert!(matches!(
+            classify_leaf_after_not_found(gone),
+            Ok(ScanOutcome::Vanished)
+        ));
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(tmp.path().join("target"), &link).unwrap();
+        let err = match classify_leaf_after_not_found(std::fs::symlink_metadata(&link)) {
+            Err(e) => e,
+            Ok(_) => panic!("a dangling link must be refused"),
+        };
+        assert!(
+            err.contains("link to a folder that does not exist"),
+            "{err}"
+        );
     }
 
     #[test]
