@@ -22,6 +22,7 @@ fn test_chat_error_payload_shape_with_and_without_details() {
             provider_name: Some("p".into()),
             timeout_secs: Some(30),
             access_returns: Some("later".into()),
+            ai_text: None,
         },
     );
     let events = lock_tolerating_poison(&emitter.events);
@@ -125,11 +126,12 @@ fn test_sftp_transfer_end_and_progress_wire_format() {
         tid,
         SftpTransferEnd::Failed {
             error: "boom".into(),
+            error_code: Some("SSH_SFTP_TREE_CHANGED"),
         },
         7,
     );
     emit_sftp_transfer_progress(&emitter, sid, tid, 10, Some(20), None);
-    emit_sftp_entries_progress(&emitter, sid, tid, 3, None);
+    emit_sftp_entries_progress(&emitter, sid, tid, 3, None, false);
     let events = lock_tolerating_poison(&emitter.events);
     let ids = serde_json::json!({"sessionId": sid.to_string(), "transferId": tid.to_string()});
     let with = |extra: serde_json::Value| {
@@ -155,7 +157,10 @@ fn test_sftp_transfer_end_and_progress_wire_format() {
     );
     assert_eq!(
         events[3].1,
-        with(serde_json::json!({"end": {"state": "failed", "error": "boom"}, "entriesDone": 7}))
+        with(serde_json::json!({
+            "end": {"state": "failed", "error": "boom", "errorCode": "SSH_SFTP_TREE_CHANGED"},
+            "entriesDone": 7
+        }))
     );
     assert_eq!(
         events[4].1,
@@ -163,6 +168,8 @@ fn test_sftp_transfer_end_and_progress_wire_format() {
     );
     assert_eq!(
         events[5].1,
-        with(serde_json::json!({"progress": {"kind": "entries", "done": 3, "total": null}}))
+        with(
+            serde_json::json!({"progress": {"kind": "entries", "done": 3, "total": null, "onServer": false}})
+        )
     );
 }

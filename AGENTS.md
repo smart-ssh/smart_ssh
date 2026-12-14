@@ -169,6 +169,8 @@ crates/
 │   ├── ai/                  # AI provider abstraction + output redaction
 │   ├── profiles/              # server/group/credential domain types
 │   └── entitlements.rs         # `Feature` enum and `EntitlementProvider` trait
+├── shell-syntax/        # shell tokenizer, parser, syntax tree with byte spans;
+│                        # no workspace dependency, no async/UI/SSH dependency (ADR 0176)
 ├── ssh-transport/       # concrete SshTransport impl (russh + local pseudo-server)
 ├── persistence-sqlite/  # concrete ProfileStore/PolicyStore impl
 ├── credentials-keyring/ # concrete CredentialStore impl (OS keychain)
@@ -242,7 +244,8 @@ inside the security logic itself.
 
 ## Security-critical modules — extra care
 
-`crates/core/src/filter/` (policy engine), `crates/core/src/risk/` (risk
+`crates/core/src/filter/` (policy engine), `crates/shell-syntax/` (shell
+parser the filter will build on), `crates/core/src/risk/` (risk
 classifier), `crates/core/src/ai/` output redaction, and credential
 handling (`credentials-keyring`, `crates/core/src/profiles/credentials.rs`)
 are the modules standing between an AI suggestion and something
@@ -275,8 +278,8 @@ irreversible happening on a real server. For changes here:
   (new outgoing connection, listener, MCP), an IPC command with side
   effects, a stored secret, an external process, or a trust boundary
   updates `THREAT-MODEL.md` in the same pull request. This applies to
-  `crates/core/src/filter/`, `crates/core/src/risk/`, `crates/core/src/ai/`,
-  `crates/core/src/profiles/credentials.rs`, `crates/credentials-keyring/`,
+  `crates/core/src/filter/`, `crates/shell-syntax/`, `crates/core/src/risk/`,
+  `crates/core/src/ai/`, `crates/core/src/profiles/credentials.rs`, `crates/credentials-keyring/`,
   `crates/app-logic/src/orchestration/`, `crates/mcp-server/`,
   `crates/ssh-transport/` and `crates/app-shell/src/elevated_sftp.rs`. If it
   does not need to change, the pull request description says

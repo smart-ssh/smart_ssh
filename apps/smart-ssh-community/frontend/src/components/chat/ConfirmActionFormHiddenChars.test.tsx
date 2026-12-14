@@ -1,0 +1,53 @@
+// The edit field of the confirmation shows hidden characters as escapes,
+// like the card: a textarea would draw a carriage return as a line break.
+import { fireEvent, render, screen } from "@testing-library/react";
+import { I18nextProvider } from "react-i18next";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { testI18n } from "../../testI18n";
+import { ConfirmActionForm } from "./ActionCard";
+
+vi.mock("../../api/api", async () => (await import("../../test/apiMock")).createApiMock({}));
+
+const COMMAND = "find /srv -name a\recho -o -print";
+
+function renderForm(onRespond = vi.fn()) {
+  render(
+    <I18nextProvider i18n={testI18n}>
+      <ConfirmActionForm actionId="a1" sessionId="s1" serverId="srv-1" initialCommand={COMMAND} onRespond={onRespond} />
+    </I18nextProvider>,
+  );
+  return onRespond;
+}
+
+describe("ConfirmActionForm with hidden characters", () => {
+  beforeEach(async () => {
+    await testI18n.changeLanguage("en");
+  });
+
+  it("shows a carriage return as \\r and approves the original command unchanged", () => {
+    const onRespond = renderForm();
+    const field = screen.getByRole("textbox", { name: "Command — editable" });
+    expect((field as HTMLTextAreaElement).value).toBe("find /srv -name a\\recho -o -print");
+    expect(field).toHaveAccessibleDescription(
+      "Contains hidden characters shown as escapes; editing sends them as typed text.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Execute" }));
+    expect(onRespond).toHaveBeenCalledWith("a1", { decision: "approve" });
+  });
+
+  it("sends an edited command as shown", () => {
+    const onRespond = renderForm();
+    const field = screen.getByRole("textbox", { name: "Command — editable" });
+    fireEvent.change(field, { target: { value: "find /srv -name a\\recho" } });
+    fireEvent.click(screen.getByRole("button", { name: "Execute" }));
+    expect(onRespond).toHaveBeenCalledWith("a1", { decision: "editThenApprove", command: "find /srv -name a\\recho" });
+  });
+
+  it("drops the hint once the escapes are gone from the field", () => {
+    renderForm();
+    const field = screen.getByRole("textbox", { name: "Command — editable" });
+    expect(screen.getByText(/hidden characters/)).toBeVisible();
+    fireEvent.change(field, { target: { value: "find /srv -name a" } });
+    expect(screen.queryByText(/hidden characters/)).toBeNull();
+  });
+});

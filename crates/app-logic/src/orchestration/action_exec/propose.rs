@@ -304,7 +304,7 @@ pub(super) async fn apply_escalations(
     // The post-engine escalation chain lives once in `escalation::escalate`
     // (issue #826). Here: read the facts, escalate, then consume exactly the
     // one-shot flags the result names.
-    let uses_password = uses_stored_sudo_password(session, action);
+    let uses_password = feeds_stored_sudo_password(session, action);
     let transform_scope = if session.safety.outgoing_transform.is_some() {
         Some(super::super::outgoing::outgoing_scope(session, ctx.profile_store).await)
     } else {
@@ -837,10 +837,11 @@ pub(super) async fn tags_for_session(
     server_tags_lookup(session, profile_store).await.0
 }
 
-/// [`tags_for_session`] plus whether the profile store failed with anything
-/// but "server not stored" (issue #843). `ServerNotFound` is normal (the
-/// local pseudo-server has no row) and keeps the frozen tags silently; any
-/// other error keeps them too but is reported, so the caller can escalate.
+/// [`tags_for_session`] plus whether the server's data could not be read
+/// (issue #843): a store error, or a missing row of a server other than the
+/// local pseudo-server (deleted during the session, issue #1952). Both keep
+/// the frozen tags but are reported, so the caller can escalate. A missing row
+/// of the local pseudo-server is normal and silent.
 /// Logs the server id and error kind only.
 pub(super) async fn server_tags_lookup(
     session: &Session,
@@ -848,9 +849,14 @@ pub(super) async fn server_tags_lookup(
 ) -> (Vec<String>, bool) {
     match profile_store.get_server(&session.server_id).await {
         Ok(server) => (server.tags, false),
-        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => {
-            (session.tags.clone(), false)
-        }
+        // The local pseudo-server has no row. For any other server a missing
+        // row means it was deleted while the session was open: its
+        // server-scoped rules went with it, so an auto run could slip past a
+        // Deny rule that existed at connect time (issue #1952). Fail closed.
+        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => (
+            session.tags.clone(),
+            !crate::dto::is_local(session.server_id),
+        ),
         Err(_) => {
             // Error kind only, never the message (ADR 0086).
             tracing::warn!(
@@ -982,6 +988,30 @@ pub(super) async fn skip_auto_exec_after_stop(
     false
 }
 
+/// Evaluates `command` against the filter engine with the server's current
+/// tags. The server row is read before the rules (tags) and again after the
+/// evaluation: a delete that commits in between would otherwise let the
+/// decision rest on rules that were already gone (issue #1952). Either read
+/// reporting the row as unavailable makes the result `unavailable`.
+async fn evaluate_for_server(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    command: &str,
+) -> (EvaluationTrace, bool) {
+    let (tags, before_unavailable) = server_tags_lookup(session, profile_store).await;
+    let ctx = EvalContext {
+        server_id: session.server_id,
+        tags,
+    };
+    let trace = session
+        .safety
+        .filter_engine
+        .evaluate_explained(command, &ctx)
+        .await;
+    let (_, after_unavailable) = server_tags_lookup(session, profile_store).await;
+    (trace, before_unavailable || after_unavailable)
+}
+
 /// `AiAction::SuggestCommand` läuft durch die Filter-Engine;
 /// `AiAction::ProposeNoteUpdate` verlangt **immer** eine Bestätigung,
 /// unabhängig von der Filter-Engine (Spec 0003, Abschnitt 5.2 — explizit
@@ -997,16 +1027,8 @@ pub(super) async fn evaluate_action(
 ) -> (EvaluationTrace, bool) {
     match action {
         AiAction::SuggestCommand { command } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(command, &ctx)
-                .await;
+            let (trace, tags_unavailable) =
+                evaluate_for_server(session, profile_store, command).await;
             (trace, tags_unavailable)
         }
         AiAction::ProposeNoteUpdate { .. } => (
@@ -1036,29 +1058,13 @@ pub(super) async fn evaluate_action(
              and never reaches evaluate_action"
         ),
         AiAction::ReadRemoteFile { path } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(&sftp_read_pseudo_command(path), &ctx)
-                .await;
+            let (trace, tags_unavailable) =
+                evaluate_for_server(session, profile_store, &sftp_read_pseudo_command(path)).await;
             (trace, tags_unavailable)
         }
         AiAction::WriteRemoteFile { path, .. } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let mut trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(&sftp_write_pseudo_command(path), &ctx)
-                .await;
+            let (mut trace, tags_unavailable) =
+                evaluate_for_server(session, profile_store, &sftp_write_pseudo_command(path)).await;
             if matches!(trace.decision, Decision::AutoExec) {
                 trace.decision = Decision::Confirm {
                     reason: "Dateischreibvorgänge werden immer zur Bestätigung angezeigt \

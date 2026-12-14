@@ -1,0 +1,25 @@
+[package]
+name = "shell-syntax"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "shell_syntax"
+path = "src/lib.rs"
+
+# Boundary (ADR 0176): no normal dependency, enforced by `scripts/gate.sh boundary`.
+[dependencies]
+
+[dev-dependencies]
+proptest = { workspace = true }
+criterion = { version = "0.5", default-features = false }
+
+[[bench]]
+name = "span"
+harness = false
+
+[lints]
+workspace = true
