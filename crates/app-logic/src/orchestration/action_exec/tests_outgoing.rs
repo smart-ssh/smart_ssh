@@ -1167,7 +1167,8 @@ async fn test_outgoing_preview_of_the_card_passes_the_session_redactor() {
         .0,
     );
     let p = first_proposal(&session, &TestEmitter::default()).await;
-    let shown = p["outgoingPreview"].as_str().expect("a preview");
+    let shown = p["outgoingPreview"].as_str().unwrap_or_default();
+    assert!(!shown.is_empty(), "{p}");
     assert!(!shown.contains(SECRET), "{p}");
     assert!(shown.starts_with("echo "), "{p}");
 }
