@@ -300,7 +300,9 @@ pub(super) async fn prepare_action(ctx: &ProposeCtx<'_>, action: &mut AiAction) 
     }
 }
 
-/// Step 2 — escalate. Input: the engine's trace plus session/origin facts.
+/// Step 2 — escalate. Input: the engine's trace plus session/origin facts
+/// (`server_tags_unavailable` covers the original's evaluation; a preview's
+/// evaluation adds its own server-row read).
 /// Output: the final decision, the evaluation that decided (the original's or,
 /// when stricter, the outgoing transform's preview, issue #1855), the preview
 /// for the card, the rule-based risk assessment and whether a stored sudo
@@ -312,7 +314,7 @@ pub(super) async fn apply_escalations(
     ctx: &ProposeCtx<'_>,
     action: &AiAction,
     evaluation: EvaluationTrace,
-    server_tags_unavailable: bool,
+    mut server_tags_unavailable: bool,
     eval_ctx: Option<&EvalContext>,
 ) -> Escalated {
     let session = ctx.session;
@@ -325,6 +327,14 @@ pub(super) async fn apply_escalations(
         eval_ctx,
     ))
     .await;
+    // The row check of `evaluate_for_server` brackets only the original
+    // text's evaluation. The preview's scope lookup and rule read happen
+    // afterwards, so a delete that commits there is caught by a further read
+    // of the row (issue #1855, #1952).
+    if preview.is_some() {
+        let (_, after_preview_unavailable) = server_tags_lookup(session, ctx.profile_store).await;
+        server_tags_unavailable |= after_preview_unavailable;
+    }
     let evaluation = deciding_evaluation(evaluation, preview.as_ref());
     let engine_decision = evaluation.decision.clone();
     let decision = engine_decision.clone();
