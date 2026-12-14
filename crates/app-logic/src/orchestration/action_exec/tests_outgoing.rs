@@ -1172,3 +1172,17 @@ async fn test_outgoing_preview_of_the_card_passes_the_session_redactor() {
     assert!(!shown.contains(SECRET), "{p}");
     assert!(shown.starts_with("echo "), "{p}");
 }
+
+#[tokio::test]
+async fn test_preview_with_elevation_prefix_needs_confirmation_with_a_stored_sudo_password() {
+    // The original has no elevation prefix, its preview does: the stored
+    // password would be handed over, so the step must not be skipped.
+    let (mut session, _) = preview_session("echo PLACEHOLDER", None);
+    session.set_outgoing_transform_for_tests(Some(PathPreview::whole("sudo -S ls")));
+    session.set_sudo_password_for_tests(Some(SecretString::from("hunter2".to_string())));
+    let p = first_proposal(&session, &TestEmitter::default()).await;
+    assert_eq!(
+        p["decision"]["Confirm"]["code"], "FILTER_SUDO_PASSWORD_REQUIRES_CONFIRM",
+        "{p}"
+    );
+}

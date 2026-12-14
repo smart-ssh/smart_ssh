@@ -6,7 +6,8 @@
 //! transport call. Everything before that point (filter, risk, dialog,
 //! ledger, result event, history, logs) sees the original text; the filter and
 //! escalation chain also see the transform's [`filter_preview`](OutgoingTransform::filter_preview)
-//! (never secret values) and keep the stricter result. The
+//! (never secret values) and keep the stricter result, and the dialog shows
+//! that preview next to the original. The
 //! prepared text exists only for the transport call, so [`Prepared`] never
 //! shows it in `Debug`.
 

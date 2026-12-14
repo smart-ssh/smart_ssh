@@ -3,7 +3,7 @@
 //!
 //! A registered [`OutgoingTransform`](ssh_manager_core::outgoing::OutgoingTransform)
 //! may name the text it will send for a command with every non-secret
-//! substitution applied. The core then evaluates that text like the original
+//! substitution applied. app-logic then evaluates that text like the original
 //! one (same engine, context and escalation facts) and the stricter result
 //! decides, so a substitution can never turn a command that needs confirmation
 //! into one that runs without it. The preview is only shown to the user (after

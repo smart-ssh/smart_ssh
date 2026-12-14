@@ -128,9 +128,11 @@ pub(super) fn escalation_facts(
 }
 
 /// Issue #1855: the preview of the outgoing transform is a second text the
-/// secret-path, `sftp-server`, red-risk and post-ingest steps look at. The
-/// original's finding stays; the preview's fills in where the original has
-/// none, and the post-ingest escalation applies if either text needs it.
+/// text-derived steps (secret path, `sftp-server`, red risk, post-ingest,
+/// stored sudo password) look at. The original's finding stays; the preview's
+/// fills in where the original has none, and the boolean steps apply if either
+/// text needs them. The destructuring is exhaustive on purpose: a new fact
+/// must be classified here as text-derived or session/origin-derived.
 pub(super) fn merge_preview_facts(
     facts: &mut super::super::escalation::EscalationFacts,
     session: &Session,
@@ -139,14 +141,28 @@ pub(super) fn merge_preview_facts(
 ) {
     let action = preview.action();
     let assessment = risk_assessment_for_action(&action);
-    let from_preview = escalation_facts(session, &action, assessment.as_ref(), transform_scope);
-    facts.secret_path = facts.secret_path.take().or(from_preview.secret_path);
-    facts.sftp_server = facts.sftp_server.take().or(from_preview.sftp_server);
-    facts.post_ingest_escalates |= from_preview.post_ingest_escalates;
-    facts.red_risk_reason = facts
-        .red_risk_reason
-        .take()
-        .or(from_preview.red_risk_reason);
+    let super::super::escalation::EscalationFacts {
+        secret_path,
+        sftp_server,
+        red_risk_reason,
+        post_ingest_escalates,
+        uses_stored_sudo_password,
+        // Session state, origin or the original's own check: not derived from
+        // the preview's text.
+        injection_suspected: _,
+        injection_reason: _,
+        injection_check_unavailable: _,
+        mcp_origin: _,
+        transform_marks_text: _,
+        earlier_rejection: _,
+        server_tags_unavailable: _,
+        shell_not_posix: _,
+    } = escalation_facts(session, &action, assessment.as_ref(), transform_scope);
+    facts.secret_path = facts.secret_path.take().or(secret_path);
+    facts.sftp_server = facts.sftp_server.take().or(sftp_server);
+    facts.post_ingest_escalates |= post_ingest_escalates;
+    facts.uses_stored_sudo_password |= uses_stored_sudo_password;
+    facts.red_risk_reason = facts.red_risk_reason.take().or(red_risk_reason);
 }
 
 /// Issue #596: the escalation code that does not depend on the user's choice,
