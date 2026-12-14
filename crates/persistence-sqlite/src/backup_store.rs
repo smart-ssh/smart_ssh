@@ -1084,22 +1084,6 @@ async fn write_tag(conn: &mut Conn, t: &TagRow, verb: &str) -> Res {
     .map_err(|e| kind(&e))
 }
 
-/// A server scope is stored in the canonical hyphenated lowercase form, so
-/// plain text comparison (deleting a server, the orphan cleanup) cannot miss a
-/// rule that spells the id differently. Anything else is kept as given.
-fn canonical_scope_value(r: &RuleRow) -> Option<String> {
-    if r.scope_type == "server" {
-        if let Some(id) = r
-            .scope_value
-            .as_deref()
-            .and_then(|v| Uuid::parse_str(v).ok())
-        {
-            return Some(id.to_string());
-        }
-    }
-    r.scope_value.clone()
-}
-
 async fn write_rule(conn: &mut Conn, r: &RuleRow, upsert: bool) -> Res {
     sqlx::query(insert_sql("filter_rules", RULE_COLS, upsert))
         .bind(r.id.to_string())
@@ -1107,7 +1091,10 @@ async fn write_rule(conn: &mut Conn, r: &RuleRow, upsert: bool) -> Res {
         .bind(&r.pattern_value)
         .bind(&r.action)
         .bind(&r.scope_type)
-        .bind(canonical_scope_value(r))
+        .bind(crate::store::canonical_scope_value(
+            &r.scope_type,
+            r.scope_value.as_deref(),
+        ))
         .bind(r.priority)
         .bind(&r.created_at)
         .bind(&r.updated_at)

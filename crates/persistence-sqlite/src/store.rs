@@ -1110,6 +1110,18 @@ fn row_to_note_revision(
     })
 }
 
+/// A server scope is stored in the canonical hyphenated lowercase form, so
+/// plain text comparison (deleting a server, the orphan cleanup) cannot miss a
+/// rule that spells the id differently. Anything else is kept as given.
+pub(crate) fn canonical_scope_value(scope_type: &str, scope_value: Option<&str>) -> Option<String> {
+    if scope_type == "server" {
+        if let Some(id) = scope_value.and_then(|v| uuid::Uuid::parse_str(v).ok()) {
+            return Some(id.to_string());
+        }
+    }
+    scope_value.map(str::to_string)
+}
+
 /// Deletes the rows of `table` whose `kind_col` is `'server'` and whose
 /// `id_col` parses to `server`'s id (any spelling `Uuid::parse_str` accepts).
 /// Table and column names are constants of this file, never input.

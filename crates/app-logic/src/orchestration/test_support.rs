@@ -331,6 +331,14 @@ pub(crate) fn test_session_allowing_everything(
 
 /// Wie [`session_with_ai_provider`], aber mit einer Filter-Engine, die alles
 /// erlaubt.
+/// Allow-everything rules, and the session runs as the local pseudo-server:
+/// tests that pass an empty profile store would otherwise see a missing row of
+/// a real server, which blocks auto runs (issue #1952).
+pub(crate) fn allow_everything_as_local_server(session: &mut Session) {
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID);
+}
+
 pub(crate) fn session_with_ai_provider_allowing_everything(
     ai_provider: impl AiProvider + 'static,
     transport: MockSshTransport,
