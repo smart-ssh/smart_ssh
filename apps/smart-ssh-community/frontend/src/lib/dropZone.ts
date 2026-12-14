@@ -1,12 +1,13 @@
-/** Hit-test for native (OS) file drops: `onDragDropEvent` is window-global,
- * so each drop zone checks whether the event position lies inside its own
- * visible element (Spec 0020 §5.4, Spec 0110). The position unit depends on
- * the platform (see `DropPositionUnit`). */
+// Hit-test for native (OS) file drops (Spec 0020 §5.4, Spec 0110):
+// `onDragDropEvent` is window-global, so each drop zone checks whether the
+// event position lies inside its own visible element (`isPointerInside`).
+
 /** Unit of the position a native drag-drop event delivers. Windows and Linux
  * report physical pixels; macOS already reports logical (CSS) pixels, so
  * dividing by the scale factor there would halve the coordinates. */
 export type DropPositionUnit = "physical" | "logical";
 
+/** The unit native drag-drop positions have on the current platform. */
 export function dropPositionUnit(): DropPositionUnit {
   const nav = typeof navigator === "undefined" ? undefined : navigator;
   const platform = `${nav?.platform ?? ""} ${nav?.userAgent ?? ""}`;
@@ -26,6 +27,9 @@ export function toCssPosition(
   return { x: position.x / ratio, y: position.y / ratio };
 }
 
+/** Whether the drag-drop event `position` (in the platform's unit, see
+ * `DropPositionUnit`) lies inside the visible element `el`; `false` for a
+ * hidden element or a missing position. */
 export function isPointerInside(
   el: HTMLElement | null,
   position: { x: number; y: number } | undefined,

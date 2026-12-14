@@ -101,8 +101,8 @@ pub(crate) fn tool_call_event(request_id: uuid::Uuid, name: &str, raw_arguments:
 ///
 /// Gibt `Err` bei unbekanntem Aktionsnamen, fehlenden Pflichtfeldern oder
 /// einem unbekannten `target`-Wert zurück — die Aufrufer entscheiden je
-/// nach Modus (nativ vs. Fallback), wie damit umzugehen ist (s.
-/// `openai_compatible.rs`/`anthropic.rs`).
+/// nach Modus (nativ vs. Fallback), wie damit umzugehen ist
+/// (`tool_call_event` in dieser Datei und `fallback.rs`).
 pub(crate) fn parse_tool_action(
     name: &str,
     arguments: &Value,
@@ -128,9 +128,8 @@ pub(crate) fn parse_tool_action(
         "propose_note_update" => {
             let new_content =
                 get_str_aliases(&["new_content", "content", "notes", "note", "text"])?;
-            // Spec 0016, Abschnitt 6: kein Freitext-`target_id`-Feld mehr —
-            // die KI wählt nur noch zwischen zwei relativen Optionen, nie
-            // eine ID. Fehlt `target`, gilt `current_server` als Default
+            // Spec 0016, Abschnitt 6: kein Freitext-`target_id`-Feld —
+            // die KI wählt nur zwischen zwei relativen Optionen, nie eine ID. Fehlt `target`, gilt `current_server` als Default
             // (Spec-Vorgabe), nicht als Fehler.
             let target = match arguments.get("target").and_then(Value::as_str) {
                 None | Some("current_server") => NoteTargetSelector::CurrentServer,

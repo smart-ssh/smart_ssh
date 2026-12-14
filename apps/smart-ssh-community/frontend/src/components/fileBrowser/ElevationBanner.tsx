@@ -3,7 +3,9 @@ import { Button, Icon } from "../ui";
 import { ElevationNotice } from "./ElevationNotice";
 
 interface ElevationBannerProps {
+  /** Target user of the elevated session; `null` while unknown. */
   elevatedUser: string | null;
+  /** Path of an unsafe `sftp-server` binary; shows the extra warning when set. */
   warningPath: string | null | undefined;
   /** Issue #1192: `sftp-server` logs each request to the server's auth log. */
   serverLogging?: boolean;
@@ -14,7 +16,8 @@ interface ElevationBannerProps {
   onToggleOff: () => void;
 }
 
-/** Spec 0067: banner while the elevated mode is on, plus the unsafe-server warning. */
+/** Spec 0067: banner while the elevated mode is on (with the switch-off button),
+ * the one-time `ElevationNotice`, and the unsafe-server warning. */
 export function ElevationBanner({ elevatedUser, warningPath, serverLogging = false, serverId, passwordless = false, onToggleOff }: ElevationBannerProps) {
   const { t } = useTranslation();
   return (

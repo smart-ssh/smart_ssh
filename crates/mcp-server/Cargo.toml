@@ -18,6 +18,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 subtle = "2.6.1"
 ssh-manager-core = { workspace = true }
+futures = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time", "rt", "net", "macros"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
@@ -29,7 +30,7 @@ windows-sys = { workspace = true, features = ["Win32_Networking_WinSock"] }
 [dev-dependencies]
 reqwest = { workspace = true, features = ["rustls"] }
 rmcp = { version = "3.9.0", features = ["client", "transport-streamable-http-client-reqwest"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 tower = { version = "0.5.3", features = ["util"] }
 # Spec 0094, §7: Mitschnitt der `tracing`-Ereignisse in `test_support.rs`.
 # Nur für Tests — dieselbe Fassung und dasselbe Muster wie in `core`/

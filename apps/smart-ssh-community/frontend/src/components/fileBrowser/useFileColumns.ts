@@ -19,7 +19,7 @@ import { ACTIONS_COLUMN_WIDTH, NAME_MIN_WIDTH } from "./shared";
 
 /** Spec 0053, Teil 1: Standard-/Mindestbreiten der verstellbaren Spalten
  * (alles in px). Die Name-Spalte hat bewusst keinen eigenen Eintrag hier
- * — sie bekommt nie eine explizite Breite (s. `<colgroup>` unten), nimmt
+ * — sie bekommt nie eine explizite Breite (s. `<colgroup>` in `FileTable`), nimmt
  * unter `table-layout: fixed` also automatisch den nach den anderen
  * Spalten verbleibenden Rest ein. `NAME_MIN_WIDTH` fließt stattdessen in
  * `clampColumnWidth` ein, damit eine sehr breit gezogene Nachbarspalte
@@ -42,13 +42,12 @@ const MIN_COLUMN_WIDTHS: FileManagerColumnWidths = {
 const sortListeners = new Set<(sort: FileSort) => void>();
 
 /**
- * Sort order, hidden columns and column widths of the file table (Spec 0053,
- * issue #653). All three are app-wide settings, loaded once on mount and
+ * Sort order, hidden columns and column widths of the file table (Spec 0053). All three are app-wide settings, loaded once on mount and
  * persisted through `layoutSettings.ts`.
  */
 export function useFileColumns() {
   const [fileSort, setFileSort] = useState<FileSort>(DEFAULT_FILE_SORT);
-  // Issue #653: hidden columns (app-wide) and the header's right-click menu.
+  // Hidden columns (app-wide) and the header's right-click menu.
   const [hiddenColumns, setHiddenColumns] = useState<HideableFileColumn[]>([]);
   const [columnsMenu, setColumnsMenu] = useState<{
     x: number;

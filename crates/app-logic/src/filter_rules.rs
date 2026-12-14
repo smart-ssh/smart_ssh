@@ -26,11 +26,11 @@ pub(crate) fn pattern_from_parts(
 
 /// Spec 0077, 3.1.3: Fehler beim Schreiben einer Filterregel.
 ///
-/// Eigener Typ statt [`PolicyStoreError`], weil das Anlegen und Ändern
-/// jetzt aus zwei Gründen scheitern kann und das Frontend sie
-/// unterscheiden muss: ein Muster, das sich nicht übersetzen lässt (trägt
-/// den stabilen Code `FILTER_RULE_PATTERN_INVALID`), und ein Fehler des
-/// Speichers (trägt wie bisher keinen Code). `PolicyStoreError` selbst
+/// Eigener Typ statt [`PolicyStoreError`], weil das Schreiben einer Regel
+/// aus zwei Gründen scheitern kann und das Frontend sie unterscheiden muss:
+/// ein Muster, das sich nicht übersetzen lässt (trägt den stabilen Code
+/// `FILTER_RULE_PATTERN_INVALID`), und ein Fehler des Speichers (trägt
+/// keinen Code). `PolicyStoreError` selbst
 /// kann keinen Code tragen.
 ///
 /// **Bewusst weder `Display` noch `Error`:** Die generische
@@ -78,8 +78,8 @@ pub async fn create_rule(
     Ok(id)
 }
 
-/// The validation every new rule goes through, shared by [`create_rule`] and
-/// the backup import (Spec 0109, U6): an imported rule is valid exactly when
+/// The validation every rule write goes through, shared by [`create_rule`],
+/// [`update_rule`] and the backup import (Spec 0109, U6): an imported rule is valid exactly when
 /// a rule the user typed in would be.
 pub fn prepare_rule(
     input: RuleInput,
@@ -105,8 +105,7 @@ pub async fn update_rule(
     input: RuleInput,
 ) -> Result<(), RuleWriteError> {
     let existing = policy_store.get(&id).await?;
-    let stored = input.into_stored_rule(id, existing.created_at, Utc::now());
-    stored.pattern.validate()?;
+    let stored = prepare_rule(input, id, existing.created_at, Utc::now())?;
     policy_store.update(&stored).await?;
     Ok(())
 }
@@ -183,12 +182,12 @@ mod tests {
     /// Kein `:memory:`-Store hier (anders als in `persistence-sqlite`
     /// selbst): dessen `SqliteConnectOptions`-Konstruktor ist bewusst nur
     /// `pub(crate)` innerhalb dieser Crate (s. dortiger Doc-Kommentar), der
-    /// öffentliche Einstiegspunkt für alle anderen Crates ist `connect(db_path)`
-    /// — ein echtes, temporäres Verzeichnis ist hier daher der korrekte Weg,
+    /// öffentliche Einstiegspunkt für alle anderen Crates ist
+    /// `connect_plaintext(db_path)` — ein echtes, temporäres Verzeichnis ist hier daher der korrekte Weg,
     /// nicht ein Workaround. Gibt den `TempDir`-Guard mit zurück: der Aufrufer
     /// muss ihn für die Dauer des Tests am Leben halten, sonst wird das
     /// Verzeichnis (und damit die Datenbankdatei) vorzeitig gelöscht.
-    async fn in_memory_store() -> (tempfile::TempDir, SqlitePolicyStore) {
+    async fn temp_store() -> (tempfile::TempDir, SqlitePolicyStore) {
         let dir = tempfile::tempdir().expect("Temp-Verzeichnis sollte anlegbar sein");
         let db_path = dir.path().join("test.db");
         let store = persistence_sqlite::SqliteProfileStore::connect_plaintext(&db_path)
@@ -234,11 +233,9 @@ mod tests {
     /// beim Anlegen abgewiesen — und es liegt danach **nichts** im
     /// Speicher.
     ///
-    /// *Scheitert gegen den Stand vor diesem Fix* (dort wurde die Regel
-    /// gespeichert). Gegenbeweis geführt.
     #[tokio::test]
     async fn test_spec_0077_t1_create_rule_rejects_an_invalid_regex_and_stores_nothing() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
 
         let err = create_rule(
             &store,
@@ -261,7 +258,7 @@ mod tests {
     /// Spec 0077, T-2: dasselbe mit einem Glob, der nicht übersetzt.
     #[tokio::test]
     async fn test_spec_0077_t2_create_rule_rejects_an_invalid_glob_and_stores_nothing() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
 
         let err = create_rule(
             &store,
@@ -285,7 +282,7 @@ mod tests {
     /// Scheitert, wenn erst geschrieben und dann geprüft wird.
     #[tokio::test]
     async fn test_spec_0077_t3_update_rule_keeps_the_old_pattern_when_the_new_one_is_invalid() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
         let id = create_rule(&store, allow_ls_input(Scope::Global))
             .await
             .unwrap();
@@ -316,7 +313,7 @@ mod tests {
     /// `rm /x/[a/c`. Scheitert, wenn `validate` nur `Glob::new` prüft.
     #[tokio::test]
     async fn test_spec_0077_t4_create_rule_rejects_a_glob_that_only_fails_in_the_strict_branch() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
 
         let err = create_rule(
             &store,
@@ -334,7 +331,7 @@ mod tests {
     /// das Anlegen ganz blockieren würde.
     #[tokio::test]
     async fn test_spec_0077_t5_create_rule_still_accepts_valid_patterns() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
 
         for (pattern_type, pattern_value) in [
             (PatternType::Glob, "ls *"),
@@ -368,7 +365,7 @@ mod tests {
     /// Zeile, die eine ältere Programmfassung hinterlassen haben kann.
     #[tokio::test]
     async fn test_spec_0077_t6e_list_rules_marks_a_rule_whose_pattern_does_not_compile() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
         let valid_id = create_rule(&store, allow_ls_input(Scope::Global))
             .await
             .unwrap();
@@ -398,7 +395,7 @@ mod tests {
     /// Spec 0077, 3.2.3: Das Vertauschen tauscht beide Prioritäten.
     #[tokio::test]
     async fn test_swap_rule_priorities_exchanges_both_priorities() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
         let mut first = allow_ls_input(Scope::Global);
         first.priority = 7;
         let mut second = allow_ls_input(Scope::Global);
@@ -418,7 +415,7 @@ mod tests {
     /// wird abgewiesen und **nichts** geschrieben.
     #[tokio::test]
     async fn test_swap_rule_priorities_rejects_an_invalid_pattern_and_changes_nothing() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
         let mut input = allow_ls_input(Scope::Global);
         input.priority = 7;
         let valid = create_rule(&store, input).await.unwrap();
@@ -448,9 +445,8 @@ mod tests {
     /// Speicher selbst (Spec 0077, T-6c/T-6e).
     ///
     /// Bildet den Fall „Zeile stammt aus einer älteren Programmfassung"
-    /// ab: `SqlitePolicyStore::create` prüft das Muster nicht, und
-    /// `rules_for`/`pattern_from_db` laden es später unverändert zurück.
-    /// Seit #260 prüft auch `create` (Schicht 2); deshalb der
+    /// ab, deren Muster heute nicht mehr gültig ist. `SqlitePolicyStore::create`
+    /// prüft das Muster selbst (Schicht 2) und lehnt es ab; deshalb der
     /// ungeprüfte Testzugang. Bewusst über die Speicher-API statt über rohes SQL — dann
     /// entsteht die Zeile in genau dem Format, das eine echte
     /// Installation geschrieben hätte, und `app-shell` braucht keine
@@ -488,7 +484,7 @@ mod tests {
     #[tokio::test]
     async fn test_spec_0077_t6c_rule_from_an_older_database_is_inert_but_visible() {
         crate::test_support::log_capture::start_recording();
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
 
         create_rule(
             &store,
@@ -549,7 +545,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_create_rule_then_list_roundtrip() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
 
         let id = create_rule(&store, allow_ls_input(Scope::Global))
             .await
@@ -564,7 +560,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_update_rule_changes_action() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
         let id = create_rule(&store, allow_ls_input(Scope::Global))
             .await
             .unwrap();
@@ -581,7 +577,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_rules_filters_by_exact_scope() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
         let server_id = ssh_manager_core::shared::ServerId::new();
         create_rule(&store, allow_ls_input(Scope::Global))
             .await
@@ -600,12 +596,12 @@ mod tests {
         assert_eq!(server_only[0].scope, Scope::Server(server_id));
     }
 
-    /// Kernfall aus der Aufgabenstellung (Teil 1, Punkt 6): `ls -la && rm
+    /// Kernfall: `ls -la && rm
     /// -rf /tmp/x` liefert sowohl je einen Trace pro Teilkommando als auch
     /// eine nachvollziehbare Gesamt-Entscheidung.
     #[tokio::test]
     async fn test_evaluate_explained_reports_chaining_sub_traces() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
         create_rule(&store, allow_ls_input(Scope::Global))
             .await
             .unwrap();
@@ -633,7 +629,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_evaluate_explained_single_command_reports_matched_rule() {
-        let (_dir, store) = in_memory_store().await;
+        let (_dir, store) = temp_store().await;
         let id = create_rule(&store, allow_ls_input(Scope::Global))
             .await
             .unwrap();

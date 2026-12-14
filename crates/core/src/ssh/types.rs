@@ -134,6 +134,10 @@ pub struct RemoteEntry {
     /// Issue #654: the entry is itself a symbolic link (lstat view). A
     /// recursive owner change skips these so it never reaches outside the tree.
     pub is_symlink: bool,
+    /// The entry is a regular file (lstat view: a symlink or directory is not).
+    /// `None` when the server reported no file type, which callers that need a
+    /// regular file must treat as a failure.
+    pub is_regular_file: Option<bool>,
 }
 
 /// Ergebnis einer Host-Key-Prüfung, Trust-on-First-Use (Spec 0005,

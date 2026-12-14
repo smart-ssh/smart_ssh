@@ -22,7 +22,7 @@ import { initialHistoryNavState, navigateHistory, type HistoryNavState } from ".
 
 /**
  * Chat input state: draft, attachments, composer extension slot, native drop
- * routing and prompt-history navigation. Sending stays in `ChatPanel`; it
+ * routing and prompt-history navigation. Sending lives in `useChatSend`; it
  * reads the draft and attachments from here and clears them after sending.
  */
 export function useChatComposer(
@@ -120,12 +120,14 @@ export function useChatComposer(
   };
   const resetHistoryNav = () => setHistoryNav(initialHistoryNavState);
 
+  // Set when a history entry was inserted; the effect below then moves the
+  // caret to the end.
+  const pendingCaretToEndRef = useRef(false);
+
   // Spec 0015, Abschnitt 5: Pfeil-oben/-unten lösen Historien-Navigation nur
   // an den jeweiligen Feldrändern aus (Cursor-Position-Gate hier, reine
   // Index-Logik in `navigateHistory`) — sonst läuft die normale
   // Cursor-Bewegung des Browsers unverändert durch (kein `preventDefault`).
-  const pendingCaretToEndRef = useRef(false);
-
   const handleInputKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Spec 0055, Teil 1: Standard-Chat-Verhalten — Enter sendet,
     // Shift+Enter fügt einen Zeilenumbruch ein.

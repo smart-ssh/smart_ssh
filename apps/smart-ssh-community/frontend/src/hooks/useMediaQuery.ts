@@ -8,6 +8,7 @@ function matches(query: string): boolean {
   return window.matchMedia(query).matches;
 }
 
+/** Whether `query` currently matches; re-evaluates when the query changes or the match flips. */
 export function useMediaQuery(query: string): boolean {
   const [value, setValue] = useState(() => matches(query));
 

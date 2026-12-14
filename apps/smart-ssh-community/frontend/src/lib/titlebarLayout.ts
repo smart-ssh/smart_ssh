@@ -1,3 +1,8 @@
+// Spec 0014, Abschnitte 4 und 5: gemeinsame Platzierung der Titelleiste
+// relativ zu den nativen Fenster-Controls. Genutzt von `AppHeader` (die
+// entsperrte App) und von `StartupTitleBarDragStrip` (die Startmasken vor
+// der Entsperrung, Issue #163) — damit die Freiräume für Ampel bzw.
+// Minimieren/Maximieren/Schließen an genau einer Stelle stehen.
 import {
   detectFallbackPlatform,
   platformCapabilities,
@@ -10,12 +15,6 @@ import {
 export { detectFallbackPlatform, platformCapabilities, usePlatform };
 /** @deprecated Import from `platform.ts` instead; re-exported for one release. */
 export type { Platform, PlatformCapabilities };
-
-/** Spec 0014, Abschnitte 4 und 5: gemeinsame Platzierung der Titelleiste
- * relativ zu den nativen Fenster-Controls. Genutzt von `AppHeader` (die
- * entsperrte App) und von `StartupTitleBarDragStrip` (die Startmasken vor
- * der Entsperrung, Issue #163) — damit die Freiräume für Ampel bzw.
- * Minimieren/Maximieren/Schließen an genau einer Stelle stehen. */
 
 /** Spec 0049, Fund 3/4: `create_overlay_titlebar` liefert zurück, ob die
  * plattformspezifische Overlay-Titelleiste des Plugins tatsächlich aktiv

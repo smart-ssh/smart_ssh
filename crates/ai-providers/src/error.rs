@@ -1,6 +1,5 @@
-//! HTTP-Fehler → [`AiError`]-Mapping, geteilt zwischen allen Providern
-//! (Aufgabenstellung Teil 2, Punkt 4), damit sich das Verhalten nicht
-//! zwischen `OpenAiCompatibleProvider` und `AnthropicProvider` auseinander
+//! HTTP-Fehler → [`AiError`]-Mapping, geteilt zwischen allen Providern,
+//! damit sich das Verhalten nicht zwischen den Providern auseinander
 //! entwickelt.
 
 use std::pin::Pin;
@@ -323,8 +322,7 @@ pub(crate) fn map_transport_error(err: &reqwest::Error) -> AiError {
         return AiError::LocalProviderUnreachable(err.to_string());
     }
     if err.is_timeout() {
-        // spec-reviewer-Fund (Review dieses Schritts): `err.is_timeout()`
-        // meldet nur "es gab einen Timeout", nicht welche Frist griff —
+        // `err.is_timeout()` meldet nur "es gab einen Timeout", nicht welche Frist griff —
         // `reqwest::Client` bekommt in diesem Projekt aktuell nirgends ein
         // eigenes `.timeout(...)` (s. `crate::sse::build_http_client`, nur
         // `tcp_keepalive`), dieser Zweig ist also nur eine Absicherung für
@@ -334,20 +332,17 @@ pub(crate) fn map_transport_error(err: &reqwest::Error) -> AiError {
         // Bug: der `Display`-Text zeigt eine plausible, aber ggf. nicht
         // exakte Sekundenzahl; das Frontend zeigt ohnehin nur den
         // `AI_TIMEOUT`-Text ohne Zahl an (s. `errors.AI_TIMEOUT`).
-        return AiError::Timeout {
-            secs: crate::sse::SSE_INACTIVITY_TIMEOUT.as_secs(),
-        };
+        return timeout_error(crate::sse::SSE_INACTIVITY_TIMEOUT);
     }
     AiError::NetworkError(err.to_string())
 }
 
-/// Spec 0069, Teil A2: eine Konstruktor-Funktion statt der fünf bisherigen
-/// Kopien derselben `format!("Keine Antwort vom KI-Provider seit über {}
-/// Sekunden", ...)`-Konstruktion (`anthropic.rs` ×2, `openai_compatible.rs`
-/// ×2, `discovery.rs::send_get`) — der `Display`-Text von
-/// `AiError::Timeout` ist bereits wörtlich identisch (s. dessen Doc-
-/// Kommentar/Test in `core::ai::types`), diese Funktion baut nur noch den
-/// Wert selbst.
+/// Spec 0069, Teil A2: die eine Konstruktor-Funktion für
+/// `AiError::Timeout` ("Keine Antwort vom KI-Provider seit über {} Sekunden"),
+/// genutzt von `map_transport_error`, `common/frame_loop.rs`,
+/// `common/http_retry.rs` und `discovery.rs` (`send_get`, `read_within`). Der
+/// `Display`-Text steht in `AiError::Timeout` selbst (s. dessen Doc-
+/// Kommentar/Test in `core::ai::types`), diese Funktion baut nur den Wert.
 pub(crate) fn timeout_error(timeout: std::time::Duration) -> AiError {
     AiError::Timeout {
         secs: timeout.as_secs(),
@@ -378,17 +373,15 @@ pub(crate) fn error_stream(err: AiError) -> Pin<Box<dyn Stream<Item = AiEvent> +
 
 #[cfg(test)]
 mod map_http_status_tests {
-    //! Spec 0069, Teil A2, Tests 1/2. *Gegenbeweis (s. Bericht):* vor
-    //! diesem Schritt lieferte `map_http_status` für jeden dieser Fälle
-    //! `ProviderUnavailable` — die Fixture-Tests unten schlugen fehl, bis
-    //! `contains_model_not_found_marker` eingeführt wurde.
+    //! Spec 0069, Teil A2, Tests 1/2: `map_http_status` erkennt
+    //! `ModelNotFound` anhand der Fixtures unten (`contains_model_not_found_marker`).
     //!
     //! Spec 0072, §6: `test_anthropic_model_not_found_fixture_maps_to_
-    //! model_not_found` (T1) ist der Regressionstest für diesen Schritt —
-    //! *Gegenbeweis*: gegen den Stand vor `ProviderErrorInfo::is_model_not_found_structured`
-    //! schlug er fehl (verifiziert: die neue, gemessene Fixture trifft
-    //! keinen der `MODEL_NOT_FOUND_MARKERS`, s. `anthropic.json`-Kommentar
-    //! im Item BL-0200).
+    //! model_not_found` (T1) prüft, dass die gemessene Fixture auf
+    //! `ModelNotFound` abgebildet wird. Dass sie keinen der
+    //! `MODEL_NOT_FOUND_MARKERS` trifft, sondern nur über
+    //! `ProviderErrorInfo::is_model_not_found_structured` erkannt wird, ist
+    //! die Messung hinter der Fixture, nicht Teil der Assertion.
     use reqwest::StatusCode;
 
     use super::*;
@@ -613,15 +606,13 @@ mod map_http_status_tests {
     }
 
     /// X3: ein sehr großer Body darf `ProviderErrorInfo::is_model_not_found_structured` nicht
-    /// zum Absturz bringen. Spec-Reviewer-Fund (Review dieses Schritts,
-    /// „gemessen statt angenommen"): anders als eine frühere Fassung dieses
-    /// Kommentars behauptete, gibt es auf dem Lesepfad
+    /// zum Absturz bringen. Auf dem Lesepfad gibt es
     /// (`crate::sse::read_error_body_with_timeout`) **keinen** Byte-Cap,
     /// nur einen Zeit-Timeout (`tokio::time::timeout` um `response.text()`)
     /// — ein Provider/Proxy, der einen sehr großen Fehlerbody schnell genug
     /// liefert, wird vollständig gelesen und hier vollständig geparst. Ein
     /// Byte-Cap wäre eine sinnvolle Ergänzung, ist aber nicht Teil dieser
-    /// Spec (Backlog-Hinweis, kein Fix hier). Diese Funktion selbst bleibt
+    /// Spec. Diese Funktion selbst bleibt
     /// unabhängig davon robust, wenn sie dennoch einen großen String bekommt
     /// (kein Stack-Overflow: `serde_json`s Rekursionslimit fängt tiefe
     /// Verschachtelung ab, s. X2-Test oben; linearer Zeitaufwand für einen
@@ -658,13 +649,14 @@ mod map_http_status_tests {
 
 #[cfg(test)]
 mod map_transport_error_tests {
-    //! Spec 0069, Teil A2, Test 3. *Gegenbeweis (s. Bericht):* vor diesem
-    //! Schritt lieferte `map_transport_error` in beiden Fällen
-    //! `NetworkError` — der Loopback-Test schlug vorher fehl.
+    //! Spec 0069, Teil A2, Test 3: `map_transport_error` unterscheidet einen
+    //! Verbindungsfehler zu einem Loopback-Ziel (`is_connect()` und Loopback-Host)
+    //! von allen übrigen Transportfehlern, auch von Verbindungsfehlern zu
+    //! anderen Hosts.
     use super::*;
 
     /// Ein `reqwest`-Fehler gegen einen soeben geschlossenen lokalen Port
-    /// — Teil 0.5 belegt: `is_connect() == true`, `url()` trägt den
+    /// — `is_connect() == true`, `url()` trägt den
     /// Ziel-Host.
     async fn connect_error_against(url: &str) -> reqwest::Error {
         reqwest::get(url).await.expect_err("darf nicht gelingen")
@@ -721,6 +713,26 @@ mod map_transport_error_tests {
             map_transport_error(&err),
             AiError::NetworkError(_)
         ));
+    }
+
+    #[tokio::test]
+    async fn test_client_timeout_maps_to_timeout_with_inactivity_secs() {
+        // A listener that accepts (via the backlog) but never answers.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_millis(100))
+            .build()
+            .unwrap();
+        let err = tokio::time::timeout(std::time::Duration::from_secs(15), client.get(url).send())
+            .await
+            .expect("must not hang")
+            .expect_err("the request must time out");
+        assert!(matches!(
+            map_transport_error(&err),
+            AiError::Timeout { secs } if secs == crate::sse::SSE_INACTIVITY_TIMEOUT.as_secs()
+        ));
+        drop(listener);
     }
 
     #[test]

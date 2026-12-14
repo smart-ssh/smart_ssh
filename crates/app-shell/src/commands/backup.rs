@@ -119,7 +119,7 @@ pub async fn export_encrypted_backup(
     let ExportSummary { counts } = match handle.as_path() {
         Some(path) => export_backup(
             &state.backup_store,
-            &state.file_host_keys,
+            &state.database_host_keys,
             path,
             env!("CARGO_PKG_VERSION"),
         )
@@ -161,7 +161,7 @@ async fn export_via_staging(
     let staged = dir.join(file_name);
     let summary = export_backup(
         &state.backup_store,
-        &state.file_host_keys,
+        &state.database_host_keys,
         &staged,
         env!("CARGO_PKG_VERSION"),
     )
@@ -404,12 +404,19 @@ fn import_context<'a>(
 ) -> ImportContext<'a> {
     ImportContext {
         store: &state.backup_store,
-        host_keys: &state.file_host_keys,
+        host_keys: &state.database_host_keys,
         sessions,
         safety_dir,
         folder_label: "Previous data",
         writer_version: env!("CARGO_PKG_VERSION"),
     }
+}
+
+/// Restored security settings take effect now, not at the next start: the MCP
+/// server, its allow list and the elevated idle timer follow the database.
+async fn apply_restored_security_settings(app: &AppHandle, state: &AppState) {
+    crate::mcp_settings::reapply_after_restore(app, state).await;
+    crate::elevated_sftp::idle::reload_stored(app);
 }
 
 /// I1–I3: opens the chosen file with a recovery code (`kind` = `code`) or a
@@ -451,6 +458,7 @@ pub async fn start_backup_import(
     {
         ImportStart::Imported(summary) => {
             slot.clear_file();
+            apply_restored_security_settings(&app, &state).await;
             Ok(BackupImportStartDto {
                 imported: Some(summary_dto(summary)),
                 preview: None,
@@ -497,6 +505,7 @@ pub async fn confirm_backup_import(
     let sessions = crate::sessions::AppOpenSessions::new(app.clone());
     let ctx = import_context(&state, &safety_dir, &sessions);
     let summary = pending.confirm(&ctx).await.map_err(command_error)?;
+    apply_restored_security_settings(&app, &state).await;
     Ok(summary_dto(summary))
 }
 

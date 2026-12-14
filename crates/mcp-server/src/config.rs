@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::auth::{require_bearer_token, SharedToken};
 use crate::backend::McpBackend;
+use crate::extension::ExtensionSet;
 use crate::tool_server::SmartSshMcpServer;
 
 /// Spec 0028, Abschnitt 8: fester Port `47823`, außerhalb üblicher
@@ -116,7 +117,34 @@ pub async fn serve(
     backend: Arc<dyn McpBackend>,
     token: SharedToken,
 ) -> std::io::Result<McpServerHandle> {
-    serve_with_limits(config, ListenerLimits::default(), backend, token).await
+    serve_with_extensions(config, backend, token, Arc::default()).await
+}
+
+/// Like [`serve`], with extension crates' tools and hooks (issue #1632).
+pub async fn serve_with_extensions(
+    config: McpServerConfig,
+    backend: Arc<dyn McpBackend>,
+    token: SharedToken,
+    extensions: Arc<ExtensionSet>,
+) -> std::io::Result<McpServerHandle> {
+    serve_listener(
+        config,
+        ListenerLimits::default(),
+        backend,
+        token,
+        extensions,
+    )
+    .await
+}
+
+/// Like [`serve`], with explicit connection limits.
+pub async fn serve_with_limits(
+    config: McpServerConfig,
+    limits: ListenerLimits,
+    backend: Arc<dyn McpBackend>,
+    token: SharedToken,
+) -> std::io::Result<McpServerHandle> {
+    serve_listener(config, limits, backend, token, Arc::default()).await
 }
 
 /// Binds the listener. On Windows with `SO_EXCLUSIVEADDRUSE`, as Microsoft
@@ -167,12 +195,12 @@ fn exclusive_address_use(socket: &tokio::net::TcpSocket) -> std::io::Result<()> 
     }
 }
 
-/// Like [`serve`], with explicit connection limits.
-pub async fn serve_with_limits(
+async fn serve_listener(
     config: McpServerConfig,
     limits: ListenerLimits,
     backend: Arc<dyn McpBackend>,
     token: SharedToken,
+    extensions: Arc<ExtensionSet>,
 ) -> std::io::Result<McpServerHandle> {
     let listener = bind_listener(config.bind_addr).await?;
     let local_addr = listener.local_addr()?;
@@ -182,7 +210,13 @@ pub async fn serve_with_limits(
 
     let mcp_service: StreamableHttpService<SmartSshMcpServer, LocalSessionManager> =
         StreamableHttpService::new(
-            move || Ok(SmartSshMcpServer::new(backend.clone(), confirm_timeout)),
+            move || {
+                Ok(SmartSshMcpServer::with_extensions(
+                    backend.clone(),
+                    confirm_timeout,
+                    extensions.clone(),
+                ))
+            },
             LocalSessionManager::default().into(),
             StreamableHttpServerConfig::default()
                 .with_cancellation_token(cancellation.child_token()),

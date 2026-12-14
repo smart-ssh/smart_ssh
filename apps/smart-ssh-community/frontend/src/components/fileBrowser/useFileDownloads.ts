@@ -11,7 +11,7 @@ function localDirName(localPath: string): string {
   return cut > 0 ? localPath.slice(0, cut) : localPath;
 }
 
-/** Spec 0054, Teil 2: "Herunterladen" and "Herunterladen nach…". */
+/** Spec 0054, Teil 2: handlers for "Herunterladen" and "Herunterladen nach…". */
 export function useFileDownloads(
   sessionId: string,
   channelUser: string | null,
@@ -22,7 +22,7 @@ export function useFileDownloads(
   const { t } = useTranslation();
 
   const notifyDownloaded = (entryName: string, result: DownloadResultDto) => {
-    // Issue #679: no file manager window on Android (and the result is a
+    // No file manager window on Android (and the result is a
     // content URI there).
     const reveal = currentCaps().revealInFolder
       ? () => {
@@ -63,7 +63,7 @@ export function useFileDownloads(
    * Downloadverzeichnis, ohne Dialog. Datei oder Ordner (rekursiv, Backend
    * entscheidet anhand `entry.isDir`, s. `sftp_download_default`). */
   const handleDownloadDefault = (entry: RemoteEntryDto) => {
-    // Issue #679: Android has no default folder to write into; files go
+    // Android has no default folder to write into; files go
     // through the system save picker (which offers Downloads).
     if (!currentCaps().downloadWithoutPicker && !entry.isDir) {
       handleDownloadChoose(entry);

@@ -84,12 +84,14 @@ fn provider() -> AiProviderConfig {
         base_url: None,
         model: "m".into(),
         supports_native_tool_calling: true,
-        credential_ref: CredentialRef::new("ai-provider:p".to_string()),
+        credential_ref: Some(CredentialRef::new("ai-provider:p".to_string())),
         is_active: false,
         extra_headers: Vec::new(),
         attestation_url: None,
         max_tokens_override: None,
         web_research_enabled: true,
+        extension_kind: None,
+        extension_settings: None,
         created_at: now,
         updated_at: now,
     }
@@ -131,7 +133,15 @@ async fn groups_servers_and_notes_notify_after_create_update_delete() {
     assert_eq!(got(&rx), kinds(&[DataKind::Notes, DataKind::Servers]));
 
     store.delete_server(&s.id).await.unwrap();
-    assert_eq!(got(&rx), kinds(&[DataKind::Servers, DataKind::Tags]));
+    assert_eq!(
+        got(&rx),
+        kinds(&[
+            DataKind::Servers,
+            DataKind::Tags,
+            DataKind::Rules,
+            DataKind::Notes
+        ])
+    );
     store.delete_group(&g.id).await.unwrap();
     assert_eq!(got(&rx), kinds(&[DataKind::Groups, DataKind::Servers]));
     silent(&rx);

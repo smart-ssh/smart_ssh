@@ -2,6 +2,7 @@ use std::pin::Pin;
 
 use futures::Stream;
 
+use super::provider_interaction::ConfirmationOutcome;
 use super::redacted_context::RedactedContext;
 use super::types::AiEvent;
 
@@ -38,4 +39,11 @@ pub trait AiProvider: Send + Sync {
     fn last_request_id(&self) -> Option<uuid::Uuid> {
         None
     }
+
+    /// Issue #1639 (Spec 0006): the answer to an
+    /// [`AiEvent::ConfirmationRequested`] of this provider. `Cancelled` when
+    /// the turn was stopped, the session closed, the stream ended or the
+    /// request id is unknown — unanswered means rejected. Called at most once
+    /// per request. Default: nothing (built-in providers never ask).
+    fn resolve_confirmation(&self, _request_id: &str, _outcome: ConfirmationOutcome) {}
 }

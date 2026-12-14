@@ -15,10 +15,14 @@ weiter.
 
 - **Logging zuerst.** Der Fehler steht im Log, bevor der Dialog erscheint;
   der Dialog ersetzt das Log nicht. Auch ein Panic wird mit seiner Ursache
-  geloggt.
+  geloggt. Ausnahme: Solange das Datenverzeichnis nicht aufgelöst ist (es
+  wurde abgelehnt oder ist unbrauchbar), gibt es noch kein Log; dann steht
+  der Fehler vor dem Dialog als eine Zeile auf stderr (Pfad bereinigt wie im
+  Dialog, keine Geheimnisse).
 - **Sprache.** Titel und Text folgen der Sprache der Systemumgebung, mit
   Deutsch als Vorgabe (Spec 0071, A11a/A11b). Die englischen Fassungen sagen
-  dasselbe wie die deutschen.
+  dasselbe wie die deutschen. Die Ursache beim abgelehnten Datenverzeichnis
+  ist immer Englisch, auch im deutschen Dialograhmen.
 - **Anzeige.** Der Datenpfad wird bereinigt angezeigt: Steuer- und
   Richtungszeichen erscheinen als `?`, damit ein Pfad den Text nicht optisch
   fortsetzen kann.
@@ -68,6 +72,11 @@ Schritt, ohne Backup-Rat, wo ein Backup nichts hülfe):
   Server-Kennung **keinen** Schutz vor einem seither untergeschobenen Server
   bietet und gegen eine vertrauenswürdige Quelle zu prüfen ist. Diese
   Warnung steht in beiden Sprachen gleich deutlich.
+- **Host-Keys nicht aus der Datenbank lesbar** (seit Spec 0101, A12.1 liegen
+  die Host-Keys in der verschlüsselten Datenbank). Die Meldung nennt den
+  Datenpfad, rät **nicht** zum Löschen einer Datei und sagt, dass nichts
+  gelöscht oder verändert wurde. Den Dateitext oben bekommt nur eine noch
+  vorhandene, unlesbare alte `host_keys.json` vor dem Umzug.
 - **Schlüssel passt nicht zur Datenbank** (Datei beschädigt oder zu einem
   anderen Schlüssel gehörig): Ohne den Schlüssel ist auch ein Backup nicht
   lesbar; die Meldung sagt das.

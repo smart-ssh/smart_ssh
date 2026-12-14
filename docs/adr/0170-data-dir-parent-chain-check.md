@@ -1,0 +1,21 @@
+# ADR 0170 — Parent chain check for the data directory override
+
+## Status
+
+Accepted · Issue: #1750 · Spec 0115
+
+## Context
+
+Whoever can rename a directory above the pointer file or the data directory can substitute their own content below it, although both pass their own permission checks.
+
+## Decision
+
+- On Linux and macOS the path is walked one component at a time (like `realpath`). Checked are the resolved chain and every directory, with its own ancestors, that holds a symbolic link on the way: whoever can write there can repoint the link. A followed link must itself be owned by the current user or root: a link left by another user in a sticky directory could be repointed by its owner after the check. The walk handles `..` like `realpath` (it backs out of the resolved directory, not the written one), and the app then uses the **resolved** path (no links, no `..`) as data directory and opens the pointer file by it, so nothing that the check skipped is consulted again.
+- An ancestor must be owned by the current user or root and must not be world-writable; group-writable and sticky-less directories are refused. The sticky bit (`/tmp`) is accepted for an ancestor owned by the user or root only.
+- Exception: a root-owned ancestor that is group-writable only by the platform administrator group (gid 0; on macOS also `admin`, gid 80) is trusted, because members of that group are administrators and stock macOS ships `/Applications` as `root:admin 0775`. Without it a pointer file next to the `.app` would never work there. A user-owned group-writable directory (such as a 0775 home) stays refused.
+- Windows is not covered yet.
+
+## Consequences
+
+- A data directory under a shared writable folder (`/srv/open` with 0777) is refused with the offending folder named.
+- Per-user groups with umask 002 make a 0775 home directory refuse an override below it; the user tightens it with `chmod`.

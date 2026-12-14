@@ -4,9 +4,8 @@
 //! Markerformat providerunabhängig ist.
 //!
 //! Aktionsvorschläge werden als JSON-Block zwischen `<!--ACTION-->` und
-//! `<!--/ACTION-->` erwartet (Markerwahl gemäß Aufgabenstellung Teil 2,
-//! Punkt 2). Der Block wird **erst nach Abschluss des Streams** geparst
-//! (Spec 0006, Abschnitt 4) — deshalb werden Text-Deltas im Fallback-Modus
+//! `<!--/ACTION-->` erwartet (Marker providerunabhängig). Der Block wird **erst nach
+//! Abschluss des Streams** geparst (Spec 0006, Abschnitt 4) — deshalb werden Text-Deltas im Fallback-Modus
 //! serverseitig gepuffert, statt roh weiterzustreamen: andernfalls würde
 //! der Marker-Block selbst kurzzeitig als sichtbarer Chat-Text
 //! durchrutschen, bevor er erkannt und herausgeschnitten werden kann. Das
@@ -14,8 +13,13 @@
 //! einzige Möglichkeit, den Marker-Block zuverlässig vor der Anzeige zu
 //! entfernen.
 
+use std::pin::Pin;
+
+use futures::{Stream, StreamExt};
 use serde_json::Value;
-use ssh_manager_core::ai::ActionSchema;
+use ssh_manager_core::ai::{
+    ActionSchema, AiEvent, AiProvider, ConfirmationOutcome, RedactedContext,
+};
 use ssh_manager_core::profiles::AiAction;
 
 const ACTION_START: &str = "<!--ACTION-->";
@@ -71,6 +75,25 @@ pub(crate) fn parse_fallback_response(full_text: &str) -> FallbackParseResult {
     })
 }
 
+/// Text of an incomplete answer (error, length limit, stream ended without a
+/// terminal event): everything from the first `<!--ACTION-->` without a
+/// matching `<!--/ACTION-->` to the end is cut, so a half-written block never
+/// shows up as chat text. A closed block that did not parse stays text, as for
+/// a complete answer (Spec 0006, §4).
+fn parse_incomplete_fallback_response(buffer: &str) -> String {
+    let text = parse_fallback_response(buffer).text;
+    let mut from = 0;
+    while let Some(rel) = text[from..].find(ACTION_START) {
+        let start = from + rel;
+        let after = start + ACTION_START.len();
+        match text[after..].find(ACTION_END) {
+            Some(end_rel) => from = after + end_rel + ACTION_END.len(),
+            None => return text[..start].to_string(),
+        }
+    }
+    text
+}
+
 fn try_parse_action_block(full_text: &str) -> Option<FallbackParseResult> {
     let start = full_text.find(ACTION_START)?;
     let search_from = start + ACTION_START.len();
@@ -91,6 +114,112 @@ fn try_parse_action_block(full_text: &str) -> Option<FallbackParseResult> {
         text: remaining,
         action: Some(action),
     })
+}
+
+/// Issue #1637: wraps a provider that only streams text (a kind contributed
+/// by the embedding application without native tool calling) and gives it the
+/// same text-action fallback as the built-in providers: the marker format and
+/// the available actions are appended to the system context, text deltas are
+/// buffered, and after the stream ends the `<!--ACTION-->` block is parsed
+/// into an `ActionProposed` event. The parsed action goes through the normal
+/// confirmation path like any other; the wrapper only sees the
+/// `RedactedContext` the provider would see anyway.
+pub struct TextActionFallback<P> {
+    inner: P,
+}
+
+impl<P: AiProvider> TextActionFallback<P> {
+    pub fn new(inner: P) -> Self {
+        Self { inner }
+    }
+}
+
+impl<P: AiProvider + 'static> AiProvider for TextActionFallback<P> {
+    fn send(&self, context: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>> {
+        let addition = fallback_system_prompt_addition(context.available_actions());
+        let context = context
+            .with_system_text_appended(&addition)
+            .without_available_actions();
+        let inner = self.inner.send(context);
+        struct State {
+            inner: Pin<Box<dyn Stream<Item = AiEvent> + Send>>,
+            buffer: String,
+            pending: std::collections::VecDeque<AiEvent>,
+            finished: bool,
+        }
+        impl State {
+            /// Queues the buffered text of an incomplete answer: an unclosed
+            /// action block is cut, a closed block that parses is removed
+            /// without an action, one that does not parse stays text.
+            fn flush_incomplete(&mut self) {
+                let text = parse_incomplete_fallback_response(&std::mem::take(&mut self.buffer));
+                if !text.is_empty() {
+                    self.pending.push_back(AiEvent::TextDelta(text));
+                }
+            }
+        }
+        let state = State {
+            inner,
+            buffer: String::new(),
+            pending: Default::default(),
+            finished: false,
+        };
+        Box::pin(futures::stream::unfold(state, |mut st| async move {
+            loop {
+                if let Some(ev) = st.pending.pop_front() {
+                    return Some((ev, st));
+                }
+                if st.finished {
+                    return None;
+                }
+                match st.inner.next().await {
+                    Some(AiEvent::TextDelta(t)) => st.buffer.push_str(&t),
+                    // Complete answer: flush the buffered text (and a parsed
+                    // action) first, then the terminal event itself. A refusal
+                    // never releases an action (issue #647).
+                    Some(end @ (AiEvent::Done | AiEvent::Refused)) => {
+                        let result = parse_fallback_response(&std::mem::take(&mut st.buffer));
+                        if !result.text.is_empty() {
+                            st.pending.push_back(AiEvent::TextDelta(result.text));
+                        }
+                        if end == AiEvent::Done {
+                            if let Some(action) = result.action {
+                                st.pending.push_back(AiEvent::ActionProposed(action));
+                            }
+                        }
+                        st.pending.push_back(end);
+                        st.finished = true;
+                    }
+                    // Incomplete answer (length limit or error): flush the text
+                    // received so far without a half-written block, never an
+                    // action (Spec 0065 §3), then the terminal event.
+                    Some(end @ (AiEvent::TextTruncated | AiEvent::Error(_))) => {
+                        st.flush_incomplete();
+                        st.pending.push_back(end);
+                        st.finished = true;
+                    }
+                    Some(other) => st.pending.push_back(other),
+                    None => {
+                        // Stream ended without a terminal event.
+                        st.flush_incomplete();
+                        st.finished = true;
+                    }
+                }
+            }
+        }))
+    }
+
+    fn disable_web_research(&self) {
+        self.inner.disable_web_research();
+    }
+
+    fn last_request_id(&self) -> Option<uuid::Uuid> {
+        self.inner.last_request_id()
+    }
+
+    fn resolve_confirmation(&self, request_id: &str, outcome: ConfirmationOutcome) {
+        self.inner.resolve_confirmation(request_id, outcome);
+    }
 }
 
 #[cfg(test)]
@@ -196,5 +325,224 @@ mod tests {
 
         assert_eq!(result.text, full_text);
         assert_eq!(result.action, None);
+    }
+
+    // --- Issue #1637: TextActionFallback ------------------------------------
+
+    struct Scripted(
+        std::sync::Mutex<Option<Vec<AiEvent>>>,
+        std::sync::Mutex<Option<String>>,
+    );
+    impl AiProvider for Scripted {
+        fn send(&self, c: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>> {
+            *self.1.lock().unwrap() = Some(c.system_context().to_string());
+            let events = self.0.lock().unwrap().take().unwrap_or_default();
+            Box::pin(futures::stream::iter(events))
+        }
+    }
+
+    async fn run_fallback(events: Vec<AiEvent>) -> (Vec<AiEvent>, String) {
+        let inner = Scripted(std::sync::Mutex::new(Some(events)), Default::default());
+        let wrapper = TextActionFallback::new(inner);
+        let ctx = RedactedContext::for_tests(ssh_manager_core::ai::SessionContext {
+            system_context: "base".into(),
+            history: Vec::new(),
+            available_actions: Vec::new(),
+            max_tokens_hint: None,
+        });
+        let out: Vec<AiEvent> = wrapper.send(ctx).collect().await;
+        let seen = wrapper.inner.1.lock().unwrap().clone().unwrap();
+        (out, seen)
+    }
+
+    const ACTION_TEXT: &str = "Sure.<!--ACTION-->{\"action\": \"suggest_command\", \"parameters\": {\"command\": \"ls\"}}<!--/ACTION-->";
+
+    #[tokio::test]
+    async fn test_text_action_fallback_proposes_action_from_text() {
+        let (out, seen) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT[..10].to_string()),
+            AiEvent::TextDelta(ACTION_TEXT[10..].to_string()),
+            AiEvent::Done,
+        ])
+        .await;
+        assert!(seen.starts_with("base"), "marker format appended: {seen}");
+        assert!(seen.contains("ACTION"));
+        assert!(out.iter().any(|e| matches!(
+            e,
+            AiEvent::ActionProposed(AiAction::SuggestCommand { command }) if command == "ls"
+        )));
+        assert_eq!(out.last(), Some(&AiEvent::Done));
+    }
+
+    /// A refusal never releases an action (issue #647).
+    #[tokio::test]
+    async fn test_text_action_fallback_refused_never_proposes() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT.to_string()),
+            AiEvent::Refused,
+        ])
+        .await;
+        assert!(!out.iter().any(|e| matches!(e, AiEvent::ActionProposed(_))));
+        assert_eq!(out.last(), Some(&AiEvent::Refused));
+    }
+
+    /// An answer cut off by the length limit never releases an action
+    /// (Spec 0065 §3).
+    #[tokio::test]
+    async fn test_text_action_fallback_truncated_never_proposes() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT.to_string()),
+            AiEvent::TextTruncated,
+        ])
+        .await;
+        assert!(!out.iter().any(|e| matches!(e, AiEvent::ActionProposed(_))));
+        assert_eq!(out.last(), Some(&AiEvent::TextTruncated));
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_error_flushes_text_then_error() {
+        let err = AiEvent::Error(ssh_manager_core::ai::AiError::RateLimited);
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta("Sure.".into()),
+            err.clone(),
+            AiEvent::TextDelta("after".into()),
+        ])
+        .await;
+        assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into()), err]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_error_strips_markers_never_proposes() {
+        let err = AiEvent::Error(ssh_manager_core::ai::AiError::RateLimited);
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(ACTION_TEXT.to_string()),
+            err.clone(),
+        ])
+        .await;
+        assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into()), err]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_no_terminal_strips_markers_never_proposes() {
+        let (out, _) = run_fallback(vec![AiEvent::TextDelta(ACTION_TEXT.to_string())]).await;
+        assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into())]);
+    }
+
+    const UNCLOSED: &str = "Sure.<!--ACTION-->{\"action\": \"sugg";
+
+    fn rate_limited() -> AiEvent {
+        AiEvent::Error(ssh_manager_core::ai::AiError::RateLimited)
+    }
+
+    /// Issue #1768: an unclosed block is cut in every incomplete arm.
+    #[tokio::test]
+    async fn test_text_action_fallback_unclosed_block_cut_before_error() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(UNCLOSED[..12].to_string()),
+            AiEvent::TextDelta(UNCLOSED[12..].to_string()),
+            rate_limited(),
+        ])
+        .await;
+        assert_eq!(
+            out,
+            vec![AiEvent::TextDelta("Sure.".into()), rate_limited()]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_unclosed_block_cut_before_truncated() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(UNCLOSED.to_string()),
+            AiEvent::TextTruncated,
+        ])
+        .await;
+        assert_eq!(
+            out,
+            vec![AiEvent::TextDelta("Sure.".into()), AiEvent::TextTruncated]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_unclosed_block_cut_without_terminal() {
+        let (out, _) = run_fallback(vec![AiEvent::TextDelta(UNCLOSED.to_string())]).await;
+        assert_eq!(out, vec![AiEvent::TextDelta("Sure.".into())]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_only_unclosed_block_emits_no_text() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta("<!--ACTION-->{\"act".to_string()),
+            rate_limited(),
+        ])
+        .await;
+        assert_eq!(out, vec![rate_limited()]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_closed_invalid_block_stays_text_before_error() {
+        let text = "<!--ACTION-->not json<!--/ACTION-->";
+        let (out, _) =
+            run_fallback(vec![AiEvent::TextDelta(text.to_string()), rate_limited()]).await;
+        assert_eq!(out, vec![AiEvent::TextDelta(text.into()), rate_limited()]);
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_closed_invalid_then_unclosed_block() {
+        let text = "A<!--ACTION-->x<!--/ACTION-->B<!--ACTION-->{\"a";
+        let (out, _) =
+            run_fallback(vec![AiEvent::TextDelta(text.to_string()), rate_limited()]).await;
+        assert_eq!(
+            out,
+            vec![
+                AiEvent::TextDelta("A<!--ACTION-->x<!--/ACTION-->B".into()),
+                rate_limited()
+            ]
+        );
+    }
+
+    /// Spec 0006 §4 stays for a complete answer: an unclosed block is text.
+    #[tokio::test]
+    async fn test_text_action_fallback_done_keeps_unclosed_block_as_text() {
+        let (out, _) = run_fallback(vec![
+            AiEvent::TextDelta(UNCLOSED.to_string()),
+            AiEvent::Done,
+        ])
+        .await;
+        assert_eq!(
+            out,
+            vec![AiEvent::TextDelta(UNCLOSED.into()), AiEvent::Done]
+        );
+    }
+
+    /// Issue #1639: the answer to a provider question must reach the wrapped
+    /// provider, or it would wait for it forever.
+    #[test]
+    fn test_resolve_confirmation_is_forwarded_to_the_wrapped_provider() {
+        use std::sync::{Arc, Mutex};
+
+        struct Recording(Arc<Mutex<Vec<(String, ConfirmationOutcome)>>>);
+        impl AiProvider for Recording {
+            fn send(&self, _c: RedactedContext) -> Pin<Box<dyn Stream<Item = AiEvent> + Send>> {
+                Box::pin(futures::stream::empty())
+            }
+            fn resolve_confirmation(&self, request_id: &str, outcome: ConfirmationOutcome) {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((request_id.to_string(), outcome));
+            }
+        }
+
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let wrapped = TextActionFallback::new(Recording(log.clone()));
+        wrapped.resolve_confirmation("r1", ConfirmationOutcome::Chosen("yes".into()));
+        wrapped.resolve_confirmation("r2", ConfirmationOutcome::Cancelled);
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                ("r1".to_string(), ConfirmationOutcome::Chosen("yes".into())),
+                ("r2".to_string(), ConfirmationOutcome::Cancelled),
+            ]
+        );
     }
 }

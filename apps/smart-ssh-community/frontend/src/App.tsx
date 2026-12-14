@@ -14,9 +14,10 @@ import { ServerList, serverSessionMarkers, type ServerMarker } from "./component
 import { NarrowSlotProvider } from "./lib/narrowSlot";
 import { NarrowHeaderNav } from "./components/NarrowHeaderNav";
 import { SessionTabBar } from "./components/SessionTabBar";
+import { TabOverviewMenu } from "./components/TabOverviewMenu";
 import { ConnectingTabView } from "./components/ConnectingTabView";
 import { SessionView } from "./components/SessionView";
-import { SettingsScreen } from "./components/SettingsScreen";
+import { SettingsScreen, type SettingsNavState } from "./components/SettingsScreen";
 import { FeatureLockedDialog } from "./extensions/FeatureLockedDialog";
 import { QuitConfirmDialog } from "./components/activities/QuitConfirmDialog";
 import { commandErrorMessage, listAiProviders } from "./api/api";
@@ -35,22 +36,21 @@ type Tab = MainTab;
 
 function App() {
   const [tab, setTab] = useState<Tab>("connect");
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Issue #1627: the settings are a top-level view next to the main tabs
+  // (not a dialog). `settingsShown` wins over the tab and the session.
+  const [settingsShown, setSettingsShown] = useState(false);
+  // Issue #1628: bumped when a session is chosen in the tab overview menu (reveals its tab).
+  const [revealRequest, setRevealRequest] = useState(0);
+  // Kept here so the chosen category survives a switch away and back.
+  const [settingsNav, setSettingsNav] = useState<SettingsNavState>({ activeId: null, narrowView: "list" });
   // Issue #1461: title-bar slot for the narrow session actions.
   const [narrowSlot, setNarrowSlot] = useState<HTMLElement | null>(null);
   const narrowSlotValue = useMemo(() => ({ slot: narrowSlot, setSlot: setNarrowSlot }), [narrowSlot]);
-  // WebKit on macOS does not focus a clicked button, so the opener is taken
-  // from the click and handed to the dialog as the focus-return target.
-  const [settingsOpener, setSettingsOpener] = useState<HTMLElement | null>(null);
-  const openSettingsFrom = (opener: HTMLElement) => {
-    setSettingsOpener(opener);
-    setSettingsOpen(true);
-  };
+  const openSettings = () => setSettingsShown(true);
   const narrow = useIsNarrow();
   const [hasActiveProvider, setHasActiveProvider] = useState<boolean | null>(null);
-  // Spec 0057, §4.2 (Etappe 4): "Mache ich selbst" springt zur
-  // Server-Bearbeitung — s. `navigationBus.ts`-Doc-Kommentar. Lebt hier
-  // (statt in `MainScreen`, das `tab` selbst hält), weil auch
+  // Spec 0057, §4.2: "Mache ich selbst" springt zur Server-Bearbeitung —
+  // s. `navigationBus.ts`. Lebt hier (statt in `MainScreen`), weil auch
   // `activeSessionId` (unten, aus `useSessionTabs`) hier auf `null` gesetzt
   // werden muss, um überhaupt zu `MainScreen`/`ManagementView` zu wechseln.
   const [pendingNoteEditSelection, setPendingNoteEditSelection] = useState<Selection | null>(
@@ -59,13 +59,31 @@ function App() {
   const {
     tabs: sessionTabs,
     activeSessionId,
-    startConnect,
     retryConnect,
     findExistingSessionId,
-    switchTo,
+    switchTo: switchToRaw,
+    startConnect: startConnectRaw,
     markActionSettled,
     requestCloseTab,
   } = useSessionTabs();
+
+  // Every navigation to a session or the overview leaves the settings view.
+  const switchTo = useCallback(
+    (sessionId: string | null) => {
+      setSettingsShown(false);
+      switchToRaw(sessionId);
+    },
+    [switchToRaw],
+  );
+  const startConnect = useCallback(
+    (...args: Parameters<typeof startConnectRaw>) => {
+      setSettingsShown(false);
+      return startConnectRaw(...args);
+    },
+    [startConnectRaw],
+  );
+  // The session that is actually shown: none while the settings are.
+  const shownSessionId = settingsShown ? null : activeSessionId;
 
   // Issue #611: an extension asks to resume a saved chat session. An open
   // tab of the server wins (Spec 0017 §3); otherwise the overview takes the
@@ -128,16 +146,14 @@ function App() {
 
   /** Spec 0069, Teil C1 (BL-0082): "Ersten Server anlegen" im
    * Einstiegs-Block von `ServerList` — derselbe `pendingNoteEditSelection`-
-   * Mechanismus wie oben (Spec 0057, §4.2), hier nur mit `newServer` statt
+   * Mechanismus wie oben (Spec 0057, §4.2), hier mit `newServer` statt
    * `server`. Kein `switchTo(null)` nötig: `ServerList` ist ohnehin nur
-   * sichtbar, wenn kein Session-Tab aktiv ist (s. `activeSessionId === null`-
-   * Zweig unten).
-   * (Issue #978: das „+" an Gruppenzeilen gibt es nicht mehr.) */
-  const handleCreateServerInGroup = (groupId: string | null) => {
+   * sichtbar, wenn kein Session-Tab aktiv ist. */
+  const handleCreateFirstServer = () => {
+    setSettingsShown(false);
     setTab("manage");
-    setPendingNoteEditSelection({ kind: "newServer", groupId });
+    setPendingNoteEditSelection({ kind: "newServer", groupId: null });
   };
-  const handleCreateFirstServer = () => handleCreateServerInGroup(null);
 
   const refreshProviderStatus = () => {
     listAiProviders()
@@ -163,15 +179,15 @@ function App() {
     const handler = (e: KeyboardEvent) => {
       if (!e.metaKey && !e.ctrlKey) return;
       if (e.key === "w" || e.key === "W") {
-        if (!activeSessionId) return;
+        if (!shownSessionId) return;
         e.preventDefault();
-        requestCloseTab(activeSessionId);
+        requestCloseTab(shownSessionId);
         return;
       }
       if (e.key === "Tab") {
         if (sessionTabs.length === 0) return;
         e.preventDefault();
-        const currentIndex = sessionTabs.findIndex((t) => t.sessionId === activeSessionId);
+        const currentIndex = sessionTabs.findIndex((t) => t.sessionId === shownSessionId);
         const nextIndex = (currentIndex + 1) % sessionTabs.length;
         switchTo(sessionTabs[nextIndex].sessionId);
         return;
@@ -185,7 +201,7 @@ function App() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [sessionTabs, activeSessionId, requestCloseTab, switchTo]);
+  }, [sessionTabs, shownSessionId, requestCloseTab, switchTo]);
 
   const connectingServerIds = new Set(
     sessionTabs.filter((t) => t.phase === "connecting").map((t) => t.serverId),
@@ -194,12 +210,6 @@ function App() {
   const serverMarkers = serverSessionMarkers(sessionTabs);
 
   return (
-    // Spec 0010, Abschnitt 2, Punkt 6: die Benachrichtigung muss auch dann
-    // noch ankommen, wenn der Nutzer den Session-Screen bereits verlassen
-    // hat — als einziger, stets gemounteter Listener auf dieser äußersten
-    // Ebene statt dupliziert an einen der beiden Zweige unten gebunden
-    // (das würde bei jedem Wechsel zwischen Session-/Tab-Ansicht einen
-    // unnötigen Remount auslösen).
     // Bewusst KEIN `select-none` auf dieser Ebene (s. Spec 0016, Abschnitt
     // 3, Untersuchung Textmarkierung): `user-select: none` vererbt sich auf
     // alle Kindelemente ohne expliziten Gegen-`select-text` — ein
@@ -211,18 +221,20 @@ function App() {
     <div className="flex h-[var(--app-vh,100vh)] flex-col bg-surface text-fg overflow-hidden">
       <AppHeader
         mainNav={{
-          active: activeSessionId === null ? tab : null,
+          active: shownSessionId === null && !settingsShown ? tab : null,
           onSelect: (next) => {
             switchTo(null);
             setTab(next);
           },
         }}
-        onOpenSettings={openSettingsFrom}
+        settingsActive={settingsShown}
+        onOpenSettings={openSettings}
       >
         {narrow ? (
           <NarrowHeaderNav
             tabs={sessionTabs}
-            activeSessionId={activeSessionId}
+            activeSessionId={shownSessionId}
+            settingsShown={settingsShown}
             tab={tab}
             onSelectMainTab={(next) => {
               switchTo(null);
@@ -230,12 +242,13 @@ function App() {
             }}
             onSwitch={switchTo}
             onRequestClose={requestCloseTab}
-            onOpenSettings={openSettingsFrom}
+            onOpenSettings={openSettings}
           />
         ) : (
+          <>
           <SessionTabBar
             tabs={sessionTabs}
-            activeSessionId={activeSessionId}
+            activeSessionId={shownSessionId}
             onSwitch={switchTo}
             onRequestClose={requestCloseTab}
             onOpenConnect={() => {
@@ -243,9 +256,36 @@ function App() {
               setTab("connect");
             }}
             onNewSession={startConnect}
+            revealRequest={revealRequest}
           />
+          {/* Issue #1628: always there, also with no open session. */}
+          <TabOverviewMenu
+            tabs={sessionTabs}
+            shown={
+              settingsShown
+                ? { kind: "settings" }
+                : shownSessionId !== null
+                  ? { kind: "session", sessionId: shownSessionId }
+                  : { kind: "main", tab }
+            }
+            onSelectMainTab={(next) => {
+              switchTo(null);
+              setTab(next);
+            }}
+            onOpenSettings={openSettings}
+            onSwitch={(id) => {
+              switchTo(id);
+              setRevealRequest((n) => n + 1);
+            }}
+          />
+          </>
         )}
       </AppHeader>
+      {/* Spec 0010, Abschnitt 2, Punkt 6: die Benachrichtigung muss auch dann
+       * ankommen, wenn der Nutzer den Session-Screen bereits verlassen hat —
+       * daher ein einziger, stets gemounteter Listener auf dieser äußersten
+       * Ebene, nicht an einen der Zweige unten gebunden (das löste bei jedem
+       * Wechsel Session-/Tab-Ansicht einen Remount aus). */}
       <NoteSuggestionToast />
       <NoteShrinkSuggestionToast />
       <ToastHost />
@@ -266,13 +306,13 @@ function App() {
         <div
           key={sessionTab.sessionId}
           className={
-            sessionTab.sessionId === activeSessionId ? "flex flex-1 min-h-0 flex-col" : "hidden"
+            sessionTab.sessionId === shownSessionId ? "flex flex-1 min-h-0 flex-col" : "hidden"
           }
         >
           {sessionTab.phase !== "connected" ? (
             <ConnectingTabView
               tab={sessionTab}
-              isActiveTab={sessionTab.sessionId === activeSessionId}
+              isActiveTab={sessionTab.sessionId === shownSessionId}
               onRetry={() => retryConnect(sessionTab.sessionId)}
               onClose={() => requestCloseTab(sessionTab.sessionId)}
             />
@@ -284,16 +324,16 @@ function App() {
             mcp={sessionTab.mcp}
             onRequestClose={() => requestCloseTab(sessionTab.sessionId)}
             onActionSettled={markActionSettled}
-            isActiveTab={sessionTab.sessionId === activeSessionId}
+            isActiveTab={sessionTab.sessionId === shownSessionId}
           />
           )}
         </div>
       ))}
 
-      <div className={activeSessionId === null ? "flex flex-1 min-h-0 flex-col" : "hidden"}>
+      <div className={shownSessionId === null && !settingsShown ? "flex flex-1 min-h-0 flex-col" : "hidden"}>
         <MainScreen
           tab={tab}
-          openSettingsFrom={openSettingsFrom}
+          openSettings={openSettings}
           hasActiveProvider={hasActiveProvider}
           findExistingSessionId={findExistingSessionId}
           onSwitchToExistingTab={switchTo}
@@ -313,12 +353,14 @@ function App() {
         />
       </div>
 
-      {settingsOpen && (
-        <SettingsScreen
-          returnFocusTo={settingsOpener}
-          onClose={() => setSettingsOpen(false)}
-          onProvidersChanged={refreshProviderStatus}
-        />
+      {settingsShown && (
+        <div className="flex flex-1 min-h-0 flex-col">
+          <SettingsScreen
+            nav={settingsNav}
+            onNavChange={setSettingsNav}
+            onProvidersChanged={refreshProviderStatus}
+          />
+        </div>
       )}
     </div>
     </NarrowSlotProvider>
@@ -327,10 +369,9 @@ function App() {
 
 interface MainScreenProps {
   tab: Tab;
-  openSettingsFrom: (opener: HTMLElement) => void;
+  openSettings: () => void;
   hasActiveProvider: boolean | null;
-  /** Spec 0057, §4.2 (Etappe 4) — s. `App`s Doc-Kommentar zum
-   * `navigationBus`. */
+  /** Spec 0057, §4.2 — s. `navigationBus.ts`. */
   pendingNoteEditSelection: Selection | null;
   onNoteEditSelectionConsumed: () => void;
   /** Issue #696. */
@@ -356,7 +397,7 @@ interface MainScreenProps {
 
 function MainScreen({
   tab,
-  openSettingsFrom: openSettingsRaw,
+  openSettings,
   hasActiveProvider,
   onStartConnect,
   connectingServerIds,
@@ -375,7 +416,6 @@ function MainScreen({
   onCreateFirstServer,
 }: MainScreenProps) {
   const { t } = useTranslation();
-  const openSettingsFrom = (event: { currentTarget: HTMLElement }) => openSettingsRaw(event.currentTarget);
   // Spec 0033, Abschnitt 4: hier statt in `ServerList` selbst gehalten,
   // damit der Auf-/Zuklapp-Zustand einen Tab-Wechsel weg von "Verbinden"
   // übersteht (`ServerList` wird beim Wechsel zu "Verwalten"/"Filter-Regeln"
@@ -401,7 +441,7 @@ function MainScreen({
               {t("mainScreen.noActiveProvider")}{" "}
               <Button variant="bare"
                 type="button"
-                onClick={openSettingsFrom}
+                onClick={openSettings}
                 className="rounded underline hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning-fg-soft"
               >
                 {t("mainScreen.setupProviderNow")}

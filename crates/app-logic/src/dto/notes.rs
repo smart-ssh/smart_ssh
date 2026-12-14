@@ -31,6 +31,7 @@ impl From<&NoteEditor> for NoteEditorDto {
     }
 }
 
+/// Eine gespeicherte Fassung einer Notiz samt Bearbeiter und Zeitpunkt.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]

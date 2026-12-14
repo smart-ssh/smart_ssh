@@ -103,6 +103,7 @@ async fn test_t10_second_opinion_raising_to_red_turns_autoexec_into_confirmation
     .await;
     let (mut session, probe) = with_activity_probe(session);
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     attach_second_opinion(
         &mut session,
         VerdictProvider("red: gibt Zugangsdaten des Dienstes aus"),
@@ -119,6 +120,7 @@ async fn test_t10_second_opinion_raising_to_red_turns_autoexec_into_confirmation
             command: YELLOW_ONLY.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -221,6 +223,7 @@ async fn test_second_opinion_wording_never_reaches_the_activity_events() {
     .await;
     let (mut session, probe) = with_activity_probe(session);
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     attach_second_opinion(
         &mut session,
         VerdictProvider("red: das Kommando enthält das Passwort S3cretPassw0rd"),
@@ -237,6 +240,7 @@ async fn test_second_opinion_wording_never_reaches_the_activity_events() {
             command: command.clone(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -279,6 +283,7 @@ async fn test_t11_rejecting_the_escalated_action_blocks_it_and_marks_the_rejecti
     .await;
     let (mut session, probe) = with_activity_probe(session);
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     attach_second_opinion(&mut session, VerdictProvider("red: heikel"));
 
     let emitter = TestEmitter::default();
@@ -293,6 +298,7 @@ async fn test_t11_rejecting_the_escalated_action_blocks_it_and_marks_the_rejecti
             command: YELLOW_ONLY.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -354,6 +360,7 @@ async fn test_t12_setting_off_lets_the_action_run_as_before() {
                 command: YELLOW_ONLY.to_string(),
             },
             &emitter,
+            &NoApprovalObserver,
             &profile_store,
             &confirmations,
             ActionOrigin::Internal,
@@ -396,6 +403,7 @@ async fn test_t13_second_opinion_raising_only_to_yellow_does_not_escalate() {
                 command: PLAIN.to_string(),
             },
             &emitter,
+            &NoApprovalObserver,
             &profile_store,
             &confirmations,
             ActionOrigin::Internal,
@@ -473,6 +481,7 @@ async fn test_t14_a_stop_during_the_second_opinion_wins_over_the_escalation() {
             command: YELLOW_ONLY.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -539,6 +548,7 @@ async fn test_t14_a_stop_during_the_second_opinion_wins_over_the_escalation() {
             command: YELLOW_ONLY.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,
@@ -585,6 +595,7 @@ async fn test_t15_an_escalated_confirmation_still_times_out_without_executing() 
             command: YELLOW_ONLY.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         ActionOrigin::Internal,

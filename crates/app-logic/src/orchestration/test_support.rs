@@ -30,7 +30,7 @@ use crate::session::{
 };
 use crate::state::ActionId;
 
-use super::action_exec::handle_action_proposed;
+use super::action_exec::{handle_action_proposed, NoApprovalObserver};
 
 use uuid::Uuid;
 
@@ -401,6 +401,14 @@ pub(crate) fn test_session_allowing_everything(
     session_with_ai_provider_allowing_everything(MockAiProvider::new(ai_events), transport)
 }
 
+/// Allow-everything rules, and the session runs as the local pseudo-server:
+/// tests that pass an empty profile store would otherwise see a missing row of
+/// a real server, which blocks auto runs (issue #1952).
+pub(crate) fn allow_everything_as_local_server(session: &mut Session) {
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID);
+}
+
 /// Wie [`session_with_ai_provider`], aber mit einer Filter-Engine, die alles
 /// erlaubt.
 pub(crate) fn session_with_ai_provider_allowing_everything(
@@ -416,13 +424,14 @@ pub(crate) fn session_with_ai_provider(
     ai_provider: impl AiProvider + 'static,
     transport: MockSshTransport,
 ) -> Session {
-    Session::new(SessionParts {
+    let session = Session::new(SessionParts {
         transport: crate::session::SessionTransport::new(Box::new(transport)),
-        server_id: ServerId::new(),
+        server_id: crate::dto::LOCAL_SERVER_ID,
         tags: Vec::new(),
         redactor: crate::session::SwappableRedactor::new(Box::new(DefaultOutputRedactor::new())),
         ai: AiConfig {
             provider: Box::new(ai_provider),
+            provider_confirmations: Default::default(),
             provider_budget: Arc::new(ai_providers::ProviderBudgetGuard::new()),
             context: AsyncMutex::new(SessionContext {
                 system_context: "Testkontext".to_string(),
@@ -486,7 +495,14 @@ pub(crate) fn session_with_ai_provider(
             running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
             auto_reconnect: Default::default(),
         },
-    })
+    });
+    // Issue #1667: a server that offers both, as the tests of the action path
+    // assume; tests of a missing capability set their own.
+    session.set_capabilities_for_tests(crate::session::SessionCapabilities {
+        sftp: true,
+        ..crate::session::SessionCapabilities::ASSUMED
+    });
+    session
 }
 
 /// Wie [`session_with_ai_provider`], aber mit einem konfigurierten
@@ -505,6 +521,23 @@ pub(crate) fn session_with_second_opinion(
         ai_providers::ProviderBudgetGuard::new(),
     )));
     session
+}
+
+/// The command that `under_posix_sh` wrapped into `line` (`/bin/sh -c` and
+/// one quoted word), so the checks below read the sudo command itself.
+pub(crate) fn under_posix_sh_inner(line: &str) -> String {
+    let word = line
+        .strip_prefix("/bin/sh -c ")
+        .unwrap_or_else(|| panic!("not run under /bin/sh -c: {line}"));
+    let (mut out, mut quoted, mut chars) = (String::new(), false, word.chars());
+    while let Some(c) = chars.next() {
+        match (quoted, c) {
+            (_, '\'') => quoted = !quoted,
+            (false, '\\') => out.extend(chars.next()),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 pub(crate) fn output(stdout: &str) -> CommandOutput {
@@ -601,6 +634,7 @@ pub(crate) async fn proposed_decision_code_with_emitter(
         session_id,
         action,
         emitter,
+        &NoApprovalObserver,
         &profile_store,
         &confirmations,
         origin,
@@ -740,6 +774,7 @@ pub(crate) async fn session_with_real_chat_persistence(
             ai_injection_check_enabled: false,
             sftp_server_path: None,
             elevation_allowed: true,
+            file_transfer_only: false,
             start_directory: None,
             created_at: now,
             updated_at: now,

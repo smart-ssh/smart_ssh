@@ -55,6 +55,12 @@ Client zurück; dessen Fortsetzung steuert der Client selbst.
 | `write_remote_file(server_id, path, content)` | Datei per SFTP schreiben, mit Sicherung der alten Fassung | immer |
 | `propose_note_update(server_id, new_content)` | Änderung der Server-Notiz vorschlagen | immer |
 
+Bietet der Server der MCP-Sitzung keine Befehlsausführung bzw. kein SFTP,
+liefern `propose_command` bzw. `read_remote_file`/`write_remote_file` sofort
+einen Fehler, dessen Meldung nennt, welche Fähigkeit fehlt und dass nichts
+ausgeführt wurde – ohne Bestätigungsdialog und ohne Filter-Auswertung (Spec
+0020, Abschnitt 4.5). Alle übrigen Aktionen brauchen weiter immer eine Bestätigung.
+
 Bewusst **nicht** angeboten: Datei löschen, umbenennen, Verzeichnis anlegen
 (wie für die eingebaute KI, Spec 0020). Dateiaktionen über MCP nutzen nie
 den erhöhten SFTP-Kanal (Spec 0067).
@@ -118,6 +124,15 @@ Warten auf Bestätigung — die Anfrage steht weiterhin in der App zur
 Entscheidung offen." Die Aktionskarte in der App bleibt bestehen und kann
 weiterhin bestätigt oder abgelehnt werden; nur der Tool-Aufruf ist beendet.
 Für eine Entscheidung danach gibt es keine Rückmeldung an den Client.
+
+Das Timeout gilt nur für das Warten auf die Entscheidung und endet mit ihr.
+Genehmigt der Nutzer die Aktion rechtzeitig, wartet der Tool-Aufruf auf das
+Ergebnis, ohne dass das Timeout weiterläuft: Die Laufzeit einer genehmigten
+Aktion ist dadurch nicht begrenzt, auch wenn sie länger dauert als die Zeit,
+die vom Timeout noch übrig war. Ablehnung durch den Nutzer, Sperre durch die
+Filter-Engine und ein Fehler vor der Ausführung beenden den Tool-Aufruf wie
+bisher sofort. Wird die MCP-Sitzung während der Ausführung geschlossen,
+antwortet der Tool-Aufruf mit der Meldung zur geschlossenen Sitzung (Spec 0104).
 
 ## 8. Transport
 
@@ -264,6 +279,111 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
 - **Nur die vier aktionsauslösenden Tools** legen Sitzung und Tab an und
   benachrichtigen. `list_servers` und `get_server_notes` bleiben still.
 
+## 10a. Erweiterungspunkt für Editionen
+
+Eine Edition kann den MCP-Server über die Verdrahtung erweitern (Spec 0038,
+Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
+`tools/list` und jedes eingebaute Tool antworten unverändert.
+
+- **Zusätzliche Tools.** Eine Erweiterung nennt Tool-Definitionen; sie stehen
+  in `tools/list` nach den eingebauten Tools, und ihre Aufrufe beantwortet die
+  Erweiterung. Ein Tool, dessen Name einem eingebauten Tool oder dem Tool
+  einer früher registrierten Erweiterung gleicht, wird nicht angeboten; beim
+  Anlegen der Erweiterungsliste steht eine Warnung (nur der Name) im Protokoll.
+  Aufrufe werden mit `origin: "mcp"` und dem Tool-Namen protokolliert, nie mit
+  Argumenten oder Ergebnis (Spec 0094, A1.6). Solche Tools haben keine eigene
+  Bestätigung und können nichts auf einem Server ausführen; das geht weiter
+  nur über die aktionsauslösenden Tools aus §4 mit Filter-Engine und
+  Bestätigung (§3, §5).
+- **Fehlerhafte Erweiterung.** Stürzt ein Hook einer Erweiterung ab
+  (Panic), zählt das bei der Genehmigung wie „keine Antwort“ (die nächste
+  Erweiterung wird gefragt, sonst wartet der Kern auf das Ergebnis), beim
+  Schließen der Sitzung wird trotzdem jede weitere Erweiterung benachrichtigt
+  und das Schließen abgeschlossen, und ein abgestürzter Tool-Aufruf liefert
+  ein Fehlerergebnis; die Sitzung bleibt benutzbar. Dasselbe gilt für die
+  Aufgaben-Hooks: ein Absturz beim Beantworten als Aufgabe zählt wie „keine
+  Antwort“ (die nächste Erweiterung wird gefragt, sonst läuft der Aufruf wie
+  ohne Aufgabe weiter), ein Absturz bei `tasks/get` oder `tasks/cancel` wie
+  „nicht gefunden“. Die Erweiterung selbst
+  protokolliert nur, dass ein Hook abgestürzt ist (`origin: "mcp"`), nie den
+  Inhalt der Meldung; der allgemeine Panic-Hook der App (Spec 0094 §3)
+  protokolliert den Panic wie jeden anderen als „app panicked“.
+- **Genehmigtes Kommando.** Nachdem der Nutzer ein `propose_command`
+  genehmigt hat, bekommt jede Erweiterung der Reihe nach einen Zugriff darauf,
+  und zwar im Moment der Genehmigung – das Kommando kann dann noch nicht
+  laufen (z. B. solange die Passwortabfrage für `sudo` aussteht): die ID der
+  Aktionskarte, den Zeitpunkt der Genehmigung,
+  die geschwärzte Live-Ausgabe (stdout und stderr getrennt, höchstens so oft
+  wie die Live-Anzeige, Spec 0106), das spätere Endergebnis (geschwärzt und
+  gefenct wie beim eingebauten Tool) und das Abbrechen (derselbe Weg wie der
+  Stopp-Knopf, Spec 0027). Ein Abbruch, der nach der Genehmigung, aber vor dem
+  eigentlichen Start eintrifft (z. B. während der Passwortabfrage für `sudo`),
+  geht nicht verloren: Das Kommando wird beim Start sofort abgebrochen. Liefert die erste Erweiterung eine Antwort, ist das
+  die Antwort des Tool-Aufrufs; das Kommando läuft weiter, und der Zugriff
+  bleibt auch nach dem Aufruf gültig. Liefert keine eine Antwort, wartet der
+  Server wie bisher auf das Ergebnis. Der Haken wird nicht für abgelehnte,
+  vom Filter gesperrte oder unentschiedene Aktionen aufgerufen, nur einmal je
+  genehmigtem Kommando und nicht für Datei- und Notiz-Aktionen. Das
+  Wegwerfen aller Zugriffe bricht das Kommando nicht ab. Eine Erweiterung,
+  die nicht rechtzeitig antwortet, zählt als „keine Antwort". Die Frist gilt
+  je Erweiterung: Ohne eigene Angabe sind es 10 Sekunden; eine Erweiterung kann
+  eine längere Frist angeben (bei jedem Aufruf neu gelesen), höchstens aber
+  10 Minuten – größere Werte werden darauf gekürzt. Nach Ablauf (oder bei
+  einem Absturz) wird das Kommando weder abgebrochen noch genehmigt; der
+  Server wartet wie bisher auf das Ergebnis, im Protokoll steht nur, dass die
+  Erweiterung nicht rechtzeitig geantwortet hat.
+- **Protokollstand und Aufgaben.** Der Server spricht die MCP-Revision
+  2026-07-28 und die davor (2025-11-25 und älter); ein Client, der die neue
+  Revision verlangt, bekommt sie, ein Client auf der alten Revision arbeitet
+  unverändert. Revision 2026-07-28 kennt Aufgaben („tasks") als Erweiterung:
+  Ein Client kündigt sie je Anfrage an. Nur wenn ein Client sie
+  angekündigt hat (allein daran erkannt, nie am Client-Namen), wird einer
+  Erweiterung ein `propose_command` zur Antwort als Aufgabe angeboten; der
+  Kern selbst antwortet nie mit einer Aufgabe. Die Erweiterung bekommt dazu
+  die Entscheidung über das Kommando als Ergebnis, das erst feststeht, wenn
+  der Nutzer entschieden hat: genehmigt (mit dem Zugriff auf das Kommando
+  wie oben), abgelehnt (vom Nutzer), vom Filter gesperrt (eine eigene,
+  unterscheidbare Entscheidung; der Nutzer wurde nicht gefragt),
+  fehlgeschlagen. Das eingebaute Tool meldet beide Fälle weiterhin als
+  „Abgelehnt: …". Antwortet eine Erweiterung mit einer Aufgabe,
+  ist das sofort die Antwort des Tool-Aufrufs; das Timeout aus §7 gilt dafür
+  nicht, und die Aktionskarte bleibt bis zur Entscheidung oder bis die
+  MCP-Sitzung schließt. Ohne Genehmigung läuft nichts, auch nicht als
+  Aufgabe. Antwortet keine Erweiterung mit einer Aufgabe, verhält sich der
+  Aufruf wie ohne Aufgaben (inkl. Haken für genehmigte Kommandos und
+  Timeout). `tasks/get` und `tasks/cancel` gehen an die Erweiterung, die die
+  Aufgabe angelegt hat, und nur für Aufgaben des Clients, der sie angelegt
+  hat (Revision 2026-07-28 hat keine Transport-Sitzung; maßgeblich ist der
+  Client-Name); eine unbekannte oder fremde ID und eine Aufgabe einer
+  geschlossenen MCP-Sitzung (Spec 0104) ergeben den Not-found-Fehler des
+  Protokolls, ohne dass die Erweiterung gefragt wird. Das gilt ebenso für
+  eine Aufgabe, deren Lebensdauer (`ttlMs`, gemessen ab dem Anlegen)
+  abgelaufen ist; eine Aufgabe ohne Lebensdauer bleibt bis zum Schließen der
+  Sitzung bekannt. Abgelaufene Aufgaben werden beim Nachschlagen und beim
+  Anlegen einer neuen Aufgabe vergessen, nicht über einen eigenen Zeitgeber.
+  Genehmigt der Nutzer das Kommando, ohne dass ein Zugriff darauf entsteht
+  (etwa weil es schon ohne Start fertig ist), ist die Entscheidung
+  „abgeschlossen“ und trägt das fertige Ergebnis (geschwärzt und gefenct wie
+  beim eingebauten Tool). Der Server nennt die
+  Aufgaben-Erweiterung nur, wenn eine Erweiterung registriert ist. Inhalt,
+  den eine Erweiterung in einem Aufgaben-Ergebnis liefert, muss wie bei
+  Tools geschwärzt und gefenct sein.
+- **Sitzung geschlossen.** Wird eine MCP-Sitzung (Spec 0104) geschlossen,
+  erfahren es alle Erweiterungen, nachdem ihre laufenden Aktionen abgebrochen
+  wurden. Aufrufe derselben Sitzung tragen denselben Sitzungsschlüssel; er ist
+  undurchsichtig und nur vergleichbar. Tool-Aufrufe ohne Server haben einen
+  Schlüssel ohne Server; für ihn gibt es keine Schließen-Meldung.
+- **Was eine Erweiterung sieht.** Den normalisierten Client-Namen, den
+  Sitzungsschlüssel und ausschließlich bereits geschwärzten Inhalt; keine
+  Zugangsdaten. Ein Hilfsmittel fencet Server-Inhalt für ein Tool-Ergebnis wie
+  die eingebauten Tools (Ausgabe, Fehlerausgabe, Dateiinhalt, jeweils mit
+  Quelle).
+- **Grenzen.** Eine Erweiterung kann die Bestätigung nicht überspringen und
+  keine Filter-Entscheidung ändern. Live-Ausgabe, die vor dem Abonnieren
+  gesendet wurde, wird nicht nachgeliefert; ein zu langsamer Empfänger
+  verpasst Teile. Abbrechen wirkt nicht mehr, wenn das Kommando schon
+  beendet ist.
+
 ## 10. Prüfbare Fälle
 
 - Jedes der vier aktionsauslösenden Tools wird zur passenden KI-Aktion und
@@ -284,6 +404,21 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   startet der Server nicht (§8a).
 - Die Fehlercodes des Starts und ihre Zuordnung in der Oberfläche stimmen
   überein.
+- Eine rechtzeitig genehmigte Aktion, deren Ausführung länger dauert als das
+  Timeout, liefert ihr echtes Ergebnis statt der Timeout-Antwort.
+- Erweiterungspunkt (§10a): Ein zusätzliches Tool erscheint in `tools/list`
+  und liefert sein Ergebnis; ein Tool mit dem Namen eines eingebauten Tools
+  wird nicht angeboten. Der Haken für genehmigte Kommandos läuft nur für ein
+  genehmigtes Kommando; eine frühe Antwort lässt das Kommando weiterlaufen,
+  das Endergebnis bleibt abrufbar; Abbrechen beendet das Kommando; die
+  Schließen-Meldung trägt denselben Sitzungsschlüssel wie die Aufrufe.
+- Aufgaben (§10a): Der Server verhandelt Revision 2026-07-28 und weiterhin
+  die vorige. Mit angekündigten Aufgaben antwortet eine Erweiterung sofort
+  mit einer Aufgabe, bevor der Nutzer entschieden hat; `tasks/get` liefert
+  ihren Status, `tasks/cancel` erreicht sie. Ohne Ankündigung wird der Haken
+  nicht aufgerufen. Abgelehnt und vom Filter gesperrt lösen die Entscheidung
+  entsprechend auf. Die Aufgaben-ID eines anderen Clients, einer geschlossenen Sitzung oder mit
+  abgelaufener Lebensdauer ergibt Not-found.
 
 ## 11. Grenzen
 

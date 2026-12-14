@@ -1,6 +1,6 @@
 // Issue #1327, Spec 0116: asks before the app quits while activities run.
 // The backend holds the quit back and sends `quit-requested` with the
-// running activities; "Quit anyway" confirms, "Keep running" does nothing.
+// running activities; "Quit anyway" confirms, "Keep running" only closes the dialog.
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TranslateFn, TranslationKey } from "../../i18nTypes";
@@ -9,6 +9,7 @@ import { onQuitRequested } from "../../api/events";
 import { Button, DialogFrame, Icon } from "../ui";
 import { kindIcon } from "./activityKind";
 
+/** Renders nothing until the backend reports a held-back quit; then lists the running activities. */
 export function QuitConfirmDialog() {
   const { t } = useTranslation();
   const tx: TranslateFn = t as unknown as TranslateFn;

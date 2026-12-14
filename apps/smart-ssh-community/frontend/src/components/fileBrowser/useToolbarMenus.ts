@@ -5,7 +5,9 @@ import { useIsNarrow } from "../../hooks/useIsNarrow";
 import { useMenuPlacement } from "../../hooks/useMenuPlacement";
 
 interface UseToolbarMenusOptions {
+  /** A hidden panel closes its menus and skips the permission query. */
   isVisible: boolean;
+  /** Current elevation; any change closes the open menus. */
   elevation: unknown;
   elevationMenuOpen: boolean;
   otherUserOpen: boolean;
@@ -99,8 +101,8 @@ export function useToolbarMenus(
   const elevationMenuStyle = useMenuPlacement(elevationMenuRef, getElevationAnchor, elevationMenuOpen, { gap: 4 });
   const otherUserFormStyle = useMenuPlacement(otherUserFormRef, getElevationAnchor, otherUserOpen, { gap: 4 });
   // Issue #569: a click outside the elevation group closes the menu and the
-  // target user form. Clicks inside (arrow button, menu, form) are ignored, so
-  // the arrow button's own toggle is not undone.
+  // target user form. Clicks inside (arrow button, menu, form) and inside the
+  // overflow menu are ignored, so the arrow button's own toggle is not undone.
   useEffect(() => {
     if (!elevationMenuOpen && !otherUserOpen) return;
     const onClick = (e: MouseEvent) => {

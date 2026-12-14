@@ -155,6 +155,7 @@ fn password_input() -> ServerInput {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
     }
 }
@@ -225,6 +226,7 @@ fn stored_server(
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -724,12 +726,12 @@ async fn test_host_key_mismatch() {
 
 /// A changed-key result for a host whose stored keys all have another
 /// algorithm lists those keys, so the prompt can name them.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn test_host_key_mismatch_lists_stored_keys_of_other_types() {
     let profile_store = InMemoryProfileStore::new();
     let credential_store = InMemoryCredentialStore::new();
     let dir = tempfile::tempdir().unwrap();
-    let store = crate::host_key_store::FileHostKeyStore::load(dir.path().join("k.json")).unwrap();
+    let store = crate::test_support::database_host_keys(dir.path()).await;
     let rsa_key = [&[0, 0, 0, 7][..], b"ssh-rsa", b"data"].concat();
     store.trust("example.invalid", 22, &rsa_key).unwrap();
     let expected = store.stored_keys("example.invalid", 22);
@@ -989,6 +991,7 @@ async fn test_empty_secret_with_existing_server_falls_back_to_stored_credential(
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -1056,6 +1059,7 @@ async fn test_spec_0098_t2_failed_read_of_a_stored_secret_reports_the_access_cod
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -1170,6 +1174,7 @@ async fn test_t8_jump_host_credentials_resolved_from_real_store() {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
         created_at: now,
         updated_at: now,
@@ -1195,6 +1200,7 @@ async fn test_t8_jump_host_credentials_resolved_from_real_store() {
         ai_injection_check_enabled: false,
         sftp_server_path: None,
         elevation_allowed: true,
+        file_transfer_only: false,
         start_directory: None,
     };
 

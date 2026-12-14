@@ -40,12 +40,7 @@ pub struct PendingImport {
     pub plan: ssh_manager_core::profiles::ssh_config::ImportPlan,
 }
 
-pub use crate::ids::SessionId;
-/// Kennung eines einzelnen `chat-action-proposed`-Vorschlags innerhalb
-/// einer Session — global eindeutig (nicht nur pro Session), damit
-/// `AppState.pending_action_confirmations` eine flache Map bleiben kann statt
-/// verschachtelt nach `SessionId` sortieren zu müssen.
-pub type ActionId = Uuid;
+pub use crate::ids::{ActionId, SessionId};
 
 /// Shared application state.
 ///
@@ -102,7 +97,10 @@ pub struct AppState {
     pub data_changes: ssh_manager_core::data_change::DataChangeNotifier,
     /// Issue #664: the same store as `host_key_store`, concretely typed so the
     /// backup snapshot can list the trusted keys (Spec 0109, C1).
-    pub file_host_keys: Arc<crate::host_key_store::FileHostKeyStore>,
+    pub database_host_keys: Arc<crate::host_key_store::DatabaseHostKeyStore>,
+    /// Issue #1719 (Spec 0101, A12.1): the security settings (confirmation
+    /// switches, risk classifier, MCP allowlist, …) in the encrypted database.
+    pub security_store: persistence_sqlite::SqliteSecurityStore,
     /// Issue #664: consistent snapshot and backup key access (Spec 0109).
     pub backup_store: persistence_sqlite::SqliteBackupStore,
     /// Issue #259: der Verbindungsaufbau von `connect_session`. Produktion
@@ -222,6 +220,9 @@ pub struct AppState {
     /// the app builds, in registration order; empty in Community.
     pub ai_provider_decorators:
         Arc<Vec<Arc<dyn crate::ai_provider_decorator::AiProviderDecorator>>>,
+    /// Issue #1637 (Spec 0038 §2): AI provider kinds the embedding app
+    /// registered, validated at startup; empty in Community.
+    pub ai_provider_kinds: Arc<crate::ai_provider_kind::AiProviderKindRegistry>,
 }
 
 /// Spec 0028, §8a: why the last start of the MCP server failed.

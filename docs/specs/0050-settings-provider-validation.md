@@ -12,9 +12,14 @@ Bezüge: Spec 0038 (Erweiterungs-Registry), Spec 0006/0007/0025
 
 Die Einstellungen öffnen sich als eigene Ansicht über das ganze Fenster unter
 der Titelleiste (kein Dialograhmen, kein abgedunkelter Hintergrund). Eine
-Kopfleiste (44 px) zeigt den Titel „Einstellungen“ und eine Schaltfläche
-„Schließen“; Escape und „Schließen“ führen zur vorigen Ansicht zurück, der
-Fokus kehrt dorthin zurück, wo er vorher stand. Links steht eine 260 px breite
+Kopfleiste (44 px) zeigt den Titel „Einstellungen“; es gibt keine
+„Schließen“-Schaltfläche, und Escape verlässt die Ansicht nicht. Verlassen wird
+sie über die Navigation der Titelleiste (Verbinden, Verwalten, Filterregeln,
+Sitzungsreiter; Spec 0014). Die Ansicht ist ein Navigationsziel auf einer Ebene
+mit diesen Reitern: Beim Eintritt steht der Fokus auf der aktiven Kategorie, und
+die gewählte Kategorie bleibt beim Wechsel weg und zurück erhalten, solange die
+App läuft. Der „Jetzt einrichten“-Hinweis der Verbinden-Ansicht öffnet sie
+ebenfalls. Links steht eine 260 px breite
 Liste der Kategorien: jede Zeile trägt eine nach Position gezählte Nummer
 („01“, „02“ …) und den übersetzten Namen; die aktive Zeile ist hervorgehoben
 und hat links eine 2 px breite Akzentlinie; ihre Nummer erscheint in der

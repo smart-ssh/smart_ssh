@@ -30,6 +30,7 @@ async fn proposed_decision(shell: CommandShell) -> (serde_json::Value, bool) {
             command: CMD.to_string(),
         },
         &emitter,
+        &NoApprovalObserver,
         &store,
         &confirmations,
         ActionOrigin::Internal,

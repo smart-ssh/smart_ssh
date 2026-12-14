@@ -101,7 +101,7 @@ describe("useSftpTransfers", () => {
     const { result } = setup();
     start("s1", "a");
     start("s1", "b");
-    act(() => progress({ sessionId: "s1", transferId: "b", bytesDone: 40, totalBytes: 100, folder: null, entries: null }));
+    act(() => progress({ sessionId: "s1", transferId: "b", progress: { kind: "bytes", bytesDone: 40, totalBytes: 100, folder: null } }));
     const [a, b] = result.current.transfers;
     expect(a.bytesDone).toBeUndefined();
     expect(b.bytesDone).toBe(40);
@@ -111,7 +111,7 @@ describe("useSftpTransfers", () => {
     const { result } = setup();
     start("other", "x");
     start("s1", "a");
-    act(() => progress({ sessionId: "other", transferId: "a", bytesDone: 9, totalBytes: 100, folder: null, entries: null }));
+    act(() => progress({ sessionId: "other", transferId: "a", progress: { kind: "bytes", bytesDone: 9, totalBytes: 100, folder: null } }));
     expect(result.current.transfers.map((t) => t.id)).toEqual(["a"]);
     expect(result.current.transfers[0].bytesDone).toBeUndefined();
   });
@@ -119,16 +119,24 @@ describe("useSftpTransfers", () => {
   it("marks a cancelled transfer as stopped and keeps its row", () => {
     const { result } = setup();
     start("s1", "a");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: null, errorCode: null, stopped: "cancelled", incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "cancelled", incompleteRemotePath: null }, entriesDone: null }));
     expect(result.current.transfers[0].stopped).toBe("cancelled");
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it("marks a stopped transfer as stopped and keeps its incomplete remote path", () => {
+    const { result } = setup();
+    start("s1", "a");
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "stopped", incompleteRemotePath: "/t/x" }, entriesDone: null }));
+    expect(result.current.transfers[0].stopped).toBe("stopped");
+    expect(result.current.transfers[0].incompleteRemotePath).toBe("/t/x");
   });
 
   it("removes a finished transfer, reloads, and dismisses rows on request", () => {
     const { result } = setup();
     start("s1", "a");
     start("s1", "b");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: null, errorCode: null, stopped: null, incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "finished" }, entriesDone: null }));
     expect(result.current.transfers.map((t) => t.id)).toEqual(["b"]);
     expect(load).toHaveBeenCalledWith("/home/u");
     act(() => result.current.dismissTransfer("b"));
@@ -138,7 +146,7 @@ describe("useSftpTransfers", () => {
   it("keeps a failed transfer with its error", () => {
     const { result } = setup();
     start("s1", "a");
-    act(() => finished({ sessionId: "s1", transferId: "a", error: "boom", errorCode: null, stopped: null, incompleteRemotePath: null, entriesDone: null }));
+    act(() => finished({ sessionId: "s1", transferId: "a", end: { state: "failed", error: "boom", errorCode: null }, entriesDone: null }));
     expect(result.current.transfers[0].error).toBe("boom");
   });
 
@@ -186,16 +194,13 @@ describe("useSftpTransfers", () => {
     const begin = (id: string) =>
       act(() => started({ sessionId: "s1", transferId: id, kind: "delete", fileName: `/srv/${id}`, totalBytes: null }));
     const emit = (id: string, entries: { done: number; total: number | null; onServer: boolean }) =>
-      act(() => progress({ sessionId: "s1", transferId: id, bytesDone: 0, totalBytes: null, folder: null, entries }));
+      act(() => progress({ sessionId: "s1", transferId: id, progress: { kind: "entries", ...entries } }));
     const end = (id: string, error: string | null) =>
       act(() =>
         finished({
           sessionId: "s1",
           transferId: id,
-          error,
-          errorCode: null,
-          stopped: null,
-          incompleteRemotePath: null,
+          end: error === null ? { state: "finished" } : { state: "failed", error, errorCode: null },
           entriesDone: null,
         }),
       );
@@ -240,10 +245,7 @@ describe("useSftpTransfers", () => {
         progress({
           sessionId: "s1",
           transferId: "a",
-          bytesDone: 0,
-          totalBytes: null,
-          folder: null,
-          entries: { done: 0, total: null, onServer },
+          progress: { kind: "entries", done: 0, total: null, onServer },
         }),
       );
     entries(true);
@@ -264,10 +266,11 @@ describe("useSftpTransfers", () => {
       finished({
         sessionId: "s1",
         transferId: "t",
-        error: "/srv/t/x führt nicht mehr an dieselbe Stelle",
-        errorCode: "SSH_SFTP_TREE_CHANGED",
-        stopped: null,
-        incompleteRemotePath: null,
+        end: {
+          state: "failed",
+          error: "/srv/t/x führt nicht mehr an dieselbe Stelle",
+          errorCode: "SSH_SFTP_TREE_CHANGED",
+        },
         entriesDone: 4,
       }),
     );

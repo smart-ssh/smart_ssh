@@ -30,10 +30,8 @@ export function IdentityFileFacts({
   path: string;
   loading: boolean;
   facts: KeyFileFactsDto | null;
-  /** spec-reviewer-Fund (Review dieses Schritts): der `inspect_key_file`-
-   * Aufruf selbst kann scheitern (z. B. IPC-Fehler) — ohne dieses Flag war
-   * das ununterscheidbar von "noch nicht geprüft" und verschwand
-   * kommentarlos. */
+  /** The `inspect_key_file` call itself failed (e.g. an IPC error); without
+   * this flag that would look like "not checked yet" and show nothing. */
   error: boolean;
   emptyPath: boolean;
 }) {
@@ -67,18 +65,14 @@ export function IdentityFileFacts({
     return <ul className="mt-1 space-y-0.5 text-xs">{problemLine}</ul>;
   }
 
-  // spec-reviewer-Fund (Review Runde 2): `permissions_too_open` ist in
-  // `OsKeyFileReader::inspect` (`key_files.rs`) nur dann verlässlich
-  // ermittelt, wenn entweder gar kein Problem vorliegt ODER das Problem
-  // `KEY_FILE_INVALID_KEY` ist — das ist der EINZIGE Fehlercode, der
-  // beweisbar erst NACH der Rechteprüfung entsteht (er kommt ausschließlich
-  // aus `read_and_classify`, das schon einen erfolgreichen `Probe` voraus-
-  // setzt). Für `NotARegularFile` wird die Prüfung nie erreicht, für
-  // `NotReadable`/`TooLarge` ist nicht unterscheidbar, ob sie vor oder
-  // nach der Rechteprüfung entstanden sind — das DTO trägt dafür keine
-  // zusätzliche Information. Die erste Fassung dieser Komponente zeigte in
-  // all diesen Fällen unbedingt „Rechte eng genug gesetzt" — eine
-  // verharmlosende Behauptung über einen Wert, der nie gemessen wurde.
+  // `permissions_too_open` is only reliably measured in
+  // `OsKeyFileReader::inspect` (`key_files.rs`) when there is no problem at
+  // all or the problem is `KEY_FILE_INVALID_KEY` — the only code that provably
+  // arises after the permission check (it comes solely from
+  // `read_and_classify`, which presupposes a successful `Probe`). For
+  // `NotARegularFile` the check is never reached; for `NotReadable`/`TooLarge`
+  // the DTO does not say whether they arose before or after it. Claiming
+  // "permissions ok" there would assert a value that was never measured.
   const permissionsAreKnown = !facts.problem || facts.problem.code === "KEY_FILE_INVALID_KEY";
 
   return (

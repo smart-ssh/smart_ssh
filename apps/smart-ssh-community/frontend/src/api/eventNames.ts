@@ -1,10 +1,11 @@
 // Names of the backend events the core UI listens to (Issue #918).
-// Mirrors `pub mod names` in `crates/app-logic/src/events.rs`;
+// Mirrors the constants in `crates/app-logic/src/event_names.rs`;
 // `npm run check-events` fails when the two drift apart. Listen only through
 // these constants, never through a string literal.
 export const EVENT = {
   DATA_CHANGED: "data-changed",
   CONNECTION_STATUS_CHANGED: "connection-status-changed",
+  SESSION_CAPABILITIES_CHANGED: "session-capabilities-changed",
   CHAT_SESSION_CHANGED: "chat-session-changed",
   HOST_KEY_VERIFICATION_NEEDED: "host-key-verification-needed",
   HOST_KEY_VERIFICATION_ENDED: "host-key-verification-ended",
@@ -34,6 +35,9 @@ export const EVENT = {
   CHAT_AI_REQUEST_STARTED: "chat-ai-request-started",
   CHAT_AI_RETRYING: "chat-ai-retrying",
   CHAT_WEB_ACTIVITY: "chat-web-activity",
+  CHAT_PROVIDER_ACTIVITY: "chat-provider-activity",
+  CHAT_PROVIDER_CONFIRMATION: "chat-provider-confirmation",
+  CHAT_PROVIDER_CONFIRMATION_SETTLED: "chat-provider-confirmation-settled",
   CHAT_INJECTION_CHECK: "chat-injection-check",
   CHAT_WEB_RESEARCH_UNAVAILABLE: "chat-web-research-unavailable",
   CHAT_RESPONSE_EMPTY: "chat-response-empty",

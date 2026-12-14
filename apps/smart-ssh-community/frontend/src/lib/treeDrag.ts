@@ -32,10 +32,12 @@ export type DropKind = "valid" | "noop" | "cycle";
  * angeheftete lokale Server innerhalb eines Wurzel-Bereichs). */
 export const DROP_TARGET_ATTRIBUTE = "data-drop-target";
 
+/** `data-drop-target` value of a group target. */
 export function groupDropTargetValue(groupId: string): string {
   return `group:${groupId}`;
 }
 
+/** Inverse of the `data-drop-target` values; `null` for `none`, unknown or empty values. */
 export function parseDropTarget(value: string | null | undefined): DropTarget | null {
   if (value === "root") return { kind: "root" };
   if (value?.startsWith("group:")) {
@@ -61,6 +63,7 @@ function isSelfOrDescendant(groups: GroupDto[], ancestorId: string, candidateId:
   return false;
 }
 
+/** Classifies what dropping `item` on `target` would do (see `DropKind`). */
 export function classifyDrop(
   item: DragItem,
   target: DropTarget,

@@ -21,7 +21,7 @@ export interface MovedTo {
 interface GroupFormProps {
   /** `null` = Neuanlage. */
   groupId: string | null;
-  /** Nur bei Neuanlage relevant (z. B. "+ Gruppe" innerhalb einer Gruppe). */
+  /** Nur bei Neuanlage relevant (z. B. „Neue Gruppe" aus dem „+"-Menü einer Gruppe). */
   defaultParentId: string | null;
   allGroups: GroupDto[];
   onSaved: () => void;

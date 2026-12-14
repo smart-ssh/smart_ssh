@@ -21,6 +21,7 @@ test-support = []
 ts-export = ["dep:ts-rs"]
 
 [dependencies]
+shell-syntax = { workspace = true }
 ts-rs = { workspace = true, optional = true }
 # Spec 0101, A14: Argon2id leitet den Schlüssel ab, unter dem der
 # Wurzelschlüssel K im Passwort-Modus verpackt liegt. Wie `hkdf` und `sha2`

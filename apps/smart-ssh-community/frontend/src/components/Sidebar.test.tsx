@@ -32,6 +32,7 @@ function server(id: string, name: string, groupId: string | null, isLocal = fals
     aiInjectionCheckEnabled: false,
     sftpServerPath: null,
     elevationAllowed: true,
+    fileTransferOnly: false,
   };
 }
 
@@ -45,6 +46,7 @@ const servers = [
 function renderSidebar(selection: Selection | null = null) {
   const onMove = vi.fn();
   const onSelect = vi.fn();
+  const onDuplicate = vi.fn();
   render(
     <I18nextProvider i18n={testI18n}>
       <Sidebar
@@ -55,10 +57,11 @@ function renderSidebar(selection: Selection | null = null) {
         onImportSshConfig={vi.fn()}
         onExportSshConfig={vi.fn()}
         onMove={onMove}
+        onDuplicate={onDuplicate}
       />
     </I18nextProvider>,
   );
-  return { onMove, onSelect };
+  return { onMove, onSelect, onDuplicate };
 }
 
 const row = (text: string) => screen.getByText(new RegExp(text)) as HTMLElement;
@@ -164,32 +167,128 @@ describe("Sidebar drag and drop (issue #48)", () => {
   });
 });
 
-describe("Sidebar new items in the current folder (issue #49)", () => {
-  const addServer = () => fireEvent.click(screen.getByRole("button", { name: testI18n.t("sidebar.addServer") }));
-  const addGroup = () => fireEvent.click(screen.getByRole("button", { name: testI18n.t("sidebar.addGroup") }));
+describe('Sidebar "+" menus (issue #1619)', () => {
+  const plus = (name: string) =>
+    screen.getByRole("button", { name: testI18n.t("sidebar.addTo", { name }) });
+  const entry = (key: "addServer" | "addGroup") =>
+    screen.getByRole("menuitem", { name: testI18n.t(`sidebar.${key}`) });
 
-  it("prefills the selected folder for a new server and a new folder", () => {
-    const { onSelect } = renderSidebar({ kind: "group", id: "g-web" });
-    addServer();
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: "newServer", groupId: "g-web" });
-    addGroup();
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: "newGroup", parentId: "g-web" });
-  });
-
-  it("prefills the folder of the selected server", () => {
-    const { onSelect } = renderSidebar({ kind: "server", id: "s-prod" });
-    addServer();
+  it("creates a server and a group in the group of its + button", () => {
+    const { onSelect } = renderSidebar();
+    fireEvent.click(plus("Prod"));
+    fireEvent.click(entry("addServer"));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "newServer", groupId: "g-prod" });
-    addGroup();
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: "newGroup", parentId: "g-prod" });
+    fireEvent.click(plus("Web"));
+    fireEvent.click(entry("addGroup"));
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: "newGroup", parentId: "g-web" });
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("prefills no folder with nothing selected or an ungrouped server selected", () => {
-    const { onSelect } = renderSidebar(null);
-    addServer();
+  it("the header has one + button (no + Group / + Server) that creates at the top level", () => {
+    const { onSelect } = renderSidebar({ kind: "group", id: "g-web" });
+    expect(screen.queryByRole("button", { name: /^\+ / })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: testI18n.t("sidebar.addTopLevel") }));
+    fireEvent.click(entry("addServer"));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "newServer", groupId: null });
-    addGroup();
+    fireEvent.click(screen.getByRole("button", { name: testI18n.t("sidebar.addTopLevel") }));
+    fireEvent.click(entry("addGroup"));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "newGroup", parentId: null });
+  });
+
+  it("clicking + neither selects, toggles nor starts a drag", () => {
+    const { onSelect } = renderSidebar();
+    const row = screen.getByRole("treeitem", { name: /^Prod/ });
+    fireEvent.pointerDown(plus("Prod"), { button: 0, pointerId: 1, clientX: 5, clientY: 5 });
+    fireEvent.pointerMove(plus("Prod"), { buttons: 1, pointerId: 1, clientX: 90, clientY: 90 });
+    fireEvent.click(plus("Prod"));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByText(testI18n.t("treeDrag.rootDropZone"))).toBeNull();
+  });
+
+  it("a right-click on a group row opens the same menu at the pointer", () => {
+    const { onSelect } = renderSidebar();
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^Web/ }), { clientX: 30, clientY: 40 });
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.click(entry("addServer"));
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: "newServer", groupId: "g-web" });
+  });
+
+  it("a right-click on a server row opens a menu with Duplicate only (issue #1620)", () => {
+    const { onDuplicate } = renderSidebar();
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: /prod-1/ }), { clientX: 30, clientY: 40 });
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([testI18n.t("serverForm.duplicate")]);
+    fireEvent.click(screen.getByRole("menuitem", { name: testI18n.t("serverForm.duplicate") }));
+    expect(onDuplicate).toHaveBeenCalledWith("s-prod");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("a right-click on the local server row shows no menu", () => {
+    renderSidebar();
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: /Localhost/ }), { clientX: 30, clientY: 40 });
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("opens with focus on the first entry, arrow keys move, Escape returns focus to +", () => {
+    renderSidebar();
+    const button = plus("Prod");
+    button.focus();
+    fireEvent.click(button);
+    expect(entry("addServer")).toHaveFocus();
+    fireEvent.keyDown(entry("addServer"), { key: "ArrowDown" });
+    expect(entry("addGroup")).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  describe("re-targeting an open menu (issue #1624)", () => {
+    /** Opens the menu from Prod's +, moves focus off the first entry. */
+    function openFromProd() {
+      renderSidebar();
+      fireEvent.click(plus("Prod"));
+      fireEvent.keyDown(entry("addServer"), { key: "ArrowDown" });
+      expect(entry("addGroup")).toHaveFocus();
+    }
+
+    it("another group's + focuses the first entry; Escape returns to that +", () => {
+      openFromProd();
+      const second = plus("Web");
+      second.focus();
+      fireEvent.click(second);
+      expect(entry("addServer")).toHaveFocus();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(second).toHaveFocus();
+    });
+
+    it("the header + does the same", () => {
+      openFromProd();
+      const header = screen.getByRole("button", {
+        name: testI18n.t("sidebar.addTopLevel"),
+      });
+      header.focus();
+      fireEvent.click(header);
+      expect(entry("addServer")).toHaveFocus();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(header).toHaveFocus();
+    });
+
+    it("a right-click on another group focuses the first entry of the new menu", () => {
+      openFromProd();
+      fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^Web/ }), {
+        clientX: 30,
+        clientY: 40,
+      });
+      expect(entry("addServer")).toHaveFocus();
+    });
+
+    it("clicking the same + again still closes the menu", () => {
+      renderSidebar();
+      fireEvent.click(plus("Prod"));
+      fireEvent.click(plus("Prod"));
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
   });
 });
 
@@ -299,7 +398,7 @@ describe("Sidebar row icons (issue #1363)", () => {
 describe("Sidebar header, footer and collapsible groups (issue #1368)", () => {
   const treeItem = (name: string) => screen.getByRole("treeitem", { name: new RegExp(name) });
 
-  it("has a Servers label row with + Group / + Server and an Import / Export footer with icons", () => {
+  it("has a Servers label row with one + button and an Import / Export footer with icons", () => {
     renderSidebar();
     expect(screen.getByText("Server", { selector: ".text-label" })).toBeInTheDocument();
     for (const icon of ["import", "export"]) {

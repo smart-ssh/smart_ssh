@@ -150,6 +150,7 @@ export interface MenuItemProps {
   children: ReactNode;
 }
 
+/** Item of a `Menu`: `menuitem`, or a `menuitemcheckbox` when `checked` is given. */
 export function MenuItem({
   onClick,
   icon,
@@ -181,6 +182,7 @@ export function MenuItem({
   );
 }
 
+/** Thin rule between groups of items. */
 export function MenuSeparator() {
   return <hr className="my-1 border-0 border-t border-surface-raised" />;
 }

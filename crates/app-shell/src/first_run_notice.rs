@@ -100,6 +100,8 @@ pub(crate) mod test_support {
             tauri::async_runtime::handle().inner().clone(),
         ));
         tauri::Manager::manage(&app, tasks);
+        // Issue #1719: the security settings live in the database.
+        crate::security_settings::test_support::manage(&app);
         app
     }
 

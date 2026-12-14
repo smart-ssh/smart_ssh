@@ -33,11 +33,13 @@ const active = (targetUser = "root") => ({
   targetUser,
   sftpServerPath: null,
   elevationAllowed: true,
+  fileTransferOnly: false,
   failure: null,
   warning: null,
   runningOperations: [],
   serverLogging: false,
   sudoAuth: null,
+  unsafeSftpServerConfirmation: null, unsafeSftpServerAuth: null,
 });
 
 describe("useElevation", () => {
@@ -90,6 +92,7 @@ describe("useElevation", () => {
       targetUser: "root",
       sftpServerPath: null,
       elevationAllowed: true,
+      fileTransferOnly: false,
       failure: { kind: "sudoNotAllowed", sudoersLine: "x", detail: null },
     } as never);
     const { result } = setup();
@@ -99,6 +102,43 @@ describe("useElevation", () => {
     );
     expect(result.current.elevated).toBe(false);
     expect(onElevationChange).not.toHaveBeenCalled();
+  });
+
+  it("a pending unsafe prompt cannot start anything after a mode change", async () => {
+    vi.mocked(sftpElevationEnable).mockResolvedValue({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd" });
+    const { result } = setup();
+    await act(() => result.current.handleToggleElevation());
+    const staleConfirm = result.current.confirmUnsafePrompt;
+    expect(result.current.unsafePrompt).not.toBeNull();
+
+    act(() => result.current.updateElevation(null, true));
+    expect(result.current.unsafePrompt).toBeNull();
+    await act(() => staleConfirm());
+    expect(sftpElevationEnable).toHaveBeenCalledTimes(1);
+  });
+
+  it("an unsafe sftp-server asks first; the consent is not remembered for the next start", async () => {
+    vi.mocked(sftpElevationEnable)
+      .mockResolvedValueOnce({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd" })
+      .mockResolvedValueOnce(active())
+      .mockResolvedValueOnce({ ...active(), active: false, unsafeSftpServerConfirmation: "/p/sftp-server", unsafeSftpServerAuth: "nopasswd" });
+    const { result } = setup();
+    await act(() => result.current.handleToggleElevation());
+    expect(result.current.unsafePrompt).toEqual({ targetUser: "root", path: "/p/sftp-server", sudoAuth: "nopasswd", sessionId: "s1", generation: expect.any(Number) });
+    expect(result.current.elevated).toBe(false);
+    expect(result.current.elevationFailure).toBeNull();
+
+    await act(() => result.current.confirmUnsafePrompt());
+    expect(sftpElevationEnable).toHaveBeenLastCalledWith("s1", "root", false, "/p/sftp-server", "nopasswd");
+    expect(result.current.unsafePrompt).toBeNull();
+    expect(result.current.elevated).toBe(true);
+
+    await act(() => result.current.handleToggleElevation()); // off
+    expect(result.current.elevated).toBe(false);
+    await act(() => result.current.handleToggleElevation()); // on again
+    expect(sftpElevationEnable).toHaveBeenLastCalledWith("s1", "root", false, null, null);
+    expect(result.current.unsafePrompt).not.toBeNull();
+    expect(result.current.elevated).toBe(false);
   });
 
   it("an enable call that throws becomes a checkFailed failure", async () => {

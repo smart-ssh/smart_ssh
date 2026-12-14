@@ -62,6 +62,7 @@ pub fn local_path_not_granted() -> CommandError {
 pub struct GrantedLocalPath(PathBuf);
 
 impl GrantedLocalPath {
+    /// The canonical path that was granted.
     pub fn as_path(&self) -> &Path {
         &self.0
     }
@@ -100,9 +101,13 @@ impl GrantSnapshot {
     /// Same contract as [`LocalPathGrants::check`]: canonicalises, then
     /// compares. A path that does not resolve is not granted.
     pub fn check(&self, requested: &Path) -> Result<GrantedLocalPath, CommandError> {
-        std::fs::canonicalize(requested)
-            .ok()
-            .and_then(|canonical| decide(canonical, &self.roots, self.edit_session_dir.as_deref()))
+        let canonical = std::fs::canonicalize(requested).map_err(|_| local_path_not_granted())?;
+        self.check_canonical(canonical)
+    }
+
+    /// The comparison step of [`Self::check`], for a path that already resolved.
+    fn check_canonical(&self, canonical: PathBuf) -> Result<GrantedLocalPath, CommandError> {
+        decide(canonical, &self.roots, self.edit_session_dir.as_deref())
             .ok_or_else(local_path_not_granted)
     }
 }
@@ -121,6 +126,7 @@ pub struct LocalPathGrants {
 }
 
 impl LocalPathGrants {
+    /// An empty grant set: nothing is granted and no drop is pending.
     pub fn new() -> Self {
         Self::default()
     }
@@ -170,25 +176,17 @@ impl LocalPathGrants {
         requested: &Path,
         edit_session_dir: Option<&Path>,
     ) -> Result<GrantedLocalPath, CommandError> {
-        let not_granted = || local_path_not_granted();
         // A path that does not resolve (missing file, broken link) is not
-        // granted — there is nothing to compare.
-        let canonical = std::fs::canonicalize(requested).map_err(|_| not_granted())?;
-
-        let roots = lock_tolerating_poison(&self.roots)
-            .get(&session_id)
-            .cloned()
-            .unwrap_or_default();
-        match decide(canonical, &roots, edit_session_dir) {
-            Some(granted) => Ok(granted),
-            None => {
+        // granted — there is nothing to compare, and nothing to log.
+        let canonical = std::fs::canonicalize(requested).map_err(|_| local_path_not_granted())?;
+        self.snapshot(session_id, edit_session_dir)
+            .check_canonical(canonical)
+            .inspect_err(|_| {
                 tracing::warn!(
                     session_id = %session_id,
                     "a local path outside every grant of this session was refused"
                 );
-                Err(not_granted())
-            }
-        }
+            })
     }
 
     /// Issue #128: an owned copy of the grants of `session_id`, for code
@@ -251,6 +249,62 @@ mod tests {
     fn write(path: &Path, content: &[u8]) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, content).unwrap();
+    }
+
+    /// Counts WARN events emitted while `f` runs on this thread.
+    fn count_warnings(f: impl FnOnce()) -> usize {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        struct Counter(Arc<AtomicUsize>);
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Counter {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _ctx: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                if *event.metadata().level() == tracing::Level::WARN {
+                    self.0.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        }
+
+        let count = Arc::new(AtomicUsize::new(0));
+        let subscriber = tracing_subscriber::registry().with(Counter(count.clone()));
+        tracing::subscriber::with_default(subscriber, f);
+        count.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn test_only_an_ungranted_existing_path_logs_a_refusal_warning() {
+        let grants = LocalPathGrants::new();
+        let session = SessionId::new_v4();
+        let dir = tempfile::tempdir().unwrap();
+        let picked = dir.path().join("picked.txt");
+        let other = dir.path().join("other.txt");
+        write(&picked, b"ok");
+        write(&other, b"no");
+        grants.grant(session, vec![picked.clone()]);
+        let missing = dir.path().join("missing.txt");
+
+        assert_eq!(
+            count_warnings(|| assert!(grants.check(session, &missing, None).is_err())),
+            0
+        );
+        assert_eq!(
+            count_warnings(|| assert!(grants.check(session, &other, None).is_err())),
+            1
+        );
+        assert_eq!(
+            count_warnings(|| assert!(grants.check(session, &picked, None).is_ok())),
+            0
+        );
+        let snapshot = grants.snapshot(session, None);
+        assert_eq!(
+            count_warnings(|| assert!(snapshot.check(&other).is_err())),
+            0
+        );
     }
 
     #[test]

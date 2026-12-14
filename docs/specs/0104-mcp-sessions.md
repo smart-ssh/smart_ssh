@@ -19,8 +19,9 @@ Früher Ist-Stand vor dieser Spec; kein Verhalten.
 
 ## 2. MCP-Sitzung
 
-- **Schlüssel:** (Server, MCP-Client). Der Client ist der beim
-  MCP-Verbindungsaufbau übermittelte Name (`clientInfo.name`), ohne
+- **Schlüssel:** (Server, MCP-Client). Der Client ist der vom
+  MCP-Client übermittelte Name (`clientInfo.name`: beim Verbindungsaufbau
+  bzw. bei Revision 2026-07-28 in den Metadaten jeder Anfrage), ohne
   Leerraum am Rand. Clients ohne Namen teilen sich je Server eine Sitzung,
   weil die App sie nicht unterscheiden kann.
 - **Länge des Client-Namens:** höchstens 64 Zeichen. Ein längerer Name wird

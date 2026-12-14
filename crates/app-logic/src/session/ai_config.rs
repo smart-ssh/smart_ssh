@@ -1,4 +1,5 @@
-//! AI-related state of a session: provider, budget, context, summary.
+//! AI-related state of a session: provider, budget, context, summary and
+//! open provider confirmations (cancelled on drop).
 
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -6,10 +7,13 @@ use ssh_manager_core::ai::{AiProvider, SessionContext};
 use tokio::sync::Mutex as AsyncMutex;
 
 /// Issue #871: the AI configuration and conversation state of a session
-/// (provider, rate-limit budget, context, summary, request pacing). Field
+/// (provider, rate-limit budget, context, summary, request pacing, open
+/// provider confirmations, which are cancelled on drop). Field
 /// locks are unchanged: each field keeps its own mutex.
 pub struct AiConfig {
     pub provider: Box<dyn AiProvider>,
+    /// Issue #1639: provider questions the user has not answered yet.
+    pub provider_confirmations: crate::provider_confirmation::ProviderConfirmations,
     /// Spec 0061: der Rate-Limit-Budget-Wächter für `ai_provider` (aus
     /// `AppState.rate_limit_registry` bei `connect()` aufgelöst, s.
     /// `risk_second_opinion_budget`-Doc-Kommentar zur Begründung, warum
@@ -67,4 +71,74 @@ pub struct AiConfig {
     /// s. `crate::orchestration::wait_for_ai_request_slot`, das dieses Feld unmittelbar
     /// vor jedem `send()`-Aufruf konsultiert. `None` vor dem ersten Aufruf.
     pub request_paced_at: AsyncMutex<Option<tokio::time::Instant>>,
+}
+
+impl Drop for AiConfig {
+    /// Issue #1639: a session that goes away resolves its open provider
+    /// questions as cancelled, so the provider never waits for an answer that
+    /// cannot come.
+    fn drop(&mut self) {
+        self.provider_confirmations.cancel_all(&*self.provider);
+    }
+}
+
+impl crate::session::Session {
+    /// `true` while a provider confirmation with this id is open.
+    pub(crate) fn provider_confirmation_is_open(&self, request_id: &str) -> bool {
+        self.ai.provider_confirmations.is_open(request_id)
+    }
+
+    /// The provider confirmations that are still open, as shown to the user
+    /// (key and sanitized request), in registration order.
+    pub fn open_provider_confirmations(
+        &self,
+    ) -> Vec<(String, ssh_manager_core::ai::ProviderConfirmation)> {
+        self.ai.provider_confirmations.open_requests()
+    }
+
+    /// Registers an open provider confirmation and returns its key; `None`
+    /// when its request id is already open.
+    pub(crate) fn register_provider_confirmation(
+        &self,
+        request: &ssh_manager_core::ai::ProviderConfirmation,
+    ) -> Option<String> {
+        self.ai.provider_confirmations.register(request)
+    }
+
+    /// The user's answer to a provider confirmation (by registration key),
+    /// handed to the provider. An unknown key or option is ignored and logged.
+    pub fn answer_provider_confirmation(
+        &self,
+        key: &str,
+        option_id: &str,
+    ) -> crate::provider_confirmation::ProviderAnswerResult {
+        self.ai
+            .provider_confirmations
+            .answer(&*self.ai.provider, key, option_id)
+    }
+
+    /// Resolves a request that is never shown (malformed, side call without a
+    /// chat) as cancelled. An id that is open in the chat turn gets no outcome
+    /// here (logged and ignored): the open request's answer is the one
+    /// outcome for that id.
+    pub(crate) fn refuse_provider_confirmation(
+        &self,
+        request: &ssh_manager_core::ai::ProviderConfirmation,
+    ) {
+        if !self
+            .ai
+            .provider_confirmations
+            .refuse_unless_open(&*self.ai.provider, &request.request_id)
+        {
+            tracing::warn!("provider confirmation ignored: request id is already open");
+        }
+    }
+
+    /// Resolves every open provider confirmation as cancelled (turn stopped
+    /// or ended, session closed). Returns their keys.
+    pub fn cancel_provider_confirmations(&self) -> Vec<String> {
+        self.ai
+            .provider_confirmations
+            .cancel_all(&*self.ai.provider)
+    }
 }

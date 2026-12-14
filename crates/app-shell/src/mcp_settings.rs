@@ -1,7 +1,6 @@
 //! Einstellungen und Lebenszyklus des lokalen MCP-Servers (Spec 0028,
-//! Abschnitt 9). Persistiert über denselben `tauri-plugin-store` wie
-//! andere reine UI-/App-Einstellungen (Spec 0024-Muster, s.
-//! `crate::risk_second_opinion`) — anders als dort aber **nicht** direkt
+//! Abschnitt 9). Persistiert in der verschlüsselten Datenbank
+//! (`crate::security_settings`, Spec 0101, A12.1) — **nicht** direkt
 //! vom Frontend geschrieben: Aktivieren/Token-Rotation/Allow-Liste haben
 //! eine sofortige Live-Wirkung (laufenden Server starten/stoppen, Token im
 //! laufenden Server austauschen, s. Spec Abschnitt 9: "invalidiert das
@@ -25,7 +24,8 @@ use app_logic::mcp_token::start::{CleanMarker, McpStartFailure, TokenSource};
 use crate::mcp_backend::AppMcpBackend;
 use crate::settings_store;
 use app_logic::error::CommandResult;
-use app_logic::state::AppState;
+use app_logic::state::{AppState, McpState};
+use ssh_manager_core::profiles::CredentialStore;
 
 const ENABLED_KEY: &str = "mcpServerEnabled";
 const TOKEN_KEY: &str = "mcpServerToken";
@@ -103,11 +103,19 @@ fn generate_marker_key() -> String {
 /// entfernen) steckt in `app_logic::mcp_token`, damit T12 ohne Fenster
 /// läuft; hier bleibt nur der Zugriff auf die Datei, der ohne Tauri nicht
 /// geht.
-struct SettingsJsonToken<'a> {
-    app: &'a AppHandle,
+struct SettingsJsonToken<'a, R: Runtime = tauri::Wry> {
+    app: &'a AppHandle<R>,
 }
 
-impl app_logic::mcp_token::LegacyMcpTokenFile for SettingsJsonToken<'_> {
+impl<R: Runtime> app_logic::mcp_token::LegacyMcpTokenFile for SettingsJsonToken<'_, R> {
+    fn adoption_allowed(&self) -> CommandResult<bool> {
+        // An unreadable state is an error, never "allowed" (Spec 0101, A12.1).
+        let state = crate::security_settings::store(self.app)?
+            .migration_state_blocking()
+            .or_code("SETTINGS_STORE_FAILED")?;
+        Ok(!state.mcp_token_done)
+    }
+
     fn read_token(&self) -> CommandResult<Option<String>> {
         let store = self
             .app
@@ -162,6 +170,20 @@ impl<R: Runtime> CleanMarker for SettingsCleanMarker<'_, R> {
 /// Nutzer in diesem Start die Umwandlung einer Klartext-Datenbank bestätigt
 /// hat (Issue #1718), sonst entsteht ein neues.
 fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String> {
+    load_or_init_token_from(
+        app,
+        state.credential_store.as_ref(),
+        state.mcp.plaintext_conversion_confirmed,
+    )
+}
+
+/// [`load_or_init_token`] on any runtime and credential store (the tests use
+/// a mock app and an in-memory store).
+fn load_or_init_token_from<R: Runtime>(
+    app: &AppHandle<R>,
+    credentials: &(dyn CredentialStore + Send + Sync),
+    conversion_confirmed: bool,
+) -> CommandResult<String> {
     // **Die Härtung bleibt an diesem Weg** (spec-reviewer Runde 3): Vorher
     // schrieb das erstmalige Öffnen des Einstellungsschirms das Token in
     // die Datei und härtete sie dabei. Dieser Weg schreibt nicht mehr —
@@ -170,19 +192,26 @@ fn load_or_init_token(app: &AppHandle, state: &AppState) -> CommandResult<String
     // gegenüber vorher ein Rückschritt, auch wenn das Geheimnis jetzt
     // nicht mehr darin steht.
     settings_store::harden_settings_store_permissions(app);
-    app_logic::mcp_token::load_or_init_token(
-        state.credential_store.as_ref(),
+    let token = app_logic::mcp_token::load_or_init_token(
+        credentials,
         &SettingsJsonToken { app },
-        state.mcp.plaintext_conversion_confirmed,
+        conversion_confirmed,
         &generate_token,
-    )
+    )?;
+    mark_token_moved(app)?;
+    Ok(token)
 }
 
-fn load_allowed_servers(app: &AppHandle) -> CommandResult<HashSet<ServerId>> {
-    let store = app
-        .store(crate::settings_store::settings_store_file())
-        .or_code("SETTINGS_STORE_FAILED")?;
-    let Some(value) = store.get(ALLOWED_SERVERS_KEY) else {
+/// From here on a token in `settings.json` is never adopted again: the
+/// database holds the token (Spec 0101, A12.1).
+fn mark_token_moved<R: Runtime>(app: &AppHandle<R>) -> CommandResult<()> {
+    crate::security_settings::store(app)?
+        .mark_mcp_token_done_blocking()
+        .or_code("SETTINGS_STORE_FAILED")
+}
+
+fn load_allowed_servers<R: Runtime>(app: &AppHandle<R>) -> CommandResult<HashSet<ServerId>> {
+    let Some(value) = crate::security_settings::get(app, ALLOWED_SERVERS_KEY)? else {
         return Ok(HashSet::new());
     };
     let Some(array) = value.as_array() else {
@@ -196,29 +225,22 @@ fn load_allowed_servers(app: &AppHandle) -> CommandResult<HashSet<ServerId>> {
         .collect())
 }
 
-fn store_allowed_servers(app: &AppHandle, ids: &HashSet<ServerId>) -> CommandResult<()> {
+async fn store_allowed_servers(app: &AppHandle, ids: &HashSet<ServerId>) -> CommandResult<()> {
     let ids_json: Vec<String> = ids.iter().map(|id| id.0.to_string()).collect();
-    settings_store::update(app, |changes| {
-        changes.set(ALLOWED_SERVERS_KEY, serde_json::json!(ids_json))
-    })
+    crate::security_settings::set_all(app, &[(ALLOWED_SERVERS_KEY, serde_json::json!(ids_json))])
+        .await
 }
 
 fn load_confirm_timeout_secs<R: Runtime>(app: &AppHandle<R>) -> CommandResult<u64> {
-    let store = app
-        .store(crate::settings_store::settings_store_file())
-        .or_code("SETTINGS_STORE_FAILED")?;
-    Ok(store
-        .get(CONFIRM_TIMEOUT_SECS_KEY)
-        .and_then(|v| v.as_u64())
-        .unwrap_or_else(|| mcp_server::DEFAULT_CONFIRM_TIMEOUT.as_secs()))
+    Ok(
+        crate::security_settings::get(app, CONFIRM_TIMEOUT_SECS_KEY)?
+            .and_then(|v| v.as_u64())
+            .unwrap_or_else(|| mcp_server::DEFAULT_CONFIRM_TIMEOUT.as_secs()),
+    )
 }
 
-fn is_enabled_setting(app: &AppHandle) -> CommandResult<bool> {
-    let store = app
-        .store(crate::settings_store::settings_store_file())
-        .or_code("SETTINGS_STORE_FAILED")?;
-    Ok(store
-        .get(ENABLED_KEY)
+fn is_enabled_setting<R: Runtime>(app: &AppHandle<R>) -> CommandResult<bool> {
+    Ok(crate::security_settings::get(app, ENABLED_KEY)?
         .and_then(|v| v.as_bool())
         .unwrap_or(false))
 }
@@ -231,8 +253,12 @@ fn is_enabled_setting(app: &AppHandle) -> CommandResult<bool> {
 fn sync_live_state_from_store(app: &AppHandle, state: &AppState) -> CommandResult<()> {
     let token = load_or_init_token(app, state)?;
     state.mcp.token.set(token);
+    reload_allowed_servers(app, &state.mcp)
+}
+
+fn reload_allowed_servers<R: Runtime>(app: &AppHandle<R>, mcp: &McpState) -> CommandResult<()> {
     let allowed = load_allowed_servers(app)?;
-    *lock_tolerating_poison(&state.mcp.allowed_servers) = allowed;
+    *lock_tolerating_poison(&mcp.allowed_servers) = allowed;
     Ok(())
 }
 
@@ -277,6 +303,10 @@ async fn start_server_if_not_running(
         confirm_timeout: std::time::Duration::from_secs(load_confirm_timeout_secs(app)?),
         ..mcp_server::McpServerConfig::default()
     };
+    let extensions = app
+        .try_state::<Arc<mcp_server::ExtensionSet>>()
+        .map(|s| s.inner().clone())
+        .unwrap_or_default();
     let tokens = TokenSource {
         credentials: state.credential_store.as_ref(),
         legacy: &SettingsJsonToken { app },
@@ -284,10 +314,13 @@ async fn start_server_if_not_running(
         generate_key: &generate_marker_key,
         marker: &SettingsCleanMarker { app },
     };
-    Ok(app_logic::mcp_token::start::start_server(&state.mcp, config, backend, &tokens).await)
+    Ok(
+        app_logic::mcp_token::start::start_server(&state.mcp, config, backend, extensions, &tokens)
+            .await,
+    )
 }
 
-async fn stop_server_if_running(mcp: &app_logic::state::McpState) {
+async fn stop_server_if_running(mcp: &McpState) {
     // Take the handle out and release the lock before awaiting the shutdown,
     // so no other MCP settings command waits on it.
     let handle = mcp.runtime.lock().await.take();
@@ -313,9 +346,7 @@ pub async fn set_mcp_server_enabled(
     enabled: bool,
 ) -> CommandResult<McpServerSettingsDto> {
     sync_live_state_from_store(&app, &state)?;
-    settings_store::update(&app, |changes| {
-        changes.set(ENABLED_KEY, serde_json::json!(enabled))
-    })?;
+    crate::security_settings::set_all(&app, &[(ENABLED_KEY, serde_json::json!(enabled))]).await?;
 
     if enabled {
         let _ = start_server_if_not_running(&app, &state).await?;
@@ -340,6 +371,7 @@ pub async fn regenerate_mcp_server_token(
         &SettingsJsonToken { app: &app },
         &generate_token,
     )?;
+    mark_token_moved(&app)?;
     // Live-Effekt sofort, unabhängig davon, ob der Server gerade läuft
     // (Spec 0028, Abschnitt 9: "invalidiert das alte Token sofort") — ein
     // laufender Server prüft bei jedem Tool-Call gegen `state.mcp.token`,
@@ -378,9 +410,8 @@ pub async fn set_mcp_server_confirm_timeout_secs(
     state: State<'_, AppState>,
     secs: u64,
 ) -> CommandResult<McpServerSettingsDto> {
-    settings_store::update(&app, |changes| {
-        changes.set(CONFIRM_TIMEOUT_SECS_KEY, serde_json::json!(secs))
-    })?;
+    crate::security_settings::set_all(&app, &[(CONFIRM_TIMEOUT_SECS_KEY, serde_json::json!(secs))])
+        .await?;
 
     let was_running = state.mcp.runtime.lock().await.is_some();
     if was_running {
@@ -397,9 +428,41 @@ pub async fn set_mcp_server_allowed_servers(
     server_ids: Vec<ServerId>,
 ) -> CommandResult<McpServerSettingsDto> {
     let ids: HashSet<ServerId> = server_ids.into_iter().collect();
-    store_allowed_servers(&app, &ids)?;
+    store_allowed_servers(&app, &ids).await?;
     *lock_tolerating_poison(&state.mcp.allowed_servers) = ids;
     build_dto(&app, &state).await
+}
+
+/// Brings the running server and the live state in line with the stored
+/// settings: stops the server (a changed time limit or a now-disabled server
+/// must not keep serving), reloads the token and allow list, and starts the
+/// server again if the stored enabled flag says so. Used at app start and after
+/// a backup import replaced the stored security settings. The allow list is
+/// emptied first, so a failed read leaves nothing allowed. Errors are logged;
+/// the server then stays stopped.
+async fn apply_stored_settings(app: &AppHandle, state: &AppState) {
+    stop_server_if_running(&state.mcp).await;
+    lock_tolerating_poison(&state.mcp.allowed_servers).clear();
+    match sync_live_state_from_store(app, state).and(is_enabled_setting(app)) {
+        // Spec 0028, §8a: a failed start shows up as a failed entry in the
+        // activity center.
+        Ok(true) => match start_server_if_not_running(app, state).await {
+            Ok(Ok(())) => {}
+            Ok(Err(failure)) => report_start_failure(app, failure),
+            Err(err) => {
+                tracing::warn!(origin = "mcp", error = %err.message, "mcp start from the stored settings failed");
+            }
+        },
+        Ok(false) => *lock_tolerating_poison(&state.mcp.start_failure) = None,
+        Err(err) => {
+            tracing::warn!(origin = "mcp", error = %err.message, "mcp settings read failed");
+        }
+    }
+}
+
+/// After a backup import: the MCP server follows the restored settings.
+pub(crate) async fn reapply_after_restore(app: &AppHandle, state: &AppState) {
+    apply_stored_settings(app, state).await;
 }
 
 /// Beim App-Start aufgerufen (s. `lib.rs::run`s `.setup(...)`): startet den
@@ -415,19 +478,7 @@ pub async fn autostart_if_enabled(app: &AppHandle) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
-    match sync_live_state_from_store(app, &state).and(is_enabled_setting(app)) {
-        Ok(true) => match start_server_if_not_running(app, &state).await {
-            Ok(Ok(())) => {}
-            Ok(Err(failure)) => report_start_failure(app, failure),
-            Err(err) => {
-                tracing::warn!(origin = "mcp", error = %err.message, "mcp autostart failed");
-            }
-        },
-        Ok(false) => {}
-        Err(err) => {
-            tracing::warn!(origin = "mcp", error = %err.message, "mcp autostart settings read failed");
-        }
-    }
+    apply_stored_settings(app, &state).await;
 }
 
 /// Error code of the failed activity; the frontend translates it.
@@ -462,7 +513,6 @@ mod tests_marker;
 mod tests {
     use super::*;
     use crate::first_run_notice::test_support::{lock, test_app};
-    use tauri_plugin_store::StoreExt;
 
     /// Issue #1715: the runtime lock is not held across the shutdown await,
     /// so reading the MCP state does not wait for a slow shutdown.
@@ -488,6 +538,7 @@ mod tests {
                 _: ServerId,
                 _: ssh_manager_core::profiles::AiAction,
                 _: Option<String>,
+                _: mcp_server::ApprovalSignal,
             ) -> Result<mcp_server::ActionOutcome, mcp_server::LookupError> {
                 Err(mcp_server::LookupError::UnknownServer)
             }
@@ -602,24 +653,83 @@ mod tests {
         assert!(shown.contains("127.0.0.1:1234") && shown.contains("[REDACTED]"));
     }
 
+    /// Issue #1719: a backup import replaces the stored allow list and the
+    /// enabled flag; the live state follows (`apply_stored_settings` builds on
+    /// this) and must not keep serving a server the restored list no longer
+    /// allows.
     #[test]
-    fn test_load_confirm_timeout_secs_defaults_to_backend_default_without_stored_value() {
-        let _guard = lock();
+    fn test_reloading_stored_settings_replaces_the_live_allow_list() {
         let app = test_app();
         let handle = app.handle();
-        if let Ok(store) = handle.store(crate::settings_store::settings_store_file()) {
-            store.delete(CONFIRM_TIMEOUT_SECS_KEY);
-            let _ = store.save();
+        let mcp = McpState::default();
+        let old = ServerId::new();
+        let kept = ServerId::new();
+        mcp.allowed_servers.lock().unwrap().insert(old);
+        let db = crate::security_settings::store(handle).unwrap();
+        db.set_settings_blocking(&[
+            (ALLOWED_SERVERS_KEY, serde_json::json!([kept.0.to_string()])),
+            (ENABLED_KEY, serde_json::json!(true)),
+        ])
+        .unwrap();
+
+        reload_allowed_servers(handle, &mcp).unwrap();
+        let run = is_enabled_setting(handle).unwrap();
+
+        assert!(run);
+        assert_eq!(*mcp.allowed_servers.lock().unwrap(), HashSet::from([kept]));
+
+        db.set_settings_blocking(&[
+            (ALLOWED_SERVERS_KEY, serde_json::json!([])),
+            (ENABLED_KEY, serde_json::json!(false)),
+        ])
+        .unwrap();
+        reload_allowed_servers(handle, &mcp).unwrap();
+        let run = is_enabled_setting(handle).unwrap();
+
+        assert!(!run);
+        assert!(mcp.allowed_servers.lock().unwrap().is_empty());
+    }
+
+    /// Issue #1719 (Spec 0101, A12.1), shell side of the token rule: in a new
+    /// database (token move marked done) a token planted in `settings.json` is
+    /// not adopted; it is removed unread and a fresh one is generated. In a
+    /// database whose move is still open the same token is adopted (the
+    /// counter-case that shows the marker is what decides).
+    #[test]
+    fn test_1719_a_new_database_does_not_adopt_a_planted_settings_token() {
+        let _guard = lock();
+        let planted = "planted-token-0101";
+        for (marked_done, adopted) in [(true, false), (false, true)] {
+            let app = test_app();
+            let handle = app.handle();
+            let file = handle
+                .store(crate::settings_store::settings_store_file())
+                .unwrap();
+            file.set(TOKEN_KEY, serde_json::json!(planted));
+            let db = crate::security_settings::store(handle).unwrap();
+            if marked_done {
+                db.mark_mcp_token_done_blocking().unwrap();
+            }
+            let credentials = app_logic::test_support::InMemoryCredentialStore::new();
+
+            // A confirmed conversion: only the move marker decides here.
+            let token = load_or_init_token_from(handle, &credentials, true).unwrap();
+
+            assert_eq!(token == planted, adopted);
+            assert!(!token.is_empty());
+            assert!(file.get(TOKEN_KEY).is_none(), "the file value is removed");
+            assert!(db.migration_state_blocking().unwrap().mcp_token_done);
         }
+    }
+
+    #[test]
+    fn test_load_confirm_timeout_secs_defaults_to_backend_default_without_stored_value() {
+        let app = test_app();
+        let handle = app.handle();
 
         let secs = load_confirm_timeout_secs(handle).expect("laden darf nicht fehlschlagen");
 
         assert_eq!(secs, mcp_server::DEFAULT_CONFIRM_TIMEOUT.as_secs());
-
-        if let Ok(store) = handle.store(crate::settings_store::settings_store_file()) {
-            store.delete(CONFIRM_TIMEOUT_SECS_KEY);
-            let _ = store.save();
-        }
     }
 
     /// Der eigentliche Kern des Fixes: ein zuvor gespeicherter Wert wird
@@ -627,21 +737,16 @@ mod tests {
     /// ankam, weil `start_server_if_not_running` ihn nie abfragte.
     #[test]
     fn test_load_confirm_timeout_secs_returns_persisted_value() {
-        let _guard = lock();
         let app = test_app();
         let handle = app.handle();
-        let store = handle
-            .store(crate::settings_store::settings_store_file())
-            .expect("Store");
-        store.set(CONFIRM_TIMEOUT_SECS_KEY, serde_json::json!(120u64));
-        store.save().expect("Store konnte nicht gespeichert werden");
+        crate::security_settings::store(handle)
+            .unwrap()
+            .set_settings_blocking(&[(CONFIRM_TIMEOUT_SECS_KEY, serde_json::json!(120u64))])
+            .expect("Einstellung konnte nicht gespeichert werden");
 
         let secs = load_confirm_timeout_secs(handle).expect("laden darf nicht fehlschlagen");
 
         assert_eq!(secs, 120);
-
-        store.delete(CONFIRM_TIMEOUT_SECS_KEY);
-        let _ = store.save();
     }
 
     /// Spec 0028, §8a: the clean marker round-trips through the settings
@@ -692,7 +797,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn test_harden_settings_store_permissions_targets_the_store_file() {
+        use crate::first_run_notice::test_support::lock;
         use std::os::unix::fs::PermissionsExt;
+        use tauri_plugin_store::StoreExt;
 
         let _guard = lock();
         let app = test_app();

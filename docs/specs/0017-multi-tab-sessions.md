@@ -23,7 +23,8 @@ Bestätigung wartet und — bei einer MCP-Sitzung — der Name des Clients
 **2.2 Status.** Eine Sitzung ist
 
 - *verbunden*,
-- *getrennt* — wenn die Verbindung abreißt (Terminal-Ende oder Server antwortet
+- *getrennt* — wenn die Verbindung abreißt (Terminal-Ende — außer ein Terminal, das sofort
+  endet, s. Spec 0057 §10 — oder Server antwortet
   nicht mehr, s. „Verbindungsabriss wird aktiv erkannt“ bei den Grenzen) oder die Sitzung ausdrücklich getrennt wurde; der Tab bleibt dann stehen, bis der Nutzer ihn schließt, oder
 - *wartet auf Host-Key* — solange ein Verbindungsaufbau auf die Entscheidung
   zum Host-Key wartet (Spec 0005). Diesen Status sieht man nur in der
@@ -90,6 +91,20 @@ ein Warten hinweg gehalten.
 - Nach dem Schließen des aktiven Tabs wird der zuletzt geöffnete verbliebene
   Nutzer-Tab aktiv, sonst die Übersicht.
 - Localhost (Spec 0032) ist ein Tab wie jeder andere.
+- **Alle Tabs (Dropdown).** Am rechten Ende der Tab-Leiste steht im breiten
+  Layout eine Schaltfläche mit Pfeil nach unten („Alle Tabs"). Sie ist immer
+  sichtbar, auch ohne offene Sitzung und auch wenn alle Tabs in die Leiste
+  passen. Sie öffnet ein Menü mit „Verbinden", „Verwalten", „Filterregeln" und
+  „Einstellungen", einem Trenner und dann jeder offenen Sitzung in
+  Tab-Reihenfolge, mit Zustandsmarke, Name und – wie im Tab – dem Hinweis auf
+  eine wartende Bestätigung. Das gerade angezeigte Ziel ist markiert. Die
+  Auswahl zeigt die Ansicht oder Sitzung wie ein Klick auf den Tab und
+  schließt das Menü; eine aus der Leiste herausgescrollte Sitzung wird dabei
+  in den sichtbaren Bereich gescrollt. Das Menü bietet kein Schließen und keine
+  neue Sitzung. Pfeiltasten wechseln zwischen den Einträgen, Enter und
+  Leertaste wählen, Escape und ein Klick außerhalb schließen; nach Escape
+  steht der Fokus wieder auf der Schaltfläche. Im schmalen Layout gibt es
+  die Schaltfläche nicht, dort deckt das Burger-Menü dasselbe ab.
 
 Im schmalen Layout (Spec 0113) erscheint die Tab-Leiste nicht in der Titelleiste. Stattdessen listet das Burger-Menü dieselben Sitzungen mit Name, Zustand und Schließen-Schaltfläche; Auswählen und Schließen verhalten sich wie bei den Reitern.
 

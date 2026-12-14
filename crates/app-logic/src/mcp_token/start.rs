@@ -149,6 +149,7 @@ pub async fn start_server(
     mcp: &McpState,
     config: mcp_server::McpServerConfig,
     backend: Arc<dyn mcp_server::McpBackend>,
+    extensions: Arc<mcp_server::ExtensionSet>,
     tokens: &TokenSource<'_>,
 ) -> Result<(), McpStartFailure> {
     let mut runtime = mcp.runtime.lock().await;
@@ -183,7 +184,7 @@ pub async fn start_server(
             },
         ));
     }
-    match mcp_server::serve(config, backend, mcp.token.clone()).await {
+    match mcp_server::serve_with_extensions(config, backend, mcp.token.clone(), extensions).await {
         Ok(handle) => {
             tracing::info!(origin = "mcp", addr = %handle.local_addr, "mcp server started");
             *runtime = Some(handle);

@@ -87,6 +87,11 @@ pub struct Server {
     /// refuses `sftp_elevation_enable` without probing the server.
     #[serde(default = "default_elevation_allowed")]
     pub elevation_allowed: bool,
+    /// Issue #1669, Spec 0003: the session skips command probes and the
+    /// terminal and only offers the file browser (SFTP via subsystem).
+    /// Default `false`.
+    #[serde(default)]
+    pub file_transfer_only: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -295,7 +300,7 @@ pub enum AiAction {
         path: String,
         /// Vollständiger neuer Inhalt, nicht nur ein Diff (analog zu
         /// `ProposeNoteUpdate::new_content`) — der Diff wird aus
-        /// `previousFileContent` + diesem Feld im Frontend berechnet (Spec
+        /// `previousFile` + diesem Feld im Frontend berechnet (Spec
         /// 0020, Abschnitt 4.2, Punkt 3).
         content: String,
     },

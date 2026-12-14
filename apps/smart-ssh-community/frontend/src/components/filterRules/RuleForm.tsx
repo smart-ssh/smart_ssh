@@ -11,8 +11,11 @@ import { type ScopeKind, scopeKind, scopeServerId, scopeTag } from "./scope";
 interface RuleFormProps {
   /** `null` = Neuanlage. */
   rule: RuleDto | null;
+  /** Choices of the server scope. */
   servers: ServerDto[];
+  /** Suggestions of the tag scope (`list_known_tags`). */
   knownTags: string[];
+  /** Called after the rule was created/updated. */
   onSaved: () => void;
   onCancel: () => void;
 }
@@ -62,8 +65,6 @@ export function RuleForm({ rule, servers, knownTags, onSaved, onCancel }: RuleFo
     const input: RuleInput = { patternType, patternValue, action, scope, priority };
     setSaving(true);
     setError(null);
-    setPatternErrorDetail(null);
-    setPatternError(null);
     try {
       if (isCreate) {
         await createRule(input);
@@ -72,10 +73,9 @@ export function RuleForm({ rule, servers, knownTags, onSaved, onCancel }: RuleFo
       }
       onSaved();
     } catch (err) {
-      // Spec 0077, 3.1.4: Für `FILTER_RULE_PATTERN_INVALID` den übersetzten
-      // Satz zeigen UND darunter den Fehlertext der Bibliothek. Andere Codes
-      // bleiben wie bisher beim rohen `message`-Text — diese Spec ändert nur
-      // das Verhalten für den einen neuen Code.
+      // Spec 0077, 3.1.4: for `FILTER_RULE_PATTERN_INVALID` show the translated
+      // sentence AND the library's error text below it. All other codes show
+      // the raw `message`.
       const code = commandErrorCode(err);
       const message = commandErrorMessage(err);
       if (code === "FILTER_RULE_PATTERN_INVALID") {

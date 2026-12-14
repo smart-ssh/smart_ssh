@@ -150,6 +150,13 @@ const SCREENS: Record<string, (app: AppDriver) => Promise<void>> = {
     await app.page.getByRole("button", { name: "Connect", exact: true }).click();
     await openSession(app, "web-1");
   },
+  "tab overview menu": async (app) => {
+    test.skip(test.info().project.name.includes("phone"), "the chevron is wide-layout only");
+    await app.launch(populated());
+    await openSession(app, "db-primary");
+    await app.page.getByRole("button", { name: "All tabs", exact: true }).click();
+    await expect(app.page.getByRole("menu", { name: "All tabs" })).toBeVisible();
+  },
   "mcp session view": async (app) => {
     await app.launch(populated());
     await app.emit("mcp-action-tab-requested", { sessionId: "mcp-session-1", serverId: "s-lab", clientName: "Claude Desktop" });
