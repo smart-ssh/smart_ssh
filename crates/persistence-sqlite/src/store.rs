@@ -1110,10 +1110,9 @@ fn row_to_note_revision(
     })
 }
 
-/// A server scope is stored in the canonical hyphenated lowercase form, so
-/// rules written through the store agree on one spelling. Deleting a server
-/// and the orphan cleanup do not rely on it: they match on the parsed id
-/// (`delete_rows_of_server`). Anything else is kept as given.
+/// A server scope is stored in the canonical hyphenated lowercase form (one
+/// spelling for all rules; deleting a server matches on the parsed id instead,
+/// `delete_rows_of_server`). Anything else is kept as given.
 pub(crate) fn canonical_scope_value(scope_type: &str, scope_value: Option<&str>) -> Option<String> {
     if scope_type == "server" {
         if let Some(id) = scope_value.and_then(|v| uuid::Uuid::parse_str(v).ok()) {
