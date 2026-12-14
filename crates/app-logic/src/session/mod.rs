@@ -867,7 +867,9 @@ impl Session {
     /// values changed). History is re-redacted on the next send.
     ///
     /// Literal secret values (issue #464, added by placeholder substitution)
-    /// are **kept**: this is the swap for anything but an extension rebuild.
+    /// are **kept**: used on reconnect and by an extension rebuild whose scope
+    /// lookup is incomplete; only a complete extension rebuild uses
+    /// [`Self::swap_redactor_with_literals`].
     pub fn swap_redactor(&self, redactor: Box<dyn OutputRedactor>) {
         self.redactor.replace(redactor);
     }

@@ -69,8 +69,9 @@ pub struct SafetyState {
     /// KI-Kontext gelangt ist (Kommando-Ausgabe, SFTP-Dateiinhalt oder
     /// Server-/Gruppen-Notiz im System-Prompt) — anders als
     /// `auto_continue_stop` **niemals** zurückgesetzt, auch nicht über neue
-    /// Nutzer-Nachrichten hinweg (Begründung: Kommentar an der
-    /// Eskalationsstelle in `orchestration::handle_action_proposed`).
+    /// Nutzer-Nachrichten hinweg: einmal in den Kontext gelangter fremder
+    /// Inhalt bleibt in der Historie, ein Zurücksetzen würde die Eskalation
+    /// trotzdem noch wirksamen Inhalts abschalten.
     /// Initialisiert mit `true`, wenn die Sitzung bereits mit Notizen oder
     /// (künftig, Spec 0034) vorbelasteter Historie startet — s.
     /// `history_contains_untrusted_content`.

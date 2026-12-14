@@ -35,8 +35,10 @@ pub struct AiConfig {
     /// gepflegt; s. `crate::compaction::SystemContextParts` zur Begründung,
     /// warum das getrennt statt nur aus dem fertigen String gehalten wird.
     /// Gebaut beim Verbinden (`connect::session_builder`) und mit
-    /// `context.system_context` zusammen neu zusammengesetzt, wenn sich die
-    /// Notizen ändern (`orchestration::notes::note_result`).
+    /// `context.system_context` zusammen neu zusammengesetzt: bei jeder
+    /// Nachricht (`app_shell::commands::chat`, dort wird auch
+    /// `untrusted_content_ingested` gesetzt) und wenn sich die Notizen ändern
+    /// (`orchestration::notes::note_result`).
     pub system_context_parts: AsyncMutex<crate::compaction::SystemContextParts>,
     /// Spec 0057, §3.1: geschätztes Kontextfenster (Token) des bei
     /// `connect()` aktiven KI-Providers/-Modells — einmalig aufgelöst über
