@@ -798,7 +798,7 @@ async fn await_confirmation(
         ctx.earlier_rejection
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
-    handle_user_decision(
+    Box::pin(handle_user_decision(
         ctx.session,
         ctx.session_id,
         ctx.action_id,
@@ -815,7 +815,7 @@ async fn await_confirmation(
         uses_password,
         evaluated_preview,
         ctx.earlier_rejection,
-    )
+    ))
     .await
 }
 
