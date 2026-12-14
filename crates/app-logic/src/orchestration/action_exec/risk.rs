@@ -129,7 +129,7 @@ pub(super) fn escalation_facts(
 
 /// Issue #1855: the preview of the outgoing transform is a second text the
 /// text-derived steps (secret path, `sftp-server`, red risk, post-ingest,
-/// stored sudo password) look at. The original's finding stays; the preview's
+/// stored sudo password, inserted-secret mark) look at. The original's finding stays; the preview's
 /// fills in where the original has none, and the boolean steps apply if either
 /// text needs them. The destructuring is exhaustive on purpose: a new fact
 /// must be classified here as text-derived or session/origin-derived.
@@ -147,13 +147,12 @@ pub(super) fn merge_preview_facts(
         red_risk_reason,
         post_ingest_escalates,
         uses_stored_sudo_password,
-        // Session state, origin or the original's own check: not derived from
-        // the preview's text.
+        transform_marks_text,
+        // Session state or origin: not derived from the preview's text.
         injection_suspected: _,
         injection_reason: _,
         injection_check_unavailable: _,
         mcp_origin: _,
-        transform_marks_text: _,
         earlier_rejection: _,
         server_tags_unavailable: _,
         shell_not_posix: _,
@@ -162,6 +161,9 @@ pub(super) fn merge_preview_facts(
     facts.sftp_server = facts.sftp_server.take().or(sftp_server);
     facts.post_ingest_escalates |= post_ingest_escalates;
     facts.uses_stored_sudo_password |= uses_stored_sudo_password;
+    // The transform is asked about the preview too: with chained transforms a
+    // later one may mark (insert a secret into) only its predecessor's output.
+    facts.transform_marks_text |= transform_marks_text;
     facts.red_risk_reason = facts.red_risk_reason.take().or(red_risk_reason);
 }
 

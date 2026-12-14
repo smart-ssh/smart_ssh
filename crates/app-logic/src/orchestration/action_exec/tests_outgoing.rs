@@ -1186,3 +1186,42 @@ async fn test_preview_with_elevation_prefix_needs_confirmation_with_a_stored_sud
         "{p}"
     );
 }
+
+/// Marks (would insert a secret into) only the exact text `MARK`, which a
+/// predecessor's preview produces but the original command never contains.
+struct MarksMarkText;
+
+#[async_trait]
+impl OutgoingTransform for MarksMarkText {
+    async fn prepare_outgoing(
+        &self,
+        _scope: &ServerScope,
+        _kind: OutgoingKind,
+        text: &str,
+    ) -> Result<Prepared, Rejection> {
+        Ok(Prepared::new(text.to_string(), Vec::new()))
+    }
+
+    fn requires_confirmation(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> bool {
+        text == "MARK"
+    }
+}
+
+#[tokio::test]
+async fn test_chained_transform_marking_only_the_preview_needs_confirmation() {
+    // Transform 1 turns the command into `MARK` in the preview; transform 2
+    // only inserts a secret into `MARK`. Asked about the original alone,
+    // neither marks it, but the command must still need confirmation.
+    let (mut session, _) = preview_session("echo PLACEHOLDER", None);
+    session.set_outgoing_transform_for_tests(Some(Arc::new(
+        ssh_manager_core::outgoing::CompositeOutgoingTransform::new(vec![
+            PathPreview::whole("MARK"),
+            Arc::new(MarksMarkText),
+        ]),
+    )));
+    let p = first_proposal(&session, &TestEmitter::default()).await;
+    assert_eq!(
+        p["decision"]["Confirm"]["code"], "FILTER_INSERTED_SECRET_REQUIRES_CONFIRM",
+        "{p}"
+    );
+}

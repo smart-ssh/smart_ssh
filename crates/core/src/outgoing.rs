@@ -135,7 +135,9 @@ pub trait OutgoingTransform: Send + Sync {
 /// transforms are returned together, in order. The first [`Rejection`] stops
 /// the chain and nothing of the partial result is returned.
 /// `requires_confirmation` is `true` if any transform answers `true`
-/// (fail-closed). `filter_preview` chains like `prepare_outgoing` (a
+/// (fail-closed); each is asked about the text it is given, so a transform
+/// that only marks its predecessor's output is caught when the caller also
+/// asks about the chained `filter_preview`. `filter_preview` chains like `prepare_outgoing` (a
 /// transform returning `None` leaves the current text as it is) and is `None`
 /// when no transform returned a preview; the chained preview is the one text
 /// the filter evaluates besides the original. The core's checks on the
@@ -183,7 +185,8 @@ impl OutgoingTransform for CompositeOutgoingTransform {
     }
 
     /// `true` if any transform answers `true`. Each one is asked about the
-    /// original text (a pure query cannot see its predecessor's output).
+    /// text given here (a pure query cannot see its predecessor's output);
+    /// callers ask again with the chained preview.
     fn requires_confirmation(&self, scope: &ServerScope, kind: OutgoingKind, text: &str) -> bool {
         self.transforms
             .iter()
