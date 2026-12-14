@@ -904,18 +904,15 @@ impl Session {
     /// selbst wird von `rustdoc` nicht geprüft, deshalb dieses Zwillingspaar
     /// statt einer Codeangabe.)
     ///
-    /// **Spec 0086, A3.4:** Die verbotenen Fälle sind unverändert
-    /// `compile_fail`. Ihre kompilierenden Zwillinge schrieben bisher ein
-    /// anderes, öffentliches Feld (`session.tags = …`) — das ging nur über
-    /// `DerefMut`, und das ist mit Spec 0086 A3 entfallen. Sie führen die
-    /// jeweilige Mechanik jetzt an einem **lokalen** [`NormalSftpChannel`]
-    /// vor: Der Zwilling belegt damit weiter, dass `Default`, `replace`,
+    /// **Spec 0086, A3.4:** Die verbotenen Fälle sind `compile_fail`. Ihre
+    /// kompilierenden Zwillinge führen die jeweilige Mechanik an einem
+    /// **lokalen** [`NormalSftpChannel`] vor: Der Zwilling belegt damit weiter, dass `Default`, `replace`,
     /// `swap` und `take` für diesen Typ sehr wohl übersetzen, und der
     /// verbotene Fall kann nur noch daran scheitern, dass `Session::sftp` ein
     /// privates Feld ist. Ein Zwilling, der bloß `lock_sftp()` aufruft, hätte
     /// das nicht mehr gezeigt: fiele eines Tages `#[derive(Default)]` an
     /// `NormalSftpChannel` weg, bestünden die Fälle still aus dem falschen
-    /// Grund (spec-reviewer, Runde 1).
+    /// Grund.
     ///
     /// Zuweisung ans Feld — verboten:
     /// ```compile_fail

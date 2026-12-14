@@ -120,12 +120,11 @@ pub async fn create_server(
 /// wo beides im Tauri-Command bleibt, gehören sie hier in die Tauri-freie
 /// Fassung: Nur so lässt sich die Reihenfolge testen.
 ///
-/// **Warum der schreibende Teil in einer eigenen Funktion steckt**
-/// (spec-reviewer-Fund, Runde 1): Der Rückweg aus A3 war zuvor dreimal von
-/// Hand hingeschrieben, einmal je fehlbarem Schritt. Das hält, solange
-/// niemand etwas ergänzt — ein künftiges `?` zwischen Schlüsselbund und
-/// Datenbank (etwa eine neue Prüfung) umginge ihn lautlos, und kein Test
-/// fiele darauf. Jetzt gibt es genau **einen** Rückweg, am Ergebnis von
+/// **Warum der schreibende Teil in einer eigenen Funktion steckt:** Der
+/// Rückweg aus A3 von Hand je fehlbarem Schritt hinzuschreiben, hielte nur,
+/// solange niemand etwas ergänzt — ein künftiges `?` zwischen Schlüsselbund
+/// und Datenbank (etwa eine neue Prüfung) umginge ihn lautlos, und kein Test
+/// fiele darauf. Deshalb gibt es genau **einen** Rückweg, am Ergebnis von
 /// [`write_edited_server`]: Jeder Fehler darin, auch ein künftig
 /// hinzukommender, läuft über ihn. Das ist dieselbe Absicherung, die
 /// [`RecordingCredentialStore`] für die Schreibseite leistet — der Rückweg
@@ -266,13 +265,11 @@ pub async fn compute_delete_server_result(
 /// Der volle `delete_server`-Ablauf (Spec 0046, Fund 1), losgelöst von
 /// `tauri::State` — `commands::delete_server` ist nur noch ein dünner
 /// Wrapper darum (den lokalen-Pseudo-Server-Ausschluss ausgenommen, der
-/// vor jedem Store-Zugriff greift). spec-reviewer-Fund (Review dieses
-/// Schritts): ohne diese Extraktion lief die eigentliche
-/// "ohne Bestätigung wird nichts gelöscht"-Garantie nur im `#[tauri::
-/// command]`-Handler selbst, der `State<'_, AppState>` braucht und daher
-/// in keinem Unit-Test erreichbar war — getestet wurde bislang nur
-/// `compute_delete_server_result`, das per Konstruktion nie löscht. Jetzt
-/// läuft genau dieselbe Funktion in Produktion UND im Test.
+/// vor jedem Store-Zugriff greift). Die
+/// "ohne Bestätigung wird nichts gelöscht"-Garantie liegt hier und nicht im
+/// `#[tauri::command]`-Handler, der `State<'_, AppState>` braucht und in
+/// keinem Unit-Test erreichbar wäre; genau dieselbe Funktion läuft in
+/// Produktion und im Test.
 pub async fn delete_server(
     store: &dyn ProfileStore,
     credential_store: &(dyn CredentialStore + Send + Sync),
