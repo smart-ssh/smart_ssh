@@ -329,12 +329,28 @@ fn archiving_a_secret_directory_relative_to_a_cd_or_tar_directory_escalates() {
         "tar czf x.tgz -C ~/.config gcloud",
         "cd ~ && tar -C .config -czf x.tgz gcloud",
         "cd ~/.config && bash -c 'tar czf x.tgz gcloud'",
+        "tar -C~/.config czf x.tgz gcloud",
+        "tar -czCf ~/.config x.tgz gcloud",
+        "tar --dir=/etc/ssl -czf x.tgz private",
+        "tar --direct /etc/ssl -czf x.tgz private",
+        "tar -C ~ -C .config czf x.tgz gcloud",
+        "tar czf x.tgz ~/.ssh/.",
+        "tar czf x.tgz ~/.ssh/./",
+        "cd ~/.ssh && tar czf x.tgz .",
+        "tar czf x.tgz ~/.s*",
+        "tar czf x.tgz ~/.[s]sh",
+        "cd ~ && tar czf x.tgz .ss?",
+        "cd ~/.config && tar czf x.tgz gc*",
+        "tar -C ~ czf x.tgz .*",
     ] {
         assert!(secret_path_read_reason(c).is_some(), "{c}");
     }
     for c in [
         "cd ~/.config && tar czf x.tgz other",
         "tar -C /tmp czf x.tgz private",
+        "tar -C ~ -C /tmp czf x.tgz other",
+        "tar czf x.tgz ~/docs/.",
+        "cd ~/proj && tar czf x.tgz src/*.rs",
     ] {
         assert!(secret_path_read_reason(c).is_none(), "{c}");
     }

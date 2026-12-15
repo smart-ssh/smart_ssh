@@ -83,7 +83,7 @@ Fork-Bomb, `shutdown*`/`reboot*`/`poweroff*`, `iptables -F*`,
 `dd` mit `of=/dev/…` in beliebiger Argument-Reihenfolge (jeder `of=`-Pfad mit
 einer `dev/`-Komponente, auch `of=//dev/…`, `of=/./dev/…`, `of=/../dev/…`;
 Anführungszeichen um das ganze Wort `"of=/dev/…"` oder um den ganzen Wert
-`of="/dev/…"` sind erlaubt, auch Anführungszeichen und Backslashes innerhalb des Worts; ein relativer `of=`-Pfad zählt, wenn ein `cd` des
+`of="/dev/…"` sind erlaubt, auch Anführungszeichen und Backslashes innerhalb des Worts; ein relativer `of=`-Pfad zählt, wenn ein einfaches `cd`/`pushd` des
 Kommandos in ein Verzeichnis mit einer `dev`-Komponente führt
 (`cd /dev && dd if=x of=sdb`), auch hinter `builtin`, einer Variablenzuweisung oder in `-c`-Code, der im Verzeichnis ausgeführt wird; `cd ~/dev/projekt` ist ein bewusster Fehlalarm) und die SQL-Anweisungen
 `drop database`/`drop schema`/`drop table`/`truncate table` an jeder Stelle eines

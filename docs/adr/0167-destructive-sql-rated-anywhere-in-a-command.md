@@ -37,7 +37,7 @@ client nobody listed, and it rated `grep -i 'drop table' mysql.log` red.
    positives).
 5. `dd of=` is red for any path with a `dev/` component (`of=/../dev/sdb`,
    `of=//dev/sdb`); a text check cannot resolve `..`, so it errs towards asking.
-   Every pattern is also matched on the quote- and backslash-free form of the
+   The server-axis patterns are also matched on the quote- and backslash-free form of the
    command, so quotes and backslashes inside a word (`fi"nd"`, `zfs
    des\troy`, `drop\ table t`) do not hide it. A redirection operator written
    directly after an option or sub-command (`<`, `>`, `&>`) ends the word like a
@@ -47,7 +47,10 @@ client nobody listed, and it rated `grep -i 'drop table' mysql.log` red.
    an assignment or a bare `cd` after `HOME=` was set); `~/dev/project` is an
    accepted false positive. The archive/transfer check also resolves its
    arguments against the `cd` targets and the `-C`/`--directory` option, and
-   knows the secret directories `.azure`, `.terraform.d`, `.config/gcloud`.
+   knows the secret directories `.azure`, `.terraform.d`, `.config/gcloud`. It
+   reads the directory option in its glued, cluster and long-prefix spellings,
+   resolves repeated relative `-C` options against each other, matches relative
+   glob words (`.s*`) component by component and ignores trailing `/.`.
 
 - Accepted false positives of the every-piece rule: `grep -i 'drop table'
   a.sql; ls`, `grep -E 'drop table|truncate table' x.sql`, `grep … | wc -l`,
@@ -83,3 +86,14 @@ filter engine still applies to all of them.
 Its pattern is anchored to the command word `find` (optionally
 path-qualified) and looks for `-delete` as a later whole argument, so
 `grep -- -delete notes.txt` and `find . -name '*.log'` stay unrated.
+
+Working-directory classes before a relative `dd` target that are not followed
+(the `dd` is then not rated red): a `cd` whose target cannot be determined
+followed by further `cd` steps, a `cd` variable set indirectly (in an outer
+shell, through a two-argument `cd` or `eval`), and the working-directory
+options of `env` and `sudo`; also tilde and `/proc` spellings of the current
+directory as the `of=` target. Redirection forms handled by the shared filter
+lexer/resolver (a combined output redirection between a command and its
+sub-command in a later chain segment, a redirection glued to the command word
+behind a wrapper) are tracked in their own follow-up issue. The filter engine
+still applies to all of them.
