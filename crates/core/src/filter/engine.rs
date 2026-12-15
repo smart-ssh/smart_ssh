@@ -417,7 +417,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         // aber ohne diesen Fix trotzdem nur bei `Confirm` statt bei `Deny`
         // — ein per Prompt-Injection/kompromittierten Provider trivial
         // erreichbares Downgrade eines expliziten `Deny`
-        // (spec-reviewer-Fund, Review von Commit 22c49f1..fd5b45a). Das
+        // Das
         // verletzt die projektweite Invariante "Eskalation nur in eine
         // Richtung, ein regelbasiertes Deny wird nie abgeschwächt"
         // (CLAUDE.md, Abschnitt "Security-kritische Module") und Spec 0002

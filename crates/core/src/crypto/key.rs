@@ -47,7 +47,7 @@ pub enum RootKeyState {
     Invalid,
 }
 
-/// Zeigt **nie** den Schlüssel (spec-reviewer Runde 1, A2/A19). Mit einem
+/// Zeigt **nie** den Schlüssel (A2/A19). Mit einem
 /// `#[derive(Debug)]` stand K als Byte-Liste in jeder `{:?}`-Ausgabe und
 /// wäre ein einzelnes `?state` in einem `tracing`-Makro vom Logfile
 /// entfernt gewesen — dieselbe Lücke, gegen die `DatabaseKey` eigens
@@ -276,7 +276,7 @@ mod tests {
         );
     }
 
-    /// A19 (Issue #267): `Debug` von `RootKeyState` zeigt K nicht — weder
+    /// A19: `Debug` von `RootKeyState` zeigt K nicht — weder
     /// als Byte-Liste noch als Hex noch als Base64.
     #[test]
     fn test_root_key_state_debug_does_not_contain_the_key() {
