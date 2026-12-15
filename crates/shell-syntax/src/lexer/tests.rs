@@ -236,22 +236,16 @@ fn nested_quotes_inside_command_substitution() {
 }
 
 #[test]
-fn case_pattern_paren_inside_command_substitution() {
-    let input = "echo $(case x in a) echo 1;; b|c) echo 2;; esac) done";
-    assert_eq!(
-        shape(input),
-        [
-            "W:echo",
-            "W:$(case x in a) echo 1;; b|c) echo 2;; esac)",
-            "W:done"
-        ]
-    );
-    // The statement without a final `;;`.
-    let input = "echo $(case x in a) echo 1 ; esac) done";
-    assert_eq!(shape(input).len(), 3);
-    // A subshell in a clause and a nested case.
-    let input = "echo $(case x in a) (ls) ;; b) case y in c) :;; esac ;; esac) z";
-    assert_eq!(shape(input).len(), 3, "{:?}", shape(input));
+fn a_case_statement_inside_command_substitution_is_refused() {
+    // Compound commands in a nested list are refused until the parser reads
+    // them (ADR 0178); the `)` of a pattern would end the list otherwise.
+    for input in [
+        "echo $(case x in a) echo 1;; b|c) echo 2;; esac) done",
+        "echo $(case x in a) echo 1 ; esac) done",
+        "echo $(case x in a) (ls) ;; b) case y in c) :;; esac ;; esac) z",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
 }
 
 #[test]
@@ -1283,30 +1277,53 @@ fn a_closer_of_any_kind_on_a_here_document_body_line_in_a_nested_list_is_refused
 }
 
 #[test]
-fn reserved_words_after_a_closed_subshell_keep_being_read_in_a_nested_list() {
-    // The end of the substitution is found only if `esac` / `then` / `fi`
-    // are still read as reserved words after `(a)`.
+fn compound_commands_in_a_nested_list_are_refused_at_every_end() {
+    // One row per compound-command end, in `$(…)`, backticks and a
+    // here-document body; the text after the end is what used to be hidden.
+    let ends = [
+        "(a) (b)",
+        "(a) then b",
+        "(a) !",
+        "(a) time x",
+        "(a) if b",
+        "{ a; } do b",
+        "{ a; } (b)",
+        "if a; then b; fi (c)",
+        "while a; do b; done (c)",
+        "case x in x) a;; esac (b)",
+        "[[ a ]] (b)",
+        "((a)) (b)",
+        "function f { a; }",
+        "coproc c { a; }",
+    ];
+    for end in ends {
+        for input in [
+            format!("echo $({end}); echo y"),
+            format!("echo `{end}`; echo y"),
+            format!("cat <<E\n$({end})\nE\n"),
+        ] {
+            assert_eq!(error_of(&input), LexError::AmbiguousConstruct, "{input:?}");
+        }
+    }
+    // Prefixes and ordinary commands stay readable.
     for input in [
-        "echo $(case x in x) (a) esac); echo y",
-        "echo $(if (a) then b; fi); echo y",
-        "echo $(if (a) then (b); fi); echo y",
-        "echo $(while (a) do (b); done); echo y",
-        "echo $(if (a) then b; else (c); fi)",
-        "echo $(case x in x) (a)\nesac)",
+        "echo $(! a; time -p b | c && d)",
+        "echo $(a; b) `c`",
+        "echo $(echo then fi done '(' '}')",
     ] {
-        let tokens = lex(input);
-        assert!(tokens.flags.is_empty(), "{input:?}");
         assert!(!is_refused(input), "{input:?}");
     }
-    // `[[`, `function` and `coproc` after a subshell are still refused, as
-    // is a `(`.
-    for input in [
-        "echo $((a) [[ x ]])",
-        "echo $((a) function f)",
-        "echo $((a) coproc c)",
-        "echo $((a) (b))",
-    ] {
+}
+
+#[test]
+fn opening_words_after_a_closed_subshell_are_no_command_start_at_the_top_level() {
+    // `(a) (b)` stays refused, and `(a) ! (b)` does not turn the second `(`
+    // into a command start; closing words after a subshell stay reserved.
+    for input in ["(a) ! (b)", "(a) time (b)", "(a) if (b)", "(a) (b)"] {
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    for input in ["if (a) then (b); fi", "while (a) do (b); done"] {
+        assert!(!is_refused(input), "{input:?}");
     }
 }
 
@@ -1347,7 +1364,7 @@ fn a_paren_outside_the_command_position_is_refused() {
         "a | (b)",
         "a && (b)",
         "if (a); then b; fi",
-        "echo $((a)) $(b) $( (c) )",
+        "echo $((a)) $(b)",
         "case a in a) (b);; esac",
     ] {
         assert!(!is_refused(input), "{input:?}");
@@ -1393,12 +1410,7 @@ fn an_arithmetic_attempt_that_does_not_end_in_double_paren_is_refused_in_every_p
     ] {
         assert!(is_refused(input), "{input:?}");
     }
-    for input in [
-        "echo $((a))",
-        "echo $(( (a) ))",
-        "echo $( (a) )",
-        "echo $((1)) $((2))",
-    ] {
+    for input in ["echo $((a))", "echo $(( (a) ))", "echo $((1)) $((2))"] {
         assert!(!is_refused(input), "{input:?}");
     }
 }

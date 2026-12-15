@@ -113,7 +113,7 @@ impl State {
     }
 
     fn observe(&mut self, token: &Token, input: &str) {
-        self.after_subshell = false;
+        let after_subshell = std::mem::take(&mut self.after_subshell);
         let top = self.cases.last().map(|case| case.state);
         let in_patterns = matches!(
             top,
@@ -134,14 +134,14 @@ impl State {
                     return;
                 }
                 let text = word.plain_text(input);
-                self.word(text);
+                self.word(text, after_subshell);
             }
             TokenKind::Operator(op) => self.operator(*op),
             _ => {}
         }
     }
 
-    fn word(&mut self, text: Option<&str>) {
+    fn word(&mut self, text: Option<&str>, after_subshell: bool) {
         let was_after_time = std::mem::take(&mut self.after_time);
         if let Some(case) = self.cases.last_mut() {
             match case.state {
@@ -171,7 +171,17 @@ impl State {
             self.after_time = true;
             return;
         }
-        let reserved = if self.command_start { text } else { None };
+        // After a closed subshell only a word that continues or closes an
+        // enclosing compound command is read as reserved; an opening word
+        // (`!`, `time`, `if`, …) is no command start there.
+        let reserved = match text {
+            Some("then" | "else" | "elif" | "fi" | "do" | "done" | "esac") if after_subshell => {
+                text
+            }
+            _ if after_subshell => None,
+            _ if self.command_start => text,
+            _ => None,
+        };
         match reserved {
             Some("case") => {
                 self.cases.push(Case {
@@ -317,53 +327,39 @@ impl Lexer<'_> {
                 }
                 _ => {}
             }
-            self.refuse_unreadable_command(&state, &token, tokens.last())?;
+            self.refuse_unreadable_command(&state, &token)?;
             state.observe(&token, self.input);
             tokens.push(token);
         }
     }
 
-    /// Commands inside a nested list whose end the list driver cannot find:
-    /// it does not read `((…))` (arithmetic text with unbalanced quotes or
-    /// parentheses), `[[ … ]]` (operands that look like operators), or the
-    /// forms `function NAME` and `coproc NAME`, after which a compound command
-    /// follows without a command word; and reserved words after a leading
-    /// redirection, which the shells read differently. Continuations between
-    /// the parts of these forms do not hide them. The top level is read by the
-    /// parser, which switches modes; inside `$(…)` there is no such driver yet.
-    fn refuse_unreadable_command(
-        &self,
-        state: &State,
-        token: &Token,
-        before: Option<&Token>,
-    ) -> Res<()> {
+    /// Compound commands inside a nested list. The list driver does not track
+    /// command position through their ends (after `)`, `}`, `fi`, `done`,
+    /// `esac`, `]]`, `))` a following `then`/`do` or a command would be read
+    /// wrongly, and a `)` could end the substitution too early), so every
+    /// form is refused until the parser reads nested lists: a `(` or `{` at
+    /// command start (`((` included), any reserved word there except the
+    /// prefixes `!` and `time` (openers, closers, `[[`, `function`,
+    /// `coproc`), and any reserved word after a leading redirection, which the
+    /// shells read differently. Continuations between the parts of these forms
+    /// do not hide them. The top level is read by the parser, which switches
+    /// modes.
+    fn refuse_unreadable_command(&self, state: &State, token: &Token) -> Res<()> {
         if !state.command_start {
             return Ok(());
         }
         let ambiguous = match &token.kind {
-            // Two `(` with nothing but continuations between them are `((`.
-            TokenKind::Operator(Operator::LParen) => before.is_some_and(|b| {
-                matches!(b.kind, TokenKind::Operator(Operator::LParen))
-                    && self.only_continuations(b.span.end, token.span.start)
-            }),
+            TokenKind::Operator(Operator::LParen | Operator::LBrace | Operator::RBrace) => true,
             TokenKind::Word(word) => {
                 let text = self.text_without_continuations(word);
-                matches!(text.as_str(), "[[" | "function" | "coproc")
-                    || (state.leading_redirect && RESERVED_WORDS.contains(&text.as_str()))
+                RESERVED_WORDS.contains(&text.as_str())
+                    && (state.leading_redirect || !matches!(text.as_str(), "!" | "time"))
             }
-            TokenKind::Operator(Operator::LBrace | Operator::RBrace) => state.leading_redirect,
             _ => false,
         };
         if ambiguous {
             return Err(LexError::AmbiguousConstruct);
         }
         Ok(())
-    }
-
-    /// Whether `from..to` holds nothing but `\<newline>` pairs.
-    fn only_continuations(&self, from: usize, to: usize) -> bool {
-        self.input
-            .get(from..to)
-            .is_some_and(|text| text.replace("\\\n", "").is_empty())
     }
 }
