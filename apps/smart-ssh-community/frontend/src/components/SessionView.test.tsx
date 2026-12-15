@@ -208,6 +208,8 @@ describe("SessionView AI/SSH split (Spec 0053, Teil 2)", () => {
     renderSessionView();
 
     await waitFor(() => expect(loadAiSshSplitWidthPx).toHaveBeenCalled());
+    // The terminal stub appears only after the server has loaded.
+    expect((await screen.findByText("terminal-stub")).isConnected).toBe(true);
     expect(getRightPanel().style.width).toBe("420px");
   });
 
