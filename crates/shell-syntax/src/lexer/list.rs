@@ -14,8 +14,6 @@ use crate::token::{LexError, Operator, Token, TokenKind};
 pub(super) enum Closer {
     /// `)`: `$(…)`, `<(…)`, `>(…)`.
     Paren,
-    /// `}` in command position: `${ …; }`, `${| …; }`.
-    Brace,
     /// The end of the text between two backticks.
     Backticks,
 }
@@ -275,30 +273,11 @@ impl Lexer<'_> {
     fn read_list(&mut self, closer: Closer) -> Res<Vec<Token>> {
         let unterminated = match closer {
             Closer::Paren => LexError::UnterminatedSubstitution,
-            Closer::Brace => LexError::UnterminatedFunctionSubstitution,
             Closer::Backticks => LexError::UnterminatedBackticks,
         };
         let mut state = State::new();
         let mut tokens = Vec::new();
         loop {
-            if closer == Closer::Brace
-                && state.command_start
-                && !self.heredoc_due
-                && state.braces == 0
-                && state.cases.is_empty()
-            {
-                let continued = self.skip_blanks_and_continuations();
-                // No delimiter needed after the `}` of `${ …; }`: `${ a; }x`.
-                if self.peek() == Some(b'}') {
-                    // Whether the shells read a `}` after a continuation as
-                    // the closer differs: refuse it.
-                    if continued {
-                        return Err(LexError::LineContinuation);
-                    }
-                    self.bump();
-                    return Ok(tokens);
-                }
-            }
             let token = self.next_token(state.mode());
             match &token.kind {
                 TokenKind::Eof if matches!(closer, Closer::Backticks) => {
@@ -354,20 +333,6 @@ impl Lexer<'_> {
             return Err(LexError::AmbiguousConstruct);
         }
         Ok(())
-    }
-
-    /// Skips blanks and `\<newline>` pairs; whether a continuation was skipped.
-    fn skip_blanks_and_continuations(&mut self) -> bool {
-        let mut continued = false;
-        loop {
-            self.skip_blanks();
-            if self.peek() == Some(b'\\') && self.peek_at(1) == Some(b'\n') {
-                self.bump_n(2);
-                continued = true;
-            } else {
-                return continued;
-            }
-        }
     }
 
     /// Whether `from..to` holds nothing but `\<newline>` pairs.

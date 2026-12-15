@@ -90,8 +90,6 @@ pub enum PartKind {
     ArithmeticBracket(Vec<WordPart>),
     /// `<(…)` (`input`) or `>(…)`; the tokens inside.
     ProcessSubstitution { input: bool, tokens: Vec<Token> },
-    /// bash 5.3 `${ …; }` or, with `reply`, `${| …; }`.
-    FunctionSubstitution { reply: bool, tokens: Vec<Token> },
     /// `~` or `~user` at the start of a word.
     Tilde,
     /// One of `*`, `?`, `[`.
@@ -259,8 +257,6 @@ pub enum LexError {
     UnterminatedBackticks,
     /// `$(`, `<(`, `>(`.
     UnterminatedSubstitution,
-    /// `${ …; }` / `${| …; }`.
-    UnterminatedFunctionSubstitution,
     /// `${` without its `}`.
     UnterminatedParameter,
     /// `$((`, `$[`, `((`.

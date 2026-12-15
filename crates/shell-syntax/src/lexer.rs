@@ -16,15 +16,18 @@
 //!
 //! A here-document body that cannot be delimited without knowing the shell
 //! (a line that starts with the delimiter but is not exactly it, or that holds
-//! the closer of the surrounding substitution or backticks) is refused inside
-//! nested lists and, once a `(` was read, at the top level (a subshell).
+//! any closer of a list: `)`, `}` or a backtick) is refused inside nested
+//! lists and, once a `(` was read, at the top level (a subshell); a continued
+//! line that contains the delimiter is refused everywhere.
 //!
 //! Where the shell would read another command than the tokenizer (a line
 //! continuation inside an operator, constructs the list driver cannot follow)
-//! the tokenizer reports an `Error` token instead (ADR 0178).
+//! the tokenizer reports an `Error` token instead (ADR 0178 lists every
+//! refusal class; function substitutions `${ …; }` and a `(` glued to word
+//! text are refused as whole classes).
 //!
 //! Nested substitutions are tokenized in the same pass: a word part holds the
-//! tokens inside `$(…)`, `<(…)`, `` `…` `` and `${ …; }`; a small list driver
+//! tokens inside `$(…)`, `<(…)` and `` `…` ``; a small list driver
 //! ([`list`]) tracks what it needs to find their end (`case` patterns,
 //! subshells, groups).
 //!
@@ -174,6 +177,7 @@ pub struct Lexer<'a> {
     /// Exclusive end of what the cursor reads (the input, or a range read a
     /// second time).
     limit: usize,
+    #[allow(dead_code)] // read again once the dialect-specific readings (#1988) land
     dialects: DialectSet,
     depth: u32,
     heredoc_depth: u32,

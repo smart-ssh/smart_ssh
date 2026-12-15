@@ -42,6 +42,17 @@ pub(super) fn push_literal(parts: &mut Vec<WordPart>, start: usize, end: usize) 
     parts.push(part(PartKind::Literal, start, end));
 }
 
+/// `NAME`, `NAME=` or `NAME+=` with `NAME` a portable identifier.
+fn is_name_or_assignment(text: &[u8]) -> bool {
+    let text = text
+        .strip_suffix(b"+=")
+        .or_else(|| text.strip_suffix(b"="))
+        .unwrap_or(text);
+    text.first()
+        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+        && text.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+}
+
 impl Lexer<'_> {
     /// Reads a word at the cursor. The grammar position does not change how a
     /// word is read; the caller decides what `{` and `}` alone mean.
@@ -56,7 +67,7 @@ impl Lexer<'_> {
                     parts.push(self.process_substitution()?);
                 }
                 b'(' => {
-                    self.refuse_extglob(&parts)?;
+                    self.refuse_glued_paren(&parts)?;
                     break;
                 }
                 _ if ends_word(byte) => break,
@@ -101,36 +112,30 @@ impl Lexer<'_> {
         })
     }
 
-    /// `?(`, `*(`, `+(`, `@(` and `!(` open an extended glob group when
-    /// `extglob` is set; the group may hold `)`, `|`, quotes and blanks the
-    /// tokenizer would read as operators. Whether it is set is not in the
-    /// text, and without it the same text is a syntax error: refuse it. Called
-    /// at a `(` that ends the word's parts so far: the prefix may be a glob
-    /// character (`[(` is refused alike), an expansion (`$@(`, `$?(`) or a
-    /// tilde prefix (`~+(`), also when line continuations sit between the
-    /// prefix and the `(`: the shell joins them.
-    fn refuse_extglob(&self, parts: &[WordPart]) -> Res<()> {
-        let mut before = parts.len();
-        let mut end = self.pos;
-        while before > 0
-            && parts[before - 1].kind == PartKind::LineContinuation
-            && parts[before - 1].span.end == end
+    /// A `(` that ends the word's parts so far. Glued to word text it is
+    /// read differently by the shells: an extended glob group (`?(`, `+(`, …
+    /// when `extglob` is set, bash and ksh), part of the word (ksh93, zsh), or
+    /// a subshell. Whether `extglob` is set is not in the text. An allow-list
+    /// decides: at the start of a word the `(` opens a subshell or a pattern,
+    /// and after a plain name (`f(`, the function definition) or after
+    /// `NAME=` / `NAME+=` (`x=(a)`, an array assignment) it is read by the
+    /// parser; any other word text before it (a glob character, an expansion,
+    /// a quote, a continuation, an operator character) is refused.
+    fn refuse_glued_paren(&self, parts: &[WordPart]) -> Res<()> {
+        let [only] = parts else {
+            return if parts.is_empty() {
+                Ok(())
+            } else {
+                Err(LexError::AmbiguousConstruct)
+            };
+        };
+        if only.kind == PartKind::Literal
+            && only.span.end == self.pos
+            && is_name_or_assignment(&self.bytes[only.span.start..only.span.end])
         {
-            end = parts[before - 1].span.start;
-            before -= 1;
+            return Ok(());
         }
-        // DIALECT: only bash (and ksh) have extended globs.
-        if parts[..before].last().is_some_and(|last| {
-            last.span.end == end
-                && matches!(
-                    last.kind,
-                    PartKind::Literal | PartKind::Glob | PartKind::Parameter(_) | PartKind::Tilde
-                )
-                && matches!(self.bytes[end - 1], b'?' | b'*' | b'[' | b'+' | b'@' | b'!')
-        }) {
-            return Err(LexError::AmbiguousConstruct);
-        }
-        Ok(())
+        Err(LexError::AmbiguousConstruct)
     }
 
     /// `\x` or a line continuation, outside quotes.

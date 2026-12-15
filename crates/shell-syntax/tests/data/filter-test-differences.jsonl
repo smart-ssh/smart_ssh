@@ -1,38 +1,42 @@
-{"kind":"words","reason":"comment","input":"echo \"$(#'\nprobe_hidden\n)\""}
-{"kind":"words","reason":"comment","input":"echo \"$(#'\nrm -rf /\n)\""}
-{"kind":"words","reason":"comment","input":"echo $(#'\nrm -rf /)"}
-{"kind":"words","reason":"continuation-word","input":"ls \\\n -la"}
-{"kind":"words","reason":"substitution-form","input":"cat <(a; b)"}
-{"kind":"words","reason":"substitution-form","input":"cat <(a; b) ; ls"}
-{"kind":"words","reason":"substitution-form","input":"cat <(rm -rf /)"}
-{"kind":"words","reason":"substitution-form","input":"echo \"${ case x in a) ;; {) ;; esac; }\"; probe_hidden; echo \"; }\""}
-{"kind":"words","reason":"substitution-form","input":"echo \"${ case x in a) ;; {) ;; esac; }\"; rm -rf /; echo \"; }\""}
-{"kind":"words","reason":"substitution-form","input":"echo ${ echo a }; probe_hidden; }"}
-{"kind":"words","reason":"substitution-form","input":"tee >(a | b)"}
-{"kind":"words","reason":"substitution-form","input":"tee >(a | b) ; ls"}
-{"kind":"words","reason":"substitution-form","input":"tee >(rm -rf /)"}
 {"kind":"segments","reason":"ansi-c-quote","input":"echo $'\\''; probe_hidden"}
 {"kind":"segments","reason":"ansi-c-quote","input":"sudo -p $'a\\' b' reboot"}
 {"kind":"segments","reason":"ansi-c-quote","input":"sudo -p $'a\\'b c' bash -c 'reboot'"}
-{"kind":"segments","reason":"comment","input":"echo \"$(#\"\n(:)#\"\nrm -rf /\n#\"\"\n)\""}
-{"kind":"segments","reason":"comment","input":"echo \"$(#\"\n(probe_a)#\"\nprobe_hidden\n#\"\"\n)\""}
-{"kind":"segments","reason":"comment","input":"echo \"$(#'\nprobe_hidden\n)\""}
-{"kind":"segments","reason":"comment","input":"echo \"$(#'\nrm -rf /\n)\""}
-{"kind":"segments","reason":"comment","input":"echo \"$(case x in #c)\nx) echo \")\";; esac; rm -rf /)\""}
+{"kind":"segments","reason":"comment","input":"#,\n    ];\n    for cmd in adversarial_commands {\n        let decision = eng.evaluate(cmd, &ctx("}
+{"kind":"segments","reason":"comment","input":"#] {\n        let decision = eng.evaluate(cmd, &ctx("}
+{"kind":"segments","reason":"comment","input":");\n}\n\n/// Spec 0077, T-A9: Ein Regex über dem Größenlimit der `regex`-\n/// Voreinstellung verhält sich wie ein Syntaxfehler (kein eigenes Limit,\n/// §8 Punkt 3).\n#[tokio::test]\nasync fn test_spec_0077_ta9_regex_over_size_limit_behaves_like_a_syntax_error() {\n    log_capture::start_recording();\n    let eng = engine(vec![\n        glob_rule(\n            "}
+{"kind":"segments","reason":"comment","input":", wie ohne die Regel.\n#[tokio::test]\nasync fn test_spec_0077_ta5_invalid_allow_rule_alone_never_grants_auto_exec() {\n    log_capture::start_recording();\n    let eng = engine(vec![glob_rule(\n        "}
+{"kind":"segments","reason":"comment","input":"-Confirm bleibt\n/// unabhängig davon bestehen, s. `test_nested_command_substitution_\n/// forces_confirm` oben).\n#[tokio::test]\nasync fn test_t43_substitution_depth_at_cap_parses_normally() {\n    let eng = engine(vec![]);\n    let command = nested_substitution_command(super::parser::MAX_SUBSTITUTION_DEPTH);\n\n    let trace = eng.evaluate_explained(&command, &ctx("}
 {"kind":"segments","reason":"comment","input":"echo $( (true)#'\nrm -rf /\n#'\n)"}
 {"kind":"segments","reason":"comment","input":"echo $(#'\nrm -rf /)"}
+{"kind":"segments","reason":"comment","input":"echo \"$(#'\nprobe_hidden\n)\""}
+{"kind":"segments","reason":"comment","input":"echo \"$(#'\nrm -rf /\n)\""}
+{"kind":"segments","reason":"comment","input":"echo \"$(#\"\n(:)#\"\nrm -rf /\n#\"\"\n)\""}
+{"kind":"segments","reason":"comment","input":"echo \"$(#\"\n(probe_a)#\"\nprobe_hidden\n#\"\"\n)\""}
+{"kind":"segments","reason":"comment","input":"echo \"$(case x in #c)\nx) echo \")\";; esac; rm -rf /)\""}
 {"kind":"segments","reason":"comment","input":"sudo -p $'a\\'b c' reboot # it's"}
+{"kind":"segments","reason":"error","input":").collect();\n    let mut deduped = parts.clone();\n    deduped.sort();\n    deduped.dedup();\n    assert_eq!(\n        parts.len(),\n        deduped.len(),\n        "}
+{"kind":"segments","reason":"error","input":");\n    for line in &events {\n        assert!(\n            !line.contains("}
+{"kind":"segments","reason":"error","input":");\n    }\n\n    let decision = eng.evaluate(&inner, &ctx("}
+{"kind":"segments","reason":"error","input":");\n\n    let events = log_capture::recorded_error_events();\n    assert!(!events.is_empty(), "}
+{"kind":"segments","reason":"error","input":")\n            && l.contains(&format!("}
+{"kind":"segments","reason":"error","input":", &[])).await;\n        assert!(\n            !matches!(decision, Decision::AutoExec),\n            "}
+{"kind":"segments","reason":"error","input":", &[])).await;\n\n    match &trace.decision {\n        Decision::Confirm { reason, .. } => {\n            assert!(\n                !reason.contains("}
+{"kind":"segments","reason":"error","input":", &[])).await;\n\n    match &trace.decision {\n        Decision::Deny { reason, .. } => {\n            assert!(\n                reason.contains("}
+{"kind":"segments","reason":"error","input":", &[]))\n        .await;\n    assert!(\n        !matches!(decision, Decision::AutoExec),\n        "}
+{"kind":"segments","reason":"error","input":", &[]))\n        .await;\n    assert!(\n        !matches!(trace.decision, Decision::AutoExec),\n        "}
+{"kind":"segments","reason":"error","input":",\n        secret_command_0094()\n    );\n\n    let lines = evaluate_and_capture_info_lines(&command).await;\n\n    assert!(\n        !lines.iter().any(|l| l.contains(SECRET_0094)),\n        "}
+{"kind":"segments","reason":"error","input":",\n    ] {\n        let decision = eng.evaluate(cmd, &ctx("}
+{"kind":"segments","reason":"error","input":",\n    ];\n    for cmd in adversarial_commands {\n        let decision = eng.evaluate(cmd, &ctx("}
+{"kind":"segments","reason":"error","input":".to_string()),\n            command: "}
+{"kind":"segments","reason":"error","input":".to_string();\n    for _ in 0..(super::parser::MAX_SUBSTITUTION_DEPTH + 1) {\n        inner = format!("}
+{"kind":"segments","reason":"error","input":".to_string();\n    for _ in 0..depth {\n        cmd = format!("}
+{"kind":"segments","reason":"error","input":":()  {  :  |  :  &  }  ;  :"}
+{"kind":"segments","reason":"error","input":":(){ :|:& };:"}
 {"kind":"segments","reason":"error","input":"\n    );\n    // s. T2: Anker gegen ein trivial wahres Grün (spec-reviewer-Fund,\n    // Runde 1).\n    assert!(\n        lines.iter().any(|l| l.contains("}
 {"kind":"segments","reason":"error","input":"\n    );\n    assert!(\n        !lines.iter().any(|l| l.contains("}
 {"kind":"segments","reason":"error","input":"\n    );\n    assert_ne!(\n        trace.matched_rule,\n        Some(RuleId("}
-{"kind":"segments","reason":"error","input":").collect();\n    let mut deduped = parts.clone();\n    deduped.sort();\n    deduped.dedup();\n    assert_eq!(\n        parts.len(),\n        deduped.len(),\n        "}
-{"kind":"segments","reason":"error","input":");\n    for line in &events {\n        assert!(\n            !line.contains("}
-{"kind":"segments","reason":"error","input":",\n        secret_command_0094()\n    );\n\n    let lines = evaluate_and_capture_info_lines(&command).await;\n\n    assert!(\n        !lines.iter().any(|l| l.contains(SECRET_0094)),\n        "}
-{"kind":"segments","reason":"error","input":", &[]))\n        .await;\n    assert!(\n        !matches!(decision, Decision::AutoExec),\n        "}
-{"kind":"segments","reason":"error","input":", &[]))\n        .await;\n    assert!(\n        !matches!(trace.decision, Decision::AutoExec),\n        "}
-{"kind":"segments","reason":"error","input":", &[])).await;\n\n    match &trace.decision {\n        Decision::Confirm { reason, .. } => {\n            assert!(\n                !reason.contains("}
-{"kind":"segments","reason":"error","input":", &[])).await;\n\n    match &trace.decision {\n        Decision::Deny { reason, .. } => {\n            assert!(\n                reason.contains("}
-{"kind":"segments","reason":"error","input":", &[])).await;\n        assert!(\n            !matches!(decision, Decision::AutoExec),\n            "}
+{"kind":"segments","reason":"error","input":"echo \"${ case x in a) ;; {) ;; esac; }\"; probe_hidden; echo \"; }\""}
+{"kind":"segments","reason":"error","input":"echo \"${ case x in a) ;; {) ;; esac; }\"; rm -rf /; echo \"; }\""}
 {"kind":"segments","reason":"fd-operator","input":"exec 3>&1 >/dev/null; set -T; shopt -s extdebug; trap 'printf \"%s\\0\" \"$BASH_COMMAND\" >&3; case $BASH_COMMAND in echo*|printf*|true*|case*|x=*) true;; *) false;; esac' DEBUG"}
 {"kind":"segments","reason":"fd-operator","input":"ls &>>/dev/null"}
 {"kind":"segments","reason":"fd-operator","input":"ls 2>&-"}
@@ -48,3 +52,13 @@
 {"kind":"segments","reason":"heredoc","input":"bash <<-EOF\n\trm -rf /\nEOF"}
 {"kind":"segments","reason":"heredoc","input":"bash <<EOF\nrm -rf /\nEOF"}
 {"kind":"segments","reason":"heredoc","input":"sh <<-'EOF'\nrm -rf /\nEOF"}
+{"kind":"words","reason":"comment","input":"echo $(#'\nrm -rf /)"}
+{"kind":"words","reason":"comment","input":"echo \"$(#'\nprobe_hidden\n)\""}
+{"kind":"words","reason":"comment","input":"echo \"$(#'\nrm -rf /\n)\""}
+{"kind":"words","reason":"continuation-word","input":"ls \\\n -la"}
+{"kind":"words","reason":"substitution-form","input":"cat <(a; b) ; ls"}
+{"kind":"words","reason":"substitution-form","input":"cat <(a; b)"}
+{"kind":"words","reason":"substitution-form","input":"cat <(rm -rf /)"}
+{"kind":"words","reason":"substitution-form","input":"tee >(a | b) ; ls"}
+{"kind":"words","reason":"substitution-form","input":"tee >(a | b)"}
+{"kind":"words","reason":"substitution-form","input":"tee >(rm -rf /)"}

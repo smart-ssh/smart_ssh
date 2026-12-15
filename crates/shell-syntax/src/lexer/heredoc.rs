@@ -64,7 +64,6 @@ fn is_substitution(kind: &PartKind) -> bool {
             | PartKind::Arithmetic(_)
             | PartKind::ArithmeticBracket(_)
             | PartKind::ProcessSubstitution { .. }
-            | PartKind::FunctionSubstitution { .. }
             | PartKind::Parameter(_)
     )
 }
@@ -146,12 +145,13 @@ impl Lexer<'_> {
 
     /// Inside a nested list or a subshell the shells disagree about where a
     /// body (and with it the list) ends when a body line looks like the end:
-    /// it starts with the delimiter without being it, or it holds the closer
-    /// of the list. Such a line is refused there (DIALECT: bash ends `$(…)` at
-    /// `EOF)`, dash and others read it as body; ksh93 and mksh do the same in
-    /// a subshell). At the top level a subshell is assumed once a `(` was
-    /// read. A continued line that contains the delimiter is refused
-    /// everywhere.
+    /// it starts with the delimiter without being it, or it holds any closer
+    /// of a list (`)`, `}` or a backtick; the innermost list does not matter,
+    /// since each can end an enclosing one for some shell). Such a line is
+    /// refused there (DIALECT: bash ends `$(…)` at `EOF)`, dash and others
+    /// read it as body; ksh93 and mksh do the same in a subshell). At the top
+    /// level a subshell is assumed once a `(` was read, and only `)` counts.
+    /// A continued line that contains the delimiter is refused everywhere.
     fn refuse_unsafe_body_line(&self, line: &str, delimiter: &str, continued: bool) -> Res<()> {
         if continued && !delimiter.is_empty() && line.contains(delimiter) {
             return Err(LexError::AmbiguousConstruct);

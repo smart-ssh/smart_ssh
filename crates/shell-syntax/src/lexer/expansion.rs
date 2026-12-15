@@ -3,7 +3,6 @@
 use super::list::Closer;
 use super::word::{part, push_literal};
 use super::{Lexer, Res};
-use crate::dialect::Dialect;
 use crate::span::Span;
 use crate::token::{LexError, ParamOp, ParamOpKind, ParamPrefix, Parameter, PartKind, WordPart};
 
@@ -258,22 +257,16 @@ impl Lexer<'_> {
     // ---- ${…} ----------------------------------------------------------------------
 
     /// `${…}`: a parameter expansion or, when a blank or `|` follows the
-    /// brace, a function substitution.
+    /// brace, a function substitution (refused).
     fn braced_expansion(&mut self, ctx: Ctx) -> Res<WordPart> {
         let start = self.pos;
         self.bump_n(2);
-        // DIALECT: function substitutions are bash 5.3 only; other shells read
-        // `${ ` as a bad substitution.
-        if self.dialects.contains(Dialect::Bash)
-            && matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'|'))
-        {
-            let reply = self.bump_if(b'|');
-            let tokens = self.list(Closer::Brace)?;
-            return Ok(part(
-                PartKind::FunctionSubstitution { reply, tokens },
-                start,
-                self.pos,
-            ));
+        // Function substitutions (`${ cmd; }`, `${| cmd; }`) are refused as a
+        // class: bash 5.3, mksh and ksh93 run them, other shells read a bad
+        // substitution, and where the body ends differs (a `}` after a
+        // compound command or as a word, the first `}` for shells without them).
+        if matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'|')) {
+            return Err(LexError::AmbiguousConstruct);
         }
         let mut prefix = ParamPrefix::None;
         if let Some(marker @ (b'#' | b'!')) = self.peek() {

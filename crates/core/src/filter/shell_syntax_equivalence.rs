@@ -65,8 +65,7 @@ fn scan_parts(parts: &[WordPart], input: &str, f: &mut Features) {
             PartKind::DoubleQuoted(inner) | PartKind::LocaleQuoted(inner) => {
                 scan_parts(inner, input, f);
             }
-            PartKind::ProcessSubstitution { tokens, .. }
-            | PartKind::FunctionSubstitution { tokens, .. } => {
+            PartKind::ProcessSubstitution { tokens, .. } => {
                 f.substitution_form = true;
                 scan_tokens(tokens, input, f);
             }

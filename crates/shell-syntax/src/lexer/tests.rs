@@ -328,22 +328,6 @@ fn double_paren_that_is_not_arithmetic_is_a_substitution_with_a_subshell() {
 }
 
 #[test]
-fn function_substitution() {
-    let input = "echo ${ ls; }x ${| echo a; } ${ { :; }; }";
-    let w = words(input);
-    assert!(matches!(
-        &w[1].parts[0].kind,
-        PartKind::FunctionSubstitution { reply: false, .. }
-    ));
-    assert_eq!(w[1].parts.len(), 2);
-    assert!(matches!(
-        &w[2].parts[0].kind,
-        PartKind::FunctionSubstitution { reply: true, .. }
-    ));
-    assert_eq!(w[3].span.slice(input), Some("${ { :; }; }"));
-}
-
-#[test]
 fn tilde_glob_and_brace_parts() {
     let w = words("~ ~user/x ~\"a\" a*b? [a] {a,b}c");
     assert_eq!(w[0].parts[0].kind, PartKind::Tilde);
@@ -695,10 +679,6 @@ fn unterminated_forms() {
     assert_eq!(error_of("echo `a"), LexError::UnterminatedBackticks);
     assert_eq!(error_of("echo $(a"), LexError::UnterminatedSubstitution);
     assert_eq!(error_of("echo <(a"), LexError::UnterminatedSubstitution);
-    assert_eq!(
-        error_of("echo ${ a;"),
-        LexError::UnterminatedFunctionSubstitution
-    );
     assert_eq!(error_of("echo ${a:-b"), LexError::UnterminatedParameter);
     assert_eq!(error_of("echo $((1+"), LexError::UnterminatedSubstitution);
     assert_eq!(error_of("echo $[1+"), LexError::UnterminatedArithmetic);
@@ -905,7 +885,6 @@ fn here_document_body_lines_that_look_like_the_end_are_refused_inside_a_substitu
         "echo $(cat <<EOF\nx)\nEOF\n)",
         "echo $(cat <<\"\"\nx\n\n)",
         "echo `cat <<EOF\nx\nEOF)`",
-        "echo ${ cat <<EOF\nx}\nEOF\n}",
     ] {
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }
@@ -1172,19 +1151,89 @@ fn continuations_next_to_an_extglob_group_are_refused() {
 }
 
 #[test]
-fn a_continuation_before_the_closing_brace_of_a_function_substitution_is_refused() {
+fn function_substitutions_are_refused_as_a_class() {
     for input in [
+        "echo ${ a; }",
+        "echo ${| a; }",
+        "echo ${\ta; }",
+        "echo ${\na; }",
+        "echo \"${ a; }\"",
+        "echo ${ a; } b } c",
+        "echo ${ { :; }; }; }",
         "echo ${ a;\\\n}",
-        "echo ${ a; \\\n }",
-        "echo ${ a;\\\n\\\n}x",
-        "echo ${| a; \\\n}",
-        "echo ${ a\n\\\n}",
+        "echo ${ \\\na; }",
+        "echo $(${ a; })",
+        "echo `${ a; }`",
+        "echo <(${ a; })",
+        "echo (${ a; })",
+        "(echo ${ a; })",
+        "echo ${a:-${ b; }}",
+        "echo ${a:-\"${ b; }\"}",
+        "cat <<E\n${ a; }\nE\n",
+        "echo $(\\\n${ a; })",
     ] {
-        assert_eq!(error_of(input), LexError::LineContinuation, "{input:?}");
+        assert!(is_refused(input), "{input:?}");
     }
-    assert!(!is_refused("echo ${ a; }"));
-    // A continuation that does not end up before the `}` is not refused.
-    assert!(!is_refused("echo ${ a;\\\nb; }"));
+    assert_eq!(error_of("echo ${ a; }"), LexError::AmbiguousConstruct);
+    // Quoted here-document bodies and single quotes are text.
+    assert!(!is_refused("cat <<'E'\n${ a; }\nE\n"));
+    assert!(!is_refused("echo '${ a; }' ${a}"));
+}
+
+#[test]
+fn continuations_at_command_start_in_a_nested_list_keep_the_word_start_refusals() {
+    for input in [
+        "echo $(\\\n((1)))",
+        "echo $( \\\n[[ a ]])",
+        "echo $(\\\nfunction f { :; })",
+        "echo $(\\\ncoproc p { :; })",
+        "echo `\\\n((1))`",
+        "echo <(\\\n[[ a ]])",
+        "echo $(a; \\\n((1)))",
+        "echo $(a\n\\\n[[ a ]])",
+    ] {
+        assert!(is_refused(input), "{input:?}");
+    }
+}
+
+#[test]
+fn a_paren_glued_to_word_text_is_refused_except_after_a_name_or_assignment() {
+    for input in [
+        "echo a-b(c)",
+        "echo a.b(c)",
+        "echo a:b(c)",
+        "echo a@(b)",
+        "echo a+(b)",
+        "echo a,b(c)",
+        "echo 1a(b)",
+        "echo a=b(c)",
+        "echo a[1](b)",
+        "echo a[1]=(b)",
+        "echo 'a'(b)",
+        "echo \"a\"(b)",
+        "echo a\\\n(b)",
+        "echo $a(b)",
+        "echo ${a}(b)",
+        "echo ~(b)",
+        "echo @(b)",
+        "echo =(b)",
+        "echo a%(b)",
+        "echo a#(b)",
+        "echo a^(b)",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    for input in [
+        "f() { :; }",
+        "x=(a b)",
+        "x+=(a)",
+        "_a1() { :; }",
+        "echo $a (b)",
+        "(a)",
+        "echo a (b)",
+    ] {
+        assert!(!is_refused(input), "{input:?}");
+    }
 }
 
 #[test]
@@ -1219,8 +1268,6 @@ fn a_closer_of_any_kind_on_a_here_document_body_line_in_a_nested_list_is_refused
     for input in [
         "echo $(cat <<E\nx}\nE\n)",
         "echo $(cat <<E\nx`y\nE\n)",
-        "echo ${ cat <<E\nx)\nE\n}",
-        "echo ${ cat <<E\nx`y\nE\n}",
         "echo `cat <<E\nx)\nE\n`",
         "echo `cat <<E\nx}\nE\n`",
         "( cat <<E\nx)\nE\n)",
