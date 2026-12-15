@@ -259,7 +259,7 @@ pub enum LexError {
     UnterminatedSubstitution,
     /// `${` without its `}`.
     UnterminatedParameter,
-    /// `$((`, `$[`, `((`.
+    /// An unterminated `$((` or `$[` (a `((` command is refused, not read).
     UnterminatedArithmetic,
     UnterminatedHereDoc,
     /// The input ends with a lone backslash.

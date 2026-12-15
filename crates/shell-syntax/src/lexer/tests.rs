@@ -943,6 +943,26 @@ fn nested_failed_arithmetic_attempts_are_refused_without_rereading() {
 }
 
 #[test]
+fn many_here_documents_on_one_line_are_read_in_linear_time() {
+    let n = 2000;
+    let input = "cat ".to_string() + &"<<E ".repeat(n) + "\n" + &"x\nE\n".repeat(n);
+    super::QUEUE_COPIES.with(|copies| copies.set(0));
+    let mut lexer = Lexer::new(&input, DialectSet::BASH);
+    let tokens = lexer.top_level();
+    assert_eq!(
+        tokens
+            .iter()
+            .filter(|t| matches!(t.kind, TokenKind::HereDocBody(_)))
+            .count(),
+        n
+    );
+    assert!(lexer.work() <= 4 * input.len(), "work {}", lexer.work());
+    // One queue element copied per body; the snapshots taken per token copy
+    // nothing, however long the queue is.
+    assert_eq!(super::QUEUE_COPIES.with(std::cell::Cell::get), n);
+}
+
+#[test]
 fn hidden_characters_the_current_filter_flags_are_flagged() {
     for c in [
         '\u{034f}',
@@ -1260,6 +1280,34 @@ fn a_closer_of_any_kind_on_a_here_document_body_line_in_a_nested_list_is_refused
     }
     assert!(!is_refused("echo `cat <<E\nab\nE\n`"));
     assert!(!is_refused("cat <<'E'\nx})`\nE\n"));
+}
+
+#[test]
+fn reserved_words_after_a_closed_subshell_keep_being_read_in_a_nested_list() {
+    // The end of the substitution is found only if `esac` / `then` / `fi`
+    // are still read as reserved words after `(a)`.
+    for input in [
+        "echo $(case x in x) (a) esac); echo y",
+        "echo $(if (a) then b; fi); echo y",
+        "echo $(if (a) then (b); fi); echo y",
+        "echo $(while (a) do (b); done); echo y",
+        "echo $(if (a) then b; else (c); fi)",
+        "echo $(case x in x) (a)\nesac)",
+    ] {
+        let tokens = lex(input);
+        assert!(tokens.flags.is_empty(), "{input:?}");
+        assert!(!is_refused(input), "{input:?}");
+    }
+    // `[[`, `function` and `coproc` after a subshell are still refused, as
+    // is a `(`.
+    for input in [
+        "echo $((a) [[ x ]])",
+        "echo $((a) function f)",
+        "echo $((a) coproc c)",
+        "echo $((a) (b))",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
 }
 
 #[test]

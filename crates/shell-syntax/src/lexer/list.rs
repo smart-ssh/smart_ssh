@@ -50,6 +50,9 @@ pub(super) const RESERVED_WORDS: &[&str] = &[
 
 struct State {
     command_start: bool,
+    /// A subshell was just closed: reserved words still follow (`(a) then`),
+    /// but a `(` does not (`(a) (b)`).
+    after_subshell: bool,
     /// A redirection came before the command word: whether a reserved word
     /// after it is one depends on the shell (DIALECT: bash 5 reads it, bash
     /// 3.2, dash, mksh, posh and ash do not).
@@ -68,6 +71,7 @@ impl State {
     fn new() -> Self {
         Self {
             command_start: true,
+            after_subshell: false,
             leading_redirect: false,
             redirect_target: false,
             after_time: false,
@@ -84,6 +88,7 @@ impl State {
     fn position(&self) -> Position {
         Position {
             command_start: self.command_start
+                && !self.after_subshell
                 && !self.leading_redirect
                 && !matches!(self.mode(), Mode::CasePattern),
         }
@@ -108,6 +113,7 @@ impl State {
     }
 
     fn observe(&mut self, token: &Token, input: &str) {
+        self.after_subshell = false;
         let top = self.cases.last().map(|case| case.state);
         let in_patterns = matches!(
             top,
@@ -194,7 +200,7 @@ impl State {
         if let Some(case) = self.cases.last_mut() {
             match (case.state, op) {
                 (CaseState::Head { .. }, _) => return,
-                (CaseState::Pattern { .. }, Operator::LParen | Operator::Pipe) => {
+                (CaseState::Pattern { .. }, Operator::Pipe) => {
                     case.state = CaseState::Pattern { start: false };
                     return;
                 }
@@ -203,6 +209,8 @@ impl State {
                     self.command_start = true;
                     return;
                 }
+                // Defensive: the cursor refuses a `(` in a pattern list, so
+                // nothing else but `|` and `)` arrives here.
                 (CaseState::Pattern { .. }, _) => return,
                 (
                     CaseState::Body,
@@ -220,9 +228,11 @@ impl State {
                 self.command_start = true;
             }
             Operator::RParen => {
-                // After a subshell no command starts: `(a) (b)` is no list.
+                // Only a reserved word can follow a subshell, no `(`:
+                // `(a) (b)` is refused by `position`.
                 self.parens = self.parens.saturating_sub(1);
-                self.command_start = false;
+                self.command_start = true;
+                self.after_subshell = true;
             }
             Operator::LBrace if self.command_start => {
                 self.braces += 1;

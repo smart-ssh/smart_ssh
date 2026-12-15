@@ -161,9 +161,9 @@ impl Pending {
 }
 
 /// What the cursor must know about the grammar position of the next token to
-/// refuse a `(` the shells read in more than one way. The driver of the list
-/// (or the parser) sets it before every token; the default refuses it
-/// everywhere it is not certain.
+/// refuse a `(` the shells read in more than one way. Only the two list
+/// drivers (top level and nested list) set it, before every token; the default
+/// refuses a `(` everywhere it is not certain.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Position {
     /// A command starts here (no leading redirection, no word before it, not
@@ -206,14 +206,14 @@ pub struct Lexer<'a> {
     work: usize,
     /// What ends the nested list being read, if any.
     closer: Option<list::Closer>,
-    /// A `(` operator has been read: a subshell (or a `case` pattern list or
-    /// function body, which are not told apart) may be open at the top level.
+    /// A `(` operator has been read: a subshell may be open at the top level
+    /// (a `(` in a pattern list or a function definition is refused).
     paren_seen: bool,
     /// The grammar position of the next token, see [`Position`].
     position: Position,
-    /// Where the last redirection operator ended: a `#` right there is a word
-    /// character for the shells (`>#x` names a file) and a comment start for
-    /// the tokenizer, so it is refused.
+    /// Where the last redirection operator ended: a `#` right there is refused,
+    /// because the shells disagree on `>#x` (a syntax error in most, a seek
+    /// operator in ksh93) and none reads a comment there.
     redirect_end: Option<usize>,
 }
 
@@ -458,9 +458,9 @@ impl<'a> Lexer<'a> {
                     TokenKind::Newline
                 }
                 b'#' if self.redirect_end == Some(self.pos) => {
-                    // `>#x`, `<#x`, `2>&#x`: the shells read a word that
-                    // starts with `#` after a redirection operator; read as
-                    // a comment it would hide the rest of the line.
+                    // `>#x`, `<#x`, `2>&#x`: the shells disagree (syntax
+                    // error in most, seek operator in ksh93); read as a
+                    // comment it would hide the rest of the line.
                     return Err(LexError::AmbiguousConstruct);
                 }
                 b'#' => {
