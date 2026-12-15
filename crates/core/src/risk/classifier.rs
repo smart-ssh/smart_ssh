@@ -221,6 +221,18 @@ fn rate_segments(
     // auch die aufgelöste Form prüfen — dasselbe Dual-Text-Muster wie
     // ADR 0002, hier für die Risiko-Einschätzung statt für Regeln.
     segments.extend(resolved);
+    // Issue #1725 (ADR 0167): quote- and escape-free forms (with their
+    // wrapper-resolved forms), rated for the server axis only (a match can
+    // only raise the rating). They catch `fi"nd" . -delete`,
+    // `zfs des\troy` and `drop\ table t`, which the quote-sensitive
+    // patterns miss. A set, because the raw, lower-case, resolved and
+    // whole-command forms mostly strip to the same text.
+    let unquoted: std::collections::BTreeSet<String> = segments
+        .iter()
+        .filter(|segment| segment.contains(['\'', '"', '\\']))
+        .map(|segment| strip_quotes(&segment.to_lowercase()))
+        .flat_map(|stripped| [resolve_effective_command(&stripped), stripped])
+        .collect();
     // Trailing-space form (issue #374): `segment_command` trims every
     // segment, so `rm  ` inside a chain reaches the patterns as `rm`,
     // while the same text classified alone matches the `rm *` glob. Also
@@ -233,15 +245,6 @@ fn rate_segments(
         .collect();
     segments.extend(padded);
 
-    // Issue #1725 (ADR 0167): quote- and escape-free forms, rated for the
-    // server axis only (escalation: a match can only raise the rating).
-    // They catch `fi"nd" . -delete`, `zfs des\troy` and `drop\ table t`,
-    // which the quote-sensitive patterns above miss.
-    let unquoted: Vec<String> = segments
-        .iter()
-        .map(|segment| strip_quotes(&segment.to_lowercase()))
-        .filter(|stripped| !segments.contains(stripped))
-        .collect();
     for stripped in &unquoted {
         if let Some((level, reason)) = best_match(server_risk_patterns(), stripped) {
             if level > acc.server_risk {
@@ -301,12 +304,11 @@ fn dd_writes_relative_device(command: &str, segments: &[String]) -> bool {
         regex::Regex::new(r#"^(?:\S*/)?dd[\s<>](?:.*\s)?["']?of=["']?[^/~\s"'$]"#)
             .expect("builtin dd pattern is valid")
     });
-    let in_dev = cd_prefixes(command)
-        .is_some_and(|prefixes| prefixes.iter().any(|p| p.split('/').any(|c| c == "dev")));
-    in_dev
-        && segments
-            .iter()
-            .any(|segment| dd.is_match(&segment.to_lowercase()))
+    segments
+        .iter()
+        .any(|segment| dd.is_match(&segment.to_lowercase()))
+        && cd_prefixes(command)
+            .is_some_and(|prefixes| prefixes.iter().any(|p| p.split('/').any(|c| c == "dev")))
 }
 
 /// Ergebnis der Secret-Pfad- bzw. `sftp-server`-Prüfung (Issue #109).
