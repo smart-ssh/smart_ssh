@@ -44,7 +44,6 @@ use ssh_manager_core::filter::{
     DEFAULT_MAX_COMMAND_LENGTH,
 };
 #[cfg(test)]
-#[expect(unused_imports, reason = "reached by sibling tests via `use super::*`")]
 use ssh_manager_core::profiles::{AiAction, PostIngestPolicy, ProfileStore};
 #[cfg(test)]
 use ssh_manager_core::risk::{RiskAssessment, RiskLevel, RuleBasedRiskClassifier};
@@ -127,6 +126,9 @@ mod tests_activity;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_activity_connection;
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_backup_reread;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.

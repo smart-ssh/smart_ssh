@@ -444,10 +444,12 @@ async fn test_reused_provider_confirmation_id_is_not_reported() {
     };
     assert!(fx
         .session
-        .register_provider_confirmation(&request, fx.session_id));
-    assert!(!fx
+        .register_provider_confirmation(&request, fx.session_id)
+        .is_some());
+    assert!(fx
         .session
-        .register_provider_confirmation(&request, fx.session_id));
+        .register_provider_confirmation(&request, fx.session_id)
+        .is_none());
     fx.assert_waiting();
     assert_eq!(
         fx.recorder.pending()[0].kind,

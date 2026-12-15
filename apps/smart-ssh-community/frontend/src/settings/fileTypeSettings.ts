@@ -1,12 +1,13 @@
 import { setUiPreference, settingsStore } from "../i18n";
 
-/** Spec 0054, Teil 5: pro Dateiendung ein lokales Standardprogramm — rein
- * lokal, kein Server-Bezug, keine Sicherheitsfrage (Spec-Wortlaut). Reiht
- * sich in denselben `tauri-plugin-store`-Ablageort wie Sprache (`i18n.ts`),
- * Risiko-Zweitmeinung (`riskSettings.ts`) und Layout-Präferenzen
- * (`layoutSettings.ts`) ein — dieselbe Klasse Einstellung (reine
- * UI-/Lokal-Präferenz ohne Rust-seitigen Leser), kein neuer Ablageort
- * nötig.
+/** Spec 0054, Teil 5: pro Dateiendung ein lokales Standardprogramm — kein
+ * Server-Bezug. Reiht sich in denselben `tauri-plugin-store`-Ablageort wie
+ * Sprache (`i18n.ts`), Risiko-Zweitmeinung (`riskSettings.ts`) und
+ * Layout-Präferenzen (`layoutSettings.ts`) ein. Anders als diese liest das
+ * Backend die Einstellung selbst: `open_edit_copy` nimmt das Programm aus
+ * dem Store und lehnt Shells, Interpreter, Terminals, Starter, nicht
+ * auffindbare Programme und solche in den App-Ordnern ab; ein Dateityp, den
+ * das System ausführen würde, öffnet nur mit einem hier gesetzten Programm.
  *
  * Schlüssel im Store sind bereits normalisierte Endungen (klein
  * geschrieben, mit führendem Punkt, z. B. `".conf"`) auf einen lokalen

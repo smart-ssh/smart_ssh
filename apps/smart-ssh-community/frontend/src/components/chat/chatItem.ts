@@ -165,7 +165,9 @@ export type ChatItem =
   | {
       type: "providerConfirmation";
       id: string;
-      requestId: string;
+      /** Registry key of this registration, never reused in a session (the
+       * provider's own request id is not shown or kept). */
+      key: string;
       title: string;
       detail: string | null;
       options: ProviderConfirmationOptionDto[];

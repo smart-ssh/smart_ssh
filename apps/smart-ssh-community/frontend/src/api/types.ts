@@ -107,6 +107,7 @@ export type {
   ProviderActivityDto,
   ProviderActivityKindDto,
   ProviderActivityStatusDto,
+  OpenProviderConfirmationDto,
   ProviderConfirmationOptionDto,
   ProviderConfirmationOptionKindDto,
   WebActivityDto,

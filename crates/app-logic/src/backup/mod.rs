@@ -10,6 +10,8 @@ mod snapshot;
 #[cfg(test)]
 pub(super) mod tests;
 #[cfg(test)]
+mod tests_delete_server;
+#[cfg(test)]
 mod tests_security_settings;
 mod validate;
 

@@ -215,7 +215,7 @@ pub(super) async fn establish_transport<R: tauri::Runtime>(
                             attempt_log: &attempt_log,
                             progress: &report,
                             interactive,
-                            timeout: app_logic::orchestration::PENDING_ACTION_CONFIRM_TIMEOUT,
+                            timeout: app_logic::orchestration::SSH_HOST_KEY_CONFIRM_TIMEOUT,
                             pending_requests: Some(&state.pending_request_notifier()),
                         },
                         host,

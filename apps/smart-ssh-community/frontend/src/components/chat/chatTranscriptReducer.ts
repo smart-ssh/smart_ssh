@@ -1,7 +1,13 @@
-import type { ActionResultPayload, ActionUserDecision, InjectionCheckState, QuestionOption, WebActivityDto, ProviderActivityDto, ProviderConfirmationOptionDto } from "../../api/types";
+import type { ActionResultPayload, ActionUserDecision, InjectionCheckState, QuestionOption, WebActivityDto, ProviderActivityDto } from "../../api/types";
 import { appendLiveOutput, type LiveOutput } from "../../lib/liveOutput";
-import { mergeResyncedItems } from "../../lib/chatResync";
+import { mergeResyncedItems, openProviderConfirmationItem, type OpenProviderConfirmation } from "../../lib/chatResync";
 import type { ChatItem } from "./chatItem";
+
+/** One re-sync request in flight (issue #1823). */
+interface ResyncRequest {
+  baseline: ReadonlySet<string>;
+  order: number;
+}
 
 /** Everything the chat event subscription writes. Pure data, no timers. */
 export interface ChatTranscriptState {
@@ -22,9 +28,19 @@ export interface ChatTranscriptState {
   injectionChecks: Record<string, InjectionCheckState>;
   /** Issue #327: actions whose command is probably waiting for input. */
   waitingActions: Record<string, true>;
-  /** Issue #1823: ids of the items shown when each in-flight re-sync request
-   * was sent, by request token; a re-sync only judges these items. */
-  resyncBaselines: Record<string, ReadonlySet<string>>;
+  /** Re-sync requests in flight, by request token (issue #1823): `baseline`
+   * holds the ids of the items shown when the request was sent (a re-sync only
+   * judges these items), `order` its request number. An older response
+   * arriving after a newer one was applied describes an older backend state
+   * and is dropped. */
+  resyncRequests: Record<string, ResyncRequest>;
+  /** Number of re-sync requests sent so far, i.e. the newest request's `order` (0: none yet). */
+  resyncRequestCount: number;
+  /** `order` of the newest request whose response was applied (0: none yet). */
+  resyncAppliedOrder: number;
+  /** Keys of provider confirmations the backend reported settled, also those
+   * without a card (yet): such a key never becomes an open card again. */
+  settledProviderKeys: ReadonlySet<string>;
 }
 
 /** Empty transcript; `now` seeds the wait and retry clocks. */
@@ -40,7 +56,10 @@ export function initialChatTranscriptState(now: number = Date.now()): ChatTransc
     liveOutputs: {},
     injectionChecks: {},
     waitingActions: {},
-    resyncBaselines: {},
+    resyncRequests: {},
+    resyncRequestCount: 0,
+    resyncAppliedOrder: 0,
+    settledProviderKeys: new Set(),
   };
 }
 
@@ -48,15 +67,12 @@ type ProviderConfirmationItem = Extract<ChatItem, { type: "providerConfirmation"
 
 function mapProviderConfirmation(
   state: ChatTranscriptState,
-  requestId: string,
+  key: string,
   update: (item: ProviderConfirmationItem) => ProviderConfirmationItem,
 ): ChatTranscriptState {
-  // A provider may reuse an id once its request is settled: only the newest
-  // card with the id is live, earlier ones keep their outcome.
-  let at = -1;
-  state.items.forEach((it, i) => {
-    if (it.type === "providerConfirmation" && it.requestId === requestId) at = i;
-  });
+  // Keys are never reused, so an event concerns exactly the card with its key;
+  // an unknown key (stale event) is ignored.
+  const at = state.items.findIndex((it) => it.type === "providerConfirmation" && it.key === key);
   if (at < 0) return state;
   const card = state.items[at] as ProviderConfirmationItem;
   return { ...state, items: state.items.map((it, i) => (i === at ? update(card) : it)) };
@@ -104,14 +120,10 @@ export type ChatTranscriptAction =
   | { type: "providerActivity"; activity: ProviderActivityDto }
   | {
       type: "providerConfirmationAsked";
-      id: string;
-      requestId: string;
-      title: string;
-      detail: string | null;
-      options: ProviderConfirmationOptionDto[];
+      confirmation: OpenProviderConfirmation;
     }
   /** `chosenOptionId: null` = cancelled by the backend. */
-  | { type: "providerConfirmationSettled"; requestId: string; chosenOptionId: string | null }
+  | { type: "providerConfirmationSettled"; key: string; chosenOptionId: string | null }
   | { type: "questionAsked"; id: string; questionId: string; question: string; options: QuestionOption[]; multiSelect: boolean }
   | { type: "documentGenerated"; id: string; title: string; contentMarkdown: string }
   // --- timers (owned by the hook) ---
@@ -122,13 +134,13 @@ export type ChatTranscriptAction =
   /** A re-sync request is about to be sent: remembers which items exist now. */
   | { type: "resyncRequested"; token: string }
   /** `token` is the one of the matching `resyncRequested`.
-   * `openProviderRequests`: request ids of the provider confirmations the backend still holds open. */
-  | { type: "resynced"; token: string; rebuilt: ChatItem[]; pendingActionId: string | null; openProviderRequests: string[] }
+   * `openProviderConfirmations`: the provider confirmations the backend still holds open. */
+  | { type: "resynced"; token: string; rebuilt: ChatItem[]; pendingActionId: string | null; openProviderConfirmations: OpenProviderConfirmation[] }
   /** The re-sync request failed; drops its baseline. */
   | { type: "resyncFailed"; token: string }
   /** The user clicked an option; rolled back by `providerConfirmationAnswerFailed`. */
-  | { type: "providerConfirmationAnswered"; requestId: string; optionId: string }
-  | { type: "providerConfirmationAnswerFailed"; requestId: string }
+  | { type: "providerConfirmationAnswered"; key: string; optionId: string }
+  | { type: "providerConfirmationAnswerFailed"; key: string }
   | { type: "itemAppended"; item: ChatItem }
   | { type: "itemRemoved"; id: string }
   | { type: "truncatedCleared"; id: string }
@@ -331,37 +343,31 @@ export function chatTranscriptReducer(
       return { ...state, items: state.items.map((it, i) => (i === at ? item : it)) };
     }
     case "providerConfirmationAsked":
-      // The backend ignores a request that reuses the id of an open one; a
-      // settled card does not block the id.
+      // The event of a registration the re-sync already showed is a duplicate,
+      // and one that is already settled must not come back as an open card.
       if (
-        state.items.some(
-          (it) => it.type === "providerConfirmation" && it.requestId === action.requestId && it.status === "open",
-        )
+        state.settledProviderKeys.has(action.confirmation.key) ||
+        state.items.some((it) => it.type === "providerConfirmation" && it.key === action.confirmation.key)
       ) {
         return state;
       }
-      return append(state, {
-        type: "providerConfirmation",
-        id: action.id,
-        requestId: action.requestId,
-        title: action.title,
-        detail: action.detail,
-        options: action.options,
-        status: "open",
-        chosenOptionId: null,
-      });
+      return append(state, openProviderConfirmationItem(action.confirmation));
     case "providerConfirmationSettled":
-      return mapProviderConfirmation(state, action.requestId, (item) => ({
-        ...item,
-        status: action.chosenOptionId === null ? "cancelled" : "answered",
-        chosenOptionId: action.chosenOptionId,
-      }));
+      return mapProviderConfirmation(
+        { ...state, settledProviderKeys: new Set(state.settledProviderKeys).add(action.key) },
+        action.key,
+        (item) => ({
+          ...item,
+          status: action.chosenOptionId === null ? "cancelled" : "answered",
+          chosenOptionId: action.chosenOptionId,
+        }),
+      );
     case "providerConfirmationAnswered":
-      return mapProviderConfirmation(state, action.requestId, (item) =>
+      return mapProviderConfirmation(state, action.key, (item) =>
         item.status === "open" ? { ...item, status: "answered", chosenOptionId: action.optionId } : item,
       );
     case "providerConfirmationAnswerFailed":
-      return mapProviderConfirmation(state, action.requestId, (item) =>
+      return mapProviderConfirmation(state, action.key, (item) =>
         item.status === "answered" ? { ...item, status: "open", chosenOptionId: null } : item,
       );
     case "questionAsked":
@@ -390,28 +396,55 @@ export function chatTranscriptReducer(
     case "resyncRequested":
       return {
         ...state,
-        resyncBaselines: {
-          ...state.resyncBaselines,
-          [action.token]: new Set(state.items.map((it) => it.id)),
+        resyncRequestCount: state.resyncRequestCount + 1,
+        resyncRequests: {
+          ...state.resyncRequests,
+          [action.token]: {
+            baseline: new Set(state.items.map((it) => it.id)),
+            order: state.resyncRequestCount + 1,
+          },
         },
       };
     case "resyncFailed": {
-      const { [action.token]: _dropped, ...rest } = state.resyncBaselines;
-      return { ...state, resyncBaselines: rest };
+      const { [action.token]: _dropped, ...rest } = state.resyncRequests;
+      return { ...state, resyncRequests: rest };
     }
     case "resynced": {
-      const { [action.token]: baseline, ...rest } = state.resyncBaselines;
+      const { [action.token]: request, ...rest } = state.resyncRequests;
+      // A response older than one already applied is stale (responses can
+      // overtake each other): applying it would bring back settled cards.
+      if (request !== undefined && request.order < state.resyncAppliedOrder) {
+        return { ...state, resyncRequests: rest };
+      }
+      const items = mergeResyncedItems(
+        state.items,
+        action.rebuilt,
+        action.pendingActionId,
+        action.openProviderConfirmations,
+        // Unknown token (never requested): nothing is judged, all cards are carried.
+        request?.baseline ?? new Set<string>(),
+        state.settledProviderKeys,
+      );
+      // A card this response added is newer than the requests still in flight:
+      // their responses must carry it, not judge it, so it joins their baselines.
+      const before = new Set(state.items.map((it) => it.id));
+      const added = items.filter((it) => it.type === "providerConfirmation" && !before.has(it.id));
+      const requests =
+        request === undefined || added.length === 0
+          ? rest
+          : Object.fromEntries(
+              Object.entries(rest).map(([token, r]) => [
+                token,
+                r.order > request.order
+                  ? { ...r, baseline: new Set([...r.baseline, ...added.map((it) => it.id)]) }
+                  : r,
+              ]),
+            );
       return {
         ...state,
-        resyncBaselines: rest,
-        items: mergeResyncedItems(
-          state.items,
-          action.rebuilt,
-          action.pendingActionId,
-          action.openProviderRequests,
-          // Unknown token (never requested): nothing is judged, all cards are carried.
-          baseline ?? new Set<string>(),
-        ),
+        resyncRequests: requests,
+        resyncAppliedOrder: request?.order ?? state.resyncAppliedOrder,
+        items,
       };
     }
     case "itemAppended":

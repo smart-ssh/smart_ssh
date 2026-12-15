@@ -2165,7 +2165,7 @@ async fn test_t11_spec_0096_note_proposal_via_mcp_is_redacted_in_event_and_revis
 /// Der `tokio::time::timeout` ist kein Beiwerk: entsteht (entgegen der
 /// Anforderung) doch eine Aktionskarte, wartet `run_chat_turn` auf eine
 /// Bestaetigung, die dieser Test bewusst nie gibt — ohne den Rahmen haengt
-/// der Gegenbeweis eine Stunde (`PENDING_ACTION_CONFIRM_TIMEOUT`), statt
+/// der Gegenbeweis drei Tage (`PENDING_ACTION_CONFIRM_TIMEOUT`), statt
 /// sauber zu scheitern.
 #[tokio::test]
 async fn test_t10_spec_0096_fully_redacted_note_proposal_produces_no_proposal() {

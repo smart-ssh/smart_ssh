@@ -1,4 +1,4 @@
-//! Dateizugriff für den `ssh_config`-Import (Spec 0075, §4.1 und §4.1).
+//! Dateizugriff für den `ssh_config`-Import (Spec 0075, §4.1).
 //!
 //! **Dies ist der einzige Teil, der das Dateisystem anfasst** — und damit
 //! genau der Teil, der die Grenzen aus §3.3, die `Include`-Tiefe und die
@@ -19,11 +19,15 @@ use ssh_manager_core::profiles::ssh_config::{
     parse_source, FileParse, ImportSource, SkipReason, SkippedKind, SkippedReport,
 };
 
-/// §3.3 — die Grenzen gelten **über alle gelesenen Dateien zusammen**, nicht
-/// je Datei. Eine Grenze je Datei würde durch eine Kette von
-/// `Include`-Dateien umgangen (§3.3).
+// §3.3 — die Grenzen gelten **über alle gelesenen Dateien zusammen**, nicht
+// je Datei. Eine Grenze je Datei würde durch eine Kette von
+// `Include`-Dateien umgangen.
+
+/// Höchstzahl gelesener Bytes über alle Dateien.
 pub const MAX_TOTAL_BYTES: u64 = 8 * 1024 * 1024;
+/// Höchstzahl gelesener Zeilen über alle Dateien.
 pub const MAX_TOTAL_LINES: u64 = 100_000;
+/// Höchstzahl von `Host`-Blöcken über alle Dateien.
 pub const MAX_HOST_BLOCKS: usize = 2_000;
 /// §3.1.4: Die gewählte Datei ist Tiefe 0. Ein `Include` **in** einer Datei
 /// der Tiefe 3 wird nicht mehr gefolgt.
@@ -38,6 +42,7 @@ pub struct FileReport {
     pub status: FileStatus,
 }
 
+/// Ergebnis des Lesens einer einzelnen Datei in [`FileReport`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileStatus {
     Read,
@@ -204,12 +209,11 @@ impl Walker {
         }
         self.bytes += bytes.len() as u64;
 
-        // §4.2 und §4.2 (Punkt 6): „Die Grenzen aus §3.3 greifen weiter
-        // **vor** dem Parser." Für die Zeilengrenze galt das vorher nicht —
-        // eine 8-MiB-Datei mit Millionen kurzer unbekannter Zeilen wurde
-        // erst vollständig geparst und baute dabei Millionen Meldungen auf,
-        // bevor die Grenze feuerte (Review-Runde 1). Hier gezählt, ohne zu
-        // parsen.
+        // §4.2 (Punkt 6): „Die Grenzen aus §3.3 greifen weiter **vor** dem
+        // Parser." Auch die Zeilengrenze: Eine 8-MiB-Datei mit Millionen
+        // kurzer unbekannter Zeilen würde sonst vollständig geparst und
+        // Millionen Meldungen aufbauen, bevor die Grenze feuert. Deshalb
+        // wird hier gezählt, ohne zu parsen.
         let newlines = bytes.iter().filter(|b| **b == b'\n').count() as u64;
         if self.lines + newlines + 1 > MAX_TOTAL_LINES {
             return Err(ImportAbort::TotalLines);
@@ -322,6 +326,7 @@ fn read_capped(path: &Path, remaining: u64) -> std::io::Result<Vec<u8>> {
     Ok(buf)
 }
 
+/// Ob `s` ein Glob-Zeichen (`*`, `?`, `[`) enthält.
 fn has_wildcard(s: &str) -> bool {
     s.contains('*') || s.contains('?') || s.contains('[')
 }

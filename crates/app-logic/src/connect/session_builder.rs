@@ -549,7 +549,7 @@ pub async fn build_session(
     })
     .with_start_directory(start_directory)
     .with_is_root(is_root)
-    .with_capabilities(capabilities, loss_watch.clone())
+    .with_capabilities(capabilities)
     .with_usage_reporting(Some(ai_usage_reporting))
     .with_activity_reporting(activity_reporting)
     .with_pending_request_reporting(Some(pending_request_reporting));

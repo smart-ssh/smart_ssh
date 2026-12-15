@@ -103,6 +103,7 @@ async fn test_t10_second_opinion_raising_to_red_turns_autoexec_into_confirmation
     .await;
     let (mut session, probe) = with_activity_probe(session);
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     attach_second_opinion(
         &mut session,
         VerdictProvider("red: gibt Zugangsdaten des Dienstes aus"),
@@ -222,6 +223,7 @@ async fn test_second_opinion_wording_never_reaches_the_activity_events() {
     .await;
     let (mut session, probe) = with_activity_probe(session);
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     attach_second_opinion(
         &mut session,
         VerdictProvider("red: das Kommando enthält das Passwort S3cretPassw0rd"),
@@ -281,6 +283,7 @@ async fn test_t11_rejecting_the_escalated_action_blocks_it_and_marks_the_rejecti
     .await;
     let (mut session, probe) = with_activity_probe(session);
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     attach_second_opinion(&mut session, VerdictProvider("red: heikel"));
 
     let emitter = TestEmitter::default();

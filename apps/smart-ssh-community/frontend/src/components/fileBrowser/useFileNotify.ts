@@ -17,6 +17,12 @@ export type NotifyOk = (key: TranslationKey, options: Record<string, unknown>, a
 /** Shows an error toast for a failed action on `name`; ends elevated mode visibly if its channel is gone. */
 export type NotifyFailed = (key: TranslationKey, name: string, err: unknown) => void;
 
+const TRANSLATED_CODES = new Set<string | null | undefined>([
+  "SSH_SFTP_TREE_CHANGED",
+  "EDIT_COPY_PROGRAM_REFUSED",
+  "EDIT_COPY_PROGRAM_TYPE",
+]);
+
 /**
  * Spec 0067, Teil B: every file action reports its result as a toast. Only
  * names/paths, never file contents.
@@ -39,12 +45,12 @@ export function useFileNotify(
   const notifyFailed: NotifyFailed = (key, name, err) => {
     // A stopped operation is not an error — its row shows the state.
     if (commandErrorCode(err) === "FILE_OPERATION_STOPPED") return;
-    // Spec 0054, part 3: "the tree changed" is shown in the user's language.
+    // Spec 0054: the codes of a stopped tree and of a refused program are
+    // shown in the user's language; other errors by the backend's message.
     const code = commandErrorCode(err);
-    const reason =
-      code === "SSH_SFTP_TREE_CHANGED"
-        ? translateErrorCode(t, code, commandErrorMessage(err))
-        : commandErrorMessage(err);
+    const reason = TRANSLATED_CODES.has(code)
+      ? translateErrorCode(t, code, commandErrorMessage(err))
+      : commandErrorMessage(err);
     showToast({
       kind: "error",
       message: t(key, { name, reason }) + modeSuffix,

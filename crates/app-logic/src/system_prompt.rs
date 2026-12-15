@@ -10,9 +10,11 @@
 //! `test_both_languages_carry_every_tool_name_and_untrusted_marker` und
 //! `test_both_languages_carry_the_security_paragraphs` halten das fest.
 //!
-//! Die Hilfs-Prompts (Zweitmeinung, Injection-Check, Kompaktierung,
-//! Notiz-Kürzung) liegen bewusst nicht hier: Ihre Antworten werden von
-//! festen Parsern ausgewertet und bleiben einsprachig.
+//! Die Hilfs-Prompts (Zweitmeinung, Injection-Check, Notiz-Kürzung) liegen
+//! bewusst nicht hier: Ihre Antworten werden von festen Parsern ausgewertet
+//! und bleiben einsprachig. Die Kompaktierung ([`summary_system_prompt`],
+//! [`summary_notice`], [`round_truncation_notice`]) liegt dagegen hier, weil
+//! ihre Texte im Gespräch der Sitzung stehen und deren Sprache folgen.
 
 mod capabilities;
 
@@ -134,7 +136,7 @@ pub const RESPONSE_LANGUAGES: &[ResponseLanguage] = &[
 ///
 /// `Default` ist Deutsch: Das ist nur der Platzhalter für noch nicht
 /// gebaute [`crate::compaction::SystemContextParts`] (Tests, Sitzungen vor
-/// dem ersten Aufbau) und entspricht dem Text vor Issue #90. Die
+/// dem ersten Aufbau) und entspricht dem deutschen Text. Die
 /// tatsächliche Wahl trifft immer [`prompt_language`], deren Rückfall
 /// Englisch ist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -311,11 +313,10 @@ pub fn note_format(language: PromptLanguage) -> &'static str {
     }
 }
 
-/// Einleitung, Werkzeug-Anweisungen, Umgang mit sensiblen Daten und der
-/// Hinweis zu eingebetteten Inhalten. Issue #323 ergänzt in beiden Fassungen
-/// die Anweisungen zum Bündeln unabhängiger Kommandos und zu
-/// nicht-interaktiven Varianten. Statisch je Sprache (Prompt-Caching,
-/// Spec 0064): kein Inhalt, der sich je Anfrage ändert.
+/// Einleitung, Werkzeug-Anweisungen (inkl. Bündeln unabhängiger Kommandos
+/// und nicht-interaktive Varianten), Umgang mit sensiblen Daten und der
+/// Hinweis zu eingebetteten Inhalten. Statisch je Sprache und Servername
+/// (Prompt-Caching, Spec 0064): kein Inhalt, der sich je Anfrage ändert.
 pub fn base_prompt(language: PromptLanguage, server_name: &str) -> String {
     let text = match language {
         PromptLanguage::De => format!(
@@ -452,8 +453,7 @@ pub fn connection_restored_notice(language: PromptLanguage) -> &'static str {
 /// Issue #129 (Spec 0057, §3.2): der Hinweis, den die Kompaktierung an die
 /// Stelle entfernter alter Gesprächsrunden setzt — auch der Fallback, wenn
 /// die Zusammenfassung fehlschlägt (Spec 0057, §2.2). Dieselbe Sprache wie
-/// der System-Prompt derselben Anfrage. Die deutsche Fassung ist wörtlich
-/// der Text vor Issue #129.
+/// der System-Prompt derselben Anfrage.
 pub fn round_truncation_notice(language: PromptLanguage, cut_rounds: usize) -> String {
     match language {
         PromptLanguage::De => format!(

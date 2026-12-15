@@ -62,6 +62,12 @@ Passwort-Dialog im Dateibrowser gibt es nicht.
   dem Server (zweiter erhöhter Mechanismus neben `sftp-server`, mit
   demselben Zielnutzer, Audit und Widerruf; Spec 0054, Teil 3). Für den lokalen
   Pseudo-Server (Spec 0032) gibt es keinen erhöhten Modus.
+- **Ohne Kommando-Ausführung keine erhöhten Rechte.** Der erhöhte Modus
+  startet `sudo` über Exec. Erlaubt der Server in dieser Sitzung kein Exec
+  (Spec 0057, §10), sind erhöhte Rechte für Dateien nicht verfügbar: Der
+  Dateibrowser zeigt keinen Schalter dafür, es erscheint keine Meldung und
+  kein Versuch wird gestartet. Zum Profilschalter „Erhöhte Rechte im
+  Dateibrowser erlauben“ siehe A5.
 
 ### A2. Pfad von `sftp-server`
 

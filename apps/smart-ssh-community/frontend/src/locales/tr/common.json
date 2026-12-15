@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Denetlenemedi (veritabanı okunamıyor), mümkünse kaldırılacak: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Bu anahtar dosyası için kayıtlı bir parola ifadesi varsa o da kaldırılır. Anahtar dosyasının kendisi diskte dokunulmadan kalır — hiçbir zaman veritabanında değildir.",
     "serverWillLoseJumpHost": "Bu sunucuya olan atlama sunucusu başvurusunu kaybeder: {{name}}",
-    "deleteAlwaysRemovesHistory": "Bu işlem ayrıca bu sunucunun sohbet geçmişini, notlarını ve etiketlerini kalıcı olarak siler.",
+    "deleteAlwaysRemovesHistory": "Bu işlem ayrıca bu sunucunun sohbet geçmişini, notlarını, etiketlerini ve filtre kurallarını kalıcı olarak siler.",
     "confirmDeleteServer": "Kalıcı olarak sil",
     "testResult": {
       "success": "Bağlantı başarılı",
@@ -731,8 +731,11 @@
     "SSH_SFTP_ALREADY_EXISTS": "Bu adda bir dosya veya klasör zaten var",
     "SSH_SFTP_TREE_CHANGED": "İşlem sürerken klasör değişti (içindeki bir klasör değiştirildi); işlem orada durdu. Klasörü kontrol edin, ardından işlemi yeniden çalıştırın",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Dosya bildirilen boyutundan büyük (ör. /proc altındaki özel bir dosya); yedekleme durduruldu ve dosya değiştirilmedi",
+    "SSH_SFTP_BACKUP_CHANGED": "Dosya yedeklenirken değişti, bu yüzden yedekleme iptal edildi ve dosya yazılmadı",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Anahtar dosyası bu cihazda bulunamadı",
-    "SSH_NO_COMMON_ALGORITHM": "Sunucuyla ortak bir SSH algoritması yok. SSH yazılımı çok eski veya çok kısıtlayıcı. Güncelleyin ya da modern algoritmaları etkinleştirin."
+    "SSH_NO_COMMON_ALGORITHM": "Sunucuyla ortak bir SSH algoritması yok. SSH yazılımı çok eski veya çok kısıtlayıcı. Güncelleyin ya da modern algoritmaları etkinleştirin.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Bu program bir dosya türü için kullanılamaz: bir kabuk, yorumlayıcı, terminal, zamanlayıcı veya başlatıcıdır, bir yorumlayıcının çalıştırdığı betiktir ya da program dosyası değildir, uygulamanın kendi klasörlerinde veya indirme klasöründe bulunur ya da bulunamadı. Ayarlar → Dosyalar bölümünde başka bir uygulama seçin.",
+    "EDIT_COPY_PROGRAM_TYPE": "Bu dosya türü program olarak çalışabilir, bu yüzden varsayılan uygulamayla açılmaz. Ayarlar → Dosyalar bölümünde bu tür için bir uygulama belirleyin."
   },
   "mcpServer": {
     "hint": "Harici MCP istemcileri bununla izin listesindeki sunucularda komut, dosya okuma/yazma ve not güncellemesi önerebilir — mevcut izin kurallarından bağımsız olarak her istek uygulamada her zaman onay gerektirir.",
@@ -819,6 +822,8 @@
     "copyFailed": "Panoya kopyalama başarısız: {{reason}}",
     "openedLocally": "“{{name}}” yerel olarak açıldı — değişiklikler yükleme için sunulacak",
     "openLocallyFailed": "“{{name}}” yerel olarak açılamadı: {{reason}}",
+    "programTypeNotOpened": "bu dosya türü program olarak çalışabilir, bu yüzden sistemin varsayılan uygulamasıyla açılmaz. Ayarlar → Dosyalar bölümünde “{{extension}}” için bir uygulama belirleyin.",
+    "programTypeNotOpenedNoApp": "bu dosya türü program olarak çalışabilir, bu yüzden varsayılan uygulamayla açılmaz.",
     "editUploaded": "“{{name}}” değişikliği yüklendi",
     "uploadedFolder": "“{{name}}” klasörü yüklendi — {{count}} dosya",
     "uploadFolderFailed": "“{{name}}” klasörü yüklenemedi: {{reason}}",
