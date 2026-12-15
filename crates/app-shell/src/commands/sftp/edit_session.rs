@@ -387,10 +387,10 @@ pub async fn open_edit_copy(
         |path, open_with| {
             if open_with.is_none() {
                 if let DefaultOpen::Launcher(program, args) = default_open_route(os, on_path) {
-                    // Blocks for the report window at most.
-                    return tokio::task::block_in_place(|| {
-                        run_launcher(program, args, path, LAUNCHER_REPORT_WINDOW)
-                    });
+                    // Blocks for the report window (2 s) at most; the
+                    // command is user-initiated and rare, so a runtime
+                    // worker waiting that long is acceptable.
+                    return run_launcher(program, args, path, LAUNCHER_REPORT_WINDOW);
                 }
             }
             app.opener()
