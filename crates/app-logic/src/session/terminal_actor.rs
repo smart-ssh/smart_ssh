@@ -69,7 +69,7 @@ pub fn spawn_terminal_actor_with_idle(
                         Ok(_) => {
                             // Empty chunk == EOF/close (see InteractiveShell doc).
                             if ended_at_once(&session, opened_at) && connection_alive(&session).await {
-                                break TerminalEnd::ShellRefused;
+                                break TerminalEnd::ShellEndedAtOnce;
                             }
                             break TerminalEnd::ConnectionLost(None);
                         }
@@ -119,7 +119,7 @@ pub fn spawn_terminal_actor_with_idle(
 
         let reason = match end {
             TerminalEnd::Dropped => return,
-            TerminalEnd::ShellRefused => {
+            TerminalEnd::ShellEndedAtOnce => {
                 session.record_shell_unavailable_from_early_end();
                 *lock_tolerating_poison(&session.conn.terminal) = None;
                 return;
@@ -142,9 +142,11 @@ enum TerminalEnd {
     /// `session.terminal` and already sent the status event itself); no
     /// second event.
     Dropped,
-    /// The shell ended at once on a live connection: the server offers no
-    /// usable shell (issue #1666). The connection stays up, no status event.
-    ShellRefused,
+    /// The shell ended at once on a live connection (issue #1666): taken as
+    /// "the server offers no usable shell", but only a guess — the verdict is
+    /// dropped at the next reconnect (issue #1834). The connection stays up,
+    /// no status event.
+    ShellEndedAtOnce,
     /// The shell ended or failed later: `connection-status-changed`, with
     /// the error text if there was one.
     ConnectionLost(Option<String>),
