@@ -330,7 +330,7 @@ fn assert_too_large_for_clipboard(result: CommandResult<String>) {
     assert_eq!(err.code, Some("SFTP_PREVIEW_TOO_LARGE"));
 }
 
-/// Spec 0086, A1.2 / spec-reviewer Runde 1: `TOO_LARGE_FOR_EDITING` nennt
+/// Spec 0086, A1.2: `TOO_LARGE_FOR_EDITING` nennt
 /// „50 MB" als festen Text, unabhängig von [`MAX_EDIT_OPEN_BYTES`] (die
 /// Grenze ist in Tests ein Parameter, s. dortiger Doc-Kommentar). Ohne diesen
 /// Test könnte eine künftige Änderung der Konstante still eine falsche Zahl

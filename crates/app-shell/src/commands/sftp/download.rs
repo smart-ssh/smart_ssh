@@ -5,14 +5,12 @@ use app_logic::error::ResultCodeExt;
 /// Lädt genau eine Remote-Datei nach `local_path` herunter — der
 /// eigentliche Transfer-Kern hinter `sftp_download`, `sftp_download_default`
 /// und `sftp_download_dir` (Ordner-Rekursion, s. `download_recursive`
-/// unten): jeweils ein `sftp-transfer-started`/`-finished`-Ereignispaar (s.
-/// `app_logic::events`-Moduldoc zur Fortschritts-Design-Entscheidung), dann
+/// unten): jeweils ein `sftp-transfer-started`/`-finished`-Ereignispaar, dann
 /// Lesen per SFTP + lokales Schreiben via `spawn_blocking` (Downloads können
 /// beliebig groß sein, Spec 0020 Abschnitt 5 verlangt ausdrücklich, dass
 /// Transfers die Session nicht blockieren).
-/// Spec 0086, T8: `emitter` statt eines `AppHandle` — der Transfer-Kern baute
-/// den Emitter bisher selbst, damit war er für keinen Test erreichbar und die
-/// Meldung im Ereignis nirgends abgedeckt. `app_logic::events::EventEmitter`
+/// Spec 0086, T8: `emitter` statt eines `AppHandle`, damit der Transfer-Kern
+/// samt Meldung im Ereignis testbar ist. `app_logic::events::EventEmitter`
 /// ist dieselbe Abstraktion, die der Produktivpfad benutzt
 /// (`TauriEventEmitter`), also keine Testsonderbahn.
 pub(super) async fn download_one_file(
@@ -42,7 +40,7 @@ pub(super) async fn download_one_file(
 
 /// Spec 0020, Abschnitt 5: "nativer Speichern-Dialog" — derselbe
 /// oneshot-Kanal-Umweg wie `export_document` (dortiger Doc-Kommentar erklärt
-/// das Warum). Datei-only (s. Moduldoc "Design-Entscheidung" oben) und
+/// das Warum). Datei-only und
 /// per Dialog an einen präzisen lokalen Zielpfad — Ordner-Download und
 /// Download ohne Dialog sind `sftp_download_dir`/`sftp_download_default`
 /// (Spec 0054, Teil 2) weiter unten.
@@ -232,7 +230,7 @@ impl app_logic::sftp_ops::DirLister for BrowserDirLister<'_> {
 }
 
 /// Validates each discovered entry and creates local folders right after its
-/// directory was listed (before the next listing), as the walk used to.
+/// directory was listed (before the next listing).
 struct DownloadTreeVisitor {
     files: Vec<(String, std::path::PathBuf, u64)>,
     local_dirs: std::collections::HashMap<String, std::path::PathBuf>,
