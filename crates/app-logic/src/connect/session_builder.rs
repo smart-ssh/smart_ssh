@@ -208,7 +208,7 @@ pub async fn build_session(
     // execution (none offered, or "file transfer only") nothing is asked:
     // the shell stays unknown, so commands keep needing confirmation.
     let command_shell = if exec_probes.exec {
-        transport.probe_command_shell().await
+        capability_probes::command_shell(transport.as_mut(), deadline).await
     } else {
         CommandShell::Other
     };

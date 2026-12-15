@@ -8,8 +8,9 @@ use tokio::time::Instant;
 /// connect.
 pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Time all capability checks of one connect (or the SFTP re-open of a
-/// reconnect) may use together; a server that answers none of them ends the
+/// Time all capability checks of one connect (exec probes, command-shell
+/// check, opening the file channel, shell check, including the lazy open of
+/// the SFTP session; or the SFTP re-open of a reconnect) may use together; a server that answers none of them ends the
 /// connect within it.
 pub(crate) const CHECKS_BUDGET: Duration = Duration::from_secs(25);
 

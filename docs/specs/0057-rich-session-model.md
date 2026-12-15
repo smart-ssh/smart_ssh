@@ -393,10 +393,11 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   Versuch über Exec. Das gilt beim Verbinden, beim
   Wiederverbinden, im Dateibrowser und bei KI-Dateiaktionen.
 - **Gemeinsame Frist:** Alle Prüfungen eines Verbindens (Exec-Tests,
-  Öffnen des Dateikanals, Shell-Prüfung) teilen sich 25 s; jede bekommt die
+  Erkennung der Befehls-Shell, Öffnen des Dateikanals, Shell-Prüfung) teilen sich 25 s; jede bekommt die
   verbleibende Zeit, höchstens 10 s. Ist die Frist verbraucht, entfallen die
   übrigen Prüfungen: Exec und Dateien gelten als nicht verfügbar, die Shell
-  bleibt unbekannt (nicht „nicht verfügbar“). Das Wiederöffnen des
+  bleibt unbekannt (nicht „nicht verfügbar“), die Befehls-Shell gilt als
+  nicht erkannt (Befehle brauchen weiter Bestätigung). Das Wiederöffnen des
   Dateikanals beim Wiederverbinden hat dieselbe Regel mit eigener Frist.
 - **Shell:** Kann der Server weder Exec noch SFTP, wird einmal geprüft, ob eine
   Shell möglich ist; lehnt der Server die Shell oder das Terminal (PTY, etwa

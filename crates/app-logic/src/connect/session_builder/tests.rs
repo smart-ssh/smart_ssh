@@ -1242,3 +1242,75 @@ async fn test_hanging_checks_of_one_connect_share_one_deadline() {
         last_end - first_start
     );
 }
+
+/// Answers every request like a working server, except the command-shell
+/// check, which never returns.
+struct ShellProbeHangs(
+    CapabilityTransport,
+    Arc<std::sync::Mutex<Vec<(tokio::time::Instant, tokio::time::Instant)>>>,
+);
+
+#[async_trait]
+impl SshTransport for ShellProbeHangs {
+    async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
+        let _span = SpanGuard {
+            start: tokio::time::Instant::now(),
+            spans: self.1.clone(),
+        };
+        if command == ssh_manager_core::ssh::SHELL_PROBE {
+            // Not `pending()`: a long sleep lets the paused clock run out
+            // the hang, so a missing bound fails the assertion below
+            // instead of hanging the test.
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+        self.0.execute(command).await
+    }
+    async fn open_shell(&mut self, size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+        self.0.open_shell(size).await
+    }
+    async fn open_sftp(&mut self) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        self.0.open_sftp().await
+    }
+    async fn open_sftp_via_exec(
+        &mut self,
+        command: &str,
+    ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+        self.0.open_sftp_via_exec(command).await
+    }
+    async fn disconnect(&mut self) -> Result<(), SshError> {
+        self.0.disconnect().await
+    }
+}
+
+/// Issue #1833: the command-shell check runs under the connect's deadline: a
+/// server that answers everything but it still connects within 25 s, and the
+/// shell counts as one the filter does not follow.
+#[tokio::test]
+async fn test_hanging_command_shell_check_ends_within_the_deadline() {
+    let spans = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let transport = ShellProbeHangs(
+        CapabilityTransport {
+            exec: Exec::Works,
+            subsystem: true,
+            sftp_over_exec: true,
+            shell: true,
+            never_answers: false,
+        },
+        spans.clone(),
+    );
+    let built = connect_with_transport(Box::new(transport), false, true)
+        .await
+        .unwrap();
+    let spans = spans.lock().unwrap();
+    let first_start = spans.iter().map(|(start, _)| *start).min().unwrap();
+    let last_end = spans.iter().map(|(_, end)| *end).max().unwrap();
+    assert!(
+        last_end - first_start < std::time::Duration::from_secs(25),
+        "checks took {:?}",
+        last_end - first_start
+    );
+    assert_eq!(
+        built.session.capabilities(),
+        caps(ShellCapability::Unknown, true, true, false)
+    );
+}

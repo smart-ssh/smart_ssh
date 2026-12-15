@@ -10,7 +10,7 @@
 use crate::check_deadline::CheckDeadline;
 
 use ssh_manager_core::ssh::elevated::{parse_sftp_server_probe, sftp_server_probe_command};
-use ssh_manager_core::ssh::{CommandOutput, PtySize, SshError, SshTransport};
+use ssh_manager_core::ssh::{CommandOutput, CommandShell, PtySize, SshError, SshTransport};
 
 enum Probe {
     Ran(CommandOutput),
@@ -107,6 +107,22 @@ pub(crate) async fn run_exec_probes(
         }
     }
     result
+}
+
+/// Which shell runs the commands (`SshTransport::probe_command_shell`),
+/// asked under the connect's `deadline`. A check that hangs or finds no time
+/// left counts as a shell the filter does not follow ([`CommandShell::Other`]),
+/// so commands keep needing confirmation.
+pub(crate) async fn command_shell(
+    transport: &mut dyn SshTransport,
+    deadline: CheckDeadline,
+) -> CommandShell {
+    let Some(limit) = deadline.limit() else {
+        return CommandShell::Other;
+    };
+    tokio::time::timeout(limit, transport.probe_command_shell())
+        .await
+        .unwrap_or(CommandShell::Other)
 }
 
 /// With neither exec nor SFTP the connect only makes sense if there is a
