@@ -306,7 +306,7 @@ impl LocalTransport {
         }
         cmd
             // `Command::spawn()` erbt `stdin` vom Elternprozess — ein Kommando, das auf
-            // Eingabe wartet (`cat`, `read x`, `sudo` ohne `-S`), würde
+            // Eingabe wartet (`cat`, `read x`), würde
             // sonst unbegrenzt blockieren (auch ein Abbruch beendet es erst
             // über `terminate_tree`). Ein Nullstream lässt solche Kommandos
             // sofort mit einem Fehler bzw. EOF enden.
@@ -382,10 +382,11 @@ impl LocalTransport {
             }
         }
 
-        // Spec 0027 / issue #324: Abbruch, solange noch Ausgabe-Pipes offen
-        // waren. Ein Abbruch, der erst danach eintrifft (Kommando bereits
-        // fertig), wird oben nicht mehr abgefragt und hat keine Wirkung —
-        // das reguläre Ergebnis gilt (Spec 0027, §3.5).
+        // Spec 0027 / issue #324: Abbruch, solange das Kommando noch läuft
+        // (Ausgabe-Pipes offen oder Warten auf den Exit). Ein Abbruch, der
+        // erst danach eintrifft (Kommando bereits fertig), wird oben nicht
+        // mehr abgefragt und hat keine Wirkung — das reguläre Ergebnis gilt
+        // (Spec 0027, §3.5).
         if cancelled {
             terminate_tree(&mut child, pid, &mut pipes, &mut capped).await;
             let truncated = capped.truncated();
@@ -467,9 +468,8 @@ impl Default for LocalTransport {
 #[async_trait]
 impl SshTransport for LocalTransport {
     /// Streamt `stdout`/`stderr` des lokalen Kindprozesses inkrementell
-    /// (Spec 0044) statt sie über `Command::output()` erst vollständig zu
-    /// puffern — dasselbe Muster wie `RusshTransport::execute` seit Spec
-    /// 0043, Fund A, nur über rohe Pipes statt `ChannelMsg`s, deshalb
+    /// (Spec 0044) — dasselbe Muster wie `RusshTransport::execute`
+    /// (Spec 0043, Fund A), nur über rohe Pipes statt `ChannelMsg`s, deshalb
     /// über den geteilten [`CappedOutput`]-Kern statt [`crate::exec::
     /// ExecAccumulator`] (der an `ChannelMsg` gebunden ist). Sobald der Cap
     /// greift, wird nicht weiter gelesen und der Kindprozess beendet — der
@@ -511,7 +511,7 @@ impl SshTransport for LocalTransport {
     }
 
     fn set_max_output_bytes(&mut self, limit: usize) {
-        // s. `RusshTransport::set_max_output_bytes`-Kommentar : nach oben geklemmt, damit dieser Testhook den Cap
+        // s. `RusshTransport::set_max_output_bytes`-Kommentar: nach oben geklemmt, damit dieser Testhook den Cap
         // nur verschärfen (verkleinern), nie über den sicheren Default
         // hinaus lockern kann.
         self.max_output_bytes = limit.min(MAX_STREAM_OUTPUT_BYTES);
@@ -520,7 +520,8 @@ impl SshTransport for LocalTransport {
     // `execute_with_stdin`: bewusst auf dem Trait-Default (delegiert an
     // `execute`, ignoriert `stdin`) — `sudo -S`-Stdin-Zufuhr ist für den
     // lokalen Pseudo-Server nicht relevant (kein hinterlegtes
-    // Sudo-Passwort möglich, s. `crate::local`-Verwendung in `app-shell`),
+    // Sudo-Passwort möglich, s. die Konstruktion von `LocalTransport` in
+    // `app-shell`, `commands/connect/transport.rs`),
     // `stdin` bleibt immer `Stdio::null()`.
 
     /// Spec 0027 / issue #324: abbrechbar wie der SSH-Pfad. Bei Abbruch wird

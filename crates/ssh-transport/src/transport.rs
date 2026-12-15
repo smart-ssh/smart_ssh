@@ -21,8 +21,6 @@ use crate::sftp::{map_sftp_init_error, RusshSftpSession, SessionProbe};
 use crate::shell::RusshShell;
 use crate::sudo_prompt::{FeedStep, PasswordFeed};
 
-/// `russh`-gestützte Implementierung von `SshTransport` (Spec 0005,
-/// Abschnitt 4).
 /// Spec 0067: Antwortfrist für den SFTP-Handshake über einen Exec-Kanal —
 /// ein von sudo abgelehnter Start meldet sich so nach wenigen Sekunden.
 const EXEC_SFTP_HANDSHAKE_TIMEOUT_SECS: u64 = 5;
@@ -31,6 +29,8 @@ const SUDO_PROMPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 /// Äußere Obergrenze als Sicherheitsnetz, falls der Handshake selbst hängt.
 const EXEC_SFTP_INIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
+/// `russh`-gestützte Implementierung von `SshTransport` (Spec 0005,
+/// Abschnitt 4).
 pub struct RusshTransport {
     /// In einem `Arc`, damit jede geöffnete SFTP-Sitzung über einen
     /// [`SessionProbe`] (nur ein `Weak`-Verweis) abfragen kann, ob diese
@@ -59,13 +59,13 @@ pub struct RusshTransport {
 }
 
 /// Treibt `channel.wait()`, bis der Channel schließt — akkumuliert dabei
-/// **während** des Streamings statt erst danach (Spec 0043, Fund A): sobald
+/// **während** des Streamings (Spec 0043, Fund A): sobald
 /// [`ExecAccumulator::cap_reached`] `true` liefert, wird nicht mehr auf
 /// weitere Nachrichten gewartet, der Channel wird stattdessen sauber
 /// geschlossen. So kann ein feindlicher/fehlerhafter Server (z. B. `yes
-/// AAAA | head -c 5G`) den Prozessspeicher nicht mehr über das konfigurierte
-/// Limit hinaus belegen, bevor der Cap greift; die `ChannelMsg`s werden nicht
-/// erst vollständig gesammelt.
+/// AAAA | head -c 5G`) den Prozessspeicher nicht über das konfigurierte
+/// Limit hinaus belegen; die `ChannelMsg`s werden nicht erst vollständig
+/// gesammelt.
 async fn drain_channel(
     channel: ReplayChannel,
     max_output_bytes: usize,
@@ -508,7 +508,7 @@ impl SshTransport for RusshTransport {
 
 impl RusshTransport {
     /// Opens a session channel and starts `command` on it. `stdin`: `None`
-    /// sends no data and no EOF; `Some(bytes)` writes `bytes` (if non-empty)
+    /// sends no data, only EOF; `Some(bytes)` writes `bytes` (if non-empty)
     /// and then EOF — needed so that e.g. `sudo -S` (Spec 0018, section 5)
     /// actually reads the password delivered via stdin instead of waiting
     /// for a prompt that never arrives (no TTY).

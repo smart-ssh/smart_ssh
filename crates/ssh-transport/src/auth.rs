@@ -34,8 +34,7 @@ enum Next {
     Password,
 }
 
-/// Authentifiziert `handle` für den gegebenen `hop` (Spec 0005, Teil 2 Punkt
-/// 3 der Aufgabenstellung): löst `hop.auth` über `credentials` auf (reine
+/// Authentifiziert `handle` für den gegebenen `hop` (Spec 0005): löst `hop.auth` über `credentials` auf (reine
 /// `core`-Logik, s. `ssh_manager_core::ssh::resolve_auth`) und übersetzt das
 /// Ergebnis in den passenden `russh`-Auth-Aufruf.
 ///
@@ -511,8 +510,8 @@ pub enum KeyClassification {
 /// Prüft rohe Bytes auf einen gültigen OpenSSH-Privatschlüssel und meldet,
 /// ob er verschlüsselt ist (Spec 0076, §4.2).
 ///
-/// Liegt hier und nicht in `app-shell`, obwohl die `KeyFileReader`-
-/// Umsetzung dort wohnt: Das Parsen von Schlüsseln ist bereits Sache dieser
+/// Liegt hier und nicht in `app-logic`, obwohl die `KeyFileReader`-
+/// Umsetzung (`OsKeyFileReader`) dort wohnt: Das Parsen von Schlüsseln ist bereits Sache dieser
 /// Crate (s. [`load_private_key`] direkt darunter, dieselbe
 /// `PrivateKey::from_openssh`-Zeile), und `app-shell` hat keine eigene
 /// Schlüssel-Bibliothek — sie dafür aufzunehmen wäre eine neue

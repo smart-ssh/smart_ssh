@@ -66,10 +66,10 @@ impl From<SshError> for TransportError {
     }
 }
 
-/// Wandelt einen [`TransportError`] in ein [`SshError`] — mit Ausnahme von
-/// `HostKey`, das eine eigene Behandlung durch den Aufrufer braucht (s.
-/// [`crate::connect`]) und deshalb bewusst *nicht* hier mit abgedeckt wird
-/// (Aufrufer muss den `HostKey`-Fall vorher separat abfangen).
+/// Wandelt einen [`TransportError`] in ein [`SshError`]. `HostKey` braucht
+/// eine eigene Behandlung durch den Aufrufer (s. [`crate::connect`]), der den
+/// Fall vorher abfängt; kommt er doch hier an, wird er als allgemeiner
+/// `ConnectionFailed` gemeldet.
 pub(crate) fn map_transport_error(e: TransportError) -> SshError {
     match e {
         TransportError::Russh(err) => map_russh_error(err),

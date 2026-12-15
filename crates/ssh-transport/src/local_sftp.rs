@@ -855,7 +855,7 @@ mod tests {
     }
 
     /// Issue #10: absolute paths ignore the home directory entirely and
-    /// come back unchanged (`list_dir` paths = `entry.path()`).
+    /// come back unchanged.
     #[tokio::test]
     async fn test_absolute_paths_are_unaffected_by_home() {
         let home = tempfile::tempdir().unwrap();
@@ -887,8 +887,8 @@ mod tests {
         assert!(!renamed.exists());
     }
 
-    /// Issue #10: without a determinable home, relative paths keep
-    /// resolving against the process cwd (the crate directory under
+    /// Issue #10: without a determinable home, relative paths resolve
+    /// against the process cwd (the crate directory under
     /// `cargo test`, which contains `Cargo.toml`) instead of failing.
     #[tokio::test]
     async fn test_without_home_relative_paths_fall_back_to_cwd() {
