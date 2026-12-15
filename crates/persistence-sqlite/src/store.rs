@@ -26,7 +26,7 @@ use crate::server_columns::{
 
 /// Spec 0059, Fall 4: prüft aktiv, ob `dir` beschreibbar ist, statt sich auf
 /// einen mehrdeutigen `sqlx`-Fehlercode aus dem eigentlichen Connect-Versuch
-/// zu verlassen (s. Aufrufer-Kommentar in [`SqliteProfileStore::connect_encrypted`]).
+/// zu verlassen (s. Aufrufer-Kommentar in [`SqliteProfileStore::connect_prepared`]).
 /// Legt eine Testdatei mit zufälligem Namen an (Kollisionen mit einem
 /// gleichzeitig laufenden zweiten Prozess sind unkritisch — beide Probes
 /// würden unabhängig voneinander erfolgreich anlegen/löschen) und entfernt
@@ -1139,12 +1139,13 @@ mod write_probe_tests {
     /// existiert bereits, ist aber nicht mehr beschreibbar). Ohne die aktive
     /// Probe würde dieser Fall nicht erkannt
     /// (`create_dir_all` gibt für ein bereits existierendes Verzeichnis
-    /// `Ok` zurück, unabhängig von dessen Schreibrechten), s. Aufrufer-
-    /// Kommentar.
+    /// `Ok` zurück, unabhängig von dessen Schreibrechten), s. Kommentar am
+    /// Probe-Aufruf in `connect_prepared`.
     ///
     /// **Bekannte Einschränkung dieser Testumgebung**: ein echter
     /// `chmod`-basierter End-zu-Ende-Test (Verzeichnis schreibgeschützt
-    /// machen, `connect()` aufrufen, `ConnectFailureKind::PermissionDenied`
+    /// machen, `SqliteProfileStore::connect_encrypted` aufrufen,
+    /// `ConnectFailureKind::PermissionDenied`
     /// erwarten) ließ sich in der Sandbox dieser Entwicklungsumgebung NICHT
     /// zuverlässig reproduzieren (macOS-`/var/folders`-Temp-Verzeichnisse
     /// tragen hier ACL-Einträge, die striktere POSIX-Modus-Bits für den

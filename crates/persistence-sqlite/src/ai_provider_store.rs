@@ -228,7 +228,7 @@ impl SqliteAiProviderStore {
     /// (dessen `connect_encrypted()` die Migrationen — inkl. `0002_ai_provider_configs.sql`
     /// — bereits ausgeführt hat). Führt selbst **keine** Migration/Verbindung
     /// auf, um nicht versehentlich eine zweite, gegen `:memory:` isolierte
-    /// Datenbank aufzumachen (s. Modul-Kommentar von
+    /// Datenbank aufzumachen (s. Doc-Kommentar von
     /// `crate::store::SqliteProfileStore::connect_with_probe`).
     pub fn new(pool: SqlitePool, data_changes: DataChangeNotifier) -> Self {
         Self { pool, data_changes }
