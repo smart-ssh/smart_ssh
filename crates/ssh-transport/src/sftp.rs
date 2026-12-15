@@ -162,7 +162,7 @@ fn is_channel_gone_message(msg: &str) -> bool {
 }
 
 /// Issue #155: Kann dieser Fehler von einem geschlossenen Kanal stammen?
-/// `IO(_)` trägt nur noch den Text des ursprünglichen `io::Error` (die
+/// `IO(_)` trägt nur den Text des ursprünglichen `io::Error` (die
 /// `ErrorKind` ist verloren) und kommt aus dem Kanal-Stream selbst.
 ///
 /// `Timeout` gehört dazu, weil `russh-sftp` (2.4) eine Anfrage, die beim
@@ -240,7 +240,7 @@ fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshErr
 /// Issue #155: Abbildung eines gescheiterten SFTP-Handshakes auf einem
 /// bereits offenen Kanal (`open_sftp`, `open_sftp_via_exec`). Ist die
 /// Sitzung weg ([`is_session_gone`]), wird es `SessionClosed`; sonst bleibt
-/// es wie bisher ein `ChannelError` mit `context` als Präfix — darunter
+/// es ein `ChannelError` mit `context` als Präfix — darunter
 /// auch der von sudo abgelehnte Exec-Start, bei dem nur der Kanal endet.
 pub(crate) fn map_sftp_init_error(
     context: &str,
@@ -413,7 +413,7 @@ impl SftpSession for RusshSftpSession {
             .map_err(|e| self.map_io_error("Schreibfehler", path, &e))?;
         // `File::poll_write` reicht Schreibanfragen nur "fire-and-forget"
         // weiter (`write_nowait`) — erst `shutdown()`/`flush()` wartet auf
-        // die ausstehenden Bestätigungen. Ohne diesen Aufruf lief der
+        // die ausstehenden Bestätigungen. Ohne diesen Aufruf liefe der
         // Handle in die `Drop`-Implementierung (`close_nowait`, Antwort
         // nicht abgewartet) — in der Praxis unauffällig, aber kein
         // garantiert abgeschlossener Schreibvorgang, bevor `write_file`
@@ -695,9 +695,9 @@ where
 #[cfg(test)]
 mod map_sftp_error_tests {
     //! Issue #155 (Spec 0069, Teil A3): Einordnung von SFTP-Fehlern, wenn
-    //! die Sitzung darunter weg ist. **Gegenbeweis**: vor dem Fix bildete
-    //! `map_sftp_error` jeden der „Sitzung weg"-Fälle unten auf
-    //! `ChannelError` (`SSH_CHANNEL_ERROR`) ab.
+    //! die Sitzung darunter weg ist: `map_sftp_error` bildet jeden der
+    //! „Sitzung weg"-Fälle unten auf `SessionClosed` ab, nie auf
+    //! `ChannelError` (`SSH_CHANNEL_ERROR`).
     use std::io::{Error as IoError, ErrorKind};
     use std::sync::Weak;
 
@@ -871,7 +871,7 @@ mod map_sftp_error_tests {
     }
 
     /// Ein von sudo abgelehnter Exec-Start schließt nur den Kanal: bleibt
-    /// wie bisher `ChannelError`. Ebenso jeder andere Handshake-Fehler.
+    /// `ChannelError`. Ebenso jeder andere Handshake-Fehler.
     #[test]
     fn test_other_handshake_failures_keep_channel_error() {
         let context = "SFTP-Init über Exec-Kanal fehlgeschlagen";

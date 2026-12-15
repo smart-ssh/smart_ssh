@@ -156,7 +156,7 @@ pub(crate) fn spawn_pump(
 /// Issue #881: the two pump tasks go to `spawner` (the session scope of the
 /// application), so closing the session ends them. Without a spawner (a
 /// transport used standalone, e.g. in tests) they run detached and end on
-/// EOF or error as before.
+/// EOF or error.
 pub(crate) fn tap<S>(
     stream: S,
     spawner: Option<&ssh_manager_core::ssh::TaskSpawner>,
