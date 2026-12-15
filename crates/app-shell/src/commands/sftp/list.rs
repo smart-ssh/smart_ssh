@@ -43,6 +43,7 @@ pub async fn session_is_root(
     Ok(session.is_root())
 }
 
+/// Lists `path` with owner/group names and resolved symlinks, sorted for display.
 pub(super) async fn list_impl(
     session: &Session,
     channel: &BrowserChannel,
@@ -95,6 +96,7 @@ pub async fn sftp_exists(
     .await
 }
 
+/// Whether `path` can be `stat`ed; a missing path is `false`, not an error.
 pub(super) async fn exists_impl(
     session: &Session,
     channel: &BrowserChannel,
@@ -114,9 +116,9 @@ pub(super) async fn exists_impl(
 /// Konflikt-Prüfung beim "Lokal öffnen"-Upload ("hat sich die Remote-Datei
 /// seit dem Download geändert?", s. `local.ts`/`useLocalEditSession`s
 /// Vergleich von `RemoteEntryDto.modified` vor Download gegen einen
-/// frischen `sftp_stat`-Aufruf vor dem Hochladen). Bislang gab es dafür nur
-/// `sftp_list` (ganzes Verzeichnis) und `sftp_exists` (nur `bool`) — ein
-/// generischer Einzelabfrage-Befehl fehlte.
+/// frischen `sftp_stat`-Aufruf vor dem Hochladen). Anders als `sftp_list`
+/// (ganzes Verzeichnis) und `sftp_exists` (nur `bool`) liefert er genau einen
+/// Eintrag.
 #[tauri::command]
 pub async fn sftp_stat(
     state: State<'_, AppState>,

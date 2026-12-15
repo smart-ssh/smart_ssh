@@ -79,16 +79,12 @@ async fn list_servers_impl<R: tauri::Runtime>(
     Ok(local.into_iter().chain(rest).collect())
 }
 
-/// Spec 0058, Teil 2 (spec-reviewer-Fund, Review des Politur-Pakets):
-/// derselbe `is_local`-Verzweigungs-Idiom wie `list_servers_impl`/
-/// `build_session_system_context` — `profile_store.get_server` findet für
-/// den lokalen Pseudo-Server per Design nie eine Zeile (keine
-/// `servers`-Tabellenzeile, s. `local_server`-Moduldoc). Eigenständig
-/// extrahiert (statt inline in `disconnect()`s Hintergrund-Task), damit
-/// genau diese Verzweigung — der eigentliche Fix dafür, dass der
-/// Kürzungs-Vorschlag jetzt auch für den lokalen Server läuft — direkt
-/// testbar ist, statt nur implizit über eine (in diesem Fall
-/// tautologische) reine `orchestration`-Funktion.
+/// Spec 0058, Teil 2: lädt den Server für den Notiz-Kürzungs-Vorschlag nach
+/// `disconnect()`. Dieselbe `is_local`-Verzweigung wie `list_servers_impl`/
+/// `build_session_system_context`: `profile_store.get_server` findet für den
+/// lokalen Pseudo-Server per Design nie eine Zeile (keine `servers`-Tabelle,
+/// s. `local_server`-Moduldoc), also kommt er aus `synthetic_server`.
+/// Ein Ladefehler ergibt `None` (kein Vorschlag).
 pub(super) async fn resolve_server_for_note_shrink<R: tauri::Runtime>(
     app: &AppHandle<R>,
     profile_store: &dyn ProfileStore,
@@ -495,13 +491,9 @@ mod local_server_tests {
         assert_eq!(all[1].name, "alpha");
     }
 
-    /// Spec 0058, Teil 2 (spec-reviewer-Fund, Review des Politur-Pakets):
-    /// direkt gegen die tatsächliche `is_local`-Verzweigung getestet — der
-    /// vorherige Test dafür saß in `orchestration::suggest_note_shrink_on_
-    /// disconnect`, das nach dem Refactoring aber gar nicht mehr zwischen
-    /// "lokal" und "echt" unterscheiden kann (jede `ServerId` verhält sich
-    /// dort identisch) und den eigentlichen Fix deshalb nicht mehr
-    /// nachweisen konnte.
+    /// Spec 0058, Teil 2: prüft die `is_local`-Verzweigung selbst — in
+    /// `orchestration::suggest_note_shrink_on_disconnect` verhält sich jede
+    /// `ServerId` gleich, dort ist sie nicht mehr unterscheidbar.
     #[tokio::test]
     async fn test_resolve_server_for_note_shrink_uses_synthetic_server_for_the_local_pseudo_server()
     {
@@ -557,12 +549,11 @@ mod local_server_tests {
         assert!(server.is_none());
     }
 
-    /// Regressionstest für den unabhängigen Review-Pass (docs/adr/0026):
-    /// `build_session_system_context` fiel für den lokalen Pseudo-Server
-    /// bislang immer in den "Server nicht gefunden"-Fallback, weil
-    /// `profile_store.get_server(LOCAL_SERVER_ID)` per Definition nie eine
-    /// Zeile findet — Notizen blieben dadurch dauerhaft leer, obwohl über
-    /// `local_server::save_notes` welche hinterlegt waren.
+    /// Regressionstest (docs/adr/0026): `profile_store.get_server(LOCAL_SERVER_ID)`
+    /// findet per Definition nie eine Zeile; `build_session_system_context`
+    /// muss die Notizen des lokalen Pseudo-Servers deshalb aus
+    /// `local_server::save_notes` lesen, nicht in den
+    /// "Server nicht gefunden"-Fallback fallen.
     #[tokio::test]
     async fn test_build_session_system_context_includes_local_server_notes() {
         let _guard = lock_async().await;

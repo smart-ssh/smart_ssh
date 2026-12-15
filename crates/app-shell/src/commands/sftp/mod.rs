@@ -8,13 +8,10 @@
 //! Dateibrowser-Panel, analog zum interaktiven Terminal (Spec 0005, Abschnitt
 //! 1: auch dort läuft rohe Tastatureingabe ungefiltert durch).
 //!
-//! Historische Anmerkung (Spec 0020, Teil 1): `remove()` (SFTP `REMOVE`)
-//! wirkt nur auf Dateien, `sftp_download`/`sftp_delete` waren deshalb lange
-//! auf Dateien beschränkt. Spec 0054 hebt das auf: `sftp_download_default`/
-//! `sftp_download_dir` (Teil 2) laden Ordner rekursiv herunter, `sftp_delete`
-//! (Teil 3, unten) löscht sie rekursiv über die neuen Trait-Methoden
-//! `remove_dir`/das Zusammenspiel mit `list_dir`. "Umbenennen" (SFTP
-//! `RENAME`, für beide Eintragstypen) war davon nie betroffen.
+//! `remove()` (SFTP `REMOVE`) wirkt nur auf Dateien; Ordner laden
+//! `sftp_download_default`/`sftp_download_dir` rekursiv herunter (Spec 0054,
+//! Teil 2), `sftp_delete` löscht sie rekursiv über `remove_dir` und `list_dir`
+//! (Teil 3). "Umbenennen" (SFTP `RENAME`) gilt für beide Eintragstypen.
 
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
@@ -38,6 +35,14 @@ use app_logic::events::{
     EventEmitter, SftpTransferEnd, SftpTransferKind,
 };
 use app_logic::local_path_grants::{GrantedLocalPath, LocalPathGrants};
+use app_logic::session::{Session, SessionManager};
+use app_logic::state::{AppState, SessionId};
+
+use super::elevation::{
+    audit_elevated_change, file_name_of, lock_browser_sftp, run_browser_command,
+    safe_local_segment, BrowserChannel,
+};
+use crate::file_ops::{OpHandle, OpKind};
 
 /// Window event hook (issue #89): the paths of a native file drop become local
 /// path grants. They come from the window's drag-and-drop event, never from the
@@ -53,24 +58,16 @@ pub(crate) fn record_drag_drop<R: tauri::Runtime>(
         }
     }
 }
-use app_logic::session::{Session, SessionManager};
-use app_logic::state::{AppState, SessionId};
 
-use super::elevation::{
-    audit_elevated_change, file_name_of, lock_browser_sftp, run_browser_command,
-    safe_local_segment, BrowserChannel,
-};
-use crate::file_ops::{OpHandle, OpKind};
-
-/// Spec 0085, A1 (T1–T9): Widerruf des erhöhten Modus innerhalb eines schon
-/// laufenden Browser-Befehls. Eigene Datei, weil der Aufbau (Test-Double mit
-/// Haltepunkt, Audit-Mitschnitt) für sich genommen umfangreich ist.
 mod folder_upload;
 pub(crate) use folder_upload::*;
 
 mod transfer;
 use transfer::{download_file, stop_end, stopped_error, upload_file, FileRun};
 
+/// Spec 0085, A1 (T1–T9): Widerruf des erhöhten Modus innerhalb eines schon
+/// laufenden Browser-Befehls. Eigene Datei, weil der Aufbau (Test-Double mit
+/// Haltepunkt, Audit-Mitschnitt) für sich genommen umfangreich ist.
 #[cfg(test)]
 mod revocation_tests;
 
