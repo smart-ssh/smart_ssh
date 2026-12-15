@@ -17,7 +17,9 @@ use crate::handler::ClientHandler;
 use crate::request_reply::{
     wait_for_request_reply, EarlyOutput, ReplayChannel, RequestReply, REQUEST_REPLY_TIMEOUT,
 };
-use crate::sftp::{map_sftp_init_error, RusshSftpSession, SessionProbe};
+use crate::sftp::{
+    map_sftp_init_error, map_sftp_subsystem_init_error, RusshSftpSession, SessionProbe,
+};
 use crate::shell::RusshShell;
 use crate::sudo_prompt::{FeedStep, PasswordFeed};
 
@@ -409,10 +411,10 @@ impl SshTransport for RusshTransport {
             RequestReply::Refused => {
                 // Best effort: the channel is useless either way.
                 let _ = channel.close().await;
-                return Err(SshError::ChannelError(format!(
-                    "Der Server bietet das SFTP-Subsystem nicht an ({})",
-                    SshError::SFTP_SUBSYSTEM_REFUSED_MARKER
-                )));
+                return Err(SshError::SftpUnavailable(
+                    "Der Server bietet das SFTP-Subsystem nicht an (SFTP subsystem not offered by the server)"
+                        .to_string(),
+                ));
             }
             RequestReply::Closed => {
                 return Err(SshError::SessionClosed(
@@ -433,7 +435,11 @@ impl SshTransport for RusshTransport {
         let client = russh_sftp::client::SftpSession::new(stream)
             .await
             .map_err(|e| {
-                map_sftp_init_error("SFTP-Init fehlgeschlagen", e, self.handle.is_closed())
+                map_sftp_subsystem_init_error(
+                    "SFTP-Init fehlgeschlagen",
+                    e,
+                    self.handle.is_closed(),
+                )
             })?;
         Ok(Box::new(RusshSftpSession::new(
             client,

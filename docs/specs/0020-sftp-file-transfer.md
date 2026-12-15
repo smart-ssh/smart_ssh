@@ -254,12 +254,16 @@ Fähigkeiten des Servers neu gebildet, nicht nur beim Verbinden; ändern sich di
 Fähigkeiten in der Sitzung (z. B. nach einer Wiederverbindung), gilt das ab der
 nächsten Nachricht. Fehlt der SFTP-Kanal (z. B. weil das Öffnen beim Verbinden
 kurz fehlschlug), versucht die App vor dieser Neubildung einmal, ihn zu öffnen
-(nur Subsystem, zeitlich begrenzt, kein Prozess auf dem Server); gelingt das,
+(nur über das SFTP-Subsystem, nie über einen Exec-Kanal, zeitlich begrenzt
+einschließlich der Wartezeit auf andere Zugriffe auf die Sitzung); gelingt das,
 sind die Dateiwerkzeuge wieder da. Scheitert der Versuch, bleiben sie
 verborgen, ohne Fehlermeldung und ohne die Nachricht über die Zeitgrenze hinaus
-zu verzögern. Lehnt der Server das SFTP-Subsystem ausdrücklich ab, wird das
-für die Sitzung gemerkt und nicht bei jeder Nachricht neu versucht (bis zu einer
-Wiederverbindung).
+zu verzögern. Eine endgültige Absage des Servers – er lehnt das SFTP-Subsystem
+ab oder beendet den Kanal, bevor er sich meldet – wird für die Sitzung gemerkt
+(auch wenn sie schon beim Verbinden kam) und nicht bei jeder Nachricht neu
+versucht, bis zu einer Wiederverbindung oder einem später gelungenen Öffnen
+(etwa im Dateibrowser). Eine Zeitüberschreitung gilt nicht als endgültig; der
+nächste Versuch kommt mit der nächsten Nachricht.
 
 Schlägt die KI trotzdem eine Aktion einer entfallenen Art vor (und kommt ein
 MCP-Client mit einer solchen Aktion), endet sie sofort mit einem Fehler – ohne

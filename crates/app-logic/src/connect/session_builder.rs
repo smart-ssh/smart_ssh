@@ -216,11 +216,16 @@ pub async fn build_session(
     let is_root = exec_probes.is_root;
     let exec = exec_probes.exec;
     let fallback = crate::sftp_open::Fallback::for_exec(exec);
+    // Issue #1846: a definitive "no" is handed to the session, so the
+    // per-message retry of the open does not ask again.
+    let mut sftp_subsystem_refused = false;
     let connect_sftp =
         match crate::sftp_open::open_sftp(transport.as_mut(), fallback, deadline).await {
             Ok(opened) => Some(opened),
             Err(err) => {
                 tracing::info!(code = err.code(), "SFTP is not available on this server");
+                sftp_subsystem_refused =
+                    matches!(err, ssh_manager_core::ssh::SshError::SftpUnavailable(_));
                 None
             }
         };
@@ -549,6 +554,7 @@ pub async fn build_session(
     .with_start_directory(start_directory)
     .with_is_root(is_root)
     .with_capabilities(capabilities)
+    .with_sftp_subsystem_refused(sftp_subsystem_refused)
     .with_usage_reporting(Some(ai_usage_reporting))
     .with_activity_reporting(activity_reporting);
     if let Some((sftp, _)) = connect_sftp {

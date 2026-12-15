@@ -254,6 +254,26 @@ pub(crate) fn map_sftp_init_error(
     }
 }
 
+/// Issue #1846: like [`map_sftp_init_error`] for the `sftp` subsystem, where
+/// the server accepted the request. If the channel then ends while the
+/// session lives (the server closed it before the SFTP version reply), that
+/// is a definitive [`SshError::SftpUnavailable`]; a timeout stays transient
+/// (a `ChannelError`), as does everything that is not a closed channel.
+pub(crate) fn map_sftp_subsystem_init_error(
+    context: &str,
+    e: RusshSftpError,
+    session_closed: bool,
+) -> SshError {
+    if !is_session_gone(&e, session_closed)
+        && is_channel_gone(&e)
+        && !matches!(e, RusshSftpError::Timeout)
+    {
+        SshError::SftpUnavailable(format!("{context}: {e}"))
+    } else {
+        map_sftp_init_error(context, e, session_closed)
+    }
+}
+
 fn map_io_error(session: &SessionProbe, op: &str, path: &str, e: &std::io::Error) -> SshError {
     let message = format!("SFTP-{op} bei '{path}': {e}");
     session.closed_or_channel(message, is_channel_gone_io(e))
@@ -706,7 +726,8 @@ mod map_sftp_error_tests {
     use ssh_manager_core::ssh::SshError;
 
     use super::{
-        is_channel_gone, is_channel_gone_io, map_sftp_error, map_sftp_init_error, SessionProbe,
+        is_channel_gone, is_channel_gone_io, map_sftp_error, map_sftp_init_error,
+        map_sftp_subsystem_init_error, SessionProbe,
     };
 
     const PATH: &str = "/srv/data/report.txt";
@@ -867,6 +888,31 @@ mod map_sftp_error_tests {
                 );
                 assert_eq!(mapped.code(), "SSH_SESSION_CLOSED", "{label}");
             }
+        }
+    }
+
+    /// Issue #1846: the subsystem channel ending before the version reply is
+    /// definitive; a timeout, a lost session and other failures are not.
+    #[test]
+    fn test_subsystem_init_channel_end_is_definitive_but_timeout_is_not() {
+        let context = "SFTP-Init fehlgeschlagen";
+        for case in channel_gone_cases() {
+            let label = format!("{case:?}");
+            let timeout = matches!(case, RusshSftpError::Timeout);
+            let mapped = map_sftp_subsystem_init_error(context, case, false);
+            if timeout {
+                assert!(matches!(mapped, SshError::ChannelError(_)), "{label}");
+            } else {
+                assert!(matches!(mapped, SshError::SftpUnavailable(_)), "{label}");
+            }
+        }
+        for case in channel_gone_cases() {
+            let mapped = map_sftp_subsystem_init_error(context, case, true);
+            assert!(matches!(mapped, SshError::SessionClosed(_)), "{mapped:?}");
+        }
+        for case in other_cases() {
+            let mapped = map_sftp_subsystem_init_error(context, case, false);
+            assert!(matches!(mapped, SshError::ChannelError(_)), "{mapped:?}");
         }
     }
 

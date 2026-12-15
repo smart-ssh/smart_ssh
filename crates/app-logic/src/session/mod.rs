@@ -156,8 +156,9 @@ pub enum TerminalCommand {
 /// `app-logic` ihn setzen, ließe sich ein **erhöhter** Kanal hineinschieben —
 /// und KI und MCP liefen erhöht, entgegen Spec 0067 A. Befüllt wird er
 /// deshalb nur hier, aus dem Transport der Sitzung selbst
-/// ([`NormalSftpGuard::install`]; Aufrufer: `ensure_sftp_open`, der Connect
-/// und der Reconnect);
+/// ([`NormalSftpGuard::install`]; Aufrufer: `ensure_sftp_open`, der Connect,
+/// der Reconnect und der Wiederholungsversuch vor einem Chat-Turn,
+/// `retry_sftp_open_for_tools`);
 /// nach außen gibt [`Session::lock_sftp`] nur eine Referenz auf das
 /// Trait-Objekt heraus, und die lässt sich nicht ersetzen.
 #[derive(Default)]

@@ -1874,14 +1874,47 @@ mod retry_sftp_for_tools {
 
     #[tokio::test]
     async fn test_refused_subsystem_is_not_retried_per_message() {
-        let refused =
-            SshError::ChannelError(format!("x ({})", SshError::SFTP_SUBSYSTEM_REFUSED_MARKER));
+        // Refused request, or accepted and then ended before the version
+        // reply: both are `SftpUnavailable`.
+        let refused = SshError::SftpUnavailable("refused".to_string());
         let (session, calls) = session_with(usize::MAX, refused).await;
         for _ in 0..3 {
             session.retry_sftp_open_for_tools().await;
         }
         assert!(!session.capabilities().sftp);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn test_timeouts_and_other_channel_errors_are_not_remembered() {
+        for error in [SshError::Timeout, SshError::ChannelError("x".to_string())] {
+            let (session, calls) = session_with(usize::MAX, error).await;
+            for _ in 0..3 {
+                session.retry_sftp_open_for_tools().await;
+            }
+            assert_eq!(calls.load(Ordering::SeqCst), 3);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_refusal_seen_at_connect_is_not_retried() {
+        let (session, calls) = session_with(0, SshError::Timeout).await;
+        let session = session.with_sftp_subsystem_refused(true);
+        session.retry_sftp_open_for_tools().await;
+        assert!(!session.capabilities().sftp);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    /// The bound covers the wait for the SFTP lock too.
+    #[tokio::test(start_paused = true)]
+    async fn test_wait_for_a_busy_lock_is_bounded() {
+        let (session, calls) = session_with(0, SshError::Timeout).await;
+        let _busy = session.lock_sftp().await;
+        let started = tokio::time::Instant::now();
+        session.retry_sftp_open_for_tools().await;
+        assert_eq!(started.elapsed(), crate::check_deadline::PROBE_TIMEOUT);
+        assert!(!session.capabilities().sftp);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test(start_paused = true)]
