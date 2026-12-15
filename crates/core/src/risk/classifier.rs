@@ -546,7 +546,7 @@ pub(super) const RESHELL_COMMANDS: &[&str] = &[
 
 /// Archivierer/Kopierer, die ein ganzes Verzeichnis einpacken bzw.
 /// übertragen können (`tar cf - ~/.ssh | base64`).
-const ARCHIVE_COMMANDS: &[&str] = &["tar", "zip", "cpio", "7z", "rsync", "scp"];
+pub(super) const ARCHIVE_COMMANDS: &[&str] = &["tar", "zip", "cpio", "7z", "rsync", "scp"];
 
 /// Wie [`extended_secret_read_reason`], mit geerbten `cd`-Präfixen und
 /// Rekursionstiefe für Code-Strings einer weiteren Shell.

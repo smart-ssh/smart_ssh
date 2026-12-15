@@ -342,6 +342,13 @@ fn archiving_a_secret_directory_relative_to_a_cd_or_tar_directory_escalates() {
         "cd ~ && tar czf x.tgz .ss?",
         "cd ~/.config && tar czf x.tgz gc*",
         "tar -C ~ czf x.tgz .*",
+        "tar czCf ~/.config x.tgz gcloud",
+        "tar cCf ~ x.tgz .ssh",
+        "tar -czCf ~/.config x.tgz gcloud",
+        "tar -cC~/.config -f x.tgz gcloud",
+        "tar czf x.tgz ~/.[!a]sh",
+        "tar czf x.tgz ~/.[^a]sh",
+        "tar czf x.tgz ~/.[r-t]sh",
     ] {
         assert!(secret_path_read_reason(c).is_some(), "{c}");
     }
@@ -351,7 +358,22 @@ fn archiving_a_secret_directory_relative_to_a_cd_or_tar_directory_escalates() {
         "tar -C ~ -C /tmp czf x.tgz other",
         "tar czf x.tgz ~/docs/.",
         "cd ~/proj && tar czf x.tgz src/*.rs",
+        "tar czf x.tgz a b c d e f",
     ] {
         assert!(secret_path_read_reason(c).is_none(), "{c}");
     }
+}
+
+#[test]
+fn many_relative_tar_directories_escalate_quickly() {
+    let command = format!(
+        "tar {} czf x.tgz data",
+        (0..40)
+            .map(|i| format!("-C d{i}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    let started = std::time::Instant::now();
+    assert!(secret_path_read_reason(&command).is_some());
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }

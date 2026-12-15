@@ -97,3 +97,10 @@ lexer/resolver (a combined output redirection between a command and its
 sub-command in a later chain segment, a redirection glued to the command word
 behind a wrapper) are tracked in their own follow-up issue. The filter engine
 still applies to all of them.
+
+Archive/transfer commands that pack a whole credential directory are followed
+through `cd` steps and `tar` directory options (`-C`, `--directory`, option
+clusters, old-style bundles without a dash). Not followed: working-directory
+changes through `cd -`/`OLDPWD`, `CDPATH`, and a `HOME` set at run time. The
+check follows at most 64 candidate base directories (repeated relative `-C`)
+and asks beyond that. The filter engine still applies to all of them.

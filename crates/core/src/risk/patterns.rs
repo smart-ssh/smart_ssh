@@ -327,6 +327,7 @@ pub(super) const SECRET_DIRECTORY_NAMES: &[&str] = &[
     ".azure",
     ".terraform.d",
     ".config/gcloud",
+    "etc/ssl/private",
 ];
 
 /// Aufruf von `sftp-server` am Anfang eines Teilkommandos, direkt oder per
