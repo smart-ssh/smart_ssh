@@ -349,6 +349,14 @@ fn archiving_a_secret_directory_relative_to_a_cd_or_tar_directory_escalates() {
         "tar czf x.tgz ~/.[!a]sh",
         "tar czf x.tgz ~/.[^a]sh",
         "tar czf x.tgz ~/.[r-t]sh",
+        "cd ~ && tar czf x.tgz .[!a]sh",
+        "cd ~ && tar czf x.tgz .[[:alpha:]]sh",
+        "cd ~/.config && tar czf x.tgz [g]cloud",
+        "tar -C ~ czf x.tgz .[^x]sh",
+        "tar cCbf ~ 20 x.tgz .ssh",
+        "tar cbCf 20 ~ x.tgz .ssh",
+        "tar cbbCf 1 2 ~ x.tgz .ssh",
+        "tar cvvfbC x.tgz 20 ~ .ssh",
     ] {
         assert!(secret_path_read_reason(c).is_some(), "{c}");
     }
@@ -359,6 +367,7 @@ fn archiving_a_secret_directory_relative_to_a_cd_or_tar_directory_escalates() {
         "tar czf x.tgz ~/docs/.",
         "cd ~/proj && tar czf x.tgz src/*.rs",
         "tar czf x.tgz a b c d e f",
+        "tar -C /tmp czf x.tgz src/*.rs",
     ] {
         assert!(secret_path_read_reason(c).is_none(), "{c}");
     }
@@ -376,4 +385,23 @@ fn many_relative_tar_directories_escalate_quickly() {
     let started = std::time::Instant::now();
     assert!(secret_path_read_reason(&command).is_some());
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
+fn a_command_at_the_length_limit_finishes_within_the_work_budget() {
+    let limit = crate::filter::DEFAULT_MAX_COMMAND_LENGTH;
+    let relative = format!("tar czf x.tgz -C d {}", "a ".repeat((limit - 64) / 2));
+    let bundle = format!("cd d && tar czf x.tgz {}", "ab ".repeat((limit - 64) / 3));
+    for command in [relative, bundle] {
+        assert!(command.len() <= limit);
+        let started = std::time::Instant::now();
+        let _ = secret_path_read_reason(&command);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+    // A command that spends the budget asks instead of passing.
+    let heavy = format!(
+        "cd d && tar c -C e {} gcloud",
+        "x/".repeat((limit - 64) / 2)
+    );
+    assert!(secret_path_read_reason(&heavy).is_some());
 }

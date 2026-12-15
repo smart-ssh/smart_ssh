@@ -100,7 +100,24 @@ still applies to all of them.
 
 Archive/transfer commands that pack a whole credential directory are followed
 through `cd` steps and `tar` directory options (`-C`, `--directory`, option
-clusters, old-style bundles without a dash). Not followed: working-directory
-changes through `cd -`/`OLDPWD`, `CDPATH`, and a `HOME` set at run time. The
-check follows at most 64 candidate base directories (repeated relative `-C`)
-and asks beyond that. The filter engine still applies to all of them.
+clusters, old-style bundles without a dash). The check is deliberately broad
+and asks rather than emulating the shell:
+
+- Any word with a bracket expression (class, negation, range) asks when it is
+  relative to a `cd`/`-C` base; an absolute word with a bracket segment matches
+  every secret directory name of that depth.
+- A bundle without a dash reads every following word as a possible argument,
+  however many argument letters it has. A dashed cluster reads only the next
+  word, so a dashed cluster with several argument letters before `C`
+  (`-cbCf 20 ~ x`) is not followed.
+- The check follows at most 512 candidate base directories (repeated relative
+  `-C`, or many words after a dash-less bundle) and has a work budget for the
+  whole check; either limit exhausted makes the command ask. A plain `tar czf
+  x.tgz` with many files and no dash therefore asks.
+
+Not followed: working-directory changes through `cd -`/`OLDPWD`, `CDPATH`, and
+a `HOME` set at run time (also for the relative `dd` target, and beyond the
+`cd`-step limit); `tar` options from the environment (`TAR_OPTIONS`);
+`bsdtar`'s own option spellings; brace expansion; and shell-option globbing
+(`dotglob`, `extglob`) for archives. The filter engine still applies to all of
+them.

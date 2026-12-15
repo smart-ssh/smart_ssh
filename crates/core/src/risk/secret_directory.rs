@@ -30,54 +30,36 @@ fn has_glob_chars(word: &str) -> bool {
 }
 
 /// Does a shell glob segment match one path segment? A leading `*` or `?`
-/// never matches a leading dot (shell rule); anything else may, which only
-/// errs towards asking.
+/// never matches a leading dot (shell rule). A segment with a bracket
+/// expression is not emulated (classes, negation and ranges): it matches
+/// everything, which only errs towards asking.
 fn glob_segment_matches(pattern: &str, segment: &str) -> bool {
+    if pattern.contains('[') {
+        return true;
+    }
     if segment.starts_with('.') && pattern.starts_with(['*', '?']) {
         return false;
     }
-    let chars: Vec<char> = pattern.chars().collect();
-    let mut regex = String::from("^");
-    let mut index = 0;
-    while index < chars.len() {
-        let ch = chars[index];
-        index += 1;
-        match ch {
-            '*' => regex.push_str(".*"),
-            '?' => regex.push('.'),
-            '[' => {
-                // A bracket expression: `!`/`^` negate, `a-z` is a range. A
-                // `]` right after the opening is a member, not the end.
-                let start = index + usize::from(matches!(chars.get(index), Some('!' | '^')));
-                let close = chars
-                    .iter()
-                    .enumerate()
-                    .skip(start + 1)
-                    .find(|(_, c)| **c == ']')
-                    .map(|(position, _)| position);
-                let Some(close) = close else {
-                    regex.push_str("\\[");
-                    continue;
-                };
-                regex.push('[');
-                if start > index {
-                    regex.push('^');
-                }
-                for member in &chars[start..close] {
-                    match member {
-                        '-' => regex.push('-'),
-                        other => regex.push_str(&regex::escape(&other.to_string())),
-                    }
-                }
-                regex.push(']');
-                index = close + 1;
-            }
-            other => regex.push_str(&regex::escape(&other.to_string())),
+    let pattern: Vec<char> = pattern.chars().collect();
+    let segment: Vec<char> = segment.chars().collect();
+    let (mut p, mut s) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while s < segment.len() {
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == segment[s]) {
+            p += 1;
+            s += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            star = Some((p, s));
+            p += 1;
+        } else if let Some((star_p, star_s)) = star {
+            p = star_p + 1;
+            s = star_s + 1;
+            star = Some((star_p, star_s + 1));
+        } else {
+            return false;
         }
     }
-    regex.push('$');
-    // An unparsable bracket expression errs towards asking.
-    regex::Regex::new(&regex).map_or(true, |re| re.is_match(segment))
+    pattern[p..].iter().all(|c| *c == '*')
 }
 
 /// Can a glob word expand to a secret directory? The last path components of
@@ -96,17 +78,40 @@ fn glob_names_secret_directory(path: &str) -> bool {
 }
 
 /// Most candidate base directories followed before the check gives up and asks.
-const MAX_BASES: usize = 64;
+const MAX_BASES: usize = 512;
+
+/// Work (bytes of paths built and matched) the whole check may spend before
+/// it gives up and asks, so a long crafted command cannot stall it.
+const WORK_BUDGET: usize = 4_000_000;
+
+/// Counts the work of one check; `spend` is false once the budget is gone.
+struct WorkBudget(usize);
+
+impl WorkBudget {
+    fn spend(&mut self, amount: usize) -> bool {
+        match self.0.checked_sub(amount.max(1)) {
+            Some(rest) => {
+                self.0 = rest;
+                true
+            }
+            None => {
+                self.0 = 0;
+                false
+            }
+        }
+    }
+}
 
 /// Directory values a tar-style word hands out. Words are lower-cased, so
 /// `-C` shows as `-c`. Covers `-C dir`, a glued `-Cdir`, the letter anywhere
 /// in an option cluster (`-czCf dir …`, `-cC`), `--directory dir` and
 /// `--directory=dir`, and GNU's unambiguous long-option prefixes
 /// (`--dir`, `--direct…`). The first argument of an archiver without a dash
-/// is an old-style bundle (`tar czCf dir x.tgz`) and is read the same way.
-/// Every `c` of a cluster counts as the directory letter, since the create
-/// letter looks the same lower-cased. Reading more words as directories than
-/// tar does only errs towards asking.
+/// is an old-style bundle (`tar czCf dir x.tgz`): every following word may be
+/// one of its arguments, however many argument letters it has. Every `c` of a
+/// cluster counts as the directory letter, since the create letter looks the
+/// same lower-cased. Reading more words as directories than tar does only
+/// errs towards asking.
 fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
     let text = words[index].text.as_str();
     let next = words.get(index + 1).map(|next| next.text.as_str());
@@ -134,9 +139,10 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
             }
         }
         if cluster.contains('c') {
-            // An old-style bundle takes its option arguments (`f`, `C`) from
-            // the words after it, in letter order.
-            let following = if dashed { 1 } else { 2 };
+            // An old-style bundle takes its option arguments (`f`, `C`, `b`, …)
+            // from the words after it, in letter order: read all of them. A
+            // dashed cluster reads only the next word.
+            let following = if dashed { 1 } else { usize::MAX };
             values.extend(
                 words[index + 1..]
                     .iter()
@@ -156,6 +162,7 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
 /// directory option is resolved against every earlier base, as tar does for
 /// repeated `-C`.
 pub(super) fn archives_secret_directory(words: &[ShellWord], cd_prefixes: &[String]) -> bool {
+    let mut budget = WorkBudget(WORK_BUDGET);
     let mut bases: Vec<String> = cd_prefixes.to_vec();
     for index in 0..words.len() {
         for dir in directory_option_values(words, index) {
@@ -164,29 +171,44 @@ pub(super) fn archives_secret_directory(words: &[ShellWord], cd_prefixes: &[Stri
             if !dir.starts_with(['/', '~']) {
                 added.extend(bases.iter().map(|base| format!("{base}{dir}/")));
             }
+            let cost: usize = added.iter().map(String::len).sum::<usize>() + dir.len();
             bases.extend(added);
             bases.sort();
             bases.dedup();
-            if bases.len() > MAX_BASES {
-                // Too many candidate directories to follow: ask.
+            // Too many candidate directories to follow, or too much work: ask.
+            if bases.len() > MAX_BASES || !budget.spend(cost + bases.len()) {
                 return true;
             }
         }
     }
-    words.iter().any(|word| {
-        let normalized = normalize_path(&word.text);
-        if is_secret_directory(&normalized)
-            || (has_glob_chars(&normalized) && glob_names_secret_directory(&normalized))
-        {
+    let names_secret = |path: &str| {
+        is_secret_directory(path) || (has_glob_chars(path) && glob_names_secret_directory(path))
+    };
+    for word in words {
+        if !budget.spend(word.text.len()) {
             return true;
         }
-        !word.text.starts_with(['/', '~', '-'])
-            && bases.iter().any(|base| {
-                let joined = normalize_path(&format!("{base}{}", word.text));
-                is_secret_directory(&joined)
-                    || (has_glob_chars(&joined) && glob_names_secret_directory(&joined))
-            })
-    })
+        let normalized = normalize_path(&word.text);
+        if names_secret(&normalized) {
+            return true;
+        }
+        if word.text.starts_with(['/', '~', '-']) {
+            continue;
+        }
+        // A bracket glob relative to a base is not followed: it asks.
+        if !bases.is_empty() && word.text.contains('[') {
+            return true;
+        }
+        for base in &bases {
+            if !budget.spend(base.len() + word.text.len()) {
+                return true;
+            }
+            if names_secret(&normalize_path(&format!("{base}{}", word.text))) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -194,12 +216,12 @@ mod tests {
     use super::glob_segment_matches;
 
     #[test]
-    fn bracket_negation_and_ranges_match_like_the_shell() {
-        assert!(glob_segment_matches(".[!a]sh", ".ssh"));
-        assert!(glob_segment_matches(".[^a]sh", ".ssh"));
-        assert!(glob_segment_matches(".[r-t]sh", ".ssh"));
-        assert!(!glob_segment_matches(".[!s]sh", ".ssh"));
-        assert!(!glob_segment_matches(".[a-c]sh", ".ssh"));
-        assert!(glob_segment_matches(".[s]sh", ".ssh"));
+    fn wildcards_match_like_the_shell_and_brackets_match_everything() {
+        assert!(glob_segment_matches(".s*", ".ssh"));
+        assert!(glob_segment_matches(".ss?", ".ssh"));
+        assert!(!glob_segment_matches("*ssh", ".ssh"));
+        assert!(!glob_segment_matches(".s?", ".ssh"));
+        assert!(glob_segment_matches("[!a]ssh", ".ssh"));
+        assert!(glob_segment_matches(".[!s]sh", ".ssh"));
     }
 }
