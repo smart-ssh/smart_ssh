@@ -119,7 +119,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   (Besitzer/Gruppe/andere × lesen/schreiben/ausführen) und numerischer
   Eingabe sowie eigenen Kästchen für setuid, setgid und sticky (mit kurzem
   Hinweis). Für Ordner optional rekursiv, deutlich gekennzeichnet; das
-  Ergebnis nennt die Zahl der geänderten Einträge. Rekursiv arbeitet es wie
+  Ergebnis nennt die Zahl der geänderten Einträge (nicht, wenn die Änderung
+  im erhöhten Modus als Befehl auf dem Server läuft, s. u.). Rekursiv arbeitet es wie
   `chmod -R` mit großem `X`: Dateien erhalten genau die gewählten neun
   Rechtebits; Ordner erhalten dieselben Bits plus „ausführen“ für jede
   Klasse (Besitzer/Gruppe/andere), die „lesen“ hat, damit sie betretbar
@@ -143,7 +144,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   rekursive chmod (erst lesen, dann von unten nach oben ändern), folgt
   symbolischen Links nicht (Links unterhalb des Ordners bleiben unberührt),
   zeigt eine Fortschrittszeile mit Abbrechen-Knopf („Besitzer ändern: …“)
-  und meldet am Ende die Zahl geänderter Einträge; bei einem Fehler mitten
+  und meldet am Ende die Zahl geänderter Einträge (nicht bei einem Befehl
+  auf dem Server, s. u.); bei einem Fehler mitten
   im Baum bleibt Geändertes geändert und der Fehler wird gezeigt. Ohne erhöhte
   Rechte entscheidet der Server (meist darf nur root den Besitzer ändern); ein
   Rechtefehler wird klar angezeigt. Im erhöhten Modus (Spec 0067/0085) läuft
@@ -160,6 +162,84 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   der Dialog vorab, wie viele Dateien und Ordner gelöscht werden (Vorschau
   wie beim zweistufigen Löschen eines Servers). Ordner werden von unten nach
   oben geleert und entfernt.
+- **Baum ändert sich während der Aktion:** Rekursives Löschen, chmod und chown
+  bleiben im gewählten Ordner, auch wenn sich der Baum ändert, während sie
+  laufen. Vor jedem Auflisten und jeder Änderung prüft die App, dass der Pfad
+  noch an dieselbe Stelle unterhalb des gewählten Ordners führt und keiner der
+  Ordner auf dem Weg (bei chmod/chown auch der Eintrag selbst) inzwischen ein
+  Link ist (eine Anfrage nach dem kanonischen Pfad, sonst ein `lstat` je
+  Ebene). Ist das nicht mehr so, bricht die Aktion an dieser Stelle mit
+  einer übersetzten Meldung ab, die sagt, dass sich der Ordner geändert hat,
+  und den nächsten Schritt nennt (Fehlercode `SSH_SFTP_TREE_CHANGED`). Ist die gewählte Wurzel selbst inzwischen ein Link,
+  endet die Aktion ebenso, bevor etwas geändert wird;
+  schon Gelöschtes bzw. Geändertes bleibt. Die Prüfung engt das Fenster ein,
+  schließt es aber nicht: Prüfung und Aktion sind getrennte Anfragen, es
+  bleibt ein kurzes Restfenster (Threat Model, Abschnitt 6). Kosten: je
+  Eintrag eine zusätzliche Anfrage, ohne die Erweiterung eine je Ebene.
+- **Im erhöhten Modus auf dem Server:** Rekursives Löschen, chmod und chown
+  laufen dort als ein einziger sudo-Befehl (`rm -rf -- <Pfad>`,
+  `chmod -R -- <Modus> .` bzw. `chown -R -P -h -- <Besitzer> .` im
+  betretenen Wurzelordner, unter `/bin/sh -c`, Pfad passend gequotet) – aber nur mit Werkzeugen, die
+  den Baum über offene Ordner durchgehen und keinem Link folgen. Der Befehl
+  prüft das selbst, bevor er etwas ändert: `rm` und `chown` müssen GNU
+  coreutils oder BSD/macOS sein, `chmod` nur GNU coreutils (BSD/macOS-`chmod`
+  folgt einem Link als letzter Pfadteil). BusyBox und alles Unbekannte gehen
+  den Baum über Pfade durch und folgen einem während des Laufs ersetzten
+  Ordner; dort läuft stets der geprüfte Einzelschritt-Weg, ebenso bei einem
+  Pfad mit dem Ersatzzeichen U+FFFD (ein nicht-UTF-8-Name, der sich nicht
+  ansprechen lässt). Vor dem Werkzeug prüft der Befehl die Wurzel: für chmod
+  und chown muss sie ein Ordner und kein Link sein, für Löschen muss sie
+  existieren (ein Link zählt, er selbst wird entfernt); sonst ändert er
+  nichts und die Einzelschritte laufen (und melden z. B. „nicht gefunden“).
+  chmod und chown betreten die Wurzel (`cd`) und arbeiten auf `.`; ein
+  Vergleich des physischen Arbeitsordners (`cd -P`, gelesen vom externen `pwd`-Programm statt vom Shell-Builtin; fehlt es, gilt die Prüfung als nicht bestanden) mit dem
+  gewählten Pfad fängt eine dazwischen durch einen Link ersetzte Wurzel (oder
+  einen ersetzten Ordner darüber) ab, gleich auf welchem Dateisystem das Ziel
+  liegt (dann ändert der Befehl nichts, und die Einzelschritte laufen); ein
+  gewählter Pfad, der nicht kanonisch ist (Link oberhalb, `..`), nimmt
+  deshalb die Einzelschritte.
+  Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
+  folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
+  Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel;
+  die Wurzel von chmod/chown ist nach dem Betreten kein Operand mehr (offen
+  bleibt nur ein Tausch nach dem `cd`; das Werkzeug arbeitet dann auf dem
+  betretenen, also dem gewählten Ordner). GNU-`chmod` ab 9.5 folgt keinem Link; ältere
+  Versionen ändern jeden Eintrag über seinen Namen und folgen einem Link als
+  letztem Teil: ein Eintrag unterhalb der Wurzel, der zwischen
+  dem Lesen des Ordners und der Änderung dieses Eintrags durch einen Link
+  ersetzt wird, wird verfolgt (Fenster: der Schritt eines Eintrags). Alle übrigen Fälle haben
+  das Fenster der Einzelschritte (eine Anfrage zwischen Prüfung und
+  Änderung). Werkzeugprüfung, Wurzelprüfung und Werkzeug laufen in einer
+  Shell unter demselben sudo und sehen so denselben `PATH`. Das gespeicherte
+  Sudo-Passwort geht nur an die eigene Passwortabfrage von sudo (Spec 0018,
+  Abschnitte 5 und 8; auch dieser Befehl gehört zu den Aufrufern des
+  gespeicherten Passworts). Das Löschen einer einzelnen Datei läuft im
+  erhöhten Modus ebenso als Befehl auf dem Server. Die Zeile zeigt, dass die Aktion
+  auf dem Server läuft (Spinner und „Läuft auf dem Server…“, ohne Zähler und
+  ohne Abbrechen-Knopf; wird die Aktion gestoppt – Ausschalten oder
+  Nutzerwechsel mit Bestätigung – oder der erhöhte Modus widerrufen, wird der
+  Kanal des Befehls geschlossen und die Aktion in der App beendet; die Zeile
+  zeigt „gestoppt“. Das ist nur eine Bitte an den Server: Das Werkzeug läuft
+  ohne Terminal und ohne `exec`, kann also bis zum Ende weiterlaufen (nicht
+  garantiert beendet); schon Geändertes bleibt; kurze Aktionen zeigen keine Zeile), und der Hinweis
+  verschwindet bei Erfolg, Fehler und Rückfall sofort; bei einem Fehler
+  bleibt die Zeile mit der Meldung stehen. Der Befehl hält die Verbindung
+  nicht für die ganze Dauer gesperrt: Terminal, andere Dateiaktionen und
+  Trennen bleiben möglich. Lässt sudo das Werkzeug nicht zu, fehlt es oder
+  scheitert es, läuft die Aktion mit den geprüften Einzelschritten weiter.
+  Für chmod wird der gewählte Modus symbolisch übergeben: erst Ausführen für
+  alle entziehen (`a-x`), dann Lesen und Schreiben wie gewählt, Ausführen wie
+  gewählt plus `X` für jede Klasse mit Lesen (z. B. 640 →
+  `a-x,u=rwX,g=rX,o-rwx`; die Teile mit `X` stehen vorn, „andere“ wird mit
+  `+`/`-` gesetzt, damit ein Sticky-Bit an Ordnern bleibt). Dateien erhalten
+  damit genau die gewählten Rechte (auch eine bisher ausführbare Datei: 644
+  ergibt 644), Ordner dieselben wie bei den Einzelschritten; setuid und
+  setgid an Ordnern bleiben (GNU-`chmod`). Enthält der Modus setuid, setgid
+  oder Sticky oder sollen Sonderbits übernommen werden, laufen die
+  Einzelschritte. Der Bestätigungsdialog ist unverändert. Im normalen Modus
+  bleibt es bei den geprüften Einzelschritten. „Der Baum hat sich geändert“
+  (`SSH_SFTP_TREE_CHANGED`) erscheint im Hinweis und in der Zeile in der
+  Sprache der Oberfläche.
 - **Fortschritt und Abbruch bei Ordnern:** Das rekursive Löschen eines Ordners
   und das rekursive Ändern von Rechten erscheinen als Zeile in derselben Liste
   wie die Übertragungen („Löschen: /tmp/gross“ bzw. „Rechte ändern: …“) mit
@@ -170,7 +250,8 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   „abgebrochen“ mit der Zahl geänderter Einträge. Endet der Vorgang mit einem
   Fehler, zeigt die Zeile den Fehler und ebenfalls die Zahl geänderter
   Einträge. Eine einzelne Datei und ein nicht rekursives Ändern der Rechte
-  zeigen keine Zeile. Im erhöhten Modus zählen diese Vorgänge zu den laufenden
+  zeigen keine Zeile; nur im erhöhten Modus kann auch eine einzelne Datei die
+  Zeile „Läuft auf dem Server…“ zeigen, wenn der Befehl lange läuft. Im erhöhten Modus zählen diese Vorgänge zu den laufenden
   Operationen, die der Dialog zum Beenden der erhöhten Rechte mit
   „x von y Einträgen“ auflistet.
 - **Umbenennen:** per Dialog. Existiert der Zielname schon, warnt die App.
@@ -269,6 +350,75 @@ Wie „Edit with…“ in Transfer-Clients:
    Eine Datei über 50 MB wird abgelehnt (Spec 0086, A1.2).
 2. **Öffnen** mit dem Standardprogramm des Betriebssystems oder mit dem
    Programm, das der Nutzer für die Endung festgelegt hat (Teil 5).
+   Eine Datei vom Server ist Inhalt zum Bearbeiten, nie ein Programm zum
+   Starten: Dateitypen, die das System ausführt, installiert oder denen es
+   folgt (Programme, Skripte, Installer, Verknüpfungen; je System eine feste
+   Liste, z. B. `.exe`, `.bat`, `.lnk`, `.ps1` unter Windows, `.command`,
+   `.pkg`, `.webloc` unter macOS, `.desktop`, `.AppImage` unter Linux),
+   öffnet die App **nie** mit dem Standardprogramm, sondern nur mit einem für
+   die Endung festgelegten Programm. Maßgeblich ist die letzte Endung, ohne
+   Rücksicht auf Groß-/Kleinschreibung und auf Punkte oder Leerzeichen am
+   Namensende; jeder Teil zwischen `:` wird zusätzlich für sich geprüft.
+   Auf jedem System gilt eine Endung mit Zeichen außerhalb von ASCII als
+   Programmtyp: Die Systeme falten Groß-/Kleinschreibung über ASCII hinaus
+   (Windows `ſ` zu `S`, macOS das Kelvin-Zeichen zu `k`), was keine Liste
+   abbilden kann. Unter Windows wird ein Name mit `:` gar nicht erst als
+   lokale Kopie angelegt (dort bezeichnet er einen Datenstrom). Die Listen
+   folgen den Download-Dateitypen gängiger Browser; unter macOS zählen auch
+   Profile, Zertifikate, Schlüsselbunde, Web-Archive und Erweiterungen.
+   Unter Linux zählen auch Windows-Programmtypen, die Wine öffnet (z. B.
+   `.exe`, `.msi`, `.bat`, `.lnk`, `.hta`, `.vbs`, `.reg`, `.url`). Bewusst
+   nicht in der Linux-Liste stehen `.js`, `.py` und `.sh`: Sie sind dort
+   alltägliche Textdateien zum Bearbeiten, und ein Standardprogramm, das sie
+   ausführt statt öffnet, ist unüblich; wer ein solches eingerichtet hat,
+   legt für die Endung ein Programm fest. Unter WSL (erkannt an der Interop-Registrierung
+   oder am Kernel-Release) öffnet die App Dateien
+   über die Windows-Shell, daher gelten dort die Linux- und die
+   Windows-Liste. Unter Windows und WSL zählt auch eine Klassenkennung als
+   Endung (`name.{…}`), weil die Windows-Shell dafür jedes registrierte
+   Programm wählt. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
+   Kopie aus dem Bearbeitungsordner dieser Sitzung, leitet den Typ aus dem
+   Namen auf der Platte erneut ab, liest das für die Endung festgelegte
+   Programm selbst aus den Einstellungen und gibt einen Programmtyp nie an
+   das Standardprogramm. Die Oberfläche nennt nur die Kopie und darf selbst
+   keine Pfade öffnen; sie kann die Einstellung der Programme je Endung aber
+   ändern. Deshalb prüft die App ein festgelegtes Programm: Ein Name ohne
+   Ordner wird über den Suchpfad aufgelöst (unter macOS auch in den
+   Programmordnern), und die Datei, zu der er führt, auch über einen Symlink,
+   wird zusätzlich zum eingestellten Namen beurteilt; dem System übergibt die
+   App den aufgelösten Pfad. Als Programm gilt unter Windows nur eine
+   `.exe`- oder `.com`-Datei, unter macOS nur ein Programmpaket (`.app`), unter
+   Linux nur eine ausführbare Datei; ein Skript (`#!`-Zeile) zählt mit, weil
+   Wrapper-Skripte gewöhnliche Programme sind, aber nur, wenn die
+   `#!`-Zeile aus genau einem absoluten Pfad besteht, der zu einer Shell
+   (`sh`, `bash`, `dash`, `ash`, `zsh`, `ksh`, `mksh`) führt, die selbst kein
+   Skript ist, oder aus dem absoluten Pfad von `env` und genau einem Namen
+   ohne Pfad, Option oder `NAME=wert`, den die Suchpfade zu einer solchen Shell
+   auflösen. Jedes andere Skript wird abgelehnt, ebenso eine `#!`-Zeile, die
+   nicht innerhalb der vom Kernel gelesenen Länge endet. Sie
+   lehnt es ab und öffnet die Kopie
+   dann nicht, wenn es eine Shell, ein Skript-Interpreter, ein Terminal, ein
+   Lader oder ein Starter ist (z. B. `sh`, `bash`, `python`, `perl`, `node`,
+   `osascript`, Terminal, `cmd`, `powershell`, `wscript`, `mshta`,
+   `rundll32`, `crontab`, jeweils auch mit Versionsnummer wie `python3.12`),
+   wenn es die Datei selbst an das Standardprogramm weitergibt (z. B.
+   `xdg-open`, `open`, `gio`, `explorer`, Dateimanager wie `nautilus` oder
+   `Finder`, Starter-Apps wie Automator), wenn es nicht auffindbar ist, wenn es
+   in den eigenen Ordnern der App oder im Download-Ordner liegt oder wenn die
+   Datei kein Programm der genannten Art ist. Die Prüfung ist eine Sperrliste
+   bekannter Namen und kann nicht vollständig sein: Ein Programm, das nicht
+   aufgeführt ist und die übergebene Datei ausführt, wird nicht erkannt. Fehlt ein Programm für einen
+   Programmtyp, meldet die App, warum die Datei nicht geöffnet wurde und wo
+   sich ein Programm festlegen lässt, und entfernt die Kopie wieder. Bei
+   einer Endung mit Zeichen außerhalb von ASCII lässt sich kein Programm
+   festlegen; dort nennt die Meldung nur den Grund, ohne diesen Hinweis.
+   Die Gründe der Ablehnung erscheinen in der Sprache der App. Gewöhnliche Text- und Konfigurationsdateien
+   öffnen unverändert.
+   Die Kopie trägt die Download-Markierung des Systems (Windows
+   `Zone.Identifier` mit Internetzone, macOS `com.apple.quarantine`), damit
+   das System sie wie einen Download behandelt. Lässt sich die Markierung
+   nicht setzen (z. B. Dateisystem ohne diese Möglichkeit), öffnet die Kopie
+   trotzdem; das Protokoll nennt den Fehler.
 3. **Überwachen** der lokalen Datei, solange sie in Bearbeitung ist.
 4. **Änderung erkannt** (der Nutzer speichert im Programm): Die App meldet
    „Datei X wurde lokal geändert. Auf den Server hochladen?“.
@@ -304,11 +454,10 @@ statt eine weitere hinzuzufügen. Ein erfolgreicher Upload meldet sich wie
 bisher.
 
 **Dateien mit führendem Punkt** (`.env.local`, `.bashrc`, `.gitignore`) lassen
-sich auf macOS, Linux und Windows gleich lokal öffnen. Die Freigabe zum Öffnen
-gilt weiter nur für den Ordner der Bearbeitungskopien; die Einstellung
-`requireLiteralLeadingDot: false` des Opener-Plugins sorgt nur dafür, dass
-Punkt-Dateien *innerhalb* dieses Ordners passen. Pfade außerhalb (auch
-Punkt-Dateien wie `~/.ssh/id_ed25519`) und Pfade mit `..` bleiben abgelehnt.
+sich auf macOS, Linux und Windows gleich lokal öffnen. Geöffnet wird nur eine
+Datei im Ordner der Bearbeitungskopien dieser Sitzung (die App prüft den
+aufgelösten Pfad); Pfade außerhalb (auch Punkt-Dateien wie
+`~/.ssh/id_ed25519`) und Pfade mit `..` bleiben abgelehnt.
 Die Bearbeitungskopie behält den Originalnamen.
 
 ## Teil 5: Standardprogramme je Dateityp
@@ -317,6 +466,8 @@ Die Bearbeitungskopie behält den Originalnamen.
   (z. B. `.conf` in einem Code-Editor). Ohne Eintrag gilt das
   Betriebssystem-Standardprogramm.
 - Die Einstellung ist rein lokal, ohne Bezug zum Server.
+- Für ausführbare Dateitypen (Teil 4, Schritt 2) ist ein hier festgelegtes
+  Programm die einzige Art, sie lokal zu öffnen.
 
 ## Invarianten
 

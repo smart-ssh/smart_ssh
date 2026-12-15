@@ -10,6 +10,8 @@ use ssh_manager_core::ai::{AiError, AiEvent, AiProvider};
 use crate::events::TestEmitter;
 use crate::test_support::log_capture;
 
+use ssh_manager_core::filter::FilterEngine;
+
 use super::super::test_support::*;
 use super::*;
 
@@ -164,4 +166,320 @@ async fn test_stop_during_wait_logs_stopped_by_user() {
     let log = log_capture::recorded_text();
     assert!(log.contains("\"outcome\":\"stopped_by_user\""), "{log}");
     assert!(log.contains("\"duration_ms\":7000"), "{log}");
+}
+
+/// Issue #2044: the time a person takes to decide on a proposed action does
+/// not count toward the total deadline; the rest of the round still runs.
+#[tokio::test(start_paused = true)]
+async fn test_user_wait_does_not_count_toward_the_total_deadline() {
+    let provider = MockAiProvider::with_rounds(vec![
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: "rm -rf /data".to_string(),
+            }),
+            AiEvent::TextDelta("after the decision".to_string()),
+            AiEvent::Done,
+        ],
+        vec![AiEvent::Done],
+    ]);
+    let session = session_with_ai_provider(
+        provider,
+        MockSshTransport::default().with_response("rm -rf /data", output("")),
+    );
+    session.ai.context.lock().await.history.push(ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text("hello".to_string()),
+    });
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let profile_store = InMemoryProfileStore::default();
+    let turn = run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = async {
+        let id = loop {
+            if let Some(id) =
+                *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.pending_action)
+            {
+                break id;
+            }
+            tokio::task::yield_now().await;
+        };
+        tokio::time::advance(TOTAL_REQUEST_DEADLINE + Duration::from_secs(100)).await;
+        confirmations
+            .resolve(&id, ActionUserDecision::Approve)
+            .expect("still pending");
+    };
+    tokio::join!(turn, responder);
+
+    let events = names(&emitter);
+    assert!(
+        events.iter().all(|(n, _)| n != "chat-error"),
+        "no error after a long user wait: {events:?}"
+    );
+    assert!(events
+        .iter()
+        .any(|(n, p)| n == "chat-text-delta" && p.to_string().contains("after the decision")));
+}
+
+/// Issue #2044: a provider that closes the stream with an error while the
+/// user decided does not leave an error card; the approved action still runs
+/// and its follow-up round starts (as it does after a short wait too). Without a long wait the error is shown.
+#[tokio::test(start_paused = true)]
+async fn test_stream_error_after_a_long_user_wait_is_not_an_error_card() {
+    let two_days = Duration::from_secs(2 * 24 * 3600);
+    let closed = || AiError::NetworkError("stream closed".to_string());
+    // (wait, approve, error, error card expected)
+    for (wait, approve, error, expect_error) in [
+        (two_days, true, closed(), false),
+        (Duration::ZERO, true, closed(), true),
+        // A denied proposal executes nothing: the error is not hidden.
+        (two_days, false, closed(), true),
+        // Only transport-class errors count as a closed stream.
+        (two_days, true, AiError::AuthenticationFailed, true),
+        // ProviderUnavailable is the catch-all of unclassified errors.
+        (
+            two_days,
+            true,
+            AiError::ProviderUnavailable("boom".to_string()),
+            true,
+        ),
+    ] {
+        let provider = MockAiProvider::with_rounds(vec![
+            vec![
+                AiEvent::ActionProposed(AiAction::SuggestCommand {
+                    command: "rm -rf /data".to_string(),
+                }),
+                AiEvent::Error(error),
+            ],
+            vec![AiEvent::Done],
+        ]);
+        let session = session_with_ai_provider(
+            provider,
+            MockSshTransport::default().with_response("rm -rf /data", output("")),
+        );
+        session.ai.context.lock().await.history.push(ChatMessage {
+            role: Role::User,
+            content: MessageContent::Text("hello".to_string()),
+        });
+        let emitter = TestEmitter::default();
+        let confirmations = ConfirmationRegistry::new();
+        let profile_store = InMemoryProfileStore::default();
+        let turn = run_chat_turn(
+            &session,
+            Uuid::new_v4(),
+            &emitter,
+            &profile_store,
+            &confirmations,
+        );
+        let responder = async {
+            let id = loop {
+                if let Some(id) =
+                    *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.pending_action)
+                {
+                    break id;
+                }
+                tokio::task::yield_now().await;
+            };
+            tokio::time::advance(wait).await;
+            let decision = if approve {
+                ActionUserDecision::Approve
+            } else {
+                ActionUserDecision::Deny
+            };
+            confirmations.resolve(&id, decision).expect("still pending");
+        };
+        tokio::join!(turn, responder);
+
+        let events = names(&emitter);
+        let has_error = events.iter().any(|(n, _)| n == "chat-error");
+        assert_eq!(
+            has_error, expect_error,
+            "wait {wait:?}, approve {approve}: {events:?}"
+        );
+        if approve {
+            assert!(
+                events
+                    .iter()
+                    .any(|(n, _)| n == "chat-auto-continuation-started"),
+                "the approved action's follow-up round starts: wait {wait:?}"
+            );
+        }
+    }
+}
+
+/// Issue #2044: the hidden-error flag covers the first event after the wait
+/// only; an error later in the same round is shown.
+#[tokio::test(start_paused = true)]
+async fn test_stream_error_after_the_first_event_is_still_an_error_card() {
+    let provider = MockAiProvider::with_rounds(vec![
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: "rm -rf /data".to_string(),
+            }),
+            AiEvent::TextDelta("more".to_string()),
+            AiEvent::Error(AiError::NetworkError("late".to_string())),
+        ],
+        vec![AiEvent::Done],
+    ]);
+    let session = session_with_ai_provider(
+        provider,
+        MockSshTransport::default().with_response("rm -rf /data", output("")),
+    );
+    session.ai.context.lock().await.history.push(ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text("hello".to_string()),
+    });
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let profile_store = InMemoryProfileStore::default();
+    let turn = run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = async {
+        let id = loop {
+            if let Some(id) =
+                *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.pending_action)
+            {
+                break id;
+            }
+            tokio::task::yield_now().await;
+        };
+        tokio::time::advance(Duration::from_secs(2 * 24 * 3600)).await;
+        confirmations
+            .resolve(&id, ActionUserDecision::Approve)
+            .expect("still pending");
+    };
+    tokio::join!(turn, responder);
+    assert!(names(&emitter).iter().any(|(n, _)| n == "chat-error"));
+}
+
+/// Issue #2044: a quick approval followed by a long command run (the
+/// decision wait itself was short) must still show a transport error as an
+/// error card: only the confirmation wait counts, not the run.
+#[tokio::test(start_paused = true)]
+async fn test_quick_approval_then_long_command_run_still_shows_the_error_card() {
+    let provider = MockAiProvider::with_rounds(vec![
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: "rm -rf /data".to_string(),
+            }),
+            AiEvent::Error(AiError::NetworkError("stream closed".to_string())),
+        ],
+        vec![AiEvent::Done],
+    ]);
+    let session = session_with_ai_provider(
+        provider,
+        MockSshTransport::default()
+            .with_response("rm -rf /data", output(""))
+            .with_delay("rm -rf /data", Duration::from_secs(3600)),
+    );
+    session.ai.context.lock().await.history.push(ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text("hello".to_string()),
+    });
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let profile_store = InMemoryProfileStore::default();
+    let turn = run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &profile_store,
+        &confirmations,
+    );
+    let responder = async {
+        let id = loop {
+            if let Some(id) =
+                *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.pending_action)
+            {
+                break id;
+            }
+            tokio::task::yield_now().await;
+        };
+        confirmations
+            .resolve(&id, ActionUserDecision::Approve)
+            .expect("still pending");
+    };
+    tokio::join!(turn, responder);
+    assert!(
+        names(&emitter).iter().any(|(n, _)| n == "chat-error"),
+        "quick approval, long run: {:?}",
+        names(&emitter)
+    );
+}
+
+/// Issue #2044: an Allow rule auto-runs a long command (no user decision at
+/// all); a transport error right after it is still an error card.
+#[tokio::test(start_paused = true)]
+async fn test_long_rule_approved_auto_run_still_shows_the_error_card() {
+    let provider = MockAiProvider::with_rounds(vec![
+        vec![
+            AiEvent::ActionProposed(AiAction::SuggestCommand {
+                command: "echo long".to_string(),
+            }),
+            AiEvent::Error(AiError::NetworkError("stream closed".to_string())),
+        ],
+        vec![AiEvent::Done],
+    ]);
+    let mut session = session_with_ai_provider(
+        provider,
+        MockSshTransport::default()
+            .with_response("echo long", output(""))
+            .with_delay("echo long", Duration::from_secs(3600)),
+    );
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.ai.context.lock().await.history.push(ChatMessage {
+        role: Role::User,
+        content: MessageContent::Text("hello".to_string()),
+    });
+    let emitter = TestEmitter::default();
+    run_chat_turn(
+        &session,
+        Uuid::new_v4(),
+        &emitter,
+        &InMemoryProfileStore::default(),
+        &ConfirmationRegistry::new(),
+    )
+    .await;
+    let events = names(&emitter);
+    assert!(
+        events.iter().any(|(n, _)| n == "chat-error"),
+        "auto-run: {events:?}"
+    );
+}
+
+/// Issue #2044: only the confirmation wait makes an approval "long": a quick
+/// approval, a long wait that ended in a denial and a long wait without any
+/// approval suppress nothing.
+#[test]
+fn test_user_approval_counts_only_a_long_approved_confirmation_wait() {
+    use super::request_trace::UserApproval;
+    use crate::orchestration::ApprovalObserver;
+    let long = Duration::from_secs(3600);
+
+    let quick = UserApproval::default();
+    quick.confirmation_waited(Duration::from_secs(1));
+    quick.action_approved();
+    assert!(!quick.approved_after_long_wait());
+
+    let auto_run = UserApproval::default();
+    assert!(!auto_run.approved_after_long_wait());
+
+    let denied = UserApproval::default();
+    denied.confirmation_waited(long);
+    assert!(!denied.approved_after_long_wait());
+
+    let approved = UserApproval::default();
+    approved.confirmation_waited(long);
+    approved.action_approved();
+    assert!(approved.approved_after_long_wait());
 }

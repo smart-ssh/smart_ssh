@@ -161,7 +161,7 @@ pub fn show_warning(title: &str, message: &str) {
 }
 
 /// Welchen Knopf der Nutzer in einem Dialog mit Wahl gedrückt hat (Spec
-/// 0101, D1–D4).
+/// 0101, D1–D5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogAnswer {
     /// Der Knopf, der die Handlung auslöst.
@@ -235,7 +235,7 @@ pub fn show_info(title: &str, message: &str) {
 
 /// Spec 0071, A11a/A11b: EINE Sprachwahl für ALLE Startdialoge dieses
 /// Programmlaufs — hier, an der einzigen Stelle, die tatsächlich die
-/// Umgebung liest. Die Entscheidungslogik selbst ist rein und liegt in
+/// Umgebung und die Anzeigesprache des Betriebssystems liest. Die Entscheidungslogik selbst ist rein und liegt in
 /// `startup_error_messages` (A11c). Würde jeder Dialog seine Sprache
 /// selbst bestimmen, zeigte ein englischsprachiges System bei einem
 /// DB-Fehler Deutsch und bei einem Schlüsselbund-Fehler Englisch.
@@ -252,6 +252,7 @@ pub(crate) fn startup_language() -> app_logic::startup_error_messages::Language 
             lc_messages.as_deref(),
             lang.as_deref(),
         ),
+        tauri_plugin_os::locale().as_deref(),
     )
 }
 

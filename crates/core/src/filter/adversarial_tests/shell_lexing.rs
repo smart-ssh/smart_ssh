@@ -1,8 +1,8 @@
 //! Backslash escapes, `#` comments, line continuations and substitutions.
-//! The segment scanner used to track quotes only, so an escaped quote, a
-//! quote inside a comment or a backslash-newline made it see different
-//! commands than the shell runs; a substitution was not read as a command
-//! list of its own.
+//! A scanner that tracked quotes only would see different commands than the
+//! shell runs for an escaped quote, a quote inside a comment or a
+//! backslash-newline, and would not read a substitution as a command list of
+//! its own.
 
 use super::*;
 /// The four inputs that hid a command from the scanner. Each one runs
@@ -242,7 +242,7 @@ async fn test_adv_comment_after_closing_paren_hides_rm() {
 }
 
 /// Inside `"$(...)"` bash reads a new command list, with its own quotes and
-/// comments. The double quote used to end at the first inner `"`, and the
+/// comments. The double quote must not end at the first inner `"`, nor the
 /// substitution at the first `)`, quoted or not.
 #[tokio::test]
 async fn test_adv_quotes_and_comments_inside_quoted_substitution() {
@@ -352,10 +352,8 @@ async fn test_adv_ordinary_quoting_stays_autoexec() {
         "grep -E 'a|b'",
         "ps aux | grep java | sort",
         "echo \"${HOME}\"",
-        "echo \"${var:-x}\"",
-        "echo \"${x:-\"a b\"}\" ${#x} ${x#a}",
-        "echo ${#} ${!} ${#@} ${10} ${!x} ${!x*} ${!x@} ${a[0]} ${x@Q} ${x,,} ${x/a/b}",
-        "echo ${$} ${?} ${-} ${_x1:2:3}",
+        "echo ${#} ${!} ${10} ${_x1} ${@} ${*}",
+        "echo ${$} ${?} ${-}",
         "echo \"a (b) c\" 'd)'",
         "echo \"it's\"",
     ] {

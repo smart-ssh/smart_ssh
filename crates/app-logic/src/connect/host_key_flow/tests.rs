@@ -39,6 +39,33 @@ async fn test_host_key_wait_times_out_as_rejection_and_cleans_up() {
     );
 }
 
+/// Issue #2044: the host-key prompt keeps its one-hour limit (the action
+/// confirmation waits three days).
+#[tokio::test(start_paused = true)]
+async fn test_issue_2044_host_key_confirmation_expires_after_one_hour() {
+    use crate::orchestration::SSH_HOST_KEY_CONFIRM_TIMEOUT;
+
+    assert_eq!(
+        SSH_HOST_KEY_CONFIRM_TIMEOUT,
+        std::time::Duration::from_secs(3600)
+    );
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let session_id = Uuid::new_v4();
+    let (generation, rx) = registry.register_tracked(session_id);
+
+    let wait = wait_for_host_key_decision(
+        &registry,
+        session_id,
+        generation,
+        rx,
+        SSH_HOST_KEY_CONFIRM_TIMEOUT,
+    );
+    let start = tokio::time::Instant::now();
+    assert_eq!(wait.await, HostKeyWait::TimedOut);
+    assert_eq!(start.elapsed(), SSH_HOST_KEY_CONFIRM_TIMEOUT);
+}
+
 #[tokio::test]
 async fn test_host_key_wait_returns_the_user_decision() {
     let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
@@ -214,10 +241,17 @@ use ssh_manager_core::ssh::SshError;
 const HOST: &str = "prod-1.internal";
 const PORT: u16 = 2222;
 
+/// An offered Ed25519 key in SSH wire format (length-prefixed name, data).
+fn raw_key() -> Vec<u8> {
+    [&[0, 0, 0, 11][..], b"ssh-ed25519", b"data"].concat()
+}
+
 /// Records every `trust` call; `check` is never consulted by the flow.
+/// `stored` is what `stored_keys` lists for every host.
 #[derive(Default)]
 struct RecordingStore {
     trusted: Mutex<Vec<(String, u16, Vec<u8>)>>,
+    stored: Vec<ssh_manager_core::ssh::StoredHostKeyInfo>,
 }
 
 impl HostKeyStore for RecordingStore {
@@ -230,6 +264,13 @@ impl HostKeyStore for RecordingStore {
             .unwrap()
             .push((host.to_string(), port, key.to_vec()));
         Ok(())
+    }
+    fn stored_keys(
+        &self,
+        _host: &str,
+        _port: u16,
+    ) -> Vec<ssh_manager_core::ssh::StoredHostKeyInfo> {
+        self.stored.clone()
     }
 }
 
@@ -286,14 +327,7 @@ impl Fixture {
         };
         tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            resolve_pending_host_key(
-                ctx,
-                HOST.to_string(),
-                PORT,
-                b"raw-key".to_vec(),
-                decision,
-                cancel,
-            ),
+            resolve_pending_host_key(ctx, HOST.to_string(), PORT, raw_key(), decision, cancel),
         )
         .await
         .expect("the flow must not hang")
@@ -344,10 +378,7 @@ async fn test_flow_unknown_key_trusted_stores_key_and_retries() {
         fx.answer(HostKeyUserDecision::Trust),
     );
     result.expect("Trust means retry");
-    assert_eq!(
-        fx.trusted(),
-        vec![(HOST.to_string(), PORT, b"raw-key".to_vec())]
-    );
+    assert_eq!(fx.trusted(), vec![(HOST.to_string(), PORT, raw_key())]);
     assert_eq!(
         fx.event_names(),
         vec![
@@ -379,6 +410,7 @@ async fn test_flow_mismatch_rejected_does_not_store_key() {
     let events = recorded_events(&fx.emitter);
     assert_eq!(events[0].1["kind"], "mismatch");
     assert_eq!(events[0].1["expectedFingerprint"], "SHA256:old");
+    assert_eq!(events[0].1["knownKeys"], serde_json::json!([]));
     assert_eq!(events[1].1["reason"], "decided");
     assert!(!fx.confirmations.contains(&fx.session_id));
     assert!(
@@ -417,6 +449,29 @@ async fn test_flow_abandoned_registration_never_trusts_and_cleans_up() {
     assert_eq!(events.len(), 2);
     assert_eq!(events[1].1["reason"], "abandoned");
     assert_eq!(events[1].1["promptId"], events[0].1["promptId"]);
+}
+
+/// A changed-key prompt for a host whose stored keys all have another
+/// algorithm names them; trusting it from that prompt stores the key.
+#[tokio::test]
+async fn test_flow_mismatch_names_stored_keys_of_other_types_and_trust_stores() {
+    let mut fx = Fixture::new();
+    fx.store.stored = vec![ssh_manager_core::ssh::StoredHostKeyInfo {
+        algorithm: "ssh-rsa".to_string(),
+        fingerprint: "SHA256:old".to_string(),
+    }];
+    let (result, ()) = tokio::join!(
+        fx.run(true, LONG, mismatch(), std::future::pending()),
+        fx.answer(HostKeyUserDecision::Trust),
+    );
+    result.expect("Trust means retry");
+    let events = recorded_events(&fx.emitter);
+    assert_eq!(events[0].1["kind"], "mismatch");
+    assert_eq!(
+        events[0].1["knownKeys"],
+        serde_json::json!([{ "algorithm": "ssh-rsa", "fingerprint": "SHA256:old" }])
+    );
+    assert_eq!(fx.trusted(), vec![(HOST.to_string(), PORT, raw_key())]);
 }
 
 #[tokio::test]

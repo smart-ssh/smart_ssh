@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Kon niet worden gecontroleerd (database niet leesbaar), wordt indien mogelijk verwijderd: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Als voor dit sleutelbestand een wachtzin is opgeslagen, wordt die ook verwijderd. Het sleutelbestand zelf blijft ongemoeid op schijf — het staat nooit in de database.",
     "serverWillLoseJumpHost": "Verliest de jumphost-verwijzing naar deze server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Hiermee worden ook de chatgeschiedenis, notities en labels van deze server definitief verwijderd.",
+    "deleteAlwaysRemovesHistory": "Hiermee worden ook de chatgeschiedenis, notities, labels en filterregels van deze server definitief verwijderd.",
     "confirmDeleteServer": "Definitief verwijderen",
     "testResult": {
       "success": "Verbinding geslaagd",
@@ -403,6 +403,7 @@
     "discardedAfterReconnect": "Verworpen nadat de verbinding opnieuw was opgebouwd. Er is niets uitgevoerd.",
     "expiredTimeout": "Niet op tijd beantwoord en verworpen. Er is niets uitgevoerd.",
     "expiredUnknown": "Dit verzoek staat niet meer open. Er is niets uitgevoerd.",
+    "outgoingPreview": "Wordt uitgevoerd als",
     "usesStoredSudoPassword": "Wordt uitgevoerd met het opgeslagen sudo-wachtwoord.",
     "writeMayUseStoredSudoPassword": "Ontbreekt de schrijfrechten, dan schrijft de app met het opgeslagen sudo-wachtwoord (sudo).",
     "takeIntoNote": "In notitie opnemen",
@@ -436,6 +437,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Opdracht — bewerkbaar",
+    "hiddenCharsHint": "Bevat verborgen tekens die als escape worden getoond; bij bewerken worden ze verzonden zoals ze er staan.",
     "execute": "Uitvoeren",
     "deny": "Weigeren",
     "scopeThisServer": "Deze server",
@@ -685,6 +687,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "De AI second opinion is ingeschakeld, maar kon voor deze sessie niet worden ingesteld (provider verwijderd of inloggegevens niet gevonden). Opdrachten worden er niet door gecontroleerd – herstel de instelling en verbind opnieuw.",
     "REDACTION_INCOMPLETE": "Sommige geheime waarden van deze server konden niet worden geladen; ze worden mogelijk niet gemaskeerd in wat naar de AI wordt gestuurd.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "De huidige servertags konden niet worden gelezen – bevestiging vereist",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "De shell van de server is geen POSIX-shell (sh, bash, dash, ksh, ash, mksh, posh) of kon niet worden bepaald en kan de opdracht anders lezen dan het filter – bevestiging vereist",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Risico als rood beoordeeld, of niet betrouwbaar te beoordelen (bijv. te lang) – vereist altijd bevestiging",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Notitiewijzigingen vereisen altijd bevestiging",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Bestandsschrijfacties vereisen altijd bevestiging",
@@ -727,9 +730,13 @@
     "CHAT_SESSION_NOT_FOUND": "Deze opgeslagen chat bestaat niet meer. Kies Opnieuw proberen om normaal te verbinden zonder hem te hervatten.",
     "SESSION_NOT_FOUND": "Deze sessie is niet meer geopend. Open haar opnieuw vanuit de serverlijst.",
     "SSH_SFTP_ALREADY_EXISTS": "Er bestaat al een bestand of map met deze naam",
+    "SSH_SFTP_TREE_CHANGED": "De map is tijdens de actie gewijzigd (een map erin is vervangen); de actie is daar gestopt. Controleer de map en voer de actie daarna opnieuw uit",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Het bestand is groter dan de opgegeven grootte (bijv. een speciaal bestand onder /proc); de back-up is afgebroken en het bestand is niet gewijzigd",
+    "SSH_SFTP_BACKUP_CHANGED": "Het bestand is tijdens de back-up gewijzigd; de back-up is afgebroken en het bestand is niet geschreven",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Sleutelbestand niet gevonden op dit apparaat",
-    "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in."
+    "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Dit programma kan niet voor een bestandstype worden gebruikt: het is een shell, interpreter, terminal, planner of starter, een script dat door een interpreter wordt uitgevoerd of geen programmabestand, staat in de eigen mappen van de app of de downloadmap, of is niet gevonden. Kies een andere toepassing onder Instellingen → Bestanden.",
+    "EDIT_COPY_PROGRAM_TYPE": "Dit bestandstype kan als programma draaien en wordt daarom niet met de standaardtoepassing geopend. Stel een app in voor dit bestandstype onder Instellingen → Bestanden."
   },
   "mcpServer": {
     "hint": "Externe MCP-clients kunnen hiermee opdrachten, bestandsleesacties/-schrijfacties en notitiewijzigingen voorstellen op servers op de toelatingslijst — elk verzoek vereist altijd bevestiging in de app, ongeacht bestaande toestaan-regels.",
@@ -749,7 +756,12 @@
     "copyConfigFailed": "De configuratie kon niet worden gekopieerd.",
     "tokenReveal": "Token tonen",
     "tokenHide": "Token verbergen",
-    "copyConfigNote": "Kopieert de volledige configuratie met het echte token, ook als het verborgen is."
+    "copyConfigNote": "Kopieert de volledige configuratie met het echte token, ook als het verborgen is.",
+    "startFailedPortInUse": "De MCP-server kon niet starten: zijn poort wordt door een ander programma gebruikt. Dat programma kan proberen het token te onderscheppen dat je MCP-clients versturen. Sluit het en zet de server daarna uit en weer aan.",
+    "startFailed": "De MCP-server kon niet starten.",
+    "tokenRenewedAfterFailure": "Het token is vernieuwd en wordt opnieuw vernieuwd wanneer de server start, dus een onderschepte kopie is waardeloos. Vul het token pas in je MCP-clients in als de server draait.",
+    "tokenNotRenewedAfterFailure": "Het token kon niet worden vernieuwd, dus de server blijft uit. Zet hem uit en weer aan om het opnieuw te proberen.",
+    "tokenShownWhileRunning": "Het token en de clientconfiguratie verschijnen zodra de server draait."
   },
   "firstRunNotice": {
     "title": "Voordat u begint",
@@ -811,6 +823,8 @@
     "copyFailed": "Kopiëren naar klembord mislukt: {{reason}}",
     "openedLocally": "“{{name}}” lokaal geopend — wijzigingen worden ter upload aangeboden",
     "openLocallyFailed": "“{{name}}” kon niet lokaal worden geopend: {{reason}}",
+    "programTypeNotOpened": "dit bestandstype kan als programma worden uitgevoerd en wordt daarom niet met de standaardapp geopend. Stel een app in voor ‘{{extension}}’ onder Instellingen → Bestanden.",
+    "programTypeNotOpenedNoApp": "dit bestandstype kan als programma draaien en wordt daarom niet met de standaardtoepassing geopend.",
     "editUploaded": "Wijziging in “{{name}}” geüpload",
     "uploadedFolder": "Map “{{name}}” geüpload — {{count}} bestanden",
     "uploadFolderFailed": "Uploaden van map “{{name}}” mislukt: {{reason}}",
@@ -859,6 +873,9 @@
     "editIdentityElevatedOff": "Geopend als {{from}}, de verhoogde modus is nu uit.",
     "editIdentityElevatedOn": "Geopend zonder verhoogde modus, die draait nu als {{user}}.",
     "editOpenedAs": "(geopend als {{user}})",
+    "unsafeStartTitle": "Verhoogde modus toch starten?",
+    "unsafeStartBody": "Het sftp-server-pad is niet van root, is schrijfbaar voor groep of anderen, of kon niet worden gecontroleerd. Wie het (of een map of link in het pad) kan vervangen, wordt root op deze server zodra de verhoogde modus start.",
+    "unsafeStartConfirm": "Toch starten",
     "failureTitle": "Verhoogde rechten niet mogelijk",
     "sudoersIntro": "De verhoogde modus vereist op de server een sudo-regel zonder wachtwoord voor sftp-server. Deze regel past bij deze server en aanmelding:",
     "sudoersHowTo": "Voeg die op de server toe, bijv. met “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1024,6 +1041,7 @@
       "quit": "Afsluiten",
       "startOver": "Opnieuw beginnen",
       "generateNewKey": "Een nieuwe sleutel genereren",
+      "convertAndContinue": "Converteren en doorgaan",
       "continueWithoutMigration": "Doorgaan zonder over te nemen",
       "setUpMasterPassword": "Hoofdwachtwoord instellen",
       "confirm": "Ja, doorgaan",
@@ -1159,6 +1177,7 @@
     "transferDelete": "{{name}} verwijderen",
     "transferChmod": "Rechten wijzigen van {{name}}",
     "entriesProgress": "{{done}} van {{total}} items",
+    "onServerRunning": "Wordt uitgevoerd op de server…",
     "entriesChanged": "Gewijzigde items: {{count}}",
     "transferRemaining": "nog {{time}}",
     "loading": "Laden…",
@@ -1394,6 +1413,9 @@
     "injectionSuspected": "Waarschuwing: deze uitvoer lijkt een poging om instructies in te voegen.",
     "injectionSuspectedReason": "Reden van de controlerende AI: {{reason}}",
     "injectionConfirmReason": "Reden: {{reason}}",
+    "openLinkTitle": "Link openen in de browser?",
+    "openLinkMessage": "Deze link wordt geopend in je webbrowser:\n\n{{url}}",
+    "openLinkOpen": "Openen",
     "providerText": {
       "showMore": "Meer tonen",
       "showLess": "Minder tonen"
@@ -1694,6 +1716,7 @@
     "summaryInterrupted_other": "{{count}} onderbroken",
     "summaryFailed_one": "{{count}} mislukt",
     "summaryFailed_other": "{{count}} mislukt",
-    "remaining": "nog {{time}}"
+    "remaining": "nog {{time}}",
+    "mcpServerTitle": "MCP-server"
   }
 }

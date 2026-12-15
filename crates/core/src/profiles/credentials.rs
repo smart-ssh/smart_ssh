@@ -109,6 +109,12 @@ pub const SECRET_STORE_FAILED: &str = "SECRET_STORE_FAILED";
 /// zweites Literal könnte abdriften, ohne dass irgendwo etwas scheitert.
 pub const MCP_SERVER_TOKEN_REF: &str = "mcp:server-token";
 
+/// Spec 0028, §8a: the random key of the MCP token's clean marker. It is
+/// rotated before every bind attempt, so a marker made earlier or without
+/// the key is worthless. Like the token itself it only lives in the secret
+/// store, never in `settings.json`.
+pub const MCP_TOKEN_MARKER_KEY_REF: &str = "mcp:token-marker-key";
+
 /// Fehler eines [`CredentialStore`]-Zugriffs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CredentialError {

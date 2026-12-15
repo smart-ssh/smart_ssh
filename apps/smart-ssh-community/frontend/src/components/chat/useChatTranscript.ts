@@ -116,7 +116,7 @@ export function useChatTranscript(
             token,
             rebuilt,
             pendingActionId: pending?.actionId ?? null,
-            openProviderRequests: resync.openProviderRequests,
+            openProviderConfirmations: resync.openProviderConfirmations,
           });
         })
         .catch(() => {
@@ -225,17 +225,13 @@ export function useChatTranscript(
       onSession(onChatProviderConfirmation, (e) => {
         dispatch({
           type: "providerConfirmationAsked",
-          id: freshId(),
-          requestId: e.requestId,
-          title: e.title,
-          detail: e.detail,
-          options: e.options,
+          confirmation: { key: e.key, title: e.title, detail: e.detail, options: e.options },
         });
       }),
       onSession(onChatProviderConfirmationSettled, (e) => {
         dispatch({
           type: "providerConfirmationSettled",
-          requestId: e.requestId,
+          key: e.key,
           chosenOptionId: e.chosenOptionId,
         });
       }),

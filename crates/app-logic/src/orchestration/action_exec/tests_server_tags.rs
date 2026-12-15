@@ -12,10 +12,18 @@ use super::*;
 const CMD: &str = "ls -la";
 
 async fn propose(store: &InMemoryProfileStore) -> Vec<(String, serde_json::Value)> {
-    let session = test_session_allowing_everything(
+    propose_as(store, crate::dto::LOCAL_SERVER_ID).await
+}
+
+async fn propose_as(
+    store: &InMemoryProfileStore,
+    server_id: ssh_manager_core::shared::ServerId,
+) -> Vec<(String, serde_json::Value)> {
+    let mut session = test_session_allowing_everything(
         vec![AiEvent::Done],
         MockSshTransport::default().with_response(CMD, output("ok")),
     );
+    session.set_server_id_for_tests(server_id);
     let emitter = TestEmitter::default();
     let confirmations = ConfirmationRegistry::new();
     let handled = handle_action_proposed(
@@ -92,7 +100,184 @@ async fn test_store_failure_reading_tags_turns_allow_into_confirm() {
     );
 }
 
-/// Counter-check: `ServerNotFound` keeps today's decision (auto run).
+/// Issue #1952: the session's server was deleted while the session was open.
+/// Its server-scoped rules (maybe a Deny) went with it, so nothing runs
+/// without a click.
+#[tokio::test]
+async fn test_deleted_server_turns_allow_into_confirm() {
+    let store = InMemoryProfileStore::default();
+    let events = propose_as(&store, ssh_manager_core::shared::ServerId::new()).await;
+    assert_eq!(
+        proposed_decision(&events)["Confirm"]["code"],
+        "FILTER_SERVER_TAGS_UNAVAILABLE"
+    );
+    assert!(events.iter().all(|(n, _)| n != "chat-action-result"));
+}
+
+/// Policy store that deletes the server while the rules are read: the delete
+/// commits between the tags read before and the evaluation.
+struct DeletesServerWhenRead {
+    store: std::sync::Arc<InMemoryProfileStore>,
+    server_id: ssh_manager_core::shared::ServerId,
+}
+
+#[async_trait::async_trait]
+impl ssh_manager_core::filter::PolicyStore for DeletesServerWhenRead {
+    async fn rules_for(
+        &self,
+        scope: &ssh_manager_core::filter::EffectiveScope,
+    ) -> ssh_manager_core::filter::PolicyRules {
+        let _ = self.store.delete_server(&self.server_id).await;
+        AllowEverythingPolicyStore.rules_for(scope).await
+    }
+}
+
+/// Issue #1952 (TOCTOU): the row exists when the tags are read, but is gone
+/// by the time the rules were evaluated; the allow decision must be reported
+/// as resting on unavailable server data.
+#[tokio::test]
+async fn test_server_deleted_between_tags_and_rules_is_unavailable() {
+    let server = ssh_manager_core::testing::ServerBuilder::new().build();
+    let id = server.id;
+    let store = std::sync::Arc::new(InMemoryProfileStore::default().with_server(server));
+    let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
+    session.set_server_id_for_tests(id);
+    session.set_filter_engine_for_tests(Box::new(ssh_manager_core::filter::FilterEngine::new(
+        DeletesServerWhenRead {
+            store: store.clone(),
+            server_id: id,
+        },
+    )));
+    let action = AiAction::SuggestCommand {
+        command: CMD.to_string(),
+    };
+    let (trace, unavailable, _) = evaluate_action(&session, &action, store.as_ref()).await;
+    assert!(matches!(trace.decision, Decision::AutoExec), "{trace:?}");
+    assert!(unavailable);
+}
+
+/// Transform whose preview differs from the original and arms the policy
+/// store below: the delete then commits while the preview's rules are read,
+/// after the row check around the original text's evaluation.
+struct ArmingPreview(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+#[async_trait::async_trait]
+impl ssh_manager_core::outgoing::OutgoingTransform for ArmingPreview {
+    async fn prepare_outgoing(
+        &self,
+        _scope: &ssh_manager_core::outgoing::ServerScope,
+        _kind: ssh_manager_core::outgoing::OutgoingKind,
+        text: &str,
+    ) -> Result<ssh_manager_core::outgoing::Prepared, ssh_manager_core::outgoing::Rejection> {
+        Ok(ssh_manager_core::outgoing::Prepared::new(
+            text.to_string(),
+            Vec::new(),
+        ))
+    }
+
+    fn filter_preview(
+        &self,
+        _: &ssh_manager_core::outgoing::ServerScope,
+        _: ssh_manager_core::outgoing::OutgoingKind,
+        text: &str,
+    ) -> Option<String> {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        Some(format!("{text} --preview"))
+    }
+}
+
+struct DeletesServerOnceArmed {
+    store: std::sync::Arc<InMemoryProfileStore>,
+    server_id: ssh_manager_core::shared::ServerId,
+    armed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl ssh_manager_core::filter::PolicyStore for DeletesServerOnceArmed {
+    async fn rules_for(
+        &self,
+        scope: &ssh_manager_core::filter::EffectiveScope,
+    ) -> ssh_manager_core::filter::PolicyRules {
+        if self.armed.load(std::sync::atomic::Ordering::SeqCst) {
+            let _ = self.store.delete_server(&self.server_id).await;
+        }
+        AllowEverythingPolicyStore.rules_for(scope).await
+    }
+}
+
+/// Issue #1855 (TOCTOU, like #1952): a server delete that commits while the
+/// outgoing preview's rules are read must still give a `Confirm`.
+#[tokio::test]
+async fn test_server_deleted_during_preview_evaluation_gives_confirm() {
+    let server = ssh_manager_core::testing::ServerBuilder::new().build();
+    let id = server.id;
+    let store = std::sync::Arc::new(InMemoryProfileStore::default().with_server(server));
+    let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut session = test_session_allowing_everything(
+        vec![AiEvent::Done],
+        MockSshTransport::default().with_response(CMD, output("ok")),
+    );
+    session.set_server_id_for_tests(id);
+    session.set_filter_engine_for_tests(Box::new(ssh_manager_core::filter::FilterEngine::new(
+        DeletesServerOnceArmed {
+            store: store.clone(),
+            server_id: id,
+            armed: armed.clone(),
+        },
+    )));
+    session.set_outgoing_transform_for_tests(Some(std::sync::Arc::new(ArmingPreview(armed))));
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let handled = handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        AiAction::SuggestCommand {
+            command: CMD.to_string(),
+        },
+        &emitter,
+        &NoApprovalObserver,
+        store.as_ref(),
+        &confirmations,
+        ActionOrigin::Internal,
+        test_fresh_rejection_flag(),
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::select! {
+            _ = handled => {}
+            _ = async {
+                loop {
+                    let id = emitter
+                        .events
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .find(|(n, _)| n == "chat-action-proposed")
+                        .map(|(_, p)| p["actionId"].as_str().unwrap().to_string());
+                    if let Some(id) = id {
+                        if confirmations
+                            .resolve(&id.parse().unwrap(), ActionUserDecision::Deny)
+                            .is_ok()
+                        {
+                            return;
+                        }
+                    }
+                    tokio::task::yield_now().await;
+                }
+            } => {}
+        }
+    })
+    .await
+    .expect("must finish");
+    let events = emitter.events.lock().unwrap().clone();
+    assert_eq!(
+        proposed_decision(&events)["Confirm"]["code"],
+        "FILTER_SERVER_TAGS_UNAVAILABLE"
+    );
+    assert!(events.iter().all(|(n, _)| n != "chat-action-result"));
+}
+
+/// Counter-check: the local pseudo-server has no row and keeps its decision
+/// (auto run).
 #[tokio::test]
 async fn test_server_not_found_keeps_auto_exec() {
     let store = InMemoryProfileStore::default();

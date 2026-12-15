@@ -5,7 +5,6 @@ use async_trait::async_trait;
 
 use crate::ai::{default_log_redactor, OutputRedactor};
 
-use super::blacklist;
 use super::command_runners;
 use super::parser::{self, ParseResult};
 use super::policy_rules::PolicyRules;
@@ -14,6 +13,7 @@ use super::types::{
     Decision, EffectiveScope, EvalContext, EvaluationTrace, Rule, RuleAction, RuleId, RuleOrigin,
     Scope, TraceKind,
 };
+use super::{arithmetic, blacklist};
 
 mod fragments;
 
@@ -26,16 +26,14 @@ pub const DEFAULT_MAX_COMMAND_LENGTH: usize = 16384;
 
 /// `true`, wenn `command` das Längenlimit `limit` überschreitet.
 ///
-/// Issue #110: **die eine** Längenmessung für jede Längenprüfung — in der
+/// **Die eine** Längenmessung für jede Längenprüfung — in der
 /// Filter-Engine, im Risiko-Klassifizierer samt seiner Secret-Pfad- und
 /// `sftp-server`-Prüfungen und im Fail-safe der Ausführungskette. Gemessen
-/// wird in Bytes (`str::len`), nicht in Zeichen: Vorher zählte die
-/// Filter-Engine Zeichen, der Klassifizierer Bytes, und ein Kommando mit
-/// Mehrbyte-Zeichen lag dazwischen — für die Filter-Engine noch normal
-/// auswertbar (mit Allow-Regel also `AutoExec`), während der Klassifizierer
-/// schon aufgegeben hatte. Bytes ≥ Zeichen, die Umstellung macht die
-/// Filter-Engine also nur strenger. Ein gemeinsamer Helfer statt
-/// verstreuter `.len()`-Vergleiche, damit die Einheit nicht wieder
+/// wird in Bytes (`str::len`), nicht in Zeichen: Würden zwei Stellen in
+/// verschiedenen Einheiten zählen, läge ein Kommando mit Mehrbyte-Zeichen
+/// dazwischen — für die eine noch auswertbar (mit Allow-Regel also
+/// `AutoExec`), für die andere schon über dem Limit. Ein gemeinsamer
+/// Helfer statt verstreuter `.len()`-Vergleiche, damit die Einheit nicht
 /// auseinanderläuft.
 pub fn exceeds_command_length_limit(command: &str, limit: usize) -> bool {
     command.len() > limit
@@ -156,9 +154,10 @@ impl<S: PolicyStore> FilterEngine<S> {
     /// bekommt den festen Kurztext.
     ///
     /// Ändert die Auswertung nicht: `rules` wird unverändert weitergereicht,
-    /// eine ungültige Regel bleibt drin und verhält sich wie bisher (Spec 0077,
-    /// 3.2.1) — insbesondere greift ein pfadförmiger Glob, bei dem nur einer der
-    /// beiden Zweige nicht übersetzt, weiterhin über den Zweig, der übersetzt.
+    /// eine ungültige Regel bleibt drin und verhält sich dort, wo ihr Muster
+    /// nicht übersetzt, als gäbe es sie nicht (Spec 0077, 3.2.1) — insbesondere
+    /// greift ein pfadförmiger Glob, bei dem nur einer der beiden Zweige nicht
+    /// übersetzt, weiterhin über den Zweig, der übersetzt.
     ///
     /// **Deshalb der Wortlaut der Meldung:** Sie sagt „cannot match through the
     /// branch(es) that fail", nicht „cannot match". Ein kürzerer Text wäre für
@@ -169,8 +168,7 @@ impl<S: PolicyStore> FilterEngine<S> {
     /// wirklich ganz wirkungslos — die Einzahl würde diesen häufigsten Fall
     /// schwächer beschreiben, als er ist.
     ///
-    /// Seit Issue #260 je Regel-Kennung und Muster nur einmal je Engine (s.
-    /// unten); die Meldung selbst bleibt unverändert.
+    /// Je Regel-Kennung und Muster nur einmal je Engine (s. unten).
     fn report_invalid_patterns(&self, rules: &[Rule]) {
         for rule in rules {
             let Some(reason) = rule.pattern.compile_failure_reason() else {
@@ -239,10 +237,9 @@ impl<S: PolicyStore> FilterEngine<S> {
     }
 
     /// Wie [`Self::evaluate`], liefert aber zusätzlich eine nachvollziehbare
-    /// [`EvaluationTrace`] (Spec 0009, Abschnitt 4). Ursprünglich
-    /// ausschließlich für die Testen-Funktion im UI gedacht — wird seit Spec
-    /// 0016 Abschnitt 4 Punkt 4 auch von [`Self::evaluate`] selbst über den
-    /// gemeinsamen Rückgabewert genutzt, um jede Filter-Entscheidung der
+    /// [`EvaluationTrace`] (Spec 0009, Abschnitt 4). Dient der Testen-Funktion
+    /// im UI und wird von [`Self::evaluate`] selbst über den
+    /// gemeinsamen Rückgabewert genutzt (Spec 0016 Abschnitt 4 Punkt 4), um jede Filter-Entscheidung der
     /// Kernschleife strukturiert zu loggen (Kommando, `Decision`, gegriffene
     /// Regel/Hard-Blacklist-Eintrag), nicht nur der expliziten
     /// "Testen"-Ansicht.
@@ -293,8 +290,7 @@ impl<S: PolicyStore> FilterEngine<S> {
             segments = %segment_summary(&trace),
             "filter engine decision",
         );
-        // Spec 0094, A2: derselbe Inhalt wie vorher, aber auf `debug` und
-        // durch den Redactor. `debug` ist ohne `RUST_LOG` aus (A3).
+        // Spec 0094, A2: Inhalt auf `debug` und durch den Redactor. `debug` ist ohne `RUST_LOG` aus (A3).
         //
         // Die Redaction läuft nur, wenn diese Zeile tatsächlich
         // aufgezeichnet wird: `tracing`s Ereignis-Makros werten ihre
@@ -403,24 +399,22 @@ impl<S: PolicyStore> FilterEngine<S> {
         rules: &[Rule],
         depth: usize,
     ) -> EvaluationTrace {
-        // Spec 0043, Fund B: Tiefen-Cap VOR jedem weiteren Parsing/Abstieg
-        // geprüft (tiefenbegrenzter Abstieg, nicht "erst komplett parsen,
-        // dann Tiefe prüfen" — das hätte dasselbe Zu-spät-Problem wie Fund
-        // A).
+        // Spec 0043: Tiefen-Cap VOR jedem weiteren Parsing/Abstieg geprüft
+        // (tiefenbegrenzter Abstieg, nicht "erst komplett parsen, dann Tiefe
+        // prüfen").
         //
-        // ADR-Abweichung vom wörtlichen Spec-0043-Text (der hier `Confirm`
-        // vorschlägt, s. Abschnitt 3): `Confirm` ist an dieser Stelle keine
-        // fail-safe Eskalation, sondern eine faktische ABSCHWÄCHUNG — ein
-        // Nutzer-/Organisations-`Deny` auf einem inneren Teilkommando (z. B.
-        // `Deny "rm *"`) würde bei ausreichender Verschachtelungstiefe nicht
-        // mehr gefunden (die Rekursion bricht ja genau deshalb ab), landet
-        // aber ohne diesen Fix trotzdem nur bei `Confirm` statt bei `Deny`
-        // — ein per Prompt-Injection/kompromittierten Provider trivial
-        // erreichbares Downgrade eines expliziten `Deny`
-        // (spec-reviewer-Fund, Review von Commit 22c49f1..fd5b45a). Das
+        // Bewusste Abweichung vom wörtlichen Spec-0043-Text (der hier
+        // `Confirm` vorschlägt, s. ADR 0036): `Confirm` ist an dieser Stelle
+        // keine fail-safe Eskalation, sondern eine faktische ABSCHWÄCHUNG —
+        // ein Nutzer-/Organisations-`Deny` auf einem inneren Teilkommando
+        // (z. B. `Deny "rm *"`) würde bei ausreichender Verschachtelungstiefe
+        // nicht mehr gefunden (die Rekursion bricht ja genau deshalb ab) und
+        // nur bei `Confirm` statt bei `Deny` landen — ein per
+        // Prompt-Injection/kompromittiertem Provider trivial erreichbares
+        // Downgrade eines expliziten `Deny`. Das
         // verletzt die projektweite Invariante "Eskalation nur in eine
         // Richtung, ein regelbasiertes Deny wird nie abgeschwächt"
-        // (CLAUDE.md, Abschnitt "Security-kritische Module") und Spec 0002
+        // (AGENTS.md, Abschnitt "Security-critical modules — extra care") und Spec 0002
         // Abschnitt 3 ("ein Deny wird gar nicht erst zur Bestätigung
         // angeboten"). Kein legitimes Kommando verschachtelt 33+ Ebenen tief
         // — dieselbe Fail-safe-Richtung wie der `Empty`-Fall direkt
@@ -522,7 +516,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         // umgehen einfache Verschleierungen wie `env rm -rf /`,
         // `sudo -u root rm -rf /` oder `"rm" -rf /` die Blacklist komplett,
         // obwohl Abschnitt 3.1 sie ausdrücklich "unabhängig von
-        // Nutzerregeln" verlangt (unabhängiger Review-Pass, Spec 0002).
+        // Nutzerregeln" verlangt (Spec 0002).
         let resolved_forms = parser::resolved_segment_forms(&original_literal, raw_segment);
         let matched_hard_blacklist_entry = blacklist::matching_entry(&original_literal)
             .or_else(|| blacklist::matching_entry(&stripped_literal))
@@ -537,10 +531,9 @@ impl<S: PolicyStore> FilterEngine<S> {
         };
 
         // Ausgabe-Umleitung (`>`, `>>`, `2>`, ...) erzwingt mindestens
-        // Confirm, unabhängig von einer sonst passenden Allow-Regel — die
-        // Engine kannte Umleitungsziele bislang gar nicht, wodurch z. B.
-        // `Allow: ls *` auch `ls -la > /etc/passwd` unbestätigt durchließ
-        // (unabhängiger Review-Pass, Spec 0002).
+        // Confirm, unabhängig von einer sonst passenden Allow-Regel — sonst
+        // ließe z. B. `Allow: ls *` auch `ls -la > /etc/passwd`
+        // unbestätigt durch (Spec 0002).
         let redirection_decision =
             if parser::contains_unquoted_output_redirection(&original_literal) {
                 Decision::Confirm {
@@ -574,9 +567,8 @@ impl<S: PolicyStore> FilterEngine<S> {
         // `combine`; none of them can lower the decision.
         let mut opaque_reasons: Vec<&'static str> = Vec::new();
         let mut eval_traces: Vec<EvaluationTrace> = Vec::new();
-        if let Some(reason) = parser::opaque_command_word_reason(&original_literal) {
-            opaque_reasons.push(reason);
-        }
+        opaque_reasons.extend(parser::opaque_command_word_reason(&original_literal));
+        opaque_reasons.extend(super::shell_lexer::argument_parenthesis_reason(raw_segment));
         if parser::prefix_option_expands(raw_segment) {
             opaque_reasons.push(
                 "Option von sudo/doas oder einem Wrapper enthält eine Expansion; \
@@ -620,6 +612,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         let runner_forms = [std::slice::from_ref(&original_literal), &resolved_forms].concat();
         let runner = command_runners::runner_commands(&runner_forms);
         opaque_reasons.extend(runner.unsure);
+        opaque_reasons.extend(arithmetic::opaque_reason(raw_segment, &runner_forms));
         let runner_traces: Vec<EvaluationTrace> = runner
             .codes
             .iter()
@@ -898,27 +891,25 @@ fn pattern_fingerprint(pattern: &super::types::Pattern) -> u64 {
 /// beide Text-Varianten löst den Widerspruch, ohne die in Abschnitt 2 fest
 /// vorgegebenen Typen zu erweitern. Siehe `docs/adr/0002-sudo-dual-text-matching.md`.
 ///
-/// Seit dem unabhängigen Review-Pass (Spec 0009/0013) zusätzlich gegen eine
-/// dritte, aggressiver normalisierte Fassung geprüft (`resolved`, s.
+/// Zusätzlich (Spec 0009/0013) gegen eine dritte, aggressiver normalisierte Fassung geprüft (`resolved`, s.
 /// `parser::resolve_effective_command`) — sonst hätten Nutzer-Regeln
 /// (insbesondere Deny) dieselbe Wrapper-/Sudo-Flag-/Variablenzuweisungs-/
-/// Quoting-Lücke wie zuvor die Hard-Blacklist: eine `Deny "docker *"`-Regel
+/// Quoting-Lücke wie die Hard-Blacklist ohne Normalisierung: eine `Deny "docker *"`-Regel
 /// muss auch `env docker rm -f prod` erfassen, nicht nur den wörtlichen
-/// Aufruf. Gilt einheitlich für alle drei Aktionen (auch Allow), damit das
-/// Matching-Verhalten pro Regel konsistent bleibt, unabhängig davon, ob sie
-/// gerade blockiert oder erlaubt.
+/// Aufruf. Die aufgelöste Form wird nur für Deny und Confirm geprüft, nie für
+/// Allow (`resolved_applies = action != Allow`).
 ///
-/// Wie zuvor `evaluate_rules`, liefert zusätzlich die `RuleId` **und**
+/// Liefert neben der Entscheidung die `RuleId` **und**
 /// `RuleOrigin` der gegriffenen Regel (falls eine gegriffen hat) für
 /// `EvaluationTrace`.
 ///
 /// Sortierung innerhalb eines Aktions-Buckets (Spec 0037, Abschnitt 5,
 /// Schritt 3/4): zuerst `origin` aufsteigend (`Organization` vor `User`,
-/// s. `RuleOrigin`-Doc-Kommentar) — das ist die *neue* Ebene, wirkt
+/// s. `RuleOrigin`-Doc-Kommentar) — das ist die oberste Ebene, wirkt
 /// **vor** jeder Scope-/Prioritäts-Betrachtung, damit eine `Organization`-
-/// Regel eine spezifischere `User`-Regel im selben Bucket nicht mehr
+/// Regel eine spezifischere `User`-Regel im selben Bucket nicht
 /// unterlaufen kann (genau der in Abschnitt 5 beschriebene Fall). Erst
-/// danach wie bisher Scope-Spezifität (Server > Tag > Global), dann
+/// danach Scope-Spezifität (Server > Tag > Global), dann
 /// `priority` absteigend.
 fn evaluate_rules_explained(
     rules: &[Rule],
@@ -936,7 +927,7 @@ fn evaluate_rules_explained(
         });
 
         for rule in bucket {
-            // Unabhängiger Review-Pass (Spec 0002): `resolved` (volle
+            // Spec 0002: `resolved` (volle
             // Wrapper-/Elevation-/Variablen-Normalisierung, s.
             // `parser::resolve_effective_command`) darf NUR für Deny/Confirm
             // zusätzliches Matching liefern, nie für Allow — sonst würde ein
@@ -1064,7 +1055,7 @@ pub(super) const FILTER_PARSE_AMBIGUOUS: &str = "FILTER_PARSE_AMBIGUOUS";
 pub(super) const FILTER_HARD_BLACKLIST: &str = "FILTER_HARD_BLACKLIST";
 pub(super) const FILTER_OUTPUT_REDIRECTION: &str = "FILTER_OUTPUT_REDIRECTION";
 pub(super) const FILTER_COMMAND_SUBSTITUTION: &str = "FILTER_COMMAND_SUBSTITUTION";
-// Spec 0043, Fund B: Tiefen-Cap für verschachtelte Command-Substitution.
+// Spec 0043: Tiefen-Cap für verschachtelte Command-Substitution.
 const FILTER_SUBSTITUTION_TOO_DEEP: &str = "FILTER_SUBSTITUTION_TOO_DEEP";
 const FILTER_RULE_DENY: &str = "FILTER_RULE_DENY";
 const FILTER_RULE_CONFIRM: &str = "FILTER_RULE_CONFIRM";
@@ -1077,10 +1068,9 @@ pub(super) const FILTER_RULES_UNAVAILABLE: &str = "FILTER_RULES_UNAVAILABLE";
 /// s. `evaluate_rules_explained`-Doc-Kommentar.
 fn code_priority(code: &str) -> u8 {
     match code {
-        // Spec 0043, Fund B: jetzt `Deny` (nicht mehr `Confirm`, s. ADR-
-        // Kommentar bei `evaluate_parsed_explained`) — daher hier auf
-        // gleicher Prioritätsstufe wie die anderen Deny-Quellen, nicht mehr
-        // unter `FILTER_COMMAND_SUBSTITUTION` einsortiert.
+        // Spec 0043: `Deny` (s. Kommentar bei `evaluate_parsed_explained`),
+        // daher auf der Stufe der anderen Deny-Quellen, vor
+        // `FILTER_COMMAND_SUBSTITUTION`.
         FILTER_HARD_BLACKLIST => 0,
         FILTER_SUBSTITUTION_TOO_DEEP => 1,
         FILTER_RULE_DENY => 2,

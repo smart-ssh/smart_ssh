@@ -5,10 +5,10 @@ use app_logic::error::ResultCodeExt;
 //
 // Download in ein **kontrolliertes** Temp-Verzeichnis (Spec-Wortlaut: "nicht
 // irgendwo — ein definiertes Temp-Verzeichnis der App"), das eigentliche
-// "mit lokalem Programm öffnen" läuft über `@tauri-apps/plugin-opener`s
-// bereits registrierte, produktionsreife `openPath`-Funktion direkt im
-// Frontend (kein eigener Befehl nötig — s. `capabilities/default.json`s
-// neu ergänztes `opener:allow-open-path`). Die lokale Änderungserkennung
+// "mit lokalem Programm öffnen" läuft über das Backend-Kommando
+// `open_edit_copy` (unten): es leitet den Typ selbst ab und liest das für
+// den Typ gesetzte Programm aus den Einstellungen; die Webview hat kein
+// `opener:allow-open-path`. Die lokale Änderungserkennung
 // (Datei-Watcher) läuft als Polling auf `local_file_mtime` im Frontend
 // statt über einen nativen Dateisystem-Watcher (z. B. `notify`-Crate): für
 // eine einzelne, während einer aktiven Bearbeitung beobachtete Datei ist
@@ -17,7 +17,7 @@ use app_logic::error::ResultCodeExt;
 // einzuführen — s. ADR zu dieser Spec.
 
 /// Basisordner für alle Editier-Temp-Dateien EINER Session — eigener
-/// Unterordner pro `session_id`, damit `disconnect()` (unten) beim
+/// Unterordner pro `session_id`, damit `disconnect()` (`commands/chat.rs`, räumt über `sessions.rs` auf) beim
 /// Trennen der Verbindung gezielt genau diese und keine fremden
 /// Editier-Sessions aufräumen kann ("Temp aufräumen bei Session-Ende
 /// spätestens", Spec 0054 Teil 4, Punkt 6).
@@ -35,8 +35,7 @@ pub(crate) fn edit_session_dir(session_id: SessionId) -> CommandResult<std::path
 /// Issue #134: the root is a **parameter** of every `*_impl` function that
 /// derives an edit-session directory (`authorize_local_path`,
 /// `open_for_editing_impl`, `close_edit_session_impl`, …), and each Tauri
-/// command passes [`crate::edit_copies::instance_root`] — the same value
-/// the old code read inside. Tests pass a `tempfile::tempdir()` of their
+/// command passes [`crate::edit_copies::instance_root`]. Tests pass a `tempfile::tempdir()` of their
 /// own instead, so they never touch the real user cache, and the guard
 /// removes it even when a test panics. Chosen over a settable test
 /// override: a parameter has no process-global (or thread-local) state one
@@ -168,8 +167,7 @@ pub(super) async fn open_for_editing_impl(
     let dir = edit_session_dir_in(edit_root, session_id)?;
     let local_path = dir.join(&file_name);
     let local_path_for_write = local_path.clone();
-    // Spec-Reviewer-Härtungshinweis (Spec 0054) / Spec 0067, A5: `0700`/
-    // `0600` auf Unix, s. `write_edit_copy`.
+    // Spec 0067, A5: `0700`/`0600` auf Unix, s. `write_edit_copy`.
     tokio::task::spawn_blocking(move || {
         crate::edit_copies::write_edit_copy(&dir, &local_path_for_write, &bytes)
     })
@@ -184,6 +182,7 @@ pub(super) async fn open_for_editing_impl(
     Ok(EditSessionDto {
         local_path: local_path.to_string_lossy().into_owned(),
         remote_modified,
+        program_type: app_logic::local_open::program_type(&file_name),
     })
 }
 
@@ -349,6 +348,94 @@ pub async fn write_edit_copy_text(
     )
 }
 
+/// Spec 0054, part 4: opens this session's edit copy at `local_path` with
+/// the program the user set for its type in the settings (read here from
+/// the settings store) or, without one, the system's default application.
+/// The webview names only the copy as an argument of this command; the
+/// program comes from the stored `fileTypeDefaultApps` setting. The webview
+/// can still change that setting (`set_ui_preference`), so the program is
+/// checked here too (`accepted_program`): a shell, interpreter, terminal,
+/// scheduler, launcher, a script run by one of these, a program that cannot
+/// be found or one in the app's own folders or the download folder is
+/// refused. Any other program is started by its resolved path. The type is
+/// derived again from the name on disk: a type the desktop would run,
+/// install or follow never goes to the default application. The webview
+/// itself has no permission to open paths.
+#[tauri::command]
+pub async fn open_edit_copy(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: SessionId,
+    local_path: String,
+) -> CommandResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    use tauri_plugin_store::StoreExt;
+    let apps = app
+        .store(crate::settings_store::settings_store_file())
+        .ok()
+        .and_then(|store| store.get(FILE_TYPE_APPS_KEY))
+        .unwrap_or_default();
+    let (path, open_with) = edit_copy_to_open(
+        &state.sessions,
+        crate::edit_copies::instance_root().as_deref(),
+        session_id,
+        &local_path,
+        &apps,
+        &crate::edit_copies::refused_program_dirs(),
+    )?;
+    app.opener()
+        .open_path(path.to_string_lossy().into_owned(), open_with)
+        .or_code("OPEN_PATH_FAILED")?;
+    Ok(())
+}
+
+/// Settings key of the programs per file type (Spec 0054, part 5).
+const FILE_TYPE_APPS_KEY: &str = "fileTypeDefaultApps";
+
+/// The canonical edit copy [`open_edit_copy`] may open and the program set
+/// for its type in `apps` (`None`: the default application; otherwise the
+/// resolved path of the program, see `accepted_program`), or why not.
+/// `refused_dirs` are folders a program may not lie in.
+pub(super) fn edit_copy_to_open(
+    sessions: &SessionManager,
+    edit_root: Option<&std::path::Path>,
+    session_id: SessionId,
+    local_path: &str,
+    apps: &serde_json::Value,
+    refused_dirs: &[std::path::PathBuf],
+) -> CommandResult<(std::path::PathBuf, Option<String>)> {
+    let path = in_app_edit_copy(sessions, edit_root, session_id, local_path)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let refused_dirs: Vec<&std::path::Path> = refused_dirs.iter().map(|d| d.as_path()).collect();
+    // The resolved path goes to the opener, not the setting: the opener
+    // would resolve the raw text by its own rules on Windows and macOS.
+    let open_with = match app_logic::local_open::configured_app(apps, &name) {
+        Some(program) => Some(
+            app_logic::local_open::accepted_program(&program, &refused_dirs).ok_or_else(|| {
+                CommandError::with_code(
+                    "this program cannot be the program for a file type: it is a shell, \
+                     interpreter, terminal, scheduler or launcher, not a plain program, is in \
+                     the app's own folders or the download folder, or was not found",
+                    "EDIT_COPY_PROGRAM_REFUSED",
+                )
+            })?,
+        ),
+        None => None,
+    };
+    if open_with.is_none() {
+        if let Some(extension) = app_logic::local_open::program_type(&name) {
+            return Err(CommandError::with_code(
+                format!("{extension} files only open with a program set for that type"),
+                "EDIT_COPY_PROGRAM_TYPE",
+            ));
+        }
+    }
+    Ok((path, open_with))
+}
+
 /// Spec 0054, Teil 4, Punkt 6: "Watcher stoppt, wenn der Nutzer den Flow
 /// beendet; Temp-Datei aufräumen." Best-effort — eine bereits vom Nutzer
 /// oder dem externen Programm gelöschte Datei ist kein Fehlerfall.
@@ -368,14 +455,9 @@ pub(super) async fn close_edit_session_impl(
     session_id: SessionId,
     local_path: &str,
 ) -> CommandResult<()> {
-    // Spec-Reviewer-Fund (Spec 0054, Review des Gesamtpakets): ohne
-    // `session_id`-Parameter hätte dieser Befehl JEDEN vom Frontend
-    // übergebenen lokalen Pfad gelöscht — bei einem sauberen Frontend
-    // passiert das nie, aber als Verteidigung in der Tiefe (dieselbe
-    // Webview rendert auch KI-generierten Chat-Inhalt) kostet die
-    // Einschränkung auf den eigenen Editier-Temp-Ordner dieser Session
-    // nichts an Funktionalität — `close_edit_session` wird ohnehin nie mit
-    // einem anderen Pfad aufgerufen.
+    // Defense in depth (Spec 0054): the webview also renders AI-generated
+    // chat content, so the command only deletes inside this session's own
+    // edit folder, never an arbitrary path the frontend hands over.
     let dir = edit_session_dir_in(edit_root, session_id)?;
     let path = std::path::Path::new(local_path);
     // `Path::starts_with` compares components lexically: `<dir>/../x`

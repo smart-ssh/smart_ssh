@@ -125,13 +125,33 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    unter `/proc`) und dass die Datei nicht geändert wurde; dieser Fall löst
    nie den Sudo-Rückfall aus.
    Ebenfalls beim regulären
-   Schreiben gilt: Ändert sich die Datei während des Kopierens (Größe oder
-   Änderungszeit), oder lässt sich ihr Zustand vor oder nach dem Kopieren
-   nicht abfragen, scheitert die Aktion ebenso. Eine Änderung, die weder
-   Größe noch Änderungszeit (sekundengenau) verändert, wird nicht erkannt;
-   meldet der Server keine Änderungszeit, wird nur eine Größenänderung erkannt.
-   Dieser Fehler zeigt eine allgemeine Meldung, nicht die Größen-Meldung
-   oben.
+   Schreiben gilt: Nach dem Kopieren liest die App die Datei über ihren Pfad
+   noch einmal (mit derselben Größenbegrenzung) und vergleicht deren SHA-256
+   mit dem der kopierten Bytes. Weicht er ab, hat sich die Datei während des
+   Kopierens geändert (ersetzt oder an Ort und Stelle umgeschrieben, auch bei
+   gleicher Größe, Änderungszeit, Rechten und Eigentümer, und auch wenn der
+   Server keine Änderungszeit meldet). Nach dem erneuten Lesen prüft die App
+   noch einmal Größe und Änderungszeit der Datei (mit offener Datei außerdem
+   Rechte und Eigentümer). Die Änderungszeit wird sekundengenau so verglichen,
+   wie der Server sie meldet; meldet er keine, zählt nur die Größe. Eine Änderung an einem Teil, den das erneute Lesen
+   schon hinter sich hat, erkennt die App daher nur, wenn sie Größe oder
+   Änderungszeit ändert; Rechte oder Eigentümer allein erkennt sie dabei nur
+   mit offener Datei. In allen diesen Fällen scheitert die Aktion:
+   Es wird nicht geschrieben, eine angefangene Sicherungskopie wird entfernt.
+   Die Meldung „Datei beim Sichern geändert“ erscheint bei abweichendem
+   SHA-256 und bei geänderter Größe, Änderungszeit, Rechten oder Eigentümer
+   nach dem Kopieren; ist die Datei beim erneuten Lesen größer als gemeldet,
+   erscheint die Größen-Meldung oben; scheitert das erneute Lesen oder eine
+   Abfrage des Dateizustands, zeigt der Chat den jeweiligen Lesefehler (ein
+   Rechtefehler dabei startet weiterhin den Sudo-Rückfall). Ausnahme: Scheitert
+   das erneute Lesen (an einem beliebigen Stück) oder die Abfrage nach dem
+   Kopieren an einem Rechtefehler, erscheint „Datei beim Sichern geändert“
+   (die Datei ließ sich nicht prüfen), und der Sudo-Rückfall startet nicht. Keine Meldung
+   enthält Dateiinhalt. Kann die Sitzung die Datei während des Kopierens
+   geöffnet halten, stammen alle Stücke aus genau dieser einen Datei. Nicht
+   erkannt wird außerdem eine Änderung nach der letzten Prüfung und vor dem
+   Schreiben. Das erneute Lesen verdoppelt die
+   Lesezeit des Backups.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 
@@ -188,6 +208,13 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
+
+Die Sudo-Kommandos aus Punkt 3 und 4 laufen unter `/bin/sh -c`, unabhängig
+von der Login-Shell des Kontos (bash, zsh, csh/tcsh, fish …). Pfade sind so
+gequotet, dass jede dieser Shells sie gleich liest; `'`, `\` und `!` im Pfad
+stehen maskiert außerhalb der Anführungszeichen, und die Pfade folgen auf
+`--`, damit `cp`, `ln`, `rm` und `install` keinen als Option lesen. Ein Pfad mit Steuerzeichen
+(z. B. Zeilenumbruch) wird vor dem ersten Sudo-Kommando abgelehnt.
 
 Der Sudo-Fallback führt Kommandos aus. Erlaubt der Server keine
 Befehlsausführung, wird er weder angekündigt noch versucht und löst keine
@@ -385,7 +412,13 @@ Retina-Skalierung ein Ablegen über dem Dateibrowser nicht beim Chat landet.
   - Eigenschaften zeigen den Typ als Link (auf Ordner / auf Datei / defekt)
     und das Linkziel.
   - **Rekursive Operationen** (Löschen, chmod/chown rekursiv, Ordner-Download-Baum) folgen einem Link nie in den Zielordner;
-    Löschen entfernt nur den Link. Ob ein Schreibvorgang das Ziel oder den
+    Löschen entfernt nur den Link. Wird ein Ordner im Baum erst während
+    eines rekursiven Löschens, chmod oder chown durch einen Link ersetzt,
+    bricht die Aktion ab, statt dem Link zu folgen; im erhöhten Modus laufen
+    Löschen, chmod und chown dort als ein Befehl auf dem Server, soweit die
+    Werkzeuge des Servers dafür als sicher erkannt werden, sonst als geprüfte
+    Einzelschritte (Spec 0054, Teil 3).
+    Ob ein Schreibvorgang das Ziel oder den
     Link ersetzt, ist nicht festgelegt und hängt vom Server ab; das betrifft
     etwa Pfade unter `sites-enabled`.
 - **Backups** (`.smartssh-backup-*`) sammeln sich auf dem Server an; die App

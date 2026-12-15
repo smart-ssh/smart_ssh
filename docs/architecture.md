@@ -28,7 +28,8 @@ Alle Kanten (nur normale Abhängigkeiten zwischen Workspace-Crates):
 | `app-shell` | `app-logic`, `ssh-manager-core`, `ai-providers`, `ssh-transport`, `persistence-sqlite`, `credentials-keyring`, `mcp-server`, `speech` |
 | `app-logic` | `ssh-manager-core`, `ai-providers`, `ssh-transport`, `persistence-sqlite`, `credentials-keyring`, `mcp-server` |
 | `ai-providers`, `ssh-transport`, `persistence-sqlite`, `credentials-keyring`, `mcp-server` | `ssh-manager-core` |
-| `ssh-manager-core` (`crates/core`) | — |
+| `ssh-manager-core` (`crates/core`) | `shell-syntax` |
+| `shell-syntax` | — (Shell-Tokenizer und Syntaxbaum; keine Workspace-Abhängigkeit, ADR 0176) |
 | `speech` | — (Spracherkennung, nur von `app-shell` genutzt) |
 | `real-app-tests` | — (startet die echte App über tauri-driver, Spec 0090) |
 
@@ -226,7 +227,7 @@ Wohin neue Logik gehört (alle Tauri-frei; jedes `pub mod` aus `lib.rs`):
 - `backup` — verschlüsseltes Voll-Backup; `ssh_config_import` — Dateizugriff für den `ssh_config`-Import; `document_export` — Dateinamen für KI-Dokumente; `diagnostics` — redigierter Diagnose-Export.
 
 **Plattform-Helfer**
-- `data_paths` — Datenpfade; `local_path_grants` — freigegebene lokale Pfade; `owner_names` — Besitzer-/Gruppennamen für den Dateibrowser.
+- `data_paths` — Datenpfade; `local_path_grants` — freigegebene lokale Pfade; `local_open` — Dateitypen, die „Lokal öffnen“ nicht dem Standardprogramm gibt, und die Download-Markierung der Kopie; `owner_names` — Besitzer-/Gruppennamen für den Dateibrowser.
 - `single_instance` — Single-Instance-Entscheidung; `logging` — JSON-Lines-Logging; `version` — Version/Build-Hash; vergiftungsfeste Sperren liegen jetzt in `ssh_manager_core::sync`.
 - `test_support` — Testhilfen hinter `test-support` (s. o.).
 

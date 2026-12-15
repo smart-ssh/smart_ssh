@@ -55,7 +55,14 @@ Löschverhalten:
 
 - Wird eine Gruppe gelöscht, werden ihre Untergruppen mitgelöscht; die in ihr
   liegenden Server bleiben erhalten und verlieren nur die Gruppenzuordnung.
-- Wird ein Server gelöscht, verschwinden seine Tags; die Gruppe bleibt.
+- Wird ein Server gelöscht, verschwinden seine Tags, seine Chat-Sitzungen, seine
+  Notizen mit allen Revisionen und seine serverbezogenen Filterregeln (Regeln,
+  deren Geltungsbereich genau dieser Server ist; globale und Tag-Regeln bleiben);
+  die Gruppe bleibt. Alles geschieht in einem Schritt: gelingt es nicht
+  vollständig, bleibt der Server samt allem erhalten. Ein Datenbestand mit
+  gelöschten Servern lässt sich weiterhin sichern und wiederherstellen.
+- Eine Sitzung, die zum Zeitpunkt des Löschens noch auf diesem Server offen ist,
+  führt Vorschläge danach nie mehr ohne Bestätigung aus.
 - Wird ein als Jump-Host genutzter Server gelöscht, verliert nur die Zuordnung
   beim abhängigen Server; dieser wird nicht mitgelöscht.
 - Vor einem Löschen zeigt die Oberfläche, was mitgelöscht wird und was nur seine

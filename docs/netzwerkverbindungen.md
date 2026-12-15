@@ -73,8 +73,8 @@ Rechner.
   schlägt fehl, sobald eine andere Crate direkt oder über eine
   Drittanbieter-Crate von einem HTTP-Client abhängt (`reqwest`, `ureq`,
   `hyper`, Updater-/HTTP-Plugins …). Erlaubt sind nur `ai-providers` →
-  `reqwest` und `axum` → `hyper`/`hyper-util` (axum ist der Server des
-  lokalen MCP-Listeners).
+  `reqwest` und `axum`/`mcp-server` → `hyper`/`hyper-util` (Server des
+  lokalen MCP-Listeners, nur `127.0.0.1`).
 - `crates/mcp-server` nutzt `reqwest` nur in seinen Tests.
 
 Beide Tests stehen in `apps/smart-ssh-community/tests/network_boundary.rs`.

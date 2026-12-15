@@ -49,6 +49,7 @@ function proposed(sessionId = "session-1"): ChatActionProposedEvent {
     previousNoteContent: null,
     usesStoredSudoPassword: false,
     autoExecRules: [],
+    outgoingPreview: null,
     previousFile: null,
     targetName: null,
     riskAssessment: null,

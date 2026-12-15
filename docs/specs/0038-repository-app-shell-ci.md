@@ -150,6 +150,35 @@ unmittelbar nach dem Sudo-Passwort-Schritt; die Erklärung zur Bestätigung
 (Regelvorschlag) nennt denselben Code. Ohne registrierte Umwandlung ändert sich
 nichts.
 
+**Vorschau für den Filter.** Die Umwandlung kann zu einem Befehl zusätzlich eine
+**Vorschau** nennen: den Text, den sie senden wird, mit allen Ersetzungen, deren
+Wert angezeigt werden darf (z. B. ein Pfad). Geheimnisse bleiben in der Vorschau
+unersetzt; sie enthält nie einen geheimen Wert (reine Abfrage ohne
+Nebenwirkung, Standardantwort: keine Vorschau). Bei mehreren Umwandlungen wirken
+die Vorschauen in der Reihenfolge der Registrierung hintereinander. Weicht die
+Vorschau vom Original ab, wertet der Kern beide mit Filter und Eskalationskette
+aus (Spec 0002, Abschnitt 7); die strengere Entscheidung gilt, auch für einen
+bearbeiteten Befehl (dort blockiert ein Deny von Original oder Vorschau). Die
+Bestätigungskarte zeigt die Vorschau zusätzlich zum Original („Wird ausgeführt
+als:“), damit der Nutzer den ersetzten Pfad sieht, den er bestätigt. Die Vorschau
+geht nie an den KI-Anbieter oder in einen Prompt und läuft vor Anzeige durch den
+Redactor der Sitzung. Für `WriteRemoteFile`-Inhalt gibt es keine Vorschau. Ohne
+Umwandlung oder ohne Vorschau gibt es keine zweite Auswertung; Entscheidungen und
+Karte bleiben unverändert.
+
+**Bindung des Sendens.** Das Senden eines Befehls oder Dateiinhalts ist an das
+gebunden, was die Entscheidung ausgewertet hat: den Geltungsbereich des Servers
+(Gruppenkette, Tags) und bei einem Befehl die Vorschau. Ist der Server seitdem in
+eine andere Gruppe verschoben, gelöscht oder in seinen Tags geändert worden,
+sendet die App nichts und meldet das der KI und dem Nutzer; der Vorschlag muss
+neu gestellt werden. Das gilt für eine offene Bestätigungskarte ebenso wie für
+einen automatischen Lauf.
+Ebenso sendet die App nichts, wenn die Umwandlung beim Senden ein gespeichertes
+Geheimnis einfügt, die Entscheidung aber keine Bestätigung für ein eingefügtes
+Geheimnis verlangt hat (etwa weil der Nutzer das Geheimnis erst bei offener Karte
+oder während der Wartezeit vor einem automatischen Lauf gespeichert hat); die
+Meldung nennt keinen Text. Der Vorschlag muss neu gestellt werden.
+
 **Struktur-Prüfung.** Ein umgewandeltes Kommando muss, wenn es vom
 freigegebenen abweicht, in dieselbe Anzahl Top-Level-Teilkommandos zerfallen
 (`|`, `&&`, `||`, `;`, mit dem Parser der Filter-Engine, ohne Zählung von

@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Không thể kiểm tra (không đọc được cơ sở dữ liệu), sẽ được gỡ nếu có thể: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Nếu có cụm mật khẩu được lưu cho tệp khóa này, nó cũng sẽ bị xóa. Bản thân tệp khóa vẫn giữ nguyên trên đĩa — nó không bao giờ nằm trong cơ sở dữ liệu.",
     "serverWillLoseJumpHost": "Mất tham chiếu máy chủ trung chuyển tới máy chủ này: {{name}}",
-    "deleteAlwaysRemovesHistory": "Việc này cũng xóa vĩnh viễn lịch sử trò chuyện, ghi chú và thẻ của máy chủ này.",
+    "deleteAlwaysRemovesHistory": "Việc này cũng xóa vĩnh viễn lịch sử trò chuyện, ghi chú, thẻ và quy tắc lọc của máy chủ này.",
     "confirmDeleteServer": "Xóa vĩnh viễn",
     "testResult": {
       "success": "Kết nối thành công",
@@ -402,6 +402,7 @@
     "discardedAfterReconnect": "Đã bỏ sau khi kết nối được thiết lập lại. Không có gì được chạy.",
     "expiredTimeout": "Không trả lời kịp thời và đã bị bỏ. Không có gì được chạy.",
     "expiredUnknown": "Yêu cầu này không còn chờ xử lý. Không có gì được chạy.",
+    "outgoingPreview": "Sẽ chạy dưới dạng",
     "usesStoredSudoPassword": "Chạy bằng mật khẩu sudo đã lưu.",
     "writeMayUseStoredSudoPassword": "Nếu thiếu quyền ghi, ứng dụng sẽ ghi bằng mật khẩu sudo đã lưu (sudo).",
     "takeIntoNote": "Đưa vào ghi chú",
@@ -435,6 +436,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Lệnh — có thể chỉnh sửa",
+    "hiddenCharsHint": "Chứa ký tự ẩn được hiển thị dưới dạng chuỗi thoát; khi chỉnh sửa, chúng được gửi đúng như đã viết.",
     "execute": "Thực thi",
     "deny": "Từ chối",
     "scopeThisServer": "Máy chủ này",
@@ -683,6 +685,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "Ý kiến thứ hai của AI đã được bật nhưng không thể thiết lập cho phiên này (nhà cung cấp đã bị xóa hoặc không tìm thấy thông tin xác thực). Lệnh không được nó kiểm tra – hãy sửa cài đặt và kết nối lại.",
     "REDACTION_INCOMPLETE": "Không tải được một số giá trị bí mật của máy chủ này; chúng có thể không được che trong nội dung gửi tới AI.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Không đọc được thẻ hiện tại của máy chủ – cần xác nhận",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "Shell của máy chủ không phải là shell POSIX (sh, bash, dash, ksh, ash, mksh, posh) hoặc không xác định được và có thể đọc lệnh khác với bộ lọc – cần xác nhận",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Rủi ro được đánh giá là đỏ, hoặc không thể đánh giá đáng tin cậy (ví dụ quá dài) – luôn cần xác nhận",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Cập nhật ghi chú luôn cần xác nhận",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Ghi tệp luôn cần xác nhận",
@@ -725,9 +728,13 @@
     "CHAT_SESSION_NOT_FOUND": "Cuộc trò chuyện đã lưu này không còn tồn tại. Chọn Thử lại để kết nối bình thường mà không tiếp tục nó.",
     "SESSION_NOT_FOUND": "Phiên này không còn mở nữa. Hãy mở lại từ danh sách máy chủ.",
     "SSH_SFTP_ALREADY_EXISTS": "Đã có tệp hoặc thư mục với tên này",
+    "SSH_SFTP_TREE_CHANGED": "Thư mục đã thay đổi trong khi thao tác chạy (một thư mục bên trong bị thay thế); thao tác đã dừng tại đó. Hãy kiểm tra thư mục, rồi chạy lại thao tác",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tệp lớn hơn kích thước được báo cáo (ví dụ tệp đặc biệt trong /proc); đã hủy sao lưu và tệp không bị thay đổi",
+    "SSH_SFTP_BACKUP_CHANGED": "Tệp đã thay đổi trong lúc sao lưu nên quá trình sao lưu bị hủy và tệp không được ghi",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
-    "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại."
+    "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Không thể dùng chương trình này cho một loại tệp: đó là shell, trình thông dịch, terminal, trình lập lịch hoặc trình khởi chạy, là tập lệnh do trình thông dịch chạy hoặc không phải tệp chương trình, nằm trong thư mục riêng của ứng dụng hoặc thư mục tải xuống, hoặc không tìm thấy. Hãy chọn ứng dụng khác trong Cài đặt → Tệp.",
+    "EDIT_COPY_PROGRAM_TYPE": "Loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định. Hãy đặt ứng dụng cho loại này trong Cài đặt → Tệp."
   },
   "mcpServer": {
     "hint": "Các ứng dụng khách MCP bên ngoài có thể dùng mục này để đề xuất lệnh, đọc/ghi tệp và cập nhật ghi chú trên các máy chủ trong danh sách cho phép — mọi yêu cầu luôn cần xác nhận trong ứng dụng, bất kể các quy tắc cho phép hiện có.",
@@ -747,7 +754,12 @@
     "copyConfigFailed": "Không thể sao chép cấu hình.",
     "tokenReveal": "Hiện token",
     "tokenHide": "Ẩn token",
-    "copyConfigNote": "Sao chép cấu hình đầy đủ với token thật, kể cả khi token đang ẩn."
+    "copyConfigNote": "Sao chép cấu hình đầy đủ với token thật, kể cả khi token đang ẩn.",
+    "startFailedPortInUse": "Không thể khởi động máy chủ MCP: cổng của nó đang bị một chương trình khác dùng. Chương trình đó có thể cố đánh cắp token mà các ứng dụng MCP của bạn gửi. Hãy đóng nó rồi tắt và bật lại máy chủ.",
+    "startFailed": "Không thể khởi động máy chủ MCP.",
+    "tokenRenewedAfterFailure": "Token đã được làm mới và sẽ được làm mới lần nữa khi máy chủ khởi động, nên bản sao bị đánh cắp là vô dụng. Chỉ nhập token vào các ứng dụng MCP của bạn khi máy chủ đang chạy.",
+    "tokenNotRenewedAfterFailure": "Không thể làm mới token nên máy chủ vẫn tắt. Hãy tắt rồi bật lại để thử lại.",
+    "tokenShownWhileRunning": "Token và cấu hình ứng dụng sẽ hiển thị khi máy chủ đang chạy."
   },
   "firstRunNotice": {
     "title": "Trước khi bắt đầu",
@@ -804,6 +816,8 @@
     "copyFailed": "Sao chép vào bộ nhớ tạm thất bại: {{reason}}",
     "openedLocally": "Đã mở “{{name}}” cục bộ — các thay đổi sẽ được đề nghị tải lên",
     "openLocallyFailed": "Không thể mở “{{name}}” cục bộ: {{reason}}",
+    "programTypeNotOpened": "loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định. Hãy đặt ứng dụng cho “{{extension}}” trong Cài đặt → Tệp.",
+    "programTypeNotOpenedNoApp": "loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định.",
     "editUploaded": "Đã tải lên thay đổi của “{{name}}”",
     "uploadedFolder": "Đã tải lên thư mục “{{name}}” — {{count}} tệp",
     "uploadFolderFailed": "Tải thư mục “{{name}}” lên thất bại: {{reason}}",
@@ -852,6 +866,9 @@
     "editIdentityElevatedOff": "Đã mở với tư cách {{from}}, chế độ nâng quyền hiện đã tắt.",
     "editIdentityElevatedOn": "Đã mở không có chế độ nâng quyền, hiện chạy với tư cách {{user}}.",
     "editOpenedAs": "(được mở với tư cách {{user}})",
+    "unsafeStartTitle": "Vẫn bắt đầu chế độ nâng quyền?",
+    "unsafeStartBody": "Đường dẫn sftp-server không thuộc sở hữu của root, cho phép nhóm hoặc người khác ghi, hoặc không thể kiểm tra. Ai có thể thay thế nó (hoặc một thư mục hay liên kết trên đường dẫn) sẽ trở thành root trên máy chủ này khi chế độ nâng quyền bắt đầu.",
+    "unsafeStartConfirm": "Vẫn bắt đầu",
     "failureTitle": "Không thể dùng quyền nâng cao",
     "sudoersIntro": "Chế độ nâng cao cần một quy tắc sudo không mật khẩu cho sftp-server trên máy chủ. Dòng này phù hợp với máy chủ và tài khoản đăng nhập này:",
     "sudoersHowTo": "Thêm nó trên máy chủ, ví dụ bằng “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1016,6 +1033,7 @@
       "quit": "Thoát",
       "startOver": "Bắt đầu lại",
       "generateNewKey": "Tạo khóa mới",
+      "convertAndContinue": "Chuyển đổi và tiếp tục",
       "continueWithoutMigration": "Tiếp tục mà không chuyển chúng sang",
       "setUpMasterPassword": "Thiết lập mật khẩu chính",
       "confirm": "Có, tiếp tục",
@@ -1151,6 +1169,7 @@
     "transferDelete": "Đang xóa {{name}}",
     "transferChmod": "Đang đổi quyền của {{name}}",
     "entriesProgress": "{{done}} / {{total}} mục",
+    "onServerRunning": "Đang chạy trên máy chủ…",
     "entriesChanged": "Số mục đã đổi: {{count}}",
     "transferRemaining": "còn {{time}}",
     "loading": "Đang tải…",
@@ -1382,6 +1401,9 @@
     "injectionSuspected": "Cảnh báo: đầu ra này có vẻ là nỗ lực chèn chỉ dẫn.",
     "injectionSuspectedReason": "Lý do từ AI kiểm tra: {{reason}}",
     "injectionConfirmReason": "Lý do: {{reason}}",
+    "openLinkTitle": "Mở liên kết trong trình duyệt?",
+    "openLinkMessage": "Liên kết này sẽ mở trong trình duyệt web của bạn:\n\n{{url}}",
+    "openLinkOpen": "Mở",
     "providerText": {
       "showMore": "Xem thêm",
       "showLess": "Thu gọn"
@@ -1679,6 +1701,7 @@
     "summaryRunning_other": "{{count}} đang chạy",
     "summaryInterrupted_other": "{{count}} bị gián đoạn",
     "summaryFailed_other": "{{count}} thất bại",
-    "remaining": "còn {{time}}"
+    "remaining": "còn {{time}}",
+    "mcpServerTitle": "Máy chủ MCP"
   }
 }

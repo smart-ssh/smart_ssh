@@ -9,8 +9,10 @@ import {
   setMcpServerConfirmTimeoutSecs,
   setMcpServerEnabled,
 } from "../api/api";
+import { confirmAction } from "../api/confirmDialog";
 import { Button, FIELD_CONTROL_CLASS } from "./ui";
 import type { McpServerSettingsDto, ServerDto } from "../api/types";
+import { mcpStartFailureText } from "./mcpStartFailure";
 
 /** Beispiel-Konfiguration für Claude Code (`.mcp.json`/`claude mcp add
  * --transport http`) — exakt das Format, das Claude Code für einen
@@ -91,7 +93,13 @@ export function McpServerSettings() {
    * Verbindung (z. B. Claude Code) ab sofort ablehnt, bis der neue Wert
    * dort ebenfalls eingetragen wird. */
   const handleRegenerateToken = async () => {
-    if (!window.confirm(t("mcpServer.regenerateConfirm"))) return;
+    const confirmed = await confirmAction({
+      title: t("mcpServer.regenerateToken"),
+      message: t("mcpServer.regenerateConfirm"),
+      okLabel: t("common.ok"),
+      cancelLabel: t("common.cancel"),
+    });
+    if (!confirmed) return;
     setBusy(true);
     setError(null);
     try {
@@ -145,6 +153,12 @@ export function McpServerSettings() {
 
       {error && <p className="mb-2 border-l-2 border-danger bg-danger-subtle px-2 py-1 text-xs text-danger-fg-soft">{error}</p>}
 
+      {settings?.startError && (
+        <div role="alert" className="mb-2 border-l-2 border-danger bg-danger-subtle px-2 py-1 text-xs text-danger-fg-soft">
+          <p>{mcpStartFailureText(t, settings.startError)}</p>
+        </div>
+      )}
+
       {settings && (
         <>
           <label className="mb-2 flex items-center gap-2 text-sm text-fg-muted">
@@ -164,22 +178,30 @@ export function McpServerSettings() {
                 {settings.endpoint}
               </code>
             </div>
-            <div>
-              <p className="text-xs text-fg-subtle">{t("mcpServer.tokenLabel")}</p>
-              <code
-                className={`block font-mono text-xs break-all text-fg-soft ${tokenRevealed ? "select-all" : "select-none"}`}
-              >
-                {tokenRevealed ? settings.token : MASKED_TOKEN}
-              </code>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button size="sm" onClick={() => setTokenRevealed((v) => !v)}>
-                {tokenRevealed ? t("mcpServer.tokenHide") : t("mcpServer.tokenReveal")}
-              </Button>
-              <Button size="sm" onClick={handleRegenerateToken} disabled={busy}>
-                {t("mcpServer.regenerateToken")}
-              </Button>
-            </div>
+            {/* Spec 0028, §8a: after a failed start the token counts as
+                possibly taken until the server runs, so it shows only then. */}
+            {settings.running ? (
+              <>
+                <div>
+                  <p className="text-xs text-fg-subtle">{t("mcpServer.tokenLabel")}</p>
+                  <code
+                    className={`block font-mono text-xs break-all text-fg-soft ${tokenRevealed ? "select-all" : "select-none"}`}
+                  >
+                    {tokenRevealed ? settings.token : MASKED_TOKEN}
+                  </code>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" onClick={() => setTokenRevealed((v) => !v)}>
+                    {tokenRevealed ? t("mcpServer.tokenHide") : t("mcpServer.tokenReveal")}
+                  </Button>
+                  <Button size="sm" onClick={handleRegenerateToken} disabled={busy}>
+                    {t("mcpServer.regenerateToken")}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-fg-subtle">{t("mcpServer.tokenShownWhileRunning")}</p>
+            )}
           </div>
 
           <div className="mb-3">
@@ -227,24 +249,28 @@ export function McpServerSettings() {
             )}
           </div>
 
-          <p className="mb-1 text-xs text-fg-subtle">{t("mcpServer.exampleConfigHint")}</p>
-          <pre
-            className={`border border-border bg-surface-sunken p-2 font-mono text-xs break-all whitespace-pre-wrap text-fg-muted ${tokenRevealed ? "" : "select-none"}`}
-          >
-            {exampleConfig(settings, tokenRevealed ? settings.token : MASKED_TOKEN)}
-          </pre>
-          <div className="mt-1 flex items-center gap-2">
-            <Button size="sm" onClick={() => void handleCopyConfig()}>
-              {t("mcpServer.copyConfig")}
-            </Button>
-            <span className="text-xs text-fg-subtle">{t("mcpServer.copyConfigNote")}</span>
-            <output
-              className={`text-xs ${copyStatus === "failed" ? "text-danger-fg-soft" : "text-fg-subtle"}`}
-            >
-              {copyStatus === "copied" && t("mcpServer.copyConfigCopied")}
-              {copyStatus === "failed" && t("mcpServer.copyConfigFailed")}
-            </output>
-          </div>
+          {settings.running && (
+            <>
+              <p className="mb-1 text-xs text-fg-subtle">{t("mcpServer.exampleConfigHint")}</p>
+              <pre
+                className={`border border-border bg-surface-sunken p-2 font-mono text-xs break-all whitespace-pre-wrap text-fg-muted ${tokenRevealed ? "" : "select-none"}`}
+              >
+                {exampleConfig(settings, tokenRevealed ? settings.token : MASKED_TOKEN)}
+              </pre>
+              <div className="mt-1 flex items-center gap-2">
+                <Button size="sm" onClick={() => void handleCopyConfig()}>
+                  {t("mcpServer.copyConfig")}
+                </Button>
+                <span className="text-xs text-fg-subtle">{t("mcpServer.copyConfigNote")}</span>
+                <output
+                  className={`text-xs ${copyStatus === "failed" ? "text-danger-fg-soft" : "text-fg-subtle"}`}
+                >
+                  {copyStatus === "copied" && t("mcpServer.copyConfigCopied")}
+                  {copyStatus === "failed" && t("mcpServer.copyConfigFailed")}
+                </output>
+              </div>
+            </>
+          )}
         </>
       )}
     </div>

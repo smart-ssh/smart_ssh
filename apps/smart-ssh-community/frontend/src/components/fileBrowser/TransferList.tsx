@@ -2,9 +2,11 @@ import type { ReactNode } from "react";
 import type { TranslationKey } from "../../i18nTypes";
 import { useTranslation } from "react-i18next";
 import { sftpCancelTransfer } from "../../api/api";
+import { translateErrorCode } from "../../api/errorCodes";
 import { formatBytes } from "../../lib/format";
 import { formatDuration, formatSpeed } from "../../lib/transferRate";
 import { Button, Icon } from "../ui";
+import { Spinner } from "../ui/Spinner";
 import type { Transfer } from "./shared";
 import { StatusSquare, type StatusTone } from "../ui/StatusSquare";
 
@@ -39,6 +41,7 @@ function Block({
   pulse,
   title,
   titleClass,
+  wrap = false,
   action,
   children,
 }: {
@@ -46,6 +49,8 @@ function Block({
   pulse?: boolean;
   title: ReactNode;
   titleClass: string;
+  /** Let a long text (an error with its next step) wrap instead of being cut off. */
+  wrap?: boolean;
   action: ReactNode;
   children?: ReactNode;
 }) {
@@ -53,7 +58,7 @@ function Block({
     <div className="space-y-1 px-3 py-1.5 text-xs">
       <div className="flex items-center gap-2">
         <StatusSquare tone={tone} pulse={pulse} />
-        <span className={`min-w-0 flex-1 truncate ${titleClass}`}>{title}</span>
+        <span className={`min-w-0 flex-1 ${wrap ? "break-words" : "truncate"} ${titleClass}`}>{title}</span>
         {action}
       </div>
       {children}
@@ -135,9 +140,10 @@ function TransferRow({
       <Block
         tone="danger"
         titleClass="text-danger-fg-soft"
+        wrap
         title={
           <>
-            {transfer.fileName}: {transfer.error}
+            {transfer.fileName}: {translateErrorCode(t, transfer.errorCode, transfer.error)}
             {transfer.entriesDone !== undefined &&
               ` — ${t("fileBrowser.entriesChanged", { count: transfer.entriesDone })}`}
           </>
@@ -148,6 +154,8 @@ function TransferRow({
   }
   const countKind =
     transfer.kind === "delete" || transfer.kind === "chmod" || transfer.kind === "chown";
+  // Spec 0054, part 3: one command on the server — no counts, no cancel.
+  const onServer = countKind && transfer.entries?.onServer === true;
   const bar = countKind
     ? transfer.entries?.total != null && transfer.entries.total > 0
       ? { value: transfer.entries.done, max: transfer.entries.total }
@@ -181,25 +189,32 @@ function TransferRow({
         </>
       }
       action={
-        <Button
-          size="sm"
-          variant="ghost"
-          iconOnly
-          onClick={() =>
-            sftpCancelTransfer(sessionId, transfer.id).catch((err) =>
-              console.warn("Could not cancel transfer:", err),
-            )
-          }
-          aria-label={t("fileBrowser.transferCancel")}
-          title={t("fileBrowser.transferCancel")}
-        >
-          <Icon name="x" />
-        </Button>
+        onServer ? null : (
+          <Button
+            size="sm"
+            variant="ghost"
+            iconOnly
+            onClick={() =>
+              sftpCancelTransfer(sessionId, transfer.id).catch((err) =>
+                console.warn("Could not cancel transfer:", err),
+              )
+            }
+            aria-label={t("fileBrowser.transferCancel")}
+            title={t("fileBrowser.transferCancel")}
+          >
+            <Icon name="x" />
+          </Button>
+        )
       }
     >
-      {bar && <ProgressBar label={transfer.fileName} value={bar.value} max={bar.max} />}
+      {bar && !onServer && <ProgressBar label={transfer.fileName} value={bar.value} max={bar.max} />}
       <div className="flex flex-wrap justify-between gap-x-3 font-mono tabular-nums text-fg-subtle">
-        {countKind ? (
+        {onServer ? (
+          <output className="flex items-center gap-1.5 font-sans">
+            <Spinner className="h-3 w-3" />
+            {t("fileBrowser.onServerRunning")}
+          </output>
+        ) : countKind ? (
           <span>
             {transfer.entries?.total != null
               ? t("fileBrowser.entriesProgress", {

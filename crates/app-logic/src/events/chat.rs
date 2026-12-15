@@ -142,6 +142,11 @@ pub struct ChatActionProposedPayload {
     /// let the command run without confirmation (display only, taken from the
     /// evaluation that made the decision). Empty otherwise.
     pub auto_exec_rules: Vec<AutoExecRuleDto>,
+    /// Issue #1855: only set for a command when an outgoing transform returned
+    /// a preview that differs from the original text — what will be sent with
+    /// the non-secret substitutions applied ("Will run as:"). Passed through
+    /// the session redactor; never sent to the AI.
+    pub outgoing_preview: Option<String>,
 }
 
 /// Spec 0020, 4.2, Punkt 3 / issue #1559: what the diff preview knows about
@@ -497,6 +502,10 @@ pub struct ChatErrorDetails {
     /// Issue #631: when access returns after a provider usage limit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub access_returns: Option<String>,
+    /// Spec 0039, §3: the error as the AI gets it, with the server's text
+    /// fenced. MCP passes this form on to its client instead of `message`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_text: Option<String>,
 }
 
 /// **Nicht Teil der Spec-Skizze aus Abschnitt 5** (die dort gelistete

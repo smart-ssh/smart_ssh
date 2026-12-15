@@ -43,7 +43,7 @@ use tests_counting::CountingSftp;
 // gesetzt, Task beendet). Ein Test, der hängen bliebe, scheitert sichtbar an
 // der gemeinsamen Obergrenze `waiting::HANG_GUARD` statt den Testlauf
 // anzuhalten, und nennt dabei das erwartete Ereignis und die bis dahin
-// gelaufenen Operationen (Issue #114: vorher feste 5 s).
+// gelaufenen Operationen (Issue #114).
 use crate::test_support::waiting::expect_within;
 
 // --- Test-Double für den erhöhten Kanal --------------------------------------
@@ -722,11 +722,11 @@ impl SftpSession for GatedSftp {
     }
 }
 
-struct NoTransport;
+struct NoTransport; // Spec 0054, part 3: exec fails, elevated delete/chown use SFTP.
 #[async_trait]
 impl SshTransport for NoTransport {
     async fn execute(&mut self, _command: &str) -> Result<CommandOutput, SshError> {
-        unreachable!("diese Tests führen kein Kommando aus")
+        Err(SshError::ChannelError("no exec in these tests".into()))
     }
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         unreachable!()
@@ -899,7 +899,7 @@ fn test_capture_sees_a_line_whose_callsite_another_thread_reached_first() {
 // --- T1–T5: Widerruf mitten in einer Rekursion ------------------------------
 
 /// Spec 0085, T1: Rekursives Löschen über den erhöhten Kanal, der Mock hält
-/// nach der 5. Operation an (die erste Datei ist da schon gelöscht). Genau
+/// nach der 10. Operation an (die erste Datei ist da schon gelöscht). Genau
 /// dort schaltet der Nutzer die erhöhten Rechte aus.
 ///
 /// Scheitert gegen den Stand vor diesem Schritt (Widerruf nur bei
@@ -907,7 +907,7 @@ fn test_capture_sees_a_line_whose_callsite_another_thread_reached_first() {
 /// über den widerrufenen Kanal weiter und der Befehl endet mit `Ok`.
 #[tokio::test]
 async fn test_t1_disabling_during_a_recursive_delete_stops_it_immediately() {
-    let elevated = GatedSftp::small_tree(5);
+    let elevated = GatedSftp::small_tree(10);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
 
@@ -965,11 +965,11 @@ async fn test_t1_disabling_during_a_recursive_delete_stops_it_immediately() {
     );
 }
 
-/// Spec 0085, T2: dasselbe für rekursives chmod. Der Mock hält nach der 5.
+/// Spec 0085, T2: dasselbe für rekursives chmod. Der Mock hält nach der 13.
 /// Operation an — da hat der erste Eintrag die neuen Rechte schon.
 #[tokio::test]
 async fn test_t2_disabling_during_a_recursive_chmod_stops_it_immediately() {
-    let elevated = GatedSftp::small_tree(5);
+    let elevated = GatedSftp::small_tree(13);
     let s = setup(Box::new(elevated.clone())).await;
     let slot = s.slot();
 
@@ -1080,6 +1080,7 @@ async fn test_t4_reactivating_for_another_user_during_a_recursive_delete_stops_i
         None,
         None,
         false,
+        None,
         &crate::test_support::elevation::access(),
     )
     .await
@@ -1104,6 +1105,7 @@ async fn test_t4_reactivating_for_another_user_during_a_recursive_delete_stops_i
             "deploy",
             None,
             Some("www-data"),
+            None,
             &crate::test_support::elevation::access(),
         )
         .await
@@ -1151,7 +1153,7 @@ async fn test_t4_reactivating_for_another_user_during_a_recursive_delete_stops_i
 /// Der Mock hält nach der 5. Operation an und lässt danach **jede** weitere
 /// Operation für immer hängen. Im behobenen Stand kommt keine weitere mehr
 /// an: der Befehl bricht ab, die Sperre wird frei, das Ausschalten kehrt
-/// zurück. Gegen den Stand von vorher (Merker nur bei Befehlsbeginn, Sperre
+/// zurück. Ohne den Fix (Merker nur bei Befehlsbeginn, Sperre
 /// bis zum Ende gehalten) läuft der Befehl in den Dauerhalt und das
 /// Ausschalten scheitert mit Frist.
 #[tokio::test]
@@ -1348,7 +1350,7 @@ async fn test_t6c_exists_reports_the_revocation_instead_of_a_plain_false() {
     );
 }
 
-/// spec-reviewer-Fund (Runde 1/2): Erreicht **die maßgebliche** Prüfung — die
+/// Erreicht **die maßgebliche** Prüfung — die
 /// unter der Kanal-Sperre in `elevated_access`.
 ///
 /// Vor ihr sitzt ein Schnellabbruch, der einen schon widerrufenen Zugriff gar
@@ -1560,12 +1562,12 @@ async fn test_t9_the_normal_channel_is_unaffected_by_the_revocation_machinery() 
     assert_eq!(text, "USER-INHALT");
 }
 
-/// Spec 0085, T9 (Ergänzung nach dem spec-reviewer-Fund aus Runde 1):
+/// Spec 0085, T9:
 /// **rekursives** Löschen und chmod über den normalen Kanal, und zwar durch
 /// denselben neuen Wrapper-Pfad (`BrowserSftp::Normal`), den die Befehle zur
 /// Laufzeit nehmen.
 ///
-/// Die bestehenden `sftp_mutation_tests` rufen `delete_recursive`/
+/// Die Tests in `tests_mutation` rufen `delete_recursive`/
 /// `chmod_recursive` direkt mit einem `&mut dyn SftpSession` auf und gehen am
 /// Wrapper vorbei — für den normalen Kanal war er damit nirgends von Befehl
 /// bis Kanal abgedeckt.
@@ -1623,9 +1625,8 @@ async fn test_t9_recursive_delete_and_chmod_over_the_normal_channel_behave_as_be
 // danach den ohne Präfix (zentral in `with_browser_channel` übersetzt) — die
 // Transferliste zeigte also etwas anderes als der Befehl.
 //
-// Beide Transfer-Kerne bekommen den Emitter seit Spec 0086 als Parameter
-// (T8); vorher bauten sie ihn aus einem `AppHandle` selbst und kein Test
-// erreichte sie.
+// Beide Transfer-Kerne bekommen den Emitter seit Spec 0086 (T8) als
+// Parameter und sind so ohne `AppHandle` testbar.
 
 /// Die Fehlertexte (`end.error`, nur bei `failed`) aller mitgeschnittenen `sftp-transfer-finished`-
 /// Ereignisse, in Reihenfolge.

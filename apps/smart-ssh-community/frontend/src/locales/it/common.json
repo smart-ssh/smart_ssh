@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Non è stato possibile verificarlo (database non leggibile), verrà rimosso se possibile: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Se per questo file della chiave è memorizzata una passphrase, verrà rimossa anch'essa. Il file della chiave resta intatto sul disco: non si trova mai nel database.",
     "serverWillLoseJumpHost": "Perde il riferimento jump host a questo server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Verranno eliminati definitivamente anche cronologia chat, note e tag di questo server.",
+    "deleteAlwaysRemovesHistory": "Verranno eliminati definitivamente anche cronologia chat, note, tag e regole di filtro di questo server.",
     "confirmDeleteServer": "Elimina definitivamente",
     "testResult": {
       "success": "Connessione riuscita",
@@ -404,6 +404,7 @@
     "discardedAfterReconnect": "Scartata dopo il ripristino della connessione. Non è stato eseguito nulla.",
     "expiredTimeout": "Nessuna risposta in tempo, scartata. Non è stato eseguito nulla.",
     "expiredUnknown": "Questa richiesta non è più in sospeso. Non è stato eseguito nulla.",
+    "outgoingPreview": "Verrà eseguito come",
     "usesStoredSudoPassword": "Eseguito con la password sudo memorizzata.",
     "writeMayUseStoredSudoPassword": "Se manca il permesso di scrittura, l'app scrive con la password sudo memorizzata (sudo).",
     "takeIntoNote": "Inserisci nella nota",
@@ -437,6 +438,7 @@
   },
   "confirmDialog": {
     "editableCommand": "Comando — modificabile",
+    "hiddenCharsHint": "Contiene caratteri nascosti mostrati come sequenze di escape; modificando, vengono inviati così come sono scritti.",
     "execute": "Esegui",
     "deny": "Nega",
     "scopeThisServer": "Questo server",
@@ -687,6 +689,7 @@
     "AI_SECOND_OPINION_SETUP_FAILED": "La seconda opinione IA è attivata ma non è stato possibile configurarla per questa sessione (provider rimosso o credenziale non trovata). I comandi non vengono controllati da essa: corregga l'impostazione e si riconnetta.",
     "REDACTION_INCOMPLETE": "Alcuni valori segreti di questo server non sono stati caricati; potrebbero non essere mascherati in ciò che viene inviato all'IA.",
     "FILTER_SERVER_TAGS_UNAVAILABLE": "Impossibile leggere i tag attuali del server – richiede conferma",
+    "FILTER_SHELL_NOT_POSIX_REQUIRES_CONFIRM": "La shell del server non è una shell POSIX (sh, bash, dash, ksh, ash, mksh, posh) o non è stato possibile determinarla e potrebbe leggere il comando diversamente dal filtro – richiede conferma",
     "FILTER_RED_RISK_REQUIRES_CONFIRM": "Rischio valutato rosso, o non valutabile in modo affidabile (ad es. troppo lungo): richiede sempre conferma",
     "FILTER_NOTE_UPDATE_REQUIRES_CONFIRM": "Gli aggiornamenti delle note richiedono sempre conferma",
     "FILTER_FILE_WRITE_REQUIRES_CONFIRM": "Le scritture di file richiedono sempre conferma",
@@ -729,9 +732,13 @@
     "CHAT_SESSION_NOT_FOUND": "Questa chat salvata non esiste più. Scegli Riprova per connetterti normalmente senza riprenderla.",
     "SESSION_NOT_FOUND": "Questa sessione non è più aperta. Riaprila dall’elenco dei server.",
     "SSH_SFTP_ALREADY_EXISTS": "Esiste già un file o una cartella con questo nome",
+    "SSH_SFTP_TREE_CHANGED": "La cartella è cambiata durante l’azione (una cartella al suo interno è stata sostituita); l’azione si è fermata lì. Controlla la cartella, poi esegui di nuovo l’azione",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Il file è più grande della dimensione dichiarata (ad es. un file speciale in /proc); il backup è stato interrotto e il file non è stato modificato",
+    "SSH_SFTP_BACKUP_CHANGED": "Il file è cambiato durante il backup, quindi il backup è stato interrotto e il file non è stato scritto",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
-    "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni."
+    "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Questo programma non può essere usato per un tipo di file: è una shell, un interprete, un terminale, un pianificatore o un launcher, è uno script eseguito da un interprete o non è un file di programma, si trova nelle cartelle dell'app o nella cartella dei download, oppure non è stato trovato. Scegli un'altra applicazione in Impostazioni → File.",
+    "EDIT_COPY_PROGRAM_TYPE": "Questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’applicazione predefinita. Imposta un’app per questo tipo in Impostazioni → File."
   },
   "mcpServer": {
     "hint": "I client MCP esterni possono usarlo per proporre comandi, letture/scritture di file e aggiornamenti di note sui server in elenco consentito; ogni richiesta richiede sempre conferma nell'app, indipendentemente dalle regole di consenso esistenti.",
@@ -751,7 +758,12 @@
     "copyConfigFailed": "Impossibile copiare la configurazione.",
     "tokenReveal": "Mostra token",
     "tokenHide": "Nascondi token",
-    "copyConfigNote": "Copia la configurazione completa con il token reale, anche se è nascosto."
+    "copyConfigNote": "Copia la configurazione completa con il token reale, anche se è nascosto.",
+    "startFailedPortInUse": "Impossibile avviare il server MCP: la sua porta è usata da un altro programma. Quel programma potrebbe tentare di intercettare il token inviato dai tuoi client MCP. Chiudilo, poi disattiva e riattiva il server.",
+    "startFailed": "Impossibile avviare il server MCP.",
+    "tokenRenewedAfterFailure": "Il token è stato rinnovato e verrà rinnovato di nuovo all'avvio del server, quindi una copia intercettata è inutile. Inserisci il token nei tuoi client MCP solo quando il server è in esecuzione.",
+    "tokenNotRenewedAfterFailure": "Impossibile rinnovare il token, quindi il server resta spento. Disattivalo e riattivalo per riprovare.",
+    "tokenShownWhileRunning": "Il token e la configurazione del client compaiono quando il server è in esecuzione."
   },
   "firstRunNotice": {
     "title": "Prima di iniziare",
@@ -818,6 +830,8 @@
     "copyFailed": "Copia negli appunti non riuscita: {{reason}}",
     "openedLocally": "“{{name}}” aperto localmente: le modifiche verranno proposte per il caricamento",
     "openLocallyFailed": "Impossibile aprire “{{name}}” localmente: {{reason}}",
+    "programTypeNotOpened": "questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’app predefinita. Imposta un’app per “{{extension}}” in Impostazioni → File.",
+    "programTypeNotOpenedNoApp": "questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’applicazione predefinita.",
     "editUploaded": "Modifica a “{{name}}” caricata",
     "uploadedFolder": "Cartella “{{name}}” caricata — {{count}} file",
     "uploadFolderFailed": "Caricamento della cartella “{{name}}” non riuscito: {{reason}}",
@@ -866,6 +880,9 @@
     "editIdentityElevatedOff": "Aperto come {{from}}, la modalità elevata ora è disattivata.",
     "editIdentityElevatedOn": "Aperto senza modalità elevata, ora viene eseguita come {{user}}.",
     "editOpenedAs": "(aperto come {{user}})",
+    "unsafeStartTitle": "Avviare comunque la modalità elevata?",
+    "unsafeStartBody": "Il percorso di sftp-server non appartiene a root, è scrivibile da gruppo o altri oppure non è stato possibile verificarlo. Chi può sostituirlo (o una cartella o un link nel suo percorso) diventa root su questo server all’avvio della modalità elevata.",
+    "unsafeStartConfirm": "Avvia comunque",
     "failureTitle": "Diritti elevati non possibili",
     "sudoersIntro": "La modalità elevata richiede sul server una regola sudo senza password per sftp-server. Questa riga corrisponde a questo server e accesso:",
     "sudoersHowTo": "La aggiunga sul server, ad es. con “sudo visudo -f /etc/sudoers.d/smart-ssh-sftp”.",
@@ -1032,6 +1049,7 @@
       "quit": "Esci",
       "startOver": "Ricomincia da capo",
       "generateNewKey": "Genera una nuova chiave",
+      "convertAndContinue": "Converti e continua",
       "continueWithoutMigration": "Continua senza acquisirli",
       "setUpMasterPassword": "Imposta una password principale",
       "confirm": "Sì, continua",
@@ -1167,6 +1185,7 @@
     "transferDelete": "Eliminazione di {{name}}",
     "transferChmod": "Modifica dei permessi di {{name}}",
     "entriesProgress": "{{done}} di {{total}} elementi",
+    "onServerRunning": "In esecuzione sul server…",
     "entriesChanged": "Elementi modificati: {{count}}",
     "transferRemaining": "{{time}} rimanenti",
     "loading": "Caricamento…",
@@ -1406,6 +1425,9 @@
     "injectionSuspected": "Attenzione: questo output sembra un tentativo di inserire istruzioni.",
     "injectionSuspectedReason": "Motivo indicato dall’IA di controllo: {{reason}}",
     "injectionConfirmReason": "Motivo: {{reason}}",
+    "openLinkTitle": "Aprire il link nel browser?",
+    "openLinkMessage": "Questo link verrà aperto nel tuo browser web:\n\n{{url}}",
+    "openLinkOpen": "Apri",
     "providerText": {
       "showMore": "Mostra di più",
       "showLess": "Mostra meno"
@@ -1709,6 +1731,7 @@
     "summaryFailed_one": "{{count}} non riuscita",
     "summaryFailed_many": "{{count}} non riuscite",
     "summaryFailed_other": "{{count}} non riuscite",
-    "remaining": "{{time}} rimanenti"
+    "remaining": "{{time}} rimanenti",
+    "mcpServerTitle": "Server MCP"
   }
 }
