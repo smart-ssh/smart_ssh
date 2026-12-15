@@ -180,6 +180,20 @@ mod tests {
         assert!(started.elapsed() <= Duration::from_secs(25));
     }
 
+    /// Without time left the command shell counts as not detected and no
+    /// request is sent, even to a server that would answer POSIX.
+    #[tokio::test(start_paused = true)]
+    async fn test_used_up_deadline_skips_the_command_shell_check() {
+        let deadline = CheckDeadline::start();
+        tokio::time::advance(crate::check_deadline::CHECKS_BUDGET).await;
+        let mut transport = Hanging(0);
+        assert_eq!(
+            command_shell(&mut transport, deadline).await,
+            CommandShell::Other
+        );
+        assert_eq!(transport.0, 0, "no execute call");
+    }
+
     /// A used-up deadline sends nothing: exec off, root unknown.
     #[tokio::test(start_paused = true)]
     async fn test_used_up_deadline_skips_the_probes() {

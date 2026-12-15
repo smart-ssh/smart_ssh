@@ -1262,6 +1262,13 @@ impl SshTransport for ShellProbeHangs {
             // the hang, so a missing bound fails the assertion below
             // instead of hanging the test.
             tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            // Late POSIX answer: only the bound keeps it from being used.
+            return Ok(CommandOutput {
+                stdout: b"shell:/bin/bash\n".to_vec(),
+                stderr: Vec::new(),
+                exit_code: Some(0),
+                truncated: false,
+            });
         }
         self.0.execute(command).await
     }
@@ -1313,4 +1320,5 @@ async fn test_hanging_command_shell_check_ends_within_the_deadline() {
         built.session.capabilities(),
         caps(ShellCapability::Unknown, true, true, false)
     );
+    assert!(!built.session.safety.posix_shell.load(Ordering::SeqCst));
 }
