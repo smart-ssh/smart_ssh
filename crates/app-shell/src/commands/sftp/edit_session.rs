@@ -350,7 +350,8 @@ pub async fn write_edit_copy_text(
 
 /// Spec 0054, part 4: opens this session's edit copy at `local_path` with
 /// the program the user set for its type in the settings (read here from
-/// the settings store) or, without one, the system's default application.
+/// the settings store) or, without one, the system's default application
+/// and, if that fails, a plain text editor (`open_or_fall_back`).
 /// The webview names only the copy as an argument of this command; the
 /// program comes from the stored `fileTypeDefaultApps` setting. The webview
 /// can still change that setting (`set_ui_preference`), so the program is
@@ -383,10 +384,101 @@ pub async fn open_edit_copy(
         &apps,
         &crate::edit_copies::refused_program_dirs(),
     )?;
-    app.opener()
-        .open_path(path.to_string_lossy().into_owned(), open_with)
-        .or_code("OPEN_PATH_FAILED")?;
-    Ok(())
+    let program_set = open_with.is_some();
+    let opened = app
+        .opener()
+        .open_path(path.to_string_lossy().into_owned(), open_with);
+    open_or_fall_back(
+        program_set,
+        opened.map_err(|e| e.to_string()),
+        text_editor_fallback(app_logic::local_open::DesktopOs::current()),
+        |editor| editor.run(&path),
+    )
+}
+
+/// A fixed, system-provided plain text editor for content no program
+/// claims (Spec 0054, part 4). Never a shell, an interpreter or a program
+/// the file or the server names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TextEditorFallback {
+    pub(super) program: std::path::PathBuf,
+    pub(super) args: &'static [&'static str],
+    /// Wait for the process to end (the macOS launcher returns at once; a
+    /// text editor window stays open until the user closes it).
+    wait: bool,
+}
+
+impl TextEditorFallback {
+    fn run(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let mut command = std::process::Command::new(&self.program);
+        command.args(self.args).arg(path);
+        if !self.wait {
+            return command.spawn().map(drop);
+        }
+        let status = command.status()?;
+        status.success().then_some(()).ok_or_else(|| {
+            std::io::Error::other(format!("text editor launcher exited with {status}"))
+        })
+    }
+}
+
+/// The text editor to try when the default application fails on `os`:
+/// macOS the user's default text editor (`open -t`), Windows Notepad from
+/// the system directory (not found through `PATH`). Linux has none: there
+/// is no portable default text editor.
+pub(super) fn text_editor_fallback(
+    os: app_logic::local_open::DesktopOs,
+) -> Option<TextEditorFallback> {
+    use app_logic::local_open::DesktopOs;
+    match os {
+        DesktopOs::MacOs => Some(TextEditorFallback {
+            program: "/usr/bin/open".into(),
+            args: &["-t", "--"],
+            wait: true,
+        }),
+        DesktopOs::Windows => {
+            let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+            Some(TextEditorFallback {
+                program: std::path::Path::new(&root)
+                    .join("System32")
+                    .join("notepad.exe"),
+                args: &[],
+                wait: false,
+            })
+        }
+        DesktopOs::Linux | DesktopOs::Wsl => None,
+    }
+}
+
+/// Result of opening the copy with the default application (`opened`; with
+/// `program_set` the user's program was used) and, only without a set
+/// program, of the text editor `fallback` tried when that failed. A failed
+/// set program stays `OPEN_PATH_FAILED`; a default application and a
+/// fallback that both fail (or no fallback) give `EDIT_COPY_NO_PROGRAM`,
+/// the launcher text goes to the log only.
+pub(super) fn open_or_fall_back<E>(
+    program_set: bool,
+    opened: Result<(), String>,
+    fallback: Option<E>,
+    run: impl FnOnce(&E) -> std::io::Result<()>,
+) -> CommandResult<()> {
+    let Err(reason) = opened else {
+        return Ok(());
+    };
+    if program_set {
+        return Err(CommandError::with_code(reason, "OPEN_PATH_FAILED"));
+    }
+    tracing::warn!(%reason, "default application could not open the edit copy");
+    if let Some(editor) = fallback {
+        match run(&editor) {
+            Ok(()) => return Ok(()),
+            Err(e) => tracing::warn!(error = %e, "text editor fallback failed"),
+        }
+    }
+    Err(CommandError::with_code(
+        "no program on this computer opens this file type",
+        "EDIT_COPY_NO_PROGRAM",
+    ))
 }
 
 /// Settings key of the programs per file type (Spec 0054, part 5).

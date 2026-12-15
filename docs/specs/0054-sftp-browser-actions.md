@@ -465,6 +465,27 @@ Die Bearbeitungskopie behält den Originalnamen.
 - In den Einstellungen legt der Nutzer je Dateiendung ein Programm fest
   (z. B. `.conf` in einem Code-Editor). Ohne Eintrag gilt das
   Betriebssystem-Standardprogramm.
+- Maßgeblich ist die letzte Endung ohne Rücksicht auf Groß-/Kleinschreibung
+  (`.env.local` → `.local`). Ein Name, dessen einziger Punkt der führende
+  ist (`.bashrc`, `.env`, `.gitignore`), gilt als Ganzes als Endung
+  (`.bashrc` → `.bashrc`). Ein Name ohne Punkt hat keinen Eintrag.
+- **Texteditor-Ersatz:** Kann das Betriebssystem eine Datei, die weder ein
+  Programmtyp ist noch ein festgelegtes Programm hat, mit dem
+  Standardprogramm nicht öffnen (z. B. `.env.local` unter macOS: kein
+  Programm für den Typ), öffnet die App die Kopie in einem einfachen
+  Texteditor: unter macOS im Standard-Texteditor des Nutzers, unter Windows
+  in Notepad aus dem Systemordner. Unter Windows zeigt die Shell für einen
+  Typ ohne Zuordnung in der Regel ihren eigenen „Öffnen mit“-Dialog und
+  meldet keinen Fehler; der Ersatz greift dort nur, wenn die Shell einen
+  Fehler meldet (Windows: needs manual check). Unter Linux gibt es keinen
+  Ersatz, weil es keinen portablen Standard-Texteditor gibt. Der Ersatz gilt
+  nie für einen Programmtyp und nie für ein festgelegtes Programm, das
+  scheitert; er startet nie eine Shell, einen Interpreter oder ein Programm,
+  das Datei oder Server benennen.
+- Scheitern Standardprogramm und Ersatz (oder gibt es keinen Ersatz), meldet
+  die Oberfläche in der Sprache des Nutzers, dass kein Programm auf diesem
+  Computer den Dateityp öffnet und dass er unter Einstellungen → Dateien ein
+  Programm festlegen kann; der Text des Startprogramms erscheint dort nicht.
 - Die Einstellung ist rein lokal, ohne Bezug zum Server.
 - Für ausführbare Dateitypen (Teil 4, Schritt 2) ist ein hier festgelegtes
   Programm die einzige Art, sie lokal zu öffnen.

@@ -61,6 +61,7 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Opening an edit copy locally (Spec 0054, part 4)
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
+  "EDIT_COPY_NO_PROGRAM",
   // SshError (crates/core/src/ssh/error.rs)
   "SSH_CONNECTION_FAILED",
   "SSH_AUTH_FAILED",

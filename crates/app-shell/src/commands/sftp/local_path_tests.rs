@@ -1099,3 +1099,50 @@ async fn open_edit_copy_refuses_paths_outside_the_edit_dir() {
     )
     .is_err());
 }
+
+#[test]
+fn text_editor_fallback_is_fixed_per_system() {
+    use app_logic::local_open::DesktopOs;
+    let mac = text_editor_fallback(DesktopOs::MacOs).unwrap();
+    assert_eq!(mac.program, std::path::PathBuf::from("/usr/bin/open"));
+    assert_eq!(mac.args, ["-t", "--"]);
+    let win = text_editor_fallback(DesktopOs::Windows).unwrap();
+    assert!(
+        win.program.ends_with("System32/notepad.exe")
+            || win.program.ends_with(r"System32\notepad.exe")
+    );
+    assert!(win.program.is_absolute() || cfg!(not(windows)));
+    assert_eq!(text_editor_fallback(DesktopOs::Linux), None);
+    assert_eq!(text_editor_fallback(DesktopOs::Wsl), None);
+}
+
+#[test]
+fn failed_default_application_falls_back_to_the_text_editor() {
+    let mut ran = false;
+    let result = open_or_fall_back(false, Err("raw".into()), Some(1), |_| {
+        ran = true;
+        Ok(())
+    });
+    assert!(result.is_ok() && ran);
+    // A working default application never reaches the fallback.
+    open_or_fall_back(false, Ok(()), Some(1), |_| panic!("no fallback")).unwrap();
+}
+
+#[test]
+fn failed_fallback_or_no_fallback_is_no_program() {
+    let err = open_or_fall_back(false, Err("raw launcher text".into()), Some(1), |_| {
+        Err(std::io::Error::other("x"))
+    })
+    .unwrap_err();
+    assert_eq!(err.code, Some("EDIT_COPY_NO_PROGRAM"));
+    assert!(!err.message.contains("raw launcher text"));
+    let err = open_or_fall_back(false, Err("raw".into()), None::<u8>, |_| Ok(())).unwrap_err();
+    assert_eq!(err.code, Some("EDIT_COPY_NO_PROGRAM"));
+}
+
+#[test]
+fn failed_set_program_never_falls_back() {
+    let err =
+        open_or_fall_back(true, Err("raw".into()), Some(1), |_| panic!("no fallback")).unwrap_err();
+    assert_eq!(err.code, Some("OPEN_PATH_FAILED"));
+}
