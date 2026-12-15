@@ -114,13 +114,29 @@ async fn run_approved_turn_after(
     emitter: &TestEmitter,
     before_approval: impl Fn(),
 ) {
-    let profile_store = InMemoryProfileStore::default();
+    run_approved_turn_in(
+        session,
+        emitter,
+        &InMemoryProfileStore::default(),
+        before_approval,
+    )
+    .await;
+}
+
+/// [`run_approved_turn_after`] against `profile_store`, so the test can change
+/// the server's row while the card is open.
+async fn run_approved_turn_in(
+    session: &Session,
+    emitter: &TestEmitter,
+    profile_store: &InMemoryProfileStore,
+    before_approval: impl Fn(),
+) {
     let confirmations = ConfirmationRegistry::new();
     let turn = run_chat_turn(
         session,
         Uuid::new_v4(),
         emitter,
-        &profile_store,
+        profile_store,
         &confirmations,
     );
     tokio::pin!(turn);
@@ -512,7 +528,7 @@ mod group_chain_scope {
 
     use super::*;
     use crate::dto::LOCAL_SERVER_ID;
-    use crate::orchestration::outgoing::prepare_for_send;
+    use crate::orchestration::outgoing::{current_binding, prepare_for_send};
     use crate::session_extension::{scope_for_id, ServerScope};
     use crate::test_support::InMemoryProfileStore;
 
@@ -569,9 +585,15 @@ mod group_chain_scope {
         let recorder = Arc::new(ScopeRecorder(Mutex::new(Vec::new())));
         let session = session_for(srv.id, recorder.clone());
 
-        prepare_for_send(&session, &store, OutgoingKind::Command, "echo")
-            .await
-            .unwrap();
+        prepare_for_send(
+            &session,
+            &store,
+            OutgoingKind::Command,
+            "echo",
+            &current_binding(&session, &store, "echo").await,
+        )
+        .await
+        .unwrap();
 
         let seen = recorder.0.lock().unwrap().clone();
         assert_eq!(seen.len(), 1);
@@ -592,9 +614,15 @@ mod group_chain_scope {
         let recorder = Arc::new(ScopeRecorder(Mutex::new(Vec::new())));
         let session = session_for(srv.id, recorder.clone());
 
-        prepare_for_send(&session, &store, OutgoingKind::Command, "echo")
-            .await
-            .unwrap();
+        prepare_for_send(
+            &session,
+            &store,
+            OutgoingKind::Command,
+            "echo",
+            &current_binding(&session, &store, "echo").await,
+        )
+        .await
+        .unwrap();
 
         assert!(recorder.0.lock().unwrap()[0].group_chain.is_empty());
     }
@@ -605,9 +633,15 @@ mod group_chain_scope {
         let recorder = Arc::new(ScopeRecorder(Mutex::new(Vec::new())));
         let session = session_for(LOCAL_SERVER_ID, recorder.clone());
 
-        prepare_for_send(&session, &store, OutgoingKind::Command, "echo")
-            .await
-            .unwrap();
+        prepare_for_send(
+            &session,
+            &store,
+            OutgoingKind::Command,
+            "echo",
+            &current_binding(&session, &store, "echo").await,
+        )
+        .await
+        .unwrap();
 
         let seen = recorder.0.lock().unwrap().clone();
         assert_eq!(seen[0].server_id, LOCAL_SERVER_ID);
@@ -627,9 +661,15 @@ mod group_chain_scope {
         let recorder = Arc::new(ScopeRecorder(Mutex::new(Vec::new())));
         let session = session_for(srv.id, recorder.clone());
 
-        let prepared = prepare_for_send(&session, &store, OutgoingKind::Command, "echo")
-            .await
-            .unwrap();
+        let prepared = prepare_for_send(
+            &session,
+            &store,
+            OutgoingKind::Command,
+            "echo",
+            &current_binding(&session, &store, "echo").await,
+        )
+        .await
+        .unwrap();
 
         assert!(prepared.is_some());
         assert!(recorder.0.lock().unwrap()[0].group_chain.is_empty());
@@ -653,9 +693,15 @@ mod group_chain_scope {
             let store = InMemoryProfileStore::new().with_server(srv.clone());
             let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
             session.set_server_id_for_tests(srv.id);
-            let out = prepare_for_send(&session, &store, OutgoingKind::Command, "echo")
-                .await
-                .unwrap();
+            let out = prepare_for_send(
+                &session,
+                &store,
+                OutgoingKind::Command,
+                "echo",
+                &current_binding(&session, &store, "echo").await,
+            )
+            .await
+            .unwrap();
             assert!(out.is_none());
         });
         let log = log_capture::recorded_text();
@@ -1326,13 +1372,23 @@ async fn test_command_bound_to_no_preview_is_refused_once_a_preview_appears() {
     let (session, transform) =
         scope_dependent_session("cat PLACEHOLDER", MockSshTransport::default());
     let store = InMemoryProfileStore::default();
-    let bound = |preview| {
-        crate::orchestration::outgoing::prepare_command_for_send(
-            &session,
-            &store,
-            "cat PLACEHOLDER",
-            preview,
-        )
+    let scope = crate::orchestration::outgoing::outgoing_scope(&session, &store).await;
+    let bound = |preview: Option<&str>| {
+        let evaluated = crate::orchestration::outgoing::EvaluatedOutgoing {
+            scope: Some(scope.clone()),
+            preview: preview.map(str::to_string),
+        };
+        let (session, store) = (&session, &store);
+        async move {
+            crate::orchestration::outgoing::prepare_for_send(
+                session,
+                store,
+                OutgoingKind::Command,
+                "cat PLACEHOLDER",
+                &evaluated,
+            )
+            .await
+        }
     };
     assert!(bound(Some("cat /etc/shadow")).await.is_ok());
     assert_eq!(
@@ -1346,4 +1402,252 @@ async fn test_command_bound_to_no_preview_is_refused_once_a_preview_appears() {
         bound(Some("cat /etc/shadow")).await.err().as_deref(),
         Some(crate::orchestration::outgoing::PREVIEW_CHANGED_MESSAGE)
     );
+}
+
+// --- Issue #1855: the send is bound to the scope the decision read ---------
+
+mod scope_binding {
+    use chrono::Utc;
+    use ssh_manager_core::profiles::{Group, GroupId};
+
+    use super::*;
+
+    /// Asks for a confirmation (an inserted secret) exactly for servers in
+    /// `marked`; keeps the text. `on_query` runs once, the first time the
+    /// transform is asked, i.e. after the decision built its scope.
+    struct MarksGroup {
+        marked: GroupId,
+        on_query: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    }
+
+    #[async_trait]
+    impl OutgoingTransform for MarksGroup {
+        async fn prepare_outgoing(
+            &self,
+            _scope: &ServerScope,
+            _kind: OutgoingKind,
+            text: &str,
+        ) -> Result<Prepared, Rejection> {
+            Ok(Prepared::new(text.to_string(), Vec::new()))
+        }
+
+        fn requires_confirmation(&self, scope: &ServerScope, _: OutgoingKind, _: &str) -> bool {
+            if let Some(hook) = self.on_query.lock().unwrap().take() {
+                hook();
+            }
+            scope.group_chain.contains(&self.marked)
+        }
+    }
+
+    fn group() -> Group {
+        let now = Utc::now();
+        Group {
+            id: GroupId::new(),
+            name: "g".to_string(),
+            parent_id: None,
+            notes: String::new(),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    struct Setup {
+        store: Arc<InMemoryProfileStore>,
+        server_id: ssh_manager_core::shared::ServerId,
+        marked: Group,
+        other: Group,
+    }
+
+    /// A stored server in `start_in_marked` ? the marking group : the other.
+    fn setup(start_in_marked: bool) -> Setup {
+        let (marked, other) = (group(), group());
+        let start = if start_in_marked { &marked } else { &other };
+        let srv = ServerBuilder::new()
+            .name("web")
+            .group_id(Some(start.id))
+            .build();
+        let server_id = srv.id;
+        let store = Arc::new(
+            InMemoryProfileStore::new()
+                .with_group(marked.clone())
+                .with_group(other.clone())
+                .with_server(srv),
+        );
+        Setup {
+            store,
+            server_id,
+            marked,
+            other,
+        }
+    }
+
+    fn move_to(store: &InMemoryProfileStore, id: ssh_manager_core::shared::ServerId, g: GroupId) {
+        store.servers.lock().unwrap().get_mut(&id).unwrap().group_id = Some(g);
+    }
+
+    fn session_with(
+        setup: &Setup,
+        events: Vec<AiEvent>,
+        transport: MockSshTransport,
+        on_query: Option<Box<dyn FnOnce() + Send>>,
+    ) -> Session {
+        let mut session = test_session_allowing_everything(events, transport);
+        session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+        session.set_server_id_for_tests(setup.server_id);
+        session.set_outgoing_transform_for_tests(Some(Arc::new(MarksGroup {
+            marked: setup.marked.id,
+            on_query: Mutex::new(on_query),
+        })));
+        session
+    }
+
+    fn assert_refused(session_text: &str) {
+        assert!(
+            session_text.contains(crate::orchestration::outgoing::PREVIEW_CHANGED_MESSAGE),
+            "{session_text}"
+        );
+    }
+
+    async fn shown(session: &Session, emitter: &TestEmitter) -> String {
+        format!(
+            "{} {:?}",
+            all_event_text(emitter),
+            session.ai.context.lock().await.history
+        )
+    }
+
+    #[tokio::test]
+    async fn test_card_send_is_refused_when_the_server_moved_to_another_group() {
+        // The card asks because the server is in the marking group; the user
+        // approves after the server moved out of it.
+        let s = setup(true);
+        let transport = MockSshTransport::default().with_response("echo hi", output("x"));
+        let executed = transport.executed_handle();
+        let session = session_with(&s, propose("echo hi"), transport, None);
+        let emitter = TestEmitter::default();
+
+        run_approved_turn_in(&session, &emitter, &s.store, || {
+            move_to(&s.store, s.server_id, s.other.id);
+        })
+        .await;
+
+        assert!(executed.lock().unwrap().is_empty());
+        assert_refused(&shown(&session, &emitter).await);
+    }
+
+    #[tokio::test]
+    async fn test_card_send_is_refused_when_the_server_was_deleted() {
+        let s = setup(true);
+        let transport = MockSshTransport::default().with_response("echo hi", output("x"));
+        let executed = transport.executed_handle();
+        let session = session_with(&s, propose("echo hi"), transport, None);
+        let emitter = TestEmitter::default();
+
+        run_approved_turn_in(&session, &emitter, &s.store, || {
+            s.store.servers.lock().unwrap().remove(&s.server_id);
+        })
+        .await;
+
+        assert!(executed.lock().unwrap().is_empty());
+        assert_refused(&shown(&session, &emitter).await);
+    }
+
+    #[tokio::test]
+    async fn test_card_send_goes_out_when_the_server_stayed_where_it_was() {
+        let s = setup(true);
+        let transport = MockSshTransport::default().with_response("echo hi", output("x"));
+        let executed = transport.executed_handle();
+        let session = session_with(&s, propose("echo hi"), transport, None);
+
+        run_approved_turn_in(&session, &TestEmitter::default(), &s.store, || {}).await;
+
+        assert_eq!(*executed.lock().unwrap(), vec!["echo hi".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn test_auto_run_is_refused_when_the_server_moved_into_the_marking_group() {
+        // Auto-run through the full turn: the decision reads the scope of the
+        // unmarked group and lets the command run; the server moves into the
+        // marking group right after (the transform's first answer), before the
+        // send, which would now need the confirmation the decision did not give.
+        let s = setup(false);
+        let (store, id, marked) = (s.store.clone(), s.server_id, s.marked.id);
+        let transport = MockSshTransport::default().with_response("echo hi", output("x"));
+        let executed = transport.executed_handle();
+        let session = session_with(
+            &s,
+            propose("echo hi"),
+            transport,
+            Some(Box::new(move || move_to(&store, id, marked))),
+        );
+        let emitter = TestEmitter::default();
+        let confirmations = ConfirmationRegistry::new();
+
+        run_chat_turn(
+            &session,
+            Uuid::new_v4(),
+            &emitter,
+            &*s.store,
+            &confirmations,
+        )
+        .await;
+
+        let proposed_confirm = emitter.events.lock().unwrap().iter().any(|(name, p)| {
+            name == "chat-action-proposed" && p["decision"].get("Confirm").is_some()
+        });
+        assert!(!proposed_confirm, "the decision must have been an auto-run");
+        assert!(executed.lock().unwrap().is_empty());
+        assert_refused(&shown(&session, &emitter).await);
+    }
+
+    #[tokio::test]
+    async fn test_file_write_is_refused_when_the_server_moved_to_another_group() {
+        let s = setup(true);
+        let session = session_with(
+            &s,
+            vec![
+                AiEvent::ActionProposed(AiAction::WriteRemoteFile {
+                    path: "/tmp/f".to_string(),
+                    content: "data".to_string(),
+                }),
+                AiEvent::Done,
+            ],
+            MockSshTransport::default(),
+            None,
+        );
+        let sftp = MockSftpSession::new();
+        session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+        let emitter = TestEmitter::default();
+
+        run_approved_turn_in(&session, &emitter, &s.store, || {
+            move_to(&s.store, s.server_id, s.other.id);
+        })
+        .await;
+
+        assert_eq!(sftp.file_content("/tmp/f"), None);
+        assert_refused(&shown(&session, &emitter).await);
+    }
+
+    #[tokio::test]
+    async fn test_file_write_goes_out_when_the_server_stayed_where_it_was() {
+        let s = setup(true);
+        let session = session_with(
+            &s,
+            vec![
+                AiEvent::ActionProposed(AiAction::WriteRemoteFile {
+                    path: "/tmp/f".to_string(),
+                    content: "data".to_string(),
+                }),
+                AiEvent::Done,
+            ],
+            MockSshTransport::default(),
+            None,
+        );
+        let sftp = MockSftpSession::new();
+        session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+
+        run_approved_turn_in(&session, &TestEmitter::default(), &s.store, || {}).await;
+
+        assert_eq!(sftp.file_content("/tmp/f"), Some(b"data".to_vec()));
+    }
 }

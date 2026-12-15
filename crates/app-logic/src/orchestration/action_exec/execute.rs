@@ -508,16 +508,17 @@ async fn prepare_command(
     session: &Session,
     profile_store: &dyn ProfileStore,
     command: String,
-    evaluated_preview: Option<&str>,
+    evaluated: &EvaluatedOutgoing,
 ) -> Result<PreparedCommand, String> {
     // Issue #464 (Spec 0038): the edition's transform runs on the final
     // approved command, right before the transport call.
-    // Issue #1855: bound to the preview the decision evaluated.
-    let wire_command = super::super::outgoing::prepare_command_for_send(
+    // Issue #1855: bound to what the decision evaluated.
+    let wire_command = super::super::outgoing::prepare_for_send(
         session,
         profile_store,
+        ssh_manager_core::outgoing::OutgoingKind::Command,
         &command,
-        evaluated_preview,
+        evaluated,
     )
     .await?;
     // Spec 0018, Abschnitt 5: as root, sudo never asks; the password is
@@ -794,7 +795,7 @@ pub(super) async fn execute_suggested_command(
         session,
         profile_store,
         approved.as_str().to_owned(),
-        approved.evaluated_preview(),
+        approved.evaluated(),
     )
     .await
     {

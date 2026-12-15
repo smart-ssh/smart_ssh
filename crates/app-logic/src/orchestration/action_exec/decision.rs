@@ -51,9 +51,9 @@ pub(super) async fn handle_user_decision(
     // angekündigte Wert (`usesStoredSudoPassword`) — nur damit darf ein
     // Schreib-Fallback Sudo nutzen.
     sudo_fallback_announced: bool,
-    // Issue #1855: the outgoing preview the decision evaluated for `action`;
-    // the send step refuses when the transform's preview changed since.
-    evaluated_preview: Option<String>,
+    // Issue #1855: what the decision evaluated about the outgoing transform
+    // for `action`; the send step refuses when that changed since.
+    evaluated: EvaluatedOutgoing,
     // Spec 0068, Teil 4 (zweite Review-Runde): auch ein vom Nutzer
     // bearbeitetes, dann regelbasiert blockiertes Kommando zählt als
     // Ablehnung für die übrigen Aktionen derselben Antwort.
@@ -84,7 +84,7 @@ pub(super) async fn handle_user_decision(
         ActionUserDecision::Deny | ActionUserDecision::DenyReconnect => {
             env.reject(&record, &action, deny_reason).await
         }
-        ActionUserDecision::Approve => env.approve(&record, action, evaluated_preview).await,
+        ActionUserDecision::Approve => env.approve(&record, action, evaluated).await,
         ActionUserDecision::EditThenApprove { command: edited } => {
             env.edit_then_approve(action, edited).await
         }
@@ -176,14 +176,14 @@ impl DecisionEnv<'_> {
     async fn run(
         &self,
         action: AiAction,
-        evaluated_preview: Option<String>,
+        evaluated: EvaluatedOutgoing,
         source: LedgerSource,
     ) -> bool {
         execute_action(
             self.session,
             self.session_id,
             self.action_id,
-            ApprovedAction::from_user_approval(action, evaluated_preview),
+            ApprovedAction::from_user_approval(action, evaluated),
             self.emitter,
             self.profile_store,
             self.persist,
@@ -231,7 +231,7 @@ impl DecisionEnv<'_> {
         &self,
         record: &DecisionRecord,
         action: AiAction,
-        evaluated_preview: Option<String>,
+        evaluated: EvaluatedOutgoing,
     ) -> bool {
         if records_decision(&action) {
             emit_activity_event(
@@ -242,16 +242,17 @@ impl DecisionEnv<'_> {
             )
             .await;
         }
-        self.run(action, evaluated_preview, record.source).await
+        self.run(action, evaluated, record.source).await
     }
 
     async fn edit_then_approve(&self, action: AiAction, edited: String) -> bool {
-        // The edited text is bound to its own preview; the original's is void.
-        let mut evaluated_preview = None;
+        // The edited text is bound to its own scope and preview; the
+        // original's are void.
+        let mut evaluated = EvaluatedOutgoing::default();
         let effective_action = match &action {
             AiAction::SuggestCommand { .. } => match self.reevaluate_edited(edited).await {
-                Some((edited_action, preview)) => {
-                    evaluated_preview = preview;
+                Some((edited_action, edited_evaluated)) => {
+                    evaluated = edited_evaluated;
                     edited_action
                 }
                 None => return true,
@@ -269,7 +270,7 @@ impl DecisionEnv<'_> {
                 unreachable!("GenerateDocument braucht nie eine Bestätigung, s. evaluate_action")
             }
         };
-        self.run(effective_action, evaluated_preview, LedgerSource::User)
+        self.run(effective_action, evaluated, LedgerSource::User)
             .await
     }
 
@@ -277,9 +278,9 @@ impl DecisionEnv<'_> {
     /// filter engine again. Only a hard `Deny` overrides the user's approval;
     /// a repeated `Confirm` does not, since the click on "run" in the edit
     /// dialog *is* the required confirmation. Returns the action to run with
-    /// the outgoing preview that was evaluated for it, or `None` when it was
+    /// what was evaluated for it about the outgoing transform, or `None` when it was
     /// blocked (already reported).
-    async fn reevaluate_edited(&self, edited: String) -> Option<(AiAction, Option<String>)> {
+    async fn reevaluate_edited(&self, edited: String) -> Option<(AiAction, EvaluatedOutgoing)> {
         let session = self.session;
         // Spec 0057, §1.1: the edited text is a proposal of its own, written
         // by the user, hence `LedgerSource::User`.
@@ -306,7 +307,7 @@ impl DecisionEnv<'_> {
             .await;
         // Issue #1855: the transform's preview of the edited text is held to
         // the same rule; only a `Deny` of either text blocks the edit.
-        let (_, preview) = Box::pin(evaluate_outgoing_preview(
+        let (transform_scope, preview) = Box::pin(evaluate_outgoing_preview(
             session,
             self.profile_store,
             &AiAction::SuggestCommand {
@@ -350,7 +351,10 @@ impl DecisionEnv<'_> {
         .await;
         Some((
             AiAction::SuggestCommand { command: edited },
-            preview.map(|p| p.text),
+            EvaluatedOutgoing {
+                scope: transform_scope,
+                preview: preview.map(|p| p.text),
+            },
         ))
     }
 

@@ -166,6 +166,14 @@ Redactor der Sitzung. Für `WriteRemoteFile`-Inhalt gibt es keine Vorschau. Ohne
 Umwandlung oder ohne Vorschau gibt es keine zweite Auswertung; Entscheidungen und
 Karte bleiben unverändert.
 
+**Bindung des Sendens.** Das Senden eines Befehls oder Dateiinhalts ist an das
+gebunden, was die Entscheidung ausgewertet hat: den Geltungsbereich des Servers
+(Gruppenkette, Tags) und bei einem Befehl die Vorschau. Ist der Server seitdem in
+eine andere Gruppe verschoben, gelöscht oder in seinen Tags geändert worden,
+sendet die App nichts und meldet das der KI und dem Nutzer; der Vorschlag muss
+neu gestellt werden. Das gilt für eine offene Bestätigungskarte ebenso wie für
+einen automatischen Lauf.
+
 **Struktur-Prüfung.** Ein umgewandeltes Kommando muss, wenn es vom
 freigegebenen abweicht, in dieselbe Anzahl Top-Level-Teilkommandos zerfallen
 (`|`, `&&`, `||`, `;`, mit dem Parser der Filter-Engine, ohne Zählung von

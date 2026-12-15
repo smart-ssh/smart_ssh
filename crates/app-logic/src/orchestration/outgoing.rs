@@ -1,8 +1,9 @@
 //! Issue #464 (Spec 0038): the last step before text leaves for the server.
 //!
 //! [`prepare_for_send`] runs the edition's [`OutgoingTransform`] on the final
-//! approved text. It is called only from the two execution functions of AI and
-//! MCP actions (`execute_suggested_command`, `execute_write_remote_file`),
+//! approved text, bound to what the decision evaluated. It is called only from
+//! the two execution functions of AI and MCP actions
+//! (`execute_suggested_command`, `execute_write_remote_file`),
 //! never on user terminal input. The prepared text is returned to the caller
 //! as a [`SecretString`] and must go to the transport call only: not into an
 //! event, the history, the ledger or a log line.
@@ -42,8 +43,8 @@ pub(crate) async fn outgoing_scope(
         })
 }
 
-/// Shown to the AI when the outgoing preview changed after the decision. Does
-/// not quote either text.
+/// Shown to the AI when the server's outgoing scope or preview changed after
+/// the decision. Does not quote either text.
 pub(crate) const PREVIEW_CHANGED_MESSAGE: &str =
     "The command was not sent: the server's settings changed after it was checked, so the text to send no longer matches the checked one. Propose it again.";
 
@@ -81,41 +82,70 @@ pub(crate) fn same_segment_structure(original: &str, prepared: &str) -> bool {
     }
 }
 
+/// What the decision of an action evaluated about the outgoing transform
+/// (issue #1855): the server scope its confirmation facts (inserted secret
+/// values) and its filter preview were read under, and the preview text. The
+/// send step is bound to it, see [`prepare_for_send`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct EvaluatedOutgoing {
+    /// `None` when no transform was registered at the decision.
+    pub(crate) scope: Option<ServerScope>,
+    /// The transform's filter preview of a command that was evaluated
+    /// (`None`: no differing preview).
+    pub(crate) preview: Option<String>,
+}
+
 /// `Ok(None)`: no transform registered, send the original text unchanged.
 /// `Ok(Some(text))`: send this text instead. `Err(message)`: send nothing;
 /// the message goes to the AI as the action result.
+///
+/// The send is bound to `evaluated` (issue #1855): the scope is built once,
+/// and if it differs from the one the decision read (the server moved to
+/// another group, was deleted, its tags changed) or, for a command, the
+/// transform's preview under it is not the evaluated one, nothing is sent.
+/// The decision then judged another text and another inserted-secret
+/// confirmation than the ones that would go out. Fails closed for commands
+/// and file writes alike.
 pub(crate) async fn prepare_for_send(
     session: &Session,
     profile_store: &dyn ProfileStore,
     kind: OutgoingKind,
     text: &str,
+    evaluated: &EvaluatedOutgoing,
 ) -> Result<Option<SecretString>, String> {
     if session.safety.outgoing_transform.is_none() {
+        // A transform that was registered at the decision cannot vanish
+        // (the session's safety state is fixed); `None` here means none was.
         return Ok(None);
     }
     let scope = outgoing_scope(session, profile_store).await;
+    if evaluated.scope.as_ref() != Some(&scope) {
+        return Err(PREVIEW_CHANGED_MESSAGE.to_string());
+    }
+    if kind == OutgoingKind::Command
+        && preview_text(session, Some(&scope), text) != evaluated.preview
+    {
+        return Err(PREVIEW_CHANGED_MESSAGE.to_string());
+    }
     prepare_in_scope(session, &scope, kind, text).await
 }
 
-/// [`prepare_for_send`] for an approved command (issue #1855): the send is
-/// bound to the preview the decision evaluated. The scope is built once; if
-/// the transform's preview under it is not `evaluated_preview` (the server
-/// moved to another group, was deleted, its tags changed since the decision),
-/// nothing is sent, because the filter never saw the text that would go out.
-pub(crate) async fn prepare_command_for_send(
+/// The binding a decision made now would have; for tests that approve right away.
+#[cfg(test)]
+pub(crate) async fn current_binding(
     session: &Session,
     profile_store: &dyn ProfileStore,
     command: &str,
-    evaluated_preview: Option<&str>,
-) -> Result<Option<SecretString>, String> {
+) -> EvaluatedOutgoing {
     if session.safety.outgoing_transform.is_none() {
-        return Ok(None);
+        return EvaluatedOutgoing::default();
     }
     let scope = outgoing_scope(session, profile_store).await;
-    if preview_text(session, Some(&scope), command).as_deref() != evaluated_preview {
-        return Err(PREVIEW_CHANGED_MESSAGE.to_string());
+    let preview = preview_text(session, Some(&scope), command);
+    EvaluatedOutgoing {
+        scope: Some(scope),
+        preview,
     }
-    prepare_in_scope(session, &scope, OutgoingKind::Command, command).await
 }
 
 async fn prepare_in_scope(

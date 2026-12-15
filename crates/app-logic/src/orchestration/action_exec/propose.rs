@@ -132,7 +132,10 @@ pub(crate) async fn handle_action_proposed(
     let uses_password = escalated.uses_password;
     let preview = escalated.preview;
     // Issue #1855: what the send step is bound to; the UI gets the redacted text.
-    let evaluated_preview = preview.as_ref().map(|p| p.text.clone());
+    let evaluated = EvaluatedOutgoing {
+        scope: escalated.transform_scope.clone(),
+        preview: preview.as_ref().map(|p| p.text.clone()),
+    };
 
     // Spec 0088, A1.2/A1.4: registration stays BEFORE the awaits for preview
     // and second opinion (a click in between must not be lost).
@@ -180,7 +183,7 @@ pub(crate) async fn handle_action_proposed(
                 matched_rule,
                 matched_rule_origin,
                 uses_password,
-                evaluated_preview,
+                evaluated,
             )
             .await
         }
@@ -207,7 +210,7 @@ pub(crate) async fn handle_action_proposed(
                 (reason, code),
                 (matched_rule, matched_rule_origin),
                 uses_password,
-                evaluated_preview,
+                evaluated,
             )
             .await
         }
@@ -266,6 +269,8 @@ pub(super) struct Escalated {
     pub(super) evaluation: EvaluationTrace,
     /// Issue #1855: the evaluated preview of the outgoing transform, if any.
     preview: Option<OutgoingPreview>,
+    /// Issue #1855: the server scope the transform was asked under.
+    transform_scope: Option<ssh_manager_core::outgoing::ServerScope>,
 }
 
 /// Outcome of the second-opinion step (Spec 0026, 0092 A3, issue #102).
@@ -389,6 +394,7 @@ pub(super) async fn apply_escalations(
         uses_password,
         evaluation,
         preview,
+        transform_scope,
     }
 }
 
@@ -650,7 +656,7 @@ async fn run_approved(
     matched_rule: Option<ssh_manager_core::filter::RuleId>,
     matched_rule_origin: Option<ssh_manager_core::filter::RuleOrigin>,
     uses_password: bool,
-    evaluated_preview: Option<String>,
+    evaluated: EvaluatedOutgoing,
 ) -> bool {
     if records_decision(&action) {
         emit_activity_event(
@@ -671,7 +677,7 @@ async fn run_approved(
         ctx.session,
         ctx.session_id,
         ctx.action_id,
-        ApprovedAction::from_auto_exec(action, evaluated_preview),
+        ApprovedAction::from_auto_exec(action, evaluated),
         ctx.emitter,
         ctx.profile_store,
         ctx.persist,
@@ -764,7 +770,7 @@ async fn await_confirmation(
     (confirm_reason, confirm_code): (String, String),
     (matched_rule, matched_rule_origin): MatchedRule,
     uses_password: bool,
-    evaluated_preview: Option<String>,
+    evaluated: EvaluatedOutgoing,
 ) -> bool {
     let (timeout_result, cleanup) = pending
         .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT)
@@ -813,7 +819,7 @@ async fn await_confirmation(
         confirm_reason,
         confirm_code,
         uses_password,
-        evaluated_preview,
+        evaluated,
         ctx.earlier_rejection,
     ))
     .await

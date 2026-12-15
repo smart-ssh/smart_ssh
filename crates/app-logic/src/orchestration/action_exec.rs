@@ -25,6 +25,7 @@ use self::{
     decision::*, execute::*, injection::*, logging::*, outgoing_preview::*, propose::*,
     rejected_action::*, risk::*,
 };
+use super::outgoing::EvaluatedOutgoing;
 use super::pending_confirmation::PendingConfirmation;
 
 // Imports the test modules below reach through `use super::*`.
