@@ -83,9 +83,9 @@ Fork-Bomb, `shutdown*`/`reboot*`/`poweroff*`, `iptables -F*`,
 `dd` mit `of=/dev/…` in beliebiger Argument-Reihenfolge (jeder `of=`-Pfad mit
 einer `dev/`-Komponente, auch `of=//dev/…`, `of=/./dev/…`, `of=/../dev/…`;
 Anführungszeichen um das ganze Wort `"of=/dev/…"` oder um den ganzen Wert
-`of="/dev/…"` sind erlaubt; ein relativer `of=`-Pfad zählt, wenn ein `cd` des
+`of="/dev/…"` sind erlaubt, auch Anführungszeichen und Backslashes innerhalb des Worts; ein relativer `of=`-Pfad zählt, wenn ein `cd` des
 Kommandos in ein Verzeichnis mit einer `dev`-Komponente führt
-(`cd /dev && dd if=x of=sdb`)) und die SQL-Anweisungen
+(`cd /dev && dd if=x of=sdb`), auch hinter `builtin`, einer Variablenzuweisung oder in `-c`-Code, der im Verzeichnis ausgeführt wird; `cd ~/dev/projekt` ist ein bewusster Fehlalarm) und die SQL-Anweisungen
 `drop database`/`drop schema`/`drop table`/`truncate table` an jeder Stelle eines
 Kommandos, auch mit unbekanntem SQL-Client, mit Backslash vor den Leerzeichen
 (`drop\ table t`) und auch, wenn SQL-Kommentare
@@ -93,7 +93,7 @@ Kommandos, auch mit unbekanntem SQL-Client, mit Backslash vor den Leerzeichen
 Muster werden Anführungszeichen und Backslashes zusätzlich entfernt, bevor sie
 angewendet werden (`fi"nd" . -delete`, `zfs 'destroy' -r x`); eine Weiterleitung
 direkt hinter dem Kommando, der Option oder dem Unterkommando
-(`find . -delete>/dev/null`) ändert die Bewertung nicht.
+(`find . -delete>/dev/null`, `find . -delete&>/dev/null`) ändert die Bewertung nicht.
 Ausgenommen ist nur ein Kommando, das vollständig aus Such- oder Lesewerkzeugen
 besteht: Das Kommando wird grob an `;`, `&`, `|` und Zeilenumbruch zerlegt
 (auch innerhalb von Anführungszeichen), und jedes nichtleere Stück muss mit
@@ -108,8 +108,8 @@ Ausnahme immer auf, auch ohne Client. Geprüft wird nur, ob die Zeichenfolge `>(
 einem awk-Programm) so eine Folge steht. Bewusste Fehlalarme (Bestätigung wird verlangt):
 `grep -i 'drop table' a.sql; ls`, `grep -E 'drop table|truncate table' x.sql`,
 `grep 'drop table' f | wc -l`, `grep … 2>&1`. Nicht erkannt werden Anweisungen,
-die erst zur Laufzeit entstehen (`sed`-Befehl `e`, `LESSOPEN`, zusammengesetzte
-Anführungszeichen, Schreiben in eine Datei und danach `psql -f`); `awk` mit
+die erst zur Laufzeit entstehen (`sed`-Befehl `e`, `LESSOPEN`,
+Schreiben in eine Datei und danach `psql -f`); `awk` mit
 `system("…")` oder `print | "psql"`, wenn die Anweisung im Argument steht, ist
 dagegen rot; startet ein Lesewerkzeug einen Client, der die Anweisung nur über die
 Standardeingabe erbt, wird sie nicht erkannt. Kommandos, die eine solche

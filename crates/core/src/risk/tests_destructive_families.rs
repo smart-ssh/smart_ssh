@@ -268,3 +268,74 @@ fn archiving_the_new_secret_directories_escalates() {
     }
     assert!(secret_path_read_reason("tar czf x.tgz ~/.config/other").is_none());
 }
+
+/// One test input per family (and the `dd` rule) with `&` glued to the word.
+#[test]
+fn ampersand_after_option_or_subcommand_stays_red() {
+    for c in [
+        "find . -delete&>/dev/null",
+        "find . -delete&>/dev/null /x",
+        "zfs destroy&>/dev/null tank",
+        "zpool destroy&>/dev/null tank",
+        "sgdisk --zap-all&>/dev/null /dev/sda",
+        "lvremove&>/dev/null vg",
+        "lvm&>/dev/null lvremove vg",
+        "lvm >/dev/null lvremove vg",
+        "lvm 2>&1 vgremove vg",
+        "shred&>/dev/null x",
+        "wipefs&>/dev/null -a /dev/sdb",
+        "truncate&>/dev/null -s 0 x",
+        "blkdiscard&>/dev/null /dev/sdb",
+        "mke2fs&>/dev/null /dev/sdb1",
+        "mkswap&>/dev/null /dev/sdb2",
+        "dd&>/dev/null of=/dev/sdb if=x",
+    ] {
+        assert_eq!(classify(c).server_risk, RiskLevel::Red, "{c}");
+    }
+}
+
+#[test]
+fn relative_dd_check_sees_through_quoting_cd_forms_and_nested_code() {
+    for c in [
+        "cd /dev && d\\d if=x of=sdb",
+        "cd /dev && d\"d\" if=x of=sdb",
+        "cd /dev && dd if=x o\"f=sdb\"",
+        "builtin cd /dev && dd if=x of=sdb",
+        "FOO=1 cd /dev && dd if=x of=sdb",
+        "command cd /dev && dd if=x of=sdb",
+        "HOME=/dev cd && dd if=x of=sdb",
+        "cd /dev && bash -c 'dd if=x of=sdb'",
+        "cd /dev && sudo sh -c \"dd if=x of=sdb\"",
+    ] {
+        assert_eq!(classify(c).server_risk, RiskLevel::Red, "{c}");
+    }
+    for c in [
+        "cd && dd if=x of=img",
+        "cd /tmp && bash -c 'dd if=x of=img'",
+    ] {
+        assert_ne!(classify(c).server_risk, RiskLevel::Red, "{c}");
+    }
+}
+
+#[test]
+fn archiving_a_secret_directory_relative_to_a_cd_or_tar_directory_escalates() {
+    for c in [
+        "cd ~/.config && tar czf x.tgz gcloud",
+        "cd /etc/ssl && tar czf x.tgz private",
+        "cd ~ && cd .config && tar czf x.tgz gcloud",
+        "tar -C ~/.config czf x.tgz gcloud",
+        "tar -C /etc/ssl -czf x.tgz private",
+        "tar --directory=/etc/ssl -czf x.tgz private",
+        "tar czf x.tgz -C ~/.config gcloud",
+        "cd ~ && tar -C .config -czf x.tgz gcloud",
+        "cd ~/.config && bash -c 'tar czf x.tgz gcloud'",
+    ] {
+        assert!(secret_path_read_reason(c).is_some(), "{c}");
+    }
+    for c in [
+        "cd ~/.config && tar czf x.tgz other",
+        "tar -C /tmp czf x.tgz private",
+    ] {
+        assert!(secret_path_read_reason(c).is_none(), "{c}");
+    }
+}

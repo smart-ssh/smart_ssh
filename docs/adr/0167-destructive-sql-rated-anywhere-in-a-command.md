@@ -37,13 +37,23 @@ client nobody listed, and it rated `grep -i 'drop table' mysql.log` red.
    positives).
 5. `dd of=` is red for any path with a `dev/` component (`of=/../dev/sdb`,
    `of=//dev/sdb`); a text check cannot resolve `..`, so it errs towards asking.
-   Quotes are handled only around the whole word or the whole value.
+   Every pattern is also matched on the quote- and backslash-free form of the
+   command, so quotes and backslashes inside a word (`fi"nd"`, `zfs
+   des\troy`, `drop\ table t`) do not hide it. A redirection operator written
+   directly after an option or sub-command (`<`, `>`, `&>`) ends the word like a
+   blank does. A relative `of=` target of `dd` is red when a `cd`/`pushd` of the
+   command, or of an enclosing command whose `-c` or runner code contains the
+   `dd`, leads into a path with a component named `dev` (also behind `builtin`,
+   an assignment or a bare `cd` after `HOME=` was set); `~/dev/project` is an
+   accepted false positive. The archive/transfer check also resolves its
+   arguments against the `cd` targets and the `-C`/`--directory` option, and
+   knows the secret directories `.azure`, `.terraform.d`, `.config/gcloud`.
 
 - Accepted false positives of the every-piece rule: `grep -i 'drop table'
   a.sql; ls`, `grep -E 'drop table|truncate table' x.sql`, `grep … | wc -l`,
   `grep … 2>&1` are rated red.
-- Out of scope, still false negatives: `sed` command `e`, `LESSOPEN`, quote
-  concatenation, writing the statement to a file and then `psql -f`. `awk`
+- Out of scope, still false negatives: `sed` command `e`, `LESSOPEN`,
+  writing the statement to a file and then `psql -f`. `awk`
   with `system()` or `print | "psql"` is red only when the statement is in the
   same argument (covered by
   `awk_system_and_pipe_to_client_with_statement_are_red`); a client started by
@@ -62,7 +72,7 @@ and `dropdb` (no `drop table` text).
 Text forms that still evade the statement match and are tracked in a
 follow-up issue: nested and MySQL-versioned SQL comments (`DROP /* a /* b */ c
 */ TABLE t`, `/*!50000DROP*/ TABLE t`), `$'…'` ANSI-C quoting (`psql -c
-$'DROP\tTABLE t'`), `\r` line ends, and shell expansions inside the `of=` word of `dd`.
+$'DROP\tTABLE t'`), `\r` line ends, and shell expansions (parameter, command, brace, glob) inside any word the patterns look at.
 Three further classes were found in review and are not matched either: a
 pager option or environment of a tool in the read-tool exemption, an option
 cluster of `sgdisk` after the zap letter, and `g`-prefixed GNU tool names. The

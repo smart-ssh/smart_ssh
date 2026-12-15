@@ -6,14 +6,15 @@ use crate::filter::{
 };
 
 use super::patterns::{
-    best_match, data_risk_patterns, secret_path_patterns, server_risk_patterns,
-    SECRET_DIRECTORY_NAMES, SECRET_FILE_CANDIDATES, SECRET_PATH_HINTS, SECRET_READ_COMMANDS,
-    SECRET_RELATIVE_PREFIXES, SFTP_SERVER_INVOCATION, SSH_KEY_GLOB_CANDIDATES,
+    best_match, data_risk_patterns, secret_path_patterns, server_risk_patterns, DD_DEVICE_REASON,
+    SECRET_FILE_CANDIDATES, SECRET_PATH_HINTS, SECRET_READ_COMMANDS, SECRET_RELATIVE_PREFIXES,
+    SFTP_SERVER_INVOCATION, SSH_KEY_GLOB_CANDIDATES,
 };
+use super::secret_directory::archives_secret_directory;
 use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
 use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::{RiskAssessment, RiskLevel};
-use super::unquoted_forms::{dd_writes_relative_device, unquoted_server_risk, DD_DEVICE_REASON};
+use super::unquoted_forms::{cd_into_dev, dd_writes_relative_device, unquoted_server_risk};
 
 /// Regelbasierter Klassifikator (Spec 0026, Abschnitt 2) —
 /// zustandslos, hält keine eigenen Daten (die Musterlisten sind
@@ -84,6 +85,9 @@ pub(super) struct RiskAccumulator {
     server_risk_reason: Option<&'static str>,
     pub(super) data_risk: RiskLevel,
     data_risk_reason: Option<&'static str>,
+    /// An enclosing command (of nested `-c`/runner code) has a `cd` into a
+    /// `dev` directory, so a relative `dd of=` target there may be a device.
+    cd_into_dev: bool,
 }
 
 impl RiskAccumulator {
@@ -93,6 +97,7 @@ impl RiskAccumulator {
             server_risk_reason: None,
             data_risk: RiskLevel::None,
             data_risk_reason: None,
+            cd_into_dev: false,
         }
     }
 }
@@ -144,7 +149,9 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
     }
     let resolved = resolved_forms(command, &segments);
     let segments = rate_segments(segments, resolved, acc);
-    if acc.server_risk < RiskLevel::Red && dd_writes_relative_device(command, &segments) {
+    if acc.server_risk < RiskLevel::Red
+        && dd_writes_relative_device(command, &segments, acc.cd_into_dev)
+    {
         acc.server_risk = RiskLevel::Red;
         acc.server_risk_reason = Some(DD_DEVICE_REASON);
     }
@@ -195,9 +202,13 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
             codes.push(code);
         }
     }
+    // The nested code runs in the working directory of the enclosing command.
+    let outer_cd_into_dev = acc.cd_into_dev;
+    acc.cd_into_dev |= cd_into_dev(command);
     for code in &codes {
         classify_into(code, depth + 1, acc);
     }
+    acc.cd_into_dev = outer_cd_into_dev;
 }
 
 /// Rates `segments` plus `resolved` (their resolved forms) and the
@@ -654,9 +665,7 @@ fn extended_secret_read_reason_in(
         }
         let reader_name = words[reader].text.rsplit('/').next().unwrap_or("");
         if ARCHIVE_COMMANDS.contains(&reader_name)
-            && words
-                .iter()
-                .any(|word| is_secret_directory(&normalize_path(&word.text)))
+            && archives_secret_directory(&words, cd_prefixes.as_deref().unwrap_or(&[]))
         {
             return Some(CommandCheckFinding::Match(
                 "Packt oder überträgt ein Verzeichnis mit Zugangsdaten",
@@ -726,17 +735,6 @@ pub(super) struct ShellWord {
     expands: bool,
     /// Erstes Wort nach `|`, `;`, `&`, `(`, `)` bzw. am Anfang.
     pub(super) stage_start: bool,
-}
-
-/// Ein ganzes Verzeichnis mit Zugangsdaten (`~/.ssh`, `.gnupg`, `.aws`,
-/// `.kube`, `.docker`, `.azure`, `.terraform.d`, `.config/gcloud`,
-/// `/etc/ssl/private`).
-fn is_secret_directory(word: &str) -> bool {
-    let trimmed = word.trim_end_matches('/');
-    SECRET_DIRECTORY_NAMES
-        .iter()
-        .any(|dir| trimmed == *dir || trimmed.ends_with(&format!("/{dir}")))
-        || trimmed.ends_with("/etc/ssl/private")
 }
 
 /// Beginnt ein neues Wort (erstes Zeichen nach einem Trenner): übernimmt,
@@ -840,7 +838,7 @@ fn strip_quotes(text: &str) -> String {
 /// `//` → `/`, `/./` → `/`, `x/../` → `` (wiederholt, rein lexikalisch).
 /// Pfadteile enthalten keine Shell-Trenner (`credentials</../dev/null`
 /// darf `credentials` nicht wegkürzen — zweite Review-Runde).
-fn normalize_path(text: &str) -> String {
+pub(super) fn normalize_path(text: &str) -> String {
     static PARENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let parent = PARENT.get_or_init(|| {
         regex::Regex::new(r"(?P<keep>^|/)(?P<name>[^/\s<>|&;()]+)/\.\.(?:/|$)")
@@ -1153,7 +1151,9 @@ fn glob_to_regex(glob: &str) -> Option<regex::Regex> {
 pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
     let mut prefixes = Vec::new();
     for segment in segment_command(command) {
-        let words = shell_words(&segment.to_lowercase());
+        // Through the wrapper/assignment resolver, so `builtin cd x` and
+        // `FOO=1 cd x` count like `cd x`.
+        let words = shell_words(&resolve_effective_command(&segment.to_lowercase()));
         let Some(first) = words.first() else { continue };
         if !matches!(first.text.as_str(), "cd" | "pushd") {
             continue;

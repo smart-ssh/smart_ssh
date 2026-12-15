@@ -21,6 +21,7 @@
 
 mod classifier;
 mod patterns;
+mod secret_directory;
 mod sftp_word_check;
 mod sql_statement;
 mod types;
