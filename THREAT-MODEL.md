@@ -685,10 +685,13 @@ routed to the app (when it is, it can only focus the window and show the
 request's tab). The text is never logged (Spec 0094). A notification that
 cannot be shown changes nothing about the request it observes: the reports are
 made by observers that run without registry locks and behind `catch_unwind`.
-Android shows no notification for waiting requests. The only residual exposure
-is that the existence of a request, its kind and the server name are visible
-(also in the notification history) on a locked screen; the user can switch
-notifications off in the settings.
+Android shows no notification for waiting requests. Residual exposure: the
+existence of a request, its kind and the server name are visible (also in the
+notification history) on a locked screen; the user can switch notifications
+off in the settings. Also accepted: an MCP client name (cleaned, runs of
+spaces collapsed, always last) can still read like a short sentence of its
+own, since `.`, `,` and `:` stay; it cannot continue or close text of the app,
+and a notification can never approve anything.
 
 ---
 

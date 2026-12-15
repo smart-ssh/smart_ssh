@@ -33,14 +33,27 @@ fn is_name_char(c: char) -> bool {
 }
 
 /// Names come from outside (the MCP client chooses its own): only the
-/// characters of [`is_name_char`] stay, the length is capped.
+/// characters of [`is_name_char`] stay, runs of spaces collapse to one (so a
+/// name cannot pad its tail onto what looks like a separate line), and the
+/// length is capped. The name can still read like a short sentence of its own
+/// (`.`, `,` and `:` stay); it cannot continue or close text of the app.
 pub(crate) fn sanitize_name(raw: &str) -> String {
-    raw.chars()
+    let mut out = String::new();
+    let mut count = 0;
+    for c in raw
+        .chars()
         .filter(|c| is_name_char(*c) && !is_deceptive_unicode(*c))
-        .take(MAX_NAME_CHARS)
-        .collect::<String>()
-        .trim()
-        .to_string()
+    {
+        if c == ' ' && out.ends_with(' ') {
+            continue;
+        }
+        if count == MAX_NAME_CHARS {
+            break;
+        }
+        out.push(c);
+        count += 1;
+    }
+    out.trim().to_string()
 }
 
 /// The text table of the UI language; English for a language without one.
@@ -131,6 +144,14 @@ fn escape_markup_if(escape: bool, body: &str) -> Cow<'_, str> {
 mod tests {
     use super::*;
     use app_logic::system_prompt::RESPONSE_LANGUAGES;
+
+    #[test]
+    fn runs_of_spaces_in_a_name_collapse_before_the_length_cap() {
+        assert_eq!(sanitize_name("a      b"), "a b");
+        assert_eq!(sanitize_name("  a  b  "), "a b");
+        let padded = format!("x{}tail", " ".repeat(200));
+        assert_eq!(sanitize_name(&padded), "x tail");
+    }
 
     #[test]
     fn markup_is_escaped_where_the_platform_renders_it() {
