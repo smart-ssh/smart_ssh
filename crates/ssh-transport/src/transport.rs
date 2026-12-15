@@ -451,7 +451,7 @@ impl SshTransport for RusshTransport {
         &mut self,
         command: &str,
     ) -> Result<Box<dyn SftpSession>, SshError> {
-        // spec-reviewer-Fund: das Timeout umfasst den GANZEN Vorgang —
+        // Das Timeout umfasst den GANZEN Vorgang —
         // auch Kanal-Öffnen und `exec` können auf einer halb toten
         // Verbindung hängen, während der Transport gesperrt ist.
         tokio::time::timeout(
@@ -496,11 +496,10 @@ impl SshTransport for RusshTransport {
     }
 
     fn set_max_output_bytes(&mut self, limit: usize) {
-        // spec-reviewer-Fund (Review von Commit 22c49f1): dieser Hook ist
-        // primär für Tests gedacht (s. Doc-Kommentar am Feld), sitzt aber
-        // auf dem produktiven `SshTransport`-Trait und war ungeklemmt —
-        // `set_max_output_bytes(usize::MAX)` hätte den Cap faktisch
-        // deaktiviert. Nach oben auf `exec::MAX_STREAM_OUTPUT_BYTES`
+        // Dieser Hook ist primär für Tests gedacht (s. Doc-Kommentar am
+        // Feld), sitzt aber auf dem produktiven `SshTransport`-Trait;
+        // ungeklemmt würde `set_max_output_bytes(usize::MAX)` den Cap
+        // faktisch deaktivieren. Nach oben auf `exec::MAX_STREAM_OUTPUT_BYTES`
         // geklemmt: ein Aufrufer kann den Cap nur verschärfen (kleiner
         // machen, für Tests), nie über den sicheren Default hinaus lockern.
         self.max_output_bytes = limit.min(crate::exec::MAX_STREAM_OUTPUT_BYTES);

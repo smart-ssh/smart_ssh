@@ -154,9 +154,7 @@ mod map_russh_error_tests {
     //! Spec 0069, Teil A3, Test 6: jede `io::ErrorKind` der Tabelle §4.2 und
     //! `Disconnect` müssen auf die erwartete `SshError`-Variante
     //! abgebildet werden; eine unbekannte Kind bleibt `ConnectionFailed`
-    //! (der bisherige Auffangfall — **Gegenbeweis**: vor diesem Commit
-    //! bildeten alle diese Kinds unterschiedslos auf `ConnectionFailed` ab,
-    //! s. Bericht).
+    //! (der generische Auffangfall).
     use std::io::{Error as IoError, ErrorKind};
 
     use ssh_manager_core::ssh::SshError;
@@ -231,9 +229,8 @@ mod map_russh_error_tests {
         ));
     }
 
-    /// Gegenbeweis-Fall für "keine Verengung": eine `io::ErrorKind`, die
-    /// keiner der neuen spezifischen Varianten zugeordnet ist, bleibt der
-    /// bisherige generische Fall — nicht `ChannelError`, nicht verloren.
+    /// Fall für "keine Verengung": eine `io::ErrorKind`, die keiner der
+    /// spezifischen Varianten zugeordnet ist, bleibt der generische Fall — nicht `ChannelError`, nicht verloren.
     #[test]
     fn test_unmapped_io_kind_stays_connection_failed() {
         assert!(matches!(

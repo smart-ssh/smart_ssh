@@ -19,8 +19,7 @@ use crate::host_key::{evaluate_host_key, public_key_bytes};
 /// Spec-Signatur von `connect()` (Abschnitt 4/6) vorgeschlagen: der
 /// `Handler`-Trait verlangt `Self: 'static` (er wird in einen gespawnten
 /// Tokio-Task verschoben), eine geliehene Referenz mit der Lebensdauer des
-/// `connect()`-Aufrufs kann diese Anforderung nicht erfüllen. Siehe
-/// ADR-Vorschlag in der Abschluss-Nachricht.
+/// `connect()`-Aufrufs kann diese Anforderung nicht erfüllen.
 ///
 /// Issue #51: `steps` zeichnet Handshake und Host-Key-Prüfung dieses Hops
 /// auf. Nur Beobachtung — die Entscheidung in `check_server_key` ist

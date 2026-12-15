@@ -64,9 +64,8 @@ pub enum ConnectOutcome {
 /// `channel_open_direct_tcpip` + `Channel::into_stream()` +
 /// `client::connect_stream()` folgt dem in Spec 0005 Abschnitt 5
 /// beschriebenen Standard-Tunneling-Verfahren; jeder Hop durchläuft eigene
-/// Host-Key-Prüfung und Authentifizierung. Ein früherer „Bad packet
-/// size“-Fehler im Zwei-Hop-Test lag am Echo der Test-Fixture auf
-/// Tunnel-Channels, nicht an diesem Code (ADR 0008, Update 2026-10-09).
+/// Host-Key-Prüfung und Authentifizierung. Zur Grenze des
+/// Zwei-Hop-Tests s. ADR 0008.
 ///
 /// Spec 0076, §4.2: `key_files` ist die äußere Grenze zum Dateisystem für
 /// [`ssh_manager_core::profiles::AuthMethod::IdentityFile`] — durchgereicht
@@ -664,10 +663,10 @@ fn hop_label(hop: &Hop) -> String {
 /// lassen. Der Hostname bleibt der Schlüssel der Host-Key-Prüfung (der
 /// Handler bekommt `first_hop.host`, nicht die IP).
 ///
-/// Fehler werden abgebildet wie bisher: ein Fehler der Auflösung wird zu
+/// Fehler werden so abgebildet: ein Fehler der Auflösung wird zu
 /// [`SshError::HostNotFound`] mit demselben Text, den die nachträgliche
 /// DNS-Diagnose (Spec 0069, A3) gebaut hätte; ein Fehler der Verbindung
-/// läuft durch dieselbe `io::ErrorKind`-Tabelle wie zuvor.
+/// läuft durch dieselbe `io::ErrorKind`-Tabelle wie die Diagnose.
 async fn open_tcp(
     log: &ConnectLog,
     label: &str,
@@ -773,9 +772,8 @@ fn resolve_or_pending<H>(
 /// Helfer läuft komplett NACH einem bereits gescheiterten Versuch und
 /// ändert nichts an ihm.
 ///
-/// Issue #51 (ADR 0110): Die Namensauflösung ist seitdem ein eigener,
-/// aufgezeichneter Schritt in [`open_tcp`] — derselbe Ablauf, den
-/// `russh::client::connect` intern hatte, nur ausgeschrieben. Ein Fehler
+/// Issue #51 (ADR 0110): Die Namensauflösung ist ein eigener,
+/// aufgezeichneter Schritt in [`open_tcp`]. Ein Fehler
 /// dort wird direkt zu [`SshError::HostNotFound`]; dieser Helfer fängt
 /// weiter den Rest (`ConnectionFailed` aus TCP oder Handshake) ab. Der
 /// Hostname bleibt Schlüssel der Host-Key-Prüfung, nie die IP. Nur `ConnectionFailed`
@@ -783,7 +781,7 @@ fn resolve_or_pending<H>(
 /// `crate::error::map_io_error`) sind bereits präziser zugeordnet und
 /// brauchen keine weitere Unterscheidung. Wird ausschließlich für den
 /// **ersten** Hop aufgerufen (s. `connect()` oben) — Jump-Hosts ab dem
-/// zweiten Hop bleiben wie vor dieser Spec (Spec 0076, Abschnitt „Entscheidungen“).
+/// zweiten Hop werden nicht nachdiagnostiziert (Spec 0076, Abschnitt „Entscheidungen“).
 async fn diagnose_connection_failed_dns(err: SshError, host: &str, port: u16) -> SshError {
     let SshError::ConnectionFailed(detail) = &err else {
         return err;
@@ -875,9 +873,7 @@ mod connect_with_timeout_tests {
         assert_eq!(result, Ok("connected"));
     }
 
-    /// Test 12 (Spec 0069, Teil A3, adversarial — spec-reviewer-Fund,
-    /// Review dieses Schritts: bislang nur per Code-Struktur belegt, nicht
-    /// per Test): modelliert den realen `connect_session`-Fall — die
+    /// Test 12 (Spec 0069, Teil A3, adversarial): modelliert den realen `connect_session`-Fall — die
     /// umschlossene Future liefert schnell ein Ergebnis (dort:
     /// `PendingHostKeyConfirmation`), danach vergeht — AUSSERHALB dieses
     /// Aufrufs, während der eigentlichen Host-Key-Wartezeit
@@ -887,8 +883,7 @@ mod connect_with_timeout_tests {
     /// zweiten Poll-Punkt, an dem der 10-Sekunden-Timeout erneut greifen
     /// könnte. Deckt NICHT die Verdrahtung in `commands.rs` selbst ab (das
     /// ist laut Spec 0069 §2, Nicht-Ziele, bewusst nicht mockbar) — dafür
-    /// bleibt der Code-Struktur-Nachweis (`connect_session`s Kommentar,
-    /// spec-reviewer-Review) maßgeblich; dieser Test sichert nur, dass
+    /// gilt der Code-Struktur-Nachweis (`connect_session`s Kommentar); dieser Test sichert nur, dass
     /// `connect_with_timeout` selbst keine Zeit über sein eigenes
     /// `.await` hinaus "mitzählt".
     #[tokio::test(start_paused = true)]

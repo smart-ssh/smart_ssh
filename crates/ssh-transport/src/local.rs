@@ -305,9 +305,7 @@ impl LocalTransport {
             }
         }
         cmd
-            // spec-reviewer-Fund (Review dieses Schritts): `Command::
-            // output()` (der bisherige Aufruf hier) erbt `stdin` vom
-            // Elternprozess wie `spawn()` auch — ein Kommando, das auf
+            // `Command::spawn()` erbt `stdin` vom Elternprozess — ein Kommando, das auf
             // Eingabe wartet (`cat`, `read x`, `sudo` ohne `-S`), würde
             // sonst unbegrenzt blockieren, während `execute_cancellable`
             // (Trait-Default) `cancel` ignoriert und die Session-weite
@@ -340,11 +338,9 @@ impl LocalTransport {
 
         let mut capped = CappedOutput::with_limit_and_sink(self.max_output_bytes, sink);
         let mut pipes = ChildPipes::new(stdout, stderr);
-        // spec-reviewer-Fund: ein echter Lese-Fehler auf der Pipe ist NICHT
-        // dasselbe wie ein reguläres EOF (`Ok(0)`) — beide vorher gleich zu
-        // behandeln hätte eine unvollständige Ausgabe unmarkiert (weder
-        // `truncated` noch `Err`) als vollständig/erfolgreich erscheinen
-        // lassen, ein "sauberer, sichtbarer Abbruch" (Spec 0043 §1) sähe
+        // Ein echter Lese-Fehler auf der Pipe ist NICHT dasselbe wie ein
+        // reguläres EOF (`Ok(0)`) — beide gleich zu behandeln ließe eine unvollständige Ausgabe unmarkiert (weder
+        // `truncated` noch `Err`) als vollständig/erfolgreich erscheinen, ein "sauberer, sichtbarer Abbruch" (Spec 0043 §1) sähe
         // dann aus wie ein stiller Erfolg. Der Fehler wird gemerkt und nach
         // der Schleife propagiert, statt den Stream einfach als beendet zu
         // behandeln.

@@ -646,14 +646,10 @@ async fn authenticate_via_agent(
 /// Dünner Wrapper, der `russh::keys::agent::client::AgentClient` als
 /// `auth::Signer` nutzbar macht.
 ///
-/// `russh` 0.63.1 implementiert `Signer` für `AgentClient` entgegen seiner
-/// eigenen Doc-Kommentare ("this crate only provides an implementation for
-/// an SSH agent") tatsächlich **nicht** — im Zuge dieser Implementierung im
-/// Quellcode verifiziert (`grep` nach `impl.*Signer.*for AgentClient` liefert
-/// keinen Treffer). Dieser Wrapper schließt die Lücke selbst: `auth_sign`
-/// leitet direkt an `AgentClient::sign_request` weiter, dessen Signatur
-/// bereits nahezu exakt zu `Signer::auth_sign` passt. Siehe ADR-Vorschlag in
-/// der Abschluss-Nachricht.
+/// Signs with the fixed `identity` chosen by the caller's loop and reports
+/// failures as [`crate::error::TransportError`]: `auth_sign` forwards to
+/// `AgentClient::sign_request`, whose signature matches `Signer::auth_sign`
+/// almost exactly. The `key` russh passes in is ignored.
 #[cfg(unix)]
 struct AgentSigner<'a> {
     client: &'a mut russh::keys::agent::client::AgentClient<tokio::net::UnixStream>,

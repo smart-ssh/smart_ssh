@@ -240,7 +240,7 @@ fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshErr
 /// Issue #155: Abbildung eines gescheiterten SFTP-Handshakes auf einem
 /// bereits offenen Kanal (`open_sftp`, `open_sftp_via_exec`). Ist die
 /// Sitzung weg ([`is_session_gone`]), wird es `SessionClosed`; sonst bleibt
-/// es wie bisher ein `ChannelError` mit `context` als Präfix — darunter
+/// es ein `ChannelError` mit `context` als Präfix — darunter
 /// auch der von sudo abgelehnte Exec-Start, bei dem nur der Kanal endet.
 pub(crate) fn map_sftp_init_error(
     context: &str,
@@ -871,7 +871,7 @@ mod map_sftp_error_tests {
     }
 
     /// Ein von sudo abgelehnter Exec-Start schließt nur den Kanal: bleibt
-    /// wie bisher `ChannelError`. Ebenso jeder andere Handshake-Fehler.
+    /// `ChannelError`. Ebenso jeder andere Handshake-Fehler.
     #[test]
     fn test_other_handshake_failures_keep_channel_error() {
         let context = "SFTP-Init über Exec-Kanal fehlgeschlagen";
