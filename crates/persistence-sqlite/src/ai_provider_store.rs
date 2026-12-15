@@ -105,8 +105,7 @@ pub struct AiProviderConfigUpdate {
 pub enum AiProviderStoreError {
     NotFound(ProviderId),
     /// Spec 0007, Abschnitt 8.2: Löschen eines aktiven Providers ist
-    /// verboten, nicht automatisch aufgelöst (verbindliche Entscheidung,
-    /// s. Aufgabenstellung).
+    /// verboten, nicht automatisch aufgelöst (verbindliche Entscheidung).
     ActiveProviderDeletionForbidden(ProviderId),
     Backend(String),
     /// SQLite failure with its kind (issue #885).
@@ -206,10 +205,9 @@ fn row_to_config(row: &sqlx::sqlite::SqliteRow) -> Result<AiProviderConfig, AiPr
         is_active: row.get("is_active"),
         extra_headers: parse_extra_headers(&extra_headers_raw)?,
         attestation_url: row.get("attestation_url"),
-        // spec-reviewer-Fund (Review dieses Schritts): `as u32` hätte einen
-        // (nur über eine manuelle DB-Bearbeitung erreichbaren) negativen
-        // oder zu großen Wert still umgewrapt statt sichtbar zu clampen —
-        // die Validierung greift nur am Command-Layer, nicht hier.
+        // Clamp instead of `as u32`, which would silently wrap a negative or
+        // oversized value (reachable only by editing the database by hand):
+        // the validation lives in the command layer, not here.
         max_tokens_override: max_tokens_override.map(|v| v.clamp(0, i64::from(u32::MAX)) as u32),
         web_research_enabled: row.get("web_research_enabled"),
         extension_kind: row.get("extension_kind"),
@@ -219,6 +217,7 @@ fn row_to_config(row: &sqlx::sqlite::SqliteRow) -> Result<AiProviderConfig, AiPr
     })
 }
 
+/// Siehe Modul-Kommentar; teilt sich den Pool mit [`crate::SqliteProfileStore`].
 pub struct SqliteAiProviderStore {
     pool: SqlitePool,
     data_changes: DataChangeNotifier,
@@ -235,6 +234,7 @@ impl SqliteAiProviderStore {
         Self { pool, data_changes }
     }
 
+    /// Alle Konfigurationen, ältestes `created_at` zuerst.
     pub async fn list(&self) -> Result<Vec<AiProviderConfig>, AiProviderStoreError> {
         let rows = sqlx::query(
             "SELECT id, provider_type, display_name, base_url, model, \
@@ -249,7 +249,7 @@ impl SqliteAiProviderStore {
         rows.iter().map(row_to_config).collect()
     }
 
-    /// Einzelabfrage — genutzt von `app-shell`s `delete_ai_provider`-Befehl,
+    /// Einzelabfrage (`NotFound`, wenn `id` fehlt) — genutzt von `app-shell`s `delete_ai_provider`-Befehl,
     /// um `is_active` **vor** dem (nicht rücknehmbaren) `CredentialStore::delete()`
     /// zu prüfen, ohne die komplette Liste zu laden (s. Spec 0007 Abschnitt
     /// 8.2 zur Lösch-Reihenfolge und zum Aktiv-Löschverbot).
@@ -309,7 +309,7 @@ impl SqliteAiProviderStore {
 
     /// Aktualisiert die in [`AiProviderConfigUpdate`] genannten Felder.
     /// Rührt weder `credential_ref` noch `is_active` an (s. Doc-Kommentar
-    /// dort).
+    /// dort). `NotFound`, wenn `update.id` fehlt.
     pub async fn update_fields(
         &self,
         update: &AiProviderConfigUpdate,
@@ -345,8 +345,8 @@ impl SqliteAiProviderStore {
     }
 
     /// Setzt `id` aktiv und alle anderen automatisch inaktiv — in einer
-    /// Transaktion, wie von der Aufgabenstellung gefordert (kein manuelles
-    /// Vorher-Deaktivieren durch den Aufrufer nötig). Erfüllt damit den
+    /// Transaktion (kein manuelles Vorher-Deaktivieren durch den Aufrufer
+    /// nötig). `NotFound`, wenn `id` fehlt; dann bleibt alles unverändert. Erfüllt damit den
     /// `idx_ai_provider_single_active`-Unique-Index, ohne dass ein
     /// Zwischenzustand mit zwei aktiven Providern sichtbar werden könnte.
     pub async fn set_active(
@@ -393,12 +393,12 @@ impl SqliteAiProviderStore {
     /// [`AiProviderStoreError::ActiveProviderDeletionForbidden`] fehl, wenn
     /// der Provider gerade aktiv ist (Spec 0007, Abschnitt 8.2: als
     /// verbindliche Entscheidung "verbieten" statt automatisch
-    /// aufzulösen). `SELECT` und `DELETE` laufen nicht in einer expliziten
-    /// Transaktion: der Pool dieser Crate hat durchgehend
-    /// `max_connections(1)` (s. `crate::store::SqliteProfileStore::connect_with`),
-    /// wodurch alle Anfragen ohnehin seriell auf derselben Verbindung
-    /// laufen — ein TOCTOU-Fenster zwischen den beiden Schritten kann in
-    /// diesem Prozess nicht auftreten.
+    /// aufzulösen), und mit [`AiProviderStoreError::NotFound`], wenn er nicht
+    /// existiert. `SELECT` und `DELETE` laufen nicht in einer expliziten
+    /// Transaktion. Der Pool hat `max_connections(1)` (s.
+    /// `crate::store::SqliteProfileStore::connect_with`), die einzelnen
+    /// Anweisungen laufen also seriell; zwischen beiden kann aber eine
+    /// andere Anfrage (z. B. [`Self::set_active`]) dazwischenkommen.
     pub async fn delete(&self, id: &ProviderId) -> Result<(), AiProviderStoreError> {
         let id_str = id.0.to_string();
         let is_active: Option<bool> =

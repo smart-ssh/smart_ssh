@@ -55,7 +55,7 @@ fn backend_err(e: sqlx::Error) -> PromptHistoryStoreError {
 }
 
 /// S. Moduldoc — teilt sich den Pool mit [`crate::SqliteProfileStore`],
-/// deshalb `Clone` billig (nur ein `SqlitePool::clone()`, kein zweiter
+/// deshalb ist `Clone` billig (nur ein `SqlitePool::clone()`, kein zweiter
 /// Verbindungsaufbau), analog zu [`crate::SqlitePolicyStore`].
 #[derive(Clone)]
 pub struct SqlitePromptHistoryStore {
@@ -63,6 +63,8 @@ pub struct SqlitePromptHistoryStore {
 }
 
 impl SqlitePromptHistoryStore {
+    /// Teilt sich `pool` mit einem bereits verbundenen [`crate::SqliteProfileStore`];
+    /// öffnet selbst keine Verbindung.
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }
@@ -83,7 +85,8 @@ impl SqlitePromptHistoryStore {
         let server_id_str = server_id.0.to_string();
         let now = Utc::now().to_rfc3339();
 
-        // Issue #903: SELECT/UPDATE|INSERT/trim in one `BEGIN IMMEDIATE` transaction.
+        // SELECT, UPDATE or INSERT, and the trim run in one `BEGIN IMMEDIATE`
+        // transaction, so no other writer can interleave.
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
