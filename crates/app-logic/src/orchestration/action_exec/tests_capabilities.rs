@@ -267,3 +267,23 @@ async fn test_write_without_exec_does_not_try_sudo_after_permission_denied() {
         Some(b"old".to_vec())
     );
 }
+
+/// Issue #1845: the check the MCP backend runs before it shows the
+/// "confirmation required" notification names exactly the refused actions.
+#[tokio::test]
+async fn test_missing_capability_matches_what_is_refused() {
+    let read = || AiAction::ReadRemoteFile {
+        path: "/etc/hostname".to_string(),
+    };
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+
+    session.set_capabilities_for_tests(capabilities(false, true));
+    assert!(missing_capability(&session, &command()).await.is_some());
+    assert!(missing_capability(&session, &read()).await.is_none());
+
+    // The mock transport has no SFTP subsystem, so the re-open fails too.
+    session.set_capabilities_for_tests(capabilities(true, false));
+    assert!(missing_capability(&session, &command()).await.is_none());
+    assert!(missing_capability(&session, &read()).await.is_some());
+}

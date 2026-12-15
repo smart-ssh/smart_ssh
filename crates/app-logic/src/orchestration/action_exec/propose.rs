@@ -36,8 +36,12 @@ use crate::system_prompt::RequiredCapability;
 /// `None`. Command execution is read from the session; a file action first
 /// tries to open the SFTP channel once more (subsystem only, bounded) because
 /// the capability is also cleared by a failed open, which a later reconnect
-/// can undo.
-async fn missing_capability(session: &Session, action: &AiAction) -> Option<RequiredCapability> {
+/// can undo. Also used by the MCP backend to skip the "confirmation required"
+/// notification for an action that is refused here (issue #1845).
+pub async fn missing_capability(
+    session: &Session,
+    action: &AiAction,
+) -> Option<RequiredCapability> {
     let mut capabilities = session.capabilities();
     if !capabilities.sftp
         && RequiredCapability::of_tool(action.kind()) == Some(RequiredCapability::Sftp)

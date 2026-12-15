@@ -24,7 +24,7 @@ use app_logic::mcp_sessions::{
     ensure_mcp_session, normalize_client_name, EnsureMcpSessionError, McpSessionKey,
     MCP_SESSION_CLOSED_MESSAGE, MCP_SESSION_LIMIT_MESSAGE,
 };
-use app_logic::orchestration::{handle_mcp_action_proposed, ApprovalObserver};
+use app_logic::orchestration::{handle_mcp_action_proposed, missing_capability, ApprovalObserver};
 use app_logic::session::Session;
 use app_logic::state::{AppState, SessionId};
 
@@ -204,7 +204,12 @@ impl McpBackend for AppMcpBackend {
                 }
             };
 
-        self.notify_pending_confirmation(&server_name, client_name.as_deref());
+        // Issue #1845: an action the server cannot carry out is refused in
+        // `handle_mcp_action_proposed` without any confirmation, so the user
+        // is not told one is waiting. The refusal itself stays there.
+        if missing_capability(&session, &action).await.is_none() {
+            self.notify_pending_confirmation(&server_name, client_name.as_deref());
+        }
 
         // Issue #881: the action runs as a task of the *session* scope, so
         // closing the session cancels it. Cancellation drops the future and
