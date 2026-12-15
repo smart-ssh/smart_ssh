@@ -5,8 +5,7 @@ use app_logic::error::ResultCodeExt;
 /// Lädt genau eine Remote-Datei nach `local_path` herunter — der
 /// eigentliche Transfer-Kern hinter `sftp_download`, `sftp_download_default`
 /// und `sftp_download_dir` (Ordner-Rekursion, s. `download_recursive`
-/// unten): jeweils ein `sftp-transfer-started`/`-finished`-Ereignispaar (s.
-/// `app_logic::events`-Moduldoc zur Fortschritts-Design-Entscheidung), dann
+/// unten): jeweils ein `sftp-transfer-started`/`-finished`-Ereignispaar, dann
 /// Lesen per SFTP + lokales Schreiben via `spawn_blocking` (Downloads können
 /// beliebig groß sein, Spec 0020 Abschnitt 5 verlangt ausdrücklich, dass
 /// Transfers die Session nicht blockieren).

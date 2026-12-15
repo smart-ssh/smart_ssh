@@ -35,8 +35,7 @@ pub(crate) fn edit_session_dir(session_id: SessionId) -> CommandResult<std::path
 /// Issue #134: the root is a **parameter** of every `*_impl` function that
 /// derives an edit-session directory (`authorize_local_path`,
 /// `open_for_editing_impl`, `close_edit_session_impl`, …), and each Tauri
-/// command passes [`crate::edit_copies::instance_root`] — the same value
-/// that was previously read inside. Tests pass a `tempfile::tempdir()` of their
+/// command passes [`crate::edit_copies::instance_root`]. Tests pass a `tempfile::tempdir()` of their
 /// own instead, so they never touch the real user cache, and the guard
 /// removes it even when a test panics. Chosen over a settable test
 /// override: a parameter has no process-global (or thread-local) state one
