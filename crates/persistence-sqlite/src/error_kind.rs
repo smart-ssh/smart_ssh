@@ -128,7 +128,7 @@ pub const STORE_ERROR_CODES: &[&str] = &[
 
 use ssh_manager_core::ipc_error::ErrorCode;
 
-/// The database failure kind wins; domain variants get their own code.
+/// A domain code wins; otherwise the database failure kind decides.
 fn kind_code(kind: Option<StoreErrorKind>, domain: Option<&'static str>) -> &'static str {
     match (domain, kind) {
         (Some(code), _) => code,

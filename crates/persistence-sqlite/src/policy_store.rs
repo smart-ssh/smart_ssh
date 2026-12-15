@@ -1,9 +1,7 @@
 //! SQLite-gestützte Verwaltung von `filter_rules` (Spec 0009, Abschnitt 2)
 //! und Implementierung des `PolicyStore`-Traits aus `core::filter` (Spec
-//! 0002 Abschnitt 5, seit Spec 0009 async — s.
-//! `docs/adr/0002-sudo-dual-text-matching.md` für den Matching-Kontext und
-//! den Commit "refactor(core): make PolicyStore trait async" für den
-//! Trait-Umbau selbst).
+//! 0002 Abschnitt 5; der Trait ist async, s.
+//! `docs/adr/0002-sudo-dual-text-matching.md` für den Matching-Kontext).
 //!
 //! **Eigener Store statt Erweiterung von [`crate::SqliteProfileStore`]**,
 //! aus demselben Grund wie [`crate::SqliteAiProviderStore`] (s. dortiger
@@ -34,10 +32,12 @@ use ssh_manager_core::shared::ServerId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PolicyStoreError {
+    /// No rule with this id.
     NotFound(RuleId),
     /// Das Muster der Regel lässt sich nicht übersetzen; `create`/`update`
     /// haben nichts geschrieben (Spec 0077, 3.1.2, Schicht 2).
     InvalidPattern(PatternError),
+    /// A stored value cannot be read back (unknown type, bad UUID or timestamp).
     Backend(String),
     /// SQLite failure with its kind (issue #885).
     Database(crate::error_kind::DbFailure),
@@ -143,8 +143,11 @@ pub struct StoredRule {
     pub pattern: Pattern,
     pub action: RuleAction,
     pub scope: Scope,
+    /// Rule priority; `list_all` orders rules of a scope by it, descending.
     pub priority: i32,
+    /// Set on creation, never changed by `update`.
     pub created_at: DateTime<Utc>,
+    /// Set by the caller on every `update`/`swap_priorities`.
     pub updated_at: DateTime<Utc>,
 }
 
@@ -215,17 +218,15 @@ fn row_to_stored_rule(row: &sqlx::sqlite::SqliteRow) -> Result<StoredRule, Polic
     })
 }
 
+/// SQLite-backed filter rules (see the module documentation).
+///
 /// `#[derive(Clone)]`: anders als [`crate::SqliteAiProviderStore`] (immer
-/// hinter einem `Arc` gehalten) wird `SqlitePolicyStore` in `app-shell`
-/// sowohl in `AppState` gehalten als auch bei jedem `connect()` und jedem
-/// `evaluate_explained`-Aufruf per Wert in eine neue
+/// hinter einem `Arc` gehalten) wird `SqlitePolicyStore` im `AppState`
+/// gehalten und zusätzlich per Wert in eine neue
 /// `FilterEngine<SqlitePolicyStore>` verschoben (`FilterEngine::new`
-/// verlangt ein besessenes `S: PolicyStore`, `Session`/Commands halten aber
-/// nur eine `&AppState`-Referenz). `SqlitePool` ist intern bereits
-/// referenzgezählt (s. `SqliteProfileStore::ai_provider_store`, das
-/// `self.pool.clone()` genau dafür nutzt) — Klonen ist daher dieselbe
-/// günstige Operation wie überall sonst in dieser Crate, kein zweiter
-/// Verbindungsaufbau.
+/// verlangt ein besessenes `S: PolicyStore`). `SqlitePool` ist intern
+/// referenzgezählt — Klonen ist günstig und baut keine zweite Verbindung
+/// auf.
 #[derive(Clone)]
 pub struct SqlitePolicyStore {
     pool: SqlitePool,
@@ -234,7 +235,7 @@ pub struct SqlitePolicyStore {
 
 impl SqlitePolicyStore {
     /// Teilt sich `pool` mit einem bereits verbundenen [`crate::SqliteProfileStore`]
-    /// (dessen `connect()` die Migrationen — inkl. `0003_filter_rules.sql` —
+    /// (dessen `connect_encrypted()` die Migrationen — inkl. `0003_filter_rules.sql` —
     /// bereits ausgeführt hat), analog zu [`crate::SqliteAiProviderStore::new`].
     pub fn new(pool: SqlitePool, data_changes: DataChangeNotifier) -> Self {
         Self { pool, data_changes }
@@ -242,7 +243,7 @@ impl SqlitePolicyStore {
 
     /// Alle gespeicherten Regeln, unabhängig vom Scope — Grundlage sowohl
     /// für [`PolicyStore::rules_for`] (dort nach `EffectiveScope` gefiltert)
-    /// als auch für `list_rules` in `app-shell` (dort optional nach einem
+    /// als auch für `list_rules` in `app-logic` (dort optional nach einem
     /// exakten `Scope` für die Regel-Verwaltungsansicht gefiltert). Beide
     /// Filterungen laufen bewusst in Rust statt als zwei verschiedene SQL-
     /// `WHERE`-Klauseln — bei der zu erwartenden Regelzahl (typischerweise
@@ -262,6 +263,7 @@ impl SqlitePolicyStore {
         rows.iter().map(row_to_stored_rule).collect()
     }
 
+    /// The rule with this id, or [`PolicyStoreError::NotFound`].
     pub async fn get(&self, id: &RuleId) -> Result<StoredRule, PolicyStoreError> {
         let row = sqlx::query(
             "SELECT id, pattern_type, pattern_value, action, scope_type, scope_value, \
@@ -403,6 +405,7 @@ impl SqlitePolicyStore {
         Ok(())
     }
 
+    /// Deletes the rule, or [`PolicyStoreError::NotFound`] if there is none.
     pub async fn delete(&self, id: &RuleId) -> Result<(), PolicyStoreError> {
         let result = sqlx::query("DELETE FROM filter_rules WHERE id = ?")
             .bind(&id.0)
@@ -452,12 +455,11 @@ impl PolicyStore for SqlitePolicyStore {
 /// Spec 0037, Abschnitt 5: "Der bestehende SQLite-Regelspeicher ... ist und
 /// bleibt die einzige `User`-Quelle" — bindet ihn als [`PolicySource`] ein,
 /// damit er über [`ssh_manager_core::filter::CombinedPolicySource`] neben
-/// künftigen `Organization`-Quellen
-/// verwendbar ist. In der Community Edition ist er die einzige Quelle
-/// (s. Spec-Text) — dieselbe `PolicyStore`-Auswertungslogik wie zuvor,
-/// nur über den neuen Trait erreichbar.
+/// `Organization`-Quellen verwendbar ist. In der Community Edition ist er
+/// die einzige Quelle.
 #[async_trait]
 impl PolicySource for SqlitePolicyStore {
+    /// Always [`RuleOrigin::User`].
     fn origin(&self) -> RuleOrigin {
         RuleOrigin::User
     }
@@ -469,16 +471,13 @@ impl PolicySource for SqlitePolicyStore {
             .map_err(|err| PolicySourceError(err.to_string()))
     }
 
-    /// Kein Push-Mechanismus für SQLite-Änderungen in diesem Schritt — der
-    /// zurückgegebene `Receiver` liefert einmalig den Stand zum Zeitpunkt
-    /// des Aufrufs, aktualisiert sich danach nie von selbst (derselbe
-    /// "liefert nur den initialen Wert"-Ansatz wie
-    /// `entitlements::FixedEntitlements::watch`, dortiger Kommentar zur
-    /// Begründung des `_tx`-Drops). Ein echter Live-Update-Mechanismus
-    /// (z. B. Polling oder SQLite-Update-Hooks) ist nicht Teil dieser Spec
-    /// — `rules_for`/`rules()` bleiben der maßgebliche, stets aktuelle
-    /// Abfrageweg; `watch()` existiert nur, um den `PolicySource`-Trait
-    /// vollständig zu implementieren.
+    /// Kein Push-Mechanismus für SQLite-Änderungen: der zurückgegebene
+    /// `Receiver` liefert einmalig den Stand zum Zeitpunkt des Aufrufs und
+    /// aktualisiert sich danach nie von selbst (derselbe "liefert nur den
+    /// initialen Wert"-Ansatz wie `entitlements::FixedEntitlements::watch`;
+    /// der Sender wird sofort fallengelassen). `rules_for`/`rules()` bleiben
+    /// der maßgebliche, stets aktuelle Abfrageweg; `watch()` existiert nur,
+    /// um den `PolicySource`-Trait zu erfüllen.
     async fn watch(&self) -> PolicySourceResult<tokio::sync::watch::Receiver<Vec<Rule>>> {
         let rules = PolicySource::rules(self).await?;
         let (_tx, rx) = tokio::sync::watch::channel(rules);
