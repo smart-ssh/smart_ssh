@@ -28,10 +28,20 @@ export const PAIRING_MAX_CANDIDATES = 250_000;
  * further replaced words are shown as a whole removed and added word. */
 export const REFINE_MAX_CHAR_PRODUCT = 2_000_000;
 
+/** A replaced word is shown refined only if its character-level difference has
+ * at most this many separate changed stretches. */
+const MAX_REFINE_GAPS = 3;
+
 /** A changed word longer than this is not refined to characters. */
 const MAX_REFINE_CHARS = 200;
 
-const TOKEN_RE = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+/** A word is letters, digits, `_` and combining marks, so an accent stays with
+ * its base letter. */
+const WORD_CLASS = "\\p{L}\\p{N}\\p{M}_";
+const TOKEN_RE = new RegExp(`\\s+|[${WORD_CLASS}]+|[^\\s${WORD_CLASS}]`, "gu");
+const WORD_RE = new RegExp(`^[${WORD_CLASS}]+$`, "u");
+/** A base character with the marks that follow it (a user-perceived character). */
+const CLUSTER_RE = /\P{M}\p{M}*|\p{M}+/gu;
 
 /** Words, punctuation characters and whitespace runs of `line`, in order;
  * concatenated they give `line` again. */
@@ -69,54 +79,35 @@ function lcsMatches(a: string[], b: string[]): Array<[number, number]> {
   return matches;
 }
 
-function pushSegment(out: DiffSegment[], kind: DiffSegment["kind"], text: string) {
-  if (text.length === 0) return;
-  const last = out[out.length - 1];
-  if (last && last.kind === kind) last.text += text;
-  else out.push({ kind, text });
-}
-
-/** Removed run before added run, so the old text reads first. */
-function pushChange(out: DiffSegment[], removed: string, added: string) {
-  pushSegment(out, "removed", removed);
-  pushSegment(out, "added", added);
-}
+/** Receives the pieces of an inline diff in order, one token (or character
+ * cluster) at a time. */
+type Sink = (kind: DiffSegment["kind"], text: string) => void;
 
 function isWord(token: string): boolean {
-  return /^[\p{L}\p{N}_]+$/u.test(token);
+  return WORD_RE.test(token);
 }
 
-/** Splits `oldLine` → `newLine` into [`DiffSegment`]s: word-level first, and a
- * word that was replaced by exactly one other word is refined to characters
- * (`80` → `8080` marks only the added `80`). Each refinement is charged to
- * `refineBudget.left` (by default a fresh [`REFINE_MAX_CHAR_PRODUCT`]); without
- * budget left the word is not refined. */
-export function diffInline(
-  oldLine: string,
-  newLine: string,
-  refineBudget: { left: number } = { left: REFINE_MAX_CHAR_PRODUCT },
-): DiffSegment[] {
-  return diffTokens(tokenize(oldLine), tokenize(newLine), refineBudget);
-}
-
-/** Word-level segments only, no character refinement. */
-function wordDiff(a: string[], b: string[]): DiffSegment[] {
-  return diffTokens(a, b, undefined);
-}
-
-function diffTokens(
+/** Walks the inline diff of two token lists and hands every piece to `emit`.
+ * A word replaced by exactly one other word is compared on characters; it is
+ * shown refined only when its own share of common characters reaches
+ * [`SIMILARITY_THRESHOLD`] in at most [`MAX_REFINE_GAPS`] stretches, so two
+ * unrelated words inside a line are never interleaved. Each comparison is charged to `refineBudget.left`; without
+ * budget left (or for a long word) the word is one removed and one added
+ * piece. */
+function walkTokens(
   a: string[],
   b: string[],
-  refineBudget: { left: number } | undefined,
-): DiffSegment[] {
-  const segments: DiffSegment[] = [];
+  refineBudget: { left: number },
+  emit: Sink,
+) {
   let i = 0;
   let j = 0;
   const flush = (iEnd: number, jEnd: number) => {
     const removedTokens = a.slice(i, iEnd);
     const addedTokens = b.slice(j, jEnd);
+    i = iEnd;
+    j = jEnd;
     if (
-      refineBudget !== undefined &&
       removedTokens.length === 1 &&
       addedTokens.length === 1 &&
       isWord(removedTokens[0]) &&
@@ -126,50 +117,93 @@ function diffTokens(
       removedTokens[0].length * addedTokens[0].length <= refineBudget.left
     ) {
       refineBudget.left -= removedTokens[0].length * addedTokens[0].length;
-      const ca = Array.from(removedTokens[0]);
-      const cb = Array.from(addedTokens[0]);
+      const ca = removedTokens[0].match(CLUSTER_RE) ?? [];
+      const cb = addedTokens[0].match(CLUSTER_RE) ?? [];
+      const matches = lcsMatches(ca, cb);
+      const anchors = [...matches, [ca.length, cb.length] as [number, number]];
+      let gaps = 0;
       let ci = 0;
       let cj = 0;
-      for (const [mi, mj] of [...lcsMatches(ca, cb), [ca.length, cb.length] as [number, number]]) {
-        pushChange(segments, ca.slice(ci, mi).join(""), cb.slice(cj, mj).join(""));
-        if (mi < ca.length) pushSegment(segments, "same", ca[mi]);
+      for (const [mi, mj] of anchors) {
+        if (mi > ci || mj > cj) gaps++;
         ci = mi + 1;
         cj = mj + 1;
       }
-    } else {
-      pushChange(segments, removedTokens.join(""), addedTokens.join(""));
+      // Few contiguous edits only: random strings of the same alphabet share
+      // many characters but scattered, and interleaving them reads as noise.
+      if (
+        gaps <= MAX_REFINE_GAPS &&
+        (2 * matches.length) / (ca.length + cb.length) >= SIMILARITY_THRESHOLD
+      ) {
+        ci = 0;
+        cj = 0;
+        for (const [mi, mj] of anchors) {
+          for (const c of ca.slice(ci, mi)) emit("removed", c);
+          for (const c of cb.slice(cj, mj)) emit("added", c);
+          if (mi < ca.length) emit("same", ca[mi]);
+          ci = mi + 1;
+          cj = mj + 1;
+        }
+        return;
+      }
     }
-    i = iEnd;
-    j = jEnd;
+    for (const t of removedTokens) emit("removed", t);
+    for (const t of addedTokens) emit("added", t);
   };
   for (const [mi, mj] of lcsMatches(a, b)) {
     flush(mi, mj);
-    pushSegment(segments, "same", a[mi]);
+    emit("same", a[mi]);
     i = mi + 1;
     j = mj + 1;
   }
   flush(a.length, b.length);
+}
+
+/** Splits `oldLine` → `newLine` into [`DiffSegment`]s: word-level first, and a
+ * word that was replaced by exactly one similar word is refined to characters
+ * (`80` → `8080` marks only the added `80`). Refinement is charged to
+ * `refineBudget.left` (by default a fresh [`REFINE_MAX_CHAR_PRODUCT`]); without
+ * budget left a replaced word is one removed and one added piece. */
+export function diffInline(
+  oldLine: string,
+  newLine: string,
+  refineBudget: { left: number } = { left: REFINE_MAX_CHAR_PRODUCT },
+): DiffSegment[] {
+  const segments: DiffSegment[] = [];
+  walkTokens(
+    tokenize(oldLine),
+    tokenize(newLine),
+    refineBudget,
+    (kind, text) => {
+      const last = segments[segments.length - 1];
+      if (last && last.kind === kind) last.text += text;
+      else segments.push({ kind, text });
+    },
+  );
   return segments;
 }
 
-function nonWhitespaceLength(s: string): number {
-  return s.replace(/\s+/gu, "").length;
-}
-
-/** Share of common non-whitespace characters, `0..1`; whitespace does not
- * count so that a shared indentation never makes two different lines "similar". */
-export function segmentsSimilarity(segments: DiffSegment[]): number {
+/** Share of common non-whitespace characters of `a` → `b`, `0..1` (whitespace
+ * does not count, so a shared indentation never makes two different lines
+ * "similar"). Counts lengths of tokens only and never builds a string of the
+ * line, so its cost does not depend on how long the lines are. */
+function inlineSimilarity(
+  a: string[],
+  b: string[],
+  refineBudget: { left: number },
+): number {
   let same = 0;
   let total = 0;
-  for (const s of segments) {
-    const n = nonWhitespaceLength(s.text);
-    if (s.kind === "same") {
+  walkTokens(a, b, refineBudget, (kind, text) => {
+    // A token is either all whitespace or none of it.
+    const n = /^\s/u.test(text) ? 0 : text.length;
+    if (kind === "same") {
       same += n;
       total += 2 * n;
     } else {
       total += n;
     }
-  }
+  });
   return total === 0 ? 0 : (2 * same) / total;
 }
 
@@ -225,32 +259,53 @@ export function pairExactMoves(
 }
 
 /** Pairs removed lines with the added line they most likely became, if their
- * similarity (decided on the word level, so unrelated hex or key material is
- * never merged) is at least [`SIMILARITY_THRESHOLD`]. Each line is in at most
- * one pair; the choice is greedy by similarity and fully deterministic.
- * Returns no pair at all when the word-level work would exceed
- * [`PAIRING_MAX_TOKEN_PRODUCT`] or [`PAIRING_MAX_CANDIDATES`] — the caller then
- * shows separate lines. The character-level refinement of the chosen pairs is
- * bounded by [`REFINE_MAX_CHAR_PRODUCT`]. */
-export function pairSimilarLines(removed: PairItem[], added: PairItem[]): LinePair[] {
+ * similarity (common non-whitespace characters, see `inlineSimilarity`: words
+ * decide, a replaced word counts only where its own characters are similar, so
+ * unrelated hex or key material is never merged) is at least
+ * [`SIMILARITY_THRESHOLD`]. Each line is in at most one pair; the choice is
+ * greedy by similarity and fully deterministic. Returns no pair at all when
+ * the word-level work would exceed [`PAIRING_MAX_TOKEN_PRODUCT`] or
+ * [`PAIRING_MAX_CANDIDATES`] — the caller then shows separate lines. The
+ * character-level comparisons are bounded by [`REFINE_MAX_CHAR_PRODUCT`]
+ * twice: once while rating the candidates, once for the segments of the
+ * chosen pairs; past a budget a replaced word is rated and shown as a whole. */
+export function pairSimilarLines(
+  removed: PairItem[],
+  added: PairItem[],
+): LinePair[] {
   if (removed.length === 0 || added.length === 0) return [];
   if (removed.length * added.length > PAIRING_MAX_CANDIDATES) return [];
   const removedTokens = removed.map((r) => tokenize(r.text));
   const addedTokens = added.map((a) => tokenize(a.text));
   const sum = (lists: string[][]) => lists.reduce((n, l) => n + l.length, 0);
-  if (sum(removedTokens) * sum(addedTokens) > PAIRING_MAX_TOKEN_PRODUCT) return [];
+  if (sum(removedTokens) * sum(addedTokens) > PAIRING_MAX_TOKEN_PRODUCT)
+    return [];
 
-  const candidates: Array<{ removed: number; added: number; sim: number; sameBlock: boolean }> =
-    [];
+  const similarityBudget = { left: REFINE_MAX_CHAR_PRODUCT };
+  const candidates: Array<{
+    removed: number;
+    added: number;
+    sim: number;
+    sameBlock: boolean;
+  }> = [];
   removed.forEach((r, ri) => {
     if (r.text.trim() === "") return;
     added.forEach((a, ai) => {
       // Identical text is never "changed": repeated copies cannot be told
       // apart, so they stay separate lines (completeness over compactness).
       if (a.text.trim() === "" || a.text === r.text) return;
-      const sim = segmentsSimilarity(wordDiff(removedTokens[ri], addedTokens[ai]));
+      const sim = inlineSimilarity(
+        removedTokens[ri],
+        addedTokens[ai],
+        similarityBudget,
+      );
       if (sim >= SIMILARITY_THRESHOLD) {
-        candidates.push({ removed: ri, added: ai, sim, sameBlock: r.block === a.block });
+        candidates.push({
+          removed: ri,
+          added: ai,
+          sim,
+          sameBlock: r.block === a.block,
+        });
       }
     });
   });
@@ -277,7 +332,11 @@ export function pairSimilarLines(removed: PairItem[], added: PairItem[]): LinePa
   return chosen.map((c) => ({
     removed: c.removed,
     added: c.added,
-    segments: diffInline(removed[c.removed].text, added[c.added].text, refineBudget),
+    segments: diffInline(
+      removed[c.removed].text,
+      added[c.added].text,
+      refineBudget,
+    ),
     moved:
       !c.sameBlock ||
       chosen.some(

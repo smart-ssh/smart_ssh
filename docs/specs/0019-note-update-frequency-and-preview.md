@@ -88,9 +88,13 @@ bleibt bestätigungspflichtig.
   ähneln (mindestens etwa die Hälfte der Zeichen ohne Leerraum ist
   gemeinsam), erscheinen als **eine** Zeile. Unveränderte Teile haben die
   normale Textfarbe, entfernte Teile sind rot und durchgestrichen
-  (`<del>`), hinzugefügte grün (`<ins>`). Verglichen wird nach Wörtern und
-  Satzzeichen; in einem ersetzten Wort zeichengenau (`port: 80` →
-  `port: 8080` markiert nur die hinzugefügten Zeichen). Mehrere geänderte
+  (`<del>`), hinzugefügte grün und unterstrichen (`<ins>`). Verglichen wird nach Wörtern
+  und Satzzeichen; ein ersetztes Wort wird zeichengenau verglichen, wenn
+  die Hälfte seiner Zeichen gemeinsam ist (`port: 80` → `port: 8080`
+  markiert nur die hinzugefügten Zeichen, `webserver01` → `webserver02` nur
+  die Ziffer), sonst als ganzes Wort entfernt und hinzugefügt. Die
+  gemeinsamen Zeichen eines solchen Wortes zählen für die Ähnlichkeit der
+  Zeile mit; Akzente bleiben bei ihrem Buchstaben. Mehrere geänderte
   Zeilen eines Blocks werden je mit ihrer eigenen alten Version gepaart.
   Unähnliche Zeilen bleiben getrennte entfernte und hinzugefügte Zeilen.
 - **Verschobene Zeile:** Eine Zeile, die unverändert nur ihre Position
@@ -107,8 +111,8 @@ bleibt bestätigungspflichtig.
   zeigt sie getrennte Zeilen. Ob zwei Zeilen ähnlich sind, entscheidet der
   Vergleich nach Wörtern; ganz verschiedene Zeilen (etwa zwei Schlüssel)
   werden so nie zu einer Zeile gemischt. Unsichtbare Zeichen in geänderten
-  Teilen (Zeilenende CR, Nullbreiten- und Richtungszeichen) erscheinen als
-  sichtbare Schreibweise, z. B. `‹U+200B›`.
+  Teilen (Zeilenende CR, Nullbreiten-, Richtungs-, Füll- und Zeilentrenn-
+  zeichen, nicht zugewiesene Zeichen) erscheinen als sichtbare Schreibweise, z. B. `‹U+200B›`.
 - Die Art der Änderung ist ohne Farbe erkennbar (Zeichen vor der Zeile,
   durchgestrichen bzw. unterlegt, sichtbare Marke „verschoben") und für
   Screenreader benannt (hinzugefügte, entfernte, geänderte, verschobene
@@ -124,7 +128,9 @@ bleibt bestätigungspflichtig.
 
 - Paarung und Vergleich innerhalb von Zeilen haben eine eigene Grenze
   (Menge der Vergleiche). Darüber zeigt die Vorschau getrennte entfernte und
-  hinzugefügte Zeilen. Die Größenbegrenzung der Vorschau insgesamt bleibt.
+  hinzugefügte Zeilen. Ist nur die Grenze für den Zeichenvergleich
+  innerhalb von Zeilen aufgebraucht, werden weitere ersetzte Wörter als
+  Ganzes entfernt und hinzugefügt (sichtbar, nur gröber). Die Größenbegrenzung der Vorschau insgesamt bleibt.
 - Die Vorschau ist reine Anzeige. Gespeichert wird bei Annahme der
   vollständige neue Text als neue Revision; die Notiz-Historie bleibt davon
   unberührt.

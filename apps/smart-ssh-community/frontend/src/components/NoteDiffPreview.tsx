@@ -2,7 +2,11 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, Icon } from "./ui";
 import { formatBytes } from "../lib/format";
-import { type DiffLine, isDiffTooLargeToCompute, shortNoteDiff } from "../lib/textDiff";
+import {
+  type DiffLine,
+  isDiffTooLargeToCompute,
+  shortNoteDiff,
+} from "../lib/textDiff";
 
 /**
  * Spec 0019, Abschnitt 4: kurze Änderungs-Vorschau für einen
@@ -49,7 +53,11 @@ export function NoteDiffPreview({
   }
 
   if (lines.length === 0) {
-    return <p className="text-xs text-fg-subtle">{t("confirmDialog.noContentChange")}</p>;
+    return (
+      <p className="text-xs text-fg-subtle">
+        {t("confirmDialog.noContentChange")}
+      </p>
+    );
   }
 
   return (
@@ -68,15 +76,23 @@ const ROW_COLOR = {
   unchanged: "text-fg",
 } as const;
 
-const MARKER = { added: "+ ", removed: "− ", changed: "~ ", unchanged: "↕ " } as const;
+const MARKER = {
+  added: "+ ",
+  removed: "− ",
+  changed: "~ ",
+  unchanged: "↕ ",
+} as const;
 
-/** Characters that render as nothing (or change the reading order): control
- * characters except tab, and format characters (zero-width, bidi, BOM). */
-const INVISIBLE_RE = /[\p{Cc}\p{Cf}]/gu;
+/** Characters that render as nothing or break the line: control and format
+ * characters (zero-width, bidi, BOM), default-ignorable ones (fillers,
+ * variation selectors), unassigned, private-use and surrogate code points, and
+ * line/paragraph separators. A tab is the exception (it shows as space). */
+const INVISIBLE_RE =
+  /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** Shows invisible characters of a changed text as a visible escape, so a
  * change in them is never an empty highlight (`\r` → `‹CR›`, `U+200B` →
- * `‹U+200B›`). A tab and a line break stay as they are. */
+ * `‹U+200B›`). A tab stays as it is; a line never contains `\n`. */
 function showInvisible(text: string): string {
   return text.replace(INVISIBLE_RE, (ch) => {
     if (ch === "\t") return ch;
@@ -96,19 +112,22 @@ const ISOLATE = "[unicode-bidi:isolate]";
 function DiffRow({ line }: { line: DiffLine }) {
   const { t } = useTranslation();
   const moved = line.moved === true;
-  const kindLabel =
-    line.type === "unchanged" ? "" : t(`noteDiff.${line.type}`);
+  const kindLabel = line.type === "unchanged" ? "" : t(`noteDiff.${line.type}`);
   const movedLabel = t("noteDiff.movedFromTo", {
     from: line.oldLineNumber,
     to: line.lineNumber,
   });
   return (
     <div className={`flex ${ROW_COLOR[line.type]}`}>
-      <span className="mr-2 w-12 shrink-0 select-none text-right opacity-50">{line.lineNumber}</span>
+      <span className="mr-2 w-8 shrink-0 select-none text-right opacity-50">
+        {line.lineNumber}
+      </span>
       <span aria-hidden="true" className="select-none opacity-70">
         {MARKER[line.type]}
       </span>
-      <span className="sr-only">{[kindLabel, moved ? movedLabel : ""].filter(Boolean).join(", ")}: </span>
+      <span className="sr-only">
+        {[kindLabel, moved ? movedLabel : ""].filter(Boolean).join(", ")}:{" "}
+      </span>
       <span className="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
         {line.type === "changed" && line.segments ? (
           line.segments.map((seg, k) =>
@@ -137,7 +156,11 @@ function DiffRow({ line }: { line: DiffLine }) {
         )}
       </span>
       {moved && (
-        <span title={movedLabel} className="ml-2 shrink-0 select-none">
+        <span
+          aria-hidden="true"
+          title={movedLabel}
+          className="ml-2 shrink-0 select-none"
+        >
           <Badge>
             {t("noteDiff.moved")} {line.oldLineNumber}→{line.lineNumber}
           </Badge>

@@ -1,11 +1,8 @@
-// Spec 0019, Abschnitt 4: einfacher zeilenbasierter Diff für die
-// Notiz-Änderungs-Vorschau — bewusst kein externes Paket (Notiztexte sind
-// kurz, ein voller Text-Diff-Algorithmus wäre hier unnötige Komplexität).
-// Verschobene und ähnliche entfernte/hinzugefügte Zeilen ordnet
-// `lineDiffPairing.ts` zu.
-// Klassischer LCS-basierter Zeilen-Diff (dynamische Programmierung über die
-// Zeilenzahl beider Texte) — für die hier realistische Textlänge (kurze
-// Notizen, keine großen Dateien) unproblematisch in Laufzeit/Speicher.
+// Spec 0019, Abschnitt 4: Zeilen-Diff für die Notiz-Änderungs-Vorschau —
+// bewusst kein externes Paket. Klassischer LCS (dynamische Programmierung über
+// die Zeilenzahl beider Texte, begrenzt durch MAX_DIFF_LINE_PRODUCT); danach
+// ordnet `lineDiffPairing.ts` verschobene und ähnliche entfernte/hinzugefügte
+// Zeilen zu und vergleicht innerhalb einer Zeile.
 
 import {
   type DiffSegment,
@@ -88,7 +85,12 @@ export class DiffTooLargeError extends Error {
   }
 }
 
-/** Line-based diff (LCS) from `before` to `after`. Throws
+/** Line-based diff (LCS) from `before` to `after`, in the order of the new
+ * text, including the unchanged lines (see [`DiffLine`]; [`shortNoteDiff`]
+ * filters them). Identical lines that exist exactly once on each side and
+ * changed their place are `unchanged` with `moved`; a removed and an added
+ * line that are similar become one `changed` entry (`lineDiffPairing.ts`),
+ * everything else stays `removed`/`added`. Throws
  * [`DiffTooLargeError`] above [`MAX_DIFF_LINE_PRODUCT`] instead of allocating
  * a possibly huge DP table — a defence inside this function itself, not only
  * in the `isDiffTooLargeToCompute` check that `NoteDiffPreview` runs before
