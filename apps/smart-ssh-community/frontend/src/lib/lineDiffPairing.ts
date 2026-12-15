@@ -1,8 +1,9 @@
-// Spec 0019, Abschnitt 4: Zuordnung ähnlicher entfernter/hinzugefügter Zeilen
-// und Vergleich innerhalb einer Zeile (Wörter/Satzzeichen, in einem geänderten
-// Wort zeichengenau). Reine Anzeigelogik; `textDiff.ts` ruft sie nach dem
-// Zeilen-LCS auf. Bewusst ohne externes Paket (Spec 0019, Abschnitt 5): der
-// LCS unten arbeitet auf Token-Arrays und ist derselbe für Wörter und Zeichen.
+// Spec 0019, Abschnitt 4: Zuordnung verschobener und ähnlicher entfernter/
+// hinzugefügter Zeilen und Vergleich innerhalb einer Zeile (Wörter/Satzzeichen,
+// in einem geänderten Wort zeichengenau). Reine Anzeigelogik; `textDiff.ts`
+// ruft sie nach dem Zeilen-LCS auf. Bewusst ohne externes Paket: der LCS unten
+// arbeitet auf Token-Arrays und ist derselbe für Wörter und Zeichen. Grenzen
+// der Rechenmenge: Spec 0019, Abschnitt 5.
 
 /** One piece of a changed line: `same` is in both versions, `removed` only in
  * the old line, `added` only in the new line. Concatenating `same` + `removed`
@@ -13,7 +14,7 @@ export type DiffSegment = { kind: "same" | "removed" | "added"; text: string };
  * for a removed and an added line to be shown as one changed line. */
 export const SIMILARITY_THRESHOLD = 0.5;
 
-/** Upper bound on the work of the in-line comparison: the sum of
+/** Upper bound on the work of deciding which lines are similar: the sum of
  * `tokens(old) × tokens(new)` over all candidate pairs, which is exactly
  * `Σtokens(removed) × Σtokens(added)`. Above it no lines are paired at all. */
 export const PAIRING_MAX_TOKEN_PRODUCT = 2_000_000;
@@ -21,6 +22,11 @@ export const PAIRING_MAX_TOKEN_PRODUCT = 2_000_000;
 /** Upper bound on the number of candidate pairs (`removed × added`); keeps the
  * sorted candidate list small for blocks with very many changed lines. */
 export const PAIRING_MAX_CANDIDATES = 250_000;
+
+/** Upper bound on the character-level refinement of all chosen pairs
+ * together (sum of `chars(old word) × chars(new word)`). Once it is used up,
+ * further replaced words are shown as a whole removed and added word. */
+export const REFINE_MAX_CHAR_PRODUCT = 2_000_000;
 
 /** A changed word longer than this is not refined to characters. */
 const MAX_REFINE_CHARS = 200;
@@ -82,10 +88,27 @@ function isWord(token: string): boolean {
 
 /** Splits `oldLine` → `newLine` into [`DiffSegment`]s: word-level first, and a
  * word that was replaced by exactly one other word is refined to characters
- * (`80` → `8080` marks only the added `80`). */
-export function diffInline(oldLine: string, newLine: string): DiffSegment[] {
-  const a = tokenize(oldLine);
-  const b = tokenize(newLine);
+ * (`80` → `8080` marks only the added `80`). Each refinement is charged to
+ * `refineBudget.left` (by default a fresh [`REFINE_MAX_CHAR_PRODUCT`]); without
+ * budget left the word is not refined. */
+export function diffInline(
+  oldLine: string,
+  newLine: string,
+  refineBudget: { left: number } = { left: REFINE_MAX_CHAR_PRODUCT },
+): DiffSegment[] {
+  return diffTokens(tokenize(oldLine), tokenize(newLine), refineBudget);
+}
+
+/** Word-level segments only, no character refinement. */
+function wordDiff(a: string[], b: string[]): DiffSegment[] {
+  return diffTokens(a, b, undefined);
+}
+
+function diffTokens(
+  a: string[],
+  b: string[],
+  refineBudget: { left: number } | undefined,
+): DiffSegment[] {
   const segments: DiffSegment[] = [];
   let i = 0;
   let j = 0;
@@ -93,13 +116,16 @@ export function diffInline(oldLine: string, newLine: string): DiffSegment[] {
     const removedTokens = a.slice(i, iEnd);
     const addedTokens = b.slice(j, jEnd);
     if (
+      refineBudget !== undefined &&
       removedTokens.length === 1 &&
       addedTokens.length === 1 &&
       isWord(removedTokens[0]) &&
       isWord(addedTokens[0]) &&
       removedTokens[0].length <= MAX_REFINE_CHARS &&
-      addedTokens[0].length <= MAX_REFINE_CHARS
+      addedTokens[0].length <= MAX_REFINE_CHARS &&
+      removedTokens[0].length * addedTokens[0].length <= refineBudget.left
     ) {
+      refineBudget.left -= removedTokens[0].length * addedTokens[0].length;
       const ca = Array.from(removedTokens[0]);
       const cb = Array.from(addedTokens[0]);
       let ci = 0;
@@ -162,38 +188,69 @@ export type LinePair = {
   moved: boolean;
 };
 
+/** Matches removed lines to added lines of identical text that only changed
+ * their place: a non-blank line that exists exactly once in `before` and
+ * exactly once in `after`. Blank and repeated lines are never matched, so the
+ * result does not depend on which copy is "the" moved one. `removed` and
+ * `added` are indices into `before` and `after`; returns pairs of those. */
+export function pairExactMoves(
+  before: string[],
+  after: string[],
+  removed: number[],
+  added: number[],
+): Array<{ removed: number; added: number }> {
+  const countIn = (lines: string[]) => {
+    const counts = new Map<string, number>();
+    for (const line of lines) counts.set(line, (counts.get(line) ?? 0) + 1);
+    return counts;
+  };
+  const countBefore = countIn(before);
+  const countAfter = countIn(after);
+  const removedByText = new Map<string, number>();
+  for (const i of removed) removedByText.set(before[i], i);
+  const pairs: Array<{ removed: number; added: number }> = [];
+  for (const j of added) {
+    const text = after[j];
+    const from = removedByText.get(text);
+    if (
+      from !== undefined &&
+      text.trim() !== "" &&
+      countBefore.get(text) === 1 &&
+      countAfter.get(text) === 1
+    ) {
+      pairs.push({ removed: from, added: j });
+    }
+  }
+  return pairs;
+}
+
 /** Pairs removed lines with the added line they most likely became, if their
- * similarity is at least [`SIMILARITY_THRESHOLD`]. Each line is in at most one
- * pair; the choice is greedy by similarity and fully deterministic. Returns no
- * pair at all when the work would exceed [`PAIRING_MAX_TOKEN_PRODUCT`] or
- * [`PAIRING_MAX_CANDIDATES`] — the caller then shows separate lines. */
+ * similarity (decided on the word level, so unrelated hex or key material is
+ * never merged) is at least [`SIMILARITY_THRESHOLD`]. Each line is in at most
+ * one pair; the choice is greedy by similarity and fully deterministic.
+ * Returns no pair at all when the word-level work would exceed
+ * [`PAIRING_MAX_TOKEN_PRODUCT`] or [`PAIRING_MAX_CANDIDATES`] — the caller then
+ * shows separate lines. The character-level refinement of the chosen pairs is
+ * bounded by [`REFINE_MAX_CHAR_PRODUCT`]. */
 export function pairSimilarLines(removed: PairItem[], added: PairItem[]): LinePair[] {
   if (removed.length === 0 || added.length === 0) return [];
   if (removed.length * added.length > PAIRING_MAX_CANDIDATES) return [];
-  let removedTokens = 0;
-  for (const r of removed) removedTokens += tokenize(r.text).length;
-  let addedTokens = 0;
-  for (const a of added) addedTokens += tokenize(a.text).length;
-  if (removedTokens * addedTokens > PAIRING_MAX_TOKEN_PRODUCT) return [];
+  const removedTokens = removed.map((r) => tokenize(r.text));
+  const addedTokens = added.map((a) => tokenize(a.text));
+  const sum = (lists: string[][]) => lists.reduce((n, l) => n + l.length, 0);
+  if (sum(removedTokens) * sum(addedTokens) > PAIRING_MAX_TOKEN_PRODUCT) return [];
 
-  const candidates: Array<LinePair & { sim: number; sameBlock: boolean }> = [];
+  const candidates: Array<{ removed: number; added: number; sim: number; sameBlock: boolean }> =
+    [];
   removed.forEach((r, ri) => {
     if (r.text.trim() === "") return;
     added.forEach((a, ai) => {
       // Identical text is never "changed": repeated copies cannot be told
       // apart, so they stay separate lines (completeness over compactness).
       if (a.text.trim() === "" || a.text === r.text) return;
-      const segments = diffInline(r.text, a.text);
-      const sim = segmentsSimilarity(segments);
+      const sim = segmentsSimilarity(wordDiff(removedTokens[ri], addedTokens[ai]));
       if (sim >= SIMILARITY_THRESHOLD) {
-        candidates.push({
-          removed: ri,
-          added: ai,
-          segments,
-          moved: false,
-          sim,
-          sameBlock: r.block === a.block,
-        });
+        candidates.push({ removed: ri, added: ai, sim, sameBlock: r.block === a.block });
       }
     });
   });
@@ -207,34 +264,28 @@ export function pairSimilarLines(removed: PairItem[], added: PairItem[]): LinePa
 
   const usedRemoved = new Set<number>();
   const usedAdded = new Set<number>();
-  const pairs: LinePair[] = [];
-  const sameBlockOf = new Map<LinePair, boolean>();
+  const chosen: typeof candidates = [];
   for (const c of candidates) {
     if (usedRemoved.has(c.removed) || usedAdded.has(c.added)) continue;
     usedRemoved.add(c.removed);
     usedAdded.add(c.added);
-    const pair: LinePair = {
-      removed: c.removed,
-      added: c.added,
-      segments: c.segments,
-      moved: !c.sameBlock,
-    };
-    sameBlockOf.set(pair, c.sameBlock);
-    pairs.push(pair);
+    chosen.push(c);
   }
-  // Pairs of one block that cross each other changed their order: moved.
-  for (const p of pairs) {
-    if (!sameBlockOf.get(p)) continue;
-    for (const q of pairs) {
-      if (
-        p !== q &&
-        sameBlockOf.get(q) &&
-        removed[p.removed].block === removed[q.removed].block &&
-        (p.removed - q.removed) * (p.added - q.added) < 0
-      ) {
-        p.moved = true;
-      }
-    }
-  }
-  return pairs;
+  // A pair of another block, or one that crosses another pair of its block,
+  // changed its place.
+  const refineBudget = { left: REFINE_MAX_CHAR_PRODUCT };
+  return chosen.map((c) => ({
+    removed: c.removed,
+    added: c.added,
+    segments: diffInline(removed[c.removed].text, added[c.added].text, refineBudget),
+    moved:
+      !c.sameBlock ||
+      chosen.some(
+        (q) =>
+          q !== c &&
+          q.sameBlock &&
+          removed[q.removed].block === removed[c.removed].block &&
+          (c.removed - q.removed) * (c.added - q.added) < 0,
+      ),
+  }));
 }

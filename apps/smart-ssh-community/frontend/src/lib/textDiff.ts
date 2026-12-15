@@ -1,7 +1,7 @@
 // Spec 0019, Abschnitt 4: einfacher zeilenbasierter Diff für die
 // Notiz-Änderungs-Vorschau — bewusst kein externes Paket (Notiztexte sind
 // kurz, ein voller Text-Diff-Algorithmus wäre hier unnötige Komplexität).
-// Ähnliche entfernte/hinzugefügte Zeilen und verschobene Zeilen ordnet
+// Verschobene und ähnliche entfernte/hinzugefügte Zeilen ordnet
 // `lineDiffPairing.ts` zu.
 // Klassischer LCS-basierter Zeilen-Diff (dynamische Programmierung über die
 // Zeilenzahl beider Texte) — für die hier realistische Textlänge (kurze
@@ -10,6 +10,7 @@
 import {
   type DiffSegment,
   type PairItem,
+  pairExactMoves,
   pairSimilarLines,
 } from "./lineDiffPairing";
 
@@ -150,30 +151,9 @@ export function diffLines(before: string, after: string): DiffLine[] {
   const partner = new Map<number, { i: number; segments?: DiffSegment[]; moved: boolean }>();
   const consumed = new Set<number>();
 
-  // A non-blank line that exists exactly once in each text and only moved is
-  // one moved line. Blank and repeated lines are never matched this way, so
-  // the result does not depend on which copy is "the" moved one.
-  const countIn = (lines: string[]) => {
-    const counts = new Map<string, number>();
-    for (const line of lines) counts.set(line, (counts.get(line) ?? 0) + 1);
-    return counts;
-  };
-  const countA = countIn(a);
-  const countB = countIn(b);
-  const removedByText = new Map<string, number>();
-  for (const o of removedOps) removedByText.set(a[o.i], o.i);
-  for (const o of addedOps) {
-    const text = b[o.j];
-    const from = removedByText.get(text);
-    if (
-      from !== undefined &&
-      text.trim() !== "" &&
-      countA.get(text) === 1 &&
-      countB.get(text) === 1
-    ) {
-      partner.set(o.j, { i: from, moved: true });
-      consumed.add(from);
-    }
+  for (const m of pairExactMoves(a, b, removedOps.map((o) => o.i), addedOps.map((o) => o.j))) {
+    partner.set(m.added, { i: m.removed, moved: true });
+    consumed.add(m.removed);
   }
 
   // Similar lines of what is left are one changed line.
@@ -227,10 +207,11 @@ export function diffLines(before: string, after: string): DiffLine[] {
   return result;
 }
 
-/** Nur die tatsächlich geänderten Zeilen (Spec 0019, Abschnitt 4: "kurz" —
- * unveränderte Zeilen werden weggelassen, nicht der gesamte bestehende Text
- * erneut gezeigt; eine verschobene Zeile bleibt, sie hat sich geändert). `null`/leeres `before` (neue Notiz, keine Zielauflösung)
- * liefert den gesamten neuen Text als "added". */
+/** Only the lines that actually changed (Spec 0019, Abschnitt 4: "kurz" —
+ * unchanged lines are left out instead of showing the whole existing text
+ * again; a moved line stays, it changed its place). A removed and an added
+ * line that are similar come as one `changed` entry. `null`/empty `before`
+ * (new note, no target resolved) gives the whole new text as "added". */
 export function shortNoteDiff(before: string | null, after: string): DiffLine[] {
   return diffLines(before ?? "", after).filter((line) => line.type !== "unchanged" || line.moved === true);
 }

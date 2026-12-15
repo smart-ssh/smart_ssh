@@ -95,11 +95,26 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
     const rows = container.querySelectorAll("div.flex");
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain("1→4");
-    expect(screen.getByText("verschoben")).toHaveAttribute(
-      "title",
-      "Von Zeile 1 nach Zeile 4 verschoben",
+    expect(screen.getByTitle("Von Zeile 1 nach Zeile 4 verschoben")).toHaveTextContent(
+      "verschoben 1→4",
     );
     expect(rows[0].querySelector(".sr-only")?.textContent).toContain("Von Zeile 1 nach Zeile 4");
+  });
+
+  it("shows a change in invisible characters as a visible escape", () => {
+    const { container } = renderPreview("host: a\nport: 80", "host: a\r\nport: 80\u200b");
+
+    const text = container.textContent ?? "";
+    expect(text).toContain("‹CR›");
+    expect(text).toContain("‹U+200B›");
+    expect(container.querySelector("ins")?.textContent).not.toBe("");
+  });
+
+  it("marks added parts by an underline, not only by colour", () => {
+    const { container } = renderPreview("host: a\nport: 80", "host: a\nport: 8080");
+
+    expect(container.querySelector("ins")?.className).toContain("underline");
+    expect(container.querySelector("ins")?.className).not.toContain("no-underline");
   });
 
   it("wraps long lines instead of scrolling horizontally", () => {

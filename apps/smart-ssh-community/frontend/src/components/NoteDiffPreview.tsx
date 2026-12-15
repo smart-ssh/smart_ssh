@@ -1,5 +1,6 @@
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Icon } from "./ui";
+import { Badge, Icon } from "./ui";
 import { formatBytes } from "../lib/format";
 import { type DiffLine, isDiffTooLargeToCompute, shortNoteDiff } from "../lib/textDiff";
 
@@ -21,6 +22,12 @@ export function NoteDiffPreview({
 }) {
   const { t } = useTranslation();
   const before = previousContent ?? "";
+  const tooLarge = isDiffTooLargeToCompute(before, newContent);
+  // Computed once per content: the pairing is the costly part of a render.
+  const lines = useMemo(
+    () => (tooLarge ? [] : shortNoteDiff(previousContent, newContent)),
+    [tooLarge, previousContent, newContent],
+  );
 
   // Spec 0046, Fund 3: über dem Cap keinen O(n·m)-Zeilen-Diff berechnen
   // (Confirm-Dialog-Renderer-Einfrierer bei großen Dateien, s.
@@ -28,7 +35,7 @@ export function NoteDiffPreview({
   // Diff, analog zum Binärdatei-Fall (`BinaryFileChangeHint`). Der
   // Schreibvorgang selbst ist davon unberührt, nur diese Vorschau ist
   // gekürzt.
-  if (isDiffTooLargeToCompute(before, newContent)) {
+  if (tooLarge) {
     const byteLength = (s: string) => new TextEncoder().encode(s).length;
     return (
       <p className="border border-border bg-surface-sunken px-2 py-1.5 text-xs text-fg-subtle">
@@ -40,8 +47,6 @@ export function NoteDiffPreview({
       </p>
     );
   }
-
-  const lines = shortNoteDiff(previousContent, newContent);
 
   if (lines.length === 0) {
     return <p className="text-xs text-fg-subtle">{t("confirmDialog.noContentChange")}</p>;
@@ -65,10 +70,29 @@ const ROW_COLOR = {
 
 const MARKER = { added: "+ ", removed: "− ", changed: "~ ", unchanged: "↕ " } as const;
 
+/** Characters that render as nothing (or change the reading order): control
+ * characters except tab, and format characters (zero-width, bidi, BOM). */
+const INVISIBLE_RE = /[\p{Cc}\p{Cf}]/gu;
+
+/** Shows invisible characters of a changed text as a visible escape, so a
+ * change in them is never an empty highlight (`\r` → `‹CR›`, `U+200B` →
+ * `‹U+200B›`). A tab and a line break stay as they are. */
+function showInvisible(text: string): string {
+  return text.replace(INVISIBLE_RE, (ch) => {
+    if (ch === "\t") return ch;
+    if (ch === "\r") return "‹CR›";
+    return `‹U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}›`;
+  });
+}
+
+/** Keeps the reading direction of one piece from leaking into its neighbours. */
+const ISOLATE = "[unicode-bidi:isolate]";
+
 /** One entry of the diff. The kind is readable without colour: a marker
- * character, `<ins>`/`<del>` for the changed parts and a hidden label for
- * screen readers; moved lines also carry a visible "moved" badge. All text is
- * rendered as React text nodes. */
+ * character, `<ins>`/`<del>` for the changed parts (underlined / struck
+ * through) and a hidden label for screen readers; moved lines also carry a
+ * visible "moved" badge with both line numbers. All text is rendered as React
+ * text nodes. */
 function DiffRow({ line }: { line: DiffLine }) {
   const { t } = useTranslation();
   const moved = line.moved === true;
@@ -80,9 +104,7 @@ function DiffRow({ line }: { line: DiffLine }) {
   });
   return (
     <div className={`flex ${ROW_COLOR[line.type]}`}>
-      <span className="mr-2 w-12 shrink-0 select-none text-right opacity-50">
-        {moved ? `${line.oldLineNumber}→${line.lineNumber}` : line.lineNumber}
-      </span>
+      <span className="mr-2 w-12 shrink-0 select-none text-right opacity-50">{line.lineNumber}</span>
       <span aria-hidden="true" className="select-none opacity-70">
         {MARKER[line.type]}
       </span>
@@ -91,30 +113,34 @@ function DiffRow({ line }: { line: DiffLine }) {
         {line.type === "changed" && line.segments ? (
           line.segments.map((seg, k) =>
             seg.kind === "same" ? (
-              <span key={k}>{seg.text}</span>
+              <span key={k} className={ISOLATE}>
+                {seg.text}
+              </span>
             ) : seg.kind === "removed" ? (
               <del
                 key={k}
-                className="bg-danger-subtle text-danger-fg line-through decoration-danger-strong/60"
+                className={`${ISOLATE} bg-danger-subtle text-danger-fg line-through decoration-danger-strong/60`}
               >
-                {seg.text}
+                {showInvisible(seg.text)}
               </del>
             ) : (
-              <ins key={k} className="bg-success-subtle text-success-fg no-underline">
-                {seg.text}
+              <ins
+                key={k}
+                className={`${ISOLATE} bg-success-subtle text-success-fg underline decoration-success-strong/60`}
+              >
+                {showInvisible(seg.text)}
               </ins>
             ),
           )
         ) : (
-          line.text || " "
+          <span className={ISOLATE}>{showInvisible(line.text) || " "}</span>
         )}
       </span>
       {moved && (
-        <span
-          title={movedLabel}
-          className="ml-2 shrink-0 select-none border border-border px-1 text-fg-subtle"
-        >
-          {t("noteDiff.moved")}
+        <span title={movedLabel} className="ml-2 shrink-0 select-none">
+          <Badge>
+            {t("noteDiff.moved")} {line.oldLineNumber}→{line.lineNumber}
+          </Badge>
         </span>
       )}
     </div>

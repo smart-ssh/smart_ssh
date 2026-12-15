@@ -104,7 +104,11 @@ bleibt bestätigungspflichtig.
 - Die Vorschau verbirgt keine Änderung: Auch ein Unterschied nur im Leerraum
   (am Anfang, am Ende oder innen) ist sichtbar, und jede entfernte,
   hinzugefügte oder verschobene Zeile erscheint genau einmal. Im Zweifel
-  zeigt sie getrennte Zeilen.
+  zeigt sie getrennte Zeilen. Ob zwei Zeilen ähnlich sind, entscheidet der
+  Vergleich nach Wörtern; ganz verschiedene Zeilen (etwa zwei Schlüssel)
+  werden so nie zu einer Zeile gemischt. Unsichtbare Zeichen in geänderten
+  Teilen (Zeilenende CR, Nullbreiten- und Richtungszeichen) erscheinen als
+  sichtbare Schreibweise, z. B. `‹U+200B›`.
 - Die Art der Änderung ist ohne Farbe erkennbar (Zeichen vor der Zeile,
   durchgestrichen bzw. unterlegt, sichtbare Marke „verschoben") und für
   Screenreader benannt (hinzugefügte, entfernte, geänderte, verschobene

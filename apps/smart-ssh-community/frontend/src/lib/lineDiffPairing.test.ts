@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   diffInline,
   PAIRING_MAX_CANDIDATES,
+  REFINE_MAX_CHAR_PRODUCT,
   pairSimilarLines,
   tokenize,
   type DiffSegment,
@@ -79,8 +80,8 @@ describe("diffLines pairing", () => {
   });
 
   it("pairs several changed lines of one block each with their own old version", () => {
-    const before = "name: alpha\nport: 80\nuser: root";
-    const after = "name: alpha2\nport: 8080\nuser: roots";
+    const before = "server: alpha\nport: 80\nuser: root";
+    const after = "server: alpha2\nport: 8080\nuser: roots";
     const lines = diffLines(before, after);
     expect(lines.map((l) => l.type)).toEqual(["changed", "changed", "changed"]);
     expect(lines.map((l) => l.oldText)).toEqual(before.split("\n"));
@@ -182,5 +183,35 @@ describe("pairing bound", () => {
   it("pairSimilarLines returns nothing above the candidate bound", () => {
     const items = Array.from({ length: 600 }, () => ({ text: "a b", block: 1 }));
     expect(pairSimilarLines(items, items)).toEqual([]);
+  });
+});
+
+describe("pairing bounds and similarity on the word level (review of #2122)", () => {
+  it("keeps two different key-like lines separate instead of interleaving them", () => {
+    const a = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+    const b = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPqzXk7RwTnV3bYh0LcEu9Fd2sQa4JmGoK8iNtB6yHrW";
+    const lines = diffLines(a, b);
+    expect(lines.map((l) => l.type)).toEqual(["removed", "added"]);
+  });
+
+  it("pairs nothing quickly for many checksum-style lines (one budget for all in-line work)", () => {
+    const hex = (n: number) =>
+      Array.from({ length: 64 }, (_, k) => ((n * 31 + k * 7) % 16).toString(16)).join("");
+    const before = Array.from({ length: 200 }, (_, n) => `sha256 ${hex(n)}  file${n}`).join("\n");
+    const after = Array.from({ length: 200 }, (_, n) => `sha256 ${hex(n + 1000)}  file${n}`).join("\n");
+    const t0 = performance.now();
+    const lines = diffLines(before, after);
+    expect(performance.now() - t0).toBeLessThan(1500);
+    expect(lines.length).toBeGreaterThanOrEqual(200);
+  });
+
+  it("stops refining to characters once the refinement budget is used up", () => {
+    const word = "a".repeat(200);
+    const other = "b".repeat(200);
+    const n = Math.floor(REFINE_MAX_CHAR_PRODUCT / (200 * 200)) + 3;
+    const old = Array.from({ length: n }, () => `${word}`).join(" x ");
+    const neu = Array.from({ length: n }, () => `${other}`).join(" x ");
+    const segs = diffInline(old, neu);
+    expect(segs.map((s) => s.text).join("")).toContain(word);
   });
 });
