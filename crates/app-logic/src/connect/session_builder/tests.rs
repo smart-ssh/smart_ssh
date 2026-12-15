@@ -1243,8 +1243,11 @@ async fn test_hanging_checks_of_one_connect_share_one_deadline() {
     );
 }
 
-/// Answers every request like a working server, except the command-shell
-/// check, which never returns.
+/// Answers every request like a working server, except that the exec probes
+/// (`uname`, `id`) answer only after 9 s each and the command-shell check
+/// answers (POSIX) only after an hour. The slow probes use up most of the
+/// connect's shared deadline, so a command-shell check that started its own
+/// 10 s limit would end past 25 s.
 struct ShellProbeHangs(
     CapabilityTransport,
     Arc<std::sync::Mutex<Vec<(tokio::time::Instant, tokio::time::Instant)>>>,
@@ -1257,7 +1260,9 @@ impl SshTransport for ShellProbeHangs {
             start: tokio::time::Instant::now(),
             spans: self.1.clone(),
         };
-        if command == ssh_manager_core::ssh::SHELL_PROBE {
+        if command != ssh_manager_core::ssh::SHELL_PROBE {
+            tokio::time::sleep(std::time::Duration::from_secs(9)).await;
+        } else {
             // Not `pending()`: a long sleep lets the paused clock run out
             // the hang, so a missing bound fails the assertion below
             // instead of hanging the test.
@@ -1312,13 +1317,15 @@ async fn test_hanging_command_shell_check_ends_within_the_deadline() {
     let first_start = spans.iter().map(|(start, _)| *start).min().unwrap();
     let last_end = spans.iter().map(|(_, end)| *end).max().unwrap();
     assert!(
-        last_end - first_start < std::time::Duration::from_secs(25),
+        last_end - first_start < std::time::Duration::from_secs(26),
         "checks took {:?}",
         last_end - first_start
     );
+    // The slow probes and the bounded shell check used up the whole budget,
+    // so the file channel is not tried.
     assert_eq!(
         built.session.capabilities(),
-        caps(ShellCapability::Unknown, true, true, false)
+        caps(ShellCapability::Unknown, true, false, false)
     );
     assert!(!built.session.safety.posix_shell.load(Ordering::SeqCst));
 }

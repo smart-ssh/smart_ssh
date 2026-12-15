@@ -181,7 +181,7 @@ mod tests {
     }
 
     /// Without time left the command shell counts as not detected and no
-    /// request is sent, even to a server that would answer POSIX.
+    /// request is sent (the test transport never answers).
     #[tokio::test(start_paused = true)]
     async fn test_used_up_deadline_skips_the_command_shell_check() {
         let deadline = CheckDeadline::start();
