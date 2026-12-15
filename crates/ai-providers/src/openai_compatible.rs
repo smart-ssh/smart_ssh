@@ -192,7 +192,7 @@ fn chat_content(parts: Vec<crate::content::ContentPart>) -> Value {
     Value::Array(blocks)
 }
 
-fn openai_tool_definition(action: &ActionSchema) -> Value {
+pub(crate) fn openai_tool_definition(action: &ActionSchema) -> Value {
     json!({
         "type": "function",
         "function": {

@@ -453,6 +453,16 @@ mod tests {
                 anthropic["input_schema"],
                 tool_parameters_json_schema(&schema)
             );
+            let chat = crate::openai_compatible::openai_tool_definition(&schema);
+            assert_eq!(
+                chat["function"]["parameters"],
+                tool_parameters_json_schema(&schema)
+            );
+            let responses = crate::openai_responses::responses_tool_definition(&schema);
+            assert_eq!(
+                responses["parameters"],
+                tool_parameters_json_schema(&schema)
+            );
         }
     }
 
@@ -537,6 +547,57 @@ mod tests {
             assert_eq!(
                 proposed("read_remote_file", json!({ key: "/p" })),
                 AiAction::ReadRemoteFile { path: "/p".into() },
+                "{key}"
+            );
+        }
+        for key in ["title", "name", "document_title", "topic", "filename"] {
+            assert_eq!(
+                proposed(
+                    "generate_document",
+                    json!({ key: "T", "content_markdown": "c" })
+                ),
+                AiAction::GenerateDocument {
+                    title: "T".into(),
+                    content_markdown: "c".into()
+                },
+                "{key}"
+            );
+        }
+        for key in [
+            "content_markdown",
+            "content",
+            "markdown",
+            "text",
+            "body",
+            "document",
+            "markdown_content",
+        ] {
+            assert_eq!(
+                proposed("generate_document", json!({ "title": "T", key: "c" })),
+                AiAction::GenerateDocument {
+                    title: "T".into(),
+                    content_markdown: "c".into()
+                },
+                "{key}"
+            );
+        }
+        for key in ["path", "file", "filename", "remote_path"] {
+            assert_eq!(
+                proposed("write_remote_file", json!({ key: "/p", "content": "c" })),
+                AiAction::WriteRemoteFile {
+                    path: "/p".into(),
+                    content: "c".into()
+                },
+                "{key}"
+            );
+        }
+        for key in ["content", "new_content", "text", "body"] {
+            assert_eq!(
+                proposed("write_remote_file", json!({ "path": "/p", key: "c" })),
+                AiAction::WriteRemoteFile {
+                    path: "/p".into(),
+                    content: "c".into()
+                },
                 "{key}"
             );
         }
