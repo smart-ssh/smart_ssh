@@ -157,8 +157,9 @@ impl Lexer<'_> {
         if continued && !delimiter.is_empty() && line.contains(delimiter) {
             return Err(LexError::AmbiguousConstruct);
         }
-        // Any closer of an enclosing list ends it for some shell, whichever
-        // list is the innermost one.
+        // Inside a nested list any closer ends it for some shell, whichever
+        // list is the innermost one; at the top level only a `)` counts, and
+        // only once a `(` was read.
         let closers: &[char] = match self.closer {
             None if self.paren_seen => &[')'],
             None => return Ok(()),

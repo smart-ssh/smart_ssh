@@ -286,9 +286,6 @@ pub enum LexError {
     /// offsets than the input; until the parser decodes it (#1987) the
     /// tokenizer refuses it instead of returning a part without tokens.
     EscapedBackticks,
-    /// Reading `$((` as arithmetic failed so often that trying the other
-    /// reading again would exceed the work budget.
-    WorkBudget,
 }
 
 impl LexError {
@@ -302,7 +299,6 @@ impl LexError {
                 | LexError::AmbiguousConstruct
                 | LexError::AmbiguousHereDocDelimiter
                 | LexError::EscapedBackticks
-                | LexError::WorkBudget
         )
     }
 }

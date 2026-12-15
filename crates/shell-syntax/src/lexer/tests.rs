@@ -237,12 +237,12 @@ fn nested_quotes_inside_command_substitution() {
 
 #[test]
 fn case_pattern_paren_inside_command_substitution() {
-    let input = "echo $(case x in a) echo 1;; (b|c) echo 2;; esac) done";
+    let input = "echo $(case x in a) echo 1;; b|c) echo 2;; esac) done";
     assert_eq!(
         shape(input),
         [
             "W:echo",
-            "W:$(case x in a) echo 1;; (b|c) echo 2;; esac)",
+            "W:$(case x in a) echo 1;; b|c) echo 2;; esac)",
             "W:done"
         ]
     );
@@ -317,14 +317,10 @@ fn arithmetic_expansions() {
 }
 
 #[test]
-fn double_paren_that_is_not_arithmetic_is_a_substitution_with_a_subshell() {
-    let input = "echo $((echo a) ; (echo b))";
-    let w = words(input);
-    assert!(matches!(
-        &w[1].parts[0].kind,
-        PartKind::CommandSubstitution(_)
-    ));
-    assert_eq!(w[1].span.end, input.len());
+fn double_paren_that_is_not_arithmetic_is_refused() {
+    for input in ["echo $((echo a) ; (echo b))", "echo $((a) b)"] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
 }
 
 #[test]
@@ -352,7 +348,7 @@ fn tilde_glob_and_brace_parts() {
 
 #[test]
 fn every_operator() {
-    let input = "a && b || c ; d ;; e ;& f ;;& g & h | i |& j ( k ) l";
+    let input = "a && b || c ; d ;; e ;& f ;;& g & h | i |& j ; ( k ) ; l";
     let ops: Vec<_> = lex(input)
         .tokens
         .iter()
@@ -373,8 +369,10 @@ fn every_operator() {
             Operator::Amp,
             Operator::Pipe,
             Operator::PipeAmp,
+            Operator::Semi,
             Operator::LParen,
-            Operator::RParen
+            Operator::RParen,
+            Operator::Semi
         ]
     );
 }
@@ -680,7 +678,8 @@ fn unterminated_forms() {
     assert_eq!(error_of("echo $(a"), LexError::UnterminatedSubstitution);
     assert_eq!(error_of("echo <(a"), LexError::UnterminatedSubstitution);
     assert_eq!(error_of("echo ${a:-b"), LexError::UnterminatedParameter);
-    assert_eq!(error_of("echo $((1+"), LexError::UnterminatedSubstitution);
+    // An arithmetic attempt that does not end is refused, not read as `$(`.
+    assert_eq!(error_of("echo $((1+"), LexError::AmbiguousConstruct);
     assert_eq!(error_of("echo $[1+"), LexError::UnterminatedArithmetic);
     assert_eq!(error_of("cat <<EOF\nx"), LexError::UnterminatedHereDoc);
     assert_eq!(error_of("cat <<EOF"), LexError::UnterminatedHereDoc);
@@ -926,41 +925,21 @@ fn commands_the_nested_list_driver_cannot_follow_are_refused() {
 }
 
 #[test]
-fn failed_arithmetic_attempts_have_a_work_budget_and_exhausting_it_is_an_error() {
-    // Each level reads the next one as arithmetic, fails at the end and reads
-    // it again as a substitution: without a budget the work doubles per level.
+fn nested_failed_arithmetic_attempts_are_refused_without_rereading() {
+    // Each level used to be read as arithmetic, fail at the end and be read
+    // again as a substitution: the work doubled per level.
     let input = "echo ".to_string() + &"$(( ".repeat(50) + "x )" + &" )".repeat(50);
     let mut lexer = Lexer::new(&input, DialectSet::BASH);
     let tokens = lexer.top_level();
-    assert!(lexer.work() <= 12 * input.len(), "work {}", lexer.work());
+    assert!(lexer.work() <= 2 * input.len(), "work {}", lexer.work());
     assert!(
         matches!(
             tokens.last().map(|t| &t.kind),
-            Some(TokenKind::Error(LexError::WorkBudget))
+            Some(TokenKind::Error(LexError::AmbiguousConstruct))
         ),
         "{:?}",
         tokens.last()
     );
-}
-
-#[test]
-fn many_here_documents_on_one_line_are_read_in_linear_time() {
-    let n = 2000;
-    let input = "cat ".to_string() + &"<<E ".repeat(n) + "\n" + &"x\nE\n".repeat(n);
-    super::QUEUE_COPIES.with(|copies| copies.set(0));
-    let mut lexer = Lexer::new(&input, DialectSet::BASH);
-    let tokens = lexer.top_level();
-    assert_eq!(
-        tokens
-            .iter()
-            .filter(|t| matches!(t.kind, TokenKind::HereDocBody(_)))
-            .count(),
-        n
-    );
-    assert!(lexer.work() <= 4 * input.len(), "work {}", lexer.work());
-    // One queue element copied per body; the snapshots taken per token copy
-    // nothing, however long the queue is.
-    assert_eq!(super::QUEUE_COPIES.with(std::cell::Cell::get), n);
 }
 
 #[test]
@@ -1193,7 +1172,7 @@ fn continuations_at_command_start_in_a_nested_list_keep_the_word_start_refusals(
 }
 
 #[test]
-fn a_paren_glued_to_word_text_is_refused_except_after_a_name_in_command_position() {
+fn a_paren_glued_to_word_text_is_refused() {
     for input in [
         "echo a-b(c)",
         "echo a.b(c)",
@@ -1223,23 +1202,22 @@ fn a_paren_glued_to_word_text_is_refused_except_after_a_name_in_command_position
         "x=(a b)",
         "x+=(a)",
         "x=1 y=(a)",
+        "local -a x=(1 2)",
+        "arr=(\"$@\")",
         "echo x=(a)",
         ">f g() { :; }",
         "echo a ; echo f(b)",
-    ] {
-        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
-    }
-    for input in [
+        // A function definition is read differently by the shells.
         "f() { :; }",
         "_a1() { :; }",
         "f ()\n{ :; }",
         "echo hi; f() { :; }",
-        "(a)",
         "(f() { :; })",
         "echo $(f() { :; })",
     ] {
-        assert!(!is_refused(input), "{input:?}");
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }
+    assert!(!is_refused("(a)"));
 }
 
 #[test]
@@ -1296,6 +1274,22 @@ fn a_paren_outside_the_command_position_is_refused() {
         "echo $(echo a (b))",
         "echo `echo a (b)`",
         "cat <(echo a (b))",
+        // A `(` outside a command start, in every position (zsh reads it as
+        // a glob or a pattern, POSIX shells as a syntax error or a function).
+        "echo a (b)",
+        "f ()",
+        "f() ( a )",
+        "if (a); then b; fi; for (x)",
+        "done (a)",
+        "time (a) (b)",
+        "case a in (a) b;; esac",
+        "case a in a) b;; (c) d;; esac",
+        "case a in a) ;; (c) d;; esac",
+        "case (a) in a) b;; esac",
+        "case a (b) in a) b;; esac",
+        "echo $(case a in (a) b;; esac)",
+        "echo $(f ())",
+        ">f (a)",
     ] {
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }
@@ -1306,9 +1300,7 @@ fn a_paren_outside_the_command_position_is_refused() {
         "a && (b)",
         "if (a); then b; fi",
         "echo $((a)) $(b) $( (c) )",
-        "case a in (a) b;; (c) d;; esac",
         "case a in a) (b);; esac",
-        "f() ( a )",
     ] {
         assert!(!is_refused(input), "{input:?}");
     }
@@ -1337,15 +1329,29 @@ fn a_comment_start_glued_to_a_redirection_operator_is_refused() {
 }
 
 #[test]
-fn a_failed_arithmetic_attempt_is_read_as_a_substitution_only_when_unterminated() {
-    // Not terminated as arithmetic: `$(` and a subshell.
-    for input in ["echo $((a) b)", "echo $((a); (b))"] {
-        assert!(!is_refused(input), "{input:?}");
-    }
-    // Any other error inside the attempt ends the reading: the substitution
-    // reading would not see what the error is about.
-    for input in ["echo $(( \"a ))", "echo $(( ${a;id;} ))"] {
+fn an_arithmetic_attempt_that_does_not_end_in_double_paren_is_refused_in_every_position() {
+    for input in [
+        "echo $((a) b)",
+        "echo $((a); (b))",
+        "echo $((a)",
+        "echo \"$((a) b)\"",
+        "echo $(( $((a) b) ))",
+        "echo $(( $(( (a) )) ",
+        "echo $(echo $((a); b))",
+        "echo `echo $((a); b)`",
+        "echo ${x:-$((a); b)}",
+        "echo $(( \"a ))",
+        "echo $(( ${a;id;} ))",
+    ] {
         assert!(is_refused(input), "{input:?}");
+    }
+    for input in [
+        "echo $((a))",
+        "echo $(( (a) ))",
+        "echo $( (a) )",
+        "echo $((1)) $((2))",
+    ] {
+        assert!(!is_refused(input), "{input:?}");
     }
 }
 

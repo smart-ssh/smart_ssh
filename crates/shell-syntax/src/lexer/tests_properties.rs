@@ -15,8 +15,7 @@ const ALPHABET: &[&str] = &[
 
 /// The work allowed per input byte. Each byte is read once; the inside of
 /// backticks and unquoted here-document bodies a second time (a body inside
-/// the expansions of a body once more), and the rewinds of `$((` that is not
-/// arithmetic add at most the input length. These stack in the worst case.
+/// the expansions of a body once more), each time they are nested. The worst case stacks these.
 const C: usize = 12;
 
 fn check(input: &str) {

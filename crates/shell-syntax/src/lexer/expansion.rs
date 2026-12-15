@@ -41,7 +41,7 @@ impl Lexer<'_> {
             return Err(LexError::LineContinuation);
         }
         let read = match next {
-            Some(b'(') if self.peek_at(2) == Some(b'(') => self.arithmetic_or_substitution()?,
+            Some(b'(') if self.peek_at(2) == Some(b'(') => self.arithmetic()?,
             Some(b'(') => self.command_substitution()?,
             Some(b'{') => self.nested(|lexer| lexer.braced_expansion(ctx))?,
             Some(b'[') => self.arithmetic_bracket()?,
@@ -161,36 +161,23 @@ impl Lexer<'_> {
 
     // ---- arithmetic -------------------------------------------------------------
 
-    /// `$((`: arithmetic if the matching `))` follows, otherwise `$(` and a
-    /// subshell. The attempt is read again as a command substitution when it
-    /// fails. The work of failed attempts is charged to a budget of the input
-    /// length; when it is used up the input is refused, never read the other
-    /// way, so the reading of one `$((` does not depend on what came before it.
-    fn arithmetic_or_substitution(&mut self) -> Res<WordPart> {
+    /// `$((`: arithmetic. Some shells read `$((` without a matching `))` as
+    /// `$(` and a subshell, others refuse it, so an attempt that does not end
+    /// in `))` is refused as a whole class and never read the other way
+    /// (ADR 0178); the reading of one `$((` cannot depend on what came before.
+    fn arithmetic(&mut self) -> Res<WordPart> {
         let start = self.pos;
-        let work_before = self.work;
-        let attempt = self.nested(|lexer| {
+        let parts = self.nested(|lexer| {
             lexer.bump_n(3);
             let parts = lexer.arithmetic_body(false)?;
             lexer.bump_n(2);
             Ok(parts)
         });
-        match attempt {
-            Ok(parts) => return Ok(part(PartKind::Arithmetic(parts), start, self.pos)),
-            // Only an arithmetic expression without its `))` is read the other
-            // way; any other error (a refusal, an unterminated quote or
-            // expansion inside it) ends the reading, because the other reading
-            // would not see what the error is about.
-            Err(LexError::UnterminatedArithmetic) => {
-                self.wasted += self.work - work_before;
-                if self.wasted > self.input.len() {
-                    return Err(LexError::WorkBudget);
-                }
-                self.rewind(start);
-            }
-            Err(other) => return Err(other),
+        match parts {
+            Ok(parts) => Ok(part(PartKind::Arithmetic(parts), start, self.pos)),
+            Err(LexError::UnterminatedArithmetic) => Err(LexError::AmbiguousConstruct),
+            Err(other) => Err(other),
         }
-        self.command_substitution()
     }
 
     /// `$[…]`.

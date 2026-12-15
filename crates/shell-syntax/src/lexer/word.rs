@@ -42,13 +42,6 @@ pub(super) fn push_literal(parts: &mut Vec<WordPart>, start: usize, end: usize) 
     parts.push(part(PartKind::Literal, start, end));
 }
 
-/// A portable identifier (`NAME`).
-pub(super) fn is_name(text: &[u8]) -> bool {
-    text.first()
-        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
-        && text.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
-}
-
 impl Lexer<'_> {
     /// Reads a word at the cursor. The grammar position does not change how a
     /// word is read; the caller decides what `{` and `}` alone mean.
@@ -62,10 +55,9 @@ impl Lexer<'_> {
                 b'<' | b'>' if self.peek_at(1) == Some(b'(') => {
                     parts.push(self.process_substitution()?);
                 }
-                b'(' => {
-                    self.refuse_glued_paren(&parts)?;
-                    break;
-                }
+                b'(' if parts.is_empty() => break,
+                // Glued to word text: see the refusal list in ADR 0178.
+                b'(' => return Err(LexError::AmbiguousConstruct),
                 _ if ends_word(byte) => break,
                 b'\\' => parts.push(self.escape()?),
                 b'\'' => parts.push(self.single_quoted()?),
@@ -106,35 +98,6 @@ impl Lexer<'_> {
             span: Span::new(start, self.pos),
             parts,
         })
-    }
-
-    /// A `(` that ends the word's parts so far. Glued to word text it is
-    /// read differently by the shells: an extended glob group (`?(`, `+(`, …
-    /// when `extglob` is set, bash and ksh), part of the word (ksh93, zsh), a
-    /// glob word (anywhere but at the command position), a compound
-    /// assignment (`x=(a)`, bash and ksh) or a subshell. Whether `extglob` is
-    /// set is not in the text. An allow-list decides: at the start of a word
-    /// the `(` opens a subshell or a pattern, and after a plain name that
-    /// starts a command (`f(`, the function definition) it is read by the
-    /// parser; any other word text before it (a glob character, an
-    /// expansion, a quote, a continuation, an operator character, an
-    /// assignment, a name outside the command position) is refused.
-    fn refuse_glued_paren(&self, parts: &[WordPart]) -> Res<()> {
-        let [only] = parts else {
-            return if parts.is_empty() {
-                Ok(())
-            } else {
-                Err(LexError::AmbiguousConstruct)
-            };
-        };
-        if self.position.command_start
-            && only.kind == PartKind::Literal
-            && only.span.end == self.pos
-            && is_name(&self.bytes[only.span.start..only.span.end])
-        {
-            return Ok(());
-        }
-        Err(LexError::AmbiguousConstruct)
     }
 
     /// `\x` or a line continuation, outside quotes.

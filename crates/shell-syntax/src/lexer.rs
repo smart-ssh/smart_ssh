@@ -9,10 +9,9 @@
 //! - for [`Lexer::unread`] (re-read the last token under another mode),
 //! - to read the inside of `` `…` `` and of an unquoted here-document body a
 //!   second time after their end was found (the shell delimits them first),
-//! - to give up `$((` as arithmetic and read it as `$(` + `(`; the work of
-//!   failed attempts is charged to a budget of the input length, and using it
-//!   up is an error (`LexError::WorkBudget`), so the total work stays below a
-//!   small multiple of the input length,
+//!
+//! so the total work stays below a small multiple of the input length. A `$((`
+//! that does not end in `))` is refused, never read as `$(` + subshell.
 //!
 //! A here-document body that cannot be delimited without knowing the shell
 //! (a line that starts with the delimiter but is not exactly it, or that holds
@@ -162,16 +161,14 @@ impl Pending {
 }
 
 /// What the cursor must know about the grammar position of the next token to
-/// refuse a `(` or a `#` the shells read in more than one way. The driver of
-/// the list (or the parser) sets it before every token; the default refuses
-/// both everywhere it is not certain.
+/// refuse a `(` the shells read in more than one way. The driver of the list
+/// (or the parser) sets it before every token; the default refuses it
+/// everywhere it is not certain.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Position {
-    /// A command starts here (no leading redirection, no word before it).
+    /// A command starts here (no leading redirection, no word before it, not
+    /// in a `case` head or pattern list): the only place a `(` is read.
     pub(super) command_start: bool,
-    /// The previous token was a plain name at the start of a command: a `(`
-    /// now can be the `()` of a function definition.
-    pub(super) after_command_name: bool,
 }
 
 /// What [`Lexer::unread`] restores.
@@ -204,11 +201,9 @@ pub struct Lexer<'a> {
     /// the delimiter.
     expect_delimiter: Option<bool>,
     before_last: Option<Snapshot>,
-    /// Bytes consumed, re-reads counted again. Budgets the re-reads of failed
-    /// `$((` attempts; the tests read it through [`Lexer::work`].
+    /// Bytes consumed, re-reads counted again; the tests read it through
+    /// [`Lexer::work`] to check the linear bound.
     work: usize,
-    /// Work spent in failed `$((` attempts so far.
-    wasted: usize,
     /// What ends the nested list being read, if any.
     closer: Option<list::Closer>,
     /// A `(` operator has been read: a subshell (or a `case` pattern list or
@@ -217,7 +212,8 @@ pub struct Lexer<'a> {
     /// The grammar position of the next token, see [`Position`].
     position: Position,
     /// Where the last redirection operator ended: a `#` right there is a word
-    /// character for the shells (`>#x` writes a file), not a comment.
+    /// character for the shells (`>#x` names a file) and a comment start for
+    /// the tokenizer, so it is refused.
     redirect_end: Option<usize>,
 }
 
@@ -237,7 +233,6 @@ impl<'a> Lexer<'a> {
             expect_delimiter: None,
             before_last: None,
             work: 0,
-            wasted: 0,
             closer: None,
             paren_seen: false,
             position: Position::default(),
@@ -464,8 +459,8 @@ impl<'a> Lexer<'a> {
                 }
                 b'#' if self.redirect_end == Some(self.pos) => {
                     // `>#x`, `<#x`, `2>&#x`: the shells read a word that
-                    // starts with `#` after a redirection operator, but a
-                    // `#` at the start of a token starts a comment.
+                    // starts with `#` after a redirection operator; read as
+                    // a comment it would hide the rest of the line.
                     return Err(LexError::AmbiguousConstruct);
                 }
                 b'#' => {
@@ -475,9 +470,10 @@ impl<'a> Lexer<'a> {
                     TokenKind::Comment
                 }
                 b'&' if self.peek_at(1) == Some(b'>') => TokenKind::Redirect(self.redirect(None)?),
-                b'(' if mode == Mode::Normal && !self.paren_may_start_here() => {
-                    // A `(` where no command starts and no function name
-                    // precedes it: a glob word or a syntax error, depending on
+                b'(' if !self.position.command_start => {
+                    // A `(` where no command starts (an argument, after a
+                    // name, in a `case` head or pattern): a glob word, a
+                    // function definition or a syntax error, depending on
                     // the shell.
                     return Err(LexError::AmbiguousConstruct);
                 }
@@ -528,12 +524,6 @@ impl<'a> Lexer<'a> {
             }
             return Ok(self.make(kind, start));
         }
-    }
-
-    /// Whether a `(` operator is read at a position where it opens a subshell
-    /// or follows a function name.
-    fn paren_may_start_here(&self) -> bool {
-        self.position.command_start || self.position.after_command_name
     }
 
     fn make(&self, kind: TokenKind, start: usize) -> Token {

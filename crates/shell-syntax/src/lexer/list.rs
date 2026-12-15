@@ -59,8 +59,6 @@ struct State {
     /// `time` was read in command position: `-p` and `--` keep the command
     /// position.
     after_time: bool,
-    /// The last token was a plain name in command position (`f` of `f()`).
-    after_command_name: bool,
     parens: usize,
     braces: usize,
     cases: Vec<Case>,
@@ -73,7 +71,6 @@ impl State {
             leading_redirect: false,
             redirect_target: false,
             after_time: false,
-            after_command_name: false,
             parens: 0,
             braces: 0,
             cases: Vec::new(),
@@ -81,12 +78,14 @@ impl State {
     }
 
     /// What the cursor needs to know about the next token's position. A
-    /// redirection before the command word is no command position for a `(`:
-    /// `>f (a)` is no subshell.
+    /// redirection before the command word, a `case` head and a `case` pattern
+    /// list are no command position for a `(`: `>f (a)` is no subshell, and
+    /// `case x in (a)` reads differently in zsh.
     fn position(&self) -> Position {
         Position {
-            command_start: self.command_start && !self.leading_redirect,
-            after_command_name: self.after_command_name,
+            command_start: self.command_start
+                && !self.leading_redirect
+                && !matches!(self.mode(), Mode::CasePattern),
         }
     }
 
@@ -109,22 +108,6 @@ impl State {
     }
 
     fn observe(&mut self, token: &Token, input: &str) {
-        let position = self.position();
-        self.after_command_name = false;
-        self.observe_token(token, input);
-        if let TokenKind::Word(word) = &token.kind {
-            self.after_command_name = position.command_start
-                && self
-                    .cases
-                    .last()
-                    .is_none_or(|case| case.state == CaseState::Body)
-                && word
-                    .plain_text(input)
-                    .is_some_and(|text| super::word::is_name(text.as_bytes()));
-        }
-    }
-
-    fn observe_token(&mut self, token: &Token, input: &str) {
         let top = self.cases.last().map(|case| case.state);
         let in_patterns = matches!(
             top,
@@ -237,8 +220,9 @@ impl State {
                 self.command_start = true;
             }
             Operator::RParen => {
+                // After a subshell no command starts: `(a) (b)` is no list.
                 self.parens = self.parens.saturating_sub(1);
-                self.command_start = true;
+                self.command_start = false;
             }
             Operator::LBrace if self.command_start => {
                 self.braces += 1;
