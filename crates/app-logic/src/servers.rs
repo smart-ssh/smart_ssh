@@ -38,11 +38,10 @@ pub use crate::server_guards::reject_local_jump_host;
 use crate::server_paths::{checked_sftp_server_path, checked_start_directory};
 
 /// Der volle `create_server`-Ablauf (Spec 0047, Fund A2), losgelöst von
-/// `tauri::State` — analog zu [`delete_server`] unten (das schon dem
-/// Spec-0046-Muster folgt, das diese Spec explizit als Vorbild nennt).
-/// `commands::create_server` ist nur noch ein dünner Wrapper (den
-/// lokalen-Jump-Host-Ausschluss ausgenommen, der vor jedem Store-Zugriff
-/// greift und nichts in den Keychain schreibt).
+/// `tauri::State` — analog zu [`delete_server`] unten.
+/// `commands::create_server` ruft nur diese Funktion auf, nach dem
+/// lokalen-Jump-Host-Ausschluss, der vor jedem Store-Zugriff greift und
+/// nichts in den Keychain schreibt.
 ///
 /// **Rollback-Garantie**: schlägt irgendein Schritt fehl — `resolve_auth_
 /// method` selbst (kann bei `PrivateKey`/`Certificate` bereits den ersten
@@ -105,14 +104,10 @@ pub async fn create_server(
 }
 
 /// Der volle `update_server`-Ablauf (Spec 0082, A7), losgelöst von
-/// `tauri::State` — `commands::update_server` reicht nur noch durch.
-///
-/// Vor dieser Extraktion lief der gesamte Ablauf im `#[tauri::command]`-
-/// Handler und war damit in keinem Unit-Test aufrufbar: Getestet werden
-/// konnten nur seine Einzelteile (`resolve_auth_method`,
-/// `resolve_sudo_password`), nie ihr Zusammenspiel — und genau dort liegt
-/// die Zusage, um die es in Spec 0082 geht (was bleibt im Schlüsselbund
-/// stehen, wenn ein späterer Schritt scheitert).
+/// `tauri::State`, damit der Ablauf samt Zusammenspiel von
+/// `resolve_auth_method` und `resolve_sudo_password` in Unit-Tests
+/// aufrufbar ist — dort liegt die Zusage aus Spec 0082 (was bleibt im
+/// Schlüsselbund stehen, wenn ein späterer Schritt scheitert).
 ///
 /// Reihenfolge der Prüfungen (Spec 0082, A6): die Ablehnung des lokalen
 /// Pseudo-Servers und eines lokalen Jump-Hosts steht **vor** jedem Lesen
@@ -120,17 +115,15 @@ pub async fn create_server(
 /// wo beides im Tauri-Command bleibt, gehören sie hier in die Tauri-freie
 /// Fassung: Nur so lässt sich die Reihenfolge testen.
 ///
-/// **Warum der schreibende Teil in einer eigenen Funktion steckt**
-/// (spec-reviewer-Fund, Runde 1): Der Rückweg aus A3 war zuvor dreimal von
-/// Hand hingeschrieben, einmal je fehlbarem Schritt. Das hält, solange
-/// niemand etwas ergänzt — ein künftiges `?` zwischen Schlüsselbund und
-/// Datenbank (etwa eine neue Prüfung) umginge ihn lautlos, und kein Test
-/// fiele darauf. Jetzt gibt es genau **einen** Rückweg, am Ergebnis von
+/// **Warum der schreibende Teil in einer eigenen Funktion steckt:** Der
+/// Rückweg aus A3 von Hand je fehlbarem Schritt hinzuschreiben, hielte nur,
+/// solange niemand etwas ergänzt — ein künftiges `?` zwischen Schlüsselbund
+/// und Datenbank (etwa eine neue Prüfung) umginge ihn lautlos, und kein Test
+/// fiele darauf. Deshalb gibt es genau **einen** Rückweg, am Ergebnis von
 /// [`write_edited_server`]: Jeder Fehler darin, auch ein künftig
 /// hinzukommender, läuft über ihn. Das ist dieselbe Absicherung, die
-/// [`RecordingCredentialStore`] für die Schreibseite leistet — der Rückweg
-/// war die letzte Stelle des Entwurfs, die noch von Aufmerksamkeit abhing
-/// statt von der Struktur.
+/// [`RecordingCredentialStore`] für die Schreibseite leistet: Der Rückweg
+/// hängt von der Struktur ab, nicht von Aufmerksamkeit.
 pub async fn update_server(
     store: &dyn ProfileStore,
     credential_store: &(dyn CredentialStore + Send + Sync),
@@ -239,7 +232,7 @@ async fn write_edited_server(
 /// nichts (analog zu `compute_delete_group_result`).
 pub async fn compute_delete_server_result(
     store: &dyn ProfileStore,
-    // `+ Send + Sync` explizit ergänzt — s. identischer Kommentar bei
+    // `+ Send + Sync`: s. identischer Kommentar bei
     // `compute_delete_group_result`.
     credential_store: &(dyn CredentialStore + Send + Sync),
     server: &Server,
@@ -264,15 +257,14 @@ pub async fn compute_delete_server_result(
 }
 
 /// Der volle `delete_server`-Ablauf (Spec 0046, Fund 1), losgelöst von
-/// `tauri::State` — `commands::delete_server` ist nur noch ein dünner
-/// Wrapper darum (den lokalen-Pseudo-Server-Ausschluss ausgenommen, der
-/// vor jedem Store-Zugriff greift). spec-reviewer-Fund (Review dieses
-/// Schritts): ohne diese Extraktion lief die eigentliche
-/// "ohne Bestätigung wird nichts gelöscht"-Garantie nur im `#[tauri::
-/// command]`-Handler selbst, der `State<'_, AppState>` braucht und daher
-/// in keinem Unit-Test erreichbar war — getestet wurde bislang nur
-/// `compute_delete_server_result`, das per Konstruktion nie löscht. Jetzt
-/// läuft genau dieselbe Funktion in Produktion UND im Test.
+/// `tauri::State` — `commands::delete_server` ruft sie nach dem
+/// lokalen-Pseudo-Server-Ausschluss (vor jedem Store-Zugriff) auf und
+/// räumt danach nach einem bestätigten Löschen den Eintrag in den
+/// UI-Einstellungen „Hinweis ausgeblendet“ ab. Die
+/// "ohne Bestätigung wird nichts gelöscht"-Garantie liegt hier und nicht im
+/// `#[tauri::command]`-Handler, der `State<'_, AppState>` braucht und in
+/// keinem Unit-Test erreichbar wäre; genau dieselbe Funktion läuft in
+/// Produktion und im Test.
 pub async fn delete_server(
     store: &dyn ProfileStore,
     credential_store: &(dyn CredentialStore + Send + Sync),
@@ -289,8 +281,7 @@ pub async fn delete_server(
         // verschwindet, und das Ergebnis sagt ausdrücklich, was im
         // Schlüsselbund zurückblieb. Der Nutzer soll nicht auf einem
         // unlöschbaren Server sitzen bleiben, nur weil der Schlüsselbund
-        // klemmt; verschweigen darf man den Rückstand aber auch nicht
-        // (X6-Korrektur vom 2026-09-22).
+        // klemmt; verschweigen darf man den Rückstand aber auch nicht.
         let mut left_behind = delete_auth_method_secrets(credential_store, &server.auth);
         left_behind.extend(delete_sudo_password_on_server_delete(credential_store, id));
         store.delete_server(&id).await.store_err()?;

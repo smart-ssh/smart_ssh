@@ -92,7 +92,7 @@ impl Drop for ChatSessionClaim<'_> {
 
 impl SessionManager {
     /// Issue #242: Anspruch eines Resume. Mehrere gleichzeitige Resumes
-    /// derselben Sitzung bleiben möglich (wie bisher); nur ein laufendes
+    /// derselben Sitzung bleiben möglich; nur ein laufendes
     /// Löschen schließt sie aus. Vor dem Laden der Historie nehmen, bis nach
     /// `insert` der `Session` halten.
     pub fn claim_chat_session_for_resume(
@@ -145,10 +145,13 @@ impl SessionManager {
 }
 
 impl SessionManager {
+    /// An empty manager.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Registers an open session; refuses its `SessionStarted` activity event
+    /// once the exit began (issue #1545).
     pub fn insert(&self, id: SessionId, session: Arc<Session>) {
         let mut sessions = lock_tolerating_poison(&self.sessions);
         if self.exiting.load(std::sync::atomic::Ordering::SeqCst) {
@@ -163,6 +166,7 @@ impl SessionManager {
         self.count_tx.subscribe()
     }
 
+    /// The open session with this id, if any.
     pub fn get(&self, id: SessionId) -> Option<Arc<Session>> {
         lock_tolerating_poison(&self.sessions).get(&id).cloned()
     }
@@ -229,6 +233,7 @@ impl SessionManager {
         tasks.shutdown_app(budget.drain).await;
     }
 
+    /// Takes a session out of the manager and returns it.
     pub fn remove(&self, id: SessionId) -> Option<Arc<Session>> {
         let mut sessions = lock_tolerating_poison(&self.sessions);
         let removed = sessions.remove(&id);
@@ -244,8 +249,8 @@ impl SessionManager {
     /// bei jedem Schreibversuch, nur als Warnung geloggt statt sichtbar zu
     /// scheitern — s. `orchestration::push_history_scoped`). Klont nur die
     /// `Arc`-Zeiger unter der kurzen synchronen Sperre, bevor der `.await`
-    /// auf `chat_session_id` je Session erfolgt — derselbe Grund wie bei
-    /// `snapshot()` oben.
+    /// auf `chat_session_id` je Session erfolgt: die Map-Sperre ist
+    /// synchron und darf nicht über ein `.await` gehalten werden.
     pub async fn is_chat_session_active(&self, chat_session_id: uuid::Uuid) -> bool {
         let sessions: Vec<Arc<Session>> = lock_tolerating_poison(&self.sessions)
             .values()
@@ -259,10 +264,14 @@ impl SessionManager {
         false
     }
 
+    /// Lists a connection attempt waiting for the host-key decision, so
+    /// `snapshot` shows it as `AwaitingHostKey`.
     pub fn register_pending_connection(&self, id: SessionId, server_id: ServerId) {
         lock_tolerating_poison(&self.pending_connections).insert(id, server_id);
     }
 
+    /// Removes a connection attempt registered with
+    /// [`Self::register_pending_connection`].
     pub fn clear_pending_connection(&self, id: SessionId) {
         lock_tolerating_poison(&self.pending_connections).remove(&id);
     }
@@ -283,12 +292,11 @@ impl SessionManager {
 
     /// Momentaufnahme aller offenen Sessions plus aller noch auf einen
     /// Host-Key wartenden Verbindungsversuche (Spec 0017, Abschnitt 2) —
-    /// Grundlage für `list_sessions()`. Jeder Feldzugriff (`status`,
-    /// `pending_action`) sperrt nur den jeweils eigenen `Session`-internen
-    /// Mutex kurz, nie die äußere `sessions`-Map über den ganzen Aufbau
-    /// dieser Liste hinweg — bei vielen gleichzeitig offenen Sessions blockt
-    /// das keinen parallelen `insert`/`get`/`remove`-Aufruf für nennenswerte
-    /// Zeit.
+    /// Grundlage für `list_sessions()`. Synchron und ohne `.await`: unter der
+    /// kurzen Sperre der äußeren `sessions`-Map wird je Session nur der
+    /// eigene `Session`-interne Mutex (`status`, `pending_action`) kurz
+    /// gesperrt, ein paralleles `insert`/`get`/`remove` wartet also nur
+    /// kurz.
     pub fn snapshot(&self) -> Vec<SessionSnapshotEntry> {
         let mut result: Vec<SessionSnapshotEntry> = lock_tolerating_poison(&self.sessions)
             .iter()
