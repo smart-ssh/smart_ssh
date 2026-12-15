@@ -256,7 +256,10 @@ impl DecisionEnv<'_> {
         // the original's binding.
         let mut evaluated = original;
         let effective_action = match &action {
-            AiAction::SuggestCommand { .. } => match self.reevaluate_edited(edited).await {
+            AiAction::SuggestCommand { .. } => match self
+                .reevaluate_edited(edited, evaluated.confirm_asked)
+                .await
+            {
                 Some((edited_action, edited_evaluated)) => {
                     evaluated = edited_evaluated;
                     edited_action
@@ -286,7 +289,11 @@ impl DecisionEnv<'_> {
     /// dialog *is* the required confirmation. Returns the action to run with
     /// what was evaluated for it about the outgoing transform, or `None` when it was
     /// blocked (already reported).
-    async fn reevaluate_edited(&self, edited: String) -> Option<(AiAction, EvaluatedOutgoing)> {
+    async fn reevaluate_edited(
+        &self,
+        edited: String,
+        original_confirm_asked: bool,
+    ) -> Option<(AiAction, EvaluatedOutgoing)> {
         let session = self.session;
         // Spec 0057, §1.1: the edited text is a proposal of its own, written
         // by the user, hence `LedgerSource::User`.
@@ -356,14 +363,24 @@ impl DecisionEnv<'_> {
         )
         .await;
         let edited_action = AiAction::SuggestCommand { command: edited };
+        let edited_marked = [
+            Some(edited_action.clone()),
+            preview.as_ref().map(|p| p.action()),
+        ]
+        .iter()
+        .flatten()
+        .any(|a| {
+            super::risk::transform_requires_confirmation(session, transform_scope.as_ref(), a)
+        });
         Some((
             edited_action.clone(),
             EvaluatedOutgoing {
-                confirm_asked: super::risk::transform_requires_confirmation(
-                    session,
-                    transform_scope.as_ref(),
-                    &edited_action,
-                ),
+                // The edit may only keep the original's inserted-secret
+                // confirmation, never gain one: a secret saved while the card
+                // was open (whose text did not mention it) is then refused at
+                // the send instead of being covered by the edit click. Like
+                // the proposal, the mark covers the preview as well.
+                confirm_asked: original_confirm_asked && edited_marked,
                 scope: transform_scope,
                 preview: preview.map(|p| p.text),
             },

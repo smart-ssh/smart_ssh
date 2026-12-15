@@ -43,11 +43,13 @@ pub(crate) async fn outgoing_scope(
         })
 }
 
-/// Shown to the AI when the server's outgoing scope or preview changed after
-/// the decision. Does not quote either text.
+/// Shown to the AI when the preparation would insert a stored secret that the
+/// decision's confirmation did not cover. Quotes no text.
 pub(crate) const SECRET_NOT_CONFIRMED_MESSAGE: &str =
     "The text was not sent: it would insert a stored secret that the confirmation did not cover. Propose it again.";
 
+/// Shown to the AI when the server's outgoing scope or preview changed after
+/// the decision. Does not quote either text.
 pub(crate) const PREVIEW_CHANGED_MESSAGE: &str =
     "The command was not sent: the server's settings changed after it was checked, so the text to send no longer matches the checked one. Propose it again.";
 
@@ -96,9 +98,9 @@ pub(crate) struct EvaluatedOutgoing {
     /// The transform's filter preview of a command that was evaluated
     /// (`None`: no differing preview).
     pub(crate) preview: Option<String>,
-    /// Whether the transform asked for a confirmation at the decision
-    /// (`requires_confirmation`, i.e. it would insert a stored secret), so
-    /// the decision escalated for it. Checked against what the preparation
+    /// Whether the decision's escalation chain saw the transform mark the
+    /// text or its preview (`requires_confirmation`, i.e. it would insert a
+    /// stored secret); carried out of that chain, not asked again. Checked against what the preparation
     /// actually inserts, see [`prepare_for_send`].
     pub(crate) confirm_asked: bool,
 }

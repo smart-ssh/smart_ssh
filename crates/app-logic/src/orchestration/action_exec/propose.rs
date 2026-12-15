@@ -135,11 +135,7 @@ pub(crate) async fn handle_action_proposed(
     let evaluated = EvaluatedOutgoing {
         scope: escalated.transform_scope.clone(),
         preview: preview.as_ref().map(|p| p.text.clone()),
-        confirm_asked: super::risk::transform_requires_confirmation(
-            session,
-            escalated.transform_scope.as_ref(),
-            &action,
-        ),
+        confirm_asked: escalated.transform_marks_text,
     };
 
     // Spec 0088, A1.2/A1.4: registration stays BEFORE the awaits for preview
@@ -276,6 +272,9 @@ pub(super) struct Escalated {
     preview: Option<OutgoingPreview>,
     /// Issue #1855: the server scope the transform was asked under.
     transform_scope: Option<ssh_manager_core::outgoing::ServerScope>,
+    /// Issue #1855: whether the transform marked the original or its preview
+    /// (inserts a stored secret). The very value the escalation chain used.
+    transform_marks_text: bool,
 }
 
 /// Outcome of the second-opinion step (Spec 0026, 0092 A3, issue #102).
@@ -368,6 +367,7 @@ pub(super) async fn apply_escalations(
     if let Some(preview) = &preview {
         merge_preview_facts(&mut facts, session, preview, transform_scope.as_ref());
     }
+    let transform_marks_text = facts.transform_marks_text;
     facts.mcp_origin = ctx.is_mcp();
     facts.server_tags_unavailable = server_tags_unavailable;
     facts.earlier_rejection = ctx
@@ -400,6 +400,7 @@ pub(super) async fn apply_escalations(
         evaluation,
         preview,
         transform_scope,
+        transform_marks_text,
     }
 }
 

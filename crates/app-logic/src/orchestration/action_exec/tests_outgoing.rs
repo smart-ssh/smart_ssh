@@ -136,6 +136,24 @@ async fn run_approved_turn_in(
     profile_store: &InMemoryProfileStore,
     before_approval: impl Fn(),
 ) {
+    run_decided_turn_in(
+        session,
+        emitter,
+        profile_store,
+        before_approval,
+        ActionUserDecision::Approve,
+    )
+    .await;
+}
+
+/// [`run_approved_turn_in`] with another decision on the card.
+async fn run_decided_turn_in(
+    session: &Session,
+    emitter: &TestEmitter,
+    profile_store: &InMemoryProfileStore,
+    before_approval: impl Fn(),
+    decision: ActionUserDecision,
+) {
     let confirmations = ConfirmationRegistry::new();
     let turn = run_chat_turn(
         session,
@@ -160,7 +178,7 @@ async fn run_approved_turn_in(
             if let Some(id) = id {
                 let action_id: ActionId = id.parse().unwrap();
                 before_approval();
-                let _ = confirmations.resolve(&action_id, ActionUserDecision::Approve);
+                let _ = confirmations.resolve(&action_id, decision.clone());
                 return;
             }
             tokio::task::yield_now().await;
@@ -1741,6 +1759,91 @@ async fn test_secret_saved_while_the_card_is_open_is_not_sent() {
         "{shown}"
     );
     assert!(!shown.contains("hunter-late-secret"), "{shown}");
+}
+
+#[tokio::test]
+async fn test_secret_saved_while_the_card_is_open_is_not_sent_on_edit_either() {
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let mut session = test_session_allowing_everything(propose("cat X"), transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    let transform = saved_later();
+    session.set_outgoing_transform_for_tests(Some(transform.clone()));
+    let emitter = TestEmitter::default();
+
+    run_decided_turn_in(
+        &session,
+        &emitter,
+        &InMemoryProfileStore::default(),
+        || transform.save(),
+        ActionUserDecision::EditThenApprove {
+            command: "cat X2".to_string(),
+        },
+    )
+    .await;
+
+    assert!(
+        executed.lock().unwrap().is_empty(),
+        "{:?} {}",
+        executed.lock().unwrap(),
+        all_event_text(&emitter)
+    );
+    let shown = format!(
+        "{} {:?}",
+        all_event_text(&emitter),
+        session.ai.context.lock().await.history
+    );
+    assert!(
+        shown.contains(crate::orchestration::outgoing::SECRET_NOT_CONFIRMED_MESSAGE),
+        "{shown}"
+    );
+    assert!(!shown.contains("hunter-late-secret"), "{shown}");
+}
+
+/// Marks (and inserts a secret for) only the text its preview names: the
+/// original `cat X` carries no mark itself.
+struct PreviewOnlyMark;
+
+#[async_trait]
+impl OutgoingTransform for PreviewOnlyMark {
+    async fn prepare_outgoing(
+        &self,
+        _scope: &ServerScope,
+        _kind: OutgoingKind,
+        text: &str,
+    ) -> Result<Prepared, Rejection> {
+        Ok(Prepared::new(
+            text.replace('X', "hunter-preview-secret"),
+            vec![SecretString::from("hunter-preview-secret".to_string())],
+        ))
+    }
+
+    fn requires_confirmation(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> bool {
+        text.contains("/etc/shadow")
+    }
+
+    fn filter_preview(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> Option<String> {
+        Some(text.replace('X', "/etc/shadow"))
+    }
+}
+
+#[tokio::test]
+async fn test_mark_found_only_on_the_preview_is_carried_to_the_send() {
+    let transport = MockSshTransport::default();
+    let executed = transport.executed_handle();
+    let mut session = test_session_allowing_everything(propose("cat X"), transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    session.set_outgoing_transform_for_tests(Some(Arc::new(PreviewOnlyMark)));
+    let emitter = TestEmitter::default();
+
+    run_approved_turn_after(&session, &emitter, || {}).await;
+
+    assert_eq!(
+        executed.lock().unwrap().as_slice(),
+        ["cat hunter-preview-secret"],
+        "{}",
+        all_event_text(&emitter)
+    );
 }
 
 #[tokio::test]
