@@ -237,6 +237,16 @@ API-Key erscheint als Authentifizierungsfehler, nicht als leere Antwort.
   auch wenn laufend Inhalt eintrifft. Danach wird sie abgebrochen; bereits
   empfangener Text bleibt erhalten, die Meldung nennt den Anbieter und bietet
   „Erneut versuchen" an.
+- **Wartezeit auf den Nutzer:** Die Zeit, in der die Anfrage bei einem
+  Vorschlag auf die Entscheidung des Nutzers wartet (samt Zweitmeinung und
+  Ausführung des Vorschlags), zählt nicht zur Gesamtfrist.
+- **Stream während der Wartezeit geschlossen:** Dauerte die Wartezeit auf die
+  Bestätigung mindestens eine Minute und hat der Nutzer den Vorschlag
+  bestätigt, erscheint bei einem Verbindungsfehler oder einer
+  Zeitüberschreitung als nächstem Ereignis keine Fehlerkarte; die Runde endet
+  normal. Andere Fehler, Fehler nach einer Ablehnung, einer automatischen
+  Ausführung oder kurzer Wartezeit sowie spätere Ereignisse werden wie
+  gewohnt gezeigt.
 
 Fehler, die der Anbieter mitten im Stream meldet, werden genauso eingeordnet
 wie HTTP-Fehler.

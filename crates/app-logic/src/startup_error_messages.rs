@@ -1,5 +1,5 @@
-//! Baut die Nutzer-sichtbaren Texte für die vier Startup-Fehlerfälle (Spec
-//! 0059) — bewusst getrennt von `app_shell::startup_dialog` (dem eigentlichen
+//! Baut die Nutzer-sichtbaren Texte für die Startup-Fehlerfälle (Spec
+//! 0059, 0071, 0101) — bewusst getrennt von `app_shell::startup_dialog` (dem eigentlichen
 //! GUI-Aufruf): die "richtiger Text für den richtigen Fall"-Logik ist so
 //! ohne jede GUI-/`rfd`-Abhängigkeit unit-testbar (Spec 0059, Testbarkeit:
 //! "die Fehlererkennung + der Dialog-Aufruf mit richtigem Text unit-testbar
@@ -19,6 +19,7 @@ use persistence_sqlite::ConnectFailureKind;
 pub use crate::startup_texts::Language;
 use crate::startup_texts::{language_for_locale, plain, render};
 
+/// Titel und Meldung eines Startdialogs, der nur meldet und dann beendet.
 pub struct DialogText {
     pub title: String,
     pub message: String,
@@ -86,7 +87,7 @@ pub(crate) fn cannot_start_title(language: Language) -> String {
     plain(language, "title.cannot_start")
 }
 
-/// spec-reviewer-Fund: ein Datenpfad enthält den Nutzer-Account-Namen (aus
+/// Ein Datenpfad enthält den Nutzer-Account-Namen (aus
 /// `BaseDirs`), der theoretisch Steuerzeichen enthalten könnte — ohne diese
 /// Bereinigung könnte ein `\n`/`\r` darin den Dialogtext optisch fortsetzen.
 /// Ersetzt Steuerzeichen durch ein sichtbares `?`-Platzhalterzeichen statt
@@ -126,7 +127,7 @@ pub(crate) fn sanitize_text_for_display(text: &str) -> String {
 /// Spec 0059, Fälle 1/2/4 — baut den Dialogtext aus einer bereits
 /// klassifizierten [`ConnectFailureKind`] (s. `PersistenceError::classify`)
 /// und dem Datenpfad, den `SqliteProfileStore::connect` versucht hat zu
-/// öffnen. `log_dir`: spec-reviewer-Fund — der `Other`-Auffangfall (unten)
+/// öffnen. `log_dir`: der `Other`-Auffangfall
 /// beschreibt eine Diagnose, die er nicht wirklich hat (er deckt auch
 /// SQLITE_BUSY/gesperrte Datei, eine künftige fehlerhafte Migration, etc.
 /// ab, nicht nur echte Korruption); der Logpfad gibt dem Nutzer/Support
@@ -172,9 +173,8 @@ pub fn db_connect_failure_text(
         }
         ConnectFailureKind::AlreadyRunning => "db.already_running",
         // Die alte Host-Key-Datei und die Host-Key-Datenbank haben eigene
-        // Texte; **mit dem Pfad der Host-Key-Datei, nicht dem der Datenbank**
-        // (spec-reviewer Lauf 4, Fund 9): der Text rät, eine beschädigte Datei
-        // zu löschen — er darf dabei nicht die Datenbank nennen.
+        // Texte; **mit dem Pfad der Host-Key-Datei, nicht dem der Datenbank**:
+        // der Text rät, eine beschädigte Datei zu löschen — er darf dabei nicht die Datenbank nennen.
         ConnectFailureKind::LegacyHostKeyFileUnreadable => {
             return legacy_host_key_file_failure_text(&legacy_host_keys_path(&db_path), language)
         }
@@ -205,9 +205,8 @@ pub use host_key_texts::{host_key_database_failure_text, legacy_host_key_file_fa
 /// (Spec 0101 A12.1: nur noch für den einmaligen Umzug gelesen).
 ///
 /// Eine Funktion, damit `app_shell::run` (das die Datei lädt) und der
-/// Fehlertext hier denselben Pfad nennen. Vorher stand die Regel zweimal da,
-/// und der Text nannte am Ende den Pfad der Datenbank (spec-reviewer Lauf 4,
-/// Fund 9).
+/// Fehlertext hier denselben Pfad nennen. Der Text zur Host-Key-Datei darf
+/// nicht den Pfad der Datenbank nennen.
 pub fn legacy_host_keys_path(db_path: impl AsRef<Path>) -> std::path::PathBuf {
     let db_path = db_path.as_ref();
     match db_path.parent() {
@@ -223,7 +222,7 @@ pub fn legacy_host_keys_path(db_path: impl AsRef<Path>) -> std::path::PathBuf {
 /// [`KeychainUnavailableReason`]. Jeder Text nennt (a) den Zustand in einem
 /// Satz, (b) die blockierten Funktionen und (c) genau einen nächsten Schritt.
 ///
-/// `target_os` bleibt wie vor Spec 0071 ein Parameter statt
+/// `target_os` ist ein Parameter statt
 /// `#[cfg(target_os = "linux")]`, damit alle Zweige unabhängig vom
 /// tatsächlichen Build-Ziel unit-testbar sind — der Aufrufer übergibt
 /// `std::env::consts::OS`.
@@ -463,7 +462,7 @@ mod tests {
         }
     }
 
-    /// spec-reviewer-Fund: der `Other`-Auffangfall deckt auch Fälle wie
+    /// Der `Other`-Auffangfall deckt auch Fälle wie
     /// SQLITE_BUSY (gesperrt durch eine zweite laufende Instanz) ab, nicht
     /// nur echte Korruption — der Text darf deshalb keine pauschale
     /// "beschädigt, Backup einspielen"-Diagnose mehr behaupten, sondern
@@ -500,7 +499,7 @@ mod tests {
         }
     }
 
-    /// Klarstellung 9 (spec-reviewer Lauf 4, Fund 2): Die beiden
+    /// Klarstellung 9: Die beiden
     /// Scheiternsfälle des Einrichtens dürfen **nicht** denselben Text
     /// zeigen.
     ///
@@ -674,7 +673,7 @@ mod tests {
                 text.message
             );
 
-            // spec-reviewer-Fund: Der Zähler oben fängt genau **eine**
+            // Der Zähler oben fängt genau **eine**
             // Schreibweise. Ein zweiter Vorschlag als `apt-get install
             // kwallet6`, `pkcon install …` oder schlicht "installiere
             // zusätzlich das Paket kwallet6" liefe an ihm vorbei. Diese
@@ -713,10 +712,8 @@ mod tests {
                 "{language:?} muss das Session-Bus-Paket nennen: {}",
                 text.message
             );
-            // spec-reviewer-Fund: Schreibweisen-unabhängig prüfen. Zuvor
-            // stand hier `contains("KWallet")` — die Paketschreibweise
-            // `kwallet6` wäre daran vorbeigelaufen, obwohl die A6-Schranke
-            // genau sie meint.
+            // Schreibweisen-unabhängig prüfen: `contains("KWallet")` ließe die
+            // Paketschreibweise `kwallet6` durch, die die A6-Schranke meint.
             let lower = text.message.to_lowercase();
             for forbidden in ["gnome-keyring", "kwallet", "keepassxc"] {
                 assert!(

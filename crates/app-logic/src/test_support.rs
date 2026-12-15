@@ -6,9 +6,7 @@
 //! `app-shell` aktiviert das Feature nur unter `[dev-dependencies]` (s.
 //! `app-logic/Cargo.toml`); kein Produktivbau aktiviert es.
 //!
-//! Ursprünglich (vor Spec 0084) ein einziges Modul in `app-shell` für die
-//! Spec-0008-Unit-Tests (`groups`, `server_credentials`, `test_connection`)
-//! und seither breit wiederverwendet. **Was hier bewusst NICHT liegt**: die
+//! **Was hier bewusst NICHT liegt**: die
 //! Testhilfen für den erhöhten Dateibrowser-Kanal (`BrowserAccess`,
 //! `interleave_hook`) — die bleiben in `app-shell::test_support::elevation`
 //! (Spec 0084, A1: `BrowserAccess` ist nur in `commands::elevation`
@@ -25,32 +23,31 @@ use ssh_manager_core::shared::ServerId;
 // re-exported so existing call sites keep their import path.
 pub use ssh_manager_core::testing::{InMemoryCredentialStore, InMemoryProfileStore, ServerBuilder};
 
+/// `AiProvider` that answers every request with `Done` only.
+struct NoAi;
+
+impl ssh_manager_core::ai::AiProvider for NoAi {
+    fn send(
+        &self,
+        _context: ssh_manager_core::ai::RedactedContext,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>> {
+        Box::pin(futures::stream::iter(vec![
+            ssh_manager_core::ai::AiEvent::Done,
+        ]))
+    }
+}
+
 /// Spec 0067: Test-Session mit frei wählbarem Transport und ohne KI — für
-/// Tests des erhöhten Dateibrowser-Kanals. Ruft [`session_with_ai_and_
-/// transport`] mit einem `AiProvider`, der nur `Done` liefert. Liegt hier
+/// Tests des erhöhten Dateibrowser-Kanals. Baut über [`session_with_transport_and_server_id`]
+/// mit einem `AiProvider`, der nur `Done` liefert. Liegt hier
 /// (statt in `app-shell`) als der eine kanonische Bauplan für eine
-/// Test-`Session` — jedes Feld ist zwar `pub` und ließe sich auch von
-/// `app-shell` aus einzeln literal bauen, aber nur an dieser einen Stelle
-/// gepflegt zu werden erspart, ihn bei jedem neuen `Session`-Feld an
-/// mehreren Stellen nachzuziehen. `app-shell::test_support::elevation::
-/// fixture` ruft diese Funktion cross-crate auf.
+/// Test-`Session`: Er wird nur hier gepflegt, statt bei jedem neuen
+/// `Session`-Feld auch in `app-shell` nachgezogen zu werden (dessen
+/// `elevation`-Fixture ruft diese Funktion cross-crate auf).
 pub fn session_with_transport(
     transport: Box<dyn ssh_manager_core::ssh::SshTransport>,
 ) -> crate::session::Session {
-    struct NoAi;
-    impl ssh_manager_core::ai::AiProvider for NoAi {
-        fn send(
-            &self,
-            _context: ssh_manager_core::ai::RedactedContext,
-        ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>>
-        {
-            Box::pin(futures::stream::iter(vec![
-                ssh_manager_core::ai::AiEvent::Done,
-            ]))
-        }
-    }
-
-    session_with_ai_and_transport(NoAi, transport)
+    session_with_transport_and_server_id(transport, ServerId::new())
 }
 
 /// Wie [`session_with_transport`], aber mit frei wählbarem `AiProvider` —
@@ -72,18 +69,6 @@ pub fn session_with_transport_and_server_id(
     transport: Box<dyn ssh_manager_core::ssh::SshTransport>,
     server_id: ServerId,
 ) -> crate::session::Session {
-    struct NoAi;
-    impl ssh_manager_core::ai::AiProvider for NoAi {
-        fn send(
-            &self,
-            _context: ssh_manager_core::ai::RedactedContext,
-        ) -> std::pin::Pin<Box<dyn futures::Stream<Item = ssh_manager_core::ai::AiEvent> + Send>>
-        {
-            Box::pin(futures::stream::iter(vec![
-                ssh_manager_core::ai::AiEvent::Done,
-            ]))
-        }
-    }
     session_with_ai_transport_and_server_id(NoAi, transport, server_id)
 }
 
@@ -185,13 +170,12 @@ fn session_with_ai_transport_and_server_id(
 /// Wettrennen nicht zuverlässig zurück (beobachtet in `orchestration`:
 /// etwa jeder dritte Lauf verlor den Eintrag).
 ///
-/// **Aufzeichnung auf `TRACE`, Filter beim Lesen** (Spec 0094, §7): Hier
-/// stand „Kein Level-Filter" — das war falsch. Ohne `with_max_level` gilt der
-/// Standard von `tracing-subscriber`, und der ist `INFO`; `debug`- und
-/// `trace`-Ereignisse landeten also nie im Puffer. Spec 0094 braucht beide
-/// Richtungen: „auf `info` steht der Inhalt nicht" **und** „auf `debug` steht
-/// er". Deshalb jetzt ausdrücklich `TRACE` beim Aufzeichnen und ein Filter
-/// beim Lesen — [`recorded_error_lines`] für Spec 0077,
+/// **Aufzeichnung auf `TRACE`, Filter beim Lesen** (Spec 0094, §7): Ohne
+/// `with_max_level` gälte der Standard von `tracing-subscriber`, und der ist
+/// `INFO`; `debug`- und `trace`-Ereignisse landeten nie im Puffer. Spec 0094
+/// braucht beide Richtungen: „auf `info` steht der Inhalt nicht" **und**
+/// „auf `debug` steht er". Deshalb wird ausdrücklich auf `TRACE`
+/// aufgezeichnet und beim Lesen gefiltert — [`recorded_error_lines`] für Spec 0077,
 /// [`recorded_lines_at_info_or_above`] und [`recorded_debug_lines`] für
 /// Spec 0094.
 pub mod log_capture {
@@ -298,8 +282,7 @@ pub mod log_capture {
         /// Spec 0094, §7: dieselbe Selbstprüfung wie in
         /// `ssh_manager_core::filter::tests` — die Aussagen von T6/T9/T10
         /// sind nur belastbar, wenn der Mitschnitt `debug` und `info`
-        /// wirklich sieht und beim Lesen auseinanderhält. Vor Spec 0094
-        /// hätte dieser Test die `debug`-Hälfte nicht bestanden.
+        /// wirklich sieht und beim Lesen auseinanderhält.
         #[test]
         fn test_log_capture_records_debug_and_info_separately() {
             super::start_recording();

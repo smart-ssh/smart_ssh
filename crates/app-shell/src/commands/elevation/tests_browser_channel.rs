@@ -656,7 +656,7 @@ async fn test_ai_and_mcp_file_actions_never_use_the_elevated_channel() {
             // Spec 0085, A5: auch der KI-Zweig steht unter der
             // Obergrenze — ohne sie würde ein künftig auf Bestätigung
             // wartender KI-Zweig bis zu `PENDING_ACTION_CONFIRM_TIMEOUT`
-            // (3600 s) hängen, statt sichtbar zu scheitern.
+            // (drei Tage) hängen, statt sichtbar zu scheitern.
             expect_within(
                 "KI-Zweig: der Turn endet nach dem Lese-Ergebnis",
                 || render_events(&emitter.inner),
