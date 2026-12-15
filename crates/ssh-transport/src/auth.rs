@@ -43,7 +43,7 @@ enum Next {
 ///
 /// Issue #51: `steps` zeichnet jeden Versuch als Schritt auf.
 ///
-/// Issue #1184: Die konfigurierte Methode wird wie bisher zuerst versucht.
+/// Die konfigurierte Methode wird zuerst versucht (Issue #1184).
 /// Weitere Schritte gibt es nur nach Teilerfolg des Servers
 /// (`partial_success`, höchstens [`MAX_PARTIAL_STEPS`]) und, für ein
 /// `Password`-Profil, wenn der Server nur `keyboard-interactive` anbietet.
@@ -485,7 +485,7 @@ impl<'a> AuthSteps<'a> {
 ///
 /// Die Benennung selbst steht in [`SshError::named_for_hop`] (`core`), damit
 /// der Verbindungstest für Hops ab dem zweiten **dieselbe** Funktion
-/// aufruft statt eines Nachbaus (Spec 0098 §7 Ebene V1; spec-reviewer Runde 1). Hier bleibt nur
+/// aufruft statt eines Nachbaus (Spec 0098 §7 Ebene V1). Hier bleibt nur
 /// die Übersetzung von [`Hop`] auf deren Argumente.
 fn name_hop(error: SshError, hop: &Hop) -> SshError {
     error.named_for_hop(&hop.username, &hop.host, hop.port)
@@ -636,9 +636,8 @@ async fn authenticate_via_agent(
     // `russh::keys::agent::client::AgentClient::connect_env()` ist
     // `#[cfg(unix)]` (Unix-Domain-Socket über `SSH_AUTH_SOCK`) — ein
     // Windows-Pendant existiert in `russh` zwar (`connect_pageant()`,
-    // `connect_named_pipe()`), wird hier aber bewusst noch nicht angebunden.
-    // Kein Panic/TODO, sondern ein ehrlicher, klar benannter Fehler. Siehe
-    // ADR-Vorschlag in der Abschluss-Nachricht.
+    // `connect_named_pipe()`), wird hier aber bewusst nicht angebunden.
+    // Statt eines Panics gibt es einen ehrlichen, klar benannten Fehler.
     Err(SshError::CredentialResolutionFailed(
         "SSH-Agent-Authentifizierung ist auf dieser Plattform noch nicht unterstützt".to_string(),
     ))

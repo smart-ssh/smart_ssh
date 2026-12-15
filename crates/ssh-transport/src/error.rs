@@ -98,17 +98,15 @@ pub(crate) fn map_transport_error(e: TransportError) -> SshError {
 /// `russh::Error`-Varianten einzeln (und damit bei jedem `russh`-Upgrade
 /// erneut brüchig) nachzubilden.
 ///
-/// Spec 0069, Teil A3: der `IO`-Zweig unterscheidet seit hier zusätzlich
-/// nach `io_err.kind()` — vorher landete jeder `io::Error` unterschiedslos
-/// in `ConnectionFailed` (abgelehnt, DNS, keine Route: alles gleich, s.
+/// Spec 0069, Teil A3: der `IO`-Zweig unterscheidet zusätzlich
+/// nach `io_err.kind()`, statt jeden `io::Error` unterschiedslos auf
+/// `ConnectionFailed` abzubilden (abgelehnt, DNS, keine Route: alles gleich, s.
 /// Spec 0047 Fund D2, "Lücke"-Spalte). Nur die Kinds, die sich einem der
 /// neuen, spezifischeren Fälle eindeutig zuordnen lassen, bekommen eine
 /// eigene Variante; alles andere bleibt bewusst `ConnectionFailed` (der
-/// bisherige, generische Auffangfall — **keine Verengung**, nur zusätzliche
-/// Präzision für die Kinds, die die Spec explizit nennt). `Disconnect`
-/// bekam vorher immer den festen Text "Verbindung getrennt" — das war
-/// bereits eine Abbruch-während-des-Aufbaus-Situation und wandert deshalb
-/// nach `ConnectionClosed`, nicht `ConnectionFailed`.
+/// generische Auffangfall). `Disconnect` ist eine
+/// Abbruch-während-des-Aufbaus-Situation und wird deshalb auf
+/// `ConnectionClosed` abgebildet, nicht auf `ConnectionFailed`.
 pub(crate) fn map_russh_error(e: russh::Error) -> SshError {
     match e {
         russh::Error::NotAuthenticated => SshError::AuthenticationFailed,

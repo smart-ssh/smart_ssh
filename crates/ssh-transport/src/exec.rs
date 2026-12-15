@@ -15,7 +15,7 @@ use ssh_manager_core::ssh::{CommandOutput, ExecOutputChunk, ExecOutputSink, Outp
 /// Eintreffen ein, und der Aufrufer bricht `channel.wait()` ab, sobald
 /// [`ExecAccumulator::cap_reached`] `true` liefert.
 /// Maximale Puffergröße pro Stream (stdout / stderr) vor dem Abschneiden (Spec 0013, SEC-09;
-/// Spec 0043, Fund A: greift jetzt WÄHREND des Streamings, s. `crate::transport::drain_channel`;
+/// Spec 0043, Fund A: greift WÄHREND des Streamings, s. `crate::transport::drain_channel`;
 /// Spec 0044: derselbe Default/Mechanismus auch für `crate::local::LocalTransport`, s.
 /// [`CappedOutput`]).
 /// Default — konfigurierbar über `SshTransport::set_max_output_bytes`

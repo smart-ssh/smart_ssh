@@ -379,7 +379,7 @@ impl LocalTransport {
             }
         }
 
-        // Issue #324 (review): a command may close or redirect its own
+        // Issue #324: a command may close or redirect its own
         // stdout/stderr and keep running; the cancel must then still be
         // honoured while waiting for the exit.
         let mut early_status = None;

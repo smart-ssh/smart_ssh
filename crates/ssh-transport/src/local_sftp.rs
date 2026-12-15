@@ -391,8 +391,8 @@ impl SftpSession for LocalFileSession {
     /// aufgerufen — das schlägt für einen Symlink-Pfad mit `ENOTDIR` fehl
     /// (Unix' `rmdir()` verlangt, dass der Pfad selbst ein Verzeichnis
     /// ist, kein Symlink darauf), statt ihn wie erwartet zu entfernen
-    /// (gefunden beim Testen von `commands::delete_recursive`s
-    /// Symlink-Schutz, Spec 0054, Review des Gesamtpakets).
+    /// (relevant für den Symlink-Schutz von
+    /// `commands::delete_recursive`, Spec 0054).
     async fn remove(&mut self, path: &str) -> Result<(), SshError> {
         let metadata = tokio::fs::symlink_metadata(self.resolve(path))
             .await
