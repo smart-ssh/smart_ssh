@@ -544,16 +544,26 @@ impl SqliteProfileStore {
     }
 
     async fn fetch_tags(&self, server_id: &str) -> ProfileResult<Vec<String>> {
-        let rows = sqlx::query("SELECT tag FROM server_tags WHERE server_id = ? ORDER BY tag")
-            .bind(server_id)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(backend_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| row.get::<String, _>("tag"))
-            .collect())
+        let mut conn = self.pool.acquire().await.map_err(backend_err)?;
+        fetch_tags_in(&mut conn, server_id).await
     }
+}
+
+/// The one tag query: sorted tags of a server on the given connection, so a
+/// caller inside a transaction reads them in the same snapshot.
+async fn fetch_tags_in(
+    conn: &mut sqlx::SqliteConnection,
+    server_id: &str,
+) -> ProfileResult<Vec<String>> {
+    let rows = sqlx::query("SELECT tag FROM server_tags WHERE server_id = ? ORDER BY tag")
+        .bind(server_id)
+        .fetch_all(conn)
+        .await
+        .map_err(backend_err)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| row.get::<String, _>("tag"))
+        .collect())
 }
 
 fn row_to_group(row: &sqlx::sqlite::SqliteRow) -> ProfileResult<Group> {
@@ -708,12 +718,17 @@ impl ProfileStore for SqliteProfileStore {
 
     async fn get_server(&self, id: &ServerId) -> ProfileResult<Server> {
         let id_str = id.0.to_string();
+        // One read transaction for the row and its tags (issue #2104): a
+        // concurrent delete or tag edit cannot land between the two
+        // statements, so the caller never sees a row with the tags of another
+        // state (an empty list after a delete would drop tag-scoped rules).
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM servers WHERE id = ?",
             *SELECT_LIST
         )))
         .bind(&id_str)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(backend_err)?
         .ok_or(ProfileError::ServerNotFound(*id))?;
@@ -727,7 +742,11 @@ impl ProfileStore for SqliteProfileStore {
             )?));
         }
 
-        let tags = self.fetch_tags(&id_str).await?;
+        #[cfg(test)]
+        crate::tests_get_server_snapshot::after_row_read(id).await;
+
+        let tags = fetch_tags_in(&mut tx, &id_str).await?;
+        tx.commit().await.map_err(backend_err)?;
         row_to_server(&row, tags)
     }
 
