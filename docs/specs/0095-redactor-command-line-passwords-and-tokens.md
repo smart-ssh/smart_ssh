@@ -185,6 +185,14 @@ Bewusst nicht erkannt:
   Schlüsselzeile eines offenen Blockskalars im Kontext; ist der Rumpf länger als
   256 KB, endet die Live-Anzeige dieses Stroms, das Ergebnis im Chat bleibt
   vollständig geschwärzt.
+- Arrays (A7): Bei einem Schlüssel mit einem Array als Wert
+  (`"apiKey": ["a", "b"]`) wird nur das erste Element geschwärzt; die weiteren
+  Elemente bleiben lesbar, wie bei der bisherigen Regelliste.
+- Verschachtelte Schlüssel (A7, A8): Ein weiterer Schlüssel im Wert eines
+  anderen wird nur gesucht, wenn dieser Wert höchstens 4 KB lang ist (und
+  insgesamt für höchstens 256 KB solcher Werte je Text). Bei minifiziertem JSON
+  über 4 KB behalten die Werte späterer Schlüssel mit mehreren Wörtern ihre
+  hinteren Wörter im Klartext, wie bei der bisherigen Regelliste.
 - Ein Schlüsselwort-Name, dessen Wert die bisherige Regel schon schwärzt, behält
   deren Ausgabe (`clientSecret: x` → `[REDACTED]`); nur ergänzende Teile
   (Rest der Zeile, Token hinter einem Schema, Blockskalar-Rumpf) kommen aus A8/A9.

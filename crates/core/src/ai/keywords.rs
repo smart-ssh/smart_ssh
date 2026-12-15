@@ -15,9 +15,8 @@
 //! Ein Leerzeichen in einem Eintrag steht für „Leerzeichen, `_` oder `-`“.
 //! Die Muster sind reine Alternationen ohne verschachtelte Quantoren.
 //!
-//! Ganze Schlüsselnamen (`SECRET_KEY`, `db_password`, `apiKey`) und der
-//! Wert einer Passphrase aus mehreren Wörtern: `redactor_key_names.rs`,
-//! Issue #1951.
+//! Whole key names (`SECRET_KEY`, `db_password`, `apiKey`) and the value of a
+//! multi-word passphrase: `redactor_key_names.rs`, issue #1951.
 
 use std::sync::LazyLock;
 
@@ -519,11 +518,10 @@ pub fn keyword_alternation() -> &'static str {
     &ALT
 }
 
-/// Baut die Alternation (ohne Gruppe) für `words`: je Eintrag zusätzlich die
-/// NFD-Form (Grundbuchstabe + kombinierendes Zeichen, macOS, Zwischenablage)
-/// und, bei ASCII-Apostroph, die Form mit typografischem Apostroph (U+2019),
-/// jeweils auch kombiniert. Der Eingabetext wird nicht normalisiert, Offsets
-/// bleiben gleich.
+/// Builds the alternation (without a group) for `words`: each entry also in
+/// its NFD form (base letter + combining mark: macOS, clipboard) and, for an
+/// ASCII apostrophe, with the typographic apostrophe (U+2019), also combined.
+/// The input text is not normalised, so offsets stay the same.
 fn alternation<'a>(words: impl Iterator<Item = &'a str>) -> String {
     let mut all: Vec<&str> = words.collect();
     all.sort_unstable();
@@ -546,23 +544,22 @@ fn alternation<'a>(words: impl Iterator<Item = &'a str>) -> String {
         .join("|")
 }
 
-/// Ein Zeichen, das in einem Schlüsselnamen vorkommen darf (`db_password`,
-/// `password-file`, `clientSecret`): Buchstaben jeder Schrift (mit
-/// kombinierenden Zeichen), Ziffern, `_` und `-`.
+/// A character that may occur in a key name (`db_password`, `password-file`,
+/// `clientSecret`): letters of any script (with combining marks), digits, `_`
+/// and `-`.
 pub const KEY_NAME_CHAR: &str = r"[\p{L}\p{M}\p{N}_-]";
 
-/// Stämme, die vor `key` einen Schlüsselnamen zum Geheimnis machen
-/// (`app_key`, `apiKey`, `SIGNING_KEY`), als Alternation.
+/// Stems that make a key name a secret when they stand in front of `key`
+/// (`app_key`, `apiKey`, `SIGNING_KEY`), as an alternation.
 pub const SECRET_KEY_STEMS: &str = "app|api|secret|encryption|signing|master|private|access";
 
-/// Alternation (ohne Gruppe) für den Rest eines Schlüsselnamens hinter seinem
-/// Präfix (`KEY_NAME_CHAR*`): ein Schlüsselwort mit beliebigem Suffix **oder**
-/// ein Name, der auf `key` endet und einen typischen Geheimnis-Stamm hat
-/// (`app_key`, `ENCRYPTION_KEY`, `apiKey`, `signing-key`; Issue #1951). Ein
-/// bloßes `key` und Namen wie `primary_key`/`sort_key`/`cache_key` gehören
-/// nicht dazu; hinter dem Stamm folgt kein Suffix (`SharedAccessKeyName` ist
-/// ein Name, kein Geheimnis). Groß-/Kleinschreibung regelt das `(?i)` des
-/// Musters, so deckt `apikey` auch die camelCase-Schreibweise ab.
+/// Alternation (without a group) for the rest of a key name behind its prefix
+/// (`KEY_NAME_CHAR*`): a keyword with any suffix **or** a name that ends in
+/// `key` and has a typical secret stem (`app_key`, `ENCRYPTION_KEY`, `apiKey`,
+/// `signing-key`; issue #1951). A bare `key` and names such as
+/// `primary_key`/`sort_key`/`cache_key` do not belong to it; no suffix follows
+/// the stem (`SharedAccessKeyName` is a name, not a secret). Case is the
+/// `(?i)` of the pattern, so `apikey` covers the camelCase spelling too.
 pub fn key_name_alternation() -> &'static str {
     static ALT: LazyLock<String> = LazyLock::new(|| {
         format!(
@@ -573,11 +570,11 @@ pub fn key_name_alternation() -> &'static str {
     &ALT
 }
 
-/// Die Kennwort- und Passphrasen-Wörter je UI-Sprache (Teilmenge von
-/// [`CREDENTIAL_KEYWORDS`], ein Test hält das fest): Der unquotierte Wert
-/// hinter ihnen reicht bis zum Zeilenende, weil Passphrasen aus mehreren
-/// Wörtern bestehen (Issue #1951). Jede Sprache aus
-/// [`CREDENTIAL_KEYWORDS`] hat hier mindestens einen Eintrag.
+/// The password and passphrase words per UI language (a subset of
+/// [`CREDENTIAL_KEYWORDS`], a test enforces it): the unquoted value behind
+/// them reaches to the end of the line, because passphrases consist of several
+/// words (issue #1951). Every language of [`CREDENTIAL_KEYWORDS`] has at least
+/// one entry here.
 pub const PASSWORD_KEYWORDS: &[(&str, &[&str])] = &[
     ("en", &["password", "passwd", "passphrase"]),
     ("de", &["passwort", "kennwort"]),
@@ -681,8 +678,8 @@ pub const PASSWORD_KEYWORDS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Alternation (ohne Gruppe) über [`PASSWORD_KEYWORDS`], mit denselben
-/// Schreibweisen wie [`keyword_alternation`] (NFD, typografischer Apostroph).
+/// Alternation (without a group) over [`PASSWORD_KEYWORDS`], with the same
+/// spellings as [`keyword_alternation`] (NFD, typographic apostrophe).
 pub fn password_alternation() -> &'static str {
     static ALT: LazyLock<String> = LazyLock::new(|| {
         alternation(

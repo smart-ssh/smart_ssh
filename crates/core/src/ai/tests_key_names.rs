@@ -662,3 +662,82 @@ fn test_redactor_key_inside_a_masked_secret_is_not_a_key_of_its_own() {
     let out = redact("root:$6$saltsalt$AKIAABCDEFGHIJKLMNOP0123SECRETTAIL:19000:...");
     assert_eq!(out, "root:[REDACTED]:19000:...");
 }
+
+/// A secret key name that is glued by punctuation to the value of a keyword
+/// rule keeps its own value masked, also where the rule's token swallows the
+/// key's name and leaves the rest (one case per separator class: base64 and
+/// URL-safe characters, shell and URL punctuation, brackets, quotes).
+#[test]
+fn test_redactor_masks_a_key_glued_by_punctuation_to_a_rule_value() {
+    for sep in [
+        "+", "/", "=", ".", "~", "!", "#", "$", "%", "*", "@", ":", "\\", "]", ">", "^", "}", ")",
+    ] {
+        for head in [
+            "AccountKey=abc",
+            "Authorization: Basic abc",
+            "mysql -u r -pabc",
+        ] {
+            let input = format!("{head}{sep}apiKey: xyzzy9 tail");
+            let out = redact(&input);
+            assert!(!out.contains("xyzzy9"), "{input:?} -> {out:?}");
+        }
+    }
+    // A name character glued to the key still makes it part of the token.
+    let out = redact("root:$6$saltsalt$AKIAABCDEFGHIJKLMNOP0123SECRETTAIL:19000:...");
+    assert_eq!(out, "root:[REDACTED]:19000:...");
+}
+
+/// An empty key never reaches over a line break or a blank for a value, with
+/// either kind of line end and with trailing blanks.
+#[test]
+fn test_redactor_empty_new_style_key_stops_at_every_line_end() {
+    for input in [
+        "SECRET_KEY=   \nnext: visible",
+        "SECRET_KEY=\r\nnext: visible",
+        "apiKey:\rnext: visible",
+        "\"signing_key\":\t\nnext: visible",
+    ] {
+        let out = redact(input);
+        assert!(out.ends_with("next: visible"), "{input:?} -> {out:?}");
+    }
+}
+
+/// The values of secret key names in the head that a URL-query rule or a
+/// header form copies back are masked too.
+#[test]
+fn test_redactor_masks_new_style_values_in_url_query_and_header_heads() {
+    for (input, secret) in [
+        ("https://h/x?SECRET_KEY=abc123&token=a@b.c", "abc123"),
+        ("https://h/x?apiKey=abc123&sig=1&token=a@b.c", "abc123"),
+        (
+            "curl -H 'apiKey: abc123' -u user:pw12345678 http://h",
+            "abc123",
+        ),
+        (
+            "curl -H 'X-App-Key: abc123' -u user:pw12345678 http://h",
+            "abc123",
+        ),
+        ("AccountKey=abc/SECRET_KEY=abc123", "abc123"),
+    ] {
+        let out = redact(input);
+        assert!(!out.contains(secret), "{input:?} -> {out:?}");
+    }
+}
+
+/// Crafted output of repeated keys is redacted in the order of magnitude of a
+/// single pass: the search for nested keys has a bound for the whole text.
+/// Without the bound this input takes minutes.
+#[test]
+fn test_redactor_repeated_keys_in_large_output_stay_fast() {
+    let word = "apiKey=".repeat(580);
+    let text = format!("{word} ").repeat(250);
+    assert!(text.len() > 1_000_000);
+    let started = std::time::Instant::now();
+    let out = redact(&text);
+    let took = started.elapsed();
+    assert!(!out.contains("apiKey=apiKey"), "unmasked values");
+    assert!(
+        took < std::time::Duration::from_secs(15),
+        "redaction took {took:?}"
+    );
+}

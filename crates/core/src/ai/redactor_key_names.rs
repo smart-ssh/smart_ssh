@@ -170,8 +170,9 @@ static BLOCK_SCALAR: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// `true` if `line` (without its line break) ends in a block scalar header
-/// behind a key that [`secret_spans`] masks the body of. Escape sequences have
-/// to be removed from `line` first.
+/// behind a key that [`secret_spans`] masks the body of. `line` is one view of
+/// the text, with or without its escape sequences; the caller judges each view
+/// on its own.
 pub(super) fn ends_in_block_header(line: &str) -> bool {
     BLOCK_SCALAR.is_match(line)
 }
@@ -208,22 +209,30 @@ pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
 }
 
 /// Values of [`NAME_VALUE`] up to this length are searched again for a key
-/// inside them; longer ones are masked as a whole without that search, which
-/// bounds the work on a crafted line of repeated keys.
+/// inside them; longer ones are masked as a whole without that search.
 const NESTED_SCAN_LIMIT: usize = 4096;
+
+/// Total length of the values that [`name_value_spans`] searches again in one
+/// text. Past it, a value is masked as a whole without the search. Together
+/// with [`NESTED_SCAN_LIMIT`] this bounds the work on crafted output of
+/// repeated keys to a constant on top of one pass over the text.
+const NESTED_SCAN_BUDGET: usize = 256 * 1024;
 
 /// The spans of [`NAME_VALUE`]. A one-word value may contain the key of a
 /// nested object (`{"apiKey":{"clientSecret":"two words"}}`), whose own value
 /// reaches further than that word, so the search continues behind each key
-/// instead of behind its value.
+/// instead of behind its value, as long as the limits above allow it.
 fn name_value_spans(text: &str, spans: &mut Vec<Span>) {
     let mut pos = 0;
+    let mut budget = NESTED_SCAN_BUDGET;
     while let Some(caps) = NAME_VALUE.captures_at(text, pos) {
         let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) else {
             break;
         };
         spans.push(Span::guarded(v.start(), v.end(), guard(text, k)));
-        pos = if v.end() - k.end() <= NESTED_SCAN_LIMIT {
+        let inner = v.end() - k.end();
+        pos = if inner <= NESTED_SCAN_LIMIT && inner <= budget {
+            budget -= inner;
             k.end()
         } else {
             v.end()
@@ -231,23 +240,30 @@ fn name_value_spans(text: &str, spans: &mut Vec<Span>) {
     }
 }
 
+/// The first keyword or secret stem of a key name: what the name is built
+/// around, with a prefix in front of it that the rule list may have taken.
+static NAME_CORE: LazyLock<Regex> =
+    LazyLock::new(|| regex(&format!("(?i){}|{SECRET_KEY_STEMS}", keyword_alternation())));
+
 /// The guard byte of the key `k`, see [`Span`]: a key that continues a token
-/// (`…3SECRET_KEY:`, `$…SECRETTAIL:`) is not a key of its own when the rule
-/// list masked that token. A name character glued to the left of `k` is the
-/// guard; so is the first byte of a key that follows another kind of
-/// character than a delimiter. A key that starts the text, follows a blank or
-/// an opening bracket, quote, comma, semicolon, `&` or `?` is a key of its own
-/// and has no guard: `secret: {db_token: abc}` masks `abc}` although the rule
-/// list masked the key as the value of `secret`.
+/// (`…3SECRET_KEY:`, `$…0123SECRETTAIL:`) is not a key of its own when the rule
+/// list masked that token. A key at the start of the text, after a blank or
+/// after an opening bracket, quote, comma, semicolon, `&`, `?`, `<` or `|` is a
+/// key of its own (`secret: {db_token: abc}` masks `abc}` although the rule
+/// list masked the key as the value of `secret`). Otherwise the guard is the
+/// name character glued to the left of the key's keyword, inside the name or in
+/// front of it. Other punctuation in front of the keyword starts a key of its
+/// own: a rule may mask the name as the tail of its token
+/// (`AccountKey=abc+apiKey: v`) and leave the value, which stays masked.
 fn guard(text: &str, k: regex::Match<'_>) -> Option<usize> {
-    let c = text[..k.start()].chars().next_back()?;
-    if c.is_alphanumeric() || matches!(c, '_' | '-') {
-        Some(k.start() - c.len_utf8())
-    } else if c.is_whitespace() || "{[(,;&?\"'<|".contains(c) {
-        None
-    } else {
-        Some(k.start())
+    let before = text[..k.start()].chars().next_back()?;
+    if before.is_whitespace() || "{[(,;&?\"'<|".contains(before) {
+        return None;
     }
+    let core = NAME_CORE.find(k.as_str()).map_or(0, |m| m.start());
+    let at = k.start() + core;
+    let c = text[..at].chars().next_back()?;
+    (c.is_alphanumeric() || matches!(c, '_' | '-')).then(|| at - c.len_utf8())
 }
 
 /// A match of [`QUERY_VALUE`] covers one parameter of the chain behind `?`

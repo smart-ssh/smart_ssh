@@ -52,13 +52,19 @@ another. The maintainer decided on a structure that rules loosening out.
    terminal escape sequences (raw and stripped, ADR for issue #1605), in the
    same union.
 4. **A key glued to a masked token is no key.** A range found for a key name is
-   dropped when the name character in front of the key, or the first byte of
-   a key behind a character that is no delimiter (`$`, `:`, …), was replaced by
-   the list (`…0123SECRETTAIL:` inside a hash that a list rule masked as a
-   whole): that text is part of the token, not a key of its own. A key behind
-   a blank, bracket, quote, comma, semicolon, `&` or `?` is always a key
-   (`secret: {db_token: x}`). Existing
+   dropped when the name character glued to the left of the key's keyword
+   (inside the name, or in front of it) was replaced by the list
+   (`…0123SECRETTAIL:` inside a hash that a list rule masked as a whole): that
+   text is part of the token, not a key of its own. A key behind a blank,
+   bracket, quote, comma, semicolon, `&`, `?`, `<` or `|` is always a key
+   (`secret: {db_token: x}`), and so is a key whose keyword follows other
+   punctuation directly (`AccountKey=abc+apiKey: v`: the list's token takes
+   the key's name and leaves the value, which stays masked). Existing
    tests that pin such outputs (a hash, a userinfo password) keep passing.
+   Nested keys are searched inside values of up to 4 KB, and only up to
+   256 KB of such values per text; beyond that a value is masked as a whole
+   without the search, which bounds the work on crafted output of repeated keys
+   (about 1 MB in well under a second instead of 20 s).
 5. **Password words are listed per language** (`PASSWORD_KEYWORDS`), a subset of
    the credential keywords with at least one entry per language, spelled with the
    same NFD and apostrophe variants. A test keeps it a subset.

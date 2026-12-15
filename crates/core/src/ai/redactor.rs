@@ -50,9 +50,9 @@ pub const REDACTED_PLACEHOLDER: &str = "[REDACTED]";
 /// Um "leicht um nutzerdefinierte Muster erweiterbar" zu sein (Aufgabe
 /// Teil 1, Punkt 2 — die Speicherung dieser Muster ist explizit noch nicht
 /// Teil dieses Schritts, s. Spec Abschnitt 5), akzeptiert
-/// [`DefaultOutputRedactor::with_extra_patterns`] zusätzliche `Regex`-Werte,
-/// die nach den eingebauten Mustern und zusätzlich im zweiten Durchgang
-/// laufen (issue #1951, `redactor_apply`).
+/// [`DefaultOutputRedactor::with_extra_patterns`] additional `Regex` values,
+/// which run after the built-in patterns and, in addition, in the second pass
+/// (issue #1951, `redactor_apply`).
 pub struct DefaultOutputRedactor {
     patterns: Vec<PatternRule>,
     /// The user-defined literals (e.g. the sudo password): also the last rules
