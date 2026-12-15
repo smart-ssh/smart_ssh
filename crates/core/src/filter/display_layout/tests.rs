@@ -43,9 +43,11 @@ fn pipeline_stays_on_one_line() {
 #[test]
 fn newline_has_no_operator() {
     assert_eq!(
-        lines("echo a\necho b\r\necho c"),
+        lines("echo a\necho b\necho c"),
         vec![l("echo a", None), l("echo b", None), l("echo c", None)]
     );
+    // A carriage return is shown visibly, so the command is not reformatted.
+    assert_eq!(display_layout("echo a\necho b\r\necho c"), None);
     assert_eq!(
         lines("echo a;\necho b"),
         vec![l("echo a", Some(";")), l("echo b", None)]
@@ -85,12 +87,17 @@ fn never_splits_inside_quotes_or_substitutions() {
         assert_eq!(display_layout(cmd), None, "{cmd}");
     }
     assert_eq!(
-        lines("echo \"a; b\"; echo $(c; d) && x=${y:-a;b}"),
+        lines("echo \"a; b\"; echo $(c; d) && x=${y}"),
         vec![
             l("echo \"a; b\"", Some(";")),
             l("echo $(c; d)", Some("&&")),
-            l("x=${y:-a;b}", None),
+            l("x=${y}", None),
         ]
+    );
+    // A default-value expansion makes the command opaque: shown as typed.
+    assert_eq!(
+        display_layout("echo \"a; b\"; echo $(c; d) && x=${y:-a;b}"),
+        None
     );
 }
 
@@ -184,6 +191,47 @@ fn command() -> impl Strategy<Value = String> {
     })
 }
 
+/// A command built from a small pool of segments (always including one with
+/// `${...}`), joined by `;`, `&&` or a newline, in which at least one
+/// segment occurs twice. The token generator draws tokens independently, so
+/// it rarely yields a `${...}` command that repeats a top-level segment.
+fn repeated_segments_command() -> impl Strategy<Value = String> {
+    let segment = proptest::sample::select(vec![
+        "ls",
+        "rm x",
+        "echo a | wc",
+        "${y:-a;b}",
+        "echo ${z}",
+        "\"a; b\"",
+    ]);
+    let separator = proptest::sample::select(vec![";", " ; ", "&&", " && ", "\n", ";\n"]);
+    (
+        proptest::collection::vec(segment, 1..4),
+        proptest::sample::select(vec!["${y:-a;b}", "echo ${z}"]),
+        any::<proptest::sample::Index>(),
+        any::<proptest::sample::Index>(),
+        proptest::collection::vec(separator, 6),
+    )
+        .prop_map(|(mut segs, expansion, repeat, at, seps)| {
+            segs.push(expansion);
+            let dup = segs[repeat.index(segs.len())];
+            segs.insert(at.index(segs.len() + 1), dup);
+            let mut out = String::new();
+            for (i, seg) in segs.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(seps[i - 1]);
+                }
+                out.push_str(seg);
+            }
+            out
+        })
+}
+
+/// Token soup half the time, repeated top-level segments the other half.
+fn generated_command() -> impl Strategy<Value = String> {
+    prop_oneof![command(), repeated_segments_command()]
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2000))]
 
@@ -241,7 +289,7 @@ proptest! {
     /// operator) gives exactly the engine's segments for the whole command,
     /// so the display neither under- nor over-splits.
     #[test]
-    fn agrees_with_the_engine_segmentation(cmd in command()) {
+    fn agrees_with_the_engine_segmentation(cmd in generated_command()) {
         if let Some(lines) = display_layout(&cmd) {
             let engine = split_top_level_segments(&cmd).expect("engine splits it");
             let mut from_lines = Vec::new();
@@ -412,6 +460,15 @@ fn parameter_expansion_commands_keep_every_top_level_segment() {
         "x=${y:-a;b}; ls; a",
         "x=${a}; rm x; rm x",
     ] {
+        // An expansion other than `${name}` makes the command opaque; it is
+        // shown as typed, so no segment can be dropped.
+        if display_layout(cmd).is_none() {
+            assert!(
+                crate::filter::parser::opaque_encoding_reason(cmd).is_some(),
+                "{cmd:?}"
+            );
+            continue;
+        }
         let engine = split_top_level_segments(cmd).expect("engine splits it");
         if let Err(why) = display_agrees_with_engine(cmd, &engine, &shown(cmd)) {
             panic!("{why}");

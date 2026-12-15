@@ -124,6 +124,9 @@ pub(crate) struct MockSshTransport {
     /// Issue #325: live chunks `execute_streaming` sends (one every 200 ms
     /// of virtual time) before it returns the regular response.
     streamed: HashMap<String, Vec<ssh_manager_core::ssh::ExecOutputChunk>>,
+    /// Issue #2044: virtual time `execute` takes for a command before it
+    /// answers (a long-running command under a paused clock).
+    delays: HashMap<String, std::time::Duration>,
 }
 
 pub(crate) type StdinCalls = Arc<StdMutex<Vec<(String, Vec<u8>)>>>;
@@ -164,6 +167,15 @@ impl MockSshTransport {
         self
     }
 
+    pub(crate) fn with_delay(
+        mut self,
+        command: impl Into<String>,
+        delay: std::time::Duration,
+    ) -> Self {
+        self.delays.insert(command.into(), delay);
+        self
+    }
+
     pub(crate) fn with_never_completing(mut self, command: impl Into<String>) -> Self {
         self.never_completing.insert(command.into());
         self
@@ -174,6 +186,9 @@ impl MockSshTransport {
 impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
     async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
         self.executed.lock().unwrap().push(command.to_string());
+        if let Some(delay) = self.delays.get(command).copied() {
+            tokio::time::sleep(delay).await;
+        }
         if let Some(output) = self.responses.get(command).cloned() {
             return Ok(output);
         }
@@ -270,6 +285,29 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
         Ok(None)
     }
 
+    /// Spec 0018: simulates a sudo that asks. The random markers are
+    /// recorded and looked up as `<marker>` and `<done>`, so tests can name
+    /// the command; the stdin entry is what the real transport writes after
+    /// the prompt marker.
+    async fn start_exec_with_sudo_password(
+        &mut self,
+        command: &str,
+        marker: &str,
+        password: &secrecy::SecretString,
+    ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
+        let command = without_sudo_marker(&command.replace(marker, SUDO_MARKER_PLACEHOLDER));
+        let mut line = secrecy::ExposeSecret::expose_secret(password)
+            .as_bytes()
+            .to_vec();
+        line.push(b'\n');
+        self.stdin_calls
+            .lock()
+            .unwrap()
+            .push((command.clone(), line));
+        let output = self.execute(&command).await;
+        Ok(Some(Box::new(FinishedExec(Some(output)))))
+    }
+
     async fn open_shell(&mut self, _size: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
         Err(SshError::ChannelError(
             "in diesem Test nicht unterstützt".to_string(),
@@ -278,6 +316,55 @@ impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
 
     async fn disconnect(&mut self) -> Result<(), SshError> {
         Ok(())
+    }
+}
+
+/// Spec 0018: how [`MockSshTransport`] records the sudo prompt marker.
+pub(crate) const SUDO_MARKER_PLACEHOLDER: &str = "<marker>";
+/// Spec 0018: how [`MockSshTransport`] records the marker printed after
+/// `sudo -v`.
+pub(crate) const SUDO_DONE_PLACEHOLDER: &str = "<done>";
+
+/// `text` with every random sudo prompt marker replaced by
+/// [`SUDO_MARKER_PLACEHOLDER`].
+pub(crate) fn without_sudo_marker(text: &str) -> String {
+    let done = regex::Regex::new(r"smart-ssh-sudo-done-[0-9a-f]{16}:").expect("valid regex");
+    let text = done.replace_all(text, SUDO_DONE_PLACEHOLDER);
+    let re = regex::Regex::new(r"smart-ssh-sudo-[0-9a-f]{16}:").expect("valid regex");
+    re.replace_all(&text, SUDO_MARKER_PLACEHOLDER).into_owned()
+}
+
+/// `sudo systemctl restart nginx` as the mock records it with the password.
+pub(crate) const SUDO_RESTART: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit $s";
+pub(crate) const SUDO_STATUS: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl status nginx; s=$?; sudo -k; exit $s";
+
+/// `command` (`sudo …`) as the mock records it with the password.
+pub(crate) fn sudo_fed(command: &str) -> String {
+    let rest = command.strip_prefix("sudo").expect("a sudo command");
+    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; s=$?; sudo -k; exit $s")
+}
+
+/// `command` (`sudo …`) as the mock records it with the password on a
+/// session whose shell is not read as POSIX.
+pub(crate) fn sudo_fed_other_shell(command: &str) -> String {
+    let rest = command.strip_prefix("sudo").expect("a sudo command");
+    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; exit $status")
+}
+
+/// A command whose result is already known.
+struct FinishedExec(Option<Result<CommandOutput, SshError>>);
+
+#[async_trait]
+impl ssh_manager_core::ssh::RunningExec for FinishedExec {
+    async fn run(
+        mut self: Box<Self>,
+        _cancel: tokio::sync::oneshot::Receiver<()>,
+        _sink: ssh_manager_core::ssh::ExecOutputSink,
+    ) -> Result<ssh_manager_core::ssh::ExecOutcome, SshError> {
+        Ok(ssh_manager_core::ssh::ExecOutcome {
+            output: self.0.take().expect("run once")?,
+            cancelled: false,
+        })
     }
 }
 
@@ -329,6 +416,14 @@ pub(crate) fn test_session_allowing_everything(
     session_with_ai_provider_allowing_everything(MockAiProvider::new(ai_events), transport)
 }
 
+/// Allow-everything rules, and the session runs as the local pseudo-server:
+/// tests that pass an empty profile store would otherwise see a missing row of
+/// a real server, which blocks auto runs (issue #1952).
+pub(crate) fn allow_everything_as_local_server(session: &mut Session) {
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID);
+}
+
 /// Wie [`session_with_ai_provider`], aber mit einer Filter-Engine, die alles
 /// erlaubt.
 pub(crate) fn session_with_ai_provider_allowing_everything(
@@ -346,7 +441,7 @@ pub(crate) fn session_with_ai_provider(
 ) -> Session {
     let session = Session::new(SessionParts {
         transport: crate::session::SessionTransport::new(Box::new(transport)),
-        server_id: ServerId::new(),
+        server_id: crate::dto::LOCAL_SERVER_ID,
         tags: Vec::new(),
         redactor: crate::session::SwappableRedactor::new(Box::new(DefaultOutputRedactor::new())),
         ai: AiConfig {
@@ -380,6 +475,7 @@ pub(crate) fn session_with_ai_provider(
             // prüfen, setzen es ausdrücklich über
             // `set_red_risk_always_confirm_for_tests(false)`.
             red_risk_always_confirm: true,
+            posix_shell: std::sync::atomic::AtomicBool::new(true),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),
@@ -440,6 +536,23 @@ pub(crate) fn session_with_second_opinion(
         ai_providers::ProviderBudgetGuard::new(),
     )));
     session
+}
+
+/// The command that `under_posix_sh` wrapped into `line` (`/bin/sh -c` and
+/// one quoted word), so the checks below read the sudo command itself.
+pub(crate) fn under_posix_sh_inner(line: &str) -> String {
+    let word = line
+        .strip_prefix("/bin/sh -c ")
+        .unwrap_or_else(|| panic!("not run under /bin/sh -c: {line}"));
+    let (mut out, mut quoted, mut chars) = (String::new(), false, word.chars());
+    while let Some(c) = chars.next() {
+        match (quoted, c) {
+            (_, '\'') => quoted = !quoted,
+            (false, '\\') => out.extend(chars.next()),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 pub(crate) fn output(stdout: &str) -> CommandOutput {

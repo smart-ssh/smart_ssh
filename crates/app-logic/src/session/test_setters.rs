@@ -69,6 +69,13 @@ impl Session {
         self.parts.safety.red_risk_always_confirm = value;
     }
 
+    pub fn set_command_shell_for_tests(&mut self, value: ssh_manager_core::ssh::CommandShell) {
+        self.parts.safety.posix_shell.store(
+            value == ssh_manager_core::ssh::CommandShell::Posix,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+    }
+
     pub fn set_chat_session_id_for_tests(&mut self, value: AsyncMutex<Option<uuid::Uuid>>) {
         self.parts.persistence.chat_session_id = value;
     }
@@ -130,6 +137,6 @@ impl Session {
         &self,
         watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
     ) {
-        self.capabilities.set_loss_watch(watch);
+        *lock_tolerating_poison(&self.transport.loss_watch) = watch;
     }
 }

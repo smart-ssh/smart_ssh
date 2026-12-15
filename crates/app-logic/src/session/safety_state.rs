@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex as StdMutex};
 
 use ssh_manager_core::ai::AiProvider;
 
+use ssh_manager_core::ssh::{CommandShell, SshTransport};
+
 use super::{CommandEvaluator, SwappableSudoPassword};
 
 /// Issue #871: everything of a session that belongs to the safety model.
@@ -22,8 +24,7 @@ pub struct SafetyState {
     /// Spec 0026, Abschnitt 3: `Some`, wenn die optionale KI-Zweitmeinung
     /// zur Daten-Risiko-Achse aktiviert ist UND ein gültiger, separater
     /// Provider dafür konfiguriert ist — einmalig bei `connect()` aus den
-    /// `tauri-plugin-store`-Einstellungen aufgelöst (analog zu
-    /// `ai_provider_label`/`ai_model` oben), nicht bei jedem Aktionsvorschlag
+    /// `tauri-plugin-store`-Einstellungen aufgelöst, nicht bei jedem Aktionsvorschlag
     /// neu gelesen. Ein während einer laufenden Session geänderter Wert
     /// greift dadurch erst bei der nächsten `connect()` — ein bewusster,
     /// kleiner Scope-Kompromiss: eine Live-Aktualisierung mitten in einer
@@ -53,6 +54,12 @@ pub struct SafetyState {
     /// bestehender Test mit rotem Kommando und Allow-Regel sichtbar bricht,
     /// statt still auf „aus" zu laufen.
     pub red_risk_always_confirm: bool,
+    /// `true` only while the shell that runs this session's commands is sh,
+    /// bash, dash, ksh, ash, mksh or posh (`SshTransport::probe_command_shell`), determined
+    /// at connect and again for every new connection of a reconnect. The
+    /// filter reads commands as a POSIX shell does: on any other shell a
+    /// command never runs without confirmation.
+    pub posix_shell: std::sync::atomic::AtomicBool,
     /// Issue #464 (Spec 0038): the edition's transform for approved text right
     /// before it is sent (`AppState.outgoing_transform`). `None`: text is sent
     /// unchanged.
@@ -62,16 +69,15 @@ pub struct SafetyState {
     /// KI-Kontext gelangt ist (Kommando-Ausgabe, SFTP-Dateiinhalt oder
     /// Server-/Gruppen-Notiz im System-Prompt) — anders als
     /// `auto_continue_stop` **niemals** zurückgesetzt, auch nicht über neue
-    /// Nutzer-Nachrichten hinweg (ersetzt damit die alte, pro-Turn
-    /// zurückgesetzte SEC-03-Bremse, s. `orchestration::handle_action_
-    /// proposed`-Kommentar an der Eskalationsstelle für die Begründung).
+    /// Nutzer-Nachrichten hinweg: einmal in den Kontext gelangter fremder
+    /// Inhalt bleibt in der Historie, ein Zurücksetzen würde die Eskalation
+    /// trotzdem noch wirksamen Inhalts abschalten.
     /// Initialisiert mit `true`, wenn die Sitzung bereits mit Notizen oder
     /// (künftig, Spec 0034) vorbelasteter Historie startet — s.
     /// `history_contains_untrusted_content`.
     pub untrusted_content_ingested: std::sync::atomic::AtomicBool,
     /// Spec 0039, Abschnitt 5.1: einmalig bei `connect()` vom Server-Profil
-    /// übernommen (analog zu `ai_provider_label`/`risk_second_opinion_
-    /// provider` oben) — steuert, wie stark eskaliert wird, NACHDEM
+    /// übernommen (analog zu `risk_second_opinion_provider`) — steuert, wie stark eskaliert wird, NACHDEM
     /// `untrusted_content_ingested` gesetzt ist. Das Fencing selbst
     /// (Abschnitt 3/4) läuft davon unabhängig immer.
     pub post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy,
@@ -125,10 +131,9 @@ pub struct SafetyState {
     /// connect, then mirrors the latest redactor rebuild (incomplete stays
     /// `true` until a complete rebuild replaces the literal set).
     pub redaction_incomplete: std::sync::atomic::AtomicBool,
-    /// MCP-Ausschluss aus der rollierenden Summary (Nachtrag zu Spec 0057
-    /// §2.1, Entscheidung: die Summary bildet Chat-Kontinuität ab,
+    /// MCP-Ausschluss aus der rollierenden Summary (Spec 0057 §2.1; die Summary bildet Chat-Kontinuität ab,
     /// MCP-Verkehr ist kein Chat — Audit bleibt vollständig im Ledger,
-    /// Etappe 1, unabhängig davon). Parallel zu `context.history` geführt
+    /// unabhängig davon). Parallel zu `context.history` geführt
     /// (Index `i` sagt, ob `context.history[i]` MCP-originiert ist,
     /// `true` ⟺ die Nachricht wurde mit `persist: false` gepusht) —
     /// `ChatMessage` selbst trägt keine Herkunftsinformation (kein
@@ -137,10 +142,10 @@ pub struct SafetyState {
     /// push_history_scoped` gepflegt, IM SELBEN `context`-Lock wie der
     /// `history.push` selbst (atomar, keine zwei Nachrichten können sich
     /// zwischen den beiden Pushes einschieben) — dieselbe Quelle der
-    /// Wahrheit wie der bereits bestehende `persist`-Parameter, der auch
-    /// den `chat_messages`-Persistenz-Ausschluss steuert (Spec 0034 §10),
-    /// hier nur zusätzlich für die Kompaktierung gespiegelt statt eines
-    /// zweiten, divergierenden Mechanismus. `StdMutex` statt `AsyncMutex`:
+    /// Wahrheit wie der `persist`-Parameter, der auch den
+    /// `chat_messages`-Persistenz-Ausschluss steuert (Spec 0034 §10); der
+    /// Spiegel hier dient der Kompaktierung, ein zweiter Mechanismus
+    /// entfällt damit. `StdMutex` statt `AsyncMutex`:
     /// nur kurze, nie über einen `.await`-Punkt gehaltene Push-Operationen,
     /// wie bei `pending_action`.
     pub mcp_origin_flags: StdMutex<Vec<bool>>,
@@ -149,4 +154,15 @@ pub struct SafetyState {
     /// also auch vor dem Setzen des Indikators). Ein weiterer MCP-Vorschlag
     /// wird dann abgewiesen.
     pub mcp_confirmation_claim: std::sync::atomic::AtomicBool,
+}
+
+impl SafetyState {
+    /// Records the shell of a new connection (reconnect). Not POSIX while the
+    /// probe runs.
+    pub(crate) async fn reprobe_command_shell(&self, transport: &mut dyn SshTransport) {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.posix_shell.store(false, SeqCst);
+        let shell = transport.probe_command_shell().await;
+        self.posix_shell.store(shell == CommandShell::Posix, SeqCst);
+    }
 }

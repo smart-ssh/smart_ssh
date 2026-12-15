@@ -66,6 +66,7 @@ export function useConnectionTest({ serverId, buildInput, setError }: Options) {
           fingerprint: result.kind === "hostKeyUnknown" ? result.fingerprint : result.actualFingerprint,
           expectedFingerprint: result.kind === "hostKeyMismatch" ? result.expectedFingerprint : null,
           keyType: result.keyType,
+          knownKeys: result.kind === "hostKeyMismatch" ? result.knownKeys : undefined,
         });
       }
     } catch (err) {

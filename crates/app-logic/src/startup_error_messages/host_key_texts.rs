@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use crate::startup_texts::render;
+
 use super::{cannot_start_title, sanitize_path_for_display, DialogText, Language};
 
 /// Text für eine alte `host_keys.json`, die sich für den einmaligen Umzug in
@@ -11,40 +13,16 @@ use super::{cannot_start_title, sanitize_path_for_display, DialogText, Language}
 /// und derselben Fehlerklasse wie Fall 4 (Datenverzeichnis-Zugriffsproblem):
 /// Die Datei liegt im selben Datenverzeichnis wie die SQLite-Datenbank.
 ///
-/// Spec 0071, A11b/T11c: Die englische Fassung trägt die Sicherheitswarnung
+/// Spec 0071, A11b/T11c: Jede Fassung trägt die Sicherheitswarnung
 /// **ebenso ausdrücklich** wie die deutsche. Dieser Text steht auf einem
 /// Pfad, an dem ein Nutzer die gesamte TOFU-Pinning-Historie wegwirft; eine
 /// abgeschwächte Übersetzung wäre hier kein Schönheitsfehler, sondern ein
 /// Sicherheitsfehler.
 pub fn legacy_host_key_file_failure_text(path: &Path, language: Language) -> DialogText {
     let path = sanitize_path_for_display(path);
-    let message = match language {
-        Language::De => format!(
-            "Der Host-Key-Speicher von Smart SSH konnte nicht geladen werden (Datei \
-             beschädigt oder Zugriffsproblem).\n\n\
-             Bitte die Zugriffsrechte für dieses Verzeichnis prüfen. Ist die Datei \
-             beschädigt, kann sie gelöscht werden — bereits bekannte Server-Fingerabdrücke \
-             müssen dann beim nächsten Verbindungsaufbau erneut bestätigt werden. \
-             Achtung: eine erneute Erstbestätigung bietet KEINEN Schutz vor einem seither \
-             untergeschobenen Server — prüfe unbekannte Fingerabdrücke nach dem Löschen \
-             gegen eine vertrauenswürdige Quelle (z. B. beim Serverbetreiber nachfragen), \
-             statt sie blind zu bestätigen.\n\n\
-             Datenpfad: {path}"
-        ),
-        Language::En => format!(
-            "Smart SSH's host-key store could not be loaded (file damaged or access \
-             problem).\n\n\
-             Please check the access permissions for this directory. If the file is \
-             damaged it can be deleted — already known server fingerprints then have to be \
-             confirmed again on the next connection. Careful: confirming again offers NO \
-             protection against a server that was swapped out in the meantime — after \
-             deleting, check unknown fingerprints against a trustworthy source (for example \
-             by asking the server operator) instead of confirming them blindly.\n\n\
-             Data path: {path}"
-        ),
-    };
+    let message = render(language, "host_key.legacy", &[("path", &path)]);
     DialogText {
-        title: cannot_start_title(language).to_string(),
+        title: cannot_start_title(language),
         message,
     }
 }
@@ -56,28 +34,9 @@ pub fn legacy_host_key_file_failure_text(path: &Path, language: Language) -> Dia
 /// fingerprints are still in the database and are not lost.
 pub fn host_key_database_failure_text(db_path: &Path, language: Language) -> DialogText {
     let path = sanitize_path_for_display(db_path);
-    let message = match language {
-        Language::De => format!(
-            "Die bekannten Server-Fingerabdrücke von Smart SSH konnten nicht aus der \
-             verschlüsselten Datenbank gelesen werden.\n\n\
-             Es wurde nichts gelöscht oder verändert. Prüfe, ob das Datenverzeichnis \
-             erreichbar ist und genug Speicherplatz hat, und starte Smart SSH erneut. \
-             Kommt derselbe Fehler wieder, nennt das Log die genaue Ursache; ein \
-             Backup lässt sich über „Neu anfangen“ einspielen.\n\n\
-             Datenpfad: {path}"
-        ),
-        Language::En => format!(
-            "Smart SSH could not read its known server fingerprints from the encrypted \
-             database.\n\n\
-             Nothing was deleted or changed. Check that the data directory is reachable \
-             and has enough free space, then start Smart SSH again. If the same error \
-             comes back, the log names the exact cause; a backup can be restored through \
-             \"Start over\".\n\n\
-             Data path: {path}"
-        ),
-    };
+    let message = render(language, "host_key.database", &[("path", &path)]);
     DialogText {
-        title: cannot_start_title(language).to_string(),
+        title: cannot_start_title(language),
         message,
     }
 }

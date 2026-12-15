@@ -511,6 +511,8 @@ fn failure(
         running_operations: Vec::new(),
         server_logging: false,
         sudo_auth: None,
+        unsafe_sftp_server_confirmation: None,
+        unsafe_sftp_server_auth: None,
     })
 }
 
@@ -532,6 +534,15 @@ pub(crate) fn revoke_for_server(
         .collect()
 }
 
+/// Spec 0067, A3: what the user consented to when asked about an unsafe
+/// `sftp-server`: this path, started with this sudo auth mode (`"nopasswd"` |
+/// `"password"`). Anything else the probes report asks again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct UnsafeConsent<'a> {
+    pub path: &'a str,
+    pub sudo_auth: &'a str,
+}
+
 /// Issue #1194: [`enable`] for a stored server. Refuses with
 /// `DisabledForServer` — before any probe reaches the transport — when the
 /// profile does not allow elevated rights.
@@ -540,6 +551,7 @@ pub(crate) async fn enable_for_server(
     server: &ssh_manager_core::profiles::Server,
     requested_user: Option<&str>,
     confirm_stop: bool,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     if !server.elevation_allowed {
@@ -561,6 +573,7 @@ pub(crate) async fn enable_for_server(
         server.sftp_server_path.as_deref(),
         requested_user,
         confirm_stop,
+        confirmed_unsafe_sftp_server,
         access,
     )
     .await
@@ -587,6 +600,7 @@ pub(crate) async fn enable(
     override_path: Option<&str>,
     requested_user: Option<&str>,
     confirm_stop: bool,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     let target_user = requested_user
@@ -609,11 +623,21 @@ pub(crate) async fn enable(
                 running_operations: running,
                 server_logging: false,
                 sudo_auth: None,
+                unsafe_sftp_server_confirmation: None,
+                unsafe_sftp_server_auth: None,
             });
         }
         stop_running_and_wait(ctx.registry, ctx.session_id).await;
     }
-    enable_after_confirmation(ctx, login, override_path, requested_user, access).await
+    enable_after_confirmation(
+        ctx,
+        login,
+        override_path,
+        requested_user,
+        confirmed_unsafe_sftp_server,
+        access,
+    )
+    .await
 }
 
 /// [`enable`] ohne die Prüfung auf laufende Operationen (Issue #622). Der
@@ -625,6 +649,7 @@ pub(crate) async fn enable_after_confirmation(
     login: &str,
     override_path: Option<&str>,
     requested_user: Option<&str>,
+    confirmed_unsafe_sftp_server: Option<UnsafeConsent<'_>>,
     access: &BrowserAccess,
 ) -> CommandResult<ElevationResultDto> {
     let session = ctx.session;
@@ -781,6 +806,33 @@ pub(crate) async fn enable_after_confirmation(
         }
     }
 
+    // Spec 0067, A3: both ways to start (sudo allows the command, stored
+    // password) end here with an unsafe path. The consent is the pair the user
+    // was shown: the unsafe path and the sudo auth mode. It covers this one call
+    // and only the same result — another path (the binary was swapped meanwhile)
+    // or another auth mode asks again.
+    let sudo_auth = if use_password { "password" } else { "nopasswd" };
+    if let Some(unsafe_path) = unsafe_path.as_ref().filter(|path| {
+        confirmed_unsafe_sftp_server
+            != Some(UnsafeConsent {
+                path: path.as_str(),
+                sudo_auth,
+            })
+    }) {
+        return Ok(ElevationResultDto {
+            active: false,
+            target_user,
+            sftp_server_path: path_for_dto,
+            failure: None,
+            warning: None,
+            running_operations: Vec::new(),
+            server_logging: false,
+            sudo_auth: None,
+            unsafe_sftp_server_confirmation: Some(unsafe_path.clone()),
+            unsafe_sftp_server_auth: Some(sudo_auth),
+        });
+    }
+
     let opened = if use_password {
         open_with_password(session, &path, &target_user, stored_password.as_deref()).await
     } else {
@@ -841,7 +893,9 @@ pub(crate) async fn enable_after_confirmation(
                 }),
                 running_operations: Vec::new(),
                 server_logging,
-                sudo_auth: Some(if use_password { "password" } else { "nopasswd" }),
+                sudo_auth: Some(sudo_auth),
+                unsafe_sftp_server_confirmation: None,
+                unsafe_sftp_server_auth: None,
             })
         }
         Err(OpenFailure::WrongPassword) => failure(
@@ -877,7 +931,7 @@ enum OpenFailure {
 
 /// Issue #1191: opens the channel with `sudo -S -k -p '<marker>'` and the
 /// stored sudo password. The transport writes the password only after the
-/// marker appeared on stderr; the password is not part of any text here.
+/// marker is the whole last line of stderr; the password is not part of any text here.
 /// Issue #1192: first with the logging arguments; when sudo says that command
 /// is not allowed, one retry without arguments (fresh marker). Returns the
 /// channel and whether it logs on the server.
