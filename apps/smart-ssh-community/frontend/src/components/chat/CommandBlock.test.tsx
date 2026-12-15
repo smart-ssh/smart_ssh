@@ -45,14 +45,6 @@ async function layoutSettled() {
   });
 }
 
-/** Lets the read of the stored display choice finish and reach the component. */
-async function preferenceSettled() {
-  await act(async () => {
-    await Promise.allSettled(vi.mocked(settingsStore).mock.results.map((r) => r.value));
-    for (let i = 0; i < 5; i++) await Promise.resolve();
-  });
-}
-
 beforeEach(() => {
   clearCommandLayoutCache();
   stored.clear();
@@ -220,12 +212,7 @@ describe("CommandBlock", () => {
   async function copyWith(select: (code: HTMLElement) => Range) {
     vi.mocked(commandDisplayLayout).mockResolvedValue(CHAIN_LINES);
     renderBlock();
-    await screen.findByText("echo a;");
-    // The stored display choice is read after the first render. Let it settle
-    // before selecting, so a late switch of the view cannot replace the nodes
-    // the range points into (ADR 0122).
-    await preferenceSettled();
-    const code = screen.getByText("echo a;").closest("code")!;
+    const code = (await screen.findByText("echo a;")).closest("code")!;
     window.getSelection()!.removeAllRanges();
     window.getSelection()!.addRange(select(code));
     const setData = vi.fn();
