@@ -24,6 +24,7 @@ mod patterns;
 mod sftp_word_check;
 mod sql_statement;
 mod types;
+mod unquoted_forms;
 mod wrapper_state;
 
 #[cfg(test)]

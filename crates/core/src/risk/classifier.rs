@@ -7,12 +7,13 @@ use crate::filter::{
 
 use super::patterns::{
     best_match, data_risk_patterns, secret_path_patterns, server_risk_patterns,
-    SECRET_FILE_CANDIDATES, SECRET_PATH_HINTS, SECRET_READ_COMMANDS, SECRET_RELATIVE_PREFIXES,
-    SFTP_SERVER_INVOCATION, SSH_KEY_GLOB_CANDIDATES,
+    SECRET_DIRECTORY_NAMES, SECRET_FILE_CANDIDATES, SECRET_PATH_HINTS, SECRET_READ_COMMANDS,
+    SECRET_RELATIVE_PREFIXES, SFTP_SERVER_INVOCATION, SSH_KEY_GLOB_CANDIDATES,
 };
 use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
 use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::{RiskAssessment, RiskLevel};
+use super::unquoted_forms::{dd_writes_relative_device, unquoted_server_risk, DD_DEVICE_REASON};
 
 /// Regelbasierter Klassifikator (Spec 0026, Abschnitt 2) —
 /// zustandslos, hält keine eigenen Daten (die Musterlisten sind
@@ -221,18 +222,6 @@ fn rate_segments(
     // auch die aufgelöste Form prüfen — dasselbe Dual-Text-Muster wie
     // ADR 0002, hier für die Risiko-Einschätzung statt für Regeln.
     segments.extend(resolved);
-    // Issue #1725 (ADR 0167): quote- and escape-free forms (with their
-    // wrapper-resolved forms), rated for the server axis only (a match can
-    // only raise the rating). They catch `fi"nd" . -delete`,
-    // `zfs des\troy` and `drop\ table t`, which the quote-sensitive
-    // patterns miss. A set, because the raw, lower-case, resolved and
-    // whole-command forms mostly strip to the same text.
-    let unquoted: std::collections::BTreeSet<String> = segments
-        .iter()
-        .filter(|segment| segment.contains(['\'', '"', '\\']))
-        .map(|segment| strip_quotes(&segment.to_lowercase()))
-        .flat_map(|stripped| [resolve_effective_command(&stripped), stripped])
-        .collect();
     // Trailing-space form (issue #374): `segment_command` trims every
     // segment, so `rm  ` inside a chain reaches the patterns as `rm`,
     // while the same text classified alone matches the `rm *` glob. Also
@@ -244,17 +233,10 @@ fn rate_segments(
         .map(|segment| format!("{segment} "))
         .collect();
     segments.extend(padded);
-
-    for stripped in &unquoted {
-        if let Some((level, reason)) = best_match(server_risk_patterns(), stripped) {
-            if level > acc.server_risk {
-                acc.server_risk = level;
-                acc.server_risk_reason = Some(reason);
-            }
-        }
-        if acc.server_risk < RiskLevel::Red && destructive_sql(stripped) {
-            acc.server_risk = RiskLevel::Red;
-            acc.server_risk_reason = Some(SQL_DESTRUCTIVE_REASON);
+    if let Some((level, reason)) = unquoted_server_risk(&segments) {
+        if level > acc.server_risk {
+            acc.server_risk = level;
+            acc.server_risk_reason = Some(reason);
         }
     }
 
@@ -288,27 +270,6 @@ fn rate_segments(
         }
     }
     segments
-}
-
-const DD_DEVICE_REASON: &str = "Direktes Schreiben auf ein Blockgerät (dd of=/dev/...)";
-
-/// Issue #1725: `cd /dev && dd if=x of=sdb` writes a block device through a
-/// relative path. Rated when a `cd` of the command leads into a `dev`
-/// directory (any path component named `dev`, `..` is not resolved) and a
-/// `dd` segment has a relative `of=` target. A `cd` whose target cannot be
-/// determined does not count here (it would rate every `dd of=file` after
-/// `cd "$dir"`); the absolute form is covered by the `dd` pattern.
-fn dd_writes_relative_device(command: &str, segments: &[String]) -> bool {
-    static DD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let dd = DD.get_or_init(|| {
-        regex::Regex::new(r#"^(?:\S*/)?dd[\s<>](?:.*\s)?["']?of=["']?[^/~\s"'$]"#)
-            .expect("builtin dd pattern is valid")
-    });
-    segments
-        .iter()
-        .any(|segment| dd.is_match(&segment.to_lowercase()))
-        && cd_prefixes(command)
-            .is_some_and(|prefixes| prefixes.iter().any(|p| p.split('/').any(|c| c == "dev")))
 }
 
 /// Ergebnis der Secret-Pfad- bzw. `sftp-server`-Prüfung (Issue #109).
@@ -772,18 +733,9 @@ pub(super) struct ShellWord {
 /// `/etc/ssl/private`).
 fn is_secret_directory(word: &str) -> bool {
     let trimmed = word.trim_end_matches('/');
-    [
-        ".ssh",
-        ".gnupg",
-        ".aws",
-        ".kube",
-        ".docker",
-        ".azure",
-        ".terraform.d",
-        ".config/gcloud",
-    ]
-    .iter()
-    .any(|dir| trimmed == *dir || trimmed.ends_with(&format!("/{dir}")))
+    SECRET_DIRECTORY_NAMES
+        .iter()
+        .any(|dir| trimmed == *dir || trimmed.ends_with(&format!("/{dir}")))
         || trimmed.ends_with("/etc/ssl/private")
 }
 
@@ -1198,7 +1150,7 @@ fn glob_to_regex(glob: &str) -> Option<regex::Regex> {
 /// Ziele von `cd`/`pushd` als Präfixe (`"/etc/"`), je Teilkommando; ohne
 /// Ziel bzw. `~` das Home-Verzeichnis. `None`, wenn ein Ziel nicht prüfbar
 /// ist (Variable, Platzhalter, Kommando-Substitution).
-fn cd_prefixes(command: &str) -> Option<Vec<String>> {
+pub(super) fn cd_prefixes(command: &str) -> Option<Vec<String>> {
     let mut prefixes = Vec::new();
     for segment in segment_command(command) {
         let words = shell_words(&segment.to_lowercase());

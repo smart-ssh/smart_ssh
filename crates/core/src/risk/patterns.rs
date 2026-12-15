@@ -317,6 +317,18 @@ pub(super) const SECRET_PATH_HINTS: &[&str] = &[
     ".azure",
 ];
 
+/// Names of whole directories that hold credentials (archive/transfer check).
+pub(super) const SECRET_DIRECTORY_NAMES: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".kube",
+    ".docker",
+    ".azure",
+    ".terraform.d",
+    ".config/gcloud",
+];
+
 /// Aufruf von `sftp-server` am Anfang eines Teilkommandos, direkt oder per
 /// `sudo`/`doas` mit beliebigen Optionen (ADR 0058 §8). Gemeinsam genutzt
 /// vom Rot-Muster und von `classifier::sftp_server_invocation_reason`.
