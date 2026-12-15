@@ -32,8 +32,7 @@ fn glob_segment_matches(pattern: &str, segment: &str) -> bool {
         return false;
     }
     let mut regex = String::from("^");
-    let mut chars = pattern.chars();
-    while let Some(ch) = chars.next() {
+    for ch in pattern.chars() {
         match ch {
             '*' => regex.push_str(".*"),
             '?' => regex.push('.'),
@@ -75,7 +74,7 @@ fn glob_names_secret_directory(path: &str) -> bool {
 /// `--directory=dir`, and GNU's unambiguous long-option prefixes
 /// (`--dir`, `--direct…`). Reading more words as directories than tar does
 /// only errs towards asking.
-fn directory_option_values<'a>(words: &'a [ShellWord], index: usize) -> Vec<&'a str> {
+fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
     let text = words[index].text.as_str();
     let next = words.get(index + 1).map(|next| next.text.as_str());
     let mut values = Vec::new();
