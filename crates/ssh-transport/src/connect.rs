@@ -55,10 +55,7 @@ pub enum ConnectOutcome {
 /// hält die Referenz über `.await`-Punkte hinweg — ohne den Bound ist die
 /// von `connect()` zurückgegebene Future nicht `Send`, was jeden Aufrufer
 /// bricht, der (wie ein Tauri-`#[tauri::command]`) selbst eine `Send`-Future
-/// braucht. Nachträglich beim Verdrahten in `crates/app-shell` (Spec 0007,
-/// Teil 2) aufgefallen, nicht beim ursprünglichen Schreiben dieser Funktion
-/// (die Integrationstests riefen `connect()` bislang nur direkt in
-/// `#[tokio::test]`s auf, wo eine `Send`-Future nicht verlangt wird).
+/// braucht (etwa ein Tauri-`#[tauri::command]` in `crates/app-shell`).
 ///
 /// **Jump-Hosts (`remaining_hops`-Zweig):** die Verkettung über
 /// `channel_open_direct_tcpip` + `Channel::into_stream()` +
@@ -655,10 +652,9 @@ fn hop_label(hop: &Hop) -> String {
 /// Issue #51: Namensauflösung und TCP-Verbindung des ersten Hops als zwei
 /// eigene, aufgezeichnete Schritte.
 ///
-/// Vorher reichte `connect` `(host, port)` an `russh::client::connect`
-/// durch, das intern genau dasselbe tut: `TcpStream::connect` auf die
-/// aufgelösten Adressen (jede der Reihe nach, der letzte Fehler gewinnt),
-/// danach `set_nodelay` und `connect_stream`. Hier steht derselbe Ablauf
+/// Der Ablauf entspricht dem von `russh::client::connect`: `TcpStream::connect`
+/// auf die aufgelösten Adressen (jede der Reihe nach, der letzte Fehler
+/// gewinnt), danach `set_nodelay` und `connect_stream`. Er ist hier
 /// ausgeschrieben, damit sich Auflösung und Verbindung getrennt messen
 /// lassen. Der Hostname bleibt der Schlüssel der Host-Key-Prüfung (der
 /// Handler bekommt `first_hop.host`, nicht die IP).

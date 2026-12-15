@@ -76,7 +76,7 @@ fn permission_bits(metadata: &std::fs::Metadata) -> u32 {
 /// Home directory of the user running the app, as the start directory of
 /// the local pseudo-server (issue #10) — the counterpart of the login home
 /// a real SFTP server resolves `"."` to. `None` if it cannot be determined;
-/// callers then keep the process cwd as before.
+/// callers then use the process cwd.
 pub(crate) fn user_home_dir() -> Option<PathBuf> {
     std::env::home_dir().filter(|home| home.is_absolute())
 }
@@ -86,7 +86,7 @@ pub(crate) fn user_home_dir() -> Option<PathBuf> {
 /// onto `home`; an absolute path — anything starting with a root or, on
 /// Windows, a drive/UNC prefix — is returned unchanged. Without a known
 /// `home` (and for the empty string) the path stays as it is, i.e. relative
-/// to the process cwd, exactly as before this change.
+/// to the process cwd.
 pub(crate) fn resolve_against_home(home: Option<&Path>, path: &str) -> PathBuf {
     let raw = Path::new(path);
     let anchored = matches!(
@@ -616,7 +616,7 @@ mod tests {
     }
 
     /// Issue #10: `"."` lists the home directory, not the process cwd, and
-    /// the returned paths stay relative (`./name`) as before.
+    /// the returned paths stay relative (`./name`).
     #[tokio::test]
     async fn test_list_dot_lists_home_not_process_cwd() {
         let home = tempfile::tempdir().unwrap();
@@ -855,7 +855,7 @@ mod tests {
     }
 
     /// Issue #10: absolute paths ignore the home directory entirely and
-    /// come back exactly as before (`list_dir` paths = `entry.path()`).
+    /// come back unchanged (`list_dir` paths = `entry.path()`).
     #[tokio::test]
     async fn test_absolute_paths_are_unaffected_by_home() {
         let home = tempfile::tempdir().unwrap();

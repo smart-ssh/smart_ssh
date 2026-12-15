@@ -695,9 +695,9 @@ where
 #[cfg(test)]
 mod map_sftp_error_tests {
     //! Issue #155 (Spec 0069, Teil A3): Einordnung von SFTP-Fehlern, wenn
-    //! die Sitzung darunter weg ist. **Gegenbeweis**: vor dem Fix bildete
-    //! `map_sftp_error` jeden der „Sitzung weg"-Fälle unten auf
-    //! `ChannelError` (`SSH_CHANNEL_ERROR`) ab.
+    //! die Sitzung darunter weg ist: `map_sftp_error` bildet jeden der
+    //! „Sitzung weg"-Fälle unten auf `SessionClosed` ab, nie auf
+    //! `ChannelError` (`SSH_CHANNEL_ERROR`).
     use std::io::{Error as IoError, ErrorKind};
     use std::sync::Weak;
 

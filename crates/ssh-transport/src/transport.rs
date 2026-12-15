@@ -64,8 +64,8 @@ pub struct RusshTransport {
 /// weitere Nachrichten gewartet, der Channel wird stattdessen sauber
 /// geschlossen. So kann ein feindlicher/fehlerhafter Server (z. B. `yes
 /// AAAA | head -c 5G`) den Prozessspeicher nicht mehr über das konfigurierte
-/// Limit hinaus belegen, bevor der Cap greift — anders als zuvor, wo alle
-/// `ChannelMsg`s erst vollständig in einem `Vec` gesammelt wurden.
+/// Limit hinaus belegen, bevor der Cap greift; die `ChannelMsg`s werden nicht
+/// erst vollständig gesammelt.
 async fn drain_channel(
     channel: ReplayChannel,
     max_output_bytes: usize,

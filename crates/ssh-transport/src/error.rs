@@ -241,9 +241,8 @@ mod map_russh_error_tests {
 
     /// Issue #96: dieselben vier Abbruch-Fehler auf einer **aufgebauten**
     /// Sitzung ergeben `SessionClosed` (`SSH_SESSION_CLOSED`), nie
-    /// `ConnectionClosed` (`SSH_CONNECTION_CLOSED`). Gegenbeweis: mit
-    /// `map_russh_error` an den Sitzungs-Aufrufstellen (Stand vor dem Fix)
-    /// kam hier `ConnectionClosed` heraus.
+    /// `ConnectionClosed` (`SSH_CONNECTION_CLOSED`); `map_russh_error` allein
+    /// würde hier `ConnectionClosed` liefern.
     #[test]
     fn test_session_context_maps_closed_connection_to_session_closed() {
         let cases = [

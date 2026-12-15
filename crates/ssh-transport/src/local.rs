@@ -264,7 +264,7 @@ pub struct LocalTransport {
     /// and base for relative paths of the `LocalFileSession` from
     /// `open_sftp()` — the counterpart of the login home a real SSH server
     /// runs exec channels and SFTP in. `None` if it cannot be determined;
-    /// both then keep the process cwd as before.
+    /// both then use the process cwd.
     home: Option<PathBuf>,
 }
 
@@ -295,7 +295,7 @@ impl LocalTransport {
         // does (ADR 0059 assumes a home cwd). Only the working directory
         // changes, the command string is untouched. A home that is not an
         // existing directory would make every spawn fail, so it falls back
-        // to the process cwd (as before) instead of breaking the session.
+        // to the process cwd instead of breaking the session.
         // Issue #23: checked via `tokio::fs` so a slow (e.g. network-mounted)
         // home does not block a runtime worker thread; re-checked on every
         // call, so a home that appears or disappears mid-session is handled.
@@ -307,13 +307,9 @@ impl LocalTransport {
         cmd
             // `Command::spawn()` erbt `stdin` vom Elternprozess — ein Kommando, das auf
             // Eingabe wartet (`cat`, `read x`, `sudo` ohne `-S`), würde
-            // sonst unbegrenzt blockieren, während `execute_cancellable`
-            // (Trait-Default) `cancel` ignoriert und die Session-weite
-            // `transport`-Lock währenddessen gehalten wird — ein echter
-            // Hänger ohne UI-Ausweg, genau das, was diese Spec (§5,
-            // importiert aus Spec 0043 §1) ausdrücklich ausschließt. Ein
-            // Nullstream statt geerbtem stdin lässt solche Kommandos
-            // stattdessen sofort/schnell mit einem Fehler enden.
+            // sonst unbegrenzt blockieren (auch ein Abbruch beendet es erst
+            // über `terminate_tree`). Ein Nullstream lässt solche Kommandos
+            // sofort mit einem Fehler bzw. EOF enden.
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -515,8 +511,7 @@ impl SshTransport for LocalTransport {
     }
 
     fn set_max_output_bytes(&mut self, limit: usize) {
-        // s. `RusshTransport::set_max_output_bytes`-Kommentar (Spec 0043-
-        // Review-Fund): nach oben geklemmt, damit dieser Testhook den Cap
+        // s. `RusshTransport::set_max_output_bytes`-Kommentar : nach oben geklemmt, damit dieser Testhook den Cap
         // nur verschärfen (verkleinern), nie über den sicheren Default
         // hinaus lockern kann.
         self.max_output_bytes = limit.min(MAX_STREAM_OUTPUT_BYTES);

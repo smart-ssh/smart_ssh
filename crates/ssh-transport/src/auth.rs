@@ -643,13 +643,12 @@ async fn authenticate_via_agent(
     ))
 }
 
-/// Dünner Wrapper, der `russh::keys::agent::client::AgentClient` als
-/// `auth::Signer` nutzbar macht.
-///
-/// Signs with the fixed `identity` chosen by the caller's loop and reports
-/// failures as [`crate::error::TransportError`]: `auth_sign` forwards to
-/// `AgentClient::sign_request`, whose signature matches `Signer::auth_sign`
-/// almost exactly. The `key` russh passes in is ignored.
+/// `auth::Signer` over an agent connection, bound to one fixed `identity`
+/// chosen by the caller's loop in `authenticate_via_agent`: `auth_sign`
+/// forwards to `AgentClient::sign_request` with that identity and ignores the
+/// `key` russh passes in. Errors are reported as
+/// [`crate::error::TransportError`], so `map_transport_error` handles them like
+/// every other authentication failure.
 #[cfg(unix)]
 struct AgentSigner<'a> {
     client: &'a mut russh::keys::agent::client::AgentClient<tokio::net::UnixStream>,
