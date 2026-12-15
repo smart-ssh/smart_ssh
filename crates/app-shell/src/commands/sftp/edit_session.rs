@@ -376,24 +376,84 @@ pub async fn open_edit_copy(
         .ok()
         .and_then(|store| store.get(FILE_TYPE_APPS_KEY))
         .unwrap_or_default();
-    let (path, open_with) = edit_copy_to_open(
+    let os = app_logic::local_open::DesktopOs::current();
+    open_edit_copy_with(
         &state.sessions,
         crate::edit_copies::instance_root().as_deref(),
         session_id,
         &local_path,
         &apps,
         &crate::edit_copies::refused_program_dirs(),
+        |path, open_with| {
+            // The plugin launches `xdg-open` detached on Linux and reports
+            // success whether or not a handler exists, so the default
+            // application is started here and its exit status read.
+            if open_with.is_none() && xdg_open_applies(os) {
+                return run_xdg_open(path);
+            }
+            app.opener()
+                .open_path(path.to_string_lossy().into_owned(), open_with)
+                .map_err(|e| e.to_string())
+        },
+        text_editor_fallback(os),
+        |editor, path| editor.run(path),
+    )
+}
+
+/// The sequence behind [`open_edit_copy`]: resolve the copy and its program
+/// (`edit_copy_to_open`), open it with `opener(path, program)` and, without a
+/// set program, fall back to the text editor (`open_or_fall_back`). A type
+/// the desktop would run without a set program is refused before `opener`
+/// or `run` is called.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn open_edit_copy_with<E>(
+    sessions: &SessionManager,
+    edit_root: Option<&std::path::Path>,
+    session_id: SessionId,
+    local_path: &str,
+    apps: &serde_json::Value,
+    refused_dirs: &[std::path::PathBuf],
+    opener: impl FnOnce(&std::path::Path, Option<String>) -> Result<(), String>,
+    fallback: Option<E>,
+    run: impl FnOnce(&E, &std::path::Path) -> std::io::Result<()>,
+) -> CommandResult<()> {
+    let (path, open_with) = edit_copy_to_open(
+        sessions,
+        edit_root,
+        session_id,
+        local_path,
+        apps,
+        refused_dirs,
     )?;
     let program_set = open_with.is_some();
-    let opened = app
-        .opener()
-        .open_path(path.to_string_lossy().into_owned(), open_with);
-    open_or_fall_back(
-        program_set,
-        opened.map_err(|e| e.to_string()),
-        text_editor_fallback(app_logic::local_open::DesktopOs::current()),
-        |editor| editor.run(&path),
-    )
+    let opened = opener(&path, open_with);
+    open_or_fall_back(program_set, opened, fallback, |editor| run(editor, &path))
+}
+
+/// Whether the default application is started with `xdg-open` (and its exit
+/// status read) on `os`.
+pub(super) fn xdg_open_applies(os: app_logic::local_open::DesktopOs) -> bool {
+    use app_logic::local_open::DesktopOs;
+    matches!(os, DesktopOs::Linux | DesktopOs::Wsl)
+}
+
+/// Starts `xdg-open` (found through `PATH`, the path as its only argument)
+/// and waits for it: it exits non-zero when no application handles the type.
+fn run_xdg_open(path: &std::path::Path) -> Result<(), String> {
+    let status = std::process::Command::new("xdg-open")
+        .arg(path)
+        .status()
+        .map_err(|e| e.to_string())?;
+    xdg_open_result(status.success(), &status.to_string())
+}
+
+/// Maps the outcome of `xdg-open` to the opener result.
+pub(super) fn xdg_open_result(success: bool, status: &str) -> Result<(), String> {
+    if success {
+        Ok(())
+    } else {
+        Err(format!("xdg-open exited with {status}"))
+    }
 }
 
 /// A fixed, system-provided plain text editor for content no program

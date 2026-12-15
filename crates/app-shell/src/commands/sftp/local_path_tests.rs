@@ -1146,3 +1146,67 @@ fn failed_set_program_never_falls_back() {
         open_or_fall_back(true, Err("raw".into()), Some(1), |_| panic!("no fallback")).unwrap_err();
     assert_eq!(err.code, Some("OPEN_PATH_FAILED"));
 }
+
+#[test]
+fn xdg_open_is_used_on_linux_and_reports_a_missing_handler() {
+    use app_logic::local_open::DesktopOs;
+    assert!(xdg_open_applies(DesktopOs::Linux) && xdg_open_applies(DesktopOs::Wsl));
+    assert!(!xdg_open_applies(DesktopOs::MacOs) && !xdg_open_applies(DesktopOs::Windows));
+    assert!(xdg_open_result(true, "exit status: 0").is_ok());
+    let err = xdg_open_result(false, "exit status: 4").unwrap_err();
+    // A launcher that finds no handler gives no program for the type.
+    let result = open_or_fall_back(false, Err(err), None::<u8>, |_| Ok(()));
+    assert_eq!(result.unwrap_err().code, Some("EDIT_COPY_NO_PROGRAM"));
+}
+
+#[tokio::test]
+async fn open_edit_copy_with_refuses_a_program_type_before_any_opener_runs() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let jar = dir.join("run.jar");
+    std::fs::write(&jar, "x").unwrap();
+    let err = open_edit_copy_with(
+        &s.sessions,
+        s.edit_root(),
+        s.session_id,
+        jar.to_str().unwrap(),
+        &serde_json::json!({}),
+        &[],
+        |_, _| panic!("opener must not run"),
+        Some(1),
+        |_, _| panic!("fallback must not run"),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_TYPE"));
+}
+
+#[tokio::test]
+async fn open_edit_copy_with_falls_back_only_when_the_default_application_fails() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(".env.local");
+    std::fs::write(&file, "x").unwrap();
+    let mut ran = false;
+    open_edit_copy_with(
+        &s.sessions,
+        s.edit_root(),
+        s.session_id,
+        file.to_str().unwrap(),
+        &serde_json::json!({}),
+        &[],
+        |_, program| {
+            assert!(program.is_none());
+            Err("no handler".into())
+        },
+        Some(1),
+        |_, path| {
+            assert_eq!(path, file);
+            ran = true;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(ran);
+}

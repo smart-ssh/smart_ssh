@@ -477,8 +477,10 @@ Die Bearbeitungskopie behält den Originalnamen.
   in Notepad aus dem Systemordner. Unter Windows zeigt die Shell für einen
   Typ ohne Zuordnung in der Regel ihren eigenen „Öffnen mit“-Dialog und
   meldet keinen Fehler; der Ersatz greift dort nur, wenn die Shell einen
-  Fehler meldet (Windows: needs manual check). Unter Linux gibt es keinen
-  Ersatz, weil es keinen portablen Standard-Texteditor gibt. Der Ersatz gilt
+  Fehler meldet. Unter Linux gibt es keinen Ersatz, weil es keinen
+  portablen Standard-Texteditor gibt; dort gilt das Standardprogramm als
+  gescheitert, wenn sich kein Programm für den Typ findet (das Startprogramm
+  meldet einen Fehler), und die Meldung unten erscheint. Der Ersatz gilt
   nie für einen Programmtyp und nie für ein festgelegtes Programm, das
   scheitert; er startet nie eine Shell, einen Interpreter oder ein Programm,
   das Datei oder Server benennen.
