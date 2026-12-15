@@ -81,12 +81,15 @@ Fork-Bomb, `shutdown*`/`reboot*`/`poweroff*`, `iptables -F*`,
 `find … -delete`, `blkdiscard`, `sgdisk --zap`/`--zap-all`/`-Z`, `mke2fs`,
 `mkswap`, `lvremove`/`vgremove`/`pvremove`, `zpool destroy`, `zfs destroy`,
 `dd` mit `of=/dev/…` in beliebiger Argument-Reihenfolge (jeder `of=`-Pfad mit
-einer `dev/`-Komponente, auch `of=//dev/…`, `of=/./dev/…`, `of=/../dev/…`) und die SQL-Anweisungen
+einer `dev/`-Komponente, auch `of=//dev/…`, `of=/./dev/…`, `of=/../dev/…`;
+Anführungszeichen um das ganze Wort `"of=/dev/…"` oder um den ganzen Wert
+`of="/dev/…"` sind erlaubt, Anführungszeichen, Backslashes oder Shell-Expansionen
+mitten im `of=`-Wort werden nicht erkannt) und die SQL-Anweisungen
 `drop database`/`drop schema`/`drop table`/`truncate table` an jeder Stelle eines
 Kommandos, auch mit unbekanntem SQL-Client und auch, wenn SQL-Kommentare
 (`/* … */`, `-- …`, `# …` bis Zeilenende) die Leerzeichen ersetzen. Bei den
 Optionen und Unterkommandos von `find`, `zfs`, `zpool`, `sgdisk` und `truncate`
-sowie bei `dd of=` dürfen Anführungszeichen stehen (`find /srv "-delete"`,
+dürfen Anführungszeichen stehen (`find /srv "-delete"`,
 `zfs 'destroy' -r x`).
 Ausgenommen ist nur ein Kommando, das vollständig aus Such- oder Lesewerkzeugen
 besteht: Das Kommando wird grob an `;`, `&`, `|` und Zeilenumbruch zerlegt
@@ -96,14 +99,17 @@ einem ähnlichen Lesewerkzeug beginnen: `grep -i "drop table" migrations.sql`
 bleibt unbewertet. Rot sind `grep x f | psql -c "drop table t"`,
 `echo "drop table t" | psql`, `cat <<< "drop table t" | psql` und jedes
 Kommando mit Prozess-Substitution (`> >(psql)`, `<(…)`, `=(…)`): Sie hebt die
-Ausnahme immer auf, auch ohne Client. Fehlalarm: `grep 'drop table' <(zcat f)`. Bewusste Fehlalarme (Bestätigung wird verlangt):
+Ausnahme immer auf, auch ohne Client. Geprüft wird nur, ob die Zeichenfolge `>(`,
+`<(` oder `=(` irgendwo im Text vorkommt; Fehlalarme sind daher
+`grep 'drop table' <(zcat f)` und jedes Lesekommando, in dessen Argument (etwa
+einem awk-Programm) so eine Folge steht. Bewusste Fehlalarme (Bestätigung wird verlangt):
 `grep -i 'drop table' a.sql; ls`, `grep -E 'drop table|truncate table' x.sql`,
 `grep 'drop table' f | wc -l`, `grep … 2>&1`. Nicht erkannt werden Anweisungen,
 die erst zur Laufzeit entstehen (`sed`-Befehl `e`, `LESSOPEN`, zusammengesetzte
 Anführungszeichen, Schreiben in eine Datei und danach `psql -f`); `awk` mit
 `system("…")` oder `print | "psql"`, wenn die Anweisung im Argument steht, ist
-dagegen rot; erbt der Aufruf die Anweisung nur über Standardeingabe
-(`awk '{system("psql")}' f`), wird sie nicht erkannt. Kommandos, die eine solche
+dagegen rot; startet ein Lesewerkzeug einen Client, der die Anweisung nur über die
+Standardeingabe erbt, wird sie nicht erkannt. Kommandos, die eine solche
 Anweisung nur erwähnen (`git commit -m "drop table x"`), fragen ebenfalls nach
 Bestätigung. Gelb: `rm *` (ohne `-rf`), `systemctl stop/restart *`,
 `apt/yum remove *`, `git reset --hard*`, `kill *` (ohne PID 1).

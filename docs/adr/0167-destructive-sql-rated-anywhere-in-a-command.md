@@ -30,11 +30,14 @@ client nobody listed, and it rated `grep -i 'drop table' mysql.log` red.
    rating, never the reverse.
 4. Process substitution (`>(`, `<(`, `=(`) anywhere in the text removes the
    exemption, because it can feed the statement to a client from inside a
-   read piece (`cat <<< "drop table t" > >(psql)`). This also rates harmless
-   reads such as `grep 'drop table' <(zcat dump.gz)` red (accepted false
-   positive).
+   read piece (`cat <<< "drop table t" > >(psql)`). The check is a plain
+   substring match on those three sequences, so it also rates harmless reads
+   red: `grep 'drop table' <(zcat dump.gz)`, or any read command whose
+   argument (e.g. an awk program) contains such a sequence (accepted false
+   positives).
 5. `dd of=` is red for any path with a `dev/` component (`of=/../dev/sdb`,
    `of=//dev/sdb`); a text check cannot resolve `..`, so it errs towards asking.
+   Quotes are handled only around the whole word or the whole value.
 
 - Accepted false positives of the every-piece rule: `grep -i 'drop table'
   a.sql; ls`, `grep -E 'drop table|truncate table' x.sql`, `grep … | wc -l`,
@@ -43,9 +46,8 @@ client nobody listed, and it rated `grep -i 'drop table' mysql.log` red.
   concatenation, writing the statement to a file and then `psql -f`. `awk`
   with `system()` or `print | "psql"` is red only when the statement is in the
   same argument (covered by
-  `awk_system_and_pipe_to_client_with_statement_are_red`); an `awk` that
-  inherits the statement through stdin (`awk '{system("psql")}' f`) is not
-  detected.
+  `awk_system_and_pipe_to_client_with_statement_are_red`); a client started by
+  a read tool that inherits the statement on stdin is not detected.
 
 ## Accepted consequences
 
@@ -60,8 +62,9 @@ and `dropdb` (no `drop table` text).
 Text forms that still evade the statement match and are tracked in a
 follow-up issue: nested and MySQL-versioned SQL comments (`DROP /* a /* b */ c
 */ TABLE t`, `/*!50000DROP*/ TABLE t`), `$'…'` ANSI-C quoting (`psql -c
-$'DROP\tTABLE t'`), `\r` line ends, and a backslash before a quoted option
-(`find /srv \-delete`). The filter engine still applies to all of them.
+$'DROP\tTABLE t'`), `\r` line ends, a backslash before an option or subcommand
+(`find /srv \-delete`), and quotes, backslashes or shell expansions inside
+the `of=` word of `dd`. The filter engine still applies to all of them.
 
 ## `find -delete`
 
