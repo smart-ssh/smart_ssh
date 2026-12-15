@@ -17,13 +17,6 @@ use crate::confirmation::ConfirmationRegistry;
 use crate::dto::{ActionUserDecision, HostKeyUserDecision};
 use crate::session::SessionManager;
 
-/// Spec 0084, §4 (Schnitt `state` → `ssh_config_apply::PendingImport`):
-/// hierher verschoben, weil `AppState` (Tauri-frei, zieht mit `state.rs` nach
-/// `app-logic`) diesen Typ als Feld trägt, während `ssh_config_apply` selbst
-/// Tauri-gebunden bleibt — die entgegengesetzte Abhängigkeitsrichtung (ein
-/// Tauri-freies Modul, das einen Typ aus einem Tauri-gebundenen Modul
-/// importiert) wäre nach dem Umzug in `app-logic` nicht mehr erfüllbar.
-///
 /// Der Plan der letzten Vorschau, wie er im `AppState` liegt (Spec 0075,
 /// §5.1).
 ///
@@ -35,6 +28,10 @@ use crate::session::SessionManager;
 /// Trägt bewusst **nur** den Plan: Die Dateiliste ist mit der Vorschau
 /// schon beim Frontend und wird beim Bestätigen nicht mehr gebraucht — was
 /// hier nicht liegt, kann auch nicht versehentlich erneut geöffnet werden.
+///
+/// Der Typ lebt hier und nicht in `app-shell::ssh_config_apply`, weil
+/// `AppState` (Tauri-frei) ihn als Feld trägt und ein Tauri-freies Modul
+/// nichts aus einem Tauri-gebundenen importieren darf (Spec 0084, §4).
 #[derive(Debug, Clone)]
 pub struct PendingImport {
     pub plan: ssh_manager_core::profiles::ssh_config::ImportPlan,
@@ -79,15 +76,14 @@ pub struct AppState {
     /// am Trait: `KeyFileReader` soll synchron und app-unabhängig bleiben.
     pub key_file_reader: Arc<dyn KeyFileReader + Send + Sync>,
     /// Spec 0071, A16: ob der OS-Schlüsselbund bei diesem Programmstart
-    /// erreichbar war — **einmal** in `lib::build_app_state` ermittelt und
-    /// danach nur noch gelesen. Kein Kommando probiert den Schlüsselbund
-    /// zusätzlich ab, um diesen Zustand zu erfahren; das würde sich sonst
-    /// ausgerechnet auf dem `list_servers`-Pfad summieren, der
-    /// `ServerDto::from_server` pro Server aufruft.
+    /// erreichbar war — **einmal** beim Aufbau des `AppState`
+    /// (`app_shell::lib::open_and_assemble`) ermittelt und danach nur noch
+    /// gelesen. Kein Kommando probiert den Schlüsselbund zusätzlich ab, um
+    /// diesen Zustand zu erfahren.
     ///
-    /// Gelesen von `error::keychain_aware_credential_error` (A13),
-    /// `dto::ServerDto::from_server` (A14) und `commands::get_keychain_
-    /// status` für die Diagnose-Ansicht (A15).
+    /// Gelesen von `commands::get_keychain_status` für die Diagnose-Ansicht
+    /// (A15). Die Secrets liegen in der Datenbank; der Schlüsselbund trägt
+    /// nur K (Spec 0101, A9.1).
     pub keychain: KeychainAvailability,
     pub ai_provider_store: Arc<SqliteAiProviderStore>,
     pub host_key_store: Arc<dyn HostKeyStore>,
@@ -97,7 +93,10 @@ pub struct AppState {
     pub data_changes: ssh_manager_core::data_change::DataChangeNotifier,
     /// Issue #664: the same store as `host_key_store`, concretely typed so the
     /// backup snapshot can list the trusted keys (Spec 0109, C1).
-    pub file_host_keys: Arc<crate::host_key_store::FileHostKeyStore>,
+    pub database_host_keys: Arc<crate::host_key_store::DatabaseHostKeyStore>,
+    /// Issue #1719 (Spec 0101, A12.1): the security settings (confirmation
+    /// switches, risk classifier, MCP allowlist, …) in the encrypted database.
+    pub security_store: persistence_sqlite::SqliteSecurityStore,
     /// Issue #664: consistent snapshot and backup key access (Spec 0109).
     pub backup_store: persistence_sqlite::SqliteBackupStore,
     /// Issue #259: der Verbindungsaufbau von `connect_session`. Produktion
@@ -106,8 +105,7 @@ pub struct AppState {
     /// laufen. Der äußere Timeout und `SSH_CONNECT_LIMITS` bleiben beim
     /// Aufrufer — der Connector tauscht nur den Aufbau selbst aus.
     pub connector: Arc<dyn crate::test_connection::Connector>,
-    /// Spec 0009: echte, persistente Filter-Regeln statt des bisherigen
-    /// `NoRulesPolicyStore`-Platzhalters (s. `crate::policy`-Moduldoc). Kein
+    /// Spec 0009: echte, persistente Filter-Regeln (s. `crate::policy`-Moduldoc). Kein
     /// `Arc<dyn PolicyStore>` wie bei `profile_store`: `SqlitePolicyStore`
     /// ist `Clone` (s. dortiger Doc-Kommentar) und wird an mehreren Stellen
     /// per Wert in eine neue `FilterEngine` verschoben (`connect`,
@@ -119,31 +117,25 @@ pub struct AppState {
     /// im Chat-Eingabefeld — wie `policy_store` `Clone` statt `Arc<dyn ...>`
     /// (kein eigener Trait, teilt sich nur den `SqlitePool`).
     ///
-    /// **Kein `Option` mehr** (Issue #113): Früher fehlte der Store, wenn
-    /// der Schlüssel der feldweisen Verschlüsselung nicht aufzulösen war.
-    /// Seit Spec 0101 ist die Datenbank nur offen, wenn K vorlag, und seit
-    /// Issue #113 braucht kein Store mehr einen eigenen Schlüssel.
+    /// Kein `Option`: Die Datenbank ist nur offen, wenn der Schlüssel K
+    /// vorlag (Spec 0101), und kein Store braucht einen eigenen Schlüssel
+    /// (Issue #113).
     pub prompt_history_store: SqlitePromptHistoryStore,
     /// Spec 0034: persistente Chat-Sitzungen/-Nachrichten — wie
     /// `policy_store`/`prompt_history_store` `Clone` statt `Arc<dyn ...>`.
     pub chat_session_store: SqliteChatSessionStore,
-    /// Spec 0037, Abschnitt 2/3 (D5): aktueller Entitlement-Stand — die
-    /// Community Edition kennt aktuell nur den einen festen Zustand
-    /// `FixedEntitlements(Entitlements::free())`, kein Lizenzschlüssel-
-    /// Mechanismus in diesem Schritt (s. `lib::build_app_state`). `Arc<dyn
-    /// ...>` wie `profile_store`/`credential_store`, nicht `Clone` wie
-    /// `policy_store`: ein künftiges Lizenzschlüssel-/Managed-Backend
-    /// (privates Repo) wird keinen billig klonbaren `SqlitePool`-artigen
-    /// internen Zustand haben.
+    /// Spec 0037, Abschnitt 2/3 (D5): aktueller Entitlement-Stand. Die
+    /// Community Edition verdrahtet den einen festen Zustand
+    /// `FixedEntitlements(Entitlements::free())` (`Wiring::community()`).
+    /// `Arc<dyn ...>` wie `profile_store`/`credential_store`, nicht `Clone`
+    /// wie `policy_store`: ein anderer Provider darf beliebigen internen
+    /// Zustand tragen, der nicht billig klonbar ist.
     ///
-    /// Seit Spec 0038, Abschnitt 4 tatsächlich gelesen:
-    /// `commands::get_entitlements` liefert `current()` ans Frontend,
-    /// `lib::run`s Setup-Task abonniert `watch()` fürs `entitlements:
-    /// changed`-Event. Kein tatsächlich gegatetes Feature existiert davon
-    /// unabhängig weiterhin nicht (Word-Export, der einzige Kandidat, wurde
-    /// komplett entfernt statt gegatet, s. Spec 0037 Abschnitt 4) — nur
-    /// `Entitlements::require(...)` selbst bleibt bis zum ersten echten
-    /// gegateten Command unbenutzt.
+    /// Gelesen von `commands::get_entitlements` (`current()` ans Frontend)
+    /// und vom Setup-Task in `app_shell::lib` (`watch()` fürs
+    /// `entitlements:changed`-Event, Spec 0038, Abschnitt 4). Die Community
+    /// Edition gatet damit kein Feature; `Entitlements::require(...)` hat
+    /// außerhalb von Tests keinen Aufrufer.
     pub entitlements: Arc<dyn EntitlementProvider>,
 
     /// Wartende `connect()`-Aufrufe, die auf `confirm_host_key` warten (s.
@@ -222,6 +214,19 @@ pub struct AppState {
     pub ai_provider_kinds: Arc<crate::ai_provider_kind::AiProviderKindRegistry>,
 }
 
+/// Spec 0028, §8a: why the last start of the MCP server failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStartFailure {
+    /// The port was taken by another program.
+    pub port_in_use: bool,
+    /// The token was renewed; `false` when renewal failed or no renewal was
+    /// needed (then the server stays off, see `start_server`).
+    pub token_renewed: bool,
+}
+
+/// Live state of the local MCP server (Spec 0028), kept apart from the
+/// persisted settings in `app_shell::mcp_settings`.
 pub struct McpState {
     /// Live-veränderlich (s. `mcp_server::SharedToken`-Doc-Kommentar) —
     /// bei "Neu generieren" wird hier direkt hineingeschrieben, ein bereits
@@ -239,6 +244,18 @@ pub struct McpState {
     /// Spec 0104 / Issue #50: welche offenen Sitzungen MCP-Sitzungen sind
     /// und welche je (Server, MCP-Client) aktuell zu verwenden ist.
     pub sessions: crate::mcp_sessions::McpSessionRegistry,
+    /// Spec 0028, §8a: why the last start failed; `None` after a successful
+    /// start or once MCP is switched off.
+    pub start_failure: std::sync::Mutex<Option<McpStartFailure>>,
+    /// Spec 0028, §8a: set before every bind and cleared once a successful
+    /// start has stored the clean marker; while set, the next start in this
+    /// session renews the token first.
+    pub token_suspect: std::sync::atomic::AtomicBool,
+    /// Issue #1718: Der Nutzer hat in diesem Start die Umwandlung einer
+    /// Klartext-Datenbank bestätigt. Nur dann darf ein MCP-Token aus
+    /// `settings.json` übernommen werden (Spec 0101, A12); sonst wird es
+    /// nur entfernt.
+    pub plaintext_conversion_confirmed: bool,
 }
 
 impl Default for McpState {
@@ -252,6 +269,9 @@ impl Default for McpState {
             allowed_servers: std::sync::Mutex::new(std::collections::HashSet::new()),
             runtime: tokio::sync::Mutex::new(None),
             sessions: crate::mcp_sessions::McpSessionRegistry::new(),
+            start_failure: std::sync::Mutex::new(None),
+            token_suspect: std::sync::atomic::AtomicBool::new(false),
+            plaintext_conversion_confirmed: false,
         }
     }
 }

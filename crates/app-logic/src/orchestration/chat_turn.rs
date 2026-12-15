@@ -23,10 +23,16 @@ use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
 pub(super) use self::activity_funnel::emit_activity_event;
-use super::action_exec::{handle_action_proposed, NoApprovalObserver};
+use super::action_exec::handle_action_proposed;
+// Reached by the test modules through `use super::*`.
+#[cfg(test)]
+use super::action_exec::NoApprovalObserver;
 use super::notes::handle_document_generated;
 
 mod activity_funnel;
+mod request_trace;
+pub(crate) use self::request_trace::TOTAL_REQUEST_DEADLINE;
+use self::request_trace::{RequestTrace, UserApproval};
 mod activity_redaction;
 
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
@@ -129,20 +135,22 @@ const MAX_AUTO_FOLLOWUP_ROUNDS: usize = 10;
 pub(crate) const SIDE_CALL_MAX_TOKENS: u32 = 4096;
 
 /// Spec 0046, Fund 4: Backend-seitige Grundsicherung gegen eine wartende
-/// `Confirm`-Aktion, die niemals aufgelöst wird — "Tab schließen = wartende
-/// Aktion ablehnen" (Spec 0017, Abschnitt 5) hängt am Frontend-State, den
-/// ein Reload (Dev-Hot-Reload, Frontend-Neustart) verliert; ohne dieses
-/// Timeout würde der `oneshot`-Kanal aus `ConfirmationRegistry` dann nie
-/// aufgelöst und dieser Task ewig auf `rx.await` warten. Bewusst großzügig
-/// (nicht wie das kurze MCP-Timeout aus Spec 0028, das einen *externen
-/// Tool-Aufrufer* betrifft, der typischerweise Sekunden, nicht Stunden
-/// wartet) — ein Mensch soll einen riskanten Vorschlag in Ruhe prüfen
-/// können, dieses Timeout ist ein Sicherheitsnetz gegen "nie", nicht eine
-/// UX-Grenze gegen "lange". Läuft es ab, gilt die Aktion als **abgelehnt**
-/// (fail-safe, s. `handle_action_proposed`/`handle_note_update_suggested`),
-/// nie als genehmigt.
+/// `Confirm`-Aktion, die niemals aufgelöst wird (ein Frontend-Reload verliert
+/// den „Tab schließen = ablehnen"-State, Spec 0017, Abschnitt 5; sonst
+/// wartete dieser Task ewig auf den `oneshot`-Kanal der
+/// `ConfirmationRegistry`). Drei Tage (Issue #2044, ADR 0038): nur „nie
+/// beantwortet" braucht eine Grenze, keine technische Grenze bindet diese
+/// Wartezeit (anders als das MCP-Timeout, Spec 0028). Läuft es ab, gilt die
+/// Aktion als **abgelehnt** (fail-safe, s. `handle_action_proposed`/
+/// `handle_note_update_suggested`), nie als genehmigt. Die Host-Key-Abfrage
+/// hat eine eigene Grenze (`SSH_HOST_KEY_CONFIRM_TIMEOUT`).
 pub const PENDING_ACTION_CONFIRM_TIMEOUT: std::time::Duration =
-    std::time::Duration::from_secs(3600);
+    std::time::Duration::from_secs(3 * 24 * 3600);
+
+/// Host-key confirmation while connecting (Spec 0068, Teil 5b): stays at one
+/// hour. A connection attempt waiting for it holds a half-open session, so
+/// unlike an action proposal it should not linger for days.
+pub const SSH_HOST_KEY_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// Spec 0034, Abschnitt 4: "Jede Nachricht ... wird fortlaufend
 /// geschrieben, sobald sie entsteht — kein Sammeln bis zum
@@ -730,6 +738,8 @@ async fn run_one_round(
             return RoundOutcome::Finished;
         };
         let Some(event) = event else { break };
+        // The flag covers the first event after the wait only.
+        let after_user_wait = std::mem::take(&mut trace.stream_may_have_closed);
         if !matches!(
             event,
             AiEvent::Retrying { .. } | AiEvent::WebContentIngested
@@ -793,9 +803,11 @@ async fn run_one_round(
                 round_had_content = true;
                 question_asked = true;
                 flush_text_buffer(session, &mut text_buffer).await;
-                if let Some(text) =
-                    super::notes::handle_question_asked(session, session_id, action, emitter).await
-                {
+                let wait_started = tokio::time::Instant::now();
+                let question_text =
+                    super::notes::handle_question_asked(session, session_id, action, emitter).await;
+                trace.exclude_user_wait(wait_started);
+                if let Some(text) = question_text {
                     // Invalid call: shown and stored as ordinary text.
                     emit_chat_text_delta(emitter, session_id, text.clone());
                     text_buffer.push_str(&text);
@@ -844,19 +856,26 @@ async fn run_one_round(
                     .await;
                     continue;
                 };
-                if handle_action_proposed(
+                let wait_started = tokio::time::Instant::now();
+                let approval = UserApproval::default();
+                let executed = handle_action_proposed(
                     session,
                     session_id,
                     action,
                     emitter,
-                    &NoApprovalObserver,
+                    &approval,
                     profile_store,
                     action_confirmations,
                     ActionOrigin::Internal,
                     &response_had_rejection,
                 )
-                .await
-                {
+                .await;
+                trace.exclude_user_wait(wait_started);
+                // Only a long confirmation wait that ended in an approval
+                // counts: after a denial, an auto-run or a long second
+                // opinion/command run the next event is an ordinary one.
+                trace.stream_may_have_closed = approval.approved_after_long_wait();
+                if executed {
                     executed_action = true;
                 }
             }
@@ -988,6 +1007,21 @@ async fn run_one_round(
                 crate::events::emit_chat_ai_request_started(emitter, session_id, &session.ai.label);
                 trace = RequestTrace::new();
             }
+            // Issue #2044: the provider closed the stream while the user
+            // decided. What was proposed is already handled; the round ends
+            // like a normal end (a follow-up round starts if an action ran).
+            AiEvent::Error(err @ (AiError::NetworkError(_) | AiError::Timeout { .. }))
+                if after_user_wait =>
+            {
+                tracing::warn!(
+                    session_id = %session_id,
+                    code = err.code(),
+                    "AI stream ended with an error after a long wait for the user",
+                );
+                trace.log_finished(session, "error_after_user_wait");
+                flush_text_buffer(session, &mut text_buffer).await;
+                break;
+            }
             AiEvent::Error(err) => {
                 trace.log_finished(
                     session,
@@ -1083,50 +1117,7 @@ pub(crate) fn ai_error_details(
                 .filter(|d| !d.trim().is_empty()),
             _ => None,
         },
-    }
-}
-
-/// Issue #694: no AI request lasts longer than this, however much content
-/// keeps arriving.
-pub(crate) const TOTAL_REQUEST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(600);
-
-/// Issue #694: timing and log lines of one AI request. Logs carry the request
-/// id, durations and the outcome only, never prompt or answer text.
-struct RequestTrace {
-    started: tokio::time::Instant,
-    deadline: tokio::time::Instant,
-    first_content_logged: bool,
-}
-
-impl RequestTrace {
-    fn new() -> Self {
-        let started = tokio::time::Instant::now();
-        Self {
-            started,
-            deadline: started + TOTAL_REQUEST_DEADLINE,
-            first_content_logged: false,
-        }
-    }
-
-    fn log_first_content(&mut self, session: &Session) {
-        if self.first_content_logged {
-            return;
-        }
-        self.first_content_logged = true;
-        tracing::info!(
-            request_id = ?session.ai.provider.last_request_id(),
-            time_to_first_content_ms = self.started.elapsed().as_millis() as u64,
-            "AI request: first content received",
-        );
-    }
-
-    fn log_finished(&self, session: &Session, outcome: &'static str) {
-        tracing::info!(
-            request_id = ?session.ai.provider.last_request_id(),
-            duration_ms = self.started.elapsed().as_millis() as u64,
-            outcome,
-            "AI request finished",
-        );
+        ai_text: None,
     }
 }
 

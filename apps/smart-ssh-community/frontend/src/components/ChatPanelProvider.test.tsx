@@ -54,7 +54,7 @@ const sendActivity = (a: ProviderActivityDto) =>
 const askConfirmation = (over: Record<string, unknown> = {}) =>
   emit(onChatProviderConfirmation as never, {
     sessionId: "session-1",
-    requestId: "r1",
+    key: "r1",
     title: "Allow tool X?",
     detail: null,
     options: OPTIONS,
@@ -94,7 +94,7 @@ describe("provider activity entries", () => {
     vi.mocked(getChatResync).mockResolvedValue({
       history: [{ type: "providerActivity", role: "assistant", activity: activity() }],
       pendingProposal: null,
-      openProviderRequests: [],
+      openProviderConfirmations: [],
     } as never);
     renderChatPanel();
     await sendActivity(activity());
@@ -153,7 +153,7 @@ describe("provider confirmation card", () => {
     await screen.findByTestId("provider-confirmation");
     await emit(onChatProviderConfirmationSettled as never, {
       sessionId: "session-1",
-      requestId: "r1",
+      key: "r1",
       chosenOptionId: null,
     });
     const card = screen.getByTestId("provider-confirmation");
@@ -168,7 +168,7 @@ describe("provider confirmation card", () => {
     await screen.findByTestId("provider-confirmation");
     await emit(onChatProviderConfirmationSettled as never, {
       sessionId: "session-1",
-      requestId: "r1",
+      key: "r1",
       chosenOptionId: "no",
     });
     await waitFor(() =>
@@ -211,7 +211,7 @@ describe("provider confirmation card", () => {
     expect(bdis).toEqual([`T${rlo}itle`, "Detail", `No${rlo}pe`]);
     await emit(onChatProviderConfirmationSettled as never, {
       sessionId: "session-1",
-      requestId: "r1",
+      key: "r1",
       chosenOptionId: "no",
     });
     await waitFor(() => {
@@ -232,7 +232,7 @@ describe("provider confirmation card", () => {
     expect(cue.className).not.toContain("text-fg-muted");
     await emit(onChatProviderConfirmationSettled as never, {
       sessionId: "session-1",
-      requestId: "r1",
+      key: "r1",
       chosenOptionId: "once",
     });
     await waitFor(() => expect(card).toHaveAttribute("data-status", "answered"));
@@ -338,7 +338,7 @@ describe("provider confirmation card", () => {
     await waitFor(() => expect(newChat).toBeEnabled());
   });
 
-  it("ignores a second request that reuses the id of an open one", async () => {
+  it("ignores a second event with the key of a shown card", async () => {
     renderChatPanel();
     await askConfirmation();
     await askConfirmation({ title: "Duplicate" });
@@ -346,29 +346,59 @@ describe("provider confirmation card", () => {
     expect(screen.queryByText("Duplicate")).toBeNull();
   });
 
-  it("a request reusing the id of a settled one is shown and does not rewrite the earlier card", async () => {
+  it("a settled event for one key never changes the card of another key (race a)", async () => {
     renderChatPanel();
     await askConfirmation({ title: "First" });
-    await emit(onChatProviderConfirmationSettled as never, {
-      sessionId: "session-1",
-      requestId: "r1",
-      chosenOptionId: "once",
-    });
-    await askConfirmation({ title: "Second" });
+    // The provider reuses its request id before the settled event of the
+    // first question arrives: the new question has its own key.
+    await askConfirmation({ title: "Second", key: "r2" });
     await waitFor(() => expect(screen.getAllByTestId("provider-confirmation")).toHaveLength(2));
-    expect(
-      within(screen.getAllByTestId("provider-confirmation")[1]).getByRole("button", { name: "Reject" }),
-    ).toBeInTheDocument();
     await emit(onChatProviderConfirmationSettled as never, {
       sessionId: "session-1",
-      requestId: "r1",
-      chosenOptionId: null,
+      key: "r1",
+      chosenOptionId: "once",
     });
     await waitFor(() => {
       const [first, second] = screen.getAllByTestId("provider-confirmation");
       expect(first).toHaveAttribute("data-status", "answered");
-      expect(second).toHaveAttribute("data-status", "cancelled");
+      expect(second).toHaveAttribute("data-status", "open");
     });
+    fireEvent.click(
+      within(screen.getAllByTestId("provider-confirmation")[1]).getByRole("button", { name: "Reject" }),
+    );
+    expect(answerProviderConfirmation).toHaveBeenCalledWith("session-1", "r2", "no");
+  });
+
+  it("a settled event for an unknown key is ignored", async () => {
+    renderChatPanel();
+    await askConfirmation();
+    await emit(onChatProviderConfirmationSettled as never, {
+      sessionId: "session-1",
+      key: "other",
+      chosenOptionId: null,
+    });
+    await screen.findByTestId("provider-confirmation");
+    expect(screen.getByTestId("provider-confirmation")).toHaveAttribute("data-status", "open");
+  });
+
+  it("a re-sync that lost the cancel of A and the request of B closes A and shows B (race b)", async () => {
+    renderChatPanel();
+    await askConfirmation({ title: "Question A" });
+    await screen.findByTestId("provider-confirmation");
+    vi.mocked(getChatResync).mockResolvedValue({
+      history: [],
+      pendingProposal: null,
+      openProviderConfirmations: [{ key: "r2", title: "Question B", detail: null, options: OPTIONS }],
+    } as never);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(screen.getAllByTestId("provider-confirmation")).toHaveLength(2));
+    const [a, b] = screen.getAllByTestId("provider-confirmation");
+    expect(a).toHaveAttribute("data-status", "cancelled");
+    expect(b).toHaveAttribute("data-status", "open");
+    fireEvent.click(within(b).getByRole("button", { name: "Reject" }));
+    expect(answerProviderConfirmation).toHaveBeenCalledWith("session-1", "r2", "no");
   });
 
   it("a re-sync cancels an open card the backend no longer holds open", async () => {
@@ -378,7 +408,7 @@ describe("provider confirmation card", () => {
     vi.mocked(getChatResync).mockResolvedValue({
       history: [],
       pendingProposal: null,
-      openProviderRequests: [],
+      openProviderConfirmations: [],
     } as never);
     act(() => {
       document.dispatchEvent(new Event("visibilitychange"));
@@ -397,7 +427,7 @@ describe("provider confirmation card", () => {
     vi.mocked(getChatResync).mockResolvedValue({
       history: [],
       pendingProposal: null,
-      openProviderRequests: ["r1"],
+      openProviderConfirmations: [{ key: "r1", title: "Allow tool X?", detail: null, options: OPTIONS }],
     } as never);
     act(() => {
       document.dispatchEvent(new Event("visibilitychange"));

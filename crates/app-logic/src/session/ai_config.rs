@@ -8,16 +8,16 @@ use tokio::sync::Mutex as AsyncMutex;
 
 /// Issue #871: the AI configuration and conversation state of a session
 /// (provider, rate-limit budget, context, summary, request pacing, open
-/// provider confirmations, which are cancelled on drop). Field
-/// locks are unchanged: each field keeps its own mutex.
+/// provider confirmations, which are cancelled on drop). Each field keeps
+/// its own mutex.
 pub struct AiConfig {
     pub provider: Box<dyn AiProvider>,
     /// Issue #1639: provider questions the user has not answered yet.
     pub provider_confirmations: crate::provider_confirmation::ProviderConfirmations,
-    /// Spec 0061: der Rate-Limit-Budget-Wächter für `ai_provider` (aus
-    /// `AppState.rate_limit_registry` bei `connect()` aufgelöst, s.
-    /// `risk_second_opinion_budget`-Doc-Kommentar zur Begründung, warum
-    /// dieses separate Feld nötig ist).
+    /// Spec 0061: der Rate-Limit-Budget-Wächter für `provider` (aus
+    /// `AppState.rate_limit_registry` bei `connect()` aufgelöst; s.
+    /// `SafetyState::risk_second_opinion_budget` zur Begründung, warum der
+    /// Wächter ein eigenes Feld ist).
     pub provider_budget: Arc<ai_providers::ProviderBudgetGuard>,
     pub context: AsyncMutex<SessionContext>,
     /// Für `NoteEditor::Ai { provider, model }` bei `ProposeNoteUpdate`
@@ -28,24 +28,23 @@ pub struct AiConfig {
     pub label: String,
     pub model: String,
     /// Spec 0057, §4.1: die ungefencten Rohbestandteile des aktuellen
-    /// System-Prompts (Basis-Text, Notiz-Sektionen nach Scope geordnet —
-    /// seit Spec 0064 OHNE die Remote-OS-Info, die lebt jetzt als eigene,
-    /// gefencte Verlaufs-Nachricht, s. `crate::compaction::
-    /// SystemContextParts`-Doc-Kommentar) — parallel zu `context.lock()
-    /// .await.system_context`
-    /// (dem bereits zusammengesetzten String) gepflegt, s.
-    /// `crate::compaction::SystemContextParts`-Doc-Kommentar zur
-    /// Begründung, warum das getrennt statt nur aus dem fertigen String
-    /// gehalten wird. Aktualisiert an denselben zwei Stellen wie `context`:
-    /// `app_shell::commands::connect_session` (initial) und
-    /// `send_chat_message_impl` (bei jeder Nutzer-Nachricht neu gebaut).
+    /// System-Prompts (Basis-Text, Notiz-Sektionen nach Scope geordnet; die
+    /// Remote-OS-Info gehört nicht dazu, sie steht als eigene, gefencte
+    /// Verlaufs-Nachricht im Kontext, Spec 0064) — parallel zu
+    /// `context.system_context` (dem bereits zusammengesetzten String)
+    /// gepflegt; s. `crate::compaction::SystemContextParts` zur Begründung,
+    /// warum das getrennt statt nur aus dem fertigen String gehalten wird.
+    /// Gebaut beim Verbinden (`connect::session_builder`) und mit
+    /// `context.system_context` zusammen neu zusammengesetzt: bei jeder
+    /// Nachricht (`app_shell::commands::chat`, dort wird auch
+    /// `untrusted_content_ingested` gesetzt) und wenn sich die Notizen ändern
+    /// (`orchestration::notes::note_result`).
     pub system_context_parts: AsyncMutex<crate::compaction::SystemContextParts>,
     /// Spec 0057, §3.1: geschätztes Kontextfenster (Token) des bei
     /// `connect()` aktiven KI-Providers/-Modells — einmalig aufgelöst über
     /// `crate::compaction::model_context_window_tokens`, analog zu
-    /// `ai_provider_label`/`ai_model` oben (ein während der Sitzung
-    /// geänderter aktiver Provider greift wie dort erst bei der nächsten
-    /// `connect()`).
+    /// `label`/`model` oben (ein während der Sitzung geänderter aktiver
+    /// Provider greift wie dort erst bei der nächsten `connect()`).
     pub model_context_window_tokens: usize,
     /// Spec 0057, §2: die aktuelle rollierende Zusammenfassung alter,
     /// bereits aus dem KI-Kontext verdichteter Gesprächsrunden — `None`,
@@ -65,10 +64,10 @@ pub struct AiConfig {
     /// Aufrufs dieser Sitzung — über alle KI-Anfrage-Arten hinweg
     /// (Haupt-Chat, Risiko-Zweitmeinung, Einschleusungs-Check, Auto-Titel,
     /// Notiz-Vorschlag) und unabhängig von der konkreten `AiProvider`-
-    /// Instanz: `risk_second_opinion_provider`/`injection_check_provider`
-    /// können denselben API-Key/dasselbe Rate-Limit-Kontingent wie
-    /// `ai_provider` teilen, ohne dass die App das unterscheiden könnte —
-    /// s. `crate::orchestration::wait_for_ai_request_slot`, das dieses Feld unmittelbar
+    /// Instanz: `SafetyState::risk_second_opinion_provider`/
+    /// `injection_check_provider` können denselben API-Key/dasselbe
+    /// Rate-Limit-Kontingent wie `provider` teilen, ohne dass die App das unterscheiden könnte —
+    /// s. `orchestration::wait_for_ai_request_slot`, das dieses Feld unmittelbar
     /// vor jedem `send()`-Aufruf konsultiert. `None` vor dem ersten Aufruf.
     pub request_paced_at: AsyncMutex<Option<tokio::time::Instant>>,
 }
@@ -88,30 +87,33 @@ impl crate::session::Session {
         self.ai.provider_confirmations.is_open(request_id)
     }
 
-    /// Request ids of the provider confirmations that are still open.
-    pub fn open_provider_confirmation_ids(&self) -> Vec<String> {
-        self.ai.provider_confirmations.open_ids()
+    /// The provider confirmations that are still open, as shown to the user
+    /// (key and sanitized request), in registration order.
+    pub fn open_provider_confirmations(
+        &self,
+    ) -> Vec<(String, ssh_manager_core::ai::ProviderConfirmation)> {
+        self.ai.provider_confirmations.open_requests()
     }
 
-    /// Registers an open provider confirmation; `false` when its id is
-    /// already open.
+    /// Registers an open provider confirmation and returns its key; `None`
+    /// when its request id is already open.
     pub(crate) fn register_provider_confirmation(
         &self,
         request: &ssh_manager_core::ai::ProviderConfirmation,
-    ) -> bool {
+    ) -> Option<String> {
         self.ai.provider_confirmations.register(request)
     }
 
-    /// The user's answer to a provider confirmation, handed to the provider.
-    /// An unknown request or option is ignored and logged.
+    /// The user's answer to a provider confirmation (by registration key),
+    /// handed to the provider. An unknown key or option is ignored and logged.
     pub fn answer_provider_confirmation(
         &self,
-        request_id: &str,
+        key: &str,
         option_id: &str,
     ) -> crate::provider_confirmation::ProviderAnswerResult {
         self.ai
             .provider_confirmations
-            .answer(&*self.ai.provider, request_id, option_id)
+            .answer(&*self.ai.provider, key, option_id)
     }
 
     /// Resolves a request that is never shown (malformed, side call without a
@@ -132,7 +134,7 @@ impl crate::session::Session {
     }
 
     /// Resolves every open provider confirmation as cancelled (turn stopped
-    /// or ended, session closed). Returns their request ids.
+    /// or ended, session closed). Returns their keys.
     pub fn cancel_provider_confirmations(&self) -> Vec<String> {
         self.ai
             .provider_confirmations

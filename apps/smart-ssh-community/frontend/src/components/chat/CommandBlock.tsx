@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { loadCommandLayout } from "../../lib/commandLayoutCache";
 import type { DisplayLineDto } from "../../api/types";
 import { setCommandFormatted, useCommandFormatted } from "../../settings/commandLayoutSettings";
 import { Button, Icon } from "../ui";
 import { registerFormattedBlock } from "./commandCopy";
+import { CommandText } from "./CommandText";
 
 /** `;` hugs its command, the other operators stand apart: `echo a;` / `ls &&`. */
 function lineText(line: DisplayLineDto): string {
@@ -16,7 +17,8 @@ function lineText(line: DisplayLineDto): string {
  * core layout splits it, the original single line otherwise. Display only —
  * what is confirmed and executed is always the original text, which is also
  * what a copy puts on the clipboard: only the selected part, cut from it
- * (see `commandCopy.ts`, which also handles selections across several blocks). */
+ * (see `commandCopy.ts`, which also handles selections across several blocks).
+ * Hidden characters show as escapes in both views (`CommandText`). */
 export function CommandBlock({ command, struck }: { command: string; struck: boolean }) {
   const { t } = useTranslation();
   const formatted = useCommandFormatted();
@@ -40,7 +42,10 @@ export function CommandBlock({ command, struck }: { command: string; struck: boo
   // Only a block that is currently shown as lines takes over the copy; every
   // other block (no layout, original view) is left to the browser's own copy.
   const copyLines = showLines ? lines : null;
-  useEffect(() => {
+  // A layout effect, so the copy handling exists in the same commit as the
+  // lines it serves: a passive effect leaves a gap in which the lines are
+  // visible but a copy still falls back to the browser's formatted text.
+  useLayoutEffect(() => {
     if (!copyLines || !blockRef.current) return;
     return registerFormattedBlock(blockRef.current, { command, lines: copyLines });
   }, [command, copyLines]);
@@ -60,10 +65,10 @@ export function CommandBlock({ command, struck }: { command: string; struck: boo
               // The layout is display-only and static per command, so the index is a stable key.
               // oxlint-disable-next-line react/no-array-index-key
               <span key={i} data-line="" className={i === 0 ? "" : "block"}>
-                {lineText(line)}
+                <CommandText text={lineText(line)} />
               </span>
             ))
-          : command}
+          : <CommandText text={command} />}
       </code>
       {multiLine && (
         <Button

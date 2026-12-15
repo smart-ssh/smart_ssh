@@ -76,7 +76,7 @@ pub use crate::backup::{
     ImportSummary, NoSessions, OpenSessions, PendingImport, Snapshot, SnapshotCounts,
     SnapshotToken, KNOWN_SECTIONS,
 };
-pub use crate::host_key_store::FileHostKeyStore;
+pub use crate::host_key_store::DatabaseHostKeyStore;
 
 // --- Background tasks ----------------------------------------------------
 // Supervised spawning: an extension obtains the app scope through
@@ -103,9 +103,9 @@ pub fn backup_store(state: &AppState) -> &persistence_sqlite::SqliteBackupStore 
     &state.backup_store
 }
 
-/// The file-backed store of trusted host keys.
-pub fn file_host_keys(state: &AppState) -> &FileHostKeyStore {
-    state.file_host_keys.as_ref()
+/// The database-backed store of trusted host keys.
+pub fn database_host_keys(state: &AppState) -> &DatabaseHostKeyStore {
+    state.database_host_keys.as_ref()
 }
 
 /// Ids of the servers that have at least one open session or a connection

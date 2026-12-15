@@ -109,7 +109,17 @@ export function HostKeyDialog({ event, onDecision }: HostKeyDialogProps) {
           {t(isMismatch ? "hostKeyDialog.mismatchBodyAfterHost" : "hostKeyDialog.unknownBodyAfterHost")}
         </p>
         <dl className="border border-border bg-surface font-mono text-xs">
-          {isMismatch ? (
+          {isMismatch && event.knownKeys?.length ? (
+            // Spec 0005 6.1/6.3: the host has keys of other types only; name each.
+            event.knownKeys.map((key) => (
+              <div key={key.algorithm} className={rowClass} data-testid="host-key-known-key">
+                <dt className={labelClass}>{t("hostKeyDialog.known")}</dt>
+                <dd className="break-all text-fg select-text">
+                  {key.algorithm} {key.fingerprint}
+                </dd>
+              </div>
+            ))
+          ) : isMismatch ? (
             <div className={rowClass}>
               <dt className={labelClass}>{t("hostKeyDialog.known")}</dt>
               <dd className="break-all text-fg select-text">{event.expectedFingerprint}</dd>

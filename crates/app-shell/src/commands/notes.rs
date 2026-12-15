@@ -135,8 +135,11 @@ pub async fn request_note_shrink(
     // `read_sudo_password_for_redaction`).
     // Issue #1057: same lookup as `connect()`; a failed sudo read or scope
     // lookup keeps the known secrets and flags the request "incomplete".
-    let local_tags = app_logic::dto::is_local(server_id)
-        .then(|| crate::local_server::synthetic_server(&app).tags);
+    let local_tags = if app_logic::dto::is_local(server_id) {
+        Some(crate::local_server::synthetic_server(&app)?.tags)
+    } else {
+        None
+    };
     let sudo = app_logic::server_redaction::read_sudo_password_checked_async(
         state.credential_store.clone(),
         server_id,
@@ -249,7 +252,9 @@ pub async fn update_local_server_notes(app: AppHandle, content: String) -> Comma
 
 #[tauri::command]
 pub async fn update_local_server_tags(app: AppHandle, tags: Vec<String>) -> CommandResult<()> {
-    crate::local_server::save_tags(&app, &tags).or_code("LOCAL_SERVER_TAGS_FAILED")
+    crate::local_server::save_tags(&app, &tags)
+        .await
+        .or_code("LOCAL_SERVER_TAGS_FAILED")
 }
 
 #[tauri::command]

@@ -17,7 +17,9 @@ use crate::events::{emit_chat_action_result, ActionResultPayload, EventEmitter, 
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
-use super::action_exec::{check_for_injected_instructions, emit_action_error};
+use super::action_exec::{
+    check_for_injected_instructions, emit_action_error, emit_action_error_with_server_text,
+};
 use super::chat_turn::{emit_activity_for_action, push_history_scoped};
 
 // --- Spec 0020: SFTP-Dateizugriff (ReadRemoteFile/WriteRemoteFile) --------
@@ -69,38 +71,12 @@ struct WriteDone {
 /// braucht dieselbe Öffnen-Logik, läuft aber außerhalb der KI-Kernschleife
 /// dieser Datei.
 pub async fn ensure_sftp_open(session: &Session) -> Result<(), SshError> {
-    // Lock hierarchy (docs/architecture.md, "Lock hierarchy of a session"):
-    // SFTP channel first, transport second — only `SessionLocks` offers it.
-    let mut locks = session.locks();
-    let (mut guard, transport) = locks.sftp_then_transport_if_closed().await;
-    if let Some(mut transport) = transport {
-        // Issue #1666: the subsystem only. The exec fallback is opened by the
-        // connect and the reconnect, never from here (this runs for AI file
-        // actions, which must not start a process on the server).
-        let sftp = match crate::sftp_open::open_sftp(
-            &mut *transport,
-            crate::sftp_open::Fallback::SubsystemOnly,
-        )
+    // Issue #1666: the subsystem only. The exec fallback is opened by the
+    // connect and the reconnect, never from here (this runs for AI file
+    // actions, which must not start a process on the server).
+    session
+        .open_normal_sftp(crate::sftp_open::Fallback::SubsystemOnly)
         .await
-        {
-            Ok((sftp, _)) => sftp,
-            Err(err) => {
-                session.update_capabilities(|c| {
-                    c.sftp = false;
-                    c.sftp_via_exec = false;
-                });
-                return Err(err);
-            }
-        };
-        // Spec 0085, A3.2: befüllt über `NormalSftpGuard::install`, aus dem
-        // Transport dieser Sitzung selbst.
-        guard.install(sftp);
-        session.update_capabilities(|c| {
-            c.sftp = true;
-            c.sftp_via_exec = false;
-        });
-    }
-    Ok(())
 }
 
 /// Spec 0020, Abschnitt 4.2, Punkt 3: liest die aktuelle Zieldatei einer
@@ -157,20 +133,56 @@ pub(crate) async fn previous_file_for_action(
 async fn emit_sftp_channel_error(
     session: &Session,
     emitter: &dyn EventEmitter,
-    session_id: SessionId,
+    (session_id, action_id): (SessionId, ActionId),
     path: &str,
     err: SshError,
     persist: bool,
 ) -> bool {
-    let code = err.code();
-    emit_action_error(
+    emit_sftp_error(
+        session,
+        emitter,
+        (session_id, action_id),
+        (
+            &format!("SFTP-Zugriff auf '{path}' nicht möglich"),
+            "SFTP-Zugriff nicht möglich",
+        ),
+        path,
+        &err,
+        persist,
+    )
+    .await
+}
+
+/// Names no path, so the UI and the AI get the same text.
+const SFTP_OPEN_FAILED: (&str, &str) = (
+    "SFTP konnte nicht geöffnet werden",
+    "SFTP konnte nicht geöffnet werden",
+);
+
+/// Spec 0039: an SFTP/transport error carries text the server controls; it
+/// reaches the AI fenced, with `messages` (the app's part for the UI and for
+/// the AI, see [`emit_action_error_with_server_text`]) outside the fence.
+async fn emit_sftp_error(
+    session: &Session,
+    emitter: &dyn EventEmitter,
+    (session_id, action_id): (SessionId, ActionId),
+    messages: (&str, &str),
+    path: &str,
+    err: &SshError,
+    persist: bool,
+) -> bool {
+    // Boxed: the fenced error path (with its injection check) stays out of
+    // the futures of every read and write.
+    Box::pin(emit_action_error_with_server_text(
         session,
         emitter,
         session_id,
-        format!("SFTP-Zugriff auf '{path}' nicht möglich: {err}"),
-        Some(code),
+        action_id,
+        messages,
+        (path, &err.to_string()),
+        Some(err.code()),
         persist,
-    )
+    ))
     .await
 }
 
@@ -190,13 +202,13 @@ pub(crate) async fn execute_read_remote_file(
     ledger_source: LedgerSource,
 ) -> bool {
     if let Err(err) = ensure_sftp_open(session).await {
-        let code = err.code();
-        return emit_action_error(
+        return emit_sftp_error(
             session,
             emitter,
-            session_id,
-            format!("SFTP konnte nicht geöffnet werden: {err}"),
-            Some(code),
+            (session_id, action_id),
+            SFTP_OPEN_FAILED,
+            &path,
+            &err,
             persist,
         )
         .await;
@@ -226,7 +238,15 @@ pub(crate) async fn execute_read_remote_file(
     let size = match size {
         Ok(size) => size,
         Err(err) => {
-            return emit_sftp_channel_error(session, emitter, session_id, &path, err, persist).await
+            return emit_sftp_channel_error(
+                session,
+                emitter,
+                (session_id, action_id),
+                &path,
+                err,
+                persist,
+            )
+            .await
         }
     };
     if let Some(size) = size {
@@ -347,13 +367,16 @@ pub(crate) async fn execute_read_remote_file(
             true
         }
         Err(err) => {
-            let code = err.code();
-            emit_action_error(
+            emit_sftp_error(
                 session,
                 emitter,
-                session_id,
-                format!("Lesen von '{path}' fehlgeschlagen: {err}"),
-                Some(code),
+                (session_id, action_id),
+                (
+                    &format!("Lesen von '{path}' fehlgeschlagen"),
+                    "Lesen fehlgeschlagen",
+                ),
+                &path,
+                &err,
                 persist,
             )
             .await
@@ -361,92 +384,14 @@ pub(crate) async fn execute_read_remote_file(
     }
 }
 
+mod backup_copy;
+use backup_copy::copy_to_backup;
+
 fn backup_path_for(path: &str) -> String {
     format!(
         "{path}.smartssh-backup-{}",
         chrono::Utc::now().format("%Y%m%d%H%M%S")
     )
-}
-
-/// Copies `path` to `backup` in chunks of [`OLD_CONTENT_CHUNK_BYTES`] and
-/// returns the number of bytes copied and their SHA-256 (hex). The copy is bounded by
-/// the size `stat` reports before the copy: a file that yields more bytes
-/// (grew, endless special file) fails the copy instead of filling the
-/// server's disk. `read_range` reopens the file for every chunk, so the source
-/// is `stat`ed before and after the copy: a changed size or modification time
-/// (the file was replaced or written meanwhile) or a failing `stat` fails the
-/// copy.
-/// The backup is created exclusively (`create_file_exclusive_writer`): a file
-/// or symlink already at `backup` fails the copy and is neither written
-/// through nor removed. All chunks go through the handle of that create, never
-/// through a second open by name, so a symlink swapped in at the backup name
-/// afterwards cannot redirect the writes. Any read or write error after the
-/// create aborts the copy; the partial backup, and only that one, is removed
-/// best-effort so it is never mistaken for a complete one.
-async fn copy_to_backup(
-    sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
-    path: &str,
-    backup: &str,
-) -> Result<(u64, String), SshError> {
-    // Cleanup below runs only after the exclusive create succeeded, so it
-    // never removes a file this call did not create (an existing file or
-    // symlink at the backup name makes the create fail instead).
-    let mut writer = sftp.create_file_exclusive_writer(backup).await?;
-    let result = copy_chunks(sftp, writer.as_mut(), path).await;
-    let result = match result {
-        Ok(hash) => writer.finish().await.map(|()| hash),
-        Err(e) => {
-            // Release the handle before removing the file.
-            let _ = writer.finish().await;
-            Err(e)
-        }
-    };
-    if result.is_err() {
-        // Best effort: the original error is what the caller needs.
-        let _ = sftp.remove(backup).await;
-    }
-    result
-}
-
-async fn copy_chunks(
-    sftp: &mut dyn ssh_manager_core::ssh::SftpSession,
-    writer: &mut dyn ssh_manager_core::ssh::ExclusiveFileWriter,
-    path: &str,
-) -> Result<(u64, String), SshError> {
-    use sha2::{Digest, Sha256};
-    let before = sftp.stat(path).await?;
-    let size = before.size;
-    let mut hasher = Sha256::new();
-    let mut offset: u64 = 0;
-    loop {
-        let remaining = size.saturating_sub(offset);
-        if remaining == 0 {
-            // One probe byte: anything more means the file is not the size
-            // `stat` reported.
-            if !sftp.read_range(path, offset, 1).await?.is_empty() {
-                return Err(backup_size_mismatch(path));
-            }
-            break;
-        }
-        let want = usize::try_from(remaining)
-            .unwrap_or(usize::MAX)
-            .min(OLD_CONTENT_CHUNK_BYTES);
-        let chunk = sftp.read_range(path, offset, want).await?;
-        if chunk.is_empty() {
-            // The file shrank since `stat`: back up what is there.
-            break;
-        }
-        hasher.update(&chunk);
-        writer.write(offset, &chunk).await?;
-        offset += chunk.len() as u64;
-    }
-    let after = sftp.stat(path).await?;
-    if after.size != before.size || after.modified != before.modified {
-        return Err(SshError::ChannelError(format!(
-            "'{path}' changed while it was being backed up; backup aborted"
-        )));
-    }
-    Ok((offset, hex_of_digest(hasher.finalize().as_slice())))
 }
 
 /// Outcome of [`hash_old_content`].
@@ -577,6 +522,14 @@ fn privileged_exit_result(output: &CommandOutput) -> Result<(), SshError> {
     }
 }
 
+/// `command` (POSIX `sh` syntax) as a line for the SSH exec channel: run by
+/// `/bin/sh -c`, so the login shell of the account (fish, csh, …) only has
+/// to read one quoted word and never parses the command itself (Spec 0020,
+/// section 4.3).
+pub(crate) fn under_posix_sh(command: &str) -> String {
+    format!("/bin/sh -c {}", shell_single_quote(command))
+}
+
 /// The error for a file that turned out larger than its reported size.
 fn backup_size_mismatch(path: &str) -> SshError {
     SshError::SftpBackupSizeMismatch(format!(
@@ -586,86 +539,8 @@ fn backup_size_mismatch(path: &str) -> SshError {
     ))
 }
 
-/// Exit status a POSIX shell reports for a child killed by `SIGXFSZ`
-/// (128 + 25), which is what `RLIMIT_FSIZE` raises when `cp` writes past it.
-const EXIT_FILE_SIZE_LIMIT: i32 = 153;
-
-/// Bytes per block of the shell's `ulimit -f`. POSIX (and `dash`, and `bash`
-/// in POSIX mode, which is how `sh` runs it) counts 512-byte blocks; a shell
-/// counting 1024 bytes only makes the limit looser, never tighter.
-const ULIMIT_BLOCK_BYTES: u64 = 512;
-
-/// The privileged `cp -p` of `path` to `tmp`. With a known `old_size` it runs
-/// under `ulimit -f` of `old_size` plus one probe byte (rounded up to whole
-/// blocks), so a file that grew or is endless cannot fill the disk. Paths are
-/// passed as quoted positional arguments of `sh -c`; the password stays on
-/// stdin. The trailing `exit $?` keeps the shell the parent of `cp` (bash would
-/// otherwise exec it), so a `SIGXFSZ` death surfaces as exit status 153 rather
-/// than as a signal exit without a code. Without a size nothing bounds the copy and the command is plain
-/// `cp -p`.
-fn privileged_copy_command(path: &str, tmp: &str, old_size: Option<u64>) -> String {
-    let (path, tmp) = (shell_single_quote(path), shell_single_quote(tmp));
-    match old_size {
-        Some(size) => {
-            let blocks = size.saturating_add(1).div_ceil(ULIMIT_BLOCK_BYTES);
-            format!("sudo -S sh -c 'ulimit -f {blocks} && cp -p \"$1\" \"$2\"; exit $?' sh {path} {tmp}")
-        }
-        None => format!("sudo -S cp -p {path} {tmp}"),
-    }
-}
-
-/// `true` if the failed privileged copy hit the file-size limit.
-fn hit_file_size_limit(output: &CommandOutput) -> bool {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    output.exit_code == Some(EXIT_FILE_SIZE_LIMIT)
-        || stderr.contains("File too large")
-        || stderr.contains("File size limit exceeded")
-}
-
-/// Copies `path` to `backup` as root without ever overwriting or writing
-/// through whatever already sits at the backup name: `cp -p` to a random
-/// sibling name, then a hard link (`ln -nT`, no `-f`) from the sibling to
-/// `backup`, then `rm -f` of the sibling. `ln` without `-f` fails on an
-/// existing file or symlink, `-n` keeps it from descending into a symlink to a
-/// directory, and `-T` treats an existing real directory as the target itself
-/// (so the link fails instead of being created inside it). The sibling is
-/// removed whether or not the copy or the link succeeded; the first error wins.
-/// The copy is bounded by `old_size` (see [`privileged_copy_command`]); hitting
-/// that bound fails with `SftpBackupSizeMismatch`.
-/// Needs a server whose `ln` supports `-T` and a file system that allows hard
-/// links; otherwise the backup, and with it the write, fails.
-async fn copy_to_backup_via_sudo(
-    approval: &ApprovedFileWrite,
-    session: &Session,
-    path: &str,
-    backup: &str,
-    old_size: Option<u64>,
-    password: &secrecy::SecretString,
-) -> Result<(), SshError> {
-    let tmp = format!("{backup}.{}", Uuid::new_v4().simple());
-    let cp_cmd = privileged_copy_command(path, &tmp, old_size);
-    let copied = match run_privileged(approval, session, &cp_cmd, password).await {
-        Ok(output) if output.exit_code != Some(0) && hit_file_size_limit(&output) => {
-            Err(backup_size_mismatch(path))
-        }
-        Ok(output) => privileged_exit_result(&output),
-        Err(e) => Err(e),
-    };
-    let linked = if copied.is_ok() {
-        let ln_cmd = format!(
-            "sudo -S ln -nT {} {}",
-            shell_single_quote(&tmp),
-            shell_single_quote(backup)
-        );
-        execute_privileged(approval, session, &ln_cmd, password).await
-    } else {
-        copied
-    };
-    let rm_cmd = format!("sudo -S rm -f {}", shell_single_quote(&tmp));
-    let removed = execute_privileged(approval, session, &rm_cmd, password).await;
-    linked?;
-    removed
-}
+mod sudo_backup;
+use sudo_backup::copy_to_backup_via_sudo;
 
 /// Spec 0020, Abschnitt 4.3: Sudo-Rechte-Fallback, nachdem der reguläre
 /// SFTP-Schreibversuch mit `SftpPermissionDenied` gescheitert ist. Das
@@ -690,6 +565,14 @@ async fn write_via_sudo_fallback(
     old_size: Option<u64>,
     password: &secrecy::SecretString,
 ) -> Result<WriteDone, SshError> {
+    // The commands below go through the login shell of the server account,
+    // which `shell_single_quote` covers for every common shell except for
+    // control characters (csh/tcsh cannot quote them).
+    if path.chars().any(char::is_control) {
+        return Err(SshError::ChannelError(
+            "Der Pfad enthält Steuerzeichen; erhöhtes Schreiben ist dafür nicht möglich".into(),
+        ));
+    }
     let backup_path = if existed {
         Some(backup_path_for(path))
     } else {
@@ -738,11 +621,11 @@ async fn write_via_sudo_fallback(
             })?;
     }
 
-    let install_cmd = format!(
-        "sudo -S install -m {mode:o} {} {}",
+    let install_cmd = under_posix_sh(&format!(
+        "sudo -S install -m {mode:o} -- {} {}",
         shell_single_quote(&temp_name),
         shell_single_quote(path)
-    );
+    ));
     let install_result = execute_privileged(approval, session, &install_cmd, password).await;
 
     // Temp-Datei aufräumen, unabhängig vom Ergebnis des `install`-Aufrufs.
@@ -809,13 +692,13 @@ pub(crate) async fn execute_write_remote_file(
     };
 
     if let Err(err) = ensure_sftp_open(session).await {
-        let code = err.code();
-        return emit_action_error(
+        return emit_sftp_error(
             session,
             emitter,
-            session_id,
-            format!("SFTP konnte nicht geöffnet werden: {err}"),
-            Some(code),
+            (session_id, action_id),
+            SFTP_OPEN_FAILED,
+            &path,
+            &err,
             persist,
         )
         .await;
@@ -835,7 +718,15 @@ pub(crate) async fn execute_write_remote_file(
     let (existed, old_mode, stat_size) = match stat_result {
         Ok(found) => found,
         Err(err) => {
-            return emit_sftp_channel_error(session, emitter, session_id, &path, err, persist).await
+            return emit_sftp_channel_error(
+                session,
+                emitter,
+                (session_id, action_id),
+                &path,
+                err,
+                persist,
+            )
+            .await
         }
     };
 
@@ -907,14 +798,18 @@ pub(crate) async fn execute_write_remote_file(
                     session
                         .emit_file_write_failed(ledger_source, action_id, &path, code)
                         .await;
-                    return emit_action_error(
+                    return emit_sftp_error(
                         session,
                         emitter,
-                        session_id,
-                        format!(
-                            "Schreiben von '{path}' fehlgeschlagen (auch mit Sudo-Rechten): {err}"
+                        (session_id, action_id),
+                        (
+                            &format!(
+                                "Schreiben von '{path}' fehlgeschlagen (auch mit Sudo-Rechten)"
+                            ),
+                            "Schreiben fehlgeschlagen (auch mit Sudo-Rechten)",
                         ),
-                        Some(code),
+                        &path,
+                        &err,
                         persist,
                     )
                     .await;
@@ -926,12 +821,16 @@ pub(crate) async fn execute_write_remote_file(
             session
                 .emit_file_write_failed(ledger_source, action_id, &path, code)
                 .await;
-            return emit_action_error(
+            return emit_sftp_error(
                 session,
                 emitter,
-                session_id,
-                format!("Schreiben von '{path}' fehlgeschlagen: {err}"),
-                Some(code),
+                (session_id, action_id),
+                (
+                    &format!("Schreiben von '{path}' fehlgeschlagen"),
+                    "Schreiben fehlgeschlagen",
+                ),
+                &path,
+                &err,
                 persist,
             )
             .await;
@@ -1089,82 +988,5 @@ mod backup_tests {
         assert!(sftp
             .calls()
             .contains(&"create_file_exclusive /h/e.smartssh-backup-1".to_string()));
-    }
-}
-
-#[cfg(test)]
-mod privileged_copy_tests {
-    use super::*;
-
-    /// Issue #1781: the limit is `old_size` plus one probe byte in whole
-    /// blocks; both paths are single-quoted positional arguments.
-    #[test]
-    fn test_privileged_copy_command_has_limit_and_quotes_paths() {
-        let cmd = privileged_copy_command("/etc/it's a file", "/etc/it's a file.bak.1", Some(512));
-        assert_eq!(
-            cmd,
-            "sudo -S sh -c 'ulimit -f 2 && cp -p \"$1\" \"$2\"; exit $?' sh \
-             '/etc/it'\\''s a file' '/etc/it'\\''s a file.bak.1'"
-        );
-        assert!(privileged_copy_command("/f", "/t", Some(0)).contains("ulimit -f 1 &&"));
-        assert!(privileged_copy_command("/f", "/t", Some(511)).contains("ulimit -f 1 &&"));
-    }
-
-    /// Issue #1781: without a known size the command stays a plain `cp -p`.
-    #[test]
-    fn test_privileged_copy_command_without_size_is_unbounded() {
-        assert_eq!(
-            privileged_copy_command("/f", "/t", None),
-            "sudo -S cp -p '/f' '/t'"
-        );
-    }
-
-    /// Issue #1781: run the real shell command against an endless source with
-    /// the inner `sh -c` script executed by `shell` (`sudo -S sh` is replaced
-    /// by `shell`, so the `ulimit`/`cp` script itself runs in that shell): the copy stops at the limit and is
-    /// recognised as such by the exit status alone (stderr is empty or
-    /// locale-dependent, and a shell that execs `cp` would lose the status).
-    #[cfg(unix)]
-    fn run_endless_copy(shell: &[&str]) {
-        let dir = std::env::temp_dir().join(format!("smartssh-1781-{}", Uuid::new_v4()));
-        std::fs::create_dir(&dir).unwrap();
-        let dst = dir.join("copy");
-        let cmd = privileged_copy_command("/dev/zero", dst.to_str().unwrap(), Some(0));
-        let script = cmd.strip_prefix("sudo -S sh ").unwrap();
-        let output = std::process::Command::new("sh")
-            .arg("-c")
-            .arg(format!("exec {} {script}", shell.join(" ")))
-            .output()
-            .unwrap();
-        let size = std::fs::metadata(&dst).map(|m| m.len()).unwrap_or(0);
-        std::fs::remove_dir_all(&dir).unwrap();
-        let out = CommandOutput {
-            stdout: output.stdout,
-            stderr: Vec::new(),
-            exit_code: output.status.code(),
-            truncated: false,
-        };
-        assert_eq!(out.exit_code, Some(EXIT_FILE_SIZE_LIMIT), "{shell:?}");
-        assert!(hit_file_size_limit(&out), "{out:?}");
-        assert!(size <= 1024, "copy not bounded: {size}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_privileged_copy_command_stops_an_endless_source_in_sh() {
-        run_endless_copy(&["sh"]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_privileged_copy_command_stops_an_endless_source_in_bash_posix() {
-        if std::process::Command::new("bash")
-            .arg("--version")
-            .output()
-            .is_err()
-        {
-            return;
-        }
-        run_endless_copy(&["bash", "--posix"]);
     }
 }

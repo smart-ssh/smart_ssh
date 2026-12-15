@@ -8,6 +8,7 @@ import type {
   PatternType,
   ProviderType,
   Scope,
+  StoredHostKeyDto,
 } from "../generated/ipc";
 
 export type {
@@ -106,6 +107,7 @@ export type {
   ProviderActivityDto,
   ProviderActivityKindDto,
   ProviderActivityStatusDto,
+  OpenProviderConfirmationDto,
   ProviderConfirmationOptionDto,
   ProviderConfirmationOptionKindDto,
   WebActivityDto,
@@ -349,6 +351,9 @@ export interface HostKeyInfo {
   /** Algorithm of the key the server offers now (e.g. `ssh-ed25519`);
    * `null` when it could not be determined. Display-only. */
   keyType?: string | null;
+  /** Only for `mismatch` when no stored key has the offered key's type:
+   * the stored keys, shown as "known" with their type. Display-only. */
+  knownKeys?: StoredHostKeyDto[];
   /** Name the user gave the saved server; absent for an unsaved server
    * (connection test). Display-only, never part of the trust decision. */
   serverName?: string;
@@ -450,6 +455,19 @@ export interface McpServerSettingsDto {
   allowedServerIds: string[];
   /** Spec 0028, Abschnitt 7 — wirkt erst auf den nächsten Serverstart. */
   confirmTimeoutSecs: number;
+  /** Spec 0028, §8a: why the last start failed; `null` while the server runs
+   * or MCP is off. */
+  startError: McpStartFailure | null;
+  /** Whether the server runs; `enabled` is the stored switch. The token and
+   * the client configuration show only while it runs (Spec 0028, §8a). */
+  running: boolean;
+}
+
+export interface McpStartFailure {
+  /** The port was taken by another program. */
+  portInUse: boolean;
+  /** The token was renewed; `false` keeps the server off. */
+  tokenRenewed: boolean;
 }
 
 /** Von `app_logic::data_paths::DataPathEntryDto` (Issue #16): ein
@@ -696,7 +714,7 @@ export interface StartupStateDto {
    * Spec 0024 nicht lesbar (das `store`-Plugin ist noch nicht
    * registriert). Die Startmasken nehmen deshalb die Sprache, die das
    * Backend einmal aus der Umgebung bestimmt hat (Spec 0071, A11a/A11b). */
-  language: "de" | "en";
+  language: string;
 }
 
 /** Welche Knöpfe eine Startfrage anbietet (`crate::window_prompt::
@@ -708,6 +726,7 @@ export type StartupPromptKind =
   | "retrySetUpOrQuit"
   | "startOverOrQuit"
   | "newKeyOrQuit"
+  | "convertOrQuit"
   | "confirmStartOver"
   | "confirmNewKey"
   | "newMasterPassword"
@@ -729,6 +748,7 @@ export type StartupPromptAnswer =
   | "quit"
   | "startOver"
   | "generateNewKey"
+  | "convertAndContinue"
   | "continueWithoutMigration"
   | "setUpMasterPassword"
   | "confirm"

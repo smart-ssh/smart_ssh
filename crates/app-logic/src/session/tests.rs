@@ -72,6 +72,10 @@ impl SshTransport for UnusedTransport {
     async fn disconnect(&mut self) -> Result<(), SshError> {
         Ok(())
     }
+    // Names its shell, so a reconnect does not run the shell probe on it.
+    fn command_shell(&self) -> Option<ssh_manager_core::ssh::CommandShell> {
+        Some(ssh_manager_core::ssh::CommandShell::Posix)
+    }
 }
 
 fn dummy_session(server_id: ServerId) -> Session {
@@ -112,6 +116,7 @@ fn dummy_session(server_id: ServerId) -> Session {
             // Spec 0092, A1.2: in Test-Fixtures wie in der App standardmäßig
             // „an".
             red_risk_always_confirm: true,
+            posix_shell: std::sync::atomic::AtomicBool::new(true),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),
@@ -863,9 +868,8 @@ async fn test_ext_rebuild_redactors_for_open_sessions_touches_open_servers_only(
         credential_store: Arc::new(InMemoryCredentialStore::new()),
         key_file_reader: Arc::new(ssh_manager_core::ssh::mock::MockKeyFileReader::new()),
         keychain: credentials_keyring::KeychainAvailability::Available,
-        file_host_keys: Arc::new(
-            crate::ext::FileHostKeyStore::load(dir.path().join("hk.json")).unwrap(),
-        ),
+        database_host_keys: Arc::new(crate::test_support::database_host_keys(dir.path()).await),
+        security_store: crate::test_support::security_store(dir.path()).await,
         host_key_store: Arc::new(NoHostKeys),
         data_changes,
         connector: Arc::new(crate::test_connection::RealConnector),
@@ -1000,6 +1004,24 @@ mod lookup_failures {
         let lookup = scope_lookup(&store, ServerId::new(), None).await;
         assert!(lookup.scope.is_none());
         assert!(!lookup.incomplete);
+    }
+
+    /// Issue #1719: unreadable local tags are an incomplete lookup with only
+    /// the server id, not "no tags".
+    #[tokio::test]
+    async fn test_unreadable_local_tags_flag_incomplete() {
+        let store = InMemoryProfileStore::new();
+        let id = crate::dto::LOCAL_SERVER_ID;
+        let lookup =
+            scope_lookup(&store, id, crate::session_extension::LocalTags::Unreadable).await;
+        assert!(lookup.incomplete);
+        let scope = lookup.scope.expect("scope with the server id");
+        assert_eq!(scope.server_id, id);
+        assert!(scope.tags.is_empty());
+
+        let readable = scope_lookup(&store, id, Some(vec!["dev".to_string()])).await;
+        assert!(!readable.incomplete);
+        assert_eq!(readable.scope.unwrap().tags, vec!["dev".to_string()]);
     }
 
     #[tokio::test]
