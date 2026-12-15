@@ -51,18 +51,12 @@ pub const REDACTED_PLACEHOLDER: &str = "[REDACTED]";
 /// Teil 1, Punkt 2 — die Speicherung dieser Muster ist explizit noch nicht
 /// Teil dieses Schritts, s. Spec Abschnitt 5), akzeptiert
 /// [`DefaultOutputRedactor::with_extra_patterns`] zusätzliche `Regex`-Werte,
-/// die nach den eingebauten Mustern angewendet werden und zusätzlich im
-/// zweiten Durchgang (issue #1951, ADR 0179) auf dem Originaltext laufen.
-///
-/// The built-in patterns are one ordered list that the second pass (the
-/// values of whole secret key names, multi-word passphrases and block
-/// scalars) never changes; the result masks the union of both, so the second
-/// pass can only mask more (see `redactor_apply`).
+/// die nach den eingebauten Mustern und zusätzlich im zweiten Durchgang
+/// laufen (issue #1951, `redactor_apply`).
 pub struct DefaultOutputRedactor {
     patterns: Vec<PatternRule>,
-    /// The user-defined literals (e.g. the session's sudo password). They are
-    /// also the last rules of `patterns` and, in addition, part of the second
-    /// pass on the original text (issue #1951, ADR 0179).
+    /// The user-defined literals (e.g. the sudo password): also the last rules
+    /// of `patterns`, and part of the second pass (issue #1951, ADR 0179).
     literals: Vec<Regex>,
 }
 

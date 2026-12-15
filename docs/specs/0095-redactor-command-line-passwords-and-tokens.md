@@ -67,8 +67,8 @@ ADO-Strings `Password=…;`, `glpat-`, `sk-ant-`, `sk-proj-`, `x-api-key:`,
 ## 3a. Schlüsselnamen und mehrwortige Werte (Issue #1951)
 
 **A7.** Ein Schlüsselname, der ein Schlüsselwort mit Präfix und/oder Suffix
-aus Buchstaben, Ziffern, `_` oder `-` enthält (`db_password=`, `clientSecret:`,
-`password-file=`) oder auf `key` endet und einen geheimnistypischen Stamm hat
+aus Buchstaben (jeder Schrift), Ziffern, `_` oder `-` enthält (`db_password=`, `clientSecret:`,
+`password-file=`, `token_größe:`) oder auf `key` endet und einen geheimnistypischen Stamm hat
 (`app`, `api`, `secret`, `encryption`, `signing`, `master`, `private`,
 `access`; `SECRET_KEY=`, `APP_KEY=`, `ENCRYPTION_KEY=`, `SIGNING_KEY=`,
 `apiKey`), gefolgt von einem optionalen schließenden Anführungszeichen und
@@ -115,7 +115,12 @@ immer der zweite findet: `password=a curl -u user:x http://h`,
 wirksam, ein Text links neben einem Schlüsselwort (`xxpassword=`) ebenfalls.
 Der zweite Durchgang schwärzt nur Werte; der Wert eines Namens, den erst A7
 erfasst, steht auf der Zeile des Namens, ein Schlüssel auf der nächsten Zeile
-gilt nie als sein Wert. Der Rest einer Zeile hinter dem ersten Wort eines
+gilt nie als sein Wert. Ein Schlüssel im Wert eines anderen Schlüssels behält
+seinen eigenen Wert geschwärzt, auch mit mehreren Wörtern
+(`{"apiKey": {"clientSecret": "a b"}}`, `secret: {db_token: x}`). Text, den
+eine Regel des ersten Durchgangs unverändert zurückschreibt (Programmname und
+Schalter vor einem Kommandozeilen-Passwort), wird geschwärzt, wenn er einen
+solchen Wert enthält (`mysql SECRET_KEY=abc -pX db`). Der Rest einer Zeile hinter dem ersten Wort eines
 Kennwort-Werts (A8) und das Token hinter `Bearer`/`Basic`/`Digest` hinter einem
 beliebigen Schlüsselnamen werden ergänzt; das Token endet an `;`, `|`, `&`,
 `<`, `>`, so dass ein folgendes Kommando seine eigene Regel behält. Ein

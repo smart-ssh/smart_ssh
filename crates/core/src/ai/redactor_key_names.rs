@@ -10,16 +10,22 @@
 //! a rule here can never take the anchor of a rule of the list away.
 //!
 //! The ranges are values only. The key name stays readable (`SECRET_KEY=` +
-//! placeholder); where the rule list already replaces the whole `key=value`
-//! (a bare keyword such as `password=`), the part of the value that it missed
-//! is added to its placeholder.
+//! placeholder), except where the rule list already replaces the whole
+//! `key=value` (`db_password=`, `clientSecret:`): there the part of the value
+//! that it missed is added to its placeholder. Text that a rule copies back
+//! from a capture group (the head of `mysql -u root -p…`) is masked as well
+//! when it holds such a value.
 //!
-//! - **Key names:** a credential keyword with any prefix or suffix, or a secret
-//!   stem in front of `key` (`SECRET_KEY`, `"apiKey"`, `db_password`,
-//!   `clientSecret`): one quoted value or one word on the line of the key.
-//! - **Passphrases:** a password keyword (`password`, `passphrase`, …) with any
+//! - **Key names:** a credential keyword with a prefix or a suffix, or a
+//!   secret stem in front of `key` (`SECRET_KEY`, `"apiKey"`, `db_password`,
+//!   `clientSecret`; letters of any script): one quoted value or one word on
+//!   the line of the key. A key inside the value of another key is found as
+//!   well (`{"apiKey": {"clientSecret": "two words"}}`). A bare keyword is the
+//!   rule list's.
+//! - **Passphrases:** a password keyword (`password`, `passphrase`, …) with a
 //!   prefix or suffix: a quoted value, or everything up to the end of the line
-//!   (also when the value starts on a later line, as for the rule list).
+//!   (a bare keyword's rest of the line is [`PASSWORD_REST`], also when the
+//!   value starts on a later line, as for the rule list).
 //! - **Block scalars:** a key whose value is `|`, `|-`, `>`, `>+`, `|2`, … masks
 //!   all following lines that are indented deeper than the key line.
 //! - **Query parameters** whose value contains an `@` (Spec 0078, A1) for the
@@ -123,10 +129,10 @@ static PASSWORD_VALUE: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-/// What follows the value that the rule list masks for a password keyword
-/// (`password: correct horse battery`): the rest of the line (group `v`, from
-/// the blank on). The keyword rule masks the first word or the quoted value
-/// itself, also on a later line, so does this pattern find it.
+/// What follows the first word or the quoted value of a bare password keyword
+/// (`password: correct horse battery`), which the rule list masks: the rest of
+/// the line (group `v`, from the blank on). The value may also start on a later
+/// line, as for the rule list.
 static PASSWORD_REST: LazyLock<Regex> = LazyLock::new(|| {
     regex(&format!(
         r#"(?i)(?:{})['"]?\s*[:=]\s*(?:{QUOTED}|\S+)(?P<v>{HS}[^\r\n]*)"#,
@@ -134,9 +140,10 @@ static PASSWORD_REST: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-/// The token after an HTTP scheme behind any key name (group `v`, from the
-/// blank on): the keyword rule masks the scheme word as the value and leaves
-/// the token, which no Bearer/Basic rule can then find.
+/// The token after an HTTP scheme behind any key name, bare keywords included
+/// (group `v`, from the blank on): the keyword rule of the list masks the
+/// scheme word as the value and leaves the token, which no Bearer/Basic rule
+/// can then find.
 static AUTH_REST: LazyLock<Regex> = LazyLock::new(|| {
     regex(&format!(
         r#"(?i)(?:{})['"]?{HS}*[:=]{HS}*{AUTH_SCHEME}(?P<v>[ \t]+{AUTH_TOKEN})"#,

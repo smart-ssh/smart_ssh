@@ -31,10 +31,16 @@ another. The maintainer decided on a structure that rules loosening out.
    second-pass rule cannot take an anchor from a list rule. A run of masked
    bytes becomes one placeholder, and none next to a placeholder the list wrote.
    Without a range from the second pass the output is the list's, byte for byte
-   (and no tracking cost).
-2. **The second pass finds values only.** Key names that the list does not
-   know (a keyword with a suffix, the `…_KEY` stems): one quoted value, HTTP
-   credential or word on the line of the key. A password keyword with a suffix:
+   (and no tracking cost). Text that a list rule copies back from a capture
+   group (`${head}[REDACTED]`) is not "written by the rule": a range of the
+   second pass masks it, while ranges that stem from the list's own matches in
+   the raw view of coloured output (ADR for #1605) leave it readable, as before.
+2. **The second pass finds values only.** Key names with an affix (a keyword
+   with a prefix or a suffix, letters of any script, the `…_KEY` stems): one
+   quoted value, HTTP credential or word on the line of the key. The search
+   continues behind each key, not behind its value, so a key inside a value
+   keeps its own value masked (values up to 4 KB; longer ones are masked whole).
+   A bare keyword stays with the list. A password keyword with an affix:
    the value to the end of the line. For the keyword rule's own match: the rest
    of the line behind its first word (`password: correct horse`), starting at
    the blank so it joins the list's placeholder; the token behind `Bearer`/
@@ -45,20 +51,25 @@ another. The maintainer decided on a structure that rules loosening out.
 3. **Escape sequences:** the second pass runs on both views of a text with
    terminal escape sequences (raw and stripped, ADR for issue #1605), in the
    same union.
-4. **A key glued to a masked token is no key.** A range found for a new key
-   name is dropped when the name character in front of the key was replaced by
+4. **A key glued to a masked token is no key.** A range found for a key name is
+   dropped when the name character in front of the key, or the first byte of
+   a key behind a character that is no delimiter (`$`, `:`, …), was replaced by
    the list (`…0123SECRETTAIL:` inside a hash that a list rule masked as a
-   whole): that text is part of the token, not a key of its own. Existing
+   whole): that text is part of the token, not a key of its own. A key behind
+   a blank, bracket, quote, comma, semicolon, `&` or `?` is always a key
+   (`secret: {db_token: x}`). Existing
    tests that pin such outputs (a hash, a userinfo password) keep passing.
 5. **Password words are listed per language** (`PASSWORD_KEYWORDS`), a subset of
    the credential keywords with at least one entry per language, spelled with the
    same NFD and apostrophe variants. A test keeps it a subset.
 6. **`aws_secret_access_key` keeps its own rule** (it is part of the list).
 7. **Live view.** The context of the live redactor (Spec 0106) is kept back to
-   the key line while the released tail is a block scalar body. The header and
-   the indentation are decided on the decoded line (raw and without escape
-   sequences) with the redactor's own header pattern
-   (`redactor_key_names::ends_in_block_header`).
+   the outermost key line while the released tail may be a block scalar body
+   (also when it is only blank, or starts inside a long line). The header and
+   the indentation are decided on the decoded line with the redactor's own
+   header pattern (`redactor_key_names::ends_in_block_header`), for the raw and
+   the stripped view each; the earlier start wins, as the redactor masks the
+   union of both views.
 
 ## Consequences
 
