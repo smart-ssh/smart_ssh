@@ -26,6 +26,8 @@ const MCP_SETTINGS = {
   token: "e2e-token-not-a-secret",
   allowedServerIds: [] as string[],
   confirmTimeoutSecs: 120,
+  startError: null,
+  running: false,
 };
 
 const PERSIST_KEY = "smart-ssh-e2e-fake-backend";
@@ -399,6 +401,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
           fingerprint: hostKey.fingerprint,
           expectedFingerprint: hostKey.expectedFingerprint ?? null,
           keyType: hostKey.keyType ?? null,
+          knownKeys: [],
           serverName: server.name,
         });
       });
@@ -420,7 +423,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     send_chat_message: () => null,
     answer_provider_confirmation: () => null,
     get_chat_history: () => [],
-    get_chat_resync: () => ({ history: [], pendingProposal: null, openProviderRequests: [] }),
+    get_chat_resync: () => ({ history: [], pendingProposal: null, openProviderConfirmations: [] }),
     list_prompt_history: () => [],
     open_terminal: () => ({ missingDirectory: null }),
     terminal_resize: () => null,

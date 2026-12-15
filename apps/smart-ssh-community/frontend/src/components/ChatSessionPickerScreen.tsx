@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../lib/formatDateTime";
 import { deleteChatSession, renameChatSession } from "../api/api";
+import { confirmAction } from "../api/confirmDialog";
 import type { ChatSessionSummaryDto } from "../api/types";
 import { Button, DialogFrame, Icon } from "./ui";
 import { TECHNICAL_INPUT_PROPS } from "../lib/technicalInputProps";
@@ -41,7 +42,13 @@ export function ChatSessionPickerScreen({
   const [renameDraft, setRenameDraft] = useState("");
 
   const handleDelete = async (sessionId: string) => {
-    if (!window.confirm(t("chatSessionPicker.deleteConfirm"))) return;
+    const confirmed = await confirmAction({
+      title: t("chatSessionPicker.delete"),
+      message: t("chatSessionPicker.deleteConfirm"),
+      okLabel: t("common.ok"),
+      cancelLabel: t("common.cancel"),
+    });
+    if (!confirmed) return;
     setBusySessionId(sessionId);
     setError(null);
     try {

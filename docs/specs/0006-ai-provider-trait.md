@@ -158,8 +158,17 @@ Regeln:
 - Eine unbrauchbare Rückfrage (unbrauchbare oder doppelte Kennungen, keine oder
   mehr als acht Antworten) wird nicht angezeigt und als abgebrochen beantwortet.
   Verwendet eine Rückfrage die Kennung einer noch offenen erneut, wird sie
-  ignoriert: die offene Rückfrage bekommt genau ein Ergebnis. Eine Antwort mit
-  unbekannter Kennung wird ignoriert.
+  ignoriert: die offene Rückfrage bekommt genau ein Ergebnis.
+- Jede angezeigte Rückfrage bekommt einen eigenen Schlüssel, den die App
+  vergibt und der in einer Sitzung nie ein zweites Mal vorkommt. Karte,
+  Antwort und „erledigt“-Meldung gehören über diesen Schlüssel zusammen, nicht
+  über die Kennung des Anbieters (die nirgends zusätzlich angezeigt wird).
+  Verwendet der Anbieter eine Kennung nach der Erledigung erneut, ist das eine
+  neue Rückfrage mit neuem Schlüssel: eine Antwort oder Meldung zur früheren
+  Rückfrage kann sie weder beantworten noch ändern. Eine Antwort oder Meldung
+  mit unbekanntem Schlüssel wird ignoriert. Kommt die App aus dem Hintergrund
+  zurück, werden Karten, deren Schlüssel nicht mehr offen ist, geschlossen und
+  offene Rückfragen ohne Karte angezeigt.
 - Nebenaufrufe (Titel, Zusammenfassung, Notiz-Vorschlag, Zweitmeinung) zeigen
   keine Rückfragen; sie gelten als abgebrochen. Fragt ein Nebenaufruf mit einer
   Kennung, die im Chat noch offen ist, bekommt der Anbieter dafür kein
@@ -228,6 +237,16 @@ API-Key erscheint als Authentifizierungsfehler, nicht als leere Antwort.
   auch wenn laufend Inhalt eintrifft. Danach wird sie abgebrochen; bereits
   empfangener Text bleibt erhalten, die Meldung nennt den Anbieter und bietet
   „Erneut versuchen" an.
+- **Wartezeit auf den Nutzer:** Die Zeit, in der die Anfrage bei einem
+  Vorschlag auf die Entscheidung des Nutzers wartet (samt Zweitmeinung und
+  Ausführung des Vorschlags), zählt nicht zur Gesamtfrist.
+- **Stream während der Wartezeit geschlossen:** Dauerte die Wartezeit auf die
+  Bestätigung mindestens eine Minute und hat der Nutzer den Vorschlag
+  bestätigt, erscheint bei einem Verbindungsfehler oder einer
+  Zeitüberschreitung als nächstem Ereignis keine Fehlerkarte; die Runde endet
+  normal. Andere Fehler, Fehler nach einer Ablehnung, einer automatischen
+  Ausführung oder kurzer Wartezeit sowie spätere Ereignisse werden wie
+  gewohnt gezeigt.
 
 Fehler, die der Anbieter mitten im Stream meldet, werden genauso eingeordnet
 wie HTTP-Fehler.

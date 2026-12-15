@@ -47,6 +47,10 @@ Diese Spec fasst die früheren Specs 0035, 0089, 0091 (CI-Teil), 0093 und
   Lässt sich der Umfang nicht ermitteln (das Skript schlägt fehl), wird der
   Lauf rot, statt Prüfungen zu überspringen; liefert es keine ausdrückliche
   Angabe „full=false“, laufen alle drei Betriebssysteme.
+- Jeder Lauf endet mit einer einzigen Gesamtprüfung. Übersprungene Prüfungen
+  zählen dabei als bestanden; scheitert eine Prüfung oder wird sie
+  abgebrochen, ist die Gesamtprüfung rot. Ein Pull Request, der nur
+  Dokumentation ändert, erhält dadurch ein grünes Ergebnis.
 - Die CI baut aus einem frischen Klon ohne Secrets. Scheitert ein Schritt,
   weil etwas außerhalb dieses Repositorys fehlt, ist das ein Fehler.
 
@@ -108,8 +112,11 @@ scheiterte jedes Kommando, das Fenster zeigte keine Server).
   vorbereiteten Datenverzeichnis, in einer Sitzung mit einem entsperrten
   Test-Schlüsselbund und einer virtuellen Anzeige:
   1. frisches Datenverzeichnis im Schlüsselbund-Modus,
-  2. Aktualisierung: eine von Version 0.5.2 geschriebene Klartext-Datenbank
-     mit den zugehörigen Zugangsdaten im Schlüsselbund,
+  2. Aktualisierung: eine von Version 0.5.2 geschriebene Datenbank mit den
+     zugehörigen Zugangsdaten im Schlüsselbund, **vor dem Start bereits
+     umgewandelt**, weil die App eine Klartext-Datenbank erst nach einer
+     Rückfrage im nativen Dialog umwandelt (Spec 0101, D5), die das
+     Fahrzeug nicht beantworten kann (ADR 0168),
   3. Passwort-Modus: gesperrter Start, Entsperren im Fenster, Liste.
 - **A15 — Was jeder Pfad prüft.** Das Fenster listet die erwarteten
   Server, und kein Kommando wird mit einem Zustands- oder Sperrfehler

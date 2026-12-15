@@ -470,6 +470,34 @@ describe.each(branches)("HostKeyDialog key type ($name)", ({ event }) => {
   });
 });
 
+// Spec 0005 6.1/6.3: a known host offering a key of another type gets the
+// changed-key dialog, which names every stored key with its type.
+describe("HostKeyDialog mismatch with keys of other types", () => {
+  it("lists each known key with its type instead of the single known fingerprint", () => {
+    renderDialog({
+      ...mismatchEvent,
+      expectedFingerprint: "SHA256:oldrsa, SHA256:oldecdsa",
+      keyType: "ssh-ed25519",
+      knownKeys: [
+        { algorithm: "ecdsa-sha2-nistp256", fingerprint: "SHA256:oldecdsa" },
+        { algorithm: "ssh-rsa", fingerprint: "SHA256:oldrsa" },
+      ],
+    });
+    const rows = screen.getAllByTestId("host-key-known-key");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Bekanntecdsa-sha2-nistp256 SHA256:oldecdsa");
+    expect(rows[1]).toHaveTextContent("Bekanntssh-rsa SHA256:oldrsa");
+    expect(screen.queryByText("SHA256:oldrsa, SHA256:oldecdsa")).toBeNull();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("keeps the single known fingerprint row without known keys", () => {
+    renderDialog({ ...mismatchEvent, knownKeys: [] });
+    expect(screen.queryByTestId("host-key-known-key")).toBeNull();
+    expect(screen.getByText(mismatchEvent.expectedFingerprint as string)).toBeInTheDocument();
+  });
+});
+
 describe("HostKeyDialog above other modals (issue #1150)", () => {
   it("renders after (above) a modal that was already open, with the same z-index, and keeps the focus", () => {
     render(

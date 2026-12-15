@@ -6,6 +6,7 @@ import { FolderConfirmDialog } from "./FolderConfirmDialog";
 import { FolderSummaryDialog } from "./FolderSummaryDialog";
 import { LocalEditStatusBar } from "./LocalEditStatusBar";
 import { StopPromptDialog } from "./StopPromptDialog";
+import { UnsafeSftpServerDialog } from "./UnsafeSftpServerDialog";
 import { UploadConflictDialog } from "./UploadConflictDialog";
 import { currentCaps } from "./shared";
 import type { useElevation } from "./useElevation";
@@ -39,6 +40,9 @@ interface FileBrowserDialogsProps {
     | "stopPrompt"
     | "setStopPrompt"
     | "confirmStopPrompt"
+    | "unsafePrompt"
+    | "setUnsafePrompt"
+    | "confirmUnsafePrompt"
     | "elevationFailure"
     | "setElevationFailure"
   >;
@@ -58,7 +62,7 @@ export function FileBrowserDialogs({
   const caps = currentCaps();
   const { localEdit } = edit;
   const { uploadConflict, folderConfirm, folderSummary } = transfers;
-  const { stopPrompt, elevationFailure } = elevationState;
+  const { stopPrompt, unsafePrompt, elevationFailure } = elevationState;
   return (
     <>
       {/* Spec 0054, Teil 4: status bar of the "open locally" flow. It shows
@@ -128,6 +132,14 @@ export function FileBrowserDialogs({
           operations={stopPrompt.operations}
           onCancel={() => elevationState.setStopPrompt(null)}
           onConfirm={elevationState.confirmStopPrompt}
+        />
+      )}
+
+      {unsafePrompt && (
+        <UnsafeSftpServerDialog
+          path={unsafePrompt.path}
+          onCancel={() => elevationState.setUnsafePrompt(null)}
+          onConfirm={elevationState.confirmUnsafePrompt}
         />
       )}
 

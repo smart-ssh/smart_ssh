@@ -155,7 +155,7 @@ Sicherheits-/Robustheits-Lücken. Behoben, in separatem Commit:
   Notiz sei jetzt gekürzt, obwohl nichts geschrieben wurde. Jetzt zusätzlich
   ein `note-shrink-failed`-Event.
 - **Verlorene zwischenzeitliche Änderung (TOCTOU).** Das
-  Bestätigungsfenster ist bis zu `PENDING_ACTION_CONFIRM_TIMEOUT` (3600s)
+  Bestätigungsfenster ist bis zu `PENDING_ACTION_CONFIRM_TIMEOUT` (drei Tage)
   lang — genug Zeit, dass der Nutzer die Notiz in der Zwischenzeit selbst
   ändert. Ein blindes Überschreiben mit der KI-Zusammenfassung hätte diese
   Änderung verloren, obwohl der Nutzer nur einem Diff gegen den ALTEN Stand

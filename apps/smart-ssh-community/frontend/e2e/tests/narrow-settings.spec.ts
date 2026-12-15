@@ -40,7 +40,7 @@ const content = () => ({
     },
     list_hard_blacklist: { result: [{ kind: "regex", value: LONG }] },
     get_mcp_server_settings: {
-      result: { enabled: true, endpoint: `http://127.0.0.1:7777/${LONG}`, token: LONG, allowedServerIds: ["s-2"], confirmTimeoutSecs: 120 },
+      result: { enabled: true, running: true, startError: null, endpoint: `http://127.0.0.1:7777/${LONG}`, token: LONG, allowedServerIds: ["s-2"], confirmTimeoutSecs: 120 },
     },
   },
 });

@@ -939,18 +939,35 @@ impl ProfileStore for SqliteProfileStore {
                 .iter()
                 .filter_map(|raw| uuid::Uuid::parse_str(raw).ok())
                 .collect();
-        // `server_tags` wird per `ON DELETE CASCADE` automatisch entfernt.
+        // One transaction: the server row, and the rows that refer to it by
+        // text and so cannot cascade (issue #1952). `server_tags` and the chat
+        // sessions go via `ON DELETE CASCADE`. Checked tables that refer to a
+        // server id: `server_tags`, `prompt_history`, `chat_sessions` (all
+        // cascade), `filter_rules` and `note_revisions` (deleted here);
+        // `secrets` is cleared by `app_logic::servers::delete_server` before.
+        let server_id = id.0.to_string();
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
         let result = sqlx::query("DELETE FROM servers WHERE id = ?")
-            .bind(id.0.to_string())
-            .execute(&self.pool)
+            .bind(&server_id)
+            .execute(&mut *tx)
             .await
             .map_err(backend_err)?;
-
         if result.rows_affected() == 0 {
             return Err(ProfileError::ServerNotFound(*id));
         }
-        self.data_changes
-            .notify_many(&[DataKind::Servers, DataKind::Tags]);
+        // Exactly this server's scope: global and tag rules never match. The
+        // match is on the parsed id, as in the filter engine and backup
+        // validation, so a row that spells the id differently goes too.
+        delete_rows_of_server(&mut tx, "filter_rules", "scope_value", "scope_type", id).await?;
+        delete_rows_of_server(&mut tx, "note_revisions", "target_id", "target_type", id).await?;
+        tx.commit().await.map_err(backend_err)?;
+
+        self.data_changes.notify_many(&[
+            DataKind::Servers,
+            DataKind::Tags,
+            DataKind::Rules,
+            DataKind::Notes,
+        ]);
         crate::chat_session_store::notify_removed(&self.chat_removal, &session_ids).await;
         Ok(())
     }
@@ -1091,6 +1108,49 @@ fn row_to_note_revision(
         edited_by,
         created_at: parse_timestamp(&created_at, "note_revisions.created_at")?,
     })
+}
+
+/// A server scope is stored in the canonical hyphenated lowercase form (one
+/// spelling for all rules; deleting a server matches on the parsed id instead,
+/// `delete_rows_of_server`). Anything else is kept as given.
+pub(crate) fn canonical_scope_value(scope_type: &str, scope_value: Option<&str>) -> Option<String> {
+    if scope_type == "server" {
+        if let Some(id) = scope_value.and_then(|v| uuid::Uuid::parse_str(v).ok()) {
+            return Some(id.to_string());
+        }
+    }
+    scope_value.map(str::to_string)
+}
+
+/// Deletes the rows of `table` whose `kind_col` is `'server'` and whose
+/// `id_col` parses to `server`'s id (any spelling `Uuid::parse_str` accepts).
+/// Table and column names are constants of this file, never input.
+async fn delete_rows_of_server(
+    tx: &mut sqlx::SqliteConnection,
+    table: &'static str,
+    id_col: &'static str,
+    kind_col: &'static str,
+    server: &ServerId,
+) -> ProfileResult<()> {
+    let spellings: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT DISTINCT {id_col} FROM {table} WHERE {kind_col} = 'server' AND {id_col} IS NOT NULL"
+    )))
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(backend_err)?;
+    for spelling in spellings
+        .into_iter()
+        .filter(|raw| uuid::Uuid::parse_str(raw).ok() == Some(server.0))
+    {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE {kind_col} = 'server' AND {id_col} = ?"
+        )))
+        .bind(spelling)
+        .execute(&mut *tx)
+        .await
+        .map_err(backend_err)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

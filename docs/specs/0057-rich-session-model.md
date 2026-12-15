@@ -388,8 +388,9 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
 - **SFTP** wird beim Verbinden geöffnet: zuerst als SFTP-Subsystem, sonst über
   Exec (nicht erhöhter `sftp-server`). Ein Server ohne beides bietet keine
   Dateien; ohne Exec entfallen auch erhöhte Rechte für Dateien. Das Öffnen des
-  Dateikanals hat ein Limit von 10 s; danach sind Dateien nicht verfügbar,
-  genauso wie bei einem abgelehnten Subsystem. Das gilt beim Verbinden, beim
+  Dateikanals (Subsystem und, wo erlaubt, der Weg über Exec zusammen) hat ein
+  Limit von 10 s; läuft es ab, sind Dateien nicht verfügbar, ohne weiteren
+  Versuch über Exec. Das gilt beim Verbinden, beim
   Wiederverbinden, im Dateibrowser und bei KI-Dateiaktionen.
 - **Gemeinsame Frist:** Alle Prüfungen eines Verbindens (Exec-Tests,
   Öffnen des Dateikanals, Shell-Prüfung) teilen sich 25 s; jede bekommt die

@@ -9,6 +9,7 @@
 
 mod auth;
 mod auth_prompt;
+mod command_shell;
 pub mod connect_log;
 pub mod elevated;
 mod error;
@@ -17,6 +18,8 @@ pub mod input_prompt;
 mod jump_host;
 #[cfg(any(test, feature = "test-support"))]
 pub mod mock;
+#[cfg(any(test, feature = "test-support"))]
+mod mock_key_file;
 mod task_spawner;
 mod transport;
 mod types;
@@ -33,6 +36,7 @@ pub use auth_prompt::{
     NoPrompter, PromptCancelled, AUTH_PROMPT_TIMEOUT, MAX_PROMPTS_PER_REQUEST,
     MAX_PROMPT_TEXT_BYTES,
 };
+pub use command_shell::{CommandShell, SHELL_PROBE};
 pub use connect_log::{
     AuthMethodKind, ConnectLog, ConnectStep, ConnectStepRecord, ConnectStepSnapshot,
     ConnectWarning, HostKeyCheckResult, ProgressSink, PromptPause, StepDetail, StepId, StepStatus,
@@ -44,7 +48,8 @@ pub use jump_host::resolve_connection_target;
 pub use task_spawner::{BoxedTask, TaskSpawner};
 pub use transport::{
     ChunkControl, ChunkSource, ConnectionLoss, ConnectionLossWatch, ExclusiveFileWriter,
-    InteractiveShell, RunningExec, SftpSession, SshTransport, SudoPromptError, TransferEnd,
+    InteractiveShell, RunningExec, SftpReadHandle, SftpSession, SshTransport, SudoPromptError,
+    TransferEnd,
 };
 pub use types::{
     exec_output_channel, CommandOutput, ConnectionTarget, ExecOutcome, ExecOutputChunk,
