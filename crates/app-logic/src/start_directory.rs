@@ -5,7 +5,7 @@
 //! start_directory`]) wird **einmal pro Sitzung** per SFTP `stat` geprüft;
 //! Terminal und Dateibrowser teilen dieses eine Ergebnis und genau einen
 //! Hinweis, falls das Verzeichnis fehlt. Fehlt es (oder ist es nicht
-//! erreichbar), starten beide wie bisher im Home — die Sitzung selbst
+//! erreichbar), starten beide im Home — die Sitzung selbst
 //! scheitert daran nie.
 //!
 //! **Kein Teil des KI-Ausführungspfads.** `orchestration`/`action_exec`,
@@ -26,7 +26,7 @@ use crate::session::Session;
 /// Ergebnis der einmaligen Prüfung des Startverzeichnisses einer Sitzung.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartDirectoryResolution {
-    /// Kein Startverzeichnis konfiguriert — alles wie bisher.
+    /// Kein Startverzeichnis konfiguriert — Terminal und Dateibrowser starten im Home.
     NotSet,
     /// Konfiguriert und als Verzeichnis erreichbar.
     Found { configured: String },
@@ -90,6 +90,8 @@ pub async fn resolve(session: &Session) -> &StartDirectoryResolution {
         .await
 }
 
+/// Ob `sftp_path` per SFTP `stat` als Verzeichnis erreichbar ist; `false` auch,
+/// wenn sich der SFTP-Kanal nicht öffnen lässt.
 async fn directory_exists(session: &Session, sftp_path: &str) -> bool {
     if crate::orchestration::ensure_sftp_open(session)
         .await
@@ -119,8 +121,9 @@ fn take_missing_notice(session: &Session, resolution: &StartDirectoryResolution)
 }
 
 /// Für `open_terminal`: die Zeile, die nach dem Shell-Start sichtbar ins PTY
-/// geschrieben wird (`None`, wenn nichts konfiguriert oder das Verzeichnis
-/// fehlt), und ggf. der einmalige Hinweis.
+/// geschrieben wird (`None`, wenn nichts konfiguriert ist, das Verzeichnis
+/// fehlt oder der gespeicherte Wert ein Steuerzeichen enthält), und ggf. der
+/// einmalige Hinweis.
 pub(crate) async fn terminal_start(session: &Session) -> (Option<String>, Option<String>) {
     let resolution = resolve(session).await;
     let command = match resolution {
@@ -146,15 +149,15 @@ pub struct TerminalStartDto {
 
 /// Öffnet die interaktive Shell dieser Sitzung und wechselt — falls ein
 /// vorhandenes Startverzeichnis konfiguriert ist — sichtbar dorthin, indem
-/// nach dem Start der Login-Shell die `cd`-Zeile ins PTY geschrieben wird
-/// (Issue-Entscheidung 1). Die Shell-Anfrage selbst bleibt unverändert.
+/// nach dem Start der Login-Shell die `cd`-Zeile ins PTY geschrieben wird;
+/// die Shell-Anfrage selbst ist dieselbe wie ohne Startverzeichnis.
 ///
 /// Scheitert nur, wenn die Shell sich nicht öffnen lässt (oder schon als
-/// nicht verfügbar bekannt ist: dann ohne Versuch, issue #1666) — wie
-/// bisher. Der Ausgang wird in den Capabilities der Sitzung vermerkt. Ein
-/// fehlendes Startverzeichnis ist kein Fehler, sondern ein Hinweis im
-/// Ergebnis; scheitert das Schreiben der `cd`-Zeile, bleibt die Shell im
-/// Home und es wird nur protokolliert.
+/// nicht verfügbar bekannt ist: dann ohne Versuch, issue #1666); der Ausgang
+/// wird in den Capabilities der Sitzung vermerkt. Ein fehlendes
+/// Startverzeichnis ist kein Fehler, sondern ein Hinweis im Ergebnis;
+/// scheitert das Schreiben der `cd`-Zeile, bleibt die Shell im Home und es
+/// wird nur protokolliert.
 pub async fn open_shell_in_start_directory(
     session: &Session,
     size: PtySize,

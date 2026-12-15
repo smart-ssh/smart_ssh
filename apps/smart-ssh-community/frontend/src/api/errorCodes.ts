@@ -58,6 +58,9 @@ export const MASTER_PASSWORD_ERROR_CODES = [
  * kennt; alles andere (unbekannter/zukünftiger Code, oder gar keiner) fällt
  * auf den mitgegebenen `fallback`-Text zurück, nie eine leere Anzeige. */
 const KNOWN_ERROR_CODES = new Set<string>([
+  // Opening an edit copy locally (Spec 0054, part 4)
+  "EDIT_COPY_PROGRAM_REFUSED",
+  "EDIT_COPY_PROGRAM_TYPE",
   // SshError (crates/core/src/ssh/error.rs)
   "SSH_CONNECTION_FAILED",
   "SSH_AUTH_FAILED",

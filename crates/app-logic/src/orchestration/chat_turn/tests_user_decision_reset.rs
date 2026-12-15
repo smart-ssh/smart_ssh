@@ -128,7 +128,15 @@ async fn run_script_with(
                     Some(d) => confirmations.resolve(&id, d).unwrap(),
                     // Re-registering the key drops the waiting sender.
                     None if drop_sender => drop(confirmations.register(id)),
-                    None => {}
+                    // The 1 ms polling below would walk the paused clock to
+                    // the 3-day limit in millisecond steps; jump over it.
+                    None => {
+                        tokio::time::advance(
+                            crate::orchestration::PENDING_ACTION_CONFIRM_TIMEOUT
+                                + std::time::Duration::from_secs(1),
+                        )
+                        .await;
+                    }
                 }
             }
             // Sleeping (not yielding) lets the paused clock auto-advance
