@@ -29,7 +29,7 @@ use ssh_manager_core::ai::{
     WebSource,
 };
 
-use crate::action::parameters_json_schema;
+use crate::action::tool_parameters_json_schema;
 use crate::common::frame_loop::{self, FrameHandler};
 use crate::common::max_tokens_retry::{
     retry_stream_with_overload, ConnectFn, RawEvent, RetryParams,
@@ -148,7 +148,7 @@ impl OpenAiResponsesProvider {
                     "type": "function",
                     "name": action.name,
                     "description": action.description,
-                    "parameters": parameters_json_schema(action),
+                    "parameters": tool_parameters_json_schema(action),
                     // Responses defaults to strict schemas; the
                     // Chat Completions path never used them.
                     "strict": false,

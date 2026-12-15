@@ -31,7 +31,7 @@ use ssh_manager_core::ai::{
     WebActivity, WebActivityKind, WebSource,
 };
 
-use crate::action::{parameters_json_schema, tool_call_event};
+use crate::action::{tool_call_event, tool_parameters_json_schema};
 use crate::common::frame_loop::{self, FrameHandler};
 use crate::common::http_retry::{send_with_retry, SendLoopParams, SendOutcome};
 use crate::common::max_tokens_retry::{
@@ -386,11 +386,11 @@ fn web_tool_definitions() -> Vec<Value> {
     ]
 }
 
-fn anthropic_tool_definition(action: &ActionSchema) -> Value {
+pub(crate) fn anthropic_tool_definition(action: &ActionSchema) -> Value {
     json!({
         "name": action.name,
         "description": action.description,
-        "input_schema": parameters_json_schema(action),
+        "input_schema": tool_parameters_json_schema(action),
     })
 }
 
