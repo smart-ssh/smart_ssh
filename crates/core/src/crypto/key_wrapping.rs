@@ -168,8 +168,8 @@ impl RootKey {
         Self { bytes }
     }
 
-    /// Nimmt einen bereits in `Zeroizing` liegenden K auf (Keychain-Pfade,
-    /// Issue #267): Der Wert wird verschoben, nicht kopiert.
+    /// Nimmt einen bereits in `Zeroizing` liegenden K auf (Keychain-Pfade):
+    /// Der Wert wird verschoben, nicht kopiert.
     pub(crate) fn from_zeroizing(bytes: Zeroizing<[u8; DATABASE_KEY_LEN]>) -> Self {
         Self::new(bytes)
     }
