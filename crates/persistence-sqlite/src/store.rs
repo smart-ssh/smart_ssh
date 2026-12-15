@@ -708,12 +708,17 @@ impl ProfileStore for SqliteProfileStore {
 
     async fn get_server(&self, id: &ServerId) -> ProfileResult<Server> {
         let id_str = id.0.to_string();
+        // One read transaction for the row and its tags (issue #2104): a
+        // concurrent delete or tag edit cannot land between the two
+        // statements, so the caller never sees a row with the tags of another
+        // state (an empty list after a delete would drop tag-scoped rules).
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM servers WHERE id = ?",
             *SELECT_LIST
         )))
         .bind(&id_str)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(backend_err)?
         .ok_or(ProfileError::ServerNotFound(*id))?;
@@ -727,7 +732,19 @@ impl ProfileStore for SqliteProfileStore {
             )?));
         }
 
-        let tags = self.fetch_tags(&id_str).await?;
+        #[cfg(test)]
+        crate::tests_get_server_snapshot::after_row_read(id).await;
+
+        let tag_rows = sqlx::query("SELECT tag FROM server_tags WHERE server_id = ? ORDER BY tag")
+            .bind(&id_str)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(backend_err)?;
+        let tags = tag_rows
+            .into_iter()
+            .map(|r| r.get::<String, _>("tag"))
+            .collect();
+        tx.commit().await.map_err(backend_err)?;
         row_to_server(&row, tags)
     }
 

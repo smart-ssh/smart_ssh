@@ -78,6 +78,8 @@ mod tests_field_content_decryption;
 #[cfg(test)]
 mod tests_fixture_t0;
 #[cfg(test)]
+mod tests_get_server_snapshot;
+#[cfg(test)]
 mod tests_provider_activity;
 /// Spec 0096, A3/A4 — eigene Datei statt in `tests`: der Nachweis liest die
 /// Datenbankdateien roh, an SQLite vorbei, und teilt mit der

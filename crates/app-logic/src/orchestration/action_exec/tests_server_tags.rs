@@ -276,6 +276,68 @@ async fn test_server_deleted_during_preview_evaluation_gives_confirm() {
     assert!(events.iter().all(|(n, _)| n != "chat-action-result"));
 }
 
+/// Policy store that changes the server's tags while the rules are read:
+/// tags and rules change together between the first row read and the rule read.
+struct ChangesTagsWhenRead {
+    store: std::sync::Arc<InMemoryProfileStore>,
+    server: ssh_manager_core::profiles::Server,
+}
+
+#[async_trait::async_trait]
+impl ssh_manager_core::filter::PolicyStore for ChangesTagsWhenRead {
+    async fn rules_for(
+        &self,
+        scope: &ssh_manager_core::filter::EffectiveScope,
+    ) -> ssh_manager_core::filter::PolicyRules {
+        let mut changed = self.server.clone();
+        changed.tags = vec!["new-tag".to_string()];
+        self.store.update_server(&changed).await.unwrap();
+        AllowEverythingPolicyStore.rules_for(scope).await
+    }
+}
+
+/// Issue #2104: the second read returns other tags than the first. The rules
+/// may belong to the new tags, so the evaluation with the old tags must be
+/// reported as resting on unavailable server data (escalate).
+#[tokio::test]
+async fn test_tags_changed_between_first_read_and_rules_is_unavailable() {
+    let mut server = ssh_manager_core::testing::ServerBuilder::new().build();
+    server.tags = vec!["old-tag".to_string()];
+    let id = server.id;
+    let store = std::sync::Arc::new(InMemoryProfileStore::default().with_server(server.clone()));
+    let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
+    session.set_server_id_for_tests(id);
+    session.set_filter_engine_for_tests(Box::new(ssh_manager_core::filter::FilterEngine::new(
+        ChangesTagsWhenRead {
+            store: store.clone(),
+            server,
+        },
+    )));
+    let action = AiAction::SuggestCommand {
+        command: CMD.to_string(),
+    };
+    let (trace, unavailable, ctx) = evaluate_action(&session, &action, store.as_ref()).await;
+    assert!(matches!(trace.decision, Decision::AutoExec), "{trace:?}");
+    assert_eq!(ctx.unwrap().tags, vec!["old-tag".to_string()]);
+    assert!(unavailable);
+}
+
+/// Counter-check: unchanged tags keep the evaluation available.
+#[tokio::test]
+async fn test_unchanged_tags_stay_available() {
+    let mut server = ssh_manager_core::testing::ServerBuilder::new().build();
+    server.tags = vec!["old-tag".to_string()];
+    let id = server.id;
+    let store = InMemoryProfileStore::default().with_server(server);
+    let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
+    session.set_server_id_for_tests(id);
+    let action = AiAction::SuggestCommand {
+        command: CMD.to_string(),
+    };
+    let (_, unavailable, _) = evaluate_action(&session, &action, &store).await;
+    assert!(!unavailable);
+}
+
 /// Counter-check: the local pseudo-server has no row and keeps its decision
 /// (auto run).
 #[tokio::test]
