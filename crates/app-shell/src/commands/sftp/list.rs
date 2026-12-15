@@ -114,7 +114,7 @@ pub(super) async fn exists_impl(
 
 /// Spec 0054, Teil 4: einzelnen Eintrag abfragen — Grundlage für die
 /// Konflikt-Prüfung beim "Lokal öffnen"-Upload ("hat sich die Remote-Datei
-/// seit dem Download geändert?", s. `local.ts`/`useLocalEditSession`s
+/// seit dem Download geändert?", s. `useLocalEditSession`s
 /// Vergleich von `RemoteEntryDto.modified` vor Download gegen einen
 /// frischen `sftp_stat`-Aufruf vor dem Hochladen). Anders als `sftp_list`
 /// (ganzes Verzeichnis) und `sftp_exists` (nur `bool`) liefert er genau einen

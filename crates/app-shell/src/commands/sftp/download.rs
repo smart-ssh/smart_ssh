@@ -10,9 +10,8 @@ use app_logic::error::ResultCodeExt;
 /// Lesen per SFTP + lokales Schreiben via `spawn_blocking` (Downloads können
 /// beliebig groß sein, Spec 0020 Abschnitt 5 verlangt ausdrücklich, dass
 /// Transfers die Session nicht blockieren).
-/// Spec 0086, T8: `emitter` statt eines `AppHandle` — der Transfer-Kern baute
-/// den Emitter bisher selbst, damit war er für keinen Test erreichbar und die
-/// Meldung im Ereignis nirgends abgedeckt. `app_logic::events::EventEmitter`
+/// Spec 0086, T8: `emitter` statt eines `AppHandle`, damit der Transfer-Kern
+/// samt Meldung im Ereignis testbar ist. `app_logic::events::EventEmitter`
 /// ist dieselbe Abstraktion, die der Produktivpfad benutzt
 /// (`TauriEventEmitter`), also keine Testsonderbahn.
 pub(super) async fn download_one_file(
@@ -232,7 +231,7 @@ impl app_logic::sftp_ops::DirLister for BrowserDirLister<'_> {
 }
 
 /// Validates each discovered entry and creates local folders right after its
-/// directory was listed (before the next listing), as the walk used to.
+/// directory was listed (before the next listing).
 struct DownloadTreeVisitor {
     files: Vec<(String, std::path::PathBuf, u64)>,
     local_dirs: std::collections::HashMap<String, std::path::PathBuf>,

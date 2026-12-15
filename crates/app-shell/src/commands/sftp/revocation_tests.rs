@@ -43,7 +43,7 @@ use tests_counting::CountingSftp;
 // gesetzt, Task beendet). Ein Test, der hängen bliebe, scheitert sichtbar an
 // der gemeinsamen Obergrenze `waiting::HANG_GUARD` statt den Testlauf
 // anzuhalten, und nennt dabei das erwartete Ereignis und die bis dahin
-// gelaufenen Operationen (Issue #114: vorher feste 5 s).
+// gelaufenen Operationen (Issue #114).
 use crate::test_support::waiting::expect_within;
 
 // --- Test-Double für den erhöhten Kanal --------------------------------------
@@ -1350,7 +1350,7 @@ async fn test_t6c_exists_reports_the_revocation_instead_of_a_plain_false() {
     );
 }
 
-/// spec-reviewer-Fund (Runde 1/2): Erreicht **die maßgebliche** Prüfung — die
+/// Erreicht **die maßgebliche** Prüfung — die
 /// unter der Kanal-Sperre in `elevated_access`.
 ///
 /// Vor ihr sitzt ein Schnellabbruch, der einen schon widerrufenen Zugriff gar
@@ -1562,12 +1562,12 @@ async fn test_t9_the_normal_channel_is_unaffected_by_the_revocation_machinery() 
     assert_eq!(text, "USER-INHALT");
 }
 
-/// Spec 0085, T9 (Ergänzung nach dem spec-reviewer-Fund aus Runde 1):
+/// Spec 0085, T9:
 /// **rekursives** Löschen und chmod über den normalen Kanal, und zwar durch
 /// denselben neuen Wrapper-Pfad (`BrowserSftp::Normal`), den die Befehle zur
 /// Laufzeit nehmen.
 ///
-/// Die bestehenden `sftp_mutation_tests` rufen `delete_recursive`/
+/// Die Tests in `tests_mutation` rufen `delete_recursive`/
 /// `chmod_recursive` direkt mit einem `&mut dyn SftpSession` auf und gehen am
 /// Wrapper vorbei — für den normalen Kanal war er damit nirgends von Befehl
 /// bis Kanal abgedeckt.
@@ -1625,9 +1625,8 @@ async fn test_t9_recursive_delete_and_chmod_over_the_normal_channel_behave_as_be
 // danach den ohne Präfix (zentral in `with_browser_channel` übersetzt) — die
 // Transferliste zeigte also etwas anderes als der Befehl.
 //
-// Beide Transfer-Kerne bekommen den Emitter seit Spec 0086 als Parameter
-// (T8); vorher bauten sie ihn aus einem `AppHandle` selbst und kein Test
-// erreichte sie.
+// Beide Transfer-Kerne bekommen den Emitter seit Spec 0086 (T8) als
+// Parameter und sind so ohne `AppHandle` testbar.
 
 /// Die Fehlertexte (`end.error`, nur bei `failed`) aller mitgeschnittenen `sftp-transfer-finished`-
 /// Ereignisse, in Reihenfolge.

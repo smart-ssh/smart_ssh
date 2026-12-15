@@ -189,8 +189,7 @@ pub(super) async fn delete_preview_impl(
     })
 }
 
-/// Löschen einer Datei ODER eines Ordners (Spec 0054, Teil 3 hebt die
-/// bisherige Datei-Beschränkung auf, s. Moduldoc-Kommentar oben) — die
+/// Löschen einer Datei ODER eines Ordners (Spec 0054, Teil 3) — die
 /// Bestätigungsrückfrage selbst läuft im Frontend (Spec 0020, Abschnitt 5),
 /// dieser Befehl führt sie nur noch aus.
 ///

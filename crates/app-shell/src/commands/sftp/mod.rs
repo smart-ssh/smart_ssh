@@ -11,7 +11,8 @@
 //! `remove()` (SFTP `REMOVE`) wirkt nur auf Dateien; Ordner laden
 //! `sftp_download_default`/`sftp_download_dir` rekursiv herunter (Spec 0054,
 //! Teil 2), `sftp_delete` löscht sie rekursiv über `remove_dir` und `list_dir`
-//! (Teil 3). "Umbenennen" (SFTP `RENAME`) gilt für beide Eintragstypen.
+//! (Teil 3); im erhöhten Modus löscht es zuerst serverseitig in einem Befehl
+//! und fällt nur dann auf diese Einzelschritte zurück. "Umbenennen" (SFTP `RENAME`) gilt für beide Eintragstypen.
 
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
