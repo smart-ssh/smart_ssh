@@ -39,7 +39,7 @@ const EXPECTED: Record<string, Kind> = {
   invokeCommand: fn, commandErrorMessage: fn, commandErrorCode: fn, commandErrorFeatureLocked: fn,
   commandErrorConnectLog: fn, listServers: fn, getStartupState: fn,
   listGroups: fn, listAiProviders: fn, listChatSessions: fn,
-  TECHNICAL_INPUT_PROPS: obj, useIsNarrow: fn, resolveSectionLabel: fn, pickAndReadTextFile: fn,
+  TECHNICAL_INPUT_PROPS: obj, useIsNarrow: fn, resolveSectionLabel: fn, pickAndReadTextFile: fn, confirmAction: fn,
   SUPPORTED_LANGUAGES: obj, settingsStore: fn, initI18n: fn,
   setUiPreference: fn,
   detectFallbackPlatform: fn, platformCapabilities: fn, usePlatform: fn, isMacLike: fn, isWindowsLike: fn,

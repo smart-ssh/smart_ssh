@@ -56,6 +56,8 @@ export type { Platform, PlatformCapabilities } from "./lib/platform";
 export { useIsNarrow } from "./hooks/useIsNarrow";
 export { resolveSectionLabel } from "./lib/resolveSectionLabel";
 export { pickAndReadTextFile } from "./api/fileDialog";
+export { confirmAction } from "./api/confirmDialog";
+export type { ConfirmTexts } from "./api/confirmDialog";
 export { SUPPORTED_LANGUAGES } from "./lib/languages";
 export { settingsStore, initI18n, setUiPreference } from "./i18n";
 

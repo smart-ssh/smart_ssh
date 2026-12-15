@@ -582,9 +582,9 @@ Aufruf-Wrapper `invokeCommand` (meldet `FeatureLocked` an den Hinweis-Dialog),
 die Fehler-Helfer, `listServers`, `listGroups`, `listAiProviders`,
 `listChatSessions`, `getStartupState`, einige Hilfen
 (`TECHNICAL_INPUT_PROPS`, `useIsNarrow`, `resolveSectionLabel`,
-`pickAndReadTextFile`, `SUPPORTED_LANGUAGES`, `settingsStore`, `initI18n`, `setUiPreference`), `showToast` (zeigt die regulären Erfolgs-, Fehler- und Info-Hinweise) und
+`pickAndReadTextFile`, `confirmAction` (native Bestätigungsdialog mit eigenen, bereits übersetzten Texten; liefert nur bei „OK“ `true`), `SUPPORTED_LANGUAGES`, `settingsStore`, `initI18n`, `setUiPreference`), `showToast` (zeigt die regulären Erfolgs-, Fehler- und Info-Hinweise) und
 DTO-Typen (u. a. `GroupDto`) sowie die Typen `ComposerContext` und
-`ComposerAction` sowie `ToastInput`. `smart-ssh/test-support` bietet die Medienabfrage-Hilfen
+`ComposerAction` sowie `ToastInput` und `ConfirmTexts`. `smart-ssh/test-support` bietet die Medienabfrage-Hilfen
 (`installMatchMediaMock`, `setWide`, `setNarrow`) und die Hilfen der
 Composer-Registrierung (`listComposerActions`, `listComposerDropHandlers`,
 `resetComposerRegistryForTests`), `resetTiersForTests` und `ToastHost` (nur für Tests, um erzeugte Hinweise zu prüfen). Relative Importe interner Dateien sind nicht unterstützt und

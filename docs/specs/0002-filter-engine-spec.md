@@ -398,7 +398,13 @@ sonst automatisch liefe, verlangt eine Bestätigung
 wenn der Server nicht mehr gespeichert ist (er wurde gelöscht, solange die
 Sitzung offen war: seine Server-Regeln sind mit ihm gelöscht). Die Zeile wird
 vor und nach der Auswertung gelesen; fehlt sie bei einer der beiden Lesungen,
-wird bestätigt. Nur der lokale Pseudo-Server hat keine Zeile und behält die
+wird bestätigt. Zeile und Tags kommen bei jeder Lesung aus einer einzigen
+konsistenten Sicht des Speichers: eine gleichzeitige Änderung oder ein Löschen
+kann nicht zwischen beide fallen, sodass nie eine Zeile ohne ihre Tags
+ausgewertet wird. Weichen die Tags der zweiten Lesung von denen der ersten ab
+(Tags und Regeln wurden gleichzeitig geändert), gilt das wie ein nicht
+lesbarer Server: Bestätigung statt automatischer Ausführung; ein `Deny` bleibt
+`Deny`. Nur der lokale Pseudo-Server hat keine Zeile und behält die
 Verbindungs-Tags ohne Bestätigung.
 
 Beim Verbinden bestimmt die App einmal, welche Shell die Kommandos der
