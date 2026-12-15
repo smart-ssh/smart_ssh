@@ -106,6 +106,11 @@ export interface AiProviderKindContribution {
   needsCredential: boolean;
   /** Settings of a new provider of this kind. */
   defaultSettings: unknown;
+  /** Model the "Add provider" dialog prefills when the user picks this kind,
+   * for kinds whose backing service chooses the model itself. The field stays
+   * editable and required (it must hold a value); a stored provider keeps its
+   * own model. Without it the field starts empty. */
+  defaultModel?: string;
   SettingsForm: ComponentType<AiProviderKindFormProps>;
   /** Hides or locks the kind depending on the entitlements. Without it the
    * kind is always usable. Only applies to adding; existing configs stay

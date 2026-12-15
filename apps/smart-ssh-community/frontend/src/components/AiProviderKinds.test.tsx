@@ -205,6 +205,51 @@ describe("registered AI provider kinds", () => {
     expect(button).toBeEnabled();
   });
 
+  describe("defaultModel", () => {
+    it("prefills the model, mirrors it into the name and keeps the field editable", async () => {
+      registerAiProviderKind(kind({ defaultModel: "acme-default" }));
+      const dialog = await openAddDialog();
+      fireEvent.change(within(dialog).getByLabelText("Typ"), { target: { value: "extension:acme" } });
+      const model = within(dialog).getByLabelText("Modell");
+      expect(model).toHaveValue("acme-default");
+      expect(model).toBeRequired();
+      fireEvent.change(model, { target: { value: "acme-2" } });
+      expect(model).toHaveValue("acme-2");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Hinzufügen" }));
+      await waitFor(() => expect(addAiProvider).toHaveBeenCalledTimes(1));
+      expect(addAiProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ model: "acme-2", displayName: "acme-2" }),
+      );
+    });
+
+    it("does not leave the default behind when switching to a built-in kind", async () => {
+      registerAiProviderKind(kind({ defaultModel: "acme-default" }));
+      const dialog = await openAddDialog();
+      const select = within(dialog).getByLabelText("Typ");
+      fireEvent.change(select, { target: { value: "extension:acme" } });
+      fireEvent.change(select, { target: { value: "openai" } });
+      expect(within(dialog).getByLabelText("Modell")).toHaveValue("");
+      expect(within(dialog).getByLabelText("Modell")).toBeRequired();
+    });
+
+    it("keeps the stored model when editing a saved provider", async () => {
+      registerAiProviderKind(kind({ defaultModel: "acme-default" }));
+      vi.mocked(listAiProviders).mockResolvedValue([provider({ model: "stored-model" })]);
+      renderSettings();
+      fireEvent.click(await screen.findByRole("button", { name: /Bearbeiten/ }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByLabelText("Modell")).toHaveValue("stored-model");
+    });
+
+    it("leaves the model empty and required for a kind without defaultModel", async () => {
+      registerAiProviderKind(kind());
+      const dialog = await openAddDialog();
+      fireEvent.change(within(dialog).getByLabelText("Typ"), { target: { value: "extension:acme" } });
+      expect(within(dialog).getByLabelText("Modell")).toHaveValue("");
+      expect(within(dialog).getByLabelText("Modell")).toBeRequired();
+    });
+  });
+
   it.each([
     ["flagged unavailable by the backend", true, false],
     ["without a frontend registration", false, true],
