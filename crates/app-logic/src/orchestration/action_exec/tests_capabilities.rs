@@ -268,22 +268,75 @@ async fn test_write_without_exec_does_not_try_sudo_after_permission_denied() {
     );
 }
 
-/// Issue #1845: the check the MCP backend runs before it shows the
-/// "confirmation required" notification names exactly the refused actions.
+/// Counts `confirmation_pending` calls and wakes a waiter on the first one.
+#[derive(Default)]
+struct PendingNotices {
+    count: std::sync::atomic::AtomicUsize,
+    first: tokio::sync::Notify,
+}
+
+impl ApprovalObserver for PendingNotices {
+    fn action_approved(&self) {}
+
+    fn confirmation_pending(&self) {
+        self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.first.notify_one();
+    }
+}
+
+/// Runs the proposal on a session that would otherwise ask for a
+/// confirmation (no rules) and returns how often the observer was told one
+/// is pending. A proposal that really waits is stopped once it has said so.
+async fn pending_notices(action: AiAction, caps: SessionCapabilities) -> usize {
+    let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    session.set_capabilities_for_tests(caps);
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let notices = PendingNotices::default();
+    let proposal = handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        action,
+        &emitter,
+        &notices,
+        empty_store(),
+        &confirmations,
+        ActionOrigin::Internal,
+        test_fresh_rejection_flag(),
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::select! {
+            _ = proposal => {}
+            () = notices.first.notified() => {}
+        }
+    })
+    .await
+    .expect("the proposal neither ended nor announced a pending confirmation");
+    notices.count.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Issue #1845: an action refused for a missing capability never waits for a
+/// confirmation, so nobody is told one is pending.
 #[tokio::test]
-async fn test_missing_capability_matches_what_is_refused() {
-    let read = || AiAction::ReadRemoteFile {
+async fn test_refused_command_does_not_announce_a_pending_confirmation() {
+    assert_eq!(
+        pending_notices(command(), capabilities(false, true)).await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn test_refused_file_action_does_not_announce_a_pending_confirmation() {
+    let read = AiAction::ReadRemoteFile {
         path: "/etc/hostname".to_string(),
     };
-    let session =
-        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    assert_eq!(pending_notices(read, capabilities(true, false)).await, 0);
+}
 
-    session.set_capabilities_for_tests(capabilities(false, true));
-    assert!(missing_capability(&session, &command()).await.is_some());
-    assert!(missing_capability(&session, &read()).await.is_none());
-
-    // The mock transport has no SFTP subsystem, so the re-open fails too.
-    session.set_capabilities_for_tests(capabilities(true, false));
-    assert!(missing_capability(&session, &command()).await.is_none());
-    assert!(missing_capability(&session, &read()).await.is_some());
+#[tokio::test]
+async fn test_supported_action_announces_its_pending_confirmation_once() {
+    assert_eq!(
+        pending_notices(command(), capabilities(true, true)).await,
+        1
+    );
 }
