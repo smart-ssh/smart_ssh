@@ -385,11 +385,13 @@ pub async fn open_edit_copy(
         &apps,
         &crate::edit_copies::refused_program_dirs(),
         |path, open_with| {
-            // The plugin launches `xdg-open` detached on Linux and reports
-            // success whether or not a handler exists, so the default
-            // application is started here and its exit status read.
-            if open_with.is_none() && xdg_open_applies(os) {
-                return run_xdg_open(path);
+            if open_with.is_none() {
+                if let DefaultOpen::Launcher(program, args) = default_open_route(os, on_path) {
+                    // Blocks for the report window at most.
+                    return tokio::task::block_in_place(|| {
+                        run_launcher(program, args, path, LAUNCHER_REPORT_WINDOW)
+                    });
+                }
             }
             app.opener()
                 .open_path(path.to_string_lossy().into_owned(), open_with)
@@ -430,29 +432,94 @@ pub(super) fn open_edit_copy_with<E>(
     open_or_fall_back(program_set, opened, fallback, |editor| run(editor, &path))
 }
 
-/// Whether the default application is started with `xdg-open` (and its exit
-/// status read) on `os`.
-pub(super) fn xdg_open_applies(os: app_logic::local_open::DesktopOs) -> bool {
+/// How the default application is started (no program set for the type).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DefaultOpen {
+    /// Through the opener plugin (macOS, Windows, and Linux/WSL without any
+    /// known launcher: the plugin knows the WSL Windows-shell path).
+    Plugin,
+    /// Through this launcher, whose exit status is read.
+    Launcher(&'static str, &'static [&'static str]),
+}
+
+/// Launchers tried in order on Linux and WSL.
+const LINUX_LAUNCHERS: &[(&str, &[&str])] = &[
+    ("xdg-open", &[]),
+    ("gio", &["open"]),
+    ("gnome-open", &[]),
+    ("kde-open", &[]),
+];
+
+/// How to start the default application on `os`; `available(program)` tells
+/// whether a launcher is installed. The plugin starts `xdg-open` detached
+/// and reports success whether or not a handler exists, so on Linux/WSL the
+/// launcher is started here; without any launcher the plugin is used as
+/// before ("no launcher" is not "no handler").
+pub(super) fn default_open_route(
+    os: app_logic::local_open::DesktopOs,
+    available: impl Fn(&str) -> bool,
+) -> DefaultOpen {
     use app_logic::local_open::DesktopOs;
-    matches!(os, DesktopOs::Linux | DesktopOs::Wsl)
+    if !matches!(os, DesktopOs::Linux | DesktopOs::Wsl) {
+        return DefaultOpen::Plugin;
+    }
+    LINUX_LAUNCHERS
+        .iter()
+        .find(|(program, _)| available(program))
+        .map_or(DefaultOpen::Plugin, |&(program, args)| {
+            DefaultOpen::Launcher(program, args)
+        })
 }
 
-/// Starts `xdg-open` (found through `PATH`, the path as its only argument)
-/// and waits for it: it exits non-zero when no application handles the type.
-fn run_xdg_open(path: &std::path::Path) -> Result<(), String> {
-    let status = std::process::Command::new("xdg-open")
+/// Whether `program` is a file in a `PATH` directory.
+fn on_path(program: &str) -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path).any(|dir| dir.join(program).is_file())
+}
+
+/// How long a launcher may take to report "no handler". A launcher that is
+/// still running then has started an application (some desktops keep it
+/// until the application exits), so that counts as opened.
+const LAUNCHER_REPORT_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Starts `program args… path` with no stdio and waits at most `window` for
+/// it: an early non-zero exit means no application handles the type, an
+/// early success or a still-running launcher means it was opened. The child
+/// is reaped on its own thread.
+pub(super) fn run_launcher(
+    program: &str,
+    args: &[&str],
+    path: &std::path::Path,
+    window: std::time::Duration,
+) -> Result<(), String> {
+    use std::process::Stdio;
+    let mut child = std::process::Command::new(program)
+        .args(args)
         .arg(path)
-        .status()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
         .map_err(|e| e.to_string())?;
-    xdg_open_result(status.success(), &status.to_string())
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(child.wait());
+    });
+    match rx.recv_timeout(window) {
+        Ok(Ok(status)) => launcher_result(status.success(), &status.to_string()),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Ok(()),
+    }
 }
 
-/// Maps the outcome of `xdg-open` to the opener result.
-pub(super) fn xdg_open_result(success: bool, status: &str) -> Result<(), String> {
+/// Maps the early exit of a launcher to the opener result.
+pub(super) fn launcher_result(success: bool, status: &str) -> Result<(), String> {
     if success {
         Ok(())
     } else {
-        Err(format!("xdg-open exited with {status}"))
+        Err(format!("launcher exited with {status}"))
     }
 }
 

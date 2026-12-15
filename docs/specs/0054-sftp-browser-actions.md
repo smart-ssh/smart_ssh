@@ -475,12 +475,17 @@ Die Bearbeitungskopie behält den Originalnamen.
   Programm für den Typ), öffnet die App die Kopie in einem einfachen
   Texteditor: unter macOS im Standard-Texteditor des Nutzers, unter Windows
   in Notepad aus dem Systemordner. Unter Windows zeigt die Shell für einen
-  Typ ohne Zuordnung in der Regel ihren eigenen „Öffnen mit“-Dialog und
+  Typ ohne Zuordnung meist ihren eigenen „Öffnen mit“-Dialog und
   meldet keinen Fehler; der Ersatz greift dort nur, wenn die Shell einen
   Fehler meldet. Unter Linux gibt es keinen Ersatz, weil es keinen
   portablen Standard-Texteditor gibt; dort gilt das Standardprogramm als
   gescheitert, wenn sich kein Programm für den Typ findet (das Startprogramm
-  meldet einen Fehler), und die Meldung unten erscheint. Der Ersatz gilt
+  meldet einen Fehler), und die Meldung unten erscheint. Die App startet dort
+  nacheinander `xdg-open`, `gio open`, `gnome-open` oder `kde-open` (das erste
+  vorhandene) und wartet nur kurz auf einen Fehler; läuft das Startprogramm
+  dann noch, gilt die Datei als geöffnet. Ist keines davon installiert (auch
+  unter WSL), öffnet die App die Datei wie sonst über die Systemfunktion;
+  das gilt nicht als fehlendes Programm. Der Ersatz gilt
   nie für einen Programmtyp und nie für ein festgelegtes Programm, das
   scheitert; er startet nie eine Shell, einen Interpreter oder ein Programm,
   das Datei oder Server benennen.

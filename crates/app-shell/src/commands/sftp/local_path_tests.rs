@@ -1148,15 +1148,57 @@ fn failed_set_program_never_falls_back() {
 }
 
 #[test]
-fn xdg_open_is_used_on_linux_and_reports_a_missing_handler() {
+fn default_open_route_uses_a_launcher_only_on_linux_and_wsl() {
     use app_logic::local_open::DesktopOs;
-    assert!(xdg_open_applies(DesktopOs::Linux) && xdg_open_applies(DesktopOs::Wsl));
-    assert!(!xdg_open_applies(DesktopOs::MacOs) && !xdg_open_applies(DesktopOs::Windows));
-    assert!(xdg_open_result(true, "exit status: 0").is_ok());
-    let err = xdg_open_result(false, "exit status: 4").unwrap_err();
-    // A launcher that finds no handler gives no program for the type.
+    let any = |_: &str| true;
+    for os in [DesktopOs::Linux, DesktopOs::Wsl] {
+        assert_eq!(
+            default_open_route(os, any),
+            DefaultOpen::Launcher("xdg-open", &[])
+        );
+        assert_eq!(
+            default_open_route(os, |p| p == "gio"),
+            DefaultOpen::Launcher("gio", &["open"])
+        );
+        // No launcher at all is not "no handler": the plugin decides.
+        assert_eq!(default_open_route(os, |_| false), DefaultOpen::Plugin);
+    }
+    assert_eq!(
+        default_open_route(DesktopOs::MacOs, any),
+        DefaultOpen::Plugin
+    );
+    assert_eq!(
+        default_open_route(DesktopOs::Windows, any),
+        DefaultOpen::Plugin
+    );
+}
+
+#[test]
+fn a_launcher_that_finds_no_handler_gives_no_program() {
+    assert!(launcher_result(true, "exit status: 0").is_ok());
+    let err = launcher_result(false, "exit status: 4").unwrap_err();
     let result = open_or_fall_back(false, Err(err), None::<u8>, |_| Ok(()));
     assert_eq!(result.unwrap_err().code, Some("EDIT_COPY_NO_PROGRAM"));
+}
+
+#[cfg(unix)]
+#[test]
+fn run_launcher_reads_an_early_exit_and_does_not_wait_for_a_long_running_one() {
+    use std::time::{Duration, Instant};
+    let p = std::path::Path::new("x");
+    let window = Duration::from_secs(5);
+    assert!(run_launcher("sh", &["-c", "exit 0", "--"], p, window).is_ok());
+    assert!(run_launcher("sh", &["-c", "exit 4", "--"], p, window).is_err());
+    assert!(run_launcher("/nonexistent/launcher", &[], p, window).is_err());
+    let start = Instant::now();
+    assert!(run_launcher(
+        "sh",
+        &["-c", "sleep 30", "--"],
+        p,
+        Duration::from_millis(200)
+    )
+    .is_ok());
+    assert!(start.elapsed() < Duration::from_secs(5));
 }
 
 #[tokio::test]
@@ -1202,7 +1244,7 @@ async fn open_edit_copy_with_falls_back_only_when_the_default_application_fails(
         },
         Some(1),
         |_, path| {
-            assert_eq!(path, file);
+            assert_eq!(path.canonicalize().unwrap(), file.canonicalize().unwrap());
             ran = true;
             Ok(())
         },
