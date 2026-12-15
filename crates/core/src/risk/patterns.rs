@@ -432,62 +432,62 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
             // sudo/wrapper-resolved form, so `sudo shred x`,
             // `bash -c "shred x"` and chained segments are covered.
             (
-                Regex(r"^(?:\S*/)?shred(?:\s|$)".to_string()),
+                Regex(r"^(?:\S*/)?shred(?:[\s<>]|$)".to_string()),
                 RiskLevel::Red,
                 "Überschreibt Dateien/Geräte unwiederbringlich (shred)",
             ),
             (
-                Regex(r"^(?:\S*/)?wipefs(?:\s|$)".to_string()),
+                Regex(r"^(?:\S*/)?wipefs(?:[\s<>]|$)".to_string()),
                 RiskLevel::Red,
                 "Löscht Dateisystem-Signaturen (wipefs)",
             ),
             (
                 Regex(
-                    r#"^(?:\S*/)?truncate\s(?:.*\s)?["']?(?:-[a-z]*s|--s(?:i(?:ze?)?)?)(?:[^a-z]|$)"#
+                    r#"^(?:\S*/)?truncate[\s<>](?:.*\s)?["']?(?:-[a-z]*s|--s(?:i(?:ze?)?)?)(?:[^a-z]|$)"#
                         .to_string(),
                 ),
                 RiskLevel::Red,
                 "Setzt die Dateigröße und verwirft Inhalt (truncate -s)",
             ),
             (
-                Regex(r#"^(?:\S*/)?find\s(?:.*\s)?["']?-delete["']?(?:\s|$)"#.to_string()),
+                Regex(r#"^(?:\S*/)?find[\s<>](?:.*\s)?["']?-delete["']?(?:[\s<>]|$)"#.to_string()),
                 RiskLevel::Red,
                 "Löscht alle Treffer von find (find -delete)",
             ),
             (
-                Regex(r"^(?:\S*/)?blkdiscard(?:\s|$)".to_string()),
+                Regex(r"^(?:\S*/)?blkdiscard(?:[\s<>]|$)".to_string()),
                 RiskLevel::Red,
                 "Verwirft Blöcke eines Geräts (blkdiscard)",
             ),
             (
                 Regex(
-                    r#"^(?:\S*/)?sgdisk\s(?:.*\s)?["']?(?:--zap(?:-all)?|-[a-z]*z[a-z]*)["']?(?:\s|$)"#.to_string(),
+                    r#"^(?:\S*/)?sgdisk[\s<>](?:.*\s)?["']?(?:--zap(?:-all)?|-[a-z]*z[a-z]*)["']?(?:[\s<>]|$)"#.to_string(),
                 ),
                 RiskLevel::Red,
                 "Zerstört die Partitionstabelle (sgdisk --zap)",
             ),
             (
-                Regex(r"^(?:\S*/)?mke2fs(?:\s|$)".to_string()),
+                Regex(r"^(?:\S*/)?mke2fs(?:[\s<>]|$)".to_string()),
                 RiskLevel::Red,
                 "Dateisystem neu erstellen (mke2fs)",
             ),
             (
-                Regex(r"^(?:\S*/)?mkswap(?:\s|$)".to_string()),
+                Regex(r"^(?:\S*/)?mkswap(?:[\s<>]|$)".to_string()),
                 RiskLevel::Red,
                 "Überschreibt ein Gerät mit Swap-Signatur (mkswap)",
             ),
             (
-                Regex(r"^(?:\S*/)?(?:lvm\s+)?(?:lv|vg|pv)remove(?:\s|$)".to_string()),
+                Regex(r"^(?:\S*/)?(?:lvm\s+)?(?:lv|vg|pv)remove(?:[\s<>]|$)".to_string()),
                 RiskLevel::Red,
                 "Entfernt LVM-Volumes/-Gruppen/-Geräte (lvremove/vgremove/pvremove)",
             ),
             (
-                Regex(r#"^(?:\S*/)?zpool\s(?:.*\s)?["']?destroy["']?(?:\s|$)"#.to_string()),
+                Regex(r#"^(?:\S*/)?zpool[\s<>](?:.*\s)?["']?destroy["']?(?:[\s<>]|$)"#.to_string()),
                 RiskLevel::Red,
                 "Zerstört einen ZFS-Pool (zpool destroy)",
             ),
             (
-                Regex(r#"^(?:\S*/)?zfs\s(?:.*\s)?["']?destroy["']?(?:\s|$)"#.to_string()),
+                Regex(r#"^(?:\S*/)?zfs[\s<>](?:.*\s)?["']?destroy["']?(?:[\s<>]|$)"#.to_string()),
                 RiskLevel::Red,
                 "Zerstört ein ZFS-Dataset (zfs destroy)",
             ),
@@ -497,7 +497,7 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
             // `of=/./dev/sdb`): a text check cannot resolve `..`, so it
             // errs on the side of asking.
             (
-                Regex(r#"^(?:\S*/)?dd\s(?:.*\s)?["']?of=["']?(?:\S*/)?dev/"#.to_string()),
+                Regex(r#"^(?:\S*/)?dd[\s<>](?:.*\s)?["']?of=["']?(?:\S*/)?dev/"#.to_string()),
                 RiskLevel::Red,
                 "Direktes Schreiben auf ein Blockgerät (dd of=/dev/...)",
             ),

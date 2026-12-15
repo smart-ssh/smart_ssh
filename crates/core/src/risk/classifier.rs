@@ -143,6 +143,10 @@ pub(super) fn classify_into(command: &str, depth: usize, acc: &mut RiskAccumulat
     }
     let resolved = resolved_forms(command, &segments);
     let segments = rate_segments(segments, resolved, acc);
+    if acc.server_risk < RiskLevel::Red && dd_writes_relative_device(command, &segments) {
+        acc.server_risk = RiskLevel::Red;
+        acc.server_risk_reason = Some(DD_DEVICE_REASON);
+    }
 
     // Issue #1232: the whitespace-based resolver above cannot see through
     // quoted wrapper arguments; the quote-aware walk can (escalation only).
@@ -229,6 +233,28 @@ fn rate_segments(
         .collect();
     segments.extend(padded);
 
+    // Issue #1725 (ADR 0167): quote- and escape-free forms, rated for the
+    // server axis only (escalation: a match can only raise the rating).
+    // They catch `fi"nd" . -delete`, `zfs des\troy` and `drop\ table t`,
+    // which the quote-sensitive patterns above miss.
+    let unquoted: Vec<String> = segments
+        .iter()
+        .map(|segment| strip_quotes(&segment.to_lowercase()))
+        .filter(|stripped| !segments.contains(stripped))
+        .collect();
+    for stripped in &unquoted {
+        if let Some((level, reason)) = best_match(server_risk_patterns(), stripped) {
+            if level > acc.server_risk {
+                acc.server_risk = level;
+                acc.server_risk_reason = Some(reason);
+            }
+        }
+        if acc.server_risk < RiskLevel::Red && destructive_sql(stripped) {
+            acc.server_risk = RiskLevel::Red;
+            acc.server_risk_reason = Some(SQL_DESTRUCTIVE_REASON);
+        }
+    }
+
     for segment in &segments {
         // Wie die Hard-Blacklist der Filter-Engine (s.
         // `filter::blacklist`-Modul-Kommentar) case-insensitiv über
@@ -259,6 +285,28 @@ fn rate_segments(
         }
     }
     segments
+}
+
+const DD_DEVICE_REASON: &str = "Direktes Schreiben auf ein Blockgerät (dd of=/dev/...)";
+
+/// Issue #1725: `cd /dev && dd if=x of=sdb` writes a block device through a
+/// relative path. Rated when a `cd` of the command leads into a `dev`
+/// directory (any path component named `dev`, `..` is not resolved) and a
+/// `dd` segment has a relative `of=` target. A `cd` whose target cannot be
+/// determined does not count here (it would rate every `dd of=file` after
+/// `cd "$dir"`); the absolute form is covered by the `dd` pattern.
+fn dd_writes_relative_device(command: &str, segments: &[String]) -> bool {
+    static DD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let dd = DD.get_or_init(|| {
+        regex::Regex::new(r#"^(?:\S*/)?dd[\s<>](?:.*\s)?["']?of=["']?[^/~\s"'$]"#)
+            .expect("builtin dd pattern is valid")
+    });
+    let in_dev = cd_prefixes(command)
+        .is_some_and(|prefixes| prefixes.iter().any(|p| p.split('/').any(|c| c == "dev")));
+    in_dev
+        && segments
+            .iter()
+            .any(|segment| dd.is_match(&segment.to_lowercase()))
 }
 
 /// Ergebnis der Secret-Pfad- bzw. `sftp-server`-Prüfung (Issue #109).
@@ -718,12 +766,22 @@ pub(super) struct ShellWord {
 }
 
 /// Ein ganzes Verzeichnis mit Zugangsdaten (`~/.ssh`, `.gnupg`, `.aws`,
-/// `.kube`, `.docker`, `/etc/ssl/private`).
+/// `.kube`, `.docker`, `.azure`, `.terraform.d`, `.config/gcloud`,
+/// `/etc/ssl/private`).
 fn is_secret_directory(word: &str) -> bool {
     let trimmed = word.trim_end_matches('/');
-    [".ssh", ".gnupg", ".aws", ".kube", ".docker"]
-        .iter()
-        .any(|dir| trimmed == *dir || trimmed.ends_with(&format!("/{dir}")))
+    [
+        ".ssh",
+        ".gnupg",
+        ".aws",
+        ".kube",
+        ".docker",
+        ".azure",
+        ".terraform.d",
+        ".config/gcloud",
+    ]
+    .iter()
+    .any(|dir| trimmed == *dir || trimmed.ends_with(&format!("/{dir}")))
         || trimmed.ends_with("/etc/ssl/private")
 }
 

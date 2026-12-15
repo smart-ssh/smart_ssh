@@ -62,9 +62,11 @@ and `dropdb` (no `drop table` text).
 Text forms that still evade the statement match and are tracked in a
 follow-up issue: nested and MySQL-versioned SQL comments (`DROP /* a /* b */ c
 */ TABLE t`, `/*!50000DROP*/ TABLE t`), `$'…'` ANSI-C quoting (`psql -c
-$'DROP\tTABLE t'`), `\r` line ends, a backslash before an option or subcommand
-(`find /srv \-delete`), and quotes, backslashes or shell expansions inside
-the `of=` word of `dd`. The filter engine still applies to all of them.
+$'DROP\tTABLE t'`), `\r` line ends, and shell expansions inside the `of=` word of `dd`.
+Three further classes were found in review and are not matched either: a
+pager option or environment of a tool in the read-tool exemption, an option
+cluster of `sgdisk` after the zap letter, and `g`-prefixed GNU tool names. The
+filter engine still applies to all of them.
 
 ## `find -delete`
 

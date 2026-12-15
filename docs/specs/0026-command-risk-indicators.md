@@ -83,14 +83,17 @@ Fork-Bomb, `shutdown*`/`reboot*`/`poweroff*`, `iptables -F*`,
 `dd` mit `of=/dev/…` in beliebiger Argument-Reihenfolge (jeder `of=`-Pfad mit
 einer `dev/`-Komponente, auch `of=//dev/…`, `of=/./dev/…`, `of=/../dev/…`;
 Anführungszeichen um das ganze Wort `"of=/dev/…"` oder um den ganzen Wert
-`of="/dev/…"` sind erlaubt, Anführungszeichen, Backslashes oder Shell-Expansionen
-mitten im `of=`-Wort werden nicht erkannt) und die SQL-Anweisungen
+`of="/dev/…"` sind erlaubt; ein relativer `of=`-Pfad zählt, wenn ein `cd` des
+Kommandos in ein Verzeichnis mit einer `dev`-Komponente führt
+(`cd /dev && dd if=x of=sdb`)) und die SQL-Anweisungen
 `drop database`/`drop schema`/`drop table`/`truncate table` an jeder Stelle eines
-Kommandos, auch mit unbekanntem SQL-Client und auch, wenn SQL-Kommentare
-(`/* … */`, `-- …`, `# …` bis Zeilenende) die Leerzeichen ersetzen. Bei den
-Optionen und Unterkommandos von `find`, `zfs`, `zpool`, `sgdisk` und `truncate`
-dürfen Anführungszeichen stehen (`find /srv "-delete"`,
-`zfs 'destroy' -r x`).
+Kommandos, auch mit unbekanntem SQL-Client, mit Backslash vor den Leerzeichen
+(`drop\ table t`) und auch, wenn SQL-Kommentare
+(`/* … */`, `-- …`, `# …` bis Zeilenende) die Leerzeichen ersetzen. Für diese
+Muster werden Anführungszeichen und Backslashes zusätzlich entfernt, bevor sie
+angewendet werden (`fi"nd" . -delete`, `zfs 'destroy' -r x`); eine Weiterleitung
+direkt hinter dem Kommando, der Option oder dem Unterkommando
+(`find . -delete>/dev/null`) ändert die Bewertung nicht.
 Ausgenommen ist nur ein Kommando, das vollständig aus Such- oder Lesewerkzeugen
 besteht: Das Kommando wird grob an `;`, `&`, `|` und Zeilenumbruch zerlegt
 (auch innerhalb von Anführungszeichen), und jedes nichtleere Stück muss mit
