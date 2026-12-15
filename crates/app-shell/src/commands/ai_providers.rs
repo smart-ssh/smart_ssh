@@ -226,8 +226,10 @@ pub enum TestAiProviderCredentialsResult {
 /// einzelne, minimale Nutzernachricht ("Hi") — geht durch denselben
 /// Redaction-sicheren Fehler-Logging-Pfad wie jeder reguläre Chat-Request
 /// (Spec 0049, Fund 2), kein Sonderfall für den Testen-Button nötig. Führende
-/// Bestätigungsanfragen des Providers werden als abgebrochen aufgelöst
-/// (höchstens `MAX_CREDENTIAL_TEST_EVENTS`); das erste andere Stream-Event
+/// Bestätigungsanfragen des Providers werden als abgebrochen aufgelöst;
+/// `Retrying`, `ProviderActivity`, `RequestUsage`, `Usage`, `WebActivity`
+/// und `WebContentIngested` werden übersprungen. Alle zusammen sind durch
+/// `MAX_CREDENTIAL_TEST_EVENTS` begrenzt; das erste andere Stream-Event
 /// entscheidet, danach wird der Stream verworfen (nicht bis zum Ende
 /// durchlaufen) — für eine Verbindungs-/
 /// Auth-Prüfung reicht das, eine vollständige generierte Antwort
@@ -688,6 +690,41 @@ mod credential_test_tests {
         let result = classify_credential_test_result(&provider).await;
 
         assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
+    }
+
+    #[tokio::test]
+    async fn test_each_skipped_event_kind_lets_auth_failure_decide() {
+        let skipped = vec![
+            retrying(),
+            activity(),
+            AiEvent::RequestUsage(Default::default()),
+            AiEvent::Usage { input_tokens: 1 },
+            AiEvent::WebActivity(ssh_manager_core::ai::WebActivity {
+                kind: ssh_manager_core::ai::WebActivityKind::Search,
+                input: "q".to_string(),
+                results: Vec::new(),
+                cited: Vec::new(),
+                content: None,
+                content_truncated: false,
+                error_code: None,
+            }),
+            AiEvent::WebContentIngested,
+        ];
+        for event in skipped {
+            let label = format!("{event:?}");
+            let provider =
+                MockAiProvider::new(vec![event, AiEvent::Error(AiError::AuthenticationFailed)]);
+
+            let result = classify_credential_test_result(&provider).await;
+
+            assert!(
+                matches!(
+                    result,
+                    TestAiProviderCredentialsResult::AuthenticationFailed
+                ),
+                "{label} must be skipped"
+            );
+        }
     }
 
     #[tokio::test]
