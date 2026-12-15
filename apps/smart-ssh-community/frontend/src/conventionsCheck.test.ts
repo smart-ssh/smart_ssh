@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkConventions } from "../../../../scripts/check-conventions.mjs";
+import { checkConventions, checkShellSyntaxEntries } from "../../../../scripts/check-conventions.mjs";
 
 const tmp: string[] = [];
 afterEach(() => {
@@ -66,5 +66,34 @@ describe("check-conventions", () => {
   it("allows the identifier outside filter/risk", () => {
     const root = tree({ "crates/app-shell/src/local_server.rs": "LOCAL_SERVER_ID" });
     expect(checkConventions(root, [])).toEqual([]);
+  });
+
+  describe("shell-syntax dependency wiring (issue #2064)", () => {
+    const ok = 'shell-syntax = { version = "0.8.1", path = "crates/shell-syntax" }';
+    const check = (rel: string, text: string) => checkShellSyntaxEntries(rel, `[workspace.dependencies]\n${text}\n`.replace("[workspace.dependencies]", rel === "Cargo.toml" ? "[workspace.dependencies]" : "[dependencies]"));
+
+    it("passes for the shipped path, workspace and fuzz entries", () => {
+      expect(check("Cargo.toml", ok)).toEqual([]);
+      expect(check("crates/core/Cargo.toml", "shell-syntax = { workspace = true }")).toEqual([]);
+      expect(check("crates/shell-syntax/fuzz/Cargo.toml", 'shell-syntax = { path = ".." }')).toEqual([]);
+    });
+    it("fails for a path to another package", () => {
+      expect(check("Cargo.toml", 'shell-syntax = { version = "0.8.1", path = "crates/evil" }')).toHaveLength(1);
+    });
+    it("fails for a package rename, a registry version and a missing path", () => {
+      expect(check("Cargo.toml", 'shell-syntax = { path = "crates/shell-syntax", package = "other" }')).toHaveLength(1);
+      expect(check("crates/core/Cargo.toml", 'shell-syntax = "0.8"')).toHaveLength(1);
+      expect(check("crates/core/Cargo.toml", 'shell-syntax = { git = "https://example.invalid/x" }')).toHaveLength(1);
+    });
+    it("fails for another name that points at the shell-syntax package, and for table form", () => {
+      expect(check("crates/core/Cargo.toml", 'parser = { path = "../evil", package = "shell-syntax" }')).toHaveLength(1);
+      expect(
+        checkShellSyntaxEntries("crates/core/Cargo.toml", '[dependencies.shell-syntax]\npath = "../evil"\n'),
+      ).toHaveLength(1);
+    });
+    it("the real manifests are checked through checkConventions", () => {
+      const root = tree({ "Cargo.toml": '[workspace.dependencies]\nshell-syntax = { path = "crates/evil" }\n' });
+      expect(checkConventions(root, []).some((p) => p.includes("shell-syntax"))).toBe(true);
+    });
   });
 });

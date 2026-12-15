@@ -24,6 +24,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # The script and the path list that judge the PR come from the base
+      # branch, so the PR cannot change the rules it is checked against.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -34,6 +41,6 @@ jobs:
         run: |
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
           git diff --name-only "origin/$BASE_REF"...HEAD > "$RUNNER_TEMP/changed-files.txt"
-          node scripts/check-threat-model-note.mjs \
+          node base/scripts/check-threat-model-note.mjs \
             --changed-files "$RUNNER_TEMP/changed-files.txt" \
             --body-file "$RUNNER_TEMP/pr-body.txt"

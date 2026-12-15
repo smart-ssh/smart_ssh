@@ -3,7 +3,9 @@
 // Issue #864: `scripts/check-threat-model-note.mjs` requires a THREAT-MODEL.md
 // change or a reasoned "no change" line for PRs touching security-critical paths.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import {
   findThreatModelProblems,
@@ -65,5 +67,40 @@ describe("check-threat-model-note", () => {
         (fs.existsSync(dir) && fs.readdirSync(dir).some((f) => path.join(dir, f).startsWith(path.join(root, p))));
       expect(exists, p).toBe(true);
     }
+  });
+});
+
+describe("check-threat-model-note: rules come from the checked-out script's tree", () => {
+  it("a PR that drops a prefix is still judged by the base copy of the path list", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-"));
+    try {
+      const repo = path.resolve(__dirname, "../../../..");
+      for (const [src, dst] of [
+        ["scripts/check-threat-model-note.mjs", "base/scripts/check-threat-model-note.mjs"],
+        [".github/security-paths.txt", "base/.github/security-paths.txt"],
+        [".github/security-paths.txt", "pr/.github/security-paths.txt"],
+      ]) {
+        fs.mkdirSync(path.dirname(path.join(root, dst)), { recursive: true });
+        fs.copyFileSync(path.join(repo, src), path.join(root, dst));
+      }
+      // The PR head drops every prefix; the workflow runs base/scripts/…, which reads base/.github/….
+      fs.writeFileSync(path.join(root, "pr/.github/security-paths.txt"), "# emptied\n");
+      fs.writeFileSync(path.join(root, "changed.txt"), "crates/core/src/filter/engine.rs\n.github/security-paths.txt\n");
+      fs.writeFileSync(path.join(root, "body.txt"), "no note");
+      const r = spawnSync(
+        process.execPath,
+        [path.join(root, "base/scripts/check-threat-model-note.mjs"), "--changed-files", path.join(root, "changed.txt"), "--body-file", path.join(root, "body.txt")],
+        { encoding: "utf8" },
+      );
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("crates/core/src/filter/engine.rs");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it("the workflow runs the script from the base checkout", () => {
+    const wf = fs.readFileSync(path.resolve(__dirname, "../../../../.github/workflows/threat-model-note.yml"), "utf8");
+    expect(wf).toContain("node base/scripts/check-threat-model-note.mjs");
+    expect(wf).toContain("ref: ${{ github.base_ref }}");
   });
 });
