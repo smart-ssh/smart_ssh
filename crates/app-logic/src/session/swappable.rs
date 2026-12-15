@@ -14,18 +14,22 @@ impl SwappableSudoPassword {
         Self(std::sync::RwLock::new(value.map(Arc::new)))
     }
 
+    /// The current password; the `Arc` stays valid after a later replacement.
     pub fn get(&self) -> Option<Arc<secrecy::SecretString>> {
         read_tolerating_poison(&self.0).clone()
     }
 
+    /// `true` if a sudo password is stored.
     pub fn is_some(&self) -> bool {
         self.get().is_some()
     }
 
+    /// `true` if no sudo password is stored.
     pub fn is_none(&self) -> bool {
         self.get().is_none()
     }
 
+    /// Installs the password read again on a reconnect (`None` clears it).
     pub(super) fn replace(&self, value: Option<secrecy::SecretString>) {
         *write_tolerating_poison(&self.0) = value.map(Arc::new);
     }
@@ -43,6 +47,7 @@ pub struct SwappableRedactor {
 }
 
 impl SwappableRedactor {
+    /// Starts with `redactor` and an empty literal secret set.
     pub fn new(redactor: Box<dyn OutputRedactor>) -> Self {
         Self {
             inner: std::sync::RwLock::new(Arc::from(redactor)),
@@ -54,6 +59,7 @@ impl SwappableRedactor {
         read_tolerating_poison(&self.inner).clone()
     }
 
+    /// Swaps the pattern-based redactor; the literal secret set stays.
     pub(super) fn replace(&self, redactor: Box<dyn OutputRedactor>) {
         *write_tolerating_poison(&self.inner) = Arc::from(redactor);
     }
@@ -103,6 +109,7 @@ impl SwappableRedactor {
         known.sort_by_key(|k| std::cmp::Reverse(k.len()));
     }
 
+    /// Replaces every literal secret in `bytes` with the redaction placeholder.
     fn mask_literals(&self, bytes: &[u8]) -> Vec<u8> {
         let known = read_tolerating_poison(&self.literal_secrets);
         let placeholder = ssh_manager_core::ai::REDACTED_PLACEHOLDER.as_bytes();

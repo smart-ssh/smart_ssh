@@ -224,6 +224,10 @@ pub(crate) async fn handle_action_proposed(
 /// deny; never for a rejection, a filter block or an auto-execution.
 pub trait ApprovalObserver: Send + Sync {
     fn action_approved(&self);
+
+    /// How long the confirmation wait itself lasted (without second opinion
+    /// or command run). Called right before `action_approved` (issue #2044).
+    fn confirmation_waited(&self, _waited: std::time::Duration) {}
 }
 
 /// Default observer (chat flow): nobody waits for the approval.
@@ -778,9 +782,11 @@ async fn await_confirmation(
     uses_password: bool,
     evaluated: EvaluatedOutgoing,
 ) -> bool {
+    let wait_started = tokio::time::Instant::now();
     let (timeout_result, cleanup) = pending
         .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT)
         .await;
+    let waited = wait_started.elapsed();
     let (user_decision, deny_reason) = match settle_confirmation(ctx.action_id, timeout_result) {
         ConfirmationSettlement::Decided(decision, reason) => (decision, reason),
         ConfirmationSettlement::SenderDropped => {
@@ -804,6 +810,7 @@ async fn await_confirmation(
         user_decision,
         ActionUserDecision::Deny | ActionUserDecision::DenyReconnect
     ) {
+        ctx.approvals.confirmation_waited(waited);
         ctx.approvals.action_approved();
     }
     if matches!(user_decision, ActionUserDecision::Deny) {

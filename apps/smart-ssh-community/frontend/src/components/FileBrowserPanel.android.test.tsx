@@ -4,10 +4,9 @@ import { fireEvent, within, render, screen, waitFor } from "@testing-library/rea
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { openPath } from "@tauri-apps/plugin-opener";
-
 import {
   localFileMtime,
+  openEditCopy,
   pickUploadFiles,
   readEditCopyText,
   sftpDownload,
@@ -152,7 +151,7 @@ describe("FileBrowserPanel on Android (issue #679)", () => {
     await openActions();
     fireEvent.click(screen.getByText("Lokal öffnen…"));
     await waitFor(() => expect(readEditCopyText).toHaveBeenCalledWith("session-1", "/tmp/edit/a.txt"));
-    expect(openPath).not.toHaveBeenCalled();
+    expect(openEditCopy).not.toHaveBeenCalled();
   });
 
   it("narrow rows show permissions, owner and a date without time; the bottom bar has + Folder and Upload", async () => {

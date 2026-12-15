@@ -110,8 +110,13 @@ gilt im Verlauf als vom Nutzer verfasst. Für Aktionen ohne Kommando (Notiz,
 Dateizugriff) gibt es kein Bearbeiten; geht trotzdem eine Bearbeitung ein, läuft
 die ursprüngliche Aktion unverändert.
 
-**Ohne Antwort.** Ein Bestätigungsdialog, auf den eine Stunde lang niemand
-antwortet, läuft ab und gilt als abgelehnt (ADR 0038).
+**Ohne Antwort.** Ein Vorschlag (Kommando, Dateizugriff, Notiz-Änderung oder
+-Kürzung, aus dem Chat oder von einem MCP-Client), auf den drei Tage lang
+niemand antwortet, läuft ab und gilt als abgelehnt, nie als genehmigt; eine
+Notiz-Karte zeigt dann „abgelaufen" (ADR 0038). Ein Vorschlag vom Morgen
+kann also abends noch bestätigt werden. Der Host-Key-Dialog beim Verbinden
+läuft weiterhin nach einer Stunde ab und gilt als abgelehnt. Die Wartezeit
+auf eine Entscheidung zählt nicht zur Höchstdauer einer KI-Anfrage.
 
 ## 7. Hauptansicht
 

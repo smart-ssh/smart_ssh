@@ -10,8 +10,11 @@ use ssh_manager_core::ssh::{RemoteEntry, SftpSession, SshError};
 
 use crate::error::{CommandError, CommandResult};
 
+/// Error code: the typed owner is no number and not on the server.
 pub const CHOWN_UNKNOWN_USER: &str = "CHOWN_UNKNOWN_USER";
+/// Error code: the typed group is no number and not on the server.
 pub const CHOWN_UNKNOWN_GROUP: &str = "CHOWN_UNKNOWN_GROUP";
+/// Error code: neither owner nor group was given.
 pub const CHOWN_NOTHING_TO_CHANGE: &str = "CHOWN_NOTHING_TO_CHANGE";
 
 /// Progress and stop handling of one running file operation.
@@ -21,7 +24,9 @@ pub trait OpProgress: Send + Sync {
     fn is_user_stopped(&self) -> bool;
     /// The recursion found a folder and now counts entries.
     fn begin_entries(&self);
+    /// Reports progress: `done` entries of `total` (`None` while unknown).
     fn set_files(&self, done: u64, total: Option<u64>);
+    /// One more entry is done.
     fn add_files_done(&self);
 }
 
@@ -29,6 +34,7 @@ pub trait OpProgress: Send + Sync {
 /// take (and release) its channel lock per listing.
 #[async_trait]
 pub trait DirLister: Send {
+    /// The entries directly inside `path`.
     async fn list_dir(&mut self, path: &str) -> CommandResult<Vec<RemoteEntry>>;
 }
 
@@ -387,10 +393,12 @@ pub async fn chmod_recursive(
     Ok(Some(count))
 }
 
+/// `text` trimmed, `None` if absent or blank.
 pub fn non_empty(text: Option<&str>) -> Option<&str> {
     text.map(str::trim).filter(|t| !t.is_empty())
 }
 
+/// `true` for an all-digit id (also for empty text).
 pub fn is_numeric_id(text: &str) -> bool {
     text.bytes().all(|b| b.is_ascii_digit())
 }

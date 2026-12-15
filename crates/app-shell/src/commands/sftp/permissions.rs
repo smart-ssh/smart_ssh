@@ -185,6 +185,8 @@ pub(super) async fn chown_impl(
     chown_impl_reporting(None, session, channel, path, owner, group, recursive).await
 }
 
+/// Issue #654: as `chmod_impl_reporting`, for owner/group (kind `chown`). Names
+/// are resolved before the operation registers or changes anything.
 pub(super) async fn chown_impl_reporting(
     progress: Option<(&dyn EventEmitter, SessionId)>,
     session: &Session,
