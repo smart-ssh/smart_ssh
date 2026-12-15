@@ -72,7 +72,7 @@ pub(super) async fn list_impl(
 
 /// Spec 0054, Teil 3: existiert ein Zielpfad bereits? Grundlage für die
 /// Kollisionsprüfung bei "Umbenennen"/"Verschieben" (beide laufen über
-/// dieselbe `sftp_rename` unten — SFTP `RENAME` versteht keinen Unterschied
+/// dieselbe `sftp_rename` (`rename_mkdir.rs`) — SFTP `RENAME` versteht keinen Unterschied
 /// zwischen "im selben Ordner umbenennen" und "in einen anderen Ordner
 /// verschieben") und bei "Hochladen" (Überschreib-Erkennung vor der
 /// Diff-Vorschau). `stat()` ist hier bewusst der einzige Signalweg — kein

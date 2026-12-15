@@ -1153,7 +1153,7 @@ async fn test_t4_reactivating_for_another_user_during_a_recursive_delete_stops_i
 /// Der Mock hält nach der 5. Operation an und lässt danach **jede** weitere
 /// Operation für immer hängen. Im behobenen Stand kommt keine weitere mehr
 /// an: der Befehl bricht ab, die Sperre wird frei, das Ausschalten kehrt
-/// zurück. Gegen den Stand von vorher (Merker nur bei Befehlsbeginn, Sperre
+/// zurück. Ohne den Fix (Merker nur bei Befehlsbeginn, Sperre
 /// bis zum Ende gehalten) läuft der Befehl in den Dauerhalt und das
 /// Ausschalten scheitert mit Frist.
 #[tokio::test]

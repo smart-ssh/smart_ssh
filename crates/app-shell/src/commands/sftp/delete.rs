@@ -193,6 +193,10 @@ pub(super) async fn delete_preview_impl(
 /// Bestätigungsrückfrage selbst läuft im Frontend (Spec 0020, Abschnitt 5),
 /// dieser Befehl führt sie nur noch aus.
 ///
+/// Im erhöhten Modus wird der Eintrag zuerst mit einem einzelnen Befehl
+/// serverseitig gelöscht; nur wenn das nicht möglich ist, folgen die
+/// geprüften SFTP-Schritte.
+///
 /// Ordner werden bottom-up gelöscht: erst alle Dateien im gesamten Baum
 /// (Reihenfolge egal), dann alle Verzeichnisse in umgekehrter
 /// Entdeckungsreihenfolge (tiefste zuerst) — SFTP `RMDIR` verlangt ein

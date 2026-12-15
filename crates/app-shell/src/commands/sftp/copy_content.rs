@@ -1,9 +1,9 @@
 use super::*;
 use ssh_manager_core::sync::lock_tolerating_poison;
 
-/// Obergrenze für die Remote-Seite der Upload-Diff-Vorschau (`sftp_read_text`;
-/// „Dateiinhalt kopieren" hat seit Issue #357 eine eigene, größere Grenze,
-/// [`MAX_COPY_CONTENT_BYTES`]) UND für die lokale Seite (Teil 3, `read_local_text_preview`). Bewusst
+/// Obergrenze für die Remote-Seite der Upload-Diff-Vorschau (`sftp_read_text`) UND für die
+/// lokale Seite (Teil 3, `read_local_text_preview`). „Dateiinhalt kopieren"
+/// hat eine eigene, größere Grenze: [`MAX_COPY_CONTENT_BYTES`]. Bewusst
 /// **kein** gemeinsamer Code-Pfad und keine gemeinsame Konstante mit
 /// `orchestration::ReadRemoteFile`s 256-KB-Cap (Spec 0020, Abschnitt
 /// 4.1) — das liefe für einen manuellen Klick über KI-Infrastruktur

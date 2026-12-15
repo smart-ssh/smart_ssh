@@ -41,7 +41,7 @@ pub(super) async fn download_one_file(
 
 /// Spec 0020, Abschnitt 5: "nativer Speichern-Dialog" — derselbe
 /// oneshot-Kanal-Umweg wie `export_document` (dortiger Doc-Kommentar erklärt
-/// das Warum). Datei-only (s. Moduldoc "Design-Entscheidung" oben) und
+/// das Warum). Datei-only und
 /// per Dialog an einen präzisen lokalen Zielpfad — Ordner-Download und
 /// Download ohne Dialog sind `sftp_download_dir`/`sftp_download_default`
 /// (Spec 0054, Teil 2) weiter unten.

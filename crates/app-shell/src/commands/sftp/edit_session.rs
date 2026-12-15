@@ -17,7 +17,7 @@ use app_logic::error::ResultCodeExt;
 // einzuführen — s. ADR zu dieser Spec.
 
 /// Basisordner für alle Editier-Temp-Dateien EINER Session — eigener
-/// Unterordner pro `session_id`, damit `disconnect()` (unten) beim
+/// Unterordner pro `session_id`, damit `disconnect()` (`commands/chat.rs`, räumt über `sessions.rs` auf) beim
 /// Trennen der Verbindung gezielt genau diese und keine fremden
 /// Editier-Sessions aufräumen kann ("Temp aufräumen bei Session-Ende
 /// spätestens", Spec 0054 Teil 4, Punkt 6).
@@ -36,7 +36,7 @@ pub(crate) fn edit_session_dir(session_id: SessionId) -> CommandResult<std::path
 /// derives an edit-session directory (`authorize_local_path`,
 /// `open_for_editing_impl`, `close_edit_session_impl`, …), and each Tauri
 /// command passes [`crate::edit_copies::instance_root`] — the same value
-/// the old code read inside. Tests pass a `tempfile::tempdir()` of their
+/// that was previously read inside. Tests pass a `tempfile::tempdir()` of their
 /// own instead, so they never touch the real user cache, and the guard
 /// removes it even when a test panics. Chosen over a settable test
 /// override: a parameter has no process-global (or thread-local) state one

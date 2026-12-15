@@ -285,9 +285,8 @@ pub async fn clear_server_sudo_password(
     id: ServerId,
 ) -> CommandResult<()> {
     // Spec 0071, A17: schlägt sichtbar fehl, statt Erfolg zu melden,
-    // während das Passwort im Schlüsselbund stehen bleibt — seit Spec 0101
-    // A9.1 mit dem stabilen `SECRET_STORE_FAILED`-Code, unabhängig von
-    // einem Schlüsselbund-Zustand.
+    // während das Passwort im Schlüsselbund stehen bleibt; der Fehler trägt
+    // den stabilen `SECRET_STORE_FAILED`-Code (Spec 0101, A9.1).
     clear_sudo_password(state.credential_store.as_ref(), id)
 }
 
@@ -592,9 +591,9 @@ mod local_server_tests {
     /// `build_session_system_context` nimmt keinen `remote_os_info`-Parameter
     /// entgegen und kann den Banner strukturell nicht enthalten. Dass der
     /// Banner gefenct in der Historie landet, prüft
-    /// `diagnostics_export::tests::test_build_os_banner_message_fences_the_sanitized_os_string`
+    /// `diagnostics_export::banner_message_tests::test_build_os_banner_message_fences_the_sanitized_os_string`
     /// (`build_os_banner_message` direkt) plus
-    /// `session::tests::test_history_contains_untrusted_content_true_for_fenced_remote_os_info_text`
+    /// `app_logic::session::tests::test_history_contains_untrusted_content_true_for_fenced_remote_os_info_text`
     /// (das Fence-Format wird als Untrusted-Content erkannt).
     #[tokio::test]
     async fn test_build_session_system_context_never_contains_a_date_or_os_banner() {
