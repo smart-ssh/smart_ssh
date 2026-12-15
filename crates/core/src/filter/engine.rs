@@ -154,9 +154,10 @@ impl<S: PolicyStore> FilterEngine<S> {
     /// bekommt den festen Kurztext.
     ///
     /// Ändert die Auswertung nicht: `rules` wird unverändert weitergereicht,
-    /// eine ungültige Regel bleibt drin und wird wie eine gültige ausgewertet
-    /// (Spec 0077, 3.2.1) — insbesondere greift ein pfadförmiger Glob, bei dem nur einer der
-    /// beiden Zweige nicht übersetzt, weiterhin über den Zweig, der übersetzt.
+    /// eine ungültige Regel bleibt drin und verhält sich dort, wo ihr Muster
+    /// nicht übersetzt, als gäbe es sie nicht (Spec 0077, 3.2.1) — insbesondere
+    /// greift ein pfadförmiger Glob, bei dem nur einer der beiden Zweige nicht
+    /// übersetzt, weiterhin über den Zweig, der übersetzt.
     ///
     /// **Deshalb der Wortlaut der Meldung:** Sie sagt „cannot match through the
     /// branch(es) that fail", nicht „cannot match". Ein kürzerer Text wäre für
@@ -895,9 +896,8 @@ fn pattern_fingerprint(pattern: &super::types::Pattern) -> u64 {
 /// (insbesondere Deny) dieselbe Wrapper-/Sudo-Flag-/Variablenzuweisungs-/
 /// Quoting-Lücke wie die Hard-Blacklist ohne Normalisierung: eine `Deny "docker *"`-Regel
 /// muss auch `env docker rm -f prod` erfassen, nicht nur den wörtlichen
-/// Aufruf. Gilt einheitlich für alle drei Aktionen (auch Allow), damit das
-/// Matching-Verhalten pro Regel konsistent bleibt, unabhängig davon, ob sie
-/// gerade blockiert oder erlaubt.
+/// Aufruf. Die aufgelöste Form wird nur für Deny und Confirm geprüft, nie für
+/// Allow (`resolved_applies = action != Allow`).
 ///
 /// Liefert neben der Entscheidung die `RuleId` **und**
 /// `RuleOrigin` der gegriffenen Regel (falls eine gegriffen hat) für
