@@ -1733,5 +1733,12 @@
     "summaryFailed_other": "{{count}} com falha",
     "remaining": "restam {{time}}",
     "mcpServerTitle": "Servidor MCP"
+  },
+  "noteDiff": {
+    "added": "Linha adicionada",
+    "removed": "Linha removida",
+    "changed": "Linha alterada",
+    "moved": "movida",
+    "movedFromTo": "Movida da linha {{from}} para a linha {{to}}"
   }
 }

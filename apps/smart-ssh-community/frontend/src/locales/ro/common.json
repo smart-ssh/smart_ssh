@@ -1733,5 +1733,12 @@
     "summaryFailed_other": "{{count}} eșuate",
     "remaining": "mai rămân {{time}}",
     "mcpServerTitle": "Server MCP"
+  },
+  "noteDiff": {
+    "added": "Rând adăugat",
+    "removed": "Rând eliminat",
+    "changed": "Rând modificat",
+    "moved": "mutat",
+    "movedFromTo": "Mutat de la rândul {{from}} la rândul {{to}}"
   }
 }

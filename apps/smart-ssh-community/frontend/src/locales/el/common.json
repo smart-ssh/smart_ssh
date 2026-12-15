@@ -1718,5 +1718,12 @@
     "summaryFailed_other": "{{count}} απέτυχαν",
     "remaining": "απομένουν {{time}}",
     "mcpServerTitle": "Διακομιστής MCP"
+  },
+  "noteDiff": {
+    "added": "Γραμμή που προστέθηκε",
+    "removed": "Γραμμή που αφαιρέθηκε",
+    "changed": "Γραμμή που άλλαξε",
+    "moved": "μετακινήθηκε",
+    "movedFromTo": "Μετακινήθηκε από τη γραμμή {{from}} στη γραμμή {{to}}"
   }
 }

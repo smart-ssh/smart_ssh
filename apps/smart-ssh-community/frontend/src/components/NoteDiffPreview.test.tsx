@@ -29,7 +29,7 @@ describe("NoteDiffPreview size cap (Spec 0046, Fund 3)", () => {
     // der entfernten Zeile, im neuen Text die der hinzugefügten.
     renderPreview("a\nb\nc", "a\nb\nd");
 
-    expect(screen.getByText("d").previousSibling?.textContent).toBe("+ ");
+    expect(screen.getByText("d").closest("div")?.textContent).toContain("+ ");
     expect(screen.getByText("d").closest("div")?.textContent).toContain("3");
     expect(screen.getByText("c").closest("div")?.textContent).toContain("3");
   });
@@ -66,5 +66,47 @@ describe("NoteDiffPreview size cap (Spec 0046, Fund 3)", () => {
     const { container } = renderPreview("short", oversized);
 
     expect(container.querySelectorAll("button, input")).toHaveLength(0);
+  });
+});
+
+describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () => {
+  it("renders a slightly changed line once and marks only the changed characters with <ins>", () => {
+    const { container } = renderPreview("host: a\nport: 80\nuser: b", "host: a\nport: 8080\nuser: b");
+
+    expect(container.querySelectorAll("ins")).toHaveLength(1);
+    expect(container.querySelector("ins")?.textContent).toBe("80");
+    expect(container.querySelectorAll("del")).toHaveLength(0);
+    // one row only: the old and the new line are one entry
+    expect(container.querySelectorAll("div.flex")).toHaveLength(1);
+    expect(container.querySelector("div.flex")?.textContent).toContain("port: 8080");
+  });
+
+  it("marks removed words with <del> and gives the row an accessible kind label", () => {
+    const { container } = renderPreview("mode: cat", "mode: dog");
+
+    expect(container.querySelector("del")?.textContent).toBe("cat");
+    expect(container.querySelector("ins")?.textContent).toBe("dog");
+    expect(container.querySelector(".sr-only")?.textContent).toMatch(/Geänderte Zeile/);
+  });
+
+  it("shows a moved line once with a marker and both line numbers", () => {
+    const { container } = renderPreview("one\ntwo\nthree\nfour", "two\nthree\nfour\none");
+
+    const rows = container.querySelectorAll("div.flex");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain("1→4");
+    expect(screen.getByText("verschoben")).toHaveAttribute(
+      "title",
+      "Von Zeile 1 nach Zeile 4 verschoben",
+    );
+    expect(rows[0].querySelector(".sr-only")?.textContent).toContain("Von Zeile 1 nach Zeile 4");
+  });
+
+  it("wraps long lines instead of scrolling horizontally", () => {
+    const { container } = renderPreview("", "x".repeat(500));
+
+    const text = container.querySelector("div.flex > span.whitespace-pre-wrap");
+    expect(text?.className).toContain("break-words");
+    expect(text?.className).toContain("min-w-0");
   });
 });

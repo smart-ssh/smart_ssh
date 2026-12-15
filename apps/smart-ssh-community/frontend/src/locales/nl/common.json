@@ -1718,5 +1718,12 @@
     "summaryFailed_other": "{{count}} mislukt",
     "remaining": "nog {{time}}",
     "mcpServerTitle": "MCP-server"
+  },
+  "noteDiff": {
+    "added": "Toegevoegde regel",
+    "removed": "Verwijderde regel",
+    "changed": "Gewijzigde regel",
+    "moved": "verplaatst",
+    "movedFromTo": "Verplaatst van regel {{from}} naar regel {{to}}"
   }
 }

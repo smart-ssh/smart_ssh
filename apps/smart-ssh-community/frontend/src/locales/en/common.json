@@ -1718,5 +1718,12 @@
     "summaryFailed_other": "{{count}} failed",
     "remaining": "{{time}} left",
     "mcpServerTitle": "MCP server"
+  },
+  "noteDiff": {
+    "added": "Added line",
+    "removed": "Removed line",
+    "changed": "Changed line",
+    "moved": "moved",
+    "movedFromTo": "Moved from line {{from}} to line {{to}}"
   }
 }

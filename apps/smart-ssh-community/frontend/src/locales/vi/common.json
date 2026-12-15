@@ -1703,5 +1703,12 @@
     "summaryFailed_other": "{{count}} thất bại",
     "remaining": "còn {{time}}",
     "mcpServerTitle": "Máy chủ MCP"
+  },
+  "noteDiff": {
+    "added": "Dòng được thêm",
+    "removed": "Dòng bị xóa",
+    "changed": "Dòng đã thay đổi",
+    "moved": "đã chuyển",
+    "movedFromTo": "Đã chuyển từ dòng {{from}} đến dòng {{to}}"
   }
 }

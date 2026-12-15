@@ -1748,5 +1748,12 @@
     "summaryFailed_other": "selhalo: {{count}}",
     "remaining": "zbývá {{time}}",
     "mcpServerTitle": "MCP server"
+  },
+  "noteDiff": {
+    "added": "Přidaný řádek",
+    "removed": "Odebraný řádek",
+    "changed": "Změněný řádek",
+    "moved": "přesunuto",
+    "movedFromTo": "Přesunuto z řádku {{from}} na řádek {{to}}"
   }
 }

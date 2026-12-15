@@ -1718,5 +1718,12 @@
     "summaryFailed_other": "{{count}} epäonnistui",
     "remaining": "{{time}} jäljellä",
     "mcpServerTitle": "MCP-palvelin"
+  },
+  "noteDiff": {
+    "added": "Lisätty rivi",
+    "removed": "Poistettu rivi",
+    "changed": "Muutettu rivi",
+    "moved": "siirretty",
+    "movedFromTo": "Siirretty riviltä {{from}} riville {{to}}"
   }
 }

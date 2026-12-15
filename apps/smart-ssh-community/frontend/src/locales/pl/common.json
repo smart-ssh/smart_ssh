@@ -1748,5 +1748,12 @@
     "summaryFailed_other": "nieudane: {{count}}",
     "remaining": "pozostało {{time}}",
     "mcpServerTitle": "Serwer MCP"
+  },
+  "noteDiff": {
+    "added": "Dodany wiersz",
+    "removed": "Usunięty wiersz",
+    "changed": "Zmieniony wiersz",
+    "moved": "przeniesiony",
+    "movedFromTo": "Przeniesiony z wiersza {{from}} do wiersza {{to}}"
   }
 }

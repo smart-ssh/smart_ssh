@@ -1718,5 +1718,12 @@
     "summaryFailed_other": "{{count}} fehlgeschlagen",
     "remaining": "noch {{time}}",
     "mcpServerTitle": "MCP-Server"
+  },
+  "noteDiff": {
+    "added": "Hinzugefügte Zeile",
+    "removed": "Entfernte Zeile",
+    "changed": "Geänderte Zeile",
+    "moved": "verschoben",
+    "movedFromTo": "Von Zeile {{from}} nach Zeile {{to}} verschoben"
   }
 }

@@ -1718,5 +1718,12 @@
     "summaryFailed_other": "{{count}} mislyktes",
     "remaining": "{{time}} igjen",
     "mcpServerTitle": "MCP-server"
+  },
+  "noteDiff": {
+    "added": "Lagt til linje",
+    "removed": "Fjernet linje",
+    "changed": "Endret linje",
+    "moved": "flyttet",
+    "movedFromTo": "Flyttet fra linje {{from}} til linje {{to}}"
   }
 }

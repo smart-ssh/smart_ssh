@@ -84,13 +84,43 @@ bleibt bestätigungspflichtig.
 - **Kurz:** Nur geänderte Zeilen werden gezeigt, unveränderte entfallen.
   Hinzugefügte Zeilen sind grün, entfernte rot und durchgestrichen, in der
   Palette aus Spec 0009.
+- **Geänderte Zeile:** Eine entfernte und eine hinzugefügte Zeile, die sich
+  ähneln (mindestens etwa die Hälfte der Zeichen ohne Leerraum ist
+  gemeinsam), erscheinen als **eine** Zeile. Unveränderte Teile haben die
+  normale Textfarbe, entfernte Teile sind rot und durchgestrichen
+  (`<del>`), hinzugefügte grün (`<ins>`). Verglichen wird nach Wörtern und
+  Satzzeichen; in einem ersetzten Wort zeichengenau (`port: 80` →
+  `port: 8080` markiert nur die hinzugefügten Zeichen). Mehrere geänderte
+  Zeilen eines Blocks werden je mit ihrer eigenen alten Version gepaart.
+  Unähnliche Zeilen bleiben getrennte entfernte und hinzugefügte Zeilen.
+- **Verschobene Zeile:** Eine Zeile, die unverändert nur ihre Position
+  wechselt, erscheint einmal an der neuen Position mit der Marke
+  „verschoben" und ihrer alten und neuen Zeilennummer; eine verschobene und
+  leicht geänderte Zeile zeigt Marke und Hervorhebung. Leere und mehrfach
+  vorkommende identische Zeilen gelten nie als verschoben.
+- Die Einträge folgen der Reihenfolge des neuen Textes, entfernte Zeilen
+  stehen, wo sie waren. Die Zeilennummer ist die im neuen Text, bei
+  entfernten Zeilen die im alten.
+- Die Vorschau verbirgt keine Änderung: Auch ein Unterschied nur im Leerraum
+  (am Anfang, am Ende oder innen) ist sichtbar, und jede entfernte,
+  hinzugefügte oder verschobene Zeile erscheint genau einmal. Im Zweifel
+  zeigt sie getrennte Zeilen.
+- Die Art der Änderung ist ohne Farbe erkennbar (Zeichen vor der Zeile,
+  durchgestrichen bzw. unterlegt, sichtbare Marke „verschoben") und für
+  Screenreader benannt (hinzugefügte, entfernte, geänderte, verschobene
+  Zeile; in allen Sprachen). Lange Zeilen werden umgebrochen, ohne dass die
+  Seite horizontal scrollt.
 - Dieselbe Darstellung gilt an beiden Stellen: in der Aktionskarte eines
   Notiz-Vorschlags im Chat und in der Benachrichtigung beim Beenden
-  (dort im aufgeklappten Zustand nach „Anzeigen").
+  (dort im aufgeklappten Zustand nach „Anzeigen"); ebenso in der
+  Notiz-Historie (Spec 0030), bei Dateischreibvorschlägen in der
+  Aktionskarte und in den beiden Upload-Dialogen des Dateibrowsers.
 
 ## 5. Grenzen
 
-- Kein wort- oder zeichengenauer Vergleich, nur zeilenweise.
+- Paarung und Vergleich innerhalb von Zeilen haben eine eigene Grenze
+  (Menge der Vergleiche). Darüber zeigt die Vorschau getrennte entfernte und
+  hinzugefügte Zeilen. Die Größenbegrenzung der Vorschau insgesamt bleibt.
 - Die Vorschau ist reine Anzeige. Gespeichert wird bei Annahme der
   vollständige neue Text als neue Revision; die Notiz-Historie bleibt davon
   unberührt.

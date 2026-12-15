@@ -1748,5 +1748,12 @@
     "summaryFailed_other": "з помилкою: {{count}}",
     "remaining": "залишилось {{time}}",
     "mcpServerTitle": "MCP-сервер"
+  },
+  "noteDiff": {
+    "added": "Доданий рядок",
+    "removed": "Видалений рядок",
+    "changed": "Змінений рядок",
+    "moved": "переміщено",
+    "movedFromTo": "Переміщено з рядка {{from}} на рядок {{to}}"
   }
 }
