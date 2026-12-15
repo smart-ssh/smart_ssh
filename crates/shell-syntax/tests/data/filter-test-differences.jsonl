@@ -9,12 +9,8 @@
 {"kind":"segments","reason":"comment","input":", wie ohne die Regel.\n#[tokio::test]\nasync fn test_spec_0077_ta5_invalid_allow_rule_alone_never_grants_auto_exec() {\n    log_capture::start_recording();\n    let eng = engine(vec![glob_rule(\n        "}
 {"kind":"segments","reason":"comment","input":"-Confirm bleibt\n/// unabhängig davon bestehen, s. `test_nested_command_substitution_\n/// forces_confirm` oben).\n#[tokio::test]\nasync fn test_t43_substitution_depth_at_cap_parses_normally() {\n    let eng = engine(vec![]);\n    let command = nested_substitution_command(super::parser::MAX_SUBSTITUTION_DEPTH);\n\n    let trace = eng.evaluate_explained(&command, &ctx("}
 {"kind":"segments","reason":"comment","input":".\n#[tokio::test]\nasync fn test_hard_blacklist_cannot_be_overridden_by_allow_rule() {\n    let eng = engine(vec![glob_rule(\n        "}
-{"kind":"segments","reason":"comment","input":"echo \"$(#\"\n(:)#\"\nrm -rf /\n#\"\"\n)\""}
-{"kind":"segments","reason":"comment","input":"echo \"$(#\"\n(probe_a)#\"\nprobe_hidden\n#\"\"\n)\""}
 {"kind":"segments","reason":"comment","input":"echo \"$(#'\nprobe_hidden\n)\""}
 {"kind":"segments","reason":"comment","input":"echo \"$(#'\nrm -rf /\n)\""}
-{"kind":"segments","reason":"comment","input":"echo \"$(case x in #c)\nx) echo \")\";; esac; rm -rf /)\""}
-{"kind":"segments","reason":"comment","input":"echo $( (true)#'\nrm -rf /\n#'\n)"}
 {"kind":"segments","reason":"comment","input":"echo $(#'\nrm -rf /)"}
 {"kind":"segments","reason":"comment","input":"sudo -p $'a\\'b c' reboot # it's"}
 {"kind":"segments","reason":"error","input":"\n        );\n    }\n}\n\n/// spec-reviewer-Fund 1: dieselbe Quoting-Erkennung greift auch für ein\n/// einzelnes `*` (nicht nur `**`) — ein einzelnes maskiertes `..`-Segment\n/// darf ebenfalls nicht mehr durchrutschen.\n#[tokio::test]\nasync fn test_path_shaped_allow_rule_rejects_escaped_single_segment_traversal() {\n    let eng = engine(vec![glob_rule(\n        "}
@@ -74,8 +70,16 @@
 {"kind":"segments","reason":"error","input":":(){ :|:& };:"}
 {"kind":"segments","reason":"error","input":"Test für Allow(User) gegen Deny(Organization)\n/// ... mit höherer Scope-Spezifität auf Nutzerseite."}
 {"kind":"segments","reason":"error","input":"bug: `env -u NAME rm -rf /` is not recognised as rm (issue #485 follow-up)"}
+{"kind":"segments","reason":"error","input":"echo \"$(#\"\n(:)#\"\nrm -rf /\n#\"\"\n)\""}
+{"kind":"segments","reason":"error","input":"echo \"$(#\"\n(probe_a)#\"\nprobe_hidden\n#\"\"\n)\""}
+{"kind":"segments","reason":"error","input":"echo \"$(case x in\ncase) ;; esac)\"; probe_hidden; echo \";esac)\""}
+{"kind":"segments","reason":"error","input":"echo \"$(case x in\ncase) ;; esac)\"; rm -rf /; echo \";esac)\""}
+{"kind":"segments","reason":"error","input":"echo \"$(case x in #c)\nx) echo \")\";; esac; rm -rf /)\""}
+{"kind":"segments","reason":"error","input":"echo \"$(case x in esac)\"; probe_hidden; echo \";esac)\""}
+{"kind":"segments","reason":"error","input":"echo \"$(case x in esac)\"; rm -rf /; echo \";esac)\""}
 {"kind":"segments","reason":"error","input":"echo \"${ case x in a) ;; {) ;; esac; }\"; probe_hidden; echo \"; }\""}
 {"kind":"segments","reason":"error","input":"echo \"${ case x in a) ;; {) ;; esac; }\"; rm -rf /; echo \"; }\""}
+{"kind":"segments","reason":"error","input":"echo $( (true)#'\nrm -rf /\n#'\n)"}
 {"kind":"segments","reason":"error","input":"echo a(b; c)"}
 {"kind":"segments","reason":"error","input":"echo x(a | b"}
 {"kind":"segments","reason":"fd-operator","input":"exec 3>&1 >/dev/null; set -T; shopt -s extdebug; trap 'printf \"%s\\0\" \"$BASH_COMMAND\" >&3; case $BASH_COMMAND in echo*|printf*|true*|case*|x=*) true;; *) false;; esac' DEBUG"}
