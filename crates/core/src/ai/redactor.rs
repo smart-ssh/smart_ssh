@@ -47,12 +47,11 @@ pub const REDACTED_PLACEHOLDER: &str = "[REDACTED]";
 /// `redis-cli -a`, `smbclient -U user%wert`, `openssl -pass pass:<wert>`
 /// und `-k <wert>`) — s. `built_in_patterns()`.
 ///
-/// Um "leicht um nutzerdefinierte Muster erweiterbar" zu sein (Aufgabe
-/// Teil 1, Punkt 2 — die Speicherung dieser Muster ist explizit noch nicht
-/// Teil dieses Schritts, s. Spec Abschnitt 5), akzeptiert
-/// [`DefaultOutputRedactor::with_extra_patterns`] additional `Regex` values,
-/// which run after the built-in patterns and, in addition, in the second pass
-/// (issue #1951, `redactor_apply`).
+/// To be easily extensible with user-defined patterns,
+/// [`DefaultOutputRedactor::with_extra_patterns`] accepts additional `Regex`
+/// values (storing such patterns is explicitly not part of this step yet, see
+/// section 5 of the spec). They run after the built-in patterns and, in
+/// addition, in the second pass (issue #1951, `redactor_apply`).
 pub struct DefaultOutputRedactor {
     patterns: Vec<PatternRule>,
     /// The user-defined literals (e.g. the sudo password): also the last rules

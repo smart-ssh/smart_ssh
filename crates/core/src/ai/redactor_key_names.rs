@@ -32,6 +32,7 @@
 //!   same key names.
 //! - The session literals (`with_extra_patterns`).
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -87,18 +88,27 @@ fn regex(pattern: &str) -> Regex {
 /// A keyword with a name character on either side of it (`db_password`,
 /// `password_file`, `clientSecret`). A bare keyword stays with the rule list,
 /// whose documented limits (Spec 0078, A1) this pass does not move.
+///
+/// The pattern starts at the keyword, never at the prefix: a regex that began
+/// with an unbounded name prefix would scan a long run of name characters again
+/// for each keyword in it. A keyword with a suffix is group `a`; a bare one
+/// as group `b`, which [`key_range`] accepts only behind a name character, and
+/// then extends to the prefix, bounded by [`NAME_PREFIX_MAX`].
 fn affixed(keywords: &str) -> String {
-    format!("{KEY_NAME_CHAR}+(?:{keywords}){KEY_NAME_CHAR}*|(?:{keywords}){KEY_NAME_CHAR}+")
+    format!("(?P<a>(?:{keywords}){KEY_NAME_CHAR}+)|(?P<b>{keywords})")
 }
+
+/// Longest name prefix in front of a keyword that belongs to the key.
+const NAME_PREFIX_MAX: usize = 64;
 
 /// A key name for [`NAME_VALUE`]: a keyword with an affix, or a secret stem in
 /// front of `key` (`SECRET_KEY`, `apiKey`). The rule list matches some of
 /// these as well; they are included on purpose, because where it fails (the
 /// key sits inside the value of another key) this pass still finds them.
 fn secret_name() -> String {
+    let keywords = keyword_alternation();
     format!(
-        "{}|(?:{SECRET_KEY_STEMS})[_-]?key",
-        affixed(keyword_alternation())
+        "(?P<a>(?:{keywords}){KEY_NAME_CHAR}+)|(?:{SECRET_KEY_STEMS})[_-]?key|(?P<b>{keywords})"
     )
 }
 
@@ -182,11 +192,18 @@ pub(super) fn ends_in_block_header(line: &str) -> bool {
 pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
     let mut spans = Vec::new();
     name_value_spans(text, &mut spans);
-    for caps in PASSWORD_VALUE.captures_iter(text) {
+    let mut pos = 0;
+    while let Some(caps) = PASSWORD_VALUE.captures_at(text, pos) {
+        let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) else {
+            break;
+        };
+        let Some(key) = key_range(text, &caps) else {
+            pos = k.end();
+            continue;
+        };
         // The rest of the line contains a nested key's value, too.
-        if let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) {
-            spans.push(Span::guarded(v.start(), v.end(), guard(text, k)));
-        }
+        spans.push(Span::guarded(v.start(), v.end(), guard(text, key)));
+        pos = v.end();
     }
     for re in [&*PASSWORD_REST, &*AUTH_REST] {
         for caps in re.captures_iter(text) {
@@ -224,12 +241,18 @@ const NESTED_SCAN_BUDGET: usize = 256 * 1024;
 /// instead of behind its value, as long as the limits above allow it.
 fn name_value_spans(text: &str, spans: &mut Vec<Span>) {
     let mut pos = 0;
-    let mut budget = NESTED_SCAN_BUDGET;
+    // Tied to the text, so many small texts (the live view redacts every
+    // chunk several times) cost no more than one pass over each of them.
+    let mut budget = NESTED_SCAN_BUDGET.min(text.len());
     while let Some(caps) = NAME_VALUE.captures_at(text, pos) {
         let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) else {
             break;
         };
-        spans.push(Span::guarded(v.start(), v.end(), guard(text, k)));
+        let Some(key) = key_range(text, &caps) else {
+            pos = k.end();
+            continue;
+        };
+        spans.push(Span::guarded(v.start(), v.end(), guard(text, key)));
         let inner = v.end() - k.end();
         pos = if inner <= NESTED_SCAN_LIMIT && inner <= budget {
             budget -= inner;
@@ -245,6 +268,37 @@ fn name_value_spans(text: &str, spans: &mut Vec<Span>) {
 static NAME_CORE: LazyLock<Regex> =
     LazyLock::new(|| regex(&format!("(?i){}|{SECRET_KEY_STEMS}", keyword_alternation())));
 
+/// One character of a key name, the class the key regexes use.
+static NAME_CHAR: LazyLock<Regex> = LazyLock::new(|| regex(&format!("^{KEY_NAME_CHAR}$")));
+
+fn is_name_char(c: char) -> bool {
+    NAME_CHAR.is_match(c.encode_utf8(&mut [0; 4]))
+}
+
+/// The range of the key of a match of [`NAME_VALUE`] or [`PASSWORD_VALUE`]
+/// (group `k`), with the name prefix in front of the keyword; `None` for a
+/// bare keyword, which is the rule list's. The prefix is at most
+/// [`NAME_PREFIX_MAX`] characters of the run of name characters.
+fn key_range(text: &str, caps: &regex::Captures<'_>) -> Option<Range<usize>> {
+    let k = caps.name("k")?;
+    let bare = caps.name("b").is_some();
+    if !bare && caps.name("a").is_none() {
+        // A secret stem in front of `key` has no prefix.
+        return Some(k.range());
+    }
+    let prefix = text[..k.start()]
+        .char_indices()
+        .rev()
+        .take(NAME_PREFIX_MAX)
+        .take_while(|&(_, c)| is_name_char(c))
+        .last();
+    match prefix {
+        Some((at, _)) => Some(at..k.end()),
+        None if bare => None,
+        None => Some(k.range()),
+    }
+}
+
 /// The guard byte of the key `k`, see [`Span`]: a key that continues a token
 /// (`…3SECRET_KEY:`, `$…0123SECRETTAIL:`) is not a key of its own when the rule
 /// list masked that token. A key at the start of the text, after a blank or
@@ -255,15 +309,15 @@ static NAME_CORE: LazyLock<Regex> =
 /// front of it. Other punctuation in front of the keyword starts a key of its
 /// own: a rule may mask the name as the tail of its token
 /// (`AccountKey=abc+apiKey: v`) and leave the value, which stays masked.
-fn guard(text: &str, k: regex::Match<'_>) -> Option<usize> {
-    let before = text[..k.start()].chars().next_back()?;
+fn guard(text: &str, k: Range<usize>) -> Option<usize> {
+    let before = text[..k.start].chars().next_back()?;
     if before.is_whitespace() || "{[(,;&?\"'<|".contains(before) {
         return None;
     }
-    let core = NAME_CORE.find(k.as_str()).map_or(0, |m| m.start());
-    let at = k.start() + core;
+    let core = NAME_CORE.find(&text[k.clone()]).map_or(0, |m| m.start());
+    let at = k.start + core;
     let c = text[..at].chars().next_back()?;
-    (c.is_alphanumeric() || matches!(c, '_' | '-')).then(|| at - c.len_utf8())
+    is_name_char(c).then(|| at - c.len_utf8())
 }
 
 /// A match of [`QUERY_VALUE`] covers one parameter of the chain behind `?`
@@ -279,7 +333,7 @@ fn query_spans(text: &str, spans: &mut Vec<Span>) {
         else {
             break;
         };
-        spans.push(Span::guarded(v.start(), v.end(), guard(text, k)));
+        spans.push(Span::guarded(v.start(), v.end(), guard(text, k.range())));
         end = sep.end();
     }
 }

@@ -741,3 +741,57 @@ fn test_redactor_repeated_keys_in_large_output_stay_fast() {
         "redaction took {took:?}"
     );
 }
+
+/// A key name with a very long prefix is found in time that grows with the
+/// length of the text, not with the square of the run of name characters.
+#[test]
+fn test_redactor_very_long_key_name_prefix_stays_fast() {
+    let text = format!("{}_password=x\n", "a".repeat(400_000)).repeat(3);
+    // The same amount of text without a key is the yardstick.
+    let plain = format!("{}_pass=x\n", "a".repeat(400_000)).repeat(3);
+    let started = std::time::Instant::now();
+    let _ = redact(&plain);
+    let base = started.elapsed();
+    let started = std::time::Instant::now();
+    let out = redact(&text);
+    let took = started.elapsed();
+    assert!(!out.contains("password=x"), "unmasked value");
+    assert!(
+        took < base * 4 + std::time::Duration::from_secs(1),
+        "redaction took {took:?} against {base:?}"
+    );
+    // The key is still found behind a prefix longer than the bound.
+    let input = format!("{}password_file=s3cr3tvalue", "a".repeat(5000));
+    assert!(!redact(&input).contains("s3cr3tvalue"));
+}
+
+/// A key glued to a name character that is not a letter, mark or number
+/// (a circled letter, a symbol) is a key of its own.
+#[test]
+fn test_redactor_key_glued_by_a_symbol_character_keeps_its_value_masked() {
+    for glue in ["Ⓐ", "™", "©", "→", "✓"] {
+        for head in [
+            "AccountKey=abc",
+            "mysql -u r -pabc",
+            "Authorization: Basic abc",
+        ] {
+            let input = format!("{head}{glue}apiKey: xyzzy9 tail");
+            let out = redact(&input);
+            assert!(!out.contains("xyzzy9"), "{input:?} -> {out:?}");
+        }
+    }
+}
+
+/// Empty keys behind a prefix, glued to a rule's value, never take the next
+/// line as their value.
+#[test]
+fn test_redactor_empty_keys_behind_a_glued_prefix_leave_the_next_line_alone() {
+    for input in [
+        "AccountKey=abc+apiKey:\nnext: visible",
+        "mysql -u r -pabc.SECRET_KEY=\nnext: visible",
+        "x_apiKey:\r\nnext: visible",
+    ] {
+        let out = redact(input);
+        assert!(out.ends_with("next: visible"), "{input:?} -> {out:?}");
+    }
+}
