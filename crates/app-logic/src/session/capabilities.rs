@@ -174,7 +174,13 @@ impl super::Session {
         let Some(mut transport) = transport else {
             return Ok(());
         };
-        match crate::sftp_open::open_sftp(&mut *transport, fallback).await {
+        match crate::sftp_open::open_sftp(
+            &mut *transport,
+            fallback,
+            crate::check_deadline::CheckDeadline::start(),
+        )
+        .await
+        {
             Ok((sftp, via_exec)) => {
                 guard.install(sftp);
                 self.update_capabilities(|c| {

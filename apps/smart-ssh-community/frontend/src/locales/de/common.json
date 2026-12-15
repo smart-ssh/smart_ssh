@@ -403,6 +403,7 @@
     "discardedAfterReconnect": "Verworfen, nachdem die Verbindung neu aufgebaut wurde. Es wurde nichts ausgeführt.",
     "expiredTimeout": "Nicht rechtzeitig beantwortet und verworfen. Es wurde nichts ausgeführt.",
     "expiredUnknown": "Diese Anfrage ist nicht mehr offen. Es wurde nichts ausgeführt.",
+    "outgoingPreview": "Wird ausgeführt als",
     "usesStoredSudoPassword": "Wird mit hinterlegtem Sudo-Passwort ausgeführt.",
     "writeMayUseStoredSudoPassword": "Fehlen die Rechte zum Schreiben, schreibt die App mit dem hinterlegten Sudo-Passwort (sudo).",
     "takeIntoNote": "In Notiz übernehmen",

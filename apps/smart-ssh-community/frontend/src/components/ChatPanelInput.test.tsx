@@ -443,6 +443,7 @@ describe("ChatPanel red-risk escalation (Spec 0092, A3.2/U1)", () => {
       previousNoteContent: null,
       usesStoredSudoPassword: false,
       autoExecRules: [],
+      outgoingPreview: null,
       previousFile: null,
       targetName: null,
       riskAssessment: {
@@ -676,6 +677,7 @@ describe("ChatPanel settled confirmation cards (Issue #1019)", () => {
     previousNoteContent: null,
     usesStoredSudoPassword: false,
     autoExecRules: [],
+    outgoingPreview: null,
     previousFile: null,
     targetName: null,
     riskAssessment: {

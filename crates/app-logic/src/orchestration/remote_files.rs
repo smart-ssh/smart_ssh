@@ -675,6 +675,7 @@ pub(crate) async fn execute_write_remote_file(
         profile_store,
         ssh_manager_core::outgoing::OutgoingKind::FileContent,
         &content,
+        approved.evaluated(),
     )
     .await
     {

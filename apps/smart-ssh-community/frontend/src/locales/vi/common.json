@@ -402,6 +402,7 @@
     "discardedAfterReconnect": "Đã bỏ sau khi kết nối được thiết lập lại. Không có gì được chạy.",
     "expiredTimeout": "Không trả lời kịp thời và đã bị bỏ. Không có gì được chạy.",
     "expiredUnknown": "Yêu cầu này không còn chờ xử lý. Không có gì được chạy.",
+    "outgoingPreview": "Sẽ chạy dưới dạng",
     "usesStoredSudoPassword": "Chạy bằng mật khẩu sudo đã lưu.",
     "writeMayUseStoredSudoPassword": "Nếu thiếu quyền ghi, ứng dụng sẽ ghi bằng mật khẩu sudo đã lưu (sudo).",
     "takeIntoNote": "Đưa vào ghi chú",

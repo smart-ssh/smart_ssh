@@ -57,6 +57,7 @@ async fn edit_then_approve(edited: &str) -> (Vec<String>, bool) {
         String::new(),
         String::new(),
         false,
+        crate::orchestration::outgoing::EvaluatedOutgoing::default(),
         &rejection,
     )
     .await;

@@ -117,6 +117,15 @@ export function ActionCard({
           struck={Boolean(settled || rejectedByUser || blockedByFilter)}
         />
       )}
+      {item.outgoingPreview && needsConfirmation && !settled && (
+        // Issue #1855: the text the user confirms is the one with the
+        // substitutions applied; both are evaluated by the filter. Only while the
+        // card waits for the answer; afterwards the original is the record.
+        <div className="mt-2" data-testid="outgoing-preview">
+          <p className="text-label text-fg-subtle">{t("actionCard.outgoingPreview")}</p>
+          <CommandBlock command={item.outgoingPreview} struck={false} />
+        </div>
+      )}
       {item.usesStoredSudoPassword && (
         // Spec 0068, Teil 3: beim Schreiben ist Sudo ein möglicher
         // Fallback nach einem Rechte-Fehler — vorab angekündigt, nie still.
