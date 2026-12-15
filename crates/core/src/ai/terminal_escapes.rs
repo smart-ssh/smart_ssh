@@ -16,7 +16,6 @@
 /// Decodes `data` as UTF-8 (invalid bytes become U+FFFD, as before) and
 /// removes terminal escape sequences. Text without any escape introducer is
 /// returned unchanged.
-#[cfg(test)]
 pub(crate) fn strip(data: &[u8]) -> String {
     let text = decode(data);
     if !has_introducer(&text) {
@@ -55,25 +54,92 @@ pub(crate) fn has_introducer(text: &str) -> bool {
 /// Redaction rules: pattern and replacement (as for `Regex::replace_all`).
 pub(crate) type Rules<'a> = [(&'a regex::Regex, &'a str)];
 
-/// Decodes `data` and applies the rules in order. Without an escape
-/// introducer that is exactly the plain patterns, byte for byte; otherwise
-/// see [`redact_escaped`].
+/// A byte range that the second redaction pass masks (issue #1951, ADR 0179).
+/// A `guard` is the byte of a name character glued to the left of the key: the
+/// range counts only while the rule list left that byte readable. A key that
+/// continues a token which the rule list masked (`…0123SECRETTAIL:` inside a
+/// hash) is part of that token, not a key of its own.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Span {
+    pub(crate) lo: usize,
+    pub(crate) hi: usize,
+    pub(crate) guard: Option<usize>,
+}
+
+impl Span {
+    pub(crate) fn new(lo: usize, hi: usize) -> Self {
+        Self::guarded(lo, hi, None)
+    }
+
+    pub(crate) fn guarded(lo: usize, hi: usize, guard: Option<usize>) -> Self {
+        Self { lo, hi, guard }
+    }
+}
+
+/// Finds the ranges of a text that the second redaction pass masks, on the
+/// text it is given.
+pub(crate) type SpanFinder<'a> = dyn Fn(&str) -> Vec<Span> + 'a;
+
+/// Decodes `data` and applies the rules in order, then masks the ranges that
+/// `extra` finds on the original text as well (the union of both). Without
+/// an escape introducer and without such a range that is exactly the plain
+/// patterns, byte for byte; otherwise see [`redact_escaped`].
 pub(crate) fn redact_decoded<'a>(
     data: &[u8],
     rules: impl Iterator<Item = (&'a regex::Regex, &'a str)>,
+    extra: &SpanFinder<'_>,
     placeholder: &str,
 ) -> String {
     let mut text = decode(data);
+    let rules: Vec<_> = rules.collect();
     if has_introducer(&text) {
-        let rules: Vec<_> = rules.collect();
-        return redact_escaped(&text, &rules, placeholder);
+        return redact_escaped(&text, &rules, extra, placeholder);
     }
-    for (re, replacement) in rules {
-        if re.is_match(&text) {
-            text = re.replace_all(&text, replacement).into_owned();
+    let spans = extra(&text);
+    if spans.is_empty() {
+        for (re, replacement) in rules {
+            if re.is_match(&text) {
+                text = re.replace_all(&text, replacement).into_owned();
+            }
+        }
+        return text;
+    }
+    let pass = track(&text, &rules);
+    let kept = pass.kept(text.len());
+    let masked = byte_mask(text.len(), &spans, |guard| kept[guard]);
+    union_text(&pass, |b| masked[pass.prov[b].0], placeholder)
+}
+
+/// One flag per byte: covered by one of `spans` (a guarded span only if
+/// `readable` holds for its guard).
+fn byte_mask(len: usize, spans: &[Span], readable: impl Fn(usize) -> bool) -> Vec<bool> {
+    let mut mask = vec![false; len];
+    for s in spans {
+        if s.guard.is_none_or(&readable) {
+            mask[s.lo.min(len)..s.hi.min(len)].fill(true);
         }
     }
-    text
+    mask
+}
+
+/// The text of `pass` where every byte that no rule replaced and for which
+/// `extra(byte offset)` holds is masked. A run of such bytes becomes one
+/// placeholder, none next to a placeholder that a rule wrote.
+fn union_text(pass: &Tracked, extra: impl Fn(usize) -> bool, placeholder: &str) -> String {
+    let mut out = String::with_capacity(pass.text.len());
+    let mut in_run = false;
+    for (b, c) in pass.text.char_indices() {
+        if !pass.replaced[b] && extra(b) {
+            if !in_run && !out.ends_with(placeholder) {
+                out.push_str(placeholder);
+            }
+            in_run = true;
+        } else {
+            out.push(c);
+            in_run = false;
+        }
+    }
+    out
 }
 
 /// Text after the rules ran, with the origin of every byte.
@@ -84,6 +150,19 @@ struct Tracked {
     prov: Vec<(usize, usize)>,
     /// Per byte of `text`: produced by a replacement.
     replaced: Vec<bool>,
+}
+
+impl Tracked {
+    /// Per byte of the input (`len` bytes): still in the text, unreplaced.
+    fn kept(&self, len: usize) -> Vec<bool> {
+        let mut kept = vec![false; len];
+        for (p, r) in self.prov.iter().zip(&self.replaced) {
+            if !r {
+                kept[p.0] = true;
+            }
+        }
+        kept
+    }
 }
 
 /// Applies the rules in order, exactly like repeated `replace_all`, and
@@ -135,11 +214,17 @@ fn track(input: &str, rules: &Rules<'_>) -> Tracked {
 /// The result masks the union of two views: (a) the patterns on the raw
 /// text, as before escape handling existed, so nothing masked there can
 /// leak; (b) the patterns on the stripped text, which finds secrets that an
-/// escape sequence cut apart. Matches of (a) are mapped onto the stripped
+/// escape sequence cut apart. The second pass (`extra`) runs on both views
+/// as well, so a range it finds is masked whichever view shows it. Matches of (a) are mapped onto the stripped
 /// text by offsets; a match that touches part of a removed sequence masks
 /// the whole stripped span it touches. The output carries no escape
 /// sequence.
-pub(crate) fn redact_escaped(raw: &str, rules: &Rules<'_>, placeholder: &str) -> String {
+pub(crate) fn redact_escaped(
+    raw: &str,
+    rules: &Rules<'_>,
+    extra: &SpanFinder<'_>,
+    placeholder: &str,
+) -> String {
     let raw_pass = track(raw, rules);
     let mut spans: Vec<(usize, usize)> = raw_pass
         .prov
@@ -149,6 +234,13 @@ pub(crate) fn redact_escaped(raw: &str, rules: &Rules<'_>, placeholder: &str) ->
         .map(|(p, _)| *p)
         .filter(|(lo, hi)| lo < hi)
         .collect();
+    let raw_kept = raw_pass.kept(raw.len());
+    spans.extend(
+        extra(raw)
+            .into_iter()
+            .filter(|s| s.lo < s.hi && s.guard.is_none_or(|a| raw_kept[a]))
+            .map(|s| (s.lo, s.hi)),
+    );
     spans.sort_unstable();
     let mut merged: Vec<(usize, usize)> = Vec::new();
     for (lo, hi) in spans {
@@ -163,24 +255,16 @@ pub(crate) fn redact_escaped(raw: &str, rules: &Rules<'_>, placeholder: &str) ->
     };
 
     let stripped = strip_tracked(raw);
-    let masked: Vec<bool> = stripped.raw.iter().map(|r| touches(*r)).collect();
     let pass = track(&stripped.text, rules);
-
-    let mut out = String::with_capacity(pass.text.len());
-    let mut in_run = false;
-    for (b, c) in pass.text.char_indices() {
-        let extra = !pass.replaced[b] && masked[pass.prov[b].0];
-        if extra {
-            if !in_run && !out.ends_with(placeholder) {
-                out.push_str(placeholder);
-            }
-            in_run = true;
-        } else {
-            out.push(c);
-            in_run = false;
-        }
-    }
-    out
+    let kept = pass.kept(stripped.text.len());
+    let own = byte_mask(stripped.text.len(), &extra(&stripped.text), |a| kept[a]);
+    let masked: Vec<bool> = stripped
+        .raw
+        .iter()
+        .zip(&own)
+        .map(|(r, own)| *own || touches(*r))
+        .collect();
+    union_text(&pass, |b| masked[pass.prov[b].0], placeholder)
 }
 
 /// Stripped text with the raw byte range of every output byte.

@@ -21,6 +21,7 @@ mod live_redaction;
 mod provider;
 mod redacted_context;
 mod redactor;
+mod redactor_apply;
 #[cfg(test)]
 mod redactor_generators;
 mod redactor_key_names;

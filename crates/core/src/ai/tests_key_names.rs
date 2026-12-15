@@ -2,6 +2,7 @@
 //! passphrases and YAML block scalars (Spec 0095).
 
 use super::*;
+use crate::ai::redactor_reference::OutputRedactor as _;
 
 fn redact(text: &str) -> String {
     DefaultOutputRedactor::new().redact_text(text)
@@ -18,9 +19,8 @@ fn test_redactor_masks_value_of_secret_key_names_and_keeps_the_name() {
             r#""apiKey": "#,
             "sk-test-123",
         ),
-        ("clientSecret: s3cr3t", "clientSecret: ", "s3cr3t"),
-        ("db_password=hunter2", "db_password=", "hunter2"),
         ("SIGNING-KEY=zzz999", "SIGNING-KEY=", "zzz999"),
+        ("password_file=/run/s3cr3t", "password_file=", "s3cr3t"),
     ] {
         let out = redact(input);
         assert!(!out.contains(secret), "{input} -> {out}");
@@ -32,6 +32,15 @@ fn test_redactor_masks_value_of_secret_key_names_and_keeps_the_name() {
             out.contains(&format!("{name}[REDACTED]")),
             "{input} -> {out}"
         );
+    }
+    // A keyword directly in front of the separator is the rule list's, whose
+    // output is unchanged (it may take part of the name with it).
+    for (input, secret) in [
+        ("clientSecret: s3cr3t", "s3cr3t"),
+        ("db_password=hunter2", "hunter2"),
+    ] {
+        let out = redact(input);
+        assert!(!out.contains(secret), "{input} -> {out}");
     }
     // The value stops at the closing quote / the line end.
     assert_eq!(
@@ -51,7 +60,7 @@ fn test_redactor_masks_whole_multi_word_passphrase() {
         assert!(!out.contains(word), "{out}");
     }
     let out = redact("db_passphrase=correct horse battery staple\nnext: visible");
-    assert_eq!(out, "db_passphrase=[REDACTED]\nnext: visible");
+    assert_eq!(out, "db_[REDACTED]\nnext: visible");
     let out = redact("password = \"two words\" tail");
     assert!(!out.contains("two words"), "{out}");
 }
@@ -165,13 +174,13 @@ fn test_redactor_masks_a_value_on_the_next_line() {
     }
 }
 
-/// The early query-parameter rule keeps the plain keywords: a userinfo
-/// password that contains `?apiKey=…@` is still read as userinfo.
+/// A userinfo password that contains `?apiKey=…@` stays masked as userinfo;
+/// the query rule only adds to it (the rest after the last `@` goes with it).
 #[test]
 fn test_redactor_query_rule_with_extended_names_does_not_cut_userinfo() {
     let out = redact("https://user:pa?apiKey=abc@ss@host/x");
     assert!(!out.contains("pa?") && !out.contains("abc"), "{out}");
-    assert!(out.contains("@host/x"), "{out}");
+    assert!(out.starts_with("https://user:[REDACTED]@"), "{out}");
 }
 
 /// A password value stops nowhere before the line end: a `machine`/`default`
@@ -325,12 +334,9 @@ fn test_redactor_prefixed_keyword_names_are_masked_early_and_stay_readable() {
         let out = redact(input);
         assert!(!out.contains(secret), "{input} -> {out}");
     }
-    assert_eq!(
-        redact("POSTGRES_PASSWORD=x1"),
-        "POSTGRES_PASSWORD=[REDACTED]"
-    );
-    // Text glued to the left of a keyword belongs to the name.
-    assert_eq!(redact("xxpassword=hunter2"), "xxpassword=[REDACTED]");
+    // Text glued to the left of a keyword is masked as before the pass.
+    let out = redact("xxpassword=hunter2");
+    assert!(!out.contains("hunter2"), "{out}");
 }
 
 /// The value of a name rule that is new to the redactor is never another key:
@@ -395,4 +401,169 @@ fn test_redactor_block_scalar_behind_a_name_rule_is_masked() {
     let out = redact("secret_key: password: |\n  alpha\n  bravo\nnext: visible");
     assert!(!out.contains("alpha") && !out.contains("bravo"), "{out}");
     assert!(out.ends_with("\nnext: visible"), "{out}");
+}
+
+// --- Round 4: the union of the rule list and the second pass ---------------
+
+/// Everything the frozen reference redactor hides stays hidden: for each
+/// input, the secret is gone in the reference and therefore in the live one.
+#[test]
+fn test_redactor_never_shows_what_the_rule_list_hides() {
+    let reference = crate::ai::redactor_reference::DefaultOutputRedactor::new();
+    for (input, secret) in [
+        ("xxpassword=hunter2", "hunter2"),
+        ("db_password=hunter2 and more", "hunter2"),
+        ("token: Bearer abcdefghijklmnop1234", "Bearer"),
+        ("password=aaaa curl -u user:pass1234x http://x", "pass1234x"),
+        ("secret_key=1 sshpass -p topsecret99 ssh h", "topsecret99"),
+        ("https://u:Geheim&token=b@h/x", "Geheim"),
+        ("SECRET_KEY=abc password=hunter2", "hunter2"),
+    ] {
+        assert!(
+            !reference.redact_text(input).contains(secret),
+            "reference leaks {secret} in {input}"
+        );
+        let out = redact(input);
+        assert!(!out.contains(secret), "{input} -> {out}");
+    }
+}
+
+/// (a) A glued-on prefix does not hide the keyword: both the rule list and the
+/// second pass see it, whatever stands left of it.
+#[test]
+fn test_redactor_text_glued_to_the_left_of_a_keyword_is_masked() {
+    for input in [
+        "xxpassword=hunter2",
+        "x_x-passwordfile=hunter2",
+        "\"a\"password=hunter2",
+        "xxpassphrase: hunter2 two",
+    ] {
+        let out = redact(input);
+        assert!(
+            !out.contains("hunter2") && !out.contains("two"),
+            "{input} -> {out}"
+        );
+    }
+}
+
+/// (b) Requirement 3 under a bare parent key: the line of the value is masked
+/// to its end, and a prefixed name with its value on the next line as well.
+#[test]
+fn test_redactor_rest_of_line_under_a_keyword_parent_and_on_the_next_line() {
+    for input in [
+        "password:\n  user: alpha bravo charlie",
+        "password:\n  alpha bravo charlie",
+        "db_password:\n  alpha bravo charlie",
+        "x-passphrase=\nalpha bravo charlie",
+        "password: \"alpha\" bravo charlie",
+    ] {
+        let out = redact(&format!("{input}\nnext: visible"));
+        assert!(
+            !out.contains("bravo") && !out.contains("charlie"),
+            "{input:?} -> {out:?}"
+        );
+        assert!(out.ends_with("\nnext: visible"), "{input:?} -> {out:?}");
+    }
+}
+
+/// (c) New-style child keys in nested JSON or YAML flow mappings and under a
+/// parent whose name is a keyword.
+#[test]
+fn test_redactor_masks_new_style_child_keys_in_nested_values() {
+    for (input, secret) in [
+        (
+            r#"{"credentials": {"apiKey": "s3cr3tvalue"}}"#,
+            "s3cr3tvalue",
+        ),
+        (
+            r#"{"password": {"SECRET_KEY": "s3cr3tvalue"}}"#,
+            "s3cr3tvalue",
+        ),
+        ("token: {APP_KEY: s3cr3tvalue, user: bob}", "s3cr3tvalue"),
+        ("secret: { clientSecret: s3cr3tvalue }", "s3cr3tvalue"),
+        ("credentials:\n  SECRET_KEY: s3cr3tvalue\n", "s3cr3tvalue"),
+        ("password:\n  encryption_key=s3cr3tvalue", "s3cr3tvalue"),
+    ] {
+        let out = redact(input);
+        assert!(!out.contains(secret), "{input} -> {out}");
+    }
+}
+
+/// (d) The token after an auth scheme stops at a shell separator: a following
+/// command-line or netrc password is still found.
+#[test]
+fn test_redactor_auth_scheme_value_does_not_hide_a_following_password() {
+    for (input, secret) in [
+        (
+            "my_token: Bearer abcdefghijklmnop;mysql -pHUNTER22 db",
+            "HUNTER22",
+        ),
+        (
+            "db_secret=Bearer abc && sshpass -p topsecret99 ssh h",
+            "topsecret99",
+        ),
+        (
+            "x_token: Basic dXNlcjpwYXNz | htpasswd -b f u pw12345678",
+            "pw12345678",
+        ),
+        (
+            "api_token: Bearer a; machine h login u password sekret9999",
+            "sekret9999",
+        ),
+    ] {
+        let out = redact(input);
+        assert!(!out.contains(secret), "{input} -> {out}");
+    }
+}
+
+/// (e) Session literals cannot remove a built-in mask: a literal inside a
+/// private key block leaves the block masked as a whole.
+#[test]
+fn test_redactor_session_literal_does_not_cut_a_built_in_mask() {
+    let literal = regex::Regex::new("PRIVATE KEY").unwrap();
+    let redactor = DefaultOutputRedactor::with_extra_patterns(vec![literal]);
+    let pem =
+        "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAbody\n-----END RSA PRIVATE KEY-----";
+    let out = redactor.redact_text(pem);
+    assert!(!out.contains("MIIEow"), "{out}");
+    let out = redactor.redact_text("SECRET_KEY=MIIEowIBAAKC PRIVATE KEY x");
+    assert!(!out.contains("MIIEow"), "{out}");
+}
+
+/// (f) An empty key does not take the next key as its value for a new-style
+/// name, and the next key keeps its own rule.
+#[test]
+fn test_redactor_empty_new_style_key_leaves_the_next_line_alone() {
+    assert_eq!(
+        redact("SECRET_KEY=\nnext: visible"),
+        "SECRET_KEY=\nnext: visible"
+    );
+    assert_eq!(redact("APP_KEY:\ntoken: hunter2x"), "APP_KEY:\n[REDACTED]");
+}
+
+/// The multi-word and block scalar rules also work on coloured output.
+#[test]
+fn test_redactor_second_pass_sees_through_escape_sequences() {
+    let out = redact("\x1b[32mdb_passphrase\x1b[0m=correct horse battery\nnext: visible");
+    assert!(
+        !out.contains("horse") && !out.contains("battery"),
+        "{out:?}"
+    );
+    assert!(out.ends_with("\nnext: visible"), "{out:?}");
+    let out = redact("\x1b[1mSECRET_KEY\x1b[0m=abc123\nnext: visible");
+    assert!(!out.contains("abc123"), "{out:?}");
+    let out = redact("\x1b[36mpassword_file:\x1b[0m |\n  alpha\n  bravo\nnext: visible");
+    assert!(!out.contains("alpha") && !out.contains("bravo"), "{out:?}");
+    assert!(out.ends_with("\nnext: visible"), "{out:?}");
+    let out = redact("\x1b[36m  password:\x1b[m >-\x1b[K\n    alpha\n  next: visible");
+    assert!(!out.contains("alpha"), "{out:?}");
+    assert!(out.ends_with("  next: visible"), "{out:?}");
+}
+
+/// A key that lies inside a secret the rule list masked as a whole is part of
+/// that secret: its text is not read as a key of its own.
+#[test]
+fn test_redactor_key_inside_a_masked_secret_is_not_a_key_of_its_own() {
+    let out = redact("root:$6$saltsalt$AKIAABCDEFGHIJKLMNOP0123SECRETTAIL:19000:...");
+    assert_eq!(out, "root:[REDACTED]:19000:...");
 }

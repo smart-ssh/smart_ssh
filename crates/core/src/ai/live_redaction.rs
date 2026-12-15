@@ -9,7 +9,8 @@
 //! only in whole lines and only when the redaction of those lines is stable:
 //!
 //! - **Context before:** the lines are redacted together with up to
-//!   [`CONTEXT_BYTES`] of already released output, so a value whose key was
+//!   [`CONTEXT_BYTES`] of already released output (more for an open block
+//!   scalar, see below), so a value whose key was
 //!   on an earlier line is still recognised.
 //! - **Look-ahead after:** at least one further complete line must have
 //!   arrived, and the redaction of the released lines must be a prefix of
@@ -23,18 +24,27 @@
 //!   shown context, the released block is replaced by one placeholder
 //!   instead of its text.
 //!
+//! - **Block scalars:** the body of a YAML block scalar is masked together
+//!   with its key line, so the context is kept back to that line while the
+//!   released tail is such a body (the redactor's header rule, decided on the
+//!   decoded line, Spec 0095 A8). A body that would need more than
+//!   [`MAX_HELD_BYTES`] of context stalls the stream like any other hold.
+//!
 //! What is held back appears with the final result when the command ends.
 //! The last line of a stream therefore only appears live once the next line
-//! follows. Above [`MAX_HELD_BYTES`] held back without a stable cut, the live
-//! view of that stream stops (fail-safe) — the final result is unaffected.
+//! follows. Above [`MAX_HELD_BYTES`] held back without a stable cut (or kept as
+//! context for a block scalar), the live view of that stream stops (fail-safe)
+//! — the final result is unaffected.
 
 use super::redactor::{OutputRedactor, REDACTED_PLACEHOLDER};
+use super::redactor_key_names::ends_in_block_header;
 
 /// Already released raw output kept as left context for the next release.
 pub const CONTEXT_BYTES: usize = 4096;
 
 /// Upper bound for output held back without a stable cut (e.g. an open
-/// private key block that never ends). Beyond it the stream stops showing
+/// private key block that never ends) and for the context kept for an open
+/// block scalar. Beyond it the stream stops showing
 /// live output, so the redaction work per release stays bounded.
 pub const MAX_HELD_BYTES: usize = 256 * 1024;
 
@@ -104,18 +114,22 @@ impl LiveOutputRedactor {
                     // An open block scalar is longer than the context may
                     // grow: stop showing live output instead of showing its
                     // body unmasked.
-                    self.stalled = true;
-                    self.pending = Vec::new();
-                    self.context = Vec::new();
+                    self.stall();
                 }
                 return released;
             }
         }
         if self.pending.len() > MAX_HELD_BYTES {
-            self.stalled = true;
-            self.pending = Vec::new();
+            self.stall();
         }
         String::new()
+    }
+
+    /// Stops the live output of this stream and frees what it held.
+    fn stall(&mut self) {
+        self.stalled = true;
+        self.pending = Vec::new();
+        self.context = Vec::new();
     }
 }
 
@@ -174,26 +188,28 @@ fn trim_context(context: &mut Vec<u8>) -> bool {
 }
 
 /// Number of leading blanks of a line, `None` for a blank line.
-fn indent_of(line: &[u8]) -> Option<usize> {
+fn indent_of(line: &str) -> Option<usize> {
     let indent = line
-        .iter()
+        .bytes()
         .take_while(|b| matches!(b, b' ' | b'\t'))
         .count();
     (indent < line.len()).then_some(indent)
 }
 
-/// `true` for a line that ends in a YAML block scalar header (`|`, `|-`,
-/// `>+`, `|2`, optional comment).
-fn ends_in_block_header(line: &[u8]) -> bool {
-    let line = String::from_utf8_lossy(line);
-    let code = line
-        .split_once(" #")
-        .or_else(|| line.split_once("\t#"))
-        .map_or(&*line, |(code, _)| code);
-    let code = code
-        .trim_end()
-        .trim_end_matches(|c: char| c.is_ascii_digit() || c == '+' || c == '-');
-    code.ends_with('|') || code.ends_with('>')
+/// How the second redaction pass sees one line of the context: its indentation
+/// (`None` for a blank line) and whether it ends in a block scalar header.
+/// Decided on the raw and on the line without escape sequences, as the
+/// redactor masks the union of both views: the smaller indentation and either
+/// header count, so the cut never moves later than the redactor needs.
+fn line_view(line: &[u8]) -> (Option<usize>, bool) {
+    let raw = super::terminal_escapes::decode(line);
+    let stripped = super::terminal_escapes::strip(line);
+    let indent = match (indent_of(&raw), indent_of(&stripped)) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    let header = ends_in_block_header(&raw) || ends_in_block_header(&stripped);
+    (indent, header)
 }
 
 /// The line start from which the context has to be kept: `start` itself, or
@@ -206,7 +222,7 @@ fn block_scalar_start(context: &[u8], start: usize) -> usize {
     }
     let mut limit = match context[start..]
         .split(|b| *b == b'\n' || *b == b'\r')
-        .filter_map(indent_of)
+        .filter_map(|line| line_view(line).0)
         .min()
     {
         Some(indent) if indent > 0 => indent,
@@ -220,9 +236,10 @@ fn block_scalar_start(context: &[u8], start: usize) -> usize {
             .rposition(|b| *b == b'\n' || *b == b'\r')
             .map_or(0, |p| p + 1);
         let line = &context[begin..end - 1];
-        if let Some(indent) = indent_of(line) {
+        let (indent, header) = line_view(line);
+        if let Some(indent) = indent {
             if indent < limit {
-                if ends_in_block_header(line) {
+                if header {
                     return begin;
                 }
                 if indent == 0 {
@@ -417,6 +434,35 @@ mod tests {
                 "chunk size {chunk}: live view showed the block body"
             );
             assert!(shown.contains("next: visible"), "chunk size {chunk}");
+        }
+    }
+
+    /// The header forms and colours of the redactor's header rule are decided
+    /// on the decoded line, so a long body is never shown for any of them.
+    #[test]
+    fn test_block_scalar_header_forms_and_colours_are_never_shown_live() {
+        for header in [
+            "  password: |2",
+            "  password: >+ # note",
+            "  db_password_file: |",
+            "  \x1b[1mpassword\x1b[0m: |",
+            "\x1b[32m  password:\x1b[m |-\x1b[K",
+            "  SECRET_KEY: >-",
+            "  \x1b]0;t\x07password: |",
+        ] {
+            let mut raw = format!("app:\n{header}\n");
+            for i in 0..400 {
+                raw.push_str(&format!("    blockword{i} filler filler\n"));
+            }
+            raw.push_str("  next: visible\nend\n");
+            assert!(!final_redaction(&raw).contains("blockword"), "{header:?}");
+            for chunk in [7, 100, 1000, 100_000] {
+                let shown = live_view(&raw, chunk);
+                assert!(
+                    !shown.contains("blockword"),
+                    "{header:?}, chunk size {chunk}: live view showed the block body"
+                );
+            }
         }
     }
 

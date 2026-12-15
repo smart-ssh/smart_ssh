@@ -72,8 +72,12 @@ aus Buchstaben, Ziffern, `_` oder `-` enthält (`db_password=`, `clientSecret:`,
 (`app`, `api`, `secret`, `encryption`, `signing`, `master`, `private`,
 `access`; `SECRET_KEY=`, `APP_KEY=`, `ENCRYPTION_KEY=`, `SIGNING_KEY=`,
 `apiKey`), gefolgt von einem optionalen schließenden Anführungszeichen und
-`:` oder `=`, wird im Wert geschwärzt; der Schlüsselname bleibt lesbar
-(`SECRET_KEY=[REDACTED]`, `{"apiKey": [REDACTED]}`). JSON-Schlüssel in
+`:` oder `=`, wird im Wert geschwärzt. Bei Namen, die erst diese Regel
+erfasst (Schlüsselwort mit Suffix, `…_KEY`-Stämme), bleibt der Schlüsselname
+lesbar (`SECRET_KEY=[REDACTED]`, `{"apiKey": [REDACTED]}`); bei einem
+Schlüsselwort unmittelbar vor dem Trenner (`db_password=`, `clientSecret:`)
+bleibt die Ausgabe der bisherigen Regel, die auch einen Teil des Namens mit
+schwärzen kann. JSON-Schlüssel in
 Anführungszeichen zählen mit, ebenso die Query-Parameter-Form
 (`?apiKey=abc@def`). Ein bloßes `key=` und Namen ohne Geheimnis-Stamm
 (`primary_key`, `sort_key`, `cache_key`, `foreign_key`, `ssh_key_path`)
@@ -99,22 +103,26 @@ zählen je als eine Einheit); leere Zeilen dazwischen gehören dazu, wenn danach
 noch eine tiefere Zeile folgt. Die erste Zeile, die nicht tiefer eingerückt ist,
 bleibt. Ein Wert reicht nie über den Zeilenumbruch oder das Ende des
 Blockskalars hinaus. Als Zeilenende gelten `\n`, `\r\n` und ein einzelnes `\r`.
-Steht die Schlüsselzeile tiefer als 32 Einheiten eingerückt, wird der
-Blockskalar ebenfalls vollständig geschwärzt, im Zweifel aber auch eine
-Folgezeile, die nicht tiefer eingerückt ist als die Schlüsselzeile.
 
-**A9 — Reihenfolge.** Die Regeln aus A7 und A8 laufen nach allen Regeln mit
-Anker (A1, Bearer/Basic, Docker-Authentifizierung, htpasswd, netrc,
-URL-Zugangsdaten). Sie nehmen ihnen den Anker nicht weg: `password=a curl -u
-user:x http://h` schwärzt beide Geheimnisse, und `db_token: Bearer …` behält die
-Wirkung der Bearer-Regel. Ein Wert, der auf der nächsten Zeile steht, bleibt
-geschwärzt, auch wenn auf der Schlüsselzeile nur Leerraum folgt. Ausgenommen
-sind nur die Namen, die erst A7 erfasst (Schlüsselwort mit Suffix,
-`…_KEY`-Stämme): Ihr Wert steht auf der Zeile des Namens, ein Schlüssel auf der
-nächsten Zeile gilt nie als ihr Wert und behält seine eigene Regel. Ein Name,
-dessen Schlüsselwort unmittelbar vor dem Trenner steht (`db_token:`), wird wie
-bisher früh geschwärzt, der Name davor bleibt lesbar. Sitzungsgeheimnisse
-(das sudo-Passwort) werden vor allen diesen Regeln ersetzt.
+**A9 — Zwei Durchgänge.** Die bisherigen Regeln (A1 bis A6, Bearer/Basic,
+Docker-Authentifizierung, htpasswd, netrc, URL-Zugangsdaten, das
+Schlüsselwort-Muster) laufen unverändert als ein Durchgang über den Text. Die
+Regeln aus A7 und A8 und die Sitzungsgeheimnisse (das sudo-Passwort) laufen als
+zweiter Durchgang auf demselben Originaltext; geschwärzt wird die Vereinigung
+beider. Was der erste Durchgang schwärzt, bleibt deshalb geschwärzt, was auch
+immer der zweite findet: `password=a curl -u user:x http://h`,
+`db_token: Bearer …` und ein netrc-Eintrag hinter einem Kennwort bleiben
+wirksam, ein Text links neben einem Schlüsselwort (`xxpassword=`) ebenfalls.
+Der zweite Durchgang schwärzt nur Werte; der Wert eines Namens, den erst A7
+erfasst, steht auf der Zeile des Namens, ein Schlüssel auf der nächsten Zeile
+gilt nie als sein Wert. Der Rest einer Zeile hinter dem ersten Wort eines
+Kennwort-Werts (A8) und das Token hinter `Bearer`/`Basic`/`Digest` hinter einem
+beliebigen Schlüsselnamen werden ergänzt; das Token endet an `;`, `|`, `&`,
+`<`, `>`, so dass ein folgendes Kommando seine eigene Regel behält. Ein
+Schlüsselname, der ein Namensteil eines vom ersten Durchgang geschwärzten
+Tokens ist (`…0123SECRETTAIL:` mitten in einem Hash), gilt nicht als
+Schlüssel. Das Schwärzen von Terminal-Escape-Folgen (Spec 0068) gilt für beide
+Durchgänge.
 
 ## 4. Sicherheitszusagen
 
@@ -168,14 +176,13 @@ Bewusst nicht erkannt:
   Anführungszeichen, der über einen Zeilenumbruch reicht, wird nur bis zum
   Zeilenende geschwärzt.
 - Blockskalare (A8): Die Schlüsselzeile muss `|`/`>` unmittelbar als Wert
-  tragen. Eine Schlüsselzeile tiefer als 32 Einheiten eingerückt kann
-  Geschwister mitschwärzen (nie weniger). Die Live-Ausgabe (Spec 0106) hält die
+  tragen. Die Live-Ausgabe (Spec 0106) hält die
   Schlüsselzeile eines offenen Blockskalars im Kontext; ist der Rumpf länger als
   256 KB, endet die Live-Anzeige dieses Stroms, das Ergebnis im Chat bleibt
   vollständig geschwärzt.
-- Die Marker der Regeln für A8 sind zwei Zeichen aus dem Unicode-Bereich für
-  private Nutzung (U+E000, U+E001); sie werden entfernt, wenn sie direkt hinter
-  einem Platzhalter stehen.
+- Ein Schlüsselwort-Name, dessen Wert die bisherige Regel schon schwärzt, behält
+  deren Ausgabe (`clientSecret: x` → `[REDACTED]`); nur ergänzende Teile
+  (Rest der Zeile, Token hinter einem Schema, Blockskalar-Rumpf) kommen aus A8/A9.
 
 ## 6. Abnahmefälle
 

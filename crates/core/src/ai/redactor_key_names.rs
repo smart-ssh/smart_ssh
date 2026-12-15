@@ -1,197 +1,246 @@
-//! Redactor rules for whole secret key names, multi-word passphrases and YAML
-//! block scalars (issue #1951, Spec 0095 A7/A8, ADR 0179).
+//! Second redaction pass: values of whole secret key names, multi-word
+//! passphrases and YAML block scalars (issue #1951, Spec 0095 A7/A8,
+//! ADR 0179).
 //!
-//! Two groups of rules, in two places of the rule list (`built_in_patterns`):
+//! The ordered rule list of the redactor (`built_in_patterns`) is not touched
+//! by this pass. [`secret_spans`] runs on the **original** text, finds the byte
+//! ranges to mask and leaves the replacement to the caller, which masks the
+//! union of the rule list and these ranges (`terminal_escapes::redact_decoded`).
+//! What the rule list masks therefore stays masked, whatever is found here, and
+//! a rule here can never take the anchor of a rule of the list away.
 //!
-//! - [`credential_line_rules`] stand where the former single keyword-line rule
-//!   stood. They match every name whose keyword is directly followed by the
-//!   separator (`password=`, `db_password:`, `"apiToken":`): the value has the
-//!   same shape as before (a quoted string or the next word, also on the next
-//!   line; an HTTP credential such as `Bearer <token>` as a whole), so they
-//!   consume at least what that rule consumed. The keyword is replaced
-//!   together with its separator as before; the name in front of it stays
-//!   readable. Where the value of a password keyword runs on
-//!   to the end of the line, they only leave a marker; the text itself is not
-//!   touched yet.
-//! - [`late_rules`] run **after** every rule that depends on an anchor
-//!   (Bearer/Basic, Docker auth, command-line passwords, htpasswd, netrc, URL
-//!   userinfo). They mask names that are new to the redactor (a keyword with a
-//!   suffix: `password_file=`; a secret stem: `SECRET_KEY=`, `"apiKey":`) with
-//!   the name kept readable, extend a marked value to the end of the line and
-//!   mask the body of a YAML block scalar. Because they run last they cannot
-//!   take an anchor away from a rule that would have masked something else;
-//!   their value stays on the line of its key, so it is never the next key.
+//! The ranges are values only. The key name stays readable (`SECRET_KEY=` +
+//! placeholder); where the rule list already replaces the whole `key=value`
+//! (a bare keyword such as `password=`), the part of the value that it missed
+//! is added to its placeholder.
 //!
-//! A regex has no look-behind and no back-reference. Two consequences shape
-//! this file: the bare keyword rules consume the one character in front of a
-//! keyword (`pre`), and a block scalar needs one rule per indentation depth.
+//! - **Key names:** a credential keyword with any prefix or suffix, or a secret
+//!   stem in front of `key` (`SECRET_KEY`, `"apiKey"`, `db_password`,
+//!   `clientSecret`): one quoted value or one word on the line of the key.
+//! - **Passphrases:** a password keyword (`password`, `passphrase`, …) with any
+//!   prefix or suffix: a quoted value, or everything up to the end of the line
+//!   (also when the value starts on a later line, as for the rule list).
+//! - **Block scalars:** a key whose value is `|`, `|-`, `>`, `>+`, `|2`, … masks
+//!   all following lines that are indented deeper than the key line.
+//! - **Query parameters** whose value contains an `@` (Spec 0078, A1) for the
+//!   same key names.
+//! - The session literals (`with_extra_patterns`).
+
+use std::sync::LazyLock;
 
 use regex::Regex;
 
 use super::keywords::{
     key_name_alternation, keyword_alternation, password_alternation, KEY_NAME_CHAR,
+    SECRET_KEY_STEMS,
 };
-use super::redactor::PatternRule;
+use super::terminal_escapes::Span;
 
-// Two private-use characters mark a placeholder for the late rules: U+E000
-// ("word"): the value was one unquoted word of a password key, the rest of its
-// line is part of the secret; U+E001 ("block"): the value was a YAML block
-// scalar header, the more deeply indented lines below are the secret. Both are
-// removed again by the last late rule.
-
-/// A line break. `\r\r\n` is a line break plus an empty line; a lone `\r`
-/// ends a line as well (progress output, old Mac files).
-const NL: &str = r"(?:\r\n|\r|\n)";
-/// A placeholder with a marker that an earlier rule left: the marker is kept
-/// (`${keep}`) so that the end-of-line and block body rules still find it.
-const KEEP: &str = r"\[REDACTED\](?P<keep>[\x{E000}\x{E001}])";
 /// A blank that is not a line break (any Unicode white space).
 const HS: &str = r"[^\S\r\n]";
 /// A value in quotes (up to the closing quote, never across a line break).
 const QUOTED: &str = r#""[^"\r\n]*"|'[^'\r\n]*'"#;
-/// The part in front of a bare keyword: line start or one character that
-/// cannot belong to a key name. Part of the match and written back.
-const PRE: &str = r"(?P<pre>^|[^A-Za-z0-9_-])";
-/// An HTTP credential as a value (`Bearer <token>`, `Authorization: Basic
-/// <data>`): both words belong to the secret, the Bearer/Basic rules further
-/// down need their anchor and would not see it behind a one-word value.
-const AUTH_VALUE: &str =
-    r#"(?i:(?:Authorization['"]?[ \t]*[:=][ \t]*)?(?:Bearer|Basic|Digest)[ \t]+\S+)"#;
+/// An HTTP credential scheme with an optional `Authorization:` in front.
+const AUTH_SCHEME: &str = r#"(?i:(?:Authorization['"]?[ \t]*[:=][ \t]*)?(?:Bearer|Basic|Digest))"#;
+/// The token of an HTTP credential. It stops at a shell separator, so a
+/// command that follows is not part of it.
+const AUTH_TOKEN: &str = r#"[^\s;|&<>'"]+"#;
 /// Block scalar header after the key (`|`, `|-`, `>+`, `|2`, optional
 /// comment), up to and including the line break.
-const BLOCK_HEADER: &str = r"[|>][0-9+-]*[^\S\r\n]*(?:#[^\r\n]*)?(?P<eol>\r\n|\r|\n|\z)";
+const BLOCK_HEADER: &str = r"(?P<h>[|>][0-9+-]*)[^\S\r\n]*(?:#[^\r\n]*)?(?P<eol>\r\n|\r|\n|\z)";
 
-/// Deepest indentation with an exact block scalar rule. Deeper keys use one
-/// coarser rule (Spec 0095 §5).
-const MAX_EXACT_INDENT: usize = 32;
+fn regex(pattern: &str) -> Regex {
+    Regex::new(pattern).unwrap_or_else(|e| panic!("built-in pattern is valid: {e}"))
+}
 
-fn rule(re: &str, replacement: &'static str) -> PatternRule {
-    PatternRule {
-        regex: Regex::new(re).unwrap_or_else(|e| panic!("built-in pattern is valid: {e}")),
-        replacement,
+/// Key names that the keyword rule of the rule list does not match: a keyword
+/// with a suffix (`password_file`, `tokenizer`) or a secret stem in front of
+/// `key` (`SECRET_KEY`, `apiKey`). A keyword directly in front of the
+/// separator (`db_password=`) is the rule list's; this pass only extends its
+/// value (see [`PASSWORD_REST`]).
+fn new_key_name() -> String {
+    format!(
+        "(?:{}){KEY_NAME_CHAR}+|(?:{SECRET_KEY_STEMS})[_-]?key",
+        keyword_alternation()
+    )
+}
+
+/// Value of a key name that is new to the rule list (group `v`): one quoted
+/// value, an HTTP credential or one word on the line of the key. `k` is the
+/// key.
+static NAME_VALUE: LazyLock<Regex> = LazyLock::new(|| {
+    regex(&format!(
+        r#"(?i)(?P<k>{})['"]?{HS}*[:=]{HS}*(?P<v>{QUOTED}|{AUTH_SCHEME}[ \t]+{AUTH_TOKEN}|\S+)"#,
+        new_key_name()
+    ))
+});
+
+/// Value of a password keyword with a suffix (`password_file`): a quoted value
+/// or the rest of the line.
+static PASSWORD_VALUE: LazyLock<Regex> = LazyLock::new(|| {
+    regex(&format!(
+        r#"(?i)(?P<k>(?:{}){KEY_NAME_CHAR}+)['"]?{HS}*[:=]{HS}*(?P<v>{QUOTED}|\S[^\r\n]*)"#,
+        password_alternation()
+    ))
+});
+
+/// What follows the value that the rule list masks for a password keyword
+/// (`password: correct horse battery`): the rest of the line (group `v`, from
+/// the blank on). The keyword rule masks the first word or the quoted value
+/// itself, also on a later line, so does this pattern find it.
+static PASSWORD_REST: LazyLock<Regex> = LazyLock::new(|| {
+    regex(&format!(
+        r#"(?i)(?:{})['"]?\s*[:=]\s*(?:{QUOTED}|\S+)(?P<v>{HS}[^\r\n]*)"#,
+        password_alternation()
+    ))
+});
+
+/// The token after an HTTP scheme behind any key name (group `v`, from the
+/// blank on): the keyword rule masks the scheme word as the value and leaves
+/// the token, which no Bearer/Basic rule can then find.
+static AUTH_REST: LazyLock<Regex> = LazyLock::new(|| {
+    regex(&format!(
+        r#"(?i)(?:{})['"]?{HS}*[:=]{HS}*{AUTH_SCHEME}(?P<v>[ \t]+{AUTH_TOKEN})"#,
+        key_name_alternation()
+    ))
+});
+
+/// Query parameter with an `@` in the value (Spec 0078, A1) for a new key
+/// name (group `v`; `sep` ends where the key starts, `k` is the key).
+static QUERY_VALUE: LazyLock<Regex> = LazyLock::new(|| {
+    let name = KEY_NAME_CHAR;
+    regex(&format!(
+        r#"(?i)(?P<sep>\?(?:[^\s,;"'#?@&]*&)*){name}*(?P<k>{})=(?P<v>'[^'\r\n]*@[^'\r\n]*'|"[^"\r\n]*@[^"\r\n]*"|[^&#\s,;"']*@[^&#\s,;"']*)"#,
+        new_key_name()
+    ))
+});
+
+/// Key whose value is a block scalar header (group `h`, the header token).
+static BLOCK_SCALAR: LazyLock<Regex> = LazyLock::new(|| {
+    regex(&format!(
+        r#"(?i)(?:{})['"]?{HS}*[:=]{HS}*{BLOCK_HEADER}"#,
+        key_name_alternation()
+    ))
+});
+
+/// `true` if `line` (without its line break) ends in a block scalar header
+/// behind a key that [`secret_spans`] masks the body of. Escape sequences have
+/// to be removed from `line` first.
+pub(super) fn ends_in_block_header(line: &str) -> bool {
+    BLOCK_SCALAR.is_match(line)
+}
+
+/// The ranges of `text` to mask, in no particular order, possibly
+/// overlapping. `literals` are the session's own literals.
+pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
+    let mut spans = Vec::new();
+    for re in [&*NAME_VALUE, &*PASSWORD_VALUE] {
+        for caps in re.captures_iter(text) {
+            if let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) {
+                spans.push(Span::guarded(
+                    v.start(),
+                    v.end(),
+                    glued_left(text, k.start()),
+                ));
+            }
+        }
     }
+    for re in [&*PASSWORD_REST, &*AUTH_REST] {
+        for caps in re.captures_iter(text) {
+            if let Some(v) = caps.name("v") {
+                spans.push(Span::new(v.start(), v.end()));
+            }
+        }
+    }
+    query_spans(text, &mut spans);
+    block_scalar_spans(text, &mut spans);
+    for re in literals {
+        spans.extend(
+            re.find_iter(text)
+                .filter(|m| !m.is_empty())
+                .map(|m| Span::new(m.start(), m.end())),
+        );
+    }
+    spans.retain(|s| s.lo < s.hi);
+    spans
 }
 
-/// The keyword-line rules at the position of the former single rule (applied
-/// twice by the caller, see below).
-///
-/// The first four are that rule, split by value kind: a keyword without a name
-/// character in front of it, directly followed by the separator. The keyword
-/// is replaced together with its value as before. `pre` is part of the match
-/// and written back; a match can therefore not supply the first character of
-/// the next one (`"a"password=b`), which is why the caller applies the rules a
-/// second time, as for the query-parameter and command-line rules.
-///
-/// The last two take the same value for a keyword at the end of a longer name
-/// (`db_password=`, `"clientSecret":`); the name stays readable. They leave the
-/// value of an unquoted password word to the late rules.
-///
-/// Order matters: block header, quoted value and unquoted word of a password
-/// keyword first (they leave a marker or are the same as the last rule), the
-/// rule for all other keywords last.
-pub(super) fn credential_line_rules() -> Vec<PatternRule> {
-    let pw = password_alternation();
-    let kw = keyword_alternation();
-    let name = KEY_NAME_CHAR;
-    vec![
-        rule(
-            &format!(r#"(?im){PRE}(?:{pw})['"]?{HS}*[:=]{HS}*{BLOCK_HEADER}"#),
-            "${pre}[REDACTED]\u{E001}${eol}",
-        ),
-        rule(
-            &format!(r#"(?im){PRE}(?:{pw})['"]?\s*[:=]\s*(?:{QUOTED})"#),
-            "${pre}[REDACTED]",
-        ),
-        rule(
-            &format!(r#"(?im){PRE}(?:{pw})['"]?\s*[:=]\s*\S+"#),
-            "${pre}[REDACTED]\u{E000}",
-        ),
-        rule(
-            &format!(r#"(?im){PRE}(?:{kw})['"]?\s*[:=]\s*(?:{QUOTED}|{AUTH_VALUE}|\S+)"#),
-            "${pre}[REDACTED]",
-        ),
-        rule(
-            &format!(r#"(?im)(?P<head>{name}+(?:{pw})['"]?{HS}*[:=]{HS}*){BLOCK_HEADER}"#),
-            "${head}[REDACTED]\u{E001}${eol}",
-        ),
-        rule(
-            &format!(
-                r#"(?i)(?P<head>{name}+(?:{kw})['"]?\s*[:=]\s*)(?:{KEEP}|{QUOTED}|{AUTH_VALUE}|\S+)"#
-            ),
-            "${head}[REDACTED]${keep}",
-        ),
-    ]
+/// The guard byte of a key at `key`: the name character glued to its left, if
+/// any. A key that continues a token (`…3SECRET_KEY:`) is not a key of its own
+/// when the rule list masked that token; see [`Span`].
+fn glued_left(text: &str, key: usize) -> Option<usize> {
+    let at = key.checked_sub(1)?;
+    text.as_bytes()
+        .get(at)
+        .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        .then_some(at)
 }
 
-/// The rules for the end of the list. See the module documentation.
-pub(super) fn late_rules() -> Vec<PatternRule> {
-    let name = KEY_NAME_CHAR;
-    let pw = password_alternation();
-    let key = key_name_alternation();
-    let mut rules = Vec::new();
-
-    // Query parameter with an `@` in the value (Spec 0078, A1) for the whole
-    // key name. The early rule keeps the plain keywords; this one runs after
-    // the URL userinfo rules, so `https://u:p?apiKey=a@b@h/` is first read as
-    // userinfo as before. Twice, for the same reason as the early rule.
-    let query = format!(
-        r#"(?i)(?P<sep>\?(?:[^\s,;"'#?@&]*&)*)(?P<key>{name}*(?:{key}))=(?:'[^'\r\n]*@[^'\r\n]*'|"[^"\r\n]*@[^"\r\n]*"|[^&#\s,;"']*@[^&#\s,;"']*)"#
-    );
-    rules.push(rule(&query, "${sep}${key}=[REDACTED]"));
-    rules.push(rule(&query, "${sep}${key}=[REDACTED]"));
-
-    // Password keyword followed by a name suffix (`password_file=`): a block
-    // scalar header leaves the marker for the body rules below, otherwise the
-    // value is masked up to the closing quote or, unquoted, up to the end of
-    // the line. The value starts on the line of its key.
-    let pw_head = format!(r#"(?P<head>{name}*(?:{pw}){name}*['"]?{HS}*[:=]{HS}*)"#);
-    rules.push(rule(
-        &format!(r"(?im){pw_head}{BLOCK_HEADER}"),
-        "${head}[REDACTED]\u{E001}${eol}",
-    ));
-    rules.push(rule(
-        &format!(r"(?i){pw_head}(?:{KEEP}|{QUOTED}|\S[^\r\n]*)"),
-        "${head}[REDACTED]${keep}",
-    ));
-
-    // Any other key name that contains a keyword or ends in a secret stem
-    // (`SECRET_KEY`, `clientSecret`, `"apiKey"`): one word or a quoted value on
-    // the line of the key. A key on the next line is not its value.
-    rules.push(rule(
-        &format!(r#"(?i)(?P<head>{name}*(?:{key})['"]?{HS}*[:=]{HS}*)(?:{KEEP}|{QUOTED}|\S+)"#),
-        "${head}[REDACTED]${keep}",
-    ));
-
-    // The marked word of a password keyword: the rest of its line.
-    rules.push(rule(
-        &format!(r"\[REDACTED\]\x{{E000}}(?:{HS}[^\r\n]*)?"),
-        "[REDACTED]",
-    ));
-
-    // Block scalar body: every following line that is indented deeper than
-    // the key line. One rule per depth of the key line (a regex cannot count),
-    // exact up to `MAX_EXACT_INDENT`; indentation counts spaces and tabs
-    // alike. Blank lines belong to the body only when a deeper line follows.
-    let body = |deeper: usize| format!(r"(?:(?:{NL}[ \t]*)*{NL}[ \t]{{{deeper}}}[^\r\n]*)*");
-    for n in 0..=MAX_EXACT_INDENT {
-        rules.push(rule(
-            &format!(
-                r"(?m)(?P<lead>^|\r)(?P<ind>[ \t]{{{n}}})(?P<line>(?:[^ \t\r\n][^\r\n]*)?\[REDACTED\]\x{{E001}}){}",
-                body(n + 1)
-            ),
-            "${lead}${ind}${line}",
+/// A match of [`QUERY_VALUE`] covers one parameter of the chain behind `?`
+/// (the last one that fits); the search continues in front of it for the
+/// parameters before.
+fn query_spans(text: &str, spans: &mut Vec<Span>) {
+    if !text.contains('?') {
+        return;
+    }
+    let mut end = text.len();
+    while let Some(caps) = QUERY_VALUE.captures(&text[..end]) {
+        let (Some(v), Some(sep), Some(k)) = (caps.name("v"), caps.name("sep"), caps.name("k"))
+        else {
+            break;
+        };
+        spans.push(Span::guarded(
+            v.start(),
+            v.end(),
+            glued_left(text, k.start()),
         ));
+        end = sep.end();
     }
-    let deep = MAX_EXACT_INDENT + 1;
-    rules.push(rule(
-        &format!(
-            r"(?m)(?P<lead>^|\r)(?P<ind>[ \t]{{{deep},}})(?P<line>(?:[^ \t\r\n][^\r\n]*)?\[REDACTED\]\x{{E001}}){}",
-            body(deep + 1)
-        ),
-        "${lead}${ind}${line}",
-    ));
+}
 
-    // Markers that no rule above used.
-    rules.push(rule(r"\[REDACTED\][\x{E000}\x{E001}]", "[REDACTED]"));
-    rules
+/// The header token and all following lines that are indented deeper than the
+/// key line, up to the first line that is not (blank lines belong to the body
+/// only when a deeper line follows). Indentation counts spaces and tabs alike.
+fn block_scalar_spans(text: &str, spans: &mut Vec<Span>) {
+    let mut covered = 0;
+    for caps in BLOCK_SCALAR.captures_iter(text) {
+        let (Some(whole), Some(h)) = (caps.get(0), caps.name("h")) else {
+            continue;
+        };
+        if h.start() < covered {
+            continue;
+        }
+        let line_start = text[..h.start()].rfind(['\n', '\r']).map_or(0, |p| p + 1);
+        let key_indent =
+            indent_of(text[line_start..].split(['\n', '\r']).next().unwrap_or("")).unwrap_or(0);
+        let mut end = h.end();
+        let mut pos = whole.end();
+        while pos < text.len() {
+            let line_end = text[pos..]
+                .find(['\n', '\r'])
+                .map_or(text.len(), |p| pos + p);
+            match indent_of(&text[pos..line_end]) {
+                None => {}
+                Some(indent) if indent > key_indent => end = line_end,
+                Some(_) => break,
+            }
+            pos = line_end;
+            if text[pos..].starts_with("\r\n") {
+                pos += 2;
+            } else if pos < text.len() {
+                pos += 1;
+            }
+        }
+        spans.push(Span::new(h.start(), end));
+        covered = end;
+    }
+}
+
+/// Number of leading blanks of a line, `None` for a blank line.
+fn indent_of(line: &str) -> Option<usize> {
+    let indent = line
+        .bytes()
+        .take_while(|b| matches!(b, b' ' | b'\t'))
+        .count();
+    (indent < line.len()).then_some(indent)
 }

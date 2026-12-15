@@ -2,7 +2,7 @@ use regex::Regex;
 
 use crate::ssh::CommandOutput;
 
-use super::redactor_key_names::credential_line_rules;
+use super::redactor_apply::redact_bytes;
 use super::redactor_netrc;
 
 /// Läuft über einen [`CommandOutput`], bevor er als
@@ -51,9 +51,13 @@ pub const REDACTED_PLACEHOLDER: &str = "[REDACTED]";
 /// Teil 1, Punkt 2 — die Speicherung dieser Muster ist explizit noch nicht
 /// Teil dieses Schritts, s. Spec Abschnitt 5), akzeptiert
 /// [`DefaultOutputRedactor::with_extra_patterns`] zusätzliche `Regex`-Werte,
-/// die vor den eingebauten Mustern angewendet werden.
+/// die nach den eingebauten Mustern angewendet werden.
 pub struct DefaultOutputRedactor {
     patterns: Vec<PatternRule>,
+    /// The user-defined literals (e.g. the session's sudo password). They run
+    /// in `patterns` as before and, in addition, on the original text as part
+    /// of the second pass (issue #1951, ADR 0179).
+    literals: Vec<Regex>,
 }
 
 /// Ein Muster plus die Ersetzung, mit der ein Treffer überschrieben wird.
@@ -77,22 +81,20 @@ impl DefaultOutputRedactor {
     pub fn new() -> Self {
         Self {
             patterns: built_in_patterns(),
+            literals: Vec::new(),
         }
     }
 
     pub fn with_extra_patterns(extra: Vec<Regex>) -> Self {
-        // The literals (e.g. the session's sudo password) run first: later
-        // rules mask one word of a multi-word value, and a literal that is
-        // already replaced as a whole cannot be cut in the middle.
-        let mut patterns: Vec<PatternRule> = extra
-            .into_iter()
-            .map(|regex| PatternRule {
-                regex,
-                replacement: REDACTED_PLACEHOLDER,
-            })
-            .collect();
-        patterns.extend(built_in_patterns());
-        Self { patterns }
+        let mut patterns = built_in_patterns();
+        patterns.extend(extra.iter().map(|regex| PatternRule {
+            regex: regex.clone(),
+            replacement: REDACTED_PLACEHOLDER,
+        }));
+        Self {
+            patterns,
+            literals: extra,
+        }
     }
 }
 
@@ -958,18 +960,28 @@ fn built_in_patterns() -> Vec<PatternRule> {
             r"(?s)-----BEGIN PGP PRIVATE KEY BLOCK-----.*",
             "eingebautes PGP-Private-Key-Rückfallmuster ist gültig",
         ),
-    ];
-    // password=/token=/api_key=/secret=/passphrase=-artige Zeilen, auch
-    // mit : und Quotes — ausgelagert nach `redactor_key_names` (Issue #1951,
-    // ADR 0179), zweimal wegen der Überlappung des `pre`-Zeichens.
-    patterns.extend(credential_line_rules());
-    patterns.extend(credential_line_rules());
-    patterns.extend(vec![
-        // `aws_secret_access_key = ...` — älteres, eigenes Muster: `secret`
-        // steht hier vor `_access_key`, die Schlüsselwort-Regeln oben erfassen
-        // den Namen deshalb nicht. Die Schlüsselnamen-Regel am Listenende
-        // (Issue #1951) erfasst ihn zwar; dieses Muster bleibt, weil es schon
-        // vor den Mustern mit Anker greift und den ganzen Namen ersetzt.
+        // password=/token=/api_key=/secret=/passphrase=-artige Zeilen, auch
+        // mit : und Quotes. `['"]?` direkt nach dem Schlüsselwort deckt
+        // JSON-artige Ausgaben ab (`"password": "hunter2"` — der Schlüssel
+        // selbst steht dort in Anführungszeichen, direkt gefolgt vom
+        // schließenden Quote, nicht vom Trenner; ohne dieses `['"]?` bricht
+        // das Matching genau an dieser Stelle ab, unabhängiger Review-Pass
+        // Spec 0006).
+        // Die Schlüsselwörter kommen aus allen UI-Sprachen (`keywords.rs`,
+        // Issue #261), nicht nur aus dem Englischen.
+        simple(
+            &format!(
+                r#"(?i)({})['"]?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|\S+)"#,
+                super::keywords::keyword_alternation()
+            ),
+            "eingebautes Credential-Zeilen-Muster ist gültig",
+        ),
+        // `aws_secret_access_key = ...` — vom Muster oben NICHT erfasst:
+        // "secret" ist zwar als Teilstring in "aws_secret_access_key"
+        // enthalten, aber unmittelbar danach folgt "_access_key", kein
+        // Trenner, wodurch das obige Muster dort nicht matcht. Eigenes,
+        // spezifisches Muster für genau diesen (extrem gebräuchlichen,
+        // z. B. `~/.aws/credentials`) Schlüsselnamen.
         simple(
             r"(?i)aws_secret_access_key\s*[:=]\s*\S+",
             "eingebautes AWS-Secret-Key-Muster ist gültig",
@@ -1128,7 +1140,7 @@ fn built_in_patterns() -> Vec<PatternRule> {
             .expect("eingebautes URL-Muster mit @ in den Zugangsdaten ist gültig"),
             replacement: "${scheme}://${user}:[REDACTED]@",
         },
-    ]);
+    ];
     // Spec 0095, A1: die Kommandozeilen-Regeln **zweimal** anhängen, wörtlich
     // gleich. Dasselbe Mittel, mit dem schon die Query-Parameter-Regel zweimal
     // läuft (s. dort) und aus demselben Grund.
@@ -1154,8 +1166,6 @@ fn built_in_patterns() -> Vec<PatternRule> {
     patterns.extend(command_line_password_patterns(CMD_VALUE));
     patterns.extend(htpasswd_patterns(CMD_VALUE));
     patterns.extend(command_line_password_patterns(CMD_VALUE_AFTER_PLACEHOLDER));
-    // Issue #1951: erst nach allen Mustern mit Anker (ADR 0179).
-    patterns.extend(super::redactor_key_names::late_rules());
     patterns
 }
 
@@ -1389,51 +1399,19 @@ fn htpasswd_patterns(value: &str) -> Vec<PatternRule> {
 impl OutputRedactor for DefaultOutputRedactor {
     fn redact(&self, output: &CommandOutput) -> CommandOutput {
         CommandOutput {
-            stdout: redact_bytes(&output.stdout, &self.patterns),
-            stderr: redact_bytes(&output.stderr, &self.patterns),
+            stdout: redact_bytes(&output.stdout, &self.patterns, &self.literals),
+            stderr: redact_bytes(&output.stderr, &self.patterns, &self.literals),
             exit_code: output.exit_code,
             truncated: output.truncated,
         }
     }
 
     fn redact_text(&self, text: &str) -> String {
-        String::from_utf8_lossy(&redact_bytes(text.as_bytes(), &self.patterns)).into_owned()
+        String::from_utf8_lossy(&redact_bytes(
+            text.as_bytes(),
+            &self.patterns,
+            &self.literals,
+        ))
+        .into_owned()
     }
-}
-
-/// Wendet alle `patterns` nacheinander auf `data` an. Arbeitet auf einer
-/// (ggf. verlustbehafteten) UTF-8-Interpretation der Bytes — Kommando-Output
-/// ist praktisch immer Text, und selbst bei vereinzelten ungültigen
-/// Byte-Sequenzen ist "durch Ersatzzeichen ersetzt, aber Secret trotzdem
-/// erkannt" dem Fail-safe-Prinzip (Spec 0002 Abschnitt 1) angemessener als
-/// die Redaction bei Nicht-UTF-8-Output ganz zu überspringen.
-fn redact_bytes(data: &[u8], patterns: &[PatternRule]) -> Vec<u8> {
-    let rules = patterns.iter().map(|r| (&r.regex, r.replacement));
-    // Issue #1605: escape sequences are handled in `terminal_escapes`.
-    let text = super::terminal_escapes::redact_decoded(data, rules, REDACTED_PLACEHOLDER);
-    absorb_fragments_next_to_placeholders(&text).into_bytes()
-}
-
-/// Spec 0068 (dritte Review-Runde, ERHÖHT): hat ein Muster nur einen Teil
-/// eines längeren Tokens ersetzt (z. B. ein zufälliges `AKIA…` mitten in
-/// einem Base64-Wert, einen Provider-Key mitten in einem Bearer-Token),
-/// nimmt jedes spätere Muster, dessen Wert-Klasse kein `[` kennt, den Rest
-/// nicht mehr mit — er bliebe im Klartext. Deshalb zum Schluss: jeder
-/// Platzhalter schluckt die direkt angrenzenden Token-Zeichen
-/// (Base64/URL-sicher). Es entsteht dadurch nie eine neue Redaction ohne
-/// vorhandenen Platzhalter; `:`/`@`/Leerzeichen/Quotes begrenzen, so
-/// bleiben z. B. Nutzer und Host einer URL lesbar. Links davon zählen `_`
-/// und `=` nicht (vierte Review-Runde): so bleiben Schlüsselnamen wie
-/// `GITHUB_TOKEN=`/`DB_PASSWORD=` lesbar; ein Rest vor dem Treffer ist der
-/// Anfang des Werts, nicht sein Geheimnis-Kern.
-fn absorb_fragments_next_to_placeholders(text: &str) -> String {
-    static ABSORB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    let absorb = ABSORB.get_or_init(|| {
-        Regex::new(r"[A-Za-z0-9+/.~-]*\[REDACTED\][A-Za-z0-9+/=._~-]*")
-            .expect("eingebautes Platzhalter-Muster ist gültig")
-    });
-    if !text.contains(REDACTED_PLACEHOLDER) {
-        return text.to_string();
-    }
-    absorb.replace_all(text, REDACTED_PLACEHOLDER).into_owned()
 }
