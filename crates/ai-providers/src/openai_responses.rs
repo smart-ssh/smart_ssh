@@ -51,8 +51,6 @@ const MAX_TOKENS_FIELD: &str = "max_output_tokens";
 /// counted by the provider, so this is the search limit.
 const WEB_TOOL_MAX_CALLS: u32 = 5;
 
-/// The provider-side web search tool. Position: always first in the tool
-/// list, so the tool set depends only on the provider and the setting.
 /// Responses-API function tool for one action.
 pub(crate) fn responses_tool_definition(action: &ssh_manager_core::ai::ActionSchema) -> Value {
     json!({
@@ -66,6 +64,8 @@ pub(crate) fn responses_tool_definition(action: &ssh_manager_core::ai::ActionSch
     })
 }
 
+/// The provider-side web search tool. Position: always first in the tool
+/// list, so the tool set depends only on the provider and the setting.
 fn web_tool_definition() -> Value {
     json!({"type": "web_search"})
 }
