@@ -413,7 +413,7 @@ impl SftpSession for RusshSftpSession {
             .map_err(|e| self.map_io_error("Schreibfehler", path, &e))?;
         // `File::poll_write` reicht Schreibanfragen nur "fire-and-forget"
         // weiter (`write_nowait`) — erst `shutdown()`/`flush()` wartet auf
-        // die ausstehenden Bestätigungen. Ohne diesen Aufruf lief der
+        // die ausstehenden Bestätigungen. Ohne diesen Aufruf liefe der
         // Handle in die `Drop`-Implementierung (`close_nowait`, Antwort
         // nicht abgewartet) — in der Praxis unauffällig, aber kein
         // garantiert abgeschlossener Schreibvorgang, bevor `write_file`

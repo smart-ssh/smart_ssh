@@ -16,7 +16,7 @@ use crate::host_key::{evaluate_host_key, public_key_bytes};
 /// Hält `host`/`port` (für die `HostKeyStore`-Prüfung, die selbst keinen
 /// Kontext darüber hat, mit welchem Server gerade gesprochen wird) sowie
 /// einen `Arc<dyn HostKeyStore>` — **nicht** `&dyn HostKeyStore` wie in der
-/// Spec-Signatur von `connect()` (Abschnitt 4/6) vorgeschlagen: der
+/// Signaturskizze von `connect()` (ADR 0007) vorgeschlagen: der
 /// `Handler`-Trait verlangt `Self: 'static` (er wird in einen gespawnten
 /// Tokio-Task verschoben), eine geliehene Referenz mit der Lebensdauer des
 /// `connect()`-Aufrufs kann diese Anforderung nicht erfüllen.

@@ -5,11 +5,10 @@ use ssh_manager_core::ssh::{HostKeyDecision, SshError};
 /// `russh::client::Handler` verlangt `type Error: From<russh::Error> + Send
 /// + Debug` — `ssh_manager_core::ssh::SshError` kann dieses `From` nicht
 /// implementieren, ohne dass `core` eine Abhängigkeit auf `russh` bekäme,
-/// was dem in Spec 0004/0005 festgelegten Architektur-Prinzip
-/// widerspräche ("core bleibt frei von I/O-Abhängigkeiten"). Deshalb dieser
-/// lokale Fehlertyp als `Handler::Error`, umgewandelt in [`SshError`] direkt
-/// an der Stelle, wo `client::connect`/`connect_stream` aufgerufen wird
-/// (s. [`crate::connect`]).
+/// was der Architekturregel widerspräche, dass `core` frei von I/O- und
+/// Transport-Abhängigkeiten bleibt. Deshalb dieser lokale Fehlertyp als
+/// `Handler::Error`, umgewandelt in [`SshError`] direkt an der Stelle, wo
+/// `connect_stream` aufgerufen wird (s. `resolve_or_pending` in `connect.rs`).
 ///
 /// Trägt zusätzlich [`TransportError::HostKey`]: `check_server_key` (s.
 /// `crate::handler`) kann keinen eigenen Rückgabekanal für die
@@ -67,7 +66,7 @@ impl From<SshError> for TransportError {
 }
 
 /// Wandelt einen [`TransportError`] in ein [`SshError`]. `HostKey` braucht
-/// eine eigene Behandlung durch den Aufrufer (s. [`crate::connect::resolve_or_pending`]), der den
+/// eine eigene Behandlung durch den Aufrufer (s. `resolve_or_pending` in `connect.rs`), der den
 /// Fall vorher abfängt; kommt er doch hier an, wird er als allgemeiner
 /// `ConnectionFailed` gemeldet.
 pub(crate) fn map_transport_error(e: TransportError) -> SshError {
@@ -99,8 +98,9 @@ pub(crate) fn map_transport_error(e: TransportError) -> SshError {
 /// erneut brüchig) nachzubilden.
 ///
 /// Spec 0069, Teil A3: der `IO`-Zweig unterscheidet nach `io_err.kind()`.
-/// Nur die Kinds, die sich einem spezifischeren Fall (abgelehnt, DNS, keine
-/// Route) eindeutig zuordnen lassen, bekommen eine eigene Variante; alles andere bleibt bewusst `ConnectionFailed` (der
+/// Nur die Kinds, die sich einem spezifischeren Fall (abgelehnt, Timeout,
+/// keine Route, Verbindung beendet) eindeutig zuordnen lassen, bekommen eine
+/// eigene Variante; alles andere bleibt bewusst `ConnectionFailed` (der
 /// generische Auffangfall). `Disconnect` ist eine
 /// Abbruch-während-des-Aufbaus-Situation und wird deshalb auf
 /// `ConnectionClosed` abgebildet, nicht auf `ConnectionFailed`.

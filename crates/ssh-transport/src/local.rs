@@ -282,8 +282,10 @@ impl LocalTransport {
         }
     }
 
-    /// Gemeinsamer Kern von `execute`/`execute_cancellable` (s. deren
-    /// Doc-Kommentare). `cancel = None`: nicht abbrechbar.
+    /// Gemeinsamer Kern aller Ausführungswege (`execute`, `execute_cancellable`,
+    /// `execute_streaming`, `execute_with_stdin_cancellable`, `RunningLocalExec`).
+    /// `cancel = None`: nicht abbrechbar; `sink`: optionaler Empfänger, der die
+    /// Ausgabe zusätzlich stückweise erhält.
     async fn run(
         &self,
         command: &str,
@@ -336,7 +338,7 @@ impl LocalTransport {
         let mut pipes = ChildPipes::new(stdout, stderr);
         // Ein echter Lese-Fehler auf der Pipe ist NICHT dasselbe wie ein
         // reguläres EOF (`Ok(0)`) — beide gleich zu behandeln ließe eine unvollständige Ausgabe unmarkiert (weder
-        // `truncated` noch `Err`) als vollständig/erfolgreich erscheinen, ein "sauberer, sichtbarer Abbruch" (Spec 0043 §1) sähe
+        // `truncated` noch `Err`) als vollständig/erfolgreich erscheinen, ein sauberer, sichtbarer Abbruch (Spec 0043 §1) sähe
         // dann aus wie ein stiller Erfolg. Der Fehler wird gemerkt und nach
         // der Schleife propagiert, statt den Stream einfach als beendet zu
         // behandeln.

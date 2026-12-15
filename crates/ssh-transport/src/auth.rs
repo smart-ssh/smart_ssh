@@ -97,7 +97,7 @@ pub(crate) async fn authenticate(
                 steps.log.warn_outdated(
                     steps.hop_index,
                     steps.hop,
-                    vec![crate::algorithms::LEGACY_HOST_KEY.to_string()],
+                    vec![crate::algorithms::LEGACY_SSH_RSA.to_string()],
                 );
             }
             let key_with_hash = PrivateKeyWithHashAlg::new(Arc::new(private_key), hash_alg);
@@ -516,7 +516,7 @@ pub enum KeyClassification {
 /// dieselbe `PrivateKey::from_openssh`-Zeile), und `app-logic` hat keine
 /// eigene Schlüssel-Bibliothek — sie dafür aufzunehmen wäre eine neue
 /// Abhängigkeit für eine Zeile, die es hier schon gibt. `core` scheidet
-/// ohnehin aus (keine I/O- und keine `russh`-Abhängigkeit, Spec 0076 4.2).
+/// ohnehin aus (keine I/O- und keine `russh`-Abhängigkeit, s. AGENTS.md).
 pub fn classify_openssh_key(bytes: &[u8]) -> KeyClassification {
     match PrivateKey::from_openssh(bytes) {
         Ok(parsed) => KeyClassification::Valid {
@@ -646,8 +646,8 @@ async fn authenticate_via_agent(
 /// chosen by the caller's loop in `authenticate_via_agent`: `auth_sign`
 /// forwards to `AgentClient::sign_request` with that identity and ignores the
 /// `key` russh passes in. Errors are reported as
-/// [`crate::error::TransportError`], so `map_transport_error` handles them like
-/// every other authentication failure.
+/// [`crate::error::TransportError`], so `map_transport_error` converts them to an
+/// [`SshError`] (key errors become `ConnectionFailed`).
 #[cfg(unix)]
 struct AgentSigner<'a> {
     client: &'a mut russh::keys::agent::client::AgentClient<tokio::net::UnixStream>,

@@ -50,7 +50,7 @@ pub enum ConnectOutcome {
 /// `docs/adr/0007-connect-outcome-and-arc-host-keys.md`.
 ///
 /// `&(dyn CredentialStore + Send + Sync)` statt `&dyn CredentialStore`
-/// (Spec-Signatur): der Trait selbst verlangt keinen `Send + Sync`-Bound
+/// (Signaturskizze in ADR 0007): der Trait selbst verlangt keinen `Send + Sync`-Bound
 /// (s. `core::profiles::credentials`), diese Funktion ist aber `async` und
 /// hält die Referenz über `.await`-Punkte hinweg — ohne den Bound ist die
 /// von `connect()` zurückgegebene Future nicht `Send`, was jeden Aufrufer
@@ -736,7 +736,7 @@ fn parse_ip_literal(host: &str) -> Option<std::net::IpAddr> {
     inner.parse().ok()
 }
 
-/// Übersetzt das Ergebnis von `client::connect`/`client::connect_stream`:
+/// Übersetzt das Ergebnis von `client::connect_stream`:
 /// `Ok` bleibt `Ok`, ein Host-Key-Fehler wird zu
 /// `Err(ConnectOutcome::PendingHostKeyConfirmation)`, jeder andere Fehler zu
 /// `Err(SshError)` (äußeres `Result`, propagiert per `?`).
@@ -793,8 +793,10 @@ async fn diagnose_connection_failed_dns(err: SshError, host: &str, port: u16) ->
 /// werdende Fake-Future umschließen kann, ohne einen echten
 /// Netzwerkaufbau zu brauchen.
 ///
-/// Issue #97: begrenzt jede einzelne Phase in [`drive_chain`] (je Hop
-/// Handshake und Anmeldung mit eigenen Grenzen aus [`ConnectLimits`]).
+/// Issue #97: begrenzt in `drive_chain` den Verbindungsaufbau samt Handshake
+/// je Hop ([`ConnectLimits::handshake`]). Die Anmeldung begrenzt dort nicht
+/// diese Funktion, sondern `timeout_unless_paused`, das während einer Frage
+/// an den Nutzer pausiert.
 /// Die Grenze für den ganzen Versuch ([`ConnectLimits::overall`]) setzen die
 /// Aufrufer selbst. Umschließt bewusst **nur** die übergebene Future — nie
 /// das Warten auf eine Host-Key-Entscheidung; das bleibt Sache des
@@ -862,9 +864,9 @@ mod connect_with_timeout_tests {
         assert_eq!(result, Ok("connected"));
     }
 
-    /// Test 12 (Spec 0069, Teil A3, adversarial): modelliert den realen `connect_session`-Fall — die
-    /// umschlossene Future liefert schnell ein Ergebnis (dort:
-    /// `PendingHostKeyConfirmation`), danach vergeht — AUSSERHALB dieses
+    /// Test 12 (Spec 0069, Teil A3, adversarial): modelliert den Fall einer `drive_chain`-Phase, die
+    /// `HostKeyPending` liefert — die umschlossene Future liefert schnell ein
+    /// Ergebnis (dort: `PendingHostKeyConfirmation`), danach vergeht — AUSSERHALB dieses
     /// Aufrufs, während der eigentlichen Host-Key-Wartezeit
     /// (`SSH_HOST_KEY_CONFIRM_TIMEOUT`, Spec 0068 Teil 5b) — mehr Zeit
     /// als `SSH_CONNECT_LIMITS`. Der `.await` oben ist zu diesem
@@ -872,7 +874,8 @@ mod connect_with_timeout_tests {
     /// zweiten Poll-Punkt, an dem der 10-Sekunden-Timeout erneut greifen
     /// könnte. Deckt NICHT die Verdrahtung in `app-shell` (`commands/connect/`) ab (das
     /// ist laut Spec 0069 §2, Nicht-Ziele, bewusst nicht mockbar) — dafür
-    /// gilt der Code-Struktur-Nachweis (`connect_session`s Kommentar); dieser Test sichert nur, dass
+    /// gilt der Code-Struktur-Nachweis (die Host-Key-Wartezeit liegt außerhalb
+    /// von `drive_chain`); dieser Test sichert nur, dass
     /// `connect_with_timeout` selbst keine Zeit über sein eigenes
     /// `.await` hinaus "mitzählt".
     #[tokio::test(start_paused = true)]
@@ -884,9 +887,8 @@ mod connect_with_timeout_tests {
         .await;
         assert_eq!(result, Ok("pending-host-key-confirmation"));
 
-        // Simuliert die potenziell sehr lange Host-Key-Wartezeit, die in
-        // `connect_session` erst NACH diesem (bereits abgeschlossenen)
-        // Aufruf beginnt.
+        // Simuliert die potenziell sehr lange Host-Key-Wartezeit, die erst
+        // NACH diesem (bereits abgeschlossenen) Aufruf beginnt.
         tokio::time::advance(Duration::from_secs(3601)).await;
     }
 }

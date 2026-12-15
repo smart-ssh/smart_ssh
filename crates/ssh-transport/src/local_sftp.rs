@@ -475,10 +475,9 @@ impl SftpSession for LocalFileSession {
         }
         #[cfg(not(unix))]
         {
-            // Windows kennt keine Unix-Rechte-Bits — der chmod-Dialog ist
-            // dort ohnehin nur gegen den lokalen Pseudo-Server sinnvoll
-            // nutzbar, wo er nichts Sinnvolles tun könnte; ein klarer
-            // Fehler statt eines stillschweigenden No-ops.
+            // Windows kennt keine Unix-Rechte-Bits — es gäbe nichts, was
+            // chmod dort sinnvoll setzen könnte; ein klarer Fehler statt
+            // eines stillschweigenden No-ops.
             let _ = mode;
             Err(io_err(
                 path,
