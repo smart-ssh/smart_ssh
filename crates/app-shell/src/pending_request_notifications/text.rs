@@ -179,7 +179,15 @@ mod tests {
             '\u{10ECC}',
             '\u{10ECD}',
             '\u{0B53}',
+            '\u{10EF3}',
+            '\u{10EF5}',
+            '\u{10EF7}',
+            '\u{10EF8}',
+            '\u{11DF0}',
         ] {
+            // Direct check of the crate's mark data: red with a crate older than Unicode 18,
+            // even when the toolchain does not know the character yet.
+            assert!(is_combining_mark(mark), "{mark:?}");
             assert!(!is_name_char(mark), "{mark:?}");
             assert_eq!(sanitize_name(&format!("clie{mark}nt")), "client");
         }
