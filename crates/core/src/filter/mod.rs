@@ -50,13 +50,15 @@ pub use policy_rules::PolicyRules;
 // — analog zu `DEFAULT_MAX_COMMAND_LENGTH` oben.
 pub use parser::{split_top_level_segments, MAX_SUBSTITUTION_DEPTH};
 // Spec 0077, 3.1.1: Prüfung eines Musters beim Speichern und Melden.
-#[cfg(test)]
-pub(crate) use command_runners::runs_given_commands;
 pub use pattern::{normalize_lexical_path, PatternError};
 pub use types::{
     Decision, EffectiveScope, EvalContext, EvaluationTrace, Pattern, Rule, RuleAction, RuleId,
     RuleOrigin, Scope, TraceKind,
 };
+
+#[cfg(test)]
+pub(crate) use command_runners::runs_given_commands;
+
 // The command lines that `watch`, `su -c`, `ssh host …` and the like run,
 // for `crate::risk`: rated like the code of `sh -c`.
 pub(crate) use command_runners::runner_commands;

@@ -154,8 +154,8 @@ impl<S: PolicyStore> FilterEngine<S> {
     /// bekommt den festen Kurztext.
     ///
     /// Ändert die Auswertung nicht: `rules` wird unverändert weitergereicht,
-    /// eine ungültige Regel bleibt drin und verhält sich wie bisher (Spec 0077,
-    /// 3.2.1) — insbesondere greift ein pfadförmiger Glob, bei dem nur einer der
+    /// eine ungültige Regel bleibt drin und wird wie eine gültige ausgewertet
+    /// (Spec 0077, 3.2.1) — insbesondere greift ein pfadförmiger Glob, bei dem nur einer der
     /// beiden Zweige nicht übersetzt, weiterhin über den Zweig, der übersetzt.
     ///
     /// **Deshalb der Wortlaut der Meldung:** Sie sagt „cannot match through the
@@ -236,10 +236,9 @@ impl<S: PolicyStore> FilterEngine<S> {
     }
 
     /// Wie [`Self::evaluate`], liefert aber zusätzlich eine nachvollziehbare
-    /// [`EvaluationTrace`] (Spec 0009, Abschnitt 4). Ursprünglich
-    /// ausschließlich für die Testen-Funktion im UI gedacht — wird seit Spec
-    /// 0016 Abschnitt 4 Punkt 4 auch von [`Self::evaluate`] selbst über den
-    /// gemeinsamen Rückgabewert genutzt, um jede Filter-Entscheidung der
+    /// [`EvaluationTrace`] (Spec 0009, Abschnitt 4). Dient der Testen-Funktion
+    /// im UI und wird von [`Self::evaluate`] selbst über den
+    /// gemeinsamen Rückgabewert genutzt (Spec 0016 Abschnitt 4 Punkt 4), um jede Filter-Entscheidung der
     /// Kernschleife strukturiert zu loggen (Kommando, `Decision`, gegriffene
     /// Regel/Hard-Blacklist-Eintrag), nicht nur der expliziten
     /// "Testen"-Ansicht.
@@ -414,7 +413,7 @@ impl<S: PolicyStore> FilterEngine<S> {
         // Downgrade eines expliziten `Deny`. Das
         // verletzt die projektweite Invariante "Eskalation nur in eine
         // Richtung, ein regelbasiertes Deny wird nie abgeschwächt"
-        // (CLAUDE.md, Abschnitt "Security-kritische Module") und Spec 0002
+        // (AGENTS.md, Abschnitt "Security-critical modules — extra care") und Spec 0002
         // Abschnitt 3 ("ein Deny wird gar nicht erst zur Bestätigung
         // angeboten"). Kein legitimes Kommando verschachtelt 33+ Ebenen tief
         // — dieselbe Fail-safe-Richtung wie der `Empty`-Fall direkt
@@ -894,7 +893,7 @@ fn pattern_fingerprint(pattern: &super::types::Pattern) -> u64 {
 /// Zusätzlich (Spec 0009/0013) gegen eine dritte, aggressiver normalisierte Fassung geprüft (`resolved`, s.
 /// `parser::resolve_effective_command`) — sonst hätten Nutzer-Regeln
 /// (insbesondere Deny) dieselbe Wrapper-/Sudo-Flag-/Variablenzuweisungs-/
-/// Quoting-Lücke wie zuvor die Hard-Blacklist: eine `Deny "docker *"`-Regel
+/// Quoting-Lücke wie die Hard-Blacklist ohne Normalisierung: eine `Deny "docker *"`-Regel
 /// muss auch `env docker rm -f prod` erfassen, nicht nur den wörtlichen
 /// Aufruf. Gilt einheitlich für alle drei Aktionen (auch Allow), damit das
 /// Matching-Verhalten pro Regel konsistent bleibt, unabhängig davon, ob sie
@@ -906,11 +905,11 @@ fn pattern_fingerprint(pattern: &super::types::Pattern) -> u64 {
 ///
 /// Sortierung innerhalb eines Aktions-Buckets (Spec 0037, Abschnitt 5,
 /// Schritt 3/4): zuerst `origin` aufsteigend (`Organization` vor `User`,
-/// s. `RuleOrigin`-Doc-Kommentar) — das ist die *neue* Ebene, wirkt
+/// s. `RuleOrigin`-Doc-Kommentar) — das ist die oberste Ebene, wirkt
 /// **vor** jeder Scope-/Prioritäts-Betrachtung, damit eine `Organization`-
-/// Regel eine spezifischere `User`-Regel im selben Bucket nicht mehr
+/// Regel eine spezifischere `User`-Regel im selben Bucket nicht
 /// unterlaufen kann (genau der in Abschnitt 5 beschriebene Fall). Erst
-/// danach wie bisher Scope-Spezifität (Server > Tag > Global), dann
+/// danach Scope-Spezifität (Server > Tag > Global), dann
 /// `priority` absteigend.
 fn evaluate_rules_explained(
     rules: &[Rule],
