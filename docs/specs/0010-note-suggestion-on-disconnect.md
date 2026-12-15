@@ -38,7 +38,7 @@ Bestätigung übernommen.
    bestätigt und gespeichert wie ein Vorschlag im laufenden Chat: Vorschau
    der Änderung (Spec 0019), Ziel deutlich benannt (Spec 0023), Übernehmen
    oder Ablehnen. Übernommen wird eine neue Revision mit der KI als
-   Bearbeiter. Reagiert der Nutzer nicht innerhalb einer Stunde, gilt der
+   Bearbeiter. Reagiert der Nutzer nicht innerhalb von drei Tagen, gilt der
    Vorschlag als abgelehnt.
 6. Der Vorschlag erscheint als **app-weite, nicht blockierende
    Benachrichtigung**, auch wenn der Nutzer inzwischen einen anderen

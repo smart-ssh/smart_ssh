@@ -137,6 +137,9 @@ impl SqliteProfileStore {
     /// [`PersistenceError::NotReadableWithKey`] zurückkommt — die Grundlage
     /// für Dialog D2.
     ///
+    /// Creates a missing file; a database without migration history starts
+    /// with all one-time moves marked done (Spec 0101, A12.1).
+    ///
     /// Der Aufrufer hat zu diesem Zeitpunkt bereits entschieden, dass die
     /// Datei entweder fehlt oder verschlüsselt ist (Tabelle A3); eine
     /// Klartext-Datei muss **vor** diesem Aufruf umgewandelt sein
@@ -160,7 +163,9 @@ impl SqliteProfileStore {
     /// Der gemeinsame Rumpf von [`Self::connect_plaintext`] und
     /// [`Self::connect_encrypted`]: Verzeichnis- und Datei-Proben (Spec
     /// 0059, Fall 4), Pool aufbauen, bei `probe_readable` die Lesbarkeit
-    /// prüfen (A4), migrieren, Rechte setzen.
+    /// prüfen (A4), migrieren, Rechte setzen. Nur bei `probe_readable` (dem
+    /// verschlüsselten Startweg) bekommt eine Datenbank ohne Migrationsverlauf
+    /// vorher alle Umzugs-Vermerke auf „erledigt" (Spec 0101, A12.1).
     async fn connect_prepared(
         db_path: &Path,
         options: SqliteConnectOptions,
@@ -328,6 +333,18 @@ impl SqliteProfileStore {
         // unterscheidbarer Fehler (hängt die Migration, oder wurde die
         // Verbindung selbst nie aufgebaut?) lässt sich sonst aus dem Log
         // nicht mehr auseinanderhalten.
+        // A database that is empty at this point (no migration ever ran) has
+        // never had a `settings.json` or `host_keys.json` that belongs to it:
+        // whatever such a file holds was written without this database's key
+        // (Spec 0101, A12.1). All move markers are therefore created as
+        // "done" in one transaction before the first migration, so no crash
+        // window leaves a new database that would adopt those files. Only the
+        // encrypted start-up path does this (`probe_readable`).
+        close_on_error(
+            &pool,
+            Self::mark_new_database_moved(&pool, probe_readable).await,
+        )
+        .await?;
         tracing::info!("running database migrations");
         // Issue #42: Ab hier existiert der Pool. Jeder Fehlerweg schließt
         // ihn und **wartet** darauf (`close_on_error`), statt ihn nur zu
@@ -345,6 +362,50 @@ impl SqliteProfileStore {
             chat_removal: Default::default(),
             data_changes: Default::default(),
         })
+    }
+
+    /// Creates `security_data_migration` with all flags set when the database
+    /// has no migration history yet (see the call site). Migration 0034
+    /// leaves an existing table and row alone. The table definition is the
+    /// same as in migration 0034
+    /// (`tests_encryption::test_1719_the_marker_table_of_a_new_database_matches_migration_0034`
+    /// compares the two). The marker is checkpointed into the main file, so
+    /// removing a leftover `-wal` does not bring the move back.
+    pub(crate) async fn mark_new_database_moved(
+        pool: &SqlitePool,
+        encrypted_startup: bool,
+    ) -> PersistenceResult<()> {
+        if !encrypted_startup {
+            return Ok(());
+        }
+        let mut tx = pool.begin().await?;
+        let has_history: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if has_history == 0 {
+            sqlx::query(
+                "CREATE TABLE IF NOT EXISTS security_data_migration (
+                    id              INTEGER PRIMARY KEY CHECK (id = 1),
+                    settings_done   INTEGER NOT NULL DEFAULT 0 CHECK (settings_done IN (0, 1)),
+                    host_keys_done  INTEGER NOT NULL DEFAULT 0 CHECK (host_keys_done IN (0, 1)),
+                    mcp_token_done  INTEGER NOT NULL DEFAULT 0 CHECK (mcp_token_done IN (0, 1))
+                )",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO security_data_migration (id, settings_done, host_keys_done, mcp_token_done) VALUES (1, 1, 1, 1)",
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        if has_history == 0 {
+            crate::security_store::checkpoint_truncate(pool).await?;
+        }
+        Ok(())
     }
 
     /// Spec 0059 (fataler Startfehler-Dialog), Fall 1: die höchste
@@ -448,6 +509,13 @@ impl SqliteProfileStore {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// Issue #1719: security settings and trusted host keys on the same pool.
+    /// `handle` is the runtime the synchronous `HostKeyStore` calls block on
+    /// (see [`crate::runtime_bridge`]).
+    pub fn security_store(&self, handle: tokio::runtime::Handle) -> crate::SqliteSecurityStore {
+        crate::SqliteSecurityStore::new(self.pool.clone(), handle)
     }
 
     /// Issue #664: snapshot and backup key access on the same pool.
@@ -871,18 +939,35 @@ impl ProfileStore for SqliteProfileStore {
                 .iter()
                 .filter_map(|raw| uuid::Uuid::parse_str(raw).ok())
                 .collect();
-        // `server_tags` wird per `ON DELETE CASCADE` automatisch entfernt.
+        // One transaction: the server row, and the rows that refer to it by
+        // text and so cannot cascade (issue #1952). `server_tags` and the chat
+        // sessions go via `ON DELETE CASCADE`. Checked tables that refer to a
+        // server id: `server_tags`, `prompt_history`, `chat_sessions` (all
+        // cascade), `filter_rules` and `note_revisions` (deleted here);
+        // `secrets` is cleared by `app_logic::servers::delete_server` before.
+        let server_id = id.0.to_string();
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
         let result = sqlx::query("DELETE FROM servers WHERE id = ?")
-            .bind(id.0.to_string())
-            .execute(&self.pool)
+            .bind(&server_id)
+            .execute(&mut *tx)
             .await
             .map_err(backend_err)?;
-
         if result.rows_affected() == 0 {
             return Err(ProfileError::ServerNotFound(*id));
         }
-        self.data_changes
-            .notify_many(&[DataKind::Servers, DataKind::Tags]);
+        // Exactly this server's scope: global and tag rules never match. The
+        // match is on the parsed id, as in the filter engine and backup
+        // validation, so a row that spells the id differently goes too.
+        delete_rows_of_server(&mut tx, "filter_rules", "scope_value", "scope_type", id).await?;
+        delete_rows_of_server(&mut tx, "note_revisions", "target_id", "target_type", id).await?;
+        tx.commit().await.map_err(backend_err)?;
+
+        self.data_changes.notify_many(&[
+            DataKind::Servers,
+            DataKind::Tags,
+            DataKind::Rules,
+            DataKind::Notes,
+        ]);
         crate::chat_session_store::notify_removed(&self.chat_removal, &session_ids).await;
         Ok(())
     }
@@ -1023,6 +1108,49 @@ fn row_to_note_revision(
         edited_by,
         created_at: parse_timestamp(&created_at, "note_revisions.created_at")?,
     })
+}
+
+/// A server scope is stored in the canonical hyphenated lowercase form (one
+/// spelling for all rules; deleting a server matches on the parsed id instead,
+/// `delete_rows_of_server`). Anything else is kept as given.
+pub(crate) fn canonical_scope_value(scope_type: &str, scope_value: Option<&str>) -> Option<String> {
+    if scope_type == "server" {
+        if let Some(id) = scope_value.and_then(|v| uuid::Uuid::parse_str(v).ok()) {
+            return Some(id.to_string());
+        }
+    }
+    scope_value.map(str::to_string)
+}
+
+/// Deletes the rows of `table` whose `kind_col` is `'server'` and whose
+/// `id_col` parses to `server`'s id (any spelling `Uuid::parse_str` accepts).
+/// Table and column names are constants of this file, never input.
+async fn delete_rows_of_server(
+    tx: &mut sqlx::SqliteConnection,
+    table: &'static str,
+    id_col: &'static str,
+    kind_col: &'static str,
+    server: &ServerId,
+) -> ProfileResult<()> {
+    let spellings: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT DISTINCT {id_col} FROM {table} WHERE {kind_col} = 'server' AND {id_col} IS NOT NULL"
+    )))
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(backend_err)?;
+    for spelling in spellings
+        .into_iter()
+        .filter(|raw| uuid::Uuid::parse_str(raw).ok() == Some(server.0))
+    {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE {kind_col} = 'server' AND {id_col} = ?"
+        )))
+        .bind(spelling)
+        .execute(&mut *tx)
+        .await
+        .map_err(backend_err)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

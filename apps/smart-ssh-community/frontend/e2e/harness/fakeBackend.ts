@@ -26,6 +26,8 @@ const MCP_SETTINGS = {
   token: "e2e-token-not-a-secret",
   allowedServerIds: [] as string[],
   confirmTimeoutSecs: 120,
+  startError: null,
+  running: false,
 };
 
 const PERSIST_KEY = "smart-ssh-e2e-fake-backend";
@@ -354,6 +356,23 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     cancel_backup_import: () => null,
     get_chat_session_retention_days: () => null,
     set_chat_session_retention_days: () => null,
+    // Issue #1719: the security switches live in the backend database; the
+    // fixture's `settings` seed stands in for it.
+    get_red_risk_always_confirm: () =>
+      typeof store.redRiskAlwaysConfirm === "boolean" ? store.redRiskAlwaysConfirm : true,
+    set_red_risk_always_confirm: ({ value }) => {
+      store.redRiskAlwaysConfirm = value;
+      return null;
+    },
+    get_risk_second_opinion_settings: () => ({
+      enabled: store.riskClassifierEnabled === true,
+      providerId: (store.riskClassifierProviderId as string | undefined) ?? null,
+    }),
+    set_risk_second_opinion_settings: ({ enabled, providerId }) => {
+      store.riskClassifierEnabled = enabled;
+      store.riskClassifierProviderId = providerId;
+      return null;
+    },
     get_elevated_idle_timeout: () => 15,
     set_elevated_idle_timeout: () => null,
     get_mcp_server_settings: () => MCP_SETTINGS,
@@ -382,6 +401,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
           fingerprint: hostKey.fingerprint,
           expectedFingerprint: hostKey.expectedFingerprint ?? null,
           keyType: hostKey.keyType ?? null,
+          knownKeys: [],
           serverName: server.name,
         });
       });
@@ -403,7 +423,7 @@ export function installFakeBackend(fixture: FakeBackendFixture): void {
     send_chat_message: () => null,
     answer_provider_confirmation: () => null,
     get_chat_history: () => [],
-    get_chat_resync: () => ({ history: [], pendingProposal: null, openProviderRequests: [] }),
+    get_chat_resync: () => ({ history: [], pendingProposal: null, openProviderConfirmations: [] }),
     list_prompt_history: () => [],
     open_terminal: () => ({ missingDirectory: null }),
     terminal_resize: () => null,

@@ -258,7 +258,7 @@ pub async fn generate_diagnostics_bundle<R: tauri::Runtime>(
     // Issue #16: dieselbe Funktion wie beim Laden des Speichers und in den
     // Einstellungen (`get_data_paths`), damit alle drei denselben Pfad
     // nennen.
-    let host_key_path = app_logic::startup_error_messages::host_key_store_path(&db_path);
+    let host_key_path = app_logic::startup_error_messages::legacy_host_keys_path(&db_path);
 
     // Spec-reviewer-Fund (Follow-up-Review): `None` nur bei einem echten
     // Lese-/DB-Fehler, NICHT bei "null konfiguriert" — ein `unwrap_or_default`

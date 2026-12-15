@@ -100,6 +100,9 @@ export function useChatTranscript(
     let cancelled = false;
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
+      // Taken when the request is sent, not when the answer arrives (issue #1823).
+      const token = freshId();
+      dispatch({ type: "resyncRequested", token });
       getChatResync(sessionId)
         .then((resync) => {
           if (cancelled) return;
@@ -110,12 +113,14 @@ export function useChatTranscript(
           }
           dispatch({
             type: "resynced",
+            token,
             rebuilt,
             pendingActionId: pending?.actionId ?? null,
-            openProviderRequests: resync.openProviderRequests,
+            openProviderConfirmations: resync.openProviderConfirmations,
           });
         })
         .catch(() => {
+          dispatch({ type: "resyncFailed", token });
           // Best-effort like the initial history load: keep what is shown.
         });
     };
@@ -220,17 +225,13 @@ export function useChatTranscript(
       onSession(onChatProviderConfirmation, (e) => {
         dispatch({
           type: "providerConfirmationAsked",
-          id: freshId(),
-          requestId: e.requestId,
-          title: e.title,
-          detail: e.detail,
-          options: e.options,
+          confirmation: { key: e.key, title: e.title, detail: e.detail, options: e.options },
         });
       }),
       onSession(onChatProviderConfirmationSettled, (e) => {
         dispatch({
           type: "providerConfirmationSettled",
-          requestId: e.requestId,
+          key: e.key,
           chosenOptionId: e.chosenOptionId,
         });
       }),

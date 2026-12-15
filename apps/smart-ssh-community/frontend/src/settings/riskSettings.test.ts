@@ -1,14 +1,6 @@
-// Spec 0092, A1.2/U3: die Einstellung „Bei rotem Risiko immer nachfragen"
-// muss auf derselben Fail-safe-Regel wie das Backend beruhen
-// (`app_shell::risk_second_opinion::red_risk_always_confirm_from_stored`,
-// s. dortige Tests `test_missing_key_means_on`/`test_non_boolean_values_
-// mean_on`): fehlt der Schlüssel oder ist der gespeicherte Wert kein
-// boolescher Wert, gilt „an" — nur ein tatsächliches `false` schaltet ab.
-// *Gegenbeweis* (im Bericht dokumentiert): mit `typeof value === "boolean"
-// ? value : true` durch `value ?? true` ersetzt (das würde einen
-// nicht-booleschen, aber "truthy" Wert wie den String `"false"` fälschlich
-// als eingeschaltet UND einen nicht-booleschen falsy Wert nicht abfangen)
-// schlägt der Test unten zu `"false"` fehl.
+// Issue #1719: the risk switches are read through backend commands, never from
+// `settings.json`. The fail-safe for a missing or non-boolean value
+// (Spec 0092, T16) is Rust-tested (`red_risk_always_confirm_from_stored`).
 import { describe, expect, it, vi } from "vitest";
 
 const storeGet = vi.fn();
@@ -22,6 +14,8 @@ vi.mock("../api/api", async () =>
       invokeMock("set_risk_second_opinion_settings", { enabled, providerId }),
     setRedRiskAlwaysConfirm: (value: boolean) =>
       invokeMock("set_red_risk_always_confirm", { value }),
+    getRedRiskAlwaysConfirm: () => invokeMock("get_red_risk_always_confirm"),
+    getRiskSecondOpinionSettings: () => invokeMock("get_risk_second_opinion_settings"),
   }),
 );
 
@@ -32,35 +26,34 @@ vi.mock("../i18n", () => ({
 // Import erst NACH dem Mock, damit `settingsStore` bereits ersetzt ist.
 const {
   loadRedRiskAlwaysConfirm,
+  loadRiskClassifierSettings,
   saveRedRiskAlwaysConfirm,
   saveRiskClassifierSettings,
 } = await import("./riskSettings");
 
-describe("loadRedRiskAlwaysConfirm (Spec 0092, A1.2)", () => {
-  it("returns true when nothing is stored (missing key)", async () => {
-    storeGet.mockResolvedValue(undefined);
-    expect(await loadRedRiskAlwaysConfirm()).toBe(true);
-  });
-
-  it("returns true for an explicit boolean true", async () => {
-    storeGet.mockResolvedValue(true);
-    expect(await loadRedRiskAlwaysConfirm()).toBe(true);
-  });
-
-  it("returns false for an explicit boolean false — the only way to turn it off", async () => {
-    storeGet.mockResolvedValue(false);
+describe("loading goes through backend commands (issue #1719)", () => {
+  it("loadRedRiskAlwaysConfirm returns what the backend reports and never reads the store", async () => {
+    invokeMock.mockClear();
+    invokeMock.mockResolvedValueOnce(false);
     expect(await loadRedRiskAlwaysConfirm()).toBe(false);
+    expect(invokeMock).toHaveBeenCalledWith("get_red_risk_always_confirm");
+    expect(storeGet).not.toHaveBeenCalled();
   });
 
-  // T16/U3: derselbe adversariale Fall wie im Backend — ein String "false"
-  // ist kein boolescher Wert und darf die Eskalation nicht still abschalten.
-  it.each([["false"], ["true"], [0], [1], [null], [[]], [{}]])(
-    "treats the non-boolean value %j as 'on' (fail-safe)",
-    async (value) => {
-      storeGet.mockResolvedValue(value);
-      expect(await loadRedRiskAlwaysConfirm()).toBe(true);
-    },
-  );
+  it("loadRedRiskAlwaysConfirm rejects when the backend cannot read the setting", async () => {
+    invokeMock.mockRejectedValueOnce({ message: "x", code: "SECURITY_SETTINGS_FAILED" });
+    await expect(loadRedRiskAlwaysConfirm()).rejects.toMatchObject({
+      code: "SECURITY_SETTINGS_FAILED",
+    });
+  });
+
+  it("loadRiskClassifierSettings returns the backend values and never reads the store", async () => {
+    invokeMock.mockClear();
+    invokeMock.mockResolvedValueOnce({ enabled: true, providerId: "p-1" });
+    expect(await loadRiskClassifierSettings()).toEqual({ enabled: true, providerId: "p-1" });
+    expect(invokeMock).toHaveBeenCalledWith("get_risk_second_opinion_settings");
+    expect(storeGet).not.toHaveBeenCalled();
+  });
 });
 
 describe("saving goes through backend commands (issue #856)", () => {

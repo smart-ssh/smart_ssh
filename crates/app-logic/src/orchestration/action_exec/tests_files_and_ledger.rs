@@ -768,10 +768,10 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     // Test nicht vorhersagen kann — daher Präfix-Matching statt eines
     // exakten Kommandos (s. `with_prefix_response`).
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S cp -p '/etc/nginx/nginx.conf' ", output(""))
-        .with_prefix_response("sudo -S ln -nT ", output(""))
-        .with_prefix_response("sudo -S rm -f ", output(""))
-        .with_prefix_response("sudo -S install -m 644 ", output(""));
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m 644 ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
 
     let mut session = test_session_allowing_everything(
@@ -787,7 +787,8 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     let mock_sftp = MockSftpSession::new()
         .with_file("/etc/nginx/nginx.conf", b"alte config".to_vec())
-        .with_permission_denied("/etc/nginx/nginx.conf");
+        .with_permission_denied("/etc/nginx/nginx.conf")
+        .with_lstat_prefix("/etc/nginx/nginx.conf.smartssh-backup-", false, false);
     session
         .set_sftp_for_tests(Box::new(mock_sftp.clone()))
         .await;
@@ -818,13 +819,13 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
     assert!(
         calls
             .iter()
-            .any(|(cmd, _)| cmd.starts_with("sudo -S cp -p")),
+            .any(|(cmd, _)| cmd.starts_with("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ")),
         "Backup muss über sudo -S cp -p laufen, tatsächliche Aufrufe: {calls:?}"
     );
     assert!(
         calls
             .iter()
-            .any(|(cmd, _)| cmd.starts_with("sudo -S install -m")),
+            .any(|(cmd, _)| cmd.starts_with("/bin/sh -c 'sudo -S install -m")),
         "Schreiben muss über sudo -S install laufen, tatsächliche Aufrufe: {calls:?}"
     );
     assert!(
@@ -848,9 +849,9 @@ async fn test_write_remote_file_sudo_fallback_used_when_password_configured() {
 async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     let path = "/etc/nginx/nginx.conf";
     let transport = MockSshTransport::default()
-        .with_prefix_response("sudo -S cp -p ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ", output(""))
         .with_prefix_response(
-            "sudo -S ln -nT ",
+            "/bin/sh -c 'sudo -S ln -n -- ",
             CommandOutput {
                 stdout: Vec::new(),
                 stderr: b"ln: failed to create hard link: File exists".to_vec(),
@@ -858,8 +859,8 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
                 truncated: false,
             },
         )
-        .with_prefix_response("sudo -S rm -f ", output(""))
-        .with_prefix_response("sudo -S install -m ", output(""));
+        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
         vec![
@@ -874,7 +875,8 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     let mock_sftp = MockSftpSession::new()
         .with_file(path, b"alte config".to_vec())
-        .with_permission_denied(path);
+        .with_permission_denied(path)
+        .with_lstat_prefix(format!("{path}.smartssh-backup-"), false, false);
     session.set_sftp_for_tests(Box::new(mock_sftp)).await;
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
@@ -893,15 +895,15 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
         .lock()
         .unwrap()
         .iter()
-        .map(|(cmd, _)| cmd.clone())
+        .map(|(cmd, _)| under_posix_sh_inner(cmd))
         .collect();
     let cp = calls
         .iter()
-        .find(|c| c.starts_with("sudo -S cp -p "))
+        .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap();
     let ln = calls
         .iter()
-        .find(|c| c.starts_with("sudo -S ln -nT "))
+        .find(|c| c.starts_with("sudo -S ln -n -- "))
         .unwrap();
     let tmp = cp.rsplit(' ').next().unwrap();
     assert!(
@@ -911,7 +913,7 @@ async fn test_sudo_fallback_backup_refuses_an_existing_backup_name() {
     assert!(
         calls
             .iter()
-            .any(|c| c.starts_with("sudo -S rm -f ") && c.contains(tmp)),
+            .any(|c| c.starts_with("sudo -S rm -f -- ") && c.contains(tmp)),
         "the sibling copy must be removed: {calls:?}"
     );
     assert!(
@@ -927,7 +929,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
     let path = "/etc/nginx/nginx.conf";
     let transport = MockSshTransport::default()
         .with_prefix_response(
-            "sudo -S cp -p ",
+            "/bin/sh -c 'sudo -S sh -c '\\''ulimit -f ",
             CommandOutput {
                 stdout: Vec::new(),
                 stderr: b"cp: cannot create regular file: Permission denied".to_vec(),
@@ -935,9 +937,9 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
                 truncated: false,
             },
         )
-        .with_prefix_response("sudo -S ln -nT ", output(""))
-        .with_prefix_response("sudo -S rm -f ", output(""))
-        .with_prefix_response("sudo -S install -m ", output(""));
+        .with_prefix_response("/bin/sh -c 'sudo -S ln -n -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S rm -f -- ", output(""))
+        .with_prefix_response("/bin/sh -c 'sudo -S install -m ", output(""));
     let stdin_calls = transport.stdin_calls_handle();
     let mut session = test_session_allowing_everything(
         vec![
@@ -971,11 +973,11 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
         .lock()
         .unwrap()
         .iter()
-        .map(|(cmd, _)| cmd.clone())
+        .map(|(cmd, _)| under_posix_sh_inner(cmd))
         .collect();
     let cp = calls
         .iter()
-        .find(|c| c.starts_with("sudo -S cp -p "))
+        .find(|c| c.starts_with("sudo -S sh -c 'ulimit -f "))
         .unwrap();
     let tmp = cp.rsplit(' ').next().unwrap();
     assert!(
@@ -985,7 +987,7 @@ async fn test_sudo_fallback_backup_failing_cp_fails_the_write_and_cleans_up() {
     assert!(
         calls
             .iter()
-            .any(|c| c.starts_with("sudo -S rm -f ") && c.contains(tmp)),
+            .any(|c| c.starts_with("sudo -S rm -f -- ") && c.contains(tmp)),
         "the sibling copy must be removed: {calls:?}"
     );
     assert!(
@@ -1519,6 +1521,7 @@ async fn test_persisted_command_result_contains_redacted_not_raw_secret() {
     )
     .await;
     session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID); // empty profile store below: not a deleted server (#1952)
     let emitter = TestEmitter::default();
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();

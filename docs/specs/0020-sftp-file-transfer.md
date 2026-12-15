@@ -157,11 +157,20 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Modus, eine neue bekommt 0644.
 4. Das Backup aus 4.2, Punkt 4 entsteht in diesem Fall ebenfalls mit Sudo
    (`sudo -S cp -p`), weil die Zieldatei sonst nicht kopierbar wäre. Auch
-   hier gilt, dass ein schon vorhandener Name oder Symlink am Backup-Pfad
-   nie überschrieben oder durchschrieben wird: Die Kopie entsteht zuerst
-   unter einem zufälligen Namen und wird dann ohne Überschreiben auf den
-   Backup-Namen gelinkt (auch ein dort vorhandenes Verzeichnis wird nicht als
-   Backup akzeptiert); scheitert das, scheitert der Schreibvorgang.
+   hier wird ein schon vorhandener Name oder Symlink am Backup-Pfad nie
+   überschrieben oder durchgeschrieben: Die Kopie entsteht zuerst unter einem
+   zufälligen Namen und wird dann ohne Überschreiben auf den Backup-Namen
+   gelinkt. Die App prüft über SFTP vor dem Linken, dass der Backup-Name
+   noch frei ist, und danach, dass er eine reguläre Datei ist, die mit der
+   Zwischenkopie in Größe, Rechten, Eigentümer, Gruppe und Änderungszeit
+   übereinstimmt; fehlt dem Eintrag der Dateityp, der Eigentümer, die Gruppe
+   oder die Änderungszeit (bei Backup-Name oder Zwischenkopie), gilt die
+   Prüfung als fehlgeschlagen. Da `ln` ohne `-T` läuft, kann es den Link als Eintrag in einem
+   Verzeichnis am Backup-Namen anlegen, wenn dieses Verzeichnis nach der
+   Freiheitsprüfung erscheint oder die Prüfung es nicht sehen kann. Die
+   Prüfung erkennt das (kein Backup wird akzeptiert), die Aktion scheitert vor
+   dem Schreiben mit einer Meldung, die den Grund nennt; die Zwischenkopie
+   und ein solcher Link werden nach Möglichkeit entfernt. Scheitert das Backup, scheitert der Schreibvorgang.
    Auch hier gilt die Größenbegrenzung: Liefert die Datei beim Lesen mehr
    Bytes, als ihre Größenabfrage meldet, scheitert die Aktion, bevor ein
    Sudo-Befehl läuft – kein Backup, die Zieldatei bleibt unverändert; die
@@ -169,10 +178,23 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    größer als ihre gemeldete Größe, Datei nicht geändert). Lässt
    sich die Datei ohne Sudo gar nicht lesen, läuft die Sudo-Kopie weiter; der
    SHA-256-Wert „vorher“ fehlt dann.
-   Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert.
+   Die Sudo-Kopie prüft nicht, ob sich die Datei währenddessen ändert, ist
+   aber selbst größenbegrenzt: `cp -p` läuft unter einem Dateigrößen-Limit (`ulimit -f`) von der gemeldeten Größe der Datei
+   plus einem Byte, aufgerundet auf ganze Blöcke. Wächst die Datei über das
+   Limit (auch eine ohne Sudo nicht lesbare Datei), bricht die Kopie ab, die Teilkopie wird mit Sudo entfernt, die
+   Zieldatei wird nicht geschrieben, und die Aktion endet mit demselben
+   sichtbaren Fehler wie oben (Datei größer als ihre gemeldete Größe, Backup
+   abgebrochen) und einem Eintrag „Datei-Schreiben fehlgeschlagen“ im Protokoll (Spec 0057).
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
+
+Die Sudo-Kommandos aus Punkt 3 und 4 laufen unter `/bin/sh -c`, unabhängig
+von der Login-Shell des Kontos (bash, zsh, csh/tcsh, fish …). Pfade sind so
+gequotet, dass jede dieser Shells sie gleich liest; `'`, `\` und `!` im Pfad
+stehen maskiert außerhalb der Anführungszeichen, und die Pfade folgen auf
+`--`, damit `cp`, `ln`, `rm` und `install` keinen als Option lesen. Ein Pfad mit Steuerzeichen
+(z. B. Zeilenumbruch) wird vor dem ersten Sudo-Kommando abgelehnt.
 
 Der Sudo-Fallback führt Kommandos aus. Erlaubt der Server keine
 Befehlsausführung, wird er weder angekündigt noch versucht und löst keine
@@ -370,7 +392,13 @@ Retina-Skalierung ein Ablegen über dem Dateibrowser nicht beim Chat landet.
   - Eigenschaften zeigen den Typ als Link (auf Ordner / auf Datei / defekt)
     und das Linkziel.
   - **Rekursive Operationen** (Löschen, chmod/chown rekursiv, Ordner-Download-Baum) folgen einem Link nie in den Zielordner;
-    Löschen entfernt nur den Link. Ob ein Schreibvorgang das Ziel oder den
+    Löschen entfernt nur den Link. Wird ein Ordner im Baum erst während
+    eines rekursiven Löschens, chmod oder chown durch einen Link ersetzt,
+    bricht die Aktion ab, statt dem Link zu folgen; im erhöhten Modus laufen
+    Löschen, chmod und chown dort als ein Befehl auf dem Server, soweit die
+    Werkzeuge des Servers dafür als sicher erkannt werden, sonst als geprüfte
+    Einzelschritte (Spec 0054, Teil 3).
+    Ob ein Schreibvorgang das Ziel oder den
     Link ersetzt, ist nicht festgelegt und hängt vom Server ab; das betrifft
     etwa Pfade unter `sites-enabled`.
 - **Backups** (`.smartssh-backup-*`) sammeln sich auf dem Server an; die App

@@ -66,6 +66,7 @@ pub mod host_key_store;
 pub mod identity_file;
 pub mod ids;
 pub mod key_files;
+pub mod local_open;
 /// Issue #89: which local paths the file browser may read (upload,
 /// overwrite preview, edit-session polling).
 pub mod local_path_grants;
@@ -99,6 +100,8 @@ pub mod second_opinion;
 /// Spec 0101, A10/A11: der einmalige Umzug der Secrets aus dem
 /// Schlüsselbund in die verschlüsselte Datenbank.
 pub mod secret_migration;
+/// Issue #1719: security settings in the encrypted database.
+pub mod security_settings;
 pub mod server_credentials;
 pub mod server_guards;
 pub mod server_paths;
@@ -114,10 +117,11 @@ pub mod single_instance;
 pub mod ssh_config_import;
 /// Spec 0102: Startverzeichnis für Terminal und Dateibrowser.
 pub mod start_directory;
-/// Spec 0101, A3/A5: Texte der Startdialoge mit Wahl (D1–D4 und die
+/// Spec 0101, A3/A5: Texte der Startdialoge mit Wahl (D1–D5 und die
 /// zweiten Bestätigungen).
 pub mod startup_choice_dialogs;
 pub mod startup_error_messages;
+pub mod startup_texts;
 pub mod state;
 pub mod status;
 /// Issue #90: Sitzungs-System-Prompt auf Deutsch und Englisch, gewählt

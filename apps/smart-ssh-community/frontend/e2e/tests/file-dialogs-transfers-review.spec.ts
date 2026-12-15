@@ -99,7 +99,7 @@ test("local edit upload dialog is captured", async ({ app }) => {
     read_local_text_preview: { result: { text: null, size: 1_179_648 } },
     sftp_read_text: { error: { code: "binary", message: "binary file" } },
     sftp_stat: { result: file },
-    "plugin:opener|open_path": { result: null },
+    open_edit_copy: { result: null },
   });
   await app.page.getByRole("button", { name: /^Actions: app.bin$/ }).click();
   await app.page.getByRole("menuitem", { name: "Open locally…", exact: true }).click();

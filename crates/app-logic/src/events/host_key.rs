@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use super::{emit, EventEmitter};
+use crate::dto::StoredHostKeyDto;
 use crate::event_names as names;
 use crate::ids::SessionId;
 
@@ -38,6 +39,10 @@ pub(crate) struct HostKeyVerificationNeededPayload {
     /// Algorithm name of the key the server offers now (e.g.
     /// `ssh-ed25519`); `null` when it cannot be determined. Display-only.
     key_type: Option<String>,
+    /// Only for `kind: Mismatch` when the host has no stored key of the
+    /// offered algorithm: the keys stored for it (algorithm and
+    /// fingerprint), shown as "known". Empty otherwise. Display-only.
+    known_keys: Vec<StoredHostKeyDto>,
     /// Name the user gave the saved server this connection belongs to;
     /// `None` when there is none. Display-only: never used for the trust
     /// decision or the known-hosts entry.
@@ -59,6 +64,7 @@ pub fn emit_host_key_verification_needed(
     fingerprint: String,
     expected_fingerprint: Option<String>,
     key_type: Option<String>,
+    known_keys: Vec<StoredHostKeyDto>,
     server_name: Option<String>,
 ) {
     emit(
@@ -73,6 +79,7 @@ pub fn emit_host_key_verification_needed(
             fingerprint,
             expected_fingerprint,
             key_type,
+            known_keys,
             server_name,
         },
     );

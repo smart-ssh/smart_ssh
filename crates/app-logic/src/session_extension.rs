@@ -3,8 +3,8 @@
 //! An edition can register any number of [`SessionExtension`]s (combined by
 //! [`CompositeSessionExtension`]). It contributes
 //! (1) a text section for the AI session context of a server, (2) literal
-//! secret values the per-server redactor must mask and (3) gets told when a
-//! server or group was deleted. The core only calls the trait; it does not
+//! secret values the per-server redactor must mask, (3) a veto over a
+//! connect and (4) gets told when a server or group was deleted. The core only calls the trait; it does not
 //! know what the extension stores. Without an extension nothing changes:
 //! no section in the prompt, the redactor holds the built-in patterns and
 //! the sudo password only.
@@ -32,10 +32,12 @@ pub const CONNECT_REFUSED_CODE: &str = "CONNECT_REFUSED";
 /// user as is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectRefusal {
+    /// Shown to the user as is.
     pub message: String,
 }
 
 impl ConnectRefusal {
+    /// A refusal with the user-facing `message`.
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
@@ -133,6 +135,7 @@ pub struct CompositeSessionExtension {
 }
 
 impl CompositeSessionExtension {
+    /// Combines `extensions`, asked in this order.
     pub fn new(extensions: Vec<std::sync::Arc<dyn SessionExtension>>) -> Self {
         Self { extensions }
     }
@@ -236,7 +239,8 @@ pub async fn server_scope_lookup(store: &dyn ProfileStore, server: &Server) -> (
 pub struct ScopeLookup {
     /// `None` only when the server is not stored (and not local).
     pub scope: Option<ServerScope>,
-    /// The profile store failed: the scope may lack groups or tags, so
+    /// The profile store failed or the tags of the local pseudo-server could
+    /// not be read: the scope may lack groups or tags, so
     /// secrets may be unknown to the redactor (issue #843).
     pub incomplete: bool,
 }
@@ -254,20 +258,27 @@ pub async fn scope_for_id(
 /// [`scope_for_id`] that tells "server not stored" (`ServerNotFound`: no
 /// scope, complete) from a store failure (scope with at least the server id,
 /// flagged incomplete, so server-level secrets stay masked; issue #843).
+/// [`LocalTags`] tells the local pseudo-server (no stored row) from a stored
+/// server; unreadable local tags give the same incomplete lookup as a store
+/// failure.
 pub async fn scope_lookup(
     store: &dyn ProfileStore,
     server_id: ServerId,
-    local_tags: Option<Vec<String>>,
+    local_tags: impl Into<LocalTags>,
 ) -> ScopeLookup {
-    if let Some(tags) = local_tags {
-        return ScopeLookup {
-            scope: Some(ServerScope {
-                server_id,
-                group_chain: Vec::new(),
-                tags,
-            }),
-            incomplete: false,
-        };
+    match local_tags.into() {
+        LocalTags::Tags(tags) => {
+            return ScopeLookup {
+                scope: Some(ServerScope {
+                    server_id,
+                    group_chain: Vec::new(),
+                    tags,
+                }),
+                incomplete: false,
+            }
+        }
+        LocalTags::Unreadable => return incomplete_lookup(server_id, "local_tags_unreadable"),
+        LocalTags::NotLocal => {}
     }
     match store.get_server(&server_id).await {
         Ok(server) => {
@@ -281,22 +292,44 @@ pub async fn scope_lookup(
             scope: None,
             incomplete: false,
         },
-        Err(_) => {
-            // Error kind only, never the message (ADR 0086).
-            tracing::warn!(
-                server_id = %server_id.0,
-                error_kind = "store_error",
-                "get_server failed — the extension scope has only the server id"
-            );
-            ScopeLookup {
-                scope: Some(ServerScope {
-                    server_id,
-                    group_chain: Vec::new(),
-                    tags: Vec::new(),
-                }),
-                incomplete: true,
-            }
-        }
+        Err(_) => incomplete_lookup(server_id, "store_error"),
+    }
+}
+
+/// The local pseudo-server's tags for [`scope_lookup`]: the local server has
+/// no stored row, so its tags come from the caller.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LocalTags {
+    /// A stored server: the scope comes from the profile store.
+    NotLocal,
+    /// The local pseudo-server with its tags.
+    Tags(Vec<String>),
+    /// The local pseudo-server, but its tags cannot be read.
+    Unreadable,
+}
+
+impl From<Option<Vec<String>>> for LocalTags {
+    fn from(tags: Option<Vec<String>>) -> Self {
+        tags.map_or(Self::NotLocal, Self::Tags)
+    }
+}
+
+/// A lookup with only the server id, flagged incomplete (issue #843): the
+/// scope may lack groups or tags, so server-level secrets stay masked. Logs
+/// the kind of failure only, never the message (ADR 0086).
+fn incomplete_lookup(server_id: ServerId, error_kind: &str) -> ScopeLookup {
+    tracing::warn!(
+        server_id = %server_id.0,
+        error_kind,
+        "scope lookup failed — the extension scope has only the server id"
+    );
+    ScopeLookup {
+        scope: Some(ServerScope {
+            server_id,
+            group_chain: Vec::new(),
+            tags: Vec::new(),
+        }),
+        incomplete: true,
     }
 }
 
@@ -456,7 +489,7 @@ pub async fn rebuild_redactors_for_sessions(
             scope_complete = !incomplete;
             scope.group_chain
         }
-        // Not stored (e.g. the local pseudo-server): no groups, as before.
+        // Not stored (e.g. the local pseudo-server): no groups.
         Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => Vec::new(),
         Err(_) => {
             // Error kind only, never the message (ADR 0086).

@@ -9,12 +9,16 @@
 //! und der dort genannte Review-Befund, der genau diesen Schritt
 //! vorschlug).
 //!
-//! **Der Umzug (A12):** Ein Token aus `settings.json` wird mit gleichem
-//! Wert übernommen — schreiben, **zurücklesen, vergleichen** —, und erst
-//! danach dort entfernt. Dieselbe Reihenfolge wie beim Secret-Umzug (A10):
-//! Erst wenn der neue Ort den Wert nachweislich hergibt, verschwindet der
-//! alte. Ein Abbruch in der Mitte lässt das Token in `settings.json`
-//! stehen; der nächste Start holt den Umzug nach.
+//! **Der Umzug (A12):** Ein Token aus `settings.json` wird nur im bestätigten
+//! Start (Umwandlung einer Klartext-Datenbank bestätigt, Issue #1718)
+//! übernommen; in jedem anderen Start wird es ungenutzt entfernt, und fehlt
+//! der Datenbank ein Token, entsteht ein neues. Die
+//! Übernahme schreibt mit gleichem Wert, **liest zurück, vergleicht**, und
+//! entfernt erst danach das alte. Dieselbe Reihenfolge wie beim Secret-Umzug
+//! (A10): Erst wenn der neue Ort den Wert nachweislich hergibt, verschwindet
+//! der alte. Ein Abbruch in der Mitte lässt das Token in `settings.json`
+//! stehen; ebenso „Beenden“ in D5 (Klartext-Datenbank gefunden), dann kommt
+//! die Rückfrage beim nächsten Start erneut.
 //!
 //! **Tauri-frei**, damit T12 ohne Fenster und ohne echte `settings.json`
 //! läuft: Der alte Ablageort steckt hinter [`LegacyMcpTokenFile`].
@@ -35,6 +39,12 @@ use crate::error::{secret_store_error, CommandResult};
 pub trait LegacyMcpTokenFile {
     /// Das Token aus `settings.json`, falls dort noch eines steht.
     fn read_token(&self) -> CommandResult<Option<String>>;
+
+    /// Whether a token from `settings.json` may still be adopted. `false` for
+    /// a database that was created empty (the file was written without its
+    /// key, Spec 0101, A12.1) and once the move has happened; a token in the
+    /// file is then only removed, never read as the token.
+    fn adoption_allowed(&self) -> CommandResult<bool>;
 
     /// Entfernt den Schlüssel aus `settings.json` und schreibt die Datei.
     fn remove_token(&self) -> CommandResult<()>;
@@ -112,11 +122,18 @@ fn remove_legacy_token_best_effort(legacy: &dyn LegacyMcpTokenFile) {
 ///    gescheitert; das wird hier nachgeholt, nicht ignoriert. Ein leeres
 ///    oder nur aus Leerzeichen bestehendes Token in der Datenbank wird
 ///    durch ein neu erzeugtes ersetzt (Issue #115).
-/// 2. **Kein Token in der Datenbank, eines in `settings.json`** → Umzug:
-///    schreiben, zurücklesen, vergleichen, dann dort entfernen. Der Wert
-///    bleibt **gleich** (A12) — ein neues Token würde jede bestehende
-///    Client-Konfiguration ungültig machen, ohne dass der Nutzer es
-///    merkt.
+/// 2. **Kein Token in der Datenbank, eines in `settings.json`, und die
+///    Umwandlung einer Klartext-Datenbank wurde in diesem Start bestätigt**
+///    (`conversion_confirmed`) → Umzug: schreiben, zurücklesen, vergleichen,
+///    dann dort entfernen. Der Wert bleibt **gleich** (A12) — ein neues
+///    Token würde jede bestehende Client-Konfiguration ungültig machen,
+///    ohne dass der Nutzer es merkt. **Ohne** diese Bestätigung wird das
+///    Token aus der Datei nicht benutzt, sondern nur entfernt, und es
+///    entsteht wie in Fall 3 ein neues: Sonst bestimmte, wer `settings.json`
+///    schreiben kann, das Token einer frisch angelegten Datenbank.
+///    Auch dann nur, solange [`LegacyMcpTokenFile::adoption_allowed`] es
+///    erlaubt: Für eine neu angelegte Datenbank (A12.1) wird ein Token aus
+///    der Datei nie übernommen, sondern wie ein Rest entfernt.
 /// 3. **Nirgends eines** → erzeugen und nur in die Datenbank schreiben.
 ///
 /// Ein [`CredentialError::Backend`] des Speichers wird **nicht** als „kein
@@ -126,6 +143,7 @@ fn remove_legacy_token_best_effort(legacy: &dyn LegacyMcpTokenFile) {
 pub fn load_or_init_token(
     credentials: &(dyn CredentialStore + Send + Sync),
     legacy: &dyn LegacyMcpTokenFile,
+    conversion_confirmed: bool,
     generate: &dyn Fn() -> String,
 ) -> CommandResult<String> {
     match credentials.get(&token_reference()) {
@@ -157,7 +175,12 @@ pub fn load_or_init_token(
             // heißt MCP ohne Geheimnis. Also nicht übernehmen, sondern ein
             // richtiges erzeugen; der leere Alt-Eintrag wird unten
             // mitentfernt.
-            if let Some(token) = legacy.read_token()?.filter(|t| !t.trim().is_empty()) {
+            let adoptable = if conversion_confirmed && legacy.adoption_allowed()? {
+                legacy.read_token()?.filter(|t| !t.trim().is_empty())
+            } else {
+                None
+            };
+            if let Some(token) = adoptable {
                 write_and_verify(credentials, &token)?;
                 // Erst jetzt — der neue Ort hat den Wert nachweislich
                 // hergegeben.
@@ -194,6 +217,8 @@ pub fn regenerate_token(
     remove_legacy_token_best_effort(legacy);
     Ok(token)
 }
+
+pub mod start;
 
 #[cfg(test)]
 mod tests;

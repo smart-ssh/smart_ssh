@@ -158,8 +158,8 @@ einem hängenden Dialog.
 
 **5b — Host-Key-Bestätigung.**
 
-- Die Abfrage wartet höchstens so lange wie eine Aktions-Bestätigung (eine
-  Stunde). Geht das Frontend verloren, hängt der Verbindungsaufbau nicht ewig.
+- Die Abfrage wartet höchstens eine Stunde (kürzer als eine
+  Aktions-Bestätigung, die drei Tage gilt). Geht das Frontend verloren, hängt der Verbindungsaufbau nicht ewig.
 - **Zeitablauf ist Ablehnung.** Ein Host-Key wird durch Zeitablauf nie
   akzeptiert und nie als bekannt gespeichert. Die Verbindung endet mit der
   Meldung, dass die Host-Key-Bestätigung nicht rechtzeitig beantwortet wurde

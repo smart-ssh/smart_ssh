@@ -56,6 +56,8 @@ struct Inner {
     posix_rename: bool,
     /// Issue #1714: paths whose chunked/ranged reads fail.
     read_fails_for: HashSet<String>,
+    /// Path -> the server's status text a capped read fails with.
+    read_errors: HashMap<String, String>,
     /// Issue #1714: `stat` size override per path (a file that is larger than
     /// reported, like a grown log or an endless special file).
     reported_sizes: HashMap<String, u64>,
@@ -78,6 +80,34 @@ struct Inner {
     dirs: HashSet<String>,
     /// Issue #1291: symbolic link path -> target string for `read_link`.
     links: std::collections::HashMap<String, String>,
+    /// Spec 0054, part 3: answers of `real_path`.
+    real_paths: std::collections::HashMap<String, String>,
+    /// Rules asked first by `lstat`; the first one that answers wins over
+    /// stored files (for names the test cannot predict, e.g. a link made by a
+    /// privileged `ln`).
+    lstat_rules: Vec<LstatRule>,
+}
+
+/// Answer of an `lstat` rule for a path, or `None` if the rule does not apply.
+pub type LstatRule = Arc<dyn Fn(&str) -> Option<Result<RemoteEntry, SshError>> + Send + Sync>;
+
+/// A mock entry for `lstat` with the given kind: a directory, a symlink or,
+/// with both `false`, a regular file whose type is reported.
+pub fn lstat_entry(path: &str, is_dir: bool, is_symlink: bool) -> RemoteEntry {
+    RemoteEntry {
+        name: path.rsplit('/').next().unwrap_or(path).to_string(),
+        path: path.to_string(),
+        is_dir,
+        size: 0,
+        permissions: 0o644,
+        modified: chrono::DateTime::from_timestamp(1_700_000_000, 0),
+        uid: Some(0),
+        gid: Some(0),
+        owner: None,
+        group: None,
+        is_symlink,
+        is_regular_file: Some(!is_dir && !is_symlink),
+    }
 }
 
 #[derive(Default, Clone)]
@@ -106,6 +136,15 @@ impl MockSftpSession {
         lock_tolerating_poison(&self.inner)
             .permission_denied_paths
             .insert(path.into());
+        self
+    }
+
+    /// `read_file_capped` of `path` fails with `message` as the server's
+    /// status text (a text the server chooses).
+    pub fn with_read_error(self, path: impl Into<String>, message: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .read_errors
+            .insert(path.into(), message.into());
         self
     }
 
@@ -234,6 +273,51 @@ impl MockSftpSession {
         self
     }
 
+    /// Spec 0054, part 3: `real_path` returns `canonical` for `path`
+    /// (otherwise it reports "unsupported" like the trait default).
+    pub fn with_real_path(self, path: impl Into<String>, canonical: impl Into<String>) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .real_paths
+            .insert(path.into(), canonical.into());
+        self
+    }
+
+    /// `lstat` of a path starting with `prefix` reports a directory, a symlink
+    /// or, with both `false`, a regular file (taking precedence over a stored
+    /// file of that name) — but only from the second such `lstat` on; the
+    /// first one fails as "not found", the state before a privileged `ln`
+    /// creates the name.
+    pub fn with_lstat_prefix(
+        self,
+        prefix: impl Into<String>,
+        is_dir: bool,
+        is_symlink: bool,
+    ) -> Self {
+        let prefix = prefix.into();
+        let seen = std::sync::atomic::AtomicBool::new(false);
+        self.with_lstat_rule(move |path| {
+            if !path.starts_with(prefix.as_str()) {
+                return None;
+            }
+            if !seen.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return Some(Err(MockSftpSession::not_found(path)));
+            }
+            Some(Ok(lstat_entry(path, is_dir, is_symlink)))
+        })
+    }
+
+    /// Adds an `lstat` rule (see [`LstatRule`]); rules are asked in the order
+    /// they were added.
+    pub fn with_lstat_rule(
+        self,
+        rule: impl Fn(&str) -> Option<Result<RemoteEntry, SshError>> + Send + Sync + 'static,
+    ) -> Self {
+        lock_tolerating_poison(&self.inner)
+            .lstat_rules
+            .push(Arc::new(rule));
+        self
+    }
+
     /// Aufrufe in Reihenfolge, seit Erzeugung dieses (ggf. geklonten)
     /// Handles — s. Modul-Doc-Kommentar zum `Arc`-Zustand.
     pub fn calls(&self) -> Vec<String> {
@@ -344,6 +428,7 @@ impl SftpSession for MockSftpSession {
                     owner: None,
                     group: None,
                     is_symlink: false,
+                    is_regular_file: Some(true),
                 })
             })
             .collect())
@@ -368,6 +453,9 @@ impl SftpSession for MockSftpSession {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("read_file_capped {path}"));
         inner.capped_limits.push(max_bytes);
+        if let Some(message) = inner.read_errors.get(path) {
+            return Err(SshError::SftpPermissionDenied(message.clone()));
+        }
         let content = inner
             .files
             .get(path)
@@ -576,6 +664,16 @@ impl SftpSession for MockSftpSession {
             .ok_or_else(|| SshError::ChannelError(format!("not a link: {path}")))
     }
 
+    async fn real_path(&mut self, path: &str) -> Result<String, SshError> {
+        let mut inner = lock_tolerating_poison(&self.inner);
+        inner.calls.push(format!("real_path {path}"));
+        inner
+            .real_paths
+            .get(path)
+            .cloned()
+            .ok_or_else(|| SshError::ChannelError("real_path is not supported".into()))
+    }
+
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("stat {path}"));
@@ -598,6 +696,7 @@ impl SftpSession for MockSftpSession {
                 owner: None,
                 group: None,
                 is_symlink: false,
+                is_regular_file: Some(false),
             });
         }
         let reported = inner
@@ -619,6 +718,7 @@ impl SftpSession for MockSftpSession {
                 owner: None,
                 group: None,
                 is_symlink: false,
+                is_regular_file: Some(true),
             })
             .ok_or_else(|| Self::not_found(path))
     }
@@ -630,6 +730,9 @@ impl SftpSession for MockSftpSession {
     async fn lstat(&mut self, path: &str) -> Result<RemoteEntry, SshError> {
         let mut inner = lock_tolerating_poison(&self.inner);
         inner.calls.push(format!("lstat {path}"));
+        if let Some(answer) = inner.lstat_rules.iter().find_map(|rule| rule(path)) {
+            return answer;
+        }
         inner
             .files
             .get(path)
@@ -645,6 +748,7 @@ impl SftpSession for MockSftpSession {
                 owner: None,
                 group: None,
                 is_symlink: false,
+                is_regular_file: Some(true),
             })
             .ok_or_else(|| Self::not_found(path))
     }

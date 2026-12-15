@@ -89,6 +89,9 @@ pub enum PromptKind {
     StartOverOrQuit,
     /// „Neuen Schlüssel erzeugen“ / „Beenden“ (D4).
     NewKeyOrQuit,
+    /// „Umwandeln und fortfahren“ / „Beenden“ (Klartext-Datenbank gefunden,
+    /// D5, Issue #1718).
+    ConvertOrQuit,
     /// Zweite Bestätigung zu „Neu anfangen“ (A5).
     ConfirmStartOver,
     /// Zweite Bestätigung zu „Neuen Schlüssel erzeugen“ (A5/D4).
@@ -116,6 +119,8 @@ pub enum StartupPromptAnswer {
     Quit,
     StartOver,
     GenerateNewKey,
+    /// Issue #1718: „Umwandeln und fortfahren“.
+    ConvertAndContinue,
     ContinueWithoutMigration,
     /// A3, D1, dritter Knopf: „Master-Passwort einrichten“ (A13).
     SetUpMasterPassword,
@@ -155,6 +160,7 @@ fn kind_for(dialog: &StartupDialog) -> PromptKind {
         } => PromptKind::RetryOrQuit,
         StartupDialog::D2 | StartupDialog::D3 => PromptKind::StartOverOrQuit,
         StartupDialog::D4 => PromptKind::NewKeyOrQuit,
+        StartupDialog::PlaintextFound { .. } => PromptKind::ConvertOrQuit,
     }
 }
 
@@ -186,6 +192,9 @@ fn choice_for(kind: PromptKind, answer: StartupPromptAnswer) -> StartupChoice {
         (PromptKind::StartOverOrQuit, StartupPromptAnswer::StartOver) => StartupChoice::StartOver,
         (PromptKind::NewKeyOrQuit, StartupPromptAnswer::GenerateNewKey) => {
             StartupChoice::GenerateNewKey
+        }
+        (PromptKind::ConvertOrQuit, StartupPromptAnswer::ConvertAndContinue) => {
+            StartupChoice::ConvertAndContinue
         }
         (_, other) => {
             if other != StartupPromptAnswer::Quit && other != StartupPromptAnswer::Cancel {
@@ -463,6 +472,12 @@ impl StartupPrompt for WindowStartupPrompt {
             StartupDialog::D2 => texts::d2_not_readable_text(path, self.language),
             StartupDialog::D3 => texts::d3_unusable_key_text(path, self.language),
             StartupDialog::D4 => texts::d4_new_key_for_plaintext_text(path, self.language),
+            StartupDialog::PlaintextFound { generates_key } => texts::plaintext_found_text(
+                path,
+                &texts::PlaintextFileInfo::read(path),
+                generates_key,
+                self.language,
+            ),
         };
 
         let answer = self.request(StartupPromptRequest {
@@ -894,6 +909,27 @@ mod tests {
         assert_eq!(kind_for(&StartupDialog::D2), PromptKind::StartOverOrQuit);
         assert_eq!(kind_for(&StartupDialog::D3), PromptKind::StartOverOrQuit);
         assert_eq!(kind_for(&StartupDialog::D4), PromptKind::NewKeyOrQuit);
+        for generates_key in [false, true] {
+            assert_eq!(
+                kind_for(&StartupDialog::PlaintextFound { generates_key }),
+                PromptKind::ConvertOrQuit
+            );
+        }
+        // Issue #1718: nur diese Frageart nimmt „Umwandeln“ an.
+        assert_eq!(
+            choice_for(
+                PromptKind::ConvertOrQuit,
+                StartupPromptAnswer::ConvertAndContinue
+            ),
+            StartupChoice::ConvertAndContinue
+        );
+        assert_eq!(
+            choice_for(
+                PromptKind::NewKeyOrQuit,
+                StartupPromptAnswer::ConvertAndContinue
+            ),
+            StartupChoice::Quit
+        );
 
         // Und die Aussage über den Umzugs-Dialog zu Ende geführt: Keine
         // seiner beiden Formen zeigt den dritten Knopf, egal was er sonst

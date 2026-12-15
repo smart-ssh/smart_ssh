@@ -102,7 +102,7 @@ npm run test:e2e:ui   # Playwright UI mode, for local debugging
 `#[tauri::command]` is not in `generate_handler!`, a `generate_handler!`
 entry has no definition, a non-test frontend file `invoke`s an
 unregistered name, or a name in the startup gate's allow list is not
-registered (issue #101). Then `npm run check-events` (`scripts/check-event-names.mjs`, issue #918) fails when the event name constants in `crates/app-logic/src/event_names.rs` and `src/api/eventNames.ts` drift apart or a `listen(`/`once(` call uses a string literal. Then it runs `npm run check-a11y-rules`
+registered (issue #101). Then `npm run check-events` (`scripts/check-event-names.mjs`, issue #918) fails when the event name constants in `crates/app-logic/src/event_names.rs` and `src/api/eventNames.ts` drift apart or a `listen(`/`once(` call uses a string literal. Then `npm run check-error-codes` (`scripts/check-error-codes.mjs`, issue #1772) fails when an error code in a Rust `CODES` list (or in the `CommandError::with_code` uniqueness test in `crates/app-logic/src/error.rs`, or passed as the code of a non-test `with_code(…)` / `.or_code(…)` call) is missing in `KNOWN_ERROR_CODES` in `src/api/errorCodes.ts`, or a `KNOWN_ERROR_CODES` entry is named by no Rust file; deliberate exceptions are listed with a reason in the script (`RUST_ONLY`, `FRONTEND_ONLY`), a stale exception fails too. A call whose code is computed fails unless it is listed in `COMPUTED_CODE_SITES` with a reason; entries with a `mapping` function must list exactly the codes that function hands out (a new `match` arm fails the check), entries with `callers` exactly the code arguments of that function's calls, and an entry without a matching call fails as stale. Then it runs `npm run check-a11y-rules`
 (`scripts/check-a11y-lint-rules.mjs`, issue #146): it fails when a
 `jsx-a11y` rule that the installed oxlint enables is not listed with
 `error` in `.oxlintrc.json` (Spec 0100 A6.1, ADR 0116) — after an oxlint
@@ -169,6 +169,8 @@ crates/
 │   ├── ai/                  # AI provider abstraction + output redaction
 │   ├── profiles/              # server/group/credential domain types
 │   └── entitlements.rs         # `Feature` enum and `EntitlementProvider` trait
+├── shell-syntax/        # shell tokenizer, parser, syntax tree with byte spans;
+│                        # no workspace dependency, no async/UI/SSH dependency (ADR 0176)
 ├── ssh-transport/       # concrete SshTransport impl (russh + local pseudo-server)
 ├── persistence-sqlite/  # concrete ProfileStore/PolicyStore impl
 ├── credentials-keyring/ # concrete CredentialStore impl (OS keychain)
@@ -242,7 +244,8 @@ inside the security logic itself.
 
 ## Security-critical modules — extra care
 
-`crates/core/src/filter/` (policy engine), `crates/core/src/risk/` (risk
+`crates/core/src/filter/` (policy engine), `crates/shell-syntax/` (shell
+parser the filter will build on), `crates/core/src/risk/` (risk
 classifier), `crates/core/src/ai/` output redaction, and credential
 handling (`credentials-keyring`, `crates/core/src/profiles/credentials.rs`)
 are the modules standing between an AI suggestion and something
@@ -275,8 +278,8 @@ irreversible happening on a real server. For changes here:
   (new outgoing connection, listener, MCP), an IPC command with side
   effects, a stored secret, an external process, or a trust boundary
   updates `THREAT-MODEL.md` in the same pull request. This applies to
-  `crates/core/src/filter/`, `crates/core/src/risk/`, `crates/core/src/ai/`,
-  `crates/core/src/profiles/credentials.rs`, `crates/credentials-keyring/`,
+  `crates/core/src/filter/`, `crates/shell-syntax/`, `crates/core/src/risk/`,
+  `crates/core/src/ai/`, `crates/core/src/profiles/credentials.rs`, `crates/credentials-keyring/`,
   `crates/app-logic/src/orchestration/`, `crates/mcp-server/`,
   `crates/ssh-transport/` and `crates/app-shell/src/elevated_sftp.rs`. If it
   does not need to change, the pull request description says

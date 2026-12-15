@@ -36,3 +36,18 @@ fn test_rejects_an_absolute_path() {
     assert!(safe_local_segment("/etc/passwd").is_err());
     assert!(safe_local_segment("/Users/u/.ssh/authorized_keys").is_err());
 }
+
+/// Spec 0054, Teil 4: unter Windows benennt ein `:` einen Datenstrom.
+#[test]
+fn test_rejects_a_colon_on_windows_only() {
+    for name in ["x.txt:y.lnk:$DATA", "a:b", "notes.txt:Zone.Identifier"] {
+        assert!(!is_safe_local_segment(name, true), "{name}");
+        // On Windows `a:` is a drive prefix, so the plain path check alone
+        // already refuses `a:b` there.
+        #[cfg(not(windows))]
+        assert!(is_safe_local_segment(name, false), "{name}");
+    }
+    assert!(is_safe_local_segment("readme.md", true));
+    #[cfg(windows)]
+    assert!(safe_local_segment("x.txt:y.lnk:$DATA").is_err());
+}

@@ -32,6 +32,8 @@ mod paths;
 mod policy_store;
 mod prompt_history_store;
 pub mod runtime_bridge;
+/// Issue #1719: security settings and trusted host keys in the database.
+mod security_store;
 mod server_columns;
 mod store;
 #[cfg(any(test, feature = "test-support"))]
@@ -58,6 +60,8 @@ mod tests_concurrent_writes;
 mod tests_credential_store;
 #[cfg(test)]
 mod tests_data_changes;
+#[cfg(test)]
+mod tests_delete_server_cleanup;
 /// Spec 0101 — eigene Datei: A4, A6–A8 und die Tests T1 (Teil),
 /// T4–T6, T19, T20.
 #[cfg(test)]
@@ -98,7 +102,8 @@ pub use ai_provider_store::{
 pub use backup_store::{
     is_content_secret_ref, AiProviderRow, ArchiveCounts, ArchiveOutcome, BackupStoreError,
     CopyMarked, CopyMarkerScope, DatabaseSnapshot, GroupRow, ImportPlan, NoteRevisionRow, RuleRow,
-    SecretRow, ServerRow, SqliteBackupStore, TagRow, BACKUP_KEY_REF, PENDING_HOST_KEYS_REF,
+    SecretRow, SecuritySettingRow, ServerRow, SqliteBackupStore, TagRow, BACKUP_KEY_REF,
+    PENDING_HOST_KEYS_REF,
 };
 pub use chat_session_store::{
     ChatSessionRemovalObserver, ChatSessionStoreError, ChatSessionSummary, SqliteChatSessionStore,
@@ -134,5 +139,6 @@ pub use paths::{
 };
 pub use policy_store::{PolicyStoreError, SqlitePolicyStore, StoredRule};
 pub use prompt_history_store::{PromptHistoryStoreError, SqlitePromptHistoryStore};
+pub use security_store::{HostKeyRecord, SecurityMigrationState, SqliteSecurityStore};
 pub use store::SqliteProfileStore;
 pub use time_zone::{device_time_zone_source, TimeZoneSource};
