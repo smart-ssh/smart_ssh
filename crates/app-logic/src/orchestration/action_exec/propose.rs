@@ -271,20 +271,6 @@ impl ProposeCtx<'_> {
     }
 }
 
-/// The category of an action for the pending-request report: only what kind
-/// of thing is asked, never its content.
-fn action_category(action: &AiAction) -> ActionCategory {
-    match action {
-        AiAction::SuggestCommand { .. } => ActionCategory::Command,
-        AiAction::ReadRemoteFile { .. } => ActionCategory::FileRead,
-        AiAction::WriteRemoteFile { .. } => ActionCategory::FileWrite,
-        AiAction::ProposeNoteUpdate { .. } => ActionCategory::NoteUpdate,
-        AiAction::GenerateDocument { .. } => ActionCategory::Document,
-        // A question is not an action to confirm; it never reaches this step.
-        AiAction::AskUser { .. } => ActionCategory::Command,
-    }
-}
-
 type MatchedRule = (
     Option<ssh_manager_core::filter::RuleId>,
     Option<ssh_manager_core::filter::RuleOrigin>,
@@ -822,9 +808,9 @@ async fn await_confirmation(
     // ends the request with the cleanup, on every path.
     let notice = ctx.session.begin_pending_request(
         if escalated {
-            PendingRequestKind::Escalation(action_category(&action))
+            PendingRequestKind::Escalation(ActionCategory::of(&action))
         } else {
-            PendingRequestKind::ActionConfirmation(action_category(&action))
+            PendingRequestKind::ActionConfirmation(ActionCategory::of(&action))
         },
         ctx.request_source(),
         Some(ctx.session_id),

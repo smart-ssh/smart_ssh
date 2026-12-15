@@ -34,6 +34,23 @@ pub enum ActionCategory {
     Provider,
 }
 
+impl ActionCategory {
+    /// The category of an action: only what kind of thing is asked, never
+    /// its content.
+    pub(crate) fn of(action: &ssh_manager_core::profiles::AiAction) -> Self {
+        use ssh_manager_core::profiles::AiAction;
+        match action {
+            AiAction::SuggestCommand { .. } => Self::Command,
+            AiAction::ReadRemoteFile { .. } => Self::FileRead,
+            AiAction::WriteRemoteFile { .. } => Self::FileWrite,
+            AiAction::ProposeNoteUpdate { .. } => Self::NoteUpdate,
+            AiAction::GenerateDocument { .. } => Self::Document,
+            // A question is not an action to confirm; it never reaches this step.
+            AiAction::AskUser { .. } => Self::Command,
+        }
+    }
+}
+
 /// The kind of request that waits for the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingRequestKind {
