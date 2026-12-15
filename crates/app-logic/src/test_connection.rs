@@ -377,7 +377,7 @@ async fn run_test_connection(
         Err(SshError::Timeout) => TestConnectionResult::Timeout,
         // Spec 0098, A4: Die Variante des Ergebnisses bleibt `NetworkError`
         // (§5: die Form von `TestConnectionResult` ändert sich nicht, es
-        // kommt nur ein Code-Wert hinzu) — der **Code** sagt jetzt aber den
+        // kommt nur ein Code-Wert hinzu) — der **Code** nennt aber den
         // Secret-Speicher als Ursache, und das Frontend zeigt dafür weder
         // „Netzwerkfehler" noch „Zugangsdaten konnten nicht aufgelöst
         // werden".

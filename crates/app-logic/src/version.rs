@@ -2,7 +2,7 @@
 //! `build.rs` als `SMART_SSH_BUILD_HASH`-Umgebungsvariable zur Compile-Zeit
 //! gesetzt (`"unknown"`, falls kein Git verfügbar war — s. dortiger
 //! Doc-Kommentar) und hier über `env!` in eine Konstante übernommen. Die
-//! Version selbst kommt weiterhin aus `tauri::AppHandle::package_info()`
+//! Version selbst kommt aus `tauri::AppHandle::package_info()`
 //! (liest `tauri.conf.json`, Spec 0048).
 
 /// Kurzer Git-Commit-Hash des gebauten Stands, z. B. `"a5b3e01"`, oder

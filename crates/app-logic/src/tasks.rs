@@ -465,6 +465,43 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn test_shutdown_shares_one_deadline_across_scopes() {
+        let sup = TaskSupervisor::new();
+        let mut releases = Vec::new();
+        for scope in [sup.app_scope(), sup.session_scope(Uuid::new_v4())] {
+            let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+            let (started_tx, started_rx) = oneshot::channel::<()>();
+            scope.spawn_blocking("stubborn", move || {
+                let _ = started_tx.send(());
+                let _ = release_rx.recv();
+            });
+            started_rx.await.expect("blocking task started");
+            releases.push(release_tx);
+        }
+        // Two lagging scopes, 3 s budget: with one shared deadline both
+        // reports are in once 4 s have passed; a full timeout per scope
+        // would still be waiting on the second one.
+        let reports = tokio::select! {
+            biased;
+            reports = sup.shutdown(Duration::from_secs(3)) => Some(reports),
+            () = async {
+                // Let the shutdown register its timer before the clock moves.
+                tokio::task::yield_now().await;
+                tokio::time::advance(Duration::from_secs(4)).await;
+                for _ in 0..20 {
+                    tokio::task::yield_now().await;
+                }
+            } => None,
+        };
+        for release in releases {
+            release.send(()).expect("release");
+        }
+        let reports = reports.expect("shutdown finished within the shared deadline");
+        assert_eq!(reports.len(), 2);
+        assert!(reports.iter().all(|r| r.timed_out));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn test_spawn_into_cancelled_scope_does_not_run() {
         let sup = TaskSupervisor::new();
         let scope = sup.app_scope();

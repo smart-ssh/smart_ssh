@@ -105,8 +105,7 @@ pub struct AppState {
     /// laufen. Der äußere Timeout und `SSH_CONNECT_LIMITS` bleiben beim
     /// Aufrufer — der Connector tauscht nur den Aufbau selbst aus.
     pub connector: Arc<dyn crate::test_connection::Connector>,
-    /// Spec 0009: echte, persistente Filter-Regeln statt des bisherigen
-    /// `NoRulesPolicyStore`-Platzhalters (s. `crate::policy`-Moduldoc). Kein
+    /// Spec 0009: echte, persistente Filter-Regeln (s. `crate::policy`-Moduldoc). Kein
     /// `Arc<dyn PolicyStore>` wie bei `profile_store`: `SqlitePolicyStore`
     /// ist `Clone` (s. dortiger Doc-Kommentar) und wird an mehreren Stellen
     /// per Wert in eine neue `FilterEngine` verschoben (`connect`,
@@ -118,10 +117,9 @@ pub struct AppState {
     /// im Chat-Eingabefeld — wie `policy_store` `Clone` statt `Arc<dyn ...>`
     /// (kein eigener Trait, teilt sich nur den `SqlitePool`).
     ///
-    /// **Kein `Option` mehr** (Issue #113): Früher fehlte der Store, wenn
-    /// der Schlüssel der feldweisen Verschlüsselung nicht aufzulösen war.
-    /// Seit Spec 0101 ist die Datenbank nur offen, wenn K vorlag, und seit
-    /// Issue #113 braucht kein Store mehr einen eigenen Schlüssel.
+    /// Kein `Option`: Die Datenbank ist nur offen, wenn der Schlüssel K
+    /// vorlag (Spec 0101), und kein Store braucht einen eigenen Schlüssel
+    /// (Issue #113).
     pub prompt_history_store: SqlitePromptHistoryStore,
     /// Spec 0034: persistente Chat-Sitzungen/-Nachrichten — wie
     /// `policy_store`/`prompt_history_store` `Clone` statt `Arc<dyn ...>`.

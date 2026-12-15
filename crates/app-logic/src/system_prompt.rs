@@ -136,7 +136,7 @@ pub const RESPONSE_LANGUAGES: &[ResponseLanguage] = &[
 ///
 /// `Default` ist Deutsch: Das ist nur der Platzhalter für noch nicht
 /// gebaute [`crate::compaction::SystemContextParts`] (Tests, Sitzungen vor
-/// dem ersten Aufbau) und entspricht dem Text vor Issue #90. Die
+/// dem ersten Aufbau) und entspricht dem deutschen Text. Die
 /// tatsächliche Wahl trifft immer [`prompt_language`], deren Rückfall
 /// Englisch ist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
