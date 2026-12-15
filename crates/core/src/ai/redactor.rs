@@ -51,12 +51,18 @@ pub const REDACTED_PLACEHOLDER: &str = "[REDACTED]";
 /// Teil 1, Punkt 2 — die Speicherung dieser Muster ist explizit noch nicht
 /// Teil dieses Schritts, s. Spec Abschnitt 5), akzeptiert
 /// [`DefaultOutputRedactor::with_extra_patterns`] zusätzliche `Regex`-Werte,
-/// die nach den eingebauten Mustern angewendet werden.
+/// die nach den eingebauten Mustern angewendet werden und zusätzlich im
+/// zweiten Durchgang (issue #1951, ADR 0179) auf dem Originaltext laufen.
+///
+/// The built-in patterns are one ordered list that the second pass (the
+/// values of whole secret key names, multi-word passphrases and block
+/// scalars) never changes; the result masks the union of both, so the second
+/// pass can only mask more (see `redactor_apply`).
 pub struct DefaultOutputRedactor {
     patterns: Vec<PatternRule>,
-    /// The user-defined literals (e.g. the session's sudo password). They run
-    /// in `patterns` as before and, in addition, on the original text as part
-    /// of the second pass (issue #1951, ADR 0179).
+    /// The user-defined literals (e.g. the session's sudo password). They are
+    /// also the last rules of `patterns` and, in addition, part of the second
+    /// pass on the original text (issue #1951, ADR 0179).
     literals: Vec<Regex>,
 }
 
@@ -292,7 +298,7 @@ const CMD_CONT: &str = r"(?:\\\r?\n)*";
 const HT_OPT: &str = r"(?:(?:[ \t]|\\\r?\n)+-[A-Za-z]+(?:(?:[ \t]|\\\r?\n)+\d+)?)";
 
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
-fn built_in_patterns() -> Vec<PatternRule> {
+pub(super) fn built_in_patterns() -> Vec<PatternRule> {
     let mut patterns: Vec<PatternRule> = vec![
         // Spec 0078 §3 (Q-BL-0248-02, Fund des regression-guard, gemessen):
         // KOPIEN der vier Schlüsselmuster ganz am Anfang der Liste. Die

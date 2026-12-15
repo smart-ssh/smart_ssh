@@ -37,7 +37,7 @@
 //! — the final result is unaffected.
 
 use super::redactor::{OutputRedactor, REDACTED_PLACEHOLDER};
-use super::redactor_key_names::ends_in_block_header;
+use super::redactor_key_names::{ends_in_block_header, indent_of};
 
 /// Already released raw output kept as left context for the next release.
 pub const CONTEXT_BYTES: usize = 4096;
@@ -187,70 +187,80 @@ fn trim_context(context: &mut Vec<u8>) -> bool {
     true
 }
 
-/// Number of leading blanks of a line, `None` for a blank line.
-fn indent_of(line: &str) -> Option<usize> {
-    let indent = line
-        .bytes()
-        .take_while(|b| matches!(b, b' ' | b'\t'))
-        .count();
-    (indent < line.len()).then_some(indent)
+/// How one view of the redactor sees a line of the context: its indentation
+/// (`None` for a blank line) and whether it ends in a block scalar header.
+type LineView = fn(&[u8]) -> (Option<usize>, bool);
+
+/// The line as it is, escape sequences included.
+fn raw_view(line: &[u8]) -> (Option<usize>, bool) {
+    let text = super::terminal_escapes::decode(line);
+    (indent_of(&text), ends_in_block_header(&text))
 }
 
-/// How the second redaction pass sees one line of the context: its indentation
-/// (`None` for a blank line) and whether it ends in a block scalar header.
-/// Decided on the raw and on the line without escape sequences, as the
-/// redactor masks the union of both views: the smaller indentation and either
-/// header count, so the cut never moves later than the redactor needs.
-fn line_view(line: &[u8]) -> (Option<usize>, bool) {
-    let raw = super::terminal_escapes::decode(line);
-    let stripped = super::terminal_escapes::strip(line);
-    let indent = match (indent_of(&raw), indent_of(&stripped)) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    };
-    let header = ends_in_block_header(&raw) || ends_in_block_header(&stripped);
-    (indent, header)
+/// The line with its escape sequences removed.
+fn stripped_view(line: &[u8]) -> (Option<usize>, bool) {
+    let text = super::terminal_escapes::strip(line);
+    (indent_of(&text), ends_in_block_header(&text))
 }
 
 /// The line start from which the context has to be kept: `start` itself, or
-/// the start of a block scalar header line that all non-blank lines from
-/// `start` on are indented deeper than (a line that is less indented than
-/// the key line ends the block, so only deeper lines can belong to one).
+/// the start of the outermost block scalar header line that the tail from
+/// `start` on may be the body of (a line that is less indented than the key
+/// line ends the block, so only deeper lines can belong to one). The redactor
+/// masks a block in the raw and in the stripped text and shows the union, so
+/// each of the two views is followed on its own and the earlier start wins.
 fn block_scalar_start(context: &[u8], start: usize) -> usize {
-    if start == 0 || !matches!(context[start - 1], b'\n' | b'\r') {
-        return start;
-    }
-    let mut limit = match context[start..]
-        .split(|b| *b == b'\n' || *b == b'\r')
-        .filter_map(|line| line_view(line).0)
+    // A tail that begins inside a line is judged by the whole line.
+    let from = context[..start]
+        .iter()
+        .rposition(|b| *b == b'\n' || *b == b'\r')
+        .map_or(0, |p| p + 1);
+    [raw_view as LineView, stripped_view as LineView]
+        .into_iter()
+        .filter_map(|view| header_line(context, from, view))
         .min()
-    {
-        Some(indent) if indent > 0 => indent,
-        _ => return start,
-    };
-    // Lines before `start`, newest first, as (offset, text).
-    let mut end = start;
+        .map_or(start, |header| header.min(start))
+}
+
+/// The start of the outermost block scalar header line behind which the lines
+/// from `from` on are indented deeper, as `view` sees them.
+fn header_line(context: &[u8], from: usize, view: LineView) -> Option<usize> {
+    // A blank-only tail has no limit yet: the next lines may still be the
+    // body of the header in front of it.
+    let mut limit = context[from..]
+        .split(|b| *b == b'\n' || *b == b'\r')
+        .filter_map(|line| view(line).0)
+        .min()
+        .unwrap_or(usize::MAX);
+    if limit == 0 {
+        return None;
+    }
+    // The first line of the tail is kept whole, so its own header counts.
+    let first = context[from..]
+        .split(|b| *b == b'\n' || *b == b'\r')
+        .next()
+        .unwrap_or_default();
+    let mut found = view(first).1.then_some(from);
+    // Lines before `from`, newest first.
+    let mut end = from;
     while end > 0 {
         let begin = context[..end - 1]
             .iter()
             .rposition(|b| *b == b'\n' || *b == b'\r')
             .map_or(0, |p| p + 1);
-        let line = &context[begin..end - 1];
-        let (indent, header) = line_view(line);
-        if let Some(indent) = indent {
-            if indent < limit {
-                if header {
-                    return begin;
-                }
-                if indent == 0 {
-                    return start;
-                }
-                limit = indent;
+        let (indent, header) = view(&context[begin..end - 1]);
+        if let Some(indent) = indent.filter(|i| *i < limit) {
+            if header {
+                found = Some(begin);
             }
+            if indent == 0 {
+                break;
+            }
+            limit = indent;
         }
         end = begin;
     }
-    start
+    found
 }
 
 #[cfg(test)]
@@ -464,6 +474,68 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The live view must not show `word`, which the final result masks, for
+    /// any of the chunk sizes.
+    fn assert_live_never_shows(raw: &str, word: &str) {
+        assert!(!final_redaction(raw).contains(word), "precondition");
+        for chunk in [97, 1000, 4000] {
+            let shown = live_view(raw, chunk);
+            assert!(
+                !shown.contains(word),
+                "chunk size {chunk}: live view showed {word:?}"
+            );
+        }
+    }
+
+    fn filler_lines(prefix: &str, count: usize) -> String {
+        (0..count)
+            .map(|i| format!("{prefix}blockword{i} filler filler filler\n"))
+            .collect()
+    }
+
+    /// Body lines that start with a colour code are a body in the stripped
+    /// view only; the raw view alone would end the block at the first one.
+    #[test]
+    fn test_block_scalar_body_lines_with_a_leading_escape_are_never_shown() {
+        let raw = format!(
+            "app:\n  password: |\n{}  next: visible\nend\n",
+            filler_lines("\x1b[0m    ", 300)
+        );
+        assert_live_never_shows(&raw, "blockword299");
+    }
+
+    /// The tail of the context starts inside one very long body line.
+    #[test]
+    fn test_block_scalar_after_a_very_long_body_line_is_never_shown() {
+        let raw = format!(
+            "password: |\n    {}\n{}  next: visible\nend\n",
+            "x".repeat(2 * CONTEXT_BYTES),
+            filler_lines("    ", 3)
+        );
+        assert_live_never_shows(&raw, "blockword2");
+    }
+
+    /// Only blank lines are left of the context, the body follows.
+    #[test]
+    fn test_block_scalar_after_a_blank_tail_is_never_shown() {
+        let raw = format!(
+            "password: |\n    first\n{}{}  next: visible\nend\n",
+            "\n".repeat(CONTEXT_BYTES + 100),
+            filler_lines("    ", 3)
+        );
+        assert_live_never_shows(&raw, "blockword2");
+    }
+
+    /// An inner header whose body ends with lines of the outer block.
+    #[test]
+    fn test_block_scalar_nested_in_another_one_is_never_shown() {
+        let raw = format!(
+            "password: |\n  secret: |\n{}  tailword\n  more\nnext: visible\nend\n",
+            filler_lines("    ", 300)
+        );
+        assert_live_never_shows(&raw, "tailword");
     }
 
     #[test]

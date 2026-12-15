@@ -34,7 +34,32 @@ use super::keywords::{
     key_name_alternation, keyword_alternation, password_alternation, KEY_NAME_CHAR,
     SECRET_KEY_STEMS,
 };
-use super::terminal_escapes::Span;
+
+/// A byte range that the second redaction pass masks (issue #1951, ADR 0179).
+/// A `guard` is the byte of a name character glued to the left of the key: the
+/// range counts only while the rule list left that byte readable. A key that
+/// continues a token which the rule list masked (`…0123SECRETTAIL:` inside a
+/// hash) is part of that token, not a key of its own.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Span {
+    pub(crate) lo: usize,
+    pub(crate) hi: usize,
+    pub(crate) guard: Option<usize>,
+}
+
+impl Span {
+    pub(crate) fn new(lo: usize, hi: usize) -> Self {
+        Self::guarded(lo, hi, None)
+    }
+
+    pub(crate) fn guarded(lo: usize, hi: usize, guard: Option<usize>) -> Self {
+        Self { lo, hi, guard }
+    }
+}
+
+/// Finds the ranges of a text that the second redaction pass masks, on the
+/// text it is given.
+pub(crate) type SpanFinder<'a> = dyn Fn(&str) -> Vec<Span> + 'a;
 
 /// A blank that is not a line break (any Unicode white space).
 const HS: &str = r"[^\S\r\n]";
@@ -53,34 +78,48 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).unwrap_or_else(|e| panic!("built-in pattern is valid: {e}"))
 }
 
-/// Key names that the keyword rule of the rule list does not match: a keyword
-/// with a suffix (`password_file`, `tokenizer`) or a secret stem in front of
-/// `key` (`SECRET_KEY`, `apiKey`). A keyword directly in front of the
-/// separator (`db_password=`) is the rule list's; this pass only extends its
-/// value (see [`PASSWORD_REST`]).
-fn new_key_name() -> String {
+/// A keyword with a name character on either side of it (`db_password`,
+/// `password_file`, `clientSecret`). A bare keyword stays with the rule list,
+/// whose documented limits (Spec 0078, A1) this pass does not move.
+fn affixed(keywords: &str) -> String {
+    format!("{KEY_NAME_CHAR}+(?:{keywords}){KEY_NAME_CHAR}*|(?:{keywords}){KEY_NAME_CHAR}+")
+}
+
+/// A key name for [`NAME_VALUE`]: a keyword with an affix, or a secret stem in
+/// front of `key` (`SECRET_KEY`, `apiKey`). The rule list matches some of
+/// these as well; they are included on purpose, because where it fails (the
+/// key sits inside the value of another key) this pass still finds them.
+fn secret_name() -> String {
+    format!(
+        "{}|(?:{SECRET_KEY_STEMS})[_-]?key",
+        affixed(keyword_alternation())
+    )
+}
+
+/// The key name for [`QUERY_VALUE`], which has its own prefix: a keyword with
+/// a suffix, or a secret stem in front of `key`.
+fn query_name() -> String {
     format!(
         "(?:{}){KEY_NAME_CHAR}+|(?:{SECRET_KEY_STEMS})[_-]?key",
         keyword_alternation()
     )
 }
 
-/// Value of a key name that is new to the rule list (group `v`): one quoted
-/// value, an HTTP credential or one word on the line of the key. `k` is the
-/// key.
+/// Value of a secret key name (group `v`): one quoted value, an HTTP
+/// credential or one word on the line of the key. `k` is the key.
 static NAME_VALUE: LazyLock<Regex> = LazyLock::new(|| {
     regex(&format!(
         r#"(?i)(?P<k>{})['"]?{HS}*[:=]{HS}*(?P<v>{QUOTED}|{AUTH_SCHEME}[ \t]+{AUTH_TOKEN}|\S+)"#,
-        new_key_name()
+        secret_name()
     ))
 });
 
-/// Value of a password keyword with a suffix (`password_file`): a quoted value
-/// or the rest of the line.
+/// Value of a password keyword with any suffix (`password_file`): a quoted
+/// value or the rest of the line.
 static PASSWORD_VALUE: LazyLock<Regex> = LazyLock::new(|| {
     regex(&format!(
-        r#"(?i)(?P<k>(?:{}){KEY_NAME_CHAR}+)['"]?{HS}*[:=]{HS}*(?P<v>{QUOTED}|\S[^\r\n]*)"#,
-        password_alternation()
+        r#"(?i)(?P<k>{})['"]?{HS}*[:=]{HS}*(?P<v>{QUOTED}|\S[^\r\n]*)"#,
+        affixed(password_alternation())
     ))
 });
 
@@ -105,13 +144,13 @@ static AUTH_REST: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-/// Query parameter with an `@` in the value (Spec 0078, A1) for a new key
+/// Query parameter with an `@` in the value (Spec 0078, A1) for a secret key
 /// name (group `v`; `sep` ends where the key starts, `k` is the key).
 static QUERY_VALUE: LazyLock<Regex> = LazyLock::new(|| {
     let name = KEY_NAME_CHAR;
     regex(&format!(
         r#"(?i)(?P<sep>\?(?:[^\s,;"'#?@&]*&)*){name}*(?P<k>{})=(?P<v>'[^'\r\n]*@[^'\r\n]*'|"[^"\r\n]*@[^"\r\n]*"|[^&#\s,;"']*@[^&#\s,;"']*)"#,
-        new_key_name()
+        query_name()
     ))
 });
 
@@ -134,15 +173,11 @@ pub(super) fn ends_in_block_header(line: &str) -> bool {
 /// overlapping. `literals` are the session's own literals.
 pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
     let mut spans = Vec::new();
-    for re in [&*NAME_VALUE, &*PASSWORD_VALUE] {
-        for caps in re.captures_iter(text) {
-            if let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) {
-                spans.push(Span::guarded(
-                    v.start(),
-                    v.end(),
-                    glued_left(text, k.start()),
-                ));
-            }
+    name_value_spans(text, &mut spans);
+    for caps in PASSWORD_VALUE.captures_iter(text) {
+        // The rest of the line contains a nested key's value, too.
+        if let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) {
+            spans.push(Span::guarded(v.start(), v.end(), guard(text, k)));
         }
     }
     for re in [&*PASSWORD_REST, &*AUTH_REST] {
@@ -165,15 +200,47 @@ pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
     spans
 }
 
-/// The guard byte of a key at `key`: the name character glued to its left, if
-/// any. A key that continues a token (`…3SECRET_KEY:`) is not a key of its own
-/// when the rule list masked that token; see [`Span`].
-fn glued_left(text: &str, key: usize) -> Option<usize> {
-    let at = key.checked_sub(1)?;
-    text.as_bytes()
-        .get(at)
-        .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-        .then_some(at)
+/// Values of [`NAME_VALUE`] up to this length are searched again for a key
+/// inside them; longer ones are masked as a whole without that search, which
+/// bounds the work on a crafted line of repeated keys.
+const NESTED_SCAN_LIMIT: usize = 4096;
+
+/// The spans of [`NAME_VALUE`]. A one-word value may contain the key of a
+/// nested object (`{"apiKey":{"clientSecret":"two words"}}`), whose own value
+/// reaches further than that word, so the search continues behind each key
+/// instead of behind its value.
+fn name_value_spans(text: &str, spans: &mut Vec<Span>) {
+    let mut pos = 0;
+    while let Some(caps) = NAME_VALUE.captures_at(text, pos) {
+        let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) else {
+            break;
+        };
+        spans.push(Span::guarded(v.start(), v.end(), guard(text, k)));
+        pos = if v.end() - k.end() <= NESTED_SCAN_LIMIT {
+            k.end()
+        } else {
+            v.end()
+        };
+    }
+}
+
+/// The guard byte of the key `k`, see [`Span`]: a key that continues a token
+/// (`…3SECRET_KEY:`, `$…SECRETTAIL:`) is not a key of its own when the rule
+/// list masked that token. A name character glued to the left of `k` is the
+/// guard; so is the first byte of a key that follows another kind of
+/// character than a delimiter. A key that starts the text, follows a blank or
+/// an opening bracket, quote, comma, semicolon, `&` or `?` is a key of its own
+/// and has no guard: `secret: {db_token: abc}` masks `abc}` although the rule
+/// list masked the key as the value of `secret`.
+fn guard(text: &str, k: regex::Match<'_>) -> Option<usize> {
+    let c = text[..k.start()].chars().next_back()?;
+    if c.is_alphanumeric() || matches!(c, '_' | '-') {
+        Some(k.start() - c.len_utf8())
+    } else if c.is_whitespace() || "{[(,;&?\"'<|".contains(c) {
+        None
+    } else {
+        Some(k.start())
+    }
 }
 
 /// A match of [`QUERY_VALUE`] covers one parameter of the chain behind `?`
@@ -189,11 +256,7 @@ fn query_spans(text: &str, spans: &mut Vec<Span>) {
         else {
             break;
         };
-        spans.push(Span::guarded(
-            v.start(),
-            v.end(),
-            glued_left(text, k.start()),
-        ));
+        spans.push(Span::guarded(v.start(), v.end(), guard(text, k)));
         end = sep.end();
     }
 }
@@ -237,7 +300,7 @@ fn block_scalar_spans(text: &str, spans: &mut Vec<Span>) {
 }
 
 /// Number of leading blanks of a line, `None` for a blank line.
-fn indent_of(line: &str) -> Option<usize> {
+pub(super) fn indent_of(line: &str) -> Option<usize> {
     let indent = line
         .bytes()
         .take_while(|b| matches!(b, b' ' | b'\t'))

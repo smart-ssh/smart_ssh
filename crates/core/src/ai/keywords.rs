@@ -547,8 +547,9 @@ fn alternation<'a>(words: impl Iterator<Item = &'a str>) -> String {
 }
 
 /// Ein Zeichen, das in einem Schlüsselnamen vorkommen darf (`db_password`,
-/// `password-file`, `clientSecret`): Buchstaben, Ziffern, `_` und `-`.
-pub const KEY_NAME_CHAR: &str = "[A-Za-z0-9_-]";
+/// `password-file`, `clientSecret`): Buchstaben jeder Schrift (mit
+/// kombinierenden Zeichen), Ziffern, `_` und `-`.
+pub const KEY_NAME_CHAR: &str = r"[\p{L}\p{M}\p{N}_-]";
 
 /// Stämme, die vor `key` einen Schlüsselnamen zum Geheimnis machen
 /// (`app_key`, `apiKey`, `SIGNING_KEY`), als Alternation.

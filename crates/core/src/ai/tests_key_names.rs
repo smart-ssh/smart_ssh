@@ -2,6 +2,7 @@
 //! passphrases and YAML block scalars (Spec 0095).
 
 use super::*;
+use crate::ai::redactor::REDACTED_PLACEHOLDER;
 use crate::ai::redactor_reference::OutputRedactor as _;
 
 fn redact(text: &str) -> String {
@@ -428,22 +429,58 @@ fn test_redactor_never_shows_what_the_rule_list_hides() {
     }
 }
 
-/// (a) A glued-on prefix does not hide the keyword: both the rule list and the
-/// second pass see it, whatever stands left of it.
+/// What the rule list alone masks (develop's redactor), for the differential
+/// checks below.
+fn rules_only(text: &str) -> String {
+    crate::ai::redactor_apply::redact_rules_only(text, &crate::ai::redactor::built_in_patterns())
+}
+
+/// `true` if the readable text of `out` (placeholders removed) is a
+/// subsequence of the readable text of `base`: `out` shows nothing that `base`
+/// hides.
+fn shows_no_more_than(out: &str, base: &str) -> bool {
+    let strip = |s: &str| s.replace(REDACTED_PLACEHOLDER, "");
+    let base = strip(base);
+    let mut rest = base.chars();
+    strip(out).chars().all(|c| rest.any(|b| b == c))
+}
+
+/// The union decision (ADR 0179): the result never shows more than the rule
+/// list alone, for the inputs of the earlier rounds on which an ordered rule
+/// list lost a mask: text glued to the left of a keyword (the rule list masks
+/// it with the value), an empty bare key next to the next key, an auth scheme
+/// before a command-line password, a session literal inside a private key.
 #[test]
-fn test_redactor_text_glued_to_the_left_of_a_keyword_is_masked() {
+fn test_redactor_never_shows_more_than_the_rule_list_alone() {
     for input in [
         "xxpassword=hunter2",
         "x_x-passwordfile=hunter2",
         "\"a\"password=hunter2",
         "xxpassphrase: hunter2 two",
+        "abc123password: hunter2\nnext: visible",
+        "password:\nnext: visible",
+        "password:\n  next: visible",
+        "SECRET_KEY=\nnext: visible",
+        "APP_KEY:\ntoken: hunter2x",
+        "my_token: Bearer abcdefghijklmnop;mysql -pHUNTER22 db",
+        "api_token: Bearer a; machine h login u password sekret9999",
+        "db_secret=Bearer abc && sshpass -p topsecret99 ssh h",
+        "https://u:Geheim&token=b@h/x",
+        "POSTGRES_PASSWORD=x1 and more",
+        "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAbody\n-----END RSA PRIVATE KEY-----",
     ] {
         let out = redact(input);
         assert!(
-            !out.contains("hunter2") && !out.contains("two"),
-            "{input} -> {out}"
+            shows_no_more_than(&out, &rules_only(input)),
+            "{input:?} -> {out:?}, rule list alone: {:?}",
+            rules_only(input)
         );
     }
+    // The glued text goes with the value, as the rule list does it.
+    assert_eq!(
+        redact("xxpassword=hunter2"),
+        rules_only("xxpassword=hunter2")
+    );
 }
 
 /// (b) Requirement 3 under a bare parent key: the line of the value is masked
@@ -530,8 +567,8 @@ fn test_redactor_session_literal_does_not_cut_a_built_in_mask() {
     assert!(!out.contains("MIIEow"), "{out}");
 }
 
-/// (f) An empty key does not take the next key as its value for a new-style
-/// name, and the next key keeps its own rule.
+/// An empty new-style key does not take the next key as its value, and the
+/// next key keeps its own rule.
 #[test]
 fn test_redactor_empty_new_style_key_leaves_the_next_line_alone() {
     assert_eq!(
@@ -539,6 +576,64 @@ fn test_redactor_empty_new_style_key_leaves_the_next_line_alone() {
         "SECRET_KEY=\nnext: visible"
     );
     assert_eq!(redact("APP_KEY:\ntoken: hunter2x"), "APP_KEY:\n[REDACTED]");
+}
+
+/// Text that a rule copies back from a capture group (the head of a
+/// command-line password) is masked by the second pass when it holds a secret
+/// key name's value, with and without escape sequences.
+#[test]
+fn test_redactor_masks_a_new_style_value_in_text_a_rule_copies_back() {
+    for input in [
+        "mysql SECRET_KEY=abc123 -pHUNTER22 db",
+        "\x1b[1mmysql SECRET_KEY=abc123 -pHUNTER22 db",
+        "mysql \x1b[2~SECRET_KEY=abc123 -pHUNTER22 db",
+        "mysql -u root --apiKey=abc123 -pHUNTER22 db",
+    ] {
+        let out = redact(input);
+        assert!(
+            !out.contains("abc123") && !out.contains("HUNTER22"),
+            "{input:?} -> {out:?}"
+        );
+        assert!(out.contains("mysql"), "{input:?} -> {out:?}");
+    }
+}
+
+/// A new-style key inside the value of another key keeps its own value
+/// masked, also when that value has several words.
+#[test]
+fn test_redactor_masks_names_ending_in_a_keyword_inside_other_values() {
+    for (input, secret) in [
+        (r#"{"apiKey": {"secretKey": "alpha bravo"}}"#, "bravo"),
+        (
+            r#"{"credentials":{"apiKey":{"secretKey":"alpha bravo"}}}"#,
+            "bravo",
+        ),
+        (r#"{"apiKey": {"clientSecret": "alpha bravo"}}"#, "bravo"),
+        ("secret: {db_token: alphabravo}", "alphabravo"),
+        ("secret: { db_password: alphabravo }", "alphabravo"),
+        ("token: {db_passphrase: \"alpha bravo\"}", "bravo"),
+        ("password: {clientSecret: alpha bravo}", "bravo"),
+    ] {
+        let out = redact(input);
+        assert!(!out.contains(secret), "{input} -> {out}");
+    }
+}
+
+/// Key names may contain letters of any script.
+#[test]
+fn test_redactor_key_names_may_contain_non_ascii_letters() {
+    for input in [
+        "token_größe: abc123x",
+        "api_key_é=abc123x",
+        "passwort_größe=abc123x",
+    ] {
+        assert!(
+            rules_only(input).contains("abc123x"),
+            "precondition {input}"
+        );
+        let out = redact(input);
+        assert!(!out.contains("abc123x"), "{input} -> {out}");
+    }
 }
 
 /// The multi-word and block scalar rules also work on coloured output.

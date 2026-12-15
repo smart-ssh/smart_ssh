@@ -4,7 +4,8 @@
 //! Colour and cursor codes between a key and its value, inside a PEM header
 //! or in front of a token break every redaction pattern. The redactor masks
 //! the union of the patterns on the raw text and on the text with the
-//! sequences removed ([`redact_escaped`]); the output never carries an
+//! sequences removed ([`redact_escaped`]), and, in both views, of the ranges
+//! of the second redaction pass (issue #1951); the output never carries an
 //! escape sequence. Removed: CSI (`ESC [` … final byte `0x40–0x7E`, also the 8-bit
 //! `0x9B` form), string sequences (OSC `ESC ]`, DCS, SOS, PM, APC up to
 //! `BEL` or `ESC \`), other two- and three-byte `ESC` sequences and a lone
@@ -51,34 +52,10 @@ pub(crate) fn has_introducer(text: &str) -> bool {
     text.contains(['\u{1B}', '\u{9B}'])
 }
 
+use super::redactor_key_names::{Span, SpanFinder};
+
 /// Redaction rules: pattern and replacement (as for `Regex::replace_all`).
 pub(crate) type Rules<'a> = [(&'a regex::Regex, &'a str)];
-
-/// A byte range that the second redaction pass masks (issue #1951, ADR 0179).
-/// A `guard` is the byte of a name character glued to the left of the key: the
-/// range counts only while the rule list left that byte readable. A key that
-/// continues a token which the rule list masked (`…0123SECRETTAIL:` inside a
-/// hash) is part of that token, not a key of its own.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Span {
-    pub(crate) lo: usize,
-    pub(crate) hi: usize,
-    pub(crate) guard: Option<usize>,
-}
-
-impl Span {
-    pub(crate) fn new(lo: usize, hi: usize) -> Self {
-        Self::guarded(lo, hi, None)
-    }
-
-    pub(crate) fn guarded(lo: usize, hi: usize, guard: Option<usize>) -> Self {
-        Self { lo, hi, guard }
-    }
-}
-
-/// Finds the ranges of a text that the second redaction pass masks, on the
-/// text it is given.
-pub(crate) type SpanFinder<'a> = dyn Fn(&str) -> Vec<Span> + 'a;
 
 /// Decodes `data` and applies the rules in order, then masks the ranges that
 /// `extra` finds on the original text as well (the union of both). Without
@@ -107,7 +84,7 @@ pub(crate) fn redact_decoded<'a>(
     let pass = track(&text, &rules);
     let kept = pass.kept(text.len());
     let masked = byte_mask(text.len(), &spans, |guard| kept[guard]);
-    union_text(&pass, |b| masked[pass.prov[b].0], placeholder)
+    union_text(&pass, &masked, &masked, placeholder)
 }
 
 /// One flag per byte: covered by one of `spans` (a guarded span only if
@@ -122,14 +99,23 @@ fn byte_mask(len: usize, spans: &[Span], readable: impl Fn(usize) -> bool) -> Ve
     mask
 }
 
-/// The text of `pass` where every byte that no rule replaced and for which
-/// `extra(byte offset)` holds is masked. A run of such bytes becomes one
-/// placeholder, none next to a placeholder that a rule wrote.
-fn union_text(pass: &Tracked, extra: impl Fn(usize) -> bool, placeholder: &str) -> String {
+/// The text of `pass` where every byte that no rule wrote itself and whose
+/// input byte is flagged is masked. Text a rule copied back from a capture
+/// group (`${head}[REDACTED]`, the head stays readable) is masked only where
+/// `masked_copied` is set (what the second pass finds); everything else also
+/// where `masked` is set. A run of masked bytes becomes one placeholder, none
+/// next to a placeholder that a rule wrote.
+fn union_text(
+    pass: &Tracked,
+    masked_copied: &[bool],
+    masked: &[bool],
+    placeholder: &str,
+) -> String {
     let mut out = String::with_capacity(pass.text.len());
     let mut in_run = false;
     for (b, c) in pass.text.char_indices() {
-        if !pass.replaced[b] && extra(b) {
+        let o = pass.own[b];
+        if !pass.replaced[b] && (masked_copied[o] || (!pass.copied[b] && masked[o])) {
             if !in_run && !out.ends_with(placeholder) {
                 out.push_str(placeholder);
             }
@@ -145,66 +131,155 @@ fn union_text(pass: &Tracked, extra: impl Fn(usize) -> bool, placeholder: &str) 
 /// Text after the rules ran, with the origin of every byte.
 struct Tracked {
     text: String,
-    /// Per byte of `text`: the byte range of the input it stems from (a
-    /// replacement carries the range of the whole match).
+    /// Per byte of `text`: the byte range of the input it stems from (the
+    /// range of the whole match for everything a rule produced).
     prov: Vec<(usize, usize)>,
-    /// Per byte of `text`: produced by a replacement.
+    /// Per byte of `text`: written by a rule itself (a placeholder or other
+    /// literal text of a replacement).
     replaced: Vec<bool>,
+    /// Per byte of `text`: copied back from a capture group by a rule.
+    copied: Vec<bool>,
+    /// Per byte of `text` that is not `replaced`: the input byte it is.
+    own: Vec<usize>,
 }
 
 impl Tracked {
     /// Per byte of the input (`len` bytes): still in the text, unreplaced.
     fn kept(&self, len: usize) -> Vec<bool> {
         let mut kept = vec![false; len];
-        for (p, r) in self.prov.iter().zip(&self.replaced) {
-            if !r {
-                kept[p.0] = true;
+        for (own, replaced) in self.own.iter().zip(&self.replaced) {
+            if !replaced {
+                kept[*own] = true;
             }
         }
         kept
     }
+
+    fn untouched(input: &str) -> Self {
+        Self {
+            text: input.to_string(),
+            prov: (0..input.len()).map(|i| (i, i + 1)).collect(),
+            replaced: vec![false; input.len()],
+            copied: vec![false; input.len()],
+            own: (0..input.len()).collect(),
+        }
+    }
+
+    /// Appends `range` of `src` unchanged.
+    fn copy(&mut self, src: &Tracked, range: std::ops::Range<usize>, from_group: bool) {
+        self.text.push_str(&src.text[range.clone()]);
+        self.prov.extend_from_slice(&src.prov[range.clone()]);
+        self.replaced
+            .extend_from_slice(&src.replaced[range.clone()]);
+        self.own.extend_from_slice(&src.own[range.clone()]);
+        if from_group {
+            self.copied.extend(std::iter::repeat_n(true, range.len()));
+        } else {
+            self.copied.extend_from_slice(&src.copied[range]);
+        }
+    }
+
+    /// Appends text that a rule wrote itself for a match covering `whole`.
+    fn literal(&mut self, text: &str, whole: (usize, usize)) {
+        self.text.push_str(text);
+        self.prov.extend(std::iter::repeat_n(whole, text.len()));
+        self.replaced.extend(std::iter::repeat_n(true, text.len()));
+        self.copied.extend(std::iter::repeat_n(false, text.len()));
+        self.own.extend(std::iter::repeat_n(0, text.len()));
+    }
+}
+
+/// A part of a replacement template (`Regex::replace_all` syntax).
+enum Piece {
+    Literal(String),
+    Group(String),
+}
+
+/// Splits a replacement into literal text and capture group references
+/// (`$name`, `${name}`, `$$`).
+fn template_pieces(template: &str) -> Vec<Piece> {
+    let mut pieces = Vec::new();
+    let mut lit = String::new();
+    let mut rest = template;
+    while let Some(at) = rest.find('$') {
+        lit.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        let (name, tail) = if let Some(r) = rest.strip_prefix('$') {
+            lit.push('$');
+            rest = r;
+            continue;
+        } else if let Some(r) = rest.strip_prefix('{') {
+            match r.split_once('}') {
+                Some((name, tail)) => (name, tail),
+                None => ("", rest),
+            }
+        } else {
+            let n = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            (&rest[..n], &rest[n..])
+        };
+        if name.is_empty() {
+            lit.push('$');
+            continue;
+        }
+        if !lit.is_empty() {
+            pieces.push(Piece::Literal(std::mem::take(&mut lit)));
+        }
+        pieces.push(Piece::Group(name.to_string()));
+        rest = tail;
+    }
+    lit.push_str(rest);
+    if !lit.is_empty() {
+        pieces.push(Piece::Literal(lit));
+    }
+    pieces
 }
 
 /// Applies the rules in order, exactly like repeated `replace_all`, and
 /// records where every output byte comes from.
 fn track(input: &str, rules: &Rules<'_>) -> Tracked {
-    let mut t = Tracked {
-        text: input.to_string(),
-        prov: (0..input.len()).map(|i| (i, i + 1)).collect(),
-        replaced: vec![false; input.len()],
-    };
+    let mut t = Tracked::untouched(input);
     for (re, replacement) in rules {
         if !re.is_match(&t.text) {
             continue;
         }
-        let mut text = String::with_capacity(t.text.len());
-        let mut prov = Vec::with_capacity(t.prov.len());
-        let mut replaced = Vec::with_capacity(t.replaced.len());
+        let pieces = template_pieces(replacement);
+        let mut next = Tracked {
+            text: String::with_capacity(t.text.len()),
+            prov: Vec::with_capacity(t.prov.len()),
+            replaced: Vec::with_capacity(t.replaced.len()),
+            copied: Vec::with_capacity(t.copied.len()),
+            own: Vec::with_capacity(t.own.len()),
+        };
         let mut last = 0;
         for caps in re.captures_iter(&t.text) {
             let Some(m) = caps.get(0) else { continue };
-            text.push_str(&t.text[last..m.start()]);
-            prov.extend_from_slice(&t.prov[last..m.start()]);
-            replaced.extend_from_slice(&t.replaced[last..m.start()]);
-            let range = t.prov[m.start()..m.end()]
+            next.copy(&t, last..m.start(), false);
+            let whole = t.prov[m.start()..m.end()]
                 .iter()
                 .fold((usize::MAX, 0), |(lo, hi), &(l, h)| (lo.min(l), hi.max(h)));
-            let range = if m.is_empty() { (0, 0) } else { range };
-            let mut dst = String::new();
-            caps.expand(replacement, &mut dst);
-            prov.extend(std::iter::repeat_n(range, dst.len()));
-            replaced.extend(std::iter::repeat_n(true, dst.len()));
-            text.push_str(&dst);
+            let whole = if m.is_empty() { (0, 0) } else { whole };
+            for piece in &pieces {
+                match piece {
+                    Piece::Literal(text) => next.literal(text, whole),
+                    Piece::Group(name) => {
+                        let group = match name.parse::<usize>() {
+                            Ok(i) => caps.get(i),
+                            Err(_) => caps.name(name),
+                        };
+                        if let Some(g) = group {
+                            let from = next.text.len();
+                            next.copy(&t, g.range(), true);
+                            next.prov[from..].fill(whole);
+                        }
+                    }
+                }
+            }
             last = m.end();
         }
-        text.push_str(&t.text[last..]);
-        prov.extend_from_slice(&t.prov[last..]);
-        replaced.extend_from_slice(&t.replaced[last..]);
-        t = Tracked {
-            text,
-            prov,
-            replaced,
-        };
+        next.copy(&t, last..t.text.len(), false);
+        t = next;
     }
     t
 }
@@ -226,7 +301,7 @@ pub(crate) fn redact_escaped(
     placeholder: &str,
 ) -> String {
     let raw_pass = track(raw, rules);
-    let mut spans: Vec<(usize, usize)> = raw_pass
+    let rule_spans: Vec<(usize, usize)> = raw_pass
         .prov
         .iter()
         .zip(&raw_pass.replaced)
@@ -235,36 +310,50 @@ pub(crate) fn redact_escaped(
         .filter(|(lo, hi)| lo < hi)
         .collect();
     let raw_kept = raw_pass.kept(raw.len());
-    spans.extend(
-        extra(raw)
-            .into_iter()
-            .filter(|s| s.lo < s.hi && s.guard.is_none_or(|a| raw_kept[a]))
-            .map(|s| (s.lo, s.hi)),
-    );
-    spans.sort_unstable();
-    let mut merged: Vec<(usize, usize)> = Vec::new();
-    for (lo, hi) in spans {
-        match merged.last_mut() {
-            Some(last) if lo <= last.1 => last.1 = last.1.max(hi),
-            _ => merged.push((lo, hi)),
-        }
-    }
-    let touches = |(lo, hi): (usize, usize)| {
-        let i = merged.partition_point(|s| s.1 <= lo);
-        merged.get(i).is_some_and(|s| s.0 < hi)
-    };
+    let extra_spans: Vec<(usize, usize)> = extra(raw)
+        .into_iter()
+        .filter(|s| s.lo < s.hi && s.guard.is_none_or(|a| raw_kept[a]))
+        .map(|s| (s.lo, s.hi))
+        .collect();
+    let rule_ranges = merge_ranges(rule_spans.iter().chain(&extra_spans));
+    let extra_ranges = merge_ranges(extra_spans.iter());
 
     let stripped = strip_tracked(raw);
     let pass = track(&stripped.text, rules);
     let kept = pass.kept(stripped.text.len());
     let own = byte_mask(stripped.text.len(), &extra(&stripped.text), |a| kept[a]);
-    let masked: Vec<bool> = stripped
+    let masked_copied: Vec<bool> = stripped
         .raw
         .iter()
         .zip(&own)
-        .map(|(r, own)| *own || touches(*r))
+        .map(|(r, own)| *own || touches(&extra_ranges, *r))
         .collect();
-    union_text(&pass, |b| masked[pass.prov[b].0], placeholder)
+    let masked: Vec<bool> = stripped
+        .raw
+        .iter()
+        .map(|r| touches(&rule_ranges, *r))
+        .collect();
+    union_text(&pass, &masked_copied, &masked, placeholder)
+}
+
+/// The union of byte ranges, sorted and without overlaps.
+fn merge_ranges<'a>(ranges: impl Iterator<Item = &'a (usize, usize)>) -> Vec<(usize, usize)> {
+    let mut sorted: Vec<(usize, usize)> = ranges.copied().collect();
+    sorted.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (lo, hi) in sorted {
+        match merged.last_mut() {
+            Some(last) if lo <= last.1 => last.1 = last.1.max(hi),
+            _ => merged.push((lo, hi)),
+        }
+    }
+    merged
+}
+
+/// `true` if `(lo, hi)` overlaps one of the merged `ranges`.
+fn touches(ranges: &[(usize, usize)], (lo, hi): (usize, usize)) -> bool {
+    let i = ranges.partition_point(|s| s.1 <= lo);
+    ranges.get(i).is_some_and(|s| s.0 < hi)
 }
 
 /// Stripped text with the raw byte range of every output byte.

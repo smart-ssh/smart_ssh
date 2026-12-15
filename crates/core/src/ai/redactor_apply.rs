@@ -5,26 +5,36 @@ use regex::Regex;
 
 use super::redactor::{PatternRule, REDACTED_PLACEHOLDER};
 
-/// Wendet alle `patterns` nacheinander auf `data` an. Arbeitet auf einer
-/// (ggf. verlustbehafteten) UTF-8-Interpretation der Bytes — Kommando-Output
-/// ist praktisch immer Text, und selbst bei vereinzelten ungültigen
-/// Byte-Sequenzen ist "durch Ersatzzeichen ersetzt, aber Secret trotzdem
-/// erkannt" dem Fail-safe-Prinzip (Spec 0002 Abschnitt 1) angemessener als
-/// die Redaction bei Nicht-UTF-8-Output ganz zu überspringen.
+/// Applies all `patterns` in order to `data`. Works on a (possibly lossy)
+/// UTF-8 reading of the bytes: command output is practically always text, and
+/// "replaced by a substitute character, but the secret is still found" suits
+/// the fail-safe principle (Spec 0002 section 1) better than skipping the
+/// redaction for non-UTF-8 output.
 ///
-/// Zwei Durchgänge (Issue #1951, ADR 0179): `patterns` bleiben die geordnete
-/// Regelliste, die bis dahin allein galt. Daneben findet
-/// [`secret_spans`](super::redactor_key_names::secret_spans) auf dem
-/// **Originaltext** die Werte ganzer Schlüsselnamen, mehrwortiger Passphrasen
-/// und Blockskalare sowie die Literale; maskiert wird die Vereinigung beider.
-/// Ein Fall, den die Liste maskiert, bleibt so maskiert, was auch immer der
-/// zweite Durchgang tut.
+/// Two passes (issue #1951, ADR 0179): `patterns` stay the ordered rule list
+/// that applied alone before. Beside it,
+/// [`secret_spans`](super::redactor_key_names::secret_spans) finds on the
+/// **original text** the values of whole secret key names, multi-word
+/// passphrases and block scalars, and the literals; the union of both is
+/// masked. A case that the list masks stays masked whatever the second pass
+/// does.
 pub(super) fn redact_bytes(data: &[u8], patterns: &[PatternRule], literals: &[Regex]) -> Vec<u8> {
     let rules = patterns.iter().map(|r| (&r.regex, r.replacement));
     let spans = |text: &str| super::redactor_key_names::secret_spans(text, literals);
     // Issue #1605: escape sequences are handled in `terminal_escapes`.
     let text = super::terminal_escapes::redact_decoded(data, rules, &spans, REDACTED_PLACEHOLDER);
     absorb_fragments_next_to_placeholders(&text).into_bytes()
+}
+
+/// The rule list alone, without the second pass: what the redactor masked
+/// before issue #1951. Tests compare the result with it.
+#[cfg(test)]
+pub(super) fn redact_rules_only(text: &str, patterns: &[PatternRule]) -> String {
+    let mut text = text.to_string();
+    for rule in patterns {
+        text = rule.regex.replace_all(&text, rule.replacement).into_owned();
+    }
+    absorb_fragments_next_to_placeholders(&text)
 }
 
 /// Spec 0068 (dritte Review-Runde, ERHÖHT): hat ein Muster nur einen Teil
