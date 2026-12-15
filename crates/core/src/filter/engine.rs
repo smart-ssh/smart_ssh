@@ -26,16 +26,14 @@ pub const DEFAULT_MAX_COMMAND_LENGTH: usize = 16384;
 
 /// `true`, wenn `command` das Längenlimit `limit` überschreitet.
 ///
-/// Issue #110: **die eine** Längenmessung für jede Längenprüfung — in der
+/// **Die eine** Längenmessung für jede Längenprüfung — in der
 /// Filter-Engine, im Risiko-Klassifizierer samt seiner Secret-Pfad- und
 /// `sftp-server`-Prüfungen und im Fail-safe der Ausführungskette. Gemessen
-/// wird in Bytes (`str::len`), nicht in Zeichen: Vorher zählte die
-/// Filter-Engine Zeichen, der Klassifizierer Bytes, und ein Kommando mit
-/// Mehrbyte-Zeichen lag dazwischen — für die Filter-Engine noch normal
-/// auswertbar (mit Allow-Regel also `AutoExec`), während der Klassifizierer
-/// schon aufgegeben hatte. Bytes ≥ Zeichen, die Umstellung macht die
-/// Filter-Engine also nur strenger. Ein gemeinsamer Helfer statt
-/// verstreuter `.len()`-Vergleiche, damit die Einheit nicht wieder
+/// wird in Bytes (`str::len`), nicht in Zeichen: Würden zwei Stellen in
+/// verschiedenen Einheiten zählen, läge ein Kommando mit Mehrbyte-Zeichen
+/// dazwischen — für die eine noch auswertbar (mit Allow-Regel also
+/// `AutoExec`), für die andere schon über dem Limit. Ein gemeinsamer
+/// Helfer statt verstreuter `.len()`-Vergleiche, damit die Einheit nicht
 /// auseinanderläuft.
 pub fn exceeds_command_length_limit(command: &str, limit: usize) -> bool {
     command.len() > limit
