@@ -483,14 +483,34 @@ pub async fn rebuild_redactors_for_sessions(
         crate::server_redaction::read_sudo_password_checked_async(credential_store, server_id)
             .await;
     let mut scope_complete = true;
+    // A deleted server's stored sudo password may be gone with it; the one the
+    // session already knows stays masked.
+    let mut keep_session_sudo = false;
     let group_chain = match profile_store.get_server(&server_id).await {
         Ok(server) => {
             let (scope, incomplete) = server_scope_lookup(profile_store, &server).await;
             scope_complete = !incomplete;
             scope.group_chain
         }
-        // Not stored (e.g. the local pseudo-server): no groups.
-        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => Vec::new(),
+        // The local pseudo-server has no row by design: no groups.
+        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_))
+            if crate::dto::is_local(server_id) =>
+        {
+            Vec::new()
+        }
+        // A missing row of any other server means it was deleted during the
+        // session: its group-scoped secrets are unknown, like the filter path
+        // (`server_tags_lookup`) fails closed on it.
+        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => {
+            tracing::warn!(
+                server_id = %server_id.0,
+                error_kind = "server_not_found",
+                "server row missing during the redactor rebuild — keeping the known secrets"
+            );
+            scope_complete = false;
+            keep_session_sudo = true;
+            Vec::new()
+        }
         Err(_) => {
             // Error kind only, never the message (ADR 0086).
             tracing::warn!(
@@ -513,8 +533,9 @@ pub async fn rebuild_redactors_for_sessions(
         // An extension that could not determine its secrets only adds to
         // the "incomplete" state (extend-only swap, flag raised).
         let lookup_complete = lookup_complete && !known_secrets_incomplete(extension, Some(&scope));
-        // A failed sudo read must not drop the session's known password.
-        let sudo_now = if sudo_complete {
+        // A failed sudo read, or a missing server row, must not drop the
+        // session's known password.
+        let sudo_now = if sudo_complete && !keep_session_sudo {
             sudo.clone()
         } else {
             sudo.clone()

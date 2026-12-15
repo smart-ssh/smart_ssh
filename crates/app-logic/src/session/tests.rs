@@ -171,7 +171,8 @@ async fn test_rebuild_server_redactors_masks_new_secret_for_that_server_only() {
     }
 
     let manager = SessionManager::new();
-    let server_id = ServerId::new();
+    // The local pseudo-server has no stored row by design.
+    let server_id = crate::dto::LOCAL_SERVER_ID;
     let other_server = ServerId::new();
     let id = Uuid::new_v4();
     let other_id = Uuid::new_v4();
@@ -263,7 +264,7 @@ async fn test_rebuild_replaces_literals_but_reconnect_swap_keeps_them() {
     }
 
     let manager = SessionManager::new();
-    let server_id = ServerId::new();
+    let server_id = crate::dto::LOCAL_SERVER_ID;
     let id = Uuid::new_v4();
     manager.insert(id, Arc::new(dummy_session(server_id)));
     let session = manager.get(id).unwrap();
@@ -1101,6 +1102,71 @@ mod lookup_failures {
             .safety
             .redaction_incomplete_notice_pending
             .load(SeqCst));
+    }
+
+    /// Issue #2105: a missing row of a non-local server (deleted during the
+    /// session) is an incomplete scope; known secrets and the session's sudo
+    /// password stay masked. The local pseudo-server stays complete.
+    #[tokio::test]
+    async fn test_rebuild_with_missing_server_row_flags_session_and_keeps_secrets() {
+        let g = group();
+        let store = InMemoryProfileStore::new().with_group(g.clone());
+        let credentials = Arc::new(InMemoryCredentialStore::new());
+        let ext = Ext { group: g.id };
+        let manager = SessionManager::new();
+        let id = Uuid::new_v4();
+        let mut dummy = dummy_session(ServerId::new());
+        dummy.set_sudo_password_for_tests(Some(secrecy::SecretString::from(
+            "sudo-pw-2105".to_string(),
+        )));
+        let server_id = dummy.server_id;
+        manager.insert(id, Arc::new(dummy));
+        let session = manager.get(id).unwrap();
+        session.redactor.add_secret_values(&[
+            secrecy::SecretString::from("sudo-pw-2105".to_string()),
+            secrecy::SecretString::from("group-secret-222".to_string()),
+        ]);
+
+        rebuild_redactors_for_sessions(
+            &manager,
+            &store,
+            credentials.clone(),
+            Some(&ext),
+            server_id,
+        )
+        .await;
+        assert!(session.safety.redaction_incomplete.load(SeqCst));
+        assert!(session
+            .safety
+            .redaction_incomplete_notice_pending
+            .load(SeqCst));
+        let out = session
+            .redactor
+            .redact_text("s=server-secret-111 g=group-secret-222 p=sudo-pw-2105");
+        assert!(!out.contains("server-secret-111"), "{out}");
+        assert!(!out.contains("group-secret-222"), "{out}");
+        assert!(!out.contains("sudo-pw-2105"), "{out}");
+    }
+
+    #[tokio::test]
+    async fn test_rebuild_for_local_pseudo_server_stays_complete() {
+        let g = group();
+        let store = InMemoryProfileStore::new().with_group(g.clone());
+        let credentials = Arc::new(InMemoryCredentialStore::new());
+        let ext = Ext { group: g.id };
+        let manager = SessionManager::new();
+        let id = Uuid::new_v4();
+        manager.insert(id, Arc::new(dummy_session(crate::dto::LOCAL_SERVER_ID)));
+        let session = manager.get(id).unwrap();
+        rebuild_redactors_for_sessions(
+            &manager,
+            &store,
+            credentials.clone(),
+            Some(&ext),
+            crate::dto::LOCAL_SERVER_ID,
+        )
+        .await;
+        assert!(!session.safety.redaction_incomplete.load(SeqCst));
     }
 
     /// Issue #1533: an incomplete reconnect raises the live flag; a complete
