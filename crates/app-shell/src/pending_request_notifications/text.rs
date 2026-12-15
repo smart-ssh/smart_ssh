@@ -153,6 +153,38 @@ mod tests {
         assert_eq!(sanitize_name(&padded), "x tail");
     }
 
+    /// `is_name_char` combines the mark data of `unicode-normalization` with
+    /// `char::is_alphanumeric` of the toolchain. A crate older than the
+    /// toolchain does not know marks that std already counts as letters, so
+    /// they would slip through; a newer crate only drops more.
+    #[test]
+    fn mark_data_is_not_older_than_the_unicode_version_of_the_toolchain() {
+        assert!(
+            unicode_normalization::UNICODE_VERSION >= char::UNICODE_VERSION,
+            "update unicode-normalization to the Unicode version of rust-toolchain.toml: {:?} < {:?}",
+            unicode_normalization::UNICODE_VERSION,
+            char::UNICODE_VERSION
+        );
+    }
+
+    /// Combining marks added in Unicode 18, some of which count as letters
+    /// (U+05C8, U+05C9, U+10ECB..U+10ECD) once the toolchain knows them, are
+    /// dropped from a name.
+    #[test]
+    fn unicode_18_combining_marks_are_dropped_from_a_name() {
+        for mark in [
+            '\u{05C8}',
+            '\u{05C9}',
+            '\u{10ECB}',
+            '\u{10ECC}',
+            '\u{10ECD}',
+            '\u{0B53}',
+        ] {
+            assert!(!is_name_char(mark), "{mark:?}");
+            assert_eq!(sanitize_name(&format!("clie{mark}nt")), "client");
+        }
+    }
+
     #[test]
     fn markup_is_escaped_where_the_platform_renders_it() {
         let body = "Approval needed: command on <b>web</b> & <a href=x>y</a>";
