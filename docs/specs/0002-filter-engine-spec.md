@@ -450,8 +450,19 @@ gegriffen hat (Spec 0009, Abschnitt 4).
   dieselbe Form.
 - Begrenzungen für Länge und Verschachtelung gelten für alle Konsumenten.
 - Der Filter wertet immer den Text vor einer Umwandlung durch eine Edition
-  aus (Spec 0038, „Umwandlung ausgehender Texte“). Ein umgewandelter Befehl
-  wird danach nur noch gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
+  aus (Spec 0038, „Umwandlung ausgehender Texte“). Nennt die Umwandlung zu
+  einem Befehl eine **Vorschau** (der Text mit allen anzeigbaren Ersetzungen,
+  z. B. einem Pfad), wertet der Kern Original und Vorschau mit denselben
+  Regeln, demselben Kontext und derselben Eskalationskette aus; es gilt die
+  strengere Entscheidung. Ein Treffer der Vorschau auf eine Deny-Regel lehnt
+  ab, ein Fund der Vorschau (Geheimnis-Pfad, `sftp-server`, rotes Risiko)
+  verlangt Bestätigung mit dem üblichen Code. Die Vorschau senkt nie die
+  Entscheidung des Originals. Beim Senden wird die Vorschau mit dem dann
+  aktuellen Server-Bezug (Gruppe, Tags) erneut ermittelt; weicht sie von
+  der ausgewerteten ab (etwa weil der Server nach der Entscheidung in eine
+  andere Gruppe verschoben oder gelöscht wurde), wird nichts gesendet und
+  die KI erhält eine Meldung ohne den Text. Ein umgewandelter Befehl wird
+  danach nur noch gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
 
 ## 8. Grenzen
 
