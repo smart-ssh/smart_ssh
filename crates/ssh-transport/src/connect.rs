@@ -57,7 +57,8 @@ pub enum ConnectOutcome {
 /// bricht, der selbst eine `Send`-Future braucht (etwa ein
 /// `#[tauri::command]` in `crates/app-shell`).
 ///
-/// **Jump-Hosts (`remaining_hops`-Zweig):** die Verkettung über
+/// **Jump-Hosts:** `connect()` delegiert an `connect_with_log`; die
+/// Verkettung (in [`drive_chain`] und `RusshHops::open_next`) über
 /// `channel_open_direct_tcpip` + `Channel::into_stream()` +
 /// `client::connect_stream()` folgt dem in Spec 0005 Abschnitt 5
 /// beschriebenen Standard-Tunneling-Verfahren; jeder Hop durchläuft eigene
@@ -316,6 +317,7 @@ pub(crate) const KEEPALIVE_MAX: usize = 3;
 /// (a hop may reorder the host key algorithms, see `hop_config`).
 pub(crate) fn client_config() -> client::Config {
     client::Config {
+        // Nagle aus (`russh` default: `false`); `open_tcp` setzt es ebenso.
         nodelay: true,
         keepalive_interval: Some(KEEPALIVE_INTERVAL),
         keepalive_max: KEEPALIVE_MAX,
@@ -336,12 +338,6 @@ async fn connect_inner(
     limits: ConnectLimits,
     config: client::Config,
 ) -> Result<ConnectOutcome, SshError> {
-    // `nodelay: true` (Nagle deaktiviert): standardmäßig `false` in `russh`.
-    // Bei mehrstufigen Verbindungen (Jump-Hosts) kann Nagles Algorithmus
-    // dazu führen, dass die ID-Zeile und der direkt folgende KEXINIT-Frame
-    // im selben TCP-Segment ankommen/koalesziert werden — für den einfachen
-    // Fall unschädlich, im Tunnel-Fall aber ein zusätzlicher Unsicherheits-
-    // faktor beim Debuggen von Framing-Problemen.
     let config = Arc::new(config);
     let (loss_tx, loss_rx) = tokio::sync::watch::channel(None);
 
@@ -395,7 +391,7 @@ enum Chain<S> {
     HostKeyPending(ConnectOutcome),
 }
 
-/// Die drei Phasen eines Hops, getrennt von ihren Zeitgrenzen: die
+/// Die zwei Phasen eines Hops (Verbinden mit Handshake, dann Anmelden), getrennt von ihren Zeitgrenzen: die
 /// Verkettung und die Grenzen setzt [`drive_chain`], die echte Umsetzung ist
 /// [`RusshHops`]. Die Trennung macht die Grenzen mit pausierter Tokio-Uhr
 /// testbar, ohne Netzwerk (Issue #97).
@@ -657,7 +653,7 @@ fn hop_label(hop: &Hop) -> String {
 /// den SSH-Handshake (`connect_stream`) startet der Aufrufer (`RusshHops`).
 /// Der Ablauf ist hier ausgeschrieben, damit sich Auflösung und Verbindung
 /// getrennt messen lassen. Der Hostname bleibt der Schlüssel der Host-Key-Prüfung (der
-/// Handler bekommt `first_hop.host`, nicht die IP).
+/// Handler bekommt `hop.host`, nicht die IP).
 ///
 /// Fehler werden so abgebildet: ein Fehler der Auflösung wird zu
 /// [`SshError::HostNotFound`] mit demselben Text, den die nachträgliche
@@ -776,7 +772,7 @@ fn resolve_or_pending<H>(
 /// wird nachdiagnostiziert — die übrigen `SshError`-Varianten (s.
 /// `crate::error::map_io_error`) sind bereits präziser zugeordnet und
 /// brauchen keine weitere Unterscheidung. Wird ausschließlich für den
-/// **ersten** Hop aufgerufen (s. `connect()` oben) — Jump-Hosts ab dem
+/// **ersten** Hop aufgerufen (s. `RusshHops::open_first`) — Jump-Hosts ab dem
 /// zweiten Hop werden nicht nachdiagnostiziert (Spec 0069).
 async fn diagnose_connection_failed_dns(err: SshError, host: &str, port: u16) -> SshError {
     let SshError::ConnectionFailed(detail) = &err else {
@@ -798,13 +794,12 @@ async fn diagnose_connection_failed_dns(err: SshError, host: &str, port: u16) ->
 /// Netzwerkaufbau zu brauchen.
 ///
 /// Issue #97: begrenzt jede einzelne Phase in [`drive_chain`] (je Hop
-/// Handshake und Anmeldung mit eigenen Grenzen aus [`ConnectLimits`]) und
-/// beim Aufrufer (`connect_session`, `test_connection`) den ganzen Versuch
-/// mit [`ConnectLimits::overall`] als Sicherheitsnetz. Umschließt bewusst
-/// **nur** die übergebene Future — nie das Warten auf eine
-/// Host-Key-Entscheidung; das bleibt Sache des Aufrufers (Spec 0069 §5:
-/// "Der Connect-Timeout liefert immer einen Fehler, nie `Connected`, nie
-/// `trust()`").
+/// Handshake und Anmeldung mit eigenen Grenzen aus [`ConnectLimits`]).
+/// Die Grenze für den ganzen Versuch ([`ConnectLimits::overall`]) setzen die
+/// Aufrufer selbst. Umschließt bewusst **nur** die übergebene Future — nie
+/// das Warten auf eine Host-Key-Entscheidung; das bleibt Sache des
+/// Aufrufers. Ein Timeout liefert immer einen Fehler, nie `Connected` und
+/// nie ein Vertrauen in den Host-Key (Spec 0069 §5).
 pub async fn connect_with_timeout<F, T>(fut: F, timeout: Duration) -> Result<T, SshError>
 where
     F: Future<Output = Result<T, SshError>>,
@@ -850,12 +845,10 @@ mod connect_with_timeout_tests {
     // `connect_with_timeout`s Signatur (s. oben) nimmt keinen `HostKeyStore`
     // entgegen — sie kann daher strukturell, nicht nur im Testfall, niemals
     // selbst `trust()` aufrufen (0 Aufrufe garantiert durch Konstruktion,
-    // nicht durch einen Mock-Zähler zur Laufzeit). Der Aufrufer
-    // (`app-shell::commands::connect_session`) übergibt ihr ausschließlich
-    // den `ssh_transport::connect(...)`-Aufruf; die Host-Key-Entscheidung
+    // nicht durch einen Mock-Zähler zur Laufzeit). `drive_chain` übergibt ihr
+    // ausschließlich die Phasen-Futures eines Hops; die Host-Key-Entscheidung
     // liegt vollständig außerhalb dieser Funktion — per Code-Struktur
-    // nachprüfbar (wie Test 16 in `tests/integration.rs`), nicht per
-    // Laufzeit-Assertion.
+    // nachprüfbar, nicht per Laufzeit-Assertion.
 
     /// Erfolgsfall: eine sofort fertige Future liefert ihr Ergebnis
     /// unverändert durch, ohne auf den Timeout zu warten.

@@ -1,4 +1,4 @@
-//! Android host plugins that belong to the core's Rust code (ADR 0153).
+//! Android host plugins that belong to the core's Rust code (ADR 0154).
 //!
 //! The crate ships an Android library module (`android/`) with the foreground
 //! session service (`SessionServicePlugin`, `SessionService`) and the

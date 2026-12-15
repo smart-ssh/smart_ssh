@@ -162,7 +162,7 @@ fn is_channel_gone_message(msg: &str) -> bool {
 }
 
 /// Issue #155: Kann dieser Fehler von einem geschlossenen Kanal stammen?
-/// `IO(_)` trägt nur noch den Text des ursprünglichen `io::Error` (die
+/// `IO(_)` trägt nur den Text des ursprünglichen `io::Error` (die
 /// `ErrorKind` ist verloren) und kommt aus dem Kanal-Stream selbst.
 ///
 /// `Timeout` gehört dazu, weil `russh-sftp` (2.4) eine Anfrage, die beim

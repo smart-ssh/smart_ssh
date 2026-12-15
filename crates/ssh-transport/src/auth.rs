@@ -511,10 +511,10 @@ pub enum KeyClassification {
 /// ob er verschlüsselt ist (Spec 0076, §4.2).
 ///
 /// Liegt hier und nicht in `app-logic`, obwohl die `KeyFileReader`-
-/// Umsetzung (`OsKeyFileReader`) dort wohnt: Das Parsen von Schlüsseln ist bereits Sache dieser
-/// Crate (s. [`load_private_key`] direkt darunter, dieselbe
-/// `PrivateKey::from_openssh`-Zeile), und `app-shell` hat keine eigene
-/// Schlüssel-Bibliothek — sie dafür aufzunehmen wäre eine neue
+/// Umsetzung (`OsKeyFileReader`) dort wohnt: Das Parsen von Schlüsseln ist
+/// bereits Sache dieser Crate (s. [`load_private_key`] direkt darunter,
+/// dieselbe `PrivateKey::from_openssh`-Zeile), und `app-logic` hat keine
+/// eigene Schlüssel-Bibliothek — sie dafür aufzunehmen wäre eine neue
 /// Abhängigkeit für eine Zeile, die es hier schon gibt. `core` scheidet
 /// ohnehin aus (keine I/O- und keine `russh`-Abhängigkeit, Spec 0076 4.2).
 pub fn classify_openssh_key(bytes: &[u8]) -> KeyClassification {

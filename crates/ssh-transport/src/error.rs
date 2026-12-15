@@ -16,7 +16,7 @@ use ssh_manager_core::ssh::{HostKeyDecision, SshError};
 /// `HostKeyDecision` nutzen (die Handler-Callback-API von `russh` erlaubt
 /// nur `Result<bool, Self::Error>`) — ein `Unknown`/`Mismatch`-Ergebnis wird
 /// deshalb als `Err(TransportError::HostKey{..})` aus dem Handshake
-/// zurückgegeben und von `connect()` in [`crate::ConnectOutcome::PendingHostKeyConfirmation`]
+/// zurückgegeben und von `resolve_or_pending` in [`crate::ConnectOutcome::PendingHostKeyConfirmation`]
 /// übersetzt, statt als generischer Verbindungsfehler durchzureichen.
 #[derive(Debug)]
 pub enum TransportError {
@@ -67,7 +67,7 @@ impl From<SshError> for TransportError {
 }
 
 /// Wandelt einen [`TransportError`] in ein [`SshError`]. `HostKey` braucht
-/// eine eigene Behandlung durch den Aufrufer (s. [`crate::connect`]), der den
+/// eine eigene Behandlung durch den Aufrufer (s. [`crate::connect::resolve_or_pending`]), der den
 /// Fall vorher abfängt; kommt er doch hier an, wird er als allgemeiner
 /// `ConnectionFailed` gemeldet.
 pub(crate) fn map_transport_error(e: TransportError) -> SshError {
@@ -98,12 +98,9 @@ pub(crate) fn map_transport_error(e: TransportError) -> SshError {
 /// `russh::Error`-Varianten einzeln (und damit bei jedem `russh`-Upgrade
 /// erneut brüchig) nachzubilden.
 ///
-/// Spec 0069, Teil A3: der `IO`-Zweig unterscheidet zusätzlich
-/// nach `io_err.kind()`, statt jeden `io::Error` unterschiedslos auf
-/// `ConnectionFailed` abzubilden (abgelehnt, DNS, keine Route: alles gleich, s.
-/// Spec 0047 Fund D2, "Lücke"-Spalte). Nur die Kinds, die sich einem der
-/// neuen, spezifischeren Fälle eindeutig zuordnen lassen, bekommen eine
-/// eigene Variante; alles andere bleibt bewusst `ConnectionFailed` (der
+/// Spec 0069, Teil A3: der `IO`-Zweig unterscheidet nach `io_err.kind()`.
+/// Nur die Kinds, die sich einem spezifischeren Fall (abgelehnt, DNS, keine
+/// Route) eindeutig zuordnen lassen, bekommen eine eigene Variante; alles andere bleibt bewusst `ConnectionFailed` (der
 /// generische Auffangfall). `Disconnect` ist eine
 /// Abbruch-während-des-Aufbaus-Situation und wird deshalb auf
 /// `ConnectionClosed` abgebildet, nicht auf `ConnectionFailed`.

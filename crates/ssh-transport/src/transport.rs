@@ -686,7 +686,7 @@ mod request_reply_tests {
     use super::*;
 
     #[test]
-    fn test_refused_requests_map_to_the_new_codes() {
+    fn test_refused_requests_map_to_their_codes() {
         assert_eq!(exec_refused_error().code(), "SSH_EXEC_UNAVAILABLE");
         assert_eq!(
             SshError::ShellUnavailable("x".into()).code(),

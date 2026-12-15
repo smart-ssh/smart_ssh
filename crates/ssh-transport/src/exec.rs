@@ -14,14 +14,15 @@ pub const MAX_STREAM_OUTPUT_BYTES: usize = 2 * 1024 * 1024; // 2 MB
 /// Marker appended to a stream's buffer when it hits the cap.
 pub const TRUNCATION_NOTICE: &[u8] = b"\n[Output truncated: exceeded limit]";
 
-/// Transport-agnostischer Kern des Streaming-Caps (Spec 0043, Fund A; Spec
-/// 0044, Abschnitt 2: "wenn die Cap-Logik ... als wiederverwendbare
-/// Funktion/Helfer vorliegt, wird sie geteilt, nicht dupliziert"). Kennt
+/// Transport-agnostischer Kern des Streaming-Caps (Spec 0043, Fund A); die
+/// Cap-Logik liegt als wiederverwendbarer Helfer vor und wird geteilt, nicht
+/// je Transport neu geschrieben. Kennt
 /// nur rohe `stdout`/`stderr`-Byte-Chunks, keine `ChannelMsg`s — dadurch
 /// von [`ExecAccumulator`] (Remote-Pfad, füttert `ChannelMsg`-Payloads ein)
 /// UND von `crate::local::LocalTransport::execute` (lokaler Pseudo-Server,
 /// füttert Chunks direkt aus den Prozess-Pipes ein) gleichermaßen nutzbar.
-/// Wächst nie über `limit` Bytes pro Stream hinaus — jeder eingehende Chunk
+/// Hält pro Stream höchstens `limit` Bytes Nutzdaten (plus
+/// [`TRUNCATION_NOTICE`] nach dem Abschneiden) — jeder eingehende Chunk
 /// wird sofort gegen das Limit geprüft, statt roh in einem Zwischenpuffer
 /// zu landen, der erst am Ende beschnitten wird.
 #[derive(Debug)]
@@ -133,7 +134,7 @@ impl CappedOutput {
     /// stdout flutet (der praktisch häufigste Fall, z. B. `yes`) und nie
     /// stderr schreibt, würde `stderr_truncated` sonst nie erreichen — ein
     /// UND hätte hier exakt den unbegrenzten Wartezustand zur Folge, den
-    /// Fund A verhindern soll (kein Hänger, s. Spec 0043, Abschnitt 5), nur
+    /// Fund A verhindern soll (kein Hänger, s. Spec 0043, Abschnitt 1), nur
     /// eben ohne unbegrenztes Speicherwachstum statt mit. Kehrseite: noch
     /// ausstehende (kleine) stderr-Ausgabe oder der Exit-Code können
     /// verloren gehen, wenn zuerst stdout abschneidet — hinnehmbar, da das
