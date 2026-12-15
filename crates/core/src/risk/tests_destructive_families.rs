@@ -82,6 +82,9 @@ const FAMILIES: &[&str] = &[
     "truncate '-s' 0 f",
     "dd of=//dev/sdb if=x",
     "dd of=/./dev/sdb if=x",
+    "dd of=/../dev/sdb if=/dev/zero",
+    "dd of=/tmp/../dev/sdb if=x",
+    "dd of=\"/x/../dev/sdb\" if=x",
 ];
 
 #[test]

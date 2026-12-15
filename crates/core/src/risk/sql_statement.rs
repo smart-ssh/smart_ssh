@@ -32,7 +32,9 @@ pub(super) const SQL_DESTRUCTIVE_REASON: &str =
 /// Issue #1725 (ADR 0167): the text holds a destructive SQL statement and is
 /// not a pure read. The statement is matched once on the unsplit text, so
 /// quoting, `;` inside a statement or a comment cannot hide it. The only
-/// exemption (`grep -i "drop table" x.sql`) applies when every non-empty
+/// exemption (`grep -i "drop table" x.sql`) applies only when the text
+/// contains no process substitution (`>(`, `<(`, `=(`; always rated, also
+/// for `grep 'drop table' <(zcat f)`) and every non-empty
 /// piece of a naive split on `;`, `&`, `|` and newline (also inside quotes
 /// and in `|&`, `2>&1`) starts with a read tool; any other piece, such as a
 /// `psql` the output is piped into, makes the text rated. The naive split

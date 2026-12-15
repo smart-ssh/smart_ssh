@@ -492,9 +492,12 @@ pub(super) fn server_risk_patterns() -> &'static [(Pattern, RiskLevel, &'static 
                 "Zerstört ein ZFS-Dataset (zfs destroy)",
             ),
             // `dd` with the target before the source (`dd of=/dev/sdb if=…`);
-            // the glob above only knows `if=` first.
+            // the glob above only knows `if=` first. Any `of=` path with a
+            // `dev/` component counts (`of=/../dev/sdb`, `of=//dev/sdb`,
+            // `of=/./dev/sdb`): a text check cannot resolve `..`, so it
+            // errs on the side of asking.
             (
-                Regex(r#"^(?:\S*/)?dd\s(?:.*\s)?["']?of=["']?(?:/+(?:\./+)*)dev/"#.to_string()),
+                Regex(r#"^(?:\S*/)?dd\s(?:.*\s)?["']?of=["']?(?:\S*/)?dev/"#.to_string()),
                 RiskLevel::Red,
                 "Direktes Schreiben auf ein Blockgerät (dd of=/dev/...)",
             ),
