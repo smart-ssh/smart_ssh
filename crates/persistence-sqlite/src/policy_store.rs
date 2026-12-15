@@ -235,7 +235,7 @@ pub struct SqlitePolicyStore {
 
 impl SqlitePolicyStore {
     /// Teilt sich `pool` mit einem bereits verbundenen [`crate::SqliteProfileStore`]
-    /// (dessen `connect()` die Migrationen — inkl. `0003_filter_rules.sql` —
+    /// (dessen `connect_encrypted()` die Migrationen — inkl. `0003_filter_rules.sql` —
     /// bereits ausgeführt hat), analog zu [`crate::SqliteAiProviderStore::new`].
     pub fn new(pool: SqlitePool, data_changes: DataChangeNotifier) -> Self {
         Self { pool, data_changes }

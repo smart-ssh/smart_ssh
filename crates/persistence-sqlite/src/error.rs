@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// Fehler beim Aufbau der Datenbankverbindung (`SqliteProfileStore::connect`).
+/// Fehler beim Aufbau der Datenbankverbindung (`SqliteProfileStore::connect_encrypted`).
 ///
 /// Getrennt von `ssh_manager_core::profiles::ProfileError`: Verbindungs-/
 /// Migrations-Fehler passieren, bevor überhaupt ein funktionsfähiger
@@ -100,7 +100,7 @@ impl From<sqlx::migrate::MigrateError> for PersistenceError {
 pub type PersistenceResult<T> = Result<T, PersistenceError>;
 
 /// Spec 0059 (fataler Startfehler-Dialog): grobe Klassifizierung eines
-/// [`PersistenceError`] aus `SqliteProfileStore::connect` und dem Startablauf,
+/// [`PersistenceError`] aus `SqliteProfileStore::connect_encrypted` und dem Startablauf,
 /// für den Aufrufer (`app-shell`) OHNE eigene `sqlx`-Abhängigkeit —
 /// `sqlx`-Typen bleiben vollständig in dieser Crate eingekapselt (dieselbe
 /// Grenze wie beim `core`/`sqlx`-Verbot oben, hier nur zwischen
@@ -268,7 +268,7 @@ impl PersistenceError {
 mod tests {
     use super::*;
 
-    /// Spec 0059, Fall 1: `SqliteProfileStore::connect` liefert für eine DB
+    /// Spec 0059, Fall 1: `SqliteProfileStore::connect_encrypted` liefert für eine DB
     /// „aus der Zukunft“ exakt `Migrate(VersionMissing(n))` (einmalig gegen
     /// eine präparierte DB gemessen). Getestet wird hier nur die reine
     /// Klassifizierung; es gibt keinen End-zu-Ende-Test dieses `sqlx`-Pfads.
@@ -286,7 +286,7 @@ mod tests {
 
     /// Spec 0059, Fall 4: reine Klassifizierung des
     /// `Io(PermissionDenied)`-Falls, den die aktive Schreib-Probe von
-    /// `SqliteProfileStore::connect` (`store::probe_directory_writable`)
+    /// `SqliteProfileStore::connect_encrypted` (`store::probe_directory_writable`)
     /// zuverlässig erzeugt — `create_dir_all` allein erkennt ein bereits
     /// existierendes, aber schreibgeschütztes Verzeichnis nicht.
     #[test]

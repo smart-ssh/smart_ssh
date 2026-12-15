@@ -95,9 +95,10 @@ impl std::fmt::Debug for ExtensionDb {
 /// Why an extension was not started. Carries no SQL text and no values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtensionMigrationError {
-    /// Prefix malformed or versions not ascending. (A prefix colliding with
-    /// another registration is reported with this variant by the caller that
-    /// sees all registrations, `app-shell`'s `db_extensions`.)
+    /// Prefix malformed or versions not ascending. (This module sees one
+    /// registration at a time; `app-shell`'s `db_extensions`, which sees all of
+    /// them, reports a prefix that collides with another registration with
+    /// this variant too.)
     InvalidRegistration(&'static str),
     /// The migration reached beyond the prefix or used a forbidden feature.
     Rejected { version: i64, reason: &'static str },

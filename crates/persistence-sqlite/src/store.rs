@@ -26,7 +26,7 @@ use crate::server_columns::{
 
 /// Spec 0059, Fall 4: prüft aktiv, ob `dir` beschreibbar ist, statt sich auf
 /// einen mehrdeutigen `sqlx`-Fehlercode aus dem eigentlichen Connect-Versuch
-/// zu verlassen (s. Aufrufer-Kommentar in [`SqliteProfileStore::connect`]).
+/// zu verlassen (s. Aufrufer-Kommentar in [`SqliteProfileStore::connect_encrypted`]).
 /// Legt eine Testdatei mit zufälligem Namen an (Kollisionen mit einem
 /// gleichzeitig laufenden zweiten Prozess sind unkritisch — beide Probes
 /// würden unabhängig voneinander erfolgreich anlegen/löschen) und entfernt
@@ -1136,8 +1136,8 @@ mod write_probe_tests {
     use super::probe_directory_writable;
 
     /// Deckt den in Spec 0059 Fall 4 benannten Fall ab (Datenverzeichnis
-    /// existiert bereits, ist aber nicht mehr beschreibbar) — vor diesem
-    /// Fix hätte `SqliteProfileStore::connect` diesen Fall NICHT erkannt
+    /// existiert bereits, ist aber nicht mehr beschreibbar). Ohne die aktive
+    /// Probe würde dieser Fall nicht erkannt
     /// (`create_dir_all` gibt für ein bereits existierendes Verzeichnis
     /// `Ok` zurück, unabhängig von dessen Schreibrechten), s. Aufrufer-
     /// Kommentar.

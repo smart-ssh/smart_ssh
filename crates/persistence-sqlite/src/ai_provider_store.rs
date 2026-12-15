@@ -225,11 +225,11 @@ pub struct SqliteAiProviderStore {
 
 impl SqliteAiProviderStore {
     /// Teilt sich `pool` mit einem bereits verbundenen [`crate::SqliteProfileStore`]
-    /// (dessen `connect()` die Migrationen — inkl. `0002_ai_provider_configs.sql`
+    /// (dessen `connect_encrypted()` die Migrationen — inkl. `0002_ai_provider_configs.sql`
     /// — bereits ausgeführt hat). Führt selbst **keine** Migration/Verbindung
     /// auf, um nicht versehentlich eine zweite, gegen `:memory:` isolierte
     /// Datenbank aufzumachen (s. Modul-Kommentar von
-    /// `crate::store::SqliteProfileStore::connect_with`).
+    /// `crate::store::SqliteProfileStore::connect_with_probe`).
     pub fn new(pool: SqlitePool, data_changes: DataChangeNotifier) -> Self {
         Self { pool, data_changes }
     }
@@ -249,7 +249,7 @@ impl SqliteAiProviderStore {
         rows.iter().map(row_to_config).collect()
     }
 
-    /// Einzelabfrage (`NotFound`, wenn `id` fehlt) — genutzt von `app-shell`s `delete_ai_provider`-Befehl,
+    /// Einzelabfrage (`NotFound`, wenn `id` fehlt) — genutzt von `app_logic::ai_provider_management::delete`,
     /// um `is_active` **vor** dem (nicht rücknehmbaren) `CredentialStore::delete()`
     /// zu prüfen, ohne die komplette Liste zu laden (s. Spec 0007 Abschnitt
     /// 8.2 zur Lösch-Reihenfolge und zum Aktiv-Löschverbot).
@@ -396,7 +396,7 @@ impl SqliteAiProviderStore {
     /// aufzulösen), und mit [`AiProviderStoreError::NotFound`], wenn er nicht
     /// existiert. `SELECT` und `DELETE` laufen nicht in einer expliziten
     /// Transaktion. Der Pool hat `max_connections(1)` (s.
-    /// `crate::store::SqliteProfileStore::connect_with`), die einzelnen
+    /// `crate::store::SqliteProfileStore::connect_with_probe`), die einzelnen
     /// Anweisungen laufen also seriell; zwischen beiden kann aber eine
     /// andere Anfrage (z. B. [`Self::set_active`]) dazwischenkommen.
     pub async fn delete(&self, id: &ProviderId) -> Result<(), AiProviderStoreError> {

@@ -72,6 +72,7 @@ impl DataDirSource {
 pub struct ResolvedDataDir {
     pub dir: PathBuf,
     pub source: DataDirSource,
+    /// For [`DataDirSource::PointerFile`]: the pointer file.
     pub pointer_file: Option<PathBuf>,
     /// Unix: an override directory that is group-writable (accepted, see
     /// Spec 0115); the caller logs a warning once logging has started.
