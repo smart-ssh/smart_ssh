@@ -802,6 +802,7 @@ pub(super) fn settle_confirmation(
 /// whether the action ran (via `handle_user_decision`). Safety property: the
 /// pending indicator and registry entry are cleaned up BEFORE the decision is
 /// executed (Spec 0088, A1.1); every non-approval marks `earlier_rejection`.
+#[expect(clippy::too_many_arguments, reason = "one argument per input")]
 async fn await_confirmation(
     ctx: &ProposeCtx<'_>,
     action: AiAction,
