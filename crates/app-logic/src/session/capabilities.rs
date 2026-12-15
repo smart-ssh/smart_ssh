@@ -62,6 +62,10 @@ pub struct CapabilityState {
     /// reported late can fake. Cleared by any other verdict and by a
     /// reconnect; changed only together with `shell`, under the watch lock.
     shell_verdict_from_early_end: AtomicBool,
+    /// The server refused the `sftp` subsystem (a definitive answer); the
+    /// per-message retry of the SFTP open stops until a reconnect or an open
+    /// that works.
+    sftp_subsystem_refused: AtomicBool,
 }
 
 impl CapabilityState {
@@ -70,6 +74,7 @@ impl CapabilityState {
             tx: watch::channel(initial).0,
             shell_input_seen: AtomicBool::new(false),
             shell_verdict_from_early_end: AtomicBool::new(false),
+            sftp_subsystem_refused: AtomicBool::new(false),
         }
     }
 
@@ -228,6 +233,9 @@ impl super::Session {
         .await
         {
             Ok((sftp, via_exec)) => {
+                self.capabilities
+                    .sftp_subsystem_refused
+                    .store(false, Ordering::SeqCst);
                 guard.install(sftp);
                 self.update_capabilities(|c| {
                     c.sftp = true;
@@ -236,12 +244,37 @@ impl super::Session {
                 Ok(())
             }
             Err(err) => {
+                self.capabilities
+                    .sftp_subsystem_refused
+                    .store(err.is_sftp_subsystem_refused(), Ordering::SeqCst);
                 self.update_capabilities(|c| {
                     c.sftp = false;
                     c.sftp_via_exec = false;
                 });
                 Err(err)
             }
+        }
+    }
+
+    /// Issue #1846: before the tools and prompt of a chat message are built,
+    /// gives a missing SFTP channel one more bounded try (subsystem only, no
+    /// process on the server) — unless the server has already refused the
+    /// subsystem for good. Never an error: on any failure `sftp` stays
+    /// cleared and the file tools stay hidden.
+    pub async fn retry_sftp_open_for_tools(&self) {
+        if self.capabilities().sftp
+            || self
+                .capabilities
+                .sftp_subsystem_refused
+                .load(Ordering::SeqCst)
+        {
+            return;
+        }
+        if let Err(err) = self
+            .open_normal_sftp(crate::sftp_open::Fallback::SubsystemOnly)
+            .await
+        {
+            tracing::debug!(error = %err, "sftp retry before the chat turn failed");
         }
     }
 
@@ -275,6 +308,9 @@ impl super::Session {
     /// file actions and must not start a process on the server. A failure
     /// only clears the flags; the file browser reports it on use.
     pub(super) async fn reopen_sftp_after_reconnect(&self) {
+        self.capabilities
+            .sftp_subsystem_refused
+            .store(false, Ordering::SeqCst);
         let fallback = crate::sftp_open::Fallback::for_exec(self.capabilities().exec);
         let _ = self.open_normal_sftp(fallback).await;
     }

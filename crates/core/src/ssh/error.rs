@@ -300,6 +300,17 @@ impl crate::ipc_error::ErrorCode for SshError {
 }
 
 impl SshError {
+    /// Marker text of the `ChannelError` a transport returns when the server
+    /// refuses the `sftp` subsystem request (a definitive answer, unlike a
+    /// timeout or a closed connection).
+    pub const SFTP_SUBSYSTEM_REFUSED_MARKER: &'static str =
+        "SFTP subsystem not offered by the server";
+
+    /// Whether this is the server's refusal of the `sftp` subsystem.
+    pub fn is_sftp_subsystem_refused(&self) -> bool {
+        matches!(self, SshError::ChannelError(m) if m.contains(Self::SFTP_SUBSYSTEM_REFUSED_MARKER))
+    }
+
     /// Every code [`Self::code`] can return (uniqueness test in `app-logic`).
     pub const CODES: &'static [&'static str] = &[
         "SSH_CONNECTION_FAILED",

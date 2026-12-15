@@ -409,10 +409,10 @@ impl SshTransport for RusshTransport {
             RequestReply::Refused => {
                 // Best effort: the channel is useless either way.
                 let _ = channel.close().await;
-                return Err(SshError::ChannelError(
-                    "Der Server bietet das SFTP-Subsystem nicht an (SFTP subsystem not offered by the server)"
-                        .to_string(),
-                ));
+                return Err(SshError::ChannelError(format!(
+                    "Der Server bietet das SFTP-Subsystem nicht an ({})",
+                    SshError::SFTP_SUBSYSTEM_REFUSED_MARKER
+                )));
             }
             RequestReply::Closed => {
                 return Err(SshError::SessionClosed(

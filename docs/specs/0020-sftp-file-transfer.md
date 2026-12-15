@@ -252,7 +252,14 @@ Die KI bekommt nur die Werkzeuge, die der Server der Sitzung anbietet:
 Werkzeugliste und Abschnitt werden bei jeder Nutzer-Nachricht aus den aktuellen
 Fähigkeiten des Servers neu gebildet, nicht nur beim Verbinden; ändern sich die
 Fähigkeiten in der Sitzung (z. B. nach einer Wiederverbindung), gilt das ab der
-nächsten Nachricht.
+nächsten Nachricht. Fehlt der SFTP-Kanal (z. B. weil das Öffnen beim Verbinden
+kurz fehlschlug), versucht die App vor dieser Neubildung einmal, ihn zu öffnen
+(nur Subsystem, zeitlich begrenzt, kein Prozess auf dem Server); gelingt das,
+sind die Dateiwerkzeuge wieder da. Scheitert der Versuch, bleiben sie
+verborgen, ohne Fehlermeldung und ohne die Nachricht über die Zeitgrenze hinaus
+zu verzögern. Lehnt der Server das SFTP-Subsystem ausdrücklich ab, wird das
+für die Sitzung gemerkt und nicht bei jeder Nachricht neu versucht (bis zu einer
+Wiederverbindung).
 
 Schlägt die KI trotzdem eine Aktion einer entfallenen Art vor (und kommt ein
 MCP-Client mit einer solchen Aktion), endet sie sofort mit einem Fehler – ohne

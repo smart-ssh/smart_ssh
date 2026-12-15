@@ -387,6 +387,10 @@ async fn send_turn_impl<R: tauri::Runtime>(
         } else {
             notes_present
         };
+        // Issue #1846: a transient SFTP failure at connect must not hide the
+        // file tools for the whole session; one bounded retry, then it is
+        // remembered if the server has no SFTP subsystem.
+        session.retry_sftp_open_for_tools().await;
         // Issue #1667: the capability section follows the live capabilities.
         let capabilities = session.capabilities();
         updated_system_context_parts.base.push_str(
