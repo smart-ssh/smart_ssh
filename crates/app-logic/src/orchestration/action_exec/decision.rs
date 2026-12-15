@@ -86,7 +86,7 @@ pub(super) async fn handle_user_decision(
         }
         ActionUserDecision::Approve => env.approve(&record, action, evaluated).await,
         ActionUserDecision::EditThenApprove { command: edited } => {
-            env.edit_then_approve(action, edited).await
+            env.edit_then_approve(action, edited, evaluated).await
         }
     }
 }
@@ -245,10 +245,16 @@ impl DecisionEnv<'_> {
         self.run(action, evaluated, record.source).await
     }
 
-    async fn edit_then_approve(&self, action: AiAction, edited: String) -> bool {
-        // The edited text is bound to its own scope and preview; the
-        // original's are void.
-        let mut evaluated = EvaluatedOutgoing::default();
+    async fn edit_then_approve(
+        &self,
+        action: AiAction,
+        edited: String,
+        original: EvaluatedOutgoing,
+    ) -> bool {
+        // An edited command is bound to its own scope and preview (the
+        // original's are void); the other actions run unchanged, so they keep
+        // the original's binding.
+        let mut evaluated = original;
         let effective_action = match &action {
             AiAction::SuggestCommand { .. } => match self.reevaluate_edited(edited).await {
                 Some((edited_action, edited_evaluated)) => {
@@ -349,9 +355,15 @@ impl DecisionEnv<'_> {
             Some(self.action_id),
         )
         .await;
+        let edited_action = AiAction::SuggestCommand { command: edited };
         Some((
-            AiAction::SuggestCommand { command: edited },
+            edited_action.clone(),
             EvaluatedOutgoing {
+                confirm_asked: super::risk::transform_requires_confirmation(
+                    session,
+                    transform_scope.as_ref(),
+                    &edited_action,
+                ),
                 scope: transform_scope,
                 preview: preview.map(|p| p.text),
             },

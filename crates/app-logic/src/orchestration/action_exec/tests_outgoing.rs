@@ -59,6 +59,11 @@ impl OutgoingTransform for ReplaceX {
             self.secrets.clone(),
         ))
     }
+
+    /// A transform that inserts a secret asks for the confirmation.
+    fn requires_confirmation(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> bool {
+        !self.secrets.is_empty() && text.contains('X')
+    }
 }
 
 struct Reject;
@@ -920,6 +925,10 @@ impl OutgoingTransform for Sub {
         };
         Ok(Prepared::new(text.replace(self.from, self.to), secrets))
     }
+
+    fn requires_confirmation(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> bool {
+        self.secret && text.contains(self.from)
+    }
 }
 
 fn two_step_chain(a: Sub, b: Sub) -> Arc<dyn OutgoingTransform> {
@@ -1377,6 +1386,7 @@ async fn test_command_bound_to_no_preview_is_refused_once_a_preview_appears() {
         let evaluated = crate::orchestration::outgoing::EvaluatedOutgoing {
             scope: Some(scope.clone()),
             preview: preview.map(str::to_string),
+            confirm_asked: false,
         };
         let (session, store) = (&session, &store);
         async move {
@@ -1650,4 +1660,163 @@ mod scope_binding {
 
         assert_eq!(sftp.file_content("/tmp/f"), Some(b"data".to_vec()));
     }
+}
+
+// --- Issue #1855: a secret saved after the decision is never sent unconfirmed ---
+
+/// Inserts `SECRET` for `X` once `saved` is set; before that the stored-secret
+/// state is empty, so it neither asks for a confirmation nor inserts. Its
+/// preview names `/etc/shadow` so that the decision is a card.
+struct SavedLater {
+    saved: std::sync::atomic::AtomicBool,
+}
+
+impl SavedLater {
+    fn is_saved(&self) -> bool {
+        self.saved.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn save(&self) {
+        self.saved.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[async_trait]
+impl OutgoingTransform for SavedLater {
+    async fn prepare_outgoing(
+        &self,
+        _scope: &ServerScope,
+        _kind: OutgoingKind,
+        text: &str,
+    ) -> Result<Prepared, Rejection> {
+        if self.is_saved() {
+            Ok(Prepared::new(
+                text.replace('X', "hunter-late-secret"),
+                vec![SecretString::from("hunter-late-secret".to_string())],
+            ))
+        } else {
+            Ok(Prepared::new(text.to_string(), Vec::new()))
+        }
+    }
+
+    fn requires_confirmation(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> bool {
+        self.is_saved() && text.contains('X')
+    }
+
+    fn filter_preview(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> Option<String> {
+        Some(text.replace('X', "/etc/shadow"))
+    }
+}
+
+fn saved_later() -> Arc<SavedLater> {
+    Arc::new(SavedLater {
+        saved: std::sync::atomic::AtomicBool::new(false),
+    })
+}
+
+#[tokio::test]
+async fn test_secret_saved_while_the_card_is_open_is_not_sent() {
+    let transport = MockSshTransport::default().with_response("cat X", output("x"));
+    let executed = transport.executed_handle();
+    let mut session = test_session_allowing_everything(propose("cat X"), transport);
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowExceptDenied)));
+    let transform = saved_later();
+    session.set_outgoing_transform_for_tests(Some(transform.clone()));
+    let emitter = TestEmitter::default();
+
+    run_approved_turn_after(&session, &emitter, || transform.save()).await;
+
+    assert!(
+        executed.lock().unwrap().is_empty(),
+        "{:?} {}",
+        executed.lock().unwrap(),
+        all_event_text(&emitter)
+    );
+    let shown = format!(
+        "{} {:?}",
+        all_event_text(&emitter),
+        session.ai.context.lock().await.history
+    );
+    assert!(
+        shown.contains(crate::orchestration::outgoing::SECRET_NOT_CONFIRMED_MESSAGE),
+        "{shown}"
+    );
+    assert!(!shown.contains("hunter-late-secret"), "{shown}");
+}
+
+#[tokio::test]
+async fn test_secret_saved_during_the_auto_run_wait_is_not_sent() {
+    // The binding an auto-run decision made while nothing was stored; the
+    // secret is saved before the send.
+    let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
+    let transform = saved_later();
+    session.set_outgoing_transform_for_tests(Some(transform.clone()));
+    let store = InMemoryProfileStore::default();
+    let binding = crate::orchestration::outgoing::current_binding(&session, &store, "cat X").await;
+    assert!(!binding.confirm_asked);
+    transform.save();
+
+    for (kind, text) in [
+        (OutgoingKind::Command, "cat X"),
+        (OutgoingKind::FileContent, "token=X"),
+    ] {
+        let out = crate::orchestration::outgoing::prepare_for_send(
+            &session, &store, kind, text, &binding,
+        )
+        .await;
+        assert_eq!(
+            out.err().as_deref(),
+            Some(crate::orchestration::outgoing::SECRET_NOT_CONFIRMED_MESSAGE),
+            "{kind:?}"
+        );
+    }
+    // A decision made with the secret stored asked for the confirmation: sent.
+    let asked = crate::orchestration::outgoing::current_binding(&session, &store, "cat X").await;
+    assert!(asked.confirm_asked);
+    let out = crate::orchestration::outgoing::prepare_for_send(
+        &session,
+        &store,
+        OutgoingKind::Command,
+        "cat X",
+        &asked,
+    )
+    .await;
+    assert!(out.is_ok());
+}
+
+#[tokio::test]
+async fn test_edited_file_write_keeps_the_original_binding_and_is_sent() {
+    let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
+    session.set_outgoing_transform_for_tests(Some(ReplaceX::new()));
+    let sftp = MockSftpSession::new();
+    session.set_sftp_for_tests(Box::new(sftp.clone())).await;
+    let store = InMemoryProfileStore::default();
+    let binding = crate::orchestration::outgoing::current_binding(&session, &store, "x").await;
+    let rejection = std::sync::atomic::AtomicBool::new(false);
+
+    handle_user_decision(
+        &session,
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        AiAction::WriteRemoteFile {
+            path: "/tmp/f".to_string(),
+            content: "token=X".to_string(),
+        },
+        ActionUserDecision::EditThenApprove {
+            command: "ignored".to_string(),
+        },
+        RejectionReason::User,
+        &TestEmitter::default(),
+        &store,
+        ActionOrigin::Internal,
+        None,
+        None,
+        String::new(),
+        String::new(),
+        false,
+        binding,
+        &rejection,
+    )
+    .await;
+
+    assert_eq!(sftp.file_content("/tmp/f"), Some(b"token=Y".to_vec()));
 }

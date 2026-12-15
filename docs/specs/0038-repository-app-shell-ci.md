@@ -173,6 +173,11 @@ eine andere Gruppe verschoben, gelöscht oder in seinen Tags geändert worden,
 sendet die App nichts und meldet das der KI und dem Nutzer; der Vorschlag muss
 neu gestellt werden. Das gilt für eine offene Bestätigungskarte ebenso wie für
 einen automatischen Lauf.
+Ebenso sendet die App nichts, wenn die Umwandlung beim Senden ein gespeichertes
+Geheimnis einfügt, die Entscheidung aber keine Bestätigung für ein eingefügtes
+Geheimnis verlangt hat (etwa weil der Nutzer das Geheimnis erst bei offener Karte
+oder während der Wartezeit vor einem automatischen Lauf gespeichert hat); die
+Meldung nennt keinen Text. Der Vorschlag muss neu gestellt werden.
 
 **Struktur-Prüfung.** Ein umgewandeltes Kommando muss, wenn es vom
 freigegebenen abweicht, in dieselbe Anzahl Top-Level-Teilkommandos zerfallen

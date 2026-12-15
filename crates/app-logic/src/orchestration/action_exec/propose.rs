@@ -135,6 +135,11 @@ pub(crate) async fn handle_action_proposed(
     let evaluated = EvaluatedOutgoing {
         scope: escalated.transform_scope.clone(),
         preview: preview.as_ref().map(|p| p.text.clone()),
+        confirm_asked: super::risk::transform_requires_confirmation(
+            session,
+            escalated.transform_scope.as_ref(),
+            &action,
+        ),
     };
 
     // Spec 0088, A1.2/A1.4: registration stays BEFORE the awaits for preview

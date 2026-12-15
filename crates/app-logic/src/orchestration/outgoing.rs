@@ -45,6 +45,9 @@ pub(crate) async fn outgoing_scope(
 
 /// Shown to the AI when the server's outgoing scope or preview changed after
 /// the decision. Does not quote either text.
+pub(crate) const SECRET_NOT_CONFIRMED_MESSAGE: &str =
+    "The text was not sent: it would insert a stored secret that the confirmation did not cover. Propose it again.";
+
 pub(crate) const PREVIEW_CHANGED_MESSAGE: &str =
     "The command was not sent: the server's settings changed after it was checked, so the text to send no longer matches the checked one. Propose it again.";
 
@@ -93,6 +96,11 @@ pub(crate) struct EvaluatedOutgoing {
     /// The transform's filter preview of a command that was evaluated
     /// (`None`: no differing preview).
     pub(crate) preview: Option<String>,
+    /// Whether the transform asked for a confirmation at the decision
+    /// (`requires_confirmation`, i.e. it would insert a stored secret), so
+    /// the decision escalated for it. Checked against what the preparation
+    /// actually inserts, see [`prepare_for_send`].
+    pub(crate) confirm_asked: bool,
 }
 
 /// `Ok(None)`: no transform registered, send the original text unchanged.
@@ -104,8 +112,11 @@ pub(crate) struct EvaluatedOutgoing {
 /// another group, was deleted, its tags changed) or, for a command, the
 /// transform's preview under it is not the evaluated one, nothing is sent.
 /// The decision then judged another text and another inserted-secret
-/// confirmation than the ones that would go out. Fails closed for commands
-/// and file writes alike.
+/// confirmation than the ones that would go out. Independently of that, a
+/// preparation that actually inserted secrets is refused when the decision
+/// did not ask for the inserted-secret confirmation (a secret saved while a
+/// card was open or an auto-run waited). Fails closed for commands and file
+/// writes alike.
 pub(crate) async fn prepare_for_send(
     session: &Session,
     profile_store: &dyn ProfileStore,
@@ -127,7 +138,7 @@ pub(crate) async fn prepare_for_send(
     {
         return Err(PREVIEW_CHANGED_MESSAGE.to_string());
     }
-    prepare_in_scope(session, &scope, kind, text).await
+    prepare_in_scope(session, &scope, kind, text, evaluated.confirm_asked).await
 }
 
 /// The binding a decision made now would have; for tests that approve right away.
@@ -142,9 +153,15 @@ pub(crate) async fn current_binding(
     }
     let scope = outgoing_scope(session, profile_store).await;
     let preview = preview_text(session, Some(&scope), command);
+    let confirm_asked = session
+        .safety
+        .outgoing_transform
+        .as_ref()
+        .is_some_and(|t| t.requires_confirmation(&scope, OutgoingKind::Command, command));
     EvaluatedOutgoing {
         scope: Some(scope),
         preview,
+        confirm_asked,
     }
 }
 
@@ -153,6 +170,7 @@ async fn prepare_in_scope(
     scope: &ServerScope,
     kind: OutgoingKind,
     text: &str,
+    confirm_asked: bool,
 ) -> Result<Option<SecretString>, String> {
     let Some(transform) = session.safety.outgoing_transform.as_ref() else {
         return Ok(None);
@@ -185,6 +203,12 @@ async fn prepare_in_scope(
         if !same_segment_structure(text, prepared.text().expose_secret()) {
             return Err(PREPARED_STRUCTURE_MESSAGE.to_string());
         }
+    }
+    // The decision's confirmation covered no inserted secret, but the
+    // preparation inserted one: the transform's stored-secret state changed
+    // since. Nothing is sent; the message quotes no text.
+    if !prepared.secrets().is_empty() && !confirm_asked {
+        return Err(SECRET_NOT_CONFIRMED_MESSAGE.to_string());
     }
     // Before the command starts, so its own output is already masked.
     session.redactor.add_secret_values(prepared.secrets());
