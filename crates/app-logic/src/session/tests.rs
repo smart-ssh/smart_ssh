@@ -117,6 +117,7 @@ fn dummy_session(server_id: ServerId) -> Session {
             // „an".
             red_risk_always_confirm: true,
             posix_shell: std::sync::atomic::AtomicBool::new(true),
+            status_shell: std::sync::atomic::AtomicBool::new(false),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),

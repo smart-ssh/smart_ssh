@@ -106,9 +106,10 @@ the proposed command or path text as is**, without redaction
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
   afterwards `sudo -k` drops the cached credentials, but only on a login
-  shell that reads the ending as POSIX; on a non-POSIX login shell (fish,
-  tcsh) the command has no `sudo -k` and the credentials stay cached until
-  sudo's own timeout. On a login shell the
+  shell that reads the ending as POSIX; on a login shell recognised as fish,
+  csh, tcsh or zsh the command has no `sudo -k` and the credentials stay cached until
+  sudo's own timeout. On any other
+  shell the password is not sent. On a login shell the
   session does not read as POSIX (such as csh or tcsh), only a call with
   none of the characters such a shell may read as syntax after `sudo`, even
   inside quotes, gets the password. The transport writes the password once, only if the prompt marker is the whole

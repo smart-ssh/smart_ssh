@@ -607,8 +607,8 @@ async fn test_shell_probe_sets_the_command_shell() {
     let fx = fixture(InMemoryCredentialStore::new(), None).await;
     for (answer, expected) in [
         (ok("shell:bash"), CommandShell::Posix),
-        (ok("shell:-zsh"), CommandShell::Other),
-        (ok("shell:fish"), CommandShell::Other),
+        (ok("shell:-zsh"), CommandShell::Status),
+        (ok("shell:fish"), CommandShell::Status),
         (Err(()), CommandShell::Other),
     ] {
         let transport = ScriptedTransport {
