@@ -1122,10 +1122,11 @@ mod lookup_failures {
         let server_id = dummy.server_id;
         manager.insert(id, Arc::new(dummy));
         let session = manager.get(id).unwrap();
-        session.redactor.add_secret_values(&[
-            secrecy::SecretString::from("sudo-pw-2105".to_string()),
-            secrecy::SecretString::from("group-secret-222".to_string()),
-        ]);
+        // The sudo password is deliberately not seeded as a literal: only
+        // `keep_session_sudo` can keep it masked after the rebuild.
+        session
+            .redactor
+            .add_secret_values(&[secrecy::SecretString::from("group-secret-222".to_string())]);
 
         rebuild_redactors_for_sessions(
             &manager,
