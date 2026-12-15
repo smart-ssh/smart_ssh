@@ -166,6 +166,247 @@ mod unix {
     }
 
     #[test]
+    fn test_failed_restrict_step_removes_the_new_leaf() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let err = create_owner_only_leaf(&data, |_| Err("restrict failed".to_owned())).unwrap_err();
+        assert_eq!(err, "restrict failed");
+        assert!(!data.exists());
+    }
+
+    #[test]
+    fn test_failed_restrict_step_removes_the_leaf_at_a_relative_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("sub").join("..").join("data");
+        std::fs::create_dir(tmp.path().join("sub")).unwrap();
+        let err = create_owner_only_leaf(&data, |_| Err("restrict failed".to_owned())).unwrap_err();
+        assert_eq!(err, "restrict failed");
+        assert!(!tmp.path().join("data").exists());
+    }
+
+    #[test]
+    fn test_failed_restrict_step_removes_the_leaf_of_a_path_ending_in_dot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data").join(".");
+        let err = create_owner_only_leaf(&data, |_| Err("restrict failed".to_owned())).unwrap_err();
+        assert_eq!(err, "restrict failed");
+        assert!(!tmp.path().join("data").exists());
+    }
+
+    #[test]
+    fn test_failed_restrict_step_leaves_an_existing_leaf_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir(&data).unwrap();
+        set_mode(&data, 0o755);
+        let created = create_owner_only_leaf(&data, |_| Err("must not run".to_owned()));
+        assert_eq!(created, Ok(false));
+        assert!(data.is_dir());
+        assert_eq!(mode_of(&data), 0o755);
+    }
+
+    #[test]
+    fn test_new_leaf_is_created_0700_under_umask_000_without_a_prior_exists_check() {
+        with_umask(
+            0,
+            "data_dir_trust::tests::unix::test_new_leaf_is_created_0700_under_umask_000_without_a_prior_exists_check",
+            |apply_umask| {
+                let tmp = tempfile::tempdir().unwrap();
+                apply_umask();
+                let data = tmp.path().join("data");
+                // A new leaf is created 0700 by mkdir itself; an existing one
+                // is left alone.
+                assert!(create_data_dir(&data).unwrap());
+                assert_eq!(mode_of(&data), 0o700);
+                assert!(!create_data_dir(&data).unwrap());
+                assert_eq!(mode_of(&data), 0o700);
+            },
+        );
+    }
+
+    #[test]
+    fn test_leaf_vanishing_after_the_scan_is_never_created_with_the_umask_mode() {
+        with_umask(
+            0,
+            "data_dir_trust::tests::unix::test_leaf_vanishing_after_the_scan_is_never_created_with_the_umask_mode",
+            |apply_umask| {
+                let tmp = tempfile::tempdir().unwrap();
+                apply_umask();
+                let data = tmp.path().join("data");
+                std::fs::create_dir(&data).unwrap();
+                set_mode(&data, 0o755);
+                let mut first = true;
+                let created = create_missing_dirs_owner_only_with(&data, &mut || {
+                    if std::mem::take(&mut first) {
+                        std::fs::remove_dir(&data).unwrap();
+                    }
+                })
+                .unwrap();
+                // Rescanned: the leaf went through the exclusive 0700 mkdir.
+                assert!(created.is_some());
+                assert_eq!(mode_of(&data), 0o700);
+            },
+        );
+    }
+
+    #[test]
+    fn test_leaf_appearing_after_the_scan_is_refused_and_left_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let err = create_missing_dirs_owner_only_with(&data, &mut || {
+            std::fs::create_dir(&data).unwrap();
+            set_mode(&data, 0o755);
+        })
+        .unwrap_err();
+        assert!(err.contains("cannot create it"), "{err}");
+        assert!(data.is_dir());
+        assert_eq!(mode_of(&data), 0o755);
+    }
+
+    #[test]
+    fn test_leaf_that_is_a_dangling_link_is_refused_without_rescan_or_creation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        let data = tmp.path().join("data");
+        std::os::unix::fs::symlink(&target, &data).unwrap();
+        let mut scans = 0;
+        let err = create_missing_dirs_owner_only_with(&data, &mut || scans += 1).unwrap_err();
+        assert!(
+            err.contains("link to a folder that does not exist"),
+            "{err}"
+        );
+        assert_eq!(scans, 1);
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn test_dangling_link_leaf_with_unnormalised_forms_is_refused_as_a_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        std::os::unix::fs::symlink(tmp.path().join("target"), &data).unwrap();
+        for raw in [
+            tmp.path().join("data").join("."),
+            tmp.path().join(".").join("data"),
+            tmp.path().join("x").join("..").join("data"),
+        ] {
+            let mut scans = 0;
+            let err = create_missing_dirs_owner_only_with(&raw, &mut || scans += 1).unwrap_err();
+            assert!(!err.contains("keeps changing"), "{raw:?}: {err}");
+            assert!(scans <= 1, "{raw:?}: {scans} scans");
+        }
+    }
+
+    #[test]
+    fn test_leaf_appearing_after_not_found_is_rescanned_not_reported_as_a_link() {
+        // The window: `metadata` said "not found", then a real folder is there
+        // when `symlink_metadata` runs. It is not a link: rescan.
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = std::fs::symlink_metadata(tmp.path());
+        assert!(matches!(
+            classify_leaf_after_not_found(folder, || unreachable!(), |_| unreachable!()),
+            Ok(ScanOutcome::Vanished)
+        ));
+        let gone = std::fs::symlink_metadata(tmp.path().join("gone"));
+        assert!(matches!(
+            classify_leaf_after_not_found(gone, || unreachable!(), |_| unreachable!()),
+            Ok(ScanOutcome::Vanished)
+        ));
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(tmp.path().join("target"), &link).unwrap();
+        let err = match classify_leaf_after_not_found(
+            std::fs::symlink_metadata(&link),
+            || std::fs::read_link(&link),
+            |t| std::fs::metadata(t),
+        ) {
+            Err(e) => e,
+            Ok(_) => panic!("a dangling link must be refused"),
+        };
+        assert!(
+            err.contains("link to a folder that does not exist"),
+            "{err}"
+        );
+        // The target appeared between the two checks: the link is no longer
+        // dangling, so the reason would be false: rescan.
+        std::fs::create_dir(tmp.path().join("target")).unwrap();
+        assert!(matches!(
+            classify_leaf_after_not_found(
+                std::fs::symlink_metadata(&link),
+                || std::fs::read_link(&link),
+                |t| std::fs::metadata(t),
+            ),
+            Ok(ScanOutcome::Vanished)
+        ));
+    }
+
+    #[test]
+    fn test_link_vanishing_before_the_second_check_is_rescanned_not_reported_as_a_link() {
+        // lstat saw a link; before its target is read the link is removed or
+        // replaced by a folder. The old second link-following lookup said
+        // NotFound for the vanished link and gave the false link reason.
+        let tmp = tempfile::tempdir().unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(tmp.path().join("target"), &link).unwrap();
+        let observed = std::fs::symlink_metadata(&link);
+        std::fs::remove_file(&link).unwrap();
+        assert!(matches!(
+            classify_leaf_after_not_found(
+                observed,
+                || std::fs::read_link(&link),
+                |t| std::fs::metadata(t),
+            ),
+            Ok(ScanOutcome::Vanished)
+        ));
+        // Replaced by a real folder: read_link fails with InvalidInput.
+        std::os::unix::fs::symlink(tmp.path().join("target"), &link).unwrap();
+        let observed = std::fs::symlink_metadata(&link);
+        std::fs::remove_file(&link).unwrap();
+        std::fs::create_dir(&link).unwrap();
+        assert!(matches!(
+            classify_leaf_after_not_found(
+                observed,
+                || std::fs::read_link(&link),
+                |t| std::fs::metadata(t),
+            ),
+            Ok(ScanOutcome::Vanished)
+        ));
+    }
+
+    #[test]
+    fn test_dotdot_after_a_missing_folder_is_refused_but_rescanned_if_it_appeared() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Still missing: the ".." reason is true, nothing is created.
+        let raw = tmp.path().join("missing").join("..").join("data");
+        let err = create_missing_dirs_owner_only_with(&raw, &mut || {}).unwrap_err();
+        assert!(
+            err.contains("\"..\" follows a folder that does not exist"),
+            "{err}"
+        );
+        assert!(!tmp.path().join("data").exists());
+        // The folder appears after the scan: the reason would be false, so the
+        // scan is repeated and the call succeeds.
+        let mut first = true;
+        let created = create_missing_dirs_owner_only_with(&raw, &mut || {
+            if std::mem::take(&mut first) {
+                std::fs::create_dir(tmp.path().join("missing")).unwrap();
+            }
+        })
+        .unwrap();
+        assert!(created.is_some());
+        assert!(tmp.path().join("data").is_dir());
+    }
+
+    #[test]
+    fn test_existing_leaf_keeps_its_mode_and_is_not_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir(&data).unwrap();
+        set_mode(&data, 0o755);
+        assert!(!create_data_dir(&data).unwrap());
+        assert!(data.is_dir());
+        assert_eq!(mode_of(&data), 0o755);
+    }
+
+    #[test]
     fn test_refused_existing_chain_creates_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let open_parent = tmp.path().join("open");
