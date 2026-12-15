@@ -399,7 +399,9 @@ fn walk_path(path: &Path) -> std::io::Result<(std::path::PathBuf, Vec<FollowedLi
             Step::Name(name) => {
                 // Win32 path normalisation drops a trailing space or dot, so
                 // `evil.` would be opened as `evil` here but used verbatim
-                // later; refuse such a name (also in a link target).
+                // later; refuse such a name in a link target. A typed path
+                // was already normalised by `std::path::absolute` above, so
+                // there it is mapped (checked and used path stay the same).
                 if name
                     .encode_wide()
                     .last()
