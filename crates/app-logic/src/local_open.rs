@@ -571,79 +571,60 @@ fn launcher_base_name(path: &str) -> String {
     name
 }
 
+/// Architecture tokens; a segment starting with one is an architecture.
+const ARCHS: &[&str] = &[
+    "x86_64",
+    "x86",
+    "x64",
+    "x32",
+    "amd64",
+    "aarch64",
+    "arm64",
+    "arm",
+    "armv5",
+    "armv5tel",
+    "armv6",
+    "armv6l",
+    "armv7",
+    "armv7l",
+    "armv8",
+    "armv8l",
+    "armhf",
+    "armel",
+    "armeb",
+    "i386",
+    "i486",
+    "i586",
+    "i686",
+    "riscv32",
+    "riscv64",
+    "ppc",
+    "ppc64",
+    "ppc64le",
+    "powerpc",
+    "powerpc64",
+    "powerpc64le",
+    "s390",
+    "s390x",
+    "mips",
+    "mipsel",
+    "mips64",
+    "mips64el",
+    "loongarch64",
+    "sparc",
+    "sparc64",
+    "ia64",
+];
+
 /// `name` without the build variants distributions append to a program
 /// name: `-static` (`bash-static`), `.distrib` (`sh.distrib`) and an
 /// architecture suffix (`perl5.38-x86_64-linux-gnu`), cut at the first
 /// `-<arch>` segment. A segment is an architecture when it starts with a
-/// listed token, whatever follows (`arm64`, `armv7hl`, `riscv64gc`), unless
-/// it is an ordinary word on an explicit exception list (`armadillo`,
-/// `armor`).
+/// listed token, whatever follows (`arm64`, `armv7hl`, `riscv64gc`). There
+/// is no exception list for ordinary words: one would accept a launcher
+/// name cut off before such a word again (`bash-armor`).
 fn without_build_suffix(name: &str) -> String {
-    const ARCHS: &[&str] = &[
-        "x86_64",
-        "x86",
-        "x64",
-        "x32",
-        "amd64",
-        "aarch64",
-        "arm64",
-        "arm",
-        "armv5",
-        "armv5tel",
-        "armv6",
-        "armv6l",
-        "armv7",
-        "armv7l",
-        "armv8",
-        "armv8l",
-        "armhf",
-        "armel",
-        "armeb",
-        "i386",
-        "i486",
-        "i586",
-        "i686",
-        "riscv32",
-        "riscv64",
-        "ppc",
-        "ppc64",
-        "ppc64le",
-        "powerpc",
-        "powerpc64",
-        "powerpc64le",
-        "s390",
-        "s390x",
-        "mips",
-        "mipsel",
-        "mips64",
-        "mips64el",
-        "loongarch64",
-        "sparc",
-        "sparc64",
-        "ia64",
-    ];
-    // Ordinary words that merely begin with an architecture token. Every
-    // other continuation (`armv7hl`, `arm64e`, `armeabi-v7a`, `riscv64gc`,
-    // `rv64imafdc`, ...) is part of the architecture, as established
-    // spellings are too many to list.
-    const NOT_ARCHITECTURES: &[&str] = &[
-        "armadillo",
-        "armor",
-        "armour",
-        "armory",
-        "armchair",
-        "armstrong",
-        "armed",
-        "arming",
-        "army",
-        "arms",
-        "armlet",
-        "armband",
-        "mipsy",
-    ];
-    let is_arch = |segment: &str| {
-        !NOT_ARCHITECTURES.contains(&segment) && ARCHS.iter().any(|arch| segment.starts_with(arch))
-    };
+    let is_arch = |segment: &str| ARCHS.iter().any(|arch| segment.starts_with(arch));
     let mut cut = name.len();
     for (i, _) in name.match_indices('-') {
         let segment = name[i + 1..].split(['-', '.']).next().unwrap_or("");
