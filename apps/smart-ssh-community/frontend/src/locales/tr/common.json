@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Denetlenemedi (veritabanı okunamıyor), mümkünse kaldırılacak: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Bu anahtar dosyası için kayıtlı bir parola ifadesi varsa o da kaldırılır. Anahtar dosyasının kendisi diskte dokunulmadan kalır — hiçbir zaman veritabanında değildir.",
     "serverWillLoseJumpHost": "Bu sunucuya olan atlama sunucusu başvurusunu kaybeder: {{name}}",
-    "deleteAlwaysRemovesHistory": "Bu işlem ayrıca bu sunucunun sohbet geçmişini, notlarını ve etiketlerini kalıcı olarak siler.",
+    "deleteAlwaysRemovesHistory": "Bu işlem ayrıca bu sunucunun sohbet geçmişini, notlarını, etiketlerini ve filtre kurallarını kalıcı olarak siler.",
     "confirmDeleteServer": "Kalıcı olarak sil",
     "testResult": {
       "success": "Bağlantı başarılı",

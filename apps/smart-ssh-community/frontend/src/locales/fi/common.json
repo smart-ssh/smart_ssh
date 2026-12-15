@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Ei voitu tarkistaa (tietokantaa ei voi lukea), poistetaan jos mahdollista: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Jos tälle avaintiedostolle on tallennettu salalause, se poistetaan myös. Itse avaintiedosto jää levylle koskemattomana – se ei koskaan ole tietokannassa.",
     "serverWillLoseJumpHost": "Menettää hyppypalvelinviittauksen tähän palvelimeen: {{name}}",
-    "deleteAlwaysRemovesHistory": "Tämä poistaa pysyvästi myös tämän palvelimen keskusteluhistorian, muistiinpanot ja tunnisteet.",
+    "deleteAlwaysRemovesHistory": "Tämä poistaa pysyvästi myös tämän palvelimen keskusteluhistorian, muistiinpanot, tunnisteet ja suodatussäännöt.",
     "confirmDeleteServer": "Poista pysyvästi",
     "testResult": {
       "success": "Yhteys onnistui",

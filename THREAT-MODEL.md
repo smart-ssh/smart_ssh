@@ -201,9 +201,15 @@ the proposed command or path text as is**, without redaction
 - **Connect-time capability probes (issue #1666).** Without an SFTP
   subsystem the connect and the reconnect start a non-elevated `sftp-server`
   over exec (never an AI file action: its lazy open uses the subsystem only); exec and
-  shell are probed once at connect with fixed, harmless text (no user or AI
+  shell are probed at connect (the shell only when the server offers neither
+  exec nor SFTP and the profile is not "File transfer only"; never on a
+  reconnect) with fixed, harmless text (no user or AI
   input, 10 s limit). Nothing is written to a probed shell channel, which is
-  dropped at once.
+  dropped at once. The shell check opens a real shell (and PTY) on the
+  server, so the server's `ForceCommand` and login hooks (e.g. `sshrc`,
+  `/etc/profile`, `.bash_profile`) run in that case, as for any login;
+  only the server's own configuration decides what they do, the app sends
+  nothing into them.
 
 ### What the AI can still see
 
@@ -269,7 +275,10 @@ lookup and shows the same notice once (via the note-shrink failure toast). If
 the profile store fails while the server
 tags are read for rule evaluation, the rules run on the tags from connect
 time and an action that would run automatically asks for confirmation
-(`FILTER_SERVER_TAGS_UNAVAILABLE`) — never the other way
+(`FILTER_SERVER_TAGS_UNAVAILABLE`) — never the other way. The same holds when
+the session's server row is gone (the server was deleted during the session and
+took its server-scoped rules with it); only the local pseudo-server has no row
+by design
 ([`crates/app-logic/src/session_extension.rs`](crates/app-logic/src/session_extension.rs),
 [`crates/app-logic/src/orchestration/escalation.rs`](crates/app-logic/src/orchestration/escalation.rs)).
 
@@ -660,7 +669,13 @@ cancelled, i.e. rejected. Ids are never rewritten: a notice with an empty,
 over-long, control-character or redacted id is dropped, a request whose id or
 option id breaks the same rule is refused as cancelled and never shown, and a
 request that reuses the id of an open one — from the chat turn or from a side
-call — is ignored, so the open one gets exactly one outcome. A provider can still phrase a question misleadingly;
+call — is ignored, so the open one gets exactly one outcome. Towards the user
+every shown request has its own registry-generated key (a per-session counter,
+never reused): the card, the answer, the settled event and the re-sync list use
+the key, and the provider's own id is used only when resolving. A provider that
+reuses an id after settlement therefore cannot make an answer or settled event
+meant for the earlier question touch the later one; an answer with an unknown
+key is ignored. A provider can still phrase a question misleadingly;
 what the answer unlocks inside the provider is the provider's responsibility.
 
 ---

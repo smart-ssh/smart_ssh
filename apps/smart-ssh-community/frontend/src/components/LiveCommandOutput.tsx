@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef } from "react";
+import { useRef } from "react";
 import { Icon } from "./ui";
 import { useTranslation } from "react-i18next";
 import type { LiveOutput } from "../lib/liveOutput";
-import { STICK_THRESHOLD_PX } from "../hooks/useStickToBottom";
+import { useStickToBottom } from "../hooks/useStickToBottom";
 
 /** Issue #325 (Spec 0106): live output of the running command inside its
  * chat block — stdout and stderr in the same colours as the final result.
@@ -11,25 +11,12 @@ import { STICK_THRESHOLD_PX } from "../hooks/useStickToBottom";
 export function LiveCommandOutput({ output }: { output: LiveOutput }) {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const followRef = useRef(true);
-
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (el && followRef.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [output.stdout, output.stderr, output.truncated]);
-
-  const handleScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_THRESHOLD_PX;
-  };
+  const { onScroll } = useStickToBottom(scrollRef, scrollRef, output);
 
   return (
     <div
       ref={scrollRef}
-      onScroll={handleScroll}
+      onScroll={onScroll}
       role="log"
       aria-live="off"
       aria-label={t("actionCard.liveOutputLabel")}

@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "无法检查（数据库不可读），将尽可能移除：{{label}}",
     "identityFilePassphraseMayBeDeleted": "如果为此密钥文件保存了口令短语，也会一并移除。密钥文件本身在磁盘上保持不变——它从不在数据库中。",
     "serverWillLoseJumpHost": "将失去对此服务器的跳板机引用：{{name}}",
-    "deleteAlwaysRemovesHistory": "这也会永久删除该服务器的聊天记录、备注和标签。",
+    "deleteAlwaysRemovesHistory": "这也会永久删除该服务器的聊天记录、备注、标签和过滤规则。",
     "confirmDeleteServer": "永久删除",
     "testResult": {
       "success": "连接成功",

@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Kunne ikke sjekkes (databasen er ikke lesbar), fjernes om mulig: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Hvis en passfrase er lagret for denne nøkkelfilen, fjernes den også. Selve nøkkelfilen blir urørt på disken – den ligger aldri i databasen.",
     "serverWillLoseJumpHost": "Mister hoppvert-referansen til denne serveren: {{name}}",
-    "deleteAlwaysRemovesHistory": "Dette sletter også serverens chatthistorikk, notater og merkelapper permanent.",
+    "deleteAlwaysRemovesHistory": "Dette sletter også serverens chatthistorikk, notater, merkelapper og filterregler permanent.",
     "confirmDeleteServer": "Slett permanent",
     "testResult": {
       "success": "Tilkobling vellykket",

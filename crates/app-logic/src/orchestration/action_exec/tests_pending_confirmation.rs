@@ -972,3 +972,94 @@ async fn test_issue_1818_default_observer_does_nothing_and_chat_approval_runs() 
         .expect("task without panic");
     assert!(executed, "an approved chat action must run");
 }
+
+// ---------------------------------------------------------------------------
+// Issue #2044 — a proposal waits three days for the user's decision.
+// ---------------------------------------------------------------------------
+
+const ONE_HOUR: Duration = Duration::from_secs(3600);
+const ONE_DAY: Duration = Duration::from_secs(24 * 3600);
+
+/// Advances the paused clock and lets the waiting task run.
+async fn advance_and_settle(by: Duration) {
+    tokio::time::advance(by).await;
+    for _ in 0..5 {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[test]
+fn test_issue_2044_action_confirm_timeout_is_three_days() {
+    assert_eq!(
+        super::PENDING_ACTION_CONFIRM_TIMEOUT,
+        Duration::from_secs(259_200)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn test_issue_2044_chat_proposal_is_still_pending_after_two_days_and_runs_when_approved() {
+    let (fixture, executed) = fixture_recording_execution();
+    let task = fixture.spawn_proposal();
+    let action_id = fixture.await_pending_indicator().await;
+
+    advance_and_settle(ONE_HOUR + Duration::from_secs(1)).await;
+    assert!(!task.is_finished(), "still pending after one hour");
+    advance_and_settle(ONE_DAY).await;
+    assert!(!task.is_finished(), "still pending after one day");
+    advance_and_settle(ONE_DAY).await;
+    assert!(!task.is_finished(), "still pending after two days");
+    assert!(executed.lock().unwrap().is_empty());
+
+    fixture
+        .confirmations
+        .resolve(&action_id, ActionUserDecision::Approve)
+        .expect("the proposal is still open");
+    assert!(with_timeout("proposal did not finish", task)
+        .await
+        .expect("task ends normally"));
+    assert_eq!(executed.lock().unwrap().as_slice(), [TEST_COMMAND]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn test_issue_2044_chat_proposal_is_denied_as_timeout_after_three_days() {
+    let (fixture, executed) = fixture_recording_execution();
+    let task = fixture.spawn_proposal();
+    let action_id = fixture.await_pending_indicator().await;
+
+    advance_and_settle(super::PENDING_ACTION_CONFIRM_TIMEOUT - Duration::from_secs(1)).await;
+    assert!(!task.is_finished(), "one second before the limit");
+    advance_and_settle(Duration::from_secs(2)).await;
+    with_timeout("proposal did not expire", task)
+        .await
+        .expect("task ends normally");
+
+    assert!(executed.lock().unwrap().is_empty(), "never executed");
+    assert!(!fixture.confirmations.contains(&action_id));
+    let history = fixture.session.ai.context.lock().await.history.clone();
+    assert!(history.iter().any(|m| matches!(
+        &m.content,
+        ssh_manager_core::ai::MessageContent::ActionRejected { reason, .. } if *reason == ssh_manager_core::ai::RejectionReason::Timeout
+    )));
+}
+
+#[tokio::test(start_paused = true)]
+async fn test_issue_2044_mcp_proposal_stays_open_in_the_app_and_can_be_approved() {
+    let (fixture, executed) = fixture_recording_execution();
+    let task = fixture.spawn_mcp_proposal();
+    let action_id = fixture.await_pending_indicator().await;
+
+    // Past the MCP client's confirm timeout (default 5 min) and one hour.
+    advance_and_settle(Duration::from_secs(6 * 60)).await;
+    assert!(!task.is_finished(), "pending after the MCP confirm timeout");
+    advance_and_settle(ONE_HOUR).await;
+    assert!(!task.is_finished(), "pending after one hour");
+
+    fixture
+        .confirmations
+        .resolve(&action_id, ActionUserDecision::Approve)
+        .expect("the proposal is still open");
+    with_timeout("proposal did not finish", task)
+        .await
+        .expect("task ends normally");
+    assert_eq!(executed.lock().unwrap().as_slice(), [TEST_COMMAND]);
+}
