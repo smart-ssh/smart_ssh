@@ -82,17 +82,13 @@ pub use transport_state::TransportState;
 /// einsetzen können, ohne `Session` selbst generisch machen zu müssen) —
 /// ein kleines, dyn-kompatibles Trait löst das, analog zu `EventEmitter`.
 ///
-/// `async fn` seit Spec 0009 (`PolicyStore::rules_for` liest jetzt aus der
-/// SQLite-Datenbank).
+/// `async fn`, weil `PolicyStore::rules_for` aus der SQLite-Datenbank liest
+/// (Spec 0009).
 ///
-/// Nur `evaluate_explained` (Spec 0057, §1.1: das Ledger braucht die
-/// `matched_rule`/`matched_rule_origin` einer Entscheidung, nicht nur
-/// deren `Decision`) — bisher gab es hier zusätzlich ein reines
-/// `evaluate` ohne Erklärung, das nach der Umstellung aller Aufrufer auf
-/// `evaluate_explained` (für die Ledger-`Decision`-Einträge in
-/// `orchestration::evaluate_action`/`handle_user_decision`) ungenutzt
-/// blieb und deshalb entfernt wurde — `Decision` ist über `.decision` auf
-/// der zurückgegebenen [`EvaluationTrace`] weiterhin trivial erreichbar.
+/// Nur `evaluate_explained` (Spec 0057, §1.1): das Ledger braucht die
+/// `matched_rule`/`matched_rule_origin` einer Entscheidung, nicht nur deren
+/// `Decision`. Die `Decision` selbst steht über `.decision` auf der
+/// zurückgegebenen [`EvaluationTrace`] bereit.
 #[async_trait]
 pub trait CommandEvaluator: Send + Sync {
     async fn evaluate_explained(&self, command: &str, ctx: &EvalContext) -> EvaluationTrace;
@@ -193,16 +189,14 @@ impl NormalSftpGuard<'_> {
     /// er offen ist (Spec 0088, A3.2).
     ///
     /// Das ist die **eine** Stelle, an der ein leerer Kanal zu einem Fehler
-    /// wird. Vorher stand an jedem der sechs Aufrufer in
-    /// `orchestration::remote_files` ein
-    /// `expect("ensure_sftp_open lief erfolgreich durch")` — sechs Kopien
-    /// derselben Invariante, die keiner der Aufrufer selbst garantieren
-    /// kann. Garantieren kann sie nur dieser Typ: Befüllt wird der Kanal
-    /// ausschließlich über [`Self::install`], und nur der Reconnect leert
-    /// ihn (um ihn gleich neu zu öffnen, s. [`NormalSftpChannel`]). Genau deshalb steht der Hinweis
-    /// hier am Typ und nicht am Aufrufer — und genau deshalb endet ein
-    /// künftiger Umbau, der den Kanal doch einmal leert, in einem sichtbaren
-    /// Aktionsfehler im Chat statt in einem Panic mitten im Chat-Turn.
+    /// wird; die Aufrufer in `orchestration::remote_files` haben ihn zuvor
+    /// über `ensure_sftp_open` geöffnet, können die Invariante „offen“ aber
+    /// nicht selbst garantieren. Garantieren kann sie nur dieser Typ: Befüllt
+    /// wird der Kanal ausschließlich über [`Self::install`], und nur der
+    /// Reconnect leert ihn (um ihn gleich neu zu öffnen, s.
+    /// [`NormalSftpChannel`]). Ein künftiger Umbau, der den Kanal doch einmal
+    /// leert, endet deshalb in einem sichtbaren Aktionsfehler im Chat statt in
+    /// einem Panic mitten im Chat-Turn.
     ///
     /// Der `SshError` ist bewusst ein gewöhnlicher Kanalfehler mit Code: Die
     /// Aufrufer reichen ihn über ihren bestehenden Fehlerpfad weiter, ohne
@@ -663,16 +657,15 @@ pub struct SessionParts {
     /// Abschnitt 5) — pro Session eine Instanz statt bei jeder Ausführung
     /// neu aufgebaut (baut intern eine feste Regex-Liste auf).
     pub redactor: SwappableRedactor,
-    // Spec 0085, A3: Der normale SFTP-Kanal war bis hierhin ein `pub`-Feld
-    // dieser Struktur. Er liegt jetzt als privates Feld an `Session` selbst
-    // (s. `NormalSftpChannel`): so kann Code außerhalb von `app-logic` ihn
-    // weder setzen noch ersetzen noch herausnehmen, sondern nur benutzen.
-    // Spec 0067, Teil A: Der erhöhte SFTP-Kanal (`sudo -n <sftp-server>`)
-    // war bis Spec 0084 ein Feld dieser Struktur. Er liegt jetzt in
-    // `app_shell::elevated_sftp::ElevatedSftpRegistry`, einem eigenen, von Tauri
-    // verwalteten Zustand von `app-shell` (Spec 0084, A1): so führt von
-    // einer `Session` aus kein Weg mehr zu ihm, auch nicht für Code, der
-    // eine `Session` in der Hand hat.
+    // Spec 0085, A3: Der normale SFTP-Kanal ist ein privates Feld an
+    // `Session` selbst (s. `NormalSftpChannel`): Code außerhalb von
+    // `app-logic` kann ihn weder setzen noch ersetzen noch herausnehmen,
+    // sondern nur benutzen.
+    // Spec 0067, Teil A / Spec 0084, A1: Der erhöhte SFTP-Kanal
+    // (`sudo -n <sftp-server>`) liegt nicht an der `Session`, sondern in
+    // `app_shell::elevated_sftp::ElevatedSftpRegistry`, einem eigenen, von
+    // Tauri verwalteten Zustand von `app-shell`: von einer `Session` aus
+    // führt kein Weg zu ihm.
     /// AI configuration and conversation state.
     pub ai: AiConfig,
     /// Safety-model state.
@@ -803,7 +796,7 @@ impl Session {
 
     /// Spec 0102: setzt das Startverzeichnis für Terminal und Dateibrowser
     /// dieser Sitzung — nur beim Bau, bevor die Sitzung geteilt wird.
-    /// `None` = Home wie bisher. Der KI-Ausführungspfad liest diesen Wert
+    /// `None` = Home des Login-Users. Der KI-Ausführungspfad liest diesen Wert
     /// nie.
     pub fn with_start_directory(mut self, configured: Option<String>) -> Self {
         self.start_directory = crate::start_directory::SessionStartDirectory::new(configured);
@@ -874,7 +867,9 @@ impl Session {
     /// values changed). History is re-redacted on the next send.
     ///
     /// Literal secret values (issue #464, added by placeholder substitution)
-    /// are **kept**: this is the swap for anything but an extension rebuild.
+    /// are **kept**: used on reconnect and by an extension rebuild whose scope
+    /// lookup is incomplete; only a complete extension rebuild uses
+    /// [`Self::swap_redactor_with_literals`].
     pub fn swap_redactor(&self, redactor: Box<dyn OutputRedactor>) {
         self.redactor.replace(redactor);
     }
@@ -904,18 +899,15 @@ impl Session {
     /// selbst wird von `rustdoc` nicht geprüft, deshalb dieses Zwillingspaar
     /// statt einer Codeangabe.)
     ///
-    /// **Spec 0086, A3.4:** Die verbotenen Fälle sind unverändert
-    /// `compile_fail`. Ihre kompilierenden Zwillinge schrieben bisher ein
-    /// anderes, öffentliches Feld (`session.tags = …`) — das ging nur über
-    /// `DerefMut`, und das ist mit Spec 0086 A3 entfallen. Sie führen die
-    /// jeweilige Mechanik jetzt an einem **lokalen** [`NormalSftpChannel`]
-    /// vor: Der Zwilling belegt damit weiter, dass `Default`, `replace`,
+    /// **Spec 0086, A3.4:** Die verbotenen Fälle sind `compile_fail`. Ihre
+    /// kompilierenden Zwillinge führen die jeweilige Mechanik an einem
+    /// **lokalen** [`NormalSftpChannel`] vor: Der Zwilling belegt damit weiter, dass `Default`, `replace`,
     /// `swap` und `take` für diesen Typ sehr wohl übersetzen, und der
     /// verbotene Fall kann nur noch daran scheitern, dass `Session::sftp` ein
     /// privates Feld ist. Ein Zwilling, der bloß `lock_sftp()` aufruft, hätte
     /// das nicht mehr gezeigt: fiele eines Tages `#[derive(Default)]` an
     /// `NormalSftpChannel` weg, bestünden die Fälle still aus dem falschen
-    /// Grund (spec-reviewer, Runde 1).
+    /// Grund.
     ///
     /// Zuweisung ans Feld — verboten:
     /// ```compile_fail

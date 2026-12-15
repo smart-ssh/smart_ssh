@@ -32,7 +32,7 @@ pub struct ChoiceDialogText {
     pub confirm: String,
     /// Der Knopf, der nichts tut.
     pub cancel: String,
-    /// Ein dritter Knopf, falls der Fall einen hat (D1 ab Etappe 3).
+    /// Ein dritter Knopf, falls der Fall einen hat (D1: die Einrichtung eines Master-Passworts).
     pub extra: Option<String>,
 }
 
@@ -44,8 +44,8 @@ fn cancel_label(language: Language) -> String {
     plain(language, "label.cancel")
 }
 
-/// A choice dialog whose title, message and confirm button are the catalogue
-/// entries `<prefix>.title` / `.message` / `.confirm`, with a "Quit" button.
+/// A choice dialog with the given title and message, the catalogue entry
+/// `confirm_key` as confirm button and a "Quit" button as cancel.
 fn quit_dialog(
     language: Language,
     title: String,
@@ -81,9 +81,9 @@ fn cancel_dialog(language: Language, prefix: &str, message: String) -> ChoiceDia
 /// an den Dateien „zu retten“ — und das ist genau der Weg, auf dem Daten
 /// tatsächlich verloren gehen.
 ///
-/// `offers_password_setup` entscheidet über den dritten Knopf (A3, D1). In
-/// Etappe 1/2 gibt es die Einrichtung noch nicht; der Aufrufer übergibt dann
-/// `false`.
+/// `offers_password_setup` entscheidet über den dritten Knopf (A3, D1): Nur
+/// wenn der Aufrufer die Einrichtung eines Master-Passworts anbietet, gibt
+/// es ihn.
 ///
 /// `plaintext_database`: Bei einer vorhandenen Klartext-Datenbank kostet ein
 /// neuer Schlüssel den bisherigen Verlauf — A3 verlangt für diesen Fall
@@ -251,8 +251,8 @@ pub fn start_over_confirmation_text(
     language: Language,
 ) -> ChoiceDialogText {
     // `None`: Es gibt keine Datenbankdatei (Feld *fehlt* × *ungültig* der
-    // Tabelle A3). Dann darf der Text auch keine nennen — vorher stand dort
-    // ein Dateiname, den es nicht gab (spec-reviewer Runde 1).
+    // Tabelle A3). Dann darf der Text auch keine nennen: Ein Dateiname, den
+    // es nicht gibt, wäre falsch.
     let message = match renamed_to.map(sanitize_text_for_display) {
         Some(renamed_to) => render(
             language,

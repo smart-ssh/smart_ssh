@@ -3,8 +3,8 @@
 //! An edition can register any number of [`SessionExtension`]s (combined by
 //! [`CompositeSessionExtension`]). It contributes
 //! (1) a text section for the AI session context of a server, (2) literal
-//! secret values the per-server redactor must mask and (3) gets told when a
-//! server or group was deleted. The core only calls the trait; it does not
+//! secret values the per-server redactor must mask, (3) a veto over a
+//! connect and (4) gets told when a server or group was deleted. The core only calls the trait; it does not
 //! know what the extension stores. Without an extension nothing changes:
 //! no section in the prompt, the redactor holds the built-in patterns and
 //! the sudo password only.
@@ -32,10 +32,12 @@ pub const CONNECT_REFUSED_CODE: &str = "CONNECT_REFUSED";
 /// user as is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectRefusal {
+    /// Shown to the user as is.
     pub message: String,
 }
 
 impl ConnectRefusal {
+    /// A refusal with the user-facing `message`.
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
@@ -133,6 +135,7 @@ pub struct CompositeSessionExtension {
 }
 
 impl CompositeSessionExtension {
+    /// Combines `extensions`, asked in this order.
     pub fn new(extensions: Vec<std::sync::Arc<dyn SessionExtension>>) -> Self {
         Self { extensions }
     }
@@ -486,7 +489,7 @@ pub async fn rebuild_redactors_for_sessions(
             scope_complete = !incomplete;
             scope.group_chain
         }
-        // Not stored (e.g. the local pseudo-server): no groups, as before.
+        // Not stored (e.g. the local pseudo-server): no groups.
         Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => Vec::new(),
         Err(_) => {
             // Error kind only, never the message (ADR 0086).
