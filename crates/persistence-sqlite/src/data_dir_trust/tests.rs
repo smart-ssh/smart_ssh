@@ -303,19 +303,21 @@ mod unix {
         let tmp = tempfile::tempdir().unwrap();
         let folder = std::fs::symlink_metadata(tmp.path());
         assert!(matches!(
-            classify_leaf_after_not_found(folder, || unreachable!()),
+            classify_leaf_after_not_found(folder, || unreachable!(), |_| unreachable!()),
             Ok(ScanOutcome::Vanished)
         ));
         let gone = std::fs::symlink_metadata(tmp.path().join("gone"));
         assert!(matches!(
-            classify_leaf_after_not_found(gone, || unreachable!()),
+            classify_leaf_after_not_found(gone, || unreachable!(), |_| unreachable!()),
             Ok(ScanOutcome::Vanished)
         ));
         let link = tmp.path().join("link");
         std::os::unix::fs::symlink(tmp.path().join("target"), &link).unwrap();
-        let err = match classify_leaf_after_not_found(std::fs::symlink_metadata(&link), || {
-            std::fs::metadata(&link)
-        }) {
+        let err = match classify_leaf_after_not_found(
+            std::fs::symlink_metadata(&link),
+            || std::fs::read_link(&link),
+            |t| std::fs::metadata(t),
+        ) {
             Err(e) => e,
             Ok(_) => panic!("a dangling link must be refused"),
         };
@@ -327,11 +329,70 @@ mod unix {
         // dangling, so the reason would be false: rescan.
         std::fs::create_dir(tmp.path().join("target")).unwrap();
         assert!(matches!(
-            classify_leaf_after_not_found(std::fs::symlink_metadata(&link), || {
-                std::fs::metadata(&link)
-            }),
+            classify_leaf_after_not_found(
+                std::fs::symlink_metadata(&link),
+                || std::fs::read_link(&link),
+                |t| std::fs::metadata(t),
+            ),
             Ok(ScanOutcome::Vanished)
         ));
+    }
+
+    #[test]
+    fn test_link_vanishing_before_the_second_check_is_rescanned_not_reported_as_a_link() {
+        // lstat saw a link; before its target is read the link is removed or
+        // replaced by a folder. The old second link-following lookup said
+        // NotFound for the vanished link and gave the false link reason.
+        let tmp = tempfile::tempdir().unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(tmp.path().join("target"), &link).unwrap();
+        let observed = std::fs::symlink_metadata(&link);
+        std::fs::remove_file(&link).unwrap();
+        assert!(matches!(
+            classify_leaf_after_not_found(
+                observed,
+                || std::fs::read_link(&link),
+                |t| std::fs::metadata(t),
+            ),
+            Ok(ScanOutcome::Vanished)
+        ));
+        // Replaced by a real folder: read_link fails with InvalidInput.
+        std::os::unix::fs::symlink(tmp.path().join("target"), &link).unwrap();
+        let observed = std::fs::symlink_metadata(&link);
+        std::fs::remove_file(&link).unwrap();
+        std::fs::create_dir(&link).unwrap();
+        assert!(matches!(
+            classify_leaf_after_not_found(
+                observed,
+                || std::fs::read_link(&link),
+                |t| std::fs::metadata(t),
+            ),
+            Ok(ScanOutcome::Vanished)
+        ));
+    }
+
+    #[test]
+    fn test_dotdot_after_a_missing_folder_is_refused_but_rescanned_if_it_appeared() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Still missing: the ".." reason is true, nothing is created.
+        let raw = tmp.path().join("missing").join("..").join("data");
+        let err = create_missing_dirs_owner_only_with(&raw, &mut || {}).unwrap_err();
+        assert!(
+            err.contains("\"..\" follows a folder that does not exist"),
+            "{err}"
+        );
+        assert!(!tmp.path().join("data").exists());
+        // The folder appears after the scan: the reason would be false, so the
+        // scan is repeated and the call succeeds.
+        let mut first = true;
+        let created = create_missing_dirs_owner_only_with(&raw, &mut || {
+            if std::mem::take(&mut first) {
+                std::fs::create_dir(tmp.path().join("missing")).unwrap();
+            }
+        })
+        .unwrap();
+        assert!(created.is_some());
+        assert!(tmp.path().join("data").is_dir());
     }
 
     #[test]
