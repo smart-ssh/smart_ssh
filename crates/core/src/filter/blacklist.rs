@@ -9,8 +9,8 @@ use super::types::Pattern;
 /// `pub(super)` statt privat: Spec 0009 Abschnitt 6 verlangt eine
 /// **read-only** Anzeige dieser Liste im UI ("damit der Nutzer weiß, dass
 /// diese existieren, auch wenn er sie nicht ändern kann") — die
-/// ursprüngliche Kapselung war gegen *Veränderung/Umgehung* der Liste
-/// gedacht, nicht gegen reinen Lesezugriff für Anzeigezwecke. Bleibt aber
+/// Kapselung schützt gegen *Veränderung/Umgehung* der Liste, nicht gegen
+/// reinen Lesezugriff für Anzeigezwecke. Bleibt aber
 /// weiterhin auf `filter` beschränkt (kein `pub` bis zur Crate-Wurzel);
 /// [`crate::filter::hard_blacklist_patterns`] ist der öffentliche
 /// Read-Only-Zugriffspunkt für Aufrufer außerhalb von `core`.

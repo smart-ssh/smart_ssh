@@ -53,6 +53,7 @@ function proposed(
     previousNoteContent: null,
     usesStoredSudoPassword: false,
     autoExecRules: [],
+    outgoingPreview: null,
     previousFile: null,
     targetName: null,
     riskAssessment: null,

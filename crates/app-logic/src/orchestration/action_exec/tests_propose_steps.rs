@@ -54,10 +54,17 @@ async fn escalate(session: &Session, origin: ActionOrigin, command: &str) -> Dec
         ..ctx_for(session, &emitter, &registry, origin)
     };
     let action = cmd(command);
-    let (evaluation, tags_unavailable) = evaluate_action(session, &action, empty_store()).await;
-    apply_escalations(&ctx, &action, &evaluation, tags_unavailable)
-        .await
-        .decision
+    let (evaluation, tags_unavailable, eval_ctx) =
+        evaluate_action(session, &action, empty_store()).await;
+    apply_escalations(
+        &ctx,
+        &action,
+        evaluation,
+        tags_unavailable,
+        eval_ctx.as_ref(),
+    )
+    .await
+    .decision
 }
 
 #[test]
@@ -205,4 +212,42 @@ async fn prepare_decision_registers_confirm_and_refuses_second_mcp_confirm() {
     assert!(matches!(first, Some(PreparedDecision::Confirm { .. })));
     // A second exclusive MCP confirmation is refused while the first is held.
     assert!(prepare_decision(&ctx, confirm()).is_none());
+}
+
+/// Issue #1855: when the preview decides, the rule of the escalation result
+/// (ledger, rules for an automatic run) is the preview's, not the original's.
+#[tokio::test]
+async fn test_escalation_evaluation_is_the_one_that_decided() {
+    use ssh_manager_core::filter::FilterEngine;
+    let mut session = test_session_allowing_everything(Vec::new(), Default::default());
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(
+        super::tests_outgoing::AllowExceptDenied,
+    )));
+    let emitter = TestEmitter::default();
+    let registry = ConfirmationRegistry::default();
+    for (preview, expect_deny_rule) in [("echo DENIED", true), ("echo ok", false)] {
+        session.set_outgoing_transform_for_tests(Some(super::tests_outgoing::PathPreview::whole(
+            preview,
+        )));
+        let action = cmd("echo PLACEHOLDER");
+        let (evaluation, unavailable, eval_ctx) =
+            evaluate_action(&session, &action, empty_store()).await;
+        let escalated = apply_escalations(
+            &ProposeCtx {
+                earlier_rejection: Box::leak(Box::default()),
+                ..ctx_for(&session, &emitter, &registry, ActionOrigin::Internal)
+            },
+            &action,
+            evaluation,
+            unavailable,
+            eval_ctx.as_ref(),
+        )
+        .await;
+        let rule = escalated.evaluation.matched_rule.map(|r| r.0);
+        assert_eq!(
+            rule.as_deref() == Some("deny-denied"),
+            expect_deny_rule,
+            "{rule:?}"
+        );
+    }
 }

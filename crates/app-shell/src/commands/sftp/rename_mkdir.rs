@@ -50,6 +50,7 @@ pub async fn sftp_rename(
     .await
 }
 
+/// Creates a folder; an existing name is refused (`SSH_SFTP_ALREADY_EXISTS`).
 #[tauri::command]
 pub async fn sftp_mkdir(
     state: State<'_, AppState>,
@@ -68,6 +69,8 @@ pub async fn sftp_mkdir(
     .await
 }
 
+/// Refuses an existing name (file or folder), otherwise creates the directory;
+/// elevated changes are audited.
 pub(super) async fn mkdir_impl(
     session: &Session,
     channel: &BrowserChannel,
@@ -90,6 +93,7 @@ pub(super) async fn mkdir_impl(
     result.map_err(|err| ssh_command_error(&err))
 }
 
+/// Creates an empty file exclusively (never overwrites); see `sftp_create_file`.
 pub(super) async fn create_file_impl(
     session: &Session,
     channel: &BrowserChannel,
