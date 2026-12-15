@@ -293,9 +293,7 @@ pub enum LexError {
 
 impl LexError {
     /// The errors that say "the tokenizer refuses to read this input" (as
-    /// opposed to "the input is incomplete"). A failed `$((` attempt passes
-    /// them through instead of reading the text as `$(` + `(`, because the
-    /// other reading would hide what the refusal protects.
+    /// opposed to "the input is incomplete").
     pub fn is_refusal(self) -> bool {
         matches!(
             self,

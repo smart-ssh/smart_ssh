@@ -1,12 +1,12 @@
 //! Command lists: what the cursor needs to know to find the end of a nested
-//! `$(…)`, `<(…)`, `` `…` `` or `${ …; }` (and what [`Lexer::tokenize`] needs
-//! for the top level): which `)` ends a `case` pattern instead of the list,
+//! `$(…)`, `<(…)` or `` `…` `` (and what [`Lexer::tokenize`] needs for the top
+//! level): which `)` ends a `case` pattern instead of the list,
 //! which `}` closes a group, which words start a command.
 //!
 //! This is deliberately not a parser: it keeps a few counters and a stack of
 //! `case` statements, and only reads the tokens it is given.
 
-use super::{Lexer, Mode, Res};
+use super::{Lexer, Mode, Position, Res};
 use crate::token::{LexError, Operator, Token, TokenKind};
 
 /// What ends a list.
@@ -59,6 +59,8 @@ struct State {
     /// `time` was read in command position: `-p` and `--` keep the command
     /// position.
     after_time: bool,
+    /// The last token was a plain name in command position (`f` of `f()`).
+    after_command_name: bool,
     parens: usize,
     braces: usize,
     cases: Vec<Case>,
@@ -71,9 +73,20 @@ impl State {
             leading_redirect: false,
             redirect_target: false,
             after_time: false,
+            after_command_name: false,
             parens: 0,
             braces: 0,
             cases: Vec::new(),
+        }
+    }
+
+    /// What the cursor needs to know about the next token's position. A
+    /// redirection before the command word is no command position for a `(`:
+    /// `>f (a)` is no subshell.
+    fn position(&self) -> Position {
+        Position {
+            command_start: self.command_start && !self.leading_redirect,
+            after_command_name: self.after_command_name,
         }
     }
 
@@ -96,6 +109,22 @@ impl State {
     }
 
     fn observe(&mut self, token: &Token, input: &str) {
+        let position = self.position();
+        self.after_command_name = false;
+        self.observe_token(token, input);
+        if let TokenKind::Word(word) = &token.kind {
+            self.after_command_name = position.command_start
+                && self
+                    .cases
+                    .last()
+                    .is_none_or(|case| case.state == CaseState::Body)
+                && word
+                    .plain_text(input)
+                    .is_some_and(|text| super::word::is_name(text.as_bytes()));
+        }
+    }
+
+    fn observe_token(&mut self, token: &Token, input: &str) {
         let top = self.cases.last().map(|case| case.state);
         let in_patterns = matches!(
             top,
@@ -236,6 +265,7 @@ impl Lexer<'_> {
         let mut state = State::new();
         let mut tokens = Vec::new();
         loop {
+            self.position = state.position();
             let token = self.next_token(state.mode());
             match token.kind {
                 TokenKind::Eof => return tokens,
@@ -278,6 +308,7 @@ impl Lexer<'_> {
         let mut state = State::new();
         let mut tokens = Vec::new();
         loop {
+            self.position = state.position();
             let token = self.next_token(state.mode());
             match &token.kind {
                 TokenKind::Eof if matches!(closer, Closer::Backticks) => {

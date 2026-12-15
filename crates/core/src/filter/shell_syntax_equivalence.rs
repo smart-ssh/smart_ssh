@@ -49,7 +49,7 @@ struct Features {
     ansi_c_escaped_quote: bool,
     fd_operator: bool,
     error: bool,
-    /// A `<(…)`, `>(…)` or `${ …; }` in a word.
+    /// A `<(…)` or `>(…)` in a word (`${ …; }` is refused, so it shows as an error).
     substitution_form: bool,
 }
 
@@ -221,7 +221,7 @@ const REASONS: &[(&str, &str)] = &[
     ),
     (
         "substitution-form",
-        "the old word splitter does not read `<(…)`, `>(…)` and `${ …; }` as one word; the shell does",
+        "the old word splitter does not read `<(…)` and `>(…)` as one word; the shell does",
     ),
     (
         "continuation-word",

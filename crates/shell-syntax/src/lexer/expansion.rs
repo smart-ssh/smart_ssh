@@ -177,14 +177,18 @@ impl Lexer<'_> {
         });
         match attempt {
             Ok(parts) => return Ok(part(PartKind::Arithmetic(parts), start, self.pos)),
-            Err(refusal) if refusal.is_refusal() => return Err(refusal),
-            Err(_) => {
+            // Only an arithmetic expression without its `))` is read the other
+            // way; any other error (a refusal, an unterminated quote or
+            // expansion inside it) ends the reading, because the other reading
+            // would not see what the error is about.
+            Err(LexError::UnterminatedArithmetic) => {
                 self.wasted += self.work - work_before;
                 if self.wasted > self.input.len() {
                     return Err(LexError::WorkBudget);
                 }
                 self.rewind(start);
             }
+            Err(other) => return Err(other),
         }
         self.command_substitution()
     }
@@ -265,6 +269,8 @@ impl Lexer<'_> {
         // class: bash 5.3, mksh and ksh93 run them, other shells read a bad
         // substitution, and where the body ends differs (a `}` after a
         // compound command or as a word, the first `}` for shells without them).
+        // A continuation in between is removed by the shell first.
+        self.refuse_continuation_before(|b| matches!(b, b' ' | b'\t' | b'\n' | b'|'))?;
         if matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'|')) {
             return Err(LexError::AmbiguousConstruct);
         }

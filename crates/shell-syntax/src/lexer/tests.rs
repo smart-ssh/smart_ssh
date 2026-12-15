@@ -1075,10 +1075,6 @@ fn extglob_groups_after_expansions_are_refused() {
     ] {
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }
-    assert_eq!(
-        shape("echo $a (b)"),
-        ["W:echo", "W:$a", "O:(", "W:b", "O:)"]
-    );
 }
 
 #[test]
@@ -1197,7 +1193,7 @@ fn continuations_at_command_start_in_a_nested_list_keep_the_word_start_refusals(
 }
 
 #[test]
-fn a_paren_glued_to_word_text_is_refused_except_after_a_name_or_assignment() {
+fn a_paren_glued_to_word_text_is_refused_except_after_a_name_in_command_position() {
     for input in [
         "echo a-b(c)",
         "echo a.b(c)",
@@ -1220,17 +1216,27 @@ fn a_paren_glued_to_word_text_is_refused_except_after_a_name_or_assignment() {
         "echo a%(b)",
         "echo a#(b)",
         "echo a^(b)",
+        // A name outside the command position, an assignment, a name after a
+        // leading redirection.
+        "echo f(b)",
+        "echo a b() { :; }",
+        "x=(a b)",
+        "x+=(a)",
+        "x=1 y=(a)",
+        "echo x=(a)",
+        ">f g() { :; }",
+        "echo a ; echo f(b)",
     ] {
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }
     for input in [
         "f() { :; }",
-        "x=(a b)",
-        "x+=(a)",
         "_a1() { :; }",
-        "echo $a (b)",
+        "f ()\n{ :; }",
+        "echo hi; f() { :; }",
         "(a)",
-        "echo a (b)",
+        "(f() { :; })",
+        "echo $(f() { :; })",
     ] {
         assert!(!is_refused(input), "{input:?}");
     }
@@ -1276,4 +1282,81 @@ fn a_closer_of_any_kind_on_a_here_document_body_line_in_a_nested_list_is_refused
     }
     assert!(!is_refused("echo `cat <<E\nab\nE\n`"));
     assert!(!is_refused("cat <<'E'\nx})`\nE\n"));
+}
+
+#[test]
+fn a_paren_outside_the_command_position_is_refused() {
+    for input in [
+        "echo $a (b)",
+        "echo a (b)",
+        "echo a; echo b (c)",
+        ">f (a)",
+        "echo >f (a)",
+        "a=1 (b)",
+        "echo $(echo a (b))",
+        "echo `echo a (b)`",
+        "cat <(echo a (b))",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    for input in [
+        "(a)",
+        "a; (b)",
+        "a | (b)",
+        "a && (b)",
+        "if (a); then b; fi",
+        "echo $((a)) $(b) $( (c) )",
+        "case a in (a) b;; (c) d;; esac",
+        "case a in a) (b);; esac",
+        "f() ( a )",
+    ] {
+        assert!(!is_refused(input), "{input:?}");
+    }
+}
+
+#[test]
+fn a_comment_start_glued_to_a_redirection_operator_is_refused() {
+    for input in [
+        "echo >#x; id",
+        "echo <#x; id",
+        "echo 2>#x; id",
+        "echo >>#x; id",
+        "echo >&#x; id",
+        "echo >|#x; id",
+        "echo <>#x; id",
+        "echo &>#x; id",
+        "echo {fd}>#x; id",
+        "echo <1-3>#x; id",
+        "echo $(echo >#x; id)",
+    ] {
+        assert!(is_refused(input), "{input:?}");
+    }
+    for input in ["echo > #x", "echo a #x", "echo a;#x", "echo >f #x", "a&#x"] {
+        assert!(!is_refused(input), "{input:?}");
+    }
+}
+
+#[test]
+fn a_failed_arithmetic_attempt_is_read_as_a_substitution_only_when_unterminated() {
+    // Not terminated as arithmetic: `$(` and a subshell.
+    for input in ["echo $((a) b)", "echo $((a); (b))"] {
+        assert!(!is_refused(input), "{input:?}");
+    }
+    // Any other error inside the attempt ends the reading: the substitution
+    // reading would not see what the error is about.
+    for input in ["echo $(( \"a ))", "echo $(( ${a;id;} ))"] {
+        assert!(is_refused(input), "{input:?}");
+    }
+}
+
+#[test]
+fn a_function_substitution_hidden_by_a_continuation_is_refused() {
+    for input in [
+        "echo ${\\\n rm; }",
+        "echo ${\\\n\trm; }",
+        "echo ${\\\n| rm; }",
+        "echo \"${\\\n rm; }\"",
+    ] {
+        assert_eq!(error_of(input), LexError::LineContinuation, "{input:?}");
+    }
 }

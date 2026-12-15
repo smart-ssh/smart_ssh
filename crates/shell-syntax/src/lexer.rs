@@ -16,15 +16,16 @@
 //!
 //! A here-document body that cannot be delimited without knowing the shell
 //! (a line that starts with the delimiter but is not exactly it, or that holds
-//! any closer of a list: `)`, `}` or a backtick) is refused inside nested
-//! lists and, once a `(` was read, at the top level (a subshell); a continued
-//! line that contains the delimiter is refused everywhere.
+//! a closer: `)`, `}` or a backtick) is refused inside nested lists; at the
+//! top level only a `)` counts, and only once a `(` was read (a subshell). A
+//! continued line that contains the delimiter is refused everywhere.
 //!
 //! Where the shell would read another command than the tokenizer (a line
 //! continuation inside an operator, constructs the list driver cannot follow)
 //! the tokenizer reports an `Error` token instead (ADR 0178 lists every
-//! refusal class; function substitutions `${ …; }` and a `(` glued to word
-//! text are refused as whole classes).
+//! refusal class; function substitutions `${ …; }`, a `(` glued to word text
+//! or outside a command position, and a `#` glued to a redirection operator
+//! are refused as whole classes).
 //!
 //! Nested substitutions are tokenized in the same pass: a word part holds the
 //! tokens inside `$(…)`, `<(…)` and `` `…` ``; a small list driver
@@ -160,6 +161,19 @@ impl Pending {
     }
 }
 
+/// What the cursor must know about the grammar position of the next token to
+/// refuse a `(` or a `#` the shells read in more than one way. The driver of
+/// the list (or the parser) sets it before every token; the default refuses
+/// both everywhere it is not certain.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Position {
+    /// A command starts here (no leading redirection, no word before it).
+    pub(super) command_start: bool,
+    /// The previous token was a plain name at the start of a command: a `(`
+    /// now can be the `()` of a function definition.
+    pub(super) after_command_name: bool,
+}
+
 /// What [`Lexer::unread`] restores.
 #[derive(Debug, Clone)]
 struct Snapshot {
@@ -200,6 +214,11 @@ pub struct Lexer<'a> {
     /// A `(` operator has been read: a subshell (or a `case` pattern list or
     /// function body, which are not told apart) may be open at the top level.
     paren_seen: bool,
+    /// The grammar position of the next token, see [`Position`].
+    position: Position,
+    /// Where the last redirection operator ended: a `#` right there is a word
+    /// character for the shells (`>#x` writes a file), not a comment.
+    redirect_end: Option<usize>,
 }
 
 impl<'a> Lexer<'a> {
@@ -221,6 +240,8 @@ impl<'a> Lexer<'a> {
             wasted: 0,
             closer: None,
             paren_seen: false,
+            position: Position::default(),
+            redirect_end: None,
         }
     }
 
@@ -441,6 +462,12 @@ impl<'a> Lexer<'a> {
                     self.heredoc_due = !self.pending.is_empty();
                     TokenKind::Newline
                 }
+                b'#' if self.redirect_end == Some(self.pos) => {
+                    // `>#x`, `<#x`, `2>&#x`: the shells read a word that
+                    // starts with `#` after a redirection operator, but a
+                    // `#` at the start of a token starts a comment.
+                    return Err(LexError::AmbiguousConstruct);
+                }
                 b'#' => {
                     while !matches!(self.peek(), None | Some(b'\n')) {
                         self.bump();
@@ -448,6 +475,12 @@ impl<'a> Lexer<'a> {
                     TokenKind::Comment
                 }
                 b'&' if self.peek_at(1) == Some(b'>') => TokenKind::Redirect(self.redirect(None)?),
+                b'(' if mode == Mode::Normal && !self.paren_may_start_here() => {
+                    // A `(` where no command starts and no function name
+                    // precedes it: a glob word or a syntax error, depending on
+                    // the shell.
+                    return Err(LexError::AmbiguousConstruct);
+                }
                 b';' | b'&' | b'|' | b'(' | b')' => TokenKind::Operator(self.operator()?),
                 b'<' | b'>' if self.peek_at(1) != Some(b'(') => {
                     TokenKind::Redirect(self.redirect(None)?)
@@ -495,6 +528,12 @@ impl<'a> Lexer<'a> {
             }
             return Ok(self.make(kind, start));
         }
+    }
+
+    /// Whether a `(` operator is read at a position where it opens a subshell
+    /// or follows a function name.
+    fn paren_may_start_here(&self) -> bool {
+        self.position.command_start || self.position.after_command_name
     }
 
     fn make(&self, kind: TokenKind, start: usize) -> Token {
@@ -700,6 +739,7 @@ impl<'a> Lexer<'a> {
                 _ => RedirectOp::Out,
             },
         };
+        self.redirect_end = Some(self.pos);
         Ok(Redirect { op, fd })
     }
 
