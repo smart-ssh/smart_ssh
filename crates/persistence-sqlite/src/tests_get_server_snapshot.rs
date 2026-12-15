@@ -17,9 +17,10 @@ use crate::SqliteProfileStore;
 static HOOK: Mutex<Option<(ServerId, sqlx::SqlitePool)>> = Mutex::new(None);
 
 /// Called from `get_server` (test builds only). Starts a concurrent delete of
-/// the server through the same store and lets it run for a few turns.
+/// the server and waits until it is done or, with the snapshot in place, still
+/// blocked on the pool's only connection (the timeout is that outcome).
 pub(crate) async fn after_row_read(id: &ServerId) {
-    let store = {
+    let pool = {
         let guard = HOOK.lock().unwrap();
         match guard.as_ref() {
             Some((hooked, pool)) if hooked == id => pool.clone(),
@@ -27,18 +28,18 @@ pub(crate) async fn after_row_read(id: &ServerId) {
         }
     };
     let id_str = id.0.to_string();
-    let deleter = tokio::spawn(async move {
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
         sqlx::query("DELETE FROM servers WHERE id = ?")
             .bind(id_str)
-            .execute(&store)
+            .execute(&pool)
             .await
             .unwrap();
+        let _ = done_tx.send(());
     });
-    for _ in 0..50 {
-        tokio::task::yield_now().await;
-    }
-    // Detach: with a snapshot the delete is still waiting for the connection.
-    drop(deleter);
+    // Without the snapshot the connection is free and the delete finishes at
+    // once; the generous bound only matters for the fixed code, which waits.
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), done_rx).await;
 }
 
 fn server() -> Server {
@@ -79,9 +80,8 @@ async fn a_delete_between_row_and_tags_never_yields_the_row_with_empty_tags() {
         .expect("get_server must finish");
     *HOOK.lock().unwrap() = None;
 
-    // One snapshot: either the whole server with its tags, or an error —
-    // never the row with an empty tag list.
-    if let Ok(server) = got {
-        assert_eq!(server.tags, vec!["db".to_string(), "prod".to_string()]);
-    }
+    // One snapshot: the delete waits for the transaction, so the row comes
+    // back with all its tags — never with an empty tag list.
+    let server = got.expect("the row was read before the delete could run");
+    assert_eq!(server.tags, vec!["db".to_string(), "prod".to_string()]);
 }

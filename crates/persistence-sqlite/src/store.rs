@@ -544,16 +544,26 @@ impl SqliteProfileStore {
     }
 
     async fn fetch_tags(&self, server_id: &str) -> ProfileResult<Vec<String>> {
-        let rows = sqlx::query("SELECT tag FROM server_tags WHERE server_id = ? ORDER BY tag")
-            .bind(server_id)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(backend_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| row.get::<String, _>("tag"))
-            .collect())
+        let mut conn = self.pool.acquire().await.map_err(backend_err)?;
+        fetch_tags_in(&mut conn, server_id).await
     }
+}
+
+/// The one tag query: sorted tags of a server on the given connection, so a
+/// caller inside a transaction reads them in the same snapshot.
+async fn fetch_tags_in(
+    conn: &mut sqlx::SqliteConnection,
+    server_id: &str,
+) -> ProfileResult<Vec<String>> {
+    let rows = sqlx::query("SELECT tag FROM server_tags WHERE server_id = ? ORDER BY tag")
+        .bind(server_id)
+        .fetch_all(conn)
+        .await
+        .map_err(backend_err)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| row.get::<String, _>("tag"))
+        .collect())
 }
 
 fn row_to_group(row: &sqlx::sqlite::SqliteRow) -> ProfileResult<Group> {
@@ -735,15 +745,7 @@ impl ProfileStore for SqliteProfileStore {
         #[cfg(test)]
         crate::tests_get_server_snapshot::after_row_read(id).await;
 
-        let tag_rows = sqlx::query("SELECT tag FROM server_tags WHERE server_id = ? ORDER BY tag")
-            .bind(&id_str)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(backend_err)?;
-        let tags = tag_rows
-            .into_iter()
-            .map(|r| r.get::<String, _>("tag"))
-            .collect();
+        let tags = fetch_tags_in(&mut tx, &id_str).await?;
         tx.commit().await.map_err(backend_err)?;
         row_to_server(&row, tags)
     }

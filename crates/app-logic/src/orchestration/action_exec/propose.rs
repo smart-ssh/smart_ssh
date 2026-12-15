@@ -347,7 +347,8 @@ pub(super) async fn apply_escalations(
     // The row check of `evaluate_for_server` brackets only the original
     // text's evaluation. The preview's scope lookup and rule read happen
     // afterwards, so a delete that commits there is caught by a further read
-    // of the row (issue #1855, #1952).
+    // of the row, which also compares the tags the evaluation used (issue
+    // #1855, #1952, #2104).
     if preview.is_some() {
         server_tags_unavailable |= !server_scope_still_holds(
             session,
