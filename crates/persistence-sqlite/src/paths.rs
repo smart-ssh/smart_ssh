@@ -70,11 +70,8 @@ impl DataDirSource {
 /// The data directory, decided once at start-up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedDataDir {
-    /// The directory itself (for an override: as checked by `resolve_with`).
     pub dir: PathBuf,
-    /// Which input decided it.
     pub source: DataDirSource,
-    /// For [`DataDirSource::PointerFile`]: the pointer file.
     pub pointer_file: Option<PathBuf>,
     /// Unix: an override directory that is group-writable (accepted, see
     /// Spec 0115); the caller logs a warning once logging has started.
@@ -94,11 +91,8 @@ impl ResolvedDataDir {
 pub struct DataDirError {
     /// The unusable directory (for an unresolvable pointer file: the file).
     pub path: PathBuf,
-    /// Which input named it.
     pub source: DataDirSource,
-    /// For [`DataDirSource::PointerFile`]: the pointer file.
     pub pointer_file: Option<PathBuf>,
-    /// What is wrong with it, for the startup error window.
     pub reason: String,
 }
 
@@ -146,11 +140,8 @@ where
 /// rules are testable on any host).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PointerOs {
-    /// Pointer file next to the `.app` bundle.
     MacOs,
-    /// Pointer file next to the `.exe`.
     Windows,
-    /// Pointer file next to the AppImage or the executable.
     Linux,
 }
 
