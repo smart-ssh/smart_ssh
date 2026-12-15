@@ -57,6 +57,11 @@ pub struct CapabilityState {
     tx: watch::Sender<SessionCapabilities>,
     /// Set by terminal input; read by the terminal actor of the next shell.
     pub(super) shell_input_seen: AtomicBool,
+    /// The current `shell == Unavailable` came only from the "ends at once"
+    /// heuristic of the terminal actor, which a connection loss that was
+    /// reported late can fake. Cleared by any other verdict and by a
+    /// reconnect; changed only together with `shell`, under the watch lock.
+    shell_verdict_from_early_end: AtomicBool,
 }
 
 impl CapabilityState {
@@ -64,6 +69,7 @@ impl CapabilityState {
         Self {
             tx: watch::channel(initial).0,
             shell_input_seen: AtomicBool::new(false),
+            shell_verdict_from_early_end: AtomicBool::new(false),
         }
     }
 
@@ -81,6 +87,46 @@ impl CapabilityState {
             let before = *caps;
             change(caps);
             *caps != before
+        })
+    }
+
+    /// Sets the shell value and its origin marker in one step under the
+    /// watch lock, so a concurrent [`Self::forget_early_end_shell_verdict`]
+    /// sees either both or neither. An early-end verdict does not overwrite
+    /// an existing `Unavailable` (that one keeps its origin).
+    fn set_shell_verdict(&self, shell: ShellCapability, from_early_end: bool) -> bool {
+        self.tx.send_if_modified(|caps| {
+            let before = *caps;
+            if from_early_end {
+                if caps.shell != ShellCapability::Unavailable {
+                    caps.shell = ShellCapability::Unavailable;
+                    self.shell_verdict_from_early_end
+                        .store(true, Ordering::SeqCst);
+                }
+            } else {
+                caps.shell = shell;
+                self.shell_verdict_from_early_end
+                    .store(false, Ordering::SeqCst);
+            }
+            *caps != before
+        })
+    }
+
+    /// Takes back a verdict that only the early-end heuristic set; clears
+    /// the marker and the value under the same watch lock.
+    fn forget_early_end_shell_verdict(&self) -> bool {
+        self.tx.send_if_modified(|caps| {
+            if !self
+                .shell_verdict_from_early_end
+                .swap(false, Ordering::SeqCst)
+            {
+                return false;
+            }
+            if caps.shell == ShellCapability::Unavailable {
+                caps.shell = ShellCapability::Unknown;
+                return true;
+            }
+            false
         })
     }
 
@@ -174,7 +220,13 @@ impl super::Session {
         let Some(mut transport) = transport else {
             return Ok(());
         };
-        match crate::sftp_open::open_sftp(&mut *transport, fallback).await {
+        match crate::sftp_open::open_sftp(
+            &mut *transport,
+            fallback,
+            crate::check_deadline::CheckDeadline::start(),
+        )
+        .await
+        {
             Ok((sftp, via_exec)) => {
                 guard.install(sftp);
                 self.update_capabilities(|c| {
@@ -191,6 +243,29 @@ impl super::Session {
                 Err(err)
             }
         }
+    }
+
+    /// Issue #1834: records the shell verdict of a refused shell/PTY request
+    /// (or an opened shell). Such a verdict survives a reconnect.
+    pub(crate) fn record_shell_verdict(&self, shell: ShellCapability) -> bool {
+        self.capabilities.set_shell_verdict(shell, false)
+    }
+
+    /// Issue #1834: records `shell = Unavailable` because the shell ended at
+    /// once. That is a guess (a late-reported connection loss can fake it),
+    /// so [`Self::forget_early_end_shell_verdict`] takes it back at the next
+    /// reconnect. A verdict that is already `Unavailable` keeps its origin.
+    pub(crate) fn record_shell_unavailable_from_early_end(&self) -> bool {
+        self.capabilities
+            .set_shell_verdict(ShellCapability::Unavailable, true)
+    }
+
+    /// Issue #1834: a reconnect replaces the connection the early end was
+    /// seen on, so a verdict that only the early-end heuristic set goes back
+    /// to unknown (the next terminal tries again). Verdicts of the connect
+    /// check or of a refused request stay.
+    pub(super) fn forget_early_end_shell_verdict(&self) -> bool {
+        self.capabilities.forget_early_end_shell_verdict()
     }
 
     /// Issue #1666: opens the normal SFTP channel on the new transport of a
@@ -219,10 +294,10 @@ impl super::Session {
         let opened = self.transport.lock().await.open_shell(size).await;
         match &opened {
             Ok(_) => {
-                self.update_capabilities(|c| c.shell = ShellCapability::Available);
+                self.record_shell_verdict(ShellCapability::Available);
             }
             Err(SshError::ShellUnavailable(_)) => {
-                self.update_capabilities(|c| c.shell = ShellCapability::Unavailable);
+                self.record_shell_verdict(ShellCapability::Unavailable);
             }
             Err(_) => {}
         }

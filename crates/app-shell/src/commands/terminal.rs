@@ -50,6 +50,7 @@ pub async fn open_terminal(
     Ok(start)
 }
 
+/// The command channel of the session's terminal actor, once `open_terminal` ran.
 fn terminal_sender(session: &Session) -> CommandResult<mpsc::Sender<TerminalCommand>> {
     lock_tolerating_poison(&session.conn.terminal)
         .clone()
@@ -61,6 +62,7 @@ fn terminal_sender(session: &Session) -> CommandResult<mpsc::Sender<TerminalComm
         })
 }
 
+/// Forwards raw keyboard input to the terminal (Spec 0005).
 #[tauri::command]
 pub async fn terminal_input(
     state: State<'_, AppState>,
@@ -76,6 +78,7 @@ pub async fn terminal_input(
     Ok(())
 }
 
+/// Resizes the PTY to the size the frontend reports (Spec 0005).
 #[tauri::command]
 pub async fn terminal_resize(
     state: State<'_, AppState>,

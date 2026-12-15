@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// Fehler beim Aufbau der Datenbankverbindung (`SqliteProfileStore::connect`).
+/// Fehler beim Aufbau der Datenbankverbindung (`SqliteProfileStore::connect_encrypted`).
 ///
 /// Getrennt von `ssh_manager_core::profiles::ProfileError`: Verbindungs-/
 /// Migrations-Fehler passieren, bevor überhaupt ein funktionsfähiger
@@ -13,7 +13,9 @@ use std::fmt;
 /// Orphan-Rules verbieten den Impl ohnehin von hier aus).
 #[derive(Debug)]
 pub enum PersistenceError {
+    /// Opening the connection (or the pool) failed.
     Connect(sqlx::Error),
+    /// Running the schema migrations failed.
     Migrate(sqlx::migrate::MigrateError),
     /// Spec 0101, A4: Die Datei ließ sich mit dem übergebenen
     /// Datenbankschlüssel nicht lesen — Grundlage für Dialog D2.
@@ -94,18 +96,19 @@ impl From<sqlx::migrate::MigrateError> for PersistenceError {
     }
 }
 
+/// Ergebnis der Verbindungs-/Startfunktionen dieser Crate.
 pub type PersistenceResult<T> = Result<T, PersistenceError>;
 
 /// Spec 0059 (fataler Startfehler-Dialog): grobe Klassifizierung eines
-/// [`PersistenceError`] aus `SqliteProfileStore::connect`, für den
-/// Aufrufer (`app-shell`) OHNE eigene `sqlx`-Abhängigkeit — `sqlx`-Typen
-/// bleiben vollständig in dieser Crate eingekapselt (dieselbe Grenze wie
-/// beim `core`/`sqlx`-Verbot oben, hier nur zwischen `persistence-sqlite`
-/// und `app-shell` statt `core`). Absichtlich nur drei grobe Fälle statt
+/// [`PersistenceError`] aus `SqliteProfileStore::connect_encrypted` und dem Startablauf,
+/// für den Aufrufer (`app-shell`) OHNE eigene `sqlx`-Abhängigkeit —
+/// `sqlx`-Typen bleiben vollständig in dieser Crate eingekapselt (dieselbe
+/// Grenze wie beim `core`/`sqlx`-Verbot oben, hier nur zwischen
+/// `persistence-sqlite` und `app-shell` statt `core`). Absichtlich grob statt
 /// aller `sqlx::Error`/`MigrateError`-Varianten einzeln durchzureichen:
-/// `app-shell` braucht für den Dialogtext nur "welcher der drei
-/// benannten Fälle (1/2/4 aus Spec 0059) ist das", nicht die volle
-/// Fehlertaxonomie.
+/// `app-shell` braucht für den Dialogtext nur „welcher benannte Fall ist
+/// das“ (Spec 0059, Fälle 1/2/4, und die Fälle aus Spec 0101), nicht die
+/// volle Fehlertaxonomie.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConnectFailureKind {
     /// Spec 0059, Fall 1: die DB trägt eine Migration, die dieses Binary
@@ -202,15 +205,14 @@ pub enum ConnectFailureKind {
     /// falsche Tatsachenbehauptung an der Stelle, an der der Nutzer
     /// entscheiden muss, ob er die weggeschobenen Dateien noch braucht.
     MasterPasswordSetupFailedAfterRename,
-    /// Spec 0059 (ohne eigene Nummer) / Spec 0101 Etappe 3, A12.1: Die alte
-    /// `host_keys.json` neben der Datenbank ließ sich für den einmaligen
-    /// Umzug in die Datenbank nicht lesen; nach dem Umzug wird sie nie mehr
-    /// gelesen.
+    /// Spec 0101, A12.1: Die alte `host_keys.json` neben der Datenbank ließ
+    /// sich für den einmaligen Umzug in die Datenbank nicht lesen; nach dem
+    /// Umzug wird sie nie mehr gelesen.
     ///
-    /// Eigener Fall, weil der Startablauf seit Etappe 3 auch aus einem
-    /// Kommando heraus laufen kann (§2 Frage 3): Dort gibt es kein
-    /// `process::exit` mit nativem Dialog mehr, der Fall muss also als
-    /// Fehlerart durch die Rückgabe wandern. Der Text kommt weiter aus
+    /// Eigener Fall, weil der Startablauf auch aus einem Kommando heraus
+    /// laufen kann (§2 Frage 3): Dort gibt es kein `process::exit` mit
+    /// nativem Dialog, der Fall muss also als Fehlerart durch die Rückgabe
+    /// wandern. Der Text kommt weiter aus
     /// `app_logic::startup_error_messages::legacy_host_key_file_failure_text`.
     LegacyHostKeyFileUnreadable,
     /// Issue #1719 (Spec 0101, A12.1): the trusted host keys live in the
@@ -230,6 +232,9 @@ pub enum ConnectFailureKind {
 }
 
 impl PersistenceError {
+    /// Maps the error to the coarse [`ConnectFailureKind`] the start-up
+    /// dialog is chosen by. Variants without a dedicated kind fall back to
+    /// [`ConnectFailureKind::Other`].
     pub fn classify(&self) -> ConnectFailureKind {
         match self {
             PersistenceError::Migrate(sqlx::migrate::MigrateError::VersionMissing(applied)) => {
@@ -263,15 +268,10 @@ impl PersistenceError {
 mod tests {
     use super::*;
 
-    /// spec-0059-Fund: empirisch gegen eine echte, künstlich "aus der
-    /// Zukunft" präparierte DB verifiziert (nicht nur aus der `sqlx`-Doku
-    /// vermutet), über einen inzwischen wieder entfernten Diagnose-Test —
-    /// `SqliteProfileStore::connect` liefert für diesen Fall exakt
-    /// `Migrate(VersionMissing(n))`. Hier nur die reine, unabhängig davon
-    /// dauerhaft bestehende Klassifizierungs-Logik; kein laufender
-    /// End-zu-Ende-Test dieses exakten `sqlx`-Fehlerpfads mehr in
-    /// `store.rs` (spec-reviewer-Fund: dieser Kommentar behauptete
-    /// fälschlich einen noch existierenden Beweis dort).
+    /// Spec 0059, Fall 1: `SqliteProfileStore::connect_encrypted` liefert für eine DB
+    /// „aus der Zukunft“ exakt `Migrate(VersionMissing(n))` (einmalig gegen
+    /// eine präparierte DB gemessen). Getestet wird hier nur die reine
+    /// Klassifizierung; es gibt keinen End-zu-Ende-Test dieses `sqlx`-Pfads.
     #[test]
     fn test_classify_recognizes_schema_too_new() {
         let err = PersistenceError::Migrate(sqlx::migrate::MigrateError::VersionMissing(999_999));
@@ -284,13 +284,11 @@ mod tests {
         );
     }
 
-    /// spec-0059-Fund: reine Klassifizierungs-Logik für den
-    /// `Io(PermissionDenied)`-Fall, den `SqliteProfileStore::connect`s
-    /// aktiver Schreib-Probe (`store::probe_directory_writable`, s. dort)
-    /// jetzt zuverlässig erzeugt, statt sich auf einen mehrdeutigen
-    /// `sqlx`-Fehlercode aus dem eigentlichen Connect-Versuch zu verlassen
-    /// (spec-reviewer-Fund: `create_dir_all` allein erkennt ein bereits
-    /// existierendes, aber schreibgeschütztes Verzeichnis NICHT).
+    /// Spec 0059, Fall 4: reine Klassifizierung des
+    /// `Io(PermissionDenied)`-Falls, den die aktive Schreib-Probe von
+    /// `SqliteProfileStore::connect_encrypted` (`store::probe_directory_writable`)
+    /// zuverlässig erzeugt — `create_dir_all` allein erkennt ein bereits
+    /// existierendes, aber schreibgeschütztes Verzeichnis nicht.
     #[test]
     fn test_classify_recognizes_permission_denied() {
         let io_err = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Permission denied");
@@ -298,8 +296,8 @@ mod tests {
         assert_eq!(err.classify(), ConnectFailureKind::PermissionDenied);
     }
 
-    /// spec-0059-Fund: empirisch verifiziert (eine mit Müll überschriebene
-    /// DB-Datei) — der Fehler kommt tatsächlich über den MIGRATE-Schritt
+    /// Spec 0059, Fall 2: gemessen an einer mit Müll überschriebenen
+    /// DB-Datei — der Fehler kommt tatsächlich über den MIGRATE-Schritt
     /// zurück (`Migrate(Execute(Database(..., code: 26, "file is not a
     /// database")))`), nicht über `Connect` — `SqlitePoolOptions::
     /// connect_with` selbst öffnet die Datei nur, liest ihren Inhalt aber

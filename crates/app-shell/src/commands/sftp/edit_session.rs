@@ -17,7 +17,7 @@ use app_logic::error::ResultCodeExt;
 // einzuführen — s. ADR zu dieser Spec.
 
 /// Basisordner für alle Editier-Temp-Dateien EINER Session — eigener
-/// Unterordner pro `session_id`, damit `disconnect()` (unten) beim
+/// Unterordner pro `session_id`, damit `disconnect()` (`commands/chat.rs`, räumt über `sessions.rs` auf) beim
 /// Trennen der Verbindung gezielt genau diese und keine fremden
 /// Editier-Sessions aufräumen kann ("Temp aufräumen bei Session-Ende
 /// spätestens", Spec 0054 Teil 4, Punkt 6).
@@ -35,8 +35,7 @@ pub(crate) fn edit_session_dir(session_id: SessionId) -> CommandResult<std::path
 /// Issue #134: the root is a **parameter** of every `*_impl` function that
 /// derives an edit-session directory (`authorize_local_path`,
 /// `open_for_editing_impl`, `close_edit_session_impl`, …), and each Tauri
-/// command passes [`crate::edit_copies::instance_root`] — the same value
-/// the old code read inside. Tests pass a `tempfile::tempdir()` of their
+/// command passes [`crate::edit_copies::instance_root`]. Tests pass a `tempfile::tempdir()` of their
 /// own instead, so they never touch the real user cache, and the guard
 /// removes it even when a test panics. Chosen over a settable test
 /// override: a parameter has no process-global (or thread-local) state one
@@ -168,8 +167,7 @@ pub(super) async fn open_for_editing_impl(
     let dir = edit_session_dir_in(edit_root, session_id)?;
     let local_path = dir.join(&file_name);
     let local_path_for_write = local_path.clone();
-    // Spec-Reviewer-Härtungshinweis (Spec 0054) / Spec 0067, A5: `0700`/
-    // `0600` auf Unix, s. `write_edit_copy`.
+    // Spec 0067, A5: `0700`/`0600` auf Unix, s. `write_edit_copy`.
     tokio::task::spawn_blocking(move || {
         crate::edit_copies::write_edit_copy(&dir, &local_path_for_write, &bytes)
     })
@@ -457,14 +455,9 @@ pub(super) async fn close_edit_session_impl(
     session_id: SessionId,
     local_path: &str,
 ) -> CommandResult<()> {
-    // Spec-Reviewer-Fund (Spec 0054, Review des Gesamtpakets): ohne
-    // `session_id`-Parameter hätte dieser Befehl JEDEN vom Frontend
-    // übergebenen lokalen Pfad gelöscht — bei einem sauberen Frontend
-    // passiert das nie, aber als Verteidigung in der Tiefe (dieselbe
-    // Webview rendert auch KI-generierten Chat-Inhalt) kostet die
-    // Einschränkung auf den eigenen Editier-Temp-Ordner dieser Session
-    // nichts an Funktionalität — `close_edit_session` wird ohnehin nie mit
-    // einem anderen Pfad aufgerufen.
+    // Defense in depth (Spec 0054): the webview also renders AI-generated
+    // chat content, so the command only deletes inside this session's own
+    // edit folder, never an arbitrary path the frontend hands over.
     let dir = edit_session_dir_in(edit_root, session_id)?;
     let path = std::path::Path::new(local_path);
     // `Path::starts_with` compares components lexically: `<dir>/../x`

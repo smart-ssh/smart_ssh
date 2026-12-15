@@ -125,6 +125,9 @@ impl NamespacedStore {
         self.fetch(key, false).await
     }
 
+    /// Stores a plain value, replacing an existing plain or secret one under
+    /// the same key (the key becomes plain). Fails with `ValueTooLarge` or
+    /// `TooManyKeys` (only for a new key) before writing.
     pub async fn set(&self, key: &str, value: &[u8]) -> Result<(), ExtensionStoreError> {
         self.put(key, value, false).await
     }
@@ -137,6 +140,8 @@ impl NamespacedStore {
         Ok(self.fetch(key, true).await?.map(SecretSlice::from))
     }
 
+    /// Stores a secret value, replacing an existing plain or secret one
+    /// under the same key (the key becomes secret). Same limits as [`Self::set`].
     pub async fn set_secret(
         &self,
         key: &str,

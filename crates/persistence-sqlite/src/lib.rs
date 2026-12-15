@@ -48,14 +48,13 @@ mod time_zone;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-#[cfg(test)]
 mod tests_ai_provider_extension;
 #[cfg(test)]
 mod tests_backup_store;
-/// Spec 0101 — eigene Datei: T10 (Vertrag des
-/// Datenbank-`CredentialStore`) und die drei Aufruforte aus §2 Frage 2.
 #[cfg(test)]
 mod tests_concurrent_writes;
+/// Spec 0101 — eigene Datei: T10 (Vertrag des
+/// Datenbank-`CredentialStore`) und die drei Aufruforte aus §2 Frage 2.
 #[cfg(test)]
 mod tests_credential_store;
 #[cfg(test)]
@@ -85,7 +84,6 @@ mod tests_provider_activity;
 /// `SqliteProfileStore`-Testsuite dort weder Helfer noch Aufbaumuster.
 #[cfg(test)]
 mod tests_raw_file;
-#[cfg(test)]
 /// Issue #15: jede Release-Fixture, Migration für Migration aktualisiert.
 #[cfg(test)]
 mod tests_release_chain;

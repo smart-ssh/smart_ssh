@@ -49,7 +49,7 @@ pub const ROOT_KEY_FINGERPRINT_HKDF_INFO: &[u8] = b"smart-ssh/root-key-fingerpri
 
 /// Eine Kennung von K, die man sich merken darf.
 ///
-/// **Wofür** (spec-reviewer Lauf 4, Fund 10): Das Einrichten eines
+/// **Wofür:** Das Einrichten eines
 /// Master-Passworts aus den Einstellungen liest K aus dem Schlüsselbund.
 /// Weicht der Eintrag seit dem Start ab — zweite Installation, manuelle
 /// Änderung, ein Rest aus A17 —, verpackte die App einen Schlüssel, mit dem

@@ -198,16 +198,17 @@ pub async fn build_session(
     // nothing but the SFTP subsystem: no exec probe, no exec fallback and no
     // shell check.
     let file_transfer_only = server.file_transfer_only;
+    let deadline = crate::check_deadline::CheckDeadline::start();
     let exec_probes = if file_transfer_only {
         capability_probes::ExecProbes::none()
     } else {
-        capability_probes::run_exec_probes(transport.as_mut(), is_local).await
+        capability_probes::run_exec_probes(transport.as_mut(), is_local, deadline).await
     };
     // Which shell runs the commands (`posix_shell` below). Without command
     // execution (none offered, or "file transfer only") nothing is asked:
     // the shell stays unknown, so commands keep needing confirmation.
     let command_shell = if exec_probes.exec {
-        transport.probe_command_shell().await
+        capability_probes::command_shell(transport.as_mut(), deadline).await
     } else {
         CommandShell::Other
     };
@@ -215,13 +216,14 @@ pub async fn build_session(
     let is_root = exec_probes.is_root;
     let exec = exec_probes.exec;
     let fallback = crate::sftp_open::Fallback::for_exec(exec);
-    let connect_sftp = match crate::sftp_open::open_sftp(transport.as_mut(), fallback).await {
-        Ok(opened) => Some(opened),
-        Err(err) => {
-            tracing::info!(code = err.code(), "SFTP is not available on this server");
-            None
-        }
-    };
+    let connect_sftp =
+        match crate::sftp_open::open_sftp(transport.as_mut(), fallback, deadline).await {
+            Ok(opened) => Some(opened),
+            Err(err) => {
+                tracing::info!(code = err.code(), "SFTP is not available on this server");
+                None
+            }
+        };
     if file_transfer_only && connect_sftp.is_none() {
         transport.disconnect().await.ok();
         return Err(CommandError::with_code(
@@ -234,7 +236,8 @@ pub async fn build_session(
         ShellCapability::Unknown
     } else if file_transfer_only {
         ShellCapability::Unavailable
-    } else if connect_sftp.is_some() || !capability_probes::shell_possible(transport.as_mut()).await
+    } else if connect_sftp.is_some()
+        || !capability_probes::shell_possible(transport.as_mut(), deadline).await
     {
         // Without command execution there is no shell either; only a server
         // that offers nothing else is asked once.

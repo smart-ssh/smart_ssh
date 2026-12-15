@@ -405,6 +405,7 @@
     "discardedAfterReconnect": "Odrzucono po ponownym nawiązaniu połączenia. Nic nie uruchomiono.",
     "expiredTimeout": "Brak odpowiedzi w czasie, odrzucono. Nic nie uruchomiono.",
     "expiredUnknown": "To żądanie nie oczekuje już na decyzję. Nic nie uruchomiono.",
+    "outgoingPreview": "Zostanie uruchomione jako",
     "usesStoredSudoPassword": "Uruchamiane z zapisanym hasłem sudo.",
     "writeMayUseStoredSudoPassword": "Jeśli brakuje uprawnień do zapisu, aplikacja zapisuje z użyciem zapisanego hasła sudo (sudo).",
     "takeIntoNote": "Dodaj do notatki",
