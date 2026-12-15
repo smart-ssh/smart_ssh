@@ -33,7 +33,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
-          git diff --name-only "origin/$BASE_REF"...HEAD > "$RUNNER_TEMP/changed-files.txt"
+          git diff --name-only --no-renames -z "origin/$BASE_REF"...HEAD > "$RUNNER_TEMP/changed-files.txt"
           node scripts/check-threat-model-note.mjs \
             --changed-files "$RUNNER_TEMP/changed-files.txt" \
             --body-file "$RUNNER_TEMP/pr-body.txt"

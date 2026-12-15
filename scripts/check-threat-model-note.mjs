@@ -3,7 +3,8 @@
 // `Threat model: no change – <reason>` in its description.
 //
 // Usage: node scripts/check-threat-model-note.mjs --body-file <file> \
-//          [--changed-files <file>]   (default: changed files from stdin)
+//          [--changed-files <file>]   (NUL-separated paths, default: stdin;
+//          from `git diff --name-only --no-renames -z`)
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,15 +30,33 @@ export function isTestFile(file) {
   );
 }
 
+/**
+ * Test code inside a security-critical prefix (stricter than `isTestFile`,
+ * which other scripts use for non-security purposes): only a crate's top-level
+ * `tests/` folder (`crates/<name>/tests/…`) and `*.test.ts(x)` files. Files
+ * named `tests.rs`, `tests_*.rs` or `*_tests.rs` under `src/` are production
+ * modules here.
+ */
+export function isSecurityTestFile(file) {
+  const f = file.toLowerCase();
+  return /^crates\/[^/]+\/tests\//.test(f) || /\.test\.tsx?$/.test(f);
+}
+
+/** Removes HTML comments (rendered invisibly); an unterminated one hides the rest. */
+function stripHtmlComments(text) {
+  return text.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+}
+
 /** Returns null when fine, else { matches, message }. */
 export function findThreatModelProblems(changedFiles, body, prefixes) {
-  const files = changedFiles.map((f) => f.trim()).filter(Boolean);
+  const files = changedFiles.filter((f) => f !== "");
+  const lowerPrefixes = prefixes.map((p) => p.toLowerCase());
   const matches = files.filter(
-    (f) => !isTestFile(f) && prefixes.some((p) => f.startsWith(p)),
+    (f) => !isSecurityTestFile(f) && lowerPrefixes.some((p) => f.toLowerCase().startsWith(p)),
   );
   if (matches.length === 0) return null;
   if (files.includes("THREAT-MODEL.md")) return null;
-  if (NOTE_RE.test((body ?? "").replace(/\r\n/g, "\n"))) return null;
+  if (NOTE_RE.test(stripHtmlComments((body ?? "").replace(/\r\n/g, "\n")))) return null;
   return {
     matches,
     message:
@@ -62,7 +81,7 @@ function main() {
   try {
     const changedFile = arg("--changed-files");
     const bodyFile = arg("--body-file");
-    const changed = fs.readFileSync(changedFile ?? 0, "utf8").split(/\r?\n/);
+    const changed = fs.readFileSync(changedFile ?? 0, "utf8").split("\0");
     const body = bodyFile ? fs.readFileSync(bodyFile, "utf8") : "";
     const problem = findThreatModelProblems(changed, body, loadSecurityPaths());
     if (problem) {
