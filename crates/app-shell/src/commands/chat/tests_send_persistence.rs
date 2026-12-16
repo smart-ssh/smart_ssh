@@ -1137,7 +1137,8 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
 
     let session = test_session(app_logic::dto::LOCAL_SERVER_ID);
     session.set_capabilities_for_tests(app_logic::session::SessionCapabilities {
-        sftp: false,
+        // Differs from `ASSUMED` (`sftp: false`), so the test pins the live value.
+        sftp: true,
         ..app_logic::session::SessionCapabilities::ASSUMED
     });
     let dir = tempfile::tempdir().unwrap();
@@ -1186,7 +1187,7 @@ async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
     assert!(ctx
         .system_context
         .contains("Docker Compose unter ~/services"));
-    assert!(ctx.system_context.contains("offers no file access (SFTP)"));
+    assert!(!ctx.system_context.contains("offers no file access (SFTP)"));
     assert_eq!(ctx.system_context, expected.parts.assemble());
     assert_eq!(ctx.available_actions, expected.available_actions);
     assert!(session
