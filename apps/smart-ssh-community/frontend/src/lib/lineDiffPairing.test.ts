@@ -490,6 +490,39 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
     );
   });
 
+  it("rates a long key-like word against many short lines in constant work per pair", () => {
+    const key = `a1${"b2c3".repeat(25_000)}`;
+    const short = Array.from({ length: 1000 }, (_, i) => ({
+      text: `${i}/x`,
+      block: 0,
+    }));
+    const long = [{ text: key, block: 0 }];
+    for (const [removed, added] of [
+      [long, short],
+      [short, long],
+    ]) {
+      const meter = { scanned: 0 };
+      pairSimilarLines(removed, added, meter);
+      expect(meter.scanned).toBeLessThan(
+        4 * (totalChars(removed) + totalChars(added)),
+      );
+    }
+  });
+
+  it("treats a 0x-prefixed hex value like the bare hex value", () => {
+    expect(
+      joinKinds(diffInline("v 0xdeadbeef", "v 0xdeadbeaf"), ["removed"]),
+    ).toBe("0xdeadbeef");
+    const next = rng(4242);
+    for (let n = 0; n < 25; n++) {
+      const lines = diffLines(
+        `id: 0x${hexOf(next, 8)}`,
+        `id: 0x${hexOf(next, 8)}`,
+      );
+      expect(lines.map((l) => l.type)).toEqual(["removed", "added"]);
+    }
+  });
+
   it("checks a whitespace-heavy line for blankness once, not once per candidate", () => {
     const removed = Array.from({ length: 3 }, (_, i) => ({
       text: `${" ".repeat(50_000)}x${i}`,

@@ -79,7 +79,7 @@ function isHexRun(pieces: number, letter: boolean): boolean {
  * of a fingerprint/MAC/UUID. Such values are never refined to characters, and
  * their separators do not count towards line similarity: two unrelated keys
  * must not read as one edited line (ADR 0177). One pass over the tokens. */
-export function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
+function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
   const flags: boolean[] = new Array(tokens.length).fill(false);
   let from = 0;
   let keyLike = false;
@@ -100,10 +100,12 @@ export function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
     }
     if (meter) meter.scanned += t.length;
     if (!isWord(t)) continue;
-    if (HEX_RE.test(t)) {
-      const letter = HEX_LETTER_RE.test(t);
-      if (t.length >= HEX_WORD_MIN_CHARS && letter) keyLike = true;
-      if (t.length >= 2) {
+    // `0xdeadbeef` is a hex value like `deadbeef`: judge the digits only.
+    const hex = /^0[xX]/.test(t) ? t.slice(2) : t;
+    if (HEX_RE.test(hex)) {
+      const letter = HEX_LETTER_RE.test(hex);
+      if (hex.length >= HEX_WORD_MIN_CHARS && letter) keyLike = true;
+      if (hex.length >= 2) {
         hexPieces++;
         if (letter) hexLetter = true;
       }
@@ -125,6 +127,9 @@ const TOKEN_RE = new RegExp(
   "gu",
 );
 const WORD_RE = new RegExp(`^[${WORD_CLASS}]+$`, "u");
+// A token is a whole word or one punctuation character, so its first
+// character tells which of the two it is.
+const WORD_START_RE = new RegExp(`^[${WORD_CLASS}]`, "u");
 /** A base character with the marks that follow it (a user-perceived character). */
 const CLUSTER_RE = /\P{M}\p{M}*|\p{M}+/gu;
 
@@ -282,8 +287,9 @@ export function diffInline(
 /** Share of common non-whitespace characters of `a` → `b`, `0..1` (whitespace
  * does not count, so a shared indentation never makes two different lines
  * "similar"). Separators matched inside a key-like run do not count either.
- * Counts lengths of tokens only and never builds a string of the line, so its
- * cost depends on the number of tokens, not on their length. */
+ * Counts lengths of tokens only and never builds a string of the line, and
+ * looks at the first character of a token only, so its cost depends on the
+ * number of tokens, not on their length. */
 function inlineSimilarity(
   a: string[],
   b: string[],
@@ -301,9 +307,13 @@ function inlineSimilarity(
     bKey,
     refineBudget,
     (kind, text, keyLike) => {
-      // A token is either all whitespace or none of it.
+      // A token is either all whitespace or none of it. Decided on its first
+      // character: a long key-like word must not be scanned once per pair.
+      if (meter) meter.scanned += 1;
       const n =
-        /^\s/u.test(text) || (keyLike && !isWord(text)) ? 0 : text.length;
+        /^\s/u.test(text) || (keyLike && !WORD_START_RE.test(text))
+          ? 0
+          : text.length;
       if (kind === "same") {
         same += n;
         total += 2 * n;
