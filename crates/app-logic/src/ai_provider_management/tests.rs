@@ -448,6 +448,42 @@ async fn test_delete_removes_row_and_key_together() {
     assert!(creds.get(&credential_ref_for(id)).is_err());
 }
 
+// A delete and an activation of the same provider run concurrently. Either
+// the activation wins (delete refused, row and key stay) or the delete wins
+// (row and key gone, activation fails); an activated provider never loses its
+// key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_concurrent_delete_and_set_active_never_leave_an_active_provider_without_key() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    for i in 0..100 {
+        let id = add_acme_with_key(&store, &creds).await;
+        let (s1, s2) = (db.ai_provider_store(), db.ai_provider_store());
+        let del = tokio::spawn(async move { delete(&s1, id).await });
+        let act = tokio::spawn(async move { s2.set_active(&id, chrono::Utc::now()).await });
+        let (del, act) = (del.await.unwrap(), act.await.unwrap());
+
+        if act.is_ok() {
+            let err = del.unwrap_err();
+            assert_eq!(
+                code(&err),
+                "AI_PROVIDER_ACTIVE_DELETION_FORBIDDEN",
+                "iteration {i}"
+            );
+            assert!(store.get(&id).await.unwrap().is_active, "iteration {i}");
+            assert!(creds.get(&credential_ref_for(id)).is_ok(), "iteration {i}");
+            // Deactivate by activating another so the next iteration starts clean.
+            let other = add_acme_with_key(&store, &creds).await;
+            store.set_active(&other, chrono::Utc::now()).await.unwrap();
+        } else {
+            del.unwrap();
+            assert!(store.get(&id).await.is_err(), "iteration {i}");
+            assert!(creds.get(&credential_ref_for(id)).is_err(), "iteration {i}");
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn test_failing_key_delete_keeps_provider_and_key_and_backup_validates() {
     let (_d, db) = db().await;
