@@ -272,7 +272,7 @@ pub const REFUSE_SHELL_COLS: u32 = 13;
 pub const SILENT_SHELL_COLS: u32 = 17;
 /// PTY width that makes the test server refuse the PTY request itself; the
 /// server then reports the client's close of that channel through
-/// [`RunningTestServer::exec_channel`].
+/// [`RunningTestServer::refused_pty_channel`].
 pub const REFUSE_PTY_COLS: u32 = 19;
 
 pub struct RunningTestServer {
@@ -292,6 +292,10 @@ pub struct RunningTestServer {
     pub sftp_root: TempDir,
     /// Spec 0085, A2.1/T14 — s. [`ExecChannelWatch`].
     pub exec_channel: Arc<ExecChannelWatch>,
+    /// Observes the client's close of a channel whose PTY request was refused
+    /// ([`REFUSE_PTY_COLS`]); same watch type, separate from `exec_channel`.
+    #[allow(dead_code)]
+    pub refused_pty_channel: Arc<ExecChannelWatch>,
     /// Issue #1191: every byte a simulated `sudo -S` received on stdin.
     #[allow(dead_code, reason = "read by tests/sudo_password.rs only")]
     pub sudo_stdin: Arc<std::sync::Mutex<Vec<u8>>>,
@@ -371,6 +375,8 @@ impl RunningTestServer {
         let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
         let exec_channel = Arc::new(ExecChannelWatch::default());
         let exec_channel_for_loop = exec_channel.clone();
+        let refused_pty_channel = Arc::new(ExecChannelWatch::default());
+        let refused_pty_for_loop = refused_pty_channel.clone();
         let sudo_stdin = Arc::new(std::sync::Mutex::new(Vec::new()));
         let sudo_stdin_for_loop = sudo_stdin.clone();
         let setstat_mode = Arc::new(SetstatModeWatch::default());
@@ -394,6 +400,7 @@ impl RunningTestServer {
                         let config = config.clone();
                         let sftp_root = sftp_root_path.clone();
                         let exec_channel = exec_channel_for_loop.clone();
+                        let refused_pty_channel = refused_pty_for_loop.clone();
                         let sudo_stdin = sudo_stdin_for_loop.clone();
                         let setstat_mode = setstat_mode_for_loop.clone();
                         let first_line_sent = first_line_sent_for_loop.clone();
@@ -408,6 +415,7 @@ impl RunningTestServer {
                 silent_subsystem: false,
                                 sftp_root,
                                 exec_channel,
+                                refused_pty_channel,
                                 sudo_stdin,
                                 setstat_mode,
                                 first_line_sent,
@@ -429,6 +437,7 @@ impl RunningTestServer {
             host_public_key,
             sftp_root,
             exec_channel,
+            refused_pty_channel,
             sudo_stdin,
             setstat_mode,
             first_line_sent,
@@ -467,7 +476,7 @@ struct TestHandler {
     /// Issue #1767: channels whose shell request is never answered.
     silent_shell: HashSet<ChannelId>,
     /// Channels whose PTY request was refused (PTY width
-    /// [`REFUSE_PTY_COLS`]); their close is reported to `exec_channel`.
+    /// [`REFUSE_PTY_COLS`]); their close is reported to `refused_pty_channel`.
     refused_pty: HashSet<ChannelId>,
     /// Issue #1767: set by the `silent-sftp` exec; the connection's later
     /// subsystem requests are never answered.
@@ -477,6 +486,7 @@ struct TestHandler {
     /// geöffneten Kanals mit — das normale `sftp`-Subsystem soll den Zähler
     /// nicht mitbewegen.
     exec_channel: Arc<ExecChannelWatch>,
+    refused_pty_channel: Arc<ExecChannelWatch>,
     sudo_stdin: Arc<std::sync::Mutex<Vec<u8>>>,
     /// ADR 0122, R4 — beide SFTP-Subsysteme (normal und über `exec`)
     /// bewegen hier denselben Beobachter, s. `SftpTestHandler::setstat`.
@@ -944,7 +954,7 @@ impl Handler for TestHandler {
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
         if self.refused_pty.contains(&channel) {
-            self.exec_channel.mark_closed();
+            self.refused_pty_channel.mark_closed();
         }
         Ok(())
     }

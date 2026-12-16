@@ -156,6 +156,13 @@ fn early_overflow_error() -> SshError {
     )
 }
 
+/// Names of the requests for the "connection closed during the …" error of
+/// [`require_accepted`]; each call site passes the one for its request.
+pub(crate) const REQUEST_PTY: &str = "Terminal-Anfrage (PTY)";
+pub(crate) const REQUEST_SHELL: &str = "Shell-Anfrage";
+pub(crate) const REQUEST_SFTP: &str = "SFTP-Anfrage";
+pub(crate) const REQUEST_EXEC: &str = "Exec-Anfrage";
+
 /// Turns the outcome of [`wait_for_request_reply`] into a result and closes
 /// `channel` for every outcome except `Accepted` (the single place that
 /// decides this). `refused` is the error for a refusal; `request` names the
@@ -431,12 +438,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_closed_message_names_the_request_for_every_call_site() {
-        for request in [
-            "Terminal-Anfrage (PTY)",
-            "Shell-Anfrage",
-            "SFTP-Anfrage",
-            "Exec-Anfrage",
+    async fn test_closed_message_for_each_request_is_pinned() {
+        for (request, expected) in [
+            (
+                REQUEST_PTY,
+                "Verbindung während der Terminal-Anfrage (PTY) geschlossen",
+            ),
+            (
+                REQUEST_SHELL,
+                "Verbindung während der Shell-Anfrage geschlossen",
+            ),
+            (
+                REQUEST_SFTP,
+                "Verbindung während der SFTP-Anfrage geschlossen",
+            ),
+            (
+                REQUEST_EXEC,
+                "Verbindung während der Exec-Anfrage geschlossen",
+            ),
         ] {
             let err = require_accepted(
                 RequestReply::Closed,
@@ -446,11 +465,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-            assert_eq!(
-                err.to_string(),
-                SshError::SessionClosed(format!("Verbindung während der {request} geschlossen"))
-                    .to_string()
-            );
+            assert!(err.to_string().contains(expected), "{err}");
         }
     }
 

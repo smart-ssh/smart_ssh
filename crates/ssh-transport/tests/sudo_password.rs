@@ -338,7 +338,7 @@ async fn test_refused_pty_request_closes_channel() {
     assert_eq!(err.code(), "SSH_SHELL_UNAVAILABLE", "{err:?}");
     assert!(
         server
-            .exec_channel
+            .refused_pty_channel
             .closed_within(std::time::Duration::from_secs(5))
             .await,
         "the channel of the refused PTY request must be closed"
