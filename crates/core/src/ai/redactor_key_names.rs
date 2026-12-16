@@ -548,9 +548,10 @@ next line"#;
 
     /// Many short lines of repeated keys (about 680 bytes each) cost no more
     /// than their length allows: the budget of a line is bound by the line,
-    /// not only by the cap of 32 KB, so 1.5 times 1000 such lines are not
-    /// searched 1000 times as often as one line of the same size. Counted, not
-    /// timed; the sum would be about 45 times larger with the cap alone.
+    /// not only by the cap of 32 KB, so 1500 such lines are charged in
+    /// proportion to their length, not 1500 times the budget of one long line.
+    /// Counted, not timed; the sum is about 15 times the bound with the cap
+    /// alone.
     #[test]
     fn test_short_lines_of_repeated_keys_cost_in_proportion_to_their_length() {
         let text = format!("{}\n", "apiKey=".repeat(97)).repeat(1500);
