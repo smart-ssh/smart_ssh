@@ -751,13 +751,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_delete_of_provider_activated_after_listing_keeps_the_row() {
+    async fn test_delete_of_provider_activated_after_listing_is_refused() {
         let store = in_memory_ai_provider_store().await;
         let config = make_config("Gerade aktiviert");
         store.create(&config).await.unwrap();
         let listed = store.list().await.unwrap();
         assert!(!listed[0].is_active, "beim Auflisten noch inaktiv");
-        // The activation lands between the caller's check and the delete.
+        // The activation lands after the caller's listing, before the delete.
         store.set_active(&config.id, Utc::now()).await.unwrap();
 
         let result = store.delete(&config.id, None).await;
@@ -769,6 +769,56 @@ mod tests {
             ))
         );
         assert!(store.get(&config.id).await.unwrap().is_active);
+    }
+
+    async fn insert_secret(store: &SqliteAiProviderStore, r: &CredentialRef) {
+        sqlx::query("INSERT INTO secrets (ref, value, updated_at) VALUES (?, 'v', 'now')")
+            .bind(r.as_str())
+            .execute(&store.pool)
+            .await
+            .unwrap();
+    }
+
+    async fn secret_count(store: &SqliteAiProviderStore, r: &CredentialRef) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM secrets WHERE ref = ?")
+            .bind(r.as_str())
+            .fetch_one(&store.pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_delete_removes_the_secret_of_an_inactive_provider() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_config("Mit Schluessel");
+        store.create(&config).await.unwrap();
+        let r = CredentialRef::new(format!("ai-provider:{}", config.id.0));
+        insert_secret(&store, &r).await;
+
+        store.delete(&config.id, Some(&r)).await.unwrap();
+
+        assert_eq!(secret_count(&store, &r).await, 0);
+        assert!(store.get(&config.id).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_refused_delete_of_active_provider_keeps_its_secret() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_config("Aktiv mit Schluessel");
+        store.create(&config).await.unwrap();
+        store.set_active(&config.id, Utc::now()).await.unwrap();
+        let r = CredentialRef::new(format!("ai-provider:{}", config.id.0));
+        insert_secret(&store, &r).await;
+
+        let result = store.delete(&config.id, Some(&r)).await;
+
+        assert_eq!(
+            result,
+            Err(AiProviderStoreError::ActiveProviderDeletionForbidden(
+                config.id
+            ))
+        );
+        assert_eq!(secret_count(&store, &r).await, 1);
     }
 
     #[tokio::test]

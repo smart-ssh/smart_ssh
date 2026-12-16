@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use persistence_sqlite::SqliteProfileStore;
 use ssh_manager_core::ai::{AiProvider, ProviderType};
-use ssh_manager_core::profiles::CredentialStore;
+use ssh_manager_core::profiles::{
+    CredentialError, CredentialRef, CredentialResult, CredentialStore,
+};
 
 use super::*;
 use crate::ai_provider_factory::{build_ai_provider_from_config, AiProviderBuildError};
@@ -483,4 +485,35 @@ async fn test_failing_key_delete_keeps_provider_and_key_and_backup_validates() {
     )
     .await
     .unwrap();
+}
+
+/// A credential store outside the database whose `delete` always fails.
+struct FailingDelete(InMemoryCredentialStore);
+
+impl CredentialStore for FailingDelete {
+    fn get(&self, r: &CredentialRef) -> CredentialResult<SecretString> {
+        self.0.get(r)
+    }
+    fn set(&self, r: &CredentialRef, v: SecretString) -> CredentialResult<()> {
+        self.0.set(r, v)
+    }
+    fn delete(&self, _r: &CredentialRef) -> CredentialResult<()> {
+        Err(CredentialError::Backend("keychain locked".into()))
+    }
+}
+
+#[tokio::test]
+async fn test_failed_delete_in_external_credential_store_reports_error_after_row_is_gone() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = FailingDelete(InMemoryCredentialStore::new());
+    let id = add_acme_with_key(&store, &creds).await;
+
+    let err = delete(&store, &creds, id).await.unwrap_err();
+
+    assert_eq!(
+        code(&err),
+        code(&secret_store_error(CredentialError::Backend(String::new())))
+    );
+    assert!(store.get(&id).await.is_err(), "the row is gone");
 }
