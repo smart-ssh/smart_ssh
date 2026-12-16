@@ -536,6 +536,9 @@ mod tests {
             tokio::task::yield_now().await;
         }
         send(&mut server, &version_packet(false)).await;
-        assert_eq!(read_packet(&mut app).await.unwrap(), version_packet(false));
+        let echoed = tokio::time::timeout(Duration::from_secs(5), read_packet(&mut app))
+            .await
+            .expect("the pumps must keep running after disarm");
+        assert_eq!(echoed.unwrap(), version_packet(false));
     }
 }

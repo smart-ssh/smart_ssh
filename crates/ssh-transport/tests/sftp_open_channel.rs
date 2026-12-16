@@ -240,3 +240,36 @@ async fn test_cancel_after_the_hand_over_closes_the_channel() {
         "the handed-over channel was left open"
     );
 }
+
+/// The server accepts the subsystem but grants no window, so the client's
+/// INIT is never drained and the handshake never ends. The caller cancels
+/// during that handshake: the channel must be closed, which only the
+/// handshake guard of the tap's pumps guarantees (a pump stuck in the INIT
+/// write is not reached by dropping the `russh-sftp` side).
+#[tokio::test]
+async fn test_cancelled_open_during_the_handshake_closes_the_channel() {
+    let server = RunningTestServer::start_with_tiny_channel_window().await;
+    let mut transport = connect_trusted(&server).await;
+    arm(&mut transport, "accept-and-stall").await;
+    let signals = &server.sftp_open_signals;
+    // Boxed (not `pin!`) so that the explicit drop below drops the future.
+    let mut open = Box::pin(transport.open_sftp());
+    tokio::select! {
+        res = &mut open => panic!("the open must stay pending: {:?}", res.err()),
+        raised = signals.subsystem_accepted.raised_within(std::time::Duration::from_secs(10)) => {
+            assert!(raised, "the server never accepted the subsystem");
+        }
+    }
+    // Let the open take the confirmation and reach the blocked INIT write
+    // before it is cancelled; it must still be pending afterwards.
+    let settled = tokio::time::timeout(std::time::Duration::from_millis(500), &mut open).await;
+    assert!(settled.is_err(), "the open must stay pending");
+    drop(open);
+    assert!(
+        signals
+            .channel_closed
+            .raised_within(std::time::Duration::from_secs(10))
+            .await,
+        "the open cancelled during the handshake left the server-side channel open"
+    );
+}

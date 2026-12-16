@@ -157,6 +157,8 @@ enum SftpMode {
     SlowReply(u64),
     /// Confirms the channel-open request only after this many seconds.
     SlowOpen(u64),
+    /// Accepts the subsystem, then never answers the client's INIT.
+    AcceptAndStall,
 }
 
 /// Issue #1846: signals of the cancellation tests (see [`Signal`]).
@@ -168,6 +170,9 @@ pub struct SftpOpenSignals {
     pub open_confirmed: Signal,
     /// A `sftp` subsystem request arrived and is left unanswered.
     pub subsystem_requested: Signal,
+    /// In `accept-and-stall` mode: the subsystem was accepted; the SFTP
+    /// handshake is under way and will never be answered.
+    pub subsystem_accepted: Signal,
     /// The client closed a channel opened or requested by those tests.
     pub channel_closed: Signal,
 }
@@ -389,7 +394,23 @@ impl RunningTestServer {
         Self::start_inner(AuthBehavior::default(), scenario).await
     }
 
+    /// Issue #1846: a server that grants its channels no client-to-server
+    /// window and so never receives (or drains) a byte: the client's first
+    /// write on such a channel, the SFTP INIT, stays blocked.
+    #[allow(dead_code, reason = "used by tests/sftp_open_channel.rs only")]
+    pub async fn start_with_tiny_channel_window() -> Self {
+        Self::start_inner_with(AuthBehavior::default(), AuthScenario::Standard, 0).await
+    }
+
     async fn start_inner(auth_behavior: AuthBehavior, scenario: AuthScenario) -> Self {
+        Self::start_inner_with(auth_behavior, scenario, Config::default().window_size).await
+    }
+
+    async fn start_inner_with(
+        auth_behavior: AuthBehavior,
+        scenario: AuthScenario,
+        window_size: u32,
+    ) -> Self {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)
             .expect("Ed25519-Testschlüssel sollte immer erzeugbar sein");
         let host_public_key = key
@@ -413,6 +434,7 @@ impl RunningTestServer {
                 std::time::Duration::from_millis(10)
             },
             keys: vec![key],
+            window_size,
             server_id: russh::SshId::Standard(format!("SSH-2.0-testfixture{instance_id}").into()),
             ..Default::default()
         });
@@ -572,6 +594,7 @@ impl TestHandler {
         self.sftp_mode = match mode {
             "close-instead-of-reply" => SftpMode::CloseInsteadOfReply,
             "close-after-accept" => SftpMode::CloseAfterAccept,
+            "accept-and-stall" => SftpMode::AcceptAndStall,
             other => match other
                 .split_once(' ')
                 .and_then(|(kind, secs)| Some((kind, secs.parse().ok()?)))
@@ -1166,6 +1189,12 @@ impl Handler for TestHandler {
         }
         match self.sftp_mode {
             SftpMode::Normal | SftpMode::SlowOpen(_) => {}
+            SftpMode::AcceptAndStall => {
+                session.channel_success(channel_id)?;
+                self.watched_channels.insert(channel_id);
+                self.sftp_open_signals.subsystem_accepted.raise();
+                return Ok(());
+            }
             SftpMode::CloseInsteadOfReply => {
                 session.close(channel_id)?;
                 return Ok(());
