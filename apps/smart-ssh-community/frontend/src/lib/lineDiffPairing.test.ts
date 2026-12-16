@@ -528,6 +528,52 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
     }
   });
 
+  it("never refines a word of 7+ characters that is mostly hex digits (ADR 0178)", () => {
+    const next = rng(2122);
+    // Random pairs of hex values with up to two non-hex characters, in any
+    // position and any length from 7 to 16: always whole removed/added lines.
+    for (let n = 0; n < 200; n++) {
+      const make = () => {
+        const len = 7 + Math.floor(next() * 10);
+        const chars = hexOf(next, len).split("");
+        for (let k = Math.floor(next() * 3); k > 0; k--) {
+          chars[Math.floor(next() * len)] = "xyzgGkq"[Math.floor(next() * 7)];
+        }
+        // The word must keep a letter; digit-only words are numbers.
+        chars[0] = "a";
+        return chars.join("");
+      };
+      const lines = diffLines(`id: ${make()}`, `id: ${make()}`);
+      expect(lines.map((l) => l.type)).toEqual(["removed", "added"]);
+    }
+    expect(
+      joinKinds(diffInline("tag deadbeef", "tag deadbexf"), ["removed"]),
+    ).toBe("deadbeef");
+    expect(
+      joinKinds(diffInline("tag feedback", "tag feedbacs"), ["added"]),
+    ).toBe("feedbacs");
+    expect(
+      joinKinds(diffInline("tag deadbexf", "tag deadbexg"), ["removed"]),
+    ).toBe("deadbexf");
+  });
+
+  it("still marks characters in short or mostly non-hex words and in plain numbers", () => {
+    expect(joinKinds(diffInline("port: 80", "port: 8080"), ["added"])).toBe(
+      "80",
+    );
+    expect(
+      joinKinds(diffInline("host webserver01", "host webserver02"), [
+        "removed",
+      ]),
+    ).toBe("1");
+    expect(joinKinds(diffInline("n 12345678", "n 12345679"), ["removed"])).toBe(
+      "8",
+    );
+    expect(joinKinds(diffInline("x decade", "x decide"), ["removed"])).toBe(
+      "a",
+    );
+  });
+
   it("checks a whitespace-heavy line for blankness once, not once per candidate", () => {
     const removed = Array.from({ length: 3 }, (_, i) => ({
       text: `${" ".repeat(50_000)}x${i}`,

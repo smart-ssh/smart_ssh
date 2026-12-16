@@ -44,9 +44,11 @@ export type WorkMeter = { scanned: number };
 /** From this length on, a word mixing letters and digits looks like a key,
  * hash or base64 run. */
 const KEY_LIKE_MIN_CHARS = 12;
-/** A word of hexadecimal digits (with at least one letter) this long or
- * longer looks like a hash (git short hash, checksum). */
+/** A word this long or longer that is mostly hexadecimal digits (all but
+ * [`HEX_WORD_MAX_OTHER`] characters) and holds a letter looks like a hash or
+ * key (git short hash, checksum, a hex value with a typo or a prefix). */
 const HEX_WORD_MIN_CHARS = 7;
+const HEX_WORD_MAX_OTHER = 2;
 /** A run of this many hex pieces of two or more characters (`aa:bb:cc`,
  * `8-4-4-4-12`) looks like a fingerprint, MAC address or UUID when at least
  * one piece has a letter, or this many plus one when all are digits. */
@@ -55,6 +57,7 @@ const LETTER_RE = /\p{L}/u;
 const DIGIT_RE = /\p{N}/u;
 const HEX_RE = /^[0-9a-fA-F]+$/;
 const HEX_LETTER_RE = /[a-fA-F]/;
+const HEX_CHAR_RE = /[0-9a-fA-F]/;
 
 /** Whether `word` may be compared on characters. Length is checked first, so
  * the cost of this check never depends on how long a token is. */
@@ -69,13 +72,25 @@ function isBlank(text: string, meter?: WorkMeter): boolean {
   return text.trim() === "";
 }
 
+/** Whether `word` has [`HEX_WORD_MIN_CHARS`] or more characters, at most
+ * [`HEX_WORD_MAX_OTHER`] of them not hex digits, and a letter (so plain
+ * numbers like dates stay refinable). One pass, stops at the third other. */
+function isMostlyHexWord(word: string): boolean {
+  if (word.length < HEX_WORD_MIN_CHARS) return false;
+  let other = 0;
+  for (const ch of word) {
+    if (!HEX_CHAR_RE.test(ch) && ++other > HEX_WORD_MAX_OTHER) return false;
+  }
+  return LETTER_RE.test(word);
+}
+
 function isHexRun(pieces: number, letter: boolean): boolean {
   return pieces >= HEX_PIECES_MIN + (letter ? 0 : 1);
 }
 
 /** For every token whether it lies in a key-like run: a maximal stretch of
  * non-whitespace tokens that contains a word of 12+ characters mixing letters
- * and digits, a hex-only word of 7+ characters with a letter, or hex pieces
+ * and digits, a word of 7+ characters that is mostly hex digits, or hex pieces
  * of a fingerprint/MAC/UUID. Such values are never refined to characters, and
  * their separators do not count towards line similarity: two unrelated keys
  * must not read as one edited line (ADR 0177). One pass over the tokens. */
@@ -102,9 +117,9 @@ function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
     if (!isWord(t)) continue;
     // `0xdeadbeef` is a hex value like `deadbeef`: judge the digits only.
     const hex = /^0[xX]/.test(t) ? t.slice(2) : t;
+    if (isMostlyHexWord(hex)) keyLike = true;
     if (HEX_RE.test(hex)) {
       const letter = HEX_LETTER_RE.test(hex);
-      if (hex.length >= HEX_WORD_MIN_CHARS && letter) keyLike = true;
       if (hex.length >= 2) {
         hexPieces++;
         if (letter) hexLetter = true;
