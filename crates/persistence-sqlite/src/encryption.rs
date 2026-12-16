@@ -161,9 +161,8 @@ impl From<std::io::Error> for ConversionFailure {
 /// A2, Angriffsrichtung „ein SQL-Fehlertext mit dem `PRAGMA key`-Wert":
 /// prüft, ob `text` die Hex-Form des Schlüssels enthält.
 ///
-/// **Das ist kein theoretischer Fall, sondern ein gemessener.** Beim Bauen
-/// dieses Commits lieferte `sqlx` für ein fehlerhaft gesetztes Schlüssel-
-/// Pragma wörtlich `near "x'7c83…'": syntax error` — der vollständige
+/// **Das ist kein theoretischer Fall, sondern ein gemessener.** `sqlx`
+/// lieferte für ein fehlerhaft gesetztes Schlüssel-Pragma wörtlich `near "x'7c83…'": syntax error` — der vollständige
 /// Datenbankschlüssel im Fehlertext, der von dort über
 /// `PersistenceError::Display` in Log und Startdialog gelaufen wäre. Jeder
 /// Fehler, der aus dem Verbindungsaufbau mit Schlüssel stammt, läuft
@@ -179,18 +178,13 @@ pub(crate) fn contains_key_material(text: &str, key: &DatabaseKey) -> bool {
         .strip_prefix("x'")
         .and_then(|rest| rest.strip_suffix('\''))
         .unwrap_or(pragma);
-    // spec-reviewer Runde 1: Vorher wurde nur die **vollständige**
-    // 64-Zeichen-Folge gesucht. Ein Fehlertext, der die Anweisung gekürzt
-    // zitiert (`near "x'7c83c8e1..."`) oder einen Umbruch einfügt, wäre
-    // damit durchgegangen -- mit einem Schlüsselpräfix darin. Geprüft
-    // wird deshalb **jedes** Fenster von 16 Hex-Zeichen (64 Bit
-    // Schlüsselmaterial): So viel preiszugeben verkleinert den Suchraum
-    // schon unzulässig, und 16 Zeichen sind lang genug, dass ein
-    // zufälliger Treffer in einem Fehlertext ausgeschlossen ist.
-    // 8 statt 16 Hex-Zeichen (spec-reviewer Runde 2): Das halbiert den
-    // Teil-Austritt, den die Prüfung durchlässt, auf 32 Bit — und die
-    // Wahrscheinlichkeit, dass ein gewöhnlicher Fehlertext zufällig acht
-    // bestimmte Hex-Zeichen in Folge enthält, liegt bei ~10^-8. Ein
+    // Geprüft wird **jedes** Fenster von 8 Hex-Zeichen, nicht nur die
+    // vollständige 64-Zeichen-Folge: Ein Fehlertext, der die Anweisung
+    // gekürzt zitiert (`near "x'7c83c8e1..."`) oder einen Umbruch einfügt,
+    // würde sonst mit einem Schlüsselpräfix darin durchgehen. 8 Zeichen
+    // begrenzen den Teil-Austritt, den die Prüfung durchlässt, auf 32 Bit —
+    // und die Wahrscheinlichkeit, dass ein gewöhnlicher Fehlertext zufällig
+    // acht bestimmte Hex-Zeichen in Folge enthält, liegt bei ~10^-8. Ein
     // Fehler verliert dadurch praktisch nie seine diagnostische Variante.
     const WINDOW: usize = 8;
     let lower = text.to_ascii_lowercase();
@@ -252,9 +246,9 @@ pub fn intermediate_path(db_path: &Path) -> PathBuf {
 /// Fällen ist es kein Ergebnis, dem zu trauen wäre.
 fn discard_intermediate(db_path: &Path) {
     let tmp = intermediate_path(db_path);
-    // spec-reviewer Runde 1: `-journal` mit -- ein fremdes
-    // `...sqlcipher-new-journal` wäre sonst liegen geblieben und könnte
-    // beim Öffnen der Zwischendatei angewandt werden.
+    // `-journal` gehört dazu: ein fremdes `...sqlcipher-new-journal`
+    // bliebe sonst liegen und könnte beim Öffnen der Zwischendatei
+    // angewandt werden.
     for path in [
         tmp.clone(),
         sibling(&tmp, "-wal"),
@@ -364,10 +358,10 @@ pub(crate) async fn convert_plaintext_database_inner(
     db_path: &Path,
     key: &DatabaseKey,
     lock: &DataDirLock,
-    // `+ Send` (Spec 0101, Etappe 3): Die Umwandlung läuft seit dem
-    // Passwort-Modus auch aus einem `#[tauri::command]` heraus, und dessen
-    // Future muss `Send` sein. Ohne diese Schranke wäre der Hook der eine
-    // nicht-`Send`-Teil im ganzen Startablauf.
+    // `+ Send`: Die Umwandlung läuft auch aus einem `#[tauri::command]`
+    // heraus (Passwort-Modus), und dessen Future muss `Send` sein. Ohne diese
+    // Schranke wäre der Hook der eine nicht-`Send`-Teil im ganzen
+    // Startablauf.
     after_step: &mut (dyn FnMut(ConversionStep) -> Result<(), ConversionFailure> + Send),
 ) -> Result<(), ConversionFailure> {
     // Issue #19: Noch vor dem Symlink-Test — ohne Sperre auf genau diesem
@@ -400,10 +394,10 @@ async fn convert_steps(
     db_path: &Path,
     tmp: &Path,
     key: &DatabaseKey,
-    // `+ Send` (Spec 0101, Etappe 3): Die Umwandlung läuft seit dem
-    // Passwort-Modus auch aus einem `#[tauri::command]` heraus, und dessen
-    // Future muss `Send` sein. Ohne diese Schranke wäre der Hook der eine
-    // nicht-`Send`-Teil im ganzen Startablauf.
+    // `+ Send`: Die Umwandlung läuft auch aus einem `#[tauri::command]`
+    // heraus (Passwort-Modus), und dessen Future muss `Send` sein. Ohne diese
+    // Schranke wäre der Hook der eine nicht-`Send`-Teil im ganzen
+    // Startablauf.
     after_step: &mut (dyn FnMut(ConversionStep) -> Result<(), ConversionFailure> + Send),
 ) -> Result<(), ConversionFailure> {
     // --- Schritt 1: Original öffnen, WAL vollständig einspielen, schließen.
@@ -418,8 +412,8 @@ async fn convert_steps(
         let mut conn = open_plaintext(db_path, false)
             .await
             .map_err(ConversionFailure::Database)?;
-        // spec-reviewer Runde 1: Das Ergebnis **auslesen**, nicht
-        // wegwerfen. `wal_checkpoint` meldet "busy" als Ergebniszeile
+        // Das Ergebnis wird **ausgelesen**, nicht weggeworfen.
+        // `wal_checkpoint` meldet "busy" als Ergebniszeile
         // (erste Spalte 1), nicht als Fehler. Lief der Checkpoint nicht
         // durch, ist die alte `-wal` nicht leer -- und Schritt 4 entfernt
         // sie trotzdem. Scheitert dann das `rename`, stünde das Original
@@ -476,10 +470,9 @@ async fn convert_steps(
         close?;
     }
 
-    // §5: Die Zwischendatei trägt denselben Schutz wie die
-    // Datenbank, und zwar **bevor** sie geprüft und umbenannt wird --
-    // vorher entstand sie mit den umask-Rechten (typ. 0644) und enthielt
-    // bereits die vollständige Kopie (spec-reviewer Runde 1).
+    // §5: Die Zwischendatei trägt denselben Schutz wie die Datenbank, und
+    // zwar **bevor** sie geprüft und umbenannt wird — sie entsteht mit den
+    // umask-Rechten (typ. 0644) und enthält bereits die vollständige Kopie.
     #[cfg(unix)]
     {
         for suffix in ["", "-wal", "-shm", "-journal"] {
@@ -602,8 +595,8 @@ async fn convert_steps(
 /// `code 14 „unable to open database"`. Dass das Original dann existiert,
 /// ist zu diesem Zeitpunkt bereits bewiesen: Schritt 1 hat es geöffnet.
 async fn open_plaintext(path: &Path, allow_create: bool) -> Result<SqliteConnection, sqlx::Error> {
-    // spec-reviewer Runde 1: `cipher_log_level` und das Abschalten des
-    // Statement-Logs gehören **auch** hierher. Diese Verbindung ist zwar
+    // `cipher_log_level` und das Abschalten des Statement-Logs gehören
+    // **auch** hierher. Diese Verbindung ist zwar
     // auf eine Klartext-Datei geöffnet, aber genau auf ihr läuft das
     // `ATTACH ... KEY ?` der Umwandlung -- sie arbeitet also mit
     // Schlüsselmaterial, und A8 gilt für sie wie für jede andere.
@@ -657,15 +650,14 @@ pub(crate) fn encrypted_connect_options(path: &Path, key: &DatabaseKey) -> Sqlit
         .foreign_keys(true)
         .pragma("key", format!("\"{}\"", pragma.expose_secret()))
         .pragma("cipher_log_level", "NONE")
-        // **Das Wichtigste an diesen Optionen** (spec-reviewer Runde 1, A2
-        // und §6 „Log/Redaction“): `sqlx` fasst alle Pragmas zu
-        // **einer** Anweisung zusammen und führt sie durch seinen normalen
-        // `QueryLogger`. Dessen Vorgaben sind `DEBUG` für jede Anweisung
-        // und `WARN` für eine, die länger als eine Sekunde braucht --
-        // also stand der vollständige Datenbankschlüssel mit
-        // `RUST_LOG=debug` bei jedem Verbindungsaufbau und beim
-        // Standard-Loglevel `info` auf dem Slow-Statement-Pfad in der
-        // Logdatei. Die Redaktion auf dem Fehlerweg
+        // **Das Wichtigste an diesen Optionen** (A2 und §6 „Log/Redaction“):
+        // `sqlx` fasst alle Pragmas zu **einer** Anweisung zusammen und führt
+        // sie durch seinen normalen `QueryLogger`. Dessen Vorgaben sind
+        // `DEBUG` für jede Anweisung und `WARN` für eine, die länger als eine
+        // Sekunde braucht — ohne `disable_statement_logging` stünde der
+        // vollständige Datenbankschlüssel mit `RUST_LOG=debug` bei jedem
+        // Verbindungsaufbau und beim Standard-Loglevel `info` auf dem
+        // Slow-Statement-Pfad in der Logdatei. Die Redaktion auf dem Fehlerweg
         // (`redact_if_key_bearing`) greift dort nicht: Das ist kein Fehler,
         // sondern eine Erfolgsmeldung.
         //

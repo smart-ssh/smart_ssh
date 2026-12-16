@@ -69,6 +69,7 @@ pub(crate) static INSERT_ALL: LazyLock<String> = LazyLock::new(|| {
 });
 
 /// `INSERT … ON CONFLICT(id) DO UPDATE` of every column (backup import diff).
+/// The `SET` list skips the first column, which must stay `id` (the conflict key).
 pub(crate) static UPSERT_ALL: LazyLock<String> = LazyLock::new(|| {
     let set: Vec<String> = SERVER_COLUMNS[1..]
         .iter()
@@ -85,6 +86,7 @@ pub(crate) static UPSERT_ALL: LazyLock<String> = LazyLock::new(|| {
 pub(crate) static PROFILE_INSERT_COLUMNS: LazyLock<Vec<&'static str>> =
     LazyLock::new(|| without(NOT_INSERTED_BY_PROFILE_STORE));
 
+/// The profile store's `INSERT` over [`PROFILE_INSERT_COLUMNS`].
 pub(crate) static PROFILE_INSERT: LazyLock<String> = LazyLock::new(|| {
     format!(
         "INSERT INTO servers ({}) VALUES ({})",
@@ -97,6 +99,7 @@ pub(crate) static PROFILE_INSERT: LazyLock<String> = LazyLock::new(|| {
 pub(crate) static PROFILE_UPDATE_COLUMNS: LazyLock<Vec<&'static str>> =
     LazyLock::new(|| without(NOT_UPDATED_BY_PROFILE_STORE));
 
+/// The profile store's `UPDATE`, bound over [`PROFILE_UPDATE_COLUMNS`] plus the id.
 pub(crate) static PROFILE_UPDATE: LazyLock<String> = LazyLock::new(|| {
     let set: Vec<String> = PROFILE_UPDATE_COLUMNS
         .iter()

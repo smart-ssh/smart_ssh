@@ -6,6 +6,8 @@ pub(super) const AI_PROVIDER_COLS: &str = "id, provider_type, display_name, base
      supports_native_tool_calling, credential_ref, is_active, created_at, updated_at, \
      extra_headers, attestation_url, max_tokens_override, web_research_enabled, extension_kind, extension_settings";
 
+/// Writes one row: plain `INSERT` (a conflict fails) or, with `upsert`, an
+/// upsert on `id`.
 pub(super) async fn write_ai_provider(conn: &mut Conn, a: &AiProviderRow, upsert: bool) -> Res {
     sqlx::query(insert_sql("ai_provider_configs", AI_PROVIDER_COLS, upsert))
         .bind(a.id.to_string())

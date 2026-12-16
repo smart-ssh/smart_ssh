@@ -140,7 +140,7 @@ mod tests {
     /// erste gehalten wird — `flock`/`LockFileEx` gelten je geöffneter
     /// Datei, ein zweites Öffnen im selben Prozess verhält sich also wie
     /// ein zweiter Prozess. (Der Nachweis mit einem echten zweiten Prozess
-    /// steht in `app_logic::instance_lock`.)
+    /// steht in `app_logic::database_startup::instance_lock_tests`.)
     #[test]
     fn a_second_lock_on_the_same_directory_is_refused_while_the_first_is_held() {
         let tmp = tempfile::tempdir().unwrap();

@@ -59,9 +59,9 @@ impl SqliteCredentialStore {
         }
     }
 
-    /// Die Brücke aus dem Modul-Kommentar — jetzt
-    /// [`crate::runtime_bridge::block_on_io`] (Issue #898), dort steht auch
-    /// die Fallunterscheidung. Auf einer `current_thread`-Runtime läuft die
+    /// Die Brücke aus dem Modul-Kommentar:
+    /// [`crate::runtime_bridge::block_on_io`], dort steht auch die
+    /// Fallunterscheidung. Auf einer `current_thread`-Runtime läuft die
     /// Abfrage auf einem Hilfsthread, statt mit einem Fehler zu enden.
     fn run_blocking<F>(&self, fut: F) -> CredentialResult<F::Output>
     where
@@ -104,7 +104,7 @@ impl SqliteCredentialStore {
     /// wirklich gesagt hat, geht nur ins Log (A9.1 lässt den Code den Text
     /// ersetzen, dasselbe Muster wie Spec 0098 A5).
     fn backend_error(context: &'static str, err: &sqlx::Error) -> CredentialError {
-        // **Nicht `%err`** (spec-reviewer Runde 1): Ein `sqlx`-Fehlertext
+        // **Nicht `%err`**: Ein `sqlx`-Fehlertext
         // kann die Anweisung zitieren, die ihn ausgelöst hat — und dass das
         // auf dem geschlüsselten Weg den `PRAGMA key`-Wert bedeuten kann,
         // ist in `crate::encryption::redact_if_key_bearing` gemessen. Hier
@@ -113,8 +113,7 @@ impl SqliteCredentialStore {
         // Zusicherung aus A2 hängt damit nicht an einer Pool-Einstellung
         // zwei Module entfernt.
         //
-        // **Fehlerart statt nur „aus der Datenbank"** (spec-reviewer
-        // Runde 2): Mit einem einzigen Bit wären „Pool-Timeout", „Pool
+        // **Fehlerart statt nur „aus der Datenbank"**: Mit einem einzigen Bit wären „Pool-Timeout", „Pool
         // geschlossen", „I/O-Fehler" und „Decode" nicht mehr
         // unterscheidbar — der Modul-Kommentar verspricht aber genau, dass
         // eine Verklemmung erkennbar bleibt. [`Self::error_kind`] gibt den
@@ -198,15 +197,14 @@ impl CredentialStore for SqliteCredentialStore {
     }
 }
 
-/// Nur für Tests: wie viele Secrets liegen in der Datenbank. Kein Wert, nur
-/// die Anzahl.
+/// Test-only access points.
 impl SqliteCredentialStore {
-    /// **Test-gated** (spec-reviewer Runde 1): Der Doc-Kommentar nannte
-    /// früher auch „den Umzug", der die Funktion nie benutzt hat — und sie
-    /// gibt den rohen `sqlx::Error` nach außen. Ein künftiger produktiver
-    /// Aufrufer mit `{err}` im Log hätte damit den Weg wieder geöffnet, den
-    /// `backend_error` gerade geschlossen hat. Also dieselbe Schranke wie
-    /// bei [`Self::close`]: Im Produktivbau existiert die Funktion nicht.
+    /// How many secrets the database holds (the count, never a value).
+    ///
+    /// Test-gated because it returns the raw `sqlx::Error`: a production
+    /// caller logging it with `{err}` would reopen the path that
+    /// `backend_error` closes. Same gate as [`Self::close`]: the function does
+    /// not exist in a production build.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn count(&self) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM secrets")

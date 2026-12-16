@@ -155,6 +155,12 @@ pub(crate) async fn handle_action_proposed(
     )
     .await;
 
+    // Issue #1845: tell the user as soon as a confirmation is registered and
+    // shown, before the second opinion can take its time.
+    if matches!(prepared, PreparedDecision::Confirm { .. }) {
+        ctx.approvals.confirmation_pending();
+    }
+
     let second_opinion = run_second_opinion(&ctx, &action, risk_assessment).await;
 
     let Ok(prepared) =
@@ -218,12 +224,23 @@ pub(crate) async fn handle_action_proposed(
     }
 }
 
-/// Told once when the user has really approved an action, before it runs.
+/// Told once when the user has really approved an action, before it runs
+/// (`action_approved`), and once when a confirmation starts waiting for the
+/// user (`confirmation_pending`).
 /// Not an event for the UI: the MCP backend uses it to stop its confirmation
-/// timeout (issue #1630). Called only after a user decision that is not a
+/// timeout (issue #1630) and to notify the user (issue #1845).
+/// `action_approved` is called only after a user decision that is not a
 /// deny; never for a rejection, a filter block or an auto-execution.
 pub trait ApprovalObserver: Send + Sync {
     fn action_approved(&self);
+
+    /// Called once per action when a confirmation is registered and announced,
+    /// always before the wait for the user: before the second opinion for a
+    /// confirmation decided up front, right after the escalation event for an
+    /// auto-execution that is escalated (which happens after the second
+    /// opinion). Never called for actions that end earlier (missing
+    /// capability, filter block). Issue #1845.
+    fn confirmation_pending(&self) {}
 
     /// How long the confirmation wait itself lasted (without second opinion
     /// or command run). Called right before `action_approved` (issue #2044).
@@ -347,10 +364,15 @@ pub(super) async fn apply_escalations(
     // The row check of `evaluate_for_server` brackets only the original
     // text's evaluation. The preview's scope lookup and rule read happen
     // afterwards, so a delete that commits there is caught by a further read
-    // of the row (issue #1855, #1952).
+    // of the row, which also compares the tags the evaluation used (issue
+    // #1855, #1952, #2104).
     if preview.is_some() {
-        let (_, after_preview_unavailable) = server_tags_lookup(session, ctx.profile_store).await;
-        server_tags_unavailable |= after_preview_unavailable;
+        server_tags_unavailable |= !server_scope_still_holds(
+            session,
+            ctx.profile_store,
+            eval_ctx.map(|c| c.tags.as_slice()),
+        )
+        .await;
     }
     let evaluation = deciding_evaluation(evaluation, preview.as_ref());
     let engine_decision = evaluation.decision.clone();
@@ -649,6 +671,7 @@ fn escalate_after_second_opinion<'a>(
     );
     ctx.session
         .escalate_proposal(ctx.action_id, proposed_payload, &reason, &code);
+    ctx.approvals.confirmation_pending();
     Ok(PreparedDecision::Confirm {
         reason,
         code,
@@ -1060,7 +1083,8 @@ pub(super) async fn skip_auto_exec_after_stop(
 /// tags. The server row is read before the rules (tags) and again after the
 /// evaluation: a delete that commits in between would otherwise let the
 /// decision rest on rules that were already gone (issue #1952). Either read
-/// reporting the row as unavailable makes the result `unavailable`. Also
+/// reporting the row as unavailable, or the second read returning other tags
+/// than the first (issue #2104), makes the result `unavailable`. Also
 /// returns the context the evaluation used.
 async fn evaluate_for_server(
     session: &Session,
@@ -1077,8 +1101,23 @@ async fn evaluate_for_server(
         .filter_engine
         .evaluate_explained(command, &ctx)
         .await;
-    let (_, after_unavailable) = server_tags_lookup(session, profile_store).await;
-    (trace, before_unavailable || after_unavailable, ctx)
+    let still_holds = server_scope_still_holds(session, profile_store, Some(&ctx.tags)).await;
+    (trace, before_unavailable || !still_holds, ctx)
+}
+
+/// Re-reads the server after the rules were read (issues #1952, #2104):
+/// `true` only when the row is still readable and its tags equal `used_tags`,
+/// the tags the evaluation ran with. A different tag list means tags and rules
+/// may have changed together, so the rules saw a scope the tags did not
+/// describe; the caller treats that like unavailable server data (escalates).
+/// `used_tags == None` (no evaluation context) only checks readability.
+async fn server_scope_still_holds(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    used_tags: Option<&[String]>,
+) -> bool {
+    let (tags, unavailable) = server_tags_lookup(session, profile_store).await;
+    !unavailable && used_tags.is_none_or(|used| used == tags.as_slice())
 }
 
 /// `AiAction::SuggestCommand` läuft durch die Filter-Engine;

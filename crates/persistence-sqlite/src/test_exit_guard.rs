@@ -3,7 +3,7 @@
 //! A pool that is dropped unclosed is closed by its worker thread in the
 //! background while the process runs its exit handlers. SQLCipher
 //! (`atexit(sqlcipher_atexit)`) and OpenSSL (`OPENSSL_cleanup`) free state
-//! that the worker still uses. Two measures, both test builds only:
+//! that the worker still uses. Three measures, all test builds only:
 //!
 //! * [`close_before_exit`] makes sure every pool is closed and awaited before
 //!   `sqlcipher_atexit` runs. The worker has dropped the connection before it
@@ -32,6 +32,8 @@ use sqlx::SqlitePool;
 static PARKED: Mutex<Vec<SqlitePool>> = Mutex::new(Vec::new());
 static REGISTER: Once = Once::new();
 
+/// Initialises OpenSSL once without its `atexit` cleanup (see the module
+/// documentation).
 pub(crate) fn init_openssl_without_atexit() {
     openssl_sys::init();
 }

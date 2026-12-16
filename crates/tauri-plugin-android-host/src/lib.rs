@@ -1,4 +1,4 @@
-//! Android host plugins that belong to the core's Rust code (ADR 0153).
+//! Android host plugins that belong to the core's Rust code (ADR 0154).
 //!
 //! The crate ships an Android library module (`android/`) with the foreground
 //! session service (`SessionServicePlugin`, `SessionService`) and the
@@ -9,7 +9,8 @@
 //!
 //! Neither plugin has commands for the webview; Rust calls them through the
 //! [`PluginHandle`] kept in managed state. On every non-Android target the
-//! plugins are registered but empty, so both registration chains stay identical.
+//! microphone plugin is registered but empty, so both registration chains stay
+//! identical; the session service plugin exists only on Android.
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::Runtime;

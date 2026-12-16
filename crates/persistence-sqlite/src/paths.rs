@@ -23,10 +23,10 @@ pub fn data_dir_override_from(raw: Option<&str>) -> Option<PathBuf> {
     raw.filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
-/// Der wirksame Override dieses Prozesses, dieselbe Quelle wie
-/// [`resolve_data_dir`]: nach [`init_data_dir`] der dort aufgelöste Wert
-/// (`--data-dir`, Env oder Zeigerdatei), sonst nur `SMART_SSH_DATA_DIR`.
-/// Ein nicht als Unicode lesbarer Wert gilt — wie seit jeher — als nicht
+/// Der wirksame Override dieses Prozesses, dieselbe Quelle wie die
+/// Auflösung des Datenordners (`resolve_data_dir`): nach [`init_data_dir`]
+/// der dort aufgelöste Wert (`--data-dir`, Env oder Zeigerdatei), sonst nur
+/// `SMART_SSH_DATA_DIR`. Ein nicht als Unicode lesbarer Wert gilt als nicht
 /// gesetzt.
 pub fn data_dir_override() -> Option<PathBuf> {
     if let Some(resolved) = RESOLVED.get() {
@@ -90,6 +90,7 @@ impl ResolvedDataDir {
 /// startup error window; there is never a fallback to the default path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataDirError {
+    /// The unusable directory (for an unresolvable pointer file: the file).
     pub path: PathBuf,
     pub source: DataDirSource,
     pub pointer_file: Option<PathBuf>,
@@ -204,7 +205,7 @@ pub fn pointer_file_path(os: PointerOs, exe: &Path, appimage: Option<&Path>) -> 
 }
 
 /// The path from a pointer file's content: first non-empty line (trimmed),
-/// `~` / `~/…` expanded with `home`, a relative path taken relative to the
+/// `~` / `~/…` (also `~\…`) expanded with `home`, a relative path taken relative to the
 /// pointer file's folder. `Ok(None)` without a non-empty line (default
 /// directory); `Err(HomeUnknown)` for `~` / `~/…` without a known home (an
 /// override that cannot be resolved must never fall back to the default).
@@ -368,11 +369,10 @@ where
     Ok(RESOLVED.get_or_init(|| resolved))
 }
 
-/// Determines the app data directory — basis of [`default_db_path`] and (via
-/// its `.parent()`) the host-key store. After [`init_data_dir`] its result
-/// applies. Otherwise (tests, tools):
+/// Determines the app data directory — basis of [`default_db_path`]. After
+/// [`init_data_dir`] its result applies. Otherwise (tests, tools):
 ///
-/// 1. `SMART_SSH_DATA_DIR`, if set and non-empty (see above).
+/// 1. `SMART_SSH_DATA_DIR`, if set and non-empty ([`DATA_DIR_OVERRIDE_ENV`]).
 /// 2. Else the platform data path — unchanged in release builds ("Smart
 ///    SSH"/`smart-ssh`, identical for Community and Official, see
 ///    architecture brief D2), with an additional "(dev)"/`-dev` suffix in
@@ -465,7 +465,8 @@ fn current_android_user_id() -> u32 {
 /// Fehler von [`set_android_app_id`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AndroidAppIdError {
-    /// Leer, mit Pfadtrenner oder `..` — würde aus `/data/data` ausbrechen.
+    /// Leer, `.`, mit Pfadtrenner, NUL oder `..` — würde aus `/data/data`
+    /// ausbrechen.
     #[error("invalid Android application id: {0:?}")]
     Invalid(String),
     /// Es wurde schon ein Pfad aufgelöst; die Ordner dürfen sich im
@@ -559,10 +560,10 @@ fn resolve_desktop_data_dir() -> PathBuf {
     base.data_dir().join(app_dir_name)
 }
 
-/// Plattformspezifischer Standard-Pfad für die App-Datenbankdatei
-/// (Spec 0004, Abschnitt 3, nach der Umbenennung zu "Smart SSH"; Debug-
-/// Suffix und `SMART_SSH_DATA_DIR`-Override s. [`resolve_data_dir`], Spec
-/// 0041):
+/// Pfad der App-Datenbankdatei `smart-ssh.db` im Datenordner (Spec 0004,
+/// Abschnitt 3; Debug-Suffix und Override s. `resolve_data_dir`, Spec
+/// 0041). Ohne Override, plattformspezifisch (Android: der app-private
+/// `files`-Ordner):
 ///
 /// - macOS (Release): `~/Library/Application Support/Smart SSH/smart-ssh.db`
 /// - macOS (Debug/`cargo tauri dev`): `~/Library/Application Support/Smart SSH (dev)/smart-ssh.db`
@@ -571,9 +572,8 @@ fn resolve_desktop_data_dir() -> PathBuf {
 /// - Linux (Release): `~/.local/share/smart-ssh/smart-ssh.db`
 /// - Linux (Debug): `~/.local/share/smart-ssh-dev/smart-ssh.db`
 ///
-/// Öffentlich (nicht nur intern von [`crate::SqliteProfileStore::connect`]
-/// genutzt), damit `app-shell` später denselben Pfad ermitteln kann, ohne
-/// die Pfad-Logik zu duplizieren (Aufgabenstellung Teil 2, Punkt 5).
+/// Öffentlich (nicht nur intern genutzt), damit `app-shell` denselben Pfad
+/// ermitteln kann, ohne die Pfad-Logik zu duplizieren.
 ///
 /// **`BaseDirs` statt `ProjectDirs`**: `ProjectDirs::from("", "", "Smart SSH")`
 /// würde den App-Namen für den Ordnernamen selbst normalisieren (empirisch
@@ -588,12 +588,12 @@ fn resolve_desktop_data_dir() -> PathBuf {
 /// Ordner-/Dateinamen hängt diese Funktion selbst an, mit exakter Kontrolle
 /// über Groß-/Kleinschreibung pro Plattform.
 ///
-/// Panic-Signatur bewusst wie in der Spec/Aufgabenstellung vorgegeben
-/// (`-> PathBuf`, kein `Option`/`Result`): `BaseDirs::new` liefert nur dann
-/// `None`, wenn das Betriebssystem kein Home-Verzeichnis für den aktuellen
-/// Nutzer ermitteln kann — für eine Desktop-App ein praktisch nicht
-/// behebbarer Umgebungsfehler, kein regulärer, vom Aufrufer behandelbarer
-/// Fall.
+/// # Panics
+///
+/// Auf dem Desktop ohne Override, wenn das Betriebssystem kein
+/// Home-Verzeichnis für den aktuellen Nutzer ermitteln kann (`BaseDirs::new`
+/// liefert `None`) — für eine Desktop-App ein praktisch nicht behebbarer
+/// Umgebungsfehler, deshalb `-> PathBuf` statt `Result`.
 pub fn default_db_path() -> PathBuf {
     resolve_data_dir().join("smart-ssh.db")
 }

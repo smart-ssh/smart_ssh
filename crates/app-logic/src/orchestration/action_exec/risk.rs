@@ -7,6 +7,7 @@ use ssh_manager_core::filter::{
 };
 use ssh_manager_core::profiles::{AiAction, PostIngestPolicy};
 use ssh_manager_core::risk::{RiskAssessment, RiskLevel, RuleBasedRiskClassifier};
+use ssh_manager_core::ssh::CommandShell;
 
 use crate::session::Session;
 use crate::state::SessionId;
@@ -123,7 +124,7 @@ pub(super) fn escalation_facts(
         earlier_rejection: false,
         server_tags_unavailable: false,
         shell_not_posix: matches!(action, AiAction::SuggestCommand { .. })
-            && !session.safety.posix_shell.load(SeqCst),
+            && session.safety.command_shell() != CommandShell::Posix,
     }
 }
 

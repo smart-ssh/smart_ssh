@@ -8,10 +8,10 @@
 //! `SqlitePool` (s. [`SqliteChatSessionStore::new`] und
 //! `crate::store::SqliteProfileStore::chat_session_store`).
 //!
-//! **Teil 1** deckte die CRUD-Grundlagen ab: Sitzung anlegen, Nachricht
-//! anhängen, Sitzung laden, als beendet/fortgesetzt markieren; Teil 2 die
-//! übrigen Commands (`list_chat_sessions`/`rename_chat_session`/
-//! `delete_chat_session`/Aufbewahrung).
+//! Der Store deckt Sitzung anlegen, Nachricht anhängen, Sitzung laden,
+//! als beendet/fortgesetzt markieren, Zusammenfassung, Titel sowie
+//! Auflisten, Umbenennen, Löschen und die Aufbewahrung ab. Gelöschte Sitzungen
+//! meldet er an einen [`ChatSessionRemovalObserver`].
 //!
 //! **Klartext in der verschlüsselten Datei** (Issue #113, ADR 0112):
 //! `content` (JSON eines `MessageContent`) und `summary_text` werden als
@@ -175,9 +175,11 @@ impl SqliteChatSessionStore {
     ///
     /// `content` wird als JSON serialisiert (s. Moduldoc auf
     /// `MessageContent`s `Serialize`-Ableitung) und als Text gespeichert
-    /// (Issue #113) — bereits redigierter Inhalt wird hier vorausgesetzt, nicht selbst geprüft
-    /// (Spec 0034, Abschnitt 3: das ist Aufgabe des Aufrufers/
-    /// `OutputRedactor`, bevor diese Funktion überhaupt aufgerufen wird).
+    /// (s. Moduldoc) — bereits redigierter Inhalt wird hier vorausgesetzt,
+    /// nicht selbst geprüft (Spec 0034, Abschnitt 3: das ist Aufgabe des
+    /// Aufrufers/`OutputRedactor`, bevor diese Funktion überhaupt aufgerufen
+    /// wird). `MessageContent::Sealed` wird mit `Backend` abgelehnt und nie
+    /// gespeichert.
     pub async fn append_message(
         &self,
         session_id: Uuid,
@@ -287,8 +289,7 @@ impl SqliteChatSessionStore {
     }
 
     /// Issue #543 / Spec 0034, Abschnitt 4: deletes the session iff it has
-    /// no `chat_messages`. Check and delete are one
-    /// statement, so a message arriving concurrently either lands first (row
+    /// no `chat_messages`. Check and delete are one statement, so a message arriving concurrently either lands first (row
     /// kept) or hits a missing session. Returns whether a row was deleted.
     pub async fn delete_if_empty(&self, session_id: Uuid) -> Result<bool, ChatSessionStoreError> {
         let res = sqlx::query(
@@ -326,10 +327,10 @@ impl SqliteChatSessionStore {
     /// Spec 0057, §2.3: speichert die aktuelle rollierende Zusammenfassung
     /// (`app_logic::compaction::RollingSummary`, hier bewusst nur als
     /// primitives `(&str, i64)`-Paar entgegengenommen statt des
-    /// app-shell-eigenen Typs — `persistence-sqlite` hängt nicht von
-    /// `app-shell` ab, s. Crate-Grenzen in CLAUDE.md). `text` wird wie
-    /// `content` als Text gespeichert (Issue #113). Ein `UPDATE` auf dieselbe `chat_sessions`-Zeile statt einer
-    /// separaten Tabelle — es gibt immer höchstens EINE aktuelle Summary
+    /// app-logic-eigenen Typs — `persistence-sqlite` hängt nicht von
+    /// `app-logic` ab). `text` wird wie `content` als Text gespeichert
+    /// (s. Moduldoc). Ein `UPDATE` auf dieselbe `chat_sessions`-Zeile statt
+    /// einer separaten Tabelle — es gibt immer höchstens EINE aktuelle Summary
     /// pro Sitzung, kein append-only-Bedarf wie beim Ledger (Spec 0057,
     /// §1).
     pub async fn save_summary(
@@ -350,9 +351,8 @@ impl SqliteChatSessionStore {
     }
 
     /// Gegenstück zu [`Self::save_summary`] — `Ok(None)`, wenn die Sitzung
-    /// noch nie kompaktiert werden musste (beide Spalten `NULL`, der
-    /// additive Migrations-Default für sowohl neue als auch alte, vor
-    /// Etappe 3 angelegte Zeilen).
+    /// noch nie kompaktiert werden musste oder nicht existiert (beide
+    /// Spalten `NULL`, der Migrations-Default).
     pub async fn load_summary(
         &self,
         session_id: Uuid,
@@ -536,8 +536,8 @@ impl SqliteChatSessionStore {
     /// Sitzungen, deren `ended_at` vor `cutoff` liegt. Noch aktive
     /// Sitzungen (`ended_at IS NULL`) werden nie gelöscht, unabhängig vom
     /// Cutoff — eine laufende Sitzung hat kein "Alter" im Sinne dieser
-    /// Einstellung. Gibt die Anzahl gelöschter Sitzungen zurück (fürs
-    /// Log, s. Aufrufer).
+    /// Einstellung. Gibt die Anzahl gelöschter Sitzungen zurück. Der
+    /// Observer erhält nur die Ids, die sich als UUID lesen lassen.
     pub async fn delete_ended_sessions_before(
         &self,
         cutoff: chrono::DateTime<Utc>,
