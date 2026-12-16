@@ -173,6 +173,10 @@ pub struct SftpOpenSignals {
     /// In `accept-and-stall` mode: the subsystem was accepted; the SFTP
     /// handshake is under way and will never be answered.
     pub subsystem_accepted: Signal,
+    /// In `accept-and-stall` mode: the first bytes of the client's SFTP
+    /// INIT arrived. With a one-byte window (which the server never
+    /// re-adjusts) the rest of it stays stuck in the client's write.
+    pub handshake_started: Signal,
     /// The client closed a channel opened or requested by those tests.
     pub channel_closed: Signal,
 }
@@ -399,7 +403,7 @@ impl RunningTestServer {
     /// write on such a channel, the SFTP INIT, stays blocked.
     #[allow(dead_code, reason = "used by tests/sftp_open_channel.rs only")]
     pub async fn start_with_tiny_channel_window() -> Self {
-        Self::start_inner_with(AuthBehavior::default(), AuthScenario::Standard, 0).await
+        Self::start_inner_with(AuthBehavior::default(), AuthScenario::Standard, 1).await
     }
 
     async fn start_inner(auth_behavior: AuthBehavior, scenario: AuthScenario) -> Self {
@@ -1101,6 +1105,10 @@ impl Handler for TestHandler {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.watched_channels.contains(&channel) {
+            self.sftp_open_signals.handshake_started.raise();
+            return Ok(());
+        }
         if self.no_echo.contains(&channel) {
             return Ok(());
         }

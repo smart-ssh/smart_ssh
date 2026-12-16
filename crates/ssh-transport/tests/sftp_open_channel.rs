@@ -241,7 +241,7 @@ async fn test_cancel_after_the_hand_over_closes_the_channel() {
     );
 }
 
-/// The server accepts the subsystem but grants no window, so the client's
+/// The server accepts the subsystem but grants a one-byte window, so the client's
 /// INIT is never drained and the handshake never ends. The caller cancels
 /// during that handshake: the channel must be closed, which only the
 /// handshake guard of the tap's pumps guarantees (a pump stuck in the INIT
@@ -260,10 +260,14 @@ async fn test_cancelled_open_during_the_handshake_closes_the_channel() {
             assert!(raised, "the server never accepted the subsystem");
         }
     }
-    // Let the open take the confirmation and reach the blocked INIT write
-    // before it is cancelled; it must still be pending afterwards.
-    let settled = tokio::time::timeout(std::time::Duration::from_millis(500), &mut open).await;
-    assert!(settled.is_err(), "the open must stay pending");
+    // The first bytes of the client's INIT reached the server; the rest is
+    // stuck in the client's write (the window is one byte).
+    tokio::select! {
+        res = &mut open => panic!("the open must stay pending: {:?}", res.err()),
+        raised = signals.handshake_started.raised_within(std::time::Duration::from_secs(10)) => {
+            assert!(raised, "the client's INIT never started arriving");
+        }
+    }
     drop(open);
     assert!(
         signals
