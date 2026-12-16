@@ -786,6 +786,32 @@ mod tests {
         );
     }
 
+    /// Issue #2174: `confirmation_pending` reaches the closure given to
+    /// `with_pending_notice`, once per call; without one it does nothing.
+    #[test]
+    fn test_capture_emitter_forwards_confirmation_pending_to_the_notice() {
+        use app_logic::orchestration::ApprovalObserver;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let inner = TestEmitter::default();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let capture = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None)
+            .with_pending_notice(Box::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        capture.confirmation_pending();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        capture.confirmation_pending();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // No closure: nothing to call, and no panic.
+        let silent = CaptureEmitter::new(&inner, mcp_server::ApprovalSignal::channel().0, None);
+        silent.confirmation_pending();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
     #[test]
     fn test_capture_emitter_approved_on_result_event() {
         let inner = TestEmitter::default();
