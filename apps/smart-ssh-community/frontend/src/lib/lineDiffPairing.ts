@@ -103,8 +103,10 @@ export function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
     if (HEX_RE.test(t)) {
       const letter = HEX_LETTER_RE.test(t);
       if (t.length >= HEX_WORD_MIN_CHARS && letter) keyLike = true;
-      if (t.length >= 2) hexPieces++;
-      if (letter) hexLetter = true;
+      if (t.length >= 2) {
+        hexPieces++;
+        if (letter) hexLetter = true;
+      }
     }
     if (t.length >= KEY_LIKE_MIN_CHARS && LETTER_RE.test(t) && DIGIT_RE.test(t))
       keyLike = true;

@@ -252,7 +252,7 @@ describe("pairing bounds and similarity on the word level (review of #2122)", ()
     expect(lines.map((l) => l.type)).toEqual(["removed", "added"]);
   });
 
-  it("shows many unrelated checksum-style lines separately (one budget for all in-line work)", () => {
+  it("shows many unrelated checksum-style lines separately", () => {
     const hex = (n: number) => {
       let seed = n + 1;
       return Array.from({ length: 64 }, () => {
@@ -466,10 +466,10 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
   });
 
   it("does not count separators matched inside a key-like run towards similarity", () => {
-    // Everything but the separators differs: only `:` would be shared.
+    // Only the 40 shared `/` could make the lines similar.
     const lines = diffLines(
-      "ab:cd:ef:01:23:45:67:89",
-      "9a:8b:7c:6d:5e:4f:30:21",
+      `f9e8d7c6b5${"/".repeat(40)}`,
+      `a1b2c3d4e5${"/".repeat(40)}`,
     );
     expect(lines.map((l) => l.type)).toEqual(["removed", "added"]);
   });

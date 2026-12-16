@@ -94,7 +94,7 @@ bleibt bestätigungspflichtig.
   ohne Leerraum liegt, die wie ein Schlüssel, Hash oder eine Base64-/Hex-Folge
   aussieht (ein Wort ab 12 Zeichen mit Buchstaben und Ziffern gemischt, ein
   Hex-Wort ab 7 Zeichen mit mindestens einem Buchstaben, oder mehrere durch
-  Trennzeichen verbundene Hex-Stücke wie bei Fingerabdruck, MAC-Adresse oder
+  Trennzeichen verbundene Hex-Stücke (drei, bei nur Ziffern vier) wie bei Fingerabdruck, MAC-Adresse oder
   UUID), die Hälfte seiner Zeichen gemeinsam ist und der Unterschied höchstens
   drei getrennte Stellen hat (`port: 80` → `port: 8080`
   markiert nur die hinzugefügten Zeichen, `webserver01` → `webserver02` nur
