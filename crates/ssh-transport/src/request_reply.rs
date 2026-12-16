@@ -465,7 +465,10 @@ mod tests {
             )
             .await
             .unwrap_err();
-            assert!(err.to_string().contains(expected), "{err}");
+            assert_eq!(
+                err.to_string(),
+                SshError::SessionClosed(expected.into()).to_string()
+            );
         }
     }
 
