@@ -255,8 +255,8 @@ impl super::Session {
     }
 
     /// Issue #1846: before the tools and prompt of a chat message are built,
-    /// gives a missing SFTP channel one more try (subsystem only, no process
-    /// on the server) — unless the server has already given a definitive "no"
+    /// gives a missing SFTP channel one more try (subsystem only: no command,
+    /// exec channel or shell is opened) — unless the server has already given a definitive "no"
     /// (connect, an earlier retry). The time of the whole attempt, locks
     /// included, is bounded by `PROBE_TIMEOUT`. Never an error: on any
     /// failure `sftp` stays cleared and the file tools stay hidden.

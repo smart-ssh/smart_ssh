@@ -16,7 +16,6 @@ use app_logic::orchestration::run_chat_turn;
 use app_logic::session::{Session, SessionCapabilities};
 use app_logic::state::{ActionId, AppState, SessionId};
 
-use super::connect::build_session_system_context;
 use super::servers::resolve_server_for_note_shrink;
 
 #[tauri::command]
@@ -360,46 +359,48 @@ async fn send_turn_impl<R: tauri::Runtime>(
         // einmalig bei `connect()` eingefügte Verlaufs-Nachricht (s.
         // `os_banner_message`-Kommentar in `connect_session`), nicht mehr in
         // `SystemContextParts` — hier also nichts mehr zu übernehmen.
-        let (mut updated_system_context_parts, notes_present) = build_session_system_context(
-            app,
-            &server_name,
-            &session.server_id,
-            &current_tags,
-            profile_store,
-            policy_store,
-        )
-        .await;
         // Spec 0038, section 2a: a registered session extension adds its own
         // fenced section; it counts as untrusted content like notes.
         let session_extension = app
             .try_state::<AppState>()
             .and_then(|state| state.session_extension.clone());
-        let notes_present = if let Some(extension) = session_extension.as_deref() {
-            let scope = super::scope::extension_scope(app, profile_store, session.server_id).await;
-            let present = app_logic::session_extension::append_extension_section(
-                &mut updated_system_context_parts,
-                Some(extension),
-                scope.as_ref(),
-                &session.redactor,
-            )
-            .await;
-            notes_present || present
+        let extension_scope = if session_extension.is_some() {
+            super::scope::extension_scope(app, profile_store, session.server_id).await
         } else {
-            notes_present
+            None
+        };
+        let local_notes = if app_logic::dto::is_local(session.server_id) {
+            crate::local_server::load_notes(app)
+        } else {
+            String::new()
         };
         // Issue #1846: a transient SFTP failure at connect must not hide the
         // file tools for the whole session; one bounded retry (subsystem
         // only, never an exec channel) unless the server already gave a
         // definitive "no", which the session remembers.
         session.retry_sftp_open_for_tools().await;
-        // Issue #1667: the capability section follows the live capabilities.
+        // Issue #1847: shared with connect; the capabilities are the live ones.
         let capabilities = session.capabilities();
-        updated_system_context_parts.base.push_str(
-            &app_logic::system_prompt::capabilities_section(
-                updated_system_context_parts.language,
+        let app_logic::connect::session_builder::SessionPromptContext {
+            parts: updated_system_context_parts,
+            notes_present,
+            available_actions,
+        } = app_logic::connect::session_builder::build_session_prompt_context(
+            app_logic::connect::session_builder::SessionPromptInput {
+                language: crate::ui_language::session_prompt_language(app),
+                server_name: &server_name,
+                server_id: &session.server_id,
+                tags: &current_tags,
+                local_notes: &local_notes,
                 capabilities,
-            ),
-        );
+                extension: session_extension.as_deref(),
+                extension_scope: extension_scope.as_ref(),
+                redactor: &session.redactor,
+                profile_store,
+                policy_store,
+            },
+        )
+        .await;
         // Spec 0039, Abschnitt 5: der System-Prompt wird bei JEDER
         // Nutzer-Nachricht neu gebaut — enthält er gefencte Notizen (auch
         // wenn er das schon in einer früheren Nachricht tat), muss das Flag
@@ -419,10 +420,7 @@ async fn send_turn_impl<R: tauri::Runtime>(
             // Issue #323: ein Wechsel der UI-Sprache gilt ab der nächsten
             // Nachricht auch für die `suggest_command`-Beschreibung — sonst
             // stünde der englische Prompt neben der deutschen Beschreibung.
-            ctx.available_actions = app_logic::system_prompt::available_action_schemas(
-                updated_system_context_parts.language,
-                capabilities,
-            );
+            ctx.available_actions = available_actions;
         }
         *session.ai.system_context_parts.lock().await = updated_system_context_parts;
         // Spec 0040, Abschnitt 2: über `push_history` statt eines direkten

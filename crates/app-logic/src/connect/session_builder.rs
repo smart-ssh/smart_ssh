@@ -163,6 +163,73 @@ pub async fn build_session_system_context(
     (parts, has_notes)
 }
 
+/// Inputs of [`build_session_prompt_context`].
+pub struct SessionPromptInput<'a> {
+    pub language: PromptLanguage,
+    pub server_name: &'a str,
+    pub server_id: &'a ServerId,
+    pub tags: &'a [String],
+    /// Notes of the local pseudo-server (it has no `servers` row).
+    pub local_notes: &'a str,
+    /// What the server allows right now (connect: just probed; chat turn:
+    /// the live value of the session).
+    pub capabilities: SessionCapabilities,
+    pub extension: Option<&'a dyn crate::session_extension::SessionExtension>,
+    pub extension_scope: Option<&'a ssh_manager_core::outgoing::ServerScope>,
+    pub redactor: &'a dyn ssh_manager_core::ai::OutputRedactor,
+    pub profile_store: &'a dyn ProfileStore,
+    pub policy_store: &'a persistence_sqlite::SqlitePolicyStore,
+}
+
+/// What the AI sees of a session: the prompt parts, whether any of it is
+/// untrusted content (notes, extension section; Spec 0039, section 5) and the
+/// actions the server allows.
+pub struct SessionPromptContext {
+    pub parts: crate::compaction::SystemContextParts,
+    pub notes_present: bool,
+    pub available_actions: Vec<ssh_manager_core::ai::ActionSchema>,
+}
+
+/// The single place that assembles the capability-dependent AI context, used
+/// by connect and by every chat message so the two cannot drift apart
+/// (issue #1847): base prompt, notes, the session extension section (Spec
+/// 0038, section 2a), the capability section (issue #1667) and the action
+/// schemas (issues #323, #1667).
+pub async fn build_session_prompt_context(input: SessionPromptInput<'_>) -> SessionPromptContext {
+    let (mut parts, notes_present) = build_session_system_context(
+        input.language,
+        input.server_name,
+        input.server_id,
+        input.tags,
+        input.local_notes,
+        input.profile_store,
+        input.policy_store,
+    )
+    .await;
+    let extension_present = crate::session_extension::append_extension_section(
+        &mut parts,
+        input.extension,
+        input.extension_scope,
+        input.redactor,
+    )
+    .await;
+    // Appended to the base, which otherwise ends with the extension section
+    // or the allow-rules section.
+    parts
+        .base
+        .push_str(&crate::system_prompt::capabilities_section(
+            parts.language,
+            input.capabilities,
+        ));
+    let available_actions =
+        crate::system_prompt::available_action_schemas(parts.language, input.capabilities);
+    SessionPromptContext {
+        parts,
+        notes_present: notes_present || extension_present,
+        available_actions,
+    }
+}
+
 /// Builds the session on a connected transport. On an error after the
 /// transport was handed in, the transport is disconnected first.
 #[expect(clippy::cognitive_complexity, reason = "split planned")]
@@ -204,7 +271,7 @@ pub async fn build_session(
     } else {
         capability_probes::run_exec_probes(transport.as_mut(), is_local, deadline).await
     };
-    // Which shell runs the commands (`posix_shell` below). Without command
+    // Which shell runs the commands (`shell` below). Without command
     // execution (none offered, or "file transfer only") nothing is asked:
     // the shell stays unknown, so commands keep needing confirmation.
     let command_shell = if exec_probes.exec {
@@ -294,38 +361,25 @@ pub async fn build_session(
         extension_incomplete,
     );
 
-    let (mut system_context_parts, notes_present) = build_session_system_context(
-        prompt_language,
-        &server.name,
-        &server_id,
-        &server.tags,
-        &server.notes,
-        state.profile_store.as_ref(),
-        &state.policy_store,
-    )
+    let SessionPromptContext {
+        parts: system_context_parts,
+        notes_present,
+        available_actions,
+    } = build_session_prompt_context(SessionPromptInput {
+        language: prompt_language,
+        server_name: &server.name,
+        server_id: &server_id,
+        tags: &server.tags,
+        local_notes: &server.notes,
+        capabilities,
+        extension: state.session_extension.as_deref(),
+        extension_scope: extension_scope.as_ref(),
+        redactor: redactor.as_ref(),
+        profile_store: state.profile_store.as_ref(),
+        policy_store: &state.policy_store,
+    })
     .await;
-    let extension_present = crate::session_extension::append_extension_section(
-        &mut system_context_parts,
-        state.session_extension.as_deref(),
-        extension_scope.as_ref(),
-        redactor.as_ref(),
-    )
-    .await;
-    let notes_present = notes_present || extension_present;
-    // Issue #1667: what the server does not allow. Appended to the base,
-    // which otherwise ends with the allow-rules section; `send_turn_impl`
-    // does the same on every message from the live capabilities.
-    system_context_parts
-        .base
-        .push_str(&crate::system_prompt::capabilities_section(
-            system_context_parts.language,
-            capabilities,
-        ));
     let system_context = system_context_parts.assemble();
-    // Issue #323: the `suggest_command` description follows the prompt language.
-    // Issue #1667: only the tools the server allows.
-    let available_actions =
-        crate::system_prompt::available_action_schemas(system_context_parts.language, capabilities);
 
     // Spec 0064: the banner is its own fenced history message, built fresh on
     // every connect and put before the (resumed or fresh) history; it is not
@@ -511,7 +565,7 @@ pub async fn build_session(
             risk_second_opinion_provider,
             risk_second_opinion_budget,
             red_risk_always_confirm,
-            posix_shell: std::sync::atomic::AtomicBool::new(command_shell == CommandShell::Posix),
+            shell: crate::session::CommandShellCell::new(command_shell),
             outgoing_transform: state.outgoing_transform.clone(),
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(
                 starts_with_untrusted_content,

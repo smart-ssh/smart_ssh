@@ -33,7 +33,15 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
-          git diff --name-only "origin/$BASE_REF"...HEAD > "$RUNNER_TEMP/changed-files.txt"
+          git diff --name-only --no-renames -z "origin/$BASE_REF"...HEAD > "$RUNNER_TEMP/changed-files.txt"
+          # THREAT-MODEL.md counts as updated only as a regular file (mode
+          # 100644) that was added or modified with a non-zero content diff.
+          updated=no
+          if git ls-tree HEAD -- THREAT-MODEL.md | grep -q '^100644 blob '; then
+            stat=$(git diff --no-renames --diff-filter=AM --numstat "origin/$BASE_REF"...HEAD -- THREAT-MODEL.md | cut -f1,2)
+            if [ -n "$stat" ] && [ "$stat" != "0	0" ]; then updated=yes; fi
+          fi
           node scripts/check-threat-model-note.mjs \
             --changed-files "$RUNNER_TEMP/changed-files.txt" \
-            --body-file "$RUNNER_TEMP/pr-body.txt"
+            --body-file "$RUNNER_TEMP/pr-body.txt" \
+            --threat-model-updated "$updated"

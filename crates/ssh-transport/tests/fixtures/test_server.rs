@@ -339,6 +339,15 @@ pub const REFUSE_SHELL_COLS: u32 = 13;
 /// PTY width that makes the test server never answer the following shell
 /// request (issue #1767).
 pub const SILENT_SHELL_COLS: u32 = 17;
+/// PTY width that makes the test server send output and `Eof` before it
+/// answers the following shell request (issue #1843).
+pub const EARLY_SHELL_COLS: u32 = 19;
+/// PTY width that makes the test server send [`CAP_HALF_BYTES`] of output
+/// before the reply to the PTY request and again before the reply to the
+/// shell request (issue #1843).
+pub const CAP_SHELL_COLS: u32 = 23;
+/// Output size that fits the client's early-output cap once, but not twice.
+pub const CAP_HALF_BYTES: usize = 600 * 1024;
 
 pub struct RunningTestServer {
     pub addr: SocketAddr,
@@ -492,6 +501,8 @@ impl RunningTestServer {
                                 no_echo: HashSet::new(),
                 refuse_shell: HashSet::new(),
                 silent_shell: HashSet::new(),
+                early_shell: HashSet::new(),
+                cap_shell: HashSet::new(),
                 silent_subsystem: false,
                 sftp_mode: SftpMode::Normal,
                 watched_channels: HashSet::new(),
@@ -557,6 +568,12 @@ struct TestHandler {
     refuse_shell: HashSet<ChannelId>,
     /// Issue #1767: channels whose shell request is never answered.
     silent_shell: HashSet<ChannelId>,
+    /// Issue #1843: channels whose shell request is preceded by output and
+    /// `Eof` (PTY width [`EARLY_SHELL_COLS`]).
+    early_shell: HashSet<ChannelId>,
+    /// Issue #1843: channels that send output before each reply (PTY width
+    /// [`CAP_SHELL_COLS`]).
+    cap_shell: HashSet<ChannelId>,
     /// Issue #1767: set by the `silent-sftp` exec; the connection's later
     /// subsystem requests are never answered.
     silent_subsystem: bool,
@@ -718,6 +735,41 @@ impl TestHandler {
                 .collect::<Vec<_>>()
                 .into(),
         }
+    }
+}
+
+impl TestHandler {
+    /// Exec commands whose reply is scripted around exit status and `Eof`
+    /// (issues #1767, #1843). Returns whether `command` was one of them.
+    fn scripted_exec_before_reply(
+        &mut self,
+        channel: ChannelId,
+        command: &str,
+        session: &mut Session,
+    ) -> Result<bool, russh::Error> {
+        match command {
+            // Issue #1767: accepted, but this connection never answers a
+            // later subsystem request.
+            "silent-sftp" => {
+                self.silent_subsystem = true;
+                session.channel_success(channel)?;
+                session.exit_status_request(channel, 0)?;
+            }
+            // Issue #1843: output, exit status and `Eof` arrive before the
+            // reply.
+            "early-exec" => {
+                session.data(channel, b"early\n".to_vec())?;
+                session.exit_status_request(channel, 7)?;
+                session.eof(channel)?;
+                session.channel_success(channel)?;
+                session.close(channel)?;
+                return Ok(true);
+            }
+            _ => return Ok(false),
+        }
+        session.eof(channel)?;
+        session.close(channel)?;
+        Ok(true)
     }
 }
 
@@ -968,14 +1020,7 @@ impl Handler for TestHandler {
         if command == "silent-exec" {
             return Ok(());
         }
-        // Issue #1767: accepted, but this connection never answers a later
-        // subsystem request.
-        if command == "silent-sftp" {
-            self.silent_subsystem = true;
-            session.channel_success(channel)?;
-            session.exit_status_request(channel, 0)?;
-            session.eof(channel)?;
-            session.close(channel)?;
+        if self.scripted_exec_before_reply(channel, &command, session)? {
             return Ok(());
         }
         if let Some(mode) = command.strip_prefix("sftp-mode ") {
@@ -1066,6 +1111,13 @@ impl Handler for TestHandler {
         if col_width == SILENT_SHELL_COLS {
             self.silent_shell.insert(channel);
         }
+        if col_width == EARLY_SHELL_COLS {
+            self.early_shell.insert(channel);
+        }
+        if col_width == CAP_SHELL_COLS {
+            self.cap_shell.insert(channel);
+            session.data(channel, vec![b'x'; CAP_HALF_BYTES])?;
+        }
         session.channel_success(channel)?;
         Ok(())
     }
@@ -1081,6 +1133,14 @@ impl Handler for TestHandler {
         }
         if self.silent_shell.contains(&channel) {
             return Ok(());
+        }
+        if self.early_shell.contains(&channel) {
+            session.data(channel, b"one".to_vec())?;
+            session.data(channel, b"two".to_vec())?;
+            session.eof(channel)?;
+        }
+        if self.cap_shell.contains(&channel) {
+            session.data(channel, vec![b'y'; CAP_HALF_BYTES])?;
         }
         session.channel_success(channel)?;
         Ok(())

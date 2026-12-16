@@ -85,7 +85,9 @@ fn test_session(server_id: ServerId) -> Session {
             risk_second_opinion_provider: None,
             risk_second_opinion_budget: None,
             red_risk_always_confirm: true,
-            posix_shell: std::sync::atomic::AtomicBool::new(true),
+            shell: app_logic::session::CommandShellCell::new(
+                ssh_manager_core::ssh::CommandShell::Posix,
+            ),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),
@@ -1193,4 +1195,78 @@ async fn test_send_message_retries_sftp_open_and_offers_file_tools_again() {
         .collect();
     assert!(names.contains(&"read_remote_file"), "{names:?}");
     assert!(names.contains(&"write_remote_file"), "{names:?}");
+}
+
+/// Issue #1847: the chat turn builds the prompt and the action list through
+/// the shared builder, with the notes of the local pseudo-server (it has no
+/// `servers` row) and the live capabilities. Dropping either input in
+/// `send_turn_impl` changes the result.
+#[tokio::test]
+async fn test_send_turn_builds_the_same_prompt_as_the_shared_builder() {
+    let _guard = lock_async().await;
+    let app = test_app();
+    let handle = app.handle();
+    crate::local_server::save_notes(handle, "Docker Compose unter ~/services").unwrap();
+
+    let session = test_session(app_logic::dto::LOCAL_SERVER_ID);
+    session.set_capabilities_for_tests(app_logic::session::SessionCapabilities {
+        // Differs from `ASSUMED` (`sftp: false`), so the test pins the live value.
+        sftp: true,
+        ..app_logic::session::SessionCapabilities::ASSUMED
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let policy_store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
+            .await
+            .unwrap()
+            .policy_store();
+    let profile_store = InMemoryProfileStore::default();
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+
+    send_chat_message_impl(
+        handle,
+        &emitter,
+        &session,
+        uuid::Uuid::new_v4(),
+        "hallo".to_string(),
+        None,
+        &profile_store,
+        &policy_store,
+        &confirmations,
+    )
+    .await
+    .unwrap();
+
+    let local = crate::local_server::synthetic_server(handle).unwrap();
+    let expected = app_logic::connect::session_builder::build_session_prompt_context(
+        app_logic::connect::session_builder::SessionPromptInput {
+            language: crate::ui_language::session_prompt_language(handle),
+            server_name: &local.name,
+            server_id: &session.server_id,
+            tags: &local.tags,
+            local_notes: "Docker Compose unter ~/services",
+            capabilities: session.capabilities(),
+            extension: None,
+            extension_scope: None,
+            redactor: &session.redactor,
+            profile_store: &profile_store,
+            policy_store: &policy_store,
+        },
+    )
+    .await;
+
+    let ctx = session.ai.context.lock().await;
+    assert!(ctx
+        .system_context
+        .contains("Docker Compose unter ~/services"));
+    assert!(!ctx.system_context.contains("offers no file access (SFTP)"));
+    assert_eq!(ctx.system_context, expected.parts.assemble());
+    assert_eq!(ctx.available_actions, expected.available_actions);
+    assert!(session
+        .safety
+        .untrusted_content_ingested
+        .load(std::sync::atomic::Ordering::SeqCst));
+    drop(ctx);
+    crate::local_server::save_notes(handle, "").unwrap();
 }
