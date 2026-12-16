@@ -160,8 +160,8 @@ pub async fn update(
 /// The store deletes the row and, in the same transaction, its key from the
 /// application database (ADR 0177): the active-provider check, the row and the
 /// key succeed or fail together, so a failure leaves everything in place.
-/// There is deliberately no credential-store call afterwards: the key lives in
-/// the database, and a second delete outside the transaction would reopen the
+/// There is deliberately no credential-store call afterwards: in production the
+/// key lives in the database store, and a second delete outside the transaction would reopen the
 /// window in which a concurrent activation can leave an active provider
 /// without its key.
 pub async fn delete(store: &SqliteAiProviderStore, id: ProviderId) -> CommandResult<()> {
