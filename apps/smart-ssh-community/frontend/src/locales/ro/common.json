@@ -738,7 +738,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fișierul cheie nu a fost găsit pe acest dispozitiv",
     "SSH_NO_COMMON_ALGORITHM": "Niciun algoritm SSH în comun cu serverul. Software-ul lui SSH este prea vechi sau prea restrictiv. Actualizează-l sau activează algoritmi moderni.",
     "EDIT_COPY_PROGRAM_REFUSED": "Acest program nu poate fi folosit pentru un tip de fișier: este un shell, interpretor, terminal, planificator sau lansator, este un script rulat de un interpretor sau nu este un fișier de program, se află în folderele proprii ale aplicației sau în folderul de descărcări, sau nu a fost găsit. Alege altă aplicație în Setări → Fișiere.",
-    "EDIT_COPY_PROGRAM_TYPE": "Acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită. Setați o aplicație pentru acest tip în Setări → Fișiere."
+    "EDIT_COPY_PROGRAM_TYPE": "Acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită. Setați o aplicație pentru acest tip în Setări → Fișiere.",
+    "EDIT_COPY_NO_PROGRAM": "Niciun program de pe acest computer nu deschide acest tip de fișier. Setați o aplicație pentru acest tip în Setări → Fișiere."
   },
   "mcpServer": {
     "hint": "Clienții MCP externi îl pot folosi pentru a propune comenzi, citiri/scrieri de fișiere și actualizări de notițe pe servere din lista de permise — fiecare cerere necesită întotdeauna confirmare în aplicație, indiferent de regulile de permitere existente.",

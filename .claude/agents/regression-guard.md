@@ -42,7 +42,7 @@ Nur Code, der zwischen einer Eingabe und etwas Unumkehrbarem steht:
 
 | Bereich | Wo |
 |---|---|
-| Filter-Engine | `crates/core/src/filter/` |
+| Filter-Engine | `crates/core/src/filter/`, `crates/shell-syntax/` (Shell-Parser, auf dem der Filter aufbaut) |
 | Risiko-Klassifizierer | `crates/core/src/risk/` |
 | Redaction | `crates/core/src/ai/` (Redactor und seine Muster) |
 | Credential-Handling | `crates/core/src/profiles/credentials.rs`, `crates/credentials-keyring/`, `crates/app-logic/src/server_credentials.rs` |
