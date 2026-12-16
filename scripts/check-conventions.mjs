@@ -1,9 +1,10 @@
 // Repository conventions guard (issue #858, AGENTS.md "Testing conventions"):
 //  1. No new `*_tests.rs` files; the built-in list of existing ones may only shrink.
-//  3. Every crate manifest under crates/ and apps/ inherits the workspace lint table (issue #890).
-//  4. Every `shell-syntax` dependency resolves to `crates/shell-syntax` (issue #2064).
 //  2. `LOCAL_SERVER_ID` / `local_server` must not appear in core/filter or core/risk.
+//  3. Every crate manifest under crates/ and apps/ inherits the workspace lint table (issue #890).
+//  4. The `shell_syntax` library is provided only by `crates/shell-syntax`, per `cargo metadata` (issue #2064).
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -39,62 +40,59 @@ function walk(dir, out = []) {
 const rel = (root, file) => path.relative(root, file).split(path.sep).join("/");
 
 const SHELL_SYNTAX_DIR = "crates/shell-syntax";
+const SHELL_SYNTAX_LIB = "shell_syntax";
 
 /**
  * The security-critical path list covers `crates/shell-syntax/`, but which
- * package is linked under the name `shell-syntax` is decided by manifest
- * entries outside it. Returns problems for entries of one manifest (`rel` is
- * its repo-relative path) that do not point at the in-repo crate: a `path`
- * that does not resolve to `crates/shell-syntax`, a `package = "…"` rename,
- * a registry/git source, or a form this check cannot read (fail closed).
- * `workspace = true` entries are fine; the root entry is checked itself.
+ * package is linked as the `shell_syntax` library is decided by manifest
+ * entries outside it. This reads Cargo's own resolution (`cargo metadata`
+ * output) instead of the manifest text, so every spelling Cargo accepts
+ * (inherited, renamed, table form, patched, other key) is judged by what it
+ * resolves to: no package other than `crates/shell-syntax` may provide the
+ * `shell_syntax` library, and every resolved dependency under that crate name
+ * must be that package.
  */
-export function checkShellSyntaxEntries(rel, text) {
+export function checkShellSyntaxMetadata(metadata, root = REPO_ROOT) {
   const problems = [];
-  const lines = text.split(/\r?\n/);
-  const entries = [];
-  let section = "";
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    const header = /^\[([^\]]+)\]/.exec(line);
-    if (header) {
-      section = header[1].trim();
-      if (/(^|\.)["']?shell-syntax["']?$/.test(section) && /dependencies/.test(section)) {
-        let body = "";
-        for (let j = i + 1; j < lines.length && !lines[j].trim().startsWith("["); j++) body += lines[j] + "\n";
-        entries.push({ line: i + 1, body });
-      }
-      continue;
-    }
-    if (/^["']?shell-syntax["']?\s*=/.test(line) && /dependencies/.test(section)) {
-      entries.push({ line: i + 1, body: line.slice(line.indexOf("=") + 1) });
-    } else if (/\bpackage\s*=\s*["']shell-syntax["']/.test(line)) {
-      problems.push(`${rel}:${i + 1}: another dependency name is redirected to the \`shell-syntax\` package (issue #2064)`);
+  const expectedManifest = path.posix.join(root.split(path.sep).join("/"), SHELL_SYNTAX_DIR, "Cargo.toml");
+  const norm = (p) => String(p).split(path.sep).join("/");
+  const expected = metadata.packages.find((p) => norm(p.manifest_path) === expectedManifest);
+  if (!expected || !metadata.workspace_members.includes(expected.id)) {
+    problems.push(`\`${SHELL_SYNTAX_DIR}\` is not a workspace member (issue #2064)`);
+    return problems;
+  }
+  const byId = new Map(metadata.packages.map((p) => [p.id, p]));
+  for (const pkg of metadata.packages) {
+    const providesLib = pkg.targets.some(
+      (t) => t.name.replace(/-/g, "_") === SHELL_SYNTAX_LIB && t.kind.some((k) => /lib/.test(k)),
+    );
+    if (providesLib && pkg.id !== expected.id) {
+      problems.push(
+        `package \`${pkg.name}\` (${norm(pkg.manifest_path)}) provides the \`${SHELL_SYNTAX_LIB}\` library; only \`${SHELL_SYNTAX_DIR}\` may (issue #2064)`,
+      );
     }
   }
-  const manifestDir = path.posix.dirname(rel);
-  for (const { line, body } of entries) {
-    const bad = (why) =>
-      problems.push(
-        `${rel}:${line}: \`shell-syntax\` dependency ${why}; it must be the in-repo \`${SHELL_SYNTAX_DIR}\` crate (issue #2064)`,
-      );
-    if (/\bpackage\s*=/.test(body)) {
-      bad("sets `package`");
-      continue;
-    }
-    if (/\b(git|registry|registry-index)\s*=/.test(body)) {
-      bad("uses a git or registry source");
-      continue;
-    }
-    const pathMatch = /\bpath\s*=\s*"([^"]*)"/.exec(body);
-    if (pathMatch) {
-      const resolved = path.posix.normalize(path.posix.join(manifestDir, pathMatch[1]));
-      if (resolved !== SHELL_SYNTAX_DIR) bad(`has path \`${pathMatch[1]}\`, which is not that crate`);
-    } else if (!/\bworkspace\s*=\s*true\b/.test(body)) {
-      bad("has neither a `path` nor `workspace = true`");
+  for (const node of metadata.resolve?.nodes ?? []) {
+    for (const dep of node.deps ?? []) {
+      if (dep.name === SHELL_SYNTAX_LIB && dep.pkg !== expected.id) {
+        const dependant = byId.get(node.id)?.name ?? node.id;
+        const target = byId.get(dep.pkg)?.name ?? dep.pkg;
+        problems.push(
+          `\`${dependant}\` links \`${SHELL_SYNTAX_LIB}\` from package \`${target}\`, not the in-repo \`${SHELL_SYNTAX_DIR}\` crate (issue #2064)`,
+        );
+      }
     }
   }
   return problems;
+}
+
+function readCargoMetadata(root) {
+  const out = execFileSync("cargo", ["metadata", "--locked", "--format-version", "1"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  return JSON.parse(out);
 }
 
 export function checkConventions(root = REPO_ROOT, existing = EXISTING_TESTS_RS) {
@@ -140,11 +138,9 @@ export function checkConventions(root = REPO_ROOT, existing = EXISTING_TESTS_RS)
       }
     }
   }
-  const manifests = [path.join(root, "Cargo.toml"), ...walk(crates), ...walk(path.join(root, "apps"))].filter(
-    (f) => path.basename(f) === "Cargo.toml" && fs.existsSync(f),
-  );
-  for (const manifest of manifests) {
-    problems.push(...checkShellSyntaxEntries(rel(root, manifest), fs.readFileSync(manifest, "utf8")));
+  // Only a real workspace has a resolution to read (the unit tests use bare trees).
+  if (fs.existsSync(path.join(root, "Cargo.toml"))) {
+    problems.push(...checkShellSyntaxMetadata(readCargoMetadata(root), root));
   }
   return problems;
 }

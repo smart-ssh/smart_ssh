@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkConventions, checkShellSyntaxEntries } from "../../../../scripts/check-conventions.mjs";
+import { checkConventions, checkShellSyntaxMetadata } from "../../../../scripts/check-conventions.mjs";
 
 const tmp: string[] = [];
 afterEach(() => {
@@ -69,31 +69,50 @@ describe("check-conventions", () => {
   });
 
   describe("shell-syntax dependency wiring (issue #2064)", () => {
-    const ok = 'shell-syntax = { version = "0.8.1", path = "crates/shell-syntax" }';
-    const check = (rel: string, text: string) => checkShellSyntaxEntries(rel, `[workspace.dependencies]\n${text}\n`.replace("[workspace.dependencies]", rel === "Cargo.toml" ? "[workspace.dependencies]" : "[dependencies]"));
+    const R = "/repo";
+    type Pkg = { id: string; name: string; manifest_path: string; targets: { name: string; kind: string[] }[] };
+    const pkg = (name: string, dir: string, lib = name.replace(/-/g, "_")): Pkg => ({
+      id: name,
+      name,
+      manifest_path: `${R}/${dir}/Cargo.toml`,
+      targets: [{ name: lib, kind: ["lib"] }],
+    });
+    const meta = (extra: Pkg[], deps: [string, string, string][]) => {
+      const packages = [pkg("shell-syntax", "crates/shell-syntax"), pkg("core", "crates/core"), ...extra];
+      return {
+        packages,
+        workspace_members: ["shell-syntax", "core"],
+        resolve: {
+          nodes: packages.map((p) => ({
+            id: p.id,
+            deps: deps.filter(([from]) => from === p.id).map(([, name, to]) => ({ name, pkg: to })),
+          })),
+        },
+      };
+    };
+    const good: [string, string, string][] = [["core", "shell_syntax", "shell-syntax"]];
 
-    it("passes for the shipped path, workspace and fuzz entries", () => {
-      expect(check("Cargo.toml", ok)).toEqual([]);
-      expect(check("crates/core/Cargo.toml", "shell-syntax = { workspace = true }")).toEqual([]);
-      expect(check("crates/shell-syntax/fuzz/Cargo.toml", 'shell-syntax = { path = ".." }')).toEqual([]);
+    it("passes when the in-repo crate is linked", () => {
+      expect(checkShellSyntaxMetadata(meta([], good), R)).toEqual([]);
     });
-    it("fails for a path to another package", () => {
-      expect(check("Cargo.toml", 'shell-syntax = { version = "0.8.1", path = "crates/evil" }')).toHaveLength(1);
+    it("fails when the name resolves to another package (path, registry, patch, other key)", () => {
+      const evil = pkg("evil", "crates/evil");
+      expect(checkShellSyntaxMetadata(meta([evil], [["core", "shell_syntax", "evil"]]), R).length).toBeGreaterThan(0);
     });
-    it("fails for a package rename, a registry version and a missing path", () => {
-      expect(check("Cargo.toml", 'shell-syntax = { path = "crates/shell-syntax", package = "other" }')).toHaveLength(1);
-      expect(check("crates/core/Cargo.toml", 'shell-syntax = "0.8"')).toHaveLength(1);
-      expect(check("crates/core/Cargo.toml", 'shell-syntax = { git = "https://example.invalid/x" }')).toHaveLength(1);
+    it("fails when another package provides the shell_syntax lib, whatever its name or link", () => {
+      const evil = pkg("parser", "crates/parser", "shell_syntax");
+      const problems = checkShellSyntaxMetadata(meta([evil], good), R);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain("parser");
     });
-    it("fails for another name that points at the shell-syntax package, and for table form", () => {
-      expect(check("crates/core/Cargo.toml", 'parser = { path = "../evil", package = "shell-syntax" }')).toHaveLength(1);
-      expect(
-        checkShellSyntaxEntries("crates/core/Cargo.toml", '[dependencies.shell-syntax]\npath = "../evil"\n'),
-      ).toHaveLength(1);
+    it("fails when a dependency is renamed to shell_syntax but resolves elsewhere", () => {
+      const other = pkg("other", "crates/other");
+      expect(checkShellSyntaxMetadata(meta([other], [["core", "shell_syntax", "other"]]), R)).toHaveLength(1);
     });
-    it("the real manifests are checked through checkConventions", () => {
-      const root = tree({ "Cargo.toml": '[workspace.dependencies]\nshell-syntax = { path = "crates/evil" }\n' });
-      expect(checkConventions(root, []).some((p) => p.includes("shell-syntax"))).toBe(true);
+    it("fails when the in-repo crate is not a workspace member", () => {
+      const m = meta([], good);
+      m.workspace_members = ["core"];
+      expect(checkShellSyntaxMetadata(m, R)).toHaveLength(1);
     });
   });
 });
