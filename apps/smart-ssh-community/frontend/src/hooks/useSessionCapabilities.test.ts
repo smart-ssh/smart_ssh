@@ -20,30 +20,45 @@ describe("useSessionCapabilities", () => {
     listen.mockReset();
   });
 
-  it("sends the query only after the listener exists and keeps an event seen before the answer", async () => {
+  it("sends the query only after the listener exists and lets an event seen before the answer win", async () => {
     let handler: (p: { sessionId: string; capabilities: SessionCapabilitiesDto }) => void = () => {};
     let resolveListen: (fn: () => void) => void = () => {};
+    let resolveQuery: (v: SessionCapabilitiesDto) => void = () => {};
     listen.mockImplementation((h) => {
       handler = h;
       return new Promise((r) => (resolveListen = r));
     });
-    query.mockResolvedValue(OLD);
+    query.mockImplementation(() => new Promise((r) => (resolveQuery = r)));
     const { result } = renderHook(() => useSessionCapabilities("s1"));
     expect(query).not.toHaveBeenCalled();
     await act(async () => {
       resolveListen(() => {});
     });
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
     await act(async () => {
       handler({ sessionId: "s1", capabilities: NEW });
     });
-    await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      resolveQuery(OLD);
+    });
     expect(result.current).toEqual(NEW);
+  });
+
+  it("falls back to assumed capabilities when the listener cannot be registered", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    listen.mockRejectedValue(new Error("no listener"));
+    const { result } = renderHook(() => useSessionCapabilities("s1"));
+    await waitFor(() =>
+      expect(result.current).toEqual({ shell: "unknown", exec: true, sftp: true, sftpViaExec: false }),
+    );
+    expect(query).not.toHaveBeenCalled();
   });
 
   it("unlistens without error when unmounted before the listener is registered", async () => {
     const unlisten = vi.fn();
     let resolveListen: (fn: () => void) => void = () => {};
     listen.mockImplementation(() => new Promise((r) => (resolveListen = r)));
+    query.mockResolvedValue(OLD);
     const { unmount } = renderHook(() => useSessionCapabilities("s1"));
     unmount();
     await act(async () => {
