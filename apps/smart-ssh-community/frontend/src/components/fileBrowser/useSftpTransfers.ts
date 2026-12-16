@@ -226,7 +226,7 @@ export function useSftpTransfers(
       unlisten.forEach((p) => p.then((fn) => fn()));
     };
     // Spec 0067: reload after a transfer uses the current channel (via refs).
-  }, [sessionId, pathRef]);
+  }, [sessionId, pathRef, t]);
 
   // Spec 0020, Abschnitt 5.1: Upload per Drag-and-Drop aus dem Betriebssystem.
   // Nur aktiv, während dieser Tab UND die Dateien-Ansicht sichtbar sind (s.
