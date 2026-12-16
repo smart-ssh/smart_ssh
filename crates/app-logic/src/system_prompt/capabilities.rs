@@ -133,6 +133,54 @@ mod tests {
             .collect()
     }
 
+    /// Issue #1848: the tool-name mapping agrees with what each action needs.
+    /// The exhaustive `match` fails to compile for a new `AiAction` variant,
+    /// so it cannot be left unmapped.
+    #[test]
+    fn test_every_action_kind_maps_to_the_capability_it_needs() {
+        use ssh_manager_core::profiles::AiAction;
+        let actions = [
+            AiAction::SuggestCommand {
+                command: String::new(),
+            },
+            AiAction::ProposeNoteUpdate {
+                target: ssh_manager_core::profiles::NoteTargetSelector::CurrentServer,
+                new_content: String::new(),
+            },
+            AiAction::GenerateDocument {
+                title: String::new(),
+                content_markdown: String::new(),
+            },
+            AiAction::ReadRemoteFile {
+                path: String::new(),
+            },
+            AiAction::WriteRemoteFile {
+                path: String::new(),
+                content: String::new(),
+            },
+            AiAction::AskUser {
+                question: String::new(),
+                options: Vec::new(),
+                multi_select: false,
+            },
+        ];
+        for action in &actions {
+            let needed = match action {
+                AiAction::SuggestCommand { .. } => Some(RequiredCapability::Exec),
+                AiAction::ReadRemoteFile { .. } | AiAction::WriteRemoteFile { .. } => {
+                    Some(RequiredCapability::Sftp)
+                }
+                AiAction::ProposeNoteUpdate { .. }
+                | AiAction::GenerateDocument { .. }
+                | AiAction::AskUser { .. } => None,
+            };
+            assert_eq!(RequiredCapability::of_tool(action.kind()), needed);
+            // And the refusal follows the same mapping.
+            let nothing = caps(false, false);
+            assert_eq!(missing_capability(action, nothing), needed);
+        }
+    }
+
     /// Issue #1667: with both capabilities the tool list and the prompt are
     /// exactly what they were before.
     #[test]

@@ -261,9 +261,63 @@ async fn test_write_without_exec_does_not_try_sudo_after_permission_denied() {
     );
     let text = error.1.to_string();
     assert!(!text.contains("kein Sudo-Passwort"), "{text}");
+    // The server's own error text stays in the message.
+    assert!(text.contains("keine Schreibrechte"), "{text}");
     assert!(text.contains("Befehlsausführung"), "{text}");
     assert_eq!(
         sftp.file_content("/etc/nginx/nginx.conf"),
         Some(b"old".to_vec())
+    );
+}
+
+/// The other direction of the escalation: a refused file action makes an
+/// allow-rule command of the same reply wait for a confirmation. The
+/// responder denies the command, so no window of time is involved: without
+/// a confirmation the responder never finds a card and the bound fails.
+#[tokio::test]
+async fn test_refused_file_action_escalates_a_later_allow_rule_command() {
+    let session =
+        test_session_allowing_everything(vec![AiEvent::Done], MockSshTransport::default());
+    session.set_capabilities_for_tests(capabilities(true, false));
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let flag = test_fresh_rejection_flag();
+    handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        AiAction::ReadRemoteFile {
+            path: "/etc/hostname".to_string(),
+        },
+        &emitter,
+        &NoApprovalObserver,
+        empty_store(),
+        &confirmations,
+        ActionOrigin::Internal,
+        flag,
+    )
+    .await;
+    assert!(flag.load(std::sync::atomic::Ordering::SeqCst));
+    let command_turn = handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        command(),
+        &emitter,
+        &NoApprovalObserver,
+        empty_store(),
+        &confirmations,
+        ActionOrigin::Internal,
+        flag,
+    );
+    let responder =
+        respond_to_first_proposed_action(&emitter, &confirmations, ActionUserDecision::Deny);
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(command_turn, responder)
+    })
+    .await
+    .expect("the command must ask for a confirmation");
+    let events = emitter.events.lock().unwrap().clone();
+    assert!(
+        !events.iter().any(|(n, _)| n == "chat-action-result"),
+        "{events:?}"
     );
 }
