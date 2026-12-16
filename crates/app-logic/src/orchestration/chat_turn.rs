@@ -383,6 +383,9 @@ pub async fn run_chat_turn(
     profile_store: &dyn ProfileStore,
     action_confirmations: &ConfirmationRegistry<ActionId, ActionUserDecision>,
 ) -> bool {
+    // Issue #1709: this turn answers the user's message, so an open AI
+    // question of this chat is over.
+    session.end_question_request();
     // Issue #102: Sitzungs-Hinweis, falls die Zweitmeinung aktiviert war,
     // aber beim Verbinden nicht eingerichtet werden konnte.
     super::action_exec::announce_second_opinion_setup_failure(session, session_id, emitter);

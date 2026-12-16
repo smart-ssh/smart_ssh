@@ -534,6 +534,10 @@ pub async fn build_session(
     let initial_mcp_origin_flags = vec![false; initial_history.len()];
 
     let loss_watch = transport.connection_loss_watch();
+    let pending_request_reporting = crate::pending_request_notifier::PendingRequestReporting::new(
+        state.pending_request_notifier(),
+        server.name.clone(),
+    );
     let session = Session::new(SessionParts {
         transport: crate::session::SessionTransport::new(transport),
         server_id,
@@ -610,7 +614,8 @@ pub async fn build_session(
     .with_capabilities(capabilities)
     .with_sftp_subsystem_refused(sftp_subsystem_refused)
     .with_usage_reporting(Some(ai_usage_reporting))
-    .with_activity_reporting(activity_reporting);
+    .with_activity_reporting(activity_reporting)
+    .with_pending_request_reporting(Some(pending_request_reporting));
     if let Some((sftp, _)) = connect_sftp {
         session.install_connect_sftp(sftp).await;
     }

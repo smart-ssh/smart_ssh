@@ -1523,6 +1523,13 @@
     "seconds60": "60 sekuntia",
     "minutes5": "5 minuuttia"
   },
+  "pendingRequests": {
+    "label": "Odottavat pyynnöt",
+    "notify": "Ilmoita odottavista pyynnöistä",
+    "notifyHint": "Kun ikkuna on taustalla ja jokin odottaa sinua (hyväksyntä, salasana, isäntäavain, kysymys), näytetään järjestelmäilmoitus.",
+    "attention": "Pomputa/vilkuta sovelluskuvaketta odottavista pyynnöistä",
+    "attentionHint": "Dock-kuvake pomppii, tehtäväpalkin painike vilkkuu tai ikkuna saa kiireellisyysmerkinnän, kunnes palaat."
+  },
   "voice": {
     "start": "Aloita puhesyöte",
     "stop": "Lopeta nauhoitus ja muunna tekstiksi ({{time}})",
