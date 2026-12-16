@@ -46,7 +46,8 @@ pub(crate) struct EscalationFacts {
     /// The rules ran on the tags frozen at connect time.
     pub server_tags_unavailable: bool,
     /// The action is a command and the session's shell is not one whose
-    /// reading of it the filter follows (`CommandShell::Other`).
+    /// reading of it the filter follows (`CommandShell::Other` or
+    /// `CommandShell::Status`, i.e. not `CommandShell::Posix`).
     pub shell_not_posix: bool,
 }
 

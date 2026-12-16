@@ -34,7 +34,7 @@ const ALLOWLIST: &[(&str, usize, &str)] = &[
     ("app-shell/src/android_service.rs", 1, "Android foreground-service call thread; blocks on a channel that lives for the process"),
     ("app-shell/src/commands/sftp/copy_content.rs", 2, "awaited"),
     ("app-shell/src/commands/sftp/download.rs", 1, "awaited"),
-    ("app-shell/src/commands/sftp/edit_session.rs", 2, "awaited"),
+    ("app-shell/src/commands/sftp/edit_session.rs", 3, "awaited; plus the launcher reaper thread, detached on purpose (it ends with the launcher process and must outlive the report window)"),
     ("app-shell/src/commands/sftp/folder_upload.rs", 3, "awaited"),
     ("app-shell/src/commands/sftp/transfer.rs", 1, "awaited"),
     ("app-shell/src/commands/sftp/upload_clipboard.rs", 1, "awaited"),

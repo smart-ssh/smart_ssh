@@ -27,6 +27,19 @@ describe("useFileNotify", () => {
     expect(toast.message).not.toContain("backend text");
   });
 
+  it("shows the no-program message with the hint to Settings → Files, not the launcher text", () => {
+    const { result } = renderHook(() => useFileNotify("s1", false, null, () => {}));
+    result.current.notifyFailed("fileToasts.openLocallyFailed", ".env.local", {
+      code: "EDIT_COPY_NO_PROGRAM",
+      message: "Launcher /usr/bin/open failed with ExitStatus(256)",
+    });
+    const toast = vi.mocked(showToast).mock.calls[0][0];
+    expect(toast.message).toContain("No program on this computer opens this file type");
+    expect(toast.message).toContain("Settings → Files");
+    expect(toast.message).not.toContain("Launcher");
+    expect(toast.message).not.toContain("ExitStatus");
+  });
+
   it("falls back to the backend message for a code without a text", () => {
     const { result } = renderHook(() => useFileNotify("s1", false, null, () => {}));
     result.current.notifyFailed("fileToasts.openLocallyFailed", "a.conf", {
