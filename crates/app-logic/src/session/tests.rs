@@ -78,7 +78,7 @@ impl SshTransport for UnusedTransport {
     }
 }
 
-fn dummy_session(server_id: ServerId) -> Session {
+pub(super) fn dummy_session(server_id: ServerId) -> Session {
     Session::new(SessionParts {
         transport: SessionTransport::new(Box::new(UnusedTransport)),
         server_id,
@@ -882,6 +882,7 @@ async fn test_ext_rebuild_redactors_for_open_sessions_touches_open_servers_only(
         pending_auth_prompts: Default::default(),
         connect_attempts: Default::default(),
         pending_action_confirmations: ConfirmationRegistry::new(),
+        pending_request_hub: Default::default(),
         running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
         mcp: crate::state::McpState::default(),
         rate_limit_registry: ai_providers::RateLimitRegistry::new(),

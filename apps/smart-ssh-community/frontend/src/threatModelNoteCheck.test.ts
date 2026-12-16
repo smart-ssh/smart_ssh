@@ -249,6 +249,24 @@ describe("check-threat-model-note", () => {
       expect(wfRun("x").status, `${kind} at the document's path`).toBe(1);
     }
   }, 60_000);
+  // On macOS the temp dir is reached through the /var -> /private/var symlink:
+  // node resolves import.meta.url but not argv[1], so main() used to be skipped.
+  it.skipIf(process.platform === "win32")("CLI: runs the check when started through a symlinked directory", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-link-"));
+    const real = path.join(dir, "real");
+    fs.mkdirSync(path.join(real, "scripts"), { recursive: true });
+    fs.mkdirSync(path.join(real, ".github"));
+    fs.copyFileSync(script, path.join(real, "scripts/check-threat-model-note.mjs"));
+    fs.copyFileSync(path.resolve(path.dirname(script), "../.github/security-paths.txt"), path.join(real, ".github/security-paths.txt"));
+    fs.symlinkSync(real, path.join(dir, "link"));
+    const files = path.join(dir, "files");
+    const body = path.join(dir, "body");
+    fs.writeFileSync(files, `${SEC}\0`);
+    fs.writeFileSync(body, "x");
+    const r = spawnSync("node", [path.join(dir, "link/scripts/check-threat-model-note.mjs"), "--changed-files", files, "--body-file", body], { encoding: "utf8" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(SEC);
+  });
   it("CLI reads NUL-separated file lists", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-"));
     const files = path.join(dir, "files");

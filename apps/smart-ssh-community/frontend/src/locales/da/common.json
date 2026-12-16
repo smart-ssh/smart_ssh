@@ -1523,6 +1523,13 @@
     "seconds60": "60 sekunder",
     "minutes5": "5 min."
   },
+  "pendingRequests": {
+    "label": "Ventende anmodninger",
+    "notify": "Giv besked ved ventende anmodninger",
+    "notifyHint": "Når vinduet er i baggrunden, og noget venter på dig (godkendelse, adgangskode, værtsnøgle, spørgsmål), vises en systemnotifikation.",
+    "attention": "Hop/blink med app-ikonet ved ventende anmodninger",
+    "attentionHint": "Dock-ikonet hopper, proceslinjeknappen blinker, eller vinduet får en hastemarkering, indtil du vender tilbage."
+  },
   "voice": {
     "start": "Start stemmeinput",
     "stop": "Stop optagelsen og transskribér ({{time}})",

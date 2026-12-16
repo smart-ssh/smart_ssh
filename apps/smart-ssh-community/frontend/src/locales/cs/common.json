@@ -1547,6 +1547,13 @@
     "seconds60": "60 sekund",
     "minutes5": "5 minut"
   },
+  "pendingRequests": {
+    "label": "Čekající požadavky",
+    "notify": "Upozornit na čekající požadavky",
+    "notifyHint": "Když je okno na pozadí a něco čeká na vás (schválení, heslo, klíč hostitele, otázka), zobrazí se systémové oznámení.",
+    "attention": "Při čekajících požadavcích rozskákat/rozblikat ikonu aplikace",
+    "attentionHint": "Ikona v Docku poskakuje, tlačítko na hlavním panelu bliká nebo okno dostane příznak naléhavosti, dokud se nevrátíte."
+  },
   "voice": {
     "start": "Spustit hlasový vstup",
     "stop": "Zastavit nahrávání a přepsat ({{time}})",

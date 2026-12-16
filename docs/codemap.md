@@ -89,6 +89,7 @@ Root: `apps/smart-ssh-community/frontend/src/`.
 
 | What | Where |
 |---|---|
+| Requests that wait for the user (notification, attention; Spec 0119) | `crates/app-logic/src/pending_request_notifier.rs` — `PendingRequestNotifier`, `PendingRequestGuard`, `begin_request` (reported at every call site; `crates/app-logic/src/session/pending_requests.rs` for the session-side bookkeeping); desktop side `crates/app-shell/src/pending_request_notifications.rs` — `PendingRequestNotifications`, `crates/app-shell/src/pending_request_notifications/desktop.rs`; settings UI `apps/smart-ssh-community/frontend/src/components/PendingRequestSettings.tsx` |
 | Event names (backend → frontend) | `crates/app-logic/src/event_names.rs` (Rust) and `apps/smart-ssh-community/frontend/src/api/eventNames.ts`; consistency check: `scripts/check-event-names.mjs` |
 | Error codes (Rust → frontend `KNOWN_ERROR_CODES`) | `crates/core/src/ipc_error.rs` (`CommandError::with_code`; the `ErrorCode` types with their `CODES` lists live next to their domain code, e.g. `crates/app-logic/src/error.rs`) and `apps/smart-ssh-community/frontend/src/api/errorCodes.ts`; consistency check: `scripts/check-error-codes.mjs` |
 | Tauri command registration | `crates/app-shell/src/lib.rs` — `run` (the generate_handler list); consistency check: `scripts/check-tauri-commands.mjs` |

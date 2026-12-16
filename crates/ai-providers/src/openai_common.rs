@@ -18,7 +18,7 @@ use crate::common::frame_loop::FrameHandler;
 use crate::common::http_retry::{send_with_retry, SendLoopParams, SendOutcome};
 use crate::common::max_tokens_retry::{raw_event_stream, to_raw_stream, RawEvent};
 use crate::error::{error_stream, map_stream_error_object, provider_request_id, ProviderErrorInfo};
-use crate::fallback::parse_fallback_response;
+use crate::fallback::{parse_fallback_response, parse_incomplete_fallback_response};
 use crate::request_logging::{
     log_openai_round_summary, log_provider_transport_error, log_stop_reason, log_tool_call_fragment,
 };
@@ -608,7 +608,11 @@ impl OpenAiStreamState {
             }));
             events
         } else {
-            let result = parse_fallback_response(&self.fallback_text);
+            let mut result = parse_fallback_response(&self.fallback_text);
+            if finish_reason_is_length {
+                // A length-limited answer never shows a half-written block.
+                result.text = parse_incomplete_fallback_response(&self.fallback_text);
+            }
             if tool_call_truncated && result.action.is_some() {
                 return vec![RawEvent::RetryWithHigherMaxTokens];
             }

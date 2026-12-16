@@ -1523,6 +1523,13 @@
     "seconds60": "60 másodperc",
     "minutes5": "5 perc"
   },
+  "pendingRequests": {
+    "label": "Várakozó kérések",
+    "notify": "Értesítés a várakozó kérésekről",
+    "notifyHint": "Ha az ablak a háttérben van, és valami rád vár (jóváhagyás, jelszó, gazdakulcs, kérdés), rendszerértesítés jelenik meg.",
+    "attention": "Az alkalmazás ikonjának ugráltatása/villogtatása várakozó kéréseknél",
+    "attentionHint": "A Dock-ikon ugrál, a tálcagomb villog, vagy az ablak sürgősségi jelzést kap, amíg vissza nem térsz."
+  },
   "voice": {
     "start": "Hangbevitel indítása",
     "stop": "Felvétel leállítása és átírás ({{time}})",

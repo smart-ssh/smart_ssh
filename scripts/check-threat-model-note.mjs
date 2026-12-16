@@ -133,6 +133,9 @@ function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node reports `import.meta.url` with symlinks resolved, `process.argv[1]` as
+// given; compare real paths, or a symlinked location (macOS /var -> /private/var)
+// would skip main() and exit 0 without checking anything.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   main();
 }
