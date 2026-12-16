@@ -92,7 +92,9 @@ const INVISIBLE_RE =
 
 /** Shows invisible characters of a changed text as a visible escape, so a
  * change in them is never an empty highlight (`\r` → `‹CR›`, `U+200B` →
- * `‹U+200B›`). A tab stays as it is; a line never contains `\n`. */
+ * `‹U+200B›`). A piece that starts with a combining mark gets a leading `◌`, so
+ * the mark has a base to sit on. A tab stays as it is; a line never contains
+ * `\n`. */
 function showInvisible(text: string): string {
   // A combining mark with no base in the piece would render as an empty
   // highlight; the dotted circle gives it something to sit on.

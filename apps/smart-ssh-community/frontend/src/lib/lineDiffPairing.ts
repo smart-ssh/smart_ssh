@@ -1,9 +1,9 @@
-// Spec 0019, Abschnitt 4: Zuordnung verschobener und ähnlicher entfernter/
-// hinzugefügter Zeilen und Vergleich innerhalb einer Zeile (Wörter/Satzzeichen,
-// in einem geänderten Wort zeichengenau). Reine Anzeigelogik; `textDiff.ts`
-// ruft sie nach dem Zeilen-LCS auf. Bewusst ohne externes Paket: der LCS unten
-// arbeitet auf Token-Arrays und ist derselbe für Wörter und Zeichen. Grenzen
-// der Rechenmenge: Spec 0019, Abschnitt 5.
+// Spec 0019, section 4: pairing of moved and similar removed/added lines and
+// the comparison inside one line (words/punctuation, character by character
+// inside a changed short word). Pure display logic; `textDiff.ts` calls it
+// after the line LCS. Deliberately without an external package: the LCS below
+// works on token arrays and is the same for words and characters. Limits on
+// the amount of work: Spec 0019, section 5.
 
 /** One piece of a changed line: `same` is in both versions, `removed` only in
  * the old line, `added` only in the new line. Concatenating `same` + `removed`
@@ -34,24 +34,83 @@ const MAX_REFINE_GAPS = 3;
 
 /** A changed word longer than this is not refined to characters; it is shown
  * as a whole removed and added word (ADR 0177: when in doubt, separate). */
-export const MAX_REFINE_CHARS = 32;
+const MAX_REFINE_CHARS = 32;
+
+/** Work done per candidate (or per line) that must not grow with the length
+ * of a token or line: characters examined by the checks below. Tests inject
+ * one to prove the bound; production passes none. */
+export type WorkMeter = { scanned: number };
 
 /** From this length on, a word mixing letters and digits looks like a key,
- * hash or base64/hex run and is never refined to characters (`8080` is short
- * and all digits, so it still is). */
+ * hash or base64 run. */
 const KEY_LIKE_MIN_CHARS = 12;
+/** A word of hexadecimal digits (with at least one letter) this long or
+ * longer looks like a hash (git short hash, checksum). */
+const HEX_WORD_MIN_CHARS = 7;
+/** A run of this many hex pieces of two or more characters (`aa:bb:cc`,
+ * `8-4-4-4-12`) looks like a fingerprint, MAC address or UUID when at least
+ * one piece has a letter, or this many plus one when all are digits. */
+const HEX_PIECES_MIN = 3;
 const LETTER_RE = /\p{L}/u;
 const DIGIT_RE = /\p{N}/u;
+const HEX_RE = /^[0-9a-fA-F]+$/;
+const HEX_LETTER_RE = /[a-fA-F]/;
 
 /** Whether `word` may be compared on characters. Length is checked first, so
  * the cost of this check never depends on how long a token is. */
-function isRefinable(word: string): boolean {
-  if (word.length > MAX_REFINE_CHARS || !isWord(word)) return false;
-  return !(
-    word.length >= KEY_LIKE_MIN_CHARS &&
-    LETTER_RE.test(word) &&
-    DIGIT_RE.test(word)
-  );
+function isRefinable(word: string, meter?: WorkMeter): boolean {
+  if (word.length > MAX_REFINE_CHARS) return false;
+  if (meter) meter.scanned += word.length;
+  return isWord(word);
+}
+
+function isBlank(text: string, meter?: WorkMeter): boolean {
+  if (meter) meter.scanned += text.length;
+  return text.trim() === "";
+}
+
+function isHexRun(pieces: number, letter: boolean): boolean {
+  return pieces >= HEX_PIECES_MIN + (letter ? 0 : 1);
+}
+
+/** For every token whether it lies in a key-like run: a maximal stretch of
+ * non-whitespace tokens that contains a word of 12+ characters mixing letters
+ * and digits, a hex-only word of 7+ characters with a letter, or hex pieces
+ * of a fingerprint/MAC/UUID. Such values are never refined to characters, and
+ * their separators do not count towards line similarity: two unrelated keys
+ * must not read as one edited line (ADR 0177). One pass over the tokens. */
+export function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
+  const flags: boolean[] = new Array(tokens.length).fill(false);
+  let from = 0;
+  let keyLike = false;
+  let hexPieces = 0;
+  let hexLetter = false;
+  const close = (to: number) => {
+    if (keyLike || isHexRun(hexPieces, hexLetter)) flags.fill(true, from, to);
+    from = to + 1;
+    keyLike = false;
+    hexPieces = 0;
+    hexLetter = false;
+  };
+  for (let k = 0; k < tokens.length; k++) {
+    const t = tokens[k];
+    if (/^\s/u.test(t)) {
+      close(k);
+      continue;
+    }
+    if (meter) meter.scanned += t.length;
+    if (!isWord(t)) continue;
+    if (HEX_RE.test(t)) {
+      const letter = HEX_LETTER_RE.test(t);
+      if (t.length >= HEX_WORD_MIN_CHARS && letter) keyLike = true;
+      if (t.length >= 2) hexPieces++;
+      if (letter) hexLetter = true;
+    }
+    if (t.length >= KEY_LIKE_MIN_CHARS && LETTER_RE.test(t) && DIGIT_RE.test(t))
+      keyLike = true;
+  }
+  close(tokens.length);
+  return flags;
 }
 
 /** A word is letters, digits, `_` and combining marks, so an accent stays with
@@ -105,7 +164,7 @@ function lcsMatches(a: string[], b: string[]): Array<[number, number]> {
 
 /** Receives the pieces of an inline diff in order, one token (or character
  * cluster) at a time. */
-type Sink = (kind: DiffSegment["kind"], text: string) => void;
+type Sink = (kind: DiffSegment["kind"], text: string, keyLike: boolean) => void;
 
 function isWord(token: string): boolean {
   return WORD_RE.test(token);
@@ -115,27 +174,36 @@ function isWord(token: string): boolean {
  * A word replaced by exactly one other word is compared on characters; it is
  * shown refined only when its own share of common characters reaches
  * [`SIMILARITY_THRESHOLD`] in at most [`MAX_REFINE_GAPS`] stretches, so two
- * unrelated words inside a line are never interleaved. Each comparison is charged to `refineBudget.left`; without
- * budget left (or for a long word) the word is one removed and one added
- * piece. */
+ * unrelated words inside a line are never interleaved. Words in a key-like
+ * run (`aKey`/`bKey`, see [`keyLikeTokens`]) are never refined, and `emit`
+ * learns for every piece whether it came from such a run. Each comparison is
+ * charged to `refineBudget.left`; without budget left (or for a long word)
+ * the word is one removed and one added piece. */
 function walkTokens(
   a: string[],
   b: string[],
+  aKey: boolean[],
+  bKey: boolean[],
   refineBudget: { left: number },
   emit: Sink,
+  meter?: WorkMeter,
 ) {
   let i = 0;
   let j = 0;
   const flush = (iEnd: number, jEnd: number) => {
     const removedTokens = a.slice(i, iEnd);
     const addedTokens = b.slice(j, jEnd);
+    const i0 = i;
+    const j0 = j;
     i = iEnd;
     j = jEnd;
     if (
       removedTokens.length === 1 &&
       addedTokens.length === 1 &&
-      isRefinable(removedTokens[0]) &&
-      isRefinable(addedTokens[0]) &&
+      !aKey[i0] &&
+      !bKey[j0] &&
+      isRefinable(removedTokens[0], meter) &&
+      isRefinable(addedTokens[0], meter) &&
       removedTokens[0].length * addedTokens[0].length <= refineBudget.left
     ) {
       refineBudget.left -= removedTokens[0].length * addedTokens[0].length;
@@ -160,21 +228,21 @@ function walkTokens(
         ci = 0;
         cj = 0;
         for (const [mi, mj] of anchors) {
-          for (const c of ca.slice(ci, mi)) emit("removed", c);
-          for (const c of cb.slice(cj, mj)) emit("added", c);
-          if (mi < ca.length) emit("same", ca[mi]);
+          for (const c of ca.slice(ci, mi)) emit("removed", c, false);
+          for (const c of cb.slice(cj, mj)) emit("added", c, false);
+          if (mi < ca.length) emit("same", ca[mi], false);
           ci = mi + 1;
           cj = mj + 1;
         }
         return;
       }
     }
-    for (const t of removedTokens) emit("removed", t);
-    for (const t of addedTokens) emit("added", t);
+    removedTokens.forEach((t, n) => emit("removed", t, aKey[i0 + n]));
+    addedTokens.forEach((t, n) => emit("added", t, bKey[j0 + n]));
   };
   for (const [mi, mj] of lcsMatches(a, b)) {
     flush(mi, mj);
-    emit("same", a[mi]);
+    emit("same", a[mi], aKey[mi]);
     i = mi + 1;
     j = mj + 1;
   }
@@ -192,9 +260,13 @@ export function diffInline(
   refineBudget: { left: number } = { left: REFINE_MAX_CHAR_PRODUCT },
 ): DiffSegment[] {
   const segments: DiffSegment[] = [];
+  const a = tokenize(oldLine);
+  const b = tokenize(newLine);
   walkTokens(
-    tokenize(oldLine),
-    tokenize(newLine),
+    a,
+    b,
+    keyLikeTokens(a),
+    keyLikeTokens(b),
     refineBudget,
     (kind, text) => {
       const last = segments[segments.length - 1];
@@ -207,25 +279,38 @@ export function diffInline(
 
 /** Share of common non-whitespace characters of `a` → `b`, `0..1` (whitespace
  * does not count, so a shared indentation never makes two different lines
- * "similar"). Counts lengths of tokens only and never builds a string of the
- * line, so its cost does not depend on how long the lines are. */
+ * "similar"). Separators matched inside a key-like run do not count either.
+ * Counts lengths of tokens only and never builds a string of the line, so its
+ * cost depends on the number of tokens, not on their length. */
 function inlineSimilarity(
   a: string[],
   b: string[],
+  aKey: boolean[],
+  bKey: boolean[],
   refineBudget: { left: number },
+  meter?: WorkMeter,
 ): number {
   let same = 0;
   let total = 0;
-  walkTokens(a, b, refineBudget, (kind, text) => {
-    // A token is either all whitespace or none of it.
-    const n = /^\s/u.test(text) ? 0 : text.length;
-    if (kind === "same") {
-      same += n;
-      total += 2 * n;
-    } else {
-      total += n;
-    }
-  });
+  walkTokens(
+    a,
+    b,
+    aKey,
+    bKey,
+    refineBudget,
+    (kind, text, keyLike) => {
+      // A token is either all whitespace or none of it.
+      const n =
+        /^\s/u.test(text) || (keyLike && !isWord(text)) ? 0 : text.length;
+      if (kind === "same") {
+        same += n;
+        total += 2 * n;
+      } else {
+        total += n;
+      }
+    },
+    meter,
+  );
   return total === 0 ? 0 : (2 * same) / total;
 }
 
@@ -294,6 +379,7 @@ export function pairExactMoves(
 export function pairSimilarLines(
   removed: PairItem[],
   added: PairItem[],
+  meter?: WorkMeter,
 ): LinePair[] {
   if (removed.length === 0 || added.length === 0) return [];
   if (removed.length * added.length > PAIRING_MAX_CANDIDATES) return [];
@@ -303,8 +389,10 @@ export function pairSimilarLines(
   if (sum(removedTokens) * sum(addedTokens) > PAIRING_MAX_TOKEN_PRODUCT)
     return [];
 
-  const removedBlank = removed.map((r) => r.text.trim() === "");
-  const addedBlank = added.map((a) => a.text.trim() === "");
+  const removedKey = removedTokens.map((t) => keyLikeTokens(t, meter));
+  const addedKey = addedTokens.map((t) => keyLikeTokens(t, meter));
+  const removedBlank = removed.map((r) => isBlank(r.text, meter));
+  const addedBlank = added.map((a) => isBlank(a.text, meter));
   const similarityBudget = { left: REFINE_MAX_CHAR_PRODUCT };
   const candidates: Array<{
     removed: number;
@@ -321,7 +409,10 @@ export function pairSimilarLines(
       const sim = inlineSimilarity(
         removedTokens[ri],
         addedTokens[ai],
+        removedKey[ri],
+        addedKey[ai],
         similarityBudget,
+        meter,
       );
       if (sim >= SIMILARITY_THRESHOLD) {
         candidates.push({
@@ -350,8 +441,7 @@ export function pairSimilarLines(
     usedAdded.add(c.added);
     chosen.push(c);
   }
-  // A pair of another block, or one that crosses another pair of its block,
-  // changed its place.
+  // One budget for the segments of all chosen pairs.
   const refineBudget = { left: REFINE_MAX_CHAR_PRODUCT };
   return chosen.map((c) => ({
     removed: c.removed,
@@ -361,6 +451,8 @@ export function pairSimilarLines(
       added[c.added].text,
       refineBudget,
     ),
+    // A pair of another block, or one that crosses another pair of its block,
+    // changed its place.
     moved:
       !c.sameBlock ||
       chosen.some(

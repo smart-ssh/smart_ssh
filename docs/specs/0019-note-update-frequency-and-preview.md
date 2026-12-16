@@ -90,13 +90,18 @@ bleibt bestätigungspflichtig.
   normale Textfarbe, entfernte Teile sind rot und durchgestrichen
   (`<del>`), hinzugefügte grün und unterstrichen (`<ins>`). Verglichen wird nach Wörtern
   und Satzzeichen; ein ersetztes Wort wird zeichengenau verglichen, wenn
-  beide Wörter höchstens 32 Zeichen lang sind, keines wie ein Schlüssel,
-  Hash oder eine Base64-/Hex-Folge aussieht (ab 12 Zeichen mit Buchstaben
-  und Ziffern gemischt) und die Hälfte seiner Zeichen gemeinsam ist (`port: 80` → `port: 8080`
+  beide Wörter höchstens 32 Zeichen lang sind, keines in einer Zeichenfolge
+  ohne Leerraum liegt, die wie ein Schlüssel, Hash oder eine Base64-/Hex-Folge
+  aussieht (ein Wort ab 12 Zeichen mit Buchstaben und Ziffern gemischt, ein
+  Hex-Wort ab 7 Zeichen mit mindestens einem Buchstaben, oder mehrere durch
+  Trennzeichen verbundene Hex-Stücke wie bei Fingerabdruck, MAC-Adresse oder
+  UUID), die Hälfte seiner Zeichen gemeinsam ist und der Unterschied höchstens
+  drei getrennte Stellen hat (`port: 80` → `port: 8080`
   markiert nur die hinzugefügten Zeichen, `webserver01` → `webserver02` nur
   die Ziffer), sonst (auch bei längeren Wörtern) als ganzes Wort entfernt und hinzugefügt. Die
   gemeinsamen Zeichen eines solchen Wortes zählen für die Ähnlichkeit der
-  Zeile mit; Akzente bleiben bei ihrem Buchstaben. Mehrere geänderte
+  Zeile mit, die gemeinsamen Trennzeichen innerhalb einer schlüsselartigen
+  Folge dagegen nicht; Akzente bleiben bei ihrem Buchstaben. Mehrere geänderte
   Zeilen eines Blocks werden je mit ihrer eigenen alten Version gepaart.
   Unähnliche Zeilen bleiben getrennte entfernte und hinzugefügte Zeilen.
 - **Verschobene Zeile:** Eine Zeile, die unverändert nur ihre Position
@@ -111,10 +116,12 @@ bleibt bestätigungspflichtig.
   (am Anfang, am Ende oder innen) ist sichtbar, und jede entfernte,
   hinzugefügte oder verschobene Zeile erscheint genau einmal. Im Zweifel
   zeigt sie getrennte Zeilen. Ob zwei Zeilen ähnlich sind, entscheidet der
-  Vergleich nach Wörtern; ganz verschiedene Zeilen (etwa zwei Schlüssel)
+  Vergleich nach Wörtern (bei ersetzten kurzen Wörtern zählen die gemeinsamen Zeichen mit); ganz verschiedene Zeilen (etwa zwei Schlüssel)
   werden so nie zu einer Zeile gemischt. Unsichtbare Zeichen in geänderten
   Teilen (Zeilenende CR, Nullbreiten-, Richtungs-, Füll- und Zeilentrenn-
-  zeichen, nicht zugewiesene Zeichen) erscheinen als sichtbare Schreibweise, z. B. `‹U+200B›`.
+  zeichen, nicht zugewiesene Zeichen) erscheinen als sichtbare Schreibweise, z. B. `‹U+200B›`;
+  ein Kombinationszeichen ohne Grundzeichen im hervorgehobenen Teil erscheint
+  auf einem gepunkteten Kreis `◌`.
 - Die Art der Änderung ist ohne Farbe erkennbar (Zeichen vor der Zeile,
   durchgestrichen bzw. unterlegt, sichtbare Marke „verschoben") und für
   Screenreader benannt (hinzugefügte, entfernte, geänderte, verschobene

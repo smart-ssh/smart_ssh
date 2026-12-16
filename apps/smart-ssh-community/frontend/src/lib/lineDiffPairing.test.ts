@@ -252,11 +252,14 @@ describe("pairing bounds and similarity on the word level (review of #2122)", ()
     expect(lines.map((l) => l.type)).toEqual(["removed", "added"]);
   });
 
-  it("pairs nothing quickly for many checksum-style lines (one budget for all in-line work)", () => {
-    const hex = (n: number) =>
-      Array.from({ length: 64 }, (_, k) =>
-        ((n * 31 + k * 7) % 16).toString(16),
-      ).join("");
+  it("shows many unrelated checksum-style lines separately (one budget for all in-line work)", () => {
+    const hex = (n: number) => {
+      let seed = n + 1;
+      return Array.from({ length: 64 }, () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return ((seed >>> 24) & 15).toString(16);
+      }).join("");
+    };
     const before = Array.from(
       { length: 200 },
       (_, n) => `sha256 ${hex(n)}  file${n}`,
@@ -265,19 +268,18 @@ describe("pairing bounds and similarity on the word level (review of #2122)", ()
       { length: 200 },
       (_, n) => `sha256 ${hex(n + 1000)}  file${n}`,
     ).join("\n");
-    const t0 = performance.now();
     const lines = diffLines(before, after);
-    expect(performance.now() - t0).toBeLessThan(1500);
     expect(lines.length).toBeGreaterThanOrEqual(200);
+    expect(lines.some((l) => l.type === "changed")).toBe(false);
   });
 
   it("stops refining to characters once the refinement budget is used up", () => {
-    const word = `${"a".repeat(29)}b`;
-    const other = `${"a".repeat(29)}c`;
+    const word = `${"k".repeat(29)}m`;
+    const other = `${"k".repeat(29)}n`;
     const old = `${word} x ${word}`;
     const neu = `${other} x ${other}`;
     const refinedWords = (budget: number) =>
-      joinKinds(diffInline(old, neu, { left: budget }), ["same"]).split("a")
+      joinKinds(diffInline(old, neu, { left: budget }), ["same"]).split("k")
         .length - 1;
     // Enough budget for one word: only it is compared on characters.
     expect(refinedWords(30 * 30)).toBe(29);
@@ -341,12 +343,15 @@ describe("short edits and unusual characters (review of #2122)", () => {
     expect(joinKinds(segs, ["added"])).toBe("e");
   });
 
-  it("does not interleave two unrelated words in lines with a long common part", () => {
-    const segs = diffInline(
-      "name: kubernetes-cluster",
-      "name: abcdefghijklmnopqrstuvwxy",
-    );
-    expect(joinKinds(segs, ["same"])).toBe("name: ");
+  it("shows one replaced word whole when it fails the gaps/similarity gate", () => {
+    // `abcdefgh` → `hgfedcba` share a single character: refining would mark
+    // seven scattered characters on each side.
+    expect(diffInline("x abcdefgh y", "x hgfedcba y")).toEqual([
+      { kind: "same", text: "x " },
+      { kind: "removed", text: "abcdefgh" },
+      { kind: "added", text: "hgfedcba" },
+      { kind: "same", text: " y" },
+    ]);
   });
 });
 
@@ -359,15 +364,15 @@ describe("narrowed refinement (ADR 0177, #2122)", () => {
   });
 
   it("shows a word longer than 32 characters as a whole removed and added word", () => {
-    const a = `${"a".repeat(32)}b`;
-    const b = `${"a".repeat(32)}c`;
+    const a = `${"k".repeat(32)}m`;
+    const b = `${"k".repeat(32)}n`;
     expect(diffInline(a, b)).toEqual([
       { kind: "removed", text: a },
       { kind: "added", text: b },
     ]);
-    const short = `${"a".repeat(30)}b`;
+    const short = `${"k".repeat(30)}m`;
     expect(
-      diffInline(short, `${"a".repeat(30)}c`).some((s) => s.kind === "same"),
+      diffInline(short, `${"k".repeat(30)}n`).some((s) => s.kind === "same"),
     ).toBe(true);
   });
 
@@ -394,5 +399,110 @@ describe("narrowed refinement (ADR 0177, #2122)", () => {
         .filter((s) => s.kind !== "same")
         .every((s) => !/^\p{M}/u.test(s.text)),
     ).toBe(true);
+  });
+});
+
+describe("key-like runs and bounded per-candidate work (review of #2122)", () => {
+  // Deterministic pseudo-random values (no Math.random: reproducible failures).
+  const rng = (seed: number) => () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+  const hexOf = (next: () => number, n: number) =>
+    Array.from({ length: n }, () => Math.floor(next() * 16).toString(16)).join(
+      "",
+    );
+  const shapes: Record<string, (next: () => number) => string> = {
+    "colon-separated fingerprint": (r) =>
+      Array.from({ length: 16 }, () => hexOf(r, 2)).join(":"),
+    "MAC address": (r) =>
+      Array.from({ length: 6 }, () => hexOf(r, 2)).join(":"),
+    UUID: (r) => [8, 4, 4, 4, 12].map((n) => hexOf(r, n)).join("-"),
+    "short hash": (r) => `a${hexOf(r, 7)}`,
+    "letter-only hex": (r) =>
+      Array.from({ length: 8 }, () => "abcdef"[Math.floor(r() * 6)]).join(""),
+    "key line with an options prefix": (r) =>
+      `from="10.0.0.1",no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5${Array.from(
+        { length: 44 },
+        () =>
+          "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[
+            Math.floor(r() * 62)
+          ],
+      ).join("")}`,
+  };
+
+  for (const [name, make] of Object.entries(shapes)) {
+    it(`keeps two unrelated values apart: ${name}`, () => {
+      const next = rng(name.length * 7919);
+      for (let n = 0; n < 25; n++) {
+        const lines = diffLines(`id: ${make(next)}`, `id: ${make(next)}`);
+        expect(lines.map((l) => l.type)).toEqual(["removed", "added"]);
+      }
+    });
+  }
+
+  it("shows a changed piece of a key-like run whole, not character by character", () => {
+    for (const [a, b, whole] of [
+      ["mac 00:1a:2b:3c:4d:5e", "mac 00:1a:2b:3c:4d:5f", "5e"],
+      [
+        "id 123e4567-e89b-12d3-a456-426614174000",
+        "id 123e4567-e89b-12d3-a456-426614174001",
+        "426614174000",
+      ],
+      ["commit 1a2b3c4", "commit 1a2b3c5", "1a2b3c4"],
+      ["tag deadbeef", "tag deadbeaf", "deadbeef"],
+    ]) {
+      expect(joinKinds(diffInline(a, b), ["removed"])).toBe(whole);
+    }
+  });
+
+  it("still refines a short word next to harmless numbers and dates", () => {
+    expect(
+      joinKinds(diffInline("date 2024-01-15", "date 2024-01-16"), ["added"]),
+    ).toBe("6");
+    expect(
+      joinKinds(diffInline("ip 192.168.1.10", "ip 192.168.1.100"), ["added"]),
+    ).toBe("0");
+  });
+
+  it("does not count separators matched inside a key-like run towards similarity", () => {
+    // Everything but the separators differs: only `:` would be shared.
+    const lines = diffLines(
+      "ab:cd:ef:01:23:45:67:89",
+      "9a:8b:7c:6d:5e:4f:30:21",
+    );
+    expect(lines.map((l) => l.type)).toEqual(["removed", "added"]);
+  });
+
+  const totalChars = (items: Array<{ text: string }>) =>
+    items.reduce((n, i) => n + i.text.length, 0);
+
+  it("examines a long single word once per line, not once per candidate", () => {
+    const removed = [{ text: "q".repeat(100_000), block: 0 }];
+    const added = Array.from({ length: 1000 }, (_, i) => ({
+      text: `w${i}`,
+      block: 0,
+    }));
+    const meter = { scanned: 0 };
+    expect(pairSimilarLines(removed, added, meter)).toEqual([]);
+    expect(meter.scanned).toBeLessThan(
+      4 * (totalChars(removed) + totalChars(added)),
+    );
+  });
+
+  it("checks a whitespace-heavy line for blankness once, not once per candidate", () => {
+    const removed = Array.from({ length: 3 }, (_, i) => ({
+      text: `${" ".repeat(50_000)}x${i}`,
+      block: 0,
+    }));
+    const added = Array.from({ length: 1000 }, (_, i) => ({
+      text: `w${i}`,
+      block: 0,
+    }));
+    const meter = { scanned: 0 };
+    pairSimilarLines(removed, added, meter);
+    expect(meter.scanned).toBeLessThan(
+      4 * (totalChars(removed) + totalChars(added)),
+    );
   });
 });
