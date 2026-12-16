@@ -68,7 +68,7 @@ pub use chat_persistence::{ChatPersistence, TitleAttempts};
 pub use locks::SessionLocks;
 pub use manager::*;
 pub use require::{require_session, session_not_found};
-pub use safety_state::SafetyState;
+pub use safety_state::{CommandShellCell, SafetyState};
 pub use swappable::{SwappableRedactor, SwappableSudoPassword};
 pub use terminal_output::{
     TERMINAL_COALESCE_INTERVAL, TERMINAL_COALESCE_MAX_BYTES, TERMINAL_COMMAND_CAPACITY,

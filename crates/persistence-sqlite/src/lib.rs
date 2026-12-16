@@ -25,6 +25,7 @@ mod extension_store;
 /// Issue #113: einmalige Umstellung der früher feldweise verschlüsselten
 /// Spalten auf Klartext in der verschlüsselten Datei.
 mod field_content_decryption;
+mod group_cleanup;
 /// Issue #19: exklusive Sperre auf das Datenverzeichnis.
 mod instance_lock;
 mod mapping;
@@ -59,6 +60,8 @@ mod tests_concurrent_writes;
 mod tests_credential_store;
 #[cfg(test)]
 mod tests_data_changes;
+#[cfg(test)]
+mod tests_delete_group_cleanup;
 #[cfg(test)]
 mod tests_delete_server_cleanup;
 /// Spec 0101 — eigene Datei: A4, A6–A8 und die Tests T1 (Teil),

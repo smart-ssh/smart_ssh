@@ -271,7 +271,11 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   Text „<Client> möchte eine Aktion auf '<Server>' ausführen." (ohne
   Client-Namen „Ein externes Tool (MCP) …"). Kann die Benachrichtigung
   nicht gezeigt werden (z. B. keine Berechtigung), läuft die Aktion trotzdem
-  normal weiter; der Client bekommt deswegen keinen Fehler.
+  normal weiter; der Client bekommt deswegen keinen Fehler. Die
+  Benachrichtigung erscheint nur, wenn tatsächlich eine Bestätigung auf den
+  Nutzer wartet: eine Aktion, die sofort abgewiesen wird (z. B. weil der
+  Server keine Befehlsausführung bzw. kein SFTP bietet), löst keine
+  aus.
 - **Client-Name.** Übermittelt der Client beim Verbindungsaufbau einen
   Namen (`clientInfo.name`), nennen Abzeichen, Tab und Benachrichtigung ihn
   (gekürzt nach Spec 0104, §2); sonst steht dort die allgemeine
