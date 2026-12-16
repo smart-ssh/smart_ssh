@@ -814,8 +814,17 @@ Risks we know about and accept, with the reason.
   ([Spec 0054](docs/specs/0054-sftp-browser-actions.md)).** Recursive delete,
   chmod and chown re-check before every listing and change that the path
   still leads to the same place below the chosen folder and that no folder
-  on the way has become a link; otherwise they stop. Check and action are
-  separate requests, so a short window remains. With elevated rights,
+  on the way has become a link; otherwise they stop. Before the first
+  request they refuse a root whose canonical path (read from the server) is
+  not the selected path, which also covers a folder above the root replaced
+  by a link (a server that does not answer the canonical-path request leaves
+  only the checks of the root and below). A chmod or chown on a single entry
+  stops when the entry is a link now (the change would land on its target);
+  a delete of a single entry only unlinks and follows nothing. Check and
+  action are separate requests, so a short window remains, and a folder
+  another user renames onto the selected name inside the same parent is not
+  detected (the selection records no device and inode: the listing does not
+  carry them), so the action then runs on that folder. With elevated rights,
   recursive delete, chmod and chown run on the server as one sudo command
   (`rm -rf`, `chmod -R`, `chown -R -P -h`), but only when the command's own
   probe finds tools that walk the tree by open folder handles: GNU
@@ -823,9 +832,12 @@ Risks we know about and accept, with the reason.
   and unknown tools walk by path and would follow a replaced folder, so
   there, and for a root that is a link or missing, or a name that is not
   valid UTF-8, the checked per-step path runs. Remaining window per family:
-  `rm` and `chown` never follow a link below the root; `rm` checks the root
-  beforehand and, replaced between that check and the start, removes the link
-  itself; `chmod` and `chown` enter the root (`cd -P`), require that the
+  `rm` and `chown` never follow a link below the root; `rm` enters the
+  parent of the selected entry (`cd -P`, same physical-path comparison as
+  below, so a link at or above the parent is rejected) and removes the entry
+  by its name there; a parent replaced after that `cd` is not followed, and
+  an entry replaced by a link between the existence check and `rm` is removed
+  as the link itself; `chmod` and `chown` enter the root (`cd -P`), require that the
   physical working folder, read from the external kernel-backed `pwd`
   binary (not the shell built-in; a sentinel keeps trailing newlines; no
   such binary means the check fails and the per-step path runs), is the

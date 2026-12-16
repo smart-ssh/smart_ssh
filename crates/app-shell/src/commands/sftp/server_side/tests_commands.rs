@@ -162,7 +162,7 @@ fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
         prompt_markers: Arc::default(),
     };
     let mut session = app_logic::test_support::session_with_transport(Box::new(exec.clone()));
-    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
+    session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     let elevated = MockSftpSession::new().with_file("/t", "x");
     let registry = ElevatedSftpRegistry::default();
     let session_id = SessionId::new_v4();
@@ -234,7 +234,7 @@ fn finishing_split(f: &mut Fixture) -> Split {
     f.exec.split = Some(split.clone());
     f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
     f.session
-        .set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
+        .set_sudo_password_for_tests(Some(secrecy::SecretString::from("hunter2".to_string())));
     split
 }
 
@@ -250,8 +250,8 @@ async fn test_password_channel_feeds_the_password_only_through_sudos_prompt() {
     assert!(command.contains("sudo -S -p "), "{command}");
     assert!(command.contains(" -v && printf "), "{command}");
     assert!(command.contains("sudo -k; exit $s"), "{command}");
-    assert!(!command.contains("pw"), "{command}");
-    assert_eq!(stdin, b"pw\n");
+    assert!(!command.contains("hunter2"), "{command}");
+    assert_eq!(stdin, b"hunter2\n");
     // Handed over through the prompt-waiting entry point, with the very
     // marker that sudo's `-p` shows; plain stdin (`start_exec`) would feed the
     // password before sudo asks.
