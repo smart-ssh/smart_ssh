@@ -15,6 +15,7 @@ use ssh_manager_core::shared::ServerId;
 
 use crate::backup_store::ServerRow;
 use crate::error::{PersistenceError, PersistenceResult};
+use crate::group_cleanup;
 use crate::mapping::{
     auth_method_from_json, auth_method_to_json, parse_timestamp, parse_uuid,
     post_ingest_policy_from_text, post_ingest_policy_to_text,
@@ -694,7 +695,7 @@ fn server_to_row(server: &Server) -> ProfileResult<ServerRow> {
     })
 }
 
-fn backend_err(e: sqlx::Error) -> ProfileError {
+pub(crate) fn backend_err(e: sqlx::Error) -> ProfileError {
     ProfileError::Store {
         kind: crate::error_kind::classify(&e),
         message: e.to_string(),
@@ -838,37 +839,19 @@ impl ProfileStore for SqliteProfileStore {
     }
 
     async fn delete_group(&self, id: &GroupId) -> ProfileResult<()> {
-        // `ON DELETE CASCADE` (child groups) and `ON DELETE SET NULL`
-        // (`servers.group_id`) are done by SQLite. Note revisions refer to a
-        // group by text (`target_id` also holds server ids) and cannot
-        // cascade, so they go in the same transaction (issue #2080). The ids
-        // of the group and all its descendants are collected before the delete.
+        // SQLite cascades child groups; note revisions (text ids) go in the
+        // same transaction (issue #2080), rolled back if the group is missing.
         let mut tx = self.pool.begin().await.map_err(backend_err)?;
-        let doomed: Vec<uuid::Uuid> = sqlx::query_scalar::<_, String>(
-            "WITH RECURSIVE sub(id) AS ( \
-                 SELECT id FROM groups WHERE id = ? \
-                 UNION SELECT g.id FROM groups g JOIN sub ON g.parent_id = sub.id) \
-             SELECT id FROM sub",
-        )
-        .bind(id.0.to_string())
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(backend_err)?
-        .iter()
-        .filter_map(|raw| uuid::Uuid::parse_str(raw).ok())
-        .collect();
+        group_cleanup::delete_note_revisions(&mut tx, id).await?;
         let result = sqlx::query("DELETE FROM groups WHERE id = ?")
             .bind(id.0.to_string())
             .execute(&mut *tx)
             .await
             .map_err(backend_err)?;
-
         if result.rows_affected() == 0 {
             return Err(ProfileError::GroupNotFound(*id));
         }
-        delete_group_note_revisions(&mut tx, &doomed).await?;
         tx.commit().await.map_err(backend_err)?;
-        // Child groups cascade; servers of the group move to the root.
         self.data_changes
             .notify_many(&[DataKind::Groups, DataKind::Servers, DataKind::Notes]);
         Ok(())
@@ -1165,33 +1148,6 @@ async fn delete_rows_of_server(
         .execute(&mut *tx)
         .await
         .map_err(backend_err)?;
-    }
-    Ok(())
-}
-
-/// Deletes the note revisions of the given groups. The match is on the parsed
-/// id (as in backup validation), so a row that spells the id differently goes
-/// too.
-async fn delete_group_note_revisions(
-    tx: &mut sqlx::SqliteConnection,
-    groups: &[uuid::Uuid],
-) -> ProfileResult<()> {
-    let spellings: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT target_id FROM note_revisions WHERE target_type = 'group'",
-    )
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(backend_err)?;
-    for spelling in spellings.into_iter().filter(|raw| {
-        uuid::Uuid::parse_str(raw)
-            .ok()
-            .is_some_and(|u| groups.contains(&u))
-    }) {
-        sqlx::query("DELETE FROM note_revisions WHERE target_type = 'group' AND target_id = ?")
-            .bind(spelling)
-            .execute(&mut *tx)
-            .await
-            .map_err(backend_err)?;
     }
     Ok(())
 }

@@ -25,6 +25,7 @@ mod extension_store;
 /// Issue #113: einmalige Umstellung der früher feldweise verschlüsselten
 /// Spalten auf Klartext in der verschlüsselten Datei.
 mod field_content_decryption;
+mod group_cleanup;
 /// Issue #19: exklusive Sperre auf das Datenverzeichnis.
 mod instance_lock;
 mod mapping;
