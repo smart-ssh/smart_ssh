@@ -737,7 +737,8 @@ fn test_redactor_repeated_keys_in_large_output_stay_masked() {
 }
 
 /// A key name with a very long prefix keeps its value masked, behind a prefix
-/// longer than the bound as well.
+/// longer than the bound as well (the bound itself is counted in
+/// `redactor_key_names::tests::test_name_prefix_walk_is_bounded`).
 #[test]
 fn test_redactor_very_long_key_name_prefix_keeps_the_value_masked() {
     let text = format!("{}_password=x\n", "a".repeat(400_000)).repeat(3);
@@ -812,5 +813,47 @@ fn test_redactor_empty_keys_behind_a_glued_prefix_leave_the_next_line_alone() {
     ] {
         let out = redact(input);
         assert!(out.ends_with("next: visible"), "{input:?} -> {out:?}");
+    }
+}
+
+/// Inputs that leaked while the second pass lost the key of a glued prefix or
+/// took the next key as the value of an empty one (each is red at b396cdd2).
+#[test]
+fn test_redactor_empty_pass_through_variable_does_not_hide_the_next_secret() {
+    let compose = "services:\n  app:\n    environment:\n      DB_PASSWORD:\n      \
+                   API_TOKEN: tok_live_abc123\n";
+    let out = redact(compose);
+    assert!(!out.contains("tok_live_abc123"), "{out:?}");
+    let out = redact("db_token:\nPOSTGRES_PASSWORD: hunter2x");
+    assert!(!out.contains("hunter2x"), "{out:?}");
+}
+
+/// A key glued to a token that a rule masked keeps its own value masked.
+#[test]
+fn test_redactor_masks_the_value_of_a_key_glued_to_a_masked_prefix() {
+    for input in [
+        "AccountKey=abc+apiKey: LEAKX",
+        "Authorization: Basic abcdb_password: LEAKX",
+    ] {
+        let out = redact(input);
+        assert!(!out.contains("LEAKX"), "{input:?} -> {out:?}");
+    }
+}
+
+/// Once the budget of the nested search of a line is used up by the key that
+/// is glued to a masked token, the later keys of that line are masked too: the
+/// guard of that key covers its own value only.
+#[test]
+fn test_redactor_used_up_budget_keeps_later_keys_of_the_line_masked() {
+    // Searches values of about 30 KB in total, below the budget of the line.
+    let busy = format!("{}z", "apiKey=".repeat(93));
+    for tail in ["signing_key=\"two words\"", "apiKey: two words"] {
+        let input = format!(
+            "{busy} Authorization: Basic abc_apiKey={} {tail}\nnext: visible",
+            "Y".repeat(3000)
+        );
+        let out = redact(&input);
+        assert!(!out.contains("words"), "{tail}: {out:?}");
+        assert!(out.ends_with("\nnext: visible"), "{tail}: {out:?}");
     }
 }

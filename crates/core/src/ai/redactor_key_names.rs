@@ -230,12 +230,13 @@ pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
 const NESTED_SCAN_LIMIT: usize = 4096;
 
 /// Total length of the values that [`name_value_spans`] searches again in one
-/// text, counted from the start of the text, so the decision at a position
-/// never depends on text that comes later. Once it is used up, the rest of the
-/// line of the key is masked as a whole without the search (fail closed).
-/// Together with [`NESTED_SCAN_LIMIT`] this bounds the work on crafted output
-/// of repeated keys to a constant on top of one pass over the text, however
-/// often the live view redacts it.
+/// line. The count starts at the start of each line, so the decision at a
+/// position depends neither on text that comes later nor on how much text the
+/// view starts with: the live view redacts a window of the output and shows
+/// what the final result shows. Once it is used up, the rest of the line of the
+/// key is masked as a whole without the search (fail closed). Together with
+/// [`NESTED_SCAN_LIMIT`] this bounds the work on crafted output of repeated
+/// keys to a constant per line on top of one pass over the text.
 const NESTED_SCAN_BUDGET: usize = 32 * 1024;
 
 /// The spans of [`NAME_VALUE`]. A one-word value may contain the key of a
@@ -243,11 +244,42 @@ const NESTED_SCAN_BUDGET: usize = 32 * 1024;
 /// reaches further than that word, so the search continues behind each key
 /// instead of behind its value, as long as the limits above allow it.
 fn name_value_spans(text: &str, spans: &mut Vec<Span>) {
-    name_value_spans_with(text, spans, NESTED_SCAN_BUDGET);
+    let searched = name_value_spans_with(text, spans, NESTED_SCAN_BUDGET);
+    #[cfg(test)]
+    work_count::add(searched);
+    #[cfg(not(test))]
+    let _ = searched;
 }
 
-fn name_value_spans_with(text: &str, spans: &mut Vec<Span>, mut budget: usize) {
+/// The work of the nested search over all calls of one test thread, so a test
+/// of a longer run (the live view redacts the same lines again and again) can
+/// count it instead of timing it.
+#[cfg(test)]
+pub(super) mod work_count {
+    use std::cell::Cell;
+
+    thread_local! {
+        static SEARCHED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(in crate::ai) fn add(searched: usize) {
+        SEARCHED.with(|c| c.set(c.get() + searched));
+    }
+
+    /// Returns the total length searched again since the last call and resets it.
+    pub(in crate::ai) fn take() -> usize {
+        SEARCHED.with(|c| c.replace(0))
+    }
+}
+
+/// [`name_value_spans`] with the budget of each line given. Returns the total
+/// length of the values that were searched again, which tests count.
+fn name_value_spans_with(text: &str, spans: &mut Vec<Span>, line_budget: usize) -> usize {
     let mut pos = 0;
+    let mut searched = 0;
+    // The line the budget belongs to: its end and what is left of it.
+    let mut line_end = 0;
+    let mut budget = 0;
     while let Some(caps) = NAME_VALUE.captures_at(text, pos) {
         let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) else {
             break;
@@ -256,25 +288,31 @@ fn name_value_spans_with(text: &str, spans: &mut Vec<Span>, mut budget: usize) {
             pos = k.end();
             continue;
         };
+        if k.start() >= line_end {
+            line_end = text[k.start()..]
+                .find(['\r', '\n'])
+                .map_or(text.len(), |p| k.start() + p);
+            budget = line_budget;
+        }
         let guard = guard(text, key);
         let inner = v.end() - k.end();
+        spans.push(Span::guarded(v.start(), v.end(), guard));
         if inner > NESTED_SCAN_LIMIT {
-            spans.push(Span::guarded(v.start(), v.end(), guard));
             pos = v.end();
         } else if inner > budget {
-            // Budget used up: everything up to the end of the line may hold
-            // further keys, mask it all.
-            let line_end = text[v.end()..]
-                .find(['\r', '\n'])
-                .map_or(text.len(), |p| v.end() + p);
-            spans.push(Span::guarded(v.start(), line_end, guard));
+            // Budget used up: the rest of the line may hold further keys, mask
+            // it all. The guard belongs to the key's value alone: a later key
+            // is not covered by the key glued to a token that the rule list
+            // masked.
+            spans.push(Span::new(v.end(), line_end));
             pos = line_end;
         } else {
-            spans.push(Span::guarded(v.start(), v.end(), guard));
             budget -= inner;
+            searched += inner;
             pos = k.end();
         }
     }
+    searched
 }
 
 /// The first keyword or secret stem of a key name: what the name is built
@@ -403,21 +441,27 @@ pub(super) fn indent_of(line: &str) -> Option<usize> {
 mod tests {
     use super::*;
 
-    fn spans_with(text: &str, budget: usize) -> Vec<(usize, usize)> {
+    fn spans_with(text: &str, budget: usize) -> Vec<Span> {
         let mut spans = Vec::new();
         name_value_spans_with(text, &mut spans, budget);
-        spans.iter().map(|s| (s.lo, s.hi)).collect()
+        spans
     }
 
-    fn masked(text: &str, spans: &[(usize, usize)]) -> String {
+    fn masked(text: &str, spans: &[Span]) -> String {
         let mut out = text.to_string();
-        for &(lo, hi) in spans {
-            out.replace_range(lo..hi, &"#".repeat(hi - lo));
+        for s in spans {
+            out.replace_range(s.lo..s.hi, &"#".repeat(s.hi - s.lo));
         }
         out
     }
 
-    /// With the budget used up, the rest of the line of the key is masked
+    /// One line of `apiKey=` repeated: every key is a key of its own and its
+    /// value holds all the keys behind it.
+    fn repeated_keys_line() -> String {
+        format!("{}\n", "apiKey=".repeat(580))
+    }
+
+    /// With the budget of the line used up, the rest of that line is masked
     /// (and no further), and a decision at a position does not change when text
     /// is appended behind it.
     #[test]
@@ -431,48 +475,80 @@ next line"#;
         assert!(out.ends_with("#\nnext line"), "{out}");
         let longer = format!("{text}\n{}", "x ".repeat(1000));
         let spans_longer = spans_with(&longer, 10);
-        let in_text: Vec<_> = spans_longer.iter().filter(|s| s.1 <= text.len()).collect();
+        let in_text: Vec<_> = spans_longer.iter().filter(|s| s.hi <= text.len()).collect();
         assert_eq!(in_text.len(), spans.len());
-        assert!(in_text.iter().zip(&spans).all(|(a, b)| **a == *b));
+        assert!(in_text
+            .iter()
+            .zip(&spans)
+            .all(|(a, b)| (a.lo, a.hi) == (b.lo, b.hi)));
     }
 
-    /// The budget depends on what came before, never on the length of the
-    /// text: the same short minified JSON is searched in full whether the
-    /// text is short or has a long tail.
+    /// Only the value of the key carries its guard. The rest of the line is
+    /// masked without one: a key glued to a token that the rule list masked
+    /// does not cover the later keys of the line.
+    #[test]
+    fn test_used_up_budget_guards_the_value_but_not_the_rest_of_the_line() {
+        let text = "x_apiKey=LEAKX1 signing_key=two words";
+        let spans = spans_with(text, 3);
+        let value = spans.iter().find(|s| s.lo == 9).expect("value span");
+        assert!(value.guard.is_some());
+        let rest = spans
+            .iter()
+            .find(|s| s.hi == text.len())
+            .expect("rest span");
+        assert_eq!((rest.lo, rest.guard), (value.hi, None), "{spans:?}");
+    }
+
+    /// The budget counts from the start of each line: it depends neither on
+    /// the lines in front (the live view starts at an arbitrary line) nor on
+    /// the length of the text. The work is counted: one line searches
+    /// again values of up to the budget in total, and every further line
+    /// searches the same amount, which a budget for the whole text, or none
+    /// at all, would not.
+    #[test]
+    fn test_nested_search_work_is_counted_per_line() {
+        let line = repeated_keys_line();
+        let one = name_value_spans_with(&line, &mut Vec::new(), NESTED_SCAN_BUDGET);
+        assert!(one > NESTED_SCAN_BUDGET / 2, "{one}");
+        assert!(one <= NESTED_SCAN_BUDGET, "{one}");
+        let text = line.repeat(40);
+        let mut spans = Vec::new();
+        assert_eq!(
+            name_value_spans_with(&text, &mut spans, NESTED_SCAN_BUDGET),
+            40 * one
+        );
+        assert!(!masked(&text, &spans).contains("apiKey=apiKey"));
+        // Behind a short first line the same line searches the same amount.
+        let behind = format!("a\n{line}");
+        assert_eq!(
+            name_value_spans_with(&behind, &mut Vec::new(), NESTED_SCAN_BUDGET),
+            one
+        );
+    }
+
+    /// Short minified JSON is searched in full whether the text is short or
+    /// has a long tail.
     #[test]
     fn test_budget_does_not_depend_on_the_length_of_the_text() {
         let json = r#"{"apiKey":{"apiKey":{"apiKey":{"apiKey":{"signing_key":"two words"}}}}}"#;
         for text in [json.to_string(), format!("{json}\n{}", "z".repeat(100_000))] {
             let mut spans = Vec::new();
             name_value_spans(&text, &mut spans);
-            let out = masked(
-                &text,
-                &spans.iter().map(|s| (s.lo, s.hi)).collect::<Vec<_>>(),
-            );
-            assert!(!out.contains("words"), "{out}");
+            assert!(!masked(&text, &spans).contains("words"));
         }
     }
 
-    /// The work on the nested search is counted, not timed: all values that
-    /// are searched again in one call add up to the budget at most, however
-    /// many keys the text repeats.
+    /// The name prefix in front of a keyword that belongs to the key is cut at
+    /// [`NAME_PREFIX_MAX`] characters: the walk back over a long run of name
+    /// characters is bounded, so it never scans the same run again for each
+    /// keyword in it.
     #[test]
-    fn test_nested_search_work_is_bounded_per_call() {
-        let word = "apiKey=".repeat(580);
-        let text = format!("{word} ").repeat(250);
-        let mut spans = Vec::new();
-        name_value_spans(&text, &mut spans);
-        let searched: usize = spans.iter().filter(|s| s.hi - s.lo < 1000).count();
-        // Each searched key adds one short span; an unbounded search would add
-        // one per key in the text (145,000).
-        assert!(
-            searched * 7 <= NESTED_SCAN_BUDGET + 580 * 7 * 2,
-            "{searched}"
-        );
-        let out = masked(
-            &text,
-            &spans.iter().map(|s| (s.lo, s.hi)).collect::<Vec<_>>(),
-        );
-        assert!(!out.contains("apiKey=apiKey"));
+    fn test_name_prefix_walk_is_bounded() {
+        let text = format!("{}_password=x", "a".repeat(10_000));
+        let caps = NAME_VALUE.captures(&text).expect("a key");
+        let key = key_range(&text, &caps).expect("a key range");
+        let k = caps.name("k").expect("group k");
+        assert_eq!(key.end, k.end());
+        assert!(k.start() - key.start <= NAME_PREFIX_MAX, "{key:?}");
     }
 }

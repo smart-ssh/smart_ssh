@@ -549,9 +549,9 @@ mod tests {
     }
 
     /// Crafted output of repeated keys is masked in the live view as in the
-    /// final result: the nested-key search has a fixed budget per redaction
-    /// that never depends on later text, and past it a line is masked whole.
-    /// The work bound is counted in `redactor_key_names::tests`, not timed.
+    /// final result: the budget of the nested-key search is counted per line,
+    /// so it does not depend on where the view starts, and past it the rest of
+    /// the line of the key is masked.
     #[test]
     fn test_live_view_of_repeated_keys_is_masked_like_the_final_result() {
         let word = "apiKey=".repeat(580);
@@ -565,6 +565,49 @@ mod tests {
             "live view differs from the result"
         );
         assert!(shown.lines().count() >= 38, "{}", shown.lines().count());
+    }
+
+    /// The work of the live view on the reported shape (about 1 MB of lines of
+    /// repeated keys, chunks of 4096 bytes) is counted, not timed: each release
+    /// redacts a handful of views of a few lines, and each line searches
+    /// values of the budget of a line at most. A budget that is counted over
+    /// the view, or none at all, searches far more.
+    #[test]
+    fn test_live_view_work_on_crafted_repeated_keys_is_bounded() {
+        let raw = format!("{}\n", "apiKey=".repeat(580)).repeat(260);
+        assert!(raw.len() > 1_000_000);
+        super::super::redactor_key_names::work_count::take();
+        let shown = live_view(&raw, 4096);
+        let searched = super::super::redactor_key_names::work_count::take();
+        assert!(!shown.contains("apiKey=apiKey"), "unmasked values");
+        assert!(shown.lines().count() >= 258, "{}", shown.lines().count());
+        // At most 5 redactions per release (context, all, 3 candidates) of
+        // at most 3 lines each, 260 releases.
+        let bound = 260 * 5 * 3 * 32 * 1024;
+        assert!(searched > 0 && searched <= bound, "{searched} > {bound}");
+    }
+
+    /// After many lines of nested keys the next line is redacted the same in
+    /// the live view and in the final result: the live view starts at a later
+    /// line than the final result, and what a line shows does not depend on the
+    /// lines in front of it.
+    #[test]
+    fn test_live_view_after_many_lines_of_nested_keys_matches_the_final_result() {
+        let busy = format!("{}z\n", "apiKey=".repeat(15)).repeat(200);
+        let raw = format!(
+            "{busy}apiKey={} visible words\nnext line\nlast line\n",
+            "z".repeat(300)
+        );
+        let result = final_redaction(&raw);
+        assert!(result.contains("visible words"), "{result:?}");
+        for chunk in [97, 1000, 4096] {
+            let shown = live_view(&raw, chunk);
+            assert!(shown.contains("visible words"), "chunk {chunk}");
+            assert!(
+                result.starts_with(&shown),
+                "chunk {chunk}: differs from the result"
+            );
+        }
     }
 
     #[test]
