@@ -670,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "Reglen kræver bekræftelse",
     "FILTER_NO_RULE_MATCHED": "Ingen matchende regel fundet",
     "FILTER_RULE_PATTERN_INVALID": "Ugyldigt mønster i en filterregel. Ret mønsteret.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Serveren findes ikke længere, så filterreglen blev ikke gemt.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverindhold blev allerede læst i denne session – kræver bekræftelse",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Mulige forsøg på at smugle instruktioner ind via serverindhold registreret – kræver bekræftelse",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Anmodet via MCP – kræver altid bekræftelse",

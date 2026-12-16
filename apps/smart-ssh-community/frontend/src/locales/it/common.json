@@ -672,6 +672,7 @@
     "FILTER_RULE_CONFIRM": "La regola richiede conferma",
     "FILTER_NO_RULE_MATCHED": "Nessuna regola corrispondente trovata",
     "FILTER_RULE_PATTERN_INVALID": "Modello non valido in una regola di filtro. Corregga il modello.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Questo server non esiste più, quindi la regola di filtro non è stata salvata.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Il contenuto del server è già stato letto durante questa sessione: richiede conferma",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Rilevato possibile tentativo di iniettare istruzioni tramite il contenuto del server: richiede conferma",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Richiesto tramite MCP: richiede sempre conferma",

@@ -668,6 +668,7 @@
     "FILTER_RULE_CONFIRM": "규칙에 따라 확인이 필요합니다",
     "FILTER_NO_RULE_MATCHED": "일치하는 규칙이 없습니다",
     "FILTER_RULE_PATTERN_INVALID": "필터 규칙의 패턴이 올바르지 않습니다. 패턴을 수정하십시오.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "이 서버가 더 이상 존재하지 않아 필터 규칙이 저장되지 않았습니다.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "이 세션에서 서버 콘텐츠를 이미 읽었습니다 – 확인이 필요합니다",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "서버 콘텐츠를 통해 지시를 삽입하려는 시도가 의심됩니다 – 확인이 필요합니다",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP를 통해 요청됨 – 항상 확인이 필요합니다",

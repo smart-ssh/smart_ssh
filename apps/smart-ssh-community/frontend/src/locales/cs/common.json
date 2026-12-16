@@ -674,6 +674,7 @@
     "FILTER_RULE_CONFIRM": "Pravidlo vyžaduje potvrzení",
     "FILTER_NO_RULE_MATCHED": "Nenalezeno žádné odpovídající pravidlo",
     "FILTER_RULE_PATTERN_INVALID": "Neplatný vzor v pravidlu filtru. Opravte prosím vzor.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Tento server již neexistuje, proto nebylo pravidlo filtru uloženo.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Obsah serveru byl během této relace již přečten – vyžaduje potvrzení",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Zjištěn možný pokus o vložení pokynů přes obsah serveru – vyžaduje potvrzení",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Vyžádáno přes MCP – vždy vyžaduje potvrzení",

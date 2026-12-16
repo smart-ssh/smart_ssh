@@ -668,6 +668,7 @@
     "FILTER_RULE_CONFIRM": "ルールにより確認が必要です",
     "FILTER_NO_RULE_MATCHED": "一致するルールが見つかりません",
     "FILTER_RULE_PATTERN_INVALID": "フィルタールールのパターンが無効です。パターンを修正してください。",
+    "FILTER_RULE_SERVER_NOT_FOUND": "このサーバーは既に存在しないため、フィルタールールは保存されませんでした。",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "このセッションですでにサーバーの内容を読み取っています – 確認が必要です",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "サーバーの内容を通じて指示をインジェクションしようとする試みの可能性を検出しました – 確認が必要です",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP経由でリクエストされました – 常に確認が必要です",

@@ -670,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "Regel vereist bevestiging",
     "FILTER_NO_RULE_MATCHED": "Geen passende regel gevonden",
     "FILTER_RULE_PATTERN_INVALID": "Ongeldig patroon in een filterregel. Corrigeer het patroon.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Deze server bestaat niet meer, dus de filterregel is niet opgeslagen.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverinhoud is tijdens deze sessie al gelezen – vereist bevestiging",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Mogelijke poging tot het inbrengen van instructies via serverinhoud gedetecteerd – vereist bevestiging",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Via MCP aangevraagd – vereist altijd bevestiging",

@@ -672,6 +672,7 @@
     "FILTER_RULE_CONFIRM": "La règle exige une confirmation",
     "FILTER_NO_RULE_MATCHED": "Aucune règle correspondante trouvée",
     "FILTER_RULE_PATTERN_INVALID": "Motif invalide dans une règle de filtrage. Veuillez corriger le motif.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Ce serveur n'existe plus ; la règle de filtrage n'a donc pas été enregistrée.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Du contenu du serveur a déjà été lu pendant cette session – confirmation requise",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Tentative possible d’injection d’instructions via le contenu du serveur détectée – confirmation requise",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Demandée via MCP – exige toujours une confirmation",

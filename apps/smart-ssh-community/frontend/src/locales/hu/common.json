@@ -670,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "A szabály megerősítést igényel",
     "FILTER_NO_RULE_MATCHED": "Nem található illeszkedő szabály",
     "FILTER_RULE_PATTERN_INVALID": "Érvénytelen minta egy szűrőszabályban. Javítsa a mintát.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Ez a szerver már nem létezik, ezért a szűrőszabály nem lett mentve.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Ebben a munkamenetben már beolvastak szervertartalmat – megerősítés szükséges",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Utasítások szervertartalomon keresztüli beinjektálásának lehetséges kísérlete észlelve – megerősítés szükséges",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP-n keresztül kérve – mindig megerősítés szükséges",
