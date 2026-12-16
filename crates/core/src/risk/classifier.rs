@@ -10,7 +10,7 @@ use super::patterns::{
     SECRET_FILE_CANDIDATES, SECRET_PATH_HINTS, SECRET_READ_COMMANDS, SECRET_RELATIVE_PREFIXES,
     SFTP_SERVER_INVOCATION, SSH_KEY_GLOB_CANDIDATES,
 };
-use super::secret_directory::archives_secret_directory;
+use super::secret_directory::{archives_secret_directory, WorkBudget};
 use super::sftp_word_check::{quoted_sftp_server_invocation, sftp_server_word_check, WordCheck};
 use super::sql_statement::{destructive_sql, SQL_DESTRUCTIVE_REASON};
 use super::types::{RiskAssessment, RiskLevel};
@@ -499,6 +499,8 @@ fn extended_secret_read_reason(command: &str) -> Option<CommandCheckFinding> {
 struct NestedBudget {
     checks: std::cell::Cell<usize>,
     seen: std::cell::RefCell<std::collections::HashSet<String>>,
+    /// Work of all archive/transfer checks of the command (not per segment).
+    work: WorkBudget,
 }
 
 /// Obergrenze für rekursive Prüfungen von Code-Strings je Kommando — darüber
@@ -665,7 +667,11 @@ fn extended_secret_read_reason_in(
         }
         let reader_name = words[reader].text.rsplit('/').next().unwrap_or("");
         if ARCHIVE_COMMANDS.contains(&reader_name)
-            && archives_secret_directory(&words, cd_prefixes.as_deref().unwrap_or(&[]))
+            && archives_secret_directory(
+                &words,
+                cd_prefixes.as_deref().unwrap_or(&[]),
+                &budget.work,
+            )
         {
             return Some(CommandCheckFinding::Match(
                 "Packt oder überträgt ein Verzeichnis mit Zugangsdaten",

@@ -106,18 +106,19 @@ and asks rather than emulating the shell:
 - Any word with a bracket expression (class, negation, range) asks when it is
   relative to a `cd`/`-C` base; an absolute word with a bracket segment matches
   every secret directory name of that depth.
-- A bundle without a dash reads every following word as a possible argument,
-  however many argument letters it has. A dashed cluster reads only the next
-  word, so a dashed cluster with several argument letters before `C`
-  (`-cbCf 20 ~ x`) is not followed.
+- Only `tar` takes a bundle without a dash; it reads as many following words
+  as a possible argument as the bundle has letters (`tar czf x.tgz f1 … f10`
+  stays unrated; `scp`, `rsync`, `zip` have no such bundle). A dashed cluster
+  reads only the next word; GNU `tar` rejects a dashed cluster with several
+  argument letters before `C`, so there is nothing further to follow.
 - The check follows at most 512 candidate base directories (repeated relative
-  `-C`, or many words after a dash-less bundle) and has a work budget for the
-  whole check; either limit exhausted makes the command ask. A plain `tar czf
-  x.tgz` with many files and no dash therefore asks.
+  `-C`) and has one work budget for the whole command (path normalisation is
+  charged at its real cost); either limit exhausted makes the command ask.
 
 Not followed: working-directory changes through `cd -`/`OLDPWD`, `CDPATH`, and
 a `HOME` set at run time (also for the relative `dd` target, and beyond the
 `cd`-step limit); `tar` options from the environment (`TAR_OPTIONS`);
 `bsdtar`'s own option spellings; brace expansion; and shell-option globbing
-(`dotglob`, `extglob`) for archives. The filter engine still applies to all of
+(`dotglob`, `extglob`) for archives; zsh glob qualifiers (`*(D)`, `.ssh(/)`)
+and zsh-specific glob syntax for archives. The filter engine still applies to all of
 them.

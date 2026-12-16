@@ -2,7 +2,7 @@
 //! (issue #1725): the directory names and how arguments are resolved
 //! against `cd` targets and `tar -C`.
 
-use super::classifier::{normalize_path, ShellWord, ARCHIVE_COMMANDS};
+use super::classifier::{normalize_path, ShellWord};
 use super::patterns::SECRET_DIRECTORY_NAMES;
 
 /// Ein ganzes Verzeichnis mit Zugangsdaten (`~/.ssh`, `.gnupg`, `.aws`,
@@ -80,25 +80,41 @@ fn glob_names_secret_directory(path: &str) -> bool {
 /// Most candidate base directories followed before the check gives up and asks.
 const MAX_BASES: usize = 512;
 
-/// Work (bytes of paths built and matched) the whole check may spend before
-/// it gives up and asks, so a long crafted command cannot stall it.
+/// Work (bytes of paths built, normalised and matched) all archive checks of
+/// one command may spend before they give up and ask, so a long crafted
+/// command cannot stall the classifier.
 const WORK_BUDGET: usize = 4_000_000;
 
-/// Counts the work of one check; `spend` is false once the budget is gone.
-struct WorkBudget(usize);
+/// Counts the work of one command (shared by all its segments and nested code
+/// strings); `spend` is false once the budget is gone.
+pub(super) struct WorkBudget(std::cell::Cell<usize>);
+
+impl Default for WorkBudget {
+    fn default() -> Self {
+        Self(std::cell::Cell::new(WORK_BUDGET))
+    }
+}
 
 impl WorkBudget {
-    fn spend(&mut self, amount: usize) -> bool {
-        match self.0.checked_sub(amount.max(1)) {
+    fn spend(&self, amount: usize) -> bool {
+        match self.0.get().checked_sub(amount.max(1)) {
             Some(rest) => {
-                self.0 = rest;
+                self.0.set(rest);
                 true
             }
             None => {
-                self.0 = 0;
+                self.0.set(0);
                 false
             }
         }
+    }
+
+    /// Normalises `path`, charging its real cost: every `..`, `//` or `/./`
+    /// can cost one more pass over the whole path. `None` once the budget is gone.
+    fn normalized(&self, path: &str) -> Option<String> {
+        let passes = 1 + path.matches("..").count() + path.matches("//").count();
+        self.spend(path.len().saturating_mul(passes))
+            .then(|| normalize_path(path))
     }
 }
 
@@ -107,8 +123,8 @@ impl WorkBudget {
 /// in an option cluster (`-czCf dir …`, `-cC`), `--directory dir` and
 /// `--directory=dir`, and GNU's unambiguous long-option prefixes
 /// (`--dir`, `--direct…`). The first argument of an archiver without a dash
-/// is an old-style bundle (`tar czCf dir x.tgz`): every following word may be
-/// one of its arguments, however many argument letters it has. Every `c` of a
+/// is an old-style bundle (`tar czCf dir x.tgz`): as many following words as
+/// the bundle has letters may be its arguments. Every `c` of a
 /// cluster counts as the directory letter, since the create letter looks the
 /// same lower-cased. Reading more words as directories than tar does only
 /// errs towards asking.
@@ -125,12 +141,11 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
             values.extend(glued.or(next));
         }
     } else if let Some(cluster) = text.strip_prefix('-').or_else(|| {
+        // Only `tar` reads its first argument as option letters.
         let archiver = index
             .checked_sub(1)
             .map(|previous| words[previous].text.rsplit('/').next().unwrap_or(""));
-        archiver
-            .is_some_and(|name| ARCHIVE_COMMANDS.contains(&name))
-            .then_some(text)
+        (archiver == Some("tar")).then_some(text)
     }) {
         let dashed = text.starts_with('-');
         if dashed {
@@ -140,9 +155,9 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
         }
         if cluster.contains('c') {
             // An old-style bundle takes its option arguments (`f`, `C`, `b`, …)
-            // from the words after it, in letter order: read all of them. A
-            // dashed cluster reads only the next word.
-            let following = if dashed { 1 } else { usize::MAX };
+            // from the words after it, in letter order: read as many words as
+            // it has letters. A dashed cluster reads only the next word.
+            let following = if dashed { 1 } else { cluster.chars().count() };
             values.extend(
                 words[index + 1..]
                     .iter()
@@ -161,12 +176,17 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
 /// `tar -C /etc/ssl c private`, `tar -C ~ -C .config c gcloud`)? A relative
 /// directory option is resolved against every earlier base, as tar does for
 /// repeated `-C`.
-pub(super) fn archives_secret_directory(words: &[ShellWord], cd_prefixes: &[String]) -> bool {
-    let mut budget = WorkBudget(WORK_BUDGET);
+pub(super) fn archives_secret_directory(
+    words: &[ShellWord],
+    cd_prefixes: &[String],
+    budget: &WorkBudget,
+) -> bool {
     let mut bases: Vec<String> = cd_prefixes.to_vec();
     for index in 0..words.len() {
         for dir in directory_option_values(words, index) {
-            let dir = normalize_path(dir.trim_end_matches('/'));
+            let Some(dir) = budget.normalized(dir.trim_end_matches('/')) else {
+                return true;
+            };
             let mut added = vec![format!("{dir}/")];
             if !dir.starts_with(['/', '~']) {
                 added.extend(bases.iter().map(|base| format!("{base}{dir}/")));
@@ -188,7 +208,9 @@ pub(super) fn archives_secret_directory(words: &[ShellWord], cd_prefixes: &[Stri
         if !budget.spend(word.text.len()) {
             return true;
         }
-        let normalized = normalize_path(&word.text);
+        let Some(normalized) = budget.normalized(&word.text) else {
+            return true;
+        };
         if names_secret(&normalized) {
             return true;
         }
@@ -200,10 +222,10 @@ pub(super) fn archives_secret_directory(words: &[ShellWord], cd_prefixes: &[Stri
             return true;
         }
         for base in &bases {
-            if !budget.spend(base.len() + word.text.len()) {
+            let Some(joined) = budget.normalized(&format!("{base}{}", word.text)) else {
                 return true;
-            }
-            if names_secret(&normalize_path(&format!("{base}{}", word.text))) {
+            };
+            if names_secret(&joined) {
                 return true;
             }
         }

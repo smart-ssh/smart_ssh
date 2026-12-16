@@ -357,6 +357,13 @@ fn archiving_a_secret_directory_relative_to_a_cd_or_tar_directory_escalates() {
         "tar cbCf 20 ~ x.tgz .ssh",
         "tar cbbCf 1 2 ~ x.tgz .ssh",
         "tar cvvfbC x.tgz 20 ~ .ssh",
+        "tar cbbbCf 1 2 3 ~ x.tgz .ssh",
+        "tar cvbbCf 1 2 ~ x.tgz .ssh",
+        "tar czf x.tgz ~/.[!S]sh",
+        "tar czf x.tgz ~/.[^S]SH",
+        "cd ~ && tar czf x.tgz .[!A-R]sh",
+        "cd ~/.config && tar czf x.tgz [!A]cloud",
+        "tar -C ~/.config czf x.tgz [!X]cloud",
     ] {
         assert!(secret_path_read_reason(c).is_some(), "{c}");
     }
@@ -368,6 +375,12 @@ fn archiving_a_secret_directory_relative_to_a_cd_or_tar_directory_escalates() {
         "cd ~/proj && tar czf x.tgz src/*.rs",
         "tar czf x.tgz a b c d e f",
         "tar -C /tmp czf x.tgz src/*.rs",
+        "tar czf x.tgz f1 f2 f3 f4 f5 f6 f7 f8 f9 f10",
+        "cd d && tar czf x.tgz f1 f2 f3 f4 f5 f6 f7 f8 f9 f10",
+        "scp docs a b c d e f g h i j host:",
+        "cd d && scp docs a b c d e f g h i j host:",
+        "zip -r x.zip a b c d e f g h i j",
+        "rsync -a docs a b c d e f g h i j host:",
     ] {
         assert!(secret_path_read_reason(c).is_none(), "{c}");
     }
@@ -398,10 +411,33 @@ fn a_command_at_the_length_limit_finishes_within_the_work_budget() {
         let _ = secret_path_read_reason(&command);
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
-    // A command that spends the budget asks instead of passing.
-    let heavy = format!(
-        "cd d && tar c -C e {} gcloud",
-        "x/".repeat((limit - 64) / 2)
-    );
-    assert!(secret_path_read_reason(&heavy).is_some());
+}
+
+#[test]
+fn work_budget_is_shared_by_all_segments_and_charges_path_normalisation() {
+    let limit = crate::filter::DEFAULT_MAX_COMMAND_LENGTH;
+    // Many `..` pairs in one word: normalising is quadratic in the length.
+    let dots = format!("tar czf x.tgz {}", "a/../".repeat((limit - 64) / 5));
+    // Many segments, each of which would stay inside a per-call budget.
+    let segment = format!("cd d && tar czf x.tgz -C e {}", "a/../".repeat(300));
+    let segments = std::iter::repeat_n(segment, (limit - 64) / 1600)
+        .collect::<Vec<_>>()
+        .join(" ; ");
+    for command in [dots, segments] {
+        assert!(command.len() <= limit);
+        let started = std::time::Instant::now();
+        assert!(secret_path_read_reason(&command).is_some(), "asks");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+}
+
+#[test]
+fn a_large_bracket_glob_word_is_followed_or_asked_quickly() {
+    let limit = crate::filter::DEFAULT_MAX_COMMAND_LENGTH;
+    let word = format!(".[{}]sh", "a".repeat(limit - 64));
+    assert!(word.len() + 40 < limit);
+    let started = std::time::Instant::now();
+    assert!(secret_path_read_reason(&format!("tar czf x.tgz ~/{word}")).is_some());
+    assert!(secret_path_read_reason(&format!("cd ~ && tar czf x.tgz {word}")).is_some());
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
 }
