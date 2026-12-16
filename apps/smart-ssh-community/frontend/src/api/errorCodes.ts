@@ -61,6 +61,7 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Opening an edit copy locally (Spec 0054, part 4)
   "EDIT_COPY_PROGRAM_REFUSED",
   "EDIT_COPY_PROGRAM_TYPE",
+  "EDIT_COPY_NO_PROGRAM",
   // SshError (crates/core/src/ssh/error.rs)
   "SSH_CONNECTION_FAILED",
   "SSH_AUTH_FAILED",
@@ -237,6 +238,9 @@ const KNOWN_ERROR_CODES = new Set<string>([
   // Muster) — bei der Schnellregel bewusst nicht, dort wird ein Vorschlag
   // angelegt und kein selbstgeschriebenes Muster.
   "FILTER_RULE_PATTERN_INVALID",
+  // Issue #2081: a server-scoped filter rule names a server that no longer
+  // exists (e.g. saved from a session whose server was just deleted).
+  "FILTER_RULE_SERVER_NOT_FOUND",
   // Spec 0101, A20: die Codes rund um das Master-Passwort.
   // „Passwort falsch" und „Datei beschädigt" sind **derselbe** Code: Sie
   // sind nach A17 nicht unterscheidbar, und ein zweiter Code wäre ein
