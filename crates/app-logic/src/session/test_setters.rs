@@ -70,10 +70,7 @@ impl Session {
     }
 
     pub fn set_command_shell_for_tests(&mut self, value: ssh_manager_core::ssh::CommandShell) {
-        self.parts.safety.posix_shell.store(
-            value == ssh_manager_core::ssh::CommandShell::Posix,
-            std::sync::atomic::Ordering::SeqCst,
-        );
+        self.parts.safety.store_command_shell(value);
     }
 
     pub fn set_chat_session_id_for_tests(&mut self, value: AsyncMutex<Option<uuid::Uuid>>) {
