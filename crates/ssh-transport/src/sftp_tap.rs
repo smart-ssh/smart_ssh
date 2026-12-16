@@ -165,6 +165,62 @@ pub(crate) fn spawn_pump(
     }
 }
 
+/// Issue #1846: ends the tap's pumps when dropped while armed, so an open
+/// that is cancelled or fails during the SFTP handshake does not leave the
+/// server's channel behind. The pumps can sit in a write the server never
+/// drains, where dropping the `russh-sftp` side alone does not reach them.
+/// [`HandshakeGuard::disarm`] hands the pumps over to the usual end rules
+/// (EOF, error, session scope) once the handshake succeeded.
+pub(crate) struct HandshakeGuard(Option<watch::Sender<bool>>);
+
+impl HandshakeGuard {
+    pub(crate) fn disarm(mut self) {
+        // Dropping the sender without a signal: the pumps stop watching.
+        self.0.take();
+    }
+}
+
+impl Drop for HandshakeGuard {
+    fn drop(&mut self) {
+        if let Some(tx) = self.0.take() {
+            let _ = tx.send(true);
+        }
+    }
+}
+
+/// Runs `fut` until the guard fires; a disarmed guard never cancels.
+async fn until_cancelled(
+    mut cancel: Option<watch::Receiver<bool>>,
+    fut: impl std::future::Future<Output = ()>,
+) {
+    let cancelled = async {
+        if let Some(rx) = cancel.as_mut() {
+            if rx.wait_for(|c| *c).await.is_ok() {
+                return;
+            }
+        }
+        std::future::pending::<()>().await
+    };
+    tokio::select! {
+        () = cancelled => {}
+        () = fut => {}
+    }
+}
+
+/// Like [`tap`], with a guard for the SFTP handshake (issue #1846): dropping
+/// the guard before [`HandshakeGuard::disarm`] stops both pumps at once.
+pub(crate) fn tap_for_open<S>(
+    stream: S,
+    spawner: Option<&ssh_manager_core::ssh::TaskSpawner>,
+) -> (DuplexStream, Arc<SftpTap>, HandshakeGuard)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let (tx, rx) = watch::channel(false);
+    let (stream, tap) = tap_inner(stream, spawner, Some(rx));
+    (stream, tap, HandshakeGuard(Some(tx)))
+}
+
 /// Schaltet den Vermittler vor `stream`. Der Rückgabe-Stream gehört
 /// `russh-sftp`, das Handle dem Aufrufer.
 ///
@@ -175,6 +231,17 @@ pub(crate) fn spawn_pump(
 pub(crate) fn tap<S>(
     stream: S,
     spawner: Option<&ssh_manager_core::ssh::TaskSpawner>,
+) -> (DuplexStream, Arc<SftpTap>)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    tap_inner(stream, spawner, None)
+}
+
+fn tap_inner<S>(
+    stream: S,
+    spawner: Option<&ssh_manager_core::ssh::TaskSpawner>,
+    cancel: Option<watch::Receiver<bool>>,
 ) -> (DuplexStream, Arc<SftpTap>)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -198,64 +265,74 @@ where
     // russh-sftp -> Server
     let up_writer = writer.clone();
     let up_gone = client_gone.clone();
-    spawn_pump(spawner, "sftp-tap-up", async move {
-        while let Ok(body) = read_packet(&mut client_rd).await {
-            let mut w = up_writer.lock().await;
-            let mut packet = (body.len() as u32).to_be_bytes().to_vec();
-            packet.extend_from_slice(&body);
-            if w.write_all(&packet).await.is_err() || w.flush().await.is_err() {
-                up_gone.notify_one();
-                return;
+    let up_cancel = cancel.clone();
+    spawn_pump(
+        spawner,
+        "sftp-tap-up",
+        until_cancelled(up_cancel, async move {
+            while let Ok(body) = read_packet(&mut client_rd).await {
+                let mut w = up_writer.lock().await;
+                let mut packet = (body.len() as u32).to_be_bytes().to_vec();
+                packet.extend_from_slice(&body);
+                if w.write_all(&packet).await.is_err() || w.flush().await.is_err() {
+                    up_gone.notify_one();
+                    return;
+                }
             }
-        }
-        let _ = up_writer.lock().await.shutdown().await;
-        up_gone.notify_one();
-    });
+            let _ = up_writer.lock().await.shutdown().await;
+            up_gone.notify_one();
+        }),
+    );
 
     // Server -> russh-sftp
     let down = shared.clone();
-    spawn_pump(spawner, "sftp-tap-down", async move {
-        let mut version_seen = false;
-        loop {
-            let body = tokio::select! {
-                read = read_packet(&mut remote_rd) => match read {
-                    Ok(body) => body,
-                    Err(_) => break,
-                },
-                () = client_gone.notified() => break,
-            };
-            match body.first().copied() {
-                Some(FXP_VERSION) => {
-                    version_seen = true;
-                    if advertises_posix_rename(&body) {
-                        down.posix_rename.store(true, Ordering::Release);
-                    }
-                }
-                Some(FXP_STATUS) => {
-                    if let Some((id, status)) = parse_status(&body) {
-                        if id >= TAP_ID_BASE {
-                            if let Some(tx) = lock_tolerating_poison(&down.pending).remove(&id) {
-                                let _ = tx.send(status);
-                            }
-                            continue;
+    spawn_pump(
+        spawner,
+        "sftp-tap-down",
+        until_cancelled(cancel, async move {
+            let mut version_seen = false;
+            loop {
+                let body = tokio::select! {
+                    read = read_packet(&mut remote_rd) => match read {
+                        Ok(body) => body,
+                        Err(_) => break,
+                    },
+                    () = client_gone.notified() => break,
+                };
+                match body.first().copied() {
+                    Some(FXP_VERSION) => {
+                        version_seen = true;
+                        if advertises_posix_rename(&body) {
+                            down.posix_rename.store(true, Ordering::Release);
                         }
                     }
+                    Some(FXP_STATUS) => {
+                        if let Some((id, status)) = parse_status(&body) {
+                            if id >= TAP_ID_BASE {
+                                if let Some(tx) = lock_tolerating_poison(&down.pending).remove(&id)
+                                {
+                                    let _ = tx.send(status);
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
+                let mut packet = (body.len() as u32).to_be_bytes().to_vec();
+                packet.extend_from_slice(&body);
+                if client_wr.write_all(&packet).await.is_err() {
+                    break;
+                }
             }
-            let mut packet = (body.len() as u32).to_be_bytes().to_vec();
-            packet.extend_from_slice(&body);
-            if client_wr.write_all(&packet).await.is_err() {
-                break;
+            if !version_seen {
+                let _ = ended_tx.send(true);
             }
-        }
-        if !version_seen {
-            let _ = ended_tx.send(true);
-        }
-        // Wartende Anfragen scheitern (Sender fallen weg), russh-sftp sieht EOF.
-        lock_tolerating_poison(&down.pending).clear();
-        let _ = client_wr.shutdown().await;
-    });
+            // Wartende Anfragen scheitern (Sender fallen weg), russh-sftp sieht EOF.
+            lock_tolerating_poison(&down.pending).clear();
+            let _ = client_wr.shutdown().await;
+        }),
+    );
 
     (client_side, shared)
 }
@@ -417,5 +494,43 @@ mod tests {
         .await
         .unwrap_or(false);
         assert!(released, "the tap still holds the remote stream");
+    }
+
+    /// Issue #1846: a server that never drains its channel leaves the up pump
+    /// stuck in a write; dropping the open's guard must still release the
+    /// remote stream.
+    #[tokio::test]
+    async fn test_tap_guard_releases_the_channel_when_the_pump_is_blocked() {
+        // Tiny remote buffer that the test never reads: the pump's write blocks.
+        let (client, mut server) = duplex(64);
+        let (mut app, tap, guard) = tap_for_open(client, None);
+        app.write_u32(4096).await.unwrap();
+        app.write_all(&[0u8; 4096]).await.unwrap();
+        tokio::task::yield_now().await;
+        drop(app);
+        // A cancelled open drops its tap handle and guard together.
+        drop(tap);
+        drop(guard);
+        // The server never reads. A write to it fails only once the pumps
+        // dropped both halves of the remote stream.
+        let released = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if server.write_all(&[0u8; 16]).await.is_err() {
+                    return;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        assert!(released.is_ok(), "the pumps still hold the remote stream");
+    }
+
+    #[tokio::test]
+    async fn test_tap_disarmed_guard_keeps_the_pumps_running() {
+        let (client, mut server) = duplex(4096);
+        let (mut app, _tap, guard) = tap_for_open(client, None);
+        guard.disarm();
+        send(&mut server, &version_packet(false)).await;
+        assert_eq!(read_packet(&mut app).await.unwrap(), version_packet(false));
     }
 }

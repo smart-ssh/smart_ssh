@@ -702,9 +702,11 @@ impl RusshTransport {
             // Cannot happen without a buffer; still fail closed.
             RequestReply::Overflow => return Err(early_overflow_error()),
         }
-        // From here the stream owns the channel: dropping it (also on error
-        // or cancellation) ends the tap's pumps, which closes the channel.
-        let (stream, tap) = crate::sftp_tap::tap(
+        // From here the stream owns the channel. Until the handshake
+        // succeeds the guard ends the tap's pumps when this future returns or
+        // is cancelled, which closes the channel even if a pump is stuck in a
+        // write the server never drains.
+        let (stream, tap, handshake_guard) = crate::sftp_tap::tap_for_open(
             CloseOnDrop::into_inner(channel).into_stream(),
             self.spawner.as_ref(),
         );
@@ -734,6 +736,7 @@ impl RusshTransport {
                 });
             }
         };
+        handshake_guard.disarm();
         client.set_timeout(russh_sftp::client::Config::default().request_timeout_secs);
         Ok(Box::new(RusshSftpSession::new(
             client,
