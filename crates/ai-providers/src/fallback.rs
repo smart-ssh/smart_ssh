@@ -24,6 +24,9 @@ use ssh_manager_core::profiles::AiAction;
 
 const ACTION_START: &str = "<!--ACTION-->";
 const ACTION_END: &str = "<!--/ACTION-->";
+/// Shortest trailing prefix of `ACTION_START` (`<!--A`) cut from an incomplete
+/// answer; shorter ones (`<!--`, a plain HTML comment opener) stay text.
+const MIN_CUT_MARKER_PREFIX: usize = "<!--A".len();
 
 /// Ergänzung für den System-Prompt im Fallback-Modus: beschreibt das
 /// erwartete Marker-/JSON-Format sowie die verfügbaren Aktionen.
@@ -78,9 +81,10 @@ pub(crate) fn parse_fallback_response(full_text: &str) -> FallbackParseResult {
 /// Text of an incomplete answer (error, length limit, stream ended without a
 /// terminal event): everything from the first `<!--ACTION-->` without a
 /// matching `<!--/ACTION-->` to the end is cut, so a half-written block never
-/// shows up as chat text. A closed block that did not parse stays text, as for
-/// a complete answer (Spec 0006, §4).
-fn parse_incomplete_fallback_response(buffer: &str) -> String {
+/// shows up as chat text. A start marker cut off at the very end (a prefix of
+/// `<!--ACTION-->` of at least `<!--A`) is cut as well. A closed block that did
+/// not parse stays text, as for a complete answer (Spec 0006, §4).
+pub(crate) fn parse_incomplete_fallback_response(buffer: &str) -> String {
     let text = parse_fallback_response(buffer).text;
     let mut from = 0;
     while let Some(rel) = text[from..].find(ACTION_START) {
@@ -89,6 +93,13 @@ fn parse_incomplete_fallback_response(buffer: &str) -> String {
         match text[after..].find(ACTION_END) {
             Some(end_rel) => from = after + end_rel + ACTION_END.len(),
             None => return text[..start].to_string(),
+        }
+    }
+    // The longest proper prefix of the start marker first, so the cut is as
+    // short as it can be; shorter than `<!--A` could be ordinary prose.
+    for len in (MIN_CUT_MARKER_PREFIX..ACTION_START.len()).rev() {
+        if text.ends_with(&ACTION_START[..len]) {
+            return text[..text.len() - len].to_string();
         }
     }
     text
@@ -460,6 +471,27 @@ mod tests {
             out,
             vec![AiEvent::TextDelta("Sure.".into()), AiEvent::TextTruncated]
         );
+    }
+
+    #[tokio::test]
+    async fn test_text_action_fallback_cut_off_start_marker_is_cut() {
+        for (text, expected) in [
+            ("Sure.<!--ACTI", "Sure."),
+            ("Sure.<!--A", "Sure."),
+            ("Sure.<!--", "Sure.<!--"),
+            ("a <!-- note", "a <!-- note"),
+        ] {
+            let (out, _) = run_fallback(vec![
+                AiEvent::TextDelta(text.to_string()),
+                AiEvent::TextTruncated,
+            ])
+            .await;
+            assert_eq!(
+                out,
+                vec![AiEvent::TextDelta(expected.into()), AiEvent::TextTruncated],
+                "{text}"
+            );
+        }
     }
 
     #[tokio::test]
