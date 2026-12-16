@@ -527,7 +527,11 @@ impl RusshTransport {
         self.open_exec_channel(command, None, false).await
     }
 
-    /// Issue #1665: waits for the server's reply to the exec request. A
+    /// Issue #1665: waits for the server's reply to the exec request (at
+    /// most `REQUEST_REPLY_TIMEOUT`). Output, exit status and `Eof` the
+    /// server sends before its reply are kept (within the early-output cap)
+    /// and come first from the returned channel; `into_stream` (SFTP over a
+    /// command) drops them. A
     /// refusal fails with `ExecUnavailable`; without stdin and with
     /// `eof_without_stdin` the channel gets EOF right after the request was
     /// accepted (like `ssh host cmd </dev/null`), so a command that reads
