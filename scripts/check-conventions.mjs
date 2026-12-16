@@ -50,7 +50,8 @@ const SHELL_SYNTAX_LIB = "shell_syntax";
  * (inherited, renamed, table form, patched, other key) is judged by what it
  * resolves to: no package other than `crates/shell-syntax` may provide the
  * `shell_syntax` library, and every resolved dependency under that crate name
- * must be that package.
+ * must be that package. Metadata is read with `--all-features` so optional
+ * dependencies are covered too.
  */
 export function checkShellSyntaxMetadata(metadata, root = REPO_ROOT) {
   const problems = [];
@@ -64,12 +65,28 @@ export function checkShellSyntaxMetadata(metadata, root = REPO_ROOT) {
   const byId = new Map(metadata.packages.map((p) => [p.id, p]));
   for (const pkg of metadata.packages) {
     const providesLib = pkg.targets.some(
-      (t) => t.name.replace(/-/g, "_") === SHELL_SYNTAX_LIB && t.kind.some((k) => /lib/.test(k)),
+      (t) => t.name.replace(/-/g, "_") === SHELL_SYNTAX_LIB && t.kind.some((k) => /lib|proc-macro/.test(k)),
     );
     if (providesLib && pkg.id !== expected.id) {
       problems.push(
         `package \`${pkg.name}\` (${norm(pkg.manifest_path)}) provides the \`${SHELL_SYNTAX_LIB}\` library; only \`${SHELL_SYNTAX_DIR}\` may (issue #2064)`,
       );
+    }
+  }
+  // Declared dependencies, whatever features enable them: an optional or
+  // target-specific entry that only a non-default feature turns on is still
+  // judged by where it points.
+  const expectedDir = expectedManifest.slice(0, -"/Cargo.toml".length);
+  for (const pkg of metadata.packages) {
+    if (!metadata.workspace_members.includes(pkg.id)) continue;
+    for (const dep of pkg.dependencies ?? []) {
+      const linkedAs = (dep.rename ?? dep.name).replace(/-/g, "_");
+      if (linkedAs !== SHELL_SYNTAX_LIB) continue;
+      if (!dep.path || norm(dep.path) !== expectedDir) {
+        problems.push(
+          `\`${pkg.name}\` declares a \`${SHELL_SYNTAX_LIB}\` dependency that does not point at the in-repo \`${SHELL_SYNTAX_DIR}\` crate (issue #2064)`,
+        );
+      }
     }
   }
   for (const node of metadata.resolve?.nodes ?? []) {
@@ -87,7 +104,7 @@ export function checkShellSyntaxMetadata(metadata, root = REPO_ROOT) {
 }
 
 function readCargoMetadata(root) {
-  const out = execFileSync("cargo", ["metadata", "--locked", "--format-version", "1"], {
+  const out = execFileSync("cargo", ["metadata", "--locked", "--all-features", "--format-version", "1"], {
     cwd: root,
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,

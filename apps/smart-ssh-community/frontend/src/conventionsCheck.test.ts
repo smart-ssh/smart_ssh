@@ -109,6 +109,25 @@ describe("check-conventions", () => {
       const other = pkg("other", "crates/other");
       expect(checkShellSyntaxMetadata(meta([other], [["core", "shell_syntax", "other"]]), R)).toHaveLength(1);
     });
+    it("fails when a feature-gated dependency is renamed to shell_syntax and points elsewhere", () => {
+      const m = meta([], good);
+      (m.packages[1] as Pkg & { dependencies?: unknown[] }).dependencies = [
+        { name: "evil", rename: "shell_syntax", path: `${R}/crates/evil`, optional: true },
+      ];
+      expect(checkShellSyntaxMetadata(m, R)).toHaveLength(1);
+    });
+    it("passes a declared dependency that points at the in-repo crate", () => {
+      const m = meta([], good);
+      (m.packages[1] as Pkg & { dependencies?: unknown[] }).dependencies = [
+        { name: "shell-syntax", path: `${R}/crates/shell-syntax` },
+      ];
+      expect(checkShellSyntaxMetadata(m, R)).toEqual([]);
+    });
+    it("fails when a proc-macro target provides the shell_syntax name", () => {
+      const evil = pkg("pm", "crates/pm", "shell_syntax");
+      evil.targets[0].kind = ["proc-macro"];
+      expect(checkShellSyntaxMetadata(meta([evil], good), R)).toHaveLength(1);
+    });
     it("fails when the in-repo crate is not a workspace member", () => {
       const m = meta([], good);
       m.workspace_members = ["core"];
