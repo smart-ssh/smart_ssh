@@ -164,7 +164,9 @@ pub(crate) fn early_overflow_error() -> SshError {
 }
 
 /// Names of the requests for the "connection closed during the …" error of
-/// [`require_accepted`]; each call site passes the one for its request.
+/// [`require_accepted`]; the PTY, shell and exec sites pass the one for their
+/// request. The SFTP open builds its own `Closed` error (see
+/// [`require_accepted_or`]).
 pub(crate) const REQUEST_PTY: &str = "Terminal-Anfrage (PTY)";
 pub(crate) const REQUEST_SHELL: &str = "Shell-Anfrage";
 pub(crate) const REQUEST_EXEC: &str = "Exec-Anfrage";
@@ -179,12 +181,23 @@ pub(crate) async fn require_accepted(
     refused: SshError,
     request: &str,
 ) -> Result<(), SshError> {
+    let closed = SshError::SessionClosed(format!("Verbindung während der {request} geschlossen"));
+    require_accepted_or(reply, channel, refused, closed).await
+}
+
+/// Like [`require_accepted`], with the error for `Closed` given directly, for
+/// a caller that tells the cases apart (the SFTP open: channel closed by the
+/// server vs. session gone).
+pub(crate) async fn require_accepted_or(
+    reply: RequestReply,
+    channel: &mut impl ReplySource,
+    refused: SshError,
+    closed: SshError,
+) -> Result<(), SshError> {
     let err = match reply {
         RequestReply::Accepted => return Ok(()),
         RequestReply::Refused => refused,
-        RequestReply::Closed => {
-            SshError::SessionClosed(format!("Verbindung während der {request} geschlossen"))
-        }
+        RequestReply::Closed => closed,
         RequestReply::TimedOut => SshError::Timeout,
         RequestReply::Overflow => early_overflow_error(),
     };
@@ -541,5 +554,38 @@ mod tests {
             }
             assert_eq!(ch.0, 1, "channel not closed for {code}");
         }
+    }
+
+    #[tokio::test]
+    async fn test_require_accepted_or_uses_given_closed_error_and_closes_channel() {
+        let cases = [
+            (RequestReply::Refused, "SSH_CHANNEL_ERROR"),
+            (RequestReply::Closed, "SSH_SESSION_CLOSED"),
+            (RequestReply::TimedOut, "SSH_TIMEOUT"),
+            (RequestReply::Overflow, "SSH_CHANNEL_ERROR"),
+        ];
+        for (reply, code) in cases {
+            let mut ch = CloseCounter::default();
+            let err = require_accepted_or(
+                reply,
+                &mut ch,
+                SshError::SftpUnavailable("refused".into()),
+                SshError::SessionClosed("closed".into()),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.code(), code);
+            assert_eq!(ch.0, 1, "channel not closed for {code}");
+        }
+        let mut ch = CloseCounter::default();
+        require_accepted_or(
+            RequestReply::Accepted,
+            &mut ch,
+            SshError::Timeout,
+            SshError::Timeout,
+        )
+        .await
+        .unwrap();
+        assert_eq!(ch.0, 0);
     }
 }

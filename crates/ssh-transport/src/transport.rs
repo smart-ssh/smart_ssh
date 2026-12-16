@@ -15,8 +15,8 @@ use crate::error::map_session_russh_error;
 use crate::exec::ExecAccumulator;
 use crate::handler::ClientHandler;
 use crate::request_reply::{
-    early_overflow_error, require_accepted, wait_for_request_reply, EarlyOutput, ReplayChannel,
-    RequestReply, REQUEST_EXEC, REQUEST_PTY, REQUEST_REPLY_TIMEOUT, REQUEST_SHELL,
+    require_accepted, require_accepted_or, wait_for_request_reply, EarlyOutput, ReplayChannel,
+    REQUEST_EXEC, REQUEST_PTY, REQUEST_REPLY_TIMEOUT, REQUEST_SHELL,
 };
 use crate::sftp::{
     map_sftp_init_error, map_sftp_subsystem_init_error, RusshSftpSession, SessionProbe,
@@ -629,32 +629,22 @@ impl RusshTransport {
         // sftp subsystem fails right away instead of after the init timeout.
         // An SFTP server speaks only after the client's INIT, so anything it
         // sends before its reply is dropped rather than replayed.
-        match wait_for_request_reply(&mut *channel, SFTP_OPEN_BACKSTOP, None).await {
-            RequestReply::Accepted => {}
-            RequestReply::Refused => {
-                return Err(SshError::SftpUnavailable(
-                    "Der Server bietet das SFTP-Subsystem nicht an (SFTP subsystem not offered by the server)"
-                        .to_string(),
-                ));
-            }
-            RequestReply::Closed => {
-                // The channel ended before the reply. With the session alive
-                // the server closed just this channel: no SFTP there.
-                return Err(if self.handle.is_closed() {
-                    SshError::SessionClosed(
-                        "Verbindung während der SFTP-Anfrage geschlossen".to_string(),
-                    )
-                } else {
-                    SshError::SftpUnavailable(
-                        "Der Server hat den SFTP-Kanal geschlossen (SFTP channel closed by the server)"
-                            .to_string(),
-                    )
-                });
-            }
-            RequestReply::TimedOut => return Err(SshError::Timeout),
-            // Cannot happen without a buffer; still fail closed.
-            RequestReply::Overflow => return Err(early_overflow_error()),
-        }
+        let reply = wait_for_request_reply(&mut *channel, SFTP_OPEN_BACKSTOP, None).await;
+        // A channel that ended before the reply with the session alive means
+        // the server closed just this channel: no SFTP there.
+        let closed = if self.handle.is_closed() {
+            SshError::SessionClosed("Verbindung während der SFTP-Anfrage geschlossen".to_string())
+        } else {
+            SshError::SftpUnavailable(
+                "Der Server hat den SFTP-Kanal geschlossen (SFTP channel closed by the server)"
+                    .to_string(),
+            )
+        };
+        let refused = SshError::SftpUnavailable(
+            "Der Server bietet das SFTP-Subsystem nicht an (SFTP subsystem not offered by the server)"
+                .to_string(),
+        );
+        require_accepted_or(reply, &mut *channel, refused, closed).await?;
         // From here the stream owns the channel. Until the handshake
         // succeeds the guard ends the tap's pumps when this future returns or
         // is cancelled, which closes the channel even if a pump is stuck in a
