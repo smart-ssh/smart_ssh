@@ -193,12 +193,21 @@ pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
     let mut spans = Vec::new();
     name_value_spans(text, &mut spans);
     let mut pos = 0;
+    let mut line = LineBudget::new(NESTED_SCAN_BUDGET);
     while let Some(caps) = PASSWORD_VALUE.captures_at(text, pos) {
         let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) else {
             break;
         };
+        let line_end = line.enter(text, k.start());
         let Some(key) = key_range(text, &caps) else {
-            pos = k.end();
+            // A bare keyword: its value is the rest of the line, read again at
+            // the next key inside it, so charge it (see `name_value_spans_with`).
+            if line.charge(v.end() - k.end() + MATCH_COST) {
+                pos = k.end();
+            } else {
+                spans.push(Span::new(v.start(), line_end));
+                pos = line_end;
+            }
             continue;
         };
         // The rest of the line contains a nested key's value, too.
@@ -284,34 +293,77 @@ pub(super) mod work_count {
     }
 }
 
+/// The search budget of the line that the current key is on, see
+/// [`NESTED_SCAN_BUDGET`]; the line and its budget are set up at the first key
+/// on it.
+struct LineBudget {
+    cap: usize,
+    line_end: usize,
+    left: usize,
+}
+
+impl LineBudget {
+    fn new(cap: usize) -> Self {
+        Self {
+            cap,
+            line_end: 0,
+            left: 0,
+        }
+    }
+
+    /// Makes the budget that of the line of `at`; the end of that line.
+    fn enter(&mut self, text: &str, at: usize) -> usize {
+        if at >= self.line_end {
+            self.line_end = text[at..].find(['\r', '\n']).map_or(text.len(), |p| at + p);
+            self.left = self
+                .cap
+                .min((self.line_end - at) * BUDGET_PER_LINE_BYTE + MATCH_COST);
+        }
+        self.line_end
+    }
+
+    /// Charges `cost`; `false` (and nothing charged) if the line's budget does
+    /// not cover it.
+    fn charge(&mut self, cost: usize) -> bool {
+        match self.left.checked_sub(cost) {
+            Some(left) => {
+                self.left = left;
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 /// [`name_value_spans`] with the budget of each line given. Returns the total
 /// length of the values that were searched again, which tests count.
 fn name_value_spans_with(text: &str, spans: &mut Vec<Span>, line_budget: usize) -> usize {
     let mut pos = 0;
     let mut searched = 0;
-    // The line the budget belongs to: its end and what is left of it.
-    let mut line_end = 0;
-    let mut budget = 0;
+    let mut line = LineBudget::new(line_budget);
     while let Some(caps) = NAME_VALUE.captures_at(text, pos) {
         let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) else {
             break;
         };
+        let line_end = line.enter(text, k.start());
+        let inner = v.end() - k.end() + MATCH_COST;
         let Some(key) = key_range(text, &caps) else {
-            pos = k.end();
+            // A bare keyword is the rule list's, but the search for keys behind
+            // it reads its value again and again: charge it like any key.
+            if line.charge(inner) {
+                searched += inner;
+                pos = k.end();
+            } else {
+                spans.push(Span::new(v.start(), line_end));
+                pos = line_end;
+            }
             continue;
         };
-        if k.start() >= line_end {
-            line_end = text[k.start()..]
-                .find(['\r', '\n'])
-                .map_or(text.len(), |p| k.start() + p);
-            budget = line_budget.min((line_end - k.start()) * BUDGET_PER_LINE_BYTE + MATCH_COST);
-        }
         let guard = guard(text, key);
-        let inner = v.end() - k.end() + MATCH_COST;
         spans.push(Span::guarded(v.start(), v.end(), guard));
         if inner - MATCH_COST > NESTED_SCAN_LIMIT {
             pos = v.end();
-        } else if inner > budget {
+        } else if !line.charge(inner) {
             // Budget used up: the rest of the line may hold further keys, mask
             // it all. The guard belongs to the key's value alone: a later key
             // is not covered by the key glued to a token that the rule list
@@ -325,7 +377,6 @@ fn name_value_spans_with(text: &str, spans: &mut Vec<Span>, line_budget: usize) 
             spans.push(Span::new(rest, line_end));
             pos = line_end;
         } else {
-            budget -= inner;
             searched += inner;
             pos = k.end();
         }
