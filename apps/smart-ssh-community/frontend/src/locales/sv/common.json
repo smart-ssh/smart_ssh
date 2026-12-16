@@ -670,7 +670,7 @@
     "FILTER_RULE_CONFIRM": "Regeln kräver bekräftelse",
     "FILTER_NO_RULE_MATCHED": "Ingen matchande regel hittades",
     "FILTER_RULE_PATTERN_INVALID": "Ogiltigt mönster i en filterregel. Rätta mönstret.",
-    "FILTER_RULE_SERVER_NOT_FOUND": "Servern finns inte längre, så filterregeln sparades inte.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Servern finns inte längre. Välj en annan server eller ett annat omfång för regeln.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverinnehåll har redan lästs under den här sessionen – kräver bekräftelse",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Möjligt försök att injicera instruktioner via serverinnehåll upptäcktes – kräver bekräftelse",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Begärt via MCP – kräver alltid bekräftelse",

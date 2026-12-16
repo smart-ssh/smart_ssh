@@ -29,9 +29,10 @@ pub(crate) fn pattern_from_parts(
 /// Eigener Typ statt [`PolicyStoreError`], weil das Schreiben einer Regel
 /// aus zwei Gründen scheitern kann und das Frontend sie unterscheiden muss:
 /// ein Muster, das sich nicht übersetzen lässt (trägt den stabilen Code
-/// `FILTER_RULE_PATTERN_INVALID`), und ein Fehler des Speichers (trägt
-/// keinen Code). `PolicyStoreError` selbst
-/// kann keinen Code tragen.
+/// `FILTER_RULE_PATTERN_INVALID`), und ein Fehler des Speichers (trägt den
+/// Code, den `PolicyStoreError` selbst liefert, z. B.
+/// `FILTER_RULE_SERVER_NOT_FOUND` für einen nicht (mehr) vorhandenen Server
+/// oder `POLICY_RULE_NOT_FOUND`, sonst den allgemeinen `STORE_*`-Code).
 ///
 /// **Bewusst weder `Display` noch `Error`:** Die generische
 /// `From<E: Display>`-Umwandlung würde den Typ sonst ohne

@@ -126,3 +126,41 @@ async fn test_issue_2081_delete_racing_with_save_leaves_no_orphan() {
     assert_eq!(err, PolicyStoreError::ServerNotFound(sid(A)));
     assert_eq!(count(&store).await, 0);
 }
+
+/// The check must read through the write's own transaction: the server is
+/// deleted inside an open (uncommitted) transaction, then the rule is written
+/// on that transaction. A check on another connection would still see the
+/// row (and, with the pool of one connection, block until the timeout).
+#[tokio::test]
+async fn test_issue_2081_check_runs_on_the_writes_own_transaction() {
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path()).await;
+    let timeout = Duration::from_secs(10);
+
+    let mut tx = store.pool.begin().await.unwrap();
+    sqlx::query("DELETE FROM servers WHERE id = ?")
+        .bind(A)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let scope = Scope::Server(sid(A));
+    let err = tokio::time::timeout(
+        timeout,
+        crate::policy_store::write_rule(&mut tx, &rule(scope.clone())),
+    )
+    .await
+    .expect("the check must use the transaction's connection")
+    .unwrap_err();
+    assert_eq!(err, PolicyStoreError::ServerNotFound(sid(A)));
+    let err = tokio::time::timeout(
+        timeout,
+        crate::policy_store::ensure_scope_target_exists(&mut tx, &scope),
+    )
+    .await
+    .expect("the check must use the transaction's connection")
+    .unwrap_err();
+    assert_eq!(err, PolicyStoreError::ServerNotFound(sid(A)));
+    tx.rollback().await.unwrap();
+    assert_eq!(count(&store).await, 0);
+}

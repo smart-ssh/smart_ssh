@@ -670,7 +670,7 @@
     "FILTER_RULE_CONFIRM": "Kural onay gerektiriyor",
     "FILTER_NO_RULE_MATCHED": "Eşleşen kural bulunamadı",
     "FILTER_RULE_PATTERN_INVALID": "Bir filtre kuralında geçersiz desen. Lütfen deseni düzeltin.",
-    "FILTER_RULE_SERVER_NOT_FOUND": "Bu sunucu artık yok, bu nedenle filtre kuralı kaydedilmedi.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Bu sunucu artık yok. Kural için başka bir sunucu veya başka bir kapsam seçin.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Sunucu içeriği bu oturumda zaten okundu – onay gerektirir",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Sunucu içeriği üzerinden talimat enjekte etme girişimi olasılığı algılandı – onay gerektirir",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP üzerinden istendi – her zaman onay gerektirir",

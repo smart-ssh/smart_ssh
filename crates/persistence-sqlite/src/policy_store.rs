@@ -180,7 +180,7 @@ impl StoredRule {
 /// no row and stays allowed; this is the write boundary only, evaluation is
 /// untouched. Compares on the parsed id (`ServerId` is a `Uuid`), rendered the
 /// way `servers.id` is stored.
-async fn ensure_scope_target_exists(
+pub(crate) async fn ensure_scope_target_exists(
     conn: &mut sqlx::SqliteConnection,
     scope: &Scope,
 ) -> Result<(), PolicyStoreError> {
@@ -206,7 +206,7 @@ async fn ensure_scope_target_exists(
 /// The one place that inserts a `filter_rules` row (plain `INSERT`, a
 /// conflicting id fails). Checks the scope's server first, on the same
 /// connection, so callers pass the connection of their transaction.
-async fn write_rule(
+pub(crate) async fn write_rule(
     conn: &mut sqlx::SqliteConnection,
     rule: &StoredRule,
 ) -> Result<(), PolicyStoreError> {

@@ -670,7 +670,7 @@
     "FILTER_RULE_CONFIRM": "Sääntö vaatii vahvistuksen",
     "FILTER_NO_RULE_MATCHED": "Täsmäävää sääntöä ei löytynyt",
     "FILTER_RULE_PATTERN_INVALID": "Suodatussäännössä on virheellinen kuvio. Korjaa kuvio.",
-    "FILTER_RULE_SERVER_NOT_FOUND": "Palvelinta ei enää ole, joten suodatussääntöä ei tallennettu.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Palvelinta ei enää ole. Valitse toinen palvelin tai säännölle toinen kattavuus.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Palvelimen sisältöä on jo luettu tämän istunnon aikana – vaatii vahvistuksen",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Palvelimen sisällön kautta havaittiin mahdollinen ohjeiden syöttöyritys – vaatii vahvistuksen",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Pyydetty MCP:n kautta – vaatii aina vahvistuksen",

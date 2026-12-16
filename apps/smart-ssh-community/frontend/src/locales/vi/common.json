@@ -668,7 +668,7 @@
     "FILTER_RULE_CONFIRM": "Quy tắc yêu cầu xác nhận",
     "FILTER_NO_RULE_MATCHED": "Không tìm thấy quy tắc phù hợp",
     "FILTER_RULE_PATTERN_INVALID": "Mẫu không hợp lệ trong một quy tắc lọc. Vui lòng sửa lại mẫu.",
-    "FILTER_RULE_SERVER_NOT_FOUND": "Máy chủ này không còn tồn tại nên quy tắc lọc chưa được lưu.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Máy chủ này không còn tồn tại. Hãy chọn máy chủ khác hoặc phạm vi khác cho quy tắc.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Nội dung từ máy chủ đã được đọc trong phiên này – cần xác nhận",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Phát hiện khả năng có nỗ lực chèn chỉ thị qua nội dung máy chủ – cần xác nhận",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Được yêu cầu qua MCP – luôn cần xác nhận",
