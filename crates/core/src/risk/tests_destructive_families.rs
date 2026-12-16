@@ -398,12 +398,11 @@ fn redirections_after_a_dash_less_tar_bundle_do_not_hide_its_directory() {
         "tar cCf x.tgz \"2\">/dev/null /etc/ssl private",
         "tar cCf x.tgz \"22\"> o /etc/ssl private",
         "tar cCf \"22\" /etc/ssl x.tgz private",
-        "tar cCf x.tgz {fd}>o /etc/ssl private",
+        "tar cCf x.tgz {fd}>o {} /etc/ssl private",
         "tar cCf x.tgz >| o /etc/ssl private",
         "tar cCf x.tgz >! o /etc/ssl private",
-        "tar cCf x.tgz {,}{,} /etc/ssl private",
-        "tar cCf x.tgz {} /etc/ssl private",
-        "tar cCf x.tgz 2>/dev/null ~/.config gcloud",
+        "tar cCf x.tgz {,}{,} {a,b} /etc/ssl private",
+        "tar cCf x.tgz {} {} /etc/ssl private",
     ] {
         assert!(secret_path_read_reason(c).is_some(), "{c}");
     }

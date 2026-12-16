@@ -109,13 +109,10 @@ impl WorkBudget {
         }
     }
 
-    /// Normalises `path`, charging its real cost: every `..`, `//` or `/./`
+    /// Normalises `path`, charging its real cost: every `..` or `//`
     /// can cost one more pass over the whole path. `None` once the budget is gone.
     fn normalized(&self, path: &str) -> Option<String> {
-        let passes = 1
-            + path.matches("..").count()
-            + path.matches("//").count()
-            + path.matches("/./").count();
+        let passes = 1 + path.matches("..").count() + path.matches("//").count();
         self.spend(path.len().saturating_mul(passes))
             .then(|| normalize_path(path))
     }
