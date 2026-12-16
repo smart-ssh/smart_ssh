@@ -256,7 +256,7 @@ fn without_redirections(form: &str, words: Vec<PrefixWord>) -> Vec<PrefixWord> {
             continue;
         };
         let (before, operator) = raw.split_at(at);
-        if !is_descriptor(before) {
+        if !is_descriptor(before, operator) {
             // Read the part before the operator as a word of its own.
             let own = prefix_words(before);
             kept.extend(own.into_iter().map(|part| PrefixWord {
@@ -270,12 +270,12 @@ fn without_redirections(form: &str, words: Vec<PrefixWord>) -> Vec<PrefixWord> {
     kept
 }
 
-/// Whether `text` in front of a redirection operator belongs to it: nothing,
-/// `&`, a file descriptor number or a `{name}` variable.
-fn is_descriptor(text: &str) -> bool {
+/// Whether `text` in front of the redirection `operator` belongs to it:
+/// nothing, a file descriptor number or a `{name}` variable. Digits stay a
+/// word in front of an operator that starts with `&` (`2&>file`), as in bash.
+fn is_descriptor(text: &str, operator: &str) -> bool {
     text.is_empty()
-        || text == "&"
-        || text.chars().all(|c| c.is_ascii_digit())
+        || (!operator.starts_with('&') && text.chars().all(|c| c.is_ascii_digit()))
         || text
             .strip_prefix('{')
             .and_then(|rest| rest.strip_suffix('}'))
@@ -409,4 +409,19 @@ fn followed_by_binary_operator(
     args.get(i + 1).is_some_and(|next| {
         kind(next) == Operand::Literal && TEST_BINARY_OPERATORS.contains(&next.text.as_str())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn digits_are_a_descriptor_only_before_an_operator_not_starting_with_ampersand() {
+        assert!(is_descriptor("2", ">file"));
+        assert!(is_descriptor("2", "<file"));
+        assert!(is_descriptor("", "&>file"));
+        assert!(!is_descriptor("2", "&>file"));
+        assert!(!is_descriptor("2", "&>>file"));
+        assert!(is_descriptor("{fd}", ">file"));
+    }
 }

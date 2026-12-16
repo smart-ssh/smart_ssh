@@ -301,6 +301,14 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         "compgen -P>/dev/null -- -W q x",
         "mapfile -d>/dev/null -- -C id",
         "compgen -P 2>/dev/null -- -W q x",
+        // A well-formed redirection in front of a glued one.
+        "printf 2>/dev/null -v>/dev/null 'a[x]' %s 1",
+        "test >/dev/null -v&>/dev/null 'a[x]'",
+        "compgen 2>/dev/null -W>/dev/null q x",
+        // A value-taking option in front of a glued redirection.
+        "compgen -P -W>/dev/null q x",
+        "compgen -o -W&>/dev/null q x",
+        "compgen -P -v>/dev/null -W q x",
     ] {
         assert_never_autoexec(cmd).await;
         assert_confirm_parse_ambiguous(allow_printf_and_echo(), cmd).await;
