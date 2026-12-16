@@ -44,7 +44,10 @@ impl Lexer<'_> {
             Some(b'(') if self.peek_at(2) == Some(b'(') => self.arithmetic()?,
             Some(b'(') => self.command_substitution()?,
             Some(b'{') => self.nested(|lexer| lexer.braced_expansion(ctx))?,
-            Some(b'[') => self.arithmetic_bracket()?,
+            // DIALECT: only bash reads `$[…]` as arithmetic; dash, ksh93,
+            // mksh, posh, ash and bash 3.2 in POSIX mode read other words, so
+            // the end of the expansion differs.
+            Some(b'[') => return Err(LexError::AmbiguousConstruct),
             // DIALECT: only bash reads `$'…'` inside `"${…}"` (`extquote`);
             // elsewhere the shells disagree about where it ends.
             Some(b'\'') if matches!(ctx, Ctx::HereDoc | Ctx::ParamQuoted) => {
@@ -169,7 +172,7 @@ impl Lexer<'_> {
         let start = self.pos;
         let parts = self.nested(|lexer| {
             lexer.bump_n(3);
-            let parts = lexer.arithmetic_body(false)?;
+            let parts = lexer.arithmetic_body()?;
             lexer.bump_n(2);
             Ok(parts)
         });
@@ -180,19 +183,10 @@ impl Lexer<'_> {
         }
     }
 
-    /// `$[…]`.
-    fn arithmetic_bracket(&mut self) -> Res<WordPart> {
-        let start = self.pos;
-        self.bump_n(2);
-        let parts = self.nested(|lexer| lexer.arithmetic_body(true))?;
-        self.bump();
-        Ok(part(PartKind::ArithmeticBracket(parts), start, self.pos))
-    }
-
-    /// The expression up to the `))` (or `]`) that ends it; the cursor stays
-    /// on it. Parentheses (brackets) nest and quotes protect them.
-    pub(super) fn arithmetic_body(&mut self, bracket: bool) -> Res<Vec<WordPart>> {
-        let (open, close) = if bracket { (b'[', b']') } else { (b'(', b')') };
+    /// The expression up to the `))` that ends it; the cursor stays on
+    /// it. Parentheses nest and quotes protect them.
+    pub(super) fn arithmetic_body(&mut self) -> Res<Vec<WordPart>> {
+        let (open, close) = (b'(', b')');
         let mut parts = Vec::new();
         let mut depth = 0usize;
         loop {
@@ -206,13 +200,13 @@ impl Lexer<'_> {
                     self.bump();
                     push_literal(&mut parts, at, self.pos);
                 }
-                _ if byte == close && !bracket && self.peek_at(1) == Some(b'\\') => {
+                _ if byte == close && self.peek_at(1) == Some(b'\\') => {
                     // `)\<newline>)` is `))` for the shell.
                     self.bump();
                     self.refuse_continuation_before(|b| b == b')')?;
                     return Err(LexError::UnterminatedArithmetic);
                 }
-                _ if byte == close && (bracket || self.peek_at(1) == Some(b')')) => {
+                _ if byte == close && self.peek_at(1) == Some(b')') => {
                     return Ok(parts);
                 }
                 _ if byte == close => return Err(LexError::UnterminatedArithmetic),

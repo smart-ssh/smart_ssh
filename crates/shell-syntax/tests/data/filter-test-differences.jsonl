@@ -1,24 +1,20 @@
-{"kind":"segments","reason":"ansi-c-quote","input":"echo $'\\''; probe_hidden"}
-{"kind":"segments","reason":"ansi-c-quote","input":"sudo -p $'a\\' b' reboot"}
-{"kind":"segments","reason":"ansi-c-quote","input":"sudo -p $'a\\'b c' bash -c 'reboot'"}
-{"kind":"segments","reason":"comment","input":" (Confirm/Deny, nie AutoExec) führen.\n#[tokio::test]\nasync fn test_path_shaped_allow_rule_rejects_all_adversarial_traversal_variants() {\n    let eng = engine(vec![glob_rule(\n        "}
 {"kind":"segments","reason":"comment","input":" bedeutet, sondern dass der\n/// Text ab `info` wirklich fehlt. Zusätzlich steht ein vom Redactor\n/// **nicht** erkanntes Vorkommen in derselben Eingabe, damit der Test nicht\n/// stillschweigend zur Redaction-Prüfung verkommt, falls sich der\n/// Musterstand einmal ändert.\n#[tokio::test]\nasync fn test_t3_0094_multiline_heredoc_logs_no_command_text_at_info() {\n    let command = format!(\n        "}
 {"kind":"segments","reason":"comment","input":" für jedes Teilkommando ohne passende Regel und\n/// macht die im Frontend angezeigte Begründung unleserlich lang. Jeder\n/// inhaltlich eigenständige Grund darf nur einmal vorkommen, egal wie oft\n/// er beim Zusammenführen der Teilergebnisse erneut auftritt.\n#[tokio::test]\nasync fn test_merged_reason_does_not_repeat_identical_parts_across_segments() {\n    let eng = engine(vec![]);\n    let decision = eng.evaluate(\n        "}
 {"kind":"segments","reason":"comment","input":"#,\n    ];\n    for cmd in adversarial_commands {\n        let decision = eng.evaluate(cmd, &ctx("}
 {"kind":"segments","reason":"comment","input":"#] {\n        let decision = eng.evaluate(cmd, &ctx("}
 {"kind":"segments","reason":"comment","input":", wie ohne die Regel.\n#[tokio::test]\nasync fn test_spec_0077_ta5_invalid_allow_rule_alone_never_grants_auto_exec() {\n    log_capture::start_recording();\n    let eng = engine(vec![glob_rule(\n        "}
-{"kind":"segments","reason":"comment","input":"-Confirm bleibt\n/// unabhängig davon bestehen, s. `test_nested_command_substitution_\n/// forces_confirm` oben).\n#[tokio::test]\nasync fn test_t43_substitution_depth_at_cap_parses_normally() {\n    let eng = engine(vec![]);\n    let command = nested_substitution_command(super::parser::MAX_SUBSTITUTION_DEPTH);\n\n    let trace = eng.evaluate_explained(&command, &ctx("}
 {"kind":"segments","reason":"comment","input":".\n#[tokio::test]\nasync fn test_hard_blacklist_cannot_be_overridden_by_allow_rule() {\n    let eng = engine(vec![glob_rule(\n        "}
 {"kind":"segments","reason":"comment","input":"echo \"$(#'\nprobe_hidden\n)\""}
 {"kind":"segments","reason":"comment","input":"echo \"$(#'\nrm -rf /\n)\""}
 {"kind":"segments","reason":"comment","input":"echo $(#'\nrm -rf /)"}
-{"kind":"segments","reason":"comment","input":"sudo -p $'a\\'b c' reboot # it's"}
+{"kind":"segments","reason":"error","input":"\n        ),\n    }\n}\n\n/// Spec 0043, Fund B, Testbarkeit: ein Kommando knapp UNTER dem Cap wird\n/// weiterhin normal geparst — kein Fehlalarm über die Tiefen-Cap-\n/// Begründung (die übliche "}
 {"kind":"segments","reason":"error","input":"\n        );\n    }\n}\n\n/// spec-reviewer-Fund 1: dieselbe Quoting-Erkennung greift auch für ein\n/// einzelnes `*` (nicht nur `**`) — ein einzelnes maskiertes `..`-Segment\n/// darf ebenfalls nicht mehr durchrutschen.\n#[tokio::test]\nasync fn test_path_shaped_allow_rule_rejects_escaped_single_segment_traversal() {\n    let eng = engine(vec![glob_rule(\n        "}
 {"kind":"segments","reason":"error","input":"\n        );\n    }\n}\n\n/// spec-reviewer-Fund 3: die `://`-Ausnahme aus der Muster-Klassifizierung\n/// darf auf der Kommando-Seite NICHT gelten — ein Token mit zufällig\n/// eingebettetem `://` (z. B. ein zuvor angelegtes Verzeichnis `x:`) darf\n/// die `..`-Normalisierung nicht umgehen.\n#[tokio::test]\nasync fn test_path_shaped_allow_rule_rejects_traversal_hidden_behind_embedded_url_syntax() {\n    let eng = engine(vec![glob_rule(\n        "}
 {"kind":"segments","reason":"error","input":"\n    );\n    // s. T2: Anker gegen ein trivial wahres Grün (spec-reviewer-Fund,\n    // Runde 1).\n    assert!(\n        lines.iter().any(|l| l.contains("}
 {"kind":"segments","reason":"error","input":"\n    );\n    assert!(\n        !lines.iter().any(|l| l.contains("}
 {"kind":"segments","reason":"error","input":"\n    );\n    assert_ne!(\n        trace.matched_rule,\n        Some(RuleId("}
 {"kind":"segments","reason":"error","input":"\n    );\n}\n\n/// spec-reviewer-Fund 4: eine bestehende Deny-Regel mit einem einzelnen\n/// `*` darf durch Spec 0060 NIE schwächer werden — `matches_for_user_rule`\n/// fällt für Deny/Confirm zusätzlich auf das alte, permissive Matching\n/// zurück (Oder-Verknüpfung), sodass ein legitimer (kein Traversal-)\n/// Unterverzeichnis-Zugriff weiterhin gedeckt bleibt.\n#[tokio::test]\nasync fn test_path_shaped_deny_rule_still_matches_subdirectory_like_before_the_fix() {\n    let eng = engine(vec![glob_rule(\n        "}
+{"kind":"segments","reason":"error","input":" (Confirm/Deny, nie AutoExec) führen.\n#[tokio::test]\nasync fn test_path_shaped_allow_rule_rejects_all_adversarial_traversal_variants() {\n    let eng = engine(vec![glob_rule(\n        "}
 {"kind":"segments","reason":"error","input":" sind 3 Bytes, 1 Zeichen; der\n/// Rest wird mit ASCII aufgefüllt, damit jede Bytezahl erreichbar ist und\n/// die Zeichenzahl deutlich unter der Bytezahl liegt.\nfn multibyte_command_with_bytes(total_bytes: usize) -> String {\n    let prefix = "}
 {"kind":"segments","reason":"error","input":" verlangt bzw. eine Ausgabe-Umleitung von der Engine bislang\n// überhaupt nicht als eigenständig zu bewertendes Element erkannt wurde.\n\n/// Die harmloseste denkbare Whitelist-Regel (`ls *`, das Spec-eigene\n/// Beispiel) durfte bislang trotzdem eine beliebige Datei überschreiben,\n/// weil Umleitungsziele der Engine komplett unsichtbar waren.\n#[tokio::test]\nasync fn test_output_redirection_forces_confirm_even_with_matching_allow_rule() {\n    let eng = engine(vec![glob_rule(\n        "}
 {"kind":"segments","reason":"error","input":")\n            && l.contains(&format!("}
@@ -26,15 +22,34 @@
 {"kind":"segments","reason":"error","input":"),\n        RuleAction::Deny,\n        100,\n    )]);\n\n    // Keine andere Regel: Die ungültige Deny-Regel verhält sich wie nicht\n    // vorhanden (3.2.1), der Default greift (Confirm „keine Regel\n    // gefunden"}
 {"kind":"segments","reason":"error","input":"),\n    }\n}\n\n/// Ergänzt Zeile 2 der Tabelle: die Blacklist lässt sich nicht durch eine\n/// explizite (auch hoch priorisierte) Allow-Regel aushebeln — genau die in\n/// Spec Abschnitt 3.1 verlangte Eigenschaft "}
 {"kind":"segments","reason":"error","input":").collect();\n    let mut deduped = parts.clone();\n    deduped.sort();\n    deduped.dedup();\n    assert_eq!(\n        parts.len(),\n        deduped.len(),\n        "}
+{"kind":"segments","reason":"error","input":"): Ein\n/// pfadförmiger Glob, bei dem nur **einer** der beiden Zweige übersetzt,\n/// greift weiter über den Zweig, der übersetzt — „wie nicht vorhanden"}
 {"kind":"segments","reason":"error","input":");\n\n    let events = log_capture::recorded_error_events();\n    assert!(!events.is_empty(), "}
 {"kind":"segments","reason":"error","input":");\n    for line in &events {\n        assert!(\n            !line.contains("}
 {"kind":"segments","reason":"error","input":");\n    }\n\n    let decision = eng.evaluate(&inner, &ctx("}
 {"kind":"segments","reason":"error","input":");\n}\n\n/// Spec 0077, T-A9: Ein Regex über dem Größenlimit der `regex`-\n/// Voreinstellung verhält sich wie ein Syntaxfehler (kein eigenes Limit,\n/// §8 Punkt 3).\n#[tokio::test]\nasync fn test_spec_0077_ta9_regex_over_size_limit_behaves_like_a_syntax_error() {\n    log_capture::start_recording();\n    let eng = engine(vec![\n        glob_rule(\n            "}
 {"kind":"segments","reason":"error","input":",\n            // Allow verlangt den strengen Zweig (Spec 0060) — er trägt hier\n            // nicht, die Regel matcht also nicht; die Basis-Allow-Regel\n            // `rm *` entscheidet.\n            expected_allow: "}
+{"kind":"segments","reason":"error","input":",\n            RuleAction::Allow,\n            Scope::Global,\n            0,\n        ),\n        regex_rule("}
+{"kind":"segments","reason":"error","input":",\n            RuleAction::Allow,\n            Scope::Global,\n            5,\n        ),\n        glob_rule(\n            "}
 {"kind":"segments","reason":"error","input":",\n            RuleAction::Confirm,\n            Scope::Global,\n            5,\n        ),\n    ];\n    let eng = engine(rules);\n    let decision = eng\n        .evaluate("}
 {"kind":"segments","reason":"error","input":",\n        // Doppelte Slashes / `.`-Segmente dürfen nicht versehentlich einen\n        // Ausbruch ermöglichen (werden zu einem harmlosen, aber\n        // NICHT-matchenden Pfad normalisiert, da sie das Zielverzeichnis\n        // verlassen).\n        "}
 {"kind":"segments","reason":"error","input":",\n        // Einzelnes `..`-Segment OHNE eingebettetes `/` — der Fall, den\n        // `literal_separator` allein NICHT abfängt (nur die vorgeschaltete\n        // lexikalische Normalisierung tut das, s. `pattern.rs`).\n        "}
 {"kind":"segments","reason":"error","input":",\n        // Relativer Ausbruch — `foo/bar/*`-artige bare relative Pfade\n        // gelten ebenfalls als pfadförmig (s. `is_path_shaped_pattern`),\n        // ein Ausbruch über mehrere `..` muss also auch hier scheitern.\n        "}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        0,\n    )]);\n\n    let decision = eng.evaluate("}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        0,\n    )]);\n    // "}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        0,\n    )]);\n    for cmd in [r#"}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        0,\n    )]);\n    let adversarial_commands = [\n        // Direkte `../`-Ausbrüche, unterschiedlich tief.\n        "}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        0,\n    )]);\n    let adversarial_commands = [\n        r#"}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        0,\n    )]);\n    let decision = eng\n        .evaluate("}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        0,\n    )]);\n    let decision = eng.evaluate("}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        0,\n    )]);\n    let trace = eng\n        .evaluate_explained("}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        10,\n    )]);\n    let decision = eng.evaluate("}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        10,\n    )]);\n    let decision_in = eng.evaluate("}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        100,\n    )]);\n    for cmd in [\n        "}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        100,\n    )]);\n    let decision = eng.evaluate("}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Allow,\n        Scope::Global,\n        100,\n    )]);\n    let decision_null = eng.evaluate("}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Deny,\n        Scope::Global,\n        0,\n    )]);\n    let decision = eng\n        .evaluate("}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Deny,\n        Scope::Global,\n        0,\n    )]);\n    let decision = eng.evaluate("}
+{"kind":"segments","reason":"error","input":",\n        RuleAction::Deny,\n        Scope::Global,\n        0,\n    )]);\n    let mut inner = "}
 {"kind":"segments","reason":"error","input":",\n        secret_command_0094()\n    );\n\n    let lines = evaluate_and_capture_info_lines(&command).await;\n\n    assert!(\n        !lines.iter().any(|l| l.contains(SECRET_0094)),\n        "}
 {"kind":"segments","reason":"error","input":",\n    ] {\n        let decision = eng.evaluate(cmd, &ctx("}
 {"kind":"segments","reason":"error","input":",\n    ];\n    for cmd in adversarial_commands {\n        let decision = eng.evaluate(cmd, &ctx("}
@@ -48,6 +63,7 @@
 {"kind":"segments","reason":"error","input":", &[])).await;\n\n    assert_confirm(&decision);\n    assert_pattern_error_logged("}
 {"kind":"segments","reason":"error","input":", &[])).await;\n\n    match &trace.decision {\n        Decision::Confirm { reason, .. } => {\n            assert!(\n                !reason.contains("}
 {"kind":"segments","reason":"error","input":", &[])).await;\n\n    match &trace.decision {\n        Decision::Deny { reason, .. } => {\n            assert!(\n                reason.contains("}
+{"kind":"segments","reason":"error","input":", &[])).await;\n\n    match decision {\n        Decision::Deny { .. } => {}\n        other => panic!(\n            "}
 {"kind":"segments","reason":"error","input":", &[])).await;\n        assert!(\n            !matches!(decision, Decision::AutoExec),\n            "}
 {"kind":"segments","reason":"error","input":", &[])).await;\n        assert_confirm(&decision);\n    }\n}\n\n// --- Unabhängiger Review-Pass (Spec 0002): verifizierte Bypässe ---------\n//\n// Diese drei Testgruppen bilden exakt die vom Review-Agent empirisch gegen\n// die echte Engine nachgewiesenen Umgehungen nach — vorher jeweils\n// AutoExec, obwohl Abschnitt 3.1 die Hard-Blacklist "}
 {"kind":"segments","reason":"error","input":", &[])).await;\n    // cmd2 hat keine Regel -> Confirm\n    assert_confirm(&decision);\n}\n\n/// T3: Bash-Prozess-Substitution `<(...)` und `>(...)` wird erkannt und rekursiv evaluiert.\n#[tokio::test]\nasync fn test_t3_process_substitution_forces_confirm() {\n    let eng = engine(vec![glob_rule(\n        "}
@@ -61,7 +77,10 @@
 {"kind":"segments","reason":"error","input":", &[])).await;\n    assert_confirm(&decision_out);\n}\n\n/// T4: Nicht-druckbare Steuerzeichen / Escape-Sequenzen erzwingen Ambiguous/Confirm.\n#[tokio::test]\nasync fn test_t4_control_characters_rejected() {\n    let eng = engine(vec![glob_rule(\n        "}
 {"kind":"segments","reason":"error","input":", &[])).await;\n    assert_deny(&decision);\n}\n\n/// spec-reviewer-Fund 4, Gegenprobe: die Oder-Verknüpfung darf die\n/// eigentliche Spec-0060-Verbesserung nicht rückgängig machen — ein\n/// tatsächlicher `../`-Ausbruch bleibt für Deny/Confirm weiterhin\n/// erkennbar (über das alte, permissive Matching, das den literalen\n/// String ohnehin schon traf).\n#[tokio::test]\nasync fn test_path_shaped_deny_rule_still_catches_traversal_via_permissive_fallback() {\n    let eng = engine(vec![glob_rule(\n        "}
 {"kind":"segments","reason":"error","input":", &[])).await;\n    assert_deny_or_confirm(&decision);\n}\n\n/// T2: Hintergrund-Operator `&` wird als Segment-Trenner behandelt.\n#[tokio::test]\nasync fn test_t2_ampersand_splitting() {\n    let eng = engine(vec![glob_rule(\n        "}
+{"kind":"segments","reason":"error","input":", &[]),\n    ).await;\n    let Decision::Confirm { reason, .. } = decision else {\n        panic!("}
 {"kind":"segments","reason":"error","input":", 4));\n}\n\n/// Tabellenzeile 12: bei gleicher Priorität/gleichem Scope gewinnt im\n/// Zweifel die strengere Regel (Confirm schlägt Allow).\n#[tokio::test]\nasync fn test_conflicting_rules_same_priority_prefer_stricter() {\n    let rules = vec![\n        glob_rule(\n            "}
+{"kind":"segments","reason":"error","input":", RuleAction::Deny, 100),\n    ]);\n\n    let decision = eng\n        .evaluate("}
+{"kind":"segments","reason":"error","input":"-Confirm bleibt\n/// unabhängig davon bestehen, s. `test_nested_command_substitution_\n/// forces_confirm` oben).\n#[tokio::test]\nasync fn test_t43_substitution_depth_at_cap_parses_normally() {\n    let eng = engine(vec![]);\n    let command = nested_substitution_command(super::parser::MAX_SUBSTITUTION_DEPTH);\n\n    let trace = eng.evaluate_explained(&command, &ctx("}
 {"kind":"segments","reason":"error","input":".to_string()),\n            command: "}
 {"kind":"segments","reason":"error","input":".to_string();\n    for _ in 0..(super::parser::MAX_SUBSTITUTION_DEPTH + 1) {\n        inner = format!("}
 {"kind":"segments","reason":"error","input":".to_string();\n    for _ in 0..depth {\n        cmd = format!("}
@@ -79,11 +98,15 @@
 {"kind":"segments","reason":"error","input":"echo \"$(case x in esac)\"; rm -rf /; echo \";esac)\""}
 {"kind":"segments","reason":"error","input":"echo \"${ case x in a) ;; {) ;; esac; }\"; probe_hidden; echo \"; }\""}
 {"kind":"segments","reason":"error","input":"echo \"${ case x in a) ;; {) ;; esac; }\"; rm -rf /; echo \"; }\""}
+{"kind":"segments","reason":"error","input":"echo $'\\''; probe_hidden"}
 {"kind":"segments","reason":"error","input":"echo $( (true)#'\nrm -rf /\n#'\n)"}
 {"kind":"segments","reason":"error","input":"echo a(b; c)"}
 {"kind":"segments","reason":"error","input":"echo x(a | b"}
+{"kind":"segments","reason":"error","input":"ls &>>/dev/null"}
+{"kind":"segments","reason":"error","input":"sudo -p $'a\\' b' reboot"}
+{"kind":"segments","reason":"error","input":"sudo -p $'a\\'b c' bash -c 'reboot'"}
+{"kind":"segments","reason":"error","input":"sudo -p $'a\\'b c' reboot # it's"}
 {"kind":"segments","reason":"fd-operator","input":"exec 3>&1 >/dev/null; set -T; shopt -s extdebug; trap 'printf \"%s\\0\" \"$BASH_COMMAND\" >&3; case $BASH_COMMAND in echo*|printf*|true*|case*|x=*) true;; *) false;; esac' DEBUG"}
-{"kind":"segments","reason":"fd-operator","input":"ls &>>/dev/null"}
 {"kind":"segments","reason":"fd-operator","input":"ls 2>&-"}
 {"kind":"segments","reason":"fd-operator","input":"ls 2>&1foo"}
 {"kind":"segments","reason":"fd-operator","input":"ls 2>&2"}

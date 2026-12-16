@@ -87,7 +87,7 @@ fn double_quoted_part_holds_nested_parts() {
 
 #[test]
 fn ansi_c_and_locale_quoted_parts() {
-    let w = &words(r#"$'a\'b' $"x $y""#);
+    let w = &words(r#"$'a\nb' $"x $y""#);
     assert_eq!(w[0].parts[0].kind, PartKind::AnsiCQuoted);
     assert_eq!(w[0].span.len(), 7);
     assert!(matches!(&w[1].parts[0].kind, PartKind::LocaleQuoted(inner) if inner.len() == 2));
@@ -295,14 +295,10 @@ fn backticks_with_a_backslash_are_an_error_in_every_context() {
 
 #[test]
 fn arithmetic_expansions() {
-    let input = "echo $((1 + (2*3))) $[1+2] $(( $(echo 1) ))";
+    let input = "echo $((1 + (2*3))) $(( $(echo 1) ))";
     let w = words(input);
     assert!(matches!(&w[1].parts[0].kind, PartKind::Arithmetic(_)));
-    assert!(matches!(
-        &w[2].parts[0].kind,
-        PartKind::ArithmeticBracket(_)
-    ));
-    let PartKind::Arithmetic(inner) = &w[3].parts[0].kind else {
+    let PartKind::Arithmetic(inner) = &w[2].parts[0].kind else {
         panic!()
     };
     assert!(inner
@@ -398,7 +394,7 @@ fn redirects(input: &str) -> Vec<(RedirectOp, Option<RedirectFd>)> {
 
 #[test]
 fn every_redirection() {
-    let input = "< a > b >> c >| d <> e <& 0 >& 1 &> f &>> g <<< h";
+    let input = "< a > b >> c >| d <> e <& 0 >& 1 <<< h";
     let ops: Vec<_> = redirects(input).into_iter().map(|r| r.0).collect();
     assert_eq!(
         ops,
@@ -410,8 +406,6 @@ fn every_redirection() {
             RedirectOp::ReadWrite,
             RedirectOp::DupIn,
             RedirectOp::DupOut,
-            RedirectOp::OutErr,
-            RedirectOp::AppendErr,
             RedirectOp::HereString,
         ]
     );
@@ -667,14 +661,14 @@ fn unterminated_forms() {
     assert_eq!(error_of("echo 'a"), LexError::UnterminatedSingleQuote);
     assert_eq!(error_of("echo \"a"), LexError::UnterminatedDoubleQuote);
     assert_eq!(error_of("echo $'a"), LexError::UnterminatedAnsiC);
-    assert_eq!(error_of("echo $'a\\'"), LexError::UnterminatedAnsiC);
+    assert_eq!(error_of("echo $'a\\"), LexError::UnterminatedAnsiC);
     assert_eq!(error_of("echo `a"), LexError::UnterminatedBackticks);
     assert_eq!(error_of("echo $(a"), LexError::UnterminatedSubstitution);
     assert_eq!(error_of("echo <(a"), LexError::UnterminatedSubstitution);
     assert_eq!(error_of("echo ${a:-b"), LexError::UnterminatedParameter);
     // An arithmetic attempt that does not end is refused, not read as `$(`.
     assert_eq!(error_of("echo $((1+"), LexError::AmbiguousConstruct);
-    assert_eq!(error_of("echo $[1+"), LexError::UnterminatedArithmetic);
+    assert_eq!(error_of("echo $[1+"), LexError::AmbiguousConstruct);
     assert_eq!(error_of("cat <<EOF\nx"), LexError::UnterminatedHereDoc);
     assert_eq!(error_of("cat <<EOF"), LexError::UnterminatedHereDoc);
     assert_eq!(error_of("echo a\\"), LexError::TrailingBackslash);
@@ -741,7 +735,7 @@ fn tokens_and_blanks_cover_the_input() {
     for input in [
         "echo  a \\\n b ; ls",
         "cat <<EOF\nx $(a)\nEOF\nls  # c",
-        "a && b || { c; } | d |& e &> f 2>&1",
+        "a && b || { c; } | d |& e 2>&1",
         "echo ünï ${a:-$(b)} `c` $((1))",
         "echo 'unterminated",
         "x <<-A <<'B'\n\ta\n\tA\nb\nB\n",
@@ -1278,31 +1272,34 @@ fn a_closer_of_any_kind_on_a_here_document_body_line_in_a_nested_list_is_refused
 
 #[test]
 fn compound_commands_in_a_nested_list_are_refused_at_every_end() {
-    // One row per compound-command end, in `$(…)`, backticks and a
-    // here-document body; the text after the end is what used to be hidden.
-    let ends = [
-        "(a) (b)",
-        "(a) then b",
-        "(a) !",
-        "(a) time x",
-        "(a) if b",
-        "{ a; } do b",
-        "{ a; } (b)",
-        "if a; then b; fi (c)",
-        "while a; do b; done (c)",
-        "case x in x) a;; esac (b)",
-        "[[ a ]] (b)",
-        "((a)) (b)",
+    // Every compound command and every end of one, followed by what the list
+    // driver used to read as a command (or as the end of the list), in
+    // `$(…)`, backticks and a here-document body. The space after the opening
+    // keeps `$(` from being read as `$((`.
+    let forms = [
+        "(a)",
+        "{ a; }",
+        "if a; then b; fi",
+        "while a; do b; done",
+        "case x in x) a;; esac",
+        "[[ a ]]",
+        "((a))",
         "function f { a; }",
         "coproc c { a; }",
     ];
-    for end in ends {
-        for input in [
-            format!("echo $({end}); echo y"),
-            format!("echo `{end}`; echo y"),
-            format!("cat <<E\n$({end})\nE\n"),
-        ] {
-            assert_eq!(error_of(&input), LexError::AmbiguousConstruct, "{input:?}");
+    let suffixes = [
+        "", " (b)", " then b", " !", " time x", " if b", " do b", "; c", " c", " )",
+    ];
+    for form in forms {
+        for suffix in suffixes {
+            let list = format!(" {form}{suffix}");
+            for input in [
+                format!("echo $({list}); echo y"),
+                format!("echo `{list}`; echo y"),
+                format!("cat <<E\n$({list})\nE\n"),
+            ] {
+                assert_eq!(error_of(&input), LexError::AmbiguousConstruct, "{input:?}");
+            }
         }
     }
     // Prefixes and ordinary commands stay readable.
@@ -1316,6 +1313,94 @@ fn compound_commands_in_a_nested_list_are_refused_at_every_end() {
 }
 
 #[test]
+fn braces_and_words_of_other_shells_are_refused_in_a_nested_list() {
+    // ksh93 and zsh keywords, precommand modifiers and standalone braces: the
+    // shells read them as compound commands the list driver does not follow.
+    for word in [
+        "{",
+        "}",
+        "namespace",
+        "repeat",
+        "foreach",
+        "end",
+        "always",
+        "nocorrect",
+        "noglob",
+        "builtin",
+        "command",
+        "exec",
+        "-",
+        "select",
+        "time",
+        "!",
+    ] {
+        let words_refused = !matches!(word, "time" | "!");
+        for input in [
+            format!("echo $( {word} a); echo y"),
+            format!("echo `{word} a`; echo y"),
+            format!("cat <<E\n$( {word} a)\nE\n"),
+            format!("echo $(a; {word} b); echo y"),
+        ] {
+            assert_eq!(is_refused(&input), words_refused, "{input:?}");
+        }
+    }
+    // Brace operators are refused wherever they stand, also as an argument.
+    for input in ["echo $(a { b)", "echo $(a } b)", "echo $(a; { b; })"] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    // The same words as arguments are plain text.
+    assert!(!is_refused("echo $(a end command exec namespace)"));
+}
+
+#[test]
+fn only_a_separator_a_pipe_or_a_closing_word_follows_a_compound_command_at_the_top_level() {
+    let ends = [
+        "(a)",
+        "{ a; }",
+        "if a; then b; fi",
+        "while a; do b; done",
+        "case x in x) a;; esac",
+        "[[ a ]]",
+        "((a))",
+    ];
+    for end in ends {
+        for suffix in [
+            " b",
+            " a=1",
+            " !",
+            " time x",
+            " (b)",
+            " { b; }",
+            " > f",
+            " 2> f",
+            " <<E\nx\nE",
+        ] {
+            let input = format!("{end}{suffix}");
+            assert_eq!(error_of(&input), LexError::AmbiguousConstruct, "{input:?}");
+        }
+        for suffix in [
+            "", "; b", "\nb", " && b", " || b", " | b", " |& b", " & b", " # c", " ;; ", " ;& ",
+        ] {
+            let input = format!("{end}{suffix}");
+            assert!(!is_refused(&input), "{input:?}");
+        }
+    }
+    // A closing word of an enclosing compound command follows.
+    for input in [
+        "if (a) then b; fi",
+        "if { a; } then b; fi",
+        "while (a) do (b) done",
+        "case x in x) (a) ;; esac",
+        "{ (a) }",
+        "( { a; } )",
+        "if a; then (b) else c; fi",
+        "case x in x) if a; then b; fi esac",
+    ] {
+        assert!(!is_refused(input), "{input:?}");
+    }
+}
+
+#[test]
 fn opening_words_after_a_closed_subshell_are_no_command_start_at_the_top_level() {
     // `(a) (b)` stays refused, and `(a) ! (b)` does not turn the second `(`
     // into a command start; closing words after a subshell stay reserved.
@@ -1323,6 +1408,33 @@ fn opening_words_after_a_closed_subshell_are_no_command_start_at_the_top_level()
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }
     for input in ["if (a) then (b); fi", "while (a) do (b); done"] {
+        assert!(!is_refused(input), "{input:?}");
+    }
+}
+
+#[test]
+fn bracket_arithmetic_ansi_c_quotes_with_an_escaped_quote_and_combined_output_are_refused() {
+    // DIALECT: the POSIX shells read these differently from bash.
+    for input in [
+        "echo $[1+2]; id",
+        "echo \"$[1+2]\"; id",
+        "echo $(echo $[1]); id",
+        "echo $'a\\'b' c; id",
+        "echo $'\\''; id",
+        "echo $(echo $'a\\'b'); id",
+        "echo a &> f; id",
+        "echo a &>> f; id",
+        "echo a 2&> f; id",
+        "echo $(a &> f)",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    for input in [
+        "echo $'a\\\\' b",
+        "echo $'a\\n'",
+        "echo a & > f",
+        "echo a > f 2>&1",
+    ] {
         assert!(!is_refused(input), "{input:?}");
     }
 }

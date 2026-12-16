@@ -22,14 +22,14 @@
 //! Where the shell would read another command than the tokenizer (a line
 //! continuation inside an operator, constructs the list driver cannot follow)
 //! the tokenizer reports an `Error` token instead (ADR 0178 lists every
-//! refusal class; function substitutions `${ …; }`, a `(` glued to word text
-//! or outside a command position, and a `#` glued to a redirection operator
-//! are refused as whole classes).
+//! refusal class; function substitutions `${ …; }`, `$[…]`, `&>`, a `(` glued
+//! to word text or outside a command position, and a `#` glued to a
+//! redirection operator are refused as whole classes).
 //!
 //! Nested substitutions are tokenized in the same pass: a word part holds the
 //! tokens inside `$(…)`, `<(…)` and `` `…` ``; a small list driver
-//! ([`list`]) tracks what it needs to find their end (`case` patterns,
-//! subshells, groups).
+//! ([`list`]) tracks command position; compound commands in nested lists are
+//! refused (ADR 0178).
 //!
 //! Where the shell dialects diverge the code says `DIALECT` (sub-issue #1988);
 //! the list is not complete (see `dialect.rs`).
@@ -469,7 +469,13 @@ impl<'a> Lexer<'a> {
                     }
                     TokenKind::Comment
                 }
-                b'&' if self.peek_at(1) == Some(b'>') => TokenKind::Redirect(self.redirect(None)?),
+                b'&' if self.peek_at(1) == Some(b'>') => {
+                    // DIALECT: `&>` and `&>>` redirect both outputs in bash,
+                    // zsh, ksh93 and mksh; POSIX shells (dash, posh, ash,
+                    // bash 3.2 in POSIX mode) read `&` and then `> file`, so
+                    // the next word is a command there and an argument here.
+                    return Err(LexError::AmbiguousConstruct);
+                }
                 b'(' if !self.position.command_start => {
                     // A `(` where no command starts (an argument, after a
                     // name, in a `case` head or pattern): a glob word, a
@@ -677,20 +683,11 @@ impl<'a> Lexer<'a> {
         Ok(op)
     }
 
-    /// The redirection operator at the cursor (`<`, `>`, `&>` forms).
+    /// The redirection operator at the cursor (`<` and `>` forms; `&>` is refused).
     fn redirect(&mut self, fd: Option<RedirectFd>) -> Res<Redirect> {
         let first = self.bump().unwrap_or(b'<');
         self.refuse_continuation_before(|b| matches!(b, b'<' | b'>' | b'&' | b'|' | b'-' | b'('))?;
         let op = match first {
-            b'&' => {
-                self.bump_if(b'>');
-                self.refuse_continuation_before(|b| b == b'>')?;
-                if self.bump_if(b'>') {
-                    RedirectOp::AppendErr
-                } else {
-                    RedirectOp::OutErr
-                }
-            }
             b'<' => match self.peek() {
                 Some(b'<') => {
                     self.bump();
@@ -803,7 +800,7 @@ impl<'a> Lexer<'a> {
         if self.peek().is_none() {
             return Err(LexError::UnterminatedArithmetic);
         }
-        let parts = self.arithmetic_body(false)?;
+        let parts = self.arithmetic_body()?;
         let span = Span::new(start, self.pos);
         Ok(self.make(TokenKind::Word(Word { span, parts }), start))
     }

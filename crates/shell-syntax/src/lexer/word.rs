@@ -151,8 +151,10 @@ impl Lexer<'_> {
         }
     }
 
-    /// `$'…'`, the cursor on the `$`. A backslash escapes the next character,
-    /// also a quote.
+    /// `$'…'`, the cursor on the `$`. A backslash escapes the next character;
+    /// a backslash directly before a quote is refused (DIALECT: dash, posh and
+    /// ash do not read `$'…'`, so the quote ends the word there, bash reads
+    /// it as part of the text).
     pub(super) fn ansi_c_quoted(&mut self) -> Res<WordPart> {
         let start = self.pos;
         self.bump_n(2);
@@ -160,11 +162,11 @@ impl Lexer<'_> {
             match self.bump() {
                 None => return Err(LexError::UnterminatedAnsiC),
                 Some(b'\'') => return Ok(part(PartKind::AnsiCQuoted, start, self.pos)),
-                Some(b'\\') => {
-                    if self.bump().is_none() {
-                        return Err(LexError::UnterminatedAnsiC);
-                    }
-                }
+                Some(b'\\') => match self.bump() {
+                    None => return Err(LexError::UnterminatedAnsiC),
+                    Some(b'\'') => return Err(LexError::AmbiguousConstruct),
+                    Some(_) => {}
+                },
                 Some(_) => {}
             }
         }

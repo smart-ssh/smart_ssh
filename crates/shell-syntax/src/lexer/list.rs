@@ -1,12 +1,17 @@
 //! Command lists: what the cursor needs to know to find the end of a nested
-//! `$(…)`, `<(…)` or `` `…` `` (and what [`Lexer::tokenize`] needs for the top
-//! level): which `)` ends a `case` pattern instead of the list,
-//! which `}` closes a group, which words start a command.
+//! `$(…)`, `<(…)` or `` `…` `` and to tokenize the top level: which words start
+//! a command, and which `)` ends a `case` pattern instead of the list.
+//!
+//! Nested lists hold no compound commands: they are refused (ADR 0178), so the
+//! `case`, group and subshell tracking serves the top level, where only a
+//! separator, a pipe operator or a closing reserved word may follow the end of
+//! a compound command.
 //!
 //! This is deliberately not a parser: it keeps a few counters and a stack of
 //! `case` statements, and only reads the tokens it is given.
 
 use super::{Lexer, Mode, Position, Res};
+use crate::span::Span;
 use crate::token::{LexError, Operator, Token, TokenKind};
 
 /// What ends a list.
@@ -42,17 +47,41 @@ const COMMAND_PREFIX_WORDS: &[&str] = &[
     "if", "then", "else", "elif", "do", "while", "until", "!", "time",
 ];
 
-/// Words the shell reads as reserved words in command position.
+/// Reserved words that continue or close a compound command; the only words
+/// that may follow the end of one.
+const CLOSING_WORDS: &[&str] = &["then", "else", "elif", "fi", "do", "done", "esac"];
+
+/// Words read as reserved words in command position by bash.
 pub(super) const RESERVED_WORDS: &[&str] = &[
     "if", "then", "else", "elif", "fi", "do", "done", "case", "esac", "for", "while", "until",
     "select", "in", "function", "coproc", "time", "{", "}", "[[", "]]", "!",
 ];
 
+/// Words that other supported shells read as reserved words or precommand
+/// modifiers in command position (DIALECT: ksh93, mksh, zsh). A nested list
+/// refuses them with [`RESERVED_WORDS`] (except the prefixes `!` and `time`).
+const OTHER_SHELL_WORDS: &[&str] = &[
+    "namespace",
+    "repeat",
+    "foreach",
+    "end",
+    "always",
+    "nocorrect",
+    "noglob",
+    "builtin",
+    "command",
+    "exec",
+    "-",
+];
+
 struct State {
     command_start: bool,
-    /// A subshell was just closed: reserved words still follow (`(a) then`),
-    /// but a `(` does not (`(a) (b)`).
-    after_subshell: bool,
+    /// A compound command (`)`, `}`, `fi`, `done`, `esac`, `]]`, `))`) just
+    /// ended: only a separator, a pipe operator or a closing reserved word may
+    /// follow (`refuses_after_end`), so no `(` and no opening word.
+    after_end: bool,
+    /// Inside `[[ … ]]`, whose `]]` is the end of a compound command.
+    in_test: bool,
     /// A redirection came before the command word: whether a reserved word
     /// after it is one depends on the shell (DIALECT: bash 5 reads it, bash
     /// 3.2, dash, mksh, posh and ash do not).
@@ -71,7 +100,8 @@ impl State {
     fn new() -> Self {
         Self {
             command_start: true,
-            after_subshell: false,
+            after_end: false,
+            in_test: false,
             leading_redirect: false,
             redirect_target: false,
             after_time: false,
@@ -88,7 +118,7 @@ impl State {
     fn position(&self) -> Position {
         Position {
             command_start: self.command_start
-                && !self.after_subshell
+                && !self.after_end
                 && !self.leading_redirect
                 && !matches!(self.mode(), Mode::CasePattern),
         }
@@ -112,8 +142,23 @@ impl State {
         }
     }
 
+    /// Whether `token` may not follow the end of a compound command: only a
+    /// newline, a comment, an operator that is no opener, or a closing
+    /// reserved word may.
+    fn refuses_after_end(&self, token: &Token, input: &str) -> bool {
+        self.after_end
+            && match &token.kind {
+                TokenKind::Newline | TokenKind::Comment => false,
+                TokenKind::Operator(op) => matches!(op, Operator::LParen | Operator::LBrace),
+                TokenKind::Word(word) => {
+                    !matches!(word.plain_text(input), Some(text) if CLOSING_WORDS.contains(&text))
+                }
+                _ => true,
+            }
+    }
+
     fn observe(&mut self, token: &Token, input: &str) {
-        let after_subshell = std::mem::take(&mut self.after_subshell);
+        let after_end = std::mem::take(&mut self.after_end);
         let top = self.cases.last().map(|case| case.state);
         let in_patterns = matches!(
             top,
@@ -133,15 +178,19 @@ impl State {
                 if std::mem::take(&mut self.redirect_target) {
                     return;
                 }
-                let text = word.plain_text(input);
-                self.word(text, after_subshell);
+                // `[[` and `]]` are glob text to `plain_text`, but their raw
+                // text is exact: a quoted or escaped one differs from it.
+                let text = word
+                    .plain_text(input)
+                    .or_else(|| word.span.slice(input).filter(|t| matches!(*t, "[[" | "]]")));
+                self.word(text, after_end);
             }
             TokenKind::Operator(op) => self.operator(*op),
             _ => {}
         }
     }
 
-    fn word(&mut self, text: Option<&str>, after_subshell: bool) {
+    fn word(&mut self, text: Option<&str>, after_end: bool) {
         let was_after_time = std::mem::take(&mut self.after_time);
         if let Some(case) = self.cases.last_mut() {
             match case.state {
@@ -158,6 +207,7 @@ impl State {
                 CaseState::Pattern { start: true } if text == Some("esac") => {
                     self.cases.pop();
                     self.command_start = false;
+                    self.after_end = true;
                     return;
                 }
                 CaseState::Pattern { .. } => {
@@ -171,14 +221,17 @@ impl State {
             self.after_time = true;
             return;
         }
-        // After a closed subshell only a word that continues or closes an
-        // enclosing compound command is read as reserved; an opening word
-        // (`!`, `time`, `if`, …) is no command start there.
+        if self.in_test && text == Some("]]") {
+            self.in_test = false;
+            self.command_start = false;
+            self.after_end = true;
+            return;
+        }
+        // After the end of a compound command only a closing word can follow
+        // (`refuses_after_end`); it is reserved wherever command position was
+        // lost (`{ a; } fi`).
         let reserved = match text {
-            Some("then" | "else" | "elif" | "fi" | "do" | "done" | "esac") if after_subshell => {
-                text
-            }
-            _ if after_subshell => None,
+            Some(word) if after_end && CLOSING_WORDS.contains(&word) => text,
             _ if self.command_start => text,
             _ => None,
         };
@@ -193,6 +246,17 @@ impl State {
             Some("esac") if matches!(top_state(&self.cases), Some(CaseState::Body)) => {
                 self.cases.pop();
                 self.command_start = false;
+                self.after_end = true;
+            }
+            Some("fi" | "done") => {
+                self.command_start = false;
+                self.leading_redirect = false;
+                self.after_end = true;
+            }
+            Some("[[") => {
+                self.in_test = true;
+                self.command_start = false;
+                self.leading_redirect = false;
             }
             Some(word) if COMMAND_PREFIX_WORDS.contains(&word) => {
                 self.after_time = word == "time";
@@ -238,22 +302,25 @@ impl State {
                 self.command_start = true;
             }
             Operator::RParen => {
-                // Only a reserved word can follow a subshell, no `(`:
-                // `(a) (b)` is refused by `position`.
                 self.parens = self.parens.saturating_sub(1);
                 self.command_start = true;
-                self.after_subshell = true;
+                self.after_end = true;
             }
             Operator::LBrace if self.command_start => {
                 self.braces += 1;
             }
-            Operator::RBrace if self.command_start && self.braces > 0 => {
-                self.braces -= 1;
+            Operator::RBrace => {
+                if self.command_start && self.braces > 0 {
+                    self.braces -= 1;
+                }
                 self.command_start = false;
+                self.after_end = true;
             }
-            Operator::LBrace | Operator::RBrace | Operator::DoubleRParen => {
+            Operator::DoubleRParen => {
                 self.command_start = false;
+                self.after_end = true;
             }
+            Operator::LBrace => self.command_start = false,
             _ => self.command_start = true,
         }
     }
@@ -278,6 +345,16 @@ impl Lexer<'_> {
                     return tokens;
                 }
                 _ => {}
+            }
+            if state.refuses_after_end(&token, self.input) {
+                // The shells agree on the end of a compound command but not
+                // on what a word, redirection or opening word after it means
+                // (ADR 0178); the parser (#1987) reads these.
+                tokens.push(Token {
+                    kind: TokenKind::Error(LexError::AmbiguousConstruct),
+                    span: Span::new(token.span.start, self.input.len()),
+                });
+                return tokens;
             }
             state.observe(&token, self.input);
             tokens.push(token);
@@ -334,25 +411,33 @@ impl Lexer<'_> {
     }
 
     /// Compound commands inside a nested list. The list driver does not track
-    /// command position through their ends (after `)`, `}`, `fi`, `done`,
-    /// `esac`, `]]`, `))` a following `then`/`do` or a command would be read
-    /// wrongly, and a `)` could end the substitution too early), so every
-    /// form is refused until the parser reads nested lists: a `(` or `{` at
-    /// command start (`((` included), any reserved word there except the
-    /// prefixes `!` and `time` (openers, closers, `[[`, `function`,
-    /// `coproc`), and any reserved word after a leading redirection, which the
-    /// shells read differently. Continuations between the parts of these forms
-    /// do not hide them. The top level is read by the parser, which switches
+    /// command position through their ends (a following `then`/`do` or a
+    /// command would be read wrongly, and a `)` could end the substitution too
+    /// early), so every form is refused until the parser reads nested lists:
+    /// a `{` or `}` operator anywhere (the shells read it as a word, a group
+    /// or a keyword), a `(` at command start (`((` included), any word there
+    /// that a supported shell reads as reserved or as a precommand modifier
+    /// ([`RESERVED_WORDS`], [`OTHER_SHELL_WORDS`]) except the prefixes `!` and
+    /// `time`, and any such word after a leading redirection, which the shells
+    /// read differently. Continuations between the parts of these forms do
+    /// not hide them. The top level is read by the parser, which switches
     /// modes.
     fn refuse_unreadable_command(&self, state: &State, token: &Token) -> Res<()> {
+        if matches!(
+            token.kind,
+            TokenKind::Operator(Operator::LBrace | Operator::RBrace)
+        ) {
+            return Err(LexError::AmbiguousConstruct);
+        }
         if !state.command_start {
             return Ok(());
         }
         let ambiguous = match &token.kind {
-            TokenKind::Operator(Operator::LParen | Operator::LBrace | Operator::RBrace) => true,
+            TokenKind::Operator(Operator::LParen) => true,
             TokenKind::Word(word) => {
                 let text = self.text_without_continuations(word);
-                RESERVED_WORDS.contains(&text.as_str())
+                (RESERVED_WORDS.contains(&text.as_str())
+                    || OTHER_SHELL_WORDS.contains(&text.as_str()))
                     && (state.leading_redirect || !matches!(text.as_str(), "!" | "time"))
             }
             _ => false,

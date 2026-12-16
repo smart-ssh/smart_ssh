@@ -86,8 +86,6 @@ pub enum PartKind {
     Backticks(Vec<Token>),
     /// `$((…))`; the parts of the expression.
     Arithmetic(Vec<WordPart>),
-    /// `$[…]`; the parts of the expression.
-    ArithmeticBracket(Vec<WordPart>),
     /// `<(…)` (`input`) or `>(…)`; the tokens inside.
     ProcessSubstitution { input: bool, tokens: Vec<Token> },
     /// `~` or `~user` at the start of a word.

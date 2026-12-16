@@ -62,7 +62,6 @@ fn is_substitution(kind: &PartKind) -> bool {
         PartKind::CommandSubstitution(_)
             | PartKind::Backticks(_)
             | PartKind::Arithmetic(_)
-            | PartKind::ArithmeticBracket(_)
             | PartKind::ProcessSubstitution { .. }
             | PartKind::Parameter(_)
     )
