@@ -134,8 +134,9 @@ mod tests {
     }
 
     /// Issue #1848: the tool-name mapping agrees with what each action needs.
-    /// The exhaustive `match` fails to compile for a new `AiAction` variant,
-    /// so it cannot be left unmapped.
+    /// The exhaustive `match` fails to compile for a new `AiAction` variant
+    /// without an arm, and the sample list is checked against the tool names
+    /// the model is offered, so a variant without a sample fails too.
     #[test]
     fn test_every_action_kind_maps_to_the_capability_it_needs() {
         use ssh_manager_core::profiles::AiAction;
@@ -164,6 +165,16 @@ mod tests {
                 multi_select: false,
             },
         ];
+        for language in [PromptLanguage::De, PromptLanguage::En] {
+            let mut offered: Vec<String> = session_action_schemas(language)
+                .into_iter()
+                .map(|s| s.name)
+                .collect();
+            let mut sampled: Vec<String> = actions.iter().map(|a| a.kind().to_string()).collect();
+            offered.sort();
+            sampled.sort();
+            assert_eq!(sampled, offered, "samples must cover every offered tool");
+        }
         for action in &actions {
             let needed = match action {
                 AiAction::SuggestCommand { .. } => Some(RequiredCapability::Exec),
