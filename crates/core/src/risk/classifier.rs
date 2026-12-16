@@ -746,14 +746,19 @@ pub(super) struct ShellWord {
     /// davor geklebte Dateideskriptor-Zahl (`2>`). Die Shell entfernt diese
     /// Wörter vor dem Aufruf, sie sind keine Argumente des Programms.
     pub(super) redirection: bool,
+    /// Next to a separator the shell does not split at (a non-ASCII blank,
+    /// a vertical tab, a form feed): it may be one word with its neighbour.
+    split_unsure: bool,
 }
 
 impl ShellWord {
-    /// Reaches the program as an argument for sure: not part of a redirection
-    /// and no unquoted brace word (a named fd `{fd}>`, or an expansion that
-    /// can come out empty). Callers that count arguments count only these.
+    /// Reaches the program as an argument for sure: a plain literal word that
+    /// is not part of a redirection. Any unquoted glob (it vanishes under
+    /// `nullglob`, `{fd}` is a redirection part), any expansion (it can come
+    /// out empty) and any word next to an unusual blank is not certain.
+    /// Callers that count arguments count only these.
     pub(super) fn certainly_an_argument(&self) -> bool {
-        !self.redirection && !(self.unquoted_glob && self.text.contains('{'))
+        !(self.redirection || self.unquoted_glob || self.expands || self.split_unsure)
     }
 }
 
@@ -779,7 +784,10 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
     let mut redirect_next = false;
     let mut quote: Option<char> = None;
     let mut chars = segment.chars();
+    // The previous character was a `<`/`>` (so a glued `!` is part of it).
+    let mut after_operator = false;
     while let Some(c) = chars.next() {
+        let glued_to_operator = std::mem::take(&mut after_operator);
         match quote {
             Some('\'') => {
                 if c == '\'' {
@@ -815,6 +823,10 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                 }
                 c if c.is_whitespace() || matches!(c, '<' | '>' | '|' | ';' | '&' | '(' | ')') => {
                     let operator = matches!(c, '<' | '>');
+                    let unsure_blank = c.is_whitespace() && !matches!(c, ' ' | '\t' | '\n');
+                    if unsure_blank {
+                        current.split_unsure = true;
+                    }
                     if in_word {
                         let fd_number = operator
                             && !current.text.is_empty()
@@ -823,9 +835,11 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                         redirect_next = false;
                         words.push(std::mem::take(&mut current));
                         in_word = false;
+                        current.split_unsure = unsure_blank;
                     }
                     if operator {
                         redirect_next = true;
+                        after_operator = true;
                     } else if matches!(c, ';' | '(' | ')') {
                         redirect_next = false;
                     }
@@ -833,6 +847,8 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                         next_stage = true;
                     }
                 }
+                // zsh `>! target` / `>>! target`: the `!` belongs to the operator.
+                '!' if glued_to_operator => continue,
                 _ => {
                     start_word(&mut current, &mut in_word, &mut next_stage);
                     if matches!(c, '*' | '?' | '[' | '{') {

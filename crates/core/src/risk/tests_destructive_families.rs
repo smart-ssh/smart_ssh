@@ -403,6 +403,19 @@ fn redirections_after_a_dash_less_tar_bundle_do_not_hide_its_directory() {
         "tar cCf x.tgz >! o /etc/ssl private",
         "tar cCf x.tgz {,}{,} {a,b} /etc/ssl private",
         "tar cCf x.tgz {} {} /etc/ssl private",
+        // fd numbers (and the zsh `>!` / `>>!` operators) use up no window slot
+        "tar cCf a 2>/dev/null b /etc/ssl private",
+        "tar cCf a 22>/dev/null b /etc/ssl private",
+        "tar cCf a >! o b /etc/ssl private",
+        "tar cCf a >>! o b /etc/ssl private",
+        "tar cCf a >| o b /etc/ssl private",
+        // words that may vanish or merge use up none either
+        "tar cCf a *.nomatch b /etc/ssl private",
+        "tar cCf a (x)* b /etc/ssl private",
+        "tar cCf a $empty b /etc/ssl private",
+        "tar cCf a \"$empty\" b /etc/ssl private",
+        "tar cCf a\u{a0}b b /etc/ssl private",
+        "tar cCf a\u{b}b b /etc/ssl private",
     ] {
         assert!(secret_path_read_reason(c).is_some(), "{c}");
     }
