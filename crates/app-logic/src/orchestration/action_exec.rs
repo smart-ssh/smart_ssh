@@ -119,6 +119,7 @@ mod tests_files_and_ledger;
 #[cfg(test)]
 mod tests_sudo_backup;
 #[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
 mod tests_sudo_ending;
 #[cfg(test)]
 mod tests_sudo_fallback_quoting;
