@@ -394,32 +394,33 @@ impl SqliteAiProviderStore {
     /// der Provider gerade aktiv ist (Spec 0007, Abschnitt 8.2: als
     /// verbindliche Entscheidung "verbieten" statt automatisch
     /// aufzulösen), und mit [`AiProviderStoreError::NotFound`], wenn er nicht
-    /// existiert. `SELECT` und `DELETE` laufen nicht in einer expliziten
-    /// Transaktion. Der Pool hat `max_connections(1)` (s.
-    /// `crate::store::SqliteProfileStore::connect_with_probe`), die einzelnen
-    /// Anweisungen laufen also seriell; zwischen beiden kann aber eine
-    /// andere Anfrage (z. B. [`Self::set_active`]) dazwischenkommen.
+    /// existiert. Die Entscheidung "inaktiv" und das Löschen sind eine
+    /// einzige Anweisung (`DELETE … WHERE is_active = FALSE`); ein
+    /// gleichzeitiges [`Self::set_active`] kann sich also nicht dazwischen
+    /// schieben. Nur wenn nichts gelöscht wurde, unterscheidet ein
+    /// anschließendes `SELECT` zwischen unbekannt und aktiv.
     pub async fn delete(&self, id: &ProviderId) -> Result<(), AiProviderStoreError> {
         let id_str = id.0.to_string();
-        let is_active: Option<bool> =
+        let deleted =
+            sqlx::query("DELETE FROM ai_provider_configs WHERE id = ? AND is_active = FALSE")
+                .bind(&id_str)
+                .execute(&self.pool)
+                .await
+                .map_err(backend_err)?
+                .rows_affected();
+        if deleted > 0 {
+            self.data_changes.notify(DataKind::AiProviders);
+            return Ok(());
+        }
+        let exists: Option<bool> =
             sqlx::query_scalar("SELECT is_active FROM ai_provider_configs WHERE id = ?")
                 .bind(&id_str)
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(backend_err)?;
-
-        match is_active {
+        match exists {
             None => Err(AiProviderStoreError::NotFound(*id)),
-            Some(true) => Err(AiProviderStoreError::ActiveProviderDeletionForbidden(*id)),
-            Some(false) => {
-                sqlx::query("DELETE FROM ai_provider_configs WHERE id = ?")
-                    .bind(&id_str)
-                    .execute(&self.pool)
-                    .await
-                    .map_err(backend_err)?;
-                self.data_changes.notify(DataKind::AiProviders);
-                Ok(())
-            }
+            Some(_) => Err(AiProviderStoreError::ActiveProviderDeletionForbidden(*id)),
         }
     }
 }
@@ -719,6 +720,27 @@ mod tests {
             1,
             "der aktive Provider darf nicht gelöscht worden sein"
         );
+    }
+
+    #[tokio::test]
+    async fn test_delete_of_provider_activated_after_listing_keeps_the_row() {
+        let store = in_memory_ai_provider_store().await;
+        let config = make_config("Gerade aktiviert");
+        store.create(&config).await.unwrap();
+        let listed = store.list().await.unwrap();
+        assert!(!listed[0].is_active, "beim Auflisten noch inaktiv");
+        // The activation lands between the caller's check and the delete.
+        store.set_active(&config.id, Utc::now()).await.unwrap();
+
+        let result = store.delete(&config.id).await;
+
+        assert_eq!(
+            result,
+            Err(AiProviderStoreError::ActiveProviderDeletionForbidden(
+                config.id
+            ))
+        );
+        assert!(store.get(&config.id).await.unwrap().is_active);
     }
 
     #[tokio::test]

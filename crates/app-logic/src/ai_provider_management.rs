@@ -156,21 +156,21 @@ pub async fn update(
 }
 
 /// Also works for a config whose extension kind is not registered.
+///
+/// The row goes first and its decision "inactive" is atomic in the store, so a
+/// concurrent activation can never leave an active provider without its key.
+/// The credential is deleted afterwards; if that fails, the error is reported
+/// and the (unreferenced) secret stays behind.
 pub async fn delete(
     store: &SqliteAiProviderStore,
     credentials: &(dyn CredentialStore + Sync),
     id: ProviderId,
 ) -> CommandResult<()> {
     let existing: AiProviderConfig = store.get(&id).await.store_err()?;
-    if existing.is_active {
-        return Err(
-            persistence_sqlite::AiProviderStoreError::ActiveProviderDeletionForbidden(id).into(),
-        );
-    }
+    store.delete(&id).await.store_err()?;
     if let Some(r) = &existing.credential_ref {
         credentials.delete(r).map_err(secret_store_error)?;
     }
-    store.delete(&id).await.store_err()?;
     Ok(())
 }
 

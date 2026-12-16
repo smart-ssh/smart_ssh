@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use persistence_sqlite::SqliteProfileStore;
 use ssh_manager_core::ai::{AiProvider, ProviderType};
-use ssh_manager_core::profiles::CredentialStore;
+use ssh_manager_core::profiles::{
+    CredentialError, CredentialRef, CredentialResult, CredentialStore,
+};
 
 use super::*;
 use crate::ai_provider_factory::{build_ai_provider_from_config, AiProviderBuildError};
@@ -395,4 +397,72 @@ async fn test_decorators_run_for_extension_providers() {
     )
     .unwrap();
     assert_eq!(*log.lock().unwrap(), vec!["extension:acme".to_string()]);
+}
+
+/// Credential store whose `delete` always fails.
+struct FailingDelete(InMemoryCredentialStore);
+
+impl CredentialStore for FailingDelete {
+    fn get(&self, r: &CredentialRef) -> CredentialResult<SecretString> {
+        self.0.get(r)
+    }
+    fn set(&self, r: &CredentialRef, v: SecretString) -> CredentialResult<()> {
+        self.0.set(r, v)
+    }
+    fn delete(&self, _r: &CredentialRef) -> CredentialResult<()> {
+        Err(CredentialError::Backend("keychain locked".into()))
+    }
+}
+
+async fn add_acme_with_key(
+    store: &SqliteAiProviderStore,
+    creds: &(dyn CredentialStore + Sync),
+) -> ProviderId {
+    let acme = Acme::arc(true);
+    add(
+        store,
+        creds,
+        &registry(&acme),
+        input("acme", serde_json::json!({"region": "eu"}), "key-1"),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn test_delete_of_active_provider_keeps_its_credential() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = InMemoryCredentialStore::new();
+    let id = add_acme_with_key(&store, &creds).await;
+    store.set_active(&id, chrono::Utc::now()).await.unwrap();
+
+    assert!(delete(&store, &creds, id).await.is_err());
+
+    assert!(creds.get(&credential_ref_for(id)).is_ok());
+    assert!(store.get(&id).await.unwrap().is_active);
+}
+
+#[tokio::test]
+async fn test_delete_of_unknown_provider_is_not_found() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = InMemoryCredentialStore::new();
+    assert!(delete(&store, &creds, ProviderId::new()).await.is_err());
+}
+
+#[tokio::test]
+async fn test_failed_credential_delete_reports_error_after_row_is_gone() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = FailingDelete(InMemoryCredentialStore::new());
+    let id = add_acme_with_key(&store, &creds).await;
+
+    let err = delete(&store, &creds, id).await.unwrap_err();
+
+    assert_eq!(
+        code(&err),
+        code(&secret_store_error(CredentialError::Backend(String::new())))
+    );
+    assert!(store.get(&id).await.is_err(), "the row is deleted first");
 }
