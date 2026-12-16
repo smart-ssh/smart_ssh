@@ -163,8 +163,10 @@ describe("check-threat-model-note", () => {
     fs.mkdirSync(path.join(scriptTree, ".github"));
     fs.copyFileSync(script, path.join(scriptTree, "scripts/check-threat-model-note.mjs"));
     fs.copyFileSync(path.join(root, ".github/security-paths.txt"), path.join(scriptTree, ".github/security-paths.txt"));
-    const stepScript = step.replace("node base/scripts/check-threat-model-note.mjs", `node "${scriptTree}/scripts/check-threat-model-note.mjs"`);
+    const stepScript = step;
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-wf-"));
+    // The workflow's `base/` checkout (untracked, so git ignores it for the diff).
+    fs.cpSync(scriptTree, path.join(repo, "base"), { recursive: true });
     const git = (...a: string[]) => {
       const r = spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
       expect(r.status, a.join(" ")).toBe(0);
@@ -302,9 +304,84 @@ describe("check-threat-model-note: rules come from the checked-out script's tree
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+  it("--print-format names the list format and nothing else", () => {
+    const r = spawnSync("node", [script, "--print-format"], { encoding: "utf8", input: "" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("changed-files-nul\n");
+  });
+  it.skipIf(process.platform === "win32")("workflow step fails closed on an old base script and on symlinks in base/", () => {
+    const wf = fs.readFileSync(path.resolve(__dirname, "../../../../.github/workflows/threat-model-note.yml"), "utf8");
+    const step = wf.split("name: Check THREAT-MODEL.md note\n").pop()!.split("run: |\n").pop()!.replace(/^ {10}/gm, "");
+    const root = path.resolve(__dirname, "../../../../");
+    const mkRepo = () => {
+      const repo = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-fc-"));
+      const git = (...a: string[]) => expect(spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" }).status).toBe(0);
+      git("init", "-q");
+      git("config", "user.email", "t@example.com");
+      git("config", "user.name", "t");
+      fs.mkdirSync(path.join(repo, "crates/core/src/filter"), { recursive: true });
+      fs.writeFileSync(path.join(repo, "crates/core/src/filter/engine.rs"), "a\n");
+      git("add", ".");
+      git("commit", "-qm", "base");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      fs.writeFileSync(path.join(repo, "crates/core/src/filter/engine.rs"), "b\n");
+      git("commit", "-qam", "sec");
+      return repo;
+    };
+    const install = (dir: string, scriptText: string) => {
+      fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
+      fs.mkdirSync(path.join(dir, ".github"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "scripts/check-threat-model-note.mjs"), scriptText);
+      fs.copyFileSync(path.join(root, ".github/security-paths.txt"), path.join(dir, ".github/security-paths.txt"));
+    };
+    const exec = (repo: string) =>
+      spawnSync("bash", ["-eo", "pipefail", "-c", step], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, PR_BODY: "x", BASE_REF: "main", RUNNER_TEMP: fs.mkdtempSync(path.join(os.tmpdir(), "tmn-rt-")) },
+      });
+    const current = fs.readFileSync(script, "utf8");
+    // Sanity: a current base script judges the security-path change (red, no note).
+    let repo = mkRepo();
+    install(path.join(repo, "base"), current);
+    let r = exec(repo);
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stdout + r.stderr).not.toContain("does not support");
+    // A base script from before the NUL list format: ignores unknown flags and
+    // would report ok on an empty list. Must be refused, not trusted.
+    repo = mkRepo();
+    install(path.join(repo, "base"), 'console.log("threat-model note ok.");\n');
+    r = exec(repo);
+    expect(r.status).toBe(1);
+    expect(r.stdout + r.stderr).toContain("does not support the NUL-separated");
+    // base itself, the script, its folder and the path list as symlinks.
+    const target = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-target-"));
+    install(target, current);
+    repo = mkRepo();
+    fs.symlinkSync(target, path.join(repo, "base"));
+    r = exec(repo);
+    expect(r.status).toBe(1);
+    expect(r.stdout + r.stderr).toContain("is a symlink");
+    for (const [what, link] of [
+      ["script", "scripts/check-threat-model-note.mjs"],
+      ["scripts dir", "scripts"],
+      ["path list", ".github/security-paths.txt"],
+      [".github dir", ".github"],
+    ] as const) {
+      repo = mkRepo();
+      install(path.join(repo, "base"), current);
+      const p = path.join(repo, "base", link);
+      fs.rmSync(p, { recursive: true });
+      fs.symlinkSync(path.join(target, link), p);
+      r = exec(repo);
+      expect(r.status, what).toBe(1);
+      expect(r.stdout + r.stderr, what).toContain("is a symlink");
+    }
+  }, 60_000);
   it("the workflow runs the script from the base checkout", () => {
     const wf = fs.readFileSync(path.resolve(__dirname, "../../../../.github/workflows/threat-model-note.yml"), "utf8");
-    expect(wf).toContain("node base/scripts/check-threat-model-note.mjs");
+    expect(wf).toContain("script=base/scripts/check-threat-model-note.mjs");
+    expect(wf).toContain('node "$script" \\');
     expect(wf).toContain("ref: ${{ github.base_ref }}");
   });
 });

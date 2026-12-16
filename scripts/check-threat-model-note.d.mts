@@ -10,3 +10,4 @@ export function findThreatModelProblems(
   threatModelUpdated?: boolean,
 ): { matches: string[]; message: string } | null;
 export function loadSecurityPaths(root?: string): string[];
+export const LIST_FORMAT: string;

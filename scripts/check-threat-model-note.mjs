@@ -6,6 +6,10 @@
 //          [--changed-files <file>]   (NUL-separated paths, default: stdin;
 //          from `git diff --name-only --no-renames -z`) \
 //          [--threat-model-updated yes|no]   (default: no)
+//        node scripts/check-threat-model-note.mjs --print-format
+//          prints the list format this script reads (`changed-files-nul`) and
+//          exits; the workflow uses it to refuse a base branch whose script
+//          predates that format.
 //
 // `--threat-model-updated yes` is the caller's statement, computed from git in
 // the pull request checkout, that THREAT-MODEL.md is a regular file with a
@@ -88,7 +92,13 @@ function arg(name) {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
+export const LIST_FORMAT = "changed-files-nul";
+
 function main() {
+  if (process.argv.includes("--print-format")) {
+    console.log(LIST_FORMAT);
+    return;
+  }
   try {
     const changedFile = arg("--changed-files");
     const bodyFile = arg("--body-file");

@@ -39,6 +39,27 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           BASE_REF: ${{ github.base_ref }}
         run: |
+          # Fail closed when the base copy cannot be trusted: a symlink could
+          # point out of base/, and a script from before the NUL-separated
+          # list format would misread the list below and could pass a
+          # security-critical change without a note. The old script prints
+          # something else (or fails) for --print-format.
+          script=base/scripts/check-threat-model-note.mjs
+          for p in base base/scripts "$script" base/.github base/.github/security-paths.txt; do
+            if [ -L "$p" ]; then
+              echo "::error::$p on base branch $BASE_REF is a symlink; refusing to run the base checker."
+              exit 1
+            fi
+          done
+          if [ ! -f "$script" ] || [ ! -f base/.github/security-paths.txt ]; then
+            echo "::error::Base branch $BASE_REF has no regular $script or .github/security-paths.txt."
+            exit 1
+          fi
+          format=$(node "$script" --print-format </dev/null 2>/dev/null) || format=
+          if [ "$format" != "changed-files-nul" ]; then
+            echo "::error::The checker on base branch $BASE_REF does not support the NUL-separated changed-files list (issue #2064). Backport the updated scripts/check-threat-model-note.mjs to $BASE_REF; until then this check stays red instead of passing without a verdict."
+            exit 1
+          fi
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
           git diff --name-only --no-renames -z "origin/$BASE_REF"...HEAD > "$RUNNER_TEMP/changed-files.txt"
           # THREAT-MODEL.md counts as updated only as a regular file (mode
@@ -48,7 +69,7 @@ jobs:
             stat=$(git diff --no-renames --diff-filter=AM --numstat "origin/$BASE_REF"...HEAD -- THREAT-MODEL.md | cut -f1,2)
             if [ -n "$stat" ] && [ "$stat" != "0	0" ]; then updated=yes; fi
           fi
-          node base/scripts/check-threat-model-note.mjs \
+          node "$script" \
             --changed-files "$RUNNER_TEMP/changed-files.txt" \
             --body-file "$RUNNER_TEMP/pr-body.txt" \
             --threat-model-updated "$updated"
