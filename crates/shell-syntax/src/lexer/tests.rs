@@ -1423,6 +1423,24 @@ fn a_closing_word_after_an_end_needs_a_matching_open_compound_command() {
         "for i in a; do (b) fi",
         "until a; do (b) esac",
         "(a) } ",
+        // The closer matches an opener, but not the innermost one.
+        "{ if a; then (b) } fi",
+        "if a; then { (b) fi }",
+        "{ while a; do (b) } done",
+        "while a; do { (b) done }",
+        "if a; then { (b) } done",
+        "case x in a) { (b) esac }",
+        "{ case x in a) (b) } ;; esac",
+        "if a; then case x in a) if b; then (c) esac fi",
+        // `]]` and `))` end a compound command, so only a closer that
+        // matches follows; `))` has no accepted row here because a closing
+        // word after it needs an opener the arithmetic command cannot have.
+        "[[ a ]] fi",
+        "[[ a ]] }",
+        "[[ a ]] done",
+        "((a)) fi",
+        "((a)) }",
+        "((a)) esac",
     ] {
         assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
     }
@@ -1438,6 +1456,9 @@ fn a_closing_word_after_an_end_needs_a_matching_open_compound_command() {
         "case x in a) (b) ;; esac",
         "if a; then while (b) do (c) done fi",
         "if a; then (b) fi; if c; then (d) fi",
+        "if [[ a ]]; then (b) fi",
+        "{ [[ a ]] }",
+        "while a; do [[ b ]] done",
         "case x in a) if b; then (c) fi esac",
     ] {
         assert!(!is_refused(input), "{input:?}");

@@ -40,10 +40,16 @@ struct Case {
     state: CaseState,
     /// Open `(` of the enclosing list when the statement began.
     parens_base: usize,
-    /// Open `if` and loop statements when the statement began: the closing
-    /// words inside it belong to openers above these counts.
-    ifs_base: usize,
-    loops_base: usize,
+}
+
+/// An open compound command that a closing word has to match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Open {
+    If,
+    Loop,
+    Case,
+    Group,
+    Subshell,
 }
 
 /// Reserved words after which a command follows.
@@ -96,11 +102,9 @@ struct State {
     /// position.
     after_time: bool,
     parens: usize,
-    braces: usize,
-    /// Open `if` statements (no `fi` yet).
-    ifs: usize,
-    /// Open `while`, `until`, `for` and `select` statements (no `done` yet).
-    loops: usize,
+    /// The open compound commands, innermost last: a closing word is
+    /// accepted only for the innermost one.
+    open: Vec<Open>,
     cases: Vec<Case>,
 }
 
@@ -114,9 +118,7 @@ impl State {
             redirect_target: false,
             after_time: false,
             parens: 0,
-            braces: 0,
-            ifs: 0,
-            loops: 0,
+            open: Vec::new(),
             cases: Vec::new(),
         }
     }
@@ -152,18 +154,31 @@ impl State {
         }
     }
 
-    /// Whether the closing word `word` belongs to a compound command that is
-    /// open in the innermost `case` clause (or at the top level).
+    /// Whether the closing word `word` closes the innermost open compound
+    /// command (`then`, `else`, `elif`, `fi` an `if`; `do`, `done` a loop;
+    /// `esac` a `case` clause in its commands).
     fn closes_open_command(&self, word: &str) -> bool {
-        let (ifs_base, loops_base) = self
-            .cases
-            .last()
-            .map_or((0, 0), |case| (case.ifs_base, case.loops_base));
         match word {
-            "then" | "else" | "elif" | "fi" => self.ifs > ifs_base,
-            "do" | "done" => self.loops > loops_base,
-            "esac" => matches!(top_state(&self.cases), Some(CaseState::Body)),
+            "then" | "else" | "elif" | "fi" => self.innermost(Open::If),
+            "do" | "done" => self.innermost(Open::Loop),
+            "esac" => {
+                self.innermost(Open::Case)
+                    && matches!(top_state(&self.cases), Some(CaseState::Body))
+            }
             _ => false,
+        }
+    }
+
+    fn innermost(&self, kind: Open) -> bool {
+        self.open.last() == Some(&kind)
+    }
+
+    /// Ends the innermost open compound command of `kind`. A closer of
+    /// another kind (a syntax error in every shell, refused only after the
+    /// end of a compound command) drops what is open above its opener.
+    fn close(&mut self, kind: Open) {
+        if let Some(index) = self.open.iter().rposition(|open| *open == kind) {
+            self.open.truncate(index);
         }
     }
 
@@ -174,7 +189,7 @@ impl State {
         self.after_end
             && match &token.kind {
                 TokenKind::Newline | TokenKind::Comment => false,
-                TokenKind::Operator(Operator::RBrace) => self.braces == 0,
+                TokenKind::Operator(Operator::RBrace) => !self.innermost(Open::Group),
                 TokenKind::Operator(op) => matches!(op, Operator::LParen | Operator::LBrace),
                 // Case patterns are no commands: the case state tracks them.
                 TokenKind::Word(_) if !matches!(self.mode(), Mode::Normal) => false,
@@ -234,6 +249,7 @@ impl State {
                 }
                 CaseState::Pattern { start: true } if text == Some("esac") => {
                     self.cases.pop();
+                    self.close(Open::Case);
                     self.command_start = false;
                     self.after_end = true;
                     return;
@@ -257,7 +273,8 @@ impl State {
         }
         // After the end of a compound command only a closing word can follow
         // (`refuses_after_end`); it is reserved wherever command position was
-        // lost (`{ a; } fi`).
+        // lost (`(a) fi`), and refused unless it closes the innermost open
+        // compound command.
         let reserved = match text {
             Some(word) if after_end && CLOSING_WORDS.contains(&word) => text,
             _ if self.command_start => text,
@@ -268,22 +285,18 @@ impl State {
                 self.cases.push(Case {
                     state: CaseState::Head { subject: false },
                     parens_base: self.parens,
-                    ifs_base: self.ifs,
-                    loops_base: self.loops,
                 });
+                self.open.push(Open::Case);
                 self.command_start = false;
             }
             Some("esac") if matches!(top_state(&self.cases), Some(CaseState::Body)) => {
                 self.cases.pop();
+                self.close(Open::Case);
                 self.command_start = false;
                 self.after_end = true;
             }
             Some(word @ ("fi" | "done")) => {
-                if word == "fi" {
-                    self.ifs = self.ifs.saturating_sub(1);
-                } else {
-                    self.loops = self.loops.saturating_sub(1);
-                }
+                self.close(if word == "fi" { Open::If } else { Open::Loop });
                 self.command_start = false;
                 self.leading_redirect = false;
                 self.after_end = true;
@@ -294,14 +307,14 @@ impl State {
                 self.leading_redirect = false;
             }
             Some("for" | "select") => {
-                self.loops += 1;
+                self.open.push(Open::Loop);
                 self.command_start = false;
                 self.leading_redirect = false;
             }
             Some(word) if COMMAND_PREFIX_WORDS.contains(&word) => {
                 match word {
-                    "if" => self.ifs += 1,
-                    "while" | "until" => self.loops += 1,
+                    "if" => self.open.push(Open::If),
+                    "while" | "until" => self.open.push(Open::Loop),
                     _ => {}
                 }
                 self.after_time = word == "time";
@@ -344,19 +357,21 @@ impl State {
         match op {
             Operator::LParen => {
                 self.parens += 1;
+                self.open.push(Open::Subshell);
                 self.command_start = true;
             }
             Operator::RParen => {
                 self.parens = self.parens.saturating_sub(1);
+                self.close(Open::Subshell);
                 self.command_start = true;
                 self.after_end = true;
             }
             Operator::LBrace if self.command_start => {
-                self.braces += 1;
+                self.open.push(Open::Group);
             }
             Operator::RBrace => {
-                if (self.command_start || after_end) && self.braces > 0 {
-                    self.braces -= 1;
+                if self.command_start || after_end {
+                    self.close(Open::Group);
                 }
                 self.command_start = false;
                 self.after_end = true;
