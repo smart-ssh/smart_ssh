@@ -103,8 +103,8 @@ fn ansi_c_and_locale_quoted_parts() {
 fn backslash_escape_and_line_continuation() {
     let w = &words(r"a\ b")[0];
     assert_eq!(w.parts.len(), 3);
-    let input = "r\\\nm -rf";
-    let w = &words(input)[0];
+    let input = "echo r\\\nm -rf";
+    let w = &words(input)[1];
     assert_eq!(
         kinds(w),
         [
@@ -113,7 +113,7 @@ fn backslash_escape_and_line_continuation() {
             &PartKind::Literal
         ]
     );
-    assert_eq!(shape(input), ["W:r\\\nm", "W:-rf"]);
+    assert_eq!(shape(input), ["W:echo", "W:r\\\nm", "W:-rf"]);
     assert_eq!(shape("a \\\n b"), ["W:a", "W:b"]);
 }
 
@@ -1802,7 +1802,50 @@ fn a_word_of_another_shell_that_opens_a_command_is_refused() {
         for input in [format!(">f {word} ls"), format!("2>&1 {word} ls")] {
             assert!(is_refused_at_top_level(&input), "{input:?}");
         }
-        assert!(!is_refused_at_top_level(&format!("{word} ls")), "{word}");
+        // The prefix is refused whole: zsh runs the command after it, in a
+        // position the driver does not track.
+        for input in [
+            format!("{word} ls"),
+            format!("a; {word} ls"),
+            format!("a && {word} repeat 3 echo"),
+            format!("time {word} ls"),
+            format!("if {word} a; then b; fi"),
+        ] {
+            assert!(is_refused_at_top_level(&input), "{input:?}");
+        }
+        assert!(
+            !is_refused_at_top_level(&format!("echo {word} ls")),
+            "{word}"
+        );
+    }
+}
+
+#[test]
+fn a_command_word_with_a_line_continuation_is_refused_at_the_top_level() {
+    for input in [
+        "repe\\\nat 3 echo a",
+        "no\\\nglob repeat 3 echo",
+        "\\\nrepeat 3 echo",
+        "a; ec\\\nho b",
+        "a && l\\\ns",
+        "(a); b\\\nc",
+        ">f ec\\\nho b",
+        "time e\\\ncho",
+        "if e\\\ncho; then b; fi",
+        "if a; then b; fi; ec\\\nho",
+        "case x in a) ec\\\nho;; esac",
+        "ec\\\nho",
+    ] {
+        assert!(is_refused_at_top_level(input), "{input:?}");
+    }
+    // Arguments, redirection targets and case patterns are no command words.
+    for input in [
+        "echo a\\\nb",
+        "echo >f\\\ng",
+        "case x in a\\\nb) c;; esac",
+        "echo repe\\\nat",
+    ] {
+        assert!(!is_refused_at_top_level(input), "{input:?}");
     }
 }
 

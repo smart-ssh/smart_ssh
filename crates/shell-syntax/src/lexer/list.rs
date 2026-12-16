@@ -97,9 +97,11 @@ pub(super) const RESERVED_WORDS: &[&str] = &[
 /// with [`RESERVED_WORDS`].
 const OTHER_SHELL_COMPOUND_WORDS: &[&str] = &["namespace", "repeat", "foreach", "end", "always"];
 
-/// Precommand modifiers of zsh (DIALECT): a plain command follows
-/// them. The top level accepts them at command start; a nested list refuses them with [`RESERVED_WORDS`], and both
-/// refuse them after a leading redirection or `time`.
+/// Precommand modifiers of zsh (DIALECT): a command follows them, in a
+/// command position that the list driver does not track (zsh would run a
+/// compound-command word there). Both the top level and a nested list refuse
+/// them at command start, after a leading redirection and after `time`, until
+/// the parser (#1987) reads them.
 const PRECOMMAND_WORDS: &[&str] = &["nocorrect", "noglob", "builtin", "command", "exec", "-"];
 
 struct State {
@@ -190,8 +192,7 @@ impl State {
         }
     }
 
-    /// Whether the innermost open compound command is a group, a subshell or
-    /// the `case` statement of `kind`.
+    /// Whether the innermost open compound command is `kind`.
     fn innermost(&self, kind: Open) -> bool {
         self.open.last() == Some(&kind)
     }
@@ -233,10 +234,16 @@ impl State {
     /// 3. At a command start and after the end of a compound command: refuse
     ///    a closing word (`then`, `fi`, `done`, …) that does not continue the
     ///    innermost open compound command in its phase, and at a command start
-    ///    a word that opens a compound command in zsh or ksh93. After the end
+    ///    a word that opens a compound command in zsh or ksh93 and a zsh
+    ///    precommand modifier (zsh reads the command after it as a command
+    ///    start, which this driver does not follow). After the end
     ///    only, refuse every other word and token too: only a newline, a
     ///    comment, a separator or the closer of the innermost command may
     ///    follow it.
+    ///
+    /// Before all three: a command word (at a command start, after the end of
+    /// a compound command, after `time`) that contains a line continuation is
+    /// refused, whatever it spells, because the shells read the joined text.
     fn refuses_unreadable_token(&self, token: &Token, input: &str) -> bool {
         match &token.kind {
             TokenKind::Newline | TokenKind::Comment => false,
@@ -246,6 +253,13 @@ impl State {
             TokenKind::Word(word) => {
                 if self.redirect_target {
                     return false;
+                }
+                // A continuation inside a command word hides what the shell
+                // joins it to (`repe\<newline>at`, `no\<newline>glob`).
+                if (self.command_start || self.after_end || self.after_time)
+                    && has_line_continuation(word)
+                {
+                    return true;
                 }
                 let Some(text) = reserved_text(word, input) else {
                     return self.after_end;
@@ -259,7 +273,10 @@ impl State {
                     return (self.command_start || self.after_end)
                         && !self.closes_open_command(text);
                 }
-                self.after_end || (self.command_start && OTHER_SHELL_COMPOUND_WORDS.contains(&text))
+                self.after_end
+                    || (self.command_start
+                        && (OTHER_SHELL_COMPOUND_WORDS.contains(&text)
+                            || PRECOMMAND_WORDS.contains(&text)))
             }
             _ => self.after_end,
         }
@@ -481,6 +498,13 @@ impl State {
     }
 }
 
+/// Whether the word contains a line continuation.
+fn has_line_continuation(word: &Word) -> bool {
+    word.parts
+        .iter()
+        .any(|part| matches!(part.kind, crate::token::PartKind::LineContinuation))
+}
+
 /// The text of a word that can be a reserved word: unquoted literal text, or
 /// exactly `[[` or `]]` (glob text to `plain_text`, but a quoted or escaped one
 /// differs from its raw text).
@@ -585,8 +609,8 @@ impl Lexer<'_> {
     /// ([`RESERVED_WORDS`], [`OTHER_SHELL_COMPOUND_WORDS`], [`PRECOMMAND_WORDS`]) except the prefixes `!` and
     /// `time`, and any such word after a leading redirection, which the shells
     /// read differently. Continuations between the parts of these forms do
-    /// not hide them. The top level is read by the parser, which switches
-    /// modes.
+    /// not hide them. The top level has its own refusals
+    /// ([`State::refuses_unreadable_token`]).
     fn refuse_unreadable_command(&self, state: &State, token: &Token) -> Res<()> {
         if matches!(
             token.kind,
