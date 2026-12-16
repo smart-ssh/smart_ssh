@@ -1706,3 +1706,43 @@ fn a_function_substitution_hidden_by_a_continuation_is_refused() {
         assert_eq!(error_of(input), LexError::LineContinuation, "{input:?}");
     }
 }
+
+#[test]
+fn a_reserved_word_or_brace_after_a_leading_redirect_is_refused() {
+    for input in [
+        ">f if a; then b; fi",
+        "<f while a; do b; done",
+        "2>&1 case x in a) b;; esac",
+        ">f time ls",
+        ">f ! ls",
+        ">f [[ a ]]",
+        ">f { a; }",
+        ">f for i in a; do b; done",
+        "a; >f if b; then c; fi",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    for input in [">f ls", "a >f b if", "echo if >f", ">f echo { a }"] {
+        assert!(
+            !matches!(
+                lex(input).tokens.last().map(|t| t.kind.clone()),
+                Some(TokenKind::Error(_))
+            ),
+            "{input:?}"
+        );
+    }
+}
+
+#[test]
+fn a_pipe_in_a_case_head_is_refused() {
+    for input in ["case | in a) b;; esac", "case x | in a) b;; esac"] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    assert!(!matches!(
+        lex("case x in a|b) c;; esac")
+            .tokens
+            .last()
+            .map(|t| t.kind.clone()),
+        Some(TokenKind::Error(_))
+    ));
+}

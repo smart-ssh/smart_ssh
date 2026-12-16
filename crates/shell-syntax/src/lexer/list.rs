@@ -112,13 +112,14 @@ struct State {
     command_start: bool,
     /// A compound command (`)`, `}`, `fi`, `done`, `esac`, `]]`, `))`) just
     /// ended: only a separator, a pipe operator or a closing reserved word may
-    /// follow (`refuses_after_end`), so no `(` and no opening word.
+    /// follow (`State::refuses`), so no `(` and no opening word.
     after_end: bool,
     /// Inside `[[ … ]]`, whose `]]` is the end of a compound command.
     in_test: bool,
-    /// A redirection came before the command word: whether a reserved word
-    /// after it is one depends on the shell (DIALECT: bash 5 reads it, bash
-    /// 3.2, dash, mksh, posh and ash do not).
+    /// A redirection came before the command word: whether a reserved word or
+    /// `{` after it is one depends on the shell (DIALECT: bash 5 reads it, bash
+    /// 3.2, dash, mksh, posh and ash do not), so the top level refuses both
+    /// (`State::refuses`) and a nested list refuses them too.
     leading_redirect: bool,
     /// The next word is the target of a redirection, not a command.
     redirect_target: bool,
@@ -221,60 +222,71 @@ impl State {
         }
     }
 
-    /// Whether `token` may not follow the end of a compound command: only a
-    /// newline, a comment, an operator that is no opener, or a closing
-    /// reserved word, `}` or `)` that closes the innermost open compound
-    /// command may (checked by [`Self::refuses_misplaced`]).
-    fn refuses_after_end(&self, token: &Token, input: &str) -> bool {
-        self.after_end
-            && match &token.kind {
-                TokenKind::Newline | TokenKind::Comment => false,
-                TokenKind::Operator(op) => matches!(op, Operator::LParen | Operator::LBrace),
-                // Case patterns are no commands: the case state tracks them.
-                TokenKind::Word(_) if !matches!(self.mode(), Mode::Normal) => false,
-                TokenKind::Word(word) => {
-                    !matches!(word.plain_text(input), Some(text) if self.closes_open_command(text))
-                }
-                _ => true,
-            }
-    }
-
-    /// Whether a closing word, `}`, `)`, the end of a `case` clause, an
-    /// operator in a `case` head or pattern list, or an opening word after
-    /// `time` is out of place at the top level. Every shell refuses the first
-    /// four as a syntax error, so they hide nothing but are not accepted; the
-    /// last two are read differently by the shells (dash, posh and ash run a
-    /// command that this driver would keep as text).
-    fn refuses_misplaced(&self, token: &Token, input: &str) -> bool {
+    /// Whether the top level refuses `token` here instead of tokenizing on
+    /// (the caller ends the token stream with `AmbiguousConstruct`, ADR 0178).
+    ///
+    /// After the end of a compound command only a newline, a comment, an
+    /// operator that is no opener, or a closing reserved word, `}` or `)` that
+    /// closes the innermost open compound command may follow. Everywhere, a
+    /// closing word, `}`, `)` or the end of a `case` clause that fits no open
+    /// command, and an operator in a `case` head, are refused: every shell
+    /// reports a syntax error for them, so they hide nothing but are not
+    /// accepted. The shells read the rest differently (dash, posh, mksh and
+    /// ash run a command that this driver would keep as text): an opening word
+    /// or `{` after `time`, and a reserved word or `{` after a redirection
+    /// that precedes the command word (the rule nested lists apply, see
+    /// [`Lexer::refuse_unreadable_command`]).
+    fn refuses(&self, token: &Token, input: &str) -> bool {
         match &token.kind {
-            TokenKind::Operator(op) => match (self.mode(), op) {
-                (Mode::CasePattern, Operator::Pipe) => false,
-                (Mode::CasePattern, Operator::RParen) => {
-                    // `case x) in` has no pattern list yet.
-                    !matches!(top_state(&self.cases), Some(CaseState::Pattern { .. }))
-                }
-                (Mode::CasePattern, _) => true,
-                (_, Operator::RParen) => !self.innermost(Open::Subshell),
-                (_, Operator::RBrace) => {
-                    (self.command_start || self.after_end) && !self.innermost(Open::Group)
-                }
-                (_, Operator::DoubleSemi | Operator::SemiAmp | Operator::DoubleSemiAmp) => {
-                    !(self.innermost(Open::Case)
-                        && matches!(top_state(&self.cases), Some(CaseState::Body)))
-                }
-                (_, Operator::LParen | Operator::LBrace) => self.after_time,
-                _ => false,
-            },
-            TokenKind::Word(word) if matches!(self.mode(), Mode::Normal) => {
+            TokenKind::Newline | TokenKind::Comment => false,
+            TokenKind::Operator(op) => self.refuses_operator(*op),
+            // Case patterns are no commands: the case state tracks them.
+            TokenKind::Word(_) if !matches!(self.mode(), Mode::Normal) => false,
+            TokenKind::Word(word) => {
                 if self.redirect_target {
                     return false;
                 }
                 let text = reserved_text(word, input);
-                (self.after_time && text.is_some_and(|text| RESERVED_WORDS.contains(&text)))
-                    || ((self.command_start || self.after_end)
-                        && text.is_some_and(|text| {
-                            CLOSING_WORDS.contains(&text) && !self.closes_open_command(text)
-                        }))
+                let at_command = self.command_start || self.after_end;
+                if self.after_end && !text.is_some_and(|text| self.closes_open_command(text)) {
+                    return true;
+                }
+                text.is_some_and(|text| {
+                    (self.after_time && RESERVED_WORDS.contains(&text))
+                        || (self.command_start
+                            && self.leading_redirect
+                            && RESERVED_WORDS.contains(&text))
+                        || (at_command
+                            && CLOSING_WORDS.contains(&text)
+                            && !self.closes_open_command(text))
+                })
+            }
+            _ => self.after_end,
+        }
+    }
+
+    fn refuses_operator(&self, op: Operator) -> bool {
+        match (self.mode(), op) {
+            (Mode::CasePattern, Operator::Pipe) => {
+                // `case x | in` has no pattern yet.
+                !matches!(top_state(&self.cases), Some(CaseState::Pattern { .. }))
+            }
+            (Mode::CasePattern, Operator::RParen) => {
+                // `case x) in` has no pattern list yet.
+                !matches!(top_state(&self.cases), Some(CaseState::Pattern { .. }))
+            }
+            (Mode::CasePattern, _) => true,
+            (_, Operator::RParen) => !self.innermost(Open::Subshell),
+            (_, Operator::RBrace) => {
+                (self.command_start || self.after_end) && !self.innermost(Open::Group)
+            }
+            (_, Operator::DoubleSemi | Operator::SemiAmp | Operator::DoubleSemiAmp) => {
+                !(self.innermost(Open::Case)
+                    && matches!(top_state(&self.cases), Some(CaseState::Body)))
+            }
+            (_, Operator::LParen) => self.after_end || self.after_time,
+            (_, Operator::LBrace) => {
+                self.after_end || self.after_time || (self.command_start && self.leading_redirect)
             }
             _ => false,
         }
@@ -350,7 +362,7 @@ impl State {
             return;
         }
         // After the end of a compound command only a closing word can follow
-        // (`refuses_after_end`); it is reserved wherever command position was
+        // (`State::refuses`); it is reserved wherever command position was
         // lost (`(a) fi`), and refused unless it closes the innermost open
         // compound command.
         let reserved = match text {
@@ -499,11 +511,10 @@ impl Lexer<'_> {
                 }
                 _ => {}
             }
-            if state.refuses_after_end(&token, self.input)
-                || state.refuses_misplaced(&token, self.input)
-            {
+            if state.refuses(&token, self.input) {
                 // The shells agree on the end of a compound command but not
-                // on what a word, redirection or opening word after it means
+                // on what a word, redirection or opening word after it means,
+                // nor on a reserved word after a leading redirection or `time`
                 // (ADR 0178); the parser (#1987) reads these.
                 tokens.push(Token {
                     kind: TokenKind::Error(LexError::AmbiguousConstruct),
@@ -601,5 +612,23 @@ impl Lexer<'_> {
             return Err(LexError::AmbiguousConstruct);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Guards `State::close` against searching and truncating the stack (the
+    /// search is quadratic on `{ { … done done …`; work counts bytes, not
+    /// steps, so the linearity test cannot see it).
+    #[test]
+    fn close_touches_only_the_innermost_compound_command() {
+        let mut state = State::new();
+        state.open = vec![Open::Group, Open::Loop(LoopPhase::Body)];
+        state.close(|open| *open == Open::Group);
+        assert_eq!(state.open.len(), 2);
+        state.close(|open| matches!(open, Open::Loop(_)));
+        assert_eq!(state.open, vec![Open::Group]);
     }
 }
