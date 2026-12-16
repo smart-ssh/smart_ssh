@@ -204,7 +204,7 @@ pub async fn build_session(
     } else {
         capability_probes::run_exec_probes(transport.as_mut(), is_local, deadline).await
     };
-    // Which shell runs the commands (`posix_shell` below). Without command
+    // Which shell runs the commands (`shell` below). Without command
     // execution (none offered, or "file transfer only") nothing is asked:
     // the shell stays unknown, so commands keep needing confirmation.
     let command_shell = if exec_probes.exec {
@@ -506,8 +506,7 @@ pub async fn build_session(
             risk_second_opinion_provider,
             risk_second_opinion_budget,
             red_risk_always_confirm,
-            posix_shell: std::sync::atomic::AtomicBool::new(command_shell == CommandShell::Posix),
-            status_shell: std::sync::atomic::AtomicBool::new(command_shell == CommandShell::Status),
+            shell: crate::session::CommandShellCell::new(command_shell),
             outgoing_transform: state.outgoing_transform.clone(),
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(
                 starts_with_untrusted_content,

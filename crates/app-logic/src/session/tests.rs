@@ -116,8 +116,9 @@ fn dummy_session(server_id: ServerId) -> Session {
             // Spec 0092, A1.2: in Test-Fixtures wie in der App standardmäßig
             // „an".
             red_risk_always_confirm: true,
-            posix_shell: std::sync::atomic::AtomicBool::new(true),
-            status_shell: std::sync::atomic::AtomicBool::new(false),
+            shell: crate::session::CommandShellCell::new(
+                ssh_manager_core::ssh::CommandShell::Posix,
+            ),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),

@@ -517,7 +517,7 @@ async fn test_sudo_on_an_unknown_shell_gets_no_password() {
     assert_eq!(proposed["usesStoredSudoPassword"], false, "{proposed}");
     let stderr = result_stderr(&events);
     assert!(
-        stderr.ends_with(&format!("{SUDO_NOTE_OTHER_SHELL}\n")),
+        stderr.ends_with(&format!("{SUDO_NOTE_UNKNOWN_SHELL}\n")),
         "{stderr}"
     );
 }
@@ -543,6 +543,26 @@ async fn test_sudo_with_shell_syntax_on_a_non_posix_shell_gets_no_password() {
         .map(|(_, payload)| payload.clone())
         .expect("a proposal");
     assert_eq!(proposed["usesStoredSudoPassword"], false, "{proposed}");
+    let stderr = result_stderr(&events);
+    assert!(
+        stderr.ends_with(&format!("{SUDO_NOTE_OTHER_SHELL}\n")),
+        "{stderr}"
+    );
+}
+
+/// Spec 0018, Abschnitt 9: zsh expands a word starting with `=` to a path, so
+/// `sudo =id` is a different command there; on a recognised non-POSIX shell
+/// it runs unchanged without the password.
+#[tokio::test]
+async fn test_sudo_with_a_zsh_expansion_word_gets_no_password() {
+    let command = "sudo =id";
+    assert!(ssh_manager_core::filter::is_plain_sudo_invocation(command));
+    let transport =
+        MockSshTransport::default().with_response(command, failed("sudo: a password is required"));
+    let (events, calls) =
+        run_with_stored_password_on(command, transport, Some(false), CommandShell::Status).await;
+
+    assert!(calls.is_empty(), "{calls:?}");
     let stderr = result_stderr(&events);
     assert!(
         stderr.ends_with(&format!("{SUDO_NOTE_OTHER_SHELL}\n")),

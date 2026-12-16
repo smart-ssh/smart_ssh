@@ -427,6 +427,9 @@ pub(super) struct SudoFeedFacts {
     /// not POSIX and not known to have `$status`, or one with characters it
     /// may read as syntax.
     refused_for_shell: bool,
+    /// Whether the session's shell is [`CommandShell::Other`]: not recognised,
+    /// so nothing is rewritten for it.
+    unknown_shell: bool,
     /// The markers, when the password was offered to the command.
     fed: Option<(String, String)>,
 }
@@ -438,6 +441,7 @@ impl SudoFeedFacts {
             refused_for_shell: ssh_manager_core::filter::is_plain_sudo_invocation(
                 &prepared.command,
             ) && !feeds_on_shell(&prepared.command, prepared.shell),
+            unknown_shell: prepared.shell == CommandShell::Other,
             fed: prepared
                 .sudo_feed()
                 .map(|(markers, _)| (markers.prompt.clone(), markers.done.clone())),
@@ -465,6 +469,7 @@ pub(super) fn sudo_password_note(
         return None;
     }
     match &facts.fed {
+        None if facts.refused_for_shell && facts.unknown_shell => Some(SUDO_NOTE_UNKNOWN_SHELL),
         None if facts.refused_for_shell => Some(SUDO_NOTE_OTHER_SHELL),
         None => Some(SUDO_NOTE_NOT_PLAIN),
         Some((prompt, done)) => {
@@ -476,7 +481,8 @@ pub(super) fn sudo_password_note(
 }
 
 pub(super) const SUDO_NOTE_NOT_PLAIN: &str = "smart-ssh: the stored sudo password is only handed to a command that is exactly one simple `sudo ...` call (no pipe, `;`, `&&`, `&`, redirection or substitution, and none of sudo's own -S, -A, -p or -n options). This command ran without it.";
-pub(super) const SUDO_NOTE_OTHER_SHELL: &str = "smart-ssh: the login shell of this server is not a POSIX shell, so the stored sudo password is only handed to a `sudo ...` call without any of & | ; \\ # ( ) $ < > !, a backtick or a line break after `sudo`, also inside quotes. This command ran without it.";
+pub(super) const SUDO_NOTE_OTHER_SHELL: &str = "smart-ssh: the login shell of this server is not a POSIX shell, so the stored sudo password is only handed to a `sudo ...` call without any of & | ; \\ # ( ) $ < > !, a backtick, a line break or a word starting with = or ~ after `sudo`, also inside quotes. This command ran without it.";
+pub(super) const SUDO_NOTE_UNKNOWN_SHELL: &str = "smart-ssh: smart-ssh could not recognise the login shell of this server (it is not sh, bash, dash, ksh, ash, mksh, posh, fish, csh, tcsh or zsh), so the stored sudo password is not sent there. This command ran without it.";
 pub(super) const SUDO_NOTE_NO_PROMPT: &str = "smart-ssh: sudo did not show its usual password prompt in time, so the stored sudo password was not sent. For a redirection or several steps as root, use one plain call such as `sudo sh -c '...'`, or the file-write tool.";
 
 impl SudoFeedFacts {

@@ -20,6 +20,12 @@ const PROBE_MARKER: &str = "shell:";
 /// the account's shell runs as. Other shells print something else or fail.
 pub const SHELL_PROBE: &str = "echo \"shell:$0\"";
 
+/// Second probe, run only when [`SHELL_PROBE`] names no known shell: fish has
+/// no `$0`, so the first probe prints an empty name there, but it sets
+/// `$FISH_VERSION`. Shells that cannot read the line fail or print an empty
+/// version, which stays [`CommandShell::Other`].
+pub const FISH_PROBE: &str = "echo \"fish:$FISH_VERSION\"";
+
 /// The shell a transport runs commands with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandShell {
@@ -52,6 +58,25 @@ impl CommandShell {
         match name {
             Some(name) if POSIX_SHELLS.contains(&name) => Self::Posix,
             Some(name) if STATUS_SHELLS.contains(&name) => Self::Status,
+            _ => Self::Other,
+        }
+    }
+}
+
+impl CommandShell {
+    /// Reads the output of [`FISH_PROBE`]: a successful run with a non-empty
+    /// version on its last `fish:` line is [`CommandShell::Status`].
+    pub fn from_fish_probe(output: &CommandOutput) -> Self {
+        if output.exit_code != Some(0) {
+            return Self::Other;
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let version = stdout
+            .lines()
+            .filter_map(|line| line.trim_end().strip_prefix("fish:"))
+            .next_back();
+        match version {
+            Some(version) if !version.trim().is_empty() => Self::Status,
             _ => Self::Other,
         }
     }
@@ -111,6 +136,26 @@ mod tests {
             CommandShell::from_probe(&output("shell:zsh\n", Some(1))),
             CommandShell::Other
         );
+    }
+
+    #[test]
+    fn fish_probe_needs_a_version() {
+        assert_eq!(
+            CommandShell::from_fish_probe(&output("fish:3.7.1\n", Some(0))),
+            CommandShell::Status
+        );
+        for (stdout, code) in [
+            ("fish:\n", Some(0)),
+            ("", Some(0)),
+            ("fish:3.7.1\n", Some(1)),
+            ("fish:3.7.1\n", None),
+        ] {
+            assert_eq!(
+                CommandShell::from_fish_probe(&output(stdout, code)),
+                CommandShell::Other,
+                "{stdout:?} {code:?}"
+            );
+        }
     }
 
     #[test]

@@ -122,7 +122,6 @@ fn test_rule_suggestion_verdict_names_the_shell() {
 #[tokio::test]
 async fn test_reconnect_probes_the_new_connection() {
     use ssh_manager_core::ssh::SHELL_PROBE;
-    use std::sync::atomic::Ordering::SeqCst;
     let session = test_session_allowing_everything(vec![], MockSshTransport::default());
     for (answer, posix) in [("shell:zsh", false), ("shell:bash", true)] {
         *ssh_manager_core::sync::lock_tolerating_poison(&session.conn.status) =
@@ -136,6 +135,26 @@ async fn test_reconnect_probes_the_new_connection() {
                 None,
             )
             .await;
-        assert_eq!(session.safety.posix_shell.load(SeqCst), posix, "{answer}");
+        assert_eq!(
+            session.safety.command_shell() == CommandShell::Posix,
+            posix,
+            "{answer}"
+        );
     }
+}
+
+/// fish has no `$0`: the first probe names no shell there, and the second
+/// one (`$FISH_VERSION`) recognises it. A shell that answers neither stays
+/// unknown.
+#[tokio::test]
+async fn test_probe_recognises_fish_by_its_version() {
+    use ssh_manager_core::ssh::{SshTransport, FISH_PROBE, SHELL_PROBE};
+    let mut fish = MockSshTransport::default()
+        .with_response(SHELL_PROBE, output("shell:"))
+        .with_response(FISH_PROBE, output("fish:3.7.1"));
+    assert_eq!(fish.probe_command_shell().await, CommandShell::Status);
+    let mut unknown = MockSshTransport::default()
+        .with_response(SHELL_PROBE, output("shell:"))
+        .with_response(FISH_PROBE, output("fish:"));
+    assert_eq!(unknown.probe_command_shell().await, CommandShell::Other);
 }

@@ -106,10 +106,19 @@ fn short_cluster_reads_password(word: &str) -> bool {
 /// read differently from a POSIX shell, also inside quotes: a backslash
 /// does not escape inside csh double quotes, so a quote can end earlier
 /// there and an operator behind it splits the command; `$<` reads a line
-/// from stdin in csh.
+/// from stdin in csh. A word starting with `=` or `~` is expanded by zsh
+/// and tcsh ([`word_starts_with_expansion`]).
 const OTHER_SHELL_SPECIAL: &[char] = &[
     '&', '|', ';', '\\', '#', '(', ')', '`', '$', '<', '>', '!', '\n', '\r',
 ];
+
+/// Whether a word of `rest` (blank-separated, quotes not read) starts with `=`
+/// (zsh expands `=cmd` to the path of `cmd`) or `~` (tcsh and zsh expand
+/// the home directory).
+fn word_starts_with_expansion(rest: &str) -> bool {
+    rest.split([' ', '\t'])
+        .any(|word| word.starts_with(['=', '~']))
+}
 
 /// Spec 0018, Abschnitt 5 and 9: whether `command`, a plain `sudo` call by
 /// [`is_plain_sudo_invocation`], is also one simple call for a login shell
@@ -119,7 +128,9 @@ pub fn is_plain_sudo_for_other_shells(command: &str) -> bool {
     command
         .trim_start()
         .strip_prefix("sudo")
-        .is_some_and(|rest| !rest.contains(OTHER_SHELL_SPECIAL))
+        .is_some_and(|rest| {
+            !rest.contains(OTHER_SHELL_SPECIAL) && !word_starts_with_expansion(rest)
+        })
 }
 
 #[cfg(test)]
@@ -132,6 +143,8 @@ mod tests {
             "sudo apt update",
             "sudo -u www-data ls -la /var/www",
             "sudo cat 'a b'",
+            "sudo --user=root id",
+            "sudo ls a=b a~b",
         ] {
             assert!(is_plain_sudo_for_other_shells(command), "{command}");
         }
@@ -144,6 +157,10 @@ mod tests {
             "sudo echo \"(x)\"",
             "sudo echo '`id`'",
             "sudo echo 'a\nb'",
+            "sudo =id",
+            "sudo ls =ls",
+            "sudo -u root ~root/x",
+            "sudo ls ~",
             "ls",
         ] {
             assert!(!is_plain_sudo_for_other_shells(command), "{command}");

@@ -54,16 +54,12 @@ pub struct SafetyState {
     /// bestehender Test mit rotem Kommando und Allow-Regel sichtbar bricht,
     /// statt still auf „aus" zu laufen.
     pub red_risk_always_confirm: bool,
-    /// `true` only while the shell that runs this session's commands is sh,
-    /// bash, dash, ksh, ash, mksh or posh (`SshTransport::probe_command_shell`), determined
-    /// at connect and again for every new connection of a reconnect. The
-    /// filter reads commands as a POSIX shell does: on any other shell a
-    /// command never runs without confirmation.
-    pub posix_shell: std::sync::atomic::AtomicBool,
-    /// `true` while the shell is fish, csh, tcsh or zsh (`CommandShell::Status`):
-    /// not POSIX, but with the built-in `$status`. Never `true` together with
-    /// `posix_shell`; set and cleared with it ([`Self::command_shell`]).
-    pub status_shell: std::sync::atomic::AtomicBool,
+    /// The shell that runs this session's commands
+    /// (`SshTransport::probe_command_shell`), determined at connect and again
+    /// for every new connection of a reconnect. Read through
+    /// [`Self::command_shell`]. The filter reads commands as a POSIX shell
+    /// does: on any other shell a command never runs without confirmation.
+    pub shell: CommandShellCell,
     /// Issue #464 (Spec 0038): the edition's transform for approved text right
     /// before it is sent (`AppState.outgoing_transform`). `None`: text is sent
     /// unchanged.
@@ -161,25 +157,14 @@ pub struct SafetyState {
 }
 
 impl SafetyState {
-    /// The shell of the current connection as set by `posix_shell` and
-    /// `status_shell`.
+    /// The shell of the current connection.
     pub fn command_shell(&self) -> CommandShell {
-        use std::sync::atomic::Ordering::SeqCst;
-        if self.posix_shell.load(SeqCst) {
-            CommandShell::Posix
-        } else if self.status_shell.load(SeqCst) {
-            CommandShell::Status
-        } else {
-            CommandShell::Other
-        }
+        self.shell.get()
     }
 
     /// Stores `shell` as the current one.
     pub(crate) fn store_command_shell(&self, shell: CommandShell) {
-        use std::sync::atomic::Ordering::SeqCst;
-        self.posix_shell.store(shell == CommandShell::Posix, SeqCst);
-        self.status_shell
-            .store(shell == CommandShell::Status, SeqCst);
+        self.shell.set(shell);
     }
 
     /// Records the shell of a new connection (reconnect). Not POSIX while the
@@ -188,5 +173,37 @@ impl SafetyState {
         self.store_command_shell(CommandShell::Other);
         let shell = transport.probe_command_shell().await;
         self.store_command_shell(shell);
+    }
+}
+
+/// The session's [`CommandShell`], readable and writable from several tasks.
+/// Only [`SafetyState::command_shell`] reads it.
+#[derive(Debug)]
+pub struct CommandShellCell(std::sync::atomic::AtomicU8);
+
+impl CommandShellCell {
+    pub fn new(shell: CommandShell) -> Self {
+        Self(std::sync::atomic::AtomicU8::new(Self::encode(shell)))
+    }
+
+    fn encode(shell: CommandShell) -> u8 {
+        match shell {
+            CommandShell::Posix => 1,
+            CommandShell::Status => 2,
+            CommandShell::Other => 0,
+        }
+    }
+
+    fn get(&self) -> CommandShell {
+        match self.0.load(std::sync::atomic::Ordering::SeqCst) {
+            1 => CommandShell::Posix,
+            2 => CommandShell::Status,
+            _ => CommandShell::Other,
+        }
+    }
+
+    fn set(&self, shell: CommandShell) {
+        self.0
+            .store(Self::encode(shell), std::sync::atomic::Ordering::SeqCst);
     }
 }
