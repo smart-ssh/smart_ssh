@@ -112,27 +112,44 @@ impl WorkBudget {
     /// Normalises `path`, charging its real cost: every `..`, `//` or `/./`
     /// can cost one more pass over the whole path. `None` once the budget is gone.
     fn normalized(&self, path: &str) -> Option<String> {
-        let passes = 1 + path.matches("..").count() + path.matches("//").count();
+        let passes = 1
+            + path.matches("..").count()
+            + path.matches("//").count()
+            + path.matches("/./").count();
         self.spend(path.len().saturating_mul(passes))
             .then(|| normalize_path(path))
     }
 }
 
-/// The words of `words` that are not part of a redirection (target after
-/// `<`/`>`, fd number before it). The shell removes them before `tar` sees
-/// its arguments, so they must not use up the window of an old-style bundle.
-fn words_without_redirections(words: &[ShellWord]) -> impl Iterator<Item = &ShellWord> {
-    words.iter().filter(|word| !word.redirection)
+/// The words after an option bundle that `tar` may read as its option
+/// arguments: the next `letters` words that certainly reach `tar` as an
+/// argument, plus every word in between that may not (a redirection part, an
+/// unquoted brace word such as a named-fd `{fd}` or one that expands to
+/// nothing). Those do not use up the window but stay candidates, so reading
+/// them never rates lower than reading every word.
+fn bundle_argument_window(words: &[ShellWord], letters: usize) -> Vec<&str> {
+    let mut window = Vec::new();
+    let mut counted = 0;
+    for word in words {
+        if counted >= letters {
+            break;
+        }
+        window.push(word.text.as_str());
+        if word.certainly_an_argument() {
+            counted += 1;
+        }
+    }
+    window
 }
 
 /// Directory values a tar-style word hands out. Words are lower-cased, so
 /// `-C` shows as `-c`. Covers `-C dir`, a glued `-Cdir`, the letter anywhere
 /// in an option cluster (`-czCf dir …`, `-cC`), `--directory dir` and
 /// `--directory=dir`, and GNU's unambiguous long-option prefixes
-/// (`--dir`, `--direct…`). The first argument of an archiver without a dash
+/// (`--dir`, `--direct…`). The first argument of `tar` without a dash
 /// is an old-style bundle (`tar czCf dir x.tgz`): as many following words as
-/// the bundle has letters may be its arguments; redirection words in between
-/// do not count. Every `c` of a
+/// the bundle has letters may be its arguments; words that may vanish before
+/// `tar` runs do not count toward that number (but are read too). Every `c` of a
 /// cluster counts as the directory letter, since the create letter looks the
 /// same lower-cased. Reading more words as directories than tar does only
 /// errs towards asking.
@@ -166,11 +183,7 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
             // from the words after it, in letter order: read as many words as
             // it has letters. A dashed cluster reads only the next word.
             let following = if dashed { 1 } else { cluster.chars().count() };
-            values.extend(
-                words_without_redirections(&words[index + 1..])
-                    .take(following)
-                    .map(|word| word.text.as_str()),
-            );
+            values.extend(bundle_argument_window(&words[index + 1..], following));
         }
     }
     values.retain(|value| !value.is_empty());

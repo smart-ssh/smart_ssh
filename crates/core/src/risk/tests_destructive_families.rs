@@ -395,12 +395,22 @@ fn redirections_after_a_dash_less_tar_bundle_do_not_hide_its_directory() {
         "tar cf 2>&1 /home/u .ssh",
         "tar cf 2>/dev/null /home/u .ssh",
         "tar cCf x.tgz 2>/dev/null ~/.config gcloud",
+        "tar cCf x.tgz \"2\">/dev/null /etc/ssl private",
+        "tar cCf x.tgz \"22\"> o /etc/ssl private",
+        "tar cCf \"22\" /etc/ssl x.tgz private",
+        "tar cCf x.tgz {fd}>o /etc/ssl private",
+        "tar cCf x.tgz >| o /etc/ssl private",
+        "tar cCf x.tgz >! o /etc/ssl private",
+        "tar cCf x.tgz {,}{,} /etc/ssl private",
+        "tar cCf x.tgz {} /etc/ssl private",
+        "tar cCf x.tgz 2>/dev/null ~/.config gcloud",
     ] {
         assert!(secret_path_read_reason(c).is_some(), "{c}");
     }
     for c in [
         "tar cCf x.tgz 2>/dev/null 2>&1 /tmp other",
         "tar cCf x.tgz > out 2> err /tmp other",
+        "tar cCf x.tgz {fd}>o /tmp other",
     ] {
         assert!(secret_path_read_reason(c).is_none(), "{c}");
     }

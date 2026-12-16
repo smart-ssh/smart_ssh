@@ -748,6 +748,15 @@ pub(super) struct ShellWord {
     pub(super) redirection: bool,
 }
 
+impl ShellWord {
+    /// Reaches the program as an argument for sure: not part of a redirection
+    /// and no unquoted brace word (a named fd `{fd}>`, or an expansion that
+    /// can come out empty). Callers that count arguments count only these.
+    pub(super) fn certainly_an_argument(&self) -> bool {
+        !self.redirection && !(self.unquoted_glob && self.text.contains('{'))
+    }
+}
+
 /// Beginnt ein neues Wort (erstes Zeichen nach einem Trenner): übernimmt,
 /// ob es eine neue Pipeline-Stufe eröffnet.
 fn start_word(current: &mut ShellWord, in_word: &mut bool, next_stage: &mut bool) {

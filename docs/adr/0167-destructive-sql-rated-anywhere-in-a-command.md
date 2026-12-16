@@ -102,8 +102,9 @@ The secret-directory archive check reads its directory words without removing
 shell redirections, except in the window of a dash-less `tar` bundle. A
 redirection placed before the directory value of a dashed `-C` / `--directory`
 option, or between `cd` and its operand, can hide that value from the check;
-these spellings are tracked in the same follow-up. The filter engine still
-applies to them.
+the same holds for a redirection between `tar` and its dash-less bundle. These
+spellings are tracked in the same follow-up. The filter engine still applies
+to them.
 
 Archive/transfer commands that pack a whole credential directory are followed
 through `cd` steps and `tar` directory options (`-C`, `--directory`, option
@@ -114,7 +115,9 @@ and asks rather than emulating the shell:
   relative to a `cd`/`-C` base; an absolute word with a bracket segment matches
   every secret directory name of that depth.
 - Only `tar` takes a bundle without a dash; it reads as many following words
-  as a possible argument as the bundle has letters (`tar czf x.tgz f1 … f10`
+  as a possible argument as the bundle has letters (words that may vanish,
+  such as redirection parts and unquoted brace words, do not use up that
+  number but are read as candidates too) (`tar czf x.tgz f1 … f10`
   stays unrated; `scp`, `rsync`, `zip` have no such bundle). A dashed cluster
   reads only the next word; GNU `tar` rejects a dashed cluster with several
   argument letters before `C`, so there is nothing further to follow.
