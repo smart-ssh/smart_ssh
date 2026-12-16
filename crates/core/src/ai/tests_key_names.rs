@@ -884,6 +884,8 @@ fn test_redactor_bare_keywords_on_a_long_line_are_charged_against_the_budget() {
         let searched = super::redactor_key_names::work_count::take();
         assert!(out.ends_with("\nnext: visible"), "{keyword}: {out:?}");
         assert!(!out.contains(&format!("{keyword}={keyword}")), "{keyword}");
-        assert!(searched <= 2 * 32 * 1024 + 256, "{keyword}: {searched}");
+        // Every visit is counted, also the one that finds the budget used up.
+        let bound = 2 * (32 * 1024 + line.len() + 64);
+        assert!(searched <= bound, "{keyword}: {searched}");
     }
 }

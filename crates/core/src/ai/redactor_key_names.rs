@@ -200,17 +200,12 @@ pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
         };
         let line_end = line.enter(text, k.start());
         let Some(key) = key_range(text, &caps) else {
-            // A bare keyword: its value is the rest of the line, read again at
-            // the next key inside it, so charge it (see `name_value_spans_with`).
-            let cost = v.end() - k.end() + MATCH_COST;
-            if line.charge(cost) {
-                #[cfg(test)]
-                work_count::add(cost);
-                pos = k.end();
-            } else {
-                spans.push(Span::new(v.start(), line_end));
-                pos = line_end;
-            }
+            let (work, next) = charge_bare_keyword(&mut line, &k, &v, line_end, &mut spans);
+            #[cfg(test)]
+            work_count::add(work);
+            #[cfg(not(test))]
+            let _ = work;
+            pos = next;
             continue;
         };
         // The rest of the line contains a nested key's value, too.
@@ -245,7 +240,7 @@ const NESTED_SCAN_LIMIT: usize = 4096;
 /// [`secret_spans`] each spend on one line, in
 /// bytes of values searched again plus [`MATCH_COST`] per key. The budget of a
 /// line is this, but at most [`BUDGET_PER_LINE_BYTE`] times the length of the
-/// line itself, counted from the first key on that line, so the decision at a
+/// line itself (but at least [`LINE_BUDGET_FLOOR`]), counted from the first key on that line, so the decision at a
 /// position depends neither on text that comes later nor on how much text the
 /// view starts with: the live view redacts a window of the output and shows
 /// what the final result shows. Once it is used up, the rest of the line of the
@@ -258,6 +253,12 @@ const NESTED_SCAN_BUDGET: usize = 32 * 1024;
 /// [`MATCH_COST`]), so many short lines of repeated keys cost no more than one
 /// long line.
 const BUDGET_PER_LINE_BYTE: usize = 2;
+
+/// ...but at least this much, so that a few bare keywords on an ordinary short
+/// line (a request line with `token=`, `password=` and `secret=`) do not use
+/// it up and get the harmless rest of the line masked. The work per line stays
+/// a constant, so it is still a constant per byte of text.
+const LINE_BUDGET_FLOOR: usize = 512;
 
 /// What one key match costs, on top of the length of its value: finding the
 /// key, walking back over its name prefix and checking its guard are work even
@@ -319,9 +320,9 @@ impl LineBudget {
     fn enter(&mut self, text: &str, at: usize) -> usize {
         if at >= self.line_end {
             self.line_end = text[at..].find(['\r', '\n']).map_or(text.len(), |p| at + p);
-            self.left = self
-                .cap
-                .min((self.line_end - at) * BUDGET_PER_LINE_BYTE + MATCH_COST);
+            self.left = self.cap.min(
+                ((self.line_end - at) * BUDGET_PER_LINE_BYTE + MATCH_COST).max(LINE_BUDGET_FLOOR),
+            );
         }
         self.line_end
     }
@@ -339,6 +340,27 @@ impl LineBudget {
     }
 }
 
+/// A bare keyword (`token=`, `password=`) is the rule list's, but the search
+/// for keys behind it reads its value again and again, so it is charged like
+/// any key. Returns the work of the visit, counted whether or not the budget
+/// covers it, and where the search goes on. With the budget used up the rest of
+/// the line is masked and the search jumps to its end (fail closed).
+fn charge_bare_keyword(
+    line: &mut LineBudget,
+    k: &regex::Match<'_>,
+    v: &regex::Match<'_>,
+    line_end: usize,
+    spans: &mut Vec<Span>,
+) -> (usize, usize) {
+    let cost = v.end() - k.end() + MATCH_COST;
+    if line.charge(cost) {
+        (cost, k.end())
+    } else {
+        spans.push(Span::new(v.start(), line_end));
+        (cost, line_end)
+    }
+}
+
 /// [`name_value_spans`] with the budget of each line given. Returns the total
 /// length of the values that were searched again, which tests count.
 fn name_value_spans_with(text: &str, spans: &mut Vec<Span>, line_budget: usize) -> usize {
@@ -352,15 +374,9 @@ fn name_value_spans_with(text: &str, spans: &mut Vec<Span>, line_budget: usize) 
         let line_end = line.enter(text, k.start());
         let inner = v.end() - k.end() + MATCH_COST;
         let Some(key) = key_range(text, &caps) else {
-            // A bare keyword is the rule list's, but the search for keys behind
-            // it reads its value again and again: charge it like any key.
-            if line.charge(inner) {
-                searched += inner;
-                pos = k.end();
-            } else {
-                spans.push(Span::new(v.start(), line_end));
-                pos = line_end;
-            }
+            let (work, next) = charge_bare_keyword(&mut line, &k, &v, line_end, spans);
+            searched += work;
+            pos = next;
             continue;
         };
         let guard = guard(text, key);
@@ -570,6 +586,17 @@ next line"#;
             .find(|s| s.hi == text.len())
             .expect("rest span");
         assert_eq!((rest.lo, rest.guard), (value.hi, None), "{spans:?}");
+    }
+
+    /// Three bare keywords on an ordinary short line do not use up its budget
+    /// (the cost of each is the rest of the line plus [`MATCH_COST`], more than
+    /// twice the line together): no span masks the rest of the line as a whole.
+    #[test]
+    fn test_bare_keywords_on_a_short_line_keep_the_budget() {
+        let text = "x token=a password=b secret=c apikey=d tail";
+        let mut spans = Vec::new();
+        name_value_spans_with(text, &mut spans, NESTED_SCAN_BUDGET);
+        assert!(spans.iter().all(|s| s.hi < text.len()), "{spans:?}");
     }
 
     /// The budget counts from the start of each line: it depends neither on

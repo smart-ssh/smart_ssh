@@ -62,9 +62,11 @@ another. The maintainer decided on a structure that rules loosening out.
    the key's name and leaves the value, which stays masked). Existing
    tests that pin such outputs (a hash, a userinfo password) keep passing.
    Nested keys are searched inside values of up to 4 KB. Each line has a budget
-   of twice its own length plus one key (at most 32 KB); the values searched
-   again and a fixed cost per key match are charged to it, counted from the
-   start of the line so that no decision depends on later text or on where the
+   of twice its own length plus one key, at least 512 bytes and at most 32 KB
+   (the floor keeps a few bare keywords on a short line from using it up); the
+   values searched again and a fixed cost per key match, bare keywords
+   (`token=`) included, are charged to it, counted from the first key of the
+   line so that no decision depends on later text or on where the
    live view's window starts. Beyond that the rest of the line is masked as a
    whole without the search (the key's value keeps its guard, the rest of the
    line has none and starts at the first delimiter inside the value), which
