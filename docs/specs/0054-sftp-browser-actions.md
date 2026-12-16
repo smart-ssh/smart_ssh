@@ -198,6 +198,14 @@ Kein Filter- oder KI-Gate; Bestätigung bei Irreversiblem.
   liegt (dann ändert der Befehl nichts, und die Einzelschritte laufen); ein
   gewählter Pfad, der nicht kanonisch ist (Link oberhalb, `..`), nimmt
   deshalb die Einzelschritte.
+  Die Einzelschritte laufen nur, wenn der Befehl nichts geändert hat: bei
+  Ausstieg 70 (Werkzeuge nicht bekannt sicher) oder 71 (Wurzel nicht wie
+  verlangt), oder wenn er gar nicht gestartet werden konnte. Scheitert er auf
+  andere Weise, nachdem das Werkzeug begonnen haben kann (anderer Ausstieg
+  ungleich 0, abgerissene Verbindung), endet die Aktion mit der übersetzten
+  Meldung „teilweise ausgeführt“ (Fehlercode `SSH_SFTP_TREE_CHANGED`: Ordner prüfen,
+  Aktion erneut ausführen); es folgen keine Einzelschritte. Ein Stopp oder der
+  Entzug des erhöhten Modus bleibt ein Stopp, keine Fehlermeldung.
   Das **Restfenster** je Werkzeugfamilie: `rm` und `chown` (GNU, BSD/macOS)
   folgen keinem Link unterhalb der Wurzel; wird die Wurzel von `rm` zwischen
   Prüfung und Start ersetzt, entfernt es den Link selbst, nicht dessen Ziel;

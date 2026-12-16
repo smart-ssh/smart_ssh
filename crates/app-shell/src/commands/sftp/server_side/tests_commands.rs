@@ -1,5 +1,5 @@
 //! Spec 0054, part 3: recursive delete/chown on the elevated channel run on
-//! the server; when that fails, the checked SFTP steps take over.
+//! the server; when nothing ran (exit 70/71, no start) the checked SFTP steps take over, after any other failure the operation ends as partly done.
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -27,6 +27,8 @@ struct Exec {
     /// The prompt marker of each `start_exec_with_sudo_password` call (the
     /// only entry point that writes the password after sudo's prompt).
     prompt_markers: Arc<Mutex<Vec<String>>>,
+    /// The exec channel cannot be opened: the command never starts.
+    start_fails: bool,
 }
 
 #[derive(Clone)]
@@ -102,6 +104,9 @@ impl SshTransport for Exec {
         command: &str,
         stdin: Option<&[u8]>,
     ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
+        if self.start_fails {
+            return Err(SshError::ConnectionFailed("channel refused".to_string()));
+        }
         let Some(split) = self.split.clone() else {
             return Ok(None);
         };
@@ -122,6 +127,9 @@ impl SshTransport for Exec {
         marker: &str,
         password: &secrecy::SecretString,
     ) -> Result<Option<Box<dyn ssh_manager_core::ssh::RunningExec>>, SshError> {
+        if self.start_fails {
+            return Err(SshError::ConnectionFailed("channel refused".to_string()));
+        }
         let Some(split) = self.split.clone() else {
             return Ok(None);
         };
@@ -160,6 +168,7 @@ fn fixture(exit_code: i32, sudo_auth: SudoAuth) -> Fixture {
         split: None,
         cancelled: Arc::default(),
         prompt_markers: Arc::default(),
+        start_fails: false,
     };
     let mut session = app_logic::test_support::session_with_transport(Box::new(exec.clone()));
     session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
@@ -320,11 +329,39 @@ async fn test_stop_and_revocation_cancel_the_running_server_command() {
     }
 }
 
+/// Any exit other than 70/71 may come from a tool that already changed
+/// part of the tree: the operation ends as partly done, with no SFTP call.
 #[tokio::test]
-async fn test_a_failing_server_command_falls_back_to_the_checked_steps() {
+async fn test_a_failing_server_command_ends_as_partly_done_without_the_checked_steps() {
     let f = fixture(1, SudoAuth::Nopasswd);
-    delete_impl(&f.session, &f.channel(), "/t").await.unwrap();
+    let err = delete_impl(&f.session, &f.channel(), "/t")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"), "{}", err.message);
     assert_eq!(f.commands().len(), 1);
+    assert!(f.elevated.file_content("/t").is_some(), "no SFTP step ran");
+    let err = chown_impl(&f.session, &f.channel(), "/t", Some("0"), Some("5"), true)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"), "{}", err.message);
+    let err = chmod_impl(&f.session, &f.channel(), "/t", 0o755, true, false)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, Some("SSH_SFTP_TREE_CHANGED"), "{}", err.message);
+    assert!(f.elevated.file_content("/t").is_some(), "no SFTP step ran");
+}
+
+/// The exec channel could not be opened: nothing ran, the checked steps do.
+#[tokio::test]
+async fn test_a_command_that_could_not_start_falls_back_to_the_checked_steps() {
+    let mut f = fixture(0, SudoAuth::Nopasswd);
+    f.exec.start_fails = true;
+    f.exec.split = Some(Split {
+        started: Arc::default(),
+        release: Arc::default(),
+    });
+    f.session = app_logic::test_support::session_with_transport(Box::new(f.exec.clone()));
+    delete_impl(&f.session, &f.channel(), "/t").await.unwrap();
     assert!(f.elevated.file_content("/t").is_none(), "deleted over SFTP");
 }
 
