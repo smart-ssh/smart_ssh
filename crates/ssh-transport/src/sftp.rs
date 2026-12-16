@@ -1033,6 +1033,7 @@ mod create_exclusive_cleanup_tests {
     const FXP_INIT: u8 = 1;
     const FXP_OPEN: u8 = 3;
     const FXP_CLOSE: u8 = 4;
+    const FXP_WRITE: u8 = 6;
     const FXP_LSTAT: u8 = 7;
     const FXP_REMOVE: u8 = 13;
     const FXP_STATUS: u8 = 101;
@@ -1055,7 +1056,7 @@ mod create_exclusive_cleanup_tests {
         b
     }
 
-    /// Answers INIT/OPEN/CLOSE/REMOVE; `open_ok` and `close_ok` script the
+    /// Answers INIT/OPEN/WRITE/CLOSE/REMOVE; `open_ok` and `close_ok` script the
     /// outcome. Returns the paths of the REMOVE requests once the stream ends.
     fn spawn_server(
         mut server: DuplexStream,
@@ -1079,6 +1080,7 @@ mod create_exclusive_cleanup_tests {
                     }
                     // Generic failure (SSH_FX_FAILURE = 4).
                     FXP_OPEN => send(&mut server, status(id, 4)).await,
+                    FXP_WRITE => send(&mut server, status(id, 0)).await,
                     FXP_CLOSE => send(&mut server, status(id, if close_ok { 0 } else { 4 })).await,
                     FXP_REMOVE => {
                         let n = u32::from_be_bytes(body[5..9].try_into().unwrap()) as usize;
@@ -1123,6 +1125,48 @@ mod create_exclusive_cleanup_tests {
         let (result, removes) = run(true, true).await;
         assert!(result.is_ok(), "{result:?}");
         assert!(removes.is_empty());
+    }
+
+    /// Issue #1902: creates the file through `create_file_exclusive_writer`,
+    /// writes one chunk and returns the result of `finish()`.
+    async fn run_writer(close_ok: bool) -> Result<(), SshError> {
+        let (client, server) = tokio::io::duplex(4096);
+        let server = spawn_server(server, true, close_ok);
+        let (stream, tap) = crate::sftp_tap::tap(client, None);
+        let inner = RusshSftpClient::new(stream).await.unwrap();
+        let mut session = RusshSftpSession::new(inner, SessionProbe(Weak::new()), tap);
+        let mut writer = session
+            .create_file_exclusive_writer("/tmp/backup")
+            .await
+            .unwrap();
+        writer.write(0, b"chunk").await.unwrap();
+        let result = writer.finish().await;
+        drop(session);
+        tokio::time::timeout(std::time::Duration::from_secs(10), server)
+            .await
+            .unwrap()
+            .unwrap();
+        result
+    }
+
+    #[tokio::test]
+    async fn writer_finish_reports_a_failed_close() {
+        let result = run_writer(false).await;
+        // The session probe is dangling, so a gone channel would be
+        // `SessionClosed`; a STATUS failure must stay a `ChannelError`
+        // naming the path.
+        match result {
+            Err(SshError::ChannelError(msg)) => {
+                assert!(msg.contains("/tmp/backup"), "{msg}");
+            }
+            other => panic!("expected ChannelError, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn writer_finish_succeeds_after_a_successful_close() {
+        let result = run_writer(true).await;
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[tokio::test]
