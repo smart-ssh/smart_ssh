@@ -51,9 +51,26 @@ mod hex_bytes {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
         let hex = String::deserialize(d)?;
-        (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).map_err(serde::de::Error::custom))
+        decode_hex(&hex).map_err(serde::de::Error::custom)
+    }
+
+    /// Strict decoder: even length, ASCII hex digits only. Works on bytes, so
+    /// multi-byte characters cannot hit a char-boundary panic.
+    pub(super) fn decode_hex(hex: &str) -> Result<Vec<u8>, String> {
+        let bytes = hex.as_bytes();
+        if !bytes.len().is_multiple_of(2) {
+            return Err("hex string has odd length".to_string());
+        }
+        let digit = |b: u8| {
+            (b as char)
+                .to_digit(16)
+                .ok_or_else(|| "hex string contains a non-hex character".to_string())
+        };
+        bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| Ok((digit(pair[0])? << 4 | digit(pair[1])?) as u8))
             .collect()
     }
 }
@@ -852,6 +869,32 @@ mod database_tests {
         assert_eq!(std::fs::read(&path).unwrap(), before);
         assert!(!db.migration_state().await.unwrap().host_keys_done);
         assert!(db.host_keys().await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_2035_hex_decoder_rejects_malformed_input_without_panicking() {
+        assert_eq!(hex_bytes::decode_hex("00ff1A").unwrap(), vec![0, 255, 26]);
+        assert!(hex_bytes::decode_hex("abc").is_err());
+        assert!(hex_bytes::decode_hex("zz").is_err());
+        assert!(hex_bytes::decode_hex("é").is_err());
+        assert!(hex_bytes::decode_hex("aé").is_err());
+        assert!(hex_bytes::decode_hex("+1").is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_2035_bad_raw_key_leaves_move_pending() {
+        for bad in ["abc", "aé", "zz"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("host_keys.json");
+            let json = serde_json::json!([{"host": "a.invalid", "port": 22, "raw_key": bad}]);
+            std::fs::write(&path, json.to_string()).unwrap();
+            let db = security_store(dir.path()).await;
+
+            assert!(migrate_legacy_host_keys(&db, &path).await.is_err());
+
+            assert!(path.exists());
+            assert!(!db.migration_state().await.unwrap().host_keys_done);
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
