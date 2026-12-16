@@ -180,3 +180,4 @@
 | 0175 | Backup before an AI file write: check the content by re-reading the path | Accepted | [0175-backup-content-check-by-reread.md](0175-backup-content-check-by-reread.md) |
 | 0176 | Shell syntax in its own crate | Accepted | [0176-shell-syntax-in-its-own-crate.md](0176-shell-syntax-in-its-own-crate.md) |
 | 0177 | Notifications for waiting requests: decisions the issue left open | Accepted | [0177-pending-request-notification-decisions.md](0177-pending-request-notification-decisions.md) |
+| 0178 | Deleting an AI provider: row and key in one transaction | Accepted | [0178-ai-provider-delete-row-and-key-in-one-transaction.md](0178-ai-provider-delete-row-and-key-in-one-transaction.md) |
