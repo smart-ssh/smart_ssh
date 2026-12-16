@@ -250,7 +250,7 @@ const NESTED_SCAN_LIMIT: usize = 4096;
 const NESTED_SCAN_BUDGET: usize = 32 * 1024;
 
 /// The budget of a line is at most this many times its length (plus
-/// [`MATCH_COST`]), so many short lines of repeated keys cost no more than one
+/// [`MATCH_COST`]; see [`LINE_BUDGET_FLOOR`] for short lines), so many short lines of repeated keys cost no more than one
 /// long line.
 const BUDGET_PER_LINE_BYTE: usize = 2;
 
@@ -603,7 +603,8 @@ next line"#;
     /// the lines in front (the live view starts at an arbitrary line) nor on
     /// the length of the text. The work (values searched again plus the cost
     /// per key) is counted: every line of the same shape does the same work,
-    /// at most [`BUDGET_PER_LINE_BYTE`] times its length plus one key.
+    /// at most [`BUDGET_PER_LINE_BYTE`] times its length plus one key (for lines
+    /// longer than the floor, [`LINE_BUDGET_FLOOR`]).
     #[test]
     fn test_nested_search_work_is_counted_per_line() {
         let line = repeated_keys_line();

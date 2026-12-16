@@ -570,7 +570,7 @@ mod tests {
     /// The work of the live view on the reported shape (about 1 MB of lines of
     /// repeated keys, chunks of 4096 bytes) is counted, not timed. Each release
     /// redacts a few views of a few lines, and each line is charged at most
-    /// twice its own length (values searched again, plus a cost per key), so
+    /// twice its own length plus one key, but at least 512 bytes (values searched again, plus a cost per key), so
     /// the work is a small multiple of the text. With only a cap per line of
     /// 32 KB the same shape counts about 50 million, and without a budget about
     /// 1.8 billion. The per-line counting itself is proved by the tests of

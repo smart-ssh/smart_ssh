@@ -872,7 +872,7 @@ fn test_redactor_used_up_budget_masks_a_key_inside_a_value_to_the_line_end() {
 /// behind them reads their value again at each next keyword, so they are
 /// charged against the budget of their line. One long line of them costs at
 /// most the cap of the budget of each of the two loops that search behind a
-/// keyword (counted, not timed); without the charge the count is quadratic in
+/// keyword plus the one visit that finds it used up (counted, not timed); without the charge the count is quadratic in
 /// the length of the line.
 #[test]
 fn test_redactor_bare_keywords_on_a_long_line_are_charged_against_the_budget() {
