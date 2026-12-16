@@ -136,7 +136,9 @@ mod tests {
     /// Issue #1848: the tool-name mapping agrees with what each action needs.
     /// The exhaustive `match` fails to compile for a new `AiAction` variant
     /// without an arm, and the sample list is checked against the tool names
-    /// the model is offered, so a variant without a sample fails too.
+    /// the model is offered, so a variant offered as a chat tool without a
+    /// sample fails too (a variant that is not offered as a chat tool is only
+    /// covered by the exhaustive `match`).
     #[test]
     fn test_every_action_kind_maps_to_the_capability_it_needs() {
         use ssh_manager_core::profiles::AiAction;

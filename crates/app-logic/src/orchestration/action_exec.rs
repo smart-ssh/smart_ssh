@@ -144,6 +144,10 @@ mod tests_pending_confirmation;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
+mod tests_pending_requests;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
 mod tests_red_risk;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
@@ -202,6 +206,11 @@ pub(super) enum PreparedDecision<'a> {
         reason: String,
         code: String,
         pending: PendingConfirmation<'a>,
+        /// The report that the user is asked (issue #1709), started where the
+        /// confirmation is shown and ended when the wait is cleaned up. Set
+        /// right after the announcement, so a slow second opinion cannot delay
+        /// it (issue #1845); `None` until then or when nobody listens.
+        notice: Option<crate::pending_request_notifier::PendingRequestGuard>,
     },
 }
 
