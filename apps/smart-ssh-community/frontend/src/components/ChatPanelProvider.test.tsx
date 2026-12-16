@@ -115,6 +115,15 @@ describe("provider activity entries", () => {
     expect(screen.getByText("see [link](https://evil.example) <b>x</b>")).toBeInTheDocument();
     expect(document.querySelector("a, b")).toBeNull();
   });
+
+  it("isolates the notice title in a bdi element", async () => {
+    const title = "abc\u202edef";
+    renderChatPanel();
+    await sendActivity(activity({ title }));
+    const entry = await screen.findByTestId("provider-activity");
+    const bdis = Array.from(entry.querySelectorAll("bdi")).map((b) => b.textContent);
+    expect(bdis).toEqual([title]);
+  });
 });
 
 describe("provider confirmation card", () => {
