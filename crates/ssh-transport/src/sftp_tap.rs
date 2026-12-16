@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use tokio::io::{duplex, split, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream};
-use tokio::sync::{oneshot, Mutex};
+use tokio::sync::{oneshot, watch, Mutex, Notify};
 
 const EXTENSION: &str = "posix-rename@openssh.com";
 const TAP_ID_BASE: u32 = 0x8000_0000;
@@ -40,6 +40,9 @@ pub(crate) struct SftpTap {
     writer: Writer,
     pending: StdMutex<HashMap<u32, oneshot::Sender<TapStatus>>>,
     next_id: AtomicU32,
+    /// Turns `true` when the server side ended before it sent its `VERSION`
+    /// packet (the channel closed during the handshake).
+    ended_before_version: watch::Receiver<bool>,
 }
 
 /// Fehler beim Einschieben der Anfrage (nicht: Fehler-Status des Servers).
@@ -52,6 +55,18 @@ pub(crate) enum TapError {
 impl SftpTap {
     pub(crate) fn supports_posix_rename(&self) -> bool {
         self.posix_rename.load(Ordering::Acquire)
+    }
+
+    /// Resolves when the channel ended before the server's `VERSION` reply.
+    /// Never resolves if that does not happen. `russh-sftp` reports such an
+    /// end only as a timeout, so the opener races this against the handshake
+    /// (issue #1846).
+    pub(crate) async fn ended_before_version(&self) {
+        let mut rx = self.ended_before_version.clone();
+        if rx.wait_for(|ended| *ended).await.is_err() {
+            // The pump was cancelled without seeing the end: no signal.
+            std::future::pending::<()>().await;
+        }
     }
 
     /// Sendet `posix-rename@openssh.com` und wartet auf den Status.
@@ -168,7 +183,12 @@ where
     let (mut remote_rd, remote_wr) = split(stream);
     let (mut client_rd, mut client_wr) = split(pump_side);
     let writer: Writer = Arc::new(Mutex::new(Box::new(remote_wr)));
+    let (ended_tx, ended_rx) = watch::channel(false);
+    // Fired when the `russh-sftp` side is gone, so the down pump lets go of
+    // the channel (dropping it closes it) instead of waiting for the server.
+    let client_gone = Arc::new(Notify::new());
     let shared = Arc::new(SftpTap {
+        ended_before_version: ended_rx,
         posix_rename: AtomicBool::new(false),
         writer: writer.clone(),
         pending: StdMutex::new(HashMap::new()),
@@ -177,25 +197,39 @@ where
 
     // russh-sftp -> Server
     let up_writer = writer.clone();
+    let up_gone = client_gone.clone();
     spawn_pump(spawner, "sftp-tap-up", async move {
         while let Ok(body) = read_packet(&mut client_rd).await {
             let mut w = up_writer.lock().await;
             let mut packet = (body.len() as u32).to_be_bytes().to_vec();
             packet.extend_from_slice(&body);
             if w.write_all(&packet).await.is_err() || w.flush().await.is_err() {
+                up_gone.notify_one();
                 return;
             }
         }
         let _ = up_writer.lock().await.shutdown().await;
+        up_gone.notify_one();
     });
 
     // Server -> russh-sftp
     let down = shared.clone();
     spawn_pump(spawner, "sftp-tap-down", async move {
-        while let Ok(body) = read_packet(&mut remote_rd).await {
+        let mut version_seen = false;
+        loop {
+            let body = tokio::select! {
+                read = read_packet(&mut remote_rd) => match read {
+                    Ok(body) => body,
+                    Err(_) => break,
+                },
+                () = client_gone.notified() => break,
+            };
             match body.first().copied() {
-                Some(FXP_VERSION) if advertises_posix_rename(&body) => {
-                    down.posix_rename.store(true, Ordering::Release);
+                Some(FXP_VERSION) => {
+                    version_seen = true;
+                    if advertises_posix_rename(&body) {
+                        down.posix_rename.store(true, Ordering::Release);
+                    }
                 }
                 Some(FXP_STATUS) => {
                     if let Some((id, status)) = parse_status(&body) {
@@ -214,6 +248,9 @@ where
             if client_wr.write_all(&packet).await.is_err() {
                 break;
             }
+        }
+        if !version_seen {
+            let _ = ended_tx.send(true);
         }
         // Wartende Anfragen scheitern (Sender fallen weg), russh-sftp sieht EOF.
         lock_tolerating_poison(&down.pending).clear();
@@ -308,5 +345,77 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(res.is_err());
+    }
+
+    /// Issue #1846: the real `russh-sftp` handshake over the tap, with a
+    /// server that reads INIT and ends the channel. The library alone only
+    /// reports a timeout; the tap names the end.
+    #[tokio::test]
+    async fn test_tap_reports_end_during_the_handshake() {
+        let (client, mut server) = duplex(4096);
+        let (app, tap) = tap(client, None);
+        let config = russh_sftp::client::Config {
+            request_timeout_secs: 30,
+            ..Default::default()
+        };
+        let init = russh_sftp::client::SftpSession::new_with_config(app, config);
+        let server_side = async {
+            read_packet(&mut server).await.unwrap();
+            drop(server);
+        };
+        let outcome = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! {
+                _ = init => "init returned",
+                () = tap.ended_before_version() => "ended",
+            }
+        });
+        let (outcome, ()) = tokio::join!(outcome, server_side);
+        assert_eq!(outcome.unwrap(), "ended");
+    }
+
+    #[tokio::test]
+    async fn test_tap_end_after_version_is_not_an_early_end() {
+        let (client, mut server) = duplex(4096);
+        let (mut app, tap) = tap(client, None);
+        send(&mut server, &version_packet(false)).await;
+        read_packet(&mut app).await.unwrap();
+        drop(server);
+        let early = tokio::time::timeout(Duration::from_millis(200), tap.ended_before_version());
+        assert!(early.await.is_err());
+    }
+
+    /// Issue #1846: dropping the `russh-sftp` side lets go of the channel
+    /// stream, so a failed or cancelled open does not leave the server's
+    /// channel open.
+    #[tokio::test]
+    async fn test_tap_releases_the_channel_when_the_client_side_is_dropped() {
+        let (client, mut server) = duplex(4096);
+        let (app, tap) = tap(client, None);
+        drop(app);
+        // The tap handle owns the write half; a failed open drops it too.
+        drop(tap);
+        let mut buf = [0u8; 1];
+        let n = tokio::time::timeout(Duration::from_secs(5), server.read(&mut buf))
+            .await
+            .expect("the write side was not shut down")
+            .unwrap();
+        assert_eq!(n, 0);
+        // A write to the server end fails only once the pumps dropped their
+        // halves. The declared packet length keeps a still-reading pump
+        // absorbing the filler (it never answers), so only a released stream
+        // makes a write fail within the bound.
+        let _ = server.write_u32(8 * 1024 * 1024).await;
+        let released = tokio::time::timeout(Duration::from_secs(5), async {
+            for _ in 0..1000 {
+                if server.write_all(&[0u8; 1024]).await.is_err() {
+                    return true;
+                }
+                tokio::task::yield_now().await;
+            }
+            false
+        })
+        .await
+        .unwrap_or(false);
+        assert!(released, "the tap still holds the remote stream");
     }
 }

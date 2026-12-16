@@ -29,6 +29,11 @@ const EXEC_SFTP_HANDSHAKE_TIMEOUT_SECS: u64 = 5;
 /// Issue #1191: how long to wait for the sudo prompt marker.
 const SUDO_PROMPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 /// Äußere Obergrenze als Sicherheitsnetz, falls der Handshake selbst hängt.
+/// Issue #1846: how long `open_sftp` waits for the subsystem reply and then
+/// for the SFTP handshake, each. Both stay well below the 10 s the caller
+/// grants the whole open, so a slow server is cut short here — with the
+/// channel closed — instead of by the caller dropping the future.
+const SFTP_SUBSYSTEM_STEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
 const EXEC_SFTP_INIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// `russh`-gestützte Implementierung von `SshTransport` (Spec 0005,
@@ -406,7 +411,7 @@ impl SshTransport for RusshTransport {
         // sftp subsystem fails right away instead of after the init timeout.
         // An SFTP server speaks only after the client's INIT, so anything it
         // sends before its reply is dropped rather than replayed.
-        match wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, None).await {
+        match wait_for_request_reply(&mut channel, SFTP_SUBSYSTEM_STEP_TIMEOUT, None).await {
             RequestReply::Accepted => {}
             RequestReply::Refused => {
                 // Best effort: the channel is useless either way.
@@ -417,9 +422,18 @@ impl SshTransport for RusshTransport {
                 ));
             }
             RequestReply::Closed => {
-                return Err(SshError::SessionClosed(
-                    "Verbindung während der SFTP-Anfrage geschlossen".to_string(),
-                ));
+                // The channel ended before the reply. With the session alive
+                // the server closed just this channel: no SFTP there.
+                return Err(if self.handle.is_closed() {
+                    SshError::SessionClosed(
+                        "Verbindung während der SFTP-Anfrage geschlossen".to_string(),
+                    )
+                } else {
+                    SshError::SftpUnavailable(
+                        "Der Server hat den SFTP-Kanal geschlossen (SFTP channel closed by the server)"
+                            .to_string(),
+                    )
+                });
             }
             RequestReply::TimedOut => {
                 let _ = channel.close().await;
@@ -431,16 +445,36 @@ impl SshTransport for RusshTransport {
                 return Err(early_overflow_error());
             }
         }
+        // Dropping the stream (also on error or cancellation) ends the tap's
+        // pumps, which closes the channel.
         let (stream, tap) = crate::sftp_tap::tap(channel.into_stream(), self.spawner.as_ref());
-        let client = russh_sftp::client::SftpSession::new(stream)
-            .await
-            .map_err(|e| {
+        let config = russh_sftp::client::Config {
+            request_timeout_secs: SFTP_SUBSYSTEM_STEP_TIMEOUT.as_secs(),
+            ..Default::default()
+        };
+        let init = russh_sftp::client::SftpSession::new_with_config(stream, config);
+        let client = tokio::select! {
+            res = init => res.map_err(|e| {
                 map_sftp_subsystem_init_error(
                     "SFTP-Init fehlgeschlagen",
                     e,
                     self.handle.is_closed(),
                 )
-            })?;
+            })?,
+            // The library reports a channel that ends during the handshake
+            // only as a timeout, so the end is detected here.
+            () = tap.ended_before_version() => {
+                return Err(if self.handle.is_closed() {
+                    SshError::SessionClosed("Verbindung während der SFTP-Initialisierung geschlossen".to_string())
+                } else {
+                    SshError::SftpUnavailable(
+                        "Der Server hat den SFTP-Kanal vor der Initialisierung geschlossen (SFTP channel closed before the handshake)"
+                            .to_string(),
+                    )
+                });
+            }
+        };
+        client.set_timeout(russh_sftp::client::Config::default().request_timeout_secs);
         Ok(Box::new(RusshSftpSession::new(
             client,
             SessionProbe::new(&self.handle),
