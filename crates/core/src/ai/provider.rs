@@ -45,5 +45,9 @@ pub trait AiProvider: Send + Sync {
     /// the turn was stopped, the session closed, the stream ended or the
     /// request id is unknown — unanswered means rejected. Called at most once
     /// per request. Default: nothing (built-in providers never ask).
+    ///
+    /// The session calls this while its confirmation registry lock is held, so
+    /// an implementation must not block and must not call back into the
+    /// session (answer, cancel, register): that would deadlock.
     fn resolve_confirmation(&self, _request_id: &str, _outcome: ConfirmationOutcome) {}
 }
