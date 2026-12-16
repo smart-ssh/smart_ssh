@@ -14,6 +14,7 @@ use crate::state::{ActionId, SessionId};
 use super::super::approval::{ApprovedAction, ApprovedCommand};
 use super::super::chat_turn::{emit_activity_event, push_history_scoped};
 use super::super::notes::execute_note_update;
+use super::super::remote_files::under_posix_sh;
 use super::super::remote_files::{execute_read_remote_file, execute_write_remote_file};
 
 /// Gibt zurück, ob die Aktion tatsächlich ausgeführt wurde (d.h. ob ihr
@@ -154,7 +155,8 @@ impl SudoMarkers {
 /// `command` is exactly one simple `sudo` call without its own password or
 /// prompt option (`ssh_manager_core::filter::is_plain_sudo_invocation`):
 ///
-/// `sudo -S -p '<prompt>' -v && printf '%s\n' '<done>' && sudo -n …; s=$?; sudo -k; exit $s`
+/// `/bin/sh -c 'sudo -S -p '<prompt>' -v && printf '%s\n' '<done>' && sudo -n …; s=$?; sudo -k; exit $s'`
+/// (the inner form is quoted as one word, see [`under_posix_sh`])
 ///
 /// Only `sudo -v` runs before `<done>`, so a `<prompt>` before it is sudo's
 /// own. `<done>` goes to stdout without any redirection, so it reads the same
@@ -167,6 +169,12 @@ impl SudoMarkers {
 /// all `sudo` calls share the parent process their cached credentials are
 /// bound to without a terminal; `sudo -k` then drops those credentials, so
 /// they do not outlive the command.
+///
+/// The POSIX form runs under `/bin/sh -c`, so the state of the login shell
+/// (a read-only `s`, `set -e`, …) cannot skip `sudo -k` or change the exit
+/// code. Without a usable `/bin/sh` the wrapped command fails before sudo is
+/// reached, so no password is ever written (the transport feeds only after
+/// sudo's own prompt marker).
 ///
 /// On a login shell known to have `$status` (fish, csh, tcsh, zsh:
 /// [`CommandShell::Status`]), only a call without any character such a shell
@@ -186,16 +194,20 @@ pub(super) fn command_with_stdin_password_flag(
     }
     let rest = &command.trim_start()["sudo".len()..];
     let quote = ssh_manager_core::ssh::elevated::shell_single_quote;
-    let tail = if shell == CommandShell::Posix {
-        "s=$?; sudo -k; exit $s"
-    } else {
-        "exit $status"
+    let form = |tail: &str| {
+        format!(
+            "sudo -S -p {} -v && printf '%s\\n' {} && sudo -n{rest}; {tail}",
+            quote(&markers.prompt),
+            quote(&markers.done)
+        )
     };
-    Some(format!(
-        "sudo -S -p {} -v && printf '%s\\n' {} && sudo -n{rest}; {tail}",
-        quote(&markers.prompt),
-        quote(&markers.done)
-    ))
+    Some(if shell == CommandShell::Posix {
+        // `/bin/sh -c`: the login shell's rc state (read-only `s`, `set -e`)
+        // cannot touch the ending, and it reads one quoted word only.
+        under_posix_sh(&form("s=$?; sudo -k; exit $s"))
+    } else {
+        form("exit $status")
+    })
 }
 
 /// Whether the stored password may be fed to `command` on a session whose

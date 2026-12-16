@@ -5,6 +5,7 @@
 //! Verschiebung aus dem bisherigen `orchestration::tests`-Modulkopf, keine
 //! Verhaltensänderung.
 
+use super::remote_files::under_posix_sh;
 use ssh_manager_core::filter::PolicyRules;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -335,13 +336,15 @@ pub(crate) fn without_sudo_marker(text: &str) -> String {
 }
 
 /// `sudo systemctl restart nginx` as the mock records it with the password.
-pub(crate) const SUDO_RESTART: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit $s";
-pub(crate) const SUDO_STATUS: &str = "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n systemctl status nginx; s=$?; sudo -k; exit $s";
+pub(crate) const SUDO_RESTART: &str = r"/bin/sh -c 'sudo -S -p '\''<marker>'\'' -v && printf '\''%s'\\'n'\'' '\''<done>'\'' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit $s'";
+pub(crate) const SUDO_STATUS: &str = r"/bin/sh -c 'sudo -S -p '\''<marker>'\'' -v && printf '\''%s'\\'n'\'' '\''<done>'\'' && sudo -n systemctl status nginx; s=$?; sudo -k; exit $s'";
 
 /// `command` (`sudo …`) as the mock records it with the password.
 pub(crate) fn sudo_fed(command: &str) -> String {
     let rest = command.strip_prefix("sudo").expect("a sudo command");
-    format!("sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; s=$?; sudo -k; exit $s")
+    under_posix_sh(&format!(
+        "sudo -S -p '<marker>' -v && printf '%s\\n' '<done>' && sudo -n{rest}; s=$?; sudo -k; exit $s"
+    ))
 }
 
 /// `command` (`sudo …`) as the mock records it with the password on a

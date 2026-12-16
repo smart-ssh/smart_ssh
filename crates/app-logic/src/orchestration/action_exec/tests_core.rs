@@ -12,6 +12,7 @@ use crate::events::TestEmitter;
 use crate::orchestration::run_chat_turn;
 use crate::session::SessionManager;
 
+use super::super::remote_files::under_posix_sh;
 use super::super::test_support::*;
 use super::*;
 use ssh_manager_core::ssh::CommandShell;
@@ -1008,10 +1009,9 @@ fn test_posix_ending_ignores_nounset_and_an_inherited_status_variable() {
 fn test_command_with_stdin_password_flag_inserts_prompt_options() {
     assert_eq!(
         command_with_stdin_password_flag("sudo systemctl restart nginx", &markers(), CommandShell::Posix),
-        Some(
+        Some(under_posix_sh(
             "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n systemctl restart nginx; s=$?; sudo -k; exit $s"
-                .to_string()
-        )
+        ))
     );
 }
 
@@ -1037,10 +1037,9 @@ fn test_command_with_stdin_password_flag_leaves_existing_dash_s_untouched() {
     );
     assert_eq!(
         command_with_stdin_password_flag("sudo sort -S 1M f", &markers(), CommandShell::Posix),
-        Some(
+        Some(under_posix_sh(
             "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n sort -S 1M f; s=$?; sudo -k; exit $s"
-                .to_string()
-        )
+        ))
     );
 }
 
@@ -1968,3 +1967,89 @@ async fn test_edited_command_that_hits_deny_rule_is_blocked_not_executed() {
 }
 
 mod more;
+
+/// Runs `line` the way a POSIX login shell would after `rc` (its rc state),
+/// with a fake `sudo` in front on `PATH` that logs its arguments and, for
+/// `-n`, runs the rest. Returns (exit code, sudo calls).
+#[cfg(unix)]
+fn run_fed_under_login_shell(rc: &str, line: &str, fake_cmd_status: i32) -> (i32, String) {
+    let dir = std::env::temp_dir().join(format!("sudo-ending-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("log");
+    let sudo = dir.join("sudo");
+    std::fs::write(
+        &sudo,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$1\" in -n) shift; \"$@\"; exit $?;; esac\nexit 0\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    let ls = dir.join("failing");
+    std::fs::write(&ls, format!("#!/bin/sh\nexit {fake_cmd_status}\n")).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for f in [&sudo, &ls] {
+            std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    // `sh -c "<rc>; <line>"` stands for the login shell reading the line
+    // after its rc files set their state.
+    let status = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!("{rc}\n{line}"))
+        .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+        .status()
+        .unwrap();
+    let calls = std::fs::read_to_string(&log).unwrap_or_default();
+    std::fs::remove_dir_all(&dir).ok();
+    (status.code().unwrap(), calls)
+}
+
+/// Issue #2194: the POSIX ending drops the cached credentials and reports
+/// the command's exit code whatever the login shell's rc state is.
+#[cfg(unix)]
+#[test]
+fn test_posix_ending_survives_login_shell_state() {
+    let line = command_with_stdin_password_flag("sudo failing", &markers(), CommandShell::Posix)
+        .expect("fed");
+    for rc in ["readonly s=0", "set -e", "readonly s=0; set -e", ":"] {
+        let (code, calls) = run_fed_under_login_shell(rc, &line, 7);
+        assert_eq!(code, 7, "{rc}: {calls}");
+        assert!(
+            calls.lines().last() == Some("-k"),
+            "{rc}: sudo -k must run last: {calls}"
+        );
+    }
+}
+
+/// Counter-proof for the test above: the old unwrapped ending fails it.
+#[cfg(unix)]
+#[test]
+fn test_unwrapped_ending_is_broken_by_login_shell_state() {
+    let old =
+        "sudo -S -p 'm:' -v && printf '%s\\n' 'd:' && sudo -n failing; s=$?; sudo -k; exit $s";
+    let (_, calls) = run_fed_under_login_shell("set -e", old, 7);
+    assert!(!calls.contains("-k"), "{calls}");
+}
+
+/// Issue #2194: quotes, `$` and spaces in the command reach `sudo -n` as
+/// typed.
+#[cfg(unix)]
+#[test]
+fn test_posix_form_keeps_quotes_dollar_and_spaces() {
+    let cmd = "sudo printf %s 'it'\"'\"'s $HOME  x'";
+    let line = command_with_stdin_password_flag(cmd, &markers(), CommandShell::Posix);
+    let Some(line) = line else { return };
+    let inner = line.strip_prefix("/bin/sh -c ").expect("wrapped");
+    let out = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!("printf '%s' {inner}"))
+        .output()
+        .unwrap();
+    let echoed = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        echoed.contains(" && sudo -n printf %s 'it'\"'\"'s $HOME  x'; "),
+        "{echoed}"
+    );
+}
