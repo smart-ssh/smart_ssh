@@ -82,9 +82,7 @@ struct RusshExclusiveWriter {
 
 impl RusshExclusiveWriter {
     fn map_io_error(&self, e: &std::io::Error) -> SshError {
-        let message = format!("SFTP-Schreibfehler bei '{}': {e}", self.path);
-        self.session
-            .closed_or_channel(message, is_channel_gone_io(e))
+        map_io_error(&self.session, "Schreibfehler", &self.path, e)
     }
 }
 
@@ -254,9 +252,41 @@ pub(crate) fn map_sftp_init_error(
     }
 }
 
+/// Maps the `io::Error` of a `russh-sftp` file handle (read, write, finish)
+/// with the current state of the SSH session; see [`map_io_error_with_state`].
 fn map_io_error(session: &SessionProbe, op: &str, path: &str, e: &std::io::Error) -> SshError {
+    map_io_error_with_state(op, path, e, session.is_closed())
+}
+
+/// Decision behind [`map_io_error`]. If the `io::Error` wraps a
+/// `russh-sftp` client error, that error keeps its SFTP status through
+/// [`map_sftp_error`] (so `PermissionDenied` stays `SftpPermissionDenied`).
+/// Otherwise the text-based channel-gone check decides between
+/// `SessionClosed` (channel gone and session closed) and `ChannelError`.
+///
+/// With the pinned `russh-sftp` 2.4.0 the file handle flattens every client
+/// error to its text (`io::Error::other(e.to_string())`, `fs/file.rs`), so the
+/// wrapped error is not reachable there today and the second branch applies.
+/// The downcast takes effect as soon as a version keeps the error as the
+/// `io::Error` source.
+fn map_io_error_with_state(
+    op: &str,
+    path: &str,
+    e: &std::io::Error,
+    session_closed: bool,
+) -> SshError {
+    if let Some(wrapped) = e
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<RusshSftpError>())
+    {
+        return map_sftp_error(path, wrapped.clone(), session_closed);
+    }
     let message = format!("SFTP-{op} bei '{path}': {e}");
-    session.closed_or_channel(message, is_channel_gone_io(e))
+    if is_channel_gone_io(e) && session_closed {
+        SshError::SessionClosed(message)
+    } else {
+        SshError::ChannelError(message)
+    }
 }
 
 /// Reads up to `len` bytes (at least one byte is requested) at `offset` from
@@ -706,7 +736,8 @@ mod map_sftp_error_tests {
     use ssh_manager_core::ssh::SshError;
 
     use super::{
-        is_channel_gone, is_channel_gone_io, map_sftp_error, map_sftp_init_error, SessionProbe,
+        is_channel_gone, is_channel_gone_io, map_io_error_with_state, map_sftp_error,
+        map_sftp_init_error, SessionProbe,
     };
 
     const PATH: &str = "/srv/data/report.txt";
@@ -840,6 +871,54 @@ mod map_sftp_error_tests {
                 "session_closed={session_closed} -> {mapped:?}"
             );
         }
+    }
+
+    fn wrapped(e: RusshSftpError) -> std::io::Error {
+        std::io::Error::other(e)
+    }
+
+    #[test]
+    fn test_io_error_wrapping_permission_denied_maps_to_sftp_permission_denied() {
+        for session_closed in [true, false] {
+            let io = wrapped(status(StatusCode::PermissionDenied));
+            let mapped = map_io_error_with_state("Schreibfehler", PATH, &io, session_closed);
+            assert!(
+                matches!(&mapped, SshError::SftpPermissionDenied(msg) if msg.contains(PATH)),
+                "session_closed={session_closed} -> {mapped:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_io_error_wrapping_other_status_maps_by_status() {
+        for session_closed in [true, false] {
+            let io = wrapped(status(StatusCode::Failure));
+            let mapped = map_io_error_with_state("Schreibfehler", PATH, &io, session_closed);
+            assert_channel_error(&mapped, "Failure");
+            for code in [StatusCode::NoConnection, StatusCode::ConnectionLost] {
+                let io = wrapped(status(code));
+                let mapped = map_io_error_with_state("Schreibfehler", PATH, &io, session_closed);
+                assert_session_closed(&mapped, &format!("{code:?}"));
+            }
+        }
+    }
+
+    #[test]
+    fn test_io_error_without_wrapped_sftp_error_keeps_closed_or_channel() {
+        let io = || std::io::Error::new(std::io::ErrorKind::BrokenPipe, "write channel closed");
+        assert_session_closed(
+            &map_io_error_with_state("Schreibfehler", PATH, &io(), true),
+            "BrokenPipe, closed",
+        );
+        assert_channel_error(
+            &map_io_error_with_state("Schreibfehler", PATH, &io(), false),
+            "BrokenPipe, open",
+        );
+        let other = std::io::Error::other("disk full");
+        assert_channel_error(
+            &map_io_error_with_state("Schreibfehler", PATH, &other, true),
+            "other, closed",
+        );
     }
 
     #[test]
