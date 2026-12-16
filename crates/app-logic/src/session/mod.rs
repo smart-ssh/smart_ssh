@@ -1172,3 +1172,6 @@ mod test_setters;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_retry_sftp;
