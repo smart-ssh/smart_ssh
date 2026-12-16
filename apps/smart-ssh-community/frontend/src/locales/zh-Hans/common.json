@@ -668,6 +668,7 @@
     "FILTER_RULE_CONFIRM": "规则要求确认",
     "FILTER_NO_RULE_MATCHED": "未找到匹配的规则",
     "FILTER_RULE_PATTERN_INVALID": "某条过滤规则中的模式无效。请更正该模式。",
+    "FILTER_RULE_SERVER_NOT_FOUND": "该服务器已不存在。请为规则选择其他服务器或其他范围。",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "本会话中已读取过服务器内容——需要确认",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "检测到可能通过服务器内容注入指令的企图——需要确认",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "经由 MCP 请求——始终需要确认",

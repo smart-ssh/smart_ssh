@@ -672,6 +672,7 @@
     "FILTER_RULE_CONFIRM": "A regra exige confirmação",
     "FILTER_NO_RULE_MATCHED": "Nenhuma regra correspondente encontrada",
     "FILTER_RULE_PATTERN_INVALID": "Padrão inválido em uma regra de filtro. Corrija o padrão.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Este servidor não existe mais. Escolha outro servidor ou outro escopo para a regra.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Conteúdo do servidor já foi lido nesta sessão – exige confirmação",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Possível tentativa de injetar instruções por meio de conteúdo do servidor detectada – exige confirmação",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Solicitado via MCP – sempre exige confirmação",

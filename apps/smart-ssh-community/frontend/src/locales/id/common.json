@@ -668,6 +668,7 @@
     "FILTER_RULE_CONFIRM": "Aturan memerlukan konfirmasi",
     "FILTER_NO_RULE_MATCHED": "Tidak ada aturan yang cocok",
     "FILTER_RULE_PATTERN_INVALID": "Pola tidak valid pada aturan filter. Mohon perbaiki polanya.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Server ini sudah tidak ada. Pilih server lain atau cakupan lain untuk aturan ini.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Konten server sudah dibaca selama sesi ini – memerlukan konfirmasi",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Kemungkinan upaya menyisipkan instruksi melalui konten server terdeteksi – memerlukan konfirmasi",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Diminta melalui MCP – selalu memerlukan konfirmasi",

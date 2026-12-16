@@ -672,6 +672,7 @@
     "FILTER_RULE_CONFIRM": "Regula necesită confirmare",
     "FILTER_NO_RULE_MATCHED": "Nicio regulă potrivită găsită",
     "FILTER_RULE_PATTERN_INVALID": "Model invalid într-o regulă de filtrare. Corectați modelul.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Acest server nu mai există. Alegeți alt server sau alt domeniu pentru regulă.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Conținutul serverului a fost deja citit în această sesiune – necesită confirmare",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Posibilă încercare de a injecta instrucțiuni prin conținutul serverului detectată – necesită confirmare",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Solicitată prin MCP – necesită întotdeauna confirmare",

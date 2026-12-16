@@ -674,6 +674,7 @@
     "FILTER_RULE_CONFIRM": "Reguła wymaga potwierdzenia",
     "FILTER_NO_RULE_MATCHED": "Nie znaleziono pasującej reguły",
     "FILTER_RULE_PATTERN_INVALID": "Nieprawidłowy wzorzec w regule filtrowania. Popraw wzorzec.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Ten serwer już nie istnieje. Wybierz inny serwer lub inny zakres reguły.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Treść z serwera została już odczytana w tej sesji – wymaga potwierdzenia",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Wykryto możliwą próbę wstrzyknięcia instrukcji przez treść z serwera – wymaga potwierdzenia",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Zażądane przez MCP – zawsze wymaga potwierdzenia",
