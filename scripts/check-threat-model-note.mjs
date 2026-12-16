@@ -4,7 +4,13 @@
 //
 // Usage: node scripts/check-threat-model-note.mjs --body-file <file> \
 //          [--changed-files <file>]   (NUL-separated paths, default: stdin;
-//          from `git diff --name-only --no-renames -z`)
+//          from `git diff --name-only --no-renames -z`) \
+//          [--threat-model-updated yes|no]   (default: no)
+//
+// `--threat-model-updated yes` is the caller's statement, computed from git in
+// the pull request checkout, that THREAT-MODEL.md is a regular file with a
+// content change (status A/M, non-zero diff). A listing alone is no update:
+// with `--no-renames` a deletion or move is listed too.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,18 +54,19 @@ function stripHtmlComments(text) {
 }
 
 /**
- * Returns null when fine, else { matches, message }. `threatModelExists` says
- * whether THREAT-MODEL.md exists in the checked-out head: with `--no-renames`
- * a deleted or renamed-away file is listed too, which is no update.
+ * Returns null when fine, else { matches, message }. `threatModelUpdated` says
+ * whether THREAT-MODEL.md really received a content change in this pull
+ * request (decided by the caller from git, see the CLI header); listing it in
+ * `changedFiles` alone does not count.
  */
-export function findThreatModelProblems(changedFiles, body, prefixes, threatModelExists = false) {
+export function findThreatModelProblems(changedFiles, body, prefixes, threatModelUpdated = false) {
   const files = changedFiles.filter((f) => f !== "");
   const lowerPrefixes = prefixes.map((p) => p.toLowerCase());
   const matches = files.filter(
     (f) => !isSecurityTestFile(f) && lowerPrefixes.some((p) => f.toLowerCase().startsWith(p)),
   );
   if (matches.length === 0) return null;
-  if (files.includes("THREAT-MODEL.md") && threatModelExists) return null;
+  if (files.includes("THREAT-MODEL.md") && threatModelUpdated) return null;
   if (NOTE_RE.test(stripHtmlComments((body ?? "").replace(/\r\n/g, "\n")))) return null;
   return {
     matches,
@@ -93,12 +100,16 @@ function main() {
     }
     const changed = raw.split("\0");
     const body = bodyFile ? fs.readFileSync(bodyFile, "utf8") : "";
+    const updatedArg = arg("--threat-model-updated") ?? "no";
+    if (updatedArg !== "yes" && updatedArg !== "no") {
+      throw new Error(`--threat-model-updated must be "yes" or "no", got "${updatedArg}"`);
+    }
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     const problem = findThreatModelProblems(
       changed,
       body,
       loadSecurityPaths(root),
-      fs.existsSync(path.join(root, "THREAT-MODEL.md")),
+      updatedArg === "yes",
     );
     if (problem) {
       console.error(problem.message);

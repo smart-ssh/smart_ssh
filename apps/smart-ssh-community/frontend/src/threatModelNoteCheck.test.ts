@@ -13,8 +13,8 @@ import {
 } from "../../../../scripts/check-threat-model-note.mjs";
 
 const prefixes = loadSecurityPaths();
-const run = (files: string[], body = "", tmExists = true) =>
-  findThreatModelProblems(files, body, prefixes, tmExists);
+const run = (files: string[], body = "", tmUpdated = true) =>
+  findThreatModelProblems(files, body, prefixes, tmUpdated);
 const script = path.resolve(__dirname, "../../../../scripts/check-threat-model-note.mjs");
 const cli = (files: Buffer | string, body = "x") => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-"));
@@ -85,7 +85,7 @@ describe("check-threat-model-note", () => {
     expect(run([SEC], `<!-- unterminated\n${note}`)).not.toBeNull();
     expect(run([SEC], `<!-- c -->\n${note}`)).toBeNull();
   });
-  it("a deleted THREAT-MODEL.md is no update", () => {
+  it("a listed but not updated THREAT-MODEL.md is no update", () => {
     expect(run([SEC, "THREAT-MODEL.md"], "", false)).not.toBeNull();
     expect(run([SEC, "THREAT-MODEL.md"], "", true)).toBeNull();
   });
@@ -132,6 +132,82 @@ describe("check-threat-model-note", () => {
     git("commit", "-qam", "move ä");
     const r2 = cli(git(...diffArgs));
     expect(r2.stderr).toContain("filter/ä.rs");
+  });
+  it("CLI: THREAT-MODEL.md listed without --threat-model-updated yes is no update; bad value fails closed", () => {
+    const list = `${SEC}\0THREAT-MODEL.md\0`;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-"));
+    const files = path.join(dir, "files");
+    const body = path.join(dir, "body");
+    fs.writeFileSync(files, list);
+    fs.writeFileSync(body, "x");
+    const go = (...extra: string[]) =>
+      spawnSync("node", [script, "--changed-files", files, "--body-file", body, ...extra], { encoding: "utf8" });
+    expect(go().status).toBe(1);
+    expect(go("--threat-model-updated", "no").status).toBe(1);
+    expect(go("--threat-model-updated", "yes").status).toBe(0);
+    const bad = go("--threat-model-updated", "true");
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain("--threat-model-updated");
+  });
+  it("workflow step: decides from git in the PR checkout, not from the script's tree", () => {
+    const wf = fs.readFileSync(path.resolve(__dirname, "../../../../.github/workflows/threat-model-note.yml"), "utf8");
+    const step = wf.split("run: |\n").pop()!.replace(/^ {10}/gm, "");
+    const root = path.resolve(__dirname, "../../../../");
+    // The script lives in its own tree; the checkout (cwd) has none of it.
+    const scriptTree = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-script-"));
+    fs.mkdirSync(path.join(scriptTree, "scripts"));
+    fs.mkdirSync(path.join(scriptTree, ".github"));
+    fs.copyFileSync(script, path.join(scriptTree, "scripts/check-threat-model-note.mjs"));
+    fs.copyFileSync(path.join(root, ".github/security-paths.txt"), path.join(scriptTree, ".github/security-paths.txt"));
+    const stepScript = step.replace("node scripts/check-threat-model-note.mjs", `node ${scriptTree}/scripts/check-threat-model-note.mjs`);
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-wf-"));
+    const git = (...a: string[]) => {
+      const r = spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+      expect(r.status, a.join(" ")).toBe(0);
+    };
+    const wfRun = (body: string) =>
+      spawnSync("bash", ["-eo", "pipefail", "-c", stepScript], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, PR_BODY: body, BASE_REF: "main", RUNNER_TEMP: fs.mkdtempSync(path.join(os.tmpdir(), "tmn-rt-")) },
+      });
+    git("init", "-q");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    fs.mkdirSync(path.join(repo, "crates/core/src/filter"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "crates/core/src/filter/engine.rs"), "a\n");
+    fs.writeFileSync(path.join(repo, "THREAT-MODEL.md"), "model\n");
+    git("add", ".");
+    git("commit", "-qm", "base");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    const reset = () => git("reset", "-q", "--hard", "origin/main");
+    const touchSec = () => {
+      fs.writeFileSync(path.join(repo, "crates/core/src/filter/engine.rs"), "b\n");
+      git("commit", "-qam", "sec");
+    };
+    // Only the mode of the document changes: listed by git, no content change.
+    touchSec();
+    fs.chmodSync(path.join(repo, "THREAT-MODEL.md"), 0o755);
+    git("commit", "-qam", "mode");
+    expect(wfRun("x").status, "mode-only change").toBe(1);
+    // Document deleted.
+    reset();
+    touchSec();
+    git("rm", "-q", "THREAT-MODEL.md");
+    git("commit", "-qm", "rm");
+    expect(wfRun("x").status, "deleted").toBe(1);
+    // Real content update.
+    reset();
+    touchSec();
+    fs.writeFileSync(path.join(repo, "THREAT-MODEL.md"), "model\nmore\n");
+    git("commit", "-qam", "tm");
+    const ok = wfRun("x");
+    expect(ok.status, ok.stderr).toBe(0);
+    // Without a document change nor a note it fails; with the note it passes.
+    reset();
+    touchSec();
+    expect(wfRun("x").status).toBe(1);
+    expect(wfRun("Threat model: no change – nothing relevant here").status).toBe(0);
   });
   it("CLI reads NUL-separated file lists", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-"));
