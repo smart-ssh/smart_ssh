@@ -3,10 +3,11 @@ import { getChatSessionRetentionDays } from "../api/api";
 import { AutoReconnectSettings } from "./AutoReconnectSettings";
 import { ChatRetentionSettings } from "./ChatRetentionSettings";
 import { ElevatedIdleSettings } from "./ElevatedIdleSettings";
+import { PendingRequestSettings } from "./PendingRequestSettings";
 
-/** Kategorie "Sitzungen & Daten": drei gleichrangige Abschnitte —
- * Chat-Aufbewahrung (Spec 0034, Abschnitt 5), automatisches Wiederverbinden
- * und Leerlauf des erhöhten Kanals. `SettingsScreen` rendert den
+/** Kategorie "Sitzungen & Daten": vier gleichrangige Abschnitte —
+ * Chat-Aufbewahrung (Spec 0034, Abschnitt 5), automatisches Wiederverbinden,
+ * Leerlauf des erhöhten Kanals und Hinweise bei wartenden Anfragen. `SettingsScreen` rendert den
  * Kategorie-Titel selbst, daher keine eigene Überschrift und kein
  * `border-t`/`pt-4`-Rahmen um die Kategorie: ein oberer Trennstrich direkt
  * unter dem Header von `SettingsScreen` sähe wie eine doppelte Linie aus.
@@ -36,6 +37,7 @@ export function SessionsAndDataSettings() {
       <ChatRetentionSettings initialDays={retentionDays} />
       <AutoReconnectSettings />
       <ElevatedIdleSettings />
+      <PendingRequestSettings />
     </div>
   );
 }

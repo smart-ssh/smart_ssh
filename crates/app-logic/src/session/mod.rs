@@ -50,6 +50,7 @@ use crate::state::{ActionId, SessionId};
 
 mod activity_events;
 mod capabilities;
+mod pending_requests;
 mod untrusted_history;
 pub use activity_events::{spawn_user_activity_tick, USER_ACTIVITY_INTERVAL};
 pub use untrusted_history::history_contains_untrusted_content;
@@ -630,6 +631,14 @@ pub struct Session {
     /// Issue #1545: set once the app exit began; `SessionStarted` is then
     /// refused. Only written while holding the `activity_ended` lock.
     activity_exiting: std::sync::atomic::AtomicBool,
+    /// Issue #1709: where requests that wait for the user are reported.
+    /// `None` = nobody is told. Private: set at build.
+    pending_requests: Option<crate::pending_request_notifier::PendingRequestReporting>,
+    /// Issue #1709: the open AI question of this chat, if any. It ends with
+    /// the next user message, a new chat, or when the session goes away
+    /// (the guard drops with it).
+    question_request:
+        std::sync::Mutex<Option<crate::pending_request_notifier::PendingRequestGuard>>,
 }
 
 impl std::ops::Deref for Session {
@@ -714,6 +723,8 @@ impl Session {
             activity_chat_announced: std::sync::atomic::AtomicBool::new(false),
             activity_ended: std::sync::Mutex::new(false),
             activity_exiting: std::sync::atomic::AtomicBool::new(false),
+            pending_requests: None,
+            question_request: std::sync::Mutex::new(None),
         }
     }
 
@@ -1078,6 +1089,7 @@ pub fn reject_pending_confirmation_on_close(
     if let Some(session) = session {
         session.reject_pending_confirmation(confirmations);
         session.cancel_provider_confirmations(); // Issue #1639: unanswered = rejected
+        session.end_question_request(); // Issue #1709
     }
 }
 
