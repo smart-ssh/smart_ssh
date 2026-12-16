@@ -319,6 +319,32 @@ async fn test_refused_shell_request_is_shell_unavailable() {
     assert_eq!(err.code(), "SSH_SHELL_UNAVAILABLE", "{err:?}");
 }
 
+/// A refused PTY request fails `open_shell` with `SSH_SHELL_UNAVAILABLE` and
+/// closes the channel (seen by the server), instead of leaving it open.
+#[tokio::test]
+async fn test_refused_pty_request_closes_channel() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        transport.open_shell(ssh_manager_core::ssh::PtySize {
+            cols: fixtures::test_server::REFUSE_PTY_COLS as u16,
+            rows: 24,
+        }),
+    )
+    .await
+    .expect("a refused PTY must not hang");
+    let err = res.err().expect("refused PTY must fail");
+    assert_eq!(err.code(), "SSH_SHELL_UNAVAILABLE", "{err:?}");
+    assert!(
+        server
+            .exec_channel
+            .closed_within(std::time::Duration::from_secs(5))
+            .await,
+        "the channel of the refused PTY request must be closed"
+    );
+}
+
 /// Issue #1767: a server that never answers the exec, shell or SFTP
 /// subsystem request makes the call fail with a timeout instead of hanging.
 /// Time is paused after the connection stands, so the limit passes at once.

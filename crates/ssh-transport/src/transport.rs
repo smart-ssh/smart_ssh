@@ -344,7 +344,7 @@ impl SshTransport for RusshTransport {
                 "Der Server hat die Shell-Anfrage abgelehnt (The server refused the shell request)"
                     .to_string(),
             ),
-            "Shell",
+            "Shell-Anfrage",
         )
         .await?;
         Ok(Box::new(RusshShell {
@@ -378,7 +378,7 @@ impl SshTransport for RusshTransport {
                 "Der Server bietet das SFTP-Subsystem nicht an (SFTP subsystem not offered by the server)"
                     .to_string(),
             ),
-            "SFTP",
+            "SFTP-Anfrage",
         )
         .await?;
         let (stream, tap) = crate::sftp_tap::tap(channel.into_stream(), self.spawner.as_ref());
@@ -502,7 +502,7 @@ impl RusshTransport {
         let mut early = EarlyOutput::new();
         let reply =
             wait_for_request_reply(&mut channel, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
-        require_accepted(reply, &mut channel, exec_refused_error(), "Exec").await?;
+        require_accepted(reply, &mut channel, exec_refused_error(), "Exec-Anfrage").await?;
         match stdin {
             Some(stdin) => {
                 if !stdin.is_empty() {

@@ -270,6 +270,10 @@ pub const REFUSE_SHELL_COLS: u32 = 13;
 /// PTY width that makes the test server never answer the following shell
 /// request (issue #1767).
 pub const SILENT_SHELL_COLS: u32 = 17;
+/// PTY width that makes the test server refuse the PTY request itself; the
+/// server then reports the client's close of that channel through
+/// [`RunningTestServer::exec_channel`].
+pub const REFUSE_PTY_COLS: u32 = 19;
 
 pub struct RunningTestServer {
     pub addr: SocketAddr,
@@ -399,6 +403,7 @@ impl RunningTestServer {
                                 channels: HashMap::new(),
                                 no_echo: HashSet::new(),
                 refuse_shell: HashSet::new(),
+                refused_pty: HashSet::new(),
                 silent_shell: HashSet::new(),
                 silent_subsystem: false,
                                 sftp_root,
@@ -461,6 +466,9 @@ struct TestHandler {
     refuse_shell: HashSet<ChannelId>,
     /// Issue #1767: channels whose shell request is never answered.
     silent_shell: HashSet<ChannelId>,
+    /// Channels whose PTY request was refused (PTY width
+    /// [`REFUSE_PTY_COLS`]); their close is reported to `exec_channel`.
+    refused_pty: HashSet<ChannelId>,
     /// Issue #1767: set by the `silent-sftp` exec; the connection's later
     /// subsystem requests are never answered.
     silent_subsystem: bool,
@@ -915,6 +923,11 @@ impl Handler for TestHandler {
         _modes: &[(Pty, u32)],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if col_width == REFUSE_PTY_COLS {
+            self.refused_pty.insert(channel);
+            session.channel_failure(channel)?;
+            return Ok(());
+        }
         if col_width == REFUSE_SHELL_COLS {
             self.refuse_shell.insert(channel);
         }
@@ -922,6 +935,17 @@ impl Handler for TestHandler {
             self.silent_shell.insert(channel);
         }
         session.channel_success(channel)?;
+        Ok(())
+    }
+
+    async fn channel_close(
+        &mut self,
+        channel: ChannelId,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        if self.refused_pty.contains(&channel) {
+            self.exec_channel.mark_closed();
+        }
         Ok(())
     }
 

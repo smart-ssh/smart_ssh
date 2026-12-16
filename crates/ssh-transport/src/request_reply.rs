@@ -159,7 +159,7 @@ fn early_overflow_error() -> SshError {
 /// Turns the outcome of [`wait_for_request_reply`] into a result and closes
 /// `channel` for every outcome except `Accepted` (the single place that
 /// decides this). `refused` is the error for a refusal; `request` names the
-/// request in the "connection closed during the … request" error.
+/// request in the "connection closed during the …" error (e.g. "Shell-Anfrage").
 pub(crate) async fn require_accepted(
     reply: RequestReply,
     channel: &mut impl ReplySource,
@@ -169,9 +169,9 @@ pub(crate) async fn require_accepted(
     let err = match reply {
         RequestReply::Accepted => return Ok(()),
         RequestReply::Refused => refused,
-        RequestReply::Closed => SshError::SessionClosed(format!(
-            "Verbindung während der {request}-Anfrage geschlossen"
-        )),
+        RequestReply::Closed => {
+            SshError::SessionClosed(format!("Verbindung während der {request} geschlossen"))
+        }
         RequestReply::TimedOut => SshError::Timeout,
         RequestReply::Overflow => early_overflow_error(),
     };
@@ -431,6 +431,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_closed_message_names_the_request_for_every_call_site() {
+        for request in [
+            "Terminal-Anfrage (PTY)",
+            "Shell-Anfrage",
+            "SFTP-Anfrage",
+            "Exec-Anfrage",
+        ] {
+            let err = require_accepted(
+                RequestReply::Closed,
+                &mut CloseCounter::default(),
+                SshError::Timeout,
+                request,
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                SshError::SessionClosed(format!("Verbindung während der {request} geschlossen"))
+                    .to_string()
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn test_require_accepted_closes_channel_and_maps_error_for_every_failure() {
         let refused = || SshError::ShellUnavailable("refused".into());
         let cases = [
@@ -445,6 +469,12 @@ mod tests {
                 .await
                 .unwrap_err();
             assert_eq!(err.code(), code);
+            if let SshError::SessionClosed(m) = &err {
+                assert_eq!(
+                    m,
+                    "Verbindung während der Terminal-Anfrage (PTY) geschlossen"
+                );
+            }
             assert_eq!(ch.0, 1, "channel not closed for {code}");
         }
     }
