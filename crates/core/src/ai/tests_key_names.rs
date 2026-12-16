@@ -816,24 +816,18 @@ fn test_redactor_empty_keys_behind_a_glued_prefix_leave_the_next_line_alone() {
     }
 }
 
-/// Inputs that leaked while the second pass lost the key of a glued prefix or
-/// took the next key as the value of an empty one (each is red at b396cdd2).
+/// Inputs that leaked before the second pass ran as a union with the rule
+/// list (each is red at b396cdd2, checked by running it there): a key glued to
+/// a token that a rule masked lost its value, and an empty key took the next
+/// key as its value.
 #[test]
-fn test_redactor_empty_pass_through_variable_does_not_hide_the_next_secret() {
-    let compose = "services:\n  app:\n    environment:\n      DB_PASSWORD:\n      \
-                   API_TOKEN: tok_live_abc123\n";
-    let out = redact(compose);
-    assert!(!out.contains("tok_live_abc123"), "{out:?}");
-    let out = redact("db_token:\nPOSTGRES_PASSWORD: hunter2x");
-    assert!(!out.contains("hunter2x"), "{out:?}");
-}
-
-/// A key glued to a token that a rule masked keeps its own value masked.
-#[test]
-fn test_redactor_masks_the_value_of_a_key_glued_to_a_masked_prefix() {
+fn test_redactor_glued_prefix_and_empty_key_inputs_stay_masked() {
     for input in [
         "AccountKey=abc+apiKey: LEAKX",
         "Authorization: Basic abcdb_password: LEAKX",
+        "db_token:\nPOSTGRES_PASSWORD: LEAKX",
+        "services:\n  app:\n    environment:\n      DB_PASSWORD:\n      \
+         API_TOKEN: LEAKX\n",
     ] {
         let out = redact(input);
         assert!(!out.contains("LEAKX"), "{input:?} -> {out:?}");
@@ -856,4 +850,20 @@ fn test_redactor_used_up_budget_keeps_later_keys_of_the_line_masked() {
         assert!(!out.contains("words"), "{tail}: {out:?}");
         assert!(out.ends_with("\nnext: visible"), "{tail}: {out:?}");
     }
+}
+
+/// The key whose value uses up the budget of its line is glued to a token that
+/// a rule masked and its value runs to the end of the line: the later key
+/// inside that value is masked all the same.
+#[test]
+fn test_redactor_used_up_budget_masks_a_key_inside_a_value_to_the_line_end() {
+    // The repeated keys leave less budget than the glued key's value needs.
+    let busy = format!("{}z", "apiKey=".repeat(20));
+    let input = format!(
+        "{busy} Authorization: Basic abc_apiKey={},signing_key=\"LEAKX\"\nnext: visible",
+        "Y".repeat(1800)
+    );
+    let out = redact(&input);
+    assert!(!out.contains("LEAKX"), "{out:?}");
+    assert!(out.ends_with("\nnext: visible"), "{out:?}");
 }

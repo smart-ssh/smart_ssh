@@ -61,12 +61,15 @@ another. The maintainer decided on a structure that rules loosening out.
    punctuation directly (`AccountKey=abc+apiKey: v`: the list's token takes
    the key's name and leaves the value, which stays masked). Existing
    tests that pin such outputs (a hash, a userinfo password) keep passing.
-   Nested keys are searched inside values of up to 4 KB, and only up to
-   32 KB of such values per line, counted from the start of the line so that no
-   decision depends on later text or on where the live view's window starts;
-   beyond that the rest of the line is masked as a whole without the search
-   (the key's value keeps its guard, the rest of the line has none), which
-   bounds the work on crafted output of repeated keys to a constant per line:
+   Nested keys are searched inside values of up to 4 KB. Each line has a budget
+   of twice its own length plus one key (at most 32 KB); the values searched
+   again and a fixed cost per key match are charged to it, counted from the
+   start of the line so that no decision depends on later text or on where the
+   live view's window starts. Beyond that the rest of the line is masked as a
+   whole without the search (the key's value keeps its guard, the rest of the
+   line has none and starts at the first delimiter inside the value), which
+   bounds the work on crafted output of repeated keys to a constant per byte of
+   text, however it is cut into lines:
    a fixed bound, counted by tests (the live view repeats it for each release
    over its small window). The two
    limits of Spec 0095 §5 (a stem name glued to a masked token loses its

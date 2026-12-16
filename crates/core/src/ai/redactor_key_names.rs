@@ -229,15 +229,27 @@ pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
 /// inside them; longer ones are masked as a whole without that search.
 const NESTED_SCAN_LIMIT: usize = 4096;
 
-/// Total length of the values that [`name_value_spans`] searches again in one
-/// line, counted from the first key on that line, so the decision at a
+/// Upper bound of the work that [`name_value_spans`] spends on one line, in
+/// bytes of values searched again plus [`MATCH_COST`] per key. The budget of a
+/// line is this, but at most [`BUDGET_PER_LINE_BYTE`] times the length of the
+/// line itself, counted from the first key on that line, so the decision at a
 /// position depends neither on text that comes later nor on how much text the
 /// view starts with: the live view redacts a window of the output and shows
 /// what the final result shows. Once it is used up, the rest of the line of the
 /// key is masked as a whole without the search (fail closed). Together with
 /// [`NESTED_SCAN_LIMIT`] this bounds the work on crafted output of repeated
-/// keys to a constant per line on top of one pass over the text.
+/// keys to a constant per byte of text, however the text is cut into lines.
 const NESTED_SCAN_BUDGET: usize = 32 * 1024;
+
+/// The budget of a line is at most this many times its length (plus
+/// [`MATCH_COST`]), so many short lines of repeated keys cost no more than one
+/// long line.
+const BUDGET_PER_LINE_BYTE: usize = 2;
+
+/// What one key match costs, on top of the length of its value: finding the
+/// key, walking back over its name prefix and checking its guard are work even
+/// when the value is short.
+const MATCH_COST: usize = 64;
 
 /// The spans of [`NAME_VALUE`]. A one-word value may contain the key of a
 /// nested object (`{"apiKey":{"clientSecret":"two words"}}`), whose own value
@@ -292,19 +304,25 @@ fn name_value_spans_with(text: &str, spans: &mut Vec<Span>, line_budget: usize) 
             line_end = text[k.start()..]
                 .find(['\r', '\n'])
                 .map_or(text.len(), |p| k.start() + p);
-            budget = line_budget;
+            budget = line_budget.min((line_end - k.start()) * BUDGET_PER_LINE_BYTE + MATCH_COST);
         }
         let guard = guard(text, key);
-        let inner = v.end() - k.end();
+        let inner = v.end() - k.end() + MATCH_COST;
         spans.push(Span::guarded(v.start(), v.end(), guard));
-        if inner > NESTED_SCAN_LIMIT {
+        if inner - MATCH_COST > NESTED_SCAN_LIMIT {
             pos = v.end();
         } else if inner > budget {
             // Budget used up: the rest of the line may hold further keys, mask
             // it all. The guard belongs to the key's value alone: a later key
             // is not covered by the key glued to a token that the rule list
-            // masked.
-            spans.push(Span::new(v.end(), line_end));
+            // masked. The rest starts at the first delimiter inside the value,
+            // because a value that runs to the end of the line leaves nothing
+            // behind it, yet may hold the later keys.
+            let rest = text[v.start()..v.end()]
+                .char_indices()
+                .find(|&(_, c)| !is_name_char(c))
+                .map_or(v.end(), |(i, _)| v.start() + i);
+            spans.push(Span::new(rest, line_end));
             pos = line_end;
         } else {
             budget -= inner;
@@ -501,16 +519,18 @@ next line"#;
 
     /// The budget counts from the start of each line: it depends neither on
     /// the lines in front (the live view starts at an arbitrary line) nor on
-    /// the length of the text. The work is counted: one line searches
-    /// again values of up to the budget in total, and every further line
-    /// searches the same amount, which a budget for the whole text, or none
-    /// at all, would not.
+    /// the length of the text. The work (values searched again plus the cost
+    /// per key) is counted: every line of the same shape does the same work,
+    /// at most [`BUDGET_PER_LINE_BYTE`] times its length plus one key.
     #[test]
     fn test_nested_search_work_is_counted_per_line() {
         let line = repeated_keys_line();
         let one = name_value_spans_with(&line, &mut Vec::new(), NESTED_SCAN_BUDGET);
-        assert!(one > NESTED_SCAN_BUDGET / 2, "{one}");
-        assert!(one <= NESTED_SCAN_BUDGET, "{one}");
+        assert!(one > line.len() / 2, "{one}");
+        assert!(
+            one <= BUDGET_PER_LINE_BYTE * line.len() + MATCH_COST,
+            "{one}"
+        );
         let text = line.repeat(40);
         let mut spans = Vec::new();
         assert_eq!(
@@ -523,6 +543,55 @@ next line"#;
         assert_eq!(
             name_value_spans_with(&behind, &mut Vec::new(), NESTED_SCAN_BUDGET),
             one
+        );
+    }
+
+    /// Many short lines of repeated keys (about 680 bytes each) cost no more
+    /// than their length allows: the budget of a line is bound by the line,
+    /// not only by the cap of 32 KB, so 1.5 times 1000 such lines are not
+    /// searched 1000 times as often as one line of the same size. Counted, not
+    /// timed; the sum would be about 45 times larger with the cap alone.
+    #[test]
+    fn test_short_lines_of_repeated_keys_cost_in_proportion_to_their_length() {
+        let text = format!("{}\n", "apiKey=".repeat(97)).repeat(1500);
+        assert!(text.len() > 1_000_000);
+        let mut spans = Vec::new();
+        let searched = name_value_spans_with(&text, &mut spans, NESTED_SCAN_BUDGET);
+        let bound = 3 * text.len();
+        assert!(searched <= bound, "{searched} > {bound}");
+        assert!(!masked(&text, &spans).contains("apiKey=apiKey"));
+    }
+
+    /// Every key match is charged, not only the length of its value: keys with
+    /// short values (`apiKey= apiKey= …`) search little again, yet each one is
+    /// work, so the number of matches in a line is bound by its budget.
+    #[test]
+    fn test_every_key_match_is_charged() {
+        let text = format!("{}\n", "apiKey= ".repeat(5000));
+        let mut spans = Vec::new();
+        name_value_spans_with(&text, &mut spans, NESTED_SCAN_BUDGET);
+        let keys = spans
+            .iter()
+            .filter(|s| s.hi - s.lo == "apiKey=".len())
+            .count();
+        // Not tied to the constants: at most one key in 20 bytes.
+        assert!(keys <= text.len() / 20, "{keys}");
+    }
+
+    /// A key glued to a token that the rule list masked guards its own value
+    /// only. When its value runs to the end of the line and the budget is used
+    /// up, the rest of the line is masked from the first delimiter inside the
+    /// value, without the guard.
+    #[test]
+    fn test_used_up_budget_masks_keys_inside_a_value_that_runs_to_the_line_end() {
+        let text = "x_apiKey=A,signing_key=\"twowords\"";
+        let spans = spans_with(text, 3);
+        let at = text.find(',').expect("delimiter");
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.guard.is_none() && s.lo <= at && s.hi == text.len()),
+            "{spans:?}"
         );
     }
 

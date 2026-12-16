@@ -192,11 +192,14 @@ Bewusst nicht erkannt:
   anderen wird nur gesucht, wenn dieser Wert höchstens 4 KB lang ist. Bei
   minifiziertem JSON über 4 KB behalten die Werte späterer Schlüssel mit
   mehreren Wörtern ihre hinteren Wörter im Klartext, wie bei der bisherigen
-  Regelliste. Insgesamt werden je Zeile höchstens 32 KB solcher Werte erneut
-  durchsucht, gezählt vom Zeilenanfang (unabhängig von den Zeilen davor, in
-  der Live-Anzeige wie im Ergebnis); ist das aufgebraucht, wird der Rest der
-  Zeile des Schlüssels vollständig ersetzt, auch weitere Schlüssel dahinter
-  (lieber zu viel als zu wenig).
+  Regelliste. Je Zeile wird solcher Aufwand (die erneut durchsuchten Werte plus
+  ein fester Betrag je gefundenem Schlüssel) nur bis zu einer Grenze
+  betrieben, die mit der Länge der Zeile wächst (höchstens 32 KB), gezählt vom
+  Zeilenanfang (unabhängig von den Zeilen davor, in der Live-Anzeige wie im
+  Ergebnis); ist sie aufgebraucht, wird der Rest der Zeile des Schlüssels
+  vollständig ersetzt, auch weitere Schlüssel dahinter (lieber zu viel als zu
+  wenig). Eine sehr kurze Zeile mit mehreren Schlüsseln kann dadurch ab einem
+  späteren Schlüssel bis zum Zeilenende ersetzt werden.
 - Ein Schlüsselname mit Wortteil vor `key` (`apiKey`, `SECRET_KEY`), der
   unmittelbar an einen schon ersetzten Schlüsselwort-Wert anschließt, verliert
   seinen Präfix; sein Wert bleibt dann sichtbar. Ebenso bei einem
