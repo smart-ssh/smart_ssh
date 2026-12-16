@@ -557,6 +557,25 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
     ).toBe("deadbexf");
   });
 
+  it("pins the edges of the mostly-hex rule: 7 characters, two others, three others", () => {
+    // Exactly two non-hex characters: whole word.
+    expect(joinKinds(diffInline("t deadbexg", "t deadbexh"), ["removed"])).toBe(
+      "deadbexg",
+    );
+    // Exactly 7 characters: whole word.
+    expect(joinKinds(diffInline("t abcdef0", "t abcdef1"), ["removed"])).toBe(
+      "abcdef0",
+    );
+    // Three non-hex characters: still refined to the changed character.
+    expect(joinKinds(diffInline("t deadbxyg", "t deadbxyh"), ["removed"])).toBe(
+      "g",
+    );
+    // 6 characters: still refined.
+    expect(joinKinds(diffInline("t abcde0", "t abcde1"), ["removed"])).toBe(
+      "0",
+    );
+  });
+
   it("still marks characters in short or mostly non-hex words and in plain numbers", () => {
     expect(joinKinds(diffInline("port: 80", "port: 8080"), ["added"])).toBe(
       "80",
