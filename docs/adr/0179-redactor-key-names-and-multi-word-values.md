@@ -67,8 +67,8 @@ another. The maintainer decided on a structure that rules loosening out.
    beyond that the rest of the line is masked as a whole without the search
    (the key's value keeps its guard, the rest of the line has none), which
    bounds the work on crafted output of repeated keys to a constant per line:
-   a fixed bound, counted by tests (about 1 MB one-shot in under a second; the
-   live view repeats it for each release over its small window). The two
+   a fixed bound, counted by tests (the live view repeats it for each release
+   over its small window). The two
    limits of Spec 0095 §5 (a stem name glued to a masked token loses its
    prefix, a name prefix over 64 characters) stay as on the earlier rule list.
 5. **Password words are listed per language** (`PASSWORD_KEYWORDS`), a subset of

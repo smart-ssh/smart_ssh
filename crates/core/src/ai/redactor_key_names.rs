@@ -230,7 +230,7 @@ pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
 const NESTED_SCAN_LIMIT: usize = 4096;
 
 /// Total length of the values that [`name_value_spans`] searches again in one
-/// line. The count starts at the start of each line, so the decision at a
+/// line, counted from the first key on that line, so the decision at a
 /// position depends neither on text that comes later nor on how much text the
 /// view starts with: the live view redacts a window of the output and shows
 /// what the final result shows. Once it is used up, the rest of the line of the

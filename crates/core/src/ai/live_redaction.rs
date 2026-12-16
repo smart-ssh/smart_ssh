@@ -568,10 +568,12 @@ mod tests {
     }
 
     /// The work of the live view on the reported shape (about 1 MB of lines of
-    /// repeated keys, chunks of 4096 bytes) is counted, not timed: each release
-    /// redacts a handful of views of a few lines, and each line searches
-    /// values of the budget of a line at most. A budget that is counted over
-    /// the view, or none at all, searches far more.
+    /// repeated keys, chunks of 4096 bytes) is counted, not timed. Each release
+    /// redacts a few views of a few lines, and each line searches values of
+    /// the budget of a line at most; the bound is a generous upper bound on
+    /// that, far below what a search without a budget does (about 1.8 billion
+    /// bytes). The per-line counting itself is proved by the tests of
+    /// `redactor_key_names` and the next test.
     #[test]
     fn test_live_view_work_on_crafted_repeated_keys_is_bounded() {
         let raw = format!("{}\n", "apiKey=".repeat(580)).repeat(260);
@@ -581,8 +583,7 @@ mod tests {
         let searched = super::super::redactor_key_names::work_count::take();
         assert!(!shown.contains("apiKey=apiKey"), "unmasked values");
         assert!(shown.lines().count() >= 258, "{}", shown.lines().count());
-        // At most 5 redactions per release (context, all, 3 candidates) of
-        // at most 3 lines each, 260 releases.
+        // 260 releases, a generous 15 line-redactions each.
         let bound = 260 * 5 * 3 * 32 * 1024;
         assert!(searched > 0 && searched <= bound, "{searched} > {bound}");
     }
