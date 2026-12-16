@@ -334,7 +334,7 @@ async fn pending_notices_on(
 /// Issue #1845: an action refused for a missing capability never waits for a
 /// confirmation, so no pending request is reported.
 #[tokio::test]
-async fn test_refused_command_does_not_announce_a_pending_confirmation() {
+async fn test_refused_command_does_not_report_a_pending_request() {
     assert_eq!(
         pending_notices(command(), capabilities(false, true)).await,
         0
@@ -342,7 +342,7 @@ async fn test_refused_command_does_not_announce_a_pending_confirmation() {
 }
 
 #[tokio::test]
-async fn test_refused_file_action_does_not_announce_a_pending_confirmation() {
+async fn test_refused_file_action_does_not_report_a_pending_request() {
     let read = AiAction::ReadRemoteFile {
         path: "/etc/hostname".to_string(),
     };
