@@ -4,7 +4,9 @@ import type { SessionCapabilitiesDto } from "../api/types";
 
 const query = vi.hoisted(() => vi.fn());
 const listen = vi.hoisted(() => vi.fn());
-vi.mock("../api/api", () => ({ sessionCapabilities: query }));
+vi.mock("../api/api", async () =>
+  (await import("../test/apiMock")).createApiMock({ sessionCapabilities: query }),
+);
 vi.mock("../api/events", () => ({ onSessionCapabilitiesChanged: listen }));
 
 import { useSessionCapabilities } from "./useSessionCapabilities";
