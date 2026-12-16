@@ -234,6 +234,37 @@ pub(crate) async fn write_rule(
     Ok(())
 }
 
+/// The one place that updates a `filter_rules` row. Like [`write_rule`] it
+/// checks the scope's server first, on the caller's connection, so the check
+/// and the write share one transaction.
+pub(crate) async fn update_rule(
+    conn: &mut sqlx::SqliteConnection,
+    rule: &StoredRule,
+) -> Result<(), PolicyStoreError> {
+    ensure_scope_target_exists(conn, &rule.scope).await?;
+    let (pattern_type, pattern_value) = pattern_to_db(&rule.pattern);
+    let (scope_type, scope_value) = scope_to_db(&rule.scope);
+    let result = sqlx::query(
+        "UPDATE filter_rules SET pattern_type = ?, pattern_value = ?, action = ?, \
+         scope_type = ?, scope_value = ?, priority = ?, updated_at = ? WHERE id = ?",
+    )
+    .bind(pattern_type)
+    .bind(pattern_value)
+    .bind(action_to_db(&rule.action))
+    .bind(scope_type)
+    .bind(scope_value)
+    .bind(rule.priority)
+    .bind(rule.updated_at.to_rfc3339())
+    .bind(&rule.id.0)
+    .execute(&mut *conn)
+    .await
+    .map_err(backend_err)?;
+    if result.rows_affected() == 0 {
+        return Err(PolicyStoreError::NotFound(rule.id.clone()));
+    }
+    Ok(())
+}
+
 fn row_to_stored_rule(row: &sqlx::sqlite::SqliteRow) -> Result<StoredRule, PolicyStoreError> {
     let id: String = row.get("id");
     let pattern_type: String = row.get("pattern_type");
@@ -370,30 +401,8 @@ impl SqlitePolicyStore {
         rule.pattern
             .validate()
             .map_err(PolicyStoreError::InvalidPattern)?;
-        let (pattern_type, pattern_value) = pattern_to_db(&rule.pattern);
-        let (scope_type, scope_value) = scope_to_db(&rule.scope);
-
         let mut tx = self.pool.begin().await.map_err(backend_err)?;
-        ensure_scope_target_exists(&mut tx, &rule.scope).await?;
-        let result = sqlx::query(
-            "UPDATE filter_rules SET pattern_type = ?, pattern_value = ?, action = ?, \
-             scope_type = ?, scope_value = ?, priority = ?, updated_at = ? WHERE id = ?",
-        )
-        .bind(pattern_type)
-        .bind(pattern_value)
-        .bind(action_to_db(&rule.action))
-        .bind(scope_type)
-        .bind(scope_value)
-        .bind(rule.priority)
-        .bind(rule.updated_at.to_rfc3339())
-        .bind(&rule.id.0)
-        .execute(&mut *tx)
-        .await
-        .map_err(backend_err)?;
-
-        if result.rows_affected() == 0 {
-            return Err(PolicyStoreError::NotFound(rule.id.clone()));
-        }
+        update_rule(&mut tx, rule).await?;
         tx.commit().await.map_err(backend_err)?;
         self.data_changes.notify(DataKind::Rules);
         Ok(())

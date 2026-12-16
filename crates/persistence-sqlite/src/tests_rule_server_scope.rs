@@ -164,3 +164,28 @@ async fn test_issue_2081_check_runs_on_the_writes_own_transaction() {
     tx.rollback().await.unwrap();
     assert_eq!(count(&store).await, 0);
 }
+
+/// Same as the insert test, for update: the server check must read through
+/// the update's own transaction (a check before `begin()` would not).
+#[tokio::test]
+async fn test_issue_2081_update_check_runs_on_the_writes_own_transaction() {
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path()).await;
+
+    let mut tx = store.pool.begin().await.unwrap();
+    sqlx::query("DELETE FROM servers WHERE id = ?")
+        .bind(A)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let err = tokio::time::timeout(
+        Duration::from_secs(10),
+        crate::policy_store::update_rule(&mut tx, &rule(Scope::Server(sid(A)))),
+    )
+    .await
+    .expect("the check must use the transaction's connection")
+    .unwrap_err();
+    assert_eq!(err, PolicyStoreError::ServerNotFound(sid(A)));
+    tx.rollback().await.unwrap();
+}
