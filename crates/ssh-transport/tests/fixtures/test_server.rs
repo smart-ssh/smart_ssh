@@ -58,6 +58,7 @@ impl ExecChannelWatch {
     /// `true`, wenn der Server das Schließen innerhalb von `within` sieht.
     /// `notified()` wird **vor** der Zählerprüfung angelegt, sonst ginge ein
     /// Signal zwischen Prüfung und `await` verloren.
+    #[allow(dead_code, reason = "used by tests/sftp_open_channel.rs only")]
     pub async fn closed_within(&self, within: std::time::Duration) -> bool {
         tokio::time::timeout(within, async {
             loop {
@@ -110,6 +111,51 @@ impl FirstLineSentWatch {
         .await
         .is_ok()
     }
+}
+
+/// Issue #1846: signals that the client closed a channel whose `sftp`
+/// subsystem request the server left unanswered (`silent-sftp` mode).
+#[derive(Default)]
+pub struct SilentSubsystemClosedWatch {
+    closed: tokio::sync::Notify,
+    closed_flag: std::sync::atomic::AtomicBool,
+}
+
+impl SilentSubsystemClosedWatch {
+    fn mark_closed(&self) {
+        self.closed_flag
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.closed.notify_waiters();
+    }
+
+    /// `true` if the client closed such a channel within `within`.
+    #[allow(dead_code, reason = "used by tests/sftp_open_channel.rs only")]
+    pub async fn closed_within(&self, within: std::time::Duration) -> bool {
+        tokio::time::timeout(within, async {
+            loop {
+                let notified = self.closed.notified();
+                if self.closed_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    return;
+                }
+                notified.await;
+            }
+        })
+        .await
+        .is_ok()
+    }
+}
+
+/// How the server answers `sftp` subsystem requests (issue #1846); set by
+/// the exec `sftp-mode <mode>` of the same connection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SftpMode {
+    Normal,
+    /// Closes the channel instead of replying.
+    CloseInsteadOfReply,
+    /// Accepts, then closes the channel before any SFTP byte.
+    CloseAfterAccept,
+    /// Replies only after this many seconds, then serves SFTP normally.
+    SlowReply(u64),
 }
 
 /// ADR 0122, R4: Hält fest, welchen `permissions`-Wert der Client zuletzt
@@ -295,6 +341,9 @@ pub struct RunningTestServer {
     pub setstat_mode: Arc<SetstatModeWatch>,
     /// ADR 0122, R6 — s. [`FirstLineSentWatch`].
     pub first_line_sent: Arc<FirstLineSentWatch>,
+    /// Issue #1846 — s. [`SilentSubsystemClosedWatch`].
+    #[allow(dead_code, reason = "read by tests/sftp_open_channel.rs only")]
+    pub silent_subsystem_closed: Arc<SilentSubsystemClosedWatch>,
     /// Issue #632 — s. [`AuthAttemptLog`].
     pub auth_attempts: Arc<AuthAttemptLog>,
     shutdown: Option<oneshot::Sender<()>>,
@@ -373,6 +422,8 @@ impl RunningTestServer {
         let setstat_mode_for_loop = setstat_mode.clone();
         let first_line_sent = Arc::new(FirstLineSentWatch::default());
         let first_line_sent_for_loop = first_line_sent.clone();
+        let silent_closed = Arc::new(SilentSubsystemClosedWatch::default());
+        let silent_closed_for_loop = silent_closed.clone();
         let auth_attempts = Arc::new(AuthAttemptLog::default());
         let auth_attempts_for_loop = auth_attempts.clone();
 
@@ -393,6 +444,7 @@ impl RunningTestServer {
                         let sudo_stdin = sudo_stdin_for_loop.clone();
                         let setstat_mode = setstat_mode_for_loop.clone();
                         let first_line_sent = first_line_sent_for_loop.clone();
+                        let silent_subsystem_closed = silent_closed_for_loop.clone();
                         let auth_attempts = auth_attempts_for_loop.clone();
                         tokio::spawn(async move {
                             let handler = TestHandler {
@@ -401,6 +453,9 @@ impl RunningTestServer {
                 refuse_shell: HashSet::new(),
                 silent_shell: HashSet::new(),
                 silent_subsystem: false,
+                sftp_mode: SftpMode::Normal,
+                silent_subsystem_channels: HashSet::new(),
+                silent_subsystem_closed,
                                 sftp_root,
                                 exec_channel,
                                 sudo_stdin,
@@ -427,6 +482,7 @@ impl RunningTestServer {
             sudo_stdin,
             setstat_mode,
             first_line_sent,
+            silent_subsystem_closed: silent_closed,
             auth_attempts,
             shutdown: Some(shutdown_tx),
             accept_task,
@@ -464,6 +520,11 @@ struct TestHandler {
     /// Issue #1767: set by the `silent-sftp` exec; the connection's later
     /// subsystem requests are never answered.
     silent_subsystem: bool,
+    /// Issue #1846: set by `sftp-mode <mode>`.
+    sftp_mode: SftpMode,
+    /// Issue #1846: channels whose subsystem request was left unanswered.
+    silent_subsystem_channels: HashSet<ChannelId>,
+    silent_subsystem_closed: Arc<SilentSubsystemClosedWatch>,
     sftp_root: PathBuf,
     /// Spec 0085, A2.1/T14: bekommt nur das SFTP-Subsystem des über `exec`
     /// geöffneten Kanals mit — das normale `sftp`-Subsystem soll den Zähler
@@ -485,6 +546,35 @@ struct TestHandler {
 }
 
 impl TestHandler {
+    /// Issue #1846: `sftp-mode <mode>` arms how later `sftp` subsystem
+    /// requests of this connection are answered.
+    fn arm_sftp_mode(
+        &mut self,
+        channel: ChannelId,
+        mode: &str,
+        session: &mut Session,
+    ) -> Result<(), russh::Error> {
+        self.sftp_mode = match mode {
+            "close-instead-of-reply" => SftpMode::CloseInsteadOfReply,
+            "close-after-accept" => SftpMode::CloseAfterAccept,
+            other => match other
+                .strip_prefix("slow-reply ")
+                .and_then(|secs| secs.parse().ok())
+            {
+                Some(secs) => SftpMode::SlowReply(secs),
+                None => {
+                    session.channel_failure(channel)?;
+                    return Ok(());
+                }
+            },
+        };
+        session.channel_success(channel)?;
+        session.exit_status_request(channel, 0)?;
+        session.eof(channel)?;
+        session.close(channel)?;
+        Ok(())
+    }
+
     /// Spec 0018: an AI command `sudo -S -p '<marker>' -v && printf '%s\n'
     /// '<done>' && sudo -n … <mode>; exit $?` (no sftp-server), played
     /// as `sudo -v` followed by the command:
@@ -836,6 +926,9 @@ impl Handler for TestHandler {
             session.close(channel)?;
             return Ok(());
         }
+        if let Some(mode) = command.strip_prefix("sftp-mode ") {
+            return self.arm_sftp_mode(channel, mode, session);
+        }
         // Issue #1665: a server that refuses the exec request.
         if command == "refused-exec" {
             session.channel_failure(channel)?;
@@ -1018,6 +1111,17 @@ impl Handler for TestHandler {
     /// (s. dessen Quelltext) — blockiert hier also nicht die Bearbeitung
     /// anderer, gleichzeitig offener Channels derselben Verbindung (z. B.
     /// ein parallel offenes Exec/PTY).
+    async fn channel_close(
+        &mut self,
+        channel_id: ChannelId,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        if self.silent_subsystem_channels.contains(&channel_id) {
+            self.silent_subsystem_closed.mark_closed();
+        }
+        Ok(())
+    }
+
     async fn subsystem_request(
         &mut self,
         channel_id: ChannelId,
@@ -1025,11 +1129,27 @@ impl Handler for TestHandler {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         if self.silent_subsystem {
+            self.silent_subsystem_channels.insert(channel_id);
             return Ok(());
         }
         if name != "sftp" {
             session.channel_failure(channel_id)?;
             return Ok(());
+        }
+        match self.sftp_mode {
+            SftpMode::Normal => {}
+            SftpMode::CloseInsteadOfReply => {
+                session.close(channel_id)?;
+                return Ok(());
+            }
+            SftpMode::CloseAfterAccept => {
+                session.channel_success(channel_id)?;
+                session.close(channel_id)?;
+                return Ok(());
+            }
+            SftpMode::SlowReply(secs) => {
+                tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+            }
         }
         let Some(channel) = self.channels.remove(&channel_id) else {
             session.channel_failure(channel_id)?;

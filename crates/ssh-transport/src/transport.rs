@@ -28,12 +28,11 @@ use crate::sudo_prompt::{FeedStep, PasswordFeed};
 const EXEC_SFTP_HANDSHAKE_TIMEOUT_SECS: u64 = 5;
 /// Issue #1191: how long to wait for the sudo prompt marker.
 const SUDO_PROMPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+/// Issue #1846: backstop for the whole `open_sftp` (subsystem reply and
+/// handshake together). The caller bounds the open by its own remaining time;
+/// this only keeps a caller without a bound from waiting forever.
+const SFTP_OPEN_BACKSTOP: std::time::Duration = std::time::Duration::from_secs(15);
 /// Äußere Obergrenze als Sicherheitsnetz, falls der Handshake selbst hängt.
-/// Issue #1846: how long `open_sftp` waits for the subsystem reply and then
-/// for the SFTP handshake, each. Both stay well below the 10 s the caller
-/// grants the whole open, so a slow server is cut short here — with the
-/// channel closed — instead of by the caller dropping the future.
-const SFTP_SUBSYSTEM_STEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
 const EXEC_SFTP_INIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// `russh`-gestützte Implementierung von `SshTransport` (Spec 0005,
@@ -397,89 +396,9 @@ impl SshTransport for RusshTransport {
     /// Verbindung — kein zweiter Verbindungsaufbau, keine erneute Auth/
     /// Host-Key-Prüfung.
     async fn open_sftp(&mut self) -> Result<Box<dyn SftpSession>, SshError> {
-        let channel = self
-            .handle
-            .channel_open_session()
+        tokio::time::timeout(SFTP_OPEN_BACKSTOP, self.open_sftp_inner())
             .await
-            .map_err(map_session_russh_error)?;
-        let mut channel = channel;
-        channel
-            .request_subsystem(true, "sftp")
-            .await
-            .map_err(map_session_russh_error)?;
-        // Issue #1225: wait for the server's reply, so a server without the
-        // sftp subsystem fails right away instead of after the init timeout.
-        // An SFTP server speaks only after the client's INIT, so anything it
-        // sends before its reply is dropped rather than replayed.
-        match wait_for_request_reply(&mut channel, SFTP_SUBSYSTEM_STEP_TIMEOUT, None).await {
-            RequestReply::Accepted => {}
-            RequestReply::Refused => {
-                // Best effort: the channel is useless either way.
-                let _ = channel.close().await;
-                return Err(SshError::SftpUnavailable(
-                    "Der Server bietet das SFTP-Subsystem nicht an (SFTP subsystem not offered by the server)"
-                        .to_string(),
-                ));
-            }
-            RequestReply::Closed => {
-                // The channel ended before the reply. With the session alive
-                // the server closed just this channel: no SFTP there.
-                return Err(if self.handle.is_closed() {
-                    SshError::SessionClosed(
-                        "Verbindung während der SFTP-Anfrage geschlossen".to_string(),
-                    )
-                } else {
-                    SshError::SftpUnavailable(
-                        "Der Server hat den SFTP-Kanal geschlossen (SFTP channel closed by the server)"
-                            .to_string(),
-                    )
-                });
-            }
-            RequestReply::TimedOut => {
-                let _ = channel.close().await;
-                return Err(SshError::Timeout);
-            }
-            // Cannot happen without a buffer; still fail closed.
-            RequestReply::Overflow => {
-                let _ = channel.close().await;
-                return Err(early_overflow_error());
-            }
-        }
-        // Dropping the stream (also on error or cancellation) ends the tap's
-        // pumps, which closes the channel.
-        let (stream, tap) = crate::sftp_tap::tap(channel.into_stream(), self.spawner.as_ref());
-        let config = russh_sftp::client::Config {
-            request_timeout_secs: SFTP_SUBSYSTEM_STEP_TIMEOUT.as_secs(),
-            ..Default::default()
-        };
-        let init = russh_sftp::client::SftpSession::new_with_config(stream, config);
-        let client = tokio::select! {
-            res = init => res.map_err(|e| {
-                map_sftp_subsystem_init_error(
-                    "SFTP-Init fehlgeschlagen",
-                    e,
-                    self.handle.is_closed(),
-                )
-            })?,
-            // The library reports a channel that ends during the handshake
-            // only as a timeout, so the end is detected here.
-            () = tap.ended_before_version() => {
-                return Err(if self.handle.is_closed() {
-                    SshError::SessionClosed("Verbindung während der SFTP-Initialisierung geschlossen".to_string())
-                } else {
-                    SshError::SftpUnavailable(
-                        "Der Server hat den SFTP-Kanal vor der Initialisierung geschlossen (SFTP channel closed before the handshake)"
-                            .to_string(),
-                    )
-                });
-            }
-        };
-        client.set_timeout(russh_sftp::client::Config::default().request_timeout_secs);
-        Ok(Box::new(RusshSftpSession::new(
-            client,
-            SessionProbe::new(&self.handle),
-            tap,
-        )))
+            .unwrap_or(Err(SshError::Timeout))
     }
 
     /// Spec 0067, Teil A: wie [`open_sftp`](Self::open_sftp), aber `exec`
@@ -718,6 +637,145 @@ impl RusshTransport {
             SessionProbe::new(&self.handle),
             tap,
         )))
+    }
+}
+
+impl RusshTransport {
+    /// Body of `open_sftp`. No step has a limit of its own: the caller's
+    /// deadline (or [`SFTP_OPEN_BACKSTOP`]) cuts this future off at any await
+    /// point, and [`CloseOnDrop`] then closes the server-side channel.
+    async fn open_sftp_inner(&mut self) -> Result<Box<dyn SftpSession>, SshError> {
+        let channel = self
+            .handle
+            .channel_open_session()
+            .await
+            .map_err(map_session_russh_error)?;
+        let mut channel = CloseOnDrop::new(channel, self.spawner.clone());
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .map_err(map_session_russh_error)?;
+        // Issue #1225: wait for the server's reply, so a server without the
+        // sftp subsystem fails right away instead of after the init timeout.
+        // An SFTP server speaks only after the client's INIT, so anything it
+        // sends before its reply is dropped rather than replayed.
+        match wait_for_request_reply(&mut *channel, SFTP_OPEN_BACKSTOP, None).await {
+            RequestReply::Accepted => {}
+            RequestReply::Refused => {
+                return Err(SshError::SftpUnavailable(
+                    "Der Server bietet das SFTP-Subsystem nicht an (SFTP subsystem not offered by the server)"
+                        .to_string(),
+                ));
+            }
+            RequestReply::Closed => {
+                // The channel ended before the reply. With the session alive
+                // the server closed just this channel: no SFTP there.
+                return Err(if self.handle.is_closed() {
+                    SshError::SessionClosed(
+                        "Verbindung während der SFTP-Anfrage geschlossen".to_string(),
+                    )
+                } else {
+                    SshError::SftpUnavailable(
+                        "Der Server hat den SFTP-Kanal geschlossen (SFTP channel closed by the server)"
+                            .to_string(),
+                    )
+                });
+            }
+            RequestReply::TimedOut => return Err(SshError::Timeout),
+            // Cannot happen without a buffer; still fail closed.
+            RequestReply::Overflow => return Err(early_overflow_error()),
+        }
+        // From here the stream owns the channel: dropping it (also on error
+        // or cancellation) ends the tap's pumps, which closes the channel.
+        let (stream, tap) = crate::sftp_tap::tap(
+            CloseOnDrop::into_inner(channel).into_stream(),
+            self.spawner.as_ref(),
+        );
+        let config = russh_sftp::client::Config {
+            request_timeout_secs: SFTP_OPEN_BACKSTOP.as_secs(),
+            ..Default::default()
+        };
+        let init = russh_sftp::client::SftpSession::new_with_config(stream, config);
+        let client = tokio::select! {
+            res = init => res.map_err(|e| {
+                map_sftp_subsystem_init_error(
+                    "SFTP-Init fehlgeschlagen",
+                    e,
+                    self.handle.is_closed(),
+                )
+            })?,
+            // The library reports a channel that ends during the handshake
+            // only as a timeout, so the end is detected here.
+            () = tap.ended_before_version() => {
+                return Err(if self.handle.is_closed() {
+                    SshError::SessionClosed("Verbindung während der SFTP-Initialisierung geschlossen".to_string())
+                } else {
+                    SshError::SftpUnavailable(
+                        "Der Server hat den SFTP-Kanal vor der Initialisierung geschlossen (SFTP channel closed before the handshake)"
+                            .to_string(),
+                    )
+                });
+            }
+        };
+        client.set_timeout(russh_sftp::client::Config::default().request_timeout_secs);
+        Ok(Box::new(RusshSftpSession::new(
+            client,
+            SessionProbe::new(&self.handle),
+            tap,
+        )))
+    }
+}
+
+/// Issue #1846: owns a freshly opened channel until it becomes a stream.
+/// Dropping it — on an error return or because the caller cancelled the
+/// open — asks the server to close the channel, so an abandoned open does not
+/// use up the connection's session limit.
+struct CloseOnDrop {
+    channel: Option<russh::Channel<russh::client::Msg>>,
+    spawner: Option<ssh_manager_core::ssh::TaskSpawner>,
+}
+
+impl CloseOnDrop {
+    fn new(
+        channel: russh::Channel<russh::client::Msg>,
+        spawner: Option<ssh_manager_core::ssh::TaskSpawner>,
+    ) -> Self {
+        Self {
+            channel: Some(channel),
+            spawner,
+        }
+    }
+
+    /// Hands the channel over; nothing is closed then.
+    fn into_inner(mut guard: Self) -> russh::Channel<russh::client::Msg> {
+        guard
+            .channel
+            .take()
+            .expect("the channel is only taken here, once")
+    }
+}
+
+impl std::ops::Deref for CloseOnDrop {
+    type Target = russh::Channel<russh::client::Msg>;
+    fn deref(&self) -> &Self::Target {
+        self.channel.as_ref().expect("present until into_inner")
+    }
+}
+
+impl std::ops::DerefMut for CloseOnDrop {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.channel.as_mut().expect("present until into_inner")
+    }
+}
+
+impl Drop for CloseOnDrop {
+    fn drop(&mut self) {
+        if let Some(channel) = self.channel.take() {
+            // Best effort: the close may find the channel or session gone.
+            crate::sftp_tap::spawn_pump(self.spawner.as_ref(), "sftp-open-close", async move {
+                let _ = channel.close().await;
+            });
+        }
     }
 }
 
