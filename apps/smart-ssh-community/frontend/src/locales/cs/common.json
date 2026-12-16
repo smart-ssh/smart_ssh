@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Když je vypnuto, prohlížeč souborů pro tento server nenabízí zvýšená oprávnění.",
     "fileTransferOnlyLabel": "Pouze přenos souborů (bez terminálu)",
     "fileTransferOnlyHint": "Přeskočí terminál a kontroly příkazů. Pro servery, které povolují jen SFTP.",
+    "elevationUnavailableFileTransferOnly": "Nedostupné: při „Pouze přenos souborů“ relace nikdy nenabízí zvýšená oprávnění.",
     "startDirectoryLabel": "Úvodní adresář (terminál a prohlížeč souborů)",
     "startDirectoryPlaceholder": "Domovský adresář",
     "startDirectoryHint": "Absolutní cesta (/…) nebo cesta začínající ~/. Terminál se tam přepne viditelným cd, prohlížeč souborů se tam otevře. Příkazy AI se vždy spouštějí v domovském adresáři. Prázdné = domovský adresář.",

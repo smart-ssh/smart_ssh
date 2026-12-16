@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Wenn aus, bietet der Dateibrowser für diesen Server keine erhöhten Rechte an.",
     "fileTransferOnlyLabel": "Nur Dateiübertragung (kein Terminal)",
     "fileTransferOnlyHint": "Überspringt das Terminal und die Befehlsprüfungen. Für Server, die nur SFTP erlauben.",
+    "elevationUnavailableFileTransferOnly": "Nicht verfügbar: Bei „Nur Dateiübertragung“ bietet eine Sitzung nie erhöhte Rechte an.",
     "startDirectoryLabel": "Startverzeichnis (Terminal und Dateibrowser)",
     "startDirectoryPlaceholder": "Home-Verzeichnis",
     "startDirectoryHint": "Absoluter Pfad (/…) oder ein Pfad, der mit ~/ beginnt. Das Terminal wechselt mit einem sichtbaren cd dorthin, der Dateibrowser öffnet dort. KI-Befehle laufen immer im Home-Verzeichnis. Leer lassen = Home-Verzeichnis.",

@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Se desativado, o navegador de arquivos não oferece direitos elevados para este servidor.",
     "fileTransferOnlyLabel": "Somente transferência de arquivos (sem terminal)",
     "fileTransferOnlyHint": "Ignora o terminal e as verificações de comandos. Para servidores que só permitem SFTP.",
+    "elevationUnavailableFileTransferOnly": "Indisponível: com “Somente transferência de arquivos”, uma sessão nunca oferece direitos elevados.",
     "startDirectoryLabel": "Diretório inicial (terminal e navegador de arquivos)",
     "startDirectoryPlaceholder": "Diretório pessoal",
     "startDirectoryHint": "Caminho absoluto (/…) ou um caminho iniciado por ~/. O terminal muda para lá com um cd visível, e o navegador de arquivos abre lá. Comandos da IA sempre são executados no diretório pessoal. Vazio = diretório pessoal.",

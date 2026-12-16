@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Se disattivato, il file browser non offre diritti elevati per questo server.",
     "fileTransferOnlyLabel": "Solo trasferimento file (nessun terminale)",
     "fileTransferOnlyHint": "Salta il terminale e i controlli dei comandi. Per i server che consentono solo SFTP.",
+    "elevationUnavailableFileTransferOnly": "Non disponibile: con «Solo trasferimento file» una sessione non offre mai diritti elevati.",
     "startDirectoryLabel": "Directory iniziale (terminale e file browser)",
     "startDirectoryPlaceholder": "Directory home",
     "startDirectoryHint": "Percorso assoluto (/…) o un percorso che inizia con ~/. Il terminale vi passa con un cd visibile, il file browser si apre lì. I comandi dell'IA vengono sempre eseguiti nella directory home. Vuoto = directory home.",

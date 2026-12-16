@@ -315,6 +315,7 @@
     "elevationAllowedHint": "När detta är av erbjuder filläsaren inga förhöjda rättigheter för den här servern.",
     "fileTransferOnlyLabel": "Endast filöverföring (ingen terminal)",
     "fileTransferOnlyHint": "Hoppar över terminalen och kommandokontrollerna. För servrar som bara tillåter SFTP.",
+    "elevationUnavailableFileTransferOnly": "Inte tillgängligt: med ”Endast filöverföring” erbjuder en session aldrig förhöjda rättigheter.",
     "startDirectoryLabel": "Startkatalog (terminal och filbläddrare)",
     "startDirectoryPlaceholder": "Hemkatalog",
     "startDirectoryHint": "Absolut sökväg (/…) eller en sökväg som börjar med ~/. Terminalen byter dit med ett synligt cd, filbläddraren öppnas där. AI-kommandon körs alltid i hemkatalogen. Tomt = hemkatalog.",

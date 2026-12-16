@@ -315,6 +315,7 @@
     "elevationAllowedHint": "When off, the file browser does not offer elevated rights for this server.",
     "fileTransferOnlyLabel": "File transfer only (no terminal)",
     "fileTransferOnlyHint": "Skips the terminal and command checks. For servers that only allow SFTP.",
+    "elevationUnavailableFileTransferOnly": "Not available: with “File transfer only”, a session never offers elevated rights.",
     "startDirectoryLabel": "Start directory (terminal and file browser)",
     "startDirectoryPlaceholder": "Home directory",
     "startDirectoryHint": "Absolute path (/…) or a path starting with ~/. The terminal changes there with a visible cd, the file browser opens there. AI commands always run in the home directory. Leave empty = home directory.",

@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Kikapcsolva a fájlböngésző nem kínál emelt jogosultságokat ehhez a szerverhez.",
     "fileTransferOnlyLabel": "Csak fájlátvitel (terminál nélkül)",
     "fileTransferOnlyHint": "Kihagyja a terminált és a parancsellenőrzéseket. Olyan szerverekhez, amelyek csak SFTP-t engedélyeznek.",
+    "elevationUnavailableFileTransferOnly": "Nem érhető el: a „Csak fájlátvitel” mellett a munkamenet sosem kínál emelt jogosultságot.",
     "startDirectoryLabel": "Kezdőkönyvtár (terminál és fájlböngésző)",
     "startDirectoryPlaceholder": "Saját könyvtár",
     "startDirectoryHint": "Abszolút útvonal (/…) vagy ~/-lel kezdődő útvonal. A terminál látható cd-vel vált oda, a fájlböngésző ott nyílik meg. Az AI-parancsok mindig a saját könyvtárban futnak. Üres = saját könyvtár.",

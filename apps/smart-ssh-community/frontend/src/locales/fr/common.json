@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Si désactivé, l’explorateur de fichiers ne propose pas de droits élevés pour ce serveur.",
     "fileTransferOnlyLabel": "Transfert de fichiers uniquement (pas de terminal)",
     "fileTransferOnlyHint": "Ignore le terminal et les vérifications de commandes. Pour les serveurs qui n’autorisent que SFTP.",
+    "elevationUnavailableFileTransferOnly": "Indisponible : avec « Transfert de fichiers uniquement », une session ne propose jamais de droits élevés.",
     "startDirectoryLabel": "Répertoire de départ (terminal et explorateur de fichiers)",
     "startDirectoryPlaceholder": "Répertoire personnel",
     "startDirectoryHint": "Chemin absolu (/…) ou chemin commençant par ~/. Le terminal s’y place avec un cd visible, l’explorateur de fichiers s’y ouvre. Les commandes de l’IA s’exécutent toujours dans le répertoire personnel. Laisser vide = répertoire personnel.",

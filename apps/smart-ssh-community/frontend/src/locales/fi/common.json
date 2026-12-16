@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Kun asetus on pois päältä, tiedostoselain ei tarjoa korotettuja oikeuksia tälle palvelimelle.",
     "fileTransferOnlyLabel": "Vain tiedostonsiirto (ei päätettä)",
     "fileTransferOnlyHint": "Ohittaa päätteen ja komentotarkistukset. Palvelimille, jotka sallivat vain SFTP:n.",
+    "elevationUnavailableFileTransferOnly": "Ei käytettävissä: kun ”Vain tiedostonsiirto” on päällä, istunto ei koskaan tarjoa korotettuja oikeuksia.",
     "startDirectoryLabel": "Aloitushakemisto (pääte ja tiedostoselain)",
     "startDirectoryPlaceholder": "Kotihakemisto",
     "startDirectoryHint": "Absoluuttinen polku (/…) tai ~/-alkuinen polku. Pääte siirtyy sinne näkyvällä cd-komennolla, tiedostoselain avautuu sinne. Tekoälyn komennot suoritetaan aina kotihakemistossa. Tyhjä = kotihakemisto.",

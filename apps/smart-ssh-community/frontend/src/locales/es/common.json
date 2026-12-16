@@ -315,6 +315,7 @@
     "elevationAllowedHint": "Si está desactivado, el explorador de archivos no ofrece derechos elevados para este servidor.",
     "fileTransferOnlyLabel": "Solo transferencia de archivos (sin terminal)",
     "fileTransferOnlyHint": "Omite el terminal y las comprobaciones de comandos. Para servidores que solo permiten SFTP.",
+    "elevationUnavailableFileTransferOnly": "No disponible: con «Solo transferencia de archivos» una sesión nunca ofrece permisos elevados.",
     "startDirectoryLabel": "Directorio de inicio (terminal y explorador de archivos)",
     "startDirectoryPlaceholder": "Directorio personal",
     "startDirectoryHint": "Ruta absoluta (/…) o una ruta que empiece por ~/. El terminal cambia allí con un cd visible y el explorador de archivos se abre allí. Los comandos de la IA siempre se ejecutan en el directorio personal. Vacío = directorio personal.",
