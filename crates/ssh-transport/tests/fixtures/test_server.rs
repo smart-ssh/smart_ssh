@@ -605,6 +605,41 @@ impl TestHandler {
     }
 }
 
+impl TestHandler {
+    /// Exec commands whose reply is scripted around exit status and `Eof`
+    /// (issues #1767, #1843). Returns whether `command` was one of them.
+    fn scripted_exec_before_reply(
+        &mut self,
+        channel: ChannelId,
+        command: &str,
+        session: &mut Session,
+    ) -> Result<bool, russh::Error> {
+        match command {
+            // Issue #1767: accepted, but this connection never answers a
+            // later subsystem request.
+            "silent-sftp" => {
+                self.silent_subsystem = true;
+                session.channel_success(channel)?;
+                session.exit_status_request(channel, 0)?;
+            }
+            // Issue #1843: output, exit status and `Eof` arrive before the
+            // reply.
+            "early-exec" => {
+                session.data(channel, b"early\n".to_vec())?;
+                session.exit_status_request(channel, 7)?;
+                session.eof(channel)?;
+                session.channel_success(channel)?;
+                session.close(channel)?;
+                return Ok(true);
+            }
+            _ => return Ok(false),
+        }
+        session.eof(channel)?;
+        session.close(channel)?;
+        Ok(true)
+    }
+}
+
 impl Handler for TestHandler {
     type Error = russh::Error;
 
@@ -843,23 +878,7 @@ impl Handler for TestHandler {
         if command == "silent-exec" {
             return Ok(());
         }
-        // Issue #1767: accepted, but this connection never answers a later
-        // subsystem request.
-        if command == "silent-sftp" {
-            self.silent_subsystem = true;
-            session.channel_success(channel)?;
-            session.exit_status_request(channel, 0)?;
-            session.eof(channel)?;
-            session.close(channel)?;
-            return Ok(());
-        }
-        // Issue #1843: output, exit status and `Eof` arrive before the reply.
-        if command == "early-exec" {
-            session.data(channel, b"early\n".to_vec())?;
-            session.exit_status_request(channel, 7)?;
-            session.eof(channel)?;
-            session.channel_success(channel)?;
-            session.close(channel)?;
+        if self.scripted_exec_before_reply(channel, &command, session)? {
             return Ok(());
         }
         // Issue #1665: a server that refuses the exec request.
