@@ -230,16 +230,14 @@ async fn test_shutdown_is_bounded_with_half_sent_request_and_frees_port() {
 /// Sends one complete request with the given extra header on a raw connection
 /// and returns everything the server wrote until it closed (or `None` if the
 /// server kept the connection open past the deadline).
-async fn raw_get(addr: SocketAddr, extra: &str) -> Option<Vec<u8>> {
+async fn raw_get(addr: SocketAddr, version: &str, extra: &str) -> Option<Vec<u8>> {
     let mut stream = TcpStream::connect(addr).await.expect("connect");
-    let request = format!("GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n{extra}\r\n");
+    // The request is written twice: a connection that stayed open would
+    // answer the second one as well.
+    let request = format!("GET /mcp {version}\r\nHost: 127.0.0.1\r\n{extra}\r\n");
     stream.write_all(request.as_bytes()).await.expect("write");
-    let mut received = Vec::new();
-    tokio::time::timeout(Duration::from_secs(3), stream.read_to_end(&mut received))
-        .await
-        .ok()?
-        .expect("read");
-    Some(received)
+    stream.write_all(request.as_bytes()).await.ok();
+    Some(read_until_closed(&mut stream).await)
 }
 
 #[tokio::test]
@@ -252,13 +250,25 @@ async fn test_unauthorized_response_closes_the_connection() {
     })
     .await;
     let wrong = "Authorization: Bearer wrong\r\n";
-    for extra in ["", wrong] {
-        let received = raw_get(addr, extra)
-            .await
-            .expect("server closes the connection after 401");
-        let text = String::from_utf8_lossy(&received).to_lowercase();
-        assert!(text.starts_with("http/1.1 401"), "got: {text}");
-        assert!(text.contains("connection: close"), "got: {text}");
+    // HTTP/1.0 with keep-alive is the class hyper used to keep open.
+    let keep_alive = "Connection: keep-alive\r\n";
+    for version in ["HTTP/1.1", "HTTP/1.0"] {
+        for extra in ["", wrong, keep_alive] {
+            let received = raw_get(addr, version, extra)
+                .await
+                .expect("server closes the connection after 401");
+            let text = String::from_utf8_lossy(&received).to_lowercase();
+            assert!(
+                text.starts_with(&format!("{} 401", version.to_lowercase())),
+                "got: {text}"
+            );
+            assert!(text.contains("connection: close"), "got: {text}");
+            assert_eq!(
+                text.matches(" 401").count(),
+                1,
+                "second request answered: {text}"
+            );
+        }
     }
     handle.shutdown().await;
 }

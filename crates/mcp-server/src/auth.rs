@@ -7,7 +7,7 @@ use ssh_manager_core::sync::lock_tolerating_poison;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, Version};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use secrecy::{ExposeSecret, SecretString};
@@ -64,8 +64,12 @@ fn extract_bearer(headers: &HeaderMap) -> Option<&str> {
 
 /// 401 that also ends the connection: an unauthenticated peer must not keep a
 /// slot of the connection bound alive by reusing the connection (Spec 0028, §8).
-fn unauthorized() -> Response {
+/// The response carries the protocol version of the request: hyper rewrites
+/// `Connection: close` to keep-alive for an HTTP/1.0 request that asked for
+/// keep-alive when the response says HTTP/1.1.
+fn unauthorized(version: Version) -> Response {
     let mut response = StatusCode::UNAUTHORIZED.into_response();
+    *response.version_mut() = version;
     response.headers_mut().insert(
         axum::http::header::CONNECTION,
         axum::http::HeaderValue::from_static("close"),
@@ -79,6 +83,7 @@ pub async fn require_bearer_token(
     request: Request,
     next: Next,
 ) -> Response {
+    let version = request.version();
     let expected = expected.get();
     let expected = expected.expose_secret();
     // Issue #115: Ein leeres oder nur aus Leerzeichen bestehendes erwartetes
@@ -88,7 +93,7 @@ pub async fn require_bearer_token(
     // ist genau so ein Leerstring. Ersetzt wird es beim Laden
     // (`app_logic::mcp_token::load_or_init_token`), nicht hier.
     if expected.trim().is_empty() {
-        return unauthorized();
+        return unauthorized(version);
     }
     match extract_bearer(&headers) {
         // Constant-time comparison on the byte slices; a length mismatch
@@ -96,7 +101,7 @@ pub async fn require_bearer_token(
         Some(token) if bool::from(token.as_bytes().ct_eq(expected.as_bytes())) => {
             next.run(request).await
         }
-        _ => unauthorized(),
+        _ => unauthorized(version),
     }
 }
 
