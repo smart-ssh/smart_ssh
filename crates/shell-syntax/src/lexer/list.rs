@@ -97,7 +97,7 @@ pub(super) const RESERVED_WORDS: &[&str] = &[
 /// with [`RESERVED_WORDS`].
 const OTHER_SHELL_COMPOUND_WORDS: &[&str] = &["namespace", "repeat", "foreach", "end", "always"];
 
-/// Precommand modifiers of zsh and mksh (DIALECT): a plain command follows
+/// Precommand modifiers of zsh (DIALECT): a plain command follows
 /// them. The top level accepts them at command start; a nested list refuses them with [`RESERVED_WORDS`], and both
 /// refuse them after a leading redirection or `time`.
 const PRECOMMAND_WORDS: &[&str] = &["nocorrect", "noglob", "builtin", "command", "exec", "-"];
