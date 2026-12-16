@@ -176,3 +176,77 @@ async fn test_probe_does_not_ask_a_named_shell_for_fish() {
         );
     }
 }
+
+/// The stored sudo password is fed (or not) by the shell the decision, and with
+/// it the confirmation notice, was made under, not by one probed since.
+mod shell_bound_feed {
+    use super::*;
+    use crate::orchestration::outgoing::EvaluatedOutgoing;
+
+    const SUDO: &str = "sudo ls";
+
+    /// Decides under `decided`, then prepares the send on a session whose shell
+    /// is `now`. Returns whether the notice said "fed", whether the password is
+    /// fed, and the note a failing run would get.
+    async fn decide_then_send(
+        decided: CommandShell,
+        now: CommandShell,
+    ) -> (bool, bool, Option<&'static str>) {
+        let mut session = test_session_allowing_everything(vec![], MockSshTransport::default());
+        session.set_sudo_password_for_tests(Some(secrecy::SecretString::from("pw".to_string())));
+        session.set_command_shell_for_tests(decided);
+        let action = AiAction::SuggestCommand {
+            command: SUDO.to_string(),
+        };
+        let notice = feeds_stored_sudo_password(&session, &action, session.safety.command_shell());
+        let evaluated = EvaluatedOutgoing {
+            shell: Some(decided),
+            ..EvaluatedOutgoing::default()
+        };
+        session.set_command_shell_for_tests(now);
+        let store = InMemoryProfileStore::default();
+        let prepared = prepare_command(&session, &store, SUDO.to_string(), &evaluated)
+            .await
+            .expect("prepared");
+        let fed = prepared.sudo_feed().is_some();
+        let facts = SudoFeedFacts::of(&prepared);
+        let failed = CommandOutput {
+            stdout: vec![],
+            stderr: vec![],
+            exit_code: Some(1),
+            truncated: false,
+        };
+        let note = sudo_password_note(&session, &facts, &failed, false);
+        (notice, fed, note)
+    }
+
+    #[tokio::test]
+    async fn test_a_changed_shell_feeds_no_password() {
+        for (decided, now) in [
+            (CommandShell::Posix, CommandShell::Other),
+            (CommandShell::Other, CommandShell::Posix),
+            (CommandShell::Posix, CommandShell::Status),
+            (CommandShell::Status, CommandShell::Posix),
+            (CommandShell::Other, CommandShell::Status),
+        ] {
+            let (_, fed, note) = decide_then_send(decided, now).await;
+            assert!(!fed, "{decided:?} -> {now:?} must not feed");
+            assert_eq!(note, Some(SUDO_NOTE_OTHER_SHELL), "{decided:?} -> {now:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_an_unchanged_shell_behaves_as_before_and_matches_the_notice() {
+        for (shell, feeds, note) in [
+            (CommandShell::Posix, true, None),
+            (CommandShell::Status, true, None),
+            (CommandShell::Other, false, Some(SUDO_NOTE_UNKNOWN_SHELL)),
+        ] {
+            let (notice, fed, got) = decide_then_send(shell, shell).await;
+            assert_eq!((notice, fed), (feeds, feeds), "{shell:?}");
+            if !feeds {
+                assert_eq!(got, note, "{shell:?}");
+            }
+        }
+    }
+}
