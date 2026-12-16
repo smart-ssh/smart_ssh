@@ -114,10 +114,13 @@ async fn test_delete_group_matches_the_parsed_id_not_the_text() {
 async fn test_delete_group_is_all_or_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let store = seeded(dir.path()).await;
-    sqlx::query("CREATE TRIGGER fail_note BEFORE DELETE ON note_revisions BEGIN SELECT RAISE(ABORT, 'boom'); END")
-        .execute(&store.pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER fail_group BEFORE DELETE ON groups BEGIN SELECT RAISE(ABORT, 'boom'); END",
+    )
+    .execute(&store.pool)
+    .await
+    .unwrap();
+    // The note rows are deleted first; the failing group delete must bring them back.
     assert!(store.delete_group(&gid(PARENT)).await.is_err());
     let groups: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM groups")
         .fetch_one(&store.pool)

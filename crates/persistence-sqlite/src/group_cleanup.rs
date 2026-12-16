@@ -2,7 +2,7 @@
 
 use ssh_manager_core::profiles::GroupId;
 
-use crate::store::backend_err;
+use crate::store::{backend_err, delete_rows_of_targets};
 
 type ProfileResult<T> = ssh_manager_core::profiles::ProfileResult<T>;
 
@@ -35,22 +35,13 @@ pub(crate) async fn delete_note_revisions(
     group: &GroupId,
 ) -> ProfileResult<()> {
     let groups = subtree_ids(tx, group).await?;
-    let spellings: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT target_id FROM note_revisions WHERE target_type = 'group'",
+    delete_rows_of_targets(
+        tx,
+        "note_revisions",
+        "target_id",
+        "target_type",
+        "group",
+        &groups,
     )
-    .fetch_all(&mut *tx)
     .await
-    .map_err(backend_err)?;
-    for spelling in spellings.into_iter().filter(|raw| {
-        uuid::Uuid::parse_str(raw)
-            .ok()
-            .is_some_and(|u| groups.contains(&u))
-    }) {
-        sqlx::query("DELETE FROM note_revisions WHERE target_type = 'group' AND target_id = ?")
-            .bind(spelling)
-            .execute(&mut *tx)
-            .await
-            .map_err(backend_err)?;
-    }
-    Ok(())
 }

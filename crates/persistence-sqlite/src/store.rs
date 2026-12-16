@@ -839,8 +839,9 @@ impl ProfileStore for SqliteProfileStore {
     }
 
     async fn delete_group(&self, id: &GroupId) -> ProfileResult<()> {
-        // SQLite cascades child groups; note revisions (text ids) go in the
-        // same transaction (issue #2080), rolled back if the group is missing.
+        // SQLite cascades child groups (servers in them move to the root);
+        // note revisions (text ids) go in the same transaction (issue #2080),
+        // rolled back if the group is missing.
         let mut tx = self.pool.begin().await.map_err(backend_err)?;
         group_cleanup::delete_note_revisions(&mut tx, id).await?;
         let result = sqlx::query("DELETE FROM groups WHERE id = ?")
@@ -957,8 +958,25 @@ impl ProfileStore for SqliteProfileStore {
         // Exactly this server's scope: global and tag rules never match. The
         // match is on the parsed id, as in the filter engine and backup
         // validation, so a row that spells the id differently goes too.
-        delete_rows_of_server(&mut tx, "filter_rules", "scope_value", "scope_type", id).await?;
-        delete_rows_of_server(&mut tx, "note_revisions", "target_id", "target_type", id).await?;
+        let ids = [id.0];
+        delete_rows_of_targets(
+            &mut tx,
+            "filter_rules",
+            "scope_value",
+            "scope_type",
+            "server",
+            &ids,
+        )
+        .await?;
+        delete_rows_of_targets(
+            &mut tx,
+            "note_revisions",
+            "target_id",
+            "target_type",
+            "server",
+            &ids,
+        )
+        .await?;
         tx.commit().await.map_err(backend_err)?;
 
         self.data_changes.notify_many(&[
@@ -1111,7 +1129,7 @@ fn row_to_note_revision(
 
 /// A server scope is stored in the canonical hyphenated lowercase form (one
 /// spelling for all rules; deleting a server matches on the parsed id instead,
-/// `delete_rows_of_server`). Anything else is kept as given.
+/// `delete_rows_of_targets`). Anything else is kept as given.
 pub(crate) fn canonical_scope_value(scope_type: &str, scope_value: Option<&str>) -> Option<String> {
     if scope_type == "server" {
         if let Some(id) = scope_value.and_then(|v| uuid::Uuid::parse_str(v).ok()) {
@@ -1121,28 +1139,30 @@ pub(crate) fn canonical_scope_value(scope_type: &str, scope_value: Option<&str>)
     scope_value.map(str::to_string)
 }
 
-/// Deletes the rows of `table` whose `kind_col` is `'server'` and whose
-/// `id_col` parses to `server`'s id (any spelling `Uuid::parse_str` accepts).
-/// Table and column names are constants of this file, never input.
-async fn delete_rows_of_server(
+/// Deletes the rows of `table` whose `kind_col` equals `kind` and whose
+/// `id_col` parses to one of `ids` (any spelling `Uuid::parse_str` accepts).
+/// Table and column names and `kind` are constants of the callers, never input.
+pub(crate) async fn delete_rows_of_targets(
     tx: &mut sqlx::SqliteConnection,
     table: &'static str,
     id_col: &'static str,
     kind_col: &'static str,
-    server: &ServerId,
+    kind: &'static str,
+    ids: &[uuid::Uuid],
 ) -> ProfileResult<()> {
     let spellings: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT DISTINCT {id_col} FROM {table} WHERE {kind_col} = 'server' AND {id_col} IS NOT NULL"
+        "SELECT DISTINCT {id_col} FROM {table} WHERE {kind_col} = '{kind}' AND {id_col} IS NOT NULL"
     )))
     .fetch_all(&mut *tx)
     .await
     .map_err(backend_err)?;
-    for spelling in spellings
-        .into_iter()
-        .filter(|raw| uuid::Uuid::parse_str(raw).ok() == Some(server.0))
-    {
+    for spelling in spellings.into_iter().filter(|raw| {
+        uuid::Uuid::parse_str(raw)
+            .ok()
+            .is_some_and(|u| ids.contains(&u))
+    }) {
         sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DELETE FROM {table} WHERE {kind_col} = 'server' AND {id_col} = ?"
+            "DELETE FROM {table} WHERE {kind_col} = '{kind}' AND {id_col} = ?"
         )))
         .bind(spelling)
         .execute(&mut *tx)
