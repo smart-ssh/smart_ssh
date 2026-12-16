@@ -1,7 +1,7 @@
 //! Issue #155 (Spec 0069, Teil A3): Einordnung von SFTP-Fehlern, wenn
-//! die Sitzung darunter weg ist. **Gegenbeweis**: vor dem Fix bildete
-//! `map_sftp_error` jeden der „Sitzung weg"-Fälle unten auf
-//! `ChannelError` (`SSH_CHANNEL_ERROR`) ab.
+//! die Sitzung darunter weg ist: `map_sftp_error` bildet jeden der
+//! „Sitzung weg"-Fälle unten auf `SessionClosed` ab, nie auf
+//! `ChannelError` (`SSH_CHANNEL_ERROR`).
 use std::io::{Error as IoError, ErrorKind};
 use std::sync::Weak;
 
@@ -201,7 +201,7 @@ fn test_subsystem_init_channel_end_is_definitive_but_timeout_is_not() {
 }
 
 /// Ein von sudo abgelehnter Exec-Start schließt nur den Kanal: bleibt
-/// wie bisher `ChannelError`. Ebenso jeder andere Handshake-Fehler.
+/// `ChannelError`. Ebenso jeder andere Handshake-Fehler.
 #[test]
 fn test_other_handshake_failures_keep_channel_error() {
     let context = "SFTP-Init über Exec-Kanal fehlgeschlagen";

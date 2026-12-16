@@ -162,7 +162,7 @@ fn is_channel_gone_message(msg: &str) -> bool {
 }
 
 /// Issue #155: Kann dieser Fehler von einem geschlossenen Kanal stammen?
-/// `IO(_)` trägt nur noch den Text des ursprünglichen `io::Error` (die
+/// `IO(_)` trägt nur den Text des ursprünglichen `io::Error` (die
 /// `ErrorKind` ist verloren) und kommt aus dem Kanal-Stream selbst.
 ///
 /// `Timeout` gehört dazu, weil `russh-sftp` (2.4) eine Anfrage, die beim
@@ -240,7 +240,7 @@ fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshErr
 /// Issue #155: Abbildung eines gescheiterten SFTP-Handshakes auf einem
 /// bereits offenen Kanal (`open_sftp`, `open_sftp_via_exec`). Ist die
 /// Sitzung weg ([`is_session_gone`]), wird es `SessionClosed`; sonst bleibt
-/// es wie bisher ein `ChannelError` mit `context` als Präfix — darunter
+/// es ein `ChannelError` mit `context` als Präfix — darunter
 /// auch der von sudo abgelehnte Exec-Start, bei dem nur der Kanal endet.
 pub(crate) fn map_sftp_init_error(
     context: &str,
@@ -433,7 +433,7 @@ impl SftpSession for RusshSftpSession {
             .map_err(|e| self.map_io_error("Schreibfehler", path, &e))?;
         // `File::poll_write` reicht Schreibanfragen nur "fire-and-forget"
         // weiter (`write_nowait`) — erst `shutdown()`/`flush()` wartet auf
-        // die ausstehenden Bestätigungen. Ohne diesen Aufruf lief der
+        // die ausstehenden Bestätigungen. Ohne diesen Aufruf liefe der
         // Handle in die `Drop`-Implementierung (`close_nowait`, Antwort
         // nicht abgewartet) — in der Praxis unauffällig, aber kein
         // garantiert abgeschlossener Schreibvorgang, bevor `write_file`

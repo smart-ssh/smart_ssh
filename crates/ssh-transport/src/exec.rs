@@ -1,38 +1,28 @@
 use russh::ChannelMsg;
 use ssh_manager_core::ssh::{CommandOutput, ExecOutputChunk, ExecOutputSink, OutputStream};
 
-/// Baut aus einer Sequenz von `ChannelMsg`s (wie sie `Channel::wait()` im
-/// Exec-Modus liefert) das fertige [`CommandOutput`] zusammen.
-///
-/// Bewusst als reine Funktion von der eigentlichen `Channel`-I/O entkoppelt
-/// — dadurch ohne echtes Netzwerk testbar (`cargo test -p ssh-transport
-/// --lib`). Die echte `execute()`-Implementierung (s.
-/// `crate::transport::RusshTransport`) treibt `channel.wait()` aber NICHT
-/// erst vollständig durch, bevor sie ihre Nachrichten hier hineingibt (das
-/// wäre exakt Fund A aus Spec 0043: der Cap griffe dann erst, nachdem ein
-/// feindlicher Server bereits beliebig viel Speicher hätte belegen können)
-/// — stattdessen speist [`ExecAccumulator::push`] jede Nachricht direkt beim
-/// Eintreffen ein, und der Aufrufer bricht `channel.wait()` ab, sobald
-/// [`ExecAccumulator::cap_reached`] `true` liefert.
 /// Maximale Puffergröße pro Stream (stdout / stderr) vor dem Abschneiden (Spec 0013, SEC-09;
-/// Spec 0043, Fund A: greift jetzt WÄHREND des Streamings, s. `crate::transport::drain_channel`;
+/// Spec 0043, Fund A: greift WÄHREND des Streamings, s. `crate::transport::drain_channel`;
 /// Spec 0044: derselbe Default/Mechanismus auch für `crate::local::LocalTransport`, s.
 /// [`CappedOutput`]).
 /// Default — konfigurierbar über `SshTransport::set_max_output_bytes`
-/// (Testhook, nach oben geklemmt) bzw. `CappedOutput::with_limit`/
-/// `ExecAccumulator::with_limit` (Spec 0043, Abschnitt 7: interne
+/// (Testhook, nach oben geklemmt) bzw. `CappedOutput::with_limit_and_sink`/
+/// `ExecAccumulator::with_limit_and_sink` (Spec 0043, Abschnitt 7: interne
 /// Konstante mit klarer Benennung reicht, kein Nutzer-Bedienknopf nötig).
 pub const MAX_STREAM_OUTPUT_BYTES: usize = 2 * 1024 * 1024; // 2 MB
+
+/// Marker appended to a stream's buffer when it hits the cap.
 pub const TRUNCATION_NOTICE: &[u8] = b"\n[Output truncated: exceeded limit]";
 
-/// Transport-agnostischer Kern des Streaming-Caps (Spec 0043, Fund A; Spec
-/// 0044, Abschnitt 2: "wenn die Cap-Logik ... als wiederverwendbare
-/// Funktion/Helfer vorliegt, wird sie geteilt, nicht dupliziert"). Kennt
+/// Transport-agnostischer Kern des Streaming-Caps (Spec 0043, Fund A); die
+/// Cap-Logik liegt als wiederverwendbarer Helfer vor und wird geteilt, nicht
+/// je Transport neu geschrieben. Kennt
 /// nur rohe `stdout`/`stderr`-Byte-Chunks, keine `ChannelMsg`s — dadurch
 /// von [`ExecAccumulator`] (Remote-Pfad, füttert `ChannelMsg`-Payloads ein)
 /// UND von `crate::local::LocalTransport::execute` (lokaler Pseudo-Server,
 /// füttert Chunks direkt aus den Prozess-Pipes ein) gleichermaßen nutzbar.
-/// Wächst nie über `limit` Bytes pro Stream hinaus — jeder eingehende Chunk
+/// Hält pro Stream höchstens `limit` Bytes Nutzdaten (plus
+/// [`TRUNCATION_NOTICE`] nach dem Abschneiden) — jeder eingehende Chunk
 /// wird sofort gegen das Limit geprüft, statt roh in einem Zwischenpuffer
 /// zu landen, der erst am Ende beschnitten wird.
 #[derive(Debug)]
@@ -144,7 +134,7 @@ impl CappedOutput {
     /// stdout flutet (der praktisch häufigste Fall, z. B. `yes`) und nie
     /// stderr schreibt, würde `stderr_truncated` sonst nie erreichen — ein
     /// UND hätte hier exakt den unbegrenzten Wartezustand zur Folge, den
-    /// Fund A verhindern soll (kein Hänger, s. Spec 0043, Abschnitt 5), nur
+    /// Fund A verhindern soll (kein Hänger, s. Spec 0043, Abschnitt 1), nur
     /// eben ohne unbegrenztes Speicherwachstum statt mit. Kehrseite: noch
     /// ausstehende (kleine) stderr-Ausgabe oder der Exit-Code können
     /// verloren gehen, wenn zuerst stdout abschneidet — hinnehmbar, da das
@@ -198,6 +188,12 @@ fn signal_exit_code(sig: &russh::Sig) -> Option<i32> {
 /// Fund A) — dünner `ChannelMsg`-spezifischer Wrapper um [`CappedOutput`],
 /// ergänzt um den Exit-Code (den der lokale Pfad anders bekommt, s.
 /// `crate::local`, daher nicht Teil von `CappedOutput` selbst).
+///
+/// Nimmt jede Nachricht direkt beim Eintreffen entgegen ([`Self::push`]),
+/// statt `channel.wait()` erst vollständig durchzutreiben: sonst griffe der
+/// Cap erst, nachdem ein feindlicher Server beliebig viel Speicher belegt
+/// hätte. Der Aufrufer bricht `channel.wait()` ab, sobald
+/// [`Self::cap_reached`] `true` liefert.
 #[derive(Debug)]
 pub(crate) struct ExecAccumulator {
     capped: CappedOutput,
@@ -256,8 +252,11 @@ impl ExecAccumulator {
     }
 }
 
+/// Baut aus einer festen Sequenz von `ChannelMsg`s (wie `Channel::wait()` sie
+/// im Exec-Modus liefert) das fertige [`CommandOutput`] zusammen.
+///
 /// Nur für Unit-Tests (`src/tests.rs`) — treibt [`ExecAccumulator`] ohne
-/// echte `Channel`-I/O über eine feste `Vec<ChannelMsg>`. Die echte
+/// echte `Channel`-I/O und damit ohne Netzwerk. Die echte
 /// `execute()`-Implementierung nutzt `ExecAccumulator` direkt inkrementell
 /// (s. `crate::transport::drain_channel`), nicht diesen Wrapper.
 #[cfg(test)]
