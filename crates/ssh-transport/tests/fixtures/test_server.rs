@@ -398,9 +398,9 @@ impl RunningTestServer {
         Self::start_inner(AuthBehavior::default(), scenario).await
     }
 
-    /// Issue #1846: a server that grants its channels no client-to-server
-    /// window and so never receives (or drains) a byte: the client's first
-    /// write on such a channel, the SFTP INIT, stays blocked.
+    /// Issue #1846: a server that grants its channels a one-byte
+    /// client-to-server window and never re-adjusts it: the first byte of the
+    /// client's first write, the SFTP INIT, arrives and the rest stays blocked.
     #[allow(dead_code, reason = "used by tests/sftp_open_channel.rs only")]
     pub async fn start_with_tiny_channel_window() -> Self {
         Self::start_inner_with(AuthBehavior::default(), AuthScenario::Standard, 1).await
