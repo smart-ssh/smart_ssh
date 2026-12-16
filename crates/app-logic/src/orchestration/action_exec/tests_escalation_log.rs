@@ -41,7 +41,7 @@ async fn run(session: &Session, action: AiAction, origin: ActionOrigin, rejected
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
     let flag = std::sync::atomic::AtomicBool::new(rejected);
-    let fut = handle_action_proposed(
+    let fut = Box::pin(handle_action_proposed(
         session,
         Uuid::new_v4(),
         action,
@@ -51,7 +51,7 @@ async fn run(session: &Session, action: AiAction, origin: ActionOrigin, rejected
         &confirmations,
         origin,
         &flag,
-    );
+    ));
     let responder = deny_first_proposed_action(&emitter, &confirmations);
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         tokio::join!(

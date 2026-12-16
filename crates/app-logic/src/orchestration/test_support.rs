@@ -475,7 +475,9 @@ pub(crate) fn session_with_ai_provider(
             // prüfen, setzen es ausdrücklich über
             // `set_red_risk_always_confirm_for_tests(false)`.
             red_risk_always_confirm: true,
-            posix_shell: std::sync::atomic::AtomicBool::new(true),
+            shell: crate::session::CommandShellCell::new(
+                ssh_manager_core::ssh::CommandShell::Posix,
+            ),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),

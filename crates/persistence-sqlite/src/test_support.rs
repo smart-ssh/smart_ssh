@@ -17,8 +17,9 @@ use sqlx::Connection;
 
 use ssh_manager_core::crypto::DatabaseKey;
 
-/// Issue #113: die drei Spalten (the ledger column is gone with migration 0030, issue #1506), die bis dahin feldweise verschlüsselt
-/// geschrieben wurden und beim Start auf Klartext umgestellt werden.
+/// Issue #113: die drei Spalten, die bis dahin feldweise verschlüsselt
+/// geschrieben wurden und beim Start auf Klartext umgestellt werden. (Die
+/// frühere Ledger-Spalte entfiel mit Migration 0030, Issue #1506.)
 pub const FIELD_ENCRYPTED_COLUMNS: [(&str, &str); 3] = [
     ("chat_messages", "content"),
     ("prompt_history", "content"),
@@ -502,7 +503,7 @@ pub async fn insert_legacy_prompt_history_row(
     .expect("legacy prompt_history row can be inserted");
 }
 
-/// Issue #113: Wie viele Werte der vier früher feldweise verschlüsselten
+/// Issue #113: Wie viele Werte der drei früher feldweise verschlüsselten
 /// Spalten noch Blobs (also Chiffrate) sind.
 pub async fn field_encrypted_blob_count(store: &crate::SqliteProfileStore) -> i64 {
     let mut total = 0;

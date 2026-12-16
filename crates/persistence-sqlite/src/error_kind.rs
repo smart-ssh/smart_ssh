@@ -117,6 +117,9 @@ impl crate::prompt_history_store::PromptHistoryStoreError {
 /// Spec 0077, 3.1.3: a filter rule pattern that does not compile.
 pub const FILTER_RULE_PATTERN_INVALID: &str = "FILTER_RULE_PATTERN_INVALID";
 
+/// Issue #2081: a server-scoped filter rule names a server that does not exist.
+pub const FILTER_RULE_SERVER_NOT_FOUND: &str = "FILTER_RULE_SERVER_NOT_FOUND";
+
 /// Codes of the `ErrorCode` impls in this crate that are not `STORE_*`
 /// (those are `StoreErrorKind::CODES`).
 pub const STORE_ERROR_CODES: &[&str] = &[
@@ -124,11 +127,12 @@ pub const STORE_ERROR_CODES: &[&str] = &[
     "AI_PROVIDER_ACTIVE_DELETION_FORBIDDEN",
     "POLICY_RULE_NOT_FOUND",
     FILTER_RULE_PATTERN_INVALID,
+    FILTER_RULE_SERVER_NOT_FOUND,
 ];
 
 use ssh_manager_core::ipc_error::ErrorCode;
 
-/// The database failure kind wins; domain variants get their own code.
+/// A domain code wins; otherwise the database failure kind decides.
 fn kind_code(kind: Option<StoreErrorKind>, domain: Option<&'static str>) -> &'static str {
     match (domain, kind) {
         (Some(code), _) => code,
@@ -167,6 +171,7 @@ impl ErrorCode for crate::policy_store::PolicyStoreError {
         let domain = match self {
             E::NotFound(_) => Some("POLICY_RULE_NOT_FOUND"),
             E::InvalidPattern(_) => Some(FILTER_RULE_PATTERN_INVALID),
+            E::ServerNotFound(_) => Some(FILTER_RULE_SERVER_NOT_FOUND),
             _ => None,
         };
         kind_code(self.kind(), domain)

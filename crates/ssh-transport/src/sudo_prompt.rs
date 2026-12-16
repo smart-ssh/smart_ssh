@@ -185,7 +185,6 @@ impl PasswordFeed {
 struct BridgeState {
     wrong_password: bool,
     not_allowed: Option<String>,
-    last_line: String,
 }
 
 /// What the bridge saw on stderr after the password was written.
@@ -234,7 +233,6 @@ pub(crate) fn bridge(
                         if let Some(line) = watch.denial() {
                             st.not_allowed = Some(line);
                         }
-                        st.last_line = watch.first_line();
                         drop(st);
                         if again {
                             break;

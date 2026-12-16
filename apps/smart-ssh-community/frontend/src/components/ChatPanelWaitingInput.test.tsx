@@ -44,6 +44,7 @@ const proposed: ChatActionProposedEvent = {
   previousNoteContent: null,
   usesStoredSudoPassword: false,
   autoExecRules: [],
+  outgoingPreview: null,
   previousFile: null,
   targetName: null,
   riskAssessment: null,

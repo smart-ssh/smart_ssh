@@ -402,6 +402,7 @@
     "discardedAfterReconnect": "连接重新建立后已丢弃。未执行任何操作。",
     "expiredTimeout": "未及时答复，已丢弃。未执行任何操作。",
     "expiredUnknown": "此请求已不再待处理。未执行任何操作。",
+    "outgoingPreview": "将作为以下命令执行",
     "usesStoredSudoPassword": "使用已保存的 sudo 密码运行。",
     "writeMayUseStoredSudoPassword": "如果缺少写入权限，应用会使用已保存的 sudo 密码（sudo）进行写入。",
     "takeIntoNote": "记入备注",
@@ -667,6 +668,7 @@
     "FILTER_RULE_CONFIRM": "规则要求确认",
     "FILTER_NO_RULE_MATCHED": "未找到匹配的规则",
     "FILTER_RULE_PATTERN_INVALID": "某条过滤规则中的模式无效。请更正该模式。",
+    "FILTER_RULE_SERVER_NOT_FOUND": "该服务器已不存在。请为规则选择其他服务器或其他范围。",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "本会话中已读取过服务器内容——需要确认",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "检测到可能通过服务器内容注入指令的企图——需要确认",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "经由 MCP 请求——始终需要确认",
@@ -729,10 +731,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "已存在同名的文件或文件夹",
     "SSH_SFTP_TREE_CHANGED": "操作进行时文件夹发生了变化（其中的一个文件夹被替换）；操作已在该处停止。请检查该文件夹，然后重新执行操作",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "文件大于其报告的大小（例如 /proc 下的特殊文件），备份已中止，文件未被修改",
+    "SSH_SFTP_BACKUP_CHANGED": "备份期间文件发生了变化，因此备份已中止，文件未被写入",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "此设备上找不到密钥文件",
     "SSH_NO_COMMON_ALGORITHM": "与服务器没有共同的 SSH 算法。其 SSH 软件过旧或限制过严。请更新，或启用现代算法。",
     "EDIT_COPY_PROGRAM_REFUSED": "此程序不能用于文件类型：它是 shell、解释器、终端、计划任务程序或启动器，是由解释器运行的脚本或不是程序文件，位于应用自己的文件夹或下载文件夹中，或未找到。请在设置 → 文件中选择其他应用。",
-    "EDIT_COPY_PROGRAM_TYPE": "此文件类型可能作为程序运行，因此不会用系统默认应用打开。请在设置 → 文件中为此类型指定应用。"
+    "EDIT_COPY_PROGRAM_TYPE": "此文件类型可能作为程序运行，因此不会用系统默认应用打开。请在设置 → 文件中为此类型指定应用。",
+    "EDIT_COPY_NO_PROGRAM": "此电脑上没有可打开此文件类型的程序。请在设置 → 文件中为此类型指定应用。"
   },
   "mcpServer": {
     "hint": "外部 MCP 客户端可借此在允许列表中的服务器上提出命令、文件读写和备注更新的请求——无论现有的允许规则如何，每个请求始终都需要在应用中确认。",
@@ -1506,6 +1510,13 @@
     "seconds30": "30 秒",
     "seconds60": "60 秒",
     "minutes5": "5 分钟"
+  },
+  "pendingRequests": {
+    "label": "等待中的请求",
+    "notify": "有等待中的请求时通知",
+    "notifyHint": "当窗口在后台且有事项等待您处理（批准、密码、主机密钥、问题）时，会显示系统通知。",
+    "attention": "有等待中的请求时让应用图标跳动/闪烁",
+    "attentionHint": "在您返回之前，Dock 图标会跳动、任务栏按钮会闪烁，或窗口会获得紧急提示。"
   },
   "voice": {
     "start": "开始语音输入",

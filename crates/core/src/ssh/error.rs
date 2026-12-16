@@ -92,6 +92,13 @@ pub enum SshError {
     },
     HostKeyRejected,
     ChannelError(String),
+    /// Issue #1846: the server gave a definitive "no" to the `sftp`
+    /// subsystem — it refused the request, or accepted it and ended the
+    /// channel before the SFTP version reply. Unlike a timeout or a lost
+    /// connection, asking again will not help. Same code and text as
+    /// [`SshError::ChannelError`]; own variant so the app layer can tell
+    /// without reading the text.
+    SftpUnavailable(String),
     /// Issue #1665: the server refused the shell request (e.g. a
     /// `ForceCommand`/restricted account that allows no interactive shell).
     /// Issue #1666: also a refused PTY request (`PermitTTY no`).
@@ -149,6 +156,14 @@ pub enum SshError {
     /// own code so that the chat card can say so (only `SftpPermissionDenied`
     /// starts the sudo fallback); the file was not changed.
     SftpBackupSizeMismatch(String),
+    /// Issue #1790: the backup before a file write was aborted because the
+    /// file changed while it was being copied (its content differs when read
+    /// again, or its size or modification time differ afterwards; mode and
+    /// owner are compared only with a held handle), or the attributes could
+    /// not be checked after the copy because of a permission error. Own
+    /// variant with its own code, so that the chat card names the cause and
+    /// the sudo fallback does not start; the file was not written.
+    SftpBackupChanged(String),
     /// Spec 0098, A4: Das Lesen eines Secrets aus dem [`CredentialStore`]
     /// ist mit [`crate::profiles::CredentialError::Backend`] gescheitert —
     /// der Secret-Speicher hat nicht geantwortet oder abgelehnt. Eigene
@@ -209,7 +224,9 @@ impl fmt::Display for SshError {
                 methods.join(" or ")
             ),
             SshError::HostKeyRejected => write!(f, "Host-Key abgelehnt"),
-            SshError::ChannelError(msg) => write!(f, "Channel-Fehler: {msg}"),
+            SshError::ChannelError(msg) | SshError::SftpUnavailable(msg) => {
+                write!(f, "Channel-Fehler: {msg}")
+            }
             SshError::ShellUnavailable(msg) => write!(f, "Shell nicht verfügbar: {msg}"),
             SshError::ExecUnavailable(msg) => {
                 write!(f, "Befehlsausführung nicht verfügbar: {msg}")
@@ -227,6 +244,9 @@ impl fmt::Display for SshError {
             ),
             SshError::SftpBackupSizeMismatch(msg) => {
                 write!(f, "Sicherung abgebrochen, Datei unverändert: {msg}")
+            }
+            SshError::SftpBackupChanged(msg) => {
+                write!(f, "Sicherung abgebrochen, Datei nicht geschrieben: {msg}")
             }
             SshError::ConnectionRefused(msg) => write!(f, "Verbindung abgelehnt: {msg}"),
             SshError::HostNotFound(msg) => write!(f, "Host nicht gefunden: {msg}"),
@@ -304,6 +324,7 @@ impl SshError {
         "SSH_SFTP_ALREADY_EXISTS",
         "SSH_SFTP_TREE_CHANGED",
         "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+        "SSH_SFTP_BACKUP_CHANGED",
         "SSH_CONNECTION_REFUSED",
         "SSH_HOST_NOT_FOUND",
         "SSH_HOST_UNREACHABLE",
@@ -326,7 +347,7 @@ impl SshError {
                 "SSH_AUTH_FAILED"
             }
             SshError::HostKeyRejected => "SSH_HOST_KEY_REJECTED",
-            SshError::ChannelError(_) => "SSH_CHANNEL_ERROR",
+            SshError::ChannelError(_) | SshError::SftpUnavailable(_) => "SSH_CHANNEL_ERROR",
             SshError::ShellUnavailable(_) => "SSH_SHELL_UNAVAILABLE",
             SshError::ExecUnavailable(_) => "SSH_EXEC_UNAVAILABLE",
             SshError::Timeout => "SSH_TIMEOUT",
@@ -336,6 +357,7 @@ impl SshError {
             SshError::SftpAlreadyExists(_) => "SSH_SFTP_ALREADY_EXISTS",
             SshError::SftpTreeChanged(_) => "SSH_SFTP_TREE_CHANGED",
             SshError::SftpBackupSizeMismatch(_) => "SSH_SFTP_BACKUP_SIZE_MISMATCH",
+            SshError::SftpBackupChanged(_) => "SSH_SFTP_BACKUP_CHANGED",
             SshError::ConnectionRefused(_) => "SSH_CONNECTION_REFUSED",
             SshError::HostNotFound(_) => "SSH_HOST_NOT_FOUND",
             SshError::HostUnreachable(_) => "SSH_HOST_UNREACHABLE",
@@ -443,6 +465,8 @@ mod code_tests {
             SshError::SftpTreeChanged("x".to_string()),
             // Issue #1738.
             SshError::SftpBackupSizeMismatch("x".to_string()),
+            // Issue #1790.
+            SshError::SftpBackupChanged("x".to_string()),
             SshError::ConnectionRefused("x".to_string()),
             SshError::HostNotFound("x".to_string()),
             SshError::HostUnreachable("x".to_string()),

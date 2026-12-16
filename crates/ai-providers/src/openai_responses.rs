@@ -29,7 +29,7 @@ use ssh_manager_core::ai::{
     WebSource,
 };
 
-use crate::action::parameters_json_schema;
+use crate::action::tool_parameters_json_schema;
 use crate::common::frame_loop::{self, FrameHandler};
 use crate::common::max_tokens_retry::{
     retry_stream_with_overload, ConnectFn, RawEvent, RetryParams,
@@ -50,6 +50,19 @@ const MAX_TOKENS_FIELD: &str = "max_output_tokens";
 /// searches) per request, sent as `max_tool_calls`. Function tools are not
 /// counted by the provider, so this is the search limit.
 const WEB_TOOL_MAX_CALLS: u32 = 5;
+
+/// Responses-API function tool for one action.
+pub(crate) fn responses_tool_definition(action: &ssh_manager_core::ai::ActionSchema) -> Value {
+    json!({
+        "type": "function",
+        "name": action.name,
+        "description": action.description,
+        "parameters": tool_parameters_json_schema(action),
+        // Responses defaults to strict schemas; the
+        // Chat Completions path never used them.
+        "strict": false,
+    })
+}
 
 /// The provider-side web search tool. Position: always first in the tool
 /// list, so the tool set depends only on the provider and the setting.
@@ -143,17 +156,12 @@ impl OpenAiResponsesProvider {
                 tools.push(web_tool_definition());
                 body["max_tool_calls"] = json!(WEB_TOOL_MAX_CALLS);
             }
-            tools.extend(context.available_actions.iter().map(|action| {
-                json!({
-                    "type": "function",
-                    "name": action.name,
-                    "description": action.description,
-                    "parameters": parameters_json_schema(action),
-                    // Responses defaults to strict schemas; the
-                    // Chat Completions path never used them.
-                    "strict": false,
-                })
-            }));
+            tools.extend(
+                context
+                    .available_actions
+                    .iter()
+                    .map(responses_tool_definition),
+            );
             body["tools"] = Value::Array(tools);
         }
         body

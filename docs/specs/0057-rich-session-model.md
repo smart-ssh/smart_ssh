@@ -392,6 +392,13 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
   Limit von 10 s; läuft es ab, sind Dateien nicht verfügbar, ohne weiteren
   Versuch über Exec. Das gilt beim Verbinden, beim
   Wiederverbinden, im Dateibrowser und bei KI-Dateiaktionen.
+- **Gemeinsame Frist:** Alle Prüfungen eines Verbindens (Exec-Tests,
+  Erkennung der Befehls-Shell, Öffnen des Dateikanals, Shell-Prüfung) teilen sich 25 s; jede bekommt die
+  verbleibende Zeit, höchstens 10 s. Ist die Frist verbraucht, entfallen die
+  übrigen Prüfungen: Exec und Dateien gelten als nicht verfügbar, die Shell
+  bleibt unbekannt (nicht „nicht verfügbar“), die Befehls-Shell gilt als
+  nicht erkannt (Befehle brauchen weiter Bestätigung). Das Wiederöffnen des
+  Dateikanals beim Wiederverbinden hat dieselbe Regel mit eigener Frist.
 - **Shell:** Kann der Server weder Exec noch SFTP, wird einmal geprüft, ob eine
   Shell möglich ist; lehnt der Server die Shell oder das Terminal (PTY, etwa
   `PermitTTY no`) ab, ist sie es nicht. Öffnet der Nutzer ein Terminal und der
@@ -401,10 +408,17 @@ sich: **Exec** (einzelne Kommandos), **SFTP** und **Shell**.
 - **Endet die Shell sofort** (innerhalb von 5 s, ohne dass der Nutzer etwas
   eingegeben hat, und ohne dass die Verbindung abgerissen ist), gilt die Shell
   als nicht verfügbar. Es folgt weder ein „Verbindung getrennt“ noch eine
-  Wiederverbindungsschleife; das Terminal öffnet keinen weiteren Kanal.
+  Wiederverbindungsschleife; das Terminal öffnet keinen weiteren Kanal. Weil
+  ein Verbindungsabriss kurz nach dem Öffnen so spät gemeldet werden kann,
+  dass er wie ein sofortiges Ende aussieht, gilt dieses Urteil nur bis zum
+  nächsten Neuverbinden: Dann wird die Shell wieder „unbekannt“ (mit
+  `session-capabilities-changed`) und das nächste Terminal versucht es erneut.
 - **Die Shell ist unbekannt, bis das erste Terminal sie bestätigt oder
   widerlegt** (bei Exec ohne Vorprüfung). Gilt sie einmal als nicht verfügbar,
-  schlägt jedes weitere Terminal sofort fehl, auch nach einem Neuverbinden.
+  schlägt jedes weitere Terminal sofort fehl, auch nach einem Neuverbinden –
+  außer das Urteil stammt nur aus dem sofortigen Ende der Shell (siehe oben);
+  das Urteil der Prüfung beim Verbinden und das einer abgelehnten Shell- oder
+  PTY-Anfrage bleiben.
 - Die Prüfung beim Verbinden öffnet eine Shell und kann dadurch eine
   `ForceCommand` oder Login-Skripte des Servers einmal ausführen.
 - **Nur Dateiübertragung** (Schalter am Server, Spec 0003): Die Sitzung stellt

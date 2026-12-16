@@ -186,7 +186,8 @@ impl SqliteBackupStore {
         Ok(row.map(SecretString::from))
     }
 
-    /// Writes (or replaces) the backup key blob.
+    /// Writes (or replaces) the backup key blob. Callers hold [`Self::lock_key`]
+    /// around a read-modify-write.
     pub async fn store_backup_key(&self, blob: &SecretString) -> Result<(), BackupStoreError> {
         let mut conn = self.pool.acquire().await.map_err(|e| kind(&e))?;
         upsert_secret(
@@ -371,8 +372,8 @@ where
         }
         between("ai_provider_configs").await;
 
-        // C2: the backup key (and the database root key's reference) are not
-        // content. Of the rest, the local pseudo-server's slots are skipped.
+        // C2: the local pseudo-server's slots are skipped; of the rest only
+        // content references are exported (see below).
         let local_prefix = format!("server:{nil}:");
         let rows = sqlx::query("SELECT ref, value FROM secrets ORDER BY ref")
             .fetch_all(&mut *conn)
@@ -381,7 +382,8 @@ where
         for r in &rows {
             let owner_ref: String = r.get("ref");
             // Positive list: only credentials of servers and AI providers are
-            // content. `app:` and `mcp:` entries are device state (C2, I9).
+            // content. `app:` entries (backup key, pending host keys) and
+            // `mcp:` entries are device state (C2, I9).
             if owner_ref.starts_with(&local_prefix) || !is_content_secret_ref(&owner_ref) {
                 continue;
             }
@@ -405,8 +407,8 @@ pub struct ImportPlan {
     /// The content to import, with the IDs from the file.
     pub data: DatabaseSnapshot,
     /// Base name of the "Previous data" folder (the store appends ` (2)`,
-    /// ` (3)` … when a top-level folder of that name exists); `None` when the local data is empty
-    /// (I2) and nothing has to be kept.
+    /// ` (3)` … when a top-level folder of that name exists); `None` when the
+    /// local data is empty (I2) and nothing has to be kept.
     pub archive_folder: Option<String>,
     /// Timestamp (RFC 3339) for the rows created for the archive.
     pub now: String,
@@ -454,7 +456,11 @@ impl SqliteBackupStore {
         Ok(())
     }
 
-    /// Replaces the local data with `plan.data` in **one** transaction (I5).
+    /// Replaces the local data with `plan.data` in **one** transaction (I5):
+    /// the current servers and groups are first copied into the archive folder
+    /// (when `plan.archive_folder` is set), then everything but the local
+    /// pseudo-server's rows and the device state is replaced. The pending
+    /// host-key marker is written in the same transaction.
     pub async fn apply_import(
         &self,
         plan: &ImportPlan,
@@ -603,8 +609,8 @@ impl SqliteBackupStore {
     }
 }
 
-/// Inserts new rows and updates changed ones, parents before children is not
-/// needed: references are checked at commit.
+/// Inserts rows that are new in `target` and updates changed ones (upsert).
+/// No parent-before-child order is needed: references are checked at commit.
 async fn write_difference(
     conn: &mut sqlx::SqliteConnection,
     current: &DatabaseSnapshot,
@@ -945,8 +951,8 @@ async fn archive(
                 .and_then(|g| group_map.get(&g).copied())
                 .unwrap_or(folder_id),
         );
-        // The nil (local) server cannot be a jump host target in a snapshot;
-        // an unknown target keeps its value.
+        // A jump host outside the archived set (e.g. the local pseudo-server,
+        // which is never in a snapshot) keeps its id.
         copy.jump_host_id = s
             .jump_host_id
             .map(|j| server_map.get(&j).copied().unwrap_or(j));
@@ -1031,8 +1037,10 @@ async fn archive(
 
 type Conn = sqlx::SqliteConnection;
 type Res = Result<(), BackupStoreError>;
-/// One writer per table: plain `INSERT` (a conflict fails) or, with `upsert`,
-/// `ON CONFLICT(<first col>) DO UPDATE SET c = excluded.c, …` on every other column.
+
+/// Builds the `INSERT` for a table writer: plain (a conflict fails) or, with
+/// `upsert`, `ON CONFLICT(<first col>) DO UPDATE SET c = excluded.c, …` on
+/// every other column. `cols` is a `", "`-separated list, the key column first.
 fn insert_sql(table: &str, cols: &str, upsert: bool) -> sqlx::AssertSqlSafe<String> {
     let cols: Vec<&str> = cols.split(", ").collect();
     let marks = vec!["?"; cols.len()].join(", ");

@@ -24,15 +24,12 @@ use crate::connect_attempts::ConnectAttemptGuard;
 use crate::error::{secret_store_error, CommandError, CommandResult};
 use crate::events::{emit_connect_progress, EventEmitter};
 
-/// Spec 0084, §4: liegt hier, weil `test_connection` (Tauri-frei, in
-/// `app-logic`) und `commands::connect` (Tauri-gebunden, in `app-shell`)
-/// dieselben Grenzen brauchen — die umgekehrte Abhängigkeitsrichtung wäre
-/// nicht erfüllbar.
-///
-/// Spec 0069, Teil A3 (Issue #97): die Zeitgrenzen je Phase und je Hop —
-/// Verbindung und Handshake kurz, Anmeldung großzügig. Beide Pfade,
-/// Verbinden und „Verbindung testen", nutzen **diese eine** Konstante; die
-/// Werte stehen in der Spec. Den ganzen Versuch umschließt zusätzlich
+/// Spec 0069, Teil A3: die Zeitgrenzen je Phase und je Hop — Verbindung und
+/// Handshake kurz, Anmeldung großzügig. Beide Pfade, Verbinden
+/// (`app_shell::commands::connect`) und „Verbindung testen", nutzen
+/// **diese eine** Konstante; die Werte stehen in der Spec. Sie liegt hier
+/// und nicht in `app-shell`, weil dieses Tauri-freie Modul sie ebenfalls
+/// braucht (Spec 0084, §4). Den ganzen Versuch umschließt zusätzlich
 /// `SSH_CONNECT_LIMITS.overall(hop_count)` als Sicherheitsnetz. Keine der
 /// Grenzen umfasst das Warten auf eine Host-Key-Entscheidung (das bleibt
 /// bei `crate::orchestration::SSH_HOST_KEY_CONFIRM_TIMEOUT`, Spec 0068
@@ -41,15 +38,13 @@ use crate::events::{emit_connect_progress, EventEmitter};
 /// nie `trust()`").
 pub const SSH_CONNECT_LIMITS: ConnectLimits = ConnectLimits::DEFAULT;
 
-/// Kapselt `ssh_transport::connect()` hinter einem Trait, rein damit
-/// `test_connection`s Logik (Ephemeral-Credential-Aufbau, Hop-Kette,
+/// Kapselt `ssh_transport::connect_with_limits()` hinter einem Trait, damit
+/// die Logik von `test_connection` (Ephemeral-Credential-Aufbau, Hop-Kette,
 /// Timeout, `SshError`/`ConnectOutcome` → `TestConnectionResult`-Mapping)
-/// gegen einen `MockConnector` testbar ist, ohne echtes Netzwerk zu
-/// brauchen (Aufgabenstellung Teil 1, Punkt 6: "gegen MockSshTransport ...
-/// für alle TestConnectionResult-Varianten"). `ssh_transport::connect` ist
-/// eine freie Funktion, kein Trait-Objekt (anders als `SshTransport`
-/// selbst, das erst NACH einem erfolgreichen Verbindungsaufbau greift) —
-/// ohne diese Abstraktion ließe sich der Verbindungsversuch selbst gar
+/// und `connect_session` ohne echtes Netzwerk gegen einen Mock testbar ist.
+/// `connect_with_limits` ist eine freie Funktion, kein Trait-Objekt (anders
+/// als `SshTransport`, das erst NACH einem erfolgreichen Verbindungsaufbau
+/// greift) — ohne diese Abstraktion ließe sich der Verbindungsversuch selbst
 /// nicht mocken.
 #[async_trait]
 pub trait Connector: Send + Sync {
@@ -71,6 +66,7 @@ pub trait Connector: Send + Sync {
     ) -> Result<ConnectOutcome, SshError>;
 }
 
+/// Production [`Connector`]: delegates to `ssh_transport::connect_with_limits`.
 pub struct RealConnector;
 
 #[async_trait]
@@ -98,13 +94,10 @@ impl Connector for RealConnector {
     }
 }
 
-/// Spec 0008, Abschnitt 7. `existing_server_id` ist die in der Spec-Skizze
-/// fehlende, aber notwendige Ergänzung: `test_connection(input:
-/// ServerInput)` allein kann nicht wissen, **welcher** gespeicherte Server
-/// gemeint ist, wenn ein Secret-Feld leer ("unverändert lassen") ist — die
-/// Spec selbst verlangt aber genau dieses Verhalten ("wird für den Test
-/// das bereits gespeicherte Credential des existierenden Servers
-/// herangezogen"). Siehe ADR-Vorschlag am Ende der Aufgabe.
+/// Spec 0008, Abschnitt 7. `existing_server_id` benennt den gespeicherten
+/// Server, dessen Credential für ein leeres Secret-Feld ("unverändert
+/// lassen") herangezogen wird — `input` allein kennt ihn nicht (ADR 0013,
+/// Punkt 1).
 pub async fn test_connection(
     profile_store: &dyn ProfileStore,
     real_credential_store: &(dyn CredentialStore + Send + Sync),
@@ -384,7 +377,7 @@ async fn run_test_connection(
         Err(SshError::Timeout) => TestConnectionResult::Timeout,
         // Spec 0098, A4: Die Variante des Ergebnisses bleibt `NetworkError`
         // (§5: die Form von `TestConnectionResult` ändert sich nicht, es
-        // kommt nur ein Code-Wert hinzu) — der **Code** sagt jetzt aber den
+        // kommt nur ein Code-Wert hinzu) — der **Code** nennt aber den
         // Secret-Speicher als Ursache, und das Frontend zeigt dafür weder
         // „Netzwerkfehler" noch „Zugangsdaten konnten nicht aufgelöst
         // werden".
@@ -402,7 +395,7 @@ async fn run_test_connection(
 /// Baut das `AuthMethod` für den frischen letzten Hop, befüllt dabei
 /// `ephemeral` mit den benötigten Secrets — entweder aus `input` selbst
 /// oder (bei leerem Feld) aus dem bereits gespeicherten Credential von
-/// `existing` (s. Modul-Doc).
+/// `existing` (Spec 0008, Abschnitt 7; ADR 0013, Punkt 1).
 fn resolve_final_hop_auth(
     ephemeral: &EphemeralCredentialStore,
     real_credential_store: &(dyn CredentialStore + Send + Sync),
@@ -455,33 +448,15 @@ fn resolve_final_hop_auth(
             let key_ref = CredentialRef::new("test:private_key");
             ephemeral.insert(&key_ref, key_secret);
 
-            // Spec 0073, A6–A8 (K1, BL-0243): dieselbe Trim-Semantik und
-            // dieselbe „leer = das Gespeicherte nehmen"-Regel wie beim
-            // Speichern (`server_credentials::resolve_auth_method`).
-            // Vorher trat der Verbindungstest mit der Passphrase an, wie
-            // sie im Feld stand — derselbe Paste konnte den Test scheitern
-            // lassen und danach trotzdem richtig gespeichert werden.
-            let passphrase_ref = match passphrase.map(|p| trim_credential_value(&p)) {
-                Some(p) if !p.is_empty() => {
-                    let r = CredentialRef::new("test:passphrase");
-                    ephemeral.insert(&r, SecretString::from(p));
-                    Some(r)
-                }
-                _ => match existing {
-                    Some(AuthMethod::PrivateKey {
-                        passphrase_ref: Some(existing_ref),
-                        ..
-                    }) => {
-                        let secret = real_credential_store
-                            .get(existing_ref)
-                            .map_err(secret_store_error)?;
-                        let r = CredentialRef::new("test:passphrase");
-                        ephemeral.insert(&r, secret);
-                        Some(r)
-                    }
+            let passphrase_ref = resolve_passphrase_ref(
+                ephemeral,
+                real_credential_store,
+                passphrase,
+                match existing {
+                    Some(AuthMethod::PrivateKey { passphrase_ref, .. }) => passphrase_ref.as_ref(),
                     _ => None,
                 },
-            };
+            )?;
             Ok(AuthMethod::PrivateKey {
                 credential_ref: key_ref,
                 passphrase_ref,
@@ -529,31 +504,17 @@ fn resolve_final_hop_auth(
             // Dieselbe Leer-Prüfung wie beim Speichern — vor jedem
             // Verbindungsversuch und jedem Lesen der Datei.
             crate::server_credentials::require_identity_file_path(&path)?;
-            // Spec 0073, A6–A8 (K1, BL-0243): wie im `PrivateKey`-Zweig über
-            // den geteilten `trim_credential_value` statt über
-            // `str::trim` — und der getrimmte Wert ist auch der, der in
-            // den Ephemeral-Store geht, nicht der rohe.
-            let passphrase_ref = match passphrase.map(|p| trim_credential_value(&p)) {
-                Some(p) if !p.is_empty() => {
-                    let r = CredentialRef::new("test:passphrase");
-                    ephemeral.insert(&r, SecretString::from(p));
-                    Some(r)
-                }
-                _ => match existing {
-                    Some(AuthMethod::IdentityFile {
-                        passphrase_ref: Some(existing_ref),
-                        ..
-                    }) => {
-                        let secret = real_credential_store
-                            .get(existing_ref)
-                            .map_err(secret_store_error)?;
-                        let r = CredentialRef::new("test:passphrase");
-                        ephemeral.insert(&r, secret);
-                        Some(r)
+            let passphrase_ref = resolve_passphrase_ref(
+                ephemeral,
+                real_credential_store,
+                passphrase,
+                match existing {
+                    Some(AuthMethod::IdentityFile { passphrase_ref, .. }) => {
+                        passphrase_ref.as_ref()
                     }
                     _ => None,
                 },
-            };
+            )?;
             Ok(AuthMethod::IdentityFile {
                 path,
                 passphrase_ref,
@@ -562,6 +523,34 @@ fn resolve_final_hop_auth(
     }
 }
 
+/// Passphrase of the key under test: the trimmed form value if it is not
+/// empty, else the stored passphrase of the existing server (`existing_ref`),
+/// else none. Same trim and "empty means keep the stored one" rule as on
+/// save (`server_credentials::resolve_auth_method`, Spec 0073, A6–A8); the
+/// trimmed value is also what goes into the ephemeral store.
+fn resolve_passphrase_ref(
+    ephemeral: &EphemeralCredentialStore,
+    real_credential_store: &(dyn CredentialStore + Send + Sync),
+    passphrase: Option<String>,
+    existing_ref: Option<&CredentialRef>,
+) -> CommandResult<Option<CredentialRef>> {
+    let secret = match passphrase.map(|p| trim_credential_value(&p)) {
+        Some(p) if !p.is_empty() => SecretString::from(p),
+        _ => match existing_ref {
+            Some(existing_ref) => real_credential_store
+                .get(existing_ref)
+                .map_err(secret_store_error)?,
+            None => return Ok(None),
+        },
+    };
+    let r = CredentialRef::new("test:passphrase");
+    ephemeral.insert(&r, secret);
+    Ok(Some(r))
+}
+
+/// Looks a secret up in the ephemeral store (form values of the test) first
+/// and falls back to the real store (credentials saved earlier). Only `get`
+/// reaches the real store; `set` and `delete` touch the ephemeral store only.
 struct TieredCredentialStore<'a> {
     ephemeral: &'a (dyn CredentialStore + Send + Sync),
     real: &'a (dyn CredentialStore + Send + Sync),
@@ -574,8 +563,8 @@ impl<'a> CredentialStore for TieredCredentialStore<'a> {
     ) -> Result<SecretString, ssh_manager_core::profiles::CredentialError> {
         match self.ephemeral.get(reference) {
             Ok(secret) => Ok(secret),
-            // **Nur „kein Eintrag" führt zum nächsten Store** (Spec 0098,
-            // spec-reviewer Runde 1): Ein `Backend`-Fehler ist die Störung
+            // **Nur „kein Eintrag" führt zum nächsten Store** (Spec 0098):
+            // Ein `Backend`-Fehler ist die Störung
             // eines Stores, keine Aussage über den Inhalt. Ihn weiterzugeben
             // hieße, aus einer Störung ein „nicht vorhanden" zu machen — die
             // Rückrichtung von T7, und damit genau die Verwechslung, die
@@ -614,12 +603,11 @@ impl<'a> CredentialStore for TieredCredentialStore<'a> {
 /// eingegebene Wert läuft über den geteilten [`trim_credential_value`], und
 /// **danach** entscheidet dieselbe Leer-Regel: nicht leer → dieser Wert;
 /// leer oder nicht angegeben → das gespeicherte Credential; gibt es keins,
-/// der Fehler. Vorher nahm dieser Weg jeden `Some`-Wert, auch `""` — das
-/// Formular schickt bei Neuanlage für ein leeres Pflichtfeld aber genau
-/// `""` (`ServerForm.tsx`, `orNullIfUpdate` greift nur beim Bearbeiten).
-/// „Neuer Server, Passwortfeld leer, Verbindung testen" endete damit auf
-/// einem Server mit `PermitEmptyPasswords yes` im Erfolg für ein Profil,
-/// das sich anschließend nicht speichern ließ.
+/// der Fehler. Ein leeres Feld darf nicht als Secret `""` gelten: Das
+/// Formular schickt bei Neuanlage für ein leeres Pflichtfeld genau `""`
+/// (`ServerForm.tsx`, `orNullIfUpdate` greift nur beim Bearbeiten), und der
+/// Test wäre auf einem Server mit `PermitEmptyPasswords yes` erfolgreich für
+/// ein Profil, das sich anschließend nicht speichern ließe.
 ///
 /// Reihenfolge „erst trimmen, dann Leer-Prüfung" wie in Spec 0049, Fund 1:
 /// Andernfalls bestünde ein reiner Leerraum-Paste die Leer-Prüfung und

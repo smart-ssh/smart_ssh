@@ -206,7 +206,7 @@ async fn test_t44_execute_caps_output_during_streaming() {
 }
 
 /// Ein normales, kurzes Kommando bleibt unbeschnitten — kein Fehlalarm
-/// durch den neuen Cap-Mechanismus.
+/// durch den Cap.
 #[tokio::test]
 async fn test_t44_execute_leaves_small_output_untruncated() {
     let mut transport = LocalTransport::new();

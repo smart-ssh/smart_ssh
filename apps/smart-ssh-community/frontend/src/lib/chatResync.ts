@@ -124,6 +124,7 @@ export function actionItemFromProposed(
     startedAt: event.decision === "AutoExec" ? Date.now() : null,
     origin: event.origin,
     autoExecRules: event.autoExecRules,
+    outgoingPreview: event.outgoingPreview,
   };
 }
 

@@ -267,3 +267,119 @@ async fn test_write_without_exec_does_not_try_sudo_after_permission_denied() {
         Some(b"old".to_vec())
     );
 }
+
+/// Runs the proposal (MCP origin) on a session that would otherwise ask for a
+/// confirmation (no rules) and returns how many pending requests were
+/// reported to the notifier. A proposal that really waits is stopped once it
+/// has reported.
+async fn pending_notices(action: AiAction, caps: SessionCapabilities) -> usize {
+    let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    pending_notices_on(session, action, caps).await
+}
+
+async fn pending_notices_on(
+    session: Session,
+    action: AiAction,
+    caps: SessionCapabilities,
+) -> usize {
+    use crate::pending_request_notifier::{
+        PendingRequestNotifier, PendingRequestReporting, RecordingPendingRequestNotifier,
+        RequestSource,
+    };
+    let recorder = std::sync::Arc::new(RecordingPendingRequestNotifier::default());
+    let notifier: std::sync::Arc<dyn PendingRequestNotifier> = recorder.clone();
+    let session = session.with_pending_request_reporting(Some(PendingRequestReporting::new(
+        notifier,
+        "web-01".to_string(),
+    )));
+    session.set_capabilities_for_tests(caps);
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let proposal = handle_action_proposed(
+        &session,
+        Uuid::new_v4(),
+        action,
+        &emitter,
+        &NoApprovalObserver,
+        empty_store(),
+        &confirmations,
+        ActionOrigin::Mcp {
+            client_name: Some("agent".to_string()),
+        },
+        test_fresh_rejection_flag(),
+    );
+    tokio::pin!(proposal);
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            tokio::select! {
+                _ = &mut proposal => break,
+                () = tokio::task::yield_now() => {
+                    if !recorder.pending().is_empty() {
+                        break;
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .expect("the proposal neither ended nor reported a pending request");
+    let pending = recorder.pending();
+    assert!(pending.iter().all(|r| matches!(
+        &r.source,
+        RequestSource::Mcp { client_name: Some(n) } if n == "agent"
+    )));
+    pending.len()
+}
+
+/// Issue #1845: an action refused for a missing capability never waits for a
+/// confirmation, so no pending request is reported.
+#[tokio::test]
+async fn test_refused_command_does_not_report_a_pending_request() {
+    assert_eq!(
+        pending_notices(command(), capabilities(false, true)).await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn test_refused_file_action_does_not_report_a_pending_request() {
+    let read = AiAction::ReadRemoteFile {
+        path: "/etc/hostname".to_string(),
+    };
+    assert_eq!(pending_notices(read, capabilities(true, false)).await, 0);
+}
+
+#[tokio::test]
+async fn test_supported_action_reports_its_pending_request_once() {
+    assert_eq!(
+        pending_notices(command(), capabilities(true, true)).await,
+        1
+    );
+}
+
+/// A second-opinion provider that never answers.
+struct HangingProvider;
+impl ssh_manager_core::ai::AiProvider for HangingProvider {
+    fn send(
+        &self,
+        _context: ssh_manager_core::ai::RedactedContext,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = AiEvent> + Send>> {
+        Box::pin(futures::stream::pending())
+    }
+}
+
+/// Issue #1845: the notice must not wait for the second opinion. With a
+/// provider that hangs, the proposal never reaches the wait for the user, yet
+/// the pending request has already been reported.
+#[tokio::test]
+async fn test_pending_request_is_reported_while_the_second_opinion_hangs() {
+    let mut session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    session.set_risk_second_opinion_provider_for_tests(Some(Box::new(HangingProvider)));
+    session.set_risk_second_opinion_budget_for_tests(Some(std::sync::Arc::new(
+        ai_providers::ProviderBudgetGuard::new(),
+    )));
+    assert_eq!(
+        pending_notices_on(session, command(), capabilities(true, true)).await,
+        1
+    );
+}

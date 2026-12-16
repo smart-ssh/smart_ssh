@@ -30,7 +30,9 @@ und einer Priorität.
   - *Confirm* erzwingt die Bestätigung, auch wenn eine Allow-Regel passt.
   - *Deny* blockiert das Kommando vollständig.
 - **Geltungsbereich:** *Global* (gilt immer), *Server* (ein bestimmter Server)
-  oder *Tag* (alle Server mit diesem Tag, z. B. `production`).
+  oder *Tag* (alle Server mit diesem Tag, z. B. `production`). Eine Regel für
+  einen nicht existierenden Server wird beim Speichern abgelehnt (Spec 0009,
+  Abschnitt 2).
 - **Priorität:** eine Zahl; höher wird zuerst geprüft.
 
 Jede Regel hat zusätzlich eine Herkunft (eingebaut, Organisation, Nutzer;
@@ -398,7 +400,13 @@ sonst automatisch liefe, verlangt eine Bestätigung
 wenn der Server nicht mehr gespeichert ist (er wurde gelöscht, solange die
 Sitzung offen war: seine Server-Regeln sind mit ihm gelöscht). Die Zeile wird
 vor und nach der Auswertung gelesen; fehlt sie bei einer der beiden Lesungen,
-wird bestätigt. Nur der lokale Pseudo-Server hat keine Zeile und behält die
+wird bestätigt. Zeile und Tags kommen bei jeder Lesung aus einer einzigen
+konsistenten Sicht des Speichers: eine gleichzeitige Änderung oder ein Löschen
+kann nicht zwischen beide fallen, sodass nie eine Zeile ohne ihre Tags
+ausgewertet wird. Weichen die Tags der zweiten Lesung von denen der ersten ab
+(Tags und Regeln wurden gleichzeitig geändert), gilt das wie ein nicht
+lesbarer Server: Bestätigung statt automatischer Ausführung; ein `Deny` bleibt
+`Deny`. Nur der lokale Pseudo-Server hat keine Zeile und behält die
 Verbindungs-Tags ohne Bestätigung.
 
 Beim Verbinden bestimmt die App einmal, welche Shell die Kommandos der
@@ -450,8 +458,19 @@ gegriffen hat (Spec 0009, Abschnitt 4).
   dieselbe Form.
 - Begrenzungen für Länge und Verschachtelung gelten für alle Konsumenten.
 - Der Filter wertet immer den Text vor einer Umwandlung durch eine Edition
-  aus (Spec 0038, „Umwandlung ausgehender Texte“). Ein umgewandelter Befehl
-  wird danach nur noch gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
+  aus (Spec 0038, „Umwandlung ausgehender Texte“). Nennt die Umwandlung zu
+  einem Befehl eine **Vorschau** (der Text mit allen anzeigbaren Ersetzungen,
+  z. B. einem Pfad), wertet der Kern Original und Vorschau mit denselben
+  Regeln, demselben Kontext und derselben Eskalationskette aus; es gilt die
+  strengere Entscheidung. Ein Treffer der Vorschau auf eine Deny-Regel lehnt
+  ab, ein Fund der Vorschau (Geheimnis-Pfad, `sftp-server`, rotes Risiko)
+  verlangt Bestätigung mit dem üblichen Code. Die Vorschau senkt nie die
+  Entscheidung des Originals. Beim Senden wird die Vorschau mit dem dann
+  aktuellen Server-Bezug (Gruppe, Tags) erneut ermittelt; weicht sie von
+  der ausgewerteten ab (etwa weil der Server nach der Entscheidung in eine
+  andere Gruppe verschoben oder gelöscht wurde), wird nichts gesendet und
+  die KI erhält eine Meldung ohne den Text. Ein umgewandelter Befehl wird
+  danach nur noch gegen die Hard-Blacklist geprüft; ein Treffer lehnt ab.
 
 ## 8. Grenzen
 

@@ -403,6 +403,7 @@
     "discardedAfterReconnect": "A kapcsolat újraépítése után elvetve. Semmi nem futott le.",
     "expiredTimeout": "Időben nem érkezett válasz, elvetve. Semmi nem futott le.",
     "expiredUnknown": "Ez a kérés már nem függőben van. Semmi nem futott le.",
+    "outgoingPreview": "Így fog lefutni",
     "usesStoredSudoPassword": "A tárolt sudo-jelszóval fut.",
     "writeMayUseStoredSudoPassword": "Ha hiányzik az írási jogosultság, az alkalmazás a tárolt sudo-jelszóval ír (sudo).",
     "takeIntoNote": "Felvétel a jegyzetbe",
@@ -669,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "A szabály megerősítést igényel",
     "FILTER_NO_RULE_MATCHED": "Nem található illeszkedő szabály",
     "FILTER_RULE_PATTERN_INVALID": "Érvénytelen minta egy szűrőszabályban. Javítsa a mintát.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Ez a szerver már nem létezik. Válasszon másik szervert vagy másik hatókört a szabályhoz.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Ebben a munkamenetben már beolvastak szervertartalmat – megerősítés szükséges",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Utasítások szervertartalomon keresztüli beinjektálásának lehetséges kísérlete észlelve – megerősítés szükséges",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP-n keresztül kérve – mindig megerősítés szükséges",
@@ -731,10 +733,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "Már létezik ilyen nevű fájl vagy mappa",
     "SSH_SFTP_TREE_CHANGED": "A mappa megváltozott a művelet közben (egy benne lévő mappát lecseréltek); a művelet ott leállt. Ellenőrizze a mappát, majd futtassa újra a műveletet",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "A fájl nagyobb a jelzett méreténél (pl. egy /proc alatti speciális fájl); a biztonsági mentés megszakadt, a fájl nem módosult",
+    "SSH_SFTP_BACKUP_CHANGED": "A fájl megváltozott a mentés közben, ezért a mentés megszakadt, és a fájl nem lett írva",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "A kulcsfájl nem található ezen az eszközön",
     "SSH_NO_COMMON_ALGORITHM": "Nincs közös SSH-algoritmus a szerverrel. Az SSH-szoftvere túl régi vagy túl szigorú. Frissítse, vagy engedélyezzen modern algoritmusokat.",
     "EDIT_COPY_PROGRAM_REFUSED": "Ez a program nem használható fájltípushoz: parancsértelmező, értelmező, terminál, ütemező vagy indító, értelmező által futtatott szkript vagy nem programfájl, az alkalmazás saját mappáiban vagy a letöltési mappában van, vagy nem található. Válasszon másik alkalmazást itt: Beállítások → Fájlok.",
-    "EDIT_COPY_PROGRAM_TYPE": "Ez a fájltípus programként futhat, ezért nem nyílik meg az alapértelmezett alkalmazással. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok."
+    "EDIT_COPY_PROGRAM_TYPE": "Ez a fájltípus programként futhat, ezért nem nyílik meg az alapértelmezett alkalmazással. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok.",
+    "EDIT_COPY_NO_PROGRAM": "Ezen a számítógépen nincs program, amely megnyitná ezt a fájltípust. Állítson be alkalmazást ehhez a típushoz itt: Beállítások → Fájlok."
   },
   "mcpServer": {
     "hint": "Külső MCP-kliensek ezzel parancsokat, fájlolvasást/-írást és jegyzetfrissítéseket javasolhatnak az engedélyezett szervereken – minden kérés az alkalmazásban mindig megerősítést igényel, a meglévő engedélyező szabályoktól függetlenül.",
@@ -1518,6 +1522,13 @@
     "seconds30": "30 másodperc",
     "seconds60": "60 másodperc",
     "minutes5": "5 perc"
+  },
+  "pendingRequests": {
+    "label": "Várakozó kérések",
+    "notify": "Értesítés a várakozó kérésekről",
+    "notifyHint": "Ha az ablak a háttérben van, és valami rád vár (jóváhagyás, jelszó, gazdakulcs, kérdés), rendszerértesítés jelenik meg.",
+    "attention": "Az alkalmazás ikonjának ugráltatása/villogtatása várakozó kéréseknél",
+    "attentionHint": "A Dock-ikon ugrál, a tálcagomb villog, vagy az ablak sürgősségi jelzést kap, amíg vissza nem térsz."
   },
   "voice": {
     "start": "Hangbevitel indítása",

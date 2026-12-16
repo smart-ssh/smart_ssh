@@ -15,20 +15,33 @@ export function useStickToBottom(
 ) {
   const followRef = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
+  // `scrollTop` at the last pin or scroll event: a scroll event whose position is
+  // above it means the user moved up; content growth alone never does.
+  const lastTopRef = useRef(0);
 
   const pin = useCallback(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight; // instant, never smooth
+    if (!el) return;
+    el.scrollTop = el.scrollHeight; // instant, never smooth
+    lastTopRef.current = el.scrollTop;
   }, [scrollRef]);
 
   const onScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    // A programmatic pin ends at the bottom, so it can only confirm "follow".
-    const near = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_THRESHOLD_PX;
-    followRef.current = near;
+    const top = el.scrollTop;
+    const movedUp = top < lastTopRef.current;
+    lastTopRef.current = top;
+    const near = el.scrollHeight - top - el.clientHeight <= STICK_THRESHOLD_PX;
+    // The scroll event of a pin can arrive after the content has grown again, so
+    // "not near the bottom" alone is no sign of the user: only reaching the bottom
+    // resumes following, and only moving up stops it. Anything else (content
+    // growth, a downward scroll that stops short) leaves the mode as it is; the
+    // resize callback pins again while following.
+    if (near) followRef.current = true;
+    else if (movedUp) followRef.current = false;
     if (near) onReachBottom?.();
-    setAtBottom(near);
+    setAtBottom(near || followRef.current);
   }, [scrollRef, onReachBottom]);
 
   /** Scrolls to the bottom and resumes following. */

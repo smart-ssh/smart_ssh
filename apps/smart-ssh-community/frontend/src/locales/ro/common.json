@@ -404,6 +404,7 @@
     "discardedAfterReconnect": "Eliminată după restabilirea conexiunii. Nu s-a executat nimic.",
     "expiredTimeout": "Fără răspuns la timp, eliminată. Nu s-a executat nimic.",
     "expiredUnknown": "Cererea nu mai este în așteptare. Nu s-a executat nimic.",
+    "outgoingPreview": "Se va rula ca",
     "usesStoredSudoPassword": "Rulează cu parola sudo stocată.",
     "writeMayUseStoredSudoPassword": "Dacă lipsește permisiunea de scriere, aplicația scrie cu parola sudo stocată (sudo).",
     "takeIntoNote": "Preia în notiță",
@@ -671,6 +672,7 @@
     "FILTER_RULE_CONFIRM": "Regula necesită confirmare",
     "FILTER_NO_RULE_MATCHED": "Nicio regulă potrivită găsită",
     "FILTER_RULE_PATTERN_INVALID": "Model invalid într-o regulă de filtrare. Corectați modelul.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Acest server nu mai există. Alegeți alt server sau alt domeniu pentru regulă.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Conținutul serverului a fost deja citit în această sesiune – necesită confirmare",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Posibilă încercare de a injecta instrucțiuni prin conținutul serverului detectată – necesită confirmare",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Solicitată prin MCP – necesită întotdeauna confirmare",
@@ -733,10 +735,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "Există deja un fișier sau un dosar cu acest nume",
     "SSH_SFTP_TREE_CHANGED": "Folderul s-a schimbat în timpul acțiunii (un folder din el a fost înlocuit); acțiunea s-a oprit acolo. Verificați folderul, apoi rulați din nou acțiunea",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Fișierul este mai mare decât dimensiunea raportată (de ex. un fișier special din /proc); copia de rezervă a fost oprită, iar fișierul nu a fost modificat",
+    "SSH_SFTP_BACKUP_CHANGED": "Fișierul s-a modificat în timpul copierii de rezervă, deci copierea a fost oprită și fișierul nu a fost scris",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fișierul cheie nu a fost găsit pe acest dispozitiv",
     "SSH_NO_COMMON_ALGORITHM": "Niciun algoritm SSH în comun cu serverul. Software-ul lui SSH este prea vechi sau prea restrictiv. Actualizează-l sau activează algoritmi moderni.",
     "EDIT_COPY_PROGRAM_REFUSED": "Acest program nu poate fi folosit pentru un tip de fișier: este un shell, interpretor, terminal, planificator sau lansator, este un script rulat de un interpretor sau nu este un fișier de program, se află în folderele proprii ale aplicației sau în folderul de descărcări, sau nu a fost găsit. Alege altă aplicație în Setări → Fișiere.",
-    "EDIT_COPY_PROGRAM_TYPE": "Acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită. Setați o aplicație pentru acest tip în Setări → Fișiere."
+    "EDIT_COPY_PROGRAM_TYPE": "Acest tip de fișier poate rula ca program, de aceea nu se deschide cu aplicația implicită. Setați o aplicație pentru acest tip în Setări → Fișiere.",
+    "EDIT_COPY_NO_PROGRAM": "Niciun program de pe acest computer nu deschide acest tip de fișier. Setați o aplicație pentru acest tip în Setări → Fișiere."
   },
   "mcpServer": {
     "hint": "Clienții MCP externi îl pot folosi pentru a propune comenzi, citiri/scrieri de fișiere și actualizări de notițe pe servere din lista de permise — fiecare cerere necesită întotdeauna confirmare în aplicație, indiferent de regulile de permitere existente.",
@@ -1530,6 +1534,13 @@
     "seconds30": "30 de secunde",
     "seconds60": "60 de secunde",
     "minutes5": "5 minute"
+  },
+  "pendingRequests": {
+    "label": "Cereri în așteptare",
+    "notify": "Notifică pentru cereri în așteptare",
+    "notifyHint": "Când fereastra e în fundal și ceva te așteaptă (aprobare, parolă, cheia gazdei, întrebare), apare o notificare de sistem.",
+    "attention": "Fă pictograma aplicației să salte/clipească la cereri în așteptare",
+    "attentionHint": "Pictograma din Dock sare, butonul din bara de activități clipește sau fereastra primește un semnal de urgență până revii."
   },
   "voice": {
     "start": "Pornește intrarea vocală",
