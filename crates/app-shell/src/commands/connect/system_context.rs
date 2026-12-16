@@ -1,4 +1,4 @@
-//! Test-side wrapper of the Tauri-free system-context builder, which lives in
+//! Test-only wrapper of the Tauri-free system-context builder, which lives in
 //! `app_logic::connect::session_builder` (issue #839). The production path
 //! resolves the prompt language itself and calls the builder directly.
 
