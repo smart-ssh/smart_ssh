@@ -206,9 +206,11 @@ pub(super) enum PreparedDecision<'a> {
         reason: String,
         code: String,
         pending: PendingConfirmation<'a>,
-        /// `true` when a check after the engine (second opinion) turned an
-        /// automatic run into this confirmation (issue #1709).
-        escalated: bool,
+        /// The report that the user is asked (issue #1709), started where the
+        /// confirmation is shown and ended when the wait is cleaned up. Set
+        /// right after the announcement, so a slow second opinion cannot delay
+        /// it (issue #1845); `None` until then or when nobody listens.
+        notice: Option<crate::pending_request_notifier::PendingRequestGuard>,
     },
 }
 

@@ -17,7 +17,9 @@ use crate::events::{
     emit_action_decision_escalated, emit_chat_action_proposed, emit_chat_action_result,
     emit_risk_assessment_updated, ActionResultPayload, ChatActionProposedPayload, EventEmitter,
 };
-use crate::pending_request_notifier::{ActionCategory, PendingRequestKind, RequestSource};
+use crate::pending_request_notifier::{
+    ActionCategory, PendingRequestGuard, PendingRequestKind, RequestSource,
+};
 use crate::session::Session;
 use crate::state::{ActionId, SessionId};
 
@@ -141,7 +143,7 @@ pub(crate) async fn handle_action_proposed(
 
     // Spec 0088, A1.2/A1.4: registration stays BEFORE the awaits for preview
     // and second opinion (a click in between must not be lost).
-    let Some(prepared) = prepare_decision(&ctx, escalated.decision.clone()) else {
+    let Some(mut prepared) = prepare_decision(&ctx, escalated.decision.clone()) else {
         return report_confirmation_conflict(&ctx).await;
     };
 
@@ -156,16 +158,16 @@ pub(crate) async fn handle_action_proposed(
     )
     .await;
 
-    // Issue #1845: tell the user as soon as a confirmation is registered and
-    // shown, before the second opinion can take its time.
-    if matches!(prepared, PreparedDecision::Confirm { .. }) {
-        ctx.approvals.confirmation_pending();
+    // Issues #1709, #1845: report the request as soon as the confirmation is
+    // registered and shown, before the second opinion can take its time.
+    if let PreparedDecision::Confirm { notice, .. } = &mut prepared {
+        *notice = begin_confirmation_request(&ctx, &action, false);
     }
 
     let second_opinion = run_second_opinion(&ctx, &action, risk_assessment).await;
 
     let Ok(prepared) =
-        escalate_after_second_opinion(&ctx, prepared, &second_opinion, proposed_payload)
+        escalate_after_second_opinion(&ctx, &action, prepared, &second_opinion, proposed_payload)
     else {
         return report_confirmation_conflict(&ctx).await;
     };
@@ -210,13 +212,13 @@ pub(crate) async fn handle_action_proposed(
             reason,
             code,
             pending,
-            escalated,
+            notice,
         } => {
             await_confirmation(
                 &ctx,
                 action,
                 pending,
-                escalated,
+                notice,
                 (reason, code),
                 (matched_rule, matched_rule_origin),
                 uses_password,
@@ -228,22 +230,13 @@ pub(crate) async fn handle_action_proposed(
 }
 
 /// Told once when the user has really approved an action, before it runs
-/// (`action_approved`), and once when a confirmation starts waiting for the
-/// user (`confirmation_pending`).
+/// (`action_approved`).
 /// Not an event for the UI: the MCP backend uses it to stop its confirmation
-/// timeout (issue #1630) and to notify the user (issue #1845).
+/// timeout (issue #1630).
 /// `action_approved` is called only after a user decision that is not a
 /// deny; never for a rejection, a filter block or an auto-execution.
 pub trait ApprovalObserver: Send + Sync {
     fn action_approved(&self);
-
-    /// Called once per action when a confirmation is registered and announced,
-    /// always before the wait for the user: before the second opinion for a
-    /// confirmation decided up front, right after the escalation event for an
-    /// auto-execution that is escalated (which happens after the second
-    /// opinion). Never called for actions that end earlier (missing
-    /// capability, filter block). Issue #1845.
-    fn confirmation_pending(&self) {}
 
     /// How long the confirmation wait itself lasted (without second opinion
     /// or command run). Called right before `action_approved` (issue #2044).
@@ -466,7 +459,7 @@ pub(super) fn prepare_decision<'a>(
                 reason,
                 code,
                 pending,
-                escalated: false,
+                notice: None,
             })
         }
     }
@@ -657,6 +650,7 @@ fn auto_exec_stopped(ctx: &ProposeCtx<'_>) -> bool {
 /// `register` BEFORE the escalation event (A3.2).
 fn escalate_after_second_opinion<'a>(
     ctx: &ProposeCtx<'a>,
+    action: &AiAction,
     prepared: PreparedDecision<'a>,
     outcome: &SecondOpinionOutcome,
     proposed_payload: Option<serde_json::Value>,
@@ -685,13 +679,34 @@ fn escalate_after_second_opinion<'a>(
     );
     ctx.session
         .escalate_proposal(ctx.action_id, proposed_payload, &reason, &code);
-    ctx.approvals.confirmation_pending();
+    let notice = begin_confirmation_request(ctx, action, true);
     Ok(PreparedDecision::Confirm {
         reason,
         code,
         pending,
-        escalated: true,
+        notice,
     })
+}
+
+/// Reports a confirmation that waits for the user (issue #1709). `escalated`:
+/// a check after the engine (second opinion) turned an automatic run into it.
+/// The guard travels with the decision into the wait and ends the report with
+/// the cleanup, on every path.
+fn begin_confirmation_request(
+    ctx: &ProposeCtx<'_>,
+    action: &AiAction,
+    escalated: bool,
+) -> Option<PendingRequestGuard> {
+    let category = ActionCategory::of(action);
+    ctx.session.begin_pending_request(
+        if escalated {
+            PendingRequestKind::Escalation(category)
+        } else {
+            PendingRequestKind::ActionConfirmation(category)
+        },
+        ctx.request_source(),
+        Some(ctx.session_id),
+    )
 }
 
 /// Step 7a — run an auto-approved action. Input: the action that survived all
@@ -816,23 +831,12 @@ async fn await_confirmation(
     ctx: &ProposeCtx<'_>,
     action: AiAction,
     pending: PendingConfirmation<'_>,
-    escalated: bool,
+    notice: Option<PendingRequestGuard>,
     (confirm_reason, confirm_code): (String, String),
     (matched_rule, matched_rule_origin): MatchedRule,
     uses_password: bool,
     evaluated: EvaluatedOutgoing,
 ) -> bool {
-    // Issue #1709: told only now that the user really is asked; the guard
-    // ends the request with the cleanup, on every path.
-    let notice = ctx.session.begin_pending_request(
-        if escalated {
-            PendingRequestKind::Escalation(ActionCategory::of(&action))
-        } else {
-            PendingRequestKind::ActionConfirmation(ActionCategory::of(&action))
-        },
-        ctx.request_source(),
-        Some(ctx.session_id),
-    );
     let wait_started = tokio::time::Instant::now();
     let (timeout_result, cleanup) = pending
         .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT, notice)
