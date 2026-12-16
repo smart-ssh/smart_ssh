@@ -6,9 +6,7 @@ use std::sync::Arc;
 
 use persistence_sqlite::SqliteProfileStore;
 use ssh_manager_core::ai::{AiProvider, ProviderType};
-use ssh_manager_core::profiles::{
-    CredentialError, CredentialRef, CredentialResult, CredentialStore,
-};
+use ssh_manager_core::profiles::CredentialStore;
 
 use super::*;
 use crate::ai_provider_factory::{build_ai_provider_from_config, AiProviderBuildError};
@@ -142,7 +140,7 @@ async fn test_add_list_update_activate_delete_extension_config() {
     assert!(store.get(&id).await.unwrap().is_active);
 
     // The active provider cannot be deleted; deactivate by activating another.
-    assert!(delete(&store, &creds, id).await.is_err());
+    assert!(delete(&store, id).await.is_err());
     let other = add(
         &store,
         &creds,
@@ -152,7 +150,7 @@ async fn test_add_list_update_activate_delete_extension_config() {
     .await
     .unwrap();
     store.set_active(&other, chrono::Utc::now()).await.unwrap();
-    delete(&store, &creds, id).await.unwrap();
+    delete(&store, id).await.unwrap();
     assert_eq!(list(&store, &kinds).await.unwrap().len(), 1);
 }
 
@@ -231,7 +229,7 @@ async fn test_unavailable_kind_is_listed_and_deletable() {
     let empty = AiProviderKindRegistry::default();
     let listed = list(&store, &empty).await.unwrap();
     assert!(!listed[0].available);
-    delete(&store, &creds, id).await.unwrap();
+    delete(&store, id).await.unwrap();
     assert!(list(&store, &empty).await.unwrap().is_empty());
 }
 
@@ -422,7 +420,7 @@ async fn test_delete_of_active_provider_keeps_its_credential() {
     let id = add_acme_with_key(&store, &creds).await;
     store.set_active(&id, chrono::Utc::now()).await.unwrap();
 
-    let err = delete(&store, &creds, id).await.unwrap_err();
+    let err = delete(&store, id).await.unwrap_err();
 
     assert_eq!(code(&err), "AI_PROVIDER_ACTIVE_DELETION_FORBIDDEN");
     assert!(creds.get(&credential_ref_for(id)).is_ok());
@@ -433,8 +431,7 @@ async fn test_delete_of_active_provider_keeps_its_credential() {
 async fn test_delete_of_unknown_provider_is_not_found() {
     let (_d, db) = db().await;
     let store = db.ai_provider_store();
-    let creds = InMemoryCredentialStore::new();
-    let err = delete(&store, &creds, ProviderId::new()).await.unwrap_err();
+    let err = delete(&store, ProviderId::new()).await.unwrap_err();
     assert_eq!(code(&err), "AI_PROVIDER_NOT_FOUND");
 }
 
@@ -445,7 +442,7 @@ async fn test_delete_removes_row_and_key_together() {
     let creds = db.credential_store(tokio::runtime::Handle::current());
     let id = add_acme_with_key(&store, &creds).await;
 
-    delete(&store, &creds, id).await.unwrap();
+    delete(&store, id).await.unwrap();
 
     assert!(store.get(&id).await.is_err());
     assert!(creds.get(&credential_ref_for(id)).is_err());
@@ -464,7 +461,7 @@ async fn test_failing_key_delete_keeps_provider_and_key_and_backup_validates() {
     .await
     .unwrap();
 
-    assert!(delete(&store, &creds, id).await.is_err());
+    assert!(delete(&store, id).await.is_err());
 
     assert!(store.get(&id).await.is_ok(), "the provider is still there");
     assert!(
@@ -485,35 +482,4 @@ async fn test_failing_key_delete_keeps_provider_and_key_and_backup_validates() {
     )
     .await
     .unwrap();
-}
-
-/// A credential store outside the database whose `delete` always fails.
-struct FailingDelete(InMemoryCredentialStore);
-
-impl CredentialStore for FailingDelete {
-    fn get(&self, r: &CredentialRef) -> CredentialResult<SecretString> {
-        self.0.get(r)
-    }
-    fn set(&self, r: &CredentialRef, v: SecretString) -> CredentialResult<()> {
-        self.0.set(r, v)
-    }
-    fn delete(&self, _r: &CredentialRef) -> CredentialResult<()> {
-        Err(CredentialError::Backend("keychain locked".into()))
-    }
-}
-
-#[tokio::test]
-async fn test_failed_delete_in_external_credential_store_reports_error_after_row_is_gone() {
-    let (_d, db) = db().await;
-    let store = db.ai_provider_store();
-    let creds = FailingDelete(InMemoryCredentialStore::new());
-    let id = add_acme_with_key(&store, &creds).await;
-
-    let err = delete(&store, &creds, id).await.unwrap_err();
-
-    assert_eq!(
-        code(&err),
-        code(&secret_store_error(CredentialError::Backend(String::new())))
-    );
-    assert!(store.get(&id).await.is_err(), "the row is gone");
 }

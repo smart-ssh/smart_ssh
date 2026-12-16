@@ -69,12 +69,7 @@ pub async fn update_ai_provider(
 /// Works for a config whose extension kind is not registered (issue #1637).
 #[tauri::command]
 pub async fn delete_ai_provider(state: State<'_, AppState>, id: ProviderId) -> CommandResult<()> {
-    ai_provider_management::delete(
-        &state.ai_provider_store,
-        state.credential_store.as_ref(),
-        id,
-    )
-    .await
+    ai_provider_management::delete(&state.ai_provider_store, id).await
 }
 
 #[tauri::command]

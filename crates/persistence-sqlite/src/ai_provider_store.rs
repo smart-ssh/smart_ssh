@@ -771,6 +771,34 @@ mod tests {
         assert!(store.get(&config.id).await.unwrap().is_active);
     }
 
+    // Race: a delete and an activation of the same provider run concurrently.
+    // Exactly one wins; an activation that succeeded must never be followed by
+    // the provider (or its key) disappearing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_concurrent_delete_and_activation_never_delete_an_active_provider() {
+        let store = std::sync::Arc::new(in_memory_ai_provider_store().await);
+        for i in 0..150 {
+            let config = make_config(&format!("Race {i}"));
+            let r = config.credential_ref.clone().unwrap();
+            store.create(&config).await.unwrap();
+            insert_secret(&store, &r).await;
+            let (s1, s2) = (store.clone(), store.clone());
+            let (id, r2) = (config.id, r.clone());
+            let del = tokio::spawn(async move { s1.delete(&id, Some(&r2)).await });
+            let act = tokio::spawn(async move { s2.set_active(&id, Utc::now()).await });
+            let (del, act) = (del.await.unwrap(), act.await.unwrap());
+
+            if act.is_ok() {
+                assert!(del.is_err(), "iteration {i}: active provider was deleted");
+                assert!(store.get(&config.id).await.unwrap().is_active);
+                assert_eq!(secret_count(&store, &r).await, 1, "iteration {i}");
+            } else {
+                assert!(del.is_ok(), "iteration {i}");
+                assert_eq!(secret_count(&store, &r).await, 0, "iteration {i}");
+            }
+        }
+    }
+
     async fn insert_secret(store: &SqliteAiProviderStore, r: &CredentialRef) {
         sqlx::query("INSERT INTO secrets (ref, value, updated_at) VALUES (?, 'v', 'now')")
             .bind(r.as_str())

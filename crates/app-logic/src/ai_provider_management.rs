@@ -159,24 +159,17 @@ pub async fn update(
 ///
 /// The store deletes the row and, in the same transaction, its key from the
 /// application database (ADR 0177): the active-provider check, the row and the
-/// key succeed or fail together, so a failure leaves everything in place. A
-/// credential store outside the database (e.g. the OS keychain) is not part
-/// of that transaction; its key is deleted afterwards, and a failure there is
-/// reported while the provider is already gone.
-pub async fn delete(
-    store: &SqliteAiProviderStore,
-    credentials: &(dyn CredentialStore + Sync),
-    id: ProviderId,
-) -> CommandResult<()> {
+/// key succeed or fail together, so a failure leaves everything in place.
+/// There is deliberately no credential-store call afterwards: the key lives in
+/// the database, and a second delete outside the transaction would reopen the
+/// window in which a concurrent activation can leave an active provider
+/// without its key.
+pub async fn delete(store: &SqliteAiProviderStore, id: ProviderId) -> CommandResult<()> {
     let existing: AiProviderConfig = store.get(&id).await.store_err()?;
     store
         .delete(&id, existing.credential_ref.as_ref())
         .await
-        .store_err()?;
-    if let Some(r) = &existing.credential_ref {
-        credentials.delete(r).map_err(secret_store_error)?;
-    }
-    Ok(())
+        .store_err()
 }
 
 #[cfg(test)]
