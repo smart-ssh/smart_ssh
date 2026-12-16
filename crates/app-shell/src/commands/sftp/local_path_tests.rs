@@ -1152,7 +1152,8 @@ fn default_open_route_uses_a_launcher_only_on_linux() {
     use app_logic::local_open::DesktopOs;
     let any = |_: &str| true;
     assert_eq!(default_open_route(DesktopOs::Wsl, any), DefaultOpen::Plugin);
-    for os in [DesktopOs::Linux] {
+    {
+        let os = DesktopOs::Linux;
         assert_eq!(
             default_open_route(os, any),
             DefaultOpen::Launcher("xdg-open", &[])
