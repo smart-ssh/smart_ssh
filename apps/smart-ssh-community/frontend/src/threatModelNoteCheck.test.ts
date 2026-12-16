@@ -94,6 +94,13 @@ describe("check-threat-model-note", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("NUL");
   });
+  const WORKFLOW_DIFF_ARGS = (base: string): string[] => {
+    const wf = fs.readFileSync(path.resolve(__dirname, "../../../../.github/workflows/threat-model-note.yml"), "utf8");
+    const line = wf.split("\n").find((l) => l.includes("git diff"));
+    expect(line).toContain("--name-only --no-renames -z");
+    expect(line).toContain("...HEAD");
+    return ["diff", "--name-only", "--no-renames", "-z", `${base}...HEAD`];
+  };
   it("real `git diff --no-renames -z` output with a rename and a non-ASCII name", () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-git-"));
     const git = (...a: string[]) => {
@@ -105,22 +112,25 @@ describe("check-threat-model-note", () => {
     git("config", "user.email", "t@example.com");
     git("config", "user.name", "t");
     fs.mkdirSync(path.join(repo, "crates/core/src/filter"), { recursive: true });
-    fs.mkdirSync(path.join(repo, "docs"), { recursive: true });
+    fs.mkdirSync(path.join(repo, "a-docs"), { recursive: true });
     fs.writeFileSync(path.join(repo, "crates/core/src/filter/engine.rs"), "fn a() { /* long enough content */ }\n".repeat(5));
     fs.writeFileSync(path.join(repo, "crates/core/src/filter/ä.rs"), "x\n");
     git("add", ".");
     git("commit", "-qm", "base");
     git("branch", "base");
-    git("mv", "crates/core/src/filter/engine.rs", "docs/engine.rs");
+    git("mv", "crates/core/src/filter/engine.rs", "a-docs/engine.rs");
     git("commit", "-qam", "move out");
-    const list = git("diff", "--name-only", "--no-renames", "-z", "base...HEAD");
-    expect(list.toString("utf8")).toContain("crates/core/src/filter/engine.rs\0");
+    // Same arguments as the workflow step; the destination sorts before
+    // `crates/`, so git lists the new path first and the old one last.
+    const diffArgs = WORKFLOW_DIFF_ARGS("base");
+    const list = git(...diffArgs);
+    expect(list.toString("utf8")).toBe("a-docs/engine.rs\0crates/core/src/filter/engine.rs\0");
     const r = cli(list);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("crates/core/src/filter/engine.rs");
-    git("mv", "crates/core/src/filter/ä.rs", "docs/ä.rs");
+    git("mv", "crates/core/src/filter/ä.rs", "a-docs/ä.rs");
     git("commit", "-qam", "move ä");
-    const r2 = cli(git("diff", "--name-only", "--no-renames", "-z", "base...HEAD"));
+    const r2 = cli(git(...diffArgs));
     expect(r2.stderr).toContain("filter/ä.rs");
   });
   it("CLI reads NUL-separated file lists", () => {
