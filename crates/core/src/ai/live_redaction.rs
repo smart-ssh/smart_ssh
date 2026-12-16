@@ -548,21 +548,23 @@ mod tests {
         assert!(!shown.contains("blockword"));
     }
 
-    /// Crafted output of repeated keys is also released in the order of
-    /// magnitude of a single pass: the live view redacts every chunk, and the
-    /// search for nested keys is bounded by the length of the text it sees.
+    /// Crafted output of repeated keys is masked in the live view as in the
+    /// final result: the nested-key search has a fixed budget per redaction
+    /// that never depends on later text, and past it a line is masked whole.
+    /// The work bound is counted in `redactor_key_names::tests`, not timed.
     #[test]
-    fn test_live_view_of_repeated_keys_stays_fast() {
+    fn test_live_view_of_repeated_keys_is_masked_like_the_final_result() {
         let word = "apiKey=".repeat(580);
-        let raw = format!("{word}\n").repeat(250);
-        let started = std::time::Instant::now();
+        let raw = format!("{word}\n").repeat(40);
         let shown = live_view(&raw, 4096);
-        let took = started.elapsed();
         assert!(!shown.contains("apiKey=apiKey"), "unmasked values");
+        // The last line appears only with the final result.
+        let last = final_redaction(&raw);
         assert!(
-            took < std::time::Duration::from_secs(15),
-            "live view took {took:?}"
+            last.starts_with(&shown),
+            "live view differs from the result"
         );
+        assert!(shown.lines().count() >= 38, "{}", shown.lines().count());
     }
 
     #[test]

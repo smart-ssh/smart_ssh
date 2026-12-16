@@ -189,10 +189,17 @@ Bewusst nicht erkannt:
   (`"apiKey": ["a", "b"]`) wird nur das erste Element geschwärzt; die weiteren
   Elemente bleiben lesbar, wie bei der bisherigen Regelliste.
 - Verschachtelte Schlüssel (A7, A8): Ein weiterer Schlüssel im Wert eines
-  anderen wird nur gesucht, wenn dieser Wert höchstens 4 KB lang ist (und
-  insgesamt für höchstens 256 KB, nie mehr als die Textlänge, solcher Werte je Text). Bei minifiziertem JSON
-  über 4 KB behalten die Werte späterer Schlüssel mit mehreren Wörtern ihre
-  hinteren Wörter im Klartext, wie bei der bisherigen Regelliste.
+  anderen wird nur gesucht, wenn dieser Wert höchstens 4 KB lang ist. Bei
+  minifiziertem JSON über 4 KB behalten die Werte späterer Schlüssel mit
+  mehreren Wörtern ihre hinteren Wörter im Klartext, wie bei der bisherigen
+  Regelliste. Insgesamt werden je Text höchstens 32 KB solcher Werte erneut
+  durchsucht, gezählt vom Textanfang; ist das aufgebraucht, wird der Rest der
+  Zeile des Schlüssels vollständig ersetzt (lieber zu viel als zu wenig).
+- Ein Schlüsselname mit Wortteil vor `key` (`apiKey`, `SECRET_KEY`), der
+  unmittelbar an einen schon ersetzten Schlüsselwort-Wert anschließt, verliert
+  seinen Präfix; sein Wert bleibt dann sichtbar. Ebenso bei einem
+  Namenspräfix von mehr als 64 Zeichen vor dem Schlüsselwort. Beides bleibt wie
+  bei der bisherigen Regelliste.
 - Ein Schlüsselwort-Name, dessen Wert die bisherige Regel schon schwärzt, behält
   deren Ausgabe (`clientSecret: x` → `[REDACTED]`); nur ergänzende Teile
   (Rest der Zeile, Token hinter einem Schema, Blockskalar-Rumpf) kommen aus A8/A9.

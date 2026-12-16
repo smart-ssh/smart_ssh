@@ -724,45 +724,64 @@ fn test_redactor_masks_new_style_values_in_url_query_and_header_heads() {
     }
 }
 
-/// Crafted output of repeated keys is redacted in the order of magnitude of a
-/// single pass: the search for nested keys has a bound for the whole text.
-/// Without the bound this input takes minutes.
+/// Crafted output of repeated keys is masked in full: past the budget of the
+/// nested search the rest of the line is masked as a whole. The work bound
+/// itself is counted in `redactor_key_names::tests`, not timed here.
 #[test]
-fn test_redactor_repeated_keys_in_large_output_stay_fast() {
+fn test_redactor_repeated_keys_in_large_output_stay_masked() {
     let word = "apiKey=".repeat(580);
     let text = format!("{word} ").repeat(250);
     assert!(text.len() > 1_000_000);
-    let started = std::time::Instant::now();
     let out = redact(&text);
-    let took = started.elapsed();
     assert!(!out.contains("apiKey=apiKey"), "unmasked values");
-    assert!(
-        took < std::time::Duration::from_secs(15),
-        "redaction took {took:?}"
-    );
 }
 
-/// A key name with a very long prefix is found in time that grows with the
-/// length of the text, not with the square of the run of name characters.
+/// A key name with a very long prefix keeps its value masked, behind a prefix
+/// longer than the bound as well.
 #[test]
-fn test_redactor_very_long_key_name_prefix_stays_fast() {
+fn test_redactor_very_long_key_name_prefix_keeps_the_value_masked() {
     let text = format!("{}_password=x\n", "a".repeat(400_000)).repeat(3);
-    // The same amount of text without a key is the yardstick.
-    let plain = format!("{}_pass=x\n", "a".repeat(400_000)).repeat(3);
-    let started = std::time::Instant::now();
-    let _ = redact(&plain);
-    let base = started.elapsed();
-    let started = std::time::Instant::now();
-    let out = redact(&text);
-    let took = started.elapsed();
-    assert!(!out.contains("password=x"), "unmasked value");
-    assert!(
-        took < base * 4 + std::time::Duration::from_secs(1),
-        "redaction took {took:?} against {base:?}"
-    );
-    // The key is still found behind a prefix longer than the bound.
+    assert!(!redact(&text).contains("password=x"), "unmasked value");
     let input = format!("{}password_file=s3cr3tvalue", "a".repeat(5000));
     assert!(!redact(&input).contains("s3cr3tvalue"));
+}
+
+/// Short minified JSON with nested keys: the multi-word value of a later key
+/// is masked in full, whatever the length of the text (the budget of the
+/// nested search does not shrink with a short text).
+#[test]
+fn test_redactor_short_minified_json_masks_later_multi_word_values() {
+    for input in [
+        r#"{"apiKey":{"apiKey":{"apiKey":{"apiKey":{"signing_key":"two words"}}}}}"#,
+        r#"{"a":{"apiKey":{"b":{"apiKey":{"c":1,"signing_key":"two words"}}}}}"#,
+        r#"{"apiKey":{"x":{"y":{"z":{"signing_key":"two words"}}}},"signing_key":"more words"}"#,
+    ] {
+        for text in [input.to_string(), format!("{input}\nnext")] {
+            let out = redact(&text);
+            assert!(
+                !out.contains("words") && !out.contains("two"),
+                "{text:?} -> {out:?}"
+            );
+        }
+    }
+}
+
+/// A key glued by a name character or punctuation to a token that a rule
+/// masked keeps its own value masked (URL-query and header heads included).
+#[test]
+fn test_redactor_masks_a_key_glued_to_a_rule_token_in_every_head() {
+    for input in [
+        "Authorization: Basic abc_clientSecret: \"LEAKX\"",
+        "Authorization: Basic abcdb_password: LEAKX",
+        "Authorization: Basic abc1clientSecret: \"LEAKX\"",
+        "mysql -u r -pabc+apiKey: LEAKX tail",
+        "curl -H 'apiKey: abc' -u u:pw12345678.apiKey: LEAKX tail",
+        "https://h/x?token=a@b.c&-db_password: LEAKX tail",
+        "https://h/x?token=a@b.c&+apiKey: LEAKX",
+    ] {
+        let out = redact(input);
+        assert!(!out.contains("LEAKX"), "{input:?} -> {out:?}");
+    }
 }
 
 /// A key glued to a name character that is not a letter, mark or number

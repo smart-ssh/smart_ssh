@@ -62,8 +62,9 @@ another. The maintainer decided on a structure that rules loosening out.
    the key's name and leaves the value, which stays masked). Existing
    tests that pin such outputs (a hash, a userinfo password) keep passing.
    Nested keys are searched inside values of up to 4 KB, and only up to
-   256 KB (at most the length of the text) of such values per text; beyond that a value is masked as a whole
-   without the search, which bounds the work on crafted output of repeated keys
+   32 KB of such values per text, counted from the start of the text so that no
+   decision depends on later text; beyond that the rest of the line is masked
+   as a whole without the search, which bounds the work on crafted output of repeated keys
    (about 1 MB in well under a second instead of 20 s).
 5. **Password words are listed per language** (`PASSWORD_KEYWORDS`), a subset of
    the credential keywords with at least one entry per language, spelled with the

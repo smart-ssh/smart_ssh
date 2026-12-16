@@ -230,20 +230,24 @@ pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
 const NESTED_SCAN_LIMIT: usize = 4096;
 
 /// Total length of the values that [`name_value_spans`] searches again in one
-/// text. Past it, a value is masked as a whole without the search. Together
-/// with [`NESTED_SCAN_LIMIT`] this bounds the work on crafted output of
-/// repeated keys to a constant on top of one pass over the text.
-const NESTED_SCAN_BUDGET: usize = 256 * 1024;
+/// text, counted from the start of the text, so the decision at a position
+/// never depends on text that comes later. Once it is used up, the rest of the
+/// line of the key is masked as a whole without the search (fail closed).
+/// Together with [`NESTED_SCAN_LIMIT`] this bounds the work on crafted output
+/// of repeated keys to a constant on top of one pass over the text, however
+/// often the live view redacts it.
+const NESTED_SCAN_BUDGET: usize = 32 * 1024;
 
 /// The spans of [`NAME_VALUE`]. A one-word value may contain the key of a
 /// nested object (`{"apiKey":{"clientSecret":"two words"}}`), whose own value
 /// reaches further than that word, so the search continues behind each key
 /// instead of behind its value, as long as the limits above allow it.
 fn name_value_spans(text: &str, spans: &mut Vec<Span>) {
+    name_value_spans_with(text, spans, NESTED_SCAN_BUDGET);
+}
+
+fn name_value_spans_with(text: &str, spans: &mut Vec<Span>, mut budget: usize) {
     let mut pos = 0;
-    // Tied to the text, so many small texts (the live view redacts every
-    // chunk several times) cost no more than one pass over each of them.
-    let mut budget = NESTED_SCAN_BUDGET.min(text.len());
     while let Some(caps) = NAME_VALUE.captures_at(text, pos) {
         let (Some(k), Some(v)) = (caps.name("k"), caps.name("v")) else {
             break;
@@ -252,14 +256,24 @@ fn name_value_spans(text: &str, spans: &mut Vec<Span>) {
             pos = k.end();
             continue;
         };
-        spans.push(Span::guarded(v.start(), v.end(), guard(text, key)));
+        let guard = guard(text, key);
         let inner = v.end() - k.end();
-        pos = if inner <= NESTED_SCAN_LIMIT && inner <= budget {
-            budget -= inner;
-            k.end()
+        if inner > NESTED_SCAN_LIMIT {
+            spans.push(Span::guarded(v.start(), v.end(), guard));
+            pos = v.end();
+        } else if inner > budget {
+            // Budget used up: everything up to the end of the line may hold
+            // further keys, mask it all.
+            let line_end = text[v.end()..]
+                .find(['\r', '\n'])
+                .map_or(text.len(), |p| v.end() + p);
+            spans.push(Span::guarded(v.start(), line_end, guard));
+            pos = line_end;
         } else {
-            v.end()
-        };
+            spans.push(Span::guarded(v.start(), v.end(), guard));
+            budget -= inner;
+            pos = k.end();
+        }
     }
 }
 
@@ -383,4 +397,82 @@ pub(super) fn indent_of(line: &str) -> Option<usize> {
         .take_while(|b| matches!(b, b' ' | b'\t'))
         .count();
     (indent < line.len()).then_some(indent)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spans_with(text: &str, budget: usize) -> Vec<(usize, usize)> {
+        let mut spans = Vec::new();
+        name_value_spans_with(text, &mut spans, budget);
+        spans.iter().map(|s| (s.lo, s.hi)).collect()
+    }
+
+    fn masked(text: &str, spans: &[(usize, usize)]) -> String {
+        let mut out = text.to_string();
+        for &(lo, hi) in spans {
+            out.replace_range(lo..hi, &"#".repeat(hi - lo));
+        }
+        out
+    }
+
+    /// With the budget used up, the rest of the line of the key is masked
+    /// (and no further), and a decision at a position does not change when text
+    /// is appended behind it.
+    #[test]
+    fn test_used_up_budget_masks_to_the_end_of_the_line() {
+        let text = r#"{"apiKey":{"apiKey":{"apiKey":{"signing_key":"two words"}}}} tail
+next line"#;
+        let spans = spans_with(text, 10);
+        let out = masked(text, &spans);
+        assert!(!out.contains("words"), "{out}");
+        assert!(!out.contains("tail"), "{out}");
+        assert!(out.ends_with("#\nnext line"), "{out}");
+        let longer = format!("{text}\n{}", "x ".repeat(1000));
+        let spans_longer = spans_with(&longer, 10);
+        let in_text: Vec<_> = spans_longer.iter().filter(|s| s.1 <= text.len()).collect();
+        assert_eq!(in_text.len(), spans.len());
+        assert!(in_text.iter().zip(&spans).all(|(a, b)| **a == *b));
+    }
+
+    /// The budget depends on what came before, never on the length of the
+    /// text: the same short minified JSON is searched in full whether the
+    /// text is short or has a long tail.
+    #[test]
+    fn test_budget_does_not_depend_on_the_length_of_the_text() {
+        let json = r#"{"apiKey":{"apiKey":{"apiKey":{"apiKey":{"signing_key":"two words"}}}}}"#;
+        for text in [json.to_string(), format!("{json}\n{}", "z".repeat(100_000))] {
+            let mut spans = Vec::new();
+            name_value_spans(&text, &mut spans);
+            let out = masked(
+                &text,
+                &spans.iter().map(|s| (s.lo, s.hi)).collect::<Vec<_>>(),
+            );
+            assert!(!out.contains("words"), "{out}");
+        }
+    }
+
+    /// The work on the nested search is counted, not timed: all values that
+    /// are searched again in one call add up to the budget at most, however
+    /// many keys the text repeats.
+    #[test]
+    fn test_nested_search_work_is_bounded_per_call() {
+        let word = "apiKey=".repeat(580);
+        let text = format!("{word} ").repeat(250);
+        let mut spans = Vec::new();
+        name_value_spans(&text, &mut spans);
+        let searched: usize = spans.iter().filter(|s| s.hi - s.lo < 1000).count();
+        // Each searched key adds one short span; an unbounded search would add
+        // one per key in the text (145,000).
+        assert!(
+            searched * 7 <= NESTED_SCAN_BUDGET + 580 * 7 * 2,
+            "{searched}"
+        );
+        let out = masked(
+            &text,
+            &spans.iter().map(|s| (s.lo, s.hi)).collect::<Vec<_>>(),
+        );
+        assert!(!out.contains("apiKey=apiKey"));
+    }
 }
