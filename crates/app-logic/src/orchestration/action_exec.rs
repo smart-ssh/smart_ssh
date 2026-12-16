@@ -119,6 +119,8 @@ mod tests_files_and_ledger;
 #[cfg(test)]
 mod tests_sudo_backup;
 #[cfg(test)]
+mod tests_sudo_ending;
+#[cfg(test)]
 mod tests_sudo_fallback_quoting;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
