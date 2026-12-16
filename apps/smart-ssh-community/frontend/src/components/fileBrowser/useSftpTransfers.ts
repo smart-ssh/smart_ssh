@@ -191,15 +191,16 @@ export function useSftpTransfers(
           );
         } else if (end.state === "failed") {
           setTransfers((prev) =>
-            prev.map((t) =>
-              t.id === event.transferId
+            prev.map((row) =>
+              row.id === event.transferId
                 ? {
-                    ...t,
-                    error: end.error,
+                    ...row,
+                    // An empty error text must still show as a failure.
+                    error: end.error.trim() === "" ? t("fileBrowser.transferFailed") : end.error,
                     errorCode: end.errorCode ?? undefined,
                     entriesDone: event.entriesDone ?? undefined,
                   }
-                : t,
+                : row,
             ),
           );
         } else {

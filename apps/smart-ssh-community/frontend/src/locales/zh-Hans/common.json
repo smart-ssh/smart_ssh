@@ -1165,6 +1165,7 @@
     "transferCancelled": "{{name}}：已取消",
     "transferStopped": "{{name}}：已停止",
     "transferIncomplete": "服务器上遗留了不完整的文件：{{path}}",
+    "transferFailed": "传输失败。",
     "transferFiles": "{{done}} / {{total}} 个文件",
     "transferDelete": "正在删除 {{name}}",
     "transferChmod": "正在更改 {{name}} 的权限",

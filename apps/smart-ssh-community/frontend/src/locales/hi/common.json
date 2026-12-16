@@ -1173,6 +1173,7 @@
     "transferCancelled": "{{name}}: रद्द किया गया",
     "transferStopped": "{{name}}: रोका गया",
     "transferIncomplete": "सर्वर पर अधूरी फ़ाइल रह गई: {{path}}",
+    "transferFailed": "स्थानांतरण विफल रहा।",
     "transferFiles": "{{total}} में से {{done}} फ़ाइलें",
     "transferDelete": "{{name}} हटाया जा रहा है",
     "transferChmod": "{{name}} की अनुमतियाँ बदली जा रही हैं",

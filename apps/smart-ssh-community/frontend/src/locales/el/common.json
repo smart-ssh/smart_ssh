@@ -1173,6 +1173,7 @@
     "transferCancelled": "{{name}}: ακυρώθηκε",
     "transferStopped": "{{name}}: διακόπηκε",
     "transferIncomplete": "Ελλιπές αρχείο παρέμεινε στον διακομιστή: {{path}}",
+    "transferFailed": "Η μεταφορά απέτυχε.",
     "transferFiles": "{{done}} από {{total}} αρχεία",
     "transferDelete": "Διαγραφή του {{name}}",
     "transferChmod": "Αλλαγή δικαιωμάτων του {{name}}",

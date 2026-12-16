@@ -1165,6 +1165,7 @@
     "transferCancelled": "{{name}}: đã hủy",
     "transferStopped": "{{name}}: đã dừng",
     "transferIncomplete": "Tệp chưa hoàn chỉnh còn lại trên máy chủ: {{path}}",
+    "transferFailed": "Truyền tệp không thành công.",
     "transferFiles": "{{done}}/{{total}} tệp",
     "transferDelete": "Đang xóa {{name}}",
     "transferChmod": "Đang đổi quyền của {{name}}",
