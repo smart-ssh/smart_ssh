@@ -163,7 +163,7 @@ describe("check-threat-model-note", () => {
     fs.mkdirSync(path.join(scriptTree, ".github"));
     fs.copyFileSync(script, path.join(scriptTree, "scripts/check-threat-model-note.mjs"));
     fs.copyFileSync(path.join(root, ".github/security-paths.txt"), path.join(scriptTree, ".github/security-paths.txt"));
-    const stepScript = step.replace("node scripts/check-threat-model-note.mjs", `node "${scriptTree}/scripts/check-threat-model-note.mjs"`);
+    const stepScript = step.replace("node base/scripts/check-threat-model-note.mjs", `node "${scriptTree}/scripts/check-threat-model-note.mjs"`);
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-wf-"));
     const git = (...a: string[]) => {
       const r = spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
@@ -289,7 +289,7 @@ describe("check-threat-model-note: rules come from the checked-out script's tree
       }
       // The PR head drops every prefix; the workflow runs base/scripts/…, which reads base/.github/….
       fs.writeFileSync(path.join(root, "pr/.github/security-paths.txt"), "# emptied\n");
-      fs.writeFileSync(path.join(root, "changed.txt"), "crates/core/src/filter/engine.rs\n.github/security-paths.txt\n");
+      fs.writeFileSync(path.join(root, "changed.txt"), "crates/core/src/filter/engine.rs\0.github/security-paths.txt\0");
       fs.writeFileSync(path.join(root, "body.txt"), "no note");
       const r = spawnSync(
         process.execPath,
