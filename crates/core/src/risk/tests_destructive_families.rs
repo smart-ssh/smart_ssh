@@ -434,6 +434,44 @@ fn redirections_after_a_dash_less_tar_bundle_do_not_hide_its_directory() {
 }
 
 #[test]
+fn a_word_that_is_not_a_plain_literal_makes_every_following_word_a_candidate() {
+    // Each hides how many words reach `tar`, so the directory of `cCf` may be
+    // any later word: the credential directory behind it must be found.
+    for c in [
+        // parenthesised glob groups (zsh, ksh, bash extglob) and qualifiers
+        "tar cCf x.tgz @(a|b) c /etc/ssl private",
+        "tar cCf x.tgz +(a) c /etc/ssl private",
+        "tar cCf x.tgz !(a) c /etc/ssl private",
+        "tar cCf x.tgz ?(a) c /etc/ssl private",
+        "tar cCf x.tgz *(D) c /etc/ssl private",
+        "tar cCf x.tgz (a|b) c /etc/ssl private",
+        // zsh clobber forms, also of the fd-duplication operators
+        "tar cCf x.tgz >| o c /etc/ssl private",
+        "tar cCf x.tgz >&| o c /etc/ssl private",
+        "tar cCf x.tgz 2>&| o c /etc/ssl private",
+        "tar cCf x.tgz >>| o c /etc/ssl private",
+        // zsh extended-glob characters (they vanish under nullglob)
+        "tar cCf x.tgz ^a c /etc/ssl private",
+        "tar cCf x.tgz a~b c /etc/ssl private",
+        "tar cCf x.tgz a# c /etc/ssl private",
+        "tar cCf x.tgz a## c /etc/ssl private",
+        "tar cCf x.tgz 'a*' c /etc/ssl private",
+        // a non-literal word later in the window still opens it
+        "tar cCbf x.tgz 20 ^a c /etc/ssl private",
+    ] {
+        assert!(secret_path_read_reason(c).is_some(), "{c}");
+    }
+    // Plain literal file names keep the window of one word per letter.
+    for c in [
+        "tar cCf x.tgz /tmp other a b c d e f",
+        "tar czf x.tgz src/a-b.rs docs/c_d.md v1.2,3+4:5@6%7=8 f g h i j",
+        "tar cCf x.tgz /tmp other",
+    ] {
+        assert!(secret_path_read_reason(c).is_none(), "{c}");
+    }
+}
+
+#[test]
 fn many_relative_tar_directories_escalate_quickly() {
     let command = format!(
         "tar {} czf x.tgz data",

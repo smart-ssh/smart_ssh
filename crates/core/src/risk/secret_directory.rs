@@ -118,23 +118,37 @@ impl WorkBudget {
     }
 }
 
+/// Is this word a plain literal for sure? Only then can the window be counted
+/// word by word. Anything else may change how many words reach `tar` (a
+/// redirection part, an expansion or glob that can vanish, a word next to an
+/// unusual blank), or hides shell syntax the word splitter turned into
+/// separators (a parenthesised glob group, `>|`: the following word starts a
+/// new stage) or that only some shells read (zsh `^`, `~`, `#`, `!`).
+fn plain_literal(word: &ShellWord) -> bool {
+    word.certainly_an_argument()
+        && !word.stage_start
+        && word.text.chars().all(|c| {
+            c.is_alphanumeric()
+                || matches!(c, '_' | '-' | '.' | '/' | ',' | '+' | ':' | '@' | '%' | '=')
+        })
+}
+
 /// The words after an option bundle that `tar` may read as its option
-/// arguments: the next `letters` words that certainly reach `tar` as an
-/// argument, plus every word in between that may not (a redirection part, an
-/// unquoted brace word such as a named-fd `{fd}` or one that expands to
-/// nothing). Those do not use up the window but stay candidates, so reading
-/// them never rates lower than reading every word.
+/// arguments: the next `letters` words while every word so far is a plain
+/// literal. At the first word that is not, every following word is a
+/// candidate (no further emulation of single shell forms), so reading never
+/// rates lower than reading every word.
 fn bundle_argument_window(words: &[ShellWord], letters: usize) -> Vec<&str> {
     let mut window = Vec::new();
-    let mut counted = 0;
-    for word in words {
-        if counted >= letters {
+    for (position, word) in words.iter().enumerate() {
+        if position >= letters {
+            break;
+        }
+        if !plain_literal(word) {
+            window.extend(words[position..].iter().map(|w| w.text.as_str()));
             break;
         }
         window.push(word.text.as_str());
-        if word.certainly_an_argument() {
-            counted += 1;
-        }
     }
     window
 }
@@ -145,8 +159,8 @@ fn bundle_argument_window(words: &[ShellWord], letters: usize) -> Vec<&str> {
 /// `--directory=dir`, and GNU's unambiguous long-option prefixes
 /// (`--dir`, `--direct…`). The first argument of `tar` without a dash
 /// is an old-style bundle (`tar czCf dir x.tgz`): as many following words as
-/// the bundle has letters may be its arguments; words that may vanish before
-/// `tar` runs do not count toward that number (but are read too). Every `c` of a
+/// the bundle has letters may be its arguments, until a word that is not a
+/// plain literal: from there on every following word is read too. Every `c` of a
 /// cluster counts as the directory letter, since the create letter looks the
 /// same lower-cased. Reading more words as directories than tar does only
 /// errs towards asking.

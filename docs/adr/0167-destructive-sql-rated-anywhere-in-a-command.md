@@ -116,10 +116,15 @@ and asks rather than emulating the shell:
   every secret directory name of that depth.
 - Only `tar` takes a bundle without a dash; it reads as many following words
   as a possible argument as the bundle has letters (`tar czf x.tgz f1 … f10`
-  stays unrated; `scp`, `rsync`, `zip` have no such bundle). Words that may
-  vanish or merge (redirection parts, unquoted globs, expansions, words next
-  to an unusual blank), do not use up
-  that number but are read as candidates too. A dashed cluster
+  stays unrated; `scp`, `rsync`, `zip` have no such bundle). The window is
+  counted only while every word is a plain literal (letters, digits and
+  `_ - . / , + : @ % =`, not part of a redirection, no expansion, no unusual
+  blank, not the start of a new stage). From the first word that is not,
+  every following word is read as a possible directory: parenthesised glob
+  groups and qualifiers, redirection forms (`>|`, `>&|`), zsh extended-glob
+  characters and the like are not emulated one by one. This costs a few extra
+  credential notices for `tar` with globs or redirections; plain `tar` with
+  many literal file names stays free of them. A dashed cluster
   reads only the next word; GNU `tar` rejects a dashed cluster with several
   argument letters before `C`, so there is nothing further to follow.
 - The check follows at most 512 candidate base directories (repeated relative
