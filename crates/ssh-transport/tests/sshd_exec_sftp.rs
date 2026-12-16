@@ -117,7 +117,7 @@ async fn disabled_sftp_subsystem_fails_clearly_and_exec_fallback_works() {
                 started.elapsed()
             );
             assert!(
-                matches!(e, SshError::ChannelError(_)),
+                matches!(e, SshError::SftpUnavailable(_)),
                 "unexpected error: {e:?}"
             );
             assert!(

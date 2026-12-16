@@ -2,7 +2,7 @@
 //! `$(…)`, `<(…)` or `` `…` `` and to tokenize the top level: which words start
 //! a command, and which `)` ends a `case` pattern instead of the list.
 //!
-//! Nested lists hold no compound commands: they are refused (ADR 0178), so the
+//! Nested lists hold no compound commands: they are refused (ADR 0179), so the
 //! `if`, loop, `case`, group and subshell tracking serves the top level, where
 //! only a separator, a pipe operator or a closing reserved word may follow the
 //! end of a compound command.
@@ -218,7 +218,7 @@ impl State {
     }
 
     /// Whether the top level refuses `token` here instead of tokenizing on
-    /// (the caller ends the token stream with `AmbiguousConstruct`, ADR 0178).
+    /// (the caller ends the token stream with `AmbiguousConstruct`, ADR 0179).
     /// Three steps, each only for what the shells read differently or report
     /// as a syntax error:
     ///
@@ -537,7 +537,7 @@ impl Lexer<'_> {
                 // Refused: what follows the end of a compound command, which
                 // the shells read differently, and unmatched closers,
                 // `case`-head operators and leading-redirection forms that are
-                // out of place or read differently (ADR 0178); the parser
+                // out of place or read differently (ADR 0179); the parser
                 // (#1987) reads these.
                 tokens.push(Token {
                     kind: TokenKind::Error(LexError::AmbiguousConstruct),

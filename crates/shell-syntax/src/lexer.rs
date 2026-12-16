@@ -21,7 +21,7 @@
 //!
 //! Where the shell would read another command than the tokenizer (a line
 //! continuation inside an operator, constructs the list driver cannot follow)
-//! the tokenizer reports an `Error` token instead (ADR 0178 lists every
+//! the tokenizer reports an `Error` token instead (ADR 0179 lists every
 //! refusal class; function substitutions `${ …; }`, `$[…]`, `&>`, a `(` glued
 //! to word text or outside a command position, and a `#` glued to a
 //! redirection operator are refused as whole classes).
@@ -29,7 +29,7 @@
 //! Nested substitutions are tokenized in the same pass: a word part holds the
 //! tokens inside `$(…)`, `<(…)` and `` `…` ``; a small list driver
 //! ([`list`]) tracks command position; compound commands in nested lists are
-//! refused (ADR 0178).
+//! refused (ADR 0179).
 //!
 //! Where the shell dialects diverge the code says `DIALECT` (sub-issue #1988);
 //! the list is not complete (see `dialect.rs`).

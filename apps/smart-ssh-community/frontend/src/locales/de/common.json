@@ -1523,6 +1523,13 @@
     "seconds60": "60 Sekunden",
     "minutes5": "5 Minuten"
   },
+  "pendingRequests": {
+    "label": "Wartende Anfragen",
+    "notify": "Bei wartenden Anfragen benachrichtigen",
+    "notifyHint": "Ist das Fenster im Hintergrund und wartet etwas auf dich (Freigabe, Passwort, Host-Key, Frage), erscheint eine Systembenachrichtigung.",
+    "attention": "App-Symbol bei wartenden Anfragen springen/blinken lassen",
+    "attentionHint": "Das Dock-Symbol springt, die Taskleistenschaltfläche blinkt oder das Fenster bekommt einen Dringlichkeitshinweis, bis du zurückkehrst."
+  },
   "voice": {
     "start": "Spracheingabe starten",
     "stop": "Aufnahme beenden und umwandeln ({{time}})",

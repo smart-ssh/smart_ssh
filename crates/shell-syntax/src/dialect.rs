@@ -4,7 +4,7 @@
 //! diverge are marked `DIALECT` in `lexer/` (single quotes in expansions,
 //! here-document delimiters and bodies, reserved words after a redirection);
 //! forms refused as a whole class (function substitutions, a `(` glued to word
-//! text) are described in ADR 0178. Sub-issue #1988 walks the whole tokenizer
+//! text) are described in ADR 0179. Sub-issue #1988 walks the whole tokenizer
 //! for the rest, so the markers are a starting point, not a complete list.
 
 /// One shell dialect.

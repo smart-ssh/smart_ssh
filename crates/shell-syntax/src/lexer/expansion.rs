@@ -167,7 +167,7 @@ impl Lexer<'_> {
     /// `$((`: arithmetic. Some shells read `$((` without a matching `))` as
     /// `$(` and a subshell, others refuse it, so an attempt that does not end
     /// in `))` is refused as a whole class and never read the other way
-    /// (ADR 0178); the reading of one `$((` cannot depend on what came before.
+    /// (ADR 0179); the reading of one `$((` cannot depend on what came before.
     fn arithmetic(&mut self) -> Res<WordPart> {
         let start = self.pos;
         let parts = self.nested(|lexer| {

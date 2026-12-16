@@ -238,7 +238,7 @@ fn nested_quotes_inside_command_substitution() {
 #[test]
 fn a_case_statement_inside_command_substitution_is_refused() {
     // Compound commands in a nested list are refused until the parser reads
-    // them (ADR 0178); the `)` of a pattern would end the list otherwise.
+    // them (ADR 0179); the `)` of a pattern would end the list otherwise.
     for input in [
         "echo $(case x in a) echo 1;; b|c) echo 2;; esac) done",
         "echo $(case x in a) echo 1 ; esac) done",

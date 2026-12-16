@@ -56,7 +56,7 @@ impl Lexer<'_> {
                     parts.push(self.process_substitution()?);
                 }
                 b'(' if parts.is_empty() => break,
-                // Glued to word text: see the refusal list in ADR 0178.
+                // Glued to word text: see the refusal list in ADR 0179.
                 b'(' => return Err(LexError::AmbiguousConstruct),
                 _ if ends_word(byte) => break,
                 b'\\' => parts.push(self.escape()?),
