@@ -1148,10 +1148,11 @@ fn failed_set_program_never_falls_back() {
 }
 
 #[test]
-fn default_open_route_uses_a_launcher_only_on_linux_and_wsl() {
+fn default_open_route_uses_a_launcher_only_on_linux() {
     use app_logic::local_open::DesktopOs;
     let any = |_: &str| true;
-    for os in [DesktopOs::Linux, DesktopOs::Wsl] {
+    assert_eq!(default_open_route(DesktopOs::Wsl, any), DefaultOpen::Plugin);
+    for os in [DesktopOs::Linux] {
         assert_eq!(
             default_open_route(os, any),
             DefaultOpen::Launcher("xdg-open", &[])
@@ -1171,6 +1172,50 @@ fn default_open_route_uses_a_launcher_only_on_linux_and_wsl() {
         default_open_route(DesktopOs::Windows, any),
         DefaultOpen::Plugin
     );
+}
+
+#[test]
+fn set_program_goes_to_the_plugin_and_only_no_program_to_the_launcher() {
+    use app_logic::local_open::DesktopOs;
+    use std::cell::RefCell;
+    let path = std::path::Path::new("/tmp/a.txt");
+    let calls = RefCell::new(Vec::new());
+    let run = |open_with: Option<&str>| {
+        calls.borrow_mut().clear();
+        open_with_program_or_default(
+            DesktopOs::Linux,
+            |_| true,
+            path,
+            open_with.map(String::from),
+            |p, _, _| {
+                calls.borrow_mut().push(format!("launcher:{p}"));
+                Ok(())
+            },
+            |_, w| {
+                calls.borrow_mut().push(format!("plugin:{w:?}"));
+                Ok(())
+            },
+        )
+        .unwrap();
+        calls.borrow().clone()
+    };
+    assert_eq!(run(Some("/usr/bin/ed")), ["plugin:Some(\"/usr/bin/ed\")"]);
+    assert_eq!(run(None), ["launcher:xdg-open"]);
+    // WSL has no Linux launcher route: the plugin gets no program.
+    let mut seen = Vec::new();
+    open_with_program_or_default(
+        DesktopOs::Wsl,
+        |_| true,
+        path,
+        None,
+        |_, _, _| panic!("WSL never uses a Linux launcher"),
+        |_, w| {
+            seen.push(w);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(seen, [None]);
 }
 
 #[test]

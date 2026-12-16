@@ -480,11 +480,13 @@ Die Bearbeitungskopie behält den Originalnamen.
   Fehler meldet. Unter Linux gibt es keinen Ersatz, weil es keinen
   portablen Standard-Texteditor gibt; dort gilt das Standardprogramm als
   gescheitert, wenn sich kein Programm für den Typ findet (das Startprogramm
-  meldet einen Fehler), und die Meldung unten erscheint. Die App startet dort
+  meldet einen Fehler), und die Meldung unten erscheint. Unter WSL gilt das
+  nicht: dort öffnet die App die Datei über die Systemfunktion, die zuerst
+  die Windows-Shell nutzt, sodass ein für den Typ registriertes
+  Windows-Programm sie öffnet. Die App startet dort
   nacheinander `xdg-open`, `gio open`, `gnome-open` oder `kde-open` (das erste
   vorhandene) und wartet nur kurz auf einen Fehler; läuft das Startprogramm
-  dann noch, gilt die Datei als geöffnet. Ist keines davon installiert (auch
-  unter WSL), öffnet die App die Datei wie sonst über die Systemfunktion;
+  dann noch, gilt die Datei als geöffnet. Ist keines davon installiert, öffnet die App die Datei wie sonst über die Systemfunktion;
   das gilt nicht als fehlendes Programm. Der Ersatz gilt
   nie für einen Programmtyp und nie für ein festgelegtes Programm, das
   scheitert; er startet nie eine Shell, einen Interpreter oder ein Programm,

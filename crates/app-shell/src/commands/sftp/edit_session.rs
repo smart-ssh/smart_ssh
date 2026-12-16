@@ -385,17 +385,21 @@ pub async fn open_edit_copy(
         &apps,
         &crate::edit_copies::refused_program_dirs(),
         |path, open_with| {
-            if open_with.is_none() {
-                if let DefaultOpen::Launcher(program, args) = default_open_route(os, on_path) {
-                    // Blocks for the report window (2 s) at most; the
-                    // command is user-initiated and rare, so a runtime
-                    // worker waiting that long is acceptable.
-                    return run_launcher(program, args, path, LAUNCHER_REPORT_WINDOW);
-                }
-            }
-            app.opener()
-                .open_path(path.to_string_lossy().into_owned(), open_with)
-                .map_err(|e| e.to_string())
+            open_with_program_or_default(
+                os,
+                on_path,
+                path,
+                open_with,
+                // Blocks for the report window (2 s) at most; the command
+                // is user-initiated and rare, so a runtime worker waiting
+                // that long is acceptable.
+                |program, args, path| run_launcher(program, args, path, LAUNCHER_REPORT_WINDOW),
+                |path, open_with| {
+                    app.opener()
+                        .open_path(path.to_string_lossy().into_owned(), open_with)
+                        .map_err(|e| e.to_string())
+                },
+            )
         },
         text_editor_fallback(os),
         |editor, path| editor.run(path),
@@ -432,17 +436,38 @@ pub(super) fn open_edit_copy_with<E>(
     open_or_fall_back(program_set, opened, fallback, |editor| run(editor, &path))
 }
 
+/// Starts `path`: a set program always goes to `plugin` with that program
+/// and never to a launcher; only without a set program the default
+/// application is started as `default_open_route` says (`launcher` for a
+/// Linux launcher, otherwise `plugin` with no program).
+pub(super) fn open_with_program_or_default(
+    os: app_logic::local_open::DesktopOs,
+    available: impl Fn(&str) -> bool,
+    path: &std::path::Path,
+    open_with: Option<String>,
+    launcher: impl FnOnce(&'static str, &'static [&'static str], &std::path::Path) -> Result<(), String>,
+    plugin: impl FnOnce(&std::path::Path, Option<String>) -> Result<(), String>,
+) -> Result<(), String> {
+    if open_with.is_none() {
+        if let DefaultOpen::Launcher(program, args) = default_open_route(os, available) {
+            return launcher(program, args, path);
+        }
+    }
+    plugin(path, open_with)
+}
+
 /// How the default application is started (no program set for the type).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DefaultOpen {
-    /// Through the opener plugin (macOS, Windows, and Linux/WSL without any
-    /// known launcher: the plugin knows the WSL Windows-shell path).
+    /// Through the opener plugin (macOS, Windows, WSL – the plugin tries the
+    /// Windows shell first, so a type with a registered Windows program
+    /// opens – and Linux without any known launcher).
     Plugin,
     /// Through this launcher, whose exit status is read.
     Launcher(&'static str, &'static [&'static str]),
 }
 
-/// Launchers tried in order on Linux and WSL.
+/// Launchers tried in order on Linux.
 const LINUX_LAUNCHERS: &[(&str, &[&str])] = &[
     ("xdg-open", &[]),
     ("gio", &["open"]),
@@ -452,15 +477,16 @@ const LINUX_LAUNCHERS: &[(&str, &[&str])] = &[
 
 /// How to start the default application on `os`; `available(program)` tells
 /// whether a launcher is installed. The plugin starts `xdg-open` detached
-/// and reports success whether or not a handler exists, so on Linux/WSL the
+/// and reports success whether or not a handler exists, so on Linux the
 /// launcher is started here; without any launcher the plugin is used as
-/// before ("no launcher" is not "no handler").
+/// before ("no launcher" is not "no handler"). WSL always uses the plugin,
+/// which tries the Windows shell before any Linux launcher.
 pub(super) fn default_open_route(
     os: app_logic::local_open::DesktopOs,
     available: impl Fn(&str) -> bool,
 ) -> DefaultOpen {
     use app_logic::local_open::DesktopOs;
-    if !matches!(os, DesktopOs::Linux | DesktopOs::Wsl) {
+    if !matches!(os, DesktopOs::Linux) {
         return DefaultOpen::Plugin;
     }
     LINUX_LAUNCHERS
