@@ -158,3 +158,21 @@ async fn test_probe_recognises_fish_by_its_version() {
         .with_response(FISH_PROBE, output("fish:"));
     assert_eq!(unknown.probe_command_shell().await, CommandShell::Other);
 }
+
+/// A shell that names itself, or prints the probe text literally, is never
+/// asked for `$FISH_VERSION`, so a version variable inherited from the
+/// environment cannot make it pass for fish.
+#[tokio::test]
+async fn test_probe_does_not_ask_a_named_shell_for_fish() {
+    use ssh_manager_core::ssh::{SshTransport, FISH_PROBE, SHELL_PROBE};
+    for first in ["shell:ksh93", "shell:rbash", "shell:$0"] {
+        let mut transport = MockSshTransport::default()
+            .with_response(SHELL_PROBE, output(first))
+            .with_response(FISH_PROBE, output("fish:3.7.1"));
+        assert_eq!(
+            transport.probe_command_shell().await,
+            CommandShell::Other,
+            "{first}"
+        );
+    }
+}

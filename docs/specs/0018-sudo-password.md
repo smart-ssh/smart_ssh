@@ -227,18 +227,21 @@ Nach Filter-Engine und Bestätigung gilt für das freigegebene Kommando:
   fish, csh, tcsh oder zsh erkannt ist (Name aus der Prüfung beim Verbinden);
   bei jeder anderen oder unbekannten Shell läuft das Kommando unverändert
   ohne Passwort und das Ergebnis nennt den Grund (die Shell ist nicht
-  erkannt). fish hat kein `$0`; es wird deshalb an der gesetzten
-  Versionsvariable erkannt. Die zweite Voraussetzung gilt dort nicht sicher: csh liest z. B. einen
+  erkannt). fish hat kein `$0`; es wird deshalb nur dann erkannt, wenn die
+  Prüfung einen leeren Namen liefert und eine zweite Prüfung eine
+  Versionsnummer meldet. Eine Shell, die sich mit Namen meldet, gilt nie als
+  fish, auch wenn eine Versionsvariable aus der Umgebung vorhanden ist. Die zweite Voraussetzung gilt dort nicht sicher: csh liest z. B. einen
   Backslash in doppelten Quotes nicht als Escape, ein Anführungszeichen
   endet dann früher, und ein Operator dahinter macht aus dem Aufruf eine
   Kette, die im Hintergrund läuft. Das Passwort geht dort deshalb nur an
   einen `sudo`-Aufruf, in dem nach `sudo` keines der Zeichen
-  `& | ; \ # ( ) $ < > !`, kein Backtick, kein Zeilenumbruch und kein
-  Wagenrücklauf (Carriage Return) vorkommt und kein Wort mit `=` (zsh
-  expandiert `=cmd`) oder `~` (Home-Verzeichnis) beginnt, auch nicht in
-  Quotes. Jedes andere `sudo`-Kommando läuft unverändert
+  `& | ; \ # ( ) $ < > ! ^ % = ~`, kein Backtick, kein Zeilenumbruch und kein
+  Wagenrücklauf (Carriage Return) vorkommt, auch nicht in Quotes (`=` und
+  `~` expandieren am Wortanfang, den die Shells je nach Quote-Regel
+  verschieden bestimmen). Jedes andere `sudo`-Kommando läuft unverändert
   ohne Passwort, und das Ergebnis eines fehlgeschlagenen Aufrufs nennt den
-  Grund. Auf einer nicht erkannten Login-Shell (z. B. cmd) wird die
+  Grund (eine erkannte Shell mit solchen Zeichen, oder eine nicht erkannte
+  Shell: je ein eigener Hinweis). Auf einer nicht erkannten Login-Shell (z. B. cmd) wird die
   Form gar nicht erst gebildet. Das Ende ohne Zuweisung und ohne `sudo -k` (Abschnitt 5, Punkt 1)
   heißt für diese Shells: Die gespeicherten Anmeldedaten bleiben bis zum
   Ablauf der `sudo`-eigenen Frist bestehen.

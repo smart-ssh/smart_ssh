@@ -109,10 +109,12 @@ the proposed command or path text as is**, without redaction
   shell that reads the ending as POSIX; on a login shell recognised as fish,
   csh, tcsh or zsh the command has no `sudo -k` and the credentials stay cached until
   sudo's own timeout. On any other
-  shell the password is not sent. On a login shell the
-  session does not read as POSIX (such as csh or tcsh), only a call with
-  none of the characters such a shell may read as syntax after `sudo`, even
-  inside quotes, gets the password. The transport writes the password once, only if the prompt marker is the whole
+  shell the password is not sent. On a recognised non-POSIX login shell
+  (fish, csh, tcsh, zsh), only a call with none of the characters such a
+  shell may read as syntax or expand after `sudo` (`& | ; \ # ( ) $ < > ! ^ %
+  = ~`, a backtick, a line break), even inside quotes, gets the password.
+  fish is recognised only from an empty shell name plus a version number
+  reported by the server, never from a shell that names itself. The transport writes the password once, only if the prompt marker is the whole
   last line of stderr (a shell echoing the command line carries it directly after a
   quote character rather than at a line start, so that never counts, however it chunks its writes) before anything on stdout, and closes stdin right after it; after
   the first stdout byte nothing is written in that run. So within a run the
