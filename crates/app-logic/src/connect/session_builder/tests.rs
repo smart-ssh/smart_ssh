@@ -181,6 +181,7 @@ async fn fixture(
         pending_auth_prompts: Default::default(),
         connect_attempts: Default::default(),
         pending_action_confirmations: ConfirmationRegistry::new(),
+        pending_request_hub: Default::default(),
         running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
         mcp: crate::state::McpState::default(),
         rate_limit_registry: ai_providers::RateLimitRegistry::new(),
@@ -607,8 +608,8 @@ async fn test_shell_probe_sets_the_command_shell() {
     let fx = fixture(InMemoryCredentialStore::new(), None).await;
     for (answer, expected) in [
         (ok("shell:bash"), CommandShell::Posix),
-        (ok("shell:-zsh"), CommandShell::Other),
-        (ok("shell:fish"), CommandShell::Other),
+        (ok("shell:-zsh"), CommandShell::Status),
+        (ok("shell:fish"), CommandShell::Status),
         (Err(()), CommandShell::Other),
     ] {
         let transport = ScriptedTransport {
@@ -630,7 +631,7 @@ async fn test_shell_probe_sets_the_command_shell() {
         .await;
         let built = run.built.expect("connect must not fail");
         assert_eq!(
-            built.session.safety.posix_shell.load(Ordering::SeqCst),
+            (built.session.safety.command_shell() == CommandShell::Posix),
             expected == CommandShell::Posix,
             "{answer:?}"
         );
@@ -663,7 +664,7 @@ async fn test_transport_shell_is_used_without_probe() {
     )
     .await;
     let built = run.built.expect("connect must not fail");
-    assert!(!built.session.safety.posix_shell.load(Ordering::SeqCst));
+    assert!(!(built.session.safety.command_shell() == CommandShell::Posix));
     let commands = run.commands.lock().unwrap();
     assert_eq!(commands[0], "uname -a");
     assert!(commands[1..].iter().all(|c| c.contains("sftp-server")));
@@ -824,7 +825,7 @@ impl SshTransport for CapabilityTransport {
         if self.subsystem {
             Ok(sftp_with_file())
         } else {
-            Err(SshError::ChannelError("subsystem refused".into()))
+            Err(SshError::SftpUnavailable("subsystem refused".into()))
         }
     }
     async fn open_sftp_via_exec(
@@ -986,6 +987,69 @@ async fn test_session_tools_and_prompt_follow_the_capabilities() {
         .system_context
         .contains("does not allow running commands"));
     assert!(!ctx.system_context.contains("offers no file access"));
+}
+
+/// Issue #1847: connect and a chat message build the prompt and the action
+/// list through the same function, so for the same server and capabilities
+/// the result is the same.
+#[tokio::test]
+async fn test_connect_and_send_turn_get_the_same_prompt_and_actions() {
+    let fx = fixture(InMemoryCredentialStore::new(), None).await;
+    let server = fx.server.clone();
+    let built = build_session(
+        &fx.state,
+        Box::new(CapabilityTransport {
+            exec: Exec::Works,
+            subsystem: false,
+            sftp_over_exec: false,
+            shell: true,
+            never_answers: false,
+        }),
+        SessionBuildInput {
+            server_id: server.id,
+            session_id: uuid::Uuid::new_v4(),
+            server: server.clone(),
+            resume: None,
+            persist_chat_session: false,
+            active_config: fx.config.clone(),
+            ai_provider: Box::new(NoopAi),
+            ai_provider_budget: Arc::new(ProviderBudgetGuard::new()),
+            scope_lookup: ScopeLookup {
+                scope: None,
+                incomplete: false,
+            },
+            prompt_language: PromptLanguage::En,
+            second_opinion: None,
+            second_opinion_setup_failed: false,
+            injection_check: None,
+            red_risk_always_confirm: true,
+        },
+    )
+    .await
+    .unwrap();
+    let session = built.session;
+
+    // What the chat turn does: same inputs, the live capabilities.
+    let turn = build_session_prompt_context(SessionPromptInput {
+        language: PromptLanguage::En,
+        server_name: &server.name,
+        server_id: &server.id,
+        tags: &server.tags,
+        local_notes: "",
+        capabilities: session.capabilities(),
+        extension: None,
+        extension_scope: None,
+        redactor: &session.redactor,
+        profile_store: fx.state.profile_store.as_ref(),
+        policy_store: &fx.state.policy_store,
+    })
+    .await;
+
+    let ctx = session.ai.context.lock().await;
+    assert_eq!(ctx.system_context, turn.parts.assemble());
+    assert_eq!(ctx.available_actions, turn.available_actions);
+    // The capability section is in there, i.e. the comparison is not vacuous.
+    assert!(ctx.system_context.contains("offers no file access (SFTP)"));
 }
 
 #[tokio::test]
@@ -1327,5 +1391,45 @@ async fn test_hanging_command_shell_check_ends_within_the_deadline() {
         built.session.capabilities(),
         caps(ShellCapability::Unknown, true, false, false)
     );
-    assert!(!built.session.safety.posix_shell.load(Ordering::SeqCst));
+    assert!(!(built.session.safety.command_shell() == CommandShell::Posix));
+}
+
+/// Issue #1846: a refusal of the SFTP subsystem seen at connect is handed to
+/// the session; the per-message retry does not ask again (even if the server
+/// would now open it), while a session without that refusal does retry.
+#[tokio::test]
+async fn test_refusal_at_connect_is_remembered_by_the_session() {
+    struct OpensSftp;
+    #[async_trait]
+    impl SshTransport for OpensSftp {
+        async fn execute(&mut self, _: &str) -> Result<CommandOutput, SshError> {
+            unreachable!()
+        }
+        async fn open_shell(&mut self, _: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+            unreachable!()
+        }
+        async fn open_sftp(
+            &mut self,
+        ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+            Ok(sftp_with_file())
+        }
+        async fn disconnect(&mut self) -> Result<(), SshError> {
+            Ok(())
+        }
+    }
+    let mut built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    assert!(!built.session.capabilities().sftp);
+    built
+        .session
+        .set_transport_for_tests(crate::session::SessionTransport::new(Box::new(OpensSftp)));
+    built.session.retry_sftp_open_for_tools().await;
+    assert!(!built.session.capabilities().sftp);
 }

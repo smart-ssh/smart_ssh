@@ -179,4 +179,6 @@
 | 0174 | Security settings and host keys in the database: cache, write order, backup | Accepted | [0174-security-data-in-database-decisions.md](0174-security-data-in-database-decisions.md) |
 | 0175 | Backup before an AI file write: check the content by re-reading the path | Accepted | [0175-backup-content-check-by-reread.md](0175-backup-content-check-by-reread.md) |
 | 0176 | Shell syntax in its own crate | Accepted | [0176-shell-syntax-in-its-own-crate.md](0176-shell-syntax-in-its-own-crate.md) |
-| 0177 | Diff preview: refine to characters only inside short words | Accepted | [0177-diff-preview-refine-only-short-words.md](0177-diff-preview-refine-only-short-words.md) |
+| 0177 | Notifications for waiting requests: decisions the issue left open | Accepted | [0177-pending-request-notification-decisions.md](0177-pending-request-notification-decisions.md) |
+| 0178 | Deleting an AI provider: row and key in one transaction | Accepted | [0178-ai-provider-delete-row-and-key-in-one-transaction.md](0178-ai-provider-delete-row-and-key-in-one-transaction.md) |
+| 0179 | Diff preview: refine to characters only inside short words | Accepted | [0179-diff-preview-refine-only-short-words.md](0179-diff-preview-refine-only-short-words.md) |

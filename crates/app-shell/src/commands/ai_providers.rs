@@ -64,17 +64,13 @@ pub async fn update_ai_provider(
     .await
 }
 
-/// Spec 0007, Abschnitt 8.2: ein aktiver Provider wird nicht gelöscht; erst
-/// dann das Credential, dann die DB-Zeile. Works for a config whose
-/// extension kind is not registered (issue #1637).
+/// Spec 0007, Abschnitt 8.2: ein aktiver Provider wird nicht gelöscht; Zeile
+/// und Schlüssel verschwinden in einer Transaktion (ADR 0178).
+///
+/// Works for a config whose extension kind is not registered (issue #1637).
 #[tauri::command]
 pub async fn delete_ai_provider(state: State<'_, AppState>, id: ProviderId) -> CommandResult<()> {
-    ai_provider_management::delete(
-        &state.ai_provider_store,
-        state.credential_store.as_ref(),
-        id,
-    )
-    .await
+    ai_provider_management::delete(&state.ai_provider_store, id).await
 }
 
 #[tauri::command]
@@ -226,8 +222,10 @@ pub enum TestAiProviderCredentialsResult {
 /// einzelne, minimale Nutzernachricht ("Hi") — geht durch denselben
 /// Redaction-sicheren Fehler-Logging-Pfad wie jeder reguläre Chat-Request
 /// (Spec 0049, Fund 2), kein Sonderfall für den Testen-Button nötig. Führende
-/// Bestätigungsanfragen des Providers werden als abgebrochen aufgelöst
-/// (höchstens `MAX_CREDENTIAL_TEST_EVENTS`); das erste andere Stream-Event
+/// Bestätigungsanfragen des Providers werden als abgebrochen aufgelöst;
+/// `Retrying`, `ProviderActivity`, `RequestUsage`, `Usage`, `WebActivity`
+/// und `WebContentIngested` werden übersprungen. Alle zusammen sind durch
+/// `MAX_CREDENTIAL_TEST_EVENTS` begrenzt; das erste andere Stream-Event
 /// entscheidet, danach wird der Stream verworfen (nicht bis zum Ende
 /// durchlaufen) — für eine Verbindungs-/
 /// Auth-Prüfung reicht das, eine vollständige generierte Antwort
@@ -472,7 +470,8 @@ async fn test_extension_credentials(
     }
 }
 
-/// Upper bound on events read while skipping leading confirmation requests.
+/// Upper bound on events read while skipping confirmation requests and
+/// progress events (see `classify_credential_test_result`).
 const MAX_CREDENTIAL_TEST_EVENTS: usize = 8;
 
 /// Von `test_ai_provider_credentials` losgelöst, damit sich das
@@ -504,11 +503,13 @@ async fn classify_credential_test_result(
     )
     .await;
     let mut events = provider.send(context);
-    // Issue #1811: a provider may open with confirmation requests. Nobody can
-    // answer here, so each one is resolved as cancelled and the next event
-    // decides. The bound only stops an endless run of confirmations; if it is
-    // reached, the result falls through to `Valid`. `events` is dropped
-    // afterwards instead of being read to the end.
+    // Issues #1811, #1919: a provider may open with confirmation requests or
+    // progress events. Nobody can answer here, so each confirmation is
+    // resolved as cancelled; those and `Retrying`, `ProviderActivity`,
+    // `RequestUsage`, `Usage`, `WebActivity` and `WebContentIngested` are
+    // skipped and the next event decides. The bound counts skipped events
+    // too; if it is reached, the result falls through to `Valid`. `events` is
+    // dropped afterwards instead of being read to the end.
     let mut deciding_event = None;
     for _ in 0..MAX_CREDENTIAL_TEST_EVENTS {
         match events.next().await {
@@ -516,6 +517,14 @@ async fn classify_credential_test_result(
                 &request.request_id,
                 ssh_manager_core::ai::ConfirmationOutcome::Cancelled,
             ),
+            Some(
+                AiEvent::Retrying { .. }
+                | AiEvent::ProviderActivity(_)
+                | AiEvent::RequestUsage(_)
+                | AiEvent::Usage { .. }
+                | AiEvent::WebActivity(_)
+                | AiEvent::WebContentIngested,
+            ) => {}
             other => {
                 deciding_event = other;
                 break;
@@ -615,6 +624,139 @@ mod credential_test_tests {
 
         assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
         assert_eq!(provider.resolved().len(), MAX_CREDENTIAL_TEST_EVENTS);
+    }
+
+    fn retrying() -> AiEvent {
+        AiEvent::Retrying {
+            attempt: 1,
+            max_attempts: 3,
+            delay_secs: 1,
+        }
+    }
+
+    fn activity() -> AiEvent {
+        AiEvent::ProviderActivity(ssh_manager_core::ai::ProviderActivity {
+            id: "a".to_string(),
+            kind: ssh_manager_core::ai::ProviderActivityKind::Notice,
+            title: "t".to_string(),
+            detail: None,
+            status: ssh_manager_core::ai::ProviderActivityStatus::Running,
+        })
+    }
+
+    #[tokio::test]
+    async fn test_leading_retry_then_auth_failure_yields_authentication_failed() {
+        let provider = MockAiProvider::new(vec![
+            retrying(),
+            AiEvent::Error(AiError::AuthenticationFailed),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(
+            result,
+            TestAiProviderCredentialsResult::AuthenticationFailed
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_leading_activity_then_network_error_yields_unreachable() {
+        let provider = MockAiProvider::new(vec![
+            activity(),
+            AiEvent::Error(AiError::NetworkError("down".to_string())),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        match result {
+            TestAiProviderCredentialsResult::Unreachable { code, .. } => {
+                assert_eq!(code, Some("AI_NETWORK_ERROR"));
+            }
+            other => panic!("erwartet: Unreachable, war: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_leading_request_usage_then_text_yields_valid() {
+        let provider = MockAiProvider::new(vec![
+            AiEvent::RequestUsage(Default::default()),
+            AiEvent::TextDelta("Hi".to_string()),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
+    }
+
+    #[tokio::test]
+    async fn test_each_skipped_event_kind_lets_auth_failure_decide() {
+        let skipped = vec![
+            retrying(),
+            activity(),
+            AiEvent::RequestUsage(Default::default()),
+            AiEvent::Usage { input_tokens: 1 },
+            AiEvent::WebActivity(ssh_manager_core::ai::WebActivity {
+                kind: ssh_manager_core::ai::WebActivityKind::Search,
+                input: "q".to_string(),
+                results: Vec::new(),
+                cited: Vec::new(),
+                content: None,
+                content_truncated: false,
+                error_code: None,
+            }),
+            AiEvent::WebContentIngested,
+        ];
+        for event in skipped {
+            let label = format!("{event:?}");
+            let provider =
+                MockAiProvider::new(vec![event, AiEvent::Error(AiError::AuthenticationFailed)]);
+
+            let result = classify_credential_test_result(&provider).await;
+
+            assert!(
+                matches!(
+                    result,
+                    TestAiProviderCredentialsResult::AuthenticationFailed
+                ),
+                "{label} must be skipped"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_confirmation_then_retry_then_auth_failure_cancels_once() {
+        let provider = MockAiProvider::new(vec![
+            confirmation("r1"),
+            retrying(),
+            AiEvent::Error(AiError::AuthenticationFailed),
+        ]);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(
+            result,
+            TestAiProviderCredentialsResult::AuthenticationFailed
+        ));
+        assert_eq!(
+            provider.resolved(),
+            vec![(
+                "r1".to_string(),
+                ssh_manager_core::ai::ConfirmationOutcome::Cancelled
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_skipped_events_count_against_the_bound() {
+        let mut events: Vec<AiEvent> = (0..MAX_CREDENTIAL_TEST_EVENTS)
+            .map(|_| retrying())
+            .collect();
+        events.push(AiEvent::Error(AiError::AuthenticationFailed));
+        let provider = MockAiProvider::new(events);
+
+        let result = classify_credential_test_result(&provider).await;
+
+        assert!(matches!(result, TestAiProviderCredentialsResult::Valid));
     }
 
     #[tokio::test]

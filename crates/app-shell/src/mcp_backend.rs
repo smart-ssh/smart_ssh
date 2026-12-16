@@ -111,32 +111,6 @@ impl AppMcpBackend {
         )
         .await
     }
-
-    /// Spec 0028, Abschnitt 9a: native OS-Benachrichtigung für eine
-    /// wartende MCP-Bestätigung — aufdringlicher als der stille
-    /// Hintergrund-Tab-Indikator aus Spec 0017, absichtlich, da eine
-    /// externe Anfrage einen anderen Dringlichkeitsgrad hat als ein
-    /// Ergebnis aus dem eigenen, ohnehin aktiv verfolgten Chat. Rein
-    /// informativ/best-effort: schlägt das Zeigen fehl (z. B. Berechtigung
-    /// verweigert), wird das nur geloggt, nie ein Fehler an den MCP-Client
-    /// zurückgegeben — die eigentliche Aktion läuft unabhängig davon
-    /// normal weiter.
-    fn notify_pending_confirmation(&self, server_name: &str, client_name: Option<&str>) {
-        use tauri_plugin_notification::NotificationExt;
-
-        let requester = client_name.unwrap_or("Ein externes Tool (MCP)");
-        let body = format!("{requester} möchte eine Aktion auf '{server_name}' ausführen.");
-        if let Err(err) = self
-            .app
-            .notification()
-            .builder()
-            .title("Smart SSH: Bestätigung erforderlich")
-            .body(body)
-            .show()
-        {
-            tracing::warn!(error = %err, "mcp notification could not be shown");
-        }
-    }
 }
 
 #[async_trait::async_trait]
@@ -173,16 +147,8 @@ impl McpBackend for AppMcpBackend {
             return Err(LookupError::UnknownServer);
         }
 
-        let state = self.state();
-        let server_name = state
-            .profile_store
-            .get_server(&server_id)
-            .await
-            .map(|s| s.name)
-            .unwrap_or_else(|_| server_id.0.to_string());
-
-        // Issue #68: gekürzter Name auch für Benachrichtigung und
-        // Bestätigungsdialog, nicht nur für Schlüssel und Tab.
+        // Issue #68: gekürzter Name auch für den Bestätigungsdialog und die
+        // Benachrichtigung, nicht nur für Schlüssel und Tab.
         let client_name = normalize_client_name(client_name.as_deref());
 
         let (session_id, session) =
@@ -203,8 +169,6 @@ impl McpBackend for AppMcpBackend {
                     });
                 }
             };
-
-        self.notify_pending_confirmation(&server_name, client_name.as_deref());
 
         // Issue #881: the action runs as a task of the *session* scope, so
         // closing the session cancels it. Cancellation drops the future and

@@ -93,7 +93,8 @@ bleibt bestätigungspflichtig.
   beide Wörter höchstens 32 Zeichen lang sind, keines in einer Zeichenfolge
   ohne Leerraum liegt, die wie ein Schlüssel, Hash oder eine Base64-/Hex-Folge
   aussieht (ein Wort ab 12 Zeichen mit Buchstaben und Ziffern gemischt, ein
-  Hex-Wort ab 7 Zeichen mit mindestens einem Buchstaben, oder mehrere durch
+  Wort ab 7 Zeichen mit mindestens einem Buchstaben, das bis auf höchstens
+  zwei Zeichen aus Hex-Ziffern besteht, oder mehrere durch
   Trennzeichen verbundene Hex-Stücke (drei, bei nur Ziffern vier) wie bei Fingerabdruck, MAC-Adresse oder
   UUID), die Hälfte seiner Zeichen gemeinsam ist und der Unterschied höchstens
   drei getrennte Stellen hat (`port: 80` → `port: 8080`

@@ -33,7 +33,7 @@ export const REFINE_MAX_CHAR_PRODUCT = 2_000_000;
 const MAX_REFINE_GAPS = 3;
 
 /** A changed word longer than this is not refined to characters; it is shown
- * as a whole removed and added word (ADR 0177: when in doubt, separate). */
+ * as a whole removed and added word (ADR 0179: when in doubt, separate). */
 const MAX_REFINE_CHARS = 32;
 
 /** Work done per candidate (or per line) that must not grow with the length
@@ -93,7 +93,7 @@ function isHexRun(pieces: number, letter: boolean): boolean {
  * and digits, a word of 7+ characters that is mostly hex digits, or hex pieces
  * of a fingerprint/MAC/UUID. Such values are never refined to characters, and
  * their separators do not count towards line similarity: two unrelated keys
- * must not read as one edited line (ADR 0177). One pass over the tokens. */
+ * must not read as one edited line (ADR 0179). One pass over the tokens. */
 function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
   const flags: boolean[] = new Array(tokens.length).fill(false);
   let from = 0;
