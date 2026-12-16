@@ -116,7 +116,9 @@ fn session_with_ai_transport_and_server_id(
             risk_second_opinion_budget: None,
             // Spec 0092, A1.2: standardmäßig „an", wie in der App.
             red_risk_always_confirm: true,
-            posix_shell: std::sync::atomic::AtomicBool::new(true),
+            shell: crate::session::CommandShellCell::new(
+                ssh_manager_core::ssh::CommandShell::Posix,
+            ),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),

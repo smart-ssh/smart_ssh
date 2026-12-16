@@ -10,7 +10,9 @@ use russh::{Channel, ChannelMsg};
 use ssh_manager_core::ssh::SshError;
 
 /// How long a server may take to answer a shell, exec or SFTP subsystem
-/// request before the call fails with `SshError::Timeout`.
+/// request before the call fails with `SshError::Timeout`. The limit applies
+/// per request (the PTY and the shell request of `open_shell` each get it)
+/// and also holds when the server sends output or `Eof` without replying.
 pub(crate) const REQUEST_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Most bytes of early output kept while waiting for a reply. russh refills
@@ -26,7 +28,8 @@ pub(crate) const EARLY_MAX_MESSAGES: usize = 1024;
 pub(crate) enum RequestReply {
     Accepted,
     Refused,
-    /// `Close`/`Eof` or the end of the channel came before any reply.
+    /// `Close` or the end of the channel came before any reply. (`Eof` alone
+    /// is not final: a server may send output and `Eof` and answer later.)
     Closed,
     /// No reply within the time limit.
     TimedOut,
@@ -56,7 +59,7 @@ impl ReplySource for Channel<Msg> {
     }
 }
 
-/// Output and exit messages a server sent before its reply, in arrival
+/// Output, exit messages and `Eof` a server sent before its reply, in arrival
 /// order, with a cap on bytes and message count.
 #[derive(Debug)]
 pub(crate) struct EarlyOutput {
@@ -109,8 +112,11 @@ impl EarlyOutput {
 }
 
 /// Waits up to `timeout` for `Success`/`Failure` to a request sent with
-/// `want_reply` (`None` = channel gone). With `early`, output and exit
-/// messages that a server sends before its reply are collected in arrival
+/// `want_reply` (`None` = channel gone). `Eof` does not end the wait: the
+/// server may still answer, so only `Close`, the end of the channel or the
+/// timeout do (a server that sends `Eof` and then nothing is held no longer
+/// than `timeout`). With `early`, output, exit messages and `Eof` that a
+/// server sends before its reply are collected in arrival
 /// order, so the consumer can replay them once the request was accepted;
 /// more than the buffer holds ends the wait with `Overflow`. Without `early`
 /// (SFTP subsystem: the server speaks only after the client's INIT) they are
@@ -125,12 +131,13 @@ pub(crate) async fn wait_for_request_reply(
             match source.next_msg().await {
                 Some(ChannelMsg::Success) => return RequestReply::Accepted,
                 Some(ChannelMsg::Failure) => return RequestReply::Refused,
-                Some(ChannelMsg::Close | ChannelMsg::Eof) | None => return RequestReply::Closed,
+                Some(ChannelMsg::Close) | None => return RequestReply::Closed,
                 Some(
                     msg @ (ChannelMsg::Data { .. }
                     | ChannelMsg::ExtendedData { .. }
                     | ChannelMsg::ExitStatus { .. }
-                    | ChannelMsg::ExitSignal { .. }),
+                    | ChannelMsg::ExitSignal { .. }
+                    | ChannelMsg::Eof),
                 ) => {
                     if let Some(buf) = early.as_deref_mut() {
                         if !buf.push(msg) {
@@ -149,7 +156,7 @@ pub(crate) async fn wait_for_request_reply(
 
 /// The server sent more output before answering a channel request than the
 /// early-output buffer holds (issue #1767).
-fn early_overflow_error() -> SshError {
+pub(crate) fn early_overflow_error() -> SshError {
     SshError::ChannelError(
         "Der Server hat vor seiner Antwort zu viel Ausgabe gesendet (The server sent too much output before answering the request)"
             .to_string(),
@@ -160,7 +167,6 @@ fn early_overflow_error() -> SshError {
 /// [`require_accepted`]; each call site passes the one for its request.
 pub(crate) const REQUEST_PTY: &str = "Terminal-Anfrage (PTY)";
 pub(crate) const REQUEST_SHELL: &str = "Shell-Anfrage";
-pub(crate) const REQUEST_SFTP: &str = "SFTP-Anfrage";
 pub(crate) const REQUEST_EXEC: &str = "Exec-Anfrage";
 
 /// Turns the outcome of [`wait_for_request_reply`] into a result and closes
@@ -287,6 +293,19 @@ mod tests {
         async fn close_channel(&mut self) {}
     }
 
+    /// One `Eof`, then nothing.
+    struct EofThenSilent(bool);
+    #[async_trait]
+    impl ReplySource for EofThenSilent {
+        async fn next_msg(&mut self) -> Option<ChannelMsg> {
+            if std::mem::take(&mut self.0) {
+                return Some(ChannelMsg::Eof);
+            }
+            std::future::pending().await
+        }
+        async fn close_channel(&mut self) {}
+    }
+
     async fn reply_to(msgs: Vec<Option<ChannelMsg>>) -> (RequestReply, VecDeque<ChannelMsg>) {
         let mut early = EarlyOutput::new();
         let r = wait_for_request_reply(
@@ -322,10 +341,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_close_eof_or_end_before_reply_is_closed() {
-        for m in [Some(ChannelMsg::Close), Some(ChannelMsg::Eof), None] {
-            assert_eq!(reply_to(vec![m]).await.0, RequestReply::Closed);
+    async fn test_close_or_end_before_reply_is_closed() {
+        for msgs in [
+            vec![Some(ChannelMsg::Close)],
+            vec![None],
+            vec![Some(ChannelMsg::Eof), Some(ChannelMsg::Close)],
+            vec![Some(ChannelMsg::Eof), None],
+        ] {
+            assert_eq!(reply_to(msgs).await.0, RequestReply::Closed);
         }
+    }
+
+    #[tokio::test]
+    async fn test_output_then_eof_then_success_is_replayed_and_accepted() {
+        let (r, early) = reply_to(vec![
+            Some(data(b"hi")),
+            Some(ChannelMsg::Eof),
+            Some(ChannelMsg::Success),
+        ])
+        .await;
+        assert_eq!(r, RequestReply::Accepted);
+        let early: Vec<_> = early.into_iter().collect();
+        assert_eq!(early.len(), 2);
+        assert!(matches!(&early[0], ChannelMsg::Data { data } if &data[..] == b"hi"));
+        assert!(matches!(early[1], ChannelMsg::Eof));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_eof_then_silence_times_out() {
+        let mut src = EofThenSilent(true);
+        let r = wait_for_request_reply(&mut src, REQUEST_REPLY_TIMEOUT, None).await;
+        assert_eq!(r, RequestReply::TimedOut);
+        let mut early = EarlyOutput::new();
+        let mut src = EofThenSilent(true);
+        let r = wait_for_request_reply(&mut src, REQUEST_REPLY_TIMEOUT, Some(&mut early)).await;
+        assert_eq!(r, RequestReply::TimedOut);
     }
 
     #[tokio::test]
@@ -447,10 +497,6 @@ mod tests {
             (
                 REQUEST_SHELL,
                 "Verbindung während der Shell-Anfrage geschlossen",
-            ),
-            (
-                REQUEST_SFTP,
-                "Verbindung während der SFTP-Anfrage geschlossen",
             ),
             (
                 REQUEST_EXEC,

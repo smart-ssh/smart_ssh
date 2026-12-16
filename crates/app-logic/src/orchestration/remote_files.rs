@@ -75,7 +75,10 @@ pub async fn ensure_sftp_open(session: &Session) -> Result<(), SshError> {
     // connect and the reconnect, never from here (this runs for AI file
     // actions, which must not start a process on the server).
     session
-        .open_normal_sftp(crate::sftp_open::Fallback::SubsystemOnly)
+        .open_normal_sftp(
+            crate::sftp_open::Fallback::SubsystemOnly,
+            crate::check_deadline::CheckDeadline::start(),
+        )
         .await
 }
 
