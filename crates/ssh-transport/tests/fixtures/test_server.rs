@@ -113,28 +113,27 @@ impl FirstLineSentWatch {
     }
 }
 
-/// Issue #1846: signals that the client closed a channel whose `sftp`
-/// subsystem request the server left unanswered (`silent-sftp` mode).
+/// Issue #1846: a one-shot event the server raises and a test waits for
+/// (e.g. "a subsystem request arrived", "the client closed that channel").
 #[derive(Default)]
-pub struct SilentSubsystemClosedWatch {
-    closed: tokio::sync::Notify,
-    closed_flag: std::sync::atomic::AtomicBool,
+pub struct Signal {
+    notify: tokio::sync::Notify,
+    flag: std::sync::atomic::AtomicBool,
 }
 
-impl SilentSubsystemClosedWatch {
-    fn mark_closed(&self) {
-        self.closed_flag
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        self.closed.notify_waiters();
+impl Signal {
+    fn raise(&self) {
+        self.flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.notify.notify_waiters();
     }
 
-    /// `true` if the client closed such a channel within `within`.
+    /// `true` if the event happens within `within`.
     #[allow(dead_code, reason = "used by tests/sftp_open_channel.rs only")]
-    pub async fn closed_within(&self, within: std::time::Duration) -> bool {
+    pub async fn raised_within(&self, within: std::time::Duration) -> bool {
         tokio::time::timeout(within, async {
             loop {
-                let notified = self.closed.notified();
-                if self.closed_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                let notified = self.notify.notified();
+                if self.flag.load(std::sync::atomic::Ordering::SeqCst) {
                     return;
                 }
                 notified.await;
@@ -156,6 +155,19 @@ enum SftpMode {
     CloseAfterAccept,
     /// Replies only after this many seconds, then serves SFTP normally.
     SlowReply(u64),
+    /// Confirms the channel open only after this many seconds.
+    SlowOpen(u64),
+}
+
+/// Issue #1846: signals of the cancellation tests (see [`Signal`]).
+#[derive(Default)]
+pub struct SftpOpenSignals {
+    /// A channel-open request arrived (before its delayed confirmation).
+    pub open_requested: Signal,
+    /// A `sftp` subsystem request arrived and is left unanswered.
+    pub subsystem_requested: Signal,
+    /// The client closed a channel opened or requested by those tests.
+    pub channel_closed: Signal,
 }
 
 /// ADR 0122, R4: Hält fest, welchen `permissions`-Wert der Client zuletzt
@@ -341,9 +353,9 @@ pub struct RunningTestServer {
     pub setstat_mode: Arc<SetstatModeWatch>,
     /// ADR 0122, R6 — s. [`FirstLineSentWatch`].
     pub first_line_sent: Arc<FirstLineSentWatch>,
-    /// Issue #1846 — s. [`SilentSubsystemClosedWatch`].
+    /// Issue #1846 — s. [`SftpOpenSignals`].
     #[allow(dead_code, reason = "read by tests/sftp_open_channel.rs only")]
-    pub silent_subsystem_closed: Arc<SilentSubsystemClosedWatch>,
+    pub sftp_open_signals: Arc<SftpOpenSignals>,
     /// Issue #632 — s. [`AuthAttemptLog`].
     pub auth_attempts: Arc<AuthAttemptLog>,
     shutdown: Option<oneshot::Sender<()>>,
@@ -422,8 +434,8 @@ impl RunningTestServer {
         let setstat_mode_for_loop = setstat_mode.clone();
         let first_line_sent = Arc::new(FirstLineSentWatch::default());
         let first_line_sent_for_loop = first_line_sent.clone();
-        let silent_closed = Arc::new(SilentSubsystemClosedWatch::default());
-        let silent_closed_for_loop = silent_closed.clone();
+        let sftp_open_signals = Arc::new(SftpOpenSignals::default());
+        let sftp_open_signals_for_loop = sftp_open_signals.clone();
         let auth_attempts = Arc::new(AuthAttemptLog::default());
         let auth_attempts_for_loop = auth_attempts.clone();
 
@@ -444,7 +456,7 @@ impl RunningTestServer {
                         let sudo_stdin = sudo_stdin_for_loop.clone();
                         let setstat_mode = setstat_mode_for_loop.clone();
                         let first_line_sent = first_line_sent_for_loop.clone();
-                        let silent_subsystem_closed = silent_closed_for_loop.clone();
+                        let sftp_open_signals = sftp_open_signals_for_loop.clone();
                         let auth_attempts = auth_attempts_for_loop.clone();
                         tokio::spawn(async move {
                             let handler = TestHandler {
@@ -454,8 +466,8 @@ impl RunningTestServer {
                 silent_shell: HashSet::new(),
                 silent_subsystem: false,
                 sftp_mode: SftpMode::Normal,
-                silent_subsystem_channels: HashSet::new(),
-                silent_subsystem_closed,
+                watched_channels: HashSet::new(),
+                sftp_open_signals,
                                 sftp_root,
                                 exec_channel,
                                 sudo_stdin,
@@ -482,7 +494,7 @@ impl RunningTestServer {
             sudo_stdin,
             setstat_mode,
             first_line_sent,
-            silent_subsystem_closed: silent_closed,
+            sftp_open_signals,
             auth_attempts,
             shutdown: Some(shutdown_tx),
             accept_task,
@@ -522,9 +534,10 @@ struct TestHandler {
     silent_subsystem: bool,
     /// Issue #1846: set by `sftp-mode <mode>`.
     sftp_mode: SftpMode,
-    /// Issue #1846: channels whose subsystem request was left unanswered.
-    silent_subsystem_channels: HashSet<ChannelId>,
-    silent_subsystem_closed: Arc<SilentSubsystemClosedWatch>,
+    /// Issue #1846: channels the cancellation tests watch (subsystem request
+    /// left unanswered, or open confirmation delayed).
+    watched_channels: HashSet<ChannelId>,
+    sftp_open_signals: Arc<SftpOpenSignals>,
     sftp_root: PathBuf,
     /// Spec 0085, A2.1/T14: bekommt nur das SFTP-Subsystem des über `exec`
     /// geöffneten Kanals mit — das normale `sftp`-Subsystem soll den Zähler
@@ -558,11 +571,12 @@ impl TestHandler {
             "close-instead-of-reply" => SftpMode::CloseInsteadOfReply,
             "close-after-accept" => SftpMode::CloseAfterAccept,
             other => match other
-                .strip_prefix("slow-reply ")
-                .and_then(|secs| secs.parse().ok())
+                .split_once(' ')
+                .and_then(|(kind, secs)| Some((kind, secs.parse().ok()?)))
             {
-                Some(secs) => SftpMode::SlowReply(secs),
-                None => {
+                Some(("slow-reply", secs)) => SftpMode::SlowReply(secs),
+                Some(("slow-open", secs)) => SftpMode::SlowOpen(secs),
+                _ => {
                     session.channel_failure(channel)?;
                     return Ok(());
                 }
@@ -796,7 +810,13 @@ impl Handler for TestHandler {
         // `TestHandler::channels`-Doc-Kommentar) — Exec/PTY/Shell brauchen
         // den gespeicherten Channel selbst nicht (sie arbeiten über
         // `session`+`ChannelId`), das Vorhalten stört sie also nicht.
-        self.channels.insert(channel.id(), channel);
+        let id = channel.id();
+        self.channels.insert(id, channel);
+        if let SftpMode::SlowOpen(secs) = self.sftp_mode {
+            self.watched_channels.insert(id);
+            self.sftp_open_signals.open_requested.raise();
+            tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+        }
         reply.accept().await;
         Ok(())
     }
@@ -1105,23 +1125,25 @@ impl Handler for TestHandler {
         Ok(())
     }
 
+    /// Issue #1846: tells the cancellation tests that the client closed a
+    /// watched channel.
+    async fn channel_close(
+        &mut self,
+        channel_id: ChannelId,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        if self.watched_channels.contains(&channel_id) {
+            self.sftp_open_signals.channel_closed.raise();
+        }
+        Ok(())
+    }
+
     /// Spec 0020, Abschnitt 3/6: `sftp`-Subsystem — bedient von
     /// [`SftpTestHandler`] gegen `self.sftp_root`. `russh_sftp::server::run`
     /// spawnt seine eigene Verarbeitungsschleife und kehrt sofort zurück
     /// (s. dessen Quelltext) — blockiert hier also nicht die Bearbeitung
     /// anderer, gleichzeitig offener Channels derselben Verbindung (z. B.
     /// ein parallel offenes Exec/PTY).
-    async fn channel_close(
-        &mut self,
-        channel_id: ChannelId,
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        if self.silent_subsystem_channels.contains(&channel_id) {
-            self.silent_subsystem_closed.mark_closed();
-        }
-        Ok(())
-    }
-
     async fn subsystem_request(
         &mut self,
         channel_id: ChannelId,
@@ -1129,7 +1151,8 @@ impl Handler for TestHandler {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         if self.silent_subsystem {
-            self.silent_subsystem_channels.insert(channel_id);
+            self.watched_channels.insert(channel_id);
+            self.sftp_open_signals.subsystem_requested.raise();
             return Ok(());
         }
         if name != "sftp" {
@@ -1137,7 +1160,7 @@ impl Handler for TestHandler {
             return Ok(());
         }
         match self.sftp_mode {
-            SftpMode::Normal => {}
+            SftpMode::Normal | SftpMode::SlowOpen(_) => {}
             SftpMode::CloseInsteadOfReply => {
                 session.close(channel_id)?;
                 return Ok(());

@@ -645,10 +645,21 @@ impl RusshTransport {
     /// deadline (or [`SFTP_OPEN_BACKSTOP`]) cuts this future off at any await
     /// point, and [`CloseOnDrop`] then closes the server-side channel.
     async fn open_sftp_inner(&mut self) -> Result<Box<dyn SftpSession>, SshError> {
-        let channel = self
-            .handle
-            .channel_open_session()
+        // The open runs in its own task: if the caller cancels while the
+        // server's confirmation is pending, the task still receives the
+        // channel and closes it (no receiver left) instead of leaking it.
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let handle = self.handle.clone();
+        let spawner = self.spawner.clone();
+        crate::sftp_tap::spawn_pump(self.spawner.as_ref(), "sftp-open-channel", async move {
+            let opened = handle.channel_open_session().await;
+            if let Err(Ok(orphan)) = tx.send(opened) {
+                drop(CloseOnDrop::new(orphan, spawner));
+            }
+        });
+        let channel = rx
             .await
+            .map_err(|_| SshError::SessionClosed("SFTP channel open was abandoned".to_string()))?
             .map_err(map_session_russh_error)?;
         let mut channel = CloseOnDrop::new(channel, self.spawner.clone());
         channel

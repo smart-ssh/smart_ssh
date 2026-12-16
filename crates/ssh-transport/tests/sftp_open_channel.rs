@@ -93,9 +93,8 @@ async fn connect_trusted(server: &RunningTestServer) -> Box<dyn SshTransport> {
     }
 }
 
-/// Opens `count` server-initiated channels of `kind` and returns how many the
-/// client refused with `AdministrativelyProhibited`, then proves the same
-/// connection still runs an exec command.
+/// Arms how the server answers later `sftp` subsystem requests of this
+/// connection (`sftp-mode <mode>`).
 async fn arm(transport: &mut Box<dyn SshTransport>, mode: &str) {
     transport
         .execute(&format!("sftp-mode {mode}"))
@@ -142,6 +141,19 @@ async fn test_slow_subsystem_reply_within_the_budget_opens_sftp() {
         .expect("a slow but working server opens SFTP");
 }
 
+/// Cancels `open_sftp` once `signal` fires, i.e. while the server leaves the
+/// open (or its subsystem reply) pending.
+async fn cancel_when(
+    transport: &mut Box<dyn SshTransport>,
+    signal: &fixtures::test_server::Signal,
+) {
+    let cancelled = tokio::select! {
+        res = transport.open_sftp() => panic!("the open must stay pending: {:?}", res.err()),
+        raised = signal.raised_within(std::time::Duration::from_secs(10)) => raised,
+    };
+    assert!(cancelled, "the server never saw the request");
+}
+
 /// The caller cancels the open while the subsystem reply is pending: the
 /// server-side channel must be closed, not left open.
 #[tokio::test]
@@ -152,14 +164,31 @@ async fn test_cancelled_open_closes_the_channel() {
         .execute("silent-sftp")
         .await
         .expect("the arming exec is answered");
-    let res =
-        tokio::time::timeout(std::time::Duration::from_millis(300), transport.open_sftp()).await;
-    assert!(res.is_err(), "the unanswered open is still pending");
+    let signals = &server.sftp_open_signals;
+    cancel_when(&mut transport, &signals.subsystem_requested).await;
     assert!(
-        server
-            .silent_subsystem_closed
-            .closed_within(std::time::Duration::from_secs(10))
+        signals
+            .channel_closed
+            .raised_within(std::time::Duration::from_secs(10))
             .await,
         "the cancelled open left the server-side channel open"
+    );
+}
+
+/// The caller cancels while the server has not yet confirmed the channel
+/// open: the channel that is confirmed afterwards must still be closed.
+#[tokio::test]
+async fn test_cancelled_open_before_the_channel_confirmation_closes_the_channel() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    arm(&mut transport, "slow-open 2").await;
+    let signals = &server.sftp_open_signals;
+    cancel_when(&mut transport, &signals.open_requested).await;
+    assert!(
+        signals
+            .channel_closed
+            .raised_within(std::time::Duration::from_secs(10))
+            .await,
+        "the late-confirmed channel was left open"
     );
 }
