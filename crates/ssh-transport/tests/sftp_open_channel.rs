@@ -93,8 +93,8 @@ async fn connect_trusted(server: &RunningTestServer) -> Box<dyn SshTransport> {
     }
 }
 
-/// Arms how the server answers later `sftp` subsystem requests of this
-/// connection (`sftp-mode <mode>`).
+/// Arms how the server answers later channel-open and `sftp` subsystem
+/// requests of this connection (`sftp-mode <mode>`).
 async fn arm(transport: &mut Box<dyn SshTransport>, mode: &str) {
     transport
         .execute(&format!("sftp-mode {mode}"))
@@ -219,10 +219,17 @@ async fn test_cancel_after_the_hand_over_closes_the_channel() {
                 .await,
             "the server never saw the request"
         );
-        // Not polling `open` here: the confirmation (1 s) arrives and the
-        // task hands the channel over. A slower machine only makes this test
-        // cover the earlier cancellation case instead.
-        tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
+        // Not polling `open` here: wait until the server has sent the
+        // confirmation, then give the one-thread runtime time to deliver it
+        // to the task, which hands the channel over.
+        assert!(
+            signals
+                .open_confirmed
+                .raised_within(std::time::Duration::from_secs(10))
+                .await,
+            "the server never confirmed the open"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         // `open` is dropped without having read the hand-over.
     }
     assert!(

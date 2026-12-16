@@ -641,9 +641,10 @@ impl RusshTransport {
 }
 
 impl RusshTransport {
-    /// Body of `open_sftp`. No step has a limit of its own: the caller's
-    /// deadline (or [`SFTP_OPEN_BACKSTOP`]) cuts this future off at any await
-    /// point, and [`CloseOnDrop`] then closes the server-side channel.
+    /// Body of `open_sftp`. The caller's deadline (or [`SFTP_OPEN_BACKSTOP`])
+    /// cuts this future off at any await point. The open task guards the channel with
+    /// [`CloseOnDrop`] before the hand-over, so the server-side channel is
+    /// closed however the open ends.
     async fn open_sftp_inner(&mut self) -> Result<Box<dyn SftpSession>, SshError> {
         // The open runs in its own task: if the caller cancels while the
         // server's confirmation is pending, the task still receives the
@@ -745,7 +746,8 @@ impl RusshTransport {
 /// Issue #1846: owns a freshly opened channel until it becomes a stream.
 /// Dropping it — on an error return or because the caller cancelled the
 /// open — asks the server to close the channel, so an abandoned open does not
-/// use up the connection's session limit.
+/// use up the connection's session limit. The guard also covers a hand-over
+/// nobody picks up: the open task wraps the channel before sending it.
 struct CloseOnDrop {
     channel: Option<russh::Channel<russh::client::Msg>>,
     spawner: Option<ssh_manager_core::ssh::TaskSpawner>,

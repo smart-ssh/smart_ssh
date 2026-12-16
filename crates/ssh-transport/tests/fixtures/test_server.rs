@@ -144,7 +144,7 @@ impl Signal {
     }
 }
 
-/// How the server answers `sftp` subsystem requests (issue #1846); set by
+/// How the server answers channel-open and `sftp` subsystem requests (issue #1846); set by
 /// the exec `sftp-mode <mode>` of the same connection.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SftpMode {
@@ -155,7 +155,7 @@ enum SftpMode {
     CloseAfterAccept,
     /// Replies only after this many seconds, then serves SFTP normally.
     SlowReply(u64),
-    /// Confirms the channel open only after this many seconds.
+    /// Confirms the channel-open request only after this many seconds.
     SlowOpen(u64),
 }
 
@@ -164,6 +164,8 @@ enum SftpMode {
 pub struct SftpOpenSignals {
     /// A channel-open request arrived (before its delayed confirmation).
     pub open_requested: Signal,
+    /// The delayed channel-open confirmation has been sent.
+    pub open_confirmed: Signal,
     /// A `sftp` subsystem request arrived and is left unanswered.
     pub subsystem_requested: Signal,
     /// The client closed a channel opened or requested by those tests.
@@ -559,8 +561,8 @@ struct TestHandler {
 }
 
 impl TestHandler {
-    /// Issue #1846: `sftp-mode <mode>` arms how later `sftp` subsystem
-    /// requests of this connection are answered.
+    /// Issue #1846: `sftp-mode <mode>` arms how later `sftp` channel-open and
+    /// subsystem requests of this connection are answered.
     fn arm_sftp_mode(
         &mut self,
         channel: ChannelId,
@@ -818,6 +820,9 @@ impl Handler for TestHandler {
             tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
         }
         reply.accept().await;
+        if matches!(self.sftp_mode, SftpMode::SlowOpen(_)) {
+            self.sftp_open_signals.open_confirmed.raise();
+        }
         Ok(())
     }
 
