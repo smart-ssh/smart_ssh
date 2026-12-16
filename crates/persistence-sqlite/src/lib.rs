@@ -95,6 +95,8 @@ mod tests_release_chain;
 #[cfg(test)]
 mod tests_remove_activity_record;
 #[cfg(test)]
+mod tests_rule_server_scope;
+#[cfg(test)]
 mod tests_runtime_bridge_guard;
 #[cfg(test)]
 mod tests_server_columns;
@@ -118,7 +120,8 @@ pub use encryption::{
 };
 pub use error::{ConnectFailureKind, PersistenceError, PersistenceResult};
 pub use error_kind::{
-    classify, DbFailure, StoreErrorKind, FILTER_RULE_PATTERN_INVALID, STORE_ERROR_CODES,
+    classify, DbFailure, StoreErrorKind, FILTER_RULE_PATTERN_INVALID, FILTER_RULE_SERVER_NOT_FOUND,
+    STORE_ERROR_CODES,
 };
 pub use extension_db::{
     validate_prefix, ExtensionDb, ExtensionMigration, ExtensionMigrationError,

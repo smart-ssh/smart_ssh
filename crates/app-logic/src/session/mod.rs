@@ -401,7 +401,7 @@ impl SessionTransport {
         lock_tolerating_poison(&self.loss_watch).clone()
     }
 
-    fn epoch(&self) -> u64 {
+    pub(crate) fn epoch(&self) -> u64 {
         self.epoch.load(std::sync::atomic::Ordering::SeqCst)
     }
 
