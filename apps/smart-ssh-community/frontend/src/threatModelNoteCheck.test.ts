@@ -149,9 +149,11 @@ describe("check-threat-model-note", () => {
     expect(bad.status).toBe(1);
     expect(bad.stderr).toContain("--threat-model-updated");
   });
-  it("workflow step: decides from git in the PR checkout, not from the script's tree", () => {
+  // Git for Windows runs with core.filemode=false and the step is a bash script
+  // for the Linux runner; the test drives it through bash and POSIX paths.
+  it.skipIf(process.platform === "win32")("workflow step: decides from git in the PR checkout, not from the script's tree", () => {
     const wf = fs.readFileSync(path.resolve(__dirname, "../../../../.github/workflows/threat-model-note.yml"), "utf8");
-    const step = wf.split("run: |\n").pop()!.replace(/^ {10}/gm, "");
+    const step = wf.split("name: Check THREAT-MODEL.md note\n").pop()!.split("run: |\n").pop()!.replace(/^ {10}/gm, "");
     const root = path.resolve(__dirname, "../../../../");
     // The script lives in its own tree; the checkout (cwd) has none of it.
     const scriptTree = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-script-"));
@@ -187,8 +189,8 @@ describe("check-threat-model-note", () => {
     };
     // Only the mode of the document changes: listed by git, no content change.
     touchSec();
-    fs.chmodSync(path.join(repo, "THREAT-MODEL.md"), 0o755);
-    git("commit", "-qam", "mode");
+    git("update-index", "--chmod=+x", "THREAT-MODEL.md");
+    git("commit", "-qm", "mode");
     expect(wfRun("x").status, "mode-only change").toBe(1);
     // Document deleted.
     reset();
@@ -208,6 +210,17 @@ describe("check-threat-model-note", () => {
     touchSec();
     expect(wfRun("x").status).toBe(1);
     expect(wfRun("Threat model: no change – nothing relevant here").status).toBe(0);
+    // Executable on the base, the PR only turns it back into a regular file:
+    // the ls-tree guard passes, so only the non-zero content diff rejects it.
+    reset();
+    git("update-index", "--chmod=+x", "THREAT-MODEL.md");
+    fs.chmodSync(path.join(repo, "THREAT-MODEL.md"), 0o755);
+    git("commit", "-qm", "base exec");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    touchSec();
+    git("update-index", "--chmod=-x", "THREAT-MODEL.md");
+    git("commit", "-qm", "mode back");
+    expect(wfRun("x").status, "mode-only change from executable base").toBe(1);
   });
   it("CLI reads NUL-separated file lists", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-"));
