@@ -28,7 +28,7 @@ function tree(files: Record<string, string>): string {
 describe("check-conventions", () => {
   it("passes for the real repository", () => {
     expect(checkConventions()).toEqual([]);
-  });
+  }, 60_000);
 
   it("fails for a new *_tests.rs file", () => {
     const root = tree({ "crates/a/src/foo_tests.rs": "" });

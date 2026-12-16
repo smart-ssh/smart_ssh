@@ -50,7 +50,8 @@ const SHELL_SYNTAX_LIB = "shell_syntax";
  * (inherited, renamed, table form, patched, other key) is judged by what it
  * resolves to: no package other than `crates/shell-syntax` may provide the
  * `shell_syntax` library, and every resolved dependency under that crate name
- * must be that package. Metadata is read with `--all-features` so optional
+ * must be that package; `crates/shell-syntax` must be a workspace member.
+ * Metadata is read with `--all-features` so optional
  * dependencies are covered too.
  */
 export function checkShellSyntaxMetadata(metadata, root = REPO_ROOT) {

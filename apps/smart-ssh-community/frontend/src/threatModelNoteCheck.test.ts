@@ -163,7 +163,6 @@ describe("check-threat-model-note", () => {
     fs.mkdirSync(path.join(scriptTree, ".github"));
     fs.copyFileSync(script, path.join(scriptTree, "scripts/check-threat-model-note.mjs"));
     fs.copyFileSync(path.join(root, ".github/security-paths.txt"), path.join(scriptTree, ".github/security-paths.txt"));
-    const stepScript = step;
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-wf-"));
     // The workflow's `base/` checkout (untracked, so git ignores it for the diff).
     fs.cpSync(scriptTree, path.join(repo, "base"), { recursive: true });
@@ -172,11 +171,16 @@ describe("check-threat-model-note", () => {
       expect(r.status, a.join(" ")).toBe(0);
     };
     const wfRun = (body: string) =>
-      spawnSync("bash", ["-eo", "pipefail", "-c", stepScript], {
+      spawnSync("bash", ["-eo", "pipefail", "-c", step], {
         cwd: repo,
         encoding: "utf8",
         env: { ...process.env, PR_BODY: body, BASE_REF: "main", RUNNER_TEMP: fs.mkdtempSync(path.join(os.tmpdir(), "tmn-rt-")) },
       });
+    // PR-side copies that would wave everything through: the step must not run them.
+    fs.mkdirSync(path.join(repo, "scripts"));
+    fs.mkdirSync(path.join(repo, ".github"));
+    fs.writeFileSync(path.join(repo, "scripts/check-threat-model-note.mjs"), "process.exit(0);\n");
+    fs.writeFileSync(path.join(repo, ".github/security-paths.txt"), "# emptied\n");
     git("init", "-q");
     git("config", "user.email", "t@example.com");
     git("config", "user.name", "t");
