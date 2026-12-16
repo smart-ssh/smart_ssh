@@ -275,6 +275,53 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         "complete -P -- -W q cmd",
         "compgen -P-- -W q x",
         "wait -p -- -p 'a[x]'",
+    ] {
+        assert_never_autoexec(cmd).await;
+        assert_confirm_parse_ambiguous(allow_printf_and_echo(), cmd).await;
+        assert_confirm_parse_ambiguous(vec![allow_all()], cmd).await;
+        let embedded = format!("watch {}", shell_words::quote(cmd));
+        assert_never_autoexec(&embedded).await;
+        assert_confirm_parse_ambiguous(vec![allow_all()], &embedded).await;
+    }
+    for cmd in [
+        "echo {\\$,}{a[x]}",
+        "echo {\"$\",}{a[x]}",
+        "echo {a,b}{c,d}",
+        "printf -v x %s a",
+        "printf -v x -v y %s a",
+        "wait -n",
+        "compgen -A file q",
+        "complete -o default cmd",
+        "test -f \"$f\"",
+        "test \"$a\" = \"$b\"",
+        "test -z \"$a\" -o -n \"$b\"",
+        "test \"$x\"",
+        "test $? -eq 0",
+        "test $# -gt 0",
+        "test \"$?\" = 0",
+        "test \"${x}\" = y",
+        "wait $!",
+        "printf \"$!\" %s 1",
+        "printf \"$?\" %s 1",
+        "printf 2>/dev/null '%s' a",
+        "printf {fd}>/dev/null '%s' a",
+        "printf 3<&0 '%s' a",
+        "printf '%s' a 2>&1",
+        "compgen -- -W x",
+        "compgen -A file -- -W",
+        "compgen -o default -- -W",
+        "printf '%s' \"$x\"",
+    ] {
+        assert_benign_autoexec(cmd).await;
+        assert_benign_autoexec(&format!("watch {}", shell_words::quote(cmd))).await;
+    }
+}
+
+/// Redirections glued to option words: the redirection is the operator, the
+/// word around it still counts.
+#[tokio::test]
+async fn test_adv_glued_redirection_never_autoexec() {
+    for cmd in [
         // A redirection glued to a word does not hide the word.
         "printf -v>/dev/null 'a[x]' %s 1",
         "printf -v'a[x]'>/dev/null %s 1",
@@ -316,37 +363,5 @@ async fn test_adv_runtime_assembled_forms_never_autoexec() {
         let embedded = format!("watch {}", shell_words::quote(cmd));
         assert_never_autoexec(&embedded).await;
         assert_confirm_parse_ambiguous(vec![allow_all()], &embedded).await;
-    }
-    for cmd in [
-        "echo {\\$,}{a[x]}",
-        "echo {\"$\",}{a[x]}",
-        "echo {a,b}{c,d}",
-        "printf -v x %s a",
-        "printf -v x -v y %s a",
-        "wait -n",
-        "compgen -A file q",
-        "complete -o default cmd",
-        "test -f \"$f\"",
-        "test \"$a\" = \"$b\"",
-        "test -z \"$a\" -o -n \"$b\"",
-        "test \"$x\"",
-        "test $? -eq 0",
-        "test $# -gt 0",
-        "test \"$?\" = 0",
-        "test \"${x}\" = y",
-        "wait $!",
-        "printf \"$!\" %s 1",
-        "printf \"$?\" %s 1",
-        "printf 2>/dev/null '%s' a",
-        "printf {fd}>/dev/null '%s' a",
-        "printf 3<&0 '%s' a",
-        "printf '%s' a 2>&1",
-        "compgen -- -W x",
-        "compgen -A file -- -W",
-        "compgen -o default -- -W",
-        "printf '%s' \"$x\"",
-    ] {
-        assert_benign_autoexec(cmd).await;
-        assert_benign_autoexec(&format!("watch {}", shell_words::quote(cmd))).await;
     }
 }
