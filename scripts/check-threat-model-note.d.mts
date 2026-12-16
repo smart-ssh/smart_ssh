@@ -7,5 +7,6 @@ export function findThreatModelProblems(
   changedFiles: string[],
   body: string,
   prefixes: string[],
+  threatModelExists?: boolean,
 ): { matches: string[]; message: string } | null;
 export function loadSecurityPaths(root?: string): string[];
