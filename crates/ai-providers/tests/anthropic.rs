@@ -211,6 +211,15 @@ async fn test_fallback_max_tokens_answer_cuts_unclosed_and_cut_off_marker() {
 }
 
 #[tokio::test]
+async fn test_fallback_max_tokens_closed_valid_block_is_not_proposed() {
+    let text = "Sure.<!--ACTION-->{\"action\": \"suggest_command\", \"parameters\": {\"command\": \"ls\"}}<!--/ACTION-->";
+    assert_eq!(
+        fallback_events(text, "max_tokens").await,
+        vec![AiEvent::Error(AiError::ResponseTruncated)]
+    );
+}
+
+#[tokio::test]
 async fn test_fallback_normal_finish_keeps_unclosed_block_as_text() {
     let text = "Sure.<!--ACTION-->{\"act";
     assert_eq!(

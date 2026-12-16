@@ -199,12 +199,9 @@ async fn test_fallback_length_limited_answer_cuts_unclosed_and_cut_off_marker() 
 #[tokio::test]
 async fn test_fallback_length_limited_closed_valid_block_is_not_proposed() {
     let text = "Sure.<!--ACTION-->{\"action\": \"suggest_command\", \"parameters\": {\"command\": \"ls\"}}<!--/ACTION-->";
-    let events = fallback_events(text, "length").await;
-    assert!(
-        events
-            .iter()
-            .all(|e| !matches!(e, AiEvent::ActionProposed(_))),
-        "{events:?}"
+    assert_eq!(
+        fallback_events(text, "length").await,
+        vec![AiEvent::Error(AiError::ResponseTruncated)]
     );
 }
 
