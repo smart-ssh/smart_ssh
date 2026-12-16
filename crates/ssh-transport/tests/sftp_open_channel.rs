@@ -192,3 +192,44 @@ async fn test_cancelled_open_before_the_channel_confirmation_closes_the_channel(
         "the late-confirmed channel was left open"
     );
 }
+
+/// The open task has already handed the confirmed channel over, but the
+/// caller is cancelled before it picks it up: the channel must still be
+/// closed. The caller is polled once (so the task starts) and then not at
+/// all until the confirmation has long arrived; the runtime has one thread,
+/// so the task runs in that gap while the caller cannot.
+#[tokio::test(flavor = "current_thread")]
+async fn test_cancel_after_the_hand_over_closes_the_channel() {
+    let server = RunningTestServer::start().await;
+    let mut transport = connect_trusted(&server).await;
+    arm(&mut transport, "slow-open 1").await;
+    let signals = &server.sftp_open_signals;
+    {
+        let open = transport.open_sftp();
+        tokio::pin!(open);
+        tokio::select! {
+            biased;
+            res = &mut open => panic!("the open must stay pending: {:?}", res.err()),
+            () = std::future::ready(()) => {}
+        }
+        assert!(
+            signals
+                .open_requested
+                .raised_within(std::time::Duration::from_secs(10))
+                .await,
+            "the server never saw the request"
+        );
+        // Not polling `open` here: the confirmation (1 s) arrives and the
+        // task hands the channel over. A slower machine only makes this test
+        // cover the earlier cancellation case instead.
+        tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
+        // `open` is dropped without having read the hand-over.
+    }
+    assert!(
+        signals
+            .channel_closed
+            .raised_within(std::time::Duration::from_secs(10))
+            .await,
+        "the handed-over channel was left open"
+    );
+}

@@ -647,21 +647,26 @@ impl RusshTransport {
     async fn open_sftp_inner(&mut self) -> Result<Box<dyn SftpSession>, SshError> {
         // The open runs in its own task: if the caller cancels while the
         // server's confirmation is pending, the task still receives the
-        // channel and closes it (no receiver left) instead of leaking it.
+        // channel. The task puts it into the close-on-drop guard before the
+        // hand-over, so a channel nobody picks up (the receiver is gone, or
+        // the caller is cancelled before it reads the value) is closed when
+        // the guard drops, wherever that happens.
         let (tx, rx) = tokio::sync::oneshot::channel();
         let handle = self.handle.clone();
         let spawner = self.spawner.clone();
         crate::sftp_tap::spawn_pump(self.spawner.as_ref(), "sftp-open-channel", async move {
-            let opened = handle.channel_open_session().await;
-            if let Err(Ok(orphan)) = tx.send(opened) {
-                drop(CloseOnDrop::new(orphan, spawner));
-            }
+            let opened = handle
+                .channel_open_session()
+                .await
+                .map(|channel| CloseOnDrop::new(channel, spawner));
+            // A failed send hands the value back inside the error and drops
+            // it here, which closes the channel.
+            let _ = tx.send(opened);
         });
-        let channel = rx
+        let mut channel = rx
             .await
             .map_err(|_| SshError::SessionClosed("SFTP channel open was abandoned".to_string()))?
             .map_err(map_session_russh_error)?;
-        let mut channel = CloseOnDrop::new(channel, self.spawner.clone());
         channel
             .request_subsystem(true, "sftp")
             .await
