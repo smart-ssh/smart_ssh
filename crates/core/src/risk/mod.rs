@@ -20,6 +20,7 @@
 //! — dieselbe Konvention, keine zweite Mapping-Logik in diesem Modul.
 
 mod classifier;
+mod glob_pattern;
 mod patterns;
 mod secret_directory;
 mod sftp_word_check;
