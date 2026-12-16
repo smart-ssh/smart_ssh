@@ -216,6 +216,8 @@ fn empty_store() -> &'static crate::test_support::InMemoryProfileStore {
 mod tests_error_fencing;
 #[cfg(test)]
 mod tests_injection_reason;
+#[cfg(test)]
+mod tests_injection_streams;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
