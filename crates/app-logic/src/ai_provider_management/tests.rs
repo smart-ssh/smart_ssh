@@ -6,9 +6,7 @@ use std::sync::Arc;
 
 use persistence_sqlite::SqliteProfileStore;
 use ssh_manager_core::ai::{AiProvider, ProviderType};
-use ssh_manager_core::profiles::{
-    CredentialError, CredentialRef, CredentialResult, CredentialStore,
-};
+use ssh_manager_core::profiles::CredentialStore;
 
 use super::*;
 use crate::ai_provider_factory::{build_ai_provider_from_config, AiProviderBuildError};
@@ -399,21 +397,6 @@ async fn test_decorators_run_for_extension_providers() {
     assert_eq!(*log.lock().unwrap(), vec!["extension:acme".to_string()]);
 }
 
-/// Credential store whose `delete` always fails.
-struct FailingDelete(InMemoryCredentialStore);
-
-impl CredentialStore for FailingDelete {
-    fn get(&self, r: &CredentialRef) -> CredentialResult<SecretString> {
-        self.0.get(r)
-    }
-    fn set(&self, r: &CredentialRef, v: SecretString) -> CredentialResult<()> {
-        self.0.set(r, v)
-    }
-    fn delete(&self, _r: &CredentialRef) -> CredentialResult<()> {
-        Err(CredentialError::Backend("keychain locked".into()))
-    }
-}
-
 async fn add_acme_with_key(
     store: &SqliteAiProviderStore,
     creds: &(dyn CredentialStore + Sync),
@@ -429,16 +412,17 @@ async fn add_acme_with_key(
     .unwrap()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn test_delete_of_active_provider_keeps_its_credential() {
     let (_d, db) = db().await;
     let store = db.ai_provider_store();
-    let creds = InMemoryCredentialStore::new();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
     let id = add_acme_with_key(&store, &creds).await;
     store.set_active(&id, chrono::Utc::now()).await.unwrap();
 
-    assert!(delete(&store, &creds, id).await.is_err());
+    let err = delete(&store, &creds, id).await.unwrap_err();
 
+    assert_eq!(code(&err), "AI_PROVIDER_ACTIVE_DELETION_FORBIDDEN");
     assert!(creds.get(&credential_ref_for(id)).is_ok());
     assert!(store.get(&id).await.unwrap().is_active);
 }
@@ -448,21 +432,55 @@ async fn test_delete_of_unknown_provider_is_not_found() {
     let (_d, db) = db().await;
     let store = db.ai_provider_store();
     let creds = InMemoryCredentialStore::new();
-    assert!(delete(&store, &creds, ProviderId::new()).await.is_err());
+    let err = delete(&store, &creds, ProviderId::new()).await.unwrap_err();
+    assert_eq!(code(&err), "AI_PROVIDER_NOT_FOUND");
 }
 
-#[tokio::test]
-async fn test_failed_credential_delete_reports_error_after_row_is_gone() {
+#[tokio::test(flavor = "multi_thread")]
+async fn test_delete_removes_row_and_key_together() {
     let (_d, db) = db().await;
     let store = db.ai_provider_store();
-    let creds = FailingDelete(InMemoryCredentialStore::new());
+    let creds = db.credential_store(tokio::runtime::Handle::current());
     let id = add_acme_with_key(&store, &creds).await;
 
-    let err = delete(&store, &creds, id).await.unwrap_err();
+    delete(&store, &creds, id).await.unwrap();
 
-    assert_eq!(
-        code(&err),
-        code(&secret_store_error(CredentialError::Backend(String::new())))
+    assert!(store.get(&id).await.is_err());
+    assert!(creds.get(&credential_ref_for(id)).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_failing_key_delete_keeps_provider_and_key_and_backup_validates() {
+    let (_d, db) = db().await;
+    let store = db.ai_provider_store();
+    let creds = db.credential_store(tokio::runtime::Handle::current());
+    let id = add_acme_with_key(&store, &creds).await;
+    db.execute_for_tests(
+        "CREATE TRIGGER secrets_delete_fails BEFORE DELETE ON secrets \
+         BEGIN SELECT RAISE(ABORT, 'delete refused'); END",
+    )
+    .await
+    .unwrap();
+
+    assert!(delete(&store, &creds, id).await.is_err());
+
+    assert!(store.get(&id).await.is_ok(), "the provider is still there");
+    assert!(
+        creds.get(&credential_ref_for(id)).is_ok(),
+        "the key is still there"
     );
-    assert!(store.get(&id).await.is_err(), "the row is deleted first");
+    // An empty change set validates the whole current state (the check that
+    // rejects a credential with an unknown owner).
+    let host_keys = crate::host_key_store::DatabaseHostKeyStore::load(
+        db.security_store(tokio::runtime::Handle::current()),
+    )
+    .await
+    .unwrap();
+    crate::backup::apply_changes(
+        &db.backup_store(),
+        &host_keys,
+        &crate::backup::ChangeSet::default(),
+    )
+    .await
+    .unwrap();
 }

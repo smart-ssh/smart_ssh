@@ -64,8 +64,8 @@ pub async fn update_ai_provider(
     .await
 }
 
-/// Spec 0007, Abschnitt 8.2: ein aktiver Provider wird nicht gelöscht; erst
-/// dann das Credential, dann die DB-Zeile. Works for a config whose
+/// Spec 0007, Abschnitt 8.2: ein aktiver Provider wird nicht gelöscht; Zeile
+/// und Schlüssel verschwinden in einer Transaktion (ADR 0177). Works for a config whose
 /// extension kind is not registered (issue #1637).
 #[tauri::command]
 pub async fn delete_ai_provider(state: State<'_, AppState>, id: ProviderId) -> CommandResult<()> {

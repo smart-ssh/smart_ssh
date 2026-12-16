@@ -249,10 +249,11 @@ impl SqliteAiProviderStore {
         rows.iter().map(row_to_config).collect()
     }
 
-    /// Einzelabfrage (`NotFound`, wenn `id` fehlt) — genutzt von `app_logic::ai_provider_management::delete`,
-    /// um `is_active` **vor** dem (nicht rücknehmbaren) `CredentialStore::delete()`
-    /// zu prüfen, ohne die komplette Liste zu laden (s. Spec 0007 Abschnitt
-    /// 8.2 zur Lösch-Reihenfolge und zum Aktiv-Löschverbot).
+    /// Einzelabfrage (`NotFound`, wenn `id` fehlt) — genutzt von
+    /// `app_logic::ai_provider_management::delete`, um den `credential_ref`
+    /// der zu löschenden Konfiguration zu kennen, ohne die komplette Liste zu
+    /// laden. Das Aktiv-Löschverbot (Spec 0007 Abschnitt 8.2) prüft
+    /// [`Self::delete`] selbst, atomar.
     pub async fn get(&self, id: &ProviderId) -> Result<AiProviderConfig, AiProviderStoreError> {
         let row = sqlx::query(
             "SELECT id, provider_type, display_name, base_url, model, \
@@ -389,33 +390,60 @@ impl SqliteAiProviderStore {
         Ok(())
     }
 
-    /// Löscht `id` — schlägt mit
+    /// Löscht `id` samt seinem API-Schlüssel `credential` in **einer**
+    /// Transaktion (ADR 0177) — schlägt mit
     /// [`AiProviderStoreError::ActiveProviderDeletionForbidden`] fehl, wenn
     /// der Provider gerade aktiv ist (Spec 0007, Abschnitt 8.2: als
     /// verbindliche Entscheidung "verbieten" statt automatisch
     /// aufzulösen), und mit [`AiProviderStoreError::NotFound`], wenn er nicht
-    /// existiert. Die Entscheidung "inaktiv" und das Löschen sind eine
-    /// einzige Anweisung (`DELETE … WHERE is_active = FALSE`); ein
+    /// existiert. Die Entscheidung "inaktiv" und das Löschen der Zeile sind
+    /// eine einzige Anweisung (`DELETE … WHERE is_active = FALSE`); ein
     /// gleichzeitiges [`Self::set_active`] kann sich also nicht dazwischen
     /// schieben. Nur wenn nichts gelöscht wurde, unterscheidet ein
     /// anschließendes `SELECT` zwischen unbekannt und aktiv.
-    pub async fn delete(&self, id: &ProviderId) -> Result<(), AiProviderStoreError> {
+    ///
+    /// Die Secrets-Zeile liegt in derselben Datenbank (s.
+    /// `crate::credential_store`) und wird in derselben Transaktion
+    /// entfernt: Schlägt eines von beidem fehl, bleibt beides stehen. Ein
+    /// fehlender Schlüssel ist kein Fehler (idempotent wie
+    /// `CredentialStore::delete`). Ein `CredentialStore` außerhalb der
+    /// Datenbank erreicht dieser Aufruf nicht; den löscht der Aufrufer danach.
+    pub async fn delete(
+        &self,
+        id: &ProviderId,
+        credential: Option<&CredentialRef>,
+    ) -> Result<(), AiProviderStoreError> {
         let id_str = id.0.to_string();
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
         let deleted =
             sqlx::query("DELETE FROM ai_provider_configs WHERE id = ? AND is_active = FALSE")
                 .bind(&id_str)
-                .execute(&self.pool)
+                .execute(&mut *tx)
                 .await
                 .map_err(backend_err)?
                 .rows_affected();
         if deleted > 0 {
+            let mut secret_removed = false;
+            if let Some(r) = credential {
+                secret_removed = sqlx::query("DELETE FROM secrets WHERE ref = ?")
+                    .bind(r.as_str())
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(backend_err)?
+                    .rows_affected()
+                    > 0;
+            }
+            tx.commit().await.map_err(backend_err)?;
             self.data_changes.notify(DataKind::AiProviders);
+            if secret_removed {
+                self.data_changes.notify(DataKind::Secrets);
+            }
             return Ok(());
         }
         let exists: Option<bool> =
             sqlx::query_scalar("SELECT is_active FROM ai_provider_configs WHERE id = ?")
                 .bind(&id_str)
-                .fetch_optional(&self.pool)
+                .fetch_optional(&mut *tx)
                 .await
                 .map_err(backend_err)?;
         match exists {
@@ -695,7 +723,7 @@ mod tests {
         let config = make_config("Löschbar");
         store.create(&config).await.unwrap();
 
-        store.delete(&config.id).await.unwrap();
+        store.delete(&config.id, None).await.unwrap();
 
         assert!(store.list().await.unwrap().is_empty());
     }
@@ -707,7 +735,7 @@ mod tests {
         store.create(&config).await.unwrap();
         store.set_active(&config.id, Utc::now()).await.unwrap();
 
-        let result = store.delete(&config.id).await;
+        let result = store.delete(&config.id, None).await;
 
         assert_eq!(
             result,
@@ -732,7 +760,7 @@ mod tests {
         // The activation lands between the caller's check and the delete.
         store.set_active(&config.id, Utc::now()).await.unwrap();
 
-        let result = store.delete(&config.id).await;
+        let result = store.delete(&config.id, None).await;
 
         assert_eq!(
             result,
@@ -747,7 +775,7 @@ mod tests {
     async fn test_delete_unknown_id_yields_not_found() {
         let store = in_memory_ai_provider_store().await;
 
-        let result = store.delete(&ProviderId::new()).await;
+        let result = store.delete(&ProviderId::new(), None).await;
 
         assert!(matches!(result, Err(AiProviderStoreError::NotFound(_))));
     }
