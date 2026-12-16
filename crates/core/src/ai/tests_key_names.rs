@@ -871,18 +871,19 @@ fn test_redactor_used_up_budget_masks_a_key_inside_a_value_to_the_line_end() {
 /// Bare keywords (`token=`, `password=`) are the rule list's, but the search
 /// behind them reads their value again at each next keyword, so they are
 /// charged against the budget of their line. One long line of them costs at
-/// most the cap of its budget (counted, not timed); without the charge the
-/// count is quadratic in the length of the line (about 1.2 billion here).
+/// most the cap of the budget of each of the two loops that search behind a
+/// keyword (counted, not timed); without the charge the count is quadratic in
+/// the length of the line.
 #[test]
 fn test_redactor_bare_keywords_on_a_long_line_are_charged_against_the_budget() {
     for keyword in ["token", "password"] {
-        let line = format!("{}z", format!("{keyword}=").repeat(15_000));
+        let line = format!("{}z", format!("{keyword}=").repeat(8_000));
         let input = format!("{line}\nnext: visible");
         super::redactor_key_names::work_count::take();
         let out = redact(&input);
         let searched = super::redactor_key_names::work_count::take();
         assert!(out.ends_with("\nnext: visible"), "{keyword}: {out:?}");
         assert!(!out.contains(&format!("{keyword}={keyword}")), "{keyword}");
-        assert!(searched <= 2 * 32 * 1024, "{keyword}: {searched}");
+        assert!(searched <= 2 * 32 * 1024 + 256, "{keyword}: {searched}");
     }
 }

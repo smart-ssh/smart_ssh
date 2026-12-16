@@ -202,7 +202,10 @@ pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
         let Some(key) = key_range(text, &caps) else {
             // A bare keyword: its value is the rest of the line, read again at
             // the next key inside it, so charge it (see `name_value_spans_with`).
-            if line.charge(v.end() - k.end() + MATCH_COST) {
+            let cost = v.end() - k.end() + MATCH_COST;
+            if line.charge(cost) {
+                #[cfg(test)]
+                work_count::add(cost);
                 pos = k.end();
             } else {
                 spans.push(Span::new(v.start(), line_end));
@@ -238,7 +241,8 @@ pub(super) fn secret_spans(text: &str, literals: &[Regex]) -> Vec<Span> {
 /// inside them; longer ones are masked as a whole without that search.
 const NESTED_SCAN_LIMIT: usize = 4096;
 
-/// Upper bound of the work that [`name_value_spans`] spends on one line, in
+/// Upper bound of the work that [`name_value_spans`] and the bare-keyword loop of
+/// [`secret_spans`] each spend on one line, in
 /// bytes of values searched again plus [`MATCH_COST`] per key. The budget of a
 /// line is this, but at most [`BUDGET_PER_LINE_BYTE`] times the length of the
 /// line itself, counted from the first key on that line, so the decision at a
