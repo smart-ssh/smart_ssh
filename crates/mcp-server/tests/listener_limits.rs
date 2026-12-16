@@ -226,3 +226,39 @@ async fn test_shutdown_is_bounded_with_half_sent_request_and_frees_port() {
         .await
         .expect("port is free again");
 }
+
+/// Sends one complete request with the given extra header on a raw connection
+/// and returns everything the server wrote until it closed (or `None` if the
+/// server kept the connection open past the deadline).
+async fn raw_get(addr: SocketAddr, extra: &str) -> Option<Vec<u8>> {
+    let mut stream = TcpStream::connect(addr).await.expect("connect");
+    let request = format!("GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n{extra}\r\n");
+    stream.write_all(request.as_bytes()).await.expect("write");
+    let mut received = Vec::new();
+    tokio::time::timeout(Duration::from_secs(3), stream.read_to_end(&mut received))
+        .await
+        .ok()?
+        .expect("read");
+    Some(received)
+}
+
+#[tokio::test]
+async fn test_unauthorized_response_closes_the_connection() {
+    // The header timeout is far above the read deadline, so EOF can only come
+    // from the server closing after the 401.
+    let (handle, addr) = start(ListenerLimits {
+        header_read_timeout: Duration::from_secs(60),
+        ..limits(8)
+    })
+    .await;
+    let wrong = "Authorization: Bearer wrong\r\n";
+    for extra in ["", wrong] {
+        let received = raw_get(addr, extra)
+            .await
+            .expect("server closes the connection after 401");
+        let text = String::from_utf8_lossy(&received).to_lowercase();
+        assert!(text.starts_with("http/1.1 401"), "got: {text}");
+        assert!(text.contains("connection: close"), "got: {text}");
+    }
+    handle.shutdown().await;
+}

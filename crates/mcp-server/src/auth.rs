@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use secrecy::{ExposeSecret, SecretString};
 use subtle::ConstantTimeEq;
 
@@ -62,12 +62,23 @@ fn extract_bearer(headers: &HeaderMap) -> Option<&str> {
         .and_then(|value| value.strip_prefix("Bearer "))
 }
 
+/// 401 that also ends the connection: an unauthenticated peer must not keep a
+/// slot of the connection bound alive by reusing the connection (Spec 0028, §8).
+fn unauthorized() -> Response {
+    let mut response = StatusCode::UNAUTHORIZED.into_response();
+    response.headers_mut().insert(
+        axum::http::header::CONNECTION,
+        axum::http::HeaderValue::from_static("close"),
+    );
+    response
+}
+
 pub async fn require_bearer_token(
     State(expected): State<SharedToken>,
     headers: HeaderMap,
     request: Request,
     next: Next,
-) -> Result<Response, StatusCode> {
+) -> Response {
     let expected = expected.get();
     let expected = expected.expose_secret();
     // Issue #115: Ein leeres oder nur aus Leerzeichen bestehendes erwartetes
@@ -77,15 +88,15 @@ pub async fn require_bearer_token(
     // ist genau so ein Leerstring. Ersetzt wird es beim Laden
     // (`app_logic::mcp_token::load_or_init_token`), nicht hier.
     if expected.trim().is_empty() {
-        return Err(StatusCode::UNAUTHORIZED);
+        return unauthorized();
     }
     match extract_bearer(&headers) {
         // Constant-time comparison on the byte slices; a length mismatch
         // returns early (only the length leaks, not the content).
         Some(token) if bool::from(token.as_bytes().ct_eq(expected.as_bytes())) => {
-            Ok(next.run(request).await)
+            next.run(request).await
         }
-        _ => Err(StatusCode::UNAUTHORIZED),
+        _ => unauthorized(),
     }
 }
 
