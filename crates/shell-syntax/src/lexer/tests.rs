@@ -1746,3 +1746,85 @@ fn a_pipe_in_a_case_head_is_refused() {
         Some(TokenKind::Error(_))
     ));
 }
+
+/// Whether the tokens end in an error (the top level refuses the input).
+fn is_refused_at_top_level(input: &str) -> bool {
+    matches!(
+        lex(input).tokens.last().map(|t| t.kind.clone()),
+        Some(TokenKind::Error(LexError::AmbiguousConstruct))
+    )
+}
+
+#[test]
+fn a_reserved_word_after_a_leading_redirect_is_refused_in_every_position() {
+    for input in [
+        "! >f if a; then b; fi",
+        "a && >f if b; then c; fi",
+        "a || >f while b; do c; done",
+        "a | >f case x in a) b;; esac",
+        "a |& >f { b; }",
+        "a & >f if b; then c; fi",
+        "a\n>f if b; then c; fi",
+        "a;\n>f time ls",
+        "2>&1 if a; then b; fi",
+        "<f if a; then b; fi",
+        "<<<x if a; then b; fi",
+        "{fd}>f if a; then b; fi",
+        ">>f while a; do b; done",
+        ">&2 { a; }",
+        "<>f [[ a ]]",
+        ">f >g if a; then b; fi",
+        "if a; then >f fi; fi",
+        ">f if",
+    ] {
+        assert!(is_refused_at_top_level(input), "{input:?}");
+    }
+}
+
+#[test]
+fn a_word_of_another_shell_that_opens_a_command_is_refused() {
+    for word in ["namespace", "repeat", "foreach", "end", "always"] {
+        for input in [
+            format!("{word} 3 {{ a; }}"),
+            format!("a; {word} 3 {{ a; }}"),
+            format!("a && {word} x"),
+            format!(">f {word} 3 {{ a; }}"),
+            format!("2>&1 {word} x"),
+            format!("<<<x {word} x"),
+        ] {
+            assert!(is_refused_at_top_level(&input), "{input:?}");
+        }
+        // An argument or a name is no command start.
+        assert!(!is_refused_at_top_level(&format!("echo {word} x")));
+        assert!(!is_refused_at_top_level(&format!("a >f {word}")));
+    }
+    for word in ["nocorrect", "noglob", "builtin", "command", "exec", "-"] {
+        for input in [format!(">f {word} ls"), format!("2>&1 {word} ls")] {
+            assert!(is_refused_at_top_level(&input), "{input:?}");
+        }
+        assert!(!is_refused_at_top_level(&format!("{word} ls")), "{word}");
+    }
+}
+
+#[test]
+fn a_case_head_with_an_operator_is_refused_in_every_form() {
+    for input in [
+        "case | in a) b;; esac",
+        "case x | in a) b;; esac",
+        "case x |\nin a) b;; esac",
+        "case x;\nin a) b;; esac",
+        "case x\n| in a) b;; esac",
+        "case x |",
+        "case |",
+        "case x &",
+        "case x &&\nin a) b;; esac",
+        "case x || in a) b;; esac",
+        "case x ) in a) b;; esac",
+        "a | case x | in a) b;; esac",
+    ] {
+        assert!(is_refused_at_top_level(input), "{input:?}");
+    }
+    for input in ["case x in a|b) c;; esac", "case x\nin a) b;; esac"] {
+        assert!(!is_refused_at_top_level(input), "{input:?}");
+    }
+}

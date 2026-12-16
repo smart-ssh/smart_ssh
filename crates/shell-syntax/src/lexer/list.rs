@@ -91,35 +91,29 @@ pub(super) const RESERVED_WORDS: &[&str] = &[
     "select", "in", "function", "coproc", "time", "{", "}", "[[", "]]", "!",
 ];
 
-/// Words that other supported shells read as reserved words or precommand
-/// modifiers in command position (DIALECT: ksh93, mksh, zsh). A nested list
-/// refuses them with [`RESERVED_WORDS`] (except the prefixes `!` and `time`).
-const OTHER_SHELL_WORDS: &[&str] = &[
-    "namespace",
-    "repeat",
-    "foreach",
-    "end",
-    "always",
-    "nocorrect",
-    "noglob",
-    "builtin",
-    "command",
-    "exec",
-    "-",
-];
+/// Words that open a compound command in zsh or ksh93 (DIALECT): they take
+/// their arguments, then a group or a list that no other shell reads as one.
+/// The top level refuses them at command start; a nested list refuses them
+/// with [`RESERVED_WORDS`].
+const OTHER_SHELL_COMPOUND_WORDS: &[&str] = &["namespace", "repeat", "foreach", "end", "always"];
+
+/// Precommand modifiers of zsh and mksh (DIALECT): a plain command follows
+/// them. The top level accepts them at command start; a nested list refuses them with [`RESERVED_WORDS`], and both
+/// refuse them after a leading redirection or `time`.
+const PRECOMMAND_WORDS: &[&str] = &["nocorrect", "noglob", "builtin", "command", "exec", "-"];
 
 struct State {
     command_start: bool,
     /// A compound command (`)`, `}`, `fi`, `done`, `esac`, `]]`, `))`) just
     /// ended: only a separator, a pipe operator or a closing reserved word may
-    /// follow (`State::refuses`), so no `(` and no opening word.
+    /// follow (`State::refuses_unreadable_token`), so no `(` and no opening word.
     after_end: bool,
     /// Inside `[[ … ]]`, whose `]]` is the end of a compound command.
     in_test: bool,
     /// A redirection came before the command word: whether a reserved word or
-    /// `{` after it is one depends on the shell (DIALECT: bash 5 reads it, bash
-    /// 3.2, dash, mksh, posh and ash do not), so the top level refuses both
-    /// (`State::refuses`) and a nested list refuses them too.
+    /// `{` after it is one depends on the shell (DIALECT: zsh reads it; bash,
+    /// dash, ksh93, mksh, posh and ash do not), so both the top level
+    /// (`State::refuses_unreadable_token`) and a nested list refuse them.
     leading_redirect: bool,
     /// The next word is the target of a redirection, not a command.
     redirect_target: bool,
@@ -224,19 +218,26 @@ impl State {
 
     /// Whether the top level refuses `token` here instead of tokenizing on
     /// (the caller ends the token stream with `AmbiguousConstruct`, ADR 0178).
+    /// Three steps, each only for what the shells read differently or report
+    /// as a syntax error:
     ///
-    /// After the end of a compound command only a newline, a comment, an
-    /// operator that is no opener, or a closing reserved word, `}` or `)` that
-    /// closes the innermost open compound command may follow. Everywhere, a
-    /// closing word, `}`, `)` or the end of a `case` clause that fits no open
-    /// command, and an operator in a `case` head, are refused: every shell
-    /// reports a syntax error for them, so they hide nothing but are not
-    /// accepted. The shells read the rest differently (dash, posh, mksh and
-    /// ash run a command that this driver would keep as text): an opening word
-    /// or `{` after `time`, and a reserved word or `{` after a redirection
-    /// that precedes the command word (the rule nested lists apply, see
-    /// [`Lexer::refuse_unreadable_command`]).
-    fn refuses(&self, token: &Token, input: &str) -> bool {
+    /// 1. In a `case` head or pattern list and for every operator: refuse an
+    ///    operator that fits no position (`case x | in`, `case x ; in`, a `)`
+    ///    or `}` that closes nothing, a `(` or `{` after the end of a compound
+    ///    command).
+    /// 2. After `time` and at a command start after a leading redirection:
+    ///    refuse every reserved word, other-shell word, `(` and `{`
+    ///    (DIALECT: zsh reads a reserved word or `{` after a redirection, bash,
+    ///    dash, ksh93, mksh, posh and ash do not; dash, posh and ash read
+    ///    `time` as a command).
+    /// 3. At a command start and after the end of a compound command: refuse
+    ///    a closing word (`then`, `fi`, `done`, …) that does not continue the
+    ///    innermost open compound command in its phase, and at a command start
+    ///    a word that opens a compound command in zsh or ksh93. After the end
+    ///    only, refuse every other word and token too: only a newline, a
+    ///    comment, a separator or the closer of the innermost command may
+    ///    follow it.
+    fn refuses_unreadable_token(&self, token: &Token, input: &str) -> bool {
         match &token.kind {
             TokenKind::Newline | TokenKind::Comment => false,
             TokenKind::Operator(op) => self.refuses_operator(*op),
@@ -246,33 +247,30 @@ impl State {
                 if self.redirect_target {
                     return false;
                 }
-                let text = reserved_text(word, input);
-                let at_command = self.command_start || self.after_end;
-                if self.after_end && !text.is_some_and(|text| self.closes_open_command(text)) {
-                    return true;
+                let Some(text) = reserved_text(word, input) else {
+                    return self.after_end;
+                };
+                if self.after_time || (self.command_start && self.leading_redirect) {
+                    return RESERVED_WORDS.contains(&text)
+                        || OTHER_SHELL_COMPOUND_WORDS.contains(&text)
+                        || PRECOMMAND_WORDS.contains(&text);
                 }
-                text.is_some_and(|text| {
-                    (self.after_time && RESERVED_WORDS.contains(&text))
-                        || (self.command_start
-                            && self.leading_redirect
-                            && RESERVED_WORDS.contains(&text))
-                        || (at_command
-                            && CLOSING_WORDS.contains(&text)
-                            && !self.closes_open_command(text))
-                })
+                if CLOSING_WORDS.contains(&text) {
+                    return (self.command_start || self.after_end)
+                        && !self.closes_open_command(text);
+                }
+                self.after_end || (self.command_start && OTHER_SHELL_COMPOUND_WORDS.contains(&text))
             }
             _ => self.after_end,
         }
     }
 
+    /// The operator part of [`State::refuses_unreadable_token`]: step 1, and
+    /// the `(` and `{` of steps 2 and 3.
     fn refuses_operator(&self, op: Operator) -> bool {
         match (self.mode(), op) {
-            (Mode::CasePattern, Operator::Pipe) => {
-                // `case x | in` has no pattern yet.
-                !matches!(top_state(&self.cases), Some(CaseState::Pattern { .. }))
-            }
-            (Mode::CasePattern, Operator::RParen) => {
-                // `case x) in` has no pattern list yet.
+            // `case x | in` and `case x) in` have no pattern (list) yet.
+            (Mode::CasePattern, Operator::Pipe | Operator::RParen) => {
                 !matches!(top_state(&self.cases), Some(CaseState::Pattern { .. }))
             }
             (Mode::CasePattern, _) => true,
@@ -362,7 +360,7 @@ impl State {
             return;
         }
         // After the end of a compound command only a closing word can follow
-        // (`State::refuses`); it is reserved wherever command position was
+        // (`State::refuses_unreadable_token`); it is reserved wherever command position was
         // lost (`(a) fi`), and refused unless it closes the innermost open
         // compound command.
         let reserved = match text {
@@ -511,11 +509,12 @@ impl Lexer<'_> {
                 }
                 _ => {}
             }
-            if state.refuses(&token, self.input) {
-                // The shells agree on the end of a compound command but not
-                // on what a word, redirection or opening word after it means,
-                // nor on a reserved word after a leading redirection or `time`
-                // (ADR 0178); the parser (#1987) reads these.
+            if state.refuses_unreadable_token(&token, self.input) {
+                // Refused: what follows the end of a compound command, which
+                // the shells read differently, and unmatched closers,
+                // `case`-head operators and leading-redirection forms that are
+                // out of place or read differently (ADR 0178); the parser
+                // (#1987) reads these.
                 tokens.push(Token {
                     kind: TokenKind::Error(LexError::AmbiguousConstruct),
                     span: Span::new(token.span.start, self.input.len()),
@@ -583,7 +582,7 @@ impl Lexer<'_> {
     /// a `{` or `}` operator anywhere (the shells read it as a word, a group
     /// or a keyword), a `(` at command start (`((` included), any word there
     /// that a supported shell reads as reserved or as a precommand modifier
-    /// ([`RESERVED_WORDS`], [`OTHER_SHELL_WORDS`]) except the prefixes `!` and
+    /// ([`RESERVED_WORDS`], [`OTHER_SHELL_COMPOUND_WORDS`], [`PRECOMMAND_WORDS`]) except the prefixes `!` and
     /// `time`, and any such word after a leading redirection, which the shells
     /// read differently. Continuations between the parts of these forms do
     /// not hide them. The top level is read by the parser, which switches
@@ -603,7 +602,8 @@ impl Lexer<'_> {
             TokenKind::Word(word) => {
                 let text = self.text_without_continuations(word);
                 (RESERVED_WORDS.contains(&text.as_str())
-                    || OTHER_SHELL_WORDS.contains(&text.as_str()))
+                    || OTHER_SHELL_COMPOUND_WORDS.contains(&text.as_str())
+                    || PRECOMMAND_WORDS.contains(&text.as_str()))
                     && (state.leading_redirect || !matches!(text.as_str(), "!" | "time"))
             }
             _ => false,
