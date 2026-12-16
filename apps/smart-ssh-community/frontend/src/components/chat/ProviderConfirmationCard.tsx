@@ -5,9 +5,13 @@ import type { ChatItem } from "./chatItem";
 import { Button, Icon } from "../ui";
 import { ProviderText } from "./ProviderText";
 
+// Allow-list, so an input type added to the platform later counts as "not text".
+const TEXT_INPUT_TYPES = new Set(["text", "search", "url", "tel", "email", "password", "number"]);
+
+/** True for controls where typing would be disturbed by a focus move. */
 function isTextField(el: Element): boolean {
   return (
-    el instanceof HTMLInputElement ||
+    (el instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(el.type)) ||
     el instanceof HTMLTextAreaElement ||
     (el instanceof HTMLElement && el.isContentEditable)
   );
