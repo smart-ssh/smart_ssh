@@ -47,15 +47,19 @@ function stripHtmlComments(text) {
   return text.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
 }
 
-/** Returns null when fine, else { matches, message }. */
-export function findThreatModelProblems(changedFiles, body, prefixes) {
+/**
+ * Returns null when fine, else { matches, message }. `threatModelExists` says
+ * whether THREAT-MODEL.md exists in the checked-out head: with `--no-renames`
+ * a deleted or renamed-away file is listed too, which is no update.
+ */
+export function findThreatModelProblems(changedFiles, body, prefixes, threatModelExists = false) {
   const files = changedFiles.filter((f) => f !== "");
   const lowerPrefixes = prefixes.map((p) => p.toLowerCase());
   const matches = files.filter(
     (f) => !isSecurityTestFile(f) && lowerPrefixes.some((p) => f.toLowerCase().startsWith(p)),
   );
   if (matches.length === 0) return null;
-  if (files.includes("THREAT-MODEL.md")) return null;
+  if (files.includes("THREAT-MODEL.md") && threatModelExists) return null;
   if (NOTE_RE.test(stripHtmlComments((body ?? "").replace(/\r\n/g, "\n")))) return null;
   return {
     matches,
@@ -81,9 +85,21 @@ function main() {
   try {
     const changedFile = arg("--changed-files");
     const bodyFile = arg("--body-file");
-    const changed = fs.readFileSync(changedFile ?? 0, "utf8").split("\0");
+    const raw = fs.readFileSync(changedFile ?? 0, "utf8");
+    // `git diff -z` terminates every path with NUL; a non-empty list without
+    // one is the old newline format and would otherwise pass as one odd name.
+    if (raw !== "" && !raw.includes("\0")) {
+      throw new Error("changed-files list is not NUL-separated (use `git diff --name-only --no-renames -z`)");
+    }
+    const changed = raw.split("\0");
     const body = bodyFile ? fs.readFileSync(bodyFile, "utf8") : "";
-    const problem = findThreatModelProblems(changed, body, loadSecurityPaths());
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const problem = findThreatModelProblems(
+      changed,
+      body,
+      loadSecurityPaths(root),
+      fs.existsSync(path.join(root, "THREAT-MODEL.md")),
+    );
     if (problem) {
       console.error(problem.message);
       process.exitCode = 1;

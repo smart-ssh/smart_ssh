@@ -13,7 +13,17 @@ import {
 } from "../../../../scripts/check-threat-model-note.mjs";
 
 const prefixes = loadSecurityPaths();
-const run = (files: string[], body = "") => findThreatModelProblems(files, body, prefixes);
+const run = (files: string[], body = "", tmExists = true) =>
+  findThreatModelProblems(files, body, prefixes, tmExists);
+const script = path.resolve(__dirname, "../../../../scripts/check-threat-model-note.mjs");
+const cli = (files: Buffer | string, body = "x") => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-"));
+  fs.writeFileSync(path.join(dir, "files"), files);
+  fs.writeFileSync(path.join(dir, "body"), body);
+  return spawnSync("node", [script, "--changed-files", path.join(dir, "files"), "--body-file", path.join(dir, "body")], {
+    encoding: "utf8",
+  });
+};
 const SEC = "crates/core/src/filter/engine.rs";
 
 describe("check-threat-model-note", () => {
@@ -74,6 +84,44 @@ describe("check-threat-model-note", () => {
     expect(run([SEC], `<!--\n${note}\n-->`)).not.toBeNull();
     expect(run([SEC], `<!-- unterminated\n${note}`)).not.toBeNull();
     expect(run([SEC], `<!-- c -->\n${note}`)).toBeNull();
+  });
+  it("a deleted THREAT-MODEL.md is no update", () => {
+    expect(run([SEC, "THREAT-MODEL.md"], "", false)).not.toBeNull();
+    expect(run([SEC, "THREAT-MODEL.md"], "", true)).toBeNull();
+  });
+  it("CLI rejects a newline-separated list (fail closed)", () => {
+    const r = cli("README.md\ncrates/core/src/filter/engine.rs\n");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("NUL");
+  });
+  it("real `git diff --no-renames -z` output with a rename and a non-ASCII name", () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-git-"));
+    const git = (...a: string[]) => {
+      const r = spawnSync("git", ["-c", "core.quotepath=on", "-C", repo, ...a], { encoding: "buffer" });
+      expect(r.status, a.join(" ")).toBe(0);
+      return r.stdout;
+    };
+    git("init", "-q");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    fs.mkdirSync(path.join(repo, "crates/core/src/filter"), { recursive: true });
+    fs.mkdirSync(path.join(repo, "docs"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "crates/core/src/filter/engine.rs"), "fn a() { /* long enough content */ }\n".repeat(5));
+    fs.writeFileSync(path.join(repo, "crates/core/src/filter/ä.rs"), "x\n");
+    git("add", ".");
+    git("commit", "-qm", "base");
+    git("branch", "base");
+    git("mv", "crates/core/src/filter/engine.rs", "docs/engine.rs");
+    git("commit", "-qam", "move out");
+    const list = git("diff", "--name-only", "--no-renames", "-z", "base...HEAD");
+    expect(list.toString("utf8")).toContain("crates/core/src/filter/engine.rs\0");
+    const r = cli(list);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("crates/core/src/filter/engine.rs");
+    git("mv", "crates/core/src/filter/ä.rs", "docs/ä.rs");
+    git("commit", "-qam", "move ä");
+    const r2 = cli(git("diff", "--name-only", "--no-renames", "-z", "base...HEAD"));
+    expect(r2.stderr).toContain("filter/ä.rs");
   });
   it("CLI reads NUL-separated file lists", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-"));
