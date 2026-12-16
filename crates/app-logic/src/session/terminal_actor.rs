@@ -71,10 +71,17 @@ pub fn spawn_terminal_actor_with_idle(
                         }
                         Ok(_) => {
                             // Empty chunk == EOF/close (see InteractiveShell doc).
-                            if ended_at_once(&session, opened_at) && opened_on.connection_alive(&session).await {
-                                break TerminalEnd::ShellEndedAtOnce;
+                            if opened_on.replaced(&session) {
+                                break TerminalEnd::Dropped;
                             }
-                            break TerminalEnd::ConnectionLost(None);
+                            if !ended_at_once(&session, opened_at) {
+                                break TerminalEnd::ConnectionLost(None);
+                            }
+                            break match opened_on.connection_state(&session).await {
+                                ConnectionState::Alive => TerminalEnd::ShellEndedAtOnce,
+                                ConnectionState::Replaced => TerminalEnd::Dropped,
+                                ConnectionState::Lost => TerminalEnd::ConnectionLost(None),
+                            };
                         }
                         Err(err) => break TerminalEnd::ConnectionLost(Some(err.to_string())),
                     }
@@ -142,8 +149,9 @@ pub fn spawn_terminal_actor_with_idle(
 /// How the terminal actor ended.
 enum TerminalEnd {
     /// The command sender was dropped on purpose (`disconnect` emptied
-    /// `session.terminal` and already sent the status event itself); no
-    /// second event.
+    /// `session.terminal` and already sent the status event itself), or the
+    /// shell's connection was replaced by a reconnect (issue #2130); no
+    /// event, as the new connection is healthy.
     Dropped,
     /// The shell ended at once on a live connection (issue #1666): taken as
     /// "the server offers no usable shell", but only a guess — the verdict is
@@ -182,24 +190,41 @@ impl OpenedOn {
         }
     }
 
-    /// `true` unless that connection was replaced or the transport reported
-    /// its loss (or does so right after). A transport that cannot tell counts
-    /// as alive. The epoch check covers a transport that is retired without
-    /// signalling a loss.
-    async fn connection_alive(&self, session: &Session) -> bool {
-        if session.transport.epoch() != self.epoch {
-            return false;
+    /// `true` once that connection was replaced by a reconnect or the
+    /// session's transport was closed on purpose; the signals of such a
+    /// connection are not the current one's (issue #565).
+    fn replaced(&self, session: &Session) -> bool {
+        session.transport.is_closed() || session.transport.epoch() != self.epoch
+    }
+
+    /// Whether that connection is still up, was replaced, or reported its
+    /// loss (also right after the shell's end). A transport that cannot tell
+    /// counts as alive. The epoch check covers a transport that is retired
+    /// without signalling a loss, and is repeated after the grace wait.
+    async fn connection_state(&self, session: &Session) -> ConnectionState {
+        if self.replaced(session) {
+            return ConnectionState::Replaced;
         }
         let Some(mut watch) = self.loss_watch.clone() else {
-            return true;
+            return ConnectionState::Alive;
         };
         if watch.borrow().is_some() {
-            return false;
+            return ConnectionState::Lost;
         }
-        match tokio::time::timeout(LOSS_SIGNAL_GRACE, watch.changed()).await {
-            Err(_) => true,
-            Ok(Ok(())) => watch.borrow().is_none(),
-            Ok(Err(_)) => false,
+        let waited = tokio::time::timeout(LOSS_SIGNAL_GRACE, watch.changed()).await;
+        if self.replaced(session) {
+            return ConnectionState::Replaced;
+        }
+        match waited {
+            Err(_) => ConnectionState::Alive,
+            Ok(Ok(())) if watch.borrow().is_none() => ConnectionState::Alive,
+            Ok(_) => ConnectionState::Lost,
         }
     }
+}
+
+enum ConnectionState {
+    Alive,
+    Replaced,
+    Lost,
 }
