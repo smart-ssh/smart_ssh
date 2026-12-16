@@ -205,6 +205,11 @@ Server ein Sudo-Passwort hinterlegt (Spec 0018), gilt:
    Zieldatei wird nicht geschrieben, und die Aktion endet mit demselben
    sichtbaren Fehler wie oben (Datei größer als ihre gemeldete Größe, Backup
    abgebrochen) und einem Eintrag „Datei-Schreiben fehlgeschlagen“ im Protokoll (Spec 0057).
+   Die Sudo-Kopie läuft über eine Shell, also muss sudo das Ausführen von `sh`
+   erlauben. Ist sudo auf bestimmte Befehle beschränkt (etwa `cp`, aber nicht
+   `sh`), scheitert die Sudo-Kopie, damit das Backup und somit der
+   Schreibvorgang; die Aktion endet mit einem sichtbaren Fehler, die Zieldatei
+   bleibt unverändert. Es gibt keinen Ersatzweg ohne Größenbegrenzung.
 5. Ist **kein** Sudo-Passwort hinterlegt (oder wurde es nicht angekündigt),
    wird der Fehler unverändert gemeldet, mit dem Hinweis, dass für den Pfad
    erhöhte Rechte nötig sind. Es gibt keinen stillen Ersatzweg.
