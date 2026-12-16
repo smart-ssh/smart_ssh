@@ -145,23 +145,24 @@ describe("registry slot snapshots", () => {
 
     // Slots without an unregister function (server form sections, group form
     // sections, AI provider kinds) are covered for register and replace only.
-    const withUnregister = it.skipIf(!slot.unregister);
-    withUnregister("returns a new reference after unregister of a known id", () => {
-      slot.register("a", 0);
-      slot.register("b", 0);
-      const before = slot.list();
-      slot.unregister!("a");
-      const after = slot.list();
-      expect(after).not.toBe(before);
-      expect(after).toHaveLength(1);
-      expect(slot.list()).toBe(after);
-    });
+    if (slot.unregister) {
+      it("returns a new reference after unregister of a known id", () => {
+        slot.register("a", 0);
+        slot.register("b", 0);
+        const before = slot.list();
+        slot.unregister?.("a");
+        const after = slot.list();
+        expect(after).not.toBe(before);
+        expect(after).toHaveLength(1);
+        expect(slot.list()).toBe(after);
+      });
 
-    withUnregister("keeps the reference after unregister of an unknown id", () => {
-      slot.register("a", 0);
-      const before = slot.list();
-      slot.unregister!("missing");
-      expect(slot.list()).toBe(before);
-    });
+      it("keeps the reference after unregister of an unknown id", () => {
+        slot.register("a", 0);
+        const before = slot.list();
+        slot.unregister?.("missing");
+        expect(slot.list()).toBe(before);
+      });
+    }
   });
 });
