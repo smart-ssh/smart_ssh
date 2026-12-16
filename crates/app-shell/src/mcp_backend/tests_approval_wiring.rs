@@ -81,7 +81,7 @@ async fn run_with_decision(
 
 #[tokio::test]
 async fn test_user_approval_fires_the_approval_signal_once() {
-    let mut rx = run_with_decision(ActionUserDecision::Approve).await;
+    let mut rx = Box::pin(run_with_decision(ActionUserDecision::Approve)).await;
     assert!(
         matches!(rx.try_recv(), Ok(Approval::Other)),
         "approval must reach the MCP call"
@@ -91,7 +91,7 @@ async fn test_user_approval_fires_the_approval_signal_once() {
 
 #[tokio::test]
 async fn test_user_denial_does_not_fire_the_approval_signal() {
-    let mut rx = run_with_decision(ActionUserDecision::Deny).await;
+    let mut rx = Box::pin(run_with_decision(ActionUserDecision::Deny)).await;
     assert!(
         rx.try_recv().is_err(),
         "a denial must not end the MCP timeout as an approval"
