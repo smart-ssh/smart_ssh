@@ -40,6 +40,9 @@ pub fn spawn_terminal_actor_with_idle(
     // Issue #1666: a shell that ends right after it opened, before any input,
     // is a server without a usable shell, not a lost connection.
     session.capabilities.reset_input();
+    // Issue #2130: the connection this shell was opened on; the verdict on an
+    // early end must not look at a transport a reconnect put in place later.
+    let opened_on = OpenedOn::capture(&session);
     let opened_at = tokio::time::Instant::now();
     // Issue #881: runs in the session scope; closing the session cancels it
     // (no further output event, no status event — the close path emits its
@@ -68,7 +71,7 @@ pub fn spawn_terminal_actor_with_idle(
                         }
                         Ok(_) => {
                             // Empty chunk == EOF/close (see InteractiveShell doc).
-                            if ended_at_once(&session, opened_at) && connection_alive(&session).await {
+                            if ended_at_once(&session, opened_at) && opened_on.connection_alive(&session).await {
                                 break TerminalEnd::ShellEndedAtOnce;
                             }
                             break TerminalEnd::ConnectionLost(None);
@@ -163,18 +166,40 @@ fn ended_at_once(session: &Session, opened_at: tokio::time::Instant) -> bool {
     opened_at.elapsed() < SHELL_ENDS_AT_ONCE && !session.capabilities.input_seen()
 }
 
-/// `true` unless the transport reported the loss of the connection (or does
-/// so right after). A transport that cannot tell counts as alive.
-async fn connection_alive(session: &Session) -> bool {
-    let Some(mut watch) = session.transport.loss_watch() else {
-        return true;
-    };
-    if watch.borrow().is_some() {
-        return false;
+/// The connection a shell was opened on (issue #2130).
+struct OpenedOn {
+    /// Loss signal of that connection's transport; `None` for a transport
+    /// that cannot tell.
+    loss_watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
+    epoch: u64,
+}
+
+impl OpenedOn {
+    fn capture(session: &Session) -> Self {
+        Self {
+            loss_watch: session.transport.loss_watch(),
+            epoch: session.transport.epoch(),
+        }
     }
-    match tokio::time::timeout(LOSS_SIGNAL_GRACE, watch.changed()).await {
-        Err(_) => true,
-        Ok(Ok(())) => watch.borrow().is_none(),
-        Ok(Err(_)) => false,
+
+    /// `true` unless that connection was replaced or the transport reported
+    /// its loss (or does so right after). A transport that cannot tell counts
+    /// as alive. The epoch check covers a transport that is retired without
+    /// signalling a loss.
+    async fn connection_alive(&self, session: &Session) -> bool {
+        if session.transport.epoch() != self.epoch {
+            return false;
+        }
+        let Some(mut watch) = self.loss_watch.clone() else {
+            return true;
+        };
+        if watch.borrow().is_some() {
+            return false;
+        }
+        match tokio::time::timeout(LOSS_SIGNAL_GRACE, watch.changed()).await {
+            Err(_) => true,
+            Ok(Ok(())) => watch.borrow().is_none(),
+            Ok(Err(_)) => false,
+        }
     }
 }

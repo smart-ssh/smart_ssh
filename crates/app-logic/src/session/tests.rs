@@ -1522,6 +1522,42 @@ mod shell_ends_at_once {
         assert_eq!(rig.session.capabilities().shell, ShellCapability::Available);
     }
 
+    /// Issue #2130: a shell that ends because a reconnect replaced its
+    /// connection is not "no shell on this server" for the new connection.
+    #[tokio::test(start_paused = true)]
+    async fn test_shell_ended_by_a_reconnect_does_not_mark_the_new_connection() {
+        let rig = rig(None);
+        let opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (out, rx) = tokio::sync::mpsc::unbounded_channel();
+        *rig.session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
+        let claim = rig.session.begin_reconnect().expect("claim");
+        claim
+            .succeed(
+                Box::new(ShellTransport {
+                    opened: opened.clone(),
+                    _out: out,
+                    rx: Some(rx),
+                }),
+                Box::new(DefaultOutputRedactor::new()),
+                false,
+                None,
+            )
+            .await;
+        // The old shell is dropped by the reconnect and hits EOF.
+        drop(rig.out);
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        tokio::time::advance(Duration::from_secs(1)).await;
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(rig.session.capabilities().shell, ShellCapability::Unknown);
+        let size = ssh_manager_core::ssh::PtySize { cols: 80, rows: 24 };
+        assert!(rig.session.open_shell(size).await.is_ok());
+        assert!(opened.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
     #[tokio::test(start_paused = true)]
     async fn test_shell_ending_after_5s_is_a_connection_loss_as_before() {
         let rig = rig(None);
