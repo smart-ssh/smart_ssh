@@ -921,3 +921,8 @@ Risks we know about and accept, with the reason.
   client that connects meanwhile, and nothing warns about it. The full fix,
   an endpoint protected by the operating system (Unix socket or named pipe,
   reached through a stdio bridge), is planned for a later version.
+  The listener bounds connections (64) before it checks the token and
+  closes a connection after a 401, but a local process without the token
+  can still keep the slots occupied by reconnecting, so legitimate clients
+  may be refused. The token and the loopback bind protect command
+  execution, not availability.
