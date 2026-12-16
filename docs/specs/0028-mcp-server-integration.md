@@ -151,6 +151,13 @@ auf TCP-Ebene schlecht verhält:
 - Höchstens 64 Verbindungen sind gleichzeitig offen; weitere werden sofort
   geschlossen, bestehende laufen weiter. Das geschieht vor der Prüfung des
   Tokens und verrät nichts über dessen Gültigkeit.
+- Eine Anfrage ohne oder mit falschem Token wird mit 401 beantwortet und die
+  Verbindung danach geschlossen; eine unauthentifizierte Verbindung lässt sich
+  nicht weiterverwenden. Authentifizierte Verbindungen bleiben offen.
+- Restrisiko: Ein lokaler Prozess ohne Token kann die Verbindungsgrenze
+  weiterhin belegen, indem er sich immer wieder neu verbindet; berechtigte
+  Clients werden dann abgewiesen. Token und Bindung an die Loopback-Adresse
+  schützen die Befehlsausführung, nicht die Verfügbarkeit des Listeners.
 - Das Ausschalten (oder Neustarten) des Servers wartet höchstens 2 Sekunden
   auf offene Verbindungen und bricht sie dann ab; danach ist der Port frei.
   Andere MCP-Einstellungen bleiben währenddessen bedienbar.
