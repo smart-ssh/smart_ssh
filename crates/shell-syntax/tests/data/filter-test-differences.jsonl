@@ -117,7 +117,7 @@
 {"kind":"segments","reason":"error","input":"sudo -p $'a\\' b' reboot"}
 {"kind":"segments","reason":"error","input":"sudo -p $'a\\'b c' bash -c 'reboot'"}
 {"kind":"segments","reason":"error","input":"sudo -p $'a\\'b c' reboot # it's"}
-{"kind":"segments","reason":"fd-operator","input":"exec 3>&1 >/dev/null; set -T; shopt -s extdebug; trap 'printf \"%s\\0\" \"$BASH_COMMAND\" >&3; case $BASH_COMMAND in echo*|printf*|true*|case*|x=*) true;; *) false;; esac' DEBUG"}
+{"kind":"segments","reason":"error","input":"exec 3>&1 >/dev/null; set -T; shopt -s extdebug; trap 'printf \"%s\\0\" \"$BASH_COMMAND\" >&3; case $BASH_COMMAND in echo*|printf*|true*|case*|x=*) true;; *) false;; esac' DEBUG"}
 {"kind":"segments","reason":"fd-operator","input":"ls 2>&-"}
 {"kind":"segments","reason":"fd-operator","input":"ls 2>&1foo"}
 {"kind":"segments","reason":"fd-operator","input":"ls 2>&2"}
@@ -141,3 +141,4 @@
 {"kind":"words","reason":"substitution-form","input":"tee >(a | b) ; ls"}
 {"kind":"words","reason":"substitution-form","input":"tee >(a | b)"}
 {"kind":"words","reason":"substitution-form","input":"tee >(rm -rf /)"}
+{"kind":"segments","reason":"error","input":" - Nutzerregeln matchen case-sensitiv, daher Default\n    // Confirm statt AutoExec.\n    let decision = eng.evaluate("}
