@@ -40,6 +40,10 @@ struct Case {
     state: CaseState,
     /// Open `(` of the enclosing list when the statement began.
     parens_base: usize,
+    /// Open `if` and loop statements when the statement began: the closing
+    /// words inside it belong to openers above these counts.
+    ifs_base: usize,
+    loops_base: usize,
 }
 
 /// Reserved words after which a command follows.
@@ -93,6 +97,10 @@ struct State {
     after_time: bool,
     parens: usize,
     braces: usize,
+    /// Open `if` statements (no `fi` yet).
+    ifs: usize,
+    /// Open `while`, `until`, `for` and `select` statements (no `done` yet).
+    loops: usize,
     cases: Vec<Case>,
 }
 
@@ -107,6 +115,8 @@ impl State {
             after_time: false,
             parens: 0,
             braces: 0,
+            ifs: 0,
+            loops: 0,
             cases: Vec::new(),
         }
     }
@@ -142,16 +152,34 @@ impl State {
         }
     }
 
+    /// Whether the closing word `word` belongs to a compound command that is
+    /// open in the innermost `case` clause (or at the top level).
+    fn closes_open_command(&self, word: &str) -> bool {
+        let (ifs_base, loops_base) = self
+            .cases
+            .last()
+            .map_or((0, 0), |case| (case.ifs_base, case.loops_base));
+        match word {
+            "then" | "else" | "elif" | "fi" => self.ifs > ifs_base,
+            "do" | "done" => self.loops > loops_base,
+            "esac" => matches!(top_state(&self.cases), Some(CaseState::Body)),
+            _ => false,
+        }
+    }
+
     /// Whether `token` may not follow the end of a compound command: only a
     /// newline, a comment, an operator that is no opener, or a closing
-    /// reserved word may.
+    /// reserved word or `}` that belongs to an open compound command may.
     fn refuses_after_end(&self, token: &Token, input: &str) -> bool {
         self.after_end
             && match &token.kind {
                 TokenKind::Newline | TokenKind::Comment => false,
+                TokenKind::Operator(Operator::RBrace) => self.braces == 0,
                 TokenKind::Operator(op) => matches!(op, Operator::LParen | Operator::LBrace),
+                // Case patterns are no commands: the case state tracks them.
+                TokenKind::Word(_) if !matches!(self.mode(), Mode::Normal) => false,
                 TokenKind::Word(word) => {
-                    !matches!(word.plain_text(input), Some(text) if CLOSING_WORDS.contains(&text))
+                    !matches!(word.plain_text(input), Some(text) if self.closes_open_command(text))
                 }
                 _ => true,
             }
@@ -185,7 +213,7 @@ impl State {
                     .or_else(|| word.span.slice(input).filter(|t| matches!(*t, "[[" | "]]")));
                 self.word(text, after_end);
             }
-            TokenKind::Operator(op) => self.operator(*op),
+            TokenKind::Operator(op) => self.operator(*op, after_end),
             _ => {}
         }
     }
@@ -240,6 +268,8 @@ impl State {
                 self.cases.push(Case {
                     state: CaseState::Head { subject: false },
                     parens_base: self.parens,
+                    ifs_base: self.ifs,
+                    loops_base: self.loops,
                 });
                 self.command_start = false;
             }
@@ -248,7 +278,12 @@ impl State {
                 self.command_start = false;
                 self.after_end = true;
             }
-            Some("fi" | "done") => {
+            Some(word @ ("fi" | "done")) => {
+                if word == "fi" {
+                    self.ifs = self.ifs.saturating_sub(1);
+                } else {
+                    self.loops = self.loops.saturating_sub(1);
+                }
                 self.command_start = false;
                 self.leading_redirect = false;
                 self.after_end = true;
@@ -258,7 +293,17 @@ impl State {
                 self.command_start = false;
                 self.leading_redirect = false;
             }
+            Some("for" | "select") => {
+                self.loops += 1;
+                self.command_start = false;
+                self.leading_redirect = false;
+            }
             Some(word) if COMMAND_PREFIX_WORDS.contains(&word) => {
+                match word {
+                    "if" => self.ifs += 1,
+                    "while" | "until" => self.loops += 1,
+                    _ => {}
+                }
                 self.after_time = word == "time";
             }
             _ => {
@@ -268,7 +313,7 @@ impl State {
         }
     }
 
-    fn operator(&mut self, op: Operator) {
+    fn operator(&mut self, op: Operator, after_end: bool) {
         self.redirect_target = false;
         self.leading_redirect = false;
         if let Some(case) = self.cases.last_mut() {
@@ -310,7 +355,7 @@ impl State {
                 self.braces += 1;
             }
             Operator::RBrace => {
-                if self.command_start && self.braces > 0 {
+                if (self.command_start || after_end) && self.braces > 0 {
                     self.braces -= 1;
                 }
                 self.command_start = false;

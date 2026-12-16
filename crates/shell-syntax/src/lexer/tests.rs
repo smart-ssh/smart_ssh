@@ -1401,6 +1401,50 @@ fn only_a_separator_a_pipe_or_a_closing_word_follows_a_compound_command_at_the_t
 }
 
 #[test]
+fn a_closing_word_after_an_end_needs_a_matching_open_compound_command() {
+    // Refused without an opener, whatever ends the previous command.
+    for input in [
+        "(a) fi",
+        "(a) then",
+        "(a) else",
+        "(a) elif",
+        "(a) do",
+        "(a) done",
+        "(a) esac",
+        "{ a; } }",
+        "{ a; } fi",
+        "if a; then (b) done",
+        "while a; do (b) fi",
+        "if a; then (b) fi fi",
+        "while a; do (b) done done",
+        "case x in a) (b) ;; esac esac",
+        "case x in a) if b; then (c) fi done ;; esac",
+        "if a; then case x in a) (b) fi ;; esac fi",
+        "for i in a; do (b) fi",
+        "until a; do (b) esac",
+        "(a) } ",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    // Accepted while the matching opener is open.
+    for input in [
+        "if (a) then (b) elif (c) then (d) else (e) fi",
+        "while (a) do (b) done",
+        "until (a) do (b) done",
+        "for i in a; do (b) done",
+        "select i in a; do (b) done",
+        "{ (a) }",
+        "{ { (a) } }",
+        "case x in a) (b) ;; esac",
+        "if a; then while (b) do (c) done fi",
+        "if a; then (b) fi; if c; then (d) fi",
+        "case x in a) if b; then (c) fi esac",
+    ] {
+        assert!(!is_refused(input), "{input:?}");
+    }
+}
+
+#[test]
 fn opening_words_after_a_closed_subshell_are_no_command_start_at_the_top_level() {
     // `(a) (b)` stays refused, and `(a) ! (b)` does not turn the second `(`
     // into a command start; closing words after a subshell stay reserved.
