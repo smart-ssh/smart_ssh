@@ -1481,6 +1481,10 @@
       "title": "Geen shell beschikbaar",
       "text": "Deze server staat alleen bestandsoverdracht toe. Beheer bestanden in de bestandsbrowser."
     },
+    "noShellByChoice": {
+      "title": "Terminal uitgeschakeld",
+      "text": "Deze server is ingesteld op “{{setting}}”. Schakel die instelling uit in de serverinstellingen om de terminal te gebruiken. Beheer bestanden in de bestandsbrowser."
+    },
     "noSftp": {
       "title": "Bestandsoverdracht niet beschikbaar",
       "text": "Deze server biedt geen SFTP-toegang. Gebruik de terminal om met bestanden te werken."

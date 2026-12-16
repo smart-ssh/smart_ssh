@@ -902,6 +902,7 @@ fn caps(shell: ShellCapability, exec: bool, sftp: bool, via_exec: bool) -> Sessi
         exec,
         sftp,
         sftp_via_exec: via_exec,
+        file_transfer_only: false,
     }
 }
 
@@ -1093,7 +1094,10 @@ async fn test_file_transfer_only_skips_exec_and_shell_and_keeps_sftp() {
     .expect("connect");
     assert_eq!(
         built.session.capabilities(),
-        caps(ShellCapability::Unavailable, false, true, false)
+        SessionCapabilities {
+            file_transfer_only: true,
+            ..caps(ShellCapability::Unavailable, false, true, false)
+        }
     );
 }
 

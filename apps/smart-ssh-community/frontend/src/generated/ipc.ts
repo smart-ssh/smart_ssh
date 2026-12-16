@@ -300,7 +300,7 @@ export type ServerInput = { name: string, host: string, port: number, username: 
 
 export type SessionCapabilitiesChangedPayload = { sessionId: string, capabilities: SessionCapabilitiesDto, };
 
-export type SessionCapabilitiesDto = { shell: ShellCapabilityDto, exec: boolean, sftp: boolean, sftpViaExec: boolean, };
+export type SessionCapabilitiesDto = { shell: ShellCapabilityDto, exec: boolean, sftp: boolean, sftpViaExec: boolean, fileTransferOnly: boolean, };
 
 export type SessionOnlyPayload = { sessionId: string, };
 

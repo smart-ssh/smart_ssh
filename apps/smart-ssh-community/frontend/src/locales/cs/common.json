@@ -1505,6 +1505,10 @@
       "title": "Shell není k dispozici",
       "text": "Tento server umožňuje pouze přenos souborů. Spravujte soubory v prohlížeči souborů."
     },
+    "noShellByChoice": {
+      "title": "Terminál je vypnutý",
+      "text": "Tento server je nastaven na „{{setting}}“. Chcete-li terminál používat, vypněte toto nastavení v nastavení serveru. Spravujte soubory v prohlížeči souborů."
+    },
     "noSftp": {
       "title": "Přenos souborů není k dispozici",
       "text": "Tento server nenabízí přístup přes SFTP. Se soubory pracujte v terminálu."
