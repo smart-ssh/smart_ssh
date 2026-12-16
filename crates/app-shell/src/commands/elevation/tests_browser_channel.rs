@@ -819,3 +819,28 @@ async fn test_elevation_is_not_allowed_without_exec() {
     });
     assert!(!elevation_allowed(&session, &store).await.unwrap());
 }
+
+/// Issue #1862: `sftp_elevation_enable` answers `Unsupported` (not an `Err`)
+/// for a session without command execution, before any profile read.
+#[test]
+fn test_enable_is_refused_without_exec() {
+    use app_logic::dto::ElevationFailureKind;
+    use app_logic::session::SessionCapabilities;
+    let server = ssh_manager_core::testing::ServerBuilder::new().build();
+    let session = app_logic::test_support::session_with_transport_and_server_id(
+        Box::new(NoTransport),
+        server.id,
+    );
+    assert!(enable_refusal(&session, None).is_none());
+    session.set_capabilities_for_tests(SessionCapabilities {
+        exec: false,
+        ..SessionCapabilities::ASSUMED
+    });
+    let refusal = enable_refusal(&session, Some("deploy")).expect("refused");
+    assert!(!refusal.active);
+    assert_eq!(refusal.target_user, "deploy");
+    assert!(matches!(
+        refusal.failure.map(|f| f.kind),
+        Some(ElevationFailureKind::Unsupported)
+    ));
+}
