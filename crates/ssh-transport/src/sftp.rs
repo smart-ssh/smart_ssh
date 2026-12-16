@@ -723,7 +723,7 @@ where
 }
 
 #[cfg(test)]
-mod map_error;
+mod tests_map_error;
 
 #[cfg(test)]
 mod close_cleanup_tests {
