@@ -95,8 +95,10 @@ pub(crate) fn parse_incomplete_fallback_response(buffer: &str) -> String {
             None => return text[..start].to_string(),
         }
     }
-    // The longest proper prefix of the start marker first, so the cut is as
-    // short as it can be; shorter than `<!--A` could be ordinary prose.
+    // A trailing, still unfinished start marker. Prefixes shorter than
+    // `<!--A` could be ordinary prose and are kept. The start marker has no
+    // prefix that is also its suffix, so at most one length matches; trying
+    // the longest first only fixes the order, not the result.
     for len in (MIN_CUT_MARKER_PREFIX..ACTION_START.len()).rev() {
         if text.ends_with(&ACTION_START[..len]) {
             return text[..text.len() - len].to_string();
