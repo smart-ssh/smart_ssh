@@ -224,17 +224,22 @@ pub(crate) async fn handle_action_proposed(
     }
 }
 
-/// Told once when the user has really approved an action, before it runs.
+/// Told once when the user has really approved an action, before it runs
+/// (`action_approved`), and once when a confirmation starts waiting for the
+/// user (`confirmation_pending`).
 /// Not an event for the UI: the MCP backend uses it to stop its confirmation
-/// timeout (issue #1630). Called only after a user decision that is not a
+/// timeout (issue #1630) and to notify the user (issue #1845).
+/// `action_approved` is called only after a user decision that is not a
 /// deny; never for a rejection, a filter block or an auto-execution.
 pub trait ApprovalObserver: Send + Sync {
     fn action_approved(&self);
 
-    /// Called once per action as soon as its confirmation is registered and
-    /// announced (or an auto-execution is escalated to one), before the second
-    /// opinion or the wait for the user. Never called for actions that end
-    /// earlier (missing capability, filter block). Issue #1845.
+    /// Called once per action when a confirmation is registered and announced,
+    /// always before the wait for the user: before the second opinion for a
+    /// confirmation decided up front, right after the escalation event for an
+    /// auto-execution that is escalated (which happens after the second
+    /// opinion). Never called for actions that end earlier (missing
+    /// capability, filter block). Issue #1845.
     fn confirmation_pending(&self) {}
 
     /// How long the confirmation wait itself lasted (without second opinion
