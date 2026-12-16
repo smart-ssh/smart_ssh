@@ -272,7 +272,10 @@ Anfrage darf deshalb nicht unbemerkt in den Timeout laufen.
   nennt die Art, den Server und den Client-Namen („… – über MCP-Client: <Name>“, der Name steht zuletzt),
   nie den Inhalt der Aktion. Kann die Benachrichtigung nicht gezeigt werden
   (z. B. keine Berechtigung), läuft die Aktion trotzdem normal weiter; der
-  Client bekommt deswegen keinen Fehler.
+  Client bekommt deswegen keinen Fehler. Die Benachrichtigung erscheint nur,
+  wenn tatsächlich eine Bestätigung auf den Nutzer wartet: eine Aktion, die
+  sofort abgewiesen wird (z. B. weil der Server keine Befehlsausführung
+  bzw. kein SFTP bietet), löst keine aus.
 - **Client-Name.** Übermittelt der Client beim Verbindungsaufbau einen
   Namen (`clientInfo.name`), nennen Abzeichen, Tab und Benachrichtigung ihn
   (gekürzt nach Spec 0104, §2); sonst steht dort die allgemeine

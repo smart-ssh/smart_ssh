@@ -608,8 +608,8 @@ async fn test_shell_probe_sets_the_command_shell() {
     let fx = fixture(InMemoryCredentialStore::new(), None).await;
     for (answer, expected) in [
         (ok("shell:bash"), CommandShell::Posix),
-        (ok("shell:-zsh"), CommandShell::Other),
-        (ok("shell:fish"), CommandShell::Other),
+        (ok("shell:-zsh"), CommandShell::Status),
+        (ok("shell:fish"), CommandShell::Status),
         (Err(()), CommandShell::Other),
     ] {
         let transport = ScriptedTransport {
@@ -631,7 +631,7 @@ async fn test_shell_probe_sets_the_command_shell() {
         .await;
         let built = run.built.expect("connect must not fail");
         assert_eq!(
-            built.session.safety.posix_shell.load(Ordering::SeqCst),
+            (built.session.safety.command_shell() == CommandShell::Posix),
             expected == CommandShell::Posix,
             "{answer:?}"
         );
@@ -664,7 +664,7 @@ async fn test_transport_shell_is_used_without_probe() {
     )
     .await;
     let built = run.built.expect("connect must not fail");
-    assert!(!built.session.safety.posix_shell.load(Ordering::SeqCst));
+    assert!(!(built.session.safety.command_shell() == CommandShell::Posix));
     let commands = run.commands.lock().unwrap();
     assert_eq!(commands[0], "uname -a");
     assert!(commands[1..].iter().all(|c| c.contains("sftp-server")));
@@ -1328,5 +1328,5 @@ async fn test_hanging_command_shell_check_ends_within_the_deadline() {
         built.session.capabilities(),
         caps(ShellCapability::Unknown, true, false, false)
     );
-    assert!(!built.session.safety.posix_shell.load(Ordering::SeqCst));
+    assert!(!(built.session.safety.command_shell() == CommandShell::Posix));
 }

@@ -670,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "Regel vereist bevestiging",
     "FILTER_NO_RULE_MATCHED": "Geen passende regel gevonden",
     "FILTER_RULE_PATTERN_INVALID": "Ongeldig patroon in een filterregel. Corrigeer het patroon.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Deze server bestaat niet meer. Kies een andere server of een ander bereik voor de regel.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverinhoud is tijdens deze sessie al gelezen – vereist bevestiging",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Mogelijke poging tot het inbrengen van instructies via serverinhoud gedetecteerd – vereist bevestiging",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Via MCP aangevraagd – vereist altijd bevestiging",
@@ -736,7 +737,8 @@
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Sleutelbestand niet gevonden op dit apparaat",
     "SSH_NO_COMMON_ALGORITHM": "Geen SSH-algoritme gemeenschappelijk met de server. De SSH-software is te oud of te streng. Werk deze bij of schakel moderne algoritmen in.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dit programma kan niet voor een bestandstype worden gebruikt: het is een shell, interpreter, terminal, planner of starter, een script dat door een interpreter wordt uitgevoerd of geen programmabestand, staat in de eigen mappen van de app of de downloadmap, of is niet gevonden. Kies een andere toepassing onder Instellingen → Bestanden.",
-    "EDIT_COPY_PROGRAM_TYPE": "Dit bestandstype kan als programma draaien en wordt daarom niet met de standaardtoepassing geopend. Stel een app in voor dit bestandstype onder Instellingen → Bestanden."
+    "EDIT_COPY_PROGRAM_TYPE": "Dit bestandstype kan als programma draaien en wordt daarom niet met de standaardtoepassing geopend. Stel een app in voor dit bestandstype onder Instellingen → Bestanden.",
+    "EDIT_COPY_NO_PROGRAM": "Geen programma op deze computer opent dit bestandstype. Stel een app in voor dit bestandstype onder Instellingen → Bestanden."
   },
   "mcpServer": {
     "hint": "Externe MCP-clients kunnen hiermee opdrachten, bestandsleesacties/-schrijfacties en notitiewijzigingen voorstellen op servers op de toelatingslijst — elk verzoek vereist altijd bevestiging in de app, ongeacht bestaande toestaan-regels.",
