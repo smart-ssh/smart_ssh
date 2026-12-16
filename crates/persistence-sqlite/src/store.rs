@@ -15,7 +15,7 @@ use ssh_manager_core::shared::ServerId;
 
 use crate::backup_store::ServerRow;
 use crate::error::{PersistenceError, PersistenceResult};
-use crate::group_cleanup;
+use crate::group_cleanup::{self, delete_rows_of_targets};
 use crate::mapping::{
     auth_method_from_json, auth_method_to_json, parse_timestamp, parse_uuid,
     post_ingest_policy_from_text, post_ingest_policy_to_text,
@@ -1129,7 +1129,7 @@ fn row_to_note_revision(
 
 /// A server scope is stored in the canonical hyphenated lowercase form (one
 /// spelling for all rules; deleting a server matches on the parsed id instead,
-/// `delete_rows_of_targets`). Anything else is kept as given.
+/// `group_cleanup::delete_rows_of_targets`). Anything else is kept as given.
 pub(crate) fn canonical_scope_value(scope_type: &str, scope_value: Option<&str>) -> Option<String> {
     if scope_type == "server" {
         if let Some(id) = scope_value.and_then(|v| uuid::Uuid::parse_str(v).ok()) {
@@ -1137,39 +1137,6 @@ pub(crate) fn canonical_scope_value(scope_type: &str, scope_value: Option<&str>)
         }
     }
     scope_value.map(str::to_string)
-}
-
-/// Deletes the rows of `table` whose `kind_col` equals `kind` and whose
-/// `id_col` parses to one of `ids` (any spelling `Uuid::parse_str` accepts).
-/// Table and column names and `kind` are constants of the callers, never input.
-pub(crate) async fn delete_rows_of_targets(
-    tx: &mut sqlx::SqliteConnection,
-    table: &'static str,
-    id_col: &'static str,
-    kind_col: &'static str,
-    kind: &'static str,
-    ids: &[uuid::Uuid],
-) -> ProfileResult<()> {
-    let spellings: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT DISTINCT {id_col} FROM {table} WHERE {kind_col} = '{kind}' AND {id_col} IS NOT NULL"
-    )))
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(backend_err)?;
-    for spelling in spellings.into_iter().filter(|raw| {
-        uuid::Uuid::parse_str(raw)
-            .ok()
-            .is_some_and(|u| ids.contains(&u))
-    }) {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DELETE FROM {table} WHERE {kind_col} = '{kind}' AND {id_col} = ?"
-        )))
-        .bind(spelling)
-        .execute(&mut *tx)
-        .await
-        .map_err(backend_err)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
