@@ -144,45 +144,47 @@ pub(super) async fn run_on_server(
     match result {
         Ok(outcome) if outcome.output.exit_code == Some(0) && !outcome.cancelled => ServerRun::Done,
         Ok(outcome) if outcome.cancelled || stop_requested() => ServerRun::Stopped,
-        Ok(outcome) => {
-            let output = outcome.output;
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let first_line = stderr
-                .lines()
-                .next()
-                .unwrap_or("")
-                .chars()
-                .take(200)
-                .collect::<String>();
-            match output.exit_code {
-                // The probe or the root check refused before the tool ran.
-                Some(code @ (EXIT_TOOLS_NOT_SAFE | EXIT_ROOT_NOT_PLAIN)) => {
-                    tracing::warn!(
-                        exit_code = code,
-                        stderr = %first_line,
-                        path,
-                        "recursive change on the server not done; continuing with checked steps"
-                    );
-                    ServerRun::Fallback
-                }
-                // The tool may have started: no weaker path from here.
-                other => {
-                    tracing::warn!(
-                        exit_code = ?other,
-                        stderr = %first_line,
-                        path,
-                        "recursive change on the server failed after it may have started"
-                    );
-                    ServerRun::Failed
-                }
-            }
-        }
+        Ok(outcome) => classify_failure(&outcome.output, path),
         Err(_) if stop_requested() => ServerRun::Stopped,
         Err(err) => {
             tracing::warn!(
                 error = %err,
                 path,
                 "recursive change on the server was lost after it started"
+            );
+            ServerRun::Failed
+        }
+    }
+}
+
+/// Sorts a finished, unsuccessful command: exits 70 and 71 come from the
+/// probe and the root check before the tool ran (the checked steps may
+/// continue); anything else may have come from the tool itself.
+fn classify_failure(output: &ssh_manager_core::ssh::CommandOutput, path: &str) -> ServerRun {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let first_line = stderr
+        .lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take(200)
+        .collect::<String>();
+    match output.exit_code {
+        Some(code @ (EXIT_TOOLS_NOT_SAFE | EXIT_ROOT_NOT_PLAIN)) => {
+            tracing::warn!(
+                exit_code = code,
+                stderr = %first_line,
+                path,
+                "recursive change on the server not done; continuing with checked steps"
+            );
+            ServerRun::Fallback
+        }
+        other => {
+            tracing::warn!(
+                exit_code = ?other,
+                stderr = %first_line,
+                path,
+                "recursive change on the server failed after it may have started"
             );
             ServerRun::Failed
         }
