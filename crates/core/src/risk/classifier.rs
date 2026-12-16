@@ -746,8 +746,9 @@ pub(super) struct ShellWord {
     /// davor geklebte Dateideskriptor-Zahl (`2>`). Die Shell entfernt diese
     /// Wörter vor dem Aufruf, sie sind keine Argumente des Programms.
     pub(super) redirection: bool,
-    /// Next to a separator the shell does not split at (a non-ASCII blank,
-    /// a vertical tab, a form feed): it may be one word with its neighbour.
+    /// Next to whitespace other than space, tab and newline (non-ASCII
+    /// blanks, `\r`, `\v`, `\f`), which the shell does not split at: it may
+    /// be one word with its neighbour.
     split_unsure: bool,
 }
 

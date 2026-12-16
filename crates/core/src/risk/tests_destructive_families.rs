@@ -409,10 +409,15 @@ fn redirections_after_a_dash_less_tar_bundle_do_not_hide_its_directory() {
         "tar cCf a >! o b /etc/ssl private",
         "tar cCf a >>! o b /etc/ssl private",
         "tar cCf a >| o b /etc/ssl private",
-        // words that may vanish or merge use up none either
+        // words that may vanish or merge use up none either (an expansion also
+        // asks on its own via the expansion check, so those cases pin the result,
+        // not the slot rule)
         "tar cCf a *.nomatch b /etc/ssl private",
         "tar cCf a (x)* b /etc/ssl private",
         "tar cCf a $empty b /etc/ssl private",
+        "tar cCf a b $empty /etc/ssl private",
+        "tar cCf a b \"$empty\" /etc/ssl private",
+        "tar cCf a $empty $empty b /etc/ssl private",
         "tar cCf a \"$empty\" b /etc/ssl private",
         "tar cCf a\u{a0}b b /etc/ssl private",
         "tar cCf a\u{b}b b /etc/ssl private",
