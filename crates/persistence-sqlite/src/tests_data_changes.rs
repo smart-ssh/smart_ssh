@@ -143,7 +143,10 @@ async fn groups_servers_and_notes_notify_after_create_update_delete() {
         ])
     );
     store.delete_group(&g.id).await.unwrap();
-    assert_eq!(got(&rx), kinds(&[DataKind::Groups, DataKind::Servers]));
+    assert_eq!(
+        got(&rx),
+        kinds(&[DataKind::Groups, DataKind::Servers, DataKind::Notes])
+    );
     silent(&rx);
 }
 

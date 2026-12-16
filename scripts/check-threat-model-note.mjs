@@ -3,7 +3,14 @@
 // `Threat model: no change – <reason>` in its description.
 //
 // Usage: node scripts/check-threat-model-note.mjs --body-file <file> \
-//          [--changed-files <file>]   (default: changed files from stdin)
+//          [--changed-files <file>]   (NUL-separated paths, default: stdin;
+//          from `git diff --name-only --no-renames -z`) \
+//          [--threat-model-updated yes|no]   (default: no)
+//
+// `--threat-model-updated yes` is the caller's statement, computed from git in
+// the pull request checkout, that THREAT-MODEL.md is a regular file with a
+// content change (status A/M, non-zero diff). A listing alone is no update:
+// with `--no-renames` a deletion or move is listed too.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,15 +36,38 @@ export function isTestFile(file) {
   );
 }
 
-/** Returns null when fine, else { matches, message }. */
-export function findThreatModelProblems(changedFiles, body, prefixes) {
-  const files = changedFiles.map((f) => f.trim()).filter(Boolean);
+/**
+ * Test code inside a security-critical prefix (stricter than `isTestFile`,
+ * which other scripts use for non-security purposes): only a crate's top-level
+ * `tests/` folder (`crates/<name>/tests/…`) and `*.test.ts(x)` files. Files
+ * named `tests.rs`, `tests_*.rs` or `*_tests.rs` under `src/` are production
+ * modules here.
+ */
+export function isSecurityTestFile(file) {
+  const f = file.toLowerCase();
+  return /^crates\/[^/]+\/tests\//.test(f) || /\.test\.tsx?$/.test(f);
+}
+
+/** Removes HTML comments (rendered invisibly); an unterminated one hides the rest. */
+function stripHtmlComments(text) {
+  return text.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+}
+
+/**
+ * Returns null when fine, else { matches, message }. `threatModelUpdated` says
+ * whether THREAT-MODEL.md really received a content change in this pull
+ * request (decided by the caller from git, see the CLI header); listing it in
+ * `changedFiles` alone does not count.
+ */
+export function findThreatModelProblems(changedFiles, body, prefixes, threatModelUpdated = false) {
+  const files = changedFiles.filter((f) => f !== "");
+  const lowerPrefixes = prefixes.map((p) => p.toLowerCase());
   const matches = files.filter(
-    (f) => !isTestFile(f) && prefixes.some((p) => f.startsWith(p)),
+    (f) => !isSecurityTestFile(f) && lowerPrefixes.some((p) => f.toLowerCase().startsWith(p)),
   );
   if (matches.length === 0) return null;
-  if (files.includes("THREAT-MODEL.md")) return null;
-  if (NOTE_RE.test((body ?? "").replace(/\r\n/g, "\n"))) return null;
+  if (files.includes("THREAT-MODEL.md") && threatModelUpdated) return null;
+  if (NOTE_RE.test(stripHtmlComments((body ?? "").replace(/\r\n/g, "\n")))) return null;
   return {
     matches,
     message:
@@ -62,9 +92,25 @@ function main() {
   try {
     const changedFile = arg("--changed-files");
     const bodyFile = arg("--body-file");
-    const changed = fs.readFileSync(changedFile ?? 0, "utf8").split(/\r?\n/);
+    const raw = fs.readFileSync(changedFile ?? 0, "utf8");
+    // `git diff -z` terminates every path with NUL; a non-empty list without
+    // one is the old newline format and would otherwise pass as one odd name.
+    if (raw !== "" && !raw.includes("\0")) {
+      throw new Error("changed-files list is not NUL-separated (use `git diff --name-only --no-renames -z`)");
+    }
+    const changed = raw.split("\0");
     const body = bodyFile ? fs.readFileSync(bodyFile, "utf8") : "";
-    const problem = findThreatModelProblems(changed, body, loadSecurityPaths());
+    const updatedArg = arg("--threat-model-updated") ?? "no";
+    if (updatedArg !== "yes" && updatedArg !== "no") {
+      throw new Error(`--threat-model-updated must be "yes" or "no", got "${updatedArg}"`);
+    }
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const problem = findThreatModelProblems(
+      changed,
+      body,
+      loadSecurityPaths(root),
+      updatedArg === "yes",
+    );
     if (problem) {
       console.error(problem.message);
       process.exitCode = 1;
@@ -77,6 +123,9 @@ function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node reports `import.meta.url` with symlinks resolved, `process.argv[1]` as
+// given; compare real paths, or a symlinked location (macOS /var -> /private/var)
+// would skip main() and exit 0 without checking anything.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   main();
 }
