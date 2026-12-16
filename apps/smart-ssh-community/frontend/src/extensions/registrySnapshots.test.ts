@@ -145,7 +145,7 @@ describe("registry slot snapshots", () => {
 
     // Slots without an unregister function (server form sections, group form
     // sections, AI provider kinds) are covered for register and replace only.
-    const withUnregister = slot.unregister ? it : it.skip;
+    const withUnregister = it.skipIf(!slot.unregister);
     withUnregister("returns a new reference after unregister of a known id", () => {
       slot.register("a", 0);
       slot.register("b", 0);
