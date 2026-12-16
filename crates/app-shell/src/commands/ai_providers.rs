@@ -65,7 +65,7 @@ pub async fn update_ai_provider(
 }
 
 /// Spec 0007, Abschnitt 8.2: ein aktiver Provider wird nicht gelöscht; Zeile
-/// und Schlüssel verschwinden in einer Transaktion (ADR 0177).
+/// und Schlüssel verschwinden in einer Transaktion (ADR 0178).
 ///
 /// Works for a config whose extension kind is not registered (issue #1637).
 #[tauri::command]

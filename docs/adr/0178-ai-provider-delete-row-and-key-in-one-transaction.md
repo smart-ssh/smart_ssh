@@ -1,4 +1,4 @@
-# ADR 0177 — Deleting an AI provider: row and key in one transaction
+# ADR 0178 — Deleting an AI provider: row and key in one transaction
 
 ## Status
 

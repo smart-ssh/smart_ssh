@@ -391,7 +391,7 @@ impl SqliteAiProviderStore {
     }
 
     /// Löscht `id` samt seinem API-Schlüssel `credential` in **einer**
-    /// Transaktion (ADR 0177) — schlägt mit
+    /// Transaktion (ADR 0178) — schlägt mit
     /// [`AiProviderStoreError::ActiveProviderDeletionForbidden`] fehl, wenn
     /// der Provider gerade aktiv ist (Spec 0007, Abschnitt 8.2: als
     /// verbindliche Entscheidung "verbieten" statt automatisch
@@ -408,7 +408,7 @@ impl SqliteAiProviderStore {
     /// fehlender Schlüssel ist kein Fehler (idempotent wie
     /// `CredentialStore::delete`). Ein `CredentialStore` außerhalb der
     /// Datenbank erreicht dieser Aufruf nicht; Provider-Schlüssel liegen in
-    /// der Datenbank (ADR 0177).
+    /// der Datenbank (ADR 0178).
     pub async fn delete(
         &self,
         id: &ProviderId,

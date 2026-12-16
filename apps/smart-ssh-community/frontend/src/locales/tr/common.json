@@ -1523,6 +1523,13 @@
     "seconds60": "60 saniye",
     "minutes5": "5 dakika"
   },
+  "pendingRequests": {
+    "label": "Bekleyen istekler",
+    "notify": "Bekleyen isteklerde bildirim ver",
+    "notifyHint": "Pencere arka plandayken sizi bekleyen bir şey olduğunda (onay, parola, ana makine anahtarı, soru) bir sistem bildirimi görünür.",
+    "attention": "Bekleyen isteklerde uygulama simgesini zıplat/yanıp söndür",
+    "attentionHint": "Siz dönene kadar Dock simgesi zıplar, görev çubuğu düğmesi yanıp söner veya pencere bir aciliyet işareti alır."
+  },
   "voice": {
     "start": "Sesli girişi başlat",
     "stop": "Kaydı durdur ve metne dönüştür ({{time}})",

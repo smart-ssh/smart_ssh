@@ -158,7 +158,7 @@ pub async fn update(
 /// Also works for a config whose extension kind is not registered.
 ///
 /// The store deletes the row and, in the same transaction, its key from the
-/// application database (ADR 0177): the active-provider check, the row and the
+/// application database (ADR 0178): the active-provider check, the row and the
 /// key succeed or fail together, so a failure leaves everything in place.
 /// There is deliberately no credential-store call afterwards: in production the
 /// key lives in the database store, and a second delete outside the transaction would reopen the
