@@ -56,7 +56,7 @@ export type BuildType = "Dev" | "Release";
 
 export type ChatActionOutputPayload = { sessionId: string, actionId: string, stdout: string, stderr: string, truncated: boolean, };
 
-export type ChatActionProposedPayload = { sessionId: string, actionId: string, action: AiAction, decision: Decision, previousNoteContent: string | null, usesStoredSudoPassword: boolean, previousFile: PreviousFile | null, targetName: string | null, riskAssessment: RiskAssessment | null, origin: ActionOrigin, autoExecRules: Array<AutoExecRuleDto>, };
+export type ChatActionProposedPayload = { sessionId: string, actionId: string, action: AiAction, decision: Decision, previousNoteContent: string | null, usesStoredSudoPassword: boolean, previousFile: PreviousFile | null, targetName: string | null, riskAssessment: RiskAssessment | null, origin: ActionOrigin, autoExecRules: Array<AutoExecRuleDto>, outgoingPreview: string | null, };
 
 export type ChatActionResultPayload = { sessionId: string, actionId: string, result: ActionResultPayload, };
 
@@ -88,9 +88,9 @@ export type ChatInjectionCheckPayload = { sessionId: string, itemId: string, } &
 
 export type ChatProviderActivityPayload = { sessionId: string, activity: ProviderActivityDto, };
 
-export type ChatProviderConfirmationPayload = { sessionId: string, requestId: string, title: string, detail: string | null, options: Array<ProviderConfirmationOptionDto>, };
+export type ChatProviderConfirmationPayload = { sessionId: string, key: string, title: string, detail: string | null, options: Array<ProviderConfirmationOptionDto>, };
 
-export type ChatProviderConfirmationSettledPayload = { sessionId: string, requestId: string, chosenOptionId: string | null, };
+export type ChatProviderConfirmationSettledPayload = { sessionId: string, key: string, chosenOptionId: string | null, };
 
 export type ChatQuestionAskedPayload = { sessionId: string, questionId: string, question: string, options: Array<QuestionOptionDto>, multiSelect: boolean, };
 
@@ -146,7 +146,7 @@ export type DocumentFormat = "markdown";
 
 export type DownloadResultDto = { localPath: string, isDir: boolean, fileCount: number, };
 
-export type EditSessionDto = { localPath: string, remoteModified: string | null, };
+export type EditSessionDto = { localPath: string, remoteModified: string | null, programType?: string, };
 
 export type ElevationAutoDisabledPayload = { sessionId: string, minutes: number, };
 
@@ -229,6 +229,8 @@ export type NoteTargetSelector = "CurrentServer" | "CurrentServerGroup";
 export type NoteUpdateExpiredPayload = { actionId: string, };
 
 export type NoteUpdateSuggestedPayload = { sessionId: string, actionId: string, action: AiAction, previousNoteContent: string | null, targetName: string | null, summaryIncomplete: boolean, };
+
+export type OpenProviderConfirmationDto = { key: string, title: string, detail: string | null, options: Array<ProviderConfirmationOptionDto>, };
 
 export type PatternDto = { kind: string, value: string, };
 

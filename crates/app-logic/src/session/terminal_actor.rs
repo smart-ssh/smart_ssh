@@ -40,6 +40,9 @@ pub fn spawn_terminal_actor_with_idle(
     // Issue #1666: a shell that ends right after it opened, before any input,
     // is a server without a usable shell, not a lost connection.
     session.capabilities.reset_input();
+    // Issue #2130: the connection this shell was opened on; the verdict on an
+    // early end must not look at a transport a reconnect put in place later.
+    let opened_on = OpenedOn::capture(&session);
     let opened_at = tokio::time::Instant::now();
     // Issue #881: runs in the session scope; closing the session cancels it
     // (no further output event, no status event — the close path emits its
@@ -68,10 +71,17 @@ pub fn spawn_terminal_actor_with_idle(
                         }
                         Ok(_) => {
                             // Empty chunk == EOF/close (see InteractiveShell doc).
-                            if ended_at_once(&session, opened_at) && connection_alive(&session).await {
-                                break TerminalEnd::ShellRefused;
+                            if opened_on.replaced(&session) {
+                                break TerminalEnd::Dropped;
                             }
-                            break TerminalEnd::ConnectionLost(None);
+                            if !ended_at_once(&session, opened_at) {
+                                break TerminalEnd::ConnectionLost(None);
+                            }
+                            break match opened_on.connection_state(&session).await {
+                                ConnectionState::Alive => TerminalEnd::ShellEndedAtOnce,
+                                ConnectionState::Replaced => TerminalEnd::Dropped,
+                                ConnectionState::Lost => TerminalEnd::ConnectionLost(None),
+                            };
                         }
                         Err(err) => break TerminalEnd::ConnectionLost(Some(err.to_string())),
                     }
@@ -119,8 +129,8 @@ pub fn spawn_terminal_actor_with_idle(
 
         let reason = match end {
             TerminalEnd::Dropped => return,
-            TerminalEnd::ShellRefused => {
-                session.update_capabilities(|c| c.shell = ShellCapability::Unavailable);
+            TerminalEnd::ShellEndedAtOnce => {
+                session.record_shell_unavailable_from_early_end();
                 *lock_tolerating_poison(&session.conn.terminal) = None;
                 return;
             }
@@ -139,12 +149,15 @@ pub fn spawn_terminal_actor_with_idle(
 /// How the terminal actor ended.
 enum TerminalEnd {
     /// The command sender was dropped on purpose (`disconnect` emptied
-    /// `session.terminal` and already sent the status event itself); no
-    /// second event.
+    /// `session.terminal` and already sent the status event itself), or the
+    /// shell's connection was replaced by a reconnect (issue #2130); no
+    /// event, as the new connection is healthy.
     Dropped,
-    /// The shell ended at once on a live connection: the server offers no
-    /// usable shell (issue #1666). The connection stays up, no status event.
-    ShellRefused,
+    /// The shell ended at once on a live connection (issue #1666): taken as
+    /// "the server offers no usable shell", but only a guess — the verdict is
+    /// dropped at the next reconnect (issue #1834). The connection stays up,
+    /// no status event.
+    ShellEndedAtOnce,
     /// The shell ended or failed later: `connection-status-changed`, with
     /// the error text if there was one.
     ConnectionLost(Option<String>),
@@ -161,18 +174,57 @@ fn ended_at_once(session: &Session, opened_at: tokio::time::Instant) -> bool {
     opened_at.elapsed() < SHELL_ENDS_AT_ONCE && !session.capabilities.input_seen()
 }
 
-/// `true` unless the transport reported the loss of the connection (or does
-/// so right after). A transport that cannot tell counts as alive.
-async fn connection_alive(session: &Session) -> bool {
-    let Some(mut watch) = session.capabilities.loss_watch() else {
-        return true;
-    };
-    if watch.borrow().is_some() {
-        return false;
+/// The connection a shell was opened on (issue #2130).
+struct OpenedOn {
+    /// Loss signal of that connection's transport; `None` for a transport
+    /// that cannot tell.
+    loss_watch: Option<ssh_manager_core::ssh::ConnectionLossWatch>,
+    epoch: u64,
+}
+
+impl OpenedOn {
+    fn capture(session: &Session) -> Self {
+        Self {
+            loss_watch: session.transport.loss_watch(),
+            epoch: session.transport.epoch(),
+        }
     }
-    match tokio::time::timeout(LOSS_SIGNAL_GRACE, watch.changed()).await {
-        Err(_) => true,
-        Ok(Ok(())) => watch.borrow().is_none(),
-        Ok(Err(_)) => false,
+
+    /// `true` once that connection was replaced by a reconnect or the
+    /// session's transport was closed on purpose; the signals of such a
+    /// connection are not the current one's (issue #565).
+    fn replaced(&self, session: &Session) -> bool {
+        session.transport.is_closed() || session.transport.epoch() != self.epoch
     }
+
+    /// Whether that connection is still up, was replaced, or reported its
+    /// loss (also right after the shell's end). A transport that cannot tell
+    /// counts as alive. The epoch check covers a transport that is retired
+    /// without signalling a loss, and is repeated after the grace wait.
+    async fn connection_state(&self, session: &Session) -> ConnectionState {
+        if self.replaced(session) {
+            return ConnectionState::Replaced;
+        }
+        let Some(mut watch) = self.loss_watch.clone() else {
+            return ConnectionState::Alive;
+        };
+        if watch.borrow().is_some() {
+            return ConnectionState::Lost;
+        }
+        let waited = tokio::time::timeout(LOSS_SIGNAL_GRACE, watch.changed()).await;
+        if self.replaced(session) {
+            return ConnectionState::Replaced;
+        }
+        match waited {
+            Err(_) => ConnectionState::Alive,
+            Ok(Ok(())) if watch.borrow().is_none() => ConnectionState::Alive,
+            Ok(_) => ConnectionState::Lost,
+        }
+    }
+}
+
+enum ConnectionState {
+    Alive,
+    Replaced,
+    Lost,
 }

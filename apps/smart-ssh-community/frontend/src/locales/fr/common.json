@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "N’a pas pu être vérifié (base de données illisible), sera retiré si possible : {{label}}",
     "identityFilePassphraseMayBeDeleted": "Si une phrase secrète est enregistrée pour ce fichier de clé, elle sera également retirée. Le fichier de clé lui-même reste intact sur le disque — il ne se trouve jamais dans la base de données.",
     "serverWillLoseJumpHost": "Perd la référence d’hôte de rebond vers ce serveur : {{name}}",
-    "deleteAlwaysRemovesHistory": "Cela supprime aussi définitivement l’historique de chat, les notes et les étiquettes de ce serveur.",
+    "deleteAlwaysRemovesHistory": "Cela supprime aussi définitivement l’historique de chat, les notes, les étiquettes et les règles de filtrage de ce serveur.",
     "confirmDeleteServer": "Supprimer définitivement",
     "testResult": {
       "success": "Connexion réussie",
@@ -404,6 +404,7 @@
     "discardedAfterReconnect": "Abandonnée après le rétablissement de la connexion. Rien n’a été exécuté.",
     "expiredTimeout": "Sans réponse à temps, donc abandonnée. Rien n’a été exécuté.",
     "expiredUnknown": "Cette demande n’est plus en attente. Rien n’a été exécuté.",
+    "outgoingPreview": "S’exécutera comme",
     "usesStoredSudoPassword": "S’exécute avec le mot de passe sudo enregistré.",
     "writeMayUseStoredSudoPassword": "Si la permission d’écriture manque, l’application écrit avec le mot de passe sudo enregistré (sudo).",
     "takeIntoNote": "Reprendre dans la note",
@@ -671,6 +672,7 @@
     "FILTER_RULE_CONFIRM": "La règle exige une confirmation",
     "FILTER_NO_RULE_MATCHED": "Aucune règle correspondante trouvée",
     "FILTER_RULE_PATTERN_INVALID": "Motif invalide dans une règle de filtrage. Veuillez corriger le motif.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Ce serveur n'existe plus. Choisissez un autre serveur ou une autre portée pour la règle.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Du contenu du serveur a déjà été lu pendant cette session – confirmation requise",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Tentative possible d’injection d’instructions via le contenu du serveur détectée – confirmation requise",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Demandée via MCP – exige toujours une confirmation",
@@ -733,8 +735,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "Un fichier ou un dossier portant ce nom existe déjà",
     "SSH_SFTP_TREE_CHANGED": "Le dossier a changé pendant l’action (un dossier à l’intérieur a été remplacé) ; elle s’est arrêtée là. Vérifiez le dossier, puis relancez l’action",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Le fichier est plus grand que sa taille déclarée (par ex. un fichier spécial sous /proc) ; la sauvegarde a été interrompue, le fichier n'a pas été modifié",
+    "SSH_SFTP_BACKUP_CHANGED": "Le fichier a changé pendant la sauvegarde ; la sauvegarde a été interrompue, le fichier n'a pas été écrit",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Fichier de clé introuvable sur cet appareil",
-    "SSH_NO_COMMON_ALGORITHM": "Aucun algorithme SSH en commun avec le serveur. Son logiciel SSH est trop ancien ou trop restrictif. Mettez-le à jour ou activez des algorithmes modernes."
+    "SSH_NO_COMMON_ALGORITHM": "Aucun algorithme SSH en commun avec le serveur. Son logiciel SSH est trop ancien ou trop restrictif. Mettez-le à jour ou activez des algorithmes modernes.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Ce programme ne peut pas servir pour un type de fichier : c'est un shell, un interpréteur, un terminal, un planificateur ou un lanceur, un script exécuté par un interpréteur ou un fichier qui n'est pas un programme, il se trouve dans les dossiers de l'application ou le dossier de téléchargement, ou il est introuvable. Choisissez une autre application dans Paramètres → Fichiers.",
+    "EDIT_COPY_PROGRAM_TYPE": "Ce type de fichier peut s’exécuter comme un programme et n’est donc pas ouvert avec l’application par défaut. Définissez une application pour ce type dans Paramètres → Fichiers.",
+    "EDIT_COPY_NO_PROGRAM": "Aucun programme de cet ordinateur n’ouvre ce type de fichier. Définissez une application pour ce type dans Paramètres → Fichiers."
   },
   "mcpServer": {
     "hint": "Des clients MCP externes peuvent l’utiliser pour proposer des commandes, des lectures/écritures de fichiers et des mises à jour de notes sur les serveurs autorisés — chaque demande exige toujours une confirmation dans l’application, indépendamment des règles d’autorisation existantes.",
@@ -826,6 +832,8 @@
     "copyFailed": "Échec de la copie dans le presse-papiers : {{reason}}",
     "openedLocally": "« {{name}} » ouvert localement — les modifications seront proposées au téléversement",
     "openLocallyFailed": "« {{name}} » n’a pas pu être ouvert localement : {{reason}}",
+    "programTypeNotOpened": "ce type de fichier peut s’exécuter comme un programme et n’est donc pas ouvert avec l’application par défaut. Définissez une application pour « {{extension}} » dans Paramètres → Fichiers.",
+    "programTypeNotOpenedNoApp": "ce type de fichier peut s’exécuter comme un programme et n’est donc pas ouvert avec l’application par défaut.",
     "editUploaded": "Modification de « {{name}} » téléversée",
     "uploadedFolder": "Dossier « {{name}} » téléversé — {{count}} fichiers",
     "uploadFolderFailed": "Échec du téléversement du dossier « {{name}} » : {{reason}}",

@@ -15,6 +15,7 @@ use ssh_manager_core::shared::ServerId;
 
 use crate::backup_store::ServerRow;
 use crate::error::{PersistenceError, PersistenceResult};
+use crate::group_cleanup::{self, delete_rows_of_targets};
 use crate::mapping::{
     auth_method_from_json, auth_method_to_json, parse_timestamp, parse_uuid,
     post_ingest_policy_from_text, post_ingest_policy_to_text,
@@ -26,7 +27,7 @@ use crate::server_columns::{
 
 /// Spec 0059, Fall 4: prüft aktiv, ob `dir` beschreibbar ist, statt sich auf
 /// einen mehrdeutigen `sqlx`-Fehlercode aus dem eigentlichen Connect-Versuch
-/// zu verlassen (s. Aufrufer-Kommentar in [`SqliteProfileStore::connect`]).
+/// zu verlassen (s. Aufrufer-Kommentar in [`SqliteProfileStore::connect_prepared`]).
 /// Legt eine Testdatei mit zufälligem Namen an (Kollisionen mit einem
 /// gleichzeitig laufenden zweiten Prozess sind unkritisch — beide Probes
 /// würden unabhängig voneinander erfolgreich anlegen/löschen) und entfernt
@@ -99,24 +100,21 @@ impl SqliteProfileStore {
     /// `PRAGMA foreign_keys`. Legt fehlende Elternverzeichnisse von
     /// `db_path` an, damit ein frischer App-Datenordner (erster Start) nicht
     /// manuell vorbereitet werden muss.
-    /// **Unverschlüsselt** — seit Spec 0101 (A1/A2) nicht mehr der Weg, den
-    /// die App beim Start nimmt; der ist
-    /// [`Self::connect_encrypted`]. Diese Fassung bleibt für Tests, für das
-    /// Beispiel `add_test_server` und als Baustein der Umwandlung (A6)
-    /// bestehen.
+    ///
+    /// **Unverschlüsselt** — nicht der Weg, den die App beim Start nimmt;
+    /// der ist [`Self::connect_encrypted`] (Spec 0101, A1/A2). Diese Fassung
+    /// besteht für Tests, für das Beispiel `add_test_server` und als
+    /// Baustein der Umwandlung (A6).
     ///
     /// **Der Name sagt es absichtlich:** Ein Aufruf dieser Funktion im
     /// Startpfad wäre „Weiterlauf im Klartext" und damit genau das, was §6
-    /// („Keine stillen Rückfälle") verbietet. `connect` hieß sie bis Spec
-    /// 0101 — ein Aufrufer, der den alten Namen benutzt, scheitert jetzt an
-    /// der Kompilierung statt still eine Klartext-Datenbank anzulegen.
+    /// („Keine stillen Rückfälle") verbietet.
     ///
-    /// **Hinter `test-support`:** Der Name allein war der ganze Schutz —
-    /// jede Crate des Workspace hätte sie aufrufen können. Jetzt fängt
-    /// `cargo build --workspace` (ohne das Feature, s. `CLAUDE.md`) einen
-    /// Rückfall in den Klartext-Pfad ab, genau wie bei `connect_with`.
-    /// `cargo test` und `cargo clippy --all-targets` haben das Feature
-    /// dagegen **an** — der Schutz hängt am letzten Schritt des Gates.
+    /// **Hinter `test-support`:** `cargo build --workspace` (ohne das
+    /// Feature, s. `AGENTS.md`) fängt so einen Aufruf aus Produktivcode ab,
+    /// wie bei `connect_with`. `cargo test` und `cargo clippy --all-targets`
+    /// haben das Feature dagegen **an** — der Schutz hängt am letzten
+    /// Schritt des Gates.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn connect_plaintext(db_path: &Path) -> PersistenceResult<Self> {
         let options = SqliteConnectOptions::new()
@@ -137,8 +135,8 @@ impl SqliteProfileStore {
     /// [`PersistenceError::NotReadableWithKey`] zurückkommt — die Grundlage
     /// für Dialog D2.
     ///
-    /// Creates a missing file; a database without migration history starts
-    /// with all one-time moves marked done (Spec 0101, A12.1).
+    /// Legt eine fehlende Datei an; eine Datenbank ohne Migrationsverlauf
+    /// beginnt mit allen Umzugs-Vermerken auf „erledigt" (Spec 0101, A12.1).
     ///
     /// Der Aufrufer hat zu diesem Zeitpunkt bereits entschieden, dass die
     /// Datei entweder fehlt oder verschlüsselt ist (Tabelle A3); eine
@@ -182,23 +180,18 @@ impl SqliteProfileStore {
                         "database_dir",
                     );
                 }
-                // Spec-0059-Fund (spec-reviewer): `create_dir_all` gibt `Ok`
-                // zurück, wenn `parent` bereits existiert — der in Spec 0059
-                // Fall 4 wörtlich genannte Testfall ("Datenverzeichnis nicht
-                // beschreibbar, Rechte entziehen") trifft aber genau diesen
-                // Fall (Verzeichnis existiert, ist nur nicht mehr
-                // schreibbar). Ohne diesen aktiven Probe würde SQLite den
-                // Fehler erst beim Öffnen mit einem mehrdeutigen, je nach
-                // Plattform unterschiedlichen Fehlercode zurückgeben, den
+                // Spec 0059, Fall 4: `create_dir_all` gibt `Ok` zurück, wenn
+                // `parent` bereits existiert — auch wenn es nicht beschreibbar
+                // ist. Ohne diese aktive Probe würde SQLite den Fehler erst
+                // beim Öffnen mit einem mehrdeutigen, je nach Plattform
+                // unterschiedlichen Fehlercode zurückgeben, den
                 // `PersistenceError::classify` nicht sicher von "DB
                 // beschädigt" unterscheiden könnte (s. `ConnectFailureKind`-
                 // Doc-Kommentar) — mit der Folge, dass der Startfehler-Dialog
                 // fälschlich zu einer Backup-Wiederherstellung rät, obwohl
-                // die Datenbank intakt ist. Deshalb hier ein expliziter,
-                // deterministischer Schreib-Probe: eine Testdatei anlegen und
-                // sofort wieder löschen. Ein `PermissionDenied` daraus landet
-                // über denselben `sqlx::Error::Io`-Pfad wie zuvor in
-                // `ConnectFailureKind::PermissionDenied`.
+                // die Datenbank intakt ist. Deshalb eine deterministische
+                // Schreibprobe; ein `PermissionDenied` daraus landet über den
+                // `sqlx::Error::Io`-Pfad in `ConnectFailureKind::PermissionDenied`.
                 probe_directory_writable(parent).map_err(sqlx::Error::Io)?;
             }
         }
@@ -227,19 +220,9 @@ impl SqliteProfileStore {
     /// [`SqliteConnectOptions`] auf, z. B. gegen eine In-Memory-DB
     /// (`SqliteConnectOptions::new().filename(":memory:")`), ohne den Umweg
     /// über einen echten Dateipfad zu gehen. Bewusst `pub(crate)`, nicht
-    /// Teil der öffentlichen API — die Spec sieht als öffentlichen
-    /// Einstiegspunkt nur `connect(db_path: &Path)` vor (Abschnitt 5).
+    /// Teil der öffentlichen API.
     ///
-    /// `max_connections(1)`: SQLite profitiert bei einem einzelnen lokalen
-    /// Nutzer/Prozess kaum von mehreren gleichzeitigen Verbindungen (sein
-    /// Locking-Modell serialisiert Schreibzugriffe ohnehin), und für
-    /// `:memory:`-Datenbanken ist eine einzelne Verbindung sogar
-    /// **notwendig**: jede Verbindung zu `:memory:` bekommt sonst ihre
-    /// eigene, isolierte Datenbank, sodass ein Pool mit mehr als einer
-    /// Verbindung Schreib-/Lesezugriffe zwischen verschiedenen Connections
-    /// unsichtbar zueinander machen würde.
-    ///
-    /// Seit Spec 0101 `#[cfg(test)]`: Der Produktivpfad geht über
+    /// Nur `#[cfg(test)]`: Der Produktivpfad geht über
     /// [`Self::connect_encrypted`], und `connect_with` lässt den Schlüssel
     /// frei — ein Aufruf aus Produktivcode wäre genau der „Weiterlauf im
     /// Klartext", den §6 verbietet. `cargo build --workspace` (ohne
@@ -250,30 +233,29 @@ impl SqliteProfileStore {
     }
 
     /// Wie [`Self::connect_with`], zusätzlich mit der Lesbarkeitsprüfung aus
-    /// A4 (s. [`Self::connect_encrypted`]).
+    /// A4 (s. [`Self::connect_encrypted`]), wenn `probe_readable` gesetzt ist.
+    ///
+    /// Der Pool hat genau **eine** Verbindung: SQLite profitiert bei einem
+    /// einzelnen lokalen Nutzer/Prozess kaum von mehreren (sein
+    /// Locking-Modell serialisiert Schreibzugriffe ohnehin), und für
+    /// `:memory:`-Datenbanken ist sie **notwendig** — jede Verbindung dorthin
+    /// bekäme sonst ihre eigene, isolierte Datenbank.
     pub(crate) async fn connect_with_probe(
         options: SqliteConnectOptions,
         probe_readable: bool,
     ) -> PersistenceResult<Self> {
         // `foreign_keys` ist eine PRO-VERBINDUNG-Pragma, kein Pool-weiter
-        // Zustand — ein `PRAGMA foreign_keys = ON` einmalig gegen den Pool
-        // ausgeführt (die vorherige Fassung) wirkt nur auf die eine
-        // Verbindung, die diese Query zufällig bearbeitet, funktioniert
-        // hier aktuell nur, weil `max_connections(1)` das faktisch dieselbe
-        // Verbindung ist UND sqlx 0.9 `foreign_keys=ON` selbst standardmäßig
-        // pro Verbindung setzt. Beides sind Zufälle des aktuellen
-        // Zustands, kein erzwungenes Verhalten — `.foreign_keys(true)` auf
-        // den `SqliteConnectOptions` verankert die Pragma stattdessen direkt
-        // beim Verbindungsaufbau, unabhängig von der Pool-Größe oder einem
-        // künftigen sqlx-Default-Wechsel (unabhängiger Review-Pass, Spec
-        // 0004 — sonst würden alle `ON DELETE CASCADE`/`SET NULL`-Regeln aus
-        // dem Schema still wirkungslos, ohne dass ein Test das auffinge).
+        // Zustand. `.foreign_keys(true)` auf den `SqliteConnectOptions`
+        // verankert sie beim Verbindungsaufbau, unabhängig von der
+        // Pool-Größe oder einem künftigen sqlx-Default-Wechsel — sonst
+        // würden alle `ON DELETE CASCADE`/`SET NULL`-Regeln aus dem Schema
+        // still wirkungslos (Spec 0004).
         let options = options.foreign_keys(true);
         #[cfg(any(test, feature = "test-support"))]
         crate::test_exit_guard::init_openssl_without_atexit();
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
-            // spec-reviewer Runde 1 (Spec 0101, A2): **kein** Neuaufbau der
+            // Spec 0101, A2: **kein** Neuaufbau der
             // Verbindung zur Laufzeit. `sqlx` ersetzt eine Verbindung sonst
             // nach `idle_timeout`/`max_lifetime`, und dabei laeuft der
             // `PRAGMA key`-Block erneut -- aber nicht mehr innerhalb von
@@ -287,8 +269,8 @@ impl SqliteProfileStore {
             // Nutzer, einen Prozess und eine Verbindung.
             .idle_timeout(None)
             .max_lifetime(None)
-            // Und kein Austausch wegen eines fehlgeschlagenen `ping`
-            // (spec-reviewer Runde 2): `test_before_acquire` ist bei `sqlx`
+            // Und kein Austausch wegen eines fehlgeschlagenen `ping`:
+            // `test_before_acquire` ist bei `sqlx`
             // voreingestellt, und scheitert der Ping, wird die Verbindung
             // hart geschlossen und beim nächsten `acquire` **neu**
             // aufgebaut — wieder mit dem `PRAGMA key`-Block, aber nicht mehr
@@ -328,11 +310,6 @@ impl SqliteProfileStore {
             }
         }
 
-        // Spec 0047, Fund B1: eigene Log-Zeilen für Start/Ende der
-        // Migration — ein von hier aus für einen Tester nicht
-        // unterscheidbarer Fehler (hängt die Migration, oder wurde die
-        // Verbindung selbst nie aufgebaut?) lässt sich sonst aus dem Log
-        // nicht mehr auseinanderhalten.
         // A database that is empty at this point (no migration ever ran) has
         // never had a `settings.json` or `host_keys.json` that belongs to it:
         // whatever such a file holds was written without this database's key
@@ -345,8 +322,11 @@ impl SqliteProfileStore {
             Self::mark_new_database_moved(&pool, probe_readable).await,
         )
         .await?;
+        // Spec 0047: eigene Log-Zeilen für Start/Ende der Migration — sonst
+        // ist aus dem Log nicht zu unterscheiden, ob die Migration hängt
+        // oder die Verbindung nie aufgebaut wurde.
         tracing::info!("running database migrations");
-        // Issue #42: Ab hier existiert der Pool. Jeder Fehlerweg schließt
+        // Ab hier existiert der Pool (Issue #42). Jeder Fehlerweg schließt
         // ihn und **wartet** darauf (`close_on_error`), statt ihn nur zu
         // droppen — sonst schließt `sqlx` die Verbindung erst irgendwann
         // im Hintergrund, `-wal`/`-shm` überleben den gescheiterten Start,
@@ -412,9 +392,8 @@ impl SqliteProfileStore {
     /// Migrations-Versionsnummer, die dieses Binary kennt ("Y" in "Die DB
     /// wurde mit Version X angelegt, dieses Programm kennt bis Y") —
     /// dieselben, zur Kompilierzeit eingebetteten Migrationen wie
-    /// `sqlx::migrate!().run(&pool)` oben (derselbe Makroaufruf, `sqlx`
-    /// liest dafür nie zur Laufzeit von der Platte, s. Doc-Kommentar an
-    /// `connect_with`), hier nur zusätzlich abgefragt statt ausgeführt —
+    /// `sqlx::migrate!().run(&pool)` in `connect_with_probe` (derselbe
+    /// Makroaufruf, `sqlx` liest dafür nie zur Laufzeit von der Platte), hier nur zusätzlich abgefragt statt ausgeführt —
     /// kein zweiter I/O-Zugriff.
     pub(crate) fn max_known_migration_version() -> i64 {
         sqlx::migrate!()
@@ -458,7 +437,7 @@ impl SqliteProfileStore {
     /// A2).
     ///
     /// `handle`: Der Trait ist synchron, `sqlx` ist es nicht — s.
-    /// Modul-Kommentar von [`crate::credential_store`] zur gemessenen
+    /// Modul-Kommentar von `crate::credential_store` zur gemessenen
     /// Brücke und warum der Griff hereingereicht statt hier geholt wird.
     ///
     /// [`CredentialStore`]: ssh_manager_core::profiles::CredentialStore
@@ -494,7 +473,7 @@ impl SqliteProfileStore {
         state: &str,
         pending_refs: &[String],
     ) -> PersistenceResult<()> {
-        // **Kein `unwrap_or_else(|| "[]")`** (spec-reviewer Runde 1): Die
+        // **Kein `unwrap_or_else(|| "[]")`**: Die
         // Leseseite oben behandelt eine unlesbare Liste ausdrücklich nicht
         // als „leer", weil leer „nichts mehr zu löschen" heißt. Auf der
         // Schreibseite stillschweigend `[]` einzusetzen wäre genau diese
@@ -511,7 +490,7 @@ impl SqliteProfileStore {
         Ok(())
     }
 
-    /// Issue #1719: security settings and trusted host keys on the same pool.
+    /// Security settings and trusted host keys on the same pool (issue #1719).
     /// `handle` is the runtime the synchronous `HostKeyStore` calls block on
     /// (see [`crate::runtime_bridge`]).
     pub fn security_store(&self, handle: tokio::runtime::Handle) -> crate::SqliteSecurityStore {
@@ -566,16 +545,26 @@ impl SqliteProfileStore {
     }
 
     async fn fetch_tags(&self, server_id: &str) -> ProfileResult<Vec<String>> {
-        let rows = sqlx::query("SELECT tag FROM server_tags WHERE server_id = ? ORDER BY tag")
-            .bind(server_id)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(backend_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| row.get::<String, _>("tag"))
-            .collect())
+        let mut conn = self.pool.acquire().await.map_err(backend_err)?;
+        fetch_tags_in(&mut conn, server_id).await
     }
+}
+
+/// The one tag query: sorted tags of a server on the given connection, so a
+/// caller inside a transaction reads them in the same snapshot.
+async fn fetch_tags_in(
+    conn: &mut sqlx::SqliteConnection,
+    server_id: &str,
+) -> ProfileResult<Vec<String>> {
+    let rows = sqlx::query("SELECT tag FROM server_tags WHERE server_id = ? ORDER BY tag")
+        .bind(server_id)
+        .fetch_all(conn)
+        .await
+        .map_err(backend_err)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| row.get::<String, _>("tag"))
+        .collect())
 }
 
 fn row_to_group(row: &sqlx::sqlite::SqliteRow) -> ProfileResult<Group> {
@@ -659,8 +648,8 @@ fn row_to_server(row: &sqlx::sqlite::SqliteRow, tags: Vec<String>) -> ProfileRes
             .transpose()?
             .map(GroupId),
         tags,
-        // Wer hier ankommt, hat die Anmeldeart über `read_server_row`
-        // bereits als lesbar geprüft; der Fehlerzweig bleibt trotzdem ein
+        // Wer hier ankommt, hat die Anmeldeart in `get_server`/
+        // `list_server_entries` bereits als lesbar geprüft; der Fehlerzweig bleibt trotzdem ein
         // sichtbarer Fehler statt eines Ersatzwerts.
         auth: auth_method_from_json(&auth_json).map_err(|reason| {
             ProfileError::Backend(format!("AuthMethod nicht lesbar: {reason:?}"))
@@ -706,7 +695,7 @@ fn server_to_row(server: &Server) -> ProfileResult<ServerRow> {
     })
 }
 
-fn backend_err(e: sqlx::Error) -> ProfileError {
+pub(crate) fn backend_err(e: sqlx::Error) -> ProfileError {
     ProfileError::Store {
         kind: crate::error_kind::classify(&e),
         message: e.to_string(),
@@ -730,12 +719,17 @@ impl ProfileStore for SqliteProfileStore {
 
     async fn get_server(&self, id: &ServerId) -> ProfileResult<Server> {
         let id_str = id.0.to_string();
+        // One read transaction for the row and its tags (issue #2104): a
+        // concurrent delete or tag edit cannot land between the two
+        // statements, so the caller never sees a row with the tags of another
+        // state (an empty list after a delete would drop tag-scoped rules).
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM servers WHERE id = ?",
             *SELECT_LIST
         )))
         .bind(&id_str)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(backend_err)?
         .ok_or(ProfileError::ServerNotFound(*id))?;
@@ -749,7 +743,11 @@ impl ProfileStore for SqliteProfileStore {
             )?));
         }
 
-        let tags = self.fetch_tags(&id_str).await?;
+        #[cfg(test)]
+        crate::tests_get_server_snapshot::after_row_read(id).await;
+
+        let tags = fetch_tags_in(&mut tx, &id_str).await?;
+        tx.commit().await.map_err(backend_err)?;
         row_to_server(&row, tags)
     }
 
@@ -841,20 +839,22 @@ impl ProfileStore for SqliteProfileStore {
     }
 
     async fn delete_group(&self, id: &GroupId) -> ProfileResult<()> {
-        // `ON DELETE CASCADE` (Kind-Gruppen) und `ON DELETE SET NULL`
-        // (Server.group_id) übernimmt SQLite selbst, s. Migration.
+        // SQLite cascades child groups (servers in them move to the root);
+        // note revisions (text ids) go in the same transaction (issue #2080),
+        // rolled back if the group is missing.
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
+        group_cleanup::delete_note_revisions(&mut tx, id).await?;
         let result = sqlx::query("DELETE FROM groups WHERE id = ?")
             .bind(id.0.to_string())
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .map_err(backend_err)?;
-
         if result.rows_affected() == 0 {
             return Err(ProfileError::GroupNotFound(*id));
         }
-        // Child groups cascade; servers of the group move to the root.
+        tx.commit().await.map_err(backend_err)?;
         self.data_changes
-            .notify_many(&[DataKind::Groups, DataKind::Servers]);
+            .notify_many(&[DataKind::Groups, DataKind::Servers, DataKind::Notes]);
         Ok(())
     }
 
@@ -939,18 +939,52 @@ impl ProfileStore for SqliteProfileStore {
                 .iter()
                 .filter_map(|raw| uuid::Uuid::parse_str(raw).ok())
                 .collect();
-        // `server_tags` wird per `ON DELETE CASCADE` automatisch entfernt.
+        // One transaction: the server row, and the rows that refer to it by
+        // text and so cannot cascade (issue #1952). `server_tags` and the chat
+        // sessions go via `ON DELETE CASCADE`. Checked tables that refer to a
+        // server id: `server_tags`, `prompt_history`, `chat_sessions` (all
+        // cascade), `filter_rules` and `note_revisions` (deleted here);
+        // `secrets` is cleared by `app_logic::servers::delete_server` before.
+        let server_id = id.0.to_string();
+        let mut tx = self.pool.begin().await.map_err(backend_err)?;
         let result = sqlx::query("DELETE FROM servers WHERE id = ?")
-            .bind(id.0.to_string())
-            .execute(&self.pool)
+            .bind(&server_id)
+            .execute(&mut *tx)
             .await
             .map_err(backend_err)?;
-
         if result.rows_affected() == 0 {
             return Err(ProfileError::ServerNotFound(*id));
         }
-        self.data_changes
-            .notify_many(&[DataKind::Servers, DataKind::Tags]);
+        // Exactly this server's scope: global and tag rules never match. The
+        // match is on the parsed id, as in the filter engine and backup
+        // validation, so a row that spells the id differently goes too.
+        let ids = [id.0];
+        delete_rows_of_targets(
+            &mut tx,
+            "filter_rules",
+            "scope_value",
+            "scope_type",
+            "server",
+            &ids,
+        )
+        .await?;
+        delete_rows_of_targets(
+            &mut tx,
+            "note_revisions",
+            "target_id",
+            "target_type",
+            "server",
+            &ids,
+        )
+        .await?;
+        tx.commit().await.map_err(backend_err)?;
+
+        self.data_changes.notify_many(&[
+            DataKind::Servers,
+            DataKind::Tags,
+            DataKind::Rules,
+            DataKind::Notes,
+        ]);
         crate::chat_session_store::notify_removed(&self.chat_removal, &session_ids).await;
         Ok(())
     }
@@ -1093,20 +1127,33 @@ fn row_to_note_revision(
     })
 }
 
+/// A server scope is stored in the canonical hyphenated lowercase form (one
+/// spelling for all rules; deleting a server matches on the parsed id instead,
+/// `group_cleanup::delete_rows_of_targets`). Anything else is kept as given.
+pub(crate) fn canonical_scope_value(scope_type: &str, scope_value: Option<&str>) -> Option<String> {
+    if scope_type == "server" {
+        if let Some(id) = scope_value.and_then(|v| uuid::Uuid::parse_str(v).ok()) {
+            return Some(id.to_string());
+        }
+    }
+    scope_value.map(str::to_string)
+}
+
 #[cfg(test)]
 mod write_probe_tests {
     use super::probe_directory_writable;
 
     /// Deckt den in Spec 0059 Fall 4 benannten Fall ab (Datenverzeichnis
-    /// existiert bereits, ist aber nicht mehr beschreibbar) — vor diesem
-    /// Fix hätte `SqliteProfileStore::connect` diesen Fall NICHT erkannt
+    /// existiert bereits, ist aber nicht mehr beschreibbar). Ohne die aktive
+    /// Probe würde dieser Fall nicht erkannt
     /// (`create_dir_all` gibt für ein bereits existierendes Verzeichnis
-    /// `Ok` zurück, unabhängig von dessen Schreibrechten), s. Aufrufer-
-    /// Kommentar.
+    /// `Ok` zurück, unabhängig von dessen Schreibrechten), s. Kommentar am
+    /// Probe-Aufruf in `connect_prepared`.
     ///
     /// **Bekannte Einschränkung dieser Testumgebung**: ein echter
     /// `chmod`-basierter End-zu-Ende-Test (Verzeichnis schreibgeschützt
-    /// machen, `connect()` aufrufen, `ConnectFailureKind::PermissionDenied`
+    /// machen, `SqliteProfileStore::connect_encrypted` aufrufen,
+    /// `ConnectFailureKind::PermissionDenied`
     /// erwarten) ließ sich in der Sandbox dieser Entwicklungsumgebung NICHT
     /// zuverlässig reproduzieren (macOS-`/var/folders`-Temp-Verzeichnisse
     /// tragen hier ACL-Einträge, die striktere POSIX-Modus-Bits für den

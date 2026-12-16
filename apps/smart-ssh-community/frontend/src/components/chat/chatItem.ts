@@ -88,6 +88,9 @@ export type ChatItem =
       /** Issue #696: rules behind an automatic run (live only, not restored
        * from a saved chat). */
       autoExecRules?: AutoExecRule[];
+      /** Issue #1855: what an outgoing transform will send (non-secret
+       * substitutions applied), only when it differs from the command. */
+      outgoingPreview?: string | null;
     }
   | {
       type: "error";
@@ -165,7 +168,9 @@ export type ChatItem =
   | {
       type: "providerConfirmation";
       id: string;
-      requestId: string;
+      /** Registry key of this registration, never reused in a session (the
+       * provider's own request id is not shown or kept). */
+      key: string;
       title: string;
       detail: string | null;
       options: ProviderConfirmationOptionDto[];

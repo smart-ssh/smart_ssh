@@ -146,16 +146,29 @@ pub trait SshTransport: Send + Sync {
     }
     /// The shell this transport runs commands with: [`command_shell`]
     /// (Self::command_shell), else the result of the fixed
-    /// [`SHELL_PROBE`](super::SHELL_PROBE), which does not pass the filter. A
-    /// failed probe counts as a shell the filter does not follow.
+    /// [`SHELL_PROBE`](super::SHELL_PROBE), which does not pass the filter, and
+    /// when that printed an empty name, [`FISH_PROBE`](super::FISH_PROBE) (fish
+    /// has no `$0`). A failed probe counts as a shell the filter does not
+    /// follow.
     async fn probe_command_shell(&mut self) -> super::CommandShell {
         if let Some(shell) = self.command_shell() {
             return shell;
         }
-        match self.execute(super::SHELL_PROBE).await {
-            Ok(output) => super::CommandShell::from_probe(&output),
+        let output = match self.execute(super::SHELL_PROBE).await {
+            Ok(output) => output,
             Err(err) => {
                 tracing::debug!(error = %err, "shell probe failed");
+                return super::CommandShell::Other;
+            }
+        };
+        let first = super::CommandShell::from_probe(&output);
+        if first != super::CommandShell::Other || !super::CommandShell::needs_fish_probe(&output) {
+            return first;
+        }
+        match self.execute(super::FISH_PROBE).await {
+            Ok(output) => super::CommandShell::from_fish_probe(&output),
+            Err(err) => {
+                tracing::debug!(error = %err, "fish probe failed");
                 super::CommandShell::Other
             }
         }
@@ -308,6 +321,13 @@ pub enum TransferEnd {
 /// den inneren Kanal nicht, er kann nur andere — geprüfte — Trait-Methoden
 /// aufrufen), aber das Geländer wäre weg. Wer hier eine Methode ergänzt,
 /// deklariert sie also ohne Rumpf und trägt sie beim Wrapper nach.
+///
+/// Ausnahmen mit Default-Rumpf, alle bewusst: [`SftpSession::read_link`]
+/// (meldet „nicht unterstützt“), [`SftpSession::real_path`] und
+/// [`SftpSession::open_read`] (`Ok(None)`, Issue #1790). Keiner dieser Rümpfe
+/// erreicht den inneren Kanal. Der Wrapper delegiert `read_link` und
+/// `real_path` und behält `open_read` bewusst auf dem Standard, sodass
+/// Aufrufer auf geprüfte Lesezugriffe per Pfad zurückfallen (ADR 0175).
 #[async_trait]
 pub trait SftpSession: Send {
     async fn list_dir(&mut self, path: &str) -> Result<Vec<RemoteEntry>, SshError>;
@@ -369,6 +389,17 @@ pub trait SftpSession: Send {
         data: &[u8],
         truncate: bool,
     ) -> Result<(), SshError>;
+    /// Issue #1790: opens `path` for reading and keeps it open, so every
+    /// range read through the returned handle comes from one and the same
+    /// file even when the path is replaced meanwhile. `Ok(None)` (the
+    /// default) means the session cannot do that; callers then fall back to
+    /// per-path [`Self::read_range`] and their own checks.
+    async fn open_read(
+        &mut self,
+        _path: &str,
+    ) -> Result<Option<Box<dyn SftpReadHandle>>, SshError> {
+        Ok(None)
+    }
     async fn stat(&mut self, path: &str) -> Result<RemoteEntry, SshError>;
     /// Wie `stat`, folgt aber KEINEM Symlink am Zielpfad selbst (SFTP
     /// `LSTAT`) — meldet für einen Symlink dessen eigenen Typ (`is_dir ==
@@ -442,6 +473,20 @@ pub trait ExclusiveFileWriter: Send {
     /// Flushes and closes the handle. Dropping the writer without `finish`
     /// leaves the file as written so far.
     async fn finish(self: Box<Self>) -> Result<(), SshError>;
+}
+
+/// Issue #1790: a file opened for reading that stays open across calls (see
+/// [`SftpSession::open_read`]). Owns its server-side handle, so the session
+/// stays usable for other calls while it is held; dropping it closes the
+/// file.
+#[async_trait]
+pub trait SftpReadHandle: Send {
+    /// Reads up to `len` bytes at `offset` from the open file. An empty
+    /// result means end of file.
+    async fn read_range(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, SshError>;
+    /// Attributes of the open file itself (SFTP `FSTAT`), not of whatever
+    /// the path names now.
+    async fn fstat(&mut self) -> Result<RemoteEntry, SshError>;
 }
 
 /// Offene PTY-Shell für den interaktiven Modus (Terminal-Tab, xterm.js im

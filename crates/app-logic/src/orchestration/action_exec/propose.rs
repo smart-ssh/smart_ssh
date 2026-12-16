@@ -117,11 +117,26 @@ pub(crate) async fn handle_action_proposed(
     }
 
     prepare_action(&ctx, &mut action).await;
-    let (evaluation, server_tags_unavailable) =
+    let (evaluation, server_tags_unavailable, eval_ctx) =
         evaluate_action(session, &action, profile_store).await;
-    let escalated = apply_escalations(&ctx, &action, &evaluation, server_tags_unavailable).await;
+    let escalated = apply_escalations(
+        &ctx,
+        &action,
+        evaluation,
+        server_tags_unavailable,
+        eval_ctx.as_ref(),
+    )
+    .await;
+    let evaluation = escalated.evaluation;
     let risk_assessment = escalated.risk_assessment;
     let uses_password = escalated.uses_password;
+    let preview = escalated.preview;
+    // Issue #1855: what the send step is bound to; the UI gets the redacted text.
+    let evaluated = EvaluatedOutgoing {
+        scope: escalated.transform_scope.clone(),
+        preview: preview.as_ref().map(|p| p.text.clone()),
+        confirm_asked: escalated.transform_marks_text,
+    };
 
     // Spec 0088, A1.2/A1.4: registration stays BEFORE the awaits for preview
     // and second opinion (a click in between must not be lost).
@@ -136,8 +151,15 @@ pub(crate) async fn handle_action_proposed(
         &escalated.decision,
         uses_password,
         risk_assessment.clone(),
+        preview.as_ref(),
     )
     .await;
+
+    // Issue #1845: tell the user as soon as a confirmation is registered and
+    // shown, before the second opinion can take its time.
+    if matches!(prepared, PreparedDecision::Confirm { .. }) {
+        ctx.approvals.confirmation_pending();
+    }
 
     let second_opinion = run_second_opinion(&ctx, &action, risk_assessment).await;
 
@@ -168,6 +190,7 @@ pub(crate) async fn handle_action_proposed(
                 matched_rule,
                 matched_rule_origin,
                 uses_password,
+                evaluated,
             )
             .await
         }
@@ -194,18 +217,34 @@ pub(crate) async fn handle_action_proposed(
                 (reason, code),
                 (matched_rule, matched_rule_origin),
                 uses_password,
+                evaluated,
             )
             .await
         }
     }
 }
 
-/// Told once when the user has really approved an action, before it runs.
+/// Told once when the user has really approved an action, before it runs
+/// (`action_approved`), and once when a confirmation starts waiting for the
+/// user (`confirmation_pending`).
 /// Not an event for the UI: the MCP backend uses it to stop its confirmation
-/// timeout (issue #1630). Called only after a user decision that is not a
+/// timeout (issue #1630) and to notify the user (issue #1845).
+/// `action_approved` is called only after a user decision that is not a
 /// deny; never for a rejection, a filter block or an auto-execution.
 pub trait ApprovalObserver: Send + Sync {
     fn action_approved(&self);
+
+    /// Called once per action when a confirmation is registered and announced,
+    /// always before the wait for the user: before the second opinion for a
+    /// confirmation decided up front, right after the escalation event for an
+    /// auto-execution that is escalated (which happens after the second
+    /// opinion). Never called for actions that end earlier (missing
+    /// capability, filter block). Issue #1845.
+    fn confirmation_pending(&self) {}
+
+    /// How long the confirmation wait itself lasted (without second opinion
+    /// or command run). Called right before `action_approved` (issue #2044).
+    fn confirmation_waited(&self, _waited: std::time::Duration) {}
 }
 
 /// Default observer (chat flow): nobody waits for the approval.
@@ -246,6 +285,17 @@ pub(super) struct Escalated {
     pub(super) decision: Decision,
     risk_assessment: Option<RiskAssessment>,
     uses_password: bool,
+    /// The engine evaluation that decided (the preview's when it is stricter
+    /// than the original's); its rule is the one the ledger and the rules for
+    /// an automatic run name.
+    pub(super) evaluation: EvaluationTrace,
+    /// Issue #1855: the evaluated preview of the outgoing transform, if any.
+    preview: Option<OutgoingPreview>,
+    /// Issue #1855: the server scope the transform was asked under.
+    transform_scope: Option<ssh_manager_core::outgoing::ServerScope>,
+    /// Issue #1855: whether the transform marked the original or its preview
+    /// (inserts a stored secret). The very value the escalation chain used.
+    transform_marks_text: bool,
 }
 
 /// Outcome of the second-opinion step (Spec 0026, 0092 A3, issue #102).
@@ -284,20 +334,49 @@ pub(super) async fn prepare_action(ctx: &ProposeCtx<'_>, action: &mut AiAction) 
     }
 }
 
-/// Step 2 — escalate. Input: the engine's trace plus session/origin facts.
-/// Output: the final decision, the rule-based risk assessment and whether a
-/// stored sudo password is used. Safety property: the chain only combines
-/// via `Decision::stricter` (`escalation::escalate`), so the engine decision
-/// is never lowered; the one-shot flags the result names are consumed here.
+/// Step 2 — escalate. Input: the engine's trace plus session/origin facts
+/// (`server_tags_unavailable` covers the original's evaluation; a preview's
+/// evaluation adds its own server-row read).
+/// Output: the final decision, the evaluation that decided (the original's or,
+/// when stricter, the outgoing transform's preview, issue #1855), the preview
+/// for the card, the rule-based risk assessment and whether a stored sudo
+/// password is used. The stricter of the two evaluations starts the chain.
+/// Safety property: the chain only combines via `Decision::stricter`
+/// (`escalation::escalate`), so the engine decision is never lowered; the
+/// one-shot flags the result names are consumed here.
 pub(super) async fn apply_escalations(
     ctx: &ProposeCtx<'_>,
     action: &AiAction,
-    evaluation: &EvaluationTrace,
-    server_tags_unavailable: bool,
+    evaluation: EvaluationTrace,
+    mut server_tags_unavailable: bool,
+    eval_ctx: Option<&EvalContext>,
 ) -> Escalated {
     let session = ctx.session;
+    // Issue #1855: the transform's preview is evaluated like the original
+    // text; the stricter of both is the engine decision of the chain.
+    let (transform_scope, preview) = Box::pin(evaluate_outgoing_preview(
+        session,
+        ctx.profile_store,
+        action,
+        eval_ctx,
+    ))
+    .await;
+    // The row check of `evaluate_for_server` brackets only the original
+    // text's evaluation. The preview's scope lookup and rule read happen
+    // afterwards, so a delete that commits there is caught by a further read
+    // of the row, which also compares the tags the evaluation used (issue
+    // #1855, #1952, #2104).
+    if preview.is_some() {
+        server_tags_unavailable |= !server_scope_still_holds(
+            session,
+            ctx.profile_store,
+            eval_ctx.map(|c| c.tags.as_slice()),
+        )
+        .await;
+    }
+    let evaluation = deciding_evaluation(evaluation, preview.as_ref());
     let engine_decision = evaluation.decision.clone();
-    let decision = evaluation.decision.clone();
+    let decision = engine_decision.clone();
     // `risk_assessment_for_action` is a pure function of `action`.
     let risk_assessment = risk_assessment_for_action(action);
 
@@ -305,17 +384,16 @@ pub(super) async fn apply_escalations(
     // (issue #826). Here: read the facts, escalate, then consume exactly the
     // one-shot flags the result names.
     let uses_password = feeds_stored_sudo_password(session, action);
-    let transform_scope = if session.safety.outgoing_transform.is_some() {
-        Some(super::super::outgoing::outgoing_scope(session, ctx.profile_store).await)
-    } else {
-        None
-    };
     let mut facts = escalation_facts(
         session,
         action,
         risk_assessment.as_ref(),
         transform_scope.as_ref(),
     );
+    if let Some(preview) = &preview {
+        merge_preview_facts(&mut facts, session, preview, transform_scope.as_ref());
+    }
+    let transform_marks_text = facts.transform_marks_text;
     facts.mcp_origin = ctx.is_mcp();
     facts.server_tags_unavailable = server_tags_unavailable;
     facts.earlier_rejection = ctx
@@ -345,6 +423,10 @@ pub(super) async fn apply_escalations(
         decision,
         risk_assessment,
         uses_password,
+        evaluation,
+        preview,
+        transform_scope,
+        transform_marks_text,
     }
 }
 
@@ -400,6 +482,7 @@ async fn announce_proposal(
     decision: &Decision,
     uses_password: bool,
     risk_assessment: Option<RiskAssessment>,
+    preview: Option<&OutgoingPreview>,
 ) -> Option<serde_json::Value> {
     let auto_exec_rules = if matches!(decision, Decision::AutoExec) {
         auto_exec_rules_for(ctx.session, ctx.profile_store, action, evaluation).await
@@ -428,6 +511,7 @@ async fn announce_proposal(
             risk_assessment,
             origin: ctx.origin.clone(),
             auto_exec_rules,
+            outgoing_preview: preview.map(|p| p.redacted_text(ctx.session)),
         },
     );
     ctx.session
@@ -587,6 +671,7 @@ fn escalate_after_second_opinion<'a>(
     );
     ctx.session
         .escalate_proposal(ctx.action_id, proposed_payload, &reason, &code);
+    ctx.approvals.confirmation_pending();
     Ok(PreparedDecision::Confirm {
         reason,
         code,
@@ -604,6 +689,7 @@ async fn run_approved(
     matched_rule: Option<ssh_manager_core::filter::RuleId>,
     matched_rule_origin: Option<ssh_manager_core::filter::RuleOrigin>,
     uses_password: bool,
+    evaluated: EvaluatedOutgoing,
 ) -> bool {
     if records_decision(&action) {
         emit_activity_event(
@@ -624,7 +710,7 @@ async fn run_approved(
         ctx.session,
         ctx.session_id,
         ctx.action_id,
-        ApprovedAction::from_auto_exec(action),
+        ApprovedAction::from_auto_exec(action, evaluated),
         ctx.emitter,
         ctx.profile_store,
         ctx.persist,
@@ -717,10 +803,13 @@ async fn await_confirmation(
     (confirm_reason, confirm_code): (String, String),
     (matched_rule, matched_rule_origin): MatchedRule,
     uses_password: bool,
+    evaluated: EvaluatedOutgoing,
 ) -> bool {
+    let wait_started = tokio::time::Instant::now();
     let (timeout_result, cleanup) = pending
         .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT)
         .await;
+    let waited = wait_started.elapsed();
     let (user_decision, deny_reason) = match settle_confirmation(ctx.action_id, timeout_result) {
         ConfirmationSettlement::Decided(decision, reason) => (decision, reason),
         ConfirmationSettlement::SenderDropped => {
@@ -744,13 +833,14 @@ async fn await_confirmation(
         user_decision,
         ActionUserDecision::Deny | ActionUserDecision::DenyReconnect
     ) {
+        ctx.approvals.confirmation_waited(waited);
         ctx.approvals.action_approved();
     }
     if matches!(user_decision, ActionUserDecision::Deny) {
         ctx.earlier_rejection
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
-    handle_user_decision(
+    Box::pin(handle_user_decision(
         ctx.session,
         ctx.session_id,
         ctx.action_id,
@@ -765,8 +855,9 @@ async fn await_confirmation(
         confirm_reason,
         confirm_code,
         uses_password,
+        evaluated,
         ctx.earlier_rejection,
-    )
+    ))
     .await
 }
 
@@ -837,10 +928,11 @@ pub(super) async fn tags_for_session(
     server_tags_lookup(session, profile_store).await.0
 }
 
-/// [`tags_for_session`] plus whether the profile store failed with anything
-/// but "server not stored" (issue #843). `ServerNotFound` is normal (the
-/// local pseudo-server has no row) and keeps the frozen tags silently; any
-/// other error keeps them too but is reported, so the caller can escalate.
+/// [`tags_for_session`] plus whether the server's data could not be read
+/// (issue #843): a store error, or a missing row of a server other than the
+/// local pseudo-server (deleted during the session, issue #1952). Both keep
+/// the frozen tags but are reported, so the caller can escalate. A missing row
+/// of the local pseudo-server is normal and silent.
 /// Logs the server id and error kind only.
 pub(super) async fn server_tags_lookup(
     session: &Session,
@@ -848,9 +940,14 @@ pub(super) async fn server_tags_lookup(
 ) -> (Vec<String>, bool) {
     match profile_store.get_server(&session.server_id).await {
         Ok(server) => (server.tags, false),
-        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => {
-            (session.tags.clone(), false)
-        }
+        // The local pseudo-server has no row. For any other server a missing
+        // row means it was deleted while the session was open: its
+        // server-scoped rules went with it, so an auto run could slip past a
+        // Deny rule that existed at connect time (issue #1952). Fail closed.
+        Err(ssh_manager_core::profiles::ProfileError::ServerNotFound(_)) => (
+            session.tags.clone(),
+            !crate::dto::is_local(session.server_id),
+        ),
         Err(_) => {
             // Error kind only, never the message (ADR 0086).
             tracing::warn!(
@@ -982,6 +1079,47 @@ pub(super) async fn skip_auto_exec_after_stop(
     false
 }
 
+/// Evaluates `command` against the filter engine with the server's current
+/// tags. The server row is read before the rules (tags) and again after the
+/// evaluation: a delete that commits in between would otherwise let the
+/// decision rest on rules that were already gone (issue #1952). Either read
+/// reporting the row as unavailable, or the second read returning other tags
+/// than the first (issue #2104), makes the result `unavailable`. Also
+/// returns the context the evaluation used.
+async fn evaluate_for_server(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    command: &str,
+) -> (EvaluationTrace, bool, EvalContext) {
+    let (tags, before_unavailable) = server_tags_lookup(session, profile_store).await;
+    let ctx = EvalContext {
+        server_id: session.server_id,
+        tags,
+    };
+    let trace = session
+        .safety
+        .filter_engine
+        .evaluate_explained(command, &ctx)
+        .await;
+    let still_holds = server_scope_still_holds(session, profile_store, Some(&ctx.tags)).await;
+    (trace, before_unavailable || !still_holds, ctx)
+}
+
+/// Re-reads the server after the rules were read (issues #1952, #2104):
+/// `true` only when the row is still readable and its tags equal `used_tags`,
+/// the tags the evaluation ran with. A different tag list means tags and rules
+/// may have changed together, so the rules saw a scope the tags did not
+/// describe; the caller treats that like unavailable server data (escalates).
+/// `used_tags == None` (no evaluation context) only checks readability.
+async fn server_scope_still_holds(
+    session: &Session,
+    profile_store: &dyn ProfileStore,
+    used_tags: Option<&[String]>,
+) -> bool {
+    let (tags, unavailable) = server_tags_lookup(session, profile_store).await;
+    !unavailable && used_tags.is_none_or(|used| used == tags.as_slice())
+}
+
 /// `AiAction::SuggestCommand` läuft durch die Filter-Engine;
 /// `AiAction::ProposeNoteUpdate` verlangt **immer** eine Bestätigung,
 /// unabhängig von der Filter-Engine (Spec 0003, Abschnitt 5.2 — explizit
@@ -994,20 +1132,12 @@ pub(super) async fn evaluate_action(
     session: &Session,
     action: &AiAction,
     profile_store: &dyn ProfileStore,
-) -> (EvaluationTrace, bool) {
+) -> (EvaluationTrace, bool, Option<EvalContext>) {
     match action {
         AiAction::SuggestCommand { command } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(command, &ctx)
-                .await;
-            (trace, tags_unavailable)
+            let (trace, tags_unavailable, ctx) =
+                evaluate_for_server(session, profile_store, command).await;
+            (trace, tags_unavailable, Some(ctx))
         }
         AiAction::ProposeNoteUpdate { .. } => (
             EvaluationTrace {
@@ -1025,6 +1155,7 @@ pub(super) async fn evaluate_action(
                 checks: Vec::new(),
             },
             false,
+            None,
         ),
         AiAction::GenerateDocument { .. } => unreachable!(
             "GenerateDocument wird bereits in run_one_round abgefangen \
@@ -1036,29 +1167,13 @@ pub(super) async fn evaluate_action(
              and never reaches evaluate_action"
         ),
         AiAction::ReadRemoteFile { path } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(&sftp_read_pseudo_command(path), &ctx)
-                .await;
-            (trace, tags_unavailable)
+            let (trace, tags_unavailable, ctx) =
+                evaluate_for_server(session, profile_store, &sftp_read_pseudo_command(path)).await;
+            (trace, tags_unavailable, Some(ctx))
         }
         AiAction::WriteRemoteFile { path, .. } => {
-            let (tags, tags_unavailable) = server_tags_lookup(session, profile_store).await;
-            let ctx = EvalContext {
-                server_id: session.server_id,
-                tags,
-            };
-            let mut trace = session
-                .safety
-                .filter_engine
-                .evaluate_explained(&sftp_write_pseudo_command(path), &ctx)
-                .await;
+            let (mut trace, tags_unavailable, ctx) =
+                evaluate_for_server(session, profile_store, &sftp_write_pseudo_command(path)).await;
             if matches!(trace.decision, Decision::AutoExec) {
                 trace.decision = Decision::Confirm {
                     reason: "Dateischreibvorgänge werden immer zur Bestätigung angezeigt \
@@ -1067,7 +1182,7 @@ pub(super) async fn evaluate_action(
                     code: "FILTER_FILE_WRITE_REQUIRES_CONFIRM".to_string(),
                 };
             }
-            (trace, tags_unavailable)
+            (trace, tags_unavailable, Some(ctx))
         }
     }
 }

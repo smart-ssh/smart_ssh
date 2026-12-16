@@ -133,9 +133,20 @@ async fn groups_servers_and_notes_notify_after_create_update_delete() {
     assert_eq!(got(&rx), kinds(&[DataKind::Notes, DataKind::Servers]));
 
     store.delete_server(&s.id).await.unwrap();
-    assert_eq!(got(&rx), kinds(&[DataKind::Servers, DataKind::Tags]));
+    assert_eq!(
+        got(&rx),
+        kinds(&[
+            DataKind::Servers,
+            DataKind::Tags,
+            DataKind::Rules,
+            DataKind::Notes
+        ])
+    );
     store.delete_group(&g.id).await.unwrap();
-    assert_eq!(got(&rx), kinds(&[DataKind::Groups, DataKind::Servers]));
+    assert_eq!(
+        got(&rx),
+        kinds(&[DataKind::Groups, DataKind::Servers, DataKind::Notes])
+    );
     silent(&rx);
 }
 

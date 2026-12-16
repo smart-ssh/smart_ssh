@@ -17,8 +17,9 @@ use sqlx::Connection;
 
 use ssh_manager_core::crypto::DatabaseKey;
 
-/// Issue #113: die drei Spalten (the ledger column is gone with migration 0030, issue #1506), die bis dahin feldweise verschlüsselt
-/// geschrieben wurden und beim Start auf Klartext umgestellt werden.
+/// Issue #113: die drei Spalten, die bis dahin feldweise verschlüsselt
+/// geschrieben wurden und beim Start auf Klartext umgestellt werden. (Die
+/// frühere Ledger-Spalte entfiel mit Migration 0030, Issue #1506.)
 pub const FIELD_ENCRYPTED_COLUMNS: [(&str, &str); 3] = [
     ("chat_messages", "content"),
     ("prompt_history", "content"),
@@ -502,7 +503,7 @@ pub async fn insert_legacy_prompt_history_row(
     .expect("legacy prompt_history row can be inserted");
 }
 
-/// Issue #113: Wie viele Werte der vier früher feldweise verschlüsselten
+/// Issue #113: Wie viele Werte der drei früher feldweise verschlüsselten
 /// Spalten noch Blobs (also Chiffrate) sind.
 pub async fn field_encrypted_blob_count(store: &crate::SqliteProfileStore) -> i64 {
     let mut total = 0;
@@ -545,4 +546,28 @@ pub async fn raw_auth_method(
         .fetch_one(&store.pool)
         .await
         .expect("auth_method is readable")
+}
+
+/// Creates a plaintext database at `path`, migrates it to `version` and runs
+/// `statements` on it (raw rows a later migration has to deal with).
+pub async fn seed_database_at_version(path: &Path, version: i64, statements: &[String]) {
+    SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true),
+    )
+    .await
+    .expect("the database file can be created")
+    .close()
+    .await
+    .expect("connection closes");
+    migrate_up_to(path, None, version).await;
+    let mut conn = open_raw(path, None).await;
+    for sql in statements {
+        sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+            .execute(&mut conn)
+            .await
+            .expect("the statement runs");
+    }
+    conn.close().await.expect("connection closes");
 }

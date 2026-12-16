@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Không thể kiểm tra (không đọc được cơ sở dữ liệu), sẽ được gỡ nếu có thể: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Nếu có cụm mật khẩu được lưu cho tệp khóa này, nó cũng sẽ bị xóa. Bản thân tệp khóa vẫn giữ nguyên trên đĩa — nó không bao giờ nằm trong cơ sở dữ liệu.",
     "serverWillLoseJumpHost": "Mất tham chiếu máy chủ trung chuyển tới máy chủ này: {{name}}",
-    "deleteAlwaysRemovesHistory": "Việc này cũng xóa vĩnh viễn lịch sử trò chuyện, ghi chú và thẻ của máy chủ này.",
+    "deleteAlwaysRemovesHistory": "Việc này cũng xóa vĩnh viễn lịch sử trò chuyện, ghi chú, thẻ và quy tắc lọc của máy chủ này.",
     "confirmDeleteServer": "Xóa vĩnh viễn",
     "testResult": {
       "success": "Kết nối thành công",
@@ -402,6 +402,7 @@
     "discardedAfterReconnect": "Đã bỏ sau khi kết nối được thiết lập lại. Không có gì được chạy.",
     "expiredTimeout": "Không trả lời kịp thời và đã bị bỏ. Không có gì được chạy.",
     "expiredUnknown": "Yêu cầu này không còn chờ xử lý. Không có gì được chạy.",
+    "outgoingPreview": "Sẽ chạy dưới dạng",
     "usesStoredSudoPassword": "Chạy bằng mật khẩu sudo đã lưu.",
     "writeMayUseStoredSudoPassword": "Nếu thiếu quyền ghi, ứng dụng sẽ ghi bằng mật khẩu sudo đã lưu (sudo).",
     "takeIntoNote": "Đưa vào ghi chú",
@@ -667,6 +668,7 @@
     "FILTER_RULE_CONFIRM": "Quy tắc yêu cầu xác nhận",
     "FILTER_NO_RULE_MATCHED": "Không tìm thấy quy tắc phù hợp",
     "FILTER_RULE_PATTERN_INVALID": "Mẫu không hợp lệ trong một quy tắc lọc. Vui lòng sửa lại mẫu.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Máy chủ này không còn tồn tại. Hãy chọn máy chủ khác hoặc phạm vi khác cho quy tắc.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Nội dung từ máy chủ đã được đọc trong phiên này – cần xác nhận",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Phát hiện khả năng có nỗ lực chèn chỉ thị qua nội dung máy chủ – cần xác nhận",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Được yêu cầu qua MCP – luôn cần xác nhận",
@@ -729,8 +731,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "Đã có tệp hoặc thư mục với tên này",
     "SSH_SFTP_TREE_CHANGED": "Thư mục đã thay đổi trong khi thao tác chạy (một thư mục bên trong bị thay thế); thao tác đã dừng tại đó. Hãy kiểm tra thư mục, rồi chạy lại thao tác",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Tệp lớn hơn kích thước được báo cáo (ví dụ tệp đặc biệt trong /proc); đã hủy sao lưu và tệp không bị thay đổi",
+    "SSH_SFTP_BACKUP_CHANGED": "Tệp đã thay đổi trong lúc sao lưu nên quá trình sao lưu bị hủy và tệp không được ghi",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Không tìm thấy tệp khóa trên thiết bị này",
-    "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại."
+    "SSH_NO_COMMON_ALGORITHM": "Không có thuật toán SSH chung với máy chủ. Phần mềm SSH của nó quá cũ hoặc quá hạn chế. Hãy cập nhật hoặc bật các thuật toán hiện đại.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Không thể dùng chương trình này cho một loại tệp: đó là shell, trình thông dịch, terminal, trình lập lịch hoặc trình khởi chạy, là tập lệnh do trình thông dịch chạy hoặc không phải tệp chương trình, nằm trong thư mục riêng của ứng dụng hoặc thư mục tải xuống, hoặc không tìm thấy. Hãy chọn ứng dụng khác trong Cài đặt → Tệp.",
+    "EDIT_COPY_PROGRAM_TYPE": "Loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định. Hãy đặt ứng dụng cho loại này trong Cài đặt → Tệp.",
+    "EDIT_COPY_NO_PROGRAM": "Không có chương trình nào trên máy tính này mở loại tệp này. Hãy đặt ứng dụng cho loại này trong Cài đặt → Tệp."
   },
   "mcpServer": {
     "hint": "Các ứng dụng khách MCP bên ngoài có thể dùng mục này để đề xuất lệnh, đọc/ghi tệp và cập nhật ghi chú trên các máy chủ trong danh sách cho phép — mọi yêu cầu luôn cần xác nhận trong ứng dụng, bất kể các quy tắc cho phép hiện có.",
@@ -812,6 +818,8 @@
     "copyFailed": "Sao chép vào bộ nhớ tạm thất bại: {{reason}}",
     "openedLocally": "Đã mở “{{name}}” cục bộ — các thay đổi sẽ được đề nghị tải lên",
     "openLocallyFailed": "Không thể mở “{{name}}” cục bộ: {{reason}}",
+    "programTypeNotOpened": "loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định. Hãy đặt ứng dụng cho “{{extension}}” trong Cài đặt → Tệp.",
+    "programTypeNotOpenedNoApp": "loại tệp này có thể chạy như một chương trình nên không được mở bằng ứng dụng mặc định.",
     "editUploaded": "Đã tải lên thay đổi của “{{name}}”",
     "uploadedFolder": "Đã tải lên thư mục “{{name}}” — {{count}} tệp",
     "uploadFolderFailed": "Tải thư mục “{{name}}” lên thất bại: {{reason}}",

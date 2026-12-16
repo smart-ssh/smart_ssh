@@ -47,7 +47,7 @@ pub use engine::{
 };
 pub use plain_sudo::{is_plain_sudo_for_other_shells, is_plain_sudo_invocation};
 pub use policy_rules::PolicyRules;
-// Spec 0043, Fund B: von `crate::risk::classifier` wiederverwendet, damit
+// Spec 0043: von `crate::risk::classifier` wiederverwendet, damit
 // beide Konsumenten (Filter-Engine hier, Risiko-Klassifizierer dort)
 // denselben Rekursions-Cap für verschachtelte Command-Substitution nutzen
 // — analog zu `DEFAULT_MAX_COMMAND_LENGTH` oben.
@@ -58,22 +58,22 @@ pub use types::{
     Decision, EffectiveScope, EvalContext, EvaluationTrace, Pattern, Rule, RuleAction, RuleId,
     RuleOrigin, Scope, TraceKind,
 };
-// Spec 0026, Abschnitt 2: von `crate::risk` wiederverwendet, s.
-// `parser::segment_command`-Doc-Kommentar. `pub(crate)` statt `pub` — bleibt
-// ein internes Detail zwischen den beiden Modulen dieser Crate, keine
-// Garantie für Aufrufer außerhalb.
+
 #[cfg(test)]
 pub(crate) use command_runners::runs_given_commands;
+
 // The command lines that `watch`, `su -c`, `ssh host …` and the like run,
 // for `crate::risk`: rated like the code of `sh -c`.
 pub(crate) use command_runners::runner_commands;
 pub(crate) use naive_split::overlong_parts;
+// Spec 0026, Abschnitt 2: `segment_command` wird von `crate::risk`
+// wiederverwendet, s. `parser::segment_command`-Doc-Kommentar. `pub(crate)`
+// statt `pub` — internes Detail zwischen den beiden Modulen dieser Crate.
 pub(crate) use parser::{
     ambiguous_text_fragments, resolved_forms, segment_command, strip_substitutions,
 };
 pub(crate) use pattern::CompiledPattern;
-// Unabhängiger Review-Pass, Spec 0026: ebenfalls von `crate::risk` wieder-
-// verwendet — ohne diese Normalisierung sind die Risiko-Muster durch ein
+// Spec 0026: ebenfalls von `crate::risk` wiederverwendet — ohne diese Normalisierung sind die Risiko-Muster durch ein
 // vorangestelltes `sudo`/`env`/`bash -c` wirkungslos, weil fast alle Muster
 // am Anfang verankert sind (`^(?:cat|less|...)`, `shutdown*`, `kill *`
 // usw.), s. `risk::classifier`-Doc-Kommentar. Wie `segment_command`
@@ -84,18 +84,17 @@ use wrapper_options::{
     EnvOption, Strip,
 };
 pub(crate) use wrapper_options::{classify_sudo_option, wrapper_option_takes_value, SudoOption};
-// Issue #88: also reused by `crate::risk`, so the risk classifier rates the
+// Also reused by `crate::risk`, so the risk classifier rates the
 // code of a `bash -c '…'`/`sh -c '…'` call with the same extraction the
 // filter engine uses for its own checks (no second `-c` parser). Internal
 // detail between the two modules, hence `pub(crate)`.
 pub(crate) use parser::extract_shell_c_style_codes;
-// Issue #126: the risk classifier also takes the `-c`/`-e`-style code from
+// The risk classifier also takes the `-c`/`-e`-style code from
 // the source the engine's per-segment path uses, so `ksh -c '…'`, `fish -c
 // '…'`, `bash5 -c '…'` and unknown `*sh` names are rated too. Read-only
 // reuse; internal detail between the two modules, hence `pub(crate)`.
 pub(crate) use parser::{program_source, ProgramSource};
-// Unabhängiger Review-Pass, Spec 0011: von `app-shell::rule_suggestions`
-// wiederverwendet, damit die Regel-Schnellvorschlag-Heuristik dieselbe
+// Spec 0011: von `app-logic::rule_suggestions` wiederverwendet, damit die Regel-Schnellvorschlag-Heuristik dieselbe
 // Elevation-/Wrapper-Erkennung nutzt wie die Hard-Blacklist-Prüfung, statt
 // eine eigene, potenziell abweichende Liste zu pflegen. Hier bewusst `pub`
 // (nicht nur `pub(crate)`) — anders als `segment_command` wird das von

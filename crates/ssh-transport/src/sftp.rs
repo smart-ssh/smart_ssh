@@ -14,7 +14,8 @@ use russh_sftp::protocol::{FileAttributes, OpenFlags, StatusCode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use ssh_manager_core::ssh::{
-    ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpSession, SshError, TransferEnd,
+    ChunkControl, ChunkSource, ExclusiveFileWriter, RemoteEntry, SftpReadHandle, SftpSession,
+    SshError, TransferEnd,
 };
 
 use crate::handler::ClientHandler;
@@ -46,9 +47,7 @@ impl RusshSftpSession {
     }
 
     fn map_io_error(&self, op: &str, path: &str, e: &std::io::Error) -> SshError {
-        let message = format!("SFTP-{op} bei '{path}': {e}");
-        self.session
-            .closed_or_channel(message, is_channel_gone_io(e))
+        map_io_error(&self.session, op, path, e)
     }
 
     /// SFTP `OPEN` with CREATE|EXCL|WRITE (issue #570): an existing name
@@ -163,7 +162,7 @@ fn is_channel_gone_message(msg: &str) -> bool {
 }
 
 /// Issue #155: Kann dieser Fehler von einem geschlossenen Kanal stammen?
-/// `IO(_)` trägt nur noch den Text des ursprünglichen `io::Error` (die
+/// `IO(_)` trägt nur den Text des ursprünglichen `io::Error` (die
 /// `ErrorKind` ist verloren) und kommt aus dem Kanal-Stream selbst.
 ///
 /// `Timeout` gehört dazu, weil `russh-sftp` (2.4) eine Anfrage, die beim
@@ -241,7 +240,7 @@ fn map_sftp_error(path: &str, e: RusshSftpError, session_closed: bool) -> SshErr
 /// Issue #155: Abbildung eines gescheiterten SFTP-Handshakes auf einem
 /// bereits offenen Kanal (`open_sftp`, `open_sftp_via_exec`). Ist die
 /// Sitzung weg ([`is_session_gone`]), wird es `SessionClosed`; sonst bleibt
-/// es wie bisher ein `ChannelError` mit `context` als Präfix — darunter
+/// es ein `ChannelError` mit `context` als Präfix — darunter
 /// auch der von sudo abgelehnte Exec-Start, bei dem nur der Kanal endet.
 pub(crate) fn map_sftp_init_error(
     context: &str,
@@ -252,6 +251,66 @@ pub(crate) fn map_sftp_init_error(
         SshError::SessionClosed(format!("{context}: {e}"))
     } else {
         SshError::ChannelError(format!("{context}: {e}"))
+    }
+}
+
+fn map_io_error(session: &SessionProbe, op: &str, path: &str, e: &std::io::Error) -> SshError {
+    let message = format!("SFTP-{op} bei '{path}': {e}");
+    session.closed_or_channel(message, is_channel_gone_io(e))
+}
+
+/// Reads up to `len` bytes (at least one byte is requested) at `offset` from
+/// an open file; fewer only at the end of the file.
+async fn read_file_range(
+    file: &mut RusshFile,
+    offset: u64,
+    len: usize,
+) -> std::io::Result<Vec<u8>> {
+    use tokio::io::AsyncSeekExt;
+    file.seek(std::io::SeekFrom::Start(offset)).await?;
+    let mut buf = vec![0u8; len.max(1)];
+    let mut filled = 0;
+    // A single `read` may return less than asked; only 0 means EOF.
+    while filled < buf.len() {
+        let n = file.read(&mut buf[filled..]).await?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    buf.truncate(filled);
+    Ok(buf)
+}
+
+/// Issue #1790: one SFTP read handle kept open across calls; see
+/// [`SftpSession::open_read`].
+struct RusshReadHandle {
+    file: RusshFile,
+    path: String,
+    session: SessionProbe,
+}
+
+#[async_trait]
+impl SftpReadHandle for RusshReadHandle {
+    async fn read_range(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, SshError> {
+        read_file_range(&mut self.file, offset, len)
+            .await
+            .map_err(|e| map_io_error(&self.session, "Lesefehler", &self.path, &e))
+    }
+
+    async fn fstat(&mut self) -> Result<RemoteEntry, SshError> {
+        let metadata = self
+            .file
+            .metadata()
+            .await
+            .map_err(|e| map_sftp_error(&self.path, e, self.session.is_closed()))?;
+        let name = self
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&self.path)
+            .to_string();
+        Ok(remote_entry(name, self.path.clone(), &metadata))
     }
 }
 
@@ -354,7 +413,7 @@ impl SftpSession for RusshSftpSession {
             .map_err(|e| self.map_io_error("Schreibfehler", path, &e))?;
         // `File::poll_write` reicht Schreibanfragen nur "fire-and-forget"
         // weiter (`write_nowait`) — erst `shutdown()`/`flush()` wartet auf
-        // die ausstehenden Bestätigungen. Ohne diesen Aufruf lief der
+        // die ausstehenden Bestätigungen. Ohne diesen Aufruf liefe der
         // Handle in die `Drop`-Implementierung (`close_nowait`, Antwort
         // nicht abgewartet) — in der Praxis unauffällig, aber kein
         // garantiert abgeschlossener Schreibvorgang, bevor `write_file`
@@ -428,30 +487,27 @@ impl SftpSession for RusshSftpSession {
         offset: u64,
         len: usize,
     ) -> Result<Vec<u8>, SshError> {
-        use tokio::io::AsyncSeekExt;
         let mut file = self
             .inner
             .open(path)
             .await
             .map_err(|e| self.map_error(path, e))?;
-        file.seek(std::io::SeekFrom::Start(offset))
+        read_file_range(&mut file, offset, len)
             .await
-            .map_err(|e| self.map_io_error("Lesefehler", path, &e))?;
-        let mut buf = vec![0u8; len.max(1)];
-        let mut filled = 0;
-        // A single `read` may return less than asked; only 0 means EOF.
-        while filled < buf.len() {
-            let n = file
-                .read(&mut buf[filled..])
-                .await
-                .map_err(|e| self.map_io_error("Lesefehler", path, &e))?;
-            if n == 0 {
-                break;
-            }
-            filled += n;
-        }
-        buf.truncate(filled);
-        Ok(buf)
+            .map_err(|e| self.map_io_error("Lesefehler", path, &e))
+    }
+
+    async fn open_read(&mut self, path: &str) -> Result<Option<Box<dyn SftpReadHandle>>, SshError> {
+        let file = self
+            .inner
+            .open(path)
+            .await
+            .map_err(|e| self.map_error(path, e))?;
+        Ok(Some(Box::new(RusshReadHandle {
+            file,
+            path: path.to_string(),
+            session: self.session.clone(),
+        })))
     }
 
     async fn write_range(
@@ -639,9 +695,9 @@ where
 #[cfg(test)]
 mod map_sftp_error_tests {
     //! Issue #155 (Spec 0069, Teil A3): Einordnung von SFTP-Fehlern, wenn
-    //! die Sitzung darunter weg ist. **Gegenbeweis**: vor dem Fix bildete
-    //! `map_sftp_error` jeden der „Sitzung weg"-Fälle unten auf
-    //! `ChannelError` (`SSH_CHANNEL_ERROR`) ab.
+    //! die Sitzung darunter weg ist: `map_sftp_error` bildet jeden der
+    //! „Sitzung weg"-Fälle unten auf `SessionClosed` ab, nie auf
+    //! `ChannelError` (`SSH_CHANNEL_ERROR`).
     use std::io::{Error as IoError, ErrorKind};
     use std::sync::Weak;
 
@@ -815,7 +871,7 @@ mod map_sftp_error_tests {
     }
 
     /// Ein von sudo abgelehnter Exec-Start schließt nur den Kanal: bleibt
-    /// wie bisher `ChannelError`. Ebenso jeder andere Handshake-Fehler.
+    /// `ChannelError`. Ebenso jeder andere Handshake-Fehler.
     #[test]
     fn test_other_handshake_failures_keep_channel_error() {
         let context = "SFTP-Init über Exec-Kanal fehlgeschlagen";

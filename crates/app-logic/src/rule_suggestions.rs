@@ -655,6 +655,38 @@ mod tests {
         );
     }
 
+    /// Issue #2081: quick rules for a missing server are refused, single and
+    /// multi-pattern, and nothing is stored.
+    #[tokio::test]
+    async fn test_issue_2081_quick_rules_reject_a_missing_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let store =
+            persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
+                .await
+                .unwrap()
+                .policy_store();
+        let gone = Scope::Server(ssh_manager_core::shared::ServerId::new());
+        let err = create_quick_rule(&store, PatternType::Glob, "ls *".into(), gone.clone(), None)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            crate::error::CommandError::from(err).code,
+            Some("FILTER_RULE_SERVER_NOT_FOUND")
+        );
+        let patterns = vec![SuggestionPatternDto {
+            pattern_type: PatternType::Glob,
+            pattern_value: "ls *".into(),
+        }];
+        let err = create_quick_rules(&store, patterns, gone, None)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            crate::error::CommandError::from(err).code,
+            Some("FILTER_RULE_SERVER_NOT_FOUND")
+        );
+        assert!(store.list_all().await.unwrap().is_empty());
+    }
+
     // --- Spec 0011: Vorschläge gegen die echte Engine ----------------------
 
     use ssh_manager_core::filter::{Decision, EvalContext, FilterEngine};

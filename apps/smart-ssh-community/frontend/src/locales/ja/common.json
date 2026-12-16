@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "確認できませんでした（データベースを読み取れません）。可能であれば削除されます: {{label}}",
     "identityFilePassphraseMayBeDeleted": "この鍵ファイルのパスフレーズが保存されている場合は、それも削除されます。鍵ファイル自体はディスク上でそのまま残ります。データベースには含まれません。",
     "serverWillLoseJumpHost": "このサーバーへの踏み台ホストの参照が失われます: {{name}}",
-    "deleteAlwaysRemovesHistory": "このサーバーのチャット履歴、メモ、タグも完全に削除されます。",
+    "deleteAlwaysRemovesHistory": "このサーバーのチャット履歴、メモ、タグ、フィルタールールも完全に削除されます。",
     "confirmDeleteServer": "完全に削除",
     "testResult": {
       "success": "接続に成功しました",
@@ -402,6 +402,7 @@
     "discardedAfterReconnect": "再接続されたため破棄されました。何も実行されていません。",
     "expiredTimeout": "時間内に応答がなく破棄されました。何も実行されていません。",
     "expiredUnknown": "このリクエストは保留中ではありません。何も実行されていません。",
+    "outgoingPreview": "実行される内容",
     "usesStoredSudoPassword": "保存済みのsudoパスワードを使用して実行されます。",
     "writeMayUseStoredSudoPassword": "書き込み権限がない場合、アプリは保存済みのsudoパスワード（sudo）を使用して書き込みます。",
     "takeIntoNote": "メモに取り込む",
@@ -667,6 +668,7 @@
     "FILTER_RULE_CONFIRM": "ルールにより確認が必要です",
     "FILTER_NO_RULE_MATCHED": "一致するルールが見つかりません",
     "FILTER_RULE_PATTERN_INVALID": "フィルタールールのパターンが無効です。パターンを修正してください。",
+    "FILTER_RULE_SERVER_NOT_FOUND": "このサーバーは既に存在しません。ルールの対象に別のサーバーまたは別の適用範囲を選んでください。",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "このセッションですでにサーバーの内容を読み取っています – 確認が必要です",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "サーバーの内容を通じて指示をインジェクションしようとする試みの可能性を検出しました – 確認が必要です",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "MCP経由でリクエストされました – 常に確認が必要です",
@@ -729,8 +731,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "この名前のファイルまたはフォルダーはすでに存在します",
     "SSH_SFTP_TREE_CHANGED": "操作中にフォルダーが変更されました（中のフォルダーが置き換えられました）。そこで停止しました。フォルダーを確認してから、もう一度実行してください",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "ファイルが報告されたサイズより大きいため（例: /proc 配下の特殊ファイル）、バックアップを中止しました。ファイルは変更されていません",
+    "SSH_SFTP_BACKUP_CHANGED": "バックアップ中にファイルが変更されたため、バックアップを中止しました。ファイルは書き込まれていません",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "このデバイスにキーファイルが見つかりません",
-    "SSH_NO_COMMON_ALGORITHM": "サーバーと共通の SSH アルゴリズムがありません。サーバーの SSH ソフトウェアが古すぎるか制限が厳しすぎます。更新するか、新しいアルゴリズムを有効にしてください。"
+    "SSH_NO_COMMON_ALGORITHM": "サーバーと共通の SSH アルゴリズムがありません。サーバーの SSH ソフトウェアが古すぎるか制限が厳しすぎます。更新するか、新しいアルゴリズムを有効にしてください。",
+    "EDIT_COPY_PROGRAM_REFUSED": "このプログラムはファイルの種類に使用できません。シェル、インタープリター、ターミナル、スケジューラー、ランチャーのいずれか、インタープリターが実行するスクリプトまたはプログラムファイルではない、アプリ自身のフォルダーまたはダウンロードフォルダー内にある、または見つかりません。設定 → ファイルで別のアプリを選んでください。",
+    "EDIT_COPY_PROGRAM_TYPE": "このファイルの種類はプログラムとして実行される可能性があるため、既定のアプリでは開きません。設定 → ファイルでこの種類用のアプリを指定してください。",
+    "EDIT_COPY_NO_PROGRAM": "このコンピューターには、この種類のファイルを開くアプリがありません。設定 → ファイルでこの種類用のアプリを指定してください。"
   },
   "mcpServer": {
     "hint": "外部のMCPクライアントは、許可リストに登録されたサーバーに対して、コマンド、ファイルの読み書き、メモの更新を提案できます。既存の許可ルールにかかわらず、すべてのリクエストでアプリ内の確認が常に必要です。",
@@ -812,6 +818,8 @@
     "copyFailed": "クリップボードへのコピーに失敗しました: {{reason}}",
     "openedLocally": "「{{name}}」をローカルで開きました — 変更内容はアップロードの確認が表示されます",
     "openLocallyFailed": "「{{name}}」をローカルで開けませんでした: {{reason}}",
+    "programTypeNotOpened": "この種類のファイルはプログラムとして実行される可能性があるため、システムの既定のアプリでは開きません。設定 → ファイルで「{{extension}}」用のアプリを指定してください。",
+    "programTypeNotOpenedNoApp": "このファイルの種類はプログラムとして実行される可能性があるため、既定のアプリでは開きません。",
     "editUploaded": "「{{name}}」の変更をアップロードしました",
     "uploadedFolder": "フォルダー「{{name}}」をアップロードしました — {{count}}個のファイル",
     "uploadFolderFailed": "フォルダー「{{name}}」のアップロードに失敗しました: {{reason}}",

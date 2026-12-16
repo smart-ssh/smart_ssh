@@ -106,12 +106,15 @@ the proposed command or path text as is**, without redaction
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
   afterwards `sudo -k` drops the cached credentials, but only on a login
-  shell that reads the ending as POSIX; on a non-POSIX login shell (fish,
-  tcsh) the command has no `sudo -k` and the credentials stay cached until
-  sudo's own timeout. On a login shell the
-  session does not read as POSIX (such as csh or tcsh), only a call with
-  none of the characters such a shell may read as syntax after `sudo`, even
-  inside quotes, gets the password. The transport writes the password once, only if the prompt marker is the whole
+  shell that reads the ending as POSIX; on a login shell recognised as fish,
+  csh, tcsh or zsh the command has no `sudo -k` and the credentials stay cached until
+  sudo's own timeout. On any other
+  shell the password is not sent. On a recognised non-POSIX login shell
+  (fish, csh, tcsh, zsh), only a call with none of the characters such a
+  shell may read as syntax or expand after `sudo` (`& | ; \ # ( ) $ < > ! ^ %
+  = ~`, a backtick, a line break), even inside quotes, gets the password.
+  fish is recognised only from an empty shell name plus a version number
+  reported by the server, never from a shell that names itself. The transport writes the password once, only if the prompt marker is the whole
   last line of stderr (a shell echoing the command line carries it directly after a
   quote character rather than at a line start, so that never counts, however it chunks its writes) before anything on stdout, and closes stdin right after it; after
   the first stdout byte nothing is written in that run. So within a run the
@@ -201,9 +204,15 @@ the proposed command or path text as is**, without redaction
 - **Connect-time capability probes (issue #1666).** Without an SFTP
   subsystem the connect and the reconnect start a non-elevated `sftp-server`
   over exec (never an AI file action: its lazy open uses the subsystem only); exec and
-  shell are probed once at connect with fixed, harmless text (no user or AI
+  shell are probed at connect (the shell only when the server offers neither
+  exec nor SFTP and the profile is not "File transfer only"; never on a
+  reconnect) with fixed, harmless text (no user or AI
   input, 10 s limit). Nothing is written to a probed shell channel, which is
-  dropped at once.
+  dropped at once. The shell check opens a real shell (and PTY) on the
+  server, so the server's `ForceCommand` and login hooks (e.g. `sshrc`,
+  `/etc/profile`, `.bash_profile`) run in that case, as for any login;
+  only the server's own configuration decides what they do, the app sends
+  nothing into them.
 
 ### What the AI can still see
 
@@ -269,7 +278,10 @@ lookup and shows the same notice once (via the note-shrink failure toast). If
 the profile store fails while the server
 tags are read for rule evaluation, the rules run on the tags from connect
 time and an action that would run automatically asks for confirmation
-(`FILTER_SERVER_TAGS_UNAVAILABLE`) — never the other way
+(`FILTER_SERVER_TAGS_UNAVAILABLE`) — never the other way. The same holds when
+the session's server row is gone (the server was deleted during the session and
+took its server-scoped rules with it); only the local pseudo-server has no row
+by design
 ([`crates/app-logic/src/session_extension.rs`](crates/app-logic/src/session_extension.rs),
 [`crates/app-logic/src/orchestration/escalation.rs`](crates/app-logic/src/orchestration/escalation.rs)).
 
@@ -354,7 +366,7 @@ grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests,
 Anonymous or INTERACTIVE, including conditional and object ACEs), and an existing data
 directory (any override source) must be owned by the current user and not
 world-writable (Windows: see above; group-writable is accepted with a
-logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); Windows does not check the chain yet. On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); default ACLs and non-POSIX (NFSv4) ACLs are not evaluated; on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
+logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); default ACLs and non-POSIX (NFSv4) ACLs are not evaluated; on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
 the start stops with the data directory error dialog. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
 
 | Data | Location | Protection |
@@ -622,6 +634,7 @@ into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
 | **Starting `sftp-server`** (elevated file browser) from an AI proposal | Always | [ADR 0058](docs/adr/0058-sftp-elevated-and-toasts-decisions.md), §8 |
 | **Commands that use a stored sudo password** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Commands into which stored secret values are inserted** right before sending (by an outgoing transform of the edition) | Always | [Spec 0038](docs/specs/0038-repository-app-shell-ci.md) |
+| **Commands whose outgoing-transform preview** (the text with non-secret substitutions such as a path applied) matches a secret path, an `sftp-server` call, a red-risk command or a deny rule: the original and the preview are both evaluated, the stricter decision wins, and the card shows the preview ("Will run as:", redacted); the preview never goes to the AI provider; at send time the preview is computed again with the current server scope and the command is not sent if it differs from the evaluated one, and nothing is sent when the preparation inserts a stored secret that the decision did not ask to confirm | Always | [Spec 0038](docs/specs/0038-repository-app-shell-ci.md), [Spec 0002](docs/specs/0002-filter-engine-spec.md), §7 |
 | **Suspected prompt injection** in content just read (if the injection check is enabled) | Always for the next action | [Spec 0039](docs/specs/0039-untrusted-content-fencing.md), §5 |
 | **Any action after you rejected an earlier one in the same answer** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Commands too long, too nested or too opaque to check**, including line continuations, shell comments, backslashes inside backticks and control characters other than tab and newline, such as a carriage return (plain backslash escapes are resolved and checked against the rules; the confirmation card and its edit field show control and invisible characters as visible escapes like `\r`) | Always | [ADR 0107](docs/adr/0107-filter-fail-closed-on-opaque-input.md), [ADR 0162](docs/adr/0162-filter-shell-lexing-escapes-comments.md) |
@@ -660,7 +673,13 @@ cancelled, i.e. rejected. Ids are never rewritten: a notice with an empty,
 over-long, control-character or redacted id is dropped, a request whose id or
 option id breaks the same rule is refused as cancelled and never shown, and a
 request that reuses the id of an open one — from the chat turn or from a side
-call — is ignored, so the open one gets exactly one outcome. A provider can still phrase a question misleadingly;
+call — is ignored, so the open one gets exactly one outcome. Towards the user
+every shown request has its own registry-generated key (a per-session counter,
+never reused): the card, the answer, the settled event and the re-sync list use
+the key, and the provider's own id is used only when resolving. A provider that
+reuses an id after settlement therefore cannot make an answer or settled event
+meant for the earlier question touch the later one; an answer with an unknown
+key is ignored. A provider can still phrase a question misleadingly;
 what the answer unlocks inside the provider is the provider's responsibility.
 
 ---
@@ -679,6 +698,47 @@ Risks we know about and accept, with the reason.
   legacy algorithm, and a missing strict key exchange (Terrapin), is shown
   to the user as a warning; the connection is not refused. Accepted so
   that legacy devices work; mitigation: update the server.
+- **Opening server files locally relies on a list of file types
+  ([Spec 0054](docs/specs/0054-sftp-browser-actions.md), part 4).** A file
+  from a server is content to edit, never a program to start. "Open locally"
+  does not hand a type that the system would run, install or follow
+  (executables, scripts, installers, shortcuts; per system, regardless of
+  case, double extensions and trailing dots or spaces) to the system's
+  default application; only an application the user set for that type in the
+  settings opens it. The backend opens the copy itself, derives the type
+  again from the name on disk and reads the application set for it from the
+  settings. The webview names only the copy to this command and has no
+  permission to open paths, but it can change the stored settings; the backend
+  therefore judges the program: a bare name is resolved through the search
+  path, a symlink is followed, and the file it leads to is judged as well as
+  the name that was set. The program is refused when it is a shell, script
+  interpreter, scheduler, terminal, loader or launcher (including versioned
+  names), when it passes the copy on to the default application (file
+  managers, macOS launcher apps), when it cannot be found, when it lies in the
+  app's own folders or the download folder, or when the file is not a plain
+  program: on Windows only `.exe` and `.com` files count, on macOS only
+  application bundles, on Linux only executable files; a script (`#!` line)
+  counts too, as a wrapper script is an ordinary program, but only
+  when its `#!` line (raw bytes, split on space and tab) is one absolute path
+  that resolves to a listed shell which is not itself a script, or the
+  absolute path of `env` plus exactly one bare name that the search path
+  resolves to such a shell; every other script is refused, as is a line that
+  does not end inside the kernel's window. The opener is given the resolved path, not the
+  setting. The name check is a deny list and cannot be complete: a program
+  that is not listed and that runs, installs or forwards what it is given
+  (for example a plugin host or a custom wrapper binary) is accepted if the
+  user or the webview sets it; the list names programs by file name only, so
+  a copy of a listed program under another name passes the name check.
+  A class id as extension counts as a program type on Windows and
+  WSL. An extension with characters outside ASCII
+  counts as such a type on every system; under WSL the Windows list applies
+  too. On Linux, `.js`, `.py` and `.sh` stay ordinary text on purpose.
+  The local copy is marked as downloaded (Windows
+  `Zone.Identifier`, macOS quarantine), so the system treats it with the
+  caution it applies to downloads. The list cannot cover every handler a user
+  may have installed; a type missing from it still opens with its default
+  application. Accepted because a list of safe types would block ordinary
+  configuration and text files; mitigation: set an editor for such types.
 - **Redaction is pattern-based.** Unknown secret formats reach the AI
   provider (section 2). Accepted because a generic entropy fallback would
   break the copilot's usefulness without closing the gap

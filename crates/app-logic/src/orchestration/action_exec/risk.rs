@@ -7,6 +7,7 @@ use ssh_manager_core::filter::{
 };
 use ssh_manager_core::profiles::{AiAction, PostIngestPolicy};
 use ssh_manager_core::risk::{RiskAssessment, RiskLevel, RuleBasedRiskClassifier};
+use ssh_manager_core::ssh::CommandShell;
 
 use crate::session::Session;
 use crate::state::SessionId;
@@ -123,8 +124,48 @@ pub(super) fn escalation_facts(
         earlier_rejection: false,
         server_tags_unavailable: false,
         shell_not_posix: matches!(action, AiAction::SuggestCommand { .. })
-            && !session.safety.posix_shell.load(SeqCst),
+            && session.safety.command_shell() != CommandShell::Posix,
     }
+}
+
+/// Issue #1855: the preview of the outgoing transform is a second text the
+/// text-derived steps (secret path, `sftp-server`, red risk, post-ingest,
+/// stored sudo password, inserted-secret mark) look at. The original's finding
+/// stays; the preview's fills in where the original has none, and the boolean
+/// steps apply if either text needs them. The destructuring is exhaustive on purpose: a new fact
+/// must be classified here as text-derived or session/origin-derived.
+pub(super) fn merge_preview_facts(
+    facts: &mut super::super::escalation::EscalationFacts,
+    session: &Session,
+    preview: &OutgoingPreview,
+    transform_scope: Option<&ssh_manager_core::outgoing::ServerScope>,
+) {
+    let action = preview.action();
+    let assessment = risk_assessment_for_action(&action);
+    let super::super::escalation::EscalationFacts {
+        secret_path,
+        sftp_server,
+        red_risk_reason,
+        post_ingest_escalates,
+        uses_stored_sudo_password,
+        transform_marks_text,
+        // Session state or origin: not derived from the preview's text.
+        injection_suspected: _,
+        injection_reason: _,
+        injection_check_unavailable: _,
+        mcp_origin: _,
+        earlier_rejection: _,
+        server_tags_unavailable: _,
+        shell_not_posix: _,
+    } = escalation_facts(session, &action, assessment.as_ref(), transform_scope);
+    facts.secret_path = facts.secret_path.take().or(secret_path);
+    facts.sftp_server = facts.sftp_server.take().or(sftp_server);
+    facts.post_ingest_escalates |= post_ingest_escalates;
+    facts.uses_stored_sudo_password |= uses_stored_sudo_password;
+    // The transform is asked about the preview too: with chained transforms a
+    // later one may mark (insert a secret into) only its predecessor's output.
+    facts.transform_marks_text |= transform_marks_text;
+    facts.red_risk_reason = facts.red_risk_reason.take().or(red_risk_reason);
 }
 
 /// Issue #596: the escalation code that does not depend on the user's choice,

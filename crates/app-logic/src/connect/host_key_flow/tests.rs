@@ -39,6 +39,33 @@ async fn test_host_key_wait_times_out_as_rejection_and_cleans_up() {
     );
 }
 
+/// Issue #2044: the host-key prompt keeps its one-hour limit (the action
+/// confirmation waits three days).
+#[tokio::test(start_paused = true)]
+async fn test_issue_2044_host_key_confirmation_expires_after_one_hour() {
+    use crate::orchestration::SSH_HOST_KEY_CONFIRM_TIMEOUT;
+
+    assert_eq!(
+        SSH_HOST_KEY_CONFIRM_TIMEOUT,
+        std::time::Duration::from_secs(3600)
+    );
+    let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =
+        ConfirmationRegistry::new();
+    let session_id = Uuid::new_v4();
+    let (generation, rx) = registry.register_tracked(session_id);
+
+    let wait = wait_for_host_key_decision(
+        &registry,
+        session_id,
+        generation,
+        rx,
+        SSH_HOST_KEY_CONFIRM_TIMEOUT,
+    );
+    let start = tokio::time::Instant::now();
+    assert_eq!(wait.await, HostKeyWait::TimedOut);
+    assert_eq!(start.elapsed(), SSH_HOST_KEY_CONFIRM_TIMEOUT);
+}
+
 #[tokio::test]
 async fn test_host_key_wait_returns_the_user_decision() {
     let registry: ConfirmationRegistry<SessionId, HostKeyUserDecision> =

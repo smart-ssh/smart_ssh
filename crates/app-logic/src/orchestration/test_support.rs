@@ -124,6 +124,9 @@ pub(crate) struct MockSshTransport {
     /// Issue #325: live chunks `execute_streaming` sends (one every 200 ms
     /// of virtual time) before it returns the regular response.
     streamed: HashMap<String, Vec<ssh_manager_core::ssh::ExecOutputChunk>>,
+    /// Issue #2044: virtual time `execute` takes for a command before it
+    /// answers (a long-running command under a paused clock).
+    delays: HashMap<String, std::time::Duration>,
 }
 
 pub(crate) type StdinCalls = Arc<StdMutex<Vec<(String, Vec<u8>)>>>;
@@ -164,6 +167,15 @@ impl MockSshTransport {
         self
     }
 
+    pub(crate) fn with_delay(
+        mut self,
+        command: impl Into<String>,
+        delay: std::time::Duration,
+    ) -> Self {
+        self.delays.insert(command.into(), delay);
+        self
+    }
+
     pub(crate) fn with_never_completing(mut self, command: impl Into<String>) -> Self {
         self.never_completing.insert(command.into());
         self
@@ -174,6 +186,9 @@ impl MockSshTransport {
 impl ssh_manager_core::ssh::SshTransport for MockSshTransport {
     async fn execute(&mut self, command: &str) -> Result<CommandOutput, SshError> {
         self.executed.lock().unwrap().push(command.to_string());
+        if let Some(delay) = self.delays.get(command).copied() {
+            tokio::time::sleep(delay).await;
+        }
         if let Some(output) = self.responses.get(command).cloned() {
             return Ok(output);
         }
@@ -401,6 +416,14 @@ pub(crate) fn test_session_allowing_everything(
     session_with_ai_provider_allowing_everything(MockAiProvider::new(ai_events), transport)
 }
 
+/// Allow-everything rules, and the session runs as the local pseudo-server:
+/// tests that pass an empty profile store would otherwise see a missing row of
+/// a real server, which blocks auto runs (issue #1952).
+pub(crate) fn allow_everything_as_local_server(session: &mut Session) {
+    session.set_filter_engine_for_tests(Box::new(FilterEngine::new(AllowEverythingPolicyStore)));
+    session.set_server_id_for_tests(crate::dto::LOCAL_SERVER_ID);
+}
+
 /// Wie [`session_with_ai_provider`], aber mit einer Filter-Engine, die alles
 /// erlaubt.
 pub(crate) fn session_with_ai_provider_allowing_everything(
@@ -418,7 +441,7 @@ pub(crate) fn session_with_ai_provider(
 ) -> Session {
     let session = Session::new(SessionParts {
         transport: crate::session::SessionTransport::new(Box::new(transport)),
-        server_id: ServerId::new(),
+        server_id: crate::dto::LOCAL_SERVER_ID,
         tags: Vec::new(),
         redactor: crate::session::SwappableRedactor::new(Box::new(DefaultOutputRedactor::new())),
         ai: AiConfig {
@@ -452,7 +475,9 @@ pub(crate) fn session_with_ai_provider(
             // prüfen, setzen es ausdrücklich über
             // `set_red_risk_always_confirm_for_tests(false)`.
             red_risk_always_confirm: true,
-            posix_shell: std::sync::atomic::AtomicBool::new(true),
+            shell: crate::session::CommandShellCell::new(
+                ssh_manager_core::ssh::CommandShell::Posix,
+            ),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),

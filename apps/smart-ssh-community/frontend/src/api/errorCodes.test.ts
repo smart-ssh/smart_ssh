@@ -540,3 +540,14 @@ describe("SESSION_NOT_FOUND", () => {
     expect(de).not.toBe(en);
   });
 });
+
+describe("edit copy program codes (Spec 0054)", () => {
+  it.each(SUPPORTED_LANGUAGES)("%s: all codes have their own text", (language) => {
+    for (const code of ["EDIT_COPY_PROGRAM_REFUSED", "EDIT_COPY_PROGRAM_TYPE", "EDIT_COPY_NO_PROGRAM"]) {
+      const text = translateErrorCode(testI18n.getFixedT(language), code, "backend text");
+      expect(text).not.toBe("backend text");
+      expect(text).not.toMatch(/^errors\./);
+      expect(text.trim().length).toBeGreaterThan(10);
+    }
+  });
+});

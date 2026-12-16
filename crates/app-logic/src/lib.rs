@@ -33,6 +33,7 @@ pub mod backup;
 pub(crate) mod capability_probes;
 pub mod chat_content_extension;
 pub mod chat_resync;
+pub(crate) mod check_deadline;
 pub mod compaction;
 pub mod confirmation;
 pub mod confirmation_explain;
@@ -66,6 +67,7 @@ pub mod host_key_store;
 pub mod identity_file;
 pub mod ids;
 pub mod key_files;
+pub mod local_open;
 /// Issue #89: which local paths the file browser may read (upload,
 /// overwrite preview, edit-session polling).
 pub mod local_path_grants;
@@ -120,6 +122,7 @@ pub mod start_directory;
 /// zweiten Bestätigungen).
 pub mod startup_choice_dialogs;
 pub mod startup_error_messages;
+pub mod startup_texts;
 pub mod state;
 pub mod status;
 /// Issue #90: Sitzungs-System-Prompt auf Deutsch und Englisch, gewählt

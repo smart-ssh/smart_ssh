@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Kunne ikke sjekkes (databasen er ikke lesbar), fjernes om mulig: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Hvis en passfrase er lagret for denne nøkkelfilen, fjernes den også. Selve nøkkelfilen blir urørt på disken – den ligger aldri i databasen.",
     "serverWillLoseJumpHost": "Mister hoppvert-referansen til denne serveren: {{name}}",
-    "deleteAlwaysRemovesHistory": "Dette sletter også serverens chatthistorikk, notater og merkelapper permanent.",
+    "deleteAlwaysRemovesHistory": "Dette sletter også serverens chatthistorikk, notater, merkelapper og filterregler permanent.",
     "confirmDeleteServer": "Slett permanent",
     "testResult": {
       "success": "Tilkobling vellykket",
@@ -403,6 +403,7 @@
     "discardedAfterReconnect": "Forkastet etter at forbindelsen ble gjenopprettet. Ingenting ble kjørt.",
     "expiredTimeout": "Ikke besvart i tide og forkastet. Ingenting ble kjørt.",
     "expiredUnknown": "Forespørselen venter ikke lenger. Ingenting ble kjørt.",
+    "outgoingPreview": "Kjøres som",
     "usesStoredSudoPassword": "Kjøres med det lagrede sudo-passordet.",
     "writeMayUseStoredSudoPassword": "Hvis skrivetillatelse mangler, skriver appen med det lagrede sudo-passordet (sudo).",
     "takeIntoNote": "Ta inn i notat",
@@ -669,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "Regelen krever bekreftelse",
     "FILTER_NO_RULE_MATCHED": "Ingen samsvarende regel funnet",
     "FILTER_RULE_PATTERN_INVALID": "Ugyldig mønster i en filterregel. Rett opp mønsteret.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Serveren finnes ikke lenger. Velg en annen server eller et annet omfang for regelen.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverinnhold ble allerede lest i denne økten – krever bekreftelse",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Mulig forsøk på å injisere instruksjoner via serverinnhold oppdaget – krever bekreftelse",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Forespurt via MCP – krever alltid bekreftelse",
@@ -731,8 +733,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navnet finnes allerede",
     "SSH_SFTP_TREE_CHANGED": "Mappen endret seg mens handlingen pågikk (en mappe i den ble erstattet); den stoppet der. Sjekk mappen, og kjør deretter handlingen på nytt",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større enn den rapporterte størrelsen (f.eks. en spesialfil under /proc); sikkerhetskopien ble avbrutt, og filen er ikke endret",
+    "SSH_SFTP_BACKUP_CHANGED": "Filen ble endret under sikkerhetskopieringen, så kopieringen ble avbrutt og filen ble ikke skrevet",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøkkelfilen ble ikke funnet på denne enheten",
-    "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer."
+    "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er felles med serveren. Dens SSH-programvare er for gammel eller for streng. Oppdater den, eller aktiver moderne algoritmer.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Dette programmet kan ikke brukes for en filtype: det er et skall, en tolk, en terminal, en planlegger eller en starter, et skript kjørt av en tolk eller ikke en programfil, ligger i appens egne mapper eller nedlastingsmappen eller ble ikke funnet. Velg et annet program under Innstillinger → Filer.",
+    "EDIT_COPY_PROGRAM_TYPE": "Denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet. Velg et program for denne filtypen under Innstillinger → Filer.",
+    "EDIT_COPY_NO_PROGRAM": "Ingen programmer på denne datamaskinen åpner denne filtypen. Velg et program for denne filtypen under Innstillinger → Filer."
   },
   "mcpServer": {
     "hint": "Eksterne MCP-klienter kan bruke dette til å foreslå kommandoer, fillesing/-skriving og notatoppdateringer på tillatte servere – hver forespørsel krever alltid bekreftelse i appen, uavhengig av eksisterende tillat-regler.",
@@ -819,6 +825,8 @@
     "copyFailed": "Kopiering til utklippstavlen mislyktes: {{reason}}",
     "openedLocally": "“{{name}}” åpnet lokalt – endringer tilbys for opplasting",
     "openLocallyFailed": "“{{name}}” kunne ikke åpnes lokalt: {{reason}}",
+    "programTypeNotOpened": "denne filtypen kan kjøre som et program og åpnes derfor ikke med systemets standardprogram. Velg et program for «{{extension}}» under Innstillinger → Filer.",
+    "programTypeNotOpenedNoApp": "denne filtypen kan kjøres som et program og åpnes derfor ikke med standardprogrammet.",
     "editUploaded": "Endringen i “{{name}}” lastet opp",
     "uploadedFolder": "Mappen “{{name}}” lastet opp – {{count}} filer",
     "uploadFolderFailed": "Opplasting av mappen “{{name}}” mislyktes: {{reason}}",

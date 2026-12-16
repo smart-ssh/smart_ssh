@@ -5,10 +5,10 @@ use app_logic::error::ResultCodeExt;
 //
 // Download in ein **kontrolliertes** Temp-Verzeichnis (Spec-Wortlaut: "nicht
 // irgendwo — ein definiertes Temp-Verzeichnis der App"), das eigentliche
-// "mit lokalem Programm öffnen" läuft über `@tauri-apps/plugin-opener`s
-// bereits registrierte, produktionsreife `openPath`-Funktion direkt im
-// Frontend (kein eigener Befehl nötig — s. `capabilities/default.json`s
-// neu ergänztes `opener:allow-open-path`). Die lokale Änderungserkennung
+// "mit lokalem Programm öffnen" läuft über das Backend-Kommando
+// `open_edit_copy` (unten): es leitet den Typ selbst ab und liest das für
+// den Typ gesetzte Programm aus den Einstellungen; die Webview hat kein
+// `opener:allow-open-path`. Die lokale Änderungserkennung
 // (Datei-Watcher) läuft als Polling auf `local_file_mtime` im Frontend
 // statt über einen nativen Dateisystem-Watcher (z. B. `notify`-Crate): für
 // eine einzelne, während einer aktiven Bearbeitung beobachtete Datei ist
@@ -17,7 +17,7 @@ use app_logic::error::ResultCodeExt;
 // einzuführen — s. ADR zu dieser Spec.
 
 /// Basisordner für alle Editier-Temp-Dateien EINER Session — eigener
-/// Unterordner pro `session_id`, damit `disconnect()` (unten) beim
+/// Unterordner pro `session_id`, damit `disconnect()` (`commands/chat.rs`, räumt über `sessions.rs` auf) beim
 /// Trennen der Verbindung gezielt genau diese und keine fremden
 /// Editier-Sessions aufräumen kann ("Temp aufräumen bei Session-Ende
 /// spätestens", Spec 0054 Teil 4, Punkt 6).
@@ -35,8 +35,7 @@ pub(crate) fn edit_session_dir(session_id: SessionId) -> CommandResult<std::path
 /// Issue #134: the root is a **parameter** of every `*_impl` function that
 /// derives an edit-session directory (`authorize_local_path`,
 /// `open_for_editing_impl`, `close_edit_session_impl`, …), and each Tauri
-/// command passes [`crate::edit_copies::instance_root`] — the same value
-/// the old code read inside. Tests pass a `tempfile::tempdir()` of their
+/// command passes [`crate::edit_copies::instance_root`]. Tests pass a `tempfile::tempdir()` of their
 /// own instead, so they never touch the real user cache, and the guard
 /// removes it even when a test panics. Chosen over a settable test
 /// override: a parameter has no process-global (or thread-local) state one
@@ -168,8 +167,7 @@ pub(super) async fn open_for_editing_impl(
     let dir = edit_session_dir_in(edit_root, session_id)?;
     let local_path = dir.join(&file_name);
     let local_path_for_write = local_path.clone();
-    // Spec-Reviewer-Härtungshinweis (Spec 0054) / Spec 0067, A5: `0700`/
-    // `0600` auf Unix, s. `write_edit_copy`.
+    // Spec 0067, A5: `0700`/`0600` auf Unix, s. `write_edit_copy`.
     tokio::task::spawn_blocking(move || {
         crate::edit_copies::write_edit_copy(&dir, &local_path_for_write, &bytes)
     })
@@ -184,6 +182,7 @@ pub(super) async fn open_for_editing_impl(
     Ok(EditSessionDto {
         local_path: local_path.to_string_lossy().into_owned(),
         remote_modified,
+        program_type: app_logic::local_open::program_type(&file_name),
     })
 }
 
@@ -349,6 +348,339 @@ pub async fn write_edit_copy_text(
     )
 }
 
+/// Spec 0054, part 4: opens this session's edit copy at `local_path` with
+/// the program the user set for its type in the settings (read here from
+/// the settings store) or, without one, the system's default application
+/// and, if that fails, a plain text editor (`open_or_fall_back`).
+/// The webview names only the copy as an argument of this command; the
+/// program comes from the stored `fileTypeDefaultApps` setting. The webview
+/// can still change that setting (`set_ui_preference`), so the program is
+/// checked here too (`accepted_program`): a shell, interpreter, terminal,
+/// scheduler, launcher, a script run by one of these, a program that cannot
+/// be found or one in the app's own folders or the download folder is
+/// refused. Any other program is started by its resolved path. The type is
+/// derived again from the name on disk: a type the desktop would run,
+/// install or follow never goes to the default application. The webview
+/// itself has no permission to open paths.
+#[tauri::command]
+pub async fn open_edit_copy(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: SessionId,
+    local_path: String,
+) -> CommandResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    use tauri_plugin_store::StoreExt;
+    let apps = app
+        .store(crate::settings_store::settings_store_file())
+        .ok()
+        .and_then(|store| store.get(FILE_TYPE_APPS_KEY))
+        .unwrap_or_default();
+    let os = app_logic::local_open::DesktopOs::current();
+    open_edit_copy_with(
+        &state.sessions,
+        crate::edit_copies::instance_root().as_deref(),
+        session_id,
+        &local_path,
+        &apps,
+        &crate::edit_copies::refused_program_dirs(),
+        |path, open_with| {
+            open_with_program_or_default(
+                os,
+                on_path,
+                path,
+                open_with,
+                // Blocks for the report window (2 s) at most; the command
+                // is user-initiated and rare, so a runtime worker waiting
+                // that long is acceptable.
+                |program, args, path| run_launcher(program, args, path, LAUNCHER_REPORT_WINDOW),
+                |path, open_with| {
+                    app.opener()
+                        .open_path(path.to_string_lossy().into_owned(), open_with)
+                        .map_err(|e| e.to_string())
+                },
+            )
+        },
+        text_editor_fallback(os),
+        |editor, path| editor.run(path),
+    )
+}
+
+/// The sequence behind [`open_edit_copy`]: resolve the copy and its program
+/// (`edit_copy_to_open`), open it with `opener(path, program)` and, without a
+/// set program, fall back to the text editor (`open_or_fall_back`). A type
+/// the desktop would run without a set program is refused before `opener`
+/// or `run` is called.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn open_edit_copy_with<E>(
+    sessions: &SessionManager,
+    edit_root: Option<&std::path::Path>,
+    session_id: SessionId,
+    local_path: &str,
+    apps: &serde_json::Value,
+    refused_dirs: &[std::path::PathBuf],
+    opener: impl FnOnce(&std::path::Path, Option<String>) -> Result<(), String>,
+    fallback: Option<E>,
+    run: impl FnOnce(&E, &std::path::Path) -> std::io::Result<()>,
+) -> CommandResult<()> {
+    let (path, open_with) = edit_copy_to_open(
+        sessions,
+        edit_root,
+        session_id,
+        local_path,
+        apps,
+        refused_dirs,
+    )?;
+    let program_set = open_with.is_some();
+    let opened = opener(&path, open_with);
+    open_or_fall_back(program_set, opened, fallback, |editor| run(editor, &path))
+}
+
+/// Starts `path`: a set program always goes to `plugin` with that program
+/// and never to a launcher; only without a set program the default
+/// application is started as `default_open_route` says (`launcher` for a
+/// Linux launcher, otherwise `plugin` with no program).
+pub(super) fn open_with_program_or_default(
+    os: app_logic::local_open::DesktopOs,
+    available: impl Fn(&str) -> bool,
+    path: &std::path::Path,
+    open_with: Option<String>,
+    launcher: impl FnOnce(&'static str, &'static [&'static str], &std::path::Path) -> Result<(), String>,
+    plugin: impl FnOnce(&std::path::Path, Option<String>) -> Result<(), String>,
+) -> Result<(), String> {
+    if open_with.is_none() {
+        if let DefaultOpen::Launcher(program, args) = default_open_route(os, available) {
+            return launcher(program, args, path);
+        }
+    }
+    plugin(path, open_with)
+}
+
+/// How the default application is started (no program set for the type).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DefaultOpen {
+    /// Through the opener plugin (macOS, Windows, WSL – the plugin tries the
+    /// Windows shell first, so a type with a registered Windows program
+    /// opens – and Linux without any known launcher).
+    Plugin,
+    /// Through this launcher, whose exit status is read.
+    Launcher(&'static str, &'static [&'static str]),
+}
+
+/// Launchers tried in order on Linux.
+const LINUX_LAUNCHERS: &[(&str, &[&str])] = &[
+    ("xdg-open", &[]),
+    ("gio", &["open"]),
+    ("gnome-open", &[]),
+    ("kde-open", &[]),
+];
+
+/// How to start the default application on `os`; `available(program)` tells
+/// whether a launcher is installed. The plugin starts `xdg-open` detached
+/// and reports success whether or not a handler exists, so on Linux the
+/// launcher is started here; without any launcher the plugin is used as
+/// before ("no launcher" is not "no handler"). WSL always uses the plugin,
+/// which tries the Windows shell before any Linux launcher.
+pub(super) fn default_open_route(
+    os: app_logic::local_open::DesktopOs,
+    available: impl Fn(&str) -> bool,
+) -> DefaultOpen {
+    use app_logic::local_open::DesktopOs;
+    if !matches!(os, DesktopOs::Linux) {
+        return DefaultOpen::Plugin;
+    }
+    LINUX_LAUNCHERS
+        .iter()
+        .find(|(program, _)| available(program))
+        .map_or(DefaultOpen::Plugin, |&(program, args)| {
+            DefaultOpen::Launcher(program, args)
+        })
+}
+
+/// Whether `program` is a file in a `PATH` directory.
+fn on_path(program: &str) -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path).any(|dir| dir.join(program).is_file())
+}
+
+/// How long a launcher may take to report "no handler". A launcher that is
+/// still running then has started an application (some desktops keep it
+/// until the application exits), so that counts as opened.
+const LAUNCHER_REPORT_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Starts `program args… path` with no stdio and waits at most `window` for
+/// it: an early non-zero exit means no application handles the type, an
+/// early success or a still-running launcher means it was opened. The child
+/// is reaped on its own thread.
+pub(super) fn run_launcher(
+    program: &str,
+    args: &[&str],
+    path: &std::path::Path,
+    window: std::time::Duration,
+) -> Result<(), String> {
+    use std::process::Stdio;
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(child.wait());
+    });
+    match rx.recv_timeout(window) {
+        Ok(Ok(status)) => launcher_result(status.success(), &status.to_string()),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Ok(()),
+    }
+}
+
+/// Maps the early exit of a launcher to the opener result.
+pub(super) fn launcher_result(success: bool, status: &str) -> Result<(), String> {
+    if success {
+        Ok(())
+    } else {
+        Err(format!("launcher exited with {status}"))
+    }
+}
+
+/// A fixed, system-provided plain text editor for content no program
+/// claims (Spec 0054, part 4). Never a shell, an interpreter or a program
+/// the file or the server names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TextEditorFallback {
+    pub(super) program: std::path::PathBuf,
+    pub(super) args: &'static [&'static str],
+    /// Wait for the process to end (the macOS launcher returns at once; a
+    /// text editor window stays open until the user closes it).
+    wait: bool,
+}
+
+impl TextEditorFallback {
+    fn run(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let mut command = std::process::Command::new(&self.program);
+        command.args(self.args).arg(path);
+        if !self.wait {
+            return command.spawn().map(drop);
+        }
+        let status = command.status()?;
+        status.success().then_some(()).ok_or_else(|| {
+            std::io::Error::other(format!("text editor launcher exited with {status}"))
+        })
+    }
+}
+
+/// The text editor to try when the default application fails on `os`:
+/// macOS the user's default text editor (`open -t`), Windows Notepad from
+/// the system directory (not found through `PATH`). Linux has none: there
+/// is no portable default text editor.
+pub(super) fn text_editor_fallback(
+    os: app_logic::local_open::DesktopOs,
+) -> Option<TextEditorFallback> {
+    use app_logic::local_open::DesktopOs;
+    match os {
+        DesktopOs::MacOs => Some(TextEditorFallback {
+            program: "/usr/bin/open".into(),
+            args: &["-t", "--"],
+            wait: true,
+        }),
+        DesktopOs::Windows => {
+            let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+            Some(TextEditorFallback {
+                program: std::path::Path::new(&root)
+                    .join("System32")
+                    .join("notepad.exe"),
+                args: &[],
+                wait: false,
+            })
+        }
+        DesktopOs::Linux | DesktopOs::Wsl => None,
+    }
+}
+
+/// Result of opening the copy with the default application (`opened`; with
+/// `program_set` the user's program was used) and, only without a set
+/// program, of the text editor `fallback` tried when that failed. A failed
+/// set program stays `OPEN_PATH_FAILED`; a default application and a
+/// fallback that both fail (or no fallback) give `EDIT_COPY_NO_PROGRAM`,
+/// the launcher text goes to the log only.
+pub(super) fn open_or_fall_back<E>(
+    program_set: bool,
+    opened: Result<(), String>,
+    fallback: Option<E>,
+    run: impl FnOnce(&E) -> std::io::Result<()>,
+) -> CommandResult<()> {
+    let Err(reason) = opened else {
+        return Ok(());
+    };
+    if program_set {
+        return Err(CommandError::with_code(reason, "OPEN_PATH_FAILED"));
+    }
+    tracing::warn!(%reason, "default application could not open the edit copy");
+    if let Some(editor) = fallback {
+        match run(&editor) {
+            Ok(()) => return Ok(()),
+            Err(e) => tracing::warn!(error = %e, "text editor fallback failed"),
+        }
+    }
+    Err(CommandError::with_code(
+        "no program on this computer opens this file type",
+        "EDIT_COPY_NO_PROGRAM",
+    ))
+}
+
+/// Settings key of the programs per file type (Spec 0054, part 5).
+const FILE_TYPE_APPS_KEY: &str = "fileTypeDefaultApps";
+
+/// The canonical edit copy [`open_edit_copy`] may open and the program set
+/// for its type in `apps` (`None`: the default application; otherwise the
+/// resolved path of the program, see `accepted_program`), or why not.
+/// `refused_dirs` are folders a program may not lie in.
+pub(super) fn edit_copy_to_open(
+    sessions: &SessionManager,
+    edit_root: Option<&std::path::Path>,
+    session_id: SessionId,
+    local_path: &str,
+    apps: &serde_json::Value,
+    refused_dirs: &[std::path::PathBuf],
+) -> CommandResult<(std::path::PathBuf, Option<String>)> {
+    let path = in_app_edit_copy(sessions, edit_root, session_id, local_path)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let refused_dirs: Vec<&std::path::Path> = refused_dirs.iter().map(|d| d.as_path()).collect();
+    // The resolved path goes to the opener, not the setting: the opener
+    // would resolve the raw text by its own rules on Windows and macOS.
+    let open_with = match app_logic::local_open::configured_app(apps, &name) {
+        Some(program) => Some(
+            app_logic::local_open::accepted_program(&program, &refused_dirs).ok_or_else(|| {
+                CommandError::with_code(
+                    "this program cannot be the program for a file type: it is a shell, \
+                     interpreter, terminal, scheduler or launcher, not a plain program, is in \
+                     the app's own folders or the download folder, or was not found",
+                    "EDIT_COPY_PROGRAM_REFUSED",
+                )
+            })?,
+        ),
+        None => None,
+    };
+    if open_with.is_none() {
+        if let Some(extension) = app_logic::local_open::program_type(&name) {
+            return Err(CommandError::with_code(
+                format!("{extension} files only open with a program set for that type"),
+                "EDIT_COPY_PROGRAM_TYPE",
+            ));
+        }
+    }
+    Ok((path, open_with))
+}
+
 /// Spec 0054, Teil 4, Punkt 6: "Watcher stoppt, wenn der Nutzer den Flow
 /// beendet; Temp-Datei aufräumen." Best-effort — eine bereits vom Nutzer
 /// oder dem externen Programm gelöschte Datei ist kein Fehlerfall.
@@ -368,14 +700,9 @@ pub(super) async fn close_edit_session_impl(
     session_id: SessionId,
     local_path: &str,
 ) -> CommandResult<()> {
-    // Spec-Reviewer-Fund (Spec 0054, Review des Gesamtpakets): ohne
-    // `session_id`-Parameter hätte dieser Befehl JEDEN vom Frontend
-    // übergebenen lokalen Pfad gelöscht — bei einem sauberen Frontend
-    // passiert das nie, aber als Verteidigung in der Tiefe (dieselbe
-    // Webview rendert auch KI-generierten Chat-Inhalt) kostet die
-    // Einschränkung auf den eigenen Editier-Temp-Ordner dieser Session
-    // nichts an Funktionalität — `close_edit_session` wird ohnehin nie mit
-    // einem anderen Pfad aufgerufen.
+    // Defense in depth (Spec 0054): the webview also renders AI-generated
+    // chat content, so the command only deletes inside this session's own
+    // edit folder, never an arbitrary path the frontend hands over.
     let dir = edit_session_dir_in(edit_root, session_id)?;
     let path = std::path::Path::new(local_path);
     // `Path::starts_with` compares components lexically: `<dir>/../x`

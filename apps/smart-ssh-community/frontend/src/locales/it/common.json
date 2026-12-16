@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Non è stato possibile verificarlo (database non leggibile), verrà rimosso se possibile: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Se per questo file della chiave è memorizzata una passphrase, verrà rimossa anch'essa. Il file della chiave resta intatto sul disco: non si trova mai nel database.",
     "serverWillLoseJumpHost": "Perde il riferimento jump host a questo server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Verranno eliminati definitivamente anche cronologia chat, note e tag di questo server.",
+    "deleteAlwaysRemovesHistory": "Verranno eliminati definitivamente anche cronologia chat, note, tag e regole di filtro di questo server.",
     "confirmDeleteServer": "Elimina definitivamente",
     "testResult": {
       "success": "Connessione riuscita",
@@ -404,6 +404,7 @@
     "discardedAfterReconnect": "Scartata dopo il ripristino della connessione. Non è stato eseguito nulla.",
     "expiredTimeout": "Nessuna risposta in tempo, scartata. Non è stato eseguito nulla.",
     "expiredUnknown": "Questa richiesta non è più in sospeso. Non è stato eseguito nulla.",
+    "outgoingPreview": "Verrà eseguito come",
     "usesStoredSudoPassword": "Eseguito con la password sudo memorizzata.",
     "writeMayUseStoredSudoPassword": "Se manca il permesso di scrittura, l'app scrive con la password sudo memorizzata (sudo).",
     "takeIntoNote": "Inserisci nella nota",
@@ -671,6 +672,7 @@
     "FILTER_RULE_CONFIRM": "La regola richiede conferma",
     "FILTER_NO_RULE_MATCHED": "Nessuna regola corrispondente trovata",
     "FILTER_RULE_PATTERN_INVALID": "Modello non valido in una regola di filtro. Corregga il modello.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Questo server non esiste più. Scelga un altro server o un altro ambito per la regola.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Il contenuto del server è già stato letto durante questa sessione: richiede conferma",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Rilevato possibile tentativo di iniettare istruzioni tramite il contenuto del server: richiede conferma",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Richiesto tramite MCP: richiede sempre conferma",
@@ -733,8 +735,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "Esiste già un file o una cartella con questo nome",
     "SSH_SFTP_TREE_CHANGED": "La cartella è cambiata durante l’azione (una cartella al suo interno è stata sostituita); l’azione si è fermata lì. Controlla la cartella, poi esegui di nuovo l’azione",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Il file è più grande della dimensione dichiarata (ad es. un file speciale in /proc); il backup è stato interrotto e il file non è stato modificato",
+    "SSH_SFTP_BACKUP_CHANGED": "Il file è cambiato durante il backup, quindi il backup è stato interrotto e il file non è stato scritto",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "File della chiave non trovato su questo dispositivo",
-    "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni."
+    "SSH_NO_COMMON_ALGORITHM": "Nessun algoritmo SSH in comune con il server. Il suo software SSH è troppo vecchio o troppo restrittivo. Aggiornalo o abilita algoritmi moderni.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Questo programma non può essere usato per un tipo di file: è una shell, un interprete, un terminale, un pianificatore o un launcher, è uno script eseguito da un interprete o non è un file di programma, si trova nelle cartelle dell'app o nella cartella dei download, oppure non è stato trovato. Scegli un'altra applicazione in Impostazioni → File.",
+    "EDIT_COPY_PROGRAM_TYPE": "Questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’applicazione predefinita. Imposta un’app per questo tipo in Impostazioni → File.",
+    "EDIT_COPY_NO_PROGRAM": "Nessun programma su questo computer apre questo tipo di file. Imposta un’app per questo tipo in Impostazioni → File."
   },
   "mcpServer": {
     "hint": "I client MCP esterni possono usarlo per proporre comandi, letture/scritture di file e aggiornamenti di note sui server in elenco consentito; ogni richiesta richiede sempre conferma nell'app, indipendentemente dalle regole di consenso esistenti.",
@@ -826,6 +832,8 @@
     "copyFailed": "Copia negli appunti non riuscita: {{reason}}",
     "openedLocally": "“{{name}}” aperto localmente: le modifiche verranno proposte per il caricamento",
     "openLocallyFailed": "Impossibile aprire “{{name}}” localmente: {{reason}}",
+    "programTypeNotOpened": "questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’app predefinita. Imposta un’app per “{{extension}}” in Impostazioni → File.",
+    "programTypeNotOpenedNoApp": "questo tipo di file può essere eseguito come programma, quindi non viene aperto con l’applicazione predefinita.",
     "editUploaded": "Modifica a “{{name}}” caricata",
     "uploadedFolder": "Cartella “{{name}}” caricata — {{count}} file",
     "uploadFolderFailed": "Caricamento della cartella “{{name}}” non riuscito: {{reason}}",

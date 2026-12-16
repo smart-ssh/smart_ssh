@@ -5,18 +5,17 @@ use ssh_manager_core::ssh::{HostKeyDecision, SshError};
 /// `russh::client::Handler` verlangt `type Error: From<russh::Error> + Send
 /// + Debug` — `ssh_manager_core::ssh::SshError` kann dieses `From` nicht
 /// implementieren, ohne dass `core` eine Abhängigkeit auf `russh` bekäme,
-/// was dem in Spec 0004/0005 festgelegten Architektur-Prinzip
-/// widerspräche ("core bleibt frei von I/O-Abhängigkeiten"). Deshalb dieser
-/// lokale Fehlertyp als `Handler::Error`, umgewandelt in [`SshError`] direkt
-/// an der Stelle, wo `client::connect`/`connect_stream` aufgerufen wird
-/// (s. [`crate::connect`]).
+/// was der Architekturregel widerspräche, dass `core` frei von I/O- und
+/// Transport-Abhängigkeiten bleibt. Deshalb dieser lokale Fehlertyp als
+/// `Handler::Error`, umgewandelt in [`SshError`] direkt an der Stelle, wo
+/// `connect_stream` aufgerufen wird (s. `resolve_or_pending` in `connect.rs`).
 ///
 /// Trägt zusätzlich [`TransportError::HostKey`]: `check_server_key` (s.
 /// `crate::handler`) kann keinen eigenen Rückgabekanal für die
 /// `HostKeyDecision` nutzen (die Handler-Callback-API von `russh` erlaubt
 /// nur `Result<bool, Self::Error>`) — ein `Unknown`/`Mismatch`-Ergebnis wird
 /// deshalb als `Err(TransportError::HostKey{..})` aus dem Handshake
-/// zurückgegeben und von `connect()` in [`crate::ConnectOutcome::PendingHostKeyConfirmation`]
+/// zurückgegeben und von `resolve_or_pending` in [`crate::ConnectOutcome::PendingHostKeyConfirmation`]
 /// übersetzt, statt als generischer Verbindungsfehler durchzureichen.
 #[derive(Debug)]
 pub enum TransportError {
@@ -66,10 +65,10 @@ impl From<SshError> for TransportError {
     }
 }
 
-/// Wandelt einen [`TransportError`] in ein [`SshError`] — mit Ausnahme von
-/// `HostKey`, das eine eigene Behandlung durch den Aufrufer braucht (s.
-/// [`crate::connect`]) und deshalb bewusst *nicht* hier mit abgedeckt wird
-/// (Aufrufer muss den `HostKey`-Fall vorher separat abfangen).
+/// Wandelt einen [`TransportError`] in ein [`SshError`]. `HostKey` braucht
+/// eine eigene Behandlung durch den Aufrufer (s. `resolve_or_pending` in `connect.rs`), der den
+/// Fall vorher abfängt; kommt er doch hier an, wird er als allgemeiner
+/// `ConnectionFailed` gemeldet.
 pub(crate) fn map_transport_error(e: TransportError) -> SshError {
     match e {
         TransportError::Russh(err) => map_russh_error(err),
@@ -98,17 +97,13 @@ pub(crate) fn map_transport_error(e: TransportError) -> SshError {
 /// `russh::Error`-Varianten einzeln (und damit bei jedem `russh`-Upgrade
 /// erneut brüchig) nachzubilden.
 ///
-/// Spec 0069, Teil A3: der `IO`-Zweig unterscheidet seit hier zusätzlich
-/// nach `io_err.kind()` — vorher landete jeder `io::Error` unterschiedslos
-/// in `ConnectionFailed` (abgelehnt, DNS, keine Route: alles gleich, s.
-/// Spec 0047 Fund D2, "Lücke"-Spalte). Nur die Kinds, die sich einem der
-/// neuen, spezifischeren Fälle eindeutig zuordnen lassen, bekommen eine
+/// Spec 0069, Teil A3: der `IO`-Zweig unterscheidet nach `io_err.kind()`.
+/// Nur die Kinds, die sich einem spezifischeren Fall (abgelehnt, Timeout,
+/// keine Route, Verbindung beendet) eindeutig zuordnen lassen, bekommen eine
 /// eigene Variante; alles andere bleibt bewusst `ConnectionFailed` (der
-/// bisherige, generische Auffangfall — **keine Verengung**, nur zusätzliche
-/// Präzision für die Kinds, die die Spec explizit nennt). `Disconnect`
-/// bekam vorher immer den festen Text "Verbindung getrennt" — das war
-/// bereits eine Abbruch-während-des-Aufbaus-Situation und wandert deshalb
-/// nach `ConnectionClosed`, nicht `ConnectionFailed`.
+/// generische Auffangfall). `Disconnect` ist eine
+/// Abbruch-während-des-Aufbaus-Situation und wird deshalb auf
+/// `ConnectionClosed` abgebildet, nicht auf `ConnectionFailed`.
 pub(crate) fn map_russh_error(e: russh::Error) -> SshError {
     match e {
         russh::Error::NotAuthenticated => SshError::AuthenticationFailed,
@@ -156,9 +151,7 @@ mod map_russh_error_tests {
     //! Spec 0069, Teil A3, Test 6: jede `io::ErrorKind` der Tabelle §4.2 und
     //! `Disconnect` müssen auf die erwartete `SshError`-Variante
     //! abgebildet werden; eine unbekannte Kind bleibt `ConnectionFailed`
-    //! (der bisherige Auffangfall — **Gegenbeweis**: vor diesem Commit
-    //! bildeten alle diese Kinds unterschiedslos auf `ConnectionFailed` ab,
-    //! s. Bericht).
+    //! (der generische Auffangfall).
     use std::io::{Error as IoError, ErrorKind};
 
     use ssh_manager_core::ssh::SshError;
@@ -233,9 +226,8 @@ mod map_russh_error_tests {
         ));
     }
 
-    /// Gegenbeweis-Fall für "keine Verengung": eine `io::ErrorKind`, die
-    /// keiner der neuen spezifischen Varianten zugeordnet ist, bleibt der
-    /// bisherige generische Fall — nicht `ChannelError`, nicht verloren.
+    /// Fall für "keine Verengung": eine `io::ErrorKind`, die keiner der
+    /// spezifischen Varianten zugeordnet ist, bleibt der generische Fall — nicht `ChannelError`, nicht verloren.
     #[test]
     fn test_unmapped_io_kind_stays_connection_failed() {
         assert!(matches!(
@@ -246,9 +238,8 @@ mod map_russh_error_tests {
 
     /// Issue #96: dieselben vier Abbruch-Fehler auf einer **aufgebauten**
     /// Sitzung ergeben `SessionClosed` (`SSH_SESSION_CLOSED`), nie
-    /// `ConnectionClosed` (`SSH_CONNECTION_CLOSED`). Gegenbeweis: mit
-    /// `map_russh_error` an den Sitzungs-Aufrufstellen (Stand vor dem Fix)
-    /// kam hier `ConnectionClosed` heraus.
+    /// `ConnectionClosed` (`SSH_CONNECTION_CLOSED`); `map_russh_error` allein
+    /// würde hier `ConnectionClosed` liefern.
     #[test]
     fn test_session_context_maps_closed_connection_to_session_closed() {
         let cases = [

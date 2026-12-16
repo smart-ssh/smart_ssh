@@ -350,6 +350,75 @@ Wie „Edit with…“ in Transfer-Clients:
    Eine Datei über 50 MB wird abgelehnt (Spec 0086, A1.2).
 2. **Öffnen** mit dem Standardprogramm des Betriebssystems oder mit dem
    Programm, das der Nutzer für die Endung festgelegt hat (Teil 5).
+   Eine Datei vom Server ist Inhalt zum Bearbeiten, nie ein Programm zum
+   Starten: Dateitypen, die das System ausführt, installiert oder denen es
+   folgt (Programme, Skripte, Installer, Verknüpfungen; je System eine feste
+   Liste, z. B. `.exe`, `.bat`, `.lnk`, `.ps1` unter Windows, `.command`,
+   `.pkg`, `.webloc` unter macOS, `.desktop`, `.AppImage` unter Linux),
+   öffnet die App **nie** mit dem Standardprogramm, sondern nur mit einem für
+   die Endung festgelegten Programm. Maßgeblich ist die letzte Endung, ohne
+   Rücksicht auf Groß-/Kleinschreibung und auf Punkte oder Leerzeichen am
+   Namensende; jeder Teil zwischen `:` wird zusätzlich für sich geprüft.
+   Auf jedem System gilt eine Endung mit Zeichen außerhalb von ASCII als
+   Programmtyp: Die Systeme falten Groß-/Kleinschreibung über ASCII hinaus
+   (Windows `ſ` zu `S`, macOS das Kelvin-Zeichen zu `k`), was keine Liste
+   abbilden kann. Unter Windows wird ein Name mit `:` gar nicht erst als
+   lokale Kopie angelegt (dort bezeichnet er einen Datenstrom). Die Listen
+   folgen den Download-Dateitypen gängiger Browser; unter macOS zählen auch
+   Profile, Zertifikate, Schlüsselbunde, Web-Archive und Erweiterungen.
+   Unter Linux zählen auch Windows-Programmtypen, die Wine öffnet (z. B.
+   `.exe`, `.msi`, `.bat`, `.lnk`, `.hta`, `.vbs`, `.reg`, `.url`). Bewusst
+   nicht in der Linux-Liste stehen `.js`, `.py` und `.sh`: Sie sind dort
+   alltägliche Textdateien zum Bearbeiten, und ein Standardprogramm, das sie
+   ausführt statt öffnet, ist unüblich; wer ein solches eingerichtet hat,
+   legt für die Endung ein Programm fest. Unter WSL (erkannt an der Interop-Registrierung
+   oder am Kernel-Release) öffnet die App Dateien
+   über die Windows-Shell, daher gelten dort die Linux- und die
+   Windows-Liste. Unter Windows und WSL zählt auch eine Klassenkennung als
+   Endung (`name.{…}`), weil die Windows-Shell dafür jedes registrierte
+   Programm wählt. Das Öffnen selbst übernimmt die App: Sie öffnet nur eine
+   Kopie aus dem Bearbeitungsordner dieser Sitzung, leitet den Typ aus dem
+   Namen auf der Platte erneut ab, liest das für die Endung festgelegte
+   Programm selbst aus den Einstellungen und gibt einen Programmtyp nie an
+   das Standardprogramm. Die Oberfläche nennt nur die Kopie und darf selbst
+   keine Pfade öffnen; sie kann die Einstellung der Programme je Endung aber
+   ändern. Deshalb prüft die App ein festgelegtes Programm: Ein Name ohne
+   Ordner wird über den Suchpfad aufgelöst (unter macOS auch in den
+   Programmordnern), und die Datei, zu der er führt, auch über einen Symlink,
+   wird zusätzlich zum eingestellten Namen beurteilt; dem System übergibt die
+   App den aufgelösten Pfad. Als Programm gilt unter Windows nur eine
+   `.exe`- oder `.com`-Datei, unter macOS nur ein Programmpaket (`.app`), unter
+   Linux nur eine ausführbare Datei; ein Skript (`#!`-Zeile) zählt mit, weil
+   Wrapper-Skripte gewöhnliche Programme sind, aber nur, wenn die
+   `#!`-Zeile aus genau einem absoluten Pfad besteht, der zu einer Shell
+   (`sh`, `bash`, `dash`, `ash`, `zsh`, `ksh`, `mksh`) führt, die selbst kein
+   Skript ist, oder aus dem absoluten Pfad von `env` und genau einem Namen
+   ohne Pfad, Option oder `NAME=wert`, den die Suchpfade zu einer solchen Shell
+   auflösen. Jedes andere Skript wird abgelehnt, ebenso eine `#!`-Zeile, die
+   nicht innerhalb der vom Kernel gelesenen Länge endet. Sie
+   lehnt es ab und öffnet die Kopie
+   dann nicht, wenn es eine Shell, ein Skript-Interpreter, ein Terminal, ein
+   Lader oder ein Starter ist (z. B. `sh`, `bash`, `python`, `perl`, `node`,
+   `osascript`, Terminal, `cmd`, `powershell`, `wscript`, `mshta`,
+   `rundll32`, `crontab`, jeweils auch mit Versionsnummer wie `python3.12`),
+   wenn es die Datei selbst an das Standardprogramm weitergibt (z. B.
+   `xdg-open`, `open`, `gio`, `explorer`, Dateimanager wie `nautilus` oder
+   `Finder`, Starter-Apps wie Automator), wenn es nicht auffindbar ist, wenn es
+   in den eigenen Ordnern der App oder im Download-Ordner liegt oder wenn die
+   Datei kein Programm der genannten Art ist. Die Prüfung ist eine Sperrliste
+   bekannter Namen und kann nicht vollständig sein: Ein Programm, das nicht
+   aufgeführt ist und die übergebene Datei ausführt, wird nicht erkannt. Fehlt ein Programm für einen
+   Programmtyp, meldet die App, warum die Datei nicht geöffnet wurde und wo
+   sich ein Programm festlegen lässt, und entfernt die Kopie wieder. Bei
+   einer Endung mit Zeichen außerhalb von ASCII lässt sich kein Programm
+   festlegen; dort nennt die Meldung nur den Grund, ohne diesen Hinweis.
+   Die Gründe der Ablehnung erscheinen in der Sprache der App. Gewöhnliche Text- und Konfigurationsdateien
+   öffnen unverändert.
+   Die Kopie trägt die Download-Markierung des Systems (Windows
+   `Zone.Identifier` mit Internetzone, macOS `com.apple.quarantine`), damit
+   das System sie wie einen Download behandelt. Lässt sich die Markierung
+   nicht setzen (z. B. Dateisystem ohne diese Möglichkeit), öffnet die Kopie
+   trotzdem; das Protokoll nennt den Fehler.
 3. **Überwachen** der lokalen Datei, solange sie in Bearbeitung ist.
 4. **Änderung erkannt** (der Nutzer speichert im Programm): Die App meldet
    „Datei X wurde lokal geändert. Auf den Server hochladen?“.
@@ -385,11 +454,10 @@ statt eine weitere hinzuzufügen. Ein erfolgreicher Upload meldet sich wie
 bisher.
 
 **Dateien mit führendem Punkt** (`.env.local`, `.bashrc`, `.gitignore`) lassen
-sich auf macOS, Linux und Windows gleich lokal öffnen. Die Freigabe zum Öffnen
-gilt weiter nur für den Ordner der Bearbeitungskopien; die Einstellung
-`requireLiteralLeadingDot: false` des Opener-Plugins sorgt nur dafür, dass
-Punkt-Dateien *innerhalb* dieses Ordners passen. Pfade außerhalb (auch
-Punkt-Dateien wie `~/.ssh/id_ed25519`) und Pfade mit `..` bleiben abgelehnt.
+sich auf macOS, Linux und Windows gleich lokal öffnen. Geöffnet wird nur eine
+Datei im Ordner der Bearbeitungskopien dieser Sitzung (die App prüft den
+aufgelösten Pfad); Pfade außerhalb (auch Punkt-Dateien wie
+`~/.ssh/id_ed25519`) und Pfade mit `..` bleiben abgelehnt.
 Die Bearbeitungskopie behält den Originalnamen.
 
 ## Teil 5: Standardprogramme je Dateityp
@@ -397,7 +465,41 @@ Die Bearbeitungskopie behält den Originalnamen.
 - In den Einstellungen legt der Nutzer je Dateiendung ein Programm fest
   (z. B. `.conf` in einem Code-Editor). Ohne Eintrag gilt das
   Betriebssystem-Standardprogramm.
+- Maßgeblich ist die letzte Endung ohne Rücksicht auf Groß-/Kleinschreibung
+  (`.env.local` → `.local`). Ein Name, dessen einziger Punkt der führende
+  ist (`.bashrc`, `.env`, `.gitignore`), gilt als Ganzes als Endung
+  (`.bashrc` → `.bashrc`). Ein Name ohne Punkt hat keinen Eintrag.
+- **Texteditor-Ersatz:** Kann das Betriebssystem eine Datei, die weder ein
+  Programmtyp ist noch ein festgelegtes Programm hat, mit dem
+  Standardprogramm nicht öffnen (z. B. `.env.local` unter macOS: kein
+  Programm für den Typ), öffnet die App die Kopie in einem einfachen
+  Texteditor: unter macOS im Standard-Texteditor des Nutzers, unter Windows
+  in Notepad aus dem Systemordner. Unter Windows zeigt die Shell für einen
+  Typ ohne Zuordnung meist ihren eigenen „Öffnen mit“-Dialog und
+  meldet keinen Fehler; der Ersatz greift dort nur, wenn die Shell einen
+  Fehler meldet. Unter Linux gibt es keinen Ersatz, weil es keinen
+  portablen Standard-Texteditor gibt; dort gilt das Standardprogramm als
+  gescheitert, wenn sich kein Programm für den Typ findet (das Startprogramm
+  meldet einen Fehler), und die Meldung unten erscheint. Unter Linux startet die
+  App nacheinander `xdg-open`, `gio open`, `gnome-open` oder `kde-open` (das erste
+  vorhandene) und wartet nur kurz auf einen Fehler; läuft das Startprogramm
+  dann noch, gilt die Datei als geöffnet. Ist keines davon installiert,
+  öffnet die App die Datei wie sonst über die Systemfunktion; das gilt nicht
+  als fehlendes Programm. Unter WSL gilt das nicht: dort öffnet die App die
+  Datei über die Systemfunktion, die zuerst die Windows-Shell nutzt, sodass
+  ein für den Typ registriertes Windows-Programm sie öffnet. WSL hat keinen
+  Texteditor-Ersatz; die Meldung unten erscheint dort nur, wenn die
+  Systemfunktion einen Fehler meldet. Der Ersatz gilt
+  nie für einen Programmtyp und nie für ein festgelegtes Programm, das
+  scheitert; er startet nie eine Shell, einen Interpreter oder ein Programm,
+  das Datei oder Server benennen.
+- Scheitern Standardprogramm und Ersatz (oder gibt es keinen Ersatz), meldet
+  die Oberfläche in der Sprache des Nutzers, dass kein Programm auf diesem
+  Computer den Dateityp öffnet und dass er unter Einstellungen → Dateien ein
+  Programm festlegen kann; der Text des Startprogramms erscheint dort nicht.
 - Die Einstellung ist rein lokal, ohne Bezug zum Server.
+- Für ausführbare Dateitypen (Teil 4, Schritt 2) ist ein hier festgelegtes
+  Programm die einzige Art, sie lokal zu öffnen.
 
 ## Invarianten
 

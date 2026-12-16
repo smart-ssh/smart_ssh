@@ -293,7 +293,7 @@
     "secretMayBeDeleted": "Kunne ikke kontrolleres (databasen kan ikke læses), fjernes om muligt: {{label}}",
     "identityFilePassphraseMayBeDeleted": "Hvis der er gemt en adgangsfrase til denne nøglefil, fjernes den også. Selve nøglefilen forbliver urørt på disken – den ligger aldrig i databasen.",
     "serverWillLoseJumpHost": "Mister jump-vært-referencen til denne server: {{name}}",
-    "deleteAlwaysRemovesHistory": "Dette sletter også denne servers chathistorik, noter og tags permanent.",
+    "deleteAlwaysRemovesHistory": "Dette sletter også denne servers chathistorik, noter, tags og filterregler permanent.",
     "confirmDeleteServer": "Slet permanent",
     "testResult": {
       "success": "Forbindelse oprettet",
@@ -403,6 +403,7 @@
     "discardedAfterReconnect": "Kasseret efter genoprettelse af forbindelsen. Intet blev kørt.",
     "expiredTimeout": "Ikke besvaret i tide og kasseret. Intet blev kørt.",
     "expiredUnknown": "Anmodningen venter ikke længere. Intet blev kørt.",
+    "outgoingPreview": "Køres som",
     "usesStoredSudoPassword": "Kører med den gemte sudo-adgangskode.",
     "writeMayUseStoredSudoPassword": "Mangler der skrivetilladelse, skriver appen med den gemte sudo-adgangskode (sudo).",
     "takeIntoNote": "Tag med i noten",
@@ -669,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "Reglen kræver bekræftelse",
     "FILTER_NO_RULE_MATCHED": "Ingen matchende regel fundet",
     "FILTER_RULE_PATTERN_INVALID": "Ugyldigt mønster i en filterregel. Ret mønsteret.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Serveren findes ikke længere. Vælg en anden server eller et andet omfang for reglen.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverindhold blev allerede læst i denne session – kræver bekræftelse",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Mulige forsøg på at smugle instruktioner ind via serverindhold registreret – kræver bekræftelse",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Anmodet via MCP – kræver altid bekræftelse",
@@ -731,8 +733,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "En fil eller mappe med dette navn findes allerede",
     "SSH_SFTP_TREE_CHANGED": "Mappen ændrede sig, mens handlingen kørte (en mappe i den blev erstattet); den stoppede der. Tjek mappen, og kør derefter handlingen igen",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Filen er større end den rapporterede størrelse (f.eks. en specialfil under /proc); sikkerhedskopien blev afbrudt, og filen er ikke ændret",
+    "SSH_SFTP_BACKUP_CHANGED": "Filen blev ændret under sikkerhedskopieringen, så kopieringen blev afbrudt, og filen blev ikke skrevet",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Nøglefilen blev ikke fundet på denne enhed",
-    "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er fælles med serveren. Dens SSH-software er for gammel eller for streng. Opdater den, eller aktiver moderne algoritmer."
+    "SSH_NO_COMMON_ALGORITHM": "Ingen SSH-algoritme er fælles med serveren. Dens SSH-software er for gammel eller for streng. Opdater den, eller aktiver moderne algoritmer.",
+    "EDIT_COPY_PROGRAM_REFUSED": "Dette program kan ikke bruges til en filtype: det er en shell, fortolker, terminal, planlægger eller starter, et script kørt af en fortolker eller ikke en programfil, ligger i appens egne mapper eller i downloadmappen eller blev ikke fundet. Vælg et andet program under Indstillinger → Filer.",
+    "EDIT_COPY_PROGRAM_TYPE": "Denne filtype kan køre som et program og åbnes derfor ikke med standardprogrammet. Vælg et program til denne filtype under Indstillinger → Filer.",
+    "EDIT_COPY_NO_PROGRAM": "Intet program på denne computer åbner denne filtype. Vælg et program til denne filtype under Indstillinger → Filer."
   },
   "mcpServer": {
     "hint": "Eksterne MCP-klienter kan bruge dette til at foreslå kommandoer, fillæsninger/-skrivninger og noteopdateringer på servere på tilladelseslisten – hver anmodning kræver altid bekræftelse i appen, uanset eksisterende tillad-regler.",
@@ -819,6 +825,8 @@
     "copyFailed": "Kopiering til udklipsholderen mislykkedes: {{reason}}",
     "openedLocally": "“{{name}}” åbnet lokalt – ændringer tilbydes uploadet",
     "openLocallyFailed": "“{{name}}” kunne ikke åbnes lokalt: {{reason}}",
+    "programTypeNotOpened": "denne filtype kan køre som et program og åbnes derfor ikke med systemets standardprogram. Vælg et program til “{{extension}}” under Indstillinger → Filer.",
+    "programTypeNotOpenedNoApp": "denne filtype kan køre som et program og åbnes derfor ikke med standardprogrammet.",
     "editUploaded": "Ændring af “{{name}}” uploadet",
     "uploadedFolder": "Mappen “{{name}}” uploadet – {{count}} filer",
     "uploadFolderFailed": "Upload af mappen “{{name}}” mislykkedes: {{reason}}",

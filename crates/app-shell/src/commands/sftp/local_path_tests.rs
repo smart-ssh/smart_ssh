@@ -937,3 +937,364 @@ async fn in_app_edit_copy_refuses_other_paths_and_sizes() {
     .is_err());
     assert_eq!(std::fs::read_to_string(&inside).unwrap(), "0123456789");
 }
+
+// Spec 0054, part 4: `open_edit_copy` opens only this session's edit copy,
+// derives the type again from the name on disk and takes the program from
+// the settings, never from the webview.
+
+/// A program the check accepts on this system: an application bundle on
+/// macOS, an `.exe` on Windows, an executable file elsewhere.
+fn fake_editor_program(dir: &std::path::Path) -> String {
+    let editor = if cfg!(target_os = "macos") {
+        let bundle = dir.join("editor.app");
+        std::fs::create_dir(&bundle).unwrap();
+        bundle
+    } else {
+        let file = dir.join(if cfg!(windows) {
+            "editor.exe"
+        } else {
+            "editor"
+        });
+        std::fs::write(&file, b"MZ\x90\x00").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        file
+    };
+    editor.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn open_edit_copy_refuses_a_program_in_a_refused_folder_such_as_the_downloads() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let conf = dir.join("nginx.conf");
+    std::fs::write(&conf, "x").unwrap();
+    let downloads = tempfile::tempdir().unwrap();
+    let editor = fake_editor_program(downloads.path());
+    let open = |dirs: &[std::path::PathBuf]| {
+        edit_copy_to_open(
+            &s.sessions,
+            s.edit_root(),
+            s.session_id,
+            conf.to_str().unwrap(),
+            &serde_json::json!({ ".conf": editor }),
+            dirs,
+        )
+    };
+    assert!(open(&[]).is_ok());
+    let err = open(&[downloads.path().to_path_buf()]).unwrap_err();
+    assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_REFUSED"));
+}
+
+#[tokio::test]
+async fn open_edit_copy_refuses_program_types_without_a_set_program() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let conf = dir.join("nginx.conf");
+    std::fs::write(&conf, "x").unwrap();
+    let program = dir.join("run.jar");
+    std::fs::write(&program, "x").unwrap();
+    let editor_dir = tempfile::tempdir().unwrap();
+    let editor = fake_editor_program(editor_dir.path());
+    let open = |path: &std::path::Path, apps: serde_json::Value| {
+        edit_copy_to_open(
+            &s.sessions,
+            s.edit_root(),
+            s.session_id,
+            path.to_str().unwrap(),
+            &apps,
+            &[],
+        )
+    };
+    let none = serde_json::json!({});
+    assert_eq!(
+        open(&conf, none.clone()).unwrap(),
+        (conf.canonicalize().unwrap(), None)
+    );
+    // The opener is given the resolved path, not the setting as typed.
+    let resolved = std::fs::canonicalize(&editor).unwrap();
+    assert_eq!(
+        open(&conf, serde_json::json!({".conf": editor}))
+            .unwrap()
+            .1
+            .map(|p| p.trim_start_matches(r"\\?\").to_string()),
+        Some(
+            resolved
+                .to_string_lossy()
+                .trim_start_matches(r"\\?\")
+                .to_string()
+        )
+    );
+    let err = open(&program, none.clone()).unwrap_err();
+    assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_TYPE"), "{err:?}");
+    assert!(open(&program, serde_json::json!({".jar": "  "})).is_err());
+    assert!(open(&program, serde_json::json!({".conf": editor})).is_err());
+    assert!(open(&program, serde_json::json!({"JAR": editor})).is_ok());
+    // A link inside the edit dir is judged by the file it leads to.
+    #[cfg(unix)]
+    {
+        let link = dir.join("innocent.txt");
+        std::os::unix::fs::symlink(&program, &link).unwrap();
+        assert!(open(&link, none).is_err());
+    }
+}
+
+#[tokio::test]
+async fn open_edit_copy_refuses_a_shell_or_interpreter_as_the_program() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let conf = dir.join("nginx.conf");
+    std::fs::write(&conf, "x").unwrap();
+    // A program inside the app's own folders and one that cannot be found.
+    let app_dir = tempfile::tempdir().unwrap();
+    let planted = fake_editor_program(app_dir.path());
+    let missing = app_dir
+        .path()
+        .join("missing")
+        .to_string_lossy()
+        .into_owned();
+    for program in [
+        "/bin/sh",
+        "cmd.exe",
+        "osascript",
+        "C:\\Windows\\System32\\cmd.exe",
+        "xdg-open",
+        "no-such-editor-7c1f",
+        planted.as_str(),
+        missing.as_str(),
+    ] {
+        let err = edit_copy_to_open(
+            &s.sessions,
+            s.edit_root(),
+            s.session_id,
+            conf.to_str().unwrap(),
+            &serde_json::json!({ ".conf": program }),
+            &[app_dir.path().to_path_buf()],
+        )
+        .unwrap_err();
+        assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_REFUSED"), "{program}");
+    }
+}
+
+#[tokio::test]
+async fn open_edit_copy_refuses_paths_outside_the_edit_dir() {
+    let s = setup().await;
+    let outside_dir = tempfile::tempdir().unwrap();
+    let outside = outside_dir.path().join("b.txt");
+    std::fs::write(&outside, "x").unwrap();
+    s.grants.grant(s.session_id, vec![outside.clone()]);
+    assert!(edit_copy_to_open(
+        &s.sessions,
+        s.edit_root(),
+        s.session_id,
+        outside.to_str().unwrap(),
+        &serde_json::json!({".txt": "/usr/bin/editor"}),
+        &[],
+    )
+    .is_err());
+}
+
+#[test]
+fn text_editor_fallback_is_fixed_per_system() {
+    use app_logic::local_open::DesktopOs;
+    let mac = text_editor_fallback(DesktopOs::MacOs).unwrap();
+    assert_eq!(mac.program, std::path::PathBuf::from("/usr/bin/open"));
+    assert_eq!(mac.args, ["-t", "--"]);
+    let win = text_editor_fallback(DesktopOs::Windows).unwrap();
+    assert!(
+        win.program.ends_with("System32/notepad.exe")
+            || win.program.ends_with(r"System32\notepad.exe")
+    );
+    assert!(win.program.is_absolute() || cfg!(not(windows)));
+    assert_eq!(text_editor_fallback(DesktopOs::Linux), None);
+    assert_eq!(text_editor_fallback(DesktopOs::Wsl), None);
+}
+
+#[test]
+fn failed_default_application_falls_back_to_the_text_editor() {
+    let mut ran = false;
+    let result = open_or_fall_back(false, Err("raw".into()), Some(1), |_| {
+        ran = true;
+        Ok(())
+    });
+    assert!(result.is_ok() && ran);
+    // A working default application never reaches the fallback.
+    open_or_fall_back(false, Ok(()), Some(1), |_| panic!("no fallback")).unwrap();
+}
+
+#[test]
+fn failed_fallback_or_no_fallback_is_no_program() {
+    let err = open_or_fall_back(false, Err("raw launcher text".into()), Some(1), |_| {
+        Err(std::io::Error::other("x"))
+    })
+    .unwrap_err();
+    assert_eq!(err.code, Some("EDIT_COPY_NO_PROGRAM"));
+    assert!(!err.message.contains("raw launcher text"));
+    let err = open_or_fall_back(false, Err("raw".into()), None::<u8>, |_| Ok(())).unwrap_err();
+    assert_eq!(err.code, Some("EDIT_COPY_NO_PROGRAM"));
+}
+
+#[test]
+fn failed_set_program_never_falls_back() {
+    let err =
+        open_or_fall_back(true, Err("raw".into()), Some(1), |_| panic!("no fallback")).unwrap_err();
+    assert_eq!(err.code, Some("OPEN_PATH_FAILED"));
+}
+
+#[test]
+fn default_open_route_uses_a_launcher_only_on_linux() {
+    use app_logic::local_open::DesktopOs;
+    let any = |_: &str| true;
+    assert_eq!(default_open_route(DesktopOs::Wsl, any), DefaultOpen::Plugin);
+    {
+        let os = DesktopOs::Linux;
+        assert_eq!(
+            default_open_route(os, any),
+            DefaultOpen::Launcher("xdg-open", &[])
+        );
+        assert_eq!(
+            default_open_route(os, |p| p == "gio"),
+            DefaultOpen::Launcher("gio", &["open"])
+        );
+        // No launcher at all is not "no handler": the plugin decides.
+        assert_eq!(default_open_route(os, |_| false), DefaultOpen::Plugin);
+    }
+    assert_eq!(
+        default_open_route(DesktopOs::MacOs, any),
+        DefaultOpen::Plugin
+    );
+    assert_eq!(
+        default_open_route(DesktopOs::Windows, any),
+        DefaultOpen::Plugin
+    );
+}
+
+#[test]
+fn set_program_goes_to_the_plugin_and_only_no_program_to_the_launcher() {
+    use app_logic::local_open::DesktopOs;
+    use std::cell::RefCell;
+    let path = std::path::Path::new("/tmp/a.txt");
+    let calls = RefCell::new(Vec::new());
+    let run = |open_with: Option<&str>| {
+        calls.borrow_mut().clear();
+        open_with_program_or_default(
+            DesktopOs::Linux,
+            |_| true,
+            path,
+            open_with.map(String::from),
+            |p, _, _| {
+                calls.borrow_mut().push(format!("launcher:{p}"));
+                Ok(())
+            },
+            |_, w| {
+                calls.borrow_mut().push(format!("plugin:{w:?}"));
+                Ok(())
+            },
+        )
+        .unwrap();
+        calls.borrow().clone()
+    };
+    assert_eq!(run(Some("/usr/bin/ed")), ["plugin:Some(\"/usr/bin/ed\")"]);
+    assert_eq!(run(None), ["launcher:xdg-open"]);
+    // WSL has no Linux launcher route: the plugin gets no program.
+    let mut seen = Vec::new();
+    open_with_program_or_default(
+        DesktopOs::Wsl,
+        |_| true,
+        path,
+        None,
+        |_, _, _| panic!("WSL never uses a Linux launcher"),
+        |_, w| {
+            seen.push(w);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(seen, [None]);
+}
+
+#[test]
+fn a_launcher_that_finds_no_handler_gives_no_program() {
+    assert!(launcher_result(true, "exit status: 0").is_ok());
+    let err = launcher_result(false, "exit status: 4").unwrap_err();
+    let result = open_or_fall_back(false, Err(err), None::<u8>, |_| Ok(()));
+    assert_eq!(result.unwrap_err().code, Some("EDIT_COPY_NO_PROGRAM"));
+}
+
+#[cfg(unix)]
+#[test]
+fn run_launcher_reads_an_early_exit_and_does_not_wait_for_a_long_running_one() {
+    use std::time::{Duration, Instant};
+    let p = std::path::Path::new("x");
+    let window = Duration::from_secs(5);
+    assert!(run_launcher("sh", &["-c", "exit 0", "--"], p, window).is_ok());
+    assert!(run_launcher("sh", &["-c", "exit 4", "--"], p, window).is_err());
+    assert!(run_launcher("/nonexistent/launcher", &[], p, window).is_err());
+    let start = Instant::now();
+    assert!(run_launcher(
+        "sh",
+        &["-c", "sleep 30", "--"],
+        p,
+        Duration::from_millis(200)
+    )
+    .is_ok());
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[tokio::test]
+async fn open_edit_copy_with_refuses_a_program_type_before_any_opener_runs() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let jar = dir.join("run.jar");
+    std::fs::write(&jar, "x").unwrap();
+    let err = open_edit_copy_with(
+        &s.sessions,
+        s.edit_root(),
+        s.session_id,
+        jar.to_str().unwrap(),
+        &serde_json::json!({}),
+        &[],
+        |_, _| panic!("opener must not run"),
+        Some(1),
+        |_, _| panic!("fallback must not run"),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, Some("EDIT_COPY_PROGRAM_TYPE"));
+}
+
+#[tokio::test]
+async fn open_edit_copy_with_falls_back_only_when_the_default_application_fails() {
+    let s = setup().await;
+    let dir = s.edit_dir(s.session_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(".env.local");
+    std::fs::write(&file, "x").unwrap();
+    let mut ran = false;
+    open_edit_copy_with(
+        &s.sessions,
+        s.edit_root(),
+        s.session_id,
+        file.to_str().unwrap(),
+        &serde_json::json!({}),
+        &[],
+        |_, program| {
+            assert!(program.is_none());
+            Err("no handler".into())
+        },
+        Some(1),
+        |_, path| {
+            assert_eq!(path.canonicalize().unwrap(), file.canonicalize().unwrap());
+            ran = true;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(ran);
+}

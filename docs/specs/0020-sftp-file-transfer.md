@@ -125,13 +125,33 @@ Die sicherheitskritischste Aktion dieser Spec. Ablauf:
    unter `/proc`) und dass die Datei nicht geändert wurde; dieser Fall löst
    nie den Sudo-Rückfall aus.
    Ebenfalls beim regulären
-   Schreiben gilt: Ändert sich die Datei während des Kopierens (Größe oder
-   Änderungszeit), oder lässt sich ihr Zustand vor oder nach dem Kopieren
-   nicht abfragen, scheitert die Aktion ebenso. Eine Änderung, die weder
-   Größe noch Änderungszeit (sekundengenau) verändert, wird nicht erkannt;
-   meldet der Server keine Änderungszeit, wird nur eine Größenänderung erkannt.
-   Dieser Fehler zeigt eine allgemeine Meldung, nicht die Größen-Meldung
-   oben.
+   Schreiben gilt: Nach dem Kopieren liest die App die Datei über ihren Pfad
+   noch einmal (mit derselben Größenbegrenzung) und vergleicht deren SHA-256
+   mit dem der kopierten Bytes. Weicht er ab, hat sich die Datei während des
+   Kopierens geändert (ersetzt oder an Ort und Stelle umgeschrieben, auch bei
+   gleicher Größe, Änderungszeit, Rechten und Eigentümer, und auch wenn der
+   Server keine Änderungszeit meldet). Nach dem erneuten Lesen prüft die App
+   noch einmal Größe und Änderungszeit der Datei (mit offener Datei außerdem
+   Rechte und Eigentümer). Die Änderungszeit wird sekundengenau so verglichen,
+   wie der Server sie meldet; meldet er keine, zählt nur die Größe. Eine Änderung an einem Teil, den das erneute Lesen
+   schon hinter sich hat, erkennt die App daher nur, wenn sie Größe oder
+   Änderungszeit ändert; Rechte oder Eigentümer allein erkennt sie dabei nur
+   mit offener Datei. In allen diesen Fällen scheitert die Aktion:
+   Es wird nicht geschrieben, eine angefangene Sicherungskopie wird entfernt.
+   Die Meldung „Datei beim Sichern geändert“ erscheint bei abweichendem
+   SHA-256 und bei geänderter Größe, Änderungszeit, Rechten oder Eigentümer
+   nach dem Kopieren; ist die Datei beim erneuten Lesen größer als gemeldet,
+   erscheint die Größen-Meldung oben; scheitert das erneute Lesen oder eine
+   Abfrage des Dateizustands, zeigt der Chat den jeweiligen Lesefehler (ein
+   Rechtefehler dabei startet weiterhin den Sudo-Rückfall). Ausnahme: Scheitert
+   das erneute Lesen (an einem beliebigen Stück) oder die Abfrage nach dem
+   Kopieren an einem Rechtefehler, erscheint „Datei beim Sichern geändert“
+   (die Datei ließ sich nicht prüfen), und der Sudo-Rückfall startet nicht. Keine Meldung
+   enthält Dateiinhalt. Kann die Sitzung die Datei während des Kopierens
+   geöffnet halten, stammen alle Stücke aus genau dieser einen Datei. Nicht
+   erkannt wird außerdem eine Änderung nach der letzten Prüfung und vor dem
+   Schreiben. Das erneute Lesen verdoppelt die
+   Lesezeit des Backups.
 5. **Ergebnis.** Nach der Bestätigung wird geschrieben; Erfolg oder Fehler
    samt Backup-Pfad gehen als Ergebnis in den KI-Kontext zurück.
 

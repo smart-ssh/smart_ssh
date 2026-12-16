@@ -74,15 +74,17 @@ export function RuleForm({ rule, servers, knownTags, onSaved, onCancel }: RuleFo
       onSaved();
     } catch (err) {
       // Spec 0077, 3.1.4: for `FILTER_RULE_PATTERN_INVALID` show the translated
-      // sentence AND the library's error text below it. All other codes show
-      // the raw `message`.
+      // sentence AND the library's error text below it. Every other known code
+      // shows its translation (issue #2081: the backend message of
+      // `FILTER_RULE_SERVER_NOT_FOUND` is German and names the raw id);
+      // unknown codes keep the raw `message`.
       const code = commandErrorCode(err);
       const message = commandErrorMessage(err);
       if (code === "FILTER_RULE_PATTERN_INVALID") {
         setPatternError(translateErrorCode(t, code, message));
         setPatternErrorDetail(message);
       } else {
-        setError(message);
+        setError(translateErrorCode(t, code, message));
       }
     } finally {
       setSaving(false);

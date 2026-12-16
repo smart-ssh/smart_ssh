@@ -40,12 +40,14 @@ pub(crate) struct EscalationFacts {
     pub transform_marks_text: bool,
     /// An earlier action of the same AI response was rejected (Spec 0068, 4).
     pub earlier_rejection: bool,
-    /// The profile store failed (other than "server not stored") when the
-    /// current server tags were read, so the rules ran on the tags frozen at
-    /// connect time (issue #843).
+    /// The current server tags could not be read: the profile store failed
+    /// (issue #843) or the server row is gone, i.e. the server was deleted
+    /// during the session (issue #1952; not for the local pseudo-server).
+    /// The rules ran on the tags frozen at connect time.
     pub server_tags_unavailable: bool,
     /// The action is a command and the session's shell is not one whose
-    /// reading of it the filter follows (`CommandShell::Other`).
+    /// reading of it the filter follows (`CommandShell::Other` or
+    /// `CommandShell::Status`, i.e. not `CommandShell::Posix`).
     pub shell_not_posix: bool,
 }
 

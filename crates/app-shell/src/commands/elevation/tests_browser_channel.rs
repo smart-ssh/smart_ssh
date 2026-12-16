@@ -633,6 +633,9 @@ async fn test_ai_and_mcp_file_actions_never_use_the_elevated_channel() {
             ProposeOnceAiProvider::new(ai_events),
             Box::new(NoTransport),
         );
+        // The profile store below is empty: use the local pseudo-server so a
+        // missing row is not read as a deleted server (issue #1952).
+        session.set_server_id_for_tests(app_logic::dto::LOCAL_SERVER_ID);
         session.set_filter_engine_for_tests(Box::new(ssh_manager_core::filter::FilterEngine::new(
             AllowEverythingPolicyStore,
         )));
@@ -653,7 +656,7 @@ async fn test_ai_and_mcp_file_actions_never_use_the_elevated_channel() {
             // Spec 0085, A5: auch der KI-Zweig steht unter der
             // Obergrenze — ohne sie würde ein künftig auf Bestätigung
             // wartender KI-Zweig bis zu `PENDING_ACTION_CONFIRM_TIMEOUT`
-            // (3600 s) hängen, statt sichtbar zu scheitern.
+            // (drei Tage) hängen, statt sichtbar zu scheitern.
             expect_within(
                 "KI-Zweig: der Turn endet nach dem Lese-Ergebnis",
                 || render_events(&emitter.inner),

@@ -323,13 +323,13 @@ export const stopAutoContinuation = (sessionId: string) =>
   invoke<void>("stop_auto_continuation", { sessionId });
 
 /** Issue #1639: the answer to a question the AI provider asked
- * (`chat-provider-confirmation`). Nothing is executed by it; an unknown
- * request or option is ignored. */
+ * (`chat-provider-confirmation`), by the key of that event. Nothing is
+ * executed by it; an unknown key or option is ignored. */
 export const answerProviderConfirmation = (
   sessionId: string,
-  requestId: string,
+  key: string,
   optionId: string,
-) => invoke<void>("answer_provider_confirmation", { sessionId, requestId, optionId });
+) => invoke<void>("answer_provider_confirmation", { sessionId, key, optionId });
 
 /** Issue #1372: the provider name and model this session was pinned to at
  * connect time (shown in the chat header). */
@@ -854,6 +854,13 @@ export const readEditCopyText = (sessionId: string, localPath: string) =>
 /** Issue #679: saves the in-app editor's text into the edit copy. */
 export const writeEditCopyText = (sessionId: string, localPath: string, content: string) =>
   invoke<void>("write_edit_copy_text", { sessionId, localPath, content });
+
+/** Spec 0054, Teil 4: opens this session's edit copy with the program set
+ * for its type in the settings or the system's default application. The
+ * backend reads the setting, derives the type again and never hands a
+ * program type to the default application. */
+export const openEditCopy = (sessionId: string, localPath: string) =>
+  invoke<void>("open_edit_copy", { sessionId, localPath });
 
 /** Spec 0054, Teil 4, Punkt 6: Watcher beenden + Temp-Datei aufräumen.
  * `sessionId` schränkt den Befehl auf den Editier-Temp-Ordner GENAU dieser
