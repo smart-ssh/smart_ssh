@@ -78,7 +78,7 @@ impl SshTransport for UnusedTransport {
     }
 }
 
-fn dummy_session(server_id: ServerId) -> Session {
+pub(super) fn dummy_session(server_id: ServerId) -> Session {
     Session::new(SessionParts {
         transport: SessionTransport::new(Box::new(UnusedTransport)),
         server_id,

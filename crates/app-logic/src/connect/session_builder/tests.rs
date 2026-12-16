@@ -825,7 +825,7 @@ impl SshTransport for CapabilityTransport {
         if self.subsystem {
             Ok(sftp_with_file())
         } else {
-            Err(SshError::ChannelError("subsystem refused".into()))
+            Err(SshError::SftpUnavailable("subsystem refused".into()))
         }
     }
     async fn open_sftp_via_exec(
@@ -1392,4 +1392,44 @@ async fn test_hanging_command_shell_check_ends_within_the_deadline() {
         caps(ShellCapability::Unknown, true, false, false)
     );
     assert!(!(built.session.safety.command_shell() == CommandShell::Posix));
+}
+
+/// Issue #1846: a refusal of the SFTP subsystem seen at connect is handed to
+/// the session; the per-message retry does not ask again (even if the server
+/// would now open it), while a session without that refusal does retry.
+#[tokio::test]
+async fn test_refusal_at_connect_is_remembered_by_the_session() {
+    struct OpensSftp;
+    #[async_trait]
+    impl SshTransport for OpensSftp {
+        async fn execute(&mut self, _: &str) -> Result<CommandOutput, SshError> {
+            unreachable!()
+        }
+        async fn open_shell(&mut self, _: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+            unreachable!()
+        }
+        async fn open_sftp(
+            &mut self,
+        ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+            Ok(sftp_with_file())
+        }
+        async fn disconnect(&mut self) -> Result<(), SshError> {
+            Ok(())
+        }
+    }
+    let mut built = connect_capabilities(CapabilityTransport {
+        exec: Exec::Refused,
+        subsystem: false,
+        sftp_over_exec: false,
+        shell: true,
+        never_answers: false,
+    })
+    .await
+    .unwrap();
+    assert!(!built.session.capabilities().sftp);
+    built
+        .session
+        .set_transport_for_tests(crate::session::SessionTransport::new(Box::new(OpensSftp)));
+    built.session.retry_sftp_open_for_tools().await;
+    assert!(!built.session.capabilities().sftp);
 }

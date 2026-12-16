@@ -1126,6 +1126,77 @@ async fn test_send_turn_offers_only_the_tools_the_server_allows() {
     }
 }
 
+/// Issue #1846: a transient SFTP failure at connect (`sftp` cleared, the
+/// subsystem would open now) must not hide the file tools: the next message
+/// retries the open and offers them again. Deleting the retry call in
+/// `send_turn_impl` makes this fail.
+#[tokio::test]
+async fn test_send_message_retries_sftp_open_and_offers_file_tools_again() {
+    struct OpensSftp;
+    #[async_trait]
+    impl SshTransport for OpensSftp {
+        async fn execute(&mut self, _: &str) -> Result<CommandOutput, SshError> {
+            unreachable!("the retry never runs a command")
+        }
+        async fn open_shell(&mut self, _: PtySize) -> Result<Box<dyn InteractiveShell>, SshError> {
+            unreachable!("the retry never opens a shell")
+        }
+        async fn open_sftp(
+            &mut self,
+        ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+            Ok(Box::new(ssh_manager_core::ssh::mock::MockSftpSession::new()))
+        }
+        async fn disconnect(&mut self) -> Result<(), SshError> {
+            Ok(())
+        }
+    }
+    let _guard = lock_async().await;
+    let app = test_app();
+    let dir = tempfile::tempdir().unwrap();
+    let policy_store =
+        persistence_sqlite::SqliteProfileStore::connect_plaintext(&dir.path().join("t.db"))
+            .await
+            .unwrap()
+            .policy_store();
+    let contexts = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    gate.notify_one();
+    let mut session = test_session(ServerId::new());
+    session.set_transport_for_tests(app_logic::session::SessionTransport::new(Box::new(
+        OpensSftp,
+    )));
+    session.set_ai_provider_for_tests(Box::new(GatedRecordingProvider {
+        gate,
+        contexts: contexts.clone(),
+    }));
+    session.set_capabilities_for_tests(app_logic::session::SessionCapabilities {
+        sftp: false,
+        ..app_logic::session::SessionCapabilities::ASSUMED
+    });
+    send_chat_message_impl(
+        app.handle(),
+        &TestEmitter::default(),
+        &session,
+        uuid::Uuid::new_v4(),
+        "hello".to_string(),
+        None,
+        &InMemoryProfileStore::default(),
+        &policy_store,
+        &ConfirmationRegistry::new(),
+    )
+    .await
+    .unwrap();
+    assert!(session.capabilities().sftp);
+    let sent = contexts.lock().unwrap();
+    let names: Vec<&str> = sent[0]
+        .available_actions
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect();
+    assert!(names.contains(&"read_remote_file"), "{names:?}");
+    assert!(names.contains(&"write_remote_file"), "{names:?}");
+}
+
 /// Issue #1847: the chat turn builds the prompt and the action list through
 /// the shared builder, with the notes of the local pseudo-server (it has no
 /// `servers` row) and the live capabilities. Dropping either input in

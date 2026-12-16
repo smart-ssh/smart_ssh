@@ -374,6 +374,11 @@ async fn send_turn_impl<R: tauri::Runtime>(
         } else {
             String::new()
         };
+        // Issue #1846: a transient SFTP failure at connect must not hide the
+        // file tools for the whole session; one bounded retry (subsystem
+        // only, never an exec channel) unless the server already gave a
+        // definitive "no", which the session remembers.
+        session.retry_sftp_open_for_tools().await;
         // Issue #1847: shared with connect; the capabilities are the live ones.
         let capabilities = session.capabilities();
         let app_logic::connect::session_builder::SessionPromptContext {
