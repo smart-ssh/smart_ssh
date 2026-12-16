@@ -202,6 +202,7 @@ async fn until_cancelled(
         std::future::pending::<()>().await
     };
     tokio::select! {
+        biased;
         () = cancelled => {}
         () = fut => {}
     }
@@ -530,6 +531,10 @@ mod tests {
         let (client, mut server) = duplex(4096);
         let (mut app, _tap, guard) = tap_for_open(client, None);
         guard.disarm();
+        // Give a (wrongly) cancelled pump the chance to end first.
+        for _ in 0..5 {
+            tokio::task::yield_now().await;
+        }
         send(&mut server, &version_packet(false)).await;
         assert_eq!(read_packet(&mut app).await.unwrap(), version_packet(false));
     }
