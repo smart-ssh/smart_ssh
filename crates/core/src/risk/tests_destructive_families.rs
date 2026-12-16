@@ -392,6 +392,8 @@ fn redirections_after_a_dash_less_tar_bundle_do_not_hide_its_directory() {
         "tar cCf x.tgz 2>/dev/null 2>&1 ~ .ssh",
         "tar cCf x.tgz > out 2> err ~ .ssh",
         "tar cCf x.tgz >out 2>&1 < /dev/null ~ .ssh",
+        "tar cf 2>&1 /home/u .ssh",
+        "tar cf 2>/dev/null /home/u .ssh",
         "tar cCf x.tgz 2>/dev/null ~/.config gcloud",
     ] {
         assert!(secret_path_read_reason(c).is_some(), "{c}");
