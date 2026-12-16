@@ -151,11 +151,12 @@ pub(crate) mod elevation {
                 .any(|tool| command.contains(tool))
             {
                 // Spec 0054, part 3: the server-side recursive change is not
-                // allowed here, so the browser tests run the checked steps.
+                // allowed here (probe exit 70: nothing ran), so the browser
+                // tests run the checked steps.
                 Ok(CommandOutput {
                     stdout: Vec::new(),
                     stderr: b"not allowed".to_vec(),
-                    exit_code: Some(1),
+                    exit_code: Some(70),
                     truncated: false,
                 })
             } else if command.contains("sudo -n") && command.contains(" -l ") {

@@ -272,6 +272,12 @@ pub(super) async fn delete_impl_reporting(
                 audit_elevated_change(Some(audit), "delete", path, false);
                 return Err(ServerRun::stop_error(channel));
             }
+            ServerRun::Failed => {
+                let err = ServerRun::failed_error(path);
+                rows.finish(Err(("SSH_SFTP_TREE_CHANGED", err.message.clone())));
+                audit_elevated_change(Some(audit), "delete", path, false);
+                return Err(err);
+            }
             ServerRun::Fallback => {}
         }
     }

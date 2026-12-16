@@ -879,8 +879,12 @@ Risks we know about and accept, with the reason.
   directory read and that entry's change; window: one entry's step); the per-step path keeps one
   request between check and change. Probes, root check and tool run in one
   shell under the same sudo, so they see the same `PATH`. A chmod with
-  setuid, setgid or sticky bits and the fallback when the command is not
-  allowed keep the per-step checks. The stored sudo password goes only to
+  setuid, setgid or sticky bits keep the per-step checks, and so does the
+  fallback when nothing ran (probe or root-check exit 70/71, or the command
+  could not be started). Any other failure after the tool may have started
+  ends the operation as partly done (`SSH_SFTP_TREE_CHANGED`) with no
+  per-step continuation, so a failure cannot move the operation onto the
+  path with the larger replacement window. The stored sudo password goes only to
   sudo's own prompt (the single-prompt form of Spec 0018, section 5). A stop
   or a revocation of the elevated channel closes the command's channel and
   ends the operation in the app. That is a request only: the tool runs in a
