@@ -387,6 +387,24 @@ fn archiving_a_secret_directory_relative_to_a_cd_or_tar_directory_escalates() {
 }
 
 #[test]
+fn redirections_after_a_dash_less_tar_bundle_do_not_hide_its_directory() {
+    for c in [
+        "tar cCf x.tgz 2>/dev/null 2>&1 ~ .ssh",
+        "tar cCf x.tgz > out 2> err ~ .ssh",
+        "tar cCf x.tgz >out 2>&1 < /dev/null ~ .ssh",
+        "tar cCf x.tgz 2>/dev/null ~/.config gcloud",
+    ] {
+        assert!(secret_path_read_reason(c).is_some(), "{c}");
+    }
+    for c in [
+        "tar cCf x.tgz 2>/dev/null 2>&1 /tmp other",
+        "tar cCf x.tgz > out 2> err /tmp other",
+    ] {
+        assert!(secret_path_read_reason(c).is_none(), "{c}");
+    }
+}
+
+#[test]
 fn many_relative_tar_directories_escalate_quickly() {
     let command = format!(
         "tar {} czf x.tgz data",

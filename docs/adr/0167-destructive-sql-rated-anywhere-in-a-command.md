@@ -98,6 +98,13 @@ sub-command in a later chain segment, a redirection glued to the command word
 behind a wrapper) are tracked in their own follow-up issue. The filter engine
 still applies to all of them.
 
+The secret-directory archive check reads its directory words without removing
+shell redirections, except in the window of a dash-less `tar` bundle. A
+redirection placed before the directory value of a dashed `-C` / `--directory`
+option, or between `cd` and its operand, can hide that value from the check;
+these spellings are tracked in the same follow-up. The filter engine still
+applies to them.
+
 Archive/transfer commands that pack a whole credential directory are followed
 through `cd` steps and `tar` directory options (`-C`, `--directory`, option
 clusters, old-style bundles without a dash). The check is deliberately broad

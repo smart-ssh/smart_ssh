@@ -118,13 +118,21 @@ impl WorkBudget {
     }
 }
 
+/// The words of `words` that are not part of a redirection (target after
+/// `<`/`>`, fd number before it). The shell removes them before `tar` sees
+/// its arguments, so they must not use up the window of an old-style bundle.
+fn words_without_redirections(words: &[ShellWord]) -> impl Iterator<Item = &ShellWord> {
+    words.iter().filter(|word| !word.redirection)
+}
+
 /// Directory values a tar-style word hands out. Words are lower-cased, so
 /// `-C` shows as `-c`. Covers `-C dir`, a glued `-Cdir`, the letter anywhere
 /// in an option cluster (`-czCf dir …`, `-cC`), `--directory dir` and
 /// `--directory=dir`, and GNU's unambiguous long-option prefixes
 /// (`--dir`, `--direct…`). The first argument of an archiver without a dash
 /// is an old-style bundle (`tar czCf dir x.tgz`): as many following words as
-/// the bundle has letters may be its arguments. Every `c` of a
+/// the bundle has letters may be its arguments; redirection words in between
+/// do not count. Every `c` of a
 /// cluster counts as the directory letter, since the create letter looks the
 /// same lower-cased. Reading more words as directories than tar does only
 /// errs towards asking.
@@ -159,8 +167,7 @@ fn directory_option_values(words: &[ShellWord], index: usize) -> Vec<&str> {
             // it has letters. A dashed cluster reads only the next word.
             let following = if dashed { 1 } else { cluster.chars().count() };
             values.extend(
-                words[index + 1..]
-                    .iter()
+                words_without_redirections(&words[index + 1..])
                     .take(following)
                     .map(|word| word.text.as_str()),
             );

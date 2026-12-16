@@ -741,6 +741,10 @@ pub(super) struct ShellWord {
     expands: bool,
     /// Erstes Wort nach `|`, `;`, `&`, `(`, `)` bzw. am Anfang.
     pub(super) stage_start: bool,
+    /// Teil einer Umleitung: das Ziel hinter `<`/`>` oder die unmittelbar
+    /// davor geklebte Dateideskriptor-Zahl (`2>`). Die Shell entfernt diese
+    /// Wörter vor dem Aufruf, sie sind keine Argumente des Programms.
+    pub(super) redirection: bool,
 }
 
 /// Beginnt ein neues Wort (erstes Zeichen nach einem Trenner): übernimmt,
@@ -761,6 +765,8 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
     let mut current = ShellWord::default();
     let mut in_word = false;
     let mut next_stage = true;
+    // Das nächste fertige Wort ist das Ziel einer Umleitung.
+    let mut redirect_next = false;
     let mut quote: Option<char> = None;
     let mut chars = segment.chars();
     while let Some(c) = chars.next() {
@@ -798,9 +804,20 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
                     }
                 }
                 c if c.is_whitespace() || matches!(c, '<' | '>' | '|' | ';' | '&' | '(' | ')') => {
+                    let operator = matches!(c, '<' | '>');
                     if in_word {
+                        let fd_number = operator
+                            && !current.text.is_empty()
+                            && current.text.bytes().all(|b| b.is_ascii_digit());
+                        current.redirection = redirect_next || fd_number;
+                        redirect_next = false;
                         words.push(std::mem::take(&mut current));
                         in_word = false;
+                    }
+                    if operator {
+                        redirect_next = true;
+                    } else if matches!(c, ';' | '(' | ')') {
+                        redirect_next = false;
                     }
                     if matches!(c, '|' | ';' | '&' | '(' | ')') {
                         next_stage = true;
@@ -820,6 +837,7 @@ pub(super) fn shell_words(segment: &str) -> Vec<ShellWord> {
         }
     }
     if in_word {
+        current.redirection = redirect_next;
         words.push(current);
     }
     words
