@@ -289,6 +289,14 @@ impl ApprovalObserver for PendingNotices {
 /// is pending. A proposal that really waits is stopped once it has said so.
 async fn pending_notices(action: AiAction, caps: SessionCapabilities) -> usize {
     let session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    pending_notices_on(session, action, caps).await
+}
+
+async fn pending_notices_on(
+    session: Session,
+    action: AiAction,
+    caps: SessionCapabilities,
+) -> usize {
     session.set_capabilities_for_tests(caps);
     let emitter = TestEmitter::default();
     let confirmations = ConfirmationRegistry::new();
@@ -337,6 +345,33 @@ async fn test_refused_file_action_does_not_announce_a_pending_confirmation() {
 async fn test_supported_action_announces_its_pending_confirmation_once() {
     assert_eq!(
         pending_notices(command(), capabilities(true, true)).await,
+        1
+    );
+}
+
+/// A second-opinion provider that never answers.
+struct HangingProvider;
+impl ssh_manager_core::ai::AiProvider for HangingProvider {
+    fn send(
+        &self,
+        _context: ssh_manager_core::ai::RedactedContext,
+    ) -> std::pin::Pin<Box<dyn futures::Stream<Item = AiEvent> + Send>> {
+        Box::pin(futures::stream::pending())
+    }
+}
+
+/// Issue #1845: the notice must not wait for the second opinion. With a
+/// provider that hangs, the proposal never reaches the wait for the user, yet
+/// the pending confirmation has already been announced.
+#[tokio::test]
+async fn test_pending_confirmation_is_announced_while_the_second_opinion_hangs() {
+    let mut session = test_session(vec![AiEvent::Done], MockSshTransport::default());
+    session.set_risk_second_opinion_provider_for_tests(Some(Box::new(HangingProvider)));
+    session.set_risk_second_opinion_budget_for_tests(Some(std::sync::Arc::new(
+        ai_providers::ProviderBudgetGuard::new(),
+    )));
+    assert_eq!(
+        pending_notices_on(session, command(), capabilities(true, true)).await,
         1
     );
 }

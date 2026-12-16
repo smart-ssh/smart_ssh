@@ -155,6 +155,12 @@ pub(crate) async fn handle_action_proposed(
     )
     .await;
 
+    // Issue #1845: tell the user as soon as a confirmation is registered and
+    // shown, before the second opinion can take its time.
+    if matches!(prepared, PreparedDecision::Confirm { .. }) {
+        ctx.approvals.confirmation_pending();
+    }
+
     let second_opinion = run_second_opinion(&ctx, &action, risk_assessment).await;
 
     let Ok(prepared) =
@@ -225,9 +231,10 @@ pub(crate) async fn handle_action_proposed(
 pub trait ApprovalObserver: Send + Sync {
     fn action_approved(&self);
 
-    /// Called once when a confirmation is registered and about to be waited
-    /// for, so a caller can tell the user without being asked about actions
-    /// that end earlier (missing capability, filter block). Issue #1845.
+    /// Called once per action as soon as its confirmation is registered and
+    /// announced (or an auto-execution is escalated to one), before the second
+    /// opinion or the wait for the user. Never called for actions that end
+    /// earlier (missing capability, filter block). Issue #1845.
     fn confirmation_pending(&self) {}
 
     /// How long the confirmation wait itself lasted (without second opinion
@@ -659,6 +666,7 @@ fn escalate_after_second_opinion<'a>(
     );
     ctx.session
         .escalate_proposal(ctx.action_id, proposed_payload, &reason, &code);
+    ctx.approvals.confirmation_pending();
     Ok(PreparedDecision::Confirm {
         reason,
         code,
@@ -792,7 +800,6 @@ async fn await_confirmation(
     uses_password: bool,
     evaluated: EvaluatedOutgoing,
 ) -> bool {
-    ctx.approvals.confirmation_pending();
     let wait_started = tokio::time::Instant::now();
     let (timeout_result, cleanup) = pending
         .wait_for_decision(PENDING_ACTION_CONFIRM_TIMEOUT)
