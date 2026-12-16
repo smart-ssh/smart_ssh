@@ -287,7 +287,7 @@ irreversible happening on a real server. For changes here:
   `Threat model: no change – <reason>`. CI enforces this (job
   `threat-model-note`, `scripts/check-threat-model-note.mjs`); the
   authoritative list of security-critical path prefixes is
-  `.github/security-paths.txt` (test-only changes do not count).
+  `.github/security-paths.txt` (only files under `crates/<name>/tests/` and `*.test.ts(x)` are exempt; test modules named `tests*.rs` or `*_tests.rs` under `src/` count as production code).
 
 ## Spec workflow
 
