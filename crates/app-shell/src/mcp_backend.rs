@@ -121,13 +121,12 @@ impl AppMcpBackend {
     /// verweigert), wird das nur geloggt, nie ein Fehler an den MCP-Client
     /// zurückgegeben — die eigentliche Aktion läuft unabhängig davon
     /// normal weiter.
-    fn notify_pending_confirmation(&self, server_name: &str, client_name: Option<&str>) {
+    fn notify_pending_confirmation(app: &AppHandle, server_name: &str, client_name: Option<&str>) {
         use tauri_plugin_notification::NotificationExt;
 
         let requester = client_name.unwrap_or("Ein externes Tool (MCP)");
         let body = format!("{requester} möchte eine Aktion auf '{server_name}' ausführen.");
-        if let Err(err) = self
-            .app
+        if let Err(err) = app
             .notification()
             .builder()
             .title("Smart SSH: Bestätigung erforderlich")
@@ -204,8 +203,6 @@ impl McpBackend for AppMcpBackend {
                 }
             };
 
-        self.notify_pending_confirmation(&server_name, client_name.as_deref());
-
         // Issue #881: the action runs as a task of the *session* scope, so
         // closing the session cancels it. Cancellation drops the future and
         // with it the registered confirmation (rejection, never execution);
@@ -220,11 +217,23 @@ impl McpBackend for AppMcpBackend {
             async move {
                 let state = app.state::<AppState>();
                 let app_emitter = TauriEventEmitter(app.clone());
+                // Issue #1845: the notice is sent by the propose path when
+                // a confirmation is really waiting, so an action refused up
+                // front (missing capability, filter block) never triggers it.
+                let notice_app = app.clone();
+                let notice_client = client_name.clone();
                 let capture = CaptureEmitter::new(
                     &app_emitter,
                     approved,
                     is_command.then(|| state.running_command_cancellations.clone()),
-                );
+                )
+                .with_pending_notice(Box::new(move || {
+                    AppMcpBackend::notify_pending_confirmation(
+                        &notice_app,
+                        &server_name,
+                        notice_client.as_deref(),
+                    );
+                }));
 
                 handle_mcp_action_proposed(
                     &session,
@@ -297,6 +306,9 @@ struct CaptureEmitter<'a> {
     /// Issue #1632: set for a shell command only — feeds the handle of the
     /// approved command (live output, cancel through the app's stop path).
     command: Option<CommandFeed>,
+    /// Shown when a confirmation is really waiting (issue #1845), see
+    /// `ApprovalObserver::confirmation_pending`.
+    pending_notice: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 struct CommandFeed {
@@ -347,7 +359,13 @@ impl<'a> CaptureEmitter<'a> {
             result: std::sync::Mutex::new(None),
             error: std::sync::Mutex::new(None),
             approved: std::sync::Mutex::new(Some(approved)),
+            pending_notice: None,
         }
+    }
+
+    fn with_pending_notice(mut self, notice: Box<dyn Fn() + Send + Sync>) -> Self {
+        self.pending_notice = Some(notice);
+        self
     }
 
     /// `session_closed`: die MCP-Sitzung wurde in der App geschlossen,
@@ -435,6 +453,12 @@ impl EventEmitter for CaptureEmitter<'_> {
 }
 
 impl ApprovalObserver for CaptureEmitter<'_> {
+    fn confirmation_pending(&self) {
+        if let Some(notice) = &self.pending_notice {
+            notice();
+        }
+    }
+
     fn action_approved(&self) {
         if let Some(signal) = lock_tolerating_poison(&self.approved).take() {
             // The receiver is gone after the tool call ended; nothing to do.
