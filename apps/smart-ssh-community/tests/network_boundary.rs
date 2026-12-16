@@ -18,6 +18,9 @@
 //!    Dev-Abhängigkeiten) für die Plattform, auf der der Test läuft. CI
 //!    deckt damit Linux, Windows und macOS ab.
 //!
+//! 3. Die Crate `mcp-server` nutzt hyper nur als Server: Ihre Quellen
+//!    verweisen nicht auf `hyper::client` oder `hyper_util::client`.
+//!
 //! Wer eine dieser Listen erweitert, trägt die neue Verbindung zuerst in
 //! `docs/netzwerkverbindungen.md` ein.
 
@@ -94,7 +97,10 @@ const ALLOWED_DEPENDENTS: &[(&str, &str)] = &[
     ("axum", "hyper"),
     ("axum", "hyper-util"),
     // The listener's own accept loop (header read timeout, connection bound)
-    // uses hyper as a server directly; still 127.0.0.1 only.
+    // uses hyper as a server directly; still 127.0.0.1 only. Only as a
+    // server: `mcp_server_uses_hyper_only_as_server` scans its sources for
+    // hyper's client parts (features are unified workspace-wide, so the
+    // edge alone cannot tell).
     ("mcp-server", "hyper"),
     ("mcp-server", "hyper-util"),
 ];
@@ -466,4 +472,143 @@ fn http_client_edges_catch_direct_and_transitive_additions() {
     // hyper direkt, z. B. als Client, braucht ebenfalls eine Ausnahme.
     let hyper = format!("{allowed_only}0core v0.5.2 (/ws/crates/core)\n1hyper v1.8.1\n");
     assert_eq!(disallowed(&http_client_edges(&hyper)), ["core -> hyper"]);
+}
+
+// ---------------------------------------------------------------------------
+// hyper in mcp-server nur als Server
+// ---------------------------------------------------------------------------
+
+/// Client modules of hyper and hyper-util that `mcp-server` must not use.
+/// A source scan rather than a feature check: Cargo unifies features across
+/// the workspace, so the client parts are compiled for `mcp-server` too.
+const HYPER_CLIENT_PATHS: &[&str] = &["hyper::client", "hyper_util::client"];
+
+/// References to hyper's client parts in `source`: full paths, grouped
+/// imports (`use hyper_util::{client::legacy::Client, ..}`) and, since
+/// whitespace is ignored, paths split over several lines. Line comments are
+/// skipped.
+fn hyper_client_references(source: &str) -> Vec<String> {
+    let code: String = source
+        .lines()
+        .map(|l| l.split("//").next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // Drop whitespace next to path and group punctuation, keep it between
+    // words so `use hyper` stays two tokens.
+    let words = code.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut compact = String::new();
+    for (i, c) in words.char_indices() {
+        let punct = |c: char| matches!(c, ':' | '{' | '}' | ',');
+        if c == ' '
+            && (words[..i].chars().next_back().is_some_and(punct)
+                || words[i + 1..].chars().next().is_some_and(punct))
+        {
+            continue;
+        }
+        compact.push(c);
+    }
+    let mut found = Vec::new();
+    for path in HYPER_CLIENT_PATHS {
+        if compact.contains(path) {
+            found.push((*path).to_owned());
+        }
+        // `hyper::{client::..}` / `hyper::{a, client}`: look at every
+        // top-level item of the brace group after the crate name.
+        let krate = path.split("::").next().unwrap_or(path);
+        let group_start = format!("{krate}::{{");
+        let mut rest = compact.as_str();
+        while let Some(i) = rest.find(&group_start) {
+            // Only whole crate names: `my_hyper::{` is not hyper.
+            let boundary_ok = rest[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            rest = &rest[i + group_start.len()..];
+            if !boundary_ok {
+                continue;
+            }
+            let mut depth = 1;
+            let mut item_start = true;
+            for (j, c) in rest.char_indices() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                if depth == 1 && item_start && rest[j..].starts_with("client") {
+                    found.push(format!("{krate}::{{client"));
+                }
+                item_start = depth == 1 && c == ',';
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in
+        std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{} nicht lesbar: {e}", dir.display()))
+    {
+        let path = entry.expect("Verzeichniseintrag lesbar").path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn mcp_server_uses_hyper_only_as_server() {
+    let src = workspace_root().join("crates/mcp-server/src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    assert!(!files.is_empty(), "keine Quellen unter {}", src.display());
+    let mut offenders = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file)
+            .unwrap_or_else(|e| panic!("{} nicht lesbar: {e}", file.display()));
+        for r in hyper_client_references(&text) {
+            offenders.push(format!("{}: {r}", file.display()));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "mcp-server darf hyper nur als Server nutzen, Client-Teile gefunden: \
+         {offenders:?}\nEine ausgehende Verbindung gehört erst in \
+         docs/netzwerkverbindungen.md."
+    );
+}
+
+#[test]
+fn hyper_client_scan_catches_planted_references() {
+    let server_only = "use hyper::server::conn::http1::Builder;\n\
+        use hyper_util::{rt::{TokioIo, TokioTimer}, service::TowerToHyperService};\n\
+        // hyper::client is only mentioned in a comment\n";
+    assert!(hyper_client_references(server_only).is_empty());
+
+    for planted in [
+        "let c = hyper::client::conn::http1::handshake(io);",
+        "use hyper_util::client::legacy::Client;",
+        "use hyper_util::{rt::TokioIo, client::legacy::Client};",
+        "use hyper::{client::conn, server};",
+        "use hyper_util::{\n    rt::TokioIo,\n    client::legacy::connect::HttpConnector,\n};",
+        "use hyper_util::\n    client::legacy::Client;",
+        "use hyper_util::{rt::{TokioIo}, service::{x, client}};",
+    ] {
+        let hits = hyper_client_references(planted);
+        // The nested `service::{x, client}` item is not a client module.
+        if planted.contains("service::{x, client}") {
+            assert!(hits.is_empty(), "false positive: {planted}");
+        } else {
+            assert!(!hits.is_empty(), "not caught: {planted}");
+        }
+    }
 }
