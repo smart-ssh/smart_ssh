@@ -491,21 +491,26 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
   });
 
   it("rates a long key-like word against many short lines in constant work per pair", () => {
-    const key = `a1${"b2c3".repeat(25_000)}`;
     const short = Array.from({ length: 1000 }, (_, i) => ({
       text: `${i}/x`,
       block: 0,
     }));
-    const long = [{ text: key, block: 0 }];
-    for (const [removed, added] of [
-      [long, short],
-      [short, long],
-    ]) {
-      const meter = { scanned: 0 };
-      pairSimilarLines(removed, added, meter);
-      expect(meter.scanned).toBeLessThan(
-        4 * (totalChars(removed) + totalChars(added)),
-      );
+    // Time, not the hand-kept meter (it cannot see an unmetered scan): the
+    // per-pair work must not grow with the word, so an 8x longer word may cost
+    // far less than 8x (the slack absorbs scheduler noise).
+    const best = (n: number, flip: boolean) => {
+      const long = [{ text: `a1${"b2c3".repeat(n)}`, block: 0 }];
+      let ms = Infinity;
+      for (let rep = 0; rep < 3; rep++) {
+        const t0 = performance.now();
+        if (flip) pairSimilarLines(short, long);
+        else pairSimilarLines(long, short);
+        ms = Math.min(ms, performance.now() - t0);
+      }
+      return ms;
+    };
+    for (const flip of [false, true]) {
+      expect(best(100_000, flip)).toBeLessThan(3 * best(12_500, flip) + 60);
     }
   });
 
