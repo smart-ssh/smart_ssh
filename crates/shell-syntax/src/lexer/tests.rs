@@ -336,26 +336,25 @@ fn tilde_glob_and_brace_parts() {
 
 // ---- operators, redirections, comments ---------------------------------------
 
-#[test]
-fn every_operator() {
-    let input = "a && b || c ; d ;; e ;& f ;;& g & h | i |& j ; ( k ) ; l";
-    let ops: Vec<_> = lex(input)
+fn operators_of(input: &str) -> Vec<Operator> {
+    lex(input)
         .tokens
         .iter()
         .filter_map(|t| match t.kind {
             TokenKind::Operator(op) => Some(op),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn every_operator() {
     assert_eq!(
-        ops,
+        operators_of("a && b || c ; d & h | i |& j ; ( k ) ; l"),
         [
             Operator::AndIf,
             Operator::OrIf,
             Operator::Semi,
-            Operator::DoubleSemi,
-            Operator::SemiAmp,
-            Operator::DoubleSemiAmp,
             Operator::Amp,
             Operator::Pipe,
             Operator::PipeAmp,
@@ -363,6 +362,20 @@ fn every_operator() {
             Operator::LParen,
             Operator::RParen,
             Operator::Semi
+        ]
+    );
+    // The ends of a `case` clause need a `case` statement.
+    assert_eq!(
+        operators_of("case x in a) b ;; c) d ;& e) f ;;& g) h ;; esac"),
+        [
+            Operator::RParen,
+            Operator::DoubleSemi,
+            Operator::RParen,
+            Operator::SemiAmp,
+            Operator::RParen,
+            Operator::DoubleSemiAmp,
+            Operator::RParen,
+            Operator::DoubleSemi,
         ]
     );
 }
@@ -759,6 +772,8 @@ fn work_is_linear_on_adversarial_shapes() {
         "case a in ".repeat(n / 5),
         "\\\n".repeat(n),
         "'a' \"b\" ".repeat(n),
+        format!("{}{}", "{ ".repeat(n / 2), "done ".repeat(n / 5)),
+        format!("{}{}", "if a; then ".repeat(n / 11), "done ".repeat(n / 5)),
     ];
     for input in shapes {
         let mut lexer = Lexer::new(&input, DialectSet::BASH);
@@ -1379,7 +1394,7 @@ fn only_a_separator_a_pipe_or_a_closing_word_follows_a_compound_command_at_the_t
             assert_eq!(error_of(&input), LexError::AmbiguousConstruct, "{input:?}");
         }
         for suffix in [
-            "", "; b", "\nb", " && b", " || b", " | b", " |& b", " & b", " # c", " ;; ", " ;& ",
+            "", "; b", "\nb", " && b", " || b", " | b", " |& b", " & b", " # c",
         ] {
             let input = format!("{end}{suffix}");
             assert!(!is_refused(&input), "{input:?}");
@@ -1460,6 +1475,94 @@ fn a_closing_word_after_an_end_needs_a_matching_open_compound_command() {
         "{ [[ a ]] }",
         "while a; do [[ b ]] done",
         "case x in a) if b; then (c) fi esac",
+    ] {
+        assert!(!is_refused(input), "{input:?}");
+    }
+}
+
+#[test]
+fn closing_words_follow_the_phase_of_the_innermost_if_or_loop() {
+    for input in [
+        // A second `do`/`then`, or a closer in the wrong phase.
+        "while a; do (b) do c; done",
+        "while a; do b; do c; done",
+        "if a; then b; then c; fi",
+        "if (a) fi",
+        "if a; fi",
+        "if a; then b; else c; else d; fi",
+        "if a; then b; else c; elif d; then e; fi",
+        "if a; elif b; then c; fi",
+        "if a; else b; fi",
+        "while a; done",
+        "for i in a; done",
+        "until a; do b; fi",
+        // A closing word that opens nothing, at any command start.
+        "fi",
+        "echo a; done",
+        "a && then b",
+        "case x in a) then b;; esac",
+        "if a; then b; fi; esac",
+        // The end of a clause only closes the innermost `case`.
+        "case x in x) if :; then (:) ;; y) (:) fi; esac",
+        "case x in x) if :; then :;; esac",
+        "case x in x) { :;; }; esac",
+        "case x in x) (:;;) esac",
+        "a ;; b",
+        "a ;& b",
+        "{ a ;;& }",
+        // A `)` or `}` with nothing of its kind open.
+        "(a))",
+        "a )",
+        "if a; then b ) fi",
+        "a; }",
+        "{ a; } }",
+        "( { a ) }",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    for input in [
+        "if ((a)); then b; fi",
+        "if a; then b; elif c; then d; else e; fi",
+        "if a; then if b; then c; fi; fi",
+        "for i in a; do while b; do c; done; done",
+        "case x in a) if b; then c; fi;; esac",
+    ] {
+        assert!(!is_refused(input), "{input:?}");
+    }
+}
+
+#[test]
+fn nothing_swallows_a_separator_in_a_case_head_or_after_time() {
+    // DIALECT: dash, posh and ash read `time` as a command and `case` after it
+    // as an argument, so the `;` ends the command there; bash reads a `case`
+    // head and would swallow it.
+    for input in [
+        "time case x ; id ; in x) :;; esac",
+        "time -p case x ; id ; in x) :;; esac",
+        "time -- case x & id & in x) :;; esac",
+        "time >f case x ; id ; in x) :;; esac",
+        "time (a)",
+        "time { a; }",
+        "time if a; then b; fi",
+        "time time a",
+        "time ! a",
+        "time [[ a ]]",
+        "case x ; id ; in x) :;; esac",
+        "case x && id in x) :;; esac",
+        "case x in a ; id ; b) :;; esac",
+        "case x in a && id) :;; esac",
+        "case x) in a) :;; esac",
+    ] {
+        assert_eq!(error_of(input), LexError::AmbiguousConstruct, "{input:?}");
+    }
+    for input in [
+        "time a; case x in a) b;; esac",
+        "time -p a",
+        "time >f a",
+        "time\ncase x in a) b;; esac",
+        "case x\nin a|b) c;; esac",
+        "! case x in a) b;; esac",
+        "! (a)",
     ] {
         assert!(!is_refused(input), "{input:?}");
     }
