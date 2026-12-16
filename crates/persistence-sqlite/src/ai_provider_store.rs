@@ -407,7 +407,8 @@ impl SqliteAiProviderStore {
     /// entfernt: Schlägt eines von beidem fehl, bleibt beides stehen. Ein
     /// fehlender Schlüssel ist kein Fehler (idempotent wie
     /// `CredentialStore::delete`). Ein `CredentialStore` außerhalb der
-    /// Datenbank erreicht dieser Aufruf nicht; den löscht der Aufrufer danach.
+    /// Datenbank erreicht dieser Aufruf nicht; Provider-Schlüssel liegen in
+    /// der Datenbank (ADR 0177).
     pub async fn delete(
         &self,
         id: &ProviderId,

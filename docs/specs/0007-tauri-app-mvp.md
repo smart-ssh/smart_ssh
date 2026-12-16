@@ -185,10 +185,9 @@ Konfiguration beschreiben die Specs 0025, 0050, 0065 und 0072.
   scheitert sauber), nur bei nicht leerem Key wird danach der Key
   überschrieben. Ein Key, der nach dem Trimmen leer ist, zählt als leer
   (Spec 0073).
-- **Löschen:** Konfiguration und Key werden gemeinsam entfernt: Liegt der Key
-  in der App-Datenbank, geschieht beides in einer Transaktion – scheitert
-  eines, bleibt beides bestehen. Liegt der Key außerhalb der Datenbank,
-  wird er direkt danach entfernt; scheitert das, wird der Fehler gemeldet.
+- **Löschen:** Konfiguration und Key werden gemeinsam entfernt: Beides
+  geschieht in einer Transaktion der App-Datenbank – scheitert eines, bleibt
+  beides bestehen.
 - **Der aktive Anbieter lässt sich nicht löschen.** Der Löschversuch scheitert
   mit klarer Fehlermeldung, ohne dass Konfiguration oder Key verändert werden
   – auch dann, wenn der Anbieter erst während des Löschens aktiv wird; zuerst muss ein
