@@ -153,7 +153,9 @@ describe("check-threat-model-note", () => {
   // for the Linux runner; the test drives it through bash and POSIX paths.
   it.skipIf(process.platform === "win32")("workflow step: decides from git in the PR checkout, not from the script's tree", () => {
     const wf = fs.readFileSync(path.resolve(__dirname, "../../../../.github/workflows/threat-model-note.yml"), "utf8");
-    const step = wf.split("name: Check THREAT-MODEL.md note\n").pop()!.split("run: |\n").pop()!.replace(/^ {10}/gm, "");
+    const anchor = "name: Check THREAT-MODEL.md note\n";
+    expect(wf).toContain(anchor);
+    const step = wf.split(anchor).pop()!.split("run: |\n").pop()!.replace(/^ {10}/gm, "");
     const root = path.resolve(__dirname, "../../../../");
     // The script lives in its own tree; the checkout (cwd) has none of it.
     const scriptTree = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-script-"));
@@ -161,7 +163,7 @@ describe("check-threat-model-note", () => {
     fs.mkdirSync(path.join(scriptTree, ".github"));
     fs.copyFileSync(script, path.join(scriptTree, "scripts/check-threat-model-note.mjs"));
     fs.copyFileSync(path.join(root, ".github/security-paths.txt"), path.join(scriptTree, ".github/security-paths.txt"));
-    const stepScript = step.replace("node scripts/check-threat-model-note.mjs", `node ${scriptTree}/scripts/check-threat-model-note.mjs`);
+    const stepScript = step.replace("node scripts/check-threat-model-note.mjs", `node "${scriptTree}/scripts/check-threat-model-note.mjs"`);
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-wf-"));
     const git = (...a: string[]) => {
       const r = spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
@@ -221,7 +223,30 @@ describe("check-threat-model-note", () => {
     git("update-index", "--chmod=-x", "THREAT-MODEL.md");
     git("commit", "-qm", "mode back");
     expect(wfRun("x").status, "mode-only change from executable base").toBe(1);
-  });
+    // The document's path at HEAD is not a regular blob: the ls-tree guard
+    // rejects it although git reports an added/modified path with a content diff.
+    const replaceDoc = (kind: string) => {
+      reset();
+      touchSec();
+      git("rm", "-q", "THREAT-MODEL.md");
+      if (kind === "directory") {
+        fs.mkdirSync(path.join(repo, "THREAT-MODEL.md"));
+        fs.writeFileSync(path.join(repo, "THREAT-MODEL.md/x.md"), "new content\n");
+        git("add", "THREAT-MODEL.md/x.md");
+      } else if (kind === "symlink") {
+        fs.symlinkSync("crates/core/src/filter/engine.rs", path.join(repo, "THREAT-MODEL.md"));
+        git("add", "THREAT-MODEL.md");
+      } else {
+        const head = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+        git("update-index", "--add", "--cacheinfo", `160000,${head},THREAT-MODEL.md`);
+      }
+      git("commit", "-qm", kind);
+    };
+    for (const kind of ["directory", "symlink", "gitlink"]) {
+      replaceDoc(kind);
+      expect(wfRun("x").status, `${kind} at the document's path`).toBe(1);
+    }
+  }, 60_000);
   it("CLI reads NUL-separated file lists", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-"));
     const files = path.join(dir, "files");
