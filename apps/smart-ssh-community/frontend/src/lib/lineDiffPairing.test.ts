@@ -272,16 +272,16 @@ describe("pairing bounds and similarity on the word level (review of #2122)", ()
   });
 
   it("stops refining to characters once the refinement budget is used up", () => {
-    const word = `${"a".repeat(99)}b`;
-    const other = `${"a".repeat(99)}c`;
+    const word = `${"a".repeat(29)}b`;
+    const other = `${"a".repeat(29)}c`;
     const old = `${word} x ${word}`;
     const neu = `${other} x ${other}`;
     const refinedWords = (budget: number) =>
       joinKinds(diffInline(old, neu, { left: budget }), ["same"]).split("a")
         .length - 1;
     // Enough budget for one word: only it is compared on characters.
-    expect(refinedWords(100 * 100)).toBe(99);
-    expect(refinedWords(2 * 100 * 100)).toBe(198);
+    expect(refinedWords(30 * 30)).toBe(29);
+    expect(refinedWords(2 * 30 * 30)).toBe(58);
     expect(refinedWords(0)).toBe(0);
   });
 
@@ -347,5 +347,52 @@ describe("short edits and unusual characters (review of #2122)", () => {
       "name: abcdefghijklmnopqrstuvwxy",
     );
     expect(joinKinds(segs, ["same"])).toBe("name: ");
+  });
+});
+
+describe("narrowed refinement (ADR 0177, #2122)", () => {
+  it("still marks only the added characters of a short word", () => {
+    expect(diffInline("port: 80", "port: 8080")).toEqual([
+      { kind: "same", text: "port: 80" },
+      { kind: "added", text: "80" },
+    ]);
+  });
+
+  it("shows a word longer than 32 characters as a whole removed and added word", () => {
+    const a = `${"a".repeat(32)}b`;
+    const b = `${"a".repeat(32)}c`;
+    expect(diffInline(a, b)).toEqual([
+      { kind: "removed", text: a },
+      { kind: "added", text: b },
+    ]);
+    const short = `${"a".repeat(30)}b`;
+    expect(
+      diffInline(short, `${"a".repeat(30)}c`).some((s) => s.kind === "same"),
+    ).toBe(true);
+  });
+
+  it("never refines key-like words (letters and digits, 12+ characters)", () => {
+    const a = "AbCd1234EfGh5678";
+    const b = "AbCd1234EfGh5679";
+    expect(diffInline(a, b)).toEqual([
+      { kind: "removed", text: a },
+      { kind: "added", text: b },
+    ]);
+  });
+
+  it("keeps a combining mark after punctuation or whitespace with that character", () => {
+    expect(tokenize("a .\u0301b \u0301")).toEqual([
+      "a",
+      " ",
+      ".\u0301",
+      "b",
+      " \u0301",
+    ]);
+    const segs = diffInline("a.b", "a.\u0301b");
+    expect(
+      segs
+        .filter((s) => s.kind !== "same")
+        .every((s) => !/^\p{M}/u.test(s.text)),
+    ).toBe(true);
   });
 });

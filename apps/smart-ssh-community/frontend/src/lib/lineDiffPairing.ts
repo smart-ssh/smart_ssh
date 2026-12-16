@@ -32,13 +32,37 @@ export const REFINE_MAX_CHAR_PRODUCT = 2_000_000;
  * at most this many separate changed stretches. */
 const MAX_REFINE_GAPS = 3;
 
-/** A changed word longer than this is not refined to characters. */
-const MAX_REFINE_CHARS = 200;
+/** A changed word longer than this is not refined to characters; it is shown
+ * as a whole removed and added word (ADR 0177: when in doubt, separate). */
+export const MAX_REFINE_CHARS = 32;
+
+/** From this length on, a word mixing letters and digits looks like a key,
+ * hash or base64/hex run and is never refined to characters (`8080` is short
+ * and all digits, so it still is). */
+const KEY_LIKE_MIN_CHARS = 12;
+const LETTER_RE = /\p{L}/u;
+const DIGIT_RE = /\p{N}/u;
+
+/** Whether `word` may be compared on characters. Length is checked first, so
+ * the cost of this check never depends on how long a token is. */
+function isRefinable(word: string): boolean {
+  if (word.length > MAX_REFINE_CHARS || !isWord(word)) return false;
+  return !(
+    word.length >= KEY_LIKE_MIN_CHARS &&
+    LETTER_RE.test(word) &&
+    DIGIT_RE.test(word)
+  );
+}
 
 /** A word is letters, digits, `_` and combining marks, so an accent stays with
  * its base letter. */
 const WORD_CLASS = "\\p{L}\\p{N}\\p{M}_";
-const TOKEN_RE = new RegExp(`\\s+|[${WORD_CLASS}]+|[^\\s${WORD_CLASS}]`, "gu");
+// A combining mark that follows whitespace or punctuation belongs to that
+// character, so a changed mark never stands alone as a token.
+const TOKEN_RE = new RegExp(
+  `\\s+\\p{M}*|[${WORD_CLASS}]+|[^\\s${WORD_CLASS}]\\p{M}*`,
+  "gu",
+);
 const WORD_RE = new RegExp(`^[${WORD_CLASS}]+$`, "u");
 /** A base character with the marks that follow it (a user-perceived character). */
 const CLUSTER_RE = /\P{M}\p{M}*|\p{M}+/gu;
@@ -110,10 +134,8 @@ function walkTokens(
     if (
       removedTokens.length === 1 &&
       addedTokens.length === 1 &&
-      isWord(removedTokens[0]) &&
-      isWord(addedTokens[0]) &&
-      removedTokens[0].length <= MAX_REFINE_CHARS &&
-      addedTokens[0].length <= MAX_REFINE_CHARS &&
+      isRefinable(removedTokens[0]) &&
+      isRefinable(addedTokens[0]) &&
       removedTokens[0].length * addedTokens[0].length <= refineBudget.left
     ) {
       refineBudget.left -= removedTokens[0].length * addedTokens[0].length;
@@ -281,6 +303,8 @@ export function pairSimilarLines(
   if (sum(removedTokens) * sum(addedTokens) > PAIRING_MAX_TOKEN_PRODUCT)
     return [];
 
+  const removedBlank = removed.map((r) => r.text.trim() === "");
+  const addedBlank = added.map((a) => a.text.trim() === "");
   const similarityBudget = { left: REFINE_MAX_CHAR_PRODUCT };
   const candidates: Array<{
     removed: number;
@@ -289,11 +313,11 @@ export function pairSimilarLines(
     sameBlock: boolean;
   }> = [];
   removed.forEach((r, ri) => {
-    if (r.text.trim() === "") return;
+    if (removedBlank[ri]) return;
     added.forEach((a, ai) => {
       // Identical text is never "changed": repeated copies cannot be told
       // apart, so they stay separate lines (completeness over compactness).
-      if (a.text.trim() === "" || a.text === r.text) return;
+      if (addedBlank[ai] || a.text === r.text) return;
       const sim = inlineSimilarity(
         removedTokens[ri],
         addedTokens[ai],

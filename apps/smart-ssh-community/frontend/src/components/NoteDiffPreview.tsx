@@ -94,11 +94,17 @@ const INVISIBLE_RE =
  * change in them is never an empty highlight (`\r` → `‹CR›`, `U+200B` →
  * `‹U+200B›`). A tab stays as it is; a line never contains `\n`. */
 function showInvisible(text: string): string {
-  return text.replace(INVISIBLE_RE, (ch) => {
-    if (ch === "\t") return ch;
-    if (ch === "\r") return "‹CR›";
-    return `‹U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}›`;
-  });
+  // A combining mark with no base in the piece would render as an empty
+  // highlight; the dotted circle gives it something to sit on.
+  const base = /^\p{M}/u.test(text) ? "◌" : "";
+  return (
+    base +
+    text.replace(INVISIBLE_RE, (ch) => {
+      if (ch === "\t") return ch;
+      if (ch === "\r") return "‹CR›";
+      return `‹U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}›`;
+    })
+  );
 }
 
 /** Keeps the reading direction of one piece from leaking into its neighbours. */

@@ -167,4 +167,11 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
     expect(text?.className).toContain("break-words");
     expect(text?.className).toContain("min-w-0");
   });
+
+  it("never shows a lone combining mark as an empty highlight", () => {
+    const { container } = renderPreview("\u0301x", "x");
+
+    const del = container.querySelector("del");
+    expect(del?.textContent).toBe("◌\u0301");
+  });
 });

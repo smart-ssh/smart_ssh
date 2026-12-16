@@ -90,9 +90,11 @@ bleibt bestätigungspflichtig.
   normale Textfarbe, entfernte Teile sind rot und durchgestrichen
   (`<del>`), hinzugefügte grün und unterstrichen (`<ins>`). Verglichen wird nach Wörtern
   und Satzzeichen; ein ersetztes Wort wird zeichengenau verglichen, wenn
-  die Hälfte seiner Zeichen gemeinsam ist (`port: 80` → `port: 8080`
+  beide Wörter höchstens 32 Zeichen lang sind, keines wie ein Schlüssel,
+  Hash oder eine Base64-/Hex-Folge aussieht (ab 12 Zeichen mit Buchstaben
+  und Ziffern gemischt) und die Hälfte seiner Zeichen gemeinsam ist (`port: 80` → `port: 8080`
   markiert nur die hinzugefügten Zeichen, `webserver01` → `webserver02` nur
-  die Ziffer), sonst als ganzes Wort entfernt und hinzugefügt. Die
+  die Ziffer), sonst (auch bei längeren Wörtern) als ganzes Wort entfernt und hinzugefügt. Die
   gemeinsamen Zeichen eines solchen Wortes zählen für die Ähnlichkeit der
   Zeile mit; Akzente bleiben bei ihrem Buchstaben. Mehrere geänderte
   Zeilen eines Blocks werden je mit ihrer eigenen alten Version gepaart.
