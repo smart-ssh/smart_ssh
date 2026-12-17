@@ -331,26 +331,36 @@ impl SmartSshMcpServer {
         // answered at once with a task by an extension (`propose_command`
         // only). The decision is published to the extension; if none
         // answers, the core waits as without tasks.
+        // The confirmation timeout covers the whole call, also the wait for
+        // the session below.
+        let deadline = tokio::time::Instant::now() + self.confirm_timeout;
         if tasks_announced && tool_name == "propose_command" && !self.extensions.is_empty() {
-            // The task is bound to the opened session, so wait until the
-            // backend has acquired it (`None` if it never does).
-            let instance = instance_rx.clone().acquired().await;
-            let ctx = self
-                .call_context(Some(server_id), raw_client.clone(), instance)
-                .with_tasks_announced(true);
-            let (task, forward_rx) = self
-                .offer_task(&ctx, approved_rx, live_sink.clone(), published_rx.clone())
-                .await;
-            if let Some(task) = task {
-                tracing::info!(origin = "mcp", server_id = %server_id_raw, "mcp tool call answered with a task");
-                return Ok(CreateTaskResult::new(task).into());
+            match self
+                .try_answer_as_task(
+                    server_id,
+                    raw_client.clone(),
+                    deadline,
+                    &instance_rx,
+                    approved_rx,
+                    &live_sink,
+                    &published_rx,
+                )
+                .await
+            {
+                Ok(task) => {
+                    tracing::info!(origin = "mcp", server_id = %server_id_raw, "mcp tool call answered with a task");
+                    return Ok(CreateTaskResult::new(task).into());
+                }
+                Err(rx) => approved_rx = rx,
             }
-            approved_rx = forward_rx;
         }
 
         let step = tokio::select! {
             joined = &mut join_handle => Step::Finished(Self::finish(tool_name, server_id_raw, joined)),
-            approval = Self::await_approval(self.confirm_timeout, approved_rx) => Step::Approval(approval),
+            approval = Self::await_approval(
+                deadline.saturating_duration_since(tokio::time::Instant::now()),
+                approved_rx,
+            ) => Step::Approval(approval),
         };
         let result = match step {
             Step::Finished(result) => result,
@@ -378,6 +388,39 @@ impl SmartSshMcpServer {
         };
 
         Ok(result.into())
+    }
+
+    /// Offers the call to the extensions as a task. The task is bound to the
+    /// opened session, so this waits until the backend has acquired it, but
+    /// not past `deadline` (the confirmation timeout). A backend that ends
+    /// the call without a session drops the signal, which ends the wait.
+    /// Without a session, or if no extension answers, the approval receiver
+    /// comes back and the call goes on as without tasks.
+    #[allow(clippy::too_many_arguments)]
+    async fn try_answer_as_task(
+        &self,
+        server_id: ServerId,
+        raw_client: Option<String>,
+        deadline: tokio::time::Instant,
+        instance_rx: &crate::extension::InstanceReceiver,
+        approved_rx: tokio::sync::oneshot::Receiver<Approval>,
+        live_sink: &crate::extension::LiveOutputSink,
+        published_rx: &tokio::sync::watch::Receiver<Option<PublishedOutcome>>,
+    ) -> Result<rmcp::model::Task, tokio::sync::oneshot::Receiver<Approval>> {
+        let acquired = tokio::select! {
+            instance = instance_rx.clone().acquired() => instance,
+            () = tokio::time::sleep_until(deadline) => None,
+        };
+        let Some(instance) = acquired else {
+            return Err(approved_rx);
+        };
+        let ctx = self
+            .call_context(Some(server_id), raw_client, Some(instance))
+            .with_tasks_announced(true);
+        let (task, forward_rx) = self
+            .offer_task(&ctx, approved_rx, live_sink.clone(), published_rx.clone())
+            .await;
+        task.ok_or(forward_rx)
     }
 
     /// Issue #1632: extensions may answer an approved command early; the

@@ -58,8 +58,12 @@ Früher Ist-Stand vor dieser Spec; kein Verhalten.
   nach dem Schließen endet, und für die Meldung „Sitzung geschlossen“) und
   unterscheidet sich nach Schließen und erneutem Öffnen durch denselben
   Client auf demselben Server, obwohl der Schlüssel gleich ist. Aufrufe, die
-  keinen Server nennen, haben keine Kennung. Ohne Erweiterungen ändert sich
-  nichts.
+  keinen Server nennen, haben keine Kennung. Ein Aufruf wird erst als
+  Aufgabe beantwortet, wenn seine Sitzung geöffnet ist; die Bestätigungsfrist
+  gilt auch für dieses Warten, und ohne Sitzung läuft der Aufruf wie ohne
+  Aufgaben weiter. Beim Schließen einer Sitzung verfallen ihre Aufgaben, auch
+  eine, die erst danach beantwortet würde; Aufgaben einer neueren Sitzung
+  desselben Schlüssels bleiben. Ohne Erweiterungen ändert sich nichts.
 - **Gleichzeitige Anfragen** desselben Schlüssels bauen genau eine
   Verbindung auf; die spätere wartet auf die erste. Andere Schlüssel
   (anderer Server oder Client) warten nicht, auch nicht auf einen offenen

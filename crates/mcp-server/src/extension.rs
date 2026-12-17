@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use rmcp::model::{CallToolResult, ContentBlock, DetailedTask, Task, Tool};
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::sync::lock_tolerating_poison;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
 use crate::backend::{ActionOutcome, LookupError};
@@ -60,9 +60,9 @@ impl McpSessionKey {
 
 /// Opaque, comparable identity of one opened MCP session. Unlike
 /// [`McpSessionKey`] it differs between a session and the one opened later
-/// by the same client on the same server. It cannot be read back and `Debug`
-/// does not print it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// by the same client on the same server. It cannot be read back, `Debug`
+/// does not print it and it is not hashable.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct McpSessionInstance(u128);
 
 impl McpSessionInstance {
@@ -199,7 +199,10 @@ impl ApprovalSignal {
 
     /// Tells the tool call which opened MCP session the action runs in. The
     /// backend must call it once the session is acquired and before it
-    /// approves; otherwise the hooks of this call see no instance.
+    /// approves; otherwise the hooks of this call see no instance. A call
+    /// that announced tasks is answered as a task only after this, and only
+    /// while its confirmation timeout runs; without it the call goes on as
+    /// without tasks.
     pub fn session_acquired(&self, instance: McpSessionInstance) {
         self.instance.send_replace(Some(instance));
     }
@@ -548,7 +551,14 @@ pub struct ExtensionSet {
     /// when their session closes or their `ttlMs` has elapsed (issue #1660;
     /// checked lazily on lookup and on registration, no timer).
     tasks: Mutex<HashMap<String, TaskOwner>>,
+    /// The latest closed session instances (at most [`CLOSED_INSTANCES_KEPT`]),
+    /// so a task answered after its session closed is dropped at once.
+    /// Always locked after `tasks`.
+    closed: Mutex<VecDeque<McpSessionInstance>>,
 }
+
+/// How many closed session instances an [`ExtensionSet`] remembers.
+const CLOSED_INSTANCES_KEPT: usize = 256;
 
 struct TaskOwner {
     ext: Arc<dyn McpExtension>,
@@ -592,6 +602,7 @@ impl ExtensionSet {
             extensions,
             tools,
             tasks: Mutex::default(),
+            closed: Mutex::default(),
         }
     }
 
@@ -651,6 +662,13 @@ impl ExtensionSet {
                     let mut tasks = lock_tolerating_poison(&self.tasks);
                     let now = tokio::time::Instant::now();
                     tasks.retain(|_, owner| !owner.expired(now));
+                    // The session closed while the extension answered: no
+                    // task of a closed session is kept.
+                    if ctx.instance.is_some_and(|instance| {
+                        lock_tolerating_poison(&self.closed).contains(&instance)
+                    }) {
+                        return None;
+                    }
                     if tasks.contains_key(&id) {
                         tracing::warn!(
                             origin = "mcp",
@@ -763,12 +781,24 @@ impl ExtensionSet {
 
     /// Tells every extension that the MCP session of `ctx` closed.
     pub async fn notify_session_closed(&self, ctx: &McpCallContext) {
-        // A closing session takes only its own tasks along: with an instance
-        // a task of a newer session of the same key stays.
-        lock_tolerating_poison(&self.tasks).retain(|_, owner| match ctx.instance {
-            Some(_) => owner.instance != ctx.instance,
-            None => owner.session != ctx.session,
-        });
+        // A closing session takes its own tasks along: with an instance a
+        // task of a newer session of the same key stays, while a task without
+        // an instance (no session was acquired) of the key goes too.
+        {
+            let mut tasks = lock_tolerating_poison(&self.tasks);
+            tasks.retain(|_, owner| match (ctx.instance, owner.instance) {
+                (Some(closing), Some(own)) => own != closing,
+                (_, None) => owner.session != ctx.session,
+                (None, Some(_)) => owner.session != ctx.session,
+            });
+            if let Some(instance) = ctx.instance {
+                let mut closed = lock_tolerating_poison(&self.closed);
+                if closed.len() >= CLOSED_INSTANCES_KEPT {
+                    closed.pop_front();
+                }
+                closed.push_back(instance);
+            }
+        }
         for ext in &self.extensions {
             let hook = contain_panic(ext.on_session_closed(ctx.clone()));
             match tokio::time::timeout(SESSION_CLOSED_TIMEOUT, hook).await {
@@ -907,6 +937,21 @@ mod tests {
         set.notify_session_closed(&old).await;
         assert!(set.task_status(&old, &old_task.task_id).await.is_none());
         assert!(set.task_status(&new, &new_task.task_id).await.is_some());
+    }
+
+    /// Issue #2224: a task without an instance goes with its key; a task
+    /// answered after its instance closed is not kept.
+    #[tokio::test(start_paused = true)]
+    async fn test_close_removes_instanceless_tasks_and_refuses_late_ones() {
+        let (set, _ext, ctx, pending) = ttl_set(None);
+        let none_task = set.answer_as_task(&ctx, &pending).await.unwrap();
+        let inst = ctx
+            .clone()
+            .with_session_instance(Some(McpSessionInstance::new(7)));
+        set.notify_session_closed(&inst).await;
+        assert!(set.task_status(&ctx, &none_task.task_id).await.is_none());
+        assert!(set.answer_as_task(&inst, &pending).await.is_none());
+        assert_eq!(set.task_count(), 0);
     }
 
     /// Issue #1660: a task without ttl stays until the session closes.

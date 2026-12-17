@@ -55,9 +55,18 @@ impl McpBackend for Backend {
         _client_name: Option<String>,
         approved: ApprovalSignal,
     ) -> Result<ActionOutcome, LookupError> {
-        // Like the app: the session is acquired before anything is decided.
-        approved.session_acquired(McpSessionInstance::new(7));
+        // Like the app: the session is acquired before anything is decided
+        // (except for a call that never gets one).
+        if !matches!(&action, AiAction::SuggestCommand { command } if command == "no-session") {
+            approved.session_acquired(McpSessionInstance::new(7));
+        }
         match action {
+            AiAction::SuggestCommand { command } if command == "no-session" => {
+                // Held like a connect that does not end; `approved` stays alive.
+                self.finish.notified().await;
+                drop(approved);
+                Err(LookupError::UnknownServer)
+            }
             AiAction::SuggestCommand { command } if command == "reject" => {
                 Ok(ActionOutcome::Rejected {
                     reason: "no".into(),
@@ -490,6 +499,24 @@ async fn test_task_id_of_another_client_session_is_not_found() {
     finish.notify_waiters();
     owner.cancel().await.ok();
     other.cancel().await.ok();
+    handle.shutdown().await;
+}
+
+/// Issue #2224: while no session is acquired no task is offered, and the
+/// confirmation timeout still ends the call.
+#[tokio::test]
+async fn test_call_without_a_session_times_out_and_is_not_a_task() {
+    let (e, state) = ext(true);
+    let (handle, addr, finish, _gate) =
+        start_server_with(vec![e], Duration::from_millis(200)).await;
+    let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
+    let started = std::time::Instant::now();
+    let result = client.call_tool(propose("no-session")).await.unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(result.is_error.unwrap_or(false), "{}", text(&result));
+    assert_eq!(state.lock().unwrap().answered_calls, 0);
+    finish.notify_waiters();
+    client.cancel().await.ok();
     handle.shutdown().await;
 }
 
