@@ -12,8 +12,8 @@
 //!
 //! Backup import (`open_backup`, `ImportContext`, `PendingImport`, …) and the
 //! chat content registry (`ChatContentRegistry`, `seal_extension_parts`) are
-//! part of the surface; `SessionManager`/`Session` and the chat-turn entry
-//! `run_chat_turn_with` only under `test_support`.
+//! part of the surface; `SessionManager`/`Session` and the entries
+//! `run_chat_turn_with` and `decide_proposed_command` only under `test_support`.
 //!
 //! Closing a session is not part of this module: the one public way for an
 //! extension to close sessions is the session close path of `app-shell`.
