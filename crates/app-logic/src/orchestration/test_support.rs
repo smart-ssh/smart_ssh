@@ -1,11 +1,8 @@
 //! Gemeinsame Test-Hilfen (Fixtures, Mock-Aufbauten) für die Testmodule von
 //! `orchestration`s Untermodulen `chat_turn`, `action_exec`, `notes` und
-//! `remote_files` — gemeinsame Test-Hilfen liegen in einem
-//! gemeinsames Modul, nicht dupliziert (ADR 0076); es wird unter `cfg(test)`
-//! und, für `turn_harness` (Issue #2248), unter dem Feature `test-support`
-//! kompiliert. Reine
-//! Verschiebung aus dem bisherigen `orchestration::tests`-Modulkopf, keine
-//! Verhaltensänderung.
+//! `remote_files` — sie liegen in einem eigenen Modul, nicht dupliziert (ADR
+//! 0076). Es wird unter `cfg(test)` und, für `turn_harness` (Issue #2248),
+//! unter dem Feature `test-support` kompiliert.
 
 use ssh_manager_core::filter::PolicyRules;
 use std::collections::HashMap;
