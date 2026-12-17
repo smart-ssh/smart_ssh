@@ -198,7 +198,8 @@ impl ApprovalSignal {
     }
 
     /// Tells the tool call which opened MCP session the action runs in. The
-    /// backend calls it once the session is acquired, before any approval.
+    /// backend must call it once the session is acquired and before it
+    /// approves; otherwise the hooks of this call see no instance.
     pub fn session_acquired(&self, instance: McpSessionInstance) {
         self.instance.send_replace(Some(instance));
     }
@@ -890,6 +891,22 @@ mod tests {
         assert!(!set.cancel_task(&ctx, &task.task_id).await);
         assert_eq!(hook_calls(&ext), 2);
         assert_eq!(set.task_count(), 0);
+    }
+
+    /// Issue #2224: closing a session removes its own tasks only; a task of
+    /// a newer session with the same key (other instance) stays.
+    #[tokio::test(start_paused = true)]
+    async fn test_close_removes_only_the_tasks_of_the_closing_instance() {
+        let (set, _ext, ctx, pending) = ttl_set(None);
+        let old = ctx
+            .clone()
+            .with_session_instance(Some(McpSessionInstance::new(1)));
+        let new = ctx.with_session_instance(Some(McpSessionInstance::new(2)));
+        let old_task = set.answer_as_task(&old, &pending).await.unwrap();
+        let new_task = set.answer_as_task(&new, &pending).await.unwrap();
+        set.notify_session_closed(&old).await;
+        assert!(set.task_status(&old, &old_task.task_id).await.is_none());
+        assert!(set.task_status(&new, &new_task.task_id).await.is_some());
     }
 
     /// Issue #1660: a task without ttl stays until the session closes.

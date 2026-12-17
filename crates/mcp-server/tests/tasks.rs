@@ -493,14 +493,12 @@ async fn test_task_id_of_another_client_session_is_not_found() {
     handle.shutdown().await;
 }
 
-/// Issue #2224: the task answer, `tasks/get` and the close hook carry the
-/// instance of the session the call ran in, also while the command is not
-/// decided yet.
+/// Issue #2224: the task answer and `tasks/get` carry the instance of the
+/// session the call ran in, also while the command is not decided yet.
 #[tokio::test]
 async fn test_task_hooks_carry_the_session_instance() {
     let (e, state) = ext(true);
-    let (handle, addr, finish, _gate, set) =
-        start_server_set(vec![e], Duration::from_secs(30)).await;
+    let (handle, addr, finish) = start_server(Some(e)).await;
     let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
     let task = task_of(&client, "run").await;
     client
@@ -515,11 +513,6 @@ async fn test_task_hooks_carry_the_session_instance() {
     }
     finish.notify_waiters();
     client.cancel().await.ok();
-    set.notify_session_closed(&McpCallContext::new(
-        mcp_server::McpSessionKey::new(None, None),
-        None,
-    ))
-    .await;
     handle.shutdown().await;
 }
 
