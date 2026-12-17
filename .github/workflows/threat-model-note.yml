@@ -42,8 +42,8 @@ jobs:
           # Fail closed when the base copy cannot be trusted: a symlink could
           # point out of base/, and a script from before the NUL-separated
           # list format would misread the list below and could pass a
-          # security-critical change without a note. The old script prints
-          # something else (or fails) for --print-format.
+          # security-critical change without a note. The probe below runs the
+          # base checker on a NUL list and requires its security-path verdict.
           script=base/scripts/check-threat-model-note.mjs
           for p in base base/scripts "$script" base/.github base/.github/security-paths.txt; do
             if [ -L "$p" ]; then
@@ -55,9 +55,20 @@ jobs:
             echo "::error::Base branch $BASE_REF has no regular $script or .github/security-paths.txt."
             exit 1
           fi
-          format=$(node "$script" --print-format </dev/null 2>/dev/null) || format=
-          if [ "$format" != "changed-files-nul" ]; then
-            echo "::error::The checker on base branch $BASE_REF does not support the NUL-separated changed-files list (issue #2064). Backport the updated scripts/check-threat-model-note.mjs to $BASE_REF; until then this check stays red instead of passing without a verdict."
+          probe_prefix=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' base/.github/security-paths.txt | head -n 1 | tr -d '\r')
+          if [ -z "$probe_prefix" ]; then
+            echo "::error::base/.github/security-paths.txt on base branch $BASE_REF lists no path."
+            exit 1
+          fi
+          printf 'README.md\0%sprobe\0' "$probe_prefix" > "$RUNNER_TEMP/probe-files.txt"
+          : > "$RUNNER_TEMP/probe-body.txt"
+          probe_out=$(node "$script" --changed-files "$RUNNER_TEMP/probe-files.txt" --body-file "$RUNNER_TEMP/probe-body.txt" --threat-model-updated no </dev/null 2>&1) && probe_rc=0 || probe_rc=$?
+          case "$probe_out" in
+            *"touches security-critical paths"*"${probe_prefix}probe"*) probe_ok=yes ;;
+            *) probe_ok=no ;;
+          esac
+          if [ "$probe_rc" -eq 0 ] || [ "$probe_ok" != yes ]; then
+            echo "::error::The checker on base branch $BASE_REF does not read the NUL-separated changed-files list (issue #2064): it did not flag a security path in a probe list. Backport the updated scripts/check-threat-model-note.mjs to $BASE_REF; until then this check stays red instead of passing without a verdict."
             exit 1
           fi
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"

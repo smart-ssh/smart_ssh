@@ -326,11 +326,6 @@ describe("check-threat-model-note: rules come from the checked-out script's tree
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
-  it("--print-format names the list format and nothing else", () => {
-    const r = spawnSync("node", [script, "--print-format"], { encoding: "utf8", input: "" });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toBe("changed-files-nul\n");
-  });
   it.skipIf(process.platform === "win32")("workflow step fails closed on an old base script and on symlinks in base/", () => {
     const wf = fs.readFileSync(path.resolve(__dirname, "../../../../.github/workflows/threat-model-note.yml"), "utf8");
     const step = wf.split("name: Check THREAT-MODEL.md note\n").pop()!.split("run: |\n").pop()!.replace(/^ {10}/gm, "");
@@ -368,14 +363,30 @@ describe("check-threat-model-note: rules come from the checked-out script's tree
     install(path.join(repo, "base"), current);
     let r = exec(repo);
     expect(r.status, r.stderr).toBe(1);
-    expect(r.stdout + r.stderr).not.toContain("does not support");
-    // A base script from before the NUL list format: ignores unknown flags and
-    // would report ok on an empty list. Must be refused, not trusted.
+    expect(r.stdout + r.stderr).not.toContain("does not read");
+    // A base script from before the NUL list format (stand-in: splits on
+    // newlines, so the probe list is one non-security path) exits 0 on it.
+    // Must be refused, not trusted.
+    const oldScript = [
+      'import fs from "node:fs";',
+      'const i = process.argv.indexOf("--changed-files");',
+      'const files = fs.readFileSync(process.argv[i + 1], "utf8").split("\\n");',
+      'const hit = files.some((f) => f.startsWith("crates/core/src/filter/"));',
+      'if (hit) { console.error("This pull request touches security-critical paths:\\n  - " + files.join(",")); process.exit(1); }',
+      'console.log("threat-model note ok.");',
+      "",
+    ].join("\n");
+    repo = mkRepo();
+    install(path.join(repo, "base"), oldScript);
+    r = exec(repo);
+    expect(r.status).toBe(1);
+    expect(r.stdout + r.stderr).toContain("does not read the NUL-separated");
+    // A script that exits 0 without a verdict is refused too.
     repo = mkRepo();
     install(path.join(repo, "base"), 'console.log("threat-model note ok.");\n');
     r = exec(repo);
     expect(r.status).toBe(1);
-    expect(r.stdout + r.stderr).toContain("does not support the NUL-separated");
+    expect(r.stdout + r.stderr).toContain("does not read the NUL-separated");
     // base itself, the script, its folder and the path list as symlinks.
     const target = fs.mkdtempSync(path.join(os.tmpdir(), "tmn-target-"));
     install(target, current);
