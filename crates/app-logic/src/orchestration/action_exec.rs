@@ -138,8 +138,6 @@ mod tests_activity_connection;
 mod tests_backup_reread;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
-// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
-#[cfg(test)]
 mod tests_decide;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]

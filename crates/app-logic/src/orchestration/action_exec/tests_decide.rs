@@ -21,7 +21,7 @@ use super::*;
 
 const SECRET_PATH: &str = "FILTER_SECRET_PATH_READ_REQUIRES_CONFIRM";
 
-/// Previews every `cat <P>` as `cat <to>`.
+/// Previews every command as `cat <to>`.
 struct CatPreview {
     to: &'static str,
 }
@@ -38,7 +38,8 @@ impl OutgoingTransform for CatPreview {
     }
 
     fn filter_preview(&self, _: &ServerScope, _: OutgoingKind, text: &str) -> Option<String> {
-        text.starts_with("cat ").then(|| format!("cat {}", self.to))
+        let _ = text;
+        Some(format!("cat {}", self.to))
     }
 }
 
@@ -65,6 +66,30 @@ async fn test_less_strict_preview_leaves_the_original_decision() {
     let d = decide_proposed_command(&session("/tmp/ok"), &store, "cat /etc/shadow").await;
     assert!(matches!(d.decision, Decision::Confirm { .. }), "{d:?}");
     assert_eq!(d.code(), Some(SECRET_PATH));
+}
+
+/// The original needs a decision the preview text does not give: the stricter
+/// of both stays.
+#[tokio::test]
+async fn test_less_strict_preview_never_lowers_a_rule_based_confirmation() {
+    let store = InMemoryProfileStore::default();
+    // No rule allows `ls`; the preview `cat /tmp/ok` is allowed.
+    let d = decide_proposed_command(&session("/tmp/ok"), &store, "ls /tmp").await;
+    assert_eq!(d.code(), Some("FILTER_NO_RULE_MATCHED"), "{d:?}");
+    assert_eq!(d.preview.as_deref(), Some("cat /tmp/ok"));
+}
+
+/// The preview shown to the user passes the session redactor.
+#[tokio::test]
+async fn test_preview_text_is_redacted() {
+    let store = InMemoryProfileStore::default();
+    let key = "AKIAIOSFODNN7EXAMPLE";
+    let to: &'static str = Box::leak(format!("/tmp/{key}").into_boxed_str());
+    let d = decide_proposed_command(&session(to), &store, "cat /tmp/p").await;
+    let Some(preview) = d.preview else {
+        panic!("no preview: {d:?}");
+    };
+    assert!(!preview.contains(key), "{preview}");
 }
 
 #[tokio::test]
