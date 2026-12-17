@@ -738,7 +738,8 @@ pub(super) struct ShellWord {
     pub(super) text: String,
     /// Ein Platzhalter außerhalb von Quotes — nur dann expandiert die Shell.
     unquoted_glob: bool,
-    /// `$` oder Backtick außerhalb einfacher Quotes — Variable/Substitution.
+    /// `$` außerhalb einfacher Quotes — Variable/Substitution (ein Backtick wird
+    /// getrennt über den Wortinhalt geprüft).
     expands: bool,
     /// Erstes Wort nach `|`, `;`, `&`, `(`, `)` bzw. am Anfang.
     pub(super) stage_start: bool,
