@@ -90,9 +90,9 @@ const MARKER = {
 const INVISIBLE_RE =
   /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 
-/** Shows invisible characters of a changed text as a visible escape, so a
- * change in them is never an empty highlight (`\r` → `‹CR›`, `U+200B` →
- * `‹U+200B›`). A piece that starts with a combining mark gets a leading `◌`, so
+/** Shows invisible characters of a changed text as a boxed, labelled
+ * escape (text `‹CR›` / `‹U+200B›`), so a change in them is never an empty
+ * highlight and never looks like the same text typed literally. A piece that starts with a combining mark gets a leading `◌`, so
  * the mark has a base to sit on. A tab stays as it is; a line never contains
  * `\n`. */
 function showInvisible(text: string): ReactNode {
