@@ -104,7 +104,10 @@ describe("note history diff (Spec 0030)", () => {
     // "Zeile B" wird als eine geänderte Zeile gezeigt (nur " geändert"
     // hinzugefügt) — nicht der Sprung gegen rev-3 (der zusätzlich
     // "Zeile C neu" enthielte).
-    expect(screen.getByText((_, el) => el?.tagName === "INS" && el.textContent === " geändert")).toBeInTheDocument();
+    // The <ins> starts with a screen-reader-only "Hinzugefügt: " label.
+    expect(
+      screen.getByText((_, el) => el?.tagName === "INS" && el.textContent === "Hinzugefügt:  geändert"),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Zeile B", { selector: "del" })).toBeNull();
     expect(screen.queryByText("Zeile C neu")).toBeNull();
     expect(screen.queryByText("Ursprüngliche Version")).toBeNull();
