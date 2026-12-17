@@ -11,6 +11,7 @@ use async_trait::async_trait;
 use ssh_manager_core::ai::{AiProvider, ChatMessage, MessageContent, Role};
 use ssh_manager_core::filter::{EffectiveScope, FilterEngine, PolicyRules, PolicyStore, Rule};
 use ssh_manager_core::ssh::CommandOutput;
+use ssh_manager_core::sync::lock_tolerating_poison;
 
 use super::run_chat_turn;
 use super::test_support::{test_session, MockSshTransport};
@@ -110,10 +111,7 @@ pub async fn run_chat_turn_with(setup: ChatTurnSetup) -> ChatTurnOutcome {
         let mut decisions = setup.decisions.into_iter();
         let mut answered = HashSet::new();
         loop {
-            let open: Vec<String> = emitter
-                .events
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
+            let open: Vec<String> = lock_tolerating_poison(&emitter.events)
                 .iter()
                 .filter(|(name, payload)| {
                     name == "chat-action-proposed" && payload["decision"].get("Confirm").is_some()
@@ -154,12 +152,8 @@ pub async fn run_chat_turn_with(setup: ChatTurnSetup) -> ChatTurnOutcome {
     };
 
     let history = session.ai.context.lock().await.history.clone();
-    let events = emitter
-        .events
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
-    let executed_commands = executed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let events = lock_tolerating_poison(&emitter.events).clone();
+    let executed_commands = lock_tolerating_poison(&executed).clone();
     ChatTurnOutcome {
         history,
         events,
