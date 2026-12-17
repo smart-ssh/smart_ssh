@@ -139,10 +139,10 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
   it("renders a real control character differently from its escape text typed literally", () => {
     const { container } = renderPreview("a\u200bb", "a\u200bb \u200b‹U+200B›");
     const added = container.querySelectorAll("div.flex")[1];
-    const boxes = added.querySelectorAll('[role="img"]');
+    const boxes = added.querySelectorAll("[data-invisible]");
     // Two real characters get a boxed element; the typed text stays plain.
     expect(boxes.length).toBe(2);
-    for (const b of boxes) expect(b.getAttribute("aria-label")).toBe("U+200B");
+    for (const b of boxes) expect(b.getAttribute("data-invisible")).toBe("U+200B");
     expect(added.textContent).toContain("‹U+200B›‹U+200B›");
   });
 

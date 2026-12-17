@@ -115,8 +115,7 @@ function showInvisible(text: string): ReactNode {
     out.push(
       <span
         key={idx}
-        role="img"
-        aria-label={label}
+        data-invisible={label}
         className="mx-px rounded-sm border border-current px-0.5 text-[0.85em] font-semibold"
       >
         ‹{label}›
