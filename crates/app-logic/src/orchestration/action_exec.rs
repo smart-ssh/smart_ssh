@@ -3,6 +3,8 @@
 //! vollständigen Kontext (Spec 0083: reine Verschiebung aus
 //! `orchestration.rs`, keine Verhaltensänderung).
 
+#[cfg(any(test, feature = "test-support"))]
+mod decide_proposed;
 mod decision;
 mod execute;
 mod injection;
@@ -12,6 +14,8 @@ mod propose;
 mod rejected_action;
 mod risk;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use decide_proposed::{decide_proposed_command, ProposedCommandDecision};
 pub(crate) use execute::{emit_action_error, emit_action_error_with_server_text};
 pub(crate) use injection::{
     announce_second_opinion_setup_failure, check_for_injected_instructions, INJECTION_REASON_MARKER,
@@ -134,6 +138,9 @@ mod tests_activity_connection;
 mod tests_backup_reread;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+mod tests_decide;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 mod tests_outgoing;
