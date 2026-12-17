@@ -110,6 +110,9 @@ use super::remote_files::{
 mod tests_core;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
+mod tests_action_error;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_decision_steps;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.

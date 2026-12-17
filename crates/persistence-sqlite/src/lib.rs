@@ -49,6 +49,8 @@ mod time_zone;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_action_error;
+#[cfg(test)]
 mod tests_ai_provider_extension;
 #[cfg(test)]
 mod tests_backup_store;
