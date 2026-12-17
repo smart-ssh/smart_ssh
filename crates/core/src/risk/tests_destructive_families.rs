@@ -413,7 +413,8 @@ fn redirections_after_a_dash_less_tar_bundle_do_not_hide_its_directory() {
         // a word that may vanish or merge opens the window too (an expansion
         // also asks on its own via the expansion check)
         "tar cCf a *.nomatch b /etc/ssl private",
-        "tar cCf a (x)* b /etc/ssl private",
+        "tar cCf a x(y) b /etc/ssl private",
+        "tar cCf a (x)y b /etc/ssl private",
         "tar cCf a $empty b /etc/ssl private",
         "tar cCf a b $empty /etc/ssl private",
         "tar cCf a b \"$empty\" /etc/ssl private",
@@ -421,6 +422,21 @@ fn redirections_after_a_dash_less_tar_bundle_do_not_hide_its_directory() {
         "tar cCf a \"$empty\" b /etc/ssl private",
         "tar cCf a\u{a0}b b /etc/ssl private",
         "tar cCf a\u{b}b b /etc/ssl private",
+    ] {
+        assert!(secret_path_read_reason(c).is_some(), "{c}");
+    }
+    // Redirections between the bundle and the directory of a dash-less bundle:
+    // the directory is the real argument behind them. Rated nothing at a76deb46
+    // (redirection words used up the window) and on develop (the credential
+    // directories are new in this change).
+    for c in [
+        "tar cbbbCf 2>/dev/null 2>/dev/null 20 20 20 /etc/ssl x.tgz private",
+        "tar cbbbCf 20 2>&1 2>/dev/null 20 20 /etc/ssl x.tgz private",
+        "tar cbbbCf 2> e 2>&1 20 20 20 ~/.config x.tgz gcloud",
+        "tar cvvfC 2>&1 2>/dev/null x.tgz /etc/ssl private",
+        "tar cvvfC x.tgz 2>/dev/null 2>&1 ~/.config gcloud",
+        "tar cfC x.tgz 2<x /etc/ssl private",
+        "tar cbbbfC 20 2<x 20 20 x.tgz ~/.config gcloud",
     ] {
         assert!(secret_path_read_reason(c).is_some(), "{c}");
     }
@@ -438,19 +454,21 @@ fn a_word_that_is_not_a_plain_literal_makes_every_following_word_a_candidate() {
     // Each hides how many words reach `tar`, so the directory of `cCf` may be
     // any later word: the credential directory behind it must be found.
     for c in [
-        // parenthesised glob groups (zsh, ksh, bash extglob) and qualifiers
+        // parenthesised glob groups (zsh, ksh, bash extglob) and qualifiers; none
+        // of these has a glob character outside the parentheses
         "tar cCf x.tgz @(a|b) c /etc/ssl private",
         "tar cCf x.tgz +(a) c /etc/ssl private",
         "tar cCf x.tgz !(a) c /etc/ssl private",
         "tar cCf x.tgz ?(a) c /etc/ssl private",
-        "tar cCf x.tgz *(D) c /etc/ssl private",
+        "tar cCf x.tgz a(b|c) d /etc/ssl private",
         "tar cCf x.tgz (a|b) c /etc/ssl private",
         // zsh clobber forms, also of the fd-duplication operators
         "tar cCf x.tgz >| o c /etc/ssl private",
         "tar cCf x.tgz >&| o c /etc/ssl private",
         "tar cCf x.tgz 2>&| o c /etc/ssl private",
         "tar cCf x.tgz >>| o c /etc/ssl private",
-        // zsh extended-glob characters (they vanish under nullglob)
+        // zsh extended-glob characters (they vanish under nullglob), and a quoted
+        // glob character, which the plain-literal check rejects for another reason
         "tar cCf x.tgz ^a c /etc/ssl private",
         "tar cCf x.tgz a~b c /etc/ssl private",
         "tar cCf x.tgz a# c /etc/ssl private",

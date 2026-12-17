@@ -738,7 +738,7 @@ pub(super) struct ShellWord {
     pub(super) text: String,
     /// Ein Platzhalter außerhalb von Quotes — nur dann expandiert die Shell.
     unquoted_glob: bool,
-    /// `$` außerhalb einfacher Quotes — Variable/Substitution.
+    /// `$` oder Backtick außerhalb einfacher Quotes — Variable/Substitution.
     expands: bool,
     /// Erstes Wort nach `|`, `;`, `&`, `(`, `)` bzw. am Anfang.
     pub(super) stage_start: bool,
@@ -757,7 +757,8 @@ impl ShellWord {
     /// is not part of a redirection. Any unquoted glob (it vanishes under
     /// `nullglob`, `{fd}` is a redirection part), any expansion (it can come
     /// out empty) and any word next to an unusual blank is not certain.
-    /// Callers that count arguments count only these.
+    /// Used by `secret_directory::plain_literal` to decide whether a word is a
+    /// plain literal.
     pub(super) fn certainly_an_argument(&self) -> bool {
         !(self.redirection || self.unquoted_glob || self.expands || self.split_unsure)
     }

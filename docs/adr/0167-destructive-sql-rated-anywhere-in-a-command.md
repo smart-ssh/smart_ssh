@@ -117,7 +117,7 @@ and asks rather than emulating the shell:
 - Only `tar` takes a bundle without a dash; it reads as many following words
   as a possible argument as the bundle has letters (`tar czf x.tgz f1 … f10`
   stays unrated; `scp`, `rsync`, `zip` have no such bundle). The window is
-  counted only while every word is a plain literal (letters, digits and
+  counted only while every word is a plain literal (letters and digits, Unicode ones included, and
   `_ - . / , + : @ % =`, not part of a redirection, no expansion, no unusual
   blank, not the start of a new stage). From the first word that is not,
   every following word is read as a possible directory: parenthesised glob
