@@ -7,6 +7,9 @@
 //          from `git diff --name-only --no-renames -z`) \
 //          [--threat-model-updated yes|no]   (default: no)
 //
+// The workflow refuses a base-branch copy of this script that does not flag a
+// security path in a NUL-separated probe list, so an older script cannot pass.
+//
 // `--threat-model-updated yes` is the caller's statement, computed from git in
 // the pull request checkout, that THREAT-MODEL.md is a regular file with a
 // content change (status A/M, non-zero diff). A listing alone is no update:

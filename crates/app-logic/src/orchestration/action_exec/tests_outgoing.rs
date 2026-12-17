@@ -757,7 +757,7 @@ impl OutgoingTransform for Marking {
 }
 
 /// Runs a turn until the first `chat-action-proposed` and returns its payload.
-async fn first_proposal(session: &Session, emitter: &TestEmitter) -> serde_json::Value {
+pub(super) async fn first_proposal(session: &Session, emitter: &TestEmitter) -> serde_json::Value {
     let profile_store = InMemoryProfileStore::default();
     let confirmations = ConfirmationRegistry::new();
     let turn = run_chat_turn(

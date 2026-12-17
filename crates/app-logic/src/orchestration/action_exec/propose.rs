@@ -261,7 +261,8 @@ pub(super) struct ProposeCtx<'a> {
     pub(super) origin: ActionOrigin,
     pub(super) earlier_rejection: &'a std::sync::atomic::AtomicBool,
     pub(super) action_id: ActionId,
-    /// `false` for MCP origin: nothing goes into the persisted history.
+    /// `false` for MCP origin: nothing goes into the persisted history; also
+    /// `false` in the `decide_proposed_command` test entry, which persists nothing.
     pub(super) persist: bool,
 }
 
@@ -296,7 +297,7 @@ pub(super) struct Escalated {
     /// an automatic run name.
     pub(super) evaluation: EvaluationTrace,
     /// Issue #1855: the evaluated preview of the outgoing transform, if any.
-    preview: Option<OutgoingPreview>,
+    pub(super) preview: Option<OutgoingPreview>,
     /// Issue #1855: the server scope the transform was asked under.
     transform_scope: Option<ssh_manager_core::outgoing::ServerScope>,
     /// Issue #1855: whether the transform marked the original or its preview
