@@ -321,3 +321,56 @@ async fn test_permission_denied_write_without_exec_fences_the_server_text() {
         .untrusted_content_ingested
         .load(std::sync::atomic::Ordering::SeqCst));
 }
+
+#[tokio::test]
+async fn test_unresolvable_group_note_target_leaves_an_action_error() {
+    // The session's server is not in the store, so the group cannot be resolved.
+    let session = test_session_allowing_everything(
+        vec![
+            AiEvent::ActionProposed(AiAction::ProposeNoteUpdate {
+                target: NoteTargetSelector::CurrentServerGroup,
+                new_content: "new note".to_string(),
+            }),
+            AiEvent::Done,
+        ],
+        MockSshTransport::default(),
+    );
+    run(&session, true).await;
+    assert_eq!(action_errors(&session).await, 1);
+    assert!(has_action_error(&session, "Server nicht gefunden").await);
+}
+
+#[tokio::test]
+async fn test_permission_denied_write_without_exec_redacts_the_server_text() {
+    // The mock's status text carries the path, so a secret in the path is
+    // secret text from the server.
+    let path = "/etc/x-password=Geheim-0096";
+    let session = test_session_allowing_everything(write(path), MockSshTransport::default());
+    session.set_capabilities_for_tests(SessionCapabilities {
+        shell: ShellCapability::Unknown,
+        exec: false,
+        sftp: true,
+        sftp_via_exec: false,
+    });
+    let sftp = MockSftpSession::new()
+        .with_file(path, b"old".to_vec())
+        .with_permission_denied(path);
+    session.set_sftp_for_tests(Box::new(sftp)).await;
+    let emitter = TestEmitter::default();
+    let confirmations = ConfirmationRegistry::new();
+    let store = InMemoryProfileStore::default();
+    let turn = run_chat_turn(&session, Uuid::new_v4(), &emitter, &store, &confirmations);
+    tokio::join!(
+        turn,
+        approve_first_proposed_action(&emitter, &confirmations)
+    );
+    assert_eq!(action_errors(&session).await, 1);
+    // The path the AI chose stays in the fence's source name; the server's
+    // status text, which repeats it, is redacted.
+    assert!(has_action_error(&session, "keine Schreibrechte für [REDACTED]").await);
+    assert!(!has_action_error(&session, "Schreibrechte für /etc").await);
+    let events = format!("{:?}", emitter.events.lock().unwrap());
+    assert!(events.contains("chat-error"), "{events}");
+    assert!(events.contains("Schreibrechte für [REDACTED]"), "{events}");
+    assert!(!events.contains("Schreibrechte für /etc"), "{events}");
+}
