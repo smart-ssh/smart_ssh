@@ -242,7 +242,10 @@ and before server notes are returned to an MCP client
 The redactor recognises a **finite list of known secret formats**:
 
 - private key blocks (`-----BEGIN … PRIVATE KEY-----`);
-- `password=`, `token=`, `api_key=`-style assignments;
+- `password=`, `token=`, `api_key=`-style assignments, also for longer key
+  names (`SECRET_KEY=`, `db_password=`, `"apiKey":`) and with the whole
+  value of a multi-word passphrase or YAML block scalar
+  ([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md));
 - well-known token formats: AWS, GitHub, GitLab, Slack, Stripe, Google, npm,
   Anthropic, OpenAI, OpenRouter, Hugging Face, Twilio, SendGrid, JWTs,
   Azure `AccountKey=`;
@@ -260,6 +263,13 @@ The redactor recognises a **finite list of known secret formats**:
   ([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md),
   [ADR 0087](docs/adr/0087-command-line-password-redaction-boundaries.md));
 - the stored sudo password of the current server, if one exists.
+
+Limits that stay for key names: a name without a credential keyword and
+without a secret stem in front of `key` (`credential_blob`) is not masked; for
+names that only the newer rules know (a keyword with a suffix, `…_KEY` stems)
+only a value on the line of the key is masked; in the live view a block scalar
+longer than the hold limit ends the live display of that stream
+([Spec 0095](docs/specs/0095-redactor-command-line-passwords-and-tokens.md) §5).
 
 New patterns were added in
 [Spec 0068](docs/specs/0068-security-hardening-prelaunch.md),
