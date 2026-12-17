@@ -183,3 +183,4 @@
 | 0177 | Notifications for waiting requests: decisions the issue left open | Accepted | [0177-pending-request-notification-decisions.md](0177-pending-request-notification-decisions.md) |
 | 0178 | Deleting an AI provider: row and key in one transaction | Accepted | [0178-ai-provider-delete-row-and-key-in-one-transaction.md](0178-ai-provider-delete-row-and-key-in-one-transaction.md) |
 | 0179 | Shell tokenizer: decisions where the issue is narrowed | Accepted | [0179-shell-tokenizer-decisions.md](0179-shell-tokenizer-decisions.md) |
+| 0180 | Redactor: secret key names, multi-word values and block scalars | Accepted | [0180-redactor-key-names-and-multi-word-values.md](0180-redactor-key-names-and-multi-word-values.md) |
