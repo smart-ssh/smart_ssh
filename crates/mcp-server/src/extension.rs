@@ -492,8 +492,11 @@ pub trait McpExtension: Send + Sync + 'static {
 
     /// Called when `propose_command` is received from a client that
     /// announced the tasks extension (`ctx.tasks_announced()`). `Some`
-    /// answers the call at once with that task: the confirmation timeout does
-    /// not apply to it, and the action card stays until decided or the MCP
+    /// answers the call with that task as soon as the call's session is
+    /// acquired (that wait is bounded by the confirmation timeout; a call
+    /// without a session, or whose session has already closed, behaves as
+    /// without tasks and the answer is discarded). The confirmation timeout
+    /// does not apply to the task, and the action card stays until decided or the MCP
     /// session closes. `pending` resolves with the decision; nothing runs
     /// without the user's approval. The first extension returning `Some`
     /// wins; the task id must not be in use already, else the answer is
@@ -783,7 +786,8 @@ impl ExtensionSet {
     pub async fn notify_session_closed(&self, ctx: &McpCallContext) {
         // A closing session takes its own tasks along: with an instance a
         // task of a newer session of the same key stays, while a task without
-        // an instance (no session was acquired) of the key goes too.
+        // an instance (defensive: tasks are bound only with a session) of the key
+        // goes too.
         {
             let mut tasks = lock_tolerating_poison(&self.tasks);
             tasks.retain(|_, owner| match (ctx.instance, owner.instance) {
