@@ -44,17 +44,21 @@ export type WorkMeter = { scanned: number };
 /** From this length on, a word mixing letters and digits looks like a key,
  * hash or base64 run. */
 const KEY_LIKE_MIN_CHARS = 12;
-/** A word this long or longer that is mostly hexadecimal digits (all but
- * [`HEX_WORD_MAX_OTHER`] characters) and holds a letter looks like a hash or
- * key (git short hash, checksum, a hex value with a typo or a prefix). */
+/** A word this long or longer that is mostly hexadecimal digits (see
+ * [`HEX_WORD_SHARE_NUM`]) looks like a hash, key or long number (git short hash, checksum, a hex value with a typo or a prefix). */
 const HEX_WORD_MIN_CHARS = 7;
-const HEX_WORD_MAX_OTHER = 2;
+/** A word is mostly hex when at least this share (numerator/denominator) of
+ * its characters are hex digits. Above one half would also catch
+ * `webserver01` (6 of 11), which must stay refinable. */
+const HEX_WORD_SHARE_NUM = 2;
+const HEX_WORD_SHARE_DEN = 3;
 /** A run of this many hex pieces of two or more characters (`aa:bb:cc`,
  * `8-4-4-4-12`) looks like a fingerprint, MAC address or UUID when at least
  * one piece has a letter, or this many plus one when all are digits. */
 const HEX_PIECES_MIN = 3;
 const LETTER_RE = /\p{L}/u;
 const DIGIT_RE = /\p{N}/u;
+const ESCAPE_RE = /^[xXuU]([0-9a-fA-F]{2,})$/;
 const HEX_RE = /^[0-9a-fA-F]+$/;
 const HEX_LETTER_RE = /[a-fA-F]/;
 const HEX_CHAR_RE = /[0-9a-fA-F]/;
@@ -72,16 +76,20 @@ function isBlank(text: string, meter?: WorkMeter): boolean {
   return text.trim() === "";
 }
 
-/** Whether `word` has [`HEX_WORD_MIN_CHARS`] or more characters, at most
- * [`HEX_WORD_MAX_OTHER`] of them not hex digits, and a letter (so plain
- * numbers like dates stay refinable). One pass, stops at the third other. */
+/** Whether `word` has [`HEX_WORD_MIN_CHARS`] or more characters and at least
+ * two thirds of them are hex digits. No letter is needed: a long number counts
+ * like a hash. One pass. */
 function isMostlyHexWord(word: string): boolean {
-  if (word.length < HEX_WORD_MIN_CHARS) return false;
-  let other = 0;
+  let hex = 0;
+  let total = 0;
   for (const ch of word) {
-    if (!HEX_CHAR_RE.test(ch) && ++other > HEX_WORD_MAX_OTHER) return false;
+    total++;
+    if (HEX_CHAR_RE.test(ch)) hex++;
   }
-  return LETTER_RE.test(word);
+  return (
+    total >= HEX_WORD_MIN_CHARS &&
+    hex * HEX_WORD_SHARE_DEN >= total * HEX_WORD_SHARE_NUM
+  );
 }
 
 function isHexRun(pieces: number, letter: boolean): boolean {
@@ -90,7 +98,7 @@ function isHexRun(pieces: number, letter: boolean): boolean {
 
 /** For every token whether it lies in a key-like run: a maximal stretch of
  * non-whitespace tokens that contains a word of 12+ characters mixing letters
- * and digits, a word of 7+ characters that is mostly hex digits, or hex pieces
+ * and digits, a word of 7+ characters of which two thirds or more are hex digits, or hex pieces
  * of a fingerprint/MAC/UUID. Such values are never refined to characters, and
  * their separators do not count towards line similarity: two unrelated keys
  * must not read as one edited line (ADR 0179). One pass over the tokens. */
@@ -116,7 +124,11 @@ function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
     if (meter) meter.scanned += t.length;
     if (!isWord(t)) continue;
     // `0xdeadbeef` is a hex value like `deadbeef`: judge the digits only.
-    const hex = /^0[xX]/.test(t) ? t.slice(2) : t;
+    // `\x41` / `\u00e9` escapes are hex pieces too: judge the digits after
+    // the `x`/`u` when a backslash precedes.
+    const escape =
+      k > 0 && tokens[k - 1] === "\\" ? ESCAPE_RE.exec(t)?.[1] : undefined;
+    const hex = escape ?? (/^0[xX]/.test(t) ? t.slice(2) : t);
     if (isMostlyHexWord(hex)) keyLike = true;
     if (HEX_RE.test(hex)) {
       const letter = HEX_LETTER_RE.test(hex);

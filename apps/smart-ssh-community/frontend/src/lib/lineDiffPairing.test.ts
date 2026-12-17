@@ -514,6 +514,22 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
     }
   });
 
+  it("never refines a hex run written as escape sequences", () => {
+    const next = rng(77);
+    for (let n = 0; n < 25; n++) {
+      const make = () =>
+        Array.from({ length: 6 }, () => `\\x${hexOf(next, 2)}`).join("");
+      expect(
+        diffLines(`s: "${make()}"`, `s: "${make()}"`).map((l) => l.type),
+      ).toEqual(["removed", "added"]);
+    }
+    const make = () =>
+      Array.from({ length: 4 }, () => `\\u${hexOf(next, 4)}`).join("");
+    expect(
+      diffLines(`s: "${make()}"`, `s: "${make()}"`).map((l) => l.type),
+    ).toEqual(["removed", "added"]);
+  });
+
   it("treats a 0x-prefixed hex value like the bare hex value", () => {
     expect(
       joinKinds(diffInline("v 0xdeadbeef", "v 0xdeadbeaf"), ["removed"]),
@@ -530,34 +546,39 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
 
   it("never refines a word of 7+ characters that is mostly hex digits (ADR 0179)", () => {
     const next = rng(2122);
-    // Random pairs of hex values with up to two non-hex characters, in any
+    // Random pairs of hex values with up to a third non-hex characters, in any
     // position and any length from 7 to 16: always whole removed/added lines.
     for (let n = 0; n < 200; n++) {
       const make = () => {
         const len = 7 + Math.floor(next() * 10);
         const chars = hexOf(next, len).split("");
-        for (let k = Math.floor(next() * 3); k > 0; k--) {
+        for (let k = Math.floor((next() * len) / 3); k > 0; k--) {
           chars[Math.floor(next() * len)] = "xyzgGkq"[Math.floor(next() * 7)];
         }
-        // The word must keep a letter; digit-only words are numbers.
-        chars[0] = "a";
         return chars.join("");
       };
       const lines = diffLines(`id: ${make()}`, `id: ${make()}`);
       expect(lines.map((l) => l.type)).toEqual(["removed", "added"]);
     }
+    // One character of a shared value changes: still whole words.
+    for (let n = 0; n < 100; n++) {
+      const v = hexOf(next, 8 + Math.floor(next() * 12));
+      const at = Math.floor(next() * v.length);
+      const w = v.slice(0, at) + (v[at] === "0" ? "1" : "0") + v.slice(at + 1);
+      expect(diffLines(`id: ${v}`, `id: ${w}`).map((l) => l.type)).toEqual([
+        "removed",
+        "added",
+      ]);
+    }
     expect(
       joinKinds(diffInline("tag deadbeef", "tag deadbexf"), ["removed"]),
     ).toBe("deadbeef");
-    expect(
-      joinKinds(diffInline("tag feedback", "tag feedbacs"), ["added"]),
-    ).toBe("feedbacs");
     expect(
       joinKinds(diffInline("tag deadbexf", "tag deadbexg"), ["removed"]),
     ).toBe("deadbexf");
   });
 
-  it("pins the edges of the mostly-hex rule: 7 characters, two others, three others", () => {
+  it("pins the edges of the mostly-hex rule: 7 characters, two thirds hex", () => {
     // Exactly two non-hex characters: whole word.
     expect(joinKinds(diffInline("t deadbexg", "t deadbexh"), ["removed"])).toBe(
       "deadbexg",
@@ -566,10 +587,14 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
     expect(joinKinds(diffInline("t abcdef0", "t abcdef1"), ["removed"])).toBe(
       "abcdef0",
     );
-    // Three non-hex characters: still refined to the changed character.
+    // Below two thirds hex (5 of 8): still refined to the changed character.
     expect(joinKinds(diffInline("t deadbxyg", "t deadbxyh"), ["removed"])).toBe(
       "g",
     );
+    // Exactly two thirds (6 of 9): whole word.
+    expect(
+      joinKinds(diffInline("t deadbxyg9", "t deadbxyh9"), ["removed"]),
+    ).toBe("deadbxyg9");
     // 6 characters: still refined.
     expect(joinKinds(diffInline("t abcde0", "t abcde1"), ["removed"])).toBe(
       "0",
@@ -585,8 +610,9 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
         "removed",
       ]),
     ).toBe("1");
+    // A long number counts like a hash: whole word.
     expect(joinKinds(diffInline("n 12345678", "n 12345679"), ["removed"])).toBe(
-      "8",
+      "12345678",
     );
     expect(joinKinds(diffInline("x decade", "x decide"), ["removed"])).toBe(
       "a",
