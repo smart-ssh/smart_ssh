@@ -170,6 +170,7 @@
 | 0164 | ONNX Runtime license texts are committed, not taken from a crate | Accepted | [0164-onnx-runtime-license-texts-committed.md](0164-onnx-runtime-license-texts-committed.md) |
 | 0165 | Filter: commands that another program runs | Accepted | [0165-filter-commands-run-by-other-programs.md](0165-filter-commands-run-by-other-programs.md) |
 | 0166 | AI provider kinds contributed by the embedding application | Accepted | [0166-ai-provider-kinds-from-the-embedding-app.md](0166-ai-provider-kinds-from-the-embedding-app.md) |
+| 0167 | Destructive SQL is rated red anywhere in a command | Accepted | [0167-destructive-sql-rated-anywhere-in-a-command.md](0167-destructive-sql-rated-anywhere-in-a-command.md) |
 | 0168 | The real-app upgrade path starts on an already converted database | Accepted | [0168-real-app-upgrade-path-seeded-converted.md](0168-real-app-upgrade-path-seeded-converted.md) |
 | 0169 | Data directory trust check: deliberate decisions | Accepted | [0169-data-directory-trust-check-decisions.md](0169-data-directory-trust-check-decisions.md) |
 | 0170 | Parent chain check for the data directory override | Accepted | [0170-data-dir-parent-chain-check.md](0170-data-dir-parent-chain-check.md) |
@@ -181,4 +182,5 @@
 | 0176 | Shell syntax in its own crate | Accepted | [0176-shell-syntax-in-its-own-crate.md](0176-shell-syntax-in-its-own-crate.md) |
 | 0177 | Notifications for waiting requests: decisions the issue left open | Accepted | [0177-pending-request-notification-decisions.md](0177-pending-request-notification-decisions.md) |
 | 0178 | Deleting an AI provider: row and key in one transaction | Accepted | [0178-ai-provider-delete-row-and-key-in-one-transaction.md](0178-ai-provider-delete-row-and-key-in-one-transaction.md) |
-| 0179 | Diff preview: refine to characters only inside short words | Accepted | [0179-diff-preview-refine-only-short-words.md](0179-diff-preview-refine-only-short-words.md) |
+| 0179 | Shell tokenizer: decisions where the issue is narrowed | Accepted | [0179-shell-tokenizer-decisions.md](0179-shell-tokenizer-decisions.md) |
+| 0180 | Diff preview: refine to characters only inside short words | Accepted | [0180-diff-preview-refine-only-short-words.md](0180-diff-preview-refine-only-short-words.md) |

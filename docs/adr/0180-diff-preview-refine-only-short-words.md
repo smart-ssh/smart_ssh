@@ -1,4 +1,4 @@
-# ADR 0179 — Diff preview: refine to characters only inside short words
+# ADR 0180 — Diff preview: refine to characters only inside short words
 
 ## Status
 
