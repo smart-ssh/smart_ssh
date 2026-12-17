@@ -93,13 +93,15 @@ async fn run_script_with(
     let confirmations = ConfirmationRegistry::new();
 
     let turn = async {
-        run_chat_turn(
+        // Boxed: the turn future is large and would otherwise inflate every
+        // caller's future past clippy's size limit.
+        Box::pin(run_chat_turn(
             &session,
             Uuid::new_v4(),
             &emitter,
             &profile_store,
             &confirmations,
-        )
+        ))
         .await;
         true
     };

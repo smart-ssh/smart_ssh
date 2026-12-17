@@ -403,6 +403,7 @@
     "discardedAfterReconnect": "Verworfen, nachdem die Verbindung neu aufgebaut wurde. Es wurde nichts ausgeführt.",
     "expiredTimeout": "Nicht rechtzeitig beantwortet und verworfen. Es wurde nichts ausgeführt.",
     "expiredUnknown": "Diese Anfrage ist nicht mehr offen. Es wurde nichts ausgeführt.",
+    "outgoingPreview": "Wird ausgeführt als",
     "usesStoredSudoPassword": "Wird mit hinterlegtem Sudo-Passwort ausgeführt.",
     "writeMayUseStoredSudoPassword": "Fehlen die Rechte zum Schreiben, schreibt die App mit dem hinterlegten Sudo-Passwort (sudo).",
     "takeIntoNote": "In Notiz übernehmen",
@@ -669,6 +670,7 @@
     "FILTER_RULE_CONFIRM": "Regel erfordert Bestätigung",
     "FILTER_NO_RULE_MATCHED": "Keine passende Regel gefunden",
     "FILTER_RULE_PATTERN_INVALID": "Ungültiges Muster in einer Filterregel. Bitte das Muster korrigieren.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Dieser Server existiert nicht mehr. Wählen Sie einen anderen Server oder einen anderen Scope für die Regel.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Serverinhalt wurde in dieser Sitzung bereits eingelesen – erfordert Bestätigung",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Möglicher Versuch, Anweisungen über Serverinhalt einzuschleusen, erkannt – erfordert Bestätigung",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Über MCP angefragt – erfordert immer Bestätigung",
@@ -731,10 +733,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "Eine Datei oder ein Ordner mit diesem Namen existiert bereits",
     "SSH_SFTP_TREE_CHANGED": "Der Ordner hat sich während der Aktion verändert (ein Ordner darin wurde ersetzt); sie hat dort angehalten. Prüfe den Ordner und starte die Aktion dann erneut",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Die Datei ist größer als ihre gemeldete Größe (z. B. eine Spezialdatei unter /proc); die Sicherung wurde abgebrochen, die Datei blieb unverändert",
+    "SSH_SFTP_BACKUP_CHANGED": "Die Datei hat sich während der Sicherung geändert; die Sicherung wurde abgebrochen, die Datei wurde nicht geschrieben",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Schlüsseldatei auf diesem Gerät nicht gefunden",
     "SSH_NO_COMMON_ALGORITHM": "Kein gemeinsamer SSH-Algorithmus mit dem Server. Dessen SSH-Software ist zu alt oder zu streng konfiguriert. Aktualisiere sie oder aktiviere moderne Algorithmen.",
     "EDIT_COPY_PROGRAM_REFUSED": "Dieses Programm kann nicht für einen Dateityp verwendet werden: Es ist eine Shell, ein Interpreter, ein Terminal, ein Planer oder Starter, ein von einem Interpreter ausgeführtes Skript oder keine Programmdatei, liegt in den eigenen Ordnern der App oder im Download-Ordner oder wurde nicht gefunden. Wähle unter Einstellungen → Dateien ein anderes Programm.",
-    "EDIT_COPY_PROGRAM_TYPE": "Dieser Dateityp kann als Programm laufen und wird nicht mit dem Standardprogramm geöffnet. Lege unter Einstellungen → Dateien ein Programm für diesen Dateityp fest."
+    "EDIT_COPY_PROGRAM_TYPE": "Dieser Dateityp kann als Programm laufen und wird nicht mit dem Standardprogramm geöffnet. Lege unter Einstellungen → Dateien ein Programm für diesen Dateityp fest.",
+    "EDIT_COPY_NO_PROGRAM": "Kein Programm auf diesem Computer öffnet diesen Dateityp. Lege unter Einstellungen → Dateien ein Programm für diesen Dateityp fest."
   },
   "mcpServer": {
     "hint": "Externe MCP-Clients können darüber Kommandos, Datei-Lese-/Schreibzugriffe und Notiz-Aktualisierungen auf freigegebenen Servern vorschlagen — jede Anfrage landet immer bei einer Bestätigung in der App, unabhängig von bestehenden Allow-Regeln.",
@@ -1518,6 +1522,13 @@
     "seconds30": "30 Sekunden",
     "seconds60": "60 Sekunden",
     "minutes5": "5 Minuten"
+  },
+  "pendingRequests": {
+    "label": "Wartende Anfragen",
+    "notify": "Bei wartenden Anfragen benachrichtigen",
+    "notifyHint": "Ist das Fenster im Hintergrund und wartet etwas auf dich (Freigabe, Passwort, Host-Key, Frage), erscheint eine Systembenachrichtigung.",
+    "attention": "App-Symbol bei wartenden Anfragen springen/blinken lassen",
+    "attentionHint": "Das Dock-Symbol springt, die Taskleistenschaltfläche blinkt oder das Fenster bekommt einen Dringlichkeitshinweis, bis du zurückkehrst."
   },
   "voice": {
     "start": "Spracheingabe starten",

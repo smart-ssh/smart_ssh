@@ -57,6 +57,7 @@ async fn edit_then_approve(edited: &str) -> (Vec<String>, bool) {
         String::new(),
         String::new(),
         false,
+        crate::orchestration::outgoing::EvaluatedOutgoing::default(),
         &rejection,
     )
     .await;
@@ -148,7 +149,13 @@ fn markers() -> SudoMarkers {
 }
 
 fn prepared(command: &str, password: Option<std::sync::Arc<SecretString>>) -> PreparedCommand {
-    PreparedCommand::new(command.to_string(), None, password, markers(), true)
+    PreparedCommand::new(
+        command.to_string(),
+        None,
+        password,
+        markers(),
+        CommandShell::Posix,
+    )
 }
 
 /// Spec 0018, Abschnitt 5: the stored sudo password is handed to the
@@ -213,7 +220,7 @@ fn test_sudo_password_needs_the_shown_and_the_sent_command_to_qualify() {
         wire("sudo ls; cat"),
         secret("pw"),
         markers(),
-        true,
+        CommandShell::Posix,
     );
     assert_eq!(chained_wire.wire_text(), "sudo ls; cat");
     assert!(chained_wire.sudo_feed().is_none());
@@ -224,7 +231,7 @@ fn test_sudo_password_needs_the_shown_and_the_sent_command_to_qualify() {
         wire("sudo ls"),
         secret("pw"),
         markers(),
-        true,
+        CommandShell::Posix,
     );
     assert_eq!(plain_shown.wire_text(), "sudo ls");
     assert!(plain_shown.sudo_feed().is_none());
@@ -474,7 +481,7 @@ async fn test_sudo_on_a_non_posix_shell_needs_confirmation_and_keeps_the_form() 
     ran.stdout = format!("{DONE}\nran\n").into_bytes();
     let transport = MockSshTransport::default().with_response(sudo_fed_other_shell("sudo ls"), ran);
     let (events, calls) =
-        run_with_stored_password_on("sudo ls", transport, Some(false), CommandShell::Other).await;
+        run_with_stored_password_on("sudo ls", transport, Some(false), CommandShell::Status).await;
 
     let proposed = events
         .iter()
@@ -490,6 +497,31 @@ async fn test_sudo_on_a_non_posix_shell_needs_confirmation_and_keeps_the_form() 
     assert!(calls[0].0.ends_with("; exit $status"), "{calls:?}");
 }
 
+/// Spec 0018, Abschnitt 5/9 (issue #2024): a shell that is not known to have
+/// `$status` may be POSIX with `set -u` or an inherited `status` variable,
+/// where `exit $status` fails or reports a wrong code. A plain call runs
+/// unchanged without the password and the result says why.
+#[tokio::test]
+async fn test_sudo_on_an_unknown_shell_gets_no_password() {
+    let transport = MockSshTransport::default()
+        .with_response("sudo ls", failed("sudo: a password is required"));
+    let (events, calls) =
+        run_with_stored_password_on("sudo ls", transport, Some(false), CommandShell::Other).await;
+
+    assert!(calls.is_empty(), "{calls:?}");
+    let proposed = events
+        .iter()
+        .find(|(name, _)| name == "chat-action-proposed")
+        .map(|(_, payload)| payload.clone())
+        .expect("a proposal");
+    assert_eq!(proposed["usesStoredSudoPassword"], false, "{proposed}");
+    let stderr = result_stderr(&events);
+    assert!(
+        stderr.ends_with(&format!("{SUDO_NOTE_UNKNOWN_SHELL}\n")),
+        "{stderr}"
+    );
+}
+
 /// Spec 0018, Abschnitt 9: csh reads a backslash inside double quotes
 /// literally, so a call that is one simple command for a POSIX shell can be
 /// a background chain there whose other part reads stdin. On a session whose
@@ -502,7 +534,7 @@ async fn test_sudo_with_shell_syntax_on_a_non_posix_shell_gets_no_password() {
     let transport =
         MockSshTransport::default().with_response(command, failed("sudo: a password is required"));
     let (events, calls) =
-        run_with_stored_password_on(command, transport, Some(false), CommandShell::Other).await;
+        run_with_stored_password_on(command, transport, Some(false), CommandShell::Status).await;
 
     assert!(calls.is_empty(), "{calls:?}");
     let proposed = events
@@ -511,6 +543,26 @@ async fn test_sudo_with_shell_syntax_on_a_non_posix_shell_gets_no_password() {
         .map(|(_, payload)| payload.clone())
         .expect("a proposal");
     assert_eq!(proposed["usesStoredSudoPassword"], false, "{proposed}");
+    let stderr = result_stderr(&events);
+    assert!(
+        stderr.ends_with(&format!("{SUDO_NOTE_OTHER_SHELL}\n")),
+        "{stderr}"
+    );
+}
+
+/// Spec 0018, Abschnitt 9: zsh expands a word starting with `=` to a path, so
+/// `sudo =id` is a different command there; on a recognised non-POSIX shell
+/// it runs unchanged without the password.
+#[tokio::test]
+async fn test_sudo_with_a_zsh_expansion_word_gets_no_password() {
+    let command = "sudo =id";
+    assert!(ssh_manager_core::filter::is_plain_sudo_invocation(command));
+    let transport =
+        MockSshTransport::default().with_response(command, failed("sudo: a password is required"));
+    let (events, calls) =
+        run_with_stored_password_on(command, transport, Some(false), CommandShell::Status).await;
+
+    assert!(calls.is_empty(), "{calls:?}");
     let stderr = result_stderr(&events);
     assert!(
         stderr.ends_with(&format!("{SUDO_NOTE_OTHER_SHELL}\n")),

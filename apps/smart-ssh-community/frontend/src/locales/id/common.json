@@ -402,6 +402,7 @@
     "discardedAfterReconnect": "Dibuang setelah koneksi dibuat ulang. Tidak ada yang dijalankan.",
     "expiredTimeout": "Tidak dijawab tepat waktu dan dibuang. Tidak ada yang dijalankan.",
     "expiredUnknown": "Permintaan ini tidak lagi tertunda. Tidak ada yang dijalankan.",
+    "outgoingPreview": "Akan dijalankan sebagai",
     "usesStoredSudoPassword": "Dijalankan dengan kata sandi sudo yang tersimpan.",
     "writeMayUseStoredSudoPassword": "Jika izin tulis tidak ada, aplikasi menulis menggunakan kata sandi sudo yang tersimpan (sudo).",
     "takeIntoNote": "Masukkan ke catatan",
@@ -667,6 +668,7 @@
     "FILTER_RULE_CONFIRM": "Aturan memerlukan konfirmasi",
     "FILTER_NO_RULE_MATCHED": "Tidak ada aturan yang cocok",
     "FILTER_RULE_PATTERN_INVALID": "Pola tidak valid pada aturan filter. Mohon perbaiki polanya.",
+    "FILTER_RULE_SERVER_NOT_FOUND": "Server ini sudah tidak ada. Pilih server lain atau cakupan lain untuk aturan ini.",
     "FILTER_POST_INGEST_REQUIRES_CONFIRM": "Konten server sudah dibaca selama sesi ini – memerlukan konfirmasi",
     "FILTER_INJECTION_SUSPECTED_REQUIRES_CONFIRM": "Kemungkinan upaya menyisipkan instruksi melalui konten server terdeteksi – memerlukan konfirmasi",
     "FILTER_MCP_ORIGIN_REQUIRES_CONFIRM": "Diminta melalui MCP – selalu memerlukan konfirmasi",
@@ -729,10 +731,12 @@
     "SSH_SFTP_ALREADY_EXISTS": "File atau folder dengan nama ini sudah ada",
     "SSH_SFTP_TREE_CHANGED": "Folder berubah saat tindakan berjalan (folder di dalamnya diganti); tindakan berhenti di sana. Periksa folder, lalu jalankan tindakan lagi",
     "SSH_SFTP_BACKUP_SIZE_MISMATCH": "Berkas lebih besar dari ukuran yang dilaporkan (misalnya berkas khusus di /proc); pencadangan dibatalkan dan berkas tidak diubah",
+    "SSH_SFTP_BACKUP_CHANGED": "File berubah saat dicadangkan, sehingga pencadangan dibatalkan dan file tidak ditulis",
     "KEY_FILE_NOT_FOUND_ON_DEVICE": "Berkas kunci tidak ditemukan di perangkat ini",
     "SSH_NO_COMMON_ALGORITHM": "Tidak ada algoritma SSH yang sama dengan server. Perangkat lunak SSH-nya terlalu lama atau terlalu ketat. Perbarui atau aktifkan algoritma modern.",
     "EDIT_COPY_PROGRAM_REFUSED": "Program ini tidak dapat dipakai untuk jenis berkas: ini adalah shell, interpreter, terminal, penjadwal, atau peluncur, skrip yang dijalankan interpreter atau bukan berkas program, berada di folder milik aplikasi atau folder unduhan, atau tidak ditemukan. Pilih aplikasi lain di Pengaturan → Berkas.",
-    "EDIT_COPY_PROGRAM_TYPE": "Jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan. Atur aplikasi untuk jenis ini di Pengaturan → Berkas."
+    "EDIT_COPY_PROGRAM_TYPE": "Jenis berkas ini dapat berjalan sebagai program, sehingga tidak dibuka dengan aplikasi bawaan. Atur aplikasi untuk jenis ini di Pengaturan → Berkas.",
+    "EDIT_COPY_NO_PROGRAM": "Tidak ada program di komputer ini yang membuka jenis berkas ini. Atur aplikasi untuk jenis ini di Pengaturan → Berkas."
   },
   "mcpServer": {
     "hint": "Klien MCP eksternal dapat menggunakan ini untuk mengusulkan perintah, pembacaan/penulisan berkas, dan pembaruan catatan pada server yang masuk daftar izin — setiap permintaan selalu memerlukan konfirmasi di aplikasi, terlepas dari aturan izin yang ada.",
@@ -1506,6 +1510,13 @@
     "seconds30": "30 detik",
     "seconds60": "60 detik",
     "minutes5": "5 menit"
+  },
+  "pendingRequests": {
+    "label": "Permintaan yang menunggu",
+    "notify": "Beri tahu saat ada permintaan yang menunggu",
+    "notifyHint": "Saat jendela berada di latar belakang dan ada yang menunggu Anda (persetujuan, kata sandi, kunci host, pertanyaan), notifikasi sistem muncul.",
+    "attention": "Lompatkan/kedipkan ikon aplikasi saat ada permintaan yang menunggu",
+    "attentionHint": "Ikon Dock melompat, tombol bilah tugas berkedip, atau jendela mendapat tanda mendesak sampai Anda kembali."
   },
   "voice": {
     "start": "Mulai input suara",

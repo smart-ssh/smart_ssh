@@ -7,6 +7,7 @@ use ssh_manager_core::filter::{
 };
 use ssh_manager_core::profiles::{AiAction, PostIngestPolicy};
 use ssh_manager_core::risk::{RiskAssessment, RiskLevel, RuleBasedRiskClassifier};
+use ssh_manager_core::ssh::CommandShell;
 
 use crate::session::Session;
 use crate::state::SessionId;
@@ -123,8 +124,48 @@ pub(super) fn escalation_facts(
         earlier_rejection: false,
         server_tags_unavailable: false,
         shell_not_posix: matches!(action, AiAction::SuggestCommand { .. })
-            && !session.safety.posix_shell.load(SeqCst),
+            && session.safety.command_shell() != CommandShell::Posix,
     }
+}
+
+/// Issue #1855: the preview of the outgoing transform is a second text the
+/// text-derived steps (secret path, `sftp-server`, red risk, post-ingest,
+/// stored sudo password, inserted-secret mark) look at. The original's finding
+/// stays; the preview's fills in where the original has none, and the boolean
+/// steps apply if either text needs them. The destructuring is exhaustive on purpose: a new fact
+/// must be classified here as text-derived or session/origin-derived.
+pub(super) fn merge_preview_facts(
+    facts: &mut super::super::escalation::EscalationFacts,
+    session: &Session,
+    preview: &OutgoingPreview,
+    transform_scope: Option<&ssh_manager_core::outgoing::ServerScope>,
+) {
+    let action = preview.action();
+    let assessment = risk_assessment_for_action(&action);
+    let super::super::escalation::EscalationFacts {
+        secret_path,
+        sftp_server,
+        red_risk_reason,
+        post_ingest_escalates,
+        uses_stored_sudo_password,
+        transform_marks_text,
+        // Session state or origin: not derived from the preview's text.
+        injection_suspected: _,
+        injection_reason: _,
+        injection_check_unavailable: _,
+        mcp_origin: _,
+        earlier_rejection: _,
+        server_tags_unavailable: _,
+        shell_not_posix: _,
+    } = escalation_facts(session, &action, assessment.as_ref(), transform_scope);
+    facts.secret_path = facts.secret_path.take().or(secret_path);
+    facts.sftp_server = facts.sftp_server.take().or(sftp_server);
+    facts.post_ingest_escalates |= post_ingest_escalates;
+    facts.uses_stored_sudo_password |= uses_stored_sudo_password;
+    // The transform is asked about the preview too: with chained transforms a
+    // later one may mark (insert a secret into) only its predecessor's output.
+    facts.transform_marks_text |= transform_marks_text;
+    facts.red_risk_reason = facts.red_risk_reason.take().or(red_risk_reason);
 }
 
 /// Issue #596: the escalation code that does not depend on the user's choice,
@@ -258,5 +299,35 @@ pub(super) fn escalate_data_risk(
     match second_opinion {
         Some((ai_level, ai_reason)) if ai_level > rule_based_level => (ai_level, Some(ai_reason)),
         _ => (rule_based_level, rule_based_reason),
+    }
+}
+
+/// Spec 0020, Abschnitt 4.1/4.2: `ReadRemoteFile`/`WriteRemoteFile` werden
+/// für die Filter-Engine-Auswertung auf Pseudokommandos abgebildet
+/// (`sftp-read <pfad>`/`sftp-write <pfad>`) — dieselbe Präzedenz-Kette wie
+/// für Shell-Kommandos, kein zweites paralleles Regelkonzept.
+pub(super) fn sftp_read_pseudo_command(path: &str) -> String {
+    format!("sftp-read {path}")
+}
+
+pub(super) fn sftp_write_pseudo_command(path: &str) -> String {
+    format!("sftp-write {path}")
+}
+
+/// Spec 0026, Abschnitt 2, Punkt 5: synchron beim Erzeugen des
+/// `chat-action-proposed`-Events berechnet, für exakt dieselben drei
+/// Aktionstypen, die die Filter-Engine kennt (`evaluate_action`) —
+/// `ReadRemoteFile`/`WriteRemoteFile` nutzen dieselbe Pseudokommando-
+/// Abbildung wie dort (Spec 0020, Abschnitt 4.1), keine zweite
+/// Mapping-Logik. `None` für `ProposeNoteUpdate`/`GenerateDocument`, die
+/// Spec 0026 nicht abdeckt (kein ausführbares Kommando/kein Dateipfad).
+pub(super) fn pseudo_command_for_risk_classification(action: &AiAction) -> Option<String> {
+    match action {
+        AiAction::SuggestCommand { command } => Some(command.clone()),
+        AiAction::ReadRemoteFile { path } => Some(sftp_read_pseudo_command(path)),
+        AiAction::WriteRemoteFile { path, .. } => Some(sftp_write_pseudo_command(path)),
+        AiAction::ProposeNoteUpdate { .. }
+        | AiAction::GenerateDocument { .. }
+        | AiAction::AskUser { .. } => None,
     }
 }

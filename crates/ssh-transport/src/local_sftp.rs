@@ -76,7 +76,7 @@ fn permission_bits(metadata: &std::fs::Metadata) -> u32 {
 /// Home directory of the user running the app, as the start directory of
 /// the local pseudo-server (issue #10) — the counterpart of the login home
 /// a real SFTP server resolves `"."` to. `None` if it cannot be determined;
-/// callers then keep the process cwd as before.
+/// callers then use the process cwd.
 pub(crate) fn user_home_dir() -> Option<PathBuf> {
     std::env::home_dir().filter(|home| home.is_absolute())
 }
@@ -86,7 +86,7 @@ pub(crate) fn user_home_dir() -> Option<PathBuf> {
 /// onto `home`; an absolute path — anything starting with a root or, on
 /// Windows, a drive/UNC prefix — is returned unchanged. Without a known
 /// `home` (and for the empty string) the path stays as it is, i.e. relative
-/// to the process cwd, exactly as before this change.
+/// to the process cwd.
 pub(crate) fn resolve_against_home(home: Option<&Path>, path: &str) -> PathBuf {
     let raw = Path::new(path);
     let anchored = matches!(
@@ -391,8 +391,8 @@ impl SftpSession for LocalFileSession {
     /// aufgerufen — das schlägt für einen Symlink-Pfad mit `ENOTDIR` fehl
     /// (Unix' `rmdir()` verlangt, dass der Pfad selbst ein Verzeichnis
     /// ist, kein Symlink darauf), statt ihn wie erwartet zu entfernen
-    /// (gefunden beim Testen von `commands::delete_recursive`s
-    /// Symlink-Schutz, Spec 0054, Review des Gesamtpakets).
+    /// (relevant für den Symlink-Schutz von
+    /// `app_logic::sftp_ops::delete_recursive`, Spec 0054).
     async fn remove(&mut self, path: &str) -> Result<(), SshError> {
         let metadata = tokio::fs::symlink_metadata(self.resolve(path))
             .await
@@ -475,10 +475,9 @@ impl SftpSession for LocalFileSession {
         }
         #[cfg(not(unix))]
         {
-            // Windows kennt keine Unix-Rechte-Bits — der chmod-Dialog ist
-            // dort ohnehin nur gegen den lokalen Pseudo-Server sinnvoll
-            // nutzbar, wo er nichts Sinnvolles tun könnte; ein klarer
-            // Fehler statt eines stillschweigenden No-ops.
+            // Windows kennt keine Unix-Rechte-Bits — es gäbe nichts, was
+            // chmod dort sinnvoll setzen könnte; ein klarer Fehler statt
+            // eines stillschweigenden No-ops.
             let _ = mode;
             Err(io_err(
                 path,
@@ -616,7 +615,7 @@ mod tests {
     }
 
     /// Issue #10: `"."` lists the home directory, not the process cwd, and
-    /// the returned paths stay relative (`./name`) as before.
+    /// the returned paths stay relative (`./name`).
     #[tokio::test]
     async fn test_list_dot_lists_home_not_process_cwd() {
         let home = tempfile::tempdir().unwrap();
@@ -855,7 +854,7 @@ mod tests {
     }
 
     /// Issue #10: absolute paths ignore the home directory entirely and
-    /// come back exactly as before (`list_dir` paths = `entry.path()`).
+    /// come back unchanged.
     #[tokio::test]
     async fn test_absolute_paths_are_unaffected_by_home() {
         let home = tempfile::tempdir().unwrap();
@@ -887,8 +886,8 @@ mod tests {
         assert!(!renamed.exists());
     }
 
-    /// Issue #10: without a determinable home, relative paths keep
-    /// resolving against the process cwd (the crate directory under
+    /// Issue #10: without a determinable home, relative paths resolve
+    /// against the process cwd (the crate directory under
     /// `cargo test`, which contains `Cargo.toml`) instead of failing.
     #[tokio::test]
     async fn test_without_home_relative_paths_fall_back_to_cwd() {

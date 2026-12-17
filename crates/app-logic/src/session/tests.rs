@@ -78,7 +78,7 @@ impl SshTransport for UnusedTransport {
     }
 }
 
-fn dummy_session(server_id: ServerId) -> Session {
+pub(super) fn dummy_session(server_id: ServerId) -> Session {
     Session::new(SessionParts {
         transport: SessionTransport::new(Box::new(UnusedTransport)),
         server_id,
@@ -116,7 +116,9 @@ fn dummy_session(server_id: ServerId) -> Session {
             // Spec 0092, A1.2: in Test-Fixtures wie in der App standardmäßig
             // „an".
             red_risk_always_confirm: true,
-            posix_shell: std::sync::atomic::AtomicBool::new(true),
+            shell: crate::session::CommandShellCell::new(
+                ssh_manager_core::ssh::CommandShell::Posix,
+            ),
             outgoing_transform: None,
             untrusted_content_ingested: std::sync::atomic::AtomicBool::new(false),
             post_ingest_policy: ssh_manager_core::profiles::PostIngestPolicy::default(),
@@ -880,6 +882,7 @@ async fn test_ext_rebuild_redactors_for_open_sessions_touches_open_servers_only(
         pending_auth_prompts: Default::default(),
         connect_attempts: Default::default(),
         pending_action_confirmations: ConfirmationRegistry::new(),
+        pending_request_hub: Default::default(),
         running_command_cancellations: Arc::new(ConfirmationRegistry::new()),
         mcp: crate::state::McpState::default(),
         rate_limit_registry: ai_providers::RateLimitRegistry::new(),
@@ -1360,7 +1363,11 @@ mod shell_ends_at_once {
     use super::*;
     use std::time::Duration;
 
-    struct ChannelShell(tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>);
+    /// The second field is dropped with the shell, i.e. when the actor ends.
+    struct ChannelShell(
+        tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+        #[allow(dead_code)] Option<tokio::sync::oneshot::Sender<()>>,
+    );
     #[async_trait::async_trait]
     impl InteractiveShell for ChannelShell {
         async fn write(&mut self, _: &[u8]) -> Result<(), SshError> {
@@ -1379,6 +1386,8 @@ mod shell_ends_at_once {
         out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
         input: mpsc::Sender<TerminalCommand>,
         emitter: Arc<crate::events::TestEmitter>,
+        /// Resolves once the actor has ended and dropped its shell.
+        ended: tokio::sync::oneshot::Receiver<()>,
     }
 
     fn rig(loss: Option<ssh_manager_core::ssh::ConnectionLossWatch>) -> Rig {
@@ -1387,11 +1396,12 @@ mod shell_ends_at_once {
         let (out, rx) = tokio::sync::mpsc::unbounded_channel();
         let (input, cmd_rx) = mpsc::channel(8);
         let emitter = Arc::new(crate::events::TestEmitter::default());
+        let (ended_tx, ended) = tokio::sync::oneshot::channel();
         *session.conn.terminal.lock().unwrap() = Some(input.clone());
         spawn_terminal_actor(
             Uuid::new_v4(),
             Arc::clone(&session),
-            Box::new(ChannelShell(rx)),
+            Box::new(ChannelShell(rx, Some(ended_tx))),
             cmd_rx,
             emitter.clone(),
             &test_scope(),
@@ -1401,6 +1411,7 @@ mod shell_ends_at_once {
             out,
             input,
             emitter,
+            ended,
         }
     }
 
@@ -1441,6 +1452,156 @@ mod shell_ends_at_once {
         );
         assert_eq!(status_events(&rig.emitter), 0);
         assert!(rig.session.conn.terminal.lock().unwrap().is_none());
+    }
+
+    /// A transport of a reconnect whose shell opens; records that it was asked.
+    struct ShellTransport {
+        opened: Arc<std::sync::atomic::AtomicBool>,
+        // Keeps the shell's output channel open.
+        _out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+        rx: Option<tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>>,
+    }
+    #[async_trait::async_trait]
+    impl SshTransport for ShellTransport {
+        async fn execute(&mut self, _: &str) -> Result<CommandOutput, SshError> {
+            Ok(CommandOutput {
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+                exit_code: Some(0),
+                truncated: false,
+            })
+        }
+        async fn open_shell(
+            &mut self,
+            _: ssh_manager_core::ssh::PtySize,
+        ) -> Result<Box<dyn InteractiveShell>, SshError> {
+            self.opened.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(Box::new(ChannelShell(
+                self.rx.take().expect("one shell"),
+                None,
+            )))
+        }
+        async fn open_sftp(
+            &mut self,
+        ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+            Err(SshError::ChannelError("no sftp".into()))
+        }
+        async fn open_sftp_via_exec(
+            &mut self,
+            _: &str,
+        ) -> Result<Box<dyn ssh_manager_core::ssh::SftpSession>, SshError> {
+            Err(SshError::ChannelError("no sftp".into()))
+        }
+        async fn disconnect(&mut self) -> Result<(), SshError> {
+            Ok(())
+        }
+    }
+
+    /// Issue #1834: the "ends at once" verdict is a guess; after a reconnect
+    /// the next terminal reaches the new transport again.
+    #[tokio::test(start_paused = true)]
+    async fn test_reconnect_after_an_early_end_lets_the_next_shell_open() {
+        let rig = rig(None);
+        drop(rig.out);
+        settle(&rig.session, |s| {
+            s.capabilities().shell == ShellCapability::Unavailable
+        })
+        .await;
+        let size = ssh_manager_core::ssh::PtySize { cols: 80, rows: 24 };
+        assert!(matches!(
+            rig.session.open_shell(size).await,
+            Err(SshError::ShellUnavailable(_))
+        ));
+
+        let opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (out, rx) = tokio::sync::mpsc::unbounded_channel();
+        *rig.session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
+        let claim = rig.session.begin_reconnect().expect("claim");
+        claim
+            .succeed(
+                Box::new(ShellTransport {
+                    opened: opened.clone(),
+                    _out: out,
+                    rx: Some(rx),
+                }),
+                Box::new(DefaultOutputRedactor::new()),
+                false,
+                None,
+            )
+            .await;
+
+        assert_eq!(rig.session.capabilities().shell, ShellCapability::Unknown);
+        assert!(rig.session.open_shell(size).await.is_ok());
+        assert!(opened.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(rig.session.capabilities().shell, ShellCapability::Available);
+    }
+
+    /// Issue #2130: a shell that ends because a reconnect replaced its
+    /// connection is not "no shell on this server" for the new connection.
+    #[tokio::test(start_paused = true)]
+    async fn test_shell_ended_by_a_reconnect_does_not_mark_the_new_connection() {
+        let rig = rig(None);
+        let opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (out, rx) = tokio::sync::mpsc::unbounded_channel();
+        *rig.session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
+        let claim = rig.session.begin_reconnect().expect("claim");
+        claim
+            .succeed(
+                Box::new(ShellTransport {
+                    opened: opened.clone(),
+                    _out: out,
+                    rx: Some(rx),
+                }),
+                Box::new(DefaultOutputRedactor::new()),
+                false,
+                None,
+            )
+            .await;
+        // The old shell is dropped by the reconnect and hits EOF.
+        drop(rig.out);
+        let _ = rig.ended.await;
+        // The healthy new connection stays up and silent.
+        assert_eq!(
+            *rig.session.conn.status.lock().unwrap(),
+            ConnectionStatus::Connected
+        );
+        assert_eq!(status_events(&rig.emitter), 0);
+        assert_eq!(rig.session.capabilities().shell, ShellCapability::Unknown);
+        let size = ssh_manager_core::ssh::PtySize { cols: 80, rows: 24 };
+        assert!(rig.session.open_shell(size).await.is_ok());
+        assert!(opened.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    /// Issue #2130: the reconnect lands while the actor waits for a loss
+    /// signal; the verdict must not hit the new connection.
+    #[tokio::test(start_paused = true)]
+    async fn test_shell_ended_while_a_reconnect_lands_in_the_grace_wait() {
+        // A watch that never signals, so the actor waits out the grace time.
+        let (_loss_tx, loss_rx) = tokio::sync::watch::channel(None);
+        let rig = rig(Some(loss_rx));
+        drop(rig.out);
+        // Let the actor reach its grace wait (timers are paused), then reconnect.
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        let (out, rx) = tokio::sync::mpsc::unbounded_channel();
+        *rig.session.conn.status.lock().unwrap() = ConnectionStatus::Disconnected;
+        let claim = rig.session.begin_reconnect().expect("claim");
+        claim
+            .succeed(
+                Box::new(ShellTransport {
+                    opened: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    _out: out,
+                    rx: Some(rx),
+                }),
+                Box::new(DefaultOutputRedactor::new()),
+                false,
+                None,
+            )
+            .await;
+        let _ = rig.ended.await;
+        assert_eq!(rig.session.capabilities().shell, ShellCapability::Unknown);
+        assert_eq!(status_events(&rig.emitter), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1605,6 +1766,57 @@ mod reconnect_reopens_sftp {
                 None,
             )
             .await;
+    }
+
+    #[tokio::test]
+    async fn test_reconnect_resets_a_shell_verdict_from_the_early_end() {
+        let session = dummy_session(ServerId::new());
+        session.record_shell_unavailable_from_early_end();
+        assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+        reconnect(&session).await;
+        assert_eq!(session.capabilities().shell, ShellCapability::Unknown);
+    }
+
+    #[tokio::test]
+    async fn test_reconnect_keeps_a_shell_verdict_from_a_refused_request() {
+        let session = dummy_session(ServerId::new());
+        session.record_shell_verdict(ShellCapability::Unavailable);
+        reconnect(&session).await;
+        assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+        // A later refusal replaces an earlier early-end verdict.
+        session.record_shell_unavailable_from_early_end();
+        session.record_shell_verdict(ShellCapability::Unavailable);
+        reconnect(&session).await;
+        assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+    }
+
+    #[tokio::test]
+    async fn test_reconnect_keeps_the_verdict_of_the_connect_check() {
+        let session = dummy_session(ServerId::new()).with_capabilities(SessionCapabilities {
+            shell: ShellCapability::Unavailable,
+            ..SessionCapabilities::ASSUMED
+        });
+        reconnect(&session).await;
+        assert_eq!(session.capabilities().shell, ShellCapability::Unavailable);
+    }
+
+    #[tokio::test]
+    async fn test_reset_of_the_early_end_verdict_is_announced() {
+        let session = dummy_session(ServerId::new());
+        let events = Arc::new(crate::events::TestEmitter::default());
+        spawn_capabilities_watch(Uuid::new_v4(), &session, events.clone(), &test_scope());
+        session.record_shell_unavailable_from_early_end();
+        reconnect(&session).await;
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        let seen = events.events.lock().unwrap();
+        let shells: Vec<_> = seen
+            .iter()
+            .filter(|(name, _)| name == "session-capabilities-changed")
+            .map(|(_, p)| p["capabilities"]["shell"].clone())
+            .collect();
+        assert_eq!(shells.last().unwrap(), "unknown");
     }
 
     #[tokio::test]

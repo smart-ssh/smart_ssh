@@ -51,6 +51,9 @@ pub(super) async fn handle_user_decision(
     // angekündigte Wert (`usesStoredSudoPassword`) — nur damit darf ein
     // Schreib-Fallback Sudo nutzen.
     sudo_fallback_announced: bool,
+    // Issue #1855: what the decision evaluated about the outgoing transform
+    // for `action`; the send step refuses when that changed since.
+    evaluated: EvaluatedOutgoing,
     // Spec 0068, Teil 4 (zweite Review-Runde): auch ein vom Nutzer
     // bearbeitetes, dann regelbasiert blockiertes Kommando zählt als
     // Ablehnung für die übrigen Aktionen derselben Antwort.
@@ -81,9 +84,9 @@ pub(super) async fn handle_user_decision(
         ActionUserDecision::Deny | ActionUserDecision::DenyReconnect => {
             env.reject(&record, &action, deny_reason).await
         }
-        ActionUserDecision::Approve => env.approve(&record, action).await,
+        ActionUserDecision::Approve => env.approve(&record, action, evaluated).await,
         ActionUserDecision::EditThenApprove { command: edited } => {
-            env.edit_then_approve(action, edited).await
+            env.edit_then_approve(action, edited, evaluated).await
         }
     }
 }
@@ -170,12 +173,17 @@ impl DecisionRecord {
 
 impl DecisionEnv<'_> {
     /// Hands the approved action to `execute_action`.
-    async fn run(&self, action: AiAction, source: LedgerSource) -> bool {
+    async fn run(
+        &self,
+        action: AiAction,
+        evaluated: EvaluatedOutgoing,
+        source: LedgerSource,
+    ) -> bool {
         execute_action(
             self.session,
             self.session_id,
             self.action_id,
-            ApprovedAction::from_user_approval(action),
+            ApprovedAction::from_user_approval(action, evaluated),
             self.emitter,
             self.profile_store,
             self.persist,
@@ -219,7 +227,12 @@ impl DecisionEnv<'_> {
         true
     }
 
-    async fn approve(&self, record: &DecisionRecord, action: AiAction) -> bool {
+    async fn approve(
+        &self,
+        record: &DecisionRecord,
+        action: AiAction,
+        evaluated: EvaluatedOutgoing,
+    ) -> bool {
         if records_decision(&action) {
             emit_activity_event(
                 self.session,
@@ -229,13 +242,28 @@ impl DecisionEnv<'_> {
             )
             .await;
         }
-        self.run(action, record.source).await
+        self.run(action, evaluated, record.source).await
     }
 
-    async fn edit_then_approve(&self, action: AiAction, edited: String) -> bool {
+    async fn edit_then_approve(
+        &self,
+        action: AiAction,
+        edited: String,
+        original: EvaluatedOutgoing,
+    ) -> bool {
+        // An edited command is bound to its own scope and preview (the
+        // original's are void); the other actions run unchanged, so they keep
+        // the original's binding.
+        let mut evaluated = original;
         let effective_action = match &action {
-            AiAction::SuggestCommand { .. } => match self.reevaluate_edited(edited).await {
-                Some(edited_action) => edited_action,
+            AiAction::SuggestCommand { .. } => match self
+                .reevaluate_edited(edited, evaluated.confirm_asked)
+                .await
+            {
+                Some((edited_action, edited_evaluated)) => {
+                    evaluated = edited_evaluated;
+                    edited_action
+                }
                 None => return true,
             },
             // Neither `ProposeNoteUpdate` nor `ReadRemoteFile`/`WriteRemoteFile`
@@ -251,15 +279,21 @@ impl DecisionEnv<'_> {
                 unreachable!("GenerateDocument braucht nie eine Bestätigung, s. evaluate_action")
             }
         };
-        self.run(effective_action, LedgerSource::User).await
+        self.run(effective_action, evaluated, LedgerSource::User)
+            .await
     }
 
     /// An edited command must not bypass the check: it goes through the
     /// filter engine again. Only a hard `Deny` overrides the user's approval;
     /// a repeated `Confirm` does not, since the click on "run" in the edit
-    /// dialog *is* the required confirmation. Returns the action to run, or
-    /// `None` when it was blocked (already reported).
-    async fn reevaluate_edited(&self, edited: String) -> Option<AiAction> {
+    /// dialog *is* the required confirmation. Returns the action to run with
+    /// what was evaluated for it about the outgoing transform, or `None` when it was
+    /// blocked (already reported).
+    async fn reevaluate_edited(
+        &self,
+        edited: String,
+        original_confirm_asked: bool,
+    ) -> Option<(AiAction, EvaluatedOutgoing)> {
         let session = self.session;
         // Spec 0057, §1.1: the edited text is a proposal of its own, written
         // by the user, hence `LedgerSource::User`.
@@ -284,7 +318,19 @@ impl DecisionEnv<'_> {
             .filter_engine
             .evaluate_explained(&edited, &ctx)
             .await;
-        if let Decision::Deny { reason, code } = re_evaluation.decision {
+        // Issue #1855: the transform's preview of the edited text is held to
+        // the same rule; only a `Deny` of either text blocks the edit.
+        let (transform_scope, preview) = Box::pin(evaluate_outgoing_preview(
+            session,
+            self.profile_store,
+            &AiAction::SuggestCommand {
+                command: edited.clone(),
+            },
+            Some(&ctx),
+        ))
+        .await;
+        let blocking = deciding_evaluation(re_evaluation, preview.as_ref());
+        if let Decision::Deny { reason, code } = blocking.decision {
             self.earlier_rejection
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             emit_activity_event(
@@ -294,8 +340,8 @@ impl DecisionEnv<'_> {
                     outcome: LedgerDecisionOutcome::Rejected,
                     reason: Some(reason.clone()),
                     code: Some(code.clone()),
-                    matched_rule: re_evaluation.matched_rule,
-                    matched_rule_origin: re_evaluation.matched_rule_origin,
+                    matched_rule: blocking.matched_rule,
+                    matched_rule_origin: blocking.matched_rule_origin,
                 },
                 Some(self.action_id),
             )
@@ -310,13 +356,35 @@ impl DecisionEnv<'_> {
                 outcome: LedgerDecisionOutcome::Confirmed,
                 reason: None,
                 code: None,
-                matched_rule: re_evaluation.matched_rule,
-                matched_rule_origin: re_evaluation.matched_rule_origin,
+                matched_rule: blocking.matched_rule,
+                matched_rule_origin: blocking.matched_rule_origin,
             },
             Some(self.action_id),
         )
         .await;
-        Some(AiAction::SuggestCommand { command: edited })
+        let edited_action = AiAction::SuggestCommand { command: edited };
+        let edited_marked = [
+            Some(edited_action.clone()),
+            preview.as_ref().map(|p| p.action()),
+        ]
+        .iter()
+        .flatten()
+        .any(|a| {
+            super::risk::transform_requires_confirmation(session, transform_scope.as_ref(), a)
+        });
+        Some((
+            edited_action.clone(),
+            EvaluatedOutgoing {
+                // The edit may only keep the original's inserted-secret
+                // confirmation, never gain one: a secret saved while the card
+                // was open (whose text did not mention it) is then refused at
+                // the send instead of being covered by the edit click. Like
+                // the proposal, the mark covers the preview as well.
+                confirm_asked: original_confirm_asked && edited_marked,
+                scope: transform_scope,
+                preview: preview.map(|p| p.text),
+            },
+        ))
     }
 
     /// Spec 0021, Abschnitt 3, Fall 4: the blocked edit is shown as a denied
@@ -343,6 +411,7 @@ impl DecisionEnv<'_> {
                 risk_assessment,
                 origin: self.origin.clone(),
                 auto_exec_rules: Vec::new(),
+                outgoing_preview: None,
             },
         );
         push_history_scoped(

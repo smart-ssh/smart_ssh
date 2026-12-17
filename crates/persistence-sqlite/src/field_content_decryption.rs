@@ -86,8 +86,11 @@ pub struct ColumnCounts {
 /// Ergebnis einer Umstellung, die tatsächlich gelaufen ist.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FieldContentDecryptionReport {
+    /// `chat_messages.content`.
     pub chat_messages: ColumnCounts,
+    /// `prompt_history.content`.
     pub prompt_history: ColumnCounts,
+    /// `chat_sessions.summary_text`.
     pub summaries: ColumnCounts,
 }
 

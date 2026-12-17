@@ -33,6 +33,7 @@ pub mod backup;
 pub(crate) mod capability_probes;
 pub mod chat_content_extension;
 pub mod chat_resync;
+pub(crate) mod check_deadline;
 pub mod compaction;
 pub mod confirmation;
 pub mod confirmation_explain;
@@ -84,6 +85,7 @@ pub mod mcp_token;
 pub mod orchestration;
 /// Issue #653: owner/group names for the file browser's Owner column.
 pub mod owner_names;
+pub mod pending_request_notifier;
 /// Spec 0084, A5: `NoRulesPolicyStore` ist ein Testdouble, das sowohl
 /// innerhalb dieser Crate (`session.rs`, `orchestration::test_support`) als
 /// auch von `app-shell`s Tests (`commands::chat`) gebraucht wird — deshalb

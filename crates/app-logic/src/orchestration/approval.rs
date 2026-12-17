@@ -12,6 +12,8 @@
 
 use ssh_manager_core::profiles::AiAction;
 
+use super::outgoing::EvaluatedOutgoing;
+
 /// A command text that was shown to and approved by the user (or allowed
 /// by a rule that resolved to auto-run).
 ///
@@ -34,11 +36,25 @@ use ssh_manager_core::profiles::AiAction;
 #[derive(Debug, Clone)]
 pub struct ApprovedCommand {
     command: String,
+    /// Issue #1855: what the decision evaluated about the outgoing transform.
+    /// The send step refuses when the scope or preview is another one now.
+    evaluated: EvaluatedOutgoing,
 }
 
 impl ApprovedCommand {
+    /// A command whose decision evaluated no outgoing preview.
+    #[cfg(test)]
     pub(super) fn new(command: String) -> Self {
-        Self { command }
+        Self::with_evaluated(command, EvaluatedOutgoing::default())
+    }
+
+    pub(super) fn with_evaluated(command: String, evaluated: EvaluatedOutgoing) -> Self {
+        Self { command, evaluated }
+    }
+
+    /// What the decision evaluated about the outgoing transform (issue #1855).
+    pub(super) fn evaluated(&self) -> &EvaluatedOutgoing {
+        &self.evaluated
     }
 
     /// The approved command text.
@@ -53,11 +69,21 @@ impl ApprovedCommand {
 pub struct ApprovedFileWrite {
     path: String,
     content: String,
+    /// Issue #1855: what the decision evaluated about the outgoing transform.
+    evaluated: EvaluatedOutgoing,
 }
 
 impl ApprovedFileWrite {
-    pub(super) fn new(path: String, content: String) -> Self {
-        Self { path, content }
+    pub(super) fn new(path: String, content: String, evaluated: EvaluatedOutgoing) -> Self {
+        Self {
+            path,
+            content,
+            evaluated,
+        }
+    }
+
+    pub(super) fn evaluated(&self) -> &EvaluatedOutgoing {
+        &self.evaluated
     }
 
     pub fn path(&self) -> &str {
@@ -81,21 +107,24 @@ pub(super) enum ApprovedAction {
 
 impl ApprovedAction {
     /// Auto-run branch: call only after `escalate()` returned `AutoExec`.
-    pub(super) fn from_auto_exec(action: AiAction) -> Self {
-        Self::wrap(action)
+    pub(super) fn from_auto_exec(action: AiAction, evaluated: EvaluatedOutgoing) -> Self {
+        Self::wrap(action, evaluated)
     }
 
     /// The user approved the action (also an edited command that passed
     /// the re-evaluation).
-    pub(super) fn from_user_approval(action: AiAction) -> Self {
-        Self::wrap(action)
+    pub(super) fn from_user_approval(action: AiAction, evaluated: EvaluatedOutgoing) -> Self {
+        Self::wrap(action, evaluated)
     }
 
-    fn wrap(action: AiAction) -> Self {
+    /// `evaluated` binds the send of a command or file write (issue #1855).
+    fn wrap(action: AiAction, evaluated: EvaluatedOutgoing) -> Self {
         match action {
-            AiAction::SuggestCommand { command } => Self::Command(ApprovedCommand::new(command)),
+            AiAction::SuggestCommand { command } => {
+                Self::Command(ApprovedCommand::with_evaluated(command, evaluated))
+            }
             AiAction::WriteRemoteFile { path, content } => {
-                Self::FileWrite(ApprovedFileWrite::new(path, content))
+                Self::FileWrite(ApprovedFileWrite::new(path, content, evaluated))
             }
             other => Self::Other(other),
         }

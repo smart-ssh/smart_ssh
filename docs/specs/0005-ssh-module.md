@@ -79,8 +79,14 @@ Sekunden). Ausgabe und Exit-Status, die der Server vor seiner Antwort einer
 Shell- oder Kommando-Anfrage sendet, gehen nicht verloren, sondern kommen nach
 der Bestätigung in der gesendeten Reihenfolge an; sendet er davor mehr als
 1 MiB (oder mehr als 1024 Meldungen), scheitert die Anfrage mit
-„Kanalfehler“. Bei der SFTP-Anfrage wird solche Ausgabe verworfen, weil ein
-SFTP-Server erst nach dem Init des Clients spricht (ADR 0173).
+„Kanalfehler“. Das Ende der Ausgabe (EOF) vor der Antwort beendet das Warten
+nicht: Der Server kann danach noch antworten, und das EOF kommt nach der
+Bestätigung an der gesendeten Stelle an. Nur ein Schließen des Kanals vor der
+Antwort meldet „Sitzung verloren“; sendet der Server EOF und danach nichts,
+endet das Warten nach den 30 Sekunden mit „Zeitüberschreitung“. Die Ausgabe der
+Terminal-Anfrage und der Shell-Anfrage zählt gegen dieselbe Grenze. Bei der
+SFTP-Anfrage, auch bei SFTP über ein Kommando, wird solche Ausgabe verworfen,
+weil ein SFTP-Server erst nach dem Init des Clients spricht (ADR 0173).
 
 **4.5 Trennen.** Trennen schließt die Verbindung samt aller Kanäle. Ein Fehler
 dabei lässt die Sitzung trotzdem als beendet gelten.

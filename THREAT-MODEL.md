@@ -106,12 +106,15 @@ the proposed command or path text as is**, without redaction
   random prompt marker, a second random marker follows on stdout without
   any redirection, and only then the command runs with `sudo -n`;
   afterwards `sudo -k` drops the cached credentials, but only on a login
-  shell that reads the ending as POSIX; on a non-POSIX login shell (fish,
-  tcsh) the command has no `sudo -k` and the credentials stay cached until
-  sudo's own timeout. On a login shell the
-  session does not read as POSIX (such as csh or tcsh), only a call with
-  none of the characters such a shell may read as syntax after `sudo`, even
-  inside quotes, gets the password. The transport writes the password once, only if the prompt marker is the whole
+  shell that reads the ending as POSIX; on a login shell recognised as fish,
+  csh, tcsh or zsh the command has no `sudo -k` and the credentials stay cached until
+  sudo's own timeout. On any other
+  shell the password is not sent. On a recognised non-POSIX login shell
+  (fish, csh, tcsh, zsh), only a call with none of the characters such a
+  shell may read as syntax or expand after `sudo` (`& | ; \ # ( ) $ < > ! ^ %
+  = ~`, a backtick, a line break), even inside quotes, gets the password.
+  fish is recognised only from an empty shell name plus a version number
+  reported by the server, never from a shell that names itself. The transport writes the password once, only if the prompt marker is the whole
   last line of stderr (a shell echoing the command line carries it directly after a
   quote character rather than at a line start, so that never counts, however it chunks its writes) before anything on stdout, and closes stdin right after it; after
   the first stdout byte nothing is written in that run. So within a run the
@@ -363,7 +366,7 @@ grant no write rights to Everyone, Authenticated Users, BUILTIN\\Users, Guests,
 Anonymous or INTERACTIVE, including conditional and object ACEs), and an existing data
 directory (any override source) must be owned by the current user and not
 world-writable (Windows: see above; group-writable is accepted with a
-logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); Windows does not check the chain yet. On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); default ACLs and non-POSIX (NFSv4) ACLs are not evaluated; on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
+logged warning). On Linux and macOS the resolved chain of parent directories of the pointer file and of the data directory is checked up to the root as well: every directory holding a symbolic link on the way is checked too, a followed link must be owned by the current user or root, and the app uses the resolved path (no links, no `..`) afterwards; an ancestor not owned by the current user or root, or writable by group or others without the sticky bit, is refused (another user could rename it and substitute their own content), except a root-owned one writable only by the platform administrator group (ADR 0170); on Windows the chain is checked the same way (reparse points resolved, the folder holding one checked too, the resolved path used afterwards): every folder must be owned by the current user, Administrators, SYSTEM or TrustedInstaller and must not give Everyone, Authenticated Users, BUILTIN\Users, Guests, Anonymous or INTERACTIVE a delete, change-permissions, take-ownership or generic write right (creating entries, as Users may on `C:\`, and inherit-only entries do not count); an unreadable ACL is a refusal (ADR 0170). On Linux the access ACL (`system.posix_acl_access`) of the pointer file, the data directory and the checked ancestors other than sticky ones is read as well, and any named user or group entry with effective write permission is refused (an unreadable ACL is refused too); default ACLs and non-POSIX (NFSv4) ACLs are not evaluated; on macOS extended ACLs are not evaluated, so only owner and mode bits count there. A directory the app creates is owner-only (`0700`) on Linux and macOS (missing parents too, each created with mode `0700` and only after the existing part of the chain passed the ancestor check, so the umask cannot leave group-writable folders that the app would then refuse), is created on Windows in one step with a protected DACL that grants full control to the current user only (so no other user can plant an entry while it still carries its parent's ACL), and is then checked like an existing one. Otherwise
 the start stops with the data directory error dialog. An instance with such an override keeps its keychain entries under its own service `Smart SSH (<id>)` (id = first 12 hex characters of the SHA-256 of the canonical data-directory path, Spec 0101 A25), so it cannot read, replace or delete the secrets of the default instance.
 
 | Data | Location | Protection |
@@ -631,6 +634,7 @@ into `Confirm`, never `Confirm` into `AutoExec`, and never lift a `Deny`
 | **Starting `sftp-server`** (elevated file browser) from an AI proposal | Always | [ADR 0058](docs/adr/0058-sftp-elevated-and-toasts-decisions.md), §8 |
 | **Commands that use a stored sudo password** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Commands into which stored secret values are inserted** right before sending (by an outgoing transform of the edition) | Always | [Spec 0038](docs/specs/0038-repository-app-shell-ci.md) |
+| **Commands whose outgoing-transform preview** (the text with non-secret substitutions such as a path applied) matches a secret path, an `sftp-server` call, a red-risk command or a deny rule: the original and the preview are both evaluated, the stricter decision wins, and the card shows the preview ("Will run as:", redacted); the preview never goes to the AI provider; at send time the preview is computed again with the current server scope and the command is not sent if it differs from the evaluated one, and nothing is sent when the preparation inserts a stored secret that the decision did not ask to confirm | Always | [Spec 0038](docs/specs/0038-repository-app-shell-ci.md), [Spec 0002](docs/specs/0002-filter-engine-spec.md), §7 |
 | **Suspected prompt injection** in content just read (if the injection check is enabled) | Always for the next action | [Spec 0039](docs/specs/0039-untrusted-content-fencing.md), §5 |
 | **Any action after you rejected an earlier one in the same answer** | Always | [`action_exec.rs`](crates/app-logic/src/orchestration/action_exec.rs) |
 | **Commands too long, too nested or too opaque to check**, including line continuations, shell comments, backslashes inside backticks and control characters other than tab and newline, such as a carriage return (plain backslash escapes are resolved and checked against the rules; the confirmation card and its edit field show control and invisible characters as visible escapes like `\r`) | Always | [ADR 0107](docs/adr/0107-filter-fail-closed-on-opaque-input.md), [ADR 0162](docs/adr/0162-filter-shell-lexing-escapes-comments.md) |
@@ -677,6 +681,36 @@ reuses an id after settlement therefore cannot make an answer or settled event
 meant for the earlier question touch the later one; an answer with an unknown
 key is ignored. A provider can still phrase a question misleadingly;
 what the answer unlocks inside the provider is the provider's responsibility.
+
+### Notifications for waiting requests
+
+When the window is in the background and something waits for the user, the
+app shows an operating-system notification and asks for attention. The text
+carries only the kind of request, the server name and, for MCP, the client
+name — never a command, path, file content, note, question or prompt text, so
+nothing sensitive reaches the notification centre or its history. The text is
+built from fixed per-language templates plus those two names only. Names are
+untrusted (the MCP client chooses its own) and cleaned with an allow-list:
+only letters and digits of any script, the plain space and a few ASCII marks
+(`-_.:@#+,/`) stay, so no quotation mark, bracket, combining mark, control,
+invisible, bidi or noncharacter survives; letters that merely look like a quote
+or bracket can still pass, so the client name is always the last thing of the
+text (no closing quote or app text after it) and cannot imitate the end of its
+own quote (ADR 0177); the length is capped, and on Linux, where the notification service renders markup,
+`&`, `<` and `>` are escaped. A notification has no actions: it cannot approve,
+deny or answer anything. Today it is only shown: a delivered notification stays
+in the notification centre after the request is over, and a click is not yet
+routed to the app (when it is, it can only focus the window and show the
+request's tab). The text is never logged (Spec 0094). A notification that
+cannot be shown changes nothing about the request it observes: the reports are
+made by observers that run without registry locks and behind `catch_unwind`.
+Android shows no notification for waiting requests. Residual exposure: the
+existence of a request, its kind and the server name are visible (also in the
+notification history) on a locked screen; the user can switch notifications
+off in the settings. Also accepted: an MCP client name (cleaned, runs of
+spaces collapsed, always last) can still read like a short sentence of its
+own, since `.`, `,` and `:` stay; it cannot continue or close text of the app,
+and a notification can never approve anything.
 
 ---
 
@@ -887,3 +921,8 @@ Risks we know about and accept, with the reason.
   client that connects meanwhile, and nothing warns about it. The full fix,
   an endpoint protected by the operating system (Unix socket or named pipe,
   reached through a stdio bridge), is planned for a later version.
+  The listener bounds connections (64) before it checks the token and
+  closes a connection after a 401, but a local process without the token
+  can still keep the slots occupied by reconnecting, so legitimate clients
+  may be refused. The token and the loopback bind protect command
+  execution, not availability.

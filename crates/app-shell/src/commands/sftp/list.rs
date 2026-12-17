@@ -43,6 +43,7 @@ pub async fn session_is_root(
     Ok(session.is_root())
 }
 
+/// Lists `path` with owner/group names and resolved symlinks, sorted for display.
 pub(super) async fn list_impl(
     session: &Session,
     channel: &BrowserChannel,
@@ -71,7 +72,7 @@ pub(super) async fn list_impl(
 
 /// Spec 0054, Teil 3: existiert ein Zielpfad bereits? Grundlage für die
 /// Kollisionsprüfung bei "Umbenennen"/"Verschieben" (beide laufen über
-/// dieselbe `sftp_rename` unten — SFTP `RENAME` versteht keinen Unterschied
+/// dieselbe `sftp_rename` (`rename_mkdir.rs`) — SFTP `RENAME` versteht keinen Unterschied
 /// zwischen "im selben Ordner umbenennen" und "in einen anderen Ordner
 /// verschieben") und bei "Hochladen" (Überschreib-Erkennung vor der
 /// Diff-Vorschau). `stat()` ist hier bewusst der einzige Signalweg — kein
@@ -95,6 +96,7 @@ pub async fn sftp_exists(
     .await
 }
 
+/// Whether `path` can be `stat`ed; a missing path is `false`, not an error.
 pub(super) async fn exists_impl(
     session: &Session,
     channel: &BrowserChannel,
@@ -112,11 +114,11 @@ pub(super) async fn exists_impl(
 
 /// Spec 0054, Teil 4: einzelnen Eintrag abfragen — Grundlage für die
 /// Konflikt-Prüfung beim "Lokal öffnen"-Upload ("hat sich die Remote-Datei
-/// seit dem Download geändert?", s. `local.ts`/`useLocalEditSession`s
+/// seit dem Download geändert?", s. `useLocalEditSession`s
 /// Vergleich von `RemoteEntryDto.modified` vor Download gegen einen
-/// frischen `sftp_stat`-Aufruf vor dem Hochladen). Bislang gab es dafür nur
-/// `sftp_list` (ganzes Verzeichnis) und `sftp_exists` (nur `bool`) — ein
-/// generischer Einzelabfrage-Befehl fehlte.
+/// frischen `sftp_stat`-Aufruf vor dem Hochladen). Anders als `sftp_list`
+/// (ganzes Verzeichnis) und `sftp_exists` (nur `bool`) liefert er genau einen
+/// Eintrag.
 #[tauri::command]
 pub async fn sftp_stat(
     state: State<'_, AppState>,

@@ -204,6 +204,12 @@ export function AddAiProviderDialog({
   const handleTypeChange = (value: string) => {
     setCredentialTestResult(null);
     setModelsAuthFailed(false);
+    // A model that is still the previous contributed kind's default is not the
+    // user's input: drop it so it does not leak into the next kind.
+    const clearedModel = () =>
+      extensionKind?.defaultModel !== undefined && form.model === extensionKind.defaultModel
+        ? ""
+        : form.model;
     if (value.startsWith(EXTENSION_OPTION_PREFIX)) {
       const kind = registeredKinds.find((k) => k.id === value.slice(EXTENSION_OPTION_PREFIX.length));
       if (!kind) return;
@@ -214,8 +220,11 @@ export function AddAiProviderDialog({
         return;
       }
       setExtensionSettingsValid(true);
+      const model = kind.defaultModel ?? clearedModel();
       setForm({
         ...form,
+        model,
+        displayName: nameEditedByUser ? form.displayName : model,
         providerType: "extension",
         extensionKind: kind.id,
         extensionSettings: kind.defaultSettings,
@@ -227,8 +236,11 @@ export function AddAiProviderDialog({
       return;
     }
     const nextType = value as ProviderType;
+    const model = clearedModel();
     setForm({
       ...form,
+      model,
+      displayName: nameEditedByUser ? form.displayName : model,
       providerType: nextType,
       extensionKind: null,
       extensionSettings: null,

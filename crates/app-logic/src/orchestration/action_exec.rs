@@ -7,6 +7,7 @@ mod decision;
 mod execute;
 mod injection;
 mod logging;
+mod outgoing_preview;
 mod propose;
 mod rejected_action;
 mod risk;
@@ -21,8 +22,10 @@ pub(crate) use risk::state_independent_escalation_code;
 
 // Sibling items reach each other (and the test modules) through this module.
 use self::{
-    decision::*, execute::*, injection::*, logging::*, propose::*, rejected_action::*, risk::*,
+    decision::*, execute::*, injection::*, logging::*, outgoing_preview::*, propose::*,
+    rejected_action::*, risk::*,
 };
+use super::outgoing::EvaluatedOutgoing;
 use super::pending_confirmation::PendingConfirmation;
 
 // Imports the test modules below reach through `use super::*`.
@@ -126,6 +129,9 @@ mod tests_activity;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_activity_connection;
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_backup_reread;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
@@ -135,6 +141,10 @@ mod tests_outgoing;
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
 mod tests_pending_confirmation;
+// Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test code")]
+mod tests_pending_requests;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "test code")]
@@ -196,6 +206,11 @@ pub(super) enum PreparedDecision<'a> {
         reason: String,
         code: String,
         pending: PendingConfirmation<'a>,
+        /// The report that the user is asked (issue #1709), started where the
+        /// confirmation is shown and ended when the wait is cleaned up. Set
+        /// right after the announcement, so a slow second opinion cannot delay
+        /// it (issue #1845); `None` until then or when nobody listens.
+        notice: Option<crate::pending_request_notifier::PendingRequestGuard>,
     },
 }
 

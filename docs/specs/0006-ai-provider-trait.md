@@ -56,7 +56,10 @@ abweichenden Tool-Formats eine eigene.
   ausgeführt wird. **Ausnahme unvollständige Antworten:** Endet die Antwort
   mit einem Fehler, an der Längengrenze oder ohne Abschlussereignis, wird ein
   nicht geschlossener Vorschlagsblock (Anfang ohne Ende) samt allem danach
-  abgeschnitten und nicht als Chat-Text gezeigt; ein geschlossener, aber
+  abgeschnitten und nicht als Chat-Text gezeigt (der Wrapper deckt alle drei
+  Fälle ab, die eingebauten Anbieter schneiden nur an der Längengrenze). Ein am Ende abgebrochener Anfangsmarker
+  (ein Präfix von `<!--ACTION-->` ab `<!--A`) wird ebenfalls abgeschnitten;
+  kürzere Präfixe wie `<!--` bleiben Text. Ein geschlossener, aber
   ungültiger Block bleibt Text. Aus einer unvollständigen Antwort wird nie ein
   Vorschlag.
 - Welche Kategorie gilt, stellt der Nutzer je Anbieter-Konfiguration ein
@@ -305,7 +308,12 @@ Im Log stehen nur Zahlen, nie Nachrichteninhalt.
 - Fehlerhafter Fallback-JSON-Block wird zu Text statt zu einem Absturz.
 - Endet eine Fallback-Antwort unvollständig (Fehler, Längengrenze, kein
   Abschlussereignis) mitten in einem Vorschlagsblock, zeigt der Chat nur den
-  Text davor; der halbe Block erscheint nicht.
+  Text davor; der halbe Block erscheint nicht. Das gilt
+  für den Wrapper in allen drei Fällen, für die eingebauten Anbieter an der
+  Längengrenze.
+- Endet eine unvollständige Fallback-Antwort mit einem abgebrochenen
+  Anfangsmarker (`Sure.<!--ACTI`), zeigt der Chat `Sure.`; ein Text wie
+  `a <!-- note` bleibt unverändert.
 - Redaction maskiert bekannte Secret-Muster in Kommando-Ergebnissen und
   lässt den übrigen Output unverändert.
 - Ein ungültiger API-Key wird als Authentifizierungsfehler durchgereicht.
