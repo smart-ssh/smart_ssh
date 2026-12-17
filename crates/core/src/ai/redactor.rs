@@ -55,7 +55,7 @@ pub const REDACTED_PLACEHOLDER: &str = "[REDACTED]";
 pub struct DefaultOutputRedactor {
     patterns: Vec<PatternRule>,
     /// The user-defined literals (e.g. the sudo password): also the last rules
-    /// of `patterns`, and part of the second pass (issue #1951, ADR 0179).
+    /// of `patterns`, and part of the second pass (issue #1951, ADR 0180).
     literals: Vec<Regex>,
 }
 

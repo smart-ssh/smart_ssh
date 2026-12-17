@@ -445,7 +445,7 @@ fn shows_no_more_than(out: &str, base: &str) -> bool {
     strip(out).chars().all(|c| rest.any(|b| b == c))
 }
 
-/// The union decision (ADR 0179): the result never shows more than the rule
+/// The union decision (ADR 0180): the result never shows more than the rule
 /// list alone, for the inputs of the earlier rounds on which an ordered rule
 /// list lost a mask: text glued to the left of a keyword (the rule list masks
 /// it with the value), an empty bare key next to the next key, an auth scheme

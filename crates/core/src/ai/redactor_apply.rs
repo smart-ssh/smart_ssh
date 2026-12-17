@@ -11,7 +11,7 @@ use super::redactor::{PatternRule, REDACTED_PLACEHOLDER};
 /// the fail-safe principle (Spec 0002 section 1) better than skipping the
 /// redaction for non-UTF-8 output.
 ///
-/// Two passes (issue #1951, ADR 0179): `patterns` stay the ordered rule list
+/// Two passes (issue #1951, ADR 0180): `patterns` stay the ordered rule list
 /// that applied alone before. Beside it,
 /// [`secret_spans`](super::redactor_key_names::secret_spans) finds on the
 /// **original text** the values of whole secret key names, multi-word

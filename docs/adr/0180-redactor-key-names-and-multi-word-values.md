@@ -1,4 +1,4 @@
-# ADR 0179 — Redactor: secret key names, multi-word values and block scalars
+# ADR 0180 — Redactor: secret key names, multi-word values and block scalars
 
 ## Status
 

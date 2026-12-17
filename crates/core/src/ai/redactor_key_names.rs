@@ -1,6 +1,6 @@
 //! Second redaction pass: values of whole secret key names, multi-word
 //! passphrases and YAML block scalars (issue #1951, Spec 0095 A7/A8,
-//! ADR 0179).
+//! ADR 0180).
 //!
 //! The ordered rule list of the redactor (`built_in_patterns`) is not touched
 //! by this pass. [`secret_spans`] runs on the **original** text, finds the byte
@@ -42,7 +42,7 @@ use super::keywords::{
     SECRET_KEY_STEMS,
 };
 
-/// A byte range that the second redaction pass masks (issue #1951, ADR 0179).
+/// A byte range that the second redaction pass masks (issue #1951, ADR 0180).
 /// A `guard` is the byte of a name character glued to the left of the key: the
 /// range counts only while the rule list left that byte readable. A key that
 /// continues a token which the rule list masked (`…0123SECRETTAIL:` inside a
