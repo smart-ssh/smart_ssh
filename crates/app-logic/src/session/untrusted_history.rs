@@ -34,7 +34,10 @@ pub fn history_contains_untrusted_content(history: &[ChatMessage]) -> bool {
         .collect();
     history.iter().any(|message| match &message.content {
         MessageContent::CommandResult { .. } => true,
-        MessageContent::Text(text) => open_tags.iter().any(|tag| text.contains(tag.as_str())),
+        // Issue #2247: server text in a failure is fenced, so the same tag scan.
+        MessageContent::Text(text) | MessageContent::ActionError(text) => {
+            open_tags.iter().any(|tag| text.contains(tag.as_str()))
+        }
         // Kommando/Grund stammen von der KI selbst bzw. der lokalen
         // Filter-Engine, nie vom Remote-Server (s. `format_action_
         // rejected`-Doc-Kommentar in `ai-providers`) — keine untrusted

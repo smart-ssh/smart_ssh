@@ -47,6 +47,14 @@ pro Arbeitsblock, keine endlose Historie pro Server.
   Spec 0021) wird **sofort** gespeichert, nicht erst am Verbindungsende. Ein
   Absturz verliert höchstens die letzte, noch nicht abgeschlossene
   Nachricht.
+- Eine fehlgeschlagene Aktion (etwa ein SFTP-Fehler, ein nicht schreibbarer
+  Pfad oder eine ausstehende Bestätigung) wird als eigene Art von Nachricht
+  („Aktionsfehler“) gespeichert und beim Laden wiederhergestellt; sie wird
+  im Chat wie bisher als Fehlertext angezeigt. Chats, die vor dieser Art
+  gespeichert wurden, enthalten den Fehlertext als normalen Text und laden
+  unverändert; sie werden nicht migriert. Eine ältere App-Version kennt die
+  neue Art nicht: Sie liest eine solche Nachricht als Aktionsergebnis mit
+  dem Fehlertext, nie als eine Nachricht von Nutzer oder KI.
 - Beim Fortsetzen wird **dieselbe** Sitzung weiterverwendet (Endzeit wird
   geleert, die Reihenfolge läuft weiter) — kein Kopieren. Der Verlauf bleibt
   ein durchgehender Thread über mehrere Verbinden/Trennen-Zyklen.

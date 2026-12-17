@@ -40,6 +40,11 @@ abweichenden Tool-Formats eine eigene.
   erlaubten Vorschlagsarten.
 - Verlaufsnachrichten haben eine Rolle (Nutzer, Assistent, Aktionsergebnis).
   Ein Aktionsergebnis trägt Kommando und Kommando-Ergebnis (Spec 0005).
+  Ein fehlgeschlagenes Aktionsergebnis ist ein eigener Verlaufseintrag
+  („Aktionsfehler“) mit dem Fehlertext, den auch das Modell sieht, sodass ein
+  Anbieter mit Fehlermarkierung im Protokoll ihn erkennen kann. Die
+  eingebauten Anbieter senden ihn exakt wie einen Text mit der Rolle
+  Aktionsergebnis; die Anfrage ans Modell ändert sich nicht.
 
 ## 4. Vorschläge: Tool-Calling und Fallback
 

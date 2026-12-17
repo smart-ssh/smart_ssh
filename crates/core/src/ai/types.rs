@@ -416,6 +416,13 @@ pub enum MessageContent {
         command: String,
         reason: RejectionReason,
     },
+    /// Issue #2247: the text of an action that failed (no SFTP, pending
+    /// confirmation, failed write, transport error), stored with
+    /// [`Role::ActionResult`]. Built-in providers render it exactly like
+    /// `Text` with that role; a provider whose protocol has an error marker
+    /// can set it. Like `Text`, the text is already redacted and fenced and
+    /// triggers a follow-up round.
+    ActionError(String),
     /// Issue #162: eine serverseitige Web-Recherche des Providers während
     /// einer KI-Antwort (immer mit [`Role::Assistant`] gespeichert). Löst
     /// — anders als `CommandResult`/`ActionRejected` — keine Folgerunde aus.
