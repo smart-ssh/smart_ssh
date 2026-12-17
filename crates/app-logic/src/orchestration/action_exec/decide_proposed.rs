@@ -5,11 +5,16 @@
 //! preview, escalation chain) — and stops there: nothing is announced,
 //! persisted, confirmed or sent to the transport. It decides nothing itself.
 //!
-//! Left out on purpose, because they run after the confirmation is registered
-//! and announced: the second-opinion escalation (it needs the provider call and
-//! a registered confirmation), the stop-before-auto-exec check and the
-//! capability refusal. A session with a second-opinion provider can therefore
-//! be stricter in the real path than the decision returned here.
+//! Left out on purpose:
+//! - the capability refusal, which runs first in the real path and ends the
+//!   proposal early (issue #1667): for an action the server lacks the
+//!   capability for, this entry returns a decision where the real path refuses;
+//! - `prepare_action` (ledger entry and path normalisation; it never changes a
+//!   suggested command);
+//! - the second-opinion escalation and the stop-before-auto-exec check, which
+//!   run after the confirmation is registered and announced. A session with a
+//!   second-opinion provider can therefore be stricter in the real path than
+//!   the decision returned here.
 
 use ssh_manager_core::filter::Decision;
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
@@ -26,8 +31,8 @@ use super::*;
 #[non_exhaustive]
 pub struct ProposedCommandDecision {
     /// The decision after the rules, tags and outgoing-preview escalations,
-    /// before the second opinion, the stop check and the capability refusal
-    /// (see the module docs), with its reason and reason code.
+    /// with its reason and reason code. Without the second opinion and the
+    /// stop check; the capability refusal is not applied either (module docs).
     pub decision: Decision,
     /// The preview an outgoing transform named, with secret values masked by
     /// the session redactor (what the confirmation card would show).
