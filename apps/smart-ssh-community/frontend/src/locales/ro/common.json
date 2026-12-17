@@ -1748,6 +1748,11 @@
     "removed": "Rând eliminat",
     "changed": "Rând modificat",
     "moved": "mutat",
-    "movedFromTo": "Mutat de la rândul {{from}} la rândul {{to}}"
+    "movedFromTo": "Mutat de la rândul {{from}} la rândul {{to}}",
+    "removedPart": "Eliminat",
+    "addedPart": "Adăugat",
+    "invisibleChar": "Caracter invizibil {{label}}",
+    "invisibleCharRun": "Caracter invizibil {{label}}, de {{times}} ori",
+    "invisibleMore": "Încă {{times}} caractere invizibile"
   }
 }

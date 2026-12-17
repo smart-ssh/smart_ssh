@@ -1733,6 +1733,11 @@
     "removed": "Poistettu rivi",
     "changed": "Muutettu rivi",
     "moved": "siirretty",
-    "movedFromTo": "Siirretty riviltä {{from}} riville {{to}}"
+    "movedFromTo": "Siirretty riviltä {{from}} riville {{to}}",
+    "removedPart": "Poistettu",
+    "addedPart": "Lisätty",
+    "invisibleChar": "Näkymätön merkki {{label}}",
+    "invisibleCharRun": "Näkymätön merkki {{label}}, {{times}} kertaa",
+    "invisibleMore": "{{times}} muuta näkymätöntä merkkiä"
   }
 }

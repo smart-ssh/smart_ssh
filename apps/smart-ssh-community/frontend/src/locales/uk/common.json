@@ -1763,6 +1763,11 @@
     "removed": "Видалений рядок",
     "changed": "Змінений рядок",
     "moved": "переміщено",
-    "movedFromTo": "Переміщено з рядка {{from}} на рядок {{to}}"
+    "movedFromTo": "Переміщено з рядка {{from}} на рядок {{to}}",
+    "removedPart": "Видалено",
+    "addedPart": "Додано",
+    "invisibleChar": "Невидимий символ {{label}}",
+    "invisibleCharRun": "Невидимий символ {{label}}, разів: {{times}}",
+    "invisibleMore": "Ще невидимих символів: {{times}}"
   }
 }

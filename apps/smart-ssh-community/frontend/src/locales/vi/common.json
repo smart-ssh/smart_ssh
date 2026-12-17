@@ -1718,6 +1718,11 @@
     "removed": "Dòng bị xóa",
     "changed": "Dòng đã thay đổi",
     "moved": "đã chuyển",
-    "movedFromTo": "Đã chuyển từ dòng {{from}} đến dòng {{to}}"
+    "movedFromTo": "Đã chuyển từ dòng {{from}} đến dòng {{to}}",
+    "removedPart": "Đã xóa",
+    "addedPart": "Đã thêm",
+    "invisibleChar": "Ký tự vô hình {{label}}",
+    "invisibleCharRun": "Ký tự vô hình {{label}}, {{times}} lần",
+    "invisibleMore": "Thêm {{times}} ký tự vô hình"
   }
 }

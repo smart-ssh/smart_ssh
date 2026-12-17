@@ -80,6 +80,14 @@ describe("NoteDiffPreview size cap (Spec 0046, Fund 3)", () => {
   });
 });
 
+/** Text of an element without the screen-reader-only parts. */
+function shownText(el: Element | null | undefined): string {
+  if (!el) return "";
+  const c = el.cloneNode(true) as Element;
+  c.querySelectorAll(".sr-only").forEach((n) => n.remove());
+  return c.textContent ?? "";
+}
+
 describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () => {
   it("renders a slightly changed line once and marks only the changed characters with <ins>", () => {
     const { container } = renderPreview(
@@ -88,11 +96,11 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
     );
 
     expect(container.querySelectorAll("ins")).toHaveLength(1);
-    expect(container.querySelector("ins")?.textContent).toBe("80");
+    expect(shownText(container.querySelector("ins"))).toBe("80");
     expect(container.querySelectorAll("del")).toHaveLength(0);
     // one row only: the old and the new line are one entry
     expect(container.querySelectorAll("div.flex")).toHaveLength(1);
-    expect(container.querySelector("div.flex")?.textContent).toContain(
+    expect(shownText(container.querySelector("div.flex"))).toContain(
       "port: 8080",
     );
   });
@@ -100,8 +108,8 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
   it("marks removed words with <del> and gives the row an accessible kind label", () => {
     const { container } = renderPreview("mode: cat", "mode: dog");
 
-    expect(container.querySelector("del")?.textContent).toBe("cat");
-    expect(container.querySelector("ins")?.textContent).toBe("dog");
+    expect(shownText(container.querySelector("del"))).toBe("cat");
+    expect(shownText(container.querySelector("ins"))).toBe("dog");
     expect(container.querySelector(".sr-only")?.textContent).toMatch(
       /Geänderte Zeile/,
     );
@@ -130,10 +138,10 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
       "host: a\r\nport: 80\u200b",
     );
 
-    const text = container.textContent ?? "";
+    const text = shownText(container);
     expect(text).toContain("‹CR›");
     expect(text).toContain("‹U+200B›");
-    expect(container.querySelector("ins")?.textContent).not.toBe("");
+    expect(shownText(container.querySelector("ins"))).not.toBe("");
   });
 
   it("renders a real control character differently from its escape text typed literally", () => {
@@ -143,7 +151,53 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
     // Two real characters get a boxed element; the typed text stays plain.
     expect(boxes.length).toBe(2);
     for (const b of boxes) expect(b.getAttribute("data-invisible")).toBe("U+200B");
-    expect(added.textContent).toContain("‹U+200B›‹U+200B›");
+    expect(shownText(added)).toContain("‹U+200B›‹U+200B›");
+  });
+
+  it("gives a real control character a spoken name that its typed escape text does not have", () => {
+    const { container } = renderPreview("a\u200bb", "a\u200bb \u200b‹U+200B›");
+    const added = container.querySelectorAll("div.flex")[1];
+    const box = added.querySelector("[data-invisible]")!;
+    // the visible escape is hidden from assistive technology, the spoken name is not
+    expect(box.querySelector("[aria-hidden='true']")?.textContent).toBe(
+      "‹U+200B›",
+    );
+    expect(box.querySelector(".sr-only")?.textContent).toBe(
+      "Unsichtbares Zeichen U+200B",
+    );
+    // typed text sits outside every box and is read as it is
+    const clone = added.cloneNode(true) as Element;
+    clone.querySelectorAll("[data-invisible]").forEach((n) => n.remove());
+    const typed = clone.textContent ?? "";
+    expect(typed).toContain("‹U+200B›");
+  });
+
+  it("names the removed and added parts for screen readers", () => {
+    const { container } = renderPreview("mode: cat", "mode: dog");
+    expect(
+      container.querySelector("del .sr-only")?.textContent,
+    ).toMatch(/^Entfernt/);
+    expect(
+      container.querySelector("ins .sr-only")?.textContent,
+    ).toMatch(/^Hinzugefügt/);
+  });
+
+  it("collapses a run of one invisible character into one box with a count", () => {
+    const run = "\u200b".repeat(5000);
+    const { container } = renderPreview("a", `a${run}`);
+    const boxes = container.querySelectorAll("[data-invisible]");
+    expect(boxes).toHaveLength(1);
+    expect(shownText(boxes[0])).toBe("‹U+200B›×5000");
+    expect(boxes[0].querySelector(".sr-only")?.textContent).toContain("5000");
+  });
+
+  it("caps the number of boxes for alternating invisible characters", () => {
+    const run = "\u200b\u200c".repeat(5000);
+    const { container } = renderPreview("a", `a${run}b`);
+    const boxes = container.querySelectorAll("[data-invisible]");
+    expect(boxes.length).toBeLessThanOrEqual(51);
+    expect(container.querySelector("[data-invisible='more']")).not.toBeNull();
+    expect(container.textContent).toContain("b");
   });
 
   it("escapes default-ignorable characters and line separators too", () => {
@@ -152,7 +206,7 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
       "host: a\u3164\nport: 80\u2028\u{E0001}",
     );
 
-    const text = container.textContent ?? "";
+    const text = shownText(container);
     expect(text).toContain("‹U+3164›");
     expect(text).toContain("‹U+2028›");
     expect(text).toContain("‹U+E0001›");
@@ -182,6 +236,6 @@ describe("NoteDiffPreview changed and moved lines (Spec 0019, Abschnitt 4)", () 
     const { container } = renderPreview("\u0301x", "x");
 
     const del = container.querySelector("del");
-    expect(del?.textContent).toBe("◌\u0301");
+    expect(shownText(del)).toBe("◌\u0301");
   });
 });

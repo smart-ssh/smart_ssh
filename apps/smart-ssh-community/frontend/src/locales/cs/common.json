@@ -1763,6 +1763,11 @@
     "removed": "Odebraný řádek",
     "changed": "Změněný řádek",
     "moved": "přesunuto",
-    "movedFromTo": "Přesunuto z řádku {{from}} na řádek {{to}}"
+    "movedFromTo": "Přesunuto z řádku {{from}} na řádek {{to}}",
+    "removedPart": "Odebráno",
+    "addedPart": "Přidáno",
+    "invisibleChar": "Neviditelný znak {{label}}",
+    "invisibleCharRun": "Neviditelný znak {{label}}, {{times}}×",
+    "invisibleMore": "Další neviditelné znaky: {{times}}"
   }
 }

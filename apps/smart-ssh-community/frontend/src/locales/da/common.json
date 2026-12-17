@@ -1733,6 +1733,11 @@
     "removed": "Fjernet linje",
     "changed": "Ændret linje",
     "moved": "flyttet",
-    "movedFromTo": "Flyttet fra linje {{from}} til linje {{to}}"
+    "movedFromTo": "Flyttet fra linje {{from}} til linje {{to}}",
+    "removedPart": "Fjernet",
+    "addedPart": "Tilføjet",
+    "invisibleChar": "Usynligt tegn {{label}}",
+    "invisibleCharRun": "Usynligt tegn {{label}}, {{times}} gange",
+    "invisibleMore": "{{times}} flere usynlige tegn"
   }
 }

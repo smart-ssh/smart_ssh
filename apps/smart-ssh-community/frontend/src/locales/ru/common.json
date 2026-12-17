@@ -1763,6 +1763,11 @@
     "removed": "Удалённая строка",
     "changed": "Изменённая строка",
     "moved": "перемещена",
-    "movedFromTo": "Перемещена со строки {{from}} на строку {{to}}"
+    "movedFromTo": "Перемещена со строки {{from}} на строку {{to}}",
+    "removedPart": "Удалено",
+    "addedPart": "Добавлено",
+    "invisibleChar": "Невидимый символ {{label}}",
+    "invisibleCharRun": "Невидимый символ {{label}}, раз: {{times}}",
+    "invisibleMore": "Ещё невидимых символов: {{times}}"
   }
 }

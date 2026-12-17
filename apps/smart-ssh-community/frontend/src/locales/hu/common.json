@@ -1733,6 +1733,11 @@
     "removed": "Eltávolított sor",
     "changed": "Módosított sor",
     "moved": "áthelyezve",
-    "movedFromTo": "Áthelyezve a(z) {{from}}. sorból a(z) {{to}}. sorba"
+    "movedFromTo": "Áthelyezve a(z) {{from}}. sorból a(z) {{to}}. sorba",
+    "removedPart": "Eltávolítva",
+    "addedPart": "Hozzáadva",
+    "invisibleChar": "Láthatatlan karakter {{label}}",
+    "invisibleCharRun": "Láthatatlan karakter {{label}}, {{times}}×",
+    "invisibleMore": "További láthatatlan karakterek: {{times}}"
   }
 }

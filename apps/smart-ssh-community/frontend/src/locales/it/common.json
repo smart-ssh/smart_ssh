@@ -1748,6 +1748,11 @@
     "removed": "Riga rimossa",
     "changed": "Riga modificata",
     "moved": "spostata",
-    "movedFromTo": "Spostata dalla riga {{from}} alla riga {{to}}"
+    "movedFromTo": "Spostata dalla riga {{from}} alla riga {{to}}",
+    "removedPart": "Rimosso",
+    "addedPart": "Aggiunto",
+    "invisibleChar": "Carattere invisibile {{label}}",
+    "invisibleCharRun": "Carattere invisibile {{label}}, {{times}} volte",
+    "invisibleMore": "Altri {{times}} caratteri invisibili"
   }
 }

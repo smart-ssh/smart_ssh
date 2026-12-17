@@ -1748,6 +1748,11 @@
     "removed": "Linha removida",
     "changed": "Linha alterada",
     "moved": "movida",
-    "movedFromTo": "Movida da linha {{from}} para a linha {{to}}"
+    "movedFromTo": "Movida da linha {{from}} para a linha {{to}}",
+    "removedPart": "Removido",
+    "addedPart": "Adicionado",
+    "invisibleChar": "Caractere invisível {{label}}",
+    "invisibleCharRun": "Caractere invisível {{label}}, {{times}} vezes",
+    "invisibleMore": "Mais {{times}} caracteres invisíveis"
   }
 }

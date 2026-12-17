@@ -1763,6 +1763,11 @@
     "removed": "Usunięty wiersz",
     "changed": "Zmieniony wiersz",
     "moved": "przeniesiony",
-    "movedFromTo": "Przeniesiony z wiersza {{from}} do wiersza {{to}}"
+    "movedFromTo": "Przeniesiony z wiersza {{from}} do wiersza {{to}}",
+    "removedPart": "Usunięto",
+    "addedPart": "Dodano",
+    "invisibleChar": "Niewidoczny znak {{label}}",
+    "invisibleCharRun": "Niewidoczny znak {{label}}, {{times}} razy",
+    "invisibleMore": "Kolejne niewidoczne znaki: {{times}}"
   }
 }

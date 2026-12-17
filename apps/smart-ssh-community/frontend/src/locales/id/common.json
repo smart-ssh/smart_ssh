@@ -1718,6 +1718,11 @@
     "removed": "Baris dihapus",
     "changed": "Baris diubah",
     "moved": "dipindahkan",
-    "movedFromTo": "Dipindahkan dari baris {{from}} ke baris {{to}}"
+    "movedFromTo": "Dipindahkan dari baris {{from}} ke baris {{to}}",
+    "removedPart": "Dihapus",
+    "addedPart": "Ditambahkan",
+    "invisibleChar": "Karakter tak terlihat {{label}}",
+    "invisibleCharRun": "Karakter tak terlihat {{label}}, {{times}} kali",
+    "invisibleMore": "{{times}} karakter tak terlihat lainnya"
   }
 }

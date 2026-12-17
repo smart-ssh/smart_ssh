@@ -122,8 +122,12 @@ bleibt bestätigungspflichtig.
   Vergleich nach Wörtern (bei ersetzten kurzen Wörtern zählen die gemeinsamen Zeichen mit); ganz verschiedene Zeilen (etwa zwei Schlüssel)
   werden so nie zu einer Zeile gemischt. Unsichtbare Zeichen in geänderten
   Teilen (Zeilenende CR, Nullbreiten-, Richtungs-, Füll- und Zeilentrenn-
-  zeichen, nicht zugewiesene Zeichen) erscheinen als sichtbare Schreibweise, z. B. `‹U+200B›`, in einem Rahmen (Screenreader lesen den
-  sichtbaren Text); derselbe Text, von Hand getippt, erscheint ohne Rahmen;
+  zeichen, nicht zugewiesene Zeichen) erscheinen als sichtbare Schreibweise, z. B. `‹U+200B›`, in einem Rahmen; eine Folge
+  desselben Zeichens ist ein Rahmen mit Anzahl (`‹U+200B›×40`), bei sehr vielen
+  verschiedenen Zeichen fasst ein letzter Rahmen den Rest zusammen. Screenreader
+  lesen statt der Schreibweise einen Namen („Unsichtbares Zeichen U+200B"),
+  entfernte und hinzugefügte Teile sind als solche benannt; derselbe Text, von
+  Hand getippt, erscheint ohne Rahmen und wird als Text gelesen;
   ein Kombinationszeichen ohne Grundzeichen im hervorgehobenen Teil erscheint
   auf einem gepunkteten Kreis `◌`.
 - Die Art der Änderung ist ohne Farbe erkennbar (Zeichen vor der Zeile,

@@ -1733,6 +1733,11 @@
     "removed": "Removed line",
     "changed": "Changed line",
     "moved": "moved",
-    "movedFromTo": "Moved from line {{from}} to line {{to}}"
+    "movedFromTo": "Moved from line {{from}} to line {{to}}",
+    "removedPart": "Removed",
+    "addedPart": "Added",
+    "invisibleChar": "Invisible character {{label}}",
+    "invisibleCharRun": "Invisible character {{label}}, {{times}} times",
+    "invisibleMore": "{{times}} more invisible characters"
   }
 }

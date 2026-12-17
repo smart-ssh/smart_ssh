@@ -1718,6 +1718,11 @@
     "removed": "삭제된 줄",
     "changed": "변경된 줄",
     "moved": "이동됨",
-    "movedFromTo": "{{from}}번째 줄에서 {{to}}번째 줄로 이동됨"
+    "movedFromTo": "{{from}}번째 줄에서 {{to}}번째 줄로 이동됨",
+    "removedPart": "삭제됨",
+    "addedPart": "추가됨",
+    "invisibleChar": "보이지 않는 문자 {{label}}",
+    "invisibleCharRun": "보이지 않는 문자 {{label}}, {{times}}회",
+    "invisibleMore": "보이지 않는 문자 {{times}}개 더"
   }
 }

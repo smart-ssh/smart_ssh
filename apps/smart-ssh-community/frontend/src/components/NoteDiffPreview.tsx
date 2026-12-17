@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Badge, Icon } from "./ui";
 import { formatBytes } from "../lib/format";
 import {
@@ -90,40 +91,99 @@ const MARKER = {
 const INVISIBLE_RE =
   /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 
+/** At most this many boxes per piece; the rest is summarised in one box, so a
+ * long alternating run within the size cap cannot create an element per
+ * character. */
+const MAX_INVISIBLE_BOXES = 50;
+
+type TFn = TFunction<"common">;
+
+function invisibleLabel(ch: string): string {
+  return ch === "\r"
+    ? "CR"
+    : `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
+/** One boxed escape. The visible text is hidden from assistive technology and
+ * replaced by a spoken name that typed text cannot produce, so a real control
+ * character never reads like the same escape text typed literally. A run of
+ * the same character is one box with a count. */
+function InvisibleBox({
+  label,
+  times,
+  summary,
+  t,
+}: {
+  label: string;
+  times: number;
+  summary?: boolean;
+  t: TFn;
+}) {
+  const spoken = summary
+    ? t("noteDiff.invisibleMore", { times })
+    : times > 1
+      ? t("noteDiff.invisibleCharRun", { label, times })
+      : t("noteDiff.invisibleChar", { label });
+  return (
+    <span
+      data-invisible={summary ? "more" : label}
+      className="mx-px border border-current px-0.5 text-[0.85em] font-semibold"
+    >
+      <span aria-hidden="true">
+        {summary ? `‹+${times}›` : `‹${label}›${times > 1 ? `×${times}` : ""}`}
+      </span>
+      <span className="sr-only">{spoken}</span>
+    </span>
+  );
+}
+
 /** Shows invisible characters of a changed text as a boxed, labelled
  * escape (text `‹CR›` / `‹U+200B›`), so a change in them is never an empty
- * highlight and never looks like the same text typed literally. A piece that starts with a combining mark gets a leading `◌`, so
- * the mark has a base to sit on. A tab stays as it is; a line never contains
- * `\n`. */
-function showInvisible(text: string): ReactNode {
+ * highlight and never looks like the same text typed literally. A run of one
+ * character is a single box with a count. A piece that starts with a combining
+ * mark gets a leading `◌`, so the mark has a base to sit on. A tab stays as it
+ * is; a line never contains `\n`. */
+function showInvisible(text: string, t: TFn): ReactNode {
   // A combining mark with no base in the piece would render as an empty
   // highlight; the dotted circle gives it something to sit on.
   const base = /^\p{M}/u.test(text) ? "◌" : "";
   const out: ReactNode[] = [];
   let last = 0;
-  for (const m of text.matchAll(INVISIBLE_RE)) {
-    const ch = m[0];
-    if (ch === "\t") continue;
-    const idx = m.index!;
-    if (idx > last) out.push(text.slice(last, idx));
-    const label =
-      ch === "\r"
-        ? "CR"
-        : `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
-    // A boxed element, so a real control character never looks like the same
-    // escape text typed literally.
-    out.push(
-      <span
-        key={idx}
-        data-invisible={label}
-        className="mx-px rounded-sm border border-current px-0.5 text-[0.85em] font-semibold"
-      >
-        ‹{label}›
-      </span>,
-    );
-    last = idx + ch.length;
+  let boxes = 0;
+  let more = 0;
+  const matches = [...text.matchAll(INVISIBLE_RE)].filter((m) => m[0] !== "\t");
+  for (let i = 0; i < matches.length; ) {
+    const ch = matches[i][0];
+    const idx = matches[i].index!;
+    let end = idx + ch.length;
+    let j = i + 1;
+    while (
+      j < matches.length &&
+      matches[j][0] === ch &&
+      matches[j].index === end
+    ) {
+      end += ch.length;
+      j++;
+    }
+    const times = j - i;
+    if (boxes < MAX_INVISIBLE_BOXES) {
+      if (idx > last) out.push(text.slice(last, idx));
+      out.push(
+        <InvisibleBox key={idx} label={invisibleLabel(ch)} times={times} t={t} />,
+      );
+      boxes++;
+    } else {
+      // Over the cap: keep the visible text, count what is left out.
+      if (idx > last) out.push(text.slice(last, idx));
+      more += times;
+    }
+    last = end;
+    i = j;
   }
   if (last < text.length) out.push(text.slice(last));
+  if (more > 0) {
+    out.push(<InvisibleBox key="more" label="" times={more} summary t={t} />);
+  }
   return (
     <>
       {base}
@@ -138,8 +198,8 @@ const ISOLATE = "[unicode-bidi:isolate]";
 /** One entry of the diff. The kind is readable without colour: a marker
  * character, `<ins>`/`<del>` for the changed parts (underlined / struck
  * through) and a hidden label for screen readers; moved lines also carry a
- * visible "moved" badge with both line numbers. All text is rendered as React
- * text nodes. */
+ * visible "moved" badge with both line numbers. Line text is rendered as React
+ * text nodes, never as HTML. */
 function DiffRow({ line }: { line: DiffLine }) {
   const { t } = useTranslation();
   const moved = line.moved === true;
@@ -171,20 +231,22 @@ function DiffRow({ line }: { line: DiffLine }) {
                 key={k}
                 className={`${ISOLATE} bg-danger-subtle text-danger-fg line-through decoration-danger-strong/60`}
               >
-                {showInvisible(seg.text)}
+                <span className="sr-only">{t("noteDiff.removedPart")}: </span>
+                {showInvisible(seg.text, t)}
               </del>
             ) : (
               <ins
                 key={k}
                 className={`${ISOLATE} bg-success-subtle text-success-fg underline decoration-success-strong/60`}
               >
-                {showInvisible(seg.text)}
+                <span className="sr-only">{t("noteDiff.addedPart")}: </span>
+                {showInvisible(seg.text, t)}
               </ins>
             ),
           )
         ) : (
           <span className={ISOLATE}>
-            {line.text === "" ? " " : showInvisible(line.text)}
+            {line.text === "" ? " " : showInvisible(line.text, t)}
           </span>
         )}
       </span>
