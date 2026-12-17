@@ -420,8 +420,8 @@ pub enum MessageContent {
     /// confirmation, failed write, transport error), stored with
     /// [`Role::ActionResult`]. Built-in providers render it exactly like
     /// `Text` with that role; a provider whose protocol has an error marker
-    /// can set it. Like `Text`, the text is already redacted and fenced and
-    /// triggers a follow-up round.
+    /// can read it. Like `Text`, the text is already redacted and fenced; the
+    /// follow-up round comes from the executed action, not from this variant.
     ActionError(String),
     /// Issue #162: eine serverseitige Web-Recherche des Providers während
     /// einer KI-Antwort (immer mit [`Role::Assistant`] gespeichert). Löst

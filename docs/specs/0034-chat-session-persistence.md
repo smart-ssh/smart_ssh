@@ -52,9 +52,10 @@ pro Arbeitsblock, keine endlose Historie pro Server.
   („Aktionsfehler“) gespeichert und beim Laden wiederhergestellt; sie wird
   im Chat wie bisher als Fehlertext angezeigt. Chats, die vor dieser Art
   gespeichert wurden, enthalten den Fehlertext als normalen Text und laden
-  unverändert; sie werden nicht migriert. Eine ältere App-Version kennt die
-  neue Art nicht: Sie liest eine solche Nachricht als Aktionsergebnis mit
-  dem Fehlertext, nie als eine Nachricht von Nutzer oder KI.
+  unverändert; sie werden nicht migriert. Eine ältere App-Version
+  öffnet eine Datenbank mit dieser Art nicht: Sie kennt die zugehörige
+  Datenbank-Migration nicht und meldet wie bei jeder neueren Datenbank, dass
+  die Datenbank von einer neueren Version stammt.
 - Beim Fortsetzen wird **dieselbe** Sitzung weiterverwendet (Endzeit wird
   geleert, die Reihenfolge läuft weiter) — kein Kopieren. Der Verlauf bleibt
   ein durchgehender Thread über mehrere Verbinden/Trennen-Zyklen.
