@@ -12,7 +12,8 @@
 //!
 //! Backup import (`open_backup`, `ImportContext`, `PendingImport`, …) and the
 //! chat content registry (`ChatContentRegistry`, `seal_extension_parts`) are
-//! part of the surface; `SessionManager`/`Session` only under `test_support`.
+//! part of the surface; `SessionManager`/`Session` and the chat-turn entry
+//! `run_chat_turn_with` only under `test_support`.
 //!
 //! Closing a session is not part of this module: the one public way for an
 //! extension to close sessions is the session close path of `app-shell`.
@@ -142,6 +143,9 @@ pub async fn redact_for_server(state: &AppState, server_id: ServerId, text: &str
 /// Test doubles, for tests of extension crates.
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support {
+    pub use crate::orchestration::{
+        run_chat_turn_with, ChatTurnOutcome, ChatTurnSetup, ConfirmationChoice,
+    };
     pub use crate::session::{Session, SessionManager};
     pub use crate::test_support::*;
 }
