@@ -58,7 +58,7 @@ const HEX_WORD_SHARE_DEN = 3;
 const HEX_PIECES_MIN = 3;
 const LETTER_RE = /\p{L}/u;
 const DIGIT_RE = /\p{N}/u;
-const ESCAPE_RE = /^[xXuU]([0-9a-fA-F]+)$/;
+const PERCENT_ESCAPE_RE = /^(?:[0-9a-fA-F]{2}|[uU][0-9a-fA-F]{4})/;
 const HEX_RE = /^[0-9a-fA-F]+$/;
 const HEX_LETTER_RE = /[a-fA-F]/;
 const HEX_CHAR_RE = /[0-9a-fA-F]/;
@@ -108,14 +108,12 @@ function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
   let keyLike = false;
   let hexPieces = 0;
   let hexLetter = false;
-  let escapeDigits = 0;
   const close = (to: number) => {
     if (keyLike || isHexRun(hexPieces, hexLetter)) flags.fill(true, from, to);
     from = to + 1;
     keyLike = false;
     hexPieces = 0;
     hexLetter = false;
-    escapeDigits = 0;
   };
   for (let k = 0; k < tokens.length; k++) {
     const t = tokens[k];
@@ -124,22 +122,17 @@ function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
       continue;
     }
     if (meter) meter.scanned += t.length;
+    // Escape syntax anywhere in the run (backslash, `&#` reference, `%XX` /
+    // `%uXXXX`) makes the whole run unrefinable, whatever the digits after it.
+    if (
+      t.startsWith("\\") ||
+      (t.startsWith("#") && k > 0 && tokens[k - 1].startsWith("&")) ||
+      (k > 0 && tokens[k - 1].startsWith("%") && PERCENT_ESCAPE_RE.test(t))
+    )
+      keyLike = true;
     if (!isWord(t)) continue;
     // `0xdeadbeef` is a hex value like `deadbeef`: judge the digits only.
-    // `\x41` / `\u00e9` escapes and `&#x1F600;` references are hex pieces
-    // too: judge the digits after the `x`/`u`, and the whole token as well.
-    // The digits of all escapes in one run add up (`\x41\x42\x43\x44`).
-    const escape =
-      (k > 0 && tokens[k - 1] === "\\") ||
-      (k > 1 && tokens[k - 1] === "#" && tokens[k - 2] === "&")
-        ? ESCAPE_RE.exec(t)?.[1]
-        : undefined;
-    if (escape !== undefined) {
-      escapeDigits += escape.length;
-      if (escapeDigits >= HEX_WORD_MIN_CHARS || isMostlyHexWord(t))
-        keyLike = true;
-    }
-    const hex = escape ?? (/^0[xX]/.test(t) ? t.slice(2) : t);
+    const hex = /^0[xX]/.test(t) ? t.slice(2) : t;
     if (isMostlyHexWord(hex)) keyLike = true;
     if (HEX_RE.test(hex)) {
       const letter = HEX_LETTER_RE.test(hex);
@@ -348,13 +341,15 @@ function inlineSimilarity(
       // A token is either all whitespace or none of it. Decided on its first
       // character: a long key-like word must not be scanned once per pair.
       if (meter) meter.scanned += 1;
-      const n =
-        /^\s/u.test(text) || (keyLike && !WORD_START_RE.test(text))
-          ? 0
-          : text.length;
+      const white = /^\s/u.test(text);
+      // A separator of a key-like run never raises the similarity: matched
+      // ones add nothing, removed or added ones still count in the total.
+      const n = white ? 0 : text.length;
       if (kind === "same") {
-        same += n;
-        total += 2 * n;
+        if (!(keyLike && !WORD_START_RE.test(text))) {
+          same += n;
+          total += 2 * n;
+        }
       } else {
         total += n;
       }

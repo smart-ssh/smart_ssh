@@ -96,16 +96,15 @@ bleibt bestätigungspflichtig.
   Wort ab 7 Zeichen, dessen Zeichen zu mindestens zwei Dritteln Hex-Ziffern
   sind (auch eine lange Zahl), oder mehrere durch
   Trennzeichen verbundene Hex-Stücke (drei, bei nur Ziffern vier) wie bei Fingerabdruck, MAC-Adresse,
-  UUID oder als Escape-Folge `\x41\x42…`/`\u00e9`/`&#x1F600;`; die Hex-Ziffern
-  der Escapes eines Abschnitts werden zusammengezählt, ab 7 Ziffern gilt er als
-  schlüsselartig, ebenso ein einzelner Escape mit 6 Ziffern; ein einzelnes
-  `\u00e9` nicht), die Hälfte seiner Zeichen gemeinsam ist und der Unterschied höchstens
+  UUID), oder die Escape-Syntax enthält (Backslash-Escape `\x41`/`\u00e9`/`\u{e9}`,
+  Zeichenverweis `&#233;`/`&#xE9;`, Prozent-Escape `%41`/`%u0041`; erkannt wird die
+  Syntax, nicht die Ziffern, auch ein einzelnes `\u00e9`), die Hälfte seiner Zeichen gemeinsam ist und der Unterschied höchstens
   drei getrennte Stellen hat (`port: 80` → `port: 8080`
   markiert nur die hinzugefügten Zeichen, `webserver01` → `webserver02` nur
   die Ziffer), sonst (auch bei längeren Wörtern) als ganzes Wort entfernt und hinzugefügt. Die
   gemeinsamen Zeichen eines solchen Wortes zählen für die Ähnlichkeit der
   Zeile mit, die gemeinsamen Trennzeichen innerhalb einer schlüsselartigen
-  Folge dagegen nicht; Akzente bleiben bei ihrem Buchstaben. Mehrere geänderte
+  Folge dagegen nicht, und entfernte oder hinzugefügte Trennzeichen einer solchen Folge zählen als Unterschied mit; Akzente bleiben bei ihrem Buchstaben. Mehrere geänderte
   Zeilen eines Blocks werden je mit ihrer eigenen alten Version gepaart.
   Unähnliche Zeilen bleiben getrennte entfernte und hinzugefügte Zeilen.
 - **Verschobene Zeile:** Eine Zeile, die unverändert nur ihre Position

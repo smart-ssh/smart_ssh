@@ -574,10 +574,73 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
     }
   });
 
-  it("still refines a single short escape", () => {
+  it("shows a run with a single escape as whole words (ADR 0179)", () => {
+    const kinds = (a: string, b: string) =>
+      joinKinds(diffInline(a, b), ["added"]);
+    expect(kinds('s: "\\u00e9"', 's: "\\u00e8"')).toBe("u00e8");
+    expect(kinds("s: a\\n1", "s: a\\n2")).toBe("n2");
+    expect(kinds("s: \\x{41}b", "s: \\x{42}b")).toBe("42");
+  });
+
+  it("never refines a run with escape syntax, whatever the notation", () => {
+    const next = rng(2122);
+    const digits = (n: number) =>
+      Array.from({ length: n }, () => Math.floor(next() * 10)).join("");
+    const notations: Array<[string, () => string]> = [
+      ["\\x", () => `\\x${hexOf(next, 2)}`],
+      ["\\u", () => `\\u${hexOf(next, 4)}`],
+      ["\\u{}", () => `\\u{${hexOf(next, 4)}}`],
+      ["\\x{}", () => `\\x{${hexOf(next, 2)}}`],
+      ["escape then letter", () => `\\x${hexOf(next, 2)}z`],
+      ["octal", () => `\\${digits(3)}`],
+      ["decimal reference", () => `&#${digits(4)};`],
+      ["hex reference", () => `&#x${hexOf(next, 4)};`],
+      ["percent", () => `%${hexOf(next, 2)}`],
+      ["percent u", () => `%u${hexOf(next, 4)}`],
+    ];
+    // Refined means a word is cut: a changed piece directly next to a same
+    // piece with word characters on both sides of the cut.
+    const wordChar = /[\p{L}\p{N}_]/u;
+    const cutsAWord = (segs: DiffSegment[]) =>
+      segs.some((seg, i) => {
+        const prev = segs[i - 1];
+        return (
+          prev !== undefined &&
+          (prev.kind === "same") !== (seg.kind === "same") &&
+          wordChar.test(prev.text.slice(-1)) &&
+          wordChar.test(seg.text.charAt(0))
+        );
+      });
+    for (const [name, make] of notations) {
+      for (let n = 0; n < 25; n++) {
+        const segs = diffInline(`s: "${make()}"`, `s: "${make()}"`);
+        expect(
+          segs.some((seg) => seg.kind !== "same"),
+          name,
+        ).toBe(true);
+        expect(cutsAWord(segs), name + JSON.stringify(segs)).toBe(false);
+      }
+    }
+  });
+
+  it("still refines a plain percent sign and a short number", () => {
+    expect(joinKinds(diffInline("up 50% x", "up 60% x"), ["added"])).toBe("6");
+    expect(joinKinds(diffInline("port: 80", "port: 8080"), ["added"])).toBe(
+      "80",
+    );
     expect(
-      joinKinds(diffInline('s: "\\u00e9"', 's: "\\u00e8"'), ["added"]),
-    ).toBe("8");
+      joinKinds(diffInline("host webserver01", "host webserver02"), ["added"]),
+    ).toBe("2");
+  });
+
+  it("does not let removed or added separators of a key-like run raise the similarity", () => {
+    // Same words, but every separator differs: the separators count in the
+    // total, so the lines are no longer one changed line.
+    const lines = diffLines(
+      `aa:bb:cc${"!".repeat(10)}`,
+      `aa.bb.cc${"?".repeat(10)}`,
+    );
+    expect(lines.map((l) => l.type)).toEqual(["removed", "added"]);
   });
 
   it("treats a 0x-prefixed hex value like the bare hex value", () => {
