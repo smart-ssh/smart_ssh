@@ -17,7 +17,10 @@ use ssh_manager_core::ai::{
     SessionContext,
 };
 use ssh_manager_core::filter::{Decision, EffectiveScope, FilterEngine, PolicyStore, Rule};
-use ssh_manager_core::profiles::{AiAction, ProfileStore, Server};
+use ssh_manager_core::profiles::AiAction;
+#[cfg(test)]
+use ssh_manager_core::profiles::{ProfileStore, Server};
+#[cfg(test)]
 use ssh_manager_core::shared::ServerId;
 use ssh_manager_core::ssh::{CommandOutput, InteractiveShell, PtySize, SshError};
 
@@ -36,7 +39,6 @@ use uuid::Uuid;
 
 /// Tests, die `handle_action_proposed` direkt aufrufen: ein frisches,
 /// unabhängiges Ablehnungs-Flag pro Aufruf (Spec 0068, Teil 4).
-#[cfg(test)]
 pub(crate) fn test_fresh_rejection_flag() -> &'static std::sync::atomic::AtomicBool {
     Box::leak(Box::new(std::sync::atomic::AtomicBool::new(false)))
 }
@@ -753,6 +755,7 @@ pub(crate) async fn respond_to_first_proposed_action(
 /// angelegten `chat_sessions`-Zeile — für Tests, die `push_history`s
 /// tatsächliche DB-Anbindung end-to-end prüfen wollen, nicht nur den
 /// In-Memory-`SessionContext`.
+#[cfg(test)]
 pub(crate) async fn session_with_real_chat_persistence(
     ai_events: Vec<AiEvent>,
     transport: MockSshTransport,

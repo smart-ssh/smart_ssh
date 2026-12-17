@@ -85,9 +85,27 @@ mod remote_files;
 mod tests_exec_guard;
 mod web_activity;
 // Testcode-Ausnahme zum `deny` — s. `orchestration.rs`, Modulkopf.
-#[cfg(test)]
-#[expect(clippy::expect_used, reason = "test code")]
+// Issue #2248: also behind `test-support`, so `turn_harness` can build on the
+// same doubles as the unit tests.
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only part of the doubles is used by `turn_harness`"
+    )
+)]
+#[expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code"
+)]
 pub(crate) mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+mod turn_harness;
+#[cfg(any(test, feature = "test-support"))]
+pub use turn_harness::{run_chat_turn_with, ChatTurnOutcome, ChatTurnSetup, ConfirmationChoice};
 
 pub use approval::{ApprovedCommand, ApprovedFileWrite};
 pub use attachments::{

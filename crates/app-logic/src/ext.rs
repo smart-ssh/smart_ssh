@@ -142,6 +142,9 @@ pub async fn redact_for_server(state: &AppState, server_id: ServerId, text: &str
 /// Test doubles, for tests of extension crates.
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support {
+    pub use crate::orchestration::{
+        run_chat_turn_with, ChatTurnOutcome, ChatTurnSetup, ConfirmationChoice,
+    };
     pub use crate::session::{Session, SessionManager};
     pub use crate::test_support::*;
 }
