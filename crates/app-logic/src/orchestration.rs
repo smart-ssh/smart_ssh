@@ -131,6 +131,8 @@ pub(crate) use chat_turn::{
 
 // `app-shell::mcp_backend` ruft dies direkt auf.
 pub(crate) use action_exec::state_independent_escalation_code;
+#[cfg(any(test, feature = "test-support"))]
+pub use action_exec::{decide_proposed_command, ProposedCommandDecision};
 pub use action_exec::{handle_mcp_action_proposed, ApprovalObserver, NoApprovalObserver};
 pub(crate) use outgoing::outgoing_scope;
 
