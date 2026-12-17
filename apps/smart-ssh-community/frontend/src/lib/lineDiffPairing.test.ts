@@ -355,7 +355,7 @@ describe("short edits and unusual characters (review of #2122)", () => {
   });
 });
 
-describe("narrowed refinement (ADR 0180, #2122)", () => {
+describe("narrowed refinement (ADR 0181, #2122)", () => {
   it("still marks only the added characters of a short word", () => {
     expect(diffInline("port: 80", "port: 8080")).toEqual([
       { kind: "same", text: "port: 80" },
@@ -574,7 +574,7 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
     }
   });
 
-  it("shows a run with a single escape as whole words (ADR 0180)", () => {
+  it("shows a run with a single escape as whole words (ADR 0181)", () => {
     const kinds = (a: string, b: string) =>
       joinKinds(diffInline(a, b), ["added"]);
     expect(kinds('s: "\\u00e9"', 's: "\\u00e8"')).toBe("u00e8");
@@ -657,7 +657,7 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
     }
   });
 
-  it("never refines a word of 7+ characters that is mostly hex digits (ADR 0180)", () => {
+  it("never refines a word of 7+ characters that is mostly hex digits (ADR 0181)", () => {
     const next = rng(2122);
     // Random pairs of hex values with up to a third non-hex characters, in any
     // position and any length from 7 to 16: always whole removed/added lines.
