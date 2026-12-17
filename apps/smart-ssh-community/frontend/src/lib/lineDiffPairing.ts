@@ -99,7 +99,8 @@ function isHexRun(pieces: number, letter: boolean): boolean {
 /** For every token whether it lies in a key-like run: a maximal stretch of
  * non-whitespace tokens that contains a word of 12+ characters mixing letters
  * and digits, a word of 7+ characters of which two thirds or more are hex digits, or hex pieces
- * of a fingerprint/MAC/UUID. Such values are never refined to characters, and
+ * of a fingerprint/MAC/UUID, or escape syntax (a backslash, an `&#` reference,
+ * `%41`/`%u0041`). Such values are never refined to characters, and
  * their separators do not count towards line similarity: two unrelated keys
  * must not read as one edited line (ADR 0179). One pass over the tokens. */
 function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
