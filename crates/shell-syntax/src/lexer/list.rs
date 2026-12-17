@@ -97,6 +97,13 @@ pub(super) const RESERVED_WORDS: &[&str] = &[
 /// with [`RESERVED_WORDS`].
 const OTHER_SHELL_COMPOUND_WORDS: &[&str] = &["namespace", "repeat", "foreach", "end", "always"];
 
+/// Words that start a function definition or a coprocess (DIALECT): zsh reads
+/// them as reserved words only when no redirection precedes them, and as
+/// arguments after an assignment prefix; the other shells read `coproc` and
+/// `function` in ways that differ. The top level refuses them at every command
+/// start; a nested list refuses them with [`RESERVED_WORDS`].
+const DEFINITION_WORDS: &[&str] = &["function", "coproc"];
+
 /// Precommand modifiers of zsh (DIALECT): zsh reads the word after one as the
 /// command word, while bash and the POSIX shells read the modifier as an
 /// ordinary command name and the next word as its argument. The list driver
@@ -285,7 +292,8 @@ impl State {
                 self.after_end
                     || (self.command_start
                         && (OTHER_SHELL_COMPOUND_WORDS.contains(&text)
-                            || PRECOMMAND_WORDS.contains(&text)))
+                            || PRECOMMAND_WORDS.contains(&text)
+                            || DEFINITION_WORDS.contains(&text)))
             }
             _ => self.after_end,
         }
@@ -508,21 +516,23 @@ impl State {
     }
 }
 
-/// Whether a word starts like an assignment: a name, then `=`, `+=` or a
-/// subscript (`a=1`, `a+=1`, `a[1]=1`). The name has no quote or escape, so
-/// the raw text decides; a quoted or escaped name is no assignment.
+/// Whether a word starts like an assignment: a non-empty text, then `=`, `+=`
+/// or a subscript (`a=1`, `a+=1`, `a[1]=1`), with no quote, escape, `$` or
+/// backtick in it. The shells differ on what a name is (zsh accepts a leading
+/// digit, ksh93 non-ASCII letters), so every such word counts, whether or not
+/// bash reads it as an assignment (DIALECT).
 fn is_assignment_word(word: &Word, input: &str) -> bool {
     let Some(text) = word.span.slice(input) else {
         return false;
     };
-    let name_len = text
-        .bytes()
-        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-        .count();
-    let rest = &text[name_len..];
-    name_len > 0
-        && !text.starts_with(|c: char| c.is_ascii_digit())
-        && (rest.starts_with(['=', '[']) || rest.starts_with("+="))
+    let Some(end) = text.find(['=', '[']) else {
+        return false;
+    };
+    let mut name = &text[..end];
+    if text[end..].starts_with('=') {
+        name = name.strip_suffix('+').unwrap_or(name);
+    }
+    !name.is_empty() && !name.contains(['\'', '"', '\\', '$', '`'])
 }
 
 /// Whether the word contains a line continuation.

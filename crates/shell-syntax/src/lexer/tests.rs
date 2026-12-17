@@ -1867,6 +1867,11 @@ fn an_assignment_word_at_a_command_start_is_refused_at_the_top_level() {
         "if a=1 echo; then b; fi",
         "case x in a) b=1 echo;; esac",
         "(a); b=1 echo",
+        "1a=1 echo",
+        "é=1 echo",
+        "a-b=1 echo",
+        "0=1 coproc c { :; }",
+        "é=1 function f { :; }",
     ] {
         assert!(is_refused_at_top_level(input), "{input:?}");
     }
@@ -1877,11 +1882,35 @@ fn an_assignment_word_at_a_command_start_is_refused_at_the_top_level() {
         "echo >f a=1",
         "\"a\"=1 echo",
         "a\\=1 echo",
-        "1a=1 echo",
+        "a$b=1 echo",
+        "'a'=1 echo",
         "=1 echo",
         "a echo",
         "case a=1 in a=1) b;; esac",
     ] {
+        assert!(!is_refused_at_top_level(input), "{input:?}");
+    }
+}
+
+#[test]
+fn function_and_coproc_are_refused_at_every_top_level_command_start() {
+    for input in [
+        "function f { :; }",
+        "coproc c { :; }",
+        "coproc",
+        "function",
+        "coproc c\\\nat",
+        "coproc {",
+        "coproc { :; }",
+        "function {",
+        "x; coproc c { :; }",
+        "! coproc c { :; }",
+        "if a; then coproc c { :; }; fi",
+        "echo; function f { :; }",
+    ] {
+        assert!(is_refused_at_top_level(input), "{input:?}");
+    }
+    for input in ["echo function", "echo coproc c", "echo a; echo function"] {
         assert!(!is_refused_at_top_level(input), "{input:?}");
     }
 }
