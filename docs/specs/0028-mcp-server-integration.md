@@ -361,8 +361,8 @@ Abschnitt 2). Ohne registrierte Erweiterung bleibt alles wie beschrieben:
   „Abgelehnt: …". Antwortet eine Erweiterung mit einer Aufgabe,
   ist das die Antwort des Tool-Aufrufs, sobald seine Sitzung geöffnet ist
   (Spec 0104; die Frist aus §7 gilt für dieses Warten, ohne Sitzung läuft
-  der Aufruf wie ohne Aufgaben weiter); das Timeout aus §7 gilt dafür
-  nicht, und die Aktionskarte bleibt bis zur Entscheidung oder bis die
+  der Aufruf wie ohne Aufgaben weiter); nach der Antwort gilt das
+  Timeout aus §7 nicht mehr, und die Aktionskarte bleibt bis zur Entscheidung oder bis die
   MCP-Sitzung schließt. Ohne Genehmigung läuft nichts, auch nicht als
   Aufgabe. Antwortet keine Erweiterung mit einer Aufgabe, verhält sich der
   Aufruf wie ohne Aufgaben (inkl. Haken für genehmigte Kommandos und
