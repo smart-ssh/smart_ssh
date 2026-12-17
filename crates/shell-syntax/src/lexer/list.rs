@@ -228,7 +228,8 @@ impl State {
     ///    or `}` that closes nothing, a `(` or `{` after the end of a compound
     ///    command).
     /// 2. After `time` and at a command start after a leading redirection:
-    ///    refuse every reserved word, other-shell word, `(` and `{`
+    ///    refuse every reserved word, other-shell word, precommand word and
+    ///    `{`, and after `time` also `(`
     ///    (DIALECT: zsh reads a reserved word or `{` after a redirection, bash,
     ///    dash, ksh93, mksh, posh and ash do not; dash, posh and ash read
     ///    `time` as a command).
@@ -291,7 +292,8 @@ impl State {
     }
 
     /// The operator part of [`State::refuses_unreadable_token`]: step 1, and
-    /// the `(` and `{` of steps 2 and 3.
+    /// the `{` of steps 2 and 3 and the `(` after `time` (step 2) or after the
+    /// end of a compound command (step 3).
     fn refuses_operator(&self, op: Operator) -> bool {
         match (self.mode(), op) {
             // `case x | in` and `case x) in` have no pattern (list) yet.
@@ -307,9 +309,7 @@ impl State {
                 !(self.innermost(Open::Case)
                     && matches!(top_state(&self.cases), Some(CaseState::Body)))
             }
-            (_, Operator::LParen) => {
-                self.after_end || self.after_time || (self.command_start && self.leading_redirect)
-            }
+            (_, Operator::LParen) => self.after_end || self.after_time,
             (_, Operator::LBrace) => {
                 self.after_end || self.after_time || (self.command_start && self.leading_redirect)
             }
@@ -508,7 +508,6 @@ impl State {
     }
 }
 
-/// Whether the word contains a line continuation.
 /// Whether a word starts like an assignment: a name, then `=`, `+=` or a
 /// subscript (`a=1`, `a+=1`, `a[1]=1`). The name has no quote or escape, so
 /// the raw text decides; a quoted or escaped name is no assignment.
@@ -526,6 +525,7 @@ fn is_assignment_word(word: &Word, input: &str) -> bool {
         && (rest.starts_with(['=', '[']) || rest.starts_with("+="))
 }
 
+/// Whether the word contains a line continuation.
 fn has_line_continuation(word: &Word) -> bool {
     word.parts
         .iter()
