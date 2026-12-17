@@ -20,8 +20,11 @@
 {"kind":"segments","reason":"error","input":"\n    );\n    assert_ne!(\n        trace.matched_rule,\n        Some(RuleId("}
 {"kind":"segments","reason":"error","input":"\n    );\n}\n\n/// spec-reviewer-Fund 4: eine bestehende Deny-Regel mit einem einzelnen\n/// `*` darf durch Spec 0060 NIE schwächer werden — `matches_for_user_rule`\n/// fällt für Deny/Confirm zusätzlich auf das alte, permissive Matching\n/// zurück (Oder-Verknüpfung), sodass ein legitimer (kein Traversal-)\n/// Unterverzeichnis-Zugriff weiterhin gedeckt bleibt.\n#[tokio::test]\nasync fn test_path_shaped_deny_rule_still_matches_subdirectory_like_before_the_fix() {\n    let eng = engine(vec![glob_rule(\n        "}
 {"kind":"segments","reason":"error","input":" (Confirm/Deny, nie AutoExec) führen.\n#[tokio::test]\nasync fn test_path_shaped_allow_rule_rejects_all_adversarial_traversal_variants() {\n    let eng = engine(vec![glob_rule(\n        "}
+{"kind":"segments","reason":"error","input":" - Nutzerregeln matchen case-sensitiv, daher Default\n    // Confirm statt AutoExec.\n    let decision = eng.evaluate("}
 {"kind":"segments","reason":"error","input":" sind 3 Bytes, 1 Zeichen; der\n/// Rest wird mit ASCII aufgefüllt, damit jede Bytezahl erreichbar ist und\n/// die Zeichenzahl deutlich unter der Bytezahl liegt.\nfn multibyte_command_with_bytes(total_bytes: usize) -> String {\n    let prefix = "}
 {"kind":"segments","reason":"error","input":" verlangt bzw. eine Ausgabe-Umleitung von der Engine bislang\n// überhaupt nicht als eigenständig zu bewertendes Element erkannt wurde.\n\n/// Die harmloseste denkbare Whitelist-Regel (`ls *`, das Spec-eigene\n/// Beispiel) durfte bislang trotzdem eine beliebige Datei überschreiben,\n/// weil Umleitungsziele der Engine komplett unsichtbar waren.\n#[tokio::test]\nasync fn test_output_redirection_forces_confirm_even_with_matching_allow_rule() {\n    let eng = engine(vec![glob_rule(\n        "}
+{"kind":"segments","reason":"error","input":"( x=$(a) docker rm -f prod | cat )"}
+{"kind":"segments","reason":"error","input":"( x=$(a) rm -rf / | cat )"}
 {"kind":"segments","reason":"error","input":")\n            && l.contains(&format!("}
 {"kind":"segments","reason":"error","input":"));\n    assert!(reason.contains("}
 {"kind":"segments","reason":"error","input":"));\n}\n\n// --- Spec 0013: Security Hardening Tests (T1 - T4) --------------------\n\n/// T1: Zeilenumbruch-Splitting verhindert Umgehung von Allow-Regeln.\n#[tokio::test]\nasync fn test_t1_newline_splitting_cannot_bypass_allow_rule() {\n    let eng = engine(vec![glob_rule(\n        "}
@@ -97,7 +100,16 @@
 {"kind":"segments","reason":"error","input":":()  {  :  |  :  &  }  ;  :"}
 {"kind":"segments","reason":"error","input":":(){ :|:& };:"}
 {"kind":"segments","reason":"error","input":";;"}
+{"kind":"segments","reason":"error","input":"IFS=,; x=rm,-rf,/; $x"}
+{"kind":"segments","reason":"error","input":"IFS=/ ; set -- x rm; $2 -rf /"}
+{"kind":"segments","reason":"error","input":"OLDPWD=-v; test ~- 'a[x]'"}
+{"kind":"segments","reason":"error","input":"PWD=-W; compgen ~+ q"}
+{"kind":"segments","reason":"error","input":"PWD=-W; compgen ~+/q"}
+{"kind":"segments","reason":"error","input":"PWD=-np; wait ~+ 'a[x]'"}
+{"kind":"segments","reason":"error","input":"PWD=-v; printf ~+ 'a[x]' %s 1"}
+{"kind":"segments","reason":"error","input":"PWD=-v; test ~+ 'a[x]'"}
 {"kind":"segments","reason":"error","input":"Test für Allow(User) gegen Deny(Organization)\n/// ... mit höherer Scope-Spezifität auf Nutzerseite."}
+{"kind":"segments","reason":"error","input":"a=r; b=m; $a$b -rf /"}
 {"kind":"segments","reason":"error","input":"bug: `env -u NAME rm -rf /` is not recognised as rm (issue #485 follow-up)"}
 {"kind":"segments","reason":"error","input":"echo \"$(#\"\n(:)#\"\nrm -rf /\n#\"\"\n)\""}
 {"kind":"segments","reason":"error","input":"echo \"$(#\"\n(probe_a)#\"\nprobe_hidden\n#\"\"\n)\""}
@@ -113,11 +125,16 @@
 {"kind":"segments","reason":"error","input":"echo a(b; c)"}
 {"kind":"segments","reason":"error","input":"echo a) ; ls"}
 {"kind":"segments","reason":"error","input":"echo x(a | b"}
+{"kind":"segments","reason":"error","input":"exec 3>&1 >/dev/null; set -T; shopt -s extdebug; trap 'printf \"%s\\0\" \"$BASH_COMMAND\" >&3; case $BASH_COMMAND in echo*|printf*|true*|case*|x=*) true;; *) false;; esac' DEBUG"}
 {"kind":"segments","reason":"error","input":"ls &>>/dev/null"}
 {"kind":"segments","reason":"error","input":"sudo -p $'a\\' b' reboot"}
 {"kind":"segments","reason":"error","input":"sudo -p $'a\\'b c' bash -c 'reboot'"}
 {"kind":"segments","reason":"error","input":"sudo -p $'a\\'b c' reboot # it's"}
-{"kind":"segments","reason":"error","input":"exec 3>&1 >/dev/null; set -T; shopt -s extdebug; trap 'printf \"%s\\0\" \"$BASH_COMMAND\" >&3; case $BASH_COMMAND in echo*|printf*|true*|case*|x=*) true;; *) false;; esac' DEBUG"}
+{"kind":"segments","reason":"error","input":"x='1 rm'; env A=$x -rf /srv"}
+{"kind":"segments","reason":"error","input":"x='rm -rf /'; $x"}
+{"kind":"segments","reason":"error","input":"x=1; echo $x"}
+{"kind":"segments","reason":"error","input":"x=rm; $x -rf /"}
+{"kind":"segments","reason":"error","input":"{ X=1\recho docker rm -f prod; }"}
 {"kind":"segments","reason":"fd-operator","input":"ls 2>&-"}
 {"kind":"segments","reason":"fd-operator","input":"ls 2>&1foo"}
 {"kind":"segments","reason":"fd-operator","input":"ls 2>&2"}
@@ -141,4 +158,3 @@
 {"kind":"words","reason":"substitution-form","input":"tee >(a | b) ; ls"}
 {"kind":"words","reason":"substitution-form","input":"tee >(a | b)"}
 {"kind":"words","reason":"substitution-form","input":"tee >(rm -rf /)"}
-{"kind":"segments","reason":"error","input":" - Nutzerregeln matchen case-sensitiv, daher Default\n    // Confirm statt AutoExec.\n    let decision = eng.evaluate("}

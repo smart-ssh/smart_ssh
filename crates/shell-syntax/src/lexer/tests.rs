@@ -1850,6 +1850,54 @@ fn a_command_word_with_a_line_continuation_is_refused_at_the_top_level() {
 }
 
 #[test]
+fn an_assignment_word_at_a_command_start_is_refused_at_the_top_level() {
+    for input in [
+        "a=1 echo x",
+        "a=1",
+        "a+=1 echo",
+        "a[1]=x echo",
+        "_a1=x echo",
+        "a=1 nocorrect echo x",
+        "a=1 b=2 echo x",
+        "a=1 ec\\\nho x",
+        "x; a=1 echo",
+        "x && a=1 echo",
+        ">f a=1 echo",
+        "time a=1 echo",
+        "if a=1 echo; then b; fi",
+        "case x in a) b=1 echo;; esac",
+        "(a); b=1 echo",
+    ] {
+        assert!(is_refused_at_top_level(input), "{input:?}");
+    }
+    // Arguments, quoted names and non-names are no assignment prefixes.
+    for input in [
+        "echo a=1",
+        "export a=1",
+        "echo >f a=1",
+        "\"a\"=1 echo",
+        "a\\=1 echo",
+        "1a=1 echo",
+        "=1 echo",
+        "a echo",
+        "case a=1 in a=1) b;; esac",
+    ] {
+        assert!(!is_refused_at_top_level(input), "{input:?}");
+    }
+}
+
+#[test]
+fn a_parenthesis_after_a_leading_redirection_is_refused_at_the_top_level() {
+    for input in [">f (a)", "2>f (a)", "<f (a)", "x; >f (a)"] {
+        assert!(is_refused_at_top_level(input), "{input:?}");
+    }
+    // A parenthesis in an argument position or after a plain redirection target.
+    for input in [">f a", "echo >f a"] {
+        assert!(!is_refused_at_top_level(input), "{input:?}");
+    }
+}
+
+#[test]
 fn a_case_head_with_an_operator_is_refused_in_every_form() {
     for input in [
         "case | in a) b;; esac",

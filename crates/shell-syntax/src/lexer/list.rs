@@ -97,11 +97,12 @@ pub(super) const RESERVED_WORDS: &[&str] = &[
 /// with [`RESERVED_WORDS`].
 const OTHER_SHELL_COMPOUND_WORDS: &[&str] = &["namespace", "repeat", "foreach", "end", "always"];
 
-/// Precommand modifiers of zsh (DIALECT): a command follows them, in a
-/// command position that the list driver does not track (zsh would run a
-/// compound-command word there). Both the top level and a nested list refuse
-/// them at command start, after a leading redirection and after `time`, until
-/// the parser (#1987) reads them.
+/// Precommand modifiers of zsh (DIALECT): zsh reads the word after one as the
+/// command word, while bash and the POSIX shells read the modifier as an
+/// ordinary command name and the next word as its argument. The list driver
+/// follows neither reading, so both the top level and a nested list refuse them
+/// at command start, after a leading redirection and after `time`, until the
+/// parser (#1987) reads them.
 const PRECOMMAND_WORDS: &[&str] = &["nocorrect", "noglob", "builtin", "command", "exec", "-"];
 
 struct State {
@@ -235,15 +236,19 @@ impl State {
     ///    a closing word (`then`, `fi`, `done`, …) that does not continue the
     ///    innermost open compound command in its phase, and at a command start
     ///    a word that opens a compound command in zsh or ksh93 and a zsh
-    ///    precommand modifier (zsh reads the command after it as a command
-    ///    start, which this driver does not follow). After the end
+    ///    precommand modifier (zsh reads the word after it as the command
+    ///    word, which this driver does not follow). After the end
     ///    only, refuse every other word and token too: only a newline, a
     ///    comment, a separator or the closer of the innermost command may
     ///    follow it.
     ///
     /// Before all three: a command word (at a command start, after the end of
     /// a compound command, after `time`) that contains a line continuation is
-    /// refused, whatever it spells, because the shells read the joined text.
+    /// refused, whatever it spells, because the shells read the joined text;
+    /// so is an assignment word at a command start or after `time` (DIALECT:
+    /// zsh reads a precommand modifier after an assignment prefix as a command
+    /// word, the other shells as an argument), until the parser (#1987) reads
+    /// assignment prefixes.
     fn refuses_unreadable_token(&self, token: &Token, input: &str) -> bool {
         match &token.kind {
             TokenKind::Newline | TokenKind::Comment => false,
@@ -259,6 +264,9 @@ impl State {
                 if (self.command_start || self.after_end || self.after_time)
                     && has_line_continuation(word)
                 {
+                    return true;
+                }
+                if (self.command_start || self.after_time) && is_assignment_word(word, input) {
                     return true;
                 }
                 let Some(text) = reserved_text(word, input) else {
@@ -299,7 +307,9 @@ impl State {
                 !(self.innermost(Open::Case)
                     && matches!(top_state(&self.cases), Some(CaseState::Body)))
             }
-            (_, Operator::LParen) => self.after_end || self.after_time,
+            (_, Operator::LParen) => {
+                self.after_end || self.after_time || (self.command_start && self.leading_redirect)
+            }
             (_, Operator::LBrace) => {
                 self.after_end || self.after_time || (self.command_start && self.leading_redirect)
             }
@@ -499,6 +509,23 @@ impl State {
 }
 
 /// Whether the word contains a line continuation.
+/// Whether a word starts like an assignment: a name, then `=`, `+=` or a
+/// subscript (`a=1`, `a+=1`, `a[1]=1`). The name has no quote or escape, so
+/// the raw text decides; a quoted or escaped name is no assignment.
+fn is_assignment_word(word: &Word, input: &str) -> bool {
+    let Some(text) = word.span.slice(input) else {
+        return false;
+    };
+    let name_len = text
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        .count();
+    let rest = &text[name_len..];
+    name_len > 0
+        && !text.starts_with(|c: char| c.is_ascii_digit())
+        && (rest.starts_with(['=', '[']) || rest.starts_with("+="))
+}
+
 fn has_line_continuation(word: &Word) -> bool {
     word.parts
         .iter()
