@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, Icon } from "./ui";
 import { formatBytes } from "../lib/format";
@@ -95,17 +95,41 @@ const INVISIBLE_RE =
  * `‹U+200B›`). A piece that starts with a combining mark gets a leading `◌`, so
  * the mark has a base to sit on. A tab stays as it is; a line never contains
  * `\n`. */
-function showInvisible(text: string): string {
+function showInvisible(text: string): ReactNode {
   // A combining mark with no base in the piece would render as an empty
   // highlight; the dotted circle gives it something to sit on.
   const base = /^\p{M}/u.test(text) ? "◌" : "";
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(INVISIBLE_RE)) {
+    const ch = m[0];
+    if (ch === "\t") continue;
+    const idx = m.index!;
+    if (idx > last) out.push(text.slice(last, idx));
+    const label =
+      ch === "\r"
+        ? "CR"
+        : `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
+    // A boxed element, so a real control character never looks like the same
+    // escape text typed literally.
+    out.push(
+      <span
+        key={idx}
+        role="img"
+        aria-label={label}
+        className="mx-px rounded-sm border border-current px-0.5 text-[0.85em] font-semibold"
+      >
+        ‹{label}›
+      </span>,
+    );
+    last = idx + ch.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
   return (
-    base +
-    text.replace(INVISIBLE_RE, (ch) => {
-      if (ch === "\t") return ch;
-      if (ch === "\r") return "‹CR›";
-      return `‹U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}›`;
-    })
+    <>
+      {base}
+      {out}
+    </>
   );
 }
 
@@ -160,7 +184,9 @@ function DiffRow({ line }: { line: DiffLine }) {
             ),
           )
         ) : (
-          <span className={ISOLATE}>{showInvisible(line.text) || " "}</span>
+          <span className={ISOLATE}>
+            {line.text === "" ? " " : showInvisible(line.text)}
+          </span>
         )}
       </span>
       {moved && (
