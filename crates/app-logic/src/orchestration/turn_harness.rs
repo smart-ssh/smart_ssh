@@ -28,8 +28,9 @@ pub enum ConfirmationChoice {
     Approve,
     /// Refuse the command; the turn goes on.
     Reject,
-    /// Stop the chat while the confirmation is open: the stop is requested
-    /// and the open confirmation is refused, so nothing runs.
+    /// The harness's stop decision: it requests the stop and refuses the open
+    /// confirmation, so nothing runs. (In the app a stop leaves the open
+    /// dialog for the user to settle, Spec 0066 §1.)
     StopChat,
 }
 
@@ -59,8 +60,6 @@ pub struct ChatTurnOutcome {
     pub events: Vec<(String, serde_json::Value)>,
     /// Every command line that reached the transport, in order.
     pub executed_commands: Vec<String>,
-    /// The return value of `run_chat_turn`.
-    pub completed: bool,
 }
 
 struct RulesPolicyStore(Vec<Rule>);
@@ -114,7 +113,8 @@ pub async fn run_chat_turn_with(setup: ChatTurnSetup) -> ChatTurnOutcome {
             let open: Vec<String> = lock_tolerating_poison(&emitter.events)
                 .iter()
                 .filter(|(name, payload)| {
-                    name == "chat-action-proposed" && payload["decision"].get("Confirm").is_some()
+                    name == crate::event_names::CHAT_ACTION_PROPOSED
+                        && payload["decision"].get("Confirm").is_some()
                 })
                 .filter_map(|(_, payload)| payload["actionId"].as_str().map(str::to_string))
                 .filter(|id| !answered.contains(id))
@@ -146,8 +146,8 @@ pub async fn run_chat_turn_with(setup: ChatTurnSetup) -> ChatTurnOutcome {
             tokio::task::yield_now().await;
         }
     };
-    let completed = tokio::select! {
-        completed = turn => completed,
+    tokio::select! {
+        _ = turn => {}
         () = responder => unreachable!("the responder loops until the turn ends"),
     };
 
@@ -158,6 +158,5 @@ pub async fn run_chat_turn_with(setup: ChatTurnSetup) -> ChatTurnOutcome {
         history,
         events,
         executed_commands,
-        completed,
     }
 }

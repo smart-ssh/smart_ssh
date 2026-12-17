@@ -181,6 +181,5 @@ async fn stopping_the_chat_during_a_confirmation_ends_the_turn() {
     .await;
 
     assert!(outcome.executed_commands.is_empty());
-    assert!(!outcome.completed);
     assert_eq!(seen.lock().unwrap().len(), 1, "no further round");
 }

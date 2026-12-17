@@ -476,8 +476,9 @@ Nach Themen:
   je Bestätigung (genehmigen, ablehnen, Chat stoppen). Er ruft den echten
   Chat-Turn auf; Filter, Risikoprüfung, Bestätigung und Schwärzung werden weder
   ersetzt noch umgangen. Zurück kommen Verlauf, gesendete Ereignisse und die
-  Kommandos, die den Transport erreicht haben. Ein Stopp während einer offenen
-  Bestätigung lehnt diese ab und beendet den Turn.
+  Kommandos, die den Transport erreicht haben. Die Entscheidung „Chat stoppen“ des
+  Harness fordert den Stopp an und lehnt die offene Bestätigung ab; der Turn
+  endet ohne weitere Runde.
 
 Sitzungen schließt eine Erweiterung ausschließlich über den öffentlichen
 Schließweg von `app-shell` (Issue #816), nicht über `ext`.

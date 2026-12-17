@@ -63,6 +63,12 @@
 //! `#[cfg(test)] mod …`-Deklaration, nie als datei-weites `#![allow]` oben
 //! in einer Datei — das schaltete den Schutz stillschweigend auch für den
 //! Produktivcode derselben Datei ab (spec-reviewer-Fund, Runde 1).
+//!
+//! Für `test_support`, das auch unter dem Feature `test-support` kompiliert
+//! wird (Issue #2248), steht die Deklaration unter
+//! `#[cfg(any(test, feature = "test-support"))]`; das `#[expect(…)]` für die
+//! Lints und das `#[cfg_attr(not(test), expect(dead_code, …))]` für die vom
+//! `turn_harness` ungenutzten Doubles hängen ebenfalls an ihr.
 
 // `unwrap_used` is denied workspace-wide; only `expect_used` is stricter here.
 #![deny(clippy::expect_used)]
