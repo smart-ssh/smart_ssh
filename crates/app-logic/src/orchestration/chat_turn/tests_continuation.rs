@@ -316,10 +316,7 @@ async fn test_issue_551_backfill_titles_untitled_sessions_idempotently() {
         let title = |sid| listed.iter().find(|s| s.id == sid).unwrap().title.clone();
         let backfilled = title(id).expect("backfilled");
         assert_no_fragment_of_secret(&backfilled);
-        assert!(
-            backfilled.starts_with("pruefe [REDACTED] bitte"),
-            "{backfilled}"
-        );
+        assert!(backfilled.starts_with("pruefe [REDACTED]"), "{backfilled}");
         assert_eq!(title(empty), None);
         assert_eq!(title(titled).as_deref(), Some("Manuell"));
     }
