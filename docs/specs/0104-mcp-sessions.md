@@ -57,8 +57,9 @@ Früher Ist-Stand vor dieser Spec; kein Verhalten.
   Sitzung gleich (auch für einen Befehl, der in ihr bestätigt wurde und erst
   nach dem Schließen endet, und für die Meldung „Sitzung geschlossen“) und
   unterscheidet sich nach Schließen und erneutem Öffnen durch denselben
-  Client auf demselben Server, obwohl der Schlüssel gleich ist. Aufrufe, die
-  keinen Server nennen, haben keine Kennung. Ein Aufruf wird erst als
+  Client auf demselben Server, obwohl der Schlüssel gleich ist. Aufrufe ohne geöffnete
+  Sitzung (kein Server genannt oder keine Sitzung zustande gekommen) haben
+  keine Kennung. Ein Aufruf wird erst als
   Aufgabe beantwortet, wenn seine Sitzung geöffnet ist; die Bestätigungsfrist
   gilt auch für dieses Warten, und ohne Sitzung läuft der Aufruf wie ohne
   Aufgaben weiter. Beim Schließen einer Sitzung verfallen ihre Aufgaben, auch

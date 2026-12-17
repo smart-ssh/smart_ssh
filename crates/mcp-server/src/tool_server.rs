@@ -328,8 +328,8 @@ impl SmartSshMcpServer {
         } = call;
 
         // Issue #1633: a client that announced tasks may get the call
-        // answered at once with a task by an extension (`propose_command`
-        // only). The decision is published to the extension; if none
+        // answered with a task by an extension once its session is acquired,
+        // within the confirmation timeout (`propose_command` only). The decision is published to the extension; if none
         // answers, the core waits as without tasks.
         // The confirmation timeout covers the whole call, also the wait for
         // the session below.
