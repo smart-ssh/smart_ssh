@@ -58,11 +58,33 @@ impl McpSessionKey {
     }
 }
 
+/// Opaque, comparable identity of one opened MCP session. Unlike
+/// [`McpSessionKey`] it differs between a session and the one opened later
+/// by the same client on the same server. It cannot be read back and `Debug`
+/// does not print it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct McpSessionInstance(u128);
+
+impl McpSessionInstance {
+    /// `id` is the unique id the app gave the session when it opened it
+    /// (the 128 bits of its UUID).
+    pub fn new(id: u128) -> Self {
+        Self(id)
+    }
+}
+
+impl std::fmt::Debug for McpSessionInstance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("McpSessionInstance(..)")
+    }
+}
+
 /// Context every hook call gets: which MCP session it belongs to and which
 /// client made it. No server credentials, no unredacted content.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpCallContext {
     session: McpSessionKey,
+    instance: Option<McpSessionInstance>,
     client_name: Option<String>,
     tasks_announced: bool,
 }
@@ -71,9 +93,25 @@ impl McpCallContext {
     pub fn new(session: McpSessionKey, client_name: Option<String>) -> Self {
         Self {
             session,
+            instance: None,
             client_name,
             tasks_announced: false,
         }
+    }
+
+    /// Sets the identity of the opened session (issue #2224).
+    pub fn with_session_instance(mut self, instance: Option<McpSessionInstance>) -> Self {
+        self.instance = instance;
+        self
+    }
+
+    /// The opened session this call belongs to: equal for all hooks of one
+    /// opened session (also a command approved in it that finishes after it
+    /// closed), different after a close and reopen although
+    /// [`session_key`](Self::session_key) is equal. `None` for calls that
+    /// name no server.
+    pub fn session_instance(&self) -> Option<McpSessionInstance> {
+        self.instance
     }
 
     /// Marks that the client announced the MCP tasks extension for this
@@ -148,14 +186,21 @@ pub enum Approval {
 pub struct ApprovalSignal {
     tx: oneshot::Sender<Approval>,
     live: LiveOutputSink,
+    instance: watch::Sender<Option<McpSessionInstance>>,
 }
 
 impl ApprovalSignal {
     /// A signal and the receiver of its approval (for the caller of
     /// `propose_action`, and for tests of backends).
     pub fn channel() -> (Self, oneshot::Receiver<Approval>) {
-        let (signal, rx, _) = approval_channel();
+        let (signal, rx, _, _) = approval_channel();
         (signal, rx)
+    }
+
+    /// Tells the tool call which opened MCP session the action runs in. The
+    /// backend calls it once the session is acquired, before any approval.
+    pub fn session_acquired(&self, instance: McpSessionInstance) {
+        self.instance.send_replace(Some(instance));
     }
 
     /// The sink for the live output of this call's command.
@@ -170,18 +215,50 @@ impl ApprovalSignal {
 }
 
 /// Creates the channel pair for one tool call.
-pub(crate) fn approval_channel() -> (ApprovalSignal, oneshot::Receiver<Approval>, LiveOutputSink) {
+pub(crate) fn approval_channel() -> (
+    ApprovalSignal,
+    oneshot::Receiver<Approval>,
+    LiveOutputSink,
+    InstanceReceiver,
+) {
     let (tx, rx) = oneshot::channel();
     let (live, _) = broadcast::channel(LIVE_OUTPUT_CAPACITY);
     let sink = LiveOutputSink(live);
+    let (instance, instance_rx) = watch::channel(None);
     (
         ApprovalSignal {
             tx,
             live: sink.clone(),
+            instance,
         },
         rx,
         sink,
+        InstanceReceiver(instance_rx),
     )
+}
+
+/// The tool call's end of [`ApprovalSignal::session_acquired`].
+#[derive(Clone)]
+pub(crate) struct InstanceReceiver(watch::Receiver<Option<McpSessionInstance>>);
+
+impl InstanceReceiver {
+    /// The value as far as it is known now.
+    pub(crate) fn current(&self) -> Option<McpSessionInstance> {
+        *self.0.borrow()
+    }
+
+    /// Waits until the backend reported the session; `None` if the signal
+    /// was dropped without one (no session was acquired).
+    pub(crate) async fn acquired(mut self) -> Option<McpSessionInstance> {
+        loop {
+            if let Some(instance) = *self.0.borrow_and_update() {
+                return Some(instance);
+            }
+            if self.0.changed().await.is_err() {
+                return *self.0.borrow();
+            }
+        }
+    }
 }
 
 /// Handle of an approved command, created at the approval (the command may
@@ -475,6 +552,7 @@ pub struct ExtensionSet {
 struct TaskOwner {
     ext: Arc<dyn McpExtension>,
     session: McpSessionKey,
+    instance: Option<McpSessionInstance>,
     client_name: Option<String>,
     /// Creation instant and the task's `ttlMs`; `None` ttl: kept until the
     /// session closes.
@@ -584,6 +662,7 @@ impl ExtensionSet {
                         TaskOwner {
                             ext: ext.clone(),
                             session: ctx.session.clone(),
+                            instance: ctx.instance,
                             client_name: ctx.client_name.clone(),
                             created: now,
                             ttl: answer.task.ttl_ms.map(Duration::from_millis),
@@ -624,6 +703,7 @@ impl ExtensionSet {
             return None;
         }
         let ctx = McpCallContext::new(owner.session.clone(), owner.client_name.clone())
+            .with_session_instance(owner.instance)
             .with_tasks_announced(true);
         Some((owner.ext.clone(), ctx))
     }
@@ -682,7 +762,12 @@ impl ExtensionSet {
 
     /// Tells every extension that the MCP session of `ctx` closed.
     pub async fn notify_session_closed(&self, ctx: &McpCallContext) {
-        lock_tolerating_poison(&self.tasks).retain(|_, owner| owner.session != ctx.session);
+        // A closing session takes only its own tasks along: with an instance
+        // a task of a newer session of the same key stays.
+        lock_tolerating_poison(&self.tasks).retain(|_, owner| match ctx.instance {
+            Some(_) => owner.instance != ctx.instance,
+            None => owner.session != ctx.session,
+        });
         for ext in &self.extensions {
             let hook = contain_panic(ext.on_session_closed(ctx.clone()));
             match tokio::time::timeout(SESSION_CLOSED_TIMEOUT, hook).await {
@@ -889,7 +974,7 @@ mod tests {
     }
 
     fn approved() -> (ApprovedCommand, watch::Sender<Option<PublishedOutcome>>) {
-        let (_signal, _rx, sink) = approval_channel();
+        let (_signal, _rx, sink, _) = approval_channel();
         let (tx, rx) = watch::channel(None);
         let cancel: CancelFn = Arc::new(|| {});
         (ApprovedCommand::new(Uuid::new_v4(), sink, rx, cancel), tx)

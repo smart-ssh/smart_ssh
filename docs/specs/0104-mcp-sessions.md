@@ -51,6 +51,15 @@ Früher Ist-Stand vor dieser Spec; kein Verhalten.
   Schlüssels, solange sie verbunden ist. Ist die Verbindung abgerissen oder
   die Sitzung weg, legt die nächste Anfrage eine neue an. Ein noch offener
   alter Tab bleibt bis zum Schließen als MCP-Tab gekennzeichnet.
+- **Erweiterungen unterscheiden Sitzungen.** Eine MCP-Erweiterung bekommt
+  mit jedem Aufruf neben dem Schlüssel eine undurchsichtige, vergleichbare
+  Kennung der geöffneten Sitzung. Sie ist für alle Aufrufe derselben
+  Sitzung gleich (auch für einen Befehl, der in ihr bestätigt wurde und erst
+  nach dem Schließen endet, und für die Meldung „Sitzung geschlossen“) und
+  unterscheidet sich nach Schließen und erneutem Öffnen durch denselben
+  Client auf demselben Server, obwohl der Schlüssel gleich ist. Aufrufe, die
+  keinen Server nennen, haben keine Kennung. Ohne Erweiterungen ändert sich
+  nichts.
 - **Gleichzeitige Anfragen** desselben Schlüssels bauen genau eine
   Verbindung auf; die spätere wartet auf die erste. Andere Schlüssel
   (anderer Server oder Client) warten nicht, auch nicht auf einen offenen

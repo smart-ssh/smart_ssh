@@ -12,8 +12,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use mcp_server::{
     ActionOutcome, Approval, ApprovalSignal, CallToolResult, ContentBlock, ExtensionSet,
-    LookupError, McpBackend, McpCallContext, McpExtension, McpServerConfig, PendingCommand,
-    PendingDecision, ServerSummary, SharedToken, TaskAnswer,
+    LookupError, McpBackend, McpCallContext, McpExtension, McpServerConfig, McpSessionInstance,
+    PendingCommand, PendingDecision, ServerSummary, SharedToken, TaskAnswer,
 };
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CancelTaskParams, ClientCapabilities, ClientConfig,
@@ -55,6 +55,8 @@ impl McpBackend for Backend {
         _client_name: Option<String>,
         approved: ApprovalSignal,
     ) -> Result<ActionOutcome, LookupError> {
+        // Like the app: the session is acquired before anything is decided.
+        approved.session_acquired(McpSessionInstance::new(7));
         match action {
             AiAction::SuggestCommand { command } if command == "reject" => {
                 Ok(ActionOutcome::Rejected {
@@ -488,6 +490,36 @@ async fn test_task_id_of_another_client_session_is_not_found() {
     finish.notify_waiters();
     owner.cancel().await.ok();
     other.cancel().await.ok();
+    handle.shutdown().await;
+}
+
+/// Issue #2224: the task answer, `tasks/get` and the close hook carry the
+/// instance of the session the call ran in, also while the command is not
+/// decided yet.
+#[tokio::test]
+async fn test_task_hooks_carry_the_session_instance() {
+    let (e, state) = ext(true);
+    let (handle, addr, finish, _gate, set) =
+        start_server_set(vec![e], Duration::from_secs(30)).await;
+    let client = connect(addr, Some(ProtocolVersion::V_2026_07_28), true).await;
+    let task = task_of(&client, "run").await;
+    client
+        .get_task(GetTaskParams::new(&task.task_id))
+        .await
+        .unwrap();
+    {
+        let st = state.lock().unwrap();
+        let answered = st.answer_ctx.last().unwrap().session_instance();
+        assert_eq!(answered, Some(McpSessionInstance::new(7)));
+        assert_eq!(st.status_ctx.last().unwrap().session_instance(), answered);
+    }
+    finish.notify_waiters();
+    client.cancel().await.ok();
+    set.notify_session_closed(&McpCallContext::new(
+        mcp_server::McpSessionKey::new(None, None),
+        None,
+    ))
+    .await;
     handle.shutdown().await;
 }
 
