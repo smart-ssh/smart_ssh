@@ -24,6 +24,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # The script and the path list that judge the PR come from the base
+      # branch, so the PR cannot change the rules it is checked against.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -32,6 +39,38 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           BASE_REF: ${{ github.base_ref }}
         run: |
+          # Fail closed when the base copy cannot be trusted: a symlink could
+          # point out of base/, and a script from before the NUL-separated
+          # list format would misread the list below and could pass a
+          # security-critical change without a note. The probe below runs the
+          # base checker on a NUL list and requires its security-path verdict.
+          script=base/scripts/check-threat-model-note.mjs
+          for p in base base/scripts "$script" base/.github base/.github/security-paths.txt; do
+            if [ -L "$p" ]; then
+              echo "::error::$p on base branch $BASE_REF is a symlink; refusing to run the base checker."
+              exit 1
+            fi
+          done
+          if [ ! -f "$script" ] || [ ! -f base/.github/security-paths.txt ]; then
+            echo "::error::Base branch $BASE_REF has no regular $script or .github/security-paths.txt."
+            exit 1
+          fi
+          probe_prefix=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' base/.github/security-paths.txt | head -n 1 | tr -d '\r')
+          if [ -z "$probe_prefix" ]; then
+            echo "::error::base/.github/security-paths.txt on base branch $BASE_REF lists no path."
+            exit 1
+          fi
+          printf 'README.md\0%sprobe\0' "$probe_prefix" > "$RUNNER_TEMP/probe-files.txt"
+          : > "$RUNNER_TEMP/probe-body.txt"
+          probe_out=$(node "$script" --changed-files "$RUNNER_TEMP/probe-files.txt" --body-file "$RUNNER_TEMP/probe-body.txt" --threat-model-updated no </dev/null 2>&1) && probe_rc=0 || probe_rc=$?
+          case "$probe_out" in
+            *"touches security-critical paths"*"${probe_prefix}probe"*) probe_ok=yes ;;
+            *) probe_ok=no ;;
+          esac
+          if [ "$probe_rc" -eq 0 ] || [ "$probe_ok" != yes ]; then
+            echo "::error::The checker on base branch $BASE_REF does not read the NUL-separated changed-files list (issue #2064): it did not flag a security path in a probe list. Backport the updated scripts/check-threat-model-note.mjs to $BASE_REF; until then this check stays red instead of passing without a verdict."
+            exit 1
+          fi
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
           git diff --name-only --no-renames -z "origin/$BASE_REF"...HEAD > "$RUNNER_TEMP/changed-files.txt"
           # THREAT-MODEL.md counts as updated only as a regular file (mode
@@ -41,7 +80,7 @@ jobs:
             stat=$(git diff --no-renames --diff-filter=AM --numstat "origin/$BASE_REF"...HEAD -- THREAT-MODEL.md | cut -f1,2)
             if [ -n "$stat" ] && [ "$stat" != "0	0" ]; then updated=yes; fi
           fi
-          node scripts/check-threat-model-note.mjs \
+          node "$script" \
             --changed-files "$RUNNER_TEMP/changed-files.txt" \
             --body-file "$RUNNER_TEMP/pr-body.txt" \
             --threat-model-updated "$updated"
