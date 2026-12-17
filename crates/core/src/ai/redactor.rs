@@ -2,6 +2,7 @@ use regex::Regex;
 
 use crate::ssh::CommandOutput;
 
+use super::redactor_apply::redact_bytes;
 use super::redactor_netrc;
 
 /// Läuft über einen [`CommandOutput`], bevor er als
@@ -46,13 +47,16 @@ pub const REDACTED_PLACEHOLDER: &str = "[REDACTED]";
 /// `redis-cli -a`, `smbclient -U user%wert`, `openssl -pass pass:<wert>`
 /// und `-k <wert>`) — s. `built_in_patterns()`.
 ///
-/// Um "leicht um nutzerdefinierte Muster erweiterbar" zu sein (Aufgabe
-/// Teil 1, Punkt 2 — die Speicherung dieser Muster ist explizit noch nicht
-/// Teil dieses Schritts, s. Spec Abschnitt 5), akzeptiert
-/// [`DefaultOutputRedactor::with_extra_patterns`] zusätzliche `Regex`-Werte,
-/// die nach den eingebauten Mustern angewendet werden.
+/// To be easily extensible with user-defined patterns,
+/// [`DefaultOutputRedactor::with_extra_patterns`] accepts additional `Regex`
+/// values (storing such patterns is explicitly not part of this step yet, see
+/// section 5 of the spec). They run after the built-in patterns and, in
+/// addition, in the second pass (issue #1951, `redactor_apply`).
 pub struct DefaultOutputRedactor {
     patterns: Vec<PatternRule>,
+    /// The user-defined literals (e.g. the sudo password): also the last rules
+    /// of `patterns`, and part of the second pass (issue #1951, ADR 0180).
+    literals: Vec<Regex>,
 }
 
 /// Ein Muster plus die Ersetzung, mit der ein Treffer überschrieben wird.
@@ -67,25 +71,29 @@ pub struct DefaultOutputRedactor {
 /// ein individuelles
 /// `replacement` pro Muster statt des bisherigen einzigen globalen
 /// `REDACTED_PLACEHOLDER`-Aufrufs in `redact_bytes`.
-struct PatternRule {
-    regex: Regex,
-    replacement: &'static str,
+pub(super) struct PatternRule {
+    pub(super) regex: Regex,
+    pub(super) replacement: &'static str,
 }
 
 impl DefaultOutputRedactor {
     pub fn new() -> Self {
         Self {
             patterns: built_in_patterns(),
+            literals: Vec::new(),
         }
     }
 
     pub fn with_extra_patterns(extra: Vec<Regex>) -> Self {
         let mut patterns = built_in_patterns();
-        patterns.extend(extra.into_iter().map(|regex| PatternRule {
-            regex,
+        patterns.extend(extra.iter().map(|regex| PatternRule {
+            regex: regex.clone(),
             replacement: REDACTED_PLACEHOLDER,
         }));
-        Self { patterns }
+        Self {
+            patterns,
+            literals: extra,
+        }
     }
 }
 
@@ -283,7 +291,7 @@ const CMD_CONT: &str = r"(?:\\\r?\n)*";
 const HT_OPT: &str = r"(?:(?:[ \t]|\\\r?\n)+-[A-Za-z]+(?:(?:[ \t]|\\\r?\n)+\d+)?)";
 
 #[expect(clippy::too_many_lines, reason = "over 150 lines; split planned")]
-fn built_in_patterns() -> Vec<PatternRule> {
+pub(super) fn built_in_patterns() -> Vec<PatternRule> {
     let mut patterns: Vec<PatternRule> = vec![
         // Spec 0078 §3 (Q-BL-0248-02, Fund des regression-guard, gemessen):
         // KOPIEN der vier Schlüsselmuster ganz am Anfang der Liste. Die
@@ -1390,51 +1398,19 @@ fn htpasswd_patterns(value: &str) -> Vec<PatternRule> {
 impl OutputRedactor for DefaultOutputRedactor {
     fn redact(&self, output: &CommandOutput) -> CommandOutput {
         CommandOutput {
-            stdout: redact_bytes(&output.stdout, &self.patterns),
-            stderr: redact_bytes(&output.stderr, &self.patterns),
+            stdout: redact_bytes(&output.stdout, &self.patterns, &self.literals),
+            stderr: redact_bytes(&output.stderr, &self.patterns, &self.literals),
             exit_code: output.exit_code,
             truncated: output.truncated,
         }
     }
 
     fn redact_text(&self, text: &str) -> String {
-        String::from_utf8_lossy(&redact_bytes(text.as_bytes(), &self.patterns)).into_owned()
+        String::from_utf8_lossy(&redact_bytes(
+            text.as_bytes(),
+            &self.patterns,
+            &self.literals,
+        ))
+        .into_owned()
     }
-}
-
-/// Wendet alle `patterns` nacheinander auf `data` an. Arbeitet auf einer
-/// (ggf. verlustbehafteten) UTF-8-Interpretation der Bytes — Kommando-Output
-/// ist praktisch immer Text, und selbst bei vereinzelten ungültigen
-/// Byte-Sequenzen ist "durch Ersatzzeichen ersetzt, aber Secret trotzdem
-/// erkannt" dem Fail-safe-Prinzip (Spec 0002 Abschnitt 1) angemessener als
-/// die Redaction bei Nicht-UTF-8-Output ganz zu überspringen.
-fn redact_bytes(data: &[u8], patterns: &[PatternRule]) -> Vec<u8> {
-    let rules = patterns.iter().map(|r| (&r.regex, r.replacement));
-    // Issue #1605: escape sequences are handled in `terminal_escapes`.
-    let text = super::terminal_escapes::redact_decoded(data, rules, REDACTED_PLACEHOLDER);
-    absorb_fragments_next_to_placeholders(&text).into_bytes()
-}
-
-/// Spec 0068 (dritte Review-Runde, ERHÖHT): hat ein Muster nur einen Teil
-/// eines längeren Tokens ersetzt (z. B. ein zufälliges `AKIA…` mitten in
-/// einem Base64-Wert, einen Provider-Key mitten in einem Bearer-Token),
-/// nimmt jedes spätere Muster, dessen Wert-Klasse kein `[` kennt, den Rest
-/// nicht mehr mit — er bliebe im Klartext. Deshalb zum Schluss: jeder
-/// Platzhalter schluckt die direkt angrenzenden Token-Zeichen
-/// (Base64/URL-sicher). Es entsteht dadurch nie eine neue Redaction ohne
-/// vorhandenen Platzhalter; `:`/`@`/Leerzeichen/Quotes begrenzen, so
-/// bleiben z. B. Nutzer und Host einer URL lesbar. Links davon zählen `_`
-/// und `=` nicht (vierte Review-Runde): so bleiben Schlüsselnamen wie
-/// `GITHUB_TOKEN=`/`DB_PASSWORD=` lesbar; ein Rest vor dem Treffer ist der
-/// Anfang des Werts, nicht sein Geheimnis-Kern.
-fn absorb_fragments_next_to_placeholders(text: &str) -> String {
-    static ABSORB: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    let absorb = ABSORB.get_or_init(|| {
-        Regex::new(r"[A-Za-z0-9+/.~-]*\[REDACTED\][A-Za-z0-9+/=._~-]*")
-            .expect("eingebautes Platzhalter-Muster ist gültig")
-    });
-    if !text.contains(REDACTED_PLACEHOLDER) {
-        return text.to_string();
-    }
-    absorb.replace_all(text, REDACTED_PLACEHOLDER).into_owned()
 }
