@@ -601,7 +601,7 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
     );
   });
 
-  it("still marks characters in short or mostly non-hex words and in plain numbers", () => {
+  it("still marks characters in short or mostly non-hex words; a long number counts like a hash", () => {
     expect(joinKinds(diffInline("port: 80", "port: 8080"), ["added"])).toBe(
       "80",
     );
