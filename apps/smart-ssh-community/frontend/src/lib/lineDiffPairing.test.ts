@@ -530,6 +530,53 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
     ).toEqual(["removed", "added"]);
   });
 
+  it("never refines hex digits written as 7-char escape tokens, numeric references or single-digit escapes", () => {
+    const next = rng(2122);
+    const shapes: Array<[string, () => string]> = [
+      // 7 hex digits behind the prefix: the whole token is mostly hex too.
+      ["long \\x", () => `\\x${hexOf(next, 7)}`],
+      ["long \\u", () => `\\u${hexOf(next, 7)}`],
+      ["numeric reference", () => `&#x${hexOf(next, 8)};`],
+      [
+        "numeric references run",
+        () => Array.from({ length: 2 }, () => `&#x${hexOf(next, 4)};`).join(""),
+      ],
+      [
+        "two \\u escapes",
+        () => Array.from({ length: 2 }, () => `\\u${hexOf(next, 4)}`).join(""),
+      ],
+    ];
+    for (const [name, make] of shapes) {
+      for (let n = 0; n < 25; n++) {
+        const lines = diffLines(`s: "${make()}"`, `s: "${make()}"`);
+        expect(
+          lines.map((l) => l.type),
+          name,
+        ).toEqual(["removed", "added"]);
+      }
+    }
+  });
+
+  it("never refines a run of single-digit escapes (digits add up to 7)", () => {
+    const next = rng(31);
+    // Disjoint digit sets, so no escape token is equal on both sides.
+    const make = (base: number) =>
+      Array.from(
+        { length: 7 },
+        () => `\\x${(base + Math.floor(next() * 8)).toString(16)}`,
+      ).join("");
+    for (let n = 0; n < 25; n++) {
+      const lines = diffLines(`s: "${make(0)}"`, `s: "${make(8)}"`);
+      expect(lines.map((l) => l.type)).toEqual(["removed", "added"]);
+    }
+  });
+
+  it("still refines a single short escape", () => {
+    expect(
+      joinKinds(diffInline('s: "\\u00e9"', 's: "\\u00e8"'), ["added"]),
+    ).toBe("8");
+  });
+
   it("treats a 0x-prefixed hex value like the bare hex value", () => {
     expect(
       joinKinds(diffInline("v 0xdeadbeef", "v 0xdeadbeaf"), ["removed"]),

@@ -58,7 +58,7 @@ const HEX_WORD_SHARE_DEN = 3;
 const HEX_PIECES_MIN = 3;
 const LETTER_RE = /\p{L}/u;
 const DIGIT_RE = /\p{N}/u;
-const ESCAPE_RE = /^[xXuU]([0-9a-fA-F]{2,})$/;
+const ESCAPE_RE = /^[xXuU]([0-9a-fA-F]+)$/;
 const HEX_RE = /^[0-9a-fA-F]+$/;
 const HEX_LETTER_RE = /[a-fA-F]/;
 const HEX_CHAR_RE = /[0-9a-fA-F]/;
@@ -108,12 +108,14 @@ function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
   let keyLike = false;
   let hexPieces = 0;
   let hexLetter = false;
+  let escapeDigits = 0;
   const close = (to: number) => {
     if (keyLike || isHexRun(hexPieces, hexLetter)) flags.fill(true, from, to);
     from = to + 1;
     keyLike = false;
     hexPieces = 0;
     hexLetter = false;
+    escapeDigits = 0;
   };
   for (let k = 0; k < tokens.length; k++) {
     const t = tokens[k];
@@ -124,10 +126,19 @@ function keyLikeTokens(tokens: string[], meter?: WorkMeter): boolean[] {
     if (meter) meter.scanned += t.length;
     if (!isWord(t)) continue;
     // `0xdeadbeef` is a hex value like `deadbeef`: judge the digits only.
-    // `\x41` / `\u00e9` escapes are hex pieces too: judge the digits after
-    // the `x`/`u` when a backslash precedes.
+    // `\x41` / `\u00e9` escapes and `&#x1F600;` references are hex pieces
+    // too: judge the digits after the `x`/`u`, and the whole token as well.
+    // The digits of all escapes in one run add up (`\x41\x42\x43\x44`).
     const escape =
-      k > 0 && tokens[k - 1] === "\\" ? ESCAPE_RE.exec(t)?.[1] : undefined;
+      (k > 0 && tokens[k - 1] === "\\") ||
+      (k > 1 && tokens[k - 1] === "#" && tokens[k - 2] === "&")
+        ? ESCAPE_RE.exec(t)?.[1]
+        : undefined;
+    if (escape !== undefined) {
+      escapeDigits += escape.length;
+      if (escapeDigits >= HEX_WORD_MIN_CHARS || isMostlyHexWord(t))
+        keyLike = true;
+    }
     const hex = escape ?? (/^0[xX]/.test(t) ? t.slice(2) : t);
     if (isMostlyHexWord(hex)) keyLike = true;
     if (HEX_RE.test(hex)) {
