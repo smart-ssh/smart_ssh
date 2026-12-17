@@ -633,4 +633,30 @@ mod tests {
             assert!(!shown.contains("[K"), "chunk {chunk}: {shown:?}");
         }
     }
+
+    /// Issue #1951 counter-proofs: a keyword glued to the right of other
+    /// text, and empty keys in front of the filled one. Each secret is gone
+    /// in the final result and, at every chunk size, in the live view.
+    #[test]
+    fn test_glued_keyword_and_empty_keys_never_show_the_value() {
+        let token = format!("{}_{}", "ghp", "Secret123");
+        for (raw, secret) in [
+            (
+                "foo=SECRETVALUEtoken=xyz\nnext\nmore\n".to_string(),
+                "xyz".to_string(),
+            ),
+            (
+                "X=abcPASSWORD=hunter2\nnext\nmore\n".to_string(),
+                "hunter2".to_string(),
+            ),
+            (
+                format!(
+                    "environment:\n  DB_PASSWORD:\n  TOKEN:\n  GITHUB_TOKEN: {token}\nnext\nmore\n"
+                ),
+                token,
+            ),
+        ] {
+            assert_never_shows(&raw, &secret);
+        }
+    }
 }
