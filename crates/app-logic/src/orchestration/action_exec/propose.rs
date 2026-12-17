@@ -261,7 +261,8 @@ pub(super) struct ProposeCtx<'a> {
     pub(super) origin: ActionOrigin,
     pub(super) earlier_rejection: &'a std::sync::atomic::AtomicBool,
     pub(super) action_id: ActionId,
-    /// `false` for MCP origin: nothing goes into the persisted history.
+    /// `false` for MCP origin: nothing goes into the persisted history; also
+    /// `false` in the `decide_proposed_command` test entry, which persists nothing.
     pub(super) persist: bool,
 }
 

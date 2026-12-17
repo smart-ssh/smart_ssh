@@ -4,6 +4,12 @@
 //! `evaluate_action` (engine, tags, rules) and `apply_escalations` (outgoing
 //! preview, escalation chain) — and stops there: nothing is announced,
 //! persisted, confirmed or sent to the transport. It decides nothing itself.
+//!
+//! Left out on purpose, because they run after the confirmation is registered
+//! and announced: the second-opinion escalation (it needs the provider call and
+//! a registered confirmation), the stop-before-auto-exec check and the
+//! capability refusal. A session with a second-opinion provider can therefore
+//! be stricter in the real path than the decision returned here.
 
 use ssh_manager_core::filter::Decision;
 use ssh_manager_core::profiles::{AiAction, ProfileStore};
@@ -19,7 +25,9 @@ use super::*;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ProposedCommandDecision {
-    /// The final decision with its reason and reason code.
+    /// The decision after the rules, tags and outgoing-preview escalations,
+    /// before the second opinion, the stop check and the capability refusal
+    /// (see the module docs), with its reason and reason code.
     pub decision: Decision,
     /// The preview an outgoing transform named, with secret values masked by
     /// the session redactor (what the confirmation card would show).
