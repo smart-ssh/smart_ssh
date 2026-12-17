@@ -634,9 +634,10 @@ mod tests {
         }
     }
 
-    /// Issue #1951 counter-proofs: a keyword glued to the right of other
-    /// text, and empty keys in front of the filled one. Each secret is gone
-    /// in the final result and, at every chunk size, in the live view.
+    /// Issue #1951 inputs the rule list already masks: a keyword glued to
+    /// the right of other text, and empty keys in front of the filled one.
+    /// Guards that the combined redactor keeps masking them in the final
+    /// result and, at every chunk size, in the live view.
     #[test]
     fn test_glued_keyword_and_empty_keys_never_show_the_value() {
         let token = format!("{}_{}", "ghp", "Secret123");
