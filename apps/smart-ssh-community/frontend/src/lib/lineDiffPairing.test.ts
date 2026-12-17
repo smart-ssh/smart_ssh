@@ -533,6 +533,9 @@ describe("key-like runs and bounded per-candidate work (review of #2122)", () =>
   it("never refines hex digits written as 7-char escape tokens, numeric references or single-digit escapes", () => {
     const next = rng(2122);
     const shapes: Array<[string, () => string]> = [
+      // One token of 7 characters of which 6 are hex digits.
+      ["6-digit \\x", () => `\\x${hexOf(next, 6)}`],
+      ["6-digit reference", () => `&#x${hexOf(next, 6)};`],
       // 7 hex digits behind the prefix: the whole token is mostly hex too.
       ["long \\x", () => `\\x${hexOf(next, 7)}`],
       ["long \\u", () => `\\u${hexOf(next, 7)}`],

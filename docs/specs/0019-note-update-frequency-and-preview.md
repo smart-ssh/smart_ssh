@@ -98,7 +98,8 @@ bleibt bestätigungspflichtig.
   Trennzeichen verbundene Hex-Stücke (drei, bei nur Ziffern vier) wie bei Fingerabdruck, MAC-Adresse,
   UUID oder als Escape-Folge `\x41\x42…`/`\u00e9`/`&#x1F600;`; die Hex-Ziffern
   der Escapes eines Abschnitts werden zusammengezählt, ab 7 Ziffern gilt er als
-  schlüsselartig, ein einzelnes `\u00e9` nicht), die Hälfte seiner Zeichen gemeinsam ist und der Unterschied höchstens
+  schlüsselartig, ebenso ein einzelner Escape mit 6 Ziffern; ein einzelnes
+  `\u00e9` nicht), die Hälfte seiner Zeichen gemeinsam ist und der Unterschied höchstens
   drei getrennte Stellen hat (`port: 80` → `port: 8080`
   markiert nur die hinzugefügten Zeichen, `webserver01` → `webserver02` nur
   die Ziffer), sonst (auch bei längeren Wörtern) als ganzes Wort entfernt und hinzugefügt. Die
